@@ -6,5 +6,10 @@
   "license": "Apache-2.0",
   "dependencies": {
     "@fission-ai/openspec": "1.16.0"
+  },
+  "overrides": {
+    "@fission-ai/openspec": {
+      "cross-spawn": "7.1.0"
+    }
   }
 }
