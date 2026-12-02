@@ -105,7 +105,7 @@ func runDocsFlows(ctx context.Context, o docsFlowsOptions, stdout, stderr io.Wri
 			if err == nil && o.flows != "" {
 				flows, err = flowdocs.ReadInventoryFile(o.flows)
 			}
-			if err == nil && len(previous) > 0 {
+			if err == nil && o.previous != "" {
 				var old *flowdocs.Result
 				old, err = flowdocs.Open(ctx, o.root, previous)
 				if err == nil && old.Manifest.Scope != o.scope {
