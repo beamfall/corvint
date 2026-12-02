@@ -1487,44 +1487,54 @@ func (parser *Parser) StaticCallee(tokens []Token) (string, int, bool, failure) 
 	}
 	index := 1
 	for index+1 < len(tokens) && parser.Symbol(tokens[index], ".") && tokens[index+1].Kind == KindName {
-		part := parser.Text(tokens[index+1])
-		if !pythonName(part) {
+		if !pythonName(parser.Text(tokens[index+1])) {
 			return "", 0, true, failureDynamic
 		}
-		name += "." + part
 		index += 2
 	}
-	return name, index, true, ""
+	if index == 1 {
+		return name, index, true, ""
+	}
+	// One join, not `name += "." + part` per segment: repeated concatenation copies the
+	// growing name each time, which is quadratic in a chain of attributes.
+	var joined strings.Builder
+	joined.WriteString(name)
+	for part := 2; part < index; part += 2 {
+		joined.WriteByte('.')
+		joined.WriteString(parser.Text(tokens[part]))
+	}
+	return joined.String(), index, true, ""
 }
 
 func (parser *Parser) dotted(tokens []Token, start int, relative bool) (string, int, failure) {
-	index, module := start, ""
+	// module is a byte slice, not a string grown by `+=`, which would copy it per segment.
+	index, module := start, []byte(nil)
 	if relative {
 		for index < len(tokens) && parser.Symbol(tokens[index], ".") {
-			module += "."
+			module = append(module, '.')
 			index++
 		}
 	}
 	if index == len(tokens) || tokens[index].Kind != KindName {
-		return module, index, ""
+		return string(module), index, ""
 	}
 	for {
 		part := parser.Text(tokens[index])
 		if reason := SyntaxName(part); reason != "" {
 			return "", index, reason
 		}
-		if module != "" && !strings.HasSuffix(module, ".") {
-			module += "."
+		if len(module) != 0 && module[len(module)-1] != '.' {
+			module = append(module, '.')
 		}
-		module += part
+		module = append(module, part...)
 		index++
 		if index == len(tokens) || !parser.Symbol(tokens[index], ".") {
-			return module, index, ""
+			return string(module), index, ""
 		}
 		if index+1 == len(tokens) || tokens[index+1].Kind != KindName {
 			return "", index, failureMalformed
 		}
-		module += "."
+		module = append(module, '.')
 		index++
 	}
 }
