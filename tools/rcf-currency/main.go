@@ -241,6 +241,12 @@ func (g gate) check(candidate, config string) (string, error) {
 		return "", err
 	}
 	defer os.RemoveAll(scratch)
+	// Go reports physical package directories even when TMPDIR traverses a
+	// symlink, such as /var on macOS. Compare them to the same physical root.
+	scratch, err = filepath.EvalSymlinks(scratch)
+	if err != nil {
+		return "", fmt.Errorf("resolve scratch checkout path: %w", err)
+	}
 	checkout := gate{root: filepath.Join(scratch, "candidate")}
 	if err := g.checkout(candidate, checkout.root); err != nil {
 		return "", err
