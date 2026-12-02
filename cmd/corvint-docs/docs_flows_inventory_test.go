@@ -72,4 +72,32 @@ func TestFlowDocsCLIInventory(t *testing.T) {
 	if code, _ := run("check", "--revision", source, "--previous", filepath.Join(destination, "generation.json"), "--output-dir", destination); code != 0 {
 		t.Fatal("inventory generation is not fresh at its own revision")
 	}
+
+	empty := filepath.Join(scratch, "empty.json")
+	if err = os.WriteFile(empty, nil, 0600); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		name  string
+		scope string
+		input []string
+	}{
+		{name: "empty-inventory", scope: "app", input: []string{"--flows", empty}},
+		{name: "empty-corpus", scope: "app", input: []string{"--corpus", empty}},
+		{name: "empty-previous", scope: "app", input: []string{"--previous", empty}},
+		{name: "parent-scope", scope: ".."},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			output := filepath.Join(scratch, tc.name)
+			args := []string{"--root", root, "docs", "pages", "generate", "--revision", source, "--scope", tc.scope, "--output-dir", output}
+			var stdout, stderr bytes.Buffer
+			code := runContext(context.Background(), append(args, tc.input...), strings.NewReader(""), &stdout, &stderr)
+			if code != 2 {
+				t.Fatalf("generate exit code = %d, want refusal (2): %s", code, stderr.String())
+			}
+			if _, err := os.Stat(output); !os.IsNotExist(err) {
+				t.Fatalf("refused generation left an output directory: %v", err)
+			}
+		})
+	}
 }

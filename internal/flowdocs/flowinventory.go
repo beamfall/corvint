@@ -176,7 +176,7 @@ func ReadInventoryFile(name string) ([]byte, error) {
 // scopedInventory parses an optional inventory and refuses a member outside
 // the generation scope: generation never reads it, so it could never resolve.
 func scopedInventory(raw []byte, scope string) (*FlowInventory, error) {
-	if len(raw) == 0 {
+	if raw == nil {
 		return nil, nil
 	}
 	inv, err := ParseFlowInventory(raw)

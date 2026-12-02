@@ -64,8 +64,9 @@ type Options struct {
 	// OutputDir is the repository-relative output directory generation records so a later check
 	// compares it by default; empty records none (DMF-V1-007).
 	OutputDir string
-	Corpus    []byte
-	// Flows is an optional declared flow inventory (AFU-V1-101).
+	// Corpus holds the optional corpus bytes. Nil means no corpus was supplied.
+	Corpus []byte
+	// Flows holds the optional declared flow inventory (AFU-V1-101). Nil means no inventory was supplied.
 	Flows []byte
 }
 type Paragraph struct {
@@ -124,7 +125,7 @@ func Encode(v any) ([]byte, error) {
 }
 
 func validScope(s string) bool {
-	return s != "" && s != "." && path.Clean(s) == s && !strings.HasPrefix(s, "/") && !strings.HasPrefix(s, "../") && !strings.ContainsAny(s, "\\\x00\r\n")
+	return s != "" && s != "." && s != ".." && path.Clean(s) == s && !strings.HasPrefix(s, "/") && !strings.HasPrefix(s, "../") && !strings.ContainsAny(s, "\\\x00\r\n")
 }
 
 // flowSourceExt is the closed AFU-V1-043 source set. ES module (.mjs) and
@@ -205,7 +206,7 @@ func Generate(ctx context.Context, root string, o Options) (*Result, error) {
 	if err != nil {
 		return nil, err
 	}
-	if len(o.Corpus) > 0 {
+	if o.Corpus != nil {
 		if err = corpusSourceMatches(o.Corpus, m.Source); err != nil {
 			return nil, err
 		}
