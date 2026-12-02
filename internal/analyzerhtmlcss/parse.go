@@ -262,7 +262,7 @@ func cssImport(s string) (string, bool) {
 	return cssAssetURL(s)
 }
 func cssAssetURL(s string) (string, bool) {
-	if strings.HasPrefix(s, "url(\"") && strings.HasSuffix(s, "\")") {
+	if len(s) >= len("url(\"\")") && strings.HasPrefix(s, "url(\"") && strings.HasSuffix(s, "\")") {
 		v := s[5 : len(s)-2]
 		return v, reference(v)
 	}

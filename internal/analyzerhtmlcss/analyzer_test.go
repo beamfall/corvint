@@ -903,3 +903,15 @@ func BenchmarkAnalyzeCandidate(b *testing.B) {
 		_ = Analyze(request)
 	}
 }
+
+// ACP-004: a declaration value whose url(" prefix and ") suffix overlap is outside the closed
+// grammar; it must be rejected, not slice past the value.
+func TestCSSOverlappingURLPrefixAndSuffixIsRejectedNotPanic(t *testing.T) {
+	for _, source := range []string{"@import \"00\";0{:url(\");}", ".a{content:url(\");}", ".a{src:url(\"\");}"} {
+		in := fixtureInput("css-1", "css.stylesheet", "assets/a.css", source)
+		got := string(Analyze(framedRequest(t, in)))
+		if !strings.Contains(got, `"reason":"UNSUPPORTED_SCHEMA"`) {
+			t.Fatalf("css %q: %s", source, got)
+		}
+	}
+}
