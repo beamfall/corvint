@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -96,6 +97,23 @@ func currencyFixture(t *testing.T) (gate, string, string, []byte) {
 	write(t, configPath, cfg)
 	report, _ := json.Marshal(map[string]any{"schema": "corvint-rcf-qualification-report/1", "query_set_sha256": fmt.Sprintf("%x", sha256.Sum256(queries)), "verdict": "PASS", "repositories": reports})
 	return gate{root: root}, configPath, reportPath, report
+}
+
+func TestCurrencySymlinkedTempDir(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("requires Unix TMPDIR and symlink semantics")
+	}
+	g, _, _, _ := currencyFixture(t)
+	alias := filepath.Join(t.TempDir(), "tmp-alias")
+	if err := os.Symlink(t.TempDir(), alias); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("TMPDIR", alias)
+	candidate := fixtureGit(t, g.root, "rev-parse", "HEAD")
+	got, err := g.check(candidate, "")
+	if err != nil || !strings.Contains(got, "reason=no-trigger-diff") {
+		t.Fatalf("unchanged candidate under symlinked TMPDIR: got %q, %v", got, err)
+	}
 }
 
 // RCF-V1-013, AC1/AC2: each missing-evidence case fails independently;
