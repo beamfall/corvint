@@ -74,13 +74,9 @@ func Propose(recorded io.Reader, source string) ([]byte, error) {
 	}
 	proposal := Map{Profile: Profile, Entries: []Entry{}}
 	for _, p := range sortedKeys(readers) {
-		tests := sortedKeys(readers[p])
-		if len(tests) > maxTests {
-			tests = tests[:maxTests]
-		}
 		proposal.Entries = append(proposal.Entries, Entry{
 			Path:     p,
-			Tests:    tests,
+			Tests:    sortedKeys(readers[p]),
 			Evidence: fmt.Sprintf("proposed from recorded reads in %s: %d test(s) read this path", source, len(readers[p])),
 		})
 	}
@@ -88,7 +84,11 @@ func Propose(recorded io.Reader, source string) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	return append(out, '\n'), nil
+	out = append(out, '\n')
+	if _, err := Parse(out); err != nil {
+		return nil, fmt.Errorf("recorded reads cannot fit in a proposed map: %w", err)
+	}
+	return out, nil
 }
 
 func sortedKeys[V any](values map[string]V) []string {
