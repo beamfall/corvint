@@ -259,7 +259,7 @@ func strictJSON(raw []byte) error {
 	}
 	dec := json.NewDecoder(bytes.NewReader(raw))
 	dec.UseNumber()
-	if err := scanJSONValue(dec); err != nil {
+	if err := scanJSONValue(dec, 0); err != nil {
 		return err
 	}
 	if _, err := dec.Token(); err != io.EOF {
@@ -268,13 +268,21 @@ func strictJSON(raw []byte) error {
 	return nil
 }
 
-func scanJSONValue(dec *json.Decoder) error {
+// maxStrictJSONDepth is the nesting bound strictJSON03 and candidateTokens already apply, and
+// internal/cem/wire documents as its operational depth bound. Without it a 4 MiB run of `[`
+// recurses millions of frames deep and ends the process with an unrecoverable stack overflow.
+const maxStrictJSONDepth = 64
+
+func scanJSONValue(dec *json.Decoder, depth int) error {
 	t, err := dec.Token()
 	if err != nil {
 		return err
 	}
 	switch x := t.(type) {
 	case json.Delim:
+		if depth >= maxStrictJSONDepth {
+			return errors.New("depth")
+		}
 		switch x {
 		case '{':
 			seen := map[string]bool{}
@@ -288,7 +296,7 @@ func scanJSONValue(dec *json.Decoder) error {
 					return errors.New("duplicate")
 				}
 				seen[ks] = true
-				if err := scanJSONValue(dec); err != nil {
+				if err := scanJSONValue(dec, depth+1); err != nil {
 					return err
 				}
 			}
@@ -298,7 +306,7 @@ func scanJSONValue(dec *json.Decoder) error {
 			}
 		case '[':
 			for dec.More() {
-				if err := scanJSONValue(dec); err != nil {
+				if err := scanJSONValue(dec, depth+1); err != nil {
 					return err
 				}
 			}
