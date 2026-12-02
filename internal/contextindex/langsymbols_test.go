@@ -437,3 +437,35 @@ func TestCSharpQualifiedNamespaceIsLinear(t *testing.T) {
 		t.Errorf("unexpected notes %v", notes)
 	}
 }
+
+// A UTF-8 byte order mark is encoding, not source. Visual Studio writes one at the head of C#
+// files; left in, it precedes the first token of line 1 and hides that line's declaration (a
+// shader file lost every symbol).
+func TestLeadingByteOrderMarkDoesNotHideTheFirstLine(t *testing.T) {
+	const bom = "\xef\xbb\xbf"
+	sources := map[string]string{
+		".cs": "public class C {}\npublic class D {}\n", ".rs": "fn plain() {}\nfn two() {}\n",
+		".swift": "func plain() {}\nfunc two() {}\n", ".kt": "fun plain() {}\nfun two() {}\n", ".kts": "fun plain() {}\n",
+		".rb": "def plain\nend\ndef two\nend\n", ".rake": "def plain\nend\n",
+		".ts": "export function plain() {}\nexport function two() {}\n", ".tsx": "export function plain() {}\n",
+		".js": "function plain() {}\nfunction two() {}\n", ".jsx": "function plain() {}\n",
+		".mjs": "function plain() {}\n", ".cjs": "function plain() {}\n",
+		".metal": "kernel void plain() {}\nkernel void two() {}\n", ".glsl": "void plain() {}\nvoid two() {}\n",
+		".hlsl": "void plain() {}\nvoid two() {}\n",
+	}
+	for extension := range symbolExtractors {
+		source, ok := sources[extension]
+		if !ok {
+			t.Fatalf("no sample source for %s: add one", extension)
+		}
+		file := Source{Path: "a/b" + extension, BlobHash: "h"}
+		want, _, _ := languageSymbols(file, source)
+		got, _, _ := languageSymbols(file, bom+source)
+		if len(want) == 0 {
+			t.Errorf("%s: the sample declares nothing", extension)
+		}
+		if fmt.Sprint(got) != fmt.Sprint(want) {
+			t.Errorf("%s: with a byte order mark got %v, want %v", extension, got, want)
+		}
+	}
+}

@@ -907,7 +907,9 @@ func languageSymbols(source Source, text string) ([]Symbol, []ExtractionNote, bo
 	if !known {
 		return nil, nil, false
 	}
-	symbols, notes := extractor(source, normalizeLineEndings(text))
+	// A UTF-8 byte order mark is encoding, not source: left in, it precedes the first token of
+	// line 1 and hides that line's declaration, which for a shader hides the whole file.
+	symbols, notes := extractor(source, strings.TrimPrefix(normalizeLineEndings(text), "\xef\xbb\xbf"))
 	return symbols, notes, true
 }
 
