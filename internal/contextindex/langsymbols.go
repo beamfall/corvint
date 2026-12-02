@@ -158,6 +158,13 @@ func scanCode(line string, position int, state *braceState, dialect braceDialect
 			state.rawHashes = hashes
 			return consumeRawString(line, start, state), true, false
 		}
+		if character == '#' {
+			// Every `#` of a run opens a raw string or none does: each sees
+			// the same character after the run. Keep the whole run as code
+			// rather than recounting it from each of its bytes, which is
+			// quadratic in the run's length.
+			return position + 1 + countHashes(line, position+1), false, false
+		}
 	case character == '"':
 		return consumeString(line, position+1, '"'), true, false
 	case character == '\'':

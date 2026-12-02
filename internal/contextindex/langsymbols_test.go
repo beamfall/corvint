@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"strings"
 	"testing"
+	"time"
 )
 
 // symbolPair renders a symbol as "kind name@line", which is short enough to
@@ -395,5 +396,26 @@ func TestLineEndingsAreNormalized(t *testing.T) {
 				t.Errorf("notes = %v, want none", notes)
 			}
 		})
+	}
+}
+
+// A run of `#` in Swift code opens a raw string only when a quote follows the whole run, so the
+// scanner must decide the run once. Deciding at every `#` re-counts the rest of the run each time,
+// which is quadratic in a line a repository (at most maxSourceBytes) controls.
+func TestSwiftHashRunIsLinearAndRawStringsStillOpen(t *testing.T) {
+	run := strings.Repeat("#", 300_000)
+	started := time.Now()
+	got, notes := extracted(t, swiftSymbols, run+"\nfunc real() {}\n")
+	if elapsed := time.Since(started); elapsed > 5*time.Second {
+		t.Fatalf("a %d-byte `#` run took %v: the scan is not linear", len(run), elapsed)
+	}
+	assertSymbols(t, "hash run", got, []string{"func real@2"})
+	if len(notes) != 0 {
+		t.Errorf("unexpected notes %v", notes)
+	}
+	got, notes = extracted(t, swiftSymbols, "let a = ###\"func fake() {}\"###\nlet b = ##x\nfunc real() {}\n")
+	assertSymbols(t, "raw string after a hash run", got, []string{"var a@1", "var b@2", "func real@3"})
+	if len(notes) != 0 {
+		t.Errorf("unexpected notes %v", notes)
 	}
 }
