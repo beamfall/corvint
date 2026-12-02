@@ -3,10 +3,12 @@
 package gateselect
 
 import (
-	"bufio"
 	"bytes"
 	json "encoding/json/v2"
 	"errors"
+	"go/ast"
+	"go/parser"
+	"go/token"
 	"io"
 	"io/fs"
 	"os"
@@ -230,7 +232,7 @@ func (index *repositoryIndex) attributed(p string, scopes map[string][]string) b
 
 // testExists confirms a map entry's cited test (NCM-V1-008): a Go test
 // `go:<dir>` or `go:<dir>::<Name>[::<subtest>...]` needs an indexed package
-// at dir and, with a name, a _test.go file there declaring `func <Name>(`;
+// at dir and, with a name, a _test.go file there declaring that function;
 // a test of another runner, `<runner>:<file>[::...]`, needs its file to be a
 // regular file. Any other form is not confirmed.
 func (index *repositoryIndex) testExists(root, test string) bool {
@@ -273,17 +275,23 @@ func (index *repositoryIndex) testExists(root, test string) bool {
 	return false
 }
 
-// declaresFunc reports whether the file holds a line starting `func <name>(`.
+// declaresFunc reports whether bounded Go source declares a top-level function.
 func declaresFunc(name, function string) bool {
 	file, err := os.Open(name)
 	if err != nil {
 		return false
 	}
 	defer file.Close()
-	scanner := bufio.NewScanner(io.LimitReader(file, maxTestSourceBytes))
-	scanner.Buffer(make([]byte, 0, 64<<10), maxTestSourceBytes)
-	for scanner.Scan() {
-		if strings.HasPrefix(scanner.Text(), "func "+function+"(") {
+	body, err := io.ReadAll(io.LimitReader(file, maxTestSourceBytes+1))
+	if err != nil || len(body) > maxTestSourceBytes || !bytes.Contains(body, []byte(function)) {
+		return false
+	}
+	source, err := parser.ParseFile(token.NewFileSet(), name, body, parser.SkipObjectResolution)
+	if err != nil {
+		return false
+	}
+	for _, declaration := range source.Decls {
+		if fn, ok := declaration.(*ast.FuncDecl); ok && fn.Recv == nil && fn.Type.TypeParams == nil && fn.Name.Name == function {
 			return true
 		}
 	}
