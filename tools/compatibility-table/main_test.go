@@ -287,3 +287,23 @@ func TestCMPV1003LabelReadFromCode(t *testing.T) {
 		t.Fatalf("label: %d %q", code, stderr)
 	}
 }
+
+// V1-3358: json.Decoder.More reports false before a trailing closing delimiter, so the list read
+// must refuse one rather than accept `{...}}` as a single list (CMP-V1-002).
+func TestCMPV1002ListRefusesTrailingDelimiter(t *testing.T) {
+	root, list := fixture(t)
+	raw, err := json.MarshalIndent(list, "", "  ")
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeFile(t, root, listPath, string(raw)+"\n")
+	if _, err := readList(root); err != nil {
+		t.Fatalf("a single list with trailing whitespace: %v", err)
+	}
+	for _, trailer := range []string{"}", "]"} {
+		writeFile(t, root, listPath, string(raw)+trailer+"\n")
+		if _, err := readList(root); err == nil || !strings.Contains(err.Error(), "trailing data") {
+			t.Errorf("trailing %q: %v", trailer, err)
+		}
+	}
+}

@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -79,7 +80,9 @@ func decodeStrict(raw []byte, into any) error {
 	if err := decoder.Decode(into); err != nil {
 		return err
 	}
-	if decoder.More() {
+	// Not decoder.More: it reports false before a stray closing delimiter (V1-3358), and TestNoPublicationCode's
+	// import allowlist does not admit internal/jsonend, so the end of the input is checked inline.
+	if _, err := decoder.Token(); err != io.EOF {
 		return errors.New("trailing bytes after the JSON document")
 	}
 	return nil
