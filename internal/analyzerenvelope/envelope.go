@@ -12,6 +12,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"encoding/json/jsontext"
+	"io"
 	"strings"
 )
 
@@ -84,8 +85,10 @@ func DuplicateJSONName(raw []byte, maxDepth, maxTokens int) bool {
 	if walk(0) {
 		return true
 	}
+	// The next token of a fully consumed input is io.EOF. A stray closing delimiter or other
+	// trailing text is a syntax error, not a token, so `err == nil` alone would accept `{"a":1}}`.
 	_, err := d.Token()
-	return err == nil
+	return err != io.EOF
 }
 
 var extensionFields = map[string]string{"": " profile family request_id scope_id compilation_unit_id target inputs ", "target": " os architecture abi features ", "inputs": " handle family path sha256 content_base64 "}

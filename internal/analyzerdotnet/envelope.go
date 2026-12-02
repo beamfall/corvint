@@ -15,6 +15,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"encoding/json/jsontext"
+	"io"
 	"regexp"
 	"sort"
 	"strings"
@@ -343,8 +344,10 @@ func boundedDistinctNames(raw []byte) bool {
 	if !walk(0) {
 		return false
 	}
+	// Only io.EOF ends a fully consumed input; a stray closing delimiter or other trailing text is
+	// a syntax error, not a token, so `err != nil` alone would accept `{"a":1}}`.
 	_, err := decoder.Token()
-	return err != nil
+	return err == io.EOF
 }
 
 func sentinel(reason string) []byte {

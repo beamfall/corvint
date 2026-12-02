@@ -20,6 +20,7 @@ import (
 	"encoding/binary"
 	"encoding/hex"
 	"encoding/json"
+	"io"
 	"regexp"
 	"sort"
 	"strings"
@@ -352,8 +353,10 @@ func duplicateJSONName(raw []byte) bool {
 	if walk(0) {
 		return true
 	}
+	// Only io.EOF ends a fully consumed input; a stray closing delimiter or other trailing text is
+	// a syntax error, not a token, so `err == nil` alone would accept `{"a":1}}`.
 	_, err := d.Token()
-	return err == nil
+	return err != io.EOF
 }
 
 func sentinel(reason string) []byte {

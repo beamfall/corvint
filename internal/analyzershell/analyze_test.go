@@ -1041,3 +1041,14 @@ func assertCompleteBoundFailure(t *testing.T, got []byte, want Request, reason s
 		}
 	}
 }
+
+// A stray closing delimiter or text after the request object is a noncanonical request, as a
+// truncated or doubled one is: the duplicate-member scan must see it, not leave it to the decode,
+// which reports an unknown member before it reads the trailing text as MALFORMED_INPUT.
+func TestTrailingTextAfterRequestIsNoncanonical(t *testing.T) {
+	frame := wire(t, fixture())
+	head := string(frame[:len(frame)-2]) + `,"extra":1.5}`
+	for _, trailer := range []string{"}", "]", ",", "x"} {
+		assertSentinel(t, AnalyzeCanonical([]byte(head+trailer+"\n")), "NONCANONICAL_REQUEST")
+	}
+}

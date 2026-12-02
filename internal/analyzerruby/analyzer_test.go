@@ -702,3 +702,13 @@ func TestFactFieldsNeverRequireJSONEscaping(t *testing.T) {
 		}
 	}
 }
+
+// A stray closing delimiter or text after the request object is a noncanonical request, as a
+// truncated or doubled one is: the duplicate-member scan must see it, not leave it to the decode,
+// which reports an unknown member before it reads the trailing text as MALFORMED_INPUT.
+func TestTrailingTextAfterRequestIsNoncanonical(t *testing.T) {
+	const head = `{"profile":"` + Profile + `","family":"ruby","request_id":"request-1","scope_id":"root","compilation_unit_id":"unit-1","target":{"os":"darwin","architecture":"arm64","abi":"none","features":[]},"inputs":[],"extra":1.5}`
+	for _, trailer := range []string{"}", "]", ",", "x"} {
+		mustReject(t, []byte(head+trailer+"\n"), "NONCANONICAL_REQUEST")
+	}
+}
