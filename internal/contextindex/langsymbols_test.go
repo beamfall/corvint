@@ -419,3 +419,21 @@ func TestSwiftHashRunIsLinearAndRawStringsStillOpen(t *testing.T) {
 		t.Errorf("unexpected notes %v", notes)
 	}
 }
+
+// A dotted namespace is joined once; see TestSwiftHashRunIsLinearAndRawStringsStillOpen for why a
+// scan over one repository-controlled line must stay linear.
+func TestCSharpQualifiedNamespaceIsLinear(t *testing.T) {
+	const segments = 150_000
+	name := strings.Repeat("a.", segments) + "a"
+	started := time.Now()
+	got, notes := extracted(t, csharpSymbols, "namespace "+name+";\n")
+	if elapsed := time.Since(started); elapsed > 5*time.Second {
+		t.Fatalf("a %d-segment namespace took %v: the join is not linear", segments, elapsed)
+	}
+	if len(got) != 1 || got[0] != "module "+name+"@1" {
+		t.Errorf("long namespace: got %d symbols, want the one module named by all %d segments", len(got), segments+1)
+	}
+	if len(notes) != 0 {
+		t.Errorf("unexpected notes %v", notes)
+	}
+}

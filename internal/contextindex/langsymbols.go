@@ -574,13 +574,23 @@ var trailingNamed = map[string]bool{"event": true}
 // `namespace Serilog.Tests.Core` is one module rather than the first of its
 // three segments. It returns the index just past the name.
 func qualifiedName(tokens []codeToken, position int) (string, int) {
-	name := tokens[position].text
+	start := position
 	position++
 	for position+1 < len(tokens) && tokens[position].text == "." && tokens[position+1].identifier {
-		name += "." + tokens[position+1].text
 		position += 2
 	}
-	return name, position
+	if position == start+1 {
+		return tokens[start].text, position
+	}
+	// One join: appending each segment to a string copies the growing name every time, which is
+	// quadratic in a line of segments.
+	var name strings.Builder
+	name.WriteString(tokens[start].text)
+	for segment := start + 2; segment < position; segment += 2 {
+		name.WriteByte('.')
+		name.WriteString(tokens[segment].text)
+	}
+	return name.String(), position
 }
 
 // selfNamed lists the keywords that are their own symbol name.
