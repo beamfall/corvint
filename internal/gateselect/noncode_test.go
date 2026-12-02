@@ -240,7 +240,12 @@ func TestNCMV1SelectorInvalidMap(t *testing.T) {
 // NCM-V1-008: the selector confirms a cited Go test by its package and its
 // declaration, and another runner's test by its file.
 func TestNCMV1SelectorConfirmsCitedTests(t *testing.T) {
-	root := ncmFixture(t, nil)
+	root := ncmFixture(t, map[string]string{
+		"app/lexical_test.go": "package app\nimport \"testing\"\n" +
+			"/*\nfunc TestComment(t *testing.T) {}\n*/\n" +
+			"var source = `\nfunc TestString(t *testing.T) {}\n`\n" +
+			"\tfunc TestIndented(t *testing.T) {}\n",
+	})
 	index, err := indexRepository(root, fixtureModule)
 	if err != nil {
 		t.Fatal(err)
@@ -250,6 +255,9 @@ func TestNCMV1SelectorConfirmsCitedTests(t *testing.T) {
 		"go:app::TestLoad":            true,
 		"go:app::TestLoad::sub":       true,
 		"go:app::TestGone":            false,
+		"go:app::TestComment":         false,
+		"go:app::TestString":          false,
+		"go:app::TestIndented":        true,
 		"go:missing::TestLoad":        false,
 		"vitest:web/vitest.config.ts": true,
 		"vitest:web/gone.test.ts":     false,
