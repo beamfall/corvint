@@ -4,6 +4,7 @@ package noncodemap
 
 import (
 	"bytes"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -69,5 +70,27 @@ func TestNCMV1003ProposalWritesStdoutOnly(t *testing.T) {
 		if _, err := Propose(strings.NewReader(bad), "run.jsonl"); err == nil {
 			t.Fatalf("%s: Propose accepted %s", name, bad)
 		}
+	}
+}
+
+// NCM-V1-003, NCM-V1-007: a proposal must preserve the recorded readers and satisfy the map reader's bounds.
+func TestProposalRefusesRecordingsThatCannotProduceAValidMap(t *testing.T) {
+	for _, tc := range []struct {
+		name, format string
+		count        int
+	}{
+		{name: "too many paths", format: `{"test":"TestRead","path":"config/%d.json"}`, count: MaxEntries + 1},
+		{name: "too many tests per path", format: `{"test":"TestRead%d","path":"config/app.json"}`, count: maxTests + 1},
+		{name: "output exceeds byte bound", format: `{"test":"` + strings.Repeat("t", 900) + `%d","path":"config/app.json"}`, count: 300},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var recording bytes.Buffer
+			for i := range tc.count {
+				fmt.Fprintf(&recording, tc.format+"\n", i)
+			}
+			if out, err := Propose(&recording, "run.jsonl"); err == nil || len(out) != 0 {
+				t.Fatalf("Propose produced %d bytes with error %v", len(out), err)
+			}
+		})
 	}
 }
