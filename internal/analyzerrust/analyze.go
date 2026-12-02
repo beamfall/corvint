@@ -20,7 +20,6 @@ import (
 	"encoding/binary"
 	"encoding/hex"
 	"encoding/json"
-	"io"
 	"regexp"
 	"sort"
 	"strings"
@@ -353,10 +352,11 @@ func duplicateJSONName(raw []byte) bool {
 	if walk(0) {
 		return true
 	}
-	// Only io.EOF ends a fully consumed input; a stray closing delimiter or other trailing text is
-	// a syntax error, not a token, so `err == nil` alone would accept `{"a":1}}`.
-	_, err := d.Token()
-	return err != io.EOF
+	// Anything but whitespace after the one JSON value is trailing content. A stray closing
+	// delimiter or other text is a syntax error, not a token, so asking the decoder for another
+	// token and testing `err == nil` would accept `{"a":1}}`. Comparing against the decoder's
+	// offset needs no io import, which this package's capability boundary forbids.
+	return len(bytes.TrimSpace(raw[d.InputOffset():])) != 0
 }
 
 func sentinel(reason string) []byte {
