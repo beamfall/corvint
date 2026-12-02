@@ -210,3 +210,19 @@ func TestWithheldBinaryIsNeverSelectedOrBuilt(t *testing.T) {
 		}
 	}
 }
+
+// V1-3358: json.Decoder.More reports false before a trailing closing delimiter, so the strict
+// decode behind the catalog and every manifest must refuse one (ARTIFACT-BIN-V0-001).
+func TestDecodeStrictRefusesTrailingDelimiter(t *testing.T) {
+	var value struct {
+		A int `json:"a"`
+	}
+	if err := decodeStrict([]byte(`{"a":1}`+"\n"), &value); err != nil || value.A != 1 {
+		t.Fatalf("a single value with trailing whitespace = %v, %+v", err, value)
+	}
+	for _, trailer := range []string{"}", "]", " {}", "x"} {
+		if err := decodeStrict([]byte(`{"a":1}`+trailer), &value); err == nil {
+			t.Errorf("trailing %q accepted", trailer)
+		}
+	}
+}

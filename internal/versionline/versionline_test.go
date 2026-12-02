@@ -16,6 +16,8 @@ func TestPUBV0053ParseIsTolerant(t *testing.T) {
 		"Corvint 1.0.0-rc.3.dev (build 12, commit " + commit + ", modified)": {Name: "Corvint", Version: "1.0.0-rc.3.dev", Build: "12", Commit: commit, Modified: true},
 		"Corvint 1.0.0-rc.3.dev (commit unknown)":                            {Name: "Corvint", Version: "1.0.0-rc.3.dev", Commit: "unknown"},
 		"Corvint 1.0.0 (build 3, signed by nobody)\n":                        {Name: "Corvint", Version: "1.0.0", Build: "3"},
+		// A later member whose name merely starts with build or commit is an unknown member.
+		"Corvint 1.0.0 (build 3, builder ci-7, commitment strong, commit unknown)": {Name: "Corvint", Version: "1.0.0", Build: "3", Commit: "unknown"},
 	} {
 		got, ok := Parse(text)
 		if !ok || got != want {
@@ -26,6 +28,7 @@ func TestPUBV0053ParseIsTolerant(t *testing.T) {
 		"Corvint 1.0.0", "Corvint 1.0.0 (build -1)", "Corvint 1.0.0 (build 01)", "Corvint 1.0.0 (build x)",
 		"Corvint 1.0.0 (commit abc)", "Corvint 1.0.0 (build 1, build 2)", "Corvint (build 1)",
 		"Corvint 1.0.0 extra (build 1)", "Corvint 1.0.0 (build 1)\nCorvint 1.0.0 (build 1)",
+		"Corvint 1.0.0 (build)", "Corvint 1.0.0 (commit)", "Corvint 1.0.0 (builder 2, build 01)",
 	} {
 		if line, ok := Parse(text); ok {
 			t.Fatalf("%q accepted: %+v", text, line)

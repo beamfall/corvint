@@ -352,8 +352,11 @@ func duplicateJSONName(raw []byte) bool {
 	if walk(0) {
 		return true
 	}
-	_, err := d.Token()
-	return err == nil
+	// Anything but whitespace after the one JSON value is trailing content. A stray closing
+	// delimiter or other text is a syntax error, not a token, so asking the decoder for another
+	// token and testing `err == nil` would accept `{"a":1}}`. Comparing against the decoder's
+	// offset needs no io import, which this package's capability boundary forbids.
+	return len(bytes.TrimSpace(raw[d.InputOffset():])) != 0
 }
 
 func sentinel(reason string) []byte {

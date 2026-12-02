@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"strings"
 	"testing"
+	"time"
 )
 
 // symbolPair renders a symbol as "kind name@line", which is short enough to
@@ -395,5 +396,76 @@ func TestLineEndingsAreNormalized(t *testing.T) {
 				t.Errorf("notes = %v, want none", notes)
 			}
 		})
+	}
+}
+
+// A run of `#` in Swift code opens a raw string only when a quote follows the whole run, so the
+// scanner must decide the run once. Deciding at every `#` re-counts the rest of the run each time,
+// which is quadratic in a line a repository (at most maxSourceBytes) controls.
+func TestSwiftHashRunIsLinearAndRawStringsStillOpen(t *testing.T) {
+	run := strings.Repeat("#", 300_000)
+	started := time.Now()
+	got, notes := extracted(t, swiftSymbols, run+"\nfunc real() {}\n")
+	if elapsed := time.Since(started); elapsed > 5*time.Second {
+		t.Fatalf("a %d-byte `#` run took %v: the scan is not linear", len(run), elapsed)
+	}
+	assertSymbols(t, "hash run", got, []string{"func real@2"})
+	if len(notes) != 0 {
+		t.Errorf("unexpected notes %v", notes)
+	}
+	got, notes = extracted(t, swiftSymbols, "let a = ###\"func fake() {}\"###\nlet b = ##x\nfunc real() {}\n")
+	assertSymbols(t, "raw string after a hash run", got, []string{"var a@1", "var b@2", "func real@3"})
+	if len(notes) != 0 {
+		t.Errorf("unexpected notes %v", notes)
+	}
+}
+
+// A dotted namespace is joined once; see TestSwiftHashRunIsLinearAndRawStringsStillOpen for why a
+// scan over one repository-controlled line must stay linear.
+func TestCSharpQualifiedNamespaceIsLinear(t *testing.T) {
+	const segments = 150_000
+	name := strings.Repeat("a.", segments) + "a"
+	started := time.Now()
+	got, notes := extracted(t, csharpSymbols, "namespace "+name+";\n")
+	if elapsed := time.Since(started); elapsed > 5*time.Second {
+		t.Fatalf("a %d-segment namespace took %v: the join is not linear", segments, elapsed)
+	}
+	if len(got) != 1 || got[0] != "module "+name+"@1" {
+		t.Errorf("long namespace: got %d symbols, want the one module named by all %d segments", len(got), segments+1)
+	}
+	if len(notes) != 0 {
+		t.Errorf("unexpected notes %v", notes)
+	}
+}
+
+// A UTF-8 byte order mark is encoding, not source. Visual Studio writes one at the head of C#
+// files; left in, it precedes the first token of line 1 and hides that line's declaration (a
+// shader file lost every symbol).
+func TestLeadingByteOrderMarkDoesNotHideTheFirstLine(t *testing.T) {
+	const bom = "\xef\xbb\xbf"
+	sources := map[string]string{
+		".cs": "public class C {}\npublic class D {}\n", ".rs": "fn plain() {}\nfn two() {}\n",
+		".swift": "func plain() {}\nfunc two() {}\n", ".kt": "fun plain() {}\nfun two() {}\n", ".kts": "fun plain() {}\n",
+		".rb": "def plain\nend\ndef two\nend\n", ".rake": "def plain\nend\n",
+		".ts": "export function plain() {}\nexport function two() {}\n", ".tsx": "export function plain() {}\n",
+		".js": "function plain() {}\nfunction two() {}\n", ".jsx": "function plain() {}\n",
+		".mjs": "function plain() {}\n", ".cjs": "function plain() {}\n",
+		".metal": "kernel void plain() {}\nkernel void two() {}\n", ".glsl": "void plain() {}\nvoid two() {}\n",
+		".hlsl": "void plain() {}\nvoid two() {}\n",
+	}
+	for extension := range symbolExtractors {
+		source, ok := sources[extension]
+		if !ok {
+			t.Fatalf("no sample source for %s: add one", extension)
+		}
+		file := Source{Path: "a/b" + extension, BlobHash: "h"}
+		want, _, _ := languageSymbols(file, source)
+		got, _, _ := languageSymbols(file, bom+source)
+		if len(want) == 0 {
+			t.Errorf("%s: the sample declares nothing", extension)
+		}
+		if fmt.Sprint(got) != fmt.Sprint(want) {
+			t.Errorf("%s: with a byte order mark got %v, want %v", extension, got, want)
+		}
 	}
 }

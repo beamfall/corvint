@@ -442,6 +442,10 @@ func TestEnvelopeRejections(t *testing.T) {
 		{"leading whitespace", " " + frame, "NONCANONICAL_REQUEST"},
 		{"unknown field", strings.Replace(frame, `"family":"rust"`, `"family":"rust","extra":1`, 1), "UNKNOWN_FIELD"},
 		{"duplicate field", strings.Replace(frame, `"family":"rust"`, `"family":"rust","family":"rust"`, 1), "NONCANONICAL_REQUEST"},
+		// A stray closing delimiter is trailing text, not a second value: the duplicate-member scan
+		// must refuse it before the decode reports the unknown member as UNKNOWN_FIELD.
+		{"unknown field then stray brace", strings.TrimSuffix(strings.Replace(frame, `"family":"rust"`, `"family":"rust","extra":1`, 1), "\n") + "}\n", "NONCANONICAL_REQUEST"},
+		{"stray closing bracket", "{\"x\":1}]\n", "NONCANONICAL_REQUEST"},
 		{"wrong family", strings.Replace(frame, `"family":"rust"`, `"family":"go"`, 1), "UNKNOWN_FAMILY"},
 		{"wrong profile", strings.Replace(frame, Profile, "corvint-analyzer-candidate/other", 1), "MALFORMED_INPUT"},
 		{"bad request id", strings.Replace(frame, `"request_id":"request-1"`, `"request_id":"bad id"`, 1), "INVALID_IDENTIFIER"},

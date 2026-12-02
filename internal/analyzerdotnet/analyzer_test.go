@@ -708,6 +708,11 @@ func TestEnvelopeRejections(t *testing.T) {
 		{"two lines", []byte("{}\n\n"), "NONCANONICAL_REQUEST"},
 		{"pretty printed", []byte("{\n \"profile\": \"x\"\n}\n"), "NONCANONICAL_REQUEST"},
 		{"not json", []byte("nonsense\n"), "NONCANONICAL_REQUEST"},
+		// A stray closing delimiter is trailing text, not a second value: the duplicate-member scan
+		// must refuse it before the decode reports the unknown member as MALFORMED_INPUT.
+		{"stray closing brace", []byte("{\"x\":1}}\n"), "NONCANONICAL_REQUEST"},
+		{"stray closing bracket", []byte("{\"x\":1}]\n"), "NONCANONICAL_REQUEST"},
+		{"stray comma", []byte("{\"x\":1},\n"), "NONCANONICAL_REQUEST"},
 	}
 	for _, testCase := range cases {
 		t.Run(testCase.name, func(t *testing.T) {

@@ -75,6 +75,31 @@ func TestStrictJSON(t *testing.T) {
 	}
 }
 
+// CCP-V0-003: a run inventory is refused, not recursed into, past the nesting bound that
+// internal/cem/wire documents. A 4 MiB run of `[` once ended the process with a fatal,
+// unrecoverable stack overflow in strictJSON.
+func TestStrictJSONNestingBound(t *testing.T) {
+	t.Parallel()
+	nested := func(depth int) []byte {
+		return []byte(strings.Repeat("[", depth) + strings.Repeat("]", depth))
+	}
+	if err := strictJSON(nested(maxStrictJSONDepth)); err != nil {
+		t.Fatalf("nesting at the bound: %v", err)
+	}
+	for name, raw := range map[string][]byte{
+		"one over the bound": nested(maxStrictJSONDepth + 1),
+		"object chain":       []byte(strings.Repeat(`{"a":`, maxStrictJSONDepth+1) + "0" + strings.Repeat("}", maxStrictJSONDepth+1)),
+		"unclosed maximum":   bytes.Repeat([]byte("["), maxRunInventoryBytes),
+	} {
+		if err := strictJSON(raw); err == nil {
+			t.Fatalf("%s accepted", name)
+		}
+	}
+	if _, err := decodeRunInventory(bytes.Repeat([]byte("["), maxRunInventoryBytes)); err == nil {
+		t.Fatal("a maximum-size inventory of open brackets was accepted")
+	}
+}
+
 func TestWireIntegers(t *testing.T) {
 	t.Parallel()
 	for _, raw := range []string{`{"start":1.0,"count":2e0}`, `{"start":0e1000000,"count":-0}`} {

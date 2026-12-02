@@ -54,13 +54,13 @@ func Parse(text string) (Line, bool) {
 	line.Name, line.Version = head[0], head[1]
 	for _, member := range strings.Split(text[open+2:len(text)-1], ", ") {
 		switch {
-		case strings.HasPrefix(member, "build"):
+		case member == "build" || strings.HasPrefix(member, "build "):
 			match := buildMember.FindStringSubmatch(member)
 			if match == nil || line.Build != "" {
 				return Line{}, false
 			}
 			line.Build = match[1]
-		case strings.HasPrefix(member, "commit"):
+		case member == "commit" || strings.HasPrefix(member, "commit "):
 			match := commitMember.FindStringSubmatch(member)
 			if match == nil || line.Commit != "" {
 				return Line{}, false

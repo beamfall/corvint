@@ -28,6 +28,8 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+
+	"github.com/Beamfall/corvint/internal/jsonend"
 )
 
 const (
@@ -196,7 +198,7 @@ func readList(root string) (List, error) {
 	if err := decoder.Decode(&list); err != nil {
 		return List{}, fmt.Errorf("%s: %v", listPath, err)
 	}
-	if decoder.More() {
+	if !jsonend.Done(decoder) {
 		return List{}, fmt.Errorf("%s: trailing data after the list", listPath)
 	}
 	return list, nil
