@@ -34,7 +34,8 @@ type Options struct {
 	// the runner's default.
 	Config string
 	// Server starts the application under test for runners that do not start
-	// it themselves (Cypress); ServerURL answers once it is ready.
+	// it themselves (Cypress); ServerURL answers once it is ready and must be
+	// on a loopback host.
 	Server, ServerURL string
 	// Browser is Cypress's --browser (a Chromium-family name or path).
 	Browser string
@@ -112,6 +113,9 @@ func Collect(ctx context.Context, o Options) ([]Outcome, string, error) {
 		o.Log = func(string, ...any) {}
 	}
 	if err := unsupportedPlatform(); err != nil {
+		return nil, "", err
+	}
+	if err := checkServerURL(o.ServerURL); err != nil {
 		return nil, "", err
 	}
 	c := &collector{Options: o}
