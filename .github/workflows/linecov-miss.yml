@@ -7,14 +7,15 @@ name: Linecov miss
 # that entry's base and fails twice at its merge commit; a confirmed
 # miss creates refs/tags/linecov-kill-go, which stops coverage exclusion until the owner deletes it
 # (LPCV-V0-020). A suspected miss is reported and never kills. It runs only commits of main.
+# V1-5743: the miss job, which builds and reruns main's code, holds read scopes only; the kill job
+# alone holds contents: write, and it checks out and runs nothing.
 on:
   workflow_run:
     workflows: [CI]
     types: [completed]
 
 permissions:
-  actions: read
-  contents: write
+  contents: read
 
 env:
   GOTOOLCHAIN: local
@@ -33,6 +34,11 @@ jobs:
     # Confirmation reruns under the recorded 50m test deadline (GLS-V0-046); the confirm step
     # stops starting suspects it cannot finish, which leaves them suspected, never confirmed.
     timeout-minutes: 360
+    permissions:
+      actions: read
+      contents: read
+    outputs:
+      confirmed: ${{ steps.confirm.outputs.confirmed }}
     steps:
       - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
         with:
@@ -289,19 +295,6 @@ jobs:
           name: linecov-suspected-miss
           path: ${{ runner.temp }}/linecov-miss/suspects.json
           retention-days: 30
-      - name: Persist coverage exclusion kill switch (GLS-V0-047, LPCV-V0-020)
-        if: always() && steps.confirm.outputs.confirmed == '1'
-        env:
-          GH_TOKEN: ${{ github.token }}
-          REPO: ${{ github.repository }}
-          HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
-        run: |
-          # This lightweight ref has no retention expiry. Existing markers are
-          # preserved, including concurrent confirmations. Only the owner may
-          # delete it after repair and requalification.
-          if ! gh api --method POST "repos/$REPO/git/refs" -f ref=refs/tags/linecov-kill-go -f sha="$HEAD_SHA"; then
-            gh api "repos/$REPO/git/ref/tags/linecov-kill-go" --jq '.ref' | grep -Fx refs/tags/linecov-kill-go
-          fi
       - name: Retain confirmed miss details
         if: always() && steps.confirm.outputs.confirmed == '1'
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
@@ -314,3 +307,27 @@ jobs:
         run: |
           echo "::error::GLS-V0-047: a confirmed line-coverage miss disabled coverage exclusion for the Go family; repair it, requalify (linecov qualify), then delete refs/tags/linecov-kill-go and any retained linecov-kill-go artifact"
           exit 1
+
+  kill:
+    # GLS-V0-047, V1-5743: persists the kill switch after the miss job, even when that job fails
+    # (a confirmed miss fails it; so does a suspect that could not be fetched). It checks out and
+    # runs no code, so the write-scoped token never shares a runner with main's tests.
+    needs: miss
+    if: always() && needs.miss.outputs.confirmed == '1'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - name: Persist coverage exclusion kill switch (GLS-V0-047, LPCV-V0-020)
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+        run: |
+          # This lightweight ref has no retention expiry. Existing markers are
+          # preserved, including concurrent confirmations. Only the owner may
+          # delete it after repair and requalification.
+          if ! gh api --method POST "repos/$REPO/git/refs" -f ref=refs/tags/linecov-kill-go -f sha="$HEAD_SHA"; then
+            gh api "repos/$REPO/git/ref/tags/linecov-kill-go" --jq '.ref' | grep -Fx refs/tags/linecov-kill-go
+          fi

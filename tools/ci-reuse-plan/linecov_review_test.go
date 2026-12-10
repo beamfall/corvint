@@ -195,8 +195,9 @@ func TestLinecovMissFetchesSyntheticTestedCommit(t *testing.T) {
 		t.Fatal("confirmation loop missing")
 	}
 	loop := body[start:]
-	writer := stepBlock(t, readWorkflow(t, "linecov-miss.yml"), "Persist coverage exclusion kill switch")
-	wantLine(t, "kill persistence after a partial confirmation failure", writer, "        if: always() && steps.confirm.outputs.confirmed == '1'")
+	workflow := readWorkflow(t, "linecov-miss.yml")
+	wantLine(t, "confirmation exported past a failing miss job", jobBlock(t, workflow, "miss"), "      confirmed: ${{ steps.confirm.outputs.confirmed }}")
+	wantLine(t, "kill persistence after a partial confirmation failure", jobBlock(t, workflow, "kill"), "    if: always() && needs.miss.outputs.confirmed == '1'")
 	remote := t.TempDir()
 	git := func(dir string, args ...string) string {
 		t.Helper()
@@ -554,6 +555,26 @@ gh() {
 				}
 			}
 		})
+	}
+}
+
+// V1-5743: the miss job, which builds and reruns main's code, holds read scopes only; the kill
+// job alone holds contents: write, and it checks out and runs no code, so the write-scoped token
+// never shares a runner with main's tests.
+func TestLinecovMissWriteScopeRunsNoCode(t *testing.T) {
+	workflow := readWorkflow(t, "linecov-miss.yml")
+	if !strings.Contains(workflow, "\npermissions:\n  contents: read\n\n") {
+		t.Fatal("workflow-level permissions are not exactly contents: read")
+	}
+	miss, kill := jobBlock(t, workflow, "miss"), jobBlock(t, workflow, "kill")
+	if !strings.Contains(miss, "    permissions:\n      actions: read\n      contents: read\n    outputs:") || strings.Contains(miss, ": write") {
+		t.Fatal("the miss job holds more than actions: read and contents: read")
+	}
+	if !strings.Contains(kill, "    needs: miss\n") || !strings.Contains(kill, "    permissions:\n      contents: write\n    steps:\n") {
+		t.Fatal("the kill job does not follow the miss job with exactly contents: write")
+	}
+	if strings.Contains(kill, "uses:") || strings.Contains(kill, "working-directory") || strings.Count(kill, "      - name: ") != 1 {
+		t.Fatal("the kill job must be the single kill-switch step, with no action and no checkout")
 	}
 }
 
