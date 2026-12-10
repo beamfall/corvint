@@ -26,7 +26,7 @@ func TestRunCollectsRealUnitCoverage(t *testing.T) {
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
-			plan := realCoveragePlan(t, test.testBody, 30*time.Second)
+			plan := realCoveragePlan(t, test.testBody, realCoverageTimeout)
 			result, err := Run(context.Background(), plan)
 			if err != nil {
 				t.Fatalf("Run: %v; stderr=%s", err, result.Stderr.Data)
@@ -184,7 +184,7 @@ func TestCoverageRejectsEscapingTarget(t *testing.T) {
 }
 
 func TestCoverageDirtyTerminalIsNeverComplete(t *testing.T) {
-	plan := realCoveragePlan(t, `func TestValue(t *testing.T) { t.Fatal("expected") }`, 30*time.Second)
+	plan := realCoveragePlan(t, `func TestValue(t *testing.T) { t.Fatal("expected") }`, realCoverageTimeout)
 	result, err := Run(context.Background(), plan)
 	if err != nil {
 		t.Fatal(err)
@@ -238,6 +238,11 @@ func TestCoverageTerminalFailuresArePartial(t *testing.T) {
 		})
 	}
 }
+
+// realCoverageTimeout bounds the nested coverage `go test`, which compiles the fixture and
+// the instrumented standard library from a cold cache. On a loaded hosted runner under -race
+// that took 24s when it passed and exceeded the old 30s bound twice (V1-5262).
+const realCoverageTimeout = 2 * time.Minute
 
 func realCoveragePlan(t *testing.T, testBody string, timeout time.Duration) Plan {
 	t.Helper()
