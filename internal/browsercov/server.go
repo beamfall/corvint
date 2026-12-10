@@ -6,7 +6,9 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"net"
 	"net/http"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -58,7 +60,7 @@ func (c *collector) startServer(ctx context.Context, dir string) (stop func() st
 		}
 		return reason
 	}
-	client := &http.Client{Timeout: 2 * time.Second}
+	client := probeClient()
 	for {
 		if c.ServerURL == "" {
 			return stop, nil
@@ -77,6 +79,41 @@ func (c *collector) startServer(ctx context.Context, dir string) (stop func() st
 		case <-time.After(100 * time.Millisecond):
 		}
 	}
+}
+
+// probeClient polls the readiness URL. Any response means the server is up,
+// so redirects are never followed: the probe cannot be bounced elsewhere.
+func probeClient() *http.Client {
+	return &http.Client{
+		Timeout: 2 * time.Second,
+		CheckRedirect: func(*http.Request, []*http.Request) error {
+			return http.ErrUseLastResponse
+		},
+	}
+}
+
+// checkServerURL accepts an empty URL or an http(s) URL on a loopback host:
+// the server under test is started locally, so the readiness probe never
+// needs to reach another host.
+func checkServerURL(raw string) error {
+	if raw == "" {
+		return nil
+	}
+	u, err := url.Parse(raw)
+	if err != nil {
+		return fmt.Errorf("browsercov: server URL %q: %v", raw, err)
+	}
+	if u.Scheme != "http" && u.Scheme != "https" {
+		return fmt.Errorf("browsercov: server URL %q: want http or https", raw)
+	}
+	host := u.Hostname()
+	if strings.EqualFold(host, "localhost") {
+		return nil
+	}
+	if ip := net.ParseIP(host); ip != nil && ip.IsLoopback() {
+		return nil
+	}
+	return fmt.Errorf("browsercov: server URL %q: want a loopback host (localhost, 127.0.0.1 or [::1])", raw)
 }
 
 // flush sends SIGUSR2 to every live process under test and waits for each
