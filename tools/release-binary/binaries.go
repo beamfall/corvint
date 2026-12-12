@@ -72,6 +72,8 @@ func (b Binary) stampVariables() []string {
 var (
 	binaryNamePattern = regexp.MustCompile(`^corvint(-[a-z0-9]+)*$`)
 	decisionPattern   = regexp.MustCompile(`^[0-9]{4}$`)
+	// platformPattern bounds goos and goarch, which name archives and output paths.
+	platformPattern = regexp.MustCompile(`^[a-z0-9]+$`)
 )
 
 func decodeStrict(raw []byte, into any) error {
@@ -129,7 +131,7 @@ func (c Catalog) validate() error {
 	}
 	seenTarget := map[string]bool{}
 	for _, target := range c.Targets {
-		if target.GOOS == "" || target.GOARCH == "" || seenTarget[target.id()] {
+		if !platformPattern.MatchString(target.GOOS) || !platformPattern.MatchString(target.GOARCH) || seenTarget[target.id()] {
 			return fmt.Errorf("target %q must be a unique goos/goarch pair", target.id())
 		}
 		if (target.GOOS == "windows") != (target.Suffix == ".exe") {
