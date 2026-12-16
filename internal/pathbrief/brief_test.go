@@ -10,7 +10,10 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"syscall"
 	"testing"
+
+	"github.com/Beamfall/corvint/internal/procgroup"
 )
 
 const (
@@ -46,8 +49,31 @@ func TestBuildStructureAndInstructions(t *testing.T) {
 func TestBuildNoCommitIsAnError(t *testing.T) {
 	root := t.TempDir()
 	git(t, root, "init", "-q")
-	if _, err := Build(context.Background(), root, []string{"a"}, Sources{}); err == nil {
-		t.Fatal("no error without a commit")
+	if _, err := Build(context.Background(), root, []string{"a"}, Sources{}); !errors.Is(err, errGit) {
+		t.Fatalf("unborn HEAD: got %v, want Git read failure", err)
+	}
+}
+
+// V1-5757: Git can exit successfully before a sandbox denies the group check.
+func TestBuildCleanupPermission(t *testing.T) {
+	root := newRepo(t, map[string]string{"a": "content"})
+	before := build(t, root, Sources{}, "a")
+	run := runProcess
+	t.Cleanup(func() { runProcess = run })
+	calls := 0
+	runProcess = func(ctx context.Context, spec procgroup.Spec) procgroup.Observation {
+		o := run(ctx, spec)
+		if o.Err != nil || o.ExitStatus != 0 || !o.OwnedProcessGroupCleanup || strings.TrimSpace(string(o.Stdout)) != before.Revision {
+			t.Fatalf("expected successful HEAD resolution before injection: %+v", o)
+		}
+		calls++
+		o.OwnedProcessGroupCleanup = false
+		o.Err = fmt.Errorf("quiescence: %w", syscall.EPERM)
+		return o
+	}
+	got, err := Build(context.Background(), root, []string{"a"}, Sources{})
+	if calls != 1 || !errors.Is(err, ErrCleanupPermission) || got.Revision != "" {
+		t.Fatalf("calls %d, brief %+v, error %v", calls, got, err)
 	}
 }
 

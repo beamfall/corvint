@@ -71,6 +71,13 @@ func pathContextRangeRefusal(what string) error {
 	return argumentError("argument --path: not allowed with " + what + "; the path brief reads the committed tree at HEAD and takes no task text or change range; the report for a change range is: corvint impact --base <sha>")
 }
 
+func pathContextFailure(err error) string {
+	if errors.Is(err, pathbrief.ErrCleanupPermission) {
+		return "permission denied while verifying Git process group cleanup; run in an environment that permits process group checks or try corvint impact PATH for supported files"
+	}
+	return "cannot read the committed tree at HEAD"
+}
+
 // runPathContext prints the path brief. It writes nothing, and a missing optional source never
 // fails it (TBC-V1-011).
 func runPathContext(ctx context.Context, options taskContextOptions, stdout, stderr io.Writer) int {
@@ -87,7 +94,7 @@ func runPathContext(ctx context.Context, options taskContextOptions, stdout, std
 		Tests: pathContextTests(options.root),
 	})
 	if err != nil {
-		emitError(stderr, &gokernel.Error{Code: "path-brief-unavailable", Message: "cannot read the committed tree at HEAD"})
+		emitError(stderr, &gokernel.Error{Code: "path-brief-unavailable", Message: pathContextFailure(err)})
 		return 2
 	}
 	if err := gokernel.WriteCanonicalJSON(stdout, brief); err != nil {
