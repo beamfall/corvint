@@ -192,7 +192,7 @@ func walkSourceFiles(root string, accept func(name string) bool, includedDirecto
 // is called with each directory's repository-relative path ("." for root)
 // before its entries are read, so a graph cache can stamp every directory
 // whose listing the walk observed (AFP-V0-391).
-func walkSourceFilesContext(ctx context.Context, root string, accept func(name string) bool, includedDirectories []string, visitDirectory func(string), record *recording) ([]string, bool, error) {
+func walkSourceFilesContext(ctx context.Context, root string, accept func(name string) bool, includedDirectories []string, visitDirectory func(string), source *Source) ([]string, bool, error) {
 	if root == "" || !filepath.IsAbs(root) {
 		return nil, false, fmt.Errorf("%w: root %q is not absolute", ErrInvalidLanguage, root)
 	}
@@ -252,20 +252,28 @@ func walkSourceFilesContext(ctx context.Context, root string, accept func(name s
 	// hidden package. Keep its module manifest for the nested reach checks.
 	var checkout func(string) bool
 	separate := func(dir string) bool {
+		// Stateless walks cannot carry exclusions to the module selector.
+		if source == nil {
+			return false
+		}
 		if checkout == nil {
 			checkout = foreignCheckouts(ctx, root)
 		}
 		if !checkout(dir) {
 			return false
 		}
-		if record != nil {
-			record.refuse("linked checkout membership is not cache-stamped")
+		if source.record != nil {
+			source.record.refuse("linked checkout membership is not cache-stamped")
 		}
 		relative, err := filepath.Rel(root, dir)
 		if err != nil || !ValidRelativePath(filepath.ToSlash(relative)) {
 			return false
 		}
-		files = append(files, filepath.ToSlash(relative)+"/go.mod")
+		relative = filepath.ToSlash(relative)
+		source.mu.Lock()
+		source.skippedCheckouts = append(source.skippedCheckouts, relative)
+		source.mu.Unlock()
+		files = append(files, relative+"/go.mod")
 		return true
 	}
 	var walkIncluded func(string) (bool, error)

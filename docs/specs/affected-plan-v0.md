@@ -156,6 +156,8 @@ deterministic plan for one dirty worktree in bounded time with an explicit unkno
   index, no root go.work, matching first-line module declarations and no replacement in
   either manifest. Uncertain membership keeps the bounded traversal. A graph relying on
   registration MUST NOT be persisted without stamps covering that evidence.
+  A skipped checkout remains unobserved and MUST NOT be offered as runnable under
+  AFP-V0-650. Its parent suite cannot cover a change across an unseen module boundary.
   As the go tool does, the plugin ignores every directory
   named `testdata` below an observed module's root, with its descendants: no unit is built from
   it, a `go.mod` there is not a nested-module frontier, and the plugin does not own a `.go` path

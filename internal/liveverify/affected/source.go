@@ -19,12 +19,13 @@ import (
 // Source is one explicit source universe. A disk source retains the existing
 // live APIs; an FS source reads exclusively from its supplied filesystem.
 type Source struct {
-	ctx   context.Context
-	root  string
-	fsys  fs.FS
-	mu    sync.Mutex
-	walks map[string]*sharedWalk
-	fatal error
+	ctx              context.Context
+	root             string
+	fsys             fs.FS
+	mu               sync.Mutex
+	walks            map[string]*sharedWalk
+	skippedCheckouts []string
+	fatal            error
 	// record, when set, notes every disk observation for a graph cache
 	// stamp (AFP-V0-391).
 	record *recording
@@ -92,6 +93,14 @@ func ByName(accept func(name string) bool) func(relative, name string) bool {
 	return func(_, name string) bool { return accept(name) }
 }
 
+// SkippedCheckout reports a linked checkout whose manifest was retained
+// without walking its contents. Its nested module boundaries are unknown.
+func (s *Source) SkippedCheckout(dir string) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return slices.Contains(s.skippedCheckouts, dir)
+}
+
 // FilesIncluding is Files with explicit language-owned exceptions to
 // SkippedDirectories; accept receives the relative path and the base name.
 func (s *Source) FilesIncluding(accept func(relative, name string) bool, included ...string) (filesOut []string, boundedOut bool, errOut error) {
@@ -130,7 +139,7 @@ func (s *Source) FilesIncluding(accept func(relative, name string) bool, include
 			if s.record != nil {
 				visit = func(relative string) { s.record.path(s.root, relative, false) }
 			}
-			shared.files, shared.bounded, shared.err = walkSourceFilesContext(s.ctx, s.root, acceptEveryName, included, visit, s.record)
+			shared.files, shared.bounded, shared.err = walkSourceFilesContext(s.ctx, s.root, acceptEveryName, included, visit, s)
 		} else {
 			shared.files, shared.bounded, shared.err = walkSourceFS(s.fsys, acceptEveryName, included)
 		}

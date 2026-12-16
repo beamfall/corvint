@@ -295,7 +295,7 @@ func (language Language) UnitsSource(root *affected.Source) (affected.Result, er
 		return affected.Result{}, err
 	}
 	unobserved := unobservedModules(evidence, modules)
-	return affected.Result{Units: units, Frontier: sortedKeys(frontier), Unobserved: unobserved, Runnable: runnableModules(evidence, unobserved)}, nil
+	return affected.Result{Units: units, Frontier: sortedKeys(frontier), Unobserved: unobserved, Runnable: runnableModules(root, evidence, unobserved)}, nil
 }
 
 // runnableModules lists the unobserved nested modules that no observed
@@ -308,10 +308,15 @@ func (language Language) UnitsSource(root *affected.Source) (affected.Result, er
 // draws in through a directory replacement (or judged while a nested
 // manifest that could do so is unreadable) is not runnable and keeps the
 // AFP-V0-191 unobserved-directory frontier.
-func runnableModules(evidence []nestedModule, unobserved []string) []string {
+func runnableModules(root *affected.Source, evidence []nestedModule, unobserved []string) []string {
 	directories := make([]string, 0, len(unobserved))
 	for _, judged := range evidence {
 		directory := path.Dir(judged.Manifest)
+		// go test ./... stops at nested go.mod files. A skipped checkout
+		// cannot certify coverage of an explicit change beneath it.
+		if root.SkippedCheckout(directory) {
+			continue
+		}
 		if (judged.Open == "" || judged.Dependent) && judged.Drawn == "" && slices.Contains(unobserved, directory) {
 			directories = append(directories, directory)
 		}
