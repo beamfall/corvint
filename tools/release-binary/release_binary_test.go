@@ -8,6 +8,7 @@ import (
 	"compress/gzip"
 	"context"
 	"encoding/json"
+	"fmt"
 	"go/ast"
 	"go/parser"
 	"go/token"
@@ -217,6 +218,9 @@ func TestCatalogRefusesDecisionlessUndeclaredSetAndUnclassifiedBinary(t *testing
 	mutate(`"role": "support"`, `"role": "support", "versionSet": "core"`, "support binary has no version set")
 	mutate(`"package": "./cmd/corvint-gamma"`, `"package": "./cmd/other"`, "package must be ./cmd/corvint-gamma")
 	mutate(`"stamp": "none"`, `"stamp": "receipt"`, "stamp must be omitted or none")
+	// goos and goarch name archives and output paths, so only [a-z0-9]+ is accepted.
+	mutate(fmt.Sprintf(`"goos": %q`, runtime.GOOS), `"goos": "../x"`, "must be a unique goos/goarch pair")
+	mutate(fmt.Sprintf(`"goarch": %q`, runtime.GOARCH), `"goarch": "AMD64"`, "must be a unique goos/goarch pair")
 	// ARTIFACT-BIN-V0-005: a version set named like a binary would make NAME/vX.Y.Z ambiguous.
 	raw, err := os.ReadFile(f.catalog)
 	if err != nil {
