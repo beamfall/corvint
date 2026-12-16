@@ -133,11 +133,11 @@ func releaseFixture(t *testing.T, e *engine, binary []byte, apps map[string][]by
 	a := coreArchiveOf(t, e.platform, binary)
 	name := "corvint_" + e.platform + ".tar.gz"
 	archives := map[string][]byte{name: a}
-	r := release{Tag: "v1.0.0-rc.1", Published: time.Now(), Prerelease: true, Body: "experimental", Assets: []asset{{name, "https://github.com/archive"}, {"SHA256SUMS", "https://github.com/sums"}, {"verification-report.json", "https://github.com/qualification"}}}
+	r := release{Tag: "v1.0.0-rc.1", Published: time.Now(), Prerelease: true, Body: "experimental", Assets: []asset{{Name: name, URL: "https://github.com/archive"}, {Name: "SHA256SUMS", URL: "https://github.com/sums"}, {Name: "verification-report.json", URL: "https://github.com/qualification"}}}
 	for app, b := range apps {
 		n := app + "_" + e.platform + ".tar.gz"
 		archives[n] = b
-		r.Assets = append(r.Assets, asset{n, "https://github.com/apps/" + n})
+		r.Assets = append(r.Assets, asset{Name: n, URL: "https://github.com/apps/" + n})
 	}
 	var sums strings.Builder
 	for n, b := range archives {
@@ -219,7 +219,7 @@ func TestUPDV0001TasksInstalledVersion(t *testing.T) {
 func relationClient(e *engine, tag string, assets map[string][]byte) {
 	r := release{Tag: tag, Published: time.Now()}
 	for name := range assets {
-		r.Assets = append(r.Assets, asset{name, "https://github.com/" + name})
+		r.Assets = append(r.Assets, asset{Name: name, URL: "https://github.com/" + name})
 	}
 	rows, _ := json.Marshal([]release{r})
 	e.client = &http.Client{Transport: transportFunc(func(req *http.Request) (*http.Response, error) {
@@ -299,7 +299,7 @@ func TestUPDV0009CheckStatesRelation(t *testing.T) {
 func TestUPDV0001PaginationCapUnknown(t *testing.T) {
 	e := fixtureEngine(t)
 	rows := make([]release, 100)
-	rows[0] = release{Tag: "v1", Published: time.Now(), Assets: []asset{{"corvint_" + e.platform + ".tar.gz", "https://github.com/archive"}}}
+	rows[0] = release{Tag: "v1", Published: time.Now(), Assets: []asset{{Name: "corvint_" + e.platform + ".tar.gz", URL: "https://github.com/archive"}}}
 	b, _ := json.Marshal(rows)
 	calls := 0
 	e.client = &http.Client{Transport: transportFunc(func(*http.Request) (*http.Response, error) {
@@ -1006,17 +1006,17 @@ func TestUPDV0367CheckExplainsSourceAndUnknown(t *testing.T) {
 			return &http.Response{StatusCode: status, Body: io.NopCloser(bytes.NewReader(b))}, nil
 		})}
 	}
-	core := asset{"corvint_" + e.platform + ".tar.gz", "https://github.com/core"}
+	core := asset{Name: "corvint_" + e.platform + ".tar.gz", URL: "https://github.com/core"}
 	serve(200, []release{
 		{Tag: "v1.0.0-rc.3", Prerelease: true, Published: time.Now(), Assets: []asset{core}},
-		{Tag: "tasks-dev-20261030.1", Prerelease: true, Published: time.Now().Add(time.Hour), Assets: []asset{{"corvint-tasks_" + e.platform + ".tar.gz", "https://github.com/tasks"}}},
+		{Tag: "tasks-dev-20261030.1", Prerelease: true, Published: time.Now().Add(time.Hour), Assets: []asset{{Name: "corvint-tasks_" + e.platform + ".tar.gz", URL: "https://github.com/tasks"}}},
 		{Tag: "v9.0.0", Draft: true, Published: time.Now(), Assets: []asset{core}},
 	})
 	r, err := e.run(context.Background(), "check")
 	if err != nil || r.AvailableTag != "v1.0.0-rc.3" || r.Source != "beamfall/corvint" || r.Channel != "v" || r.ReleasesObserved == nil || *r.ReleasesObserved != 2 || r.UnknownReason != "" || r.Freshness != "RELEASE_OBSERVED" || r.Authenticated {
 		t.Fatalf("prerelease check: %+v %v", r, err)
 	}
-	serve(200, []release{{Tag: "tasks-dev-20261030.1", Published: time.Now(), Assets: []asset{{"corvint-tasks_" + e.platform + ".tar.gz", "https://github.com/tasks"}}}})
+	serve(200, []release{{Tag: "tasks-dev-20261030.1", Published: time.Now(), Assets: []asset{{Name: "corvint-tasks_" + e.platform + ".tar.gz", URL: "https://github.com/tasks"}}}})
 	r, err = e.run(context.Background(), "check")
 	if err == nil || r.Freshness != "UNKNOWN" || r.InstalledVersion == "" || r.ReleasesObserved == nil || *r.ReleasesObserved != 1 || !strings.Contains(r.UnknownReason, `none has a tag starting "v"`) || !strings.Contains(r.UnknownReason, "owner-authorized") {
 		t.Fatalf("no Core release: %+v %v", r, err)
@@ -1067,7 +1067,7 @@ func TestUPDV0368TokenReachesOnlyTheAPIHost(t *testing.T) {
 		return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader("[]"))}, nil
 	})}
 	for _, address := range []string{"https://api.github.com/repos/beamfall/corvint/releases", "https://github.com/beamfall/corvint/releases/download/v1/x", "https://release-assets.githubusercontent.com/x"} {
-		if _, err := e.get(context.Background(), address, metadataLimit); err != nil {
+		if _, err := e.get(context.Background(), address, "application/vnd.github+json", metadataLimit); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -1205,4 +1205,50 @@ func TestCoreEntryMustBindApplyChecksum_UPDV0009(t *testing.T) {
 	assets["SHA256SUMS"] = row
 	assets[coreEntry] = []byte(strings.Replace(entry, `"build":`, `"build":"1","build":`, 1))
 	check("UNKNOWN")
+}
+
+func TestPrivateReleaseAsset(t *testing.T) {
+	e := fixtureEngine(t)
+	e.api = "https://api.github.com/repos/beamfall/corvint-tasks/releases"
+	e.token = "test-token"
+	var rel release
+	if err := json.Unmarshal([]byte(`{"assets":[{"id":42,"name":"SHA256SUMS","browser_download_url":"https://github.com/browser"}]}`), &rel); err != nil {
+		t.Fatal(err)
+	}
+	var requests int
+	failRedirect := false
+	e.client = &http.Client{CheckRedirect: checkRedirect, Transport: transportFunc(func(req *http.Request) (*http.Response, error) {
+		requests++
+		switch requests {
+		case 1:
+			if req.URL.String() != e.api+"/assets/42" || req.Header.Get("Accept") != "application/octet-stream" || req.Header.Get("Authorization") != "Bearer test-token" {
+				t.Fatal("incorrect authenticated API request")
+			}
+			return &http.Response{StatusCode: 302, Header: http.Header{"Location": {"https://release-assets.githubusercontent.com/file?sig=private-signature"}}, Body: http.NoBody}, nil
+		case 2:
+			if req.URL.Host != "release-assets.githubusercontent.com" || req.Header.Get("Authorization") != "" {
+				t.Fatal("unexpected redirect or forwarded credentials")
+			}
+			if failRedirect {
+				return nil, errors.New("connection failed")
+			}
+		default:
+			t.Fatal("unexpected asset request")
+		}
+		return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader("sums"))}, nil
+	})}
+	data, err := e.asset(t.Context(), rel, "SHA256SUMS", metadataLimit)
+	if err != nil || string(data) != "sums" || requests != 2 {
+		t.Fatalf("asset result %q, requests %d, error %v", data, requests, err)
+	}
+	requests = 0
+	failRedirect = true
+	_, err = e.asset(t.Context(), rel, "SHA256SUMS", metadataLimit)
+	if requests != 2 || err == nil || strings.Contains(err.Error(), "private-signature") {
+		t.Fatalf("unsafe redirect failure after %d requests: %v", requests, err)
+	}
+	rel.Assets[0].ID = 0
+	if _, err = e.asset(t.Context(), rel, "SHA256SUMS", metadataLimit); err == nil {
+		t.Fatal("accepted missing asset ID")
+	}
 }

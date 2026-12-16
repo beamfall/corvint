@@ -73,7 +73,7 @@ func TestUPDV0920ApplyInstallsATagReleaseOutput(t *testing.T) {
 	r := release{Tag: "v" + core.Version, Published: time.Now(), Prerelease: strings.Contains(core.Version, "-")}
 	for _, entry := range entries {
 		if entry.Type().IsRegular() {
-			r.Assets = append(r.Assets, asset{entry.Name(), "https://github.com/assets/" + entry.Name()})
+			r.Assets = append(r.Assets, asset{Name: entry.Name(), URL: "https://github.com/assets/" + entry.Name()})
 		}
 	}
 	rows, err := json.Marshal([]release{r})
