@@ -1031,6 +1031,11 @@ func TestUPDV0367CheckExplainsSourceAndUnknown(t *testing.T) {
 	if err == nil || r.Channel != "tasks-dev-" || r.InstalledBuild != 7 || !strings.Contains(r.UnknownReason, "lists 0 published release(s)") || !strings.Contains(r.UnknownReason, "tasks-dev-YYYYMMDD.N") {
 		t.Fatalf("empty inventory: %+v %v", r, err)
 	}
+	serve(404, nil)
+	r, err = e.run(context.Background(), "check")
+	if err == nil || r.Freshness != "UNKNOWN" || !strings.Contains(r.UnknownReason, "--github-token-env") || !strings.Contains(r.UnknownReason, "does not establish") {
+		t.Fatalf("private inventory: %+v %v", r, err)
+	}
 	serve(403, nil)
 	r, err = e.run(context.Background(), "check")
 	if err == nil || r.Freshness != "UNKNOWN" || !strings.Contains(r.UnknownReason, "status 403") || !strings.Contains(r.UnknownReason, "--github-token-env") {
@@ -1139,4 +1144,52 @@ func TestUPDV0910DevelopmentBuildPrecedesItsRelease(t *testing.T) {
 			t.Fatalf("%s against %s reason: %q", c.label, c.tag, r.RelationReason)
 		}
 	}
+}
+
+func TestCoreEntryBuild_UPDV0009(t *testing.T) {
+	e := fixtureEngine(t)
+	writeScript(t, filepath.Join(e.config.BinDir, "corvint"), 407)
+	name := "corvint_" + e.platform + ".tar.gz"
+	digest := hash([]byte("archive"))
+	for _, tc := range []struct {
+		build string
+		sum   string
+		want  string
+	}{
+		{"204", digest, "LOCAL_NEWER"}, {"407", digest, "CURRENT"}, {"408", digest, "UPDATE_AVAILABLE"},
+		{"204", hash(nil), "UNKNOWN"}, {"0", digest, "UNKNOWN"},
+	} {
+		entry := fmt.Sprintf(`{"schema":"corvint.release-entry/1","name":"corvint","versionSet":"core","version":"1.0.0-rc.3","build":%q,"archives":[{"goos":%q,"goarch":%q,"name":%q,"sha256":%q}]}`, tc.build, runtime.GOOS, runtime.GOARCH, name, tc.sum)
+		relationClient(&e, "v1.0.0-rc.3", map[string][]byte{name: nil, coreEntry: []byte(entry), "SHA256SUMS": []byte(digest + "  " + name + "\n")})
+		r, err := e.run(context.Background(), "check")
+		if err != nil || r.Relation != tc.want || (r.RelationBasis == "build") != (tc.want != "UNKNOWN") {
+			t.Fatalf("%+v: %+v %v", tc, r, err)
+		}
+	}
+}
+
+func TestCoreEntryMustBindApplyChecksum_UPDV0009(t *testing.T) {
+	e := fixtureEngine(t)
+	writeScript(t, filepath.Join(e.config.BinDir, "corvint"), 407)
+	name := "corvint_" + e.platform + ".tar.gz"
+	sum := hash(nil)
+	entry := fmt.Sprintf(`{"schema":"corvint.release-entry/1","name":"corvint","versionSet":"core","version":"1.0.0","build":"500","archives":[{"goos":%q,"goarch":%q,"name":%q,"sha256":%q}]}`, runtime.GOOS, runtime.GOARCH, name, sum)
+	row := []byte(sum + "  " + name + "\n")
+	assets := map[string][]byte{name: nil, coreEntry: []byte(entry), "SHA256SUMS": row, "corvint.SHA256SUMS": row}
+	check := func(want string) {
+		t.Helper()
+		relationClient(&e, "v1.0.0", assets)
+		r, err := e.run(context.Background(), "check")
+		if err != nil || r.Relation != want || (want == "UNKNOWN" && r.RelationReason == "") {
+			t.Fatalf("%s: %+v %v", want, r, err)
+		}
+	}
+	check("UPDATE_AVAILABLE")
+	delete(assets, "SHA256SUMS")
+	check("UNKNOWN")
+	assets["SHA256SUMS"] = []byte(hash([]byte("other")) + "  " + name + "\n")
+	check("UNKNOWN")
+	assets["SHA256SUMS"] = row
+	assets[coreEntry] = []byte(strings.Replace(entry, `"build":`, `"build":"1","build":`, 1))
+	check("UNKNOWN")
 }

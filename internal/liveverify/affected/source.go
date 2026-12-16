@@ -130,7 +130,7 @@ func (s *Source) FilesIncluding(accept func(relative, name string) bool, include
 			if s.record != nil {
 				visit = func(relative string) { s.record.path(s.root, relative, false) }
 			}
-			shared.files, shared.bounded, shared.err = walkSourceFilesContext(s.ctx, s.root, acceptEveryName, included, visit)
+			shared.files, shared.bounded, shared.err = walkSourceFilesContext(s.ctx, s.root, acceptEveryName, included, visit, s.record)
 		} else {
 			shared.files, shared.bounded, shared.err = walkSourceFS(s.fsys, acceptEveryName, included)
 		}

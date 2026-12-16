@@ -1,12 +1,15 @@
 package affected
 
 import (
+	"github.com/Beamfall/corvint/internal/gitstatus"
 	"github.com/Beamfall/corvint/internal/repopath"
 
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
 	"io/fs"
+	"os"
 	"path"
 	"path/filepath"
 	"sort"
@@ -182,14 +185,14 @@ func acceptEveryName(string) bool { return true }
 
 // walkSourceFiles is one traversal of root for SourceFilesIncluding.
 func walkSourceFiles(root string, accept func(name string) bool, includedDirectories []string) ([]string, bool, error) {
-	return walkSourceFilesContext(context.Background(), root, accept, includedDirectories, nil)
+	return walkSourceFilesContext(context.Background(), root, accept, includedDirectories, nil, nil)
 }
 
 // walkSourceFilesContext is one traversal of root. visitDirectory, when set,
 // is called with each directory's repository-relative path ("." for root)
 // before its entries are read, so a graph cache can stamp every directory
 // whose listing the walk observed (AFP-V0-391).
-func walkSourceFilesContext(ctx context.Context, root string, accept func(name string) bool, includedDirectories []string, visitDirectory func(string)) ([]string, bool, error) {
+func walkSourceFilesContext(ctx context.Context, root string, accept func(name string) bool, includedDirectories []string, visitDirectory func(string), record *recording) ([]string, bool, error) {
 	if root == "" || !filepath.IsAbs(root) {
 		return nil, false, fmt.Errorf("%w: root %q is not absolute", ErrInvalidLanguage, root)
 	}
@@ -245,6 +248,26 @@ func walkSourceFilesContext(ctx context.Context, root string, accept func(name s
 		files = append(files, slashed)
 		return nil
 	}
+	// Only skip an independently registered checkout, never an arbitrary
+	// hidden package. Keep its module manifest for the nested reach checks.
+	var checkout func(string) bool
+	separate := func(dir string) bool {
+		if checkout == nil {
+			checkout = foreignCheckouts(ctx, root)
+		}
+		if !checkout(dir) {
+			return false
+		}
+		if record != nil {
+			record.refuse("linked checkout membership is not cache-stamped")
+		}
+		relative, err := filepath.Rel(root, dir)
+		if err != nil || !ValidRelativePath(filepath.ToSlash(relative)) {
+			return false
+		}
+		files = append(files, filepath.ToSlash(relative)+"/go.mod")
+		return true
+	}
 	var walkIncluded func(string) (bool, error)
 	walkIncluded = func(includedRoot string) (bool, error) {
 		includedEntries := 1
@@ -275,6 +298,9 @@ func walkSourceFilesContext(ctx context.Context, root string, accept func(name s
 					return fs.SkipDir
 				}
 				if SkippedDirectories[name] && !includedSourceDirectory(name, included) {
+					return fs.SkipDir
+				}
+				if included["."] && strings.HasPrefix(filepath.Base(includedRoot), ".") && separate(current) {
 					return fs.SkipDir
 				}
 				if (SkippedDirectories[name] || strings.HasPrefix(name, ".")) && includedSourceDirectory(name, included) {
@@ -318,6 +344,9 @@ func walkSourceFilesContext(ctx context.Context, root string, accept func(name s
 				return fs.SkipDir
 			}
 			if (SkippedDirectories[name] || strings.HasPrefix(name, ".")) && includedSourceDirectory(name, included) {
+				if included["."] && strings.HasPrefix(name, ".") && separate(current) {
+					return fs.SkipDir
+				}
 				subtreeBounded, subtreeErr := walkIncluded(current)
 				bounded = bounded || subtreeBounded
 				if subtreeErr != nil {
@@ -349,4 +378,86 @@ func includedSourceDirectory(name string, included map[string]bool) bool {
 		return false
 	}
 	return included[name] || included["."] && strings.HasPrefix(name, ".")
+}
+
+// foreignCheckouts requires positive registration and absence from both
+// HEAD and the index. A workspace can explicitly list a nested module, so
+// retain the normal traversal when go.work exists or evidence is unavailable.
+func foreignCheckouts(ctx context.Context, root string) func(string) bool {
+	none := func(string) bool { return false }
+	if _, err := os.Lstat(filepath.Join(root, "go.work")); !os.IsNotExist(err) {
+		return none
+	}
+	common, err := gitstatus.CommonDirectory(root)
+	if err != nil {
+		return none
+	}
+	module := checkoutModule(root)
+	if module == "" {
+		return none
+	}
+	run := boundedGitRunner(gitstatus.Executable())
+	list, err := run(ctx, root, MaxStatusBytes, "worktree", "list", "--porcelain", "-z")
+	if err != nil {
+		return none
+	}
+	roots := map[string]bool{}
+	for field := range bytes.SplitSeq(list, []byte{0}) {
+		dir, ok := strings.CutPrefix(string(field), "worktree ")
+		if ok && strings.HasPrefix(dir, root+string(filepath.Separator)+".") {
+			roots[dir] = true
+		}
+	}
+	if len(roots) == 0 {
+		return none
+	}
+	// A tracked spelling with different case may still name this checkout.
+	tracked := map[string]bool{}
+	for _, args := range [][]string{{"ls-tree", "-rz", "--name-only", "HEAD"}, {"ls-files", "--cached", "-z"}} {
+		paths, err := run(ctx, root, MaxStatusBytes, args...)
+		if err != nil {
+			return none
+		}
+		for field := range bytes.SplitSeq(paths, []byte{0}) {
+			if len(field) == 0 || field[0] != '.' {
+				continue
+			}
+			dir := filepath.Join(root, filepath.FromSlash(string(field)))
+			for len(dir) > len(root) {
+				tracked[strings.ToLower(dir)] = true
+				dir = filepath.Dir(dir)
+			}
+		}
+	}
+	return func(dir string) bool {
+		if !roots[dir] || tracked[strings.ToLower(dir)] || checkoutModule(dir) != module {
+			return false
+		}
+		// Check both directions without following an arbitrary gitdir pointer.
+		marker, err := ReadSource(dir, ".git")
+		if err != nil {
+			return false
+		}
+		target, ok := strings.CutPrefix(strings.TrimSpace(string(marker)), "gitdir: ")
+		if !ok || filepath.Dir(target) != filepath.Join(common, "worktrees") {
+			return false
+		}
+		backlink, err := ReadSource(common, "worktrees/"+filepath.Base(target)+"/gitdir")
+		return err == nil && strings.TrimSpace(string(backlink)) == filepath.Join(dir, ".git")
+	}
+}
+
+// Only compare the module identity. Dependencies may vary across branches.
+// A replacement could couple the two checkouts, so retain the full walk.
+func checkoutModule(root string) string {
+	data, err := ReadSource(root, "go.mod")
+	if err != nil || bytes.Contains(data, []byte("replace")) {
+		return ""
+	}
+	first, _, _ := bytes.Cut(data, []byte("\n"))
+	fields := strings.Fields(string(first))
+	if len(fields) != 2 || fields[0] != "module" {
+		return ""
+	}
+	return fields[1]
 }

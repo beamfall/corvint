@@ -122,7 +122,11 @@ The baseline is manual archive verification and copying binaries, with external 
   `installedBuild` with the integer `build` declared by the release's Tasks report for the host
   platform (`UPD-V0-017`; reported as `availableBuild`), accepted only when its `profile` is `corvint-tasks-archive/0`, its
   `target` is the host platform and its `archiveSha256` equals the `SHA256SUMS` digest of the
-  platform archive; basis `build`. Core release metadata declares no build number, so Core compares
+  platform archive; basis `build`. Core uses the positive build in `corvint.release-entry.json`
+  when present. Require schema `corvint.release-entry/1`, binary `corvint`, version set
+  `core`, the tag version, and exactly one matching platform archive with the digest in
+  the same aggregate `SHA256SUMS` used by apply. Invalid or unbound entries yield `UNKNOWN`.
+  Only when that entry is absent, Core compares
   the whole-field semantic version (SemVer 2.0.0, no leading zeros) in the installed version label
   with the release tag by precedence, ignoring build metadata; basis `version`. `LOCAL_NEWER`
   carries a `relationReason` naming the would-be downgrade: on basis `build` one that `apply`
@@ -132,7 +136,7 @@ The baseline is manual archive verification and copying binaries, with external 
   `relationReason` and no basis. `check` still writes no files and the relation never gates
   `apply`, which keeps deciding from the verified candidate. Failure modes: a Tasks release whose
   declaration disagrees with the archive's internal build is caught only by `apply`'s verification;
-  two Core builds of one version label report `CURRENT`. Falsifier: a check result with an observed
+  two legacy Core builds without entries and with one version label report `CURRENT`. Falsifier: a check result with an observed
   release and no relation, an `UNKNOWN` without a reason, a relation computed from an unbound
   declaration or a malformed version, or a basis-`build` `LOCAL_NEWER` for a release `apply` would
   install. Rollback of this requirement:
@@ -283,7 +287,8 @@ The baseline is manual archive verification and copying binaries, with external 
   (RC tags `vX.Y.Z-rc.N` and stable `vX.Y.Z`), and Tasks from the GitHub releases of
   `beamfall/corvint-tasks` on the `tasks-dev-` channel (`tasks-dev-YYYYMMDD.N`), each independently.
   Before decision 0594 both channels were read from `beamfall/corvint`; Core no longer bundles or
-  publishes Tasks.
+  publishes Tasks. An HTTP 404 for the inventory is distinct from a successful empty list.
+  Retain unknown freshness and name the access check without inferring that no release exists.
   Discovery MUST admit published prereleases, so an RC or developer build is checkable before, and
   without, any published stable `v1.0.0`. Every `check` and `apply` result MUST carry `source` and
   `channel`, including a refusal before any request; after a completely read inventory it MUST
