@@ -1175,3 +1175,34 @@ func TestUPDV0009CoreEntryOutranksDevLabel(t *testing.T) {
 		}
 	}
 }
+
+func TestCoreEntryMustBindApplyChecksum_UPDV0009(t *testing.T) {
+	e := fixtureEngine(t)
+	writeScript(t, filepath.Join(e.config.BinDir, "corvint"), 407)
+	name := "corvint_" + e.platform + ".tar.gz"
+	sum := hash(nil)
+	entry := fmt.Sprintf(`{"schema":"corvint.release-entry/1","name":"corvint","versionSet":"core","version":"1.0.0","build":"500","archives":[{"goos":%q,"goarch":%q,"name":%q,"sha256":%q}]}`, runtime.GOOS, runtime.GOARCH, name, sum)
+	row := []byte(sum + "  " + name + "\n")
+	assets := map[string][]byte{name: nil, coreEntry: []byte(entry), "SHA256SUMS": row, "corvint.SHA256SUMS": row}
+	check := func(want string) {
+		t.Helper()
+		relationClient(&e, "v1.0.0", assets)
+		r, err := e.run(context.Background(), "check")
+		if err != nil || r.Relation != want || (want == "UNKNOWN" && r.RelationReason == "") {
+			t.Fatalf("%s: %+v %v", want, r, err)
+		}
+	}
+	check("UPDATE_AVAILABLE")
+	assets[coreEntry] = []byte(strings.Replace(entry, `"build":"500"`, `"build":"0500"`, 1))
+	check("UNKNOWN")
+	assets[coreEntry] = []byte(strings.Replace(entry, `"archives":[`, fmt.Sprintf(`"archives":[{"goos":%q,"goarch":%q,"name":"other"},`, runtime.GOOS, runtime.GOARCH), 1))
+	check("UNKNOWN")
+	assets[coreEntry] = []byte(entry)
+	delete(assets, "SHA256SUMS")
+	check("UNKNOWN")
+	assets["SHA256SUMS"] = []byte(hash([]byte("other")) + "  " + name + "\n")
+	check("UNKNOWN")
+	assets["SHA256SUMS"] = row
+	assets[coreEntry] = []byte(strings.Replace(entry, `"build":`, `"build":"1","build":`, 1))
+	check("UNKNOWN")
+}

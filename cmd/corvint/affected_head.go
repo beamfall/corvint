@@ -67,22 +67,41 @@ func affectedHeadError(head, cause string) error {
 // of root's objects under the temporary directory, outside the repository, and
 // returns that checkout and its removal (AFP-V0-9989). Only Git objects and
 // refs are read from root: never its working tree, index or untracked files.
-// A tree entry whose content is not a blob of this repository (a gitlink or a
-// symlink) is refused rather than resolved on the host.
+// Only the root CLAUDE.md alias to a regular AGENTS.md blob is admitted.
+// Check its literal target before enabling symlinks in the private checkout.
 func materializeAffectedHead(ctx context.Context, root, head string) (string, func(), error) {
 	git := gitstatus.Executable()
 	listing, err := hermeticGitCommand(ctx, git, root, "ls-tree", "-r", "-z", "--full-tree", head).Output()
 	if err != nil {
 		return "", nil, affectedHeadError(head, "its tree could not be listed")
 	}
+	alias, regular := "", false
 	for entry := range bytes.SplitSeq(bytes.TrimSuffix(listing, []byte{0}), []byte{0}) {
 		header, path, _ := strings.Cut(string(entry), "\t")
 		switch mode, _, _ := strings.Cut(header, " "); mode {
+		case "100644", "100755":
+			if path == "AGENTS.md" {
+				regular = true
+			}
 		case "160000":
 			return "", nil, affectedHeadError(head, "its tree holds the gitlink "+pythonRepr(path)+", whose content is not in this repository's objects")
 		case "120000":
-			return "", nil, affectedHeadError(head, "its tree holds the symlink "+pythonRepr(path)+", whose target is not a Git object")
+			if path != "CLAUDE.md" {
+				return "", nil, affectedHeadError(head, "its tree holds the symlink "+pythonRepr(path))
+			}
+			alias = header
 		}
+	}
+	symlinks := "core.symlinks=false"
+	if alias != "" {
+		// Compare object IDs to avoid reading an unbounded symlink blob.
+		hash := hermeticGitCommand(ctx, git, root, "hash-object", "--stdin")
+		hash.Stdin = strings.NewReader("AGENTS.md")
+		id, err := hash.Output()
+		if err != nil || !regular || alias != "120000 blob "+strings.TrimSpace(string(id)) {
+			return "", nil, affectedHeadError(head, "its tree holds the symlink CLAUDE.md without a direct AGENTS.md target")
+		}
+		symlinks = "core.symlinks=true"
 	}
 	scratch, err := os.MkdirTemp("", "corvint-affected-head-")
 	if err != nil {
@@ -108,9 +127,16 @@ func materializeAffectedHead(ctx context.Context, root, head string) (string, fu
 		cleanup()
 		return "", nil, affectedHeadError(head, "the repository's objects could not be cloned into private scratch")
 	}
-	if err := hermeticGitCommand(ctx, git, checkout, "-c", "core.symlinks=false", "-c", "advice.detachedHead=false", "checkout", "--quiet", "--detach", head, "--").Run(); err != nil {
+	if err := hermeticGitCommand(ctx, git, checkout, "-c", symlinks, "-c", "advice.detachedHead=false", "checkout", "--quiet", "--detach", head, "--").Run(); err != nil {
 		cleanup()
 		return "", nil, affectedHeadError(head, "it could not be checked out in private scratch")
+	}
+	if alias != "" {
+		target, err := os.Readlink(filepath.Join(checkout, "CLAUDE.md"))
+		if err != nil || target != "AGENTS.md" {
+			cleanup()
+			return "", nil, affectedHeadError(head, "the documentation symlink could not be materialized")
+		}
 	}
 	return checkout, cleanup, nil
 }

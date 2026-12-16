@@ -133,3 +133,50 @@ func TestNestedModuleTheRootBuildsOrCannotReadIsNotRunnable_AFPV0650(t *testing.
 		})
 	}
 }
+
+// A parent suite cannot cover a submodule hidden by the checkout boundary.
+func TestSkippedCheckoutCannotCoverNestedTest_AFPV0650(t *testing.T) {
+	root, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeFiles(t, root, map[string]string{"go.mod": "module example.org/root\n", "main.go": "package main\n"})
+	gitIn(t, root, "init", "-q")
+	gitIn(t, root, "add", ".")
+	gitIn(t, root, "commit", "-qm", "base")
+	const lane = ".lanes/one"
+	const dirty = lane + "/sub/x_test.go"
+	gitIn(t, root, "worktree", "add", "-q", "--detach", lane, "HEAD")
+	writeFiles(t, root, map[string]string{dirty: "package sub\n"})
+	ctx := context.Background()
+	result, err := golang.New().Units(ctx, root)
+	if err != nil || !slices.Contains(result.Unobserved, lane) || slices.Contains(result.Unobserved, lane+"/sub") {
+		t.Fatalf("checkout boundary missing: %v %v", result.Unobserved, err)
+	}
+	graph, err := affected.Build(ctx, root, golang.New())
+	if err != nil {
+		t.Fatal(err)
+	}
+	plan := affected.Select(graph, []string{dirty})
+	want := affected.Unknown{Reason: affected.UnknownLanguageFrontier, Detail: "go:unobserved-directory:" + lane + ":" + dirty}
+	if slices.Contains(result.Runnable, lane) || plan.Scope != affected.ScopeUnknown || !slices.Contains(plan.Unknown, want) {
+		t.Fatalf("runnable=%v scope=%s unknown=%v", result.Runnable, plan.Scope, plan.Unknown)
+	}
+
+	// The same checkout now contains a consumer of the outer module.
+	writeFiles(t, root, map[string]string{
+		lane + "/sub/go.mod": "module example.org/sub\nrequire example.org/root v1.0.0\nreplace example.org/root => ../../..\n",
+		lane + "/sub/use.go": "package sub\nimport _ \"example.org/root/lib\"\n",
+		"lib/lib.go":         "package lib\n",
+		"lib/lib_test.go":    "package lib\nimport \"testing\"\nfunc TestLib(t *testing.T) {}\n",
+	})
+	graph, err = affected.Build(ctx, root, golang.New())
+	if err != nil {
+		t.Fatal(err)
+	}
+	plan = affected.Select(graph, []string{"lib/lib.go"})
+	want = affected.Unknown{Reason: affected.UnknownLanguageFrontier, Detail: golang.FrontierNestedModule}
+	if plan.Scope != affected.ScopeUnknown || !slices.Contains(plan.Unknown, want) {
+		t.Fatalf("dependent module lost: scope=%s unknown=%v", plan.Scope, plan.Unknown)
+	}
+}

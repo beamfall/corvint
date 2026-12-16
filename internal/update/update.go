@@ -9,6 +9,7 @@ import (
 	"debug/buildinfo"
 	"encoding/hex"
 	"encoding/json"
+	jsonv2 "encoding/json/v2"
 	"errors"
 	"fmt"
 	"io"
@@ -1088,23 +1089,33 @@ const coreEntry = "corvint.release-entry.json"
 
 func coreDeclaredBuild(data []byte, tag, platform, digest string) (int, error) {
 	var entry struct {
-		Schema, Name, Version, Build, VersionSet string
-		Archives                                 []struct{ GOOS, GOARCH, Name, SHA256 string }
+		Schema     string `json:"schema"`
+		Name       string `json:"name"`
+		Version    string `json:"version"`
+		VersionSet string `json:"versionSet"`
+		Build      string `json:"build"`
+		Archives   []struct {
+			GOOS   string `json:"goos"`
+			GOARCH string `json:"goarch"`
+			Name   string `json:"name"`
+			SHA256 string `json:"sha256"`
+		} `json:"archives"`
 	}
-	if err := json.Unmarshal(data, &entry); err != nil {
+	if err := jsonv2.Unmarshal(data, &entry); err != nil {
 		return 0, errors.New("unreadable Core build declaration")
 	}
 	build, err := strconv.Atoi(entry.Build)
-	if err != nil || build <= 0 || entry.Schema != "corvint.release-entry/1" || entry.Name != "corvint" || entry.VersionSet != "core" ||
+	if err != nil || build <= 0 || strconv.Itoa(build) != entry.Build || entry.Schema != "corvint.release-entry/1" || entry.Name != "corvint" || entry.VersionSet != "core" ||
 		"v"+entry.Version != tag || !semverRE.MatchString(entry.Version) {
 		return 0, errors.New("Core build declaration does not match the release")
 	}
 	matched := false
 	for _, a := range entry.Archives {
-		if a.Name != "corvint_"+platform+".tar.gz" {
+		name := "corvint_" + platform + ".tar.gz"
+		if a.Name != name && a.GOOS+"_"+a.GOARCH != platform {
 			continue
 		}
-		if matched || a.GOOS+"_"+a.GOARCH != platform || digest == "" || a.SHA256 != digest {
+		if matched || a.Name != name || a.GOOS+"_"+a.GOARCH != platform || digest == "" || a.SHA256 != digest {
 			return 0, errors.New("Core build declaration does not match the release archive")
 		}
 		matched = true

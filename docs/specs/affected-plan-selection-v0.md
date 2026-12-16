@@ -3514,10 +3514,13 @@ reporting only: they are derived from `plan.selected` after selection and never 
   `--playwright-config`, `--playwright-discovery`, `--playwright-env`, `--line-index`,
   `--line-exec` and `--line-test-timeout`, each exit 2 naming the option and that `--head` reads
   only Git objects. A HEAD tree that holds a gitlink (its content is not in this repository's
-  objects) or a symlink (its target is not a Git object), or a clone or checkout that fails, SHALL refuse with exit 2 and the error code
+  objects) or a symlink other than the canonical documentation alias, or a clone or checkout that fails, SHALL refuse with exit 2 and the error code
   `unsupported-affected-head`, writing no plan. The temporary directory is transient private
   scratch like the `--snapshot` scratch of `plansnapshot.Materialize`, never repository, Git,
   trace or `.corvint/` state, and never an input beyond the Git objects it was written from.
+  The only admitted symlink is root `CLAUDE.md` with literal target `AGENTS.md` and a regular
+  root blob at that path. Verify the link blob before checkout and its literal value afterward.
+  A missing target, a chain, a different target or a host unable to create the link must refuse.
 
 ### Location sources reach rule (d) (V1-3999)
 
