@@ -6,13 +6,25 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"slices"
 	"strings"
 	"testing"
 
 	"github.com/Beamfall/corvint/internal/liveverify/affected"
+	"github.com/Beamfall/corvint/internal/pathbrief"
 	"github.com/Beamfall/corvint/internal/testevidencedoc"
 )
+
+func TestPathContextFailure(t *testing.T) {
+	t.Parallel()
+	if got := pathContextFailure(pathbrief.ErrCleanupPermission); !strings.Contains(got, "process group cleanup") || !strings.Contains(got, "corvint impact") {
+		t.Errorf("cleanup guidance: %q", got)
+	}
+	if got := pathContextFailure(errors.New("private detail")); got != "cannot read the committed tree at HEAD" {
+		t.Errorf("Git failure: %q", got)
+	}
+}
 
 // TBC-V1-009: the argument shapes of `context --path`.
 func TestPathContextParse(t *testing.T) {
