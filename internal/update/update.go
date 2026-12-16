@@ -75,8 +75,8 @@ type Result struct {
 	// cannot be ordered against releases (UPD-V0-010).
 	InstalledBuildStatus string `json:"installedBuildStatus,omitempty"`
 	AvailableTag         string `json:"availableTag,omitempty"`
-	// AvailableBuild is the build a release declares in its bound
-	// manifest. Relation compares installed with available on RelationBasis
+	// AvailableBuild is the build a release declares for the platform archive.
+	// Relation compares installed with available on RelationBasis
 	// (build or version), or is UNKNOWN with RelationReason (UPD-V0-009).
 	AvailableBuild int    `json:"availableBuild,omitempty"`
 	Relation       string `json:"relation,omitempty"`
@@ -252,11 +252,11 @@ func (e engine) unknownReason(err error, observed int) string {
 	asset := name + "_" + e.platform + ".tar.gz"
 	switch {
 	case errors.Is(err, errReleaseNotFound):
-		hint := "verify repository access and the official release channel"
+		hint := "verify that the token has read access to the repository"
 		if !e.authenticated() {
-			hint = "retry with --github-token-env for an account with repository read access"
+			hint = "retry with --github-token-env naming a token with repository read access"
 		}
-		return fmt.Sprintf("%s release inventory returned HTTP status 404; %s. This does not establish whether %s releases exist", officialSource(e.config.Component), hint, channel(e.config.Component))
+		return fmt.Sprintf("%s returned HTTP status 404; the repository may be private, inaccessible or missing; %s", officialSource(e.config.Component), hint)
 	case errors.Is(err, errNoRelease):
 		return fmt.Sprintf("%s lists %d published release(s) and none has a tag starting %q with asset %s; an official %s release must be published (an owner-authorized action, docs/RELEASE-RUNBOOK.md) before freshness can be known", officialSource(e.config.Component), observed, channel(e.config.Component), asset, map[string]string{"core": "Core RC or stable (vX.Y.Z-rc.N)", "tasks": "Tasks developer (tasks-dev-YYYYMMDD.N)"}[e.config.Component])
 	case errors.Is(err, errPaginationCap):
@@ -269,6 +269,7 @@ func (e engine) unknownReason(err error, observed int) string {
 	return fmt.Sprintf("the release inventory of %s could not be read (%v); %s", officialSource(e.config.Component), err, hint)
 }
 
+var errReleaseNotFound = errors.New("release HTTP status 404")
 var errNoRelease = errors.New("no matching release; freshness UNKNOWN")
 var errPaginationCap = errors.New("release pagination cap reached; freshness UNKNOWN")
 
@@ -596,6 +597,8 @@ func (e engine) run(ctx context.Context, command string) (r Result, err error) {
 		return r, err
 	}
 	if build < r.InstalledBuild {
+		r.AvailableBuild, r.Relation, r.RelationBasis = build, "LOCAL_NEWER", "build"
+		r.RelationReason = "the verified candidate build is lower than the installed build"
 		return r, errors.New("refusing downgrade")
 	}
 	if build == r.InstalledBuild && candidateDigest != oldDigest {
@@ -928,9 +931,6 @@ func allowedURL(u *url.URL) error {
 	}
 	return errors.New("unapproved download host")
 }
-
-var errReleaseNotFound = errors.New("release HTTP status 404")
-
 func (e engine) get(ctx context.Context, address string, limit int64) ([]byte, error) {
 	u, err := url.Parse(address)
 	if err != nil {
@@ -954,10 +954,10 @@ func (e engine) get(ctx context.Context, address string, limit int64) ([]byte, e
 		return nil, err
 	}
 	defer res.Body.Close()
-	if res.StatusCode == http.StatusNotFound {
-		return nil, errReleaseNotFound
-	}
 	if res.StatusCode != 200 {
+		if res.StatusCode == http.StatusNotFound {
+			return nil, errReleaseNotFound
+		}
 		return nil, fmt.Errorf("release HTTP status %d", res.StatusCode)
 	}
 	data, err := io.ReadAll(io.LimitReader(res.Body, limit+1))
@@ -1010,25 +1010,19 @@ func (e engine) discover(ctx context.Context) (release, int, error) {
 }
 
 // relate states how the selected release compares with the installed build
-// (UPD-V0-009). A Tasks release declares its build in its qualification
-// report (UPD-V0-017), bound to the archive digest in SHA256SUMS. Core uses the
-// per-binary release entry when present. Older releases only carry a tag.
+// (UPD-V0-009). Only legacy Core releases lack a build declaration.
 func (e engine) relate(ctx context.Context, rel release, r *Result) {
 	r.Relation = "UNKNOWN"
 	if r.InstalledBuildStatus == "UNNUMBERED" {
 		r.RelationReason = unnumberedReason
 		if e.config.Component == "tasks" {
-			r.AvailableBuild, _ = e.declaredTasksBuild(ctx, rel)
+			r.AvailableBuild, _ = e.declaredBuild(ctx, rel)
 		}
 		return
 	}
 	var cmp int
 	if e.config.Component == "tasks" || slices.ContainsFunc(rel.Assets, func(a asset) bool { return a.Name == coreEntry }) {
-		declare := e.declaredTasksBuild
-		if e.config.Component == "core" {
-			declare = e.declaredCoreBuild
-		}
-		build, err := declare(ctx, rel)
+		build, err := e.declaredBuild(ctx, rel)
 		if err != nil {
 			r.RelationReason = err.Error()
 			return
@@ -1068,62 +1062,7 @@ func (e engine) relate(ctx context.Context, rel release, r *Result) {
 	}
 }
 
-const coreEntry = "corvint.release-entry.json"
-
-// A malformed or unbound entry must not fall back to version ordering.
-func (e engine) declaredCoreBuild(ctx context.Context, rel release) (int, error) {
-	raw, err := e.asset(ctx, rel, coreEntry, metadataLimit)
-	if err != nil {
-		return 0, err
-	}
-	var entry struct {
-		Schema     string `json:"schema"`
-		Name       string `json:"name"`
-		Version    string `json:"version"`
-		VersionSet string `json:"versionSet"`
-		Build      string `json:"build"`
-		Archives   []struct {
-			Goos   string `json:"goos"`
-			Goarch string `json:"goarch"`
-			Name   string `json:"name"`
-			Sha256 string `json:"sha256"`
-		} `json:"archives"`
-	}
-	invalid := errors.New("Core release entry does not match the release archive")
-	if jsonv2.Unmarshal(raw, &entry) != nil || entry.Schema != "corvint.release-entry/1" || entry.Name != "corvint" || entry.VersionSet != "core" || "v"+entry.Version != rel.Tag || !semverRE.MatchString(entry.Version) {
-		return 0, invalid
-	}
-	build, err := strconv.Atoi(entry.Build)
-	if err != nil || build <= 0 || strconv.Itoa(build) != entry.Build {
-		return 0, invalid
-	}
-	checksums, err := e.asset(ctx, rel, "SHA256SUMS", metadataLimit)
-	if err != nil {
-		return 0, err
-	}
-	sums, err := parseSums(checksums)
-	if err != nil {
-		return 0, err
-	}
-	name := "corvint_" + e.platform + ".tar.gz"
-	matched := false
-	for _, a := range entry.Archives {
-		platform := a.Goos + "_" + a.Goarch
-		if a.Name != name && platform != e.platform {
-			continue
-		}
-		if matched || a.Name != name || platform != e.platform || a.Sha256 == "" || sums[name] != a.Sha256 {
-			return 0, invalid
-		}
-		matched = true
-	}
-	if !matched {
-		return 0, invalid
-	}
-	return build, nil
-}
-
-func (e engine) declaredTasksBuild(ctx context.Context, rel release) (int, error) {
+func (e engine) declaredBuild(ctx context.Context, rel release) (int, error) {
 	sumsData, err := e.asset(ctx, rel, "SHA256SUMS", metadataLimit)
 	if err != nil {
 		return 0, err
@@ -1132,11 +1071,59 @@ func (e engine) declaredTasksBuild(ctx context.Context, rel release) (int, error
 	if err != nil {
 		return 0, err
 	}
+	if e.config.Component == "core" {
+		data, err := e.asset(ctx, rel, coreEntry, metadataLimit)
+		if err != nil {
+			return 0, err
+		}
+		return coreDeclaredBuild(data, rel.Tag, e.platform, sums["corvint_"+e.platform+".tar.gz"])
+	}
 	b, _, err := e.tasksDeclaration(ctx, rel)
 	if err != nil {
 		return 0, err
 	}
 	return tasksDeclaredBuild(b, e.platform, sums["corvint-tasks_"+e.platform+".tar.gz"])
+}
+
+const coreEntry = "corvint.release-entry.json"
+
+func coreDeclaredBuild(data []byte, tag, platform, digest string) (int, error) {
+	var entry struct {
+		Schema     string `json:"schema"`
+		Name       string `json:"name"`
+		Version    string `json:"version"`
+		VersionSet string `json:"versionSet"`
+		Build      string `json:"build"`
+		Archives   []struct {
+			GOOS   string `json:"goos"`
+			GOARCH string `json:"goarch"`
+			Name   string `json:"name"`
+			SHA256 string `json:"sha256"`
+		} `json:"archives"`
+	}
+	if err := jsonv2.Unmarshal(data, &entry); err != nil {
+		return 0, errors.New("unreadable Core build declaration")
+	}
+	build, err := strconv.Atoi(entry.Build)
+	if err != nil || build <= 0 || strconv.Itoa(build) != entry.Build || entry.Schema != "corvint.release-entry/1" || entry.Name != "corvint" || entry.VersionSet != "core" ||
+		"v"+entry.Version != tag || !semverRE.MatchString(entry.Version) {
+		return 0, errors.New("Core build declaration does not match the release")
+	}
+	matched := false
+	for _, a := range entry.Archives {
+		name := "corvint_" + platform + ".tar.gz"
+		if a.Name != name && a.GOOS+"_"+a.GOARCH != platform {
+			continue
+		}
+		if matched || a.Name != name || a.GOOS+"_"+a.GOARCH != platform || digest == "" || a.SHA256 != digest {
+			return 0, errors.New("Core build declaration does not match the release archive")
+		}
+		matched = true
+	}
+	if !matched {
+		return 0, errors.New("Core build declaration lacks the platform archive")
+	}
+	return build, nil
 }
 
 // tasksDeclarationName is the per-platform Tasks qualification report asset

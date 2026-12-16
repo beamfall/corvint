@@ -368,8 +368,8 @@ func TestUPDV0004ActivationDowngradeCancelRace(t *testing.T) {
 	writeScript(t, dest, 164)
 	releaseClient(t, &e, 163)
 	before, _ := digest(dest)
-	if _, err := e.run(context.Background(), "apply"); err == nil {
-		t.Fatal("downgrade accepted")
+	if r, err := e.run(context.Background(), "apply"); err == nil || err.Error() != "refusing downgrade" || r.AvailableBuild != 163 || r.Relation != "LOCAL_NEWER" {
+		t.Fatalf("unexpected downgrade result: %+v %v", r, err)
 	}
 	after, _ := digest(dest)
 	if before != after {
@@ -1032,10 +1032,14 @@ func TestUPDV0367CheckExplainsSourceAndUnknown(t *testing.T) {
 		t.Fatalf("empty inventory: %+v %v", r, err)
 	}
 	serve(404, nil)
-	r, err = e.run(context.Background(), "check")
-	if err == nil || r.Freshness != "UNKNOWN" || !strings.Contains(r.UnknownReason, "--github-token-env") || !strings.Contains(r.UnknownReason, "does not establish") {
-		t.Fatalf("private inventory: %+v %v", r, err)
+	for _, token := range []string{"", "test-token"} {
+		e.token = token
+		r, err = e.run(context.Background(), "check")
+		if err == nil || r.Freshness != "UNKNOWN" || r.ReleasesObserved != nil || !strings.Contains(r.UnknownReason, "404") || !strings.Contains(r.UnknownReason, "private") || strings.Contains(r.UnknownReason, "--github-token-env") != (token == "") {
+			t.Fatalf("hidden inventory: %+v %v", r, err)
+		}
 	}
+	e.token = ""
 	serve(403, nil)
 	r, err = e.run(context.Background(), "check")
 	if err == nil || r.Freshness != "UNKNOWN" || !strings.Contains(r.UnknownReason, "status 403") || !strings.Contains(r.UnknownReason, "--github-token-env") {
@@ -1146,23 +1150,27 @@ func TestUPDV0910DevelopmentBuildPrecedesItsRelease(t *testing.T) {
 	}
 }
 
-func TestCoreEntryBuild_UPDV0009(t *testing.T) {
+func TestUPDV0009CoreEntryOutranksDevLabel(t *testing.T) {
 	e := fixtureEngine(t)
-	writeScript(t, filepath.Join(e.config.BinDir, "corvint"), 407)
+	dest := filepath.Join(e.config.BinDir, "corvint")
+	if err := execfile.WriteFile(dest, []byte("#!/bin/sh\necho 'Corvint 1.0.0-rc.3.dev (build 220)'\n"), 0700); err != nil {
+		t.Fatal(err)
+	}
 	name := "corvint_" + e.platform + ".tar.gz"
+	osName, arch, _ := strings.Cut(e.platform, "_")
 	digest := hash([]byte("archive"))
-	for _, tc := range []struct {
-		build string
-		sum   string
-		want  string
-	}{
-		{"204", digest, "LOCAL_NEWER"}, {"407", digest, "CURRENT"}, {"408", digest, "UPDATE_AVAILABLE"},
-		{"204", hash(nil), "UNKNOWN"}, {"0", digest, "UNKNOWN"},
+	for _, tc := range []struct{ version, build, digest, want string }{
+		{"1.0.0-rc.3", "204", digest, "LOCAL_NEWER"},
+		{"1.0.0-rc.3", "220", digest, "CURRENT"},
+		{"1.0.0-rc.3", "221", digest, "UPDATE_AVAILABLE"},
+		{"1.0.0-rc.3", "204", "wrong", "UNKNOWN"},
+		{"1.0.0-rc.2", "204", digest, "UNKNOWN"},
+		{"1.0.0-rc.3", "0", digest, "UNKNOWN"},
 	} {
-		entry := fmt.Sprintf(`{"schema":"corvint.release-entry/1","name":"corvint","versionSet":"core","version":"1.0.0-rc.3","build":%q,"archives":[{"goos":%q,"goarch":%q,"name":%q,"sha256":%q}]}`, tc.build, runtime.GOOS, runtime.GOARCH, name, tc.sum)
-		relationClient(&e, "v1.0.0-rc.3", map[string][]byte{name: nil, coreEntry: []byte(entry), "SHA256SUMS": []byte(digest + "  " + name + "\n")})
+		entry := fmt.Sprintf(`{"schema":"corvint.release-entry/1","name":"corvint","versionSet":"core","version":%q,"build":%q,"archives":[{"goos":%q,"goarch":%q,"name":%q,"sha256":%q}]}`, tc.version, tc.build, osName, arch, name, tc.digest)
+		relationClient(&e, "v1.0.0-rc.3", map[string][]byte{name: nil, "SHA256SUMS": []byte(digest + "  " + name + "\n"), coreEntry: []byte(entry)})
 		r, err := e.run(context.Background(), "check")
-		if err != nil || r.Relation != tc.want || (r.RelationBasis == "build") != (tc.want != "UNKNOWN") {
+		if err != nil || r.Relation != tc.want || (tc.want == "UNKNOWN" && (r.RelationReason == "" || r.AvailableBuild != 0)) || (tc.want != "UNKNOWN" && (r.RelationBasis != "build" || fmt.Sprint(r.AvailableBuild) != tc.build)) {
 			t.Fatalf("%+v: %+v %v", tc, r, err)
 		}
 	}
@@ -1185,6 +1193,11 @@ func TestCoreEntryMustBindApplyChecksum_UPDV0009(t *testing.T) {
 		}
 	}
 	check("UPDATE_AVAILABLE")
+	assets[coreEntry] = []byte(strings.Replace(entry, `"build":"500"`, `"build":"0500"`, 1))
+	check("UNKNOWN")
+	assets[coreEntry] = []byte(strings.Replace(entry, `"archives":[`, fmt.Sprintf(`"archives":[{"goos":%q,"goarch":%q,"name":"other"},`, runtime.GOOS, runtime.GOARCH), 1))
+	check("UNKNOWN")
+	assets[coreEntry] = []byte(entry)
 	delete(assets, "SHA256SUMS")
 	check("UNKNOWN")
 	assets["SHA256SUMS"] = []byte(hash([]byte("other")) + "  " + name + "\n")
