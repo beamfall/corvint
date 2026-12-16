@@ -2,7 +2,7 @@
 
 import { spawn } from 'node:child_process';
 import { checkLiveObservation } from './live-observation.mjs';
-import { readFile } from 'node:fs/promises';
+import { access, constants, readFile, stat } from 'node:fs/promises';
 import path from 'node:path';
 import process from 'node:process';
 import { fileURLToPath } from 'node:url';
@@ -169,8 +169,11 @@ function appendBounded(chunks, chunk, state, maximum, streamName, child) {
 }
 
 export async function runDriver(driver, testCase, limits, { timeoutMs = 5000 } = {}) {
+  if (typeof driver !== 'string' || !driver || /[\0\r\n]/u.test(driver)) throw new Error('invalid driver path');
   const absoluteDriver = path.resolve(driver);
+  if (!(await stat(absoluteDriver)).isFile()) throw new Error('driver must be a regular file');
   const javascript = /\.(?:c|m)?js$/u.test(absoluteDriver);
+  await access(absoluteDriver, javascript ? constants.R_OK : constants.X_OK);
   const executable = javascript ? process.execPath : absoluteDriver;
   const argv = javascript ? [absoluteDriver] : [];
   const child = spawn(executable, argv, {

@@ -9,6 +9,11 @@ import { checkObservation, loadManifest, parseJsonStrict, runDriver, runSuite, v
 const here = path.dirname(fileURLToPath(import.meta.url));
 const manifest = await loadManifest(path.join(here, 'cases.json'));
 
+test('driver rejects invalid paths and directories before launch', async () => {
+  await assert.rejects(runDriver('bad\npath', {}, manifest.limits), /invalid driver path/);
+  await assert.rejects(runDriver(here, {}, manifest.limits), /regular file/);
+});
+
 test('manifest is well formed and covers every required hostile family', () => {
   assert.deepEqual(validateManifest(manifest), []);
   assert.ok(manifest.cases.length >= 20);
@@ -18,13 +23,18 @@ test('manifest is well formed and covers every required hostile family', () => {
   }
 });
 
-test('manifest requirement references exactly cover the frozen VS Code specification', async () => {
+test('host vectors and the CI workflow test cover the frozen VS Code specification', async () => {
   const specification = await readFile(path.join(here, '../../docs/specs/vscode-extension-v0.md'), 'utf8');
   const specificationRequirements = new Set([...specification.matchAll(/\*\*(VSC-V0-\d{3})\.\*\*/gu)].map((match) => match[1]));
   const caseRequirements = new Set(manifest.cases.flatMap((item) => item.requirements));
   assert.ok(specificationRequirements.size > 0, 'specification has no normative requirement IDs');
   assert.deepEqual([...caseRequirements].filter((id) => !specificationRequirements.has(id)), [], 'case references unknown requirement IDs');
-  assert.deepEqual([...specificationRequirements].filter((id) => !caseRequirements.has(id)), [], 'specification requirement lacks a conformance vector');
+  // VSC-V0-080 governs CI itself. A host driver cannot observe workflow selection.
+  const workflowTest = await readFile(path.join(here, '../../tools/ci-reuse-plan/vscode_workflow_test.go'), 'utf8');
+  assert.match(workflowTest, /^func TestVSCV0080ExtensionWorkflowRunsOnContractChanges\(/mu);
+  assert.ok(specificationRequirements.has('VSC-V0-080'));
+  const covered = new Set([...caseRequirements, 'VSC-V0-080']);
+  assert.deepEqual([...specificationRequirements].filter((id) => !covered.has(id)), [], 'specification requirement lacks coverage');
 });
 
 test('every declarative expectation is enforced by the observation checker', async () => {

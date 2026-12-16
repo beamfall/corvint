@@ -1,4 +1,4 @@
-import { readFileSync, lstatSync, openSync, fstatSync, readSync, closeSync, realpathSync } from 'node:fs';
+import { accessSync, constants, statSync, readFileSync, lstatSync, openSync, fstatSync, readSync, closeSync, realpathSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { spawn, execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
@@ -98,6 +98,11 @@ for (const [signal, code] of [['SIGINT', 130], ['SIGTERM', 143]]) process.on(sig
 });
 export class Child {
   constructor(argv, cwd, timeout = 120000) {
+    assert(Array.isArray(argv) && typeof argv[0] === 'string' && isAbsolute(argv[0]) &&
+      !/[\0\r\n]/u.test(argv[0]) && argv.every(arg => typeof arg === 'string' && !arg.includes('\0')),
+      'expected an absolute executable and literal arguments');
+    assert(statSync(argv[0]).isFile(), 'child executable must be a regular file');
+    accessSync(argv[0], constants.X_OK);
     verifyPins();
     this.timeout = timeout; this.argv = argv; this.stdout = Buffer.alloc(0); this.stderr = Buffer.alloc(0); this.observed = new Map(); this.failure = undefined; this.closed = false;
     this.process = spawn(argv[0], argv.slice(1), { cwd, env: process.env, shell: false, detached: true, stdio: ['pipe', 'pipe', 'pipe'] });
