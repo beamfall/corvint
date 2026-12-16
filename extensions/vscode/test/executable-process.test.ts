@@ -5,7 +5,7 @@ import * as path from "node:path";
 import { test } from "node:test";
 import { fixedArguments, pinExecutable, revalidatePin } from "../src/executable.js";
 import { decodeCorvintReceipt } from "../src/model.js";
-import { ProcessFailure, runBoundedProcess } from "../src/process.js";
+import { ProcessFailure, runBoundedProcess, spawnProcessGroup } from "../src/process.js";
 
 test("pin executes the real path but revalidates the configured symlink identity", async () => {
   const directory = await mkdtemp(path.join(tmpdir(), "corvint-vscode-pin-"));
@@ -154,3 +154,13 @@ function nativeReceipt(paths: readonly string[]): object {
     mutates: false, ok: true, tool: "impact",
   };
 }
+
+test("bounded and streaming launches refuse PATH lookup and directories", async () => {
+  const options = { cwd: tmpdir(), env: { PATH: path.dirname(process.execPath) } };
+  for (const file of [path.basename(process.execPath), tmpdir()]) {
+    assert.throws(() => spawnProcessGroup(file, ["--version"], options), ProcessFailure);
+    await assert.rejects(runBoundedProcess(file, ["--version"], {
+      ...options, maxStdoutBytes: 64, maxStderrBytes: 64, timeoutMilliseconds: 2_000,
+    }), ProcessFailure);
+  }
+});

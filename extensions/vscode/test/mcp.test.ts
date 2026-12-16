@@ -395,3 +395,9 @@ async function waitForFile(file: string): Promise<string> {
   }
   throw new Error("fake MCP server did not observe tools/call");
 }
+
+test("MCP rejects non-files before opening the transport", async () => {
+  await assert.rejects(runMcpOperation(tmpdir(), tmpdir(), "impact", PATHS, options(tmpdir())),
+    (error: unknown) => error instanceof McpFailure && error.code === "spawn-failed" &&
+      error.message === "MCP process could not be started");
+});

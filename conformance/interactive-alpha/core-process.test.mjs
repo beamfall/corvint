@@ -23,6 +23,10 @@ if (process.argv.includes('--browser-hook-fixture')) {
     await new Promise(() => {});
   } finally { await cleanup(); }
 } else {
+  test('child refuses PATH lookup and directories before starting a process', () => {
+    assert.throws(() => new Child(['node', '--version'], process.cwd()), /absolute executable/);
+    assert.throws(() => new Child([tmpdir()], process.cwd()), /regular file/);
+  });
   test('child executable and arguments are passed literally without a shell', async () => {
     const args = ['$(printf injected)', '`printf injected`', '; printf injected', 'quotes "\' and spaces', 'line\nbreak'];
     const directory = await mkdtemp(join(tmpdir(), 'core-literal-'));

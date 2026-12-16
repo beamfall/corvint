@@ -1,4 +1,6 @@
 import { execFile, spawn, type ChildProcessByStdio, type ChildProcessWithoutNullStreams } from "node:child_process";
+import { accessSync, constants, statSync } from "node:fs";
+import { isAbsolute } from "node:path";
 import type { Readable, Writable } from "node:stream";
 
 export interface CancellationSubscription {
@@ -44,6 +46,17 @@ export class ProcessFailure extends Error {
   }
 }
 
+// Callers select the trusted tool. Recheck the file at launch so no caller
+// can accidentally fall back to PATH, including the live provider transport.
+export function validateExecutable(file: string): void {
+  try {
+    if (!isAbsolute(file) || /[\0\r\n]/u.test(file) || !statSync(file).isFile()) throw new Error();
+    accessSync(file, constants.X_OK);
+  } catch {
+    throw new ProcessFailure("spawn-failed", "Corvint process spawn failed");
+  }
+}
+
 export async function runBoundedProcess(
   executable: string,
   args: readonly string[],
@@ -56,6 +69,7 @@ export async function runBoundedProcess(
   return await new Promise<ProcessResult>((resolve, reject) => {
     let child: ChildProcessWithoutNullStreams;
     try {
+      validateExecutable(executable);
       child = spawn(executable, [...args], {
         cwd: options.cwd,
         env: { ...options.env },
@@ -209,12 +223,10 @@ export function spawnProcessGroup(
   args: readonly string[],
   options: ProcessGroupOptions,
 ): ProcessGroupHandle {
-  if (executable.length === 0 || executable.includes("\0")) {
-    throw new ProcessFailure("spawn-failed", "invalid executable path");
-  }
   if (args.length > 512 || args.some((argument) => argument.includes("\0") || argument.length > 16_384)) {
     throw new ProcessFailure("spawn-failed", "invalid provider argument vector");
   }
+  validateExecutable(executable);
   const child = spawn(executable, [...args], {
     cwd: options.cwd,
     env: { ...options.env },

@@ -2,7 +2,7 @@ import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
 import * as path from "node:path";
 import { isJsonObject, parseBoundedJson, type JsonObject, type JsonValue } from "./json.js";
 import type { Operation } from "./model.js";
-import type { CancellationLike } from "./process.js";
+import { type CancellationLike, validateExecutable } from "./process.js";
 
 const PROTOCOL_VERSION = "2026-07-28";
 const MAX_TOOLS_PER_PAGE = 64;
@@ -147,6 +147,7 @@ class McpTransport {
     this.maxMessageBytes = options.maxMessageBytes;
     this.clientVersion = options.clientVersion;
     try {
+      validateExecutable(executable);
       this.child = spawn(executable, ["--root", root], {
         cwd: options.cwd,
         env: { ...options.env },
