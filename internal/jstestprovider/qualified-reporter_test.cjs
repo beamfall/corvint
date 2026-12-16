@@ -5,16 +5,48 @@ const path = require('node:path');
 const test = require('node:test');
 const vm = require('node:vm');
 
-function loadReporter(includeGrammar = false) {
+function loadReporter(includeGrammar = false, mocks = {}) {
   const filename = path.join(__dirname, 'qualified-reporter.cjs');
   const source = fs.readFileSync(filename, 'utf8');
   const module = {exports: {}};
-  const fakeRequire = name => name === 'playwright' ? {chromium: {executablePath: () => ''}} : require(name);
-  fakeRequire.resolve = name => name === 'playwright' ? 'playwright' : require.resolve(name);
+  const fakeRequire = name => Object.hasOwn(mocks, name) ? mocks[name] : name === 'playwright' ? {chromium: {executablePath: () => ''}} : require(name);
+  fakeRequire.resolve = name => Object.hasOwn(mocks, name) ? name : name === 'playwright' ? 'playwright' : require.resolve(name);
   fakeRequire.cache = require.cache;
-  const runtime = vm.runInThisContext(`(function(require,module,exports,__filename,__dirname){${source}\nreturn {Reporter: module.exports, sensitiveActionMatch, collectTailCandidates, sensitivePolicy};})`, {filename})(fakeRequire, module, module.exports, filename, __dirname);
+  const runtime = vm.runInThisContext(`(function(require,module,exports,__filename,__dirname){${source}\nreturn {Reporter: module.exports, effectiveUse, qualifiedBundledBrowsers, sensitiveActionMatch, collectTailCandidates, sensitivePolicy};})`, {filename})(fakeRequire, module, module.exports, filename, __dirname);
   return includeGrammar ? runtime : runtime.Reporter;
 }
+
+test('browser version probes require the system path or a pinned bundle', t => {
+  const calls = [];
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'corvint-probe-'));
+  t.after(() => fs.rmSync(root, {recursive: true, force: true}));
+  const entry = {name: 'chromium-headless-shell', browserName: 'chromium'};
+  const {effectiveUse, qualifiedBundledBrowsers} = loadReporter(true, {
+    'node:child_process': {spawnSync(file, args) { calls.push([file, args]); return {stdout: ''}; }},
+    'playwright-core/lib/coreBundle': {registry: {registry: {findExecutable: () => entry}}}
+  });
+  const version = '1.64.0';
+  const pin = qualifiedBundledBrowsers[version];
+  const file = root + pin.pathSuffix;
+  fs.mkdirSync(path.dirname(file), {recursive: true});
+  fs.writeFileSync(file, 'unqualified');
+  Object.assign(entry, {revision: pin.revision, browserVersion: pin.manifestVersion, executablePath: () => file});
+  const resolve = use => effectiveUse({_testType: {fixtures: []}}, {use}, version);
+  assert.equal(resolve({launchOptions: {executablePath: '/other/chrome'}}), null);
+  assert.equal(resolve({}), null);
+  assert.deepEqual(calls, []);
+  const chrome = '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
+  resolve({launchOptions: {executablePath: chrome}});
+  assert.deepEqual(calls, [[chrome, ['--version']]]);
+  const other = qualifiedBundledBrowsers['1.63.0'];
+  const pinned = root + other.pathSuffix;
+  fs.mkdirSync(path.dirname(pinned), {recursive: true});
+  fs.writeFileSync(pinned, 'fixture');
+  other.executableSha256 = require('node:crypto').createHash('sha256').update('fixture').digest('hex');
+  Object.assign(entry, {revision: other.revision, browserVersion: other.manifestVersion, executablePath: () => pinned});
+  effectiveUse({_testType: {fixtures: []}}, {use: {}}, '1.63.0');
+  assert.deepEqual(calls[1], [pinned, ['--version']]);
+});
 
 test('reporter removes input values from the complete emitted report', () => {
   const Reporter = loadReporter();
