@@ -21,6 +21,7 @@ const qualifiedBundledBrowsers = {
   }
 };
 // PWP-V0-008, PWP-V0-037: each runner version's own configured system-Chrome version.
+const systemChrome = '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
 const qualifiedSystemBrowsers = {'1.63.0': 'Google Chrome 153.0.8010.48', '1.64.0': 'Google Chrome 155.0.8059.85'};
 // PWP-V0-054: the external Node pre-filter, per runner and browser source, is a
 // copy of the shared Go table's external-profile rows; a Go test fails on drift.
@@ -330,24 +331,29 @@ function observedVersion(executablePath) {
   return version;
 }
 
-function bundledBrowserIdentity(headless) {
+function bundledBrowserIdentity(headless, version) {
+  const pin = qualifiedBundledBrowsers[version];
   const name = headless ? 'chromium-headless-shell' : 'chromium';
-  if (bundledBrowsers.has(name)) return bundledBrowsers.get(name);
+  if (name !== pin?.executableName) return null;
+  if (bundledBrowsers.has(version)) return bundledBrowsers.get(version);
   const registry = require(require.resolve('playwright-core/lib/coreBundle', {paths: [process.cwd()]})).registry?.registry;
   const entry = registry?.findExecutable(name);
   const executablePath = entry?.executablePath();
-  if (!entry || !executablePath || !fs.existsSync(executablePath)) {
-    bundledBrowsers.set(name, null);
+  if (entry?.name !== name || typeof executablePath !== 'string' ||
+      !path.isAbsolute(executablePath) || !executablePath.endsWith(pin.pathSuffix)) return null;
+  const digest = fs.existsSync(executablePath) && fs.statSync(executablePath).isFile() && fileSha256(executablePath);
+  if (digest !== pin.executableSha256) {
+    bundledBrowsers.set(version, null);
     return null;
   }
   const browser = {
     platform: process.platform, arch: process.arch, nodeVersion: process.version,
     browserType: entry.browserName, browserVersion: observedVersion(executablePath), channel: '',
     executableSource: 'playwright-bundled', executableName: entry.name,
-    executablePath, executableSha256: fileSha256(executablePath), browserRevision: String(entry.revision),
+    executablePath, executableSha256: digest, browserRevision: String(entry.revision),
     manifestBrowserVersion: entry.browserVersion, headlessShellAvailable: entry.name === 'chromium-headless-shell'
   };
-  bundledBrowsers.set(name, browser);
+  bundledBrowsers.set(version, browser);
   return browser;
 }
 
@@ -573,13 +579,14 @@ function effectiveUse(test, project, version, freshnessProfile = false, freshnes
     resolved.headless = Object.hasOwn(resolved, 'headless') ? resolved.headless : resolved.launchOptions?.headless ?? true;
     if (Object.hasOwn(resolved, 'connectOptions') || process.env.PW_TEST_CONNECT_WS_ENDPOINT) return null;
     const executablePath = resolved.launchOptions?.executablePath || '';
-    const executableVersion = executablePath ? observedVersion(executablePath) : '';
+    if (executablePath && executablePath !== systemChrome) return null;
+    const executableVersion = executablePath ? observedVersion(systemChrome) : '';
     const bundledChromium = playwright.chromium.executablePath();
     const bundledMatch = bundledChromium.match(/^(.*)\/chromium-(\d+)\//);
     const headlessShell = bundledMatch ? path.join(bundledMatch[1], `chromium_headless_shell-${bundledMatch[2]}`, 'chrome-headless-shell-mac-arm64', 'chrome-headless-shell') : '';
     resolved.channel = resolved.channel || '';
-    resolved.corvintBrowser = executablePath ? {platform: process.platform, arch: process.arch, nodeVersion: process.version, browserType: resolved.browserName, browserVersion: executableVersion, channel: resolved.channel, executablePath, headlessShellAvailable: headlessShell !== '' && fs.existsSync(headlessShell)} : bundledBrowserIdentity(resolved.headless);
-    const systemQualified = Object.hasOwn(qualifiedSystemBrowsers, version) && resolved.corvintBrowser?.platform === 'darwin' && resolved.corvintBrowser?.arch === 'arm64' && Object.hasOwn(externalSystemNodes, version) && externalSystemNodes[version].includes(resolved.corvintBrowser?.nodeVersion) && resolved.corvintBrowser?.browserType === 'chromium' && resolved.corvintBrowser?.browserVersion === qualifiedSystemBrowsers[version] && resolved.corvintBrowser?.channel === '' && resolved.corvintBrowser?.executablePath === '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome' && resolved.corvintBrowser?.headlessShellAvailable === true && (version !== '1.64.0' || resolved.headless === true);
+    resolved.corvintBrowser = executablePath ? {platform: process.platform, arch: process.arch, nodeVersion: process.version, browserType: resolved.browserName, browserVersion: executableVersion, channel: resolved.channel, executablePath, headlessShellAvailable: headlessShell !== '' && fs.existsSync(headlessShell)} : bundledBrowserIdentity(resolved.headless, version);
+    const systemQualified = Object.hasOwn(qualifiedSystemBrowsers, version) && resolved.corvintBrowser?.platform === 'darwin' && resolved.corvintBrowser?.arch === 'arm64' && Object.hasOwn(externalSystemNodes, version) && externalSystemNodes[version].includes(resolved.corvintBrowser?.nodeVersion) && resolved.corvintBrowser?.browserType === 'chromium' && resolved.corvintBrowser?.browserVersion === qualifiedSystemBrowsers[version] && resolved.corvintBrowser?.channel === '' && resolved.corvintBrowser?.executablePath === systemChrome && resolved.corvintBrowser?.headlessShellAvailable === true && (version !== '1.64.0' || resolved.headless === true);
     if (resolved.corvintBrowser?.browserType !== resolved.browserName || (!(systemQualified && !freshnessProfile) && !qualifiedBundledIdentity(resolved.corvintBrowser, version, freshnessProfile, freshnessTuples))) return null;
   } else {
     delete resolved.headless;
