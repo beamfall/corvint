@@ -127,6 +127,7 @@ type IndexRefresh struct {
 	Reason string `json:"reason,omitempty"`
 }
 type asset struct {
+	ID   int64  `json:"id,omitempty"`
 	Name string `json:"name"`
 	URL  string `json:"browser_download_url"`
 }
@@ -208,12 +209,7 @@ type engine struct {
 }
 
 func Run(ctx context.Context, command string, c Config) (Result, error) {
-	e := engine{config: c, client: &http.Client{Timeout: 2 * time.Minute, CheckRedirect: func(req *http.Request, via []*http.Request) error {
-		if len(via) >= 5 {
-			return errors.New("redirect limit")
-		}
-		return allowedURL(req.URL)
-	}}, api: "https://api.github.com/repos/" + officialSource(c.Component) + "/releases", platform: runtime.GOOS + "_" + runtime.GOARCH}
+	e := engine{config: c, client: &http.Client{Timeout: 2 * time.Minute, CheckRedirect: checkRedirect}, api: "https://api.github.com/repos/" + officialSource(c.Component) + "/releases", platform: runtime.GOOS + "_" + runtime.GOARCH}
 	// Rollback is offline and local, so the token option never refuses it.
 	if c.TokenEnv != "" && command != "rollback" {
 		e.token = strings.TrimSpace(os.Getenv(c.TokenEnv))
@@ -921,6 +917,14 @@ func binaryName(component string) (string, error) {
 	}
 	return "", errors.New("component must be core or tasks")
 }
+func checkRedirect(req *http.Request, via []*http.Request) error {
+	if len(via) >= 5 {
+		return errors.New("redirect limit")
+	}
+	req.Header.Del("Authorization")
+	return allowedURL(req.URL)
+}
+
 func allowedURL(u *url.URL) error {
 	if u.Scheme != "https" || u.User != nil || u.Port() != "" {
 		return errors.New("HTTPS official release URL required")
@@ -931,7 +935,7 @@ func allowedURL(u *url.URL) error {
 	}
 	return errors.New("unapproved download host")
 }
-func (e engine) get(ctx context.Context, address string, limit int64) ([]byte, error) {
+func (e engine) get(ctx context.Context, address, accept string, limit int64) ([]byte, error) {
 	u, err := url.Parse(address)
 	if err != nil {
 		return nil, err
@@ -943,15 +947,19 @@ func (e engine) get(ctx context.Context, address string, limit int64) ([]byte, e
 	if err != nil {
 		return nil, err
 	}
-	req.Header.Set("Accept", "application/vnd.github+json")
+	req.Header.Set("Accept", accept)
 	if e.token != "" && u.Hostname() == "api.github.com" {
-		// Only the API host sees the token; asset downloads and redirects
+		// Only the API host sees the token; browser downloads and redirects
 		// to other hosts stay anonymous (UPD-V0-368).
 		req.Header.Set("Authorization", "Bearer "+e.token)
 	}
 	res, err := e.client.Do(req)
 	if err != nil {
-		return nil, err
+		// net/http errors may include a signed redirect URL.
+		if ctx.Err() != nil {
+			return nil, ctx.Err()
+		}
+		return nil, errors.New("release download request failed")
 	}
 	defer res.Body.Close()
 	if res.StatusCode != 200 {
@@ -972,7 +980,7 @@ func (e engine) discover(ctx context.Context) (release, int, error) {
 	name, _ := binaryName(e.config.Component)
 	prefix := channel(e.config.Component)
 	for page := 1; page <= 5; page++ {
-		data, err := e.get(ctx, fmt.Sprintf("%s?per_page=100&page=%d", e.api, page), metadataLimit)
+		data, err := e.get(ctx, fmt.Sprintf("%s?per_page=100&page=%d", e.api, page), "application/vnd.github+json", metadataLimit)
 		if err != nil {
 			return release{}, observed, err
 		}
@@ -1231,19 +1239,31 @@ func compareIdentifiers(a, b []string) int {
 }
 
 func (e engine) asset(ctx context.Context, r release, name string, limit int64) ([]byte, error) {
-	var found string
-	for _, a := range r.Assets {
-		if a.Name == name {
-			if found != "" {
-				return nil, errors.New("duplicate release asset")
-			}
-			found = a.URL
+	var found *asset
+	for i, a := range r.Assets {
+		if a.Name != name {
+			continue
 		}
+		if found != nil {
+			return nil, errors.New("duplicate release asset")
+		}
+		found = &r.Assets[i]
 	}
-	if found == "" {
+	if found == nil {
 		return nil, fmt.Errorf("missing release asset %s", name)
 	}
-	return e.get(ctx, found, limit)
+	// Private releases require the asset API. Derive the endpoint from the
+	// configured repository, never from an inventory-supplied download URL.
+	address := found.URL
+	if e.token != "" {
+		if found.ID <= 0 {
+			return nil, fmt.Errorf("missing release asset ID for %s", name)
+		}
+		address = e.api + "/assets/" + strconv.FormatInt(found.ID, 10)
+	} else if address == "" {
+		return nil, fmt.Errorf("missing release asset URL for %s", name)
+	}
+	return e.get(ctx, address, "application/octet-stream", limit)
 }
 func hash(b []byte) string { s := sha256.Sum256(b); return hex.EncodeToString(s[:]) }
 func readRegular(p string, limit int64) ([]byte, error) {

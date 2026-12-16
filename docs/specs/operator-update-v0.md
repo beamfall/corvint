@@ -308,7 +308,7 @@ The baseline is manual archive verification and copying binaries, with external 
   reasons; the error line alone states the UNKNOWN, as before.
 - `UPD-V0-368`: (proposed (V1-3184)) `--github-token-env NAME` MAY authenticate release reads with
   the token in the named environment variable. The token MUST be sent only as an `Authorization`
-  header to `api.github.com` (release inventory and metadata), never to `github.com`, an asset or
+  header to `api.github.com` (release inventory and asset API reads), never to `github.com`, a CDN or
   redirect host, the result, the error text or retained transaction evidence. A named variable
   that is unset or empty MUST refuse `check` and `apply` before any request with an `unknownReason`
   naming it; `rollback` is offline and ignores the option. The
