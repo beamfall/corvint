@@ -262,6 +262,35 @@ func walkSourceFilesContext(ctx context.Context, root string, accept func(name s
 		if !checkout(dir) {
 			return false
 		}
+		// A child module may import the outer tree even when the two root
+		// manifests match. Charge this proof to the repository walk budget.
+		manifest := filepath.Join(dir, "go.mod")
+		err := filepath.WalkDir(dir, func(path string, entry fs.DirEntry, err error) error {
+			if err != nil {
+				return err
+			}
+			if ctx.Err() != nil {
+				return ctx.Err()
+			}
+			if path == dir {
+				return nil
+			}
+			entries++
+			if entries > MaxWalkEntries {
+				return ErrWalkLimit
+			}
+			name := entry.Name()
+			if name == "go.mod" && path != manifest {
+				return errors.New("nested module requires normal traversal")
+			}
+			if entry.IsDir() && SkippedDirectories[name] && !includedSourceDirectory(name, included) {
+				return fs.SkipDir
+			}
+			return nil
+		})
+		if err != nil {
+			return false
+		}
 		if source.record != nil {
 			source.record.refuse("linked checkout membership is not cache-stamped")
 		}
@@ -369,6 +398,9 @@ func walkSourceFilesContext(ctx context.Context, root string, accept func(name s
 	})
 	if err != nil {
 		return nil, false, err
+	}
+	if entries > MaxWalkEntries {
+		return nil, false, ErrWalkLimit
 	}
 	sort.Strings(files)
 	return files, bounded, nil
