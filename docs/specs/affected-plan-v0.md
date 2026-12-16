@@ -149,7 +149,17 @@ deterministic plan for one dirty worktree in bounded time with an explicit unkno
   source. Each admitted directory subtree has its own `affected.MaxIncludedDirectoryEntries` bound
   of 20,000 entries. An entry beyond that bound skips the remainder of only that subtree and adds
   `go:included-directory-walk-bounded` to the language frontier, widening the plan to `UNKNOWN`
-  without failing graph construction. As the go tool does, the plugin ignores every directory
+  without failing graph construction.
+  The disk Go walk treats a hidden, independently registered checkout of the same module
+  as a separate source tree. Keep its root go.mod for nested-module checks. Require matching
+  Git registration and backlinks, no tracked path at or below the checkout in HEAD or the
+  index, no root go.work, matching first-line module declarations and no replacement in
+  either manifest and no deeper go.mod in the observable tree. Charge the manifest scan
+  to the repository entry bound. Uncertain membership keeps the bounded traversal. A graph relying on
+  registration MUST NOT be persisted without stamps covering that evidence.
+  A skipped checkout remains unobserved and MUST NOT be offered as runnable under
+  AFP-V0-650. Its parent suite cannot cover a change across an unseen module boundary.
+  As the go tool does, the plugin ignores every directory
   named `testdata` below an observed module's root, with its descendants: no unit is built from
   it, a `go.mod` there is not a nested-module frontier, and the plugin does not own a `.go` path
   with a `testdata` component. A changed fixture file is therefore `UNOWNED_DIRTY_PATH`, never an

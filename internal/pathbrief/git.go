@@ -9,6 +9,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"io/fs"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -21,6 +22,10 @@ import (
 
 // errGit reports a Git read that failed; callers turn it into a typed refusal or a missing source.
 var errGit = errors.New("Git source unavailable")
+
+// ErrCleanupPermission means the child ran but its process group could not be
+// verified clean under the current permissions. Even a successful exit is unusable.
+var ErrCleanupPermission = errors.New("Git process group cleanup unverified due to permissions")
 
 // repo reads committed objects of one repository root.
 type repo struct {
@@ -41,6 +46,9 @@ func (r repo) git(limit int, stdin []byte, args ...string) ([]byte, error) {
 		Timeout: 120 * time.Second, InputLimit: len(stdin) + 1, OutputLimit: limit})
 	if errors.Is(o.Err, procgroup.ErrPlatformUnsupported) {
 		return nil, procgroup.ErrPlatformUnsupported
+	}
+	if o.Started && o.WaitCompleted && !o.OwnedProcessGroupCleanup && errors.Is(o.Err, fs.ErrPermission) {
+		return nil, ErrCleanupPermission
 	}
 	if o.Err != nil || o.ExitStatus != 0 {
 		return nil, errGit

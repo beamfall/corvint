@@ -5,6 +5,8 @@ package browsercov
 import (
 	"context"
 	"encoding/json"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -132,5 +134,43 @@ func TestRootRel(t *testing.T) {
 	}
 	if _, err := rootRel(root, "cypress/e2e/app.cy.js"); err == nil {
 		t.Error("a relative spec was accepted")
+	}
+}
+
+func TestCheckServerURL(t *testing.T) {
+	for raw, ok := range map[string]bool{
+		"":                          true,
+		"http://localhost:3000":     true,
+		"http://LOCALHOST:3000/x":   true,
+		"https://127.0.0.1:8443":    true,
+		"http://127.1.2.3":          true,
+		"http://[::1]:3123":         true,
+		"http://example.com":        false,
+		"http://169.254.169.254/":   false,
+		"http://10.0.0.5:3000":      false,
+		"http://localhost.evil.com": false,
+		"file:///etc/passwd":        false,
+		"ftp://localhost":           false,
+		"localhost:3000":            false,
+	} {
+		if err := checkServerURL(raw); (err == nil) != ok {
+			t.Errorf("checkServerURL(%q) = %v, want ok=%v", raw, err, ok)
+		}
+	}
+}
+
+func TestProbeClientDoesNotFollowRedirects(t *testing.T) {
+	hit := false
+	target := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { hit = true }))
+	defer target.Close()
+	redir := httptest.NewServer(http.RedirectHandler(target.URL, http.StatusFound))
+	defer redir.Close()
+	resp, err := probeClient().Get(redir.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusFound || hit {
+		t.Fatalf("status %d, redirect followed=%v; want 302 and not followed", resp.StatusCode, hit)
 	}
 }

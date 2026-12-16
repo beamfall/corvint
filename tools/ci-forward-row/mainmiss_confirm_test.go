@@ -349,8 +349,9 @@ func TestCINV07922ConfirmedMainMissIsAMissRow_CINV07922(t *testing.T) {
 // CIN-V0-7922 (V1-5198): main-miss.yml runs for this repository's failed full push runs of main
 // only, links with the trusted mainmiss.sh, confirms with mainmiss-confirm.sh under the shards'
 // -race build, test-confine wrapper and 50m deadline, retains the MAINMISS, MAINCHECK and up to
-// three MISS names, files an issue and fails on a confirmed miss, with exactly actions: read,
-// contents: read and issues: write; it names the live forward epoch, and the control plane no
+// three MISS names and fails on a confirmed miss with exactly actions: read and contents: read,
+// while a separate issue job that checks out and runs no code files the issue with exactly
+// issues: write (V1-5743); it names the live forward epoch, and the control plane no
 // longer carries the job. The reruns skip the live test tier exactly as the shard step does
 // (AFP-V0-2702), and the MISS names are uploaded only while CORVINT_MAIN_MISS_KILL is on.
 func TestCINV07922MainMissWorkflowBinding_CINV07922(t *testing.T) {
@@ -377,8 +378,37 @@ func TestCINV07922MainMissWorkflowBinding_CINV07922(t *testing.T) {
 	if e, f := one(ci, `(?m)^      CORVINT_PR_FORWARD_EPOCH: "([0-9]+)"$`), one(wf, `(?m)^      FORWARD_EPOCH: "([0-9]+)"$`); e != f {
 		t.Fatalf("main-miss.yml FORWARD_EPOCH %s differs from CORVINT_PR_FORWARD_EPOCH %s", f, e)
 	}
-	if one(wf, `(?m)^    permissions:\n((?:      .*\n)+)`) != "      actions: read\n      contents: read\n      issues: write\n" {
-		t.Fatal("the miss job's permissions are not exactly actions: read, contents: read and issues: write")
+	missJob, issueJob, ok := strings.Cut(wf, "\n  issue:\n")
+	if !ok || strings.Contains(issueJob, "\n  miss:\n") {
+		t.Fatal("main-miss.yml has no issue job after the miss job")
+	}
+	if !strings.Contains(wf, "\npermissions:\n  contents: read\n\n") {
+		t.Fatal("workflow-level permissions are not exactly contents: read")
+	}
+	if one(missJob, `(?m)^    permissions:\n((?:      .*\n)+)`) != "      actions: read\n      contents: read\n" {
+		t.Fatal("the miss job's permissions are not exactly actions: read and contents: read")
+	}
+	if one(issueJob, `(?m)^    permissions:\n((?:      .*\n)+)`) != "      issues: write\n" {
+		t.Fatal("the issue job's permissions are not exactly issues: write")
+	}
+	for _, want := range []string{
+		"      confirmed: ${{ steps.confirm.outputs.confirmed }}\n      check: ${{ steps.confirm.outputs.check }}\n",
+	} {
+		if !strings.Contains(missJob, want) {
+			t.Fatalf("the miss job does not export %q", want)
+		}
+	}
+	for _, want := range []string{
+		"    needs: miss\n    if: always() && needs.miss.outputs.confirmed == '1' && needs.miss.outputs.check != ''\n",
+		"          name: ${{ needs.miss.outputs.check }}\n          path: ${{ runner.temp }}/main-miss\n",
+		`            gh issue create -R "$REPO" --title "$title" --body "$body"` + "\n",
+	} {
+		if !strings.Contains(issueJob, want) {
+			t.Fatalf("the issue job lacks %q", want)
+		}
+	}
+	if strings.Contains(issueJob, "actions/checkout") || strings.Contains(issueJob, "working-directory") || strings.Contains(missJob, "gh issue create") {
+		t.Fatal("the issue job checks out code, or the miss job still files issues")
 	}
 	for _, want := range []string{
 		"    if: github.event.workflow_run.event == 'push' && github.event.workflow_run.head_branch == 'main' && github.event.workflow_run.head_repository.full_name == github.repository && github.event.workflow_run.conclusion == 'failure'\n",
@@ -397,8 +427,6 @@ func TestCINV07922MainMissWorkflowBinding_CINV07922(t *testing.T) {
 		"          name: ${{ steps.confirm.outputs.miss1 }}\n          path: ${{ runner.temp }}/main-miss/miss1/row.json\n",
 		"          name: ${{ steps.confirm.outputs.miss2 }}\n          path: ${{ runner.temp }}/main-miss/miss2/row.json\n",
 		"          name: ${{ steps.confirm.outputs.miss3 }}\n          path: ${{ runner.temp }}/main-miss/miss3/row.json\n",
-		"        if: always() && steps.confirm.outputs.confirmed == '1'\n",
-		`            gh issue create -R "$REPO" --title "$title" --body "$body"` + "\n",
 		"      - name: Fail on a confirmed miss\n        if: steps.confirm.outputs.confirmed == '1'\n",
 		`          go build -trimpath -buildvcs=false -o "$RUNNER_TEMP/test-confine" ./cmd` + "\n",
 	} {
@@ -422,7 +450,7 @@ func TestCINV07922MainMissWorkflowBinding_CINV07922(t *testing.T) {
 	if n := strings.Count(wf, "vars.CORVINT_MAIN_MISS_KILL == 'on' && steps.confirm.outputs.miss"); n != 3 {
 		t.Fatalf("%d MISS row uploads gated on CORVINT_MAIN_MISS_KILL, want 3", n)
 	}
-	steps := regexp.MustCompile(`(?m)^      - (?:name: .*|uses: .*)\n(?:        .*\n)*`).FindAllString(wf, -1)
+	steps := regexp.MustCompile(`(?m)^      - (?:name: .*|uses: .*)\n(?:        .*\n)*`).FindAllString(missJob, -1)
 	if len(steps) < 12 {
 		t.Fatalf("%d steps parsed", len(steps))
 	}

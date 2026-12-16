@@ -82,7 +82,8 @@ def run(request):
         else:
             require(n.tag in ('tag:yaml.org,2002:str', 'tag:yaml.org,2002:bool', 'tag:yaml.org,2002:null'), 'yaml-value')
     check(node)
-    values = yaml.load(text, Loader=loader)
+    # The checks above admit only plain str/bool/null scalars, sequences and mappings.
+    values = yaml.safe_load(text)
     allowed = {'site_name','nav','docs_dir','site_dir','site_url','use_directory_urls','theme','plugins','markdown_extensions'}
     require(set(values) <= allowed and 'nav' in values, 'unsupported-config-surface')
     require(values.get('theme', 'mkdocs') == 'mkdocs', 'custom-theme')

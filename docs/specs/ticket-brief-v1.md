@@ -307,6 +307,9 @@ These are limits of the path form as built on 2026-11-10 and reduced to three se
 - An absent or damaged optional source: its section names it as missing and the command exits 0
   (TBC-V1-011). A damaged link file is a missing source, never a partial answer.
 - The repository cannot be read at HEAD: refusal `path-brief-unavailable`, exit 2.
+  If permissions prevent verification of Git process group cleanup after the child exits,
+  keep that refusal and discard its output. Identify the permission limit and suggest
+  `corvint impact PATH` for supported paths (V1-5757).
 - A malformed or unsealed record met by the export: skipped and counted, never repaired.
 
 ## Acceptance evidence

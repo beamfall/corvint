@@ -132,3 +132,41 @@ func TestAffectedHeadRefusesInputsOutsideGitObjects_AFPV09989(t *testing.T) {
 		affectedGit(t, root, "commit", "-qm", "drop the "+name)
 	}
 }
+
+func TestAffectedHeadDocumentationAlias_AFPV09989(t *testing.T) {
+	root := impactCLIRepository(t)
+	base := strings.TrimSpace(affectedGit(t, root, "rev-parse", "HEAD"))
+	cemWrite(t, root, "AGENTS.md", "instructions\n")
+	affectedGit(t, root, "add", "AGENTS.md")
+	for _, target := range []string{"AGENTS.md", "../AGENTS.md", "/tmp/AGENTS.md", "AGENTS.md\n"} {
+		cemWrite(t, root, "target", target)
+		blob := strings.TrimSpace(affectedGit(t, root, "hash-object", "-w", "target"))
+		if err := os.Remove(root + "/target"); err != nil {
+			t.Fatal(err)
+		}
+		affectedGit(t, root, "update-index", "--add", "--cacheinfo", "120000,"+blob+",CLAUDE.md")
+		affectedGit(t, root, "commit", "-qm", "alias")
+		code, out, stderr := runCLI(t, "--root", root, "affected", "--base", base, "--head", "HEAD", "--no-cache")
+		if target != "AGENTS.md" {
+			if code != 2 || out != "" || !strings.Contains(stderr, affectedHeadCode) {
+				t.Fatalf("unsafe %q: %d %s", target, code, stderr)
+			}
+			continue
+		}
+		affectedGit(t, root, "-c", "core.symlinks=true", "checkout", "--", "CLAUDE.md")
+		cleanCode, clean, cleanErr := runCLI(t, "--root", root, "affected", "--base", base, "--no-cache")
+		if cleanCode != 0 || clean != out {
+			t.Fatalf("alias plan differs from clean: %s %s", cleanErr, stderr)
+		}
+		if code != 0 || !strings.Contains(out, "CLAUDE.md") {
+			t.Fatalf("alias: %d %s", code, stderr)
+		}
+	}
+	affectedGit(t, root, "rm", "-q", "AGENTS.md")
+	affectedGit(t, root, "checkout", "HEAD~3", "--", "CLAUDE.md")
+	affectedGit(t, root, "commit", "-qm", "remove target")
+	code, out, stderr := runCLI(t, "--root", root, "affected", "--base", base, "--head", "HEAD")
+	if code != 2 || out != "" || !strings.Contains(stderr, affectedHeadCode) {
+		t.Fatalf("missing target: %d %s", code, stderr)
+	}
+}

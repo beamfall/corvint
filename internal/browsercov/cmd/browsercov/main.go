@@ -41,7 +41,7 @@ Flags:
   -outcomes FILE    also write each test's outcome as JSON
   -config FILE      the runner's configuration, root-relative
   -server CMD       shell command that starts the application under test
-  -server-url URL   URL that answers once the server is ready
+  -server-url URL   loopback URL that answers once the server is ready
   -browser B        Cypress browser name or path (Chromium family)
   -module M         record path prefix (default browser)
   -bin DIR          runner executables (default ROOT/node_modules/.bin)
