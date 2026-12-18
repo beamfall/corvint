@@ -5027,5 +5027,18 @@
     "closableToday": false,
     "implementation": [],
     "health": "KEEP"
+  },
+  {
+    "path": "docs/specs/platform-parity-v1.md",
+    "title": "Platform Parity V1",
+    "reqPrefix": "PPR-V1",
+    "intent": "proposed",
+    "delivery": "experimental",
+    "claim": "Compare declared features across project targets, keeping test scope, candidate discoveries and stale ticket links distinct from verified behavior.",
+    "dependsOn": [],
+    "supersededBy": null,
+    "closableToday": false,
+    "implementation": [],
+    "health": "KEEP"
   }
 ]
