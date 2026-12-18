@@ -23,7 +23,7 @@ work.mkdir(parents=True, exist_ok=True)
 env = dict(os.environ)
 env.update(CARGO_HOME=str(tools/'cargo'), RUSTUP_HOME=str(tools/'rustup'), DOTNET_CLI_HOME=str(tools/'dotnet-home'), NUGET_PACKAGES=str(tools/'nuget'), DOTNET_SKIP_FIRST_TIME_EXPERIENCE='1', DOTNET_CLI_TELEMETRY_OPTOUT='1')
 (tools/'dotnet-home/.dotnet').mkdir(parents=True, exist_ok=True)
-(tools/'dotnet-home/.dotnet/8.0.427.dotnetFirstUseSentinel').touch()
+
 env['DOTNET_ADD_GLOBAL_TOOLS_TO_PATH']='false'
 env['DOTNET_GENERATE_ASPNET_CERTIFICATE']='false'
 env['LD_LIBRARY_PATH'] = str(tools/'swift-deps/usr/lib/x86_64-linux-gnu')
@@ -53,7 +53,11 @@ if len(sys.argv)>3 and sys.argv[3]=='setup':
         run([java.parent/'javac','-g','-cp',str(junit)+os.pathsep+str(agent),'-d',root/'classes',*sorted((root/'p').glob('*.java'))])
         request=dict(runner='junit-platform',root=str(root),executable=str(java),project='classes',reporter=str(junit),reporterSha256=digest(junit))
     elif family=='dotnet':
-        result=run([dotnet,'build',root/'Probe.csproj','--nologo','--source','https://api.nuget.org/v3/index.json']);save(work/'setup.stdout',result.stdout);save(work/'setup.stderr',result.stderr)
+        sdk = '10.0.403'
+        (tools/'dotnet-home/.dotnet'/f'{sdk}.dotnetFirstUseSentinel').touch()
+        if run([dotnet, '--version'], cwd=root).stdout.strip() != sdk.encode():
+            raise RuntimeError(f'qualification requires .NET SDK {sdk}')
+        result=run([dotnet,'build',root/'Probe.csproj','--nologo','--source','https://api.nuget.org/v3/index.json'], cwd=root);save(work/'setup.stdout',result.stdout);save(work/'setup.stderr',result.stderr)
         request=dict(runner='dotnet-vstest-xunit',root=str(root),executable=str(dotnet),project=str(root/'Probe.csproj'))
     elif family=='rust':
         run([cargo,'generate-lockfile','--offline','--manifest-path',root/'Cargo.toml'])

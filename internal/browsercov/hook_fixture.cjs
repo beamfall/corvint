@@ -28,11 +28,25 @@ class WebSocket {
 }
 const sandbox={global:{},module:{exports:{}},process:{pid:777,env:{CORVINT_BROWSERCOV_DIR:dir}},require:name=>name==='worker_threads'?{isMainThread:false}:require(name),WebSocket,
  fetch:async()=>({json:async()=>({webSocketDebuggerUrl:'ws://fixture'})}),URL,setTimeout};
-vm.runInNewContext(fs.readFileSync(hook,'utf8')+'\nmodule.exports.fixture={cdpCoverage,mayBeAppCode};',sandbox);
+vm.runInNewContext(fs.readFileSync(hook,'utf8')+'\nmodule.exports.fixture={cdpCoverage,mayBeAppCode,fetchMap};',sandbox);
 (async()=>{
  const api=sandbox.module.exports.fixture;
  // Anonymous browser scripts remain an explicit unobserved collection limit.
  assert.equal(api.mayBeAppCode(''),false);
+ const originalFetch = sandbox.fetch;
+ const requests = [];
+ sandbox.fetch = async (url, options) => {
+  requests.push([url, options.redirect]);
+  return {ok: true, text: async () => "map"};
+ };
+ const script = {url: "http://localhost:3000/js/app.js"};
+ for (const ref of ["//other.invalid/map", "http://localhost:4000/map", "file:///map", "/__cypress/map"]) {
+  assert.match((await api.fetchMap({...script, sourceMapURL: ref})).error, /outside the application origin/);
+ }
+ assert.equal(requests.length, 0);
+ assert.equal((await api.fetchMap({...script, sourceMapURL: "app.js.map"})).text, "map");
+ assert.deepEqual(requests, [["http://localhost:3000/js/app.js.map", "error"]]);
+ sandbox.fetch = originalFetch;
  const coverage=await api.cdpCoverage(1);
  const event=(method,params,sessionId)=>socket.onmessage({data:JSON.stringify({method,params,sessionId})});
  const attach=async id=>{

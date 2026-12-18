@@ -153,12 +153,19 @@ async function fetchMap(e) {
   if (!ref || ref.startsWith("data:")) return undefined;
   let url;
   try {
-    url = new URL(ref, e.url).href;
+    const script = new URL(e.url);
+    const map = new URL(ref, script);
+    // A script can name an unrelated host. Keep coverage reads on the app server.
+    if (!["http:", "https:"].includes(map.protocol) || map.origin !== script.origin ||
+        map.username || map.password || !mayBeAppCode(map.href)) {
+      return { url: ref, error: "source map outside the application origin" };
+    }
+    url = map.href;
   } catch {
     return { url: ref, error: "unresolvable source map URL" };
   }
   try {
-    const r = await fetch(url);
+    const r = await fetch(url, { redirect: "error" });
     if (!r.ok) return { url, error: `HTTP ${r.status}` };
     return { url, text: await r.text() };
   } catch (err) {
