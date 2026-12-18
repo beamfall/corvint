@@ -35,13 +35,27 @@ func goExecutable(t *testing.T) string {
 	return resolved
 }
 
+// Share compiled dependencies only within this package invocation. Each
+// module retains its own working directory and GOPATH. Runs use -count=1.
+var fixtureCache string
+
+func TestMain(m *testing.M) {
+	cache, err := os.MkdirTemp("", "session-gocache-")
+	if err != nil {
+		panic(err)
+	}
+	defer os.RemoveAll(cache)
+	fixtureCache = cache
+	m.Run()
+}
+
 func testEnvironment(tmp string) []gorunner.EnvironmentVariable {
 	home := os.Getenv("HOME")
 	if home == "" {
 		home = tmp
 	}
 	return []gorunner.EnvironmentVariable{
-		{Name: "GOCACHE", Value: filepath.Join(tmp, "gocache")},
+		{Name: "GOCACHE", Value: fixtureCache},
 		{Name: "GOENV", Value: "off"},
 		{Name: "GOPATH", Value: filepath.Join(tmp, "gopath")},
 		{Name: "GOTOOLCHAIN", Value: "local"},
@@ -93,7 +107,7 @@ func (l *eventLog) snapshot() []Event {
 }
 
 // hangBound bounds every wait on a session event and each fixture run's
-// Config.Timeout. Each test compiles its fixture with a cold GOCACHE, and
+// Config.Timeout. The first fixture starts with a cold GOCACHE, and
 // under host load a 20s bound fired before that compile finished (V1-1433,
 // V1-1439), so these are hang detectors, not performance budgets (decision
 // 0082). Product timing a test asserts keeps its own bound.
@@ -285,95 +299,151 @@ func TestFramedPassCannotMaskFailedTest(t *testing.T) {
 	}
 }
 
-// TestStaleOnLateArrival covers the second acceptance requirement: a run
-// started against an older identity that keeps executing past a second edit
-// is reported Stale, not Passed/Failed, when it finally completes.
-func TestStaleOnLateArrival(t *testing.T) {
-	dir := t.TempDir()
-	slow := "package fixture\n\nimport (\n\t\"testing\"\n\t\"time\"\n)\n\nfunc TestAssertion(t *testing.T) {\n\ttime.Sleep(1200 * time.Millisecond)\n}\n"
-	fast := "package fixture\n\nimport \"testing\"\n\nfunc TestAssertion(t *testing.T) {\n}\n"
-	modPath, testPath := writeModule(t, dir, slow)
+// StateRunning precedes compilation. Hold the compiled fixture until the
+// poller has actually queued every edit, even on a cold or loaded runner.
+const heldTest = `package fixture
 
-	log := &eventLog{}
-	cfg := baseConfig(t, dir, modPath, testPath, log)
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
+import ("os"; "testing"; "time")
 
-	done := make(chan error, 1)
-	go func() { done <- Run(ctx, cfg) }()
+func TestAssertion(t *testing.T) {
+	if err := os.WriteFile("ready", nil, 0600); err != nil { t.Fatal(err) }
+	for {
+		if _, err := os.Stat("release"); err == nil { return } else if !os.IsNotExist(err) { t.Fatal(err) }
+		time.Sleep(10*time.Millisecond)
+	}
+}
+`
 
-	waitFor(t, log, hangBound, func(e Event) bool { return e.Sequence == 1 && e.State == StateRunning })
+type edit struct{ path, body string }
 
-	// Edit while run 1 is still sleeping: this changes the identity but must
-	// not disturb the in-flight go test process, whose compiled behavior is
-	// fixed at launch.
-	time.Sleep(300 * time.Millisecond)
-	if err := os.WriteFile(testPath, []byte(fast), 0o644); err != nil {
+func overlap(t *testing.T, cfg Config, log *eventLog, edits ...edit) Event {
+	t.Helper()
+	if err := cfg.validate(); err != nil {
 		t.Fatal(err)
 	}
-
-	stale := waitFor(t, log, hangBound, func(e Event) bool { return e.Sequence == 1 && (e.State == StateStale || e.State == StatePassed) })
-	if stale.State != StateStale {
-		t.Fatalf("expected run 1 to be reported STALE after a later edit, got %s", stale.State)
-	}
-	assertProjection(t, stale, testvalidity.ExecutionInfrastructure, "STALE", testvalidity.FreshnessStale)
-
-	waitFor(t, log, hangBound, func(e Event) bool { return e.Sequence == 2 && e.State == StateRunning })
-	waitFor(t, log, hangBound, func(e Event) bool { return e.Sequence == 2 && e.State == StatePassed })
-
-	cancel()
-	<-done
-}
-
-// TestDebounceDuringActiveRunRace exercises the same overlap as
-// TestStaleOnLateArrival but drives several debounced edits while run 1 is
-// still active, so the debounce branch's currentIdentity write and the
-// run-completion goroutine's currentIdentity read race under `-race`.
-func TestDebounceDuringActiveRunRace(t *testing.T) {
-	dir := t.TempDir()
-	slow := "package fixture\n\nimport (\n\t\"testing\"\n\t\"time\"\n)\n\nfunc TestAssertion(t *testing.T) {\n\ttime.Sleep(1200 * time.Millisecond)\n}\n"
-	modPath, testPath := writeModule(t, dir, slow)
-
-	log := &eventLog{}
-	cfg := baseConfig(t, dir, modPath, testPath, log)
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
-
-	done := make(chan error, 1)
-	go func() { done <- Run(ctx, cfg) }()
-
-	waitFor(t, log, hangBound, func(e Event) bool { return e.Sequence == 1 && e.State == StateRunning })
-
-	for i := 0; i < 3; i++ {
-		time.Sleep(150 * time.Millisecond)
-		body := fmt.Sprintf("package fixture\n\nimport \"testing\"\n\nfunc TestAssertion(t *testing.T) {\n\t_ = %d\n}\n", i)
-		if err := os.WriteFile(testPath, []byte(body), 0o644); err != nil {
-			t.Fatal(err)
+	s := &Session{cfg: cfg, runDone: make(chan struct{}, 1)}
+	ctx, cancel := context.WithCancel(t.Context())
+	done := make(chan struct{})
+	var runErr error
+	go func() {
+		defer close(done)
+		runErr = s.run(ctx)
+	}()
+	defer func() { cancel(); <-done }()
+	wait := func(phase string, ready func() bool) {
+		t.Helper()
+		deadline := time.Now().Add(hangBound)
+		for !ready() {
+			if ended := runEnded(log, 1); ended != nil {
+				t.Fatalf("run 1 exited during %s: %+v", phase, ended)
+			}
+			select {
+			case <-done:
+				t.Fatalf("session stopped during %s: %v", phase, runErr)
+			default:
+			}
+			if time.Now().After(deadline) {
+				t.Fatalf("timeout during %s: %+v", phase, log.snapshot())
+			}
+			time.Sleep(10 * time.Millisecond)
 		}
 	}
+	wait("fixture startup", func() bool {
+		_, err := os.Stat(filepath.Join(cfg.WorkingDirectory, "ready"))
+		return err == nil
+	})
+	var identity string
+	for _, change := range edits {
+		if err := os.WriteFile(change.path, []byte(change.body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		want, _, err := s.digest(ctx, cfg.Files)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if want == identity {
+			t.Fatal("edit did not change identity")
+		}
+		identity = want
+		wait("debounce", func() bool {
+			s.mu.Lock()
+			defer s.mu.Unlock()
+			return s.pendingIdentity == want
+		})
+	}
+	if err := os.WriteFile(filepath.Join(cfg.WorkingDirectory, "release"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	stale := waitForSequenceTerminal(t, log, 1, StateStale, hangBound)
+	assertProjection(t, stale, testvalidity.ExecutionInfrastructure, "STALE", testvalidity.FreshnessStale)
+	second := waitForSequenceTerminal(t, log, 2, StatePassed, hangBound)
+	if second.Identity != identity {
+		t.Fatalf("run 2 identity %s, want %s", second.Identity, identity)
+	}
+	for _, e := range log.snapshot() {
+		if e.Sequence == 2 && e.State == StateRunning {
+			return e
+		}
+	}
+	t.Fatal("missing run 2 start")
+	return Event{}
+}
 
-	waitFor(t, log, hangBound, func(e Event) bool { return e.Sequence == 1 && (e.State == StateStale || e.State == StatePassed) })
-	waitFor(t, log, hangBound, func(e Event) bool { return e.Sequence == 2 && e.State == StateRunning })
-	waitFor(t, log, hangBound, func(e Event) bool { return e.Sequence == 2 && e.State == StatePassed })
+// TestStaleOnLateArrival checks that a late result cannot pass for a newer edit.
+func TestStaleOnLateArrival(t *testing.T) {
+	dir := t.TempDir()
+	mod, path := writeModule(t, dir, heldTest)
+	log := &eventLog{}
+	overlap(t, baseConfig(t, dir, mod, path, log), log, edit{path, "package fixture\nimport \"testing\"\nfunc TestAssertion(t *testing.T) {}\n"})
+}
 
-	cancel()
-	<-done
+// Exercise multiple identity updates during one active run under -race.
+func TestDebounceDuringActiveRunRace(t *testing.T) {
+	dir := t.TempDir()
+	mod, path := writeModule(t, dir, heldTest)
+	log := &eventLog{}
+	var edits []edit
+	for i := range 3 {
+		body := fmt.Sprintf("package fixture\nimport \"testing\"\nfunc TestAssertion(t *testing.T) { _ = %d }\n", i)
+		// Change size as well as content on coarse-mtime filesystems.
+		edits = append(edits, edit{path, body + strings.Repeat("\n", i)})
+	}
+	overlap(t, baseConfig(t, dir, mod, path, log), log, edits...)
 }
 
 // TestCancellationLeavesNoDescendants mirrors the console's
 // lifecycle_test.go ownedFixture/assertChildGone pattern: a fixture test
-// spawns and detaches a long-lived shell child, and session shutdown
+// spawns a long-lived child, and session shutdown
 // (context cancellation, standing in for SIGINT) must leave no descendant
 // running.
 func TestCancellationLeavesNoDescendants(t *testing.T) {
 	dir := t.TempDir()
 	pidfile := filepath.Join(dir, "child.pid")
-	script := filepath.Join(dir, "spawn.sh")
-	body := fmt.Sprintf("#!/bin/sh\nsleep 60 &\nchild=$!\necho $child > '%s'\nwait \"$child\"\n", pidfile)
-	if err := execfile.WriteFile(script, []byte(body), 0o755); err != nil {
-		t.Fatal(err)
+	// Have the descendant report its own PID. A shell can report $! before
+	// exec fails, especially with the fixture's minimal environment.
+	testBody := `package fixture
+
+import (
+	"os"
+	"os/exec"
+	"strconv"
+	"testing"
+	"time"
+)
+
+func TestSpawn(t *testing.T) {
+	if os.Getenv("FIXTURE_CHILD") == "1" {
+		if err := os.WriteFile("child.pid", []byte(strconv.Itoa(os.Getpid())), 0600); err != nil {
+			t.Fatal(err)
+		}
+		time.Sleep(60*time.Second)
+		return
 	}
-	testBody := fmt.Sprintf("package fixture\n\nimport (\n\t\"os/exec\"\n\t\"testing\"\n)\n\nfunc TestSpawn(t *testing.T) {\n\tcmd := exec.Command(%q)\n\t_ = cmd.Run()\n}\n", script)
+	cmd := exec.Command(os.Args[0], "-test.run=^TestSpawn$")
+	cmd.Env = append(os.Environ(), "FIXTURE_CHILD=1")
+	if err := cmd.Run(); err != nil { t.Fatal(err) }
+}
+`
 	modPath, testPath := writeModule(t, dir, testBody)
 
 	log := &eventLog{}
@@ -382,6 +452,7 @@ func TestCancellationLeavesNoDescendants(t *testing.T) {
 	// under load is killed first and reported as a descendant that never started.
 	cfg.Timeout = 5 * time.Minute
 	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
 
 	done := make(chan error, 1)
 	go func() { done <- Run(ctx, cfg) }()
@@ -389,6 +460,9 @@ func TestCancellationLeavesNoDescendants(t *testing.T) {
 	waitFor(t, log, hangBound, func(e Event) bool { return e.Sequence == 1 && e.State == StateRunning })
 
 	pid := waitChildPID(t, log, pidfile)
+	if err := syscall.Kill(pid, 0); err != nil {
+		t.Fatalf("descendant not alive before cancellation: %v", err)
+	}
 
 	cancel()
 	select {
@@ -396,17 +470,14 @@ func TestCancellationLeavesNoDescendants(t *testing.T) {
 	case <-time.After(10 * time.Second):
 		t.Fatal("session did not shut down after cancellation")
 	}
-	waitFor(t, log, hangBound, func(e Event) bool { return e.Sequence == 1 && e.State == StateCancelled })
 	assertGone(t, pid)
+	// Run has drained the active process. No later event can arrive.
+	if ended := runEnded(log, 1); ended == nil || ended.State != StateCancelled {
+		t.Fatalf("expected cancellation after shutdown, got %+v", log.snapshot())
+	}
 }
 
-// waitChildPID shares the cold `go test -json` compile every waitFor call in
-// this file waits on (each test points GOCACHE at a fresh t.TempDir(), so the
-// compile is cold every time). The siblings bound that same compile at 20s;
-// on a loaded host that 20s itself measured within a second of firing (see
-// docs/agent-memory/tests.md history), and 60s fired at load ~60 in the v0-6
-// gate at 26f12d41, so this is bounded at 4 minutes — a hang detector for a
-// stuck fork or compile, not a budget for either (decision 0082).
+// waitChildPID can include a cold compile. Its bound detects hangs (decision 0082).
 func waitChildPID(t *testing.T, log *eventLog, path string) int {
 	t.Helper()
 	end := time.Now().Add(4 * time.Minute)
@@ -517,34 +588,16 @@ func TestAffectedScopeFallsBackForNestedModuleTest(t *testing.T) {
 // dropped when a later test-only edit replaces the queued run.
 func TestQueuedNarrowSettleKeepsEarlierFallback(t *testing.T) {
 	dir := t.TempDir()
-	slow := "package fixture\n\nimport (\n\t\"testing\"\n\t\"time\"\n)\n\nfunc TestAssertion(t *testing.T) {\n\ttime.Sleep(3 * time.Second)\n}\n"
-	fast := "package fixture\n\nimport \"testing\"\n\nfunc TestAssertion(t *testing.T) {\n}\n"
-	modPath, testPath := writeModule(t, dir, slow)
+	mod, path := writeModule(t, dir, heldTest)
 	log := &eventLog{}
-	cfg := baseConfig(t, dir, modPath, testPath, log)
-	sourcePath := sourceModule(t, dir, &cfg)
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
-	done := make(chan error, 1)
-	go func() { done <- Run(ctx, cfg) }()
-
-	waitFor(t, log, hangBound, func(e Event) bool { return e.Sequence == 1 && e.State == StateRunning })
-	if err := os.WriteFile(sourcePath, []byte("package fixture\n\nconst edited = 1\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	time.Sleep(400 * time.Millisecond)
-	if err := os.WriteFile(testPath, []byte(fast), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	if ended := runEnded(log, 1); ended != nil {
-		t.Fatalf("run 1 ended before both edits settled: %+v", *ended)
-	}
-	second := waitFor(t, log, hangBound, func(e Event) bool { return e.Sequence == 2 && e.State == StateRunning })
+	cfg := baseConfig(t, dir, mod, path, log)
+	source := sourceModule(t, dir, &cfg)
+	second := overlap(t, cfg, log,
+		edit{source, "package fixture\nconst edited = 1\n"},
+		edit{path, "package fixture\nimport \"testing\"\nfunc TestAssertion(t *testing.T) {}\n"})
 	if len(second.Scope) != 1 || second.Scope[0] != "./..." {
 		t.Fatalf("queued run scope = %v, want full scope for the earlier non-test edit", second.Scope)
 	}
-	cancel()
-	<-done
 }
 
 // TestFailedDigestSettleKeepsFallback covers GLTP-V0-047 when a settle's
@@ -558,9 +611,9 @@ func TestFailedDigestSettleKeepsFallback(t *testing.T) {
 	cfg := baseConfig(t, dir, modPath, testPath, log)
 	sourcePath := sourceModule(t, dir, &cfg)
 	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
 	done := make(chan error, 1)
 	go func() { done <- Run(ctx, cfg) }()
+	defer func() { cancel(); <-done }()
 
 	waitFor(t, log, hangBound, func(e Event) bool { return e.Sequence == 1 && e.State == StatePassed })
 	if err := os.WriteFile(sourcePath, []byte("package fixture\n\nconst edited = 1\n"), 0o644); err != nil {
@@ -577,8 +630,6 @@ func TestFailedDigestSettleKeepsFallback(t *testing.T) {
 	if len(second.Scope) != 1 || second.Scope[0] != "./..." {
 		t.Fatalf("run scope after a failed settle = %v, want full scope for the non-test edit", second.Scope)
 	}
-	cancel()
-	<-done
 }
 
 // TestEditBeforeBaselineSnapshotIsDetected covers GLTP-V0-045: an edit that
