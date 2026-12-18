@@ -12,8 +12,8 @@ corvint-tasks ticket list --fields ticketId,status --limit all > "$out/tickets.j
 corvint-docs flows parity --manifest "$out/current.json" --tickets "$out/tickets.json" --verify
 ```
 
-Use a private output directory outside the repository. Each JSON input is limited to
-5 MiB and must be a regular file. An example of the adapter contract follows. Substitute
+Use a private output directory outside the repository. Supply regular files. The manifest, base and ticket list each have a 5 MiB limit.
+The optional application map has a 64 MiB limit. An example of the adapter contract follows. Substitute
 the actual repository revision and evidence references before using it.
 
 ```json
@@ -66,7 +66,7 @@ targets. Corvint cannot authenticate an adapter or infer completeness of product
 `python3 sync.py --help` describes the separate example client. In an initialized Tasks
 checkout pass the expected `--queue`, the same `--manifest` and any required `--map`,
 plus one `--repo alias=absolute-path` for each repository. It re-runs the gate, checks
-the current heads and cited lines, and prints a dry-run digest. Inspect every action,
+the current heads and cited lines, and prints a dry-run digest covering the full queue-specific ticket payloads. Inspect every action,
 coverage assumption and source before approving that exact digest. Use trusted local
 executables. The digest records the comparison, not an authenticated identity.
 

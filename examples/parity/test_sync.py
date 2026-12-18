@@ -22,6 +22,8 @@ class SyncTest(unittest.TestCase):
                                        queue="queue:demo:main", apply_reviewed=None)
         self.created = []
         self.labels = []
+        self.template = {"source": {"sourceQueueId": "queue:demo:main"},
+                         "effects": {"coverage": "INCOMPLETE"}, "order": "0", "dependencies": []}
 
     def tasks(self, *args, payload=None):
         if args[:2] == ("queue", "status"):
@@ -31,7 +33,11 @@ class SyncTest(unittest.TestCase):
                                "record": {"labels": self.labels}}]}
         if args[:2] == ("receipt", "audit"):
             return {"items": [{"structuralConsistency": "CONSISTENT", "projectionAgreement": "AGREES"}]}
+        if args == ("ticket", "create", "--template", "--skeleton"):
+            return {"items": [self.template]}
         if args[:2] == ("ticket", "create"):
+            for field, value in self.template.items():
+                self.assertEqual(payload[field], value)
             self.assertEqual(payload["executionClass"], "APPROVAL_REQUIRED")
             self.created.append(args)
             self.labels = payload["labels"]
@@ -48,6 +54,13 @@ class SyncTest(unittest.TestCase):
                 self.assertIn("--verify", run.call_args.args[0])
                 self.assertIn("screens.json", run.call_args.args[0])
                 return json.loads(output.getvalue().splitlines()[0])["reviewDigest"]
+
+    def test_payload_drift_requires_review(self):
+        self.args.apply_reviewed = self.run_client()
+        self.template["order"] = "1"
+        with self.assertRaisesRegex(ValueError, "changed"):
+            self.run_client()
+        self.assertFalse(self.created)
 
     def test_citations_use_pinned_blob(self):
         with tempfile.TemporaryDirectory() as folder:

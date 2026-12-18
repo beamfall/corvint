@@ -70,13 +70,24 @@ def plan(report, queue_id, labels):
     if (report.get("schema") != "feature-parity/1" or report.get("readyForReview") is not True
             or report.get("blockers") != [] or report.get("candidates")):
         raise ValueError("unvalidated parity report")
+    if not report.get("proposals"):
+        return []
+    template = tasks("ticket", "create", "--template", "--skeleton")["items"][0]
+    if template["source"]["sourceQueueId"] != queue_id:
+        raise ValueError("ticket template belongs to another queue")
+    report_id = digest(report)
     actions = []
     for key in report.get("proposals", []):
         label = "parity-" + digest([queue_id, report["project"], key])[:24]
         if label in labels:
             # Never silently replace closed work or guess a link to an unrelated record.
             raise ValueError(f"link the existing {labels[label]} for {label} in the registry")
-        actions.append(dict(key=key, label=label))
+        payload = dict(template, title=f"Parity gap on {key['target']} for {key['feature']}",
+                       body=f"Parity report {report_id}. Project {report['project']}.",
+                       acceptanceCriteria=["Verify the feature on the target and refresh the parity report."],
+                       kind="FEATURE", priority="P3", labels=["parity", label],
+                       executionClass="APPROVAL_REQUIRED")
+        actions.append(dict(key=key, label=label, payload=payload))
     return actions
 
 
@@ -123,12 +134,7 @@ def sync(args):
     for action in actions:
         check_revisions(repos, report["revisions"])
         key, label = action["key"], action["label"]
-        payload = dict(title=f"Parity gap on {key['target']} for {key['feature']}",
-                       body=f"Reviewed comparison {reviewed}. Project {report['project']}.",
-                       acceptanceCriteria=["Verify the feature on the target and refresh the parity report."],
-                       kind="FEATURE", priority="P3", labels=["parity", label],
-                       executionClass="APPROVAL_REQUIRED")
-        created = tasks("ticket", "create", "--request-id", label, "--payload-stdin", payload=payload)
+        created = tasks("ticket", "create", "--request-id", label, "--payload-stdin", payload=action["payload"])
         ticket = created["items"][0]["ticketId"]
         print(json.dumps({"key": key, "ticketId": ticket}), flush=True)
         if tasks("ticket", "show", ticket)["items"][0]["ticketId"] != ticket:
