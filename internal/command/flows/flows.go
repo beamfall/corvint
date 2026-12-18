@@ -113,6 +113,7 @@ func runFlows(ctx context.Context, root string, args []string, out, diagnostic i
 type flowSubcommand func(ctx context.Context, root string, args []string, out, diag io.Writer) error
 
 var flowSubcommands = map[string]flowSubcommand{
+	"parity":  runParity,
 	"propose": runFlowsPropose, "accept": runFlowsAccept,
 	"appmap": runFlowsAppmap, "navigate": runFlowsNavigate, "request-path": runFlowsRequestPath, "status": refuseMovedReport("status"), "export": runFlowsExport, "import": runFlowsImport, "map": runFlowsMap,
 	"gaps": refuseMovedReport("gaps"), "impact": refuseMovedReport("impact"), "ingest": runFlowsIngest, "docs": runFlowsDocs,
@@ -407,6 +408,12 @@ propose writes private, commit-bound suggestions. --all includes already assigne
 Example: corvint-docs flows propose --links --flow checkout
 accept requires a terminal and a reviewer name. Repeat --only to choose tests.
 Example: corvint-docs flows accept --flow checkout --by "Reviewer" --variation checkout.guest
+
+Cross-platform feature parity (experimental):
+  corvint-docs [--root PATH] flows parity --manifest FILE [--map FILE] [--base FILE] [--tickets FILE] [--verify]
+Compare feature-parity-input/1 captures. --map discovers candidates in a revision-matched application map. --tickets reads the complete Tasks ticketId,status list.
+--verify exits 1 for unresolved coverage. Read-only, including when the report has proposals.
+Example: corvint-docs flows parity --manifest current.json --base previous.json
 
 Flow variation coverage:
   corvint-docs [--root PATH] flows coverage --denominator FILE --receipts FILE [--revision SHA]
