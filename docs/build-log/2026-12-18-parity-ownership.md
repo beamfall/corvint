@@ -14,3 +14,8 @@ The ownership audit, production owner check on all three release targets,
 static read scope check and declaration compatibility check passed with Go 1.27.4.
 The macOS host cannot exercise Linux Landlock. A fresh confined CI run is still
 needed to validate those builds.
+
+The documentation gate at d261b5b2b exposed a missing generator entry. The
+parity guide now survives regeneration. A fixture stages the guide alongside
+the sync script and checks that only the guide is declared. It failed with
+an empty list before the generator fix.

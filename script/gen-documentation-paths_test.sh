@@ -111,6 +111,16 @@ jq -e '.paths | index("internal/nativelinecov/README.md") | not' "$test_root/.co
     fail "removed native coverage README still declared"
 cases=$((cases + 1))
 
+# V1-5775: the parity example mixes a guide with executable code.
+mkdir -p "$test_root/examples/parity"
+printf 'Parity guide\n' >"$test_root/examples/parity/README.md"
+printf 'print(1)\n' >"$test_root/examples/parity/sync.py"
+git -C "$test_root" add examples/parity/README.md examples/parity/sync.py
+tool && tool --check || fail "regenerating parity documentation failed"
+got=$(jq -c '[.paths[] | select(startswith("examples/"))]' "$test_root/.corvint/documentation-paths.json")
+[ "$got" = '["examples/parity/README.md"]' ] || fail "parity documentation entries $got"
+cases=$((cases + 1))
+
 # 5. An unknown argument is a usage refusal.
 status=0
 tool --nope >/dev/null 2>&1 || status=$?
