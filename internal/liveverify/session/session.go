@@ -169,6 +169,11 @@ func Run(ctx context.Context, cfg Config) error {
 		return err
 	}
 	s := &Session{cfg: cfg, runDone: make(chan struct{}, 1)}
+	return s.run(ctx)
+}
+
+func (s *Session) run(ctx context.Context) error {
+	cfg := s.cfg
 
 	// The change baseline is sampled before the identity, so an edit landing
 	// between the two is detected instead of absorbed (GLTP-V0-045).
