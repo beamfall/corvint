@@ -363,7 +363,7 @@ func TestNativeLiveFamilies(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			o := Options{Module: "live", Package: "tests", Work: t.TempDir(), Version: map[string]string{"jvm": "Temurin 21.0.13+9; JUnit 1.11.4; JaCoCo 0.8.13; ", "dotnet": "SDK 8.0.427; xUnit 2.9.2; coverlet 6.0.2; ", "rust": "rustc 1.99.1; llvm-tools-preview; ", "swift": "Swift 6.4.2; LLVM instrumentation; "}[family] + request.ExecutableSha256, Sources: sources, Request: request, Agent: filepath.Join(tools, "org.jacoco.agent-0.8.13-runtime.jar")}
+			o := Options{Module: "live", Package: "tests", Work: t.TempDir(), Version: map[string]string{"jvm": "Temurin 21.0.13+9; JUnit 1.11.4; JaCoCo 0.8.13; ", "dotnet": "SDK 10.0.403; xUnit 2.9.2; coverlet 6.0.2; ", "rust": "rustc 1.99.1; llvm-tools-preview; ", "swift": "Swift 6.4.2; LLVM instrumentation; "}[family] + request.ExecutableSha256, Sources: sources, Request: request, Agent: filepath.Join(tools, "org.jacoco.agent-0.8.13-runtime.jar")}
 			calls := 0
 			o.Run = func(ctx context.Context, r tr.Request, inv tr.Invocation) (Capture, error) {
 				calls++
