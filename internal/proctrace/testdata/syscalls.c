@@ -79,8 +79,13 @@ int main(int argc,char **argv) {
   check(write(fd,"x",1)); close(fd); readfile("made");
  } else if (!strcmp(mode,"shared-memory")) {
   if (argc!=4) return 90;
+  // TestRSPV0021SharedMemoryPeer supplies exactly these three mapping modes.
+  int flags;
+  if (!strcmp(argv[3],"1")) flags=MAP_SHARED;
+  else if (!strcmp(argv[3],"2")) flags=MAP_PRIVATE;
+  else if (!strcmp(argv[3],"3")) flags=3; /* MAP_SHARED_VALIDATE */
+  else return 90;
   int fd=open(argv[2],O_RDWR); check(fd);
-  int flags=atoi(argv[3]);
   unsigned char *memory=mmap(NULL,4096,PROT_READ|PROT_WRITE,flags,fd,0);
   if (memory==MAP_FAILED) return 96;
   unsigned char response=memory[0]; memory[1]=response+1;

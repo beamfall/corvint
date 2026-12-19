@@ -22,6 +22,9 @@ import time
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import process_group  # noqa: E402
 
+if not __debug__:
+    raise SystemExit("This check requires Python assertions. Disable -O and PYTHONOPTIMIZE.")
+
 ROOT = Path(__file__).resolve().parents[1]
 META = {"io.modelcontextprotocol/protocolVersion": "2026-07-28",
         "io.modelcontextprotocol/clientCapabilities": {}}

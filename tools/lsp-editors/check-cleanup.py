@@ -6,6 +6,9 @@ from pathlib import Path
 import signal
 import subprocess
 
+if not __debug__:
+    raise SystemExit("This check requires Python assertions. Disable -O and PYTHONOPTIMIZE.")
+
 spec=importlib.util.spec_from_file_location('harness',Path(__file__).resolve().parents[2]/'script/qualify-lsp-editors.py')
 h=importlib.util.module_from_spec(spec);spec.loader.exec_module(h)
 root=Path('/private/tmp/corvint-owned-cleanup-seam')

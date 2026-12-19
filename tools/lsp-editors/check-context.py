@@ -7,6 +7,9 @@ import importlib.util
 from pathlib import Path
 import tempfile
 
+if not __debug__:
+    raise SystemExit("This check requires Python assertions. Disable -O and PYTHONOPTIMIZE.")
+
 spec = importlib.util.spec_from_file_location('context_probe', Path(__file__).with_name('context-probe.py'))
 probe = importlib.util.module_from_spec(spec); spec.loader.exec_module(probe)
 with tempfile.TemporaryDirectory(prefix='editor-context-check-') as td:

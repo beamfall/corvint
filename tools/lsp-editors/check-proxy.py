@@ -10,6 +10,9 @@ import sys
 import tempfile
 import time
 
+if not __debug__:
+    raise SystemExit("This check requires Python assertions. Disable -O and PYTHONOPTIMIZE.")
+
 proxy = Path(__file__).with_name('wire-proxy.py')
 with tempfile.TemporaryDirectory(prefix='editor-proxy-check-') as td:
     d = Path(td)

@@ -6,6 +6,9 @@ import importlib.util
 from pathlib import Path
 import tempfile
 
+if not __debug__:
+    raise SystemExit("This check requires Python assertions. Disable -O and PYTHONOPTIMIZE.")
+
 spec=importlib.util.spec_from_file_location('freshness',Path(__file__).with_name('freshness-probe.py'))
 f=importlib.util.module_from_spec(spec);spec.loader.exec_module(f)
 c=f.context
