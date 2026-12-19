@@ -14,6 +14,9 @@ import sys
 import tempfile
 import time
 
+if not __debug__:
+    raise SystemExit("This check requires Python assertions. Disable -O and PYTHONOPTIMIZE.")
+
 ROOT = Path(__file__).resolve().parents[1]
 
 class HarnessInterrupted(RuntimeError):

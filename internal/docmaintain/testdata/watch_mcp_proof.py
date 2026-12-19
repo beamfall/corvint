@@ -10,6 +10,9 @@ import subprocess
 import tempfile
 import time
 
+if not __debug__:
+    raise SystemExit("This check requires Python assertions. Disable -O and PYTHONOPTIMIZE.")
+
 CAP = 1 << 20
 META = {"io.modelcontextprotocol/protocolVersion": "2026-07-28",
         "io.modelcontextprotocol/clientCapabilities": {}}

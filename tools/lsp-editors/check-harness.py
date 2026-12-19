@@ -10,6 +10,9 @@ import sys
 import tempfile
 import time
 
+if not __debug__:
+    raise SystemExit("This check requires Python assertions. Disable -O and PYTHONOPTIMIZE.")
+
 harness = Path(__file__).resolve().parents[2] / 'script/qualify-lsp-editors.py'
 with tempfile.TemporaryDirectory(prefix='editor-harness-check-') as td:
     d = Path(td)
