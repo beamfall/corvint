@@ -46,12 +46,15 @@ new `_windows.go` file passed the host run and failed the `GOOS=windows` run, an
   built for the host with `go install` under `GOTOOLCHAIN=local` into a version-named directory. It
   MUST NOT use whichever golangci-lint appears on
   `PATH`, because findings change between releases.
-- `GSL-V0-002`: The gate MUST cover every package of the root module (`./...`) and MUST exclude test
-  files. Tests read and write their own fixtures, so file-path rules would flag nearly every one.
-  golangci-lint loads only the files one GOOS/GOARCH selects, so the gate MUST run once for the host
-  and once per `GO_LINT_PLATFORMS` entry (windows/amd64, linux/amd64, linux/arm64, freebsd/amd64),
-  which together select the repository's `windows`, `linux`, `linux && amd64`, `!unix` and
-  `!darwin && !linux` files.
+- `GSL-V0-002`: The gate MUST cover every package of the root module: `./...` plus, because `./...`
+  skips directories whose names start with a dot, every tracked or untracked non-ignored package under
+  such a directory (today `.github/`). It MUST exclude test files, which read and write their own
+  fixtures, so file-path rules would flag nearly every one. golangci-lint loads only the files one
+  GOOS/GOARCH selects, so the gate MUST run once for the host and once per `GO_LINT_PLATFORMS` entry
+  (darwin/arm64, windows/amd64, linux/amd64, linux/arm64, freebsd/amd64), which together select the
+  repository's `darwin`, `windows`, `linux`, `linux && amd64`, `!unix` and `!darwin && !linux` files
+  on any host. Each run MUST ignore the caller's `GOWORK` and `GOFLAGS`, and files marked as generated
+  MUST NOT be excluded.
 - `GSL-V0-003`: `.golangci.yml` MUST pin `issues.new-from-rev` to the adoption commit. A finding on a
   line changed after that commit MUST fail the gate; a finding on an unchanged older line MUST NOT.
   The baseline revision MUST NOT be moved forward to silence a finding.
@@ -63,8 +66,9 @@ new `_windows.go` file passed the host run and failed the `GOOS=windows` run, an
 - `GSL-V0-006`: The gate MUST be read-only and MUST be a member of the `gate` target. Its gate-ledger
   scope MUST be the `@go` input set (Go sources, modules and `go.work`) plus `.golangci.yml`, in addition to the ledger's tooling paths.
 - `GSL-V0-007`: A fixture test MUST run the real `go-lint` recipe with this repository's `.golangci.yml`
-  re-pinned to a fixture base commit, and MUST show the baseline, test-file exclusion, suppression and
-  cross-platform behaviour of GSL-V0-002, GSL-V0-003 and GSL-V0-005. It MUST be a member of `gate`.
+  re-pinned to a fixture base commit, and MUST show the baseline, test-file exclusion, suppression,
+  cross-platform and dot-directory behaviour of GSL-V0-002, GSL-V0-003 and GSL-V0-005. It MUST be a
+  member of `gate`, with gate-ledger scope `.golangci.yml` and the test script itself.
 
 ## Non-goals and simpler baseline
 
@@ -92,12 +96,12 @@ the pinned golangci-lint module on a host whose module cache lacks it.
 | Requirement | Evidence |
 |---|---|
 | GSL-V0-001 | the `go-lint` recipe and `GOLANGCI_LINT_VERSION` in `Makefile` |
-| GSL-V0-002 | `script/go-lint_test.sh` cases 2 and 6; `run.tests: false` and the `GO_LINT_PLATFORMS` loop; the 1,285-finding count above excludes tests |
+| GSL-V0-002 | `script/go-lint_test.sh` cases 2, 6 and 7; `run.tests: false` and the `GO_LINT_PLATFORMS` loop; the 1,285-finding count above excludes tests |
 | GSL-V0-003 | `script/go-lint_test.sh` cases 1 and 3; 0 findings at adoption |
 | GSL-V0-004 | `max-issues-per-linter: 0` and `max-same-issues: 0` in `.golangci.yml` |
 | GSL-V0-005 | `script/go-lint_test.sh` cases 4 and 5; nolintlint settings in `.golangci.yml` |
 | GSL-V0-006 | `go-lint` in `GATE_STEPS` and its `scopes` entry in `tools/gate-ledger/main.go`; `tools/gate-ledger` and `tools/test-commands-check` tests |
-| GSL-V0-007 | `go-lint-test` in `GATE_STEPS`; dropping nolintlint or emptying `GO_LINT_PLATFORMS` fails cases 4 and 6 |
+| GSL-V0-007 | `go-lint-test` in `GATE_STEPS`; dropping nolintlint, emptying `GO_LINT_PLATFORMS` or linting only `./...` fails cases 4, 6 and 7 |
 
 ## Rollout, rollback, and drift
 
