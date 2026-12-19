@@ -48,8 +48,8 @@
     },
     "shell:script/gen-documentation-paths_test.sh": {
       "reads": [],
-      "reason": "script/gen-documentation-paths_test.sh compares a fixed JSON directory name against generation in test_root. gen-documentation-paths.sh filters git ls-files to top-level docs/*.md before appending constant directory names, so new build-log entries cannot change the result.",
-      "sourceSha256": "916495b40318aec93985e968d29dfb3d656bfb2f081c81e72d9a22bff819d390"
+      "reason": "script/gen-documentation-paths_test.sh compares a fixed JSON directory name against generation in test_root. gen-documentation-paths.sh filters git ls-files to top-level docs/*.md before appending constant directory names and fixed document paths; the parity case (V1-5775) adds examples/parity files inside the same scratch test_root, so new build-log entries cannot change the result.",
+      "sourceSha256": "cfc0a2d68664a5251cf1f139dfd016842b917a43a304f06d0f8326756a8e8bb6"
     },
     "shell:script/gen-spec-requirements_test.sh": {
       "reads": [],

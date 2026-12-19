@@ -2966,6 +2966,30 @@
     {
       "path": [
         "flows",
+        "parity"
+      ],
+      "command": "corvint-docs flows parity",
+      "summary": "",
+      "usage": [
+        "corvint-docs [--root PATH] flows parity --manifest FILE [--map FILE] [--base FILE] [--tickets FILE] [--verify]"
+      ],
+      "flags": [
+        "--base",
+        "--manifest",
+        "--map",
+        "--root",
+        "--tickets",
+        "--verify"
+      ],
+      "required": [
+        "--manifest FILE"
+      ],
+      "example": "corvint-docs flows parity --manifest FILE",
+      "help": "corvint-docs flows parity --help"
+    },
+    {
+      "path": [
+        "flows",
         "propose"
       ],
       "command": "corvint-docs flows propose",

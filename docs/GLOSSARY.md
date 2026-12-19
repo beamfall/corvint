@@ -179,7 +179,7 @@ evidence stays visible and is never converted into a pass
 (`docs/SPEC-DRIVEN-DEVELOPMENT.md:203@ef8f012f`).
 
 **Declared variants.** Used throughout the specification index and candidate profiles as a delivery
-state (`docs/specs/README.md:16,17,23,46,48@dbab7182`;
+state (`docs/specs/README.md:17,18,24,47,49@dbab7182`;
 `docs/specs/analyzer-candidate-profiles.md:445@57f8e367`;
 `docs/specs/analyzer-candidate-profiles.md:543@6424bf91`). It is also used once for a metric denominator
 — a zero positive denominator is `NOT_RUN`

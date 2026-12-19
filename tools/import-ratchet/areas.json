@@ -179,6 +179,7 @@
         "internal/docmaintain",
         "internal/docstools",
         "internal/mcp/docsserver",
+        "internal/parity",
         "internal/requestpath"
       ]
     },

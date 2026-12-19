@@ -500,6 +500,7 @@ native streams and status are retained in `details`. Protocol traffic uses the n
 | `corvint-docs flows ingest-coverage` |  | `corvint-docs flows ingest-coverage --format v8 --from FILE --evidence FILE... --revision FULL_COMMIT` | `corvint-docs flows ingest-coverage --help`; [corvint-docs](../internal/capcatalog/trees/corvint-docs.json) |
 | `corvint-docs flows map` |  | `corvint-docs flows map --flows DIR` | `corvint-docs flows map --help`; [corvint-docs](../internal/capcatalog/trees/corvint-docs.json) |
 | `corvint-docs flows navigate` |  | `corvint-docs flows navigate --flows DIR` | `corvint-docs flows navigate --help`; [corvint-docs](../internal/capcatalog/trees/corvint-docs.json) |
+| `corvint-docs flows parity` |  | `corvint-docs flows parity --manifest FILE` | `corvint-docs flows parity --help`; [corvint-docs](../internal/capcatalog/trees/corvint-docs.json) |
 | `corvint-docs flows propose` |  | `corvint-docs flows propose --links` | `corvint-docs flows propose --help`; [corvint-docs](../internal/capcatalog/trees/corvint-docs.json) |
 | `corvint-docs flows record` |  | `corvint-docs flows record --manifest FILE --evidence FILE --output FILE` | `corvint-docs flows record --help`; [corvint-docs](../internal/capcatalog/trees/corvint-docs.json) |
 | `corvint-docs flows request-path` |  | `corvint-docs flows request-path --file PATH --route 'METHOD /path'` | `corvint-docs flows request-path --help`; [corvint-docs](../internal/capcatalog/trees/corvint-docs.json) |
