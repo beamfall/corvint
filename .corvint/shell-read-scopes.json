@@ -102,6 +102,14 @@
         "script/gate-receipt"
       ]
     },
+    "script/go-lint_test.sh": {
+      "reads": [
+        ".golangci.yml",
+        "Makefile"
+      ],
+      "reason": "Outside script/, it copies .golangci.yml into a temporary module with new-from-rev re-pinned and runs make -f Makefile go-lint there; go install builds the pinned golangci-lint from the module cache, not the checkout, and the Makefile includes nothing (GSL-V0-007).",
+      "localReads": []
+    },
     "script/repin_test.sh": {
       "reads": [
         "Makefile"

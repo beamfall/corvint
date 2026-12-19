@@ -1580,7 +1580,7 @@
     "reqPrefix": "GSL-V0",
     "intent": "accepted (owner instruction 2026-12-19)",
     "delivery": "implemented",
-    "claim": "`make gate` fails on any gosec finding on a non-test Go line in the root module that changed after the adoption commit, using a pinned golangci-lint.",
+    "claim": "`make gate` fails on a gosec finding or unexplained suppression on any non-test Go line changed after the adoption commit, on five platforms.",
     "dependsOn": [
       "docs/specs/go-format-gate-v0.md"
     ],
@@ -1588,7 +1588,8 @@
     "closableToday": true,
     "implementation": [
       ".golangci.yml",
-      "Makefile"
+      "Makefile",
+      "script/go-lint_test.sh"
     ],
     "health": "KEEP"
   },
