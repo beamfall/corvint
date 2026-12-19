@@ -45,7 +45,8 @@ new `_windows.go` file passed the host run and failed the `GOOS=windows` run, an
   other linter, through golangci-lint at the version the Makefile pins as `GOLANGCI_LINT_VERSION`,
   built for the host with `go install` under `GOTOOLCHAIN=local` into a version-named directory. It
   MUST NOT use whichever golangci-lint appears on
-  `PATH`, because findings change between releases.
+  `PATH`, because findings change between releases. The install MUST be its own `go-lint-install`
+  target, so an offline (`GOPROXY=off`) CI job fetches the pinned module in one networked step.
 - `GSL-V0-002`: The gate MUST cover every package of the root module: `./...` plus, because `./...`
   skips directories whose names start with a dot, every tracked or untracked non-ignored package under
   such a directory (today `.github/`). It MUST exclude test files, which read and write their own
@@ -62,7 +63,8 @@ new `_windows.go` file passed the host run and failed the `GOOS=windows` run, an
 - `GSL-V0-005`: A finding is cleared by fixing it or by a `//nolint:gosec // <reason>` comment that
   states why the input is trusted or bounded. nolintlint, with `require-specific` and
   `require-explanation`, MUST fail a changed line whose directive omits the linter name or the
-  reason. A rule exclusion in `.golangci.yml` MUST NOT be used to clear a single finding.
+  reason. gosec's own `#nosec` annotation, which nolintlint cannot police, MUST be ignored. A rule
+  exclusion in `.golangci.yml` MUST NOT be used to clear a single finding.
 - `GSL-V0-006`: The gate MUST be read-only and MUST be a member of the `gate` target. Its gate-ledger
   scope MUST be the `@go` input set (Go sources, modules and `go.work`) plus `.golangci.yml`, in addition to the ledger's tooling paths.
 - `GSL-V0-007`: A fixture test MUST run the real `go-lint` recipe with this repository's `.golangci.yml`
@@ -99,7 +101,7 @@ the pinned golangci-lint module on a host whose module cache lacks it.
 | GSL-V0-002 | `script/go-lint_test.sh` cases 2, 6 and 7; `run.tests: false` and the `GO_LINT_PLATFORMS` loop; the 1,285-finding count above excludes tests |
 | GSL-V0-003 | `script/go-lint_test.sh` cases 1 and 3; 0 findings at adoption |
 | GSL-V0-004 | `max-issues-per-linter: 0` and `max-same-issues: 0` in `.golangci.yml` |
-| GSL-V0-005 | `script/go-lint_test.sh` cases 4 and 5; nolintlint settings in `.golangci.yml` |
+| GSL-V0-005 | `script/go-lint_test.sh` cases 4, 5 and 8; nolintlint settings in `.golangci.yml` |
 | GSL-V0-006 | `go-lint` in `GATE_STEPS` and its `scopes` entry in `tools/gate-ledger/main.go`; `tools/gate-ledger` and `tools/test-commands-check` tests |
 | GSL-V0-007 | `go-lint-test` in `GATE_STEPS`; dropping nolintlint, emptying `GO_LINT_PLATFORMS` or linting only `./...` fails cases 4, 6 and 7 |
 

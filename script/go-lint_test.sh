@@ -2,11 +2,12 @@
 set -eu
 
 # Runs the real `make go-lint` recipe, with this repository's .golangci.yml re-pinned to the fixture's
-# own base commit, over a fixture module (GSL-V0-002, GSL-V0-003, GSL-V0-005). Seven cases: a finding on
+# own base commit, over a fixture module (GSL-V0-002, GSL-V0-003, GSL-V0-005). Eight cases: a finding on
 # a base-commit line passes, and so does a finding in a changed test file; a finding on a changed line
-# fails naming it, as does a bare `//nolint:gosec`; an explained `//nolint:gosec // reason` passes; and
-# a finding in a changed `_windows.go` file fails through the GOOS=windows run the host run cannot see;
-# and a finding in an untracked package under a dot-directory, which `./...` skips, fails.
+# fails naming it, as does a bare `//nolint:gosec` or a gosec `#nosec` annotation (case 8); an explained
+# `//nolint:gosec // reason` passes; a finding in a changed `_windows.go` file fails through the
+# GOOS=windows run the host run cannot see; and a finding in an untracked package under a dot-directory,
+# which `./...` skips, fails.
 
 source_root=$(CDPATH='' cd -- "$(dirname "$0")/.." && pwd -P)
 test_root=$(mktemp -d "${TMPDIR:-/tmp}/corvint-go-lint-test.XXXXXX")
@@ -56,6 +57,9 @@ expect_fail "3 changed line" "pkg/new.go:6.*G304"
 read_file New ' //nolint:gosec' > "$repo/pkg/new.go"
 expect_fail "4 bare nolint" "pkg/new.go:6.*nolintlint"
 
+read_file New ' // #nosec G304 -- gosec annotation, not policed by nolintlint' > "$repo/pkg/new.go"
+expect_fail "8 gosec #nosec annotation" "pkg/new.go:6.*G304"
+
 read_file New ' //nolint:gosec // the fixture path is trusted' > "$repo/pkg/new.go"
 expect_pass "5 explained nolint"
 rm -f "$repo/pkg/new.go"
@@ -69,4 +73,4 @@ read_file Dot | sed 's/^package pkg$/package tool/' > "$repo/.tool/new.go"
 expect_fail "7 dot-directory package" ".tool/new.go:6.*G304"
 
 if [ "$failures" -ne 0 ]; then echo "go-lint test: $failures case(s) failed" >&2; exit 1; fi
-echo "go-lint test: 7 cases passed"
+echo "go-lint test: 8 cases passed"
