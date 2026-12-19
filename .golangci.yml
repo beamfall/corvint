@@ -2,11 +2,19 @@
 version: "2"
 
 # gosec is Corvint's security linter, run by `make go-lint`. go vet and the
-# other gate steps stay the checks for everything else.
+# other gate steps stay the checks for everything else. nolintlint keeps a
+# suppression honest: it must name the linter and say why the input is safe.
 linters:
   default: none
   enable:
     - gosec
+    - nolintlint
+  settings:
+    nolintlint:
+      require-specific: true
+      require-explanation: true
+      # A directive can be needed on one GOOS and unused on another.
+      allow-unused: true
 
 run:
   timeout: 10m

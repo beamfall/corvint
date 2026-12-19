@@ -77,7 +77,7 @@ var scopes = map[string][]string{
 	"cross-vet":                     {"*.go", "*.s", "*.c", "*.h", "interop/"},
 	"go-format-check":               {"*.go"},
 	"go-format-test":                {},
-	"go-lint":                       {"*.go", ".golangci.yml"},
+	"go-lint":                       {goScope, ".golangci.yml"},
 	"go-archive-gate":               {neverScope},
 	"go-archive-gate-test":          {},
 	"interop-gate":                  {"interop/cem01-go/"},
