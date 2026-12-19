@@ -1098,7 +1098,10 @@ the root included, is watched again before its entries. The added, replaced and 
   script coverage (`NODE_V8_COVERAGE`), Istanbul `coverage-final.json` and LCOV into `LPCV-V0-950`
   line records in the shared `internal/linecov` format, one block per line. A generated file with a
   source map (inline, or a `sourceMappingURL` file beside it, in V8 and LCOV reports alike) is
-  recorded only as its original sources, a line mapping to no original segment is dropped, and
+  recorded only as its original sources; a map file is read only when it is a regular file inside
+  the repository root (or, for a script outside it, the script's own directory) after symlinks, an
+  LCOV `SF` file only when it is a regular file inside the root, and anything else counts as a
+  dangling comment (V1-5782), a line mapping to no original segment is dropped, and
   `node_modules` and paths outside the repository are never recorded. Records from several processes
   of one test merge, so a line one process executed stays executed. A line where an Istanbul span that
   ran starts or ends stays executed even if an uncalled function shares it, and an in-scope script a V8

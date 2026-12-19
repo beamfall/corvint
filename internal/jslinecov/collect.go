@@ -451,7 +451,7 @@ func (o Options) coverage(ctx context.Context, root string, scope v8.Scope, cov 
 		if err != nil {
 			return err
 		}
-		if err := l.AddV8(b, v8.Options{Scope: scope}); err != nil {
+		if err := l.AddV8(b, v8.Options{Scope: scope, Root: root}); err != nil {
 			return fmt.Errorf("%s: %w", filepath.Base(f), err)
 		}
 	}
