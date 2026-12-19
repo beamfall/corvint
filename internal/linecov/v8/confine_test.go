@@ -96,9 +96,16 @@ func TestAddLCOVBoundsMaps(t *testing.T) {
 	writeFile(t, filepath.Join(root, "out", "esc.js"), "x\n//# sourceMappingURL=../../outside/a.js.map\n")
 	writeFile(t, filepath.Join(base, "outside", "a.js"), "x\n//# sourceMappingURL=a.js.map\n")
 	writeFile(t, filepath.Join(base, "outside", "a.js.map"), `{"version":3,"sources":["../repo/a.ts"],"mappings":"AAAA"}`)
-	for _, c := range []struct {
+	cases := []struct {
 		sf, want string
-	}{{"out/a.js", "a.ts"}, {"../outside/a.js", "a.ts"}, {"out/esc.js", "out/esc.js"}} {
+	}{{"out/a.js", "a.ts"}, {"../outside/a.js", "a.ts"}, {"out/esc.js", "out/esc.js"}}
+	// A symlinked SF file, as a workspace link puts in place, still reads; its
+	// map resolves beside the link, as before (out/a.js.map). Refusing the
+	// link would count out/linked.js as itself.
+	if err := os.Symlink(filepath.Join(base, "outside", "a.js"), filepath.Join(root, "out", "linked.js")); err == nil {
+		cases = append(cases, struct{ sf, want string }{"out/linked.js", "a.ts"})
+	}
+	for _, c := range cases {
 		l := Lines{}
 		if err := l.AddLCOV([]byte("SF:"+c.sf+"\nDA:1,1\nend_of_record\n"), root, RepoScope(root, nil)); err != nil {
 			t.Fatal(err)

@@ -174,7 +174,7 @@ func (l Lines) AddV8(data []byte, o Options) error {
 	}
 	read := o.Read
 	if read == nil {
-		read = os.ReadFile
+		read = readRegular
 	}
 	for _, s := range r.Result {
 		abs, ok := filePath(s.URL)
@@ -610,7 +610,7 @@ func (l Lines) AddLCOV(data []byte, base string, scope Scope) error {
 		}
 		// The SF path comes from the runner's own tracefile, so it may name
 		// build output outside base; only the map its text names is bounded.
-		if src, ok := readWithin(filepath.Dir(file), file); ok {
+		if src, err := readRegular(file); err == nil {
 			sm, mapURL, err := readSourceMap(base, file, src)
 			if err != nil {
 				return err
@@ -698,22 +698,44 @@ func readWithin(dir, name string) (b []byte, ok bool) {
 		return nil, false
 	}
 	defer root.Close()
-	// Non-blocking open, then a check of the opened file: opening a FIFO for
-	// reading otherwise blocks until a writer arrives, and checking the open
-	// file leaves no window to swap one in after the check.
 	f, err := root.OpenFile(rel, os.O_RDONLY|nonblockFlag, 0)
 	if err != nil {
 		return nil, false
 	}
+	b, err = readOpened(f, name)
+	return b, err == nil
+}
+
+// readRegular reads name, a path a runner's own report names, wherever it
+// lies, but only as a regular file of at most maxReadBytes (V1-5782).
+func readRegular(name string) ([]byte, error) {
+	f, err := os.OpenFile(name, os.O_RDONLY|nonblockFlag, 0) //nolint:gosec // a path the coverage runner's report names, not script text; bounded to regular files and maxReadBytes.
+	if err != nil {
+		return nil, err
+	}
+	return readOpened(f, name)
+}
+
+// readOpened reads and closes f, opened non-blocking so that opening a FIFO
+// does not wait for a writer, and checks the opened file itself so nothing
+// can be swapped in after the check.
+func readOpened(f *os.File, name string) ([]byte, error) {
 	defer f.Close()
-	if fi, err := f.Stat(); err != nil || !fi.Mode().IsRegular() {
-		return nil, false
+	fi, err := f.Stat()
+	if err != nil {
+		return nil, err
 	}
-	b, err = io.ReadAll(io.LimitReader(f, maxReadBytes+1))
-	if err != nil || len(b) > maxReadBytes {
-		return nil, false
+	if !fi.Mode().IsRegular() {
+		return nil, fmt.Errorf("%s is not a regular file", name)
 	}
-	return b, true
+	b, err := io.ReadAll(io.LimitReader(f, maxReadBytes+1))
+	if err != nil {
+		return nil, err
+	}
+	if len(b) > maxReadBytes {
+		return nil, fmt.Errorf("%s exceeds %d bytes", name, maxReadBytes)
+	}
+	return b, nil
 }
 
 // addMappedLines adds each original line a segment of a reported generated
