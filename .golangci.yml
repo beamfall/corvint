@@ -10,6 +10,12 @@ linters:
     - gosec
     - nolintlint
   settings:
+    gosec:
+      config:
+        global:
+          # Ignore gosec's own `#nosec` comments, which nolintlint cannot police,
+          # so `//nolint:gosec // <reason>` is the only suppression.
+          nosec: true
     nolintlint:
       require-specific: true
       require-explanation: true
