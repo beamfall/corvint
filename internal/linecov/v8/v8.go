@@ -275,10 +275,7 @@ func readSourceMap(root, abs string, src []byte) (*SourceMap, string, error) {
 			return nil, "", nil
 		}
 		file := filepath.Join(filepath.Dir(abs), filepath.FromSlash(u))
-		b, ok, err := readWithin(mapBoundary(root, abs), file)
-		if err != nil {
-			return nil, "", fmt.Errorf("v8: source map of %s: %w", abs, err)
-		}
+		b, ok := readWithin(mapBoundary(root, abs), file)
 		if !ok {
 			return nil, "", nil // a dangling or refused comment: count the script itself
 		}
@@ -598,9 +595,9 @@ func (l Lines) AddIstanbul(data []byte, scope Scope) error {
 // AddLCOV adds an LCOV tracefile's DA records, as bun and `deno coverage
 // --lcov` write them. A relative SF path is relative to base. A generated file
 // whose sourceMappingURL names a map counts against its original sources, as
-// in AddV8, since bun reports the script it ran, not its source. Only an SF
-// file that is a regular file under base, and a map under base, are read
-// (V1-5782).
+// in AddV8, since bun reports the script it ran, not its source. An SF file
+// is read only when it is a regular file, and its map is bounded as in AddV8
+// with base as the root (V1-5782).
 func (l Lines) AddLCOV(data []byte, base string, scope Scope) error {
 	sc := bufio.NewScanner(bytes.NewReader(data))
 	sc.Buffer(make([]byte, 0, 64*1024), 1<<20)
@@ -611,16 +608,10 @@ func (l Lines) AddLCOV(data []byte, base string, scope Scope) error {
 		if file == "" {
 			return nil
 		}
-		boundary := base
-		if boundary == "" {
-			boundary = filepath.Dir(file)
-		}
-		src, ok, err := readWithin(boundary, file)
-		if err != nil {
-			return fmt.Errorf("lcov: %w", err)
-		}
-		if ok {
-			sm, mapURL, err := readSourceMap(boundary, file, src)
+		// The SF path comes from the runner's own tracefile, so it may name
+		// build output outside base; only the map its text names is bounded.
+		if src, ok := readWithin(filepath.Dir(file), file); ok {
+			sm, mapURL, err := readSourceMap(base, file, src)
 			if err != nil {
 				return err
 			}
@@ -693,38 +684,36 @@ func mapBoundary(root, abs string) string {
 }
 
 // readWithin reads name through an os.Root at dir, so neither the name nor a
-// symlink along it can reach outside dir (V1-5782). ok is false, with no
-// error, when name lies outside dir, is missing, or is not a regular file:
-// a FIFO or device could block the open or never end. A file over
-// maxReadBytes is an error.
-func readWithin(dir, name string) (b []byte, ok bool, err error) {
+// symlink along it can reach outside dir (V1-5782). ok is false when name lies
+// outside dir, cannot be read, is not a regular file (a FIFO or device could
+// block or never end), or exceeds maxReadBytes: the caller treats each as an
+// absent file, as it treated an unreadable one before.
+func readWithin(dir, name string) (b []byte, ok bool) {
 	rel, err := filepath.Rel(dir, name)
 	if err != nil || !filepath.IsLocal(rel) {
-		return nil, false, nil
+		return nil, false
 	}
 	root, err := os.OpenRoot(dir)
 	if err != nil {
-		return nil, false, nil
+		return nil, false
 	}
 	defer root.Close()
-	// Stat before Open: opening a FIFO for reading blocks until a writer
-	// arrives. A swap between the two still cannot leave dir.
-	if fi, err := root.Stat(rel); err != nil || !fi.Mode().IsRegular() {
-		return nil, false, nil
-	}
-	f, err := root.Open(rel)
+	// Non-blocking open, then a check of the opened file: opening a FIFO for
+	// reading otherwise blocks until a writer arrives, and checking the open
+	// file leaves no window to swap one in after the check.
+	f, err := root.OpenFile(rel, os.O_RDONLY|nonblockFlag, 0)
 	if err != nil {
-		return nil, false, nil
+		return nil, false
 	}
 	defer f.Close()
+	if fi, err := f.Stat(); err != nil || !fi.Mode().IsRegular() {
+		return nil, false
+	}
 	b, err = io.ReadAll(io.LimitReader(f, maxReadBytes+1))
-	if err != nil {
-		return nil, false, fmt.Errorf("read %s: %w", name, err)
+	if err != nil || len(b) > maxReadBytes {
+		return nil, false
 	}
-	if len(b) > maxReadBytes {
-		return nil, false, fmt.Errorf("%s exceeds %d bytes", name, maxReadBytes)
-	}
-	return b, true, nil
+	return b, true
 }
 
 // addMappedLines adds each original line a segment of a reported generated

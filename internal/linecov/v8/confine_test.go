@@ -42,7 +42,7 @@ func TestSourceMapConfined(t *testing.T) {
 		{"map elsewhere under root", root, "../maps/a.js.map", true},
 		{"map outside script dir without root", "", "../maps/a.js.map", false},
 		{"parent escape", root, "../../outside/secret.map", false},
-		{"absolute path", root, filepath.ToSlash(outside), false},
+		{"absolute path joins under the script directory", root, filepath.ToSlash(outside), false},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -83,27 +83,28 @@ func TestOptionsRootBoundsMaps(t *testing.T) {
 	}
 }
 
-// TestAddLCOVReadsOnlyUnderBase covers V1-5782: an SF file outside base is
-// not read for a sourceMappingURL, so its map cannot count lines in base,
-// while the same script under base still counts through its map.
-func TestAddLCOVReadsOnlyUnderBase(t *testing.T) {
+// TestAddLCOVBoundsMaps covers V1-5782 for LCOV: an SF script under base
+// counts through a map under base, one outside base still counts through the
+// map beside it, and a map named outside base is not read, so the script
+// counts as itself.
+func TestAddLCOVBoundsMaps(t *testing.T) {
 	base := t.TempDir()
 	root := filepath.Join(base, "repo")
 	writeFile(t, filepath.Join(root, "a.ts"), "x\n")
 	writeFile(t, filepath.Join(root, "out", "a.js"), "x\n//# sourceMappingURL=a.js.map\n")
 	writeFile(t, filepath.Join(root, "out", "a.js.map"), `{"version":3,"sources":["../a.ts"],"mappings":"AAAA"}`)
+	writeFile(t, filepath.Join(root, "out", "esc.js"), "x\n//# sourceMappingURL=../../outside/a.js.map\n")
 	writeFile(t, filepath.Join(base, "outside", "a.js"), "x\n//# sourceMappingURL=a.js.map\n")
 	writeFile(t, filepath.Join(base, "outside", "a.js.map"), `{"version":3,"sources":["../repo/a.ts"],"mappings":"AAAA"}`)
 	for _, c := range []struct {
-		sf   string
-		want int
-	}{{"out/a.js", 1}, {"../outside/a.js", 0}} {
+		sf, want string
+	}{{"out/a.js", "a.ts"}, {"../outside/a.js", "a.ts"}, {"out/esc.js", "out/esc.js"}} {
 		l := Lines{}
 		if err := l.AddLCOV([]byte("SF:"+c.sf+"\nDA:1,1\nend_of_record\n"), root, RepoScope(root, nil)); err != nil {
 			t.Fatal(err)
 		}
-		if len(l) != c.want {
-			t.Fatalf("SF %s: got %v, want %d files", c.sf, l, c.want)
+		if len(l) != 1 || !l[c.want][1] {
+			t.Fatalf("SF %s: got %v, want %s line 1", c.sf, l, c.want)
 		}
 	}
 }
