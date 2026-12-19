@@ -64,6 +64,15 @@ func TestSourceMapConfined(t *testing.T) {
 	if err != nil || sm != nil {
 		t.Fatalf("symlink escape read: %+v %v", sm, err)
 	}
+	// An absolute symlink whose target stays under root still reads.
+	inLink := filepath.Join(root, "out", "in.js.map")
+	if err := os.Symlink(filepath.Join(root, "maps", "a.js.map"), inLink); err != nil {
+		t.Fatal(err)
+	}
+	sm, _, err = readSourceMap(root, script, []byte("//# sourceMappingURL=in.js.map"))
+	if err != nil || sm == nil {
+		t.Fatalf("absolute in-root symlink refused: %+v %v", sm, err)
+	}
 }
 
 // TestOptionsRootBoundsMaps covers V1-5782: Options.Root, which AddV8 uses, lets a

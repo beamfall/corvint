@@ -683,17 +683,28 @@ func mapBoundary(root, abs string) string {
 	return dir
 }
 
-// readWithin reads name through an os.Root at dir, so neither the name nor a
-// symlink along it can reach outside dir (V1-5782). ok is false when name lies
+// readWithin reads name only when it resolves, after symlinks, to a file
+// under dir (V1-5782). The resolved name opens through an os.Root at the
+// resolved dir, so a link swapped in after resolution still cannot reach
+// outside it; resolving first lets an absolute symlink whose target stays
+// under dir work, which an os.Root alone refuses. ok is false when name lies
 // outside dir, cannot be read, is not a regular file (a FIFO or device could
 // block or never end), or exceeds maxReadBytes: the caller treats each as an
 // absent file, as it treated an unreadable one before.
 func readWithin(dir, name string) (b []byte, ok bool) {
-	rel, err := filepath.Rel(dir, name)
+	realDir, err := filepath.EvalSymlinks(dir)
+	if err != nil {
+		return nil, false
+	}
+	realName, err := filepath.EvalSymlinks(name)
+	if err != nil {
+		return nil, false
+	}
+	rel, err := filepath.Rel(realDir, realName)
 	if err != nil || !filepath.IsLocal(rel) {
 		return nil, false
 	}
-	root, err := os.OpenRoot(dir)
+	root, err := os.OpenRoot(realDir)
 	if err != nil {
 		return nil, false
 	}
