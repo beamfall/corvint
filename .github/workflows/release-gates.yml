@@ -152,6 +152,14 @@ jobs:
           git config --global maintenance.auto false
           git config --global gc.auto 0
           git --version
+      - name: Fetch the pinned golangci-lint (GSL-V0-001)
+        # The one networked step: `make -k gate` reaches go-lint, whose pinned linter the
+        # module cache of this offline (GOPROXY=off) job would otherwise lack.
+        if: ${{ matrix.gate == 'full-gate' }}
+        env:
+          GOPROXY: https://proxy.golang.org
+          GOSUMDB: sum.golang.org
+        run: make -s go-lint-install
       - &gate-log-helper
         name: Write the gate log helper
         # Logs live under RUNNER_TEMP: `make gate` refuses its receipt unless the checkout is clean.
