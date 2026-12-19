@@ -1575,6 +1575,24 @@
     "health": "KEEP"
   },
   {
+    "path": "docs/specs/gosec-lint-gate-v0.md",
+    "title": "gosec lint gate V0",
+    "reqPrefix": "GSL-V0",
+    "intent": "accepted (owner instruction 2026-12-19)",
+    "delivery": "implemented",
+    "claim": "`make gate` fails on any gosec finding on a non-test Go line in the root module that changed after the adoption commit, using a pinned golangci-lint.",
+    "dependsOn": [
+      "docs/specs/go-format-gate-v0.md"
+    ],
+    "supersededBy": null,
+    "closableToday": true,
+    "implementation": [
+      ".golangci.yml",
+      "Makefile"
+    ],
+    "health": "KEEP"
+  },
+  {
     "path": "docs/specs/go-live-test-provider-v0.md",
     "title": "Go Live-Test Provider V0",
     "reqPrefix": "GLTP-V0",
