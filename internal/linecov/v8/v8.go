@@ -16,6 +16,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -148,6 +149,11 @@ type SourceMap struct {
 // Options says how to read the scripts a report names.
 type Options struct {
 	Scope Scope
+	// Root bounds the source map files a script's sourceMappingURL comment
+	// may name: a script inside Root may read a map anywhere under Root, any
+	// other script only one under its own directory. Empty bounds every
+	// script by its own directory (V1-5782).
+	Root string
 	// Read returns a generated script's text; nil reads the file.
 	Read func(abs string) ([]byte, error)
 	// SourceMap returns the source map of a script that has none in the
@@ -168,7 +174,7 @@ func (l Lines) AddV8(data []byte, o Options) error {
 	}
 	read := o.Read
 	if read == nil {
-		read = os.ReadFile
+		read = readRegular
 	}
 	for _, s := range r.Result {
 		abs, ok := filePath(s.URL)
@@ -228,13 +234,21 @@ func (o Options) sourceMap(abs string, src []byte) (*SourceMap, string, error) {
 	if o.SourceMap != nil {
 		return o.SourceMap(abs, src)
 	}
-	return ReadSourceMap(abs, src)
+	return readSourceMap(o.Root, abs, src)
 }
 
 // ReadSourceMap reads the map a script's last sourceMappingURL comment names:
-// an inline base64 data URL or a file beside the script. A script without one
-// has a nil map.
+// an inline base64 data URL or a file under the script's directory. A script
+// without one has a nil map.
 func ReadSourceMap(abs string, src []byte) (*SourceMap, string, error) {
+	return readSourceMap("", abs, src)
+}
+
+// readSourceMap is ReadSourceMap with a map file bounded by mapBoundary(root,
+// abs). The comment is text in a script under analysis, so a map it names
+// outside that boundary, or one that is not a regular file, is treated as a
+// dangling comment rather than read (V1-5782).
+func readSourceMap(root, abs string, src []byte) (*SourceMap, string, error) {
 	i := bytes.LastIndex(src, []byte("sourceMappingURL="))
 	if i < 0 {
 		return nil, "", nil
@@ -261,9 +275,9 @@ func ReadSourceMap(abs string, src []byte) (*SourceMap, string, error) {
 			return nil, "", nil
 		}
 		file := filepath.Join(filepath.Dir(abs), filepath.FromSlash(u))
-		b, err := os.ReadFile(file)
-		if err != nil {
-			return nil, "", nil // a dangling comment: count the script itself
+		b, ok := readWithin(mapBoundary(root, abs), file)
+		if !ok {
+			return nil, "", nil // a dangling or refused comment: count the script itself
 		}
 		raw, mapURL = b, fileURL(file)
 	}
@@ -581,7 +595,9 @@ func (l Lines) AddIstanbul(data []byte, scope Scope) error {
 // AddLCOV adds an LCOV tracefile's DA records, as bun and `deno coverage
 // --lcov` write them. A relative SF path is relative to base. A generated file
 // whose sourceMappingURL names a map counts against its original sources, as
-// in AddV8, since bun reports the script it ran, not its source.
+// in AddV8, since bun reports the script it ran, not its source. An SF file
+// is read only when it is a regular file, and its map is bounded as in AddV8
+// with base as the root (V1-5782).
 func (l Lines) AddLCOV(data []byte, base string, scope Scope) error {
 	sc := bufio.NewScanner(bytes.NewReader(data))
 	sc.Buffer(make([]byte, 0, 64*1024), 1<<20)
@@ -592,8 +608,10 @@ func (l Lines) AddLCOV(data []byte, base string, scope Scope) error {
 		if file == "" {
 			return nil
 		}
-		if src, err := os.ReadFile(file); err == nil {
-			sm, mapURL, err := ReadSourceMap(file, src)
+		// The SF path comes from the runner's own tracefile, so it may name
+		// build output outside base; only the map its text names is bounded.
+		if src, err := readRegular(file); err == nil {
+			sm, mapURL, err := readSourceMap(base, file, src)
 			if err != nil {
 				return err
 			}
@@ -647,6 +665,88 @@ func (l Lines) AddLCOV(data []byte, base string, scope Scope) error {
 		return err
 	}
 	return flush()
+}
+
+// maxReadBytes bounds one generated script or source map read from disk.
+const maxReadBytes = 256 << 20
+
+// mapBoundary is the directory a script's source map file must stay under:
+// root when the script lies inside it, else the script's own directory.
+func mapBoundary(root, abs string) string {
+	dir := filepath.Dir(abs)
+	if root == "" {
+		return dir
+	}
+	if rel, err := filepath.Rel(root, dir); err == nil && (rel == "." || filepath.IsLocal(rel)) {
+		return root
+	}
+	return dir
+}
+
+// readWithin reads name only when it resolves, after symlinks, to a file
+// under dir (V1-5782). The resolved name opens through an os.Root at the
+// resolved dir, so a link swapped in after resolution still cannot reach
+// outside it; resolving first lets an absolute symlink whose target stays
+// under dir work, which an os.Root alone refuses. ok is false when name lies
+// outside dir, cannot be read, is not a regular file (a FIFO or device could
+// block or never end), or exceeds maxReadBytes: the caller treats each as an
+// absent file, as it treated an unreadable one before.
+func readWithin(dir, name string) (b []byte, ok bool) {
+	realDir, err := filepath.EvalSymlinks(dir)
+	if err != nil {
+		return nil, false
+	}
+	realName, err := filepath.EvalSymlinks(name)
+	if err != nil {
+		return nil, false
+	}
+	rel, err := filepath.Rel(realDir, realName)
+	if err != nil || !filepath.IsLocal(rel) {
+		return nil, false
+	}
+	root, err := os.OpenRoot(realDir)
+	if err != nil {
+		return nil, false
+	}
+	defer root.Close()
+	f, err := root.OpenFile(rel, os.O_RDONLY|nonblockFlag, 0)
+	if err != nil {
+		return nil, false
+	}
+	b, err = readOpened(f, name)
+	return b, err == nil
+}
+
+// readRegular reads name, a path a runner's own report names, wherever it
+// lies, but only as a regular file of at most maxReadBytes (V1-5782).
+func readRegular(name string) ([]byte, error) {
+	f, err := os.OpenFile(name, os.O_RDONLY|nonblockFlag, 0) //nolint:gosec // a path the coverage runner's report names, not script text; bounded to regular files and maxReadBytes.
+	if err != nil {
+		return nil, err
+	}
+	return readOpened(f, name)
+}
+
+// readOpened reads and closes f, opened non-blocking so that opening a FIFO
+// does not wait for a writer, and checks the opened file itself so nothing
+// can be swapped in after the check.
+func readOpened(f *os.File, name string) ([]byte, error) {
+	defer f.Close()
+	fi, err := f.Stat()
+	if err != nil {
+		return nil, err
+	}
+	if !fi.Mode().IsRegular() {
+		return nil, fmt.Errorf("%s is not a regular file", name)
+	}
+	b, err := io.ReadAll(io.LimitReader(f, maxReadBytes+1))
+	if err != nil {
+		return nil, err
+	}
+	if len(b) > maxReadBytes {
+		return nil, fmt.Errorf("%s exceeds %d bytes", name, maxReadBytes)
+	}
+	return b, nil
 }
 
 // addMappedLines adds each original line a segment of a reported generated
