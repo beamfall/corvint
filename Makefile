@@ -536,23 +536,29 @@ go-format-test:
 
 # go-lint runs gosec through golangci-lint at GOLANGCI_LINT_VERSION over the root module's non-test
 # code, configured by .golangci.yml, once for the host and once per GO_LINT_PLATFORMS entry, so files
-# behind windows, linux and other-unix build constraints are linted too. Its new-from-rev baseline
-# enforces every line changed after the adoption commit and leaves the older backlog to surface as
-# those lines change. `go install` of the pinned module builds the host binary into a
-# version-named directory once; it is installed rather than `go run`, because `go run` under a
-# cross GOOS would build a binary this host cannot execute.
+# behind darwin, windows, linux and other-unix build constraints are linted on any host. `./...` skips
+# directories whose names start with a dot, so tracked packages under such directories (.github/) are
+# passed by path. Its new-from-rev baseline enforces every line changed after the adoption commit and
+# leaves the older backlog to surface as those lines change. The pinned module is installed for the
+# host rather than run with `go run`, which under a cross GOOS would build a binary this host cannot
+# execute; it is built into a scratch directory and renamed into place, so a concurrent run never
+# executes a half-written binary.
 GOLANGCI_LINT_VERSION := v2.16.0
-GO_LINT_PLATFORMS = windows/amd64 linux/amd64 linux/arm64 freebsd/amd64
+GO_LINT_PLATFORMS = darwin/arm64 windows/amd64 linux/amd64 linux/arm64 freebsd/amd64
 GO_LINT_BIN_DIR = $(CORVINT_GOCACHE)-tools/golangci-lint-$(GOLANGCI_LINT_VERSION)
-GO_LINT = GOCACHE=$(CORVINT_GOCACHE) GOTOOLCHAIN=local $(GO_LINT_BIN_DIR)/golangci-lint
+GO_LINT_ENV = GOCACHE=$(CORVINT_GOCACHE) GOTOOLCHAIN=local GOWORK=off GOFLAGS=
 .PHONY: go-lint
 go-lint: ## Fail on a gosec finding in Go code changed since the .golangci.yml baseline, on every gated platform
-	GOCACHE=$(CORVINT_GOCACHE) GOTOOLCHAIN=local GOOS= GOARCH= GOBIN=$(GO_LINT_BIN_DIR) go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@$(GOLANGCI_LINT_VERSION)
-	$(GO_LINT) run ./...
-	set -e; for p in $(GO_LINT_PLATFORMS); do \
-		goos=$${p%/*}; goarch=$${p#*/}; echo "go-lint: GOOS=$$goos GOARCH=$$goarch"; \
-		GOOS=$$goos GOARCH=$$goarch CGO_ENABLED=0 $(GO_LINT) run ./...; \
-	done
+	@set -e; mkdir -p $(GO_LINT_BIN_DIR); tmp=$$(mktemp -d $(GO_LINT_BIN_DIR)/install.XXXXXX); \
+		trap 'rmdir "$$tmp" 2>/dev/null || true' EXIT; \
+		$(GO_LINT_ENV) GOOS= GOARCH= GOBIN="$$tmp" go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@$(GOLANGCI_LINT_VERSION); \
+		mv -f "$$tmp/golangci-lint" $(GO_LINT_BIN_DIR)/golangci-lint
+	@set -e; pkgs="./... $$(git ls-files --cached --others --exclude-standard -- '*.go' | grep -E '(^|/)\.' | grep -v '_test\.go$$' | sed -e 's|/[^/]*$$||' -e 's|^|./|' | sort -u)"; \
+		echo "go-lint: host"; $(GO_LINT_ENV) GOOS= GOARCH= $(GO_LINT_BIN_DIR)/golangci-lint run $$pkgs; \
+		for p in $(GO_LINT_PLATFORMS); do \
+			goos=$${p%/*}; goarch=$${p#*/}; echo "go-lint: GOOS=$$goos GOARCH=$$goarch"; \
+			$(GO_LINT_ENV) GOOS=$$goos GOARCH=$$goarch CGO_ENABLED=0 $(GO_LINT_BIN_DIR)/golangci-lint run $$pkgs; \
+		done
 
 # line-citations-check fails when a `path:line` citation in docs/specs or docs/agent-memory
 # names a missing file, a line past its end, or a blank/bracket-only line. Specs cite a working

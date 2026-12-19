@@ -2,10 +2,11 @@
 set -eu
 
 # Runs the real `make go-lint` recipe, with this repository's .golangci.yml re-pinned to the fixture's
-# own base commit, over a fixture module (GSL-V0-002, GSL-V0-003, GSL-V0-005). Six cases: a finding on
+# own base commit, over a fixture module (GSL-V0-002, GSL-V0-003, GSL-V0-005). Seven cases: a finding on
 # a base-commit line passes, and so does a finding in a changed test file; a finding on a changed line
 # fails naming it, as does a bare `//nolint:gosec`; an explained `//nolint:gosec // reason` passes; and
-# a finding in a changed `_windows.go` file fails through the GOOS=windows run the host run cannot see.
+# a finding in a changed `_windows.go` file fails through the GOOS=windows run the host run cannot see;
+# and a finding in an untracked package under a dot-directory, which `./...` skips, fails.
 
 source_root=$(CDPATH='' cd -- "$(dirname "$0")/.." && pwd -P)
 test_root=$(mktemp -d "${TMPDIR:-/tmp}/corvint-go-lint-test.XXXXXX")
@@ -16,6 +17,9 @@ trap 'exit 130' INT
 trap 'exit 143' TERM
 
 repo=$test_root/repo
+# The caller's git configuration (signing, hooks) must not reach the fixture's commit.
+GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
+export GIT_CONFIG_GLOBAL GIT_CONFIG_NOSYSTEM
 mkdir -p "$repo/pkg"
 printf 'module example.test/fixture\n\ngo 1.27.0\n' > "$repo/go.mod"
 read_file() { printf 'package pkg\n\nimport "os"\n\nfunc %s(p string) ([]byte, error) {\n\treturn os.ReadFile(p)%s\n}\n' "$1" "${2-}"; }
@@ -58,6 +62,11 @@ rm -f "$repo/pkg/new.go"
 
 read_file Win > "$repo/pkg/new_windows.go"
 expect_fail "6 windows-only file" "pkg/new_windows.go:6.*G304"
+rm -f "$repo/pkg/new_windows.go"
+
+mkdir -p "$repo/.tool"
+read_file Dot | sed 's/^package pkg$/package tool/' > "$repo/.tool/new.go"
+expect_fail "7 dot-directory package" ".tool/new.go:6.*G304"
 
 if [ "$failures" -ne 0 ]; then echo "go-lint test: $failures case(s) failed" >&2; exit 1; fi
-echo "go-lint test: 6 cases passed"
+echo "go-lint test: 7 cases passed"
