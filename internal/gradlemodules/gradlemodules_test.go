@@ -595,6 +595,11 @@ func TestGMSV0004RootValueAndLinkedRead(t *testing.T) {
 		t.Fatalf("a chained relative read was modelled: %+v", got)
 	}
 	files = fixture()
+	files["app/build.gradle.kts"] = &fstest.MapFile{Data: []byte("sourceSets { test { resources.srcDir(rootProject.layout.projectDirectory.dir(\"core\").asFile.resolveSibling(\"feature-x/fixtures\")) } }\n")}
+	if got := Select(files, config(), []string{"feature-x/fixtures/a.json"}, nil); !got.Full || !strings.Contains(got.Reason, "chains a call") {
+		t.Fatalf("a root read chained through asFile was modelled: %+v", got)
+	}
+	files = fixture()
 	files["feature-x/build.gradle.kts"] = &fstest.MapFile{Data: []byte("sourceSets { test { resources.setSrcDirs(rootProject.files(\"core/fixtures\")) } }\n")}
 	if got := Select(files, config(), []string{"core/fixtures/a.json"}, nil); !got.Full || !strings.Contains(got.Reason, "rootProject.files") {
 		t.Fatalf("a rootProject.files read was modelled: %+v", got)

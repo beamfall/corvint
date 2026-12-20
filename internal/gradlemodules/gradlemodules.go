@@ -319,7 +319,9 @@ var (
 	rootReference = regexp.MustCompile(`\b(?:rootDir|rootProject\.(?:projectDir|rootDir)|rootProject\.layout\.projectDirectory)\b`)
 	modelledRoot  = regexp.MustCompile(`^(?:\s*\.\s*resolve\b|\s*\.\s*(?:dir|file)\s*\()`)
 	// chainedPath is a call after a root read that names another path.
-	chainedPath = regexp.MustCompile(`^\s*(?:\.\s*(?:resolve\w*|parent\w*|getParent\w*|dir|file|files|div|sibling\w*|relativize|normalize|toPath)\b|/)`)
+	// It may follow any run of property reads and no-argument calls, as
+	// .asFile.resolveSibling("x") or .get().asFile.parentFile does.
+	chainedPath = regexp.MustCompile(`^(?:\s*\.\s*[A-Za-z_]\w*(?:\s*\(\s*\))?)*\s*(?:\.\s*(?:resolve\w*|parent\w*|getParent\w*|dir|file|files|div|sibling\w*|relativize|normalize|toPath)\b|/)`)
 	// relativeTo(rootDir) names a path relative to the root and reads nothing.
 	relativeToRoot = regexp.MustCompile(`\brelativeTo\s*\(\s*$`)
 	quoted         = regexp.MustCompile(`^\s*["'](:[^"']*)["']\s*$`)

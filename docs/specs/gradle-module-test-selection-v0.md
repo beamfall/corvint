@@ -88,7 +88,8 @@ All requirements are experimental under the owner's standing lane auto-accept (2
     argument, the project vouching that it names nothing a test reads in the repository
   - an escaping `rootProject.file` path
   - a root read followed by a call that names another path (`resolve`, `resolveSibling`, `parent`,
-    `dir`, `file`, `files`, `div`, `toPath`, `normalize`, `relativize` or a `/` operator)
+    `dir`, `file`, `files`, `div`, `toPath`, `normalize`, `relativize` or a `/` operator), also after
+    property reads and no-argument calls (`.asFile.resolveSibling("x")`)
   - in a module build file, the root directory taken as a value (`rootDir`, `rootProject.projectDir`,
     `rootProject.rootDir` or `rootProject.layout.projectDirectory`, including inside a string such
     as `"$rootDir/core/fixtures"`) other than in a `resolve`, `dir` or `file` call (a chain that
