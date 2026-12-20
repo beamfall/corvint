@@ -54,6 +54,12 @@ type Config struct {
 	// keystore chosen by an environment variable. Any other computed root
 	// read still selects Full (GMS-V0-004).
 	ComputedReads map[string][]string `json:"computedReads,omitempty"`
+	// ComputedSettings vouches for the exact arguments of computed uri,
+	// file and includeBuild calls in the settings file that name nothing
+	// inside the repository, such as a sibling checkout chosen by an
+	// environment variable. Any other computed settings path selects Full
+	// (GMS-V0-004).
+	ComputedSettings []string `json:"computedSettings,omitempty"`
 }
 
 // Validate refuses a declaration the selector cannot apply exactly.
@@ -105,6 +111,11 @@ func (c Config) Validate() error {
 			if strings.TrimSpace(argument) != argument || argument == "" || strings.ContainsAny(argument, "()\n") {
 				return fmt.Errorf("gradle.computedReads[%q] has an invalid argument %q", module, argument)
 			}
+		}
+	}
+	for _, argument := range c.ComputedSettings {
+		if strings.TrimSpace(argument) != argument || argument == "" || strings.Contains(argument, "\n") {
+			return fmt.Errorf("gradle.computedSettings has an invalid argument %q", argument)
 		}
 	}
 	for _, glob := range c.Ignore {
@@ -163,7 +174,7 @@ func Select(fsys fs.FS, config Config, changed, observed []string) Selection {
 			}
 		}
 	}
-	project, err := readProject(fsys, config.ComputedReads)
+	project, err := readProject(fsys, config.ComputedReads, config.ComputedSettings)
 	if err != nil {
 		return full("%s", err)
 	}
@@ -372,7 +383,7 @@ func stripComments(text string) (string, bool) {
 	return out.String(), true
 }
 
-func readProject(fsys fs.FS, vouched map[string][]string) (project, error) {
+func readProject(fsys fs.FS, vouched map[string][]string, vouchedSettings []string) (project, error) {
 	settingsName, settings, err := readFirst(fsys, "settings.gradle.kts", "settings.gradle")
 	if err != nil {
 		return project{}, err
@@ -429,14 +440,19 @@ func readProject(fsys fs.FS, vouched map[string][]string) (project, error) {
 			return project{}, fmt.Errorf("settings has an unbalanced call, which is not modelled")
 		}
 		for _, argument := range arguments {
-			if !soleLiteral.MatchString(argument) {
-				return project{}, fmt.Errorf("settings reads a computed path %q, which is not modelled", strings.TrimSpace(argument))
+			argument = strings.TrimSpace(argument)
+			// A sole nested path call is checked at its own match.
+			if !soleLiteral.MatchString(argument) && !solePathCall.MatchString(argument) && !slices.Contains(vouchedSettings, argument) {
+				return project{}, fmt.Errorf("settings reads a computed path %q that gradle.computedSettings does not vouch for", argument)
 			}
 		}
 	}
 	for _, argument := range outsideStrings(text, bareSettings) {
+		if !soleLiteral.MatchString(argument) && !slices.Contains(vouchedSettings, strings.TrimSpace(argument)) {
+			return project{}, fmt.Errorf("settings reads a computed path %q that gradle.computedSettings does not vouch for", strings.TrimSpace(argument))
+		}
 		if !soleLiteral.MatchString(argument) {
-			return project{}, fmt.Errorf("settings reads a computed path %q, which is not modelled", strings.TrimSpace(argument))
+			continue
 		}
 		if clean, ok := relativeDir(".", strings.Trim(strings.TrimSpace(argument), `"'`)); ok {
 			p.fullPrefixes = append(p.fullPrefixes, clean)

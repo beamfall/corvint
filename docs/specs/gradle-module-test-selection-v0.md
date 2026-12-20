@@ -44,6 +44,9 @@ All requirements are experimental under the owner's standing lane auto-accept (2
   - optional `always`: tasks that run whenever a module is selected.
   - optional `ignore`: relative globs for paths no module or test reads.
   - optional `reads`: per-module relative paths its tests read at run time outside its directory.
+  - optional `computedSettings`: exact arguments of computed `uri`, `file` and `includeBuild` calls
+    in the settings file that name nothing inside the repository (a sibling checkout chosen by an
+    environment variable); any other computed settings path selects FULL
   - optional `computedReads`: per-module exact arguments of computed `rootProject.file` reads that
     the project vouches name nothing a test reads in the repository (GMS-V0-004).
 
@@ -63,7 +66,8 @@ All requirements are experimental under the owner's standing lane auto-accept (2
   - a `project(...)` reference, `projects.` accessor or applied script (`apply from`) in the root
     build file
   - a `uri`, `file` or `includeBuild` call in the settings file, with or without parentheses,
-    whose argument is not one literal
+    whose argument is not one literal, a sole such call with one literal argument, or an exact
+    argument `computedSettings` vouches for
   - a Groovy call without parentheses (`project ':core'`, `rootProject.file 'x'`, and in the root
     build file `srcDir "x"` and the other path calls) whose argument is not one literal; with one literal it is read like the parenthesized call
   - in the root build file, a `file`, `files`, `srcDir`, `srcDirs`, `dir` or `rootDir.resolve` call

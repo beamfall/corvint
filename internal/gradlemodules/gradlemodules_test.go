@@ -442,7 +442,21 @@ func TestGMSV0004ComputedSettingsPath(t *testing.T) {
 			t.Errorf("%s: a computed settings path was modelled: %+v", name, got)
 		}
 	}
+	// A vouched argument and a sole nested path call are read.
 	files := fixture()
+	files["settings.gradle.kts"] = &fstest.MapFile{Data: append(append([]byte{}, files["settings.gradle.kts"].Data...), []byte("\nincludeBuild(uiCheckout!!)\nval repo = uri(uiCheckout!!.resolve(\"kit/repo\"))\nval local = uri(file(\"vendor/repo\"))\n")...)}
+	vouching := config()
+	vouching.ComputedSettings = []string{"uiCheckout!!", `uiCheckout!!.resolve("kit/repo")`}
+	if got := Select(files, vouching, []string{"feature-x/src/main/kotlin/X.kt"}, nil); got.Full {
+		t.Fatalf("vouched settings paths made the selection Full: %+v", got)
+	}
+	if got := Select(files, config(), []string{"feature-x/src/main/kotlin/X.kt"}, nil); !got.Full {
+		t.Fatalf("unvouched settings paths were modelled: %+v", got)
+	}
+	if err := func() Config { c := config(); c.ComputedSettings = []string{" x"}; return c }().Validate(); err == nil {
+		t.Fatal("an untrimmed computedSettings argument was accepted")
+	}
+	files = fixture()
 	files["settings.gradle.kts"] = &fstest.MapFile{Data: append(append([]byte{}, files["settings.gradle.kts"].Data...), []byte("\nincludeBuild 'core/plugins'\n")...)}
 	if got := Select(files, config(), []string{"core/plugins/src/main/kotlin/P.kt"}, nil); !got.Full {
 		t.Fatalf("a change in a bare included build was not Full: %+v", got)
