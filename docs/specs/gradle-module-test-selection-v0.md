@@ -62,8 +62,8 @@ All requirements are experimental under the owner's standing lane auto-accept (2
     `subprojects`, `projectsLoaded`, `projectsEvaluated`)
   - a `project(...)` reference, `projects.` accessor or applied script (`apply from`) in the root
     build file
-  - a Groovy call without parentheses (`project ':core'`, `rootProject.file 'x'`) whose argument is
-    not one literal; with one literal it is read like the parenthesized call
+  - a Groovy call without parentheses (`project ':core'`, `rootProject.file 'x'`, and in the root
+    build file `srcDir "x"` and the other path calls) whose argument is not one literal; with one literal it is read like the parenthesized call
   - in the root build file, a `file`, `files`, `srcDir`, `srcDirs`, `dir` or `rootDir.resolve` call
     whose argument is neither one literal nor another such call, or a computed (`$`) or joined
     literal whose first path segment is a module directory's

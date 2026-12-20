@@ -409,6 +409,8 @@ func TestGMSV0004ComputedRootBuildPath(t *testing.T) {
 		"variable":        `val shared = "core/fixtures"` + "\n" + `subprojects { sourceSets { test { resources.srcDir(rootProject.file(shared)) } } }`,
 		"rootDir.resolve": `subprojects { sourceSets { test { resources.srcDir(rootDir.resolve(name)) } } }`,
 		"groovy joined":   `subprojects { sourceSets { test { resources.srcDir "core" + "/fixtures" } } }`,
+		"groovy template": `subprojects { sourceSets { test { resources.srcDir "$rootDir/core/fixtures" } } }`,
+		"groovy variable": `subprojects { sourceSets { test { resources.srcDirs fixtureDirs } } }`,
 	} {
 		files := fixture()
 		files["build.gradle.kts"] = &fstest.MapFile{Data: []byte(build)}

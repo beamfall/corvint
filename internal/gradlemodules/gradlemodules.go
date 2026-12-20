@@ -298,6 +298,7 @@ var (
 	// rootProject.file 'core/fixtures'. The argument runs to the end of the
 	// call; one that is not a literal is refused (GMS-V0-004).
 	bareProject    = regexp.MustCompile(`\bproject\s+(["'A-Za-z_][^\n;,)}]*)`)
+	barePathCall   = regexp.MustCompile(`\b(?:file|files|srcDir|srcDirs|dir)\s+(["'$A-Za-z_][^\n;,)}]*)`)
 	bareRootFile   = regexp.MustCompile(`\b(?:rootProject\.file|rootDir\.resolve|rootProject\.layout\.projectDirectory\.(?:dir|file))\s+(["'A-Za-z_][^\n;,)}]*)`)
 	rootLiteral    = regexp.MustCompile(`^\s*["']([^"'$]+)["']\s*$`)
 	stringLiteral  = regexp.MustCompile(`"([^"]*)"|'([^']*)'`)
@@ -459,6 +460,13 @@ func readProject(fsys fs.FS, vouched map[string][]string) (project, error) {
 			if !soleLiteral.MatchString(argument) && !pathCall.MatchString(strings.TrimSpace(argument)) {
 				return project{}, fmt.Errorf("%s reads a computed path %q, which is not modelled", rootName, strings.TrimSpace(argument))
 			}
+		}
+	}
+	// Groovy's srcDir "$rootDir/core/fixtures" is the same call without
+	// parentheses, so its argument must be one literal too.
+	for _, argument := range outsideStrings(root, barePathCall) {
+		if !soleLiteral.MatchString(argument) {
+			return project{}, fmt.Errorf("%s reads a computed path %q, which is not modelled", rootName, strings.TrimSpace(argument))
 		}
 	}
 	for _, loc := range stringLiteral.FindAllStringSubmatchIndex(root, -1) {
