@@ -415,8 +415,10 @@ func TestAFPV0435CCELiveRefusesAnUnqualifiedHeadlessShell(t *testing.T) {
 		}
 		writeExecutable(t, filepath.Join(bin, "node"), "echo "+tc.node+"\n")
 		summary := filepath.Join(dir, "summary.md")
-		code, out := runBash(t, dir, script, "HOME="+home, "PW_DIR="+pw, "GITHUB_STEP_SUMMARY="+summary,
-			"PATH="+bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+		env := []string{"HOME=" + home, "PW_DIR=" + pw, "GITHUB_STEP_SUMMARY=" + summary,
+			"PATH=" + bin + string(os.PathListSeparator) + os.Getenv("PATH")}
+		requireSpies(t, dir, bin, env, "node")
+		code, out := runBash(t, dir, script, env...)
 		if tc.ok {
 			if code != 0 || strings.Contains(out, "::error::") {
 				t.Errorf("%s: exited %d, want 0\n%s", tc.name, code, out)
@@ -460,5 +462,19 @@ func TestV15806StepSpiesSurviveInheritedShellState(t *testing.T) {
 	err := spyResolution(dir, bin, env, "corvint-v15806-absent")
 	if err == nil || !strings.Contains(err.Error(), "not the spy") {
 		t.Errorf("a spy bash cannot execute must be reported, got %v", err)
+	}
+
+	// The V1-5806 shape: an unexecutable spy named like a host command (sh exists everywhere) lets
+	// bash fall through to the host's command, which must be reported too.
+	shadowed := filepath.Join(dir, "shadowed")
+	if err := os.MkdirAll(shadowed, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(shadowed, "sh"), []byte("#!/bin/sh\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	shEnv := []string{"PATH=" + shadowed + string(os.PathListSeparator) + os.Getenv("PATH")}
+	if err := spyResolution(dir, shadowed, shEnv, "sh"); err == nil || !strings.Contains(err.Error(), "not the spy") {
+		t.Errorf("an unexecutable spy shadowing a host command must be reported, got %v", err)
 	}
 }
