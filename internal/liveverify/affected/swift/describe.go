@@ -11,14 +11,16 @@ import (
 	"path"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
 	"time"
 
 	"github.com/Beamfall/corvint/internal/liveverify/affected"
 )
 
-// describeTimeout bounds one `swift package describe` (SATS-V0-766).
-const describeTimeout = 60 * time.Second
+// describeTimeout bounds one `swift package describe` (SATS-V0-766); tests
+// shorten it.
+var describeTimeout = 60 * time.Second
 
 // describeOutputLimit bounds the JSON describe may print.
 const describeOutputLimit = 64 << 20
@@ -32,11 +34,15 @@ func toolchainSwift() string {
 	return found
 }
 
-// environmentPattern matches manifest code that reads the process
-// environment, which describe evaluated only once (SATS-V0-766).
-var environmentPattern = regexp.MustCompile(`\bProcessInfo\b|\bgetenv\s*\(`)
+// environmentPattern matches manifest code whose result can depend on more
+// than the manifest text: the process environment, SwiftPM's Context (the
+// environment, git state, the package directory), or the file system. The
+// describe copy holds no .git, no non-Swift files and empty Swift files, so
+// such a manifest may describe a different package there (SATS-V0-766).
+var environmentPattern = regexp.MustCompile(`\bProcessInfo\b|\bgetenv\s*\(|\bContext\s*\.|\bFileManager\b|\bFileHandle\b|\bcontentsOf(?:File|URL|Directory)\b|\bfileURLWithPath\b|#filePath\b|#file\b`)
 
-// environmentRead reports whether masked manifest code reads the environment.
+// environmentRead reports whether masked manifest code reads the
+// environment, git state or the file system.
 func environmentRead(code string) bool { return environmentPattern.MatchString(code) }
 
 // describedPackage is the part of `swift package describe --type json` the
@@ -65,14 +71,16 @@ type describedPackage struct {
 // repository-relative Swift files, and the executable product names of each
 // target; ok is false when no toolchain is configured or describe cannot
 // produce a package the copy holds, and the caller keeps the static scan.
-func (language Language) describePackage(root *affected.Source, manifest string, swiftFiles []string) (targets []packageTarget, files map[string][]string, products map[string][]string, ok bool) {
+// reads is true when any manifest variant of the package reads the
+// environment, git state or the file system, which the copy does not carry.
+func (language Language) describePackage(root *affected.Source, manifest string, swiftFiles []string) (targets []packageTarget, files map[string][]string, products map[string][]string, reads, ok bool) {
 	if language.swift == "" {
-		return nil, nil, nil, false
+		return nil, nil, nil, false, false
 	}
 	packageDirectory := path.Dir(manifest)
 	work, err := os.MkdirTemp("", "corvint-swift-describe-")
 	if err != nil {
-		return nil, nil, nil, false
+		return nil, nil, nil, false, false
 	}
 	defer os.RemoveAll(work)
 	copyRoot := filepath.Join(work, "package")
@@ -92,22 +100,28 @@ func (language Language) describePackage(root *affected.Source, manifest string,
 		var body []byte
 		if manifestName(path.Base(file)) {
 			if body, err = root.Read(file); err != nil {
-				return nil, nil, nil, false
+				return nil, nil, nil, false, false
+			}
+			// Every manifest variant of this package counts: describe
+			// evaluates whichever one the toolchain's version selects.
+			if path.Dir(relative) == "." {
+				reads = reads || environmentRead(swiftCodeMask(string(body)))
 			}
 		}
 		target := filepath.Join(copyRoot, filepath.FromSlash(relative))
 		if err := os.MkdirAll(filepath.Dir(target), 0o700); err != nil {
-			return nil, nil, nil, false
+			return nil, nil, nil, false, false
 		}
 		if err := os.WriteFile(target, body, 0o600); err != nil {
-			return nil, nil, nil, false
+			return nil, nil, nil, false, false
 		}
 	}
-	output, ok := language.runDescribe(copyRoot, filepath.Join(work, "scratch"), work)
+	output, ok := language.runDescribe(copyRoot, work)
 	if !ok {
-		return nil, nil, nil, false
+		return nil, nil, nil, false, false
 	}
-	return parseDescribed(output, packageDirectory, known)
+	targets, files, products, ok = parseDescribed(output, packageDirectory, known)
+	return targets, files, products, reads, ok
 }
 
 // manifestName reports whether a base name is a SwiftPM manifest, whose
@@ -116,16 +130,45 @@ func manifestName(base string) bool {
 	return base == "Package.swift" || strings.HasPrefix(base, "Package@swift-") && strings.HasSuffix(base, ".swift")
 }
 
-// runDescribe runs describe on directory with scratch as its scratch path
-// and temporary as the toolchain's TMPDIR, so every file it writes lands in
-// the caller's temporary directory.
-func (language Language) runDescribe(directory, scratch, temporary string) ([]byte, bool) {
+// runDescribe runs describe on directory with every path SwiftPM and the
+// toolchain write (scratch, cache, configuration, security, module cache,
+// HOME and TMPDIR) inside work. Where the platform offers one, describe runs
+// in a sandbox that denies the network and any write outside work, so a
+// toolchain that ignores those paths fails rather than writes elsewhere.
+func (language Language) runDescribe(directory, work string) ([]byte, bool) {
+	work, err := filepath.EvalSymlinks(work)
+	if err != nil {
+		return nil, false
+	}
+	for _, name := range []string{"home", "tmp"} {
+		if err := os.Mkdir(filepath.Join(work, name), 0o700); err != nil {
+			return nil, false
+		}
+	}
+	arguments := []string{"package", "--package-path", directory,
+		"--scratch-path", filepath.Join(work, "scratch"),
+		"--cache-path", filepath.Join(work, "cache"),
+		"--config-path", filepath.Join(work, "config"),
+		"--security-path", filepath.Join(work, "security"),
+		"--manifest-cache", "none", "describe", "--type", "json"}
+	name, arguments, ok := describeSandbox(language.swift, arguments, work)
+	if !ok {
+		return nil, false
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), describeTimeout)
 	defer cancel()
-	command := exec.CommandContext(ctx, language.swift, "package", "--package-path", directory,
-		"--scratch-path", scratch, "--manifest-cache", "none", "describe", "--type", "json")
+	command := exec.CommandContext(ctx, name, arguments...)
 	command.Dir = directory
-	command.Env = append(os.Environ(), "TMPDIR="+temporary)
+	command.Env = append(os.Environ(),
+		"HOME="+filepath.Join(work, "home"),
+		"XDG_CACHE_HOME="+filepath.Join(work, "home", "cache"),
+		"CLANG_MODULE_CACHE_PATH="+filepath.Join(work, "modules"),
+		"TMPDIR="+filepath.Join(work, "tmp")+string(filepath.Separator))
+	// A child the toolchain starts may outlive a killed swift and hold the
+	// output pipe open; the process group is killed with it, and Wait gives
+	// up shortly after.
+	describeProcessGroup(command)
+	command.WaitDelay = 5 * time.Second
 	var output limitedBuffer
 	output.limit = describeOutputLimit
 	command.Stdout = &output
@@ -220,4 +263,29 @@ func validDescribedPath(value string) bool {
 	}
 	clean := path.Clean(value)
 	return clean != ".." && !strings.HasPrefix(clean, "../")
+}
+
+// ToolchainIdentity names the toolchain the planning plugin describes
+// manifests with: the swift on PATH, its resolved file, size and
+// modification time, and the selections that switch toolchains behind a
+// shim. It is empty when no swift is on PATH. The graph cache keys on it, so
+// a graph described by one toolchain, which may pick another
+// Package@swift-* variant, is never reused under another (SATS-V0-766).
+func ToolchainIdentity() string {
+	found := toolchainSwift()
+	if found == "" {
+		return ""
+	}
+	identity := []string{"swift=" + found}
+	if resolved, err := filepath.EvalSymlinks(found); err == nil {
+		identity = append(identity, "resolved="+resolved)
+		if info, err := os.Stat(resolved); err == nil {
+			identity = append(identity, "size="+strconv.FormatInt(info.Size(), 10), "mtime="+info.ModTime().UTC().Format(time.RFC3339Nano))
+		}
+	}
+	if selected, err := os.Readlink("/var/db/xcode_select_link"); err == nil {
+		identity = append(identity, "xcode-select="+selected)
+	}
+	identity = append(identity, "DEVELOPER_DIR="+os.Getenv("DEVELOPER_DIR"), "TOOLCHAINS="+os.Getenv("TOOLCHAINS"))
+	return strings.Join(identity, "\n")
 }

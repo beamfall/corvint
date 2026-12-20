@@ -26,19 +26,39 @@ gave up on any manifest it could not read literally.
   takes targets, kinds, sources, dependencies and executable products from
   `swift package --scratch-path <temp> --manifest-cache none describe --type
   json`. It runs on a temporary copy that holds the manifests and empty
-  placeholders for every other `.swift` file, so the repository, its `.build`
-  and the user cache stay unmodified. Describe resolves no dependency. It also
-  runs with no network: the real-toolchain test runs it under a
-  network-denying sandbox, with SwiftPM's own sandbox turned off, because the
-  two cannot nest. A failure falls back to the scanner.
+  placeholders for every other `.swift` file. Describe resolves no dependency.
+  A failure falls back to the scanner.
+- Describe writes only inside its temporary directory. A probe found that a
+  plain describe still writes outside it: SwiftPM recreates the
+  `~/.swiftpm/{security,cache,configuration}` links from the account's home
+  directory (from `getpwuid`, not `HOME`), and the `/usr/bin/swift` shim writes
+  `xcrun_db` and developer-tool caches under the per-user Darwin directories.
+  So every SwiftPM path flag (`--scratch-path`, `--cache-path`,
+  `--config-path`, `--security-path`) and `HOME`, `XDG_CACHE_HOME`,
+  `CLANG_MODULE_CACHE_PATH` and `TMPDIR` point into the temporary directory.
+  On macOS describe also runs under `sandbox-exec` with a profile that denies
+  the network and every write outside that directory. SwiftPM's own manifest
+  sandbox is turned off, because the two cannot nest. With both in place the
+  probe saw no write outside the directory, and describe took about 1 s.
+  Without `sandbox-exec` describe does not run.
+- Describe runs in its own process group with a `WaitDelay`, so a timeout
+  kills a toolchain child too.
+- The graph cache keys on the toolchain identity, so a graph that one
+  toolchain described, which may have chosen another `Package@swift-*`
+  variant, is not served under another toolchain.
 - Only planning describes. `swift.Described()` serves `affected` and `test`.
   Path impact, indexing, link proposals and tools keep the scanner-only
-  `swift.New()`. The first build described every read, and that pushed a
+  `swift.New()`. The review-guidance affected section and the ownership
+  audit share `affectedLanguages()` and so describe too. The first build described every read, and that pushed a
   fixture's impact call past the 1 s snapshot-miss notice
   (`TestNativeCLISwiftReverseImpact`).
-- A described manifest that reads `ProcessInfo` or `getenv` still counts as
-  unresolved, because describe saw one environment. A package plugin, a
+- A described package still counts as unresolved when any of its manifest
+  variants reads the environment, SwiftPM's `Context` or the file system
+  (`ProcessInfo`, `getenv`, `Context.`, `FileManager`, `contentsOf…`,
+  `#filePath` and similar). Describe saw one environment and a copy with no
+  `.git` and empty sources. A package plugin, a
   manifest `#if` and a local package outside the root keep their entries.
+- A graph unit that cannot be read leaves its package unfiltered.
 
 ## beamfall-apple re-probe
 
@@ -53,6 +73,10 @@ V1-5790 used.
 | `HUDStateMachine.swift` | `BeamfallListenerCoreTests` only, 4.4 s | `BeamfallListenerCoreTests` only, 5.9 s warm (9.0 s first run) |
 | `EmbeddedServerShell.swift` | `BeamfallKitTests`, `BeamfallManagerIntegration`, `BeamfallManagerE2ETests`, `BeamfallManagerUIJourneysTests`; 4.2 to 5.5 s | the same four; 9.8 s (14.5 s first run, under load) |
 
+A re-run with the final, sandboxed describe gave the same selections: 13.7 s
+for HUD and 15.8 s for EmbeddedServerShell, at a host load average near 50.
+The clone's `git status --ignored` and `~/.swiftpm` were unchanged.
+
 The two warm HUD runs put describe's cost at about 1.5 s, for the two SwiftPM
 manifests read in turn. The cached plan does not pay it again.
 
@@ -60,6 +84,11 @@ manifests read in turn. The cached plan does not pay it again.
 changes. That is because the plugin-wide `swift:unmapped-source` and
 `swift:dynamic-test-discovery` entries bear (V1-5804), not because of
 V1-5809. With the #285 binary the result is the same.
+
+## Follow-up
+
+- Describe recreates every placeholder file and compiles the manifest once
+  per package on each uncached plan. That cost is V1-5810.
 
 ## Rollback
 

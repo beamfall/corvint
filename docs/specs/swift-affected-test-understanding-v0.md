@@ -217,18 +217,31 @@ a complete executable plan. An absent shared scheme or XCUITest app-host edge is
   from `swift package --scratch-path <temp> --manifest-cache none describe --type json`, run on a
   copy of the package made in a new temporary directory outside the repository: its manifests
   (`Package.swift`, `Package@swift-*.swift`) with their content and each other `.swift` file below
-  it as an empty file. The temporary directory, scratch path included, is removed afterwards; the
-  repository, its `.build` and the user cache stay unmodified (invariant 4), and describe resolves
-  no package and makes no network request. A described package needs no literal manifest, so the
-  scanner's incomplete, mutated or unreadable-product causes of `swift:manifest-unresolved` do not
-  apply to it; a package plugin, a manifest `#if` or out-of-target condition, a manifest that reads
-  `ProcessInfo` or `getenv` (describe saw one environment) and a local package outside the root
-  still raise their entries. Failure modes: no `swift` on `PATH`, a non-zero exit, a timeout (60
-  s), output that is not the expected JSON, or a target with no `.swift` source the copy kept all
-  fall back to the static scanner of `SATS-V0-002` with `SATS-V0-765`, never fewer units or
-  entries than the scanner. The graph therefore depends on the toolchain's presence; both graphs
-  are sound, and the graph cache may serve either. Non-goals: resolving dependencies, reading
-  `Package.resolved`, describing Xcode projects. Path impact, indexing and every other
+  it as an empty file. Every path SwiftPM and the toolchain write SHALL lie in that directory:
+  `--scratch-path`, `--cache-path`, `--config-path` and `--security-path`, and `HOME`,
+  `XDG_CACHE_HOME`, `CLANG_MODULE_CACHE_PATH` and `TMPDIR`. On macOS, where SwiftPM recreates its
+  `~/.swiftpm` links from the account's home directory whatever `HOME` says and the `xcrun` shim
+  writes its own caches, describe SHALL run under `/usr/bin/sandbox-exec` with a profile that denies
+  the network and every file write outside that directory, with SwiftPM's own manifest sandbox
+  turned off (`--disable-sandbox`) because the two cannot nest; without `sandbox-exec` it does not
+  run. Describe runs in its own process group, killed whole at the timeout. The temporary
+  directory is removed afterwards; the repository, its `.build`, the user's home and caches stay
+  unmodified (invariant 4), and describe resolves no package and makes no network request. A
+  described package needs no literal manifest, so the scanner's incomplete, mutated or
+  unreadable-product causes of `swift:manifest-unresolved` do not apply to it; a package plugin, a
+  manifest `#if` or out-of-target condition, a local package outside the root, and any manifest
+  variant of the package whose code reads the environment, SwiftPM's `Context`, or the file system
+  (`ProcessInfo`, `getenv`, `Context.`, `FileManager`, `FileHandle`, `contentsOf…`,
+  `fileURLWithPath`, `#file`, `#filePath`), which the copy does not carry, still raise their
+  entries. The graph cache keys on the toolchain identity (the `swift` on `PATH`, its resolved
+  file's size and modification time, the `xcode-select` link, `DEVELOPER_DIR` and `TOOLCHAINS`),
+  so a graph one toolchain described is not served under another. Failure modes: no `swift` on
+  `PATH`, no sandbox on macOS, a non-zero exit, a timeout (60 s), output that is not the expected
+  JSON, or a target with no `.swift` source the copy kept all fall back to the static scanner of
+  `SATS-V0-002` with `SATS-V0-765`, never fewer units or entries than the scanner. Non-goals:
+  resolving dependencies, reading `Package.resolved`, describing Xcode projects. The planning
+  plugin serves every caller of `affectedLanguages`: `affected`, the planning step of `test`, the
+  review-guidance affected section and the ownership audit. Path impact, indexing and every other
   reader build the scanner-only plugin (`New`), so no read pays a manifest compile. Rollback: build
   the planning plugin with `New` instead of `Described`, which restores the scanner alone.
 
@@ -320,4 +333,4 @@ Go/Python behavior remain unchanged.
 | `SATS-V0-763` | `placeSwiftTargets` in `internal/sessiontest/plan.go`; `swiftFilter` in `internal/sessiontest/run.go` | `TestSwiftTargetSelection_SATSV0763` |
 | `SATS-V0-764` | `SiteScopedFrontiers` in `internal/liveverify/affected/swift/frontier_reach.go`; `frontierUnknowns` in `internal/liveverify/affected/select.go`; `observePackage`/`materialize` in `internal/liveverify/affected/swift/swift.go` | `TestSiteScopedFrontiersBearOnlyWhenReached_SATSV0764`, `TestCrossRepositoryPackageIsANamedFrontier_SATSV0761`, `TestFrontierReachHoldsForUnownedPaths_AFPV0511` |
 | `SATS-V0-765` | `claimPaths` and `linkExecutables` in `internal/liveverify/affected/swift/swift.go`; `testSwiftWholePackages` in `cmd/corvint/test.go` | `TestPackageWideEntries_SATSV0765` |
-| `SATS-V0-766` | `describePackage` in `internal/liveverify/affected/swift/describe.go` | `TestDescribedPackage_SATSV0766`, `TestDescribeLeavesRepositoryUnmodified_SATSV0766`, `TestDescribeFailureFallsBack_SATSV0766` |
+| `SATS-V0-766` | `describePackage`, `runDescribe` and `ToolchainIdentity` in `internal/liveverify/affected/swift/describe.go`; `describeSandbox` in `describe_darwin.go` | `TestDescribedPackage_SATSV0766`, `TestDescribeLeavesRepositoryUnmodified_SATSV0766`, `TestDescribeFailureFallsBack_SATSV0766`, `TestDescribedManifestReadsStayUnresolved_SATSV0766`, `TestDescribeTimeoutKillsTheProcessGroup_SATSV0766` |

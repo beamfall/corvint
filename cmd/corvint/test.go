@@ -933,7 +933,15 @@ func testSwiftWholePackages(graph *affected.Graph) map[string][]string {
 		if !ok {
 			continue
 		}
-		unit, _ := graph.Unit(id)
+		unit, read := graph.Unit(id)
+		if !read {
+			// STR-V0-8709: a unit that cannot be read leaves its package
+			// unfiltered.
+			if !slices.Contains(whole[directory], "unreadable-unit") {
+				whole[directory] = append(whole[directory], "unreadable-unit")
+			}
+			continue
+		}
 		for _, entry := range unit.Frontier {
 			if swift.PackageWideEntry(entry) && !slices.Contains(whole[directory], entry) {
 				whole[directory] = append(whole[directory], entry)

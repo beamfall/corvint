@@ -375,9 +375,9 @@ func (language Language) observePackage(root *affected.Source, manifest string, 
 	// SATS-V0-766: SwiftPM's own reading of the manifest, when a toolchain
 	// is present, replaces the scan's targets, kinds, files, dependencies
 	// and executable products; its absence or failure keeps the scan.
-	described, describedFiles, describedProducts, describedOK := language.describePackage(root, manifest, swiftFiles)
+	described, describedFiles, describedProducts, describedReads, describedOK := language.describePackage(root, manifest, swiftFiles)
 	if describedOK {
-		if environmentRead(manifestCode) {
+		if describedReads {
 			frontier[FrontierManifestUnresolved] = true
 		}
 	} else if !complete || manifestMutated(manifestCode) {

@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/Beamfall/corvint/internal/liveverify/affected"
 )
@@ -111,20 +112,28 @@ const computedDescribe = `{"name": "Computed", "path": "/ignored", "products": [
   {"name": "A", "path": "Sources/A", "type": "library", "sources": ["A.swift"], "target_dependencies": [], "product_dependencies": []}
  ]}`
 
-// fakeSwift writes an executable that records its arguments and the files
-// of its --package-path, prints output and exits with code.
+// fakeSwift writes an executable that records its arguments, the paths it
+// was given through the environment, and the non-empty files of its
+// --package-path, then prints output and exits with code. Its record
+// directory is writable inside the macOS describe sandbox.
 func fakeSwift(t *testing.T, output string, code int) (string, string) {
 	t.Helper()
 	if runtime.GOOS == "windows" {
 		t.Skip("a shell script stands in for swift")
 	}
-	directory := t.TempDir()
+	directory, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	previous := describeWritable
+	describeWritable = []string{directory}
+	t.Cleanup(func() { describeWritable = previous })
 	record := filepath.Join(directory, "record")
 	payload := filepath.Join(directory, "payload")
 	if err := os.WriteFile(payload, []byte(output), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	script := "#!/bin/sh\necho \"$@\" > '" + record + "'\nwhile [ $# -gt 0 ]; do if [ \"$1\" = --package-path ]; then (cd \"$2\" && find . -type f -size +0 | sort) >> '" + record + "'; fi; shift; done\ncat '" + payload + "'\nexit " + string(rune('0'+code)) + "\n"
+	script := "#!/bin/sh\necho \"$@\" > '" + record + "'\necho \"HOME=$HOME XDG_CACHE_HOME=$XDG_CACHE_HOME CLANG_MODULE_CACHE_PATH=$CLANG_MODULE_CACHE_PATH TMPDIR=$TMPDIR\" >> '" + record + "'\nwhile [ $# -gt 0 ]; do if [ \"$1\" = --package-path ]; then (cd \"$2\" && find . -type f -size +0 | sort) >> '" + record + "'; fi; shift; done\ncat '" + payload + "'\nexit " + string(rune('0'+code)) + "\n"
 	executable := filepath.Join(directory, "swift")
 	if err := os.WriteFile(executable, []byte(script), 0o755); err != nil {
 		t.Fatal(err)
@@ -163,13 +172,28 @@ func TestDescribedPackage_SATSV0766(t *testing.T) {
 	lines := strings.Split(strings.TrimSpace(string(recorded)), "\n")
 	args := strings.Fields(lines[0])
 	scratch := args[slices.Index(args, "--scratch-path")+1]
+	work := filepath.Dir(scratch)
 	if strings.HasPrefix(scratch, root) || !strings.Contains(lines[0], "--manifest-cache none describe --type json") {
 		t.Fatalf("describe args %q", lines[0])
 	}
-	if !slices.Equal(lines[1:], []string{"./Package.swift"}) {
-		t.Fatalf("non-empty files in the copy %q, want only the manifest", lines[1:])
+	// Every path SwiftPM and the toolchain write lies in the temporary
+	// directory: SwiftPM's caches, configuration and security state, the
+	// module cache, HOME and TMPDIR.
+	for _, flag := range []string{"--cache-path", "--config-path", "--security-path"} {
+		if index := slices.Index(args, flag); index < 0 || filepath.Dir(args[index+1]) != work {
+			t.Fatalf("%s outside %s: %q", flag, work, lines[0])
+		}
 	}
-	if _, err := os.Stat(scratch); !os.IsNotExist(err) {
+	for _, variable := range strings.Fields(lines[1]) {
+		name, value, _ := strings.Cut(variable, "=")
+		if !strings.HasPrefix(value, work+string(filepath.Separator)) {
+			t.Fatalf("%s=%q outside %s", name, value, work)
+		}
+	}
+	if !slices.Equal(lines[2:], []string{"./Package.swift"}) {
+		t.Fatalf("non-empty files in the copy %q, want only the manifest", lines[2:])
+	}
+	if _, err := os.Stat(work); !os.IsNotExist(err) {
 		t.Fatalf("temporary describe directory kept: %v", err)
 	}
 }
@@ -238,17 +262,13 @@ func TestDescribeLeavesRepositoryUnmodified_SATSV0766(t *testing.T) {
 	git("add", "-A")
 	git("-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-q", "-m", "fixture")
 	before := git("status", "--porcelain", "--ignored", "--untracked-files=all")
+	// Off macOS SwiftPM takes its home from HOME; describe must point it
+	// into its own temporary directory, so this one stays empty. On macOS
+	// the describe sandbox refuses every write outside that directory.
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("XDG_CACHE_HOME", filepath.Join(home, ".cache"))
 	language := Language{swift: real}
-	if sandbox, err := exec.LookPath("sandbox-exec"); err == nil && runtime.GOOS == "darwin" {
-		wrapper := filepath.Join(t.TempDir(), "swift")
-		// SwiftPM sandboxes manifest evaluation itself, which cannot nest
-		// inside this sandbox, so the wrapper turns SwiftPM's off.
-		script := "#!/bin/sh\nfirst=$1\nshift\nexec '" + sandbox + "' -p '(version 1)(allow default)(deny network*)' '" + real + "' \"$first\" --disable-sandbox \"$@\"\n"
-		if err := os.WriteFile(wrapper, []byte(script), 0o755); err != nil {
-			t.Fatal(err)
-		}
-		language.swift = wrapper
-	}
 	units, frontier := unitsByID(t, language, root)
 	if slices.Contains(frontier, FrontierManifestUnresolved) || units["swift:spm:./A"].ID == "" {
 		t.Fatalf("describe did not resolve the package: frontier %q", frontier)
@@ -258,5 +278,55 @@ func TestDescribeLeavesRepositoryUnmodified_SATSV0766(t *testing.T) {
 	}
 	if entries, err := os.ReadDir(filepath.Join(root, ".build")); err != nil || len(entries) != 1 {
 		t.Fatalf(".build changed: %v %v", entries, err)
+	}
+	if entries, err := os.ReadDir(home); err != nil || len(entries) != 0 {
+		t.Fatalf("describe wrote to HOME: %v %v", entries, err)
+	}
+}
+
+// SATS-V0-766: a described manifest, or any manifest variant of its
+// package, that reads the environment, SwiftPM's Context or the file system
+// may describe another package in the copy, so it stays unresolved.
+func TestDescribedManifestReadsStayUnresolved_SATSV0766(t *testing.T) {
+	for name, files := range map[string]map[string]string{
+		"context":     {"Package.swift": strings.Replace(computedManifest, "let names", "let gitState = Context.gitInformation\nlet names", 1)},
+		"filemanager": {"Package.swift": strings.Replace(computedManifest, "let names", "let listed = FileManager.default.subpaths(atPath: \"Sources\")\nlet names", 1)},
+		"variant":     {"Package.swift": computedManifest, "Package@swift-5.9.swift": strings.Replace(computedManifest, "let names", "let env = ProcessInfo.processInfo.environment\nlet names", 1)},
+	} {
+		root := t.TempDir()
+		files["Sources/A/A.swift"] = "public let a = 1\n"
+		files["Tests/ATests/ATests.swift"] = "import XCTest\n@testable import A\nfinal class ATests: XCTestCase { func testA() {} }\n"
+		writeTree(t, root, files)
+		executable, _ := fakeSwift(t, computedDescribe, 0)
+		_, frontier := unitsByID(t, Language{swift: executable}, root)
+		if !slices.Contains(frontier, FrontierManifestUnresolved) {
+			t.Fatalf("%s: frontier %q, want %s", name, frontier, FrontierManifestUnresolved)
+		}
+	}
+}
+
+// SATS-V0-766: a describe that hangs, with a child that holds its output
+// open, is killed with its process group at the timeout and falls back.
+func TestDescribeTimeoutKillsTheProcessGroup_SATSV0766(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("a shell script stands in for swift")
+	}
+	directory, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	executable := filepath.Join(directory, "swift")
+	if err := os.WriteFile(executable, []byte("#!/bin/sh\nsleep 30 &\nsleep 30\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	previous := describeTimeout
+	describeTimeout = 200 * time.Millisecond
+	t.Cleanup(func() { describeTimeout = previous })
+	started := time.Now()
+	if _, ok := (Language{swift: executable}).runDescribe(directory, t.TempDir()); ok {
+		t.Fatal("a hung describe succeeded")
+	}
+	if elapsed := time.Since(started); elapsed > 10*time.Second {
+		t.Fatalf("describe returned after %s, want the timeout", elapsed)
 	}
 }
