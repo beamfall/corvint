@@ -780,7 +780,11 @@ record that can justify skipping a test without weakening `LPCV-V0-008`, `LPCV-V
   each side, and a line whose code text differs, a line that begins or ends inside a literal,
   heredoc body or block comment for one reader only, or a side Ruby does not lex keeps the
   static plan (`Ruby reads the old|new side of FILE differently from the lexer`); blanks at a
-  line's end are not compared. Amended 2026-11-16 (repair round 4, found while closing review
+  line's end are not compared. The supported floor is Ruby 3.3 (`rubylinecov.RubyFloor`, measured
+  on 3.3.8): an older index Ruby keeps the static plan with the one-line cause `Ruby VERSION is
+  older than 3.3, ...; put Ruby 3.3 or later first on PATH` rather than an interpreter trace (Ruby
+  2.6's `Ripper.lex` takes no `raise_errors` keyword), and the live Ruby tests skip below it
+  (amended 2026-12-20, V1-5787). Amended 2026-11-16 (repair round 4, found while closing review
   P1): the lexer of `internal/rubydialect` is an approximation. It reads a percent literal
   delimited by a blank, a newline or `=`, two divisions on one line, a lower-case heredoc tag
   and a quote in `$'` as code or as the wrong literal, and an edit of such text can change a

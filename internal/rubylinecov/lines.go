@@ -7,6 +7,7 @@ import (
 	"context"
 	"fmt"
 	"os/exec"
+	"strconv"
 	"strings"
 
 	"github.com/Beamfall/corvint/internal/linecov"
@@ -227,8 +228,10 @@ func (s side) misread(lex func(string, []byte) ([]rubydialect.LineState, error),
 // body), then the line with every comment, string, percent literal, regexp,
 // character literal and heredoc opener replaced by spaces, and empty when the
 // whole line is such text. It exits non-zero on a source Ruby does not lex to
-// the end, and on string content it finds outside every literal it tracked.
-const lexScript = `require 'ripper'
+// the end, on string content it finds outside every literal it tracked, and on
+// a Ruby older than RubyFloor.
+const lexScript = `abort "Ruby #{RUBY_VERSION} is older than ` + RubyFloor + `, the oldest Ruby whose lexer the line reading is measured on; put Ruby ` + RubyFloor + ` or later first on PATH" if (RUBY_VERSION.split('.').map(&:to_i) <=> '` + RubyFloor + `'.split('.').map(&:to_i)) < 0
+require 'ripper'
 src = STDIN.binmode.read
 lines = src.split("\n", -1)
 out = lines.map(&:dup)
@@ -300,6 +303,32 @@ end
 abort 'a literal or heredoc is left open' if depth != 0 || heredocs != 0
 STDOUT.binmode.write(out.each_with_index.map { |line, i| (inside[i] ? 'I' : '-') + (open[i] ? 'O' : '-') + line }.join("\n"))
 `
+
+// RubyFloor is the oldest Ruby (major.minor) whose reading of a source the
+// line reading is measured on (3.3.8). An older Ruby's Ripper.lex takes no
+// raise_errors keyword (2.6 rejects the call), so RubyLexer refuses it with
+// this cause instead of an interpreter trace.
+const RubyFloor = "3.3"
+
+// BelowRubyFloor reports whether the Ruby version (RUBY_VERSION, such as
+// "2.6.10") is older than RubyFloor. A version it cannot read counts as below.
+func BelowRubyFloor(version string) bool {
+	have, want := strings.Split(strings.TrimSpace(version), "."), strings.Split(RubyFloor, ".")
+	for i, w := range want {
+		if i >= len(have) {
+			return true
+		}
+		h, err := strconv.Atoi(have[i])
+		if err != nil {
+			return true
+		}
+		n, _ := strconv.Atoi(w)
+		if h != n {
+			return h < n
+		}
+	}
+	return false
+}
 
 // RubyLexer returns the Sources.Lex that asks the interpreter ruby, run with
 // env, how Ruby itself reads a source. The caller answers for ruby being the
