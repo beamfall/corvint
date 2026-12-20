@@ -915,10 +915,10 @@ over bodies that cannot hold an import.
   duration in milliseconds and the JSON argv `["corvint","--root",ROOT,"index"]`. Stdout bytes,
   the exit code and the snapshot store are unchanged; a faster build and a snapshot hit write
   nothing. A call that refuses writes no notice, only its one refusal envelope (CCF-V1-004), so the
-  line is written only after the verb has a result to emit; a slow build on a loaded host cannot put
-  it ahead of a refusal. The line is diagnostic: it is never evidence, ranking or authority input,
-  and the read stays read-only (invariant 4). The one-second floor keeps fixture-sized builds
-  silent.
+  line is written only after the verb has written its payload; a slow build on a loaded host cannot
+  put it ahead of a refusal, an output-failed refusal included. The line is diagnostic: it is never
+  evidence, ranking or authority input, and the read stays read-only (invariant 4). The one-second
+  floor keeps fixture-sized builds silent.
 - `IDX-SNAP-V0-103`: (accepted under the owner's standing auto-accept (2026-10-11) (V1-1640)) The
   generic import scanner runs its regular expression only over a body in which some `from` is
   followed by at least one of the expression's space runes and a quote, or some `import` by
