@@ -205,8 +205,9 @@ func linkExecutables(candidates []candidate) {
 }
 
 var (
-	executableProductPattern = regexp.MustCompile(`\.executable\(\s*name:\s*"([^"\\]+)"\s*,\s*targets:\s*\[([^\]]*)\]\s*\)`)
+	executableProductPattern = regexp.MustCompile(`\.executable\s*\(\s*name:\s*"([^"\\]+)"\s*,\s*targets:\s*\[([^\]]*)\]\s*\)`)
 	quotedNamePattern        = regexp.MustCompile(`"([^"\\]+)"`)
+	executableCallPattern    = regexp.MustCompile(`\.executable\s*\(`)
 )
 
 // executableProducts maps each target to the `.executable(name:targets:)`
@@ -216,7 +217,7 @@ func executableProducts(manifest string) (map[string][]string, bool) {
 	text := swiftWithoutComments(manifest)
 	names := map[string][]string{}
 	matches := executableProductPattern.FindAllStringSubmatch(text, -1)
-	if len(matches) != strings.Count(text, ".executable(") {
+	if len(matches) != len(executableCallPattern.FindAllStringIndex(text, -1)) {
 		return names, false
 	}
 	for _, match := range matches {
@@ -1270,12 +1271,15 @@ func declaresTests(root *affected.Source, files []string) bool {
 		if err != nil {
 			continue
 		}
-		text := string(body)
-		code := swiftCodeMask(text)
-		if strings.Contains(text, "import Testing") && testingPattern.MatchString(code) {
+		code := swiftCodeMask(string(body))
+		imported := map[string]bool{}
+		for _, match := range importPattern.FindAllStringSubmatch(code, -1) {
+			imported[match[1]] = true
+		}
+		if imported["Testing"] && testingPattern.MatchString(code) {
 			return true
 		}
-		if strings.Contains(text, "import XCTest") && xctestDeclPattern.MatchString(code) {
+		if imported["XCTest"] && xctestDeclPattern.MatchString(code) {
 			return true
 		}
 	}

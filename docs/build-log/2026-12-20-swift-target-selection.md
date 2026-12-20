@@ -107,6 +107,16 @@ receipt records what ran. The discovery key holds the prefix through the
 command. The env-prefix test passes against GNU env on WSL and against BSD
 env on macOS.
 
+## Review round 5
+
+Greptile scored 3/5 with two parser gaps, both of which could skip tests. A
+spaced `.executable (name:…)` product was neither read nor counted as
+unreadable, and `swift:tests-in-non-test-target` needed the exact text
+`import XCTest` or `import Testing`, so `import class XCTest.XCTestCase`
+hid a support target's tests. Products now accept whitespace before `(`, and
+the test-declaration check uses the parsed import names. The beamfall-apple
+probes are unchanged.
+
 ## Rollout
 
 A `corvint` binary older than STR-V0-8708 refuses the `swiftTargets` member,

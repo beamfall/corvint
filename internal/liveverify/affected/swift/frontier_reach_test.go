@@ -213,7 +213,7 @@ let package = Package(name: "Fixture",
   ])
 `)
 	write(t, root, "Sources/Kit/Kit.swift", "public let kit = 1\n")
-	write(t, root, "Sources/Kit/SharedCase.swift", "import XCTest\nopen class SharedCase: XCTestCase { func testShared() {} }\n")
+	write(t, root, "Sources/Kit/SharedCase.swift", "import class XCTest.XCTestCase\nopen class SharedCase: XCTestCase { func testShared() {} }\n")
 	write(t, root, "Sources/Other/Other.swift", "// func testLooksLikeATest() and Process() in a comment\npublic let other = 2\n")
 	write(t, root, "Sources/ToolCore/Core.swift", "public let core = 3\n")
 	write(t, root, "Sources/tool/main.swift", "import ToolCore\nprint(core)\n")
@@ -329,7 +329,7 @@ let package = Package(name: "Fixture",
 // target list leaves a launch edge unknown, so the manifest stays a plugin
 // entry.
 func TestUnreadableExecutableProductIsPluginWide_SATSV0764(t *testing.T) {
-	names, ok := executableProducts(`products: [.executable(name: "a", targets: ["A", "B"]), .executable(name: "b", targets: ["C"])]`)
+	names, ok := executableProducts(`products: [.executable(name: "a", targets: ["A", "B"]), .executable (name: "b", targets: ["C"])]`)
 	if !ok || !reflect.DeepEqual(names, map[string][]string{"A": {"a"}, "B": {"a"}, "C": {"b"}}) {
 		t.Fatalf("literal products = %v %v", names, ok)
 	}
@@ -338,6 +338,7 @@ func TestUnreadableExecutableProductIsPluginWide_SATSV0764(t *testing.T) {
 		`products: [.executable(name: "a", targets: shared)]`,
 		`products: [.executable(name: "a", targets: ["A"] + extra)]`,
 		`products: [.executable(name: "a", targets: ["A", other])]`,
+		`products: [.executable (name: toolName, targets: ["A"])]`,
 	} {
 		if _, ok := executableProducts(manifest); ok {
 			t.Fatalf("%s read as literal", manifest)
