@@ -44,7 +44,7 @@ All requirements are experimental under the owner's standing lane auto-accept (2
   - optional `always`: tasks that run whenever a module is selected.
   - optional `ignore`: relative globs for paths no module or test reads.
   - optional `reads`: per-module relative paths its tests read at run time outside its directory.
-  - optional `computedSettings`: exact arguments of computed `uri`, `file` and `includeBuild` calls
+  - optional `computedSettings`: exact arguments of computed `uri`, `file`, `files` and `includeBuild` calls
     in the settings file that name nothing inside the repository (a sibling checkout chosen by an
     environment variable); any other computed settings path selects FULL
   - optional `computedReads`: per-module exact arguments of computed `rootProject.file` reads that
@@ -67,7 +67,7 @@ All requirements are experimental under the owner's standing lane auto-accept (2
     `subprojects`, `projectsLoaded`, `projectsEvaluated`)
   - a `project(...)` reference, `projects.` accessor or applied script (`apply from`) in the root
     build file
-  - a `uri`, `file` or `includeBuild` call in the settings file, with or without parentheses,
+  - a `uri`, `file`, `files` or `includeBuild` call in the settings file, with or without parentheses,
     whose argument is not one literal, a sole such call with one literal argument, or an exact
     argument `computedSettings` vouches for
   - a Groovy call without parentheses (`project ':core'`, `rootProject.file 'x'`, and in the root
@@ -123,7 +123,7 @@ All requirements are experimental under the owner's standing lane auto-accept (2
   - a settings or build file reached through a link outside the checkout
   - an unterminated string or block comment in a settings or build file; a comment marker inside a
     string, such as a URL's `//`, is text and MUST NOT hide the code after it
-  - a change under a path that settings names (`includeBuild`, `uri`, `file`)
+  - a change under a path that settings names (`includeBuild`, `uri`, `file`, every argument of `files`)
   - a configured `modules`, `reads` or `computedReads` module that settings does not include
 - `GMS-V0-005`: A change to any of the following MUST select Full:
   - root `settings.gradle(.kts)` or `build.gradle(.kts)`
@@ -219,7 +219,7 @@ Beamfall Android), never to a smaller set.
 | `GMS-V0-001` | `Select` over `fs.FS` in `internal/gradlemodules/gradlemodules.go` | `TestGMSV0006LeafChangeSelectsOnlyItself`, `TestGMSV0007CoreChangeSelectsDependents` (both read an in-memory `fstest.MapFS`) |
 | `GMS-V0-002` | `Config.Validate`; `gradleDeclaration` in `internal/sessiontest/declared.go` | `TestGMSV0002InvalidConfigIsFull`, `TestGMSV0002GradleDeclaration` |
 | `GMS-V0-003` | `MaxFileBytes`, `readFirst` | `TestGMSV0004UnmodelledSettingsFailClosed` (oversized case) |
-| `GMS-V0-004` | `readProject`; `os.OpenRoot` in `cmd/corvint/test.go` | `TestGMSV0004UnmodelledSettingsFailClosed`, `TestGMSV0004InlineIncludes`, `TestGMSV0004SymlinkOutsideCheckout`, `TestGMSV0004VouchedComputedRead`, `TestGMSV0004CommentsInStrings`, `TestGMSV0004JoinedRelativePath`, `TestGMSV0004ComputedRootBuildPath`, `TestGMSV0004ComputedSettingsPath`, `TestGMSV0004MultilineInclude`, `TestGMSV0004RootValueAndLinkedRead`, `TestGMSV0004GroovyCallsWithoutParentheses`, `TestGMSV0004ProjectComparisonIsNotACall`, `TestGMSV0004RootBuildChainedPath`, `TestGMSV0004OwnReadThroughLink`, `TestGMSV0004SettingsAppliesScript`, `TestGMSV0004RootValueSourceAndLinkedSettingsPath`, `TestGMSV0004PlainLocalReadLinkAndChain` |
+| `GMS-V0-004` | `readProject`; `os.OpenRoot` in `cmd/corvint/test.go` | `TestGMSV0004UnmodelledSettingsFailClosed`, `TestGMSV0004InlineIncludes`, `TestGMSV0004SymlinkOutsideCheckout`, `TestGMSV0004VouchedComputedRead`, `TestGMSV0004CommentsInStrings`, `TestGMSV0004JoinedRelativePath`, `TestGMSV0004ComputedRootBuildPath`, `TestGMSV0004ComputedSettingsPath`, `TestGMSV0004MultilineInclude`, `TestGMSV0004RootValueAndLinkedRead`, `TestGMSV0004GroovyCallsWithoutParentheses`, `TestGMSV0004ProjectComparisonIsNotACall`, `TestGMSV0004RootBuildChainedPath`, `TestGMSV0004OwnReadThroughLink`, `TestGMSV0004SettingsAppliesScript`, `TestGMSV0004RootValueSourceAndLinkedSettingsPath`, `TestGMSV0004PlainLocalReadLinkAndChain`, `TestGMSV0004SettingsFilesRead` |
 | `GMS-V0-005` | `rootConfig`, `configDirs` | `TestGMSV0005BuildConfigurationIsFull` |
 | `GMS-V0-006` | `Select` ownership | `TestGMSV0006LeafChangeSelectsOnlyItself` |
 | `GMS-V0-007` | `Select` reverse-dependency walk | `TestGMSV0007CoreChangeSelectsDependents` |

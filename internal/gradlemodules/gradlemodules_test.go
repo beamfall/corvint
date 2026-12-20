@@ -757,3 +757,13 @@ func TestGMSV0004PlainLocalReadLinkAndChain(t *testing.T) {
 		t.Fatalf("a chained plain read was modelled: %+v", got)
 	}
 }
+
+// GMS-V0-004: a settings read through files(...), every argument of it, makes
+// a change under that path select Full.
+func TestGMSV0004SettingsFilesRead(t *testing.T) {
+	files := fixture()
+	files["settings.gradle.kts"] = &fstest.MapFile{Data: []byte("dependencyResolutionManagement { versionCatalogs { create(\"libs\") { from(files(\"gradle/other.toml\", \"core/catalog.toml\")) } } }\ninclude(\":core\", \":app\", \":feature-x\", \":bench\")\n")}
+	if got := Select(files, config(), []string{"core/catalog.toml"}, nil); !got.Full {
+		t.Fatalf("a settings files(...) read was not Full: %+v", got)
+	}
+}

@@ -355,7 +355,7 @@ var (
 	quoted         = regexp.MustCompile(`^\s*["'](:[^"']*)["']\s*$`)
 	projectDir     = regexp.MustCompile(`(?i)projectDir|buildFileName`)
 	settingsHook   = regexp.MustCompile(`\b(?:beforeProject|afterProject|allprojects|subprojects|projectsLoaded|projectsEvaluated)\b`)
-	settingsPath   = regexp.MustCompile(`\b(?:uri|file|includeBuild|resolve)\s*\(\s*["']([^"'$]+)["']`)
+	settingsPath   = regexp.MustCompile(`\b(?:uri|file|files|includeBuild|resolve)\s*\(\s*["']([^"'$]+)["']`)
 	projectCall    = regexp.MustCompile(`\bproject\s*\(\s*(?:path\s*[=:]\s*)?([^,)]*)`)
 	projectLiteral = regexp.MustCompile(`^["'](:[^"'$]*)["']\s*$`)
 	accessor       = regexp.MustCompile(`\bprojects((?:\.[A-Za-z_][A-Za-z0-9_]*)+)`)
@@ -370,8 +370,8 @@ var (
 	stringLiteral  = regexp.MustCompile(`"([^"]*)"|'([^']*)'`)
 	parentSegment  = regexp.MustCompile(`(?:^|/)\.\.(?:/|$)`)
 	pathCall       = regexp.MustCompile(`\b(?:file|files|srcDir|srcDirs|dir|rootDir\.resolve)\s*\(`)
-	settingsCall   = regexp.MustCompile(`\b(?:uri|file|includeBuild)\s*\(`)
-	bareSettings   = regexp.MustCompile(`\b(?:uri|file|includeBuild)\s+(["'$A-Za-z_][^\n;,)}]*)`)
+	settingsCall   = regexp.MustCompile(`\b(?:uri|file|files|includeBuild)\s*\(`)
+	bareSettings   = regexp.MustCompile(`\b(?:uri|file|files|includeBuild)\s+(["'$A-Za-z_][^\n;,)}]*)`)
 	solePathCall   = regexp.MustCompile(`^(?:[A-Za-z_][\w.]*\.)?(?:file|files|srcDir|srcDirs|dir|resolve)\s*\(\s*(?:"[^"$]*"|'[^'$]*')\s*\)$`)
 	soleLiteral    = regexp.MustCompile(`^\s*(?:"[^"$]*"|'[^'$]*')\s*$`)
 	appliedScript  = regexp.MustCompile(`\bapply\s*\(?\s*from\b`)
@@ -549,6 +549,17 @@ func readProject(fsys fs.FS, vouched map[string][]string, vouchedSettings []stri
 			// A sole nested path call is checked at its own match.
 			if !soleLiteral.MatchString(argument) && !solePathCall.MatchString(argument) && !slices.Contains(vouchedSettings, argument) {
 				return project{}, fmt.Errorf("settings reads a computed path %q that gradle.computedSettings does not vouch for", argument)
+			}
+			// files("a", "b") reads both: every literal argument is a
+			// settings read, not only the first.
+			if soleLiteral.MatchString(argument) {
+				read := strings.Trim(argument, `"'`)
+				if strings.Contains(read, `\`) {
+					return project{}, fmt.Errorf("settings reads an escaped path %q, which is not modelled", read)
+				}
+				if clean, ok := relativeDir(".", read); ok {
+					p.fullPrefixes = append(p.fullPrefixes, clean)
+				}
 			}
 		}
 	}
