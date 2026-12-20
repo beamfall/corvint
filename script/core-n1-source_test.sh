@@ -114,7 +114,7 @@ test ! -e "$scratch/gh-invoked" || ! grep -Fq 'release view' "$scratch/gh-invoke
 # A malformed pin line refuses before any line is trusted.
 printf 'v0.9.0%s%s%sextra\n' "$tab" "$other_oid" "$tab" >"$pins"
 refused GH_LIST=v0.9.0
-grep -Fq 'the line for v0.9.0 is not TAG<TAB>DIRECT_TAG_OID' "$scratch/err"
+grep -Fq 'the line for v0.9.0 is malformed; want TAG<TAB>DIRECT_TAG_OID' "$scratch/err"
 printf 'v0.9.0%sabc\n' "$tab" >"$pins"
 refused GH_LIST=v0.9.0
 rm -f "$pins"

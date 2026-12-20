@@ -57,7 +57,7 @@ if [ -f "$pins" ]; then
   while IFS=$tab read -r pin_tag pin_oid pin_rest || [ -n "$pin_tag" ]; do
     case $pin_tag in '' | '#'*) continue ;; esac
     [ -z "$pin_rest" ] && printf '%s\n' "$pin_oid" | grep -Eqx '[0-9a-f]{40}' ||
-      refuse "$pins: the line for $pin_tag is not TAG<TAB>DIRECT_TAG_OID"
+      refuse "$pins: the line for $pin_tag is malformed; want TAG<TAB>DIRECT_TAG_OID"
   done <"$pins"
 fi
 # No reachable tag. Every published release must then be the candidate itself, a descendant or a
@@ -90,7 +90,7 @@ if [ -n "$preserved" ]; then
   done <"$pins"
   code=0
   tag=$("$script_dir/select-previous-release.sh" "$candidate" "$chosen" "$chosen_oid") || code=$?
-  [ "$code" -eq 0 ] || refuse "preserved release $chosen pinned in $pins: selection refused (exit $code)"
+  [ "$code" -eq 0 ] || refuse "preserved release $chosen pinned in $pins: selection refused (exit $code); run script/select-previous-release.sh $candidate $chosen $chosen_oid to see why"
   printf 'core-n1-source: N-1 %s is a preserved release pinned in %s\n' "$tag" "$pins" >&2
   accept "$tag"
 fi
