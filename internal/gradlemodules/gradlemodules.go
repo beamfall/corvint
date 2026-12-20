@@ -340,6 +340,9 @@ var (
 	// modelled read (rootDir.resolve, rootProject.layout.projectDirectory
 	// .dir/.file) it is a computed read: "$rootDir/core/fixtures" or
 	// File(rootDir, "x") (GMS-V0-004).
+	// plainPath is a literal that can name a file: no spaces, quotes,
+	// escapes or templates.
+	plainPath       = regexp.MustCompile(`^[A-Za-z0-9_.\-/]+$`)
 	rootSourceValue = regexp.MustCompile(`(?m)\bsrcDirs?\b[^\n;]*\b(?:rootDir|projectDir|layout\s*\.\s*projectDirectory)\s*(?:\.\s*(?:asFile|path)\s*)?(?:[\]),]|$)`)
 	rootReference   = regexp.MustCompile(`\b(?:rootDir|rootProject\.(?:projectDir|rootDir)|rootProject\.layout\.projectDirectory)\b`)
 	modelledRoot    = regexp.MustCompile(`^(?:\s*\.\s*resolve\b|\s*\.\s*(?:dir|file)\s*\()`)
@@ -779,8 +782,21 @@ func readProject(fsys fs.FS, vouched map[string][]string, vouchedSettings []stri
 				// srcDir("fixtures/data") in app reads app/fixtures/data, which
 				// a nested :app:fixtures owns: record it so a change there
 				// selects :app too (GMS-V0-008).
-				if !strings.Contains(read, "$") {
-					if clean, ok := relativeDir(dir, unescape(read)); ok && within(clean, dir) && !p.ownRead(clean, module) {
+				if strings.Contains(read, "$") || !plainPath.MatchString(read) {
+					continue
+				}
+				// file("src").parentFile.resolve("x") reads x, not src.
+				if end := callEnd(build[loc[1]:]); end >= 0 && chainedPath.MatchString(build[loc[1]+end:]) {
+					return project{}, fmt.Errorf("%s chains a call that changes %q, which is not modelled", name, read)
+				}
+				// srcDir("fixtures/data") in app reads app/fixtures/data, which
+				// a nested :app:fixtures owns: record it so a change there
+				// selects :app too; an own read is still link-checked
+				// (GMS-V0-004, GMS-V0-008).
+				if clean, ok := relativeDir(dir, read); ok && within(clean, dir) {
+					if p.ownRead(clean, module) {
+						p.ownReads = append(p.ownReads, clean)
+					} else {
 						p.addShared(clean, module)
 					}
 				}

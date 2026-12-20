@@ -741,3 +741,19 @@ func TestGMSV0004RootValueSourceAndLinkedSettingsPath(t *testing.T) {
 		t.Fatalf("a linked settings path was modelled: %+v", got)
 	}
 }
+
+// GMS-V0-004: a plain module-relative read is link-checked and its chained
+// path-changing calls are refused.
+func TestGMSV0004PlainLocalReadLinkAndChain(t *testing.T) {
+	files := fixture()
+	files["app/build.gradle.kts"] = &fstest.MapFile{Data: []byte("sourceSets { test { resources.srcDir(\"fixtures\") } }\n")}
+	files["app/fixtures"] = &fstest.MapFile{Data: []byte("../core/fixtures"), Mode: fs.ModeSymlink}
+	if got := Select(files, config(), []string{"core/fixtures/a.json"}, nil); !got.Full || !strings.Contains(got.Reason, "link") {
+		t.Fatalf("a linked plain read was modelled: %+v", got)
+	}
+	files = fixture()
+	files["app/build.gradle.kts"] = &fstest.MapFile{Data: []byte("sourceSets { test { resources.srcDir(file(\"src\").parentFile.parentFile.resolve(\"core/fixtures\")) } }\n")}
+	if got := Select(files, config(), []string{"core/fixtures/a.json"}, nil); !got.Full || !strings.Contains(got.Reason, "chains a call") {
+		t.Fatalf("a chained plain read was modelled: %+v", got)
+	}
+}
