@@ -346,6 +346,10 @@ var (
 	soleLiteral    = regexp.MustCompile(`^\s*(?:"[^"$]*"|'[^'$]*')\s*$`)
 	appliedScript  = regexp.MustCompile(`\bapply\s*\(?\s*from\b`)
 	dynamicProject = regexp.MustCompile(`\b(?:subprojects|allprojects)\s*\{`)
+	// crossProject configures or reads another project from a module's
+	// build file: project(":app") { dependencies { ... } }, project(":app").x
+	// and configure(project(":app")) (GMS-V0-004).
+	crossProject = regexp.MustCompile(`\bproject\s*\([^()]*\)\s*[{.]|\bconfigure\s*\(\s*(?:(?:listOf|setOf|arrayOf)\s*\(\s*)?project\b`)
 )
 
 // stripComments removes `//` and `/* */` comments outside string literals,
@@ -566,6 +570,9 @@ func readProject(fsys fs.FS, vouched map[string][]string, vouchedSettings []stri
 			if !soleLiteral.MatchString(argument) && !solePathCall.MatchString(strings.TrimSpace(argument)) {
 				return project{}, fmt.Errorf("%s reads a computed path %q, which is not modelled", rootName, strings.TrimSpace(argument))
 			}
+			if wholeCheckout(argument) {
+				return project{}, fmt.Errorf("%s reads the whole checkout through %s, which is not modelled", rootName, strings.TrimSpace(argument))
+			}
 		}
 	}
 	// Groovy's srcDir "$rootDir/core/fixtures" is the same call without
@@ -573,6 +580,9 @@ func readProject(fsys fs.FS, vouched map[string][]string, vouchedSettings []stri
 	for _, argument := range outsideStrings(root, barePathCall) {
 		if !soleLiteral.MatchString(argument) {
 			return project{}, fmt.Errorf("%s reads a computed path %q, which is not modelled", rootName, strings.TrimSpace(argument))
+		}
+		if wholeCheckout(argument) {
+			return project{}, fmt.Errorf("%s reads the whole checkout through %s, which is not modelled", rootName, strings.TrimSpace(argument))
 		}
 	}
 	for _, loc := range stringLiteral.FindAllStringSubmatchIndex(root, -1) {
@@ -626,7 +636,7 @@ func readProject(fsys fs.FS, vouched map[string][]string, vouchedSettings []stri
 		if !ok {
 			return project{}, fmt.Errorf("%s has an unterminated string or comment", name)
 		}
-		if dynamicProject.MatchString(build) {
+		if dynamicProject.MatchString(build) || crossProject.MatchString(build) {
 			return project{}, fmt.Errorf("%s configures other projects", name)
 		}
 		if appliedScript.MatchString(build) {
@@ -854,6 +864,16 @@ func readFirst(fsys fs.FS, names ...string) (string, string, error) {
 
 // relativeDir resolves a literal path written in a build file under dir to
 // a clean repository-relative path; false when it leaves the repository.
+// wholeCheckout reports a sole literal path argument that names the
+// checkout root, as rootProject.file(".") does: every file is its input.
+func wholeCheckout(argument string) bool {
+	literal := strings.Trim(strings.TrimSpace(argument), `"'`)
+	if !soleLiteral.MatchString(argument) || strings.Contains(literal, "$") {
+		return false
+	}
+	return literal == "" || path.Clean(literal) == "."
+}
+
 func relativeDir(dir, literal string) (string, bool) {
 	// An escape such as \u0066 names a path this reader does not decode.
 	if strings.HasPrefix(literal, "/") || strings.Contains(literal, `\`) {

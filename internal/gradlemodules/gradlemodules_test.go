@@ -371,6 +371,12 @@ func TestGMSV0008RootBuildSharedPath(t *testing.T) {
 	if got.Full || !slices.Contains(got.Tasks, ":libs:app:testDebugUnitTest") {
 		t.Fatalf("a root read of a module ancestor did not select :libs:app: %+v", got)
 	}
+	// A root read of the whole checkout is not modelled.
+	whole := fixture()
+	whole["build.gradle.kts"] = &fstest.MapFile{Data: []byte(`subprojects { sourceSets { test { resources.srcDir(rootProject.file(".")) } } }`)}
+	if got := Select(whole, config(), []string{"core/src/main/kotlin/Core.kt"}, nil); !got.Full || !strings.Contains(got.Reason, "whole checkout") {
+		t.Fatalf("a root read of the whole checkout was modelled: %+v", got)
+	}
 	// Another :core path still selects only :core and its dependents.
 	got = Select(files, config(), []string{"core/src/main/kotlin/Core.kt"}, nil)
 	if got.Full || slices.Contains(got.Tasks, ":feature-x:testDebugUnitTest") {
@@ -582,6 +588,17 @@ func TestGMSV0004RootValueAndLinkedRead(t *testing.T) {
 	files["alias"] = &fstest.MapFile{Data: []byte("core"), Mode: fs.ModeSymlink}
 	if got := Select(files, config(), []string{"core/src/main/kotlin/Core.kt"}, nil); !got.Full || !strings.Contains(got.Reason, "through the link alias") {
 		t.Fatalf("a linked module directory was modelled: %+v", got)
+	}
+	for _, wiring := range []string{
+		"project(\":app\") { dependencies { implementation(project(\":core\")) } }\n",
+		"project(\":app\").dependencies.add(\"implementation\", project(\":core\"))\n",
+		"configure(listOf(project(\":app\"))) { }\n",
+	} {
+		files = fixture()
+		files["feature-x/build.gradle.kts"] = &fstest.MapFile{Data: []byte(wiring)}
+		if got := Select(files, config(), []string{"core/src/main/kotlin/Core.kt"}, nil); !got.Full || !strings.Contains(got.Reason, "configures other projects") {
+			t.Fatalf("cross-project configuration %q was modelled: %+v", wiring, got)
+		}
 	}
 	files = fixture()
 	files["app/build.gradle.kts"] = &fstest.MapFile{Data: []byte("../feature-x/build.gradle.kts"), Mode: fs.ModeSymlink}
