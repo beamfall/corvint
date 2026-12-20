@@ -399,3 +399,27 @@ func TestGMSV0004JoinedRelativePath(t *testing.T) {
 		}
 	}
 }
+
+// GMS-V0-004: a computed path in the root build file could name any
+// module's files, so the selection is Full.
+func TestGMSV0004ComputedRootBuildPath(t *testing.T) {
+	for name, build := range map[string]string{
+		"joined literal":  `subprojects { sourceSets { test { resources.srcDir(rootProject.file("core" + "/fixtures")) } } }`,
+		"template":        `subprojects { sourceSets { test { resources.srcDir(rootProject.file("core/${name}")) } } }`,
+		"variable":        `val shared = "core/fixtures"` + "\n" + `subprojects { sourceSets { test { resources.srcDir(rootProject.file(shared)) } } }`,
+		"rootDir.resolve": `subprojects { sourceSets { test { resources.srcDir(rootDir.resolve(name)) } } }`,
+		"groovy joined":   `subprojects { sourceSets { test { resources.srcDir "core" + "/fixtures" } } }`,
+	} {
+		files := fixture()
+		files["build.gradle.kts"] = &fstest.MapFile{Data: []byte(build)}
+		if got := Select(files, config(), []string{"feature-x/src/main/kotlin/X.kt"}, nil); !got.Full {
+			t.Errorf("%s: a computed root path was modelled: %+v", name, got)
+		}
+	}
+	// A computed string that names no module, such as a log message, is not a read.
+	files := fixture()
+	files["build.gradle.kts"] = &fstest.MapFile{Data: []byte(`tasks.register("x") { doLast { logger.warn("No copy: ${reason}") } }`)}
+	if got := Select(files, config(), []string{"feature-x/src/main/kotlin/X.kt"}, nil); got.Full {
+		t.Fatalf("a log message made the selection Full: %+v", got)
+	}
+}

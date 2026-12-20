@@ -297,6 +297,8 @@ var (
 	rootLiteral    = regexp.MustCompile(`^\s*["']([^"'$]+)["']\s*$`)
 	stringLiteral  = regexp.MustCompile(`"([^"]*)"|'([^']*)'`)
 	parentSegment  = regexp.MustCompile(`(?:^|/)\.\.(?:/|$)`)
+	pathCall       = regexp.MustCompile(`\b(?:file|files|srcDir|srcDirs|dir|rootDir\.resolve)\s*\(`)
+	soleLiteral    = regexp.MustCompile(`^\s*(?:"[^"$]*"|'[^'$]*')\s*$`)
 	appliedScript  = regexp.MustCompile(`\bapply\s*\(?\s*from\b`)
 	dynamicProject = regexp.MustCompile(`\b(?:subprojects|allprojects)\s*\{`)
 )
@@ -435,11 +437,36 @@ func readProject(fsys fs.FS, vouched map[string][]string) (project, error) {
 	// as subprojects { srcDir(rootProject.file("core/fixtures")) } does: a
 	// literal there naming a path in a module is read by every module
 	// (GMS-V0-008). A path outside the modules already selects Full.
+	// A computed path there could name any module's files, so each argument
+	// of a path call must be one literal, and a literal that an expression
+	// extends must not start inside a module (GMS-V0-004).
 	everyModule := slices.Sorted(maps.Keys(p.dirs))
-	for _, match := range stringLiteral.FindAllStringSubmatch(root, -1) {
-		read := match[1] + match[2]
+	for _, call := range pathCall.FindAllStringIndex(root, -1) {
+		arguments, ok := callArguments(root[call[1]:])
+		if !ok {
+			return project{}, fmt.Errorf("%s has an unbalanced call, which is not modelled", rootName)
+		}
+		for _, argument := range arguments {
+			// A nested path call is checked at its own match.
+			if !soleLiteral.MatchString(argument) && !pathCall.MatchString(strings.TrimSpace(argument)) {
+				return project{}, fmt.Errorf("%s reads a computed path %q, which is not modelled", rootName, strings.TrimSpace(argument))
+			}
+		}
+	}
+	for _, loc := range stringLiteral.FindAllStringSubmatchIndex(root, -1) {
+		read := root[loc[0]+1 : loc[1]-1]
+		if strings.Contains(read, "$") || joined(root[:loc[0]], root[loc[1]:]) {
+			static, _, _ := strings.Cut(read, "$")
+			first, _, _ := strings.Cut(strings.TrimPrefix(static, "./"), "/")
+			for _, module := range everyModule {
+				if top, _, _ := strings.Cut(p.dirs[module], "/"); first != "" && first == top {
+					return project{}, fmt.Errorf("%s computes a path %q inside %s, which is not modelled", rootName, read, module)
+				}
+			}
+			continue
+		}
 		clean, ok := relativeDir(".", read)
-		if !ok || strings.Contains(read, "$") {
+		if !ok {
 			continue
 		}
 		for _, module := range everyModule {
@@ -537,6 +564,37 @@ func readProject(fsys fs.FS, vouched map[string][]string) (project, error) {
 		}
 	}
 	return p, nil
+}
+
+// callArguments splits the arguments of a call whose text follows its
+// opening parenthesis at the top-level commas, up to the matching closing
+// parenthesis; false when that parenthesis is missing. Strings are skipped
+// whole, so a parenthesis or comma inside one is text.
+func callArguments(text string) ([]string, bool) {
+	var arguments []string
+	depth, start := 0, 0
+	for i := 0; i < len(text); i++ {
+		switch text[i] {
+		case '"', '\'':
+			end := strings.IndexByte(text[i+1:], text[i])
+			if end < 0 {
+				return nil, false
+			}
+			i += end + 1
+		case '(', '[', '{':
+			depth++
+		case ')', ']', '}':
+			if depth == 0 {
+				return append(arguments, text[start:i]), true
+			}
+			depth--
+		case ',':
+			if depth == 0 {
+				arguments, start = append(arguments, text[start:i]), i+1
+			}
+		}
+	}
+	return nil, false
 }
 
 // joined reports whether the literal between before and after is joined to
