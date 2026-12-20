@@ -2,12 +2,12 @@
 set -eu
 
 # Runs the real `make go-lint` recipe, with this repository's .golangci.yml re-pinned to the fixture's
-# own base commit, over a fixture module (GSL-V0-002, GSL-V0-003, GSL-V0-005). Eight cases: a finding on
+# own base commit, over a fixture module (GSL-V0-002 to GSL-V0-005). Nine cases: a finding on
 # a base-commit line passes, and so does a finding in a changed test file; a finding on a changed line
 # fails naming it, as does a bare `//nolint:gosec` or a gosec `#nosec` annotation (case 8); an explained
 # `//nolint:gosec // reason` passes; a finding in a changed `_windows.go` file fails through the
 # GOOS=windows run the host run cannot see; and a finding in an untracked package under a dot-directory,
-# which `./...` skips, fails.
+# which `./...` skips, fails. A failing run does not stop later platforms reporting (case 9, GSL-V0-004).
 
 source_root=$(CDPATH='' cd -- "$(dirname "$0")/.." && pwd -P)
 test_root=$(mktemp -d "${TMPDIR:-/tmp}/corvint-go-lint-test.XXXXXX")
@@ -72,5 +72,9 @@ mkdir -p "$repo/.tool"
 read_file Dot | sed 's/^package pkg$/package tool/' > "$repo/.tool/new.go"
 expect_fail "7 dot-directory package" ".tool/new.go:6.*G304"
 
+# The host run already fails on the dot-directory finding; the windows run must still report its own.
+read_file Win > "$repo/pkg/new_windows.go"
+expect_fail "9 later platforms still report after an earlier failure" "pkg/new_windows.go:6.*G304"
+
 if [ "$failures" -ne 0 ]; then echo "go-lint test: $failures case(s) failed" >&2; exit 1; fi
-echo "go-lint test: 8 cases passed"
+echo "go-lint test: 9 cases passed"

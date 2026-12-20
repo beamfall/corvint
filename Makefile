@@ -559,11 +559,12 @@ go-lint-install: ## Build the pinned golangci-lint for the host into GO_LINT_BIN
 .PHONY: go-lint
 go-lint: go-lint-install ## Fail on a gosec finding in Go code changed since the .golangci.yml baseline, on every gated platform
 	@set -e; pkgs="./... $$(git ls-files --cached --others --exclude-standard -- '*.go' | grep -E '(^|/)\.' | grep -v '_test\.go$$' | sed -e 's|/[^/]*$$||' -e 's|^|./|' | sort -u)"; \
-		echo "go-lint: host"; $(GO_LINT_ENV) GOOS= GOARCH= $(GO_LINT_BIN_DIR)/golangci-lint run $$pkgs; \
+		rc=0; echo "go-lint: host"; $(GO_LINT_ENV) GOOS= GOARCH= $(GO_LINT_BIN_DIR)/golangci-lint run $$pkgs || rc=1; \
 		for p in $(GO_LINT_PLATFORMS); do \
 			goos=$${p%/*}; goarch=$${p#*/}; echo "go-lint: GOOS=$$goos GOARCH=$$goarch"; \
-			$(GO_LINT_ENV) GOOS=$$goos GOARCH=$$goarch CGO_ENABLED=0 $(GO_LINT_BIN_DIR)/golangci-lint run $$pkgs; \
-		done
+			$(GO_LINT_ENV) GOOS=$$goos GOARCH=$$goarch CGO_ENABLED=0 $(GO_LINT_BIN_DIR)/golangci-lint run $$pkgs || rc=1; \
+		done; \
+		exit $$rc
 
 # line-citations-check fails when a `path:line` citation in docs/specs or docs/agent-memory
 # names a missing file, a line past its end, or a blank/bracket-only line. Specs cite a working

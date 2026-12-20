@@ -100,7 +100,7 @@ the pinned golangci-lint module on a host whose module cache lacks it.
 | GSL-V0-001 | the `go-lint` recipe and `GOLANGCI_LINT_VERSION` in `Makefile` |
 | GSL-V0-002 | `script/go-lint_test.sh` cases 2, 6 and 7; `run.tests: false` and the `GO_LINT_PLATFORMS` loop; the 1,285-finding count above excludes tests |
 | GSL-V0-003 | `script/go-lint_test.sh` cases 1 and 3; 0 findings at adoption |
-| GSL-V0-004 | `max-issues-per-linter: 0` and `max-same-issues: 0` in `.golangci.yml` |
+| GSL-V0-004 | `max-issues-per-linter: 0` and `max-same-issues: 0` in `.golangci.yml`; `go-lint` runs every platform before failing, `script/go-lint_test.sh` case 9 |
 | GSL-V0-005 | `script/go-lint_test.sh` cases 4, 5 and 8; nolintlint settings in `.golangci.yml` |
 | GSL-V0-006 | `go-lint` in `GATE_STEPS` and its `scopes` entry in `tools/gate-ledger/main.go`; `tools/gate-ledger` and `tools/test-commands-check` tests |
 | GSL-V0-007 | `go-lint-test` in `GATE_STEPS`; dropping nolintlint, emptying `GO_LINT_PLATFORMS` or linting only `./...` fails cases 4, 6 and 7 |
