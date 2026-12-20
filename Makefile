@@ -174,7 +174,7 @@ endif
 
 .PHONY: go-version
 go-version:
-	test "$$(GOTOOLCHAIN=local go env GOVERSION)" = "go1.27.4"
+	test "$$(GOTOOLCHAIN=local go env GOVERSION)" = "go1.27.4" || test "$$(GOTOOLCHAIN=local go env GOVERSION)" = "go1.27.5" || { echo "go-version: want go1.27.4 or go1.27.5 (V1-5796 staged pin move)" >&2; exit 1; }
 
 .PHONY: go-test
 go-test:
