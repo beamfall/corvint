@@ -344,3 +344,58 @@ func TestGMSV0008LaterSharedArguments(t *testing.T) {
 		t.Fatalf("a later srcDirs argument was not a read: %+v", got)
 	}
 }
+
+// GMS-V0-008: the root build file can hand a path inside one module to
+// every module; a change there selects every module, not only the owner.
+func TestGMSV0008RootBuildSharedPath(t *testing.T) {
+	files := fixture()
+	files["build.gradle.kts"] = &fstest.MapFile{Data: []byte(`subprojects { sourceSets { test { resources.srcDir(rootProject.file("core/fixtures")) } } }`)}
+	files["core/fixtures/a.json"] = &fstest.MapFile{Data: []byte(`{}`)}
+	got := Select(files, config(), []string{"core/fixtures/a.json"}, nil)
+	for _, task := range []string{":app:testDebugUnitTest", ":core:testDebugUnitTest", ":feature-x:testDebugUnitTest"} {
+		if got.Full || !slices.Contains(got.Tasks, task) {
+			t.Fatalf("a root-shared path did not select %s: %+v", task, got)
+		}
+	}
+	// Another :core path still selects only :core and its dependents.
+	got = Select(files, config(), []string{"core/src/main/kotlin/Core.kt"}, nil)
+	if got.Full || slices.Contains(got.Tasks, ":feature-x:testDebugUnitTest") {
+		t.Fatalf("an unshared :core path selected :feature-x: %+v", got)
+	}
+}
+
+// GMS-V0-008: a relative read is found whatever carries it, Groovy calls
+// without parentheses and list assignments included.
+func TestGMSV0008UnparenthesizedReads(t *testing.T) {
+	for name, build := range map[string]string{
+		"groovy call":     `sourceSets { test { resources.srcDir "../shared/fixtures" } }`,
+		"groovy files":    `dependencies { testImplementation files '../shared/fixtures/lib.jar' }`,
+		"list assignment": `sourceSets { test { resources.srcDirs = ["src/test/resources", "../shared/fixtures"] } }`,
+		"kotlin plus":     `sourceSets { test { resources.srcDirs += listOf("../shared/fixtures") } }`,
+	} {
+		files := fixture()
+		delete(files, "feature-x/build.gradle.kts")
+		files["feature-x/build.gradle"] = &fstest.MapFile{Data: []byte(build)}
+		files["shared/fixtures/lib.jar"] = &fstest.MapFile{Data: []byte(`x`)}
+		got := Select(files, config(), []string{"shared/fixtures/lib.jar"}, nil)
+		if got.Full || !slices.Contains(got.Tasks, ":feature-x:testDebugUnitTest") {
+			t.Errorf("%s: the read was not modelled: %+v", name, got)
+		}
+	}
+}
+
+// GMS-V0-004: a relative literal joined to more text names another path
+// than the literal, so the selection is Full.
+func TestGMSV0004JoinedRelativePath(t *testing.T) {
+	for name, build := range map[string]string{
+		"plus after":  `sourceSets { test { resources.srcDir("../core" + "-fixtures") } }`,
+		"plus before": `sourceSets { test { resources.srcDir(base + "../core") } }`,
+		"method":      `sourceSets { test { resources.srcDir("../core".plus(suffix)) } }`,
+	} {
+		files := fixture()
+		files["feature-x/build.gradle.kts"] = &fstest.MapFile{Data: []byte(build)}
+		if got := Select(files, config(), []string{"feature-x/src/main/kotlin/X.kt"}, nil); !got.Full {
+			t.Errorf("%s: a joined path was modelled: %+v", name, got)
+		}
+	}
+}

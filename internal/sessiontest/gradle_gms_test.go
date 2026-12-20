@@ -8,6 +8,7 @@ import (
 
 	"github.com/Beamfall/corvint/internal/gradlemodules"
 	"github.com/Beamfall/corvint/internal/testrunner/contract"
+	"github.com/Beamfall/corvint/internal/testrunner/killswitch"
 )
 
 const gradleCommandsFixture = `{"profile": "corvint-test-commands/0",
@@ -181,5 +182,35 @@ func TestGMSV0011GradleTasksAloneAreNarrowed(t *testing.T) {
 	}
 	if m.Scope != ScopeNarrowed || !slices.Equal(unitNames(m), []string{GradleUnitPrefix + ":app:testDebugUnitTest"}) {
 		t.Fatalf("scope %s units %v", m.Scope, unitNames(m))
+	}
+}
+
+// GMS-V0-012: a Gradle language whose full command a kill switch forces
+// keeps that command; the module selection never shrinks it.
+func TestGMSV0012ForcedFullCommandIsKept(t *testing.T) {
+	declared := ParseCommands([]byte(`{"profile": "corvint-test-commands/0",
+  "gradle": {"argv": ["./gradlew"], "task": "testDebugUnitTest", "languages": ["kotlin", "typescript"]},
+  "languages": {"kotlin": ["make", "gate"], "typescript": ["make", "web"]}}`))
+	if declared.Invalid {
+		t.Fatal(declared.Unreadable)
+	}
+	selection := &gradlemodules.Selection{Modules: []string{":app"}, Tasks: []string{":app:testDebugUnitTest"}, Why: map[string]string{":app": "owns app/src/A.kt"}}
+	input := Input{Declared: declared, ShardCount: 1, GoSelection: "NOTHING", Selected: []string{"kotlin:app/src/A.kt"}, Gradle: selection,
+		Instances: []contract.Instance{{Runner: "jest", Root: ".", Config: "jest.config.js"}}}
+	m, err := Build(input)
+	if err != nil || !slices.Equal(unitNames(m), []string{GradleUnitPrefix + ":app:testDebugUnitTest"}) {
+		t.Fatalf("unswitched: %v %v", err, unitNames(m))
+	}
+	input.KillSwitch, err = killswitch.Parse("full:jest")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if m, err = Build(input); err != nil {
+		t.Fatal(err)
+	}
+	got := unitNames(m)
+	slices.Sort(got)
+	if !slices.Equal(got, []string{"declared:kotlin", "declared:typescript"}) {
+		t.Fatalf("switched: units %v", got)
 	}
 }

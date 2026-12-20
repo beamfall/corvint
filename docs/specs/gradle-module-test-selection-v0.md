@@ -72,6 +72,8 @@ All requirements are experimental under the owner's standing lane auto-accept (2
   - a computed `rootProject.file` path, unless `computedReads` names that module and that exact
     argument, the project vouching that it names nothing a test reads in the repository
   - an escaping `rootProject.file` path
+  - a relative literal with a `..` segment in a module build file that is computed (`$`), joined
+    to more text (`"../core" + "-fixtures"`, `base + "../core"`, `"../core".plus(x)`), or escaping
   - a settings or build file reached through a link outside the checkout
   - an unterminated string or block comment in a settings or build file; a comment marker inside a
     string, such as a URL's `//`, is text and MUST NOT hide the code after it
@@ -90,10 +92,12 @@ All requirements are experimental under the owner's standing lane auto-accept (2
   type-safe `projects.x` accessors. Each module MUST record why it was selected: the changed path,
   or the dependency.
 - `GMS-V0-008`: A module that reads a directory outside its own through a literal
-  `rootProject.file(...)`, `rootDir.resolve(...)` or relative `file`, `files`, `srcDir` or `srcDirs`
-  path (`"../…"`, in any argument position) MUST own changes
-  under that directory, beside the directory's own module. So MUST a module for each path its
-  `reads` entry declares.
+  `rootProject.file(...)` or `rootDir.resolve(...)` path, or through any string literal with a `..`
+  segment in its build file, whatever call or assignment carries it (`file("../x")`, Groovy's
+  `srcDir "../x"`, `srcDirs = ["a", "../x"]`), MUST own changes under that directory, beside the
+  directory's own module. So MUST a module for each path its `reads` entry declares. A literal in
+  the root build file that names a path inside a module (`subprojects { srcDir(rootProject.file(
+  "core/fixtures")) }`) MUST make every module own changes under that path.
 - `GMS-V0-009`: A changed path that no module owns, and that no ignore glob matches, MUST select
   Full.
 - `GMS-V0-010`: A selected module's tasks MUST be its `modules` override, or else `<module>:<task>`.
@@ -115,6 +119,8 @@ All requirements are experimental under the owner's standing lane auto-accept (2
     tasks
   - a declaration without a `gradle` member
   - a task list whose single invocation would exceed the argument limit (`contract.ArgvFits`)
+  - a Gradle language whose full command a kill switch (`CORVINT_SELECTION=full:<runner>`) or an
+    absent, stale or unreadable runner inventory forces
 - `GMS-V0-013`: Each test file the plan's language selectors chose for a Gradle language MUST
   select its owning module, so the module selection never drops it. A chosen test file that no
   module owns MUST select Full, and so MUST a chosen unit that names no test file to place.
@@ -161,13 +167,13 @@ Beamfall Android), never to a smaller set.
 | `GMS-V0-001` | `Select` over `fs.FS` in `internal/gradlemodules/gradlemodules.go` | `TestGMSV0006LeafChangeSelectsOnlyItself`, `TestGMSV0007CoreChangeSelectsDependents` (both read an in-memory `fstest.MapFS`) |
 | `GMS-V0-002` | `Config.Validate`; `gradleDeclaration` in `internal/sessiontest/declared.go` | `TestGMSV0002InvalidConfigIsFull`, `TestGMSV0002GradleDeclaration` |
 | `GMS-V0-003` | `MaxFileBytes`, `readFirst` | `TestGMSV0004UnmodelledSettingsFailClosed` (oversized case) |
-| `GMS-V0-004` | `readProject`; `os.OpenRoot` in `cmd/corvint/test.go` | `TestGMSV0004UnmodelledSettingsFailClosed`, `TestGMSV0004InlineIncludes`, `TestGMSV0004SymlinkOutsideCheckout`, `TestGMSV0004VouchedComputedRead`, `TestGMSV0004CommentsInStrings` |
+| `GMS-V0-004` | `readProject`; `os.OpenRoot` in `cmd/corvint/test.go` | `TestGMSV0004UnmodelledSettingsFailClosed`, `TestGMSV0004InlineIncludes`, `TestGMSV0004SymlinkOutsideCheckout`, `TestGMSV0004VouchedComputedRead`, `TestGMSV0004CommentsInStrings`, `TestGMSV0004JoinedRelativePath` |
 | `GMS-V0-005` | `rootConfig`, `configDirs` | `TestGMSV0005BuildConfigurationIsFull` |
 | `GMS-V0-006` | `Select` ownership | `TestGMSV0006LeafChangeSelectsOnlyItself` |
 | `GMS-V0-007` | `Select` reverse-dependency walk | `TestGMSV0007CoreChangeSelectsDependents` |
-| `GMS-V0-008` | shared directories in `readProject`; `Config.Reads` | `TestGMSV0008SharedSourceDirectory`, `TestGMSV0008DeclaredReads`, `TestGMSV0008LaterSharedArguments` |
+| `GMS-V0-008` | shared directories in `readProject`; `Config.Reads` | `TestGMSV0008SharedSourceDirectory`, `TestGMSV0008DeclaredReads`, `TestGMSV0008LaterSharedArguments`, `TestGMSV0008RootBuildSharedPath`, `TestGMSV0008UnparenthesizedReads` |
 | `GMS-V0-009` | `Select` unowned paths | `TestGMSV0009UnownedPathsFailClosed` |
 | `GMS-V0-010` | task assembly in `Select` | `TestGMSV0010TestlessModulesAndAlways` |
 | `GMS-V0-011` | `placeGradle` in `internal/sessiontest/plan.go`; the `declared:gradle:` case in `Invocations`; `testFillPlan` in `cmd/corvint/test.go` | `TestGMSV0011NarrowedPlanRunsModuleTasks`, `TestGMSV0011EmptySelectionAndOtherLanguages`, `TestGMSV0011GradleTasksAloneAreNarrowed` |
-| `GMS-V0-012` | `placeGradle` guards | `TestGMSV0012FullKeepsDeclaredSuite` |
+| `GMS-V0-012` | `placeGradle` guards | `TestGMSV0012FullKeepsDeclaredSuite`, `TestGMSV0012ForcedFullCommandIsKept` |
 | `GMS-V0-013` | `observed` in `Select`; `gradleObserved` in `cmd/corvint/test.go` | `TestGMSV0013ObservedTestsKeepTheirModule` |

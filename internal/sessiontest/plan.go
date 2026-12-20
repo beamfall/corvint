@@ -425,6 +425,9 @@ func Build(input Input) (Manifest, error) {
 		input.GoSlices = nil
 	}
 	var killed []string
+	// forced holds the languages whose full command a kill switch or an
+	// unusable inventory requires; the Gradle selection never replaces one.
+	forced := map[string]bool{}
 	for _, instance := range input.Instances {
 		if instance.Runner == testid.Go {
 			// RNC-V1-008: the root universe is one Go instance; each nested
@@ -443,6 +446,7 @@ func Build(input Input) (Manifest, error) {
 		}
 		if _, declared := input.Declared.Command(runnerLanguages[instance.Runner]); declared {
 			languages[runnerLanguages[instance.Runner]] = true
+			forced[runnerLanguages[instance.Runner]] = true
 		} else if !slices.Contains(killed, instance.Key()) {
 			killed = append(killed, instance.Key())
 		}
@@ -462,6 +466,7 @@ func Build(input Input) (Manifest, error) {
 			if command, declared := input.Declared.Command(language); declared {
 				if len(command.Argv) != 0 {
 					languages[language] = true
+					forced[language] = true
 				}
 				continue
 			}
@@ -518,7 +523,7 @@ func Build(input Input) (Manifest, error) {
 	}
 	if manifest.Scope != ScopeFull {
 		units := len(manifest.Units)
-		manifest.placeGradle(input, languages)
+		manifest.placeGradle(input, languages, forced)
 		// A module-owned change no language selector claims (a resource)
 		// can still select Gradle tasks: the plan is then not empty.
 		if manifest.Scope == ScopeNothing && (len(manifest.Units) != units || len(languages) != 0) {
@@ -764,7 +769,7 @@ const GradleUnitPrefix = "declared:gradle:"
 // selection, the ci profile, or a declaration without a gradle member keeps
 // the declared full commands; so does every language the gradle member does
 // not name.
-func (m *Manifest) placeGradle(input Input, languages map[string]bool) {
+func (m *Manifest) placeGradle(input Input, languages, forced map[string]bool) {
 	config, selection := input.Declared.Gradle, input.Gradle
 	if config == nil || selection == nil {
 		return
@@ -779,11 +784,14 @@ func (m *Manifest) placeGradle(input Input, languages map[string]bool) {
 		}
 		return
 	}
-	// A Full selection, or tasks that would not fit the argument limit as
-	// one invocation, keep the declared full commands. They run even when no
-	// Gradle language was planned: a path the selection cannot model (a
-	// script the build runs, say) still reaches Gradle tests (GMS-V0-012).
-	if selection.Full || !contract.ArgvFits(append(append([]string{}, config.Argv...), selection.Tasks...)) {
+	// A Full selection, tasks that would not fit the argument limit as one
+	// invocation, or a Gradle language whose full command a kill switch or
+	// an unusable inventory forces, keep the declared full commands. They run
+	// even when no Gradle language was planned: a path the selection cannot
+	// model (a script the build runs, say) still reaches Gradle tests
+	// (GMS-V0-012).
+	forcedGradle := slices.ContainsFunc(config.Languages, func(language string) bool { return forced[language] })
+	if selection.Full || forcedGradle || !contract.ArgvFits(append(append([]string{}, config.Argv...), selection.Tasks...)) {
 		for _, language := range config.Languages {
 			languages[language] = true
 		}

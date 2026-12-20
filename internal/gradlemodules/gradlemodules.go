@@ -295,8 +295,8 @@ var (
 	accessor       = regexp.MustCompile(`\bprojects((?:\.[A-Za-z_][A-Za-z0-9_]*)+)`)
 	rootFile       = regexp.MustCompile(`\b(?:rootProject\.file|rootDir\.resolve|rootProject\.layout\.projectDirectory\.(?:dir|file))\s*\(([^)]*)\)?`)
 	rootLiteral    = regexp.MustCompile(`^\s*["']([^"'$]+)["']\s*$`)
-	fileCall       = regexp.MustCompile(`\b(?:file|files|srcDir|srcDirs)\s*\(([^)]*)`)
-	quotedArgument = regexp.MustCompile(`"([^"]*)"|'([^']*)'`)
+	stringLiteral  = regexp.MustCompile(`"([^"]*)"|'([^']*)'`)
+	parentSegment  = regexp.MustCompile(`(?:^|/)\.\.(?:/|$)`)
 	appliedScript  = regexp.MustCompile(`\bapply\s*\(?\s*from\b`)
 	dynamicProject = regexp.MustCompile(`\b(?:subprojects|allprojects)\s*\{`)
 )
@@ -431,6 +431,26 @@ func readProject(fsys fs.FS, vouched map[string][]string) (project, error) {
 	if projectCall.MatchString(root) || accessor.MatchString(root) {
 		return project{}, fmt.Errorf("%s references a project, which is not modelled", rootName)
 	}
+	// The root build file can hand a path inside one module to every module,
+	// as subprojects { srcDir(rootProject.file("core/fixtures")) } does: a
+	// literal there naming a path in a module is read by every module
+	// (GMS-V0-008). A path outside the modules already selects Full.
+	everyModule := slices.Sorted(maps.Keys(p.dirs))
+	for _, match := range stringLiteral.FindAllStringSubmatch(root, -1) {
+		read := match[1] + match[2]
+		clean, ok := relativeDir(".", read)
+		if !ok || strings.Contains(read, "$") {
+			continue
+		}
+		for _, module := range everyModule {
+			if within(clean, p.dirs[module]) {
+				for _, reader := range everyModule {
+					p.addShared(clean, reader)
+				}
+				break
+			}
+		}
+	}
 	for _, module := range slices.Sorted(maps.Keys(p.dirs)) {
 		dir := p.dirs[module]
 		name, body, err := readFirst(fsys, dir+"/build.gradle.kts", dir+"/build.gradle")
@@ -491,34 +511,39 @@ func readProject(fsys fs.FS, vouched map[string][]string) (project, error) {
 				p.addShared(clean, module)
 			}
 		}
-		for _, call := range fileCall.FindAllStringSubmatchIndex(build, -1) {
-			if rootReceiver(build[:call[0]]) {
-				continue // rootFile above models a root-relative read.
+		// Any literal with a ".." segment is read as a path relative to the
+		// module, whatever call or assignment carries it: file("../x"),
+		// Groovy's srcDir "../x" and srcDirs = ["a", "../x"] alike (GMS-V0-008).
+		for _, loc := range stringLiteral.FindAllStringSubmatchIndex(build, -1) {
+			read := build[loc[0]+1 : loc[1]-1]
+			if !parentSegment.MatchString(read) {
+				continue
 			}
-			// Every quoted argument, not just the first: srcDirs("a", "../b").
-			for _, argument := range quotedArgument.FindAllStringSubmatch(build[call[2]:call[3]], -1) {
-				read := argument[1] + argument[2]
-				if !strings.Contains(read, "..") {
-					continue
-				}
-				if strings.Contains(read, "$") {
-					return project{}, fmt.Errorf("%s reads a computed relative path", name)
-				}
-				if clean, ok := relativeDir(dir, read); ok && !within(clean, dir) {
-					p.addShared(clean, module)
-				} else if !ok {
-					return project{}, fmt.Errorf("%s reads %s, outside the repository", name, read)
-				}
+			if strings.Contains(read, "$") {
+				return project{}, fmt.Errorf("%s reads a computed relative path", name)
+			}
+			// "../core" + "-fixtures" reads core-fixtures, not core: a joined
+			// literal is not the path read (GMS-V0-004).
+			if joined(build[:loc[0]], build[loc[1]:]) {
+				return project{}, fmt.Errorf("%s joins %q into a longer path, which is not modelled", name, read)
+			}
+			clean, ok := relativeDir(dir, read)
+			if !ok {
+				return project{}, fmt.Errorf("%s reads %s, outside the repository", name, read)
+			}
+			if !within(clean, dir) {
+				p.addShared(clean, module)
 			}
 		}
 	}
 	return p, nil
 }
 
-// rootReceiver reports whether the call that follows before is made on the
-// root project, as in rootProject.file("x"), whose path is root-relative.
-func rootReceiver(before string) bool {
-	return strings.HasSuffix(before, "rootProject.") || strings.HasSuffix(before, "rootDir.")
+// joined reports whether the literal between before and after is joined to
+// more text, by + or by a method called on it, rather than used whole.
+func joined(before, after string) bool {
+	before, after = strings.TrimRight(before, " \t\r\n"), strings.TrimLeft(after, " \t\r\n")
+	return strings.HasSuffix(before, "+") || strings.HasPrefix(after, "+") || strings.HasPrefix(after, ".")
 }
 
 func (p *project) addDependent(target, module string) {

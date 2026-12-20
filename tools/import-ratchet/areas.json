@@ -139,6 +139,7 @@
         "internal/flowreports",
         "internal/gateselect",
         "internal/gotestrun",
+        "internal/gradlemodules",
         "internal/jobinputs",
         "internal/jslinecov",
         "internal/jstestprovider",
