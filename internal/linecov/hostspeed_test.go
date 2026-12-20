@@ -71,10 +71,14 @@ func planProbeP95(runs int) (time.Duration, error) {
 // budget never exceeds it, and one above it exceeds it only when it is more
 // than budget/referencePlanProbeP95 calibration probes, so on the reference
 // host (probe = reference) the budget is absolute and only a slower host earns
-// room, in proportion to how much slower its probe ran.
+// room, in proportion to how much slower its probe ran. That room is capped at
+// contendedPlanBudgetFactor: a probe slower than that many references (a load
+// or GC spike during the probe, or a far slower machine) is clamped, so no host
+// excuses a p95 beyond contendedPlanBudgetFactor times the budget.
 func planBudgetExceeded(p95, probe, budget time.Duration) (exceeded bool, ratio, bound float64) {
 	bound = float64(budget) / float64(referencePlanProbeP95)
-	ratio = float64(p95) / float64(max(probe, time.Nanosecond))
+	probe = min(max(probe, time.Nanosecond), contendedPlanBudgetFactor*referencePlanProbeP95)
+	ratio = float64(p95) / float64(probe)
 	return p95 > budget && ratio > bound, ratio, bound
 }
 
@@ -94,6 +98,9 @@ func TestPlanBudgetExceededIsCalibrated(t *testing.T) {
 		{"over budget in proportion on a slower host", 121 * time.Millisecond, referencePlanProbeP95 * 13 / 10, false},
 		{"a doubled plan on the nightly runner", 160 * time.Millisecond, referencePlanProbeP95 * 13 / 10, true},
 		{"over budget beyond proportion on a slower host", 200 * time.Millisecond, referencePlanProbeP95 * 13 / 10, true},
+		{"a far slower probe is capped at the contention factor", 200 * time.Millisecond, referencePlanProbeP95 * 5, false},
+		{"beyond the contention factor on any probe", 201 * time.Millisecond, referencePlanProbeP95 * 5, true},
+		{"a zero probe does not divide by zero", 101 * time.Millisecond, 0, true},
 	} {
 		if got, ratio, bound := planBudgetExceeded(c.p95, c.probe, budget); got != c.want {
 			t.Errorf("%s: exceeded %v (%.2f probes, bound %.2f), want %v", c.name, got, ratio, bound, c.want)
@@ -118,13 +125,17 @@ func TestPlanCalibrationProbeIsMeasurable(t *testing.T) {
 // when the p95 is over budget only because this host is slower than the
 // reference host: the calibration probe, timed before and after the plan runs,
 // says the plan stayed within budget/referencePlanProbeP95 probes. An explicit
-// LINECOV_PLAN_P95_BUDGET is a host-specific budget and is never calibrated.
+// LINECOV_PLAN_P95_BUDGET is a host-specific budget and is never calibrated,
+// and neither is a -race build: its budget is already scaled by raceScale and
+// the race detector slows the probe too, so calibrating would count the race
+// slowdown twice. The faster of the two probes is used, so one noisy probe
+// window cannot loosen the verdict.
 func judgeCalibratedPlanBudget(t *testing.T, label string, p95, budget time.Duration, override bool, probeBefore, probeAfter time.Duration) {
 	t.Helper()
-	if p95 <= budget || override {
+	if p95 <= budget || override || raceScale > 1 {
 		return
 	}
-	probe := (probeBefore + probeAfter) / 2
+	probe := min(probeBefore, probeAfter)
 	exceeded, ratio, bound := planBudgetExceeded(p95, probe, budget)
 	if !exceeded {
 		t.Skipf("%s NOT_JUDGED: CPU p95 %s exceeds %s, but the calibration probe p95 was %s and %s (reference %s), so the plan is %.2f probes, within the %.2f bound: this host is slower than the reference host",

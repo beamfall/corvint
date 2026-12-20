@@ -34,13 +34,24 @@ after the plan runs. They judge an over-budget p95 in probe units, the V1-1343
 pattern. On the Apple M2 Max reference class at load about 470, the probe p95
 was 20 to 30 ms (reference 25 ms). Open plus plan was 78 to 82 ms (3.2
 probes), so 100 ms is 4 probes. A doubled plan on a runner 1.3 times slower
-still fails, and an explicit `LINECOV_PLAN_P95_BUDGET` is never calibrated.
+still fails. The faster probe is used and capped at the contention factor of
+2, so no host excuses more than twice the budget. Neither an explicit
+`LINECOV_PLAN_P95_BUDGET` nor a `-race` build is calibrated, since the race
+budget is already scaled and the race detector slows the probe as well.
+
+**Notice in success-path tests.** At load about 510, the same build cost
+put the advisory notice on the stderr of successful `impact` calls in seven
+`cmd/corvint` tests that compare stderr, such as
+`TestImpactRequireCleanCLI` and `TestImpactProviderV1CrossRepository`.
+Their fixture repositories built in 1.0 to 2.5 s. A package `TestMain`
+now raises the notice floor out of reach, and the one test of the notice sets
+its own floor. A snapshot hit never writes the notice, even at a zero floor.
 
 **Weekly flake (#225).** The only flake was
 `gorunner.TestRunCollectsRealUnitCoverage`, in run 48579242619 on PR #260 at
 d7b05d165. That head predates 07cb34034 (V1-5262), which raised the nested
-coverage timeout from 30 s to 2 min. It is already fixed on main. See the PR
-for the repeated-run count.
+coverage timeout from 30 s to 2 min. It is already fixed on main. The test passed 10 of 10 runs
+(`-count=10`) on this branch.
 
 The `full-gate` ubuntu log of run 50486389168 has expired (BlobNotFound), so
 that failure's cause is `NOT_OBSERVED`.

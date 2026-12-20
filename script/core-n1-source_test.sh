@@ -102,6 +102,10 @@ run 0 GH_LIST="v0.9.0${nl}v0.9.1" GH_VIEW='v0.9.1 false'
 test "$(cat "$scratch/out")" = v0.9.1
 run 0 GH_LIST=v0.9.0 GH_VIEW='v0.9.0 false'
 test "$(cat "$scratch/out")" = v0.9.0
+# A last pin line without a trailing newline is still read.
+printf 'v0.9.0%s%s' "$tab" "$other_oid" >"$pins"
+run 0 GH_LIST=v0.9.0 GH_VIEW='v0.9.0 false'
+test "$(cat "$scratch/out")" = v0.9.0
 # A pin whose OID is not the direct tag OID (here the annotated tag's commit) refuses.
 printf 'v0.9.1%s%s\n' "$tab" "$later" >"$pins"
 refused GH_LIST=v0.9.1 GH_VIEW='v0.9.1 false'

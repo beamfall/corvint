@@ -234,8 +234,10 @@ line selection: it never dedupes repeated steps and never tells the map which te
   speed, so the 100 ms budget is absolute at or above the reference host's speed only: a calibration
   probe's process-CPU p95, timed before and after the plan runs, withholds the verdict as
   `NOT_JUDGED` when an over-budget p95 is still within budget/reference probes (`referencePlanProbeP95`,
-  the V1-1343 pattern); a plan beyond that many probes fails on any host, and an explicit
-  LINECOV_PLAN_P95_BUDGET is never calibrated.
+  the V1-1343 pattern). The faster of the two probes is used and is capped at
+  `contendedPlanBudgetFactor` references, so no host excuses a p95 beyond that factor times the
+  budget; a plan beyond the calibrated bound fails on any host, and neither an explicit
+  LINECOV_PLAN_P95_BUDGET nor a `-race` build (already scaled by `raceScale`) is calibrated.
 
 
 ## Traceability

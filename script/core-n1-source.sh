@@ -41,7 +41,7 @@ tab=$(printf '\t')
 # pinned TAG: print TAG's pinned direct tag OID, or nothing when the pin file does not name it.
 pinned() {
   [ -f "$pins" ] || return 0
-  while IFS=$tab read -r pin_tag pin_oid pin_rest; do
+  while IFS=$tab read -r pin_tag pin_oid pin_rest || [ -n "$pin_tag" ]; do
     case $pin_tag in '' | '#'*) continue ;; esac
     if [ "$pin_tag" = "$1" ]; then printf '%s\n' "$pin_oid"; return 0; fi
   done <"$pins"
@@ -54,7 +54,7 @@ case $code in
 esac
 # The pin file is checked whole before any line is trusted: TAG<TAB>OID, nothing else.
 if [ -f "$pins" ]; then
-  while IFS=$tab read -r pin_tag pin_oid pin_rest; do
+  while IFS=$tab read -r pin_tag pin_oid pin_rest || [ -n "$pin_tag" ]; do
     case $pin_tag in '' | '#'*) continue ;; esac
     [ -z "$pin_rest" ] && printf '%s\n' "$pin_oid" | grep -Eqx '[0-9a-f]{40}' ||
       refuse "$pins: the line for $pin_tag is not TAG<TAB>DIRECT_TAG_OID"
@@ -84,7 +84,7 @@ if [ -n "$preserved" ]; then
   # The last pinned line that is a published, unreachable release; its pinned OID must still be
   # the direct tag OID, which the explicit selection proves.
   chosen='' chosen_oid=''
-  while IFS=$tab read -r pin_tag pin_oid pin_rest; do
+  while IFS=$tab read -r pin_tag pin_oid pin_rest || [ -n "$pin_tag" ]; do
     case $pin_tag in '' | '#'*) continue ;; esac
     case $preserved in *" $pin_tag "*) chosen=$pin_tag chosen_oid=$pin_oid ;; esac
   done <"$pins"
