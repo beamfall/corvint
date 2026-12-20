@@ -304,6 +304,9 @@ var (
 	stringLiteral  = regexp.MustCompile(`"([^"]*)"|'([^']*)'`)
 	parentSegment  = regexp.MustCompile(`(?:^|/)\.\.(?:/|$)`)
 	pathCall       = regexp.MustCompile(`\b(?:file|files|srcDir|srcDirs|dir|rootDir\.resolve)\s*\(`)
+	settingsCall   = regexp.MustCompile(`\b(?:uri|file|includeBuild)\s*\(`)
+	bareSettings   = regexp.MustCompile(`\b(?:uri|file|includeBuild)\s+(["'$A-Za-z_][^\n;,)}]*)`)
+	solePathCall   = regexp.MustCompile(`^(?:[A-Za-z_][\w.]*\.)?(?:file|files|srcDir|srcDirs|dir|resolve)\s*\(\s*(?:"[^"$]*"|'[^'$]*')\s*\)$`)
 	soleLiteral    = regexp.MustCompile(`^\s*(?:"[^"$]*"|'[^'$]*')\s*$`)
 	appliedScript  = regexp.MustCompile(`\bapply\s*\(?\s*from\b`)
 	dynamicProject = regexp.MustCompile(`\b(?:subprojects|allprojects)\s*\{`)
@@ -417,6 +420,28 @@ func readProject(fsys fs.FS, vouched map[string][]string) (project, error) {
 			}
 		}
 	}
+	// A settings path the reader cannot follow could make any directory an
+	// included build or a module's home, so each one must be one literal,
+	// with or without Groovy's parentheses (GMS-V0-004).
+	for _, call := range settingsCall.FindAllStringIndex(text, -1) {
+		arguments, ok := callArguments(text[call[1]:])
+		if !ok {
+			return project{}, fmt.Errorf("settings has an unbalanced call, which is not modelled")
+		}
+		for _, argument := range arguments {
+			if !soleLiteral.MatchString(argument) {
+				return project{}, fmt.Errorf("settings reads a computed path %q, which is not modelled", strings.TrimSpace(argument))
+			}
+		}
+	}
+	for _, argument := range outsideStrings(text, bareSettings) {
+		if !soleLiteral.MatchString(argument) {
+			return project{}, fmt.Errorf("settings reads a computed path %q, which is not modelled", strings.TrimSpace(argument))
+		}
+		if clean, ok := relativeDir(".", strings.Trim(strings.TrimSpace(argument), `"'`)); ok {
+			p.fullPrefixes = append(p.fullPrefixes, clean)
+		}
+	}
 	for _, match := range settingsPath.FindAllStringSubmatch(text, -1) {
 		if clean, ok := relativeDir(".", match[1]); ok {
 			p.fullPrefixes = append(p.fullPrefixes, clean)
@@ -456,8 +481,9 @@ func readProject(fsys fs.FS, vouched map[string][]string) (project, error) {
 			return project{}, fmt.Errorf("%s has an unbalanced call, which is not modelled", rootName)
 		}
 		for _, argument := range arguments {
-			// A nested path call is checked at its own match.
-			if !soleLiteral.MatchString(argument) && !pathCall.MatchString(strings.TrimSpace(argument)) {
+			// A nested path call that is the whole argument is checked at
+			// its own match; anything chained onto it is not followed.
+			if !soleLiteral.MatchString(argument) && !solePathCall.MatchString(strings.TrimSpace(argument)) {
 				return project{}, fmt.Errorf("%s reads a computed path %q, which is not modelled", rootName, strings.TrimSpace(argument))
 			}
 		}

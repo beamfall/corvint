@@ -411,6 +411,7 @@ func TestGMSV0004ComputedRootBuildPath(t *testing.T) {
 		"groovy joined":   `subprojects { sourceSets { test { resources.srcDir "core" + "/fixtures" } } }`,
 		"groovy template": `subprojects { sourceSets { test { resources.srcDir "$rootDir/core/fixtures" } } }`,
 		"groovy variable": `subprojects { sourceSets { test { resources.srcDirs fixtureDirs } } }`,
+		"chained resolve": `subprojects { sourceSets { test { resources.srcDir(rootProject.file("core").resolve("../fixtures")) } } }`,
 	} {
 		files := fixture()
 		files["build.gradle.kts"] = &fstest.MapFile{Data: []byte(build)}
@@ -423,6 +424,28 @@ func TestGMSV0004ComputedRootBuildPath(t *testing.T) {
 	files["build.gradle.kts"] = &fstest.MapFile{Data: []byte(`tasks.register("x") { doLast { logger.warn("No copy: ${reason}") } }`)}
 	if got := Select(files, config(), []string{"feature-x/src/main/kotlin/X.kt"}, nil); got.Full {
 		t.Fatalf("a log message made the selection Full: %+v", got)
+	}
+}
+
+// GMS-V0-004: a settings path the reader cannot follow, with or without
+// Groovy's parentheses, selects Full; a literal included build is still read.
+func TestGMSV0004ComputedSettingsPath(t *testing.T) {
+	for name, line := range map[string]string{
+		"computed includeBuild": "includeBuild(pluginsDir)",
+		"bare computed":         "includeBuild pluginsDir",
+		"bare template":         `includeBuild "$rootDir/core/plugins"`,
+		"joined literal":        `includeBuild("core" + "/plugins")`,
+	} {
+		files := fixture()
+		files["settings.gradle.kts"] = &fstest.MapFile{Data: append(append([]byte{}, files["settings.gradle.kts"].Data...), []byte("\n"+line+"\n")...)}
+		if got := Select(files, config(), []string{"feature-x/src/main/kotlin/X.kt"}, nil); !got.Full {
+			t.Errorf("%s: a computed settings path was modelled: %+v", name, got)
+		}
+	}
+	files := fixture()
+	files["settings.gradle.kts"] = &fstest.MapFile{Data: append(append([]byte{}, files["settings.gradle.kts"].Data...), []byte("\nincludeBuild 'core/plugins'\n")...)}
+	if got := Select(files, config(), []string{"core/plugins/src/main/kotlin/P.kt"}, nil); !got.Full {
+		t.Fatalf("a change in a bare included build was not Full: %+v", got)
 	}
 }
 
