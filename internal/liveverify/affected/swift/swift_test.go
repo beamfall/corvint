@@ -50,7 +50,7 @@ import Testing
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := graph.Frontier(); !equal(got, []string{FrontierExclusionContract}) {
+	if got := graph.Frontier(); len(got) != 0 { // SATS-V0-762: no permanent exclusion frontier
 		t.Fatalf("frontier=%v", got)
 	}
 	const testID = "swift:spm:./CoreTests"
@@ -66,7 +66,7 @@ import Testing
 		t.Fatalf("imports=%v", unit.Imports)
 	}
 	plan := affected.Select(graph, []string{"Sources/Core/Core.swift"})
-	if plan.Scope != affected.ScopeUnknown || !equal(plan.SelectedTests(), wantTests) {
+	if plan.Scope != affected.ScopeBounded || !equal(plan.SelectedTests(), wantTests) { // SATS-V0-762
 		t.Fatalf("plan=%+v", plan)
 	}
 }
@@ -91,7 +91,7 @@ let package = Package(name: "Fixture", targets: [
 	if !equal(units["swift:spm:Nested/Library"].Sources, []string{"Nested/Code/Live.swift"}) {
 		t.Fatalf("library=%+v", units["swift:spm:Nested/Library"])
 	}
-	if !contains(result.Frontier, FrontierUnmappedSource) {
+	if !contains(observedFrontier(result), FrontierUnmappedSource) {
 		t.Fatalf("excluded owned source must be explicit unknown: %v", result.Frontier)
 	}
 }
@@ -156,7 +156,7 @@ final class DynamicTests: XCTestCase {
 		t.Fatal(err)
 	}
 	for _, want := range []string{FrontierManifestUnresolved, FrontierUnmappedSource} {
-		if !contains(result.Frontier, want) {
+		if !contains(observedFrontier(result), want) {
 			t.Fatalf("frontier=%v missing %s", result.Frontier, want)
 		}
 	}
@@ -169,7 +169,7 @@ let package = Package(name: "Fixture", targets: [.testTarget(name: "CoreTests")]
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !contains(result.Frontier, FrontierDynamicTestDiscovery) {
+	if !contains(observedFrontier(result), FrontierDynamicTestDiscovery) {
 		t.Fatalf("frontier=%v", result.Frontier)
 	}
 
@@ -181,7 +181,7 @@ import Testing
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !contains(result.Frontier, FrontierDynamicTestDiscovery) {
+	if !contains(observedFrontier(result), FrontierDynamicTestDiscovery) {
 		t.Fatalf("parameterized frontier=%v", result.Frontier)
 	}
 
@@ -193,7 +193,7 @@ import Testing
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !contains(result.Frontier, FrontierDynamicTestDiscovery) {
+	if !contains(observedFrontier(result), FrontierDynamicTestDiscovery) {
 		t.Fatalf("qualified parameterized frontier=%v", result.Frontier)
 	}
 
@@ -205,7 +205,7 @@ import Testing
 	if err != nil {
 		t.Fatal(err)
 	}
-	if contains(result.Frontier, FrontierDynamicTestDiscovery) {
+	if contains(observedFrontier(result), FrontierDynamicTestDiscovery) {
 		t.Fatalf("literal parameter inventory raised dynamic frontier: %v", result.Frontier)
 	}
 
@@ -217,7 +217,7 @@ import Testing
 	if err != nil {
 		t.Fatal(err)
 	}
-	if contains(result.Frontier, FrontierDynamicTestDiscovery) {
+	if contains(observedFrontier(result), FrontierDynamicTestDiscovery) {
 		t.Fatalf("multiple literal inventories raised dynamic frontier: %v", result.Frontier)
 	}
 }
@@ -234,7 +234,7 @@ func TestXcodeUnitAndUITestTargetsStaySeparatelyAddressable(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := graph.Frontier(); !equal(got, []string{FrontierExclusionContract}) {
+	if got := graph.Frontier(); len(got) != 0 { // SATS-V0-762: no permanent exclusion frontier
 		t.Fatalf("frontier=%v", got)
 	}
 	wantIDs := []string{
@@ -263,7 +263,7 @@ func TestXcodeTestWithoutSharedSchemeIsUnknown(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !contains(result.Frontier, FrontierXcodeSchemeUnresolved) {
+	if !contains(observedFrontier(result), FrontierXcodeSchemeUnresolved) {
 		t.Fatalf("frontier=%v", result.Frontier)
 	}
 }
@@ -279,7 +279,7 @@ func TestXcodeDoesNotGuessAUniqueBasenameOutsideItsGroup(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !contains(result.Frontier, FrontierXcodeProjectUnresolved) {
+	if !contains(observedFrontier(result), FrontierXcodeProjectUnresolved) {
 		t.Fatalf("frontier=%v", result.Frontier)
 	}
 	for _, unit := range result.Units {
@@ -300,7 +300,7 @@ func TestXcodeRejectsAGroupDetachedFromTheProjectMainGroup(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !contains(result.Frontier, FrontierXcodeProjectUnresolved) {
+	if !contains(observedFrontier(result), FrontierXcodeProjectUnresolved) {
 		t.Fatalf("frontier=%v", result.Frontier)
 	}
 	for _, unit := range result.Units {
@@ -321,7 +321,7 @@ func TestXCUITestRequiresAnApplicationHostDependency(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !contains(result.Frontier, FrontierXcodeUIHostUnresolved) {
+	if !contains(observedFrontier(result), FrontierXcodeUIHostUnresolved) {
 		t.Fatalf("frontier=%v", result.Frontier)
 	}
 }
@@ -338,6 +338,8 @@ func TestXcodeTestShellPhaseMakesGeneratedDiscoveryUnknown(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// SATS-V0-764: a run-script phase has unmodelled inputs, so it stays
+	// plugin-wide rather than bearing only when the test target is reached.
 	if !contains(result.Frontier, FrontierDynamicTestDiscovery) {
 		t.Fatalf("frontier=%v", result.Frontier)
 	}
@@ -356,6 +358,8 @@ func TestXcodeTestDependencyShellPhaseMakesGeneratedDiscoveryUnknown(t *testing.
 	if err != nil {
 		t.Fatal(err)
 	}
+	// SATS-V0-764: a run-script phase has unmodelled inputs, so it stays
+	// plugin-wide rather than bearing only when the test target is reached.
 	if !contains(result.Frontier, FrontierDynamicTestDiscovery) {
 		t.Fatalf("frontier=%v", result.Frontier)
 	}
@@ -375,7 +379,7 @@ let package = Package(name: "Fixture", targets: [.target(name: "Core")])
 		t.Fatal(err)
 	}
 	for _, want := range []string{FrontierMaestroExternal, FrontierAppiumExternal} {
-		if !contains(result.Frontier, want) {
+		if !contains(observedFrontier(result), want) {
 			t.Fatalf("frontier=%v missing %s", result.Frontier, want)
 		}
 	}
@@ -396,11 +400,23 @@ let package = Package(name: "Fixture", targets: [.target(name: "Core", path: "Ap
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !contains(result.Frontier, FrontierOverlappingMembership) {
+	if !contains(observedFrontier(result), FrontierOverlappingMembership) {
 		t.Fatalf("frontier=%v", result.Frontier)
 	}
-	if _, err := affected.Build(context.Background(), root, New()); err != nil {
+	graph, err := affected.Build(context.Background(), root, New())
+	if err != nil {
 		t.Fatalf("overlap must widen, not fail graph admission: %v", err)
+	}
+	// SATS-V0-764: a change to the shared file reaches the keeper unit, so
+	// its overlapping-membership entry bears and the plan stays UNKNOWN.
+	bears := false
+	for _, unknown := range affected.Select(graph, []string{"App/Core.swift"}).Unknown {
+		if unknown.Reason == affected.UnknownLanguageFrontier && unknown.Detail == FrontierOverlappingMembership {
+			bears = true
+		}
+	}
+	if !bears {
+		t.Fatal("a change to the shared file must bear the overlapping-membership entry")
 	}
 }
 
@@ -548,3 +564,18 @@ AAAAAAAAAAAAAAAAAAAAAAAA = { DevelopmentTeam = ""; };
 };
 };
 }`
+
+// observedFrontier is every entry the result raises: plugin-wide and on its
+// units (SATS-V0-764 scopes most entries to their site target).
+func observedFrontier(result affected.Result) []string {
+	seen := map[string]bool{}
+	for _, entry := range result.Frontier {
+		seen[entry] = true
+	}
+	for _, unit := range result.Units {
+		for _, entry := range unit.Frontier {
+			seen[entry] = true
+		}
+	}
+	return sortedKeys(seen)
+}

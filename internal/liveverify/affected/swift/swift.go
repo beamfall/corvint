@@ -27,20 +27,26 @@ const (
 	FrontierXcodeProjectUnresolved = "swift:xcode-project-unresolved"
 	FrontierXcodeSchemeUnresolved  = "swift:xcode-test-scheme-unresolved"
 	FrontierXcodeUIHostUnresolved  = "swift:xcuitest-app-host-unresolved"
+	// FrontierConditionalCompilation is raised only for a manifest #if or a
+	// condition outside every target declaration (SATS-V0-764): imports
+	// under a source #if and conditional target dependencies are kept as
+	// unconditional edges (SATS-V0-008).
 	FrontierConditionalCompilation = "swift:conditional-compilation"
 	FrontierDynamicTestDiscovery   = "swift:dynamic-test-discovery"
 	FrontierFrameworkUnresolved    = "swift:test-framework-unresolved"
 	FrontierUnmappedSource         = "swift:unmapped-source"
 	FrontierOverlappingMembership  = "swift:overlapping-target-membership"
-	FrontierAmbiguousImport        = "swift:module-import-ambiguous"
-	FrontierAppiumExternal         = "swift:appium-external-test-body"
-	FrontierMaestroExternal        = "swift:maestro-yaml-flow"
+	// FrontierAmbiguousImport is retired (SATS-V0-764): an ambiguous module
+	// gets an edge to every candidate target, so it is no longer raised.
+	FrontierAmbiguousImport = "swift:module-import-ambiguous"
+	FrontierAppiumExternal  = "swift:appium-external-test-body"
+	FrontierMaestroExternal = "swift:maestro-yaml-flow"
 	// FrontierCrossRepositoryPackage prefixes the frontier of a SwiftPM
 	// dependency on another repository's working copy or revision, suffixed
 	// with its local path or url@revision (V1-2055).
 	FrontierCrossRepositoryPackage = "swift:cross-repository-package"
-	// FrontierExclusionContract reports that the frozen Unit/Exclusion seam
-	// cannot carry LPCV-V0-014's provider and evidence identities.
+	// FrontierExclusionContract is the retired permanent exclusion frontier
+	// (SATS-V0-762); it is no longer raised and stays named for old plans.
 	FrontierExclusionContract = "swift:exclusion-evidence-unrepresentable"
 )
 
@@ -103,13 +109,10 @@ func (Language) UnitsSource(root *affected.Source) (affected.Result, error) {
 		candidates = append(candidates, observed...)
 	}
 	detectExternalHarnesses(root, metadata, frontier)
+	// SATS-V0-762: unselected test targets are module-level exclusions of
+	// the parsed target graph, so no permanent exclusion frontier is raised;
+	// every unparsed structure above still adds its own frontier.
 	units, claimed := materialize(candidates, frontier)
-	for _, unit := range units {
-		if len(unit.Tests) != 0 {
-			frontier[FrontierExclusionContract] = true
-			break
-		}
-	}
 	manifestSet := make(map[string]bool, len(manifestPaths))
 	for _, manifest := range manifestPaths {
 		manifestSet[manifest] = true
@@ -127,11 +130,17 @@ type candidate struct {
 	module     string
 	rawImports map[string]bool
 	priority   int
+	// frontier holds the entries whose site is this target (SATS-V0-764):
+	// they bear only when a plan reaches the unit.
+	frontier map[string]bool
 }
 
 type packageTarget struct {
-	kind         string
-	name         string
+	kind string
+	name string
+	// conditions counts the `.when(` and `condition:` sites in the target
+	// declaration (SATS-V0-764).
+	conditions   int
 	path         string
 	dependencies []string
 	sources      []string
@@ -145,18 +154,35 @@ func observePackage(root *affected.Source, manifest string, swiftFiles []string,
 		return nil, nil
 	}
 	manifestCode := swiftCodeMask(string(body))
-	if strings.Contains(manifestCode, "#if") || strings.Contains(manifestCode, ".when(") || strings.Contains(manifestCode, "condition:") {
-		frontier[FrontierConditionalCompilation] = true
-	}
 	if strings.Contains(manifestCode, ".plugin(") || strings.Contains(manifestCode, "plugins:") {
 		frontier[FrontierManifestUnresolved] = true
 	}
+	targets, complete := scanPackageTargets(string(body))
+	// SATS-V0-764: a declaration mutated after Package(...) (an appended
+	// target or dependency) is invisible to the scan, and a condition on it
+	// would otherwise be counted as an in-target condition below.
+	if !complete || manifestMutated(manifestCode) {
+		frontier[FrontierManifestUnresolved] = true
+	}
+	// SATS-V0-764: a manifest #if can change the target set, and a condition
+	// outside every target declaration can change a product or package, so
+	// both stay plugin entries. A condition inside a target declaration only
+	// narrows dependencies and settings the graph keeps unconditionally, so it
+	// hides no edge and raises nothing.
+	inTargets := 0
+	for _, target := range targets {
+		inTargets += target.conditions
+	}
+	if strings.Contains(manifestCode, "#if") || manifestConditions(manifestCode) > inTargets {
+		frontier[FrontierConditionalCompilation] = true
+	}
+	// SATS-V0-764: a local package outside the root may be a working copy
+	// that depends back on this repository, so it stays a plugin entry. A
+	// revision pin, like a version requirement, is fixed content that cannot
+	// depend back on this repository: it hides no reader of a change here, and
+	// a change to the pin is a change to the manifest.
 	for _, dependency := range crossRepositoryPackages(manifest, string(body)) {
 		frontier[FrontierCrossRepositoryPackage+":"+dependency] = true
-	}
-	targets, complete := scanPackageTargets(string(body))
-	if !complete {
-		frontier[FrontierManifestUnresolved] = true
 	}
 	packageDirectory := path.Dir(manifest)
 	candidates := make([]candidate, 0, len(targets))
@@ -165,6 +191,7 @@ func observePackage(root *affected.Source, manifest string, swiftFiles []string,
 		if len(targetFiles) == 0 {
 			continue
 		}
+		local := map[string]bool{}
 		id := "swift:spm:" + packageDirectory + "/" + target.name
 		unit := affected.Unit{ID: id}
 		if target.kind == "testTarget" {
@@ -176,23 +203,20 @@ func observePackage(root *affected.Source, manifest string, swiftFiles []string,
 		for _, dependency := range target.dependencies {
 			rawImports[dependency] = true
 		}
-		inspectSwiftFiles(root, targetFiles, rawImports, frontier)
-		candidates = append(candidates, candidate{unit: unit, module: target.name, rawImports: rawImports, priority: 0})
+		inspectSwiftFiles(root, targetFiles, rawImports, frontier, local)
+		candidates = append(candidates, candidate{unit: unit, module: target.name, rawImports: rawImports, priority: 0, frontier: local})
 	}
 	return candidates, nil
 }
 
-// packagePathPattern and packageRevisionPattern match a literal local or
-// revision-pinned `.package(...)` dependency.
-var (
-	packagePathPattern     = regexp.MustCompile(`\.package\(\s*(?:name:\s*"[^"]*"\s*,\s*)?path:\s*"([^"\n]+)"`)
-	packageRevisionPattern = regexp.MustCompile(`\.package\(\s*(?:name:\s*"[^"]*"\s*,\s*)?url:\s*"([^"\n]+)"\s*,\s*revision:\s*"([^"\n]+)"`)
-)
+// packagePathPattern matches a literal local `.package(path:)` dependency.
+var packagePathPattern = regexp.MustCompile(`\.package\(\s*(?:name:\s*"[^"]*"\s*,\s*)?path:\s*"([^"\n]+)"`)
 
-// crossRepositoryPackages names the manifest's dependencies on another
-// repository whose changes this graph cannot see: a local path outside the
-// root, as written, and a revision pin, as url@revision (V1-2055). A version
-// or branch requirement on a remote package is an ordinary dependency.
+// crossRepositoryPackages names the manifest's local path dependencies outside
+// the root, as written (V1-2055): a working copy of another repository whose
+// changes this graph cannot see and that may depend back on this one. A
+// remote package, pinned to a revision or required by version, range or
+// branch, is an ordinary dependency (SATS-V0-764).
 func crossRepositoryPackages(manifest, text string) []string {
 	var dependencies []string
 	for _, match := range packagePathPattern.FindAllStringSubmatch(text, -1) {
@@ -200,10 +224,13 @@ func crossRepositoryPackages(manifest, text string) []string {
 			dependencies = append(dependencies, match[1])
 		}
 	}
-	for _, match := range packageRevisionPattern.FindAllStringSubmatch(text, -1) {
-		dependencies = append(dependencies, match[1]+"@"+match[2])
-	}
 	return dependencies
+}
+
+// manifestConditions counts the platform and trait condition sites in
+// masked manifest code.
+func manifestConditions(code string) int {
+	return strings.Count(code, ".when(") + strings.Count(code, "condition:")
 }
 
 func scanPackageTargets(text string) ([]packageTarget, bool) {
@@ -391,7 +418,7 @@ func balancedCall(text string, open int) (string, int, bool) {
 
 func parsePackageTarget(kind, body string) (packageTarget, bool) {
 	body = swiftWithoutComments(body)
-	target := packageTarget{kind: kind}
+	target := packageTarget{kind: kind, conditions: manifestConditions(swiftCodeMask(body))}
 	name, present, literal := stringScalarField(body, "name")
 	if !present || !literal || name == "" {
 		return packageTarget{}, false
@@ -762,7 +789,11 @@ func observeProject(root *affected.Source, project string, swiftFiles, metadata 
 		productType := strings.Trim(object.field("productType"), `"`)
 		isUI := strings.HasSuffix(productType, ".bundle.ui-testing")
 		isTest := isUI || strings.HasSuffix(productType, ".bundle.unit-test") || strings.HasSuffix(productType, ".bundle.ocunit-test")
+		local := map[string]bool{}
 		if isTest && hasShellPhase {
+			// SATS-V0-764: a run-script phase is a build step with unmodelled
+			// inputs, not test registration inside this target, so a change it
+			// reads may reach no unit the plan selects: it stays a plugin entry.
 			frontier[FrontierDynamicTestDiscovery] = true
 		}
 		scheme := ""
@@ -770,7 +801,8 @@ func observeProject(root *affected.Source, project string, swiftFiles, metadata 
 			scheme = values[0]
 		}
 		if isTest && scheme == "" {
-			frontier[FrontierXcodeSchemeUnresolved] = true
+			// SATS-V0-764: the target is modelled; only its runner is not.
+			local[FrontierXcodeSchemeUnresolved] = true
 		}
 		identity := "swift:xcode:" + projectBundle + "/"
 		if scheme != "" {
@@ -803,8 +835,8 @@ func observeProject(root *affected.Source, project string, swiftFiles, metadata 
 		if isUI && !uiHostResolved {
 			frontier[FrontierXcodeUIHostUnresolved] = true
 		}
-		inspectSwiftFiles(root, paths, rawImports, frontier)
-		candidates = append(candidates, candidate{unit: unit, module: name, rawImports: rawImports, priority: 1})
+		inspectSwiftFiles(root, paths, rawImports, frontier, local)
+		candidates = append(candidates, candidate{unit: unit, module: name, rawImports: rawImports, priority: 1, frontier: local})
 	}
 	return candidates, nil
 }
@@ -1008,7 +1040,11 @@ func resolveProjectFile(projectRoot, fileRef string, fileRefs map[string]pbxObje
 	return "", false
 }
 
-func inspectSwiftFiles(root *affected.Source, files []string, imports map[string]bool, frontier map[string]bool) {
+// inspectSwiftFiles adds every import of files, in every #if branch, to
+// imports, so a source #if hides no edge and raises nothing (SATS-V0-764).
+// Dynamic test discovery is an entry of the target the files belong to,
+// local: it can only matter to a plan that reaches the target.
+func inspectSwiftFiles(root *affected.Source, files []string, imports map[string]bool, frontier, local map[string]bool) {
 	for _, relative := range files {
 		body, err := root.Read(relative)
 		if err != nil {
@@ -1023,11 +1059,8 @@ func inspectSwiftFiles(root *affected.Source, files []string, imports map[string
 				frontier[FrontierAppiumExternal] = true
 			}
 		}
-		if strings.Contains(code, "#if") {
-			frontier[FrontierConditionalCompilation] = true
-		}
 		if dynamicTestPattern.MatchString(code) || hasDynamicParameterizedTest(text) {
-			frontier[FrontierDynamicTestDiscovery] = true
+			local[FrontierDynamicTestDiscovery] = true
 		}
 	}
 }
@@ -1140,10 +1173,14 @@ func materialize(candidates []candidate, frontier map[string]bool) ([]affected.U
 		return candidates[left].unit.ID < candidates[right].unit.ID
 	})
 	claimed := make(map[string]bool, 1024)
+	owners := make(map[string]map[string]bool, 1024)
 	kept := make([]candidate, 0, len(candidates))
 	for _, candidate := range candidates {
-		candidate.unit.Sources = claimPaths(candidate.unit.Sources, claimed, frontier)
-		candidate.unit.Tests = claimPaths(candidate.unit.Tests, claimed, frontier)
+		if candidate.frontier == nil {
+			candidate.frontier = map[string]bool{}
+		}
+		candidate.unit.Sources = claimPaths(candidate.unit.Sources, claimed, owners, candidate.frontier)
+		candidate.unit.Tests = claimPaths(candidate.unit.Tests, claimed, owners, candidate.frontier)
 		if len(candidate.unit.Sources) == 0 && len(candidate.unit.Tests) == 0 {
 			continue
 		}
@@ -1157,10 +1194,9 @@ func materialize(candidates []candidate, frontier map[string]bool) ([]affected.U
 	for _, candidate := range kept {
 		edges := make(map[string]bool, len(candidate.rawImports))
 		for module := range candidate.rawImports {
+			// SATS-V0-764: an ambiguous module gets an edge to every
+			// candidate below, so it hides no reader and raises nothing.
 			targets := modules[module]
-			if len(targets) > 1 {
-				frontier[FrontierAmbiguousImport] = true
-			}
 			for _, target := range targets {
 				if target != candidate.unit.ID {
 					edges[target] = true
@@ -1168,20 +1204,26 @@ func materialize(candidates []candidate, frontier map[string]bool) ([]affected.U
 			}
 		}
 		candidate.unit.Imports = sortedKeys(edges)
+		candidate.unit.Frontier = sortedKeys(candidate.frontier)
 		units = append(units, candidate.unit)
 	}
 	sort.Slice(units, func(left, right int) bool { return units[left].ID < units[right].ID })
 	return units, claimed
 }
 
-func claimPaths(paths []string, claimed map[string]bool, frontier map[string]bool) []string {
+// claimPaths keeps the paths no earlier candidate claimed. A path a second
+// target also compiles is an entry of the target that keeps it
+// (SATS-V0-764): a change to the path reaches that target, which then bears
+// the entry, and the losing target's imports still hold the path's edges.
+func claimPaths(paths []string, claimed map[string]bool, owners map[string]map[string]bool, local map[string]bool) []string {
 	kept := make([]string, 0, len(paths))
 	for _, value := range uniqueSorted(paths) {
 		if claimed[value] {
-			frontier[FrontierOverlappingMembership] = true
+			owners[value][FrontierOverlappingMembership] = true
 			continue
 		}
 		claimed[value] = true
+		owners[value] = local
 		kept = append(kept, value)
 	}
 	return kept
@@ -1281,4 +1323,15 @@ func sortedKeys[Value any](values map[string]Value) []string {
 	}
 	sort.Strings(keys)
 	return keys
+}
+
+// manifestMutated reports whether the manifest changes the package after its
+// declaration, for example `package.targets.append(...)` (SATS-V0-764).
+func manifestMutated(code string) bool {
+	for _, member := range []string{"package.targets", "package.dependencies", "package.products", ".dependencies.append", ".dependencies +="} {
+		if strings.Contains(code, member) {
+			return true
+		}
+	}
+	return false
 }

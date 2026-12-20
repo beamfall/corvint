@@ -36,13 +36,14 @@ let package = Package(
 	}
 	for _, want := range []string{
 		FrontierCrossRepositoryPackage + ":../beamfall-apple-ui",
-		FrontierCrossRepositoryPackage + ":https://example.test/ui.git@6e379d7feec8",
 	} {
 		if !slices.Contains(result.Frontier, want) {
 			t.Errorf("frontier %v lacks %s", result.Frontier, want)
 		}
 	}
-	for _, unwanted := range []string{FrontierCrossRepositoryPackage + ":Packages/Local", FrontierCrossRepositoryPackage + ":https://example.test/log.git@1.0.0"} {
+	// A revision pin, like a version requirement, is fixed content: it hides
+	// no reader of a change here (SATS-V0-764).
+	for _, unwanted := range []string{FrontierCrossRepositoryPackage + ":Packages/Local", FrontierCrossRepositoryPackage + ":https://example.test/log.git@1.0.0", FrontierCrossRepositoryPackage + ":https://example.test/ui.git@6e379d7feec8"} {
 		if slices.Contains(result.Frontier, unwanted) {
 			t.Errorf("frontier %v names %s", result.Frontier, unwanted)
 		}

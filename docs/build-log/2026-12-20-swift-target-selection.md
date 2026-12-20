@@ -1,0 +1,58 @@
+# Swift target-level selection (V1-5790)
+
+V1-5790 asks a one-file Swift change to run only the test targets it can
+affect. Three changes deliver that. SATS-V0-762 retires the permanent
+`swift:exclusion-evidence-unrepresentable` frontier, because an unselected
+target is a module-level exclusion of the parsed graph. SATS-V0-763 and
+STR-V0-8708 run selected `swift:spm:` units through the declared
+`swiftTargets` argv, as `--package-path <dir> --filter ^(T1|T2)\.`.
+SATS-V0-764 moves per-target frontier facts onto their unit and stops raising
+facts the graph already closes.
+
+## Decisions
+
+- A source `#if`, a `.when` condition inside one target and an ambiguous import
+  raise nothing. SATS-V0-008 already keeps every edge they could add, so the
+  frontier hid no reader.
+- A remote revision pin raises nothing. It is fixed content, like the version
+  requirement V1-2055 already accepted. Changing the pin changes
+  `Package.swift`, which runs FULL. A remote package that depends back on this
+  repository stays a known unknown, whether it is pinned or version-required.
+- Overlapping membership and dynamic discovery stay as unit entries. They bear
+  only when the plan reaches the unit, when a manifest is dirty, or under the
+  unowned-path rule of AFP-V0-511.
+- Unmapped `.swift` source stays plugin-wide. On beamfall-apple,
+  `Preview/UnifiedMac/native-build.py` copies module sources into a staged
+  package and compiles the preview files beside them. Fifteen of the 25 preview
+  files read those modules without importing them, so scoping by imports would
+  miss readers. The preview also carries its own check programs, such as
+  `tests/ImportChecks.swift`. Only a project-owned declaration can narrow this.
+  That is a follow-up.
+
+## beamfall-apple measurement
+
+The probe ran in a scratch clone at CORE-4886 head bafd407d. The change was a
+one-line edit to `Sources/BeamfallListenerCore/HUDStateMachine.swift`, on macOS
+arm64 with a warm build.
+
+| Run | Wall clock | Tests |
+| --- | ---: | ---: |
+| Before: `make test` (whole suite) | 215.4 s | 3,800 XCTest |
+| After: `swift test --filter '^(BeamfallListenerCoreTests)\.'` | 15.2 s | 28 XCTest + 7 Swift Testing |
+
+`corvint affected` now selects one Swift unit,
+`swift:spm:./BeamfallListenerCoreTests`, and no Swift frontier other than
+`swift:unmapped-source`. Before this change the plan ran FULL. Because
+unmapped source still bears, `corvint test` on beamfall-apple keeps the
+declared whole Swift suite. The filtered run is what the plan selects once the
+repository declares its preview sources. V1-5790 acceptance 3 is therefore
+PARTIAL: the 15.2 s command was run by hand, and `corvint test` will produce it
+on beamfall-apple only after V1-5804 lands. The single full-run failure,
+`ManagerCapabilityParityTests`, needs `BEAMFALL_SERVER_REPO` set and is
+environmental.
+
+## Rollout
+
+A `corvint` binary older than STR-V0-8708 refuses the `swiftTargets` member,
+so `corvint test` fails closed. Upgrade before adding the member to
+`.corvint/test-commands.json`.

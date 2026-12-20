@@ -106,6 +106,12 @@ reports no usable result leaves those tests NOT_RUN with the reason and
 the run INCOMPLETE (exit 3), never PASS (STR-V0-8701 to STR-V0-8707).
 Example: "providers": {"vitest": ["corvint-js-test-provider", "unit",
 "--dir", "web"]}.
+When that file's "swiftTargets" member names a swift test prefix and the
+file also declares a swift command, the local profile runs each selected
+SwiftPM test target as one swift test per package directory with
+--package-path and an anchored --filter; an Xcode target, a Package.swift
+change or any whole-suite cause runs the swift command (STR-V0-8708).
+Example: "swiftTargets": {"argv": ["swift", "test"]}.
 Otherwise, in the local profile, a selected Vitest, Jest, Playwright, pytest
 or RSpec test file of a language the file declares no command for runs
 through the compiled-in runner contract (adapter "contract", RNC-V1-019):

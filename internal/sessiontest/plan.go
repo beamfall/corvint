@@ -359,6 +359,7 @@ func Build(input Input) (Manifest, error) {
 	languages := map[string]bool{}
 	provided := map[string]bool{}
 	var contracted []contractTest
+	var swiftSelected []string
 	for _, id := range input.Selected {
 		// A make target or CI job (AZU-V0-001) is run by make or CI, not by
 		// a language adapter; the affected plan reports it. Each declared
@@ -379,6 +380,11 @@ func Build(input Input) (Manifest, error) {
 			tests, _ := contractTests(input, id)
 			contracted = append(contracted, tests...)
 		case runLanguage:
+			if language == "swift" && swiftTargetSelectable(input) {
+				// STR-V0-8708: held back until the suite decision below.
+				swiftSelected = append(swiftSelected, id)
+				continue
+			}
 			languages[language] = true
 		}
 	}
@@ -490,7 +496,7 @@ func Build(input Input) (Manifest, error) {
 				languages[language] = true
 			}
 		}
-	} else if len(goRun) == 0 && len(languages) == 0 && len(modules) == 0 && len(provided) == 0 && len(contracted) == 0 && len(killed) == 0 && len(fallback) == 0 && !goKilled {
+	} else if len(goRun) == 0 && len(languages) == 0 && len(swiftSelected) == 0 && len(modules) == 0 && len(provided) == 0 && len(contracted) == 0 && len(killed) == 0 && len(fallback) == 0 && !goKilled {
 		manifest.Scope, manifest.Reason = ScopeNothing, strings.TrimPrefix(input.GoSelection, "NOTHING ")
 	}
 	if len(goRun) != 0 {
@@ -510,6 +516,11 @@ func Build(input Input) (Manifest, error) {
 		// A selected file keeps its provider unit in either scope: FULL adds
 		// the declared full commands, it does not drop a selected test.
 		manifest.Units = append(manifest.Units, Unit{Adapter: AdapterProvider, Shard: 0, Slice: SliceWhole, Unit: id})
+	}
+	if len(swiftSelected) != 0 && !languages["swift"] {
+		// FULL and every forced swift suite already set languages["swift"],
+		// whose full command covers each selected target.
+		manifest.placeSwiftTargets(swiftSelected, languages)
 	}
 	for _, language := range sortedKeys(languages) {
 		manifest.declaredLanguage(input, language)
@@ -739,6 +750,57 @@ func (m *Manifest) declaredLanguage(input Input, language string) {
 	default:
 		m.addDeclared(language)
 	}
+}
+
+// SwiftTargetUnitPrefix starts the declared unit of one selected SwiftPM
+// target: `declared:swift-target:<package-directory>/<target>` (STR-V0-8708).
+const SwiftTargetUnitPrefix = "declared:swift-target:"
+
+// swiftTargetSelectable reports whether a selected Swift unit may run as its
+// own target rather than the declared swift full command (STR-V0-8708): the
+// declaration names swiftTargets, the profile is local, and no kill switch
+// sends swift whole. Every other case keeps the full command.
+func swiftTargetSelectable(input Input) bool {
+	return input.Declared.SwiftTargets != nil && input.RunnerProfile != ProfileCI && !input.KillSwitch.Full("swift")
+}
+
+// placeSwiftTargets adds one unit per selected SwiftPM target, or, when any
+// selected unit is not a `swift:spm:` target (an Xcode target, which this
+// selector does not address), marks the swift full command instead, so no
+// selected test is left to a filter that cannot name it (STR-V0-8708).
+func (m *Manifest) placeSwiftTargets(selected []string, languages map[string]bool) {
+	units := make([]Unit, 0, len(selected))
+	for _, id := range selected {
+		directory, target, ok := swiftPackageTarget(id)
+		if !ok {
+			languages["swift"] = true
+			return
+		}
+		units = append(units, Unit{Adapter: AdapterDeclared, Reason: "swift target " + target + " (" + id + ")",
+			Shard: 0, Slice: SliceWhole, Unit: SwiftTargetUnitPrefix + directory + "/" + target})
+	}
+	slices.SortFunc(units, func(a, b Unit) int { return strings.Compare(a.Unit, b.Unit) })
+	m.Units = append(m.Units, slices.CompactFunc(units, func(a, b Unit) bool { return a.Unit == b.Unit })...)
+}
+
+// swiftPackageTarget splits `swift:spm:<package-directory>/<target>`; a
+// target name is one path element of letters, digits and underscores.
+func swiftPackageTarget(id string) (directory, target string, ok bool) {
+	rest, ok := strings.CutPrefix(id, "swift:spm:")
+	if !ok {
+		return "", "", false
+	}
+	index := strings.LastIndex(rest, "/")
+	if index <= 0 {
+		return "", "", false
+	}
+	directory, target = rest[:index], rest[index+1:]
+	if target == "" || strings.ContainsFunc(target, func(r rune) bool {
+		return r != '_' && (r < '0' || r > '9') && (r < 'a' || r > 'z') && (r < 'A' || r > 'Z')
+	}) {
+		return "", "", false
+	}
+	return directory, target, true
 }
 
 // addDeclared adds the whole-suite unit of one declared command: "go" is the

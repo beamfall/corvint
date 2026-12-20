@@ -804,6 +804,27 @@ two requirements make its version name its content and make each receipt carry i
   `cmd/corvint`, which also reads the help.
   Rollback: revert the section and the help paragraph with STR-V0-8701.
 
+- `STR-V0-8708`: (proposed 2026-12-20; V1-5790; delivery experimental) The test-command
+  declaration MAY name a top-level `swiftTargets` member, `{"argv": [<word>, …]}`, the project's
+  `swift test` prefix with its environment (for example
+  `["env", "SWIFT_MODULE_CACHE_PATH=…", "swift", "test"]`). The argv MUST be non-empty plain
+  words, and the declaration MUST also name a `swift` full command, or it is refused. When it is
+  named, the plan is not FULL, the profile is local and no kill switch sends swift whole, the
+  plan SHALL place each selected `swift:spm:<dir>/<target>` unit as
+  `declared:swift-target:<dir>/<target>` in place of the swift full command, and SHALL run, per
+  package directory, the argv plus `--package-path <dir>` (omitted for `.`) and
+  `--filter '^(<target>|…)\.'` with each target name regex-quoted (`SATS-V0-763`). The full
+  swift command runs instead, and no target unit is placed, when a selected Swift unit is not a
+  `swift:spm:` target (an Xcode target), when a target name is not a plain identifier, or when a
+  frontier, the fallback, the kill switch or FULL already runs the swift suite.
+  Non-goals: Xcode `-only-testing` selection, per-test filters, the `ci` profile.
+  Failure modes: an unreadable or ambiguous selection runs the full command, never fewer tests;
+  a filter that matches no test is a pass of `swift test` that the selection already proved
+  reaches the changed target.
+  Acceptance evidence: `TestSwiftTargetSelection_SATSV0763` in `internal/sessiontest`; the
+  beamfall-apple timing in `docs/build-log/2026-12-20-swift-target-selection.md`.
+  Rollback: remove the `swiftTargets` member from the declaration; the full command runs again.
+
 
 ## Per-language run status
 
@@ -821,7 +842,8 @@ nothing and records `noSuite`, and no entry is `INCOMPLETE` (STR-V0-004).
 | TypeScript and JavaScript, any other runner | `typescript:<runner>:<path>` | declared command | declared command named in `checks`, not run |
 | Ruby | `ruby:<unit>` | declared command, or with no `ruby` command `ruby:rspec:` files through the `contract` adapter and Minitest through each instance's full command (RNC-V1-019); `corvint-ruby-test-provider` is not driven | declared command named in `checks`, not run |
 | Python | `python:<module>` | declared command, or with no `python` command the module's listed test files through the `contract` adapter's pytest instances (RNC-V1-019) | declared command named in `checks`, not run |
-| Rust, Swift, Kotlin, .NET, shell and every other plugin language | `<language>:<unit>` | declared command | declared command named in `checks`, not run |
+| Swift, SwiftPM target | `swift:spm:<dir>/<target>` | with `swiftTargets`: one filtered `swift test` per package directory (STR-V0-8708, experimental); otherwise the declared command | declared command named in `checks`, not run |
+| Rust, Swift (Xcode targets), Kotlin, .NET, shell and every other plugin language | `<language>:<unit>` | declared command | declared command named in `checks`, not run |
 | Go live tests (`corvint-go-test-provider`) | not selected by this command | not driven; Go runs through the `go` adapter | not driven |
 | Make targets and CI jobs (`driver:`) | reported by the plan | not run by this command | not run by this command |
 | Declared binary consumers (STR-V0-750) | `UNSELECTED_BINARY_CONSUMER` | named in `checks`, not run | named in `checks`, not run |
@@ -1109,6 +1131,7 @@ CI immediately (AFP-V0-030). Removing the command removes no other capability.
 | STR-V0-8705 | `providerUnavailable` and the refusals of `providerOutcomes` in `internal/sessiontest/provider.go`; `Runner.Execute` in `run.go` | `internal/sessiontest/provider_test.go` TestSTRV08705ProviderRefusalsAreNotRun; `internal/sessiontest/provider_unix_test.go` TestSTRV08705RunnerProviderUnavailable; `cmd/corvint/test_provider_strv08701_unix_test.go` TestSTRV08705CLIUnavailableProviderIsNotRun |
 | STR-V0-8706 | `testSelectionUnits` and its call in `testFillPlan` (`cmd/corvint/test.go`); `Input.SelectionIncomplete` in `internal/sessiontest/plan.go` | `cmd/corvint/test_selection_strv08706_test.go` TestSTRV08706TestSelectionUnits; TestSTRV08702BuildProviderUnits |
 | STR-V0-8707 | "Per-language run status" in this spec; `testHelp` in `cmd/corvint/test.go` | `cmd/corvint/test_provider_strv08701_unix_test.go` TestSTRV08707CLIDryRunListsProviderInvocation |
+| STR-V0-8708 | `swiftTargetsDeclaration` in `internal/sessiontest/declared.go`; `placeSwiftTargets` in `internal/sessiontest/plan.go`; `swiftFilter` in `internal/sessiontest/run.go` | `internal/sessiontest/swift_target_test.go` TestSwiftTargetSelection_SATSV0763 |
 
 ## Open decisions
 
