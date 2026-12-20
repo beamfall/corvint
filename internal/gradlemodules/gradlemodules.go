@@ -275,6 +275,7 @@ var (
 	accessor       = regexp.MustCompile(`\bprojects((?:\.[A-Za-z_][A-Za-z0-9_]*)+)`)
 	rootFile       = regexp.MustCompile(`\b(?:rootProject\.file|rootDir\.resolve|rootProject\.layout\.projectDirectory\.(?:dir|file))\s*\(\s*["']([^"']+)["']`)
 	relativeFile   = regexp.MustCompile(`\b(?:file|files|srcDir|srcDirs)\s*\(\s*["'](\.\./[^"']+)["']`)
+	appliedScript  = regexp.MustCompile(`\bapply\s*\(?\s*from\b`)
 	dynamicProject = regexp.MustCompile(`\b(?:subprojects|allprojects)\s*\{`)
 )
 
@@ -309,6 +310,23 @@ func readProject(fsys fs.FS) (project, error) {
 	}
 	if len(p.dirs) == 0 {
 		return project{}, fmt.Errorf("%s includes no project", settingsName)
+	}
+	// include(":a:b") also creates :a; a build file of its own there can
+	// configure :a:b from outside it, which is not modelled (GMS-V0-004).
+	for module := range p.dirs {
+		for parent := module[:strings.LastIndex(module, ":")]; parent != ""; parent = parent[:strings.LastIndex(parent, ":")] {
+			if _, included := p.dirs[parent]; included {
+				continue
+			}
+			dir := strings.ReplaceAll(strings.TrimPrefix(parent, ":"), ":", "/")
+			name, _, err := readFirst(fsys, dir+"/build.gradle.kts", dir+"/build.gradle")
+			if err != nil {
+				return project{}, err
+			}
+			if name != "" {
+				return project{}, fmt.Errorf("%s configures the implicit project %s, which is not modelled", name, parent)
+			}
+		}
 	}
 	for _, match := range settingsPath.FindAllStringSubmatch(text, -1) {
 		if clean, ok := relativeDir(".", match[1]); ok {
@@ -345,6 +363,9 @@ func readProject(fsys fs.FS) (project, error) {
 		build := stripComments(body)
 		if dynamicProject.MatchString(build) {
 			return project{}, fmt.Errorf("%s configures other projects", name)
+		}
+		if appliedScript.MatchString(build) {
+			return project{}, fmt.Errorf("%s applies another script, which is not modelled", name)
 		}
 		for _, match := range projectCall.FindAllStringSubmatch(build, -1) {
 			target := match[2]

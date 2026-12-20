@@ -62,6 +62,9 @@ All requirements are experimental under the owner's standing lane auto-accept (2
   - a computed or unknown `project(...)` reference
   - an unknown `projects.` accessor
   - a `subprojects {}` or `allprojects {}` block in a module build file
+  - an `apply(from = ...)` or `apply from:` script in a module build file
+  - a build file of its own in the directory of a project that a nested include creates implicitly
+    (`include(":a:b")` creates `:a`)
   - a computed or escaping `rootProject.file` path
   - a change under a path that settings names (`includeBuild`, `uri`, `file`)
   - a configured `modules` or `reads` module that settings does not include
@@ -86,12 +89,16 @@ All requirements are experimental under the owner's standing lane auto-accept (2
 - `GMS-V0-010`: A selected module's tasks MUST be its `modules` override, or else `<module>:<task>`.
   An empty override runs nothing for the module. `always` tasks MUST run whenever at least one
   module is selected, and MUST NOT run when none is.
-- `GMS-V0-011`: When a narrowed `corvint test` plan selects a `gradle` language and the selection
-  is not Full, the plan MUST NOT place that language's full command. It MUST place one
+- `GMS-V0-011`: When a narrowed `corvint test` plan has a selection that is not Full, the plan
+  MUST NOT place a `gradle` language's full command. It MUST place one
   `declared:gradle:<task>` unit per selected task, with the selection's reason. Every such unit
   MUST run in one invocation: `argv` followed by the tasks in manifest order. Languages the member
-  does not name keep their own commands.
-- `GMS-V0-012`: Each of these MUST keep the declared full commands of the Gradle languages:
+  does not name keep their own commands. The units are placed even when the plan chose no Gradle
+  language unit, because a change the language selectors do not claim (a resource, a manifest) can
+  still reach a module's tests.
+- `GMS-V0-012`: Each of these MUST keep the declared full commands of the Gradle languages. A
+  Full selection or the argument limit MUST place them even when the plan chose no Gradle language
+  unit, since an unmodelled path (a script the build runs) can still reach Gradle tests:
   - a Full selection
   - a FULL plan
   - the ci runner profile
@@ -99,7 +106,7 @@ All requirements are experimental under the owner's standing lane auto-accept (2
   - a task list whose single invocation would exceed the argument limit (`contract.ArgvFits`)
 - `GMS-V0-013`: Each test file the plan's language selectors chose for a Gradle language MUST
   select its owning module, so the module selection never drops it. A chosen test file that no
-  module owns MUST select Full.
+  module owns MUST select Full, and so MUST a chosen unit that names no test file to place.
 
 ## Detection and known unknowns
 

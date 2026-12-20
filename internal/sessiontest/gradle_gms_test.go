@@ -95,7 +95,7 @@ func TestGMSV0011NarrowedPlanRunsModuleTasks(t *testing.T) {
 }
 
 // GMS-V0-011: an empty Gradle selection runs nothing for the Gradle
-// languages, and only a Gradle language's change places module tasks.
+// languages, and a shell change places only the module tasks selected.
 func TestGMSV0011EmptySelectionAndOtherLanguages(t *testing.T) {
 	m, err := Build(gradleInput(t, &gradlemodules.Selection{}, "kotlin:docs/x.kt"))
 	if err != nil {
@@ -109,8 +109,8 @@ func TestGMSV0011EmptySelectionAndOtherLanguages(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !slices.Equal(unitNames(m), []string{"declared:shell"}) {
-		t.Fatalf("a shell-only plan placed Gradle tasks: %v", unitNames(m))
+	if want := []string{GradleUnitPrefix + ":app:testDebugUnitTest", "declared:shell"}; !slices.Equal(unitNames(m), want) {
+		t.Fatalf("a shell plan placed %v, want %v", unitNames(m), want)
 	}
 }
 
@@ -118,17 +118,24 @@ func TestGMSV0011EmptySelectionAndOtherLanguages(t *testing.T) {
 // selection keeps the Gradle languages' declared full commands.
 func TestGMSV0012FullKeepsDeclaredSuite(t *testing.T) {
 	full := &gradlemodules.Selection{Full: true, Reason: "gradle/libs.versions.toml changes the build configuration"}
-	for name, input := range map[string]Input{
-		"full selection": gradleInput(t, full, "kotlin:a.kt"),
-		"no selection":   gradleInput(t, nil, "kotlin:a.kt"),
-		"argv limit":     gradleInput(t, &gradlemodules.Selection{Modules: []string{":app"}, Tasks: []string{":app:" + strings.Repeat("t", contract.MaxArgBytes+1)}, Why: map[string]string{}}, "kotlin:a.kt"),
+	tooLong := &gradlemodules.Selection{Modules: []string{":app"}, Tasks: []string{":app:" + strings.Repeat("t", contract.MaxArgBytes+1)}, Why: map[string]string{}}
+	for name, c := range map[string]struct {
+		input Input
+		units []string
+	}{
+		"full selection": {gradleInput(t, full, "kotlin:a.kt"), []string{"declared:java", "declared:kotlin"}},
+		"no selection":   {gradleInput(t, nil, "kotlin:a.kt"), []string{"declared:kotlin"}},
+		"argv limit":     {gradleInput(t, tooLong, "kotlin:a.kt"), []string{"declared:java", "declared:kotlin"}},
+		// A script the build runs is no Gradle language, yet a Full
+		// selection still runs the Gradle suite.
+		"full selection, no Gradle language": {gradleInput(t, full, "shell:script/fresh.sh"), []string{"declared:java", "declared:kotlin", "declared:shell"}},
 	} {
-		m, err := Build(input)
+		m, err := Build(c.input)
 		if err != nil {
 			t.Fatal(err)
 		}
-		if !slices.Equal(unitNames(m), []string{"declared:kotlin"}) {
-			t.Errorf("%s: units %v", name, unitNames(m))
+		if !slices.Equal(unitNames(m), c.units) {
+			t.Errorf("%s: units %v, want %v", name, unitNames(m), c.units)
 		}
 	}
 	narrow := &gradlemodules.Selection{Modules: []string{":app"}, Tasks: []string{":app:testDebugUnitTest"}, Why: map[string]string{":app": "x"}}

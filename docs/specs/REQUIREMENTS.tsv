@@ -5881,8 +5881,8 @@ GMS-V0-007	docs/specs/gradle-module-test-selection-v0.md	The selection MUST also
 GMS-V0-008	docs/specs/gradle-module-test-selection-v0.md	A module that reads a directory outside its own through a literal	unrecorded	-
 GMS-V0-009	docs/specs/gradle-module-test-selection-v0.md	A changed path that no module owns, and that no ignore glob matches, MUST select	unrecorded	-
 GMS-V0-010	docs/specs/gradle-module-test-selection-v0.md	A selected module's tasks MUST be its `modules` override, or else `<module>:<tas	unrecorded	-
-GMS-V0-011	docs/specs/gradle-module-test-selection-v0.md	When a narrowed `corvint test` plan selects a `gradle` language and the selectio	unrecorded	-
-GMS-V0-012	docs/specs/gradle-module-test-selection-v0.md	Each of these MUST keep the declared full commands of the Gradle languages:	unrecorded	-
+GMS-V0-011	docs/specs/gradle-module-test-selection-v0.md	When a narrowed `corvint test` plan has a selection that is not Full, the plan	unrecorded	-
+GMS-V0-012	docs/specs/gradle-module-test-selection-v0.md	Each of these MUST keep the declared full commands of the Gradle languages. A	unrecorded	-
 GMS-V0-013	docs/specs/gradle-module-test-selection-v0.md	Each test file the plan's language selectors chose for a Gradle language MUST	unrecorded	-
 GRG-V0-001	docs/specs/greptile-gate-v0.md	`.github/workflows/greptile-gate.yml` SHALL post the `greptile-gate` commit stat	unrecorded	-
 GRG-V0-002	docs/specs/greptile-gate-v0.md	When the newest Greptile summary scores its last reviewed commit R exactly	unrecorded	-

@@ -147,6 +147,14 @@ func TestGMSV0004UnmodelledSettingsFailClosed(t *testing.T) {
 			f["build.gradle.kts"] = &fstest.MapFile{Data: []byte(`subprojects { dependencies { add("testImplementation", project(":core")) } }`)}
 		},
 		"module without build file": func(f fstest.MapFS) { delete(f, "core/build.gradle.kts") },
+		"applied script": func(f fstest.MapFS) {
+			f["app/build.gradle.kts"].Data = append(f["app/build.gradle.kts"].Data, "apply(from = \"../shared/deps.gradle\")\n"...)
+		},
+		"implicit parent build file": func(f fstest.MapFS) {
+			f["settings.gradle.kts"].Data = append(f["settings.gradle.kts"].Data, "include(\":libs:y\")\n"...)
+			f["libs/y/build.gradle.kts"] = &fstest.MapFile{Data: []byte(`plugins { }`)}
+			f["libs/build.gradle.kts"] = &fstest.MapFile{Data: []byte(`plugins { }`)}
+		},
 		"included build": func(f fstest.MapFS) {
 			f["settings.gradle.kts"].Data = append(f["settings.gradle.kts"].Data, "includeBuild(\"tools/plugin\")\n"...)
 		},

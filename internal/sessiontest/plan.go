@@ -760,23 +760,23 @@ const GradleUnitPrefix = "declared:gradle:"
 // not name.
 func (m *Manifest) placeGradle(input Input, languages map[string]bool) {
 	config, selection := input.Declared.Gradle, input.Gradle
-	if config == nil || selection == nil || selection.Full || m.RunnerProfile == ProfileCI {
+	if config == nil || selection == nil || m.RunnerProfile == ProfileCI {
 		return
 	}
-	// The tasks run as one invocation; one that would not fit the argument
-	// limit keeps the declared full commands.
-	if !contract.ArgvFits(append(append([]string{}, config.Argv...), selection.Tasks...)) {
-		return
-	}
-	covered := false
-	for _, language := range config.Languages {
-		if languages[language] {
-			delete(languages, language)
-			covered = true
+	// A Full selection, or tasks that would not fit the argument limit as
+	// one invocation, keep the declared full commands. They run even when no
+	// Gradle language was planned: a path the selection cannot model (a
+	// script the build runs, say) still reaches Gradle tests (GMS-V0-012).
+	if selection.Full || !contract.ArgvFits(append(append([]string{}, config.Argv...), selection.Tasks...)) {
+		for _, language := range config.Languages {
+			languages[language] = true
 		}
-	}
-	if !covered {
 		return
+	}
+	// A selected module runs its tasks whether or not the planner chose a
+	// Gradle language unit for the change (GMS-V0-011).
+	for _, language := range config.Languages {
+		delete(languages, language)
 	}
 	for _, task := range selection.Tasks {
 		reason := "gradle: always runs"

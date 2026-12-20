@@ -880,10 +880,14 @@ func gradleObserved(input sessiontest.Input, root string) []string {
 		if !ok || !slices.Contains(input.Declared.Gradle.Languages, language) {
 			continue
 		}
-		if files, listed := input.SelectedTests[id]; listed {
+		if files := input.SelectedTests[id]; len(files) > 0 {
 			observed = append(observed, files...)
 		} else if info, err := os.Stat(filepath.Join(root, filepath.FromSlash(rest))); err == nil && info.Mode().IsRegular() {
 			observed = append(observed, rest)
+		} else {
+			// A unit with no file to place is owned by no module, so the
+			// selection is Full rather than dropping it (GMS-V0-013).
+			observed = append(observed, id)
 		}
 	}
 	return observed
