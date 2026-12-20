@@ -1,0 +1,7 @@
+# Published releases of beamfall/corvint whose tags were preserved across a rewrite of main, so they
+# are no longer ancestors of it (CCF-V1-007, V1-3177). core-n1-source.sh reads this file only when no
+# previous_release_tag/previous_release_oid is supplied and no release tag is reachable; it then
+# selects the last line here that is a published release, through select-previous-release.sh with
+# the pinned direct tag OID, so a moved or re-pointed tag still fails closed. Oldest first.
+# TAG<TAB>DIRECT_TAG_OID
+v1.0.0-rc.3	a7cc5e4bdffc7df4eb47ae49a0f56ea40f09b079

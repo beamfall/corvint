@@ -76,6 +76,44 @@ run 3 GH_LIST="v1.0.0${nl}v1.0.0-rc.3"
 git tag v0.9.0 "$other"
 refused GH_LIST="v1.0.0${nl}v0.9.0"
 grep -Fq 'published release v0.9.0 of beamfall/corvint is not a reachable predecessor' "$scratch/err"
+# A release whose tag survived a rewrite of main is selected only when the pin file names its tag and
+# direct tag OID, through the explicit selection; the last pinned published line wins (V1-3177).
+pins=script/core-n1-preserved-releases.tsv
+tab=$(printf '\t')
+other_oid=$(git rev-parse refs/tags/v0.9.0)
+printf '# preserved\nv0.9.0%s%s\n' "$tab" "$other_oid" >"$pins"
+run 0 GH_LIST="v1.0.0${nl}v0.9.0" GH_VIEW='v0.9.0 false'
+test "$(cat "$scratch/out")" = v0.9.0
+grep -Fq 'core-n1-source: N-1 v0.9.0 is a preserved release pinned in' "$scratch/err"
+grep -Fq 'previous-release: mode=explicit' "$scratch/err"
+run 0 GH_LIST=v0.9.0 GH_VIEW='v0.9.0 false' --replay
+test "$(cat "$scratch/make-invoked")" = 'core-n1-replay CORE_N1_TAG=v0.9.0'
+refused GH_LIST=v0.9.0 GH_VIEW='v0.9.0 true'
+grep -Fq 'N-1 tag v0.9.0 is not a published release in beamfall/corvint' "$scratch/err"
+# An unpinned unreachable release beside a pinned one still fails closed.
+later=$(printf 'archived later\n' | git commit-tree "$tree")
+git tag -a -m later v0.9.1 "$later"
+refused GH_LIST="v0.9.1${nl}v0.9.0"
+grep -Fq 'published release v0.9.1 of beamfall/corvint is not a reachable predecessor' "$scratch/err"
+grep -Fq 'does not pin it' "$scratch/err"
+later_oid=$(git rev-parse refs/tags/v0.9.1)
+printf 'v0.9.0%s%s\nv0.9.1%s%s\n' "$tab" "$other_oid" "$tab" "$later_oid" >"$pins"
+run 0 GH_LIST="v0.9.0${nl}v0.9.1" GH_VIEW='v0.9.1 false'
+test "$(cat "$scratch/out")" = v0.9.1
+run 0 GH_LIST=v0.9.0 GH_VIEW='v0.9.0 false'
+test "$(cat "$scratch/out")" = v0.9.0
+# A pin whose OID is not the direct tag OID (here the annotated tag's commit) refuses.
+printf 'v0.9.1%s%s\n' "$tab" "$later" >"$pins"
+refused GH_LIST=v0.9.1 GH_VIEW='v0.9.1 false'
+grep -Fq 'preserved release v0.9.1 pinned in' "$scratch/err"
+test ! -e "$scratch/gh-invoked" || ! grep -Fq 'release view' "$scratch/gh-invoked"
+# A malformed pin line refuses before any line is trusted.
+printf 'v0.9.0%s%s%sextra\n' "$tab" "$other_oid" "$tab" >"$pins"
+refused GH_LIST=v0.9.0
+grep -Fq 'the line for v0.9.0 is not TAG<TAB>DIRECT_TAG_OID' "$scratch/err"
+printf 'v0.9.0%sabc\n' "$tab" >"$pins"
+refused GH_LIST=v0.9.0
+rm -f "$pins"
 refused GH_LIST=v0.8.1
 grep -Fq 'published release v0.8.1 of beamfall/corvint has no local tag' "$scratch/err"
 refused GH_LIST_FAIL=1

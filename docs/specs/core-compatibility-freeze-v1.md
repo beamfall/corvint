@@ -122,7 +122,7 @@ no N-1, and each later release's N-1 is the previous release published in it; se
   experimental and outside the freeze, not among the Core modes listed under CCF-V1-002; they never
   write over the Core sidecar `.corvint/change.cem.json` or their `cem/0.2` input (`CEM-SM-006`).
 - **CCF-V1-004:** A Core refusal MUST exit 2 with empty stdout and exactly one stderr JSON line built by
-  `emitError` (`cmd/corvint/main.go:968@40010ccd`): `code`, `error` and `ok=false`, plus the DRC-V0-006
+  `emitError` (`cmd/corvint/main.go:973@40010ccd`): `code`, `error` and `ok=false`, plus the DRC-V0-006
   diagnostic members `subject`, `evidence`, `supported_fixes` and optional `terminal` where the site was
   converted. Frozen code families are `invalid-*` (argument, revision and repository-root validation),
   `unsupported-*` (a well-formed request outside the qualified profile, including
@@ -332,7 +332,14 @@ no N-1, and each later release's N-1 is the previous release published in it; se
   (the newest reachable prior `v*` tag, or the operator's explicit `previous_release_tag` and
   `previous_release_oid`) and requires a published, non-draft release of that exact tag. The
   `core-n1-replay` gate of `.github/workflows/release-gates.yml` replays against it, and
-  `linux-core`'s N-1 lifecycle steps download its archive. The first release, `v1.0.0-rc.3`, has no
+  `linux-core`'s N-1 lifecycle steps download its archive. (V1-3177, #192, 2026-12-20) A published
+  release whose tag survived a rewrite of `main` is no longer reachable, so a scheduled run, which
+  carries no explicit inputs, would refuse it. `script/core-n1-preserved-releases.tsv` pins each such
+  release as `TAG<TAB>DIRECT_TAG_OID`, oldest first: with no explicit inputs and no reachable tag,
+  `script/core-n1-source.sh` selects the last line whose release is published and not reachable,
+  through the selector's explicit mode against that exact tag OID, so a moved or retargeted tag
+  still refuses; an unpinned nonancestor release or a malformed line refuses, and the file is
+  edited by review, never by a run. The first release, `v1.0.0-rc.3`, has no
   N-1: when no tag precedes the candidate and every published release of the repository is the
   candidate or a descendant, both report FIRST_RELEASE, not applicable, in the log, a notice and the
   step summary, never a silent pass or skip. (V1-3203, 2026-10-30) Left unset, the Makefile's

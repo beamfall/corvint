@@ -726,11 +726,15 @@ func runContext(ctx context.Context, arguments []string, stdin io.Reader, stdout
 	}
 	if options.command == "impact" {
 		buildFailed := false
+		// missBuild is the in-memory build time of a snapshot miss. Its notice is written only
+		// once the call is known to succeed: a refusal's stderr is its one JSON envelope
+		// (CCF-V1-004), so a slow build on a loaded host must not put a line ahead of it.
+		var missBuild time.Duration
 		build := func() (*contextindex.Index, error) {
 			started := time.Now()
 			index, err := contextindex.Build(ctx, options.root)
 			if err == nil {
-				noteSnapshotMissBuild(stderr, options.command, options.root, time.Since(started))
+				missBuild = time.Since(started)
 				return index, nil
 			}
 			buildFailed = true
@@ -805,6 +809,7 @@ func runContext(ctx context.Context, arguments []string, stdin io.Reader, stdout
 			emitError(stderr, err)
 			return 2
 		}
+		noteSnapshotMissBuild(stderr, options.command, options.root, missBuild)
 		if options.impactProducer {
 			return emitContextPayloadWithProducer(stdout, stderr, options.command, contextReceipt, currentProducer())
 		}

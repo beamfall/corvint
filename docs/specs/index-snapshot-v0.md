@@ -914,8 +914,11 @@ over bodies that cannot hold an import.
   write exactly one stderr line naming the verb, that no snapshot matches the tree, the build's
   duration in milliseconds and the JSON argv `["corvint","--root",ROOT,"index"]`. Stdout bytes,
   the exit code and the snapshot store are unchanged; a faster build and a snapshot hit write
-  nothing. The line is diagnostic: it is never evidence, ranking or authority input, and the read
-  stays read-only (invariant 4). The one-second floor keeps fixture-sized builds silent.
+  nothing. A call that refuses writes no notice, only its one refusal envelope (CCF-V1-004), so the
+  line is written only after the verb has a result to emit; a slow build on a loaded host cannot put
+  it ahead of a refusal. The line is diagnostic: it is never evidence, ranking or authority input,
+  and the read stays read-only (invariant 4). The one-second floor keeps fixture-sized builds
+  silent.
 - `IDX-SNAP-V0-103`: (accepted under the owner's standing auto-accept (2026-10-11) (V1-1640)) The
   generic import scanner runs its regular expression only over a body in which some `from` is
   followed by at least one of the expression's space runes and a quote, or some `import` by
@@ -1773,7 +1776,7 @@ topic, the dispatch line in `cmd/corvint/main.go`, the two lines in `runTaskCont
 | IDX-SNAP-V0-036 (accepted, decision 0517) | refresh regression matrix | `TestSnapshotRefreshCommitThenEvent` (removed), `TestSnapshotRefreshSingleFlight` (removed), `TestSnapshotRefreshInterrupted` (removed) (untested: the decision 0594 cut of PR #176 removed its last citing tests; whether its implementation remains is NOT_VERIFIED; no test cites it now, V1-5333) |
 | IDX-SNAP-V0-037 (standing auto-accept, V1-0328) | `BuildForSnapshot`, `snapshotReuseEnabled`, `loadReusePrior`, `priorFacts`, `takeUnchanged`, `attach`, `buildReusedVocabulary`, `mergeReusedPostings` | `TestSnapshotReuseMatchesColdBuild`, `TestSnapshotReuseRefusesUnverifiedPrior`, `TestSnapshotReuseRefusesRowsBoundToOtherBlobs`, `TestSnapshotReuseRecomputesIdentGraphForUnchangedReferrers`, `TestMergeReusedPostingsEqualsFullInversion`, `TestColdAndIncrementalSnapshotsAreByteIdentical` |
 | IDX-SNAP-V0-515 (standing) | `previousSnapshotRefresh`, `writeSnapshotRefreshRecord`, `runSnapshotRefreshWorker`, `startSnapshotRefreshReporting`, `snapshotRemediation` | `TestSnapshotRefreshPreviousOutcome` (removed), `TestSnapshotRefreshNoticeNamesPreviousOutcome` (removed), `TestSnapshotRefreshInterrupted` (removed); live run `docs/experiments/v1-0607-hook-refresh-qualification-20261030.json` |
-| IDX-SNAP-V0-102 (standing auto-accept, V1-1640) | `noteSnapshotMissBuild`, `snapshotMissNoticeAfter`, `compileTaskContext` | `TestSnapshotMissNoticeNamesTheBuild` (removed) (untested: the decision 0594 cut of PR #176 removed its last citing test; a path or function its row names remains; no test cites it now, V1-5333) |
+| IDX-SNAP-V0-102 (standing auto-accept, V1-1640) | `noteSnapshotMissBuild`, `snapshotMissNoticeAfter`, `compileTaskContext` | `TestSnapshotMissNoticeNeverPrecedesARefusal` in `cmd/corvint/index_snapshot_test.go` (impact's refusal and success halves; the context verb stays untested since the decision 0594 cut of PR #176, V1-5333) |
 | IDX-SNAP-V0-103 (standing auto-accept, V1-1640) | `mayHoldGenericImport`, `skipGenericImportSpaces`, `sourceImports` | `TestGenericImportPrefilterLosesNoMatch`, `FuzzGenericImportPrefilter` |
 | IDX-SNAP-V0-104 (standing auto-accept, V1-1640) | `withSnapshotMissNotice`, `timedMissBuild`, `repositoryQueryContext`, `authorityStartQueryContext` | `TestSnapshotMissNoticeNamesTheBuild` (removed) |
 | IDX-SNAP-V0-105 (standing auto-accept, V1-2237) | `decodeSnapshotValue`, `decodeMappedSnapshotValue`, `guardMappedRead` | `TestMappedSnapshotDecodeMatchesStreamedDecode`, `TestMappedSnapshotDecodeFaultIsAMiss` |
