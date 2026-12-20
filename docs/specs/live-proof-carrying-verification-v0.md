@@ -800,7 +800,7 @@ record that can justify skipping a test without weakening `LPCV-V0-008`, `LPCV-V
   the enclosing called method and its body lines; outside a method body, or in an uncalled
   method, they fall back. Load-time reach, block-structure changes (the keyword and bracket
   sequence of the edited lines, or the code outside them, differs), a new side that does not
-  parse under the index's Ruby (`ruby -c`) or cannot be checked, a side Ruby reads differently
+  parse under the index's Ruby (`ruby -c` on a staged file, so the source reads as UTF-8 in any locale; V1-5789) or cannot be checked, a side Ruby reads differently
   from the lexer or cannot be asked about, missing blobs, and every earlier fallback keep the
   static plan with the reason reported. Data-driven test-unit cases
   retain distinct identities. Witness: `TestIsolationAndChildren`, `TestUncalledMethodFallback`,
@@ -809,7 +809,7 @@ record that can justify skipping a test without weakening `LPCV-V0-008`, `LPCV-V
   `TestAnalyzeLinesBoundedReach`, `TestLineReachRules`, `TestLiveLineReach`, `TestLineStates`,
   `TestBindingSignatureKeepsLineText`, `TestLiveBindingSignatureAgreesWithRuby`,
   `TestBlankDelimitedFileBoundsNoHunk`, `TestAnalyzeLinesBlankDelimitedFileHunkKinds`,
-  `TestLiveBlankRunInStringBody`, `TestLiveEditBeyondTheLexer`,
+  `TestLiveBlankRunInStringBody`, `TestLiveEditBeyondTheLexer`, `TestRubySyntaxReadsUTF8WithoutLocale`,
   `TestEditBeyondTheLexerNeedsRuby`, `TestLiveRubyLexerAgainstTheLexer`,
   `TestLanguageDecideRubyAdmission`.
 - `LPCV-V0-7608`: (accepted, decision 0601 (owner 2026-11-16); V1-4365) The Ruby family is

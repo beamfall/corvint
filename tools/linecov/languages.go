@@ -2,7 +2,6 @@
 package main
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -205,8 +204,8 @@ var rubyAdmit = func(ctx context.Context, selectorRoot, runner string) error {
 }
 
 // rubySyntax returns the check that a changed source parses under the
-// index's Ruby (`ruby -c`), or nil without an interpreter. An interpreter of
-// another version than the index runner's fails every check.
+// index's Ruby (rubylinecov.RubySyntax), or nil without an interpreter. An
+// interpreter of another version than the index runner's fails every check.
 func rubySyntax(ctx context.Context, ruby, runner string) func(string, []byte) error {
 	if ruby == "" {
 		return nil
@@ -214,6 +213,7 @@ func rubySyntax(ctx context.Context, ruby, runner string) func(string, []byte) e
 	var once sync.Once
 	var versionErr error
 	env := withoutRubyCollector(os.Environ())
+	check := rubylinecov.RubySyntax(ctx, ruby, env)
 	return func(path string, src []byte) error {
 		once.Do(func() {
 			cmd := exec.CommandContext(ctx, ruby, "-e", "print RUBY_VERSION")
@@ -230,14 +230,7 @@ func rubySyntax(ctx context.Context, ruby, runner string) func(string, []byte) e
 		if versionErr != nil {
 			return versionErr
 		}
-		cmd := exec.CommandContext(ctx, ruby, "-c", "-")
-		cmd.Env = env
-		cmd.Stdin = bytes.NewReader(src)
-		out, err := cmd.CombinedOutput()
-		if err != nil {
-			return fmt.Errorf("%s", firstLine(strings.TrimSpace(string(out))))
-		}
-		return nil
+		return check(path, src)
 	}
 }
 

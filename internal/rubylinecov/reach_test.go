@@ -2,7 +2,6 @@
 package rubylinecov
 
 import (
-	"bytes"
 	"context"
 	"fmt"
 	"os"
@@ -396,14 +395,9 @@ func kept(p linecov.PackagePlan, name string) bool {
 	return false
 }
 
-// rubyCheck is `ruby -c` on PATH.
-func rubyCheck(_ string, src []byte) error {
-	cmd := exec.Command("ruby", "-c", "-")
-	cmd.Stdin = bytes.NewReader(src)
-	if out, err := cmd.CombinedOutput(); err != nil {
-		return fmt.Errorf("%s", out)
-	}
-	return nil
+// rubyCheck is the product's syntax check (RubySyntax) with ruby on PATH.
+func rubyCheck(path string, src []byte) error {
+	return RubySyntax(context.Background(), "ruby", os.Environ())(path, src)
 }
 
 // LPCV-V0-7605: measured end to end. Each reach edit is committed on a real
@@ -1051,7 +1045,8 @@ func TestBlankDelimitedFileBoundsNoHunk(t *testing.T) {
 // for a line that does not parse.
 func localTables(t *testing.T, lines []string) []string {
 	t.Helper()
-	script := `STDIN.each_line(chomp: true) do |line|
+	script := `STDIN.set_encoding("UTF-8") # read UTF-8 whatever the locale (V1-5789)
+STDIN.each_line(chomp: true) do |line|
   begin
     root = RubyVM::AbstractSyntaxTree.parse("def probe(flag)\n#{line}\nend\n")
     puts root.children[2].children[1].children[0].join(",")
