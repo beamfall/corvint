@@ -155,7 +155,7 @@ provenance assets needed for a deliberate source-release policy. No sdist is in 
   sdist-inclusion policy that has no packaging pipeline behind it. This stable ID is retained for
   the retirement record and MUST NOT be reused for a successor.
 - `ARTIFACT-GO-V0-001`: the archive builder MUST consume the exact clean commit, target matrix,
-  `go1.27.4` (or `go1.27.5` in stage B of decision 0602) / `GOTOOLCHAIN=local` selection (decision 0557), `CGO_ENABLED=0`, `-trimpath`, offline module settings,
+  `GOTOOLCHAIN=local` selection of the Go toolchain that manifest names (decision 0557: `go1.27.4`, which stage C of decision 0602 moves to `go1.27.5`; the archive verifiers admit either but require the request and the manifest to name the same one), `CGO_ENABLED=0`, `-trimpath`, offline module settings,
   binary names, and legal-file digests already pinned by
   `conformance/release-artifact-v0/manifest.json`. It MUST reject drift instead of selecting a
   toolchain, target, dependency, file, or notice from ambient state.

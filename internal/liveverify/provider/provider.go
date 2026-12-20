@@ -1313,7 +1313,15 @@ func deadlineExpired(ctx context.Context) bool {
 // `go env GOVERSION` before anything runs, so the file only selects which admitted tuple
 // to request.
 func goRootVersion(goRoot string) (string, error) {
-	file, err := os.Open(filepath.Join(goRoot, "VERSION"))
+	path := filepath.Join(goRoot, "VERSION")
+	// Refuse anything but a regular file before opening: a FIFO here would block validateConfig,
+	// which has no context to cancel it.
+	if info, err := os.Lstat(path); err != nil {
+		return "", err
+	} else if !info.Mode().IsRegular() {
+		return "", fmt.Errorf("GOROOT/VERSION is not a regular file")
+	}
+	file, err := os.Open(path)
 	if err != nil {
 		return "", err
 	}

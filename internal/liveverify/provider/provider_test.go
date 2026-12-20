@@ -1211,4 +1211,11 @@ func TestAdmittedGoToolchainIsReadFromGOROOT(t *testing.T) {
 	if _, err := goRootVersion(t.TempDir()); err == nil {
 		t.Fatal("missing GOROOT/VERSION was read")
 	}
+	irregular := t.TempDir()
+	if err := os.Mkdir(filepath.Join(irregular, "VERSION"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := goRootVersion(irregular); err == nil || !strings.Contains(err.Error(), "not a regular file") {
+		t.Fatalf("irregular GOROOT/VERSION was opened: %v", err)
+	}
 }
