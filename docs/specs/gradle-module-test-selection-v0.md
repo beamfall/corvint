@@ -44,14 +44,17 @@ All requirements are experimental under the owner's standing lane auto-accept (2
   - optional `always`: tasks that run whenever a module is selected.
   - optional `ignore`: relative globs for paths no module or test reads.
   - optional `reads`: per-module relative paths its tests read at run time outside its directory.
+  - optional `computedReads`: per-module exact arguments of computed `rootProject.file` reads that
+    the project vouches name nothing a test reads in the repository (GMS-V0-004).
 
   Unknown members, an invalid module path or task, or an escaping glob or `reads` path MUST make the declaration
   Invalid. So MUST a language the `languages` member does not declare with a full command. An
   invalid configuration given to the selector MUST select Full.
 - `GMS-V0-003`: Each settings or build file MUST be read with a bound (1 MiB). A larger file is
   not modelled and the selection MUST be Full.
-- `GMS-V0-004`: The module set MUST come from `include` statements in `settings.gradle(.kts)` with
-  literal project paths. Each of these MUST select Full, naming the cause:
+- `GMS-V0-004`: The module set MUST come from every `include` call in `settings.gradle(.kts)`, at a
+  line start or not, with literal project paths. Settings and build files MUST be read only inside
+  the checkout. Each of these MUST select Full, naming the cause:
   - a missing settings file
   - a computed include
   - a `projectDir` or `buildFileName` override, matched case-insensitively
@@ -59,15 +62,19 @@ All requirements are experimental under the owner's standing lane auto-accept (2
     `subprojects`, `projectsLoaded`, `projectsEvaluated`)
   - a `project(...)` reference or `projects.` accessor in the root build file
   - an included module whose directory exists but has no build file
-  - a computed or unknown `project(...)` reference
+  - a computed or unknown `project(...)` reference, including a literal prefix that an expression
+    extends (`project(":core" + suffix)`)
   - an unknown `projects.` accessor
   - a `subprojects {}` or `allprojects {}` block in a module build file
   - an `apply(from = ...)` or `apply from:` script in a module build file
   - a build file of its own in the directory of a project that a nested include creates implicitly
     (`include(":a:b")` creates `:a`)
-  - a computed or escaping `rootProject.file` path
+  - a computed `rootProject.file` path, unless `computedReads` names that module and that exact
+    argument, the project vouching that it names nothing a test reads in the repository
+  - an escaping `rootProject.file` path
+  - a settings or build file reached through a link outside the checkout
   - a change under a path that settings names (`includeBuild`, `uri`, `file`)
-  - a configured `modules` or `reads` module that settings does not include
+  - a configured `modules`, `reads` or `computedReads` module that settings does not include
 - `GMS-V0-005`: A change to any of the following MUST select Full:
   - root `settings.gradle(.kts)` or `build.gradle(.kts)`
   - `gradle.properties` or `local.properties`
@@ -95,13 +102,14 @@ All requirements are experimental under the owner's standing lane auto-accept (2
   MUST run in one invocation: `argv` followed by the tasks in manifest order. Languages the member
   does not name keep their own commands. The units are placed even when the plan chose no Gradle
   language unit, because a change the language selectors do not claim (a resource, a manifest) can
-  still reach a module's tests.
+  still reach a module's tests. A plan whose only units are these tasks is NARROWED, not NOTHING.
 - `GMS-V0-012`: Each of these MUST keep the declared full commands of the Gradle languages. A
   Full selection or the argument limit MUST place them even when the plan chose no Gradle language
   unit, since an unmodelled path (a script the build runs) can still reach Gradle tests:
   - a Full selection
   - a FULL plan
-  - the ci runner profile
+  - the ci runner profile, which names them as required checks when the selection is Full or has
+    tasks
   - a declaration without a `gradle` member
   - a task list whose single invocation would exceed the argument limit (`contract.ArgvFits`)
 - `GMS-V0-013`: Each test file the plan's language selectors chose for a Gradle language MUST
@@ -150,13 +158,13 @@ Beamfall Android), never to a smaller set.
 | `GMS-V0-001` | `Select` over `fs.FS` in `internal/gradlemodules/gradlemodules.go` | `TestGMSV0006LeafChangeSelectsOnlyItself`, `TestGMSV0007CoreChangeSelectsDependents` (both read an in-memory `fstest.MapFS`) |
 | `GMS-V0-002` | `Config.Validate`; `gradleDeclaration` in `internal/sessiontest/declared.go` | `TestGMSV0002InvalidConfigIsFull`, `TestGMSV0002GradleDeclaration` |
 | `GMS-V0-003` | `MaxFileBytes`, `readFirst` | `TestGMSV0004UnmodelledSettingsFailClosed` (oversized case) |
-| `GMS-V0-004` | `readProject` | `TestGMSV0004UnmodelledSettingsFailClosed` |
+| `GMS-V0-004` | `readProject`; `os.OpenRoot` in `cmd/corvint/test.go` | `TestGMSV0004UnmodelledSettingsFailClosed`, `TestGMSV0004InlineIncludes`, `TestGMSV0004SymlinkOutsideCheckout`, `TestGMSV0004VouchedComputedRead` |
 | `GMS-V0-005` | `rootConfig`, `configDirs` | `TestGMSV0005BuildConfigurationIsFull` |
 | `GMS-V0-006` | `Select` ownership | `TestGMSV0006LeafChangeSelectsOnlyItself` |
 | `GMS-V0-007` | `Select` reverse-dependency walk | `TestGMSV0007CoreChangeSelectsDependents` |
 | `GMS-V0-008` | shared directories in `readProject`; `Config.Reads` | `TestGMSV0008SharedSourceDirectory`, `TestGMSV0008DeclaredReads` |
 | `GMS-V0-009` | `Select` unowned paths | `TestGMSV0009UnownedPathsFailClosed` |
 | `GMS-V0-010` | task assembly in `Select` | `TestGMSV0010TestlessModulesAndAlways` |
-| `GMS-V0-011` | `placeGradle` in `internal/sessiontest/plan.go`; the `declared:gradle:` case in `Invocations`; `testFillPlan` in `cmd/corvint/test.go` | `TestGMSV0011NarrowedPlanRunsModuleTasks`, `TestGMSV0011EmptySelectionAndOtherLanguages` |
+| `GMS-V0-011` | `placeGradle` in `internal/sessiontest/plan.go`; the `declared:gradle:` case in `Invocations`; `testFillPlan` in `cmd/corvint/test.go` | `TestGMSV0011NarrowedPlanRunsModuleTasks`, `TestGMSV0011EmptySelectionAndOtherLanguages`, `TestGMSV0011GradleTasksAloneAreNarrowed` |
 | `GMS-V0-012` | `placeGradle` guards | `TestGMSV0012FullKeepsDeclaredSuite` |
 | `GMS-V0-013` | `observed` in `Select`; `gradleObserved` in `cmd/corvint/test.go` | `TestGMSV0013ObservedTestsKeepTheirModule` |

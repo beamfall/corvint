@@ -3,6 +3,8 @@
 package gradlemodules
 
 import (
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -155,6 +157,15 @@ func TestGMSV0004UnmodelledSettingsFailClosed(t *testing.T) {
 			f["libs/y/build.gradle.kts"] = &fstest.MapFile{Data: []byte(`plugins { }`)}
 			f["libs/build.gradle.kts"] = &fstest.MapFile{Data: []byte(`plugins { }`)}
 		},
+		"computed project suffix": func(f fstest.MapFS) {
+			f["app/build.gradle.kts"].Data = append(f["app/build.gradle.kts"].Data, "dependencies { api(project(\":core\" + \"-extra\")) }\n"...)
+		},
+		"computed root path": func(f fstest.MapFS) {
+			f["app/build.gradle.kts"].Data = append(f["app/build.gradle.kts"].Data, "val s = rootProject.file(sharedPath)\n"...)
+		},
+		"escaping root path": func(f fstest.MapFS) {
+			f["app/build.gradle.kts"].Data = append(f["app/build.gradle.kts"].Data, "val s = rootProject.file(\"../outside\")\n"...)
+		},
 		"included build": func(f fstest.MapFS) {
 			f["settings.gradle.kts"].Data = append(f["settings.gradle.kts"].Data, "includeBuild(\"tools/plugin\")\n"...)
 		},
@@ -224,5 +235,77 @@ func TestAccessorName(t *testing.T) {
 		if got := accessorName(in); got != want {
 			t.Errorf("accessorName(%q) = %q, want %q", in, got, want)
 		}
+	}
+}
+
+// GMS-V0-004: every include call counts, not only one that starts a line;
+// a dropped include would lose that module's dependencies.
+func TestGMSV0004InlineIncludes(t *testing.T) {
+	files := fixture()
+	files["settings.gradle.kts"] = &fstest.MapFile{Data: []byte("include(\":core\"); include(\":app\")\ninclude(\":feature-x\", \":bench\")\n")}
+	got := Select(files, config(), []string{"core/src/main/kotlin/Core.kt"}, nil)
+	if want := []string{":app:testDebugUnitTest", ":core:testDebugUnitTest"}; got.Full || !slices.Equal(got.Tasks, want) {
+		t.Fatalf("got %+v, want tasks %v", got, want)
+	}
+}
+
+// GMS-V0-004: read through os.Root, as corvint test does, a build file that
+// links outside the checkout is refused rather than followed.
+func TestGMSV0004SymlinkOutsideCheckout(t *testing.T) {
+	outside, root := t.TempDir(), t.TempDir()
+	for name, text := range map[string]string{
+		"settings.gradle.kts":      `include(":app")`,
+		"app/src/main/kotlin/A.kt": `class A`,
+	} {
+		path := filepath.Join(root, filepath.FromSlash(name))
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(text), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	target := filepath.Join(outside, "build.gradle.kts")
+	if err := os.WriteFile(target, []byte(`plugins { }`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(target, filepath.Join(root, "app", "build.gradle.kts")); err != nil {
+		t.Skipf("symlinks unavailable: %v", err)
+	}
+	checkout, err := os.OpenRoot(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer checkout.Close()
+	if got := Select(checkout.FS(), config(), []string{"app/src/main/kotlin/A.kt"}, nil); !got.Full {
+		t.Fatalf("Full = false through an escaping link: %+v", got)
+	}
+}
+
+// GMS-V0-004: a computed root read selects Full unless the project vouches
+// for that exact argument in gradle.computedReads for that module.
+func TestGMSV0004VouchedComputedRead(t *testing.T) {
+	files := fixture()
+	files["app/build.gradle.kts"].Data = append(files["app/build.gradle.kts"].Data, "storeFile = rootProject.file(keystorePath!!)\n"...)
+	changed := []string{"feature-x/src/main/kotlin/X.kt"}
+	if got := Select(files, config(), changed, nil); !got.Full {
+		t.Fatalf("unvouched computed read: %+v", got)
+	}
+	vouched := config()
+	vouched.ComputedReads = map[string][]string{":app": {"keystorePath!!"}}
+	if got := Select(files, vouched, changed, nil); got.Full || !slices.Equal(got.Tasks, []string{":feature-x:testDebugUnitTest"}) {
+		t.Fatalf("vouched computed read: %+v", got)
+	}
+	vouched.ComputedReads = map[string][]string{":core": {"keystorePath!!"}}
+	if got := Select(files, vouched, changed, nil); !got.Full {
+		t.Fatalf("another module's vouch applied to :app: %+v", got)
+	}
+	vouched.ComputedReads = map[string][]string{":gone": {"keystorePath!!"}}
+	if got := Select(files, vouched, changed, nil); !got.Full {
+		t.Fatalf("vouch for an unincluded module: %+v", got)
+	}
+	vouched.ComputedReads = map[string][]string{":app": {"f(x)"}}
+	if got := Select(files, vouched, changed, nil); !got.Full {
+		t.Fatalf("invalid vouched argument: %+v", got)
 	}
 }

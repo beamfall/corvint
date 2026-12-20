@@ -517,7 +517,13 @@ func Build(input Input) (Manifest, error) {
 		manifest.Units = append(manifest.Units, Unit{Adapter: AdapterProvider, Shard: 0, Slice: SliceWhole, Unit: id})
 	}
 	if manifest.Scope != ScopeFull {
+		units := len(manifest.Units)
 		manifest.placeGradle(input, languages)
+		// A module-owned change no language selector claims (a resource)
+		// can still select Gradle tasks: the plan is then not empty.
+		if manifest.Scope == ScopeNothing && (len(manifest.Units) != units || len(languages) != 0) {
+			manifest.Scope, manifest.Reason = ScopeNarrowed, ""
+		}
 	}
 	for _, language := range sortedKeys(languages) {
 		manifest.declaredLanguage(input, language)
@@ -760,7 +766,17 @@ const GradleUnitPrefix = "declared:gradle:"
 // not name.
 func (m *Manifest) placeGradle(input Input, languages map[string]bool) {
 	config, selection := input.Declared.Gradle, input.Gradle
-	if config == nil || selection == nil || m.RunnerProfile == ProfileCI {
+	if config == nil || selection == nil {
+		return
+	}
+	if m.RunnerProfile == ProfileCI {
+		// CI launches only Go: a selection that reaches Gradle tests names
+		// the Gradle languages' full commands as required checks.
+		if selection.Full || len(selection.Tasks) != 0 {
+			for _, language := range config.Languages {
+				languages[language] = true
+			}
+		}
 		return
 	}
 	// A Full selection, or tasks that would not fit the argument limit as

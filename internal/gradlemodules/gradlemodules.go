@@ -48,6 +48,12 @@ type Config struct {
 	// directory or a file) its tests read at run time outside its own
 	// directory; a change there selects the module (GMS-V0-008).
 	Reads map[string][]string `json:"reads,omitempty"`
+	// ComputedReads vouches, per Gradle project path, for the exact
+	// arguments of computed `rootProject.file` reads in its build file that
+	// name nothing a test reads in the repository, such as a release
+	// keystore chosen by an environment variable. Any other computed root
+	// read still selects Full (GMS-V0-004).
+	ComputedReads map[string][]string `json:"computedReads,omitempty"`
 }
 
 // Validate refuses a declaration the selector cannot apply exactly.
@@ -88,6 +94,16 @@ func (c Config) Validate() error {
 		for _, read := range paths {
 			if clean, ok := relativeDir(".", read); !ok || clean != strings.TrimSuffix(read, "/") {
 				return fmt.Errorf("gradle.reads[%q] has an invalid path %q", module, read)
+			}
+		}
+	}
+	for module, arguments := range c.ComputedReads {
+		if !projectPath(module) {
+			return fmt.Errorf("gradle.computedReads has an invalid project path %q", module)
+		}
+		for _, argument := range arguments {
+			if strings.TrimSpace(argument) != argument || argument == "" || strings.ContainsAny(argument, "()\n") {
+				return fmt.Errorf("gradle.computedReads[%q] has an invalid argument %q", module, argument)
 			}
 		}
 	}
@@ -147,7 +163,7 @@ func Select(fsys fs.FS, config Config, changed, observed []string) Selection {
 			}
 		}
 	}
-	project, err := readProject(fsys)
+	project, err := readProject(fsys, config.ComputedReads)
 	if err != nil {
 		return full("%s", err)
 	}
@@ -162,6 +178,11 @@ func Select(fsys fs.FS, config Config, changed, observed []string) Selection {
 		}
 		for _, read := range config.Reads[module] {
 			project.addShared(strings.TrimSuffix(read, "/"), module)
+		}
+	}
+	for _, module := range slices.Sorted(maps.Keys(config.ComputedReads)) {
+		if _, ok := project.dirs[module]; !ok {
+			return full("gradle.computedReads names %s, which the settings do not include", module)
 		}
 	}
 	why := map[string]string{}
@@ -266,14 +287,16 @@ func (p project) owners(name string) []string {
 var (
 	lineComment    = regexp.MustCompile(`(?m)//.*$`)
 	blockComment   = regexp.MustCompile(`(?s)/\*.*?\*/`)
-	includeCall    = regexp.MustCompile(`(?m)^\s*include\b\s*\(?([^)\n]*)\)?`)
+	includeCall    = regexp.MustCompile(`\binclude\b\s*\(?([^)\n]*)\)?`)
 	quoted         = regexp.MustCompile(`^\s*["'](:[^"']*)["']\s*$`)
 	projectDir     = regexp.MustCompile(`(?i)projectDir|buildFileName`)
 	settingsHook   = regexp.MustCompile(`\b(?:beforeProject|afterProject|allprojects|subprojects|projectsLoaded|projectsEvaluated)\b`)
 	settingsPath   = regexp.MustCompile(`\b(?:uri|file|includeBuild)\s*\(\s*["']([^"'$]+)["']`)
-	projectCall    = regexp.MustCompile(`\bproject\s*\(\s*(?:path\s*=\s*)?(["']?)([^"')\s,]*)`)
+	projectCall    = regexp.MustCompile(`\bproject\s*\(\s*(?:path\s*[=:]\s*)?([^,)]*)`)
+	projectLiteral = regexp.MustCompile(`^["'](:[^"'$]*)["']\s*$`)
 	accessor       = regexp.MustCompile(`\bprojects((?:\.[A-Za-z_][A-Za-z0-9_]*)+)`)
-	rootFile       = regexp.MustCompile(`\b(?:rootProject\.file|rootDir\.resolve|rootProject\.layout\.projectDirectory\.(?:dir|file))\s*\(\s*["']([^"']+)["']`)
+	rootFile       = regexp.MustCompile(`\b(?:rootProject\.file|rootDir\.resolve|rootProject\.layout\.projectDirectory\.(?:dir|file))\s*\(([^)]*)\)?`)
+	rootLiteral    = regexp.MustCompile(`^\s*["']([^"'$]+)["']\s*$`)
 	relativeFile   = regexp.MustCompile(`\b(?:file|files|srcDir|srcDirs)\s*\(\s*["'](\.\./[^"']+)["']`)
 	appliedScript  = regexp.MustCompile(`\bapply\s*\(?\s*from\b`)
 	dynamicProject = regexp.MustCompile(`\b(?:subprojects|allprojects)\s*\{`)
@@ -283,7 +306,7 @@ func stripComments(text string) string {
 	return lineComment.ReplaceAllString(blockComment.ReplaceAllString(text, ""), "")
 }
 
-func readProject(fsys fs.FS) (project, error) {
+func readProject(fsys fs.FS, vouched map[string][]string) (project, error) {
 	settingsName, settings, err := readFirst(fsys, "settings.gradle.kts", "settings.gradle")
 	if err != nil {
 		return project{}, err
@@ -368,10 +391,13 @@ func readProject(fsys fs.FS) (project, error) {
 			return project{}, fmt.Errorf("%s applies another script, which is not modelled", name)
 		}
 		for _, match := range projectCall.FindAllStringSubmatch(build, -1) {
-			target := match[2]
-			if match[1] == "" || !projectPath(target) {
+			// The whole first argument must be one literal: project(":a" + x)
+			// names some other project than ":a" (GMS-V0-004).
+			literal := projectLiteral.FindStringSubmatch(strings.TrimSpace(match[1]))
+			if literal == nil || !projectPath(literal[1]) {
 				return project{}, fmt.Errorf("%s references a project that is not a literal path", name)
 			}
+			target := literal[1]
 			if _, ok := p.dirs[target]; !ok {
 				return project{}, fmt.Errorf("%s depends on %s, which the settings do not include", name, target)
 			}
@@ -385,10 +411,18 @@ func readProject(fsys fs.FS) (project, error) {
 			p.addDependent(target, module)
 		}
 		for _, match := range rootFile.FindAllStringSubmatch(build, -1) {
-			if strings.Contains(match[1], "$") {
-				return project{}, fmt.Errorf("%s reads a computed root path", name)
+			literal := rootLiteral.FindStringSubmatch(match[1])
+			if literal == nil && slices.Contains(vouched[module], strings.TrimSpace(match[1])) {
+				continue
 			}
-			if clean, ok := relativeDir(".", match[1]); ok && !within(clean, dir) {
+			if literal == nil {
+				return project{}, fmt.Errorf("%s reads a computed root path %q that gradle.computedReads does not vouch for", name, strings.TrimSpace(match[1]))
+			}
+			clean, ok := relativeDir(".", literal[1])
+			if !ok {
+				return project{}, fmt.Errorf("%s reads %s, outside the repository", name, literal[1])
+			}
+			if !within(clean, dir) {
 				p.addShared(clean, module)
 			}
 		}

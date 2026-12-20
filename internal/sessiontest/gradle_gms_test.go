@@ -159,4 +159,27 @@ func TestGMSV0012FullKeepsDeclaredSuite(t *testing.T) {
 			t.Fatalf("ci profile placed %s", unit)
 		}
 	}
+	// CI launches only Go, so a Full selection from a shell-only change
+	// still names the Gradle command as a required check.
+	input = gradleInput(t, full, "shell:script/fresh.sh")
+	input.RunnerProfile = ProfileCI
+	if m, err = Build(input); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Contains(m.Checks, "make gate") {
+		t.Fatalf("ci profile with a Full selection: checks %v lack make gate", m.Checks)
+	}
+}
+
+// GMS-V0-011: Gradle tasks with no other selected unit make the plan
+// NARROWED, not NOTHING, since they run.
+func TestGMSV0011GradleTasksAloneAreNarrowed(t *testing.T) {
+	selection := &gradlemodules.Selection{Modules: []string{":app"}, Tasks: []string{":app:testDebugUnitTest"}, Why: map[string]string{":app": "owns app/src/main/res/x.png"}}
+	m, err := Build(gradleInput(t, selection))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if m.Scope != ScopeNarrowed || !slices.Equal(unitNames(m), []string{GradleUnitPrefix + ":app:testDebugUnitTest"}) {
+		t.Fatalf("scope %s units %v", m.Scope, unitNames(m))
+	}
 }

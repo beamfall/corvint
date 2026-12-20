@@ -864,7 +864,15 @@ func testFillPlan(ctx context.Context, input *sessiontest.Input, receipt affecte
 	if input.Declared.Gradle != nil {
 		// GMS-V0-011: the module selection reads the planned tree's settings
 		// and build files; it narrows only the Gradle languages' commands.
-		selection := gradlemodules.Select(os.DirFS(root), *input.Declared.Gradle, receipt.Plan.Dirty, gradleObserved(*input, root))
+		// os.Root keeps every read inside the checkout: a symlinked build
+		// file or module directory that leaves it is refused, not followed.
+		var selection gradlemodules.Selection
+		if checkout, err := os.OpenRoot(root); err != nil {
+			selection = gradlemodules.Selection{Full: true, Reason: "the checkout cannot be opened: " + err.Error()}
+		} else {
+			selection = gradlemodules.Select(checkout.FS(), *input.Declared.Gradle, receipt.Plan.Dirty, gradleObserved(*input, root))
+			_ = checkout.Close()
+		}
 		input.Gradle = &selection
 	}
 	return nil

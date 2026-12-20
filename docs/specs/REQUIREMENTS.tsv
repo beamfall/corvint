@@ -5874,7 +5874,7 @@ GSL-V0-007	docs/specs/gosec-lint-gate-v0.md	A fixture test MUST run the real `go
 GMS-V0-001	docs/specs/gradle-module-test-selection-v0.md	The selector MUST be a static reader. It MUST NOT run Gradle, resolve dependenci	unrecorded	-
 GMS-V0-002	docs/specs/gradle-module-test-selection-v0.md	`.corvint/test-commands.json` MAY declare a `gradle` member with these fields:	unrecorded	-
 GMS-V0-003	docs/specs/gradle-module-test-selection-v0.md	Each settings or build file MUST be read with a bound (1 MiB). A larger file is	unrecorded	-
-GMS-V0-004	docs/specs/gradle-module-test-selection-v0.md	The module set MUST come from `include` statements in `settings.gradle(.kts)` wi	unrecorded	-
+GMS-V0-004	docs/specs/gradle-module-test-selection-v0.md	The module set MUST come from every `include` call in `settings.gradle(.kts)`, a	unrecorded	-
 GMS-V0-005	docs/specs/gradle-module-test-selection-v0.md	A change to any of the following MUST select Full:	unrecorded	-
 GMS-V0-006	docs/specs/gradle-module-test-selection-v0.md	A path MUST belong to the module whose directory (its path with `:` as `/`) is t	unrecorded	-
 GMS-V0-007	docs/specs/gradle-module-test-selection-v0.md	The selection MUST also contain every module that depends on a selected module,	unrecorded	-
