@@ -812,7 +812,21 @@ func readProject(fsys fs.FS, vouched map[string][]string, vouchedSettings []stri
 				// srcDir("fixtures/data") in app reads app/fixtures/data, which
 				// a nested :app:fixtures owns: record it so a change there
 				// selects :app too (GMS-V0-008).
-				if strings.Contains(read, "$") || !plainPath.MatchString(read) {
+				// "fixtures/$variant" and "fixtures/" + variant read somewhere
+				// under fixtures: the static prefix's directory covers them,
+				// and is shared when a nested module overlaps it (GMS-V0-008).
+				if prefix, computed := computedPrefix(read, joined(build[:loc[0]], build[loc[1]:])); computed {
+					cover, ok := relativeDir(dir, prefix)
+					if !ok || !within(cover, dir) || p.ownRead(cover, module) {
+						continue
+					}
+					if end := callEnd(build[loc[1]:]); end >= 0 && chainedPath.MatchString(build[loc[1]+end:]) {
+						return project{}, fmt.Errorf("%s chains a call that changes %q, which is not modelled", name, read)
+					}
+					p.addShared(cover, module)
+					continue
+				}
+				if !plainPath.MatchString(read) {
 					continue
 				}
 				// file("src").parentFile.resolve("x") reads x, not src.
@@ -916,6 +930,23 @@ func callArguments(text string) ([]string, bool) {
 
 // joined reports whether the literal between before and after is joined to
 // more text, by + or by a method called on it, rather than used whole.
+// computedPrefix returns the directory of the static part of a literal that
+// is computed ("fixtures/$variant") or joined to another value, "." when the
+// static part names no directory; computed is false for a whole literal.
+func computedPrefix(read string, isJoined bool) (prefix string, computed bool) {
+	if i := strings.Index(read, "$"); i >= 0 {
+		read, computed = read[:i], true
+	}
+	if !computed && !isJoined {
+		return "", false
+	}
+	slash := strings.LastIndex(read, "/")
+	if slash < 0 || !plainPath.MatchString(read[:slash]) {
+		return ".", true
+	}
+	return read[:slash], true
+}
+
 func joined(before, after string) bool {
 	before, after = strings.TrimRight(before, " \t\r\n"), strings.TrimLeft(after, " \t\r\n")
 	return strings.HasSuffix(before, "+") || strings.HasPrefix(after, "+") || strings.HasPrefix(after, ".")

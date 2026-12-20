@@ -795,3 +795,22 @@ func TestGMSV0008EscapedPlainRead(t *testing.T) {
 		t.Fatalf("an escaped plain read did not select its reader: %+v", got)
 	}
 }
+
+// GMS-V0-008: a computed or joined read into a nested module selects the
+// reading module through its static prefix.
+func TestGMSV0008ComputedReadUnderNestedModule(t *testing.T) {
+	for name, build := range map[string]string{
+		"template": "val variant = \"data\"\nsourceSets { test { resources.srcDir(\"fixtures/$variant\") } }\n",
+		"joined":   "val variant = \"data\"\nsourceSets { test { resources.srcDir(\"fixtures/\" + variant) } }\n",
+		"bare":     "val variant = \"fixtures\"\nsourceSets { test { resources.srcDir(\"${variant}/data\") } }\n",
+	} {
+		files := fixture()
+		files["settings.gradle.kts"] = &fstest.MapFile{Data: []byte("include(\":core\", \":app\", \":app:fixtures\", \":feature-x\", \":bench\")\n")}
+		files["app/fixtures/build.gradle.kts"] = &fstest.MapFile{Data: []byte("plugins { id(\"java\") }\n")}
+		files["app/build.gradle.kts"] = &fstest.MapFile{Data: []byte(build)}
+		got := Select(files, config(), []string{"app/fixtures/data/x.json"}, nil)
+		if !got.Full && !slices.Contains(got.Modules, ":app") {
+			t.Errorf("%s: a computed read did not select its reader: %+v", name, got)
+		}
+	}
+}
