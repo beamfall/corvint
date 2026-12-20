@@ -676,3 +676,14 @@ func TestGMSV0008ReadUnderNestedModule(t *testing.T) {
 		}
 	}
 }
+
+// GMS-V0-004: a root build path call whose result a chained call changes,
+// as .parentFile does, is not modelled.
+func TestGMSV0004RootBuildChainedPath(t *testing.T) {
+	files := fixture()
+	delete(files, "build.gradle.kts")
+	files["build.gradle"] = &fstest.MapFile{Data: []byte("subprojects { sourceSets { test { resources.srcDirs = [rootProject.file(\"core/fixtures\").parentFile] } } }\n")}
+	if got := Select(files, config(), []string{"core/other.json"}, nil); !got.Full || !strings.Contains(got.Reason, "chains a call") {
+		t.Fatalf("a chained root build read was modelled: %+v", got)
+	}
+}

@@ -339,7 +339,7 @@ var (
 	// chainedPath is a call after a root read that names another path.
 	// It may follow any run of property reads and no-argument calls, as
 	// .asFile.resolveSibling("x") or .get().asFile.parentFile does.
-	chainedPath = regexp.MustCompile(`^(?:\s*\.\s*[A-Za-z_]\w*(?:\s*\(\s*\))?)*\s*(?:\.\s*(?:resolve\w*|parent\w*|getParent\w*|dir|file|files|div|sibling\w*|relativize|normalize|toPath)\b|/)`)
+	chainedPath = regexp.MustCompile(`^(?:\s*\.\s*[A-Za-z_]\w*(?:\s*\(\s*\))?)*\s*(?:\.\s*(?:resolve\w*|parent\w*|getParent\w*|canonical\w*|absolute\w*|getCanonical\w*|getAbsolute\w*|dir|file|files|div|sibling\w*|relativize|normalize|toPath)\b|/)`)
 	// relativeTo(rootDir) names a path relative to the root and reads nothing.
 	relativeToRoot = regexp.MustCompile(`\brelativeTo\s*\(\s*$`)
 	quoted         = regexp.MustCompile(`^\s*["'](:[^"']*)["']\s*$`)
@@ -387,7 +387,7 @@ var (
 // code after it (GMS-V0-004). An unterminated string or block comment is not
 // modelled, so it reports false and the caller selects Full.
 func stripComments(text string) (string, bool) {
-	var out strings.Builder
+	out := make([]byte, 0, len(text))
 	for i := 0; i < len(text); {
 		switch {
 		case strings.HasPrefix(text[i:], `"""`):
@@ -395,7 +395,7 @@ func stripComments(text string) (string, bool) {
 			if end < 0 {
 				return "", false
 			}
-			out.WriteString(text[i : i+3+end+3])
+			out = append(out, text[i:i+3+end+3]...)
 			i += 3 + end + 3
 		case text[i] == '"' || text[i] == '\'':
 			end := i + 1
@@ -408,12 +408,12 @@ func stripComments(text string) (string, bool) {
 			if end >= len(text) || text[end] != text[i] {
 				return "", false
 			}
-			out.WriteString(text[i : end+1])
+			out = append(out, text[i:end+1]...)
 			i = end + 1
 		case strings.HasPrefix(text[i:], "//"):
 			end := strings.IndexByte(text[i:], '\n')
 			if end < 0 {
-				return out.String(), true
+				return string(out), true
 			}
 			i += end
 		case strings.HasPrefix(text[i:], "/*"):
@@ -426,7 +426,7 @@ func stripComments(text string) (string, bool) {
 				case strings.HasPrefix(text[j:], "*/"):
 					depth, j = depth-1, j+1
 				case text[j] == '\n':
-					out.WriteByte('\n')
+					out = append(out, '\n')
 				}
 			}
 			if depth > 0 {
@@ -437,20 +437,21 @@ func stripComments(text string) (string, bool) {
 			// projects\n    .core and rootDir\n    .resolve("x") are one
 			// reference: join a member access across whitespace so each
 			// pattern reads it as written on one line (GMS-V0-004).
-			kept := strings.TrimRight(out.String(), " \t\r\n")
-			out.Reset()
-			out.WriteString(kept)
-			out.WriteByte('.')
+			// Trimming in place keeps the join linear in the file's size.
+			for len(out) > 0 && strings.IndexByte(" \t\r\n", out[len(out)-1]) >= 0 {
+				out = out[:len(out)-1]
+			}
+			out = append(out, '.')
 			i++
 			for i < len(text) && strings.IndexByte(" \t\r\n", text[i]) >= 0 {
 				i++
 			}
 		default:
-			out.WriteByte(text[i])
+			out = append(out, text[i])
 			i++
 		}
 	}
-	return out.String(), true
+	return string(out), true
 }
 
 func readProject(fsys fs.FS, vouched map[string][]string, vouchedSettings []string) (project, error) {
@@ -602,6 +603,11 @@ func readProject(fsys fs.FS, vouched map[string][]string, vouchedSettings []stri
 			if wholeCheckout(argument) {
 				return project{}, fmt.Errorf("%s reads the whole checkout through %s, which is not modelled", rootName, strings.TrimSpace(argument))
 			}
+		}
+		// rootProject.file("core/fixtures").parentFile reads core, not the
+		// literal (GMS-V0-004).
+		if end := callEnd(root[call[1]:]); end >= 0 && chainedPath.MatchString(root[call[1]+end:]) {
+			return project{}, fmt.Errorf("%s chains a call that changes a path it reads, which is not modelled", rootName)
 		}
 	}
 	// Groovy's srcDir "$rootDir/core/fixtures" is the same call without
