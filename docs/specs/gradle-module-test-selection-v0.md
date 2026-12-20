@@ -140,7 +140,8 @@ All requirements are experimental under the owner's standing lane auto-accept (2
   directory inside its own, through a literal
   `rootProject.file(...)` or `rootDir.resolve(...)` path, or through any string literal with a `..`
   segment in its build file, whatever call or assignment carries it (`file("../x")`, Groovy's
-  `srcDir "../x"`, `srcDirs = ["a", "../x"]`), MUST own changes under that directory, beside the
+  `srcDir "../x"`, `srcDirs = ["a", "../x"]`; for a nested module's directory, any module-relative
+  literal such as `srcDir("fixtures/data")`), MUST own changes under that directory, beside the
   directory's own module. So MUST a module for each path its `reads` entry declares. A literal in
   the root build file that names a path inside a module (`subprojects { srcDir(rootProject.file(
   "core/fixtures")) }`), or a directory that holds modules (`rootProject.file("libs")` over

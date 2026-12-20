@@ -776,6 +776,14 @@ func readProject(fsys fs.FS, vouched map[string][]string, vouchedSettings []stri
 				if strings.Contains(read, `\`) && parentSegment.MatchString(unescape(read)) {
 					return project{}, fmt.Errorf("%s reads an escaped relative path %q, which is not modelled", name, read)
 				}
+				// srcDir("fixtures/data") in app reads app/fixtures/data, which
+				// a nested :app:fixtures owns: record it so a change there
+				// selects :app too (GMS-V0-008).
+				if !strings.Contains(read, "$") {
+					if clean, ok := relativeDir(dir, unescape(read)); ok && within(clean, dir) && !p.ownRead(clean, module) {
+						p.addShared(clean, module)
+					}
+				}
 				continue
 			}
 			if strings.Contains(read, "$") {

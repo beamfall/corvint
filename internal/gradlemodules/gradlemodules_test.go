@@ -665,6 +665,7 @@ func TestGMSV0008ReadUnderNestedModule(t *testing.T) {
 	for _, read := range []string{
 		"sourceSets { test { resources.srcDir(rootProject.file(\"app/fixtures/data\")) } }\n",
 		"sourceSets { test { resources.srcDir(file(\"../app/fixtures/data\")) } }\n",
+		"sourceSets { test { resources.srcDir(\"fixtures/data\") } }\n",
 	} {
 		files := fixture()
 		files["settings.gradle.kts"] = &fstest.MapFile{Data: []byte("include(\":core\", \":app\", \":app:fixtures\", \":feature-x\", \":bench\")\n")}
