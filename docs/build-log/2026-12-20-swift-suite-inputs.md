@@ -1,0 +1,61 @@
+# Swift suite inputs for SwiftPM and Xcode metadata (V1-5788)
+
+On the Beamfall Apple repository (SwiftPM and Xcode, no Go tests), the
+selection verdict forced every test whenever `Package.resolved` or
+`BeamfallApple.xcodeproj/project.pbxproj` changed. No plugin owns those
+paths. Without a Go test universe the AFP-V0-012 attribution is absent, so
+`corvint test` maps every UNOWNED_DIRTY_PATH to forces-full (RNC-V1-004).
+
+A change that touches only `Sources/BeamfallMobile/*.swift` already narrowed.
+It selected the owning SwiftPM and Xcode test targets (45 tests) with no
+unowned path. The permanent `swift:exclusion-evidence-unrepresentable`
+frontier still adds the declared Swift suite. That trust boundary is
+unchanged here.
+
+SATS-V0-013 adds a closed, plugin-declared rule. The Swift adapter names three
+kinds of file as suite inputs of its observed units:
+
+- a SwiftPM `Package.resolved` beside an observed package manifest;
+- an observed Xcode bundle's `project.pbxproj`;
+- that bundle's embedded workspace pin file.
+
+A dirty suite input becomes `swift:suite-input:<path>`, which adds the
+declared Swift suite, under three conditions:
+
+- no plugin owns the path;
+- a Swift unit has tests;
+- no Go unit has tests.
+
+The path stays unowned for every other plugin's path-open frontier. On this
+repository the shell reader `script/check_pbxproj_source_drift.sh` and the
+cfamily link frontier still add their suites. A pin file of an unobserved
+package, a standalone workspace, `project.yml` and every other unowned path
+still force the full run.
+
+## Evidence
+
+Results on a disposable clone of the repository at 7b84769f, with base
+7b84769f, for a commit that appends a newline to both pin files and to
+`project.pbxproj`:
+
+| Binary | Verdict | Unknowns |
+| --- | --- | --- |
+| installed 1.0.0-rc.3.dev build 239 | full: unowned-path `project.pbxproj` | 3 UNOWNED_DIRTY_PATH |
+| this change | narrowed | 3 `swift:suite-input:` and the swift, cfamily and shell suites |
+
+The Swift-only probe commit (`// probe` appended to
+`Sources/BeamfallMobile/AmbientRemoteView.swift`) gives the same result on
+both binaries: narrowed, 45 tests selected, zero UNOWNED_DIRTY_PATH, adding
+the swift and shell suites.
+
+The live gate layout still forces the full run, with or without this change.
+Its pin and project files become suite inputs, but other entries still force
+full:
+
+- `go:included-directory-walk-bounded` is outside the AFP-V0-028 allowlist;
+- `project.yml`, documentation, openspec, SBOM and PNG paths stay unowned.
+
+These are separate causes and are tracked separately.
+
+`swift/suite_input_test.go` is the SwiftPM + Xcode regression fixture. With
+the rule disabled, its attribution test fails.

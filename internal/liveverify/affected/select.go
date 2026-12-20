@@ -1588,12 +1588,70 @@ func (graph *Graph) unownedUnknown(path string, packages map[string]string, memo
 		}
 		reason = UnknownUnindexedSourcePath
 	}
+	if reason == UnknownUnownedDirtyPath && len(fixtureOnly) == 0 {
+		if entry, ok := graph.suiteInputUnknown(path); ok {
+			return entry
+		}
+	}
 	entry := Unknown{Reason: reason, Detail: path}
 	if reason == UnknownUnownedDirtyPath && len(fixtureOnly) > 0 {
 		entry.Hint = "claimed only as fixture data by " + strings.Join(fixtureOnly, ", ") + ": the path lies below " +
 			fixtureDirectory(path) + ", a testdata directory a Go unit hosts, below which that plugin lists no path (AFP-V0-2440)"
 	}
 	return entry
+}
+
+// SuiteInputs is implemented by a plugin that declares unowned paths, such as a
+// dependency pin file or a build project, whose change can rebind only its own
+// observed units (SATS-V0-013). SuiteInput reports whether a change to path can
+// rebind unit id.
+type SuiteInputs interface {
+	SuiteInput(path, id string) bool
+}
+
+// FrontierSuiteInput is the LANGUAGE_FRONTIER category of a dirty path a
+// plugin declares as a suite input: "namespace:suite-input:<path>"
+// (SATS-V0-013).
+const FrontierSuiteInput = "suite-input"
+
+// suiteInputUnknown attributes an unowned dirty path to the declared suite of
+// the plugin that declares it a suite input of at least one of its observed
+// units, when that plugin also has a unit with tests (SATS-V0-013). The entry
+// is a LANGUAGE_FRONTIER of that plugin, which `corvint test` turns into the
+// plugin's declared suite, so it no longer runs every test. It is only the
+// entry that changes: participants still lists the path as unowned, so every
+// path-open frontier of any plugin, a shell script that reads the project
+// file included, still bears on it. A repository with Go tests keeps
+// UNOWNED_DIRTY_PATH, so that the AFP-V0-012 Go attribution still decides
+// whether a Go test may read the path (RNC-V1-004).
+func (graph *Graph) suiteInputUnknown(path string) (Unknown, bool) {
+	for _, id := range graph.order {
+		if strings.HasPrefix(id, "go:") && len(graph.units[id].Tests) != 0 {
+			return Unknown{}, false
+		}
+	}
+	for _, name := range graph.languages {
+		declares, ok := graph.claimants[name].(SuiteInputs)
+		if !ok {
+			continue
+		}
+		governed, tested := "", false
+		for _, id := range graph.order {
+			if !strings.HasPrefix(id, name+":") {
+				continue
+			}
+			if governed == "" && declares.SuiteInput(path, id) {
+				governed = id
+			}
+			tested = tested || len(graph.units[id].Tests) != 0
+		}
+		if governed != "" && tested {
+			return Unknown{Reason: UnknownLanguageFrontier, Detail: name + ":" + FrontierSuiteInput + ":" + path,
+				Hint: "a declared " + name + " suite input of " + governed + ": the declared " + name +
+					" suite runs, and every plugin's path-open frontier still bears on the path (SATS-V0-013)"}, true
+		}
+	}
+	return Unknown{}, false
 }
 
 // hostedSwiftManifest is the closed metadata path form admitted by AFP-V0-9310.
