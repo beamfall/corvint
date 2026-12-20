@@ -321,13 +321,14 @@ let package = Package(name: "Fixture",
 	}
 	plan := affected.Select(graph, []string{"Sources/Core/Core.swift"})
 	// B lost Shared/ to A, so reaching B alone bears the overlap entry and
-	// the full Swift command runs; no other entry bears.
+	// the full Swift command runs; within one package it also bears the
+	// package-wide overlap entry of SATS-V0-765; no other entry bears.
 	overlap := false
 	for _, unknown := range plan.Unknown {
 		if unknown.Reason != affected.UnknownLanguageFrontier {
 			continue
 		}
-		if unknown.Detail != FrontierOverlappingMembership {
+		if unknown.Detail != FrontierOverlappingMembership && unknown.Detail != FrontierPackageOverlap {
 			t.Fatalf("a change to Core bears %+v", unknown)
 		}
 		overlap = true

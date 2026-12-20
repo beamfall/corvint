@@ -5,7 +5,8 @@
 // XCTest and Swift Testing can address without runtime discovery. XCUITest
 // bundles remain separate Xcode targets, so UI tests are never folded into a
 // unit-test bundle. The plugin reads manifests, project files, schemes, and
-// Swift imports as source text; it never invokes SwiftPM or Xcode.
+// Swift imports as source text; it never invokes Xcode, and invokes SwiftPM
+// only for the read-only `swift package describe` of SATS-V0-766.
 package swift
 
 import (
@@ -36,6 +37,14 @@ const (
 	FrontierFrameworkUnresolved    = "swift:test-framework-unresolved"
 	FrontierUnmappedSource         = "swift:unmapped-source"
 	FrontierOverlappingMembership  = "swift:overlapping-target-membership"
+	// FrontierPackageOverlap is the site entry of two SwiftPM targets that
+	// compile one path (SATS-V0-765): SwiftPM rejects that within one
+	// package, so the manifest was misread.
+	FrontierPackageOverlap = "swift:package-overlapping-membership"
+	// FrontierUnresolvedLaunch is the site entry of a SwiftPM launcher that
+	// locates a built product through productsDirectory but names no
+	// executable the graph links (SATS-V0-765).
+	FrontierUnresolvedLaunch = "swift:unresolved-process-launch"
 	// FrontierNonTestTargetTests is the site entry of a non-test target whose
 	// files declare XCTest or Swift Testing tests (SATS-V0-764): they run
 	// inside every dependent test bundle under that target's module name,
@@ -73,11 +82,23 @@ var (
 	attributePattern      = regexp.MustCompile(`([A-Za-z][A-Za-z0-9]*)\s*=\s*"([^"]*)"`)
 )
 
-// Language observes Swift targets under one repository root.
-type Language struct{}
+// Language observes Swift targets under one repository root. The zero value
+// reads manifests with the static scanner alone; New adds SwiftPM's describe
+// when a toolchain is on PATH (SATS-V0-766).
+type Language struct {
+	// swift is the `swift` executable describe runs; empty runs none.
+	swift string
+}
 
-// New returns the Swift language plugin.
+// New returns the Swift language plugin, reading manifests with the static
+// scanner only.
 func New() Language { return Language{} }
+
+// Described returns the Swift language plugin that reads each SwiftPM
+// manifest through the toolchain's describe when `swift` is on PATH
+// (SATS-V0-766). Only test selection uses it: path impact, indexing and the
+// other readers keep the scanner, so no read pays a manifest compile.
+func Described() Language { return Language{swift: toolchainSwift()} }
 
 // Name is the plugin namespace.
 func (Language) Name() string { return "swift" }
@@ -87,12 +108,12 @@ func (Language) Name() string { return "swift" }
 func (Language) Owns(relative string) bool { return strings.HasSuffix(relative, ".swift") }
 
 // Units observes every statically resolvable SwiftPM and Xcode target.
-func (Language) Units(ctx context.Context, root string) (affected.Result, error) {
-	return Language{}.UnitsSource(affected.DiskSourceContext(ctx, root))
+func (language Language) Units(ctx context.Context, root string) (affected.Result, error) {
+	return language.UnitsSource(affected.DiskSourceContext(ctx, root))
 }
 
 // UnitsSource reads only the explicitly supplied source universe.
-func (Language) UnitsSource(root *affected.Source) (affected.Result, error) {
+func (language Language) UnitsSource(root *affected.Source) (affected.Result, error) {
 	files, err := root.Files(func(_, name string) bool { return strings.HasSuffix(name, ".swift") })
 	if err != nil {
 		return affected.Result{}, err
@@ -105,7 +126,7 @@ func (Language) UnitsSource(root *affected.Source) (affected.Result, error) {
 	candidates := make([]candidate, 0, 64)
 	manifestPaths := filterPaths(metadata, func(value string) bool { return path.Base(value) == "Package.swift" })
 	for _, manifest := range manifestPaths {
-		observed, observeErr := observePackage(root, manifest, files, frontier)
+		observed, observeErr := language.observePackage(root, manifest, files, frontier)
 		if observeErr != nil {
 			return affected.Result{}, observeErr
 		}
@@ -156,6 +177,9 @@ type candidate struct {
 	// spawns whether that text starts a process in code.
 	launches string
 	spawns   bool
+	// locates reports whether the target's code uses XCTest's
+	// productsDirectory to find a built product (SATS-V0-765).
+	locates bool
 }
 
 // processLaunchPattern matches code that starts a process or locates a
@@ -163,21 +187,27 @@ type candidate struct {
 // XCTest's productsDirectory.
 var processLaunchPattern = regexp.MustCompile(`\b(?:Process\s*[(.]|NSTask\b|executableURL\b|launchPath\b|posix_spawnp?\b|productsDirectory\b)`)
 
+// productsDirectoryPattern matches XCTest's productsDirectory in code.
+var productsDirectoryPattern = regexp.MustCompile(`\bproductsDirectory\b`)
+
 // launchedText returns the comment-free text, string literals kept, of
-// files, and whether any of them starts a process in code.
-func launchedText(root *affected.Source, files []string) (string, bool) {
+// files, whether any of them starts a process in code, and whether any
+// locates a built product through productsDirectory.
+func launchedText(root *affected.Source, files []string) (string, bool, bool) {
 	var text strings.Builder
-	launches := false
+	launches, locates := false, false
 	for _, relative := range files {
 		body, err := root.Read(relative)
 		if err != nil {
 			continue
 		}
-		launches = launches || processLaunchPattern.MatchString(swiftCodeMask(string(body)))
+		code := swiftCodeMask(string(body))
+		launches = launches || processLaunchPattern.MatchString(code)
+		locates = locates || productsDirectoryPattern.MatchString(code)
 		text.WriteString(swiftWithoutComments(string(body)))
 		text.WriteByte('\n')
 	}
-	return text.String(), launches
+	return text.String(), launches, locates
 }
 
 // hasMainFile reports whether files hold a top-level main.swift: SwiftPM
@@ -248,6 +278,7 @@ func linkExecutables(candidates []candidate) {
 		if !launchers[index] || candidate.launches == "" {
 			continue
 		}
+		linked := false
 		for _, executable := range executables {
 			if executable.module == candidate.module {
 				continue
@@ -255,9 +286,19 @@ func linkExecutables(candidates []candidate) {
 			for _, name := range append([]string{executable.module}, executable.launchNames...) {
 				if mentionsName(candidate.launches, name) {
 					candidate.rawImports[executable.module] = true
+					linked = true
 					break
 				}
 			}
+		}
+		// SATS-V0-765: a SwiftPM launcher that locates a built product but
+		// names no executable the graph links launches a product this graph
+		// cannot see; its package runs unfiltered (STR-V0-8709).
+		if candidate.locates && !linked && strings.HasPrefix(candidate.unit.ID, "swift:spm:") {
+			if candidate.frontier == nil {
+				candidates[index].frontier = map[string]bool{}
+			}
+			candidates[index].frontier[FrontierUnresolvedLaunch] = true
 		}
 	}
 }
@@ -320,7 +361,7 @@ type packageTarget struct {
 	exclude      []string
 }
 
-func observePackage(root *affected.Source, manifest string, swiftFiles []string, frontier map[string]bool) ([]candidate, error) {
+func (language Language) observePackage(root *affected.Source, manifest string, swiftFiles []string, frontier map[string]bool) ([]candidate, error) {
 	body, err := root.Read(manifest)
 	if err != nil {
 		frontier[FrontierManifestUnresolved] = true
@@ -331,10 +372,18 @@ func observePackage(root *affected.Source, manifest string, swiftFiles []string,
 		frontier[FrontierManifestUnresolved] = true
 	}
 	targets, complete := scanPackageTargets(string(body))
-	// SATS-V0-764: a declaration mutated after Package(...) (an appended
-	// target or dependency) is invisible to the scan, and a condition on it
-	// would otherwise be counted as an in-target condition below.
-	if !complete || manifestMutated(manifestCode) {
+	// SATS-V0-766: SwiftPM's own reading of the manifest, when a toolchain
+	// is present, replaces the scan's targets, kinds, files, dependencies
+	// and executable products; its absence or failure keeps the scan.
+	described, describedFiles, describedProducts, describedOK := language.describePackage(root, manifest, swiftFiles)
+	if describedOK {
+		if environmentRead(manifestCode) {
+			frontier[FrontierManifestUnresolved] = true
+		}
+	} else if !complete || manifestMutated(manifestCode) {
+		// SATS-V0-764: a declaration mutated after Package(...) (an appended
+		// target or dependency) is invisible to the scan, and a condition on
+		// it would otherwise be counted as an in-target condition below.
 		frontier[FrontierManifestUnresolved] = true
 	}
 	// SATS-V0-764: a manifest #if can change the target set, and a condition
@@ -361,13 +410,18 @@ func observePackage(root *affected.Source, manifest string, swiftFiles []string,
 	// may differ from the target's; a product clause this cannot read leaves
 	// a launch edge unknown, so it stays a plugin entry.
 	productNames, productsRead := executableProducts(string(body))
-	if !productsRead {
+	if describedOK {
+		targets, productNames = described, describedProducts
+	} else if !productsRead {
 		frontier[FrontierManifestUnresolved] = true
 	}
 	packageDirectory := path.Dir(manifest)
 	candidates := make([]candidate, 0, len(targets))
 	for _, target := range targets {
 		targetFiles := packageTargetFiles(packageDirectory, target, swiftFiles)
+		if describedOK {
+			targetFiles = describedFiles[target.name]
+		}
 		if len(targetFiles) == 0 {
 			continue
 		}
@@ -387,10 +441,10 @@ func observePackage(root *affected.Source, manifest string, swiftFiles []string,
 			rawImports[dependency] = true
 		}
 		inspectSwiftFiles(root, targetFiles, rawImports, frontier, local)
-		launches, spawns := launchedText(root, targetFiles)
+		launches, spawns, locates := launchedText(root, targetFiles)
 		candidates = append(candidates, candidate{unit: unit, module: target.name, rawImports: rawImports, priority: 0, frontier: local,
 			executable:  target.kind == "executableTarget" || len(productNames[target.name]) != 0 || (target.kind == "target" && hasMainFile(targetFiles)),
-			launchNames: productNames[target.name], launches: launches, spawns: spawns})
+			launchNames: productNames[target.name], launches: launches, spawns: spawns, locates: locates})
 	}
 	return candidates, nil
 }
@@ -1022,7 +1076,7 @@ func observeProject(root *affected.Source, project string, swiftFiles, metadata 
 			frontier[FrontierXcodeUIHostUnresolved] = true
 		}
 		inspectSwiftFiles(root, paths, rawImports, frontier, local)
-		launches, spawns := launchedText(root, paths)
+		launches, spawns, _ := launchedText(root, paths)
 		candidates = append(candidates, candidate{unit: unit, module: name, rawImports: rawImports, priority: 1, frontier: local,
 			launches: launches, spawns: spawns})
 	}
@@ -1389,14 +1443,15 @@ func materialize(candidates []candidate, frontier map[string]bool) ([]affected.U
 		return candidates[left].unit.ID < candidates[right].unit.ID
 	})
 	claimed := make(map[string]bool, 1024)
-	owners := make(map[string]map[string]bool, 1024)
+	owners := make(map[string]claim, 1024)
 	kept := make([]candidate, 0, len(candidates))
 	for _, candidate := range candidates {
 		if candidate.frontier == nil {
 			candidate.frontier = map[string]bool{}
 		}
-		candidate.unit.Sources = claimPaths(candidate.unit.Sources, claimed, owners, candidate.frontier)
-		candidate.unit.Tests = claimPaths(candidate.unit.Tests, claimed, owners, candidate.frontier)
+		self := claim{id: candidate.unit.ID, frontier: candidate.frontier}
+		candidate.unit.Sources = claimPaths(candidate.unit.Sources, claimed, owners, self)
+		candidate.unit.Tests = claimPaths(candidate.unit.Tests, claimed, owners, self)
 		// SATS-V0-764: a target whose every path an earlier target claimed
 		// stays as a unit with no paths, so its own dependency edges and the
 		// edges of targets that import it still carry a change through it.
@@ -1432,22 +1487,38 @@ func materialize(candidates []candidate, frontier map[string]bool) ([]affected.U
 // to the path reaches the target that keeps it, which then bears the entry;
 // the losing target's imports still hold the path's edges, and reaching it
 // bears the entry too.
-func claimPaths(paths []string, claimed map[string]bool, owners map[string]map[string]bool, local map[string]bool) []string {
+//
+// Two SwiftPM targets that compile one path also bear
+// FrontierPackageOverlap (SATS-V0-765): SwiftPM rejects that, so the scan
+// misread a manifest, and STR-V0-8709 runs their packages unfiltered. A
+// SwiftPM target sharing a path with an Xcode target is an ordinary layout.
+func claimPaths(paths []string, claimed map[string]bool, owners map[string]claim, self claim) []string {
 	kept := make([]string, 0, len(paths))
 	for _, value := range uniqueSorted(paths) {
 		if claimed[value] {
 			// Both targets bear the entry: the losing target may keep no
 			// test path, so reaching it alone must still run the full
 			// Swift command.
-			owners[value][FrontierOverlappingMembership] = true
-			local[FrontierOverlappingMembership] = true
+			owner := owners[value]
+			owner.frontier[FrontierOverlappingMembership] = true
+			self.frontier[FrontierOverlappingMembership] = true
+			if strings.HasPrefix(owner.id, "swift:spm:") && strings.HasPrefix(self.id, "swift:spm:") {
+				owner.frontier[FrontierPackageOverlap] = true
+				self.frontier[FrontierPackageOverlap] = true
+			}
 			continue
 		}
 		claimed[value] = true
-		owners[value] = local
+		owners[value] = self
 		kept = append(kept, value)
 	}
 	return kept
+}
+
+// claim is the unit that kept a path and its site entries.
+type claim struct {
+	id       string
+	frontier map[string]bool
 }
 
 func detectExternalHarnesses(root *affected.Source, metadata []string, frontier map[string]bool) {
