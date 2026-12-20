@@ -84,9 +84,9 @@ type estimates struct {
 
 // SourceGoVersions are the toolchains a cost table or slice file may record as
 // its source: go1.27.1 and go1.27.2 keep the retained tables valid (decision
-// 0522), and go1.27.4 is the pinned toolchain whose hosted runs refresh them
+// 0522), and go1.27.5 is the pinned toolchain whose hosted runs refresh them
 // (decision 0557).
-var SourceGoVersions = map[string]bool{"go1.27.1": true, "go1.27.2": true, "go1.27.3": true, "go1.27.4": true}
+var SourceGoVersions = map[string]bool{"go1.27.1": true, "go1.27.2": true, "go1.27.3": true, "go1.27.4": true, "go1.27.5": true}
 
 // weights returns the admitted cost table and its median, the price ShareOf gives an unpriced
 // package; false when the table is unusable.
