@@ -112,8 +112,12 @@ a complete executable plan. An absent shared scheme or XCUITest app-host edge is
   `project.xcworkspace/xcshareddata/swiftpm/Package.resolved`. A dirty suite input that an observed
   Swift unit declares and that no plugin owns MUST be the frontier
   `swift:suite-input:<path>`, which runs the declared Swift suite, instead of
-  `UNOWNED_DIRTY_PATH`, only when some Swift unit has tests and no Go unit has tests; otherwise it
-  stays `UNOWNED_DIRTY_PATH`. The path stays unowned for every other plugin's path-open frontier,
+  `UNOWNED_DIRTY_PATH`, only when some Swift unit has tests, no Go unit has tests and the
+  repository does not declare the path as documentation, a runtime-reader input or non-source
+  (project authority outranks the plugin); otherwise it stays `UNOWNED_DIRTY_PATH` for those rules.
+  Beside it the plan MUST carry `<language>:suite-input:<path>` for every other language with a
+  tested unit, so a test of any language that reads the path by a computed name still runs; Go is
+  never narrowed away because the rule stands aside for it. The path stays unowned for every other plugin's path-open frontier,
   and `Package.resolved` is a Swift resolution input so Swift frontiers bear on it. A pin file of an
   unobserved package, a standalone workspace, an XcodeGen spec and every other unowned path stay
   `UNOWNED_DIRTY_PATH`.
@@ -210,5 +214,5 @@ Go/Python behavior remain unchanged.
 | `SATS-V0-010` | external-harness observation without ownership | Maestro/Appium non-ownership fixture |
 | `SATS-V0-011` | canonical sorting plus unchanged `affected.Select` | shared determinism, witness, and exclusion conformance |
 | `SATS-V0-012` | static `Units` implementation | source inspection; no process invocation in production package |
-| `SATS-V0-013` | `swift/frontier_reach.go` `SuiteInput`; `affected/select.go` `suiteInputUnknown` | `swift/suite_input_test.go` SwiftPM + Xcode fixture; Beamfall Apple before/after (build log 2026-12-20) |
+| `SATS-V0-013` | `swift/frontier_reach.go` `SuiteInput`; `affected/select.go` `suiteInputUnknown` | `swift/suite_input_test.go` SwiftPM + Xcode fixture, other-suite, declaration and untested cases; `sessiontest/effect_suite_input_test.go`; Beamfall Apple before/after (build log 2026-12-20) |
 | `SATS-V0-761` | `crossRepositoryPackages` in `internal/liveverify/affected/swift/swift.go` | `TestCrossRepositoryPackageIsANamedFrontier_SATSV0761` |

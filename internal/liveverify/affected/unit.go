@@ -299,7 +299,9 @@ type FrontierReach interface {
 	// configuration, or a foreign asset it scans. A change there may rebind
 	// any site the plugin resolved, so a dirty path it reports keeps every
 	// frontier entry of the plugin in the plan. Plugins answer with the same
-	// predicate their Units pass to Source.Files, applied to the base name.
+	// predicate their Units pass to Source.Files, applied to the base name,
+	// plus any file they declare a suite input (SATS-V0-013) without reading
+	// it, such as Swift's `Package.resolved`.
 	ResolutionInput(path string) bool
 	// FixtureClosedFrontiers names the path-open reasons whose hidden edge
 	// cannot bind a file below a `testdata` directory a Go unit hosts in which

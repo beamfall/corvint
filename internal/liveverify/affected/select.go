@@ -730,6 +730,7 @@ func (graph *Graph) seed(dirty []string) (map[string]Witness, []Unknown) {
 				unknown = append(unknown, module)
 			}
 			unknown = append(unknown, entry)
+			unknown = append(unknown, graph.suiteInputCompanions(entry)...)
 			continue
 		}
 		kind := graph.witnessKind(id, path)
@@ -1618,40 +1619,92 @@ const FrontierSuiteInput = "suite-input"
 // the plugin that declares it a suite input of at least one of its observed
 // units, when that plugin also has a unit with tests (SATS-V0-013). The entry
 // is a LANGUAGE_FRONTIER of that plugin, which `corvint test` turns into the
-// plugin's declared suite, so it no longer runs every test. It is only the
-// entry that changes: participants still lists the path as unowned, so every
-// path-open frontier of any plugin, a shell script that reads the project
-// file included, still bears on it. A repository with Go tests keeps
-// UNOWNED_DIRTY_PATH, so that the AFP-V0-012 Go attribution still decides
-// whether a Go test may read the path (RNC-V1-004).
+// plugin's declared suite; suiteInputCompanions adds the suite of every other
+// tested language, so only Go, which this rule never admits, can narrow away.
+// It is only the entry that changes: participants still lists the path as
+// unowned, so every path-open frontier of any plugin, a shell script that
+// reads the project file included, still bears on it.
+//
+// The rule stands aside, keeping UNOWNED_DIRTY_PATH, when the repository has
+// a Go unit with tests, so that the AFP-V0-012 Go attribution still decides
+// whether a Go test may read the path (RNC-V1-004), and when the repository
+// itself declares the path as documentation, a runtime-reader input or
+// non-source, so project authority outranks the plugin's declaration
+// (AFP-V0-160, AFP-V0-602, AZU-V0-002).
 func (graph *Graph) suiteInputUnknown(path string) (Unknown, bool) {
-	for _, id := range graph.order {
-		if strings.HasPrefix(id, "go:") && len(graph.units[id].Tests) != 0 {
-			return Unknown{}, false
-		}
+	if !graph.anySuiteInputs() {
+		return Unknown{}, false
+	}
+	tested, goTested := graph.testedLanguages()
+	if goTested || graph.declaredDocumentation(path) || graph.runtimeReaderEntry(path) >= 0 || graph.nonSourceEntry(path) >= 0 {
+		return Unknown{}, false
 	}
 	for _, name := range graph.languages {
 		declares, ok := graph.claimants[name].(SuiteInputs)
-		if !ok {
+		if !ok || !slices.Contains(tested, name) {
 			continue
 		}
-		governed, tested := "", false
 		for _, id := range graph.order {
-			if !strings.HasPrefix(id, name+":") {
-				continue
+			if strings.HasPrefix(id, name+":") && declares.SuiteInput(path, id) {
+				return Unknown{Reason: UnknownLanguageFrontier, Detail: name + ":" + FrontierSuiteInput + ":" + path,
+					Hint: "a declared " + name + " suite input of " + id + ": the declared " + name +
+						" suite and every other tested language's suite run, and every plugin's path-open frontier still bears on the path (SATS-V0-013)"}, true
 			}
-			if governed == "" && declares.SuiteInput(path, id) {
-				governed = id
-			}
-			tested = tested || len(graph.units[id].Tests) != 0
-		}
-		if governed != "" && tested {
-			return Unknown{Reason: UnknownLanguageFrontier, Detail: name + ":" + FrontierSuiteInput + ":" + path,
-				Hint: "a declared " + name + " suite input of " + governed + ": the declared " + name +
-					" suite runs, and every plugin's path-open frontier still bears on the path (SATS-V0-013)"}, true
 		}
 	}
 	return Unknown{}, false
+}
+
+// anySuiteInputs reports whether some plugin declares suite inputs, so a
+// repository with none pays nothing for the rule.
+func (graph *Graph) anySuiteInputs() bool {
+	return slices.ContainsFunc(graph.languages, func(name string) bool {
+		_, ok := graph.claimants[name].(SuiteInputs)
+		return ok
+	})
+}
+
+// suiteInputCompanions returns, for a suite-input entry of one language, one
+// suite-input entry for every other language with an observed unit that has
+// tests, so a test of that language that reads the path by a computed name,
+// with no frontier of its own, still runs (SATS-V0-013). Any other entry has
+// no companions.
+func (graph *Graph) suiteInputCompanions(entry Unknown) []Unknown {
+	if entry.Reason != UnknownLanguageFrontier {
+		return nil
+	}
+	name, rest, ok := strings.Cut(entry.Detail, ":")
+	path, isInput := strings.CutPrefix(rest, FrontierSuiteInput+":")
+	if !ok || !isInput {
+		return nil
+	}
+	var companions []Unknown
+	tested, _ := graph.testedLanguages()
+	for _, other := range tested {
+		if other != name {
+			companions = append(companions, Unknown{Reason: UnknownLanguageFrontier, Detail: other + ":" + FrontierSuiteInput + ":" + path,
+				Hint: "the " + other + " suite runs for a declared " + name + " suite input: a " + other + " test may read it (SATS-V0-013)"})
+		}
+	}
+	return companions
+}
+
+// testedLanguages returns, in graph.languages order, each language with an
+// observed unit that has tests, and whether a Go unit has tests.
+func (graph *Graph) testedLanguages() ([]string, bool) {
+	has := make(map[string]bool)
+	for _, id := range graph.order {
+		if name, _, ok := strings.Cut(id, ":"); ok && len(graph.units[id].Tests) != 0 {
+			has[name] = true
+		}
+	}
+	var tested []string
+	for _, name := range graph.languages {
+		if has[name] && name != "go" {
+			tested = append(tested, name)
+		}
+	}
+	return tested, has["go"]
 }
 
 // hostedSwiftManifest is the closed metadata path form admitted by AFP-V0-9310.

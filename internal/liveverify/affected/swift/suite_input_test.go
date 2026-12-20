@@ -7,6 +7,7 @@ import (
 
 	"github.com/Beamfall/corvint/internal/liveverify/affected"
 	"github.com/Beamfall/corvint/internal/liveverify/affected/golang"
+	"github.com/Beamfall/corvint/internal/liveverify/affected/python"
 )
 
 // suiteInputFixture lays out a repository that holds both a root SwiftPM
@@ -136,5 +137,62 @@ func TestSuiteInputDeclaration(t *testing.T) {
 		if got := language.SuiteInput(c.path, c.id); got != c.want {
 			t.Errorf("SuiteInput(%q, %q)=%v want %v", c.path, c.id, got, c.want)
 		}
+	}
+}
+
+// SATS-V0-013: a suite input runs the suite of every other tested language as
+// well, so a Python test that reads the pin file by a computed name, with no
+// frontier of its own, is never skipped.
+func TestSwiftSuiteInputRunsEveryOtherTestedSuite(t *testing.T) {
+	root := suiteInputFixture(t)
+	write(t, root, "tools/test_pins.py", "import json\n\ndef test_pins():\n    json.load(open('Package.' + 'resolved'))\n")
+	graph, err := affected.Build(context.Background(), root, New(), python.New())
+	if err != nil {
+		t.Fatal(err)
+	}
+	plan := affected.Select(graph, []string{"Package.resolved"})
+	if unowned := unknownsOf(plan, affected.UnknownUnownedDirtyPath); len(unowned) != 0 {
+		t.Fatalf("unowned=%v", unowned)
+	}
+	frontiers := unknownsOf(plan, affected.UnknownLanguageFrontier)
+	for _, want := range []string{"swift:suite-input:Package.resolved", "python:suite-input:Package.resolved"} {
+		if !contains(frontiers, want) {
+			t.Fatalf("missing %s in %v", want, frontiers)
+		}
+	}
+}
+
+// SATS-V0-013: a project declaration outranks the plugin's suite-input claim,
+// so a pin file the repository declares as documentation keeps that class.
+func TestSwiftSuiteInputDefersToProjectDeclaration(t *testing.T) {
+	root := suiteInputFixture(t)
+	write(t, root, ".corvint/documentation-paths.json", "{\"profile\":\"corvint-documentation-paths/0\",\"paths\":[\"Spike/\",\"project.yml\"]}\n")
+	write(t, root, "Spike/Package.swift", "import PackageDescription\nlet package = Package(name: \"Spike\", targets: [.target(name: \"Spike\"), .testTarget(name: \"SpikeTests\", dependencies: [\"Spike\"])])\n")
+	write(t, root, "Spike/Sources/Spike/Spike.swift", "public struct Spike {}\n")
+	write(t, root, "Spike/Tests/SpikeTests/SpikeTests.swift", "import XCTest\n@testable import Spike\nfinal class SpikeTests: XCTestCase { func testSpike() {} }\n")
+	graph, err := affected.Build(context.Background(), root, New())
+	if err != nil {
+		t.Fatal(err)
+	}
+	plan := affected.Select(graph, []string{"Spike/Package.resolved"})
+	if contains(unknownsOf(plan, affected.UnknownLanguageFrontier), "swift:suite-input:Spike/Package.resolved") {
+		t.Fatalf("declared documentation became a suite input: %+v", plan.Unknown)
+	}
+}
+
+// SATS-V0-013: with no Swift unit that has tests, nothing runs a declared
+// suite, so the pin file stays UNOWNED_DIRTY_PATH.
+func TestSwiftSuiteInputNeedsATestedUnit(t *testing.T) {
+	root := t.TempDir()
+	write(t, root, "Package.swift", "import PackageDescription\nlet package = Package(name: \"Lib\", targets: [.target(name: \"Lib\")])\n")
+	write(t, root, "Package.resolved", "{\"pins\":[],\"version\":2}\n")
+	write(t, root, "Sources/Lib/Lib.swift", "public struct Lib {}\n")
+	graph, err := affected.Build(context.Background(), root, New())
+	if err != nil {
+		t.Fatal(err)
+	}
+	plan := affected.Select(graph, []string{"Package.resolved"})
+	if got := unknownsOf(plan, affected.UnknownUnownedDirtyPath); !equal(got, []string{"Package.resolved"}) {
+		t.Fatalf("unowned=%v unknown=%+v", got, plan.Unknown)
 	}
 }

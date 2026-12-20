@@ -59,3 +59,13 @@ These are separate causes and are tracked separately.
 
 `swift/suite_input_test.go` is the SwiftPM + Xcode regression fixture. With
 the rule disabled, its attribution test fails.
+
+## Review round 1
+
+Greptile (4/5) found that a repository with Swift and another non-Go tested language would skip
+that language's tests: the pin file left UNOWNED_DIRTY_PATH (full) and became Swift-only. The
+rule now adds `<language>:suite-input:<path>` for every other tested language, so each of their
+declared suites runs. The cold reviewer's P2s are fixed too: a path the repository declares as
+documentation, runtime-reader input or non-source keeps that class; the tested-language scan runs
+once per unowned path only when a plugin declares suite inputs; tests cover the other-suite,
+declaration, untested and effect-layer cases, and both new guards fail when removed.
