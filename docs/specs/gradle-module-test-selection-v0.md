@@ -102,6 +102,9 @@ All requirements are experimental under the owner's standing lane auto-accept (2
     recorded read
   - a module build file that finds a project other than by a literal `project(":x")`
     (`findProject`, `rootProject.project`, `childProjects`)
+  - a module build file that uses a `rootProject` member other than `file`, `projectDir`, `rootDir`
+    or `layout` (`rootProject.files`, `rootProject.fileTree`), or a root build file that finds a
+    project that way
   - a module build file that configures or reads another project (`project(":app") { ... }`,
     `project(":app").x`, `configure(project(":app"))`, Groovy's `project(":app", { ... })`), and a root build path argument naming the
     whole checkout (`rootProject.file(".")`)
@@ -149,7 +152,8 @@ All requirements are experimental under the owner's standing lane auto-accept (2
   language unit, because a change the language selectors do not claim (a resource, a manifest) can
   still reach a module's tests. A plan whose only units are these tasks is NARROWED, not NOTHING.
   The selection verdict MUST report each Gradle language at the `file` tier when its tasks are
-  placed, and at the `full` tier when GMS-V0-012 keeps its full command.
+  placed, and at the `full` tier when GMS-V0-012 keeps its full command, for any one Gradle
+  language a kill switch or an unusable inventory forces as well.
 - `GMS-V0-012`: Each of these MUST keep the declared full commands of the Gradle languages. A
   Full selection or the argument limit MUST place them even when the plan chose no Gradle language
   unit, since an unmodelled path (a script the build runs) can still reach Gradle tests:

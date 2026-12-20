@@ -208,15 +208,44 @@ func gradleTier(input Input, language string) (string, bool) {
 	if config == nil || selection == nil || !slices.Contains(config.Languages, language) {
 		return "", false
 	}
+	if input.RunnerProfile == ProfileCI {
+		if selection.Full || len(selection.Tasks) != 0 {
+			return contract.TierFull, true
+		}
+		return "", true
+	}
+	forced := slices.ContainsFunc(config.Languages, func(language string) bool { return forcedLanguage(input, language) })
 	switch {
-	case input.RunnerProfile == ProfileCI && (selection.Full || len(selection.Tasks) != 0),
-		selection.Full,
-		!contract.ArgvFits(append(append([]string{}, config.Argv...), selection.Tasks...)):
+	case selection.Full, forced, !contract.ArgvFits(append(append([]string{}, config.Argv...), selection.Tasks...)):
 		return contract.TierFull, true
-	case len(selection.Tasks) == 0 || input.RunnerProfile == ProfileCI:
+	case len(selection.Tasks) == 0:
 		return "", true
 	}
 	return contract.TierFile, true
+}
+
+// forcedLanguage reports whether Build runs language's declared full command
+// whatever the selection: a kill switch names one of its instances' runners
+// (RNC-V1-008), or, outside the ci profile, a contract instance of it has an
+// absent, stale or unreadable inventory (RNC-V1-019). It is the forced set
+// Build computes, read for one language.
+func forcedLanguage(input Input, language string) bool {
+	command, declared := input.Declared.Command(language)
+	if !declared {
+		return false
+	}
+	for _, instance := range input.Instances {
+		if instance.Runner == testid.Go || runnerLanguages[instance.Runner] != language {
+			continue
+		}
+		if input.KillSwitch.Full(instance.Runner) {
+			return true
+		}
+		if input.RunnerProfile != ProfileCI && contractRunners[instance.Runner] && input.FullInstances[instance.Key()] != "" && len(command.Argv) != 0 {
+			return true
+		}
+	}
+	return false
 }
 
 // contractFull reports whether Build runs instance's full command instead of

@@ -352,6 +352,11 @@ var (
 	// projectLookup finds a project some way other than a literal
 	// project(":x"): findProject(":core")!!, rootProject.project(":core"),
 	// rootProject.subprojects, getChildProjects() (GMS-V0-004).
+	// rootMember is a member of the root project a module build uses. Only
+	// the modelled root reads (file, projectDir, rootDir, layout) and its
+	// values (extra, name, version, properties) are allowed; rootProject.files("core/fixtures") or rootProject.fileTree
+	// would read a module's files unrecorded (GMS-V0-004).
+	rootMember    = regexp.MustCompile(`\brootProject\s*\.\s*([A-Za-z_]\w*)`)
 	projectLookup = regexp.MustCompile(`\b(?:findProject|getChildProjects|childProjects|getAllprojects|getSubprojects)\b|\brootProject\s*\.\s*(?:project|subprojects|allprojects|findProject)\b`)
 	crossProject  = regexp.MustCompile(`\bproject\s*\([^()]*\)\s*[{.]|\bproject\s*\(\s*(?:path\s*[=:]\s*)?["'][^"']*["']\s*,|\bconfigure\s*\(\s*(?:(?:listOf|setOf|arrayOf)\s*\(\s*)?project\b`)
 )
@@ -549,7 +554,7 @@ func readProject(fsys fs.FS, vouched map[string][]string, vouchedSettings []stri
 	if !ok {
 		return project{}, fmt.Errorf("%s has an unterminated string or comment", rootName)
 	}
-	if projectCall.MatchString(root) || accessor.MatchString(root) || len(outsideStrings(root, bareProject)) > 0 {
+	if projectCall.MatchString(root) || accessor.MatchString(root) || len(outsideStrings(root, bareProject)) > 0 || projectLookup.MatchString(root) {
 		return project{}, fmt.Errorf("%s references a project, which is not modelled", rootName)
 	}
 	if appliedScript.MatchString(root) {
@@ -645,6 +650,15 @@ func readProject(fsys fs.FS, vouched map[string][]string, vouchedSettings []stri
 		}
 		if projectLookup.MatchString(build) {
 			return project{}, fmt.Errorf("%s looks up a project other than by a literal project path", name)
+		}
+		for _, member := range rootMember.FindAllStringSubmatch(build, -1) {
+			switch member[1] {
+			case "file", "projectDir", "rootDir", "layout":
+			case "extra", "ext", "name", "version", "group", "description", "findProperty", "property", "hasProperty":
+				// A value of the root project, not a read of its files.
+			default:
+				return project{}, fmt.Errorf("%s uses rootProject.%s, which is not modelled", name, member[1])
+			}
 		}
 		if appliedScript.MatchString(build) {
 			return project{}, fmt.Errorf("%s applies another script, which is not modelled", name)

@@ -213,6 +213,15 @@ func TestGMSV0012ForcedFullCommandIsKept(t *testing.T) {
 	if !slices.Equal(got, []string{"declared:kotlin", "declared:typescript"}) {
 		t.Fatalf("switched: units %v", got)
 	}
+	// The verdict reports every Gradle language at the tier that runs.
+	for _, runner := range input.SelectionVerdict().Runners {
+		if runner.Tier != contract.TierFull {
+			t.Fatalf("switched: verdict %+v", input.SelectionVerdict().Runners)
+		}
+	}
+	if len(input.SelectionVerdict().Runners) != 2 {
+		t.Fatalf("switched: verdict %+v", input.SelectionVerdict().Runners)
+	}
 }
 
 // GMS-V0-011: the selection verdict reports a narrowed Gradle language at
