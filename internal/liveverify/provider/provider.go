@@ -45,6 +45,20 @@ const (
 	runDirectoryRetries   = 8
 )
 
+// admittedGoVersions are the exact Go toolchain tuples the provider binds: GoVersion alone
+// (stage C of decision 0602). The provider requests the one its GOROOT names.
+var admittedGoVersions = [...]string{GoVersion}
+
+// AdmittedGoVersion reports whether version is an exact admitted Go toolchain tuple.
+func AdmittedGoVersion(version string) bool {
+	for _, admitted := range admittedGoVersions {
+		if version == admitted {
+			return true
+		}
+	}
+	return false
+}
+
 var (
 	ErrDisabled             = errors.New("go-live provider: experimental provider is disabled")
 	ErrExplicitAction       = errors.New("go-live provider: trusted local explicit action is required")
@@ -303,7 +317,7 @@ func Execute(ctx context.Context, config Config) (transcript Transcript, returnE
 		WorkingDirectory:   resolved.workingDirectory,
 		GoExecutable:       resolved.goExecutable,
 		GOROOT:             resolved.goRoot,
-		ExpectedGoVersion:  GoVersion,
+		ExpectedGoVersion:  resolved.goVersion,
 		GOOS:               config.GOOS,
 		GOARCH:             config.GOARCH,
 		CGOEnabled:         "0",
@@ -332,7 +346,7 @@ func Execute(ctx context.Context, config Config) (transcript Transcript, returnE
 		}
 	}()
 	transcript.Authority = lease.Binding()
-	moduleCache, goWork, err := validateBinding(transcript.Authority, config.ModuleMode, resolved.repositoryRoot, runRoot.path)
+	moduleCache, goWork, err := validateBinding(transcript.Authority, resolved.goVersion, config.ModuleMode, resolved.repositoryRoot, runRoot.path)
 	if err != nil {
 		return transcript, err
 	}
@@ -520,6 +534,7 @@ type resolvedConfig struct {
 	temporaryParent         string
 	goExecutable            string
 	goRoot                  string
+	goVersion               string
 	temporaryParentIdentity os.FileInfo
 }
 
@@ -579,6 +594,11 @@ func validateConfig(config Config) (resolvedConfig, error) {
 	if resolved.goExecutable != filepath.Join(resolved.goRoot, "bin", executableName(config.GOOS)) {
 		return resolvedConfig{}, invalid("GoExecutable must be the GOROOT Go executable")
 	}
+	goVersion, err := goRootVersion(resolved.goRoot)
+	if err != nil || !AdmittedGoVersion(goVersion) {
+		return resolvedConfig{}, invalid("GOROOT must hold an admitted Go toolchain (" + strings.Join(admittedGoVersions[:], ", ") + ")")
+	}
+	resolved.goVersion = goVersion
 	if config.GOOS == "" || config.GOARCH == "" || !safeToken(config.GOOS) || !safeToken(config.GOARCH) {
 		return resolvedConfig{}, invalid("GOOS and GOARCH must be non-empty lowercase ASCII tokens")
 	}
@@ -603,7 +623,7 @@ func validateConfig(config Config) (resolvedConfig, error) {
 	return resolved, nil
 }
 
-func validateBinding(binding AuthorityBinding, moduleMode ModuleMode, repositoryRoot, runRoot string) (string, string, error) {
+func validateBinding(binding AuthorityBinding, goVersion string, moduleMode ModuleMode, repositoryRoot, runRoot string) (string, string, error) {
 	if !validPrefixedDigest(binding.SourceIdentity, "workspace-source:sha256:") {
 		return "", "", fmt.Errorf("%w: invalid source identity", ErrAuthorityUnavailable)
 	}
@@ -613,9 +633,9 @@ func validateBinding(binding AuthorityBinding, moduleMode ModuleMode, repository
 	if !validLowerDigest(binding.DependencyIdentity) {
 		return "", "", fmt.Errorf("%w: invalid dependency identity", ErrAuthorityUnavailable)
 	}
-	if binding.GoVersion != GoVersion || binding.GOOS != runtime.GOOS || binding.GOARCH != runtime.GOARCH ||
+	if binding.GoVersion != goVersion || binding.GOOS != runtime.GOOS || binding.GOARCH != runtime.GOARCH ||
 		binding.CGOEnabled != "0" || binding.EnvironmentProfile != EnvironmentProfile {
-		return "", "", fmt.Errorf("%w: exact Go 1.27.5 tuple binding is absent", ErrAuthorityUnavailable)
+		return "", "", fmt.Errorf("%w: exact Go %s tuple binding is absent", ErrAuthorityUnavailable, goVersion)
 	}
 	moduleCache, err := resolvePath(binding.ModuleCacheDirectory, true)
 	if err != nil || within(repositoryRoot, moduleCache) || within(runRoot, moduleCache) {
@@ -1284,4 +1304,30 @@ func deadlineExpired(ctx context.Context) bool {
 	}
 	deadline, ok := ctx.Deadline()
 	return ok && !time.Now().Before(deadline)
+}
+
+// goRootVersion returns the Go toolchain version the GOROOT's VERSION file names: its first
+// line, read within a small bound. The authority re-observes it through `go version` and
+// `go env GOVERSION` before anything runs, so the file only selects which admitted tuple
+// to request.
+func goRootVersion(goRoot string) (string, error) {
+	path := filepath.Join(goRoot, "VERSION")
+	// Refuse anything but a regular file before opening: a FIFO here would block validateConfig,
+	// which has no context to cancel it. Stat follows a symlink, as distro-packaged GOROOTs use.
+	if info, err := os.Stat(path); err != nil {
+		return "", err
+	} else if !info.Mode().IsRegular() {
+		return "", fmt.Errorf("GOROOT/VERSION is not a regular file")
+	}
+	file, err := os.Open(path)
+	if err != nil {
+		return "", err
+	}
+	defer file.Close()
+	raw, err := io.ReadAll(io.LimitReader(file, 256))
+	if err != nil {
+		return "", err
+	}
+	line, _, _ := strings.Cut(string(raw), "\n")
+	return strings.TrimSpace(line), nil
 }

@@ -140,7 +140,7 @@ func (authority *testAuthority) Acquire(_ context.Context, request AuthorityRequ
 	if request.RepositoryRoot != authority.repositoryRoot {
 		return nil, errors.New("unexpected repository")
 	}
-	if request.ExpectedGoVersion != GoVersion {
+	if !AdmittedGoVersion(request.ExpectedGoVersion) {
 		return nil, errors.New("unexpected Go version")
 	}
 	return &testLease{authority: authority}, nil
@@ -882,6 +882,12 @@ func TestSlow(t *testing.T) { time.Sleep(30 * time.Second) }
 		},
 	}
 	goRoot := resolvedGOROOT(t)
+	// The authority binds the admitted toolchain the GOROOT names (decision 0602).
+	goVersion, err := goRootVersion(goRoot)
+	if err != nil {
+		t.Fatal(err)
+	}
+	authority.binding.GoVersion = goVersion
 	return fixture{
 		repository:      repository,
 		temporaryParent: temporaryParent,
@@ -1179,5 +1185,37 @@ func assertInfrastructureReceipt(t *testing.T, transcript Transcript) {
 		!bytes.Contains(transcript.Receipt.Run, []byte(`"sourceCurrency":"CURRENT"`)) ||
 		!bytes.Contains(transcript.Receipt.Run, []byte(`"toolchainCurrency":"CURRENT"`)) {
 		t.Fatalf("authority failure receipt is not truthful: %s", transcript.Receipt.Run)
+	}
+}
+
+// TestAdmittedGoToolchainIsReadFromGOROOT pins stage C of decision 0602: the provider admits
+// exactly go1.27.5, read from the first line of GOROOT/VERSION.
+func TestAdmittedGoToolchainIsReadFromGOROOT(t *testing.T) {
+	for _, version := range []string{"go1.27.5"} {
+		if !AdmittedGoVersion(version) {
+			t.Fatalf("%s is not admitted", version)
+		}
+	}
+	for _, version := range []string{"", "go1.27.3", "go1.27.4", "go1.27.6", "go1.27.5 ", "devel go1.28"} {
+		if AdmittedGoVersion(version) {
+			t.Fatalf("%q is admitted", version)
+		}
+	}
+	root := t.TempDir()
+	if err := os.WriteFile(filepath.Join(root, "VERSION"), []byte("go1.27.5\ntime 2026-12-01T00:00:00Z\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if version, err := goRootVersion(root); err != nil || version != "go1.27.5" {
+		t.Fatalf("goRootVersion = %q, %v; want go1.27.5", version, err)
+	}
+	if _, err := goRootVersion(t.TempDir()); err == nil {
+		t.Fatal("missing GOROOT/VERSION was read")
+	}
+	irregular := t.TempDir()
+	if err := os.Mkdir(filepath.Join(irregular, "VERSION"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := goRootVersion(irregular); err == nil || !strings.Contains(err.Error(), "not a regular file") {
+		t.Fatalf("irregular GOROOT/VERSION was opened: %v", err)
 	}
 }

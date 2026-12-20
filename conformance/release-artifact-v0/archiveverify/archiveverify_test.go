@@ -383,6 +383,24 @@ func TestDoubleBuildAssemblyAndIndependenceEvidence(t *testing.T) {
 	if _, err := Verify(manifestMutation); err == nil || !strings.Contains(err.Error(), "environment-authority") {
 		t.Fatalf("manifest mutation accepted: %v", err)
 	}
+	// Stage C admits go1.27.5 only, and the request must name the manifest's pin.
+	requestToolchainMutation := base
+	requestToolchainMutation.GoVersion = "go1.27.4"
+	if _, err := Verify(requestToolchainMutation); err == nil || !strings.Contains(err.Error(), "request-immutable-identity-mismatch") {
+		t.Fatalf("request toolchain differing from the manifest accepted: %v", err)
+	}
+	manifestToolchainMutation := base
+	manifestToolchainMutation.GoVersion = "go1.27.4"
+	manifestToolchainMutation.ManifestBytes = bytes.Replace(base.ManifestBytes, []byte(`"goVersion":"go1.27.5"`), []byte(`"goVersion":"go1.27.4"`), 1)
+	if _, err := Verify(manifestToolchainMutation); err == nil || !strings.Contains(err.Error(), "manifest-toolchain-authority-mismatch") {
+		t.Fatalf("former go1.27.4 pin accepted after stage C: %v", err)
+	}
+	unadmittedToolchainMutation := requestToolchainMutation
+	unadmittedToolchainMutation.GoVersion = "go1.27.6"
+	unadmittedToolchainMutation.ManifestBytes = bytes.Replace(base.ManifestBytes, []byte(`"goVersion":"go1.27.5"`), []byte(`"goVersion":"go1.27.6"`), 1)
+	if _, err := Verify(unadmittedToolchainMutation); err == nil || !strings.Contains(err.Error(), "manifest-toolchain-authority-mismatch") {
+		t.Fatalf("unadmitted toolchain accepted: %v", err)
+	}
 	if _, err := Verify(base); err == nil || !strings.Contains(err.Error(), "double-build") {
 		t.Fatalf("binary mismatch accepted: %v", err)
 	}

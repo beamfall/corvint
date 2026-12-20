@@ -54,7 +54,7 @@ func newReadinessFixtureVersion(t *testing.T, goMod, version string) readinessFi
 		return []byte("archive-" + target.ArchiveName)
 	}
 	previousCore, previousProbe := verifyCoreBinary, goToolchainProbe
-	verifyCoreBinary = func(_ []byte, target coreTarget) ([]byte, error) { return coreBinary(target), nil }
+	verifyCoreBinary = func(_ []byte, target coreTarget, _ string) ([]byte, error) { return coreBinary(target), nil }
 	goToolchainProbe = func(context.Context, string) (string, error) { return pinnedToolchain, nil }
 	t.Cleanup(func() { verifyCoreBinary, goToolchainProbe = previousCore, previousProbe })
 	candidate := coreOnlyCandidateFixture(t, versionOutput, commit, tree, coreBinary, coreArchive, func(files map[string][]byte, _ map[string]string, manifest *Manifest, _ *Qualification) {
@@ -432,6 +432,15 @@ func testSRRV1008VulnerabilityRuleIsRequireFreeAndPinnedToolchain(t *testing.T) 
 	forged := resealReadiness(t, *drifted, func(r *ReadinessRecord) { r.Vulnerability.Status = "PASS" })
 	if _, err := VerifyReadinessRecord(t.Context(), forged, fixture.candidate, nil); err == nil {
 		t.Fatal("inconsistent vulnerability PASS admitted")
+	}
+	for _, admitted := range []string{"go1.27.5"} { // stage C, decision 0602
+		goToolchainProbe = func(context.Context, string) (string, error) { return admitted, nil }
+		if record, _ := fixture.build(t, nil); record.Vulnerability.Status != "PASS" || record.Vulnerability.Toolchain != admitted {
+			t.Fatalf("admitted toolchain %s not PASS: %#v", admitted, record.Vulnerability)
+		}
+	}
+	if vulnerabilityStatus(0, "go1.27.5", "go1.27.6") != "FAIL" || vulnerabilityStatus(0, "go1.27.5", "go1.27.5") != "PASS" || vulnerabilityStatus(0, "go1.27.4", "go1.27.4") != "FAIL" {
+		t.Fatal("vulnerability rule does not bind the candidate toolchain to the admitted set")
 	}
 	goToolchainProbe = func(context.Context, string) (string, error) { return pinnedToolchain, nil }
 	required := newReadinessFixture(t, cleanGoMod+"\nrequire example.invalid/dep v1.0.0\n")

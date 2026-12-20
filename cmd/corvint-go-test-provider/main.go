@@ -282,7 +282,7 @@ func (authority *localAuthority) Acquire(ctx context.Context, request provider.A
 	b := authority.bundle
 	if request.RepositoryRoot != b.RepositoryRoot || request.WorkingDirectory != b.RepositoryRoot ||
 		request.GoExecutable != b.GoExecutable || request.GOROOT != b.GOROOT || request.GOOS != b.GOOS || request.GOARCH != b.GOARCH ||
-		request.ExpectedGoVersion != provider.GoVersion || request.CGOEnabled != "0" || request.EnvironmentProfile != provider.EnvironmentProfile ||
+		!provider.AdmittedGoVersion(request.ExpectedGoVersion) || request.CGOEnabled != "0" || request.EnvironmentProfile != provider.EnvironmentProfile ||
 		string(request.ModuleMode) != b.ModuleMode || !equalStrings(request.Packages, b.Packages) {
 		return nil, errors.New("authority request differs from attachment")
 	}

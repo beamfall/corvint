@@ -16,7 +16,7 @@ revision 12 (round 11 Claude + Codex applied)
 - Claim: An experimental Go provider exposes bounded discovery, planning, preview, run, and observation receipts without qualification authority.
 - Status: accepted (decision 0052)/experimental
 - Exists: `internal/liveverify` and retained source package `cmd/corvint-go-test-provider`, built standalone as `corvint-go-test-provider`, as experimental implementation surfaces.
-- Blocked on: LPCV operation coverage, containment, network denial, independent provider qualification broader than the AT-14 fixtures below, the real frozen 30-minute `Execute` deadline (GLTP-V0-039 clause (b)), and broader Linux/external/full qualification and shadow/frontier/exclusion gates (NOT_RUN; see section 13). AT-14's GLTP-V0-038..043 qualification fixtures and the disclosed production changes — the parent `errorCode` preserved as a typed sentinel across seven edit sites (`cmd/corvint-go-test-provider/main.go:434-435@c22045c4`, `cmd/corvint-go-test-provider/main.go:439@453b709c`, `cmd/corvint-go-test-provider/main.go:446@42549a50`, `cmd/corvint-go-test-provider/main.go:449@6b5d66f5`, `cmd/corvint-go-test-provider/main.go:452@5db42e95`, `internal/liveverify/provider/provider.go:352`, and `:369-370`) and the receipt-composer STALE/TIMEOUT/INFRASTRUCTURE/CANCELLATION precedence with timeout-only `cancelled`-bit suppression (`internal/liveverify/provider/receipt.go:773-792`) — are delivered; the conformance suite and provider tests pass on the unsandboxed Darwin host, and a sandboxed `ps` denial is INCONCLUSIVE, never a silent pass. GLTP-V0-042's pre-launch refusal half and GLTP-V0-043's shadow-mode antecedent remain unevidenced and outside promotion, having no P0 host.
+- Blocked on: LPCV operation coverage, containment, network denial, independent provider qualification broader than the AT-14 fixtures below, the real frozen 30-minute `Execute` deadline (GLTP-V0-039 clause (b)), and broader Linux/external/full qualification and shadow/frontier/exclusion gates (NOT_RUN; see section 13). AT-14's GLTP-V0-038..043 qualification fixtures and the disclosed production changes — the parent `errorCode` preserved as a typed sentinel across seven edit sites (`cmd/corvint-go-test-provider/main.go:434-435@c22045c4`, `cmd/corvint-go-test-provider/main.go:439@453b709c`, `cmd/corvint-go-test-provider/main.go:446@42549a50`, `cmd/corvint-go-test-provider/main.go:449@6b5d66f5`, `cmd/corvint-go-test-provider/main.go:452@5db42e95`, `internal/liveverify/provider/provider.go:374@c3a14039`, and `:391-392@e6b47d67`) and the receipt-composer STALE/TIMEOUT/INFRASTRUCTURE/CANCELLATION precedence with timeout-only `cancelled`-bit suppression (`internal/liveverify/provider/receipt.go:773-792`) — are delivered; the conformance suite and provider tests pass on the unsandboxed Darwin host, and a sandboxed `ps` denial is INCONCLUSIVE, never a silent pass. GLTP-V0-042's pre-launch refusal half and GLTP-V0-043's shadow-mode antecedent remain unevidenced and outside promotion, having no P0 host.
 - Read next: Decision and boundary; Frozen V0 operation; Requirements.
 
 ## 1. Decision and boundary
@@ -164,8 +164,8 @@ including a terminal LF where one existed.
 
 The operation and coverage arrays are frozen in the displayed order. `operations:["execute"]` is
 the complete local-experiment surface and explicitly does not satisfy LPCV-V0-021. V0 admits only
-the exact `go1.27.5` toolchain tuple named in the plan (decision 0557; formerly `go1.27.2` under decision 0522); this is format conformance, not LPCV
-qualification. A later Go release needs a new conformance tuple even when its output appears
+the exact `go1.27.5` toolchain tuple named in the plan (decision 0602; formerly `go1.27.4` under decision 0557 and `go1.27.2` under decision 0522); this is format conformance, not LPCV
+qualification. The provider binds the tuple its `GOROOT/VERSION` names and refuses any toolchain but `go1.27.5`, and the parent verifier independently re-observes it through `go version` and `go env GOVERSION` before trusting the binding. A later Go release needs a new conformance tuple even when its output appears
 compatible.
 
 This exact capability is emitted only on the experimental POSIX host set `aix|darwin|dragonfly|freebsd|linux|netbsd|openbsd|solaris`.
@@ -707,7 +707,7 @@ production observations, toolchain hashes, and independent receipt checks use th
 It remains off by default and cannot become parent-qualified or current evidence until all of the
 following promotion evidence is recorded:
 
-1. all requirement-to-test mappings and hostile vectors pass under Go 1.27.5 (decision 0557);
+1. all requirement-to-test mappings and hostile vectors pass under Go 1.27.5 (decision 0602);
 2. independent canonical-byte verification is exact across 10,000 seeded runs;
 3. Corvint self-dogfood and Beamfall each complete 200 explicit full-package shadow runs with zero
    stale attachment, event loss, false package-pass, repository mutation, or cleanup residue;
@@ -788,12 +788,12 @@ seven edit sites: the parent transport-failure wrap at
 `cmd/corvint-go-test-provider/main.go:446@42549a50`, the rejection wrap itself at
 `cmd/corvint-go-test-provider/main.go:449@6b5d66f5`, the invalid-operation-shape return at
 `cmd/corvint-go-test-provider/main.go:452@5db42e95`, the DISCOVER wrap at
-`internal/liveverify/provider/provider.go:352`, and
-`internal/liveverify/provider/provider.go:369-370`, which today discards the lease error entirely
+`internal/liveverify/provider/provider.go:374@c3a14039`, and
+`internal/liveverify/provider/provider.go:391-392@e6b47d67`, which today discards the lease error entirely
 and returns `fmt.Errorf("%w: pre-launch revalidation", ErrAuthorityDrift)`, and must instead
 propagate that error with `%w`. The ACQUIRE rejection wrap at
 `cmd/corvint-go-test-provider/main.go:296@bb0f5233` is deliberately not an edit site: every `Acquire` failure
-is re-wrapped as `ErrAuthorityUnavailable` at `internal/liveverify/provider/provider.go:315-316`,
+is re-wrapped as `ErrAuthorityUnavailable` at `internal/liveverify/provider/provider.go:331-332@fec4a934`,
 so preserving a sentinel there would be a no-op. Because those seven sites discard the parent's
 `errorCode` today, every `Revalidate` failure reaches the provider layer as `ErrAuthorityDrift` and
 every `Discover` failure as `ErrAuthorityUnavailable`, and the `PARENT_AUTHORITY_DRIFT` token
@@ -873,14 +873,14 @@ verifier (`conformance/go-live-test-v0/event.go:631`, `:643`) requires `timedOut
 production change, alongside GLTP-V0-040's: the classifier at
 `internal/liveverify/provider/receipt.go:773-792` MUST rank STALE first, then TIMEOUT, then
 INFRASTRUCTURE via the `ProviderFailure` input assembled at
-`internal/liveverify/provider/provider.go:497`, then CANCELLATION, and MUST force the wire
+`internal/liveverify/provider/provider.go:513@f3215ed6`, then CANCELLATION, and MUST force the wire
 `cancelled` field to `false` whenever `Runner.TimedOut` is true, because the verifier rejects any
 receipt carrying both bits true regardless of `failureClass`. GLTP-V0-021 supplies only the closed
 `failureClass` enum; this clause fixes the ranking and the bit-suppression the verifier requires,
 and the composer and the independent verifier MUST be tested together on every coexistence case
 below. Source or toolchain drift still keeps `INCOMPLETE + STALE`, unaffected by this reordering. A
 pipe or drain failure and a cleanup failure raised alongside an otherwise clean timeout both set
-the identical provider-failure input (`internal/liveverify/provider/provider.go:497`) — one
+the identical provider-failure input (`internal/liveverify/provider/provider.go:513@f3215ed6`) — one
 coexistence case, not two — and now classify `INCOMPLETE + TIMEOUT` with `limit:"RUN_TIME"`, not
 `INFRASTRUCTURE`. Cancellation raised alongside an otherwise clean timeout likewise classifies
 `INCOMPLETE + TIMEOUT` with the wire `cancelled` field forced `false`, not `CANCELLATION`. A failure
@@ -903,10 +903,10 @@ emit `cancelled:true`, `failureClass:"CANCELLATION"`, and `limit:null`. This is 
 limit-initiated termination case; the decoder remains `TRUNCATED` and retained raw output remains
 bounded. The composer and independent verifier MUST be tested together on this coexistence.
 The elapsed run deadline has no fast fixture seam, not no host: the child deadline is
-`plan.Timeout`, taken from `config.Timeout` (`internal/liveverify/provider/provider.go:435`) and
+`plan.Timeout`, taken from `config.Timeout` (`internal/liveverify/provider/provider.go:457@5497efff`) and
 armed and handled at `internal/liveverify/gorunner/runner.go:186`, `:198-202`, so it does elapse and
 terminate a real `Execute` call — just only after the frozen 30-minute
-`gorunner.MaxRunTime` (`internal/liveverify/provider/provider.go:597-598`,
+`gorunner.MaxRunTime` (`internal/liveverify/provider/provider.go:619-620@a91f0da0`,
 `internal/liveverify/gorunner/runner.go:34`), which `config.Timeout` MUST equal and which the
 plan's own `runMilliseconds` freezes (`internal/liveverify/parentverify/canonical.go:74`) with no
 runtime, profile, or fixture input varying it. Clause (a) is therefore qualified at the
@@ -935,7 +935,7 @@ post-bundle substitution of the named file, not authenticity of the name. Under 
 dependency and toolchain axes have no forged input. The source axis is constructible one layer down. A library-layer `AuthorityLease` whose
 `Binding()` returns B's `SourceIdentity` while its `ObserveReceiptIdentities` re-reads A is refused
 by the pre-launch receipt observation, which compares `SourceIdentity` alone
-(`internal/liveverify/provider/provider.go:385-387`, the comparison at line 386). That case MUST be
+(`internal/liveverify/provider/provider.go:407-409@0fdd77c0`, the comparison at line 408). That case MUST be
 refused before launch, and its obligation splits across two layers, because the forged source
 binding is constructible only at the library layer while the error document is written only by the
 binary (`cmd/corvint-go-test-provider/main.go:212-213@b86f4a61`, mapped by `prelaunchDiagnostic` at
@@ -963,7 +963,7 @@ production change disclosed for this section, scoped to the REVALIDATE and DISCO
 delivered: the requesting side's rejection wrap now preserves the parent's `errorCode` as a typed
 sentinel via `authoritySentinel` (`cmd/corvint-go-test-provider/main.go:619-625@387ed308`, called with `%w` at
 `cmd/corvint-go-test-provider/main.go:449@6b5d66f5`), and the provider layer's DISCOVER and REVALIDATE wraps propagate it through
-`leaseSentinel` (`internal/liveverify/provider/provider.go:262-267`, called at `:352` and `:370`)
+`leaseSentinel` (`internal/liveverify/provider/provider.go:278-283@da2d377c`, called at `:374@c3a14039` and `:392@5be430af`)
 in place of the unconditional wrap, so the transport-failure and non-canonical-response paths
 (neither `errors.Is`-tagged as drift) now fall through to `ErrAuthorityUnavailable` instead of
 `ErrAuthorityDrift`. `TestDiscoveryAuthoritySentinelsRemainDistinct` and
@@ -973,7 +973,7 @@ in place of the unconditional wrap, so the transport-failure and non-canonical-r
 (`cmd/corvint-go-test-provider/qualification_test.go`) qualify it at the binary layer against the
 real production parent.
 ACQUIRE-time failures are outside this table and MUST keep arriving as `ErrAuthorityUnavailable`,
-because `internal/liveverify/provider/provider.go:315-316` re-wraps every `Acquire` failure into
+because `internal/liveverify/provider/provider.go:331-332@fec4a934` re-wraps every `Acquire` failure into
 that sentinel whatever the binary returned; `cmd/corvint-go-test-provider/main.go:296@bb0f5233` is therefore
 not an edit site. The per-site obligation is exactly:
 
@@ -984,8 +984,8 @@ not an edit site. The per-site obligation is exactly:
 | `cmd/corvint-go-test-provider/main.go:446@42549a50` (non-canonical or unattached response) | attach `ErrAuthorityUnavailable` |
 | `cmd/corvint-go-test-provider/main.go:449@6b5d66f5` (parent rejection carrying `errorCode`) | map the parent's `errorCode` to a sentinel |
 | `cmd/corvint-go-test-provider/main.go:452@5db42e95` (invalid operation shape) | attach `ErrAuthorityUnavailable` |
-| `internal/liveverify/provider/provider.go:352` (DISCOVER wrap) | when `err != nil` wraps a recognised sentinel, propagate it with `%w` instead of the unconditional `ErrAuthorityUnavailable` wrap, so `ErrAuthorityDrift` survives; when `err != nil` wraps no recognised sentinel — including the untyped `errors.New` values `cmd/corvint-go-test-provider/main.go:306@4db0837d` and `cmd/corvint-go-test-provider/main.go:309-311@807214c8` return for a transport failure or an invalid base64/oversized discovery payload — keep the `ErrAuthorityUnavailable` wrap so no naked error reaches the caller; when `err == nil` — the overflow-only branch at `internal/liveverify/provider/provider.go:351` — keep `ErrAuthorityUnavailable`, there being nothing to propagate |
-| `internal/liveverify/provider/provider.go:369-370` (REVALIDATE wrap) | propagate with `%w`; map any unrecognised lease error to `ErrAuthorityUnavailable` |
+| `internal/liveverify/provider/provider.go:374@c3a14039` (DISCOVER wrap) | when `err != nil` wraps a recognised sentinel, propagate it with `%w` instead of the unconditional `ErrAuthorityUnavailable` wrap, so `ErrAuthorityDrift` survives; when `err != nil` wraps no recognised sentinel — including the untyped `errors.New` values `cmd/corvint-go-test-provider/main.go:306@4db0837d` and `cmd/corvint-go-test-provider/main.go:309-311@807214c8` return for a transport failure or an invalid base64/oversized discovery payload — keep the `ErrAuthorityUnavailable` wrap so no naked error reaches the caller; when `err == nil` — the overflow-only branch at `internal/liveverify/provider/provider.go:367@2a60d29b` — keep `ErrAuthorityUnavailable`, there being nothing to propagate |
+| `internal/liveverify/provider/provider.go:391-392@e6b47d67` (REVALIDATE wrap) | propagate with `%w`; map any unrecognised lease error to `ErrAuthorityUnavailable` |
 
 That is seven disclosed edit sites, and no site may leave two named sentinels in one chain:
 `prelaunchDiagnostic` tests `ErrAuthorityUnavailable` before `ErrAuthorityDrift`
@@ -1001,7 +1001,7 @@ limit is not the child's `LIMIT` phase, so neither may be reported as a `LIMIT_E
 diagnostic for this run. `TestProductionParentDriftAndTransportAreDistinct`
 (`cmd/corvint-go-test-provider/qualification_test.go`) directly faults only
 `cmd/corvint-go-test-provider/main.go:434-435@c22045c4` (transport), `cmd/corvint-go-test-provider/main.go:449@6b5d66f5` (rejection wrap, the
-`AUTHORITY_DRIFT` mapping), and `internal/liveverify/provider/provider.go:352` and `:369-370`;
+`AUTHORITY_DRIFT` mapping), and `internal/liveverify/provider/provider.go:374@c3a14039` and `:391-392@e6b47d67`;
 `main.go:430` (unmarshal), `:437` (non-canonical response), and `:443` (invalid operation shape),
 and the `AUTHORITY_UNAVAILABLE`/`LIMIT_EXCEEDED`/`INVALID_REQUEST` mappings onto
 `ErrAuthorityUnavailable`, have no dedicated positive fault fixture and rely only on the
@@ -1012,7 +1012,7 @@ refused before launch, with `code:"IDENTITY_MISMATCH"`, `phase:"IDENTITY"`, and
 `detail:"PARENT_AUTHORITY_DRIFT"` (`cmd/corvint-go-test-provider/main.go:225-226@c441c742`), and with no child
 launched and no receipt composed. Because `parentverify.Discover` revalidates before it lists
 (`internal/liveverify/parentverify/discovery.go:40`), a post-ACQUIRE mutation raises `ErrDrift`
-inside the DISCOVER call, which `internal/liveverify/provider/provider.go:351-352` re-wraps as
+inside the DISCOVER call, which `internal/liveverify/provider/provider.go:373-374@e210abc9` re-wraps as
 `ErrAuthorityUnavailable` today. The mutation MUST be performed inside the ACQUIRE-side parent
 process itself, by test-side code that runs after that process has answered ACQUIRE and before it
 exits. That is the only constructible mechanism: the verifier executable is the test binary
@@ -1044,33 +1044,33 @@ none of `internal/liveverify/parentverify/discovery.go:40`,
 `internal/liveverify/parentverify/snapshot.go:136-142`, or
 `internal/liveverify/parentverify/types.go:114-116`, leaving every production-parent citation in
 this clause unexercised and the case a wire-mapping test.
-`internal/liveverify/provider/provider.go:352` is a disclosed edit site that MUST propagate with
+`internal/liveverify/provider/provider.go:374@c3a14039` is a disclosed edit site that MUST propagate with
 `%w` so `ErrAuthorityDrift` survives to `prelaunchDiagnostic` and the fixture can assert
 `detail:"PARENT_AUTHORITY_DRIFT"`. The `detail` assertions are the binary-layer half only. At the
 library layer the drift fixture MUST assert the error chain `Execute` returns — its second return
-value, the error composed at `internal/liveverify/provider/provider.go:352` — directly:
+value, the error composed at `internal/liveverify/provider/provider.go:374@c3a14039` — directly:
 `errors.Is(err, ErrAuthorityDrift)` true AND `errors.Is(err, ErrAuthorityUnavailable)` false, so an
 implementation that keeps the unconditional `ErrAuthorityUnavailable` wrap and merely joins the
 inner error fails rather than passing on the switch order at
 `cmd/corvint-go-test-provider/main.go:220-224@316cbc14`. The drift token is falsifiable only alongside a
 negative case, so the fixture MUST also assert that a parent transport failure on the same DISCOVER
 exchange — pinned there, because at ACQUIRE
-`internal/liveverify/provider/provider.go:315-316` re-wraps every failure regardless of all seven
+`internal/liveverify/provider/provider.go:331-332@fec4a934` re-wraps every failure regardless of all seven
 edits and the control would pass with none of them applied — yields
 `detail:"PARENT_AUTHORITY_UNAVAILABLE"` and not `detail:"PARENT_AUTHORITY_DRIFT"`, and mirrors the
 chain assertion: `errors.Is(err, ErrAuthorityUnavailable)` true AND
 `errors.Is(err, ErrAuthorityDrift)` false. Both chain assertions are taken under a clean-release
-precondition. The deferred release at `internal/liveverify/provider/provider.go:319-327` runs on
+precondition. The deferred release at `internal/liveverify/provider/provider.go:335-349@b1a64e21` runs on
 every return once the lease is held and, on release failure, sets `ErrAuthorityDrift`
-(`internal/liveverify/provider/provider.go:322`) and joins it into the returned error
-(`internal/liveverify/provider/provider.go:324`), which would put `ErrAuthorityDrift` in the
+(`internal/liveverify/provider/provider.go:341@3b95345c`) and joins it into the returned error
+(`internal/liveverify/provider/provider.go:346@af662339`), which would put `ErrAuthorityDrift` in the
 negative control's own chain. Each fixture's parent therefore fails only the exchange under test —
 the negative control's fails the DISCOVER transport alone and answers RELEASE `Status:"OK"` — and
 each fixture MUST assert that release succeeded before it asserts the chain. That deferred join is
 a disclosed exception to the no-two-sentinels rule above, which binds the seven edit sites and not
 the release defer; no edit site introduces it. The dependency and toolchain drift cases MUST use a
 fixture-owned temporary GOROOT, not a bare copied binary:
-`internal/liveverify/provider/provider.go:579-580` requires `goExecutable` equal
+`internal/liveverify/provider/provider.go:596-597@1ccbedcc` requires `goExecutable` equal
 `filepath.Join(goRoot, "bin", executableName(GOOS))`, so the fixture
 lays out `<tmp>/bin/<name>` under `t.TempDir()` before ACQUIRE. Because
 `cmd/corvint-go-test-provider/main.go:542-547@b0b68bf0` routes RELEASE through the same
@@ -1093,7 +1093,7 @@ comparison at line 24; line 25 is the return), reached per call at `cmd/corvint-
 (`cmd/corvint-go-test-provider/main.go:561@34931621` is the preceding `Revalidate`), but nothing can supply it a binding that differs from the
 parent's own ACQUIRE response, so that comparison has no reachable forged input and is exercised
 only by the drift cases. The discovery-commitment check is self-consistency only: it compares the
-commitments against the same binding (`internal/liveverify/provider/provider.go:644`), so it
+commitments against the same binding (`internal/liveverify/provider/provider.go:666@5b0b181e`), so it
 discriminates no axis. Every `detail` assertion in this clause is made against
 `prelaunchDiagnostic`'s third return value (`cmd/corvint-go-test-provider/main.go:217-229@7b5ff365`) or against
 the recomputed `detailSha256`, never against a wire key: `writeDiagnostic` emits only `code`,
@@ -1125,9 +1125,9 @@ rendezvous read, and the unblock file write below, on a goroutine launched befor
 a read or unblock attempted only after `Execute` returns would deadlock until the frozen 30-minute
 timeout. That handshake has no run-time
 channel: `Config` declares no environment field, the child's environment is the closed 21-name map
-`createEnvironment` builds (`internal/liveverify/provider/provider.go:911-964@5ce60711`), which carries no
+`createEnvironment` builds (`internal/liveverify/provider/provider.go:933-986@5ce60711`), which carries no
 `PATH` and no fixture-supplied name, and every writable path the child does receive is under the
-run root deleted at `internal/liveverify/provider/provider.go:474`. The fixture therefore generates
+run root deleted at `internal/liveverify/provider/provider.go:496@b727af8f`. The fixture therefore generates
 a temporary module under a fixture-owned root outside the observed repository — the fixture
 supplies that root itself, so the source materialization the parent binds at ACQUIRE is unchanged and the
 workspace stays clean — whose `go.mod` is exactly the module path plus `go 1.27.1` and carries no
@@ -1159,7 +1159,7 @@ launch one long-lived process of its own, outside the run entirely, and record i
 time)` identity directly — it is the observer's own child, so no handshake is needed. That process
 is never a descendant of the run and never a member of the run's process group, so it is outside
 GLTP-V0-029 by construction; the fixture asserts `ephemeralDeletion:"COMPLETE"` on the strength of
-the clean run-root removal alone (`internal/liveverify/provider/provider.go:480-482`). The fixture
+the clean run-root removal alone (`internal/liveverify/provider/provider.go:496-498@35cbc908`). The fixture
 MUST register the control's kill with `t.Cleanup`, not a plain return-path call, so it runs on
 `t.Fatal`, a failed assertion, or an interrupting signal as well as normal return, and a dedicated
 regression fixture MUST assert no leaked control process after a deliberately failed run. Its role
@@ -1170,7 +1170,7 @@ out-of-run control live at its recorded identity on the first probe and MUST fai
 not. The in-group descendants and that control MUST all be arranged to stay alive for at least 10
 minutes, and that lifetime MUST exceed everything that can elapse before the last probe. Neither
 run-length term is fixture-settable: `config.Timeout` MUST equal the frozen 30-minute
-`gorunner.MaxRunTime` (`internal/liveverify/provider/provider.go:597-598`,
+`gorunner.MaxRunTime` (`internal/liveverify/provider/provider.go:619-620@a91f0da0`,
 `internal/liveverify/gorunner/runner.go:34`) and the plan's `runMilliseconds` is the frozen literal
 1800000 (`internal/liveverify/parentverify/canonical.go:74`), so the fixture caps neither and the
 lifetime cannot be derived from them. What actually elapses is bounded by the helper itself, which
@@ -1178,9 +1178,9 @@ unblocks and exits as soon as the observer has read the identities, plus the sha
 shutdown deadline GLTP-V0-027 fixes (`internal/liveverify/gorunner/runner.go:195-213`), plus the
 post-run work GLTP-V0-027 names as the fourth term of invocation return: post-run lease
 revalidation, post-run identity observation, and lease release, each bounded by the 15-second
-`postAuthorityTimeout` (`internal/liveverify/provider/provider.go:43`, applied at `:460`, `:463`,
-and `:1267@272dc1e0`), the coverage merge and receipt composition, and the run-root removal
-(`internal/liveverify/provider/provider.go:480-482`), which carries no timeout at all; then the
+`postAuthorityTimeout` (`internal/liveverify/provider/provider.go:43`, applied at `:476@62f4e5df`, `:479@1997aa15`,
+and `:1289@272dc1e0`), the coverage merge and receipt composition, and the run-root removal
+(`internal/liveverify/provider/provider.go:496-498@35cbc908`), which carries no timeout at all; then the
 5-second probe window below. Because the run-root removal is unbounded, that budget is not a proof,
 so the fixture MUST record the wall time from the `Execute` call to its return and MUST abort as
 inconclusive, not fail, unless it stayed under 5 minutes: each of ACQUIRE and the post-run
@@ -1228,7 +1228,7 @@ resolution is one second and which is correspondingly weaker than the Linux iden
 source is what keeps the two from being read as equivalent. Both the recording call at handshake
 time and every probe call MUST invoke the absolute path `/bin/ps`, because the run environment
 `createEnvironment` builds carries no `PATH`
-(`internal/liveverify/provider/provider.go:944-966`), and MUST set `LC_ALL=C` and one fixed `TZ` on
+(`internal/liveverify/provider/provider.go:966-988@c3044d0f`), and MUST set `LC_ALL=C` and one fixed `TZ` on
 that `ps` child's own environment — the helper sets them on the child it spawns, never through the
 run environment, which the fixture cannot vary — so the two strings are
 comparable byte for byte and neither locale nor a timezone change between the two can manufacture a
@@ -1593,8 +1593,8 @@ asserts action `none` with `UNSUPPORTED/no-execution-input` rather than a ghost 
 | GLTP-V0-026..029 execution safety | not-started | per-OS lifecycle/containment matrix |
 | GLTP-V0-030..035 conformance, rollback, errors | not-started | sealed shadow reports and kill-switch drill |
 | GLTP-V0-038 unenforced-target invariants | delivered 2026-09-04 | `internal/liveverify/parentverify/verifier_test.go`'s `TestCanonicalBindingIsDeterministicAndAuthorityBound` (lines 123-145) calls `BindCanonical` and asserts the returned plan's `limitsEnforced` literal is exactly the seven frozen members in GLTP-V0-006 order and omits the `CPU`, `MEMORY`, `OPEN_FILES`, and `PROCESSES` tokens (the GLTP-V0-018 limit vocabulary, `conformance/go-live-test-v0/event.go:571`; `CPU_TIME` and `MEMORY_BYTES` are not tokens in this format); `internal/liveverify/provider/qualification_test.go`'s `TestFrozenReceiptResourceAndScopeClaims` composes a clean run and asserts `status:"PASSED"` alongside that receipt's `execution.resources` object carrying `null` for all four, so the clause's does-not-withhold-`PASSED` half is exercised rather than assumed. Both are freeze/change-detector fixtures on the literal, not falsifiers: the enforced set has no injection seam, so neither forward constraint — the advertised-but-unenforceable axis nor its enforced-but-unadvertised mirror — has a reachable discriminator until a profile makes the set variable. |
-| GLTP-V0-039 Execute-level timeout receipt proof | clause (a) delivered 2026-09-04; clause (b) BLOCKED | Clause (a) typed `TIMEOUT`/`INCOMPLETE` receipt is delivered: `internal/liveverify/provider/qualification_test.go`'s `TestDeadlineReceiptComposition` runs eight synthetic-runner cases at the receipt-composition layer, each over a runner result whose `Runner.TimedOut` the fixture sets directly, including the adversarial complete-stream/exit-zero/all-`PASSED` case proving `complete` at `internal/liveverify/provider/receipt.go:756` is forced false unconditionally by `TimedOut`, and the STALE/TIMEOUT/INFRASTRUCTURE/CANCELLATION coexistence cases run against both the composer and GLTP-V0-030's independent verifier. `conformance/go-live-test-v0/qualification_test.go`'s `TestProducerDeadlineCompositionRoundtrip` re-runs that producer in a separate process (never importing it or its bytes directly) and independently re-verifies each emitted transcript with `VerifyTranscript`; `TestProducerCancellationProviderFailureRoundtrip` separately composes `validReceiptInput` with cancellation and provider failure true, preserves `cancelled:true` plus `failureClass:"INFRASTRUCTURE"`, and verifies it independently. `conformance/go-live-test-v0/event_test.go`'s `cancelled-unknown-still-rejected` case pins the narrow exception, while `stale-cannot-be-cancelled-and-timed-out` pins the `cancelled`+`timedOut` mutual-exclusion rule. The composer precedence change this clause discloses is delivered at `internal/liveverify/provider/receipt.go:773-792` (ranks STALE, then TIMEOUT, then INFRASTRUCTURE, then CANCELLATION, and forces the wire `cancelled` field `false` whenever `TimedOut` is true). Clause (b) — zero surviving descendants in the run's own process group under the real elapsed run deadline — remains BLOCKED: the child deadline is `config.Timeout` (`internal/liveverify/provider/provider.go:435`), armed and handled at `internal/liveverify/gorunner/runner.go:186`, `:198-202`, after the frozen 30-minute `gorunner.MaxRunTime` (`internal/liveverify/provider/provider.go:597-598`, `internal/liveverify/gorunner/runner.go:34`), and the plan's `runMilliseconds` is a frozen literal (`internal/liveverify/parentverify/canonical.go:74`); no fast fixture seam exists and a real 30-minute fixture is not accepted here on time-budget grounds — `internal/liveverify/provider/qualification_test.go` records this in a comment: "GLTP-V0-039(b) remains BLOCKED by the frozen 30 minutes." |
-| GLTP-V0-040 identity refusal: forged source, dependency/toolchain drift | delivered 2026-09-04 | Three deterministic cases plus the disclosed production change, all delivered. Source axis, library layer: `internal/liveverify/provider/qualification_test.go`'s `TestForgedSourceBindingRefusesBeforeLaunch` asserts typed `ErrAuthorityUnavailable` from the pre-launch receipt observation, no child launched, no receipt composed. Source axis (binary-layer mapping) and the dependency/toolchain axes, against the real production parent: `cmd/corvint-go-test-provider/qualification_test.go`'s `TestProductionParentDriftAndTransportAreDistinct` and `TestUnavailableSourceDiagnosticMapping`, which mutate a fixture-owned module cache and toolchain copy under `t.TempDir()` after ACQUIRE, keyed on a fixture-owned bundle-path sentinel segment (`driftFixtureSegment`, `"at14-production-drift"`) so only that fixture's bundle selects fault injection while every semantic response still originates from `runProductionAuthority`. The disclosed production change — preserving the parent's `errorCode` as a typed sentinel across the seven edit sites (`cmd/corvint-go-test-provider/main.go:434-435@c22045c4`, `cmd/corvint-go-test-provider/main.go:439@453b709c`, `cmd/corvint-go-test-provider/main.go:446@42549a50`, the rejection wrap at `cmd/corvint-go-test-provider/main.go:449@6b5d66f5` via `authoritySentinel` at `cmd/corvint-go-test-provider/main.go:619-625@387ed308`, and `cmd/corvint-go-test-provider/main.go:452@5db42e95`, plus `internal/liveverify/provider/provider.go:352` and `:369-370` via `leaseSentinel` at `:262-267`, `cmd/corvint-go-test-provider/main.go:296@bb0f5233` deliberately excluded) — is delivered and exercised at the library layer by `internal/liveverify/provider/qualification_test.go`'s `TestDiscoveryAuthoritySentinelsRemainDistinct` and `TestPrelaunchRevalidationErrorPreservesUnavailable`. There is no binary-layer forged-binding case, because the binding is the parent's own ACQUIRE response and no forged input can reach it. |
+| GLTP-V0-039 Execute-level timeout receipt proof | clause (a) delivered 2026-09-04; clause (b) BLOCKED | Clause (a) typed `TIMEOUT`/`INCOMPLETE` receipt is delivered: `internal/liveverify/provider/qualification_test.go`'s `TestDeadlineReceiptComposition` runs eight synthetic-runner cases at the receipt-composition layer, each over a runner result whose `Runner.TimedOut` the fixture sets directly, including the adversarial complete-stream/exit-zero/all-`PASSED` case proving `complete` at `internal/liveverify/provider/receipt.go:756` is forced false unconditionally by `TimedOut`, and the STALE/TIMEOUT/INFRASTRUCTURE/CANCELLATION coexistence cases run against both the composer and GLTP-V0-030's independent verifier. `conformance/go-live-test-v0/qualification_test.go`'s `TestProducerDeadlineCompositionRoundtrip` re-runs that producer in a separate process (never importing it or its bytes directly) and independently re-verifies each emitted transcript with `VerifyTranscript`; `TestProducerCancellationProviderFailureRoundtrip` separately composes `validReceiptInput` with cancellation and provider failure true, preserves `cancelled:true` plus `failureClass:"INFRASTRUCTURE"`, and verifies it independently. `conformance/go-live-test-v0/event_test.go`'s `cancelled-unknown-still-rejected` case pins the narrow exception, while `stale-cannot-be-cancelled-and-timed-out` pins the `cancelled`+`timedOut` mutual-exclusion rule. The composer precedence change this clause discloses is delivered at `internal/liveverify/provider/receipt.go:773-792` (ranks STALE, then TIMEOUT, then INFRASTRUCTURE, then CANCELLATION, and forces the wire `cancelled` field `false` whenever `TimedOut` is true). Clause (b) — zero surviving descendants in the run's own process group under the real elapsed run deadline — remains BLOCKED: the child deadline is `config.Timeout` (`internal/liveverify/provider/provider.go:457@5497efff`), armed and handled at `internal/liveverify/gorunner/runner.go:186`, `:198-202`, after the frozen 30-minute `gorunner.MaxRunTime` (`internal/liveverify/provider/provider.go:619-620@a91f0da0`, `internal/liveverify/gorunner/runner.go:34`), and the plan's `runMilliseconds` is a frozen literal (`internal/liveverify/parentverify/canonical.go:74`); no fast fixture seam exists and a real 30-minute fixture is not accepted here on time-budget grounds — `internal/liveverify/provider/qualification_test.go` records this in a comment: "GLTP-V0-039(b) remains BLOCKED by the frozen 30 minutes." |
+| GLTP-V0-040 identity refusal: forged source, dependency/toolchain drift | delivered 2026-09-04 | Three deterministic cases plus the disclosed production change, all delivered. Source axis, library layer: `internal/liveverify/provider/qualification_test.go`'s `TestForgedSourceBindingRefusesBeforeLaunch` asserts typed `ErrAuthorityUnavailable` from the pre-launch receipt observation, no child launched, no receipt composed. Source axis (binary-layer mapping) and the dependency/toolchain axes, against the real production parent: `cmd/corvint-go-test-provider/qualification_test.go`'s `TestProductionParentDriftAndTransportAreDistinct` and `TestUnavailableSourceDiagnosticMapping`, which mutate a fixture-owned module cache and toolchain copy under `t.TempDir()` after ACQUIRE, keyed on a fixture-owned bundle-path sentinel segment (`driftFixtureSegment`, `"at14-production-drift"`) so only that fixture's bundle selects fault injection while every semantic response still originates from `runProductionAuthority`. The disclosed production change — preserving the parent's `errorCode` as a typed sentinel across the seven edit sites (`cmd/corvint-go-test-provider/main.go:434-435@c22045c4`, `cmd/corvint-go-test-provider/main.go:439@453b709c`, `cmd/corvint-go-test-provider/main.go:446@42549a50`, the rejection wrap at `cmd/corvint-go-test-provider/main.go:449@6b5d66f5` via `authoritySentinel` at `cmd/corvint-go-test-provider/main.go:619-625@387ed308`, and `cmd/corvint-go-test-provider/main.go:452@5db42e95`, plus `internal/liveverify/provider/provider.go:374@c3a14039` and `:391-392@e6b47d67` via `leaseSentinel` at `:278-283@da2d377c`, `cmd/corvint-go-test-provider/main.go:296@bb0f5233` deliberately excluded) — is delivered and exercised at the library layer by `internal/liveverify/provider/qualification_test.go`'s `TestDiscoveryAuthoritySentinelsRemainDistinct` and `TestPrelaunchRevalidationErrorPreservesUnavailable`. There is no binary-layer forged-binding case, because the binding is the parent's own ACQUIRE response and no forged input can reach it. |
 | GLTP-V0-041 zero-descendant proof | delivered 2026-09-04 (Darwin host); real-deadline termination NOT_RUN | `cmd/corvint-go-test-provider/qualification_lifecycle_test.go`'s `TestExecuteNormalCompletionHasNoRecordedSurvivors` and `TestExecuteInterruptedHasNoRecordedSurvivors` (both via `verifyExecuteRecordedCleanup`) probe the run's own process group for a normal-exit and a cancelled `Execute` respectively, each with a fixture-owned long-lived control process launched outside the run and observed live at its recorded `(pid, start time)` as the probe-sensitivity control, asserted alongside the `ephemeralDeletion:"COMPLETE"` the composer emits. Both cases passed on the unsandboxed Darwin host; per the AT-14 handoff, a sandboxed `ps`/PS_LSTART denial makes the probe `t.Skipf("INCONCLUSIVE: ...")`, never a silent pass. Termination on the real elapsed 30-minute run deadline is still not exercised — both delivered cases terminate by normal exit or context cancellation, not by `gorunner.MaxRunTime` elapsing — so that antecedent remains NOT_RUN, consistent with GLTP-V0-039(b). |
 | GLTP-V0-042 no non-empty `excluded` scheduled | P0 fixture delivered 2026-09-04; pre-launch refusal half BLOCKED (no host) | The pre-launch refusal half still has no P0 fixture and no P0 antecedent, exactly as GLTP-V0-043 has none: `excluded` is the fixed `[]any{}` literal at `internal/liveverify/parentverify/canonical.go:80`, `provider.Config` exposes no exclusion field for a fixture to set, and `detail` is produced only by `prelaunchDiagnostic` in package `main` (`cmd/corvint-go-test-provider/main.go:217-229@7b5ff365`), which a `provider` package test cannot observe; that gate-outcome-record obligation belongs to the LPCV policy layer and is left for a future requirement id in `live-proof-carrying-verification-v0.md`. The delivered P0 fixture is `internal/liveverify/parentverify/verifier_test.go`'s `TestCanonicalBindingIsDeterministicAndAuthorityBound` (lines 123-145), which calls the exported `provider.ComposeReceipt` — via the `composeScopeQualificationReceipt` helper in `internal/liveverify/parentverify/scope_qualification_test.go` — for the receipt-side `"excluded":[]` literal (already fixed by GLTP-V0-012 at `internal/liveverify/provider/receipt.go:704`) and `BindCanonical` for the plan-side literal at `internal/liveverify/parentverify/canonical.go:80`, and asserts the two agree, avoiding the `provider`/`parentverify` import cycle a same-package comparison would require. |
 | GLTP-V0-043 unsupported observations retained | P0 fixture delivered 2026-09-04; shadow-mode antecedent BLOCKED (no host) | No shadow or non-blocking run mode exists in `internal/liveverify`, so the clause's antecedent has no host and this row stays blocked on one. The delivered P0 fixture is a change-detector, not a falsifier: `internal/liveverify/provider/qualification_test.go`'s `TestFrozenReceiptResourceAndScopeClaims` asserts the composed receipt's `scope.unknownReasons` is exactly the fourteen-member `allUnknownReasons` literal at `internal/liveverify/provider/receipt.go:675-680` in that order; `internal/liveverify/parentverify/verifier_test.go`'s `TestCanonicalBindingIsDeterministicAndAuthorityBound` (lines 123-145) cross-checks the plan side against the receipt side via `composeScopeQualificationReceipt` and the plan-side `unknownReasons` literal (`internal/liveverify/parentverify/canonical.go:12-18`), so the two cannot drift apart unnoticed. |

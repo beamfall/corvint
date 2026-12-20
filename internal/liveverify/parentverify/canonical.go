@@ -34,7 +34,7 @@ func BindCanonical(snapshot Snapshot, config Config, request provider.CanonicalB
 	}
 	providerBuildBody, err := json.Marshal(map[string]any{
 		"executableRawSha256": config.VerifierExecutableSHA256,
-		"goVersion":           provider.GoVersion,
+		"goVersion":           snapshot.Binding.GoVersion,
 	}, json.Deterministic(true))
 	if err != nil {
 		return provider.CanonicalBinding{}, ErrUnavailable

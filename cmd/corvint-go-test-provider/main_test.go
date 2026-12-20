@@ -574,7 +574,7 @@ func runAuthorityHelper(encoded string) int {
 		moduleCache := filepath.Join(filepath.Dir(request.Authority.RepositoryRoot), "module-cache")
 		response.Binding = &provider.AuthorityBinding{
 			SourceIdentity: "workspace-source:sha256:" + helperSource, ToolchainIdentity: "go-toolchain:sha256:" + helperToolchain,
-			DependencyIdentity: helperDependency, ModuleCacheDirectory: moduleCache, GoVersion: provider.GoVersion,
+			DependencyIdentity: helperDependency, ModuleCacheDirectory: moduleCache, GoVersion: request.Authority.ExpectedGoVersion,
 			GOOS: request.Authority.GOOS, GOARCH: request.Authority.GOARCH, CGOEnabled: "0", EnvironmentProfile: provider.EnvironmentProfile,
 		}
 	case "DISCOVER":

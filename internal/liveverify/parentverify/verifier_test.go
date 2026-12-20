@@ -1,6 +1,7 @@
 package parentverify
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha1"
 	"crypto/sha256"
@@ -377,5 +378,42 @@ func TestLeaseRevalidationRefusesAnotherSelectedPath(t *testing.T) {
 		if _, err := Revalidate(t.Context(), other, request, lease.LeaseID, run); !errors.Is(err, ErrDrift) {
 			t.Errorf("%s path changed under the same content: Revalidate error = %v, want ErrDrift", name, err)
 		}
+	}
+}
+
+// TestAcquireRefusesARequestedToolchainTheGoBinaryDoesNotReport proves the stage-B fail-closed
+// rule (decision 0602): the provider names its tuple from GOROOT/VERSION, but the parent accepts
+// it only when `go version` and `go env GOVERSION` independently report that same admitted tuple.
+func TestAcquireRefusesARequestedToolchainTheGoBinaryDoesNotReport(t *testing.T) {
+	for _, test := range []struct {
+		name, requested, observed string
+		accept                    bool
+	}{
+		{"both go1.27.5", "go1.27.5", "go1.27.5", true},
+		{"request go1.27.5 over go1.27.4", "go1.27.5", "go1.27.4", false},
+		{"request go1.27.4 over go1.27.5", "go1.27.4", "go1.27.5", false},
+		{"unadmitted go1.27.6", "go1.27.6", "go1.27.6", false},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			config, request, run := verifierFixture(t)
+			request.ExpectedGoVersion = test.requested
+			observed := func(ctx context.Context, executable string, argv, env []string, dir string, timeout time.Duration) (CommandResult, error) {
+				result, err := run(ctx, executable, argv, env, dir, timeout)
+				if err == nil && executable == config.GoExecutable {
+					result.Stdout = bytes.ReplaceAll(result.Stdout, []byte(provider.GoVersion), []byte(test.observed))
+				}
+				return result, err
+			}
+			snapshot, err := Acquire(t.Context(), config, request, observed)
+			if test.accept {
+				if err != nil || snapshot.Binding.GoVersion != test.requested {
+					t.Fatalf("Acquire = %q, %v; want the %s binding", snapshot.Binding.GoVersion, err, test.requested)
+				}
+				return
+			}
+			if err == nil {
+				t.Fatalf("Acquire accepted requested %s while the go binary reports %s", test.requested, test.observed)
+			}
+		})
 	}
 }
