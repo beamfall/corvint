@@ -56,15 +56,21 @@ const (
 )
 
 var (
-	stringPattern      = regexp.MustCompile(`"((?:\\.|[^"\\])*)"`)
-	importPattern      = regexp.MustCompile(`(?m)^\s*(?:@[A-Za-z_][A-Za-z0-9_]*(?:\([^\n]*\))?\s+)*(?:(?:private|fileprivate|internal|package|public|open)\s+)?import\s+(?:(?:typealias|struct|class|enum|protocol|let|var|func)\s+)?([A-Za-z_][A-Za-z0-9_]*)`)
-	testingPattern     = regexp.MustCompile(`(?m)@(?:Testing\.)?Test\b`)
-	xctestPattern      = regexp.MustCompile(`(?m)(?:\bXCTestCase\b|\bXCT[A-Za-z0-9_]*\s*\()`)
-	xctestDeclPattern  = regexp.MustCompile(`(?m)(?:\b(?:class|final\s+class)\s+[A-Za-z_][A-Za-z0-9_]*[^\n{]*:\s*[^\n{]*\bXCTestCase\b|\bfunc\s+test[A-Za-z0-9_]*)`)
-	dynamicTestPattern = regexp.MustCompile(`(?m)\b(?:defaultTestSuite|testInvocations|allTests|XCTMain|XCTestSuite\s*\(|addTest\s*\()`)
-	objectStartPattern = regexp.MustCompile(`(?m)^\s*([A-Fa-f0-9]{8,32})\s*(?:/\*.*?\*/\s*)?=\s*\{`)
-	identifierPattern  = regexp.MustCompile(`[A-Fa-f0-9]{24}`)
-	attributePattern   = regexp.MustCompile(`([A-Za-z][A-Za-z0-9]*)\s*=\s*"([^"]*)"`)
+	stringPattern     = regexp.MustCompile(`"((?:\\.|[^"\\])*)"`)
+	importPattern     = regexp.MustCompile(`(?m)^\s*(?:@[A-Za-z_][A-Za-z0-9_]*(?:\([^\n]*\))?\s+)*(?:(?:private|fileprivate|internal|package|public|open)\s+)?import\s+(?:(?:typealias|struct|class|enum|protocol|let|var|func)\s+)?([A-Za-z_][A-Za-z0-9_]*)`)
+	testingPattern    = regexp.MustCompile(`(?m)@(?:Testing\.)?Test\b`)
+	xctestPattern     = regexp.MustCompile(`(?m)(?:\bXCTestCase\b|\bXCT[A-Za-z0-9_]*\s*\()`)
+	xctestDeclPattern = regexp.MustCompile(`(?m)(?:\b(?:class|final\s+class)\s+[A-Za-z_][A-Za-z0-9_]*[^\n{]*:\s*[^\n{]*\bXCTestCase\b|\bfunc\s+test[A-Za-z0-9_]*)`)
+	// xctestCasePattern matches an XCTestCase subclass declaration alone,
+	// without the `func test` form, which plain library code also uses.
+	xctestCasePattern = regexp.MustCompile(`(?m)\b(?:class|final\s+class)\s+[A-Za-z_][A-Za-z0-9_]*[^\n{]*:\s*[^\n{]*\bXCTestCase\b`)
+	// memberMutationPattern matches an assignment to, or an in-place change
+	// of, a member of a declared value, such as `extra.dependencies = [...]`.
+	memberMutationPattern = regexp.MustCompile(`\b[A-Za-z_][A-Za-z0-9_]*(?:\s*\.\s*[A-Za-z_][A-Za-z0-9_]*)+\s*(?:\+=|-=|=(?:[^=]|$)|\.\s*(?:append|insert|remove)[A-Za-z]*\s*\()`)
+	dynamicTestPattern    = regexp.MustCompile(`(?m)\b(?:defaultTestSuite|testInvocations|allTests|XCTMain|XCTestSuite\s*\(|addTest\s*\()`)
+	objectStartPattern    = regexp.MustCompile(`(?m)^\s*([A-Fa-f0-9]{8,32})\s*(?:/\*.*?\*/\s*)?=\s*\{`)
+	identifierPattern     = regexp.MustCompile(`[A-Fa-f0-9]{24}`)
+	attributePattern      = regexp.MustCompile(`([A-Za-z][A-Za-z0-9]*)\s*=\s*"([^"]*)"`)
 )
 
 // Language observes Swift targets under one repository root.
@@ -1317,8 +1323,12 @@ func literalArgumentArray(value string) bool {
 }
 
 // declaresTests reports whether any of files declares an XCTest case or a
-// Swift Testing test in code (comments and strings masked). An unreadable
-// file is left to inspectSwiftFiles, which raises FrontierUnreadableSource.
+// Swift Testing test in code (comments and strings masked). A `@Test`
+// attribute or an XCTestCase subclass counts without a direct import of its
+// framework, which another module may re-export (`@_exported import`); the
+// looser `func test` form counts only beside a direct XCTest import. An
+// unreadable file is left to inspectSwiftFiles, which raises
+// FrontierUnreadableSource.
 func declaresTests(root *affected.Source, files []string) bool {
 	for _, relative := range files {
 		body, err := root.Read(relative)
@@ -1330,7 +1340,7 @@ func declaresTests(root *affected.Source, files []string) bool {
 		for _, match := range importPattern.FindAllStringSubmatch(code, -1) {
 			imported[match[1]] = true
 		}
-		if imported["Testing"] && testingPattern.MatchString(code) {
+		if testingPattern.MatchString(code) || xctestCasePattern.MatchString(code) {
 			return true
 		}
 		if imported["XCTest"] && xctestDeclPattern.MatchString(code) {
@@ -1536,9 +1546,14 @@ func sortedKeys[Value any](values map[string]Value) []string {
 	return keys
 }
 
-// manifestMutated reports whether the manifest changes the package after its
-// declaration, for example `package.targets.append(...)` (SATS-V0-764).
+// manifestMutated reports whether the manifest changes the package or a
+// declared value after its declaration, for example
+// `package.targets.append(...)` or `extra.dependencies = ["Core"]`
+// (SATS-V0-764): the scan reads only the declarations.
 func manifestMutated(code string) bool {
+	if memberMutationPattern.MatchString(code) {
+		return true
+	}
 	for _, member := range []string{"package.targets", "package.dependencies", "package.products", ".dependencies.append", ".dependencies +="} {
 		if strings.Contains(code, member) {
 			return true

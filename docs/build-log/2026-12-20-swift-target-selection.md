@@ -141,6 +141,17 @@ Greptile scored 4/5 with one finding. A regular `.target` with a
 executable, so tests that launch it got no edge. Such a target now counts as
 an executable named after itself.
 
+## Review round 9
+
+Greptile scored 3/5 with two findings, both fixed by failing closed. A
+non-test target that declares `@Test` or an `XCTestCase` subclass through a
+re-exported framework now bears `swift:tests-in-non-test-target` without a
+direct import; the looser `func test` form still needs a direct XCTest
+import, since library code uses it too. A manifest that assigns to or
+appends to a member of a declared value, such as
+`extra.dependencies = ["Core"]`, is now unresolved. The beamfall-apple
+probes are unchanged.
+
 ## Rollout
 
 A `corvint` binary older than STR-V0-8708 refuses the `swiftTargets` member,

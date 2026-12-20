@@ -366,3 +366,38 @@ func TestUnreadableExecutableProductIsPluginWide_SATSV0764(t *testing.T) {
 		}
 	}
 }
+
+// SATS-V0-764: a test declared through a re-exported framework still marks a
+// non-test target, and a member assignment after a declaration makes the
+// manifest unresolved; the looser `func test` form needs a direct import.
+func TestReexportedTestsAndAssignedMembersFailClosed_SATSV0764(t *testing.T) {
+	cases := []struct {
+		code string
+		want bool
+	}{
+		{"import Facade\n@Test func shared() {}\n", true},
+		{"import Facade\nfinal class Shared: XCTestCase {}\n", true},
+		{"import Facade\npublic func testConnection() {}\n", false},
+		{"import XCTest\nfunc testShared() {}\n", true},
+		{"public struct Plain {}\n", false},
+	}
+	for _, testCase := range cases {
+		root := t.TempDir()
+		write(t, root, "Sources/Support/Support.swift", testCase.code)
+		if got := declaresTests(affected.DiskSource(root), []string{"Sources/Support/Support.swift"}); got != testCase.want {
+			t.Errorf("declaresTests(%q) = %v, want %v", testCase.code, got, testCase.want)
+		}
+	}
+	for code, want := range map[string]bool{
+		"let extra = Target.testTarget(name: \"ExtraTests\")\nextra.dependencies = [\"Core\"]\n": true,
+		"extra.dependencies += [\"Core\"]\n":                                                     true,
+		"extra.swiftSettings.append(.define(\"X\"))\n":                                           true,
+		"package.targets.append(extra)\n":                                                        true,
+		"let package = Package(name: \"P\", targets: [.target(name: \"Core\")])\n":               false,
+		"if ProcessInfo.processInfo.environment == nil {}\n":                                     false,
+	} {
+		if got := manifestMutated(swiftCodeMask(code)); got != want {
+			t.Errorf("manifestMutated(%q) = %v, want %v", code, got, want)
+		}
+	}
+}

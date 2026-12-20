@@ -148,7 +148,8 @@ a complete executable plan. An absent shared scheme or XCUITest app-host edge is
   change to the tests that import it), a test target's
   dynamic-registration pattern, an Xcode test target with no shared scheme (its selection
   already runs the full Swift command), and a non-test target whose files declare XCTest or Swift Testing tests
-  (`swift:tests-in-non-test-target`: they run in every dependent bundle under that target's module
+  (`swift:tests-in-non-test-target`; a `@Test` attribute or an `XCTestCase` subclass counts without a
+  direct framework import, which another module may re-export: they run in every dependent bundle under that target's module
   name, which a target filter does not match). A target whose code starts a process (`Process`,
   `NSTask`, `executableURL`, `launchPath`, `posix_spawn`, `productsDirectory`), or that imports,
   directly or transitively, a target whose code does (a helper that takes the tool name), gets an edge to
@@ -166,7 +167,7 @@ a complete executable plan. An absent shared scheme or XCUITest app-host edge is
   changes `Package.swift`, which runs FULL. These stay plugin-wide and make every Swift plan
   `UNKNOWN`: a manifest `#if` or a condition outside every target declaration, a package plugin,
   an incompletely scanned or post-declaration-mutated manifest (`package.targets…`,
-  `.dependencies.append`), a local package outside the root (`SATS-V0-761`), unreadable
+  `.dependencies.append`, or any member assignment such as `extra.dependencies = [...]`), a local package outside the root (`SATS-V0-761`), unreadable
   source, a UI-test app host, Appium/Maestro presence, and a `.swift` file outside every target
   (`swift:unmapped-source`). Unmapped source stays plugin-wide because such files can be compiled
   together with copied target sources and so read them without any import; only a
