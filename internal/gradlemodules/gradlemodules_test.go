@@ -767,3 +767,18 @@ func TestGMSV0004SettingsFilesRead(t *testing.T) {
 		t.Fatalf("a settings files(...) read was not Full: %+v", got)
 	}
 }
+
+// GMS-V0-004: a quoted project accessor and a settings path changed by a
+// chained call are not modelled.
+func TestGMSV0004QuotedAccessorAndSettingsChain(t *testing.T) {
+	files := fixture()
+	files["app/build.gradle.kts"] = &fstest.MapFile{Data: []byte("dependencies { implementation(projects.`core`) }\n")}
+	if got := Select(files, config(), []string{"core/src/main/kotlin/Core.kt"}, nil); !got.Full || !strings.Contains(got.Reason, "quoted project accessor") {
+		t.Fatalf("a quoted accessor was modelled: %+v", got)
+	}
+	files = fixture()
+	files["settings.gradle.kts"] = &fstest.MapFile{Data: []byte("dependencyResolutionManagement { versionCatalogs { create(\"libs\") { from(files(\"core/placeholder.toml\").singleFile.resolveSibling(\"catalog.toml\")) } } }\ninclude(\":core\", \":app\", \":feature-x\", \":bench\")\n")}
+	if got := Select(files, config(), []string{"core/catalog.toml"}, nil); !got.Full || !strings.Contains(got.Reason, "chains a call") {
+		t.Fatalf("a chained settings path was modelled: %+v", got)
+	}
+}

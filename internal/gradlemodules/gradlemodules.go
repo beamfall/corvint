@@ -358,6 +358,9 @@ var (
 	settingsPath   = regexp.MustCompile(`\b(?:uri|file|files|includeBuild|resolve)\s*\(\s*["']([^"'$]+)["']`)
 	projectCall    = regexp.MustCompile(`\bproject\s*\(\s*(?:path\s*[=:]\s*)?([^,)]*)`)
 	projectLiteral = regexp.MustCompile(`^["'](:[^"'$]*)["']\s*$`)
+	// projects.`core` is Kotlin's quoted accessor, which accessor does not
+	// read (GMS-V0-004).
+	quotedAccessor = regexp.MustCompile("\\bprojects\\s*\\.\\s*`")
 	accessor       = regexp.MustCompile(`\bprojects((?:\.[A-Za-z_][A-Za-z0-9_]*)+)`)
 	rootFile       = regexp.MustCompile(`\b(?:rootProject\s*\.\s*file|(?:rootDir|rootProject\s*\.\s*(?:projectDir|rootDir))\s*\.\s*resolve|rootProject\s*\.\s*layout\s*\.\s*projectDirectory\s*\.\s*(?:dir|file))\s*\(([^)]*)\)?`)
 	// Groovy calls a method without parentheses: project ':core' and
@@ -544,6 +547,10 @@ func readProject(fsys fs.FS, vouched map[string][]string, vouchedSettings []stri
 		if !ok {
 			return project{}, fmt.Errorf("settings has an unbalanced call, which is not modelled")
 		}
+		// file("core/a.toml").resolveSibling("b.toml") reads b.toml.
+		if end := callEnd(text[call[1]:]); end >= 0 && chainedPath.MatchString(text[call[1]+end:]) {
+			return project{}, fmt.Errorf("settings chains a call that changes a path it reads, which is not modelled")
+		}
 		for _, argument := range arguments {
 			argument = strings.TrimSpace(argument)
 			// A sole nested path call is checked at its own match.
@@ -600,7 +607,7 @@ func readProject(fsys fs.FS, vouched map[string][]string, vouchedSettings []stri
 	if !ok {
 		return project{}, fmt.Errorf("%s has an unterminated string or comment", rootName)
 	}
-	if projectCall.MatchString(root) || accessor.MatchString(root) || len(outsideStrings(root, bareProject)) > 0 || projectLookup.MatchString(root) {
+	if projectCall.MatchString(root) || accessor.MatchString(root) || quotedAccessor.MatchString(root) || len(outsideStrings(root, bareProject)) > 0 || projectLookup.MatchString(root) {
 		return project{}, fmt.Errorf("%s references a project, which is not modelled", rootName)
 	}
 	if appliedScript.MatchString(root) {
@@ -735,6 +742,9 @@ func readProject(fsys fs.FS, vouched map[string][]string, vouchedSettings []stri
 				return project{}, fmt.Errorf("%s depends on %s, which the settings do not include", name, target)
 			}
 			p.addDependent(target, module)
+		}
+		if quotedAccessor.MatchString(build) {
+			return project{}, fmt.Errorf("%s uses a quoted project accessor, which is not modelled", name)
 		}
 		for _, match := range accessor.FindAllStringSubmatch(build, -1) {
 			target, ok := accessors[strings.TrimPrefix(match[1], ".")]
