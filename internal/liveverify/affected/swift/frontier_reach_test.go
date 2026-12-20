@@ -5,6 +5,7 @@ import (
 	"context"
 	"fmt"
 	"reflect"
+	"sort"
 	"testing"
 
 	"github.com/Beamfall/corvint/internal/liveverify/affected"
@@ -272,6 +273,74 @@ let package = Package(name: "Fixture",
 		}
 		if !reflect.DeepEqual(selected, want.selected) {
 			t.Fatalf("a change to %s selects %v, want %v", dirty, selected, want.selected)
+		}
+	}
+}
+
+// SATS-V0-764: a test launches an executable by its product name, so a
+// launcher that names only the product reaches the target behind it; a
+// target whose paths another target claimed keeps its dependency edges, so
+// a change to its dependency still reaches the tests that import it.
+func TestProductNamesAndClaimedTargetsKeepEdges_SATSV0764(t *testing.T) {
+	root := t.TempDir()
+	write(t, root, "Package.swift", `import PackageDescription
+let package = Package(name: "Fixture",
+  products: [
+    .executable(name: "probe-cli", targets: ["ToolMain"]),
+  ],
+  targets: [
+    .target(name: "Core"),
+    .target(name: "A", path: "Shared"),
+    .target(name: "B", dependencies: ["Core"], path: "Shared"),
+    .executableTarget(name: "ToolMain", dependencies: ["Core"]),
+    .testTarget(name: "CoreTests", dependencies: ["Core"]),
+    .testTarget(name: "BTests", dependencies: ["B"]),
+    .testTarget(name: "CLITests"),
+  ])
+`)
+	write(t, root, "Sources/Core/Core.swift", "public let core = 1\n")
+	write(t, root, "Shared/Shared.swift", "public let shared = 2\n")
+	write(t, root, "Sources/ToolMain/main.swift", "import Core\nprint(core)\n")
+	write(t, root, "Tests/CoreTests/CoreTests.swift", "import XCTest\n@testable import Core\nfinal class CoreTests: XCTestCase { func testCore() {} }\n")
+	write(t, root, "Tests/BTests/BTests.swift", "import XCTest\n@testable import B\nfinal class BTests: XCTestCase { func testB() {} }\n")
+	write(t, root, "Tests/CLITests/CLITests.swift", "import XCTest\nimport Foundation\nfinal class CLITests: XCTestCase { func testRun() throws { let p = Process(); p.arguments = [\"probe-cli\"] } }\n")
+	graph, err := affected.Build(context.Background(), root, New())
+	if err != nil {
+		t.Fatal(err)
+	}
+	plan := affected.Select(graph, []string{"Sources/Core/Core.swift"})
+	for _, unknown := range plan.Unknown {
+		if unknown.Reason == affected.UnknownLanguageFrontier {
+			t.Fatalf("a change to Core bears %+v", unknown)
+		}
+	}
+	selected := []string{}
+	for _, unit := range plan.Selected {
+		selected = append(selected, unit.UnitID)
+	}
+	sort.Strings(selected)
+	want := []string{"swift:spm:./BTests", "swift:spm:./CLITests", "swift:spm:./CoreTests"}
+	if !reflect.DeepEqual(selected, want) {
+		t.Fatalf("a change to Core selects %v, want %v", selected, want)
+	}
+}
+
+// SATS-V0-764: an executable product clause that is not a literal name and
+// target list leaves a launch edge unknown, so the manifest stays a plugin
+// entry.
+func TestUnreadableExecutableProductIsPluginWide_SATSV0764(t *testing.T) {
+	names, ok := executableProducts(`products: [.executable(name: "a", targets: ["A", "B"]), .executable(name: "b", targets: ["C"])]`)
+	if !ok || !reflect.DeepEqual(names, map[string][]string{"A": {"a"}, "B": {"a"}, "C": {"b"}}) {
+		t.Fatalf("literal products = %v %v", names, ok)
+	}
+	for _, manifest := range []string{
+		`products: [.executable(name: toolName, targets: ["A"])]`,
+		`products: [.executable(name: "a", targets: shared)]`,
+		`products: [.executable(name: "a", targets: ["A"] + extra)]`,
+		`products: [.executable(name: "a", targets: ["A", other])]`,
+	} {
+		if _, ok := executableProducts(manifest); ok {
+			t.Fatalf("%s read as literal", manifest)
 		}
 	}
 }

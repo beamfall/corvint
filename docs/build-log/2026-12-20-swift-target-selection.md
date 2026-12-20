@@ -76,6 +76,24 @@ reaches, and both are fixed under SATS-V0-764:
 Target names that start with a digit now fall back to the full command,
 because SwiftPM renames the module (`1Tests` becomes `_1Tests`).
 
+## Review round 3
+
+Greptile scored the head 2/5 with three findings, all fixed:
+
+- A test launches a tool by its executable product name, which may differ
+  from the target name. `.executable(name:targets:)` product names are now
+  aliases of their targets for the launch edges. A product clause that is not
+  literal makes the manifest unresolved.
+- A target whose every file an earlier target claimed was dropped with its
+  dependency edges, so a change to its dependency could not reach its tests.
+  It now stays as a unit with no paths.
+- `discover` probed `env --version`, which BSD `env` rejects, so an
+  env-prefixed `swiftTargets` argv failed on macOS. Discovery and launch now
+  run the command after the `NAME=value` assignments, with those assignments
+  in its environment.
+
+The beamfall-apple probes select the same units as in round 2.
+
 ## Rollout
 
 A `corvint` binary older than STR-V0-8708 refuses the `swiftTargets` member,

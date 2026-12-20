@@ -612,6 +612,12 @@ func (r *Runner) discover(ctx context.Context, invocation Planned, deadline time
 	// The probes run with the launch's cache (STR-V0-174), so a declared
 	// cache the caller replaced cannot fail discovery first.
 	name, versionArgs, env := invocation.Argv[0], []string{"--version"}, GoCacheOverride(invocation.Env, r.Environ)
+	if inner, assignments, ok := envPrefixed(invocation.Argv); ok {
+		// An `env NAME=VALUE… swift test` prefix (STR-V0-8708) probes the
+		// command env starts, under those assignments: BSD env has no
+		// --version, so probing env itself would fail on macOS.
+		name, env = inner, append(append([]string{}, env...), assignments...)
+	}
 	if name == "go" {
 		versionArgs = []string{"env", "GOVERSION"}
 	}
@@ -655,6 +661,25 @@ func (r *Runner) discover(ctx context.Context, invocation Planned, deadline time
 		return "", "", nil, err
 	}
 	return runner, version, hidden, nil
+}
+
+// envPrefixed reports whether argv starts with a bare `env` followed only by
+// NAME=VALUE assignments and then a command, and returns that command and
+// the assignments. An env option (-i, -u) or a missing command is not a
+// plain prefix, so it reports false and env itself is probed.
+func envPrefixed(argv []string) (string, []string, bool) {
+	if len(argv) < 2 || argv[0] != "env" {
+		return "", nil, false
+	}
+	for index, word := range argv[1:] {
+		if strings.HasPrefix(word, "-") {
+			return "", nil, false
+		}
+		if name, _, assignment := strings.Cut(word, "="); !assignment || name == "" {
+			return word, argv[1 : 1+index], true
+		}
+	}
+	return "", nil, false
 }
 
 // declaredGoSuite reports the declaration's typed `go test ./...` full suite,
@@ -859,7 +884,14 @@ func (r *Runner) launch(ctx context.Context, planned Planned, identity [2]string
 		recorded.Argv, recorded.Env = argv, nonNil(plannedEnv)
 		recorded.EnvDigest, _ = Digest(env)
 	}
-	cmd := exec.CommandContext(runCtx, identity[0], argv[1:]...)
+	args := argv[1:]
+	if _, assignments, ok := envPrefixed(argv); ok {
+		// discover resolved the command behind the env prefix, so it runs
+		// directly under the assignments, as env itself would start it.
+		args = argv[2+len(assignments):]
+		env = append(append([]string{}, env...), assignments...)
+	}
+	cmd := exec.CommandContext(runCtx, identity[0], args...)
 	cmd.Dir, cmd.Env, cmd.Stderr, cmd.WaitDelay = r.workDir(planned.Dir), env, r.Errors, 10*time.Second
 	ownGroup(cmd)
 	stdout, err := cmd.StdoutPipe()

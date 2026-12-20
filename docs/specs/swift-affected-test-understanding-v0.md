@@ -142,14 +142,18 @@ a complete executable plan. An absent shared scheme or XCUITest app-host edge is
   opts into site-scoped bearing (`SiteScopedFrontiers`): the entry bears on a plan only when the
   plan reaches the unit, when a resolution input (a manifest or project file) is dirty, or when a
   dirty path no plugin owns keeps it under the `AFP-V0-511` reach rule. Site entries are
-  overlapping target membership (on the target that keeps the paths), a test target's
+  overlapping target membership (on the target that keeps the paths; a target that loses every
+  path to an earlier target stays a unit with no paths, so its dependency edges still carry a
+  change to the tests that import it), a test target's
   dynamic-registration pattern, an Xcode test target with no shared scheme (its selection
   already runs the full Swift command), and a non-test target whose files declare XCTest or Swift Testing tests
   (`swift:tests-in-non-test-target`: they run in every dependent bundle under that target's module
   name, which a target filter does not match). A target whose code starts a process (`Process`,
   `NSTask`, `executableURL`, `launchPath`, `posix_spawn`, `productsDirectory`) gets an edge to
-  each SwiftPM executable target whose name its code or string literals mention as a whole
-  identifier, so a change that reaches a tool selects the tests that could run it. Known unknowns:
+  each SwiftPM executable target whose name, or the name of an `.executable(name:targets:)`
+  product that runs it, its code or string literals mention as a whole identifier, so a change
+  that reaches a tool selects the tests that could run it. An executable product clause that is
+  not a literal name and a literal target list makes the manifest unresolved. Known unknowns:
   a tool name computed at run time, and a process started through a shell script or another
   repository. A run-script build phase on a test target or its host is a
   build step with unmodelled inputs, not registration inside the target, so it stays plugin-wide.

@@ -143,7 +143,10 @@ type candidate struct {
 	// comment-free text of a target whose code starts a process, empty
 	// otherwise: see linkExecutables.
 	executable bool
-	launches   string
+	// launchNames are the executable product names that run this target,
+	// besides its own name.
+	launchNames []string
+	launches    string
 }
 
 // processLaunchPattern matches code that starts a process or locates a
@@ -177,22 +180,54 @@ func launchedText(root *affected.Source, files []string) string {
 // edge no import records, so a change that reaches the tool reaches the tests
 // that could launch it. A name computed at run time is a known unknown.
 func linkExecutables(candidates []candidate) {
-	var executables []string
+	var executables []candidate
 	for _, candidate := range candidates {
 		if candidate.executable {
-			executables = append(executables, candidate.module)
+			executables = append(executables, candidate)
 		}
 	}
 	for _, candidate := range candidates {
 		if candidate.launches == "" {
 			continue
 		}
-		for _, module := range executables {
-			if module != candidate.module && mentionsName(candidate.launches, module) {
-				candidate.rawImports[module] = true
+		for _, executable := range executables {
+			if executable.module == candidate.module {
+				continue
+			}
+			for _, name := range append([]string{executable.module}, executable.launchNames...) {
+				if mentionsName(candidate.launches, name) {
+					candidate.rawImports[executable.module] = true
+					break
+				}
 			}
 		}
 	}
+}
+
+var (
+	executableProductPattern = regexp.MustCompile(`\.executable\(\s*name:\s*"([^"\\]+)"\s*,\s*targets:\s*\[([^\]]*)\]\s*\)`)
+	quotedNamePattern        = regexp.MustCompile(`"([^"\\]+)"`)
+)
+
+// executableProducts maps each target to the `.executable(name:targets:)`
+// product names that run it, and reports false when an executable product
+// clause is not a literal name and a literal target list.
+func executableProducts(manifest string) (map[string][]string, bool) {
+	text := swiftWithoutComments(manifest)
+	names := map[string][]string{}
+	matches := executableProductPattern.FindAllStringSubmatch(text, -1)
+	if len(matches) != strings.Count(text, ".executable(") {
+		return names, false
+	}
+	for _, match := range matches {
+		if strings.Trim(quotedNamePattern.ReplaceAllString(match[2], ""), " \t\r\n,") != "" {
+			return names, false
+		}
+		for _, target := range quotedNamePattern.FindAllStringSubmatch(match[2], -1) {
+			names[target[1]] = append(names[target[1]], match[1])
+		}
+	}
+	return names, true
 }
 
 // mentionsName reports whether name occurs in text as a whole identifier.
@@ -263,6 +298,13 @@ func observePackage(root *affected.Source, manifest string, swiftFiles []string,
 	for _, dependency := range crossRepositoryPackages(manifest, string(body)) {
 		frontier[FrontierCrossRepositoryPackage+":"+dependency] = true
 	}
+	// SATS-V0-764: a test launches an executable by its product name, which
+	// may differ from the target's; a product clause this cannot read leaves
+	// a launch edge unknown, so it stays a plugin entry.
+	productNames, productsRead := executableProducts(string(body))
+	if !productsRead {
+		frontier[FrontierManifestUnresolved] = true
+	}
 	packageDirectory := path.Dir(manifest)
 	candidates := make([]candidate, 0, len(targets))
 	for _, target := range targets {
@@ -287,7 +329,8 @@ func observePackage(root *affected.Source, manifest string, swiftFiles []string,
 		}
 		inspectSwiftFiles(root, targetFiles, rawImports, frontier, local)
 		candidates = append(candidates, candidate{unit: unit, module: target.name, rawImports: rawImports, priority: 0, frontier: local,
-			executable: target.kind == "executableTarget", launches: launchedText(root, targetFiles)})
+			executable:  target.kind == "executableTarget" || len(productNames[target.name]) != 0,
+			launchNames: productNames[target.name], launches: launchedText(root, targetFiles)})
 	}
 	return candidates, nil
 }
@@ -1286,9 +1329,9 @@ func materialize(candidates []candidate, frontier map[string]bool) ([]affected.U
 		}
 		candidate.unit.Sources = claimPaths(candidate.unit.Sources, claimed, owners, candidate.frontier)
 		candidate.unit.Tests = claimPaths(candidate.unit.Tests, claimed, owners, candidate.frontier)
-		if len(candidate.unit.Sources) == 0 && len(candidate.unit.Tests) == 0 {
-			continue
-		}
+		// SATS-V0-764: a target whose every path an earlier target claimed
+		// stays as a unit with no paths, so its own dependency edges and the
+		// edges of targets that import it still carry a change through it.
 		kept = append(kept, candidate)
 	}
 	modules := make(map[string][]string, len(kept))

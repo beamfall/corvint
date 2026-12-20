@@ -818,6 +818,9 @@ two requirements make its version name its content and make each receipt carry i
   `swift:spm:` target (an Xcode target), when a target name is not a plain identifier or starts with a digit (SwiftPM renames that
   module), or when a
   frontier, the fallback, the kill switch or FULL already runs the swift suite.
+  An argv that starts with `env` and plain `NAME=value` assignments runs the command after them
+  with those assignments added to its environment, for version discovery and for the run, since
+  BSD `env` takes no `--version`.
   Non-goals: Xcode `-only-testing` selection, per-test filters, the `ci` profile.
   Failure modes: an unreadable or ambiguous selection runs the full command, never fewer tests;
   a filter that matches no test is a pass of `swift test` that the selection already proved
@@ -1132,7 +1135,7 @@ CI immediately (AFP-V0-030). Removing the command removes no other capability.
 | STR-V0-8705 | `providerUnavailable` and the refusals of `providerOutcomes` in `internal/sessiontest/provider.go`; `Runner.Execute` in `run.go` | `internal/sessiontest/provider_test.go` TestSTRV08705ProviderRefusalsAreNotRun; `internal/sessiontest/provider_unix_test.go` TestSTRV08705RunnerProviderUnavailable; `cmd/corvint/test_provider_strv08701_unix_test.go` TestSTRV08705CLIUnavailableProviderIsNotRun |
 | STR-V0-8706 | `testSelectionUnits` and its call in `testFillPlan` (`cmd/corvint/test.go`); `Input.SelectionIncomplete` in `internal/sessiontest/plan.go` | `cmd/corvint/test_selection_strv08706_test.go` TestSTRV08706TestSelectionUnits; TestSTRV08702BuildProviderUnits |
 | STR-V0-8707 | "Per-language run status" in this spec; `testHelp` in `cmd/corvint/test.go` | `cmd/corvint/test_provider_strv08701_unix_test.go` TestSTRV08707CLIDryRunListsProviderInvocation |
-| STR-V0-8708 | `swiftTargetsDeclaration` in `internal/sessiontest/declared.go`; `placeSwiftTargets` in `internal/sessiontest/plan.go`; `swiftFilter` in `internal/sessiontest/run.go` | `internal/sessiontest/swift_target_test.go` TestSwiftTargetSelection_SATSV0763 |
+| STR-V0-8708 | `swiftTargetsDeclaration` in `internal/sessiontest/declared.go`; `placeSwiftTargets` in `internal/sessiontest/plan.go`; `swiftFilter` in `internal/sessiontest/run.go` | `internal/sessiontest/swift_target_test.go` TestSwiftTargetSelection_SATSV0763; `internal/sessiontest/swift_target_env_unix_test.go` TestSwiftTargetsEnvPrefixRuns_STRV08708 |
 
 ## Open decisions
 
