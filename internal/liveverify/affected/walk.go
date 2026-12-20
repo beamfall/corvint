@@ -185,14 +185,14 @@ func acceptEveryName(string) bool { return true }
 
 // walkSourceFiles is one traversal of root for SourceFilesIncluding.
 func walkSourceFiles(root string, accept func(name string) bool, includedDirectories []string) ([]string, bool, error) {
-	return walkSourceFilesContext(context.Background(), root, accept, includedDirectories, nil, nil)
+	return walkSourceFilesContext(context.Background(), root, accept, includedDirectories, nil, nil, MaxIncludedDirectoryEntries)
 }
 
 // walkSourceFilesContext is one traversal of root. visitDirectory, when set,
 // is called with each directory's repository-relative path ("." for root)
 // before its entries are read, so a graph cache can stamp every directory
 // whose listing the walk observed (AFP-V0-391).
-func walkSourceFilesContext(ctx context.Context, root string, accept func(name string) bool, includedDirectories []string, visitDirectory func(string), source *Source) ([]string, bool, error) {
+func walkSourceFilesContext(ctx context.Context, root string, accept func(name string) bool, includedDirectories []string, visitDirectory func(string), source *Source, includedBound int) ([]string, bool, error) {
 	if root == "" || !filepath.IsAbs(root) {
 		return nil, false, fmt.Errorf("%w: root %q is not absolute", ErrInvalidLanguage, root)
 	}
@@ -325,7 +325,7 @@ func walkSourceFilesContext(ctx context.Context, root string, accept func(name s
 				return ErrWalkLimit
 			}
 			includedEntries++
-			if includedEntries > MaxIncludedDirectoryEntries {
+			if includedEntries > includedBound {
 				subtreeBounded = true
 				return fs.SkipAll
 			}
