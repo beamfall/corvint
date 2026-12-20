@@ -260,7 +260,7 @@ func TestDescribeLeavesRepositoryUnmodified_SATSV0766(t *testing.T) {
 	}
 	git("init", "-q")
 	git("add", "-A")
-	git("-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-q", "-m", "fixture")
+	git("-c", "user.name=t", "-c", "user.email=t@example.invalid", "-c", "maintenance.auto=false", "-c", "gc.auto=0", "commit", "-q", "-m", "fixture")
 	before := git("status", "--porcelain", "--ignored", "--untracked-files=all")
 	// Off macOS SwiftPM takes its home from HOME; describe must point it
 	// into its own temporary directory, so this one stays empty. On macOS
