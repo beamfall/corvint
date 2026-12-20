@@ -275,6 +275,23 @@ func decideEntries(unknown []Unknown, attribution, profile string) []unknownActi
 	return actions
 }
 
+// creditGradle ignores the UNOWNED_DIRTY_PATH entry of a changed path that a
+// narrowed Gradle module selection owns (an Android resource no language
+// runner claims): the owning module's tasks, and its dependents', run for it
+// (GMS-V0-011). An ignored path, or a Full selection, keeps the entry's
+// action.
+func creditGradle(input Input, actions []unknownAction) {
+	if input.Declared.Gradle == nil || input.Gradle == nil || input.Gradle.Full {
+		return
+	}
+	for i, entry := range input.Unknown {
+		if entry.Reason == "UNOWNED_DIRTY_PATH" && actions[i].full != "" && slices.Contains(input.Gradle.Owned, entry.Detail) {
+			actions[i] = unknownAction{effect: EffectIgnored,
+				hint: "a Gradle module owns this path, so its tasks and its dependents' run (GMS-V0-011)"}
+		}
+	}
+}
+
 // decideScope is the scope decision `corvint test` runs by. FULL, in order
 // of precedence: no plan or no readable declaration (only the declared full
 // scope runs); the `full` kill switch (RNC-V1-008); a runner the inventory
@@ -283,6 +300,7 @@ func decideEntries(unknown []Unknown, attribution, profile string) []unknownActi
 // selected package outside the Go universe.
 func decideScope(input Input) scopeDecision {
 	decision := scopeDecision{actions: decideEntries(input.Unknown, attributionOf(input.GoSelection, input.Universe), input.RunnerProfile)}
+	creditGradle(input, decision.actions)
 	switch {
 	case input.PlanError != "":
 		decision.full = "no plan: " + input.PlanError

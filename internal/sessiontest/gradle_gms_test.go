@@ -258,3 +258,28 @@ func TestGMSV0011VerdictTiers(t *testing.T) {
 		t.Fatalf("empty selection tiers %v", got)
 	}
 }
+
+// GMS-V0-011: a resource no language runner owns, which a narrowed Gradle
+// selection owns, runs its module's tasks instead of every test; a path the
+// selection does not own still forces FULL.
+func TestGMSV0011GradleOwnedUnownedPath(t *testing.T) {
+	selection := &gradlemodules.Selection{Modules: []string{":app"}, Tasks: []string{":app:testDebugUnitTest"}, Why: map[string]string{":app": "app/src/main/res/x.png changed"}, Owned: []string{"app/src/main/res/x.png"}}
+	input := gradleInput(t, selection)
+	input.Unknown = []Unknown{{Reason: "UNOWNED_DIRTY_PATH", Detail: "app/src/main/res/x.png"}}
+	m, err := Build(input)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if m.Scope != ScopeNarrowed || !slices.Equal(unitNames(m), []string{GradleUnitPrefix + ":app:testDebugUnitTest"}) {
+		t.Fatalf("owned: scope %s units %v", m.Scope, unitNames(m))
+	}
+	input.Unknown = append(input.Unknown, Unknown{Reason: "UNOWNED_DIRTY_PATH", Detail: "docs/x.png"})
+	if m, err = Build(input); err != nil || m.Scope != ScopeFull {
+		t.Fatalf("unowned: scope %s err %v", m.Scope, err)
+	}
+	selection.Full = true
+	input.Unknown = input.Unknown[:1]
+	if m, err = Build(input); err != nil || m.Scope != ScopeFull {
+		t.Fatalf("full selection: scope %s err %v", m.Scope, err)
+	}
+}

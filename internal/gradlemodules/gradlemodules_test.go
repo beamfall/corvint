@@ -782,3 +782,16 @@ func TestGMSV0004QuotedAccessorAndSettingsChain(t *testing.T) {
 		t.Fatalf("a chained settings path was modelled: %+v", got)
 	}
 }
+
+// GMS-V0-008: an escaped plain read is decoded, so a change under the path
+// it names selects the reading module.
+func TestGMSV0008EscapedPlainRead(t *testing.T) {
+	files := fixture()
+	files["settings.gradle.kts"] = &fstest.MapFile{Data: []byte("include(\":core\", \":app\", \":app:fixtures\", \":feature-x\", \":bench\")\n")}
+	files["app/fixtures/build.gradle.kts"] = &fstest.MapFile{Data: []byte("plugins { id(\"java\") }\n")}
+	files["app/build.gradle.kts"] = &fstest.MapFile{Data: []byte("sourceSets { test { resources.srcDir(\"fixtures/\\u0064ata\") } }\n")}
+	got := Select(files, config(), []string{"app/fixtures/data/x.json"}, nil)
+	if got.Full || !slices.Contains(got.Modules, ":app") || !slices.Contains(got.Owned, "app/fixtures/data/x.json") {
+		t.Fatalf("an escaped plain read did not select its reader: %+v", got)
+	}
+}

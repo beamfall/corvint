@@ -130,13 +130,16 @@ func (c Config) Validate() error {
 // Selection is the module decision for one change set. Full means the whole
 // declared suite runs, for Reason. Otherwise Tasks (possibly empty) are the
 // exact tasks to run and Modules the selected Gradle project paths, each
-// with the changed path or dependency that selected it in Why.
+// with the changed path or dependency that selected it in Why. Owned are
+// the changed paths a module owns, which the selected tasks cover even when
+// no language runner claims them (a resource, GMS-V0-011).
 type Selection struct {
 	Full    bool
 	Reason  string
 	Modules []string
 	Tasks   []string
 	Why     map[string]string
+	Owned   []string
 }
 
 func full(format string, args ...any) Selection {
@@ -163,7 +166,7 @@ func Select(fsys fs.FS, config Config, changed, observed []string) Selection {
 		return full("%s", err)
 	}
 	if len(changed) == 0 && len(observed) == 0 {
-		return Selection{Modules: []string{}, Tasks: []string{}, Why: map[string]string{}}
+		return Selection{Modules: []string{}, Tasks: []string{}, Why: map[string]string{}, Owned: []string{}}
 	}
 	for _, name := range changed {
 		if rootConfig[name] {
@@ -215,6 +218,7 @@ func Select(fsys fs.FS, config Config, changed, observed []string) Selection {
 		}
 	}
 	why := map[string]string{}
+	owned := []string{}
 	for _, name := range changed {
 		if ignored(config.Ignore, name) {
 			continue
@@ -228,6 +232,7 @@ func Select(fsys fs.FS, config Config, changed, observed []string) Selection {
 		if len(owners) == 0 {
 			return full("%s is owned by no Gradle module", name)
 		}
+		owned = append(owned, name)
 		for _, owner := range owners {
 			if _, seen := why[owner]; !seen {
 				why[owner] = name + " changed"
@@ -276,7 +281,7 @@ func Select(fsys fs.FS, config Config, changed, observed []string) Selection {
 			}
 		}
 	}
-	return Selection{Modules: modules, Tasks: tasks, Why: why}
+	return Selection{Modules: modules, Tasks: tasks, Why: why, Owned: owned}
 }
 
 // project is the modelled settings: each included project path's directory,
@@ -797,8 +802,12 @@ func readProject(fsys fs.FS, vouched map[string][]string, vouchedSettings []stri
 			// "\u002e\u002e/core" is "../core": an escape is decoded before
 			// the filter, so it cannot hide a relative read (GMS-V0-008).
 			if !parentSegment.MatchString(read) {
-				if strings.Contains(read, `\`) && parentSegment.MatchString(unescape(read)) {
-					return project{}, fmt.Errorf("%s reads an escaped relative path %q, which is not modelled", name, read)
+				if strings.Contains(read, `\`) {
+					if parentSegment.MatchString(unescape(read)) {
+						return project{}, fmt.Errorf("%s reads an escaped relative path %q, which is not modelled", name, read)
+					}
+					// "fixtures/\u0064ata" reads fixtures/data.
+					read = unescape(read)
 				}
 				// srcDir("fixtures/data") in app reads app/fixtures/data, which
 				// a nested :app:fixtures owns: record it so a change there
