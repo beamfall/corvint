@@ -17,7 +17,7 @@ import (
 func TestArchiveCacheContinuationPreservesIndependentBuilds(t *testing.T) {
 	ctx := context.Background()
 	root := t.TempDir()
-	mustWrite(t, filepath.Join(root, "go.mod"), "module example.com/cachefixture\n\ngo 1.27.4\n")
+	mustWrite(t, filepath.Join(root, "go.mod"), "module example.com/cachefixture\n\ngo 1.27.5\n")
 	mustWrite(t, filepath.Join(root, "main.go"), "package main\n\nfunc main() {}\n")
 	runGitTest(t, root, "init", "-q")
 	runGitTest(t, root, "add", ".")
