@@ -598,7 +598,9 @@ func readProject(fsys fs.FS, vouched map[string][]string, vouchedSettings []stri
 			continue
 		}
 		for _, module := range everyModule {
-			if within(clean, p.dirs[module]) {
+			// "libs" holding :libs:core and :libs:app is read as much as
+			// "core/fixtures" inside one module (GMS-V0-008).
+			if within(clean, p.dirs[module]) || within(p.dirs[module], clean) {
 				for _, reader := range everyModule {
 					p.addShared(clean, reader)
 				}

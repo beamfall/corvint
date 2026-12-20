@@ -358,6 +358,19 @@ func TestGMSV0008RootBuildSharedPath(t *testing.T) {
 			t.Fatalf("a root-shared path did not select %s: %+v", task, got)
 		}
 	}
+	// A root read of a directory that holds modules is read by every module.
+	nested := fstest.MapFS{
+		"settings.gradle.kts":        {Data: []byte(`include(":libs:core", ":libs:app", ":bench")`)},
+		"build.gradle.kts":           {Data: []byte(`subprojects { sourceSets { test { resources.srcDir(rootProject.file("libs")) } } }`)},
+		"libs/core/build.gradle.kts": {Data: []byte(`plugins { }`)},
+		"libs/app/build.gradle.kts":  {Data: []byte(`plugins { }`)},
+		"bench/build.gradle.kts":     {Data: []byte(`plugins { }`)},
+		"libs/core/fixtures/a.json":  {Data: []byte(`{}`)},
+	}
+	got = Select(nested, config(), []string{"libs/core/fixtures/a.json"}, nil)
+	if got.Full || !slices.Contains(got.Tasks, ":libs:app:testDebugUnitTest") {
+		t.Fatalf("a root read of a module ancestor did not select :libs:app: %+v", got)
+	}
 	// Another :core path still selects only :core and its dependents.
 	got = Select(files, config(), []string{"core/src/main/kotlin/Core.kt"}, nil)
 	if got.Full || slices.Contains(got.Tasks, ":feature-x:testDebugUnitTest") {
