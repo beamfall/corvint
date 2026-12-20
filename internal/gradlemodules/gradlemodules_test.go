@@ -687,3 +687,26 @@ func TestGMSV0004RootBuildChainedPath(t *testing.T) {
 		t.Fatalf("a chained root build read was modelled: %+v", got)
 	}
 }
+
+// GMS-V0-008: an escaped ".." still reads outside the module, so it is not
+// modelled rather than ignored.
+func TestGMSV0008EscapedRelativeRead(t *testing.T) {
+	files := fixture()
+	files["feature-x/build.gradle.kts"] = &fstest.MapFile{Data: []byte("sourceSets { test { resources.srcDir(file(\"\\u002e\\u002e/core/fixtures\")) } }\n")}
+	if got := Select(files, config(), []string{"core/fixtures/a.json"}, nil); !got.Full || !strings.Contains(got.Reason, "escaped relative path") {
+		t.Fatalf("an escaped relative read was ignored: %+v", got)
+	}
+}
+
+// GMS-V0-004: a read inside the module's own directory that a link takes
+// elsewhere is not modelled.
+func TestGMSV0004OwnReadThroughLink(t *testing.T) {
+	for _, read := range []string{`rootProject.file("feature-x/fixtures")`, `file("../feature-x/fixtures")`} {
+		files := fixture()
+		files["feature-x/build.gradle.kts"] = &fstest.MapFile{Data: []byte("sourceSets { test { resources.srcDir(" + read + ") } }\n")}
+		files["feature-x/fixtures"] = &fstest.MapFile{Data: []byte("../core/fixtures"), Mode: fs.ModeSymlink}
+		if got := Select(files, config(), []string{"core/fixtures/a.json"}, nil); !got.Full || !strings.Contains(got.Reason, "link") {
+			t.Fatalf("read %s through a link was modelled: %+v", read, got)
+		}
+	}
+}

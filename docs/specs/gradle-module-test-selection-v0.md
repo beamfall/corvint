@@ -95,7 +95,7 @@ All requirements are experimental under the owner's standing lane auto-accept (2
     `rootProject.rootDir` or `rootProject.layout.projectDirectory`, including inside a string such
     as `"$rootDir/core/fixtures"`) other than in a `resolve`, `dir` or `file` call (a chain that
     continues on the next line included) or as the sole argument of `relativeTo`, which reads nothing
-  - a shared read (`rootProject.file`, a `..` literal or `reads`) whose path passes through a
+  - a shared or own-directory read (`rootProject.file`, a `..` literal, escaped or not, or `reads`) whose path passes through a
     symbolic link inside the checkout
   - an included module directory reached through a symbolic link inside the checkout
   - a `..` literal whose call is followed by a path-changing call (`file("../core").resolveSibling("x")`);
@@ -214,11 +214,11 @@ Beamfall Android), never to a smaller set.
 | `GMS-V0-001` | `Select` over `fs.FS` in `internal/gradlemodules/gradlemodules.go` | `TestGMSV0006LeafChangeSelectsOnlyItself`, `TestGMSV0007CoreChangeSelectsDependents` (both read an in-memory `fstest.MapFS`) |
 | `GMS-V0-002` | `Config.Validate`; `gradleDeclaration` in `internal/sessiontest/declared.go` | `TestGMSV0002InvalidConfigIsFull`, `TestGMSV0002GradleDeclaration` |
 | `GMS-V0-003` | `MaxFileBytes`, `readFirst` | `TestGMSV0004UnmodelledSettingsFailClosed` (oversized case) |
-| `GMS-V0-004` | `readProject`; `os.OpenRoot` in `cmd/corvint/test.go` | `TestGMSV0004UnmodelledSettingsFailClosed`, `TestGMSV0004InlineIncludes`, `TestGMSV0004SymlinkOutsideCheckout`, `TestGMSV0004VouchedComputedRead`, `TestGMSV0004CommentsInStrings`, `TestGMSV0004JoinedRelativePath`, `TestGMSV0004ComputedRootBuildPath`, `TestGMSV0004ComputedSettingsPath`, `TestGMSV0004MultilineInclude`, `TestGMSV0004RootValueAndLinkedRead`, `TestGMSV0004GroovyCallsWithoutParentheses`, `TestGMSV0004ProjectComparisonIsNotACall`, `TestGMSV0004RootBuildChainedPath` |
+| `GMS-V0-004` | `readProject`; `os.OpenRoot` in `cmd/corvint/test.go` | `TestGMSV0004UnmodelledSettingsFailClosed`, `TestGMSV0004InlineIncludes`, `TestGMSV0004SymlinkOutsideCheckout`, `TestGMSV0004VouchedComputedRead`, `TestGMSV0004CommentsInStrings`, `TestGMSV0004JoinedRelativePath`, `TestGMSV0004ComputedRootBuildPath`, `TestGMSV0004ComputedSettingsPath`, `TestGMSV0004MultilineInclude`, `TestGMSV0004RootValueAndLinkedRead`, `TestGMSV0004GroovyCallsWithoutParentheses`, `TestGMSV0004ProjectComparisonIsNotACall`, `TestGMSV0004RootBuildChainedPath`, `TestGMSV0004OwnReadThroughLink` |
 | `GMS-V0-005` | `rootConfig`, `configDirs` | `TestGMSV0005BuildConfigurationIsFull` |
 | `GMS-V0-006` | `Select` ownership | `TestGMSV0006LeafChangeSelectsOnlyItself` |
 | `GMS-V0-007` | `Select` reverse-dependency walk | `TestGMSV0007CoreChangeSelectsDependents` |
-| `GMS-V0-008` | shared directories in `readProject`; `Config.Reads` | `TestGMSV0008SharedSourceDirectory`, `TestGMSV0008DeclaredReads`, `TestGMSV0008LaterSharedArguments`, `TestGMSV0008RootBuildSharedPath`, `TestGMSV0008UnparenthesizedReads`, `TestGMSV0008ReadUnderNestedModule` |
+| `GMS-V0-008` | shared directories in `readProject`; `Config.Reads` | `TestGMSV0008SharedSourceDirectory`, `TestGMSV0008DeclaredReads`, `TestGMSV0008LaterSharedArguments`, `TestGMSV0008RootBuildSharedPath`, `TestGMSV0008UnparenthesizedReads`, `TestGMSV0008ReadUnderNestedModule`, `TestGMSV0008EscapedRelativeRead` |
 | `GMS-V0-009` | `Select` unowned paths | `TestGMSV0009UnownedPathsFailClosed` |
 | `GMS-V0-010` | task assembly in `Select` | `TestGMSV0010TestlessModulesAndAlways` |
 | `GMS-V0-011` | `placeGradle` in `internal/sessiontest/plan.go`; `gradleTier` in `internal/sessiontest/effect.go`; the `declared:gradle:` case in `Invocations`; `testFillPlan` in `cmd/corvint/test.go` | `TestGMSV0011NarrowedPlanRunsModuleTasks`, `TestGMSV0011EmptySelectionAndOtherLanguages`, `TestGMSV0011GradleTasksAloneAreNarrowed`, `TestGMSV0011VerdictTiers` |

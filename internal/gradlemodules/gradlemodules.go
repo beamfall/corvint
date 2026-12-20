@@ -17,6 +17,7 @@ import (
 	"regexp"
 	"slices"
 	"sort"
+	"strconv"
 	"strings"
 )
 
@@ -195,6 +196,7 @@ func Select(fsys fs.FS, config Config, changed, observed []string) Selection {
 	// one a change there has: shared -> core/fixtures (GMS-V0-004).
 	// So is a module directory reached through a link: alias -> core.
 	paths := slices.Collect(maps.Keys(project.shared))
+	paths = append(paths, project.ownReads...)
 	for _, dir := range project.dirs {
 		paths = append(paths, dir)
 	}
@@ -284,6 +286,9 @@ type project struct {
 	shared       map[string][]string // directory prefix -> modules that read it
 	dependents   map[string][]string
 	fullPrefixes []string
+	// ownReads are reads inside the reader's own directory: they need no
+	// owner, but a link under one still reads elsewhere (GMS-V0-004).
+	ownReads []string
 }
 
 // ownRead reports whether a read of clean by module needs no record: it is
@@ -743,7 +748,9 @@ func readProject(fsys fs.FS, vouched map[string][]string, vouchedSettings []stri
 			if !ok {
 				return project{}, fmt.Errorf("%s reads %s, an escaped path or one outside the repository", name, literal[1])
 			}
-			if !p.ownRead(clean, module) {
+			if p.ownRead(clean, module) {
+				p.ownReads = append(p.ownReads, clean)
+			} else {
 				p.addShared(clean, module)
 			}
 		}
@@ -752,7 +759,12 @@ func readProject(fsys fs.FS, vouched map[string][]string, vouchedSettings []stri
 		// Groovy's srcDir "../x" and srcDirs = ["a", "../x"] alike (GMS-V0-008).
 		for _, loc := range stringLiteral.FindAllStringSubmatchIndex(build, -1) {
 			read := build[loc[0]+1 : loc[1]-1]
+			// "\u002e\u002e/core" is "../core": an escape is decoded before
+			// the filter, so it cannot hide a relative read (GMS-V0-008).
 			if !parentSegment.MatchString(read) {
+				if strings.Contains(read, `\`) && parentSegment.MatchString(unescape(read)) {
+					return project{}, fmt.Errorf("%s reads an escaped relative path %q, which is not modelled", name, read)
+				}
 				continue
 			}
 			if strings.Contains(read, "$") {
@@ -771,7 +783,9 @@ func readProject(fsys fs.FS, vouched map[string][]string, vouchedSettings []stri
 			if !ok {
 				return project{}, fmt.Errorf("%s reads %s, an escaped path or one outside the repository", name, read)
 			}
-			if !p.ownRead(clean, module) {
+			if p.ownRead(clean, module) {
+				p.ownReads = append(p.ownReads, clean)
+			} else {
 				p.addShared(clean, module)
 			}
 		}
@@ -957,6 +971,29 @@ func wholeCheckout(argument string) bool {
 		return false
 	}
 	return literal == "" || path.Clean(literal) == "."
+}
+
+// unescape decodes the \uXXXX escapes Kotlin and Groovy strings share and
+// drops the backslash of any other escape, enough to see the path a
+// literal names.
+func unescape(literal string) string {
+	var out strings.Builder
+	for i := 0; i < len(literal); i++ {
+		if literal[i] != '\\' || i+1 == len(literal) {
+			out.WriteByte(literal[i])
+			continue
+		}
+		if literal[i+1] == 'u' && i+6 <= len(literal) {
+			if r, err := strconv.ParseUint(literal[i+2:i+6], 16, 32); err == nil {
+				out.WriteRune(rune(r))
+				i += 5
+				continue
+			}
+		}
+		i++
+		out.WriteByte(literal[i])
+	}
+	return out.String()
 }
 
 func relativeDir(dir, literal string) (string, bool) {
