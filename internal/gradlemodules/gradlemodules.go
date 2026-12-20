@@ -310,8 +310,10 @@ var (
 	// modelled read (rootDir.resolve, rootProject.layout.projectDirectory
 	// .dir/.file) it is a computed read: "$rootDir/core/fixtures" or
 	// File(rootDir, "x") (GMS-V0-004).
-	rootReference  = regexp.MustCompile(`\b(?:rootDir|rootProject\.(?:projectDir|rootDir)|rootProject\.layout\.projectDirectory)\b`)
-	modelledRoot   = regexp.MustCompile(`^(?:\s*\.\s*resolve\b|\.(?:dir|file)\s*\()`)
+	rootReference = regexp.MustCompile(`\b(?:rootDir|rootProject\.(?:projectDir|rootDir)|rootProject\.layout\.projectDirectory)\b`)
+	modelledRoot  = regexp.MustCompile(`^(?:\s*\.\s*resolve\b|\s*\.\s*(?:dir|file)\s*\()`)
+	// relativeTo(rootDir) names a path relative to the root and reads nothing.
+	relativeToRoot = regexp.MustCompile(`\brelativeTo\s*\(\s*$`)
 	quoted         = regexp.MustCompile(`^\s*["'](:[^"']*)["']\s*$`)
 	projectDir     = regexp.MustCompile(`(?i)projectDir|buildFileName`)
 	settingsHook   = regexp.MustCompile(`\b(?:beforeProject|afterProject|allprojects|subprojects|projectsLoaded|projectsEvaluated)\b`)
@@ -319,7 +321,7 @@ var (
 	projectCall    = regexp.MustCompile(`\bproject\s*\(\s*(?:path\s*[=:]\s*)?([^,)]*)`)
 	projectLiteral = regexp.MustCompile(`^["'](:[^"'$]*)["']\s*$`)
 	accessor       = regexp.MustCompile(`\bprojects((?:\.[A-Za-z_][A-Za-z0-9_]*)+)`)
-	rootFile       = regexp.MustCompile(`\b(?:rootProject\.file|rootDir\.resolve|rootProject\.layout\.projectDirectory\.(?:dir|file))\s*\(([^)]*)\)?`)
+	rootFile       = regexp.MustCompile(`\b(?:rootProject\.file|rootDir\.resolve|rootProject\.layout\.projectDirectory\s*\.\s*(?:dir|file))\s*\(([^)]*)\)?`)
 	// Groovy calls a method without parentheses: project ':core' and
 	// rootProject.file 'core/fixtures'. The argument runs to the end of the
 	// call; one that is not a literal is refused (GMS-V0-004).
@@ -620,6 +622,9 @@ func readProject(fsys fs.FS, vouched map[string][]string, vouchedSettings []stri
 			p.addDependent(target, module)
 		}
 		for _, loc := range rootReference.FindAllStringIndex(build, -1) {
+			if relativeToRoot.MatchString(build[:loc[0]]) && strings.HasPrefix(strings.TrimSpace(build[loc[1]:]), ")") {
+				continue
+			}
 			if !modelledRoot.MatchString(build[loc[1]:]) {
 				return project{}, fmt.Errorf("%s uses %s as a value, a computed root path that is not modelled", name, build[loc[0]:loc[1]])
 			}

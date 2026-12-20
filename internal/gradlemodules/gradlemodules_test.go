@@ -541,9 +541,13 @@ func TestGMSV0004RootValueAndLinkedRead(t *testing.T) {
 		}
 	}
 	files := fixture()
-	files["feature-x/build.gradle.kts"] = &fstest.MapFile{Data: []byte("val a = rootDir.resolve(\"shared\")\nval b = rootProject.layout.projectDirectory.file(\"docs/README.md\")\nval v = rootProject.extra[\"v\"]\n")}
+	files["feature-x/build.gradle.kts"] = &fstest.MapFile{Data: []byte("val a = rootDir.resolve(\"shared\")\nval b = rootProject.layout.projectDirectory.file(\"docs/README.md\")\nval v = rootProject.extra[\"v\"]\nlogger.lifecycle(\"into ${f.relativeTo(rootDir)}\")\nval c = rootProject.layout.projectDirectory\n    .file(\"core/claim.json\")\n    .asFile\n")}
 	if got := Select(files, config(), []string{"feature-x/src/main/kotlin/X.kt"}, nil); got.Full {
 		t.Fatalf("modelled root reads made the selection Full: %+v", got)
+	}
+	// The chained read across lines is a read of core/claim.json.
+	if got := Select(files, config(), []string{"core/claim.json"}, nil); got.Full || !slices.Contains(got.Tasks, ":feature-x:testDebugUnitTest") {
+		t.Fatalf("a chained root read across lines was not selected: %+v", got)
 	}
 	files = fixture()
 	files["shared"] = &fstest.MapFile{Data: []byte("core/src"), Mode: fs.ModeSymlink}

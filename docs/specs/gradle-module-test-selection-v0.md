@@ -89,7 +89,8 @@ All requirements are experimental under the owner's standing lane auto-accept (2
   - an escaping `rootProject.file` path
   - in a module build file, the root directory taken as a value (`rootDir`, `rootProject.projectDir`,
     `rootProject.rootDir` or `rootProject.layout.projectDirectory`, including inside a string such
-    as `"$rootDir/core/fixtures"`) other than in a `resolve`, `dir` or `file` call
+    as `"$rootDir/core/fixtures"`) other than in a `resolve`, `dir` or `file` call (a chain that
+    continues on the next line included) or as the sole argument of `relativeTo`, which reads nothing
   - a shared read (`rootProject.file`, a `..` literal or `reads`) whose path passes through a
     symbolic link inside the checkout
   - a relative literal with a `..` segment in a module build file that is computed (`$`), joined
