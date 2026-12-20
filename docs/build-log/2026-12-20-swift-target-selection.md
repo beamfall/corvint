@@ -94,6 +94,19 @@ Greptile scored the head 2/5 with three findings, all fixed:
 
 The beamfall-apple probes select the same units as in round 2.
 
+## Review round 4
+
+Greptile scored the round-3 head 2/5. Its overlap finding repeated round 3
+against code that already keeps every target. The other three came from the
+round-3 env fix, which ran the command behind `env` directly: discovery was
+keyed by `env` alone, the command was looked up on the caller's `PATH` rather
+than the declared one, and the receipt's environment digest left out the
+assignments. Discovery now runs `env <assignments> <command> --version`, and
+the run is the declared argv unchanged, so env resolves the command and the
+receipt records what ran. The discovery key holds the prefix through the
+command. The env-prefix test passes against GNU env on WSL and against BSD
+env on macOS.
+
 ## Rollout
 
 A `corvint` binary older than STR-V0-8708 refuses the `swiftTargets` member,

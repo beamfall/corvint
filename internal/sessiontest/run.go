@@ -561,7 +561,7 @@ func stampDurations(invocations []Invocation, invalid []string) []string {
 func runnerKey(invocation Planned) string {
 	if invocation.Dir != "" && (invocation.Adapter == AdapterDeclared || invocation.Adapter == AdapterContract) && len(invocation.Argv) != 0 {
 		// A runner instance's command is looked up from its own root.
-		return invocation.Adapter + " ./" + invocation.Dir + " " + invocation.Argv[0]
+		return invocation.Adapter + " ./" + invocation.Dir + " " + commandName(invocation.Argv)
 	}
 	if invocation.Dir != "" {
 		return invocation.Adapter + " ./" + invocation.Dir
@@ -572,7 +572,18 @@ func runnerKey(invocation Planned) string {
 	if invocation.Adapter == AdapterGo || len(invocation.Argv) == 0 {
 		return invocation.Adapter
 	}
-	return invocation.Adapter + " " + invocation.Argv[0]
+	return invocation.Adapter + " " + commandName(invocation.Argv)
+}
+
+// commandName names the executable an argv starts: its first word, or for an
+// `env NAME=VALUE… command` prefix (STR-V0-8708) the prefix through the
+// command, since the assignments (PATH) choose which command env starts and
+// two prefixed commands must not share one discovery.
+func commandName(argv []string) string {
+	if _, assignments, ok := envPrefixed(argv); ok {
+		return strings.Join(argv[:2+len(assignments)], " ")
+	}
+	return argv[0]
 }
 
 func withoutRunner(planned []Planned, key string) []Planned {
@@ -612,14 +623,19 @@ func (r *Runner) discover(ctx context.Context, invocation Planned, deadline time
 	// The probes run with the launch's cache (STR-V0-174), so a declared
 	// cache the caller replaced cannot fail discovery first.
 	name, versionArgs, env := invocation.Argv[0], []string{"--version"}, GoCacheOverride(invocation.Env, r.Environ)
-	if inner, assignments, ok := envPrefixed(invocation.Argv); ok {
-		// An `env NAME=VALUE… swift test` prefix (STR-V0-8708) probes the
-		// command env starts, under those assignments: BSD env has no
-		// --version, so probing env itself would fail on macOS.
-		name, env = inner, append(append([]string{}, env...), assignments...)
+	probed := name
+	inner, assignments, prefixed := envPrefixed(invocation.Argv)
+	if prefixed {
+		probed = inner
 	}
-	if name == "go" {
+	if probed == "go" {
 		versionArgs = []string{"env", "GOVERSION"}
+	}
+	if prefixed {
+		// An `env NAME=VALUE… swift test` prefix (STR-V0-8708) is probed
+		// through env, which starts the command under its assignments as the
+		// launch does, PATH included: BSD env has no --version of its own.
+		versionArgs = append(append(append([]string{}, assignments...), inner), versionArgs...)
 	}
 	lookup := name
 	if strings.Contains(name, "/") && !filepath.IsAbs(name) {
@@ -884,14 +900,7 @@ func (r *Runner) launch(ctx context.Context, planned Planned, identity [2]string
 		recorded.Argv, recorded.Env = argv, nonNil(plannedEnv)
 		recorded.EnvDigest, _ = Digest(env)
 	}
-	args := argv[1:]
-	if _, assignments, ok := envPrefixed(argv); ok {
-		// discover resolved the command behind the env prefix, so it runs
-		// directly under the assignments, as env itself would start it.
-		args = argv[2+len(assignments):]
-		env = append(append([]string{}, env...), assignments...)
-	}
-	cmd := exec.CommandContext(runCtx, identity[0], args...)
+	cmd := exec.CommandContext(runCtx, identity[0], argv[1:]...)
 	cmd.Dir, cmd.Env, cmd.Stderr, cmd.WaitDelay = r.workDir(planned.Dir), env, r.Errors, 10*time.Second
 	ownGroup(cmd)
 	stdout, err := cmd.StdoutPipe()
