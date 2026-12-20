@@ -125,6 +125,15 @@ target could filter the run and skip its tests. Both targets now bear
 `swift:overlapping-target-membership`. The beamfall-apple probes are
 unchanged.
 
+## Review round 7
+
+Greptile scored 4/5 with one finding. A test that names a tool and calls an
+imported helper target that starts the process got no edge to the tool: the
+test's text holds no process call and the helper's text holds no tool name.
+A target that imports, directly or transitively, a target that starts a
+process now counts as a launcher, so its own text is matched against the
+executable names. The beamfall-apple probes are unchanged.
+
 ## Rollout
 
 A `corvint` binary older than STR-V0-8708 refuses the `swiftTargets` member,

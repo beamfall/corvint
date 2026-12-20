@@ -146,7 +146,10 @@ type candidate struct {
 	// launchNames are the executable product names that run this target,
 	// besides its own name.
 	launchNames []string
-	launches    string
+	// launches is the target's comment-free text, string literals kept, and
+	// spawns whether that text starts a process in code.
+	launches string
+	spawns   bool
 }
 
 // processLaunchPattern matches code that starts a process or locates a
@@ -155,8 +158,8 @@ type candidate struct {
 var processLaunchPattern = regexp.MustCompile(`\b(?:Process\s*[(.]|NSTask\b|executableURL\b|launchPath\b|posix_spawnp?\b|productsDirectory\b)`)
 
 // launchedText returns the comment-free text, string literals kept, of
-// files when any of them starts a process in code, and "" otherwise.
-func launchedText(root *affected.Source, files []string) string {
+// files, and whether any of them starts a process in code.
+func launchedText(root *affected.Source, files []string) (string, bool) {
 	var text strings.Builder
 	launches := false
 	for _, relative := range files {
@@ -168,26 +171,63 @@ func launchedText(root *affected.Source, files []string) string {
 		text.WriteString(swiftWithoutComments(string(body)))
 		text.WriteByte('\n')
 	}
-	if !launches {
-		return ""
-	}
-	return text.String()
+	return text.String(), launches
 }
 
-// linkExecutables gives a target that starts a process an edge to each
-// SwiftPM executable target whose name its code or string literals mention
-// (SATS-V0-764): a test may run a built tool by name through a process, an
-// edge no import records, so a change that reaches the tool reaches the tests
-// that could launch it. A name computed at run time is a known unknown.
+// linkExecutables gives a target that starts a process, or imports a target
+// that does (a helper that takes the tool name as an argument), an edge to
+// each SwiftPM executable target whose name its code or string literals
+// mention (SATS-V0-764): a test may run a built tool by name through a
+// process, an edge no import records, so a change that reaches the tool
+// reaches the tests that could launch it. A name computed at run time is a
+// known unknown.
 func linkExecutables(candidates []candidate) {
 	var executables []candidate
+	byModule := map[string][]candidate{}
 	for _, candidate := range candidates {
 		if candidate.executable {
 			executables = append(executables, candidate)
 		}
+		byModule[candidate.module] = append(byModule[candidate.module], candidate)
 	}
-	for _, candidate := range candidates {
-		if candidate.launches == "" {
+	// launcher is computed over the import edges before any executable edge
+	// is added below, so a launch edge never makes its target a launcher.
+	memo := map[string]bool{}
+	var launcher func(module string, visiting map[string]bool) bool
+	launcher = func(module string, visiting map[string]bool) bool {
+		if known, ok := memo[module]; ok {
+			return known
+		}
+		if visiting[module] {
+			return false
+		}
+		visiting[module] = true
+		result := false
+		for _, candidate := range byModule[module] {
+			if candidate.spawns {
+				result = true
+				break
+			}
+			for imported := range candidate.rawImports {
+				if launcher(imported, visiting) {
+					result = true
+					break
+				}
+			}
+			if result {
+				break
+			}
+		}
+		delete(visiting, module)
+		memo[module] = result
+		return result
+	}
+	launchers := make([]bool, len(candidates))
+	for index, candidate := range candidates {
+		launchers[index] = launcher(candidate.module, map[string]bool{})
+	}
+	for index, candidate := range candidates {
+		if !launchers[index] || candidate.launches == "" {
 			continue
 		}
 		for _, executable := range executables {
@@ -329,9 +369,10 @@ func observePackage(root *affected.Source, manifest string, swiftFiles []string,
 			rawImports[dependency] = true
 		}
 		inspectSwiftFiles(root, targetFiles, rawImports, frontier, local)
+		launches, spawns := launchedText(root, targetFiles)
 		candidates = append(candidates, candidate{unit: unit, module: target.name, rawImports: rawImports, priority: 0, frontier: local,
 			executable:  target.kind == "executableTarget" || len(productNames[target.name]) != 0,
-			launchNames: productNames[target.name], launches: launchedText(root, targetFiles)})
+			launchNames: productNames[target.name], launches: launches, spawns: spawns})
 	}
 	return candidates, nil
 }
@@ -963,8 +1004,9 @@ func observeProject(root *affected.Source, project string, swiftFiles, metadata 
 			frontier[FrontierXcodeUIHostUnresolved] = true
 		}
 		inspectSwiftFiles(root, paths, rawImports, frontier, local)
+		launches, spawns := launchedText(root, paths)
 		candidates = append(candidates, candidate{unit: unit, module: name, rawImports: rawImports, priority: 1, frontier: local,
-			launches: launchedText(root, paths)})
+			launches: launches, spawns: spawns})
 	}
 	return candidates, nil
 }

@@ -278,7 +278,8 @@ let package = Package(name: "Fixture",
 }
 
 // SATS-V0-764: a test launches an executable by its product name, so a
-// launcher that names only the product reaches the target behind it; a
+// launcher that names only the product reaches the target behind it, also
+// when an imported helper target starts the process; a
 // target whose paths another target claimed keeps its dependency edges, so
 // a change to its dependency still reaches the tests that import it and
 // bears the overlap entry there.
@@ -297,6 +298,8 @@ let package = Package(name: "Fixture",
     .testTarget(name: "CoreTests", dependencies: ["Core"]),
     .testTarget(name: "BTests", dependencies: ["B"]),
     .testTarget(name: "CLITests"),
+    .target(name: "Runner"),
+    .testTarget(name: "HelperCLITests", dependencies: ["Runner"]),
   ])
 `)
 	write(t, root, "Sources/Core/Core.swift", "public let core = 1\n")
@@ -305,6 +308,8 @@ let package = Package(name: "Fixture",
 	write(t, root, "Tests/CoreTests/CoreTests.swift", "import XCTest\n@testable import Core\nfinal class CoreTests: XCTestCase { func testCore() {} }\n")
 	write(t, root, "Tests/BTests/BTests.swift", "import XCTest\n@testable import B\nfinal class BTests: XCTestCase { func testB() {} }\n")
 	write(t, root, "Tests/CLITests/CLITests.swift", "import XCTest\nimport Foundation\nfinal class CLITests: XCTestCase { func testRun() throws { let p = Process(); p.arguments = [\"probe-cli\"] } }\n")
+	write(t, root, "Sources/Runner/Runner.swift", "import Foundation\npublic func runTool(_ name: String) { let p = Process(); p.arguments = [name] }\n")
+	write(t, root, "Tests/HelperCLITests/HelperCLITests.swift", "import XCTest\nimport Runner\nfinal class HelperCLITests: XCTestCase { func testRun() { runTool(\"probe-cli\") } }\n")
 	graph, err := affected.Build(context.Background(), root, New())
 	if err != nil {
 		t.Fatal(err)
@@ -330,7 +335,7 @@ let package = Package(name: "Fixture",
 		selected = append(selected, unit.UnitID)
 	}
 	sort.Strings(selected)
-	want := []string{"swift:spm:./BTests", "swift:spm:./CLITests", "swift:spm:./CoreTests"}
+	want := []string{"swift:spm:./BTests", "swift:spm:./CLITests", "swift:spm:./CoreTests", "swift:spm:./HelperCLITests"}
 	if !reflect.DeepEqual(selected, want) {
 		t.Fatalf("a change to Core selects %v, want %v", selected, want)
 	}

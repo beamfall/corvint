@@ -150,7 +150,8 @@ a complete executable plan. An absent shared scheme or XCUITest app-host edge is
   already runs the full Swift command), and a non-test target whose files declare XCTest or Swift Testing tests
   (`swift:tests-in-non-test-target`: they run in every dependent bundle under that target's module
   name, which a target filter does not match). A target whose code starts a process (`Process`,
-  `NSTask`, `executableURL`, `launchPath`, `posix_spawn`, `productsDirectory`) gets an edge to
+  `NSTask`, `executableURL`, `launchPath`, `posix_spawn`, `productsDirectory`), or that imports,
+  directly or transitively, a target whose code does (a helper that takes the tool name), gets an edge to
   each SwiftPM executable target whose name, or the name of an `.executable(name:targets:)`
   product that runs it, its code or string literals mention as a whole identifier, so a change
   that reaches a tool selects the tests that could run it. An executable product clause that is
