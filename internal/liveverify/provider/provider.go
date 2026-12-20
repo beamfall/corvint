@@ -1315,8 +1315,8 @@ func deadlineExpired(ctx context.Context) bool {
 func goRootVersion(goRoot string) (string, error) {
 	path := filepath.Join(goRoot, "VERSION")
 	// Refuse anything but a regular file before opening: a FIFO here would block validateConfig,
-	// which has no context to cancel it.
-	if info, err := os.Lstat(path); err != nil {
+	// which has no context to cancel it. Stat follows a symlink, as distro-packaged GOROOTs use.
+	if info, err := os.Stat(path); err != nil {
 		return "", err
 	} else if !info.Mode().IsRegular() {
 		return "", fmt.Errorf("GOROOT/VERSION is not a regular file")
