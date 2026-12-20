@@ -96,6 +96,8 @@ All requirements are experimental under the owner's standing lane auto-accept (2
   - a shared read (`rootProject.file`, a `..` literal or `reads`) whose path passes through a
     symbolic link inside the checkout
   - an included module directory reached through a symbolic link inside the checkout
+  - a root build template such as `"$rootDir/core/fixtures"` naming a module directory in any path
+    segment; a member access split across lines (`projects\n    .core`) is read as one reference
   - a relative literal with a `..` segment in a module build file that is computed (`$`), joined
     to more text (`"../core" + "-fixtures"`, `base + "../core"`, `"../core".plus(x)`), or escaping
   - a settings or build file reached through a link outside the checkout

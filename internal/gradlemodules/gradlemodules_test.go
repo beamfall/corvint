@@ -411,6 +411,7 @@ func TestGMSV0004ComputedRootBuildPath(t *testing.T) {
 		"rootDir.resolve": `subprojects { sourceSets { test { resources.srcDir(rootDir.resolve(name)) } } }`,
 		"groovy joined":   `subprojects { sourceSets { test { resources.srcDir "core" + "/fixtures" } } }`,
 		"groovy template": `subprojects { sourceSets { test { resources.srcDir "$rootDir/core/fixtures" } } }`,
+		"groovy list":     `subprojects { sourceSets { test { resources.srcDirs = ["$rootDir/core/fixtures"] } } }`,
 		"groovy variable": `subprojects { sourceSets { test { resources.srcDirs fixtureDirs } } }`,
 		"chained resolve": `subprojects { sourceSets { test { resources.srcDir(rootProject.file("core").resolve("../fixtures")) } } }`,
 	} {
@@ -546,6 +547,12 @@ func TestGMSV0004RootValueAndLinkedRead(t *testing.T) {
 	files["feature-x/build.gradle.kts"] = &fstest.MapFile{Data: []byte("val a = rootDir.resolve(\"shared\")\nval b = rootProject.layout.projectDirectory.file(\"docs/README.md\")\nval v = rootProject.extra[\"v\"]\nlogger.lifecycle(\"into ${f.relativeTo(rootDir)}\")\nval c = rootProject.layout.projectDirectory\n    .file(\"core/claim.json\")\n    .asFile\n")}
 	if got := Select(files, config(), []string{"feature-x/src/main/kotlin/X.kt"}, nil); got.Full {
 		t.Fatalf("modelled root reads made the selection Full: %+v", got)
+	}
+	// An accessor split across lines is the same dependency.
+	split := fixture()
+	split["feature-x/build.gradle.kts"] = &fstest.MapFile{Data: []byte("dependencies { implementation(projects\n    .core) }\n")}
+	if got := Select(split, config(), []string{"core/src/main/kotlin/Core.kt"}, nil); got.Full || !slices.Contains(got.Tasks, ":feature-x:testDebugUnitTest") {
+		t.Fatalf("an accessor split across lines was not followed: %+v", got)
 	}
 	// The chained read across lines is a read of core/claim.json.
 	if got := Select(files, config(), []string{"core/claim.json"}, nil); got.Full || !slices.Contains(got.Tasks, ":feature-x:testDebugUnitTest") {

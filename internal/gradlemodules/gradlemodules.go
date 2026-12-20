@@ -400,6 +400,18 @@ func stripComments(text string) (string, bool) {
 				return "", false
 			}
 			i = j
+		case text[i] == '.':
+			// projects\n    .core and rootDir\n    .resolve("x") are one
+			// reference: join a member access across whitespace so each
+			// pattern reads it as written on one line (GMS-V0-004).
+			kept := strings.TrimRight(out.String(), " \t\r\n")
+			out.Reset()
+			out.WriteString(kept)
+			out.WriteByte('.')
+			i++
+			for i < len(text) && strings.IndexByte(" \t\r\n", text[i]) >= 0 {
+				i++
+			}
 		default:
 			out.WriteByte(text[i])
 			i++
@@ -559,10 +571,11 @@ func readProject(fsys fs.FS, vouched map[string][]string, vouchedSettings []stri
 	for _, loc := range stringLiteral.FindAllStringSubmatchIndex(root, -1) {
 		read := root[loc[0]+1 : loc[1]-1]
 		if strings.Contains(read, "$") || joined(root[:loc[0]], root[loc[1]:]) {
-			static, _, _ := strings.Cut(read, "$")
-			first, _, _ := strings.Cut(strings.TrimPrefix(static, "./"), "/")
+			// "$rootDir/core/fixtures" names core after its template, so
+			// every path segment is checked, not only the first.
+			segments := strings.Split(strings.TrimPrefix(read, "./"), "/")
 			for _, module := range everyModule {
-				if top, _, _ := strings.Cut(p.dirs[module], "/"); first != "" && first == top {
+				if top, _, _ := strings.Cut(p.dirs[module], "/"); slices.Contains(segments, top) {
 					return project{}, fmt.Errorf("%s computes a path %q inside %s, which is not modelled", rootName, read, module)
 				}
 			}
