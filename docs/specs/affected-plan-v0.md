@@ -151,7 +151,7 @@ deterministic plan for one dirty worktree in bounded time with an explicit unkno
   `go:included-directory-walk-bounded` to the language frontier, widening the plan to `UNKNOWN`
   without failing graph construction. When that walk observed no `.go` file and no `go.mod` at
   all, as in a repository whose only large hidden subtree is a warm SwiftPM `.build` (V1-5793),
-  the plugin walks the source once more with the same admissions and no per-subtree bound,
+  the plugin walks the source once more with the same directory admissions and no per-subtree bound,
   claiming any base name ending in `.go` or equal to `go.mod`. If that walk completes and claims
   nothing, the frontier is not raised. A claimed name, a walk past `MaxWalkEntries` or any other
   walk failure keeps it; only cancellation is an error. That walk stamps each directory it lists

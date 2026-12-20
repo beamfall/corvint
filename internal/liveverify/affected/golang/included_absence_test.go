@@ -26,6 +26,9 @@ func boundedNoGoTree(late string) map[string]string {
 		"Sources/App/App.swift":    "struct App {}\n",
 		"Tests/AppTests/T.swift":   "import XCTest\n",
 		".build/debug/description": "warm\n",
+		// .build/zz exists before any late file so that adding one changes
+		// only zz's listing, which only the absence walk stamps.
+		".build/zz/keep.txt": "",
 	}
 	for index := 0; index < affected.MaxIncludedDirectoryEntries; index++ {
 		files[fmt.Sprintf(".build/checkouts/entry-%05d", index)] = ""
