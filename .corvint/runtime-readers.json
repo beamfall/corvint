@@ -118,6 +118,10 @@
       "reason": "unbounded-reader declaration; read by tools/unbounded-readers, tools/test-read-scopes-check and the gate selector through path literals"
     },
     {
+      "path": ".golangci.yml",
+      "reason": "golangci-lint configuration and gosec baseline revision (GSL-V0-001): read by golangci-lint when the go-lint make target runs, and copied by script/go-lint_test.sh through its declared path; never built, imported or executed"
+    },
+    {
       "path": "LICENSING.md",
       "reason": "licensing authority (decision 0586); read through path literals by the release archive builders and their tests (conformance/release-artifact-v0, internal/releasecandidate, internal/corerelease, internal/update) and the license-header and batch-precheck shell tests; never loaded by a computed name or a build or CI driver (V1-3480, AFP-V0-2404)"
     },

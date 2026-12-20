@@ -1,0 +1,42 @@
+# SPDX-License-Identifier: Apache-2.0
+version: "2"
+
+# gosec is Corvint's security linter, run by `make go-lint`. go vet and the
+# other gate steps stay the checks for everything else. nolintlint keeps a
+# suppression honest: it must name the linter and say why the input is safe.
+linters:
+  default: none
+  enable:
+    - gosec
+    - nolintlint
+  settings:
+    gosec:
+      config:
+        global:
+          # Ignore gosec's own `#nosec` comments, which nolintlint cannot police,
+          # so `//nolint:gosec // <reason>` is the only suppression.
+          nosec: true
+    nolintlint:
+      require-specific: true
+      require-explanation: true
+      # A directive can be needed on one GOOS and unused on another.
+      allow-unused: true
+  exclusions:
+    # A "Code generated ... DO NOT EDIT." header must not hide a finding.
+    generated: disable
+
+run:
+  timeout: 10m
+  # Tests read and write their own fixtures under t.TempDir() and testdata/,
+  # so gosec's file-path rules would flag nearly every test file.
+  tests: false
+
+# Corvint predates this lint with a gosec backlog in non-test code, mostly the
+# analyzer opening files in the repository it is pointed at. Pin the adoption
+# baseline so every line changed after it is enforced; a finding on an older
+# line surfaces when that line is next changed. Lower the backlog by fixing
+# findings or annotating checked ones with `//nolint:gosec // <reason>`.
+issues:
+  new-from-rev: 8257696346a28e844278b1cd35af59d9034d7281
+  max-issues-per-linter: 0
+  max-same-issues: 0

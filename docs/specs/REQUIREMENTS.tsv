@@ -5864,6 +5864,13 @@ GCS-V0-002	docs/specs/gopls-client-session-v0.md	The session MUST own its proces
 GCS-V0-003	docs/specs/gopls-client-session-v0.md	Open/change/close MUST use caller text and monotonically increasing versions. De	unrecorded	-
 GCS-V0-004	docs/specs/gopls-client-session-v0.md	Framing, documents, messages, requests, output, locations and lifetime MUST be b	unrecorded	-
 GCS-V0-005	docs/specs/gopls-client-session-v0.md	Experimental evidence MUST retain one explicit local dependency-free Go overlay	unrecorded	-
+GSL-V0-001	docs/specs/gosec-lint-gate-v0.md	The gate MUST run gosec, plus nolintlint to police suppressions (GSL-V0-005) and	unrecorded	-
+GSL-V0-002	docs/specs/gosec-lint-gate-v0.md	The gate MUST cover every package of the root module: `./...` plus, because `./.	unrecorded	-
+GSL-V0-003	docs/specs/gosec-lint-gate-v0.md	`.golangci.yml` MUST pin `issues.new-from-rev` to the adoption commit. A finding	unrecorded	-
+GSL-V0-004	docs/specs/gosec-lint-gate-v0.md	Every finding MUST be reported in one run, with no per-linter or same-issue cap.	unrecorded	-
+GSL-V0-005	docs/specs/gosec-lint-gate-v0.md	A finding is cleared by fixing it or by a `//nolint:gosec // <reason>` comment t	unrecorded	-
+GSL-V0-006	docs/specs/gosec-lint-gate-v0.md	The gate MUST be read-only and MUST be a member of the `gate` target. Its gate-l	unrecorded	-
+GSL-V0-007	docs/specs/gosec-lint-gate-v0.md	A fixture test MUST run the real `go-lint` recipe with this repository's `.golan	unrecorded	-
 GRG-V0-001	docs/specs/greptile-gate-v0.md	`.github/workflows/greptile-gate.yml` SHALL post the `greptile-gate` commit stat	unrecorded	-
 GRG-V0-002	docs/specs/greptile-gate-v0.md	When the newest Greptile summary scores its last reviewed commit R exactly	unrecorded	-
 HAR-V0-001	docs/specs/harness-authority-relation-v0.md	the relation string is exactly `harness-execution-attested-v0`. It is a **new**	unrecorded	-

@@ -214,6 +214,16 @@ jobs:
         with:
           cache: false
           go-version: "1.27.4"
+      - name: Fetch the pinned golangci-lint (GSL-V0-001)
+        # The one networked step: go-lint-test's fixture builds golangci-lint, which the
+        # module cache of this offline (GOPROXY=off) job would otherwise lack.
+        env:
+          GOPROXY: https://proxy.golang.org
+          GOSUMDB: sum.golang.org
+        run: make -s go-lint-install
+      - name: Lint the checkout for gosec findings (GSL-V0-001)
+        # Lints every gated platform and reports all findings before failing (GSL-V0-004).
+        run: make -s go-lint
       - name: Selected shell-test steps (AFP-V0-2401)
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}
