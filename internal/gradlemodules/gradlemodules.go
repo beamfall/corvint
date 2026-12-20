@@ -285,8 +285,6 @@ func (p project) owners(name string) []string {
 }
 
 var (
-	lineComment    = regexp.MustCompile(`(?m)//.*$`)
-	blockComment   = regexp.MustCompile(`(?s)/\*.*?\*/`)
 	includeCall    = regexp.MustCompile(`\binclude\b\s*\(?([^)\n]*)\)?`)
 	quoted         = regexp.MustCompile(`^\s*["'](:[^"']*)["']\s*$`)
 	projectDir     = regexp.MustCompile(`(?i)projectDir|buildFileName`)
@@ -297,13 +295,70 @@ var (
 	accessor       = regexp.MustCompile(`\bprojects((?:\.[A-Za-z_][A-Za-z0-9_]*)+)`)
 	rootFile       = regexp.MustCompile(`\b(?:rootProject\.file|rootDir\.resolve|rootProject\.layout\.projectDirectory\.(?:dir|file))\s*\(([^)]*)\)?`)
 	rootLiteral    = regexp.MustCompile(`^\s*["']([^"'$]+)["']\s*$`)
-	relativeFile   = regexp.MustCompile(`\b(?:file|files|srcDir|srcDirs)\s*\(\s*["'](\.\./[^"']+)["']`)
+	fileCall       = regexp.MustCompile(`\b(?:file|files|srcDir|srcDirs)\s*\(([^)]*)`)
+	quotedArgument = regexp.MustCompile(`"([^"]*)"|'([^']*)'`)
 	appliedScript  = regexp.MustCompile(`\bapply\s*\(?\s*from\b`)
 	dynamicProject = regexp.MustCompile(`\b(?:subprojects|allprojects)\s*\{`)
 )
 
-func stripComments(text string) string {
-	return lineComment.ReplaceAllString(blockComment.ReplaceAllString(text, ""), "")
+// stripComments removes `//` and `/* */` comments outside string literals,
+// keeping each comment's newlines. A comment marker inside a string, such as
+// the `//` of a URL, is text, not a comment: stripping it would erase the
+// code after it (GMS-V0-004). An unterminated string or block comment is not
+// modelled, so it reports false and the caller selects Full.
+func stripComments(text string) (string, bool) {
+	var out strings.Builder
+	for i := 0; i < len(text); {
+		switch {
+		case strings.HasPrefix(text[i:], `"""`):
+			end := strings.Index(text[i+3:], `"""`)
+			if end < 0 {
+				return "", false
+			}
+			out.WriteString(text[i : i+3+end+3])
+			i += 3 + end + 3
+		case text[i] == '"' || text[i] == '\'':
+			end := i + 1
+			for end < len(text) && text[end] != text[i] && text[end] != '\n' {
+				if text[end] == '\\' {
+					end++
+				}
+				end++
+			}
+			if end >= len(text) || text[end] != text[i] {
+				return "", false
+			}
+			out.WriteString(text[i : end+1])
+			i = end + 1
+		case strings.HasPrefix(text[i:], "//"):
+			end := strings.IndexByte(text[i:], '\n')
+			if end < 0 {
+				return out.String(), true
+			}
+			i += end
+		case strings.HasPrefix(text[i:], "/*"):
+			// Kotlin block comments nest.
+			depth, j := 1, i+2
+			for ; depth > 0 && j < len(text); j++ {
+				switch {
+				case strings.HasPrefix(text[j:], "/*"):
+					depth, j = depth+1, j+1
+				case strings.HasPrefix(text[j:], "*/"):
+					depth, j = depth-1, j+1
+				case text[j] == '\n':
+					out.WriteByte('\n')
+				}
+			}
+			if depth > 0 {
+				return "", false
+			}
+			i = j
+		default:
+			out.WriteByte(text[i])
+			i++
+		}
+	}
+	return out.String(), true
 }
 
 func readProject(fsys fs.FS, vouched map[string][]string) (project, error) {
@@ -314,7 +369,10 @@ func readProject(fsys fs.FS, vouched map[string][]string) (project, error) {
 	if settingsName == "" {
 		return project{}, errors.New("the repository has no settings.gradle(.kts)")
 	}
-	text := stripComments(settings)
+	text, ok := stripComments(settings)
+	if !ok {
+		return project{}, fmt.Errorf("%s has an unterminated string or comment", settingsName)
+	}
 	if projectDir.MatchString(text) {
 		return project{}, fmt.Errorf("%s remaps a project directory or build file", settingsName)
 	}
@@ -366,7 +424,11 @@ func readProject(fsys fs.FS, vouched map[string][]string) (project, error) {
 	if err != nil {
 		return project{}, err
 	}
-	if root := stripComments(rootBody); projectCall.MatchString(root) || accessor.MatchString(root) {
+	root, ok := stripComments(rootBody)
+	if !ok {
+		return project{}, fmt.Errorf("%s has an unterminated string or comment", rootName)
+	}
+	if projectCall.MatchString(root) || accessor.MatchString(root) {
 		return project{}, fmt.Errorf("%s references a project, which is not modelled", rootName)
 	}
 	for _, module := range slices.Sorted(maps.Keys(p.dirs)) {
@@ -383,7 +445,10 @@ func readProject(fsys fs.FS, vouched map[string][]string) (project, error) {
 			}
 			continue
 		}
-		build := stripComments(body)
+		build, ok := stripComments(body)
+		if !ok {
+			return project{}, fmt.Errorf("%s has an unterminated string or comment", name)
+		}
 		if dynamicProject.MatchString(build) {
 			return project{}, fmt.Errorf("%s configures other projects", name)
 		}
@@ -426,18 +491,34 @@ func readProject(fsys fs.FS, vouched map[string][]string) (project, error) {
 				p.addShared(clean, module)
 			}
 		}
-		for _, match := range relativeFile.FindAllStringSubmatch(build, -1) {
-			if strings.Contains(match[1], "$") {
-				return project{}, fmt.Errorf("%s reads a computed relative path", name)
+		for _, call := range fileCall.FindAllStringSubmatchIndex(build, -1) {
+			if rootReceiver(build[:call[0]]) {
+				continue // rootFile above models a root-relative read.
 			}
-			if clean, ok := relativeDir(dir, match[1]); ok && !within(clean, dir) {
-				p.addShared(clean, module)
-			} else if !ok {
-				return project{}, fmt.Errorf("%s reads %s, outside the repository", name, match[1])
+			// Every quoted argument, not just the first: srcDirs("a", "../b").
+			for _, argument := range quotedArgument.FindAllStringSubmatch(build[call[2]:call[3]], -1) {
+				read := argument[1] + argument[2]
+				if !strings.Contains(read, "..") {
+					continue
+				}
+				if strings.Contains(read, "$") {
+					return project{}, fmt.Errorf("%s reads a computed relative path", name)
+				}
+				if clean, ok := relativeDir(dir, read); ok && !within(clean, dir) {
+					p.addShared(clean, module)
+				} else if !ok {
+					return project{}, fmt.Errorf("%s reads %s, outside the repository", name, read)
+				}
 			}
 		}
 	}
 	return p, nil
+}
+
+// rootReceiver reports whether the call that follows before is made on the
+// root project, as in rootProject.file("x"), whose path is root-relative.
+func rootReceiver(before string) bool {
+	return strings.HasSuffix(before, "rootProject.") || strings.HasSuffix(before, "rootDir.")
 }
 
 func (p *project) addDependent(target, module string) {

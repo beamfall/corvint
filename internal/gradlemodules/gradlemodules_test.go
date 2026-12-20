@@ -309,3 +309,38 @@ func TestGMSV0004VouchedComputedRead(t *testing.T) {
 		t.Fatalf("invalid vouched argument: %+v", got)
 	}
 }
+
+// GMS-V0-004: a comment marker inside a string is text, so the code after it
+// still counts; an unterminated string or block comment selects Full.
+func TestGMSV0004CommentsInStrings(t *testing.T) {
+	file := func(text string) *fstest.MapFile { return &fstest.MapFile{Data: []byte(text)} }
+	changed := []string{"core/src/main/kotlin/Core.kt"}
+	files := fixture()
+	files["feature-x/build.gradle.kts"] = file(`val url = "https://repo"; val glob = "**/*.kt"; dependencies { implementation(project(":core")) }` + "\n/* outer /* nested */ still a comment: project(\":gone\") */\n")
+	got := Select(files, config(), changed, nil)
+	if got.Full || !slices.Contains(got.Tasks, ":feature-x:testDebugUnitTest") {
+		t.Fatalf("a URL in a string erased a dependency: %+v", got)
+	}
+	for name, text := range map[string]string{
+		"unterminated block":  "dependencies { }\n/* project(\":core\")\n",
+		"unterminated string": "val x = \"open\ndependencies { }\n",
+	} {
+		files := fixture()
+		files["feature-x/build.gradle.kts"] = file(text)
+		if got := Select(files, config(), changed, nil); !got.Full {
+			t.Fatalf("%s: %+v", name, got)
+		}
+	}
+}
+
+// GMS-V0-008: every quoted argument of file, files, srcDir and srcDirs is a
+// read, not only the first.
+func TestGMSV0008LaterSharedArguments(t *testing.T) {
+	files := fixture()
+	files["feature-x/build.gradle.kts"] = &fstest.MapFile{Data: []byte(`sourceSets { test { resources.srcDirs("src/test/resources", "../shared/fixtures") } }`)}
+	files["shared/fixtures/a.json"] = &fstest.MapFile{Data: []byte(`{}`)}
+	got := Select(files, config(), []string{"shared/fixtures/a.json"}, nil)
+	if got.Full || !slices.Contains(got.Tasks, ":feature-x:testDebugUnitTest") {
+		t.Fatalf("a later srcDirs argument was not a read: %+v", got)
+	}
+}

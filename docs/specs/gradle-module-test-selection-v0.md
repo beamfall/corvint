@@ -73,6 +73,8 @@ All requirements are experimental under the owner's standing lane auto-accept (2
     argument, the project vouching that it names nothing a test reads in the repository
   - an escaping `rootProject.file` path
   - a settings or build file reached through a link outside the checkout
+  - an unterminated string or block comment in a settings or build file; a comment marker inside a
+    string, such as a URL's `//`, is text and MUST NOT hide the code after it
   - a change under a path that settings names (`includeBuild`, `uri`, `file`)
   - a configured `modules`, `reads` or `computedReads` module that settings does not include
 - `GMS-V0-005`: A change to any of the following MUST select Full:
@@ -88,7 +90,8 @@ All requirements are experimental under the owner's standing lane auto-accept (2
   type-safe `projects.x` accessors. Each module MUST record why it was selected: the changed path,
   or the dependency.
 - `GMS-V0-008`: A module that reads a directory outside its own through a literal
-  `rootProject.file(...)`, `rootDir.resolve(...)` or relative `file("../…")` path MUST own changes
+  `rootProject.file(...)`, `rootDir.resolve(...)` or relative `file`, `files`, `srcDir` or `srcDirs`
+  path (`"../…"`, in any argument position) MUST own changes
   under that directory, beside the directory's own module. So MUST a module for each path its
   `reads` entry declares.
 - `GMS-V0-009`: A changed path that no module owns, and that no ignore glob matches, MUST select
@@ -158,11 +161,11 @@ Beamfall Android), never to a smaller set.
 | `GMS-V0-001` | `Select` over `fs.FS` in `internal/gradlemodules/gradlemodules.go` | `TestGMSV0006LeafChangeSelectsOnlyItself`, `TestGMSV0007CoreChangeSelectsDependents` (both read an in-memory `fstest.MapFS`) |
 | `GMS-V0-002` | `Config.Validate`; `gradleDeclaration` in `internal/sessiontest/declared.go` | `TestGMSV0002InvalidConfigIsFull`, `TestGMSV0002GradleDeclaration` |
 | `GMS-V0-003` | `MaxFileBytes`, `readFirst` | `TestGMSV0004UnmodelledSettingsFailClosed` (oversized case) |
-| `GMS-V0-004` | `readProject`; `os.OpenRoot` in `cmd/corvint/test.go` | `TestGMSV0004UnmodelledSettingsFailClosed`, `TestGMSV0004InlineIncludes`, `TestGMSV0004SymlinkOutsideCheckout`, `TestGMSV0004VouchedComputedRead` |
+| `GMS-V0-004` | `readProject`; `os.OpenRoot` in `cmd/corvint/test.go` | `TestGMSV0004UnmodelledSettingsFailClosed`, `TestGMSV0004InlineIncludes`, `TestGMSV0004SymlinkOutsideCheckout`, `TestGMSV0004VouchedComputedRead`, `TestGMSV0004CommentsInStrings` |
 | `GMS-V0-005` | `rootConfig`, `configDirs` | `TestGMSV0005BuildConfigurationIsFull` |
 | `GMS-V0-006` | `Select` ownership | `TestGMSV0006LeafChangeSelectsOnlyItself` |
 | `GMS-V0-007` | `Select` reverse-dependency walk | `TestGMSV0007CoreChangeSelectsDependents` |
-| `GMS-V0-008` | shared directories in `readProject`; `Config.Reads` | `TestGMSV0008SharedSourceDirectory`, `TestGMSV0008DeclaredReads` |
+| `GMS-V0-008` | shared directories in `readProject`; `Config.Reads` | `TestGMSV0008SharedSourceDirectory`, `TestGMSV0008DeclaredReads`, `TestGMSV0008LaterSharedArguments` |
 | `GMS-V0-009` | `Select` unowned paths | `TestGMSV0009UnownedPathsFailClosed` |
 | `GMS-V0-010` | task assembly in `Select` | `TestGMSV0010TestlessModulesAndAlways` |
 | `GMS-V0-011` | `placeGradle` in `internal/sessiontest/plan.go`; the `declared:gradle:` case in `Invocations`; `testFillPlan` in `cmd/corvint/test.go` | `TestGMSV0011NarrowedPlanRunsModuleTasks`, `TestGMSV0011EmptySelectionAndOtherLanguages`, `TestGMSV0011GradleTasksAloneAreNarrowed` |
