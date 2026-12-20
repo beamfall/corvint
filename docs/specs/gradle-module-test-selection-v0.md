@@ -96,6 +96,8 @@ All requirements are experimental under the owner's standing lane auto-accept (2
   - a shared read (`rootProject.file`, a `..` literal or `reads`) whose path passes through a
     symbolic link inside the checkout
   - an included module directory reached through a symbolic link inside the checkout
+  - a `..` literal whose call is followed by a path-changing call (`file("../core").resolveSibling("x")`);
+    a settings `resolve("x")` argument is an included-build path like `file("x")`
   - a module build file that configures or reads another project (`project(":app") { ... }`,
     `project(":app").x`, `configure(project(":app"))`), and a root build path argument naming the
     whole checkout (`rootProject.file(".")`)

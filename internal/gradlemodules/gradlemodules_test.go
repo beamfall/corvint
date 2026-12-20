@@ -589,6 +589,16 @@ func TestGMSV0004RootValueAndLinkedRead(t *testing.T) {
 	if got := Select(files, config(), []string{"core/src/main/kotlin/Core.kt"}, nil); !got.Full || !strings.Contains(got.Reason, "through the link alias") {
 		t.Fatalf("a linked module directory was modelled: %+v", got)
 	}
+	files = fixture()
+	files["app/build.gradle.kts"] = &fstest.MapFile{Data: []byte("sourceSets { test { resources.srcDir(file(\"../core\").resolveSibling(\"feature-x/fixtures\")) } }\n")}
+	if got := Select(files, config(), []string{"feature-x/fixtures/a.json"}, nil); !got.Full || !strings.Contains(got.Reason, "chains a call") {
+		t.Fatalf("a chained relative read was modelled: %+v", got)
+	}
+	files = fixture()
+	files["settings.gradle.kts"] = &fstest.MapFile{Data: []byte("include(\":core\", \":app\", \":feature-x\", \":bench\")\nincludeBuild(rootDir.resolve(\"core/plugins\"))\n")}
+	if got := Select(files, config(), []string{"core/plugins/build.gradle.kts"}, nil); !got.Full {
+		t.Fatalf("an included build through resolve was not Full: %+v", got)
+	}
 	for _, wiring := range []string{
 		"project(\":app\") { dependencies { implementation(project(\":core\")) } }\n",
 		"project(\":app\").dependencies.add(\"implementation\", project(\":core\"))\n",

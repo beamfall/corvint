@@ -325,7 +325,7 @@ var (
 	quoted         = regexp.MustCompile(`^\s*["'](:[^"']*)["']\s*$`)
 	projectDir     = regexp.MustCompile(`(?i)projectDir|buildFileName`)
 	settingsHook   = regexp.MustCompile(`\b(?:beforeProject|afterProject|allprojects|subprojects|projectsLoaded|projectsEvaluated)\b`)
-	settingsPath   = regexp.MustCompile(`\b(?:uri|file|includeBuild)\s*\(\s*["']([^"'$]+)["']`)
+	settingsPath   = regexp.MustCompile(`\b(?:uri|file|includeBuild|resolve)\s*\(\s*["']([^"'$]+)["']`)
 	projectCall    = regexp.MustCompile(`\bproject\s*\(\s*(?:path\s*[=:]\s*)?([^,)]*)`)
 	projectLiteral = regexp.MustCompile(`^["'](:[^"'$]*)["']\s*$`)
 	accessor       = regexp.MustCompile(`\bprojects((?:\.[A-Za-z_][A-Za-z0-9_]*)+)`)
@@ -715,6 +715,10 @@ func readProject(fsys fs.FS, vouched map[string][]string, vouchedSettings []stri
 			if joined(build[:loc[0]], build[loc[1]:]) {
 				return project{}, fmt.Errorf("%s joins %q into a longer path, which is not modelled", name, read)
 			}
+			// file("../core").resolveSibling("x") reads x, not core.
+			if end := callEnd(build[loc[1]:]); end >= 0 && chainedPath.MatchString(build[loc[1]+end:]) {
+				return project{}, fmt.Errorf("%s chains a call that changes %q, which is not modelled", name, read)
+			}
 			clean, ok := relativeDir(dir, read)
 			if !ok {
 				return project{}, fmt.Errorf("%s reads %s, an escaped path or one outside the repository", name, read)
@@ -864,6 +868,33 @@ func readFirst(fsys fs.FS, names ...string) (string, string, error) {
 
 // relativeDir resolves a literal path written in a build file under dir to
 // a clean repository-relative path; false when it leaves the repository.
+// callEnd is the offset just past the ")" that closes the call text sits
+// in, or -1 when none does; quoted text is skipped.
+func callEnd(text string) int {
+	depth := 0
+	for i := 0; i < len(text); i++ {
+		switch text[i] {
+		case '"', '\'':
+			end := strings.IndexByte(text[i+1:], text[i])
+			if end < 0 {
+				return -1
+			}
+			i += end + 1
+		case '(', '[', '{':
+			depth++
+		case ')', ']', '}':
+			depth--
+			if depth < 0 {
+				if text[i] != ')' {
+					return -1
+				}
+				return i + 1
+			}
+		}
+	}
+	return -1
+}
+
 // wholeCheckout reports a sole literal path argument that names the
 // checkout root, as rootProject.file(".") does: every file is its input.
 func wholeCheckout(argument string) bool {
