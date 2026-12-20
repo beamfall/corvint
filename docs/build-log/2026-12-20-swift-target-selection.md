@@ -51,6 +51,31 @@ on beamfall-apple only after V1-5804 lands. The single full-run failure,
 `ManagerCapabilityParityTests`, needs `BEAMFALL_SERVER_REPO` set and is
 environmental.
 
+## Review round 2
+
+A cold review found two ways a target filter could drop tests that a change
+reaches, and both are fixed under SATS-V0-764:
+
+- A non-test target that declares tests (an `XCTestCase` subclass or a Swift
+  Testing suite in shared support code) carries the site entry
+  `swift:tests-in-non-test-target`. Those tests run under the test target's
+  module, which no filter names, so a change that reaches the target keeps the
+  whole Swift suite.
+- A change to an executable target ran no Swift test, because the tests that
+  launch the built tool do not import it. A target whose code starts a process
+  now gets an edge to each SwiftPM executable target that its code or string
+  literals name. A blanket edge to every executable would have pulled
+  `BeamfallKitTests` into every beamfall-apple change, because that target
+  launches `git`, `sh` and `python3`. With the name-based edges, the probe
+  above still selects only `BeamfallListenerCoreTests`. A change to
+  `Sources/BeamfallManager/EmbeddedServerShell.swift` selects
+  `BeamfallKitTests`, `BeamfallManagerIntegration` and the two Xcode suites
+  that launch the manager. A tool name computed at run time is a known
+  unknown.
+
+Target names that start with a digit now fall back to the full command,
+because SwiftPM renames the module (`1Tests` becomes `_1Tests`).
+
 ## Rollout
 
 A `corvint` binary older than STR-V0-8708 refuses the `swiftTargets` member,

@@ -815,7 +815,8 @@ two requirements make its version name its content and make each receipt carry i
   package directory, the argv plus `--package-path <dir>` (omitted for `.`) and
   `--filter '^(<target>|…)\.'` with each target name regex-quoted (`SATS-V0-763`). The full
   swift command runs instead, and no target unit is placed, when a selected Swift unit is not a
-  `swift:spm:` target (an Xcode target), when a target name is not a plain identifier, or when a
+  `swift:spm:` target (an Xcode target), when a target name is not a plain identifier or starts with a digit (SwiftPM renames that
+  module), or when a
   frontier, the fallback, the kill switch or FULL already runs the swift suite.
   Non-goals: Xcode `-only-testing` selection, per-test filters, the `ci` profile.
   Failure modes: an unreadable or ambiguous selection runs the full command, never fewer tests;

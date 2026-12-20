@@ -784,7 +784,9 @@ func (m *Manifest) placeSwiftTargets(selected []string, languages map[string]boo
 }
 
 // swiftPackageTarget splits `swift:spm:<package-directory>/<target>`; a
-// target name is one path element of letters, digits and underscores.
+// target name is one path element of letters, digits and underscores that
+// does not start with a digit: SwiftPM renames such a module (`1Tests` becomes
+// `_1Tests`), so a filter on the declared name would match no test.
 func swiftPackageTarget(id string) (directory, target string, ok bool) {
 	rest, ok := strings.CutPrefix(id, "swift:spm:")
 	if !ok {
@@ -795,7 +797,7 @@ func swiftPackageTarget(id string) (directory, target string, ok bool) {
 		return "", "", false
 	}
 	directory, target = rest[:index], rest[index+1:]
-	if target == "" || strings.ContainsFunc(target, func(r rune) bool {
+	if target == "" || (target[0] >= '0' && target[0] <= '9') || strings.ContainsFunc(target, func(r rune) bool {
 		return r != '_' && (r < '0' || r > '9') && (r < 'a' || r > 'z') && (r < 'A' || r > 'Z')
 	}) {
 		return "", "", false

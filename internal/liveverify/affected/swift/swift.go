@@ -36,6 +36,11 @@ const (
 	FrontierFrameworkUnresolved    = "swift:test-framework-unresolved"
 	FrontierUnmappedSource         = "swift:unmapped-source"
 	FrontierOverlappingMembership  = "swift:overlapping-target-membership"
+	// FrontierNonTestTargetTests is the site entry of a non-test target whose
+	// files declare XCTest or Swift Testing tests (SATS-V0-764): they run
+	// inside every dependent test bundle under that target's module name,
+	// which a filter on the test targets' own names does not match.
+	FrontierNonTestTargetTests = "swift:tests-in-non-test-target"
 	// FrontierAmbiguousImport is retired (SATS-V0-764): an ambiguous module
 	// gets an edge to every candidate target, so it is no longer raised.
 	FrontierAmbiguousImport = "swift:module-import-ambiguous"
@@ -109,6 +114,7 @@ func (Language) UnitsSource(root *affected.Source) (affected.Result, error) {
 		candidates = append(candidates, observed...)
 	}
 	detectExternalHarnesses(root, metadata, frontier)
+	linkExecutables(candidates)
 	// SATS-V0-762: unselected test targets are module-level exclusions of
 	// the parsed target graph, so no permanent exclusion frontier is raised;
 	// every unparsed structure above still adds its own frontier.
@@ -133,6 +139,79 @@ type candidate struct {
 	// frontier holds the entries whose site is this target (SATS-V0-764):
 	// they bear only when a plan reaches the unit.
 	frontier map[string]bool
+	// executable marks a SwiftPM executable target; launches holds the
+	// comment-free text of a target whose code starts a process, empty
+	// otherwise: see linkExecutables.
+	executable bool
+	launches   string
+}
+
+// processLaunchPattern matches code that starts a process or locates a
+// built product to start: Foundation's Process/NSTask, posix_spawn, and
+// XCTest's productsDirectory.
+var processLaunchPattern = regexp.MustCompile(`\b(?:Process\s*[(.]|NSTask\b|executableURL\b|launchPath\b|posix_spawnp?\b|productsDirectory\b)`)
+
+// launchedText returns the comment-free text, string literals kept, of
+// files when any of them starts a process in code, and "" otherwise.
+func launchedText(root *affected.Source, files []string) string {
+	var text strings.Builder
+	launches := false
+	for _, relative := range files {
+		body, err := root.Read(relative)
+		if err != nil {
+			continue
+		}
+		launches = launches || processLaunchPattern.MatchString(swiftCodeMask(string(body)))
+		text.WriteString(swiftWithoutComments(string(body)))
+		text.WriteByte('\n')
+	}
+	if !launches {
+		return ""
+	}
+	return text.String()
+}
+
+// linkExecutables gives a target that starts a process an edge to each
+// SwiftPM executable target whose name its code or string literals mention
+// (SATS-V0-764): a test may run a built tool by name through a process, an
+// edge no import records, so a change that reaches the tool reaches the tests
+// that could launch it. A name computed at run time is a known unknown.
+func linkExecutables(candidates []candidate) {
+	var executables []string
+	for _, candidate := range candidates {
+		if candidate.executable {
+			executables = append(executables, candidate.module)
+		}
+	}
+	for _, candidate := range candidates {
+		if candidate.launches == "" {
+			continue
+		}
+		for _, module := range executables {
+			if module != candidate.module && mentionsName(candidate.launches, module) {
+				candidate.rawImports[module] = true
+			}
+		}
+	}
+}
+
+// mentionsName reports whether name occurs in text as a whole identifier.
+func mentionsName(text, name string) bool {
+	for offset := 0; ; {
+		index := strings.Index(text[offset:], name)
+		if index < 0 {
+			return false
+		}
+		start, end := offset+index, offset+index+len(name)
+		if (start == 0 || !identifierByte(text[start-1])) && (end == len(text) || !identifierByte(text[end])) {
+			return true
+		}
+		offset = start + 1
+	}
+}
+
+func identifierByte(char byte) bool {
+	return char == '_' || char >= '0' && char <= '9' || char >= 'a' && char <= 'z' || char >= 'A' && char <= 'Z'
 }
 
 type packageTarget struct {
@@ -198,13 +277,17 @@ func observePackage(root *affected.Source, manifest string, swiftFiles []string,
 			unit.Tests, unit.Sources = splitTestFiles(root, targetFiles, false, frontier)
 		} else {
 			unit.Sources = targetFiles
+			if declaresTests(root, targetFiles) {
+				local[FrontierNonTestTargetTests] = true
+			}
 		}
 		rawImports := make(map[string]bool, len(target.dependencies)+8)
 		for _, dependency := range target.dependencies {
 			rawImports[dependency] = true
 		}
 		inspectSwiftFiles(root, targetFiles, rawImports, frontier, local)
-		candidates = append(candidates, candidate{unit: unit, module: target.name, rawImports: rawImports, priority: 0, frontier: local})
+		candidates = append(candidates, candidate{unit: unit, module: target.name, rawImports: rawImports, priority: 0, frontier: local,
+			executable: target.kind == "executableTarget", launches: launchedText(root, targetFiles)})
 	}
 	return candidates, nil
 }
@@ -836,7 +919,8 @@ func observeProject(root *affected.Source, project string, swiftFiles, metadata 
 			frontier[FrontierXcodeUIHostUnresolved] = true
 		}
 		inspectSwiftFiles(root, paths, rawImports, frontier, local)
-		candidates = append(candidates, candidate{unit: unit, module: name, rawImports: rawImports, priority: 1, frontier: local})
+		candidates = append(candidates, candidate{unit: unit, module: name, rawImports: rawImports, priority: 1, frontier: local,
+			launches: launchedText(root, paths)})
 	}
 	return candidates, nil
 }
@@ -1132,6 +1216,27 @@ func literalArgumentArray(value string) bool {
 		return literalArgumentArray(remainder)
 	}
 	return strings.HasPrefix(remainder, ".")
+}
+
+// declaresTests reports whether any of files declares an XCTest case or a
+// Swift Testing test in code (comments and strings masked). An unreadable
+// file is left to inspectSwiftFiles, which raises FrontierUnreadableSource.
+func declaresTests(root *affected.Source, files []string) bool {
+	for _, relative := range files {
+		body, err := root.Read(relative)
+		if err != nil {
+			continue
+		}
+		text := string(body)
+		code := swiftCodeMask(text)
+		if strings.Contains(text, "import Testing") && testingPattern.MatchString(code) {
+			return true
+		}
+		if strings.Contains(text, "import XCTest") && xctestDeclPattern.MatchString(code) {
+			return true
+		}
+	}
+	return false
 }
 
 func splitTestFiles(root *affected.Source, files []string, ui bool, frontier map[string]bool) ([]string, []string) {

@@ -117,11 +117,13 @@ let package = Package(name: "Fixture", targets: [
 }
 
 // STR-V0-8708: an Xcode unit among the selection, or a target that is not a
-// plain identifier, sends swift to its full command.
+// plain identifier (or starts with a digit, which SwiftPM renames), sends swift
+// to its full command.
 func TestSwiftTargetPlacementFallsBackToFullCommand_STRV08708(t *testing.T) {
 	for _, selected := range [][]string{
 		{"swift:spm:./ATests", "swift:xcode:App.xcodeproj/App/AppTests"},
 		{"swift:spm:./My-Tests"},
+		{"swift:spm:./1Tests"},
 	} {
 		m := Manifest{}
 		languages := map[string]bool{}

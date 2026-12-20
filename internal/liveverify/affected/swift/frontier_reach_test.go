@@ -189,3 +189,89 @@ package.targets[1].dependencies.append(extra)
 		t.Fatalf("plugin frontier = %v, want the mutated manifest unresolved", result.Frontier)
 	}
 }
+
+// SATS-V0-764: a non-test target that declares tests carries a site entry, so
+// a change that reaches it keeps the plan UNKNOWN: its tests run in KitTests
+// under the module name Kit, which a KitTests filter would not match. A test
+// that starts a process gets an edge to each executable target it names, so a
+// change to the tool selects it; a launcher that names no tool (GitTests runs
+// git) gains no edge, and a change elsewhere stays narrow.
+func TestRuntimeAndForeignTestSites_SATSV0764(t *testing.T) {
+	root := t.TempDir()
+	write(t, root, "Package.swift", `import PackageDescription
+let package = Package(name: "Fixture",
+  targets: [
+    .target(name: "Kit"),
+    .target(name: "Other"),
+    .target(name: "ToolCore"),
+    .executableTarget(name: "tool", dependencies: ["ToolCore"]),
+    .testTarget(name: "KitTests", dependencies: ["Kit"]),
+    .testTarget(name: "OtherTests", dependencies: ["Other"]),
+    .testTarget(name: "ToolTests"),
+    .testTarget(name: "GitTests"),
+  ])
+`)
+	write(t, root, "Sources/Kit/Kit.swift", "public let kit = 1\n")
+	write(t, root, "Sources/Kit/SharedCase.swift", "import XCTest\nopen class SharedCase: XCTestCase { func testShared() {} }\n")
+	write(t, root, "Sources/Other/Other.swift", "// func testLooksLikeATest() and Process() in a comment\npublic let other = 2\n")
+	write(t, root, "Sources/ToolCore/Core.swift", "public let core = 3\n")
+	write(t, root, "Sources/tool/main.swift", "import ToolCore\nprint(core)\n")
+	write(t, root, "Tests/KitTests/KitTests.swift", "import XCTest\n@testable import Kit\nfinal class KitTests: SharedCase { func testKit() {} }\n")
+	write(t, root, "Tests/OtherTests/OtherTests.swift", "import XCTest\n@testable import Other\nfinal class OtherTests: XCTestCase { func testOther() {} }\n")
+	write(t, root, "Tests/ToolTests/ToolTests.swift", "import XCTest\nimport Foundation\nfinal class ToolTests: XCTestCase { func testRun() throws { let p = Process(); p.executableURL = URL(fileURLWithPath: \"tool\") } }\n")
+	write(t, root, "Tests/GitTests/GitTests.swift", "import XCTest\nimport Foundation\n// launches tool? no: only git\nfinal class GitTests: XCTestCase { func testGit() throws { let p = Process(); p.arguments = [\"git\", \"status\", \"--tooling\"] } }\n")
+	result, err := New().Units(context.Background(), root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(result.Frontier) != 0 {
+		t.Fatalf("plugin frontier = %v, want site entries only", result.Frontier)
+	}
+	byUnit := map[string]string{}
+	for _, unit := range result.Units {
+		byUnit[unit.ID] = fmt.Sprint(unit.Frontier)
+	}
+	for id, want := range map[string][]string{
+		"swift:spm:./Kit":   {FrontierNonTestTargetTests},
+		"swift:spm:./tool":  nil,
+		"swift:spm:./Other": nil,
+	} {
+		if got := byUnit[id]; got != fmt.Sprint(want) {
+			t.Fatalf("%s frontier = %s, want %v", id, got, want)
+		}
+	}
+	graph, err := affected.Build(context.Background(), root, New())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for dirty, want := range map[string]struct {
+		frontier string
+		selected []string
+	}{
+		"Sources/Kit/Kit.swift":       {FrontierNonTestTargetTests, nil},
+		"Sources/tool/main.swift":     {"", []string{"swift:spm:./ToolTests"}},
+		"Sources/ToolCore/Core.swift": {"", []string{"swift:spm:./ToolTests"}},
+		"Sources/Other/Other.swift":   {"", []string{"swift:spm:./OtherTests"}},
+	} {
+		plan := affected.Select(graph, []string{dirty})
+		got := ""
+		for _, unknown := range plan.Unknown {
+			if unknown.Reason == affected.UnknownLanguageFrontier {
+				got = unknown.Detail
+			}
+		}
+		if got != want.frontier {
+			t.Fatalf("a change to %s bears %q, want %q (unknown %+v)", dirty, got, want.frontier, plan.Unknown)
+		}
+		if want.selected == nil {
+			continue
+		}
+		selected := []string{}
+		for _, unit := range plan.Selected {
+			selected = append(selected, unit.UnitID)
+		}
+		if !reflect.DeepEqual(selected, want.selected) {
+			t.Fatalf("a change to %s selects %v, want %v", dirty, selected, want.selected)
+		}
+	}
+}
