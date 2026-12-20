@@ -657,3 +657,22 @@ func TestGMSV0004RootValueAndLinkedRead(t *testing.T) {
 		t.Fatalf("a root read split across lines was not selected: %+v", got)
 	}
 }
+
+// GMS-V0-008: a module that reads a path under a nested module's directory
+// records the read, so a change there selects the reader as well as the
+// nested module that owns it.
+func TestGMSV0008ReadUnderNestedModule(t *testing.T) {
+	for _, read := range []string{
+		"sourceSets { test { resources.srcDir(rootProject.file(\"app/fixtures/data\")) } }\n",
+		"sourceSets { test { resources.srcDir(file(\"../app/fixtures/data\")) } }\n",
+	} {
+		files := fixture()
+		files["settings.gradle.kts"] = &fstest.MapFile{Data: []byte("include(\":core\", \":app\", \":app:fixtures\", \":feature-x\", \":bench\")\n")}
+		files["app/fixtures/build.gradle.kts"] = &fstest.MapFile{Data: []byte("plugins { }\n")}
+		files["app/build.gradle.kts"] = &fstest.MapFile{Data: []byte(read)}
+		got := Select(files, config(), []string{"app/fixtures/data/a.json"}, nil)
+		if got.Full || !slices.Contains(got.Modules, ":app") || !slices.Contains(got.Modules, ":app:fixtures") {
+			t.Fatalf("read %q selected %+v, want :app and :app:fixtures", read, got)
+		}
+	}
+}

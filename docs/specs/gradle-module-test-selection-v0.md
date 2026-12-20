@@ -132,7 +132,8 @@ All requirements are experimental under the owner's standing lane auto-accept (2
   directly or transitively. Dependencies are read from literal `project(":x")` references and
   type-safe `projects.x` accessors. Each module MUST record why it was selected: the changed path,
   or the dependency.
-- `GMS-V0-008`: A module that reads a directory outside its own through a literal
+- `GMS-V0-008`: A module that reads a directory outside its own, or one under a nested module's
+  directory inside its own, through a literal
   `rootProject.file(...)` or `rootDir.resolve(...)` path, or through any string literal with a `..`
   segment in its build file, whatever call or assignment carries it (`file("../x")`, Groovy's
   `srcDir "../x"`, `srcDirs = ["a", "../x"]`), MUST own changes under that directory, beside the
@@ -216,7 +217,7 @@ Beamfall Android), never to a smaller set.
 | `GMS-V0-005` | `rootConfig`, `configDirs` | `TestGMSV0005BuildConfigurationIsFull` |
 | `GMS-V0-006` | `Select` ownership | `TestGMSV0006LeafChangeSelectsOnlyItself` |
 | `GMS-V0-007` | `Select` reverse-dependency walk | `TestGMSV0007CoreChangeSelectsDependents` |
-| `GMS-V0-008` | shared directories in `readProject`; `Config.Reads` | `TestGMSV0008SharedSourceDirectory`, `TestGMSV0008DeclaredReads`, `TestGMSV0008LaterSharedArguments`, `TestGMSV0008RootBuildSharedPath`, `TestGMSV0008UnparenthesizedReads` |
+| `GMS-V0-008` | shared directories in `readProject`; `Config.Reads` | `TestGMSV0008SharedSourceDirectory`, `TestGMSV0008DeclaredReads`, `TestGMSV0008LaterSharedArguments`, `TestGMSV0008RootBuildSharedPath`, `TestGMSV0008UnparenthesizedReads`, `TestGMSV0008ReadUnderNestedModule` |
 | `GMS-V0-009` | `Select` unowned paths | `TestGMSV0009UnownedPathsFailClosed` |
 | `GMS-V0-010` | task assembly in `Select` | `TestGMSV0010TestlessModulesAndAlways` |
 | `GMS-V0-011` | `placeGradle` in `internal/sessiontest/plan.go`; `gradleTier` in `internal/sessiontest/effect.go`; the `declared:gradle:` case in `Invocations`; `testFillPlan` in `cmd/corvint/test.go` | `TestGMSV0011NarrowedPlanRunsModuleTasks`, `TestGMSV0011EmptySelectionAndOtherLanguages`, `TestGMSV0011GradleTasksAloneAreNarrowed`, `TestGMSV0011VerdictTiers` |

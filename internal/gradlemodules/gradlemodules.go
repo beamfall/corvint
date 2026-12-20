@@ -286,6 +286,24 @@ type project struct {
 	fullPrefixes []string
 }
 
+// ownRead reports whether a read of clean by module needs no record: it is
+// inside module's own directory and no nested module's directory overlaps
+// it, so every change under it already selects module. With :app and
+// :app:fixtures both included, :app reading app/fixtures/data must be
+// recorded, since owners gives that path to :app:fixtures alone (GMS-V0-008).
+func (p project) ownRead(clean, module string) bool {
+	dir := p.dirs[module]
+	if !within(clean, dir) {
+		return false
+	}
+	for other, otherDir := range p.dirs {
+		if other != module && len(otherDir) > len(dir) && within(otherDir, dir) && (within(clean, otherDir) || within(otherDir, clean)) {
+			return false
+		}
+	}
+	return true
+}
+
 func (p project) owners(name string) []string {
 	best, owner := -1, ""
 	for module, dir := range p.dirs {
@@ -719,7 +737,7 @@ func readProject(fsys fs.FS, vouched map[string][]string, vouchedSettings []stri
 			if !ok {
 				return project{}, fmt.Errorf("%s reads %s, an escaped path or one outside the repository", name, literal[1])
 			}
-			if !within(clean, dir) {
+			if !p.ownRead(clean, module) {
 				p.addShared(clean, module)
 			}
 		}
@@ -747,7 +765,7 @@ func readProject(fsys fs.FS, vouched map[string][]string, vouchedSettings []stri
 			if !ok {
 				return project{}, fmt.Errorf("%s reads %s, an escaped path or one outside the repository", name, read)
 			}
-			if !within(clean, dir) {
+			if !p.ownRead(clean, module) {
 				p.addShared(clean, module)
 			}
 		}
