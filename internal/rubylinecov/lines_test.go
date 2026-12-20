@@ -214,7 +214,7 @@ func TestRubyLexerRefusesBelowFloor(t *testing.T) {
 		t.Skipf("needs a Ruby older than %s, ruby on PATH is %q (%v)", RubyFloor, out, err)
 	}
 	_, err = RubyLexer(context.Background(), ruby, nil)("lib/z.rb", []byte("x = 1\n"))
-	if err == nil || !strings.Contains(err.Error(), "is older than "+RubyFloor) || !strings.Contains(err.Error(), "or later first on PATH") {
+	if err == nil || !strings.Contains(err.Error(), "is older than "+RubyFloor) || !strings.HasSuffix(err.Error(), "with Ruby "+RubyFloor+" or later") {
 		t.Fatalf("lexer error %v", err)
 	}
 }

@@ -230,7 +230,7 @@ func (s side) misread(lex func(string, []byte) ([]rubydialect.LineState, error),
 // whole line is such text. It exits non-zero on a source Ruby does not lex to
 // the end, on string content it finds outside every literal it tracked, and on
 // a Ruby older than RubyFloor.
-const lexScript = `abort "Ruby #{RUBY_VERSION} is older than ` + RubyFloor + `, the oldest Ruby whose lexer the line reading is measured on; put Ruby ` + RubyFloor + ` or later first on PATH" if (RUBY_VERSION.split('.').map(&:to_i) <=> '` + RubyFloor + `'.split('.').map(&:to_i)) < 0
+const lexScript = `abort "Ruby #{RUBY_VERSION} is older than ` + RubyFloor + `, the oldest Ruby whose lexer the line reading is measured on; run the line reading with Ruby ` + RubyFloor + ` or later" if (RUBY_VERSION.split('.').map(&:to_i) <=> '` + RubyFloor + `'.split('.').map(&:to_i)) < 0
 require 'ripper'
 src = STDIN.binmode.read
 lines = src.split("\n", -1)
