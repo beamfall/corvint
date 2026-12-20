@@ -533,10 +533,12 @@ func TestGMSV0004RootValueAndLinkedRead(t *testing.T) {
 		"braces":   "val f = \"${rootProject.projectDir}/core/fixtures\"\n",
 		"file":     "val f = File(rootDir, \"core/fixtures\")\n",
 		"layout":   "val f = rootProject.layout.projectDirectory.asFile\n",
+		"chained":  "val f = rootDir.resolve(\"core\").resolveSibling(\"app/fixtures\")\n",
+		"divided":  "val f = rootProject.file(\"core\").toPath() / \"x\"\n",
 	} {
 		files := fixture()
 		files["feature-x/build.gradle.kts"] = &fstest.MapFile{Data: []byte(build)}
-		if got := Select(files, config(), []string{"core/src/main/kotlin/Core.kt"}, nil); !got.Full || !strings.Contains(got.Reason, "as a value") {
+		if got := Select(files, config(), []string{"core/src/main/kotlin/Core.kt"}, nil); !got.Full || !strings.Contains(got.Reason, "not modelled") {
 			t.Errorf("%s: got %+v, want Full", name, got)
 		}
 	}

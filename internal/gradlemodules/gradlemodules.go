@@ -318,6 +318,8 @@ var (
 	// File(rootDir, "x") (GMS-V0-004).
 	rootReference = regexp.MustCompile(`\b(?:rootDir|rootProject\.(?:projectDir|rootDir)|rootProject\.layout\.projectDirectory)\b`)
 	modelledRoot  = regexp.MustCompile(`^(?:\s*\.\s*resolve\b|\s*\.\s*(?:dir|file)\s*\()`)
+	// chainedPath is a call after a root read that names another path.
+	chainedPath = regexp.MustCompile(`^\s*(?:\.\s*(?:resolve\w*|parent\w*|getParent\w*|dir|file|files|div|sibling\w*|relativize|normalize|toPath)\b|/)`)
 	// relativeTo(rootDir) names a path relative to the root and reads nothing.
 	relativeToRoot = regexp.MustCompile(`\brelativeTo\s*\(\s*$`)
 	quoted         = regexp.MustCompile(`^\s*["'](:[^"']*)["']\s*$`)
@@ -636,8 +638,13 @@ func readProject(fsys fs.FS, vouched map[string][]string, vouchedSettings []stri
 			}
 		}
 		rootArguments := outsideStrings(build, bareRootFile)
-		for _, match := range rootFile.FindAllStringSubmatch(build, -1) {
-			rootArguments = append(rootArguments, match[1])
+		for _, loc := range rootFile.FindAllStringSubmatchIndex(build, -1) {
+			// rootDir.resolve("core").resolveSibling("app") reads another
+			// path than the one recorded (GMS-V0-004).
+			if chainedPath.MatchString(build[loc[1]:]) {
+				return project{}, fmt.Errorf("%s chains a call that changes a root path, which is not modelled", name)
+			}
+			rootArguments = append(rootArguments, build[loc[2]:loc[3]])
 		}
 		for _, argument := range rootArguments {
 			literal := rootLiteral.FindStringSubmatch(argument)
