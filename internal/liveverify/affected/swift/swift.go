@@ -174,6 +174,18 @@ func launchedText(root *affected.Source, files []string) (string, bool) {
 	return text.String(), launches
 }
 
+// hasMainFile reports whether files hold a top-level main.swift: SwiftPM
+// infers an executable product, named after the target, for a regular
+// `.target` with one (SATS-V0-764).
+func hasMainFile(files []string) bool {
+	for _, file := range files {
+		if path.Base(file) == "main.swift" {
+			return true
+		}
+	}
+	return false
+}
+
 // linkExecutables gives a target that starts a process, or imports a target
 // that does (a helper that takes the tool name as an argument), an edge to
 // each SwiftPM executable target whose name its code or string literals
@@ -371,7 +383,7 @@ func observePackage(root *affected.Source, manifest string, swiftFiles []string,
 		inspectSwiftFiles(root, targetFiles, rawImports, frontier, local)
 		launches, spawns := launchedText(root, targetFiles)
 		candidates = append(candidates, candidate{unit: unit, module: target.name, rawImports: rawImports, priority: 0, frontier: local,
-			executable:  target.kind == "executableTarget" || len(productNames[target.name]) != 0,
+			executable:  target.kind == "executableTarget" || len(productNames[target.name]) != 0 || (target.kind == "target" && hasMainFile(targetFiles)),
 			launchNames: productNames[target.name], launches: launches, spawns: spawns})
 	}
 	return candidates, nil

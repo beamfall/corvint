@@ -152,7 +152,8 @@ a complete executable plan. An absent shared scheme or XCUITest app-host edge is
   name, which a target filter does not match). A target whose code starts a process (`Process`,
   `NSTask`, `executableURL`, `launchPath`, `posix_spawn`, `productsDirectory`), or that imports,
   directly or transitively, a target whose code does (a helper that takes the tool name), gets an edge to
-  each SwiftPM executable target whose name, or the name of an `.executable(name:targets:)`
+  each SwiftPM executable target (an `executableTarget`, or a regular `.target` with a
+  `main.swift`, which SwiftPM builds as an executable) whose name, or the name of an `.executable(name:targets:)`
   product that runs it, its code or string literals mention as a whole identifier, so a change
   that reaches a tool selects the tests that could run it. An executable product clause that is
   not a literal name and a literal target list makes the manifest unresolved. Known unknowns:

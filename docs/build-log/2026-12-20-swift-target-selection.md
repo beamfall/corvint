@@ -134,6 +134,13 @@ A target that imports, directly or transitively, a target that starts a
 process now counts as a launcher, so its own text is matched against the
 executable names. The beamfall-apple probes are unchanged.
 
+## Review round 8
+
+Greptile scored 4/5 with one finding. A regular `.target` with a
+`main.swift`, the older SwiftPM executable form, was not treated as an
+executable, so tests that launch it got no edge. Such a target now counts as
+an executable named after itself.
+
 ## Rollout
 
 A `corvint` binary older than STR-V0-8708 refuses the `swiftTargets` member,
