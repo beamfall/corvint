@@ -294,6 +294,11 @@ var (
 	projectLiteral = regexp.MustCompile(`^["'](:[^"'$]*)["']\s*$`)
 	accessor       = regexp.MustCompile(`\bprojects((?:\.[A-Za-z_][A-Za-z0-9_]*)+)`)
 	rootFile       = regexp.MustCompile(`\b(?:rootProject\.file|rootDir\.resolve|rootProject\.layout\.projectDirectory\.(?:dir|file))\s*\(([^)]*)\)?`)
+	// Groovy calls a method without parentheses: project ':core' and
+	// rootProject.file 'core/fixtures'. The argument runs to the end of the
+	// call; one that is not a literal is refused (GMS-V0-004).
+	bareProject    = regexp.MustCompile(`\bproject\s+(["'A-Za-z_][^\n;,)}]*)`)
+	bareRootFile   = regexp.MustCompile(`\b(?:rootProject\.file|rootDir\.resolve|rootProject\.layout\.projectDirectory\.(?:dir|file))\s+(["'A-Za-z_][^\n;,)}]*)`)
 	rootLiteral    = regexp.MustCompile(`^\s*["']([^"'$]+)["']\s*$`)
 	stringLiteral  = regexp.MustCompile(`"([^"]*)"|'([^']*)'`)
 	parentSegment  = regexp.MustCompile(`(?:^|/)\.\.(?:/|$)`)
@@ -430,8 +435,11 @@ func readProject(fsys fs.FS, vouched map[string][]string) (project, error) {
 	if !ok {
 		return project{}, fmt.Errorf("%s has an unterminated string or comment", rootName)
 	}
-	if projectCall.MatchString(root) || accessor.MatchString(root) {
+	if projectCall.MatchString(root) || accessor.MatchString(root) || len(outsideStrings(root, bareProject)) > 0 {
 		return project{}, fmt.Errorf("%s references a project, which is not modelled", rootName)
+	}
+	if appliedScript.MatchString(root) {
+		return project{}, fmt.Errorf("%s applies another script, which is not modelled", rootName)
 	}
 	// The root build file can hand a path inside one module to every module,
 	// as subprojects { srcDir(rootProject.file("core/fixtures")) } does: a
@@ -502,10 +510,14 @@ func readProject(fsys fs.FS, vouched map[string][]string) (project, error) {
 		if appliedScript.MatchString(build) {
 			return project{}, fmt.Errorf("%s applies another script, which is not modelled", name)
 		}
+		projectArguments := outsideStrings(build, bareProject)
 		for _, match := range projectCall.FindAllStringSubmatch(build, -1) {
+			projectArguments = append(projectArguments, match[1])
+		}
+		for _, argument := range projectArguments {
 			// The whole first argument must be one literal: project(":a" + x)
 			// names some other project than ":a" (GMS-V0-004).
-			literal := projectLiteral.FindStringSubmatch(strings.TrimSpace(match[1]))
+			literal := projectLiteral.FindStringSubmatch(strings.TrimSpace(argument))
 			if literal == nil || !projectPath(literal[1]) {
 				return project{}, fmt.Errorf("%s references a project that is not a literal path", name)
 			}
@@ -522,13 +534,17 @@ func readProject(fsys fs.FS, vouched map[string][]string) (project, error) {
 			}
 			p.addDependent(target, module)
 		}
+		rootArguments := outsideStrings(build, bareRootFile)
 		for _, match := range rootFile.FindAllStringSubmatch(build, -1) {
-			literal := rootLiteral.FindStringSubmatch(match[1])
-			if literal == nil && slices.Contains(vouched[module], strings.TrimSpace(match[1])) {
+			rootArguments = append(rootArguments, match[1])
+		}
+		for _, argument := range rootArguments {
+			literal := rootLiteral.FindStringSubmatch(argument)
+			if literal == nil && slices.Contains(vouched[module], strings.TrimSpace(argument)) {
 				continue
 			}
 			if literal == nil {
-				return project{}, fmt.Errorf("%s reads a computed root path %q that gradle.computedReads does not vouch for", name, strings.TrimSpace(match[1]))
+				return project{}, fmt.Errorf("%s reads a computed root path %q that gradle.computedReads does not vouch for", name, strings.TrimSpace(argument))
 			}
 			clean, ok := relativeDir(".", literal[1])
 			if !ok {
@@ -564,6 +580,31 @@ func readProject(fsys fs.FS, vouched map[string][]string) (project, error) {
 		}
 	}
 	return p, nil
+}
+
+// operatorWords are Kotlin and Groovy words that can follow a value, so a
+// name after "project " that is one of them is not a call argument.
+var operatorWords = map[string]bool{"in": true, "is": true, "as": true, "to": true, "and": true, "or": true, "instanceof": true, "until": true}
+
+// outsideStrings returns the first submatch of each match of pattern that
+// starts outside a string literal, so "a project to test" in a description is
+// not read as a call.
+func outsideStrings(text string, pattern *regexp.Regexp) []string {
+	literals := stringLiteral.FindAllStringIndex(text, -1)
+	var arguments []string
+	for _, match := range pattern.FindAllStringSubmatchIndex(text, -1) {
+		inside := slices.ContainsFunc(literals, func(literal []int) bool {
+			return literal[0] <= match[0] && match[0] < literal[1]
+		})
+		argument := text[match[2]:match[3]]
+		// project == other, project in list and project as Foo compare or
+		// cast a project; they are not calls.
+		first, _, _ := strings.Cut(argument, " ")
+		if !inside && !operatorWords[first] {
+			arguments = append(arguments, argument)
+		}
+	}
+	return arguments
 }
 
 // callArguments splits the arguments of a call whose text follows its

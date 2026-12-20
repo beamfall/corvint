@@ -423,3 +423,44 @@ func TestGMSV0004ComputedRootBuildPath(t *testing.T) {
 		t.Fatalf("a log message made the selection Full: %+v", got)
 	}
 }
+
+// GMS-V0-004, GMS-V0-007, GMS-V0-008: Groovy calls without parentheses are
+// read like their parenthesized forms, and a script applied from the root
+// build file is refused.
+func TestGMSV0004GroovyCallsWithoutParentheses(t *testing.T) {
+	files := fixture()
+	files["feature-x/build.gradle"] = &fstest.MapFile{Data: []byte("def core = project ':core'\ndef fixtures = rootProject.file 'shared/fixtures'\ndescription = 'a project for tests'\ndependencies { implementation core }\n")}
+	delete(files, "feature-x/build.gradle.kts")
+	got := Select(files, config(), []string{"core/src/main/kotlin/Core.kt"}, nil)
+	if got.Full || !slices.Contains(got.Tasks, ":feature-x:testDebugUnitTest") {
+		t.Fatalf("project ':core' did not make :feature-x a dependent: %+v", got)
+	}
+	got = Select(files, config(), []string{"shared/fixtures/a.json"}, nil)
+	if got.Full || !slices.Contains(got.Tasks, ":feature-x:testDebugUnitTest") {
+		t.Fatalf("rootProject.file 'shared/fixtures' did not record a reader: %+v", got)
+	}
+	for name, build := range map[string]string{
+		"computed project":   "def core = project coreName\n",
+		"computed root file": "def fixtures = rootProject.file fixturesDir\n",
+	} {
+		files := fixture()
+		files["feature-x/build.gradle.kts"] = &fstest.MapFile{Data: []byte(build)}
+		if got := Select(files, config(), []string{"core/src/main/kotlin/Core.kt"}, nil); !got.Full {
+			t.Errorf("%s: a computed Groovy argument was modelled: %+v", name, got)
+		}
+	}
+	files = fixture()
+	files["build.gradle.kts"] = &fstest.MapFile{Data: []byte(`apply(from = "gradle/deps.gradle.kts")`)}
+	if got := Select(files, config(), []string{"core/src/main/kotlin/Core.kt"}, nil); !got.Full {
+		t.Fatalf("a script applied from the root build was not refused: %+v", got)
+	}
+}
+
+// GMS-V0-004: comparing or casting a project is not a call.
+func TestGMSV0004ProjectComparisonIsNotACall(t *testing.T) {
+	files := fixture()
+	files["feature-x/build.gradle.kts"] = &fstest.MapFile{Data: []byte("tasks.configureEach {\n if (it.project == project && it.name in names) { }\n if (project in others || project as Any != null || project is Project) { }\n}\n")}
+	if got := Select(files, config(), []string{"feature-x/src/main/kotlin/X.kt"}, nil); got.Full {
+		t.Fatalf("a project comparison was read as a call: %+v", got)
+	}
+}
