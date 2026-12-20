@@ -1,0 +1,496 @@
+// SPDX-License-Identifier: Apache-2.0
+
+// Package gradlemodules selects the Gradle test tasks a change can affect
+// at module granularity (GMS-V0-001 to GMS-V0-012). It reads the
+// settings includes and each included module's build file as text, never
+// runs Gradle, and fails closed: anything it cannot model keeps the
+// project's whole declared suite.
+package gradlemodules
+
+import (
+	"errors"
+	"fmt"
+	"io"
+	"io/fs"
+	"maps"
+	"path"
+	"regexp"
+	"slices"
+	"sort"
+	"strings"
+)
+
+// MaxFileBytes bounds one settings or build file; a larger one is not
+// modelled and the selection is Full (GMS-V0-003).
+const MaxFileBytes = 1 << 20
+
+// Config is the project's `gradle` member of .corvint/test-commands.json
+// (GMS-V0-002).
+type Config struct {
+	// Argv is the Gradle launcher and its options; the selected tasks are
+	// appended to it.
+	Argv []string `json:"argv"`
+	// Task is the test task each selected module runs unless Modules names
+	// it, such as testDebugUnitTest.
+	Task string `json:"task"`
+	// Languages names each declared language whose whole suite this
+	// selection replaces when it narrows.
+	Languages []string `json:"languages"`
+	// Modules overrides Task per Gradle project path; an empty list
+	// declares a module that has no test task to run.
+	Modules map[string][]string `json:"modules,omitempty"`
+	// Always lists tasks every narrowed selection runs.
+	Always []string `json:"always,omitempty"`
+	// Ignore lists path globs no Gradle test task can read: `dir/**`, a
+	// `**/*.ext` suffix, or an exact path.
+	Ignore []string `json:"ignore,omitempty"`
+	// Reads declares, per Gradle project path, the repository paths (a
+	// directory or a file) its tests read at run time outside its own
+	// directory; a change there selects the module (GMS-V0-008).
+	Reads map[string][]string `json:"reads,omitempty"`
+}
+
+// Validate refuses a declaration the selector cannot apply exactly.
+func (c Config) Validate() error {
+	if len(c.Argv) == 0 || c.Argv[0] == "" {
+		return errors.New("gradle.argv is empty")
+	}
+	if !taskName(c.Task) {
+		return fmt.Errorf("gradle.task %q is not a task name", c.Task)
+	}
+	if len(c.Languages) == 0 {
+		return errors.New("gradle.languages is empty")
+	}
+	for _, language := range c.Languages {
+		if language == "" || language == "go" {
+			return fmt.Errorf("gradle.languages has an invalid language %q", language)
+		}
+	}
+	for module, tasks := range c.Modules {
+		if !projectPath(module) {
+			return fmt.Errorf("gradle.modules has an invalid project path %q", module)
+		}
+		for _, task := range tasks {
+			if !taskName(task) {
+				return fmt.Errorf("gradle.modules[%q] has an invalid task %q", module, task)
+			}
+		}
+	}
+	for _, task := range c.Always {
+		if !taskName(task) && !qualifiedTask(task) {
+			return fmt.Errorf("gradle.always has an invalid task %q", task)
+		}
+	}
+	for module, paths := range c.Reads {
+		if !projectPath(module) {
+			return fmt.Errorf("gradle.reads has an invalid project path %q", module)
+		}
+		for _, read := range paths {
+			if clean, ok := relativeDir(".", read); !ok || clean != strings.TrimSuffix(read, "/") {
+				return fmt.Errorf("gradle.reads[%q] has an invalid path %q", module, read)
+			}
+		}
+	}
+	for _, glob := range c.Ignore {
+		if glob == "" || strings.HasPrefix(glob, "/") || strings.Contains(glob, "..") {
+			return fmt.Errorf("gradle.ignore has an invalid glob %q", glob)
+		}
+	}
+	return nil
+}
+
+// Selection is the module decision for one change set. Full means the whole
+// declared suite runs, for Reason. Otherwise Tasks (possibly empty) are the
+// exact tasks to run and Modules the selected Gradle project paths, each
+// with the changed path or dependency that selected it in Why.
+type Selection struct {
+	Full    bool
+	Reason  string
+	Modules []string
+	Tasks   []string
+	Why     map[string]string
+}
+
+func full(format string, args ...any) Selection {
+	return Selection{Full: true, Reason: fmt.Sprintf(format, args...)}
+}
+
+// rootConfig are the root-level files that configure every module
+// (GMS-V0-005).
+var rootConfig = map[string]bool{
+	"settings.gradle": true, "settings.gradle.kts": true, "build.gradle": true, "build.gradle.kts": true,
+	"gradle.properties": true, "gradlew": true, "gradlew.bat": true, "local.properties": true,
+}
+
+// configDirs are root-level directories whose every file configures the
+// build (GMS-V0-005).
+var configDirs = []string{"gradle/", "build-logic/", "buildSrc/"}
+
+// Select decides the Gradle tasks for changed repository-relative paths
+// read against fsys, the planned tree (GMS-V0-004 to GMS-V0-010). observed
+// are test files another selector already chose for the change; each one's
+// module runs too, so the module selection never drops them (GMS-V0-013).
+func Select(fsys fs.FS, config Config, changed, observed []string) Selection {
+	if err := config.Validate(); err != nil {
+		return full("%s", err)
+	}
+	if len(changed) == 0 && len(observed) == 0 {
+		return Selection{Modules: []string{}, Tasks: []string{}, Why: map[string]string{}}
+	}
+	for _, name := range changed {
+		if rootConfig[name] {
+			return full("%s configures every Gradle module", name)
+		}
+		for _, dir := range configDirs {
+			if strings.HasPrefix(name, dir) {
+				return full("%s configures every Gradle module", name)
+			}
+		}
+	}
+	project, err := readProject(fsys)
+	if err != nil {
+		return full("%s", err)
+	}
+	for module := range config.Modules {
+		if _, ok := project.dirs[module]; !ok {
+			return full("gradle.modules names %s, which the settings do not include", module)
+		}
+	}
+	for _, module := range slices.Sorted(maps.Keys(config.Reads)) {
+		if _, ok := project.dirs[module]; !ok {
+			return full("gradle.reads names %s, which the settings do not include", module)
+		}
+		for _, read := range config.Reads[module] {
+			project.addShared(strings.TrimSuffix(read, "/"), module)
+		}
+	}
+	why := map[string]string{}
+	for _, name := range changed {
+		if ignored(config.Ignore, name) {
+			continue
+		}
+		for _, prefix := range project.fullPrefixes {
+			if within(name, prefix) {
+				return full("%s is read by the Gradle settings", name)
+			}
+		}
+		owners := project.owners(name)
+		if len(owners) == 0 {
+			return full("%s is owned by no Gradle module", name)
+		}
+		for _, owner := range owners {
+			if _, seen := why[owner]; !seen {
+				why[owner] = name + " changed"
+			}
+		}
+	}
+	for _, name := range observed {
+		owners := project.owners(name)
+		if len(owners) == 0 {
+			return full("selected test %s is owned by no Gradle module", name)
+		}
+		for _, owner := range owners {
+			if _, seen := why[owner]; !seen {
+				why[owner] = "selected test " + name
+			}
+		}
+	}
+	// Every module that depends on a selected module, directly or
+	// transitively, can observe the change (GMS-V0-007).
+	queue := slices.Sorted(maps.Keys(why))
+	for len(queue) > 0 {
+		module := queue[0]
+		queue = queue[1:]
+		for _, dependent := range project.dependents[module] {
+			if _, seen := why[dependent]; !seen {
+				why[dependent] = "depends on " + module
+				queue = append(queue, dependent)
+			}
+		}
+	}
+	modules := slices.Sorted(maps.Keys(why))
+	tasks := []string{}
+	for _, module := range modules {
+		moduleTasks, declared := config.Modules[module]
+		if !declared {
+			moduleTasks = []string{config.Task}
+		}
+		for _, task := range moduleTasks {
+			tasks = append(tasks, module+":"+task)
+		}
+	}
+	if len(modules) != 0 {
+		for _, task := range config.Always {
+			if !slices.Contains(tasks, task) {
+				tasks = append(tasks, task)
+			}
+		}
+	}
+	return Selection{Modules: modules, Tasks: tasks, Why: why}
+}
+
+// project is the modelled settings: each included project path's directory,
+// the directories other modules' build files read, the reverse dependency
+// edges and the paths the settings themselves read.
+type project struct {
+	dirs         map[string]string
+	shared       map[string][]string // directory prefix -> modules that read it
+	dependents   map[string][]string
+	fullPrefixes []string
+}
+
+func (p project) owners(name string) []string {
+	best, owner := -1, ""
+	for module, dir := range p.dirs {
+		if within(name, dir) && len(dir) > best {
+			best, owner = len(dir), module
+		}
+	}
+	owners := []string{}
+	if owner != "" {
+		owners = append(owners, owner)
+	}
+	for prefix, modules := range p.shared {
+		if within(name, prefix) {
+			for _, module := range modules {
+				if !slices.Contains(owners, module) {
+					owners = append(owners, module)
+				}
+			}
+		}
+	}
+	sort.Strings(owners)
+	return owners
+}
+
+var (
+	lineComment    = regexp.MustCompile(`(?m)//.*$`)
+	blockComment   = regexp.MustCompile(`(?s)/\*.*?\*/`)
+	includeCall    = regexp.MustCompile(`(?m)^\s*include\b\s*\(?([^)\n]*)\)?`)
+	quoted         = regexp.MustCompile(`^\s*["'](:[^"']*)["']\s*$`)
+	projectDir     = regexp.MustCompile(`(?i)projectDir|buildFileName`)
+	settingsHook   = regexp.MustCompile(`\b(?:beforeProject|afterProject|allprojects|subprojects|projectsLoaded|projectsEvaluated)\b`)
+	settingsPath   = regexp.MustCompile(`\b(?:uri|file|includeBuild)\s*\(\s*["']([^"'$]+)["']`)
+	projectCall    = regexp.MustCompile(`\bproject\s*\(\s*(?:path\s*=\s*)?(["']?)([^"')\s,]*)`)
+	accessor       = regexp.MustCompile(`\bprojects((?:\.[A-Za-z_][A-Za-z0-9_]*)+)`)
+	rootFile       = regexp.MustCompile(`\b(?:rootProject\.file|rootDir\.resolve|rootProject\.layout\.projectDirectory\.(?:dir|file))\s*\(\s*["']([^"']+)["']`)
+	relativeFile   = regexp.MustCompile(`\b(?:file|files|srcDir|srcDirs)\s*\(\s*["'](\.\./[^"']+)["']`)
+	dynamicProject = regexp.MustCompile(`\b(?:subprojects|allprojects)\s*\{`)
+)
+
+func stripComments(text string) string {
+	return lineComment.ReplaceAllString(blockComment.ReplaceAllString(text, ""), "")
+}
+
+func readProject(fsys fs.FS) (project, error) {
+	settingsName, settings, err := readFirst(fsys, "settings.gradle.kts", "settings.gradle")
+	if err != nil {
+		return project{}, err
+	}
+	if settingsName == "" {
+		return project{}, errors.New("the repository has no settings.gradle(.kts)")
+	}
+	text := stripComments(settings)
+	if projectDir.MatchString(text) {
+		return project{}, fmt.Errorf("%s remaps a project directory or build file", settingsName)
+	}
+	if settingsHook.MatchString(text) {
+		return project{}, fmt.Errorf("%s configures projects from the settings", settingsName)
+	}
+	p := project{dirs: map[string]string{}, shared: map[string][]string{}, dependents: map[string][]string{}}
+	for _, match := range includeCall.FindAllStringSubmatch(text, -1) {
+		for _, argument := range strings.Split(match[1], ",") {
+			literal := quoted.FindStringSubmatch(argument)
+			if literal == nil || !projectPath(literal[1]) {
+				return project{}, fmt.Errorf("%s includes %q, which is not a literal project path", settingsName, strings.TrimSpace(argument))
+			}
+			p.dirs[literal[1]] = strings.ReplaceAll(strings.TrimPrefix(literal[1], ":"), ":", "/")
+		}
+	}
+	if len(p.dirs) == 0 {
+		return project{}, fmt.Errorf("%s includes no project", settingsName)
+	}
+	for _, match := range settingsPath.FindAllStringSubmatch(text, -1) {
+		if clean, ok := relativeDir(".", match[1]); ok {
+			p.fullPrefixes = append(p.fullPrefixes, clean)
+		}
+	}
+	accessors := map[string]string{}
+	for module := range p.dirs {
+		accessors[accessorName(module)] = module
+	}
+	// The root build file may wire projects together from outside them
+	// (GMS-V0-004): a project reference there is not modelled.
+	rootName, rootBody, err := readFirst(fsys, "build.gradle.kts", "build.gradle")
+	if err != nil {
+		return project{}, err
+	}
+	if root := stripComments(rootBody); projectCall.MatchString(root) || accessor.MatchString(root) {
+		return project{}, fmt.Errorf("%s references a project, which is not modelled", rootName)
+	}
+	for _, module := range slices.Sorted(maps.Keys(p.dirs)) {
+		dir := p.dirs[module]
+		name, body, err := readFirst(fsys, dir+"/build.gradle.kts", dir+"/build.gradle")
+		if err != nil {
+			return project{}, err
+		}
+		if name == "" {
+			// A module with no build file of its own is configured from
+			// elsewhere, unless its directory does not exist either.
+			if _, statErr := fs.Stat(fsys, dir); statErr == nil {
+				return project{}, fmt.Errorf("%s has no build.gradle(.kts)", module)
+			}
+			continue
+		}
+		build := stripComments(body)
+		if dynamicProject.MatchString(build) {
+			return project{}, fmt.Errorf("%s configures other projects", name)
+		}
+		for _, match := range projectCall.FindAllStringSubmatch(build, -1) {
+			target := match[2]
+			if match[1] == "" || !projectPath(target) {
+				return project{}, fmt.Errorf("%s references a project that is not a literal path", name)
+			}
+			if _, ok := p.dirs[target]; !ok {
+				return project{}, fmt.Errorf("%s depends on %s, which the settings do not include", name, target)
+			}
+			p.addDependent(target, module)
+		}
+		for _, match := range accessor.FindAllStringSubmatch(build, -1) {
+			target, ok := accessors[strings.TrimPrefix(match[1], ".")]
+			if !ok {
+				return project{}, fmt.Errorf("%s uses project accessor projects%s, which names no included project", name, match[1])
+			}
+			p.addDependent(target, module)
+		}
+		for _, match := range rootFile.FindAllStringSubmatch(build, -1) {
+			if strings.Contains(match[1], "$") {
+				return project{}, fmt.Errorf("%s reads a computed root path", name)
+			}
+			if clean, ok := relativeDir(".", match[1]); ok && !within(clean, dir) {
+				p.addShared(clean, module)
+			}
+		}
+		for _, match := range relativeFile.FindAllStringSubmatch(build, -1) {
+			if strings.Contains(match[1], "$") {
+				return project{}, fmt.Errorf("%s reads a computed relative path", name)
+			}
+			if clean, ok := relativeDir(dir, match[1]); ok && !within(clean, dir) {
+				p.addShared(clean, module)
+			} else if !ok {
+				return project{}, fmt.Errorf("%s reads %s, outside the repository", name, match[1])
+			}
+		}
+	}
+	return p, nil
+}
+
+func (p *project) addDependent(target, module string) {
+	if target != module && !slices.Contains(p.dependents[target], module) {
+		p.dependents[target] = append(p.dependents[target], module)
+	}
+}
+
+func (p *project) addShared(prefix, module string) {
+	if !slices.Contains(p.shared[prefix], module) {
+		p.shared[prefix] = append(p.shared[prefix], module)
+	}
+}
+
+// readFirst reads the first of names that exists, bounded; an absent file
+// is "", "", nil and any other failure is an error.
+func readFirst(fsys fs.FS, names ...string) (string, string, error) {
+	for _, name := range names {
+		// Stat before Open, so a FIFO never blocks the open.
+		if info, err := fs.Stat(fsys, name); errors.Is(err, fs.ErrNotExist) {
+			continue
+		} else if err == nil && !info.Mode().IsRegular() {
+			return "", "", fmt.Errorf("%s is not a regular file", name)
+		}
+		file, err := fsys.Open(name)
+		if err != nil {
+			return "", "", fmt.Errorf("%s is unreadable: %w", name, err)
+		}
+		info, statErr := file.Stat()
+		var raw []byte
+		if statErr == nil && info.Mode().IsRegular() {
+			raw, err = io.ReadAll(io.LimitReader(file, MaxFileBytes+1))
+		}
+		_ = file.Close()
+		switch {
+		case statErr != nil || !info.Mode().IsRegular():
+			return "", "", fmt.Errorf("%s is not a regular file", name)
+		case err != nil:
+			return "", "", fmt.Errorf("%s is unreadable: %w", name, err)
+		case len(raw) > MaxFileBytes:
+			return "", "", fmt.Errorf("%s exceeds %d bytes", name, MaxFileBytes)
+		}
+		return name, string(raw), nil
+	}
+	return "", "", nil
+}
+
+// relativeDir resolves a literal path written in a build file under dir to
+// a clean repository-relative path; false when it leaves the repository.
+func relativeDir(dir, literal string) (string, bool) {
+	if strings.HasPrefix(literal, "/") {
+		return "", false
+	}
+	clean := path.Clean(path.Join(dir, literal))
+	if clean == "." || clean == ".." || strings.HasPrefix(clean, "../") {
+		return "", false
+	}
+	return clean, true
+}
+
+func within(name, dir string) bool {
+	return name == dir || strings.HasPrefix(name, dir+"/")
+}
+
+func ignored(globs []string, name string) bool {
+	for _, glob := range globs {
+		switch {
+		case strings.HasSuffix(glob, "/**") && within(name, strings.TrimSuffix(glob, "/**")):
+			return true
+		case strings.HasPrefix(glob, "**/"):
+			if ok, _ := path.Match(strings.TrimPrefix(glob, "**/"), path.Base(name)); ok {
+				return true
+			}
+		default:
+			if ok, _ := path.Match(glob, name); ok {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// accessorName is the type-safe project accessor Gradle generates for a
+// project path: ":decoder-ffmpeg" is decoderFfmpeg, ":a:b" is a.b.
+func accessorName(module string) string {
+	segments := strings.Split(strings.TrimPrefix(module, ":"), ":")
+	for i, segment := range segments {
+		parts := strings.FieldsFunc(segment, func(r rune) bool { return r == '-' || r == '_' || r == '.' })
+		for j := 1; j < len(parts); j++ {
+			parts[j] = strings.ToUpper(parts[j][:1]) + parts[j][1:]
+		}
+		segments[i] = strings.Join(parts, "")
+	}
+	return strings.Join(segments, ".")
+}
+
+var (
+	projectPathPattern = regexp.MustCompile(`^(:[A-Za-z0-9_][A-Za-z0-9_.-]*)+$`)
+	taskPattern        = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9_]*$`)
+)
+
+func projectPath(value string) bool { return projectPathPattern.MatchString(value) }
+
+func taskName(value string) bool { return taskPattern.MatchString(value) }
+
+// qualifiedTask is a task addressed by its project path, such as
+// ":app:lintDebug".
+func qualifiedTask(value string) bool {
+	index := strings.LastIndex(value, ":")
+	return index > 0 && projectPath(value[:index]) && taskName(value[index+1:])
+}

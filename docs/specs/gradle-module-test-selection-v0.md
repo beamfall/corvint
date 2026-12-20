@@ -1,0 +1,155 @@
+# Gradle module test selection V0
+
+Owner: Russell Lewis
+Date: 2026-12-20
+Intent status: proposed
+Delivery status: experimental
+Health: KEEP
+Authoritative inputs: V1-5791 (child of V1-5788, Corvint test ownership for every repository type),
+[`session-test-runner-v0.md`](session-test-runner-v0.md),
+[`../SPEC-DRIVEN-DEVELOPMENT.md`](../SPEC-DRIVEN-DEVELOPMENT.md)
+
+## Agent digest
+- Claim: A declared `gradle` member runs only changed Gradle modules' and their dependents' unit-test tasks, else the full command.
+- Status: proposed/experimental
+- Exists: `internal/gradlemodules` static selector. The `gradle` member of `.corvint/test-commands.json` is read by `internal/sessiontest`, `corvint test` places `declared:gradle:<task>` units, and focused tests cover both.
+- Blocked on: owner acceptance, and runtime cross-module reads the build files do not name.
+- Read next: Requirements; Detection and known unknowns; Traceability.
+
+## User and measurable job
+
+An Android repository's gate runs every module's unit tests for a one-file change (about 15 minutes
+on the Beamfall Android gate). The project gets its own gate wiring, which it owns.
+Corvint names the Gradle tasks a change can reach, from settings includes and project dependencies:
+`:app-tv:testDebugUnitTest` for a change under `app-tv/`, and the dependents too for a change to
+a library module. Corvint never executes Gradle to decide.
+
+## Verified current state
+
+Before this slice, Kotlin and Java changes in a Gradle repository selected the language's declared
+full command. The command was `make gate` in an Android repository, or nothing when none was
+declared (INCOMPLETE).
+
+## Requirements
+
+All requirements are experimental under the owner's standing lane auto-accept (2026-10-11); V1-5791.
+
+- `GMS-V0-001`: The selector MUST be a static reader. It MUST NOT run Gradle, resolve dependencies or
+  read outside the planned tree, and its result MUST be deterministic for fixed tree content.
+- `GMS-V0-002`: `.corvint/test-commands.json` MAY declare a `gradle` member with these fields:
+  - `argv`: the launcher; plain words.
+  - `task`: the per-module task name.
+  - `languages`: the languages it replaces; never `go`.
+  - optional `modules`: per-module task overrides, where an empty list means no tests.
+  - optional `always`: tasks that run whenever a module is selected.
+  - optional `ignore`: relative globs for paths no module or test reads.
+  - optional `reads`: per-module relative paths its tests read at run time outside its directory.
+
+  Unknown members, an invalid module path or task, or an escaping glob or `reads` path MUST make the declaration
+  Invalid. So MUST a language the `languages` member does not declare with a full command. An
+  invalid configuration given to the selector MUST select Full.
+- `GMS-V0-003`: Each settings or build file MUST be read with a bound (1 MiB). A larger file is
+  not modelled and the selection MUST be Full.
+- `GMS-V0-004`: The module set MUST come from `include` statements in `settings.gradle(.kts)` with
+  literal project paths. Each of these MUST select Full, naming the cause:
+  - a missing settings file
+  - a computed include
+  - a `projectDir` or `buildFileName` override, matched case-insensitively
+  - a settings hook that configures projects (`beforeProject`, `afterProject`, `allprojects`,
+    `subprojects`, `projectsLoaded`, `projectsEvaluated`)
+  - a `project(...)` reference or `projects.` accessor in the root build file
+  - an included module whose directory exists but has no build file
+  - a computed or unknown `project(...)` reference
+  - an unknown `projects.` accessor
+  - a `subprojects {}` or `allprojects {}` block in a module build file
+  - a computed or escaping `rootProject.file` path
+  - a change under a path that settings names (`includeBuild`, `uri`, `file`)
+  - a configured `modules` or `reads` module that settings does not include
+- `GMS-V0-005`: A change to any of the following MUST select Full:
+  - root `settings.gradle(.kts)` or `build.gradle(.kts)`
+  - `gradle.properties` or `local.properties`
+  - the wrapper scripts
+  - anything under `gradle/` (the version catalog and wrapper), `build-logic/` or `buildSrc/`
+- `GMS-V0-006`: A path MUST belong to the module whose directory (its path with `:` as `/`) is the
+  longest prefix of it. A change owned by a module that nothing depends on MUST select only that
+  module.
+- `GMS-V0-007`: The selection MUST also contain every module that depends on a selected module,
+  directly or transitively. Dependencies are read from literal `project(":x")` references and
+  type-safe `projects.x` accessors. Each module MUST record why it was selected: the changed path,
+  or the dependency.
+- `GMS-V0-008`: A module that reads a directory outside its own through a literal
+  `rootProject.file(...)`, `rootDir.resolve(...)` or relative `file("../…")` path MUST own changes
+  under that directory, beside the directory's own module. So MUST a module for each path its
+  `reads` entry declares.
+- `GMS-V0-009`: A changed path that no module owns, and that no ignore glob matches, MUST select
+  Full.
+- `GMS-V0-010`: A selected module's tasks MUST be its `modules` override, or else `<module>:<task>`.
+  An empty override runs nothing for the module. `always` tasks MUST run whenever at least one
+  module is selected, and MUST NOT run when none is.
+- `GMS-V0-011`: When a narrowed `corvint test` plan selects a `gradle` language and the selection
+  is not Full, the plan MUST NOT place that language's full command. It MUST place one
+  `declared:gradle:<task>` unit per selected task, with the selection's reason. Every such unit
+  MUST run in one invocation: `argv` followed by the tasks in manifest order. Languages the member
+  does not name keep their own commands.
+- `GMS-V0-012`: Each of these MUST keep the declared full commands of the Gradle languages:
+  - a Full selection
+  - a FULL plan
+  - the ci runner profile
+  - a declaration without a `gradle` member
+  - a task list whose single invocation would exceed the argument limit (`contract.ArgvFits`)
+- `GMS-V0-013`: Each test file the plan's language selectors chose for a Gradle language MUST
+  select its owning module, so the module selection never drops it. A chosen test file that no
+  module owns MUST select Full.
+
+## Detection and known unknowns
+
+These are not modelled. Each one either selects Full or stays a named unknown:
+
+- **Runtime reads of another module's files.** Examples are test resources loaded by path, or
+  Robolectric assets resolved from another module. These are unknown unless a build file names
+  the directory or the module declares it in `reads`, which GMS-V0-008 covers.
+- **Composite builds** (`includeBuild`). Changes inside the included build's directory select Full.
+  The included build's own changes reach this repository only through its published or
+  substituted artifact. They are outside this graph, as cross-repository packages are for Swift
+  (SATS-V0-761).
+- **Plugins applied from build logic.** These can add dependencies that no module build file
+  names. Build logic changes select Full (GMS-V0-005), but an unchanged convention plugin's edges
+  are not read. A repository whose convention plugins add `project(...)` dependencies has to name
+  them in each module.
+- **Static checks are not unit tests.** Lint, coverage floors, release smoke tests and device
+  suites stay in the repository's full gate. A narrowed PASS is not a merge signal.
+
+## Trust boundary, limits, and failure behavior
+
+The selector reads only the planned tree through `fs.FS`, so it cannot read outside the checkout.
+Non-regular files are refused, and each file is read with the GMS-V0-003 bound. Each failure mode
+in GMS-V0-004, GMS-V0-005 and GMS-V0-009 falls back to the declared full command (`make gate` in
+Beamfall Android), never to a smaller set.
+
+## Acceptance, rollout, and rollback
+
+- Acceptance: the fixture tests in Traceability, and a recorded before/after wall time on a
+  one-module Beamfall Android change, run through that repository's `make gate-affected`.
+- Rollout: a repository opts in by adding the `gradle` member.
+- Rollback: delete the `gradle` member from the repository's `.corvint/test-commands.json`. The
+  Gradle languages then run their full commands again. In Corvint, removing `placeGradle`, the
+  `declared:gradle:` invocation case and `internal/gradlemodules` restores the previous
+  behaviour.
+
+## Traceability
+
+| Requirement | Implementation | Evidence |
+|---|---|---|
+| `GMS-V0-001` | `Select` over `fs.FS` in `internal/gradlemodules/gradlemodules.go` | `TestGMSV0006LeafChangeSelectsOnlyItself`, `TestGMSV0007CoreChangeSelectsDependents` (both read an in-memory `fstest.MapFS`) |
+| `GMS-V0-002` | `Config.Validate`; `gradleDeclaration` in `internal/sessiontest/declared.go` | `TestGMSV0002InvalidConfigIsFull`, `TestGMSV0002GradleDeclaration` |
+| `GMS-V0-003` | `MaxFileBytes`, `readFirst` | `TestGMSV0004UnmodelledSettingsFailClosed` (oversized case) |
+| `GMS-V0-004` | `readProject` | `TestGMSV0004UnmodelledSettingsFailClosed` |
+| `GMS-V0-005` | `rootConfig`, `configDirs` | `TestGMSV0005BuildConfigurationIsFull` |
+| `GMS-V0-006` | `Select` ownership | `TestGMSV0006LeafChangeSelectsOnlyItself` |
+| `GMS-V0-007` | `Select` reverse-dependency walk | `TestGMSV0007CoreChangeSelectsDependents` |
+| `GMS-V0-008` | shared directories in `readProject`; `Config.Reads` | `TestGMSV0008SharedSourceDirectory`, `TestGMSV0008DeclaredReads` |
+| `GMS-V0-009` | `Select` unowned paths | `TestGMSV0009UnownedPathsFailClosed` |
+| `GMS-V0-010` | task assembly in `Select` | `TestGMSV0010TestlessModulesAndAlways` |
+| `GMS-V0-011` | `placeGradle` in `internal/sessiontest/plan.go`; the `declared:gradle:` case in `Invocations`; `testFillPlan` in `cmd/corvint/test.go` | `TestGMSV0011NarrowedPlanRunsModuleTasks`, `TestGMSV0011EmptySelectionAndOtherLanguages` |
+| `GMS-V0-012` | `placeGradle` guards | `TestGMSV0012FullKeepsDeclaredSuite` |
+| `GMS-V0-013` | `observed` in `Select`; `gradleObserved` in `cmd/corvint/test.go` | `TestGMSV0013ObservedTestsKeepTheirModule` |

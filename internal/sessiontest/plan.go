@@ -15,6 +15,7 @@ import (
 
 	"github.com/Beamfall/corvint/.github/cishards"
 	"github.com/Beamfall/corvint/internal/gateselect"
+	"github.com/Beamfall/corvint/internal/gradlemodules"
 	"github.com/Beamfall/corvint/internal/linecov"
 	"github.com/Beamfall/corvint/internal/testid"
 	"github.com/Beamfall/corvint/internal/testrunner/contract"
@@ -97,6 +98,10 @@ type Input struct {
 	// plan.dirty path; FULL covers it even when no unit names it.
 	DirtyLanguages []string
 	GoSelection    string // the AFP-V0-012 verdict line: run/FALLBACK/NOTHING
+	// Gradle is the module selection of Declared.Gradle over the plan's
+	// dirty paths (GMS-V0-011); nil when the declaration has no gradle
+	// member.
+	Gradle *gradlemodules.Selection
 	// GoSlices maps a selected Go import path to its STR-V0-063 slice: the
 	// anchored -run pattern of the tests that can observe the change, or
 	// the reason the package runs whole. A package without an entry runs
@@ -511,6 +516,9 @@ func Build(input Input) (Manifest, error) {
 		// the declared full commands, it does not drop a selected test.
 		manifest.Units = append(manifest.Units, Unit{Adapter: AdapterProvider, Shard: 0, Slice: SliceWhole, Unit: id})
 	}
+	if manifest.Scope != ScopeFull {
+		manifest.placeGradle(input, languages)
+	}
 	for _, language := range sortedKeys(languages) {
 		manifest.declaredLanguage(input, language)
 	}
@@ -739,6 +747,53 @@ func (m *Manifest) declaredLanguage(input Input, language string) {
 	default:
 		m.addDeclared(language)
 	}
+}
+
+// GradleUnitPrefix starts the declared unit of one selected Gradle task:
+// `declared:gradle::app:testDebugUnitTest` (GMS-V0-011).
+const GradleUnitPrefix = "declared:gradle:"
+
+// placeGradle replaces the full commands of the Gradle languages a narrowed
+// plan runs with one unit per selected module task (GMS-V0-011). A Full
+// selection, the ci profile, or a declaration without a gradle member keeps
+// the declared full commands; so does every language the gradle member does
+// not name.
+func (m *Manifest) placeGradle(input Input, languages map[string]bool) {
+	config, selection := input.Declared.Gradle, input.Gradle
+	if config == nil || selection == nil || selection.Full || m.RunnerProfile == ProfileCI {
+		return
+	}
+	// The tasks run as one invocation; one that would not fit the argument
+	// limit keeps the declared full commands.
+	if !contract.ArgvFits(append(append([]string{}, config.Argv...), selection.Tasks...)) {
+		return
+	}
+	covered := false
+	for _, language := range config.Languages {
+		if languages[language] {
+			delete(languages, language)
+			covered = true
+		}
+	}
+	if !covered {
+		return
+	}
+	for _, task := range selection.Tasks {
+		reason := "gradle: always runs"
+		if module, _, ok := cutTask(task); ok && selection.Why[module] != "" {
+			reason = "gradle " + module + ": " + selection.Why[module]
+		}
+		m.Units = append(m.Units, Unit{Adapter: AdapterDeclared, Reason: reason, Shard: 0, Slice: SliceWhole, Unit: GradleUnitPrefix + task})
+	}
+}
+
+// cutTask splits ":app:testDebugUnitTest" into ":app" and the task name.
+func cutTask(task string) (module, name string, ok bool) {
+	index := strings.LastIndex(task, ":")
+	if index <= 0 {
+		return "", "", false
+	}
+	return task[:index], task[index+1:], true
 }
 
 // addDeclared adds the whole-suite unit of one declared command: "go" is the

@@ -17,6 +17,7 @@ import (
 	"encoding/json/jsontext"
 	json "encoding/json/v2"
 
+	"github.com/Beamfall/corvint/internal/gradlemodules"
 	"github.com/Beamfall/corvint/internal/testid"
 	"github.com/Beamfall/corvint/internal/testrunner/contract"
 )
@@ -97,16 +98,19 @@ type ProviderCommand struct {
 // unreadable CommandsPath, which `corvint test` refuses with exit 2; neither
 // is digested.
 type Declared struct {
-	GoEnv      []string          `json:"goEnv"`
-	GoFlags    []string          `json:"goFlags"`
-	GoDefault  bool              `json:"goDefault,omitempty"`
-	Instances  []RunnerCommand   `json:"instances,omitempty"`
-	Languages  []LanguageCommand `json:"languages"`
-	Providers  []ProviderCommand `json:"providers,omitempty"`
-	Runners    []RunnerCommand   `json:"runners,omitempty"`
-	Unreadable string            `json:"unreadable"`
-	Source     string            `json:"-"`
-	Invalid    bool              `json:"-"`
+	GoEnv     []string `json:"goEnv"`
+	GoFlags   []string `json:"goFlags"`
+	GoDefault bool     `json:"goDefault,omitempty"`
+	// Gradle is the optional module-selection declaration (GMS-V0-002):
+	// absent, every Gradle language runs its declared full command.
+	Gradle     *gradlemodules.Config `json:"gradle,omitempty"`
+	Instances  []RunnerCommand       `json:"instances,omitempty"`
+	Languages  []LanguageCommand     `json:"languages"`
+	Providers  []ProviderCommand     `json:"providers,omitempty"`
+	Runners    []RunnerCommand       `json:"runners,omitempty"`
+	Unreadable string                `json:"unreadable"`
+	Source     string                `json:"-"`
+	Invalid    bool                  `json:"-"`
 }
 
 // RunnerCommand is one declared full command (RNC-V1-013): Key is a runner
@@ -205,6 +209,7 @@ func (d Declared) WithGoParallel(n int) Declared {
 type declarationFile struct {
 	Profile   string                    `json:"profile"`
 	Go        *declarationGo            `json:"go"`
+	Gradle    *gradlemodules.Config     `json:"gradle"`
 	Languages map[string]jsontext.Value `json:"languages"`
 	Providers map[string][]string       `json:"providers"`
 	Runners   map[string][]string       `json:"runners"`
@@ -352,6 +357,12 @@ func parseDeclaration(raw []byte, requireGo bool) (Declared, error) {
 		declared.Languages = append(declared.Languages, entry)
 	}
 	sort.Slice(declared.Languages, func(i, j int) bool { return declared.Languages[i].Language < declared.Languages[j].Language })
+	if parsed.Gradle != nil {
+		if err := gradleDeclaration(*parsed.Gradle, declared); err != nil {
+			return Declared{}, err
+		}
+		declared.Gradle = parsed.Gradle
+	}
 	for runner, argv := range parsed.Providers {
 		if err := providerCommand(runner, argv); err != nil {
 			return Declared{}, err
@@ -378,6 +389,24 @@ func parseDeclaration(raw []byte, requireGo bool) (Declared, error) {
 	}
 	sort.Slice(declared.Instances, func(i, j int) bool { return declared.Instances[i].Key < declared.Instances[j].Key })
 	return declared, nil
+}
+
+// gradleDeclaration admits the gradle member (GMS-V0-002): a valid
+// selector configuration of plain words whose every language also declares
+// a full command, which a Full selection runs instead.
+func gradleDeclaration(config gradlemodules.Config, declared Declared) error {
+	if err := config.Validate(); err != nil {
+		return err
+	}
+	if err := words("gradle.argv", config.Argv); err != nil {
+		return err
+	}
+	for _, language := range config.Languages {
+		if entry, ok := declared.Command(language); !ok || len(entry.Argv) == 0 {
+			return fmt.Errorf("gradle.languages names %q, which languages does not declare with a full command", language)
+		}
+	}
+	return nil
 }
 
 // runnerCommand admits one runners or instances entry (RNC-V1-013): a

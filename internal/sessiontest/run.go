@@ -216,6 +216,24 @@ func Invocations(m Manifest, declared Declared, shard int, root, confine string)
 				unit.Reason = contract.ReasonArgvLimit
 			}
 			planned = append(planned, Planned{Adapter: AdapterGo, Argv: argv, Env: goEnv, Units: []Unit{unit}})
+		case unit.Adapter == AdapterDeclared && strings.HasPrefix(unit.Unit, GradleUnitPrefix):
+			// GMS-V0-011: every selected Gradle task runs in one Gradle
+			// invocation; a declaration with no gradle member has no argv,
+			// which Execute refuses.
+			argv := []string{}
+			if declared.Gradle != nil {
+				argv = append(argv, declared.Gradle.Argv...)
+			}
+			if index, seen := shared[GradleUnitPrefix]; seen && len(argv) != 0 {
+				planned[index].Argv = append(planned[index].Argv, strings.TrimPrefix(unit.Unit, GradleUnitPrefix))
+				planned[index].Units = append(planned[index].Units, unit)
+				continue
+			}
+			if len(argv) != 0 {
+				argv = append(argv, strings.TrimPrefix(unit.Unit, GradleUnitPrefix))
+				shared[GradleUnitPrefix] = len(planned)
+			}
+			planned = append(planned, Planned{Adapter: AdapterDeclared, Argv: argv, Env: []string{}, Units: []Unit{unit}})
 		case unit.Adapter == AdapterDeclared && name == "go":
 			argv := append(append([]string{"go", "test"}, goFlags...), "./...")
 			planned = append(planned, Planned{Adapter: AdapterDeclared, Argv: argv, Env: goEnv, Units: []Unit{unit}})

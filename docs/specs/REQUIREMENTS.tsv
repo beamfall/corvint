@@ -5871,6 +5871,19 @@ GSL-V0-004	docs/specs/gosec-lint-gate-v0.md	Every finding MUST be reported in on
 GSL-V0-005	docs/specs/gosec-lint-gate-v0.md	A finding is cleared by fixing it or by a `//nolint:gosec // <reason>` comment t	unrecorded	-
 GSL-V0-006	docs/specs/gosec-lint-gate-v0.md	The gate MUST be read-only and MUST be a member of the `gate` target. Its gate-l	unrecorded	-
 GSL-V0-007	docs/specs/gosec-lint-gate-v0.md	A fixture test MUST run the real `go-lint` recipe with this repository's `.golan	unrecorded	-
+GMS-V0-001	docs/specs/gradle-module-test-selection-v0.md	The selector MUST be a static reader. It MUST NOT run Gradle, resolve dependenci	unrecorded	-
+GMS-V0-002	docs/specs/gradle-module-test-selection-v0.md	`.corvint/test-commands.json` MAY declare a `gradle` member with these fields:	unrecorded	-
+GMS-V0-003	docs/specs/gradle-module-test-selection-v0.md	Each settings or build file MUST be read with a bound (1 MiB). A larger file is	unrecorded	-
+GMS-V0-004	docs/specs/gradle-module-test-selection-v0.md	The module set MUST come from `include` statements in `settings.gradle(.kts)` wi	unrecorded	-
+GMS-V0-005	docs/specs/gradle-module-test-selection-v0.md	A change to any of the following MUST select Full:	unrecorded	-
+GMS-V0-006	docs/specs/gradle-module-test-selection-v0.md	A path MUST belong to the module whose directory (its path with `:` as `/`) is t	unrecorded	-
+GMS-V0-007	docs/specs/gradle-module-test-selection-v0.md	The selection MUST also contain every module that depends on a selected module,	unrecorded	-
+GMS-V0-008	docs/specs/gradle-module-test-selection-v0.md	A module that reads a directory outside its own through a literal	unrecorded	-
+GMS-V0-009	docs/specs/gradle-module-test-selection-v0.md	A changed path that no module owns, and that no ignore glob matches, MUST select	unrecorded	-
+GMS-V0-010	docs/specs/gradle-module-test-selection-v0.md	A selected module's tasks MUST be its `modules` override, or else `<module>:<tas	unrecorded	-
+GMS-V0-011	docs/specs/gradle-module-test-selection-v0.md	When a narrowed `corvint test` plan selects a `gradle` language and the selectio	unrecorded	-
+GMS-V0-012	docs/specs/gradle-module-test-selection-v0.md	Each of these MUST keep the declared full commands of the Gradle languages:	unrecorded	-
+GMS-V0-013	docs/specs/gradle-module-test-selection-v0.md	Each test file the plan's language selectors chose for a Gradle language MUST	unrecorded	-
 GRG-V0-001	docs/specs/greptile-gate-v0.md	`.github/workflows/greptile-gate.yml` SHALL post the `greptile-gate` commit stat	unrecorded	-
 GRG-V0-002	docs/specs/greptile-gate-v0.md	When the newest Greptile summary scores its last reviewed commit R exactly	unrecorded	-
 HAR-V0-001	docs/specs/harness-authority-relation-v0.md	the relation string is exactly `harness-execution-attested-v0`. It is a **new**	unrecorded	-

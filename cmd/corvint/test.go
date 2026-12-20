@@ -23,6 +23,7 @@ import (
 	"github.com/Beamfall/corvint/internal/extevidence"
 	"github.com/Beamfall/corvint/internal/gateselect"
 	"github.com/Beamfall/corvint/internal/gokernel"
+	"github.com/Beamfall/corvint/internal/gradlemodules"
 	"github.com/Beamfall/corvint/internal/langplugin"
 	"github.com/Beamfall/corvint/internal/linecov"
 	"github.com/Beamfall/corvint/internal/liveverify/affected"
@@ -860,7 +861,32 @@ func testFillPlan(ctx context.Context, input *sessiontest.Input, receipt affecte
 			}
 		}
 	}
+	if input.Declared.Gradle != nil {
+		// GMS-V0-011: the module selection reads the planned tree's settings
+		// and build files; it narrows only the Gradle languages' commands.
+		selection := gradlemodules.Select(os.DirFS(root), *input.Declared.Gradle, receipt.Plan.Dirty, gradleObserved(*input, root))
+		input.Gradle = &selection
+	}
 	return nil
+}
+
+// gradleObserved lists the test files the plan selected for the Gradle
+// languages, so the module selection keeps each one's module (GMS-V0-013):
+// a unit's listed tests, or the unit's own path when it names a file.
+func gradleObserved(input sessiontest.Input, root string) []string {
+	observed := []string{}
+	for _, id := range input.Selected {
+		language, rest, ok := strings.Cut(id, ":")
+		if !ok || !slices.Contains(input.Declared.Gradle.Languages, language) {
+			continue
+		}
+		if files, listed := input.SelectedTests[id]; listed {
+			observed = append(observed, files...)
+		} else if info, err := os.Stat(filepath.Join(root, filepath.FromSlash(rest))); err == nil && info.Mode().IsRegular() {
+			observed = append(observed, rest)
+		}
+	}
+	return observed
 }
 
 // testPlanScope fills the inputs the scope decision reads from a plan: the

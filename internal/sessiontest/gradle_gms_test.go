@@ -1,0 +1,155 @@
+// SPDX-License-Identifier: Apache-2.0
+package sessiontest
+
+import (
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/Beamfall/corvint/internal/gradlemodules"
+	"github.com/Beamfall/corvint/internal/testrunner/contract"
+)
+
+const gradleCommandsFixture = `{"profile": "corvint-test-commands/0",
+  "gradle": {"argv": ["./gradlew", "--console=plain"], "task": "testDebugUnitTest", "languages": ["java", "kotlin"], "always": ["spotlessCheck"]},
+  "languages": {"java": ["make", "gate"], "kotlin": ["make", "gate"], "shell": ["make", "scripts"]}}`
+
+// GMS-V0-002: the gradle member is admitted only as a valid selector
+// configuration whose every language declares a full command.
+func TestGMSV0002GradleDeclaration(t *testing.T) {
+	got := ParseCommands([]byte(gradleCommandsFixture))
+	if got.Invalid || got.Gradle == nil || got.Gradle.Task != "testDebugUnitTest" || !slices.Equal(got.Gradle.Languages, []string{"java", "kotlin"}) {
+		t.Fatalf("valid gradle member: %#v", got)
+	}
+	without := ParseCommands([]byte(`{"profile": "corvint-test-commands/0", "languages": {"kotlin": ["make", "gate"]}}`))
+	if without.Gradle != nil || without.Invalid {
+		t.Fatalf("no gradle member: %#v", without)
+	}
+	if a, _ := Digest(got); func() bool { b, _ := Digest(without); return a == b }() {
+		t.Fatal("the gradle member does not change the declared digest")
+	}
+	for name, gradle := range map[string]string{
+		"no argv":            `{"argv": [], "task": "test", "languages": ["kotlin"]}`,
+		"bad task":           `{"argv": ["./gradlew"], "task": ":app:test", "languages": ["kotlin"]}`,
+		"undeclared":         `{"argv": ["./gradlew"], "task": "test", "languages": ["scala"]}`,
+		"no-suite language":  `{"argv": ["./gradlew"], "task": "test", "languages": ["java"]}`,
+		"unknown member":     `{"argv": ["./gradlew"], "task": "test", "languages": ["kotlin"], "modulez": {}}`,
+		"bad module":         `{"argv": ["./gradlew"], "task": "test", "languages": ["kotlin"], "modules": {"app": []}}`,
+		"escaping ignore":    `{"argv": ["./gradlew"], "task": "test", "languages": ["kotlin"], "ignore": ["../x"]}`,
+		"go as a language":   `{"argv": ["./gradlew"], "task": "test", "languages": ["go"]}`,
+		"argv with newlines": `{"argv": ["./gradlew\n"], "task": "test", "languages": ["kotlin"]}`,
+	} {
+		raw := `{"profile": "corvint-test-commands/0", "gradle": ` + gradle + `, "languages": {"kotlin": ["make", "gate"], "java": {"none": "no java"}}}`
+		if got := ParseCommands([]byte(raw)); !got.Invalid || !strings.HasPrefix(got.Unreadable, CommandsPath+": ") {
+			t.Errorf("%s: %#v, want Invalid", name, got)
+		}
+	}
+}
+
+func gradleInput(t *testing.T, selection *gradlemodules.Selection, selected ...string) Input {
+	t.Helper()
+	declared := ParseCommands([]byte(gradleCommandsFixture))
+	if declared.Invalid {
+		t.Fatal(declared.Unreadable)
+	}
+	return Input{Declared: declared, ShardCount: 1, GoSelection: "NOTHING", Selected: selected, Gradle: selection}
+}
+
+func unitNames(m Manifest) []string {
+	names := []string{}
+	for _, unit := range m.Units {
+		names = append(names, unit.Unit)
+	}
+	return names
+}
+
+// GMS-V0-011: a narrowed plan runs the selected module tasks in one Gradle
+// invocation in place of the Gradle languages' full commands; other
+// languages keep theirs.
+func TestGMSV0011NarrowedPlanRunsModuleTasks(t *testing.T) {
+	selection := &gradlemodules.Selection{
+		Modules: []string{":app", ":core"},
+		Tasks:   []string{":app:testDebugUnitTest", ":core:testDebugUnitTest", "spotlessCheck"},
+		Why:     map[string]string{":app": "depends on :core", ":core": "core/src/A.kt changed"},
+	}
+	input := gradleInput(t, selection, "kotlin:core/src/A.kt", "java:core/src/B.java", "shell:script/x.sh")
+	m, err := Build(input)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []string{"declared:gradle::app:testDebugUnitTest", "declared:gradle::core:testDebugUnitTest", "declared:gradle:spotlessCheck", "declared:shell"}
+	if m.Scope != ScopeNarrowed || !slices.Equal(unitNames(m), want) {
+		t.Fatalf("scope %s units %v", m.Scope, unitNames(m))
+	}
+	if m.Units[0].Reason != "gradle :app: depends on :core" || m.Units[2].Reason != "gradle: always runs" {
+		t.Fatalf("reasons %q %q", m.Units[0].Reason, m.Units[2].Reason)
+	}
+	planned := Invocations(m, input.Declared, 0, t.TempDir(), "")
+	if len(planned) != 2 {
+		t.Fatalf("invocations %#v", planned)
+	}
+	gradle := []string{"./gradlew", "--console=plain", ":app:testDebugUnitTest", ":core:testDebugUnitTest", "spotlessCheck"}
+	if !slices.Equal(planned[0].Argv, gradle) || len(planned[0].Units) != 3 || !slices.Equal(planned[1].Argv, []string{"make", "scripts"}) {
+		t.Fatalf("invocations %#v", planned)
+	}
+}
+
+// GMS-V0-011: an empty Gradle selection runs nothing for the Gradle
+// languages, and only a Gradle language's change places module tasks.
+func TestGMSV0011EmptySelectionAndOtherLanguages(t *testing.T) {
+	m, err := Build(gradleInput(t, &gradlemodules.Selection{}, "kotlin:docs/x.kt"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(m.Units) != 0 {
+		t.Fatalf("empty selection ran %v", unitNames(m))
+	}
+	selection := &gradlemodules.Selection{Modules: []string{":app"}, Tasks: []string{":app:testDebugUnitTest"}, Why: map[string]string{":app": "x"}}
+	m, err = Build(gradleInput(t, selection, "shell:script/x.sh"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(unitNames(m), []string{"declared:shell"}) {
+		t.Fatalf("a shell-only plan placed Gradle tasks: %v", unitNames(m))
+	}
+}
+
+// GMS-V0-012: a Full selection, a FULL plan, the ci profile or no
+// selection keeps the Gradle languages' declared full commands.
+func TestGMSV0012FullKeepsDeclaredSuite(t *testing.T) {
+	full := &gradlemodules.Selection{Full: true, Reason: "gradle/libs.versions.toml changes the build configuration"}
+	for name, input := range map[string]Input{
+		"full selection": gradleInput(t, full, "kotlin:a.kt"),
+		"no selection":   gradleInput(t, nil, "kotlin:a.kt"),
+		"argv limit":     gradleInput(t, &gradlemodules.Selection{Modules: []string{":app"}, Tasks: []string{":app:" + strings.Repeat("t", contract.MaxArgBytes+1)}, Why: map[string]string{}}, "kotlin:a.kt"),
+	} {
+		m, err := Build(input)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !slices.Equal(unitNames(m), []string{"declared:kotlin"}) {
+			t.Errorf("%s: units %v", name, unitNames(m))
+		}
+	}
+	narrow := &gradlemodules.Selection{Modules: []string{":app"}, Tasks: []string{":app:testDebugUnitTest"}, Why: map[string]string{":app": "x"}}
+	input := gradleInput(t, narrow, "kotlin:a.kt")
+	input.GoSelection = "FALLBACK forced"
+	m, err := Build(input)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if m.Scope != ScopeFull || !slices.Equal(unitNames(m), []string{"declared:java", "declared:kotlin", "declared:shell"}) {
+		t.Fatalf("FULL plan: scope %s units %v", m.Scope, unitNames(m))
+	}
+	input = gradleInput(t, narrow, "kotlin:a.kt")
+	input.RunnerProfile = ProfileCI
+	m, err = Build(input)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, unit := range unitNames(m) {
+		if strings.HasPrefix(unit, GradleUnitPrefix) {
+			t.Fatalf("ci profile placed %s", unit)
+		}
+	}
+}

@@ -1,0 +1,220 @@
+// SPDX-License-Identifier: Apache-2.0
+
+package gradlemodules
+
+import (
+	"slices"
+	"strings"
+	"testing"
+	"testing/fstest"
+)
+
+func fixture() fstest.MapFS {
+	file := func(text string) *fstest.MapFile { return &fstest.MapFile{Data: []byte(text)} }
+	return fstest.MapFS{
+		"settings.gradle.kts": file(`rootProject.name = "fixture"
+// include(":commented")
+include(":core")
+include(":app", ":feature-x")
+include(":bench")
+`),
+		"build.gradle.kts":               file(`plugins { }`),
+		"gradle/libs.versions.toml":      file(`[versions]`),
+		"core/build.gradle.kts":          file(`plugins { id("com.android.library") }`),
+		"core/src/main/kotlin/Core.kt":   file(`class Core`),
+		"app/build.gradle.kts":           file("dependencies {\n implementation(project(\":core\"))\n}\nkotlin.directories.add(rootProject.file(\"shared/src/main/kotlin\").path)\n"),
+		"feature-x/build.gradle.kts":     file(`dependencies { implementation(libs.x) }`),
+		"bench/build.gradle.kts":         file(`dependencies { implementation(projects.app) }`),
+		"shared/src/main/kotlin/S.kt":    file(`class S`),
+		"docs/README.md":                 file(`docs`),
+		"feature-x/src/main/kotlin/X.kt": file(`class X`),
+	}
+}
+
+func config() Config {
+	return Config{
+		Argv:      []string{"./gradlew", "--console=plain"},
+		Task:      "testDebugUnitTest",
+		Languages: []string{"kotlin", "java"},
+		Modules:   map[string][]string{":bench": {}},
+		Ignore:    []string{"docs/**", "**/*.md"},
+	}
+}
+
+// GMS-V0-006, GMS-V0-007: a :core change runs :core and every module that
+// depends on it, never the unrelated :feature-x.
+func TestGMSV0007CoreChangeSelectsDependents(t *testing.T) {
+	got := Select(fixture(), config(), []string{"core/src/main/kotlin/Core.kt"}, nil)
+	if got.Full {
+		t.Fatalf("Full = true (%s)", got.Reason)
+	}
+	if want := []string{":app", ":bench", ":core"}; !slices.Equal(got.Modules, want) {
+		t.Fatalf("Modules = %v, want %v", got.Modules, want)
+	}
+	if want := []string{":app:testDebugUnitTest", ":core:testDebugUnitTest"}; !slices.Equal(got.Tasks, want) {
+		t.Fatalf("Tasks = %v, want %v", got.Tasks, want)
+	}
+	if got.Why[":app"] != "depends on :core" || got.Why[":bench"] != "depends on :app" {
+		t.Fatalf("Why = %v", got.Why)
+	}
+}
+
+// GMS-V0-006: a leaf change runs only its own module.
+func TestGMSV0006LeafChangeSelectsOnlyItself(t *testing.T) {
+	got := Select(fixture(), config(), []string{"feature-x/src/main/kotlin/X.kt"}, nil)
+	if got.Full || !slices.Equal(got.Tasks, []string{":feature-x:testDebugUnitTest"}) {
+		t.Fatalf("got %+v", got)
+	}
+}
+
+// GMS-V0-005: root configuration, version catalogs and build logic run
+// everything.
+func TestGMSV0005BuildConfigurationIsFull(t *testing.T) {
+	for _, name := range []string{
+		"gradle/libs.versions.toml", "settings.gradle.kts", "build.gradle.kts", "gradle.properties",
+		"build-logic/src/main/kotlin/Conv.kt", "buildSrc/build.gradle.kts", "gradle/wrapper/gradle-wrapper.properties",
+	} {
+		if got := Select(fixture(), config(), []string{"core/src/main/kotlin/Core.kt", name}, nil); !got.Full {
+			t.Errorf("%s: Full = false, want true", name)
+		}
+	}
+}
+
+// GMS-V0-008: a directory a module's build file reads through
+// rootProject.file belongs to that module.
+func TestGMSV0008SharedSourceDirectory(t *testing.T) {
+	got := Select(fixture(), config(), []string{"shared/src/main/kotlin/S.kt"}, nil)
+	if got.Full || !slices.Equal(got.Modules, []string{":app", ":bench"}) {
+		t.Fatalf("got %+v", got)
+	}
+}
+
+// GMS-V0-009: an ignored path selects nothing; any other unowned path is
+// Full.
+func TestGMSV0009UnownedPathsFailClosed(t *testing.T) {
+	if got := Select(fixture(), config(), []string{"docs/README.md", "core/NOTES.md"}, nil); got.Full || len(got.Tasks) != 0 {
+		t.Fatalf("ignored paths: got %+v", got)
+	}
+	got := Select(fixture(), config(), []string{"script/run.sh"}, nil)
+	if !got.Full || !strings.Contains(got.Reason, "owned by no Gradle module") {
+		t.Fatalf("unowned path: got %+v", got)
+	}
+}
+
+// GMS-V0-010: a module declared with no tasks is selected but runs nothing;
+// Always tasks run once with any non-empty selection.
+func TestGMSV0010TestlessModulesAndAlways(t *testing.T) {
+	cfg := config()
+	cfg.Always = []string{":app:lintDebug"}
+	got := Select(fixture(), cfg, []string{"bench/src/B.kt"}, nil)
+	if got.Full || !slices.Equal(got.Modules, []string{":bench"}) || !slices.Equal(got.Tasks, []string{":app:lintDebug"}) {
+		t.Fatalf("got %+v", got)
+	}
+	if got := Select(fixture(), cfg, []string{"docs/README.md"}, nil); len(got.Tasks) != 0 {
+		t.Fatalf("empty selection ran Always: %+v", got)
+	}
+}
+
+// GMS-V0-003, GMS-V0-004: anything the text model cannot read exactly is
+// Full.
+func TestGMSV0004UnmodelledSettingsFailClosed(t *testing.T) {
+	cases := map[string]func(fstest.MapFS){
+		"dynamic include": func(f fstest.MapFS) {
+			f["settings.gradle.kts"] = &fstest.MapFile{Data: []byte(`listOf("a").forEach { include(":$it") }`)}
+		},
+		"projectDir remap": func(f fstest.MapFS) {
+			f["settings.gradle.kts"].Data = append(f["settings.gradle.kts"].Data, "project(\":core\").projectDir = file(\"x\")\n"...)
+		},
+		"no settings": func(f fstest.MapFS) { delete(f, "settings.gradle.kts") },
+		"unknown project": func(f fstest.MapFS) {
+			f["core/build.gradle.kts"] = &fstest.MapFile{Data: []byte(`dependencies { api(project(":gone")) }`)}
+		},
+		"computed project": func(f fstest.MapFS) {
+			f["core/build.gradle.kts"] = &fstest.MapFile{Data: []byte(`dependencies { api(project(name)) }`)}
+		},
+		"unknown accessor": func(f fstest.MapFS) {
+			f["core/build.gradle.kts"] = &fstest.MapFile{Data: []byte(`dependencies { api(projects.gone) }`)}
+		},
+		"subprojects": func(f fstest.MapFS) { f["core/build.gradle.kts"] = &fstest.MapFile{Data: []byte(`subprojects { }`)} },
+		"oversized":   func(f fstest.MapFS) { f["core/build.gradle.kts"] = &fstest.MapFile{Data: make([]byte, MaxFileBytes+1)} },
+		"setProjectDir": func(f fstest.MapFS) {
+			f["settings.gradle.kts"].Data = append(f["settings.gradle.kts"].Data, "project(\":core\").setProjectDir(file(\"x\"))\n"...)
+		},
+		"settings hook": func(f fstest.MapFS) {
+			f["settings.gradle.kts"].Data = append(f["settings.gradle.kts"].Data, "gradle.beforeProject { }\n"...)
+		},
+		"root project wiring": func(f fstest.MapFS) {
+			f["build.gradle.kts"] = &fstest.MapFile{Data: []byte(`subprojects { dependencies { add("testImplementation", project(":core")) } }`)}
+		},
+		"module without build file": func(f fstest.MapFS) { delete(f, "core/build.gradle.kts") },
+		"included build": func(f fstest.MapFS) {
+			f["settings.gradle.kts"].Data = append(f["settings.gradle.kts"].Data, "includeBuild(\"tools/plugin\")\n"...)
+		},
+	}
+	for name, mutate := range cases {
+		files := fixture()
+		mutate(files)
+		changed := "core/src/main/kotlin/Core.kt"
+		if name == "included build" {
+			changed = "tools/plugin/src/P.kt"
+		}
+		if got := Select(files, config(), []string{changed}, nil); !got.Full {
+			t.Errorf("%s: Full = false, want true (%+v)", name, got)
+		}
+	}
+}
+
+// GMS-V0-002: an invalid declaration is Full, never a guess.
+func TestGMSV0002InvalidConfigIsFull(t *testing.T) {
+	for name, mutate := range map[string]func(*Config){
+		"empty argv":     func(c *Config) { c.Argv = nil },
+		"bad task":       func(c *Config) { c.Task = "test; rm" },
+		"no languages":   func(c *Config) { c.Languages = nil },
+		"go language":    func(c *Config) { c.Languages = []string{"go"} },
+		"bad module":     func(c *Config) { c.Modules = map[string][]string{"core": nil} },
+		"bad always":     func(c *Config) { c.Always = []string{"--init-script=x"} },
+		"escaping glob":  func(c *Config) { c.Ignore = []string{"../x"} },
+		"unknown module": func(c *Config) { c.Modules = map[string][]string{":gone": {}} },
+		"unknown reader": func(c *Config) { c.Reads = map[string][]string{":gone": {"shared"}} },
+		"escaping read":  func(c *Config) { c.Reads = map[string][]string{":core": {"../x"}} },
+	} {
+		cfg := config()
+		mutate(&cfg)
+		if got := Select(fixture(), cfg, []string{"core/src/main/kotlin/Core.kt"}, nil); !got.Full {
+			t.Errorf("%s: Full = false, want true", name)
+		}
+	}
+}
+
+// GMS-V0-008: a declared run-time read selects the reading module and its
+// dependents when the read path changes.
+func TestGMSV0008DeclaredReads(t *testing.T) {
+	cfg := config()
+	cfg.Reads = map[string][]string{":feature-x": {"core/src/test/"}}
+	files := fixture()
+	files["core/src/test/fixture.json"] = &fstest.MapFile{Data: []byte(`{}`)}
+	got := Select(files, cfg, []string{"core/src/test/fixture.json"}, nil)
+	if got.Full || !slices.Contains(got.Modules, ":feature-x") || !slices.Contains(got.Modules, ":core") {
+		t.Fatalf("Select = %+v, want :core and the declared reader :feature-x", got)
+	}
+}
+
+// GMS-V0-013: a test file another selector chose keeps its module; an
+// unowned one is Full.
+func TestGMSV0013ObservedTestsKeepTheirModule(t *testing.T) {
+	got := Select(fixture(), config(), []string{"docs/README.md"}, []string{"feature-x/src/test/kotlin/XTest.kt"})
+	if got.Full || !slices.Equal(got.Modules, []string{":feature-x"}) {
+		t.Fatalf("Select = %+v, want :feature-x from the observed test", got)
+	}
+	if got := Select(fixture(), config(), nil, []string{"elsewhere/T.kt"}); !got.Full {
+		t.Fatalf("unowned observed test: Full = false (%+v)", got)
+	}
+}
+
+func TestAccessorName(t *testing.T) {
+	for in, want := range map[string]string{":decoder-ffmpeg": "decoderFfmpeg", ":a:b_c": "a.bC", ":app": "app"} {
+		if got := accessorName(in); got != want {
+			t.Errorf("accessorName(%q) = %q, want %q", in, got, want)
+		}
+	}
+}
