@@ -431,7 +431,8 @@ raw-build cache roots to roll back. This changes neither the wire contract nor a
 | `ARTIFACT-GO-V0-008` | no signing, identity, attestation, SBOM, tag, upload or publication code in `conformance/release-artifact-v0`; tag, publication and promotion are separate `script/release-checklist` rows | `archive-report.schema.json` is a closed object with no signature, identity or publication member; `script/release-checklist_test.sh` |
 
 The frozen conformance-only wire schemas are `archive-report.schema.json` and
-`archive-witness.schema.json`. The first complete real-run assessment and repaired exact-revision
+`archive-witness.schema.json`; during stage B of decision 0602 the archive-report schemas admit
+`toolchain` `go1.27.4` or `go1.27.5`, matching the report reader, and stage C narrows them to `go1.27.5`. The first complete real-run assessment and repaired exact-revision
 assessment are `conformance/release-artifact-v0/results/2026-08-31-go-archive/gpk-v0-020-notices-assessment.md`
 and `conformance/release-artifact-v0/results/2026-08-31-go-archive/gpk-v0-020-notices-assessment-7638cf3.md`.
 
