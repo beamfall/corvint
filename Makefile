@@ -547,7 +547,7 @@ GOLANGCI_LINT_VERSION := v2.16.0
 GO_LINT_PLATFORMS = darwin/arm64 windows/amd64 linux/amd64 linux/arm64 freebsd/amd64
 GO_LINT_BIN_DIR = $(CORVINT_GOCACHE)-tools/golangci-lint-$(GOLANGCI_LINT_VERSION)
 GO_LINT_ENV = GOCACHE=$(CORVINT_GOCACHE) GOTOOLCHAIN=local GOWORK=off GOFLAGS=
-.PHONY: go-lint go-lint-install
+.PHONY: go-lint-install
 # go-lint-install alone lets an offline (GOPROXY=off) job fetch the pinned module in one networked step.
 # The binary is renamed into its version-named directory only once fully built, so an existing one is
 # reused; `go install mod@version` looks the module up even when it is cached, which GOPROXY=off refuses.
@@ -556,6 +556,7 @@ go-lint-install: ## Build the pinned golangci-lint for the host into GO_LINT_BIN
 		trap 'rmdir "$$tmp" 2>/dev/null || true' EXIT; \
 		$(GO_LINT_ENV) GOOS= GOARCH= GOBIN="$$tmp" go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@$(GOLANGCI_LINT_VERSION); \
 		mv -f "$$tmp/golangci-lint" $(GO_LINT_BIN_DIR)/golangci-lint
+.PHONY: go-lint
 go-lint: go-lint-install ## Fail on a gosec finding in Go code changed since the .golangci.yml baseline, on every gated platform
 	@set -e; pkgs="./... $$(git ls-files --cached --others --exclude-standard -- '*.go' | grep -E '(^|/)\.' | grep -v '_test\.go$$' | sed -e 's|/[^/]*$$||' -e 's|^|./|' | sort -u)"; \
 		echo "go-lint: host"; $(GO_LINT_ENV) GOOS= GOARCH= $(GO_LINT_BIN_DIR)/golangci-lint run $$pkgs; \
