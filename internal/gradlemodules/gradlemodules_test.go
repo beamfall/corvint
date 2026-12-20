@@ -571,6 +571,16 @@ func TestGMSV0004RootValueAndLinkedRead(t *testing.T) {
 		t.Fatalf("a linked module directory was modelled: %+v", got)
 	}
 	files = fixture()
+	files["app/build.gradle.kts"] = &fstest.MapFile{Data: []byte("../feature-x/build.gradle.kts"), Mode: fs.ModeSymlink}
+	if got := Select(files, config(), []string{"feature-x/build.gradle.kts"}, nil); !got.Full || !strings.Contains(got.Reason, "through the link app/build.gradle.kts") {
+		t.Fatalf("a linked build file was modelled: %+v", got)
+	}
+	files = fixture()
+	files["feature-x/build.gradle.kts"] = &fstest.MapFile{Data: []byte("val r = rootProject.file(\"core/\\u0066ixtures\")\n")}
+	if got := Select(files, config(), []string{"core/fixtures/a.json"}, nil); !got.Full || !strings.Contains(got.Reason, "an escaped path") {
+		t.Fatalf("an escaped path was modelled: %+v", got)
+	}
+	files = fixture()
 	files["feature-x/build.gradle.kts"] = &fstest.MapFile{Data: []byte("val r = rootDir\n    .resolve(\"core/fixtures\")\n")}
 	if got := Select(files, config(), []string{"core/fixtures/a.json"}, nil); got.Full || !slices.Contains(got.Tasks, ":feature-x:testDebugUnitTest") {
 		t.Fatalf("a root read split across lines was not selected: %+v", got)

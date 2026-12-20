@@ -511,11 +511,18 @@ func readProject(fsys fs.FS, vouched map[string][]string, vouchedSettings []stri
 		if !soleLiteral.MatchString(argument) {
 			continue
 		}
-		if clean, ok := relativeDir(".", strings.Trim(strings.TrimSpace(argument), `"'`)); ok {
+		read := strings.Trim(strings.TrimSpace(argument), `"'`)
+		if strings.Contains(read, `\`) {
+			return project{}, fmt.Errorf("settings reads an escaped path %q, which is not modelled", read)
+		}
+		if clean, ok := relativeDir(".", read); ok {
 			p.fullPrefixes = append(p.fullPrefixes, clean)
 		}
 	}
 	for _, match := range settingsPath.FindAllStringSubmatch(text, -1) {
+		if strings.Contains(match[1], `\`) {
+			return project{}, fmt.Errorf("settings reads an escaped path %q, which is not modelled", match[1])
+		}
 		if clean, ok := relativeDir(".", match[1]); ok {
 			p.fullPrefixes = append(p.fullPrefixes, clean)
 		}
@@ -580,6 +587,11 @@ func readProject(fsys fs.FS, vouched map[string][]string, vouchedSettings []stri
 				}
 			}
 			continue
+		}
+		// "core/\u0066ixtures" reads core/fixtures: an escape is not
+		// decoded, so the path is not modelled (GMS-V0-004).
+		if strings.Contains(read, `\`) {
+			return project{}, fmt.Errorf("%s has an escaped string %q, which is not modelled", rootName, read)
 		}
 		clean, ok := relativeDir(".", read)
 		if !ok {
@@ -669,7 +681,7 @@ func readProject(fsys fs.FS, vouched map[string][]string, vouchedSettings []stri
 			}
 			clean, ok := relativeDir(".", literal[1])
 			if !ok {
-				return project{}, fmt.Errorf("%s reads %s, outside the repository", name, literal[1])
+				return project{}, fmt.Errorf("%s reads %s, an escaped path or one outside the repository", name, literal[1])
 			}
 			if !within(clean, dir) {
 				p.addShared(clean, module)
@@ -693,7 +705,7 @@ func readProject(fsys fs.FS, vouched map[string][]string, vouchedSettings []stri
 			}
 			clean, ok := relativeDir(dir, read)
 			if !ok {
-				return project{}, fmt.Errorf("%s reads %s, outside the repository", name, read)
+				return project{}, fmt.Errorf("%s reads %s, an escaped path or one outside the repository", name, read)
 			}
 			if !within(clean, dir) {
 				p.addShared(clean, module)
@@ -803,6 +815,13 @@ func (p *project) addShared(prefix, module string) {
 func readFirst(fsys fs.FS, names ...string) (string, string, error) {
 	for _, name := range names {
 		// Stat before Open, so a FIFO never blocks the open.
+		// A linked build file is another file's content: a change to the
+		// target would select only the target's owner (GMS-V0-004).
+		if link, err := linkOn(fsys, name); err != nil {
+			return "", "", fmt.Errorf("%s cannot be read: %w", name, err)
+		} else if link != "" {
+			return "", "", fmt.Errorf("%s is reached through the link %s, which is not modelled", name, link)
+		}
 		if info, err := fs.Stat(fsys, name); errors.Is(err, fs.ErrNotExist) {
 			continue
 		} else if err == nil && !info.Mode().IsRegular() {
@@ -834,7 +853,8 @@ func readFirst(fsys fs.FS, names ...string) (string, string, error) {
 // relativeDir resolves a literal path written in a build file under dir to
 // a clean repository-relative path; false when it leaves the repository.
 func relativeDir(dir, literal string) (string, bool) {
-	if strings.HasPrefix(literal, "/") {
+	// An escape such as \u0066 names a path this reader does not decode.
+	if strings.HasPrefix(literal, "/") || strings.Contains(literal, `\`) {
 		return "", false
 	}
 	clean := path.Clean(path.Join(dir, literal))
