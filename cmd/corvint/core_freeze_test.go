@@ -1146,9 +1146,8 @@ func compareCoreGolden(t *testing.T, path string, golden, got any) {
 	case []any:
 		compareCoreArrays(t, path, golden, got.([]any))
 	default:
-		// V1-5408 stage B: the runtime goVersion is the live toolchain, go1.27.3 or go1.27.4
-		// while the pin moves; the golden records go1.27.3. Stage C re-pins the golden.
-		// V1-5796: go1.27.5, the current pin, is the live toolchain too.
+		// The runtime goVersion is the live toolchain, while the golden still records go1.27.3:
+		// go1.27.4 (V1-5408) and go1.27.5 (V1-5796, the current pin) normalize to it.
 		if (got == "go1.27.4" || got == "go1.27.5") && golden == "go1.27.3" && strings.HasSuffix(path, ".runtime.goVersion") {
 			return
 		}

@@ -7,15 +7,15 @@ set -eu
 # receipt below, never the path or the version string alone.
 #
 # SNR-V0-030: one pin row per installation measured on a version the Makefile `go-version` target
-# admits (decision 0557's exact-pin rule, now go1.27.4). A row is
+# admits (decision 0557's exact-pin rule, now go1.27.5). A row is
 #   version go_binary_sha256 receipt_tool_sha256 goroot_entries goroot_sha256
 # and a toolchain that matches no row refuses with reason=TOOLCHAIN_MISMATCH before any build.
-# SNR-V0-031 (V1-5411): the go1.27.4 row is the linux/amd64 official toolchain module
-# golang.org/toolchain@v0.0.1-go1.27.4.linux-amd64, measured 2026-11-15 on the owner's WSL2 x86_64
+# SNR-V0-031 (V1-5411, V1-5797): the go1.27.5 row is the linux/amd64 official toolchain module
+# golang.org/toolchain@v0.0.1-go1.27.5.linux-amd64, measured 2026-12-20 on the owner's WSL2 x86_64
 # host (receipt tool built with run_go's flags) and exercised by `TMPDIR=<private dir>
 # PATH=<module>/bin:$PATH make sql-native-ratchets`; see SNR-V0-031 for the evidence.
 toolchain_pins='
-go1.27.4 de0ae3e082ce7599eae4fb69fa2ef1e43b8f31ffd3fce62cdf81930aa9005050 ce485de2ed246b946e202dd9fa20dbdb639cd915fbfe0c9166235d687f8d11aa 13475 ea503b0c42bbd04df6b0efeb8944cfea6d50f9420c53a50eafb5233be2ce05b2
+go1.27.5 309fc42328fbde1e2e57f9f464c0114f7c2a87cd9096c054ea7fb258894168c9 fe91dceb7d0b48934886be4a59b4d2a84e2ab66765f7b488e52cdde5ac22da38 13487 8cb89a561f2b4375895a718acfced8fffb6c060e1e953463684935451b552835
 '
 
 causal_parent=a7db6200685c1ea7d4afc1798fb376ccc724acd1
