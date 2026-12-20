@@ -722,3 +722,21 @@ func TestGMSV0004SettingsAppliesScript(t *testing.T) {
 		}
 	}
 }
+
+// GMS-V0-004: a root build source directory set from a root directory value
+// reads the whole checkout, and a settings path reached through a link reads
+// its target; neither is modelled.
+func TestGMSV0004RootValueSourceAndLinkedSettingsPath(t *testing.T) {
+	files := fixture()
+	delete(files, "build.gradle.kts")
+	files["build.gradle"] = &fstest.MapFile{Data: []byte("subprojects { sourceSets { test { resources.srcDirs = [rootDir] } } }\n")}
+	if got := Select(files, config(), []string{"core/fixtures.json"}, nil); !got.Full || !strings.Contains(got.Reason, "root directory value") {
+		t.Fatalf("a root directory source value was modelled: %+v", got)
+	}
+	files = fixture()
+	files["settings.gradle.kts"] = &fstest.MapFile{Data: []byte("pluginManagement { includeBuild(\"core/plugins-alias\") }\ninclude(\":core\", \":app\", \":feature-x\", \":bench\")\n")}
+	files["core/plugins-alias"] = &fstest.MapFile{Data: []byte("../feature-x/plugins"), Mode: fs.ModeSymlink}
+	if got := Select(files, config(), []string{"feature-x/plugins/P.kt"}, nil); !got.Full || !strings.Contains(got.Reason, "link") {
+		t.Fatalf("a linked settings path was modelled: %+v", got)
+	}
+}

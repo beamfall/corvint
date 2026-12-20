@@ -197,6 +197,7 @@ func Select(fsys fs.FS, config Config, changed, observed []string) Selection {
 	// So is a module directory reached through a link: alias -> core.
 	paths := slices.Collect(maps.Keys(project.shared))
 	paths = append(paths, project.ownReads...)
+	paths = append(paths, project.fullPrefixes...)
 	for _, dir := range project.dirs {
 		paths = append(paths, dir)
 	}
@@ -339,8 +340,9 @@ var (
 	// modelled read (rootDir.resolve, rootProject.layout.projectDirectory
 	// .dir/.file) it is a computed read: "$rootDir/core/fixtures" or
 	// File(rootDir, "x") (GMS-V0-004).
-	rootReference = regexp.MustCompile(`\b(?:rootDir|rootProject\.(?:projectDir|rootDir)|rootProject\.layout\.projectDirectory)\b`)
-	modelledRoot  = regexp.MustCompile(`^(?:\s*\.\s*resolve\b|\s*\.\s*(?:dir|file)\s*\()`)
+	rootSourceValue = regexp.MustCompile(`(?m)\bsrcDirs?\b[^\n;]*\b(?:rootDir|projectDir|layout\s*\.\s*projectDirectory)\s*(?:\.\s*(?:asFile|path)\s*)?(?:[\]),]|$)`)
+	rootReference   = regexp.MustCompile(`\b(?:rootDir|rootProject\.(?:projectDir|rootDir)|rootProject\.layout\.projectDirectory)\b`)
+	modelledRoot    = regexp.MustCompile(`^(?:\s*\.\s*resolve\b|\s*\.\s*(?:dir|file)\s*\()`)
 	// chainedPath is a call after a root read that names another path.
 	// It may follow any run of property reads and no-argument calls, as
 	// .asFile.resolveSibling("x") or .get().asFile.parentFile does.
@@ -589,6 +591,11 @@ func readProject(fsys fs.FS, vouched map[string][]string, vouchedSettings []stri
 	}
 	if appliedScript.MatchString(root) {
 		return project{}, fmt.Errorf("%s applies another script, which is not modelled", rootName)
+	}
+	// srcDirs = [rootDir] makes every module read the whole checkout
+	// through a value no path call carries.
+	if rootSourceValue.MatchString(root) {
+		return project{}, fmt.Errorf("%s sets a source directory from a root directory value, which is not modelled", rootName)
 	}
 	// The root build file can hand a path inside one module to every module,
 	// as subprojects { srcDir(rootProject.file("core/fixtures")) } does: a
