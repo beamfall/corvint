@@ -1364,14 +1364,19 @@ func materialize(candidates []candidate, frontier map[string]bool) ([]affected.U
 }
 
 // claimPaths keeps the paths no earlier candidate claimed. A path a second
-// target also compiles is an entry of the target that keeps it
-// (SATS-V0-764): a change to the path reaches that target, which then bears
-// the entry, and the losing target's imports still hold the path's edges.
+// target also compiles is an entry of both targets (SATS-V0-764): a change
+// to the path reaches the target that keeps it, which then bears the entry;
+// the losing target's imports still hold the path's edges, and reaching it
+// bears the entry too.
 func claimPaths(paths []string, claimed map[string]bool, owners map[string]map[string]bool, local map[string]bool) []string {
 	kept := make([]string, 0, len(paths))
 	for _, value := range uniqueSorted(paths) {
 		if claimed[value] {
+			// Both targets bear the entry: the losing target may keep no
+			// test path, so reaching it alone must still run the full
+			// Swift command.
 			owners[value][FrontierOverlappingMembership] = true
+			local[FrontierOverlappingMembership] = true
 			continue
 		}
 		claimed[value] = true

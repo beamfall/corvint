@@ -142,7 +142,8 @@ a complete executable plan. An absent shared scheme or XCUITest app-host edge is
   opts into site-scoped bearing (`SiteScopedFrontiers`): the entry bears on a plan only when the
   plan reaches the unit, when a resolution input (a manifest or project file) is dirty, or when a
   dirty path no plugin owns keeps it under the `AFP-V0-511` reach rule. Site entries are
-  overlapping target membership (on the target that keeps the paths; a target that loses every
+  overlapping target membership (on the target that keeps the paths and on each target that
+  loses them; a target that loses every
   path to an earlier target stays a unit with no paths, so its dependency edges still carry a
   change to the tests that import it), a test target's
   dynamic-registration pattern, an Xcode test target with no shared scheme (its selection

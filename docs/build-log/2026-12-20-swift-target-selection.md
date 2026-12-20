@@ -117,6 +117,14 @@ hid a support target's tests. Products now accept whitespace before `(`, and
 the test-declaration check uses the parsed import names. The beamfall-apple
 probes are unchanged.
 
+## Review round 6
+
+Greptile scored 4/5 with one finding. A target that lost a shared test file
+to another target bore no overlap entry, so a change that reached only that
+target could filter the run and skip its tests. Both targets now bear
+`swift:overlapping-target-membership`. The beamfall-apple probes are
+unchanged.
+
 ## Rollout
 
 A `corvint` binary older than STR-V0-8708 refuses the `swiftTargets` member,

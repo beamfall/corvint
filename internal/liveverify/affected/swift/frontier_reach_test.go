@@ -280,7 +280,8 @@ let package = Package(name: "Fixture",
 // SATS-V0-764: a test launches an executable by its product name, so a
 // launcher that names only the product reaches the target behind it; a
 // target whose paths another target claimed keeps its dependency edges, so
-// a change to its dependency still reaches the tests that import it.
+// a change to its dependency still reaches the tests that import it and
+// bears the overlap entry there.
 func TestProductNamesAndClaimedTargetsKeepEdges_SATSV0764(t *testing.T) {
 	root := t.TempDir()
 	write(t, root, "Package.swift", `import PackageDescription
@@ -309,10 +310,20 @@ let package = Package(name: "Fixture",
 		t.Fatal(err)
 	}
 	plan := affected.Select(graph, []string{"Sources/Core/Core.swift"})
+	// B lost Shared/ to A, so reaching B alone bears the overlap entry and
+	// the full Swift command runs; no other entry bears.
+	overlap := false
 	for _, unknown := range plan.Unknown {
-		if unknown.Reason == affected.UnknownLanguageFrontier {
+		if unknown.Reason != affected.UnknownLanguageFrontier {
+			continue
+		}
+		if unknown.Detail != FrontierOverlappingMembership {
 			t.Fatalf("a change to Core bears %+v", unknown)
 		}
+		overlap = true
+	}
+	if !overlap {
+		t.Fatal("reaching the target that lost its paths must bear the overlapping-membership entry")
 	}
 	selected := []string{}
 	for _, unit := range plan.Selected {
