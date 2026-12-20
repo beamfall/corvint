@@ -37,7 +37,7 @@ func testPUBV0023ClosedManifestRunsIsolatedHostProbe(t *testing.T) {
 		return []byte("binary-" + target.BinaryName + "-" + target.GOOS + "-" + target.GOARCH)
 	}
 	previousCore := verifyCoreBinary
-	verifyCoreBinary = func(_ []byte, target coreTarget) ([]byte, error) { return coreBinary(target), nil }
+	verifyCoreBinary = func(_ []byte, target coreTarget, _ string) ([]byte, error) { return coreBinary(target), nil }
 	t.Cleanup(func() { verifyCoreBinary = previousCore })
 
 	coreArchive := func(target coreTarget) []byte { return []byte("archive-" + target.ArchiveName) }
@@ -77,7 +77,7 @@ func testPRSV1005CoreOnlyCandidateVerifiesAndInstalls(t *testing.T) {
 		return []byte("archive-" + target.ArchiveName)
 	}
 	previousCore := verifyCoreBinary
-	verifyCoreBinary = func(_ []byte, target coreTarget) ([]byte, error) { return coreBinary(target), nil }
+	verifyCoreBinary = func(_ []byte, target coreTarget, _ string) ([]byte, error) { return coreBinary(target), nil }
 	t.Cleanup(func() { verifyCoreBinary = previousCore })
 
 	directory := coreOnlyCandidateFixture(t, versionOutput, strings.Repeat("a", 40), strings.Repeat("b", 40), coreBinary, coreArchive, nil)
@@ -115,7 +115,7 @@ func TestPRSV1005CoreOnlyCandidateRefusals(t *testing.T) {
 
 func testPRSV1005CoreOnlyCandidateRefusals(t *testing.T) {
 	previousCore := verifyCoreBinary
-	verifyCoreBinary = func(_ []byte, target coreTarget) ([]byte, error) {
+	verifyCoreBinary = func(_ []byte, target coreTarget, _ string) ([]byte, error) {
 		return []byte("binary-" + target.GOOS + "-" + target.GOARCH), nil
 	}
 	t.Cleanup(func() { verifyCoreBinary = previousCore })
@@ -220,7 +220,7 @@ func testPRSV1005CoreOnlyAssemblyNeedsNoCompanion(t *testing.T) {
 		return []byte("binary-" + target.GOOS + "-" + target.GOARCH)
 	}
 	previousCore := verifyCoreBinary
-	verifyCoreBinary = func(_ []byte, target coreTarget) ([]byte, error) { return coreBinary(target), nil }
+	verifyCoreBinary = func(_ []byte, target coreTarget, _ string) ([]byte, error) { return coreBinary(target), nil }
 	t.Cleanup(func() { verifyCoreBinary = previousCore })
 
 	stubAppBinaries(t)
@@ -296,7 +296,7 @@ func TestPUBV0022VerifyCoreRequiresClosedReproducibleChecksummedSet(t *testing.T
 
 func testPUBV0022VerifyCoreRequiresClosedReproducibleChecksummedSet(t *testing.T) {
 	previous := verifyCoreBinary
-	verifyCoreBinary = func(_ []byte, target coreTarget) ([]byte, error) {
+	verifyCoreBinary = func(_ []byte, target coreTarget, _ string) ([]byte, error) {
 		return []byte("binary-" + target.BinaryName), nil
 	}
 	t.Cleanup(func() { verifyCoreBinary = previous })
@@ -319,7 +319,7 @@ func testPUBV0022VerifyCoreRequiresClosedReproducibleChecksummedSet(t *testing.T
 }
 
 func TestPUBV0022CoreArchiveVerifierRejectsNonArchiveBytes(t *testing.T) {
-	if _, err := verifyCoreArchiveBinary([]byte("not an archive"), coreTarget{GOOS: "darwin", GOARCH: "arm64", BinaryName: "corvint", ArchiveName: "corvint_darwin_arm64.tar.gz"}); err == nil {
+	if _, err := verifyCoreArchiveBinary([]byte("not an archive"), coreTarget{GOOS: "darwin", GOARCH: "arm64", BinaryName: "corvint", ArchiveName: "corvint_darwin_arm64.tar.gz"}, pinnedToolchain); err == nil {
 		t.Fatal("non-archive bytes accepted as a qualified core archive")
 	}
 }

@@ -96,7 +96,7 @@ func testPUBV0023ReleaseCandidateRC1AssemblesVerifiesAndInstalls(t *testing.T) {
 		return []byte("binary-" + target.GOOS + "-" + target.GOARCH)
 	}
 	previousCore := verifyCoreBinary
-	verifyCoreBinary = func(_ []byte, target coreTarget) ([]byte, error) { return coreBinary(target), nil }
+	verifyCoreBinary = func(_ []byte, target coreTarget, _ string) ([]byte, error) { return coreBinary(target), nil }
 	t.Cleanup(func() { verifyCoreBinary = previousCore })
 
 	stubAppBinaries(t)

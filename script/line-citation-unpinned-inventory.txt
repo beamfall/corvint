@@ -238,9 +238,6 @@ docs/specs/go-live-test-provider-v0.md	internal/liveverify/parentverify/types.go
 docs/specs/go-live-test-provider-v0.md	internal/liveverify/parentverify/types.go:114-116
 docs/specs/go-live-test-provider-v0.md	internal/liveverify/provider/provider.go:262-267
 docs/specs/go-live-test-provider-v0.md	internal/liveverify/provider/provider.go:262-267
-docs/specs/go-live-test-provider-v0.md	internal/liveverify/provider/provider.go:315-316
-docs/specs/go-live-test-provider-v0.md	internal/liveverify/provider/provider.go:315-316
-docs/specs/go-live-test-provider-v0.md	internal/liveverify/provider/provider.go:315-316
 docs/specs/go-live-test-provider-v0.md	internal/liveverify/provider/provider.go:319-327
 docs/specs/go-live-test-provider-v0.md	internal/liveverify/provider/provider.go:322
 docs/specs/go-live-test-provider-v0.md	internal/liveverify/provider/provider.go:324
@@ -266,7 +263,6 @@ docs/specs/go-live-test-provider-v0.md	internal/liveverify/provider/provider.go:
 docs/specs/go-live-test-provider-v0.md	internal/liveverify/provider/provider.go:435
 docs/specs/go-live-test-provider-v0.md	internal/liveverify/provider/provider.go:460
 docs/specs/go-live-test-provider-v0.md	internal/liveverify/provider/provider.go:463
-docs/specs/go-live-test-provider-v0.md	internal/liveverify/provider/provider.go:474
 docs/specs/go-live-test-provider-v0.md	internal/liveverify/provider/provider.go:480-482
 docs/specs/go-live-test-provider-v0.md	internal/liveverify/provider/provider.go:480-482
 docs/specs/go-live-test-provider-v0.md	internal/liveverify/provider/provider.go:497

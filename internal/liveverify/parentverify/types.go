@@ -100,14 +100,14 @@ func Acquire(ctx context.Context, config Config, request provider.AuthorityReque
 	if err := validateAuthorityRequest(config, request); err != nil {
 		return Snapshot{}, err
 	}
-	return observe(ctx, config, run)
+	return observe(ctx, config, request.ExpectedGoVersion, run)
 }
 
 func Revalidate(ctx context.Context, config Config, request provider.AuthorityRequest, leaseID string, run CommandRunner) (Snapshot, error) {
 	if err := validateAuthorityRequest(config, request); err != nil {
 		return Snapshot{}, err
 	}
-	snapshot, err := observe(ctx, config, run)
+	snapshot, err := observe(ctx, config, request.ExpectedGoVersion, run)
 	if err != nil {
 		return Snapshot{}, err
 	}

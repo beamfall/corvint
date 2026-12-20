@@ -141,7 +141,7 @@ Its native absolute cache path is never committed. Any other run-generated disco
 `DISCOVERY_INPUT`.
 
 `providerBuildSha256` is the bare digest of
-`H("go-provider-build","go-provider-build/0",{"executableRawSha256":<raw-digest>,"goVersion":"go1.27.4"})`.
+`H("go-provider-build","go-provider-build/0",{"executableRawSha256":<raw-digest>,"goVersion":"go1.27.4"})`, or `"go1.27.5"` while decision 0602 admits both (stage B).
 A bounded tree walk is the bare digest of
 `H("go-tree-walk","go-tree-walk/0",sorted [{mode,pathSha256,rawSha256}])`, with logical
 `TOOLCHAIN` paths. `gorootSha256` and `toolDirSha256` use that exact preimage. The bare
@@ -164,7 +164,7 @@ including a terminal LF where one existed.
 
 The operation and coverage arrays are frozen in the displayed order. `operations:["execute"]` is
 the complete local-experiment surface and explicitly does not satisfy LPCV-V0-021. V0 admits only
-the exact `go1.27.4` toolchain tuple named in the plan (decision 0557; formerly `go1.27.2` under decision 0522); this is format conformance, not LPCV
+the exact `go1.27.4` toolchain tuple named in the plan, or `go1.27.5` during stage B of decision 0602 (decision 0557; formerly `go1.27.2` under decision 0522); this is format conformance, not LPCV
 qualification. A later Go release needs a new conformance tuple even when its output appears
 compatible.
 
@@ -707,7 +707,7 @@ production observations, toolchain hashes, and independent receipt checks use th
 It remains off by default and cannot become parent-qualified or current evidence until all of the
 following promotion evidence is recorded:
 
-1. all requirement-to-test mappings and hostile vectors pass under Go 1.27.4 (decision 0557);
+1. all requirement-to-test mappings and hostile vectors pass under Go 1.27.4 (decision 0557) or Go 1.27.5 (decision 0602, stage B);
 2. independent canonical-byte verification is exact across 10,000 seeded runs;
 3. Corvint self-dogfood and Beamfall each complete 200 explicit full-package shadow runs with zero
    stale attachment, event loss, false package-pass, repository mutation, or cleanup residue;
@@ -793,7 +793,7 @@ seven edit sites: the parent transport-failure wrap at
 and returns `fmt.Errorf("%w: pre-launch revalidation", ErrAuthorityDrift)`, and must instead
 propagate that error with `%w`. The ACQUIRE rejection wrap at
 `cmd/corvint-go-test-provider/main.go:296@bb0f5233` is deliberately not an edit site: every `Acquire` failure
-is re-wrapped as `ErrAuthorityUnavailable` at `internal/liveverify/provider/provider.go:315-316`,
+is re-wrapped as `ErrAuthorityUnavailable` at `internal/liveverify/provider/provider.go:331-332@fec4a934`,
 so preserving a sentinel there would be a no-op. Because those seven sites discard the parent's
 `errorCode` today, every `Revalidate` failure reaches the provider layer as `ErrAuthorityDrift` and
 every `Discover` failure as `ErrAuthorityUnavailable`, and the `PARENT_AUTHORITY_DRIFT` token
@@ -973,7 +973,7 @@ in place of the unconditional wrap, so the transport-failure and non-canonical-r
 (`cmd/corvint-go-test-provider/qualification_test.go`) qualify it at the binary layer against the
 real production parent.
 ACQUIRE-time failures are outside this table and MUST keep arriving as `ErrAuthorityUnavailable`,
-because `internal/liveverify/provider/provider.go:315-316` re-wraps every `Acquire` failure into
+because `internal/liveverify/provider/provider.go:331-332@fec4a934` re-wraps every `Acquire` failure into
 that sentinel whatever the binary returned; `cmd/corvint-go-test-provider/main.go:296@bb0f5233` is therefore
 not an edit site. The per-site obligation is exactly:
 
@@ -1055,7 +1055,7 @@ inner error fails rather than passing on the switch order at
 `cmd/corvint-go-test-provider/main.go:220-224@316cbc14`. The drift token is falsifiable only alongside a
 negative case, so the fixture MUST also assert that a parent transport failure on the same DISCOVER
 exchange — pinned there, because at ACQUIRE
-`internal/liveverify/provider/provider.go:315-316` re-wraps every failure regardless of all seven
+`internal/liveverify/provider/provider.go:331-332@fec4a934` re-wraps every failure regardless of all seven
 edits and the control would pass with none of them applied — yields
 `detail:"PARENT_AUTHORITY_UNAVAILABLE"` and not `detail:"PARENT_AUTHORITY_DRIFT"`, and mirrors the
 chain assertion: `errors.Is(err, ErrAuthorityUnavailable)` true AND
@@ -1125,9 +1125,9 @@ rendezvous read, and the unblock file write below, on a goroutine launched befor
 a read or unblock attempted only after `Execute` returns would deadlock until the frozen 30-minute
 timeout. That handshake has no run-time
 channel: `Config` declares no environment field, the child's environment is the closed 21-name map
-`createEnvironment` builds (`internal/liveverify/provider/provider.go:911-964@5ce60711`), which carries no
+`createEnvironment` builds (`internal/liveverify/provider/provider.go:933-986@5ce60711`), which carries no
 `PATH` and no fixture-supplied name, and every writable path the child does receive is under the
-run root deleted at `internal/liveverify/provider/provider.go:474`. The fixture therefore generates
+run root deleted at `internal/liveverify/provider/provider.go:490@50a8c696`. The fixture therefore generates
 a temporary module under a fixture-owned root outside the observed repository — the fixture
 supplies that root itself, so the source materialization the parent binds at ACQUIRE is unchanged and the
 workspace stays clean — whose `go.mod` is exactly the module path plus `go 1.27.1` and carries no
@@ -1179,7 +1179,7 @@ shutdown deadline GLTP-V0-027 fixes (`internal/liveverify/gorunner/runner.go:195
 post-run work GLTP-V0-027 names as the fourth term of invocation return: post-run lease
 revalidation, post-run identity observation, and lease release, each bounded by the 15-second
 `postAuthorityTimeout` (`internal/liveverify/provider/provider.go:43`, applied at `:460`, `:463`,
-and `:1267@272dc1e0`), the coverage merge and receipt composition, and the run-root removal
+and `:1289@272dc1e0`), the coverage merge and receipt composition, and the run-root removal
 (`internal/liveverify/provider/provider.go:480-482`), which carries no timeout at all; then the
 5-second probe window below. Because the run-root removal is unbounded, that budget is not a proof,
 so the fixture MUST record the wall time from the `Execute` call to its return and MUST abort as

@@ -15,6 +15,20 @@ import (
 // installed Go, including a newer patch release, refuses the build.
 const requiredGoVersion = "go1.27.4"
 
+// admittedGoVersions are the exact toolchains a release build may use:
+// requiredGoVersion and, while the pin moves to go1.27.5 (stage B, decision
+// 0602), that revision. Stage C narrows it to requiredGoVersion alone.
+var admittedGoVersions = [...]string{requiredGoVersion, "go1.27.5"}
+
+func admittedGoVersion(version string) bool {
+	for _, admitted := range admittedGoVersions {
+		if version == admitted {
+			return true
+		}
+	}
+	return false
+}
+
 // Toolchain records the exact, absolute Go and Git identities a release
 // source export used.
 type Toolchain struct {
@@ -42,8 +56,8 @@ func resolveToolchain(ctx context.Context, scratch string) (Toolchain, error) {
 		return Toolchain{}, fmt.Errorf("go env GOVERSION: %w", err)
 	}
 	goVersion := strings.TrimSpace(string(out))
-	if goVersion != requiredGoVersion {
-		return Toolchain{}, fmt.Errorf("go toolchain mismatch: want exact %q, got %q", requiredGoVersion, goVersion)
+	if !admittedGoVersion(goVersion) {
+		return Toolchain{}, fmt.Errorf("go toolchain mismatch: want exact %q, got %q", strings.Join(admittedGoVersions[:], " or "), goVersion)
 	}
 	out, _, err = runCaptured(ctx, scratch, closedGitEnv(scratch), subprocessTimeout, gitPath, "--version")
 	if err != nil {

@@ -32,6 +32,20 @@ const (
 	firstStableCandidate = "1.0.0-rc.1"
 )
 
+// admittedToolchains are the exact Go toolchains a candidate may be built and checked with:
+// pinnedToolchain and, while the pin moves to go1.27.5 (stage B, decision 0602), that
+// revision. Stage C narrows it to pinnedToolchain alone.
+var admittedToolchains = [...]string{pinnedToolchain, "go1.27.5"}
+
+func admittedToolchain(version string) bool {
+	for _, admitted := range admittedToolchains {
+		if version == admitted {
+			return true
+		}
+	}
+	return false
+}
+
 // openOutputDirectory and temporaryText are indirect so a test can change a
 // path between resolving and opening it, and choose the temporary name.
 var (
@@ -256,7 +270,7 @@ func readinessVulnerability(ctx context.Context, source Options, identity Readin
 }
 
 func vulnerabilityStatus(requires int, toolchain, candidateToolchain string) string {
-	if requires == 0 && toolchain == pinnedToolchain && candidateToolchain == pinnedToolchain {
+	if requires == 0 && admittedToolchain(toolchain) && admittedToolchain(candidateToolchain) {
 		return "PASS"
 	}
 	return "FAIL"
