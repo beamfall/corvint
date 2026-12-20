@@ -193,11 +193,17 @@ func Select(fsys fs.FS, config Config, changed, observed []string) Selection {
 	}
 	// A read through a link inside the checkout names another path than the
 	// one a change there has: shared -> core/fixtures (GMS-V0-004).
-	for _, prefix := range slices.Sorted(maps.Keys(project.shared)) {
+	// So is a module directory reached through a link: alias -> core.
+	paths := slices.Collect(maps.Keys(project.shared))
+	for _, dir := range project.dirs {
+		paths = append(paths, dir)
+	}
+	slices.Sort(paths)
+	for _, prefix := range paths {
 		if link, err := linkOn(fsys, prefix); err != nil {
 			return full("%s cannot be read: %v", prefix, err)
 		} else if link != "" {
-			return full("%s is read through the link %s, which is not modelled", prefix, link)
+			return full("%s is reached through the link %s, which is not modelled", prefix, link)
 		}
 	}
 	for _, module := range slices.Sorted(maps.Keys(config.ComputedReads)) {
@@ -321,7 +327,7 @@ var (
 	projectCall    = regexp.MustCompile(`\bproject\s*\(\s*(?:path\s*[=:]\s*)?([^,)]*)`)
 	projectLiteral = regexp.MustCompile(`^["'](:[^"'$]*)["']\s*$`)
 	accessor       = regexp.MustCompile(`\bprojects((?:\.[A-Za-z_][A-Za-z0-9_]*)+)`)
-	rootFile       = regexp.MustCompile(`\b(?:rootProject\.file|rootDir\.resolve|rootProject\.layout\.projectDirectory\s*\.\s*(?:dir|file))\s*\(([^)]*)\)?`)
+	rootFile       = regexp.MustCompile(`\b(?:rootProject\s*\.\s*file|rootDir\s*\.\s*resolve|rootProject\s*\.\s*layout\s*\.\s*projectDirectory\s*\.\s*(?:dir|file))\s*\(([^)]*)\)?`)
 	// Groovy calls a method without parentheses: project ':core' and
 	// rootProject.file 'core/fixtures'. The argument runs to the end of the
 	// call; one that is not a literal is refused (GMS-V0-004).

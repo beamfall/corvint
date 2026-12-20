@@ -555,4 +555,15 @@ func TestGMSV0004RootValueAndLinkedRead(t *testing.T) {
 	if got := Select(files, config(), []string{"core/src/main/kotlin/Core.kt"}, nil); !got.Full || !strings.Contains(got.Reason, "through the link shared") {
 		t.Fatalf("a read through a link was modelled: %+v", got)
 	}
+	files = fixture()
+	files["settings.gradle.kts"] = &fstest.MapFile{Data: []byte("include(\":core\", \":alias\", \":app\", \":feature-x\", \":bench\")\n")}
+	files["alias"] = &fstest.MapFile{Data: []byte("core"), Mode: fs.ModeSymlink}
+	if got := Select(files, config(), []string{"core/src/main/kotlin/Core.kt"}, nil); !got.Full || !strings.Contains(got.Reason, "through the link alias") {
+		t.Fatalf("a linked module directory was modelled: %+v", got)
+	}
+	files = fixture()
+	files["feature-x/build.gradle.kts"] = &fstest.MapFile{Data: []byte("val r = rootDir\n    .resolve(\"core/fixtures\")\n")}
+	if got := Select(files, config(), []string{"core/fixtures/a.json"}, nil); got.Full || !slices.Contains(got.Tasks, ":feature-x:testDebugUnitTest") {
+		t.Fatalf("a root read split across lines was not selected: %+v", got)
+	}
 }
