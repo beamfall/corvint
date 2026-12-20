@@ -69,3 +69,11 @@ declared suites runs. The cold reviewer's P2s are fixed too: a path the reposito
 documentation, runtime-reader input or non-source keeps that class; the tested-language scan runs
 once per unowned path only when a plugin declares suite inputs; tests cover the other-suite,
 declaration, untested and effect-layer cases, and both new guards fail when removed.
+
+## Review round 2
+
+Greptile scored the head 5/5 and the cold reviewer found no P0 or P1. Two P2 notes are stated in
+SATS-V0-013: a language declared in `test-commands.json` with no observed tested unit is not run
+(the confined-reader precedent), and the ownership audit no longer lists a converted path. The
+remaining P2s are left as they are: a declared-selection owner of a pin file is widened, not
+narrowed, and the tested-language scan costs O(paths × units) within MaxUnits.

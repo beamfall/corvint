@@ -117,7 +117,9 @@ a complete executable plan. An absent shared scheme or XCUITest app-host edge is
   (project authority outranks the plugin); otherwise it stays `UNOWNED_DIRTY_PATH` for those rules.
   Beside it the plan MUST carry `<language>:suite-input:<path>` for every other language with a
   tested unit, so a test of any language that reads the path by a computed name still runs; Go is
-  never narrowed away because the rule stands aside for it. The path stays unowned for every other plugin's path-open frontier,
+  never narrowed away because the rule stands aside for it. A language that the repository
+  declares a command for but whose observed units carry no test is not run, as for the
+  confined-reader rule; the ownership audit no longer lists a converted path as unowned. The path stays unowned for every other plugin's path-open frontier,
   and `Package.resolved` is a Swift resolution input so Swift frontiers bear on it. A pin file of an
   unobserved package, a standalone workspace, an XcodeGen spec and every other unowned path stay
   `UNOWNED_DIRTY_PATH`.
