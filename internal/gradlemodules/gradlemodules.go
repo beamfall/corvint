@@ -191,6 +191,15 @@ func Select(fsys fs.FS, config Config, changed, observed []string) Selection {
 			project.addShared(strings.TrimSuffix(read, "/"), module)
 		}
 	}
+	// A read through a link inside the checkout names another path than the
+	// one a change there has: shared -> core/fixtures (GMS-V0-004).
+	for _, prefix := range slices.Sorted(maps.Keys(project.shared)) {
+		if link, err := linkOn(fsys, prefix); err != nil {
+			return full("%s cannot be read: %v", prefix, err)
+		} else if link != "" {
+			return full("%s is read through the link %s, which is not modelled", prefix, link)
+		}
+	}
 	for _, module := range slices.Sorted(maps.Keys(config.ComputedReads)) {
 		if _, ok := project.dirs[module]; !ok {
 			return full("gradle.computedReads names %s, which the settings do not include", module)
@@ -296,7 +305,13 @@ func (p project) owners(name string) []string {
 }
 
 var (
-	includeCall    = regexp.MustCompile(`\binclude\b\s*\(?([^)\n]*)\)?`)
+	includeCall = regexp.MustCompile(`\binclude\b\s*(\(?)`)
+	// rootReference finds a root directory taken as a value. Outside a
+	// modelled read (rootDir.resolve, rootProject.layout.projectDirectory
+	// .dir/.file) it is a computed read: "$rootDir/core/fixtures" or
+	// File(rootDir, "x") (GMS-V0-004).
+	rootReference  = regexp.MustCompile(`\b(?:rootDir|rootProject\.(?:projectDir|rootDir)|rootProject\.layout\.projectDirectory)\b`)
+	modelledRoot   = regexp.MustCompile(`^(?:\s*\.\s*resolve\b|\.(?:dir|file)\s*\()`)
 	quoted         = regexp.MustCompile(`^\s*["'](:[^"']*)["']\s*$`)
 	projectDir     = regexp.MustCompile(`(?i)projectDir|buildFileName`)
 	settingsHook   = regexp.MustCompile(`\b(?:beforeProject|afterProject|allprojects|subprojects|projectsLoaded|projectsEvaluated)\b`)
@@ -402,8 +417,28 @@ func readProject(fsys fs.FS, vouched map[string][]string, vouchedSettings []stri
 		return project{}, fmt.Errorf("%s configures projects from the settings", settingsName)
 	}
 	p := project{dirs: map[string]string{}, shared: map[string][]string{}, dependents: map[string][]string{}}
-	for _, match := range includeCall.FindAllStringSubmatch(text, -1) {
-		for _, argument := range strings.Split(match[1], ",") {
+	for _, loc := range includeCall.FindAllStringSubmatchIndex(text, -1) {
+		var arguments []string
+		if loc[3] > loc[2] {
+			// include( may span lines: read up to its closing parenthesis.
+			var ok bool
+			if arguments, ok = callArguments(text[loc[1]:]); !ok {
+				return project{}, fmt.Errorf("%s has an include call without a closing parenthesis", settingsName)
+			}
+			// Kotlin allows one trailing comma.
+			if n := len(arguments); n > 1 && strings.TrimSpace(arguments[n-1]) == "" {
+				arguments = arguments[:n-1]
+			}
+		} else {
+			line, _, _ := strings.Cut(text[loc[1]:], "\n")
+			line, _, _ = strings.Cut(line, ";")
+			// Groovy's include ':a', continues on the next line after a comma.
+			if strings.HasSuffix(strings.TrimSpace(line), ",") {
+				return project{}, fmt.Errorf("%s has an include call that continues on another line", settingsName)
+			}
+			arguments = strings.Split(line, ",")
+		}
+		for _, argument := range arguments {
 			literal := quoted.FindStringSubmatch(argument)
 			if literal == nil || !projectPath(literal[1]) {
 				return project{}, fmt.Errorf("%s includes %q, which is not a literal project path", settingsName, strings.TrimSpace(argument))
@@ -584,6 +619,11 @@ func readProject(fsys fs.FS, vouched map[string][]string, vouchedSettings []stri
 			}
 			p.addDependent(target, module)
 		}
+		for _, loc := range rootReference.FindAllStringIndex(build, -1) {
+			if !modelledRoot.MatchString(build[loc[1]:]) {
+				return project{}, fmt.Errorf("%s uses %s as a value, a computed root path that is not modelled", name, build[loc[0]:loc[1]])
+			}
+		}
 		rootArguments := outsideStrings(build, bareRootFile)
 		for _, match := range rootFile.FindAllStringSubmatch(build, -1) {
 			rootArguments = append(rootArguments, match[1])
@@ -699,6 +739,26 @@ func (p *project) addDependent(target, module string) {
 	if target != module && !slices.Contains(p.dependents[target], module) {
 		p.dependents[target] = append(p.dependents[target], module)
 	}
+}
+
+// linkOn returns the first path element of name, from the root, that is a
+// symbolic link; an element that does not exist ends the walk.
+func linkOn(fsys fs.FS, name string) (string, error) {
+	current := ""
+	for _, element := range strings.Split(name, "/") {
+		current = path.Join(current, element)
+		info, err := fs.Lstat(fsys, current)
+		if errors.Is(err, fs.ErrNotExist) {
+			return "", nil
+		}
+		if err != nil {
+			return "", err
+		}
+		if info.Mode()&fs.ModeSymlink != 0 {
+			return current, nil
+		}
+	}
+	return "", nil
 }
 
 func (p *project) addShared(prefix, module string) {

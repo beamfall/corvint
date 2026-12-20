@@ -59,7 +59,9 @@ All requirements are experimental under the owner's standing lane auto-accept (2
   line start or not, with literal project paths. Settings and build files MUST be read only inside
   the checkout. Each of these MUST select Full, naming the cause:
   - a missing settings file
-  - a computed include
+  - a computed include, an `include(` without its closing parenthesis, or a Groovy `include` whose
+    argument list ends in a comma (it continues on another line); a parenthesized include that
+    spans lines is read whole
   - a `projectDir` or `buildFileName` override, matched case-insensitively
   - a settings hook that configures projects (`beforeProject`, `afterProject`, `allprojects`,
     `subprojects`, `projectsLoaded`, `projectsEvaluated`)
@@ -85,6 +87,11 @@ All requirements are experimental under the owner's standing lane auto-accept (2
   - a computed `rootProject.file` path, unless `computedReads` names that module and that exact
     argument, the project vouching that it names nothing a test reads in the repository
   - an escaping `rootProject.file` path
+  - in a module build file, the root directory taken as a value (`rootDir`, `rootProject.projectDir`,
+    `rootProject.rootDir` or `rootProject.layout.projectDirectory`, including inside a string such
+    as `"$rootDir/core/fixtures"`) other than in a `resolve`, `dir` or `file` call
+  - a shared read (`rootProject.file`, a `..` literal or `reads`) whose path passes through a
+    symbolic link inside the checkout
   - a relative literal with a `..` segment in a module build file that is computed (`$`), joined
     to more text (`"../core" + "-fixtures"`, `base + "../core"`, `"../core".plus(x)`), or escaping
   - a settings or build file reached through a link outside the checkout
@@ -180,7 +187,7 @@ Beamfall Android), never to a smaller set.
 | `GMS-V0-001` | `Select` over `fs.FS` in `internal/gradlemodules/gradlemodules.go` | `TestGMSV0006LeafChangeSelectsOnlyItself`, `TestGMSV0007CoreChangeSelectsDependents` (both read an in-memory `fstest.MapFS`) |
 | `GMS-V0-002` | `Config.Validate`; `gradleDeclaration` in `internal/sessiontest/declared.go` | `TestGMSV0002InvalidConfigIsFull`, `TestGMSV0002GradleDeclaration` |
 | `GMS-V0-003` | `MaxFileBytes`, `readFirst` | `TestGMSV0004UnmodelledSettingsFailClosed` (oversized case) |
-| `GMS-V0-004` | `readProject`; `os.OpenRoot` in `cmd/corvint/test.go` | `TestGMSV0004UnmodelledSettingsFailClosed`, `TestGMSV0004InlineIncludes`, `TestGMSV0004SymlinkOutsideCheckout`, `TestGMSV0004VouchedComputedRead`, `TestGMSV0004CommentsInStrings`, `TestGMSV0004JoinedRelativePath`, `TestGMSV0004ComputedRootBuildPath`, `TestGMSV0004ComputedSettingsPath`, `TestGMSV0004GroovyCallsWithoutParentheses`, `TestGMSV0004ProjectComparisonIsNotACall` |
+| `GMS-V0-004` | `readProject`; `os.OpenRoot` in `cmd/corvint/test.go` | `TestGMSV0004UnmodelledSettingsFailClosed`, `TestGMSV0004InlineIncludes`, `TestGMSV0004SymlinkOutsideCheckout`, `TestGMSV0004VouchedComputedRead`, `TestGMSV0004CommentsInStrings`, `TestGMSV0004JoinedRelativePath`, `TestGMSV0004ComputedRootBuildPath`, `TestGMSV0004ComputedSettingsPath`, `TestGMSV0004MultilineInclude`, `TestGMSV0004RootValueAndLinkedRead`, `TestGMSV0004GroovyCallsWithoutParentheses`, `TestGMSV0004ProjectComparisonIsNotACall` |
 | `GMS-V0-005` | `rootConfig`, `configDirs` | `TestGMSV0005BuildConfigurationIsFull` |
 | `GMS-V0-006` | `Select` ownership | `TestGMSV0006LeafChangeSelectsOnlyItself` |
 | `GMS-V0-007` | `Select` reverse-dependency walk | `TestGMSV0007CoreChangeSelectsDependents` |

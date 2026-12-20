@@ -3,6 +3,7 @@
 package gradlemodules
 
 import (
+	"io/fs"
 	"os"
 	"path/filepath"
 	"slices"
@@ -501,5 +502,53 @@ func TestGMSV0004ProjectComparisonIsNotACall(t *testing.T) {
 	files["feature-x/build.gradle.kts"] = &fstest.MapFile{Data: []byte("tasks.configureEach {\n if (it.project == project && it.name in names) { }\n if (project in others || project as Any != null || project is Project) { }\n}\n")}
 	if got := Select(files, config(), []string{"feature-x/src/main/kotlin/X.kt"}, nil); got.Full {
 		t.Fatalf("a project comparison was read as a call: %+v", got)
+	}
+}
+
+// GMS-V0-004: an include call that spans lines is read whole, or refused when
+// it cannot be: include(":core"\n, ":app") includes :app too.
+func TestGMSV0004MultilineInclude(t *testing.T) {
+	files := fixture()
+	files["settings.gradle.kts"] = &fstest.MapFile{Data: []byte("include(\n    \":core\",\n    \":app\",\n)\ninclude(\":feature-x\", \":bench\")\n")}
+	got := Select(files, config(), []string{"core/src/main/kotlin/Core.kt"}, nil)
+	if want := []string{":app:testDebugUnitTest", ":core:testDebugUnitTest"}; got.Full || !slices.Equal(got.Tasks, want) {
+		t.Fatalf("got %+v, want tasks %v", got, want)
+	}
+	for name, settings := range map[string]string{
+		"unclosed":         "include(\":core\"\n",
+		"groovy continued": "include ':core',\n    ':app', ':feature-x', ':bench'\n",
+	} {
+		files["settings.gradle.kts"] = &fstest.MapFile{Data: []byte(settings)}
+		if got := Select(files, config(), []string{"core/src/main/kotlin/Core.kt"}, nil); !got.Full || !strings.Contains(got.Reason, "include call") {
+			t.Errorf("%s: got %+v, want Full", name, got)
+		}
+	}
+}
+
+// GMS-V0-004: a module that takes the root directory as a value reads a
+// computed root path, and a read through a link names another path.
+func TestGMSV0004RootValueAndLinkedRead(t *testing.T) {
+	for name, build := range map[string]string{
+		"template": "android.sourceSets[\"test\"].resources.srcDir(\"$rootDir/core/fixtures\")\n",
+		"braces":   "val f = \"${rootProject.projectDir}/core/fixtures\"\n",
+		"file":     "val f = File(rootDir, \"core/fixtures\")\n",
+		"layout":   "val f = rootProject.layout.projectDirectory.asFile\n",
+	} {
+		files := fixture()
+		files["feature-x/build.gradle.kts"] = &fstest.MapFile{Data: []byte(build)}
+		if got := Select(files, config(), []string{"core/src/main/kotlin/Core.kt"}, nil); !got.Full || !strings.Contains(got.Reason, "as a value") {
+			t.Errorf("%s: got %+v, want Full", name, got)
+		}
+	}
+	files := fixture()
+	files["feature-x/build.gradle.kts"] = &fstest.MapFile{Data: []byte("val a = rootDir.resolve(\"shared\")\nval b = rootProject.layout.projectDirectory.file(\"docs/README.md\")\nval v = rootProject.extra[\"v\"]\n")}
+	if got := Select(files, config(), []string{"feature-x/src/main/kotlin/X.kt"}, nil); got.Full {
+		t.Fatalf("modelled root reads made the selection Full: %+v", got)
+	}
+	files = fixture()
+	files["shared"] = &fstest.MapFile{Data: []byte("core/src"), Mode: fs.ModeSymlink}
+	delete(files, "shared/src/main/kotlin/S.kt")
+	if got := Select(files, config(), []string{"core/src/main/kotlin/Core.kt"}, nil); !got.Full || !strings.Contains(got.Reason, "through the link shared") {
+		t.Fatalf("a read through a link was modelled: %+v", got)
 	}
 }
