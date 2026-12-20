@@ -98,8 +98,10 @@ All requirements are experimental under the owner's standing lane auto-accept (2
   - an included module directory reached through a symbolic link inside the checkout
   - a `..` literal whose call is followed by a path-changing call (`file("../core").resolveSibling("x")`);
     a settings `resolve("x")` argument is an included-build path like `file("x")`
+  - a module build file whose root reference (`rootDir`, `rootProject.projectDir`) does not start a
+    recorded read
   - a module build file that configures or reads another project (`project(":app") { ... }`,
-    `project(":app").x`, `configure(project(":app"))`), and a root build path argument naming the
+    `project(":app").x`, `configure(project(":app"))`, Groovy's `project(":app", { ... })`), and a root build path argument naming the
     whole checkout (`rootProject.file(".")`)
   - a settings or build file reached through a symbolic link, and a path literal with a backslash escape
     (`"core/\u0066ixtures"`), which is not decoded
@@ -144,6 +146,8 @@ All requirements are experimental under the owner's standing lane auto-accept (2
   does not name keep their own commands. The units are placed even when the plan chose no Gradle
   language unit, because a change the language selectors do not claim (a resource, a manifest) can
   still reach a module's tests. A plan whose only units are these tasks is NARROWED, not NOTHING.
+  The selection verdict MUST report each Gradle language at the `file` tier when its tasks are
+  placed, and at the `full` tier when GMS-V0-012 keeps its full command.
 - `GMS-V0-012`: Each of these MUST keep the declared full commands of the Gradle languages. A
   Full selection or the argument limit MUST place them even when the plan chose no Gradle language
   unit, since an unmodelled path (a script the build runs) can still reach Gradle tests:
@@ -208,6 +212,6 @@ Beamfall Android), never to a smaller set.
 | `GMS-V0-008` | shared directories in `readProject`; `Config.Reads` | `TestGMSV0008SharedSourceDirectory`, `TestGMSV0008DeclaredReads`, `TestGMSV0008LaterSharedArguments`, `TestGMSV0008RootBuildSharedPath`, `TestGMSV0008UnparenthesizedReads` |
 | `GMS-V0-009` | `Select` unowned paths | `TestGMSV0009UnownedPathsFailClosed` |
 | `GMS-V0-010` | task assembly in `Select` | `TestGMSV0010TestlessModulesAndAlways` |
-| `GMS-V0-011` | `placeGradle` in `internal/sessiontest/plan.go`; the `declared:gradle:` case in `Invocations`; `testFillPlan` in `cmd/corvint/test.go` | `TestGMSV0011NarrowedPlanRunsModuleTasks`, `TestGMSV0011EmptySelectionAndOtherLanguages`, `TestGMSV0011GradleTasksAloneAreNarrowed` |
+| `GMS-V0-011` | `placeGradle` in `internal/sessiontest/plan.go`; `gradleTier` in `internal/sessiontest/effect.go`; the `declared:gradle:` case in `Invocations`; `testFillPlan` in `cmd/corvint/test.go` | `TestGMSV0011NarrowedPlanRunsModuleTasks`, `TestGMSV0011EmptySelectionAndOtherLanguages`, `TestGMSV0011GradleTasksAloneAreNarrowed`, `TestGMSV0011VerdictTiers` |
 | `GMS-V0-012` | `placeGradle` guards | `TestGMSV0012FullKeepsDeclaredSuite`, `TestGMSV0012ForcedFullCommandIsKept` |
 | `GMS-V0-013` | `observed` in `Select`; `gradleObserved` in `cmd/corvint/test.go` | `TestGMSV0013ObservedTestsKeepTheirModule` |

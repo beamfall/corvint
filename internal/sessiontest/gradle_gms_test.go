@@ -214,3 +214,27 @@ func TestGMSV0012ForcedFullCommandIsKept(t *testing.T) {
 		t.Fatalf("switched: units %v", got)
 	}
 }
+
+// GMS-V0-011: the selection verdict reports a narrowed Gradle language at
+// the file tier and a Full selection at the full tier, for every language
+// the gradle member names.
+func TestGMSV0011VerdictTiers(t *testing.T) {
+	tiers := func(input Input) map[string]string {
+		got := map[string]string{}
+		for _, runner := range input.SelectionVerdict().Runners {
+			got[runner.Runner] = runner.Tier
+		}
+		return got
+	}
+	narrowed := &gradlemodules.Selection{Modules: []string{":app"}, Tasks: []string{":app:testDebugUnitTest"}, Why: map[string]string{":app": "x"}}
+	if got := tiers(gradleInput(t, narrowed, "kotlin:app/src/A.kt")); got["kotlin"] != contract.TierFile || got["java"] != contract.TierFile {
+		t.Fatalf("narrowed tiers %v", got)
+	}
+	full := &gradlemodules.Selection{Full: true, Reason: "x"}
+	if got := tiers(gradleInput(t, full, "shell:script/x.sh")); got["kotlin"] != contract.TierFull || got["java"] != contract.TierFull {
+		t.Fatalf("full tiers %v", got)
+	}
+	if got := tiers(gradleInput(t, &gradlemodules.Selection{}, "kotlin:docs/x.kt")); got["kotlin"] != "" {
+		t.Fatalf("empty selection tiers %v", got)
+	}
+}

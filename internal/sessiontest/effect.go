@@ -188,9 +188,35 @@ func selectedTier(input Input, id string) (string, string) {
 		}
 		return language, contract.TierFull
 	case runLanguage:
+		if tier, ok := gradleTier(input, language); ok {
+			return language, tier
+		}
 		return language, contract.TierFull
 	}
 	return "", ""
+}
+
+// gradleTier is the tier placeGradle runs for a Gradle language (GMS-V0-011,
+// GMS-V0-012): the selected modules' tasks are file, as a contract run's
+// owning instances are; a Full selection, one too long for one invocation,
+// or any reaching selection under the ci profile keeps the full command; an
+// empty selection runs nothing, "". ok is false for a language the gradle
+// member does not name, or a plan with no selection. A kill switch or an
+// unusable inventory raises the language to full where verdict reads it.
+func gradleTier(input Input, language string) (string, bool) {
+	config, selection := input.Declared.Gradle, input.Gradle
+	if config == nil || selection == nil || !slices.Contains(config.Languages, language) {
+		return "", false
+	}
+	switch {
+	case input.RunnerProfile == ProfileCI && (selection.Full || len(selection.Tasks) != 0),
+		selection.Full,
+		!contract.ArgvFits(append(append([]string{}, config.Argv...), selection.Tasks...)):
+		return contract.TierFull, true
+	case len(selection.Tasks) == 0 || input.RunnerProfile == ProfileCI:
+		return "", true
+	}
+	return contract.TierFile, true
 }
 
 // contractFull reports whether Build runs instance's full command instead of
@@ -304,8 +330,17 @@ func (decision scopeDecision) verdict(input Input) SelectionVerdict {
 		}
 	}
 	for _, id := range input.Selected {
-		if runner, tier := selectedTier(input, id); runner != "" {
+		if runner, tier := selectedTier(input, id); runner != "" && tier != "" {
 			raise(runner, tier)
+		}
+	}
+	if input.Declared.Gradle != nil {
+		// placeGradle runs the Gradle languages whether or not a unit of
+		// theirs was selected: a module-owned resource still selects tasks.
+		for _, language := range input.Declared.Gradle.Languages {
+			if tier, ok := gradleTier(input, language); ok && tier != "" {
+				raise(language, tier)
+			}
 		}
 	}
 	if input.KillSwitch.Full(testid.Go) && (len(input.Universe) != 0 || goSuite(input)) {

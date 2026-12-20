@@ -329,13 +329,13 @@ var (
 	projectCall    = regexp.MustCompile(`\bproject\s*\(\s*(?:path\s*[=:]\s*)?([^,)]*)`)
 	projectLiteral = regexp.MustCompile(`^["'](:[^"'$]*)["']\s*$`)
 	accessor       = regexp.MustCompile(`\bprojects((?:\.[A-Za-z_][A-Za-z0-9_]*)+)`)
-	rootFile       = regexp.MustCompile(`\b(?:rootProject\s*\.\s*file|rootDir\s*\.\s*resolve|rootProject\s*\.\s*layout\s*\.\s*projectDirectory\s*\.\s*(?:dir|file))\s*\(([^)]*)\)?`)
+	rootFile       = regexp.MustCompile(`\b(?:rootProject\s*\.\s*file|(?:rootDir|rootProject\s*\.\s*(?:projectDir|rootDir))\s*\.\s*resolve|rootProject\s*\.\s*layout\s*\.\s*projectDirectory\s*\.\s*(?:dir|file))\s*\(([^)]*)\)?`)
 	// Groovy calls a method without parentheses: project ':core' and
 	// rootProject.file 'core/fixtures'. The argument runs to the end of the
 	// call; one that is not a literal is refused (GMS-V0-004).
 	bareProject    = regexp.MustCompile(`\bproject\s+(["'A-Za-z_][^\n;,)}]*)`)
 	barePathCall   = regexp.MustCompile(`\b(?:file|files|srcDir|srcDirs|dir)\s+(["'$A-Za-z_][^\n;,)}]*)`)
-	bareRootFile   = regexp.MustCompile(`\b(?:rootProject\.file|rootDir\.resolve|rootProject\.layout\.projectDirectory\.(?:dir|file))\s+(["'A-Za-z_][^\n;,)}]*)`)
+	bareRootFile   = regexp.MustCompile(`\b(?:rootProject\.file|(?:rootDir|rootProject\.(?:projectDir|rootDir))\.resolve|rootProject\.layout\.projectDirectory\.(?:dir|file))\s+(["'A-Za-z_][^\n;,)}]*)`)
 	rootLiteral    = regexp.MustCompile(`^\s*["']([^"'$]+)["']\s*$`)
 	stringLiteral  = regexp.MustCompile(`"([^"]*)"|'([^']*)'`)
 	parentSegment  = regexp.MustCompile(`(?:^|/)\.\.(?:/|$)`)
@@ -349,7 +349,7 @@ var (
 	// crossProject configures or reads another project from a module's
 	// build file: project(":app") { dependencies { ... } }, project(":app").x
 	// and configure(project(":app")) (GMS-V0-004).
-	crossProject = regexp.MustCompile(`\bproject\s*\([^()]*\)\s*[{.]|\bconfigure\s*\(\s*(?:(?:listOf|setOf|arrayOf)\s*\(\s*)?project\b`)
+	crossProject = regexp.MustCompile(`\bproject\s*\([^()]*\)\s*[{.]|\bproject\s*\(\s*(?:path\s*[=:]\s*)?["'][^"']*["']\s*,|\bconfigure\s*\(\s*(?:(?:listOf|setOf|arrayOf)\s*\(\s*)?project\b`)
 )
 
 // stripComments removes `//` and `/* */` comments outside string literals,
@@ -670,7 +670,8 @@ func readProject(fsys fs.FS, vouched map[string][]string, vouchedSettings []stri
 			if relativeToRoot.MatchString(build[:loc[0]]) && strings.HasPrefix(strings.TrimSpace(build[loc[1]:]), ")") {
 				continue
 			}
-			if !modelledRoot.MatchString(build[loc[1]:]) {
+			// A root reference counts only where a recorded read starts.
+			if !modelledRoot.MatchString(build[loc[1]:]) || !startsAt(rootFile, build, loc[0]) && !startsAt(bareRootFile, build, loc[0]) {
 				return project{}, fmt.Errorf("%s uses %s as a value, a computed root path that is not modelled", name, build[loc[0]:loc[1]])
 			}
 		}
@@ -868,6 +869,12 @@ func readFirst(fsys fs.FS, names ...string) (string, string, error) {
 
 // relativeDir resolves a literal path written in a build file under dir to
 // a clean repository-relative path; false when it leaves the repository.
+// startsAt reports whether pattern matches text at offset.
+func startsAt(pattern *regexp.Regexp, text string, offset int) bool {
+	loc := pattern.FindStringIndex(text[offset:])
+	return loc != nil && loc[0] == 0
+}
+
 // callEnd is the offset just past the ")" that closes the call text sits
 // in, or -1 when none does; quoted text is skipped.
 func callEnd(text string) int {

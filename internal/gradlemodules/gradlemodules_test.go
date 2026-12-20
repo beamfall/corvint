@@ -603,6 +603,7 @@ func TestGMSV0004RootValueAndLinkedRead(t *testing.T) {
 		"project(\":app\") { dependencies { implementation(project(\":core\")) } }\n",
 		"project(\":app\").dependencies.add(\"implementation\", project(\":core\"))\n",
 		"configure(listOf(project(\":app\"))) { }\n",
+		"project(\":app\", { dependencies { implementation(project(\":core\")) } })\n",
 	} {
 		files = fixture()
 		files["feature-x/build.gradle.kts"] = &fstest.MapFile{Data: []byte(wiring)}
@@ -619,6 +620,11 @@ func TestGMSV0004RootValueAndLinkedRead(t *testing.T) {
 	files["feature-x/build.gradle.kts"] = &fstest.MapFile{Data: []byte("val r = rootProject.file(\"core/\\u0066ixtures\")\n")}
 	if got := Select(files, config(), []string{"core/fixtures/a.json"}, nil); !got.Full || !strings.Contains(got.Reason, "an escaped path") {
 		t.Fatalf("an escaped path was modelled: %+v", got)
+	}
+	files = fixture()
+	files["feature-x/build.gradle.kts"] = &fstest.MapFile{Data: []byte("val r = rootProject.projectDir.resolve(\"core/fixtures\")\n")}
+	if got := Select(files, config(), []string{"core/fixtures/a.json"}, nil); got.Full || !slices.Contains(got.Tasks, ":feature-x:testDebugUnitTest") {
+		t.Fatalf("a rootProject.projectDir read was not selected: %+v", got)
 	}
 	files = fixture()
 	files["feature-x/build.gradle.kts"] = &fstest.MapFile{Data: []byte("val r = rootDir\n    .resolve(\"core/fixtures\")\n")}
