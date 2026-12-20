@@ -100,6 +100,8 @@ All requirements are experimental under the owner's standing lane auto-accept (2
     a settings `resolve("x")` argument is an included-build path like `file("x")`
   - a module build file whose root reference (`rootDir`, `rootProject.projectDir`) does not start a
     recorded read
+  - a module build file that finds a project other than by a literal `project(":x")`
+    (`findProject`, `rootProject.project`, `childProjects`)
   - a module build file that configures or reads another project (`project(":app") { ... }`,
     `project(":app").x`, `configure(project(":app"))`, Groovy's `project(":app", { ... })`), and a root build path argument naming the
     whole checkout (`rootProject.file(".")`)

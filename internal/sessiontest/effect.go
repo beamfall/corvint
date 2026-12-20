@@ -324,7 +324,11 @@ func (decision scopeDecision) verdict(input Input) SelectionVerdict {
 		verdict.Unknown = append(verdict.Unknown, EffectEntry{Reason: entry.Reason, Detail: entry.Detail, Effect: action.effect, Hint: hint})
 		switch {
 		case action.suite != "":
-			raise(action.suite, contract.TierFull)
+			if _, gradle := gradleTier(input, action.suite); !gradle {
+				// placeGradle replaces a Gradle language's suite; the loop
+				// below reports the tier it runs instead.
+				raise(action.suite, contract.TierFull)
+			}
 		case action.module != "":
 			raise("go", contract.TierFull)
 		}

@@ -230,6 +230,17 @@ func TestGMSV0011VerdictTiers(t *testing.T) {
 	if got := tiers(gradleInput(t, narrowed, "kotlin:app/src/A.kt")); got["kotlin"] != contract.TierFile || got["java"] != contract.TierFile {
 		t.Fatalf("narrowed tiers %v", got)
 	}
+	// A Kotlin frontier that adds the Kotlin suite runs the module tasks
+	// placeGradle puts in its place, not the suite.
+	unowned := gradleInput(t, narrowed)
+	unowned.Unknown = []Unknown{{Reason: "LANGUAGE_FRONTIER", Detail: "kotlin:ambiguous-declaration"}}
+	m, err := Build(unowned)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := tiers(unowned); slices.Contains(unitNames(m), "declared:kotlin") || got["kotlin"] == contract.TierFull {
+		t.Fatalf("frontier units %v tiers %v", unitNames(m), got)
+	}
 	full := &gradlemodules.Selection{Full: true, Reason: "x"}
 	if got := tiers(gradleInput(t, full, "shell:script/x.sh")); got["kotlin"] != contract.TierFull || got["java"] != contract.TierFull {
 		t.Fatalf("full tiers %v", got)

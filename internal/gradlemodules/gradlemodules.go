@@ -349,7 +349,11 @@ var (
 	// crossProject configures or reads another project from a module's
 	// build file: project(":app") { dependencies { ... } }, project(":app").x
 	// and configure(project(":app")) (GMS-V0-004).
-	crossProject = regexp.MustCompile(`\bproject\s*\([^()]*\)\s*[{.]|\bproject\s*\(\s*(?:path\s*[=:]\s*)?["'][^"']*["']\s*,|\bconfigure\s*\(\s*(?:(?:listOf|setOf|arrayOf)\s*\(\s*)?project\b`)
+	// projectLookup finds a project some way other than a literal
+	// project(":x"): findProject(":core")!!, rootProject.project(":core"),
+	// rootProject.subprojects, getChildProjects() (GMS-V0-004).
+	projectLookup = regexp.MustCompile(`\b(?:findProject|getChildProjects|childProjects|getAllprojects|getSubprojects)\b|\brootProject\s*\.\s*(?:project|subprojects|allprojects|findProject)\b`)
+	crossProject  = regexp.MustCompile(`\bproject\s*\([^()]*\)\s*[{.]|\bproject\s*\(\s*(?:path\s*[=:]\s*)?["'][^"']*["']\s*,|\bconfigure\s*\(\s*(?:(?:listOf|setOf|arrayOf)\s*\(\s*)?project\b`)
 )
 
 // stripComments removes `//` and `/* */` comments outside string literals,
@@ -638,6 +642,9 @@ func readProject(fsys fs.FS, vouched map[string][]string, vouchedSettings []stri
 		}
 		if dynamicProject.MatchString(build) || crossProject.MatchString(build) {
 			return project{}, fmt.Errorf("%s configures other projects", name)
+		}
+		if projectLookup.MatchString(build) {
+			return project{}, fmt.Errorf("%s looks up a project other than by a literal project path", name)
 		}
 		if appliedScript.MatchString(build) {
 			return project{}, fmt.Errorf("%s applies another script, which is not modelled", name)

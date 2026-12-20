@@ -594,6 +594,16 @@ func TestGMSV0004RootValueAndLinkedRead(t *testing.T) {
 	if got := Select(files, config(), []string{"feature-x/fixtures/a.json"}, nil); !got.Full || !strings.Contains(got.Reason, "chains a call") {
 		t.Fatalf("a chained relative read was modelled: %+v", got)
 	}
+	for _, lookup := range []string{
+		"dependencies { implementation(findProject(\":core\")!!) }\n",
+		"dependencies { implementation(rootProject.project(\":core\")) }\n",
+	} {
+		files = fixture()
+		files["feature-x/build.gradle.kts"] = &fstest.MapFile{Data: []byte(lookup)}
+		if got := Select(files, config(), []string{"core/src/main/kotlin/Core.kt"}, nil); !got.Full || !strings.Contains(got.Reason, "looks up a project") {
+			t.Fatalf("project lookup %q was modelled: %+v", lookup, got)
+		}
+	}
 	files = fixture()
 	files["settings.gradle.kts"] = &fstest.MapFile{Data: []byte("include(\":core\", \":app\", \":feature-x\", \":bench\")\nincludeBuild(rootDir.resolve(\"core/plugins\"))\n")}
 	if got := Select(files, config(), []string{"core/plugins/build.gradle.kts"}, nil); !got.Full {
