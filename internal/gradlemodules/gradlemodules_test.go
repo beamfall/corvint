@@ -710,3 +710,15 @@ func TestGMSV0004OwnReadThroughLink(t *testing.T) {
 		}
 	}
 }
+
+// GMS-V0-004: a settings file that applies another script can include
+// modules the reader never sees, so it is not modelled.
+func TestGMSV0004SettingsAppliesScript(t *testing.T) {
+	for _, line := range []string{`apply(from = "modules.gradle.kts")`, `apply from: "modules.gradle"`} {
+		files := fixture()
+		files["settings.gradle.kts"] = &fstest.MapFile{Data: []byte("include(\":core\")\n" + line + "\n")}
+		if got := Select(files, config(), []string{"core/src/main/kotlin/Core.kt"}, nil); !got.Full || !strings.Contains(got.Reason, "applies another script") {
+			t.Fatalf("settings with %s was modelled: %+v", line, got)
+		}
+	}
+}

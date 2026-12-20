@@ -477,6 +477,10 @@ func readProject(fsys fs.FS, vouched map[string][]string, vouchedSettings []stri
 	if settingsHook.MatchString(text) {
 		return project{}, fmt.Errorf("%s configures projects from the settings", settingsName)
 	}
+	// An applied script can include modules this reader never sees.
+	if appliedScript.MatchString(text) {
+		return project{}, fmt.Errorf("%s applies another script, which is not modelled", settingsName)
+	}
 	p := project{dirs: map[string]string{}, shared: map[string][]string{}, dependents: map[string][]string{}}
 	for _, loc := range includeCall.FindAllStringSubmatchIndex(text, -1) {
 		var arguments []string
