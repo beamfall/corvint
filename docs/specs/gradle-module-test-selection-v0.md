@@ -159,7 +159,10 @@ All requirements are experimental under the owner's standing lane auto-accept (2
     `resourceConfigurations`. Anything else, such as `registerDirs(dirs)`, `addDirs(alias)`, `other += dirs`
     or `fun share() = dirs`, selects Full. Every call on such a collection, or on a source directory set
     (`kotlin.directories.add(p)`, `java.directories.addAll(ps)`), other than a read-only member checks its
-    arguments as reads, so `dirs.fill(p)` with an unresolved `p` selects Full even when dirs is never read; a
+    arguments as reads, so `dirs.fill(p)` with an unresolved `p` selects Full even when dirs is never read.
+    A file's own name (`f.name`, `f.getName()`) taken as a whole path, as in
+    `srcDir(file("unused/fixtures").name)`, reads a different directory than its literal and selects Full;
+    it is placed only as the child of `File(base, src.name)`; a
     declared
     name joined into a path with `+`, as in `srcDir(left + right)`, fails closed unless it is
     declared as a collection, such as `listOf(...)`, in parentheses too; a read of a

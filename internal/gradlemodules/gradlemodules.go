@@ -2146,8 +2146,40 @@ func unresolvedRead(build string, vouched []string) string {
 		if r.anyWholeDir(args, -1) || r.boundWholeDir(args, s.at) || !r.value(s.argument, s.at) {
 			return strings.TrimSpace(s.argument)
 		}
+		// srcDir(file("unused/fixtures").name) reads fixtures under the
+		// module, not the literal: a file's own name is placed only as the
+		// child of File(base, src.name).
+		for _, a := range args {
+			if a = strings.TrimSpace(a); r.nameOnly(a) {
+				return a
+			}
+		}
 	}
 	return ""
+}
+
+// nameOnlyValue ends a value that keeps only a file's own name, dropping
+// the directory the reader recorded: f.name, f.getName().
+var nameOnlyValue = regexp.MustCompile(`\??\.\s*(?:name|nameWithoutExtension|extension|fileName|getName\s*\(\s*\)|getFileName\s*\(\s*\)|getNameWithoutExtension\s*\(\s*\))\s*$`)
+
+// nameOnly reports whether arg, or the value a name it is declared from,
+// is a file's own name taken as a whole path.
+func (r resolver) nameOnly(arg string) bool {
+	for range 8 {
+		arg = ungroup(strings.TrimSpace(arg))
+		if nameOnlyValue.MatchString(arg) {
+			return true
+		}
+		if !identifier.MatchString(arg) {
+			return false
+		}
+		m := regexp.MustCompile(`\b(?:val|var|def)\s+` + regexp.QuoteMeta(arg) + `\b[^=\n]*=\s*([^\n;]+)`).FindStringSubmatch(r.build)
+		if m == nil {
+			return false
+		}
+		arg = m[1]
+	}
+	return true
 }
 
 // collectionCallSink is a call on a named receiver: dirs.add( or
