@@ -2038,11 +2038,44 @@ func unresolvedRead(build string, vouched []string) string {
 		if javaFileAPI.MatchString(s.call) && len(args) > 1 {
 			args = nil
 		}
-		if r.anyWholeDir(args, -1) || !r.value(s.argument, s.at) {
+		if r.anyWholeDir(args, -1) || r.boundWholeDir(args, s.at) || !r.value(s.argument, s.at) {
 			return strings.TrimSpace(s.argument)
 		}
 	}
 	return ""
+}
+
+// boundWholeDir reports whether an argument is a lambda parameter or loop
+// variable that takes a whole module directory, as d does in
+// listOf(projectDir).forEach { d -> srcDir(d) } and
+// for (d in listOf(projectDir)) srcDir(d).
+func (r resolver) boundWholeDir(args []string, at int) bool {
+	for _, arg := range args {
+		name := strings.TrimSpace(arg)
+		if !identifier.MatchString(name) {
+			continue
+		}
+		if receiver, dot := r.lambdaReceiver(name, at); dot >= 0 && r.wholeDir(receiver, 0) {
+			return true
+		}
+		// Any for loop over the name is checked, wherever it is, so a loop
+		// the sink sits in is never missed.
+		loop := regexp.MustCompile(`\bfor\s*\(\s*(?:va[lr]\s+|def\s+)?` + regexp.QuoteMeta(name) + `\s*(?::[^()]*?)?\s*(?:\bin\b|:)\s*`)
+		for _, m := range loop.FindAllStringIndex(r.build, -1) {
+			if slices.ContainsFunc(r.literals, func(l []int) bool { return l[0] <= m[0] && m[0] < l[1] }) {
+				continue
+			}
+			open := strings.LastIndexByte(r.build[:m[1]], '(')
+			end := closerOf(r.build[open+1:])
+			if end < 0 {
+				return true
+			}
+			if r.wholeDir(strings.TrimSpace(r.build[m[1]:open+1+end]), 0) {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // resolver decides whether values in build are placed: see value.
