@@ -7,6 +7,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/Beamfall/corvint/internal/linecov"
 )
 
 // TestTrimpathCollect builds linecov the way the Linecov index workflow does,
@@ -35,7 +37,16 @@ func TestTrimpathCollect(t *testing.T) {
 	if b, err := cmd.CombinedOutput(); err != nil {
 		t.Fatalf("collect from a -trimpath build: %v: %s", err, b)
 	}
-	if fi, err := os.Stat(out); err != nil || fi.Size() == 0 {
-		t.Fatalf("collect wrote no index: %v", err)
+	// A written index alone does not show a test ran: collect skips outcomes
+	// without records, so require the passing test's record.
+	ix, err := linecov.Load(out)
+	if err != nil {
+		t.Fatal(err)
 	}
+	for _, rec := range ix.Tests {
+		if rec.Name == "TestPass" {
+			return
+		}
+	}
+	t.Fatalf("index records no TestPass: %+v", ix.Tests)
 }
