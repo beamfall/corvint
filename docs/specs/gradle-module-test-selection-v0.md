@@ -267,7 +267,10 @@ All requirements are experimental under the owner's standing lane auto-accept (2
   directory's own module. So MUST a module for each path its `reads` entry declares. A literal in
   the root build file that names a path inside a module (`subprojects { srcDir(rootProject.file(
   "core/fixtures")) }`), or a directory that holds modules (`rootProject.file("libs")` over
-  `:libs:core` and `:libs:app`), MUST make every module own changes under that path.
+  `:libs:core` and `:libs:app`), MUST make every module own changes under that path. A relative
+  literal read in a root block that configures other projects (`subprojects`, `allprojects`,
+  `project(":app") { }`, `configure(...) { }`) resolves against each of them, so unless
+  `rootProject.file(...)` or `rootDir.resolve(...)` anchors it to the root it MUST select Full.
 - `GMS-V0-009`: A changed path that no module owns, and that no ignore glob matches, MUST select
   Full.
 - `GMS-V0-010`: A selected module's tasks MUST be its `modules` override, or else `<module>:<task>`.

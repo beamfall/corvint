@@ -432,6 +432,40 @@ func TestGMSV0008RootBuildSharedPath(t *testing.T) {
 	if got.Full || slices.Contains(got.Tasks, ":feature-x:testDebugUnitTest") {
 		t.Fatalf("an unshared :core path selected :feature-x: %+v", got)
 	}
+	// A relative read in a block that configures other projects resolves
+	// against each of them, so app/fixtures/data, under :app:fixtures, is
+	// read by :app: not modelled.
+	for name, build := range map[string]string{
+		"anchored":      `subprojects { sourceSets { test { resources.srcDir(rootProject.file("app/fixtures/data")) } } }`,
+		"subprojects":   `subprojects { sourceSets { test { resources.srcDir("fixtures/data") } } }`,
+		"allprojects":   `allprojects { sourceSets { test { resources.srcDir(file("fixtures/data")) } } }`,
+		"project block": `project(":app") { sourceSets { test { resources.srcDir("fixtures/data") } } }`,
+		"configure":     `configure(subprojects) { sourceSets { test { resources.srcDir("fixtures/data") } } }`,
+		"groovy":        `subprojects { sourceSets { test { resources.srcDir 'fixtures/data' } } }`,
+	} {
+		nested := fstest.MapFS{
+			"settings.gradle.kts":           {Data: []byte(`include(":app", ":app:fixtures", ":bench")`)},
+			"bench/build.gradle.kts":        {Data: []byte(`plugins { }`)},
+			"build.gradle.kts":              {Data: []byte(build)},
+			"app/build.gradle.kts":          {Data: []byte(`plugins { }`)},
+			"app/fixtures/build.gradle.kts": {Data: []byte(`plugins { }`)},
+			"app/fixtures/data/a.json":      {Data: []byte(`{}`)},
+		}
+		if name == "groovy" {
+			nested["build.gradle"] = nested["build.gradle.kts"]
+			delete(nested, "build.gradle.kts")
+		}
+		got := Select(nested, config(), []string{"app/fixtures/data/a.json"}, nil)
+		if name == "anchored" {
+			if got.Full || !slices.Contains(got.Tasks, ":app:testDebugUnitTest") {
+				t.Fatalf("an anchored root read did not select :app: %+v", got)
+			}
+			continue
+		}
+		if !got.Full || !strings.Contains(got.Reason, "relative to each project") && name != "project block" {
+			t.Fatalf("%s: a project-relative root read narrowed: %+v", name, got)
+		}
+	}
 }
 
 // GMS-V0-008: a relative read is found whatever carries it, Groovy calls

@@ -824,6 +824,14 @@ func readProject(fsys fs.FS, vouched map[string][]string, vouchedSettings []stri
 			return project{}, fmt.Errorf("%s changes a path %q it reads, which is not modelled", rootName, read)
 		}
 		clean, ok := relativeDir(".", read)
+		// subprojects { srcDir("fixtures/data") } reads fixtures/data in
+		// each project it configures, not in the checkout, so a relative
+		// read there that rootProject.file or rootDir.resolve does not
+		// anchor is not modelled (GMS-V0-008).
+		if ok && inProjectBlock(root, loc[0]) && !rootAnchored.MatchString(root[:loc[0]]) &&
+			(pathArgument(root, loc[0]) || flowsToPathCall(root, loc[0])) {
+			return project{}, fmt.Errorf("%s reads %q relative to each project it configures, which is not modelled", rootName, read)
+		}
 		if !ok {
 			// An absolute path a path call takes can name any module's
 			// files (GMS-V0-004).
@@ -1442,6 +1450,30 @@ func pathLookups(build string) []string {
 		keys = append(keys, strings.TrimSpace(key))
 	}
 	return keys
+}
+
+var (
+	// projectBlock opens a block that configures other projects:
+	// subprojects {, allprojects {, project(":app") { and
+	// configure(subprojects.filter { ... }) {.
+	projectBlock = regexp.MustCompile(`\b(?:subprojects|allprojects|project\s*\(\s*["'][^"'\n]*["']\s*\)|configure\s*\([^{}\n]*\))\s*\{`)
+	// rootAnchored ends a call that resolves its first argument against
+	// the root project: rootProject.file( or rootDir.resolve(.
+	rootAnchored = regexp.MustCompile(`(?:\brootProject\s*\??\.\s*(?:file|files|fileTree|layout\s*\.\s*projectDirectory\s*\.\s*(?:dir|file))|\brootDir\s*\??\.\s*resolve|\brootProject\s*\??\.\s*(?:projectDir|rootDir)\s*\??\.\s*resolve)\s*\(\s*$`)
+)
+
+// inProjectBlock reports whether at lies inside a block that configures
+// other projects, where a relative path resolves against each of them.
+func inProjectBlock(build string, at int) bool {
+	for _, m := range projectBlock.FindAllStringIndex(build, -1) {
+		if m[1] > at {
+			break
+		}
+		if end := closerOf(build[m[1]:]); end < 0 || at < m[1]+end {
+			return true
+		}
+	}
+	return false
 }
 
 // closerOf returns the index of the ), ] or } that closes the bracket text
