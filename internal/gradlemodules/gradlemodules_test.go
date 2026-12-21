@@ -870,6 +870,8 @@ func TestGMSV0004ComputedModuleReadFailsClosed(t *testing.T) {
 		"env in call":     "sourceSets { test { resources.srcDir(System.getenv(\"FIXTURES\")) } }\n",
 		"named key":       "val key = \"fixturesDir\"\nval fixtures = providers.gradleProperty(key).get()\nsourceSets { test { resources.srcDir(fixtures) } }\n",
 		"helper":          "fun fixturePath(): String {\n    return providers.gradleProperty(\"fixturesDir\").get()\n}\nsourceSets { test { resources.srcDir(fixturePath()) } }\n",
+		"typed map":       "val fixtures = providers.gradleProperty(\"fixturesDir\").get()\nval paths: Map<String, String> = mapOf(\"test\" to \"$fixtures/data\")\nsourceSets { test { resources.srcDir(paths.getValue(\"test\")) } }\n",
+		"nested type":     "val fixtures = providers.gradleProperty(\"fixturesDir\").get()\nval paths: Map<String, List<String>> = mapOf(\"test\" to listOf(\"$fixtures/data\"))\nsourceSets { test { resources.srcDirs(paths.getValue(\"test\")) } }\n",
 		"groovy bare env": "sourceSets { test { resources.srcDir System.getenv(\"FIXTURES\") } }\n",
 		"groovy helper":   "def fixturePath() { providers.gradleProperty(\"fixturesDir\").get() }\nsourceSets { test { resources.srcDir(fixturePath()) } }\n",
 		"helper expr":     "fun fixturePath() = providers.gradleProperty(\"fixturesDir\").get()\nsourceSets { test { resources.srcDir(fixturePath()) } }\n",

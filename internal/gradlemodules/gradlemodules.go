@@ -1297,7 +1297,7 @@ func closerOf(text string) int {
 // f(), def f(), String f(x) or private fun <T> Project.f().
 var functionDeclaration = regexp.MustCompile(`^\s*(?:(?:private|internal|public|protected|override|static|inline|final)\s+)*(?:fun|def|String|File|Object|Path)\s+(?:<[^>]*>\s*)?(?:\w+\.)*([A-Za-z_]\w*)\s*\(`)
 
-var declaration = regexp.MustCompile(`^\s*(?:[\w, ]+->\s*)?(?:(?:private|internal|public|const|lateinit)\s+)*(?:(?:val|var|def|String|File|Object)\s+)?(?:\w+\.)*([A-Za-z_]\w*)\s*(?::\s*[\w.<>?]+\s*)?(?:[+-]?=(?:[^=]|$)|\bby\b)`)
+var declaration = regexp.MustCompile(`^\s*(?:[\w, ]+->\s*)?(?:(?:private|internal|public|const|lateinit)\s+)*(?:(?:val|var|def|String|File|Object)\s+)?(?:\w+\.)*([A-Za-z_]\w*)\s*(?::\s*[\w.<>?,* ]+?\s*)?(?:[+-]?=(?:[^=]|$)|\bby\b)`)
 
 // declared returns the name a declaration at the start of offset's
 // statement binds, or "". A statement starts after ;, { or }, or after a
