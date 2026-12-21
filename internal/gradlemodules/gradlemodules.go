@@ -2170,7 +2170,7 @@ func unresolvedRead(build string, vouched []string) string {
 		// module, not the literal: a file's own name is placed only as the
 		// child of File(base, src.name).
 		for _, a := range args {
-			if a = strings.TrimSpace(a); r.nameOnly(a) {
+			if a = strings.TrimSpace(a); r.nameOnly(a, map[string]bool{}) {
 				return a
 			}
 		}
@@ -2185,8 +2185,9 @@ var nameOnlyValue = regexp.MustCompile(`\??\.\s*(?:name|nameWithoutExtension|ext
 // nameOnly reports whether arg, or the value a name it is declared from,
 // is a file's own name taken as a whole path, through any member read or
 // call after it (f.name.toString(), f.name.trim()) and any one-argument
-// path wrapper around it (file(f.name)).
-func (r resolver) nameOnly(arg string) bool {
+// path wrapper around it (file(f.name)), and through the result of a
+// helper it calls or the value of a name it reads, each followed once.
+func (r resolver) nameOnly(arg string, seen map[string]bool) bool {
 	for range 16 {
 		arg = ungroup(strings.TrimSpace(arg))
 		if nameOnlyValue.MatchString(arg) {
@@ -2200,17 +2201,49 @@ func (r resolver) nameOnly(arg string) bool {
 			arg = receiver
 			continue
 		}
-		if !identifier.MatchString(arg) {
+		if m := helperCall.FindStringSubmatchIndex(arg); m != nil && closerOf(arg[m[1]:]) == len(arg)-m[1]-1 {
+			name := arg[m[2]:m[3]]
+			if seen[name+"()"] {
+				return false
+			}
+			seen[name+"()"] = true
+			for _, h := range r.helpers() {
+				if h.name != name {
+					continue
+				}
+				body := r.build[h.body[0]:h.body[1]]
+				results := []string{body}
+				if !h.expression {
+					results = nil
+					for _, ret := range returnValue.FindAllStringIndex(body, -1) {
+						at := h.body[0] + ret[1]
+						results = append(results, r.build[at:expressionEnd(r.build, at)])
+					}
+				}
+				for _, result := range results {
+					if r.nameOnly(result, seen) {
+						return true
+					}
+				}
+			}
 			return false
 		}
-		m := regexp.MustCompile(`\b(?:val|var|def)\s+` + regexp.QuoteMeta(arg) + `\b[^=\n]*=\s*([^\n;]+)`).FindStringSubmatch(r.build)
-		if m == nil {
+		if !identifier.MatchString(arg) || seen[arg] {
 			return false
 		}
-		arg = m[1]
+		seen[arg] = true
+		for _, m := range regexp.MustCompile(`\b(?:val|var|def)\s+`+regexp.QuoteMeta(arg)+`\b[^=\n]*=`).FindAllStringIndex(r.build, -1) {
+			if r.nameOnly(r.build[m[1]:expressionEnd(r.build, m[1])], seen) {
+				return true
+			}
+		}
+		return false
 	}
 	return true
 }
+
+// returnValue starts the value a block-bodied helper returns.
+var returnValue = regexp.MustCompile(`\breturn\s+`)
 
 // codeOnly returns text with the contents of every string literal that
 // holds no template blanked, so a project reference in a description or

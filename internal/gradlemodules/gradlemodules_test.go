@@ -1323,6 +1323,8 @@ func TestGMSV0004UnplacedReadFailsClosed(t *testing.T) {
 		"name taken as a path":                    {"app/build.gradle.kts", "sourceSets { test { resources.srcDir(file(\"unused/fixtures\").name) } }\n"},
 		"converted name taken as a path":          {"app/build.gradle.kts", "sourceSets { test { resources.srcDir(file(\"unused/fixtures\").name.toString()) } }\n"},
 		"wrapped name taken as a path":            {"app/build.gradle.kts", "sourceSets { test { resources.srcDir(file(file(\"unused/fixtures\").name)) } }\n"},
+		"helper name taken as a path":             {"app/build.gradle.kts", "fun fixtures() = file(\"unused/fixtures\").name\nsourceSets { test { resources.srcDir(fixtures()) } }\n"},
+		"block helper name taken as a path":       {"app/build.gradle.kts", "fun fixtures(): String {\n    return file(\"unused/fixtures\").name\n}\nsourceSets { test { resources.srcDir(fixtures()) } }\n"},
 		"bound name taken as a path":              {"app/build.gradle.kts", "val n = file(\"unused/fixtures\").name\nsourceSets { test { resources.srcDir(n) } }\n"},
 		"groovy name taken as a path":             {"app/build.gradle", "sourceSets { test { resources.srcDir file('unused/fixtures').getName() } }\n"},
 		"directory set add":                       {"app/build.gradle.kts", "val fixtureHome = settingsObject.path\nkotlin.sourceSets.main { kotlin.directories.add(fixtureHome) }\n"},
