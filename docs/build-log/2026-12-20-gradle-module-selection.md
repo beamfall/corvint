@@ -60,3 +60,10 @@ the checkout. Both are fixed in the code, not suppressed. The next Greptile run 
 older gaps: a settings literal under `dir("core")` was placed at the root, and a fallback reason
 followed map order. A settings literal now counts only when it is read from the root directory
 (GMS-V0-004), and the reason follows name order.
+
+Two runs on `fa4ac0c73` disagreed: 5/5, then 3/5 with two P1s, both in Groovy: a slashy path
+(`resources.srcDir(/test/)`) and a path cast (`('core/repo-url.txt' as File).text`) were neither
+recorded nor refused. Every round had found another Groovy spelling, and neither repository this selector
+serves (beamfall-android, beamfall-android-ui) has a Groovy build, so a Groovy settings or build file now selects Full and the Groovy
+reading is removed. Settings files are held to the build files' rule: a read the reader cannot place
+is refused. `beamfall-android` needs one more vouch for that, `::file`.

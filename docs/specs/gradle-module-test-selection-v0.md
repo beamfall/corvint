@@ -45,7 +45,7 @@ All requirements are experimental under the owner's standing lane auto-accept (2
   - optional `ignore`: relative globs for paths no module or test reads.
   - optional `reads`: per-module relative paths its tests read at run time outside its directory.
   - optional `computedSettings`: exact arguments of computed `uri`, `file`, `files` and `includeBuild` calls
-    in the settings file, or whole calls on another directory (`kitDir.resolve("x")`), that name nothing inside the repository (a sibling checkout chosen by an
+    in the settings file, callable references (`::file`), or whole calls on another directory (`kitDir.resolve("x")`), that name nothing inside the repository (a sibling checkout chosen by an
     environment variable); any other computed settings path selects FULL
   - optional `computedReads`: per-module exact arguments of computed `rootProject.file` reads that
     the project vouches name nothing a test reads in the repository, and exact string literals
@@ -62,18 +62,26 @@ All requirements are experimental under the owner's standing lane auto-accept (2
   line start or not, with literal project paths. Settings and build files MUST be read only inside
   the checkout. Each of these MUST select Full, naming the cause:
   - a missing settings file
-  - a computed include, an `include(` without its closing parenthesis, or a Groovy `include` whose
-    argument list ends in a comma (it continues on another line); a parenthesized include that
-    spans lines is read whole
+  - a Groovy script: a `settings.gradle`, or a root or module `build.gradle`, whatever it holds. Only
+    the Kotlin DSL is read; Groovy names a path in forms no list closes (`srcDir(/test/)`,
+    `('core/x' as File).text`, a call without parentheses)
+  - a computed include, an `include(` without its closing parenthesis, or `include` named without a
+    call (`forEach(::include)`); a parenthesized include that spans lines is read whole
   - a `projectDir` or `buildFileName` override, matched case-insensitively
   - a settings hook that configures projects (`beforeProject`, `afterProject`, `allprojects`,
     `subprojects`, `projectsLoaded`, `projectsEvaluated`)
-  - a `project(...)` reference, `projects.` accessor or applied script (`apply from`) in the root
+  - a `project(...)` reference, `projects.` accessor or applied script (`apply(from = ...)`) in the root
     build file
-  - a `uri`, `file`, `files`, `dir`, `dirs` or `includeBuild` call in the settings file, with or without parentheses,
+  - a `uri`, `file`, `files`, `dir`, `dirs` or `includeBuild` call in the settings file
     whose argument is not one literal, a sole such call with one literal argument, or an exact
-    argument `computedSettings` vouches for; every argument of a Groovy call without parentheses is
-    checked, `files 'a', 'b'` and a list continued after a trailing comma alike
+    argument `computedSettings` vouches for; every argument of `files` is checked
+  - any other read in the settings file whose path the reader cannot place, by the same rule as a
+    build file's below, unless `computedSettings` holds the exact text the reason names; a literal
+    read from the root directory (`rootDir.resolve("x")`) is placed
+  - a callable reference that can read a path unseen (`::file`, `::File`, `::uri`, as in
+    `paths.map(::file)`), or a plain name in backticks (`` `file`(p) ``), in a settings or build file,
+    unless `computedSettings` or `computedReads` holds its exact text; a name that needs its backticks
+    (`` `java-library` ``) is accepted
   - a Java or Kotlin file API call in the settings file (`File`, `FileInputStream`, `FileReader`,
     `RandomAccessFile`, `ZipFile`, `JarFile`, Kotlin's `Path`, `Paths.get`, `Path.of`, any `Files.`
     method such as `Files.readString`) other than `File(rootDir, "x")`,
@@ -81,7 +89,7 @@ All requirements are experimental under the owner's standing lane auto-accept (2
     settings read, a sole `file("x")` argument, or an exact argument `computedSettings` vouches for:
     a relative path resolves against the JVM's working directory, which Gradle does not fix
   - a directory walk or listing in the settings file (`walk`, `walkTopDown`, `listFiles`, `list`,
-    `listDirectoryEntries`, Groovy's `eachFile` and `eachDir` forms, `traverse`, `fileTree`), which
+    `listDirectoryEntries`, `fileTree`), which
     finds the files it reads at run time
   - a settings `resolve` call (`rootDir.resolve(name)`), held to the same rule as `file`: one literal
     or an argument `computedSettings` vouches for
@@ -96,8 +104,6 @@ All requirements are experimental under the owner's standing lane auto-accept (2
     `resolveSibling`), any `/` join with a string, and any `resolve` of a literal with a `..` segment
     on anything but the root directory, whatever name, lambda or scope holds the path (`g = f` then
     `g.parentFile`, `f.let { g -> g.parentFile }`)
-  - a Groovy call without parentheses (`project ':core'`, `rootProject.file 'x'`, and in the root
-    build file `srcDir "x"` and the other path calls) whose argument is not one literal; with one literal it is read like the parenthesized call
   - in the root build file, a `file`, `files`, `srcDir`, `srcDirs`, `dir` or `rootDir.resolve` call
     whose argument is neither one literal nor another such call with one literal argument and
     nothing chained onto it, or a computed (`$`) or joined
@@ -107,9 +113,9 @@ All requirements are experimental under the owner's standing lane auto-accept (2
     extends (`project(":core" + suffix)`)
   - an unknown `projects.` accessor
   - a `subprojects {}` or `allprojects {}` block in a module build file
-  - an `apply(from = ...)` or `apply from:` script in a module build file
-  - an applied script in any other spelling: `apply { from(...) }`, `apply(mapOf("from" to ...))` or
-    `apply([from: ...])` or `apply(['from': ...])`, in settings, root or module builds
+  - an `apply(from = ...)` script in a module build file
+  - an applied script in any other spelling: `apply { from(...) }`, or `apply(mapOf("from" to ...))`,
+    in settings, root or module builds
   - a settings rename of a project (`project(":a").name = "b"` or `setName`), which moves its task
     path away from its directory; `rootProject.name` is not a rename
   - both `build.gradle` and `build.gradle.kts` (or both settings files) in one directory, since
@@ -124,11 +130,11 @@ All requirements are experimental under the owner's standing lane auto-accept (2
   - a computed or joined module-relative string literal that a path call takes (`file`, `files`,
     `fileTree`, `srcDir`, `srcDirs`, `setSrcDirs`, `resources`, `from`, `into`, `dir`, `resolve`,
     `resolveSibling`, `File`, `Paths.get`, `Path.of`, as an argument or anywhere inside one: a nested
-    call, typed collection, Groovy list or lambda, Groovy's bare `srcDir "x"` or `srcDirs = ["x"]`, or through a
+    call, typed collection or lambda, `srcDirs = listOf("x")`, or through a
     name declared from it, as in `val p = "$fixtures/data"` then `srcDir(p)`, whatever type it declares,
     `val paths: Map<String, String> = mapOf(...)` included, or into a lambda or loop over that name,
     as in `paths.forEach { srcDir(it) }` or `for (p in paths) { srcDir(p) }`, or into a parameter of the
-    build's own function, as in `addFixtures(p)` with `def addFixtures(dir) { srcDir(dir) }`, and on through any further helper or lambda that parameter is passed to;
+    build's own function, as in `addFixtures(p)` with `fun addFixtures(dir: String) { srcDir(dir) }`, and on through any further helper or lambda that parameter is passed to;
     a lambda chained onto the lookup itself, as in `gradleProperty("f").map { file(it).readText() }`,
     is followed the same way), unless `computedReads` names
     that module and that exact literal: its variable can leave the static prefix
@@ -143,7 +149,7 @@ All requirements are experimental under the owner's standing lane auto-accept (2
     directly or through a declared name, unless `computedReads` names that module and the lookup's
     exact key argument, as in `"fixturesDir"` or `key` (a delegate's own name); a root build's
     lookup fails closed unless `computedReads[":"]` names its exact key. A name bound with `by`, or a function whose body holds the value
-    (`def fixturePath() { ... }`), is followed like one bound with `=`
+    (`fun fixturePath(): String { ... }`), is followed like one bound with `=`
   - any file read whose path the reader cannot place, in a module or the root build, however the value
     reached it: the argument of a path call, of Kotlin's `Path`, of any Java NIO `Files` method
     (`Files.readString`, `java.nio.file.Files.readAllBytes`) or of `FileInputStream`, `FileReader`,
@@ -152,16 +158,16 @@ All requirements are experimental under the owner's standing lane auto-accept (2
     expression, an `else`, elvis or operator on the next line included, and every later
     `p = x` assignment, behind an unbraced `if` too, must resolve as well (a compound assignment such as
     `p += "tures/data"` to a name that is not a collection fails closed, since the path it joins is never checked whole), and so must a value put in a
-    collection (`dirs.add(x)`, `dirs[0] = x`, `dirs << x`, a file collection's `dirs.setFrom(x)` or
-    `dirs.from(x)`, with or without parentheses, also through
-    `val alias = dirs`, grouped as `def alias = (dirs)` or cast as `val alias = dirs as MutableList<String>` too) or passed to a helper, none of them a whole module directory, while an `apply`, `also` or `run` block or `with` on it
-    fails closed, and so does a collection declared by a collection call or Groovy list handed to a function the build declares (`addDirs(dirs)`,
-    `addDirs dirs`, `dirs.addDir()`), which can change it unseen. A helper argument with a `..` segment, as in
+    collection (`dirs.add(x)`, `dirs[0] = x`, a file collection's `dirs.setFrom(x)` or
+    `dirs.from(x)`, also through
+    `val alias = dirs`, grouped as `val alias = (dirs)` or cast as `val alias = dirs as MutableList<String>` too) or passed to a helper, none of them a whole module directory, while an `apply`, `also` or `run` block or `with` on it
+    fails closed, and so does a collection declared by a collection call handed to a function the build declares (`addDirs(dirs)`,
+    `dirs.addDir()`), which can change it unseen. A helper argument with a `..` segment, as in
     `load(file("data"), "../fixtures/x.json")`, fails closed, since the helper may resolve it against a base
     it leaves; so does one whose `..` comes from a helper it calls or a name it reads (`load(d, child())`). Every other use of such a collection, or of
     an alias of one, fails closed too: the reader follows only the forms above, a read-only member
     (`dirs.size`, `dirs.forEach { }`, `dirs.map { }`), a `for (d in dirs)` loop, and an argument or assigned
-    value of a path call (`srcDirs(dirs)`, `srcDirs = dirs`, Groovy `srcDirs dirs`). `x += dirs` only reads dirs
+    value of a path call (`srcDirs(dirs)`, `srcDirs = dirs`). `x += dirs` only reads dirs
     but puts its paths in x, so it is followed only when x is such a collection or alias, whose own `+=` is then
     checked, or one of the Android properties that hold names, never paths: `abiFilters` and
     `resourceConfigurations`. Anything else, such as `registerDirs(dirs)`, `addDirs(alias)`, `other += dirs`
@@ -173,7 +179,7 @@ All requirements are experimental under the owner's standing lane auto-accept (2
     `setOf(projectDir)`). A file's own name (`f.name`, `f.getName()`) taken as a whole path, as in
     `srcDir(file("unused/fixtures").name)`, through any conversion after it (`.toString()`) or path wrapper
     around it (`file(f.name)`), through a helper that returns it (`fun fixtures() = f.name`) and as an element of a collection
-    (`srcDirs(listOf(f.name))`, `listOf<String>(f.name)`, Groovy `[f.name]`) or through a later
+    (`srcDirs(listOf(f.name))`, `listOf<String>(f.name)`) or through a later
     assignment (`p = f.name`), reads a
     different directory than its literal and selects Full, as does the project's bare `name` or `path`
     (`file(name)`), which names no directory the reader records;
@@ -182,8 +188,8 @@ All requirements are experimental under the owner's standing lane auto-accept (2
     declared
     name joined into a path with `+`, as in `srcDir(left + right)`, fails closed unless it is
     declared as a collection, such as `listOf(...)`, in parentheses too; a read of a
-    whole module or root directory, as in `srcDir(projectDir)`, `srcDir(projectDir.path)`, `file(".")`, Groovy's `['.']`, an
-    element of `srcDirs(...)`, `listOf(...)` or a Groovy `[...]` list, in parentheses, or through a name assigned one or a helper returning one or
+    whole module or root directory, as in `srcDir(projectDir)`, `srcDir(projectDir.path)`, `file(".")`, an
+    element of `srcDirs(...)` or `listOf(...)`, in parentheses, or through a name assigned one or a helper returning one or
     given one, or a lambda parameter or loop variable over one, fails
     closed because it covers the modules nested in it; so does a `File`, `Paths.get`, `Path.of` or
     `Path` call whose later argument is not a literal or a file's own name (`src.name`), as in
@@ -192,17 +198,15 @@ All requirements are experimental under the owner's standing lane auto-accept (2
     first, directly, in parentheses, through a name or helper, through a helper parameter a call gives
     one, through a lambda or loop variable, through a template that starts from one (`"$p/x"`) or
     through a property or no-argument call on one (`p.toString()`), fails closed because it resolves against the JVM's working
-    directory, not the module), Groovy's bare `srcDir x`
-    or `srcDirs = x`, or the receiver of a read (`readText`, `readLines`, `readBytes`, `inputStream`,
-    `bufferedReader`, `reader`, `forEachLine`, `useLines`, `eachLine`, `withReader`, `newReader`, Groovy
-    `text`). A path is placed when it is built only from string literals (checked as above), the project's
+    directory, not the module), an assigned `srcDirs = x`, or the receiver of a read (`readText`, `readLines`, `readBytes`, `inputStream`,
+    `bufferedReader`, `reader`, `forEachLine`, `useLines`). A path is placed when it is built only from string literals (checked as above), the project's
     own directories (`projectDir`, `rootDir`, `layout`, `rootProject`, `temporaryDir`), Gradle outputs,
     lookups whose key `computedReads` names, names declared from such values, through `apply` and
     `also`, a lambda's parameter over such a value (`listOf("a").map { file(it) }`, chained lambdas
     included), the templates of a literal (`"lib/$abi"`), a Kotlin helper's parameter when every call
     of that helper in the build passes, or defaults it to, such a value, and the result of a helper
     whose expression body is one; a stream over bytes in memory (`ByteArrayInputStream`) reads no file.
-    Anything else, a Groovy or block-bodied helper's result, a helper named other than in calls, a
+    Anything else, a block-bodied helper's result, a helper named other than in calls, a
     lambda over an unplaced value, an unvouched lookup, an undeclared name, or a built-in name
     such as `path` that the build rebinds to an unplaced value, fails closed unless `computedReads` names that module (`":"` for the root build) and that exact
     argument or one of its literals: this check does not trace values, so a read no rule above follows
@@ -238,7 +242,7 @@ All requirements are experimental under the owner's standing lane auto-accept (2
   - a settings path changed by a chained call (`file("a.toml").resolveSibling("b.toml")`), and a quoted
     project accessor (``projects.`core` ``)
   - a settings path (`includeBuild`) reached through a symbolic link, and a root build source directory
-    set from a root directory value (`srcDirs = [rootDir]`)
+    set from a root directory value (`srcDirs = listOf(rootDir)`)
   - a `..` literal whose call is followed by a path-changing call (`file("../core").resolveSibling("x")`);
     a settings `resolve("x")` argument is an included-build path like `file("x")`
   - a module build file whose root reference (`rootDir`, `rootProject.projectDir`) does not start a
@@ -249,7 +253,7 @@ All requirements are experimental under the owner's standing lane auto-accept (2
     or `layout` (`rootProject.files`, `rootProject.fileTree`), or a root build file that finds a
     project that way
   - a module build file that configures or reads another project (`project(":app") { ... }`,
-    `project(":app").x`, `configure(project(":app"))`, Groovy's `project(":app", { ... })`), and a root build path argument naming the
+    `project(":app").x`, `configure(project(":app"))`), and a root build path argument naming the
     whole checkout (`rootProject.file(".")`)
   - a settings or build file reached through a symbolic link, and a path literal with a backslash escape
     (`"core/\u0066ixtures"`), which is not decoded
@@ -258,13 +262,13 @@ All requirements are experimental under the owner's standing lane auto-accept (2
   - a relative literal with a `..` segment in a module build file that is computed (`$`), joined
     to more text (`"../core" + "-fixtures"`, `base + "../core"`, `"../core".plus(x)`), or escaping
   - a settings or build file reached through a link outside the checkout
-  - an unterminated string or block comment in a settings or build file, or a Groovy dollar-slashy
-    string (`$/.../$`); a comment marker inside a string, a Groovy slashy string (`/src\/*/`, where
-    a value starts) included, such as a URL's `//`, is text and MUST NOT hide the code after it, a quote
-    inside a slashy string (`/"/`) does not pair with a later quote and hide the code between them, and an
-    escaped quote (`'it\'s'`) does not end the string; a removed block comment still separates the
-    words around it (`val/* c */p` is `val p`)
-  - a change under a path that settings names (`includeBuild`, `uri`, `file`, every argument of `files`)
+  - an unterminated string or block comment in a settings or build file, or a raw string (`"""`) that
+    holds a quote or a backslash; a comment marker inside a string, such as a URL's `//`, is text and
+    MUST NOT hide the code after it, and an escaped quote (`"it\"s"`) does not end the string; a removed
+    block comment still separates the words around it (`val/* c */p` is `val p`)
+  - a change under a path that settings names (`includeBuild`, `uri`, `file`, every argument of `files`), or
+    under a path any other settings literal holds, alone or as a word of a command line
+    (`commandLine("cat", "core/x")`, `"cat core/x"`): the reader does not know what the call does with it
   - a configured `modules`, `reads` or `computedReads` module that settings does not include
 - `GMS-V0-005`: A change to any of the following MUST select Full:
   - root `settings.gradle(.kts)` or `build.gradle(.kts)`
@@ -281,8 +285,8 @@ All requirements are experimental under the owner's standing lane auto-accept (2
 - `GMS-V0-008`: A module that reads a directory outside its own, or one under a nested module's
   directory inside its own, through a literal
   `rootProject.file(...)` or `rootDir.resolve(...)` path, or through any string literal with a `..`
-  segment in its build file, whatever call or assignment carries it (`file("../x")`, Groovy's
-  `srcDir "../x"`, `srcDirs = ["a", "../x"]`; for a nested module's directory, any module-relative
+  segment in its build file, whatever call or assignment carries it (`file("../x")`,
+  `srcDirs = listOf("a", "../x")`; for a nested module's directory, any module-relative
   literal such as `srcDir("fixtures/data")`, or the directory of the static part of a computed or joined one that `computedReads` vouches for, such as `srcDir("fixtures/$variant")`), MUST own changes under that directory, beside the
   directory's own module. So MUST a module for each path its `reads` entry declares. A literal in
   the root build file that names a path inside a module (`subprojects { srcDir(rootProject.file(
@@ -368,11 +372,11 @@ Beamfall Android), never to a smaller set.
 | `GMS-V0-001` | `Select` over `fs.FS` in `internal/gradlemodules/gradlemodules.go` | `TestGMSV0006LeafChangeSelectsOnlyItself`, `TestGMSV0007CoreChangeSelectsDependents` (both read an in-memory `fstest.MapFS`) |
 | `GMS-V0-002` | `Config.Validate`; `gradleDeclaration` in `internal/sessiontest/declared.go` | `TestGMSV0002InvalidConfigIsFull`, `TestGMSV0002GradleDeclaration` |
 | `GMS-V0-003` | `MaxFileBytes`, `readFirst` | `TestGMSV0004UnmodelledSettingsFailClosed` (oversized case) |
-| `GMS-V0-004` | `readProject`; `os.OpenRoot` in `cmd/corvint/test.go` | `TestGMSV0004UnmodelledSettingsFailClosed`, `TestGMSV0004InlineIncludes`, `TestGMSV0004SymlinkOutsideCheckout`, `TestGMSV0004VouchedComputedRead`, `TestGMSV0004CommentsInStrings`, `TestGMSV0004JoinedRelativePath`, `TestGMSV0004ComputedRootBuildPath`, `TestGMSV0004ComputedSettingsPath`, `TestGMSV0004MultilineInclude`, `TestGMSV0004RootValueAndLinkedRead`, `TestGMSV0004GroovyCallsWithoutParentheses`, `TestGMSV0004ProjectComparisonIsNotACall`, `TestGMSV0004RootBuildChainedPath`, `TestGMSV0004OwnReadThroughLink`, `TestGMSV0004SettingsAppliesScript`, `TestGMSV0004RootValueSourceAndLinkedSettingsPath`, `TestGMSV0004PlainLocalReadLinkAndChain`, `TestGMSV0004SettingsFilesRead`, `TestGMSV0004QuotedAccessorAndSettingsChain`, `TestGMSV0004ComputedModuleReadFailsClosed`, `TestGMSV0004RenameAndTwoBuildFilesFailClosed`, `TestGMSV0004UnmodelledPathArgumentsFailClosed`, `TestGMSV0004UnplacedReadFailsClosed` |
+| `GMS-V0-004` | `readProject`; `os.OpenRoot` in `cmd/corvint/test.go` | `TestGMSV0004UnmodelledSettingsFailClosed`, `TestGMSV0004InlineIncludes`, `TestGMSV0004SymlinkOutsideCheckout`, `TestGMSV0004VouchedComputedRead`, `TestGMSV0004CommentsInStrings`, `TestGMSV0004JoinedRelativePath`, `TestGMSV0004ComputedRootBuildPath`, `TestGMSV0004ComputedSettingsPath`, `TestGMSV0004MultilineInclude`, `TestGMSV0004RootValueAndLinkedRead`, `TestGMSV0004GroovyScriptFailsClosed`, `TestGMSV0004ProjectComparisonIsNotACall`, `TestGMSV0004RootBuildChainedPath`, `TestGMSV0004OwnReadThroughLink`, `TestGMSV0004SettingsAppliesScript`, `TestGMSV0004RootValueSourceAndLinkedSettingsPath`, `TestGMSV0004PlainLocalReadLinkAndChain`, `TestGMSV0004SettingsFilesRead`, `TestGMSV0004QuotedAccessorAndSettingsChain`, `TestGMSV0004ComputedModuleReadFailsClosed`, `TestGMSV0004RenameAndTwoBuildFilesFailClosed`, `TestGMSV0004UnmodelledPathArgumentsFailClosed`, `TestGMSV0004UnplacedReadFailsClosed`, `TestGMSV0004UnplacedSettingsReadFailsClosed` |
 | `GMS-V0-005` | `rootConfig`, `configDirs` | `TestGMSV0005BuildConfigurationIsFull` |
 | `GMS-V0-006` | `Select` ownership | `TestGMSV0006LeafChangeSelectsOnlyItself` |
 | `GMS-V0-007` | `Select` reverse-dependency walk | `TestGMSV0007CoreChangeSelectsDependents` |
-| `GMS-V0-008` | shared directories in `readProject`; `Config.Reads` | `TestGMSV0008SharedSourceDirectory`, `TestGMSV0008DeclaredReads`, `TestGMSV0008LaterSharedArguments`, `TestGMSV0008RootBuildSharedPath`, `TestGMSV0008UnparenthesizedReads`, `TestGMSV0008ReadUnderNestedModule`, `TestGMSV0008EscapedRelativeRead`, `TestGMSV0008EscapedPlainRead`, `TestGMSV0008ComputedReadUnderNestedModule` |
+| `GMS-V0-008` | shared directories in `readProject`; `Config.Reads` | `TestGMSV0008SharedSourceDirectory`, `TestGMSV0008DeclaredReads`, `TestGMSV0008LaterSharedArguments`, `TestGMSV0008RootBuildSharedPath`, `TestGMSV0008RelativeReadCarriers`, `TestGMSV0008ReadUnderNestedModule`, `TestGMSV0008EscapedRelativeRead`, `TestGMSV0008EscapedPlainRead`, `TestGMSV0008ComputedReadUnderNestedModule` |
 | `GMS-V0-009` | `Select` unowned paths | `TestGMSV0009UnownedPathsFailClosed` |
 | `GMS-V0-010` | task assembly in `Select` | `TestGMSV0010TestlessModulesAndAlways` |
 | `GMS-V0-011` | `placeGradle` in `internal/sessiontest/plan.go`; `gradleTier` in `internal/sessiontest/effect.go`; the `declared:gradle:` case in `Invocations`; `testGradleSelection` in `cmd/corvint/test.go`, called from `testFillPlan` and `affectedDecideVerdict`; `creditGradle` in `internal/sessiontest/effect.go` | `TestGMSV0011NarrowedPlanRunsModuleTasks`, `TestGMSV0011EmptySelectionAndOtherLanguages`, `TestGMSV0011GradleTasksAloneAreNarrowed`, `TestGMSV0011VerdictTiers`, `TestGMSV0011GradleOwnedUnownedPath`, `TestGMSV0011GradleOwnedResourceVerdictParity` |
