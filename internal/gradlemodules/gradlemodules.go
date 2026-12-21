@@ -2956,8 +2956,15 @@ func assignmentTarget(build string, at int) bool {
 	return !strings.HasSuffix(before, "(") && !strings.HasSuffix(before, ",") && !member(build, at)
 }
 
+// mutators name the calls that put values in a collection, a
+// ConfigurableFileCollection's from and setFrom among them.
+const mutators = `add|addAll|addFirst|addLast|set|put|putAll|plusAssign|push|offer|offerFirst|offerLast|setAll|from|setFrom`
+
 // mutatorCall is a call that puts values in a collection: dirs.add(.
-var mutatorCall = regexp.MustCompile(`^\s*\??\.\s*(?:add|addAll|addFirst|addLast|set|put|putAll|plusAssign|push|offer|offerFirst|offerLast|setAll)\s*\(`)
+var mutatorCall = regexp.MustCompile(`^\s*\??\.\s*(?:` + mutators + `)\s*\(`)
+
+// bareMutatorCall is a Groovy one without parentheses: dirs.setFrom x.
+var bareMutatorCall = regexp.MustCompile(`^[ \t]*\??\.[ \t]*(?:` + mutators + `)[ \t]+["'$A-Za-z_\[]`)
 
 // scopedMutation is a scope function whose block can change its receiver
 // unseen: dirs.apply { add(x) }.
@@ -3154,6 +3161,12 @@ func (r resolver) name(name string, at int) bool {
 			if c := mutatorCall.FindStringIndex(rest); c != nil {
 				end := closerOf(rest[c[1]:])
 				if end < 0 || !r.added(rest[c[1]:c[1]+end], use[1]+c[1]) {
+					return false
+				}
+			}
+			if c := bareMutatorCall.FindStringIndex(rest); c != nil {
+				from := use[1] + c[1] - 1
+				if !r.added(build[from:expressionEnd(build, from)], from) {
 					return false
 				}
 			}
