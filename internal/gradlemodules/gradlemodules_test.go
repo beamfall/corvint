@@ -1046,6 +1046,8 @@ func TestGMSV0004UnplacedReadFailsClosed(t *testing.T) {
 		"continued elvis":     {"app/build.gradle.kts", "val p = findProperty(\"x\")?.toString()\n    ?: settingsObject.path\nval t = File(p).readText()\n"},
 		"compound assignment": {"app/build.gradle.kts", "var p = \"fixtures/\"\np += settingsObject.path\nval t = file(p).readText()\n"},
 		"reassignment":        {"app/build.gradle.kts", "var p = \"fixtures/a.json\"\np = settingsObject.path\nval t = file(p).readText()\n"},
+		"joined names":        {"app/build.gradle.kts", "val left = \"fix\"\nval right = \"tures\"\nandroid.sourceSets[\"test\"].resources.srcDir(left + right)\n"},
+		"unbraced if":         {"app/build.gradle.kts", "var p = \"fixtures/\"\nif (true) p += settingsObject.path\nval t = file(p).readText()\n"},
 		"zip file":            {"app/build.gradle.kts", "val z = ZipFile(settingsObject.path)\n"},
 		"shadowed parameter":  {"app/build.gradle.kts", "fun load(name: String) = file(name).readText()\nval t = load(settingsObject.path)\n"},
 		"lambda over lookup":  {"app/build.gradle.kts", "val xs = listOf(\"a\").map { System.getenv(it) }\nval t = xs.map { file(it).readText() }\n"},

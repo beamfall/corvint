@@ -2092,12 +2092,43 @@ func (r resolver) value(value string, start int) bool {
 		if t[0] > 0 && unicode.IsDigit(rune(text[t[0]-1])) {
 			continue
 		}
+		// left + right forms a path no literal records: fail closed when a
+		// name the build binds, or a member chain on it, is a + operand. A
+		// name declared as a collection (listOf(...) + abis) joins lists, and
+		// a chain that ends in a lambda (xs + ys.map { }) joins collections.
+		if !member(text, t[0]) && joinedOperand(text, t[0], t[1]) && !r.collection(name) {
+			return false
+		}
 		if !r.name(name, start+t[0]) {
 			return false
 		}
 	}
 	return true
 }
+
+// collection reports whether the build declares name only as a
+// collection: val abis = listOf("arm64").
+func (r resolver) collection(name string) bool {
+	q := regexp.QuoteMeta(name)
+	all := regexp.MustCompile(`\b(?:val|var|def)\s+`+q+`\b[^=\n]*=`).FindAllStringIndex(r.build, -1)
+	lists := regexp.MustCompile(`\b(?:val|var|def)\s+`+q+`\b[^=\n]*=\s*(?:listOf|setOf|arrayOf|mutableListOf|mutableSetOf|arrayListOf|emptyList|\[)`).FindAllStringIndex(r.build, -1)
+	return len(all) > 0 && len(all) == len(lists)
+}
+
+// joinedOperand reports whether the name at text[from:to], with any member
+// chain after it, is an operand of a binary + (not ++ or +=).
+func joinedOperand(text string, from, to int) bool {
+	before := strings.TrimRight(text[:from], " \t\r\n")
+	if strings.HasSuffix(before, "+") && !strings.HasSuffix(before, "++") {
+		return true
+	}
+	after := strings.TrimLeft(text[to:][len(memberChain.FindString(text[to:])):], " \t\r\n")
+	return strings.HasPrefix(after, "+") && !strings.HasPrefix(after, "++") && !strings.HasPrefix(after, "+=")
+}
+
+// memberChain is the members and argument-less calls after a name:
+// .path, ?.toString(), .trim().
+var memberChain = regexp.MustCompile(`^(?:\s*\??\.\s*[A-Za-z_]\w*(?:\s*\(\s*\))?)*`)
 
 // member reports whether the name at offset at in text follows a dot, as
 // path in x.path or x?.path.
@@ -2160,11 +2191,12 @@ var typeArgumentsIn = regexp.MustCompile(`\b<[\w\s.,?*]*(?:<[\w\s.,?*]*>[\w\s.,?
 
 // declaredValue is the = and value after a declared name, as in p = "x"
 // or p: File = file("x").
-// statementStart reports whether at begins a statement: only spaces since
-// the line start or a ; or {, so p in f(p = x) or q.p = x is not one.
-func statementStart(build string, at int) bool {
-	before := strings.TrimRight(build[:at], " \t")
-	return before == "" || strings.HasSuffix(before, "\n") || strings.HasSuffix(before, ";") || strings.HasSuffix(before, "{")
+// assignmentTarget reports whether the name at offset at can be assigned
+// to: not a named argument (f(p = x), f(a, p = x)) or a member (q.p = x).
+// Any other place counts, an unbraced if (x) p += y included.
+func assignmentTarget(build string, at int) bool {
+	before := strings.TrimRight(build[:at], " \t\r\n")
+	return !strings.HasSuffix(before, "(") && !strings.HasSuffix(before, ",") && !member(build, at)
 }
 
 // reassigned is a later assignment to a declared name: p = x, p += x.
@@ -2217,7 +2249,7 @@ func (r resolver) name(name string, at int) bool {
 		if m == nil || declared(build, use[1]+m[2]+1) != name {
 			// p = x or p += x after the declaration changes the value: each
 			// assigned value must resolve too.
-			if a := reassigned.FindStringIndex(rest); a != nil && statementStart(build, use[0]) {
+			if a := reassigned.FindStringIndex(rest); a != nil && assignmentTarget(build, use[0]) {
 				from := use[1] + a[0] + strings.IndexByte(rest[a[0]:], '=') + 1
 				if !r.value(build[from:expressionEnd(build, from)], from) {
 					return false
