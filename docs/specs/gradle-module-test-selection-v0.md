@@ -165,7 +165,7 @@ All requirements are experimental under the owner's standing lane auto-accept (2
     `setOf(projectDir)`). A file's own name (`f.name`, `f.getName()`) taken as a whole path, as in
     `srcDir(file("unused/fixtures").name)`, through any conversion after it (`.toString()`) or path wrapper
     around it (`file(f.name)`), through a helper that returns it (`fun fixtures() = f.name`) and as an element of a collection
-    (`srcDirs(listOf(f.name))`), reads a
+    (`srcDirs(listOf(f.name))`, `listOf<String>(f.name)`), reads a
     different directory than its literal and selects Full, as does the project's bare `name` or `path`
     (`file(name)`), which names no directory the reader records;
     it is placed only as the child of `File(base, src.name)`; a

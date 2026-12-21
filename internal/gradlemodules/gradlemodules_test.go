@@ -1328,6 +1328,7 @@ func TestGMSV0004UnplacedReadFailsClosed(t *testing.T) {
 		"project name taken as a path":            {"app/build.gradle.kts", "val fixtures = file(name)\nsourceSets { test { resources.srcDir(fixtures) } }\n"},
 		"project path taken as a path":            {"app/build.gradle.kts", "sourceSets { test { resources.srcDir(path) } }\n"},
 		"listed name taken as a path":             {"app/build.gradle.kts", "sourceSets { test { resources.srcDirs(listOf(file(\"unused/fixtures\").name)) } }\n"},
+		"typed list name taken as a path":         {"app/build.gradle.kts", "sourceSets { test { resources.srcDirs(listOf<String>(file(\"unused/fixtures\").name)) } }\n"},
 		"bound name taken as a path":              {"app/build.gradle.kts", "val n = file(\"unused/fixtures\").name\nsourceSets { test { resources.srcDir(n) } }\n"},
 		"groovy name taken as a path":             {"app/build.gradle", "sourceSets { test { resources.srcDir file('unused/fixtures').getName() } }\n"},
 		"directory set add":                       {"app/build.gradle.kts", "val fixtureHome = settingsObject.path\nkotlin.sourceSets.main { kotlin.directories.add(fixtureHome) }\n"},

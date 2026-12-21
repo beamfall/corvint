@@ -2210,7 +2210,7 @@ func (r resolver) nameOnly(arg string, seen map[string]bool) bool {
 			arg = receiver
 			continue
 		}
-		if m := helperCall.FindStringSubmatchIndex(arg); m != nil && closerOf(arg[m[1]:]) == len(arg)-m[1]-1 {
+		if m := typedCall.FindStringSubmatchIndex(arg); m != nil && closerOf(arg[m[1]:]) == len(arg)-m[1]-1 {
 			name := arg[m[2]:m[3]]
 			if seen[name+"()"] {
 				return false
@@ -2269,6 +2269,10 @@ func (r resolver) nameOnly(arg string, seen map[string]bool) bool {
 
 // returnValue starts the value a block-bodied helper returns.
 var returnValue = regexp.MustCompile(`\breturn\s+`)
+
+// typedCall opens a call to a bare name with or without type arguments:
+// listOf(, listOf<String>(.
+var typedCall = regexp.MustCompile(`^([A-Za-z_]\w*)\s*(?:<[\w\s.,<>?*]*>\s*)?\(`)
 
 // codeOnly returns text with the contents of every string literal that
 // holds no template blanked, so a project reference in a description or
