@@ -999,21 +999,19 @@ var pathCalls = map[string]bool{
 	"File": true, "Paths.get": true, "Path.of": true,
 }
 
-// collectionCalls build a collection whose elements the enclosing call takes,
-// as in srcDirs(listOf("a", "$b")).
-var collectionCalls = map[string]bool{"listOf": true, "setOf": true, "arrayOf": true, "mutableListOf": true, "mutableSetOf": true}
-
 var (
 	trailingName  = regexp.MustCompile(`((?:Paths\.|Path\.)?[A-Za-z_]\w*)\s*$`)
+	typeArguments = regexp.MustCompile(`<[\w\s.,<>?*]*>\s*$`)
 	assignedList  = regexp.MustCompile(`([A-Za-z_]\w*)\s*\+?=\s*$`)
 	bareCallStart = regexp.MustCompile(`(?:^|[\s.])([A-Za-z_]\w*)\s+$`)
 )
 
 // pathArgument reports whether the string literal starting at start is taken
-// by a path call: an argument of file(...) or srcDir(...), Groovy's
-// srcDir "x" and srcDirs = ["x"], or an element of a collection such a call
-// takes. A string in any other call or assignment, such as a message, is not.
-// It errs toward true, which fails closed.
+// by a path call: Groovy's bare srcDir "x", srcDirs = ["x"], or any call,
+// list or lambda nested in a path call's arguments, as in
+// srcDirs(listOf<String>("x")) or srcDirs(names.map { "x/$it" }). A string
+// that no enclosing call takes as a path, such as a message, is not. It errs
+// toward true, which fails closed.
 func pathArgument(build string, start int) bool {
 	literals := stringLiteral.FindAllStringIndex(build, -1)
 	// Groovy's bare srcDir "x": the call name ends the line's text before it.
@@ -1021,33 +1019,24 @@ func pathArgument(build string, start int) bool {
 	if m := bareCallStart.FindStringSubmatch(line); m != nil && pathCalls[m[1]] {
 		return true
 	}
-	at := start
-	for {
+	for at := start; ; {
 		opener := enclosingOpener(build, at, literals)
-		if opener < 0 || build[opener] == '{' {
+		if opener < 0 {
 			return false
 		}
+		at = opener
 		before := build[:opener]
-		if build[opener] == '[' {
-			if m := assignedList.FindStringSubmatch(before); m != nil {
-				return pathCalls[m[1]]
-			}
-			// A Groovy list is a collection the enclosing call takes,
-			// as in setSrcDirs(["$fixtures/data"]).
-			at = opener
-			continue
+		var m []string
+		switch build[opener] {
+		case '[':
+			m = assignedList.FindStringSubmatch(before)
+		case '(':
+			// listOf<String>( names listOf: skip its type arguments.
+			m = trailingName.FindStringSubmatch(strings.TrimRight(typeArguments.ReplaceAllString(before, ""), " \t"))
 		}
-		m := trailingName.FindStringSubmatch(before)
-		if m == nil {
-			return false
-		}
-		if pathCalls[m[1]] {
+		if m != nil && pathCalls[m[1]] {
 			return true
 		}
-		if !collectionCalls[m[1]] {
-			return false
-		}
-		at = opener - len(m[0])
 	}
 }
 

@@ -99,8 +99,8 @@ All requirements are experimental under the owner's standing lane auto-accept (2
     argument, the project vouching that it names nothing a test reads in the repository
   - a computed or joined module-relative string literal that a path call takes (`file`, `files`,
     `fileTree`, `srcDir`, `srcDirs`, `setSrcDirs`, `resources`, `from`, `into`, `dir`, `resolve`,
-    `resolveSibling`, `File`, `Paths.get`, `Path.of`, as an argument, through `listOf`-style
-    collections or Groovy lists, Groovy's bare `srcDir "x"` or `srcDirs = ["x"]`, or through a
+    `resolveSibling`, `File`, `Paths.get`, `Path.of`, as an argument or anywhere inside one: a nested
+    call, typed collection, Groovy list or lambda, Groovy's bare `srcDir "x"` or `srcDirs = ["x"]`, or through a
     name declared from it, as in `val p = "$fixtures/data"` then `srcDir(p)`), unless `computedReads` names
     that module and that exact literal: its variable can leave the static prefix
     (`"$fixtures/data"` with `fixtures` set to `../core/fixtures`). A computed string that no path
