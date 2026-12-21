@@ -403,8 +403,8 @@ func TestDescribeRefusedWithoutSandbox_SATSV0766(t *testing.T) {
 }
 
 // TestDescribeSandboxDeniesPrivateReads_SATSV0766 runs the real toolchain on
-// a manifest that names its target after a file outside the package: the
-// sandbox denies the read, so the content never reaches the plan.
+// a manifest that names its targets after files outside the package: the
+// sandbox denies the reads, so the content never reaches the plan.
 func TestDescribeSandboxDeniesPrivateReads_SATSV0766(t *testing.T) {
 	if runtime.GOOS != "darwin" {
 		t.Skip("describe runs only under the macOS sandbox")
@@ -413,17 +413,24 @@ func TestDescribeSandboxDeniesPrivateReads_SATSV0766(t *testing.T) {
 	if real == "" {
 		t.Skip("no swift on PATH")
 	}
-	// The secret sits in os.TempDir, one of the directories the sandbox
-	// keeps private (t.TempDir can lie elsewhere when GOTMPDIR is set).
+	// One secret in os.TempDir and one in t.TempDir, which lies elsewhere
+	// when GOTMPDIR or TMPDIR point off /Users: the sandbox allows reads only
+	// of its own directory, the toolchain and the system, wherever a file is.
 	private, err := os.MkdirTemp("", "corvint-swift-private-")
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { os.RemoveAll(private) })
-	secret := filepath.Join(private, "secret.txt")
-	if err := os.WriteFile(secret, []byte("Leaked"), 0o600); err != nil {
-		t.Fatal(err)
+	secrets := []string{filepath.Join(private, "secret.txt"), filepath.Join(t.TempDir(), "secret.txt")}
+	manifest := "// swift-tools-version:5.9\nimport PackageDescription\nimport Foundation\nvar targets: [Target] = []\n"
+	for index, secret := range secrets {
+		if err := os.WriteFile(secret, []byte("Leaked"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		manifest += "targets.append(.target(name: (try? String(contentsOfFile: " + strconv.Quote(secret) +
+			", encoding: .utf8)) ?? \"Denied" + strconv.Itoa(index) + "\", path: \"Sources/A" + strconv.Itoa(index) + "\"))\n"
 	}
+	manifest += "let package = Package(name: \"P\", targets: targets)\n"
 	work, err := os.MkdirTemp("", "corvint-swift-describe-test-")
 	if err != nil {
 		t.Fatal(err)
@@ -432,16 +439,15 @@ func TestDescribeSandboxDeniesPrivateReads_SATSV0766(t *testing.T) {
 	// As in describePackage, the package copy sits inside work.
 	directory := filepath.Join(work, "package")
 	writeTree(t, directory, map[string]string{
-		"Package.swift": "// swift-tools-version:5.9\nimport PackageDescription\nimport Foundation\n" +
-			"let read = (try? String(contentsOfFile: " + strconv.Quote(secret) + ", encoding: .utf8)) ?? \"Denied\"\n" +
-			"let package = Package(name: \"P\", targets: [.target(name: read, path: \"Sources/A\")])\n",
-		"Sources/A/A.swift": "",
+		"Package.swift":      manifest,
+		"Sources/A0/A.swift": "",
+		"Sources/A1/A.swift": "",
 	})
 	output, ok := Language{swift: real}.runDescribe(context.Background(), directory, work)
 	if !ok {
 		t.Fatal("describe failed")
 	}
-	if strings.Contains(string(output), "Leaked") || !strings.Contains(string(output), `"Denied"`) {
+	if strings.Contains(string(output), "Leaked") || !strings.Contains(string(output), `"Denied0"`) || !strings.Contains(string(output), `"Denied1"`) {
 		t.Fatalf("describe read a private file:\n%s", output)
 	}
 }

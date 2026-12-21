@@ -50,10 +50,15 @@ gave up on any manifest it could not read literally.
   follow-up.
 - Greptile's third round found that the sandbox still let a manifest read
   private files, whose contents could come back as target names in the plan.
-  The profile now denies reading file contents under `/Users`, the home
-  directory and the system temporary directory, except the describe directory
-  and a toolchain installed under them. A test reads a secret from a manifest
-  and sees the denial; with the rule relaxed it sees the secret. Where describe
+  A first fix denied reads under `/Users`, the home directory and the system
+  temporary directory; the fourth round showed that a denylist still leaves
+  files elsewhere (`/Volumes`, `/opt`, `/etc`) in reach. The profile is now an
+  allowlist: describe reads only its own directory, the toolchain, the
+  developer directory and the system. Without xcrun's lookup cache
+  (`$DARWIN_USER_TEMP_DIR/xcrun_db`) every xcrun call rescanned the developer
+  directory and describe took about 27 s instead of 2 s, so that one file is
+  allowed. A test reads secrets from two temporary directories in a manifest
+  and sees both denied; with the rule relaxed it sees them. Where describe
   cannot run, no temporary copy of the manifests is made.
 - Describe stops with the plan: its timeout derives from the source's
   context, so a cancelled plan kills the process group at once.
@@ -92,8 +97,8 @@ V1-5790 used.
 A re-run with the final, sandboxed describe gave the same selections: 13.7 s
 for HUD and 15.8 s for EmbeddedServerShell, at a host load average near 50.
 The clone's `git status --ignored` and `~/.swiftpm` were unchanged.
-A third re-run with the read-denying profile gave the same selections again
-(`affected --no-cache`: 6.9 s for HUD, 7.1 s for EmbeddedServerShell).
+A re-run with the allowlist profile gave the same selections again
+(`affected --no-cache`: 10.6 s for HUD, 9.5 s for EmbeddedServerShell, load near 35).
 
 The two warm HUD runs put describe's cost at about 1.5 s, for the two SwiftPM
 manifests read in turn. The cached plan does not pay it again.

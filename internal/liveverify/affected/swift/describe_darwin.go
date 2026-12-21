@@ -26,55 +26,77 @@ func describeSupported() bool {
 	return err == nil
 }
 
+// describeSystemReadable lists what describe may read besides its own
+// directory and the toolchain: the system, the developer tools, the Xcode
+// license preferences, the dyld and xcode-select state under /private/var/db,
+// and xcrun's lookup cache, without which each xcrun call rescans the
+// developer directory.
+const describeSystemReadable = `(literal "/") (subpath "/System") (subpath "/usr") (subpath "/bin") (subpath "/sbin") (subpath "/dev") ` +
+	`(subpath "/Library/Developer") (subpath "/Library/Preferences") (subpath "/private/var/db") ` +
+	`(regex #"^/private/var/folders/[^/]+/[^/]+/T/xcrun_db$")`
+
 // describeSandbox wraps describe in a sandbox that denies the network, any
-// write outside work and any read of file contents under the users' home
-// directories or the temporary directory other than work and the toolchain
-// (SATS-V0-766). Manifest code runs in that process, and what it reads can
-// return in target names and so in the plan, so a credential file stays out
-// of its reach. SwiftPM recreates its ~/.swiftpm links from the account's
-// home directory whatever HOME says, so without the sandbox describe does
-// not run and the caller keeps the static scan. SwiftPM's own manifest
-// sandbox cannot nest inside this one, so it is turned off; this sandbox is
-// the stricter of the two.
+// write outside work and any read of file contents outside work, the
+// toolchain, the developer directory and the system (SATS-V0-766). Manifest
+// code runs in that process, and what it reads can return in target names
+// and so in the plan, so no file of the user's stays in its reach. SwiftPM
+// recreates its ~/.swiftpm links from the account's home directory whatever
+// HOME says, so without the sandbox describe does not run and the caller
+// keeps the static scan. SwiftPM's own manifest sandbox cannot nest inside
+// this one, so it is turned off; this sandbox is the stricter of the two.
 func describeSandbox(swift string, arguments []string, work string) (string, []string, bool) {
 	if !describeSupported() {
 		return "", nil, false
 	}
 	writable := `(subpath ` + strconv.Quote(work) + `) (literal "/dev/null") (literal "/dev/tty") (literal "/dev/dtracehelper")`
-	readable := `(subpath ` + strconv.Quote(work) + `)`
+	readable := describeSystemReadable + ` (subpath ` + strconv.Quote(work) + `)`
 	for _, extra := range describeWritable {
 		writable += ` (subpath ` + strconv.Quote(extra) + `)`
 		readable += ` (subpath ` + strconv.Quote(extra) + `)`
 	}
-	private := []string{"/Users"}
-	for _, directory := range []string{os.Getenv("HOME"), os.TempDir()} {
-		if resolved, err := filepath.EvalSymlinks(directory); err == nil {
-			directory = resolved
-		}
-		if filepath.IsAbs(directory) && filepath.Dir(directory) != directory {
-			private = append(private, directory)
-		}
-	}
-	// A toolchain installed inside one of those directories stays readable:
-	// the directory that holds its usr/bin/swift. Only that layout counts,
-	// so a swift elsewhere under a home directory opens nothing more, and one
-	// outside them (/usr/bin, Xcode) is readable already.
-	if resolved, err := filepath.EvalSymlinks(swift); err == nil && strings.HasSuffix(resolved, "/usr/bin/swift") {
-		toolchain := filepath.Dir(filepath.Dir(filepath.Dir(resolved)))
-		for _, directory := range private {
-			if inside, err := filepath.Rel(directory, toolchain); err == nil && inside != "." && filepath.IsLocal(inside) {
-				readable += ` (subpath ` + strconv.Quote(toolchain) + `)`
-				break
-			}
-		}
-	}
-	denied := ""
-	for _, directory := range private {
-		denied += ` (subpath ` + strconv.Quote(directory) + `)`
+	for _, directory := range describeToolchainDirectories(swift) {
+		readable += ` (subpath ` + strconv.Quote(directory) + `)`
 	}
 	profile := `(version 1)(allow default)(deny network*)` +
 		`(deny file-write* (require-not (require-any ` + writable + `)))` +
-		`(deny file-read-data (require-all (require-any` + denied + `) (require-not (require-any ` + readable + `))))`
+		`(deny file-read-data (require-not (require-any ` + readable + `)))`
 	wrapped := append([]string{"-p", profile, swift, arguments[0], "--disable-sandbox"}, arguments[1:]...)
 	return describeSandboxExec, wrapped, true
+}
+
+// describeToolchainDirectories names the directories describe's toolchain is
+// read from: the root that holds the resolved swift's usr/bin/swift, and the
+// developer directory (DEVELOPER_DIR, else xcode-select's choice), widened to
+// its enclosing .app bundle. A directory that is the root or holds the home
+// directory is left out, so an odd layout opens no user files; describe then
+// fails and the static scan applies.
+func describeToolchainDirectories(swift string) []string {
+	var directories []string
+	if resolved, err := filepath.EvalSymlinks(swift); err == nil && strings.HasSuffix(resolved, "/usr/bin/swift") {
+		directories = append(directories, filepath.Dir(filepath.Dir(filepath.Dir(resolved))))
+	}
+	developer := os.Getenv("DEVELOPER_DIR")
+	if developer == "" {
+		developer, _ = os.Readlink("/private/var/db/xcode_select_link")
+	}
+	if resolved, err := filepath.EvalSymlinks(developer); err == nil {
+		if index := strings.Index(resolved, ".app/"); index >= 0 {
+			resolved = resolved[:index+len(".app")]
+		}
+		directories = append(directories, resolved)
+	}
+	home, _ := filepath.EvalSymlinks(os.Getenv("HOME"))
+	kept := directories[:0]
+	for _, directory := range directories {
+		if !filepath.IsAbs(directory) || filepath.Dir(directory) == directory {
+			continue
+		}
+		if home != "" {
+			if inside, err := filepath.Rel(directory, home); err == nil && filepath.IsLocal(inside) {
+				continue
+			}
+		}
+		kept = append(kept, directory)
+	}
+	return kept
 }
