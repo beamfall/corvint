@@ -128,6 +128,14 @@ func qualificationDriftBundle(t *testing.T, mode string) authorityBundle {
 	if err := execfile.WriteFile(goExecutable, original, 0700); err != nil {
 		t.Fatal(err)
 	}
+	// The provider reads the admitted toolchain from GOROOT/VERSION (decision 0602).
+	version, err := os.ReadFile(filepath.Join(fixtureGoRoot, "VERSION"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(goroot, "VERSION"), version, 0600); err != nil {
+		t.Fatal(err)
+	}
 	if err := os.Chmod(filepath.Join(modules, "fixture.txt"), 0444); err != nil {
 		t.Fatal(err)
 	}

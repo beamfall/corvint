@@ -37,7 +37,7 @@ func testPUBV0023ClosedManifestRunsIsolatedHostProbe(t *testing.T) {
 		return []byte("binary-" + target.BinaryName + "-" + target.GOOS + "-" + target.GOARCH)
 	}
 	previousCore := verifyCoreBinary
-	verifyCoreBinary = func(_ []byte, target coreTarget) ([]byte, error) { return coreBinary(target), nil }
+	verifyCoreBinary = func(_ []byte, target coreTarget, _ string) ([]byte, error) { return coreBinary(target), nil }
 	t.Cleanup(func() { verifyCoreBinary = previousCore })
 
 	coreArchive := func(target coreTarget) []byte { return []byte("archive-" + target.ArchiveName) }
@@ -77,7 +77,7 @@ func testPRSV1005CoreOnlyCandidateVerifiesAndInstalls(t *testing.T) {
 		return []byte("archive-" + target.ArchiveName)
 	}
 	previousCore := verifyCoreBinary
-	verifyCoreBinary = func(_ []byte, target coreTarget) ([]byte, error) { return coreBinary(target), nil }
+	verifyCoreBinary = func(_ []byte, target coreTarget, _ string) ([]byte, error) { return coreBinary(target), nil }
 	t.Cleanup(func() { verifyCoreBinary = previousCore })
 
 	directory := coreOnlyCandidateFixture(t, versionOutput, strings.Repeat("a", 40), strings.Repeat("b", 40), coreBinary, coreArchive, nil)
@@ -115,7 +115,7 @@ func TestPRSV1005CoreOnlyCandidateRefusals(t *testing.T) {
 
 func testPRSV1005CoreOnlyCandidateRefusals(t *testing.T) {
 	previousCore := verifyCoreBinary
-	verifyCoreBinary = func(_ []byte, target coreTarget) ([]byte, error) {
+	verifyCoreBinary = func(_ []byte, target coreTarget, _ string) ([]byte, error) {
 		return []byte("binary-" + target.GOOS + "-" + target.GOARCH), nil
 	}
 	t.Cleanup(func() { verifyCoreBinary = previousCore })
@@ -220,11 +220,11 @@ func testPRSV1005CoreOnlyAssemblyNeedsNoCompanion(t *testing.T) {
 		return []byte("binary-" + target.GOOS + "-" + target.GOARCH)
 	}
 	previousCore := verifyCoreBinary
-	verifyCoreBinary = func(_ []byte, target coreTarget) ([]byte, error) { return coreBinary(target), nil }
+	verifyCoreBinary = func(_ []byte, target coreTarget, _ string) ([]byte, error) { return coreBinary(target), nil }
 	t.Cleanup(func() { verifyCoreBinary = previousCore })
 
 	stubAppBinaries(t)
-	apps := appsOutputFixture(t, "0.5.0a1", "1", commit, "go1.27.4")
+	apps := appsOutputFixture(t, "0.5.0a1", "1", commit, "go1.27.5")
 	output := filepath.Join(canonicalTemp(t), "candidates")
 	drifted := Options{CoreDirectory: coreGateFixture(t, strings.Repeat("a", 40), tree, coreBinary), AppsDirectory: apps, SourceRoot: source, Scratch: canonicalTemp(t), OutputParent: output, Version: "0.5.0a1"}
 	if _, err := Assemble(t.Context(), drifted); err == nil || !strings.Contains(err.Error(), "identities disagree") {
@@ -234,7 +234,7 @@ func testPRSV1005CoreOnlyAssemblyNeedsNoCompanion(t *testing.T) {
 		t.Fatalf("refused Core-only assembly retained output: %v", entries)
 	}
 
-	staleApps := Options{CoreDirectory: coreGateFixture(t, commit, tree, coreBinary), AppsDirectory: appsOutputFixture(t, "0.5.0a1", "1", strings.Repeat("f", 40), "go1.27.4"), SourceRoot: source, Scratch: canonicalTemp(t), OutputParent: output, Version: "0.5.0a1"}
+	staleApps := Options{CoreDirectory: coreGateFixture(t, commit, tree, coreBinary), AppsDirectory: appsOutputFixture(t, "0.5.0a1", "1", strings.Repeat("f", 40), "go1.27.5"), SourceRoot: source, Scratch: canonicalTemp(t), OutputParent: output, Version: "0.5.0a1"}
 	if _, err := Assemble(t.Context(), staleApps); err == nil || !strings.Contains(err.Error(), "release manifest records corvint-docs ") {
 		t.Fatalf("app archives built from another commit accepted: %v", err)
 	}
@@ -296,7 +296,7 @@ func TestPUBV0022VerifyCoreRequiresClosedReproducibleChecksummedSet(t *testing.T
 
 func testPUBV0022VerifyCoreRequiresClosedReproducibleChecksummedSet(t *testing.T) {
 	previous := verifyCoreBinary
-	verifyCoreBinary = func(_ []byte, target coreTarget) ([]byte, error) {
+	verifyCoreBinary = func(_ []byte, target coreTarget, _ string) ([]byte, error) {
 		return []byte("binary-" + target.BinaryName), nil
 	}
 	t.Cleanup(func() { verifyCoreBinary = previous })
@@ -319,7 +319,7 @@ func testPUBV0022VerifyCoreRequiresClosedReproducibleChecksummedSet(t *testing.T
 }
 
 func TestPUBV0022CoreArchiveVerifierRejectsNonArchiveBytes(t *testing.T) {
-	if _, err := verifyCoreArchiveBinary([]byte("not an archive"), coreTarget{GOOS: "darwin", GOARCH: "arm64", BinaryName: "corvint", ArchiveName: "corvint_darwin_arm64.tar.gz"}); err == nil {
+	if _, err := verifyCoreArchiveBinary([]byte("not an archive"), coreTarget{GOOS: "darwin", GOARCH: "arm64", BinaryName: "corvint", ArchiveName: "corvint_darwin_arm64.tar.gz"}, pinnedToolchain); err == nil {
 		t.Fatal("non-archive bytes accepted as a qualified core archive")
 	}
 }
@@ -400,7 +400,7 @@ func validCoreFixture(t *testing.T) string {
 		{"windows", "amd64", "corvint.exe", "corvint_windows_amd64.zip"},
 	}
 	report := coreReport{
-		Schema: "corvint.release-go-archive-report.v2", Revision: strings.Repeat("a", 40), Tree: strings.Repeat("b", 40), ManifestSHA256: strings.Repeat("c", 64), Toolchain: "go1.27.4", Verdict: "PASS",
+		Schema: "corvint.release-go-archive-report.v2", Revision: strings.Repeat("a", 40), Tree: strings.Repeat("b", 40), ManifestSHA256: strings.Repeat("c", 64), Toolchain: "go1.27.5", Verdict: "PASS",
 		Limits: coreLimits{Targets: 5, MembersPerArchive: 6, MaximumArchiveBytes: 1 << 20, MaximumTotalBytes: 5 << 20, MaximumReportBytes: 1 << 20, MaximumWitnessBytes: 1 << 16}, Reasons: []coreReason{},
 	}
 	for _, item := range expected {
@@ -427,7 +427,7 @@ func validCoreFixture(t *testing.T) string {
 func addCoreCandidateFixture(t *testing.T, add func(name, role string, raw []byte), corvintCommit, corvintTree string, coreBinary, coreArchive func(coreTarget) []byte) {
 	t.Helper()
 	report := coreReport{
-		Schema: "corvint.release-go-archive-report.v2", Revision: corvintCommit, Tree: corvintTree, ManifestSHA256: strings.Repeat("e", 64), Toolchain: "go1.27.4", Verdict: "PASS",
+		Schema: "corvint.release-go-archive-report.v2", Revision: corvintCommit, Tree: corvintTree, ManifestSHA256: strings.Repeat("e", 64), Toolchain: "go1.27.5", Verdict: "PASS",
 		Limits: coreLimits{Targets: 5, MembersPerArchive: 6, MaximumArchiveBytes: 1 << 20, MaximumTotalBytes: 5 << 20, MaximumReportBytes: 1 << 20, MaximumWitnessBytes: 1 << 16}, Reasons: []coreReason{},
 	}
 	targets := []struct{ goos, goarch, binary, archive string }{
@@ -481,7 +481,7 @@ func coreOnlyCandidateFixture(t *testing.T, versionOutput, corvintCommit, corvin
 		}
 	}
 	manifest := Manifest{
-		Profile: coreManifestProfile, Version: "0.5.0a1", BuildNumber: "9", CorvintVersion: versionOutput, GoVersion: "go1.27.4", GitVersion: "git version fixture",
+		Profile: coreManifestProfile, Version: "0.5.0a1", BuildNumber: "9", CorvintVersion: versionOutput, GoVersion: "go1.27.5", GitVersion: "git version fixture",
 		Sources: []SourceIdentity{{Name: "corvint", Commit: corvintCommit, Tree: corvintTree}},
 	}
 	if mutate != nil {

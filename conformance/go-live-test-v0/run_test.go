@@ -26,7 +26,7 @@ var emptyDigest = func() string {
 }()
 
 func TestCapabilityAndPlanPreimageBindingsRejectTampering(t *testing.T) {
-	providerBuildBody, _ := canonical(map[string]any{"executableRawSha256": zeroDigest, "goVersion": "go1.27.4"})
+	providerBuildBody, _ := canonical(map[string]any{"executableRawSha256": zeroDigest, "goVersion": "go1.27.5"})
 	providerBuild := bareDomainDigest("go-provider-build", "go-provider-build/0", providerBuildBody)
 	capability := map[string]any{
 		"goProtocol": "go1.27/test2json", "operations": []any{"execute"}, "profile": "go-live-capability/0",
@@ -36,15 +36,28 @@ func TestCapabilityAndPlanPreimageBindingsRejectTampering(t *testing.T) {
 	capabilityRaw, _ := canonical(capability)
 	capabilityID := domainID("go-live-capability", "go-live-capability/0", capabilityRaw)
 	decodedCapability, ok := decodeIdentityPreimage(base64.RawStdEncoding.EncodeToString(capabilityRaw), capabilityID, "go-live-capability", "go-live-capability/0")
-	if !ok || !verifyCapabilityBody(decodedCapability, zeroDigest) {
+	if !ok || !verifyCapabilityBody(decodedCapability, zeroDigest, "go1.27.5") {
 		t.Fatal("valid closed capability rejected")
+	}
+	// The provider build binds one toolchain, go1.27.5 (stage C of decision 0602): no other plan
+	// toolchain, including the former go1.27.4 pin, is accepted.
+	for _, planGoVersion := range []string{"go1.27.4", "go1.27.6", ""} {
+		if verifyCapabilityBody(decodedCapability, zeroDigest, planGoVersion) {
+			t.Fatalf("go1.27.5 provider build accepted for plan toolchain %q", planGoVersion)
+		}
+	}
+	go1274BuildBody, _ := canonical(map[string]any{"executableRawSha256": zeroDigest, "goVersion": "go1.27.4"})
+	go1274Capability := cloneMap(capability)
+	go1274Capability["providerBuildSha256"] = bareDomainDigest("go-provider-build", "go-provider-build/0", go1274BuildBody)
+	if verifyCapabilityBody(go1274Capability, zeroDigest, "go1.27.4") || verifyCapabilityBody(go1274Capability, zeroDigest, "go1.27.5") {
+		t.Fatal("go1.27.4 provider build accepted after stage C")
 	}
 	forgedCapability := cloneMap(capability)
 	forgedCapability["providerVersion"] = "forged"
 	forgedCapabilityRaw, _ := canonical(forgedCapability)
 	forgedCapabilityID := domainID("go-live-capability", "go-live-capability/0", forgedCapabilityRaw)
 	decodedCapability, ok = decodeIdentityPreimage(base64.RawStdEncoding.EncodeToString(forgedCapabilityRaw), forgedCapabilityID, "go-live-capability", "go-live-capability/0")
-	if !ok || verifyCapabilityBody(decodedCapability, zeroDigest) {
+	if !ok || verifyCapabilityBody(decodedCapability, zeroDigest, "go1.27.5") {
 		t.Fatal("forged capability body with recomputed id accepted")
 	}
 	forgedBuildCapability := cloneMap(capability)
@@ -52,7 +65,7 @@ func TestCapabilityAndPlanPreimageBindingsRejectTampering(t *testing.T) {
 	forgedBuildRaw, _ := canonical(forgedBuildCapability)
 	forgedBuildID := domainID("go-live-capability", "go-live-capability/0", forgedBuildRaw)
 	decodedCapability, ok = decodeIdentityPreimage(base64.RawStdEncoding.EncodeToString(forgedBuildRaw), forgedBuildID, "go-live-capability", "go-live-capability/0")
-	if !ok || verifyCapabilityBody(decodedCapability, zeroDigest) {
+	if !ok || verifyCapabilityBody(decodedCapability, zeroDigest, "go1.27.5") {
 		t.Fatal("forged provider build with recomputed capability id accepted")
 	}
 
@@ -61,7 +74,7 @@ func TestCapabilityAndPlanPreimageBindingsRejectTampering(t *testing.T) {
 	environmentID := bareDomainDigest("go-environment", "go-environment/0", environmentRaw)
 	toolchain := map[string]any{
 		"cgoEnabled": "0", "goarch": "amd64", "goenvSha256": zeroDigest, "goexeSha256": zeroDigest, "goos": "linux",
-		"gorootSha256": zeroDigest, "goversion": "go1.27.4", "invokedToolsSha256": zeroDigest,
+		"gorootSha256": zeroDigest, "goversion": "go1.27.5", "invokedToolsSha256": zeroDigest,
 		"pathSha256": zeroDigest, "toolDirSha256": zeroDigest,
 	}
 	toolchainRaw, _ := canonical(toolchain)

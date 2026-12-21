@@ -195,7 +195,7 @@ the pinned `causal_parent` commit, the
   directory or under one `mktemp -d` scratch root, and MUST be removed by a trap on normal exit and
   on `HUP`/`INT`/`TERM`. The gate MUST NOT write to any tracked path in the working tree.
 - `SNR-V0-030`: (V1-2120) The admitted toolchain source is the Makefile `go-version` target
-  (decision 0557's exact-pin rule, which since the V1-5408 pin move admits exactly `go1.27.4`;
+  (decision 0557's exact-pin rule, which since the V1-5796 pin move admits exactly `go1.27.5`;
   formerly decision 0547), not a version written into this gate. The gate MUST keep its content pins as
   rows of `version go_binary_sha256 receipt_tool_sha256 goroot_entries goroot_sha256`, one per
   measured installation, and every row's version MUST be one that target admits. A toolchain whose
@@ -204,26 +204,31 @@ the pinned `causal_parent` commit, the
   `sql-native-ratchets status=REJECTED reason=TOOLCHAIN_MISMATCH detail=<detail>` to stderr and exit
   78, never a silent `test` failure. The `SNR-V0-014` line MUST name the matched `go_version`,
   `goroot_entries` and `goroot_sha256` from the row instead of constants.
-- `SNR-V0-031`: (V1-2249; amended by decision 0557 and V1-5411) The pin table MUST carry a row for
-  the official Go toolchain module of the pinned toolchain for linux/amd64,
-  `golang.org/toolchain@v0.0.1-go1.27.4.linux-amd64` (the installation `GOTOOLCHAIN=go1.27.4` and a
-  `go 1.27.4` go.mod line download). No two rows MAY share a version and go binary digest, and on a
+- `SNR-V0-031`: (V1-2249; amended by decision 0557, V1-5411 and V1-5797) The pin table MUST carry a
+  row for the official Go toolchain module of the pinned toolchain for linux/amd64,
+  `golang.org/toolchain@v0.0.1-go1.27.5.linux-amd64` (the installation `GOTOOLCHAIN=go1.27.5` and a
+  `go 1.27.5` go.mod line download). No two rows MAY share a version and go binary digest, and on a
   host whose GOROOT is that linux/amd64 module the toolchain MUST match a row in all three digests;
   any other host toolchain that matches a row by version and go binary digest MUST match its other
   two, and one that matches none is reported `NOT_OBSERVED`, not failed
   (`script/check-sql-native-ratchets_test.sh` case 9, which builds only the receipt tool). Current
-  state (V1-5411): the go1.27.4 linux/amd64 official-module row was measured on 2026-11-15 on the
+  state (V1-5797): the go1.27.5 linux/amd64 official-module row was measured on 2026-12-20 on the
   owner's WSL2 x86_64 host, never copied from an earlier row: go binary
+  `309fc42328fbde1e2e57f9f464c0114f7c2a87cd9096c054ea7fb258894168c9`, receipt tool
+  `fe91dceb7d0b48934886be4a59b4d2a84e2ab66765f7b488e52cdde5ac22da38` (built with the gate's own
+  `run_go` flags by that toolchain), GOROOT receipt 13487 entries,
+  `8cb89a561f2b4375895a718acfced8fffb6c060e1e953463684935451b552835`, and exercised by
+  `TMPDIR=<private dir> PATH=<module>/bin:$PATH make sql-native-ratchets` (2026-12-20 go1.27.5 pin
+  build-log entry). The same method reproduced the go1.27.4 row's GOROOT receipt exactly. The pin
+  move removed the go1.27.4 row, which `go-version` no longer admits (linux/amd64 official module,
+  measured 2026-11-15 under V1-5411: go binary
   `de0ae3e082ce7599eae4fb69fa2ef1e43b8f31ffd3fce62cdf81930aa9005050`, receipt tool
-  `ce485de2ed246b946e202dd9fa20dbdb639cd915fbfe0c9166235d687f8d11aa` (built with the gate's own
-  `run_go` flags), GOROOT receipt 13475 entries,
-  `ea503b0c42bbd04df6b0efeb8944cfea6d50f9420c53a50eafb5233be2ce05b2`, and exercised by
-  `TMPDIR=<private dir> PATH=<module>/bin:$PATH make sql-native-ratchets` (log in the 2026-11-15
-  build-log entry). The same move removed the darwin/arm64 Homebrew `go1.27.3` row, which
-  `go-version` no longer admits; darwin/arm64 `go1.27.4` is `NOT_OBSERVED`. A `golang.org/dl`
-  `go1.27.4` install has the same go binary digest but a different GOROOT receipt, so it refuses
-  with `TOOLCHAIN_MISMATCH detail=goroot-content` rather than taking a second row with a shared
-  version and go binary digest. Decision 0557 had removed the two `go1.27.2` rows,
+  `ce485de2ed246b946e202dd9fa20dbdb639cd915fbfe0c9166235d687f8d11aa`, GOROOT receipt 13475 entries,
+  `ea503b0c42bbd04df6b0efeb8944cfea6d50f9420c53a50eafb5233be2ce05b2`); darwin/arm64 `go1.27.5` is
+  `NOT_OBSERVED`. V1-5411 had removed the darwin/arm64 Homebrew `go1.27.3` row. A `golang.org/dl`
+  install has the same go binary digest as the official module but a different GOROOT receipt
+  (observed for go1.27.4), so it refuses with `TOOLCHAIN_MISMATCH detail=goroot-content` rather
+  than taking a second row with a shared version and go binary digest. Decision 0557 had removed the two `go1.27.2` rows,
   because `SNR-V0-030` admits only versions the Makefile `go-version` target admits and that target
   then admitted exactly `go1.27.3`. The removed linux/amd64 `go1.27.2` row was observed on 2026-10-23
   (go binary `548d3c32f83fa81152f543eb1526be7884cfe0526eb5e9ce29d3eca14786e7e0`, receipt tool
@@ -231,11 +236,12 @@ the pinned `causal_parent` commit, the
   entries, `5d9a61679c596804cec287f48714f3808fb1e52ae87db7d9b0736ee4dfa56ecb`, a full
   `make sql-native-ratchets` pass at `core_base=d56eb2c9`). Failure mode: a linux/amd64 host whose
   official module differs from the row refuses with `TOOLCHAIN_MISMATCH` and fails case 9.
-  Non-goal: the go.dev `go1.27.4.linux-amd64.tar.gz` installation that `actions/setup-go` unpacks,
+  Non-goal: the go.dev `go1.27.5.linux-amd64.tar.gz` installation that `actions/setup-go` unpacks,
   and linux/arm64, are `NOT_OBSERVED` and refuse with `TOOLCHAIN_MISMATCH` until a row is measured
   on them. A receipt tool source change changes the receipt digest of every row and needs every row
-  re-measured. Rollback: revert the V1-5411 change, which restores the darwin/arm64 `go1.27.3` row
-  (refused by case 8 while `go-version` admits only `go1.27.4`).
+  re-measured. Rollback: revert the V1-5796 pin move as a whole, which restores the go1.27.4 row
+  together with the go1.27.4 `go-version` target; the row alone is refused by case 8 while
+  `go-version` admits only `go1.27.5`.
 
 ## Non-goals and simpler baseline
 
@@ -255,10 +261,11 @@ It does not enforce that its own numeric thresholds only tighten over time: the 
 here mechanically prevents a future edit from raising them; monotonic tightening is a review-time
 convention borrowed from `ACP-009`'s per-candidate ceiling table, not a property this gate checks
 for itself. It does not run on any host whose discovered `GOROOT` is not byte-identical to
-an `SNR-V0-030` pin row (since V1-5411 one linux/amd64 official-module `go1.27.4` row,
-`SNR-V0-031`; the darwin/arm64 Homebrew `go1.27.3` row was removed with the go1.27.4 pin move, the
+an `SNR-V0-030` pin row (since V1-5797 one linux/amd64 official-module `go1.27.5` row,
+`SNR-V0-031`; the linux/amd64 `go1.27.4` row was removed with the go1.27.5 pin move, the
+darwin/arm64 Homebrew `go1.27.3` row was removed with the go1.27.4 pin move, the
 darwin/arm64 official module `go1.27.2` row of 2026-10-21 and the linux/amd64 official module
-`go1.27.2` row of 2026-10-23 were removed by decision 0557, and darwin/arm64 `go1.27.4`, the go.dev
+`go1.27.2` row of 2026-10-23 were removed by decision 0557, and darwin/arm64 `go1.27.5`, the go.dev
 tarball and linux/arm64 are `NOT_OBSERVED`; the earlier
 `go1.27.0` row was dropped when Homebrew removed that installation); the pins are platform-specific
 content digests, which is the most plausible reason it was never added to the Linux-hosted CI
@@ -338,7 +345,7 @@ decision 0226 the run completed with exit 0 and an `SNR-V0-014` line whose paren
 | SNR-V0-014 | the final `printf` in `script/check-sql-native-ratchets.sh` | the gate invocation's stdout; real 2026-09-13 decision-0226 run (`core_base=469c2478`) |
 | SNR-V0-015 | the `cleanup` trap and `ratchet_root` scoping in `script/check-sql-native-ratchets.sh` | inspection |
 | SNR-V0-030 | `toolchain_pins`, `reject_toolchain` and the pin-row match in `script/check-sql-native-ratchets.sh` | `script/check-sql-native-ratchets_test.sh` cases 4 (fixture pin row for the host toolchain reaches the receipt build), 7 (unpinned go binary: one `TOOLCHAIN_MISMATCH` line, exit 78, lock released) and 8 (every real row's version is admitted by the Makefile `go-version` target) |
-| SNR-V0-031 | the linux/amd64 official-module case of `script/check-sql-native-ratchets_test.sh` case 9 (now `go1.27.4`; its `toolchain_pins` row was measured on 2026-11-15, V1-5411) | `script/check-sql-native-ratchets_test.sh` case 9 (rows unique; the host's official toolchain module matches its row in all three digests; fails on the origin/main table, which has no row for it), and the full Linux run in the 2026-10-23 procgroup-linux-grace build log |
+| SNR-V0-031 | the linux/amd64 official-module case of `script/check-sql-native-ratchets_test.sh` case 9 (now `go1.27.5`; its `toolchain_pins` row was measured on 2026-12-20, V1-5797) | `script/check-sql-native-ratchets_test.sh` case 9 (rows unique; the host's official toolchain module matches its row in all three digests; fails on the origin/main table, which has no row for it), and the full Linux run in the 2026-10-23 procgroup-linux-grace build log |
 
 ## Rollout, rollback, and drift
 
