@@ -1020,3 +1020,51 @@ func TestGMSV0004UnmodelledPathArgumentsFailClosed(t *testing.T) {
 		t.Errorf("a message string was read as a path: %+v", got)
 	}
 }
+
+// GMS-V0-004: a read whose path the reader cannot place selects Full however
+// the value reached it, a helper's parameter, a lambda over an unvouched
+// lookup or an undeclared name; a placed path or a vouched argument still
+// narrows (V1-5813).
+func TestGMSV0004UnplacedReadFailsClosed(t *testing.T) {
+	changed := []string{"feature-x/src/main/kotlin/X.kt"}
+	for name, edit := range map[string][2]string{
+		"helper parameter":   {"app/build.gradle.kts", "fun load(f: File) = f.readText()\nval t = load(someFile)\n"},
+		"lookup lambda":      {"app/build.gradle.kts", "val p = System.getenv(\"FIXTURES\")\nval t = p?.let { File(it).readText() }\n"},
+		"undeclared":         {"app/build.gradle.kts", "val t = File(settingsObject.path).readText()\n"},
+		"stream":             {"app/build.gradle.kts", "val s = FileInputStream(fixtureHome)\n"},
+		"groovy bare":        {"app/build.gradle", "sourceSets { test { resources.srcDir fixtureHome } }\n"},
+		"groovy assign":      {"app/build.gradle", "sourceSets { test { resources.srcDirs = fixtureDirs } }\n"},
+		"root lambda":        {"build.gradle.kts", "val dirs = providers.gradleProperty(\"dirs\").get().split(\",\")\nsubprojects { dirs.forEach { file(it).readText() } }\n"},
+		"groovy helper":      {"app/build.gradle", "def addFixtures(p) { sourceSets.test.resources.srcDir(p) }\naddFixtures providers.gradleProperty(\"fixturesDir\").get()\n"},
+		"one unplaced call":  {"app/build.gradle.kts", "fun load(p: String): String { return file(p).readText() }\nval a = load(\"a.json\")\nval b = load(settingsObject.path)\n"},
+		"template":           {"app/build.gradle.kts", "val t = File(projectDir, \"${settingsObject.name}\").readText()\n"},
+		"lambda over lookup": {"app/build.gradle.kts", "val xs = listOf(\"a\").map { System.getenv(it) }\nval t = xs.map { file(it).readText() }\n"},
+	} {
+		files := fixture()
+		if edit[0] == "app/build.gradle" {
+			delete(files, "app/build.gradle.kts")
+		}
+		files[edit[0]] = &fstest.MapFile{Data: []byte(edit[1])}
+		if got := Select(files, config(), changed, nil); !got.Full {
+			t.Errorf("%s: an unplaced read narrowed: %+v", name, got)
+		}
+	}
+	for name, build := range map[string]string{
+		"placed":      "val base = file(\"fixtures\")\nval t = File(base, \"a.json\").readText()\nval u = listOf(\"b\").map { file(it).readText() }\n",
+		"project dir": "val t = File(projectDir, \"x.json\").readText()\nval d = File(temporaryDir, \"w\").apply { mkdirs() }\nFile(d, \"a\").writeBytes(ByteArray(0))\n",
+		"vouched":     "val t = File(fixtureHome).readText()\n",
+		"helper calls": "fun load(f: File, n: String = \"a\"): String { return File(f, n).readText() }\n" +
+			"fun fixture(dir: File): File = dir.apply { mkdirs() }\nval a = load(fixture(file(\"x\")))\nval b = load(n = \"b\", f = projectDir)\n",
+		"chained lambdas": "val abis = listOf(\"arm64\")\nval missing = (listOf(\"a\") + abis.flatMap { listOf(\"lib/$it/x.so\") })\n" +
+			"    .filterNot { file(it).isFile }\nfile(\"img\").listFiles { f -> f.extension == \"png\" }?.sortedBy { it.name }\n" +
+			"    ?.forEach { src -> src.copyTo(File(file(\"out\"), src.name)) }\n",
+	} {
+		files := fixture()
+		files["app/build.gradle.kts"] = &fstest.MapFile{Data: []byte(build)}
+		vouched := config()
+		vouched.ComputedReads = map[string][]string{":app": {"fixtureHome"}}
+		if got := Select(files, vouched, changed, nil); got.Full || !slices.Equal(got.Tasks, []string{":feature-x:testDebugUnitTest"}) {
+			t.Errorf("%s: a placed read did not narrow: %+v", name, got)
+		}
+	}
+}

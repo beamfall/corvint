@@ -118,6 +118,21 @@ All requirements are experimental under the owner's standing lane auto-accept (2
     exact key argument, as in `"fixturesDir"` or `key` (a delegate's own name); a root build's
     lookup fails closed unless `computedReads[":"]` names its exact key. A name bound with `by`, or a function whose body holds the value
     (`def fixturePath() { ... }`), is followed like one bound with `=`
+  - any file read whose path the reader cannot place, in a module or the root build, however the value
+    reached it: the argument of a path call or of `FileInputStream`/`FileReader`, Groovy's bare `srcDir x`
+    or `srcDirs = x`, or the receiver of a read (`readText`, `readLines`, `readBytes`, `inputStream`,
+    `bufferedReader`, `reader`, `forEachLine`, `useLines`, `eachLine`, `withReader`, `newReader`, Groovy
+    `text`). A path is placed when it is built only from string literals (checked as above), the project's
+    own directories (`projectDir`, `rootDir`, `layout`, `rootProject`, `temporaryDir`), Gradle outputs,
+    lookups whose key `computedReads` names, names declared from such values, through `apply` and
+    `also`, a lambda's parameter over such a value (`listOf("a").map { file(it) }`, chained lambdas
+    included), the templates of a literal (`"lib/$abi"`), a Kotlin helper's parameter when every call
+    of that helper in the build passes, or defaults it to, such a value, and the result of a helper
+    whose expression body is one; a stream over bytes in memory (`ByteArrayInputStream`) reads no file.
+    Anything else, a Groovy or block-bodied helper's result, a helper named other than in calls, a
+    lambda over an unplaced value, an unvouched lookup or an undeclared name, fails closed unless `computedReads` names that module (`":"` for the root build) and that exact
+    argument or one of its literals: this check does not trace values, so a read no rule above follows
+    still selects FULL
   - a later argument of `File`, `Paths.get` or `Path.of` whose value a path call reads, directly or through
     a name (`srcDir(File(base, "../shared"))`): it names a path under a parent this reader does not
     place, in a module or the root build; a child a task only writes (`File(dir, "x").mkdirs()`) is not read.
@@ -271,7 +286,7 @@ Beamfall Android), never to a smaller set.
 | `GMS-V0-001` | `Select` over `fs.FS` in `internal/gradlemodules/gradlemodules.go` | `TestGMSV0006LeafChangeSelectsOnlyItself`, `TestGMSV0007CoreChangeSelectsDependents` (both read an in-memory `fstest.MapFS`) |
 | `GMS-V0-002` | `Config.Validate`; `gradleDeclaration` in `internal/sessiontest/declared.go` | `TestGMSV0002InvalidConfigIsFull`, `TestGMSV0002GradleDeclaration` |
 | `GMS-V0-003` | `MaxFileBytes`, `readFirst` | `TestGMSV0004UnmodelledSettingsFailClosed` (oversized case) |
-| `GMS-V0-004` | `readProject`; `os.OpenRoot` in `cmd/corvint/test.go` | `TestGMSV0004UnmodelledSettingsFailClosed`, `TestGMSV0004InlineIncludes`, `TestGMSV0004SymlinkOutsideCheckout`, `TestGMSV0004VouchedComputedRead`, `TestGMSV0004CommentsInStrings`, `TestGMSV0004JoinedRelativePath`, `TestGMSV0004ComputedRootBuildPath`, `TestGMSV0004ComputedSettingsPath`, `TestGMSV0004MultilineInclude`, `TestGMSV0004RootValueAndLinkedRead`, `TestGMSV0004GroovyCallsWithoutParentheses`, `TestGMSV0004ProjectComparisonIsNotACall`, `TestGMSV0004RootBuildChainedPath`, `TestGMSV0004OwnReadThroughLink`, `TestGMSV0004SettingsAppliesScript`, `TestGMSV0004RootValueSourceAndLinkedSettingsPath`, `TestGMSV0004PlainLocalReadLinkAndChain`, `TestGMSV0004SettingsFilesRead`, `TestGMSV0004QuotedAccessorAndSettingsChain`, `TestGMSV0004ComputedModuleReadFailsClosed`, `TestGMSV0004RenameAndTwoBuildFilesFailClosed`, `TestGMSV0004UnmodelledPathArgumentsFailClosed` |
+| `GMS-V0-004` | `readProject`; `os.OpenRoot` in `cmd/corvint/test.go` | `TestGMSV0004UnmodelledSettingsFailClosed`, `TestGMSV0004InlineIncludes`, `TestGMSV0004SymlinkOutsideCheckout`, `TestGMSV0004VouchedComputedRead`, `TestGMSV0004CommentsInStrings`, `TestGMSV0004JoinedRelativePath`, `TestGMSV0004ComputedRootBuildPath`, `TestGMSV0004ComputedSettingsPath`, `TestGMSV0004MultilineInclude`, `TestGMSV0004RootValueAndLinkedRead`, `TestGMSV0004GroovyCallsWithoutParentheses`, `TestGMSV0004ProjectComparisonIsNotACall`, `TestGMSV0004RootBuildChainedPath`, `TestGMSV0004OwnReadThroughLink`, `TestGMSV0004SettingsAppliesScript`, `TestGMSV0004RootValueSourceAndLinkedSettingsPath`, `TestGMSV0004PlainLocalReadLinkAndChain`, `TestGMSV0004SettingsFilesRead`, `TestGMSV0004QuotedAccessorAndSettingsChain`, `TestGMSV0004ComputedModuleReadFailsClosed`, `TestGMSV0004RenameAndTwoBuildFilesFailClosed`, `TestGMSV0004UnmodelledPathArgumentsFailClosed`, `TestGMSV0004UnplacedReadFailsClosed` |
 | `GMS-V0-005` | `rootConfig`, `configDirs` | `TestGMSV0005BuildConfigurationIsFull` |
 | `GMS-V0-006` | `Select` ownership | `TestGMSV0006LeafChangeSelectsOnlyItself` |
 | `GMS-V0-007` | `Select` reverse-dependency walk | `TestGMSV0007CoreChangeSelectsDependents` |

@@ -759,6 +759,9 @@ func readProject(fsys fs.FS, vouched map[string][]string, vouchedSettings []stri
 			}
 		}
 	}
+	if read := unresolvedRead(root, vouched[":"]); read != "" {
+		return project{}, fmt.Errorf("%s reads a path from %q, which is not modelled; gradle.computedReads[\":\"] can vouch for it", rootName, read)
+	}
 	for _, module := range slices.Sorted(maps.Keys(p.dirs)) {
 		dir := p.dirs[module]
 		name, body, err := readFirst(fsys, dir+"/build.gradle.kts", dir+"/build.gradle")
@@ -978,6 +981,9 @@ func readProject(fsys fs.FS, vouched map[string][]string, vouchedSettings []stri
 			} else {
 				p.addShared(clean, module)
 			}
+		}
+		if read := unresolvedRead(build, vouched[module]); read != "" {
+			return project{}, fmt.Errorf("%s reads a path from %q, which is not modelled; gradle.computedReads can vouch for it", name, read)
 		}
 	}
 	return p, nil
@@ -1835,3 +1841,570 @@ func qualifiedTask(value string) bool {
 	index := strings.LastIndex(value, ":")
 	return index > 0 && projectPath(value[:index]) && taskName(value[index+1:])
 }
+
+// readSinks find every place a build reads a file: a path call such as
+// file(, srcDir( or File(, the same call without parentheses in Groovy
+// (srcDir p), an assignment to a source-set property (srcDirs = [p]), and
+// a read on a file value (p.readText()). unresolvedRead checks each one's
+// argument or receiver, so a path that reaches a read by any route the
+// source-side tracing misses still fails closed (GMS-V0-004).
+var (
+	sinkCall    = regexp.MustCompile(`\b(file|files|fileTree|srcDir|srcDirs|setSrcDirs|from|into|dir|resolve|resolveSibling|File|Paths\.get|Path\.of|FileInputStream|FileReader|FileTree)\s*(?:<[\w\s.,<>?*]*>\s*)?\(`)
+	bareSink    = regexp.MustCompile(`(?m)(?:^|[\s.(;{])(file|files|fileTree|srcDir|srcDirs|from|into)[ \t]+([^\s=({.,)}][^\n;}]*)`)
+	assignSink  = regexp.MustCompile(`(?m)\b(srcDirs|srcDir|source)[ \t]*\+?=[ \t]*([^\n;}]+)`)
+	readerSink  = regexp.MustCompile(`\??\.\s*(readText|readLines|readBytes|inputStream|bufferedReader|reader|forEachLine|useLines|eachLine|withReader|newReader|newInputStream|getText|text)\b`)
+	sinkToken   = regexp.MustCompile(`[A-Za-z_]\w*`)
+	namedLabel  = regexp.MustCompile(`^\s*(?::|=[^=])`)
+	resolvedIDs = map[string]bool{
+		"file": true, "files": true, "fileTree": true, "File": true, "dir": true, "resolve": true,
+		"project": true, "rootProject": true, "projectDir": true, "rootDir": true, "layout": true,
+		"projectDirectory": true, "buildDirectory": true, "buildDir": true, "asFile": true, "get": true,
+		"getAsFile": true, "listOf": true, "setOf": true, "arrayOf": true, "mutableListOf": true,
+		"mapOf": true, "to": true, "true": true, "false": true, "null": true, "path": true,
+		"absolutePath": true, "toString": true, "configurations": true, "tasks": true, "sourceSets": true,
+		"output": true, "classesDirs": true, "temporaryDir": true, "named": true, "getByName": true, "main": true, "test": true,
+		"java": true, "kotlin": true, "outputs": true,
+		// A file's own name and kind, list operations and Kotlin's keywords
+		// derive nothing from outside the values they are applied to.
+		"name": true, "extension": true, "isFile": true, "isDirectory": true, "exists": true,
+		"listFiles": true, "startsWith": true, "endsWith": true, "sortedBy": true, "sorted": true,
+		"filter": true, "filterNot": true, "map": true, "flatMap": true, "forEach": true,
+		"emptyList": true, "emptySet": true, "components": true, "ZipInputStream": true,
+		"if": true, "else": true, "val": true, "var": true, "in": true, "is": true,
+	}
+)
+
+// unresolvedRead returns the first read in build whose path this reader
+// cannot place, or "": an argument or receiver built from anything but
+// string literals, the project's own directories, Gradle's outputs and
+// names declared from such values. A lambda or helper parameter, a loop
+// variable or an unvouched lookup fails closed however it reached the read;
+// an argument whose exact text, or any of whose literals, vouched lists is
+// accepted (GMS-V0-004, GMS-V0-008).
+func unresolvedRead(build string, vouched []string) string {
+	literals := stringLiteral.FindAllStringIndex(build, -1)
+	inLiteral := func(i int) bool {
+		return slices.ContainsFunc(literals, func(l []int) bool { return l[0] <= i && i < l[1] })
+	}
+	type sink struct {
+		at       int
+		argument string
+	}
+	var sinks []sink
+	for _, m := range sinkCall.FindAllStringIndex(build, -1) {
+		if inLiteral(m[0]) {
+			continue
+		}
+		end := closerOf(build[m[1]:])
+		if end < 0 {
+			return build[m[0]:m[1]]
+		}
+		sinks = append(sinks, sink{m[1], build[m[1] : m[1]+end]})
+	}
+	for _, m := range bareSink.FindAllStringSubmatchIndex(build, -1) {
+		if !inLiteral(m[2]) {
+			sinks = append(sinks, sink{m[4], build[m[4]:m[5]]})
+		}
+	}
+	for _, m := range assignSink.FindAllStringSubmatchIndex(build, -1) {
+		if !inLiteral(m[2]) {
+			sinks = append(sinks, sink{m[4], build[m[4]:m[5]]})
+		}
+	}
+	for _, m := range readerSink.FindAllStringIndex(build, -1) {
+		if !inLiteral(m[0]) {
+			receiver := receiverBefore(build, m[0], literals)
+			sinks = append(sinks, sink{m[0] - len(receiver), receiver})
+		}
+	}
+	for _, s := range sinks {
+		r := resolver{build, vouched, literals, map[string]bool{}}
+		if !r.value(s.argument, s.at) {
+			return strings.TrimSpace(s.argument)
+		}
+	}
+	return ""
+}
+
+// resolver decides whether values in build are placed: see value.
+type resolver struct {
+	build    string
+	vouched  []string
+	literals [][]int
+	seen     map[string]bool
+}
+
+// receiverBefore returns the expression a call at dot is made on, as
+// file("x") before .readText(): names, dots, literals and bracketed groups.
+func receiverBefore(build string, dot int, literals [][]int) string {
+	i := dot
+	for i > 0 {
+		c := build[i-1]
+		switch {
+		case c == '_' || c == '.' || c == '?' || unicode.IsLetter(rune(c)) || unicode.IsDigit(rune(c)):
+			i--
+		case c == ' ' || c == '\t':
+			// file("x") .readText() and a newline before the dot were joined
+			// by stripComments; spaces before a dot are part of the chain.
+			if j := strings.TrimRight(build[:i], " \t"); len(j) > 0 && j[len(j)-1] == '.' {
+				i = len(j)
+				continue
+			}
+			return build[i:dot]
+		case c == ')' || c == ']' || c == '}':
+			open := openerOf(build[:i-1])
+			if open < 0 {
+				return build[:dot]
+			}
+			i = open
+		case c == '"' || c == '\'':
+			l := slices.IndexFunc(literals, func(l []int) bool { return l[1] == i })
+			if l < 0 {
+				return build[:dot]
+			}
+			i = literals[l][0]
+		default:
+			return build[i:dot]
+		}
+	}
+	return build[i:dot]
+}
+
+// openerOf returns the index of the ( or [ that the bracket ending text
+// closes, skipping strings and nested brackets; -1 when there is none.
+func openerOf(text string) int {
+	depth := 0
+	for i := len(text) - 1; i >= 0; i-- {
+		switch text[i] {
+		case '"', '\'':
+			start := strings.LastIndexByte(text[:i], text[i])
+			if start < 0 {
+				return -1
+			}
+			i = start
+		case ')', ']', '}':
+			depth++
+		case '(', '[', '{':
+			if depth == 0 {
+				return i
+			}
+			depth--
+		}
+	}
+	return -1
+}
+
+// value reports whether value, which starts at offset start of the build,
+// is built only from string literals, the identifiers resolvedIDs names,
+// vouched lookups, names declared from such values and lambda or helper
+// parameters bound only to such values.
+func (r resolver) value(value string, start int) bool {
+	vouched := r.vouched
+	start += len(value) - len(strings.TrimLeft(value, " \t\r\n"))
+	value = strings.TrimSpace(value)
+	if value == "" || slices.Contains(vouched, value) {
+		return true
+	}
+	for _, l := range stringLiteral.FindAllStringIndex(value, -1) {
+		if slices.Contains(vouched, value[l[0]:l[1]]) {
+			return true
+		}
+	}
+	// Every edit below keeps offsets, so a name still finds its scope.
+	blank := func(text string, from, to int) string {
+		return text[:from] + strings.Repeat(" ", to-from) + text[to:]
+	}
+	// x.apply { } and x.also { } return x; any read inside the lambda is a
+	// sink of its own.
+	for m := receiverScope.FindStringIndex(value); m != nil; m = receiverScope.FindStringIndex(value) {
+		end := closerOf(value[m[1]:])
+		if end < 0 {
+			return false
+		}
+		value = blank(value, m[0], m[1]+end+1)
+	}
+	// ByteArrayInputStream reads memory; the bytes' own reads are sinks.
+	for m := inMemory.FindStringIndex(value); m != nil; m = inMemory.FindStringIndex(value) {
+		end := closerOf(value[m[1]:])
+		if end < 0 {
+			return false
+		}
+		value = blank(value, m[0], m[1]+end)
+	}
+	// A vouched lookup's key and call are resolved; any other is not.
+	for _, m := range lookupCall.FindAllStringIndex(value, -1) {
+		if strings.HasPrefix(value[m[0]:m[1]], "by") {
+			return false
+		}
+		key := value[m[1]:]
+		if end := closerOf(key); end >= 0 {
+			key = key[:end]
+		}
+		if !slices.Contains(vouched, strings.TrimSpace(key)) {
+			return false
+		}
+		value = blank(value, m[0], m[1]+len(key))
+	}
+	// A literal is placed text; only its templates, $name and ${expr}, name
+	// values.
+	bare := []byte(value)
+	for _, l := range stringLiteral.FindAllStringIndex(value, -1) {
+		keep := make([]bool, l[1]-l[0])
+		for _, t := range template.FindAllStringSubmatchIndex(value[l[0]:l[1]], -1) {
+			for g := 2; g < len(t); g += 2 {
+				for i := t[g]; t[g] >= 0 && i < t[g+1]; i++ {
+					keep[i] = true
+				}
+			}
+		}
+		for i := l[0]; i < l[1]; i++ {
+			if !keep[i-l[0]] {
+				bare[i] = ' '
+			}
+		}
+	}
+	text := typeArgumentsIn.ReplaceAllStringFunc(string(bare), func(t string) string { return strings.Repeat(" ", len(t)) })
+	for _, t := range sinkToken.FindAllStringIndex(text, -1) {
+		name := text[t[0]:t[1]]
+		// providers, System and the like qualify a vouched lookup.
+		if lookupReceiver[name] || resolvedIDs[name] || slices.Contains(vouched, name) {
+			continue
+		}
+		// fileTree(dir: "libs") and listOf(element = "x") name an argument.
+		if namedLabel.MatchString(text[t[1]:]) {
+			continue
+		}
+		if t[0] > 0 && unicode.IsDigit(rune(text[t[0]-1])) {
+			continue
+		}
+		if !r.name(name, start+t[0]) {
+			return false
+		}
+	}
+	return true
+}
+
+// inMemory opens a stream over bytes already in memory.
+var inMemory = regexp.MustCompile(`\bByteArrayInputStream\s*\(`)
+
+// template is a $name or ${expr} inside a string literal.
+var template = regexp.MustCompile(`\$\{([^{}"]*)\}|\$([A-Za-z_]\w*)`)
+
+// typeArgumentsIn is a call's or type's <String> or <List<File>>.
+var typeArgumentsIn = regexp.MustCompile(`\b<[\w\s.,?*]*(?:<[\w\s.,?*]*>[\w\s.,?*]*)*>`)
+
+// declaredValue is the = and value after a declared name, as in p = "x"
+// or p: File = file("x").
+var declaredValue = regexp.MustCompile(`^\s*(?::\s*[\w.<>?,* ]+?\s*)?(=[^=\n]*)`)
+
+// receiverScope opens a scope function that returns its receiver.
+var receiverScope = regexp.MustCompile(`\??\.\s*(?:apply|also)\s*\{`)
+
+// lookupReceiver qualifies a lookup call or reads its value.
+var lookupReceiver = map[string]bool{
+	"providers": true, "System": true, "orNull": true, "getOrElse": true, "orElse": true,
+	"getOrNull": true, "isPresent": true,
+}
+
+// name reports whether the name used at offset at is resolved: a lambda
+// parameter by the values its call iterates, a helper function's parameter
+// by every argument the build passes it, and any other name by every
+// declaration of it. A name with no declaration is not resolved.
+func (r resolver) name(name string, at int) bool {
+	build, literals := r.build, r.literals
+	// srcDir(it) inside xs.map { ... } takes each value of xs.
+	if receiver, dot := r.lambdaReceiver(name, at); dot >= 0 {
+		key := fmt.Sprintf("%s@%d", name, dot)
+		if r.seen[key] {
+			return true
+		}
+		r.seen[key] = true
+		return r.value(receiver, dot-len(receiver))
+	}
+	if ok, bound := r.parameter(name, at); bound {
+		return ok
+	}
+	if ok, bound := r.result(name, at); bound {
+		return ok
+	}
+	if r.seen[name] {
+		return true
+	}
+	r.seen[name] = true
+	found := false
+	uses := regexp.MustCompile(`\b` + regexp.QuoteMeta(name) + `\b`)
+	for _, use := range uses.FindAllStringIndex(build, -1) {
+		if slices.ContainsFunc(literals, func(l []int) bool { return l[0] <= use[0] && use[0] < l[1] }) {
+			continue
+		}
+		rest := build[use[1]:]
+		m := declaredValue.FindStringSubmatchIndex(rest)
+		if m == nil || declared(build, use[1]+m[2]+1) != name {
+			continue
+		}
+		found = true
+		from, to := use[1]+m[2]+1, use[1]+m[3]
+		// val p =\n "x": the value continues on the next line.
+		if strings.TrimSpace(build[from:to]) == "" {
+			from += len(build[from:]) - len(strings.TrimLeft(build[from:], " \t\r\n"))
+			to = from + strings.IndexByte(build[from:]+"\n", '\n')
+		}
+		if !r.value(build[from:to], from) {
+			return false
+		}
+	}
+	return found
+}
+
+// helper is a Kotlin function the build declares: its name, parameters
+// and body, a { } block or the expression after =.
+type helper struct {
+	name       string
+	at         int
+	params     [][]int
+	body       []int
+	expression bool
+}
+
+// helperStart opens a Kotlin function declaration.
+var helperStart = regexp.MustCompile(`\bfun\s+(?:<[^>]*>\s*)?([A-Za-z_]\w*)\s*\(`)
+
+// helperReturn is a declared return type and what opens the body.
+var helperReturn = regexp.MustCompile(`^\s*(?::\s*[\w.<>?, ]+?)?\s*([{=])`)
+
+// helpers lists the functions the build declares whose bodies this reader
+// can bound.
+func (r resolver) helpers() []helper {
+	var out []helper
+	for _, m := range helperStart.FindAllStringSubmatchIndex(r.build, -1) {
+		if slices.ContainsFunc(r.literals, func(l []int) bool { return l[0] <= m[0] && m[0] < l[1] }) {
+			continue
+		}
+		end := closerOf(r.build[m[1]:])
+		if end < 0 {
+			continue
+		}
+		close := m[1] + end
+		ret := helperReturn.FindStringSubmatchIndex(r.build[close+1:])
+		if ret == nil {
+			continue
+		}
+		h := helper{name: r.build[m[2]:m[3]], at: m[2], params: topLevel(r.build, m[1], close)}
+		open := close + 1 + ret[2]
+		if r.build[open] == '{' {
+			bodyEnd := closerOf(r.build[open+1:])
+			if bodyEnd < 0 {
+				continue
+			}
+			h.body = []int{open + 1, open + 1 + bodyEnd}
+		} else {
+			h.body, h.expression = []int{open + 1, expressionEnd(r.build, open+1)}, true
+		}
+		out = append(out, h)
+	}
+	return out
+}
+
+// expressionEnd returns where the expression starting at from ends: the
+// first newline outside brackets and strings that no operator or dot
+// continues.
+func expressionEnd(build string, from int) int {
+	depth := 0
+	for i := from; i < len(build); i++ {
+		switch build[i] {
+		case '"', '\'':
+			if close := strings.IndexByte(build[i+1:], build[i]); close >= 0 {
+				i += close + 1
+			}
+		case '(', '[', '{':
+			depth++
+		case ')', ']', '}':
+			if depth == 0 {
+				return i
+			}
+			depth--
+		case '\n':
+			if depth > 0 || strings.TrimSpace(build[from:i]) == "" {
+				continue
+			}
+			before := strings.TrimRight(build[from:i], " \t\r")
+			after := strings.TrimLeft(build[i:], " \t\r\n")
+			if strings.HasSuffix(before, "=") || strings.HasSuffix(before, "+") || strings.HasPrefix(after, ".") ||
+				strings.HasPrefix(after, "?.") || strings.HasPrefix(after, "+") {
+				continue
+			}
+			return i
+		}
+	}
+	return len(build)
+}
+
+// parameter resolves name when it is a parameter of the helper function
+// whose body holds at: bound reports whether it is one, and ok whether
+// every call in the build passes it, or leaves it to its default, a
+// resolved value. A helper the build names other than in calls, or never
+// calls, is not resolved.
+func (r resolver) parameter(name string, at int) (ok, bound bool) {
+	build, literals := r.build, r.literals
+	var inner *helper
+	index := -1
+	for _, h := range r.helpers() {
+		if at < h.body[0] || at >= h.body[1] || (inner != nil && h.body[0] < inner.body[0]) {
+			continue
+		}
+		i := slices.IndexFunc(h.params, func(p []int) bool {
+			return strings.TrimSpace(strings.SplitN(build[p[0]:p[1]], ":", 2)[0]) == name
+		})
+		if i >= 0 {
+			inner, index = &h, i
+		}
+	}
+	if inner == nil {
+		return false, false
+	}
+	key := fmt.Sprintf("%s@%d", name, inner.at)
+	if r.seen[key] {
+		return true, true
+	}
+	r.seen[key] = true
+	param := build[inner.params[index][0]:inner.params[index][1]]
+	var fallback []int
+	if eq := strings.IndexByte(param, '='); eq >= 0 {
+		fallback = []int{inner.params[index][0] + eq + 1, inner.params[index][1]}
+	}
+	calls := 0
+	for _, use := range regexp.MustCompile(`\b`+regexp.QuoteMeta(inner.name)+`\b`).FindAllStringIndex(build, -1) {
+		if use[0] == inner.at || slices.ContainsFunc(literals, func(l []int) bool { return l[0] <= use[0] && use[0] < l[1] }) {
+			continue
+		}
+		open := use[1] + len(build[use[1]:]) - len(strings.TrimLeft(build[use[1]:], " \t"))
+		if open >= len(build) || build[open] != '(' || (use[0] > 0 && build[use[0]-1] == '.') {
+			return false, true
+		}
+		end := closerOf(build[open+1:])
+		if end < 0 {
+			return false, true
+		}
+		calls++
+		argument := r.argument(topLevel(build, open+1, open+1+end), param, index)
+		if argument == nil {
+			argument = fallback
+		}
+		if argument == nil || !r.value(build[argument[0]:argument[1]], argument[0]) {
+			return false, true
+		}
+	}
+	return calls > 0, true
+}
+
+// result resolves name when it is called as a helper with an expression
+// body: bound reports whether it is one, and ok whether that body is a
+// resolved value.
+func (r resolver) result(name string, at int) (ok, bound bool) {
+	rest := strings.TrimLeft(r.build[min(len(r.build), at+len(name)):], " \t")
+	if !strings.HasPrefix(rest, "(") {
+		return false, false
+	}
+	for _, h := range r.helpers() {
+		if h.name != name {
+			continue
+		}
+		if !h.expression {
+			return false, true
+		}
+		key := fmt.Sprintf("%s()@%d", name, h.at)
+		if r.seen[key] {
+			return true, true
+		}
+		r.seen[key] = true
+		return r.value(r.build[h.body[0]:h.body[1]], h.body[0]), true
+	}
+	return false, false
+}
+
+// argument returns the span of the argument a call passes for the helper
+// parameter param at index: by its name, else by position; nil when the
+// call leaves it to its default.
+func (r resolver) argument(args [][]int, param string, index int) []int {
+	label := strings.TrimSpace(strings.SplitN(param, ":", 2)[0])
+	positional := 0
+	for _, a := range args {
+		text := r.build[a[0]:a[1]]
+		if m := namedArgument.FindStringSubmatchIndex(text); m != nil {
+			if text[m[2]:m[3]] == label {
+				return []int{a[0] + m[3] + strings.IndexByte(text[m[3]:], '=') + 1, a[1]}
+			}
+			continue
+		}
+		if positional == index {
+			return a
+		}
+		positional++
+	}
+	return nil
+}
+
+// namedArgument is the name = of a named argument.
+var namedArgument = regexp.MustCompile(`^\s*([A-Za-z_]\w*)\s*=[^=]`)
+
+// topLevel splits build[from:to] at its top-level commas, skipping
+// brackets and strings, and returns each part's span; none when empty.
+func topLevel(build string, from, to int) [][]int {
+	if strings.TrimSpace(build[from:to]) == "" {
+		return nil
+	}
+	var parts [][]int
+	depth, part := 0, from
+	for i := from; i < to; i++ {
+		switch build[i] {
+		case '"', '\'':
+			if close := strings.IndexByte(build[i+1:to], build[i]); close >= 0 {
+				i += close + 1
+			}
+		case '(', '[', '{':
+			depth++
+		case ')', ']', '}':
+			depth--
+		case ',':
+			if depth == 0 {
+				parts = append(parts, []int{part, i})
+				part = i + 1
+			}
+		}
+	}
+	if strings.TrimSpace(build[part:to]) != "" {
+		parts = append(parts, []int{part, to})
+	}
+	return parts
+}
+
+// lambdaReceiver returns the expression whose values a lambda around at
+// passes to its parameter name, as xs in xs.map { srcDir(it) }, and where
+// that lambda's call starts; -1 when no enclosing lambda takes name.
+func (r resolver) lambdaReceiver(name string, at int) (string, int) {
+	for opener := enclosingOpener(r.build, at, r.literals); opener >= 0; opener = enclosingOpener(r.build, opener, r.literals) {
+		if r.build[opener] != '{' {
+			continue
+		}
+		params := []string{"it"}
+		if p := lambdaParams.FindStringSubmatch(r.build[opener+1:]); p != nil {
+			params = nil
+			for _, param := range strings.Split(p[1], ",") {
+				params = append(params, strings.TrimSpace(strings.SplitN(param, ":", 2)[0]))
+			}
+		}
+		if !slices.Contains(params, name) {
+			continue
+		}
+		call := chainedLambda.FindStringIndex(r.build[:opener])
+		if call == nil {
+			return "", -1
+		}
+		return receiverBefore(r.build, call[0], r.literals), call[0]
+	}
+	return "", -1
+}
+
+// chainedLambda is the call a lambda is passed to on a value: .map or
+// ?.let(x).
+var chainedLambda = regexp.MustCompile(`\??\.\s*[A-Za-z_]\w*\s*(?:\([^()\n]*\))?\s*$`)
