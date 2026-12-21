@@ -1206,6 +1206,10 @@ func closerOf(text string) int {
 
 // declaration binds a name at the start of a statement: val x =, def x =,
 // var x: File =, ext.x = or x =, also after a lambda's parameters.
+// functionDeclaration starts a Kotlin or Groovy function definition: fun
+// f(), def f(), String f(x) or private fun <T> Project.f().
+var functionDeclaration = regexp.MustCompile(`^\s*(?:(?:private|internal|public|protected|override|static|inline|final)\s+)*(?:fun|def|String|File|Object|Path)\s+(?:<[^>]*>\s*)?(?:\w+\.)*([A-Za-z_]\w*)\s*\(`)
+
 var declaration = regexp.MustCompile(`^\s*(?:[\w, ]+->\s*)?(?:(?:private|internal|public|const|lateinit)\s+)*(?:(?:val|var|def|String|File|Object)\s+)?(?:\w+\.)*([A-Za-z_]\w*)\s*(?::\s*[\w.<>?]+\s*)?(?:[+-]?=(?:[^=]|$)|\bby\b)`)
 
 // declared returns the name a declaration at the start of offset's
@@ -1226,6 +1230,11 @@ func declared(build string, offset int) string {
 	}
 	statement := strings.ReplaceAll(build[start+1:offset], "\n", " ")
 	if m := declaration.FindStringSubmatch(statement); m != nil {
+		return m[1]
+	}
+	// A function's body is its value: def fixturePath() { ... } binds
+	// fixturePath, so fixturePath() is followed like a name.
+	if m := functionDeclaration.FindStringSubmatch(statement); m != nil {
 		return m[1]
 	}
 	return ""

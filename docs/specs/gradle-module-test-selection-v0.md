@@ -110,7 +110,8 @@ All requirements are experimental under the owner's standing lane auto-accept (2
     `by project` or `by extra` delegate),
     directly or through a declared name, unless `computedReads` names that module and the lookup's
     exact key argument, as in `"fixturesDir"` or `key` (a delegate's own name); a root build's
-    lookup always fails closed. A name bound with `by` is followed like one bound with `=`
+    lookup always fails closed. A name bound with `by`, or a function whose body holds the value
+    (`def fixturePath() { ... }`), is followed like one bound with `=`
   - an absolute path a path call takes (`srcDir("/work/repo/core/fixtures")`), in a module or the root build,
     or that settings reads (`from(files("/work/repo/core/catalog.toml"))`); a settings read of `.` also
     fails closed, while one outside the checkout (`../shared`) cannot change with it and is dropped
