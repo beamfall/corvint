@@ -2144,6 +2144,10 @@ func (r resolver) wholeDir(value string, depth int) bool {
 	if m := dirCollection.FindStringIndex(value); m != nil && closerOf(value[m[1]:]) == len(value)-m[1]-1 {
 		return r.anyWholeDir(splitArguments(value[m[1]:len(value)-1]), depth)
 	}
+	// A Groovy list, [projectDir, "x"], reads each element too.
+	if len(value) > 1 && value[0] == '[' && closerOf(value[1:]) == len(value)-2 {
+		return r.anyWholeDir(splitArguments(value[1:len(value)-1]), depth)
+	}
 	if parts := splitArguments(value, "+"); len(parts) > 1 {
 		return r.anyWholeDir(parts, depth)
 	}
