@@ -109,6 +109,8 @@ All requirements are experimental under the owner's standing lane auto-accept (2
     `getProperty`, `property`, `environmentVariable`, `getenv`, `systemProperty`, `extra[...]`),
     directly or through a declared name, unless `computedReads` names that module and the lookup's
     exact key literal, as in `"fixturesDir"`
+  - a path a name holds that the build then moves upward or sideways (`val f = file("fixtures")` then
+    `f.parentFile`, `f.resolveSibling("x")` or `f.resolve("../core")`); `f.resolve("images")` stays inside it
   - an escaping `rootProject.file` path
   - a root read followed by a call that names another path (`resolve`, `resolveSibling`, `parent`,
     `dir`, `file`, `files`, `div`, `toPath`, `normalize`, `relativize` or a `/` operator), also after

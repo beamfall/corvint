@@ -867,7 +867,7 @@ func readProject(fsys fs.FS, vouched map[string][]string, vouchedSettings []stri
 					}
 					// file("data/$v").parentFile.resolveSibling("x") leaves
 					// the covering path, own or not.
-					if end := callEnd(build[loc[1]:]); end >= 0 && chainedPath.MatchString(build[loc[1]+end:]) {
+					if changesPath(build, loc) {
 						return project{}, fmt.Errorf("%s chains a call that changes %q, which is not modelled", name, read)
 					}
 					// An own covering path is still link-checked: app/data
@@ -888,7 +888,7 @@ func readProject(fsys fs.FS, vouched map[string][]string, vouchedSettings []stri
 					continue
 				}
 				// file("src").parentFile.resolve("x") reads x, not src.
-				if end := callEnd(build[loc[1]:]); end >= 0 && chainedPath.MatchString(build[loc[1]+end:]) {
+				if changesPath(build, loc) {
 					return project{}, fmt.Errorf("%s chains a call that changes %q, which is not modelled", name, read)
 				}
 				// srcDir("fixtures/data") in app reads app/fixtures/data, which
@@ -913,7 +913,7 @@ func readProject(fsys fs.FS, vouched map[string][]string, vouchedSettings []stri
 				return project{}, fmt.Errorf("%s joins %q into a longer path, which is not modelled", name, read)
 			}
 			// file("../core").resolveSibling("x") reads x, not core.
-			if end := callEnd(build[loc[1]:]); end >= 0 && chainedPath.MatchString(build[loc[1]+end:]) {
+			if changesPath(build, loc) {
 				return project{}, fmt.Errorf("%s chains a call that changes %q, which is not modelled", name, read)
 			}
 			clean, ok := relativeDir(dir, read)
@@ -1062,6 +1062,43 @@ func pathArgument(build string, start int) bool {
 	}
 }
 
+// leavingChain matches navigation after a name that can leave the path it
+// holds: .parentFile, .resolveSibling("x"), or .resolve, .dir, .file, div or
+// / with a ".." or computed argument. .dir("images") stays inside it.
+var leavingChain = regexp.MustCompile(`^(?:\s*\.\s*[A-Za-z_]\w*(?:\s*\(\s*\))?)*\s*(?:\.\s*(?:parent\w*|getParent\w*|resolveSibling\w*|sibling\w*|relativize|normalize|canonical\w*|getCanonical\w*)\b|(?:\.\s*(?:resolve|dir|file|div)\s*\(|/)\s*(?:"\.\.|[^"\s]))`)
+
+// changesPath reports whether the path a literal at loc names is changed
+// before it is read: by a call chained on the path call that takes it, as in
+// file("src").parentFile, or on a name bound to it, as in val f = file("x")
+// then f.parentFile.resolve("core") (GMS-V0-004).
+func changesPath(build string, loc []int) bool {
+	if end := callEnd(build[loc[1]:]); end >= 0 && chainedPath.MatchString(build[loc[1]+end:]) {
+		return true
+	}
+	literals := stringLiteral.FindAllStringIndex(build, -1)
+	seen := map[string]bool{}
+	queue := declaredAround(build, loc[0], literals)
+	for len(queue) > 0 {
+		name := queue[0]
+		queue = queue[1:]
+		if name == "" || seen[name] {
+			continue
+		}
+		seen[name] = true
+		uses := regexp.MustCompile(`\b` + regexp.QuoteMeta(name) + `\b`)
+		for _, use := range uses.FindAllStringIndex(build, -1) {
+			if slices.ContainsFunc(literals, func(l []int) bool { return l[0] <= use[0] && use[0] < l[1] }) {
+				continue
+			}
+			if leavingChain.MatchString(build[use[1]:]) {
+				return true
+			}
+			queue = append(queue, declaredAround(build, use[0], literals)...)
+		}
+	}
+	return false
+}
+
 // lookupCalls read a value from outside the build file: a Gradle or system
 // property or an environment variable.
 var lookupCalls = map[string]bool{
@@ -1117,16 +1154,7 @@ func flowsToPathCall(build string, start int) bool {
 		return slices.ContainsFunc(literals, func(l []int) bool { return l[0] <= i && i < l[1] })
 	}
 	seen := map[string]bool{}
-	// declaredAround names every declaration whose value holds at, through
-	// enclosing calls, lists and lambdas: val p = provider { "x/$v" } binds p.
-	declaredAround := func(at int) []string {
-		names := []string{declared(build, at)}
-		for opener := enclosingOpener(build, at, literals); opener >= 0; opener = enclosingOpener(build, opener, literals) {
-			names = append(names, declared(build, opener))
-		}
-		return names
-	}
-	queue := declaredAround(start)
+	queue := declaredAround(build, start, literals)
 	for len(queue) > 0 {
 		name := queue[0]
 		queue = queue[1:]
@@ -1146,10 +1174,20 @@ func flowsToPathCall(build string, start int) bool {
 			if pathArgument(build, use[0]) {
 				return true
 			}
-			queue = append(queue, declaredAround(use[0])...)
+			queue = append(queue, declaredAround(build, use[0], literals)...)
 		}
 	}
 	return false
+}
+
+// declaredAround names every declaration whose value holds at, through
+// enclosing calls, lists and lambdas: val p = provider { "x/$v" } binds p.
+func declaredAround(build string, at int, literals [][]int) []string {
+	names := []string{declared(build, at)}
+	for opener := enclosingOpener(build, at, literals); opener >= 0; opener = enclosingOpener(build, opener, literals) {
+		names = append(names, declared(build, opener))
+	}
+	return names
 }
 
 // enclosingOpener returns the index of the innermost unclosed (, [ or {

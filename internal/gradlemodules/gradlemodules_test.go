@@ -938,6 +938,9 @@ func TestGMSV0004UnmodelledPathArgumentsFailClosed(t *testing.T) {
 		"root setSrcDirs": {"build.gradle.kts", "subprojects { sourceSets { test { resources.setSrcDirs(listOf(\"$fixtures/data\")) } } }\n"},
 		"root assignment": {"build.gradle", "subprojects { sourceSets { test { resources.srcDirs = [\"$fixtures/data\"] } } }\n"},
 		"root via a name": {"build.gradle.kts", "val p = \"$fixtures/data\"\nsubprojects { sourceSets { test { resources.srcDir(p) } } }\n"},
+		"saved parent":    {"app/build.gradle.kts", "val fixtures = file(\"fixtures\")\nsourceSets { test { resources.srcDir(fixtures.parentFile.parentFile.resolve(\"core/fixtures\")) } }\n"},
+		"saved sibling":   {"app/build.gradle.kts", "val f = file(\"fixtures\")\nval g = f\nsourceSets { test { resources.srcDir(g.resolveSibling(\"x\")) } }\n"},
+		"saved up":        {"app/build.gradle.kts", "val f = file(\"fixtures\")\nsourceSets { test { resources.srcDir(f.resolve(\"../../core/fixtures\")) } }\n"},
 	} {
 		files := fixture()
 		if edit[0] == "build.gradle" {
@@ -949,7 +952,7 @@ func TestGMSV0004UnmodelledPathArgumentsFailClosed(t *testing.T) {
 		}
 	}
 	files := fixture()
-	files["app/build.gradle.kts"] = &fstest.MapFile{Data: []byte("logger.warn(\"user@host\")\n")}
+	files["app/build.gradle.kts"] = &fstest.MapFile{Data: []byte("logger.warn(\"user@host\")\nval c = file(\"catalog\")\nval images = c.resolve(\"images\")\n")}
 	files["build.gradle.kts"] = &fstest.MapFile{Data: []byte("logger.warn(\"built $version\")\n")}
 	if got := Select(files, config(), changed, nil); got.Full || !slices.Equal(got.Tasks, []string{":feature-x:testDebugUnitTest"}) {
 		t.Errorf("a message string was read as a path: %+v", got)
