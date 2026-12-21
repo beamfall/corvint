@@ -2422,6 +2422,26 @@ var mutatorCall = regexp.MustCompile(`^\s*\??\.\s*(?:add|addAll|addFirst|addLast
 // unseen: dirs.apply { add(x) }.
 var scopedMutation = regexp.MustCompile(`^\s*\??\.\s*(?:apply|also|run)\s*\{`)
 
+// aliasOf names the variable that use is the whole value of, as alias for
+// dirs in val alias = dirs or a later alias = dirs.
+func (r resolver) aliasOf(use []int) (string, bool) {
+	rest, after, _ := strings.Cut(r.build[use[1]:], "\n")
+	if strings.TrimSpace(rest) != "" || continuedAfter.MatchString(strings.TrimLeft(after, " \t\r\n")) {
+		return "", false
+	}
+	m := aliasTarget.FindStringSubmatch(r.build[:use[0]])
+	if m == nil {
+		return "", false
+	}
+	if m[1] == "" && !regexp.MustCompile(`\b(?:var|def)\s+`+regexp.QuoteMeta(m[2])+`\b`).MatchString(r.build) {
+		return "", false
+	}
+	return m[2], true
+}
+
+// aliasTarget ends a declaration or assignment of a bare name: val alias =.
+var aliasTarget = regexp.MustCompile(`(?:^|\n)[ \t]*((?:val|var|def)\s+)?([A-Za-z_]\w*)\s*(?::[^=\n]*)?=[ \t]*$`)
+
 // leftShift is a Groovy append: dirs << x.
 var leftShift = regexp.MustCompile(`^[ \t]*<<(?:[^<=]|$)`)
 
@@ -2488,6 +2508,11 @@ func (r resolver) name(name string, at int) bool {
 				if !r.value(build[from:expressionEnd(build, from)], from) {
 					return false
 				}
+			}
+			// val alias = dirs shares the collection: what alias.add(x) puts in
+			// it must resolve too.
+			if alias, ok := r.aliasOf(use); ok && !r.name(alias, use[0]) {
+				return false
 			}
 			// dirs.add(x) and dirs[0] = x put x in the collection: it must
 			// resolve too. dirs.apply { add(x) } hides what it adds.
