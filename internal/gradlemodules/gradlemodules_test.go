@@ -129,6 +129,14 @@ func TestGMSV0004UnmodelledSettingsFailClosed(t *testing.T) {
 			f["settings.gradle.kts"].Data = append(f["settings.gradle.kts"].Data, "project(\":core\").projectDir = file(\"x\")\n"...)
 		},
 		"no settings": func(f fstest.MapFS) { delete(f, "settings.gradle.kts") },
+		"absolute settings read": func(f fstest.MapFS) {
+			f["settings.gradle.kts"].Data = append(f["settings.gradle.kts"].Data, "dependencyResolutionManagement { versionCatalogs { create(\"x\") { from(files(\"/work/repo/core/catalog.toml\")) } } }\n"...)
+		},
+		"bare absolute settings read": func(f fstest.MapFS) {
+			f["settings.gradle"] = &fstest.MapFile{Data: append([]byte(nil), f["settings.gradle.kts"].Data...)}
+			delete(f, "settings.gradle.kts")
+			f["settings.gradle"].Data = append(f["settings.gradle"].Data, "includeBuild \"/work/repo/core\"\n"...)
+		},
 		"unknown project": func(f fstest.MapFS) {
 			f["core/build.gradle.kts"] = &fstest.MapFile{Data: []byte(`dependencies { api(project(":gone")) }`)}
 		},
@@ -946,6 +954,8 @@ func TestGMSV0004UnmodelledPathArgumentsFailClosed(t *testing.T) {
 		"root via a name": {"build.gradle.kts", "val p = \"$fixtures/data\"\nsubprojects { sourceSets { test { resources.srcDir(p) } } }\n"},
 		"saved parent":    {"app/build.gradle.kts", "val fixtures = file(\"fixtures\")\nsourceSets { test { resources.srcDir(fixtures.parentFile.parentFile.resolve(\"core/fixtures\")) } }\n"},
 		"saved sibling":   {"app/build.gradle.kts", "val f = file(\"fixtures\")\nval g = f\nsourceSets { test { resources.srcDir(g.resolveSibling(\"x\")) } }\n"},
+		"saved inner up":  {"app/build.gradle.kts", "val f = file(\"fixtures\")\nsourceSets { test { resources.srcDir(f.resolve(\"sub/../../other\")) } }\n"},
+		"saved absolute":  {"app/build.gradle.kts", "val f = file(\"fixtures\")\nsourceSets { test { resources.srcDir(f.resolve(\"/work/repo/core\")) } }\n"},
 		"saved up":        {"app/build.gradle.kts", "val f = file(\"fixtures\")\nsourceSets { test { resources.srcDir(f.resolve(\"../../core/fixtures\")) } }\n"},
 	} {
 		files := fixture()

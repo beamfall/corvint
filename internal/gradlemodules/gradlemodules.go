@@ -583,7 +583,11 @@ func readProject(fsys fs.FS, vouched map[string][]string, vouchedSettings []stri
 				if strings.Contains(read, `\`) {
 					return project{}, fmt.Errorf("settings reads an escaped path %q, which is not modelled", read)
 				}
-				if clean, ok := relativeDir(".", read); ok {
+				clean, err := settingsRead(read)
+				if err != nil {
+					return project{}, err
+				}
+				if clean != "" {
 					p.fullPrefixes = append(p.fullPrefixes, clean)
 				}
 			}
@@ -600,7 +604,11 @@ func readProject(fsys fs.FS, vouched map[string][]string, vouchedSettings []stri
 		if strings.Contains(read, `\`) {
 			return project{}, fmt.Errorf("settings reads an escaped path %q, which is not modelled", read)
 		}
-		if clean, ok := relativeDir(".", read); ok {
+		clean, err := settingsRead(read)
+		if err != nil {
+			return project{}, err
+		}
+		if clean != "" {
 			p.fullPrefixes = append(p.fullPrefixes, clean)
 		}
 	}
@@ -608,7 +616,11 @@ func readProject(fsys fs.FS, vouched map[string][]string, vouchedSettings []stri
 		if strings.Contains(match[1], `\`) {
 			return project{}, fmt.Errorf("settings reads an escaped path %q, which is not modelled", match[1])
 		}
-		if clean, ok := relativeDir(".", match[1]); ok {
+		clean, err := settingsRead(match[1])
+		if err != nil {
+			return project{}, err
+		}
+		if clean != "" {
 			p.fullPrefixes = append(p.fullPrefixes, clean)
 		}
 	}
@@ -1083,7 +1095,7 @@ func pathArgument(build string, start int) bool {
 // leavingChain matches navigation after a name that can leave the path it
 // holds: .parentFile, .resolveSibling("x"), or .resolve, .dir, .file, div or
 // / with a ".." or computed argument. .dir("images") stays inside it.
-var leavingChain = regexp.MustCompile(`^(?:\s*\.\s*[A-Za-z_]\w*(?:\s*\(\s*\))?)*\s*(?:\.\s*(?:parent\w*|getParent\w*|resolveSibling\w*|sibling\w*|relativize|normalize|canonical\w*|getCanonical\w*)\b|(?:\.\s*(?:resolve|dir|file|div)\s*\(|/)\s*(?:"\.\.|[^"\s]))`)
+var leavingChain = regexp.MustCompile(`^(?:\s*\.\s*[A-Za-z_]\w*(?:\s*\(\s*\))?)*\s*(?:\.\s*(?:parent\w*|getParent\w*|resolveSibling\w*|sibling\w*|relativize|normalize|canonical\w*|getCanonical\w*)\b|(?:\.\s*(?:resolve|dir|file|div)\s*\(|/)\s*(?:"(?:[^"\\]*/)?\.\.[/"]|"/|"[^"]*\\|[^"\s]))`)
 
 // changesPath reports whether the path a literal at loc names is changed
 // before it is read: by a call chained on the path call that takes it, as in
@@ -1368,6 +1380,20 @@ func readFirst(fsys fs.FS, names ...string) (string, string, error) {
 		return name, string(raw), nil
 	}
 	return "", "", nil
+}
+
+// settingsRead places a literal path settings reads in the checkout. A path
+// outside the checkout, ../shared, cannot change with it and is dropped;
+// an absolute path or the checkout itself can name any file, so it fails
+// closed (GMS-V0-004).
+func settingsRead(read string) (string, error) {
+	if clean, ok := relativeDir(".", read); ok {
+		return clean, nil
+	}
+	if clean := path.Clean(read); !path.IsAbs(read) && (clean == ".." || strings.HasPrefix(clean, "../")) {
+		return "", nil
+	}
+	return "", fmt.Errorf("settings reads %q, which cannot be placed in the checkout", read)
 }
 
 // relativeDir resolves a literal path written in a build file under dir to
