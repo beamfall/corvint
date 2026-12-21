@@ -1713,6 +1713,12 @@ func TestGMSV0004NamedTaskPathIsADependency(t *testing.T) {
 		`val gen = "fixtures:$x"` + call,
 		`val gen: String by project` + call,
 		`val gen = findProperty("gen") as String` + call,
+		`var gen = "clean"` + "\n" + `gen = providers.gradleProperty("gen").get()` + call,
+		`val gen = mutableListOf("clean")` + "\n" + `gen.add(providers.gradleProperty("gen").get())` + call,
+		`val gen = "clean"` + "\n" + `listOf(findProperty("gen")).forEach { gen -> dependsOn(gen) }`,
+		`val gen = "clean"` + "\n" + `fun wire(gen: String) { tasks.named("test") { dependsOn(gen) } }`,
+		`tasks.named("test") { dependsOn("clean", findProperty("gen")) }`,
+		`tasks.named("test") { dependsOn += findProperty("gen") }`,
 		`val gen = ":gate"` + call,
 		`tasks.named("test") { dependsOn(":gate") }`,
 	} {
@@ -1728,6 +1734,9 @@ func TestGMSV0004NamedTaskPathIsADependency(t *testing.T) {
 		`val gen = mutableListOf<String>()` + "\n" + `gen.add(":core:jar")` + block,
 		`val (gen, other) = listOf(":core:jar", "x")` + block,
 		`val gen = tasks.register("gate") { dependsOn(":core:jar") }` + block,
+		`val gen = providers.gradleProperty("gen").get()` + block,
+		`var gen = "clean"` + "\n" + `gen = providers.gradleProperty("gen").get()` + block,
+		`val gen = tasks.register("gate") { dependsOn(findProperty("gen")) }` + block,
 		`subprojects { tasks.named("test") { dependsOn(rootProject.tasks.named("gate")) } }`,
 		`subprojects.forEach { it.tasks.named("test") { dependsOn(":core:jar") } }`,
 		`extra["gen"] = ":core:jar"`,
@@ -1739,6 +1748,8 @@ func TestGMSV0004NamedTaskPathIsADependency(t *testing.T) {
 	for _, root := range []string{
 		`tasks.register("gate") { dependsOn(":core:jar") }`,
 		`val gen = "clean"` + "\n" + `tasks.register("gate") { dependsOn(":core:jar") }` + block,
+		`val gen = tasks.register("gate") { group = "checks" }` + block,
+		`val gen = tasks.withType<Exec>().matching { it.name == "gate" }` + block,
 	} {
 		if got := run(root, "", "core/x.txt"); got.Full || slices.Contains(got.Tasks, ":app:testDebugUnitTest") {
 			t.Errorf("root %s: %+v", root, got)

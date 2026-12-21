@@ -101,13 +101,14 @@ func namesModule(path string, dirs map[string]string) bool {
 	return false
 }
 
+// ownTask is a task of the project a build file configures.
+const ownTask = `tasks\s*\.\s*(?:(?:named|register|getByName|create)\s*(?:<[^>\n]*>)?\s*\(\s*"[^":$\\\n]*"[^()"]*\)|withType\s*<[^>\n]*>(?:\s*\(\s*\))?|[A-Za-z_]\w*)`
+
 var (
 	anyDeclaration = regexp.MustCompile(`\b(?:va[lr]|def|fun|[A-Z]\w*(?:<[^>\n]*>)?)\s+(?:<[^>\n]*>\s*)?(?:[A-Z]\w*(?:<[^>\n]*>)?\??\.)?([A-Za-z_]\w*)`)
 	assignedName   = regexp.MustCompile(`^\s*([A-Za-z_]\w*)\s*\+?=[^=]`)
 	destructured   = regexp.MustCompile(`\bva[lr]\s*\(([^)]*)\)`)
 	usedName       = regexp.MustCompile(`[A-Za-z_]\w*`)
-	// sharedProperty is a value another file can set or read.
-	sharedProperty = regexp.MustCompile(`\b(?:extra|ext|property|properties|findProperty|gradleProperty|environmentVariable|systemProperty|getenv|getProperty|hasProperty|providers)\b|\bby\s+(?:project|rootProject|settings)\b`)
 	// rootTask is a root task reached from another project's block, which can
 	// depend on any module.
 	rootTask = regexp.MustCompile(`\brootProject\b\s*(?:\??\.\s*(?:tasks|getTasks)\b|[^\s.?])`)
@@ -115,7 +116,13 @@ var (
 	// extraComparison only tests one.
 	extraProperty   = regexp.MustCompile(`\b(?:extra|ext|setProperty)\b`)
 	extraComparison = regexp.MustCompile(`\bextra\s*\[[^\]\n]*\]\s*[!=]=`)
-	orderCall       = regexp.MustCompile(`\b(?:dependsOn|finalizedBy|mustRunAfter|shouldRunAfter)\b\s*\(?`)
+	// orderCall takes tasks, by path or by value.
+	orderCall = regexp.MustCompile(`\b(?:dependsOn|setDependsOn|finalizedBy|setFinalizedBy|mustRunAfter|setMustRunAfter|shouldRunAfter|setShouldRunAfter|getByPath|findByPath)\b\s*\(?`)
+	// taskArgument is one argument unplacedTask can place; group 1 is a name.
+	taskArgument = regexp.MustCompile(`^(?:"[^"$\\\n]*"|` + ownTask + `|([A-Za-z_]\w*))\s*(?:,|$)`)
+	matchingCall = regexp.MustCompile(`^\.\s*matching\s*\{`)
+	taskValue    = regexp.MustCompile(`^(?:"[^"$\\\n]*"|` + ownTask + `)`)
+	taskDelegate = regexp.MustCompile(`^tasks\s*\.\s*(?:registering|existing|creating|getting)\b(?:\s*\([^()"]*\))?`)
 )
 
 // withDeclarations returns text and every top-level statement of build that
@@ -195,39 +202,77 @@ func sharesTaskPath(build string, dirs map[string]string) bool {
 	return false
 }
 
-// propertyTaskPath reports whether a dependsOn or similar call takes a value
-// from a property, which another file sets.
-func propertyTaskPath(build string) bool {
-	for _, m := range orderCall.FindAllStringIndex(build, -1) {
-		arguments := build[m[1]:]
-		if build[m[1]-1] == '(' {
-			if end := closerOf(arguments); end >= 0 {
-				arguments = arguments[:end]
-			}
-		} else {
-			arguments = arguments[:expressionEnd(arguments, 0)]
+// unplacedTask reports whether a dependsOn or similar call in text takes
+// anything other than a literal, a task of the same project, or a value of
+// build that is only ever one of those. A property, a variable written later
+// or a parameter can name any module's task.
+func unplacedTask(build, text string) bool {
+	code := codeOnly(text)
+	for _, m := range orderCall.FindAllStringIndex(text, -1) {
+		if code[m[0]] != text[m[0]] {
+			continue
 		}
-		seen := map[string]bool{}
-		for pending := arguments; pending != ""; {
-			if sharedProperty.MatchString(pending) {
+		arguments := text[m[1]:]
+		if text[m[1]-1] != '(' {
+			return true
+		}
+		end := closerOf(arguments)
+		if end < 0 {
+			return true
+		}
+		for arguments = strings.TrimSpace(arguments[:end]); arguments != ""; {
+			m := taskArgument.FindStringSubmatch(arguments)
+			if m == nil || m[1] != "" && !placedTask(build, m[1]) {
 				return true
 			}
-			next := ""
-			for _, name := range usedName.FindAllString(pending, -1) {
-				if seen[name] {
-					continue
-				}
-				seen[name] = true
-				for _, d := range anyDeclaration.FindAllStringSubmatchIndex(build, -1) {
-					if build[d[2]:d[3]] == name {
-						next += build[d[0]:max(expressionEnd(build, d[0]), d[1])] + "\n"
-					}
-				}
-			}
-			pending = next
+			arguments = strings.TrimSpace(arguments[len(m[0]):])
 		}
 	}
 	return false
+}
+
+// placedTask reports whether every value build binds to name is a val made
+// from a literal or a task of the same project.
+func placedTask(build, name string) bool {
+	quoted := regexp.QuoteMeta(name)
+	declaration := regexp.MustCompile(`\bval\s+` + quoted + `\b(\s*=\s*|\s+by\s+)`)
+	declared := declaration.FindAllStringSubmatchIndex(build, -1)
+	if len(declared) == 0 {
+		return false
+	}
+	starts := map[int]bool{}
+	for _, m := range declared {
+		value := build[m[1]:]
+		value = value[:expressionEnd(value, 0)]
+		source := taskValue
+		if strings.Contains(build[m[2]:m[3]], "by") {
+			source = taskDelegate
+		}
+		made := source.FindString(value)
+		rest := strings.TrimSpace(value[len(made):])
+		// matching only filters the tasks it is called on.
+		rest = matchingCall.ReplaceAllString(rest, "{")
+		if strings.HasPrefix(rest, "{") {
+			end := closerOf(rest[1:])
+			if end < 0 {
+				return false
+			}
+			rest = strings.TrimSpace(rest[end+2:])
+		}
+		if made == "" || rest != "" {
+			return false
+		}
+		starts[m[0]] = true
+	}
+	// Any other binding of the name can hold another value: a parameter, a
+	// later write, a loop or a destructured value.
+	binding := regexp.MustCompile(`\b(?:va[lr]|fun|object|class)\s+` + quoted + `\b|\b(?:va[lr]|for)\s*\([^)\n]*\b` + quoted + `\b|\b` + quoted + `\b\s*(?:->|:[^:]|[-+]?=[^=]|,[^\n(){}]*->)`)
+	for _, m := range binding.FindAllStringIndex(codeOnly(build), -1) {
+		if !starts[m[0]] {
+			return false
+		}
+	}
+	return true
 }
 
 // passedToTaskCall reports whether a task call's arguments use name, or

@@ -836,7 +836,8 @@ func readProject(fsys fs.FS, vouched map[string][]string, vouchedSettings []stri
 	// subprojects { tasks.named("test") { dependsOn(":core:jar") } } gives a
 	// module a dependency its own build file does not show.
 	blocks := projectBlocks(root)
-	if targets, unknown := taskPaths(withDeclarations(root, blocks), "", p.dirs); unknown != "" || len(targets) > 0 || propertyTaskPath(blocks) || rootTask.MatchString(blocks) || sharesTaskPath(root, p.dirs) {
+	reached := withDeclarations(root, blocks)
+	if targets, unknown := taskPaths(reached, "", p.dirs); unknown != "" || len(targets) > 0 || unplacedTask(root, reached) || rootTask.MatchString(blocks) || sharesTaskPath(root, p.dirs) {
 		return project{}, fmt.Errorf("%s names a project or task in a block that configures other projects, which is not modelled", rootName)
 	}
 	if name := unknownName(root, knownNames); name != "" {
@@ -904,8 +905,8 @@ func readProject(fsys fs.FS, vouched map[string][]string, vouchedSettings []stri
 		if unknown != "" {
 			return project{}, fmt.Errorf("%s names a project or task by the computed path %q, which is not modelled", name, unknown)
 		}
-		if propertyTaskPath(build) {
-			return project{}, fmt.Errorf("%s takes a task path from a property, which another file sets", name)
+		if unplacedTask(build, build) {
+			return project{}, fmt.Errorf("%s gives a dependsOn or similar call a value this reader cannot place", name)
 		}
 		for _, target := range targets {
 			p.addDependent(target, module)

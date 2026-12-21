@@ -136,6 +136,8 @@ All requirements are experimental under the owner's standing lane auto-accept (2
     `joinToString(":")`), unless it is only compared, is the module's own (`"${project.path}:test"`) or is the
     coordinates of a dependency, and one that names no included project outside a task call; a whole one (`":core"`, `":core:jar"`) makes the module depend on that module,
     and in a root-build block that configures other projects it selects Full
+  - a `dependsOn` or similar argument other than a string literal, a task of the same project, or a `val` that
+    is only ever bound to one of those (a property, a reassigned variable and a parameter can name any task);
   - a task path that reaches `dependsOn` or a similar call from a property, a root task (`":gate"`), and a
     root value that holds a task path and reaches a block that configures other projects, or `extra`
   - an absolute path literal in a settings, root or module build file, whatever call takes it, and an

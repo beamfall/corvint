@@ -96,3 +96,8 @@ directory. A module whose build uses its own directory as a whole now depends on
 The run on `30ca1cb41` scored 4/5: `val gen = "fixtures:gen"` followed by `dependsOn(gen)` lost the dependency,
 and so did a root value used inside `subprojects { }`. A nested module's task path now counts wherever it
 stands, and a root block is read together with the declarations it uses.
+
+The run on `0c6470671` scored 5/5, and a second run on the same head scored 3/5: a task path from a property
+was missed when it came through a root declaration or a later assignment. Following values out was the wrong
+rule. A `dependsOn` or similar call now takes only a literal, a task of the same project, or a `val` bound to
+one of those; any other argument selects Full.
