@@ -111,7 +111,16 @@ var (
 	usedName       = regexp.MustCompile(`[A-Za-z_]\w*`)
 	// rootTask is a root task reached from another project's block, which can
 	// depend on any module.
-	rootTask = regexp.MustCompile(`\brootProject\b\s*(?:\??\.\s*(?:tasks|getTasks)\b|[^\s.?])`)
+	rootTask  = regexp.MustCompile(`\brootProject\b\s*(?:\??\.\s*(?:tasks|getTasks)\b|[^\s.?])`)
+	valueless = regexp.MustCompile(`^\s*(?:tasks|subprojects|allprojects)\b`)
+	// ownBlock is a statement that is itself a block on other projects, and
+	// otherProjects is any use of them.
+	ownBlock      = regexp.MustCompile(`^\s*(?:subprojects|allprojects)\b`)
+	otherProjects = regexp.MustCompile(`\b(?:subprojects|allprojects|getSubprojects|getAllprojects|childProjects|project|configure)\b`)
+	// valueWrite puts something into the value group 1 names.
+	valueWrite = regexp.MustCompile(`\b([A-Za-z_]\w*)\s*(?:\??\.\s*(?:add|addAll|put|putAll|set|plusAssign|addLast|addFirst|append|getOrPut|computeIfAbsent)\b|\[[^\]\n]*\]\s*\+?=[^=]|\+?=[^=])`)
+	// anyTask is a use of a project's tasks.
+	anyTask = regexp.MustCompile(`\b(?:tasks|getTasks|task|Task|registering|creating|existing|getting)\b`)
 	// extraProperty is a value a root build file gives every project, and
 	// extraComparison only tests one.
 	extraProperty   = regexp.MustCompile(`\b(?:extra|ext|setProperty)\b`)
@@ -138,7 +147,13 @@ func withDeclarations(build, text string) string {
 		at = end
 		statements = append(statements, statement)
 		code := codeOnly(statement)
-		for _, m := range anyDeclaration.FindAllStringSubmatch(code, -1) {
+		visible := code
+		if ownBlock.MatchString(code) || !otherProjects.MatchString(code) {
+			// A name declared inside a block is not visible outside it, so
+			// it counts only when the block holds the subprojects block too.
+			visible = outerCode(code)
+		}
+		for _, m := range anyDeclaration.FindAllStringSubmatch(visible, -1) {
 			declared[m[1]] = true
 		}
 		for _, m := range destructured.FindAllStringSubmatch(code, -1) {
@@ -174,6 +189,53 @@ func withDeclarations(build, text string) string {
 		out += "\n" + pending
 	}
 	return out
+}
+
+// outerCode returns code with everything inside brackets blanked.
+func outerCode(code string) string {
+	out := []byte(code)
+	depth := 0
+	for i, c := range out {
+		switch c {
+		case '(', '[', '{':
+			depth++
+		case ')', ']', '}':
+			depth--
+		default:
+			if depth > 0 {
+				out[i] = ' '
+			}
+		}
+	}
+	return string(out)
+}
+
+// takesRootTask reports whether blocks uses a value of build that can hold a
+// task. A statement on tasks itself, tasks.register("x") { ... }, or a
+// subprojects block gives no other statement a value unless it writes to one
+// declared outside it.
+func takesRootTask(build, blocks string) bool {
+	values := ""
+	for at := 0; at < len(build); {
+		end := max(expressionEnd(build, at), at+1)
+		if !valueless.MatchString(build[at:end]) || writesDeclared(build, build[at:end]) {
+			values += build[at:end] + "\n"
+		}
+		at = end
+	}
+	return anyTask.MatchString(codeOnly(strings.TrimPrefix(withDeclarations(values, blocks), blocks)))
+}
+
+// writesDeclared reports whether block writes to a value that build declares
+// outside it.
+func writesDeclared(build, block string) bool {
+	outside := strings.Replace(build, block, "", 1)
+	for _, m := range valueWrite.FindAllStringSubmatch(codeOnly(block), -1) {
+		if regexp.MustCompile(`\bva[lr]\s+` + regexp.QuoteMeta(m[1]) + `\b`).MatchString(outside) {
+			return true
+		}
+	}
+	return false
 }
 
 func mentions(text string, names map[string]bool) bool {

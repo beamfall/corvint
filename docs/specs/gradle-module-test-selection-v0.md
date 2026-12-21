@@ -140,6 +140,9 @@ All requirements are experimental under the owner's standing lane auto-accept (2
     is only ever bound to one of those (a property, a reassigned variable and a parameter can name any task);
   - a task path that reaches `dependsOn` or a similar call from a property, a root task (`":gate"`), and a
     root value that holds a task path and reaches a block that configures other projects, or `extra`
+  - a root task that a block configuring other projects takes through a root value (`tasks.named("gate")`),
+    when any statement of the root build names a project or task path or an unplaced `dependsOn` argument,
+    and a root build that keeps `subprojects` in a value, which is read as one such block
   - an absolute path literal in a settings, root or module build file, whatever call takes it, and an
     absolute path or one with `../` inside a longer text (`"cat ../core/x"`, `"--dir=/work/core"`)
   - a `subprojects {}` or `allprojects {}` block in a module build file

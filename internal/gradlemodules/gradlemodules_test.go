@@ -1735,6 +1735,13 @@ func TestGMSV0004NamedTaskPathIsADependency(t *testing.T) {
 		`val (gen, other) = listOf(":core:jar", "x")` + block,
 		`val gen = tasks.register("gate") { dependsOn(":core:jar") }` + block,
 		`val gen = providers.gradleProperty("gen").get()` + block,
+		`tasks.register("gate") { dependsOn(":core:jar") }` + "\n" + `val gen = tasks.named("gate")` + block,
+		`tasks.register("gate") { dependsOn(":core:jar") }` + "\n" + `val gen = tasks.register("top") { dependsOn("gate") }` + block,
+		`val gen = tasks.register("top")` + "\n" + `tasks.configureEach { dependsOn(":core:jar") }` + block,
+		`tasks.register("gate") { dependsOn(":core:jar") }` + "\n" + `val gen = tasks.named("gate")` + "\n" + `val sub = subprojects` + "\n" + `sub.forEach { it.tasks.named("test") { dependsOn(gen) } }`,
+		`tasks.register("gate") { dependsOn(":core:jar") }` + "\n" + `afterEvaluate {` + "\n" + `val gen = tasks.named("gate")` + block + "\n}",
+		`run {` + "\n" + `val gen = ":core:jar"` + block + "\n}",
+		`val gen = mutableListOf<Any>()` + "\n" + `subprojects { gen.add(tasks.named("jar")) }` + "\n" + `subprojects { tasks.named("test") { inputs.files(gen) } }`,
 		`var gen = "clean"` + "\n" + `gen = providers.gradleProperty("gen").get()` + block,
 		`val gen = tasks.register("gate") { dependsOn(findProperty("gen")) }` + block,
 		`subprojects { tasks.named("test") { dependsOn(rootProject.tasks.named("gate")) } }`,
@@ -1749,6 +1756,7 @@ func TestGMSV0004NamedTaskPathIsADependency(t *testing.T) {
 		`tasks.register("gate") { dependsOn(":core:jar") }`,
 		`val gen = "clean"` + "\n" + `tasks.register("gate") { dependsOn(":core:jar") }` + block,
 		`val gen = tasks.register("gate") { group = "checks" }` + block,
+		`val label = "x"` + "\n" + `tasks.register("gate") { dependsOn(":core:jar") }` + "\n" + `subprojects { tasks.named("test") { group = label } }`,
 		`val gen = tasks.withType<Exec>().matching { it.name == "gate" }` + block,
 	} {
 		if got := run(root, "", "core/x.txt"); got.Full || slices.Contains(got.Tasks, ":app:testDebugUnitTest") {

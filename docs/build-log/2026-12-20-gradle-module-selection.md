@@ -101,3 +101,7 @@ The run on `0c6470671` scored 5/5, and a second run on the same head scored 3/5:
 was missed when it came through a root declaration or a later assignment. Following values out was the wrong
 rule. A `dependsOn` or similar call now takes only a literal, a task of the same project, or a `val` bound to
 one of those; any other argument selects Full.
+
+The run on `55d203f1e` scored 4/5: `tasks.named("gate")` gives a root block a task whose dependencies are
+declared in another statement. When a value a block uses can hold a root task, the whole root build is now
+read as part of the block. A root build that keeps `subprojects` in a value is read the same way.

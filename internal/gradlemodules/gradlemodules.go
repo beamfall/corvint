@@ -837,6 +837,11 @@ func readProject(fsys fs.FS, vouched map[string][]string, vouchedSettings []stri
 	// module a dependency its own build file does not show.
 	blocks := projectBlocks(root)
 	reached := withDeclarations(root, blocks)
+	if takesRootTask(root, blocks) {
+		// A block that takes a root task takes what that task depends on,
+		// which any statement can add: tasks.named("gate"), withType.
+		reached = root
+	}
 	if targets, unknown := taskPaths(reached, "", p.dirs); unknown != "" || len(targets) > 0 || unplacedTask(root, reached) || rootTask.MatchString(blocks) || sharesTaskPath(root, p.dirs) {
 		return project{}, fmt.Errorf("%s names a project or task in a block that configures other projects, which is not modelled", rootName)
 	}
@@ -1421,10 +1426,12 @@ func pathLookups(build string) []string {
 }
 
 var (
+	// storedProjects keeps the list of other projects in a value.
+	storedProjects = regexp.MustCompile(`(?:=|\breturn|\()\s*(?:(?:rootProject|project|this)\s*\??\.\s*)?(?:subprojects|allprojects|getSubprojects|getAllprojects|childProjects)\b\s*(?:\n|;|\)\s*(?:\n|;|\.)|$)`)
+	projectList    = regexp.MustCompile(`\b(?:subprojects|allprojects)\b\s*[^\s{]`)
 	// projectBlock opens a block that configures other projects:
 	// subprojects {, allprojects {, project(":app") { and
 	// configure(subprojects.filter { ... }) {.
-	projectList  = regexp.MustCompile(`\b(?:subprojects|allprojects)\b\s*[^\s{]`)
 	projectBlock = regexp.MustCompile(`\b(?:subprojects|allprojects|project\s*\(\s*["'][^"'\n]*["']\s*\)|configure\s*\([^{}\n]*\))\s*\{`)
 	// rootAnchored ends a call that resolves its first argument against
 	// the root project: rootProject.file( or rootDir.resolve(.
@@ -1450,6 +1457,10 @@ func inProjectBlock(build string, at int) bool {
 // subprojects.forEach { ... }, subprojects(action).
 func projectBlocks(build string) string {
 	var bodies strings.Builder
+	if storedProjects.MatchString(build) {
+		// val sub = subprojects: any statement can configure them.
+		return build
+	}
 	for _, m := range projectBlock.FindAllStringIndex(build, -1) {
 		body := build[m[1]:]
 		if end := closerOf(body); end >= 0 {
