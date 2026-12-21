@@ -953,6 +953,12 @@ func TestGMSV0004QuotedAccessorAndSettingsChain(t *testing.T) {
 		"saved parent":          "val f = file(\"core/placeholder.properties\")\nval d = f.parentFile\n",
 		"copied name":           "val f = file(\"core/placeholder.properties\")\nval g = f\nval props = g.resolveSibling(\"versions.properties\").readText()\n",
 		"helper parameter":      "fun readVersion(f: java.io.File) = f.parentFile.resolve(\"versions.properties\").readText()\nval v = readVersion(file(\"core/placeholder.properties\"))\n",
+		"assigned name":         "lateinit var g: java.io.File\nval f = file(\"core/placeholder.properties\")\ng = f\nval v = g.parentFile.resolve(\"versions.properties\").readText()\n",
+		"assigned name climb":   "lateinit var g: java.io.File\nval f = file(\"core/fixtures\")\ng = f\nval v = g.resolve(\"../versions.properties\").readText()\n",
+		"lambda parameter":      "val v = file(\"core/placeholder.properties\").let { g -> g.parentFile.resolve(\"versions.properties\").readText() }\n",
+		"scoped receiver":       "val v = file(\"core/placeholder.properties\").run { resolveSibling(\"versions.properties\").readText() }\n",
+		"safe call":             "val f = file(\"core/placeholder.properties\")\nval v = f?.parentFile?.resolve(\"versions.properties\")\n",
+		"path operator":         "val v = (rootDir.toPath() / \"core/versions.properties\").readText()\n",
 		"saved helper argument": "def readVersion(f) { f.parentFile.resolve('versions.properties').text }\ndef p = file('core/placeholder.properties')\ndef v = readVersion(p)\n",
 	} {
 		files = fixture()
@@ -996,6 +1002,13 @@ func TestGMSV0004QuotedAccessorAndSettingsChain(t *testing.T) {
 	files["settings.gradle.kts"].Data = append(append([]byte(nil), files["settings.gradle.kts"].Data...), "val m = \"no rootDir.walk() here\"\n"...)
 	if got := Select(files, config(), []string{"core/src/main/A.kt"}, nil); got.Full {
 		t.Fatalf("a walk named in a string made a core change Full: %+v", got)
+	}
+	// A sibling checkout under the root directory, and message text that
+	// names a move, change no recorded path.
+	files = fixture()
+	files["settings.gradle.kts"].Data = append(append([]byte(nil), files["settings.gradle.kts"].Data...), "val kit = rootDir.resolve(\"../kit\")\nval m = \"uses f.parentFile\"\n"...)
+	if got := Select(files, config(), []string{"core/src/main/A.kt"}, nil); got.Full {
+		t.Fatalf("a settings read outside the checkout made a core change Full: %+v", got)
 	}
 	// A saved path read as it is stays a recorded settings read.
 	files = fixture()
@@ -1339,6 +1352,12 @@ func TestGMSV0004UnplacedReadFailsClosed(t *testing.T) {
 		"typed list name taken as a path":         {"app/build.gradle.kts", "sourceSets { test { resources.srcDirs(listOf<String>(file(\"unused/fixtures\").name)) } }\n"},
 		"groovy list name taken as a path":        {"app/build.gradle", "sourceSets { test { resources.srcDirs = [file('unused/fixtures').name] } }\n"},
 		"reassigned name taken as a path":         {"app/build.gradle", "def p = 'unused'\np = file('unused/fixtures').name\nsourceSets.test.resources.srcDir(p)\n"},
+		"name under the module directory":         {"app/build.gradle.kts", "val f = file(\"unused/fixtures\")\nsourceSets { test { resources.srcDir(File(projectDir, f.name)) } }\n"},
+		"name under a bound module directory":     {"app/build.gradle.kts", "val f = file(\"unused/fixtures\")\nval d = projectDir\nval t = File(d, f.name).readText()\n"},
+		"name under a looped module directory":    {"app/build.gradle.kts", "val f = file(\"unused/fixtures\")\nlistOf(projectDir).forEach { d -> android.sourceSets[\"test\"].resources.srcDir(File(d, f.name)) }\n"},
+		"name under a passed module directory":    {"app/build.gradle.kts", "val f = file(\"unused/fixtures\")\nfun add(d: File) { android.sourceSets[\"test\"].resources.srcDir(File(d, f.name)) }\nadd(projectDir)\n"},
+		"name under a dotted module directory":    {"app/build.gradle.kts", "val f = file(\"unused/fixtures\")\nsourceSets { test { resources.srcDir(File(File(projectDir, \".\"), f.name)) } }\n"},
+		"groovy name under the module directory":  {"app/build.gradle", "def f = file('unused/fixtures')\nsourceSets.test.resources.srcDir(new File(projectDir, f.name))\n"},
 		"bound name taken as a path":              {"app/build.gradle.kts", "val n = file(\"unused/fixtures\").name\nsourceSets { test { resources.srcDir(n) } }\n"},
 		"groovy name taken as a path":             {"app/build.gradle", "sourceSets { test { resources.srcDir file('unused/fixtures').getName() } }\n"},
 		"directory set add":                       {"app/build.gradle.kts", "val fixtureHome = settingsObject.path\nkotlin.sourceSets.main { kotlin.directories.add(fixtureHome) }\n"},

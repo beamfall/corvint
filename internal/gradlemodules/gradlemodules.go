@@ -2579,7 +2579,7 @@ func (r resolver) value(value string, start int) bool {
 			}
 		}
 	}
-	if namedChild(value) {
+	if r.namedChild(value, start) {
 		return false
 	}
 	text := typeArgumentsIn.ReplaceAllStringFunc(string(bare), func(t string) string { return strings.Repeat(" ", len(t)) })
@@ -2902,8 +2902,29 @@ func savedSettingsChain(text string) error {
 			}
 		}
 	}
+	// A path reaches other names in ways the loop above does not follow
+	// (g = f, f.let { g -> }, f.run { }), so a move out of the path a read
+	// records is refused whatever it is applied to.
+	for _, move := range settingsMove.FindAllStringIndex(text, -1) {
+		if !inLiteral(move[0]) {
+			return fmt.Errorf("settings changes a path with a later call (%s), which is not modelled", strings.TrimSpace(text[move[0]:move[1]]))
+		}
+	}
+	for _, climb := range settingsClimb.FindAllStringSubmatchIndex(text, -1) {
+		if climb[2] < 0 && !inLiteral(climb[0]) {
+			return fmt.Errorf("settings changes a path with a later call (%s), which is not modelled", strings.TrimSpace(text[climb[0]:climb[1]]))
+		}
+	}
 	return nil
 }
+
+// settingsMove names a parent or sibling of the path it is applied to, or
+// joins a path with the / operator, which no settings read records.
+var settingsMove = regexp.MustCompile(`\b(?:parentFile|getParent\w*|resolveSibling)\b|\.\s*parent\b|/\s*["']`)
+
+// settingsClimb is a resolve whose literal has a .. segment; the first
+// group is the root directory, which places it.
+var settingsClimb = regexp.MustCompile(`(\b(?:rootDir|settingsDir|rootProject\s*\.\s*projectDir)\s*\.\s*)?\bresolve\b\s*\(?\s*["'](?:[^"'\n]*/)?\.\.(?:/[^"'\n]*)?["']`)
 
 // relativeBase reports whether value, at offset at of the build, may be a
 // relative path string: a literal that does not start from a directory
@@ -3056,8 +3077,10 @@ var childConstructor = regexp.MustCompile(`\b(?:File|Paths\s*\.\s*get|Path\s*\.\
 // namedChild reports whether a constructor in value takes a later
 // argument that is not a literal, as File(base, child): the child names a
 // path under base that no literal records (a literal child is checked
-// where it stands, and a file's own name, src.name, stays under base).
-func namedChild(value string) bool {
+// where it stands). A file's own name, src.name, stays under base, so it is
+// placed when base's own read covers it: not when base is a whole module
+// directory, whose nested modules no read records.
+func (r resolver) namedChild(value string, at int) bool {
 	for _, m := range childConstructor.FindAllStringIndex(value, -1) {
 		end := closerOf(value[m[1]:])
 		if end < 0 {
@@ -3065,8 +3088,10 @@ func namedChild(value string) bool {
 		}
 		args := splitArguments(value[m[1] : m[1]+end])
 		for _, a := range args[min(1, len(args)):] {
-			// src.name is one file's own name: it stays under the parent.
-			if a = strings.TrimSpace(a); a == "" || ownName.MatchString(a) {
+			if a = strings.TrimSpace(a); a == "" {
+				continue
+			}
+			if ownName.MatchString(a) && len(args) == 2 && !r.wholeDir(args[0], 0) && !r.boundWholeDir(args[:1], at) {
 				continue
 			}
 			if l := stringLiteral.FindStringIndex(a); l == nil || l[0] != 0 || l[1] != len(a) {

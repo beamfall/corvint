@@ -88,6 +88,10 @@ All requirements are experimental under the owner's standing lane auto-accept (2
   - a settings path saved in a name (`val f = file("x")`), a name that copies it or a helper
     parameter a call passes it to, that a later
     call changes (`f.resolveSibling("y")`, `f.parentFile`, `f / "y"`)
+  - any move to a parent or sibling in the settings file (`parentFile`, `getParent`, `.parent`,
+    `resolveSibling`), any `/` join with a string, and any `resolve` of a literal with a `..` segment
+    on anything but the root directory, whatever name, lambda or scope holds the path (`g = f` then
+    `g.parentFile`, `f.let { g -> g.parentFile }`)
   - a Groovy call without parentheses (`project ':core'`, `rootProject.file 'x'`, and in the root
     build file `srcDir "x"` and the other path calls) whose argument is not one literal; with one literal it is read like the parenthesized call
   - in the root build file, a `file`, `files`, `srcDir`, `srcDirs`, `dir` or `rootDir.resolve` call
@@ -169,7 +173,8 @@ All requirements are experimental under the owner's standing lane auto-accept (2
     assignment (`p = f.name`), reads a
     different directory than its literal and selects Full, as does the project's bare `name` or `path`
     (`file(name)`), which names no directory the reader records;
-    it is placed only as the child of `File(base, src.name)`; a
+    it is placed only as the child of a two-argument `File(base, src.name)` whose base is not a whole module
+    directory (`File(projectDir, f.name)` can name a nested module no read records, so it selects Full); a
     declared
     name joined into a path with `+`, as in `srcDir(left + right)`, fails closed unless it is
     declared as a collection, such as `listOf(...)`, in parentheses too; a read of a
