@@ -2,7 +2,9 @@
 package rubylinecov
 
 import (
+	"context"
 	"errors"
+	"os/exec"
 	"strings"
 	"testing"
 
@@ -184,5 +186,35 @@ func TestAnalyzeLinesStructureAndSyntax(t *testing.T) {
 	p, _ = Plan(ix, []string{"test/a_test.rb"}, linecov.Effect{}, AnalyzeLines(ix, []linecov.FileDiff{bad}, linesSources(badSource)))
 	if p["test/a_test.rb"].Mode != linecov.Whole {
 		t.Fatalf("fallback plan %+v", p)
+	}
+}
+
+// LPCV-V0-7605 (V1-5787): the floor reads major.minor, and a version it
+// cannot read counts as below it.
+func TestBelowRubyFloor(t *testing.T) {
+	for version, below := range map[string]bool{
+		"2.6.10": true, "3.2.9": true, "3": true, "": true, "x.y": true,
+		"3.3.0": false, "3.3.8": false, "3.4.1": false, "4.0.0": false, "3.10.0\n": false,
+	} {
+		if got := BelowRubyFloor(version); got != below {
+			t.Errorf("BelowRubyFloor(%q) = %v, want %v", version, got, below)
+		}
+	}
+}
+
+// LPCV-V0-7605 (V1-5787): a Ruby below the floor refuses the reading with the
+// floor and its recovery as the cause. Runs only where ruby on PATH is older.
+func TestRubyLexerRefusesBelowFloor(t *testing.T) {
+	ruby, err := exec.LookPath("ruby")
+	if err != nil {
+		t.Skip("needs ruby on PATH")
+	}
+	out, err := exec.Command(ruby, "-e", "print RUBY_VERSION").Output()
+	if err != nil || !BelowRubyFloor(string(out)) {
+		t.Skipf("needs a Ruby older than %s, ruby on PATH is %q (%v)", RubyFloor, out, err)
+	}
+	_, err = RubyLexer(context.Background(), ruby, nil)("lib/z.rb", []byte("x = 1\n"))
+	if err == nil || !strings.Contains(err.Error(), "is older than "+RubyFloor) || !strings.HasSuffix(err.Error(), "with Ruby "+RubyFloor+" or later") {
+		t.Fatalf("lexer error %v", err)
 	}
 }

@@ -68,12 +68,18 @@ func project(t *testing.T, dir, fixture string) string {
 	return git(t, dir, "rev-parse", "HEAD")
 }
 
-// requireRuby skips unless ruby on PATH can activate the gem.
+// requireRuby skips unless ruby on PATH is RubyFloor or later and can
+// activate the gem. The live fixtures are measured on Ruby 3.3.8; an older
+// Ruby lacks the lexer RubyLexer calls, and its bundled minitest (5.11.3 on
+// Ruby 2.6) fails a forked child at exit.
 func requireRuby(t *testing.T, gem string) {
 	t.Helper()
 	ruby, err := exec.LookPath("ruby")
 	if err != nil {
 		t.Skip("live collection needs ruby on PATH")
+	}
+	if out, err := exec.Command(ruby, "-e", "print RUBY_VERSION").Output(); err != nil || BelowRubyFloor(string(out)) {
+		t.Skipf("live collection needs Ruby %s or later, ruby on PATH is %q (%v)", RubyFloor, out, err)
 	}
 	if out, err := exec.Command(ruby, "-e", "gem '"+gem+"'").CombinedOutput(); err != nil {
 		t.Skipf("live collection needs the %s gem: %s", gem, out)
