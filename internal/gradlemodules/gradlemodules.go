@@ -3033,8 +3033,16 @@ func (r resolver) followedUse(use []int) bool {
 	if loopIn.MatchString(before) {
 		return true
 	}
-	if m := assignedPathCall.FindStringSubmatch(before); m != nil && isPathCall(m[1]) {
-		return true
+	if m := assignedPathCall.FindStringSubmatch(before); m != nil {
+		if isPathCall(m[1]) {
+			return true
+		}
+		// x += dirs only reads dirs, but its paths go on in x: follow it when x
+		// is a collection the reader checks itself, whose += resolves dirs's
+		// elements, or a property that never feeds a path.
+		if strings.HasSuffix(before, "+=") && (nonPathProperties[m[1]] || r.isCollection(m[1])) {
+			return true
+		}
 	}
 	if opener := enclosingOpener(build, use[0], r.literals); opener >= 0 && build[opener] == '(' {
 		if m := trailingName.FindStringSubmatch(strings.TrimRight(build[:opener], " \t")); m != nil && isPathCall(m[1]) {
@@ -3047,6 +3055,16 @@ func (r resolver) followedUse(use []int) bool {
 	}
 	return false
 }
+
+// isCollection reports whether name is a collection a later write can
+// change: one a collection call or Groovy list declares, or an alias of one.
+func (r resolver) isCollection(name string) bool {
+	return r.collections[name] || regexp.MustCompile(`\b(?:val|var|def)\s+`+regexp.QuoteMeta(name)+`\b[^=\n]*=\s*(?:`+mutableCollection+`)`).MatchString(r.build)
+}
+
+// nonPathProperties are Android DSL properties that hold names, never
+// paths, so x += dirs into one cannot take a path anywhere.
+var nonPathProperties = map[string]bool{"abiFilters": true, "resourceConfigurations": true}
 
 var (
 	// readMember reads a collection without sharing it: dirs.size,
@@ -3185,7 +3203,7 @@ func (r resolver) name(name string, at int) bool {
 	}
 	r.seen[name] = true
 	found := false
-	collection := r.collections[name] || regexp.MustCompile(`\b(?:val|var|def)\s+`+regexp.QuoteMeta(name)+`\b[^=\n]*=\s*(?:`+mutableCollection+`)`).MatchString(build)
+	collection := r.isCollection(name)
 	uses := regexp.MustCompile(`\b` + regexp.QuoteMeta(name) + `\b`)
 	for _, use := range uses.FindAllStringIndex(build, -1) {
 		if slices.ContainsFunc(literals, func(l []int) bool { return l[0] <= use[0] && use[0] < l[1] }) {

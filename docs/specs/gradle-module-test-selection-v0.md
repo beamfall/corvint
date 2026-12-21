@@ -150,8 +150,11 @@ All requirements are experimental under the owner's standing lane auto-accept (2
     `addDirs dirs`, `dirs.addDir()`), which can change it unseen. Every other use of such a collection, or of
     an alias of one, fails closed too: the reader follows only the forms above, a read-only member
     (`dirs.size`, `dirs.forEach { }`, `dirs.map { }`), a `for (d in dirs)` loop, and an argument or assigned
-    value of a path call (`srcDirs(dirs)`, `srcDirs = dirs`, Groovy `srcDirs dirs`). Anything else, such as
-    `registerDirs(dirs)`, `addDirs(alias)`, `abiFilters += dirs` or `fun share() = dirs`, selects Full; a
+    value of a path call (`srcDirs(dirs)`, `srcDirs = dirs`, Groovy `srcDirs dirs`). `x += dirs` only reads dirs
+    but puts its paths in x, so it is followed only when x is such a collection or alias, whose own `+=` is then
+    checked, or one of the Android properties that hold names, never paths: `abiFilters` and
+    `resourceConfigurations`. Anything else, such as `registerDirs(dirs)`, `addDirs(alias)`, `other += dirs`
+    or `fun share() = dirs`, selects Full; a
     declared
     name joined into a path with `+`, as in `srcDir(left + right)`, fails closed unless it is
     declared as a collection, such as `listOf(...)`, in parentheses too; a read of a
