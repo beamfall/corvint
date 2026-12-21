@@ -1443,7 +1443,7 @@ func materialize(candidates []candidate, frontier map[string]bool) ([]affected.U
 		return candidates[left].unit.ID < candidates[right].unit.ID
 	})
 	claimed := make(map[string]bool, 1024)
-	owners := make(map[string]claim, 1024)
+	owners := make(map[string][]claim, 1024)
 	kept := make([]candidate, 0, len(candidates))
 	for _, candidate := range candidates {
 		if candidate.frontier == nil {
@@ -1492,27 +1492,42 @@ func materialize(candidates []candidate, frontier map[string]bool) ([]affected.U
 // FrontierPackageOverlap (SATS-V0-765): SwiftPM rejects that, so the scan
 // misread a manifest, and STR-V0-8709 runs their packages unfiltered. A
 // SwiftPM target sharing a path with an Xcode target is an ordinary layout.
-func claimPaths(paths []string, claimed map[string]bool, owners map[string]claim, self claim) []string {
+// owners keeps every target that compiles a path, not only the one that
+// kept it, so two targets of one package still meet when a target of
+// another package claimed their shared path first.
+func claimPaths(paths []string, claimed map[string]bool, owners map[string][]claim, self claim) []string {
 	kept := make([]string, 0, len(paths))
 	for _, value := range uniqueSorted(paths) {
 		if claimed[value] {
-			// Both targets bear the entry: the losing target may keep no
-			// test path, so reaching it alone must still run the full
-			// Swift command.
-			owner := owners[value]
-			owner.frontier[FrontierOverlappingMembership] = true
-			self.frontier[FrontierOverlappingMembership] = true
-			if samePackage(owner.id, self.id) {
-				owner.frontier[FrontierPackageOverlap] = true
-				self.frontier[FrontierPackageOverlap] = true
+			// Every target that compiles the path bears the entry: a
+			// losing target may keep no test path, so reaching it alone
+			// must still run the full Swift command.
+			for _, owner := range owners[value] {
+				owner.frontier[FrontierOverlappingMembership] = true
+				self.frontier[FrontierOverlappingMembership] = true
+				if samePackage(owner.id, self.id) {
+					owner.frontier[FrontierPackageOverlap] = true
+					self.frontier[FrontierPackageOverlap] = true
+				}
 			}
+			owners[value] = appendClaimant(owners[value], self)
 			continue
 		}
 		claimed[value] = true
-		owners[value] = self
+		owners[value] = append(owners[value], self)
 		kept = append(kept, value)
 	}
 	return kept
+}
+
+// appendClaimant adds a target to a path's claimants once.
+func appendClaimant(claimants []claim, self claim) []claim {
+	for _, existing := range claimants {
+		if existing.id == self.id {
+			return claimants
+		}
+	}
+	return append(claimants, self)
 }
 
 // samePackage reports whether two unit ids name SwiftPM targets of one

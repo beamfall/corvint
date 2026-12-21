@@ -100,6 +100,8 @@ gave up on any manifest it could not read literally.
 - The package overlap entry now needs both targets in one package. An outer package that points
   a target at a nested package's sources is an ordinary layout across packages, so it keeps only
   the generic overlap entry, and an unrelated change no longer runs both packages unfiltered.
+  The scan compares a new claim with every target that compiles the path, not only the first,
+  so two targets of a nested package still meet when an outer target claimed their path first.
 - Describe stops with the plan: its timeout derives from the source's
   context, so a cancelled plan kills the process group at once.
 - Describe runs in its own process group with a `WaitDelay`, so a timeout

@@ -79,6 +79,32 @@ func TestCrossPackageOverlapIsNotPackageWide_SATSV0765(t *testing.T) {
 	}
 }
 
+// SATS-V0-765: two targets of one package that share a path bear the
+// package overlap entry even when a target of an outer package claimed that
+// path first, and the outer target keeps only the generic entry.
+func TestPackageOverlapSurvivesAnEarlierOuterClaim_SATSV0765(t *testing.T) {
+	root := t.TempDir()
+	writeTree(t, root, map[string]string{
+		"Package.swift":         "import PackageDescription\nlet package = Package(name: \"Outer\", targets: [.target(name: \"Outer\", path: \"Nested/Shared\")])\n",
+		"Nested/Package.swift":  "import PackageDescription\nlet package = Package(name: \"Nested\", targets: [.target(name: \"A\", path: \"Shared\"), .target(name: \"B\", path: \"Shared\")])\n",
+		"Nested/Shared/X.swift": "public let x = 1\n",
+	})
+	units, _ := unitsByID(t, Language{}, root)
+	for id, want := range map[string][]string{
+		"swift:spm:./Outer":  {FrontierOverlappingMembership},
+		"swift:spm:Nested/A": {FrontierOverlappingMembership, FrontierPackageOverlap},
+		"swift:spm:Nested/B": {FrontierOverlappingMembership, FrontierPackageOverlap},
+	} {
+		unit, ok := units[id]
+		if !ok {
+			t.Fatalf("no unit %s in %v", id, slices.Sorted(maps.Keys(units)))
+		}
+		if !slices.Equal(unit.Frontier, want) {
+			t.Errorf("%s frontier %q, want %q", id, unit.Frontier, want)
+		}
+	}
+}
+
 // SATS-V0-765: two SwiftPM targets compiling one path bear the package
 // overlap entry; a SwiftPM launcher that locates a built product but names
 // no executable bears the unresolved-launch entry, while one that names its
