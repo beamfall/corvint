@@ -1,0 +1,62 @@
+# Gradle module test selection (V1-5791)
+
+Beamfall Android's gate ran every module's unit tests for each change: 940 s on the last train. In
+that repository `corvint test` placed nothing for a Kotlin change and reported INCOMPLETE, because
+Java, Kotlin and shell declared no full command.
+
+Decision: a project opts in with a `gradle` member in `.corvint/test-commands.json`
+([`GMS-V0`](../specs/gradle-module-test-selection-v0.md)). The module graph comes from settings
+`include` statements and literal `project(...)` and `projects.` references only. It is static, and
+Gradle is never run to plan. These options were rejected:
+
+- Asking Gradle for the graph (`./gradlew projects` or a tooling-API dump). That costs a
+  configuration phase per plan and runs project code.
+- Per-test selection inside a module. AGP filters exist, but runtime cross-test reads are not
+  observable statically.
+
+Settings or build files that the selector cannot read as literals select Full. So do changes to
+build logic, root build files and the version catalog. A Full selection keeps the declared full
+command (`make gate`), so the fallback never runs fewer tests than before.
+
+Probe on the beamfall-android task branch (local commit 9da270ec over its origin/main), with a one-line change under `app-tv/`:
+the plan is NARROWED with `:app-tv:testDebugUnitTest` and `spotlessCheck`, plus the shell script
+checks. Further probes on the same checkout:
+
+- A `decoder-ffmpeg/` change selects `:app-mobile`, `:app-tv` and `:decoder-ffmpeg`.
+- An `app-common/` change, a directory both apps read through `rootProject.file`, selects both
+  apps.
+- `gradle/libs.versions.toml` selects Full.
+
+beamfall-android-ui needs its own configuration: modules that settings does not include make the
+selection Full by design. The measured gate times are recorded on V1-5791.
+
+## Measured result and review (2026-12-21)
+
+Both Android repositories now carry `make gate-affected`, which fails closed to `make gate`
+(beamfall/android#105, beamfall/android-ui#103). On one `app-tv/` change on the Mac,
+`make gate-affected` took 106 s and `make gate` took 811 s, at least 7.7x faster. The 811 s is a
+lower bound, because the gate stopped on four unrelated failures.
+
+A resource change (`src/main/res/`) first planned FULL: no language runner owns it, so it was an
+`UNOWNED_DIRTY_PATH`. A path that a selected Gradle module owns is now ignored instead
+(GMS-V0-011). `corvint affected` and the MCP tool compute the same Gradle selection, so every
+surface reports the verdict the run uses. `TestGMSV0011GradleOwnedResourceVerdictParity` fails
+without the affected-side call. After the change, resource probes narrow to `:app-mobile`
+(android) and `:ui` (android-ui).
+
+The local Greptile review went through about 30 rounds. It moved between 3/5 and 4/5 as each fix
+exposed a narrower parse edge: settings `files()`, quoted accessors, chained path calls, escaped
+and spaced literals, and computed reads into nested modules. The last finding is open as V1-5813,
+and the run stopped at 4/5. A computed module-relative read is credited to its static prefix,
+though its variable could point elsewhere. Failing closed on every `$` literal is not viable,
+because the Android builds carry many computed message strings, so the fix has to tell
+path-call arguments apart from other strings.
+
+## V1-5813 follow-up review (2026-12-21)
+
+The computed-read fix reached 5/5 on `cc88d3480`. CI then failed `go-lint` there: G115 on the
+Unicode escape decoder and G703 on the lookup of a selected unit's file, which followed a link out of
+the checkout. Both are fixed in the code, not suppressed. The next Greptile run scored 3/5 on two
+older gaps: a settings literal under `dir("core")` was placed at the root, and a fallback reason
+followed map order. A settings literal now counts only when it is read from the root directory
+(GMS-V0-004), and the reason follows name order.

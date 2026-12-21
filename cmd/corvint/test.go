@@ -23,6 +23,7 @@ import (
 	"github.com/Beamfall/corvint/internal/extevidence"
 	"github.com/Beamfall/corvint/internal/gateselect"
 	"github.com/Beamfall/corvint/internal/gokernel"
+	"github.com/Beamfall/corvint/internal/gradlemodules"
 	"github.com/Beamfall/corvint/internal/langplugin"
 	"github.com/Beamfall/corvint/internal/linecov"
 	"github.com/Beamfall/corvint/internal/liveverify/affected"
@@ -867,7 +868,52 @@ func testFillPlan(ctx context.Context, input *sessiontest.Input, receipt affecte
 			}
 		}
 	}
+	testGradleSelection(input, root, receipt.Plan.Dirty)
 	return nil
+}
+
+// testGradleSelection fills input.Gradle, the module selection `corvint test`
+// runs by and `corvint affected` reports, so both describe one run
+// (GMS-V0-011). It reads the planned tree's settings and build files and
+// narrows only the Gradle languages' commands. os.Root keeps every read
+// inside the checkout: a symlinked build file or module directory that
+// leaves it is refused, not followed.
+func testGradleSelection(input *sessiontest.Input, root string, dirty []string) {
+	if input.Declared.Gradle == nil {
+		return
+	}
+	var selection gradlemodules.Selection
+	if checkout, err := os.OpenRoot(root); err != nil {
+		selection = gradlemodules.Selection{Full: true, Reason: "the checkout cannot be opened: " + err.Error()}
+	} else {
+		selection = gradlemodules.Select(checkout.FS(), *input.Declared.Gradle, dirty, gradleObserved(*input, checkout.FS()))
+		_ = checkout.Close()
+	}
+	input.Gradle = &selection
+}
+
+// gradleObserved lists the test files the plan selected for the Gradle
+// languages, so the module selection keeps each one's module (GMS-V0-013):
+// a unit's listed tests, or the unit's own path when it names a file inside
+// the checkout.
+func gradleObserved(input sessiontest.Input, checkout fs.FS) []string {
+	observed := []string{}
+	for _, id := range input.Selected {
+		language, rest, ok := strings.Cut(id, ":")
+		if !ok || !slices.Contains(input.Declared.Gradle.Languages, language) {
+			continue
+		}
+		if files := input.SelectedTests[id]; len(files) > 0 {
+			observed = append(observed, files...)
+		} else if info, err := fs.Stat(checkout, rest); err == nil && info.Mode().IsRegular() {
+			observed = append(observed, rest)
+		} else {
+			// A unit with no file to place is owned by no module, so the
+			// selection is Full rather than dropping it (GMS-V0-013).
+			observed = append(observed, id)
+		}
+	}
+	return observed
 }
 
 // testPlanScope fills the inputs the scope decision reads from a plan: the

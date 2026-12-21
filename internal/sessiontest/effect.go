@@ -188,9 +188,64 @@ func selectedTier(input Input, id string) (string, string) {
 		}
 		return language, contract.TierFull
 	case runLanguage:
+		if tier, ok := gradleTier(input, language); ok {
+			return language, tier
+		}
 		return language, contract.TierFull
 	}
 	return "", ""
+}
+
+// gradleTier is the tier placeGradle runs for a Gradle language (GMS-V0-011,
+// GMS-V0-012): the selected modules' tasks are file, as a contract run's
+// owning instances are; a Full selection, one too long for one invocation,
+// or any reaching selection under the ci profile keeps the full command; an
+// empty selection runs nothing, "". ok is false for a language the gradle
+// member does not name, or a plan with no selection. A kill switch or an
+// unusable inventory raises the language to full where verdict reads it.
+func gradleTier(input Input, language string) (string, bool) {
+	config, selection := input.Declared.Gradle, input.Gradle
+	if config == nil || selection == nil || !slices.Contains(config.Languages, language) {
+		return "", false
+	}
+	if input.RunnerProfile == ProfileCI {
+		if selection.Full || len(selection.Tasks) != 0 {
+			return contract.TierFull, true
+		}
+		return "", true
+	}
+	forced := slices.ContainsFunc(config.Languages, func(language string) bool { return forcedLanguage(input, language) })
+	switch {
+	case selection.Full, forced, !contract.ArgvFits(append(append([]string{}, config.Argv...), selection.Tasks...)):
+		return contract.TierFull, true
+	case len(selection.Tasks) == 0:
+		return "", true
+	}
+	return contract.TierFile, true
+}
+
+// forcedLanguage reports whether Build runs language's declared full command
+// whatever the selection: a kill switch names one of its instances' runners
+// (RNC-V1-008), or, outside the ci profile, a contract instance of it has an
+// absent, stale or unreadable inventory (RNC-V1-019). It is the forced set
+// Build computes, read for one language.
+func forcedLanguage(input Input, language string) bool {
+	command, declared := input.Declared.Command(language)
+	if !declared {
+		return false
+	}
+	for _, instance := range input.Instances {
+		if instance.Runner == testid.Go || runnerLanguages[instance.Runner] != language {
+			continue
+		}
+		if input.KillSwitch.Full(instance.Runner) {
+			return true
+		}
+		if input.RunnerProfile != ProfileCI && contractRunners[instance.Runner] && input.FullInstances[instance.Key()] != "" && len(command.Argv) != 0 {
+			return true
+		}
+	}
+	return false
 }
 
 // contractFull reports whether Build runs instance's full command instead of
@@ -220,6 +275,23 @@ func decideEntries(unknown []Unknown, attribution, profile string) []unknownActi
 	return actions
 }
 
+// creditGradle ignores the UNOWNED_DIRTY_PATH entry of a changed path that a
+// narrowed Gradle module selection owns (an Android resource no language
+// runner claims): the owning module's tasks, and its dependents', run for it
+// (GMS-V0-011). An ignored path, or a Full selection, keeps the entry's
+// action.
+func creditGradle(input Input, actions []unknownAction) {
+	if input.Declared.Gradle == nil || input.Gradle == nil || input.Gradle.Full {
+		return
+	}
+	for i, entry := range input.Unknown {
+		if entry.Reason == "UNOWNED_DIRTY_PATH" && actions[i].full != "" && slices.Contains(input.Gradle.Owned, entry.Detail) {
+			actions[i] = unknownAction{effect: EffectIgnored,
+				hint: "a Gradle module owns this path, so its tasks and its dependents' run (GMS-V0-011)"}
+		}
+	}
+}
+
 // decideScope is the scope decision `corvint test` runs by. FULL, in order
 // of precedence: no plan or no readable declaration (only the declared full
 // scope runs); the `full` kill switch (RNC-V1-008); a runner the inventory
@@ -228,6 +300,7 @@ func decideEntries(unknown []Unknown, attribution, profile string) []unknownActi
 // selected package outside the Go universe.
 func decideScope(input Input) scopeDecision {
 	decision := scopeDecision{actions: decideEntries(input.Unknown, attributionOf(input.GoSelection, input.Universe), input.RunnerProfile)}
+	creditGradle(input, decision.actions)
 	switch {
 	case input.PlanError != "":
 		decision.full = "no plan: " + input.PlanError
@@ -298,14 +371,27 @@ func (decision scopeDecision) verdict(input Input) SelectionVerdict {
 		verdict.Unknown = append(verdict.Unknown, EffectEntry{Reason: entry.Reason, Detail: entry.Detail, Effect: action.effect, Hint: hint})
 		switch {
 		case action.suite != "":
-			raise(action.suite, contract.TierFull)
+			if _, gradle := gradleTier(input, action.suite); !gradle {
+				// placeGradle replaces a Gradle language's suite; the loop
+				// below reports the tier it runs instead.
+				raise(action.suite, contract.TierFull)
+			}
 		case action.module != "":
 			raise("go", contract.TierFull)
 		}
 	}
 	for _, id := range input.Selected {
-		if runner, tier := selectedTier(input, id); runner != "" {
+		if runner, tier := selectedTier(input, id); runner != "" && tier != "" {
 			raise(runner, tier)
+		}
+	}
+	if input.Declared.Gradle != nil {
+		// placeGradle runs the Gradle languages whether or not a unit of
+		// theirs was selected: a module-owned resource still selects tasks.
+		for _, language := range input.Declared.Gradle.Languages {
+			if tier, ok := gradleTier(input, language); ok && tier != "" {
+				raise(language, tier)
+			}
 		}
 	}
 	if input.KillSwitch.Full(testid.Go) && (len(input.Universe) != 0 || goSuite(input)) {
