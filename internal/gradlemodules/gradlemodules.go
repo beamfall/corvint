@@ -2075,6 +2075,15 @@ var (
 		"emptyList": true, "emptySet": true, "components": true, "ZipInputStream": true,
 		"if": true, "else": true, "val": true, "var": true, "in": true, "is": true,
 	}
+	// memberIDs are the resolvedIDs that are resolved only as a member of
+	// a value: bare, name and path are the project's own name and Gradle
+	// path, which name no directory the reader records (file(name)).
+	memberIDs = map[string]bool{
+		"name": true, "extension": true, "path": true, "absolutePath": true, "toString": true,
+		"isFile": true, "isDirectory": true, "exists": true, "listFiles": true, "startsWith": true,
+		"endsWith": true, "sortedBy": true, "sorted": true, "filter": true, "filterNot": true,
+		"map": true, "flatMap": true, "forEach": true, "components": true,
+	}
 )
 
 // unresolvedRead returns the first read in build whose path this reader
@@ -2510,6 +2519,9 @@ func (r resolver) value(value string, start int) bool {
 		// providers, System and the like qualify a vouched lookup.
 		// A built-in name the build binds itself (val path = ...) is that
 		// binding, not the built-in; a member (x.path) is the built-in.
+		if memberIDs[name] && !member(text, t[0]) && !r.binds(name, start+t[0]) {
+			return false
+		}
 		if (lookupReceiver[name] || resolvedIDs[name]) && (member(text, t[0]) || !r.binds(name, start+t[0])) {
 			continue
 		}
