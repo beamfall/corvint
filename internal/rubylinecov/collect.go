@@ -517,10 +517,16 @@ func Index(module, commit string, run *Run, oids map[string]string) (*linecov.In
 // encoding, US-ASCII when no UTF-8 locale is set, so any non-ASCII line would
 // fail, while it reads a script file as UTF-8 unless the file's magic comment
 // names another encoding, which is how the project itself loads the source
-// (LPCV-V0-7605, V1-5789). The error is Ruby's first line with the staged
-// name replaced by path. The caller answers for ruby being the index's Ruby.
+// (LPCV-V0-7605, V1-5789). Ruby runs in the caller's directory, where a version
+// manager's shim picks the same Ruby the caller's version check saw. The error
+// is Ruby's first line with the staged name replaced by path. The caller
+// answers for ruby being the index's Ruby; an empty name, or one Ruby's
+// launcher would read as an option, is refused.
 func RubySyntax(ctx context.Context, ruby string, env []string) func(path string, src []byte) error {
 	return func(path string, src []byte) error {
+		if ruby == "" || strings.HasPrefix(ruby, "-") {
+			return fmt.Errorf("no usable Ruby for the syntax check of %s: interpreter %q", path, ruby)
+		}
 		dir, err := os.MkdirTemp("", "corvint-ruby-syntax-")
 		if err != nil {
 			return fmt.Errorf("cannot stage %s for the syntax check: %v", path, err)
@@ -530,7 +536,7 @@ func RubySyntax(ctx context.Context, ruby string, env []string) func(path string
 		if err := os.WriteFile(staged, src, 0o600); err != nil {
 			return fmt.Errorf("cannot stage %s for the syntax check: %v", path, err)
 		}
-		cmd := exec.CommandContext(ctx, ruby, "-c", staged)
+		cmd := exec.CommandContext(ctx, ruby, "-c", staged) //nolint:gosec // ruby is the caller's checked interpreter, never a shell or an option; staged is an absolute path this check created, not derived from the source or its path.
 		cmd.Env = env
 		out, err := cmd.CombinedOutput()
 		if err == nil {

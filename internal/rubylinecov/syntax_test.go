@@ -52,3 +52,14 @@ func TestRubySyntaxReadsUTF8WithoutLocale(t *testing.T) {
 		})
 	}
 }
+
+// TestRubySyntaxRefusesAnUnusableInterpreter: an empty interpreter name, or
+// one Ruby's launcher would read as an option, is refused without running
+// anything (V1-5789).
+func TestRubySyntaxRefusesAnUnusableInterpreter(t *testing.T) {
+	for _, name := range []string{"", "-e"} {
+		if err := RubySyntax(context.Background(), name, os.Environ())("lib/r.rb", []byte("x = 1\n")); err == nil || !strings.Contains(err.Error(), "no usable Ruby") {
+			t.Fatalf("interpreter %q: err %v, want a no-usable-Ruby refusal", name, err)
+		}
+	}
+}
