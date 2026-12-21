@@ -106,6 +106,23 @@ a complete executable plan. An absent shared scheme or XCUITest app-host edge is
   source text, preserving `LPCV-V0-013` witnesses and `LPCV-V0-019` canonical plans.
 - `SATS-V0-012`: The adapter MUST remain a static reader. It MUST NOT invoke SwiftPM, Xcode, package
   resolution, a simulator, Appium, or Maestro.
+- `SATS-V0-013`: (experimental under the owner's standing lane auto-accept (2026-10-11); V1-5788)
+  The adapter MUST declare, as Swift suite inputs, exactly a `Package.resolved` beside the manifest
+  of an observed SwiftPM package, and an observed Xcode bundle's `project.pbxproj` or its embedded
+  `project.xcworkspace/xcshareddata/swiftpm/Package.resolved`. A dirty suite input that an observed
+  Swift unit declares and that no plugin owns MUST be the frontier
+  `swift:suite-input:<path>`, which runs the declared Swift suite, instead of
+  `UNOWNED_DIRTY_PATH`, only when some Swift unit has tests, no Go unit has tests and the
+  repository does not declare the path as documentation, a runtime-reader input or non-source
+  (project authority outranks the plugin); otherwise it stays `UNOWNED_DIRTY_PATH` for those rules.
+  Beside it the plan MUST carry `<language>:suite-input:<path>` for every other language with a
+  tested unit, so a test of any language that reads the path by a computed name still runs; Go is
+  never narrowed away because the rule stands aside for it. A language that the repository
+  declares a command for but whose observed units carry no test is not run, as for the
+  confined-reader rule; the ownership audit no longer lists a converted path as unowned. The path stays unowned for every other plugin's path-open frontier,
+  and `Package.resolved` is a Swift resolution input so Swift frontiers bear on it. A pin file of an
+  unobserved package, a standalone workspace, an XcodeGen spec and every other unowned path stay
+  `UNOWNED_DIRTY_PATH`.
 - `SATS-V0-761`: (experimental under the owner's standing lane auto-accept (2026-10-11); V1-2055)
   A `Package.swift` dependency on another repository whose changes this graph cannot see MUST be
   the named cross-repository frontier `swift:cross-repository-package:<dependency>`: a literal
@@ -199,4 +216,5 @@ Go/Python behavior remain unchanged.
 | `SATS-V0-010` | external-harness observation without ownership | Maestro/Appium non-ownership fixture |
 | `SATS-V0-011` | canonical sorting plus unchanged `affected.Select` | shared determinism, witness, and exclusion conformance |
 | `SATS-V0-012` | static `Units` implementation | source inspection; no process invocation in production package |
+| `SATS-V0-013` | `swift/frontier_reach.go` `SuiteInput`; `affected/select.go` `suiteInputUnknown` | `swift/suite_input_test.go` SwiftPM + Xcode fixture, other-suite, declaration and untested cases; `sessiontest/effect_suite_input_test.go`; Beamfall Apple before/after (build log 2026-12-20) |
 | `SATS-V0-761` | `crossRepositoryPackages` in `internal/liveverify/affected/swift/swift.go` | `TestCrossRepositoryPackageIsANamedFrontier_SATSV0761` |
