@@ -222,7 +222,7 @@ a complete executable plan. An absent shared scheme or XCUITest app-host edge is
   `XDG_CACHE_HOME`, `CLANG_MODULE_CACHE_PATH` and `TMPDIR`. On macOS, where SwiftPM recreates its
   `~/.swiftpm` links from the account's home directory whatever `HOME` says and the `xcrun` shim
   writes its own caches, describe SHALL run under `/usr/bin/sandbox-exec` with a profile that denies
-  the network and every file write outside that directory, with SwiftPM's own manifest sandbox
+  the network, signals to any process outside its own sandbox and every file write outside that directory, with SwiftPM's own manifest sandbox
   turned off (`--disable-sandbox`) because the two cannot nest. The same profile SHALL deny
   reading file contents anywhere but that directory, the toolchain, the developer directory xcrun
   uses (`DEVELOPER_DIR`, else `xcode-select -p`, widened to its `.app` bundle) and the system (`/System`, `/usr`, `/bin`, `/sbin`, `/dev`, `/Library/Developer`,

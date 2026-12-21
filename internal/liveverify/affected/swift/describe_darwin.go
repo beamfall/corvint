@@ -60,7 +60,9 @@ func describeSandbox(swift string, arguments []string, work string) (string, []s
 	for _, directory := range describeToolchainDirectories(swift) {
 		readable += ` (subpath ` + strconv.Quote(directory) + `)`
 	}
-	profile := `(version 1)(allow default)(deny network*)` +
+	// Signals reach only processes in this sandbox, describe's own tree, so a
+	// manifest cannot stop the planner or another job of the same user.
+	profile := `(version 1)(allow default)(deny network*)(deny signal)(allow signal (target same-sandbox))` +
 		`(deny file-write* (require-not (require-any ` + writable + `)))` +
 		`(deny file-read-data (require-not (require-any ` + readable + `)))`
 	wrapped := append([]string{"-p", profile, swift, arguments[0], "--disable-sandbox"}, arguments[1:]...)

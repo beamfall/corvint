@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -301,6 +302,7 @@ func TestDescribedManifestReadsStayUnresolved_SATSV0766(t *testing.T) {
 		"datacontents": {"Package.swift": strings.Replace(computedManifest, "let names", "let deps = (try? Data(contentsOf: URL(filePath: \"deps.json\"))) ?? Data()\nlet names", 1)},
 		"stringurl":    {"Package.swift": strings.Replace(computedManifest, "let names", "let deps = (try? String(contentsOf: URL(filePath: \"deps.txt\"), encoding: .utf8)) ?? \"\"\nlet names", 1)},
 		"posix":        {"Package.swift": strings.Replace(computedManifest, "let names", "let handle = fopen(\"deps.txt\", \"r\")\nlet names", 1)},
+		"interpolated": {"Package.swift": strings.Replace(computedManifest, "let names", "let env = \"\\(ProcessInfo.processInfo.environment)\"\nlet names", 1)},
 		"variant":      {"Package.swift": computedManifest, "Package@swift-5.9.swift": strings.Replace(computedManifest, "let names", "let env = ProcessInfo.processInfo.environment\nlet names", 1)},
 	} {
 		root := t.TempDir()
@@ -453,6 +455,47 @@ func TestDescribeSandboxDeniesPrivateReads_SATSV0766(t *testing.T) {
 	}
 	if strings.Contains(string(output), "Leaked") || !strings.Contains(string(output), `"Denied0"`) || !strings.Contains(string(output), `"Denied1"`) {
 		t.Fatalf("describe read a private file:\n%s", output)
+	}
+}
+
+// SATS-V0-766: a manifest cannot signal a process outside describe's own
+// tree, so it cannot stop the planner or another job of the same user.
+func TestDescribeSandboxDeniesOutsideSignals_SATSV0766(t *testing.T) {
+	if runtime.GOOS != "darwin" {
+		t.Skip("describe runs only under the macOS sandbox")
+	}
+	real := toolchainSwift()
+	if real == "" {
+		t.Skip("no swift on PATH")
+	}
+	bystander := exec.Command("/bin/sleep", "120")
+	if err := bystander.Start(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		bystander.Process.Kill()
+		bystander.Wait()
+	})
+	manifest := "// swift-tools-version:5.9\nimport PackageDescription\nimport Darwin\n" +
+		"let sent = kill(" + strconv.Itoa(bystander.Process.Pid) + ", SIGKILL) == 0\n" +
+		"let package = Package(name: \"P\", targets: [.target(name: sent ? \"Sent\" : \"Denied\", path: \"Sources/A\")])\n"
+	work, err := os.MkdirTemp("", "corvint-swift-describe-test-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.RemoveAll(work) })
+	directory := filepath.Join(work, "package")
+	writeTree(t, directory, map[string]string{"Package.swift": manifest, "Sources/A/A.swift": ""})
+	stderr := captureDescribeStderr(t)
+	output, ok := Language{swift: real}.runDescribe(context.Background(), directory, work)
+	if !ok {
+		t.Fatalf("describe failed; stderr:\n%s", stderr)
+	}
+	if !strings.Contains(string(output), `"Denied"`) {
+		t.Fatalf("describe signalled a process outside its tree:\n%s", output)
+	}
+	if err := bystander.Process.Signal(syscall.Signal(0)); err != nil {
+		t.Fatalf("the bystander process is gone: %v", err)
 	}
 }
 

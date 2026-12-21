@@ -68,6 +68,13 @@ gave up on any manifest it could not read literally.
   `DEVELOPER_DIR`, else `xcode-select -p`, else either link. Stubbing it out
   locally with `DEVELOPER_DIR` set to Xcode.app reproduces the CI frontier, and
   the tests that use a real toolchain now print describe's standard error.
+- Greptile's sixth round found three gaps, each now closed with a test that
+  fails without its fix. The profile allowed a manifest to signal other
+  processes of the same user, so signals now reach only describe's own
+  sandbox. The read check masked strings, so it missed a read inside an
+  interpolation; it now keeps string text and errs toward the whole package.
+  The toolchain identity keyed only the older xcode-select link, so it now
+  keys `/var/select/developer_dir` too.
 - Describe stops with the plan: its timeout derives from the source's
   context, so a cancelled plan kills the process group at once.
 - Describe runs in its own process group with a `WaitDelay`, so a timeout

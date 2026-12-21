@@ -49,7 +49,7 @@ func toolchainSwift() string {
 // Foundation readers and the C file, directory and process calls.
 var environmentPattern = regexp.MustCompile(`\bProcessInfo\b|\bgetenv\s*\(|\bContext\s*\.|\bFileManager\b|\bFileHandle\b|\bcontentsOf\w*|\bfileURLWithPath\b|\bfileURLWithFileSystemRepresentation\b|\bURL\s*\(\s*filePath\s*:|\b(?:InputStream|NSData|Bundle|Process)\b|\b(?:fopen|freopen|open|popen|opendir|readdir|readlink|realpath|stat|lstat|access|dlopen|system|posix_spawn)\s*\(|#filePath\b|#fileID\b|#file\b`)
 
-// environmentRead reports whether masked manifest code reads the
+// environmentRead reports whether manifest code reads the
 // environment, git state or the file system.
 func environmentRead(code string) bool { return environmentPattern.MatchString(code) }
 
@@ -112,8 +112,12 @@ func (language Language) describePackage(root *affected.Source, manifest string,
 			}
 			// Every manifest variant of this package counts: describe
 			// evaluates whichever one the toolchain's version selects.
+			// String literals stay in the text, so a read inside an
+			// interpolation (`"\(ProcessInfo.processInfo.environment)"`)
+			// counts; a name in a plain string only errs toward the
+			// whole package.
 			if path.Dir(relative) == "." {
-				reads = reads || environmentRead(swiftCodeMask(string(body)))
+				reads = reads || environmentRead(swiftWithoutComments(string(body)))
 			}
 		}
 		target := filepath.Join(copyRoot, filepath.FromSlash(relative))
@@ -312,8 +316,13 @@ func ToolchainIdentity() string {
 			identity = append(identity, "size="+strconv.FormatInt(info.Size(), 10), "mtime="+info.ModTime().UTC().Format(time.RFC3339Nano))
 		}
 	}
-	if selected, err := os.Readlink("/var/db/xcode_select_link"); err == nil {
-		identity = append(identity, "xcode-select="+selected)
+	// xcode-select keeps its choice in /var/select/developer_dir on macOS
+	// 14 and later and in /var/db/xcode_select_link before; describe reads
+	// either, so both key the graph.
+	for _, link := range []string{"/var/select/developer_dir", "/var/db/xcode_select_link"} {
+		if selected, err := os.Readlink(link); err == nil {
+			identity = append(identity, "xcode-select:"+link+"="+selected)
+		}
 	}
 	identity = append(identity, "DEVELOPER_DIR="+os.Getenv("DEVELOPER_DIR"), "TOOLCHAINS="+os.Getenv("TOOLCHAINS"))
 	return strings.Join(identity, "\n")
