@@ -1052,6 +1052,8 @@ func TestGMSV0004UnplacedReadFailsClosed(t *testing.T) {
 		"module directory":       {"app/build.gradle.kts", "android.sourceSets[\"test\"].resources.srcDir(projectDir)\n"},
 		"named child":            {"app/build.gradle.kts", "val base = file(\"fixtures\")\nval child = \"../core/x.json\"\nval text = File(base, child).readText()\n"},
 		"module directory alias": {"app/build.gradle.kts", "val d = layout.projectDirectory.asFile\nandroid.sourceSets[\"test\"].resources.srcDir(d)\n"},
+		"module directory path":  {"app/build.gradle.kts", "android.sourceSets[\"test\"].resources.srcDir(projectDir.path)\n"},
+		"module directory file":  {"app/build.gradle.kts", "val d = file(\".\")\nandroid.sourceSets[\"test\"].resources.srcDir(d.absolutePath)\n"},
 		"zip file":               {"app/build.gradle.kts", "val z = ZipFile(settingsObject.path)\n"},
 		"shadowed parameter":     {"app/build.gradle.kts", "fun load(name: String) = file(name).readText()\nval t = load(settingsObject.path)\n"},
 		"lambda over lookup":     {"app/build.gradle.kts", "val xs = listOf(\"a\").map { System.getenv(it) }\nval t = xs.map { file(it).readText() }\n"},

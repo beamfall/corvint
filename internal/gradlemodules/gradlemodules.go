@@ -2115,7 +2115,12 @@ func (r resolver) value(value string, start int) bool {
 // directly, or a name any assignment or binding (val d = projectDir,
 // d = rootDir, f = projectDir as an argument) gives such a value.
 func (r resolver) wholeDir(value string, depth int) bool {
-	if wholeModuleDir.MatchString(value) {
+	// projectDir.path and file(projectDir) name the same directory.
+	value = strings.TrimSpace(dirConversion.ReplaceAllString(value, ""))
+	if m := dirWrapper.FindStringSubmatch(value); m != nil {
+		value = strings.TrimSpace(m[1])
+	}
+	if wholeModuleDir.MatchString(value) || wholeDirLiteral.MatchString(value) {
 		return true
 	}
 	if depth > 8 || !identifier.MatchString(value) {
@@ -2131,6 +2136,18 @@ func (r resolver) wholeDir(value string, depth int) bool {
 	}
 	return false
 }
+
+// dirConversion is a trailing conversion that keeps the path it is
+// applied to: .path, .absolutePath, .toString(), .asFile, .get().
+var dirConversion = regexp.MustCompile(`(?:\s*\??\.\s*(?:path|absolutePath|canonicalPath|absoluteFile|canonicalFile|asFile|toString\(\s*\)|toPath\(\s*\)|toFile\(\s*\)|get\(\s*\)|getAsFile\(\s*\)|normalize\(\s*\)))+$`)
+
+// dirWrapper is a one-argument call that names the path it is given:
+// file(projectDir), files(d), fileTree(d), File(d), Path.of(d).
+var dirWrapper = regexp.MustCompile(`^(?:project\s*\.\s*)?(?:file|files|fileTree|File|Path|Path\s*\.\s*of|Paths\s*\.\s*get|layout\s*\.\s*projectDirectory\s*\.\s*dir)\s*\(([^,()]*)\)$`)
+
+// wholeDirLiteral is a literal that names the module directory itself:
+// ".", "./", "$projectDir", "${rootDir}".
+var wholeDirLiteral = regexp.MustCompile(`^"(?:\.?/?|\$\{?(?:projectDir|rootDir|project\.projectDir|rootProject\.projectDir)\}?/?\.?)"$`)
 
 // identifier is one bare name.
 var identifier = regexp.MustCompile(`^[A-Za-z_]\w*$`)
