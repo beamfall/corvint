@@ -1248,6 +1248,10 @@ func TestGMSV0004UnplacedReadFailsClosed(t *testing.T) {
 		"cast collection alias":                   {"app/build.gradle.kts", "val dirs = mutableListOf(\"fixtures\")\nval alias = (dirs as MutableList<String>)\nalias.add(providers.gradleProperty(\"fixturesDir\").get())\nandroid.sourceSets[\"test\"].resources.srcDirs(dirs)\n"},
 		"bare cast alias":                         {"app/build.gradle", "def dirs = ['fixtures']\ndef alias = dirs as List\nalias.add(fixtureHome)\nsourceSets.test.resources.srcDirs(dirs)\n"},
 		"nested generic cast":                     {"app/build.gradle.kts", "val dirs = mutableListOf(\"fixtures\")\nval alias = dirs as? MutableList<Comparable<String>>\nalias!!.add(providers.gradleProperty(\"fixturesDir\").get())\nandroid.sourceSets[\"test\"].resources.srcDirs(dirs)\n"},
+		"alias passed to a helper":                {"app/build.gradle.kts", "fun addDirs(d: MutableList<String>) { d.add(providers.gradleProperty(\"fixturesDir\").get()) }\nval dirs = mutableListOf(\"safe\")\nval alias = dirs\naddDirs(alias)\nandroid.sourceSets[\"test\"].resources.srcDirs(dirs)\n"},
+		"collection passed to an unknown call":    {"app/build.gradle.kts", "val dirs = mutableListOf(\"fixtures\")\nregisterDirs(dirs)\nandroid.sourceSets[\"test\"].resources.srcDirs(dirs)\n"},
+		"collection copied into another":          {"app/build.gradle.kts", "val dirs = listOf(\"fixtures\")\nabiFilters += dirs\nandroid.sourceSets[\"test\"].resources.srcDirs(dirs)\n"},
+		"collection returned":                     {"app/build.gradle.kts", "val dirs = mutableListOf(\"fixtures\")\nfun share() = dirs\nandroid.sourceSets[\"test\"].resources.srcDirs(dirs)\n"},
 		"collection alias in a block":             {"app/build.gradle.kts", "val dirs = mutableListOf(\"fixtures\")\nrun { val alias = dirs; alias.add(providers.gradleProperty(\"fixturesDir\").get()) }\nandroid.sourceSets[\"test\"].resources.srcDirs(dirs)\n"},
 		"collection add module directory":         {"app/build.gradle.kts", "val dirs = mutableListOf<Any>(\"fixtures\")\ndirs.add(projectDir)\nandroid.sourceSets[\"test\"].resources.srcDirs(dirs)\n"},
 		"groovy append module directory":          {"app/build.gradle", "def dirs = ['fixtures']\ndirs << projectDir\nandroid { sourceSets { test { resources.srcDirs(dirs) } } }\n"},
@@ -1269,6 +1273,8 @@ func TestGMSV0004UnplacedReadFailsClosed(t *testing.T) {
 		"placed":      "val base = file(\"fixtures\")\nval t = File(base, \"a.json\").readText()\nval u = listOf(\"b\").map { file(it).readText() }\n",
 		"project dir": "val t = File(projectDir, \"x.json\").readText()\nval d = File(temporaryDir, \"w\").apply { mkdirs() }\nFile(d, \"a\").writeBytes(ByteArray(0))\n",
 		"vouched":     "val t = File(fixtureHome).readText()\n",
+		"followed collection uses": "val dirs = mutableListOf(\"fixtures\")\nval n = dirs.size\nfor (d in dirs) println(d)\n" +
+			"dirs.forEach { println(it) }\nandroid.sourceSets[\"test\"].resources.srcDirs(dirs)\nandroid.sourceSets[\"test\"].java.srcDirs = dirs\n",
 		"helper calls": "fun load(f: File, n: String = \"a\"): String { return f.resolve(n).readText() }\n" +
 			"fun fixture(dir: File): File = dir.apply { mkdirs() }\nval a = load(fixture(file(\"x\")))\nval b = load(n = \"b\", f = file(\"y\"))\n",
 		"declared built-in": "val path = \"fixtures/a.json\"\nval t = file(path).readText()\nval u = file(\"b\").path\n",

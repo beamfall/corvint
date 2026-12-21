@@ -2078,7 +2078,7 @@ func unresolvedRead(build string, vouched []string) string {
 		}
 	}
 	for _, s := range sinks {
-		r := resolver{build, vouched, literals, map[string]bool{}}
+		r := resolver{build, vouched, literals, map[string]bool{}, map[string]bool{}}
 		// A module directory read whole (srcDir(projectDir)) covers every
 		// module nested in it, and no literal records that read.
 		// FileInputStream("x") reads x under the JVM's working directory,
@@ -2158,6 +2158,9 @@ type resolver struct {
 	vouched  []string
 	literals [][]int
 	seen     map[string]bool
+	// collections names the aliases of a collection: val alias = dirs
+	// shares dirs, so alias's uses are checked as a collection's.
+	collections map[string]bool
 }
 
 // receiverBefore returns the expression a call at dot is made on, as
@@ -3015,6 +3018,48 @@ func (r resolver) passedToHelper(name string, use []int) bool {
 	return false
 }
 
+// followedUse reports whether a use of a collection is one the reader
+// follows without losing what goes in it: a read-only member (dirs.size,
+// dirs.forEach { }), a for loop over it, or an argument or assigned value
+// of a path call (srcDirs(dirs), srcDirs = dirs, Groovy srcDirs dirs).
+// Anything else, a cast, a scope function or an unknown call, may share
+// the collection with code that changes it.
+func (r resolver) followedUse(use []int) bool {
+	build := r.build
+	if readMember.MatchString(build[use[1]:]) {
+		return true
+	}
+	before := strings.TrimRight(build[:use[0]], " \t\r\n")
+	if loopIn.MatchString(before) {
+		return true
+	}
+	if m := assignedPathCall.FindStringSubmatch(before); m != nil && isPathCall(m[1]) {
+		return true
+	}
+	if opener := enclosingOpener(build, use[0], r.literals); opener >= 0 && build[opener] == '(' {
+		if m := trailingName.FindStringSubmatch(strings.TrimRight(build[:opener], " \t")); m != nil && isPathCall(m[1]) {
+			return true
+		}
+	}
+	line := build[strings.LastIndexByte(build[:use[0]], '\n')+1 : use[0]]
+	if m := bareCallBefore.FindStringSubmatch(line); m != nil && isPathCall(m[1]) {
+		return true
+	}
+	return false
+}
+
+var (
+	// readMember reads a collection without sharing it: dirs.size,
+	// dirs.forEach { }, dirs.toList().
+	readMember = regexp.MustCompile(`^\s*\??\.\s*(?:size|isEmpty|isNotEmpty|forEach|forEachIndexed|each|eachWithIndex|map|mapNotNull|flatMap|filter|filterNot|collect|find|findAll|any|all|none|contains|containsAll|first|last|firstOrNull|lastOrNull|single|joinToString|join|toList|toSet|toTypedArray|toMutableList|toMutableSet|sorted|sortedBy|count|getAt|getFiles|files|asPath|asFileTree|indices|iterator|withIndex|elementAt|indexOf|length)\b`)
+	// loopIn ends a for loop header before its collection: for (p in.
+	loopIn = regexp.MustCompile(`\bin$`)
+	// assignedPathCall ends srcDirs = or srcDirs += before a value.
+	assignedPathCall = regexp.MustCompile(`([A-Za-z_]\w*)\s*\+?=$`)
+	// bareCallBefore ends a Groovy path call without parentheses: srcDirs .
+	bareCallBefore = regexp.MustCompile(`(?:^|[\s{;.])([A-Za-z_]\w*)[ \t]+$`)
+)
+
 // mutableCollection opens a collection a helper can change: a Groovy list,
 // mutableListOf(, ArrayList(, files(; listOf( too, which a cast makes mutable.
 const mutableCollection = `\[|(?:project\s*\.\s*|layout\s*\.\s*|objects\s*\.\s*)?(?:mutableListOf|mutableSetOf|mutableMapOf|arrayListOf|arrayOf|hashSetOf|linkedSetOf|hashMapOf|listOf|setOf|mapOf|files|fileCollection|ArrayList|HashSet|LinkedHashSet|LinkedList|HashMap|LinkedHashMap|TreeSet)\b`
@@ -3140,6 +3185,7 @@ func (r resolver) name(name string, at int) bool {
 	}
 	r.seen[name] = true
 	found := false
+	collection := r.collections[name] || regexp.MustCompile(`\b(?:val|var|def)\s+`+regexp.QuoteMeta(name)+`\b[^=\n]*=\s*(?:`+mutableCollection+`)`).MatchString(build)
 	uses := regexp.MustCompile(`\b` + regexp.QuoteMeta(name) + `\b`)
 	for _, use := range uses.FindAllStringIndex(build, -1) {
 		if slices.ContainsFunc(literals, func(l []int) bool { return l[0] <= use[0] && use[0] < l[1] }) {
@@ -3150,7 +3196,9 @@ func (r resolver) name(name string, at int) bool {
 		if m == nil || declared(build, use[1]+m[2]+1) != name {
 			// p = x or p += x after the declaration changes the value: each
 			// assigned value must resolve too.
+			handled := false
 			if a := reassigned.FindStringIndex(rest); a != nil && assignmentTarget(build, use[0]) {
+				handled = true
 				from := use[1] + a[0] + strings.IndexByte(rest[a[0]:], '=') + 1
 				if !r.added(build[from:expressionEnd(build, from)], from) {
 					return false
@@ -3158,8 +3206,14 @@ func (r resolver) name(name string, at int) bool {
 			}
 			// val alias = dirs shares the collection: what alias.add(x) puts in
 			// it must resolve too.
-			if alias, ok := r.aliasOf(use); ok && !r.name(alias, use[0]) {
-				return false
+			if alias, ok := r.aliasOf(use); ok {
+				if collection {
+					r.collections[alias] = true
+				}
+				if !r.name(alias, use[0]) {
+					return false
+				}
+				handled = true
 			}
 			// dirs.add(x) and dirs[0] = x put x in the collection: it must
 			// resolve too. dirs.apply { add(x) } hides what it adds.
@@ -3167,12 +3221,14 @@ func (r resolver) name(name string, at int) bool {
 				continue
 			}
 			if c := mutatorCall.FindStringIndex(rest); c != nil {
+				handled = true
 				end := closerOf(rest[c[1]:])
 				if end < 0 || !r.added(rest[c[1]:c[1]+end], use[1]+c[1]) {
 					return false
 				}
 			}
 			if c := bareMutatorCall.FindStringIndex(rest); c != nil {
+				handled = true
 				from := use[1] + c[1] - 1
 				if !r.added(build[from:expressionEnd(build, from)], from) {
 					return false
@@ -3182,16 +3238,23 @@ func (r resolver) name(name string, at int) bool {
 				return false
 			}
 			if i := leftShift.FindStringIndex(rest); i != nil {
+				handled = true
 				from := use[1] + i[1]
 				if !r.added(build[from:expressionEnd(build, from)], from) {
 					return false
 				}
 			}
 			if i := indexAssign.FindStringIndex(rest); i != nil {
+				handled = true
 				from := use[1] + i[1]
 				if !r.added(build[from:expressionEnd(build, from)], from) {
 					return false
 				}
+			}
+			// A collection a later write can change fails closed when it goes
+			// anywhere the reader cannot follow: these uses are the allow-list.
+			if collection && !handled && !r.followedUse(use) {
+				return false
 			}
 			continue
 		}
