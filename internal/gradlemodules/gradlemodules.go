@@ -996,11 +996,14 @@ func computedPrefix(read string, isJoined bool) (prefix string, computed bool) {
 var pathCalls = map[string]bool{
 	"file": true, "files": true, "fileTree": true, "srcDir": true, "srcDirs": true, "setSrcDirs": true,
 	"resources": true, "from": true, "into": true, "dir": true, "resolve": true, "resolveSibling": true,
-	"File": true, "Paths.get": true, "Path.of": true,
+	"File": true, "Paths.get": true, "Path.of": true, "directories": true,
 }
 
 var (
-	trailingName  = regexp.MustCompile(`((?:Paths\.|Path\.)?[A-Za-z_]\w*)\s*$`)
+	trailingName = regexp.MustCompile(`((?:Paths\.|Path\.)?[A-Za-z_]\w*)\s*$`)
+	// receiverCall names the collection a call adds to: srcDirs.add( or
+	// kotlin.directories.addAll(.
+	receiverCall  = regexp.MustCompile(`([A-Za-z_]\w*)\s*\.\s*(?:add|addAll|plus|set|setFrom|from|value|convention)\s*$`)
 	typeArguments = regexp.MustCompile(`<[\w\s.,<>?*]*>\s*$`)
 	assignedList  = regexp.MustCompile(`([A-Za-z_]\w*)\s*\+?=\s*$`)
 	bareCallStart = regexp.MustCompile(`(?:^|[\s.])([A-Za-z_]\w*)\s+$`)
@@ -1032,7 +1035,11 @@ func pathArgument(build string, start int) bool {
 			m = assignedList.FindStringSubmatch(before)
 		case '(':
 			// listOf<String>( names listOf: skip its type arguments.
-			m = trailingName.FindStringSubmatch(strings.TrimRight(typeArguments.ReplaceAllString(before, ""), " \t"))
+			name := strings.TrimRight(typeArguments.ReplaceAllString(before, ""), " \t")
+			if r := receiverCall.FindStringSubmatch(name); r != nil && pathCalls[r[1]] {
+				return true
+			}
+			m = trailingName.FindStringSubmatch(name)
 		}
 		if m != nil && pathCalls[m[1]] {
 			return true
@@ -1042,7 +1049,7 @@ func pathArgument(build string, start int) bool {
 
 // declaration binds a name at the start of a statement: val x =, def x =,
 // var x: File =, ext.x = or x =, also after a lambda's parameters.
-var declaration = regexp.MustCompile(`^\s*(?:[\w, ]+->\s*)?(?:(?:private|internal|public|const|lateinit)\s+)*(?:(?:val|var|def|String|File|Object)\s+)?(?:\w+\.)*([A-Za-z_]\w*)\s*(?::\s*[\w.<>?]+\s*)?=(?:[^=]|$)`)
+var declaration = regexp.MustCompile(`^\s*(?:[\w, ]+->\s*)?(?:(?:private|internal|public|const|lateinit)\s+)*(?:(?:val|var|def|String|File|Object)\s+)?(?:\w+\.)*([A-Za-z_]\w*)\s*(?::\s*[\w.<>?]+\s*)?[+-]?=(?:[^=]|$)`)
 
 // declared returns the name a declaration at the start of offset's
 // statement binds, or "". A statement starts after ;, { or }, or after a
@@ -1082,6 +1089,10 @@ func flowsToPathCall(build string, start int) bool {
 		queue = queue[1:]
 		if name == "" || seen[name] {
 			continue
+		}
+		// srcDirs += listOf(...) assigns the value to a path property.
+		if pathCalls[name] {
+			return true
 		}
 		seen[name] = true
 		uses := regexp.MustCompile(`\b` + regexp.QuoteMeta(name) + `\b`)

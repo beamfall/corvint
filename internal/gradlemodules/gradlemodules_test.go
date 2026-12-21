@@ -852,6 +852,10 @@ func TestGMSV0004ComputedModuleReadFailsClosed(t *testing.T) {
 		"typed list":      "sourceSets { test { resources.setSrcDirs(listOf<String>(\"$fixtures/data\")) } }\n",
 		"mapped in call":  "sourceSets { test { resources.srcDirs(names.map { \"data/$it\" }) } }\n",
 		"wrapped in call": "sourceSets { test { resources.srcDir(provider { \"data/$v\" }) } }\n",
+		"plus-assigned":   "sourceSets { test { resources.srcDirs += listOf(\"$fixtures/data\") } }\n",
+		"assigned set":    "sourceSets { test { resources.srcDirs = setOf(\"$fixtures/data\") } }\n",
+		"added":           "sourceSets { test { resources.srcDirs.add(\"$fixtures/data\") } }\n",
+		"directories":     "kotlin.directories.addAll(listOf(\"$fixtures/data\"))\n",
 		"multiline value": "val fixturePath =\n    \"$fixtures/data\"\nsourceSets { test { resources.srcDir(fixturePath) } }\n",
 		"joined lines":    "val fixturePath = base +\n    \"/$fixtures/data\"\nsourceSets { test { resources.srcDir(fixturePath) } }\n",
 	} {
