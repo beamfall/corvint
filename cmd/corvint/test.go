@@ -886,7 +886,7 @@ func testGradleSelection(input *sessiontest.Input, root string, dirty []string) 
 	if checkout, err := os.OpenRoot(root); err != nil {
 		selection = gradlemodules.Selection{Full: true, Reason: "the checkout cannot be opened: " + err.Error()}
 	} else {
-		selection = gradlemodules.Select(checkout.FS(), *input.Declared.Gradle, dirty, gradleObserved(*input, root))
+		selection = gradlemodules.Select(checkout.FS(), *input.Declared.Gradle, dirty, gradleObserved(*input, checkout.FS()))
 		_ = checkout.Close()
 	}
 	input.Gradle = &selection
@@ -894,8 +894,9 @@ func testGradleSelection(input *sessiontest.Input, root string, dirty []string) 
 
 // gradleObserved lists the test files the plan selected for the Gradle
 // languages, so the module selection keeps each one's module (GMS-V0-013):
-// a unit's listed tests, or the unit's own path when it names a file.
-func gradleObserved(input sessiontest.Input, root string) []string {
+// a unit's listed tests, or the unit's own path when it names a file inside
+// the checkout.
+func gradleObserved(input sessiontest.Input, checkout fs.FS) []string {
 	observed := []string{}
 	for _, id := range input.Selected {
 		language, rest, ok := strings.Cut(id, ":")
@@ -904,7 +905,7 @@ func gradleObserved(input sessiontest.Input, root string) []string {
 		}
 		if files := input.SelectedTests[id]; len(files) > 0 {
 			observed = append(observed, files...)
-		} else if info, err := os.Stat(filepath.Join(root, filepath.FromSlash(rest))); err == nil && info.Mode().IsRegular() {
+		} else if info, err := fs.Stat(checkout, rest); err == nil && info.Mode().IsRegular() {
 			observed = append(observed, rest)
 		} else {
 			// A unit with no file to place is owned by no module, so the

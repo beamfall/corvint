@@ -8,6 +8,7 @@
 package gradlemodules
 
 import (
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
@@ -17,7 +18,6 @@ import (
 	"regexp"
 	"slices"
 	"sort"
-	"strconv"
 	"strings"
 	"sync"
 	"unicode"
@@ -2046,8 +2046,8 @@ func unescape(literal string) string {
 			continue
 		}
 		if literal[i+1] == 'u' && i+6 <= len(literal) {
-			if r, err := strconv.ParseUint(literal[i+2:i+6], 16, 32); err == nil {
-				out.WriteRune(rune(r))
+			if unit, err := hex.DecodeString(literal[i+2 : i+6]); err == nil {
+				out.WriteRune(rune(unit[0])<<8 | rune(unit[1]))
 				i += 5
 				continue
 			}
