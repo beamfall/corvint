@@ -2160,6 +2160,16 @@ var typeArgumentsIn = regexp.MustCompile(`\b<[\w\s.,?*]*(?:<[\w\s.,?*]*>[\w\s.,?
 
 // declaredValue is the = and value after a declared name, as in p = "x"
 // or p: File = file("x").
+// statementStart reports whether at begins a statement: only spaces since
+// the line start or a ; or {, so p in f(p = x) or q.p = x is not one.
+func statementStart(build string, at int) bool {
+	before := strings.TrimRight(build[:at], " \t")
+	return before == "" || strings.HasSuffix(before, "\n") || strings.HasSuffix(before, ";") || strings.HasSuffix(before, "{")
+}
+
+// reassigned is a later assignment to a declared name: p = x, p += x.
+var reassigned = regexp.MustCompile(`^[ \t]*[+\-*/%]?=(?:[^=]|$)`)
+
 var declaredValue = regexp.MustCompile(`^\s*(?::\s*[\w.<>?,* ]+?\s*)?(=[^=\n]*)`)
 
 // receiverScope opens a scope function that returns its receiver.
@@ -2205,6 +2215,14 @@ func (r resolver) name(name string, at int) bool {
 		rest := build[use[1]:]
 		m := declaredValue.FindStringSubmatchIndex(rest)
 		if m == nil || declared(build, use[1]+m[2]+1) != name {
+			// p = x or p += x after the declaration changes the value: each
+			// assigned value must resolve too.
+			if a := reassigned.FindStringIndex(rest); a != nil && statementStart(build, use[0]) {
+				from := use[1] + a[0] + strings.IndexByte(rest[a[0]:], '=') + 1
+				if !r.value(build[from:expressionEnd(build, from)], from) {
+					return false
+				}
+			}
 			continue
 		}
 		found = true
