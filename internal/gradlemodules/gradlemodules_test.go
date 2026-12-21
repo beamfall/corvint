@@ -239,6 +239,13 @@ func TestGMSV0004FallbackReasonIsStable(t *testing.T) {
 			}
 		}
 	}
+	files := fixture()
+	files["settings.gradle.kts"].Data = append(append([]byte(nil), files["settings.gradle.kts"].Data...), "val z = file(\"core/z\")\nval m = file(\"core/m\")\nval a = file(\"core/a\")\nval q = listOf(z.parentFile, m.parentFile, a.parentFile)\n"...)
+	for range 20 {
+		if got := Select(files, config(), []string{"core/src/main/kotlin/Core.kt"}, nil); !got.Full || !strings.Contains(got.Reason, "the path a holds") {
+			t.Fatalf("saved settings paths: Select = %+v, want Full naming a", got)
+		}
+	}
 }
 
 // GMS-V0-008: a declared run-time read selects the reading module and its
@@ -992,6 +999,42 @@ func TestGMSV0004QuotedAccessorAndSettingsChain(t *testing.T) {
 		files["settings.gradle.kts"].Data = append(append([]byte(nil), files["settings.gradle.kts"].Data...), lines...)
 		if got := Select(files, config(), []string{"core/versions.properties"}, nil); !got.Full || !strings.Contains(got.Reason, "later call") {
 			t.Errorf("%s: a saved settings path changed later was modelled: %+v", name, got)
+		}
+	}
+	// A literal is placed only under the root directory: one read from
+	// another directory, however that directory is reached, is Full.
+	for name, lines := range map[string]string{
+		"directory receiver":  "val v = layout.settingsDirectory.dir(\"core\").file(\"versions.properties\").asFile.readText()\n",
+		"saved directory":     "val d = layout.settingsDirectory.dir(\"core\")\nval v = d.file(\"versions.properties\").asFile.readText()\n",
+		"lambda directory":    "val v = layout.settingsDirectory.dir(\"core\").let { it.file(\"versions.properties\") }.asFile.readText()\n",
+		"scoped directory":    "val v = with(layout.settingsDirectory.dir(\"core\")) { file(\"versions.properties\") }.asFile.readText()\n",
+		"scoped run":          "val v = kitDir.run { resolve(\"versions.properties\") }.readText()\n",
+		"unknown receiver":    "val v = kitDir.resolve(\"versions.properties\").readText()\n",
+		"groovy directory":    "def d = layout.settingsDirectory.dir 'core'\ndef v = d.file 'versions.properties'\n",
+		"other project's dir": "val v = other.rootDir.resolve(\"versions.properties\").readText()\n",
+	} {
+		files = fixture()
+		files["settings.gradle.kts"].Data = append(append([]byte(nil), files["settings.gradle.kts"].Data...), lines...)
+		if got := Select(files, config(), []string{"core/versions.properties"}, nil); !got.Full {
+			t.Errorf("%s: a settings path under another directory was placed at the root: %+v", name, got)
+		}
+	}
+	// One read from the root directory is recorded: a change to it is
+	// Full and any other change still narrows.
+	for name, lines := range map[string]string{
+		"settings directory": "val v = layout.settingsDirectory.file(\"core/versions.properties\").asFile.readText()\n",
+		"root as file":       "val v = layout.rootDirectory.asFile.resolve(\"core/versions.properties\").readText()\n",
+		"directory argument": "val v = uri(layout.settingsDirectory.dir(\"core/versions.properties\"))\n",
+		"settings receiver":  "val v = settings.rootDir\n    .resolve(\"core/versions.properties\").readText()\n",
+		"flat directory":     "flatDir { dirs(\"core/versions.properties\") }\n",
+	} {
+		files = fixture()
+		files["settings.gradle.kts"].Data = append(append([]byte(nil), files["settings.gradle.kts"].Data...), lines...)
+		if got := Select(files, config(), []string{"core/versions.properties"}, nil); !got.Full {
+			t.Errorf("%s: a settings read was not recorded: %+v", name, got)
+		}
+		if got := Select(files, config(), []string{"core/src/main/A.kt"}, nil); got.Full {
+			t.Errorf("%s: a settings read from the root made a core change Full: %+v", name, got)
 		}
 	}
 	// rootDir.resolve(name) reads a path no literal records, so it needs a

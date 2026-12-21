@@ -51,3 +51,12 @@ and the run stopped at 4/5. A computed module-relative read is credited to its s
 though its variable could point elsewhere. Failing closed on every `$` literal is not viable,
 because the Android builds carry many computed message strings, so the fix has to tell
 path-call arguments apart from other strings.
+
+## V1-5813 follow-up review (2026-12-21)
+
+The computed-read fix reached 5/5 on `cc88d3480`. CI then failed `go-lint` there: G115 on the
+Unicode escape decoder and G703 on the lookup of a selected unit's file, which followed a link out of
+the checkout. Both are fixed in the code, not suppressed. The next Greptile run scored 3/5 on two
+older gaps: a settings literal under `dir("core")` was placed at the root, and a fallback reason
+followed map order. A settings literal now counts only when it is read from the root directory
+(GMS-V0-004), and the reason follows name order.

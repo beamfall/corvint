@@ -45,7 +45,7 @@ All requirements are experimental under the owner's standing lane auto-accept (2
   - optional `ignore`: relative globs for paths no module or test reads.
   - optional `reads`: per-module relative paths its tests read at run time outside its directory.
   - optional `computedSettings`: exact arguments of computed `uri`, `file`, `files` and `includeBuild` calls
-    in the settings file that name nothing inside the repository (a sibling checkout chosen by an
+    in the settings file, or whole calls on another directory (`kitDir.resolve("x")`), that name nothing inside the repository (a sibling checkout chosen by an
     environment variable); any other computed settings path selects FULL
   - optional `computedReads`: per-module exact arguments of computed `rootProject.file` reads that
     the project vouches name nothing a test reads in the repository, and exact string literals
@@ -70,7 +70,7 @@ All requirements are experimental under the owner's standing lane auto-accept (2
     `subprojects`, `projectsLoaded`, `projectsEvaluated`)
   - a `project(...)` reference, `projects.` accessor or applied script (`apply from`) in the root
     build file
-  - a `uri`, `file`, `files` or `includeBuild` call in the settings file, with or without parentheses,
+  - a `uri`, `file`, `files`, `dir`, `dirs` or `includeBuild` call in the settings file, with or without parentheses,
     whose argument is not one literal, a sole such call with one literal argument, or an exact
     argument `computedSettings` vouches for; every argument of a Groovy call without parentheses is
     checked, `files 'a', 'b'` and a list continued after a trailing comma alike
@@ -85,6 +85,10 @@ All requirements are experimental under the owner's standing lane auto-accept (2
     finds the files it reads at run time
   - a settings `resolve` call (`rootDir.resolve(name)`), held to the same rule as `file`: one literal
     or an argument `computedSettings` vouches for
+  - a literal settings path read from a directory other than the root directory
+    (`layout.settingsDirectory.dir("core").file("x")`, `kitDir.resolve("x")`,
+    `with(kitDir) { file("x") }`), unless it is inside an argument `computedSettings` vouches for;
+    `rootDir`, `settingsDir`, the root project's directory and the `layout` root directories place it
   - a settings path saved in a name (`val f = file("x")`), a name that copies it or a helper
     parameter a call passes it to, that a later
     call changes (`f.resolveSibling("y")`, `f.parentFile`, `f / "y"`)

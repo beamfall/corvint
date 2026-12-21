@@ -390,8 +390,8 @@ var (
 	parentSegment = regexp.MustCompile(`(?:^|/)\.\.(?:/|$)`)
 	pathCall      = regexp.MustCompile(`\b(?:file|files|fileTree|srcDir|srcDirs|setSrcDirs|dir|rootDir\.resolve)\s*\(`)
 	settingsWalk  = regexp.MustCompile(`\.\s*(?:walk\w*|listFiles|list|listDirectoryEntries|useDirectoryEntries|forEachDirectoryEntry|eachFile\w*|eachDir\w*|traverse)\s*[({]|\bfileTree\s*[({]`)
-	settingsCall  = regexp.MustCompile(`\b(?:uri|file|files|includeBuild|resolve)\s*\(`)
-	bareSettings  = regexp.MustCompile(`\b(?:uri|file|files|includeBuild|resolve)\s+(["'$A-Za-z_][^\n;,)}]*)`)
+	settingsCall  = regexp.MustCompile(`\b(?:uri|file|files|dirs?|includeBuild|resolve)\s*\(`)
+	bareSettings  = regexp.MustCompile(`\b(?:uri|file|files|dirs?|includeBuild|resolve)\s+(["'$A-Za-z_][^\n;,)}]*)`)
 	solePathCall  = regexp.MustCompile(`^(?:[A-Za-z_][\w.]*\.)?(?:file|files|srcDir|srcDirs|dir|resolve)\s*\(\s*(?:"[^"$]*"|'[^'$]*')\s*\)$`)
 	soleLiteral   = regexp.MustCompile(`^\s*(?:"[^"$]*"|'[^'$]*')\s*$`)
 	// settingsJavaRead finds a Java file API call in settings; settingsRoot
@@ -605,6 +605,8 @@ func readProject(fsys fs.FS, vouched map[string][]string, vouchedSettings []stri
 	// A settings path the reader cannot follow could make any directory an
 	// included build or a module's home, so each one must be one literal,
 	// with or without Groovy's parentheses (GMS-V0-004).
+	scan := scanLiterals(text)
+	unrooted := ""
 	for _, call := range settingsCall.FindAllStringIndex(text, -1) {
 		arguments, ok := callArguments(text[call[1]:])
 		if !ok {
@@ -623,6 +625,9 @@ func readProject(fsys fs.FS, vouched map[string][]string, vouchedSettings []stri
 			// files("a", "b") reads both: every literal argument is a
 			// settings read, not only the first.
 			if soleLiteral.MatchString(argument) {
+				if unrooted == "" && !settingsRooted(text, call[0], scan) && !vouchedAt(text, call[0], vouchedSettings) {
+					unrooted = argument
+				}
 				read := strings.Trim(argument, `"'`)
 				if strings.Contains(read, `\`) {
 					return project{}, fmt.Errorf("settings reads an escaped path %q, which is not modelled", read)
@@ -641,7 +646,7 @@ func readProject(fsys fs.FS, vouched map[string][]string, vouchedSettings []stri
 	// directory, which Gradle does not fix, so only a path under the root
 	// directory, File(rootDir, "x"), is placed; any other is refused
 	// (GMS-V0-004).
-	literals := scanLiterals(text)
+	literals := scan
 	// A directory walk or listing (rootDir.walkTopDown(), dir.listFiles())
 	// finds the files it reads at run time, so no literal places them
 	// (GMS-V0-004).
@@ -687,6 +692,16 @@ func readProject(fsys fs.FS, vouched map[string][]string, vouchedSettings []stri
 	// each name a settings read is saved in, and names that copy it.
 	if err := savedSettingsChain(text); err != nil {
 		return project{}, err
+	}
+	for _, match := range bareSettings.FindAllStringSubmatchIndex(text, -1) {
+		argument := text[match[2]:match[3]]
+		first, _, _ := strings.Cut(argument, " ")
+		if unrooted == "" && literalAt(literals, match[0]) < 0 && !operatorWords[first] && !settingsRooted(text, match[0], scan) && !vouchedAt(text, match[0], vouchedSettings) {
+			unrooted = strings.TrimSpace(argument)
+		}
+	}
+	if unrooted != "" {
+		return project{}, fmt.Errorf("settings reads %s from a directory other than the root directory, which is not modelled", unrooted)
 	}
 	for _, argument := range bareSettingsArguments(text) {
 		if !soleLiteral.MatchString(argument) && !slices.Contains(vouchedSettings, strings.TrimSpace(argument)) {
@@ -2972,7 +2987,8 @@ func savedSettingsChain(text string) error {
 			}
 		}
 	}
-	for name := range saved {
+	// In name order, so equal checkouts report one reason.
+	for _, name := range slices.Sorted(maps.Keys(saved)) {
 		for _, use := range regexp.MustCompile(`\b`+regexp.QuoteMeta(name)+`\b`).FindAllStringIndex(text, -1) {
 			if inLiteral(use[0]) || (use[0] > 0 && text[use[0]-1] == '.') {
 				continue
@@ -2996,6 +3012,59 @@ func savedSettingsChain(text string) error {
 		}
 	}
 	return nil
+}
+
+// settingsReceiver ends in a receiver whose relative paths start at the root
+// directory: file("x") on settings or the root project, and resolve, file or
+// dir on the root directory itself.
+var settingsReceiver = regexp.MustCompile(`(?:^|[^\w.\s]|[^.\s]\s+|\n\s*)(?:settings|(?:settings\s*\.\s*)?(?:rootProject|(?:rootDir|settingsDir|rootProject\s*\.\s*(?:projectDir|rootDir)|(?:rootProject\s*\.\s*)?layout\s*\.\s*(?:settingsDirectory|rootDirectory|projectDirectory))(?:\s*\.\s*asFile)?(?:\s*\.\s*toPath\s*\(\s*\))?))\s*\.\s*$`)
+
+// scopedReceiver opens a block whose bare calls run on another receiver:
+// d.run {, d.apply {, with(d) {.
+var scopedReceiver = regexp.MustCompile(`(?:\.\s*(?:run|apply)|\bwith\s*\([^\n]*\))\s*$`)
+
+// settingsRooted reports whether the settings path call at offset at resolves a
+// relative path against the root directory. dir("core").file("x"),
+// d.let { it.file("x") } and with(d) { file("x") } read under another
+// directory, which the literal alone does not place (GMS-V0-004).
+func settingsRooted(text string, at int, literals *literalScan) bool {
+	before := text[:at]
+	if strings.HasSuffix(strings.TrimSpace(before), ".") {
+		// The longest modelled receiver is far shorter than this.
+		return settingsReceiver.MatchString(before[max(0, len(before)-256):])
+	}
+	// resolve is a member of a directory, so a bare one has a receiver
+	// the text does not name.
+	if strings.HasPrefix(text[at:], "resolve") {
+		return false
+	}
+	for opener := enclosingOpener(literals, at); opener >= 0; opener = enclosingOpener(literals, opener) {
+		if text[opener] == '{' && scopedReceiver.MatchString(text[max(0, opener-256):opener]) {
+			return false
+		}
+	}
+	return true
+}
+
+// vouchedAt reports whether offset at of text lies in an occurrence of an
+// argument gradle.computedSettings vouches for as a whole.
+func vouchedAt(text string, at int, vouched []string) bool {
+	for _, argument := range vouched {
+		if argument == "" {
+			continue
+		}
+		for from := max(0, at-len(argument)); from <= at; {
+			i := strings.Index(text[from:], argument)
+			if i < 0 || from+i > at {
+				break
+			}
+			if at < from+i+len(argument) {
+				return true
+			}
+			from += i + 1
+		}
+	}
+	return false
 }
 
 // settingsMove names a parent or sibling of the path it is applied to, or
