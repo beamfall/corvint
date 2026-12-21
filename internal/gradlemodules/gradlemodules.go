@@ -374,12 +374,12 @@ var (
 	// rootProject.file 'core/fixtures'. The argument runs to the end of the
 	// call; one that is not a literal is refused (GMS-V0-004).
 	bareProject   = regexp.MustCompile(`\bproject\s+(["'A-Za-z_][^\n;,)}]*)`)
-	barePathCall  = regexp.MustCompile(`\b(?:file|files|srcDir|srcDirs|dir)\s+(["'$A-Za-z_][^\n;,)}]*)`)
+	barePathCall  = regexp.MustCompile(`\b(?:file|files|fileTree|srcDir|srcDirs|setSrcDirs|dir)\s+(["'$A-Za-z_][^\n;,)}]*)`)
 	bareRootFile  = regexp.MustCompile(`\b(?:rootProject\.file|(?:rootDir|rootProject\.(?:projectDir|rootDir))\.resolve|rootProject\.layout\.projectDirectory\.(?:dir|file))\s+(["'A-Za-z_][^\n;,)}]*)`)
 	rootLiteral   = regexp.MustCompile(`^\s*["']([^"'$]+)["']\s*$`)
 	stringLiteral = regexp.MustCompile(`"([^"]*)"|'([^']*)'`)
 	parentSegment = regexp.MustCompile(`(?:^|/)\.\.(?:/|$)`)
-	pathCall      = regexp.MustCompile(`\b(?:file|files|srcDir|srcDirs|dir|rootDir\.resolve)\s*\(`)
+	pathCall      = regexp.MustCompile(`\b(?:file|files|fileTree|srcDir|srcDirs|setSrcDirs|dir|rootDir\.resolve)\s*\(`)
 	settingsCall  = regexp.MustCompile(`\b(?:uri|file|files|includeBuild)\s*\(`)
 	bareSettings  = regexp.MustCompile(`\b(?:uri|file|files|includeBuild)\s+(["'$A-Za-z_][^\n;,)}]*)`)
 	solePathCall  = regexp.MustCompile(`^(?:[A-Za-z_][\w.]*\.)?(?:file|files|srcDir|srcDirs|dir|resolve)\s*\(\s*(?:"[^"$]*"|'[^'$]*')\s*\)$`)
@@ -679,6 +679,11 @@ func readProject(fsys fs.FS, vouched map[string][]string, vouchedSettings []stri
 	for _, loc := range stringLiteral.FindAllStringSubmatchIndex(root, -1) {
 		read := root[loc[0]+1 : loc[1]-1]
 		if strings.Contains(read, "$") || joined(root[:loc[0]], root[loc[1]:]) {
+			// A computed path a path call takes, directly or through a
+			// name, can name any module's files (GMS-V0-004).
+			if pathArgument(root, loc[0]) || flowsToPathCall(root, loc[0]) {
+				return project{}, fmt.Errorf("%s reads a computed path %q, which is not modelled", rootName, read)
+			}
 			// "$rootDir/core/fixtures" names core after its template, so
 			// every path segment is checked, not only the first.
 			segments := strings.Split(strings.TrimPrefix(read, "./"), "/")
@@ -860,6 +865,11 @@ func readProject(fsys fs.FS, vouched map[string][]string, vouchedSettings []stri
 					continue
 				}
 				if !plainPath.MatchString(read) {
+					// "fixtures/data@v2" taken by a path call is a read
+					// this reader cannot name exactly (GMS-V0-008).
+					if pathArgument(build, loc[0]) || flowsToPathCall(build, loc[0]) {
+						return project{}, fmt.Errorf("%s reads a path %q this reader does not model", name, read)
+					}
 					continue
 				}
 				// file("src").parentFile.resolve("x") reads x, not src.

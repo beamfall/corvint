@@ -907,3 +907,31 @@ func TestGMSV0004RenameAndTwoBuildFilesFailClosed(t *testing.T) {
 		t.Errorf("rootProject.name, a name comparison or apply { plugin } failed closed: %+v", got)
 	}
 }
+
+// GMS-V0-004, GMS-V0-008: a path-call literal the reader cannot name exactly
+// and a computed root-build path a path call takes, directly or through a
+// name, select Full; the same literal in a message still narrows.
+func TestGMSV0004UnmodelledPathArgumentsFailClosed(t *testing.T) {
+	changed := []string{"feature-x/src/main/kotlin/X.kt"}
+	for name, edit := range map[string][2]string{
+		"at sign":         {"app/build.gradle.kts", "sourceSets { test { resources.srcDir(\"fixtures/data@v2\") } }\n"},
+		"root setSrcDirs": {"build.gradle.kts", "subprojects { sourceSets { test { resources.setSrcDirs(listOf(\"$fixtures/data\")) } } }\n"},
+		"root assignment": {"build.gradle", "subprojects { sourceSets { test { resources.srcDirs = [\"$fixtures/data\"] } } }\n"},
+		"root via a name": {"build.gradle.kts", "val p = \"$fixtures/data\"\nsubprojects { sourceSets { test { resources.srcDir(p) } } }\n"},
+	} {
+		files := fixture()
+		if edit[0] == "build.gradle" {
+			delete(files, "build.gradle.kts")
+		}
+		files[edit[0]] = &fstest.MapFile{Data: []byte(edit[1])}
+		if got := Select(files, config(), changed, nil); !got.Full {
+			t.Errorf("%s: an unmodelled path argument narrowed: %+v", name, got)
+		}
+	}
+	files := fixture()
+	files["app/build.gradle.kts"] = &fstest.MapFile{Data: []byte("logger.warn(\"user@host\")\n")}
+	files["build.gradle.kts"] = &fstest.MapFile{Data: []byte("logger.warn(\"built $version\")\n")}
+	if got := Select(files, config(), changed, nil); got.Full || !slices.Equal(got.Tasks, []string{":feature-x:testDebugUnitTest"}) {
+		t.Errorf("a message string was read as a path: %+v", got)
+	}
+}
