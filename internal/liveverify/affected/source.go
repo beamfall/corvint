@@ -139,7 +139,7 @@ func (s *Source) FilesIncluding(accept func(relative, name string) bool, include
 			if s.record != nil {
 				visit = func(relative string) { s.record.path(s.root, relative, false) }
 			}
-			shared.files, shared.bounded, shared.err = walkSourceFilesContext(s.ctx, s.root, acceptEveryName, included, visit, s, MaxIncludedDirectoryEntries)
+			shared.files, shared.bounded, shared.err = walkSourceFilesContext(s.ctx, s.root, acceptEveryName, included, visit, s, MaxIncludedDirectoryEntries, false)
 		} else {
 			shared.files, shared.bounded, shared.err = walkSourceFS(s.fsys, acceptEveryName, included, MaxIncludedDirectoryEntries)
 		}
@@ -176,7 +176,9 @@ func (s *Source) FilesIncluding(accept func(relative, name string) bool, include
 // cancellation is an error. The walk records each directory it lists for a
 // graph cache stamp, so a cached graph that relied on the absence is
 // invalidated when a listing changes. It never registers a linked checkout:
-// it descends one, so a relevant file inside it also keeps the frontier.
+// it descends one, so a relevant file inside it also keeps the frontier. A
+// relevant name on a symlink or other non-regular entry counts as found, since
+// the Go toolchain reads a symlinked .go file or go.mod through the link.
 func (s *Source) IncludedNamesAbsent(relevant func(name string) bool, included ...string) (bool, error) {
 	if err := s.stopped(); err != nil {
 		return false, err
@@ -200,7 +202,7 @@ func (s *Source) IncludedNamesAbsent(relevant func(name string) bool, included .
 		if s.record != nil {
 			visit = func(relative string) { s.record.path(s.root, relative, false) }
 		}
-		found, _, err = walkSourceFilesContext(ctx, s.root, relevant, included, visit, nil, MaxWalkEntries)
+		found, _, err = walkSourceFilesContext(ctx, s.root, relevant, included, visit, nil, MaxWalkEntries, true)
 	}
 	if cancelled := s.cancelled(); cancelled != nil {
 		return false, cancelled

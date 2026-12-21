@@ -12,7 +12,8 @@ generated `.go` files are still compiled. Dropping the frontier for a language t
 declared suite turns an unknown into a narrow plan.
 
 The chosen fix proves absence instead. When the bounded walk observed no Go at all, one more
-walk with the same admissions and no per-subtree bound claims any `*.go` or `go.mod` name. If it
+walk with the same admissions and no per-subtree bound claims any `*.go` or `go.mod` name, on a
+regular file or a symlink, since Go compiles a symlinked source file and reads a symlinked `go.mod`. If it
 completes and finds none, the empty view is exact. Any finding or failure keeps the frontier. The
 walk stamps each directory it lists, so a cached graph misses when one changes. A repository with
 any observed Go keeps the old behaviour; widening that is left for later.

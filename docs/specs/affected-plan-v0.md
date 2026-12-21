@@ -152,7 +152,8 @@ deterministic plan for one dirty worktree in bounded time with an explicit unkno
   without failing graph construction. When that walk observed no `.go` file and no `go.mod` at
   all, as in a repository whose only large hidden subtree is a warm SwiftPM `.build` (V1-5793),
   the plugin walks the source once more with the same directory admissions and no per-subtree bound,
-  claiming any base name ending in `.go` or equal to `go.mod`. If that walk completes and claims
+  claiming any base name ending in `.go` or equal to `go.mod`, including one on a symlink or other
+  non-regular entry, since the Go toolchain reads a linked file. If that walk completes and claims
   nothing, the frontier is not raised. A claimed name, a walk past `MaxWalkEntries` or any other
   walk failure keeps it; only cancellation is an error. That walk stamps each directory it lists
   for the graph cache and descends linked checkouts rather than registering them.

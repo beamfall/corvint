@@ -148,3 +148,28 @@ func TestCachedAbsenceIsInvalidatedByALateGoFile_AFPV0008(t *testing.T) {
 func isWalkBounded(unknown affected.Unknown) bool {
 	return unknown.Reason == affected.UnknownLanguageFrontier && unknown.Detail == golang.FrontierIncludedDirectoryWalkBounded
 }
+
+// AFP-V0-008, V1-5793: a symlinked .go file or go.mod past the bound is a file the
+// Go toolchain reads through the link, so the absence proof keeps the frontier.
+func TestBoundedSubtreeSymlinkedGoNamesKeepTheFrontier_AFPV0008(t *testing.T) {
+	for _, late := range []string{".build/zz/late.go", ".build/zz/go.mod"} {
+		t.Run(filepath.Base(late), func(t *testing.T) {
+			files := boundedNoGoTree("")
+			// The link target has no Go-like name, so only the link's own
+			// name can reveal the file.
+			files[".build/zz/target.txt"] = "package late\n"
+			root := writeTree(t, files)
+			if err := os.Symlink("target.txt", filepath.Join(root, filepath.FromSlash(late))); err != nil {
+				t.Skipf("symlinks unavailable: %v", err)
+			}
+			result, err := golang.New().Units(context.Background(), root)
+			if err != nil {
+				t.Fatal(err)
+			}
+			want := []string{golang.FrontierIncludedDirectoryWalkBounded}
+			if len(result.Units) != 0 || !slices.Equal(result.Frontier, want) {
+				t.Fatalf("units=%d frontier=%v want %v", len(result.Units), result.Frontier, want)
+			}
+		})
+	}
+}
