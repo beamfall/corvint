@@ -3432,9 +3432,18 @@ func (r resolver) parameter(name string, at int) (ok, bound bool) {
 		if argument == nil || !r.added(build[argument[0]:argument[1]], argument[0]) {
 			return false, true
 		}
+		// load(file("data"), "../x.json") resolves the child against a base
+		// the reader does not join it to: a parent step could leave the
+		// recorded base, so it fails closed.
+		if parentStep.MatchString(build[argument[0]:argument[1]]) {
+			return false, true
+		}
 	}
 	return calls > 0, true
 }
+
+// parentStep is a .. path segment in an argument.
+var parentStep = regexp.MustCompile(`(?:^|["'/\\])\.\.(?:["'/\\]|$)`)
 
 // result resolves name when it is called as a helper with an expression
 // body: bound reports whether it is one, and ok whether that body is a
