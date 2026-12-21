@@ -833,6 +833,11 @@ func readProject(fsys fs.FS, vouched map[string][]string, vouchedSettings []stri
 	if read := unresolvedRead(root, vouched[":"]); read != "" {
 		return project{}, fmt.Errorf("%s reads a path from %q, which is not modelled; gradle.computedReads[\":\"] can vouch for it", rootName, read)
 	}
+	// subprojects { tasks.named("test") { dependsOn(":core:jar") } } gives a
+	// module a dependency its own build file does not show.
+	if targets, unknown := taskPaths(projectBlocks(root), "", p.dirs); unknown != "" || len(targets) > 0 {
+		return project{}, fmt.Errorf("%s names a project or task in a block that configures other projects, which is not modelled", rootName)
+	}
 	if name := unknownName(root, knownNames); name != "" {
 		return project{}, fmt.Errorf("%s uses %q, which this reader does not know; gradle.knownNames can vouch for a name", rootName, name)
 	}
@@ -894,15 +899,12 @@ func readProject(fsys fs.FS, vouched map[string][]string, vouchedSettings []stri
 			p.addDependent(target, module)
 		}
 		// dependsOn(":core:jar") reaches a module by a task path.
-		for _, match := range taskPath.FindAllStringSubmatch(build, -1) {
-			if _, ok := p.dirs[match[1]]; ok && match[1] != module {
-				p.addDependent(match[1], module)
-			}
+		targets, unknown := taskPaths(build, module, p.dirs)
+		if unknown != "" {
+			return project{}, fmt.Errorf("%s names a project or task by the computed path %q, which is not modelled", name, unknown)
 		}
-		for _, computed := range computedTaskPath.FindAllString(build, -1) {
-			if !ownTaskPath.MatchString(computed) {
-				return project{}, fmt.Errorf("%s names a task by the computed path %s, which is not modelled", name, computed)
-			}
+		for _, target := range targets {
+			p.addDependent(target, module)
 		}
 		// A path read on another project (parent!!.file("x"), with(rootProject)
 		// { file("x") }) would be placed under this module (GMS-V0-004).
@@ -1155,7 +1157,7 @@ var pathCalls = map[string]bool{
 	"resources": true, "from": true, "into": true, "dir": true, "resolve": true, "resolveSibling": true,
 	"File": true, "Paths.get": true, "Path.of": true, "directories": true, "Path": true,
 	"FileInputStream": true, "FileReader": true, "FileTree": true, "RandomAccessFile": true,
-	"ZipFile": true, "JarFile": true,
+	"ZipFile": true, "JarFile": true, "srcFile": true, "zipTree": true, "tarTree": true, "storeFile": true,
 }
 
 // isPathCall reports whether name is a path call: one of pathCalls or a
@@ -1406,13 +1408,6 @@ func pathLookups(build string) []string {
 }
 
 var (
-	// taskPath is a literal that names a task of a project: ":core:jar".
-	taskPath = regexp.MustCompile(`["']((?::[\w.-]+)+):[\w.-]+["']`)
-	// computedTaskPath is a template that can name another module's task:
-	// "$dep:jar" or ":$name:jar" anywhere, and ":$task" where a task call
-	// takes it. "${project.path}:test" is this module's own.
-	computedTaskPath = regexp.MustCompile(`"(?::[\w.:-]*)?\$(?:\w+|\{[^}"\s]*\})(?::[\w.${}-]+)+"|\b(?:dependsOn|finalizedBy|mustRunAfter|shouldRunAfter|named|getByName|findByName|findByPath)\s*\([^()\n]*":[^"\n]*\$[^"\n]*"`)
-	ownTaskPath      = regexp.MustCompile(`^"\$\{(?:project\s*\.\s*)?path\}:[\w.-]+"$`)
 	// projectBlock opens a block that configures other projects:
 	// subprojects {, allprojects {, project(":app") { and
 	// configure(subprojects.filter { ... }) {.
@@ -1434,6 +1429,20 @@ func inProjectBlock(build string, at int) bool {
 		}
 	}
 	return false
+}
+
+// projectBlocks returns the bodies of the blocks that configure other
+// projects.
+func projectBlocks(build string) string {
+	var bodies strings.Builder
+	for _, m := range projectBlock.FindAllStringIndex(build, -1) {
+		body := build[m[1]:]
+		if end := closerOf(body); end >= 0 {
+			body = body[:end]
+		}
+		bodies.WriteString(body + "\n")
+	}
+	return bodies.String()
 }
 
 // closerOf returns the index of the ), ] or } that closes the bracket text

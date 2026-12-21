@@ -85,3 +85,7 @@ of the new rule found three older misses, now closed: `systemProperty("d", "../c
 a lookup key, `":core:jar"` recorded no dependency on `:core`, and `projectDir.parentFile` left the module
 unseen. The four Android probes (two files each in beamfall-android and beamfall-android-ui) still narrow
 without a `knownNames` entry.
+
+The run on `85cba63f1` scored 3/5 on an absolute path given to `srcFile` and on a task path joined with
+`+`. An absolute path literal now selects Full whatever call takes it. Every literal shaped like a project
+path is either resolved to a module, which becomes a dependency, or refused.

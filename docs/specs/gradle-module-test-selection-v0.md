@@ -132,8 +132,11 @@ All requirements are experimental under the owner's standing lane auto-accept (2
     `apply` or `run` scope, a function or lambda with a `File`, `Directory` or `Project` receiver, a
     `"file:"` URL, a repository `url` literal of another scheme than http or https, and `parent` or `parentFile`
     of a directory other than for `mkdirs()`
-  - a task named by a computed path that can name another module's (`"$dep:jar"`, `dependsOn(":$x")`); a
-    literal one (`":core:jar"`) makes the module depend on that module
+  - a project or task path that is a template or is joined to more text (`"$dep:jar"`, `dep + ":jar"`,
+    `joinToString(":")`), unless it is only compared, is the module's own (`"${project.path}:test"`) or is the
+    coordinates of a dependency, and one that names no included project outside a task call; a whole one (`":core"`, `":core:jar"`) makes the module depend on that module,
+    and in a root-build block that configures other projects it selects Full
+  - an absolute path literal in a settings, root or module build file, whatever call takes it
   - a `subprojects {}` or `allprojects {}` block in a module build file
   - an `apply(from = ...)` script in a module build file
   - an applied script in any other spelling: `apply { from(...) }`, or `apply(mapOf("from" to ...))`,

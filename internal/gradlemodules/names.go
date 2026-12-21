@@ -141,6 +141,9 @@ var (
 	pathOperator = regexp.MustCompile(`/\s*["(]`)
 	// urlLiteral is a string that names a local file as a URL.
 	urlLiteral = regexp.MustCompile(`(?i)["'](?:jar:)?file:`)
+	// absoluteLiteral is a path from the filesystem root, which can point
+	// back into the checkout whatever call takes it.
+	absoluteLiteral = regexp.MustCompile(`["'](?:/[\w.$]|[A-Za-z]:[\\/])[^"'\n]*|\+\s*["']/["']|["']/["']\s*\+`)
 	// urlValue is the literal a repository's url takes; a relative one is a
 	// directory of the project.
 	urlValue = regexp.MustCompile(`\burl\s*[(=]\s*["']([^"'\n]*)`)
@@ -191,6 +194,9 @@ func codeParts(build string) []string {
 // reader does not know, or "" when it knows them all.
 func unknownName(build string, vouched []string) string {
 	if literal := urlLiteral.FindString(build); literal != "" {
+		return literal
+	}
+	if literal := absoluteLiteral.FindString(build); literal != "" {
 		return literal
 	}
 	if call := parsedText.FindString(build); call != "" {

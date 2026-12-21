@@ -1614,6 +1614,10 @@ func TestGMSV0004UnknownNameFailsClosed(t *testing.T) {
 		`val v = projectDir.parent`,
 		`val v = layout.projectDirectory.asFile.parentFile.walkTopDown()`,
 		`repositories { maven { url = "../core/repo" } }`,
+		`android.sourceSets["test"].manifest.srcFile("/work/repo/core/AndroidManifest.xml")`,
+		`val v = zipTree("/work/repo/core/x.zip")`,
+		`val v = tarTree("C:/repo/core/x.tar")`,
+		`val v = "/" + "work"`,
 	} {
 		if got := run("app/build.gradle.kts", text); !got.Full {
 			t.Errorf("%s narrowed: %+v", text, got)
@@ -1621,6 +1625,9 @@ func TestGMSV0004UnknownNameFailsClosed(t *testing.T) {
 	}
 	if got := run("build.gradle.kts", `val v = slurp("x")`); !got.Full {
 		t.Errorf("an unknown name in the root build narrowed: %+v", got)
+	}
+	if got := run("build.gradle.kts", `subprojects { tasks.named("test") { dependsOn(":core:jar") } }`); !got.Full {
+		t.Errorf("a task path in a root project block narrowed: %+v", got)
 	}
 	for _, text := range []string{
 		`val label = "slurp(x) reads nothing"`,
@@ -1666,6 +1673,8 @@ func TestGMSV0004TaskPathIsADependency(t *testing.T) {
 		`tasks.named("test") { dependsOn(":core:jar") }`,
 		`tasks.named("test") { dependsOn("jar", ":core:jar") }`,
 		`val r = tasks.named(":core:jar").get().outputs.files`,
+		`val dep = ":core"`,
+		`android { targetProjectPath = ":core" }`,
 		`tasks.withType<Test> { systemProperty("d", "../core/src") }`,
 	} {
 		if got := run(text); got.Full || !slices.Contains(got.Tasks, ":app:testDebugUnitTest") {
@@ -1675,6 +1684,15 @@ func TestGMSV0004TaskPathIsADependency(t *testing.T) {
 	for _, text := range []string{
 		`val p = "${dep}:jar"`,
 		`val p = ":$dep:jar"`,
+		`val dep = "core"` + "\n" + `val p = ":" + dep + ":jar"`,
+		`tasks.named("test") { dependsOn(dep + ":jar") }`,
+		`val p = listOf("", dep, "jar").joinToString(":")`,
+		`val p = ":%s:jar".format(dep)`,
+		`val p = dep.plus(":jar")`,
+		`val p = (":core") + dep`,
+		`val p = ":$dep"` + "\n" + `tasks.named("test") { dependsOn(p) }`,
+		`listOf(":$dep").forEach { dependsOn(it) }`,
+		`val p = "\u003acore\u003ajar"`,
 		`tasks.named("test") { dependsOn(":$dep") }`,
 	} {
 		if got := run(text); !got.Full {
@@ -1685,6 +1703,8 @@ func TestGMSV0004TaskPathIsADependency(t *testing.T) {
 		`tasks.named("test") { dependsOn(":app:gen") }`,
 		`val p = "${project.path}:testDebugUnitTest"`,
 		`val p = "$name: done"`,
+		`val v = "1"` + "\n" + `dependencies { implementation("g:a:$v") }`,
+		`val n = if (name.startsWith(":")) name else ":$name"` + "\n" + `check(n == "x")`,
 	} {
 		if got := run(text); got.Full || slices.Contains(got.Tasks, ":app:testDebugUnitTest") {
 			t.Errorf("%s: %+v", text, got)
