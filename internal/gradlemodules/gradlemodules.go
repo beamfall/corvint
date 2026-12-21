@@ -2426,7 +2426,10 @@ var scopedMutation = regexp.MustCompile(`^\s*\??\.\s*(?:apply|also|run)\s*\{`)
 // dirs in val alias = dirs or a later alias = dirs.
 func (r resolver) aliasOf(use []int) (string, bool) {
 	rest, after, _ := strings.Cut(r.build[use[1]:], "\n")
-	if strings.TrimSpace(rest) != "" || continuedAfter.MatchString(strings.TrimLeft(after, " \t\r\n")) {
+	if rest = strings.TrimSpace(rest); rest != "" && rest[0] != ';' && rest[0] != '}' {
+		return "", false
+	}
+	if rest == "" && continuedAfter.MatchString(strings.TrimLeft(after, " \t\r\n")) {
 		return "", false
 	}
 	m := aliasTarget.FindStringSubmatch(r.build[:use[0]])
@@ -2439,8 +2442,9 @@ func (r resolver) aliasOf(use []int) (string, bool) {
 	return m[2], true
 }
 
-// aliasTarget ends a declaration or assignment of a bare name: val alias =.
-var aliasTarget = regexp.MustCompile(`(?:^|\n)[ \t]*((?:val|var|def)\s+)?([A-Za-z_]\w*)\s*(?::[^=\n]*)?=[ \t]*$`)
+// aliasTarget ends a declaration or assignment of a bare name that opens a
+// statement, after a line break, { , ; or ->: val alias =.
+var aliasTarget = regexp.MustCompile(`(?:^|[\n{;]|->)[ \t]*((?:val|var|def)\s+)?([A-Za-z_]\w*)\s*(?::[^=\n]*)?=[ \t]*$`)
 
 // leftShift is a Groovy append: dirs << x.
 var leftShift = regexp.MustCompile(`^[ \t]*<<(?:[^<=]|$)`)
