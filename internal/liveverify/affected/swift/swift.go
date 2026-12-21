@@ -1488,7 +1488,7 @@ func materialize(candidates []candidate, frontier map[string]bool) ([]affected.U
 // the losing target's imports still hold the path's edges, and reaching it
 // bears the entry too.
 //
-// Two SwiftPM targets that compile one path also bear
+// Two SwiftPM targets of one package that compile one path also bear
 // FrontierPackageOverlap (SATS-V0-765): SwiftPM rejects that, so the scan
 // misread a manifest, and STR-V0-8709 runs their packages unfiltered. A
 // SwiftPM target sharing a path with an Xcode target is an ordinary layout.
@@ -1502,7 +1502,7 @@ func claimPaths(paths []string, claimed map[string]bool, owners map[string]claim
 			owner := owners[value]
 			owner.frontier[FrontierOverlappingMembership] = true
 			self.frontier[FrontierOverlappingMembership] = true
-			if strings.HasPrefix(owner.id, "swift:spm:") && strings.HasPrefix(self.id, "swift:spm:") {
+			if samePackage(owner.id, self.id) {
 				owner.frontier[FrontierPackageOverlap] = true
 				self.frontier[FrontierPackageOverlap] = true
 			}
@@ -1513,6 +1513,16 @@ func claimPaths(paths []string, claimed map[string]bool, owners map[string]claim
 		kept = append(kept, value)
 	}
 	return kept
+}
+
+// samePackage reports whether two unit ids name SwiftPM targets of one
+// package. SwiftPM rejects a path two of its targets compile, but an outer
+// package may point a target at a nested package's sources, an ordinary
+// layout that keeps only the generic overlap entry.
+func samePackage(first, second string) bool {
+	firstDirectory, firstOK := PackageDirectory(first)
+	secondDirectory, secondOK := PackageDirectory(second)
+	return firstOK && secondOK && firstDirectory == secondDirectory
 }
 
 // claim is the unit that kept a path and its site entries.

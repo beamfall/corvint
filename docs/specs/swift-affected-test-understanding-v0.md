@@ -198,10 +198,11 @@ a complete executable plan. An absent shared scheme or XCUITest app-host edge is
 - `SATS-V0-765`: (proposed 2026-12-20; V1-5809; delivery experimental) Every site entry of a
   `swift:spm:` unit is heuristic-dependent evidence about its whole package, and `STR-V0-8709`
   runs that package unfiltered for it. Two entries join the `SATS-V0-764` site entries for it:
-  `swift:package-overlapping-membership`, on both SwiftPM targets that compile one path (SwiftPM
-  itself rejects that within one package, so it means the manifest was misread), beside the
-  existing `swift:overlapping-target-membership`, which alone also marks a SwiftPM target sharing
-  files with an Xcode target and is the one site entry `STR-V0-8709` does not count; and
+  `swift:package-overlapping-membership`, on both SwiftPM targets of one package that compile one
+  path (SwiftPM itself rejects that within one package, so it means the manifest was misread),
+  beside the existing `swift:overlapping-target-membership`, which alone also marks a SwiftPM
+  target sharing files with an Xcode target or with a target of another package (an outer package
+  pointing a target at a nested package's sources) and is the one site entry `STR-V0-8709` does not count; and
   `swift:unresolved-process-launch`, on a SwiftPM target that is a launcher under `SATS-V0-764`,
   whose code uses XCTest's `productsDirectory` to locate a built product, and whose text names no
   executable target or executable product the graph links. A launcher whose text names an
@@ -234,7 +235,7 @@ a complete executable plan. An absent shared scheme or XCUITest app-host edge is
   credential in its environment reaches manifest code. Describe runs in its own process group,
   killed whole when describe exits, succeeds, times out or is cancelled. SwiftPM runs a manifest in a
   process group of its own and a manifest child can start a new session, so on macOS every process
-  under describe also inherits a CPU limit equal to the timeout; a survivor stays in the sandbox. The temporary
+  under describe also inherits a CPU limit equal to the timeout; a survivor stays in the sandbox. Residual (accepted 2026-12-21, V1-5818): a manifest child that leaves describe's process group is not killed when describe ends. It keeps running until it exits or reaches the CPU limit. It stays in the sandbox, which allows it no network, no reads outside the allowed files, no writes outside the temporary directory and no signals out of the sandbox. `sandbox-exec` cannot refuse a fork to the manifest alone, and cannot reach into the sandbox from outside it. `swift build` and `swift test` run the same manifest with weaker containment. The temporary
   directory is removed afterwards; the repository, its `.build`, the user's home and caches stay
   unmodified (invariant 4), and describe resolves no package and makes no network request. A
   described package needs no literal manifest, so the scanner's incomplete, mutated or
@@ -246,7 +247,7 @@ a complete executable plan. An absent shared scheme or XCUITest app-host edge is
   C file, directory and process calls such as `fopen`, `open`, `stat`, `opendir`, `popen` and
   `system`, `#file`, `#fileID`, `#filePath`), which the copy does not carry, still raise their
   entries. The graph cache keys on the toolchain identity (the `swift` on `PATH`, its resolved
-  file's size and modification time, the `xcode-select` link, `DEVELOPER_DIR` and `TOOLCHAINS`),
+  file's size and modification time, both `xcode-select` links, `DEVELOPER_DIR` and `TOOLCHAINS`, and when that `swift` is the `/usr/bin/swift` shim, the path, size and modification time of the `swift` and `swift-frontend` that `xcrun` finds, so an in-place Xcode or Command Line Tools update also misses),
   so a graph one toolchain described is not served under another. Failure modes: no `swift` on
   `PATH`, no sandbox (any host but macOS, or macOS without `sandbox-exec`), a non-zero exit, a timeout (60 s), output that is not the expected
   JSON, or a target with no `.swift` source the copy kept all fall back to the static scanner of
@@ -344,5 +345,5 @@ Go/Python behavior remain unchanged.
 | `SATS-V0-762` | `Units` in `internal/liveverify/affected/swift/swift.go`; `unownedUnknown` in `internal/liveverify/affected/select.go` | `TestSwiftPMTargetIsTheRunnableMixedFrameworkUnit`, `TestFrontierReachHoldsForUnownedPaths_AFPV0511`, seam conformance, `TestUnindexedSwiftFixtureReaders_AFPV09310` |
 | `SATS-V0-763` | `placeSwiftTargets` in `internal/sessiontest/plan.go`; `swiftFilter` in `internal/sessiontest/run.go` | `TestSwiftTargetSelection_SATSV0763` |
 | `SATS-V0-764` | `SiteScopedFrontiers` in `internal/liveverify/affected/swift/frontier_reach.go`; `frontierUnknowns` in `internal/liveverify/affected/select.go`; `observePackage`/`materialize` in `internal/liveverify/affected/swift/swift.go` | `TestSiteScopedFrontiersBearOnlyWhenReached_SATSV0764`, `TestCrossRepositoryPackageIsANamedFrontier_SATSV0761`, `TestFrontierReachHoldsForUnownedPaths_AFPV0511` |
-| `SATS-V0-765` | `claimPaths` and `linkExecutables` in `internal/liveverify/affected/swift/swift.go`; `testSwiftWholePackages` in `cmd/corvint/test.go` | `TestPackageWideEntries_SATSV0765` |
-| `SATS-V0-766` | `describePackage`, `runDescribe` and `ToolchainIdentity` in `internal/liveverify/affected/swift/describe.go`; `describeSandbox` in `describe_darwin.go` and `describe_other.go` | `TestDescribeEnvironmentAndCancellation_SATSV0766`, `TestDescribeRefusedWithoutSandbox_SATSV0766`, `TestDescribedPackage_SATSV0766`, `TestDescribeLeavesRepositoryUnmodified_SATSV0766`, `TestDescribeFailureFallsBack_SATSV0766`, `TestDescribedManifestReadsStayUnresolved_SATSV0766`, `TestDescribeTimeoutKillsTheProcessGroup_SATSV0766` |
+| `SATS-V0-765` | `claimPaths` and `linkExecutables` in `internal/liveverify/affected/swift/swift.go`; `testSwiftWholePackages` in `cmd/corvint/test.go` | `TestPackageWideEntries_SATSV0765`, `TestCrossPackageOverlapIsNotPackageWide_SATSV0765` |
+| `SATS-V0-766` | `describePackage`, `runDescribe` and `ToolchainIdentity` in `internal/liveverify/affected/swift/describe.go`; `describeSandbox` in `describe_darwin.go` and `describe_other.go` | `TestDescribeEnvironmentAndCancellation_SATSV0766`, `TestDescribeRefusedWithoutSandbox_SATSV0766`, `TestDescribedPackage_SATSV0766`, `TestDescribeLeavesRepositoryUnmodified_SATSV0766`, `TestDescribeFailureFallsBack_SATSV0766`, `TestDescribedManifestReadsStayUnresolved_SATSV0766`, `TestDescribeTimeoutKillsTheProcessGroup_SATSV0766`, `TestDescribeKillsTheProcessGroupOnSuccess_SATSV0766`, `TestDescribeManifestChildrenStopAtTheCPULimit_SATSV0766`, `TestToolchainIdentityKeysTheCompilerBehindTheShim_SATSV0766` |

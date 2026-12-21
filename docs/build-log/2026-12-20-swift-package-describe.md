@@ -87,6 +87,19 @@ gave up on any manifest it could not read literally.
   survivor keeps the sandbox's limits. `swift build` and `swift test` later
   run the same manifest with SwiftPM's own sandbox, which lets children
   escape too.
+- Residual (orchestrator decision, 2026-12-21): a manifest child that
+  leaves describe's process group is not killed when describe ends.
+  It stays in the sandbox and stops at the CPU limit. A reaper inside the sandbox was not built:
+  a full pid sweep costs about 2.4 s per describe, a windowed sweep loses to pid wrap, and a
+  hostile manifest can kill the reaper. V1-5818 tracks full containment, with the four limits
+  and that design.
+- When `swift` is the `/usr/bin/swift` shim, the toolchain identity also names the `swift` and
+  `swift-frontend` that `xcrun --no-cache --find swift` returns, by path, size and modification
+  time. An in-place Xcode or Command Line Tools update changes neither the shim nor the
+  `xcode-select` choice, and used to reuse stale graphs.
+- The package overlap entry now needs both targets in one package. An outer package that points
+  a target at a nested package's sources is an ordinary layout across packages, so it keeps only
+  the generic overlap entry, and an unrelated change no longer runs both packages unfiltered.
 - Describe stops with the plan: its timeout derives from the source's
   context, so a cancelled plan kills the process group at once.
 - Describe runs in its own process group with a `WaitDelay`, so a timeout

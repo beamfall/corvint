@@ -307,7 +307,8 @@ func validDescribedPath(value string) bool {
 // ToolchainIdentity names the toolchain the planning plugin describes
 // manifests with: the swift on PATH, its resolved file, size and
 // modification time, and the selections that switch toolchains behind a
-// shim. It is empty when no swift is on PATH. The graph cache keys on it, so
+// shim, and on macOS the compiler the /usr/bin/swift shim runs. It is
+// empty when no swift is on PATH. The graph cache keys on it, so
 // a graph described by one toolchain, which may pick another
 // Package@swift-* variant, is never reused under another (SATS-V0-766).
 func ToolchainIdentity() string {
@@ -318,9 +319,8 @@ func ToolchainIdentity() string {
 	identity := []string{"swift=" + found}
 	if resolved, err := filepath.EvalSymlinks(found); err == nil {
 		identity = append(identity, "resolved="+resolved)
-		if info, err := os.Stat(resolved); err == nil {
-			identity = append(identity, "size="+strconv.FormatInt(info.Size(), 10), "mtime="+info.ModTime().UTC().Format(time.RFC3339Nano))
-		}
+		identity = append(identity, toolchainFileIdentity(resolved)...)
+		identity = append(identity, toolchainCompilerIdentity(resolved)...)
 	}
 	// xcode-select keeps its choice in /var/select/developer_dir on macOS
 	// 14 and later and in /var/db/xcode_select_link before; describe reads
@@ -332,4 +332,14 @@ func ToolchainIdentity() string {
 	}
 	identity = append(identity, "DEVELOPER_DIR="+os.Getenv("DEVELOPER_DIR"), "TOOLCHAINS="+os.Getenv("TOOLCHAINS"))
 	return strings.Join(identity, "\n")
+}
+
+// toolchainFileIdentity names a toolchain file by its size and modification
+// time, which an in-place toolchain update changes.
+func toolchainFileIdentity(name string) []string {
+	info, err := os.Stat(name)
+	if err != nil {
+		return nil
+	}
+	return []string{"size=" + strconv.FormatInt(info.Size(), 10), "mtime=" + info.ModTime().UTC().Format(time.RFC3339Nano)}
 }

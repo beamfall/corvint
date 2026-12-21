@@ -25,3 +25,7 @@ func describeSandbox(swift string, arguments []string, _ string) (string, []stri
 	}
 	return swift, arguments, true
 }
+
+// toolchainCompilerIdentity adds nothing off macOS, where swift on PATH is
+// the compiler itself rather than a shim.
+func toolchainCompilerIdentity(string) []string { return nil }

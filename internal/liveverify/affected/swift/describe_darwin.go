@@ -134,3 +134,44 @@ func describeToolchainDirectories(swift string) []string {
 	}
 	return kept
 }
+
+// toolchainShim and toolchainXcrun are the /usr/bin shim that runs the
+// selected toolchain's swift, and the tool that finds it; tests replace both.
+var (
+	toolchainShim  = "/usr/bin/swift"
+	toolchainXcrun = "/usr/bin/xcrun"
+)
+
+// toolchainCompilerIdentity names the compiler the /usr/bin/swift shim runs:
+// the shim and the xcode-select choice stay the same when Xcode or the
+// Command Line Tools update in place, so the graph cache also keys on the
+// path, size and modification time of the swift and swift-frontend xcrun
+// finds. It returns nil for a swift that is not the shim, which ToolchainIdentity
+// already names by its own file (SATS-V0-766).
+func toolchainCompilerIdentity(resolved string) []string {
+	if resolved != toolchainShim {
+		return nil
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	command := exec.CommandContext(ctx, toolchainXcrun, "--no-cache", "--find", "swift") //nolint:gosec // G204: a fixed tool and fixed arguments, no shell.
+	command.Env = []string{"PATH=/usr/bin:/bin"}
+	for _, name := range []string{"DEVELOPER_DIR", "TOOLCHAINS", "SDKROOT"} {
+		if value, set := os.LookupEnv(name); set {
+			command.Env = append(command.Env, name+"="+value)
+		}
+	}
+	output, err := command.Output()
+	compiler := strings.TrimSpace(string(output))
+	if err != nil || !filepath.IsAbs(compiler) {
+		return []string{"compiler=unknown"}
+	}
+	identity := []string{"compiler=" + compiler}
+	for _, name := range []string{compiler, filepath.Join(filepath.Dir(compiler), "swift-frontend")} {
+		if resolved, err := filepath.EvalSymlinks(name); err == nil {
+			identity = append(identity, "compiler-file="+resolved)
+			identity = append(identity, toolchainFileIdentity(resolved)...)
+		}
+	}
+	return identity
+}

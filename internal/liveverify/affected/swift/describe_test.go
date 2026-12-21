@@ -4,6 +4,7 @@ package swift
 import (
 	"bytes"
 	"context"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -50,6 +51,32 @@ func unitsByID(t *testing.T, language Language, root string) (map[string]affecte
 // edges returns a unit's import edges, test imports included.
 func edges(unit affected.Unit) []string {
 	return append(append([]string{}, unit.Imports...), unit.TestImports...)
+}
+
+// SATS-V0-765: an outer package whose target compiles a nested package's
+// sources is an ordinary layout across packages, so both targets keep only
+// the generic overlap entry, not the package-wide one.
+func TestCrossPackageOverlapIsNotPackageWide_SATSV0765(t *testing.T) {
+	root := t.TempDir()
+	writeTree(t, root, map[string]string{
+		"Package.swift":                    "import PackageDescription\nlet package = Package(name: \"Outer\", targets: [.target(name: \"Outer\", path: \"Nested/Sources/Inner\")])\n",
+		"Nested/Package.swift":             "import PackageDescription\nlet package = Package(name: \"Nested\", targets: [.target(name: \"Inner\")])\n",
+		"Nested/Sources/Inner/Inner.swift": "public let inner = 1\n",
+	})
+	units, _ := unitsByID(t, Language{}, root)
+	seen := 0
+	for id, unit := range units {
+		if id != "swift:spm:./Outer" && id != "swift:spm:Nested/Inner" {
+			continue
+		}
+		seen++
+		if slices.Contains(unit.Frontier, FrontierPackageOverlap) {
+			t.Errorf("%s bears the package overlap entry across packages: %q", id, unit.Frontier)
+		}
+	}
+	if seen != 2 {
+		t.Fatalf("units %v, want swift:spm:./Outer and swift:spm:Nested/Inner", slices.Sorted(maps.Keys(units)))
+	}
 }
 
 // SATS-V0-765: two SwiftPM targets compiling one path bear the package
