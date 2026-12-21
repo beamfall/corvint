@@ -29,3 +29,25 @@ checks. Further probes on the same checkout:
 
 beamfall-android-ui needs its own configuration: modules that settings does not include make the
 selection Full by design. The measured gate times are recorded on V1-5791.
+
+## Measured result and review (2026-12-21)
+
+Both Android repositories now carry `make gate-affected`, which fails closed to `make gate`
+(beamfall/android#105, beamfall/android-ui#103). On one `app-tv/` change on the Mac,
+`make gate-affected` took 106 s and `make gate` took 811 s, at least 7.7x faster. The 811 s is a
+lower bound, because the gate stopped on four unrelated failures.
+
+A resource change (`src/main/res/`) first planned FULL: no language runner owns it, so it was an
+`UNOWNED_DIRTY_PATH`. A path that a selected Gradle module owns is now ignored instead
+(GMS-V0-011). `corvint affected` and the MCP tool compute the same Gradle selection, so every
+surface reports the verdict the run uses. `TestGMSV0011GradleOwnedResourceVerdictParity` fails
+without the affected-side call. After the change, resource probes narrow to `:app-mobile`
+(android) and `:ui` (android-ui).
+
+The local Greptile review went through about 30 rounds. It moved between 3/5 and 4/5 as each fix
+exposed a narrower parse edge: settings `files()`, quoted accessors, chained path calls, escaped
+and spaced literals, and computed reads into nested modules. The last finding is open as V1-5813,
+and the run stopped at 4/5. A computed module-relative read is credited to its static prefix,
+though its variable could point elsewhere. Failing closed on every `$` literal is not viable,
+because the Android builds carry many computed message strings, so the fix has to tell
+path-call arguments apart from other strings.
