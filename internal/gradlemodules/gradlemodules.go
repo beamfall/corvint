@@ -1929,7 +1929,9 @@ func unresolvedRead(build string, vouched []string) string {
 	}
 	for _, s := range sinks {
 		r := resolver{build, vouched, literals, map[string]bool{}}
-		if !r.value(s.argument, s.at) {
+		// A module directory read whole (srcDir(projectDir)) covers every
+		// module nested in it, and no literal records that read.
+		if wholeModuleDir.MatchString(strings.TrimSpace(s.argument)) || !r.value(s.argument, s.at) {
 			return strings.TrimSpace(s.argument)
 		}
 	}
@@ -2118,13 +2120,18 @@ func (r resolver) collection(name string) bool {
 // joinedOperand reports whether the name at text[from:to], with any member
 // chain after it, is an operand of a binary + (not ++ or +=).
 func joinedOperand(text string, from, to int) bool {
-	before := strings.TrimRight(text[:from], " \t\r\n")
+	// Parentheses group an operand without changing it: (left) + right.
+	before := strings.TrimRight(text[:from], " \t\r\n(")
 	if strings.HasSuffix(before, "+") && !strings.HasSuffix(before, "++") {
 		return true
 	}
-	after := strings.TrimLeft(text[to:][len(memberChain.FindString(text[to:])):], " \t\r\n")
+	after := strings.TrimLeft(text[to:][len(memberChain.FindString(text[to:])):], " \t\r\n)")
 	return strings.HasPrefix(after, "+") && !strings.HasPrefix(after, "++") && !strings.HasPrefix(after, "+=")
 }
+
+// wholeModuleDir is a module or root directory with nothing below it:
+// projectDir, layout.projectDirectory.asFile, rootProject.rootDir.
+var wholeModuleDir = regexp.MustCompile(`^(?:(?:project|rootProject|layout)\s*\??\.\s*)?(?:projectDir|projectDirectory|rootDir|rootDirectory)(?:\s*\??\.\s*(?:asFile|getAsFile\(\s*\)|get\(\s*\)))*$`)
 
 // memberChain is the members and argument-less calls after a name:
 // .path, ?.toString(), .trim().
