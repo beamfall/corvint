@@ -2,11 +2,9 @@
 package linecov
 
 import (
-	"bytes"
 	"encoding/json"
 	"fmt"
 	"go/ast"
-	"go/format"
 	"go/parser"
 	"go/token"
 	"os"
@@ -92,27 +90,34 @@ func windowOverlay(dir, work string) (string, string, error) {
 		if !used {
 			continue
 		}
+		// Splice the imports in as text right after the package name, on the
+		// package clause's own line, instead of printing a rewritten AST:
+		// go/printer attaches the comments that follow the original imports
+		// to a prepended import decl, which moved a //go:embed directive away
+		// from its var ("misplaced go:embed directive", V1-5647). Text
+		// insertion keeps every comment and directive where it was.
+		var imports strings.Builder
+		imports.WriteString("; import (")
+		for k, im := range [][2]string{{"corvintLCCov", "runtime/coverage"}, {"corvintLCIO", "io"}, {"corvintLCOS", "os"}, {"corvintLCPath", "path/filepath"}, {"corvintLCSys", "syscall"}} {
+			if k > 0 {
+				imports.WriteString("; ")
+			}
+			fmt.Fprintf(&imports, "%s %s", im[0], strconv.Quote(im[1]))
+		}
+		imports.WriteString(")")
+		inserts = append([]struct {
+			at   int
+			text string
+		}{{fs.Position(f.Name.End()).Offset, imports.String()}}, inserts...)
 		for j := len(inserts) - 1; j >= 0; j-- {
 			x := inserts[j]
 			src = append(append(append([]byte{}, src[:x.at]...), []byte(x.text)...), src[x.at:]...)
 		}
-		// Add imports with the parser so both grouped and single imports work.
-		fs = token.NewFileSet()
-		f, err = parser.ParseFile(fs, p, src, parser.ParseComments)
-		if err != nil {
-			return "", "", err
-		}
-		decl := &ast.GenDecl{Tok: token.IMPORT, Lparen: 1}
-		for _, im := range [][2]string{{"corvintLCCov", "runtime/coverage"}, {"corvintLCIO", "io"}, {"corvintLCOS", "os"}, {"corvintLCPath", "path/filepath"}, {"corvintLCSys", "syscall"}} {
-			decl.Specs = append(decl.Specs, &ast.ImportSpec{Name: ast.NewIdent(im[0]), Path: &ast.BasicLit{Kind: token.STRING, Value: strconv.Quote(im[1])}})
-		}
-		f.Decls = append([]ast.Decl{decl}, f.Decls...)
-		var b bytes.Buffer
-		if err = format.Node(&b, fs, f); err != nil {
+		if _, err = parser.ParseFile(token.NewFileSet(), p, src, parser.ParseComments); err != nil {
 			return "", "", err
 		}
 		dst := filepath.Join(work, fmt.Sprintf("window-%d.go", i))
-		if err = os.WriteFile(dst, b.Bytes(), 0600); err != nil {
+		if err = os.WriteFile(dst, src, 0600); err != nil {
 			return "", "", err
 		}
 		replace[p] = dst
