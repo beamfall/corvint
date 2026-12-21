@@ -11,6 +11,8 @@ import (
 	"syscall"
 	"testing"
 	"time"
+
+	"github.com/Beamfall/corvint/internal/execfile"
 )
 
 // SATS-V0-766: SwiftPM runs a manifest in a process group of its own, so the
@@ -86,5 +88,73 @@ let package = Package(name: "P", targets: [.target(name: "B\(background)", path:
 	if !gone(pids["E"], within) {
 		out, _ := exec.Command("/bin/ps", "-o", "pid,ppid,pgid,stat,time,command", "-p", strconv.Itoa(pids["E"])).CombinedOutput()
 		t.Errorf("a manifest child in a new session ran past the CPU limit:\n%s", out)
+	}
+}
+
+// describeSessionHelper is the variable that turns the test binary into a
+// fake swift that records its session id in the file the variable names.
+const describeSessionHelper = "CORVINT_DESCRIBE_SESSION_RECORD"
+
+// TestDescribeSessionHelper is not a test: run as describe's swift, it
+// records the session it runs in.
+func TestDescribeSessionHelper(t *testing.T) {
+	record := os.Getenv(describeSessionHelper)
+	if record == "" {
+		return
+	}
+	session, err := syscall.Getsid(0)
+	if err != nil {
+		os.Exit(2)
+	}
+	if err := os.WriteFile(record, []byte(strconv.Itoa(session)), 0o600); err != nil {
+		os.Exit(3)
+	}
+	os.Stdout.WriteString("{}\n")
+	os.Exit(0)
+}
+
+// SATS-V0-766: describe runs in a session of its own, so manifest code has
+// no controlling terminal and cannot write to the caller's, and the sandbox
+// grants no write to /dev/tty.
+func TestDescribeRunsWithoutTheCallersTerminal_SATSV0766(t *testing.T) {
+	directory, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	binary, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	previous, previousUnconfined := describeWritable, describeUnconfined
+	describeWritable, describeUnconfined = []string{directory}, true
+	t.Cleanup(func() { describeWritable, describeUnconfined = previous, previousUnconfined })
+	record := filepath.Join(directory, "session")
+	script := "#!/bin/sh\nexec env " + describeSessionHelper + "=" + strconv.Quote(record) + " " + strconv.Quote(binary) + " -test.run='^TestDescribeSessionHelper$'\n"
+	executable := filepath.Join(directory, "swift")
+	if err := execfile.WriteFile(executable, []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := (Language{swift: executable}).runDescribe(context.Background(), directory, t.TempDir()); !ok {
+		t.Fatal("describe failed")
+	}
+	body, err := os.ReadFile(record)
+	if err != nil {
+		t.Fatal(err)
+	}
+	own, err := syscall.Getsid(0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if session, err := strconv.Atoi(string(body)); err != nil || session == own {
+		t.Fatalf("describe ran in session %q, the caller's is %d", body, own)
+	}
+	_, arguments, ok := describeSandbox(executable, []string{"package", "describe"}, directory)
+	if !ok {
+		t.Skip("no sandbox on this host")
+	}
+	for _, argument := range arguments {
+		if regexp.MustCompile(`\(literal "/dev/tty"\)`).MatchString(argument) {
+			t.Fatalf("the sandbox profile grants /dev/tty: %s", argument)
+		}
 	}
 }

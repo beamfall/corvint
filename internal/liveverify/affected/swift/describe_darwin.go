@@ -51,7 +51,7 @@ func describeSandbox(swift string, arguments []string, work string) (string, []s
 	if !describeSupported() {
 		return "", nil, false
 	}
-	writable := `(subpath ` + strconv.Quote(work) + `) (literal "/dev/null") (literal "/dev/tty") (literal "/dev/dtracehelper")`
+	writable := `(subpath ` + strconv.Quote(work) + `) (literal "/dev/null") (literal "/dev/dtracehelper")`
 	readable := describeSystemReadable + ` (subpath ` + strconv.Quote(work) + `)`
 	for _, extra := range describeWritable {
 		writable += ` (subpath ` + strconv.Quote(extra) + `)`
