@@ -817,7 +817,13 @@ func readProject(fsys fs.FS, vouched map[string][]string, vouchedSettings []stri
 				// and is shared when a nested module overlaps it (GMS-V0-008).
 				if prefix, computed := computedPrefix(read, joined(build[:loc[0]], build[loc[1]:])); computed {
 					cover, ok := relativeDir(dir, prefix)
-					if !ok || !within(cover, dir) || p.ownRead(cover, module) {
+					if !ok || !within(cover, dir) {
+						continue
+					}
+					// An own covering path is still link-checked: app/data
+					// can link to ../core/data (GMS-V0-004).
+					if p.ownRead(cover, module) {
+						p.ownReads = append(p.ownReads, cover)
 						continue
 					}
 					if end := callEnd(build[loc[1]:]); end >= 0 && chainedPath.MatchString(build[loc[1]+end:]) {

@@ -702,7 +702,7 @@ func TestGMSV0008EscapedRelativeRead(t *testing.T) {
 // GMS-V0-004: a read inside the module's own directory that a link takes
 // elsewhere is not modelled.
 func TestGMSV0004OwnReadThroughLink(t *testing.T) {
-	for _, read := range []string{`rootProject.file("feature-x/fixtures")`, `file("../feature-x/fixtures")`} {
+	for _, read := range []string{`rootProject.file("feature-x/fixtures")`, `file("../feature-x/fixtures")`, `"fixtures/$variant"`} {
 		files := fixture()
 		files["feature-x/build.gradle.kts"] = &fstest.MapFile{Data: []byte("sourceSets { test { resources.srcDir(" + read + ") } }\n")}
 		files["feature-x/fixtures"] = &fstest.MapFile{Data: []byte("../core/fixtures"), Mode: fs.ModeSymlink}

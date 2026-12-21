@@ -861,21 +861,28 @@ func testFillPlan(ctx context.Context, input *sessiontest.Input, receipt affecte
 			}
 		}
 	}
-	if input.Declared.Gradle != nil {
-		// GMS-V0-011: the module selection reads the planned tree's settings
-		// and build files; it narrows only the Gradle languages' commands.
-		// os.Root keeps every read inside the checkout: a symlinked build
-		// file or module directory that leaves it is refused, not followed.
-		var selection gradlemodules.Selection
-		if checkout, err := os.OpenRoot(root); err != nil {
-			selection = gradlemodules.Selection{Full: true, Reason: "the checkout cannot be opened: " + err.Error()}
-		} else {
-			selection = gradlemodules.Select(checkout.FS(), *input.Declared.Gradle, receipt.Plan.Dirty, gradleObserved(*input, root))
-			_ = checkout.Close()
-		}
-		input.Gradle = &selection
-	}
+	testGradleSelection(input, root, receipt.Plan.Dirty)
 	return nil
+}
+
+// testGradleSelection fills input.Gradle, the module selection `corvint test`
+// runs by and `corvint affected` reports, so both describe one run
+// (GMS-V0-011). It reads the planned tree's settings and build files and
+// narrows only the Gradle languages' commands. os.Root keeps every read
+// inside the checkout: a symlinked build file or module directory that
+// leaves it is refused, not followed.
+func testGradleSelection(input *sessiontest.Input, root string, dirty []string) {
+	if input.Declared.Gradle == nil {
+		return
+	}
+	var selection gradlemodules.Selection
+	if checkout, err := os.OpenRoot(root); err != nil {
+		selection = gradlemodules.Selection{Full: true, Reason: "the checkout cannot be opened: " + err.Error()}
+	} else {
+		selection = gradlemodules.Select(checkout.FS(), *input.Declared.Gradle, dirty, gradleObserved(*input, root))
+		_ = checkout.Close()
+	}
+	input.Gradle = &selection
 }
 
 // gradleObserved lists the test files the plan selected for the Gradle

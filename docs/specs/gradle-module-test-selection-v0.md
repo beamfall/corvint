@@ -163,7 +163,8 @@ All requirements are experimental under the owner's standing lane auto-accept (2
   still reach a module's tests. A plan whose only units are these tasks is NARROWED, not NOTHING.
   A changed path no runner instance owns (`UNOWNED_DIRTY_PATH`) that the selection's `Owned`
   paths contain is ignored rather than forcing FULL, because the owning module's tasks run for it;
-  an ignored path, or a Full selection, keeps the entry's own effect.
+  an ignored path, or a Full selection, keeps the entry's own effect. `corvint affected` and the MCP
+  plan tool compute the same selection, so every surface reports the verdict the run uses.
   The selection verdict MUST report each Gradle language at the `file` tier when its tasks are
   placed, and at the `full` tier when GMS-V0-012 keeps its full command, for any one Gradle
   language a kill switch or an unusable inventory forces as well.
@@ -231,6 +232,6 @@ Beamfall Android), never to a smaller set.
 | `GMS-V0-008` | shared directories in `readProject`; `Config.Reads` | `TestGMSV0008SharedSourceDirectory`, `TestGMSV0008DeclaredReads`, `TestGMSV0008LaterSharedArguments`, `TestGMSV0008RootBuildSharedPath`, `TestGMSV0008UnparenthesizedReads`, `TestGMSV0008ReadUnderNestedModule`, `TestGMSV0008EscapedRelativeRead`, `TestGMSV0008EscapedPlainRead`, `TestGMSV0008ComputedReadUnderNestedModule` |
 | `GMS-V0-009` | `Select` unowned paths | `TestGMSV0009UnownedPathsFailClosed` |
 | `GMS-V0-010` | task assembly in `Select` | `TestGMSV0010TestlessModulesAndAlways` |
-| `GMS-V0-011` | `placeGradle` in `internal/sessiontest/plan.go`; `gradleTier` in `internal/sessiontest/effect.go`; the `declared:gradle:` case in `Invocations`; `testFillPlan` in `cmd/corvint/test.go`; `creditGradle` in `internal/sessiontest/effect.go` | `TestGMSV0011NarrowedPlanRunsModuleTasks`, `TestGMSV0011EmptySelectionAndOtherLanguages`, `TestGMSV0011GradleTasksAloneAreNarrowed`, `TestGMSV0011VerdictTiers`, `TestGMSV0011GradleOwnedUnownedPath` |
+| `GMS-V0-011` | `placeGradle` in `internal/sessiontest/plan.go`; `gradleTier` in `internal/sessiontest/effect.go`; the `declared:gradle:` case in `Invocations`; `testGradleSelection` in `cmd/corvint/test.go`, called from `testFillPlan` and `affectedDecideVerdict`; `creditGradle` in `internal/sessiontest/effect.go` | `TestGMSV0011NarrowedPlanRunsModuleTasks`, `TestGMSV0011EmptySelectionAndOtherLanguages`, `TestGMSV0011GradleTasksAloneAreNarrowed`, `TestGMSV0011VerdictTiers`, `TestGMSV0011GradleOwnedUnownedPath`, `TestGMSV0011GradleOwnedResourceVerdictParity` |
 | `GMS-V0-012` | `placeGradle` guards | `TestGMSV0012FullKeepsDeclaredSuite`, `TestGMSV0012ForcedFullCommandIsKept` |
 | `GMS-V0-013` | `observed` in `Select`; `gradleObserved` in `cmd/corvint/test.go` | `TestGMSV0013ObservedTestsKeepTheirModule` |
