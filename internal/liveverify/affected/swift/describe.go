@@ -175,22 +175,24 @@ func (language Language) runDescribe(directory, work string) ([]byte, bool) {
 	if err := command.Run(); err != nil || output.exceeded {
 		return nil, false
 	}
-	return output.Bytes(), true
+	return output.buffer.Bytes(), true
 }
 
-// limitedBuffer keeps at most limit bytes and records an overflow.
+// limitedBuffer keeps at most limit bytes and records an overflow. The
+// buffer is a named field, not embedded, so no promoted ReadFrom or
+// WriteString bypasses the cap (GPK-V0-9930).
 type limitedBuffer struct {
-	bytes.Buffer
+	buffer   bytes.Buffer
 	limit    int
 	exceeded bool
 }
 
 func (b *limitedBuffer) Write(p []byte) (int, error) {
-	if b.Len()+len(p) > b.limit {
+	if b.buffer.Len()+len(p) > b.limit {
 		b.exceeded = true
 		return 0, errors.New("describe output limit exceeded")
 	}
-	return b.Buffer.Write(p)
+	return b.buffer.Write(p)
 }
 
 // parseDescribed maps describe's JSON onto the scanner's package targets.
