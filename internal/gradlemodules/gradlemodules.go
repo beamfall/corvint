@@ -841,6 +841,14 @@ func readProject(fsys fs.FS, vouched map[string][]string, vouchedSettings []stri
 			}
 			continue
 		}
+		// shared -> core/fixtures names a module's files through a path
+		// outside every module, so the read is link-checked before a path
+		// that overlaps no module is dropped (GMS-V0-004).
+		if link, err := linkOn(fsys, clean); err != nil {
+			return project{}, fmt.Errorf("%s cannot be read: %w", clean, err)
+		} else if link != "" {
+			return project{}, fmt.Errorf("%s reads %s through the link %s, which is not modelled", rootName, clean, link)
+		}
 		for _, module := range everyModule {
 			// "libs" holding :libs:core and :libs:app is read as much as
 			// "core/fixtures" inside one module (GMS-V0-008).
@@ -2175,12 +2183,22 @@ func unresolvedRead(build string, vouched []string) string {
 var nameOnlyValue = regexp.MustCompile(`\??\.\s*(?:name|nameWithoutExtension|extension|fileName|getName\s*\(\s*\)|getFileName\s*\(\s*\)|getNameWithoutExtension\s*\(\s*\))\s*$`)
 
 // nameOnly reports whether arg, or the value a name it is declared from,
-// is a file's own name taken as a whole path.
+// is a file's own name taken as a whole path, through any member read or
+// call after it (f.name.toString(), f.name.trim()) and any one-argument
+// path wrapper around it (file(f.name)).
 func (r resolver) nameOnly(arg string) bool {
-	for range 8 {
+	for range 16 {
 		arg = ungroup(strings.TrimSpace(arg))
 		if nameOnlyValue.MatchString(arg) {
 			return true
+		}
+		if m := dirWrapper.FindStringSubmatch(arg); m != nil {
+			arg = m[1]
+			continue
+		}
+		if receiver, ok := memberReceiver(arg); ok {
+			arg = receiver
+			continue
 		}
 		if !identifier.MatchString(arg) {
 			return false

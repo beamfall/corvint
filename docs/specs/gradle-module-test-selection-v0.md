@@ -163,7 +163,8 @@ All requirements are experimental under the owner's standing lane auto-accept (2
     A project named inside a string without a template (`description = "Uses projects.core"`) is message
     text, not a project reference. An assignment's value is its whole expression, even when it starts on the next line (`srcDirs =` then
     `setOf(projectDir)`). A file's own name (`f.name`, `f.getName()`) taken as a whole path, as in
-    `srcDir(file("unused/fixtures").name)`, reads a different directory than its literal and selects Full;
+    `srcDir(file("unused/fixtures").name)`, through any conversion after it (`.toString()`) or path wrapper
+    around it (`file(f.name)`), reads a different directory than its literal and selects Full;
     it is placed only as the child of `File(base, src.name)`; a
     declared
     name joined into a path with `+`, as in `srcDir(left + right)`, fails closed unless it is
@@ -218,7 +219,7 @@ All requirements are experimental under the owner's standing lane auto-accept (2
     continues on the next line included) or as the sole argument of `relativeTo`, which reads nothing
   - a shared or own-directory read (`rootProject.file`, a `..` or plain module-relative literal, escaped or
     not, or `reads`) whose path passes through a
-    symbolic link inside the checkout
+    symbolic link inside the checkout, a root read outside every module (`rootProject.file("data")`) included
   - an included module directory reached through a symbolic link inside the checkout
   - a settings file that applies another script (`apply(from = "modules.gradle.kts")`)
   - a settings path changed by a chained call (`file("a.toml").resolveSibling("b.toml")`), and a quoted

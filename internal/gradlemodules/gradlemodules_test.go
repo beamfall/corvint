@@ -466,6 +466,19 @@ func TestGMSV0008RootBuildSharedPath(t *testing.T) {
 			t.Fatalf("%s: a project-relative root read narrowed: %+v", name, got)
 		}
 	}
+	// A root read outside every module that links into one names that
+	// module's files.
+	for name, linked := range map[string]bool{"plain": false, "linked": true} {
+		files := fixture()
+		files["build.gradle.kts"] = &fstest.MapFile{Data: []byte(`subprojects { sourceSets { test { resources.srcDir(rootProject.file("data")) } } }`)}
+		if linked {
+			files["data"] = &fstest.MapFile{Data: []byte("core/src"), Mode: fs.ModeSymlink}
+		}
+		got := Select(files, config(), []string{"core/src/main/kotlin/Core.kt"}, nil)
+		if got.Full != linked || linked && !strings.Contains(got.Reason, "through the link data") {
+			t.Fatalf("%s: a root read outside every module: %+v", name, got)
+		}
+	}
 	// A project named in message text is not a reference; one in a
 	// template is.
 	for name, text := range map[string]string{
@@ -1306,6 +1319,8 @@ func TestGMSV0004UnplacedReadFailsClosed(t *testing.T) {
 		"groovy joined string path":               {"app/build.gradle", "def p = 'fix'\np += 'tures/data'\nsourceSets.test.resources.srcDir(p)\n"},
 		"assignment value on the next line":       {"app/build.gradle.kts", "sourceSets { test { resources.srcDirs =\n        setOf(projectDir) } }\n"},
 		"name taken as a path":                    {"app/build.gradle.kts", "sourceSets { test { resources.srcDir(file(\"unused/fixtures\").name) } }\n"},
+		"converted name taken as a path":          {"app/build.gradle.kts", "sourceSets { test { resources.srcDir(file(\"unused/fixtures\").name.toString()) } }\n"},
+		"wrapped name taken as a path":            {"app/build.gradle.kts", "sourceSets { test { resources.srcDir(file(file(\"unused/fixtures\").name)) } }\n"},
 		"bound name taken as a path":              {"app/build.gradle.kts", "val n = file(\"unused/fixtures\").name\nsourceSets { test { resources.srcDir(n) } }\n"},
 		"groovy name taken as a path":             {"app/build.gradle", "sourceSets { test { resources.srcDir file('unused/fixtures').getName() } }\n"},
 		"directory set add":                       {"app/build.gradle.kts", "val fixtureHome = settingsObject.path\nkotlin.sourceSets.main { kotlin.directories.add(fixtureHome) }\n"},
