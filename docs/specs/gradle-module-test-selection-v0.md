@@ -157,7 +157,9 @@ All requirements are experimental under the owner's standing lane auto-accept (2
     but puts its paths in x, so it is followed only when x is such a collection or alias, whose own `+=` is then
     checked, or one of the Android properties that hold names, never paths: `abiFilters` and
     `resourceConfigurations`. Anything else, such as `registerDirs(dirs)`, `addDirs(alias)`, `other += dirs`
-    or `fun share() = dirs`, selects Full; a
+    or `fun share() = dirs`, selects Full. Every call on such a collection, or on a source directory set
+    (`kotlin.directories.add(p)`, `java.directories.addAll(ps)`), other than a read-only member checks its
+    arguments as reads, so `dirs.fill(p)` with an unresolved `p` selects Full even when dirs is never read; a
     declared
     name joined into a path with `+`, as in `srcDir(left + right)`, fails closed unless it is
     declared as a collection, such as `listOf(...)`, in parentheses too; a read of a

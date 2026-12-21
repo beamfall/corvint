@@ -1256,6 +1256,9 @@ func TestGMSV0004UnplacedReadFailsClosed(t *testing.T) {
 		"groovy helper child leaves its base":     {"app/build.gradle", "def load(base, child) { new File(base, child).text }\ndef t = load(file('data'), '../fixtures/x.json')\n"},
 		"joined string path":                      {"app/build.gradle.kts", "var p = \"fix\"\np += \"tures/data\"\nandroid.sourceSets[\"test\"].resources.srcDir(p)\n"},
 		"groovy joined string path":               {"app/build.gradle", "def p = 'fix'\np += 'tures/data'\nsourceSets.test.resources.srcDir(p)\n"},
+		"directory set add":                       {"app/build.gradle.kts", "val fixtureHome = settingsObject.path\nkotlin.sourceSets.main { kotlin.directories.add(fixtureHome) }\n"},
+		"directory set addAll":                    {"app/build.gradle.kts", "kotlin.sourceSets.main { java.directories.addAll(listOf(settingsObject.path)) }\n"},
+		"unlisted collection call":                {"app/build.gradle.kts", "val dirs = mutableListOf(\"a\")\ndirs.fill(settingsObject.path)\n"},
 		"collection returned":                     {"app/build.gradle.kts", "val dirs = mutableListOf(\"fixtures\")\nfun share() = dirs\nandroid.sourceSets[\"test\"].resources.srcDirs(dirs)\n"},
 		"collection alias in a block":             {"app/build.gradle.kts", "val dirs = mutableListOf(\"fixtures\")\nrun { val alias = dirs; alias.add(providers.gradleProperty(\"fixturesDir\").get()) }\nandroid.sourceSets[\"test\"].resources.srcDirs(dirs)\n"},
 		"collection add module directory":         {"app/build.gradle.kts", "val dirs = mutableListOf<Any>(\"fixtures\")\ndirs.add(projectDir)\nandroid.sourceSets[\"test\"].resources.srcDirs(dirs)\n"},
@@ -1280,7 +1283,9 @@ func TestGMSV0004UnplacedReadFailsClosed(t *testing.T) {
 		"vouched":     "val t = File(fixtureHome).readText()\n",
 		"followed collection uses": "val dirs = mutableListOf(\"fixtures\")\nval n = dirs.size\nfor (d in dirs) println(d)\n" +
 			"dirs.forEach { println(it) }\nandroid.sourceSets[\"test\"].resources.srcDirs(dirs)\nandroid.sourceSets[\"test\"].java.srcDirs = dirs\n" +
-			"android.defaultConfig.ndk { abiFilters += dirs }\nval more = mutableListOf(\"b\")\nmore += dirs\nandroid.sourceSets[\"test\"].assets.srcDirs(more)\n",
+			"android.defaultConfig.ndk { abiFilters += dirs }\nval more = mutableListOf(\"b\")\nmore += dirs\nandroid.sourceSets[\"test\"].assets.srcDirs(more)\n" +
+			"kotlin.sourceSets.main { kotlin.directories.add(\"src/extra\") }\nval hasExtra = dirs.contains(\"extra\")\nmore.add(\"c\")\n" +
+			"val text = listOf(\"a\").joinToString(\"\")\nval bytes = text.toByteArray(Charsets.UTF_8)\n",
 		"helper calls": "fun load(f: File, n: String = \"a\"): String { return f.resolve(n).readText() }\n" +
 			"fun fixture(dir: File): File = dir.apply { mkdirs() }\nval a = load(fixture(file(\"x\")))\nval b = load(n = \"b\", f = file(\"y\"))\n",
 		"declared built-in": "val path = \"fixtures/a.json\"\nval t = file(path).readText()\nval u = file(\"b\").path\n",

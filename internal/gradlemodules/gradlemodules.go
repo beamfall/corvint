@@ -2077,6 +2077,25 @@ func unresolvedRead(build string, vouched []string) string {
 			sinks = append(sinks, sink{m[0] - len(receiver), receiver, ""})
 		}
 	}
+	// A call on a source directory set (kotlin.directories.add(p),
+	// java.directories.addAll(ps)) or on a collection the build declares
+	// (dirs.add(p), dirs.fill(p)) can put its arguments where a read takes
+	// them, so each argument is checked as a read unless the call only
+	// reads the collection (dirs.contains(p)).
+	collections := resolver{build, vouched, literals, map[string]bool{}, map[string]bool{}}
+	for _, m := range collectionCallSink.FindAllStringSubmatchIndex(build, -1) {
+		if inLiteral(m[0]) || readMember.MatchString(build[m[3]:]) {
+			continue
+		}
+		if receiver := build[m[2]:m[3]]; receiver != "directories" && !collections.isCollection(receiver) {
+			continue
+		}
+		end := closerOf(build[m[1]:])
+		if end < 0 {
+			return build[m[0]:m[1]]
+		}
+		sinks = append(sinks, sink{m[1], build[m[1] : m[1]+end], ""})
+	}
 	for _, s := range sinks {
 		r := resolver{build, vouched, literals, map[string]bool{}, map[string]bool{}}
 		// A module directory read whole (srcDir(projectDir)) covers every
@@ -2098,6 +2117,10 @@ func unresolvedRead(build string, vouched []string) string {
 	}
 	return ""
 }
+
+// collectionCallSink is a call on a named receiver: dirs.add( or
+// kotlin.directories.addAll(.
+var collectionCallSink = regexp.MustCompile(`\b([A-Za-z_]\w*)\s*\??\.\s*[A-Za-z_]\w*\s*(?:<[\w\s.,<>?*]*>\s*)?\(`)
 
 // boundName returns the name an argument reads through the conversions,
 // wrappers and member reads wholeDir looks through: d for d.path, file(d),
@@ -3069,7 +3092,7 @@ var nonPathProperties = map[string]bool{"abiFilters": true, "resourceConfigurati
 var (
 	// readMember reads a collection without sharing it: dirs.size,
 	// dirs.forEach { }, dirs.toList().
-	readMember = regexp.MustCompile(`^\s*\??\.\s*(?:size|isEmpty|isNotEmpty|forEach|forEachIndexed|each|eachWithIndex|map|mapNotNull|flatMap|filter|filterNot|collect|find|findAll|any|all|none|contains|containsAll|first|last|firstOrNull|lastOrNull|single|joinToString|join|toList|toSet|toTypedArray|toMutableList|toMutableSet|sorted|sortedBy|count|getAt|getFiles|files|asPath|asFileTree|indices|iterator|withIndex|elementAt|indexOf|length)\b`)
+	readMember = regexp.MustCompile(`^\s*\??\.\s*(?:size|isEmpty|isNotEmpty|forEach|forEachIndexed|each|eachWithIndex|map|mapNotNull|flatMap|filter|filterNot|collect|find|findAll|any|all|none|contains|containsAll|first|last|firstOrNull|lastOrNull|single|joinToString|join|toList|toSet|toTypedArray|toMutableList|toMutableSet|sorted|sortedBy|count|getAt|getFiles|files|asPath|asFileTree|indices|iterator|withIndex|elementAt|indexOf|length|toByteArray|toString|hashCode|equals)\b`)
 	// loopIn ends a for loop header before its collection: for (p in.
 	loopIn = regexp.MustCompile(`\bin$`)
 	// assignedPathCall ends srcDirs = or srcDirs += before a value.
