@@ -117,7 +117,9 @@ All requirements are experimental under the owner's standing lane auto-accept (2
     (`def fixturePath() { ... }`), is followed like one bound with `=`
   - a later argument of `File`, `Paths.get` or `Path.of` whose value a path call reads, directly or through
     a name (`srcDir(File(base, "../shared"))`): it names a path under a parent this reader does not
-    place, in a module or the root build; a child a task only writes (`File(dir, "x").mkdirs()`) is not read
+    place, in a module or the root build; a child a task only writes (`File(dir, "x").mkdirs()`) is not read.
+    A later literal argument with a `..` segment or an absolute path fails closed however the build uses it
+    (`File(base, "../other.json").readText()`), since the parent's own read does not cover it
   - an absolute path a path call takes (`srcDir("/work/repo/core/fixtures")`), in a module or the root build,
     or that settings reads (`from(files("/work/repo/core/catalog.toml"))`); a settings read of `.` also
     fails closed, while one outside the checkout (`../shared`) cannot change with it and is dropped
@@ -163,7 +165,8 @@ All requirements are experimental under the owner's standing lane auto-accept (2
     to more text (`"../core" + "-fixtures"`, `base + "../core"`, `"../core".plus(x)`), or escaping
   - a settings or build file reached through a link outside the checkout
   - an unterminated string or block comment in a settings or build file; a comment marker inside a
-    string, such as a URL's `//`, is text and MUST NOT hide the code after it
+    string, such as a URL's `//`, is text and MUST NOT hide the code after it, and an escaped quote
+    (`'it\'s'`) does not end the string
   - a change under a path that settings names (`includeBuild`, `uri`, `file`, every argument of `files`)
   - a configured `modules`, `reads` or `computedReads` module that settings does not include
 - `GMS-V0-005`: A change to any of the following MUST select Full:

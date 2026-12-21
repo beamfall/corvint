@@ -345,6 +345,13 @@ func TestGMSV0004CommentsInStrings(t *testing.T) {
 	if got.Full || !slices.Contains(got.Tasks, ":feature-x:testDebugUnitTest") {
 		t.Fatalf("a URL in a string erased a dependency: %+v", got)
 	}
+	// An escaped quote does not end a string, so the call after it counts.
+	files = fixture()
+	delete(files, "feature-x/build.gradle.kts")
+	files["feature-x/build.gradle"] = file("def label = 'it\\'s'\ndependencies { implementation project ':core' }\n")
+	if got := Select(files, config(), changed, nil); got.Full || !slices.Contains(got.Tasks, ":feature-x:testDebugUnitTest") {
+		t.Fatalf("an escaped quote erased a dependency: %+v", got)
+	}
 	for name, text := range map[string]string{
 		"unterminated block":  "dependencies { }\n/* project(\":core\")\n",
 		"unterminated string": "val x = \"open\ndependencies { }\n",
@@ -982,6 +989,10 @@ func TestGMSV0004UnmodelledPathArgumentsFailClosed(t *testing.T) {
 		"child of name":   {"app/build.gradle.kts", "val base = file(\"fixtures\")\nsourceSets { test { resources.srcDir(File(base, \"../shared\")) } }\n"},
 		"saved child":     {"app/build.gradle.kts", "val base = file(\"fixtures\")\nval shared = File(base, \"../shared\")\nsourceSets { test { resources.srcDir(shared) } }\n"},
 		"root saved up":   {"build.gradle.kts", "val fixtures = rootProject.file(\"core/fixtures\")\nsubprojects { sourceSets { test { resources.srcDirs = listOf(fixtures.parentFile) } } }\n"},
+		"read child up":   {"app/build.gradle.kts", "val base = rootProject.file(\"core/fixtures\")\nval text = File(base, \"../other.json\").readText()\n"},
+		"direct child up": {"app/build.gradle.kts", "tasks.register(\"x\") { doLast { println(File(projectDir, \"../core/x.json\").readText()) } }\n"},
+		"helper child up": {"app/build.gradle.kts", "fun load(f: File) = f.readText()\nval text = load(File(projectDir, \"../core/x.json\"))\n"},
+		"absolute child":  {"app/build.gradle.kts", "val text = File(projectDir, \"/work/repo/core/x.json\").readText()\n"},
 		"root child":      {"build.gradle.kts", "subprojects { sourceSets { test { resources.srcDir(File(rootDir, \"core/fixtures\")) } } }\n"},
 		"saved inner up":  {"app/build.gradle.kts", "val f = file(\"fixtures\")\nsourceSets { test { resources.srcDir(f.resolve(\"sub/../../other\")) } }\n"},
 		"saved absolute":  {"app/build.gradle.kts", "val f = file(\"fixtures\")\nsourceSets { test { resources.srcDir(f.resolve(\"/work/repo/core\")) } }\n"},

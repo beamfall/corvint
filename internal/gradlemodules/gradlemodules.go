@@ -375,11 +375,13 @@ var (
 	// Groovy calls a method without parentheses: project ':core' and
 	// rootProject.file 'core/fixtures'. The argument runs to the end of the
 	// call; one that is not a literal is refused (GMS-V0-004).
-	bareProject   = regexp.MustCompile(`\bproject\s+(["'A-Za-z_][^\n;,)}]*)`)
-	barePathCall  = regexp.MustCompile(`\b(?:file|files|fileTree|srcDir|srcDirs|setSrcDirs|dir)\s+(["'$A-Za-z_][^\n;,)}]*)`)
-	bareRootFile  = regexp.MustCompile(`\b(?:rootProject\.file|(?:rootDir|rootProject\.(?:projectDir|rootDir))\.resolve|rootProject\.layout\.projectDirectory\.(?:dir|file))\s+(["'A-Za-z_][^\n;,)}]*)`)
-	rootLiteral   = regexp.MustCompile(`^\s*["']([^"'$]+)["']\s*$`)
-	stringLiteral = regexp.MustCompile(`"([^"]*)"|'([^']*)'`)
+	bareProject  = regexp.MustCompile(`\bproject\s+(["'A-Za-z_][^\n;,)}]*)`)
+	barePathCall = regexp.MustCompile(`\b(?:file|files|fileTree|srcDir|srcDirs|setSrcDirs|dir)\s+(["'$A-Za-z_][^\n;,)}]*)`)
+	bareRootFile = regexp.MustCompile(`\b(?:rootProject\.file|(?:rootDir|rootProject\.(?:projectDir|rootDir))\.resolve|rootProject\.layout\.projectDirectory\.(?:dir|file))\s+(["'A-Za-z_][^\n;,)}]*)`)
+	rootLiteral  = regexp.MustCompile(`^\s*["']([^"'$]+)["']\s*$`)
+	// An escaped quote, as in 'it\'s', does not end the string: reading it
+	// as the end would hide the code after the real end (GMS-V0-004).
+	stringLiteral = regexp.MustCompile(`"((?:[^"\\]|\\.)*)"|'((?:[^'\\]|\\.)*)'`)
 	parentSegment = regexp.MustCompile(`(?:^|/)\.\.(?:/|$)`)
 	pathCall      = regexp.MustCompile(`\b(?:file|files|fileTree|srcDir|srcDirs|setSrcDirs|dir|rootDir\.resolve)\s*\(`)
 	settingsCall  = regexp.MustCompile(`\b(?:uri|file|files|includeBuild)\s*\(`)
@@ -1118,7 +1120,9 @@ func pathArgument(build string, start int) bool {
 // a File, Paths.get or Path.of call whose value a path call reads, as in
 // srcDir(File(base, "../shared")): it names a path under the first argument,
 // which this reader does not place. A child a task only writes, as in
-// File(fixtures, "x").mkdirs(), is not read.
+// File(fixtures, "x").mkdirs(), is not read. A child that leaves its parent,
+// as File(base, "../other.json").readText() does, is not placed however the
+// build uses it: the parent's own read does not cover it.
 func childArgument(build string, start int) bool {
 	literals := stringLiteral.FindAllStringIndex(build, -1)
 	call := constructorAt(build, start, literals)
@@ -1128,6 +1132,12 @@ func childArgument(build string, start int) bool {
 	opener := strings.IndexByte(build[call:], '(') + call
 	if strings.TrimSpace(build[opener+1:start]) == "" {
 		return false
+	}
+	if i := slices.IndexFunc(literals, func(l []int) bool { return l[0] == start }); i >= 0 {
+		child := build[start+1 : literals[i][1]-1]
+		if path.IsAbs(child) || strings.HasPrefix(child, `\`) || slices.Contains(strings.Split(child, "/"), "..") {
+			return true
+		}
 	}
 	return constructedPathRead(build, call, literals, 0)
 }
