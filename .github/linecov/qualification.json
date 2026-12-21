@@ -1,10 +1,10 @@
 {
   "profile": "linecov-qualified/1",
   "family": "go",
-  "runner": "go1.27.4 linux amd64 arch=\"GOAMD64=v1 GOFIPS140=off\" cgo=1 goflags=\"-race\" goexperiment=\"\" runtime=\"\" exec=\"sha256:a0618e567510021f551e2df34ef7dc972416b0f41dda0ae8a514c5741a96b149\" test=\"-test.paniconexit0 -test.v=test2json -test.timeout=50m0s\" atomic",
-  "indexCommit": "32f87811232e1814ea3cd0085b12dba7a73dde11",
+  "runner": "go1.27.5 linux amd64 arch=\"GOAMD64=v1 GOFIPS140=off\" cgo=1 goflags=\"-race\" goexperiment=\"\" runtime=\"\" exec=\"sha256:70db598ccdefb3b9b51cb395f19924fd78e62269d54d3909be1e2517d9f6fe1c\" test=\"-test.paniconexit0 -test.v=test2json -test.timeout=50m0s\" atomic",
+  "indexCommit": "639c4ba055b56b3df1edd458a45972de7d2ba9cc",
   "report": {
-    "digest": "sha256:9022001eee08e04dab776efd8082964c696f00625219644bd1a4881da1420f11",
+    "digest": "sha256:285db27809799060d6f8226b662e8c56afae740ded055a0aa4ea571319418071",
     "seed": 20261116,
     "sites": 21,
     "mutants": 20,
