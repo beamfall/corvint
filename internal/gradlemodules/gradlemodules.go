@@ -2128,10 +2128,11 @@ func (r resolver) value(value string, start int) bool {
 // directly, or a name any assignment or binding (val d = projectDir,
 // d = rootDir, f = projectDir as an argument) gives such a value.
 func (r resolver) wholeDir(value string, depth int) bool {
-	// projectDir.path and file(projectDir) name the same directory.
-	value = strings.TrimSpace(dirConversion.ReplaceAllString(value, ""))
+	// projectDir.path, (projectDir) and file(projectDir) name the same
+	// directory.
+	value = ungroup(dirConversion.ReplaceAllString(ungroup(value), ""))
 	if m := dirWrapper.FindStringSubmatch(value); m != nil {
-		value = strings.TrimSpace(m[1])
+		value = ungroup(m[1])
 	}
 	if wholeModuleDir.MatchString(value) || wholeDirLiteral.MatchString(value) {
 		return true
@@ -2188,6 +2189,7 @@ var javaFileAPI = regexp.MustCompile(`^(?:java\s*\.\s*(?:io|nio\s*\.\s*file|util
 // that does not start from a directory template ("$projectDir/x"), or a
 // name every assignment gives such a value.
 func (r resolver) relativeBase(value string, depth int) bool {
+	value = ungroup(value)
 	if l := stringLiteral.FindStringIndex(value); l != nil && l[0] == 0 && l[1] == len(value) {
 		return !strings.HasPrefix(value[1:], "$")
 	}
@@ -2203,6 +2205,16 @@ func (r resolver) relativeBase(value string, depth int) bool {
 		}
 	}
 	return false
+}
+
+// ungroup trims value and drops parentheses that enclose all of it:
+// ((projectDir)) is projectDir.
+func ungroup(value string) string {
+	value = strings.TrimSpace(value)
+	for len(value) > 1 && value[0] == '(' && closerOf(value[1:]) == len(value)-2 {
+		value = strings.TrimSpace(value[1 : len(value)-1])
+	}
+	return value
 }
 
 // identifier is one bare name.
