@@ -150,7 +150,7 @@ All requirements are experimental under the owner's standing lane auto-accept (2
     fails closed, and so does a collection declared by a collection call or Groovy list handed to a function the build declares (`addDirs(dirs)`,
     `addDirs dirs`, `dirs.addDir()`), which can change it unseen. A helper argument with a `..` segment, as in
     `load(file("data"), "../fixtures/x.json")`, fails closed, since the helper may resolve it against a base
-    it leaves. Every other use of such a collection, or of
+    it leaves; so does one whose `..` comes from a helper it calls or a name it reads (`load(d, child())`). Every other use of such a collection, or of
     an alias of one, fails closed too: the reader follows only the forms above, a read-only member
     (`dirs.size`, `dirs.forEach { }`, `dirs.map { }`), a `for (d in dirs)` loop, and an argument or assigned
     value of a path call (`srcDirs(dirs)`, `srcDirs = dirs`, Groovy `srcDirs dirs`). `x += dirs` only reads dirs

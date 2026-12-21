@@ -1313,6 +1313,8 @@ func TestGMSV0004UnplacedReadFailsClosed(t *testing.T) {
 		"collection passed to an unknown call":    {"app/build.gradle.kts", "val dirs = mutableListOf(\"fixtures\")\nregisterDirs(dirs)\nandroid.sourceSets[\"test\"].resources.srcDirs(dirs)\n"},
 		"collection copied into another":          {"app/build.gradle.kts", "val dirs = listOf(\"fixtures\")\nother += dirs\nandroid.sourceSets[\"test\"].resources.srcDirs(dirs)\n"},
 		"copied collection read":                  {"app/build.gradle.kts", "val dirs = listOf(\"fixtures\")\nval other = extra[\"dirs\"] as MutableList<String>\nother += dirs\nandroid.sourceSets[\"test\"].resources.srcDirs(other)\n"},
+		"helper-returned child leaves its base":   {"app/build.gradle.kts", "fun fixtureChild() = \"../fixtures/data.json\"\nfun load(base: File, child: String) = base.resolve(child).readText()\nval t = load(file(\"data\"), fixtureChild())\n"},
+		"bound child leaves its base":             {"app/build.gradle.kts", "val up = \"../fixtures/data.json\"\nfun load(base: File, child: String) = base.resolve(child).readText()\nval t = load(file(\"data\"), up)\n"},
 		"helper child leaves its base":            {"app/build.gradle.kts", "fun load(base: File, child: String) = base.resolve(child).readText()\nval t = load(file(\"data\"), \"../fixtures/x.json\")\n"},
 		"groovy helper child leaves its base":     {"app/build.gradle", "def load(base, child) { new File(base, child).text }\ndef t = load(file('data'), '../fixtures/x.json')\n"},
 		"joined string path":                      {"app/build.gradle.kts", "var p = \"fix\"\np += \"tures/data\"\nandroid.sourceSets[\"test\"].resources.srcDir(p)\n"},

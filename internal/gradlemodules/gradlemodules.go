@@ -3576,8 +3576,9 @@ func (r resolver) parameter(name string, at int) (ok, bound bool) {
 		}
 		// load(file("data"), "../x.json") resolves the child against a base
 		// the reader does not join it to: a parent step could leave the
-		// recorded base, so it fails closed.
-		if parentStep.MatchString(build[argument[0]:argument[1]]) {
+		// recorded base, so it fails closed, also where a helper the
+		// argument calls or a name it reads holds it: load(d, child()).
+		if r.reachesParentStep(build[argument[0]:argument[1]], map[string]bool{}) {
 			return false, true
 		}
 	}
@@ -3586,6 +3587,36 @@ func (r resolver) parameter(name string, at int) (ok, bound bool) {
 
 // parentStep is a .. path segment in an argument.
 var parentStep = regexp.MustCompile(`(?:^|["'/\\])\.\.(?:["'/\\]|$)`)
+
+// reachesParentStep reports whether value holds a .. segment, directly or
+// in the body of a helper it calls or the value of a name it reads; each
+// name is followed once.
+func (r resolver) reachesParentStep(value string, seen map[string]bool) bool {
+	if parentStep.MatchString(value) {
+		return true
+	}
+	// A name in a plain string is text; one in a template is read.
+	for _, name := range identifierUse.FindAllString(codeOnly(value), -1) {
+		if seen[name] {
+			continue
+		}
+		seen[name] = true
+		for _, h := range r.helpers() {
+			if h.name == name && r.reachesParentStep(r.build[h.body[0]:h.body[1]], seen) {
+				return true
+			}
+		}
+		for _, m := range regexp.MustCompile(`\b(?:val|var|def)\s+`+regexp.QuoteMeta(name)+`\b[^=\n]*=`).FindAllStringIndex(r.build, -1) {
+			if r.reachesParentStep(r.build[m[1]:expressionEnd(r.build, m[1])], seen) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// identifierUse is a name a value reads or calls.
+var identifierUse = regexp.MustCompile(`[A-Za-z_]\w*`)
 
 // result resolves name when it is called as a helper with an expression
 // body: bound reports whether it is one, and ok whether that body is a
