@@ -79,6 +79,9 @@ All requirements are experimental under the owner's standing lane auto-accept (2
     `File(settingsDir, "x")` or `File(rootProject.projectDir, "x")` with one literal child, which is a
     settings read, a sole `file("x")` argument, or an exact argument `computedSettings` vouches for:
     a relative path resolves against the JVM's working directory, which Gradle does not fix
+  - a directory walk or listing in the settings file (`walk`, `walkTopDown`, `listFiles`, `list`,
+    `listDirectoryEntries`, Groovy's `eachFile` and `eachDir` forms, `traverse`, `fileTree`), which
+    finds the files it reads at run time
   - a settings `resolve` call (`rootDir.resolve(name)`), held to the same rule as `file`: one literal
     or an argument `computedSettings` vouches for
   - a settings path saved in a name (`val f = file("x")`), or a name that copies it, that a later

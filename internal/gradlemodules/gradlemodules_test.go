@@ -894,6 +894,25 @@ func TestGMSV0004QuotedAccessorAndSettingsChain(t *testing.T) {
 	if got := Select(files, config(), []string{"core/src/main/A.kt"}, nil); got.Full {
 		t.Fatalf("a literal settings resolve of another file made a core change Full: %+v", got)
 	}
+	// A directory walk or listing finds the files it reads at run time.
+	for name, lines := range map[string]string{
+		"walk":        "val v = rootDir.walkTopDown().first { it.name == \"versions.properties\" }.readText()\n",
+		"listing":     "val v = settingsDir.resolve(\"core\").listFiles()!!.first().readText()\n",
+		"lambda walk": "val v = rootDir.walk { maxDepth(3) }\n",
+		"groovy walk": "rootDir.eachFileRecurse { f -> if (f.name == 'versions.properties') println(f.text) }\n",
+		"file tree":   "val v = fileTree(rootDir).files\n",
+	} {
+		files = fixture()
+		files["settings.gradle.kts"].Data = append(append([]byte(nil), files["settings.gradle.kts"].Data...), lines...)
+		if got := Select(files, config(), []string{"core/versions.properties"}, nil); !got.Full || !strings.Contains(got.Reason, "walks or lists") {
+			t.Errorf("%s: a settings directory walk was modelled: %+v", name, got)
+		}
+	}
+	files = fixture()
+	files["settings.gradle.kts"].Data = append(append([]byte(nil), files["settings.gradle.kts"].Data...), "val m = \"no rootDir.walk() here\"\n"...)
+	if got := Select(files, config(), []string{"core/src/main/A.kt"}, nil); got.Full {
+		t.Fatalf("a walk named in a string made a core change Full: %+v", got)
+	}
 	// A saved path read as it is stays a recorded settings read.
 	files = fixture()
 	files["settings.gradle.kts"].Data = append(append([]byte(nil), files["settings.gradle.kts"].Data...), "val f = file(\"gradle/versions.properties\")\nval props = f.readText()\n"...)

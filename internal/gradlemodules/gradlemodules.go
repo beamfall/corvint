@@ -385,6 +385,7 @@ var (
 	stringLiteral = regexp.MustCompile(`"((?:[^"\\]|\\.)*)"|'((?:[^'\\]|\\.)*)'`)
 	parentSegment = regexp.MustCompile(`(?:^|/)\.\.(?:/|$)`)
 	pathCall      = regexp.MustCompile(`\b(?:file|files|fileTree|srcDir|srcDirs|setSrcDirs|dir|rootDir\.resolve)\s*\(`)
+	settingsWalk  = regexp.MustCompile(`\.\s*(?:walk\w*|listFiles|list|listDirectoryEntries|useDirectoryEntries|forEachDirectoryEntry|eachFile\w*|eachDir\w*|traverse)\s*[({]|\bfileTree\s*[({]`)
 	settingsCall  = regexp.MustCompile(`\b(?:uri|file|files|includeBuild|resolve)\s*\(`)
 	bareSettings  = regexp.MustCompile(`\b(?:uri|file|files|includeBuild|resolve)\s+(["'$A-Za-z_][^\n;,)}]*)`)
 	solePathCall  = regexp.MustCompile(`^(?:[A-Za-z_][\w.]*\.)?(?:file|files|srcDir|srcDirs|dir|resolve)\s*\(\s*(?:"[^"$]*"|'[^'$]*')\s*\)$`)
@@ -637,6 +638,14 @@ func readProject(fsys fs.FS, vouched map[string][]string, vouchedSettings []stri
 	// directory, File(rootDir, "x"), is placed; any other is refused
 	// (GMS-V0-004).
 	literals := stringLiteral.FindAllStringIndex(text, -1)
+	// A directory walk or listing (rootDir.walkTopDown(), dir.listFiles())
+	// finds the files it reads at run time, so no literal places them
+	// (GMS-V0-004).
+	for _, walk := range settingsWalk.FindAllStringIndex(text, -1) {
+		if !slices.ContainsFunc(literals, func(l []int) bool { return l[0] <= walk[0] && walk[0] < l[1] }) {
+			return project{}, fmt.Errorf("settings walks or lists a directory (%s), which finds the files it reads at run time and is not modelled", strings.TrimSpace(strings.TrimLeft(text[walk[0]:walk[1]-1], ".")))
+		}
+	}
 	for _, call := range settingsJavaRead.FindAllStringIndex(text, -1) {
 		if slices.ContainsFunc(literals, func(l []int) bool { return l[0] <= call[0] && call[0] < l[1] }) {
 			continue
