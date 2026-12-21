@@ -106,9 +106,11 @@ All requirements are experimental under the owner's standing lane auto-accept (2
     (`"$fixtures/data"` with `fixtures` set to `../core/fixtures`). A computed string that no path
     call takes, such as an exception or log message, is not a read
   - a path a path call takes from a property or environment lookup (`gradleProperty`, `findProperty`,
-    `getProperty`, `property`, `environmentVariable`, `getenv`, `systemProperty`, `extra[...]`),
+    `getProperty`, `property`, `environmentVariable`, `getenv`, `systemProperty`, `extra[...]`, a
+    `by project` or `by extra` delegate),
     directly or through a declared name, unless `computedReads` names that module and the lookup's
-    exact key argument, as in `"fixturesDir"` or `key`; a root build's lookup always fails closed
+    exact key argument, as in `"fixturesDir"` or `key` (a delegate's own name); a root build's
+    lookup always fails closed. A name bound with `by` is followed like one bound with `=`
   - a path a name holds that the build then moves upward or sideways (`val f = file("fixtures")` then
     `f.parentFile`, `f.resolveSibling("x")` or `f.resolve("../core")`); `f.resolve("images")` stays inside it
   - an escaping `rootProject.file` path

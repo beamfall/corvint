@@ -1125,8 +1125,9 @@ func lookupKey(build string, start int) bool {
 	return m != nil && lookupCalls[m[1]]
 }
 
-// lookupCall finds a lookup call's name and its opening ( or [.
-var lookupCall = regexp.MustCompile(`\b(gradleProperty|findProperty|getProperty|property|environmentVariable|getenv|systemProperty)\s*\(|\b(extra|ext|properties)\s*\[`)
+// lookupCall finds a lookup call's name and its opening ( or [, or a
+// delegated lookup such as by project or by extra.
+var lookupCall = regexp.MustCompile(`\b(gradleProperty|findProperty|getProperty|property|environmentVariable|getenv|systemProperty)\s*\(|\b(extra|ext|properties)\s*\[|\bby\s+(?:(?:rootProject|project|settings)\s*\.\s*)?(?:project|extra|ext|properties|settings|rootProject)\b`)
 
 // pathLookups returns the trimmed key argument of every lookup call whose
 // value a path call takes, directly or through a declared name, as in
@@ -1139,6 +1140,12 @@ func pathLookups(build string) []string {
 			continue
 		}
 		if !pathArgument(build, m[0]) && !flowsToPathCall(build, m[0]) {
+			continue
+		}
+		// val fixturesDir: String by project reads the property its name
+		// names: the name is the key.
+		if strings.HasPrefix(build[m[0]:m[1]], "by") {
+			keys = append(keys, declared(build, m[0]))
 			continue
 		}
 		key := build[m[1]:]
@@ -1176,7 +1183,7 @@ func closerOf(text string) int {
 
 // declaration binds a name at the start of a statement: val x =, def x =,
 // var x: File =, ext.x = or x =, also after a lambda's parameters.
-var declaration = regexp.MustCompile(`^\s*(?:[\w, ]+->\s*)?(?:(?:private|internal|public|const|lateinit)\s+)*(?:(?:val|var|def|String|File|Object)\s+)?(?:\w+\.)*([A-Za-z_]\w*)\s*(?::\s*[\w.<>?]+\s*)?[+-]?=(?:[^=]|$)`)
+var declaration = regexp.MustCompile(`^\s*(?:[\w, ]+->\s*)?(?:(?:private|internal|public|const|lateinit)\s+)*(?:(?:val|var|def|String|File|Object)\s+)?(?:\w+\.)*([A-Za-z_]\w*)\s*(?::\s*[\w.<>?]+\s*)?(?:[+-]?=(?:[^=]|$)|\bby\b)`)
 
 // declared returns the name a declaration at the start of offset's
 // statement binds, or "". A statement starts after ;, { or }, or after a

@@ -861,6 +861,8 @@ func TestGMSV0004ComputedModuleReadFailsClosed(t *testing.T) {
 		"gradle property": "val fixturePath = providers.gradleProperty(\"fixturesDir\").get()\nsourceSets { test { resources.srcDir(fixturePath) } }\n",
 		"env in call":     "sourceSets { test { resources.srcDir(System.getenv(\"FIXTURES\")) } }\n",
 		"named key":       "val key = \"fixturesDir\"\nval fixtures = providers.gradleProperty(key).get()\nsourceSets { test { resources.srcDir(fixtures) } }\n",
+		"delegated":       "val fixturePath by providers.gradleProperty(\"fixturesDir\")\nsourceSets { test { resources.srcDir(fixturePath) } }\n",
+		"by project":      "val fixturesDir: String by project\nsourceSets { test { resources.srcDir(fixturesDir) } }\n",
 		"extra":           "sourceSets { test { resources.srcDir(extra[\"fixturesDir\"]) } }\n",
 		"multiline value": "val fixturePath =\n    \"$fixtures/data\"\nsourceSets { test { resources.srcDir(fixturePath) } }\n",
 		"joined lines":    "val fixturePath = base +\n    \"/$fixtures/data\"\nsourceSets { test { resources.srcDir(fixturePath) } }\n",
