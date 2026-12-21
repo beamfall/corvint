@@ -111,3 +111,10 @@ because only a literal argument was looked for, and a log message holding `url =
 because the text of strings was searched. Probing found the same miss for `url` and `maven`. A parser or
 repository now takes only a plain file, stream or web address, outside strings and in template code alike;
 anything else is vouched for as a whole use (`parse(report)`).
+
+A second run on `dce0504de` scored 4/5: `subprojects { ... dependsOn("fixtures:gen") }` makes `:app` depend on
+`:app:fixtures`, but the path was read from the root, where no such module exists, and a task call was accepted
+without one. A relative task path in a block that configures other projects now selects Full, as does any task
+call whose path names no included module. Refusing every task dependency in such a block was not taken:
+beamfall-android-ui's `subprojects` block holds `dependsOn(releaseExactGateGuard)`, a root task with no project
+path behind it, and would then always select Full.

@@ -4,12 +4,13 @@ package gradlemodules
 
 import (
 	"regexp"
+	"slices"
 	"strings"
 )
 
 var (
 	// taskCall takes a task by its path.
-	taskCall = wordSet(`dependsOn finalizedBy mustRunAfter shouldRunAfter named getByName findByName findByPath`)
+	taskCall = wordSet(`dependsOn finalizedBy mustRunAfter shouldRunAfter named getByName findByName findByPath getByPath`)
 	// comparingCall only tests or cuts text by the literal it takes.
 	comparingCall = wordSet(`
 		startsWith endsWith split contains equals removePrefix removeSuffix indexOf lastIndexOf
@@ -25,7 +26,10 @@ var (
 // taskPaths returns the projects the project and task paths in build name
 // (":core:jar", or "sub:jar" in a task call of module), and the first path
 // literal whose value it cannot tell: one that is a template, or is joined
-// to more text, and could name any project (GMS-V0-004).
+// to more text, and could name any project (GMS-V0-004). A module of "" is a
+// root block that configures other projects, where "sub:jar" means a different
+// task in each of them, so a relative path there is one it cannot tell. So is
+// a task call's path that names no included module.
 func taskPaths(build, module string, dirs map[string]string) (targets []string, unknown string) {
 	literals := scanLiterals(build)
 	for _, span := range literals.spans {
@@ -64,6 +68,12 @@ func taskPaths(build, module string, dirs map[string]string) (targets []string, 
 		if !strings.HasPrefix(text, ":") {
 			// val gen = "fixtures:gen" can reach a task call under its name.
 			first, _, _ := strings.Cut(text, ":")
+			if module == "" {
+				if taskCall[call] || namesNested(first, dirs) {
+					return nil, text
+				}
+				continue
+			}
 			own := strings.TrimSuffix(module, ":") + ":"
 			if !taskCall[call] && !namesModule(own+first, dirs) {
 				continue
@@ -73,7 +83,10 @@ func taskPaths(build, module string, dirs map[string]string) (targets []string, 
 			// ":gate" is a root task, which can depend on any module.
 			return nil, text
 		}
-		found := taskCall[call]
+		if _, ok := dirs[text[:strings.LastIndexByte(text, ':')]]; taskCall[call] && !ok {
+			return nil, text
+		}
+		found := false
 		for at := text; at != ""; at = at[:strings.LastIndexByte(at, ':')] {
 			if _, ok := dirs[at]; ok {
 				found = true
@@ -95,6 +108,16 @@ func taskPaths(build, module string, dirs map[string]string) (targets []string, 
 func namesModule(path string, dirs map[string]string) bool {
 	for module := range dirs {
 		if module == path || strings.HasPrefix(module, path+":") {
+			return true
+		}
+	}
+	return false
+}
+
+// namesNested reports whether name is one part of an included module's path.
+func namesNested(name string, dirs map[string]string) bool {
+	for module := range dirs {
+		if slices.Contains(strings.Split(module, ":"), name) {
 			return true
 		}
 	}

@@ -1822,6 +1822,53 @@ func TestGMSV0004NamedTaskPathIsADependency(t *testing.T) {
 	}
 }
 
+// "fixtures:gen" in a root block is :app:fixtures:gen for :app, so no single
+// module stands for it.
+func TestGMSV0004RelativeTaskPathInARootBlock(t *testing.T) {
+	run := func(root, app string) Selection {
+		files := fixture()
+		files["settings.gradle.kts"] = &fstest.MapFile{Data: []byte("include(\":app\", \":app:fixtures\", \":core\", \":bench\")\n")}
+		files["build.gradle.kts"] = &fstest.MapFile{Data: []byte(root + "\n")}
+		files["app/build.gradle.kts"] = &fstest.MapFile{Data: []byte(app + "\n")}
+		files["app/fixtures/build.gradle.kts"] = &fstest.MapFile{}
+		files["core/build.gradle.kts"] = &fstest.MapFile{}
+		files["bench/build.gradle.kts"] = &fstest.MapFile{}
+		return Select(files, config(), []string{"app/fixtures/data.txt"}, nil)
+	}
+	const wire = `tasks.named("test") { dependsOn("fixtures:gen") }`
+	for _, root := range []string{
+		`subprojects { if (name == "app") { ` + wire + ` } }`,
+		`subprojects { afterEvaluate { ` + wire + ` } }`,
+		`subprojects.forEach { it.` + wire + ` }`,
+		`allprojects { ` + wire + ` }`,
+		`configure(subprojects) { ` + wire + ` }`,
+		`val gen = "fixtures:gen"` + "\n" + `subprojects { tasks.named("test") { dependsOn(gen) } }`,
+		`subprojects { tasks.create(mapOf("name" to "g", "dependsOn" to "fixtures:gen")) }`,
+		`subprojects { tasks.named("test") { dependsOn("clean", "elsewhere:gen") } }`,
+	} {
+		if got := run(root, ""); !got.Full || !strings.Contains(got.Reason, "block that configures other projects") {
+			t.Errorf("root %s: %+v", root, got)
+		}
+	}
+	for _, app := range []string{
+		`tasks.named("test") { dependsOn("elsewhere:gen") }`,
+		`tasks.named("test") { dependsOn(":core:elsewhere:gen") }`,
+		`tasks.named("test") { dependsOn(":core") }`,
+	} {
+		if got := run("", app); !got.Full || !strings.Contains(got.Reason, "computed or unknown path") {
+			t.Errorf("unknown module in %s narrowed: %+v", app, got)
+		}
+	}
+	for _, root := range []string{
+		`subprojects { tasks.named("test") { dependsOn("clean") } }`,
+		`subprojects { dependencies { add("testImplementation", "junit:junit:4.13.2") } }`,
+	} {
+		if got := run(root, ""); got.Full || slices.Contains(got.Tasks, ":app:testDebugUnitTest") {
+			t.Errorf("root %s: %+v", root, got)
+		}
+	}
+}
+
 func TestGMSV0004TaskPathIsADependency(t *testing.T) {
 	run := func(text string) Selection {
 		files := fixture()

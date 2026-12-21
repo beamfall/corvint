@@ -909,7 +909,7 @@ func readProject(fsys fs.FS, vouched map[string][]string, vouchedSettings []stri
 		// dependsOn(":core:jar") reaches a module by a task path.
 		targets, unknown := taskPaths(build, module, p.dirs)
 		if unknown != "" {
-			return project{}, fmt.Errorf("%s names a project or task by the computed path %q, which is not modelled", name, unknown)
+			return project{}, fmt.Errorf("%s names a project or task by the computed or unknown path %q, which is not modelled", name, unknown)
 		}
 		if unplacedTask(build, build) {
 			return project{}, fmt.Errorf("%s gives a dependsOn or similar call a value this reader cannot place", name)
