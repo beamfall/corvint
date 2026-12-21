@@ -414,12 +414,29 @@ var (
 // stripComments removes `//` and `/* */` comments outside string literals,
 // keeping each comment's newlines. A comment marker inside a string, such as
 // the `//` of a URL, is text, not a comment: stripping it would erase the
-// code after it (GMS-V0-004). An unterminated string or block comment is not
-// modelled, so it reports false and the caller selects Full.
+// code after it (GMS-V0-004). A Groovy slashy string (/.../, which opens
+// where a value starts) is a string too. A Groovy dollar-slashy string
+// ($/.../$), an unterminated string and an unterminated block comment are
+// not modelled, so it reports false and the caller selects Full.
 func stripComments(text string) (string, bool) {
 	out := make([]byte, 0, len(text))
 	for i := 0; i < len(text); {
 		switch {
+		case strings.HasPrefix(text[i:], "$/"):
+			return "", false
+		case text[i] == '/' && !strings.HasPrefix(text[i:], "//") && !strings.HasPrefix(text[i:], "/*") && valueStarts(out):
+			end := i + 1
+			for end < len(text) && text[end] != '/' {
+				if text[end] == '\\' {
+					end++
+				}
+				end++
+			}
+			if end >= len(text) {
+				return "", false
+			}
+			out = append(out, text[i:end+1]...)
+			i = end + 1
 		case strings.HasPrefix(text[i:], `"""`):
 			end := strings.Index(text[i+3:], `"""`)
 			if end < 0 {
@@ -484,6 +501,17 @@ func stripComments(text string) (string, bool) {
 		}
 	}
 	return string(out), true
+}
+
+// valueStarts reports whether a value starts after out: at the start, or
+// after an operator or opener, where a `/` cannot be division and so opens a
+// Groovy slashy string.
+func valueStarts(out []byte) bool {
+	end := len(out)
+	for end > 0 && strings.IndexByte(" \t\r\n", out[end-1]) >= 0 {
+		end--
+	}
+	return end == 0 || strings.IndexByte("=(,~[:!&|?{;", out[end-1]) >= 0
 }
 
 func readProject(fsys fs.FS, vouched map[string][]string, vouchedSettings []string) (project, error) {
@@ -1605,7 +1633,7 @@ func declaredAround(build string, at int, literals [][]int) []string {
 func enclosingOpener(build string, at int, literals [][]int) int {
 	depth := 0
 	for i := at - 1; i >= 0; i-- {
-		if j := slices.IndexFunc(literals, func(l []int) bool { return l[0] <= i && i < l[1] }); j >= 0 {
+		if j := literalAt(literals, i); j >= 0 {
 			i = literals[j][0]
 			continue
 		}
@@ -1618,6 +1646,16 @@ func enclosingOpener(build string, at int, literals [][]int) int {
 			}
 			depth--
 		}
+	}
+	return -1
+}
+
+// literalAt returns the index of the literal holding offset i, or -1.
+// literals are in order and do not overlap, so a binary search finds it.
+func literalAt(literals [][]int, i int) int {
+	j := sort.Search(len(literals), func(k int) bool { return literals[k][1] > i })
+	if j < len(literals) && literals[j][0] <= i {
+		return j
 	}
 	return -1
 }

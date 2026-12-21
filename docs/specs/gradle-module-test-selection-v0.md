@@ -202,10 +202,11 @@ All requirements are experimental under the owner's standing lane auto-accept (2
   - a relative literal with a `..` segment in a module build file that is computed (`$`), joined
     to more text (`"../core" + "-fixtures"`, `base + "../core"`, `"../core".plus(x)`), or escaping
   - a settings or build file reached through a link outside the checkout
-  - an unterminated string or block comment in a settings or build file; a comment marker inside a
-    string, such as a URL's `//`, is text and MUST NOT hide the code after it, and an escaped quote
-    (`'it\'s'`) does not end the string; a removed block comment still separates the words around it (`val/* c */p` is
-    `val p`)
+  - an unterminated string or block comment in a settings or build file, or a Groovy dollar-slashy
+    string (`$/.../$`); a comment marker inside a string, a Groovy slashy string (`/src\/*/`, where
+    a value starts) included, such as a URL's `//`, is text and MUST NOT hide the code after it, and an
+    escaped quote (`'it\'s'`) does not end the string; a removed block comment still separates the
+    words around it (`val/* c */p` is `val p`)
   - a change under a path that settings names (`includeBuild`, `uri`, `file`, every argument of `files`)
   - a configured `modules`, `reads` or `computedReads` module that settings does not include
 - `GMS-V0-005`: A change to any of the following MUST select Full:

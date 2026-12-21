@@ -352,12 +352,32 @@ func TestGMSV0004CommentsInStrings(t *testing.T) {
 	if got := Select(files, config(), changed, nil); got.Full || !slices.Contains(got.Tasks, ":feature-x:testDebugUnitTest") {
 		t.Fatalf("an escaped quote erased a dependency: %+v", got)
 	}
+	// A comment marker inside a Groovy slashy string is text too.
+	files = fixture()
+	delete(files, "feature-x/build.gradle.kts")
+	files["feature-x/build.gradle"] = file("def glob = /src\\/*/\ndependencies { implementation project(':core') }\n/* tail */\n")
+	if got := Select(files, config(), changed, nil); got.Full || !slices.Contains(got.Tasks, ":feature-x:testDebugUnitTest") {
+		t.Fatalf("a slashy string erased a dependency: %+v", got)
+	}
 	for name, text := range map[string]string{
 		"unterminated block":  "dependencies { }\n/* project(\":core\")\n",
 		"unterminated string": "val x = \"open\ndependencies { }\n",
 	} {
 		files := fixture()
 		files["feature-x/build.gradle.kts"] = file(text)
+		if got := Select(files, config(), changed, nil); !got.Full {
+			t.Fatalf("%s: %+v", name, got)
+		}
+	}
+	// A Groovy dollar-slashy string is not modelled: a `//` in it would
+	// erase the dependency after it, so it selects Full.
+	for name, text := range map[string]string{
+		"dollar-slashy":       "def url = $/https://example.org/$; dependencies { implementation project(':core') }\n",
+		"unterminated slashy": "def glob = /src\ndependencies { implementation project(':core') }\n",
+	} {
+		files := fixture()
+		delete(files, "feature-x/build.gradle.kts")
+		files["feature-x/build.gradle"] = file(text)
 		if got := Select(files, config(), changed, nil); !got.Full {
 			t.Fatalf("%s: %+v", name, got)
 		}
