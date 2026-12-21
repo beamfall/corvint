@@ -2380,6 +2380,21 @@ func assignmentTarget(build string, at int) bool {
 	return !strings.HasSuffix(before, "(") && !strings.HasSuffix(before, ",") && !member(build, at)
 }
 
+// mutatorCall is a call that puts values in a collection: dirs.add(.
+var mutatorCall = regexp.MustCompile(`^\s*\??\.\s*(?:add|addAll|addFirst|addLast|set|put|putAll|plusAssign|push|offer|offerFirst|offerLast|setAll)\s*\(`)
+
+// scopedMutation is a scope function whose block can change its receiver
+// unseen: dirs.apply { add(x) }.
+var scopedMutation = regexp.MustCompile(`^\s*\??\.\s*(?:apply|also|run)\s*\{`)
+
+// indexAssign is an element assignment: dirs[0] = x.
+var indexAssign = regexp.MustCompile(`^\s*\[[^\]\n]*\]\s*=(?:[^=]|$)`)
+
+// withReceiver reports whether the name at at is the receiver of with(.
+func withReceiver(build string, at int) bool {
+	return regexp.MustCompile(`\bwith\s*\(\s*$`).MatchString(build[:at])
+}
+
 // reassigned is a later assignment to a declared name: p = x, p += x.
 var reassigned = regexp.MustCompile(`^[ \t]*[+\-*/%]?=(?:[^=]|$)`)
 
@@ -2432,6 +2447,26 @@ func (r resolver) name(name string, at int) bool {
 			// assigned value must resolve too.
 			if a := reassigned.FindStringIndex(rest); a != nil && assignmentTarget(build, use[0]) {
 				from := use[1] + a[0] + strings.IndexByte(rest[a[0]:], '=') + 1
+				if !r.value(build[from:expressionEnd(build, from)], from) {
+					return false
+				}
+			}
+			// dirs.add(x) and dirs[0] = x put x in the collection: it must
+			// resolve too. dirs.apply { add(x) } hides what it adds.
+			if member(build, use[0]) {
+				continue
+			}
+			if c := mutatorCall.FindStringIndex(rest); c != nil {
+				end := closerOf(rest[c[1]:])
+				if end < 0 || !r.value(rest[c[1]:c[1]+end], use[1]+c[1]) {
+					return false
+				}
+			}
+			if scopedMutation.MatchString(rest) || withReceiver(build, use[0]) {
+				return false
+			}
+			if i := indexAssign.FindStringIndex(rest); i != nil {
+				from := use[1] + i[1]
 				if !r.value(build[from:expressionEnd(build, from)], from) {
 					return false
 				}

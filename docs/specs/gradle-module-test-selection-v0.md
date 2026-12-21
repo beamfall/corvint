@@ -124,7 +124,9 @@ All requirements are experimental under the owner's standing lane auto-accept (2
     `RandomAccessFile`, `ZipFile` or `JarFile` (each also a path call, so an absolute or
     cross-module literal it takes is checked like one; a declared value is read to the end of its
     expression, an `else`, elvis or operator on the next line included, and every later
-    `p = x` or `p += x` assignment, behind an unbraced `if` too, must resolve as well; a declared
+    `p = x` or `p += x` assignment, behind an unbraced `if` too, must resolve as well, and so must a value put in a
+    collection (`dirs.add(x)`, `dirs[0] = x`), while an `apply`, `also` or `run` block or `with` on it
+    fails closed; a declared
     name joined into a path with `+`, as in `srcDir(left + right)`, fails closed unless it is
     declared as a collection, such as `listOf(...)`, in parentheses too; a read of a
     whole module or root directory, as in `srcDir(projectDir)`, `srcDir(projectDir.path)`, `file(".")`, an
