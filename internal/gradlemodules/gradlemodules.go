@@ -1357,9 +1357,75 @@ func flowsToPathCall(build string, start int) bool {
 				return true
 			}
 			queue = append(queue, declaredAround(build, use[0], literals)...)
+			// paths.forEach { srcDir(it) } and for (p in paths) { srcDir(p) }
+			// pass each value to the block's parameter.
+			for _, b := range blocksOver(build, use) {
+				params := regexp.MustCompile(`\b(?:` + strings.Join(b.params, "|") + `)\b`)
+				for _, p := range params.FindAllStringIndex(build[b.body[0]:b.body[1]], -1) {
+					at := b.body[0] + p[0]
+					if inLiteral(at) {
+						continue
+					}
+					if pathArgument(build, at) {
+						return true
+					}
+					queue = append(queue, declaredAround(build, at, literals)...)
+				}
+			}
 		}
 	}
 	return false
+}
+
+// valueBlock is a lambda or loop body that receives each value of a name.
+type valueBlock struct {
+	params []string
+	body   [2]int
+}
+
+var (
+	// lambdaCall is a call that takes a lambda, chained on a name:
+	// .forEach {, .map {, .each {, .forEachIndexed {.
+	lambdaCall = regexp.MustCompile(`^\s*\??\.\s*[A-Za-z_]\w*\s*(?:\([^()\n]*\))?\s*\{`)
+	// lambdaParams names a lambda's explicit parameters: { i, p ->.
+	lambdaParams = regexp.MustCompile(`^\s*\(?\s*([A-Za-z_]\w*(?:\s*(?::\s*[\w.<>?]+)?\s*,\s*[A-Za-z_]\w*)*)(?:\s*:\s*[\w.<>?]+)?\s*\)?\s*->`)
+	// forIn is a loop over a name: for (p in or Groovy's for (p in / for (String p :.
+	forIn = regexp.MustCompile(`\bfor\s*\(\s*(?:(?:val|def|final|String|File|Object|var)\s+)?([A-Za-z_]\w*)(?:\s*:\s*[\w.<>?]+)?\s+(?:in|:)\s*$`)
+)
+
+// blocksOver returns the lambda and loop bodies that receive the values of
+// the name used at use: chained lambdas (paths.map { ... }.forEach { ... })
+// and for loops.
+func blocksOver(build string, use []int) []valueBlock {
+	var blocks []valueBlock
+	if m := forIn.FindStringSubmatch(build[:use[0]]); m != nil {
+		if open := strings.IndexByte(build[use[1]:], '{'); open >= 0 {
+			body := use[1] + open + 1
+			if end := closerOf(build[body:]); end >= 0 {
+				blocks = append(blocks, valueBlock{[]string{m[1]}, [2]int{body, body + end}})
+			}
+		}
+	}
+	for at := use[1]; ; {
+		m := lambdaCall.FindStringIndex(build[at:])
+		if m == nil {
+			return blocks
+		}
+		body := at + m[1]
+		end := closerOf(build[body:])
+		if end < 0 {
+			return blocks
+		}
+		params := []string{"it"}
+		if p := lambdaParams.FindStringSubmatch(build[body : body+end]); p != nil {
+			params = nil
+			for _, name := range strings.Split(p[1], ",") {
+				params = append(params, strings.TrimSpace(strings.SplitN(name, ":", 2)[0]))
+			}
+		}
+		blocks = append(blocks, valueBlock{params, [2]int{body, body + end}})
+		at = body + end + 1
+	}
 }
 
 // declaredAround names every declaration whose value holds at, through
