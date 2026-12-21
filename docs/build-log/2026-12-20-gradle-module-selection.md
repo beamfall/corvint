@@ -92,3 +92,7 @@ path is either resolved to a module, which becomes a dependency, or refused.
 
 The run on `769488606` scored 4/5: `projectDir.copyRecursively(...)` also copies the modules nested in that
 directory. A module whose build uses its own directory as a whole now depends on every module nested in it.
+
+The run on `30ca1cb41` scored 4/5: `val gen = "fixtures:gen"` followed by `dependsOn(gen)` lost the dependency,
+and so did a root value used inside `subprojects { }`. A nested module's task path now counts wherever it
+stands, and a root block is read together with the declarations it uses.

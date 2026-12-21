@@ -48,8 +48,10 @@ func taskPaths(build, module string, dirs map[string]string) (targets []string, 
 			continue
 		}
 		if text == ":" || strings.ContainsAny(text, "$%") || joined(build[:span[0]], build[span[1]:]) || joinedOperand(build, span[0], span[1]) {
-			// "androidx.core:core:$version" is a dependency's coordinates.
-			if !strings.ContainsAny(text[:1], ":$%") && !taskCall[call] {
+			// "androidx.core:core:$version" is a dependency's coordinates,
+			// "fixtures:$task" a task of a nested module.
+			first, _, _ := strings.Cut(text, ":")
+			if !strings.ContainsAny(text[:1], ":$%") && !taskCall[call] && !namesModule(strings.TrimSuffix(module, ":")+":"+first, dirs) {
 				continue
 			}
 			// val t = ":$requested" names a task only where a task call
@@ -60,10 +62,16 @@ func taskPaths(build, module string, dirs map[string]string) (targets []string, 
 			return nil, text
 		}
 		if !strings.HasPrefix(text, ":") {
-			if !taskCall[call] {
+			// val gen = "fixtures:gen" can reach a task call under its name.
+			first, _, _ := strings.Cut(text, ":")
+			own := strings.TrimSuffix(module, ":") + ":"
+			if !taskCall[call] && !namesModule(own+first, dirs) {
 				continue
 			}
-			text = strings.TrimSuffix(module, ":") + ":" + text
+			text = own + text
+		} else if first, _, _ := strings.Cut(text[1:], ":"); taskCall[call] && !namesModule(":"+first, dirs) {
+			// ":gate" is a root task, which can depend on any module.
+			return nil, text
 		}
 		found := taskCall[call]
 		for at := text; at != ""; at = at[:strings.LastIndexByte(at, ':')] {
@@ -81,6 +89,145 @@ func taskPaths(build, module string, dirs map[string]string) (targets []string, 
 		}
 	}
 	return targets, ""
+}
+
+// namesModule reports whether path is an included module or a parent of one.
+func namesModule(path string, dirs map[string]string) bool {
+	for module := range dirs {
+		if module == path || strings.HasPrefix(module, path+":") {
+			return true
+		}
+	}
+	return false
+}
+
+var (
+	anyDeclaration = regexp.MustCompile(`\b(?:va[lr]|def|fun|[A-Z]\w*(?:<[^>\n]*>)?)\s+(?:<[^>\n]*>\s*)?(?:[A-Z]\w*(?:<[^>\n]*>)?\??\.)?([A-Za-z_]\w*)`)
+	assignedName   = regexp.MustCompile(`^\s*([A-Za-z_]\w*)\s*\+?=[^=]`)
+	destructured   = regexp.MustCompile(`\bva[lr]\s*\(([^)]*)\)`)
+	usedName       = regexp.MustCompile(`[A-Za-z_]\w*`)
+	// sharedProperty is a value another file can set or read.
+	sharedProperty = regexp.MustCompile(`\b(?:extra|ext|property|properties|findProperty|gradleProperty|environmentVariable|systemProperty|getenv|getProperty|hasProperty|providers)\b|\bby\s+(?:project|rootProject|settings)\b`)
+	// rootTask is a root task reached from another project's block, which can
+	// depend on any module.
+	rootTask = regexp.MustCompile(`\brootProject\b\s*(?:\??\.\s*(?:tasks|getTasks)\b|[^\s.?])`)
+	// extraProperty is a value a root build file gives every project, and
+	// extraComparison only tests one.
+	extraProperty   = regexp.MustCompile(`\b(?:extra|ext|setProperty)\b`)
+	extraComparison = regexp.MustCompile(`\bextra\s*\[[^\]\n]*\]\s*[!=]=`)
+	orderCall       = regexp.MustCompile(`\b(?:dependsOn|finalizedBy|mustRunAfter|shouldRunAfter)\b\s*\(?`)
+)
+
+// withDeclarations returns text and every top-level statement of build that
+// mentions a name text uses and build declares, directly or through another
+// such statement. It gives a block that uses gen the val gen = ":core:jar"
+// that stands outside it.
+func withDeclarations(build, text string) string {
+	statements := []string{}
+	declared := map[string]bool{}
+	for at := 0; at < len(build); {
+		end := max(expressionEnd(build, at), at+1)
+		statement := build[at:end]
+		at = end
+		statements = append(statements, statement)
+		code := codeOnly(statement)
+		for _, m := range anyDeclaration.FindAllStringSubmatch(code, -1) {
+			declared[m[1]] = true
+		}
+		for _, m := range destructured.FindAllStringSubmatch(code, -1) {
+			for _, name := range usedName.FindAllString(m[1], -1) {
+				declared[name] = true
+			}
+		}
+		if m := assignedName.FindStringSubmatch(code); m != nil {
+			declared[m[1]] = true
+		}
+	}
+	taken := make([]bool, len(statements))
+	seen := map[string]bool{}
+	out := text
+	for pending := text; pending != ""; {
+		added := map[string]bool{}
+		for _, name := range usedName.FindAllString(codeOnly(pending), -1) {
+			if declared[name] && !seen[name] {
+				seen[name], added[name] = true, true
+			}
+		}
+		pending = ""
+		if len(added) == 0 {
+			break
+		}
+		for i, statement := range statements {
+			if taken[i] || !mentions(codeOnly(statement), added) {
+				continue
+			}
+			taken[i] = true
+			pending += statement + "\n"
+		}
+		out += "\n" + pending
+	}
+	return out
+}
+
+func mentions(text string, names map[string]bool) bool {
+	for _, name := range usedName.FindAllString(text, -1) {
+		if names[name] {
+			return true
+		}
+	}
+	return false
+}
+
+// sharesTaskPath reports whether build puts a project or task path into a
+// property that other projects can read.
+func sharesTaskPath(build string, dirs map[string]string) bool {
+	for at := 0; at < len(build); {
+		end := max(expressionEnd(build, at), at+1)
+		statement := build[at:end]
+		at = end
+		if !extraProperty.MatchString(extraComparison.ReplaceAllString(statement, "")) {
+			continue
+		}
+		if targets, unknown := taskPaths(withDeclarations(build, statement), "", dirs); unknown != "" || len(targets) > 0 {
+			return true
+		}
+	}
+	return false
+}
+
+// propertyTaskPath reports whether a dependsOn or similar call takes a value
+// from a property, which another file sets.
+func propertyTaskPath(build string) bool {
+	for _, m := range orderCall.FindAllStringIndex(build, -1) {
+		arguments := build[m[1]:]
+		if build[m[1]-1] == '(' {
+			if end := closerOf(arguments); end >= 0 {
+				arguments = arguments[:end]
+			}
+		} else {
+			arguments = arguments[:expressionEnd(arguments, 0)]
+		}
+		seen := map[string]bool{}
+		for pending := arguments; pending != ""; {
+			if sharedProperty.MatchString(pending) {
+				return true
+			}
+			next := ""
+			for _, name := range usedName.FindAllString(pending, -1) {
+				if seen[name] {
+					continue
+				}
+				seen[name] = true
+				for _, d := range anyDeclaration.FindAllStringSubmatchIndex(build, -1) {
+					if build[d[2]:d[3]] == name {
+						next += build[d[0]:max(expressionEnd(build, d[0]), d[1])] + "\n"
+					}
+				}
+			}
+			pending = next
+		}
+	}
+	return false
 }
 
 // passedToTaskCall reports whether a task call's arguments use name, or

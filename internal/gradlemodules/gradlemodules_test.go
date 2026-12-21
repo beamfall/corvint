@@ -1671,7 +1671,7 @@ func TestGMSV0002KnownNames(t *testing.T) {
 func TestGMSV0004OwnDirectoryReachesNestedModules(t *testing.T) {
 	for text, affected := range map[string]bool{
 		`projectDir.copyRecursively(file("../snapshot"), overwrite = true)`: true,
-		`val d = projectDir` + "\n" + `d.walk().toList()`:                     true,
+		`val d = projectDir` + "\n" + `d.walk().toList()`:                   true,
 		`layout.projectDirectory.asFileTree.files`:                          true,
 		`tasks.withType<Test> { workingDir = projectDir }`:                  true,
 		`projectDir.resolve("src").walk().toList()`:                         false,
@@ -1688,6 +1688,60 @@ func TestGMSV0004OwnDirectoryReachesNestedModules(t *testing.T) {
 		got := Select(files, cfg, []string{"app/fixtures/data.txt"}, nil)
 		if got.Full || slices.Contains(got.Tasks, ":app:testDebugUnitTest") != affected {
 			t.Errorf("%s: want :app affected %t, got %+v", text, affected, got)
+		}
+	}
+}
+
+// A task path held in a name still reaches the call that takes the name.
+func TestGMSV0004NamedTaskPathIsADependency(t *testing.T) {
+	run := func(root, app, changed string) Selection {
+		files := fstest.MapFS{
+			"settings.gradle.kts":           {Data: []byte("include(\":app\", \":app:fixtures\", \":core\")\n")},
+			"build.gradle.kts":              {Data: []byte(root + "\n")},
+			"app/build.gradle.kts":          {Data: []byte(app + "\n")},
+			"app/fixtures/build.gradle.kts": {Data: []byte("")},
+			"core/build.gradle.kts":         {Data: []byte("")},
+		}
+		cfg := config()
+		cfg.Modules = nil
+		return Select(files, cfg, []string{changed}, nil)
+	}
+	call := "\n" + `tasks.named("test") { dependsOn(gen) }`
+	for _, app := range []string{
+		`val gen = "fixtures:gen"` + call,
+		`val gen = listOf("fixtures:gen")` + call,
+		`val gen = "fixtures:$x"` + call,
+		`val gen: String by project` + call,
+		`val gen = findProperty("gen") as String` + call,
+		`val gen = ":gate"` + call,
+		`tasks.named("test") { dependsOn(":gate") }`,
+	} {
+		if got := run("", app, "app/fixtures/data.txt"); !got.Full && !slices.Contains(got.Tasks, ":app:testDebugUnitTest") {
+			t.Errorf("%s missed :app: %+v", app, got)
+		}
+	}
+	block := "\n" + `subprojects { tasks.named("test") { dependsOn(gen) } }`
+	for _, root := range []string{
+		`val gen = ":core:jar"` + block,
+		`val gen = "core:$x"` + block,
+		`val path = ":core:jar"` + "\n" + `val gen = path` + block,
+		`val gen = mutableListOf<String>()` + "\n" + `gen.add(":core:jar")` + block,
+		`val (gen, other) = listOf(":core:jar", "x")` + block,
+		`val gen = tasks.register("gate") { dependsOn(":core:jar") }` + block,
+		`subprojects { tasks.named("test") { dependsOn(rootProject.tasks.named("gate")) } }`,
+		`subprojects.forEach { it.tasks.named("test") { dependsOn(":core:jar") } }`,
+		`extra["gen"] = ":core:jar"`,
+	} {
+		if got := run(root, "", "core/x.txt"); !got.Full {
+			t.Errorf("root %s narrowed: %+v", root, got)
+		}
+	}
+	for _, root := range []string{
+		`tasks.register("gate") { dependsOn(":core:jar") }`,
+		`val gen = "clean"` + "\n" + `tasks.register("gate") { dependsOn(":core:jar") }` + block,
+	} {
+		if got := run(root, "", "core/x.txt"); got.Full || slices.Contains(got.Tasks, ":app:testDebugUnitTest") {
+			t.Errorf("root %s: %+v", root, got)
 		}
 	}
 }

@@ -835,7 +835,8 @@ func readProject(fsys fs.FS, vouched map[string][]string, vouchedSettings []stri
 	}
 	// subprojects { tasks.named("test") { dependsOn(":core:jar") } } gives a
 	// module a dependency its own build file does not show.
-	if targets, unknown := taskPaths(projectBlocks(root), "", p.dirs); unknown != "" || len(targets) > 0 {
+	blocks := projectBlocks(root)
+	if targets, unknown := taskPaths(withDeclarations(root, blocks), "", p.dirs); unknown != "" || len(targets) > 0 || propertyTaskPath(blocks) || rootTask.MatchString(blocks) || sharesTaskPath(root, p.dirs) {
 		return project{}, fmt.Errorf("%s names a project or task in a block that configures other projects, which is not modelled", rootName)
 	}
 	if name := unknownName(root, knownNames); name != "" {
@@ -902,6 +903,9 @@ func readProject(fsys fs.FS, vouched map[string][]string, vouchedSettings []stri
 		targets, unknown := taskPaths(build, module, p.dirs)
 		if unknown != "" {
 			return project{}, fmt.Errorf("%s names a project or task by the computed path %q, which is not modelled", name, unknown)
+		}
+		if propertyTaskPath(build) {
+			return project{}, fmt.Errorf("%s takes a task path from a property, which another file sets", name)
 		}
 		for _, target := range targets {
 			p.addDependent(target, module)
@@ -1419,6 +1423,7 @@ var (
 	// projectBlock opens a block that configures other projects:
 	// subprojects {, allprojects {, project(":app") { and
 	// configure(subprojects.filter { ... }) {.
+	projectList  = regexp.MustCompile(`\b(?:subprojects|allprojects)\b\s*[^\s{]`)
 	projectBlock = regexp.MustCompile(`\b(?:subprojects|allprojects|project\s*\(\s*["'][^"'\n]*["']\s*\)|configure\s*\([^{}\n]*\))\s*\{`)
 	// rootAnchored ends a call that resolves its first argument against
 	// the root project: rootProject.file( or rootDir.resolve(.
@@ -1440,7 +1445,8 @@ func inProjectBlock(build string, at int) bool {
 }
 
 // projectBlocks returns the bodies of the blocks that configure other
-// projects.
+// projects, and the statements that use those projects another way:
+// subprojects.forEach { ... }, subprojects(action).
 func projectBlocks(build string) string {
 	var bodies strings.Builder
 	for _, m := range projectBlock.FindAllStringIndex(build, -1) {
@@ -1449,6 +1455,13 @@ func projectBlocks(build string) string {
 			body = body[:end]
 		}
 		bodies.WriteString(body + "\n")
+	}
+	for at := 0; at < len(build); {
+		end := max(expressionEnd(build, at), at+1)
+		if projectList.MatchString(build[at:end]) {
+			bodies.WriteString(build[at:end] + "\n")
+		}
+		at = end
 	}
 	return bodies.String()
 }
