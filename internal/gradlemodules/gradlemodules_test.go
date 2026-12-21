@@ -864,6 +864,25 @@ func TestGMSV0004QuotedAccessorAndSettingsChain(t *testing.T) {
 	if got := Select(files, config(), []string{"core/catalog.toml"}, nil); !got.Full || !strings.Contains(got.Reason, "chains a call") {
 		t.Fatalf("a chained settings path was modelled: %+v", got)
 	}
+	// A path saved in a name and changed by a later call reads a file no
+	// literal records, directly or through a copy of the name.
+	for name, lines := range map[string]string{
+		"saved sibling": "val f = file(\"core/placeholder.properties\")\nval props = f.resolveSibling(\"versions.properties\").readText()\n",
+		"saved parent":  "val f = file(\"core/placeholder.properties\")\nval d = f.parentFile\n",
+		"copied name":   "val f = file(\"core/placeholder.properties\")\nval g = f\nval props = g.resolveSibling(\"versions.properties\").readText()\n",
+	} {
+		files = fixture()
+		files["settings.gradle.kts"].Data = append(append([]byte(nil), files["settings.gradle.kts"].Data...), lines...)
+		if got := Select(files, config(), []string{"core/versions.properties"}, nil); !got.Full || !strings.Contains(got.Reason, "later call") {
+			t.Errorf("%s: a saved settings path changed later was modelled: %+v", name, got)
+		}
+	}
+	// A saved path read as it is stays a recorded settings read.
+	files = fixture()
+	files["settings.gradle.kts"].Data = append(append([]byte(nil), files["settings.gradle.kts"].Data...), "val f = file(\"gradle/versions.properties\")\nval props = f.readText()\n"...)
+	if got := Select(files, config(), []string{"core/src/main/A.kt"}, nil); got.Full {
+		t.Fatalf("a saved settings path read unchanged made a core change Full: %+v", got)
+	}
 }
 
 // GMS-V0-008: an escaped plain read is decoded, so a change under the path
@@ -1118,6 +1137,8 @@ func TestGMSV0004UnplacedReadFailsClosed(t *testing.T) {
 		"helper working directory read":           {"app/build.gradle.kts", "fun data() = \"core/x.json\"\nval t = File(data()).readText()\n"},
 		"groovy module directory list":            {"app/build.gradle", "android { sourceSets { test { resources.srcDirs = [projectDir] } } }\n"},
 		"typed module directory list":             {"app/build.gradle.kts", "android.sourceSets[\"test\"].resources.srcDirs(listOf<File>(projectDir))\n"},
+		"mapped module directory list":            {"app/build.gradle.kts", "android.sourceSets[\"test\"].resources.srcDirs(listOf(projectDir).map { it })\n"},
+		"converted module directory list":         {"app/build.gradle.kts", "val dirs = listOf(projectDir)\nandroid.sourceSets[\"test\"].resources.srcDirs(dirs.toList())\n"},
 		"helper parameter working directory read": {"app/build.gradle.kts", "fun load(p: String) = File(p).readText()\nval data = load(\"core/fixtures/data.json\")\n"},
 		"lambda working directory read":           {"app/build.gradle.kts", "listOf(\"core/x.json\").forEach { File(it).readText() }\n"},
 		"converted working directory read":        {"app/build.gradle.kts", "val p = \"core/fixtures/data.json\"\nval t = File(p.toString()).readText()\n"},

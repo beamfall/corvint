@@ -669,6 +669,12 @@ func readProject(fsys fs.FS, vouched map[string][]string, vouchedSettings []stri
 			return project{}, fmt.Errorf("settings reads %q through a Java file API, which resolves it against the JVM's working directory and is not modelled", strings.TrimSpace(text[call[0]:call[1]+callEnd(text[call[1]:])+1]))
 		}
 	}
+	// val f = file("core/a.properties") then f.resolveSibling("b") reads b,
+	// so a path a saved name holds may not be changed later either: follow
+	// each name a settings read is saved in, and names that copy it.
+	if err := savedSettingsChain(text); err != nil {
+		return project{}, err
+	}
 	for _, argument := range outsideStrings(text, bareSettings) {
 		if !soleLiteral.MatchString(argument) && !slices.Contains(vouchedSettings, strings.TrimSpace(argument)) {
 			return project{}, fmt.Errorf("settings reads a computed path %q that gradle.computedSettings does not vouch for", strings.TrimSpace(argument))
@@ -2235,6 +2241,12 @@ func (r resolver) wholeDir(value string, depth int) bool {
 	if body, args, ok := r.helperResult(value); ok {
 		return r.wholeDir(body, depth+1) || r.anyWholeDir(args, depth)
 	}
+	// listOf(projectDir).map { it } and dirs.toList() can still hold the
+	// directory, so a trailing member read, call or lambda keeps whatever
+	// its receiver holds.
+	if receiver, ok := memberReceiver(value); ok && r.wholeDir(receiver, depth+1) {
+		return true
+	}
 	if !identifier.MatchString(value) {
 		return false
 	}
@@ -2261,6 +2273,32 @@ var dirWrapper = regexp.MustCompile(`^(?:project\s*\.\s*)?(?:file|files|fileTree
 // ".", "./", "$projectDir", "${rootDir}".
 var wholeDirLiteral = regexp.MustCompile(`^"(?:\.?/?|\$\{?(?:projectDir|rootDir|project\.projectDir|rootProject\.projectDir)\}?/?\.?)"$`)
 
+// trailingMember is a member named on a receiver, the first group:
+// xs.map, d.path.
+var trailingMember = regexp.MustCompile(`^(.*\S)\s*\??\.\s*[A-Za-z_]\w*\s*$`)
+
+// memberReceiver returns the receiver of a trailing member read, call or
+// lambda: xs for xs.map { it }, xs.map(f), xs.fold(a) { } or xs.first.
+func memberReceiver(value string) (string, bool) {
+	end := len(strings.TrimSpace(value))
+	// Up to two groups, as fold(a) { } has, follow the member's name.
+	for range 2 {
+		if end == 0 || (value[end-1] != ')' && value[end-1] != '}') {
+			break
+		}
+		open := openerOf(value[:end-1])
+		if open < 0 {
+			return "", false
+		}
+		end = len(strings.TrimRight(value[:open], " \t\n"))
+	}
+	m := trailingMember.FindStringSubmatch(value[:end])
+	if m == nil {
+		return "", false
+	}
+	return strings.TrimSpace(m[1]), true
+}
+
 // anyWholeDir reports whether any of values is a whole module directory.
 func (r resolver) anyWholeDir(values []string, depth int) bool {
 	return slices.ContainsFunc(values, func(v string) bool { return r.wholeDir(v, depth+1) })
@@ -2281,6 +2319,51 @@ var leadingTemplate = regexp.MustCompile(`^"\$(?:([A-Za-z_]\w*)|\{([^{}"]*)\})`)
 // memberRead is a property read or a no-argument call on a receiver, the
 // first group: p.toString(), p.path.
 var memberRead = regexp.MustCompile(`^(.*\S)\s*\??\.\s*[A-Za-z_]\w*\s*(?:\(\s*\))?$`)
+
+// settingsBinding declares a name with an initial value in a settings
+// file: val f =, var f: File =, def f =.
+var settingsBinding = regexp.MustCompile(`\b(?:val|var|def)\s+([A-Za-z_]\w*)\s*(?::[^=\n]*)?=`)
+
+// savedSettingsChain refuses a settings path that a saved name holds and a
+// later member call changes (f.resolveSibling("x"), f.parentFile, f / "x"),
+// since the read it makes is neither recorded nor refused at its call
+// (GMS-V0-004).
+func savedSettingsChain(text string) error {
+	literals := stringLiteral.FindAllStringIndex(text, -1)
+	inLiteral := func(at int) bool {
+		return slices.ContainsFunc(literals, func(l []int) bool { return l[0] <= at && at < l[1] })
+	}
+	saved := map[string]bool{}
+	for changed := true; changed; {
+		changed = false
+		for _, m := range settingsBinding.FindAllStringSubmatchIndex(text, -1) {
+			name := text[m[2]:m[3]]
+			if saved[name] || inLiteral(m[0]) || (m[1] < len(text) && text[m[1]] == '=') {
+				continue
+			}
+			value := text[m[1]:expressionEnd(text, m[1])]
+			holds := settingsCall.MatchString(value) || settingsJavaRead.MatchString(value)
+			for other := range saved {
+				holds = holds || regexp.MustCompile(`\b`+regexp.QuoteMeta(other)+`\b`).MatchString(value)
+			}
+			if holds {
+				saved[name] = true
+				changed = true
+			}
+		}
+	}
+	for name := range saved {
+		for _, use := range regexp.MustCompile(`\b`+regexp.QuoteMeta(name)+`\b`).FindAllStringIndex(text, -1) {
+			if inLiteral(use[0]) || (use[0] > 0 && text[use[0]-1] == '.') {
+				continue
+			}
+			if chainedPath.MatchString(text[use[1]:]) {
+				return fmt.Errorf("settings changes the path %s holds with a later call, which is not modelled", name)
+			}
+		}
+	}
+	return nil
+}
 
 // relativeBase reports whether value, at offset at of the build, may be a
 // relative path string: a literal that does not start from a directory
