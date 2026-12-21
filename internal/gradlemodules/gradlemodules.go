@@ -1041,15 +1041,15 @@ func pathArgument(build string, start int) bool {
 	}
 }
 
-// declaration binds a name at the start of a line: val x =, def x =,
-// var x: File =, ext.x = or x =.
-var declaration = regexp.MustCompile(`^\s*(?:(?:private|internal|public|const|lateinit)\s+)*(?:(?:val|var|def|String|File|Object)\s+)?(?:\w+\.)*([A-Za-z_]\w*)\s*(?::\s*[\w.<>?]+\s*)?=(?:[^=]|$)`)
+// declaration binds a name at the start of a statement: val x =, def x =,
+// var x: File =, ext.x = or x =, also after a lambda's parameters.
+var declaration = regexp.MustCompile(`^\s*(?:[\w, ]+->\s*)?(?:(?:private|internal|public|const|lateinit)\s+)*(?:(?:val|var|def|String|File|Object)\s+)?(?:\w+\.)*([A-Za-z_]\w*)\s*(?::\s*[\w.<>?]+\s*)?=(?:[^=]|$)`)
 
-// declared returns the name a declaration at the start of offset's line
-// binds, or "".
+// declared returns the name a declaration at the start of offset's
+// statement binds, or "". A statement starts after a newline, ;, { or }.
 func declared(build string, offset int) string {
-	line := build[strings.LastIndexByte(build[:offset], '\n')+1 : offset]
-	if m := declaration.FindStringSubmatch(line); m != nil {
+	statement := build[strings.LastIndexAny(build[:offset], "\n;{}")+1 : offset]
+	if m := declaration.FindStringSubmatch(statement); m != nil {
 		return m[1]
 	}
 	return ""

@@ -847,6 +847,8 @@ func TestGMSV0004ComputedModuleReadFailsClosed(t *testing.T) {
 		"via two names":   "val base = \"$fixtures/data\"\nval p: String = base\nsourceSets { test { resources.srcDirs(listOf(p)) } }\n",
 		"groovy def bare": "def p = \"data/$v\"\nsourceSets { test { resources.srcDir p } }\n",
 		"ext property":    "ext.fixturePath = \"$fixtures/data\"\nsourceSets { test { resources.srcDir(fixturePath) } }\n",
+		"after a brace":   "sourceSets { test { val p = \"$fixtures/data\"; resources.srcDir(p) } }\n",
+		"after a lambda":  "listOf(1).forEach { n -> val p = \"data/$n\"\n file(p) }\n",
 	} {
 		files := fixture()
 		files["app/build.gradle.kts"] = &fstest.MapFile{Data: []byte(build)}
