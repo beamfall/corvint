@@ -127,8 +127,10 @@ All requirements are experimental under the owner's standing lane auto-accept (2
     `p = x` or `p += x` assignment, behind an unbraced `if` too, must resolve as well; a declared
     name joined into a path with `+`, as in `srcDir(left + right)`, fails closed unless it is
     declared as a collection, such as `listOf(...)`, in parentheses too; a read of a
-    whole module or root directory, as in `srcDir(projectDir)`, fails closed because it covers the
-    modules nested in it), Groovy's bare `srcDir x`
+    whole module or root directory, as in `srcDir(projectDir)` or through a name assigned one, fails
+    closed because it covers the modules nested in it; so does a `File`, `Paths.get`, `Path.of` or
+    `Path` call whose later argument is not a literal or a file's own name (`src.name`), as in
+    `File(base, child)`), Groovy's bare `srcDir x`
     or `srcDirs = x`, or the receiver of a read (`readText`, `readLines`, `readBytes`, `inputStream`,
     `bufferedReader`, `reader`, `forEachLine`, `useLines`, `eachLine`, `withReader`, `newReader`, Groovy
     `text`). A path is placed when it is built only from string literals (checked as above), the project's

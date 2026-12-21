@@ -1931,7 +1931,7 @@ func unresolvedRead(build string, vouched []string) string {
 		r := resolver{build, vouched, literals, map[string]bool{}}
 		// A module directory read whole (srcDir(projectDir)) covers every
 		// module nested in it, and no literal records that read.
-		if wholeModuleDir.MatchString(strings.TrimSpace(s.argument)) || !r.value(s.argument, s.at) {
+		if r.wholeDir(strings.TrimSpace(s.argument), 0) || !r.value(s.argument, s.at) {
 			return strings.TrimSpace(s.argument)
 		}
 	}
@@ -2075,6 +2075,9 @@ func (r resolver) value(value string, start int) bool {
 			}
 		}
 	}
+	if namedChild(value) {
+		return false
+	}
 	text := typeArgumentsIn.ReplaceAllStringFunc(string(bare), func(t string) string { return strings.Repeat(" ", len(t)) })
 	for _, t := range sinkToken.FindAllStringIndex(text, -1) {
 		name := text[t[0]:t[1]]
@@ -2106,6 +2109,87 @@ func (r resolver) value(value string, start int) bool {
 		}
 	}
 	return true
+}
+
+// wholeDir reports whether value is a whole module or root directory:
+// directly, or a name any assignment or binding (val d = projectDir,
+// d = rootDir, f = projectDir as an argument) gives such a value.
+func (r resolver) wholeDir(value string, depth int) bool {
+	if wholeModuleDir.MatchString(value) {
+		return true
+	}
+	if depth > 8 || !identifier.MatchString(value) {
+		return false
+	}
+	for _, m := range regexp.MustCompile(`\b`+regexp.QuoteMeta(value)+`\s*(?::[^=\n]*)?=`).FindAllStringIndex(r.build, -1) {
+		if m[1] < len(r.build) && r.build[m[1]] == '=' {
+			continue // d == x compares
+		}
+		if r.wholeDir(strings.TrimSpace(r.build[m[1]:expressionEnd(r.build, m[1])]), depth+1) {
+			return true
+		}
+	}
+	return false
+}
+
+// identifier is one bare name.
+var identifier = regexp.MustCompile(`^[A-Za-z_]\w*$`)
+
+// childConstructor opens the argument list of a File, Paths.get, Path.of or
+// Path call that builds a path from more than one part.
+var childConstructor = regexp.MustCompile(`\b(?:File|Paths\s*\.\s*get|Path\s*\.\s*of|Path)\s*\(`)
+
+// namedChild reports whether a constructor in value takes a later
+// argument that is not a literal, as File(base, child): the child names a
+// path under base that no literal records (a literal child is checked
+// where it stands, and a file's own name, src.name, stays under base).
+func namedChild(value string) bool {
+	for _, m := range childConstructor.FindAllStringIndex(value, -1) {
+		end := closerOf(value[m[1]:])
+		if end < 0 {
+			return true
+		}
+		args := splitArguments(value[m[1] : m[1]+end])
+		for _, a := range args[min(1, len(args)):] {
+			// src.name is one file's own name: it stays under the parent.
+			if a = strings.TrimSpace(a); a == "" || ownName.MatchString(a) {
+				continue
+			}
+			if l := stringLiteral.FindStringIndex(a); l == nil || l[0] != 0 || l[1] != len(a) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// ownName is a file's own name, which holds no separator: src.name.
+var ownName = regexp.MustCompile(`^[A-Za-z_]\w*(?:\s*\??\.\s*[A-Za-z_]\w*)*\s*\??\.\s*(?:name|nameWithoutExtension)$`)
+
+// splitArguments splits an argument list at its top-level commas.
+func splitArguments(list string) []string {
+	var args []string
+	depth, from, quote := 0, 0, byte(0)
+	for i := 0; i < len(list); i++ {
+		switch c := list[i]; {
+		case quote != 0:
+			if c == '\\' {
+				i++
+			} else if c == quote {
+				quote = 0
+			}
+		case c == '"' || c == '\'':
+			quote = c
+		case c == '(' || c == '[' || c == '{':
+			depth++
+		case c == ')' || c == ']' || c == '}':
+			depth--
+		case c == ',' && depth == 0:
+			args = append(args, list[from:i])
+			from = i + 1
+		}
+	}
+	return append(args, list[from:])
 }
 
 // collection reports whether the build declares name only as a

@@ -1028,31 +1028,33 @@ func TestGMSV0004UnmodelledPathArgumentsFailClosed(t *testing.T) {
 func TestGMSV0004UnplacedReadFailsClosed(t *testing.T) {
 	changed := []string{"feature-x/src/main/kotlin/X.kt"}
 	for name, edit := range map[string][2]string{
-		"helper parameter":    {"app/build.gradle.kts", "fun load(f: File) = f.readText()\nval t = load(someFile)\n"},
-		"lookup lambda":       {"app/build.gradle.kts", "val p = System.getenv(\"FIXTURES\")\nval t = p?.let { File(it).readText() }\n"},
-		"undeclared":          {"app/build.gradle.kts", "val t = File(settingsObject.path).readText()\n"},
-		"stream":              {"app/build.gradle.kts", "val s = FileInputStream(fixtureHome)\n"},
-		"groovy bare":         {"app/build.gradle", "sourceSets { test { resources.srcDir fixtureHome } }\n"},
-		"groovy assign":       {"app/build.gradle", "sourceSets { test { resources.srcDirs = fixtureDirs } }\n"},
-		"root lambda":         {"build.gradle.kts", "val dirs = providers.gradleProperty(\"dirs\").get().split(\",\")\nsubprojects { dirs.forEach { file(it).readText() } }\n"},
-		"groovy helper":       {"app/build.gradle", "def addFixtures(p) { sourceSets.test.resources.srcDir(p) }\naddFixtures providers.gradleProperty(\"fixturesDir\").get()\n"},
-		"one unplaced call":   {"app/build.gradle.kts", "fun load(p: String): String { return file(p).readText() }\nval a = load(\"a.json\")\nval b = load(settingsObject.path)\n"},
-		"template":            {"app/build.gradle.kts", "val t = File(projectDir, \"${settingsObject.name}\").readText()\n"},
-		"shadowed built-in":   {"app/build.gradle.kts", "val path = settingsObject.path\nval t = File(path).readText()\n"},
-		"java nio":            {"app/build.gradle.kts", "val t = java.nio.file.Files.readString(settingsObject.path)\n"},
-		"nio path":            {"app/build.gradle.kts", "val t = Files.readAllBytes(Path(settingsObject.path))\n"},
-		"absolute stream":     {"app/build.gradle.kts", "val s = FileInputStream(\"/work/repo/core/fixture.properties\")\n"},
-		"continued value":     {"app/build.gradle.kts", "val p = if (false) projectDir.path else\n    settingsObject.path\nval t = File(p).readText()\n"},
-		"continued elvis":     {"app/build.gradle.kts", "val p = findProperty(\"x\")?.toString()\n    ?: settingsObject.path\nval t = File(p).readText()\n"},
-		"compound assignment": {"app/build.gradle.kts", "var p = \"fixtures/\"\np += settingsObject.path\nval t = file(p).readText()\n"},
-		"reassignment":        {"app/build.gradle.kts", "var p = \"fixtures/a.json\"\np = settingsObject.path\nval t = file(p).readText()\n"},
-		"joined names":        {"app/build.gradle.kts", "val left = \"fix\"\nval right = \"tures\"\nandroid.sourceSets[\"test\"].resources.srcDir(left + right)\n"},
-		"unbraced if":         {"app/build.gradle.kts", "var p = \"fixtures/\"\nif (true) p += settingsObject.path\nval t = file(p).readText()\n"},
-		"grouped join":        {"app/build.gradle.kts", "val left = \"fix\"\nval right = \"tures\"\nandroid.sourceSets[\"test\"].resources.srcDir((left) + (right))\n"},
-		"module directory":    {"app/build.gradle.kts", "android.sourceSets[\"test\"].resources.srcDir(projectDir)\n"},
-		"zip file":            {"app/build.gradle.kts", "val z = ZipFile(settingsObject.path)\n"},
-		"shadowed parameter":  {"app/build.gradle.kts", "fun load(name: String) = file(name).readText()\nval t = load(settingsObject.path)\n"},
-		"lambda over lookup":  {"app/build.gradle.kts", "val xs = listOf(\"a\").map { System.getenv(it) }\nval t = xs.map { file(it).readText() }\n"},
+		"helper parameter":       {"app/build.gradle.kts", "fun load(f: File) = f.readText()\nval t = load(someFile)\n"},
+		"lookup lambda":          {"app/build.gradle.kts", "val p = System.getenv(\"FIXTURES\")\nval t = p?.let { File(it).readText() }\n"},
+		"undeclared":             {"app/build.gradle.kts", "val t = File(settingsObject.path).readText()\n"},
+		"stream":                 {"app/build.gradle.kts", "val s = FileInputStream(fixtureHome)\n"},
+		"groovy bare":            {"app/build.gradle", "sourceSets { test { resources.srcDir fixtureHome } }\n"},
+		"groovy assign":          {"app/build.gradle", "sourceSets { test { resources.srcDirs = fixtureDirs } }\n"},
+		"root lambda":            {"build.gradle.kts", "val dirs = providers.gradleProperty(\"dirs\").get().split(\",\")\nsubprojects { dirs.forEach { file(it).readText() } }\n"},
+		"groovy helper":          {"app/build.gradle", "def addFixtures(p) { sourceSets.test.resources.srcDir(p) }\naddFixtures providers.gradleProperty(\"fixturesDir\").get()\n"},
+		"one unplaced call":      {"app/build.gradle.kts", "fun load(p: String): String { return file(p).readText() }\nval a = load(\"a.json\")\nval b = load(settingsObject.path)\n"},
+		"template":               {"app/build.gradle.kts", "val t = File(projectDir, \"${settingsObject.name}\").readText()\n"},
+		"shadowed built-in":      {"app/build.gradle.kts", "val path = settingsObject.path\nval t = File(path).readText()\n"},
+		"java nio":               {"app/build.gradle.kts", "val t = java.nio.file.Files.readString(settingsObject.path)\n"},
+		"nio path":               {"app/build.gradle.kts", "val t = Files.readAllBytes(Path(settingsObject.path))\n"},
+		"absolute stream":        {"app/build.gradle.kts", "val s = FileInputStream(\"/work/repo/core/fixture.properties\")\n"},
+		"continued value":        {"app/build.gradle.kts", "val p = if (false) projectDir.path else\n    settingsObject.path\nval t = File(p).readText()\n"},
+		"continued elvis":        {"app/build.gradle.kts", "val p = findProperty(\"x\")?.toString()\n    ?: settingsObject.path\nval t = File(p).readText()\n"},
+		"compound assignment":    {"app/build.gradle.kts", "var p = \"fixtures/\"\np += settingsObject.path\nval t = file(p).readText()\n"},
+		"reassignment":           {"app/build.gradle.kts", "var p = \"fixtures/a.json\"\np = settingsObject.path\nval t = file(p).readText()\n"},
+		"joined names":           {"app/build.gradle.kts", "val left = \"fix\"\nval right = \"tures\"\nandroid.sourceSets[\"test\"].resources.srcDir(left + right)\n"},
+		"unbraced if":            {"app/build.gradle.kts", "var p = \"fixtures/\"\nif (true) p += settingsObject.path\nval t = file(p).readText()\n"},
+		"grouped join":           {"app/build.gradle.kts", "val left = \"fix\"\nval right = \"tures\"\nandroid.sourceSets[\"test\"].resources.srcDir((left) + (right))\n"},
+		"module directory":       {"app/build.gradle.kts", "android.sourceSets[\"test\"].resources.srcDir(projectDir)\n"},
+		"named child":            {"app/build.gradle.kts", "val base = file(\"fixtures\")\nval child = \"../core/x.json\"\nval text = File(base, child).readText()\n"},
+		"module directory alias": {"app/build.gradle.kts", "val d = layout.projectDirectory.asFile\nandroid.sourceSets[\"test\"].resources.srcDir(d)\n"},
+		"zip file":               {"app/build.gradle.kts", "val z = ZipFile(settingsObject.path)\n"},
+		"shadowed parameter":     {"app/build.gradle.kts", "fun load(name: String) = file(name).readText()\nval t = load(settingsObject.path)\n"},
+		"lambda over lookup":     {"app/build.gradle.kts", "val xs = listOf(\"a\").map { System.getenv(it) }\nval t = xs.map { file(it).readText() }\n"},
 	} {
 		files := fixture()
 		if edit[0] == "app/build.gradle" {
@@ -1067,12 +1069,13 @@ func TestGMSV0004UnplacedReadFailsClosed(t *testing.T) {
 		"placed":      "val base = file(\"fixtures\")\nval t = File(base, \"a.json\").readText()\nval u = listOf(\"b\").map { file(it).readText() }\n",
 		"project dir": "val t = File(projectDir, \"x.json\").readText()\nval d = File(temporaryDir, \"w\").apply { mkdirs() }\nFile(d, \"a\").writeBytes(ByteArray(0))\n",
 		"vouched":     "val t = File(fixtureHome).readText()\n",
-		"helper calls": "fun load(f: File, n: String = \"a\"): String { return File(f, n).readText() }\n" +
-			"fun fixture(dir: File): File = dir.apply { mkdirs() }\nval a = load(fixture(file(\"x\")))\nval b = load(n = \"b\", f = projectDir)\n",
-		"declared built-in": "val path = \"fixtures/a.json\"\nval t = File(projectDir, path).readText()\nval u = file(\"b\").path\n",
+		"helper calls": "fun load(f: File, n: String = \"a\"): String { return f.resolve(n).readText() }\n" +
+			"fun fixture(dir: File): File = dir.apply { mkdirs() }\nval a = load(fixture(file(\"x\")))\nval b = load(n = \"b\", f = file(\"y\"))\n",
+		"declared built-in": "val path = \"fixtures/a.json\"\nval t = file(path).readText()\nval u = file(\"b\").path\n",
 		"chained lambdas": "val abis = listOf(\"arm64\")\nval missing = (listOf(\"a\") + abis.flatMap { listOf(\"lib/$it/x.so\") })\n" +
 			"    .filterNot { file(it).isFile }\nfile(\"img\").listFiles { f -> f.extension == \"png\" }?.sortedBy { it.name }\n" +
-			"    ?.forEach { src -> src.copyTo(File(file(\"out\"), src.name)) }\n",
+			"    ?.forEach { src -> src.copyTo(File(file(\"out\"), src.name)) }\n" +
+			"file(\"golden\").listFiles()?.forEach { c -> File(file(\"base\"), c.name).readBytes() }\n",
 	} {
 		files := fixture()
 		files["app/build.gradle.kts"] = &fstest.MapFile{Data: []byte(build)}
