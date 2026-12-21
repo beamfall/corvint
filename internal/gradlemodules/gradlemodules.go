@@ -3038,12 +3038,17 @@ func (r resolver) added(value string, at int) bool {
 // aliasOf names the variable that use is the whole value of, as alias for
 // dirs in val alias = dirs or a later alias = dirs.
 func (r resolver) aliasOf(use []int) (string, bool) {
-	// val alias = (dirs) is the same alias: unwrap grouping parentheses, not
-	// a call's (f(dirs)).
+	// val alias = (dirs) and val alias = dirs as MutableList<String> are the
+	// same alias: unwrap casts and grouping parentheses, not a call's
+	// (f(dirs)).
 	use = []int{use[0], use[1]}
 	for {
 		before := strings.TrimRight(r.build[:use[0]], " \t\r\n")
 		after := strings.TrimLeft(r.build[use[1]:], " \t\r\n")
+		if c := castSuffix.FindStringIndex(after); c != nil {
+			use = []int{use[0], len(r.build) - len(after) + c[1]}
+			continue
+		}
 		if !strings.HasSuffix(before, "(") || !strings.HasPrefix(after, ")") {
 			break
 		}
@@ -3073,6 +3078,9 @@ func (r resolver) aliasOf(use []int) (string, bool) {
 func isNameByte(c byte) bool {
 	return c == '_' || '0' <= c && c <= '9' || 'a' <= c && c <= 'z' || 'A' <= c && c <= 'Z'
 }
+
+// castSuffix is a cast after a value: as MutableList<String>, as? List.
+var castSuffix = regexp.MustCompile(`^as\??[ \t]+[A-Za-z_][\w.]*(?:<[^()\n=;]*>)?\??`)
 
 // chainLink is one call chained onto a value: .map, ?.let.
 var chainLink = regexp.MustCompile(`^\s*\??\.\s*[A-Za-z_]\w*[ \t]*`)
