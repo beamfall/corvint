@@ -1064,6 +1064,8 @@ func TestGMSV0004UnplacedReadFailsClosed(t *testing.T) {
 		"collection add":                 {"app/build.gradle.kts", "val dirs = mutableListOf(\"fixtures\")\ndirs.add(settingsObject.path)\nandroid.sourceSets[\"test\"].resources.srcDirs(dirs)\n"},
 		"collection apply":               {"app/build.gradle.kts", "val dirs = mutableListOf(\"fixtures\")\ndirs.apply { add(other) }\nandroid.sourceSets[\"test\"].resources.srcDirs(dirs)\n"},
 		"collection index":               {"app/build.gradle.kts", "val dirs = arrayOf(\"fixtures\")\ndirs[0] = other\nandroid.sourceSets[\"test\"].resources.srcDirs(*dirs)\n"},
+		"helper module directory":        {"app/build.gradle.kts", "fun fixtures() = projectDir\nandroid.sourceSets[\"test\"].resources.srcDir(fixtures())\n"},
+		"helper working directory read":  {"app/build.gradle.kts", "fun data() = \"core/x.json\"\nval t = File(data()).readText()\n"},
 		"zip file":                       {"app/build.gradle.kts", "val z = ZipFile(settingsObject.path)\n"},
 		"shadowed parameter":             {"app/build.gradle.kts", "fun load(name: String) = file(name).readText()\nval t = load(settingsObject.path)\n"},
 		"lambda over lookup":             {"app/build.gradle.kts", "val xs = listOf(\"a\").map { System.getenv(it) }\nval t = xs.map { file(it).readText() }\n"},

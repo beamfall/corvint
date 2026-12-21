@@ -130,12 +130,12 @@ All requirements are experimental under the owner's standing lane auto-accept (2
     name joined into a path with `+`, as in `srcDir(left + right)`, fails closed unless it is
     declared as a collection, such as `listOf(...)`, in parentheses too; a read of a
     whole module or root directory, as in `srcDir(projectDir)`, `srcDir(projectDir.path)`, `file(".")`, an
-    element of `srcDirs(...)` or `listOf(...)`, in parentheses, or through a name assigned one, fails
+    element of `srcDirs(...)` or `listOf(...)`, in parentheses, or through a name assigned one or a helper returning one, fails
     closed because it covers the modules nested in it; so does a `File`, `Paths.get`, `Path.of` or
     `Path` call whose later argument is not a literal or a file's own name (`src.name`), as in
     `File(base, child)`; a Java file API (`File`, `FileInputStream`, `FileReader`,
     `RandomAccessFile`, `ZipFile`, `JarFile`, `Path`, `Paths.get`, `Path.of`) given a relative string
-    first, directly, in parentheses or through a name, fails closed because it resolves against the JVM's working
+    first, directly, in parentheses or through a name or helper, fails closed because it resolves against the JVM's working
     directory, not the module), Groovy's bare `srcDir x`
     or `srcDirs = x`, or the receiver of a read (`readText`, `readLines`, `readBytes`, `inputStream`,
     `bufferedReader`, `reader`, `forEachLine`, `useLines`, `eachLine`, `withReader`, `newReader`, Groovy

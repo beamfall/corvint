@@ -2147,6 +2147,9 @@ func (r resolver) wholeDir(value string, depth int) bool {
 	if parts := splitArguments(value, "+"); len(parts) > 1 {
 		return r.anyWholeDir(parts, depth)
 	}
+	if body, ok := r.helperResult(value); ok {
+		return r.wholeDir(body, depth+1)
+	}
 	if !identifier.MatchString(value) {
 		return false
 	}
@@ -2193,7 +2196,13 @@ func (r resolver) relativeBase(value string, depth int) bool {
 	if l := stringLiteral.FindStringIndex(value); l != nil && l[0] == 0 && l[1] == len(value) {
 		return !strings.HasPrefix(value[1:], "$")
 	}
-	if depth > 8 || !identifier.MatchString(value) {
+	if depth > 8 {
+		return false
+	}
+	if body, ok := r.helperResult(value); ok {
+		return r.relativeBase(body, depth+1)
+	}
+	if !identifier.MatchString(value) {
 		return false
 	}
 	for _, m := range regexp.MustCompile(`\b`+regexp.QuoteMeta(value)+`\s*(?::[^=\n]*)?=`).FindAllStringIndex(r.build, -1) {
@@ -2206,6 +2215,25 @@ func (r resolver) relativeBase(value string, depth int) bool {
 	}
 	return false
 }
+
+// helperResult returns what a call to a helper with an expression body
+// returns, as fixtures() for fun fixtures() = projectDir.
+func (r resolver) helperResult(value string) (string, bool) {
+	m := helperCall.FindStringSubmatchIndex(value)
+	if m == nil || closerOf(value[m[1]:]) != len(value)-m[1]-1 {
+		return "", false
+	}
+	name := value[m[2]:m[3]]
+	for _, h := range r.helpers() {
+		if h.name == name && h.expression {
+			return strings.TrimSpace(r.build[h.body[0]:h.body[1]]), true
+		}
+	}
+	return "", false
+}
+
+// helperCall opens a call to a bare name: fixtures(.
+var helperCall = regexp.MustCompile(`^([A-Za-z_]\w*)\s*\(`)
 
 // ungroup trims value and drops parentheses that enclose all of it:
 // ((projectDir)) is projectDir.
