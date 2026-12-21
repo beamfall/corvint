@@ -940,6 +940,8 @@ func TestGMSV0004UnmodelledPathArgumentsFailClosed(t *testing.T) {
 		"at sign":         {"app/build.gradle.kts", "sourceSets { test { resources.srcDir(\"fixtures/data@v2\") } }\n"},
 		"root setSrcDirs": {"build.gradle.kts", "subprojects { sourceSets { test { resources.setSrcDirs(listOf(\"$fixtures/data\")) } } }\n"},
 		"root assignment": {"build.gradle", "subprojects { sourceSets { test { resources.srcDirs = [\"$fixtures/data\"] } } }\n"},
+		"absolute":        {"app/build.gradle.kts", "sourceSets { test { resources.srcDir(\"/work/repo/core/fixtures\") } }\n"},
+		"root absolute":   {"build.gradle.kts", "subprojects { sourceSets { test { resources.srcDir(\"/work/repo/core/fixtures\") } } }\n"},
 		"root property":   {"build.gradle.kts", "val key = \"fixturesDir\"\nsubprojects { sourceSets { test { resources.srcDir(providers.gradleProperty(key).get()) } } }\n"},
 		"root via a name": {"build.gradle.kts", "val p = \"$fixtures/data\"\nsubprojects { sourceSets { test { resources.srcDir(p) } } }\n"},
 		"saved parent":    {"app/build.gradle.kts", "val fixtures = file(\"fixtures\")\nsourceSets { test { resources.srcDir(fixtures.parentFile.parentFile.resolve(\"core/fixtures\")) } }\n"},

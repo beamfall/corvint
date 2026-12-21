@@ -710,6 +710,11 @@ func readProject(fsys fs.FS, vouched map[string][]string, vouchedSettings []stri
 		}
 		clean, ok := relativeDir(".", read)
 		if !ok {
+			// An absolute path a path call takes can name any module's
+			// files (GMS-V0-004).
+			if path.IsAbs(read) && (pathArgument(root, loc[0]) || flowsToPathCall(root, loc[0])) {
+				return project{}, fmt.Errorf("%s reads an absolute path %q, which is not modelled", rootName, read)
+			}
 			continue
 		}
 		for _, module := range everyModule {
@@ -893,6 +898,12 @@ func readProject(fsys fs.FS, vouched map[string][]string, vouchedSettings []stri
 						return project{}, fmt.Errorf("%s reads a path %q this reader does not model", name, read)
 					}
 					continue
+				}
+				// srcDir("/work/repo/core/fixtures") can name any module's
+				// files: an absolute path a path call takes fails closed
+				// (GMS-V0-008).
+				if path.IsAbs(read) && (pathArgument(build, loc[0]) || flowsToPathCall(build, loc[0])) {
+					return project{}, fmt.Errorf("%s reads an absolute path %q, which is not modelled", name, read)
 				}
 				// file("src").parentFile.resolve("x") reads x, not src.
 				if changesPath(build, loc) {
