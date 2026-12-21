@@ -19,6 +19,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 	"unicode"
 )
 
@@ -84,7 +85,8 @@ func (c Config) Validate() error {
 			return fmt.Errorf("gradle.languages has an invalid language %q", language)
 		}
 	}
-	for module, tasks := range c.Modules {
+	for _, module := range slices.Sorted(maps.Keys(c.Modules)) {
+		tasks := c.Modules[module]
 		if !projectPath(module) {
 			return fmt.Errorf("gradle.modules has an invalid project path %q", module)
 		}
@@ -99,7 +101,8 @@ func (c Config) Validate() error {
 			return fmt.Errorf("gradle.always has an invalid task %q", task)
 		}
 	}
-	for module, paths := range c.Reads {
+	for _, module := range slices.Sorted(maps.Keys(c.Reads)) {
+		paths := c.Reads[module]
 		if !projectPath(module) {
 			return fmt.Errorf("gradle.reads has an invalid project path %q", module)
 		}
@@ -109,7 +112,8 @@ func (c Config) Validate() error {
 			}
 		}
 	}
-	for module, arguments := range c.ComputedReads {
+	for _, module := range slices.Sorted(maps.Keys(c.ComputedReads)) {
+		arguments := c.ComputedReads[module]
 		if module != ":" && !projectPath(module) {
 			return fmt.Errorf("gradle.computedReads has an invalid project path %q", module)
 		}
@@ -187,7 +191,7 @@ func Select(fsys fs.FS, config Config, changed, observed []string) Selection {
 	if err != nil {
 		return full("%s", err)
 	}
-	for module := range config.Modules {
+	for _, module := range slices.Sorted(maps.Keys(config.Modules)) {
 		if _, ok := project.dirs[module]; !ok {
 			return full("gradle.modules names %s, which the settings do not include", module)
 		}
@@ -583,7 +587,7 @@ func readProject(fsys fs.FS, vouched map[string][]string, vouchedSettings []stri
 	}
 	// include(":a:b") also creates :a; a build file of its own there can
 	// configure :a:b from outside it, which is not modelled (GMS-V0-004).
-	for module := range p.dirs {
+	for _, module := range slices.Sorted(maps.Keys(p.dirs)) {
 		for parent := module[:strings.LastIndex(module, ":")]; parent != ""; parent = parent[:strings.LastIndex(parent, ":")] {
 			if _, included := p.dirs[parent]; included {
 				continue
@@ -637,17 +641,17 @@ func readProject(fsys fs.FS, vouched map[string][]string, vouchedSettings []stri
 	// directory, which Gradle does not fix, so only a path under the root
 	// directory, File(rootDir, "x"), is placed; any other is refused
 	// (GMS-V0-004).
-	literals := stringLiteral.FindAllStringIndex(text, -1)
+	literals := scanLiterals(text)
 	// A directory walk or listing (rootDir.walkTopDown(), dir.listFiles())
 	// finds the files it reads at run time, so no literal places them
 	// (GMS-V0-004).
 	for _, walk := range settingsWalk.FindAllStringIndex(text, -1) {
-		if !slices.ContainsFunc(literals, func(l []int) bool { return l[0] <= walk[0] && walk[0] < l[1] }) {
+		if literalAt(literals, walk[0]) < 0 {
 			return project{}, fmt.Errorf("settings walks or lists a directory (%s), which finds the files it reads at run time and is not modelled", strings.TrimSpace(strings.TrimLeft(text[walk[0]:walk[1]-1], ".")))
 		}
 	}
 	for _, call := range settingsJavaRead.FindAllStringIndex(text, -1) {
-		if slices.ContainsFunc(literals, func(l []int) bool { return l[0] <= call[0] && call[0] < l[1] }) {
+		if literalAt(literals, call[0]) >= 0 {
 			continue
 		}
 		arguments, ok := callArguments(text[call[1]:])
@@ -788,20 +792,21 @@ func readProject(fsys fs.FS, vouched map[string][]string, vouchedSettings []stri
 			return project{}, fmt.Errorf("%s reads a path from property or variable %s that gradle.computedReads[\":\"] does not vouch for", rootName, key)
 		}
 	}
-	for _, loc := range stringLiteral.FindAllStringSubmatchIndex(root, -1) {
+	literals = scanLiterals(root)
+	for _, loc := range literals.spans {
 		read := root[loc[0]+1 : loc[1]-1]
 		// A lookup's key names a property, not a path.
-		if lookupKey(root, loc[0]) {
+		if lookupKey(root, loc[0], literals) {
 			continue
 		}
 		// File(base, "../shared") reads under base (GMS-V0-004).
-		if childArgument(root, loc[0]) {
+		if childArgument(root, loc[0], literals) {
 			return project{}, fmt.Errorf("%s reads %q under a parent path, which is not modelled", rootName, read)
 		}
 		if strings.Contains(read, "$") || joined(root[:loc[0]], root[loc[1]:]) {
 			// A computed path a path call takes, directly or through a
 			// name, can name any module's files (GMS-V0-004).
-			if pathArgument(root, loc[0]) || flowsToPathCall(root, loc[0]) {
+			if pathArgument(root, loc[0], literals) || flowsToPathCall(root, loc[0], literals) {
 				return project{}, fmt.Errorf("%s reads a computed path %q, which is not modelled", rootName, read)
 			}
 			// "$rootDir/core/fixtures" names core after its template, so
@@ -821,7 +826,7 @@ func readProject(fsys fs.FS, vouched map[string][]string, vouchedSettings []stri
 		}
 		// val fixtures = rootProject.file("core/fixtures") then
 		// fixtures.parentFile reads core, not the literal (GMS-V0-004).
-		if changesPath(root, loc) {
+		if changesPath(root, loc, literals) {
 			return project{}, fmt.Errorf("%s changes a path %q it reads, which is not modelled", rootName, read)
 		}
 		clean, ok := relativeDir(".", read)
@@ -830,13 +835,13 @@ func readProject(fsys fs.FS, vouched map[string][]string, vouchedSettings []stri
 		// read there that rootProject.file or rootDir.resolve does not
 		// anchor is not modelled (GMS-V0-008).
 		if ok && inProjectBlock(root, loc[0]) && !rootAnchored.MatchString(root[:loc[0]]) &&
-			(pathArgument(root, loc[0]) || flowsToPathCall(root, loc[0])) {
+			(pathArgument(root, loc[0], literals) || flowsToPathCall(root, loc[0], literals)) {
 			return project{}, fmt.Errorf("%s reads %q relative to each project it configures, which is not modelled", rootName, read)
 		}
 		if !ok {
 			// An absolute path a path call takes can name any module's
 			// files (GMS-V0-004).
-			if path.IsAbs(read) && (pathArgument(root, loc[0]) || flowsToPathCall(root, loc[0])) {
+			if path.IsAbs(read) && (pathArgument(root, loc[0], literals) || flowsToPathCall(root, loc[0], literals)) {
 				return project{}, fmt.Errorf("%s reads an absolute path %q, which is not modelled", rootName, read)
 			}
 			continue
@@ -978,14 +983,15 @@ func readProject(fsys fs.FS, vouched map[string][]string, vouchedSettings []stri
 				return project{}, fmt.Errorf("%s reads a path from property or variable %s that gradle.computedReads does not vouch for", name, key)
 			}
 		}
-		for _, loc := range stringLiteral.FindAllStringSubmatchIndex(build, -1) {
+		literals := scanLiterals(build)
+		for _, loc := range literals.spans {
 			read := build[loc[0]+1 : loc[1]-1]
 			// A lookup's key names a property, not a path.
-			if lookupKey(build, loc[0]) {
+			if lookupKey(build, loc[0], literals) {
 				continue
 			}
 			// File(base, "../shared") reads under base (GMS-V0-008).
-			if childArgument(build, loc[0]) {
+			if childArgument(build, loc[0], literals) {
 				return project{}, fmt.Errorf("%s reads %q under a parent path, which is not modelled", name, read)
 			}
 			// "\u002e\u002e/core" is "../core": an escape is decoded before
@@ -1010,7 +1016,7 @@ func readProject(fsys fs.FS, vouched map[string][]string, vouchedSettings []stri
 					// project vouches for the literal; a message string no
 					// path call takes is not a read (GMS-V0-004, GMS-V0-008).
 					literal := build[loc[0]:loc[1]]
-					if !pathArgument(build, loc[0]) && !flowsToPathCall(build, loc[0]) {
+					if !pathArgument(build, loc[0], literals) && !flowsToPathCall(build, loc[0], literals) {
 						continue
 					}
 					if !slices.Contains(vouched[module], literal) {
@@ -1022,7 +1028,7 @@ func readProject(fsys fs.FS, vouched map[string][]string, vouchedSettings []stri
 					}
 					// file("data/$v").parentFile.resolveSibling("x") leaves
 					// the covering path, own or not.
-					if changesPath(build, loc) {
+					if changesPath(build, loc, literals) {
 						return project{}, fmt.Errorf("%s chains a call that changes %q, which is not modelled", name, read)
 					}
 					// An own covering path is still link-checked: app/data
@@ -1037,7 +1043,7 @@ func readProject(fsys fs.FS, vouched map[string][]string, vouchedSettings []stri
 				if !plainPath.MatchString(read) {
 					// "fixtures/data@v2" taken by a path call is a read
 					// this reader cannot name exactly (GMS-V0-008).
-					if pathArgument(build, loc[0]) || flowsToPathCall(build, loc[0]) {
+					if pathArgument(build, loc[0], literals) || flowsToPathCall(build, loc[0], literals) {
 						return project{}, fmt.Errorf("%s reads a path %q this reader does not model", name, read)
 					}
 					continue
@@ -1045,11 +1051,11 @@ func readProject(fsys fs.FS, vouched map[string][]string, vouchedSettings []stri
 				// srcDir("/work/repo/core/fixtures") can name any module's
 				// files: an absolute path a path call takes fails closed
 				// (GMS-V0-008).
-				if path.IsAbs(read) && (pathArgument(build, loc[0]) || flowsToPathCall(build, loc[0])) {
+				if path.IsAbs(read) && (pathArgument(build, loc[0], literals) || flowsToPathCall(build, loc[0], literals)) {
 					return project{}, fmt.Errorf("%s reads an absolute path %q, which is not modelled", name, read)
 				}
 				// file("src").parentFile.resolve("x") reads x, not src.
-				if changesPath(build, loc) {
+				if changesPath(build, loc, literals) {
 					return project{}, fmt.Errorf("%s chains a call that changes %q, which is not modelled", name, read)
 				}
 				// srcDir("fixtures/data") in app reads app/fixtures/data, which
@@ -1074,7 +1080,7 @@ func readProject(fsys fs.FS, vouched map[string][]string, vouchedSettings []stri
 				return project{}, fmt.Errorf("%s joins %q into a longer path, which is not modelled", name, read)
 			}
 			// file("../core").resolveSibling("x") reads x, not core.
-			if changesPath(build, loc) {
+			if changesPath(build, loc, literals) {
 				return project{}, fmt.Errorf("%s chains a call that changes %q, which is not modelled", name, read)
 			}
 			clean, ok := relativeDir(dir, read)
@@ -1102,12 +1108,10 @@ var operatorWords = map[string]bool{"in": true, "is": true, "as": true, "to": tr
 // starts outside a string literal, so "a project to test" in a description is
 // not read as a call.
 func outsideStrings(text string, pattern *regexp.Regexp) []string {
-	literals := stringLiteral.FindAllStringIndex(text, -1)
+	literals := scanLiterals(text)
 	var arguments []string
 	for _, match := range pattern.FindAllStringSubmatchIndex(text, -1) {
-		inside := slices.ContainsFunc(literals, func(literal []int) bool {
-			return literal[0] <= match[0] && match[0] < literal[1]
-		})
+		inside := literalAt(literals, match[0]) >= 0
 		argument := text[match[2]:match[3]]
 		// project == other, project in list and project as Foo compare or
 		// cast a project; they are not calls.
@@ -1123,12 +1127,12 @@ func outsideStrings(text string, pattern *regexp.Regexp) []string {
 // Groovy's files 'core/a.properties', 'app/b.properties' reads both, and
 // the list may go on past a line that ends in a comma (GMS-V0-004).
 func bareSettingsArguments(text string) []string {
-	literals := stringLiteral.FindAllStringIndex(text, -1)
+	literals := scanLiterals(text)
 	var arguments []string
 	for _, match := range bareSettings.FindAllStringSubmatchIndex(text, -1) {
 		argument := text[match[2]:match[3]]
 		first, _, _ := strings.Cut(argument, " ")
-		if slices.ContainsFunc(literals, func(literal []int) bool { return literal[0] <= match[0] && match[0] < literal[1] }) || operatorWords[first] {
+		if literalAt(literals, match[0]) >= 0 || operatorWords[first] {
 			continue
 		}
 		arguments = append(arguments, argument)
@@ -1234,8 +1238,7 @@ var (
 // srcDirs(listOf<String>("x")) or srcDirs(names.map { "x/$it" }). A string
 // that no enclosing call takes as a path, such as a message, is not. It errs
 // toward true, which fails closed.
-func pathArgument(build string, start int) bool {
-	literals := stringLiteral.FindAllStringIndex(build, -1)
+func pathArgument(build string, start int, literals *literalScan) bool {
 	// Groovy's bare srcDir "x": the call name ends the line's text before it.
 	// A lookup at start may be qualified, as in srcDir System.getenv("X"):
 	// drop its receiver.
@@ -1244,7 +1247,7 @@ func pathArgument(build string, start int) bool {
 		return true
 	}
 	for at := start; ; {
-		opener := enclosingOpener(build, at, literals)
+		opener := enclosingOpener(literals, at)
 		if opener < 0 {
 			return false
 		}
@@ -1253,10 +1256,10 @@ func pathArgument(build string, start int) bool {
 		var m []string
 		switch build[opener] {
 		case '[':
-			m = assignedList.FindStringSubmatch(before)
+			m = assignedList.FindStringSubmatch(nameTail(before))
 		case '(':
 			// listOf<String>( names listOf: skip its type arguments.
-			name := strings.TrimRight(typeArguments.ReplaceAllString(before, ""), " \t")
+			name := nameTail(withoutTypeArguments(before))
 			if r := receiverCall.FindStringSubmatch(name); r != nil && isPathCall(r[1]) {
 				return true
 			}
@@ -1275,8 +1278,7 @@ func pathArgument(build string, start int) bool {
 // File(fixtures, "x").mkdirs(), is not read. A child that leaves its parent,
 // as File(base, "../other.json").readText() does, is not placed however the
 // build uses it: the parent's own read does not cover it.
-func childArgument(build string, start int) bool {
-	literals := stringLiteral.FindAllStringIndex(build, -1)
+func childArgument(build string, start int, literals *literalScan) bool {
 	call := constructorAt(build, start, literals)
 	if call < 0 {
 		return false
@@ -1285,8 +1287,8 @@ func childArgument(build string, start int) bool {
 	if strings.TrimSpace(build[opener+1:start]) == "" {
 		return false
 	}
-	if i := slices.IndexFunc(literals, func(l []int) bool { return l[0] == start }); i >= 0 {
-		child := build[start+1 : literals[i][1]-1]
+	if i := literalAt(literals, start); i >= 0 && literals.spans[i][0] == start {
+		child := build[start+1 : literals.spans[i][1]-1]
 		if path.IsAbs(child) || strings.HasPrefix(child, `\`) || slices.Contains(strings.Split(child, "/"), "..") {
 			return true
 		}
@@ -1296,30 +1298,31 @@ func childArgument(build string, start int) bool {
 
 // constructorAt returns where the File, Paths.get or Path.of call whose
 // argument list holds at begins; -1 when at is not in one.
-func constructorAt(build string, at int, literals [][]int) int {
-	opener := enclosingOpener(build, at, literals)
+func constructorAt(build string, at int, literals *literalScan) int {
+	opener := enclosingOpener(literals, at)
 	if opener < 0 || build[opener] != '(' {
 		return -1
 	}
-	before := strings.TrimRight(typeArguments.ReplaceAllString(build[:opener], ""), " \t")
-	m := trailingName.FindStringSubmatchIndex(before)
+	before := strings.TrimRight(withoutTypeArguments(build[:opener]), " \t")
+	tail := nameTail(before)
+	m := trailingName.FindStringSubmatchIndex(tail)
 	if m == nil {
 		return -1
 	}
-	if name := before[m[2]:m[3]]; name != "File" && name != "Paths.get" && name != "Path.of" {
+	if name := tail[m[2]:m[3]]; name != "File" && name != "Paths.get" && name != "Path.of" {
 		return -1
 	}
-	return m[2]
+	return len(before) - len(tail) + m[2]
 }
 
 // constructedPathRead reports whether the path a constructor call at call
 // builds reaches a path call: directly, through the names bound to it, or as
 // the parent of a further constructor call.
-func constructedPathRead(build string, call int, literals [][]int, depth int) bool {
+func constructedPathRead(build string, call int, literals *literalScan, depth int) bool {
 	if depth > 8 {
 		return false
 	}
-	if pathArgument(build, call) {
+	if pathArgument(build, call, literals) {
 		return true
 	}
 	seen := map[string]bool{}
@@ -1333,7 +1336,7 @@ func constructedPathRead(build string, call int, literals [][]int, depth int) bo
 		}
 		uses := regexp.MustCompile(`\b` + regexp.QuoteMeta(name) + `\b`)
 		for _, use := range uses.FindAllStringIndex(build, -1) {
-			if slices.ContainsFunc(literals, func(l []int) bool { return l[0] <= use[0] && use[0] < l[1] }) {
+			if literalAt(literals, use[0]) >= 0 {
 				continue
 			}
 			// File(name, "x") builds a further path from it.
@@ -1343,7 +1346,7 @@ func constructedPathRead(build string, call int, literals [][]int, depth int) bo
 				}
 				continue
 			}
-			if pathArgument(build, use[0]) || flowsToPathCall(build, use[0]) {
+			if pathArgument(build, use[0], literals) || flowsToPathCall(build, use[0], literals) {
 				return true
 			}
 		}
@@ -1360,11 +1363,10 @@ var leavingChain = regexp.MustCompile(`^(?:\s*\.\s*[A-Za-z_]\w*(?:\s*\(\s*\))?)*
 // before it is read: by a call chained on the path call that takes it, as in
 // file("src").parentFile, or on a name bound to it, as in val f = file("x")
 // then f.parentFile.resolve("core") (GMS-V0-004).
-func changesPath(build string, loc []int) bool {
+func changesPath(build string, loc []int, literals *literalScan) bool {
 	if end := callEnd(build[loc[1]:]); end >= 0 && chainedPath.MatchString(build[loc[1]+end:]) {
 		return true
 	}
-	literals := stringLiteral.FindAllStringIndex(build, -1)
 	seen := map[boundPath]bool{}
 	whole := func(names []string) []boundPath {
 		out := make([]boundPath, len(names))
@@ -1383,7 +1385,7 @@ func changesPath(build string, loc []int) bool {
 		seen[bound] = true
 		uses := regexp.MustCompile(`\b` + regexp.QuoteMeta(bound.name) + `\b`)
 		for _, use := range uses.FindAllStringIndex(build[:bound.body[1]], -1) {
-			if use[0] < bound.body[0] || slices.ContainsFunc(literals, func(l []int) bool { return l[0] <= use[0] && use[0] < l[1] }) {
+			if use[0] < bound.body[0] || literalAt(literals, use[0]) >= 0 {
 				continue
 			}
 			// A helper parameter leaves its path only by a call that names
@@ -1424,12 +1426,12 @@ var lookupCalls = map[string]bool{
 
 // lookupKey reports whether the string literal starting at start is the key
 // a lookup call takes: gradleProperty("x"), System.getenv("X") or extra["x"].
-func lookupKey(build string, start int) bool {
-	opener := enclosingOpener(build, start, stringLiteral.FindAllStringIndex(build, -1))
+func lookupKey(build string, start int, literals *literalScan) bool {
+	opener := enclosingOpener(literals, start)
 	if opener < 0 || build[opener] == '{' {
 		return false
 	}
-	m := trailingName.FindStringSubmatch(strings.TrimRight(build[:opener], " \t"))
+	m := trailingName.FindStringSubmatch(nameTail(build[:opener]))
 	return m != nil && lookupCalls[m[1]]
 }
 
@@ -1441,13 +1443,13 @@ var lookupCall = regexp.MustCompile(`\b(gradleProperty|findProperty|getProperty|
 // value a path call takes, directly or through a declared name, as in
 // srcDir(providers.gradleProperty(key).get()).
 func pathLookups(build string) []string {
-	literals := stringLiteral.FindAllStringIndex(build, -1)
+	literals := scanLiterals(build)
 	var keys []string
 	for _, m := range lookupCall.FindAllStringIndex(build, -1) {
-		if slices.ContainsFunc(literals, func(l []int) bool { return l[0] <= m[0] && m[0] < l[1] }) {
+		if literalAt(literals, m[0]) >= 0 {
 			continue
 		}
-		if !pathArgument(build, m[0]) && !flowsToPathCall(build, m[0]) {
+		if !pathArgument(build, m[0], literals) && !flowsToPathCall(build, m[0], literals) {
 			continue
 		}
 		// val fixturesDir: String by project reads the property its name
@@ -1552,10 +1554,9 @@ func declared(build string, offset int) string {
 // flowsToPathCall reports whether the value at start, bound to a name by
 // the declaration on its line, reaches a path call through that name or a
 // name declared from it, as in val p = "$fixtures/data" then srcDir(p).
-func flowsToPathCall(build string, start int) bool {
-	literals := stringLiteral.FindAllStringIndex(build, -1)
+func flowsToPathCall(build string, start int, literals *literalScan) bool {
 	inLiteral := func(i int) bool {
-		return slices.ContainsFunc(literals, func(l []int) bool { return l[0] <= i && i < l[1] })
+		return literalAt(literals, i) >= 0
 	}
 	seen := map[string]bool{}
 	queue := declaredAround(build, start, literals)
@@ -1579,7 +1580,7 @@ func flowsToPathCall(build string, start int) bool {
 				if inLiteral(use[0]) {
 					continue
 				}
-				if pathArgument(build, use[0]) {
+				if pathArgument(build, use[0], literals) {
 					return true
 				}
 				queue = append(queue, declaredAround(build, use[0], literals)...)
@@ -1614,7 +1615,7 @@ func flowsToPathCall(build string, start int) bool {
 			if inLiteral(use[0]) {
 				continue
 			}
-			if pathArgument(build, use[0]) {
+			if pathArgument(build, use[0], literals) {
 				return true
 			}
 			queue = append(queue, declaredAround(build, use[0], literals)...)
@@ -1632,7 +1633,7 @@ func flowsToPathCall(build string, start int) bool {
 // chainEnd returns where a lambda first chains onto the expression at
 // start, as before .map { in gradleProperty("x").map { file(it) }; -1 when
 // the expression ends with no lambda.
-func chainEnd(build string, start int, literals [][]int) int {
+func chainEnd(build string, start int, literals *literalScan) int {
 	for i := start; i < len(build); {
 		if lambdaCall.MatchString(build[i:]) {
 			return i
@@ -1647,11 +1648,11 @@ func chainEnd(build string, start int, literals [][]int) int {
 			}
 			i += end + 2
 		case c == '"' || c == '\'':
-			l := slices.IndexFunc(literals, func(l []int) bool { return l[0] == i })
-			if l < 0 {
+			l := literalAt(literals, i)
+			if l < 0 || literals.spans[l][0] != i {
 				return -1
 			}
-			i = literals[l][1]
+			i = literals.spans[l][1]
 		default:
 			return -1
 		}
@@ -1680,7 +1681,10 @@ var (
 // and for loops.
 func blocksOver(build string, use []int) []valueBlock {
 	var blocks []valueBlock
-	if m := forIn.FindStringSubmatch(build[:use[0]]); m != nil {
+	// Only a for ( just before the name can loop over it.
+	before := build[:use[0]]
+	head := max(strings.LastIndexByte(before, '('), 0)
+	if m := forIn.FindStringSubmatch(before[head-len(nameTail(before[:head])):]); m != nil {
 		if open := strings.IndexByte(build[use[1]:], '{'); open >= 0 {
 			body := use[1] + open + 1
 			if end := closerOf(build[body:]); end >= 0 {
@@ -1714,22 +1718,24 @@ func blocksOver(build string, use []int) []valueBlock {
 // pattern's %s: fun, def, void or a return type, then the name and its (.
 const helperDeclaration = `\b(?:fun|def|void|String|File|Object|Path)\s+(?:<[^>]*>\s*)?(?:\w+\.)*%s\s*\(`
 
+// calledName is the bare name of the call whose ( follows.
+var calledName = regexp.MustCompile(`([A-Za-z_]\w*)\s*$`)
+
 // helpersOver returns the bodies of the build's own functions that receive
 // the value at at as a call argument, as in addFixtures(p) with def
 // addFixtures(dir) { srcDir(dir) }. Every parameter counts, whatever the
 // argument's position, so a value is never lost by miscounting.
-func helpersOver(build string, at int, literals [][]int) []valueBlock {
+func helpersOver(build string, at int, literals *literalScan) []valueBlock {
 	var blocks []valueBlock
-	for opener := enclosingOpener(build, at, literals); opener >= 0; opener = enclosingOpener(build, opener, literals) {
+	for opener := enclosingOpener(literals, at); opener >= 0; opener = enclosingOpener(literals, opener) {
 		if build[opener] != '(' {
 			continue
 		}
-		name := regexp.MustCompile(`([A-Za-z_]\w*)\s*$`).FindStringSubmatch(build[:opener])
+		name := calledName.FindStringSubmatch(nameTail(build[:opener]))
 		if name == nil {
 			continue
 		}
-		decl := regexp.MustCompile(fmt.Sprintf(helperDeclaration, regexp.QuoteMeta(name[1])))
-		for _, d := range decl.FindAllStringIndex(build, -1) {
+		for _, d := range literals.helperDeclarations(name[1]) {
 			if d[1]-1 == opener {
 				continue
 			}
@@ -1745,7 +1751,7 @@ func helpersOver(build string, at int, literals [][]int) []valueBlock {
 				} else if f := strings.Fields(p); len(f) > 0 {
 					p = f[len(f)-1]
 				}
-				if regexp.MustCompile(`^[A-Za-z_]\w*$`).MatchString(p) {
+				if identifier.MatchString(p) {
 					params = append(params, p)
 				}
 			}
@@ -1775,44 +1781,115 @@ func helpersOver(build string, at int, literals [][]int) []valueBlock {
 
 // declaredAround names every declaration whose value holds at, through
 // enclosing calls, lists and lambdas: val p = provider { "x/$v" } binds p.
-func declaredAround(build string, at int, literals [][]int) []string {
+func declaredAround(build string, at int, literals *literalScan) []string {
 	names := []string{declared(build, at)}
-	for opener := enclosingOpener(build, at, literals); opener >= 0; opener = enclosingOpener(build, opener, literals) {
+	for opener := enclosingOpener(literals, at); opener >= 0; opener = enclosingOpener(literals, opener) {
 		names = append(names, declared(build, opener))
 	}
 	return names
 }
 
-// enclosingOpener returns the index of the innermost unclosed (, [ or {
-// before at, skipping string literals whole; -1 when there is none.
-func enclosingOpener(build string, at int, literals [][]int) int {
-	depth := 0
-	for i := at - 1; i >= 0; i-- {
-		if j := literalAt(literals, i); j >= 0 {
-			i = literals[j][0]
+// literalScan is one pass over a script: its string literals, the brackets
+// outside them and the local functions looked up so far. Every string in a
+// script asks about the text around it, so the answers are kept rather than
+// found again for each one.
+type literalScan struct {
+	text string
+	// spans are the literals, quotes included, in order without overlap.
+	spans [][]int
+	// brackets are the ( [ { } ] ) outside literals, in order.
+	brackets []bracket
+	// helpers holds helperDeclarations by name, and bound boundAnywhere.
+	helpers map[string][][]int
+	bound   map[string]bool
+	// functions and settingsHelpers are read on first use.
+	functions       func() []helper
+	settingsHelpers func() [][]int
+}
+
+// bracket is a bracket's index and the innermost opener still unclosed just
+// after it, or -1.
+type bracket struct{ at, open int }
+
+func scanLiterals(text string) *literalScan {
+	s := &literalScan{text: text, spans: stringLiteral.FindAllStringIndex(text, -1), helpers: map[string][][]int{}, bound: map[string]bool{}}
+	s.functions = sync.OnceValue(s.readFunctions)
+	s.settingsHelpers = sync.OnceValue(func() [][]int { return settingsHelper.FindAllStringSubmatchIndex(text, -1) })
+	var open []int
+	next := 0
+	for i := 0; i < len(text); i++ {
+		if next < len(s.spans) && s.spans[next][0] == i {
+			i = s.spans[next][1] - 1
+			next++
 			continue
 		}
-		switch build[i] {
-		case ')', ']', '}':
-			depth++
+		switch text[i] {
 		case '(', '[', '{':
-			if depth == 0 {
-				return i
+			open = append(open, i)
+		case ')', ']', '}':
+			if len(open) > 0 {
+				open = open[:len(open)-1]
 			}
-			depth--
+		default:
+			continue
 		}
+		innermost := -1
+		if len(open) > 0 {
+			innermost = open[len(open)-1]
+		}
+		s.brackets = append(s.brackets, bracket{at: i, open: innermost})
+	}
+	return s
+}
+
+// helperDeclarations finds the script's declarations of the function name.
+func (s *literalScan) helperDeclarations(name string) [][]int {
+	found, ok := s.helpers[name]
+	if !ok {
+		found = regexp.MustCompile(fmt.Sprintf(helperDeclaration, regexp.QuoteMeta(name))).FindAllStringIndex(s.text, -1)
+		s.helpers[name] = found
+	}
+	return found
+}
+
+// enclosingOpener returns the index of the innermost unclosed (, [ or {
+// before at, skipping string literals whole; -1 when there is none.
+func enclosingOpener(literals *literalScan, at int) int {
+	next := sort.Search(len(literals.brackets), func(k int) bool { return literals.brackets[k].at >= at })
+	if next == 0 {
+		return -1
+	}
+	return literals.brackets[next-1].open
+}
+
+// literalAt returns the index of the literal holding offset i, or -1.
+// The literals are in order and do not overlap, so a binary search finds it.
+func literalAt(literals *literalScan, i int) int {
+	spans := literals.spans
+	j := sort.Search(len(spans), func(k int) bool { return spans[k][1] > i })
+	if j < len(spans) && spans[j][0] <= i {
+		return j
 	}
 	return -1
 }
 
-// literalAt returns the index of the literal holding offset i, or -1.
-// literals are in order and do not overlap, so a binary search finds it.
-func literalAt(literals [][]int, i int) int {
-	j := sort.Search(len(literals), func(k int) bool { return literals[k][1] > i })
-	if j < len(literals) && literals[j][0] <= i {
-		return j
+// nameTail is the end of text that holds only names, spaces, dots, + and =.
+// A pattern for what ends just before a bracket, such as trailingName, can
+// match nothing earlier, so it need not search the whole script.
+func nameTail(text string) string {
+	return text[strings.LastIndexFunc(text, func(r rune) bool {
+		return !(r == '_' || r == '.' || r == '+' || r == '=' || strings.ContainsRune(" \t\n\f\r", r) ||
+			'0' <= r && r <= '9' || 'a' <= r && r <= 'z' || 'A' <= r && r <= 'Z')
+	})+1:]
+}
+
+// withoutTypeArguments drops the type arguments text ends with: listOf<String>
+// is listOf.
+func withoutTypeArguments(text string) string {
+	if !strings.HasSuffix(strings.TrimRight(text, " \t\n\f\r"), ">") {
+		return text
 	}
-	return -1
+	return typeArguments.ReplaceAllString(text, "")
 }
 
 func joined(before, after string) bool {
@@ -2094,9 +2171,9 @@ var (
 // an argument whose exact text, or any of whose literals, vouched lists is
 // accepted (GMS-V0-004, GMS-V0-008).
 func unresolvedRead(build string, vouched []string) string {
-	literals := stringLiteral.FindAllStringIndex(build, -1)
+	literals := scanLiterals(build)
 	inLiteral := func(i int) bool {
-		return slices.ContainsFunc(literals, func(l []int) bool { return l[0] <= i && i < l[1] })
+		return literalAt(literals, i) >= 0
 	}
 	type sink struct {
 		at       int
@@ -2383,7 +2460,7 @@ func (r resolver) boundWholeDir(args []string, at int) bool {
 		// the sink sits in is never missed.
 		loop := regexp.MustCompile(`\bfor\s*\(\s*(?:va[lr]\s+|def\s+)?` + regexp.QuoteMeta(name) + `\s*(?::[^()]*?)?\s*(?:\bin\b|:)\s*`)
 		for _, m := range loop.FindAllStringIndex(r.build, -1) {
-			if slices.ContainsFunc(r.literals, func(l []int) bool { return l[0] <= m[0] && m[0] < l[1] }) {
+			if literalAt(r.literals, m[0]) >= 0 {
 				continue
 			}
 			open := strings.LastIndexByte(r.build[:m[1]], '(')
@@ -2403,7 +2480,7 @@ func (r resolver) boundWholeDir(args []string, at int) bool {
 type resolver struct {
 	build    string
 	vouched  []string
-	literals [][]int
+	literals *literalScan
 	seen     map[string]bool
 	// collections names the aliases of a collection: val alias = dirs
 	// shares dirs, so alias's uses are checked as a collection's.
@@ -2412,7 +2489,7 @@ type resolver struct {
 
 // receiverBefore returns the expression a call at dot is made on, as
 // file("x") before .readText(): names, dots, literals and bracketed groups.
-func receiverBefore(build string, dot int, literals [][]int) string {
+func receiverBefore(build string, dot int, literals *literalScan) string {
 	i := dot
 	for i > 0 {
 		c := build[i-1]
@@ -2434,11 +2511,11 @@ func receiverBefore(build string, dot int, literals [][]int) string {
 			}
 			i = open
 		case c == '"' || c == '\'':
-			l := slices.IndexFunc(literals, func(l []int) bool { return l[1] == i })
-			if l < 0 {
+			l := literalAt(literals, i-1)
+			if l < 0 || literals.spans[l][1] != i {
 				return build[:dot]
 			}
-			i = literals[l][0]
+			i = literals.spans[l][0]
 		default:
 			return build[i:dot]
 		}
@@ -2490,15 +2567,17 @@ func (r resolver) value(value string, start int) bool {
 	// vouched path literal is resolved, and only that literal. Either way the
 	// call's other values, srcDirs("data/$v", fixtureHome)'s fixtureHome, are
 	// still checked.
-	for _, l := range stringLiteral.FindAllStringIndex(value, -1) {
+	literals := scanLiterals(value)
+	for _, l := range literals.spans {
 		if !slices.Contains(vouched, value[l[0]:l[1]]) {
 			continue
 		}
-		if !lookupKey(value, l[0]) {
+		if !lookupKey(value, l[0], literals) {
 			value = blank(value, l[0], l[1])
+			literals = scanLiterals(value)
 			continue
 		}
-		opener := enclosingOpener(value, l[0], stringLiteral.FindAllStringIndex(value, -1))
+		opener := enclosingOpener(literals, l[0])
 		end := closerOf(value[opener+1:])
 		if end < 0 {
 			return false
@@ -2526,6 +2605,7 @@ func (r resolver) value(value string, start int) bool {
 				at += close + 2
 			}
 		}
+		literals = scanLiterals(value)
 	}
 	if strings.TrimSpace(value) == "" {
 		return true
@@ -2760,10 +2840,10 @@ func helperParams(list string) []string {
 // relocate(base) and relocate(file("fixtures")) pass it to p in
 // fun relocate(p: File) = p.resolve("../other"). A path another call
 // derives first, File(base, name), is not the path at.
-func helperParamsAround(build string, at int, literals [][]int) []boundPath {
+func helperParamsAround(build string, at int, literals *literalScan) []boundPath {
 	token := ""
-	if j := literalAt(literals, at); j >= 0 && literals[j][0] == at {
-		token = build[literals[j][0]:literals[j][1]]
+	if j := literalAt(literals, at); j >= 0 && literals.spans[j][0] == at {
+		token = build[literals.spans[j][0]:literals.spans[j][1]]
 	} else if m := leadingName.FindString(build[at:]); m != "" {
 		token = m
 	}
@@ -2771,12 +2851,12 @@ func helperParamsAround(build string, at int, literals [][]int) []boundPath {
 		return nil
 	}
 	var bounds []boundPath
-	for opener := enclosingOpener(build, at, literals); opener >= 0 && build[opener] == '('; opener = enclosingOpener(build, opener, literals) {
+	for opener := enclosingOpener(literals, at); opener >= 0 && build[opener] == '('; opener = enclosingOpener(literals, opener) {
 		end := closerOf(build[opener+1:])
 		if end < 0 {
 			return bounds
 		}
-		m := trailingName.FindStringSubmatch(strings.TrimRight(build[:opener], " \t"))
+		m := trailingName.FindStringSubmatch(nameTail(build[:opener]))
 		if m == nil {
 			return bounds
 		}
@@ -2798,7 +2878,7 @@ func helperParamsAround(build string, at int, literals [][]int) []boundPath {
 		if position < 0 && named == "" {
 			return bounds
 		}
-		for _, h := range settingsHelper.FindAllStringSubmatchIndex(build, -1) {
+		for _, h := range literals.settingsHelpers() {
 			if build[h[2]:h[3]] != m[1] || h[4]-1 == opener {
 				continue
 			}
@@ -2834,9 +2914,9 @@ var leadingName = regexp.MustCompile(`^[A-Za-z_]\w*`)
 var settingsHelper = regexp.MustCompile(`\b(?:fun|def)\s+(?:<[^>]*>\s*)?([A-Za-z_]\w*)\s*\(([^()]*)\)`)
 
 func savedSettingsChain(text string) error {
-	literals := stringLiteral.FindAllStringIndex(text, -1)
+	literals := scanLiterals(text)
 	inLiteral := func(at int) bool {
-		return slices.ContainsFunc(literals, func(l []int) bool { return l[0] <= at && at < l[1] })
+		return literalAt(literals, at) >= 0
 	}
 	saved := map[string]bool{}
 	for changed := true; changed; {
@@ -3011,7 +3091,7 @@ func (r resolver) parameterArguments(name string, at int) (args [][]int, bound b
 		fallback = []int{inner.params[index][0] + eq + 1, inner.params[index][1]}
 	}
 	for _, use := range regexp.MustCompile(`\b`+regexp.QuoteMeta(inner.name)+`\b`).FindAllStringIndex(build, -1) {
-		if use[0] == inner.at || slices.ContainsFunc(r.literals, func(l []int) bool { return l[0] <= use[0] && use[0] < l[1] }) {
+		if use[0] == inner.at || literalAt(r.literals, use[0]) >= 0 {
 			continue
 		}
 		open := use[1] + len(build[use[1]:]) - len(strings.TrimLeft(build[use[1]:], " \t"))
@@ -3177,7 +3257,7 @@ func member(text string, at int) bool {
 // function it declares.
 func (r resolver) binds(name string, at int) bool {
 	build := r.build
-	for opener := enclosingOpener(build, at, r.literals); opener >= 0; opener = enclosingOpener(build, opener, r.literals) {
+	for opener := enclosingOpener(r.literals, at); opener >= 0; opener = enclosingOpener(r.literals, opener) {
 		if build[opener] != '{' {
 			continue
 		}
@@ -3189,18 +3269,8 @@ func (r resolver) binds(name string, at int) bool {
 			}
 		}
 	}
-	quoted := regexp.QuoteMeta(name)
-	if regexp.MustCompile(`\bfor\s*\(\s*(?:\w+\s*,\s*)?\(?\s*`+quoted+`\b`).MatchString(build) ||
-		regexp.MustCompile(`\bfun\s+(?:<[^>]*>\s*)?(?:[\w.]+\.)?`+quoted+`\s*\(`).MatchString(build) {
+	if r.literals.boundAnywhere(name) {
 		return true
-	}
-	for _, use := range regexp.MustCompile(`\b`+quoted+`\b`).FindAllStringIndex(build, -1) {
-		if slices.ContainsFunc(r.literals, func(l []int) bool { return l[0] <= use[0] && use[0] < l[1] }) {
-			continue
-		}
-		if m := declaredValue.FindStringSubmatchIndex(build[use[1]:]); m != nil && declared(build, use[1]+m[2]+1) == name {
-			return true
-		}
 	}
 	for _, h := range r.helpers() {
 		if at < h.body[0] || at >= h.body[1] {
@@ -3210,6 +3280,34 @@ func (r resolver) binds(name string, at int) bool {
 			if strings.TrimSpace(strings.SplitN(build[p[0]:p[1]], ":", 2)[0]) == name {
 				return true
 			}
+		}
+	}
+	return false
+}
+
+// boundAnywhere reports whether the script loops over name, or declares it
+// as a value or function, wherever that is.
+func (s *literalScan) boundAnywhere(name string) bool {
+	found, ok := s.bound[name]
+	if !ok {
+		found = s.findBound(name)
+		s.bound[name] = found
+	}
+	return found
+}
+
+func (s *literalScan) findBound(name string) bool {
+	quoted := regexp.QuoteMeta(name)
+	if regexp.MustCompile(`\bfor\s*\(\s*(?:\w+\s*,\s*)?\(?\s*`+quoted+`\b`).MatchString(s.text) ||
+		regexp.MustCompile(`\bfun\s+(?:<[^>]*>\s*)?(?:[\w.]+\.)?`+quoted+`\s*\(`).MatchString(s.text) {
+		return true
+	}
+	for _, use := range regexp.MustCompile(`\b`+quoted+`\b`).FindAllStringIndex(s.text, -1) {
+		if literalAt(s, use[0]) >= 0 {
+			continue
+		}
+		if m := declaredValue.FindStringSubmatchIndex(s.text[use[1]:]); m != nil && declared(s.text, use[1]+m[2]+1) == name {
+			return true
 		}
 	}
 	return false
@@ -3275,7 +3373,7 @@ func (r resolver) passedToHelper(name string, use []int) bool {
 		return true
 	}
 	// addDirs(x, dirs) passes it inside an argument list.
-	for opener := enclosingOpener(build, use[0], r.literals); opener >= 0; opener = enclosingOpener(build, opener, r.literals) {
+	for opener := enclosingOpener(r.literals, use[0]); opener >= 0; opener = enclosingOpener(r.literals, opener) {
 		if build[opener] != '(' {
 			continue
 		}
@@ -3319,8 +3417,8 @@ func (r resolver) followedUse(use []int) bool {
 			return true
 		}
 	}
-	if opener := enclosingOpener(build, use[0], r.literals); opener >= 0 && build[opener] == '(' {
-		if m := trailingName.FindStringSubmatch(strings.TrimRight(build[:opener], " \t")); m != nil && isPathCall(m[1]) {
+	if opener := enclosingOpener(r.literals, use[0]); opener >= 0 && build[opener] == '(' {
+		if m := trailingName.FindStringSubmatch(nameTail(build[:opener])); m != nil && isPathCall(m[1]) {
 			return true
 		}
 	}
@@ -3481,7 +3579,7 @@ func (r resolver) name(name string, at int) bool {
 	collection := r.isCollection(name)
 	uses := regexp.MustCompile(`\b` + regexp.QuoteMeta(name) + `\b`)
 	for _, use := range uses.FindAllStringIndex(build, -1) {
-		if slices.ContainsFunc(literals, func(l []int) bool { return l[0] <= use[0] && use[0] < l[1] }) {
+		if literalAt(literals, use[0]) >= 0 {
 			continue
 		}
 		rest := build[use[1]:]
@@ -3587,31 +3685,33 @@ var helperReturn = regexp.MustCompile(`^\s*(?::\s*[\w.<>?, ]+?)?\s*([{=])`)
 
 // helpers lists the functions the build declares whose bodies this reader
 // can bound.
-func (r resolver) helpers() []helper {
+func (r resolver) helpers() []helper { return r.literals.functions() }
+
+func (s *literalScan) readFunctions() []helper {
 	var out []helper
-	for _, m := range helperStart.FindAllStringSubmatchIndex(r.build, -1) {
-		if slices.ContainsFunc(r.literals, func(l []int) bool { return l[0] <= m[0] && m[0] < l[1] }) {
+	for _, m := range helperStart.FindAllStringSubmatchIndex(s.text, -1) {
+		if literalAt(s, m[0]) >= 0 {
 			continue
 		}
-		end := closerOf(r.build[m[1]:])
+		end := closerOf(s.text[m[1]:])
 		if end < 0 {
 			continue
 		}
 		close := m[1] + end
-		ret := helperReturn.FindStringSubmatchIndex(r.build[close+1:])
+		ret := helperReturn.FindStringSubmatchIndex(s.text[close+1:])
 		if ret == nil {
 			continue
 		}
-		h := helper{name: r.build[m[2]:m[3]], at: m[2], params: topLevel(r.build, m[1], close)}
+		h := helper{name: s.text[m[2]:m[3]], at: m[2], params: topLevel(s.text, m[1], close)}
 		open := close + 1 + ret[2]
-		if r.build[open] == '{' {
-			bodyEnd := closerOf(r.build[open+1:])
+		if s.text[open] == '{' {
+			bodyEnd := closerOf(s.text[open+1:])
 			if bodyEnd < 0 {
 				continue
 			}
 			h.body = []int{open + 1, open + 1 + bodyEnd}
 		} else {
-			h.body, h.expression = []int{open + 1, expressionEnd(r.build, open+1)}, true
+			h.body, h.expression = []int{open + 1, expressionEnd(s.text, open+1)}, true
 		}
 		out = append(out, h)
 	}
@@ -3694,7 +3794,7 @@ func (r resolver) parameter(name string, at int) (ok, bound bool) {
 	}
 	calls := 0
 	for _, use := range regexp.MustCompile(`\b`+regexp.QuoteMeta(inner.name)+`\b`).FindAllStringIndex(build, -1) {
-		if use[0] == inner.at || slices.ContainsFunc(literals, func(l []int) bool { return l[0] <= use[0] && use[0] < l[1] }) {
+		if use[0] == inner.at || literalAt(literals, use[0]) >= 0 {
 			continue
 		}
 		open := use[1] + len(build[use[1]:]) - len(strings.TrimLeft(build[use[1]:], " \t"))
@@ -3842,7 +3942,7 @@ func topLevel(build string, from, to int) [][]int {
 // passes to its parameter name, as xs in xs.map { srcDir(it) }, and where
 // that lambda's call starts; -1 when no enclosing lambda takes name.
 func (r resolver) lambdaReceiver(name string, at int) (string, int) {
-	for opener := enclosingOpener(r.build, at, r.literals); opener >= 0; opener = enclosingOpener(r.build, opener, r.literals) {
+	for opener := enclosingOpener(r.literals, at); opener >= 0; opener = enclosingOpener(r.literals, opener) {
 		if r.build[opener] != '{' {
 			continue
 		}

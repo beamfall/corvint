@@ -214,6 +214,33 @@ func TestGMSV0002InvalidConfigIsFull(t *testing.T) {
 	}
 }
 
+// One change set must plan to one reason: the reason is part of the plan
+// shards compare, so map order must not choose it.
+func TestGMSV0004FallbackReasonIsStable(t *testing.T) {
+	missing, invalid := map[string][]string{}, map[string][]string{}
+	for _, name := range []string{"z1", "z2", "z3", "z4", "z5", "a1"} {
+		missing[":"+name], invalid[name] = nil, nil
+	}
+	for name, tc := range map[string]struct {
+		mutate func(*Config)
+		want   string
+	}{
+		"missing module": {func(c *Config) { c.Modules = missing }, "gradle.modules names :a1, which the settings do not include"},
+		"invalid module": {func(c *Config) { c.Modules = invalid }, `gradle.modules has an invalid project path "a1"`},
+		"invalid read":   {func(c *Config) { c.Reads = invalid }, `gradle.reads has an invalid project path "a1"`},
+		"invalid vouch":  {func(c *Config) { c.ComputedReads = invalid }, `gradle.computedReads has an invalid project path "a1"`},
+	} {
+		cfg := config()
+		tc.mutate(&cfg)
+		for range 20 {
+			if got := Select(fixture(), cfg, []string{"core/src/main/kotlin/Core.kt"}, nil); !got.Full || got.Reason != tc.want {
+				t.Errorf("%s: Select = %+v, want Full with %q", name, got, tc.want)
+				break
+			}
+		}
+	}
+}
+
 // GMS-V0-008: a declared run-time read selects the reading module and its
 // dependents when the read path changes.
 func TestGMSV0008DeclaredReads(t *testing.T) {
