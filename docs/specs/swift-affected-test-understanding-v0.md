@@ -224,8 +224,8 @@ a complete executable plan. An absent shared scheme or XCUITest app-host edge is
   writes its own caches, describe SHALL run under `/usr/bin/sandbox-exec` with a profile that denies
   the network and every file write outside that directory, with SwiftPM's own manifest sandbox
   turned off (`--disable-sandbox`) because the two cannot nest. The same profile SHALL deny
-  reading file contents anywhere but that directory, the toolchain, the developer directory and
-  the system (`/System`, `/usr`, `/bin`, `/sbin`, `/dev`, `/Library/Developer`,
+  reading file contents anywhere but that directory, the toolchain, the developer directory xcrun
+  uses (`DEVELOPER_DIR`, else `xcode-select -p`, widened to its `.app` bundle) and the system (`/System`, `/usr`, `/bin`, `/sbin`, `/dev`, `/Library/Developer`,
   `/Library/Preferences`, `/private/var/db` and xcrun's lookup cache), because a manifest's reads
   can return in target names and so in the plan; without `sandbox-exec` it does not run
   and no temporary copy is made. Describe runs the repository's manifest code, so off macOS, where no such confinement is

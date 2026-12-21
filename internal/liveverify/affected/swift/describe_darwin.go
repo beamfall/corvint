@@ -2,10 +2,13 @@
 package swift
 
 import (
+	"context"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strconv"
 	"strings"
+	"time"
 )
 
 // describeSandboxExec is the macOS sandbox runner describe runs under.
@@ -66,20 +69,41 @@ func describeSandbox(swift string, arguments []string, work string) (string, []s
 
 // describeToolchainDirectories names the directories describe's toolchain is
 // read from: the root that holds the resolved swift's usr/bin/swift, and the
-// developer directory (DEVELOPER_DIR, else xcode-select's choice), widened to
+// developer directory xcrun uses, widened to
 // its enclosing .app bundle. A directory that is the root or holds the home
 // directory is left out, so an odd layout opens no user files; describe then
 // fails and the static scan applies.
+// describeDeveloperDirectory is the developer directory xcrun uses:
+// DEVELOPER_DIR, else what xcode-select reports, else the link xcode-select
+// keeps (/var/select/developer_dir on macOS 14 and later,
+// /var/db/xcode_select_link before). It is "" when none names one.
+func describeDeveloperDirectory() string {
+	if developer := os.Getenv("DEVELOPER_DIR"); developer != "" {
+		return developer
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	command := exec.CommandContext(ctx, "/usr/bin/xcode-select", "-p")
+	command.Env = []string{"PATH=/usr/bin:/bin"}
+	if output, err := command.Output(); err == nil {
+		if developer := strings.TrimSpace(string(output)); filepath.IsAbs(developer) {
+			return developer
+		}
+	}
+	for _, link := range []string{"/private/var/select/developer_dir", "/private/var/db/xcode_select_link"} {
+		if developer, err := os.Readlink(link); err == nil && filepath.IsAbs(developer) {
+			return developer
+		}
+	}
+	return ""
+}
+
 func describeToolchainDirectories(swift string) []string {
 	var directories []string
 	if resolved, err := filepath.EvalSymlinks(swift); err == nil && strings.HasSuffix(resolved, "/usr/bin/swift") {
 		directories = append(directories, filepath.Dir(filepath.Dir(filepath.Dir(resolved))))
 	}
-	developer := os.Getenv("DEVELOPER_DIR")
-	if developer == "" {
-		developer, _ = os.Readlink("/private/var/db/xcode_select_link")
-	}
-	if resolved, err := filepath.EvalSymlinks(developer); err == nil {
+	if resolved, err := filepath.EvalSymlinks(describeDeveloperDirectory()); err == nil {
 		if index := strings.Index(resolved, ".app/"); index >= 0 {
 			resolved = resolved[:index+len(".app")]
 		}

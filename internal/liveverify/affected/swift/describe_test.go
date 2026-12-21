@@ -2,6 +2,7 @@
 package swift
 
 import (
+	"bytes"
 	"context"
 	"os"
 	"os/exec"
@@ -13,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Beamfall/corvint/internal/execfile"
 	"github.com/Beamfall/corvint/internal/liveverify/affected"
 )
 
@@ -136,7 +138,7 @@ func fakeSwift(t *testing.T, output string, code int) (string, string) {
 	}
 	script := "#!/bin/sh\necho \"$@\" > '" + record + "'\necho \"HOME=$HOME XDG_CACHE_HOME=$XDG_CACHE_HOME CLANG_MODULE_CACHE_PATH=$CLANG_MODULE_CACHE_PATH TMPDIR=$TMPDIR\" >> '" + record + "'\nwhile [ $# -gt 0 ]; do if [ \"$1\" = --package-path ]; then (cd \"$2\" && find . -type f -size +0 | sort) >> '" + record + "'; fi; shift; done\ncat '" + payload + "'\nexit " + string(rune('0'+code)) + "\n"
 	executable := filepath.Join(directory, "swift")
-	if err := os.WriteFile(executable, []byte(script), 0o755); err != nil {
+	if err := execfile.WriteFile(executable, []byte(script), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	return executable, record
@@ -272,10 +274,11 @@ func TestDescribeLeavesRepositoryUnmodified_SATSV0766(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
 	t.Setenv("XDG_CACHE_HOME", filepath.Join(home, ".cache"))
+	stderr := captureDescribeStderr(t)
 	language := Language{swift: real}
 	units, frontier := unitsByID(t, language, root)
 	if slices.Contains(frontier, FrontierManifestUnresolved) || units["swift:spm:./A"].ID == "" {
-		t.Fatalf("describe did not resolve the package: frontier %q", frontier)
+		t.Fatalf("describe did not resolve the package: frontier %q\nstderr:\n%s", frontier, stderr)
 	}
 	if after := git("status", "--porcelain", "--ignored", "--untracked-files=all"); after != before {
 		t.Fatalf("git status --ignored changed:\nbefore %q\nafter  %q", before, after)
@@ -323,7 +326,7 @@ func TestDescribeTimeoutKillsTheProcessGroup_SATSV0766(t *testing.T) {
 		t.Fatal(err)
 	}
 	executable := filepath.Join(directory, "swift")
-	if err := os.WriteFile(executable, []byte("#!/bin/sh\nsleep 30 &\nsleep 30\n"), 0o755); err != nil {
+	if err := execfile.WriteFile(executable, []byte("#!/bin/sh\nsleep 30 &\nsleep 30\n"), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	previous, previousUnconfined := describeTimeout, describeUnconfined
@@ -349,7 +352,7 @@ func TestDescribeEnvironmentAndCancellation_SATSV0766(t *testing.T) {
 	executable, record := fakeSwift(t, computedDescribe, 0)
 	directory := filepath.Dir(executable)
 	script := "#!/bin/sh\nenv > '" + record + "'\n"
-	if err := os.WriteFile(executable, []byte(script), 0o755); err != nil {
+	if err := execfile.WriteFile(executable, []byte(script), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	if _, ok := (Language{swift: executable}).runDescribe(context.Background(), directory, t.TempDir()); !ok {
@@ -365,7 +368,7 @@ func TestDescribeEnvironmentAndCancellation_SATSV0766(t *testing.T) {
 	if !strings.Contains(string(environment), "PATH=") {
 		t.Fatalf("describe lost PATH:\n%s", environment)
 	}
-	if err := os.WriteFile(executable, []byte("#!/bin/sh\nsleep 30\n"), 0o755); err != nil {
+	if err := execfile.WriteFile(executable, []byte("#!/bin/sh\nsleep 30\n"), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	ctx, cancel := context.WithCancel(context.Background())
@@ -443,11 +446,23 @@ func TestDescribeSandboxDeniesPrivateReads_SATSV0766(t *testing.T) {
 		"Sources/A0/A.swift": "",
 		"Sources/A1/A.swift": "",
 	})
+	stderr := captureDescribeStderr(t)
 	output, ok := Language{swift: real}.runDescribe(context.Background(), directory, work)
 	if !ok {
-		t.Fatal("describe failed")
+		t.Fatalf("describe failed; stderr:\n%s", stderr)
 	}
 	if strings.Contains(string(output), "Leaked") || !strings.Contains(string(output), `"Denied0"`) || !strings.Contains(string(output), `"Denied1"`) {
 		t.Fatalf("describe read a private file:\n%s", output)
 	}
+}
+
+// captureDescribeStderr collects describe's standard error for the rest of
+// the test, so a failure with a real toolchain says why.
+func captureDescribeStderr(t *testing.T) *bytes.Buffer {
+	t.Helper()
+	var stderr bytes.Buffer
+	previous := describeStderr
+	describeStderr = &stderr
+	t.Cleanup(func() { describeStderr = previous })
+	return &stderr
 }

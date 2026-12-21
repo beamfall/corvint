@@ -60,6 +60,14 @@ gave up on any manifest it could not read literally.
   allowed. A test reads secrets from two temporary directories in a manifest
   and sees both denied; with the rule relaxed it sees them. Where describe
   cannot run, no temporary copy of the manifests is made.
+- On the hosted macOS 15 runner, describe then failed in about a second: xcrun
+  selects Xcode through `/var/select/developer_dir`, which points to an
+  `/Applications/Xcode_*.app` the profile did not allow, so `libxcrun` could not
+  load. Locally the toolchain sat under `/private/var/db/xcode_select_link`,
+  which the system list covers. The developer directory now comes from
+  `DEVELOPER_DIR`, else `xcode-select -p`, else either link. Stubbing it out
+  locally with `DEVELOPER_DIR` set to Xcode.app reproduces the CI frontier, and
+  the tests that use a real toolchain now print describe's standard error.
 - Describe stops with the plan: its timeout derives from the source's
   context, so a cancelled plan kills the process group at once.
 - Describe runs in its own process group with a `WaitDelay`, so a timeout

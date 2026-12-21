@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
 	"os"
 	"os/exec"
 	"path"
@@ -21,6 +22,10 @@ import (
 // describeTimeout bounds one `swift package describe` (SATS-V0-766); tests
 // shorten it.
 var describeTimeout = 60 * time.Second
+
+// describeStderr receives describe's standard error; it is nil, discarding
+// it, except in tests that report why a real toolchain's describe failed.
+var describeStderr io.Writer
 
 // describeOutputLimit bounds the JSON describe may print.
 const describeOutputLimit = 64 << 20
@@ -160,7 +165,7 @@ func (language Language) runDescribe(parent context.Context, directory, work str
 	}
 	ctx, cancel := context.WithTimeout(parent, describeTimeout)
 	defer cancel()
-	command := exec.CommandContext(ctx, name, arguments...)
+	command := exec.CommandContext(ctx, name, arguments...) //nolint:gosec // name is /usr/bin/sandbox-exec or the swift found on PATH; arguments are fixed flags and paths under a private temporary directory, never shell text.
 	command.Dir = directory
 	command.Env = append(describeEnvironment(),
 		"HOME="+filepath.Join(work, "home"),
@@ -175,6 +180,7 @@ func (language Language) runDescribe(parent context.Context, directory, work str
 	var output limitedBuffer
 	output.limit = describeOutputLimit
 	command.Stdout = &output
+	command.Stderr = describeStderr
 	if err := command.Run(); err != nil || output.exceeded {
 		return nil, false
 	}

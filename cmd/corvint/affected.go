@@ -2355,7 +2355,7 @@ func equalStringSlices(left, right []string) bool {
 func affectedLanguages() []affected.Language {
 	all := languages.All()
 	for index, language := range all {
-		if language.Name() == "swift" {
+		if language.Name() == (swift.Language{}).Name() {
 			all[index] = swift.Described()
 		}
 	}
