@@ -385,8 +385,8 @@ var (
 	stringLiteral = regexp.MustCompile(`"((?:[^"\\]|\\.)*)"|'((?:[^'\\]|\\.)*)'`)
 	parentSegment = regexp.MustCompile(`(?:^|/)\.\.(?:/|$)`)
 	pathCall      = regexp.MustCompile(`\b(?:file|files|fileTree|srcDir|srcDirs|setSrcDirs|dir|rootDir\.resolve)\s*\(`)
-	settingsCall  = regexp.MustCompile(`\b(?:uri|file|files|includeBuild)\s*\(`)
-	bareSettings  = regexp.MustCompile(`\b(?:uri|file|files|includeBuild)\s+(["'$A-Za-z_][^\n;,)}]*)`)
+	settingsCall  = regexp.MustCompile(`\b(?:uri|file|files|includeBuild|resolve)\s*\(`)
+	bareSettings  = regexp.MustCompile(`\b(?:uri|file|files|includeBuild|resolve)\s+(["'$A-Za-z_][^\n;,)}]*)`)
 	solePathCall  = regexp.MustCompile(`^(?:[A-Za-z_][\w.]*\.)?(?:file|files|srcDir|srcDirs|dir|resolve)\s*\(\s*(?:"[^"$]*"|'[^'$]*')\s*\)$`)
 	soleLiteral   = regexp.MustCompile(`^\s*(?:"[^"$]*"|'[^'$]*')\s*$`)
 	// settingsJavaRead finds a Java file API call in settings; settingsRoot

@@ -877,6 +877,23 @@ func TestGMSV0004QuotedAccessorAndSettingsChain(t *testing.T) {
 			t.Errorf("%s: a saved settings path changed later was modelled: %+v", name, got)
 		}
 	}
+	// rootDir.resolve(name) reads a path no literal records, so it needs a
+	// computedSettings vouch as file(name) does.
+	for name, lines := range map[string]string{
+		"resolved name":   "val configPath = \"core/versions.properties\"\nval props = rootDir.resolve(configPath).readText()\n",
+		"groovy resolved": "def configPath = 'core/versions.properties'\ndef props = rootDir.resolve configPath\n",
+	} {
+		files = fixture()
+		files["settings.gradle.kts"].Data = append(append([]byte(nil), files["settings.gradle.kts"].Data...), lines...)
+		if got := Select(files, config(), []string{"core/versions.properties"}, nil); !got.Full {
+			t.Errorf("%s: a computed settings resolve was modelled: %+v", name, got)
+		}
+	}
+	files = fixture()
+	files["settings.gradle.kts"].Data = append(append([]byte(nil), files["settings.gradle.kts"].Data...), "val props = rootDir.resolve(\"gradle/versions.properties\").readText()\n"...)
+	if got := Select(files, config(), []string{"core/src/main/A.kt"}, nil); got.Full {
+		t.Fatalf("a literal settings resolve of another file made a core change Full: %+v", got)
+	}
 	// A saved path read as it is stays a recorded settings read.
 	files = fixture()
 	files["settings.gradle.kts"].Data = append(append([]byte(nil), files["settings.gradle.kts"].Data...), "val f = file(\"gradle/versions.properties\")\nval props = f.readText()\n"...)
