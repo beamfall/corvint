@@ -142,7 +142,8 @@ All requirements are experimental under the owner's standing lane auto-accept (2
     `RandomAccessFile`, `ZipFile` or `JarFile` (each also a path call, so an absolute or
     cross-module literal it takes is checked like one; a declared value is read to the end of its
     expression, an `else`, elvis or operator on the next line included, and every later
-    `p = x` or `p += x` assignment, behind an unbraced `if` too, must resolve as well, and so must a value put in a
+    `p = x` assignment, behind an unbraced `if` too, must resolve as well (a compound assignment such as
+    `p += "tures/data"` to a name that is not a collection fails closed, since the path it joins is never checked whole), and so must a value put in a
     collection (`dirs.add(x)`, `dirs[0] = x`, `dirs << x`, a file collection's `dirs.setFrom(x)` or
     `dirs.from(x)`, with or without parentheses, also through
     `val alias = dirs`, grouped as `def alias = (dirs)` or cast as `val alias = dirs as MutableList<String>` too) or passed to a helper, none of them a whole module directory, while an `apply`, `also` or `run` block or `with` on it

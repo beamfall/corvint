@@ -1254,6 +1254,8 @@ func TestGMSV0004UnplacedReadFailsClosed(t *testing.T) {
 		"copied collection read":                  {"app/build.gradle.kts", "val dirs = listOf(\"fixtures\")\nval other = extra[\"dirs\"] as MutableList<String>\nother += dirs\nandroid.sourceSets[\"test\"].resources.srcDirs(other)\n"},
 		"helper child leaves its base":            {"app/build.gradle.kts", "fun load(base: File, child: String) = base.resolve(child).readText()\nval t = load(file(\"data\"), \"../fixtures/x.json\")\n"},
 		"groovy helper child leaves its base":     {"app/build.gradle", "def load(base, child) { new File(base, child).text }\ndef t = load(file('data'), '../fixtures/x.json')\n"},
+		"joined string path":                      {"app/build.gradle.kts", "var p = \"fix\"\np += \"tures/data\"\nandroid.sourceSets[\"test\"].resources.srcDir(p)\n"},
+		"groovy joined string path":               {"app/build.gradle", "def p = 'fix'\np += 'tures/data'\nsourceSets.test.resources.srcDir(p)\n"},
 		"collection returned":                     {"app/build.gradle.kts", "val dirs = mutableListOf(\"fixtures\")\nfun share() = dirs\nandroid.sourceSets[\"test\"].resources.srcDirs(dirs)\n"},
 		"collection alias in a block":             {"app/build.gradle.kts", "val dirs = mutableListOf(\"fixtures\")\nrun { val alias = dirs; alias.add(providers.gradleProperty(\"fixturesDir\").get()) }\nandroid.sourceSets[\"test\"].resources.srcDirs(dirs)\n"},
 		"collection add module directory":         {"app/build.gradle.kts", "val dirs = mutableListOf<Any>(\"fixtures\")\ndirs.add(projectDir)\nandroid.sourceSets[\"test\"].resources.srcDirs(dirs)\n"},

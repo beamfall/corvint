@@ -3217,6 +3217,12 @@ func (r resolver) name(name string, at int) bool {
 			handled := false
 			if a := reassigned.FindStringIndex(rest); a != nil && assignmentTarget(build, use[0]) {
 				handled = true
+				// p += "tures/data" joins onto a value the reader checks apart
+				// from it, so it never sees the joined path: only a collection,
+				// whose += adds whole elements, is followed.
+				if !collection && strings.TrimLeft(rest[a[0]:a[1]], " \t")[0] != '=' {
+					return false
+				}
 				from := use[1] + a[0] + strings.IndexByte(rest[a[0]:], '=') + 1
 				if !r.added(build[from:expressionEnd(build, from)], from) {
 					return false
