@@ -729,7 +729,8 @@ func readProject(fsys fs.FS, vouched map[string][]string, vouchedSettings []stri
 	if !ok {
 		return project{}, fmt.Errorf("%s has an unterminated string or comment", rootName)
 	}
-	if projectCall.MatchString(root) || accessor.MatchString(root) || quotedAccessor.MatchString(root) || len(outsideStrings(root, bareProject)) > 0 || projectLookup.MatchString(root) {
+	rootCode := codeOnly(root)
+	if projectCall.MatchString(rootCode) || accessor.MatchString(rootCode) || quotedAccessor.MatchString(rootCode) || len(outsideStrings(root, bareProject)) > 0 || projectLookup.MatchString(rootCode) {
 		return project{}, fmt.Errorf("%s references a project, which is not modelled", rootName)
 	}
 	if appliedScript.MatchString(root) {
@@ -891,8 +892,12 @@ func readProject(fsys fs.FS, vouched map[string][]string, vouchedSettings []stri
 			return project{}, fmt.Errorf("%s applies another script, which is not modelled", name)
 		}
 		projectArguments := outsideStrings(build, bareProject)
-		for _, match := range projectCall.FindAllStringSubmatch(build, -1) {
-			projectArguments = append(projectArguments, match[1])
+		code := codeOnly(build)
+		for _, match := range projectCall.FindAllStringSubmatchIndex(build, -1) {
+			// "see project(:core)" in a message is not a call.
+			if code[match[0]] == build[match[0]] {
+				projectArguments = append(projectArguments, build[match[2]:match[3]])
+			}
 		}
 		for _, argument := range projectArguments {
 			// The whole first argument must be one literal: project(":a" + x)
@@ -907,10 +912,10 @@ func readProject(fsys fs.FS, vouched map[string][]string, vouchedSettings []stri
 			}
 			p.addDependent(target, module)
 		}
-		if quotedAccessor.MatchString(build) {
+		if quotedAccessor.MatchString(code) {
 			return project{}, fmt.Errorf("%s uses a quoted project accessor, which is not modelled", name)
 		}
-		for _, match := range accessor.FindAllStringSubmatch(build, -1) {
+		for _, match := range accessor.FindAllStringSubmatch(code, -1) {
 			target, ok := accessors[strings.TrimPrefix(match[1], ".")]
 			if !ok {
 				return project{}, fmt.Errorf("%s uses project accessor projects%s, which names no included project", name, match[1])
@@ -2041,7 +2046,7 @@ func qualifiedTask(value string) bool {
 var (
 	sinkCall    = regexp.MustCompile(`\b(file|files|fileTree|srcDir|srcDirs|setSrcDirs|from|into|dir|resolve|resolveSibling|File|Paths\.get|Path\.of|Path|Files\.\w+|FileInputStream|FileReader|FileTree|RandomAccessFile|ZipFile|JarFile)\s*(?:<[\w\s.,<>?*]*>\s*)?\(`)
 	bareSink    = regexp.MustCompile(`(?m)(?:^|[\s.(;{])(file|files|fileTree|srcDir|srcDirs|from|into)[ \t]+([^\s=({.,)}][^\n;}]*)`)
-	assignSink  = regexp.MustCompile(`(?m)\b(srcDirs|srcDir|source)[ \t]*\+?=[ \t]*([^\n;}]+)`)
+	assignSink  = regexp.MustCompile(`\b(srcDirs|srcDir|source)[ \t]*\+?=`)
 	readerSink  = regexp.MustCompile(`\??\.\s*(readText|readLines|readBytes|inputStream|bufferedReader|reader|forEachLine|useLines|eachLine|withReader|newReader|newInputStream|getText|text)\b`)
 	sinkToken   = regexp.MustCompile(`[A-Za-z_]\w*`)
 	namedLabel  = regexp.MustCompile(`^\s*(?::|=[^=])`)
@@ -2099,9 +2104,16 @@ func unresolvedRead(build string, vouched []string) string {
 		}
 	}
 	for _, m := range assignSink.FindAllStringSubmatchIndex(build, -1) {
-		if !inLiteral(m[2]) {
-			sinks = append(sinks, sink{m[4], build[m[4]:m[5]], ""})
+		if inLiteral(m[2]) || strings.HasPrefix(build[m[1]:], "=") {
+			continue
 		}
+		// srcDirs =\n    setOf(projectDir) assigns the next line's value.
+		start := m[1] + len(build[m[1]:]) - len(strings.TrimLeft(build[m[1]:], " \t\r\n"))
+		end := expressionEnd(build, start)
+		if strings.TrimSpace(build[start:end]) == "" {
+			return strings.TrimSpace(build[m[0]:end])
+		}
+		sinks = append(sinks, sink{start, build[start:end], ""})
 	}
 	for _, m := range readerSink.FindAllStringIndex(build, -1) {
 		if !inLiteral(m[0]) {
@@ -2180,6 +2192,25 @@ func (r resolver) nameOnly(arg string) bool {
 		arg = m[1]
 	}
 	return true
+}
+
+// codeOnly returns text with the contents of every string literal that
+// holds no template blanked, so a project reference in a description or
+// log message, "Uses projects.core", is not read as code. A template,
+// "${projects.core.path}", is code and stays.
+func codeOnly(text string) string {
+	out := []byte(text)
+	for _, l := range stringLiteral.FindAllStringIndex(text, -1) {
+		if strings.Contains(text[l[0]:l[1]], "$") {
+			continue
+		}
+		for i := l[0] + 1; i < l[1]-1; i++ {
+			if out[i] != '\n' {
+				out[i] = ' '
+			}
+		}
+	}
+	return string(out)
 }
 
 // collectionCallSink is a call on a named receiver: dirs.add( or

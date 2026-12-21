@@ -466,6 +466,20 @@ func TestGMSV0008RootBuildSharedPath(t *testing.T) {
 			t.Fatalf("%s: a project-relative root read narrowed: %+v", name, got)
 		}
 	}
+	// A project named in message text is not a reference; one in a
+	// template is.
+	for name, text := range map[string]string{
+		"description": `description = "Uses projects.core and project(:core)"`,
+		"template":    `description = "${projects.core.path}"`,
+	} {
+		messages := fixture()
+		messages["build.gradle.kts"] = &fstest.MapFile{Data: []byte(text)}
+		messages["app/build.gradle.kts"] = &fstest.MapFile{Data: []byte(`logger.info("see projects.core or project(\":core\")")`)}
+		got := Select(messages, config(), []string{"core/src/main/kotlin/Core.kt"}, nil)
+		if got.Full != (name == "template") {
+			t.Fatalf("%s: project text in a string: %+v", name, got)
+		}
+	}
 }
 
 // GMS-V0-008: a relative read is found whatever carries it, Groovy calls
@@ -1290,6 +1304,7 @@ func TestGMSV0004UnplacedReadFailsClosed(t *testing.T) {
 		"groovy helper child leaves its base":     {"app/build.gradle", "def load(base, child) { new File(base, child).text }\ndef t = load(file('data'), '../fixtures/x.json')\n"},
 		"joined string path":                      {"app/build.gradle.kts", "var p = \"fix\"\np += \"tures/data\"\nandroid.sourceSets[\"test\"].resources.srcDir(p)\n"},
 		"groovy joined string path":               {"app/build.gradle", "def p = 'fix'\np += 'tures/data'\nsourceSets.test.resources.srcDir(p)\n"},
+		"assignment value on the next line":       {"app/build.gradle.kts", "sourceSets { test { resources.srcDirs =\n        setOf(projectDir) } }\n"},
 		"name taken as a path":                    {"app/build.gradle.kts", "sourceSets { test { resources.srcDir(file(\"unused/fixtures\").name) } }\n"},
 		"bound name taken as a path":              {"app/build.gradle.kts", "val n = file(\"unused/fixtures\").name\nsourceSets { test { resources.srcDir(n) } }\n"},
 		"groovy name taken as a path":             {"app/build.gradle", "sourceSets { test { resources.srcDir file('unused/fixtures').getName() } }\n"},

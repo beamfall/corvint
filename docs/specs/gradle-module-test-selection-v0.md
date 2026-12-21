@@ -160,7 +160,9 @@ All requirements are experimental under the owner's standing lane auto-accept (2
     or `fun share() = dirs`, selects Full. Every call on such a collection, or on a source directory set
     (`kotlin.directories.add(p)`, `java.directories.addAll(ps)`), other than a read-only member checks its
     arguments as reads, so `dirs.fill(p)` with an unresolved `p` selects Full even when dirs is never read.
-    A file's own name (`f.name`, `f.getName()`) taken as a whole path, as in
+    A project named inside a string without a template (`description = "Uses projects.core"`) is message
+    text, not a project reference. An assignment's value is its whole expression, even when it starts on the next line (`srcDirs =` then
+    `setOf(projectDir)`). A file's own name (`f.name`, `f.getName()`) taken as a whole path, as in
     `srcDir(file("unused/fixtures").name)`, reads a different directory than its literal and selects Full;
     it is placed only as the child of `File(base, src.name)`; a
     declared
