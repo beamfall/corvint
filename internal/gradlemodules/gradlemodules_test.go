@@ -1649,6 +1649,63 @@ func TestGMSV0004UnknownNameFailsClosed(t *testing.T) {
 	}
 }
 
+// GMS-V0-004: a parser or a repository takes its path as text, so one that is
+// not plainly a file or a web address fails closed. The same words in a message
+// read nothing; code in the message's template does.
+func TestGMSV0004PathGivenAsText(t *testing.T) {
+	const parser = "groovy.json.JsonSlurper()"
+	const p = "val p = providers.gradleProperty(\"x\").get()\n"
+	run := func(file, text string, vouched ...string) Selection {
+		c := config()
+		c.ComputedReads = map[string][]string{":app": vouched}
+		files := fixture()
+		files[file] = &fstest.MapFile{Data: []byte(p + text + "\n")}
+		return Select(files, c, []string{"core/src/main/kotlin/Core.kt"}, nil)
+	}
+	for _, text := range []string{
+		parser + ".parse(p)",
+		parser + ".parse(\"fixtures/x.xml\")",
+		parser + ".parse(\n p\n)",
+		parser + ".parse(file(\"a.xml\").path)",
+		parser + ".parse(if (true) p else file(\"a.xml\"))",
+		"listOf(p).forEach { " + parser + ".parse(it) }",
+		"val f = file(\"a.xml\")\nlistOf(p).forEach { f -> " + parser + ".parse(f) }",
+		"println(\"${" + parser + ".parse(p)}\")",
+		"repositories { maven { url(p) } }",
+		"repositories { maven { url = p } }",
+		"repositories { maven(p) }",
+		"repositories { maven { url = if (true) uri(\"https://a.b\") else p } }",
+		"println(\"${repositories { maven { url(p) } }}\")",
+	} {
+		if got := run("app/build.gradle.kts", text); !got.Full || !strings.Contains(got.Reason, "reads a path from") {
+			t.Errorf("%s was not refused as a path: %+v", text, got)
+		}
+		if got := run("build.gradle.kts", text); !got.Full || !strings.Contains(got.Reason, "reads a path from") {
+			t.Errorf("%s was not refused as a path in the root build: %+v", text, got)
+		}
+	}
+	for _, text := range []string{
+		"logger.lifecycle(\"url = 'local'\")",
+		"logger.lifecycle(\"parse('x')\")",
+		"logger.lifecycle(\"\"\"url(p) parse(p)\"\"\")",
+		parser + ".parse(file(\"a.xml\"))",
+		"val f = file(\"a.xml\")\n" + parser + ".parse(f)",
+		"repositories { maven { url = uri(\"https://a.b\") } }",
+		"repositories { maven(\"https://a.b\") }",
+		"repositories { maven { url = if (true) { uri(\"https://a.b\") } else { uri(\"https://c.d\") } } }",
+	} {
+		if got := run("app/build.gradle.kts", text); got.Full {
+			t.Errorf("%s selected Full: %+v", text, got)
+		}
+	}
+	if got := run("app/build.gradle.kts", parser+".parse(p)", "parse(p)"); got.Full {
+		t.Errorf("a vouched use selected Full: %+v", got)
+	}
+	if got := run("app/build.gradle.kts", parser+".parse(p)", "p"); !got.Full {
+		t.Errorf("a vouch for another use of the value covered the parser: %+v", got)
+	}
+}
+
 // GMS-V0-002: a knownNames entry is one plain name.
 func TestGMSV0002KnownNames(t *testing.T) {
 	for _, name := range []string{"", "a.b", "a b", "a(", "1a"} {

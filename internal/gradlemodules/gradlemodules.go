@@ -123,7 +123,8 @@ func (c Config) Validate() error {
 			return fmt.Errorf("gradle.computedReads has an invalid project path %q", module)
 		}
 		for _, argument := range arguments {
-			if strings.TrimSpace(argument) != argument || argument == "" || strings.ContainsAny(argument, "()\n") {
+			if strings.TrimSpace(argument) != argument || argument == "" || strings.Contains(argument, "\n") ||
+				strings.ContainsAny(argument, "()") && !textUse.MatchString(argument) {
 				return fmt.Errorf("gradle.computedReads[%q] has an invalid argument %q", module, argument)
 			}
 		}
@@ -2414,7 +2415,7 @@ func unresolvedRead(build string, vouched []string) string {
 			}
 		}
 	}
-	return ""
+	return textPath(build, vouched)
 }
 
 // nameOnlyValue ends a value that keeps only a file's own name, dropping

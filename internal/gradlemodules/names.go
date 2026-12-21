@@ -147,14 +147,9 @@ var (
 	// embeddedPath is an absolute path, or one that leaves the project,
 	// inside a longer text: "cat ../core/x", "--dir=/work/core", "-I../core".
 	embeddedPath = regexp.MustCompile(`["'][^"'\n]*(?:[\s=:,;]/[\w.$]|[^"'/.\n]\.\./|[\s=:,;](?:[^\s"']*/)?\.\.["'\s])[^"'\n]*|["'][-@]\w*/[\w.$][^"'\n]*`)
-	// urlValue is the literal a repository's url takes; a relative one is a
-	// directory of the project.
-	urlValue = regexp.MustCompile(`\burl\s*[(=]\s*["']([^"'\n]*)`)
 	// thisReceiver names the receiver of the block around it, as a bare call
 	// does.
 	thisReceiver = regexp.MustCompile(`\bthis(?:@\w+)?\s*\.\s*`)
-	// parsedText is a parser given a URI string and not a file.
-	parsedText = regexp.MustCompile(`\bparse\s*\(\s*["']`)
 )
 
 // receiverNames are path names a File or Directory answers. With no receiver
@@ -204,14 +199,6 @@ func unknownName(build string, vouched []string) string {
 	}
 	if literal := embeddedPath.FindString(build); literal != "" {
 		return literal
-	}
-	if call := parsedText.FindString(build); call != "" {
-		return call
-	}
-	for _, m := range urlValue.FindAllStringSubmatch(build, -1) {
-		if !strings.HasPrefix(m[1], "https://") && !strings.HasPrefix(m[1], "http://") {
-			return m[0]
-		}
 	}
 	parts := codeParts(build)
 	for i, code := range parts {

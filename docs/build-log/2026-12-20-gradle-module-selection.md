@@ -105,3 +105,9 @@ one of those; any other argument selects Full.
 The run on `55d203f1e` scored 4/5: `tasks.named("gate")` gives a root block a task whose dependencies are
 declared in another statement. When a value a block uses can hold a root task, the whole root build is now
 read as part of the block. A root build that keeps `subprojects` in a value is read the same way.
+
+The run on `dce0504de` scored 5/5 locally and 4/5 on the pull request. `parse(p)` with a computed `p` was missed,
+because only a literal argument was looked for, and a log message holding `url = 'local'` selected Full,
+because the text of strings was searched. Probing found the same miss for `url` and `maven`. A parser or
+repository now takes only a plain file, stream or web address, outside strings and in template code alike;
+anything else is vouched for as a whole use (`parse(report)`).

@@ -51,7 +51,8 @@ All requirements are experimental under the owner's standing lane auto-accept (2
     the project vouches name nothing a test reads in the repository, and exact string literals
     (quotes included) of computed module-relative path-call arguments that the project vouches stay
     under their static prefix; the root project `":"` vouches for the exact keys of lookups whose
-    paths the root build file reads (GMS-V0-004).
+    paths the root build file reads (GMS-V0-004). A parser or repository use is vouched whole,
+    `parse(report)`, `url(p)` or `maven(p)`; no other entry holds parentheses.
   - optional `knownNames`: plain names of the project's own code (a buildSrc function, an extension or
     its properties) that the project vouches read no path; they join the names the reader knows
     (GMS-V0-004).
@@ -123,15 +124,20 @@ All requirements are experimental under the owner's standing lane auto-accept (2
     on it is not under the module: `parent!!.file("x")`, `gradle.rootProject`, `with(rootProject)`,
     `evaluationDependsOn`, `getByPath`
   - a string template whose code reads a path or looks up a project
-    (`"${FileInputStream(p).read()}"`), in a settings, root or module build file; `computedReads`
-    holds no parentheses, so a build moves the read out of the string to vouch for its argument
+    (`"${FileInputStream(p).read()}"`), in a settings, root or module build file; a build moves the
+    read out of the string to vouch for its argument
   - in a settings, root or module build file, a name the reader does not know: every name in code is
     one of the reader's accepted names (`internal/gradlemodules/names.go`), one the file declares, one
     `knownNames` vouches for, or an import, annotation, label or `libs`/`projects` accessor. A member that reads a file or
     directory is refused where it has no receiver (`with(file("a")) { resolve("../x") }`), and so are a path call in an
     `apply` or `run` scope, a function or lambda with a `File`, `Directory` or `Project` receiver, a
-    `"file:"` URL, a repository `url` literal of another scheme than http or https, and `parent` or `parentFile`
+    `"file:"` URL, and `parent` or `parentFile`
     of a directory other than for `mkdirs()`
+  - a parser or repository that takes its path as text, in a settings, root or module build file:
+    `parse(...)` of anything but one `file(...)` or stream call or a `val` bound to one, and a `url` or
+    `maven(...)` of anything but an http or https literal, one `uri(...)` call, or an `if` whose every branch
+    is one of those. The same words inside a string are a message and read nothing; the code of a
+    template in it is checked
   - a project or task path that is a template or is joined to more text (`"$dep:jar"`, `dep + ":jar"`,
     `joinToString(":")`), unless it is only compared, is the module's own (`"${project.path}:test"`) or is the
     coordinates of a dependency, and one that names no included project outside a task call; a whole one (`":core"`, `":core:jar"`) makes the module depend on that module,
@@ -410,7 +416,7 @@ Beamfall Android), never to a smaller set.
 | `GMS-V0-001` | `Select` over `fs.FS` in `internal/gradlemodules/gradlemodules.go` | `TestGMSV0006LeafChangeSelectsOnlyItself`, `TestGMSV0007CoreChangeSelectsDependents` (both read an in-memory `fstest.MapFS`) |
 | `GMS-V0-002` | `Config.Validate`; `gradleDeclaration` in `internal/sessiontest/declared.go` | `TestGMSV0002InvalidConfigIsFull`, `TestGMSV0002KnownNames`, `TestGMSV0002GradleDeclaration` |
 | `GMS-V0-003` | `MaxFileBytes`, `readFirst` | `TestGMSV0004UnmodelledSettingsFailClosed` (oversized case) |
-| `GMS-V0-004` | `readProject`; `os.OpenRoot` in `cmd/corvint/test.go` | `TestGMSV0004UnmodelledSettingsFailClosed`, `TestGMSV0004InlineIncludes`, `TestGMSV0004SymlinkOutsideCheckout`, `TestGMSV0004VouchedComputedRead`, `TestGMSV0004CommentsInStrings`, `TestGMSV0004JoinedRelativePath`, `TestGMSV0004ComputedRootBuildPath`, `TestGMSV0004ComputedSettingsPath`, `TestGMSV0004MultilineInclude`, `TestGMSV0004RootValueAndLinkedRead`, `TestGMSV0004GroovyScriptFailsClosed`, `TestGMSV0004ProjectComparisonIsNotACall`, `TestGMSV0004RootBuildChainedPath`, `TestGMSV0004OwnReadThroughLink`, `TestGMSV0004SettingsAppliesScript`, `TestGMSV0004RootValueSourceAndLinkedSettingsPath`, `TestGMSV0004PlainLocalReadLinkAndChain`, `TestGMSV0004SettingsFilesRead`, `TestGMSV0004QuotedAccessorAndSettingsChain`, `TestGMSV0004ComputedModuleReadFailsClosed`, `TestGMSV0004RenameAndTwoBuildFilesFailClosed`, `TestGMSV0004UnmodelledPathArgumentsFailClosed`, `TestGMSV0004UnplacedReadFailsClosed`, `TestGMSV0004UnplacedSettingsReadFailsClosed`, `TestGMSV0004RenamedReadFailsClosed`, `TestGMSV0004TemplateAndProjectHandlesFailClosed`, `TestGMSV0004UnknownNameFailsClosed`, `TestGMSV0004OwnDirectoryReachesNestedModules`, `TestGMSV0004NamedTaskPathIsADependency`, `TestGMSV0004TaskPathIsADependency` |
+| `GMS-V0-004` | `readProject`; `os.OpenRoot` in `cmd/corvint/test.go` | `TestGMSV0004PathGivenAsText`, `TestGMSV0004UnmodelledSettingsFailClosed`, `TestGMSV0004InlineIncludes`, `TestGMSV0004SymlinkOutsideCheckout`, `TestGMSV0004VouchedComputedRead`, `TestGMSV0004CommentsInStrings`, `TestGMSV0004JoinedRelativePath`, `TestGMSV0004ComputedRootBuildPath`, `TestGMSV0004ComputedSettingsPath`, `TestGMSV0004MultilineInclude`, `TestGMSV0004RootValueAndLinkedRead`, `TestGMSV0004GroovyScriptFailsClosed`, `TestGMSV0004ProjectComparisonIsNotACall`, `TestGMSV0004RootBuildChainedPath`, `TestGMSV0004OwnReadThroughLink`, `TestGMSV0004SettingsAppliesScript`, `TestGMSV0004RootValueSourceAndLinkedSettingsPath`, `TestGMSV0004PlainLocalReadLinkAndChain`, `TestGMSV0004SettingsFilesRead`, `TestGMSV0004QuotedAccessorAndSettingsChain`, `TestGMSV0004ComputedModuleReadFailsClosed`, `TestGMSV0004RenameAndTwoBuildFilesFailClosed`, `TestGMSV0004UnmodelledPathArgumentsFailClosed`, `TestGMSV0004UnplacedReadFailsClosed`, `TestGMSV0004UnplacedSettingsReadFailsClosed`, `TestGMSV0004RenamedReadFailsClosed`, `TestGMSV0004TemplateAndProjectHandlesFailClosed`, `TestGMSV0004UnknownNameFailsClosed`, `TestGMSV0004OwnDirectoryReachesNestedModules`, `TestGMSV0004NamedTaskPathIsADependency`, `TestGMSV0004TaskPathIsADependency` |
 | `GMS-V0-005` | `rootConfig`, `configDirs` | `TestGMSV0005BuildConfigurationIsFull` |
 | `GMS-V0-006` | `Select` ownership | `TestGMSV0006LeafChangeSelectsOnlyItself` |
 | `GMS-V0-007` | `Select` reverse-dependency walk | `TestGMSV0007CoreChangeSelectsDependents` |
