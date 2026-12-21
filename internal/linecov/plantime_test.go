@@ -146,6 +146,10 @@ func TestPlanTimeBudgetWithSegments(t *testing.T) {
 		t.Fatal(err)
 	}
 	const runs = 40
+	probeBefore, err := planProbeP95(runs)
+	if err != nil {
+		t.Fatal(err)
+	}
 	wallStart := time.Now()
 	p50, p95, err := measurePlanCPU(runs, planCPUTime, func() {
 		planOnce(t, encoded, diffs, read, heads)
@@ -153,8 +157,14 @@ func TestPlanTimeBudgetWithSegments(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	wall := time.Since(wallStart) // read before the second probe, which is not plan time
+	probeAfter, err := planProbeP95(runs)
+	if err != nil {
+		t.Fatal(err)
+	}
 	budget := raceScale * 100 * time.Millisecond
-	if v := os.Getenv("LINECOV_PLAN_P95_BUDGET"); v != "" {
+	v := os.Getenv("LINECOV_PLAN_P95_BUDGET")
+	if v != "" {
 		d, err := time.ParseDuration(v)
 		if err != nil {
 			t.Fatal(err)
@@ -162,7 +172,9 @@ func TestPlanTimeBudgetWithSegments(t *testing.T) {
 		budget = d
 	}
 	t.Logf("index %d bytes, %d tests, %d segments; selected %d, shadow would skip %d; plan CPU p50 %s p95 %s (budget %s), wall total %s",
-		len(encoded), ptTests, ptTests*ptSegsPerTest, r.Counts["e2e"]["selected"], len(r.Shadow.Exclusions), p50, p95, budget, time.Since(wallStart))
+		len(encoded), ptTests, ptTests*ptSegsPerTest, r.Counts["e2e"]["selected"], len(r.Shadow.Exclusions), p50, p95, budget, wall)
+	t.Logf("calibration probe CPU p95 %s before and %s after (reference %s)", probeBefore, probeAfter, referencePlanProbeP95)
+	judgeCalibratedPlanBudget(t, "MCJ-V0-025", p95, budget, v != "", probeBefore, probeAfter)
 	if err := checkPlanBudget(p95, budget); err != nil {
 		t.Fatal(err)
 	}

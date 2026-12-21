@@ -32,9 +32,11 @@ func providerFixtureGoRoot() (string, error) {
 	command := exec.Command(filepath.Join(root, "bin", executableName(runtime.GOOS)), "version")
 	command.Env = []string{"GOROOT=" + root, "GOTOOLCHAIN=local", "GOENV=off"}
 	output, err := command.CombinedOutput()
-	want := "go version " + provider.GoVersion + " " + runtime.GOOS + "/" + runtime.GOARCH
-	if err != nil || strings.TrimSpace(string(output)) != want {
-		return "", fmt.Errorf("provider fixture requires %s; %s/bin/go version = %q (%v); set CORVINT_GO_LIVE_TEST_GOROOT to the installed pinned toolchain", provider.GoVersion, root, strings.TrimSpace(string(output)), err)
+	// The provider binds whichever admitted toolchain the GOROOT names (decision 0602).
+	fields := strings.Fields(string(output))
+	if err != nil || len(fields) != 4 || fields[0] != "go" || fields[1] != "version" ||
+		!provider.AdmittedGoVersion(fields[2]) || fields[3] != runtime.GOOS+"/"+runtime.GOARCH {
+		return "", fmt.Errorf("provider fixture requires an admitted Go toolchain; %s/bin/go version = %q (%v); set CORVINT_GO_LIVE_TEST_GOROOT to the installed pinned toolchain", root, strings.TrimSpace(string(output)), err)
 	}
 	return root, nil
 }
@@ -53,7 +55,7 @@ func TestProviderFixtureRejectsUnpinnedToolchain(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Setenv("CORVINT_GO_LIVE_TEST_GOROOT", root)
-	if _, err := providerFixtureGoRoot(); err == nil || !strings.Contains(err.Error(), "requires "+provider.GoVersion) {
+	if _, err := providerFixtureGoRoot(); err == nil || !strings.Contains(err.Error(), "requires an admitted Go toolchain") {
 		t.Fatalf("unpinned fixture toolchain: %v", err)
 	}
 }

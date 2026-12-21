@@ -2,9 +2,12 @@
 package linecov
 
 import (
+	"bytes"
+	"context"
 	"encoding/json"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strconv"
@@ -15,13 +18,14 @@ import (
 // every os/exec launch, including a prebuilt or GOFLAGS-cleared child, and
 // reports every inherited environment read (GLS-V0-017). Unknown launchers
 // fail closed: absence of child counters alone never proves completeness
-// (LPCV-V0-954). The patches are scratch copies of this toolchain's sources.
-func collectorOverlay(work, overlay, module string) (string, error) {
+// (LPCV-V0-954). The patches are scratch copies of the sources under goroot,
+// the GOROOT of the go command that builds the tests (goCommandGOROOT).
+func collectorOverlay(work, overlay, module, goroot string) (string, error) {
 	// Only these targets compile the exact syscall implementation audited below.
 	switch runtime.GOOS {
 	case "linux", "darwin", "freebsd", "openbsd", "netbsd", "dragonfly", "solaris", "illumos", "aix":
 	default:
-		return "", fmt.Errorf("linecov: unsupported-collector-toolchain: %s", filepath.Join(runtime.GOROOT(), "src", "syscall", "env_unix.go"))
+		return "", fmt.Errorf("linecov: unsupported-collector-toolchain: %s", filepath.Join(goroot, "src", "syscall", "env_unix.go"))
 	}
 	var o struct{ Replace map[string]string }
 	o.Replace = map[string]string{}
@@ -58,7 +62,7 @@ func collectorOverlay(work, overlay, module string) (string, error) {
 		}, tail: syscallEnvHelper},
 	}
 	for i, e := range edits {
-		p := filepath.Join(runtime.GOROOT(), "src", e.path)
+		p := filepath.Join(goroot, "src", e.path)
 		src, err := os.ReadFile(p)
 		if err != nil {
 			return "", err
@@ -81,10 +85,31 @@ func collectorOverlay(work, overlay, module string) (string, error) {
 	if err := os.WriteFile(helper, []byte(envHelper), 0600); err != nil {
 		return "", err
 	}
-	o.Replace[filepath.Join(runtime.GOROOT(), "src", "os", "corvint_linecov_env.go")] = helper
+	o.Replace[filepath.Join(goroot, "src", "os", "corvint_linecov_env.go")] = helper
 	b, _ := json.Marshal(o)
 	p := filepath.Join(work, "collector-overlay.json")
 	return p, os.WriteFile(p, b, 0600)
+}
+
+// goCommandGOROOT returns `go env GOROOT` of the go command Collect runs with
+// env in root: the standard library its test builds compile, and so the
+// overlay keys. runtime.GOROOT is no substitute: a -trimpath build of linecov
+// (the Linecov index workflow) reports "" unless GOROOT is set, and a
+// toolchain switch can build with another root (V1-5647).
+func goCommandGOROOT(ctx context.Context, root string, env []string) (string, error) {
+	cmd := exec.CommandContext(ctx, "go", "env", "GOROOT")
+	cmd.Dir, cmd.Env = root, env
+	var stderr bytes.Buffer
+	cmd.Stderr = &stderr
+	out, err := cmd.Output()
+	if err != nil {
+		return "", fmt.Errorf("linecov: GOROOT: go env GOROOT: %v: %s", err, strings.TrimSpace(stderr.String()))
+	}
+	goroot := strings.TrimSpace(string(out))
+	if goroot == "" || !filepath.IsAbs(goroot) {
+		return "", fmt.Errorf("linecov: GOROOT: go env GOROOT reported %q, not an absolute directory", goroot)
+	}
+	return goroot, nil
 }
 
 const auditHelper = `

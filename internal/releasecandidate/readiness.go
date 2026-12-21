@@ -28,9 +28,22 @@ import (
 const (
 	readinessProfile     = "corvint-stable-readiness-record/1"
 	readinessDecision    = "0420"
-	pinnedToolchain      = "go1.27.4"
+	pinnedToolchain      = "go1.27.5"
 	firstStableCandidate = "1.0.0-rc.1"
 )
+
+// admittedToolchains are the exact Go toolchains a candidate may be built and checked with:
+// pinnedToolchain alone (stage C of decision 0602).
+var admittedToolchains = [...]string{pinnedToolchain}
+
+func admittedToolchain(version string) bool {
+	for _, admitted := range admittedToolchains {
+		if version == admitted {
+			return true
+		}
+	}
+	return false
+}
 
 // openOutputDirectory and temporaryText are indirect so a test can change a
 // path between resolving and opening it, and choose the temporary name.
@@ -256,7 +269,7 @@ func readinessVulnerability(ctx context.Context, source Options, identity Readin
 }
 
 func vulnerabilityStatus(requires int, toolchain, candidateToolchain string) string {
-	if requires == 0 && toolchain == pinnedToolchain && candidateToolchain == pinnedToolchain {
+	if requires == 0 && admittedToolchain(toolchain) && admittedToolchain(candidateToolchain) {
 		return "PASS"
 	}
 	return "FAIL"

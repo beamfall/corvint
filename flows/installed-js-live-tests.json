@@ -95,7 +95,7 @@
         "path": "extensions/vscode/test/installed/run.mjs",
         "test_key": "extensions/vscode/test/installed/run.mjs"
       },
-      "reviewed_at": "7bd7020951199ffba10d92b8a20d822c758fe102"
+      "reviewed_at": "6b51880e2f37bbf73ec69b2cd0f200a60954c151"
     }
   ]
 }

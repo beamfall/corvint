@@ -331,7 +331,7 @@ func TestChecksumGrammarAndBindingMatrix(t *testing.T) {
 
 func TestBuildInfoTargetRevisionAndProfileMatrix(t *testing.T) {
 	commit := strings.Repeat("a", 40)
-	input := Input{GOOS: "linux", GOARCH: "amd64", Commit: commit, GoVersion: "go1.27.4", PackagePath: "github.com/Beamfall/corvint/cmd/corvint"}
+	input := Input{GOOS: "linux", GOARCH: "amd64", Commit: commit, GoVersion: "go1.27.5", PackagePath: "github.com/Beamfall/corvint/cmd/corvint"}
 	clean := map[string]string{"GOOS": "linux", "GOARCH": "amd64", "CGO_ENABLED": "0", "-trimpath": "true", "vcs.revision": commit, "vcs.modified": "false"}
 	if err := verifyBuildInfoValues(input, input.GoVersion, input.PackagePath, 0, clean); err != nil {
 		t.Fatal(err)
@@ -365,10 +365,10 @@ func TestBuildInfoTargetRevisionAndProfileMatrix(t *testing.T) {
 
 func TestDoubleBuildAssemblyAndIndependenceEvidence(t *testing.T) {
 	emptyDigest := "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
-	manifest := []byte(`{"schema":"corvint.release-artifact-v0","toolchain":{"goVersion":"go1.27.4","goModDirective":"1.27.4","forbiddenGoModDirective":"toolchain","gotoolchain":"local"},"profile":{"package":"./cmd/corvint","modulePath":"github.com/Beamfall/corvint","binaryName":"corvint","buildFlags":["-trimpath"],"environment":{"CGO_ENABLED":"0","GOENV":"off","GOTOOLCHAIN":"local","GOPROXY":"off","GOFLAGS":"-mod=readonly","GOSUMDB":"off"}},"targets":[{"goos":"darwin","goarch":"amd64","binarySuffix":""},{"goos":"darwin","goarch":"arm64","binarySuffix":""},{"goos":"linux","goarch":"amd64","binarySuffix":""},{"goos":"linux","goarch":"arm64","binarySuffix":""},{"goos":"windows","goarch":"amd64","binarySuffix":".exe"}],"legalFiles":[{"path":"LICENSE","sha256":"` + emptyDigest + `"},{"path":"LICENSE-APACHE-2.0","sha256":"` + emptyDigest + `"},{"path":"LICENSING.md","sha256":"` + emptyDigest + `"},{"path":"PROVENANCE.md","sha256":"` + emptyDigest + `"}],"smoke":{},"pendingEvidence":[]}`)
+	manifest := []byte(`{"schema":"corvint.release-artifact-v0","toolchain":{"goVersion":"go1.27.5","goModDirective":"1.27.5","forbiddenGoModDirective":"toolchain","gotoolchain":"local"},"profile":{"package":"./cmd/corvint","modulePath":"github.com/Beamfall/corvint","binaryName":"corvint","buildFlags":["-trimpath"],"environment":{"CGO_ENABLED":"0","GOENV":"off","GOTOOLCHAIN":"local","GOPROXY":"off","GOFLAGS":"-mod=readonly","GOSUMDB":"off"}},"targets":[{"goos":"darwin","goarch":"amd64","binarySuffix":""},{"goos":"darwin","goarch":"arm64","binarySuffix":""},{"goos":"linux","goarch":"amd64","binarySuffix":""},{"goos":"linux","goarch":"arm64","binarySuffix":""},{"goos":"windows","goarch":"amd64","binarySuffix":".exe"}],"legalFiles":[{"path":"LICENSE","sha256":"` + emptyDigest + `"},{"path":"LICENSE-APACHE-2.0","sha256":"` + emptyDigest + `"},{"path":"LICENSING.md","sha256":"` + emptyDigest + `"},{"path":"PROVENANCE.md","sha256":"` + emptyDigest + `"}],"smoke":{},"pendingEvidence":[]}`)
 	base := Input{
 		GOOS: "linux", GOARCH: "amd64", ArchiveName: "corvint_linux_amd64.tar.gz", Format: "tar.gz", Root: "corvint_linux_amd64", BinaryName: "corvint",
-		Commit: strings.Repeat("a", 40), Tree: strings.Repeat("b", 40), GoVersion: "go1.27.4", PackagePath: "github.com/Beamfall/corvint/cmd/corvint", ManifestBytes: manifest,
+		Commit: strings.Repeat("a", 40), Tree: strings.Repeat("b", 40), GoVersion: "go1.27.5", PackagePath: "github.com/Beamfall/corvint/cmd/corvint", ManifestBytes: manifest,
 		LooseBinary: []byte("a"), SecondBinary: []byte("b"), LooseGateBinary: []byte("a"), ArchiveBytes: []byte("a"), SecondArchive: []byte("a"),
 		LegalFiles: []ExpectedFile{{Name: "LICENSE"}, {Name: "LICENSE-APACHE-2.0"}, {Name: "LICENSING.md"}, {Name: "PROVENANCE.md"}}, MaximumArchiveBytes: 10, MaximumContentBytes: 10,
 	}
@@ -382,6 +382,24 @@ func TestDoubleBuildAssemblyAndIndependenceEvidence(t *testing.T) {
 	manifestMutation.ManifestBytes = bytes.Replace(base.ManifestBytes, []byte(`"GOENV":"off"`), []byte(`"GOENV":"ambient"`), 1)
 	if _, err := Verify(manifestMutation); err == nil || !strings.Contains(err.Error(), "environment-authority") {
 		t.Fatalf("manifest mutation accepted: %v", err)
+	}
+	// Stage C admits go1.27.5 only, and the request must name the manifest's pin.
+	requestToolchainMutation := base
+	requestToolchainMutation.GoVersion = "go1.27.4"
+	if _, err := Verify(requestToolchainMutation); err == nil || !strings.Contains(err.Error(), "request-immutable-identity-mismatch") {
+		t.Fatalf("request toolchain differing from the manifest accepted: %v", err)
+	}
+	manifestToolchainMutation := base
+	manifestToolchainMutation.GoVersion = "go1.27.4"
+	manifestToolchainMutation.ManifestBytes = bytes.Replace(base.ManifestBytes, []byte(`"goVersion":"go1.27.5"`), []byte(`"goVersion":"go1.27.4"`), 1)
+	if _, err := Verify(manifestToolchainMutation); err == nil || !strings.Contains(err.Error(), "manifest-toolchain-authority-mismatch") {
+		t.Fatalf("former go1.27.4 pin accepted after stage C: %v", err)
+	}
+	unadmittedToolchainMutation := requestToolchainMutation
+	unadmittedToolchainMutation.GoVersion = "go1.27.6"
+	unadmittedToolchainMutation.ManifestBytes = bytes.Replace(base.ManifestBytes, []byte(`"goVersion":"go1.27.5"`), []byte(`"goVersion":"go1.27.6"`), 1)
+	if _, err := Verify(unadmittedToolchainMutation); err == nil || !strings.Contains(err.Error(), "manifest-toolchain-authority-mismatch") {
+		t.Fatalf("unadmitted toolchain accepted: %v", err)
 	}
 	if _, err := Verify(base); err == nil || !strings.Contains(err.Error(), "double-build") {
 		t.Fatalf("binary mismatch accepted: %v", err)

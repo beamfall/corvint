@@ -71,7 +71,7 @@ func VerifyContext(ctx context.Context, directory string) (*VerifiedCandidate, e
 		return nil, fmt.Errorf("candidate manifest: %w", err)
 	}
 	profile, admitted := candidateProfiles[manifest.Profile]
-	if !admitted || !versionPattern.MatchString(manifest.Version) || !manifestVersionLine(manifest) || manifest.GoVersion != "go1.27.4" || len(manifest.Sources) != len(profile.sources) {
+	if !admitted || !versionPattern.MatchString(manifest.Version) || !manifestVersionLine(manifest) || !admittedToolchain(manifest.GoVersion) || len(manifest.Sources) != len(profile.sources) {
 		return nil, fmt.Errorf("candidate manifest identity is invalid")
 	}
 	for index, source := range manifest.Sources {
@@ -190,7 +190,7 @@ func validateCandidateEvidence(ctx context.Context, files map[string][]byte, man
 		}
 		for _, target := range report.Targets {
 			if target.ArchiveName == archive {
-				binary, err := verifyCoreBinary(raw, target)
+				binary, err := verifyCoreBinary(raw, target, report.Toolchain)
 				if err != nil {
 					return err
 				}

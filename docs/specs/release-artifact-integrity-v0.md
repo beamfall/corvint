@@ -58,7 +58,7 @@ provenance assets needed for a deliberate source-release policy. No sdist is in 
   backend in isolated interpreter mode with build isolation disabled only after validating the
   installed versions. This is not an operating-system network sandbox for backend code. The Python
   interpreter/build-package pinning this described no longer exists; `ARTIFACT-GO-V0-001` pins the
-  analogous builder identity instead (`go1.27.4`/`GOTOOLCHAIN=local`, decision 0557) and its manifest
+  analogous builder identity instead (`go1.27.5`/`GOTOOLCHAIN=local`, decision 0602) and its manifest
   (`conformance/release-artifact-v0/manifest.json`) sets `GOPROXY=off`, `GOSUMDB=off`, and
   `GOFLAGS=-mod=readonly` — the offline, no-installer, locked-dependency analog of a hash-locked
   requirements file. Coverage is translated, not identical: Go has no "build backend/isolation
@@ -155,7 +155,7 @@ provenance assets needed for a deliberate source-release policy. No sdist is in 
   sdist-inclusion policy that has no packaging pipeline behind it. This stable ID is retained for
   the retirement record and MUST NOT be reused for a successor.
 - `ARTIFACT-GO-V0-001`: the archive builder MUST consume the exact clean commit, target matrix,
-  `go1.27.4` / `GOTOOLCHAIN=local` selection (decision 0557), `CGO_ENABLED=0`, `-trimpath`, offline module settings,
+  `GOTOOLCHAIN=local` selection of the Go toolchain that manifest names (`go1.27.5`, decision 0602; the archive verifiers require the request and the manifest to name it), `CGO_ENABLED=0`, `-trimpath`, offline module settings,
   binary names, and legal-file digests already pinned by
   `conformance/release-artifact-v0/manifest.json`. It MUST reject drift instead of selecting a
   toolchain, target, dependency, file, or notice from ambient state.
@@ -431,7 +431,8 @@ raw-build cache roots to roll back. This changes neither the wire contract nor a
 | `ARTIFACT-GO-V0-008` | no signing, identity, attestation, SBOM, tag, upload or publication code in `conformance/release-artifact-v0`; tag, publication and promotion are separate `script/release-checklist` rows | `archive-report.schema.json` is a closed object with no signature, identity or publication member; `script/release-checklist_test.sh` |
 
 The frozen conformance-only wire schemas are `archive-report.schema.json` and
-`archive-witness.schema.json`. The first complete real-run assessment and repaired exact-revision
+`archive-witness.schema.json`; the archive-report schemas admit
+`toolchain` `go1.27.5` only (decision 0602), matching the report reader. The first complete real-run assessment and repaired exact-revision
 assessment are `conformance/release-artifact-v0/results/2026-08-31-go-archive/gpk-v0-020-notices-assessment.md`
 and `conformance/release-artifact-v0/results/2026-08-31-go-archive/gpk-v0-020-notices-assessment-7638cf3.md`.
 

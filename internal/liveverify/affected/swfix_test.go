@@ -125,7 +125,17 @@ func TestPlain(t *testing.T) {}
 			}
 		}
 
-		for _, dirty := range []string{fixture + "Package.swift", "plain/testdata/plain.swift"} {
+		// SATS-V0-762: with the permanent Swift suite obligation retired, a
+		// hosted Package.swift keeps its source claim and runs FULL.
+		manifestPlan := affected.Select(graph, []string{fixture + "Package.swift"})
+		if !slices.Contains(manifestPlan.Unknown, affected.Unknown{Reason: affected.UnknownUnindexedSourcePath, Detail: fixture + "Package.swift"}) {
+			t.Fatalf("hosted manifest lost its source claim: %+v", manifestPlan)
+		}
+		if m := swfixSession(t, root, "example.test/m", graph, manifestPlan); m.Scope != sessiontest.ScopeFull {
+			t.Fatalf("hosted manifest did not run FULL: %+v", m)
+		}
+
+		for _, dirty := range []string{"plain/testdata/plain.swift"} {
 			plan := affected.Select(graph, []string{dirty})
 			var pathUnknown bool
 			for _, u := range plan.Unknown {
@@ -148,9 +158,6 @@ func TestPlain(t *testing.T) {}
 				units = append(units, u.Unit)
 			}
 			want := []string{"go:example.test/m/plain", "declared:swift"}
-			if strings.HasSuffix(dirty, "Package.swift") {
-				want = []string{"go:example.test/m/host", "go:example.test/m/reader", "declared:swift"}
-			}
 			slices.Sort(units)
 			slices.Sort(want)
 			if !slices.Equal(units, want) {

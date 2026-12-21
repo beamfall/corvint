@@ -230,7 +230,14 @@ line selection: it never dedupes repeated steps and never tells the map which te
   LINECOV_PLAN_P95_BUDGET remain. Measurement errors MUST fail; an unsupported CPU clock MUST report
   NOT_OBSERVED explicitly. A deterministic injected doubling from 60 to 120 ms and a p95 tail
   regression MUST fail the same 100 ms checker. Reference-host wall latency remains a benchmark
-  qualification, not a shared-runner unit-test assertion.
+  qualification, not a shared-runner unit-test assertion. Process CPU still scales with the host's
+  speed, so the 100 ms budget is absolute at or above the reference host's speed only: a calibration
+  probe's process-CPU p95, timed before and after the plan runs, withholds the verdict as
+  `NOT_JUDGED` when an over-budget p95 is still within budget/reference probes (`referencePlanProbeP95`,
+  the V1-1343 pattern). The faster of the two probes is used and is capped at
+  `contendedPlanBudgetFactor` references, so no host excuses a p95 beyond that factor times the
+  budget; a plan beyond the calibrated bound fails on any host, and neither an explicit
+  LINECOV_PLAN_P95_BUDGET nor a `-race` build (already scaled by `raceScale`) is calibrated.
 
 
 ## Traceability
@@ -244,7 +251,7 @@ library is not yet wired into the plan, the CLI or CI, so no plan carries its re
 | MCJ-V0-021 | `select.go` `AddUncovered` | `TestMCJV0_021_AddsLinkedTestsForUncoveredBlocksOnly` (removed), `TestMCJV0_021_023_FaultInjectionNeverDropsATest` (removed) (2,000 seeded random cases) |
 | MCJ-V0-022 | `select.go` `ShadowReplace`, `FallbackMisses` (records the proposed linked set beside the fallback set and the omitted tests) | `TestMCJV0_022_ShadowReplacementRecordsTheFallbackMissCheck` (removed). Shadow record only: no CI shadow run, so the 1,000-change zero-miss bar is `NOT_RUN` |
 | MCJ-V0-023 | `select.go` `SelectSurfaces` | `TestMCJV0_023_PageObjectMethodChangeSelectsExactlyItsCallers` (removed), `TestMCJV0_021_023_FaultInjectionNeverDropsATest` (removed) |
-| MCJ-V0-025 | `internal/linecov/plantime_test.go` and platform CPU clocks | `TestPlanTimeBudgetWithSegments`, `TestMCJV0025PlanBudgetDoubleCostFails`, `TestMCJV0025PlanClockFailure`; `BenchmarkPlanWithSegments` retains wall latency |
+| MCJ-V0-025 | `internal/linecov/plantime_test.go` and platform CPU clocks | `TestPlanTimeBudgetWithSegments`, `TestMCJV0025PlanBudgetDoubleCostFails`, `TestMCJV0025PlanClockFailure`, `TestPlanBudgetExceededIsCalibrated` (`hostspeed_test.go`); `BenchmarkPlanWithSegments` retains wall latency |
 | MCJ-V0-024 | `select.go` `Gaps` | `TestMCJV0_024_GapReport` (removed) |
 
 Test identities stay opaque: SKH-V0 test IDs, AFU-V1 test keys and `linecov` test IDs are separate

@@ -1206,12 +1206,15 @@ func readConformanceFile(path string, limit int) ([]byte, error) {
 }
 
 func contextMatchesDiscovery(context transcriptContext, discovery *discoveryDocument) bool {
-	capability, ok := decodeIdentityPreimage(context.CapabilityPreimageBase64, context.CapabilityID, "go-live-capability", "go-live-capability/0")
-	if !ok || !verifyCapabilityBody(capability, context.VerifierExecutableSHA256) {
-		return false
-	}
 	plan, ok := decodeIdentityPreimage(context.PlanPreimageBase64, context.PlanID, "go-live-plan", "go-live-plan/0")
 	if !ok || !verifyPlanBody(plan, context, discovery) {
+		return false
+	}
+	// verifyPlanBody admitted the plan's toolchain; the capability's provider build must bind that same one.
+	planToolchain, _ := plan["toolchain"].(map[string]any)
+	planGoVersion, _ := planToolchain["goversion"].(string)
+	capability, ok := decodeIdentityPreimage(context.CapabilityPreimageBase64, context.CapabilityID, "go-live-capability", "go-live-capability/0")
+	if !ok || !verifyCapabilityBody(capability, context.VerifierExecutableSHA256, planGoVersion) {
 		return false
 	}
 	paths := make([]string, len(discovery.Packages))
@@ -1246,7 +1249,7 @@ func decodeIdentityPreimage(encoded, id, domain, profile string) (map[string]any
 	return object, err == nil && objectOK && bytes.Equal(raw, canonicalRaw) && id == domainID(domain, profile, raw)
 }
 
-func verifyCapabilityBody(object map[string]any, verifierExecutableSHA256 string) bool {
+func verifyCapabilityBody(object map[string]any, verifierExecutableSHA256, goVersion string) bool {
 	if exactKeys(object, "goProtocol", "operations", "profile", "providerBuildSha256", "providerVersion", "supportedContainment", "supportedCoverage", "supportedNetwork") != nil {
 		return false
 	}
@@ -1258,8 +1261,10 @@ func verifyCapabilityBody(object map[string]any, verifierExecutableSHA256 string
 	containment, containmentErr := stringsField(object, "supportedContainment", true)
 	coverage, coverageErr := stringsField(object, "supportedCoverage", true)
 	network, networkErr := stringsField(object, "supportedNetwork", true)
-	providerBuildBody, err := canonical(map[string]any{"executableRawSha256": verifierExecutableSHA256, "goVersion": "go1.27.4"})
-	return err == nil && isDigest(verifierExecutableSHA256) && protocol == "go1.27/test2json" && profile == "go-live-capability/0" && build == bareDomainDigest("go-provider-build", "go-provider-build/0", providerBuildBody) &&
+	// The provider build binds the toolchain the plan admitted (go1.27.5, decision 0602).
+	providerBuildBody, err := canonical(map[string]any{"executableRawSha256": verifierExecutableSHA256, "goVersion": goVersion})
+	buildMatches := err == nil && goVersion == "go1.27.5" && build == bareDomainDigest("go-provider-build", "go-provider-build/0", providerBuildBody)
+	return buildMatches && isDigest(verifierExecutableSHA256) && protocol == "go1.27/test2json" && profile == "go-live-capability/0" &&
 		version == "0.1.0-experimental" && operationsErr == nil && equalStrings(operations, []string{"execute"}) &&
 		containmentErr == nil && equalStrings(containment, []string{"PROCESS_GROUP_BEST_EFFORT"}) &&
 		coverageErr == nil && equalStrings(coverage, []string{"NONE"}) && networkErr == nil && equalStrings(network, []string{"UNKNOWN"})
@@ -1311,7 +1316,7 @@ func verifyPlanBody(object map[string]any, context transcriptContext, discovery 
 	rootPath, _ := stringField(source, "rootPathSha256")
 	toolchain, ok := object["toolchain"].(map[string]any)
 	if !ok || exactKeys(toolchain, "cgoEnabled", "goarch", "goenvSha256", "goexeSha256", "goos", "gorootSha256", "goversion", "id", "invokedToolsSha256", "pathSha256", "toolDirSha256") != nil ||
-		toolchain["cgoEnabled"] != "0" || toolchain["goversion"] != "go1.27.4" || toolchain["id"] != discovery.ToolchainID {
+		toolchain["cgoEnabled"] != "0" || toolchain["goversion"] != "go1.27.5" || toolchain["id"] != discovery.ToolchainID {
 		return false
 	}
 	if !isDigest(materialization) || rootPath != cwd {

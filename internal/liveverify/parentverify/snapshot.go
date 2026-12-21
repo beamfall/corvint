@@ -33,7 +33,7 @@ func validateAuthorityRequest(config Config, request provider.AuthorityRequest) 
 	}
 	if request.RepositoryRoot != config.RepositoryRoot || request.WorkingDirectory != config.RepositoryRoot ||
 		request.GoExecutable != config.GoExecutable || request.GOROOT != config.GOROOT ||
-		request.ExpectedGoVersion != provider.GoVersion || request.GOOS != config.GOOS || request.GOARCH != config.GOARCH ||
+		!provider.AdmittedGoVersion(request.ExpectedGoVersion) || request.GOOS != config.GOOS || request.GOARCH != config.GOARCH ||
 		request.CGOEnabled != "0" || request.EnvironmentProfile != provider.EnvironmentProfile || request.ModuleMode != config.ModuleMode {
 		return ErrInvalid
 	}
@@ -50,7 +50,7 @@ func validateAuthorityRequest(config Config, request provider.AuthorityRequest) 
 	return nil
 }
 
-func observe(ctx context.Context, config Config, run CommandRunner) (Snapshot, error) {
+func observe(ctx context.Context, config Config, goVersion string, run CommandRunner) (Snapshot, error) {
 	if ctx == nil || run == nil || ctx.Err() != nil {
 		return Snapshot{}, ErrUnavailable
 	}
@@ -110,7 +110,7 @@ func observe(ctx context.Context, config Config, run CommandRunner) (Snapshot, e
 		return Snapshot{}, ErrUnavailable
 	}
 	sourceObservation := bareID("workspace-source", "workspace-source/0", sourceBody)
-	toolchain, toolObservation, err := observeToolchain(ctx, config, goRoot, run)
+	toolchain, toolObservation, err := observeToolchain(ctx, config, goVersion, goRoot, run)
 	if err != nil {
 		return Snapshot{}, err
 	}
@@ -119,7 +119,7 @@ func observe(ctx context.Context, config Config, run CommandRunner) (Snapshot, e
 		ToolchainIdentity:    toolchain.ID,
 		DependencyIdentity:   dependencyDigest,
 		ModuleCacheDirectory: config.ModuleCacheDirectory,
-		GoVersion:            provider.GoVersion, GOOS: config.GOOS, GOARCH: config.GOARCH,
+		GoVersion:            goVersion, GOOS: config.GOOS, GOARCH: config.GOARCH,
 		CGOEnabled: "0", EnvironmentProfile: provider.EnvironmentProfile,
 		GoWorkPath: config.GoWorkPath,
 	}
@@ -151,7 +151,7 @@ func observe(ctx context.Context, config Config, run CommandRunner) (Snapshot, e
 	}, nil
 }
 
-func observeToolchain(ctx context.Context, config Config, goRoot treeSnapshot, run CommandRunner) (Toolchain, string, error) {
+func observeToolchain(ctx context.Context, config Config, goVersion string, goRoot treeSnapshot, run CommandRunner) (Toolchain, string, error) {
 	goRootDigest, err := treeWalkDigest(append([]inputRow(nil), goRoot.inputs...))
 	if err != nil {
 		return Toolchain{}, "", err
@@ -177,7 +177,7 @@ func observeToolchain(ctx context.Context, config Config, goRoot treeSnapshot, r
 	if err != nil {
 		return Toolchain{}, "", err
 	}
-	goEnvDigest, err := observeGoOutputs(ctx, config, run)
+	goEnvDigest, err := observeGoOutputs(ctx, config, goVersion, run)
 	if err != nil {
 		return Toolchain{}, "", err
 	}
@@ -188,7 +188,7 @@ func observeToolchain(ctx context.Context, config Config, goRoot treeSnapshot, r
 	toolchain := Toolchain{
 		CGOEnabled: "0", GOARCH: config.GOARCH, GoEnvSHA256: goEnvDigest,
 		GoExeSHA256: goExeDigest, GOOS: config.GOOS, GOROOTSHA256: goRootDigest,
-		GoVersion: provider.GoVersion, InvokedToolsSHA256: invokedDigest,
+		GoVersion: goVersion, InvokedToolsSHA256: invokedDigest,
 		PathSHA256: pathDigest, ToolDirSHA256: toolDirectoryDigest,
 	}
 	body, err := toolchainBody(toolchain)
@@ -233,7 +233,7 @@ func remapRows(rows []inputRow, sourcePrefix string, namespace godiscovery.PathN
 	return result, nil
 }
 
-func observeGoOutputs(ctx context.Context, config Config, run CommandRunner) (string, error) {
+func observeGoOutputs(ctx context.Context, config Config, goVersion string, run CommandRunner) (string, error) {
 	environment := []string{
 		"CGO_ENABLED=0", "GOARCH=" + config.GOARCH, "GOENV=off", "GOOS=" + config.GOOS,
 		"GOROOT=" + config.GOROOT, "GOTOOLCHAIN=local",
@@ -253,11 +253,11 @@ func observeGoOutputs(ctx context.Context, config Config, run CommandRunner) (st
 			"stderrRawSha256": hex.EncodeToString(stderrDigest[:]),
 			"stdoutRawSha256": hex.EncodeToString(stdoutDigest[:]),
 		})
-		if argv[0] == "version" && strings.TrimSpace(string(result.Stdout)) != "go version "+provider.GoVersion+" "+config.GOOS+"/"+config.GOARCH {
+		if argv[0] == "version" && strings.TrimSpace(string(result.Stdout)) != "go version "+goVersion+" "+config.GOOS+"/"+config.GOARCH {
 			return "", ErrUnavailable
 		}
 		if argv[0] == "env" {
-			if err := verifyGoEnv(result.Stdout, config); err != nil {
+			if err := verifyGoEnv(result.Stdout, config, goVersion); err != nil {
 				return "", err
 			}
 		}
@@ -274,7 +274,7 @@ func observeGoOutputs(ctx context.Context, config Config, run CommandRunner) (st
 	return bareID("go-tool-output-set", "go-tool-output-set/0", body), nil
 }
 
-func verifyGoEnv(raw []byte, config Config) error {
+func verifyGoEnv(raw []byte, config Config, goVersion string) error {
 	var value struct {
 		GOARCH     string `json:"GOARCH"`
 		CGOEnabled string `json:"CGO_ENABLED"`
@@ -289,7 +289,7 @@ func verifyGoEnv(raw []byte, config Config) error {
 	}
 	if value.GOARCH != config.GOARCH || value.CGOEnabled != "0" || value.GOEXE != goExecutableSuffix(config.GOOS) || value.GOOS != config.GOOS ||
 		value.GOROOT != config.GOROOT || value.GOTOOLDIR != filepath.Join(config.GOROOT, "pkg", "tool", config.GOOS+"_"+config.GOARCH) ||
-		value.GOVERSION != provider.GoVersion {
+		value.GOVERSION != goVersion {
 		return ErrUnavailable
 	}
 	return nil

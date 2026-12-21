@@ -13,6 +13,7 @@ import (
 	"testing"
 
 	"github.com/Beamfall/corvint/internal/linecov"
+	"github.com/Beamfall/corvint/internal/rubylinecov"
 )
 
 // LPCV-V0-7604/7606: both commands produce the common validated index and
@@ -36,6 +37,7 @@ func TestLanguageCommands(t *testing.T) {
 			test := `const {test} = require('node:test'); const assert=require('node:assert'); const lib=require('../lib.js');
 test('a',()=>assert.equal(lib.a(),1)); test('b',()=>assert.equal(lib.b(),2));`
 			if lang == "ruby" {
+				requireRubyFloor(t, exe)
 				if err := exec.Command(exe, "-e", "gem 'minitest'").Run(); err != nil {
 					t.Skip("minitest unavailable")
 				}
@@ -87,6 +89,16 @@ test('a',()=>assert.equal(lib.a(),1)); test('b',()=>assert.equal(lib.b(),2));`
 	}
 }
 
+// requireRubyFloor skips unless the Ruby exe is rubylinecov.RubyFloor or
+// later: the Ruby fixtures are measured on Ruby 3.3.8, and an older Ruby's
+// lexer refuses the line reading (V1-5787).
+func requireRubyFloor(t *testing.T, exe string) {
+	t.Helper()
+	if out, err := exec.Command(exe, "-e", "print RUBY_VERSION").Output(); err != nil || rubylinecov.BelowRubyFloor(string(out)) {
+		t.Skipf("needs Ruby %s or later, %s is %q (%v)", rubylinecov.RubyFloor, exe, out, err)
+	}
+}
+
 // LPCV-V0-7605/7608: a Ruby plan executes its line-level candidate only when
 // the family is admitted; an unexecuted-line edit then selects and runs no
 // test, a load-time edit stays whole, and every refusal keeps the static plan
@@ -97,6 +109,7 @@ func TestLanguageDecideRubyAdmission(t *testing.T) {
 		t.Skip("ruby unavailable")
 	}
 	exe, _ = filepath.Abs(exe)
+	requireRubyFloor(t, exe)
 	if err := exec.Command(exe, "-e", "gem 'minitest'").Run(); err != nil {
 		t.Skip("minitest unavailable")
 	}

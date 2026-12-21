@@ -19,8 +19,13 @@ type coreMember struct {
 
 var verifyCoreBinary = verifyCoreArchiveBinary
 
-func verifyCoreArchiveBinary(raw []byte, target coreTarget) ([]byte, error) {
-	return verifyArchiveBinary(raw, target, modulePath+"/cmd/corvint", "go1.27.4")
+// verifyCoreArchiveBinary rechecks one core archive against the admitted toolchain
+// its report records.
+func verifyCoreArchiveBinary(raw []byte, target coreTarget, toolchain string) ([]byte, error) {
+	if !admittedToolchain(toolchain) {
+		return nil, fmt.Errorf("core archive %s toolchain %q is not admitted", target.ArchiveName, toolchain)
+	}
+	return verifyArchiveBinary(raw, target, modulePath+"/cmd/corvint", toolchain)
 }
 
 // verifyArchiveBinary rechecks one release archive of the ARTIFACT-GO-V0-002

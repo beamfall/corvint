@@ -299,7 +299,9 @@ type FrontierReach interface {
 	// configuration, or a foreign asset it scans. A change there may rebind
 	// any site the plugin resolved, so a dirty path it reports keeps every
 	// frontier entry of the plugin in the plan. Plugins answer with the same
-	// predicate their Units pass to Source.Files, applied to the base name.
+	// predicate their Units pass to Source.Files, applied to the base name,
+	// plus any file they declare a suite input (SATS-V0-013) without reading
+	// it, such as Swift's `Package.resolved`.
 	ResolutionInput(path string) bool
 	// FixtureClosedFrontiers names the path-open reasons whose hidden edge
 	// cannot bind a file below a `testdata` directory a Go unit hosts in which
@@ -316,6 +318,17 @@ type FrontierReach interface {
 // (AZU-V1-960). Without this declaration, missing sites retain uncertainty.
 type SourceOnlyFrontiers interface {
 	SourceOnlyFrontiers() []string
+}
+
+// SiteScopedFrontiers marks a plugin whose unit frontier entries are plugin
+// entries scoped to the unit that is their site (SATS-V0-764). Such an entry
+// bears when a plan reaches its unit, and also wherever the same entry raised
+// plugin-wide would bear without a reached unit: on a dirty resolution input
+// of the plugin, and on a dirty path no plugin owns unless the plugin's
+// FrontierReach declaration proves the path outside the entry's hidden edge.
+// Scoping therefore narrows only plans that reach other units of the plugin.
+type SiteScopedFrontiers interface {
+	SiteScopedFrontiers() bool
 }
 
 // The FrontierDirection values (AZU-V0-003, AZU-V0-008).
