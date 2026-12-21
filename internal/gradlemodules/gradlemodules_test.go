@@ -493,6 +493,14 @@ func TestGMSV0008RootBuildSharedPath(t *testing.T) {
 			t.Fatalf("%s: project text in a string: %+v", name, got)
 		}
 	}
+	// A quote inside a Groovy slashy string does not pair with a later
+	// quote and hide the dependency between them.
+	slashy := fixture()
+	delete(slashy, "app/build.gradle.kts")
+	slashy["app/build.gradle"] = &fstest.MapFile{Data: []byte("def quote = /\"/\ndependencies { implementation(project(\":core\")) }\n")}
+	if got := Select(slashy, config(), []string{"core/src/main/kotlin/Core.kt"}, nil); got.Full || !slices.Contains(got.Modules, ":app") {
+		t.Fatalf("a slashy string hid a dependency: %+v", got)
+	}
 }
 
 // GMS-V0-008: a relative read is found whatever carries it, Groovy calls
@@ -1329,6 +1337,7 @@ func TestGMSV0004UnplacedReadFailsClosed(t *testing.T) {
 		"project path taken as a path":            {"app/build.gradle.kts", "sourceSets { test { resources.srcDir(path) } }\n"},
 		"listed name taken as a path":             {"app/build.gradle.kts", "sourceSets { test { resources.srcDirs(listOf(file(\"unused/fixtures\").name)) } }\n"},
 		"typed list name taken as a path":         {"app/build.gradle.kts", "sourceSets { test { resources.srcDirs(listOf<String>(file(\"unused/fixtures\").name)) } }\n"},
+		"groovy list name taken as a path":        {"app/build.gradle", "sourceSets { test { resources.srcDirs = [file('unused/fixtures').name] } }\n"},
 		"bound name taken as a path":              {"app/build.gradle.kts", "val n = file(\"unused/fixtures\").name\nsourceSets { test { resources.srcDir(n) } }\n"},
 		"groovy name taken as a path":             {"app/build.gradle", "sourceSets { test { resources.srcDir file('unused/fixtures').getName() } }\n"},
 		"directory set add":                       {"app/build.gradle.kts", "val fixtureHome = settingsObject.path\nkotlin.sourceSets.main { kotlin.directories.add(fixtureHome) }\n"},

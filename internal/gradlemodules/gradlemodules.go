@@ -2253,6 +2253,15 @@ func (r resolver) nameOnly(arg string, seen map[string]bool) bool {
 			}
 			return false
 		}
+		// A Groovy list, [f.name], passes each element on.
+		if strings.HasPrefix(arg, "[") && closerOf(arg[1:]) == len(arg)-2 {
+			for _, element := range splitArguments(arg[1 : len(arg)-1]) {
+				if r.nameOnly(element, seen) {
+					return true
+				}
+			}
+			return false
+		}
 		if !identifier.MatchString(arg) || seen[arg] {
 			return false
 		}
@@ -2278,16 +2287,49 @@ var typedCall = regexp.MustCompile(`^([A-Za-z_]\w*)\s*(?:<[\w\s.,<>?*]*>\s*)?\(`
 // holds no template blanked, so a project reference in a description or
 // log message, "Uses projects.core", is not read as code. A template,
 // "${projects.core.path}", is code and stays.
+//
+// It finds strings with the boundaries stripComments uses, a Groovy slashy
+// string (/"/) included, so a quote inside one does not pair with a later
+// quote and hide the code between them. A string that does not close is
+// left as code.
 func codeOnly(text string) string {
 	out := []byte(text)
-	for _, l := range stringLiteral.FindAllStringIndex(text, -1) {
-		if strings.Contains(text[l[0]:l[1]], "$") {
-			continue
+	blank := func(from, to int) {
+		if strings.Contains(text[from:to], "$") {
+			return
 		}
-		for i := l[0] + 1; i < l[1]-1; i++ {
+		for i := from; i < to; i++ {
 			if out[i] != '\n' {
 				out[i] = ' '
 			}
+		}
+	}
+	for i := 0; i < len(text); {
+		switch {
+		case strings.HasPrefix(text[i:], `"""`):
+			end := strings.Index(text[i+3:], `"""`)
+			if end < 0 {
+				return string(out)
+			}
+			blank(i+3, i+3+end)
+			i += 3 + end + 3
+		case text[i] == '"' || text[i] == '\'',
+			text[i] == '/' && !strings.HasPrefix(text[i:], "//") && !strings.HasPrefix(text[i:], "/*") && valueStarts([]byte(text[:i])):
+			end := i + 1
+			for end < len(text) && text[end] != text[i] && (text[i] == '/' || text[end] != '\n') {
+				if text[end] == '\\' {
+					end++
+				}
+				end++
+			}
+			if end >= len(text) || text[end] != text[i] {
+				i++
+				continue
+			}
+			blank(i+1, end)
+			i = end + 1
+		default:
+			i++
 		}
 	}
 	return string(out)

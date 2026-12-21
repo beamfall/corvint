@@ -165,7 +165,7 @@ All requirements are experimental under the owner's standing lane auto-accept (2
     `setOf(projectDir)`). A file's own name (`f.name`, `f.getName()`) taken as a whole path, as in
     `srcDir(file("unused/fixtures").name)`, through any conversion after it (`.toString()`) or path wrapper
     around it (`file(f.name)`), through a helper that returns it (`fun fixtures() = f.name`) and as an element of a collection
-    (`srcDirs(listOf(f.name))`, `listOf<String>(f.name)`), reads a
+    (`srcDirs(listOf(f.name))`, `listOf<String>(f.name)`, Groovy `[f.name]`), reads a
     different directory than its literal and selects Full, as does the project's bare `name` or `path`
     (`file(name)`), which names no directory the reader records;
     it is placed only as the child of `File(base, src.name)`; a
@@ -250,7 +250,8 @@ All requirements are experimental under the owner's standing lane auto-accept (2
   - a settings or build file reached through a link outside the checkout
   - an unterminated string or block comment in a settings or build file, or a Groovy dollar-slashy
     string (`$/.../$`); a comment marker inside a string, a Groovy slashy string (`/src\/*/`, where
-    a value starts) included, such as a URL's `//`, is text and MUST NOT hide the code after it, and an
+    a value starts) included, such as a URL's `//`, is text and MUST NOT hide the code after it, a quote
+    inside a slashy string (`/"/`) does not pair with a later quote and hide the code between them, and an
     escaped quote (`'it\'s'`) does not end the string; a removed block comment still separates the
     words around it (`val/* c */p` is `val p`)
   - a change under a path that settings names (`includeBuild`, `uri`, `file`, every argument of `files`)
