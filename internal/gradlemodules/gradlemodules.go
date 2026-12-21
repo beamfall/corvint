@@ -2422,6 +2422,13 @@ var mutatorCall = regexp.MustCompile(`^\s*\??\.\s*(?:add|addAll|addFirst|addLast
 // unseen: dirs.apply { add(x) }.
 var scopedMutation = regexp.MustCompile(`^\s*\??\.\s*(?:apply|also|run)\s*\{`)
 
+// added reports whether a value put in a collection or assigned again,
+// as projectDir in dirs.add(projectDir), resolves and names no whole module
+// directory: a value assigned when declared is checked by wholeDir itself.
+func (r resolver) added(value string, at int) bool {
+	return r.value(value, at) && !r.anyWholeDir(splitArguments(value), 0)
+}
+
 // aliasOf names the variable that use is the whole value of, as alias for
 // dirs in val alias = dirs or a later alias = dirs.
 func (r resolver) aliasOf(use []int) (string, bool) {
@@ -2509,7 +2516,7 @@ func (r resolver) name(name string, at int) bool {
 			// assigned value must resolve too.
 			if a := reassigned.FindStringIndex(rest); a != nil && assignmentTarget(build, use[0]) {
 				from := use[1] + a[0] + strings.IndexByte(rest[a[0]:], '=') + 1
-				if !r.value(build[from:expressionEnd(build, from)], from) {
+				if !r.added(build[from:expressionEnd(build, from)], from) {
 					return false
 				}
 			}
@@ -2525,7 +2532,7 @@ func (r resolver) name(name string, at int) bool {
 			}
 			if c := mutatorCall.FindStringIndex(rest); c != nil {
 				end := closerOf(rest[c[1]:])
-				if end < 0 || !r.value(rest[c[1]:c[1]+end], use[1]+c[1]) {
+				if end < 0 || !r.added(rest[c[1]:c[1]+end], use[1]+c[1]) {
 					return false
 				}
 			}
@@ -2534,13 +2541,13 @@ func (r resolver) name(name string, at int) bool {
 			}
 			if i := leftShift.FindStringIndex(rest); i != nil {
 				from := use[1] + i[1]
-				if !r.value(build[from:expressionEnd(build, from)], from) {
+				if !r.added(build[from:expressionEnd(build, from)], from) {
 					return false
 				}
 			}
 			if i := indexAssign.FindStringIndex(rest); i != nil {
 				from := use[1] + i[1]
-				if !r.value(build[from:expressionEnd(build, from)], from) {
+				if !r.added(build[from:expressionEnd(build, from)], from) {
 					return false
 				}
 			}
