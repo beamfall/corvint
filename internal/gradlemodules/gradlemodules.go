@@ -55,7 +55,9 @@ type Config struct {
 	// keystore chosen by an environment variable, and the exact string
 	// literals, quotes included, of computed module-relative path-call
 	// arguments that stay under their static prefix. Any other computed
-	// root or path-call read still selects Full (GMS-V0-004).
+	// root or path-call read still selects Full (GMS-V0-004). The root
+	// project, ":", vouches for the keys of property and environment lookups
+	// whose paths the root build file reads.
 	ComputedReads map[string][]string `json:"computedReads,omitempty"`
 	// ComputedSettings vouches for the exact arguments of computed uri,
 	// file and includeBuild calls in the settings file that name nothing
@@ -107,7 +109,7 @@ func (c Config) Validate() error {
 		}
 	}
 	for module, arguments := range c.ComputedReads {
-		if !projectPath(module) {
+		if module != ":" && !projectPath(module) {
 			return fmt.Errorf("gradle.computedReads has an invalid project path %q", module)
 		}
 		for _, argument := range arguments {
@@ -215,7 +217,7 @@ func Select(fsys fs.FS, config Config, changed, observed []string) Selection {
 		}
 	}
 	for _, module := range slices.Sorted(maps.Keys(config.ComputedReads)) {
-		if _, ok := project.dirs[module]; !ok {
+		if _, ok := project.dirs[module]; !ok && module != ":" {
 			return full("gradle.computedReads names %s, which the settings do not include", module)
 		}
 	}
@@ -386,7 +388,7 @@ var (
 	soleLiteral   = regexp.MustCompile(`^\s*(?:"[^"$]*"|'[^'$]*')\s*$`)
 	// appliedScript finds apply(from = ...), apply from: ..., apply { from(...) },
 	// apply(mapOf("from" to ...)) and apply([from: ...]).
-	appliedScript = regexp.MustCompile(`\bapply\s*(?:\{[^}]*?|\(\s*(?:mapOf\s*\(\s*)?\[?\s*"?)?from\b`)
+	appliedScript = regexp.MustCompile(`\bapply\s*(?:\{[^}]*?|\(\s*(?:mapOf\s*\(\s*)?\[?\s*["']?)?from\b`)
 	// projectRename finds a settings rename such as project(":a").name = "b",
 	// which changes the task path but not the directory.
 	projectRename  = regexp.MustCompile(`\.\s*name\s*=[^=]|\bsetName\s*\(`)
@@ -689,9 +691,12 @@ func readProject(fsys fs.FS, vouched map[string][]string, vouchedSettings []stri
 		}
 	}
 	// file(providers.gradleProperty(key).get()) reads wherever the property
-	// points, whatever names the key (GMS-V0-004).
-	if keys := pathLookups(root); len(keys) > 0 {
-		return project{}, fmt.Errorf("%s reads a path from property or variable %s, which is not modelled", rootName, keys[0])
+	// points, whatever names the key, unless the root project ":" vouches
+	// for that exact key (GMS-V0-004).
+	for _, key := range pathLookups(root) {
+		if !slices.Contains(vouched[":"], key) {
+			return project{}, fmt.Errorf("%s reads a path from property or variable %s that gradle.computedReads[\":\"] does not vouch for", rootName, key)
+		}
 	}
 	for _, loc := range stringLiteral.FindAllStringSubmatchIndex(root, -1) {
 		read := root[loc[0]+1 : loc[1]-1]
@@ -723,6 +728,11 @@ func readProject(fsys fs.FS, vouched map[string][]string, vouchedSettings []stri
 		// decoded, so the path is not modelled (GMS-V0-004).
 		if strings.Contains(read, `\`) {
 			return project{}, fmt.Errorf("%s has an escaped string %q, which is not modelled", rootName, read)
+		}
+		// val fixtures = rootProject.file("core/fixtures") then
+		// fixtures.parentFile reads core, not the literal (GMS-V0-004).
+		if changesPath(root, loc) {
+			return project{}, fmt.Errorf("%s changes a path %q it reads, which is not modelled", rootName, read)
 		}
 		clean, ok := relativeDir(".", read)
 		if !ok {

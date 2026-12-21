@@ -317,6 +317,21 @@ func TestGMSV0004VouchedComputedRead(t *testing.T) {
 	if got := Select(files, vouched, changed, nil); !got.Full {
 		t.Fatalf("invalid vouched argument: %+v", got)
 	}
+	// The root project ":" vouches for a lookup key the root build reads a
+	// path from, such as a sibling checkout outside the repository.
+	files = fixture()
+	files["build.gradle.kts"] = &fstest.MapFile{Data: []byte("val explicit = providers.environmentVariable(\"CORE_REPO\").filter { it.isNotBlank() }\nval forTests = explicit.map { layout.projectDirectory.asFile.resolve(it).absolutePath }\n")}
+	if got := Select(files, config(), changed, nil); !got.Full {
+		t.Fatalf("unvouched root lookup: %+v", got)
+	}
+	vouched.ComputedReads = map[string][]string{":app": {`"CORE_REPO"`}}
+	if got := Select(files, vouched, changed, nil); !got.Full {
+		t.Fatalf("a module's vouch applied to the root build: %+v", got)
+	}
+	vouched.ComputedReads = map[string][]string{":": {`"CORE_REPO"`}}
+	if got := Select(files, vouched, changed, nil); got.Full || !slices.Equal(got.Tasks, []string{":feature-x:testDebugUnitTest"}) {
+		t.Fatalf("vouched root lookup: %+v", got)
+	}
 }
 
 // GMS-V0-004: a comment marker inside a string is text, so the code after it
@@ -726,7 +741,7 @@ func TestGMSV0004OwnReadThroughLink(t *testing.T) {
 // GMS-V0-004: a settings file that applies another script can include
 // modules the reader never sees, so it is not modelled.
 func TestGMSV0004SettingsAppliesScript(t *testing.T) {
-	for _, line := range []string{`apply(from = "modules.gradle.kts")`, `apply from: "modules.gradle"`, "apply {\n    from(\"modules.gradle.kts\")\n}", `apply(mapOf("from" to "m.gradle"))`, `apply([from: 'm.gradle'])`} {
+	for _, line := range []string{`apply(from = "modules.gradle.kts")`, `apply from: "modules.gradle"`, "apply {\n    from(\"modules.gradle.kts\")\n}", `apply(mapOf("from" to "m.gradle"))`, `apply([from: 'm.gradle'])`, `apply(['from': 'm.gradle'])`} {
 		files := fixture()
 		files["settings.gradle.kts"] = &fstest.MapFile{Data: []byte("include(\":core\")\n" + line + "\n")}
 		if got := Select(files, config(), []string{"core/src/main/kotlin/Core.kt"}, nil); !got.Full || !strings.Contains(got.Reason, "applies another script") {
@@ -966,6 +981,7 @@ func TestGMSV0004UnmodelledPathArgumentsFailClosed(t *testing.T) {
 		"saved sibling":   {"app/build.gradle.kts", "val f = file(\"fixtures\")\nval g = f\nsourceSets { test { resources.srcDir(g.resolveSibling(\"x\")) } }\n"},
 		"child of name":   {"app/build.gradle.kts", "val base = file(\"fixtures\")\nsourceSets { test { resources.srcDir(File(base, \"../shared\")) } }\n"},
 		"saved child":     {"app/build.gradle.kts", "val base = file(\"fixtures\")\nval shared = File(base, \"../shared\")\nsourceSets { test { resources.srcDir(shared) } }\n"},
+		"root saved up":   {"build.gradle.kts", "val fixtures = rootProject.file(\"core/fixtures\")\nsubprojects { sourceSets { test { resources.srcDirs = listOf(fixtures.parentFile) } } }\n"},
 		"root child":      {"build.gradle.kts", "subprojects { sourceSets { test { resources.srcDir(File(rootDir, \"core/fixtures\")) } } }\n"},
 		"saved inner up":  {"app/build.gradle.kts", "val f = file(\"fixtures\")\nsourceSets { test { resources.srcDir(f.resolve(\"sub/../../other\")) } }\n"},
 		"saved absolute":  {"app/build.gradle.kts", "val f = file(\"fixtures\")\nsourceSets { test { resources.srcDir(f.resolve(\"/work/repo/core\")) } }\n"},

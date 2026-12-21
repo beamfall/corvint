@@ -50,7 +50,8 @@ All requirements are experimental under the owner's standing lane auto-accept (2
   - optional `computedReads`: per-module exact arguments of computed `rootProject.file` reads that
     the project vouches name nothing a test reads in the repository, and exact string literals
     (quotes included) of computed module-relative path-call arguments that the project vouches stay
-    under their static prefix (GMS-V0-004).
+    under their static prefix; the root project `":"` vouches for the exact keys of lookups whose
+    paths the root build file reads (GMS-V0-004).
 
   Unknown members, an invalid module path or task, or an escaping glob or `reads` path MUST make the declaration
   Invalid. So MUST a language the `languages` member does not declare with a full command. An
@@ -85,7 +86,7 @@ All requirements are experimental under the owner's standing lane auto-accept (2
   - a `subprojects {}` or `allprojects {}` block in a module build file
   - an `apply(from = ...)` or `apply from:` script in a module build file
   - an applied script in any other spelling: `apply { from(...) }`, `apply(mapOf("from" to ...))` or
-    `apply([from: ...])`, in settings, root or module builds
+    `apply([from: ...])` or `apply(['from': ...])`, in settings, root or module builds
   - a settings rename of a project (`project(":a").name = "b"` or `setName`), which moves its task
     path away from its directory; `rootProject.name` is not a rename
   - both `build.gradle` and `build.gradle.kts` (or both settings files) in one directory, since
@@ -112,7 +113,7 @@ All requirements are experimental under the owner's standing lane auto-accept (2
     `by project` or `by extra` delegate),
     directly or through a declared name, unless `computedReads` names that module and the lookup's
     exact key argument, as in `"fixturesDir"` or `key` (a delegate's own name); a root build's
-    lookup always fails closed. A name bound with `by`, or a function whose body holds the value
+    lookup fails closed unless `computedReads[":"]` names its exact key. A name bound with `by`, or a function whose body holds the value
     (`def fixturePath() { ... }`), is followed like one bound with `=`
   - a later argument of `File`, `Paths.get` or `Path.of` whose value a path call reads, directly or through
     a name (`srcDir(File(base, "../shared"))`): it names a path under a parent this reader does not
@@ -122,7 +123,8 @@ All requirements are experimental under the owner's standing lane auto-accept (2
     fails closed, while one outside the checkout (`../shared`) cannot change with it and is dropped
   - a path a name holds that the build then moves upward or sideways (`val f = file("fixtures")` then
     `f.parentFile`, `f.resolveSibling("x")`, or `f.resolve` given a `..` segment anywhere, an absolute path, an
-    escape or a computed argument); `f.resolve("images")` stays inside it
+    escape or a computed argument), in a module or the root build (`val fixtures = rootProject.file("core/fixtures")`
+    then `listOf(fixtures.parentFile)`); `f.resolve("images")` stays inside it
   - an escaping `rootProject.file` path
   - a root read followed by a call that names another path (`resolve`, `resolveSibling`, `parent`,
     `dir`, `file`, `files`, `div`, `toPath`, `normalize`, `relativize` or a `/` operator), also after
