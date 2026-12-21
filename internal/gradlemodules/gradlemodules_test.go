@@ -718,7 +718,7 @@ func TestGMSV0004OwnReadThroughLink(t *testing.T) {
 // GMS-V0-004: a settings file that applies another script can include
 // modules the reader never sees, so it is not modelled.
 func TestGMSV0004SettingsAppliesScript(t *testing.T) {
-	for _, line := range []string{`apply(from = "modules.gradle.kts")`, `apply from: "modules.gradle"`} {
+	for _, line := range []string{`apply(from = "modules.gradle.kts")`, `apply from: "modules.gradle"`, "apply {\n    from(\"modules.gradle.kts\")\n}", `apply(mapOf("from" to "m.gradle"))`, `apply([from: 'm.gradle'])`} {
 		files := fixture()
 		files["settings.gradle.kts"] = &fstest.MapFile{Data: []byte("include(\":core\")\n" + line + "\n")}
 		if got := Select(files, config(), []string{"core/src/main/kotlin/Core.kt"}, nil); !got.Full || !strings.Contains(got.Reason, "applies another script") {
@@ -842,6 +842,7 @@ func TestGMSV0004ComputedModuleReadFailsClosed(t *testing.T) {
 		"groovy list":     "sourceSets { test { resources.srcDirs = [\"a\", \"data/$v\"] } }\n",
 		"multiline call":  "sourceSets { test { resources.srcDir(\n    \"data/$v\"\n) } }\n",
 		"after a paren":   "sourceSets { test { resources.srcDir(\")\".let { file(\"data/$v\") }) } }\n",
+		"groovy list arg": "sourceSets { test { resources.setSrcDirs([\"$fixtures/data\"]) } }\n",
 	} {
 		files := fixture()
 		files["app/build.gradle.kts"] = &fstest.MapFile{Data: []byte(build)}
@@ -867,5 +868,36 @@ func TestGMSV0004ComputedModuleReadFailsClosed(t *testing.T) {
 	vouched.ComputedReads = map[string][]string{":app": {`"data/$v"`}}
 	if got := Select(files, vouched, changed, nil); got.Full || !slices.Equal(got.Tasks, []string{":feature-x:testDebugUnitTest"}) {
 		t.Errorf("a vouched computed path read did not narrow: %+v", got)
+	}
+}
+
+// GMS-V0-004: a settings rename moves a project's task path away from its
+// directory, and Gradle picks between build.gradle and build.gradle.kts by
+// rules this reader does not model; both select Full. rootProject.name and
+// apply { plugin(...) } still narrow.
+func TestGMSV0004RenameAndTwoBuildFilesFailClosed(t *testing.T) {
+	changed := []string{"core/src/main/kotlin/Core.kt"}
+	for name, settings := range map[string]string{
+		"kotlin rename": "include(\":core\", \":app\")\nproject(\":app\").name = \"application\"\n",
+		"groovy rename": "include ':core', ':app'\nproject(':app').name = 'application'\n",
+		"setName":       "include(\":core\", \":app\")\nfindProject(\":app\")?.setName(\"application\")\n",
+	} {
+		files := fixture()
+		files["settings.gradle.kts"] = &fstest.MapFile{Data: []byte(settings)}
+		if got := Select(files, config(), changed, nil); !got.Full || !strings.Contains(got.Reason, "renames a project") {
+			t.Errorf("%s: a renamed project was modelled: %+v", name, got)
+		}
+	}
+	for _, path := range []string{"app/build.gradle", "settings.gradle", "build.gradle"} {
+		files := fixture()
+		files[path] = &fstest.MapFile{Data: []byte("plugins { }\n")}
+		if got := Select(files, config(), changed, nil); !got.Full || !strings.Contains(got.Reason, "both exist") {
+			t.Errorf("%s beside its .kts twin was modelled: %+v", path, got)
+		}
+	}
+	files := fixture()
+	files["core/build.gradle.kts"] = &fstest.MapFile{Data: []byte("apply { plugin(\"java\") }\nval n = project.name == \"core\"\n")}
+	if got := Select(files, config(), changed, nil); got.Full {
+		t.Errorf("rootProject.name, a name comparison or apply { plugin } failed closed: %+v", got)
 	}
 }

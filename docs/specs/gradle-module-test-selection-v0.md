@@ -84,6 +84,12 @@ All requirements are experimental under the owner's standing lane auto-accept (2
   - an unknown `projects.` accessor
   - a `subprojects {}` or `allprojects {}` block in a module build file
   - an `apply(from = ...)` or `apply from:` script in a module build file
+  - an applied script in any other spelling: `apply { from(...) }`, `apply(mapOf("from" to ...))` or
+    `apply([from: ...])`, in settings, root or module builds
+  - a settings rename of a project (`project(":a").name = "b"` or `setName`), which moves its task
+    path away from its directory; `rootProject.name` is not a rename
+  - both `build.gradle` and `build.gradle.kts` (or both settings files) in one directory, since
+    which one Gradle runs is not modelled
   - a build file of its own in the directory of a project that a nested include creates implicitly
     (`include(":a:b")` creates `:a`)
   - a computed `rootProject.file` path, unless `computedReads` names that module and that exact
@@ -91,7 +97,7 @@ All requirements are experimental under the owner's standing lane auto-accept (2
   - a computed or joined module-relative string literal that a path call takes (`file`, `files`,
     `fileTree`, `srcDir`, `srcDirs`, `setSrcDirs`, `resources`, `from`, `into`, `dir`, `resolve`,
     `resolveSibling`, `File`, `Paths.get`, `Path.of`, as an argument, through `listOf`-style
-    collections, Groovy's bare `srcDir "x"` or `srcDirs = ["x"]`), unless `computedReads` names
+    collections or Groovy lists, Groovy's bare `srcDir "x"` or `srcDirs = ["x"]`), unless `computedReads` names
     that module and that exact literal: its variable can leave the static prefix
     (`"$fixtures/data"` with `fixtures` set to `../core/fixtures`). A computed string that no path
     call takes, such as an exception or log message, is not a read
@@ -234,7 +240,7 @@ Beamfall Android), never to a smaller set.
 | `GMS-V0-001` | `Select` over `fs.FS` in `internal/gradlemodules/gradlemodules.go` | `TestGMSV0006LeafChangeSelectsOnlyItself`, `TestGMSV0007CoreChangeSelectsDependents` (both read an in-memory `fstest.MapFS`) |
 | `GMS-V0-002` | `Config.Validate`; `gradleDeclaration` in `internal/sessiontest/declared.go` | `TestGMSV0002InvalidConfigIsFull`, `TestGMSV0002GradleDeclaration` |
 | `GMS-V0-003` | `MaxFileBytes`, `readFirst` | `TestGMSV0004UnmodelledSettingsFailClosed` (oversized case) |
-| `GMS-V0-004` | `readProject`; `os.OpenRoot` in `cmd/corvint/test.go` | `TestGMSV0004UnmodelledSettingsFailClosed`, `TestGMSV0004InlineIncludes`, `TestGMSV0004SymlinkOutsideCheckout`, `TestGMSV0004VouchedComputedRead`, `TestGMSV0004CommentsInStrings`, `TestGMSV0004JoinedRelativePath`, `TestGMSV0004ComputedRootBuildPath`, `TestGMSV0004ComputedSettingsPath`, `TestGMSV0004MultilineInclude`, `TestGMSV0004RootValueAndLinkedRead`, `TestGMSV0004GroovyCallsWithoutParentheses`, `TestGMSV0004ProjectComparisonIsNotACall`, `TestGMSV0004RootBuildChainedPath`, `TestGMSV0004OwnReadThroughLink`, `TestGMSV0004SettingsAppliesScript`, `TestGMSV0004RootValueSourceAndLinkedSettingsPath`, `TestGMSV0004PlainLocalReadLinkAndChain`, `TestGMSV0004SettingsFilesRead`, `TestGMSV0004QuotedAccessorAndSettingsChain`, `TestGMSV0004ComputedModuleReadFailsClosed` |
+| `GMS-V0-004` | `readProject`; `os.OpenRoot` in `cmd/corvint/test.go` | `TestGMSV0004UnmodelledSettingsFailClosed`, `TestGMSV0004InlineIncludes`, `TestGMSV0004SymlinkOutsideCheckout`, `TestGMSV0004VouchedComputedRead`, `TestGMSV0004CommentsInStrings`, `TestGMSV0004JoinedRelativePath`, `TestGMSV0004ComputedRootBuildPath`, `TestGMSV0004ComputedSettingsPath`, `TestGMSV0004MultilineInclude`, `TestGMSV0004RootValueAndLinkedRead`, `TestGMSV0004GroovyCallsWithoutParentheses`, `TestGMSV0004ProjectComparisonIsNotACall`, `TestGMSV0004RootBuildChainedPath`, `TestGMSV0004OwnReadThroughLink`, `TestGMSV0004SettingsAppliesScript`, `TestGMSV0004RootValueSourceAndLinkedSettingsPath`, `TestGMSV0004PlainLocalReadLinkAndChain`, `TestGMSV0004SettingsFilesRead`, `TestGMSV0004QuotedAccessorAndSettingsChain`, `TestGMSV0004ComputedModuleReadFailsClosed`, `TestGMSV0004RenameAndTwoBuildFilesFailClosed` |
 | `GMS-V0-005` | `rootConfig`, `configDirs` | `TestGMSV0005BuildConfigurationIsFull` |
 | `GMS-V0-006` | `Select` ownership | `TestGMSV0006LeafChangeSelectsOnlyItself` |
 | `GMS-V0-007` | `Select` reverse-dependency walk | `TestGMSV0007CoreChangeSelectsDependents` |

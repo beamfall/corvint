@@ -373,18 +373,23 @@ var (
 	// Groovy calls a method without parentheses: project ':core' and
 	// rootProject.file 'core/fixtures'. The argument runs to the end of the
 	// call; one that is not a literal is refused (GMS-V0-004).
-	bareProject    = regexp.MustCompile(`\bproject\s+(["'A-Za-z_][^\n;,)}]*)`)
-	barePathCall   = regexp.MustCompile(`\b(?:file|files|srcDir|srcDirs|dir)\s+(["'$A-Za-z_][^\n;,)}]*)`)
-	bareRootFile   = regexp.MustCompile(`\b(?:rootProject\.file|(?:rootDir|rootProject\.(?:projectDir|rootDir))\.resolve|rootProject\.layout\.projectDirectory\.(?:dir|file))\s+(["'A-Za-z_][^\n;,)}]*)`)
-	rootLiteral    = regexp.MustCompile(`^\s*["']([^"'$]+)["']\s*$`)
-	stringLiteral  = regexp.MustCompile(`"([^"]*)"|'([^']*)'`)
-	parentSegment  = regexp.MustCompile(`(?:^|/)\.\.(?:/|$)`)
-	pathCall       = regexp.MustCompile(`\b(?:file|files|srcDir|srcDirs|dir|rootDir\.resolve)\s*\(`)
-	settingsCall   = regexp.MustCompile(`\b(?:uri|file|files|includeBuild)\s*\(`)
-	bareSettings   = regexp.MustCompile(`\b(?:uri|file|files|includeBuild)\s+(["'$A-Za-z_][^\n;,)}]*)`)
-	solePathCall   = regexp.MustCompile(`^(?:[A-Za-z_][\w.]*\.)?(?:file|files|srcDir|srcDirs|dir|resolve)\s*\(\s*(?:"[^"$]*"|'[^'$]*')\s*\)$`)
-	soleLiteral    = regexp.MustCompile(`^\s*(?:"[^"$]*"|'[^'$]*')\s*$`)
-	appliedScript  = regexp.MustCompile(`\bapply\s*\(?\s*from\b`)
+	bareProject   = regexp.MustCompile(`\bproject\s+(["'A-Za-z_][^\n;,)}]*)`)
+	barePathCall  = regexp.MustCompile(`\b(?:file|files|srcDir|srcDirs|dir)\s+(["'$A-Za-z_][^\n;,)}]*)`)
+	bareRootFile  = regexp.MustCompile(`\b(?:rootProject\.file|(?:rootDir|rootProject\.(?:projectDir|rootDir))\.resolve|rootProject\.layout\.projectDirectory\.(?:dir|file))\s+(["'A-Za-z_][^\n;,)}]*)`)
+	rootLiteral   = regexp.MustCompile(`^\s*["']([^"'$]+)["']\s*$`)
+	stringLiteral = regexp.MustCompile(`"([^"]*)"|'([^']*)'`)
+	parentSegment = regexp.MustCompile(`(?:^|/)\.\.(?:/|$)`)
+	pathCall      = regexp.MustCompile(`\b(?:file|files|srcDir|srcDirs|dir|rootDir\.resolve)\s*\(`)
+	settingsCall  = regexp.MustCompile(`\b(?:uri|file|files|includeBuild)\s*\(`)
+	bareSettings  = regexp.MustCompile(`\b(?:uri|file|files|includeBuild)\s+(["'$A-Za-z_][^\n;,)}]*)`)
+	solePathCall  = regexp.MustCompile(`^(?:[A-Za-z_][\w.]*\.)?(?:file|files|srcDir|srcDirs|dir|resolve)\s*\(\s*(?:"[^"$]*"|'[^'$]*')\s*\)$`)
+	soleLiteral   = regexp.MustCompile(`^\s*(?:"[^"$]*"|'[^'$]*')\s*$`)
+	// appliedScript finds apply(from = ...), apply from: ..., apply { from(...) },
+	// apply(mapOf("from" to ...)) and apply([from: ...]).
+	appliedScript = regexp.MustCompile(`\bapply\s*(?:\{[^}]*?|\(\s*(?:mapOf\s*\(\s*)?\[?\s*"?)?from\b`)
+	// projectRename finds a settings rename such as project(":a").name = "b",
+	// which changes the task path but not the directory.
+	projectRename  = regexp.MustCompile(`\.\s*name\s*=[^=]|\bsetName\s*\(`)
 	dynamicProject = regexp.MustCompile(`\b(?:subprojects|allprojects)\s*\{`)
 	// crossProject configures or reads another project from a module's
 	// build file: project(":app") { dependencies { ... } }, project(":app").x
@@ -495,6 +500,13 @@ func readProject(fsys fs.FS, vouched map[string][]string, vouchedSettings []stri
 	// An applied script can include modules this reader never sees.
 	if appliedScript.MatchString(text) {
 		return project{}, fmt.Errorf("%s applies another script, which is not modelled", settingsName)
+	}
+	// rootProject.name names the build, not a task path; any other rename
+	// moves a project's task path away from its directory (GMS-V0-004).
+	for _, loc := range projectRename.FindAllStringIndex(text, -1) {
+		if !strings.HasSuffix(strings.TrimRight(text[:loc[0]], " \t"), "rootProject") {
+			return project{}, fmt.Errorf("%s renames a project, which is not modelled", settingsName)
+		}
 	}
 	p := project{dirs: map[string]string{}, shared: map[string][]string{}, dependents: map[string][]string{}}
 	for _, loc := range includeCall.FindAllStringSubmatchIndex(text, -1) {
@@ -1010,7 +1022,10 @@ func pathArgument(build string, start int) bool {
 			if m := assignedList.FindStringSubmatch(before); m != nil {
 				return pathCalls[m[1]]
 			}
-			return false
+			// A Groovy list is a collection the enclosing call takes,
+			// as in setSrcDirs(["$fixtures/data"]).
+			at = opener
+			continue
 		}
 		m := trailingName.FindStringSubmatch(before)
 		if m == nil {
@@ -1119,6 +1134,13 @@ func readFirst(fsys fs.FS, names ...string) (string, string, error) {
 			return "", "", fmt.Errorf("%s is unreadable: %w", name, err)
 		case len(raw) > MaxFileBytes:
 			return "", "", fmt.Errorf("%s exceeds %d bytes", name, MaxFileBytes)
+		}
+		// Gradle, not this reader, decides which of two build or settings
+		// files it runs, so both present is not modelled (GMS-V0-004).
+		for _, other := range names[slices.Index(names, name)+1:] {
+			if _, err := fs.Lstat(fsys, other); !errors.Is(err, fs.ErrNotExist) {
+				return "", "", fmt.Errorf("%s and %s both exist, and which one Gradle runs is not modelled", name, other)
+			}
 		}
 		return name, string(raw), nil
 	}
