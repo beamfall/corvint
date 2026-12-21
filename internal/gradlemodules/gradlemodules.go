@@ -699,6 +699,10 @@ func readProject(fsys fs.FS, vouched map[string][]string, vouchedSettings []stri
 		if lookupKey(root, loc[0]) {
 			continue
 		}
+		// File(base, "../shared") reads under base (GMS-V0-004).
+		if childArgument(root, loc[0]) {
+			return project{}, fmt.Errorf("%s reads %q under a parent path, which is not modelled", rootName, read)
+		}
 		if strings.Contains(read, "$") || joined(root[:loc[0]], root[loc[1]:]) {
 			// A computed path a path call takes, directly or through a
 			// name, can name any module's files (GMS-V0-004).
@@ -856,6 +860,10 @@ func readProject(fsys fs.FS, vouched map[string][]string, vouchedSettings []stri
 			// A lookup's key names a property, not a path.
 			if lookupKey(build, loc[0]) {
 				continue
+			}
+			// File(base, "../shared") reads under base (GMS-V0-008).
+			if childArgument(build, loc[0]) {
+				return project{}, fmt.Errorf("%s reads %q under a parent path, which is not modelled", name, read)
 			}
 			// "\u002e\u002e/core" is "../core": an escape is decoded before
 			// the filter, so it cannot hide a relative read (GMS-V0-008).
@@ -1051,6 +1059,8 @@ var (
 	receiverCall  = regexp.MustCompile(`([A-Za-z_]\w*)\s*\.\s*(?:add|addAll|plus|set|setFrom|from|value|convention)\s*$`)
 	typeArguments = regexp.MustCompile(`<[\w\s.,<>?*]*>\s*$`)
 	assignedList  = regexp.MustCompile(`([A-Za-z_]\w*)\s*\+?=\s*$`)
+	// qualifiedTail is the receiver before a call name: System. or providers?.
+	qualifiedTail = regexp.MustCompile(`(?:[A-Za-z_]\w*\s*\??\.\s*)+$`)
 	bareCallStart = regexp.MustCompile(`(?:^|[\s.])([A-Za-z_]\w*)\s+$`)
 )
 
@@ -1063,7 +1073,9 @@ var (
 func pathArgument(build string, start int) bool {
 	literals := stringLiteral.FindAllStringIndex(build, -1)
 	// Groovy's bare srcDir "x": the call name ends the line's text before it.
-	line := build[strings.LastIndexByte(build[:start], '\n')+1 : start]
+	// A lookup at start may be qualified, as in srcDir System.getenv("X"):
+	// drop its receiver.
+	line := qualifiedTail.ReplaceAllString(build[strings.LastIndexByte(build[:start], '\n')+1:start], "")
 	if m := bareCallStart.FindStringSubmatch(line); m != nil && pathCalls[m[1]] {
 		return true
 	}
@@ -1090,6 +1102,21 @@ func pathArgument(build string, start int) bool {
 			return true
 		}
 	}
+}
+
+// childArgument reports whether the literal at start is a later argument of
+// a File, Paths.get or Path.of call, as in File(base, "../shared"): it names
+// a path under the first argument, which this reader does not place.
+func childArgument(build string, start int) bool {
+	opener := enclosingOpener(build, start, stringLiteral.FindAllStringIndex(build, -1))
+	if opener < 0 || build[opener] != '(' {
+		return false
+	}
+	m := trailingName.FindStringSubmatch(strings.TrimRight(typeArguments.ReplaceAllString(build[:opener], ""), " \t"))
+	if m == nil || (m[1] != "File" && m[1] != "Paths.get" && m[1] != "Path.of") {
+		return false
+	}
+	return strings.TrimSpace(build[opener+1:start]) != ""
 }
 
 // leavingChain matches navigation after a name that can leave the path it
