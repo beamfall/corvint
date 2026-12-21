@@ -1090,30 +1090,38 @@ func TestGMSV0004RenameAndTwoBuildFilesFailClosed(t *testing.T) {
 func TestGMSV0004UnmodelledPathArgumentsFailClosed(t *testing.T) {
 	changed := []string{"feature-x/src/main/kotlin/X.kt"}
 	for name, edit := range map[string][2]string{
-		"at sign":         {"app/build.gradle.kts", "sourceSets { test { resources.srcDir(\"fixtures/data@v2\") } }\n"},
-		"root setSrcDirs": {"build.gradle.kts", "subprojects { sourceSets { test { resources.setSrcDirs(listOf(\"$fixtures/data\")) } } }\n"},
-		"root assignment": {"build.gradle", "subprojects { sourceSets { test { resources.srcDirs = [\"$fixtures/data\"] } } }\n"},
-		"absolute":        {"app/build.gradle.kts", "sourceSets { test { resources.srcDir(\"/work/repo/core/fixtures\") } }\n"},
-		"root absolute":   {"build.gradle.kts", "subprojects { sourceSets { test { resources.srcDir(\"/work/repo/core/fixtures\") } } }\n"},
-		"root property":   {"build.gradle.kts", "val key = \"fixturesDir\"\nsubprojects { sourceSets { test { resources.srcDir(providers.gradleProperty(key).get()) } } }\n"},
-		"root via a name": {"build.gradle.kts", "val p = \"$fixtures/data\"\nsubprojects { sourceSets { test { resources.srcDir(p) } } }\n"},
-		"saved parent":    {"app/build.gradle.kts", "val fixtures = file(\"fixtures\")\nsourceSets { test { resources.srcDir(fixtures.parentFile.parentFile.resolve(\"core/fixtures\")) } }\n"},
-		"saved sibling":   {"app/build.gradle.kts", "val f = file(\"fixtures\")\nval g = f\nsourceSets { test { resources.srcDir(g.resolveSibling(\"x\")) } }\n"},
-		"child of name":   {"app/build.gradle.kts", "val base = file(\"fixtures\")\nsourceSets { test { resources.srcDir(File(base, \"../shared\")) } }\n"},
-		"saved child":     {"app/build.gradle.kts", "val base = file(\"fixtures\")\nval shared = File(base, \"../shared\")\nsourceSets { test { resources.srcDir(shared) } }\n"},
-		"root saved up":   {"build.gradle.kts", "val fixtures = rootProject.file(\"core/fixtures\")\nsubprojects { sourceSets { test { resources.srcDirs = listOf(fixtures.parentFile) } } }\n"},
-		"read child up":   {"app/build.gradle.kts", "val base = rootProject.file(\"core/fixtures\")\nval text = File(base, \"../other.json\").readText()\n"},
-		"direct child up": {"app/build.gradle.kts", "tasks.register(\"x\") { doLast { println(File(projectDir, \"../core/x.json\").readText()) } }\n"},
-		"helper child up": {"app/build.gradle.kts", "fun load(f: File) = f.readText()\nval text = load(File(projectDir, \"../core/x.json\"))\n"},
-		"absolute child":  {"app/build.gradle.kts", "val text = File(projectDir, \"/work/repo/core/x.json\").readText()\n"},
-		"root child":      {"build.gradle.kts", "subprojects { sourceSets { test { resources.srcDir(File(rootDir, \"core/fixtures\")) } } }\n"},
-		"saved inner up":  {"app/build.gradle.kts", "val f = file(\"fixtures\")\nsourceSets { test { resources.srcDir(f.resolve(\"sub/../../other\")) } }\n"},
-		"saved absolute":  {"app/build.gradle.kts", "val f = file(\"fixtures\")\nsourceSets { test { resources.srcDir(f.resolve(\"/work/repo/core\")) } }\n"},
-		"saved up":        {"app/build.gradle.kts", "val f = file(\"fixtures\")\nsourceSets { test { resources.srcDir(f.resolve(\"../../core/fixtures\")) } }\n"},
+		"at sign":          {"app/build.gradle.kts", "sourceSets { test { resources.srcDir(\"fixtures/data@v2\") } }\n"},
+		"root setSrcDirs":  {"build.gradle.kts", "subprojects { sourceSets { test { resources.setSrcDirs(listOf(\"$fixtures/data\")) } } }\n"},
+		"root assignment":  {"build.gradle", "subprojects { sourceSets { test { resources.srcDirs = [\"$fixtures/data\"] } } }\n"},
+		"absolute":         {"app/build.gradle.kts", "sourceSets { test { resources.srcDir(\"/work/repo/core/fixtures\") } }\n"},
+		"root absolute":    {"build.gradle.kts", "subprojects { sourceSets { test { resources.srcDir(\"/work/repo/core/fixtures\") } } }\n"},
+		"root property":    {"build.gradle.kts", "val key = \"fixturesDir\"\nsubprojects { sourceSets { test { resources.srcDir(providers.gradleProperty(key).get()) } } }\n"},
+		"root via a name":  {"build.gradle.kts", "val p = \"$fixtures/data\"\nsubprojects { sourceSets { test { resources.srcDir(p) } } }\n"},
+		"saved parent":     {"app/build.gradle.kts", "val fixtures = file(\"fixtures\")\nsourceSets { test { resources.srcDir(fixtures.parentFile.parentFile.resolve(\"core/fixtures\")) } }\n"},
+		"saved sibling":    {"app/build.gradle.kts", "val f = file(\"fixtures\")\nval g = f\nsourceSets { test { resources.srcDir(g.resolveSibling(\"x\")) } }\n"},
+		"child of name":    {"app/build.gradle.kts", "val base = file(\"fixtures\")\nsourceSets { test { resources.srcDir(File(base, \"../shared\")) } }\n"},
+		"saved child":      {"app/build.gradle.kts", "val base = file(\"fixtures\")\nval shared = File(base, \"../shared\")\nsourceSets { test { resources.srcDir(shared) } }\n"},
+		"root saved up":    {"build.gradle.kts", "val fixtures = rootProject.file(\"core/fixtures\")\nsubprojects { sourceSets { test { resources.srcDirs = listOf(fixtures.parentFile) } } }\n"},
+		"read child up":    {"app/build.gradle.kts", "val base = rootProject.file(\"core/fixtures\")\nval text = File(base, \"../other.json\").readText()\n"},
+		"direct child up":  {"app/build.gradle.kts", "tasks.register(\"x\") { doLast { println(File(projectDir, \"../core/x.json\").readText()) } }\n"},
+		"helper child up":  {"app/build.gradle.kts", "fun load(f: File) = f.readText()\nval text = load(File(projectDir, \"../core/x.json\"))\n"},
+		"absolute child":   {"app/build.gradle.kts", "val text = File(projectDir, \"/work/repo/core/x.json\").readText()\n"},
+		"root child":       {"build.gradle.kts", "subprojects { sourceSets { test { resources.srcDir(File(rootDir, \"core/fixtures\")) } } }\n"},
+		"saved inner up":   {"app/build.gradle.kts", "val f = file(\"fixtures\")\nsourceSets { test { resources.srcDir(f.resolve(\"sub/../../other\")) } }\n"},
+		"saved absolute":   {"app/build.gradle.kts", "val f = file(\"fixtures\")\nsourceSets { test { resources.srcDir(f.resolve(\"/work/repo/core\")) } }\n"},
+		"saved up":         {"app/build.gradle.kts", "val f = file(\"fixtures\")\nsourceSets { test { resources.srcDir(f.resolve(\"../../core/fixtures\")) } }\n"},
+		"helper moves":     {"app/build.gradle.kts", "fun relocate(p: File) = p.resolve(\"../other\")\nval base = file(\"fixtures\")\nsourceSets { test { resources.srcDir(relocate(base)) } }\n"},
+		"helper moves arg": {"app/build.gradle.kts", "fun relocate(p: File) = p.parentFile\nsourceSets { test { resources.srcDir(relocate(file(\"fixtures\"))) } }\n"},
+		"groovy helper":    {"app/build.gradle", "def relocate(File p) { p.resolve('../other') }\ndef base = file('fixtures')\nsourceSets { test { resources.srcDir relocate(base) } }\n"},
+		"helper named arg": {"app/build.gradle.kts", "fun relocate(n: Int = 0, p: File) = p.resolve(\"../other\")\nval base = file(\"fixtures\")\nsourceSets { test { resources.srcDir(relocate(p = base)) } }\n"},
+		"helper position":  {"app/build.gradle.kts", "fun relocate(n: File, p: File) = p.resolve(\"../other\")\nval base = file(\"fixtures\")\nsourceSets { test { resources.srcDir(relocate(file(\"x\"), base)) } }\n"},
 	} {
 		files := fixture()
 		if edit[0] == "build.gradle" {
 			delete(files, "build.gradle.kts")
+		}
+		if edit[0] == "app/build.gradle" {
+			delete(files, "app/build.gradle.kts")
 		}
 		files[edit[0]] = &fstest.MapFile{Data: []byte(edit[1])}
 		if got := Select(files, config(), changed, nil); !got.Full {

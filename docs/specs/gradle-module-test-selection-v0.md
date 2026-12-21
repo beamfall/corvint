@@ -181,7 +181,9 @@ All requirements are experimental under the owner's standing lane auto-accept (2
   - a path a name holds that the build then moves upward or sideways (`val f = file("fixtures")` then
     `f.parentFile`, `f.resolveSibling("x")`, or `f.resolve` given a `..` segment anywhere, an absolute path, an
     escape or a computed argument), in a module or the root build (`val fixtures = rootProject.file("core/fixtures")`
-    then `listOf(fixtures.parentFile)`); `f.resolve("images")` stays inside it
+    then `listOf(fixtures.parentFile)`); `f.resolve("images")` stays inside it; a path a call
+    passes to a helper the build declares is followed into its parameters (`relocate(base)` with
+    `fun relocate(p: File) = p.resolve("../other")`)
   - an escaping `rootProject.file` path
   - a root read followed by a call that names another path (`resolve`, `resolveSibling`, `parent`,
     `dir`, `file`, `files`, `div`, `toPath`, `normalize`, `relativize` or a `/` operator), also after

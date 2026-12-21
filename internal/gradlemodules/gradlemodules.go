@@ -1316,28 +1316,54 @@ func changesPath(build string, loc []int) bool {
 		return true
 	}
 	literals := stringLiteral.FindAllStringIndex(build, -1)
-	seen := map[string]bool{}
-	queue := declaredAround(build, loc[0], literals)
+	seen := map[boundPath]bool{}
+	whole := func(names []string) []boundPath {
+		out := make([]boundPath, len(names))
+		for i, name := range names {
+			out[i] = boundPath{name: name, body: [2]int{0, len(build)}}
+		}
+		return out
+	}
+	queue := append(whole(declaredAround(build, loc[0], literals)), helperParamsAround(build, loc[0], literals)...)
 	for len(queue) > 0 {
-		name := queue[0]
+		bound := queue[0]
 		queue = queue[1:]
-		if name == "" || seen[name] {
+		if bound.name == "" || seen[bound] {
 			continue
 		}
-		seen[name] = true
-		uses := regexp.MustCompile(`\b` + regexp.QuoteMeta(name) + `\b`)
-		for _, use := range uses.FindAllStringIndex(build, -1) {
-			if slices.ContainsFunc(literals, func(l []int) bool { return l[0] <= use[0] && use[0] < l[1] }) {
+		seen[bound] = true
+		uses := regexp.MustCompile(`\b` + regexp.QuoteMeta(bound.name) + `\b`)
+		for _, use := range uses.FindAllStringIndex(build[:bound.body[1]], -1) {
+			if use[0] < bound.body[0] || slices.ContainsFunc(literals, func(l []int) bool { return l[0] <= use[0] && use[0] < l[1] }) {
 				continue
 			}
-			if leavingChain.MatchString(build[use[1]:]) {
+			// A helper parameter leaves its path only by a call that names
+			// another one: its computed resolve(n) argument is a placed
+			// value the read checks itself.
+			leaving := leavingChain
+			if bound.parameter {
+				leaving = parameterLeavingChain
+			}
+			if leaving.MatchString(build[use[1]:]) {
 				return true
 			}
-			queue = append(queue, declaredAround(build, use[0], literals)...)
+			queue = append(queue, whole(declaredAround(build, use[0], literals))...)
+			queue = append(queue, helperParamsAround(build, use[0], literals)...)
 		}
 	}
 	return false
 }
+
+// boundPath is a name that holds a path within body: a declaration holds it
+// across the build, a helper's parameter only in the helper's body.
+type boundPath struct {
+	name      string
+	body      [2]int
+	parameter bool
+}
+
+// parameterLeavingChain is leavingChain without its computed-argument case.
+var parameterLeavingChain = regexp.MustCompile(`^(?:\s*\.\s*[A-Za-z_]\w*(?:\s*\(\s*\))?)*\s*(?:\.\s*(?:parent\w*|getParent\w*|resolveSibling\w*|sibling\w*|relativize|normalize|canonical\w*|getCanonical\w*)\b|(?:\.\s*(?:resolve|dir|file|div)\s*\(|/)\s*(?:"(?:[^"\\]*/)?\.\.[/"]|"/|"[^"]*\\|'(?:[^'\\]*/)?\.\.[/']|'/))`)
 
 // lookupCalls read a value from outside the build file: a Gradle or system
 // property or an environment variable.
@@ -2391,6 +2417,98 @@ var settingsBinding = regexp.MustCompile(`\b(?:val|var|def)\s+([A-Za-z_]\w*)\s*(
 // later member call changes (f.resolveSibling("x"), f.parentFile, f / "x"),
 // since the read it makes is neither recorded nor refused at its call
 // (GMS-V0-004).
+// helperParams names the parameters of a helper's parameter list:
+// f: File, val g: File = x and Groovy's def h(f) name f, g and f.
+func helperParams(list string) []string {
+	var params []string
+	for _, param := range splitArguments(list) {
+		p := strings.TrimSpace(strings.SplitN(strings.SplitN(param, "=", 2)[0], ":", 2)[0])
+		p = strings.TrimSpace(strings.TrimPrefix(strings.TrimPrefix(p, "val "), "var "))
+		if fields := strings.Fields(p); len(fields) > 1 {
+			p = fields[len(fields)-1] // Groovy's typed File f
+		}
+		if identifier.MatchString(p) {
+			params = append(params, p)
+		}
+	}
+	return params
+}
+
+// helperParamsAround names the parameter of a helper the build declares
+// that a call passes the path at to, directly or through a conversion:
+// relocate(base) and relocate(file("fixtures")) pass it to p in
+// fun relocate(p: File) = p.resolve("../other"). A path another call
+// derives first, File(base, name), is not the path at.
+func helperParamsAround(build string, at int, literals [][]int) []boundPath {
+	token := ""
+	if j := literalAt(literals, at); j >= 0 && literals[j][0] == at {
+		token = build[literals[j][0]:literals[j][1]]
+	} else if m := leadingName.FindString(build[at:]); m != "" {
+		token = m
+	}
+	if token == "" {
+		return nil
+	}
+	var bounds []boundPath
+	for opener := enclosingOpener(build, at, literals); opener >= 0 && build[opener] == '('; opener = enclosingOpener(build, opener, literals) {
+		end := closerOf(build[opener+1:])
+		if end < 0 {
+			return bounds
+		}
+		m := trailingName.FindStringSubmatch(strings.TrimRight(build[:opener], " \t"))
+		if m == nil {
+			return bounds
+		}
+		// file(base) still holds base: look at the call around it.
+		if dirWrapper.MatchString(strings.TrimSpace(m[0]) + build[opener:opener+2+end]) {
+			continue
+		}
+		position, named := -1, ""
+		for i, arg := range splitArguments(build[opener+1 : opener+1+end]) {
+			if n := namedArgument.FindStringSubmatchIndex(arg); n != nil && boundName(arg[n[1]-1:]) == token {
+				named = arg[n[2]:n[3]]
+				break
+			}
+			if boundName(arg) == token {
+				position = i
+				break
+			}
+		}
+		if position < 0 && named == "" {
+			return bounds
+		}
+		for _, h := range settingsHelper.FindAllStringSubmatchIndex(build, -1) {
+			if build[h[2]:h[3]] != m[1] || h[4]-1 == opener {
+				continue
+			}
+			// The body is the { } block or the expression after =; one
+			// this reader cannot bound is the rest of the build.
+			body := [2]int{h[5], len(build)}
+			if ret := helperReturn.FindStringSubmatchIndex(build[h[5]+1:]); ret != nil {
+				open := h[5] + 1 + ret[2]
+				if build[open] == '{' {
+					if end := closerOf(build[open+1:]); end >= 0 {
+						body = [2]int{open + 1, open + 1 + end}
+					}
+				} else {
+					body = [2]int{open + 1, expressionEnd(build, open+1)}
+				}
+			}
+			params := helperParams(build[h[4]:h[5]])
+			for i, param := range params {
+				if param == named || named == "" && i == position {
+					bounds = append(bounds, boundPath{name: param, body: body, parameter: true})
+				}
+			}
+		}
+		return bounds
+	}
+	return bounds
+}
+
+// leadingName is the name a use starts with.
+var leadingName = regexp.MustCompile(`^[A-Za-z_]\w*`)
+
 // settingsHelper declares a settings helper and its parameters: fun f(a: File) or def f(a).
 var settingsHelper = regexp.MustCompile(`\b(?:fun|def)\s+(?:<[^>]*>\s*)?([A-Za-z_]\w*)\s*\(([^()]*)\)`)
 
@@ -2425,12 +2543,7 @@ func savedSettingsChain(text string) error {
 				continue
 			}
 			helper := text[h[2]:h[3]]
-			var params []string
-			for _, param := range splitArguments(text[h[4]:h[5]]) {
-				if p := strings.TrimSpace(strings.SplitN(strings.SplitN(param, "=", 2)[0], ":", 2)[0]); identifier.MatchString(p) {
-					params = append(params, strings.TrimPrefix(strings.TrimPrefix(p, "val "), "var "))
-				}
-			}
+			params := helperParams(text[h[4]:h[5]])
 			if !slices.ContainsFunc(params, func(p string) bool { return !saved[p] }) {
 				continue
 			}
