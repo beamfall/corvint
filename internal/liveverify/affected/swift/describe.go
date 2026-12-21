@@ -77,7 +77,7 @@ type describedPackage struct {
 // reads is true when any manifest variant of the package reads the
 // environment, git state or the file system, which the copy does not carry.
 func (language Language) describePackage(root *affected.Source, manifest string, swiftFiles []string) (targets []packageTarget, files map[string][]string, products map[string][]string, reads, ok bool) {
-	if language.swift == "" {
+	if language.swift == "" || !describeSupported() {
 		return nil, nil, nil, false, false
 	}
 	packageDirectory := path.Dir(manifest)

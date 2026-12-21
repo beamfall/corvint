@@ -11,6 +11,10 @@ var describeWritable []string
 // for a fake toolchain that runs no manifest.
 var describeUnconfined bool
 
+// describeSupported reports whether describe can run here: off macOS only
+// in tests, so the caller writes no temporary copy it cannot describe.
+func describeSupported() bool { return describeUnconfined }
+
 // describeSandbox refuses describe off macOS: describe runs the repository's
 // manifest code, and here no confinement keeps that code from the network or
 // from writes outside the temporary directory, so the caller keeps the static

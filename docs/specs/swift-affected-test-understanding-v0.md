@@ -223,8 +223,11 @@ a complete executable plan. An absent shared scheme or XCUITest app-host edge is
   `~/.swiftpm` links from the account's home directory whatever `HOME` says and the `xcrun` shim
   writes its own caches, describe SHALL run under `/usr/bin/sandbox-exec` with a profile that denies
   the network and every file write outside that directory, with SwiftPM's own manifest sandbox
-  turned off (`--disable-sandbox`) because the two cannot nest; without `sandbox-exec` it does not
-  run. Describe runs the repository's manifest code, so off macOS, where no such confinement is
+  turned off (`--disable-sandbox`) because the two cannot nest. The same profile SHALL deny
+  reading file contents under `/Users`, the account's home and the system temporary directory,
+  except the temporary directory itself and a toolchain installed there, because a manifest's
+  reads can return in target names and so in the plan; without `sandbox-exec` it does not run
+  and no temporary copy is made. Describe runs the repository's manifest code, so off macOS, where no such confinement is
   available, it does not run and the scanner with `SATS-V0-765` applies. Describe inherits only
   `PATH`, `DEVELOPER_DIR`, `SDKROOT`, `TOOLCHAINS`, `LANG` and `LC_ALL` from the planner, so no
   credential in its environment reaches manifest code. Describe runs in its own process group,

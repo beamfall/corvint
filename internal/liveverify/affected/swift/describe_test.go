@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -398,5 +399,49 @@ func TestDescribeRefusedWithoutSandbox_SATSV0766(t *testing.T) {
 	}
 	if _, err := os.Stat(record); !os.IsNotExist(err) {
 		t.Fatalf("describe ran without a sandbox: %v", err)
+	}
+}
+
+// TestDescribeSandboxDeniesPrivateReads_SATSV0766 runs the real toolchain on
+// a manifest that names its target after a file outside the package: the
+// sandbox denies the read, so the content never reaches the plan.
+func TestDescribeSandboxDeniesPrivateReads_SATSV0766(t *testing.T) {
+	if runtime.GOOS != "darwin" {
+		t.Skip("describe runs only under the macOS sandbox")
+	}
+	real := toolchainSwift()
+	if real == "" {
+		t.Skip("no swift on PATH")
+	}
+	// The secret sits in os.TempDir, one of the directories the sandbox
+	// keeps private (t.TempDir can lie elsewhere when GOTMPDIR is set).
+	private, err := os.MkdirTemp("", "corvint-swift-private-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.RemoveAll(private) })
+	secret := filepath.Join(private, "secret.txt")
+	if err := os.WriteFile(secret, []byte("Leaked"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	work, err := os.MkdirTemp("", "corvint-swift-describe-test-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.RemoveAll(work) })
+	// As in describePackage, the package copy sits inside work.
+	directory := filepath.Join(work, "package")
+	writeTree(t, directory, map[string]string{
+		"Package.swift": "// swift-tools-version:5.9\nimport PackageDescription\nimport Foundation\n" +
+			"let read = (try? String(contentsOfFile: " + strconv.Quote(secret) + ", encoding: .utf8)) ?? \"Denied\"\n" +
+			"let package = Package(name: \"P\", targets: [.target(name: read, path: \"Sources/A\")])\n",
+		"Sources/A/A.swift": "",
+	})
+	output, ok := Language{swift: real}.runDescribe(context.Background(), directory, work)
+	if !ok {
+		t.Fatal("describe failed")
+	}
+	if strings.Contains(string(output), "Leaked") || !strings.Contains(string(output), `"Denied"`) {
+		t.Fatalf("describe read a private file:\n%s", output)
 	}
 }

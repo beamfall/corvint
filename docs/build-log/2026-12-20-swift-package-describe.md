@@ -48,6 +48,13 @@ gave up on any manifest it could not read literally.
   It inherits only `PATH`, `DEVELOPER_DIR`, `SDKROOT`, `TOOLCHAINS`, `LANG`
   and `LC_ALL`. A Linux confinement (bubblewrap or a user namespace) is a
   follow-up.
+- Greptile's third round found that the sandbox still let a manifest read
+  private files, whose contents could come back as target names in the plan.
+  The profile now denies reading file contents under `/Users`, the home
+  directory and the system temporary directory, except the describe directory
+  and a toolchain installed under them. A test reads a secret from a manifest
+  and sees the denial; with the rule relaxed it sees the secret. Where describe
+  cannot run, no temporary copy of the manifests is made.
 - Describe stops with the plan: its timeout derives from the source's
   context, so a cancelled plan kills the process group at once.
 - Describe runs in its own process group with a `WaitDelay`, so a timeout
@@ -85,6 +92,8 @@ V1-5790 used.
 A re-run with the final, sandboxed describe gave the same selections: 13.7 s
 for HUD and 15.8 s for EmbeddedServerShell, at a host load average near 50.
 The clone's `git status --ignored` and `~/.swiftpm` were unchanged.
+A third re-run with the read-denying profile gave the same selections again
+(`affected --no-cache`: 6.9 s for HUD, 7.1 s for EmbeddedServerShell).
 
 The two warm HUD runs put describe's cost at about 1.5 s, for the two SwiftPM
 manifests read in turn. The cached plan does not pay it again.
