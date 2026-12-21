@@ -1105,18 +1105,78 @@ func pathArgument(build string, start int) bool {
 }
 
 // childArgument reports whether the literal at start is a later argument of
-// a File, Paths.get or Path.of call, as in File(base, "../shared"): it names
-// a path under the first argument, which this reader does not place.
+// a File, Paths.get or Path.of call whose value a path call reads, as in
+// srcDir(File(base, "../shared")): it names a path under the first argument,
+// which this reader does not place. A child a task only writes, as in
+// File(fixtures, "x").mkdirs(), is not read.
 func childArgument(build string, start int) bool {
-	opener := enclosingOpener(build, start, stringLiteral.FindAllStringIndex(build, -1))
+	literals := stringLiteral.FindAllStringIndex(build, -1)
+	call := constructorAt(build, start, literals)
+	if call < 0 {
+		return false
+	}
+	opener := strings.IndexByte(build[call:], '(') + call
+	if strings.TrimSpace(build[opener+1:start]) == "" {
+		return false
+	}
+	return constructedPathRead(build, call, literals, 0)
+}
+
+// constructorAt returns where the File, Paths.get or Path.of call whose
+// argument list holds at begins; -1 when at is not in one.
+func constructorAt(build string, at int, literals [][]int) int {
+	opener := enclosingOpener(build, at, literals)
 	if opener < 0 || build[opener] != '(' {
+		return -1
+	}
+	before := strings.TrimRight(typeArguments.ReplaceAllString(build[:opener], ""), " \t")
+	m := trailingName.FindStringSubmatchIndex(before)
+	if m == nil {
+		return -1
+	}
+	if name := before[m[2]:m[3]]; name != "File" && name != "Paths.get" && name != "Path.of" {
+		return -1
+	}
+	return m[2]
+}
+
+// constructedPathRead reports whether the path a constructor call at call
+// builds reaches a path call: directly, through the names bound to it, or as
+// the parent of a further constructor call.
+func constructedPathRead(build string, call int, literals [][]int, depth int) bool {
+	if depth > 8 {
 		return false
 	}
-	m := trailingName.FindStringSubmatch(strings.TrimRight(typeArguments.ReplaceAllString(build[:opener], ""), " \t"))
-	if m == nil || (m[1] != "File" && m[1] != "Paths.get" && m[1] != "Path.of") {
-		return false
+	if pathArgument(build, call) {
+		return true
 	}
-	return strings.TrimSpace(build[opener+1:start]) != ""
+	seen := map[string]bool{}
+	for _, name := range declaredAround(build, call, literals) {
+		if name == "" || seen[name] {
+			continue
+		}
+		seen[name] = true
+		if pathCalls[name] {
+			return true
+		}
+		uses := regexp.MustCompile(`\b` + regexp.QuoteMeta(name) + `\b`)
+		for _, use := range uses.FindAllStringIndex(build, -1) {
+			if slices.ContainsFunc(literals, func(l []int) bool { return l[0] <= use[0] && use[0] < l[1] }) {
+				continue
+			}
+			// File(name, "x") builds a further path from it.
+			if next := constructorAt(build, use[0], literals); next >= 0 {
+				if constructedPathRead(build, next, literals, depth+1) {
+					return true
+				}
+				continue
+			}
+			if pathArgument(build, use[0]) || flowsToPathCall(build, use[0]) {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // leavingChain matches navigation after a name that can leave the path it

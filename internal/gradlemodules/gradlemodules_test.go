@@ -959,6 +959,7 @@ func TestGMSV0004UnmodelledPathArgumentsFailClosed(t *testing.T) {
 		"saved parent":    {"app/build.gradle.kts", "val fixtures = file(\"fixtures\")\nsourceSets { test { resources.srcDir(fixtures.parentFile.parentFile.resolve(\"core/fixtures\")) } }\n"},
 		"saved sibling":   {"app/build.gradle.kts", "val f = file(\"fixtures\")\nval g = f\nsourceSets { test { resources.srcDir(g.resolveSibling(\"x\")) } }\n"},
 		"child of name":   {"app/build.gradle.kts", "val base = file(\"fixtures\")\nsourceSets { test { resources.srcDir(File(base, \"../shared\")) } }\n"},
+		"saved child":     {"app/build.gradle.kts", "val base = file(\"fixtures\")\nval shared = File(base, \"../shared\")\nsourceSets { test { resources.srcDir(shared) } }\n"},
 		"root child":      {"build.gradle.kts", "subprojects { sourceSets { test { resources.srcDir(File(rootDir, \"core/fixtures\")) } } }\n"},
 		"saved inner up":  {"app/build.gradle.kts", "val f = file(\"fixtures\")\nsourceSets { test { resources.srcDir(f.resolve(\"sub/../../other\")) } }\n"},
 		"saved absolute":  {"app/build.gradle.kts", "val f = file(\"fixtures\")\nsourceSets { test { resources.srcDir(f.resolve(\"/work/repo/core\")) } }\n"},
@@ -974,7 +975,7 @@ func TestGMSV0004UnmodelledPathArgumentsFailClosed(t *testing.T) {
 		}
 	}
 	files := fixture()
-	files["app/build.gradle.kts"] = &fstest.MapFile{Data: []byte("logger.warn(\"user@host\")\nval c = file(\"catalog\")\nval images = c.resolve(\"images\")\n")}
+	files["app/build.gradle.kts"] = &fstest.MapFile{Data: []byte("logger.warn(\"user@host\")\nval c = file(\"catalog\")\nval images = c.resolve(\"images\")\ntasks.register(\"selftest\") { doLast { val d = File(temporaryDir, \"w/x\").apply { mkdirs() }\nFile(d, \"a.so\").writeBytes(ByteArray(0)) } }\n")}
 	files["build.gradle.kts"] = &fstest.MapFile{Data: []byte("logger.warn(\"built $version\")\n")}
 	if got := Select(files, config(), changed, nil); got.Full || !slices.Equal(got.Tasks, []string{":feature-x:testDebugUnitTest"}) {
 		t.Errorf("a message string was read as a path: %+v", got)

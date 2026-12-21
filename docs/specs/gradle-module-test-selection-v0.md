@@ -112,8 +112,9 @@ All requirements are experimental under the owner's standing lane auto-accept (2
     exact key argument, as in `"fixturesDir"` or `key` (a delegate's own name); a root build's
     lookup always fails closed. A name bound with `by`, or a function whose body holds the value
     (`def fixturePath() { ... }`), is followed like one bound with `=`
-  - a later argument of `File`, `Paths.get` or `Path.of` (`File(base, "../shared")`), which names a path
-    under a parent this reader does not place, in a module or the root build
+  - a later argument of `File`, `Paths.get` or `Path.of` whose value a path call reads, directly or through
+    a name (`srcDir(File(base, "../shared"))`): it names a path under a parent this reader does not
+    place, in a module or the root build; a child a task only writes (`File(dir, "x").mkdirs()`) is not read
   - an absolute path a path call takes (`srcDir("/work/repo/core/fixtures")`), in a module or the root build,
     or that settings reads (`from(files("/work/repo/core/catalog.toml"))`); a settings read of `.` also
     fails closed, while one outside the checkout (`../shared`) cannot change with it and is dropped
