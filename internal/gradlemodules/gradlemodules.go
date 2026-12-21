@@ -1056,9 +1056,22 @@ func pathArgument(build string, start int) bool {
 var declaration = regexp.MustCompile(`^\s*(?:[\w, ]+->\s*)?(?:(?:private|internal|public|const|lateinit)\s+)*(?:(?:val|var|def|String|File|Object)\s+)?(?:\w+\.)*([A-Za-z_]\w*)\s*(?::\s*[\w.<>?]+\s*)?=(?:[^=]|$)`)
 
 // declared returns the name a declaration at the start of offset's
-// statement binds, or "". A statement starts after a newline, ;, { or }.
+// statement binds, or "". A statement starts after ;, { or }, or after a
+// newline unless the line before ends in an operator, comma or opener that
+// continues it, as in val p =\n"$fixtures/data".
 func declared(build string, offset int) string {
-	statement := build[strings.LastIndexAny(build[:offset], "\n;{}")+1 : offset]
+	start := offset
+	for {
+		start = strings.LastIndexAny(build[:start], "\n;{}")
+		if start < 0 || build[start] != '\n' {
+			break
+		}
+		before := strings.TrimRight(build[:start], " \t\r")
+		if before == "" || !strings.ContainsAny(before[len(before)-1:], "=+-*/(,[.?:|&") {
+			break
+		}
+	}
+	statement := strings.ReplaceAll(build[start+1:offset], "\n", " ")
 	if m := declaration.FindStringSubmatch(statement); m != nil {
 		return m[1]
 	}
