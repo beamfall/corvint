@@ -173,6 +173,20 @@ func packageSourceFiles(root *affected.Source) (files, manifests []string, bound
 	if err != nil {
 		return nil, nil, false, err
 	}
+	// AFP-V0-008, V1-5793: a bounded subtree in a repository where the walk observed
+	// no Go at all, such as a warm SwiftPM `.build`, hides Go only if some
+	// file is named like Go source. An unbounded name-only walk that finds
+	// none proves the empty view exact; any finding or failure keeps the
+	// frontier.
+	if bounded && len(observed) == 0 {
+		absent, absentErr := root.IncludedNamesAbsent(func(name string) bool {
+			return strings.HasSuffix(name, ".go") || name == "go.mod"
+		}, includedDirectories...)
+		if absentErr != nil {
+			return nil, nil, false, absentErr
+		}
+		bounded = !absent
+	}
 	for _, relative := range observed {
 		if path.Base(relative) == "go.mod" {
 			manifests = append(manifests, relative)

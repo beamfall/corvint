@@ -185,14 +185,17 @@ func acceptEveryName(string) bool { return true }
 
 // walkSourceFiles is one traversal of root for SourceFilesIncluding.
 func walkSourceFiles(root string, accept func(name string) bool, includedDirectories []string) ([]string, bool, error) {
-	return walkSourceFilesContext(context.Background(), root, accept, includedDirectories, nil, nil)
+	return walkSourceFilesContext(context.Background(), root, accept, includedDirectories, nil, nil, MaxIncludedDirectoryEntries, false)
 }
 
 // walkSourceFilesContext is one traversal of root. visitDirectory, when set,
 // is called with each directory's repository-relative path ("." for root)
 // before its entries are read, so a graph cache can stamp every directory
-// whose listing the walk observed (AFP-V0-391).
-func walkSourceFilesContext(ctx context.Context, root string, accept func(name string) bool, includedDirectories []string, visitDirectory func(string), source *Source) ([]string, bool, error) {
+// whose listing the walk observed (AFP-V0-391). linkedNames, when set, also
+// reports an accepted name whose entry is not a regular file (a symlinked
+// .go file or go.mod), so an absence walk never misses a file the Go
+// toolchain would read through the link (V1-5793).
+func walkSourceFilesContext(ctx context.Context, root string, accept func(name string) bool, includedDirectories []string, visitDirectory func(string), source *Source, includedBound int, linkedNames bool) ([]string, bool, error) {
 	if root == "" || !filepath.IsAbs(root) {
 		return nil, false, fmt.Errorf("%w: root %q is not absolute", ErrInvalidLanguage, root)
 	}
@@ -231,7 +234,7 @@ func walkSourceFilesContext(ctx context.Context, root string, accept func(name s
 	// recordFile refuses an accepted file it cannot name: dropping it would
 	// silently narrow the unit set while Select still reported BOUNDED scope.
 	recordFile := func(current string, entry fs.DirEntry) error {
-		if !entry.Type().IsRegular() || !accept(entry.Name()) {
+		if !entry.Type().IsRegular() && !linkedNames || !accept(entry.Name()) {
 			return nil
 		}
 		relative, err := filepath.Rel(root, current)
@@ -325,7 +328,7 @@ func walkSourceFilesContext(ctx context.Context, root string, accept func(name s
 				return ErrWalkLimit
 			}
 			includedEntries++
-			if includedEntries > MaxIncludedDirectoryEntries {
+			if includedEntries > includedBound {
 				subtreeBounded = true
 				return fs.SkipAll
 			}
