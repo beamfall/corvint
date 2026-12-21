@@ -2045,13 +2045,33 @@ func unresolvedRead(build string, vouched []string) string {
 	return ""
 }
 
+// boundName returns the name an argument reads through the conversions,
+// wrappers and member reads wholeDir looks through: d for d.path, file(d),
+// (d) or d.map { it }.
+func boundName(arg string) string {
+	name := strings.TrimSpace(arg)
+	for range 8 {
+		name = ungroup(dirConversion.ReplaceAllString(ungroup(name), ""))
+		if m := dirWrapper.FindStringSubmatch(name); m != nil {
+			name = strings.TrimSpace(m[1])
+			continue
+		}
+		if receiver, ok := memberReceiver(name); ok {
+			name = receiver
+			continue
+		}
+		break
+	}
+	return name
+}
+
 // boundWholeDir reports whether an argument is a lambda parameter or loop
 // variable that takes a whole module directory, as d does in
 // listOf(projectDir).forEach { d -> srcDir(d) } and
 // for (d in listOf(projectDir)) srcDir(d).
 func (r resolver) boundWholeDir(args []string, at int) bool {
 	for _, arg := range args {
-		name := strings.TrimSpace(arg)
+		name := boundName(arg)
 		if !identifier.MatchString(name) {
 			continue
 		}
