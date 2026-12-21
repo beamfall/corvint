@@ -2235,18 +2235,47 @@ func (r resolver) value(value string, start int) bool {
 	blank := func(text string, from, to int) string {
 		return text[:from] + strings.Repeat(" ", to-from) + text[to:]
 	}
-	// A vouched lookup key vouches for the value its lookup gives and the
-	// lambdas over it (explicit.map { resolve(it) }). A vouched path literal
-	// is resolved, and only that literal: the call's other values,
-	// srcDirs("data/$v", fixtureHome)'s fixtureHome, are still checked.
+	// A vouched lookup key is resolved with its lookup below, and so are the
+	// lambdas chained onto that lookup (.filter { it.isNotBlank() }). A
+	// vouched path literal is resolved, and only that literal. Either way the
+	// call's other values, srcDirs("data/$v", fixtureHome)'s fixtureHome, are
+	// still checked.
 	for _, l := range stringLiteral.FindAllStringIndex(value, -1) {
 		if !slices.Contains(vouched, value[l[0]:l[1]]) {
 			continue
 		}
-		if lookupKey(value, l[0]) {
-			return true
+		if !lookupKey(value, l[0]) {
+			value = blank(value, l[0], l[1])
+			continue
 		}
-		value = blank(value, l[0], l[1])
+		opener := enclosingOpener(value, l[0], stringLiteral.FindAllStringIndex(value, -1))
+		end := closerOf(value[opener+1:])
+		if end < 0 {
+			return false
+		}
+		for at := opener + 1 + end + 1; ; {
+			link := chainLink.FindStringIndex(value[at:])
+			if link == nil {
+				break
+			}
+			at += link[1]
+			if strings.HasPrefix(value[at:], "(") {
+				close := closerOf(value[at+1:])
+				if close < 0 {
+					return false
+				}
+				at += close + 2
+				at += len(value[at:]) - len(strings.TrimLeft(value[at:], " \t"))
+			}
+			if strings.HasPrefix(value[at:], "{") {
+				close := closerOf(value[at+1:])
+				if close < 0 {
+					return false
+				}
+				value = blank(value, at, at+close+2)
+				at += close + 2
+			}
+		}
 	}
 	if strings.TrimSpace(value) == "" {
 		return true
@@ -3002,6 +3031,20 @@ func (r resolver) added(value string, at int) bool {
 // aliasOf names the variable that use is the whole value of, as alias for
 // dirs in val alias = dirs or a later alias = dirs.
 func (r resolver) aliasOf(use []int) (string, bool) {
+	// val alias = (dirs) is the same alias: unwrap grouping parentheses, not
+	// a call's (f(dirs)).
+	use = []int{use[0], use[1]}
+	for {
+		before := strings.TrimRight(r.build[:use[0]], " \t\r\n")
+		after := strings.TrimLeft(r.build[use[1]:], " \t\r\n")
+		if !strings.HasSuffix(before, "(") || !strings.HasPrefix(after, ")") {
+			break
+		}
+		if p := strings.TrimRight(before[:len(before)-1], " \t"); p != "" && (isNameByte(p[len(p)-1]) || strings.ContainsRune(")]}>?", rune(p[len(p)-1]))) {
+			break
+		}
+		use = []int{len(before) - 1, len(r.build) - len(after) + 1}
+	}
 	rest, after, _ := strings.Cut(r.build[use[1]:], "\n")
 	if rest = strings.TrimSpace(rest); rest != "" && rest[0] != ';' && rest[0] != '}' {
 		return "", false
@@ -3018,6 +3061,14 @@ func (r resolver) aliasOf(use []int) (string, bool) {
 	}
 	return m[2], true
 }
+
+// isNameByte reports whether c can end a name: a letter, digit or _.
+func isNameByte(c byte) bool {
+	return c == '_' || '0' <= c && c <= '9' || 'a' <= c && c <= 'z' || 'A' <= c && c <= 'Z'
+}
+
+// chainLink is one call chained onto a value: .map, ?.let.
+var chainLink = regexp.MustCompile(`^\s*\??\.\s*[A-Za-z_]\w*[ \t]*`)
 
 // aliasTarget ends a declaration or assignment of a bare name that opens a
 // statement, after a line break, { , ; or ->: val alias =.

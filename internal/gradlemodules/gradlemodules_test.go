@@ -982,8 +982,10 @@ func TestGMSV0004VouchedLiteralLeavesOtherArgumentsChecked(t *testing.T) {
 	vouched := config()
 	vouched.ComputedReads = map[string][]string{":app": {`"data/$variant"`}}
 	for name, want := range map[string]bool{
-		"def variant = 'debug'\nsourceSets { test { resources.srcDirs(\"data/$variant\", fixtureHome) } }\n": true,
-		"def variant = 'debug'\nsourceSets { test { resources.srcDirs(\"data/$variant\") } }\n":              false,
+		"def variant = 'debug'\nsourceSets { test { resources.srcDirs(\"data/$variant\", fixtureHome) } }\n":          true,
+		"def variant = 'debug'\nsourceSets { test { resources.srcDirs(\"data/$variant\") } }\n":                       false,
+		"sourceSets { test { resources.srcDirs(providers.gradleProperty(\"data/$variant\").get(), fixtureHome) } }\n": true,
+		"sourceSets { test { resources.srcDirs(providers.gradleProperty(\"data/$variant\").map { it }.get()) } }\n":   false,
 	} {
 		files := fixture()
 		delete(files, "app/build.gradle.kts")
@@ -1238,6 +1240,8 @@ func TestGMSV0004UnplacedReadFailsClosed(t *testing.T) {
 		"helper argument working directory read":  {"app/build.gradle.kts", "fun identity(p: String) = p\nval t = File(identity(\"core/x.json\")).readText()\n"},
 		"groovy append":                           {"app/build.gradle", "def dirs = ['fixtures']\ndirs << settingsObject.path\nandroid { sourceSets { test { resources.srcDirs(dirs) } } }\n"},
 		"collection alias":                        {"app/build.gradle.kts", "val dirs = mutableListOf(\"fixtures\")\nval alias = dirs\nalias.add(providers.gradleProperty(\"fixturesDir\").get())\nandroid.sourceSets[\"test\"].resources.srcDirs(dirs)\n"},
+		"grouped collection alias":                {"app/build.gradle", "def dirs = ['fixtures']\ndef alias = (dirs)\nalias.add(fixtureHome)\nsourceSets.test.resources.srcDirs(dirs)\n"},
+		"grouped kotlin collection alias":         {"app/build.gradle.kts", "val dirs = mutableListOf(\"fixtures\")\nval alias = ((dirs))\nalias.add(providers.gradleProperty(\"fixturesDir\").get())\nandroid.sourceSets[\"test\"].resources.srcDirs(dirs)\n"},
 		"collection alias in a block":             {"app/build.gradle.kts", "val dirs = mutableListOf(\"fixtures\")\nrun { val alias = dirs; alias.add(providers.gradleProperty(\"fixturesDir\").get()) }\nandroid.sourceSets[\"test\"].resources.srcDirs(dirs)\n"},
 		"collection add module directory":         {"app/build.gradle.kts", "val dirs = mutableListOf<Any>(\"fixtures\")\ndirs.add(projectDir)\nandroid.sourceSets[\"test\"].resources.srcDirs(dirs)\n"},
 		"groovy append module directory":          {"app/build.gradle", "def dirs = ['fixtures']\ndirs << projectDir\nandroid { sourceSets { test { resources.srcDirs(dirs) } } }\n"},

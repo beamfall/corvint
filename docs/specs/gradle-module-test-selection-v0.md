@@ -126,7 +126,8 @@ All requirements are experimental under the owner's standing lane auto-accept (2
     that module and that exact literal: its variable can leave the static prefix
     (`"$fixtures/data"` with `fixtures` set to `../core/fixtures`). That vouch covers that literal only:
     the call's other arguments are still checked (`srcDirs("data/$v", fixtureHome)` with only
-    `"data/$v"` vouched fails closed). A computed string that no path
+    `"data/$v"` vouched fails closed); a vouched lookup key covers its lookup and the lambdas chained
+    onto it, not the call's other arguments. A computed string that no path
     call takes, such as an exception or log message, is not a read
   - a path a path call takes from a property or environment lookup (`gradleProperty`, `findProperty`,
     `getProperty`, `property`, `environmentVariable`, `getenv`, `systemProperty`, `extra[...]`, a
@@ -143,7 +144,7 @@ All requirements are experimental under the owner's standing lane auto-accept (2
     expression, an `else`, elvis or operator on the next line included, and every later
     `p = x` or `p += x` assignment, behind an unbraced `if` too, must resolve as well, and so must a value put in a
     collection (`dirs.add(x)`, `dirs[0] = x`, `dirs << x`, also through
-    `val alias = dirs`) or passed to a helper, none of them a whole module directory, while an `apply`, `also` or `run` block or `with` on it
+    `val alias = dirs`, grouped as `def alias = (dirs)` too) or passed to a helper, none of them a whole module directory, while an `apply`, `also` or `run` block or `with` on it
     fails closed, and so does a collection declared by a collection call or Groovy list handed to a function the build declares (`addDirs(dirs)`,
     `addDirs dirs`, `dirs.addDir()`), which can change it unseen; a declared
     name joined into a path with `+`, as in `srcDir(left + right)`, fails closed unless it is
