@@ -2271,6 +2271,13 @@ func (r resolver) nameOnly(arg string, seen map[string]bool) bool {
 				return true
 			}
 		}
+		// A later assignment, p = f.name or p += f.name, gives it a value too.
+		for _, m := range regexp.MustCompile(`(?:^|[^\w.])`+regexp.QuoteMeta(arg)+`\s*\+?=(?:[^=]|$)`).FindAllStringIndex(r.build, -1) {
+			at := m[0] + strings.IndexByte(r.build[m[0]:m[1]], '=') + 1
+			if r.nameOnly(r.build[at:expressionEnd(r.build, at)], seen) {
+				return true
+			}
+		}
 		return false
 	}
 	return true
