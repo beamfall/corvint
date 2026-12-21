@@ -127,7 +127,8 @@ All requirements are experimental under the owner's standing lane auto-accept (2
     `p = x` or `p += x` assignment, behind an unbraced `if` too, must resolve as well, and so must a value put in a
     collection (`dirs.add(x)`, `dirs[0] = x`, `dirs << x`, also through
     `val alias = dirs`) or passed to a helper, none of them a whole module directory, while an `apply`, `also` or `run` block or `with` on it
-    fails closed; a declared
+    fails closed, and so does a collection declared by a collection call or Groovy list handed to a function the build declares (`addDirs(dirs)`,
+    `addDirs dirs`, `dirs.addDir()`), which can change it unseen; a declared
     name joined into a path with `+`, as in `srcDir(left + right)`, fails closed unless it is
     declared as a collection, such as `listOf(...)`, in parentheses too; a read of a
     whole module or root directory, as in `srcDir(projectDir)`, `srcDir(projectDir.path)`, `file(".")`, an

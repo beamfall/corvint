@@ -2461,6 +2461,64 @@ var mutatorCall = regexp.MustCompile(`^\s*\??\.\s*(?:add|addAll|addFirst|addLast
 // unseen: dirs.apply { add(x) }.
 var scopedMutation = regexp.MustCompile(`^\s*\??\.\s*(?:apply|also|run)\s*\{`)
 
+// declaredFunction names a function or method the build declares:
+// fun addDirs(, fun MutableList<String>.addDir(, def addDirs(, void addDirs(.
+var declaredFunction = regexp.MustCompile(`\b(?:fun\s+(?:<[^>]*>\s*)?(?:[\w.<>?*, ]+\.)?|def\s+|void\s+)([A-Za-z_]\w*)\s*\(`)
+
+// passedToHelper reports whether name, declared as a collection that can
+// change, is handed at use to a function the build declares, which can
+// change it unseen: addDirs(dirs), addDirs dirs and dirs.addDir() all do.
+// A string or file passed to a helper cannot change.
+func (r resolver) passedToHelper(name string, use []int) bool {
+	build := r.build
+	if !regexp.MustCompile(`\b(?:val|var|def)\s+` + regexp.QuoteMeta(name) + `\b[^=\n]*=\s*(?:` + mutableCollection + `)`).MatchString(build) {
+		return false
+	}
+	declaredNames := map[string]bool{}
+	for _, m := range declaredFunction.FindAllStringSubmatchIndex(build, -1) {
+		if literalAt(r.literals, m[0]) < 0 {
+			declaredNames[build[m[2]:m[3]]] = true
+		}
+	}
+	if len(declaredNames) == 0 {
+		return false
+	}
+	// dirs.addDir() calls a declared extension on the collection.
+	if c := collectionMethod.FindStringSubmatch(build[use[1]:]); c != nil && declaredNames[c[1]] {
+		return true
+	}
+	// addDirs(x, dirs) passes it inside an argument list.
+	for opener := enclosingOpener(build, use[0], r.literals); opener >= 0; opener = enclosingOpener(build, opener, r.literals) {
+		if build[opener] != '(' {
+			continue
+		}
+		if c := calleeBefore.FindStringSubmatch(build[:opener]); c != nil && declaredNames[c[1]] {
+			return true
+		}
+	}
+	// addDirs dirs is a Groovy call without parentheses.
+	line := build[strings.LastIndexByte(build[:use[0]], '\n')+1 : use[1]]
+	for _, m := range groovyCallee.FindAllStringSubmatch(line, -1) {
+		if declaredNames[m[1]] {
+			return true
+		}
+	}
+	return false
+}
+
+// mutableCollection opens a collection a helper can change: a Groovy list,
+// mutableListOf(, ArrayList(, files(; listOf( too, which a cast makes mutable.
+const mutableCollection = `\[|(?:project\s*\.\s*|layout\s*\.\s*|objects\s*\.\s*)?(?:mutableListOf|mutableSetOf|mutableMapOf|arrayListOf|arrayOf|hashSetOf|linkedSetOf|hashMapOf|listOf|setOf|mapOf|files|fileCollection|ArrayList|HashSet|LinkedHashSet|LinkedList|HashMap|LinkedHashMap|TreeSet)\b`
+
+// collectionMethod is a method called on a name: .addDir( or ?.addDir(.
+var collectionMethod = regexp.MustCompile(`^\s*\??\.\s*([A-Za-z_]\w*)\s*[({]`)
+
+// calleeBefore is the name a call's ( follows.
+var calleeBefore = regexp.MustCompile(`([A-Za-z_]\w*)\s*(?:<[^()]*>\s*)?$`)
+
+// groovyCallee is a word followed by an argument, as addDirs in addDirs dirs.
+var groovyCallee = regexp.MustCompile(`\b([A-Za-z_]\w*)\s+[\w"'(\[]`)
+
 // added reports whether a value put in a collection, assigned again or
 // passed to a helper, as projectDir in dirs.add(projectDir), resolves and names no whole module
 // directory: a value assigned when declared is checked by wholeDir itself.
@@ -2575,7 +2633,7 @@ func (r resolver) name(name string, at int) bool {
 					return false
 				}
 			}
-			if scopedMutation.MatchString(rest) || withReceiver(build, use[0]) {
+			if scopedMutation.MatchString(rest) || withReceiver(build, use[0]) || r.passedToHelper(name, use) {
 				return false
 			}
 			if i := leftShift.FindStringIndex(rest); i != nil {
