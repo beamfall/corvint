@@ -84,7 +84,8 @@ All requirements are experimental under the owner's standing lane auto-accept (2
     finds the files it reads at run time
   - a settings `resolve` call (`rootDir.resolve(name)`), held to the same rule as `file`: one literal
     or an argument `computedSettings` vouches for
-  - a settings path saved in a name (`val f = file("x")`), or a name that copies it, that a later
+  - a settings path saved in a name (`val f = file("x")`), a name that copies it or a helper
+    parameter a call passes it to, that a later
     call changes (`f.resolveSibling("y")`, `f.parentFile`, `f / "y"`)
   - a Groovy call without parentheses (`project ':core'`, `rootProject.file 'x'`, and in the root
     build file `srcDir "x"` and the other path calls) whose argument is not one literal; with one literal it is read like the parenthesized call

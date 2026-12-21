@@ -867,9 +867,11 @@ func TestGMSV0004QuotedAccessorAndSettingsChain(t *testing.T) {
 	// A path saved in a name and changed by a later call reads a file no
 	// literal records, directly or through a copy of the name.
 	for name, lines := range map[string]string{
-		"saved sibling": "val f = file(\"core/placeholder.properties\")\nval props = f.resolveSibling(\"versions.properties\").readText()\n",
-		"saved parent":  "val f = file(\"core/placeholder.properties\")\nval d = f.parentFile\n",
-		"copied name":   "val f = file(\"core/placeholder.properties\")\nval g = f\nval props = g.resolveSibling(\"versions.properties\").readText()\n",
+		"saved sibling":         "val f = file(\"core/placeholder.properties\")\nval props = f.resolveSibling(\"versions.properties\").readText()\n",
+		"saved parent":          "val f = file(\"core/placeholder.properties\")\nval d = f.parentFile\n",
+		"copied name":           "val f = file(\"core/placeholder.properties\")\nval g = f\nval props = g.resolveSibling(\"versions.properties\").readText()\n",
+		"helper parameter":      "fun readVersion(f: java.io.File) = f.parentFile.resolve(\"versions.properties\").readText()\nval v = readVersion(file(\"core/placeholder.properties\"))\n",
+		"saved helper argument": "def readVersion(f) { f.parentFile.resolve('versions.properties').text }\ndef p = file('core/placeholder.properties')\ndef v = readVersion(p)\n",
 	} {
 		files = fixture()
 		files["settings.gradle.kts"].Data = append(append([]byte(nil), files["settings.gradle.kts"].Data...), lines...)

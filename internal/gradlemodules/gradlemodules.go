@@ -2391,6 +2391,9 @@ var settingsBinding = regexp.MustCompile(`\b(?:val|var|def)\s+([A-Za-z_]\w*)\s*(
 // later member call changes (f.resolveSibling("x"), f.parentFile, f / "x"),
 // since the read it makes is neither recorded nor refused at its call
 // (GMS-V0-004).
+// settingsHelper declares a settings helper and its parameters: fun f(a: File) or def f(a).
+var settingsHelper = regexp.MustCompile(`\b(?:fun|def)\s+(?:<[^>]*>\s*)?([A-Za-z_]\w*)\s*\(([^()]*)\)`)
+
 func savedSettingsChain(text string) error {
 	literals := stringLiteral.FindAllStringIndex(text, -1)
 	inLiteral := func(at int) bool {
@@ -2412,6 +2415,46 @@ func savedSettingsChain(text string) error {
 			if holds {
 				saved[name] = true
 				changed = true
+			}
+		}
+		// A helper given a settings path holds it in its parameters:
+		// readVersion(file("x")) passes x to f in
+		// fun readVersion(f: File) = f.parentFile.resolve("y").readText().
+		for _, h := range settingsHelper.FindAllStringSubmatchIndex(text, -1) {
+			if inLiteral(h[0]) {
+				continue
+			}
+			helper := text[h[2]:h[3]]
+			var params []string
+			for _, param := range splitArguments(text[h[4]:h[5]]) {
+				if p := strings.TrimSpace(strings.SplitN(strings.SplitN(param, "=", 2)[0], ":", 2)[0]); identifier.MatchString(p) {
+					params = append(params, strings.TrimPrefix(strings.TrimPrefix(p, "val "), "var "))
+				}
+			}
+			if !slices.ContainsFunc(params, func(p string) bool { return !saved[p] }) {
+				continue
+			}
+			for _, call := range regexp.MustCompile(`\b`+regexp.QuoteMeta(helper)+`\s*\(`).FindAllStringIndex(text, -1) {
+				if call[0] == h[2] || inLiteral(call[0]) {
+					continue
+				}
+				end := closerOf(text[call[1]:])
+				if end < 0 {
+					end = len(text) - call[1]
+				}
+				arguments := text[call[1] : call[1]+end]
+				holds := settingsCall.MatchString(arguments) || settingsJavaRead.MatchString(arguments)
+				for other := range saved {
+					holds = holds || regexp.MustCompile(`\b`+regexp.QuoteMeta(other)+`\b`).MatchString(arguments)
+				}
+				if holds {
+					for _, p := range params {
+						if !saved[p] {
+							saved[p] = true
+							changed = true
+						}
+					}
+				}
 			}
 		}
 	}
