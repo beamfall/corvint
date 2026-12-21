@@ -105,6 +105,10 @@ All requirements are experimental under the owner's standing lane auto-accept (2
     that module and that exact literal: its variable can leave the static prefix
     (`"$fixtures/data"` with `fixtures` set to `../core/fixtures`). A computed string that no path
     call takes, such as an exception or log message, is not a read
+  - a path a path call takes from a property or environment lookup (`gradleProperty`, `findProperty`,
+    `getProperty`, `property`, `environmentVariable`, `getenv`, `systemProperty`, `extra[...]`),
+    directly or through a declared name, unless `computedReads` names that module and the lookup's
+    exact key literal, as in `"fixturesDir"`
   - an escaping `rootProject.file` path
   - a root read followed by a call that names another path (`resolve`, `resolveSibling`, `parent`,
     `dir`, `file`, `files`, `div`, `toPath`, `normalize`, `relativize` or a `/` operator), also after

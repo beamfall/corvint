@@ -678,6 +678,11 @@ func readProject(fsys fs.FS, vouched map[string][]string, vouchedSettings []stri
 	}
 	for _, loc := range stringLiteral.FindAllStringSubmatchIndex(root, -1) {
 		read := root[loc[0]+1 : loc[1]-1]
+		// file(providers.gradleProperty("fixturesDir").get()) reads wherever
+		// the property points (GMS-V0-004).
+		if lookupKey(root, loc[0]) && (pathArgument(root, loc[0]) || flowsToPathCall(root, loc[0])) {
+			return project{}, fmt.Errorf("%s reads a path from property or variable %q, which is not modelled", rootName, read)
+		}
 		if strings.Contains(read, "$") || joined(root[:loc[0]], root[loc[1]:]) {
 			// A computed path a path call takes, directly or through a
 			// name, can name any module's files (GMS-V0-004).
@@ -818,6 +823,16 @@ func readProject(fsys fs.FS, vouched map[string][]string, vouchedSettings []stri
 		// Groovy's srcDir "../x" and srcDirs = ["a", "../x"] alike (GMS-V0-008).
 		for _, loc := range stringLiteral.FindAllStringSubmatchIndex(build, -1) {
 			read := build[loc[0]+1 : loc[1]-1]
+			// file(providers.gradleProperty("fixturesDir").get()) reads
+			// wherever the property points, which can be another module's
+			// files: it fails closed unless the project vouches for the key
+			// (GMS-V0-004, GMS-V0-008).
+			if lookupKey(build, loc[0]) && (pathArgument(build, loc[0]) || flowsToPathCall(build, loc[0])) {
+				if !slices.Contains(vouched[module], build[loc[0]:loc[1]]) {
+					return project{}, fmt.Errorf("%s reads a path from property or variable %s that gradle.computedReads does not vouch for", name, build[loc[0]:loc[1]])
+				}
+				continue
+			}
 			// "\u002e\u002e/core" is "../core": an escape is decoded before
 			// the filter, so it cannot hide a relative read (GMS-V0-008).
 			if !parentSegment.MatchString(read) {
@@ -1045,6 +1060,25 @@ func pathArgument(build string, start int) bool {
 			return true
 		}
 	}
+}
+
+// lookupCalls read a value from outside the build file: a Gradle or system
+// property or an environment variable.
+var lookupCalls = map[string]bool{
+	"gradleProperty": true, "findProperty": true, "getProperty": true, "property": true,
+	"environmentVariable": true, "getenv": true, "systemProperty": true,
+	"extra": true, "ext": true, "properties": true,
+}
+
+// lookupKey reports whether the string literal starting at start is the key
+// a lookup call takes: gradleProperty("x"), System.getenv("X") or extra["x"].
+func lookupKey(build string, start int) bool {
+	opener := enclosingOpener(build, start, stringLiteral.FindAllStringIndex(build, -1))
+	if opener < 0 || build[opener] == '{' {
+		return false
+	}
+	m := trailingName.FindStringSubmatch(strings.TrimRight(build[:opener], " \t"))
+	return m != nil && lookupCalls[m[1]]
 }
 
 // declaration binds a name at the start of a statement: val x =, def x =,

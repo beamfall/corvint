@@ -858,6 +858,9 @@ func TestGMSV0004ComputedModuleReadFailsClosed(t *testing.T) {
 		"directories":     "kotlin.directories.addAll(listOf(\"$fixtures/data\"))\n",
 		"provider":        "val fixturePath = providers.provider { \"$fixtures/data\" }\nsourceSets { test { resources.srcDir(fixturePath) } }\n",
 		"wrapped name":    "val base = \"$fixtures/data\"\nval p = provider { base }\nsourceSets { test { resources.srcDir(p) } }\n",
+		"gradle property": "val fixturePath = providers.gradleProperty(\"fixturesDir\").get()\nsourceSets { test { resources.srcDir(fixturePath) } }\n",
+		"env in call":     "sourceSets { test { resources.srcDir(System.getenv(\"FIXTURES\")) } }\n",
+		"extra":           "sourceSets { test { resources.srcDir(extra[\"fixturesDir\"]) } }\n",
 		"multiline value": "val fixturePath =\n    \"$fixtures/data\"\nsourceSets { test { resources.srcDir(fixturePath) } }\n",
 		"joined lines":    "val fixturePath = base +\n    \"/$fixtures/data\"\nsourceSets { test { resources.srcDir(fixturePath) } }\n",
 	} {
@@ -872,6 +875,7 @@ func TestGMSV0004ComputedModuleReadFailsClosed(t *testing.T) {
 		"logger":    "tasks.register(\"x\") { doLast { logger.lifecycle(\"blessed $n baseline(s) into ${dir.name}\") } }\n",
 		"lambda":    "val names = listOf(\"a\").map { \"lib/$it.so\" }\nval s = buildString { append(\"$x/y\") }\n",
 		"property":  "val id = \"android-viewer-$app-$versionName\"\nprintln(id)\nif (id == \"x\") logger.warn(id)\n",
+		"flag":      "val on = (findProperty(\"beamfall.libmpv\") as String?)?.toBoolean() == true\ntasks.withType<Test>().configureEach { inputs.property(\"repo\", providers.environmentVariable(\"REPO\").orElse(\"\")) }\n",
 	} {
 		files := fixture()
 		files["app/build.gradle.kts"] = &fstest.MapFile{Data: []byte(build)}
@@ -885,6 +889,11 @@ func TestGMSV0004ComputedModuleReadFailsClosed(t *testing.T) {
 	vouched.ComputedReads = map[string][]string{":app": {`"data/$v"`}}
 	if got := Select(files, vouched, changed, nil); got.Full || !slices.Equal(got.Tasks, []string{":feature-x:testDebugUnitTest"}) {
 		t.Errorf("a vouched computed path read did not narrow: %+v", got)
+	}
+	files["app/build.gradle.kts"] = &fstest.MapFile{Data: []byte("val root = providers.gradleProperty(\"evidenceRoot\")\nval r = file(root.get())\n")}
+	vouched.ComputedReads = map[string][]string{":app": {`"evidenceRoot"`}}
+	if got := Select(files, vouched, changed, nil); got.Full || !slices.Equal(got.Tasks, []string{":feature-x:testDebugUnitTest"}) {
+		t.Errorf("a vouched property path read did not narrow: %+v", got)
 	}
 }
 
