@@ -138,7 +138,8 @@ All requirements are experimental under the owner's standing lane auto-accept (2
     `Path` call whose later argument is not a literal or a file's own name (`src.name`), as in
     `File(base, child)`; a Java file API (`File`, `FileInputStream`, `FileReader`,
     `RandomAccessFile`, `ZipFile`, `JarFile`, `Path`, `Paths.get`, `Path.of`) given a relative string
-    first, directly, in parentheses or through a name or helper, fails closed because it resolves against the JVM's working
+    first, directly, in parentheses, through a name or helper, through a helper parameter a call gives
+    one or through a lambda or loop variable, fails closed because it resolves against the JVM's working
     directory, not the module), Groovy's bare `srcDir x`
     or `srcDirs = x`, or the receiver of a read (`readText`, `readLines`, `readBytes`, `inputStream`,
     `bufferedReader`, `reader`, `forEachLine`, `useLines`, `eachLine`, `withReader`, `newReader`, Groovy

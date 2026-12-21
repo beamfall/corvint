@@ -1973,7 +1973,7 @@ func unresolvedRead(build string, vouched []string) string {
 		// module nested in it, and no literal records that read.
 		// FileInputStream("x") reads x under the JVM's working directory,
 		// not under the module, so the literal cannot place it.
-		if javaFileAPI.MatchString(s.call) && r.relativeBase(strings.TrimSpace(splitArguments(s.argument)[0]), 0) {
+		if javaFileAPI.MatchString(s.call) && r.relativeBase(strings.TrimSpace(splitArguments(s.argument)[0]), s.at, 0) {
 			return strings.TrimSpace(s.argument)
 		}
 		// srcDirs(projectDir, "x") reads each argument; File(projectDir,
@@ -2233,10 +2233,13 @@ var dirCollection = regexp.MustCompile(`^(?:project\s*\.\s*)?(?:listOf|setOf|arr
 // JVM's working directory instead of the module directory.
 var javaFileAPI = regexp.MustCompile(`^(?:java\s*\.\s*(?:io|nio\s*\.\s*file|util\s*\.\s*(?:zip|jar))\s*\.\s*)?(?:File|FileInputStream|FileReader|RandomAccessFile|ZipFile|JarFile|Path|Paths\s*\.\s*get|Path\s*\.\s*of)$`)
 
-// relativeBase reports whether value is a relative path string: a literal
-// that does not start from a directory template ("$projectDir/x"), or a
-// name every assignment gives such a value.
-func (r resolver) relativeBase(value string, depth int) bool {
+// relativeBase reports whether value, at offset at of the build, may be a
+// relative path string: a literal that does not start from a directory
+// template ("$projectDir/x"), a name some assignment gives such a value, a
+// helper parameter some call passes such a value, or a name with no
+// assignment that a lambda or for loop binds, which can take one. A module directory
+// name (projectDir) is not relative.
+func (r resolver) relativeBase(value string, at, depth int) bool {
 	value = ungroup(value)
 	if l := stringLiteral.FindStringIndex(value); l != nil && l[0] == 0 && l[1] == len(value) {
 		return !strings.HasPrefix(value[1:], "$")
@@ -2245,20 +2248,91 @@ func (r resolver) relativeBase(value string, depth int) bool {
 		return false
 	}
 	if body, args, ok := r.helperResult(value); ok {
-		return r.relativeBase(body, depth+1) || slices.ContainsFunc(args, func(a string) bool { return r.relativeBase(a, depth+1) })
+		return r.relativeBase(body, at, depth+1) || slices.ContainsFunc(args, func(a string) bool { return r.relativeBase(a, at, depth+1) })
 	}
-	if !identifier.MatchString(value) {
+	if !identifier.MatchString(value) || wholeModuleDir.MatchString(value) {
 		return false
 	}
+	if args, bound := r.parameterArguments(value, at); bound {
+		return args == nil || slices.ContainsFunc(args, func(a []int) bool {
+			return r.relativeBase(strings.TrimSpace(r.build[a[0]:a[1]]), a[0], depth+1)
+		})
+	}
+	assigned := false
 	for _, m := range regexp.MustCompile(`\b`+regexp.QuoteMeta(value)+`\s*(?::[^=\n]*)?=`).FindAllStringIndex(r.build, -1) {
 		if m[1] < len(r.build) && r.build[m[1]] == '=' {
 			continue
 		}
-		if r.relativeBase(strings.TrimSpace(r.build[m[1]:expressionEnd(r.build, m[1])]), depth+1) {
+		assigned = true
+		if r.relativeBase(strings.TrimSpace(r.build[m[1]:expressionEnd(r.build, m[1])]), m[1], depth+1) {
 			return true
 		}
 	}
-	return false
+	return !assigned && r.loopBound(value)
+}
+
+// loopBound reports whether name is a lambda's implicit it, a lambda's
+// explicit parameter ({ p -> ) or a for loop's variable, which take the
+// values the loop iterates.
+func (r resolver) loopBound(name string) bool {
+	if name == "it" {
+		return true
+	}
+	q := regexp.QuoteMeta(name)
+	return regexp.MustCompile(`\{\s*(?:[A-Za-z_]\w*\s*(?::[^,{}>]*)?,\s*)*` + q + `\s*(?::[^,{}>]*)?(?:,|->)|\bfor\s*\(\s*(?:va[lr]\s+|def\s+)?` + q + `\b`).MatchString(r.build)
+}
+
+// parameterArguments returns, when name is a parameter of the helper whose
+// body holds at, the argument each call passes it, or its default; nil
+// with bound true when some use of the helper cannot be read as a call.
+func (r resolver) parameterArguments(name string, at int) (args [][]int, bound bool) {
+	build := r.build
+	var inner *helper
+	index := -1
+	for _, h := range r.helpers() {
+		if at < h.body[0] || at >= h.body[1] || (inner != nil && h.body[0] < inner.body[0]) {
+			continue
+		}
+		i := slices.IndexFunc(h.params, func(p []int) bool {
+			return strings.TrimSpace(strings.SplitN(build[p[0]:p[1]], ":", 2)[0]) == name
+		})
+		if i >= 0 {
+			inner, index = &h, i
+		}
+	}
+	if inner == nil {
+		return nil, false
+	}
+	param := build[inner.params[index][0]:inner.params[index][1]]
+	var fallback []int
+	if eq := strings.IndexByte(param, '='); eq >= 0 {
+		fallback = []int{inner.params[index][0] + eq + 1, inner.params[index][1]}
+	}
+	for _, use := range regexp.MustCompile(`\b`+regexp.QuoteMeta(inner.name)+`\b`).FindAllStringIndex(build, -1) {
+		if use[0] == inner.at || slices.ContainsFunc(r.literals, func(l []int) bool { return l[0] <= use[0] && use[0] < l[1] }) {
+			continue
+		}
+		open := use[1] + len(build[use[1]:]) - len(strings.TrimLeft(build[use[1]:], " \t"))
+		if open >= len(build) || build[open] != '(' || (use[0] > 0 && build[use[0]-1] == '.') {
+			return nil, true
+		}
+		end := closerOf(build[open+1:])
+		if end < 0 {
+			return nil, true
+		}
+		argument := r.argument(topLevel(build, open+1, open+1+end), param, index)
+		if argument == nil {
+			argument = fallback
+		}
+		if argument == nil {
+			return nil, true
+		}
+		args = append(args, argument)
+	}
+	if len(args) == 0 {
+		return nil, true
+	}
+	return args, true
 }
 
 // helperResult returns the body of a helper with an expression body that
