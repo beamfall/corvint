@@ -15,6 +15,8 @@ import (
 	"syscall"
 	"testing"
 	"time"
+
+	"github.com/Beamfall/corvint/internal/execfile"
 )
 
 // pgroupHelperEnv makes the test binary act as a qualify caller: it runs
@@ -115,5 +117,22 @@ func TestQualifyInterruptKillsRunGroup(t *testing.T) {
 			t.Fatalf("test binary %d of the interrupted run still exists", testPid)
 		}
 		time.Sleep(20 * time.Millisecond)
+	}
+}
+
+// GLS-V0-056 (V1-5696): go can report the package of a test binary its
+// group's signal killed before that same signal ends go itself, as hosted
+// macOS showed. A run whose go process a signal ended leaves its package
+// without a result whatever it printed, so the race cannot count the mutant.
+func TestQualifySignalledRunReportsNoResult(t *testing.T) {
+	dir := t.TempDir()
+	script := "#!/bin/sh\nprintf '%s\\n' '{\"Action\":\"fail\",\"Package\":\"m/p\",\"Elapsed\":0.1}'\nkill -TERM $$\nsleep 10\n"
+	if err := execfile.WriteFile(filepath.Join(dir, "go"), []byte(script), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+	_, _, err := failingTests(dir, "m", []string{"p"}, time.Minute, 0)
+	if err == nil || errors.Is(err, errQualifyInterrupted) || !strings.Contains(err.Error(), "no result for p") {
+		t.Fatalf("a run its group signalled: %v, want no result for p", err)
 	}
 }

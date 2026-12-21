@@ -867,6 +867,16 @@ func failingTests(root, module string, dirs []string, timeout time.Duration, max
 		if over := (*linecov.RSSLimitError)(nil); errors.As(err, &over) {
 			return nil, broken{}, fmt.Errorf("%w while running %s: %v", errRSSLimit, d, over)
 		}
+		// The context and the watchdog are ruled out above, so a signal that
+		// ended this run's go process came from the run's own group
+		// (GLS-V0-056). go can still report the package of a test binary the
+		// same signal killed before that signal ends go itself, as on hosted
+		// macOS (V1-5696): nothing such a run printed is read, so its package
+		// has no result.
+		if signalled(cmd.ProcessState) {
+			runErr = err
+			continue
+		}
 		out = append(out, data.Bytes()...)
 		out = append(out, '\n')
 		if err != nil {
@@ -910,6 +920,15 @@ func failingTests(root, module string, dirs []string, timeout time.Duration, max
 		}
 	}
 	return failed, b, nil
+}
+
+// signalled reports whether a signal ended the process ps describes.
+func signalled(ps *os.ProcessState) bool {
+	if ps == nil {
+		return false
+	}
+	ws, ok := ps.Sys().(syscall.WaitStatus)
+	return ok && ws.Signaled()
 }
 
 // defaultMaxRSS bounds a suite run's process group when -max-rss is not
