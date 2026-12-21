@@ -232,7 +232,9 @@ a complete executable plan. An absent shared scheme or XCUITest app-host edge is
   available, it does not run and the scanner with `SATS-V0-765` applies. Describe inherits only
   `PATH`, `DEVELOPER_DIR`, `SDKROOT`, `TOOLCHAINS`, `LANG` and `LC_ALL` from the planner, so no
   credential in its environment reaches manifest code. Describe runs in its own process group,
-  killed whole at the timeout or when the plan is cancelled. The temporary
+  killed whole when describe exits, succeeds, times out or is cancelled. SwiftPM runs a manifest in a
+  process group of its own and a manifest child can start a new session, so on macOS every process
+  under describe also inherits a CPU limit equal to the timeout; a survivor stays in the sandbox. The temporary
   directory is removed afterwards; the repository, its `.build`, the user's home and caches stay
   unmodified (invariant 4), and describe resolves no package and makes no network request. A
   described package needs no literal manifest, so the scanner's incomplete, mutated or

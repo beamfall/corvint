@@ -65,7 +65,15 @@ func describeSandbox(swift string, arguments []string, work string) (string, []s
 	profile := `(version 1)(allow default)(deny network*)(deny signal)(allow signal (target same-sandbox))` +
 		`(deny file-write* (require-not (require-any ` + writable + `)))` +
 		`(deny file-read-data (require-not (require-any ` + readable + `)))`
-	wrapped := append([]string{"-p", profile, swift, arguments[0], "--disable-sandbox"}, arguments[1:]...)
+	// SwiftPM runs the manifest in a process group of its own, and a manifest
+	// child can start a new session, so the group kill that follows describe
+	// does not reach every descendant, and the sandbox cannot refuse a fork to
+	// the manifest alone. Every descendant inherits this CPU limit, so none
+	// computes past describe's timeout, and the profile keeps any survivor
+	// from the network, the user's files and other processes. $0 and "$@"
+	// carry swift and its arguments, never shell text.
+	limit := "ulimit -t " + strconv.Itoa(describeCPUSeconds) + ` && exec "$0" "$@"`
+	wrapped := append([]string{"-p", profile, "/bin/sh", "-c", limit, swift, arguments[0], "--disable-sandbox"}, arguments[1:]...)
 	return describeSandboxExec, wrapped, true
 }
 

@@ -17,3 +17,12 @@ func describeProcessGroup(command *exec.Cmd) {
 		return syscall.Kill(-command.Process.Pid, syscall.SIGKILL)
 	}
 }
+
+// describeKillGroup kills what is left of describe's process group once
+// describe has exited, successfully or not, so a manifest's background child
+// does not outlive the plan.
+func describeKillGroup(command *exec.Cmd) {
+	if command.Process != nil {
+		_ = syscall.Kill(-command.Process.Pid, syscall.SIGKILL)
+	}
+}

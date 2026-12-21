@@ -75,6 +75,18 @@ gave up on any manifest it could not read literally.
   interpolation; it now keeps string text and errs toward the whole package.
   The toolchain identity keyed only the older xcode-select link, so it now
   keys `/var/select/developer_dir` too.
+- Greptile's seventh round found that a manifest child outlived a successful
+  describe, since the process group was killed only on cancellation. It is
+  now killed on every exit. That alone does not reach the manifest's
+  children: SwiftPM starts the manifest in a process group of its own, and a
+  child can call `setsid`. SBPL ignores every filter on `process-fork`
+  (tried `process-path`, `signing-identifier`, `literal` and `regex`), so
+  the sandbox cannot refuse a fork to the manifest and still let swift run
+  its compiler. Every process under describe therefore inherits
+  `ulimit -t` equal to the timeout, so none computes past it. A sleeping
+  survivor keeps the sandbox's limits. `swift build` and `swift test` later
+  run the same manifest with SwiftPM's own sandbox, which lets children
+  escape too.
 - Describe stops with the plan: its timeout derives from the source's
   context, so a cancelled plan kills the process group at once.
 - Describe runs in its own process group with a `WaitDelay`, so a timeout

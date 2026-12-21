@@ -23,6 +23,10 @@ import (
 // shorten it.
 var describeTimeout = 60 * time.Second
 
+// describeCPUSeconds is the CPU time each process under the macOS describe
+// sandbox may use, the length of describe's timeout; tests shorten it.
+var describeCPUSeconds = int(describeTimeout / time.Second)
+
 // describeStderr receives describe's standard error; it is nil, discarding
 // it, except in tests that report why a real toolchain's describe failed.
 var describeStderr io.Writer
@@ -185,7 +189,9 @@ func (language Language) runDescribe(parent context.Context, directory, work str
 	output.limit = describeOutputLimit
 	command.Stdout = &output
 	command.Stderr = describeStderr
-	if err := command.Run(); err != nil || output.exceeded {
+	err = command.Run()
+	describeKillGroup(command)
+	if err != nil || output.exceeded {
 		return nil, false
 	}
 	return output.buffer.Bytes(), true
