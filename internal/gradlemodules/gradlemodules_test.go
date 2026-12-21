@@ -1327,6 +1327,7 @@ func TestGMSV0004UnplacedReadFailsClosed(t *testing.T) {
 		"block helper name taken as a path":       {"app/build.gradle.kts", "fun fixtures(): String {\n    return file(\"unused/fixtures\").name\n}\nsourceSets { test { resources.srcDir(fixtures()) } }\n"},
 		"project name taken as a path":            {"app/build.gradle.kts", "val fixtures = file(name)\nsourceSets { test { resources.srcDir(fixtures) } }\n"},
 		"project path taken as a path":            {"app/build.gradle.kts", "sourceSets { test { resources.srcDir(path) } }\n"},
+		"listed name taken as a path":             {"app/build.gradle.kts", "sourceSets { test { resources.srcDirs(listOf(file(\"unused/fixtures\").name)) } }\n"},
 		"bound name taken as a path":              {"app/build.gradle.kts", "val n = file(\"unused/fixtures\").name\nsourceSets { test { resources.srcDir(n) } }\n"},
 		"groovy name taken as a path":             {"app/build.gradle", "sourceSets { test { resources.srcDir file('unused/fixtures').getName() } }\n"},
 		"directory set add":                       {"app/build.gradle.kts", "val fixtureHome = settingsObject.path\nkotlin.sourceSets.main { kotlin.directories.add(fixtureHome) }\n"},
@@ -1361,7 +1362,8 @@ func TestGMSV0004UnplacedReadFailsClosed(t *testing.T) {
 			"val text = listOf(\"a\").joinToString(\"\")\nval bytes = text.toByteArray(Charsets.UTF_8)\n",
 		"helper calls": "fun load(f: File, n: String = \"a\"): String { return f.resolve(n).readText() }\n" +
 			"fun fixture(dir: File): File = dir.apply { mkdirs() }\nval a = load(fixture(file(\"x\")))\nval b = load(n = \"b\", f = file(\"y\"))\n",
-		"declared built-in": "val path = \"fixtures/a.json\"\nval t = file(path).readText()\nval u = file(\"b\").path\n",
+		"declared built-in":   "val path = \"fixtures/a.json\"\nval t = file(path).readText()\nval u = file(\"b\").path\n",
+		"published component": "publishing { publications { create<MavenPublication>(\"release\") { from(components[\"release\"]) } } }\n",
 		"chained lambdas": "val abis = listOf(\"arm64\")\nval missing = (listOf(\"a\") + abis.flatMap { listOf(\"lib/$it/x.so\") })\n" +
 			"    .filterNot { file(it).isFile }\nfile(\"img\").listFiles { f -> f.extension == \"png\" }?.sortedBy { it.name }\n" +
 			"    ?.forEach { src -> src.copyTo(File(file(\"out\"), src.name)) }\n" +

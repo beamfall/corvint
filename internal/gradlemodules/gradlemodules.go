@@ -2082,7 +2082,7 @@ var (
 		"name": true, "extension": true, "path": true, "absolutePath": true, "toString": true,
 		"isFile": true, "isDirectory": true, "exists": true, "listFiles": true, "startsWith": true,
 		"endsWith": true, "sortedBy": true, "sorted": true, "filter": true, "filterNot": true,
-		"map": true, "flatMap": true, "forEach": true, "components": true,
+		"map": true, "flatMap": true, "forEach": true,
 	}
 )
 
@@ -2215,11 +2215,13 @@ func (r resolver) nameOnly(arg string, seen map[string]bool) bool {
 			if seen[name+"()"] {
 				return false
 			}
-			seen[name+"()"] = true
+			helper := false
 			for _, h := range r.helpers() {
 				if h.name != name {
 					continue
 				}
+				helper = true
+				seen[name+"()"] = true
 				body := r.build[h.body[0]:h.body[1]]
 				results := []string{body}
 				if !h.expression {
@@ -2233,6 +2235,20 @@ func (r resolver) nameOnly(arg string, seen map[string]bool) bool {
 					if r.nameOnly(result, seen) {
 						return true
 					}
+				}
+			}
+			if helper {
+				return false
+			}
+			// Any other call, listOf(f.name), may pass an element on as
+			// a path; File(parent, f.name) places the name under parent.
+			elements := splitArguments(arg[m[1] : len(arg)-1])
+			if name == "File" && len(elements) > 1 {
+				elements = elements[:1]
+			}
+			for _, element := range elements {
+				if r.nameOnly(element, seen) {
+					return true
 				}
 			}
 			return false
@@ -2519,7 +2535,7 @@ func (r resolver) value(value string, start int) bool {
 		// providers, System and the like qualify a vouched lookup.
 		// A built-in name the build binds itself (val path = ...) is that
 		// binding, not the built-in; a member (x.path) is the built-in.
-		if memberIDs[name] && !member(text, t[0]) && !r.binds(name, start+t[0]) {
+		if memberIDs[name] && !member(text, t[0]) && !r.binds(name, start+t[0]) && !namedLabel.MatchString(text[t[1]:]) {
 			return false
 		}
 		if (lookupReceiver[name] || resolvedIDs[name]) && (member(text, t[0]) || !r.binds(name, start+t[0])) {
