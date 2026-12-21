@@ -803,12 +803,18 @@ func TestGMSV0008ComputedReadUnderNestedModule(t *testing.T) {
 		"template": "val variant = \"data\"\nsourceSets { test { resources.srcDir(\"fixtures/$variant\") } }\n",
 		"joined":   "val variant = \"data\"\nsourceSets { test { resources.srcDir(\"fixtures/\" + variant) } }\n",
 		"bare":     "val variant = \"fixtures\"\nsourceSets { test { resources.srcDir(\"${variant}/data\") } }\n",
+		"spaced":   "sourceSets { test { resources.srcDir(\"fixtures/data set\") } }\n",
+		"chained":  "val variant = \"debug\"\nsourceSets { test { resources.srcDir(file(\"data/$variant\").parentFile.parentFile.resolveSibling(\"fixtures\")) } }\n",
 	} {
 		files := fixture()
 		files["settings.gradle.kts"] = &fstest.MapFile{Data: []byte("include(\":core\", \":app\", \":app:fixtures\", \":feature-x\", \":bench\")\n")}
 		files["app/fixtures/build.gradle.kts"] = &fstest.MapFile{Data: []byte("plugins { id(\"java\") }\n")}
 		files["app/build.gradle.kts"] = &fstest.MapFile{Data: []byte(build)}
-		got := Select(files, config(), []string{"app/fixtures/data/x.json"}, nil)
+		changed := "app/fixtures/data/x.json"
+		if name == "spaced" {
+			changed = "app/fixtures/data set/x.json"
+		}
+		got := Select(files, config(), []string{changed}, nil)
 		if !got.Full && !slices.Contains(got.Modules, ":app") {
 			t.Errorf("%s: a computed read did not select its reader: %+v", name, got)
 		}

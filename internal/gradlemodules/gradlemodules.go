@@ -345,9 +345,9 @@ var (
 	// modelled read (rootDir.resolve, rootProject.layout.projectDirectory
 	// .dir/.file) it is a computed read: "$rootDir/core/fixtures" or
 	// File(rootDir, "x") (GMS-V0-004).
-	// plainPath is a literal that can name a file: no spaces, quotes,
+	// plainPath is a literal that can name a file: spaces allowed, no quotes,
 	// escapes or templates.
-	plainPath       = regexp.MustCompile(`^[A-Za-z0-9_.\-/]+$`)
+	plainPath       = regexp.MustCompile(`^[A-Za-z0-9_.\-/ ]+$`)
 	rootSourceValue = regexp.MustCompile(`(?m)\bsrcDirs?\b[^\n;]*\b(?:rootDir|projectDir|layout\s*\.\s*projectDirectory)\s*(?:\.\s*(?:asFile|path)\s*)?(?:[\]),]|$)`)
 	rootReference   = regexp.MustCompile(`\b(?:rootDir|rootProject\.(?:projectDir|rootDir)|rootProject\.layout\.projectDirectory)\b`)
 	modelledRoot    = regexp.MustCompile(`^(?:\s*\.\s*resolve\b|\s*\.\s*(?:dir|file)\s*\()`)
@@ -820,14 +820,16 @@ func readProject(fsys fs.FS, vouched map[string][]string, vouchedSettings []stri
 					if !ok || !within(cover, dir) {
 						continue
 					}
+					// file("data/$v").parentFile.resolveSibling("x") leaves
+					// the covering path, own or not.
+					if end := callEnd(build[loc[1]:]); end >= 0 && chainedPath.MatchString(build[loc[1]+end:]) {
+						return project{}, fmt.Errorf("%s chains a call that changes %q, which is not modelled", name, read)
+					}
 					// An own covering path is still link-checked: app/data
 					// can link to ../core/data (GMS-V0-004).
 					if p.ownRead(cover, module) {
 						p.ownReads = append(p.ownReads, cover)
 						continue
-					}
-					if end := callEnd(build[loc[1]:]); end >= 0 && chainedPath.MatchString(build[loc[1]+end:]) {
-						return project{}, fmt.Errorf("%s chains a call that changes %q, which is not modelled", name, read)
 					}
 					p.addShared(cover, module)
 					continue
