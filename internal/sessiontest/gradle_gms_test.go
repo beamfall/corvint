@@ -139,11 +139,25 @@ func TestGMSV0012FullKeepsDeclaredSuite(t *testing.T) {
 			t.Errorf("%s: units %v, want %v", name, unitNames(m), c.units)
 		}
 	}
+	// The Gradle full commands a Full selection runs carry its reason, so
+	// the manifest and the summary say why the suite ran whole.
+	m, err := Build(gradleInput(t, full, "shell:script/fresh.sh"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, unit := range m.Units {
+		want := ""
+		if unit.Unit == "declared:java" || unit.Unit == "declared:kotlin" {
+			want = "gradle: " + full.Reason
+		}
+		if unit.Reason != want {
+			t.Errorf("full selection: %s reason %q, want %q", unit.Unit, unit.Reason, want)
+		}
+	}
 	narrow := &gradlemodules.Selection{Modules: []string{":app"}, Tasks: []string{":app:testDebugUnitTest"}, Why: map[string]string{":app": "x"}}
 	input := gradleInput(t, narrow, "kotlin:a.kt")
 	input.GoSelection = "FALLBACK forced"
-	m, err := Build(input)
-	if err != nil {
+	if m, err = Build(input); err != nil {
 		t.Fatal(err)
 	}
 	if m.Scope != ScopeFull || !slices.Equal(unitNames(m), []string{"declared:java", "declared:kotlin", "declared:shell"}) {

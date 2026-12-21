@@ -834,6 +834,10 @@ func TestGMSV0004SettingsJavaRead(t *testing.T) {
 		"relative stream":   "val v = java.io.FileInputStream(\"core/versions.properties\").use { it.read() }\n",
 		"relative file":     "val v = File(\"core/versions.properties\").readText()\n",
 		"computed path":     "val v = java.nio.file.Paths.get(name).toFile().readText()\n",
+		"kotlin path":       "val v = Path(\"core/versions.properties\").readText()\n",
+		"qualified path":    "val v = kotlin.io.path.Path(\"core/versions.properties\").readLines()\n",
+		"files read":        "val v = java.nio.file.Files.readString(p)\n",
+		"files bytes":       "val v = Files.readAllBytes(p)\n",
 		"under a root read": "val v = File(rootDir, \"core/versions.properties\").readText()\n",
 	} {
 		if got := read(line); !got.Full {

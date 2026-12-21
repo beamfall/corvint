@@ -533,6 +533,7 @@ func Build(input Input) (Manifest, error) {
 	for _, language := range sortedKeys(languages) {
 		manifest.declaredLanguage(input, language)
 	}
+	manifest.explainGradleFull(input)
 	if manifest.Scope != ScopeFull {
 		for _, key := range killed {
 			if input.RunnerProfile == ProfileCI {
@@ -808,6 +809,26 @@ func (m *Manifest) placeGradle(input Input, languages, forced map[string]bool) {
 			reason = "gradle " + module + ": " + selection.Why[module]
 		}
 		m.Units = append(m.Units, Unit{Adapter: AdapterDeclared, Reason: reason, Shard: 0, Slice: SliceWhole, Unit: GradleUnitPrefix + task})
+	}
+}
+
+// explainGradleFull names why a Full Gradle selection runs the Gradle
+// languages' declared full commands: the unit carries the selection's
+// reason, so the manifest and the summary say what the reader could not
+// model (GMS-V0-012). A unit that already states a reason keeps it.
+func (m *Manifest) explainGradleFull(input Input) {
+	if input.Declared.Gradle == nil || input.Gradle == nil || !input.Gradle.Full || input.Gradle.Reason == "" {
+		return
+	}
+	for i, unit := range m.Units {
+		if unit.Adapter != AdapterDeclared || unit.Reason != "" {
+			continue
+		}
+		for _, language := range input.Declared.Gradle.Languages {
+			if unit.Unit == "declared:"+language {
+				m.Units[i].Reason = "gradle: " + input.Gradle.Reason
+			}
+		}
 	}
 }
 

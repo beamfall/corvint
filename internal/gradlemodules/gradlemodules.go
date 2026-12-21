@@ -391,7 +391,7 @@ var (
 	soleLiteral   = regexp.MustCompile(`^\s*(?:"[^"$]*"|'[^'$]*')\s*$`)
 	// settingsJavaRead finds a Java file API call in settings; settingsRoot
 	// is the root directory a File(dir, "x") read starts from.
-	settingsJavaRead = regexp.MustCompile(`(?:^|[^\w.]|\bjava\s*\.\s*(?:io|nio\s*\.\s*file|util\s*\.\s*(?:zip|jar))\s*\.\s*)(?:File|FileInputStream|FileReader|RandomAccessFile|ZipFile|JarFile|Paths\s*\.\s*get|Path\s*\.\s*of)\s*\(`)
+	settingsJavaRead = regexp.MustCompile(`(?:^|[^\w.]|\b(?:java\s*\.\s*(?:io|nio\s*\.\s*file|util\s*\.\s*(?:zip|jar))|kotlin\s*\.\s*io\s*\.\s*path)\s*\.\s*)(?:File|FileInputStream|FileReader|RandomAccessFile|ZipFile|JarFile|Path|Paths\s*\.\s*get|Path\s*\.\s*of|Files\s*\.\s*[A-Za-z_]\w*)\s*\(`)
 	settingsRoot     = regexp.MustCompile(`^(?:settings\s*\.\s*)?(?:rootDir|settingsDir|rootProject\s*\.\s*projectDir)$`)
 	// appliedScript finds apply(from = ...), apply from: ..., apply { from(...) },
 	// apply(mapOf("from" to ...)) and apply([from: ...]).

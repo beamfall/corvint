@@ -73,8 +73,9 @@ All requirements are experimental under the owner's standing lane auto-accept (2
   - a `uri`, `file`, `files` or `includeBuild` call in the settings file, with or without parentheses,
     whose argument is not one literal, a sole such call with one literal argument, or an exact
     argument `computedSettings` vouches for
-  - a Java file API call in the settings file (`File`, `FileInputStream`, `FileReader`,
-    `RandomAccessFile`, `ZipFile`, `JarFile`, `Paths.get`, `Path.of`) other than `File(rootDir, "x")`,
+  - a Java or Kotlin file API call in the settings file (`File`, `FileInputStream`, `FileReader`,
+    `RandomAccessFile`, `ZipFile`, `JarFile`, Kotlin's `Path`, `Paths.get`, `Path.of`, any `Files.`
+    method such as `Files.readString`) other than `File(rootDir, "x")`,
     `File(settingsDir, "x")` or `File(rootProject.projectDir, "x")` with one literal child, which is a
     settings read, a sole `file("x")` argument, or an exact argument `computedSettings` vouches for:
     a relative path resolves against the JVM's working directory, which Gradle does not fix
@@ -261,7 +262,8 @@ All requirements are experimental under the owner's standing lane auto-accept (2
 - `GMS-V0-012`: Each of these MUST keep the declared full commands of the Gradle languages. A
   Full selection or the argument limit MUST place them even when the plan chose no Gradle language
   unit, since an unmodelled path (a script the build runs) can still reach Gradle tests:
-  - a Full selection
+  - a Full selection, whose reason each such unit that states none carries as `gradle: <reason>`,
+    so the manifest and the summary say why the suite runs whole
   - a FULL plan
   - the ci runner profile, which names them as required checks when the selection is Full or has
     tasks
