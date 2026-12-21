@@ -136,7 +136,8 @@ All requirements are experimental under the owner's standing lane auto-accept (2
     `joinToString(":")`), unless it is only compared, is the module's own (`"${project.path}:test"`) or is the
     coordinates of a dependency, and one that names no included project outside a task call; a whole one (`":core"`, `":core:jar"`) makes the module depend on that module,
     and in a root-build block that configures other projects it selects Full
-  - an absolute path literal in a settings, root or module build file, whatever call takes it
+  - an absolute path literal in a settings, root or module build file, whatever call takes it, and an
+    absolute path or one with `../` inside a longer text (`"cat ../core/x"`, `"--dir=/work/core"`)
   - a `subprojects {}` or `allprojects {}` block in a module build file
   - an `apply(from = ...)` script in a module build file
   - an applied script in any other spelling: `apply { from(...) }`, or `apply(mapOf("from" to ...))`,
@@ -307,6 +308,8 @@ All requirements are experimental under the owner's standing lane auto-accept (2
   directly or transitively. Dependencies are read from literal `project(":x")` references and
   type-safe `projects.x` accessors. Each module MUST record why it was selected: the changed path,
   or the dependency.
+  A module whose build file uses its own directory as a whole (`projectDir.copyRecursively(...)`)
+  depends on every module nested in that directory.
 - `GMS-V0-008`: A module that reads a directory outside its own, or one under a nested module's
   directory inside its own, through a literal
   `rootProject.file(...)` or `rootDir.resolve(...)` path, or through any string literal with a `..`
@@ -400,7 +403,7 @@ Beamfall Android), never to a smaller set.
 | `GMS-V0-001` | `Select` over `fs.FS` in `internal/gradlemodules/gradlemodules.go` | `TestGMSV0006LeafChangeSelectsOnlyItself`, `TestGMSV0007CoreChangeSelectsDependents` (both read an in-memory `fstest.MapFS`) |
 | `GMS-V0-002` | `Config.Validate`; `gradleDeclaration` in `internal/sessiontest/declared.go` | `TestGMSV0002InvalidConfigIsFull`, `TestGMSV0002KnownNames`, `TestGMSV0002GradleDeclaration` |
 | `GMS-V0-003` | `MaxFileBytes`, `readFirst` | `TestGMSV0004UnmodelledSettingsFailClosed` (oversized case) |
-| `GMS-V0-004` | `readProject`; `os.OpenRoot` in `cmd/corvint/test.go` | `TestGMSV0004UnmodelledSettingsFailClosed`, `TestGMSV0004InlineIncludes`, `TestGMSV0004SymlinkOutsideCheckout`, `TestGMSV0004VouchedComputedRead`, `TestGMSV0004CommentsInStrings`, `TestGMSV0004JoinedRelativePath`, `TestGMSV0004ComputedRootBuildPath`, `TestGMSV0004ComputedSettingsPath`, `TestGMSV0004MultilineInclude`, `TestGMSV0004RootValueAndLinkedRead`, `TestGMSV0004GroovyScriptFailsClosed`, `TestGMSV0004ProjectComparisonIsNotACall`, `TestGMSV0004RootBuildChainedPath`, `TestGMSV0004OwnReadThroughLink`, `TestGMSV0004SettingsAppliesScript`, `TestGMSV0004RootValueSourceAndLinkedSettingsPath`, `TestGMSV0004PlainLocalReadLinkAndChain`, `TestGMSV0004SettingsFilesRead`, `TestGMSV0004QuotedAccessorAndSettingsChain`, `TestGMSV0004ComputedModuleReadFailsClosed`, `TestGMSV0004RenameAndTwoBuildFilesFailClosed`, `TestGMSV0004UnmodelledPathArgumentsFailClosed`, `TestGMSV0004UnplacedReadFailsClosed`, `TestGMSV0004UnplacedSettingsReadFailsClosed`, `TestGMSV0004RenamedReadFailsClosed`, `TestGMSV0004TemplateAndProjectHandlesFailClosed`, `TestGMSV0004UnknownNameFailsClosed`, `TestGMSV0004TaskPathIsADependency` |
+| `GMS-V0-004` | `readProject`; `os.OpenRoot` in `cmd/corvint/test.go` | `TestGMSV0004UnmodelledSettingsFailClosed`, `TestGMSV0004InlineIncludes`, `TestGMSV0004SymlinkOutsideCheckout`, `TestGMSV0004VouchedComputedRead`, `TestGMSV0004CommentsInStrings`, `TestGMSV0004JoinedRelativePath`, `TestGMSV0004ComputedRootBuildPath`, `TestGMSV0004ComputedSettingsPath`, `TestGMSV0004MultilineInclude`, `TestGMSV0004RootValueAndLinkedRead`, `TestGMSV0004GroovyScriptFailsClosed`, `TestGMSV0004ProjectComparisonIsNotACall`, `TestGMSV0004RootBuildChainedPath`, `TestGMSV0004OwnReadThroughLink`, `TestGMSV0004SettingsAppliesScript`, `TestGMSV0004RootValueSourceAndLinkedSettingsPath`, `TestGMSV0004PlainLocalReadLinkAndChain`, `TestGMSV0004SettingsFilesRead`, `TestGMSV0004QuotedAccessorAndSettingsChain`, `TestGMSV0004ComputedModuleReadFailsClosed`, `TestGMSV0004RenameAndTwoBuildFilesFailClosed`, `TestGMSV0004UnmodelledPathArgumentsFailClosed`, `TestGMSV0004UnplacedReadFailsClosed`, `TestGMSV0004UnplacedSettingsReadFailsClosed`, `TestGMSV0004RenamedReadFailsClosed`, `TestGMSV0004TemplateAndProjectHandlesFailClosed`, `TestGMSV0004UnknownNameFailsClosed`, `TestGMSV0004OwnDirectoryReachesNestedModules`, `TestGMSV0004TaskPathIsADependency` |
 | `GMS-V0-005` | `rootConfig`, `configDirs` | `TestGMSV0005BuildConfigurationIsFull` |
 | `GMS-V0-006` | `Select` ownership | `TestGMSV0006LeafChangeSelectsOnlyItself` |
 | `GMS-V0-007` | `Select` reverse-dependency walk | `TestGMSV0007CoreChangeSelectsDependents` |

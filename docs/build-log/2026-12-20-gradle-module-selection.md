@@ -89,3 +89,6 @@ without a `knownNames` entry.
 The run on `85cba63f1` scored 3/5 on an absolute path given to `srcFile` and on a task path joined with
 `+`. An absolute path literal now selects Full whatever call takes it. Every literal shaped like a project
 path is either resolved to a module, which becomes a dependency, or refused.
+
+The run on `769488606` scored 4/5: `projectDir.copyRecursively(...)` also copies the modules nested in that
+directory. A module whose build uses its own directory as a whole now depends on every module nested in it.

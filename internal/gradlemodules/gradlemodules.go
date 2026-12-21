@@ -906,6 +906,14 @@ func readProject(fsys fs.FS, vouched map[string][]string, vouchedSettings []stri
 		for _, target := range targets {
 			p.addDependent(target, module)
 		}
+		// projectDir.copyRecursively(out) copies the modules nested in it.
+		if usesOwnDir(build) {
+			for nested, nestedDir := range p.dirs {
+				if within(nestedDir, dir) {
+					p.addDependent(nested, module)
+				}
+			}
+		}
 		// A path read on another project (parent!!.file("x"), with(rootProject)
 		// { file("x") }) would be placed under this module (GMS-V0-004).
 		if handle := otherProject.FindString(code); handle != "" || len(rootWord.FindAllString(code, -1)) != len(rootMember.FindAllString(code, -1)) {

@@ -97,3 +97,21 @@ func passedToTaskCall(build, name string) bool {
 	}
 	return false
 }
+
+var (
+	ownDir = regexp.MustCompile(`\b(?:projectDir|projectDirectory|getProjectDir(?:ectory)?)\b`)
+	// belowDir is what follows a directory that only starts a longer path.
+	// The path calls check those paths themselves.
+	belowDir = regexp.MustCompile(`^(?:\s*\??\.\s*(?:asFile\b|(?:get|getAsFile|toPath)\s*\(\s*\)))*(?:\s*\??\.\s*(?:resolve|file|dir)\s*\(|\}?/\w|\s*,\s*["'])`)
+)
+
+// usesOwnDir reports whether build uses its project directory as a whole,
+// and so can walk or copy the modules nested in it.
+func usesOwnDir(build string) bool {
+	for _, at := range ownDir.FindAllStringIndex(build, -1) {
+		if !belowDir.MatchString(build[at[1]:]) {
+			return true
+		}
+	}
+	return false
+}

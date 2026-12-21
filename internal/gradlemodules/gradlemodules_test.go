@@ -1618,6 +1618,10 @@ func TestGMSV0004UnknownNameFailsClosed(t *testing.T) {
 		`val v = zipTree("/work/repo/core/x.zip")`,
 		`val v = tarTree("C:/repo/core/x.tar")`,
 		`val v = "/" + "work"`,
+		`val v = exec { commandLine("sh", "-c", "cat ../core/x") }`,
+		`val v = exec { commandLine("sh", "-c", "cd ../core && cat x") }`,
+		`tasks.withType<Test> { args("--dir=../core/x") }`,
+		`tasks.withType<Test> { args("-I/work/repo/core") }`,
 	} {
 		if got := run("app/build.gradle.kts", text); !got.Full {
 			t.Errorf("%s narrowed: %+v", text, got)
@@ -1663,6 +1667,31 @@ func TestGMSV0002KnownNames(t *testing.T) {
 
 // GMS-V0-004: a task path into another module is a dependency on it, and a
 // computed one fails closed. A systemProperty value is a path, not a key.
+// A build that walks or copies its whole directory reads the modules nested in it.
+func TestGMSV0004OwnDirectoryReachesNestedModules(t *testing.T) {
+	for text, affected := range map[string]bool{
+		`projectDir.copyRecursively(file("../snapshot"), overwrite = true)`: true,
+		`val d = projectDir` + "\n" + `d.walk().toList()`:                     true,
+		`layout.projectDirectory.asFileTree.files`:                          true,
+		`tasks.withType<Test> { workingDir = projectDir }`:                  true,
+		`projectDir.resolve("src").walk().toList()`:                         false,
+		`val v = "$projectDir/src/x.txt"`:                                   false,
+	} {
+		files := fstest.MapFS{
+			"settings.gradle.kts":           {Data: []byte("include(\":app\", \":app:fixtures\")\n")},
+			"build.gradle.kts":              {Data: []byte("")},
+			"app/build.gradle.kts":          {Data: []byte(text + "\n")},
+			"app/fixtures/build.gradle.kts": {Data: []byte("")},
+		}
+		cfg := config()
+		cfg.Modules = nil
+		got := Select(files, cfg, []string{"app/fixtures/data.txt"}, nil)
+		if got.Full || slices.Contains(got.Tasks, ":app:testDebugUnitTest") != affected {
+			t.Errorf("%s: want :app affected %t, got %+v", text, affected, got)
+		}
+	}
+}
+
 func TestGMSV0004TaskPathIsADependency(t *testing.T) {
 	run := func(text string) Selection {
 		files := fixture()

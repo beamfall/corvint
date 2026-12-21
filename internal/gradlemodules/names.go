@@ -144,6 +144,9 @@ var (
 	// absoluteLiteral is a path from the filesystem root, which can point
 	// back into the checkout whatever call takes it.
 	absoluteLiteral = regexp.MustCompile(`["'](?:/[\w.$]|[A-Za-z]:[\\/])[^"'\n]*|\+\s*["']/["']|["']/["']\s*\+`)
+	// embeddedPath is an absolute path, or one that leaves the project,
+	// inside a longer text: "cat ../core/x", "--dir=/work/core", "-I../core".
+	embeddedPath = regexp.MustCompile(`["'][^"'\n]*(?:[\s=:,;]/[\w.$]|[^"'/.\n]\.\./|[\s=:,;](?:[^\s"']*/)?\.\.["'\s])[^"'\n]*|["'][-@]\w*/[\w.$][^"'\n]*`)
 	// urlValue is the literal a repository's url takes; a relative one is a
 	// directory of the project.
 	urlValue = regexp.MustCompile(`\burl\s*[(=]\s*["']([^"'\n]*)`)
@@ -197,6 +200,9 @@ func unknownName(build string, vouched []string) string {
 		return literal
 	}
 	if literal := absoluteLiteral.FindString(build); literal != "" {
+		return literal
+	}
+	if literal := embeddedPath.FindString(build); literal != "" {
 		return literal
 	}
 	if call := parsedText.FindString(build); call != "" {
