@@ -41,6 +41,15 @@ gave up on any manifest it could not read literally.
   sandbox is turned off, because the two cannot nest. With both in place the
   probe saw no write outside the directory, and describe took about 1 s.
   Without `sandbox-exec` describe does not run.
+- Describe executes the repository's manifest code. Greptile's review of the
+  first head found that off macOS it ran that code unconfined, with the
+  planner's whole environment. Now describe runs only under the macOS
+  sandbox; on every other host the scanner and the package-wide rule apply.
+  It inherits only `PATH`, `DEVELOPER_DIR`, `SDKROOT`, `TOOLCHAINS`, `LANG`
+  and `LC_ALL`. A Linux confinement (bubblewrap or a user namespace) is a
+  follow-up.
+- Describe stops with the plan: its timeout derives from the source's
+  context, so a cancelled plan kills the process group at once.
 - Describe runs in its own process group with a `WaitDelay`, so a timeout
   kills a toolchain child too.
 - The graph cache keys on the toolchain identity, so a graph that one

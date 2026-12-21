@@ -13,6 +13,9 @@ const describeSandboxExec = "/usr/bin/sandbox-exec"
 // write; only tests set it, for a fake toolchain's record file.
 var describeWritable []string
 
+// describeUnconfined is read only off macOS, where describe has no sandbox.
+var describeUnconfined bool
+
 // describeSandbox wraps describe in a sandbox that denies the network and any
 // write outside work (SATS-V0-766). SwiftPM recreates its ~/.swiftpm links
 // from the account's home directory whatever HOME says, so without the

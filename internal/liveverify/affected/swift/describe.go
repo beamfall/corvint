@@ -116,7 +116,7 @@ func (language Language) describePackage(root *affected.Source, manifest string,
 			return nil, nil, nil, false, false
 		}
 	}
-	output, ok := language.runDescribe(copyRoot, work)
+	output, ok := language.runDescribe(root.Context(), copyRoot, work)
 	if !ok {
 		return nil, nil, nil, false, false
 	}
@@ -135,7 +135,7 @@ func manifestName(base string) bool {
 // HOME and TMPDIR) inside work. Where the platform offers one, describe runs
 // in a sandbox that denies the network and any write outside work, so a
 // toolchain that ignores those paths fails rather than writes elsewhere.
-func (language Language) runDescribe(directory, work string) ([]byte, bool) {
+func (language Language) runDescribe(parent context.Context, directory, work string) ([]byte, bool) {
 	work, err := filepath.EvalSymlinks(work)
 	if err != nil {
 		return nil, false
@@ -155,11 +155,11 @@ func (language Language) runDescribe(directory, work string) ([]byte, bool) {
 	if !ok {
 		return nil, false
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), describeTimeout)
+	ctx, cancel := context.WithTimeout(parent, describeTimeout)
 	defer cancel()
 	command := exec.CommandContext(ctx, name, arguments...)
 	command.Dir = directory
-	command.Env = append(os.Environ(),
+	command.Env = append(describeEnvironment(),
 		"HOME="+filepath.Join(work, "home"),
 		"XDG_CACHE_HOME="+filepath.Join(work, "home", "cache"),
 		"CLANG_MODULE_CACHE_PATH="+filepath.Join(work, "modules"),
@@ -176,6 +176,24 @@ func (language Language) runDescribe(directory, work string) ([]byte, bool) {
 		return nil, false
 	}
 	return output.buffer.Bytes(), true
+}
+
+// describeInherited names the only variables describe inherits: the search
+// path and the toolchain selection xcrun and swift read. Manifest code runs
+// in the describe process, so no other variable, a credential included,
+// reaches it (SATS-V0-766).
+var describeInherited = []string{"PATH", "DEVELOPER_DIR", "SDKROOT", "TOOLCHAINS", "LANG", "LC_ALL"}
+
+// describeEnvironment is the inherited part of describe's environment;
+// runDescribe adds the paths it points inside the temporary directory.
+func describeEnvironment() []string {
+	environment := make([]string, 0, len(describeInherited)+4)
+	for _, name := range describeInherited {
+		if value, set := os.LookupEnv(name); set {
+			environment = append(environment, name+"="+value)
+		}
+	}
+	return environment
 }
 
 // limitedBuffer keeps at most limit bytes and records an overflow. The

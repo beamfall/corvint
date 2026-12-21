@@ -7,9 +7,17 @@ package swift
 // describeWritable is read only by the macOS sandbox.
 var describeWritable []string
 
-// describeSandbox runs describe directly: off macOS, SwiftPM takes its home
-// from HOME, which runDescribe points inside the temporary directory, and
-// describe resolves no dependency, so it fetches nothing (SATS-V0-766).
+// describeUnconfined lets describe run without a sandbox; only tests set it,
+// for a fake toolchain that runs no manifest.
+var describeUnconfined bool
+
+// describeSandbox refuses describe off macOS: describe runs the repository's
+// manifest code, and here no confinement keeps that code from the network or
+// from writes outside the temporary directory, so the caller keeps the static
+// scan and the package-wide fail-closed rule (SATS-V0-766).
 func describeSandbox(swift string, arguments []string, _ string) (string, []string, bool) {
+	if !describeUnconfined {
+		return "", nil, false
+	}
 	return swift, arguments, true
 }

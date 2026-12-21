@@ -125,9 +125,9 @@ func fakeSwift(t *testing.T, output string, code int) (string, string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	previous := describeWritable
-	describeWritable = []string{directory}
-	t.Cleanup(func() { describeWritable = previous })
+	previous, previousUnconfined := describeWritable, describeUnconfined
+	describeWritable, describeUnconfined = []string{directory}, true
+	t.Cleanup(func() { describeWritable, describeUnconfined = previous, previousUnconfined })
 	record := filepath.Join(directory, "record")
 	payload := filepath.Join(directory, "payload")
 	if err := os.WriteFile(payload, []byte(output), 0o644); err != nil {
@@ -234,6 +234,9 @@ func TestDescribeFailureFallsBack_SATSV0766(t *testing.T) {
 // files included, unmodified; on macOS it runs under a sandbox that denies
 // the network, so a fetch would fail the plan back to the scanner.
 func TestDescribeLeavesRepositoryUnmodified_SATSV0766(t *testing.T) {
+	if runtime.GOOS != "darwin" {
+		t.Skip("describe runs only under the macOS sandbox")
+	}
 	real := toolchainSwift()
 	if real == "" {
 		t.Skip("no swift on PATH")
@@ -319,14 +322,78 @@ func TestDescribeTimeoutKillsTheProcessGroup_SATSV0766(t *testing.T) {
 	if err := os.WriteFile(executable, []byte("#!/bin/sh\nsleep 30 &\nsleep 30\n"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	previous := describeTimeout
-	describeTimeout = 200 * time.Millisecond
-	t.Cleanup(func() { describeTimeout = previous })
+	previous, previousUnconfined := describeTimeout, describeUnconfined
+	describeTimeout, describeUnconfined = 200*time.Millisecond, true
+	t.Cleanup(func() { describeTimeout, describeUnconfined = previous, previousUnconfined })
 	started := time.Now()
-	if _, ok := (Language{swift: executable}).runDescribe(directory, t.TempDir()); ok {
+	if _, ok := (Language{swift: executable}).runDescribe(context.Background(), directory, t.TempDir()); ok {
 		t.Fatal("a hung describe succeeded")
 	}
 	if elapsed := time.Since(started); elapsed > 10*time.Second {
 		t.Fatalf("describe returned after %s, want the timeout", elapsed)
+	}
+}
+
+// SATS-V0-766: describe inherits only the allowlisted variables, so a
+// credential in the planner's environment never reaches manifest code, and
+// a cancelled plan stops describe at once rather than at the timeout.
+func TestDescribeEnvironmentAndCancellation_SATSV0766(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("a shell script stands in for swift")
+	}
+	t.Setenv("CORVINT_DESCRIBE_SECRET", "leaked")
+	executable, record := fakeSwift(t, computedDescribe, 0)
+	directory := filepath.Dir(executable)
+	script := "#!/bin/sh\nenv > '" + record + "'\n"
+	if err := os.WriteFile(executable, []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := (Language{swift: executable}).runDescribe(context.Background(), directory, t.TempDir()); !ok {
+		t.Fatal("describe failed")
+	}
+	environment, err := os.ReadFile(record)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(environment), "CORVINT_DESCRIBE_SECRET") {
+		t.Fatalf("describe inherited an unlisted variable:\n%s", environment)
+	}
+	if !strings.Contains(string(environment), "PATH=") {
+		t.Fatalf("describe lost PATH:\n%s", environment)
+	}
+	if err := os.WriteFile(executable, []byte("#!/bin/sh\nsleep 30\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	time.AfterFunc(100*time.Millisecond, cancel)
+	started := time.Now()
+	if _, ok := (Language{swift: executable}).runDescribe(ctx, directory, t.TempDir()); ok {
+		t.Fatal("a cancelled describe succeeded")
+	}
+	if elapsed := time.Since(started); elapsed > 10*time.Second {
+		t.Fatalf("cancelled describe returned after %s", elapsed)
+	}
+}
+
+// SATS-V0-766: off macOS no sandbox confines manifest code, so describe
+// does not run and a computed manifest stays unresolved.
+func TestDescribeRefusedWithoutSandbox_SATSV0766(t *testing.T) {
+	if runtime.GOOS == "darwin" || runtime.GOOS == "windows" {
+		t.Skip("off-macOS unix behaviour")
+	}
+	root := t.TempDir()
+	writeTree(t, root, map[string]string{
+		"Package.swift":             computedManifest,
+		"Sources/A/A.swift":         "public let a = 1\n",
+		"Tests/ATests/ATests.swift": "import XCTest\n@testable import A\nfinal class ATests: XCTestCase { func testA() {} }\n",
+	})
+	executable, record := fakeSwift(t, computedDescribe, 0)
+	describeUnconfined = false
+	_, frontier := unitsByID(t, Language{swift: executable}, root)
+	if !slices.Contains(frontier, FrontierManifestUnresolved) {
+		t.Fatalf("frontier %q, want %s", frontier, FrontierManifestUnresolved)
+	}
+	if _, err := os.Stat(record); !os.IsNotExist(err) {
+		t.Fatalf("describe ran without a sandbox: %v", err)
 	}
 }
