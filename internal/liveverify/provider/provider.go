@@ -1319,7 +1319,7 @@ func goRootVersion(goRoot string) (string, error) {
 	} else if !info.Mode().IsRegular() {
 		return "", fmt.Errorf("GOROOT/VERSION is not a regular file")
 	}
-	file, err := os.Open(path)
+	file, err := os.Open(path) //nolint:gosec // GOROOT/VERSION of the configured toolchain, not request input; a regular file read within 256 bytes.
 	if err != nil {
 		return "", err
 	}
