@@ -835,7 +835,7 @@ func readProject(fsys fs.FS, vouched map[string][]string, vouchedSettings []stri
 					// project vouches for the literal; a message string no
 					// path call takes is not a read (GMS-V0-004, GMS-V0-008).
 					literal := build[loc[0]:loc[1]]
-					if !pathArgument(build, loc[0]) {
+					if !pathArgument(build, loc[0]) && !flowsToPathCall(build, loc[0]) {
 						continue
 					}
 					if !slices.Contains(vouched[module], literal) {
@@ -1039,6 +1039,51 @@ func pathArgument(build string, start int) bool {
 		}
 		at = opener - len(m[0])
 	}
+}
+
+// declaration binds a name at the start of a line: val x =, def x =,
+// var x: File =, ext.x = or x =.
+var declaration = regexp.MustCompile(`^\s*(?:(?:private|internal|public|const|lateinit)\s+)*(?:(?:val|var|def|String|File|Object)\s+)?(?:\w+\.)*([A-Za-z_]\w*)\s*(?::\s*[\w.<>?]+\s*)?=(?:[^=]|$)`)
+
+// declared returns the name a declaration at the start of offset's line
+// binds, or "".
+func declared(build string, offset int) string {
+	line := build[strings.LastIndexByte(build[:offset], '\n')+1 : offset]
+	if m := declaration.FindStringSubmatch(line); m != nil {
+		return m[1]
+	}
+	return ""
+}
+
+// flowsToPathCall reports whether the value at start, bound to a name by
+// the declaration on its line, reaches a path call through that name or a
+// name declared from it, as in val p = "$fixtures/data" then srcDir(p).
+func flowsToPathCall(build string, start int) bool {
+	literals := stringLiteral.FindAllStringIndex(build, -1)
+	inLiteral := func(i int) bool {
+		return slices.ContainsFunc(literals, func(l []int) bool { return l[0] <= i && i < l[1] })
+	}
+	seen := map[string]bool{}
+	queue := []string{declared(build, start)}
+	for len(queue) > 0 {
+		name := queue[0]
+		queue = queue[1:]
+		if name == "" || seen[name] {
+			continue
+		}
+		seen[name] = true
+		uses := regexp.MustCompile(`\b` + regexp.QuoteMeta(name) + `\b`)
+		for _, use := range uses.FindAllStringIndex(build, -1) {
+			if inLiteral(use[0]) {
+				continue
+			}
+			if pathArgument(build, use[0]) {
+				return true
+			}
+			queue = append(queue, declared(build, use[0]))
+		}
+	}
+	return false
 }
 
 // enclosingOpener returns the index of the innermost unclosed (, [ or {

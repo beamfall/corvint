@@ -843,6 +843,10 @@ func TestGMSV0004ComputedModuleReadFailsClosed(t *testing.T) {
 		"multiline call":  "sourceSets { test { resources.srcDir(\n    \"data/$v\"\n) } }\n",
 		"after a paren":   "sourceSets { test { resources.srcDir(\")\".let { file(\"data/$v\") }) } }\n",
 		"groovy list arg": "sourceSets { test { resources.setSrcDirs([\"$fixtures/data\"]) } }\n",
+		"via a variable":  "val fixturePath = \"$fixtures/data\"\nsourceSets { test { resources.srcDir(fixturePath) } }\n",
+		"via two names":   "val base = \"$fixtures/data\"\nval p: String = base\nsourceSets { test { resources.srcDirs(listOf(p)) } }\n",
+		"groovy def bare": "def p = \"data/$v\"\nsourceSets { test { resources.srcDir p } }\n",
+		"ext property":    "ext.fixturePath = \"$fixtures/data\"\nsourceSets { test { resources.srcDir(fixturePath) } }\n",
 	} {
 		files := fixture()
 		files["app/build.gradle.kts"] = &fstest.MapFile{Data: []byte(build)}
@@ -854,7 +858,7 @@ func TestGMSV0004ComputedModuleReadFailsClosed(t *testing.T) {
 		"exception": "if (bad) throw GradleException(\"engine-set: $moduleLabel (composite kit) disagrees with ${doc.name}\")\n",
 		"logger":    "tasks.register(\"x\") { doLast { logger.lifecycle(\"blessed $n baseline(s) into ${dir.name}\") } }\n",
 		"lambda":    "val names = listOf(\"a\").map { \"lib/$it.so\" }\nval s = buildString { append(\"$x/y\") }\n",
-		"property":  "val id = \"android-viewer-$app-$versionName\"\n",
+		"property":  "val id = \"android-viewer-$app-$versionName\"\nprintln(id)\nif (id == \"x\") logger.warn(id)\n",
 	} {
 		files := fixture()
 		files["app/build.gradle.kts"] = &fstest.MapFile{Data: []byte(build)}

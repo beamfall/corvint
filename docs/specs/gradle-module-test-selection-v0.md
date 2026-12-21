@@ -97,7 +97,8 @@ All requirements are experimental under the owner's standing lane auto-accept (2
   - a computed or joined module-relative string literal that a path call takes (`file`, `files`,
     `fileTree`, `srcDir`, `srcDirs`, `setSrcDirs`, `resources`, `from`, `into`, `dir`, `resolve`,
     `resolveSibling`, `File`, `Paths.get`, `Path.of`, as an argument, through `listOf`-style
-    collections or Groovy lists, Groovy's bare `srcDir "x"` or `srcDirs = ["x"]`), unless `computedReads` names
+    collections or Groovy lists, Groovy's bare `srcDir "x"` or `srcDirs = ["x"]`, or through a
+    name declared from it, as in `val p = "$fixtures/data"` then `srcDir(p)`), unless `computedReads` names
     that module and that exact literal: its variable can leave the static prefix
     (`"$fixtures/data"` with `fixtures` set to `../core/fixtures`). A computed string that no path
     call takes, such as an exception or log message, is not a read
