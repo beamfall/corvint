@@ -119,7 +119,9 @@ All requirements are experimental under the owner's standing lane auto-accept (2
     lookup fails closed unless `computedReads[":"]` names its exact key. A name bound with `by`, or a function whose body holds the value
     (`def fixturePath() { ... }`), is followed like one bound with `=`
   - any file read whose path the reader cannot place, in a module or the root build, however the value
-    reached it: the argument of a path call or of `FileInputStream`/`FileReader`, Groovy's bare `srcDir x`
+    reached it: the argument of a path call, of Kotlin's `Path`, of any Java NIO `Files` method
+    (`Files.readString`, `java.nio.file.Files.readAllBytes`) or of `FileInputStream`, `FileReader`,
+    `RandomAccessFile`, `ZipFile` or `JarFile`, Groovy's bare `srcDir x`
     or `srcDirs = x`, or the receiver of a read (`readText`, `readLines`, `readBytes`, `inputStream`,
     `bufferedReader`, `reader`, `forEachLine`, `useLines`, `eachLine`, `withReader`, `newReader`, Groovy
     `text`). A path is placed when it is built only from string literals (checked as above), the project's

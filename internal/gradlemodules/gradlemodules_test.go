@@ -1039,6 +1039,9 @@ func TestGMSV0004UnplacedReadFailsClosed(t *testing.T) {
 		"one unplaced call":  {"app/build.gradle.kts", "fun load(p: String): String { return file(p).readText() }\nval a = load(\"a.json\")\nval b = load(settingsObject.path)\n"},
 		"template":           {"app/build.gradle.kts", "val t = File(projectDir, \"${settingsObject.name}\").readText()\n"},
 		"shadowed built-in":  {"app/build.gradle.kts", "val path = settingsObject.path\nval t = File(path).readText()\n"},
+		"java nio":           {"app/build.gradle.kts", "val t = java.nio.file.Files.readString(settingsObject.path)\n"},
+		"nio path":           {"app/build.gradle.kts", "val t = Files.readAllBytes(Path(settingsObject.path))\n"},
+		"zip file":           {"app/build.gradle.kts", "val z = ZipFile(settingsObject.path)\n"},
 		"shadowed parameter": {"app/build.gradle.kts", "fun load(name: String) = file(name).readText()\nval t = load(settingsObject.path)\n"},
 		"lambda over lookup": {"app/build.gradle.kts", "val xs = listOf(\"a\").map { System.getenv(it) }\nval t = xs.map { file(it).readText() }\n"},
 	} {

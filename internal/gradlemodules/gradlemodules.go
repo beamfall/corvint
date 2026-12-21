@@ -1849,7 +1849,7 @@ func qualifiedTask(value string) bool {
 // argument or receiver, so a path that reaches a read by any route the
 // source-side tracing misses still fails closed (GMS-V0-004).
 var (
-	sinkCall    = regexp.MustCompile(`\b(file|files|fileTree|srcDir|srcDirs|setSrcDirs|from|into|dir|resolve|resolveSibling|File|Paths\.get|Path\.of|FileInputStream|FileReader|FileTree)\s*(?:<[\w\s.,<>?*]*>\s*)?\(`)
+	sinkCall    = regexp.MustCompile(`\b(file|files|fileTree|srcDir|srcDirs|setSrcDirs|from|into|dir|resolve|resolveSibling|File|Paths\.get|Path\.of|Path|Files\.\w+|FileInputStream|FileReader|FileTree|RandomAccessFile|ZipFile|JarFile)\s*(?:<[\w\s.,<>?*]*>\s*)?\(`)
 	bareSink    = regexp.MustCompile(`(?m)(?:^|[\s.(;{])(file|files|fileTree|srcDir|srcDirs|from|into)[ \t]+([^\s=({.,)}][^\n;}]*)`)
 	assignSink  = regexp.MustCompile(`(?m)\b(srcDirs|srcDir|source)[ \t]*\+?=[ \t]*([^\n;}]+)`)
 	readerSink  = regexp.MustCompile(`\??\.\s*(readText|readLines|readBytes|inputStream|bufferedReader|reader|forEachLine|useLines|eachLine|withReader|newReader|newInputStream|getText|text)\b`)
