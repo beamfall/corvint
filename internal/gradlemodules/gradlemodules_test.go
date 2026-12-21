@@ -506,6 +506,7 @@ func TestGMSV0004ComputedSettingsPath(t *testing.T) {
 		"bare computed":         "includeBuild pluginsDir",
 		"bare template":         `includeBuild "$rootDir/core/plugins"`,
 		"joined literal":        `includeBuild("core" + "/plugins")`,
+		"bare list computed":    "def inputs = files 'core/a.properties', pluginsDir",
 	} {
 		files := fixture()
 		files["settings.gradle.kts"] = &fstest.MapFile{Data: append(append([]byte{}, files["settings.gradle.kts"].Data...), []byte("\n"+line+"\n")...)}
@@ -531,6 +532,18 @@ func TestGMSV0004ComputedSettingsPath(t *testing.T) {
 	files["settings.gradle.kts"] = &fstest.MapFile{Data: append(append([]byte{}, files["settings.gradle.kts"].Data...), []byte("\nincludeBuild 'core/plugins'\n")...)}
 	if got := Select(files, config(), []string{"core/plugins/src/main/kotlin/P.kt"}, nil); !got.Full {
 		t.Fatalf("a change in a bare included build was not Full: %+v", got)
+	}
+	// Every argument of a bare call is a settings read, on one line or on
+	// the next after a trailing comma.
+	for name, line := range map[string]string{
+		"bare list":       "def inputs = files 'core/a.properties', 'feature-x/b.properties'",
+		"bare list lines": "def inputs = files 'core/a.properties',\n    'feature-x/b.properties'",
+	} {
+		files = fixture()
+		files["settings.gradle.kts"] = &fstest.MapFile{Data: append(append([]byte{}, files["settings.gradle.kts"].Data...), []byte("\n"+line+"\n")...)}
+		if got := Select(files, config(), []string{"feature-x/b.properties"}, nil); !got.Full {
+			t.Errorf("%s: a change to a later bare settings argument was not Full: %+v", name, got)
+		}
 	}
 }
 

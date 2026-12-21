@@ -684,7 +684,7 @@ func readProject(fsys fs.FS, vouched map[string][]string, vouchedSettings []stri
 	if err := savedSettingsChain(text); err != nil {
 		return project{}, err
 	}
-	for _, argument := range outsideStrings(text, bareSettings) {
+	for _, argument := range bareSettingsArguments(text) {
 		if !soleLiteral.MatchString(argument) && !slices.Contains(vouchedSettings, strings.TrimSpace(argument)) {
 			return project{}, fmt.Errorf("settings reads a computed path %q that gradle.computedSettings does not vouch for", strings.TrimSpace(argument))
 		}
@@ -1097,6 +1097,34 @@ func outsideStrings(text string, pattern *regexp.Regexp) []string {
 	}
 	return arguments
 }
+
+// bareSettingsArguments is every argument of a bare settings call:
+// Groovy's files 'core/a.properties', 'app/b.properties' reads both, and
+// the list may go on past a line that ends in a comma (GMS-V0-004).
+func bareSettingsArguments(text string) []string {
+	literals := stringLiteral.FindAllStringIndex(text, -1)
+	var arguments []string
+	for _, match := range bareSettings.FindAllStringSubmatchIndex(text, -1) {
+		argument := text[match[2]:match[3]]
+		first, _, _ := strings.Cut(argument, " ")
+		if slices.ContainsFunc(literals, func(literal []int) bool { return literal[0] <= match[0] && match[0] < literal[1] }) || operatorWords[first] {
+			continue
+		}
+		arguments = append(arguments, argument)
+		for end := match[3]; ; {
+			next := bareContinuation.FindStringSubmatchIndex(text[end:])
+			if next == nil {
+				break
+			}
+			arguments = append(arguments, text[end+next[2]:end+next[3]])
+			end += next[3]
+		}
+	}
+	return arguments
+}
+
+// bareContinuation is the next argument of a bare call's list, after a comma.
+var bareContinuation = regexp.MustCompile(`^\s*,\s*(["'$A-Za-z_][^\n;,)}]*)`)
 
 // callArguments splits the arguments of a call whose text follows its
 // opening parenthesis at the top-level commas, up to the matching closing

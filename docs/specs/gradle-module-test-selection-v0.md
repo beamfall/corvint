@@ -72,7 +72,8 @@ All requirements are experimental under the owner's standing lane auto-accept (2
     build file
   - a `uri`, `file`, `files` or `includeBuild` call in the settings file, with or without parentheses,
     whose argument is not one literal, a sole such call with one literal argument, or an exact
-    argument `computedSettings` vouches for
+    argument `computedSettings` vouches for; every argument of a Groovy call without parentheses is
+    checked, `files 'a', 'b'` and a list continued after a trailing comma alike
   - a Java or Kotlin file API call in the settings file (`File`, `FileInputStream`, `FileReader`,
     `RandomAccessFile`, `ZipFile`, `JarFile`, Kotlin's `Path`, `Paths.get`, `Path.of`, any `Files.`
     method such as `Files.readString`) other than `File(rootDir, "x")`,
