@@ -2225,8 +2225,9 @@ func (r resolver) anyWholeDir(values []string, depth int) bool {
 	return slices.ContainsFunc(values, func(v string) bool { return r.wholeDir(v, depth+1) })
 }
 
-// dirCollection opens a collection of paths: listOf(, files(, setOf(.
-var dirCollection = regexp.MustCompile(`^(?:project\s*\.\s*)?(?:listOf|setOf|arrayOf|mutableListOf|mutableSetOf|arrayListOf|files|layout\s*\.\s*files)\s*\(`)
+// dirCollection opens a collection of paths: listOf(, files(, setOf(,
+// with or without type arguments, as listOf<File>( has.
+var dirCollection = regexp.MustCompile(`^(?:project\s*\.\s*)?(?:listOf|setOf|arrayOf|mutableListOf|mutableSetOf|arrayListOf|files|layout\s*\.\s*files)\s*(?:<[^()]*>\s*)?\(`)
 
 // javaFileAPI is a Java call that resolves a relative path against the
 // JVM's working directory instead of the module directory.
