@@ -427,7 +427,9 @@ misses under fault injection, and the selection adds at most 100 ms p95 for a 50
   test binaries, never `linecov` or the shell or orchestrator that started it. Only that group is
   signalled: a cancelled run kills the group, and the group's remaining members are killed once
   the run returns. A run its own group signalled leaves its package without a result, so the
-  mutant is `invalid` and a baseline package fails (`GLS-V0-031`). On Windows, where no Unix
+  mutant is `invalid` and a baseline package fails (`GLS-V0-031`): nothing a run whose `go` process
+  a signal ended printed is read, since `go` can report the package of a test binary the same
+  signal killed before that signal ends `go` (V1-5696). On Windows, where no Unix
   process group exists, the run stays in the caller's console group and only the `go` process is
   killed on cancellation: this is a documented no-op, since a Windows test cannot address a
   POSIX group and `GenerateConsoleCtrlEvent` is outside the operator set of `GLS-V0-030`.
@@ -741,7 +743,7 @@ need the same regeneration, and until then plans stay SHADOW in the same fail-cl
 | GLS-V0-030..034 | `tools/linecov/qualify.go` | `TestQualifyFixtureHasNoMiss`, `TestQualifyReportsASeededMiss`, `TestSummarizeAndQualified`, `TestWorkflowQualifiedInvocationMatchesWrapperRecord`; `.github/linecov/qualification.json`; build log |
 | GLS-V0-060 | `controlEligibility` in `tools/linecov/qualify.go` | `TestGLSV0060ControlReadScopes`, `TestGLSV0060CheckoutDeclaration`, `TestGLSV0060ControlExclusionsReport`, `TestQualifyRefusesFailingBaseline`, `TestSummarizeAndQualified` |
 | GLS-V0-035 | `tools/linecov/qualify.go` (unchanged) over the fixture in `tools/linecov/qualify_crosspkg_test.go` | `TestQualifyCrossPackageFixtureHasNoMiss` (every site of lib, each kind valid, zero misses, a lib mutant killed only by `app.TestReport`, the control keeps none), `TestQualifyReportsACrossPackageSeededMiss` (the seeded index fails qualify naming `app.TestReport`); build log `2026-11-11-selection-baseline-profile.md` |
-| GLS-V0-056, GLS-V0-057 | `tools/linecov/qualify.go` (`failingTests`), `internal/linecov/pgroup*.go` (`RunIsolated`) | `TestQualifyRunCannotSignalCaller`, `TestQualifyInterruptKillsRunGroup`; build log `2026-11-11-linecov-qualify-pgroup.md` |
+| GLS-V0-056, GLS-V0-057 | `tools/linecov/qualify.go` (`failingTests`), `internal/linecov/pgroup*.go` (`RunIsolated`) | `TestQualifyRunCannotSignalCaller`, `TestQualifySignalledRunReportsNoResult`, `TestQualifyInterruptKillsRunGroup`; build log `2026-11-11-linecov-qualify-pgroup.md` |
 | GLS-V0-058, GLS-V0-059 | `tools/linecov/qualify.go` (`failingTests`, `-max-rss`), `internal/linecov/pgroup.go` (`RunIsolatedRSS`), `internal/linecov/pgroup_rss_linux.go`, `pgroup_rss_other.go` | `TestRunIsolatedRSSKillsGroupOverLimit`, `TestRunIsolatedRSSUnderLimitKeepsResult`, `TestRSSWatchdogEnforcedOnlyOnLinux`, `TestRSSWatchdogFailsClosedWithoutProcfs`, `TestQualifyRunOverRSSLimitIsInvalid`, `TestMaxRSSFlag`; build log `2026-11-15-linecov-qualify-rss-watchdog.md` |
 | GLS-V0-040..047 | `.github/workflows/ci.yml`, `linecov-index.yml`, `linecov-miss.yml`, `tools/linecov` | `TestCISelectionRewritesWholePackages`, `TestCINarrowsWholePackages`, `TestMissFindsExcludedFailures`, `TestLinecovPackageMissConfirmation`, `TestLinecovMissConfirmationReproducesRecordedRunner`, `TestLinecovKillSurvivesArtifactExpiry`, `TestLinecovKillMarkerWriter`, `TestAFPV0170RecordNeedsEveryShardFullUnderAnyVerdict`; workflow YAML and shell syntax checks |
 | GLS-V0-050 | build log | `2026-11-03-gls-line-selection.md`, `2026-11-06-lineidx-enable.md` |
