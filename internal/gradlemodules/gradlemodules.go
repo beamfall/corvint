@@ -396,7 +396,12 @@ var (
 	appliedScript = regexp.MustCompile(`\bapply\s*(?:\{[^}]*?|\(\s*(?:mapOf\s*\(\s*)?\[?\s*["']?)?from\b`)
 	// projectRename finds a settings rename such as project(":a").name = "b",
 	// which changes the task path but not the directory.
-	projectRename  = regexp.MustCompile(`\.\s*name\s*=[^=]|\bsetName\s*\(`)
+	projectRename = regexp.MustCompile(`\.\s*name\s*=[^=]|\bsetName\s*\(`)
+	// otherProject finds a handle on another project than by project(":x")
+	// or rootProject.member.
+	otherProject   = regexp.MustCompile(`(?m)(?:^|[^.\w])parent\s*(?:!!|\??\.)|\b(?:project|this)\s*\??\.\s*(?:parent|getParent)\b|\bgradle\s*\??\.\s*(?:rootProject|parent|includedBuilds?)\b|\b(?:getRootProject|evaluationDependsOn|evaluationDependsOnChildren|getByPath|findByPath|isolated)\b`)
+	rootWord       = regexp.MustCompile(`\brootProject\b`)
+	accessorRoot   = regexp.MustCompile(`\bprojects\b`)
 	dynamicProject = regexp.MustCompile(`\b(?:subprojects|allprojects)\s*\{`)
 	// crossProject configures or reads another project from a module's
 	// build file: project(":app") { dependencies { ... } }, project(":app").x
@@ -872,8 +877,21 @@ func readProject(fsys fs.FS, vouched map[string][]string, vouchedSettings []stri
 			}
 			p.addDependent(target, module)
 		}
+		// A path read on another project (parent!!.file("x"), with(rootProject)
+		// { file("x") }) would be placed under this module (GMS-V0-004).
+		if handle := otherProject.FindString(code); handle != "" || len(rootWord.FindAllString(code, -1)) != len(rootMember.FindAllString(code, -1)) {
+			if handle == "" {
+				handle = "rootProject"
+			}
+			return project{}, fmt.Errorf("%s uses %q to reach another project, which is not modelled", name, strings.TrimSpace(handle))
+		}
 		if quotedAccessor.MatchString(code) {
 			return project{}, fmt.Errorf("%s uses a quoted project accessor, which is not modelled", name)
+		}
+		// projects?.core, or refs.core after val refs = projects, names a
+		// module no accessor match records (GMS-V0-004).
+		if len(accessorRoot.FindAllString(code, -1)) != len(accessor.FindAllString(code, -1)) {
+			return project{}, fmt.Errorf("%s uses projects other than as projects.name, which is not modelled", name)
 		}
 		for _, match := range accessor.FindAllStringSubmatch(code, -1) {
 			target, ok := accessors[strings.TrimPrefix(match[1], ".")]
@@ -2079,7 +2097,7 @@ func qualifiedTask(value string) bool {
 // argument or receiver, so a path that reaches a read by any route the
 // source-side tracing misses still fails closed (GMS-V0-004).
 var (
-	sinkCall = regexp.MustCompile(`\b(file|files|fileTree|zipTree|tarTree|fromFile|uri|getPath|srcFile|srcDir|srcDirs|setSrcDirs|from|into|dir|dirs|resolve|resolveSibling|File|Paths\.get|Path\.of|Path|Files\.\w+|FileInputStream|FileReader|FileTree|RandomAccessFile|ZipFile|JarFile)\s*(?:<[\w\s.,<>?*]*>\s*)?\(`)
+	sinkCall = regexp.MustCompile(`\b(file|files|fileTree|zipTree|tarTree|fromFile|uri|getPath|srcFile|srcDir|srcDirs|setSrcDirs|from|into|dir|dirs|resolve|resolveSibling|File|Paths\.get|Path\.of|Path|Files\.\w+|FileInputStream|FileReader|FileTree|RandomAccessFile|ZipFile|JarFile|Scanner|URL|URI|URI\.create|fileContents|fileProvider)\s*(?:<[\w\s.,<>?*]*>\s*)?\(`)
 	// hiddenSink finds code that can give a read or a project lookup another
 	// name: an import alias, a member import of the NIO path factories, a type
 	// alias, a callable reference and a name in backticks that needs none.
@@ -2121,6 +2139,74 @@ var (
 	}
 )
 
+// nestedProject finds a project lookup after a string inside a template,
+// "${pick("x", projects.core)}", where codeOnly cannot tell it from text.
+var nestedProject = regexp.MustCompile(`(?s)["'].*\bprojects?\b`)
+
+// templateCode returns the expression of each outermost ${...} in text's
+// strings. A string inside an expression does not end the one around it, and
+// an expression that does not close is returned to the end of text.
+func templateCode(text string) []string {
+	var out []string
+	for i := 0; i < len(text); {
+		if text[i] != '"' && text[i] != '\'' {
+			i++
+			continue
+		}
+		var found []string
+		i, found = skipString(text, i)
+		out = append(out, found...)
+	}
+	return out
+}
+
+// skipString returns the index after the string that starts at i, and the
+// expressions of its templates.
+func skipString(text string, i int) (int, []string) {
+	quote := text[i : i+1]
+	if strings.HasPrefix(text[i:], `"""`) {
+		quote = `"""`
+	}
+	var found []string
+	for i += len(quote); i < len(text); {
+		switch {
+		case strings.HasPrefix(text[i:], quote):
+			return i + len(quote), found
+		case text[i] == '\\' && len(quote) == 1:
+			i += 2
+		case strings.HasPrefix(text[i:], "${") && quote != "'":
+			start := i + 2
+			end := templateEnd(text, start)
+			found = append(found, text[start:end])
+			i = end + 1
+		default:
+			i++
+		}
+	}
+	return len(text), found
+}
+
+// templateEnd returns the index of the brace that closes the template whose
+// expression starts at i, or len(text).
+func templateEnd(text string, i int) int {
+	for depth := 0; i < len(text); {
+		switch text[i] {
+		case '"', '\'':
+			i, _ = skipString(text, i)
+			continue
+		case '{':
+			depth++
+		case '}':
+			if depth == 0 {
+				return i
+			}
+			depth--
+		}
+		i++
+	}
+	return len(text)
+}
+
 // declaresFunction reports whether build itself declares a function name.
 func declaresFunction(build, name string) bool {
 	return regexp.MustCompile(`\bfun\s+` + regexp.QuoteMeta(name) + `\s*\(`).MatchString(build)
@@ -2142,6 +2228,22 @@ func unresolvedRead(build string, vouched []string) string {
 		at       int
 		argument string
 		call     string
+	}
+	// "${FileInputStream(p).read()}" is code inside a string, which the sinks
+	// below skip as text.
+	for _, expression := range templateCode(build) {
+		if slices.Contains(vouched, expression) {
+			continue
+		}
+		code := codeOnly(expression)
+		if sinkCall.MatchString(code) || readerSink.MatchString(code) || nestedProject.MatchString(expression) {
+			return expression
+		}
+		for _, hidden := range hiddenSink.FindAllString(code, -1) {
+			if !harmlessReference.MatchString(hidden) {
+				return expression
+			}
+		}
 	}
 	// listOf(p).map(::file) reads each p, and FixtureInput(p) under an import
 	// alias, without a call the sinks below find.

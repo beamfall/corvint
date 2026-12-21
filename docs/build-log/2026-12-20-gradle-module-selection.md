@@ -71,3 +71,8 @@ is refused. `beamfall-android` needs one more vouch for that, `::file`.
 The next run, on `b75abd6f6`, scored 3/5 on two Kotlin renames: an import alias of a stream
 constructor and a `::project` reference. The list of refused references is now a list of accepted
 ones; any other callable reference, import alias or type alias selects Full.
+
+The run on `d4bbad06b` scored 3/5 on `projects?.core` and on a stream read inside a string template.
+Both are closed as classes: `projects` is accepted only as `projects.name`, and template code that
+reads a path or looks up a project selects Full. A probe of similar forms found, and closed, reads on
+another project (`parent!!.file("x")`, `with(rootProject)`), `getByPath`, `Scanner` and `fileContents`.

@@ -1530,3 +1530,58 @@ func TestGMSV0004RenamedReadFailsClosed(t *testing.T) {
 		}
 	}
 }
+
+// GMS-V0-004: a dependency reached through projects other than as
+// projects.name, a handle on another project, and a read or project lookup
+// inside a string template each select Full; message templates do not (V1-5813).
+func TestGMSV0004TemplateAndProjectHandlesFailClosed(t *testing.T) {
+	core := []string{"core/src/main/kotlin/Core.kt"}
+	run := func(text string, vouch ...string) Selection {
+		files := fixture()
+		files["app/build.gradle.kts"] = &fstest.MapFile{Data: []byte(text + "\n")}
+		c := config()
+		c.ComputedReads = map[string][]string{":app": vouch}
+		return Select(files, c, core, nil)
+	}
+	for _, text := range []string{
+		"dependencies { implementation(projects?.core) }",
+		"val refs = projects\ndependencies { implementation(refs.core) }",
+		"dependencies { with(projects) { implementation(core) } }",
+		`val s = "${FileInputStream(fixtureHome).read()}"`,
+		`val s = """${FileInputStream(fixtureHome).read()}"""`,
+		`val s = "x ${if (y) "a" else fixtureHome.readText()} z"`,
+		`val s = "${label("${file(fixtureHome)}")}"`,
+		`val s = "${listOf(p).map(::file)}"`,
+		`val s = "${pick("x", projects.core)}"`,
+		`val s = "${pick("x", project(":core"))}"`,
+		`val s = "${file(fixtureHome)`,
+		`val s = parent!!.file("core/src/main")`,
+		`val s = project.parent?.file("core/src/main")`,
+		`val s = gradle.rootProject.file("core/src/main")`,
+		`val s = with(rootProject) { file("core/src/main") }`,
+		`val s = rootProject?.file("core/src/main")`,
+		`val s = tasks.getByPath(":core:jar").outputs`,
+		`evaluationDependsOn(":core")`,
+		`val s = java.util.Scanner(fixtureHome)`,
+		`val s = URL(fixtureHome).openStream()`,
+		`val s = providers.fileContents(fixtureProp).asText`,
+	} {
+		if got := run(text); !got.Full {
+			t.Errorf("%s narrowed: %+v", text, got)
+		}
+	}
+	for _, text := range []string{
+		`val s = "${doc.name} says 'no: ${if (shipped) "yes" else "no"}' ${it.joinToString()}"`,
+		`val s = "${Foo::class.java} uses file(p)"`,
+		`val s = '"'` + "\n" + `val r = "v"`,
+		`publishing { pom { parent = "x" } }`,
+	} {
+		if got := run(text); got.Full {
+			t.Errorf("%s selected Full: %+v", text, got)
+		}
+	}
+	// Moved out of the string, the read is vouched for by its argument.
+	if got := run("val b = FileInputStream(fixtureHome).read()\nval s = \"${b}\"", "fixtureHome"); got.Full {
+		t.Errorf("a vouched read outside the template was not accepted: %+v", got)
+	}
+}
