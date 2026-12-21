@@ -7,10 +7,11 @@ import (
 )
 
 // SourceBoundFrontiers names the reason whose hidden edge binds only a Swift
-// source file (AFP-V0-511): a conditional compilation block hides imports and
-// declarations the plugin resolves only between the `.swift` paths its targets
-// list. A source file mapped to no target binds a manifest or project file the
-// plugin does not own, so it stays path-open.
+// source file (AFP-V0-511). Since SATS-V0-764 a source `#if` raises nothing
+// (its imports are edges); the reason is raised only for a manifest `#if` or a
+// condition outside every target, and an unowned path still keeps the plan
+// UNKNOWN (AZU-V0-212). A source file mapped to no target binds a manifest or
+// project file the plugin does not own, so it stays path-open.
 func (Language) SourceBoundFrontiers() []string {
 	return []string{FrontierConditionalCompilation}
 }
@@ -66,3 +67,8 @@ func xcodeSuiteInputBundle(relative string) (string, bool) {
 	}
 	return "", false
 }
+
+// SiteScopedFrontiers declares that the plugin's unit frontier entries are
+// plugin entries scoped to their site target (SATS-V0-764): they also bear
+// on a dirty resolution input or unowned path as the plugin-wide entry would.
+func (Language) SiteScopedFrontiers() bool { return true }

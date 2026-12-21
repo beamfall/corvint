@@ -12,6 +12,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"reflect"
+	"regexp"
 	"slices"
 	"sort"
 	"strings"
@@ -200,6 +201,7 @@ func Invocations(m Manifest, declared Declared, shard int, root, confine string)
 		planned = append(planned, Planned{Adapter: AdapterGo, Argv: argv, Env: goEnv, Units: whole})
 	}
 	shared := map[string]int{}
+	swiftTargets := map[int][]string{}
 	for _, unit := range m.Units {
 		if unit.Shard != shard {
 			continue
@@ -216,6 +218,31 @@ func Invocations(m Manifest, declared Declared, shard int, root, confine string)
 				unit.Reason = contract.ReasonArgvLimit
 			}
 			planned = append(planned, Planned{Adapter: AdapterGo, Argv: argv, Env: goEnv, Units: []Unit{unit}})
+		case unit.Adapter == AdapterDeclared && strings.HasPrefix(unit.Unit, SwiftTargetUnitPrefix):
+			// STR-V0-8708: one `swift test` per package directory, filtered
+			// to its selected targets; with no swiftTargets declared the argv
+			// is empty, which Execute refuses.
+			rest := strings.TrimPrefix(unit.Unit, SwiftTargetUnitPrefix)
+			index := strings.LastIndex(rest, "/")
+			directory, target := rest[:max(index, 0)], rest[index+1:]
+			key := SwiftTargetUnitPrefix + directory
+			if at, seen := shared[key]; seen && len(planned[at].Argv) != 0 {
+				swiftTargets[at] = append(swiftTargets[at], target)
+				planned[at].Argv[len(planned[at].Argv)-1] = swiftFilter(swiftTargets[at])
+				planned[at].Units = append(planned[at].Units, unit)
+				continue
+			}
+			argv := []string{}
+			if declared.SwiftTargets != nil {
+				argv = append(argv, declared.SwiftTargets.Argv...)
+				if directory != "." {
+					argv = append(argv, "--package-path", directory)
+				}
+				argv = append(argv, "--filter", swiftFilter([]string{target}))
+				shared[key] = len(planned)
+				swiftTargets[len(planned)] = []string{target}
+			}
+			planned = append(planned, Planned{Adapter: AdapterDeclared, Argv: argv, Env: []string{}, Units: []Unit{unit}})
 		case unit.Adapter == AdapterDeclared && name == "go":
 			argv := append(append([]string{"go", "test"}, goFlags...), "./...")
 			planned = append(planned, Planned{Adapter: AdapterDeclared, Argv: argv, Env: goEnv, Units: []Unit{unit}})
@@ -534,7 +561,7 @@ func stampDurations(invocations []Invocation, invalid []string) []string {
 func runnerKey(invocation Planned) string {
 	if invocation.Dir != "" && (invocation.Adapter == AdapterDeclared || invocation.Adapter == AdapterContract) && len(invocation.Argv) != 0 {
 		// A runner instance's command is looked up from its own root.
-		return invocation.Adapter + " ./" + invocation.Dir + " " + invocation.Argv[0]
+		return invocation.Adapter + " ./" + invocation.Dir + " " + commandName(invocation.Argv)
 	}
 	if invocation.Dir != "" {
 		return invocation.Adapter + " ./" + invocation.Dir
@@ -545,7 +572,18 @@ func runnerKey(invocation Planned) string {
 	if invocation.Adapter == AdapterGo || len(invocation.Argv) == 0 {
 		return invocation.Adapter
 	}
-	return invocation.Adapter + " " + invocation.Argv[0]
+	return invocation.Adapter + " " + commandName(invocation.Argv)
+}
+
+// commandName names the executable an argv starts: its first word, or for an
+// `env NAME=VALUE… command` prefix (STR-V0-8708) the prefix through the
+// command, since the assignments (PATH) choose which command env starts and
+// two prefixed commands must not share one discovery.
+func commandName(argv []string) string {
+	if _, assignments, ok := envPrefixed(argv); ok {
+		return strings.Join(argv[:2+len(assignments)], " ")
+	}
+	return argv[0]
 }
 
 func withoutRunner(planned []Planned, key string) []Planned {
@@ -585,8 +623,19 @@ func (r *Runner) discover(ctx context.Context, invocation Planned, deadline time
 	// The probes run with the launch's cache (STR-V0-174), so a declared
 	// cache the caller replaced cannot fail discovery first.
 	name, versionArgs, env := invocation.Argv[0], []string{"--version"}, GoCacheOverride(invocation.Env, r.Environ)
-	if name == "go" {
+	probed := name
+	inner, assignments, prefixed := envPrefixed(invocation.Argv)
+	if prefixed {
+		probed = inner
+	}
+	if probed == "go" {
 		versionArgs = []string{"env", "GOVERSION"}
+	}
+	if prefixed {
+		// An `env NAME=VALUE… swift test` prefix (STR-V0-8708) is probed
+		// through env, which starts the command under its assignments as the
+		// launch does, PATH included: BSD env has no --version of its own.
+		versionArgs = append(append(append([]string{}, assignments...), inner), versionArgs...)
 	}
 	lookup := name
 	if strings.Contains(name, "/") && !filepath.IsAbs(name) {
@@ -628,6 +677,25 @@ func (r *Runner) discover(ctx context.Context, invocation Planned, deadline time
 		return "", "", nil, err
 	}
 	return runner, version, hidden, nil
+}
+
+// envPrefixed reports whether argv starts with a bare `env` followed only by
+// NAME=VALUE assignments and then a command, and returns that command and
+// the assignments. An env option (-i, -u) or a missing command is not a
+// plain prefix, so it reports false and env itself is probed.
+func envPrefixed(argv []string) (string, []string, bool) {
+	if len(argv) < 2 || argv[0] != "env" {
+		return "", nil, false
+	}
+	for index, word := range argv[1:] {
+		if strings.HasPrefix(word, "-") {
+			return "", nil, false
+		}
+		if name, _, assignment := strings.Cut(word, "="); !assignment || name == "" {
+			return word, argv[1 : 1+index], true
+		}
+	}
+	return "", nil, false
 }
 
 // declaredGoSuite reports the declaration's typed `go test ./...` full suite,
@@ -1069,4 +1137,16 @@ func (w *limitedBuffer) Write(p []byte) (int, error) {
 	}
 	w.remaining -= len(p)
 	return w.buffer.Write(p)
+}
+
+// swiftFilter is the anchored `swift test --filter` pattern of SwiftPM test
+// targets (STR-V0-8708): SwiftPM names XCTest cases `Target.Case/test` and
+// Swift Testing tests `Target.Suite/test()`, so `^(A|B)\.` runs every test
+// of A and B in both frameworks and no other target's.
+func swiftFilter(targets []string) string {
+	quoted := make([]string, len(targets))
+	for i, target := range targets {
+		quoted[i] = regexp.QuoteMeta(target)
+	}
+	return "^(" + strings.Join(quoted, "|") + ")\\."
 }

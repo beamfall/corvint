@@ -91,6 +91,10 @@ type Graph struct {
 	sourceBound   map[string]map[string]bool
 	fixtureClosed map[string]map[string]bool
 	ancestorBound map[string]map[string]bool
+	// siteScoped names the plugins whose unit frontier entries also bear
+	// like plugin entries on an unowned path or resolution input
+	// (SiteScopedFrontiers, SATS-V0-764).
+	siteScoped map[string]bool
 	// sites counts the repository's frontier sites by plugin and reason
 	// (AFP-V0-381, AFP-V0-2406).
 	sites map[string]map[string]int
@@ -592,6 +596,12 @@ func (graph *Graph) declareFrontierReach(name string, language Language) error {
 	}
 	graph.sourceBound[name] = sourceBound
 	graph.fixtureClosed[name] = fixtureClosed
+	if scoped, ok := language.(SiteScopedFrontiers); ok && scoped.SiteScopedFrontiers() {
+		if graph.siteScoped == nil {
+			graph.siteScoped = make(map[string]bool)
+		}
+		graph.siteScoped[name] = true
+	}
 	return nil
 }
 

@@ -97,16 +97,26 @@ type ProviderCommand struct {
 // unreadable CommandsPath, which `corvint test` refuses with exit 2; neither
 // is digested.
 type Declared struct {
-	GoEnv      []string          `json:"goEnv"`
-	GoFlags    []string          `json:"goFlags"`
-	GoDefault  bool              `json:"goDefault,omitempty"`
-	Instances  []RunnerCommand   `json:"instances,omitempty"`
-	Languages  []LanguageCommand `json:"languages"`
-	Providers  []ProviderCommand `json:"providers,omitempty"`
-	Runners    []RunnerCommand   `json:"runners,omitempty"`
-	Unreadable string            `json:"unreadable"`
-	Source     string            `json:"-"`
-	Invalid    bool              `json:"-"`
+	GoEnv     []string          `json:"goEnv"`
+	GoFlags   []string          `json:"goFlags"`
+	GoDefault bool              `json:"goDefault,omitempty"`
+	Instances []RunnerCommand   `json:"instances,omitempty"`
+	Languages []LanguageCommand `json:"languages"`
+	Providers []ProviderCommand `json:"providers,omitempty"`
+	Runners   []RunnerCommand   `json:"runners,omitempty"`
+	// SwiftTargets is the optional SwiftPM target selector (STR-V0-8708):
+	// absent, a selected Swift unit runs the declared full swift command.
+	SwiftTargets *SwiftTargets `json:"swiftTargets,omitempty"`
+	Unreadable   string        `json:"unreadable"`
+	Source       string        `json:"-"`
+	Invalid      bool          `json:"-"`
+}
+
+// SwiftTargets declares the command that runs chosen SwiftPM test targets
+// (STR-V0-8708): Argv is the project's `swift test` prefix, to which
+// Invocations appends `--package-path <dir>` and an anchored `--filter`.
+type SwiftTargets struct {
+	Argv []string `json:"argv"`
 }
 
 // RunnerCommand is one declared full command (RNC-V1-013): Key is a runner
@@ -209,6 +219,8 @@ type declarationFile struct {
 	Providers map[string][]string       `json:"providers"`
 	Runners   map[string][]string       `json:"runners"`
 	Instances map[string][]string       `json:"instances"`
+	// SwiftTargets is STR-V0-8708's `swiftTargets` member.
+	SwiftTargets *SwiftTargets `json:"swiftTargets"`
 }
 
 type declarationGo struct {
@@ -352,6 +364,12 @@ func parseDeclaration(raw []byte, requireGo bool) (Declared, error) {
 		declared.Languages = append(declared.Languages, entry)
 	}
 	sort.Slice(declared.Languages, func(i, j int) bool { return declared.Languages[i].Language < declared.Languages[j].Language })
+	if parsed.SwiftTargets != nil {
+		if err := swiftTargetsDeclaration(*parsed.SwiftTargets, declared); err != nil {
+			return Declared{}, err
+		}
+		declared.SwiftTargets = &SwiftTargets{Argv: append([]string{}, parsed.SwiftTargets.Argv...)}
+	}
 	for runner, argv := range parsed.Providers {
 		if err := providerCommand(runner, argv); err != nil {
 			return Declared{}, err
@@ -378,6 +396,23 @@ func parseDeclaration(raw []byte, requireGo bool) (Declared, error) {
 	}
 	sort.Slice(declared.Instances, func(i, j int) bool { return declared.Instances[i].Key < declared.Instances[j].Key })
 	return declared, nil
+}
+
+// swiftTargetsDeclaration admits the swiftTargets member (STR-V0-8708): a
+// non-empty argv of plain words, which a narrowed plan extends with each
+// package's anchored target filter. The swift language must also declare a
+// full command, which every case the selector cannot prove runs instead.
+func swiftTargetsDeclaration(targets SwiftTargets, declared Declared) error {
+	if len(targets.Argv) == 0 {
+		return fmt.Errorf("swiftTargets.argv is empty")
+	}
+	if err := words("swiftTargets.argv", targets.Argv); err != nil {
+		return err
+	}
+	if entry, ok := declared.Command("swift"); !ok || len(entry.Argv) == 0 {
+		return fmt.Errorf("swiftTargets needs languages.swift to declare a full command")
+	}
+	return nil
 }
 
 // runnerCommand admits one runners or instances entry (RNC-V1-013): a

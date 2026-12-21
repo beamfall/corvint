@@ -27,33 +27,50 @@ const (
 	FrontierXcodeProjectUnresolved = "swift:xcode-project-unresolved"
 	FrontierXcodeSchemeUnresolved  = "swift:xcode-test-scheme-unresolved"
 	FrontierXcodeUIHostUnresolved  = "swift:xcuitest-app-host-unresolved"
+	// FrontierConditionalCompilation is raised only for a manifest #if or a
+	// condition outside every target declaration (SATS-V0-764): imports
+	// under a source #if and conditional target dependencies are kept as
+	// unconditional edges (SATS-V0-008).
 	FrontierConditionalCompilation = "swift:conditional-compilation"
 	FrontierDynamicTestDiscovery   = "swift:dynamic-test-discovery"
 	FrontierFrameworkUnresolved    = "swift:test-framework-unresolved"
 	FrontierUnmappedSource         = "swift:unmapped-source"
 	FrontierOverlappingMembership  = "swift:overlapping-target-membership"
-	FrontierAmbiguousImport        = "swift:module-import-ambiguous"
-	FrontierAppiumExternal         = "swift:appium-external-test-body"
-	FrontierMaestroExternal        = "swift:maestro-yaml-flow"
+	// FrontierNonTestTargetTests is the site entry of a non-test target whose
+	// files declare XCTest or Swift Testing tests (SATS-V0-764): they run
+	// inside every dependent test bundle under that target's module name,
+	// which a filter on the test targets' own names does not match.
+	FrontierNonTestTargetTests = "swift:tests-in-non-test-target"
+	// FrontierAmbiguousImport is retired (SATS-V0-764): an ambiguous module
+	// gets an edge to every candidate target, so it is no longer raised.
+	FrontierAmbiguousImport = "swift:module-import-ambiguous"
+	FrontierAppiumExternal  = "swift:appium-external-test-body"
+	FrontierMaestroExternal = "swift:maestro-yaml-flow"
 	// FrontierCrossRepositoryPackage prefixes the frontier of a SwiftPM
 	// dependency on another repository's working copy or revision, suffixed
 	// with its local path or url@revision (V1-2055).
 	FrontierCrossRepositoryPackage = "swift:cross-repository-package"
-	// FrontierExclusionContract reports that the frozen Unit/Exclusion seam
-	// cannot carry LPCV-V0-014's provider and evidence identities.
+	// FrontierExclusionContract is the retired permanent exclusion frontier
+	// (SATS-V0-762); it is no longer raised and stays named for old plans.
 	FrontierExclusionContract = "swift:exclusion-evidence-unrepresentable"
 )
 
 var (
-	stringPattern      = regexp.MustCompile(`"((?:\\.|[^"\\])*)"`)
-	importPattern      = regexp.MustCompile(`(?m)^\s*(?:@[A-Za-z_][A-Za-z0-9_]*(?:\([^\n]*\))?\s+)*(?:(?:private|fileprivate|internal|package|public|open)\s+)?import\s+(?:(?:typealias|struct|class|enum|protocol|let|var|func)\s+)?([A-Za-z_][A-Za-z0-9_]*)`)
-	testingPattern     = regexp.MustCompile(`(?m)@(?:Testing\.)?Test\b`)
-	xctestPattern      = regexp.MustCompile(`(?m)(?:\bXCTestCase\b|\bXCT[A-Za-z0-9_]*\s*\()`)
-	xctestDeclPattern  = regexp.MustCompile(`(?m)(?:\b(?:class|final\s+class)\s+[A-Za-z_][A-Za-z0-9_]*[^\n{]*:\s*[^\n{]*\bXCTestCase\b|\bfunc\s+test[A-Za-z0-9_]*)`)
-	dynamicTestPattern = regexp.MustCompile(`(?m)\b(?:defaultTestSuite|testInvocations|allTests|XCTMain|XCTestSuite\s*\(|addTest\s*\()`)
-	objectStartPattern = regexp.MustCompile(`(?m)^\s*([A-Fa-f0-9]{8,32})\s*(?:/\*.*?\*/\s*)?=\s*\{`)
-	identifierPattern  = regexp.MustCompile(`[A-Fa-f0-9]{24}`)
-	attributePattern   = regexp.MustCompile(`([A-Za-z][A-Za-z0-9]*)\s*=\s*"([^"]*)"`)
+	stringPattern     = regexp.MustCompile(`"((?:\\.|[^"\\])*)"`)
+	importPattern     = regexp.MustCompile(`(?m)^\s*(?:@[A-Za-z_][A-Za-z0-9_]*(?:\([^\n]*\))?\s+)*(?:(?:private|fileprivate|internal|package|public|open)\s+)?import\s+(?:(?:typealias|struct|class|enum|protocol|let|var|func)\s+)?([A-Za-z_][A-Za-z0-9_]*)`)
+	testingPattern    = regexp.MustCompile(`(?m)@(?:Testing\.)?Test\b`)
+	xctestPattern     = regexp.MustCompile(`(?m)(?:\bXCTestCase\b|\bXCT[A-Za-z0-9_]*\s*\()`)
+	xctestDeclPattern = regexp.MustCompile(`(?m)(?:\b(?:class|final\s+class)\s+[A-Za-z_][A-Za-z0-9_]*[^\n{]*:\s*[^\n{]*\bXCTestCase\b|\bfunc\s+test[A-Za-z0-9_]*)`)
+	// xctestCasePattern matches an XCTestCase subclass declaration alone,
+	// without the `func test` form, which plain library code also uses.
+	xctestCasePattern = regexp.MustCompile(`(?m)\b(?:class|final\s+class)\s+[A-Za-z_][A-Za-z0-9_]*[^\n{]*:\s*[^\n{]*\bXCTestCase\b`)
+	// memberMutationPattern matches an assignment to, or an in-place change
+	// of, a member of a declared value, such as `extra.dependencies = [...]`.
+	memberMutationPattern = regexp.MustCompile(`\b[A-Za-z_][A-Za-z0-9_]*(?:\s*\.\s*[A-Za-z_][A-Za-z0-9_]*)+\s*(?:\+=|-=|=(?:[^=]|$)|\.\s*(?:append|insert|remove)[A-Za-z]*\s*\()`)
+	dynamicTestPattern    = regexp.MustCompile(`(?m)\b(?:defaultTestSuite|testInvocations|allTests|XCTMain|XCTestSuite\s*\(|addTest\s*\()`)
+	objectStartPattern    = regexp.MustCompile(`(?m)^\s*([A-Fa-f0-9]{8,32})\s*(?:/\*.*?\*/\s*)?=\s*\{`)
+	identifierPattern     = regexp.MustCompile(`[A-Fa-f0-9]{24}`)
+	attributePattern      = regexp.MustCompile(`([A-Za-z][A-Za-z0-9]*)\s*=\s*"([^"]*)"`)
 )
 
 // Language observes Swift targets under one repository root.
@@ -103,13 +120,11 @@ func (Language) UnitsSource(root *affected.Source) (affected.Result, error) {
 		candidates = append(candidates, observed...)
 	}
 	detectExternalHarnesses(root, metadata, frontier)
+	linkExecutables(candidates)
+	// SATS-V0-762: unselected test targets are module-level exclusions of
+	// the parsed target graph, so no permanent exclusion frontier is raised;
+	// every unparsed structure above still adds its own frontier.
 	units, claimed := materialize(candidates, frontier)
-	for _, unit := range units {
-		if len(unit.Tests) != 0 {
-			frontier[FrontierExclusionContract] = true
-			break
-		}
-	}
 	manifestSet := make(map[string]bool, len(manifestPaths))
 	for _, manifest := range manifestPaths {
 		manifestSet[manifest] = true
@@ -127,11 +142,178 @@ type candidate struct {
 	module     string
 	rawImports map[string]bool
 	priority   int
+	// frontier holds the entries whose site is this target (SATS-V0-764):
+	// they bear only when a plan reaches the unit.
+	frontier map[string]bool
+	// executable marks a SwiftPM executable target; launches holds the
+	// comment-free text of a target whose code starts a process, empty
+	// otherwise: see linkExecutables.
+	executable bool
+	// launchNames are the executable product names that run this target,
+	// besides its own name.
+	launchNames []string
+	// launches is the target's comment-free text, string literals kept, and
+	// spawns whether that text starts a process in code.
+	launches string
+	spawns   bool
+}
+
+// processLaunchPattern matches code that starts a process or locates a
+// built product to start: Foundation's Process/NSTask, posix_spawn, and
+// XCTest's productsDirectory.
+var processLaunchPattern = regexp.MustCompile(`\b(?:Process\s*[(.]|NSTask\b|executableURL\b|launchPath\b|posix_spawnp?\b|productsDirectory\b)`)
+
+// launchedText returns the comment-free text, string literals kept, of
+// files, and whether any of them starts a process in code.
+func launchedText(root *affected.Source, files []string) (string, bool) {
+	var text strings.Builder
+	launches := false
+	for _, relative := range files {
+		body, err := root.Read(relative)
+		if err != nil {
+			continue
+		}
+		launches = launches || processLaunchPattern.MatchString(swiftCodeMask(string(body)))
+		text.WriteString(swiftWithoutComments(string(body)))
+		text.WriteByte('\n')
+	}
+	return text.String(), launches
+}
+
+// hasMainFile reports whether files hold a top-level main.swift: SwiftPM
+// infers an executable product, named after the target, for a regular
+// `.target` with one (SATS-V0-764).
+func hasMainFile(files []string) bool {
+	for _, file := range files {
+		if path.Base(file) == "main.swift" {
+			return true
+		}
+	}
+	return false
+}
+
+// linkExecutables gives a target that starts a process, or imports a target
+// that does (a helper that takes the tool name as an argument), an edge to
+// each SwiftPM executable target whose name its code or string literals
+// mention (SATS-V0-764): a test may run a built tool by name through a
+// process, an edge no import records, so a change that reaches the tool
+// reaches the tests that could launch it. A name computed at run time is a
+// known unknown.
+func linkExecutables(candidates []candidate) {
+	var executables []candidate
+	byModule := map[string][]candidate{}
+	for _, candidate := range candidates {
+		if candidate.executable {
+			executables = append(executables, candidate)
+		}
+		byModule[candidate.module] = append(byModule[candidate.module], candidate)
+	}
+	// launcher is computed over the import edges before any executable edge
+	// is added below, so a launch edge never makes its target a launcher.
+	memo := map[string]bool{}
+	var launcher func(module string, visiting map[string]bool) bool
+	launcher = func(module string, visiting map[string]bool) bool {
+		if known, ok := memo[module]; ok {
+			return known
+		}
+		if visiting[module] {
+			return false
+		}
+		visiting[module] = true
+		result := false
+		for _, candidate := range byModule[module] {
+			if candidate.spawns {
+				result = true
+				break
+			}
+			for imported := range candidate.rawImports {
+				if launcher(imported, visiting) {
+					result = true
+					break
+				}
+			}
+			if result {
+				break
+			}
+		}
+		delete(visiting, module)
+		memo[module] = result
+		return result
+	}
+	launchers := make([]bool, len(candidates))
+	for index, candidate := range candidates {
+		launchers[index] = launcher(candidate.module, map[string]bool{})
+	}
+	for index, candidate := range candidates {
+		if !launchers[index] || candidate.launches == "" {
+			continue
+		}
+		for _, executable := range executables {
+			if executable.module == candidate.module {
+				continue
+			}
+			for _, name := range append([]string{executable.module}, executable.launchNames...) {
+				if mentionsName(candidate.launches, name) {
+					candidate.rawImports[executable.module] = true
+					break
+				}
+			}
+		}
+	}
+}
+
+var (
+	executableProductPattern = regexp.MustCompile(`\.executable\s*\(\s*name:\s*"([^"\\]+)"\s*,\s*targets:\s*\[([^\]]*)\]\s*\)`)
+	quotedNamePattern        = regexp.MustCompile(`"([^"\\]+)"`)
+	executableCallPattern    = regexp.MustCompile(`\.executable\s*\(`)
+)
+
+// executableProducts maps each target to the `.executable(name:targets:)`
+// product names that run it, and reports false when an executable product
+// clause is not a literal name and a literal target list.
+func executableProducts(manifest string) (map[string][]string, bool) {
+	text := swiftWithoutComments(manifest)
+	names := map[string][]string{}
+	matches := executableProductPattern.FindAllStringSubmatch(text, -1)
+	if len(matches) != len(executableCallPattern.FindAllStringIndex(text, -1)) {
+		return names, false
+	}
+	for _, match := range matches {
+		if strings.Trim(quotedNamePattern.ReplaceAllString(match[2], ""), " \t\r\n,") != "" {
+			return names, false
+		}
+		for _, target := range quotedNamePattern.FindAllStringSubmatch(match[2], -1) {
+			names[target[1]] = append(names[target[1]], match[1])
+		}
+	}
+	return names, true
+}
+
+// mentionsName reports whether name occurs in text as a whole identifier.
+func mentionsName(text, name string) bool {
+	for offset := 0; ; {
+		index := strings.Index(text[offset:], name)
+		if index < 0 {
+			return false
+		}
+		start, end := offset+index, offset+index+len(name)
+		if (start == 0 || !identifierByte(text[start-1])) && (end == len(text) || !identifierByte(text[end])) {
+			return true
+		}
+		offset = start + 1
+	}
+}
+
+func identifierByte(char byte) bool {
+	return char == '_' || char >= '0' && char <= '9' || char >= 'a' && char <= 'z' || char >= 'A' && char <= 'Z'
 }
 
 type packageTarget struct {
-	kind         string
-	name         string
+	kind string
+	name string
+	// conditions counts the `.when(` and `condition:` sites in the target
+	// declaration (SATS-V0-764).
+	conditions   int
 	path         string
 	dependencies []string
 	sources      []string
@@ -145,17 +327,41 @@ func observePackage(root *affected.Source, manifest string, swiftFiles []string,
 		return nil, nil
 	}
 	manifestCode := swiftCodeMask(string(body))
-	if strings.Contains(manifestCode, "#if") || strings.Contains(manifestCode, ".when(") || strings.Contains(manifestCode, "condition:") {
-		frontier[FrontierConditionalCompilation] = true
-	}
 	if strings.Contains(manifestCode, ".plugin(") || strings.Contains(manifestCode, "plugins:") {
 		frontier[FrontierManifestUnresolved] = true
 	}
+	targets, complete := scanPackageTargets(string(body))
+	// SATS-V0-764: a declaration mutated after Package(...) (an appended
+	// target or dependency) is invisible to the scan, and a condition on it
+	// would otherwise be counted as an in-target condition below.
+	if !complete || manifestMutated(manifestCode) {
+		frontier[FrontierManifestUnresolved] = true
+	}
+	// SATS-V0-764: a manifest #if can change the target set, and a condition
+	// outside every target declaration can change a product or package, so
+	// both stay plugin entries. A condition inside a target declaration only
+	// narrows dependencies and settings the graph keeps unconditionally, so it
+	// hides no edge and raises nothing.
+	inTargets := 0
+	for _, target := range targets {
+		inTargets += target.conditions
+	}
+	if strings.Contains(manifestCode, "#if") || manifestConditions(manifestCode) > inTargets {
+		frontier[FrontierConditionalCompilation] = true
+	}
+	// SATS-V0-764: a local package outside the root may be a working copy
+	// that depends back on this repository, so it stays a plugin entry. A
+	// revision pin, like a version requirement, is fixed content that cannot
+	// depend back on this repository: it hides no reader of a change here, and
+	// a change to the pin is a change to the manifest.
 	for _, dependency := range crossRepositoryPackages(manifest, string(body)) {
 		frontier[FrontierCrossRepositoryPackage+":"+dependency] = true
 	}
-	targets, complete := scanPackageTargets(string(body))
-	if !complete {
+	// SATS-V0-764: a test launches an executable by its product name, which
+	// may differ from the target's; a product clause this cannot read leaves
+	// a launch edge unknown, so it stays a plugin entry.
+	productNames, productsRead := executableProducts(string(body))
+	if !productsRead {
 		frontier[FrontierManifestUnresolved] = true
 	}
 	packageDirectory := path.Dir(manifest)
@@ -165,34 +371,38 @@ func observePackage(root *affected.Source, manifest string, swiftFiles []string,
 		if len(targetFiles) == 0 {
 			continue
 		}
+		local := map[string]bool{}
 		id := "swift:spm:" + packageDirectory + "/" + target.name
 		unit := affected.Unit{ID: id}
 		if target.kind == "testTarget" {
 			unit.Tests, unit.Sources = splitTestFiles(root, targetFiles, false, frontier)
 		} else {
 			unit.Sources = targetFiles
+			if declaresTests(root, targetFiles) {
+				local[FrontierNonTestTargetTests] = true
+			}
 		}
 		rawImports := make(map[string]bool, len(target.dependencies)+8)
 		for _, dependency := range target.dependencies {
 			rawImports[dependency] = true
 		}
-		inspectSwiftFiles(root, targetFiles, rawImports, frontier)
-		candidates = append(candidates, candidate{unit: unit, module: target.name, rawImports: rawImports, priority: 0})
+		inspectSwiftFiles(root, targetFiles, rawImports, frontier, local)
+		launches, spawns := launchedText(root, targetFiles)
+		candidates = append(candidates, candidate{unit: unit, module: target.name, rawImports: rawImports, priority: 0, frontier: local,
+			executable:  target.kind == "executableTarget" || len(productNames[target.name]) != 0 || (target.kind == "target" && hasMainFile(targetFiles)),
+			launchNames: productNames[target.name], launches: launches, spawns: spawns})
 	}
 	return candidates, nil
 }
 
-// packagePathPattern and packageRevisionPattern match a literal local or
-// revision-pinned `.package(...)` dependency.
-var (
-	packagePathPattern     = regexp.MustCompile(`\.package\(\s*(?:name:\s*"[^"]*"\s*,\s*)?path:\s*"([^"\n]+)"`)
-	packageRevisionPattern = regexp.MustCompile(`\.package\(\s*(?:name:\s*"[^"]*"\s*,\s*)?url:\s*"([^"\n]+)"\s*,\s*revision:\s*"([^"\n]+)"`)
-)
+// packagePathPattern matches a literal local `.package(path:)` dependency.
+var packagePathPattern = regexp.MustCompile(`\.package\(\s*(?:name:\s*"[^"]*"\s*,\s*)?path:\s*"([^"\n]+)"`)
 
-// crossRepositoryPackages names the manifest's dependencies on another
-// repository whose changes this graph cannot see: a local path outside the
-// root, as written, and a revision pin, as url@revision (V1-2055). A version
-// or branch requirement on a remote package is an ordinary dependency.
+// crossRepositoryPackages names the manifest's local path dependencies outside
+// the root, as written (V1-2055): a working copy of another repository whose
+// changes this graph cannot see and that may depend back on this one. A
+// remote package, pinned to a revision or required by version, range or
+// branch, is an ordinary dependency (SATS-V0-764).
 func crossRepositoryPackages(manifest, text string) []string {
 	var dependencies []string
 	for _, match := range packagePathPattern.FindAllStringSubmatch(text, -1) {
@@ -200,10 +410,13 @@ func crossRepositoryPackages(manifest, text string) []string {
 			dependencies = append(dependencies, match[1])
 		}
 	}
-	for _, match := range packageRevisionPattern.FindAllStringSubmatch(text, -1) {
-		dependencies = append(dependencies, match[1]+"@"+match[2])
-	}
 	return dependencies
+}
+
+// manifestConditions counts the platform and trait condition sites in
+// masked manifest code.
+func manifestConditions(code string) int {
+	return strings.Count(code, ".when(") + strings.Count(code, "condition:")
 }
 
 func scanPackageTargets(text string) ([]packageTarget, bool) {
@@ -391,7 +604,7 @@ func balancedCall(text string, open int) (string, int, bool) {
 
 func parsePackageTarget(kind, body string) (packageTarget, bool) {
 	body = swiftWithoutComments(body)
-	target := packageTarget{kind: kind}
+	target := packageTarget{kind: kind, conditions: manifestConditions(swiftCodeMask(body))}
 	name, present, literal := stringScalarField(body, "name")
 	if !present || !literal || name == "" {
 		return packageTarget{}, false
@@ -762,7 +975,11 @@ func observeProject(root *affected.Source, project string, swiftFiles, metadata 
 		productType := strings.Trim(object.field("productType"), `"`)
 		isUI := strings.HasSuffix(productType, ".bundle.ui-testing")
 		isTest := isUI || strings.HasSuffix(productType, ".bundle.unit-test") || strings.HasSuffix(productType, ".bundle.ocunit-test")
+		local := map[string]bool{}
 		if isTest && hasShellPhase {
+			// SATS-V0-764: a run-script phase is a build step with unmodelled
+			// inputs, not test registration inside this target, so a change it
+			// reads may reach no unit the plan selects: it stays a plugin entry.
 			frontier[FrontierDynamicTestDiscovery] = true
 		}
 		scheme := ""
@@ -770,7 +987,8 @@ func observeProject(root *affected.Source, project string, swiftFiles, metadata 
 			scheme = values[0]
 		}
 		if isTest && scheme == "" {
-			frontier[FrontierXcodeSchemeUnresolved] = true
+			// SATS-V0-764: the target is modelled; only its runner is not.
+			local[FrontierXcodeSchemeUnresolved] = true
 		}
 		identity := "swift:xcode:" + projectBundle + "/"
 		if scheme != "" {
@@ -803,8 +1021,10 @@ func observeProject(root *affected.Source, project string, swiftFiles, metadata 
 		if isUI && !uiHostResolved {
 			frontier[FrontierXcodeUIHostUnresolved] = true
 		}
-		inspectSwiftFiles(root, paths, rawImports, frontier)
-		candidates = append(candidates, candidate{unit: unit, module: name, rawImports: rawImports, priority: 1})
+		inspectSwiftFiles(root, paths, rawImports, frontier, local)
+		launches, spawns := launchedText(root, paths)
+		candidates = append(candidates, candidate{unit: unit, module: name, rawImports: rawImports, priority: 1, frontier: local,
+			launches: launches, spawns: spawns})
 	}
 	return candidates, nil
 }
@@ -1008,7 +1228,11 @@ func resolveProjectFile(projectRoot, fileRef string, fileRefs map[string]pbxObje
 	return "", false
 }
 
-func inspectSwiftFiles(root *affected.Source, files []string, imports map[string]bool, frontier map[string]bool) {
+// inspectSwiftFiles adds every import of files, in every #if branch, to
+// imports, so a source #if hides no edge and raises nothing (SATS-V0-764).
+// Dynamic test discovery is an entry of the target the files belong to,
+// local: it can only matter to a plan that reaches the target.
+func inspectSwiftFiles(root *affected.Source, files []string, imports map[string]bool, frontier, local map[string]bool) {
 	for _, relative := range files {
 		body, err := root.Read(relative)
 		if err != nil {
@@ -1023,11 +1247,8 @@ func inspectSwiftFiles(root *affected.Source, files []string, imports map[string
 				frontier[FrontierAppiumExternal] = true
 			}
 		}
-		if strings.Contains(code, "#if") {
-			frontier[FrontierConditionalCompilation] = true
-		}
 		if dynamicTestPattern.MatchString(code) || hasDynamicParameterizedTest(text) {
-			frontier[FrontierDynamicTestDiscovery] = true
+			local[FrontierDynamicTestDiscovery] = true
 		}
 	}
 }
@@ -1101,6 +1322,34 @@ func literalArgumentArray(value string) bool {
 	return strings.HasPrefix(remainder, ".")
 }
 
+// declaresTests reports whether any of files declares an XCTest case or a
+// Swift Testing test in code (comments and strings masked). A `@Test`
+// attribute or an XCTestCase subclass counts without a direct import of its
+// framework, which another module may re-export (`@_exported import`); the
+// looser `func test` form counts only beside a direct XCTest import. An
+// unreadable file is left to inspectSwiftFiles, which raises
+// FrontierUnreadableSource.
+func declaresTests(root *affected.Source, files []string) bool {
+	for _, relative := range files {
+		body, err := root.Read(relative)
+		if err != nil {
+			continue
+		}
+		code := swiftCodeMask(string(body))
+		imported := map[string]bool{}
+		for _, match := range importPattern.FindAllStringSubmatch(code, -1) {
+			imported[match[1]] = true
+		}
+		if testingPattern.MatchString(code) || xctestCasePattern.MatchString(code) {
+			return true
+		}
+		if imported["XCTest"] && xctestDeclPattern.MatchString(code) {
+			return true
+		}
+	}
+	return false
+}
+
 func splitTestFiles(root *affected.Source, files []string, ui bool, frontier map[string]bool) ([]string, []string) {
 	frameworkKnown := ui
 	tests := make([]string, 0, len(files))
@@ -1140,13 +1389,17 @@ func materialize(candidates []candidate, frontier map[string]bool) ([]affected.U
 		return candidates[left].unit.ID < candidates[right].unit.ID
 	})
 	claimed := make(map[string]bool, 1024)
+	owners := make(map[string]map[string]bool, 1024)
 	kept := make([]candidate, 0, len(candidates))
 	for _, candidate := range candidates {
-		candidate.unit.Sources = claimPaths(candidate.unit.Sources, claimed, frontier)
-		candidate.unit.Tests = claimPaths(candidate.unit.Tests, claimed, frontier)
-		if len(candidate.unit.Sources) == 0 && len(candidate.unit.Tests) == 0 {
-			continue
+		if candidate.frontier == nil {
+			candidate.frontier = map[string]bool{}
 		}
+		candidate.unit.Sources = claimPaths(candidate.unit.Sources, claimed, owners, candidate.frontier)
+		candidate.unit.Tests = claimPaths(candidate.unit.Tests, claimed, owners, candidate.frontier)
+		// SATS-V0-764: a target whose every path an earlier target claimed
+		// stays as a unit with no paths, so its own dependency edges and the
+		// edges of targets that import it still carry a change through it.
 		kept = append(kept, candidate)
 	}
 	modules := make(map[string][]string, len(kept))
@@ -1157,10 +1410,9 @@ func materialize(candidates []candidate, frontier map[string]bool) ([]affected.U
 	for _, candidate := range kept {
 		edges := make(map[string]bool, len(candidate.rawImports))
 		for module := range candidate.rawImports {
+			// SATS-V0-764: an ambiguous module gets an edge to every
+			// candidate below, so it hides no reader and raises nothing.
 			targets := modules[module]
-			if len(targets) > 1 {
-				frontier[FrontierAmbiguousImport] = true
-			}
 			for _, target := range targets {
 				if target != candidate.unit.ID {
 					edges[target] = true
@@ -1168,20 +1420,31 @@ func materialize(candidates []candidate, frontier map[string]bool) ([]affected.U
 			}
 		}
 		candidate.unit.Imports = sortedKeys(edges)
+		candidate.unit.Frontier = sortedKeys(candidate.frontier)
 		units = append(units, candidate.unit)
 	}
 	sort.Slice(units, func(left, right int) bool { return units[left].ID < units[right].ID })
 	return units, claimed
 }
 
-func claimPaths(paths []string, claimed map[string]bool, frontier map[string]bool) []string {
+// claimPaths keeps the paths no earlier candidate claimed. A path a second
+// target also compiles is an entry of both targets (SATS-V0-764): a change
+// to the path reaches the target that keeps it, which then bears the entry;
+// the losing target's imports still hold the path's edges, and reaching it
+// bears the entry too.
+func claimPaths(paths []string, claimed map[string]bool, owners map[string]map[string]bool, local map[string]bool) []string {
 	kept := make([]string, 0, len(paths))
 	for _, value := range uniqueSorted(paths) {
 		if claimed[value] {
-			frontier[FrontierOverlappingMembership] = true
+			// Both targets bear the entry: the losing target may keep no
+			// test path, so reaching it alone must still run the full
+			// Swift command.
+			owners[value][FrontierOverlappingMembership] = true
+			local[FrontierOverlappingMembership] = true
 			continue
 		}
 		claimed[value] = true
+		owners[value] = local
 		kept = append(kept, value)
 	}
 	return kept
@@ -1281,4 +1544,20 @@ func sortedKeys[Value any](values map[string]Value) []string {
 	}
 	sort.Strings(keys)
 	return keys
+}
+
+// manifestMutated reports whether the manifest changes the package or a
+// declared value after its declaration, for example
+// `package.targets.append(...)` or `extra.dependencies = ["Core"]`
+// (SATS-V0-764): the scan reads only the declarations.
+func manifestMutated(code string) bool {
+	if memberMutationPattern.MatchString(code) {
+		return true
+	}
+	for _, member := range []string{"package.targets", "package.dependencies", "package.products", ".dependencies.append", ".dependencies +="} {
+		if strings.Contains(code, member) {
+			return true
+		}
+	}
+	return false
 }

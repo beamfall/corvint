@@ -320,6 +320,17 @@ type SourceOnlyFrontiers interface {
 	SourceOnlyFrontiers() []string
 }
 
+// SiteScopedFrontiers marks a plugin whose unit frontier entries are plugin
+// entries scoped to the unit that is their site (SATS-V0-764). Such an entry
+// bears when a plan reaches its unit, and also wherever the same entry raised
+// plugin-wide would bear without a reached unit: on a dirty resolution input
+// of the plugin, and on a dirty path no plugin owns unless the plugin's
+// FrontierReach declaration proves the path outside the entry's hidden edge.
+// Scoping therefore narrows only plans that reach other units of the plugin.
+type SiteScopedFrontiers interface {
+	SiteScopedFrontiers() bool
+}
+
 // The FrontierDirection values (AZU-V0-003, AZU-V0-008).
 const (
 	// FrontierOutbound marks a reason whose hidden edge starts at the

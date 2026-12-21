@@ -793,6 +793,7 @@ func (graph *Graph) frontierUnknowns(reached map[string]Witness, narrowed, reads
 		sources[source.Detail] = append(sources[source.Detail], source)
 	}
 	involved, unowned, terminal := graph.participants(reached, carried, followed, dirty, nonSource)
+	siteScopedHints := make(map[string]string)
 	participating := make(map[string]bool, len(involved))
 	// A participating plugin's entry whose every site lies in a hosted
 	// `testdata` directory the change neither touches nor reaches, and whose
@@ -835,6 +836,44 @@ func (graph *Graph) frontierUnknowns(reached map[string]Witness, narrowed, reads
 			}
 		}
 	}
+	// A site-scoped unit entry bears wherever its plugin-wide form would bear
+	// without a reached unit (SATS-V0-764): every entry on a dirty resolution
+	// input, and an entry the unowned-path rule keeps on a dirty path no
+	// plugin owns. It is named with the plugin, as a plugin entry would be.
+	siteHint := ""
+	if len(unowned) > 0 {
+		siteHint = unownedFrontierHint(unowned)
+	}
+	for _, name := range graph.languages {
+		if !graph.siteScoped[name] {
+			continue
+		}
+		steered := graph.steeredBy(name, dirty)
+		if !steered && len(unowned) == 0 {
+			continue
+		}
+		closed := graph.hostedFixtureDirectories(unowned)
+		if graph.listsBelowAny(name, closed) {
+			closed = nil
+		}
+		// steeredBy tests paths one at a time, so a steered plugin has a
+		// steering path and an unsteered one has an unowned path.
+		path := graph.steeringPath(name, dirty, unowned)
+		for _, id := range graph.unitIDs(name) {
+			for _, reason := range graph.units[id].Frontier {
+				if !steered && (!graph.bearsOnUnowned(name, reason, closed, unowned) || graph.unownedOutsideRunnerSite(name, reason, unowned)) {
+					continue
+				}
+				bear(FrontierBearer{Detail: reason, Via: FrontierBearerUnownedPath, Language: name, DirtyPath: path})
+				if !reasons[reason] {
+					reasons[reason] = true
+					if !steered {
+						siteScopedHints[reason] = siteHint
+					}
+				}
+			}
+		}
+	}
 	for id := range narrowed {
 		// A narrowed reader is unreached. Reached, it would be a path reader,
 		// whose frontier bears whatever the plan follows (AFP-V0-581 (2)), so
@@ -852,6 +891,9 @@ func (graph *Graph) frontierUnknowns(reached map[string]Witness, narrowed, reads
 	// unit bears only through a path no plugin owns (AFP-V0-511); its Hint
 	// names that path, so the count is explained (AFP-V0-929).
 	hints := make(map[string]string)
+	for reason, hint := range siteScopedHints {
+		hints[reason] = hint
+	}
 	if len(unowned) > 0 {
 		fixtures := graph.hostedFixtureDirectories(unowned)
 		hint := unownedFrontierHint(unowned)
@@ -1399,6 +1441,29 @@ func (graph *Graph) steeredBy(name string, dirty []string) bool {
 	return false
 }
 
+// steeringPath names the dirty path a site-scoped entry bears on: the first
+// resolution input that steers the plugin, else the first unowned path.
+func (graph *Graph) steeringPath(name string, dirty, unowned []string) string {
+	for _, path := range dirty {
+		if graph.steeredBy(name, []string{path}) {
+			return path
+		}
+	}
+	return unowned[0]
+}
+
+// unitIDs returns the named plugin's unit ids in sorted order.
+func (graph *Graph) unitIDs(name string) []string {
+	ids := make([]string, 0, 16)
+	for id := range graph.units {
+		if strings.HasPrefix(id, name+":") {
+			ids = append(ids, id)
+		}
+	}
+	slices.Sort(ids)
+	return ids
+}
+
 // listsBelowAny reports whether any unit of the named plugin lists a path
 // below one of the directories.
 func (graph *Graph) listsBelowAny(name string, directories []string) bool {
@@ -1573,14 +1638,12 @@ func (graph *Graph) unownedUnknown(path string, packages map[string]string, memo
 			}
 			return Unknown{Reason: UnknownLanguageFrontier, Detail: name + ":" + category + ":" + directory + ":" + path}
 		}
-		// AFP-V0-9310: admit fixture metadata only with a known suite
-		// obligation in the frozen plan. Participation alone carries no
-		// command to sessiontest. Empty or unfamiliar frontier forms keep
-		// the source claim and FULL; do not fall through to fixtureOnlyClaim.
+		// AFP-V0-9310: a hosted Package.swift keeps the source claim and
+		// FULL; it was admitted as fixture data only under the permanent
+		// Swift suite obligation SATS-V0-762 retired. Do not fall through to
+		// fixtureOnlyClaim.
 		if name == "swift" && graph.hostedSwiftManifest(path, packages) {
-			if !slices.Contains(graph.frontierBy[name], "swift:exclusion-evidence-unrepresentable") {
-				reason = UnknownUnindexedSourcePath
-			}
+			reason = UnknownUnindexedSourcePath
 			continue
 		}
 		if graph.fixtureOnlyClaim(name, path, packages, memo) {
