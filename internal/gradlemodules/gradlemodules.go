@@ -2151,8 +2151,10 @@ func (r resolver) wholeDir(value string, depth int) bool {
 	if parts := splitArguments(value, "+"); len(parts) > 1 {
 		return r.anyWholeDir(parts, depth)
 	}
-	if body, ok := r.helperResult(value); ok {
-		return r.wholeDir(body, depth+1)
+	// A helper can return its body or pass an argument through, as
+	// identity(projectDir) does: either may be the directory.
+	if body, args, ok := r.helperResult(value); ok {
+		return r.wholeDir(body, depth+1) || r.anyWholeDir(args, depth)
 	}
 	if !identifier.MatchString(value) {
 		return false
@@ -2203,8 +2205,8 @@ func (r resolver) relativeBase(value string, depth int) bool {
 	if depth > 8 {
 		return false
 	}
-	if body, ok := r.helperResult(value); ok {
-		return r.relativeBase(body, depth+1)
+	if body, args, ok := r.helperResult(value); ok {
+		return r.relativeBase(body, depth+1) || slices.ContainsFunc(args, func(a string) bool { return r.relativeBase(a, depth+1) })
 	}
 	if !identifier.MatchString(value) {
 		return false
@@ -2220,20 +2222,21 @@ func (r resolver) relativeBase(value string, depth int) bool {
 	return false
 }
 
-// helperResult returns what a call to a helper with an expression body
-// returns, as fixtures() for fun fixtures() = projectDir.
-func (r resolver) helperResult(value string) (string, bool) {
+// helperResult returns the body of a helper with an expression body that
+// value calls, as projectDir for fixtures() and fun fixtures() = projectDir,
+// and the arguments the call passes it.
+func (r resolver) helperResult(value string) (body string, args []string, ok bool) {
 	m := helperCall.FindStringSubmatchIndex(value)
 	if m == nil || closerOf(value[m[1]:]) != len(value)-m[1]-1 {
-		return "", false
+		return "", nil, false
 	}
 	name := value[m[2]:m[3]]
 	for _, h := range r.helpers() {
 		if h.name == name && h.expression {
-			return strings.TrimSpace(r.build[h.body[0]:h.body[1]]), true
+			return strings.TrimSpace(r.build[h.body[0]:h.body[1]]), splitArguments(value[m[1] : len(value)-1]), true
 		}
 	}
-	return "", false
+	return "", nil, false
 }
 
 // helperCall opens a call to a bare name: fixtures(.
