@@ -19,6 +19,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"unicode"
 )
 
 // MaxFileBytes bounds one settings or build file; a larger one is not
@@ -1390,8 +1391,12 @@ func flowsToPathCall(build string, start int) bool {
 		return false
 	}
 	// addFixtures(providers.gradleProperty("x").get()) passes the value to
-	// the helper's parameter.
+	// the helper's parameter, and gradleProperty("x").map { file(it) } to
+	// the lambda's.
 	if follow(helpersOver(build, start, literals)) {
+		return true
+	}
+	if end := chainEnd(build, start, literals); end >= 0 && follow(blocksOver(build, []int{start, end})) {
 		return true
 	}
 	for len(queue) > 0 {
@@ -1423,6 +1428,36 @@ func flowsToPathCall(build string, start int) bool {
 		}
 	}
 	return false
+}
+
+// chainEnd returns where a lambda first chains onto the expression at
+// start, as before .map { in gradleProperty("x").map { file(it) }; -1 when
+// the expression ends with no lambda.
+func chainEnd(build string, start int, literals [][]int) int {
+	for i := start; i < len(build); {
+		if lambdaCall.MatchString(build[i:]) {
+			return i
+		}
+		switch c := build[i]; {
+		case c == '_' || c == '.' || c == '?' || unicode.IsLetter(rune(c)) || unicode.IsDigit(rune(c)):
+			i++
+		case c == '(' || c == '[':
+			end := closerOf(build[i+1:])
+			if end < 0 {
+				return -1
+			}
+			i += end + 2
+		case c == '"' || c == '\'':
+			l := slices.IndexFunc(literals, func(l []int) bool { return l[0] == i })
+			if l < 0 {
+				return -1
+			}
+			i = literals[l][1]
+		default:
+			return -1
+		}
+	}
+	return -1
 }
 
 // valueBlock is a lambda or loop body that receives each value of a name.

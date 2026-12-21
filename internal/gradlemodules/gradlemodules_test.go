@@ -900,6 +900,7 @@ func TestGMSV0004ComputedModuleReadFailsClosed(t *testing.T) {
 		"groovy each":      "def fixtures = providers.gradleProperty(\"fixturesDir\").get()\ndef paths = [\"$fixtures/data\"]\npaths.each { sourceSets.test.resources.srcDir it }\n",
 		"comment joins":    "val/* fixture path */p = providers.gradleProperty(\"fixturesDir\").get()\nsourceSets { test { resources.srcDir(p) } }\n",
 		"helper argument":  "def addFixtures(p) { sourceSets.test.resources.srcDir(p) }\naddFixtures(providers.gradleProperty(\"fixturesDir\").get())\n",
+		"lookup lambda":    "val fixtureText = providers.gradleProperty(\"fixturesFile\").map { file(it).readText() }.get()\ntasks.withType<Test>().configureEach { systemProperty(\"fixtureText\", fixtureText) }\n",
 		"nested helpers":   "def passFixtures(q) { sourceSets[\"test\"].resources.srcDir(q) }\ndef addFixtures(p) { passFixtures(p) }\naddFixtures(providers.gradleProperty(\"fixturesDir\").get())\n",
 		"recursive helper": "def addFixtures(p, n) { if (n > 0) { addFixtures(p, n - 1) } else { sourceSets.test.resources.srcDir(p) } }\naddFixtures(providers.gradleProperty(\"fixturesDir\").get(), 2)\n",
 		"helper by name":   "fun addFixtures(name: String, dir: String) = sourceSets[name].resources.srcDir(dir)\nval fixtures = providers.gradleProperty(\"fixturesDir\").get()\naddFixtures(\"test\", fixtures)\n",
