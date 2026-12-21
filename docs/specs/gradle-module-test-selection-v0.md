@@ -144,7 +144,7 @@ All requirements are experimental under the owner's standing lane auto-accept (2
     `addDirs dirs`, `dirs.addDir()`), which can change it unseen; a declared
     name joined into a path with `+`, as in `srcDir(left + right)`, fails closed unless it is
     declared as a collection, such as `listOf(...)`, in parentheses too; a read of a
-    whole module or root directory, as in `srcDir(projectDir)`, `srcDir(projectDir.path)`, `file(".")`, an
+    whole module or root directory, as in `srcDir(projectDir)`, `srcDir(projectDir.path)`, `file(".")`, Groovy's `['.']`, an
     element of `srcDirs(...)`, `listOf(...)` or a Groovy `[...]` list, in parentheses, or through a name assigned one or a helper returning one or
     given one, fails
     closed because it covers the modules nested in it; so does a `File`, `Paths.get`, `Path.of` or

@@ -2279,8 +2279,9 @@ var dirConversion = regexp.MustCompile(`(?:\s*\??\.\s*(?:path|absolutePath|canon
 var dirWrapper = regexp.MustCompile(`^(?:project\s*\.\s*)?(?:file|files|fileTree|File|Path|Path\s*\.\s*of|Paths\s*\.\s*get|layout\s*\.\s*projectDirectory\s*\.\s*dir)\s*\(([^,()]*)\)$`)
 
 // wholeDirLiteral is a literal that names the module directory itself:
-// ".", "./", "$projectDir", "${rootDir}".
-var wholeDirLiteral = regexp.MustCompile(`^"(?:\.?/?|\$\{?(?:projectDir|rootDir|project\.projectDir|rootProject\.projectDir)\}?/?\.?)"$`)
+// ".", "./", "$projectDir", "${rootDir}", or a Groovy single-quoted '.'
+// or './'.
+var wholeDirLiteral = regexp.MustCompile(`^(?:"(?:\.?/?|\$\{?(?:projectDir|rootDir|project\.projectDir|rootProject\.projectDir)\}?/?\.?)"|'\.?/?')$`)
 
 // trailingMember is a member named on a receiver, the first group:
 // xs.map, d.path.
