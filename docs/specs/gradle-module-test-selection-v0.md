@@ -108,7 +108,7 @@ All requirements are experimental under the owner's standing lane auto-accept (2
   - a path a path call takes from a property or environment lookup (`gradleProperty`, `findProperty`,
     `getProperty`, `property`, `environmentVariable`, `getenv`, `systemProperty`, `extra[...]`),
     directly or through a declared name, unless `computedReads` names that module and the lookup's
-    exact key literal, as in `"fixturesDir"`
+    exact key argument, as in `"fixturesDir"` or `key`; a root build's lookup always fails closed
   - a path a name holds that the build then moves upward or sideways (`val f = file("fixtures")` then
     `f.parentFile`, `f.resolveSibling("x")` or `f.resolve("../core")`); `f.resolve("images")` stays inside it
   - an escaping `rootProject.file` path

@@ -676,12 +676,16 @@ func readProject(fsys fs.FS, vouched map[string][]string, vouchedSettings []stri
 			return project{}, fmt.Errorf("%s reads the whole checkout through %s, which is not modelled", rootName, strings.TrimSpace(argument))
 		}
 	}
+	// file(providers.gradleProperty(key).get()) reads wherever the property
+	// points, whatever names the key (GMS-V0-004).
+	if keys := pathLookups(root); len(keys) > 0 {
+		return project{}, fmt.Errorf("%s reads a path from property or variable %s, which is not modelled", rootName, keys[0])
+	}
 	for _, loc := range stringLiteral.FindAllStringSubmatchIndex(root, -1) {
 		read := root[loc[0]+1 : loc[1]-1]
-		// file(providers.gradleProperty("fixturesDir").get()) reads wherever
-		// the property points (GMS-V0-004).
-		if lookupKey(root, loc[0]) && (pathArgument(root, loc[0]) || flowsToPathCall(root, loc[0])) {
-			return project{}, fmt.Errorf("%s reads a path from property or variable %q, which is not modelled", rootName, read)
+		// A lookup's key names a property, not a path.
+		if lookupKey(root, loc[0]) {
+			continue
 		}
 		if strings.Contains(read, "$") || joined(root[:loc[0]], root[loc[1]:]) {
 			// A computed path a path call takes, directly or through a
@@ -821,16 +825,19 @@ func readProject(fsys fs.FS, vouched map[string][]string, vouchedSettings []stri
 		// Any literal with a ".." segment is read as a path relative to the
 		// module, whatever call or assignment carries it: file("../x"),
 		// Groovy's srcDir "../x" and srcDirs = ["a", "../x"] alike (GMS-V0-008).
+		// file(providers.gradleProperty("fixturesDir").get()) reads wherever
+		// the property points, which can be another module's files: it fails
+		// closed unless the project vouches for the lookup's exact key
+		// argument, "fixturesDir" or key alike (GMS-V0-004, GMS-V0-008).
+		for _, key := range pathLookups(build) {
+			if !slices.Contains(vouched[module], key) {
+				return project{}, fmt.Errorf("%s reads a path from property or variable %s that gradle.computedReads does not vouch for", name, key)
+			}
+		}
 		for _, loc := range stringLiteral.FindAllStringSubmatchIndex(build, -1) {
 			read := build[loc[0]+1 : loc[1]-1]
-			// file(providers.gradleProperty("fixturesDir").get()) reads
-			// wherever the property points, which can be another module's
-			// files: it fails closed unless the project vouches for the key
-			// (GMS-V0-004, GMS-V0-008).
-			if lookupKey(build, loc[0]) && (pathArgument(build, loc[0]) || flowsToPathCall(build, loc[0])) {
-				if !slices.Contains(vouched[module], build[loc[0]:loc[1]]) {
-					return project{}, fmt.Errorf("%s reads a path from property or variable %s that gradle.computedReads does not vouch for", name, build[loc[0]:loc[1]])
-				}
+			// A lookup's key names a property, not a path.
+			if lookupKey(build, loc[0]) {
 				continue
 			}
 			// "\u002e\u002e/core" is "../core": an escape is decoded before
@@ -1116,6 +1123,55 @@ func lookupKey(build string, start int) bool {
 	}
 	m := trailingName.FindStringSubmatch(strings.TrimRight(build[:opener], " \t"))
 	return m != nil && lookupCalls[m[1]]
+}
+
+// lookupCall finds a lookup call's name and its opening ( or [.
+var lookupCall = regexp.MustCompile(`\b(gradleProperty|findProperty|getProperty|property|environmentVariable|getenv|systemProperty)\s*\(|\b(extra|ext|properties)\s*\[`)
+
+// pathLookups returns the trimmed key argument of every lookup call whose
+// value a path call takes, directly or through a declared name, as in
+// srcDir(providers.gradleProperty(key).get()).
+func pathLookups(build string) []string {
+	literals := stringLiteral.FindAllStringIndex(build, -1)
+	var keys []string
+	for _, m := range lookupCall.FindAllStringIndex(build, -1) {
+		if slices.ContainsFunc(literals, func(l []int) bool { return l[0] <= m[0] && m[0] < l[1] }) {
+			continue
+		}
+		if !pathArgument(build, m[0]) && !flowsToPathCall(build, m[0]) {
+			continue
+		}
+		key := build[m[1]:]
+		if end := closerOf(key); end >= 0 {
+			key = key[:end]
+		}
+		keys = append(keys, strings.TrimSpace(key))
+	}
+	return keys
+}
+
+// closerOf returns the index of the ), ] or } that closes the bracket text
+// is inside, skipping strings and nested brackets; -1 when there is none.
+func closerOf(text string) int {
+	depth := 0
+	for i := 0; i < len(text); i++ {
+		switch text[i] {
+		case '"', '\'':
+			end := strings.IndexByte(text[i+1:], text[i])
+			if end < 0 {
+				return -1
+			}
+			i += end + 1
+		case '(', '[', '{':
+			depth++
+		case ')', ']', '}':
+			if depth == 0 {
+				return i
+			}
+			depth--
+		}
+	}
+	return -1
 }
 
 // declaration binds a name at the start of a statement: val x =, def x =,
