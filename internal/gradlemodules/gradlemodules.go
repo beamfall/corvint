@@ -1083,7 +1083,16 @@ func flowsToPathCall(build string, start int) bool {
 		return slices.ContainsFunc(literals, func(l []int) bool { return l[0] <= i && i < l[1] })
 	}
 	seen := map[string]bool{}
-	queue := []string{declared(build, start)}
+	// declaredAround names every declaration whose value holds at, through
+	// enclosing calls, lists and lambdas: val p = provider { "x/$v" } binds p.
+	declaredAround := func(at int) []string {
+		names := []string{declared(build, at)}
+		for opener := enclosingOpener(build, at, literals); opener >= 0; opener = enclosingOpener(build, opener, literals) {
+			names = append(names, declared(build, opener))
+		}
+		return names
+	}
+	queue := declaredAround(start)
 	for len(queue) > 0 {
 		name := queue[0]
 		queue = queue[1:]
@@ -1103,7 +1112,7 @@ func flowsToPathCall(build string, start int) bool {
 			if pathArgument(build, use[0]) {
 				return true
 			}
-			queue = append(queue, declared(build, use[0]))
+			queue = append(queue, declaredAround(use[0])...)
 		}
 	}
 	return false
