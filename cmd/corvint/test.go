@@ -210,7 +210,9 @@ and appends its bytes as one record of the private run evidence store
 <git-dir>/corvint/evidence, which flows status and test-evidence read; a
 failed append prints run-evidence-write-failed and keeps the exit status.
 verify-shards accepts the union only when every shard's receipt binds the
-manifest and every execution unit passed exactly once.
+manifest and every execution unit passed exactly once. A Go package whose
+every file a build constraint excludes is not tested: it is EXCLUDED in the
+receipt and named, never counted as passed (STR-V0-5802).
 
 Executes repository code with your authority; no containment is claimed.
 A narrowed PASS is not a gate PASS: make gate and the required CI checks
@@ -562,7 +564,7 @@ func runTestWithEvidence(ctx context.Context, root string, args []string, stdout
 	testWholeReasons(planned, manifest.Reason, stderr)
 	testContractNotices(planned, stderr)
 	receipt, signalExit := testExecute(ctx, root, options, manifest, digest, input, identify, stdout, stderr)
-	return testWriteReceipt(ctx, gitExecutable, root, options, receipt, signalExit, stderr)
+	return testWriteReceipt(ctx, gitExecutable, root, options, manifest, receipt, signalExit, stderr)
 }
 
 // testCommandNotices prints where the full commands came from
@@ -1513,7 +1515,7 @@ func singleLine(text string) string {
 	return strings.Join(strings.Fields(text), " ")
 }
 
-func testWriteReceipt(ctx context.Context, gitExecutable, root string, options testOptions, receipt sessiontest.Receipt, signalExit int, stderr io.Writer) int {
+func testWriteReceipt(ctx context.Context, gitExecutable, root string, options testOptions, m sessiontest.Manifest, receipt sessiontest.Receipt, signalExit int, stderr io.Writer) int {
 	name := options.receipt
 	encoded, err := sessiontest.Encode(receipt)
 	if err == nil {
@@ -1524,6 +1526,13 @@ func testWriteReceipt(ctx context.Context, gitExecutable, root string, options t
 		return testCommandExit[sessiontest.ResultIncomplete]
 	}
 	appendRunEvidence(ctx, gitExecutable, root, encoded, stderr, "corvint-test")
+	// testVerdict printed the manifest's exclusions before the run; these are
+	// the ones runner discovery proved (STR-V0-5802).
+	for _, entry := range receipt.Excluded {
+		if !slices.Contains(m.Excluded, entry) {
+			_, _ = fmt.Fprintf(stderr, "corvint-test: EXCLUDED %s\n", entry)
+		}
+	}
 	for _, reason := range receipt.Incomplete {
 		_, _ = fmt.Fprintf(stderr, "corvint-test: INCOMPLETE %s\n", reason)
 	}
@@ -1550,7 +1559,7 @@ func runTestVerifyShards(args []string, stdout, stderr io.Writer) int {
 		return 2
 	}
 	var receipts []sessiontest.Receipt
-	var unreadable []string
+	var unreadable, excluded []string
 	for _, name := range f.Args() {
 		receipt, err := sessiontest.ReadReceipt(name)
 		if err != nil {
@@ -1558,9 +1567,22 @@ func runTestVerifyShards(args []string, stdout, stderr io.Writer) int {
 			continue
 		}
 		receipts = append(receipts, receipt)
+		for _, invocation := range receipt.Invocations {
+			for _, outcome := range invocation.Outcomes {
+				if outcome.Outcome == sessiontest.OutcomeExcluded && !slices.Contains(excluded, outcome.Unit) {
+					excluded = append(excluded, outcome.Unit)
+				}
+			}
+		}
 	}
 	result, reasons := sessiontest.Verify(manifest, digest, receipts, unreadable)
-	encoded, err := gokernel.CanonicalJSON(map[string]any{"manifestDigest": digest, "reasons": reasons, "result": result})
+	document := map[string]any{"manifestDigest": digest, "reasons": reasons, "result": result}
+	// A PASS never stands for a package no build included (STR-V0-5802).
+	if len(excluded) != 0 {
+		slices.Sort(excluded)
+		document["excluded"] = excluded
+	}
+	encoded, err := gokernel.CanonicalJSON(document)
 	if err != nil {
 		emitError(stderr, err)
 		return 2

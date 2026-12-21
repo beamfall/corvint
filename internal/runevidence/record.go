@@ -127,7 +127,7 @@ type ingestedRecord struct {
 // receiptOutcomes maps a corvint-test-run/0 unit outcome onto the classification vocabulary.
 var receiptOutcomes = map[string]string{
 	"PASS": "passed", "NO_TESTS": "skipped", "FAIL": "failed", "BUILD_FAILED": "failed",
-	"TIMED_OUT": "timedOut", "NOT_RUN": "not-run",
+	"TIMED_OUT": "timedOut", "NOT_RUN": "not-run", "EXCLUDED": "skipped",
 }
 
 var errNotRunDocument = errors.New("not a " + ProfileReceipt + " receipt or " + ProfileIngested + " document")

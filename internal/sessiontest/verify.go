@@ -2,7 +2,9 @@ package sessiontest
 
 import (
 	"fmt"
+	"slices"
 	"sort"
+	"strings"
 )
 
 // Verify is the STR-V0-009 verify-shards check: the union of shard receipts
@@ -75,6 +77,12 @@ func Verify(m Manifest, digest string, receipts []Receipt, unreadable []string) 
 					incomplete = append(incomplete, name+": duplicate unit "+key)
 				case outcome.Outcome == OutcomeNotRun:
 					incomplete = append(incomplete, name+": unit "+key+" NOT_RUN")
+				case outcome.Outcome == OutcomeExcluded:
+					// STR-V0-5802: a package no build includes has no result
+					// to require, only the reason its receipt records.
+					if !strings.HasPrefix(outcome.Unit, "go:") || !slices.Contains(receipt.Excluded, outcome.Unit+excludedGoReason) {
+						incomplete = append(incomplete, name+": unit "+key+" EXCLUDED without a recorded reason")
+					}
 				case outcome.Outcome != OutcomePass && outcome.Outcome != OutcomeNoTests:
 					failed = append(failed, name+": unit "+key+" "+outcome.Outcome)
 				}
