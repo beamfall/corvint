@@ -67,6 +67,11 @@ type Config struct {
 	// environment variable. Any other computed settings path selects Full
 	// (GMS-V0-004).
 	ComputedSettings []string `json:"computedSettings,omitempty"`
+	// KnownNames vouches for names the build scripts use that this reader
+	// does not know, such as another plugin's settings: each reads no path
+	// in the repository that a string next to it does not name
+	// (GMS-V0-004).
+	KnownNames []string `json:"knownNames,omitempty"`
 }
 
 // Validate refuses a declaration the selector cannot apply exactly.
@@ -121,6 +126,11 @@ func (c Config) Validate() error {
 			if strings.TrimSpace(argument) != argument || argument == "" || strings.ContainsAny(argument, "()\n") {
 				return fmt.Errorf("gradle.computedReads[%q] has an invalid argument %q", module, argument)
 			}
+		}
+	}
+	for _, name := range c.KnownNames {
+		if !plainName.MatchString(name) {
+			return fmt.Errorf("gradle.knownNames has an invalid name %q", name)
 		}
 	}
 	for _, argument := range c.ComputedSettings {
@@ -187,7 +197,7 @@ func Select(fsys fs.FS, config Config, changed, observed []string) Selection {
 			}
 		}
 	}
-	project, err := readProject(fsys, config.ComputedReads, config.ComputedSettings)
+	project, err := readProject(fsys, config.ComputedReads, config.ComputedSettings, config.KnownNames)
 	if err != nil {
 		return full("%s", err)
 	}
@@ -496,7 +506,7 @@ func stripComments(text string) (string, bool) {
 	return string(out), true
 }
 
-func readProject(fsys fs.FS, vouched map[string][]string, vouchedSettings []string) (project, error) {
+func readProject(fsys fs.FS, vouched map[string][]string, vouchedSettings []string, knownNames []string) (project, error) {
 	settingsName, settings, err := readFirst(fsys, "settings.gradle.kts", "settings.gradle")
 	if err != nil {
 		return project{}, err
@@ -681,6 +691,9 @@ func readProject(fsys fs.FS, vouched map[string][]string, vouchedSettings []stri
 	if read := unresolvedRead(settingsRootRead.ReplaceAllString(text, `${1}file("${2}")`), vouchedSettings); read != "" {
 		return project{}, fmt.Errorf("settings reads a path from %q, which is not modelled; gradle.computedSettings can vouch for it", read)
 	}
+	if name := unknownName(text, knownNames); name != "" {
+		return project{}, fmt.Errorf("settings uses %q, which this reader does not know; gradle.knownNames can vouch for a name", name)
+	}
 	accessors := map[string]string{}
 	for module := range p.dirs {
 		accessors[accessorName(module)] = module
@@ -820,6 +833,9 @@ func readProject(fsys fs.FS, vouched map[string][]string, vouchedSettings []stri
 	if read := unresolvedRead(root, vouched[":"]); read != "" {
 		return project{}, fmt.Errorf("%s reads a path from %q, which is not modelled; gradle.computedReads[\":\"] can vouch for it", rootName, read)
 	}
+	if name := unknownName(root, knownNames); name != "" {
+		return project{}, fmt.Errorf("%s uses %q, which this reader does not know; gradle.knownNames can vouch for a name", rootName, name)
+	}
 	for _, module := range slices.Sorted(maps.Keys(p.dirs)) {
 		dir := p.dirs[module]
 		name, body, err := readFirst(fsys, dir+"/build.gradle.kts", dir+"/build.gradle")
@@ -876,6 +892,17 @@ func readProject(fsys fs.FS, vouched map[string][]string, vouchedSettings []stri
 				return project{}, fmt.Errorf("%s depends on %s, which the settings do not include", name, target)
 			}
 			p.addDependent(target, module)
+		}
+		// dependsOn(":core:jar") reaches a module by a task path.
+		for _, match := range taskPath.FindAllStringSubmatch(build, -1) {
+			if _, ok := p.dirs[match[1]]; ok && match[1] != module {
+				p.addDependent(match[1], module)
+			}
+		}
+		for _, computed := range computedTaskPath.FindAllString(build, -1) {
+			if !ownTaskPath.MatchString(computed) {
+				return project{}, fmt.Errorf("%s names a task by the computed path %s, which is not modelled", name, computed)
+			}
 		}
 		// A path read on another project (parent!!.file("x"), with(rootProject)
 		// { file("x") }) would be placed under this module (GMS-V0-004).
@@ -1060,6 +1087,9 @@ func readProject(fsys fs.FS, vouched map[string][]string, vouchedSettings []stri
 		}
 		if read := unresolvedRead(build, vouched[module]); read != "" {
 			return project{}, fmt.Errorf("%s reads a path from %q, which is not modelled; gradle.computedReads can vouch for it", name, read)
+		}
+		if unknown := unknownName(build, knownNames); unknown != "" {
+			return project{}, fmt.Errorf("%s uses %q, which this reader does not know; gradle.knownNames can vouch for a name", name, unknown)
 		}
 	}
 	return p, nil
@@ -1334,7 +1364,9 @@ var lookupCalls = map[string]bool{
 // a lookup call takes: gradleProperty("x"), System.getenv("X") or extra["x"].
 func lookupKey(build string, start int, literals *literalScan) bool {
 	opener := enclosingOpener(literals, start)
-	if opener < 0 || build[opener] == '{' {
+	// systemProperty("dir", "../data") sets a value: only the first argument
+	// is a key.
+	if opener < 0 || build[opener] == '{' || strings.TrimSpace(build[opener+1:start]) != "" {
 		return false
 	}
 	m := trailingName.FindStringSubmatch(nameTail(build[:opener]))
@@ -1374,6 +1406,13 @@ func pathLookups(build string) []string {
 }
 
 var (
+	// taskPath is a literal that names a task of a project: ":core:jar".
+	taskPath = regexp.MustCompile(`["']((?::[\w.-]+)+):[\w.-]+["']`)
+	// computedTaskPath is a template that can name another module's task:
+	// "$dep:jar" or ":$name:jar" anywhere, and ":$task" where a task call
+	// takes it. "${project.path}:test" is this module's own.
+	computedTaskPath = regexp.MustCompile(`"(?::[\w.:-]*)?\$(?:\w+|\{[^}"\s]*\})(?::[\w.${}-]+)+"|\b(?:dependsOn|finalizedBy|mustRunAfter|shouldRunAfter|named|getByName|findByName|findByPath)\s*\([^()\n]*":[^"\n]*\$[^"\n]*"`)
+	ownTaskPath      = regexp.MustCompile(`^"\$\{(?:project\s*\.\s*)?path\}:[\w.-]+"$`)
 	// projectBlock opens a block that configures other projects:
 	// subprojects {, allprojects {, project(":app") { and
 	// configure(subprojects.filter { ... }) {.

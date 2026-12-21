@@ -41,6 +41,9 @@ func config() Config {
 		Languages: []string{"kotlin", "java"},
 		Modules:   map[string][]string{":bench": {}},
 		Ignore:    []string{"docs/**", "**/*.md"},
+		// Names the fixtures use and do not declare, so that a test meets
+		// the check it is about and not the one for unknown names.
+		KnownNames: []string{"FixtureInput", "bad", "doc", "f", "fixtureHome", "keystorePath", "names", "others", "p", "reason", "settingsObject", "shipped", "uiCheckout"},
 	}
 }
 
@@ -1583,5 +1586,108 @@ func TestGMSV0004TemplateAndProjectHandlesFailClosed(t *testing.T) {
 	// Moved out of the string, the read is vouched for by its argument.
 	if got := run("val b = FileInputStream(fixtureHome).read()\nval s = \"${b}\"", "fixtureHome"); got.Full {
 		t.Errorf("a vouched read outside the template was not accepted: %+v", got)
+	}
+}
+
+// GMS-V0-004: a name the reader does not know selects Full, as does a known
+// path member with no receiver in sight; known, declared and vouched names do
+// not (V1-5813).
+func TestGMSV0004UnknownNameFailsClosed(t *testing.T) {
+	run := func(file, text string, known ...string) Selection {
+		c := config()
+		c.KnownNames = known
+		files := fixture()
+		files[file] = &fstest.MapFile{Data: []byte(text + "\n")}
+		return Select(files, c, []string{"core/src/main/kotlin/Core.kt"}, nil)
+	}
+	for _, text := range []string{
+		`val v = with(file("fixtures")) { resolve("../data/value.txt") }`,
+		`val v = URL("file:../core/x").openStream()`,
+		`val v = slurp("x")`,
+		`val v = "x".loadIt()`,
+		`val v = "${slurp("x")}"`,
+		`val v = this.resolve("x")`,
+		`val v = projectDir.run { file("x") }`,
+		`val v = projectDir.apply { listFiles() }`,
+		`fun Project.helper() = 1`,
+		`val v = projectDir.parentFile.listFiles()`,
+		`val v = projectDir.parent`,
+		`val v = layout.projectDirectory.asFile.parentFile.walkTopDown()`,
+		`repositories { maven { url = "../core/repo" } }`,
+	} {
+		if got := run("app/build.gradle.kts", text); !got.Full {
+			t.Errorf("%s narrowed: %+v", text, got)
+		}
+	}
+	if got := run("build.gradle.kts", `val v = slurp("x")`); !got.Full {
+		t.Errorf("an unknown name in the root build narrowed: %+v", got)
+	}
+	for _, text := range []string{
+		`val label = "slurp(x) reads nothing"`,
+		"fun helper(n: Int) = n + 1\nval v = helper(2)",
+		"import com.example.Thing\nval v = listOf(1, 2).map { it + 1 }",
+		`tasks.register("gen") { doLast { println("done") } }`,
+		`repositories { maven { url = uri("https://example.com/m2") } }`,
+	} {
+		if got := run("app/build.gradle.kts", text); got.Full {
+			t.Errorf("%s selected Full: %+v", text, got)
+		}
+	}
+	if got := run("app/build.gradle.kts", `val v = slurp("x")`, "slurp"); got.Full {
+		t.Errorf("a vouched name selected Full: %+v", got)
+	}
+}
+
+// GMS-V0-002: a knownNames entry is one plain name.
+func TestGMSV0002KnownNames(t *testing.T) {
+	for _, name := range []string{"", "a.b", "a b", "a(", "1a"} {
+		c := config()
+		c.KnownNames = []string{name}
+		if c.Validate() == nil {
+			t.Errorf("knownNames accepted %q", name)
+		}
+	}
+	c := config()
+	c.KnownNames = []string{"slurp"}
+	if err := c.Validate(); err != nil {
+		t.Error(err)
+	}
+}
+
+// GMS-V0-004: a task path into another module is a dependency on it, and a
+// computed one fails closed. A systemProperty value is a path, not a key.
+func TestGMSV0004TaskPathIsADependency(t *testing.T) {
+	run := func(text string) Selection {
+		files := fixture()
+		files["app/build.gradle.kts"] = &fstest.MapFile{Data: []byte(text + "\n")}
+		return Select(files, config(), []string{"core/src/main/kotlin/Core.kt"}, nil)
+	}
+	for _, text := range []string{
+		`tasks.named("test") { dependsOn(":core:jar") }`,
+		`tasks.named("test") { dependsOn("jar", ":core:jar") }`,
+		`val r = tasks.named(":core:jar").get().outputs.files`,
+		`tasks.withType<Test> { systemProperty("d", "../core/src") }`,
+	} {
+		if got := run(text); got.Full || !slices.Contains(got.Tasks, ":app:testDebugUnitTest") {
+			t.Errorf("%s missed :app: %+v", text, got)
+		}
+	}
+	for _, text := range []string{
+		`val p = "${dep}:jar"`,
+		`val p = ":$dep:jar"`,
+		`tasks.named("test") { dependsOn(":$dep") }`,
+	} {
+		if got := run(text); !got.Full {
+			t.Errorf("%s narrowed: %+v", text, got)
+		}
+	}
+	for _, text := range []string{
+		`tasks.named("test") { dependsOn(":app:gen") }`,
+		`val p = "${project.path}:testDebugUnitTest"`,
+		`val p = "$name: done"`,
+	} {
+		if got := run(text); got.Full || slices.Contains(got.Tasks, ":app:testDebugUnitTest") {
+			t.Errorf("%s: %+v", text, got)
+		}
 	}
 }

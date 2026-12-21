@@ -76,3 +76,12 @@ The run on `d4bbad06b` scored 3/5 on `projects?.core` and on a stream read insid
 Both are closed as classes: `projects` is accepted only as `projects.name`, and template code that
 reads a path or looks up a project selects Full. A probe of similar forms found, and closed, reads on
 another project (`parent!!.file("x")`, `with(rootProject)`), `getByPath`, `Scanner` and `fileContents`.
+
+The run on `e722b4fdc` scored 3/5 on `with(file("fixtures")) { resolve("../data/value.txt") }` and
+`URL("file:...").openStream()`. Each round had found another Kotlin spelling that a list of refused
+forms missed, so the rule is turned around: every name in a build file must be one the reader knows,
+one the file declares or one `gradle.knownNames` vouches for, and anything else selects Full. A probe
+of the new rule found three older misses, now closed: `systemProperty("d", "../core/x")` was taken for
+a lookup key, `":core:jar"` recorded no dependency on `:core`, and `projectDir.parentFile` left the module
+unseen. The four Android probes (two files each in beamfall-android and beamfall-android-ui) still narrow
+without a `knownNames` entry.
