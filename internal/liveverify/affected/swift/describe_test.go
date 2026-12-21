@@ -292,9 +292,12 @@ func TestDescribeLeavesRepositoryUnmodified_SATSV0766(t *testing.T) {
 // may describe another package in the copy, so it stays unresolved.
 func TestDescribedManifestReadsStayUnresolved_SATSV0766(t *testing.T) {
 	for name, files := range map[string]map[string]string{
-		"context":     {"Package.swift": strings.Replace(computedManifest, "let names", "let gitState = Context.gitInformation\nlet names", 1)},
-		"filemanager": {"Package.swift": strings.Replace(computedManifest, "let names", "let listed = FileManager.default.subpaths(atPath: \"Sources\")\nlet names", 1)},
-		"variant":     {"Package.swift": computedManifest, "Package@swift-5.9.swift": strings.Replace(computedManifest, "let names", "let env = ProcessInfo.processInfo.environment\nlet names", 1)},
+		"context":      {"Package.swift": strings.Replace(computedManifest, "let names", "let gitState = Context.gitInformation\nlet names", 1)},
+		"filemanager":  {"Package.swift": strings.Replace(computedManifest, "let names", "let listed = FileManager.default.subpaths(atPath: \"Sources\")\nlet names", 1)},
+		"datacontents": {"Package.swift": strings.Replace(computedManifest, "let names", "let deps = (try? Data(contentsOf: URL(filePath: \"deps.json\"))) ?? Data()\nlet names", 1)},
+		"stringurl":    {"Package.swift": strings.Replace(computedManifest, "let names", "let deps = (try? String(contentsOf: URL(filePath: \"deps.txt\"), encoding: .utf8)) ?? \"\"\nlet names", 1)},
+		"posix":        {"Package.swift": strings.Replace(computedManifest, "let names", "let handle = fopen(\"deps.txt\", \"r\")\nlet names", 1)},
+		"variant":      {"Package.swift": computedManifest, "Package@swift-5.9.swift": strings.Replace(computedManifest, "let names", "let env = ProcessInfo.processInfo.environment\nlet names", 1)},
 	} {
 		root := t.TempDir()
 		files["Sources/A/A.swift"] = "public let a = 1\n"

@@ -235,8 +235,10 @@ a complete executable plan. An absent shared scheme or XCUITest app-host edge is
   unreadable-product causes of `swift:manifest-unresolved` do not apply to it; a package plugin, a
   manifest `#if` or out-of-target condition, a local package outside the root, and any manifest
   variant of the package whose code reads the environment, SwiftPM's `Context`, or the file system
-  (`ProcessInfo`, `getenv`, `Context.`, `FileManager`, `FileHandle`, `contentsOf…`,
-  `fileURLWithPath`, `#file`, `#filePath`), which the copy does not carry, still raise their
+  (`ProcessInfo`, `getenv`, `Context.`, `FileManager`, `FileHandle`, any `contentsOf…` initializer
+  or label, `fileURLWithPath`, `URL(filePath:)`, `InputStream`, `NSData`, `Bundle`, `Process`, the
+  C file, directory and process calls such as `fopen`, `open`, `stat`, `opendir`, `popen` and
+  `system`, `#file`, `#fileID`, `#filePath`), which the copy does not carry, still raise their
   entries. The graph cache keys on the toolchain identity (the `swift` on `PATH`, its resolved
   file's size and modification time, the `xcode-select` link, `DEVELOPER_DIR` and `TOOLCHAINS`),
   so a graph one toolchain described is not served under another. Failure modes: no `swift` on

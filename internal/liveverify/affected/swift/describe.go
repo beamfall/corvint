@@ -39,7 +39,10 @@ func toolchainSwift() string {
 // environment, git state, the package directory), or the file system. The
 // describe copy holds no .git, no non-Swift files and empty Swift files, so
 // such a manifest may describe a different package there (SATS-V0-766).
-var environmentPattern = regexp.MustCompile(`\bProcessInfo\b|\bgetenv\s*\(|\bContext\s*\.|\bFileManager\b|\bFileHandle\b|\bcontentsOf(?:File|URL|Directory)\b|\bfileURLWithPath\b|#filePath\b|#file\b`)
+// The match errs wide: any `contentsOf` initializer or label (`Data`,
+// `String`, `NSString`, `NSDictionary` and the rest), any file URL, the
+// Foundation readers and the C file, directory and process calls.
+var environmentPattern = regexp.MustCompile(`\bProcessInfo\b|\bgetenv\s*\(|\bContext\s*\.|\bFileManager\b|\bFileHandle\b|\bcontentsOf\w*|\bfileURLWithPath\b|\bfileURLWithFileSystemRepresentation\b|\bURL\s*\(\s*filePath\s*:|\b(?:InputStream|NSData|Bundle|Process)\b|\b(?:fopen|freopen|open|popen|opendir|readdir|readlink|realpath|stat|lstat|access|dlopen|system|posix_spawn)\s*\(|#filePath\b|#fileID\b|#file\b`)
 
 // environmentRead reports whether masked manifest code reads the
 // environment, git state or the file system.
