@@ -124,7 +124,9 @@ All requirements are experimental under the owner's standing lane auto-accept (2
     a lambda chained onto the lookup itself, as in `gradleProperty("f").map { file(it).readText() }`,
     is followed the same way), unless `computedReads` names
     that module and that exact literal: its variable can leave the static prefix
-    (`"$fixtures/data"` with `fixtures` set to `../core/fixtures`). A computed string that no path
+    (`"$fixtures/data"` with `fixtures` set to `../core/fixtures`). That vouch covers that literal only:
+    the call's other arguments are still checked (`srcDirs("data/$v", fixtureHome)` with only
+    `"data/$v"` vouched fails closed). A computed string that no path
     call takes, such as an exception or log message, is not a read
   - a path a path call takes from a property or environment lookup (`gradleProperty`, `findProperty`,
     `getProperty`, `property`, `environmentVariable`, `getenv`, `systemProperty`, `extra[...]`, a

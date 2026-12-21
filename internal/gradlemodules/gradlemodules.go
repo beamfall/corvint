@@ -2231,14 +2231,25 @@ func (r resolver) value(value string, start int) bool {
 	if value == "" || slices.Contains(vouched, value) {
 		return true
 	}
-	for _, l := range stringLiteral.FindAllStringIndex(value, -1) {
-		if slices.Contains(vouched, value[l[0]:l[1]]) {
-			return true
-		}
-	}
 	// Every edit below keeps offsets, so a name still finds its scope.
 	blank := func(text string, from, to int) string {
 		return text[:from] + strings.Repeat(" ", to-from) + text[to:]
+	}
+	// A vouched lookup key vouches for the value its lookup gives and the
+	// lambdas over it (explicit.map { resolve(it) }). A vouched path literal
+	// is resolved, and only that literal: the call's other values,
+	// srcDirs("data/$v", fixtureHome)'s fixtureHome, are still checked.
+	for _, l := range stringLiteral.FindAllStringIndex(value, -1) {
+		if !slices.Contains(vouched, value[l[0]:l[1]]) {
+			continue
+		}
+		if lookupKey(value, l[0]) {
+			return true
+		}
+		value = blank(value, l[0], l[1])
+	}
+	if strings.TrimSpace(value) == "" {
+		return true
 	}
 	// x.apply { } and x.also { } return x; any read inside the lambda is a
 	// sink of its own.

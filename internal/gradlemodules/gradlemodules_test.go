@@ -976,6 +976,24 @@ func TestGMSV0008ComputedReadUnderNestedModule(t *testing.T) {
 	}
 }
 
+// GMS-V0-004, GMS-V0-008: a vouched literal vouches for itself, not for
+// the other values of its call: fixtureHome can name ../core/fixtures.
+func TestGMSV0004VouchedLiteralLeavesOtherArgumentsChecked(t *testing.T) {
+	vouched := config()
+	vouched.ComputedReads = map[string][]string{":app": {`"data/$variant"`}}
+	for name, want := range map[string]bool{
+		"def variant = 'debug'\nsourceSets { test { resources.srcDirs(\"data/$variant\", fixtureHome) } }\n": true,
+		"def variant = 'debug'\nsourceSets { test { resources.srcDirs(\"data/$variant\") } }\n":              false,
+	} {
+		files := fixture()
+		delete(files, "app/build.gradle.kts")
+		files["app/build.gradle"] = &fstest.MapFile{Data: []byte(name)}
+		if got := Select(files, vouched, []string{"core/fixtures/x.json"}, nil); got.Full != want {
+			t.Errorf("%q: Full = %v, want %v: %+v", name, got.Full, want, got)
+		}
+	}
+}
+
 // GMS-V0-004, GMS-V0-008: the variable part of a computed path-call argument
 // can leave its static prefix ("$fixtures/data" with fixtures=../core/fixtures),
 // so it selects Full unless gradle.computedReads vouches for the literal; a
