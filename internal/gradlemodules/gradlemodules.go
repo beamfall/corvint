@@ -2067,7 +2067,12 @@ func (r resolver) value(value string, start int) bool {
 	for _, t := range sinkToken.FindAllStringIndex(text, -1) {
 		name := text[t[0]:t[1]]
 		// providers, System and the like qualify a vouched lookup.
-		if lookupReceiver[name] || resolvedIDs[name] || slices.Contains(vouched, name) {
+		// A built-in name the build binds itself (val path = ...) is that
+		// binding, not the built-in; a member (x.path) is the built-in.
+		if (lookupReceiver[name] || resolvedIDs[name]) && (member(text, t[0]) || !r.binds(name, start+t[0])) {
+			continue
+		}
+		if slices.Contains(vouched, name) {
 			continue
 		}
 		// fileTree(dir: "libs") and listOf(element = "x") name an argument.
@@ -2082,6 +2087,56 @@ func (r resolver) value(value string, start int) bool {
 		}
 	}
 	return true
+}
+
+// member reports whether the name at offset at in text follows a dot, as
+// path in x.path or x?.path.
+func member(text string, at int) bool {
+	before := strings.TrimRight(text[:at], " \t\r\n")
+	return strings.HasSuffix(before, ".")
+}
+
+// binds reports whether the build binds name where at is: an enclosing
+// lambda's or helper's parameter, a for loop's variable, or a value or
+// function it declares.
+func (r resolver) binds(name string, at int) bool {
+	build := r.build
+	for opener := enclosingOpener(build, at, r.literals); opener >= 0; opener = enclosingOpener(build, opener, r.literals) {
+		if build[opener] != '{' {
+			continue
+		}
+		if p := lambdaParams.FindStringSubmatch(build[opener+1:]); p != nil {
+			for _, param := range strings.Split(p[1], ",") {
+				if strings.TrimSpace(strings.SplitN(param, ":", 2)[0]) == name {
+					return true
+				}
+			}
+		}
+	}
+	quoted := regexp.QuoteMeta(name)
+	if regexp.MustCompile(`\bfor\s*\(\s*(?:\w+\s*,\s*)?\(?\s*`+quoted+`\b`).MatchString(build) ||
+		regexp.MustCompile(`\bfun\s+(?:<[^>]*>\s*)?(?:[\w.]+\.)?`+quoted+`\s*\(`).MatchString(build) {
+		return true
+	}
+	for _, use := range regexp.MustCompile(`\b`+quoted+`\b`).FindAllStringIndex(build, -1) {
+		if slices.ContainsFunc(r.literals, func(l []int) bool { return l[0] <= use[0] && use[0] < l[1] }) {
+			continue
+		}
+		if m := declaredValue.FindStringSubmatchIndex(build[use[1]:]); m != nil && declared(build, use[1]+m[2]+1) == name {
+			return true
+		}
+	}
+	for _, h := range r.helpers() {
+		if at < h.body[0] || at >= h.body[1] {
+			continue
+		}
+		for _, p := range h.params {
+			if strings.TrimSpace(strings.SplitN(build[p[0]:p[1]], ":", 2)[0]) == name {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // inMemory opens a stream over bytes already in memory.

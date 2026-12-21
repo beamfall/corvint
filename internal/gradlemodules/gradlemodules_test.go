@@ -1038,6 +1038,8 @@ func TestGMSV0004UnplacedReadFailsClosed(t *testing.T) {
 		"groovy helper":      {"app/build.gradle", "def addFixtures(p) { sourceSets.test.resources.srcDir(p) }\naddFixtures providers.gradleProperty(\"fixturesDir\").get()\n"},
 		"one unplaced call":  {"app/build.gradle.kts", "fun load(p: String): String { return file(p).readText() }\nval a = load(\"a.json\")\nval b = load(settingsObject.path)\n"},
 		"template":           {"app/build.gradle.kts", "val t = File(projectDir, \"${settingsObject.name}\").readText()\n"},
+		"shadowed built-in":  {"app/build.gradle.kts", "val path = settingsObject.path\nval t = File(path).readText()\n"},
+		"shadowed parameter": {"app/build.gradle.kts", "fun load(name: String) = file(name).readText()\nval t = load(settingsObject.path)\n"},
 		"lambda over lookup": {"app/build.gradle.kts", "val xs = listOf(\"a\").map { System.getenv(it) }\nval t = xs.map { file(it).readText() }\n"},
 	} {
 		files := fixture()
@@ -1055,6 +1057,7 @@ func TestGMSV0004UnplacedReadFailsClosed(t *testing.T) {
 		"vouched":     "val t = File(fixtureHome).readText()\n",
 		"helper calls": "fun load(f: File, n: String = \"a\"): String { return File(f, n).readText() }\n" +
 			"fun fixture(dir: File): File = dir.apply { mkdirs() }\nval a = load(fixture(file(\"x\")))\nval b = load(n = \"b\", f = projectDir)\n",
+		"declared built-in": "val path = \"fixtures/a.json\"\nval t = File(projectDir, path).readText()\nval u = file(\"b\").path\n",
 		"chained lambdas": "val abis = listOf(\"arm64\")\nval missing = (listOf(\"a\") + abis.flatMap { listOf(\"lib/$it/x.so\") })\n" +
 			"    .filterNot { file(it).isFile }\nfile(\"img\").listFiles { f -> f.extension == \"png\" }?.sortedBy { it.name }\n" +
 			"    ?.forEach { src -> src.copyTo(File(file(\"out\"), src.name)) }\n",

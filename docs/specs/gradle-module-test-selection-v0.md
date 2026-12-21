@@ -130,7 +130,8 @@ All requirements are experimental under the owner's standing lane auto-accept (2
     of that helper in the build passes, or defaults it to, such a value, and the result of a helper
     whose expression body is one; a stream over bytes in memory (`ByteArrayInputStream`) reads no file.
     Anything else, a Groovy or block-bodied helper's result, a helper named other than in calls, a
-    lambda over an unplaced value, an unvouched lookup or an undeclared name, fails closed unless `computedReads` names that module (`":"` for the root build) and that exact
+    lambda over an unplaced value, an unvouched lookup, an undeclared name, or a built-in name
+    such as `path` that the build rebinds to an unplaced value, fails closed unless `computedReads` names that module (`":"` for the root build) and that exact
     argument or one of its literals: this check does not trace values, so a read no rule above follows
     still selects FULL
   - a later argument of `File`, `Paths.get` or `Path.of` whose value a path call reads, directly or through
