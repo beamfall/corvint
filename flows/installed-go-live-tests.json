@@ -48,7 +48,7 @@
         "type": "source",
         "path": "cmd/corvint-go-test-provider/main.go"
       },
-      "reviewed_at": "27cb4ca6804393269f49b2300462af2747a69c98"
+      "reviewed_at": "56901fa8246175a273a7c0b3dfeae034f17e591b"
     },
     {
       "from": "go-session",
