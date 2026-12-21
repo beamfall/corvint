@@ -1899,6 +1899,7 @@ func unresolvedRead(build string, vouched []string) string {
 	type sink struct {
 		at       int
 		argument string
+		call     string
 	}
 	var sinks []sink
 	for _, m := range sinkCall.FindAllStringIndex(build, -1) {
@@ -1909,29 +1910,41 @@ func unresolvedRead(build string, vouched []string) string {
 		if end < 0 {
 			return build[m[0]:m[1]]
 		}
-		sinks = append(sinks, sink{m[1], build[m[1] : m[1]+end]})
+		call := strings.TrimRight(typeArguments.ReplaceAllString(build[m[0]:m[1]-1], ""), " \t")
+		sinks = append(sinks, sink{m[1], build[m[1] : m[1]+end], call})
 	}
 	for _, m := range bareSink.FindAllStringSubmatchIndex(build, -1) {
 		if !inLiteral(m[2]) {
-			sinks = append(sinks, sink{m[4], build[m[4]:m[5]]})
+			sinks = append(sinks, sink{m[4], build[m[4]:m[5]], ""})
 		}
 	}
 	for _, m := range assignSink.FindAllStringSubmatchIndex(build, -1) {
 		if !inLiteral(m[2]) {
-			sinks = append(sinks, sink{m[4], build[m[4]:m[5]]})
+			sinks = append(sinks, sink{m[4], build[m[4]:m[5]], ""})
 		}
 	}
 	for _, m := range readerSink.FindAllStringIndex(build, -1) {
 		if !inLiteral(m[0]) {
 			receiver := receiverBefore(build, m[0], literals)
-			sinks = append(sinks, sink{m[0] - len(receiver), receiver})
+			sinks = append(sinks, sink{m[0] - len(receiver), receiver, ""})
 		}
 	}
 	for _, s := range sinks {
 		r := resolver{build, vouched, literals, map[string]bool{}}
 		// A module directory read whole (srcDir(projectDir)) covers every
 		// module nested in it, and no literal records that read.
-		if r.wholeDir(strings.TrimSpace(s.argument), 0) || !r.value(s.argument, s.at) {
+		// FileInputStream("x") reads x under the JVM's working directory,
+		// not under the module, so the literal cannot place it.
+		if javaFileAPI.MatchString(s.call) && r.relativeBase(strings.TrimSpace(splitArguments(s.argument)[0]), 0) {
+			return strings.TrimSpace(s.argument)
+		}
+		// srcDirs(projectDir, "x") reads each argument; File(projectDir,
+		// "x") reads only under its first.
+		args := splitArguments(s.argument)
+		if javaFileAPI.MatchString(s.call) && len(args) > 1 {
+			args = nil
+		}
+		if r.anyWholeDir(args, -1) || !r.value(s.argument, s.at) {
 			return strings.TrimSpace(s.argument)
 		}
 	}
@@ -2123,7 +2136,17 @@ func (r resolver) wholeDir(value string, depth int) bool {
 	if wholeModuleDir.MatchString(value) || wholeDirLiteral.MatchString(value) {
 		return true
 	}
-	if depth > 8 || !identifier.MatchString(value) {
+	if depth > 8 {
+		return false
+	}
+	// listOf(projectDir, "x") and xs + projectDir read each element.
+	if m := dirCollection.FindStringIndex(value); m != nil && closerOf(value[m[1]:]) == len(value)-m[1]-1 {
+		return r.anyWholeDir(splitArguments(value[m[1]:len(value)-1]), depth)
+	}
+	if parts := splitArguments(value, "+"); len(parts) > 1 {
+		return r.anyWholeDir(parts, depth)
+	}
+	if !identifier.MatchString(value) {
 		return false
 	}
 	for _, m := range regexp.MustCompile(`\b`+regexp.QuoteMeta(value)+`\s*(?::[^=\n]*)?=`).FindAllStringIndex(r.build, -1) {
@@ -2148,6 +2171,39 @@ var dirWrapper = regexp.MustCompile(`^(?:project\s*\.\s*)?(?:file|files|fileTree
 // wholeDirLiteral is a literal that names the module directory itself:
 // ".", "./", "$projectDir", "${rootDir}".
 var wholeDirLiteral = regexp.MustCompile(`^"(?:\.?/?|\$\{?(?:projectDir|rootDir|project\.projectDir|rootProject\.projectDir)\}?/?\.?)"$`)
+
+// anyWholeDir reports whether any of values is a whole module directory.
+func (r resolver) anyWholeDir(values []string, depth int) bool {
+	return slices.ContainsFunc(values, func(v string) bool { return r.wholeDir(v, depth+1) })
+}
+
+// dirCollection opens a collection of paths: listOf(, files(, setOf(.
+var dirCollection = regexp.MustCompile(`^(?:project\s*\.\s*)?(?:listOf|setOf|arrayOf|mutableListOf|mutableSetOf|arrayListOf|files|layout\s*\.\s*files)\s*\(`)
+
+// javaFileAPI is a Java call that resolves a relative path against the
+// JVM's working directory instead of the module directory.
+var javaFileAPI = regexp.MustCompile(`^(?:java\s*\.\s*(?:io|nio\s*\.\s*file|util\s*\.\s*(?:zip|jar))\s*\.\s*)?(?:File|FileInputStream|FileReader|RandomAccessFile|ZipFile|JarFile|Path|Paths\s*\.\s*get|Path\s*\.\s*of)$`)
+
+// relativeBase reports whether value is a relative path string: a literal
+// that does not start from a directory template ("$projectDir/x"), or a
+// name every assignment gives such a value.
+func (r resolver) relativeBase(value string, depth int) bool {
+	if l := stringLiteral.FindStringIndex(value); l != nil && l[0] == 0 && l[1] == len(value) {
+		return !strings.HasPrefix(value[1:], "$")
+	}
+	if depth > 8 || !identifier.MatchString(value) {
+		return false
+	}
+	for _, m := range regexp.MustCompile(`\b`+regexp.QuoteMeta(value)+`\s*(?::[^=\n]*)?=`).FindAllStringIndex(r.build, -1) {
+		if m[1] < len(r.build) && r.build[m[1]] == '=' {
+			continue
+		}
+		if r.relativeBase(strings.TrimSpace(r.build[m[1]:expressionEnd(r.build, m[1])]), depth+1) {
+			return true
+		}
+	}
+	return false
+}
 
 // identifier is one bare name.
 var identifier = regexp.MustCompile(`^[A-Za-z_]\w*$`)
@@ -2183,8 +2239,13 @@ func namedChild(value string) bool {
 // ownName is a file's own name, which holds no separator: src.name.
 var ownName = regexp.MustCompile(`^[A-Za-z_]\w*(?:\s*\??\.\s*[A-Za-z_]\w*)*\s*\??\.\s*(?:name|nameWithoutExtension)$`)
 
-// splitArguments splits an argument list at its top-level commas.
-func splitArguments(list string) []string {
+// splitArguments splits an argument list at its top-level separators,
+// commas unless seps names others.
+func splitArguments(list string, seps ...string) []string {
+	sep := ","
+	if len(seps) > 0 {
+		sep = seps[0]
+	}
 	var args []string
 	depth, from, quote := 0, 0, byte(0)
 	for i := 0; i < len(list); i++ {
@@ -2201,7 +2262,7 @@ func splitArguments(list string) []string {
 			depth++
 		case c == ')' || c == ']' || c == '}':
 			depth--
-		case c == ',' && depth == 0:
+		case depth == 0 && strings.IndexByte(sep, c) >= 0:
 			args = append(args, list[from:i])
 			from = i + 1
 		}
