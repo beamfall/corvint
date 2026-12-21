@@ -2422,6 +2422,9 @@ var mutatorCall = regexp.MustCompile(`^\s*\??\.\s*(?:add|addAll|addFirst|addLast
 // unseen: dirs.apply { add(x) }.
 var scopedMutation = regexp.MustCompile(`^\s*\??\.\s*(?:apply|also|run)\s*\{`)
 
+// leftShift is a Groovy append: dirs << x.
+var leftShift = regexp.MustCompile(`^[ \t]*<<(?:[^<=]|$)`)
+
 // indexAssign is an element assignment: dirs[0] = x.
 var indexAssign = regexp.MustCompile(`^\s*\[[^\]\n]*\]\s*=(?:[^=]|$)`)
 
@@ -2499,6 +2502,12 @@ func (r resolver) name(name string, at int) bool {
 			}
 			if scopedMutation.MatchString(rest) || withReceiver(build, use[0]) {
 				return false
+			}
+			if i := leftShift.FindStringIndex(rest); i != nil {
+				from := use[1] + i[1]
+				if !r.value(build[from:expressionEnd(build, from)], from) {
+					return false
+				}
 			}
 			if i := indexAssign.FindStringIndex(rest); i != nil {
 				from := use[1] + i[1]

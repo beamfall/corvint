@@ -1070,6 +1070,7 @@ func TestGMSV0004UnplacedReadFailsClosed(t *testing.T) {
 		"groovy module directory element":        {"app/build.gradle", "android { sourceSets { test { resources.srcDirs = ['src/x', projectDir.path] } } }\n"},
 		"helper argument module directory":       {"app/build.gradle.kts", "fun identity(p: File) = p\nandroid.sourceSets[\"test\"].resources.srcDir(identity(projectDir))\n"},
 		"helper argument working directory read": {"app/build.gradle.kts", "fun identity(p: String) = p\nval t = File(identity(\"core/x.json\")).readText()\n"},
+		"groovy append":                          {"app/build.gradle", "def dirs = ['fixtures']\ndirs << settingsObject.path\nandroid { sourceSets { test { resources.srcDirs(dirs) } } }\n"},
 		"zip file":                               {"app/build.gradle.kts", "val z = ZipFile(settingsObject.path)\n"},
 		"shadowed parameter":                     {"app/build.gradle.kts", "fun load(name: String) = file(name).readText()\nval t = load(settingsObject.path)\n"},
 		"lambda over lookup":                     {"app/build.gradle.kts", "val xs = listOf(\"a\").map { System.getenv(it) }\nval t = xs.map { file(it).readText() }\n"},
