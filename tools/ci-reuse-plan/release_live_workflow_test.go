@@ -2,6 +2,7 @@
 package main
 
 import (
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -16,13 +17,31 @@ import (
 
 const batchedJobCondition = "    if: ${{ !contains(github.event.pull_request.labels.*.name, 'ci:batched') }}"
 
-// runBash runs SCRIPT under bash -e, as a GitHub-hosted run step does, in DIR with ENV added,
-// and returns its exit code and combined output.
+// stepEnv returns the inherited environment plus ENV without the variables through which the
+// calling shell can change what a bash step runs (V1-5806): a startup file (BASH_ENV, ENV),
+// exported shell options (SHELLOPTS, BASHOPTS), CDPATH and exported functions (BASH_FUNC_*),
+// any of which can shadow a PATH spy with the host's real command.
+func stepEnv(env ...string) []string {
+	var kept []string
+	for _, kv := range os.Environ() {
+		name, _, _ := strings.Cut(kv, "=")
+		switch {
+		case name == "BASH_ENV", name == "ENV", name == "SHELLOPTS", name == "BASHOPTS", name == "CDPATH",
+			strings.HasPrefix(name, "BASH_FUNC_"):
+			continue
+		}
+		kept = append(kept, kv)
+	}
+	return append(kept, env...)
+}
+
+// runBash runs SCRIPT under bash -e, as a GitHub-hosted run step does, in DIR with ENV added to
+// stepEnv's environment, and returns its exit code and combined output.
 func runBash(t *testing.T, dir, script string, env ...string) (int, string) {
 	t.Helper()
 	cmd := exec.Command("bash", "-e", "-c", script)
 	cmd.Dir = dir
-	cmd.Env = append(os.Environ(), env...)
+	cmd.Env = stepEnv(env...)
 	out, err := cmd.CombinedOutput()
 	if err != nil {
 		exit, ok := err.(*exec.ExitError)
@@ -41,6 +60,42 @@ func writeExecutable(t *testing.T, path, body string) {
 		t.Fatal(err)
 	}
 	if err := execfile.WriteFile(path, []byte("#!/bin/sh\n"+body), 0o755); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// spyResolution reports an error unless bash, started in DIR as runBash starts it with ENV,
+// resolves each of NAMES to the spy of that name in BIN. A spy bash cannot reach (not executable,
+// on a noexec mount, or shadowed) otherwise lets the host's real command run, and the step then
+// fails for an unrelated reason such as a missing go.mod (V1-5806). The -x test matters: when no
+// executable matches, bash's command -v still prints a non-executable file of that name.
+func spyResolution(dir, bin string, env []string, names ...string) error {
+	cmd := exec.Command("bash", "-c", `for n; do p=$(command -v "$n") || p="$n: not found"; [ -x "$p" ] || p="$p (not executable)"; echo "$p"; done`, "spy-resolution")
+	cmd.Args = append(cmd.Args, names...)
+	cmd.Dir = dir
+	cmd.Env = stepEnv(env...)
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		return fmt.Errorf("resolving spies %v: %v\n%s", names, err, out)
+	}
+	got := strings.Split(strings.TrimSuffix(string(out), "\n"), "\n")
+	for i, name := range names {
+		want := filepath.Join(bin, name)
+		if i >= len(got) || got[i] != want {
+			resolved := "nothing"
+			if i < len(got) {
+				resolved = strconv.Quote(got[i])
+			}
+			return fmt.Errorf("bash resolves %s to %s, not the spy %s: the step would run the host's command", name, resolved, want)
+		}
+	}
+	return nil
+}
+
+// requireSpies fails the test at once when spyResolution reports an unreachable spy.
+func requireSpies(t *testing.T, dir, bin string, env []string, names ...string) {
+	t.Helper()
+	if err := spyResolution(dir, bin, env, names...); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -129,9 +184,10 @@ func TestAFPV0432CEMReleaseGateRunsOnBothPlatformsAndRetainsOutput(t *testing.T)
 		}
 		writeExecutable(t, filepath.Join(dir, "bin", "make"), spy+"exit "+tc.exit+"\n")
 		summary := filepath.Join(dir, "summary.md")
-		code, out := runBash(t, dir, script,
-			"PATH="+filepath.Join(dir, "bin")+string(os.PathListSeparator)+os.Getenv("PATH"),
-			"RUNNER_TEMP="+dir, "GITHUB_STEP_SUMMARY="+summary)
+		env := []string{"PATH=" + filepath.Join(dir, "bin") + string(os.PathListSeparator) + os.Getenv("PATH"),
+			"RUNNER_TEMP=" + dir, "GITHUB_STEP_SUMMARY=" + summary}
+		requireSpies(t, dir, filepath.Join(dir, "bin"), env, "make")
+		code, out := runBash(t, dir, script, env...)
 		if code != tc.want {
 			t.Errorf("%s: step exited %d, want %d\n%s", tc.name, code, tc.want, out)
 		}
@@ -180,9 +236,10 @@ func TestAFPV0432CEMReleaseGateRunsOnBothPlatformsAndRetainsOutput(t *testing.T)
 		writeExecutable(t, filepath.Join(dir, "bin", "go"),
 			"test \"$1 $2 $4\" = \"build -o ./tools/cem-release-suites\" || exit 9\nprintf '%s' '"+tool+"' > \"$3\" && chmod +x \"$3\"\n")
 		summary := filepath.Join(dir, "summary.md")
-		code, out := runBash(t, dir, script,
-			"PATH="+filepath.Join(dir, "bin")+string(os.PathListSeparator)+os.Getenv("PATH"),
-			"RUNNER_TEMP="+dir, "GITHUB_STEP_SUMMARY="+summary)
+		env := []string{"PATH=" + filepath.Join(dir, "bin") + string(os.PathListSeparator) + os.Getenv("PATH"),
+			"RUNNER_TEMP=" + dir, "GITHUB_STEP_SUMMARY=" + summary}
+		requireSpies(t, dir, filepath.Join(dir, "bin"), env, "go")
+		code, out := runBash(t, dir, script, env...)
 		if want, _ := strconv.Atoi(exit); code != want {
 			t.Errorf("aggregate exit %s: step exited %d\n%s", exit, code, out)
 		}
@@ -358,8 +415,10 @@ func TestAFPV0435CCELiveRefusesAnUnqualifiedHeadlessShell(t *testing.T) {
 		}
 		writeExecutable(t, filepath.Join(bin, "node"), "echo "+tc.node+"\n")
 		summary := filepath.Join(dir, "summary.md")
-		code, out := runBash(t, dir, script, "HOME="+home, "PW_DIR="+pw, "GITHUB_STEP_SUMMARY="+summary,
-			"PATH="+bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+		env := []string{"HOME=" + home, "PW_DIR=" + pw, "GITHUB_STEP_SUMMARY=" + summary,
+			"PATH=" + bin + string(os.PathListSeparator) + os.Getenv("PATH")}
+		requireSpies(t, dir, bin, env, "node")
+		code, out := runBash(t, dir, script, env...)
 		if tc.ok {
 			if code != 0 || strings.Contains(out, "::error::") {
 				t.Errorf("%s: exited %d, want 0\n%s", tc.name, code, out)
@@ -372,5 +431,50 @@ func TestAFPV0435CCELiveRefusesAnUnqualifiedHeadlessShell(t *testing.T) {
 		if s := readText(t, summary); !strings.Contains(s, "The job fails instead of passing.") {
 			t.Errorf("%s: summary %q lacks the refusal", tc.name, s)
 		}
+	}
+}
+
+// V1-5806: a step run by runBash reaches its PATH spies even when the calling shell exported a
+// function or a BASH_ENV startup file that defines a command of the same name, and spyResolution
+// names a spy bash cannot execute instead of letting the host's command run.
+func TestV15806StepSpiesSurviveInheritedShellState(t *testing.T) {
+	testplatform.SkipPOSIXShell(t, "the step and its spies run under bash")
+	dir := t.TempDir()
+	bin := filepath.Join(dir, "bin")
+	writeExecutable(t, filepath.Join(bin, "go"), "echo spy\n")
+	startup := filepath.Join(dir, "startup.sh")
+	if err := os.WriteFile(startup, []byte("go() { echo shadow-startup; }\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("BASH_ENV", startup)
+	t.Setenv("BASH_FUNC_go%%", "() {  echo shadow-function\n}")
+	env := []string{"PATH=" + bin + string(os.PathListSeparator) + os.Getenv("PATH")}
+	if err := spyResolution(dir, bin, env, "go"); err != nil {
+		t.Errorf("inherited shell state shadows the spy: %v", err)
+	}
+	if code, out := runBash(t, dir, "go", env...); code != 0 || out != "spy\n" {
+		t.Errorf("step ran %q (exit %d), want the spy", out, code)
+	}
+
+	if err := os.WriteFile(filepath.Join(bin, "corvint-v15806-absent"), []byte("#!/bin/sh\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	err := spyResolution(dir, bin, env, "corvint-v15806-absent")
+	if err == nil || !strings.Contains(err.Error(), "not the spy") {
+		t.Errorf("a spy bash cannot execute must be reported, got %v", err)
+	}
+
+	// The V1-5806 shape: an unexecutable spy named like a host command (sh exists everywhere) lets
+	// bash fall through to the host's command, which must be reported too.
+	shadowed := filepath.Join(dir, "shadowed")
+	if err := os.MkdirAll(shadowed, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(shadowed, "sh"), []byte("#!/bin/sh\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	shEnv := []string{"PATH=" + shadowed + string(os.PathListSeparator) + os.Getenv("PATH")}
+	if err := spyResolution(dir, shadowed, shEnv, "sh"); err == nil || !strings.Contains(err.Error(), "not the spy") {
+		t.Errorf("an unexecutable spy shadowing a host command must be reported, got %v", err)
 	}
 }
