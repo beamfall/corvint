@@ -2422,8 +2422,8 @@ var mutatorCall = regexp.MustCompile(`^\s*\??\.\s*(?:add|addAll|addFirst|addLast
 // unseen: dirs.apply { add(x) }.
 var scopedMutation = regexp.MustCompile(`^\s*\??\.\s*(?:apply|also|run)\s*\{`)
 
-// added reports whether a value put in a collection or assigned again,
-// as projectDir in dirs.add(projectDir), resolves and names no whole module
+// added reports whether a value put in a collection, assigned again or
+// passed to a helper, as projectDir in dirs.add(projectDir), resolves and names no whole module
 // directory: a value assigned when declared is checked by wholeDir itself.
 func (r resolver) added(value string, at int) bool {
 	return r.value(value, at) && !r.anyWholeDir(splitArguments(value), 0)
@@ -2706,7 +2706,7 @@ func (r resolver) parameter(name string, at int) (ok, bound bool) {
 		if argument == nil {
 			argument = fallback
 		}
-		if argument == nil || !r.value(build[argument[0]:argument[1]], argument[0]) {
+		if argument == nil || !r.added(build[argument[0]:argument[1]], argument[0]) {
 			return false, true
 		}
 	}

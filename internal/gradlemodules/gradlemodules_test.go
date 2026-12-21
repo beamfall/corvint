@@ -1075,6 +1075,7 @@ func TestGMSV0004UnplacedReadFailsClosed(t *testing.T) {
 		"collection alias in a block":            {"app/build.gradle.kts", "val dirs = mutableListOf(\"fixtures\")\nrun { val alias = dirs; alias.add(providers.gradleProperty(\"fixturesDir\").get()) }\nandroid.sourceSets[\"test\"].resources.srcDirs(dirs)\n"},
 		"collection add module directory":        {"app/build.gradle.kts", "val dirs = mutableListOf<Any>(\"fixtures\")\ndirs.add(projectDir)\nandroid.sourceSets[\"test\"].resources.srcDirs(dirs)\n"},
 		"groovy append module directory":         {"app/build.gradle", "def dirs = ['fixtures']\ndirs << projectDir\nandroid { sourceSets { test { resources.srcDirs(dirs) } } }\n"},
+		"helper parameter module directory":      {"app/build.gradle.kts", "fun addFixtures(p: File) { android.sourceSets[\"test\"].resources.srcDir(p) }\naddFixtures(projectDir)\n"},
 		"zip file":                               {"app/build.gradle.kts", "val z = ZipFile(settingsObject.path)\n"},
 		"shadowed parameter":                     {"app/build.gradle.kts", "fun load(name: String) = file(name).readText()\nval t = load(settingsObject.path)\n"},
 		"lambda over lookup":                     {"app/build.gradle.kts", "val xs = listOf(\"a\").map { System.getenv(it) }\nval t = xs.map { file(it).readText() }\n"},
