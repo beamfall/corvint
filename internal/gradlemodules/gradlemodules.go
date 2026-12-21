@@ -2079,13 +2079,21 @@ func qualifiedTask(value string) bool {
 // argument or receiver, so a path that reaches a read by any route the
 // source-side tracing misses still fails closed (GMS-V0-004).
 var (
-	sinkCall    = regexp.MustCompile(`\b(file|files|fileTree|srcDir|srcDirs|setSrcDirs|from|into|dir|resolve|resolveSibling|File|Paths\.get|Path\.of|Path|Files\.\w+|FileInputStream|FileReader|FileTree|RandomAccessFile|ZipFile|JarFile)\s*(?:<[\w\s.,<>?*]*>\s*)?\(`)
-	hiddenSink  = regexp.MustCompile("::(?:file|files|fileTree|uri|srcDir|srcDirs|from|into|dir|resolve|resolveSibling|File|Path|ZipFile|JarFile|RandomAccessFile|File\\w+)\\b|`[A-Za-z_]\\w*`")
-	assignSink  = regexp.MustCompile(`\b(srcDirs|srcDir|source)[ \t]*\+?=`)
-	readerSink  = regexp.MustCompile(`\??\.\s*(readText|readLines|readBytes|inputStream|bufferedReader|reader|forEachLine|useLines|eachLine|withReader|newReader|newInputStream|getText|text)\b`)
-	sinkToken   = regexp.MustCompile(`[A-Za-z_]\w*`)
-	namedLabel  = regexp.MustCompile(`^\s*(?::|=[^=])`)
-	resolvedIDs = map[string]bool{
+	sinkCall = regexp.MustCompile(`\b(file|files|fileTree|zipTree|tarTree|fromFile|uri|getPath|srcFile|srcDir|srcDirs|setSrcDirs|from|into|dir|dirs|resolve|resolveSibling|File|Paths\.get|Path\.of|Path|Files\.\w+|FileInputStream|FileReader|FileTree|RandomAccessFile|ZipFile|JarFile)\s*(?:<[\w\s.,<>?*]*>\s*)?\(`)
+	// hiddenSink finds code that can give a read or a project lookup another
+	// name: an import alias, a member import of the NIO path factories, a type
+	// alias, a callable reference and a name in backticks that needs none.
+	hiddenSink = regexp.MustCompile("\\bimport\\s+[\\w.`]+[ \\t]+as[ \\t]+[\\w`]+|\\bimport\\s+java\\.nio\\.file\\.(?:Paths|Path|Files)\\.[\\w*]+|\\btypealias\\s+\\w+|::\\s*`?\\w+|`[A-Za-z_]\\w*`")
+	// harmlessReference names the references that read no file and find no
+	// project; a reference to a function the build declares is one too, since
+	// the function's own reads are checked.
+	harmlessReference = regexp.MustCompile(`^::\s*(?:class|contains|isBlank|isNotBlank|isEmpty|isNotEmpty|trim|lowercase|uppercase|toInt|toLong)$`)
+	pathReference     = regexp.MustCompile(`^::\s*(?:file|files|fileTree|zipTree|tarTree|uri|project|include|includeBuild)$`)
+	assignSink        = regexp.MustCompile(`\b(srcDirs|srcDir|srcFile|source)[ \t]*\+?=`)
+	readerSink        = regexp.MustCompile(`\??\.\s*(readText|readLines|readBytes|inputStream|bufferedReader|reader|forEachLine|useLines|eachLine|withReader|newReader|newInputStream|getText|text)\b`)
+	sinkToken         = regexp.MustCompile(`[A-Za-z_]\w*`)
+	namedLabel        = regexp.MustCompile(`^\s*(?::|=[^=])`)
+	resolvedIDs       = map[string]bool{
 		"file": true, "files": true, "fileTree": true, "File": true, "dir": true, "resolve": true,
 		"project": true, "rootProject": true, "projectDir": true, "rootDir": true, "layout": true,
 		"projectDirectory": true, "buildDirectory": true, "buildDir": true, "asFile": true, "get": true,
@@ -2113,6 +2121,11 @@ var (
 	}
 )
 
+// declaresFunction reports whether build itself declares a function name.
+func declaresFunction(build, name string) bool {
+	return regexp.MustCompile(`\bfun\s+` + regexp.QuoteMeta(name) + `\s*\(`).MatchString(build)
+}
+
 // unresolvedRead returns the first read in build whose path this reader
 // cannot place, or "": an argument or receiver built from anything but
 // string literals, the project's own directories, Gradle's outputs and
@@ -2130,12 +2143,17 @@ func unresolvedRead(build string, vouched []string) string {
 		argument string
 		call     string
 	}
-	// listOf(p).map(::file) reads each p without a call the sinks below
-	// find, and `file`(p) is a call under a quoted name.
+	// listOf(p).map(::file) reads each p, and FixtureInput(p) under an import
+	// alias, without a call the sinks below find.
 	for _, m := range hiddenSink.FindAllStringIndex(build, -1) {
-		if hidden := build[m[0]:m[1]]; !inLiteral(m[0]) && !slices.Contains(vouched, hidden) {
-			return hidden
+		hidden := build[m[0]:m[1]]
+		if inLiteral(m[0]) || slices.Contains(vouched, hidden) || harmlessReference.MatchString(hidden) {
+			continue
 		}
+		if name, ok := strings.CutPrefix(hidden, "::"); ok && !pathReference.MatchString(hidden) && declaresFunction(build, strings.TrimSpace(name)) {
+			continue
+		}
+		return hidden
 	}
 	var sinks []sink
 	for _, m := range sinkCall.FindAllStringIndex(build, -1) {

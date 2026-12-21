@@ -67,3 +67,7 @@ recorded nor refused. Every round had found another Groovy spelling, and neither
 serves (beamfall-android, beamfall-android-ui) has a Groovy build, so a Groovy settings or build file now selects Full and the Groovy
 reading is removed. Settings files are held to the build files' rule: a read the reader cannot place
 is refused. `beamfall-android` needs one more vouch for that, `::file`.
+
+The next run, on `b75abd6f6`, scored 3/5 on two Kotlin renames: an import alias of a stream
+constructor and a `::project` reference. The list of refused references is now a list of accepted
+ones; any other callable reference, import alias or type alias selects Full.

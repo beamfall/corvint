@@ -78,10 +78,13 @@ All requirements are experimental under the owner's standing lane auto-accept (2
   - any other read in the settings file whose path the reader cannot place, by the same rule as a
     build file's below, unless `computedSettings` holds the exact text the reason names; a literal
     read from the root directory (`rootDir.resolve("x")`) is placed
-  - a callable reference that can read a path unseen (`::file`, `::File`, `::uri`, as in
-    `paths.map(::file)`), or a plain name in backticks (`` `file`(p) ``), in a settings or build file,
-    unless `computedSettings` or `computedReads` holds its exact text; a name that needs its backticks
-    (`` `java-library` ``) is accepted
+  - code that can give a read or a project lookup another name, in a settings or build file: an import
+    alias (`import java.io.FileInputStream as X`), a member import of `Paths`, `Path` or `Files`, a
+    `typealias`, a plain name in backticks (`` `file`(p) ``) and a callable reference
+    (`paths.map(::file)`, `listOf(":core").map(::project)`), unless `computedSettings` or
+    `computedReads` holds the exact text the reason names. `::class`, a string check
+    (`text::contains`), a reference to a function the file declares and a name that needs its
+    backticks (`` `java-library` ``) are accepted
   - a Java or Kotlin file API call in the settings file (`File`, `FileInputStream`, `FileReader`,
     `RandomAccessFile`, `ZipFile`, `JarFile`, Kotlin's `Path`, `Paths.get`, `Path.of`, any `Files.`
     method such as `Files.readString`) other than `File(rootDir, "x")`,
@@ -128,7 +131,7 @@ All requirements are experimental under the owner's standing lane auto-accept (2
   - a computed `rootProject.file` path, unless `computedReads` names that module and that exact
     argument, the project vouching that it names nothing a test reads in the repository
   - a computed or joined module-relative string literal that a path call takes (`file`, `files`,
-    `fileTree`, `srcDir`, `srcDirs`, `setSrcDirs`, `resources`, `from`, `into`, `dir`, `resolve`,
+    `fileTree`, `zipTree`, `tarTree`, `fromFile`, `uri`, `getPath`, `srcFile`, `srcDir`, `srcDirs`, `setSrcDirs`, `resources`, `from`, `into`, `dir`, `resolve`,
     `resolveSibling`, `File`, `Paths.get`, `Path.of`, as an argument or anywhere inside one: a nested
     call, typed collection or lambda, `srcDirs = listOf("x")`, or through a
     name declared from it, as in `val p = "$fixtures/data"` then `srcDir(p)`, whatever type it declares,
@@ -372,7 +375,7 @@ Beamfall Android), never to a smaller set.
 | `GMS-V0-001` | `Select` over `fs.FS` in `internal/gradlemodules/gradlemodules.go` | `TestGMSV0006LeafChangeSelectsOnlyItself`, `TestGMSV0007CoreChangeSelectsDependents` (both read an in-memory `fstest.MapFS`) |
 | `GMS-V0-002` | `Config.Validate`; `gradleDeclaration` in `internal/sessiontest/declared.go` | `TestGMSV0002InvalidConfigIsFull`, `TestGMSV0002GradleDeclaration` |
 | `GMS-V0-003` | `MaxFileBytes`, `readFirst` | `TestGMSV0004UnmodelledSettingsFailClosed` (oversized case) |
-| `GMS-V0-004` | `readProject`; `os.OpenRoot` in `cmd/corvint/test.go` | `TestGMSV0004UnmodelledSettingsFailClosed`, `TestGMSV0004InlineIncludes`, `TestGMSV0004SymlinkOutsideCheckout`, `TestGMSV0004VouchedComputedRead`, `TestGMSV0004CommentsInStrings`, `TestGMSV0004JoinedRelativePath`, `TestGMSV0004ComputedRootBuildPath`, `TestGMSV0004ComputedSettingsPath`, `TestGMSV0004MultilineInclude`, `TestGMSV0004RootValueAndLinkedRead`, `TestGMSV0004GroovyScriptFailsClosed`, `TestGMSV0004ProjectComparisonIsNotACall`, `TestGMSV0004RootBuildChainedPath`, `TestGMSV0004OwnReadThroughLink`, `TestGMSV0004SettingsAppliesScript`, `TestGMSV0004RootValueSourceAndLinkedSettingsPath`, `TestGMSV0004PlainLocalReadLinkAndChain`, `TestGMSV0004SettingsFilesRead`, `TestGMSV0004QuotedAccessorAndSettingsChain`, `TestGMSV0004ComputedModuleReadFailsClosed`, `TestGMSV0004RenameAndTwoBuildFilesFailClosed`, `TestGMSV0004UnmodelledPathArgumentsFailClosed`, `TestGMSV0004UnplacedReadFailsClosed`, `TestGMSV0004UnplacedSettingsReadFailsClosed` |
+| `GMS-V0-004` | `readProject`; `os.OpenRoot` in `cmd/corvint/test.go` | `TestGMSV0004UnmodelledSettingsFailClosed`, `TestGMSV0004InlineIncludes`, `TestGMSV0004SymlinkOutsideCheckout`, `TestGMSV0004VouchedComputedRead`, `TestGMSV0004CommentsInStrings`, `TestGMSV0004JoinedRelativePath`, `TestGMSV0004ComputedRootBuildPath`, `TestGMSV0004ComputedSettingsPath`, `TestGMSV0004MultilineInclude`, `TestGMSV0004RootValueAndLinkedRead`, `TestGMSV0004GroovyScriptFailsClosed`, `TestGMSV0004ProjectComparisonIsNotACall`, `TestGMSV0004RootBuildChainedPath`, `TestGMSV0004OwnReadThroughLink`, `TestGMSV0004SettingsAppliesScript`, `TestGMSV0004RootValueSourceAndLinkedSettingsPath`, `TestGMSV0004PlainLocalReadLinkAndChain`, `TestGMSV0004SettingsFilesRead`, `TestGMSV0004QuotedAccessorAndSettingsChain`, `TestGMSV0004ComputedModuleReadFailsClosed`, `TestGMSV0004RenameAndTwoBuildFilesFailClosed`, `TestGMSV0004UnmodelledPathArgumentsFailClosed`, `TestGMSV0004UnplacedReadFailsClosed`, `TestGMSV0004UnplacedSettingsReadFailsClosed`, `TestGMSV0004RenamedReadFailsClosed` |
 | `GMS-V0-005` | `rootConfig`, `configDirs` | `TestGMSV0005BuildConfigurationIsFull` |
 | `GMS-V0-006` | `Select` ownership | `TestGMSV0006LeafChangeSelectsOnlyItself` |
 | `GMS-V0-007` | `Select` reverse-dependency walk | `TestGMSV0007CoreChangeSelectsDependents` |

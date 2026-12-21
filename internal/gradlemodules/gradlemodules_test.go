@@ -1477,3 +1477,56 @@ func TestGMSV0004UnplacedSettingsReadFailsClosed(t *testing.T) {
 		}
 	}
 }
+
+// GMS-V0-004: code that gives a file read or a project lookup another name
+// selects Full, and so does a computed path under a less common path call,
+// unless gradle.computedReads vouches for the text the reason names (V1-5813).
+func TestGMSV0004RenamedReadFailsClosed(t *testing.T) {
+	core := []string{"core/src/main/kotlin/Core.kt"}
+	build := func(path, text string) fstest.MapFS {
+		files := fixture()
+		files[path] = &fstest.MapFile{Data: []byte(text)}
+		return files
+	}
+	for name, tc := range map[string]struct{ text, vouch string }{
+		"import alias":       {"import java.io.FileInputStream as FixtureInput\nval s = FixtureInput(System.getenv(\"FIXTURE_FILE\"))\n", "import java.io.FileInputStream as FixtureInput"},
+		"member import":      {"import java.nio.file.Paths.get\nval s = get(fixtureHome).toFile()\n", "import java.nio.file.Paths.get"},
+		"type alias":         {"typealias FixtureInput = java.io.FileInputStream\nval s = FixtureInput(fixtureHome)\n", "typealias FixtureInput"},
+		"project reference":  {"listOf(\":core\").map(::project).forEach { dependencies.add(\"implementation\", it) }\n", "::project"},
+		"bound reference":    {"listOf(\":core\").map(project::project).forEach { dependencies.add(\"implementation\", it) }\n", "::project"},
+		"quoted reference":   {"listOf(\":core\").map(::`project`)\n", ""},
+		"stream constructor": {"val s = listOf(fixtureHome).map(java.io::FileInputStream)\n", ""},
+		"own name for file":  {"fun project(p: String) = p\nlistOf(\":core\").map(::project)\n", ""},
+		"archive":            {"val s = zipTree(fixtureHome)\n", "fixtureHome"},
+		"file system":        {"val s = java.nio.file.FileSystems.getDefault().getPath(fixtureHome)\n", "fixtureHome"},
+		"text resource":      {"val s = resources.text.fromFile(fixtureHome)\n", ""},
+		"manifest":           {"android.sourceSets[\"test\"].manifest.srcFile(fixtureHome)\n", "fixtureHome"},
+	} {
+		files := build("app/build.gradle.kts", tc.text)
+		if got := Select(files, config(), core, nil); !got.Full {
+			t.Errorf("%s: a renamed read narrowed: %+v", name, got)
+		}
+		if tc.vouch == "" {
+			continue
+		}
+		vouched := config()
+		vouched.ComputedReads = map[string][]string{":app": {tc.vouch}}
+		if got := Select(files, vouched, core, nil); got.Full {
+			t.Errorf("%s: a vouched name was not accepted: %+v", name, got)
+		}
+	}
+	if got := Select(build("build.gradle.kts", "import java.io.File as F\n"), config(), core, nil); !got.Full {
+		t.Errorf("a root build import alias narrowed: %+v", got)
+	}
+	for name, text := range map[string]string{
+		"class":        "tasks.withType(Test::class.java)\n",
+		"own function": "fun label(p: String) = p.trim()\nval s = listOf(\"a\").map(::label)\n",
+		"string check": "val ok = listOf(\"a\").all(text::contains)\n",
+		"plain import": "import java.util.Properties\nval p = Properties()\n",
+		"message":      "logger.lifecycle(\"import a.B as C, typealias D, ::file\")\n",
+	} {
+		if got := Select(build("app/build.gradle.kts", text), config(), core, nil); got.Full {
+			t.Errorf("%s: harmless code selected Full: %+v", name, got)
+		}
+	}
+}
