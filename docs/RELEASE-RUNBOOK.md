@@ -145,6 +145,10 @@ output directories outside the checkout; the reproducibility script refuses one 
    that is not the candidate or its descendant, or a selected tag that is not a published release
    or whose archive cannot be fetched or verified, fails the gate instead; supply
    `previous_release_tag` and `previous_release_oid` for a published nonancestor predecessor.
+   A published release whose tag a rewrite of `main` left unreachable (`v1.0.0-rc.3` after V1-5621)
+   is pinned with its direct tag OID in `script/core-n1-preserved-releases.tsv`, so scheduled runs
+   select it without inputs (CCF-V1-007); add a line there, by review, when a rewrite strands
+   another published release.
 
    ```sh
    bash -o pipefail -c 'make core-n1-replay CORE_N1_TAG=vW.V.U 2>&1 | tee "$1"' _ "/abs/release/X.Y.Z/core-n1-replay.txt"

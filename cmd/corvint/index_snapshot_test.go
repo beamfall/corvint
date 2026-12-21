@@ -389,3 +389,28 @@ func TestIndexReceiptReportsSourceBytes_IDXSNAPV0911(t *testing.T) {
 		t.Fatalf("build_ms = %v", receipt["build_ms"])
 	}
 }
+
+// TestSnapshotMissNoticeNeverPrecedesARefusal pins IDX-SNAP-V0-102 against CCF-V1-004: with the
+// notice floor at zero, so every miss build is "slow" as on a loaded host, an `impact` refusal
+// keeps stderr to its one JSON envelope while a successful `impact` still names the miss. It is not
+// parallel because it lowers the package-level floor, which parallel tests read.
+func TestSnapshotMissNoticeNeverPrecedesARefusal(t *testing.T) {
+	floor := snapshotMissNoticeAfter
+	snapshotMissNoticeAfter = 0
+	t.Cleanup(func() { snapshotMissNoticeAfter = floor })
+	root := impactCLIRepository(t)
+
+	code, stdout, stderr := runCLI(t, "--root", root, "impact", "pkg/absent.go")
+	decodeCoreRefusal(t, code, stdout, stderr)
+	if strings.Contains(stderr, "no index snapshot matches this tree") {
+		t.Fatalf("refusal stderr carries the miss notice: %q", stderr)
+	}
+
+	code, _, stderr = runCLI(t, "--root", root, "impact", "pkg/main.go")
+	if code != 0 {
+		t.Fatalf("impact exit %d, stderr=%q", code, stderr)
+	}
+	if !strings.HasPrefix(stderr, "corvint impact: no index snapshot matches this tree") || strings.Count(stderr, "\n") != 1 {
+		t.Fatalf("successful miss stderr = %q, want the one notice line", stderr)
+	}
+}

@@ -116,7 +116,10 @@ func lbPlan(tb testing.TB, file string, in PlanInput) Selection {
 // count before or after the runs is reported NOT_JUDGED, as PRB-V0-028 and
 // PRB-V0-039 treat a contended perf run; a quiet or unobserved host is judged.
 // Contention never excuses a p95 beyond contendedPlanBudgetFactor times the
-// budget, and an explicit LINECOV_PLAN_P95_BUDGET is always judged.
+// budget, and an explicit LINECOV_PLAN_P95_BUDGET is always judged. Process
+// CPU also scales with the host's speed (p95 118 and 121 ms on hosted nightly
+// runners, #192), so a calibration probe timed around the runs judges a slower
+// host in probe units (judgeCalibratedPlanBudget, MCJ-V0-025).
 func TestLazyPlanBudget(t *testing.T) {
 	file, in := lbInputs(t)
 	sel := lbPlan(t, file, in)
@@ -130,12 +133,20 @@ func TestLazyPlanBudget(t *testing.T) {
 	}
 	const runs = 40
 	loadBefore, loadedBefore := hostLoad1()
+	probeBefore, err := planProbeP95(runs)
+	if err != nil {
+		t.Fatal(err)
+	}
 	wallStart := time.Now()
 	p50, p95, err := measurePlanCPU(runs, planCPUTime, func() { lbPlan(t, file, in) })
 	if err != nil {
 		t.Fatal(err)
 	}
 	wall := time.Since(wallStart)
+	probeAfter, err := planProbeP95(runs)
+	if err != nil {
+		t.Fatal(err)
+	}
 	loadAfter, loadedAfter := hostLoad1()
 	// Under -race (raceScale > 1) the lazy path also decodes the 20 MB index on
 	// every run: process CPU p95 was 0.55 s on an idle 4-core linux/amd64 host,
@@ -157,6 +168,8 @@ func TestLazyPlanBudget(t *testing.T) {
 	st, _ := os.Stat(file)
 	t.Logf("index %d bytes; %d changed files, %d units, %d tests declared, %d kept by coverage, %d excluded; open+plan CPU p50 %s p95 %s (budget %s), wall total %s",
 		st.Size(), len(in.Change), sel.Counts.Units, sel.Counts.TestsDeclared, sel.Counts.TestsCoverage, sel.Counts.TestsExcluded, p50, p95, budget, wall)
+	t.Logf("calibration probe CPU p95 %s before and %s after (reference %s)", probeBefore, probeAfter, referencePlanProbeP95)
+	judgeCalibratedPlanBudget(t, "GLS-V0-003", p95, budget, override != "", probeBefore, probeAfter)
 	if p95 > budget {
 		cores := runtime.NumCPU()
 		if override == "" && p95 <= contendedPlanBudgetFactor*budget && planBudgetContended(loadBefore, loadAfter, loadedBefore && loadedAfter, cores) {
