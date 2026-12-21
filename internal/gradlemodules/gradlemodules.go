@@ -52,8 +52,10 @@ type Config struct {
 	// ComputedReads vouches, per Gradle project path, for the exact
 	// arguments of computed `rootProject.file` reads in its build file that
 	// name nothing a test reads in the repository, such as a release
-	// keystore chosen by an environment variable. Any other computed root
-	// read still selects Full (GMS-V0-004).
+	// keystore chosen by an environment variable, and the exact string
+	// literals, quotes included, of computed module-relative path-call
+	// arguments that stay under their static prefix. Any other computed
+	// root or path-call read still selects Full (GMS-V0-004).
 	ComputedReads map[string][]string `json:"computedReads,omitempty"`
 	// ComputedSettings vouches for the exact arguments of computed uri,
 	// file and includeBuild calls in the settings file that name nothing
@@ -816,6 +818,17 @@ func readProject(fsys fs.FS, vouched map[string][]string, vouchedSettings []stri
 				// under fixtures: the static prefix's directory covers them,
 				// and is shared when a nested module overlaps it (GMS-V0-008).
 				if prefix, computed := computedPrefix(read, joined(build[:loc[0]], build[loc[1]:])); computed {
+					// Its variable part can name any path, ../core included,
+					// so a path call that takes it fails closed unless the
+					// project vouches for the literal; a message string no
+					// path call takes is not a read (GMS-V0-004, GMS-V0-008).
+					literal := build[loc[0]:loc[1]]
+					if !pathArgument(build, loc[0]) {
+						continue
+					}
+					if !slices.Contains(vouched[module], literal) {
+						return project{}, fmt.Errorf("%s reads a computed path %s that gradle.computedReads does not vouch for", name, literal)
+					}
 					cover, ok := relativeDir(dir, prefix)
 					if !ok || !within(cover, dir) {
 						continue
@@ -953,6 +966,86 @@ func computedPrefix(read string, isJoined bool) (prefix string, computed bool) {
 		return ".", true
 	}
 	return read[:slash], true
+}
+
+// pathCalls are the calls whose string arguments name a path: Gradle's
+// file, files, fileTree and source-set calls, copy specs, directory and
+// resolve calls on a path, and java.io.File.
+var pathCalls = map[string]bool{
+	"file": true, "files": true, "fileTree": true, "srcDir": true, "srcDirs": true, "setSrcDirs": true,
+	"resources": true, "from": true, "into": true, "dir": true, "resolve": true, "resolveSibling": true,
+	"File": true, "Paths.get": true, "Path.of": true,
+}
+
+// collectionCalls build a collection whose elements the enclosing call takes,
+// as in srcDirs(listOf("a", "$b")).
+var collectionCalls = map[string]bool{"listOf": true, "setOf": true, "arrayOf": true, "mutableListOf": true, "mutableSetOf": true}
+
+var (
+	trailingName  = regexp.MustCompile(`((?:Paths\.|Path\.)?[A-Za-z_]\w*)\s*$`)
+	assignedList  = regexp.MustCompile(`([A-Za-z_]\w*)\s*\+?=\s*$`)
+	bareCallStart = regexp.MustCompile(`(?:^|[\s.])([A-Za-z_]\w*)\s+$`)
+)
+
+// pathArgument reports whether the string literal starting at start is taken
+// by a path call: an argument of file(...) or srcDir(...), Groovy's
+// srcDir "x" and srcDirs = ["x"], or an element of a collection such a call
+// takes. A string in any other call or assignment, such as a message, is not.
+// It errs toward true, which fails closed.
+func pathArgument(build string, start int) bool {
+	literals := stringLiteral.FindAllStringIndex(build, -1)
+	// Groovy's bare srcDir "x": the call name ends the line's text before it.
+	line := build[strings.LastIndexByte(build[:start], '\n')+1 : start]
+	if m := bareCallStart.FindStringSubmatch(line); m != nil && pathCalls[m[1]] {
+		return true
+	}
+	at := start
+	for {
+		opener := enclosingOpener(build, at, literals)
+		if opener < 0 || build[opener] == '{' {
+			return false
+		}
+		before := build[:opener]
+		if build[opener] == '[' {
+			if m := assignedList.FindStringSubmatch(before); m != nil {
+				return pathCalls[m[1]]
+			}
+			return false
+		}
+		m := trailingName.FindStringSubmatch(before)
+		if m == nil {
+			return false
+		}
+		if pathCalls[m[1]] {
+			return true
+		}
+		if !collectionCalls[m[1]] {
+			return false
+		}
+		at = opener - len(m[0])
+	}
+}
+
+// enclosingOpener returns the index of the innermost unclosed (, [ or {
+// before at, skipping string literals whole; -1 when there is none.
+func enclosingOpener(build string, at int, literals [][]int) int {
+	depth := 0
+	for i := at - 1; i >= 0; i-- {
+		if j := slices.IndexFunc(literals, func(l []int) bool { return l[0] <= i && i < l[1] }); j >= 0 {
+			i = literals[j][0]
+			continue
+		}
+		switch build[i] {
+		case ')', ']', '}':
+			depth++
+		case '(', '[', '{':
+			if depth == 0 {
+				return i
+			}
+			depth--
+		}
+	}
+	return -1
 }
 
 func joined(before, after string) bool {

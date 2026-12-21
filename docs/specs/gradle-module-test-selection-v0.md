@@ -48,7 +48,9 @@ All requirements are experimental under the owner's standing lane auto-accept (2
     in the settings file that name nothing inside the repository (a sibling checkout chosen by an
     environment variable); any other computed settings path selects FULL
   - optional `computedReads`: per-module exact arguments of computed `rootProject.file` reads that
-    the project vouches name nothing a test reads in the repository (GMS-V0-004).
+    the project vouches name nothing a test reads in the repository, and exact string literals
+    (quotes included) of computed module-relative path-call arguments that the project vouches stay
+    under their static prefix (GMS-V0-004).
 
   Unknown members, an invalid module path or task, or an escaping glob or `reads` path MUST make the declaration
   Invalid. So MUST a language the `languages` member does not declare with a full command. An
@@ -86,6 +88,13 @@ All requirements are experimental under the owner's standing lane auto-accept (2
     (`include(":a:b")` creates `:a`)
   - a computed `rootProject.file` path, unless `computedReads` names that module and that exact
     argument, the project vouching that it names nothing a test reads in the repository
+  - a computed or joined module-relative string literal that a path call takes (`file`, `files`,
+    `fileTree`, `srcDir`, `srcDirs`, `setSrcDirs`, `resources`, `from`, `into`, `dir`, `resolve`,
+    `resolveSibling`, `File`, `Paths.get`, `Path.of`, as an argument, through `listOf`-style
+    collections, Groovy's bare `srcDir "x"` or `srcDirs = ["x"]`), unless `computedReads` names
+    that module and that exact literal: its variable can leave the static prefix
+    (`"$fixtures/data"` with `fixtures` set to `../core/fixtures`). A computed string that no path
+    call takes, such as an exception or log message, is not a read
   - an escaping `rootProject.file` path
   - a root read followed by a call that names another path (`resolve`, `resolveSibling`, `parent`,
     `dir`, `file`, `files`, `div`, `toPath`, `normalize`, `relativize` or a `/` operator), also after
@@ -144,7 +153,7 @@ All requirements are experimental under the owner's standing lane auto-accept (2
   `rootProject.file(...)` or `rootDir.resolve(...)` path, or through any string literal with a `..`
   segment in its build file, whatever call or assignment carries it (`file("../x")`, Groovy's
   `srcDir "../x"`, `srcDirs = ["a", "../x"]`; for a nested module's directory, any module-relative
-  literal such as `srcDir("fixtures/data")`, or the directory of the static part of a computed or joined one such as `srcDir("fixtures/$variant")`), MUST own changes under that directory, beside the
+  literal such as `srcDir("fixtures/data")`, or the directory of the static part of a computed or joined one that `computedReads` vouches for, such as `srcDir("fixtures/$variant")`), MUST own changes under that directory, beside the
   directory's own module. So MUST a module for each path its `reads` entry declares. A literal in
   the root build file that names a path inside a module (`subprojects { srcDir(rootProject.file(
   "core/fixtures")) }`), or a directory that holds modules (`rootProject.file("libs")` over
@@ -225,7 +234,7 @@ Beamfall Android), never to a smaller set.
 | `GMS-V0-001` | `Select` over `fs.FS` in `internal/gradlemodules/gradlemodules.go` | `TestGMSV0006LeafChangeSelectsOnlyItself`, `TestGMSV0007CoreChangeSelectsDependents` (both read an in-memory `fstest.MapFS`) |
 | `GMS-V0-002` | `Config.Validate`; `gradleDeclaration` in `internal/sessiontest/declared.go` | `TestGMSV0002InvalidConfigIsFull`, `TestGMSV0002GradleDeclaration` |
 | `GMS-V0-003` | `MaxFileBytes`, `readFirst` | `TestGMSV0004UnmodelledSettingsFailClosed` (oversized case) |
-| `GMS-V0-004` | `readProject`; `os.OpenRoot` in `cmd/corvint/test.go` | `TestGMSV0004UnmodelledSettingsFailClosed`, `TestGMSV0004InlineIncludes`, `TestGMSV0004SymlinkOutsideCheckout`, `TestGMSV0004VouchedComputedRead`, `TestGMSV0004CommentsInStrings`, `TestGMSV0004JoinedRelativePath`, `TestGMSV0004ComputedRootBuildPath`, `TestGMSV0004ComputedSettingsPath`, `TestGMSV0004MultilineInclude`, `TestGMSV0004RootValueAndLinkedRead`, `TestGMSV0004GroovyCallsWithoutParentheses`, `TestGMSV0004ProjectComparisonIsNotACall`, `TestGMSV0004RootBuildChainedPath`, `TestGMSV0004OwnReadThroughLink`, `TestGMSV0004SettingsAppliesScript`, `TestGMSV0004RootValueSourceAndLinkedSettingsPath`, `TestGMSV0004PlainLocalReadLinkAndChain`, `TestGMSV0004SettingsFilesRead`, `TestGMSV0004QuotedAccessorAndSettingsChain` |
+| `GMS-V0-004` | `readProject`; `os.OpenRoot` in `cmd/corvint/test.go` | `TestGMSV0004UnmodelledSettingsFailClosed`, `TestGMSV0004InlineIncludes`, `TestGMSV0004SymlinkOutsideCheckout`, `TestGMSV0004VouchedComputedRead`, `TestGMSV0004CommentsInStrings`, `TestGMSV0004JoinedRelativePath`, `TestGMSV0004ComputedRootBuildPath`, `TestGMSV0004ComputedSettingsPath`, `TestGMSV0004MultilineInclude`, `TestGMSV0004RootValueAndLinkedRead`, `TestGMSV0004GroovyCallsWithoutParentheses`, `TestGMSV0004ProjectComparisonIsNotACall`, `TestGMSV0004RootBuildChainedPath`, `TestGMSV0004OwnReadThroughLink`, `TestGMSV0004SettingsAppliesScript`, `TestGMSV0004RootValueSourceAndLinkedSettingsPath`, `TestGMSV0004PlainLocalReadLinkAndChain`, `TestGMSV0004SettingsFilesRead`, `TestGMSV0004QuotedAccessorAndSettingsChain`, `TestGMSV0004ComputedModuleReadFailsClosed` |
 | `GMS-V0-005` | `rootConfig`, `configDirs` | `TestGMSV0005BuildConfigurationIsFull` |
 | `GMS-V0-006` | `Select` ownership | `TestGMSV0006LeafChangeSelectsOnlyItself` |
 | `GMS-V0-007` | `Select` reverse-dependency walk | `TestGMSV0007CoreChangeSelectsDependents` |

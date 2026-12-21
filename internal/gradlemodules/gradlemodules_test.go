@@ -706,7 +706,10 @@ func TestGMSV0004OwnReadThroughLink(t *testing.T) {
 		files := fixture()
 		files["feature-x/build.gradle.kts"] = &fstest.MapFile{Data: []byte("sourceSets { test { resources.srcDir(" + read + ") } }\n")}
 		files["feature-x/fixtures"] = &fstest.MapFile{Data: []byte("../core/fixtures"), Mode: fs.ModeSymlink}
-		if got := Select(files, config(), []string{"core/fixtures/a.json"}, nil); !got.Full || !strings.Contains(got.Reason, "link") {
+		// A vouched computed read is still link-checked.
+		vouched := config()
+		vouched.ComputedReads = map[string][]string{":feature-x": {`"fixtures/$variant"`}}
+		if got := Select(files, vouched, []string{"core/fixtures/a.json"}, nil); !got.Full || !strings.Contains(got.Reason, "link") {
 			t.Fatalf("read %s through a link was modelled: %+v", read, got)
 		}
 	}
@@ -796,9 +799,11 @@ func TestGMSV0008EscapedPlainRead(t *testing.T) {
 	}
 }
 
-// GMS-V0-008: a computed or joined read into a nested module selects the
-// reading module through its static prefix.
+// GMS-V0-008: a vouched computed or joined read into a nested module selects
+// the reading module through its static prefix.
 func TestGMSV0008ComputedReadUnderNestedModule(t *testing.T) {
+	vouched := config()
+	vouched.ComputedReads = map[string][]string{":app": {`"fixtures/$variant"`, `"fixtures/"`, `"${variant}/data"`, `"data/$variant"`}}
 	for name, build := range map[string]string{
 		"template": "val variant = \"data\"\nsourceSets { test { resources.srcDir(\"fixtures/$variant\") } }\n",
 		"joined":   "val variant = \"data\"\nsourceSets { test { resources.srcDir(\"fixtures/\" + variant) } }\n",
@@ -814,9 +819,53 @@ func TestGMSV0008ComputedReadUnderNestedModule(t *testing.T) {
 		if name == "spaced" {
 			changed = "app/fixtures/data set/x.json"
 		}
-		got := Select(files, config(), []string{changed}, nil)
+		got := Select(files, vouched, []string{changed}, nil)
 		if !got.Full && !slices.Contains(got.Modules, ":app") {
 			t.Errorf("%s: a computed read did not select its reader: %+v", name, got)
 		}
+	}
+}
+
+// GMS-V0-004, GMS-V0-008: the variable part of a computed path-call argument
+// can leave its static prefix ("$fixtures/data" with fixtures=../core/fixtures),
+// so it selects Full unless gradle.computedReads vouches for the literal; a
+// computed message string no path call takes still narrows (V1-5813).
+func TestGMSV0004ComputedModuleReadFailsClosed(t *testing.T) {
+	changed := []string{"feature-x/src/main/kotlin/X.kt"}
+	for name, build := range map[string]string{
+		"prefix variable": "val fixtures = providers.gradleProperty(\"fixturesDir\").get()\nsourceSets { test { resources.srcDir(\"$fixtures/data\") } }\n",
+		"suffix variable": "sourceSets { test { resources.srcDir(\"data/$v\") } }\n",
+		"joined":          "sourceSets { test { resources.srcDir(\"data/\" + v) } }\n",
+		"file":            "val x = file(\"data/${v}/x.json\").readText()\n",
+		"nested in list":  "sourceSets { test { resources.srcDirs(listOf(\"a\", \"data/$v\")) } }\n",
+		"groovy bare":     "sourceSets { test { resources.srcDir \"data/$v\" } }\n",
+		"groovy list":     "sourceSets { test { resources.srcDirs = [\"a\", \"data/$v\"] } }\n",
+		"multiline call":  "sourceSets { test { resources.srcDir(\n    \"data/$v\"\n) } }\n",
+		"after a paren":   "sourceSets { test { resources.srcDir(\")\".let { file(\"data/$v\") }) } }\n",
+	} {
+		files := fixture()
+		files["app/build.gradle.kts"] = &fstest.MapFile{Data: []byte(build)}
+		if got := Select(files, config(), changed, nil); !got.Full {
+			t.Errorf("%s: an unvouched computed path read narrowed: %+v", name, got)
+		}
+	}
+	for name, build := range map[string]string{
+		"exception": "if (bad) throw GradleException(\"engine-set: $moduleLabel (composite kit) disagrees with ${doc.name}\")\n",
+		"logger":    "tasks.register(\"x\") { doLast { logger.lifecycle(\"blessed $n baseline(s) into ${dir.name}\") } }\n",
+		"lambda":    "val names = listOf(\"a\").map { \"lib/$it.so\" }\nval s = buildString { append(\"$x/y\") }\n",
+		"property":  "val id = \"android-viewer-$app-$versionName\"\n",
+	} {
+		files := fixture()
+		files["app/build.gradle.kts"] = &fstest.MapFile{Data: []byte(build)}
+		if got := Select(files, config(), changed, nil); got.Full || !slices.Equal(got.Tasks, []string{":feature-x:testDebugUnitTest"}) {
+			t.Errorf("%s: a computed message string was read as a path: %+v", name, got)
+		}
+	}
+	files := fixture()
+	files["app/build.gradle.kts"] = &fstest.MapFile{Data: []byte("sourceSets { test { resources.srcDir(\"data/$v\") } }\n")}
+	vouched := config()
+	vouched.ComputedReads = map[string][]string{":app": {`"data/$v"`}}
+	if got := Select(files, vouched, changed, nil); got.Full || !slices.Equal(got.Tasks, []string{":feature-x:testDebugUnitTest"}) {
+		t.Errorf("a vouched computed path read did not narrow: %+v", got)
 	}
 }
