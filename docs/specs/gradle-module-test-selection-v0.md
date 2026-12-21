@@ -73,6 +73,11 @@ All requirements are experimental under the owner's standing lane auto-accept (2
   - a `uri`, `file`, `files` or `includeBuild` call in the settings file, with or without parentheses,
     whose argument is not one literal, a sole such call with one literal argument, or an exact
     argument `computedSettings` vouches for
+  - a Java file API call in the settings file (`File`, `FileInputStream`, `FileReader`,
+    `RandomAccessFile`, `ZipFile`, `JarFile`, `Paths.get`, `Path.of`) other than `File(rootDir, "x")`,
+    `File(settingsDir, "x")` or `File(rootProject.projectDir, "x")` with one literal child, which is a
+    settings read, a sole `file("x")` argument, or an exact argument `computedSettings` vouches for:
+    a relative path resolves against the JVM's working directory, which Gradle does not fix
   - a Groovy call without parentheses (`project ':core'`, `rootProject.file 'x'`, and in the root
     build file `srcDir "x"` and the other path calls) whose argument is not one literal; with one literal it is read like the parenthesized call
   - in the root build file, a `file`, `files`, `srcDir`, `srcDirs`, `dir` or `rootDir.resolve` call
@@ -139,7 +144,8 @@ All requirements are experimental under the owner's standing lane auto-accept (2
     `File(base, child)`; a Java file API (`File`, `FileInputStream`, `FileReader`,
     `RandomAccessFile`, `ZipFile`, `JarFile`, `Path`, `Paths.get`, `Path.of`) given a relative string
     first, directly, in parentheses, through a name or helper, through a helper parameter a call gives
-    one or through a lambda or loop variable, fails closed because it resolves against the JVM's working
+    one, through a lambda or loop variable, through a template that starts from one (`"$p/x"`) or
+    through a property or no-argument call on one (`p.toString()`), fails closed because it resolves against the JVM's working
     directory, not the module), Groovy's bare `srcDir x`
     or `srcDirs = x`, or the receiver of a read (`readText`, `readLines`, `readBytes`, `inputStream`,
     `bufferedReader`, `reader`, `forEachLine`, `useLines`, `eachLine`, `withReader`, `newReader`, Groovy

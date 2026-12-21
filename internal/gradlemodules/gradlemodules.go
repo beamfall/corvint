@@ -389,6 +389,10 @@ var (
 	bareSettings  = regexp.MustCompile(`\b(?:uri|file|files|includeBuild)\s+(["'$A-Za-z_][^\n;,)}]*)`)
 	solePathCall  = regexp.MustCompile(`^(?:[A-Za-z_][\w.]*\.)?(?:file|files|srcDir|srcDirs|dir|resolve)\s*\(\s*(?:"[^"$]*"|'[^'$]*')\s*\)$`)
 	soleLiteral   = regexp.MustCompile(`^\s*(?:"[^"$]*"|'[^'$]*')\s*$`)
+	// settingsJavaRead finds a Java file API call in settings; settingsRoot
+	// is the root directory a File(dir, "x") read starts from.
+	settingsJavaRead = regexp.MustCompile(`(?:^|[^\w.]|\bjava\s*\.\s*(?:io|nio\s*\.\s*file|util\s*\.\s*(?:zip|jar))\s*\.\s*)(?:File|FileInputStream|FileReader|RandomAccessFile|ZipFile|JarFile|Paths\s*\.\s*get|Path\s*\.\s*of)\s*\(`)
+	settingsRoot     = regexp.MustCompile(`^(?:settings\s*\.\s*)?(?:rootDir|settingsDir|rootProject\s*\.\s*projectDir)$`)
 	// appliedScript finds apply(from = ...), apply from: ..., apply { from(...) },
 	// apply(mapOf("from" to ...)) and apply([from: ...]).
 	appliedScript = regexp.MustCompile(`\bapply\s*(?:\{[^}]*?|\(\s*(?:mapOf\s*\(\s*)?\[?\s*["']?)?from\b`)
@@ -626,6 +630,43 @@ func readProject(fsys fs.FS, vouched map[string][]string, vouchedSettings []stri
 					p.fullPrefixes = append(p.fullPrefixes, clean)
 				}
 			}
+		}
+	}
+	// A Java file API resolves a relative path against the JVM's working
+	// directory, which Gradle does not fix, so only a path under the root
+	// directory, File(rootDir, "x"), is placed; any other is refused
+	// (GMS-V0-004).
+	literals := stringLiteral.FindAllStringIndex(text, -1)
+	for _, call := range settingsJavaRead.FindAllStringIndex(text, -1) {
+		if slices.ContainsFunc(literals, func(l []int) bool { return l[0] <= call[0] && call[0] < l[1] }) {
+			continue
+		}
+		arguments, ok := callArguments(text[call[1]:])
+		if !ok {
+			return project{}, fmt.Errorf("settings has an unbalanced call, which is not modelled")
+		}
+		if end := callEnd(text[call[1]:]); end >= 0 && chainedPath.MatchString(text[call[1]+end:]) {
+			return project{}, fmt.Errorf("settings chains a call that changes a path it reads, which is not modelled")
+		}
+		first := strings.TrimSpace(arguments[0])
+		switch {
+		case slices.Contains(vouchedSettings, strings.TrimSpace(strings.Join(arguments, ","))) || slices.Contains(vouchedSettings, first):
+		case len(arguments) == 1 && solePathCall.MatchString(first):
+			// file("x") is a settings read checked at its own match.
+		case len(arguments) == 2 && settingsRoot.MatchString(first) && soleLiteral.MatchString(arguments[1]):
+			read := strings.Trim(strings.TrimSpace(arguments[1]), `"'`)
+			if strings.Contains(read, `\`) {
+				return project{}, fmt.Errorf("settings reads an escaped path %q, which is not modelled", read)
+			}
+			clean, err := settingsRead(read)
+			if err != nil {
+				return project{}, err
+			}
+			if clean != "" {
+				p.fullPrefixes = append(p.fullPrefixes, clean)
+			}
+		default:
+			return project{}, fmt.Errorf("settings reads %q through a Java file API, which resolves it against the JVM's working directory and is not modelled", strings.TrimSpace(text[call[0]:call[1]+callEnd(text[call[1]:])+1]))
 		}
 	}
 	for _, argument := range outsideStrings(text, bareSettings) {
@@ -2233,19 +2274,36 @@ var dirCollection = regexp.MustCompile(`^(?:project\s*\.\s*)?(?:listOf|setOf|arr
 // JVM's working directory instead of the module directory.
 var javaFileAPI = regexp.MustCompile(`^(?:java\s*\.\s*(?:io|nio\s*\.\s*file|util\s*\.\s*(?:zip|jar))\s*\.\s*)?(?:File|FileInputStream|FileReader|RandomAccessFile|ZipFile|JarFile|Path|Paths\s*\.\s*get|Path\s*\.\s*of)$`)
 
+// leadingTemplate is a string that starts with a template, "$p/x" or
+// "${p}/x": the name or the expression is its first group or its second.
+var leadingTemplate = regexp.MustCompile(`^"\$(?:([A-Za-z_]\w*)|\{([^{}"]*)\})`)
+
+// memberRead is a property read or a no-argument call on a receiver, the
+// first group: p.toString(), p.path.
+var memberRead = regexp.MustCompile(`^(.*\S)\s*\??\.\s*[A-Za-z_]\w*\s*(?:\(\s*\))?$`)
+
 // relativeBase reports whether value, at offset at of the build, may be a
 // relative path string: a literal that does not start from a directory
-// template ("$projectDir/x"), a name some assignment gives such a value, a
+// template ("$projectDir/x"), a template that starts from such a value, a
+// conversion (.toString()) of one, a name some assignment gives such a value, a
 // helper parameter some call passes such a value, or a name with no
 // assignment that a lambda or for loop binds, which can take one. A module directory
 // name (projectDir) is not relative.
 func (r resolver) relativeBase(value string, at, depth int) bool {
 	value = ungroup(value)
-	if l := stringLiteral.FindStringIndex(value); l != nil && l[0] == 0 && l[1] == len(value) {
-		return !strings.HasPrefix(value[1:], "$")
+	if l := stringLiteral.FindStringIndex(value); l != nil && l[0] == 0 && l[1] == len(value) && !strings.HasPrefix(value[1:], "$") {
+		return true
+	}
+	// "$p" and "${p}/x" start from whatever p holds.
+	if t := leadingTemplate.FindStringSubmatch(value); t != nil {
+		return r.relativeBase(t[1]+t[2], at, depth+1)
 	}
 	if depth > 8 {
 		return false
+	}
+	// p.toString(), p.trim() and p.path keep a relative p relative.
+	if m := memberRead.FindStringSubmatch(value); m != nil && r.relativeBase(strings.TrimSpace(m[1]), at, depth+1) {
+		return true
 	}
 	if body, args, ok := r.helperResult(value); ok {
 		return r.relativeBase(body, at, depth+1) || slices.ContainsFunc(args, func(a string) bool { return r.relativeBase(a, at, depth+1) })

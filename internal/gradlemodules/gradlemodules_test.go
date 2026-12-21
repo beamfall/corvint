@@ -821,6 +821,32 @@ func TestGMSV0004SettingsFilesRead(t *testing.T) {
 	}
 }
 
+// GMS-V0-004: a settings read through a Java file API under the root
+// directory is a settings read; a relative or computed one resolves against
+// the JVM's working directory and fails closed.
+func TestGMSV0004SettingsJavaRead(t *testing.T) {
+	read := func(line string) Selection {
+		files := fixture()
+		files["settings.gradle.kts"].Data = append(append([]byte(nil), files["settings.gradle.kts"].Data...), line...)
+		return Select(files, config(), []string{"core/versions.properties"}, nil)
+	}
+	for name, line := range map[string]string{
+		"relative stream":   "val v = java.io.FileInputStream(\"core/versions.properties\").use { it.read() }\n",
+		"relative file":     "val v = File(\"core/versions.properties\").readText()\n",
+		"computed path":     "val v = java.nio.file.Paths.get(name).toFile().readText()\n",
+		"under a root read": "val v = File(rootDir, \"core/versions.properties\").readText()\n",
+	} {
+		if got := read(line); !got.Full {
+			t.Errorf("%s: a settings Java read of the changed file was not Full: %+v", name, got)
+		}
+	}
+	files := fixture()
+	files["settings.gradle.kts"].Data = append(append([]byte(nil), files["settings.gradle.kts"].Data...), "val v = File(rootDir, \"gradle/versions.properties\").readText()\nval m = \"no File(x) here\"\n"...)
+	if got := Select(files, config(), []string{"core/src/main/A.kt"}, nil); got.Full {
+		t.Fatalf("a root settings read of another file made a core change Full: %+v", got)
+	}
+}
+
 // GMS-V0-004: a quoted project accessor and a settings path changed by a
 // chained call are not modelled.
 func TestGMSV0004QuotedAccessorAndSettingsChain(t *testing.T) {
@@ -1090,6 +1116,8 @@ func TestGMSV0004UnplacedReadFailsClosed(t *testing.T) {
 		"typed module directory list":             {"app/build.gradle.kts", "android.sourceSets[\"test\"].resources.srcDirs(listOf<File>(projectDir))\n"},
 		"helper parameter working directory read": {"app/build.gradle.kts", "fun load(p: String) = File(p).readText()\nval data = load(\"core/fixtures/data.json\")\n"},
 		"lambda working directory read":           {"app/build.gradle.kts", "listOf(\"core/x.json\").forEach { File(it).readText() }\n"},
+		"converted working directory read":        {"app/build.gradle.kts", "val p = \"core/fixtures/data.json\"\nval t = File(p.toString()).readText()\n"},
+		"template working directory read":         {"app/build.gradle.kts", "val p = \"core/fixtures\"\nval t = File(\"$p/data.json\").readText()\n"},
 		"collection passed to a helper":           {"app/build.gradle.kts", "fun addDirs(d: MutableList<String>) { d.add(projectDir.path) }\nval dirs = mutableListOf(\"safe\")\naddDirs(dirs)\nandroid.sourceSets[\"test\"].resources.srcDirs(dirs)\n"},
 		"collection extension":                    {"app/build.gradle.kts", "fun MutableList<String>.addDir() { add(projectDir.path) }\nval dirs = mutableListOf(\"safe\")\ndirs.addDir()\nandroid.sourceSets[\"test\"].resources.srcDirs(dirs)\n"},
 		"groovy collection passed to a method":    {"app/build.gradle", "def addDirs(d) { d << projectDir.path }\ndef dirs = ['safe']\naddDirs dirs\nandroid { sourceSets { test { resources.srcDirs(dirs) } } }\n"},
