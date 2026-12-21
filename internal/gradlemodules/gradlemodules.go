@@ -461,6 +461,8 @@ func stripComments(text string) (string, bool) {
 			if depth > 0 {
 				return "", false
 			}
+			// A comment separates tokens: val/* c */p is val p, not valp.
+			out = append(out, ' ')
 			i = j
 		case text[i] == '.':
 			// projects\n    .core and rootDir\n    .resolve("x") are one

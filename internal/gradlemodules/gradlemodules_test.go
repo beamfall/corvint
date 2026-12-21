@@ -898,6 +898,7 @@ func TestGMSV0004ComputedModuleReadFailsClosed(t *testing.T) {
 		"named lambda":    "val fixtures = providers.gradleProperty(\"fixturesDir\").get()\nval paths = listOf(\"$fixtures/data\")\npaths.map { it.trim() }.forEachIndexed { i, p -> sourceSets[i].resources.srcDir(p) }\n",
 		"for loop":        "val fixtures = providers.gradleProperty(\"fixturesDir\").get()\nval paths = listOf(\"$fixtures/data\")\nfor (p in paths) { sourceSets { test { resources.srcDir(p) } } }\n",
 		"groovy each":     "def fixtures = providers.gradleProperty(\"fixturesDir\").get()\ndef paths = [\"$fixtures/data\"]\npaths.each { sourceSets.test.resources.srcDir it }\n",
+		"comment joins":   "val/* fixture path */p = providers.gradleProperty(\"fixturesDir\").get()\nsourceSets { test { resources.srcDir(p) } }\n",
 		"helper argument": "def addFixtures(p) { sourceSets.test.resources.srcDir(p) }\naddFixtures(providers.gradleProperty(\"fixturesDir\").get())\n",
 		"helper by name":  "fun addFixtures(name: String, dir: String) = sourceSets[name].resources.srcDir(dir)\nval fixtures = providers.gradleProperty(\"fixturesDir\").get()\naddFixtures(\"test\", fixtures)\n",
 		"groovy bare env": "sourceSets { test { resources.srcDir System.getenv(\"FIXTURES\") } }\n",
