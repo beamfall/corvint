@@ -1357,6 +1357,29 @@ func flowsToPathCall(build string, start int) bool {
 	}
 	seen := map[string]bool{}
 	queue := declaredAround(build, start, literals)
+	// follow reports whether a block's parameter reaches a path call, and
+	// queues the names declared from it.
+	follow := func(blocks []valueBlock) bool {
+		for _, b := range blocks {
+			params := regexp.MustCompile(`\b(?:` + strings.Join(b.params, "|") + `)\b`)
+			for _, p := range params.FindAllStringIndex(build[b.body[0]:b.body[1]], -1) {
+				at := b.body[0] + p[0]
+				if inLiteral(at) {
+					continue
+				}
+				if pathArgument(build, at) {
+					return true
+				}
+				queue = append(queue, declaredAround(build, at, literals)...)
+			}
+		}
+		return false
+	}
+	// addFixtures(providers.gradleProperty("x").get()) passes the value to
+	// the helper's parameter.
+	if follow(helpersOver(build, start, literals)) {
+		return true
+	}
 	for len(queue) > 0 {
 		name := queue[0]
 		queue = queue[1:]
@@ -1378,19 +1401,10 @@ func flowsToPathCall(build string, start int) bool {
 			}
 			queue = append(queue, declaredAround(build, use[0], literals)...)
 			// paths.forEach { srcDir(it) } and for (p in paths) { srcDir(p) }
-			// pass each value to the block's parameter.
-			for _, b := range blocksOver(build, use) {
-				params := regexp.MustCompile(`\b(?:` + strings.Join(b.params, "|") + `)\b`)
-				for _, p := range params.FindAllStringIndex(build[b.body[0]:b.body[1]], -1) {
-					at := b.body[0] + p[0]
-					if inLiteral(at) {
-						continue
-					}
-					if pathArgument(build, at) {
-						return true
-					}
-					queue = append(queue, declaredAround(build, at, literals)...)
-				}
+			// pass each value to the block's parameter, and addFixtures(p)
+			// to the helper's.
+			if follow(blocksOver(build, use)) || follow(helpersOver(build, use[0], literals)) {
+				return true
 			}
 		}
 	}
@@ -1446,6 +1460,69 @@ func blocksOver(build string, use []int) []valueBlock {
 		blocks = append(blocks, valueBlock{params, [2]int{body, body + end}})
 		at = body + end + 1
 	}
+}
+
+// helperDeclaration starts a local function definition named by the
+// pattern's %s: fun, def, void or a return type, then the name and its (.
+const helperDeclaration = `\b(?:fun|def|void|String|File|Object|Path)\s+(?:<[^>]*>\s*)?(?:\w+\.)*%s\s*\(`
+
+// helpersOver returns the bodies of the build's own functions that receive
+// the value at at as a call argument, as in addFixtures(p) with def
+// addFixtures(dir) { srcDir(dir) }. Every parameter counts, whatever the
+// argument's position, so a value is never lost by miscounting.
+func helpersOver(build string, at int, literals [][]int) []valueBlock {
+	var blocks []valueBlock
+	for opener := enclosingOpener(build, at, literals); opener >= 0; opener = enclosingOpener(build, opener, literals) {
+		if build[opener] != '(' {
+			continue
+		}
+		name := regexp.MustCompile(`([A-Za-z_]\w*)\s*$`).FindStringSubmatch(build[:opener])
+		if name == nil {
+			continue
+		}
+		decl := regexp.MustCompile(fmt.Sprintf(helperDeclaration, regexp.QuoteMeta(name[1])))
+		for _, d := range decl.FindAllStringIndex(build, -1) {
+			if d[1]-1 == opener {
+				continue
+			}
+			end := closerOf(build[d[1]:])
+			if end < 0 {
+				continue
+			}
+			var params []string
+			for _, p := range strings.Split(build[d[1]:d[1]+end], ",") {
+				p = strings.TrimSpace(strings.SplitN(p, "=", 2)[0])
+				if i := strings.IndexByte(p, ':'); i >= 0 {
+					p = strings.TrimSpace(p[:i])
+				} else if f := strings.Fields(p); len(f) > 0 {
+					p = f[len(f)-1]
+				}
+				if regexp.MustCompile(`^[A-Za-z_]\w*$`).MatchString(p) {
+					params = append(params, p)
+				}
+			}
+			if len(params) == 0 {
+				continue
+			}
+			// The body is a { block } or, for fun f(x) = x.readText(), the
+			// rest of the line.
+			rest := d[1] + end + 1
+			if open := regexp.MustCompile(`^[^{=\n]*\{`).FindStringIndex(build[rest:]); open != nil {
+				body := rest + open[1]
+				if close := closerOf(build[body:]); close >= 0 {
+					blocks = append(blocks, valueBlock{params, [2]int{body, body + close}})
+				}
+			} else if eq := regexp.MustCompile(`^[^=\n]*=`).FindStringIndex(build[rest:]); eq != nil {
+				body := rest + eq[1]
+				line := strings.IndexByte(build[body:], '\n')
+				if line < 0 {
+					line = len(build) - body
+				}
+				blocks = append(blocks, valueBlock{params, [2]int{body, body + line}})
+			}
+		}
+	}
+	return blocks
 }
 
 // declaredAround names every declaration whose value holds at, through
