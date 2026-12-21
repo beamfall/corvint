@@ -102,6 +102,11 @@ type Input struct {
 	// the reason the package runs whole. A package without an entry runs
 	// whole without a reason.
 	GoSlices map[string]GoSlice
+	// SwiftWholePackages maps a SwiftPM package directory to the
+	// heuristic-dependent entries its graph units carry; a selected target
+	// of such a package runs the whole package, never a filter
+	// (STR-V0-8709).
+	SwiftWholePackages map[string][]string
 	// Excluded lists each graph Go unit the caller left out of Universe
 	// with its reason, as "<unit>: <reason>" (STR-V0-069).
 	Excluded    []string
@@ -520,7 +525,7 @@ func Build(input Input) (Manifest, error) {
 	if len(swiftSelected) != 0 && !languages["swift"] {
 		// FULL and every forced swift suite already set languages["swift"],
 		// whose full command covers each selected target.
-		manifest.placeSwiftTargets(swiftSelected, languages)
+		manifest.placeSwiftTargets(swiftSelected, input.SwiftWholePackages, languages)
 	}
 	for _, language := range sortedKeys(languages) {
 		manifest.declaredLanguage(input, language)
@@ -756,6 +761,11 @@ func (m *Manifest) declaredLanguage(input Input, language string) {
 // target: `declared:swift-target:<package-directory>/<target>` (STR-V0-8708).
 const SwiftTargetUnitPrefix = "declared:swift-target:"
 
+// SwiftPackageUnitPrefix starts the declared unit of one SwiftPM package that
+// runs whole under swiftTargets: `declared:swift-package:<package-directory>`
+// (STR-V0-8709).
+const SwiftPackageUnitPrefix = "declared:swift-package:"
+
 // swiftTargetSelectable reports whether a selected Swift unit may run as its
 // own target rather than the declared swift full command (STR-V0-8708): the
 // declaration names swiftTargets, the profile is local, and no kill switch
@@ -767,14 +777,22 @@ func swiftTargetSelectable(input Input) bool {
 // placeSwiftTargets adds one unit per selected SwiftPM target, or, when any
 // selected unit is not a `swift:spm:` target (an Xcode target, which this
 // selector does not address), marks the swift full command instead, so no
-// selected test is left to a filter that cannot name it (STR-V0-8708).
-func (m *Manifest) placeSwiftTargets(selected []string, languages map[string]bool) {
+// selected test is left to a filter that cannot name it (STR-V0-8708). A
+// target of a package in whole adds that package's unfiltered unit
+// (STR-V0-8709).
+func (m *Manifest) placeSwiftTargets(selected []string, whole map[string][]string, languages map[string]bool) {
 	units := make([]Unit, 0, len(selected))
 	for _, id := range selected {
 		directory, target, ok := swiftPackageTarget(id)
 		if !ok {
 			languages["swift"] = true
 			return
+		}
+		if reasons := whole[directory]; len(reasons) != 0 {
+			units = append(units, Unit{Adapter: AdapterDeclared,
+				Reason: "swift package " + directory + " runs whole: " + strings.Join(reasons, ", "),
+				Shard:  0, Slice: SliceWhole, Unit: SwiftPackageUnitPrefix + directory})
+			continue
 		}
 		units = append(units, Unit{Adapter: AdapterDeclared, Reason: "swift target " + target + " (" + id + ")",
 			Shard: 0, Slice: SliceWhole, Unit: SwiftTargetUnitPrefix + directory + "/" + target})

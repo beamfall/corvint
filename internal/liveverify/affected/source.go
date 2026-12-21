@@ -41,6 +41,17 @@ var readSourceAt = ReadSource
 func DiskSourceContext(ctx context.Context, root string) *Source {
 	return &Source{root: root, ctx: ctx, walks: map[string]*sharedWalk{}}
 }
+
+// Context is the cancellation scope of a context-scoped source, or
+// context.Background for any other, so a provider's own process stops with
+// the plan that reads it.
+func (s *Source) Context() context.Context {
+	if s != nil && s.ctx != nil {
+		return s.ctx
+	}
+	return context.Background()
+}
+
 func (s *Source) cancelled() error {
 	if s != nil && s.ctx != nil {
 		return s.ctx.Err()

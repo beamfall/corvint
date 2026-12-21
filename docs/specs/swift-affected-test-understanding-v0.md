@@ -19,7 +19,8 @@ Authoritative inputs: operator request dated 2026-08-29,
 ## User and measurable job
 
 Given repository-relative Swift changes, Corvint should identify the statically reachable Swift test
-targets without executing SwiftPM or Xcode. It must recognize XCTest, Swift Testing, and XCUITest;
+targets without building or running SwiftPM or Xcode; test selection alone may ask SwiftPM to
+describe a manifest (`SATS-V0-766`). It must recognize XCTest, Swift Testing, and XCUITest;
 preserve mixed-framework targets; and expose uncertainty whenever source text cannot establish the
 target, dependency, discovery, scheme, or cross-language E2E boundary. This adapter is planning
 evidence only. It does not qualify a runtime provider or authorize narrow test omission.
@@ -106,7 +107,8 @@ a complete executable plan. An absent shared scheme or XCUITest app-host edge is
 - `SATS-V0-011`: Unit, path, import, framework, and frontier ordering MUST be deterministic for fixed
   source text, preserving `LPCV-V0-013` witnesses and `LPCV-V0-019` canonical plans.
 - `SATS-V0-012`: The adapter MUST remain a static reader. It MUST NOT invoke SwiftPM, Xcode, package
-  resolution, a simulator, Appium, or Maestro.
+  resolution, a simulator, Appium, or Maestro, except the one read-only
+  `swift package describe` call of `SATS-V0-766`.
 - `SATS-V0-013`: (experimental under the owner's standing lane auto-accept (2026-10-11); V1-5788)
   The adapter MUST declare, as Swift suite inputs, exactly a `Package.resolved` beside the manifest
   of an observed SwiftPM package, and an observed Xcode bundle's `project.pbxproj` or its embedded
@@ -193,6 +195,70 @@ a complete executable plan. An absent shared scheme or XCUITest app-host edge is
   selection, import-scoped unmapped source. Rollback: drop `SiteScopedFrontiers` from the Swift
   plugin, which makes unit entries bear only when reached as before, and restore the removed
   conditional, ambiguous and revision-pin entries in `swift.go`.
+- `SATS-V0-765`: (proposed 2026-12-20; V1-5809; delivery experimental) Every site entry of a
+  `swift:spm:` unit is heuristic-dependent evidence about its whole package, and `STR-V0-8709`
+  runs that package unfiltered for it. Two entries join the `SATS-V0-764` site entries for it:
+  `swift:package-overlapping-membership`, on both SwiftPM targets of one package that compile one
+  path (SwiftPM itself rejects that within one package, so it means the manifest was misread),
+  beside the existing `swift:overlapping-target-membership`, which alone also marks a SwiftPM
+  target sharing files with an Xcode target or with a target of another package (an outer package
+  pointing a target at a nested package's sources) and is the one site entry `STR-V0-8709` does not count; and
+  `swift:unresolved-process-launch`, on a SwiftPM target that is a launcher under `SATS-V0-764`,
+  whose code uses XCTest's `productsDirectory` to locate a built product, and whose text names no
+  executable target or executable product the graph links. A launcher whose text names an
+  external tool (`git`, a binary in another repository) or a bundle resource raises nothing.
+  Failure modes: a misread manifest or an unnamed product location runs the package whole, never
+  a filter. Known unknowns: a tool name computed at run time without `productsDirectory`.
+  Non-goals: package-wide handling for Xcode projects, which never run filtered. Rollback: drop
+  the two entries from `materialize` and `linkExecutables`; `STR-V0-8709` then counts only the
+  `SATS-V0-764` entries.
+- `SATS-V0-766`: (proposed 2026-12-20; V1-5809; delivery experimental) When a `swift` executable is
+  on `PATH`, the plugin built for `affected` and `test` planning (`Described`) SHALL take each package's targets, their kinds (an executable inferred
+  from `main.swift` included), sources, target and product dependencies, and executable products
+  from `swift package --scratch-path <temp> --manifest-cache none describe --type json`, run on a
+  copy of the package made in a new temporary directory outside the repository: its manifests
+  (`Package.swift`, `Package@swift-*.swift`) with their content and each other `.swift` file below
+  it as an empty file. Every path SwiftPM and the toolchain write SHALL lie in that directory:
+  `--scratch-path`, `--cache-path`, `--config-path` and `--security-path`, and `HOME`,
+  `XDG_CACHE_HOME`, `CLANG_MODULE_CACHE_PATH` and `TMPDIR`. On macOS, where SwiftPM recreates its
+  `~/.swiftpm` links from the account's home directory whatever `HOME` says and the `xcrun` shim
+  writes its own caches, describe SHALL run under `/usr/bin/sandbox-exec` with a profile that denies
+  the network, signals to any process outside its own sandbox and every file write outside that directory, with SwiftPM's own manifest sandbox
+  turned off (`--disable-sandbox`) because the two cannot nest. The same profile SHALL deny
+  reading file contents anywhere but that directory, the toolchain, the developer directory xcrun
+  uses (`DEVELOPER_DIR`, else `xcode-select -p`, widened to its `.app` bundle) and the system (`/System`, `/usr`, `/bin`, `/sbin`, `/dev`, `/Library/Developer`,
+  `/Library/Preferences`, `/private/var/db` and xcrun's lookup cache), because a manifest's reads
+  can return in target names and so in the plan; without `sandbox-exec` it does not run
+  and no temporary copy is made. Describe runs the repository's manifest code, so off macOS, where no such confinement is
+  available, it does not run and the scanner with `SATS-V0-765` applies. Describe inherits only
+  `PATH`, `DEVELOPER_DIR`, `SDKROOT`, `TOOLCHAINS`, `LANG` and `LC_ALL` from the planner, so no
+  credential in its environment reaches manifest code. Describe runs in a session of its own, with
+  no controlling terminal and no write to `/dev/tty`, so manifest code cannot print to the caller's
+  terminal outside the captured output; its process group is
+  killed whole when describe exits, succeeds, times out or is cancelled. SwiftPM runs a manifest in a
+  process group of its own and a manifest child can start a new session, so on macOS every process
+  under describe also inherits a CPU limit equal to the timeout; a survivor stays in the sandbox. Residual (accepted 2026-12-21, V1-5818): a manifest child that leaves describe's process group is not killed when describe ends. It keeps running until it exits or reaches the CPU limit. It stays in the sandbox, which allows it no network, no reads outside the allowed files, no writes outside the temporary directory and no signals out of the sandbox. `sandbox-exec` cannot refuse a fork to the manifest alone, and cannot reach into the sandbox from outside it. `swift build` and `swift test` run the same manifest with weaker containment. The temporary
+  directory is removed afterwards; the repository, its `.build`, the user's home and caches stay
+  unmodified (invariant 4), and describe resolves no package and makes no network request. A
+  described package needs no literal manifest, so the scanner's incomplete, mutated or
+  unreadable-product causes of `swift:manifest-unresolved` do not apply to it; a package plugin, a
+  manifest `#if` or out-of-target condition, a local package outside the root, and any manifest
+  variant of the package whose code reads the environment, SwiftPM's `Context`, or the file system
+  (`ProcessInfo`, `getenv`, `Context.`, `FileManager`, `FileHandle`, any `contentsOf…` initializer
+  or label, `fileURLWithPath`, `URL(filePath:)`, `InputStream`, `NSData`, `Bundle`, `Process`, the
+  C file, directory and process calls such as `fopen`, `open`, `stat`, `opendir`, `popen` and
+  `system`, `#file`, `#fileID`, `#filePath`), which the copy does not carry, still raise their
+  entries. The graph cache keys on the toolchain identity (the `swift` on `PATH`, its resolved
+  file's size and modification time, both `xcode-select` links, `DEVELOPER_DIR` and `TOOLCHAINS`, and when that `swift` is the `/usr/bin/swift` shim, the path, size and modification time of the `swift` and `swift-frontend` that `xcrun` finds, so an in-place Xcode or Command Line Tools update also misses),
+  so a graph one toolchain described is not served under another. Failure modes: no `swift` on
+  `PATH`, no sandbox (any host but macOS, or macOS without `sandbox-exec`), a non-zero exit, a timeout (60 s), output that is not the expected
+  JSON, or a target with no `.swift` source the copy kept all fall back to the static scanner of
+  `SATS-V0-002` with `SATS-V0-765`, never fewer units or entries than the scanner. Non-goals:
+  resolving dependencies, reading `Package.resolved`, describing Xcode projects. The planning
+  plugin serves every caller of `affectedLanguages`: `affected`, the planning step of `test`, the
+  review-guidance affected section and the ownership audit. Path impact, indexing and every other
+  reader build the scanner-only plugin (`New`), so no read pays a manifest compile. Rollback: build
+  the planning plugin with `New` instead of `Described`, which restores the scanner alone.
 
 ## Detection and known unknowns
 
@@ -275,9 +341,11 @@ Go/Python behavior remain unchanged.
 | `SATS-V0-008..009` | import/dependency resolution and frontier constants | dependency-closure seam suite and unknown/overlap tests |
 | `SATS-V0-010` | external-harness observation without ownership | Maestro/Appium non-ownership fixture |
 | `SATS-V0-011` | canonical sorting plus unchanged `affected.Select` | shared determinism, witness, and exclusion conformance |
-| `SATS-V0-012` | static `Units` implementation | source inspection; no process invocation in production package |
+| `SATS-V0-012` | static `Units` implementation | source inspection; the only process is `SATS-V0-766`'s describe |
 | `SATS-V0-013` | `swift/frontier_reach.go` `SuiteInput`; `affected/select.go` `suiteInputUnknown` | `swift/suite_input_test.go` SwiftPM + Xcode fixture, other-suite, declaration and untested cases; `sessiontest/effect_suite_input_test.go`; Beamfall Apple before/after (build log 2026-12-20) |
 | `SATS-V0-761` | `crossRepositoryPackages` in `internal/liveverify/affected/swift/swift.go` | `TestCrossRepositoryPackageIsANamedFrontier_SATSV0761` |
 | `SATS-V0-762` | `Units` in `internal/liveverify/affected/swift/swift.go`; `unownedUnknown` in `internal/liveverify/affected/select.go` | `TestSwiftPMTargetIsTheRunnableMixedFrameworkUnit`, `TestFrontierReachHoldsForUnownedPaths_AFPV0511`, seam conformance, `TestUnindexedSwiftFixtureReaders_AFPV09310` |
 | `SATS-V0-763` | `placeSwiftTargets` in `internal/sessiontest/plan.go`; `swiftFilter` in `internal/sessiontest/run.go` | `TestSwiftTargetSelection_SATSV0763` |
 | `SATS-V0-764` | `SiteScopedFrontiers` in `internal/liveverify/affected/swift/frontier_reach.go`; `frontierUnknowns` in `internal/liveverify/affected/select.go`; `observePackage`/`materialize` in `internal/liveverify/affected/swift/swift.go` | `TestSiteScopedFrontiersBearOnlyWhenReached_SATSV0764`, `TestCrossRepositoryPackageIsANamedFrontier_SATSV0761`, `TestFrontierReachHoldsForUnownedPaths_AFPV0511` |
+| `SATS-V0-765` | `claimPaths` and `linkExecutables` in `internal/liveverify/affected/swift/swift.go`; `testSwiftWholePackages` in `cmd/corvint/test.go` | `TestPackageWideEntries_SATSV0765`, `TestCrossPackageOverlapIsNotPackageWide_SATSV0765`, `TestPackageOverlapSurvivesAnEarlierOuterClaim_SATSV0765` |
+| `SATS-V0-766` | `describePackage`, `runDescribe` and `ToolchainIdentity` in `internal/liveverify/affected/swift/describe.go`; `describeSandbox` in `describe_darwin.go` and `describe_other.go` | `TestDescribeEnvironmentAndCancellation_SATSV0766`, `TestDescribeRefusedWithoutSandbox_SATSV0766`, `TestDescribedPackage_SATSV0766`, `TestDescribeLeavesRepositoryUnmodified_SATSV0766`, `TestDescribeFailureFallsBack_SATSV0766`, `TestDescribedManifestReadsStayUnresolved_SATSV0766`, `TestDescribeTimeoutKillsTheProcessGroup_SATSV0766`, `TestDescribeKillsTheProcessGroupOnSuccess_SATSV0766`, `TestProcessRunningSeesZombiesAsStopped_SATSV0766`, `TestDescribeRunsWithoutTheCallersTerminal_SATSV0766`, `TestDescribeManifestChildrenStopAtTheCPULimit_SATSV0766`, `TestToolchainIdentityKeysTheCompilerBehindTheShim_SATSV0766` |

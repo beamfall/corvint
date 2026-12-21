@@ -27,6 +27,7 @@ import (
 	"github.com/Beamfall/corvint/internal/linecov"
 	"github.com/Beamfall/corvint/internal/liveverify/affected"
 	"github.com/Beamfall/corvint/internal/liveverify/affected/golang"
+	"github.com/Beamfall/corvint/internal/liveverify/affected/swift"
 	"github.com/Beamfall/corvint/internal/runevidence"
 	"github.com/Beamfall/corvint/internal/sessiontest"
 	"github.com/Beamfall/corvint/internal/testid"
@@ -918,6 +919,39 @@ func testPlanScope(input *sessiontest.Input, receipt affectedReceipt, plan gates
 	}
 	input.Universe, input.Excluded = testGoUniverse(graph)
 	input.GoSelection = testGoSelection(plan, receipt.Plan.Dirty, input.Unknown, input.Universe, root, index)
+	input.SwiftWholePackages = testSwiftWholePackages(graph)
+}
+
+// testSwiftWholePackages maps each SwiftPM package directory whose graph
+// units, reached or not, carry a heuristic-dependent site entry to those
+// entries, so a selected target of it runs the whole package rather than a
+// filter (STR-V0-8709, SATS-V0-765).
+func testSwiftWholePackages(graph *affected.Graph) map[string][]string {
+	whole := map[string][]string{}
+	for _, id := range graph.UnitIDs() {
+		directory, ok := swift.PackageDirectory(id)
+		if !ok {
+			continue
+		}
+		unit, read := graph.Unit(id)
+		if !read {
+			// STR-V0-8709: a unit that cannot be read leaves its package
+			// unfiltered.
+			if !slices.Contains(whole[directory], "unreadable-unit") {
+				whole[directory] = append(whole[directory], "unreadable-unit")
+			}
+			continue
+		}
+		for _, entry := range unit.Frontier {
+			if swift.PackageWideEntry(entry) && !slices.Contains(whole[directory], entry) {
+				whole[directory] = append(whole[directory], entry)
+			}
+		}
+	}
+	for directory := range whole {
+		slices.Sort(whole[directory])
+	}
+	return whole
 }
 
 // testInventoryScope reads the committed test inventory, never writing it

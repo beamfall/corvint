@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/Beamfall/corvint/internal/liveverify/affected"
@@ -127,7 +128,7 @@ func TestSwiftTargetPlacementFallsBackToFullCommand_STRV08708(t *testing.T) {
 	} {
 		m := Manifest{}
 		languages := map[string]bool{}
-		m.placeSwiftTargets(selected, languages)
+		m.placeSwiftTargets(selected, nil, languages)
 		if !languages["swift"] || len(m.Units) != 0 {
 			t.Fatalf("%q: languages %v units %+v", selected, languages, m.Units)
 		}
@@ -152,5 +153,28 @@ func TestSwiftTargetsDeclarationMember_STRV08708(t *testing.T) {
 		if declared := ParseCommands([]byte(raw)); declared.Unreadable == "" {
 			t.Fatalf("admitted %s", raw)
 		}
+	}
+}
+
+// STR-V0-8709: a selected target of a package that runs whole places the
+// package's unfiltered unit once, beside the filtered targets of other
+// packages.
+func TestSwiftWholePackage_STRV08709(t *testing.T) {
+	m := Manifest{}
+	languages := map[string]bool{}
+	m.placeSwiftTargets([]string{"swift:spm:./ATests", "swift:spm:./BTests", "swift:spm:Nested/NTests"},
+		map[string][]string{".": {"swift:unresolved-process-launch"}}, languages)
+	if languages["swift"] || len(m.Units) != 2 || m.Units[0].Unit != SwiftPackageUnitPrefix+"." ||
+		!strings.Contains(m.Units[0].Reason, "swift:unresolved-process-launch") {
+		t.Fatalf("languages %v units %+v", languages, m.Units)
+	}
+	declared := Declared{GoEnv: []string{}, GoFlags: []string{}, SwiftTargets: &SwiftTargets{Argv: []string{"swift", "test"}}}
+	var got [][]string
+	for _, planned := range Invocations(m, declared, 0, t.TempDir(), "") {
+		got = append(got, planned.Argv)
+	}
+	want := [][]string{{"swift", "test"}, {"swift", "test", "--package-path", "Nested", "--filter", `^(NTests)\.`}}
+	if !slices.EqualFunc(got, want, slices.Equal) {
+		t.Fatalf("argv %q, want %q", got, want)
 	}
 }

@@ -218,6 +218,17 @@ func Invocations(m Manifest, declared Declared, shard int, root, confine string)
 				unit.Reason = contract.ReasonArgvLimit
 			}
 			planned = append(planned, Planned{Adapter: AdapterGo, Argv: argv, Env: goEnv, Units: []Unit{unit}})
+		case unit.Adapter == AdapterDeclared && strings.HasPrefix(unit.Unit, SwiftPackageUnitPrefix):
+			// STR-V0-8709: the package's whole `swift test`, unfiltered.
+			directory := strings.TrimPrefix(unit.Unit, SwiftPackageUnitPrefix)
+			argv := []string{}
+			if declared.SwiftTargets != nil {
+				argv = append(argv, declared.SwiftTargets.Argv...)
+				if directory != "." {
+					argv = append(argv, "--package-path", directory)
+				}
+			}
+			planned = append(planned, Planned{Adapter: AdapterDeclared, Argv: argv, Env: []string{}, Units: []Unit{unit}})
 		case unit.Adapter == AdapterDeclared && strings.HasPrefix(unit.Unit, SwiftTargetUnitPrefix):
 			// STR-V0-8708: one `swift test` per package directory, filtered
 			// to its selected targets; with no swiftTargets declared the argv
