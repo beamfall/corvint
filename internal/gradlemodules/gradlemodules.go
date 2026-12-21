@@ -1361,18 +1361,30 @@ func flowsToPathCall(build string, start int) bool {
 	queue := declaredAround(build, start, literals)
 	// follow reports whether a block's parameter reaches a path call, and
 	// queues the names declared from it.
+	// A parameter passed on to another helper or lambda is followed there
+	// too, as in addFixtures(p) calling passFixtures(p); each body is read
+	// once.
+	followed := map[[2]int]bool{}
 	follow := func(blocks []valueBlock) bool {
-		for _, b := range blocks {
+		for len(blocks) > 0 {
+			b := blocks[0]
+			blocks = blocks[1:]
+			if followed[b.body] {
+				continue
+			}
+			followed[b.body] = true
 			params := regexp.MustCompile(`\b(?:` + strings.Join(b.params, "|") + `)\b`)
 			for _, p := range params.FindAllStringIndex(build[b.body[0]:b.body[1]], -1) {
-				at := b.body[0] + p[0]
-				if inLiteral(at) {
+				use := []int{b.body[0] + p[0], b.body[0] + p[1]}
+				if inLiteral(use[0]) {
 					continue
 				}
-				if pathArgument(build, at) {
+				if pathArgument(build, use[0]) {
 					return true
 				}
-				queue = append(queue, declaredAround(build, at, literals)...)
+				queue = append(queue, declaredAround(build, use[0], literals)...)
+				blocks = append(blocks, blocksOver(build, use)...)
+				blocks = append(blocks, helpersOver(build, use[0], literals)...)
 			}
 		}
 		return false

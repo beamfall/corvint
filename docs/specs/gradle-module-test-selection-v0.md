@@ -105,7 +105,7 @@ All requirements are experimental under the owner's standing lane auto-accept (2
     name declared from it, as in `val p = "$fixtures/data"` then `srcDir(p)`, whatever type it declares,
     `val paths: Map<String, String> = mapOf(...)` included, or into a lambda or loop over that name,
     as in `paths.forEach { srcDir(it) }` or `for (p in paths) { srcDir(p) }`, or into a parameter of the
-    build's own function, as in `addFixtures(p)` with `def addFixtures(dir) { srcDir(dir) }`), unless `computedReads` names
+    build's own function, as in `addFixtures(p)` with `def addFixtures(dir) { srcDir(dir) }`, and on through any further helper or lambda that parameter is passed to), unless `computedReads` names
     that module and that exact literal: its variable can leave the static prefix
     (`"$fixtures/data"` with `fixtures` set to `../core/fixtures`). A computed string that no path
     call takes, such as an exception or log message, is not a read
