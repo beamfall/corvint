@@ -941,6 +941,18 @@ func (graph *Graph) pathTokens() [][]pathToken {
 	return graph.tokens
 }
 
+// unitPathTokens is one unit's entry of pathTokens.
+func (graph *Graph) unitPathTokens(id string) []pathToken {
+	if index, found := slices.BinarySearch(graph.order, id); found && graph.tokens != nil {
+		return graph.tokens[index]
+	}
+	tokens := make([]pathToken, 0, len(graph.units[id].PathTokens))
+	for _, value := range graph.units[id].PathTokens {
+		tokens = append(tokens, newPathToken(value))
+	}
+	return tokens
+}
+
 // contentPathTokens holds, in graph.order, each unit's path tokens less its
 // NameListings, nil for a unit that has none (AFP-V0-9962).
 func (graph *Graph) contentPathTokens() [][]pathToken {
@@ -1048,6 +1060,23 @@ func shapeOf(parts []string) pathShape {
 		shape.ends |= shapeBit(part[len(part)-1:]) | shapeBit(part[max(0, len(part)-2):])
 	}
 	return shape
+}
+
+// splitPath is a dirty path with its components and shape, taken once for a
+// caller that matches it against the tokens of many units.
+type splitPath struct {
+	path  string
+	parts []string
+	shape pathShape
+}
+
+func splitPaths(paths []string) []splitPath {
+	split := make([]splitPath, len(paths))
+	for i, path := range paths {
+		parts := strings.Split(path, "/")
+		split[i] = splitPath{path: path, parts: parts, shape: shapeOf(parts)}
+	}
+	return split
 }
 
 // shape is what matchesAt requires of the components the run matches.
