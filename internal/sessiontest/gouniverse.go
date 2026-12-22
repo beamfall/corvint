@@ -164,3 +164,39 @@ func withExcludedGo(entries, excluded []string) []string {
 	slices.Sort(entries)
 	return entries
 }
+
+// BuildExcludedGoUnits returns the units, go:<package>, that entries of a
+// receipt's excluded list record as excluded whole by build constraints. An
+// entry left out of the run for another reason (STR-V0-069) is not one.
+func BuildExcludedGoUnits(entries []string) []string {
+	var units []string
+	for _, entry := range entries {
+		if unit, ok := strings.CutSuffix(entry, excludedGoReason); ok {
+			units = append(units, unit)
+		}
+	}
+	return units
+}
+
+// untestedGo returns why a run over units tested no Go when build constraints
+// exclude every Go unit it selected, and "" when it selected no Go unit or one
+// that excluded does not hold (STR-V0-5802).
+func untestedGo(units []Unit, excluded []string) string {
+	var packages []string
+	for _, unit := range units {
+		if unit.Adapter != AdapterGo && unit.Unit != "declared:go" {
+			continue
+		}
+		if !slices.Contains(excluded, unit.Unit) {
+			return ""
+		}
+		if pkg := strings.TrimPrefix(unit.Unit, "go:"); !slices.Contains(packages, pkg) {
+			packages = append(packages, pkg)
+		}
+	}
+	if len(packages) == 0 {
+		return ""
+	}
+	return "no selected Go package was tested: build constraints exclude them all (" + strings.Join(packages, ", ") +
+		"); declare the build tag in goFlags, or run the full gate"
+}

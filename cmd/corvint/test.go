@@ -212,7 +212,9 @@ failed append prints run-evidence-write-failed and keeps the exit status.
 verify-shards accepts the union only when every shard's receipt binds the
 manifest and every execution unit passed exactly once. A Go package whose
 every file a build constraint excludes is not tested: it is EXCLUDED in the
-receipt and named, never counted as passed (STR-V0-5802).
+receipt and named, never counted as passed. A run whose every selected Go
+package is excluded tested nothing and is INCOMPLETE (exit 3); declare the
+build tag in goFlags or run the full gate (STR-V0-5802).
 
 Executes repository code with your authority; no containment is claimed.
 A narrowed PASS is not a gate PASS: make gate and the required CI checks
@@ -1560,6 +1562,11 @@ func runTestVerifyShards(args []string, stdout, stderr io.Writer) int {
 	}
 	var receipts []sessiontest.Receipt
 	var unreadable, excluded []string
+	exclude := func(unit string) {
+		if !slices.Contains(excluded, unit) {
+			excluded = append(excluded, unit)
+		}
+	}
 	for _, name := range f.Args() {
 		receipt, err := sessiontest.ReadReceipt(name)
 		if err != nil {
@@ -1567,10 +1574,15 @@ func runTestVerifyShards(args []string, stdout, stderr io.Writer) int {
 			continue
 		}
 		receipts = append(receipts, receipt)
+		// A package outside the selected units, or under the declared Go
+		// suite, is excluded with no outcome of its own.
+		for _, unit := range sessiontest.BuildExcludedGoUnits(receipt.Excluded) {
+			exclude(unit)
+		}
 		for _, invocation := range receipt.Invocations {
 			for _, outcome := range invocation.Outcomes {
-				if outcome.Outcome == sessiontest.OutcomeExcluded && !slices.Contains(excluded, outcome.Unit) {
-					excluded = append(excluded, outcome.Unit)
+				if outcome.Outcome == sessiontest.OutcomeExcluded {
+					exclude(outcome.Unit)
 				}
 			}
 		}

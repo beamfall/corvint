@@ -55,6 +55,11 @@ var excludedSource = SourceIdentity{Head: "h", Paths: []PathDigest{}, Tree: "t"}
 // excludedRun plans every package of the universe and runs the shard.
 func excludedRun(t *testing.T, runner *Runner, units []Unit, universe ...string) (Manifest, string, Receipt) {
 	t.Helper()
+	return excludedScopedRun(t, runner, ScopeNarrowed, units, universe...)
+}
+
+func excludedScopedRun(t *testing.T, runner *Runner, scope string, units []Unit, universe ...string) (Manifest, string, Receipt) {
+	t.Helper()
 	runner.Universe = universe
 	sourceDigest, err := Digest(excludedSource)
 	if err != nil {
@@ -62,7 +67,7 @@ func excludedRun(t *testing.T, runner *Runner, units []Unit, universe ...string)
 	}
 	m := Manifest{
 		Checks: []string{}, Incomplete: []string{}, Profile: ManifestProfile, RunnerProfile: ProfileLocal,
-		Scope: ScopeNarrowed, ShardCount: 1, Source: excludedSource, SourceDigest: sourceDigest, Units: units,
+		Scope: scope, ShardCount: 1, Source: excludedSource, SourceDigest: sourceDigest, Units: units,
 	}
 	digest, err := Digest(m)
 	if err != nil {
@@ -145,16 +150,110 @@ func TestSTRV05802ExcludedPackagesDoNotEndTheRun(t *testing.T) {
 	}
 }
 
-// STR-V0-5802: a shard whose every unit is excluded launches no go test and
-// says that nothing was tested.
+// untestedReason is the reason a run ends INCOMPLETE when build constraints
+// exclude every Go package it selected.
+func untestedReason(packages ...string) string {
+	return "no selected Go package was tested: build constraints exclude them all (" + strings.Join(packages, ", ") +
+		"); declare the build tag in goFlags, or run the full gate"
+}
+
+// STR-V0-5802: a run whose every selected Go unit is excluded tested nothing,
+// so it is INCOMPLETE and names the packages, whatever other adapters ran. One
+// Go unit that ran, passing or not, leaves the result to the outcomes.
 func TestSTRV05802OnlyExcludedUnits(t *testing.T) {
-	runner, output := excludedFixture(t, map[string]string{"gen/gen.go": "//go:build ignore\n\npackage main\n"})
-	units := wholeUnits("example.test/m/gen")
-	units[0].Slice, units[0].Flag, units[0].Pattern = SliceSelected, "-run", "^TestGen$"
-	_, _, receipt := excludedRun(t, runner, units, "example.test/m/a", "example.test/m/gen")
-	if receipt.Result != ResultPass || len(receipt.Invocations) != 1 || len(receipt.Invocations[0].Argv) != 0 || output.Len() != 0 ||
-		!strings.HasPrefix(receipt.Summary, "selected units passed: 0 of 1; 1 excluded by build constraints, not tested; ") {
-		t.Fatalf("receipt %+v output %s", receipt, output)
+	selected := wholeUnits("example.test/m/gen")
+	selected[0].Slice, selected[0].Flag, selected[0].Pattern = SliceSelected, "-run", "^TestGen$"
+	vet := Unit{Adapter: AdapterDeclared, Slice: SliceWhole, Unit: "declared:vet"}
+	for name, test := range map[string]struct {
+		units   []Unit
+		scope   string
+		result  string
+		reasons []string
+		summary string
+	}{
+		"narrowed": {
+			units: selected, scope: ScopeNarrowed, result: ResultIncomplete, reasons: []string{untestedReason("example.test/m/gen")},
+			summary: "selected units passed: 0 of 1; 1 excluded by build constraints, not tested; ",
+		},
+		"full": {
+			units: wholeUnits("example.test/m/gen", "example.test/m/live"), scope: ScopeFull, result: ResultIncomplete,
+			reasons: []string{untestedReason("example.test/m/gen", "example.test/m/live")},
+			summary: "FULL units passed: 0 of 2; 2 excluded by build constraints, not tested",
+		},
+		"only another command ran": {
+			units: append(wholeUnits("example.test/m/gen"), vet), scope: ScopeNarrowed, result: ResultIncomplete,
+			reasons: []string{untestedReason("example.test/m/gen")},
+			summary: "selected units passed: 1 of 2; 1 excluded by build constraints, not tested; ",
+		},
+		"a Go package without tests ran": {
+			units: wholeUnits("example.test/m/gen", "example.test/m/plain"), scope: ScopeNarrowed, result: ResultPass,
+			summary: "selected units passed: 1 of 2; 1 excluded by build constraints, not tested; ",
+		},
+		"a Go package failed": {
+			units: wholeUnits("example.test/m/gen", "example.test/m/red"), scope: ScopeNarrowed, result: ResultFail,
+			summary: "selected units passed: 0 of 2; 1 excluded by build constraints, not tested; ",
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			runner, output := excludedFixture(t, map[string]string{
+				"gen/gen.go":      "//go:build ignore\n\npackage main\n",
+				"live/live.go":    "//go:build dev_live\n\npackage live\n",
+				"plain/plain.go":  "package plain\n",
+				"red/red_test.go": "package red\n\nimport \"testing\"\n\nfunc TestRed(t *testing.T) { t.Fatal() }\n",
+			})
+			runner.Declared.Languages = []LanguageCommand{{Argv: []string{"go", "vet", "./a"}, Language: "vet"}}
+			m, digest, receipt := excludedScopedRun(t, runner, test.scope, test.units,
+				"example.test/m/a", "example.test/m/gen", "example.test/m/live", "example.test/m/plain", "example.test/m/red")
+			if receipt.Result != test.result || !slices.Equal(receipt.Incomplete, test.reasons) || !strings.HasPrefix(receipt.Summary, test.summary) {
+				t.Fatalf("result %s incomplete %q summary %q output %s", receipt.Result, receipt.Incomplete, receipt.Summary, output)
+			}
+			result, reasons := Verify(m, digest, []Receipt{receipt}, nil)
+			if result != test.result {
+				t.Fatalf("verify-shards %s %q", result, reasons)
+			}
+			// The fan-in decides from the outcomes, not from the receipt's result.
+			receipt.Result = ResultPass
+			if result, reasons := Verify(m, digest, []Receipt{receipt}, nil); result != test.result || (len(test.reasons) != 0 && !slices.Equal(reasons, test.reasons)) {
+				t.Fatalf("verify-shards of a claimed PASS %s %q", result, reasons)
+			}
+		})
+	}
+}
+
+// STR-V0-5802: the rule is about the run. A shard that holds only excluded
+// packages passes when another shard has a Go unit to run, and the union is
+// accepted; when no shard has one, each such shard is INCOMPLETE.
+func TestSTRV05802OnlyExcludedUnitsPerShard(t *testing.T) {
+	for name, test := range map[string]struct {
+		other  string
+		result string
+	}{
+		"another shard tests Go": {"example.test/m/a", ResultPass},
+		"no shard tests Go":      {"example.test/m/live", ResultIncomplete},
+	} {
+		t.Run(name, func(t *testing.T) {
+			runner, output := excludedFixture(t, map[string]string{
+				"gen/gen.go":   "//go:build ignore\n\npackage main\n",
+				"live/live.go": "//go:build dev_live\n\npackage live\n",
+			})
+			units := wholeUnits("example.test/m/gen", test.other)
+			units[1].Shard = 1
+			m, _, _ := excludedRun(t, runner, units, "example.test/m/a", "example.test/m/gen", "example.test/m/live")
+			m.ShardCount = 2
+			digest, err := Digest(m)
+			if err != nil {
+				t.Fatal(err)
+			}
+			receipts := []Receipt{runner.Execute(context.Background(), m, digest, 0), runner.Execute(context.Background(), m, digest, 1)}
+			for _, receipt := range receipts {
+				if receipt.Result != test.result {
+					t.Fatalf("shard %d %s %q output %s", receipt.ShardIndex, receipt.Result, receipt.Incomplete, output)
+				}
+			}
+			if result, reasons := Verify(m, digest, receipts, nil); result != test.result {
+				t.Fatalf("verify-shards %s %q", result, reasons)
+			}
+		})
 	}
 }
 
@@ -169,6 +268,17 @@ func TestSTRV05802DeclaredGoSuite(t *testing.T) {
 		"example.test/m/_hidden", "example.test/m/a", "example.test/m/gen")
 	if receipt.Result != ResultPass || !slices.Equal(receipt.Excluded, []string{excludedEntry("example.test/m/_hidden"), excludedEntry("example.test/m/gen")}) ||
 		!slices.Equal(receipt.Invocations[0].Argv, []string{"go", "test", "-count=1", "./..."}) {
+		t.Fatalf("receipt %+v output %s", receipt, output)
+	}
+}
+
+// STR-V0-5802: go test ./... itself refuses a module whose every package is
+// excluded, so the declared suite never passes one.
+func TestSTRV05802DeclaredGoSuiteWithoutPackages(t *testing.T) {
+	const typo = "//go:build darwn\n\npackage a\n"
+	runner, output := excludedFixture(t, map[string]string{"a/a.go": typo, "a/a_test.go": typo})
+	_, _, receipt := excludedRun(t, runner, []Unit{{Adapter: AdapterDeclared, Slice: SliceWhole, Unit: "declared:go"}}, "example.test/m/a")
+	if receipt.Result != ResultFail || !slices.Equal(receipt.Excluded, []string{excludedEntry("example.test/m/a")}) {
 		t.Fatalf("receipt %+v output %s", receipt, output)
 	}
 }

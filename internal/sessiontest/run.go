@@ -516,7 +516,10 @@ func NewReceipt(m Manifest, manifestDigest string, shard int, tool string) Recei
 
 // Finish sets the result and summary and applies the receipt bound: any
 // incomplete reason or unit without a terminal outcome is INCOMPLETE, then
-// any failed outcome or nonzero exit is FAIL (STR-V0-009, STR-V0-010).
+// any failed outcome or nonzero exit is FAIL (STR-V0-009, STR-V0-010). A
+// shard with excluded Go units is INCOMPLETE when no shard of the manifest has
+// a Go unit to run; discovery proved the exclusions of the whole universe, not
+// only of this shard (STR-V0-5802).
 func Finish(receipt Receipt, m Manifest) Receipt {
 	expected := map[string]bool{}
 	for _, unit := range m.Units {
@@ -546,6 +549,11 @@ func Finish(receipt Receipt, m Manifest) Receipt {
 	}
 	if notRun+len(expected) != 0 {
 		receipt.Incomplete = append(receipt.Incomplete, fmt.Sprintf("%d execution units have no terminal outcome", notRun+len(expected)))
+	}
+	if excluded != 0 {
+		if reason := untestedGo(m.Units, BuildExcludedGoUnits(receipt.Excluded)); reason != "" {
+			receipt.Incomplete = append(receipt.Incomplete, reason)
+		}
 	}
 	total := 0
 	for _, unit := range m.Units {
