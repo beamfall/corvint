@@ -294,3 +294,63 @@ func TestTCQV0097CoveredRangesIntersectMergedIntervals(t *testing.T) {
 		t.Fatalf("coveredRanges with no intervals = %#v, want non-nil empty", got)
 	}
 }
+
+// TestTCQV0051ProfilePathBelongsToTheLongestTrackedPath: a block of
+// sub/util.go never covers the root util.go it also ends in, and naming both
+// files is not ambiguous. The tracked paths are those of the map's own head, so
+// a later commit that deletes sub/util.go changes nothing.
+func TestTCQV0051ProfilePathBelongsToTheLongestTrackedPath(t *testing.T) {
+	t.Parallel()
+	root, _, _ := makeCalcRepo(t)
+	base := commitRange(t, root, map[string]string{
+		"util.go":     "package m\n\nfunc F() int { return 1 }\n",
+		"sub/util.go": "package sub\n\nfunc G() int { return 1 }\n",
+	})
+	target := commitRange(t, root, map[string]string{
+		"util.go":     "package m\n\nfunc F() int { return 2 }\n",
+		"new/util.go": "package new\n\nfunc H() int { return 1 }\n",
+	})
+	if _, err := openSession(t, root).Prepare(ctx(), PrepareOptions{Base: base, Target: target}); err != nil {
+		t.Fatal(err)
+	}
+	states := func(profile string) map[string]string {
+		t.Helper()
+		writeFile(t, root, "cover.out", "mode: set\n"+profile)
+		result, err := openSession(t, root).Cover(ctx(), CoverOptions{
+			MapPath: wire.ExcludedCEMPath, Coverprofile: "cover.out", TestRun: "go test ./...", Output: witnessMap,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		got := map[string]string{}
+		for _, hunk := range readMapAt(t, root, witnessMap).Hunks {
+			got[hunk.Path] = hunk.Coverage.State
+			if slices.Contains(result["notInstrumentedHunks"].([]string), hunk.ID) {
+				got[hunk.Path] = wire.CoverageNotInstrumented
+			}
+		}
+		return got
+	}
+	const (
+		sub     = "example.com/m/sub/util.go:3.16,3.27 1 1\n"
+		created = "example.com/m/new/util.go:3.16,3.27 1 1\n"
+		own     = "example.com/m/util.go:3.16,3.27 1 "
+	)
+	check := func(when string) {
+		t.Helper()
+		for _, tc := range []struct{ profile, root, created string }{
+			{sub, wire.CoverageNotInstrumented, wire.CoverageNotInstrumented},
+			{created, wire.CoverageNotInstrumented, wire.CoverageCovered},
+			{sub + created + own + "1\n", wire.CoverageCovered, wire.CoverageCovered},
+			{sub + created + own + "0\n", wire.CoverageUncovered, wire.CoverageCovered},
+		} {
+			if got := states(tc.profile); got["util.go"] != tc.root || got["new/util.go"] != tc.created {
+				t.Errorf("%s, profile %q: states %v, want util.go %s and new/util.go %s", when, tc.profile, got, tc.root, tc.created)
+			}
+		}
+	}
+	check("at the target")
+	gitCmd(t, root, "rm", "-q", "sub/util.go")
+	gitCmd(t, root, "commit", "-qm", "later")
+	check("after a later deletion")
+}

@@ -67,20 +67,24 @@ func (s *Session) Cover(ctx context.Context, options CoverOptions) (map[string]a
 	if err != nil {
 		return nil, err
 	}
+	tracked, err := s.trackedAtHead(ctx, document.BaseRevision, parsed)
+	if err != nil {
+		return nil, err
+	}
 	coveredLines := coveredIntervalsByPath(blocks)
+	owners := profileOwners(coveredLines, tracked)
 	covered, uncovered := 0, 0
 	// notInstrumented names the uncovered hunks whose path no profile block
 	// names at all, apart from an instrumented hunk no block reaches; the map
 	// witness stays uncovered for both (TCQ-V0-091).
 	notInstrumented := []string{}
-	instrumented := profilePaths(blocks)
 	states := make([]wire.CoverageStateHunk, 0, len(document.Hunks))
 	for index := range document.Hunks {
 		if ctx.Err() != nil {
 			return nil, cemcode.New(cemcode.GitCancelled, "coverage witness recording cancelled")
 		}
 		hunk := &document.Hunks[index]
-		lines, err := profileLinesFor(coveredLines, hunk.Path)
+		lines, err := profileLinesFor(coveredLines, owners, hunk.Path)
 		if err != nil {
 			return nil, err
 		}
@@ -96,7 +100,7 @@ func (s *Session) Cover(ctx context.Context, options CoverOptions) (map[string]a
 			covered++
 		} else {
 			uncovered++
-			if !profileNames(instrumented, hunk.Path) {
+			if !profileNames(owners, hunk.Path) {
 				notInstrumented = append(notInstrumented, hunk.ID)
 				state = wire.CoverageNotInstrumented
 			}
@@ -174,21 +178,56 @@ func (s *Session) writeCoverageStates(mapPath string, options CoverOptions, prof
 	return filepath.Join(s.workRoot.Path(), filepath.FromSlash(relative)), nil
 }
 
-// profilePaths is the set of every profile path a block names, whatever its
-// count.
-func profilePaths(blocks []coverprofile.Block) map[string]bool {
-	paths := map[string]bool{}
-	for _, block := range blocks {
-		paths[block.ProfilePath] = true
+// maxTrackedPaths bounds the tree entries one cover reads; a larger tree is
+// refused.
+const maxTrackedPaths = 400_000
+
+// trackedAtHead is the set of paths tracked at the map's head: those of its
+// base revision, read once, with the patch's file groups applied. It holds for
+// the map even when HEAD has moved since.
+func (s *Session) trackedAtHead(ctx context.Context, base string, parsed *patch.Patch) (map[string]bool, error) {
+	paths, err := s.repository.RevisionPaths(ctx, base, maxTrackedPaths, nil)
+	if err != nil {
+		return nil, err
 	}
-	return paths
+	tracked := make(map[string]bool, len(paths))
+	for _, path := range paths {
+		tracked[path] = true
+	}
+	for _, group := range parsed.Groups {
+		if group.OldPath != nil {
+			delete(tracked, *group.OldPath)
+		}
+	}
+	for _, group := range parsed.Groups {
+		if group.NewPath != nil {
+			tracked[*group.NewPath] = true
+		}
+	}
+	return tracked, nil
 }
 
-// profileNames reports whether any profile path matches hunkPath under the
-// profileLinesFor rule.
-func profileNames(paths map[string]bool, hunkPath string) bool {
-	for profilePath := range paths {
-		if profilePath == hunkPath || strings.HasSuffix(profilePath, "/"+hunkPath) {
+// profileOwners gives each profile path the tracked path it belongs to: the
+// longest one that equals it or that it ends in after a "/", so a block of
+// m/sub/util.go is never one of util.go (TCQ-V0-051). A profile path that ends
+// in no tracked path has no entry.
+func profileOwners(lines map[string][]lineInterval, tracked map[string]bool) map[string]string {
+	owners := map[string]string{}
+	for profilePath := range lines {
+		for candidate, more := profilePath, true; more; _, candidate, more = strings.Cut(candidate, "/") {
+			if tracked[candidate] {
+				owners[profilePath] = candidate
+				break
+			}
+		}
+	}
+	return owners
+}
+
+// profileNames reports whether any profile path belongs to hunkPath.
+func profileNames(owners map[string]string, hunkPath string) bool {
+	for _, owner := range owners {
+		if owner == hunkPath {
 			return true
 		}
 	}
@@ -241,14 +280,14 @@ func coveredIntervalsByPath(blocks []coverprofile.Block) map[string][]lineInterv
 	return byPath
 }
 
-// profileLinesFor resolves a hunk path to at most one profile path: the same
-// path, or a profile path ending in "/"+hunk path. Every profile path counts,
-// including one whose blocks all have a zero count (TCQ-V0-097): two distinct
-// matches make the witness ambiguous, and Corvint refuses rather than guessing.
-func profileLinesFor(lines map[string][]lineInterval, hunkPath string) ([]lineInterval, error) {
+// profileLinesFor resolves a hunk path to at most one profile path: the one
+// profileOwners gives it. Every profile path counts, including one whose blocks
+// all have a zero count (TCQ-V0-097): two distinct matches make the witness
+// ambiguous, and Corvint refuses rather than guessing.
+func profileLinesFor(lines map[string][]lineInterval, owners map[string]string, hunkPath string) ([]lineInterval, error) {
 	var matches []string
-	for profilePath := range lines {
-		if profilePath == hunkPath || strings.HasSuffix(profilePath, "/"+hunkPath) {
+	for profilePath, owner := range owners {
+		if owner == hunkPath {
 			matches = append(matches, profilePath)
 		}
 	}
