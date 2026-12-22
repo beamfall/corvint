@@ -78,3 +78,31 @@ Decisions:
 
 The whole-package run for this change also showed that `SATS-V0-770` named an Objective-C test target
 where a Swift test target had only lost its sources. The entry now needs a C-family source.
+
+## A declaration for unmapped directories (V1-5804, `SATS-V0-772`, `SATS-V0-773`)
+
+A fixture with an independent target `C` and a preview directory outside every target reproduced the
+report: a change to `C` selected only `C`'s tests, but `swift:unmapped-source` made the plan
+`UNKNOWN`. The change is `docs/specs/openspec/changes/swift-unmapped-sources`.
+
+Decisions:
+
+- The declared directory becomes a unit without tests that depends on the modules it reads. The graph
+  then decides when its entry bears, so the selection code did not change.
+- That unit owns no path. The first design let it own the covered files. A change to one of them would
+  then have lost its `UNINDEXED_SOURCE_PATH`, which runs every suite, and the declaration does not say
+  who reads the directory.
+- Any defect refuses the whole declaration. A stale entry, an unknown module and an import the entry
+  omits count as defects, so a declaration cannot quietly drift from its files.
+- A read without an import cannot be proven or refuted: sources compiled into one module need none.
+  The project asserts it, and the spec lists it as a known unknown.
+- A version-specific package manifest is never covered, because the plugin does not parse it.
+- `corvint affected --help` does not describe the declaration yet. The spec and the design hold the
+  format.
+
+A run of the built command on a small repository showed the plan with the declaration absent, valid,
+edited, broken and deleted, each as the tests expect, with the graph cache in use.
+
+The saving on the ticket's application checkout is not measured. There the preview reads most of the
+application's modules, including the one the ticket's probe changed. A change to a module it reads
+still bears the entry, so only a change to the remaining modules can become cheaper.

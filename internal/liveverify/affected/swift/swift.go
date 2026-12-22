@@ -151,11 +151,13 @@ func (language Language) UnitsSource(root *affected.Source) (affected.Result, er
 	for _, manifest := range manifestPaths {
 		manifestSet[manifest] = true
 	}
-	for _, file := range files {
-		if !claimed[file] && !manifestSet[file] {
-			frontier[FrontierUnmappedSource] = true
-		}
+	unmapped := filterPaths(files, func(file string) bool { return !claimed[file] && !manifestSet[file] })
+	modules := make(map[string][]string, len(candidates))
+	for _, candidate := range candidates {
+		modules[candidate.module] = append(modules[candidate.module], candidate.unit.ID)
 	}
+	units = append(units, declaredDirectories(root, unmapped, modules, frontier)...)
+	sort.Slice(units, func(left, right int) bool { return units[left].ID < units[right].ID })
 	return affected.Result{Units: units, Frontier: sortedKeys(frontier)}, nil
 }
 

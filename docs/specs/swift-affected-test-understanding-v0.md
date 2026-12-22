@@ -304,7 +304,7 @@ a complete executable plan. An absent shared scheme or XCUITest app-host edge is
   neutral name, and a document a build step turns into a header. `UNOWNED_DIRTY_PATH` covers each.
   Non-goal: the link graph itself. Rollback: delete `frontier_reach.go` in the C-family plugin, which
   makes every unowned path bear again.
-- `SATS-V0-772`: (proposed 2026-12-22; V1-5804; delivery not-started) A repository MAY declare in
+- `SATS-V0-772`: (proposed 2026-12-22; V1-5804; delivery experimental) A repository MAY declare in
   `.corvint/swift-unmapped-sources.json` what its `.swift` files outside every target read. The file
   is one object of at most 64 KiB with exactly two members: `profile`, equal to
   `corvint-swift-unmapped-sources/0`, and `directories`, a list of 1 to 256 entries. An entry has
@@ -325,7 +325,7 @@ a complete executable plan. An absent shared scheme or XCUITest app-host edge is
   project left out of `reads` is not detected; `reason` puts that claim before a reviewer.
   Non-goals: entries for single files or patterns, and deriving `reads` from imports. Rollback:
   delete the declaration.
-- `SATS-V0-773`: (proposed 2026-12-22; V1-5804; delivery not-started) Each entry of an accepted
+- `SATS-V0-773`: (proposed 2026-12-22; V1-5804; delivery experimental) Each entry of an accepted
   `SATS-V0-772` declaration MUST replace `swift:unmapped-source`, for the files it covers only, by the
   site entry `swift:unmapped-source:<directory>:check=<command>` of a unit `swift:unmapped:<directory>`
   that depends on every unit of the modules in `reads`. The entry bears under the rules of
@@ -430,5 +430,5 @@ Go/Python behavior remain unchanged.
 | `SATS-V0-766` | `describePackage`, `runDescribe` and `ToolchainIdentity` in `internal/liveverify/affected/swift/describe.go`; `describeSandbox` in `describe_darwin.go` and `describe_other.go` | `TestDescribeEnvironmentAndCancellation_SATSV0766`, `TestDescribeRefusedWithoutSandbox_SATSV0766`, `TestDescribeXcrunCacheNames_SATSV0766`, `TestDescribeSandboxAllowsOnlyTheXcrunCache_SATSV0766` (macOS), `TestDescribedPackage_SATSV0766`, `TestDescribeLeavesRepositoryUnmodified_SATSV0766`, `TestDescribeFailureFallsBack_SATSV0766`, `TestDescribedManifestReadsStayUnresolved_SATSV0766`, `TestDescribeTimeoutKillsTheProcessGroup_SATSV0766`, `TestDescribeKillsTheProcessGroupOnSuccess_SATSV0766`, `TestProcessRunningSeesZombiesAsStopped_SATSV0766`, `TestDescribeRunsWithoutTheCallersTerminal_SATSV0766`, `TestDescribeManifestChildrenStopAtTheCPULimit_SATSV0766`, `TestToolchainIdentityKeysTheCompilerBehindTheShim_SATSV0766` |
 | `SATS-V0-770` | `nonSwiftTarget` and `packageTargetRoot` in `internal/liveverify/affected/swift/swift.go` | `TestCFamilyTargetsKeepDependencyEdges_SATSV0770`, `TestCFamilyTargetUncertaintyStaysUnknown_SATSV0770`, `TestObjectiveCTestTargetIsANamedFrontier_SATSV0770` |
 | `SATS-V0-771` | `frontier_reach.go` and `foreign_reads.go` in `internal/liveverify/affected/cfamily/`; `bearsOnUnowned`, `unownedReaderHint` and `unboundedReadHint` in `internal/liveverify/affected/select.go` | `TestUnreadProseRaisesNoLinkGraphFrontier_SATSV0771`, `TestPossibleForeignReadKeepsTheLinkGraphFrontier_SATSV0771`, `TestBoundedReadsCloseTheLinkGraphFrontier_SATSV0771`, `TestUnboundedReadersAreRecordedAndBounded_SATSV0771` |
-| `SATS-V0-772` | none yet (`docs/specs/openspec/changes/swift-unmapped-sources`) | none yet |
-| `SATS-V0-773` | none yet (`docs/specs/openspec/changes/swift-unmapped-sources`) | none yet |
+| `SATS-V0-772` | `readUnmappedDeclaration` in `internal/liveverify/affected/swift/unmapped_sources.go` | `TestDefectiveDeclarationKeepsThePluginWideEntry_SATSV0772`, `TestUndeclaredImportFormsRefuse_SATSV0772`, `TestSharedModuleNameReadsEveryTarget_SATSV0772`, `TestUnreadableAndIdleDeclarations_SATSV0772` |
+| `SATS-V0-773` | `declaredDirectories` in `internal/liveverify/affected/swift/unmapped_sources.go`; `ResolutionInput` in `frontier_reach.go` | `TestDeclaredDirectoryBearsOnlyWhenItsReadsAreReached_SATSV0773`, `TestChangeInsideDeclaredDirectoryKeepsItsUnknown_SATSV0773`, `TestUncoveredUnmappedSourceStaysPluginWide_SATSV0773` |

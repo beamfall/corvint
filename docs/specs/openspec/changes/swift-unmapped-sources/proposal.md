@@ -9,8 +9,8 @@ Requirement IDs this change modifies: SATS-V0-764, whose unmapped-source sentenc
 the declaration it already allows for
 Owner answers this change implements: none yet; the ticket's acceptance criteria are the input
 Intent status: proposed (written 2026-12-22; only the owner can accept it)
-Delivery status: not-started
-Written before dispatch: yes. No code for this change exists at this commit.
+Delivery status: experimental (tasks 2.1 and 2.2; the measurement of task 3.1 is open)
+Written before dispatch: yes. The proposal and requirement text were committed before the code.
 
 This change follows the G14 layout: `proposal.md` (this file), `design.md`, `tasks.md` and
 `specs/swift-unmapped-sources/spec.md`.
