@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"strconv"
+	"strings"
 	"syscall"
 	"testing"
 	"time"
@@ -88,6 +89,37 @@ let package = Package(name: "P", targets: [.target(name: "B\(background)", path:
 	if !gone(pids["E"], within) {
 		out, _ := exec.Command("/bin/ps", "-o", "pid,ppid,pgid,stat,time,command", "-p", strconv.Itoa(pids["E"])).CombinedOutput()
 		t.Errorf("a manifest child in a new session ran past the CPU limit:\n%s", out)
+	}
+}
+
+// SATS-V0-766: on a host whose xcrun cache is empty, xcrun asks xcodebuild
+// for the toolchain, which loads frameworks /System links into
+// /Library/Apple/System; the describe sandbox lets that lookup finish.
+func TestDescribeSandboxFindsTheToolchainWithoutTheXcrunCache_SATSV0766(t *testing.T) {
+	lookup := []string{"--no-cache", "--sdk", "macosx", "--find", "swift"}
+	want, err := exec.Command(toolchainXcrun, lookup...).Output()
+	if err != nil {
+		t.Skip("xcrun finds no swift outside the sandbox")
+	}
+	work, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	script := filepath.Join(work, "lookup")
+	if err := execfile.WriteFile(script, []byte("#!/bin/sh\nexec "+toolchainXcrun+" "+strings.Join(lookup, " ")+"\n"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	name, arguments, ok := describeSandbox(script, []string{"package"}, work)
+	if !ok {
+		t.Skip("no sandbox-exec")
+	}
+	command := exec.Command(name, arguments...)
+	command.Env = append(describeEnvironment(), "HOME="+work, "TMPDIR="+work+"/")
+	var stderr strings.Builder
+	command.Stderr = &stderr
+	output, err := command.Output()
+	if err != nil || string(output) != string(want) {
+		t.Fatalf("xcrun in the describe sandbox found %q, want %q: %v\n%s", output, want, err, stderr.String())
 	}
 }
 
