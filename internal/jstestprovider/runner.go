@@ -402,6 +402,7 @@ func RunE2E(ctx context.Context, cfg E2EConfig) (Receipt, error) {
 		return receipt, nil
 	}
 	receipt.Tests = tests
+	receipt.Infrastructure = playwrightUnexplainedExit(testObs, tests)
 	return receipt, nil
 }
 

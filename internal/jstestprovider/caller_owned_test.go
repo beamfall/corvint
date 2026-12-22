@@ -145,3 +145,38 @@ func TestCallerOwnedServerUnavailableAtPublish(t *testing.T) {
 		}
 	})
 }
+
+// TestE2EUnexplainedNonzeroExitIsNotAPass runs a stand-in runner that exits 1 with a report in
+// which nothing failed and no run-level error, as Playwright does for a run it fails under
+// failOnFlakyTests. Neither server mode may publish that as a clean run; a failing test explains
+// the exit and is left alone.
+func TestE2EUnexplainedNonzeroExitIsNotAPass(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {}))
+	defer server.Close()
+	for _, row := range []struct{ name, results, reason string }{
+		{"passed", `{"status":"passed","retry":0,"duration":3}`, "exit-status-unexplained"},
+		{"flaky", `{"status":"failed","retry":0,"duration":3},{"status":"passed","retry":1,"duration":3}`, "exit-status-unexplained"},
+		{"failed", `{"status":"failed","retry":0,"duration":3}`, ""},
+		{"timed out", `{"status":"timedOut","retry":0,"duration":3}`, ""},
+	} {
+		for _, callerOwned := range []bool{true, false} {
+			cfg, _ := callerOwnedConfig(t, server.URL+"/")
+			report := `{"suites":[{"title":"new.spec.js","specs":[{"title":"counter","file":"new.spec.js","line":1,"tests":[{"status":"expected","results":[` + row.results + `]}]}]}],"errors":[]}`
+			writeFile(t, cfg.TestArgv[0], "#!/bin/sh\nprintf '%s' '"+report+"'\nexit 1\n")
+			if cfg.CallerOwnedServer = callerOwned; !callerOwned {
+				cfg.ServerArgv = []string{"/bin/sleep", "60"}
+			}
+			receipt, err := RunE2E(context.Background(), cfg)
+			if err != nil {
+				t.Fatal(err)
+			}
+			reason := ""
+			if receipt.Infrastructure != nil {
+				reason = receipt.Infrastructure.Reason
+			}
+			if reason != row.reason || len(receipt.Tests) != 1 {
+				t.Errorf("%s, caller-owned %t: infrastructure = %q, want %q; tests = %+v", row.name, callerOwned, reason, row.reason, receipt.Tests)
+			}
+		}
+	}
+}
