@@ -184,7 +184,11 @@ func TestCCPV0005NativeReceiptMustNameTheCitedPlan(t *testing.T) {
 	if err := json.Unmarshal(inventory, &expected); err != nil {
 		t.Fatal(err)
 	}
-	root := t.TempDir()
+	// The artifact root refuses a symlinked ancestor, and macOS temporary paths have one.
+	root, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
 	if err := os.CopyFS(root, os.DirFS(filepath.Join(dir, packet.ArtifactRoot))); err != nil {
 		t.Fatal(err)
 	}
