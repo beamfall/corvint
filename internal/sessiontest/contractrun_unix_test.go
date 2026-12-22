@@ -158,7 +158,7 @@ func TestRNCV1019ContractRunFailsClosed(t *testing.T) {
 	}{
 		{mode: "fail", result: ResultFail, outcomes: []string{OutcomeFail, OutcomeFail}, exit: 1},
 		{mode: "noreport", result: ResultIncomplete, reason: "contract jest@.: the machine report cannot be read (the runner wrote no machine report); its 2 selected test files are NOT_RUN", outcomes: []string{OutcomeNotRun, OutcomeNotRun}},
-		{mode: "partial", result: ResultIncomplete, reason: "contract jest@.: 1 selected tests have no result in the report, so they are NOT_RUN: [jest:src/b.test.js]", outcomes: []string{OutcomePass, OutcomeNotRun}},
+		{mode: "partial", result: ResultIncomplete, reason: "contract jest@.: 1 selected tests have no result in the report or never ran, so they are NOT_RUN: [jest:src/b.test.js]", outcomes: []string{OutcomePass, OutcomeNotRun}},
 		{mode: "runfail", result: ResultFail, outcomes: []string{OutcomeFail, OutcomeFail}},
 		{mode: "exit1", result: ResultFail, outcomes: []string{OutcomePass, OutcomePass}, exit: 1},
 	} {
@@ -292,7 +292,7 @@ func TestRNCV1006OmittedInventoriedTestIsNotRun(t *testing.T) {
 	if !slices.Equal(run.Tests, want) {
 		t.Fatalf("tests %+v", run.Tests)
 	}
-	if !slices.Contains(receipt.Incomplete, "contract pytest@.: 1 selected tests have no result in the report, so they are NOT_RUN: [pytest:tests/test_calc.py::test_sub]") {
+	if !slices.Contains(receipt.Incomplete, "contract pytest@.: 1 selected tests have no result in the report or never ran, so they are NOT_RUN: [pytest:tests/test_calc.py::test_sub]") {
 		t.Fatalf("incomplete %q", receipt.Incomplete)
 	}
 	if result, _ := Verify(m, digest, []Receipt{receipt}, nil); result == ResultPass {

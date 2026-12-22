@@ -236,7 +236,7 @@ func TestPYRV1006RunnerTroubleFailsClosed(t *testing.T) {
 		"plugin deselect with its count printed": {true, map[string]string{"report.xml": passingReport, "stdout.txt": "collected 4 items / 1 deselected / 3 selected\n3 passed, 1 deselected in 0.02s\n"}, pytestListed,
 			"contract pytest@svc: tests-deselected: 1 collected tests were deselected by a plugin or option, so the selected files did not all run", passed, true},
 		"plugin deselect under -p no:terminal": {true, map[string]string{"report.xml": withoutTwo}, pytestListed,
-			"contract pytest@svc: 1 selected tests have no result in the report, so they are NOT_RUN: [pytest:svc/tests/test_a.py::TestK::test_two[x]]",
+			"contract pytest@svc: 1 selected tests have no result in the report or never ran, so they are NOT_RUN: [pytest:svc/tests/test_a.py::TestK::test_two[x]]",
 			[]string{"pytest:svc/tests/test_a.py NOT_RUN", "pytest:svc/tests/test_b.py NO_TESTS"}, true},
 		"a changed file that fails to collect": {true, map[string]string{"report.xml": collectErrorA, "pytest.exit": "2"}, map[string][]string{"pytest:svc/tests/test_b.py": pytestListed["pytest:svc/tests/test_b.py"]},
 			"contract pytest@svc: tests-deselected: completeness cannot be established for 1 selected files the inventory lists no test in, as pytest reported no testcase in them: [pytest:svc/tests/test_a.py]",
@@ -244,7 +244,7 @@ func TestPYRV1006RunnerTroubleFailsClosed(t *testing.T) {
 		"a changed file that reports no testcase": {true, map[string]string{"report.xml": strings.Replace(withoutTwo, `<testcase classname="tests.test_a" name="test_one" file="tests/test_a.py" time="0.012"/>`, "", 1)}, map[string][]string{"pytest:svc/tests/test_b.py": pytestListed["pytest:svc/tests/test_b.py"]},
 			"contract pytest@svc: tests-deselected: completeness cannot be established for 1 selected files the inventory lists no test in, as pytest reported no testcase in them: [pytest:svc/tests/test_a.py]", notRunA, true},
 		"a selected file has no result": {true, map[string]string{"report.xml": strings.Replace(passingReport, `<testcase classname="tests.test_b" name="test_skip" file="tests/test_b.py" time="0"><skipped type="pytest.skip" message="later"/></testcase>`, "", 1)}, pytestListed,
-			"contract pytest@svc: 1 selected tests have no result in the report, so they are NOT_RUN: [pytest:svc/tests/test_b.py]",
+			"contract pytest@svc: 1 selected tests have no result in the report or never ran, so they are NOT_RUN: [pytest:svc/tests/test_b.py]",
 			[]string{"pytest:svc/tests/test_a.py PASS", "pytest:svc/tests/test_b.py NOT_RUN"}, true},
 	} {
 		t.Run(name, func(t *testing.T) {

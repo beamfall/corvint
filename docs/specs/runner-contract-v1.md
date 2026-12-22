@@ -143,7 +143,8 @@ carries them per contract invocation (RNC-V1-019). Not yet built: the Minitest p
 - `RNC-V1-006`: (accepted under the owner's standing auto-accept (2026-10-11); V1-5416) Missing results are `NOT_RUN`
 
 Source: invariant 2. A selected test absent from the runner's results MUST be `NOT_RUN`, and the run
-MUST be `INCOMPLETE`.
+MUST be `INCOMPLETE`. A listed test the runner never ran (Playwright `skipped` with another
+`expectedStatus`, Vitest `pending`) is `NOT_RUN` too, never skipped.
 Delivery: partial. `contract.Reconcile` marks every selected test the report omits `NOT_RUN` and the
 run incomplete, and also marks the run incomplete when a package or file did not finish (a Go
 package that panicked, timed out, ended with a started test or never ended) or the report was read

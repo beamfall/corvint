@@ -155,3 +155,25 @@ func git(t *testing.T, dir string, args ...string) {
 		t.Fatalf("git %v: %v %s", args, err, output)
 	}
 }
+
+// AGW-V0-012, AGW-V0-040: the arguments are packages. A go test flag among
+// them (-count=2, -run, -overlay) would change what the fixed command
+// executes, and a later pass would replace a recorded failure, so it is
+// refused before the run.
+func TestRunRefusesAFlagAmongThePackages(t *testing.T) {
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("git is not available")
+	}
+	root := t.TempDir()
+	root, _ = filepath.EvalSymlinks(root)
+	write(t, root, "go.mod", "module example.test/flaky\n\ngo 1.21\n")
+	write(t, root, "a_test.go", "package flaky\n\nimport \"testing\"\n\nvar runs int\n\nfunc TestFirstRunFails(t *testing.T) {\n\tif runs++; runs == 1 {\n\t\tt.Fail()\n\t}\n}\n")
+	git(t, root, "init", "-q")
+	git(t, root, "add", ".")
+	git(t, root, "-c", "user.name=t", "-c", "user.email=t@example.test", "commit", "-q", "-m", "init")
+	for _, packages := range [][]string{{"-count=2", "."}, {".", "-run=TestNone"}, {"--overlay=x.json"}} {
+		if document, err := Run(context.Background(), Config{Dir: root, Packages: packages}); err == nil {
+			t.Errorf("%q ran: %+v", packages, document.Tests)
+		}
+	}
+}

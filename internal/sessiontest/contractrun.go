@@ -371,7 +371,7 @@ func contractOutcomes(planned Planned, root, report string, readErr error, out i
 	case parseErr != nil && !errors.As(parseErr, &partial):
 		reasons = append(reasons, fmt.Sprintf("contract %s: the machine report cannot be read (%s); its %d selected test files are NOT_RUN", key, providerText(parseErr.Error()), len(tests)))
 	case len(run.NotRun) != 0:
-		reasons = append(reasons, fmt.Sprintf("contract %s: %d selected tests have no result in the report, so they are NOT_RUN: %s", key, len(run.NotRun), firstOf(run.NotRun)))
+		reasons = append(reasons, fmt.Sprintf("contract %s: %d selected tests have no result in the report or never ran, so they are NOT_RUN: %s", key, len(run.NotRun), firstOf(run.NotRun)))
 	case run.Incomplete:
 		reasons = append(reasons, fmt.Sprintf("contract %s: the report records a file or package that did not finish, or lines it could not read", key))
 	}

@@ -113,6 +113,11 @@ func Run(ctx context.Context, config Config) (Document, error) {
 	if err != nil {
 		return Document{}, err
 	}
+	for _, name := range config.Packages {
+		if strings.HasPrefix(name, "-") {
+			return Document{}, fmt.Errorf("package %q is a flag; test-run takes only packages", name)
+		}
+	}
 	worktree, err := enclosingWorktree(dir)
 	if err != nil {
 		return Document{}, err
