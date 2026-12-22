@@ -4,6 +4,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -43,10 +44,13 @@ func TestLPCVV0090DryRunIsInfrastructure(t *testing.T) {
 		"unrelated options":  {file: ".rspec", body: "--color\n# --dry-run\n--tag dry-run\n--require ./spec/x--dry-run.rb\n", specOpts: "--order rand", report: stock},
 		"project file":       {file: ".rspec", body: "--color --dry-run\n", report: stock, want: true},
 		"abbreviated option": {file: ".rspec", body: "--dry\n", report: stock, want: true},
+		"other spelling":     {file: ".rspec", body: "--Dry_Run\n", report: stock, want: true},
 		"local file":         {file: ".rspec-local", body: "--dry-run\n", report: stock, want: true},
 		"home file":          {file: "~/.rspec", body: "--dry-run\n", report: stock, want: true},
 		"xdg file":           {file: "~/.config/rspec/options", body: "--dry-run\n", report: stock, want: true},
 		"custom file":        {file: "ci.rspec", body: "--dry-run\n", argv: []string{"--options", "ci.rspec"}, report: stock, want: true},
+		"replaced file":      {file: ".rspec", body: "--dry-run\n", argv: []string{"--options", "clean.rspec"}, report: stock},
+		"missing custom":     {file: ".rspec", body: "--dry-run\n", argv: []string{"--options", "absent.rspec"}, report: stock, want: true},
 		"environment":        {specOpts: "--color --dry-run", report: stock, want: true},
 		"command":            {argv: []string{"--dry-run"}, report: stock, want: true},
 		"formatter marker":   {formatter: FormatterCorvint, report: strings.Replace(dryRunReport, "CORVINT_RUNTIME", `,"corvint_runtime":{"dry_run":true}`, 1), want: true},
@@ -57,6 +61,7 @@ func TestLPCVV0090DryRunIsInfrastructure(t *testing.T) {
 			t.Setenv("HOME", home)
 			t.Setenv("XDG_CONFIG_HOME", "")
 			t.Setenv("SPEC_OPTS", test.specOpts)
+			write(t, filepath.Join(root, "clean.rspec"), "--color\n", 0o644)
 			if test.file != "" {
 				path := filepath.Join(root, test.file)
 				if rest, ok := strings.CutPrefix(test.file, "~/"); ok {
@@ -84,10 +89,13 @@ func TestLPCVV0090LiveRSpecDryRun(t *testing.T) {
 	rspec := []string{ruby, "-e", "require 'rspec/core'; $0 = 'rspec'; exit RSpec::Core::Runner.run(ARGV)", "--"}
 	for name, test := range map[string]struct {
 		options, specOpts, helper, formatter string
+		argv                                 []string
 		want                                 bool
 	}{
 		"stock runs":                {},
 		"stock project file":        {options: "--dry-run\n", want: true},
+		"stock replaced file":       {options: "--dry-run\n", argv: []string{"--options", "clean.rspec"}},
+		"stock file in environment": {options: "--dry-run\n", specOpts: "--options clean.rspec", want: true},
 		"stock environment":         {specOpts: "--dry-run", want: true},
 		"corvint runs":              {formatter: FormatterCorvint},
 		"corvint project file":      {options: "--dry-run\n", formatter: FormatterCorvint, want: true},
@@ -105,7 +113,8 @@ func TestLPCVV0090LiveRSpecDryRun(t *testing.T) {
 			}
 			write(t, filepath.Join(root, "spec", "only_spec.rb"), test.helper+"RSpec.describe('only') { it('fails') { raise 'ran' } }\n", 0o644)
 			write(t, filepath.Join(root, ".rspec"), test.options, 0o644)
-			document := run(t, Config{Dir: root, RSpec: rspec, Formatter: test.formatter})
+			write(t, filepath.Join(root, "clean.rspec"), "--color\n", 0o644)
+			document := run(t, Config{Dir: root, RSpec: append(slices.Clip(rspec), test.argv...), Formatter: test.formatter})
 			wantStatus := "failed"
 			if test.want {
 				wantStatus = "passed" // what RSpec reports for an example it did not run

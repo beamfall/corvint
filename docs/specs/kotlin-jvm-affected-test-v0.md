@@ -100,7 +100,8 @@ dependents' classpath too.
   A path starts at each settings script's directory at or above the build script.
 - A project named in a convention plugin (`buildSrc`, `build-logic`, another `.gradle` or
   `.gradle.kts` script), or in a script that configures other projects (`subprojects { }`,
-  `allprojects { }`, `configure(...)`, `project(":x") { }`), is a dependency of every module. A
+  `allprojects { }`, `configure(...)`, `project(":x") { }`), is a dependency of every module; a
+  quoted task path there is not, because it only orders tasks. A
   module that reads such a project set as a value may depend on every module.
 - A dependency that cannot be read (a computed path, a path with no directory, an unknown accessor, a
   build script that does not lex, `includeFlat`, or a remapped project directory, `KAT-V0-009`) makes

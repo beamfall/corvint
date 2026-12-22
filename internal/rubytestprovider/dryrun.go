@@ -13,15 +13,18 @@ import (
 const maxOptionsFileBytes = 1 << 20
 
 var (
-	// dryRunOption is --dry-run or an abbreviation OptionParser accepts.
-	dryRunOption    = regexp.MustCompile(`(?:^|[^\w-])--dry(?:-(?:r(?:un?)?)?)?(?:$|[^\w-])`)
+	// dryRunOption is --dry-run or a spelling OptionParser accepts for it: an
+	// abbreviation, any case, "_" for "-". It takes no value, so the
+	// --dry-run=client of another program in an exec prefix is not one.
+	dryRunOption    = regexp.MustCompile(`(?i)(?:^|[^\w-])--dry(?:[-_](?:r(?:un?)?)?)?(?:$|[^\w=-])`)
 	optionsFileFlag = regexp.MustCompile(`^(?:-O|--o(?:p(?:t(?:i(?:o(?:ns?)?)?)?)?)?)(?:=|$)|^-O`)
 )
 
 // dryRunRequested names the place that asks RSpec for a dry run, "" for none.
 // RSpec's stock JSON report does not say that it is one, so the option is
-// looked for wherever RSpec reads it: the command, SPEC_OPTS, and the project,
-// home and --options files. A dry run that spec code configures, or that only
+// looked for wherever RSpec reads it: the command, SPEC_OPTS, and either the
+// --options file the command names or the project and home files that such a
+// file replaces. A dry run that spec code configures, or that only
 // a container's own files or environment ask for, is not visible here; the
 // Corvint formatter reports those from inside the run.
 func dryRunRequested(dir string, argv []string) string {
@@ -33,6 +36,29 @@ func dryRunRequested(dir string, argv []string) string {
 			}
 			return "SPEC_OPTS"
 		}
+	}
+	replaced := false
+	for index, word := range argv {
+		flag := optionsFileFlag.FindString(word)
+		if flag == "" {
+			continue
+		}
+		path := word[len(flag):]
+		if path == "" && index+1 < len(argv) {
+			path = argv[index+1]
+		}
+		if !filepath.IsAbs(path) {
+			path = filepath.Join(dir, path)
+		}
+		if optionsFileAsksDryRun(path) {
+			return "the --options file"
+		}
+		// A file this host cannot see may be some other program's option.
+		info, err := os.Stat(path)
+		replaced = replaced || err == nil && info.Mode().IsRegular()
+	}
+	if replaced {
+		return ""
 	}
 	home, config := os.Getenv("HOME"), os.Getenv("XDG_CONFIG_HOME")
 	if config == "" {
@@ -46,22 +72,6 @@ func dryRunRequested(dir string, argv []string) string {
 	} {
 		if filepath.IsAbs(file[1]) && optionsFileAsksDryRun(file[1]) {
 			return file[0]
-		}
-	}
-	for index, word := range words {
-		flag := optionsFileFlag.FindString(word)
-		if flag == "" {
-			continue
-		}
-		path := word[len(flag):]
-		if path == "" && index+1 < len(words) {
-			path = words[index+1]
-		}
-		if !filepath.IsAbs(path) {
-			path = filepath.Join(dir, path)
-		}
-		if optionsFileAsksDryRun(path) {
-			return "the --options file"
 		}
 	}
 	return ""

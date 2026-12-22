@@ -145,6 +145,11 @@ func (graph *moduleGraph) scan(root *affected.Source, builds map[string]bool, sc
 			targets := resolveProject(root, builds, directory, value)
 			for _, target := range targets {
 				graph.modules[target] = true
+				// A literal that names a project outright can be a dependency of
+				// every module; one that goes on to name a task is an ordering.
+				if shared && value == match[1] {
+					graph.everywhere[target] = true
+				}
 				add(graph.dependents, target, directory)
 			}
 			if len(targets) != 0 {

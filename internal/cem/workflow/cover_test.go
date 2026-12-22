@@ -354,3 +354,54 @@ func TestTCQV0051ProfilePathBelongsToTheLongestTrackedPath(t *testing.T) {
 	gitCmd(t, root, "commit", "-qm", "later")
 	check("after a later deletion")
 }
+
+// TestTCQV0051ModulePathNamesTheFile: a module whose path ends in the name of
+// one of its directories gives its root file a profile path that also ends in
+// that directory's file. The module path decides which file ran.
+func TestTCQV0051ModulePathNamesTheFile(t *testing.T) {
+	t.Parallel()
+	root, _, _ := makeCalcRepo(t)
+	base := commitRange(t, root, map[string]string{
+		"go.mod":         "module example.com/server // the root\n\ngo 1.27.0\n",
+		"tool/go.mod":    "module \"example.com/server/tool\"\n\ngo 1.27.0\n",
+		"util.go":        "package m\n\nfunc F() int { return 1 }\n",
+		"server/util.go": "package server\n\nfunc G() int { return 1 }\n",
+		"tool/util.go":   "package tool\n\nfunc H() int { return 1 }\n",
+	})
+	target := commitRange(t, root, map[string]string{
+		"util.go":        "package m\n\nfunc F() int { return 2 }\n",
+		"server/util.go": "package server\n\nfunc G() int { return 2 }\n",
+		"tool/util.go":   "package tool\n\nfunc H() int { return 2 }\n",
+	})
+	if _, err := openSession(t, root).Prepare(ctx(), PrepareOptions{Base: base, Target: target}); err != nil {
+		t.Fatal(err)
+	}
+	const span = ":3.16,3.27 1 1\n"
+	for _, tc := range []struct {
+		profile string
+		covered []string
+	}{
+		{"example.com/server/util.go" + span, []string{"util.go"}},
+		{"example.com/server/server/util.go" + span, []string{"server/util.go"}},
+		{"example.com/server/tool/util.go" + span, []string{"tool/util.go"}},
+		{"example.com/server/util.go" + span + "example.com/server/server/util.go" + span, []string{"server/util.go", "util.go"}},
+		{"elsewhere/server/util.go" + span, []string{"server/util.go"}},
+	} {
+		writeFile(t, root, "cover.out", "mode: set\n"+tc.profile)
+		if _, err := openSession(t, root).Cover(ctx(), CoverOptions{
+			MapPath: wire.ExcludedCEMPath, Coverprofile: "cover.out", TestRun: "go test ./...", Output: witnessMap,
+		}); err != nil {
+			t.Fatalf("profile %q: %v", tc.profile, err)
+		}
+		var covered []string
+		for _, hunk := range readMapAt(t, root, witnessMap).Hunks {
+			if hunk.Coverage.State == wire.CoverageCovered {
+				covered = append(covered, hunk.Path)
+			}
+		}
+		slices.Sort(covered)
+		if !slices.Equal(covered, tc.covered) {
+			t.Errorf("profile %q covers %v, want %v", tc.profile, covered, tc.covered)
+		}
+	}
+}

@@ -102,6 +102,15 @@ func TestBuildScriptReachesDependentModules_KATV0006(t *testing.T) {
 		{"shared block", map[string]string{
 			"build.gradle.kts": "subprojects { dependencies { add(\"api\", project(\":core-api\")) } }\n",
 		}, "core-api", every},
+		{"target project property in a shared block", map[string]string{
+			"build.gradle.kts": "subprojects { targetProjectPath = \":core-api\" }\n",
+		}, "core-api", every},
+		{"target project property in a convention plugin", map[string]string{
+			"build-logic/src/main/kotlin/Feature.kt": "fun apply(target: TestExtension) { target.targetProjectPath = \":core-api\" }\n",
+		}, "core-api", every},
+		{"task path in a shared block", map[string]string{
+			"build.gradle.kts": "subprojects { tasks.named(\"check\") { dependsOn(\":core-api:test\") } }\n",
+		}, "core-api", []string{coreTest}},
 		{"sibling configured from the root", map[string]string{
 			"build.gradle.kts": "project(\":app\") { dependencies { add(\"api\", project(\":core-api\")) } }\n",
 		}, "core-api", every},

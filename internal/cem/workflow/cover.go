@@ -71,8 +71,12 @@ func (s *Session) Cover(ctx context.Context, options CoverOptions) (map[string]a
 	if err != nil {
 		return nil, err
 	}
+	modules, err := s.goModules(ctx, document.BaseRevision, tracked)
+	if err != nil {
+		return nil, err
+	}
 	coveredLines := coveredIntervalsByPath(blocks)
-	owners := profileOwners(coveredLines, tracked)
+	owners := profileOwners(coveredLines, tracked, modules)
 	covered, uncovered := 0, 0
 	// notInstrumented names the uncovered hunks whose path no profile block
 	// names at all, apart from an instrumented hunk no block reaches; the map
@@ -207,13 +211,60 @@ func (s *Session) trackedAtHead(ctx context.Context, base string, parsed *patch.
 	return tracked, nil
 }
 
-// profileOwners gives each profile path the tracked path it belongs to: the
-// longest one that equals it or that it ends in after a "/", so a block of
-// m/sub/util.go is never one of util.go (TCQ-V0-051). A profile path that ends
-// in no tracked path has no entry.
-func profileOwners(lines map[string][]lineInterval, tracked map[string]bool) map[string]string {
+// goModules gives the module path that each tracked go.mod declares at the base
+// revision, with the directory prefix of its files. One the base lacks or that
+// does not name its module plainly is left to the suffix rule.
+func (s *Session) goModules(ctx context.Context, base string, tracked map[string]bool) (map[string]string, error) {
+	defer s.repository.BeginObjectSession()()
+	modules := map[string]string{}
+	for name := range tracked {
+		prefix, isModule := strings.CutSuffix(name, "go.mod")
+		if !isModule || prefix != "" && !strings.HasSuffix(prefix, "/") {
+			continue
+		}
+		entry, exists, err := s.repository.LookupTreeEntry(ctx, base, name)
+		if err != nil {
+			return nil, err
+		}
+		if !exists || entry.Type != "blob" {
+			continue
+		}
+		data, err := s.repository.BlobBytes(ctx, entry.OID)
+		if err != nil {
+			return nil, err
+		}
+		for line := range strings.Lines(string(data)) {
+			if fields := strings.Fields(line); len(fields) > 1 && fields[0] == "module" {
+				module := strings.Trim(fields[1], "\"`")
+				// Two files that declare one module path leave it to the suffix rule.
+				if _, twice := modules[module]; twice {
+					prefix = noModule
+				}
+				modules[module] = prefix
+				break
+			}
+		}
+	}
+	return modules, nil
+}
+
+// noModule is a directory prefix that no tracked path has.
+const noModule = "/"
+
+// profileOwners gives each profile path the tracked path it belongs to
+// (TCQ-V0-051). A Go file is found through the longest module path it starts
+// with, so github.com/o/server/util.go is the root util.go of module
+// github.com/o/server and not server/util.go. Any other belongs to the longest
+// tracked path that equals it or that it ends in after a "/", so a block of
+// m/sub/util.go is never one of util.go. One that ends in no tracked path has
+// no entry.
+func profileOwners(lines map[string][]lineInterval, tracked map[string]bool, modules map[string]string) map[string]string {
 	owners := map[string]string{}
 	for profilePath := range lines {
+		if path := moduleFile(profilePath, modules); tracked[path] {
+			owners[profilePath] = path
+			continue
+		}
 		for candidate, more := profilePath, true; more; _, candidate, more = strings.Cut(candidate, "/") {
 			if tracked[candidate] {
 				owners[profilePath] = candidate
@@ -222,6 +273,20 @@ func profileOwners(lines map[string][]lineInterval, tracked map[string]bool) map
 		}
 	}
 	return owners
+}
+
+// moduleFile is the repository path of a Go profile path under the longest
+// module path it starts with, "" for none.
+func moduleFile(profilePath string, modules map[string]string) string {
+	if !strings.HasSuffix(profilePath, ".go") {
+		return ""
+	}
+	for end := strings.LastIndexByte(profilePath, '/'); end > 0; end = strings.LastIndexByte(profilePath[:end], '/') {
+		if prefix, ok := modules[profilePath[:end]]; ok {
+			return prefix + profilePath[end+1:]
+		}
+	}
+	return ""
 }
 
 // profileNames reports whether any profile path belongs to hunkPath.

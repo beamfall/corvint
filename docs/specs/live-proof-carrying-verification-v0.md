@@ -2215,9 +2215,9 @@ projection is recomputed from observations. The document is a preview and is nev
   `runner-exit-unexplained` (a nonzero exit with no failed example), exits 1 after printing, and is
   never a pass. `dry-run` is an RSpec dry run, which reports examples as `passed` without running
   them. RSpec's stock JSON report does not mark one, so for a stock formatter run the provider looks
-  for `--dry-run` or its abbreviations, before the run, in the command, `SPEC_OPTS`, `.rspec`,
-  `.rspec-local`, the user's global RSpec options files and a named `--options` file; the Corvint
-  formatter reports the setting itself (`LPCV-V0-136`). A stock run does not reveal a dry run set by
+  for `--dry-run` or another spelling RSpec accepts for it, before the run, in the command,
+  `SPEC_OPTS`, and the `--options` file the command names or, without one, `.rspec`, `.rspec-local`
+  and the user's global RSpec options files, which such a file replaces; the Corvint formatter reports the setting itself (`LPCV-V0-136`). A stock run does not reveal a dry run set by
   spec code (`config.dry_run = true`) or only inside a container. A `--dir` outside a Git worktree or secret-shaped, an extra argument or a `--spec`
   that is not project-relative is refused with exit 2 and no document. A failed example exits 0.
 - `LPCV-V0-091`: (accepted under the owner's standing auto-accept (2026-10-11); V1-1797) With

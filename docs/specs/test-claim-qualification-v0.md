@@ -639,8 +639,10 @@ it qualifies a claim without proving adequacy or correctness.
   coverage bound, through the `internal/cem/coverprofile` parser (`Parse`); Corvint never
   discovers profiles, runs tests, or accepts a second parser. The witness records the profile's
   SHA-256 and the operator's `--test-run` identity (1..256 bytes, no control characters)
-  verbatim; Corvint never derives, verifies, or normalizes either. A profile path belongs to the
-  longest path tracked at the map's head that equals it or that it ends in after a `/`, so
+  verbatim; Corvint never derives, verifies, or normalizes either. A Go profile path that starts
+  with a module path declared by a `go.mod` of the map's base revision belongs to the file it names
+  in that module, the longest module path first, when that file is tracked at the map's head. Any
+  other profile path belongs to the longest path tracked at the map's head that equals it or that it ends in after a `/`, so
   `m/sub/util.go` belongs to `sub/util.go` and never to the root `util.go`; it matches the hunk
   path it belongs to and no other. The paths tracked at the map's head are those of its base
   revision with its patch applied, read once per call; a tree that cannot be read refuses. Two
@@ -1173,7 +1175,7 @@ non-authoritative and slated for separate removal.
 | `TCQ-V0-048` | `internal/tcq/observation.go`, `internal/tcq/encode.go` | `TestObservationEnvironmentIsAdditive` |
 | `TCQ-V0-049` | `internal/tcq/flake.go`, `internal/jstestprovider/projection.go`, `internal/jstestprovider/playwright.go` | `TestFlakyRuleNeedsDivergentTerminalOutcomes`, `TestFlakyOutcomeIsSharedRule`, `TestParsePlaywrightJSON_MixedStates` |
 | `TCQ-V0-050` | `internal/tcq/evaluate.go`, `internal/tcq/assemble.go` | `TestSameRevisionDivergentOutcomesAreFlaky`, `TestPriorObservationVariantMismatchIsNotFlaky`, `TestPriorObservationsRequireDynamicTupleAndTarget`, `TestReasonVocabularyMatchesFrontierSeam` |
-| `TCQ-V0-051` | `internal/cem/workflow/cover.go`, `internal/cem/cli/cli.go`, `internal/cem/coverprofile/coverprofile.go`, `internal/liveverify/gorunner/coverage.go` | `TestCoverRefusesAmbiguousAndInvalidInputs`, `TestTCQV0051ProfilePathBelongsToTheLongestTrackedPath`, `TestParseCoverProfileExportsBlocks` |
+| `TCQ-V0-051` | `internal/cem/workflow/cover.go`, `internal/cem/cli/cli.go`, `internal/cem/coverprofile/coverprofile.go`, `internal/liveverify/gorunner/coverage.go` | `TestCoverRefusesAmbiguousAndInvalidInputs`, `TestTCQV0051ProfilePathBelongsToTheLongestTrackedPath`, `TestTCQV0051ModulePathNamesTheFile`, `TestParseCoverProfileExportsBlocks` |
 | `TCQ-V0-052` | `internal/cem/wire/map.go`, `internal/cem/workflow/commands.go` `checkSpec03Output` | `TestInheritedCoverageWitness` (since V1-1278 S2b the witness is inherited by `cem/1.0`; the `cem/0.3` upgrade and its test are retired by V1-1278 S2b (`CEM-V1-215`)) |
 | `TCQ-V0-053` | `internal/cem/workflow/cover.go`, `internal/cem/workflow/workflow.go` | `TestCoverRecordsCoverageWitnessAndReportDowngrades` |
 | `TCQ-V0-054` | `internal/cem/workflow/read.go` | `TestCoverRecordsCoverageWitnessAndReportDowngrades` |
