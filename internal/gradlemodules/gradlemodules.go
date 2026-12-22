@@ -67,6 +67,11 @@ type Config struct {
 	// environment variable. Any other computed settings path selects Full
 	// (GMS-V0-004).
 	ComputedSettings []string `json:"computedSettings,omitempty"`
+	// KnownNames vouches for names the build scripts use that this reader
+	// does not know, such as another plugin's settings: each reads no path
+	// in the repository that a string next to it does not name
+	// (GMS-V0-004).
+	KnownNames []string `json:"knownNames,omitempty"`
 }
 
 // Validate refuses a declaration the selector cannot apply exactly.
@@ -118,9 +123,15 @@ func (c Config) Validate() error {
 			return fmt.Errorf("gradle.computedReads has an invalid project path %q", module)
 		}
 		for _, argument := range arguments {
-			if strings.TrimSpace(argument) != argument || argument == "" || strings.ContainsAny(argument, "()\n") {
+			if strings.TrimSpace(argument) != argument || argument == "" || strings.Contains(argument, "\n") ||
+				strings.ContainsAny(argument, "()") && !textUse.MatchString(argument) {
 				return fmt.Errorf("gradle.computedReads[%q] has an invalid argument %q", module, argument)
 			}
+		}
+	}
+	for _, name := range c.KnownNames {
+		if !plainName.MatchString(name) {
+			return fmt.Errorf("gradle.knownNames has an invalid name %q", name)
 		}
 	}
 	for _, argument := range c.ComputedSettings {
@@ -187,7 +198,7 @@ func Select(fsys fs.FS, config Config, changed, observed []string) Selection {
 			}
 		}
 	}
-	project, err := readProject(fsys, config.ComputedReads, config.ComputedSettings)
+	project, err := readProject(fsys, config.ComputedReads, config.ComputedSettings, config.KnownNames)
 	if err != nil {
 		return full("%s", err)
 	}
@@ -377,13 +388,7 @@ var (
 	quotedAccessor = regexp.MustCompile("\\bprojects\\s*\\.\\s*`")
 	accessor       = regexp.MustCompile(`\bprojects((?:\.[A-Za-z_][A-Za-z0-9_]*)+)`)
 	rootFile       = regexp.MustCompile(`\b(?:rootProject\s*\.\s*file|(?:rootDir|rootProject\s*\.\s*(?:projectDir|rootDir))\s*\.\s*resolve|rootProject\s*\.\s*layout\s*\.\s*projectDirectory\s*\.\s*(?:dir|file))\s*\(([^)]*)\)?`)
-	// Groovy calls a method without parentheses: project ':core' and
-	// rootProject.file 'core/fixtures'. The argument runs to the end of the
-	// call; one that is not a literal is refused (GMS-V0-004).
-	bareProject  = regexp.MustCompile(`\bproject\s+(["'A-Za-z_][^\n;,)}]*)`)
-	barePathCall = regexp.MustCompile(`\b(?:file|files|fileTree|srcDir|srcDirs|setSrcDirs|dir)\s+(["'$A-Za-z_][^\n;,)}]*)`)
-	bareRootFile = regexp.MustCompile(`\b(?:rootProject\.file|(?:rootDir|rootProject\.(?:projectDir|rootDir))\.resolve|rootProject\.layout\.projectDirectory\.(?:dir|file))\s+(["'A-Za-z_][^\n;,)}]*)`)
-	rootLiteral  = regexp.MustCompile(`^\s*["']([^"'$]+)["']\s*$`)
+	rootLiteral    = regexp.MustCompile(`^\s*["']([^"'$]+)["']\s*$`)
 	// An escaped quote, as in 'it\'s', does not end the string: reading it
 	// as the end would hide the code after the real end (GMS-V0-004).
 	stringLiteral = regexp.MustCompile(`"((?:[^"\\]|\\.)*)"|'((?:[^'\\]|\\.)*)'`)
@@ -391,7 +396,6 @@ var (
 	pathCall      = regexp.MustCompile(`\b(?:file|files|fileTree|srcDir|srcDirs|setSrcDirs|dir|rootDir\.resolve)\s*\(`)
 	settingsWalk  = regexp.MustCompile(`\.\s*(?:walk\w*|listFiles|list|listDirectoryEntries|useDirectoryEntries|forEachDirectoryEntry|eachFile\w*|eachDir\w*|traverse)\s*[({]|\bfileTree\s*[({]`)
 	settingsCall  = regexp.MustCompile(`\b(?:uri|file|files|dirs?|includeBuild|resolve)\s*\(`)
-	bareSettings  = regexp.MustCompile(`\b(?:uri|file|files|dirs?|includeBuild|resolve)\s+(["'$A-Za-z_][^\n;,)}]*)`)
 	solePathCall  = regexp.MustCompile(`^(?:[A-Za-z_][\w.]*\.)?(?:file|files|srcDir|srcDirs|dir|resolve)\s*\(\s*(?:"[^"$]*"|'[^'$]*')\s*\)$`)
 	soleLiteral   = regexp.MustCompile(`^\s*(?:"[^"$]*"|'[^'$]*')\s*$`)
 	// settingsJavaRead finds a Java file API call in settings; settingsRoot
@@ -403,7 +407,12 @@ var (
 	appliedScript = regexp.MustCompile(`\bapply\s*(?:\{[^}]*?|\(\s*(?:mapOf\s*\(\s*)?\[?\s*["']?)?from\b`)
 	// projectRename finds a settings rename such as project(":a").name = "b",
 	// which changes the task path but not the directory.
-	projectRename  = regexp.MustCompile(`\.\s*name\s*=[^=]|\bsetName\s*\(`)
+	projectRename = regexp.MustCompile(`\.\s*name\s*=[^=]|\bsetName\s*\(`)
+	// otherProject finds a handle on another project than by project(":x")
+	// or rootProject.member.
+	otherProject   = regexp.MustCompile(`(?m)(?:^|[^.\w])parent\s*(?:!!|\??\.)|\b(?:project|this)\s*\??\.\s*(?:parent|getParent)\b|\bgradle\s*\??\.\s*(?:rootProject|parent|includedBuilds?)\b|\b(?:getRootProject|evaluationDependsOn|evaluationDependsOnChildren|getByPath|findByPath|isolated)\b`)
+	rootWord       = regexp.MustCompile(`\brootProject\b`)
+	accessorRoot   = regexp.MustCompile(`\bprojects\b`)
 	dynamicProject = regexp.MustCompile(`\b(?:subprojects|allprojects)\s*\{`)
 	// crossProject configures or reads another project from a module's
 	// build file: project(":app") { dependencies { ... } }, project(":app").x
@@ -423,32 +432,18 @@ var (
 // stripComments removes `//` and `/* */` comments outside string literals,
 // keeping each comment's newlines. A comment marker inside a string, such as
 // the `//` of a URL, is text, not a comment: stripping it would erase the
-// code after it (GMS-V0-004). A Groovy slashy string (/.../, which opens
-// where a value starts) is a string too. A Groovy dollar-slashy string
-// ($/.../$), an unterminated string and an unterminated block comment are
-// not modelled, so it reports false and the caller selects Full.
+// code after it (GMS-V0-004). A raw string that holds a quote or a
+// backslash, an unterminated string and an unterminated block comment are
+// not modelled: later passes pair quotes one by one, and such a string would
+// shift every pair after it. stripComments reports false for each, and the
+// caller selects Full.
 func stripComments(text string) (string, bool) {
 	out := make([]byte, 0, len(text))
 	for i := 0; i < len(text); {
 		switch {
-		case strings.HasPrefix(text[i:], "$/"):
-			return "", false
-		case text[i] == '/' && !strings.HasPrefix(text[i:], "//") && !strings.HasPrefix(text[i:], "/*") && valueStarts(out):
-			end := i + 1
-			for end < len(text) && text[end] != '/' {
-				if text[end] == '\\' {
-					end++
-				}
-				end++
-			}
-			if end >= len(text) {
-				return "", false
-			}
-			out = append(out, text[i:end+1]...)
-			i = end + 1
 		case strings.HasPrefix(text[i:], `"""`):
 			end := strings.Index(text[i+3:], `"""`)
-			if end < 0 {
+			if end < 0 || strings.ContainsAny(text[i+3:i+3+end], "\"\\") || strings.HasPrefix(text[i+3+end+3:], `"`) {
 				return "", false
 			}
 			out = append(out, text[i:i+3+end+3]...)
@@ -512,18 +507,7 @@ func stripComments(text string) (string, bool) {
 	return string(out), true
 }
 
-// valueStarts reports whether a value starts after out: at the start, or
-// after an operator or opener, where a `/` cannot be division and so opens a
-// Groovy slashy string.
-func valueStarts(out []byte) bool {
-	end := len(out)
-	for end > 0 && strings.IndexByte(" \t\r\n", out[end-1]) >= 0 {
-		end--
-	}
-	return end == 0 || strings.IndexByte("=(,~[:!&|?{;", out[end-1]) >= 0
-}
-
-func readProject(fsys fs.FS, vouched map[string][]string, vouchedSettings []string) (project, error) {
+func readProject(fsys fs.FS, vouched map[string][]string, vouchedSettings []string, knownNames []string) (project, error) {
 	settingsName, settings, err := readFirst(fsys, "settings.gradle.kts", "settings.gradle")
 	if err != nil {
 		return project{}, err
@@ -533,7 +517,7 @@ func readProject(fsys fs.FS, vouched map[string][]string, vouchedSettings []stri
 	}
 	text, ok := stripComments(settings)
 	if !ok {
-		return project{}, fmt.Errorf("%s has an unterminated string or comment", settingsName)
+		return project{}, fmt.Errorf("%s has a string or comment this reader does not model", settingsName)
 	}
 	if projectDir.MatchString(text) {
 		return project{}, fmt.Errorf("%s remaps a project directory or build file", settingsName)
@@ -554,25 +538,17 @@ func readProject(fsys fs.FS, vouched map[string][]string, vouchedSettings []stri
 	}
 	p := project{dirs: map[string]string{}, shared: map[string][]string{}, dependents: map[string][]string{}}
 	for _, loc := range includeCall.FindAllStringSubmatchIndex(text, -1) {
-		var arguments []string
-		if loc[3] > loc[2] {
-			// include( may span lines: read up to its closing parenthesis.
-			var ok bool
-			if arguments, ok = callArguments(text[loc[1]:]); !ok {
-				return project{}, fmt.Errorf("%s has an include call without a closing parenthesis", settingsName)
-			}
-			// Kotlin allows one trailing comma.
-			if n := len(arguments); n > 1 && strings.TrimSpace(arguments[n-1]) == "" {
-				arguments = arguments[:n-1]
-			}
-		} else {
-			line, _, _ := strings.Cut(text[loc[1]:], "\n")
-			line, _, _ = strings.Cut(line, ";")
-			// Groovy's include ':a', continues on the next line after a comma.
-			if strings.HasSuffix(strings.TrimSpace(line), ",") {
-				return project{}, fmt.Errorf("%s has an include call that continues on another line", settingsName)
-			}
-			arguments = strings.Split(line, ",")
+		if loc[3] == loc[2] {
+			return project{}, fmt.Errorf("%s names include without calling it, which is not modelled", settingsName)
+		}
+		// include( may span lines: read up to its closing parenthesis.
+		arguments, ok := callArguments(text[loc[1]:])
+		if !ok {
+			return project{}, fmt.Errorf("%s has an include call without a closing parenthesis", settingsName)
+		}
+		// Kotlin allows one trailing comma.
+		if n := len(arguments); n > 1 && strings.TrimSpace(arguments[n-1]) == "" {
+			arguments = arguments[:n-1]
 		}
 		for _, argument := range arguments {
 			literal := quoted.FindStringSubmatch(argument)
@@ -603,8 +579,8 @@ func readProject(fsys fs.FS, vouched map[string][]string, vouchedSettings []stri
 		}
 	}
 	// A settings path the reader cannot follow could make any directory an
-	// included build or a module's home, so each one must be one literal,
-	// with or without Groovy's parentheses (GMS-V0-004).
+	// included build or a module's home, so each one must be one literal
+	// (GMS-V0-004).
 	scan := scanLiterals(text)
 	unrooted := ""
 	for _, call := range settingsCall.FindAllStringIndex(text, -1) {
@@ -693,34 +669,8 @@ func readProject(fsys fs.FS, vouched map[string][]string, vouchedSettings []stri
 	if err := savedSettingsChain(text); err != nil {
 		return project{}, err
 	}
-	for _, match := range bareSettings.FindAllStringSubmatchIndex(text, -1) {
-		argument := text[match[2]:match[3]]
-		first, _, _ := strings.Cut(argument, " ")
-		if unrooted == "" && literalAt(literals, match[0]) < 0 && !operatorWords[first] && !settingsRooted(text, match[0], scan) && !vouchedAt(text, match[0], vouchedSettings) {
-			unrooted = strings.TrimSpace(argument)
-		}
-	}
 	if unrooted != "" {
 		return project{}, fmt.Errorf("settings reads %s from a directory other than the root directory, which is not modelled", unrooted)
-	}
-	for _, argument := range bareSettingsArguments(text) {
-		if !soleLiteral.MatchString(argument) && !slices.Contains(vouchedSettings, strings.TrimSpace(argument)) {
-			return project{}, fmt.Errorf("settings reads a computed path %q that gradle.computedSettings does not vouch for", strings.TrimSpace(argument))
-		}
-		if !soleLiteral.MatchString(argument) {
-			continue
-		}
-		read := strings.Trim(strings.TrimSpace(argument), `"'`)
-		if strings.Contains(read, `\`) {
-			return project{}, fmt.Errorf("settings reads an escaped path %q, which is not modelled", read)
-		}
-		clean, err := settingsRead(read)
-		if err != nil {
-			return project{}, err
-		}
-		if clean != "" {
-			p.fullPrefixes = append(p.fullPrefixes, clean)
-		}
 	}
 	for _, match := range settingsPath.FindAllStringSubmatch(text, -1) {
 		if strings.Contains(match[1], `\`) {
@@ -734,6 +684,17 @@ func readProject(fsys fs.FS, vouched map[string][]string, vouchedSettings []stri
 			p.fullPrefixes = append(p.fullPrefixes, clean)
 		}
 	}
+	// Every other string in the settings may be a path a read takes by a
+	// route no pattern above names (commandLine("cat", "core/x")), so a
+	// change under any path one names selects Full. A read whose path no
+	// literal names fails closed (GMS-V0-004).
+	p.fullPrefixes = append(p.fullPrefixes, settingsLiterals(text, scan)...)
+	if read := unresolvedRead(settingsRootRead.ReplaceAllString(text, `${1}file("${2}")`), vouchedSettings); read != "" {
+		return project{}, fmt.Errorf("settings reads a path from %q, which is not modelled; gradle.computedSettings can vouch for it", read)
+	}
+	if name := unknownName(text, knownNames); name != "" {
+		return project{}, fmt.Errorf("settings uses %q, which this reader does not know; gradle.knownNames can vouch for a name", name)
+	}
 	accessors := map[string]string{}
 	for module := range p.dirs {
 		accessors[accessorName(module)] = module
@@ -746,10 +707,10 @@ func readProject(fsys fs.FS, vouched map[string][]string, vouchedSettings []stri
 	}
 	root, ok := stripComments(rootBody)
 	if !ok {
-		return project{}, fmt.Errorf("%s has an unterminated string or comment", rootName)
+		return project{}, fmt.Errorf("%s has a string or comment this reader does not model", rootName)
 	}
 	rootCode := codeOnly(root)
-	if projectCall.MatchString(rootCode) || accessor.MatchString(rootCode) || quotedAccessor.MatchString(rootCode) || len(outsideStrings(root, bareProject)) > 0 || projectLookup.MatchString(rootCode) {
+	if projectCall.MatchString(rootCode) || accessor.MatchString(rootCode) || quotedAccessor.MatchString(rootCode) || projectLookup.MatchString(rootCode) {
 		return project{}, fmt.Errorf("%s references a project, which is not modelled", rootName)
 	}
 	if appliedScript.MatchString(root) {
@@ -787,16 +748,6 @@ func readProject(fsys fs.FS, vouched map[string][]string, vouchedSettings []stri
 		// literal (GMS-V0-004).
 		if end := callEnd(root[call[1]:]); end >= 0 && chainedPath.MatchString(root[call[1]+end:]) {
 			return project{}, fmt.Errorf("%s chains a call that changes a path it reads, which is not modelled", rootName)
-		}
-	}
-	// Groovy's srcDir "$rootDir/core/fixtures" is the same call without
-	// parentheses, so its argument must be one literal too.
-	for _, argument := range outsideStrings(root, barePathCall) {
-		if !soleLiteral.MatchString(argument) {
-			return project{}, fmt.Errorf("%s reads a computed path %q, which is not modelled", rootName, strings.TrimSpace(argument))
-		}
-		if wholeCheckout(argument) {
-			return project{}, fmt.Errorf("%s reads the whole checkout through %s, which is not modelled", rootName, strings.TrimSpace(argument))
 		}
 	}
 	// file(providers.gradleProperty(key).get()) reads wherever the property
@@ -883,6 +834,21 @@ func readProject(fsys fs.FS, vouched map[string][]string, vouchedSettings []stri
 	if read := unresolvedRead(root, vouched[":"]); read != "" {
 		return project{}, fmt.Errorf("%s reads a path from %q, which is not modelled; gradle.computedReads[\":\"] can vouch for it", rootName, read)
 	}
+	// subprojects { tasks.named("test") { dependsOn(":core:jar") } } gives a
+	// module a dependency its own build file does not show.
+	blocks := projectBlocks(root)
+	reached := withDeclarations(root, blocks)
+	if takesRootTask(root, blocks) {
+		// A block that takes a root task takes what that task depends on,
+		// which any statement can add: tasks.named("gate"), withType.
+		reached = root
+	}
+	if targets, unknown := taskPaths(reached, "", p.dirs); unknown != "" || len(targets) > 0 || unplacedTask(root, reached) || rootTask.MatchString(blocks) || sharesTaskPath(root, p.dirs) {
+		return project{}, fmt.Errorf("%s names a project or task in a block that configures other projects, which is not modelled", rootName)
+	}
+	if name := unknownName(root, knownNames); name != "" {
+		return project{}, fmt.Errorf("%s uses %q, which this reader does not know; gradle.knownNames can vouch for a name", rootName, name)
+	}
 	for _, module := range slices.Sorted(maps.Keys(p.dirs)) {
 		dir := p.dirs[module]
 		name, body, err := readFirst(fsys, dir+"/build.gradle.kts", dir+"/build.gradle")
@@ -899,7 +865,7 @@ func readProject(fsys fs.FS, vouched map[string][]string, vouchedSettings []stri
 		}
 		build, ok := stripComments(body)
 		if !ok {
-			return project{}, fmt.Errorf("%s has an unterminated string or comment", name)
+			return project{}, fmt.Errorf("%s has a string or comment this reader does not model", name)
 		}
 		if dynamicProject.MatchString(build) || crossProject.MatchString(build) {
 			return project{}, fmt.Errorf("%s configures other projects", name)
@@ -919,7 +885,7 @@ func readProject(fsys fs.FS, vouched map[string][]string, vouchedSettings []stri
 		if appliedScript.MatchString(build) {
 			return project{}, fmt.Errorf("%s applies another script, which is not modelled", name)
 		}
-		projectArguments := outsideStrings(build, bareProject)
+		var projectArguments []string
 		code := codeOnly(build)
 		for _, match := range projectCall.FindAllStringSubmatchIndex(build, -1) {
 			// "see project(:core)" in a message is not a call.
@@ -940,8 +906,40 @@ func readProject(fsys fs.FS, vouched map[string][]string, vouchedSettings []stri
 			}
 			p.addDependent(target, module)
 		}
+		// dependsOn(":core:jar") reaches a module by a task path.
+		targets, unknown := taskPaths(build, module, p.dirs)
+		if unknown != "" {
+			return project{}, fmt.Errorf("%s names a project or task by the computed or unknown path %q, which is not modelled", name, unknown)
+		}
+		if unplacedTask(build, build) {
+			return project{}, fmt.Errorf("%s gives a dependsOn or similar call a value this reader cannot place", name)
+		}
+		for _, target := range targets {
+			p.addDependent(target, module)
+		}
+		// projectDir.copyRecursively(out) copies the modules nested in it.
+		if usesOwnDir(build) {
+			for nested, nestedDir := range p.dirs {
+				if within(nestedDir, dir) {
+					p.addDependent(nested, module)
+				}
+			}
+		}
+		// A path read on another project (parent!!.file("x"), with(rootProject)
+		// { file("x") }) would be placed under this module (GMS-V0-004).
+		if handle := otherProject.FindString(code); handle != "" || len(rootWord.FindAllString(code, -1)) != len(rootMember.FindAllString(code, -1)) {
+			if handle == "" {
+				handle = "rootProject"
+			}
+			return project{}, fmt.Errorf("%s uses %q to reach another project, which is not modelled", name, strings.TrimSpace(handle))
+		}
 		if quotedAccessor.MatchString(code) {
 			return project{}, fmt.Errorf("%s uses a quoted project accessor, which is not modelled", name)
+		}
+		// projects?.core, or refs.core after val refs = projects, names a
+		// module no accessor match records (GMS-V0-004).
+		if len(accessorRoot.FindAllString(code, -1)) != len(accessor.FindAllString(code, -1)) {
+			return project{}, fmt.Errorf("%s uses projects other than as projects.name, which is not modelled", name)
 		}
 		for _, match := range accessor.FindAllStringSubmatch(code, -1) {
 			target, ok := accessors[strings.TrimPrefix(match[1], ".")]
@@ -955,11 +953,11 @@ func readProject(fsys fs.FS, vouched map[string][]string, vouchedSettings []stri
 				continue
 			}
 			// A root reference counts only where a recorded read starts.
-			if !modelledRoot.MatchString(build[loc[1]:]) || !startsAt(rootFile, build, loc[0]) && !startsAt(bareRootFile, build, loc[0]) {
+			if !modelledRoot.MatchString(build[loc[1]:]) || !startsAt(rootFile, build, loc[0]) {
 				return project{}, fmt.Errorf("%s uses %s as a value, a computed root path that is not modelled", name, build[loc[0]:loc[1]])
 			}
 		}
-		rootArguments := outsideStrings(build, bareRootFile)
+		var rootArguments []string
 		for _, loc := range rootFile.FindAllStringSubmatchIndex(build, -1) {
 			// rootDir.resolve("core").resolveSibling("app") reads another
 			// path than the one recorded (GMS-V0-004).
@@ -987,8 +985,8 @@ func readProject(fsys fs.FS, vouched map[string][]string, vouchedSettings []stri
 			}
 		}
 		// Any literal with a ".." segment is read as a path relative to the
-		// module, whatever call or assignment carries it: file("../x"),
-		// Groovy's srcDir "../x" and srcDirs = ["a", "../x"] alike (GMS-V0-008).
+		// module, whatever call or assignment carries it: file("../x") and
+		// srcDirs = listOf("a", "../x") alike (GMS-V0-008).
 		// file(providers.gradleProperty("fixturesDir").get()) reads wherever
 		// the property points, which can be another module's files: it fails
 		// closed unless the project vouches for the lookup's exact key
@@ -1111,60 +1109,12 @@ func readProject(fsys fs.FS, vouched map[string][]string, vouchedSettings []stri
 		if read := unresolvedRead(build, vouched[module]); read != "" {
 			return project{}, fmt.Errorf("%s reads a path from %q, which is not modelled; gradle.computedReads can vouch for it", name, read)
 		}
+		if unknown := unknownName(build, knownNames); unknown != "" {
+			return project{}, fmt.Errorf("%s uses %q, which this reader does not know; gradle.knownNames can vouch for a name", name, unknown)
+		}
 	}
 	return p, nil
 }
-
-// operatorWords are Kotlin and Groovy words that can follow a value, so a
-// name after "project " that is one of them is not a call argument.
-var operatorWords = map[string]bool{"in": true, "is": true, "as": true, "to": true, "and": true, "or": true, "instanceof": true, "until": true}
-
-// outsideStrings returns the first submatch of each match of pattern that
-// starts outside a string literal, so "a project to test" in a description is
-// not read as a call.
-func outsideStrings(text string, pattern *regexp.Regexp) []string {
-	literals := scanLiterals(text)
-	var arguments []string
-	for _, match := range pattern.FindAllStringSubmatchIndex(text, -1) {
-		inside := literalAt(literals, match[0]) >= 0
-		argument := text[match[2]:match[3]]
-		// project == other, project in list and project as Foo compare or
-		// cast a project; they are not calls.
-		first, _, _ := strings.Cut(argument, " ")
-		if !inside && !operatorWords[first] {
-			arguments = append(arguments, argument)
-		}
-	}
-	return arguments
-}
-
-// bareSettingsArguments is every argument of a bare settings call:
-// Groovy's files 'core/a.properties', 'app/b.properties' reads both, and
-// the list may go on past a line that ends in a comma (GMS-V0-004).
-func bareSettingsArguments(text string) []string {
-	literals := scanLiterals(text)
-	var arguments []string
-	for _, match := range bareSettings.FindAllStringSubmatchIndex(text, -1) {
-		argument := text[match[2]:match[3]]
-		first, _, _ := strings.Cut(argument, " ")
-		if literalAt(literals, match[0]) >= 0 || operatorWords[first] {
-			continue
-		}
-		arguments = append(arguments, argument)
-		for end := match[3]; ; {
-			next := bareContinuation.FindStringSubmatchIndex(text[end:])
-			if next == nil {
-				break
-			}
-			arguments = append(arguments, text[end+next[2]:end+next[3]])
-			end += next[3]
-		}
-	}
-	return arguments
-}
-
-// bareContinuation is the next argument of a bare call's list, after a comma.
-var bareContinuation = regexp.MustCompile(`^\s*,\s*(["'$A-Za-z_][^\n;,)}]*)`)
 
 // callArguments splits the arguments of a call whose text follows its
 // opening parenthesis at the top-level commas, up to the matching closing
@@ -1226,7 +1176,7 @@ var pathCalls = map[string]bool{
 	"resources": true, "from": true, "into": true, "dir": true, "resolve": true, "resolveSibling": true,
 	"File": true, "Paths.get": true, "Path.of": true, "directories": true, "Path": true,
 	"FileInputStream": true, "FileReader": true, "FileTree": true, "RandomAccessFile": true,
-	"ZipFile": true, "JarFile": true,
+	"ZipFile": true, "JarFile": true, "srcFile": true, "zipTree": true, "tarTree": true, "storeFile": true,
 }
 
 // isPathCall reports whether name is a path call: one of pathCalls or a
@@ -1244,23 +1194,15 @@ var (
 	assignedList  = regexp.MustCompile(`([A-Za-z_]\w*)\s*\+?=\s*$`)
 	// qualifiedTail is the receiver before a call name: System. or providers?.
 	qualifiedTail = regexp.MustCompile(`(?:[A-Za-z_]\w*\s*\??\.\s*)+$`)
-	bareCallStart = regexp.MustCompile(`(?:^|[\s.])([A-Za-z_]\w*)\s+$`)
 )
 
 // pathArgument reports whether the string literal starting at start is taken
-// by a path call: Groovy's bare srcDir "x", srcDirs = ["x"], or any call,
+// by a path call: srcDirs = ["x"], or any call,
 // list or lambda nested in a path call's arguments, as in
 // srcDirs(listOf<String>("x")) or srcDirs(names.map { "x/$it" }). A string
 // that no enclosing call takes as a path, such as a message, is not. It errs
 // toward true, which fails closed.
 func pathArgument(build string, start int, literals *literalScan) bool {
-	// Groovy's bare srcDir "x": the call name ends the line's text before it.
-	// A lookup at start may be qualified, as in srcDir System.getenv("X"):
-	// drop its receiver.
-	line := qualifiedTail.ReplaceAllString(build[strings.LastIndexByte(build[:start], '\n')+1:start], "")
-	if m := bareCallStart.FindStringSubmatch(line); m != nil && isPathCall(m[1]) {
-		return true
-	}
 	for at := start; ; {
 		opener := enclosingOpener(literals, at)
 		if opener < 0 {
@@ -1443,7 +1385,9 @@ var lookupCalls = map[string]bool{
 // a lookup call takes: gradleProperty("x"), System.getenv("X") or extra["x"].
 func lookupKey(build string, start int, literals *literalScan) bool {
 	opener := enclosingOpener(literals, start)
-	if opener < 0 || build[opener] == '{' {
+	// systemProperty("dir", "../data") sets a value: only the first argument
+	// is a key.
+	if opener < 0 || build[opener] == '{' || strings.TrimSpace(build[opener+1:start]) != "" {
 		return false
 	}
 	m := trailingName.FindStringSubmatch(nameTail(build[:opener]))
@@ -1483,6 +1427,9 @@ func pathLookups(build string) []string {
 }
 
 var (
+	// storedProjects keeps the list of other projects in a value.
+	storedProjects = regexp.MustCompile(`(?:=|\breturn|\()\s*(?:(?:rootProject|project|this)\s*\??\.\s*)?(?:subprojects|allprojects|getSubprojects|getAllprojects|childProjects)\b\s*(?:\n|;|\)\s*(?:\n|;|\.)|$)`)
+	projectList    = regexp.MustCompile(`\b(?:subprojects|allprojects)\b\s*[^\s{]`)
 	// projectBlock opens a block that configures other projects:
 	// subprojects {, allprojects {, project(":app") { and
 	// configure(subprojects.filter { ... }) {.
@@ -1504,6 +1451,32 @@ func inProjectBlock(build string, at int) bool {
 		}
 	}
 	return false
+}
+
+// projectBlocks returns the bodies of the blocks that configure other
+// projects, and the statements that use those projects another way:
+// subprojects.forEach { ... }, subprojects(action).
+func projectBlocks(build string) string {
+	var bodies strings.Builder
+	if storedProjects.MatchString(build) {
+		// val sub = subprojects: any statement can configure them.
+		return build
+	}
+	for _, m := range projectBlock.FindAllStringIndex(build, -1) {
+		body := build[m[1]:]
+		if end := closerOf(body); end >= 0 {
+			body = body[:end]
+		}
+		bodies.WriteString(body + "\n")
+	}
+	for at := 0; at < len(build); {
+		end := max(expressionEnd(build, at), at+1)
+		if projectList.MatchString(build[at:end]) {
+			bodies.WriteString(build[at:end] + "\n")
+		}
+		at = end
+	}
+	return bodies.String()
 }
 
 // closerOf returns the index of the ), ] or } that closes the bracket text
@@ -1532,7 +1505,7 @@ func closerOf(text string) int {
 
 // declaration binds a name at the start of a statement: val x =, def x =,
 // var x: File =, ext.x = or x =, also after a lambda's parameters.
-// functionDeclaration starts a Kotlin or Groovy function definition: fun
+// functionDeclaration starts a function definition: fun
 // f(), def f(), String f(x) or private fun <T> Project.f().
 var functionDeclaration = regexp.MustCompile(`^\s*(?:(?:private|internal|public|protected|override|static|inline|final)\s+)*(?:fun|def|String|File|Object|Path)\s+(?:<[^>]*>\s*)?(?:\w+\.)*([A-Za-z_]\w*)\s*\(`)
 
@@ -1687,7 +1660,7 @@ var (
 	lambdaCall = regexp.MustCompile(`^\s*\??\.\s*[A-Za-z_]\w*\s*(?:\([^()\n]*\))?\s*\{`)
 	// lambdaParams names a lambda's explicit parameters: { i, p ->.
 	lambdaParams = regexp.MustCompile(`^\s*\(?\s*([A-Za-z_]\w*(?:\s*(?::\s*[\w.<>?]+)?\s*,\s*[A-Za-z_]\w*)*)(?:\s*:\s*[\w.<>?]+)?\s*\)?\s*->`)
-	// forIn is a loop over a name: for (p in or Groovy's for (p in / for (String p :.
+	// forIn is a loop over a name: for (p in.
 	forIn = regexp.MustCompile(`\bfor\s*\(\s*(?:(?:val|def|final|String|File|Object|var)\s+)?([A-Za-z_]\w*)(?:\s*:\s*[\w.<>?]+)?\s+(?:in|:)\s*$`)
 )
 
@@ -1961,6 +1934,11 @@ func readFirst(fsys fs.FS, names ...string) (string, string, error) {
 		} else if err == nil && !info.Mode().IsRegular() {
 			return "", "", fmt.Errorf("%s is not a regular file", name)
 		}
+		// Groovy reads files through forms with no Kotlin counterpart
+		// (srcDir(/core/), ('x' as File).text), so none of it is modelled.
+		if strings.HasSuffix(name, ".gradle") {
+			return "", "", fmt.Errorf("%s is a Groovy script, which is not modelled", name)
+		}
 		file, err := fsys.Open(name)
 		if err != nil {
 			return "", "", fmt.Errorf("%s is unreadable: %w", name, err)
@@ -2003,6 +1981,64 @@ func settingsRead(read string) (string, error) {
 		return "", nil
 	}
 	return "", fmt.Errorf("settings reads %q, which cannot be placed in the checkout", read)
+}
+
+// settingsRootRead is one literal path read from the root directory, which
+// the settings can spell as file("x"): rootDir.resolve("x"),
+// layout.settingsDirectory.file("x").
+var settingsRootRead = regexp.MustCompile(`(^|[^\w.\s]|[^.\s]\s+)(?:settings\s*\.\s*)?(?:rootDir|settingsDir|rootProject\s*\.\s*(?:projectDir|rootDir)|(?:rootProject\s*\.\s*)?layout\s*\.\s*(?:settingsDirectory|rootDirectory|projectDirectory))(?:\s*\.\s*asFile)?\s*\.\s*(?:resolve|file|dir)\s*\(\s*"([^"$\\\n]*)"\s*\)`)
+
+// buildName ends where the build's own name is assigned, a string no read
+// takes, and includeOpen where an include call's arguments start, which name
+// modules.
+var (
+	buildName   = regexp.MustCompile(`\brootProject\s*\.\s*name\s*=\s*$`)
+	includeOpen = regexp.MustCompile(`\binclude\s*$`)
+)
+
+// rootTemplate opens a computed literal with one template and a slash, as
+// "$rootDir/ does.
+var rootTemplate = regexp.MustCompile(`^\$(?:\w+|\{[^{}]*\})/`)
+
+// longName is a path element no file system the reader runs on can hold.
+var longName = regexp.MustCompile(`[^/]{256}`)
+
+// settingsLiterals is every path a string literal in the settings can name
+// under the root directory: the literal itself, or for a computed one the
+// directory of its static start, which after a leading template is what
+// follows it, and each word with a slash in it ("cat core/x"). A message
+// that names no path matches no changed file.
+func settingsLiterals(text string, literals *literalScan) []string {
+	var prefixes []string
+	add := func(read string, joined bool) {
+		read = rootTemplate.ReplaceAllString(read, "")
+		if prefix, computed := computedPrefix(read, joined); computed {
+			read = prefix
+		}
+		// No file name is longer than 255 bytes, and looking up a longer
+		// one, as a message can be, fails.
+		if clean, ok := relativeDir(".", read); ok && !longName.MatchString(clean) {
+			prefixes = append(prefixes, clean)
+		}
+	}
+	for _, loc := range literals.spans {
+		if buildName.MatchString(text[max(0, loc[0]-256):loc[0]]) {
+			continue
+		}
+		if opener := enclosingOpener(literals, loc[0]); opener >= 0 && includeOpen.MatchString(text[max(0, opener-256):opener]) {
+			continue
+		}
+		read := unescape(text[loc[0]+1 : loc[1]-1])
+		add(read, joined(text[:loc[0]], text[loc[1]:]))
+		if words := strings.Fields(read); len(words) > 1 {
+			for _, word := range words {
+				if word = strings.Trim(word, `"'();,`); strings.Contains(word, "/") {
+					add(word, false)
+				}
+			}
+		}
+	}
+	return prefixes
 }
 
 // relativeDir resolves a literal path written in a build file under dir to
@@ -2050,7 +2086,7 @@ func wholeCheckout(argument string) bool {
 	return literal == "" || path.Clean(literal) == "."
 }
 
-// unescape decodes the \uXXXX escapes Kotlin and Groovy strings share and
+// unescape decodes the \uXXXX escapes Kotlin strings use and
 // drops the backslash of any other escape, enough to see the path a
 // literal names.
 func unescape(literal string) string {
@@ -2138,19 +2174,26 @@ func qualifiedTask(value string) bool {
 }
 
 // readSinks find every place a build reads a file: a path call such as
-// file(, srcDir( or File(, the same call without parentheses in Groovy
-// (srcDir p), an assignment to a source-set property (srcDirs = [p]), and
+// file(, srcDir( or File(, an assignment to a source-set property (srcDirs = [p]), and
 // a read on a file value (p.readText()). unresolvedRead checks each one's
 // argument or receiver, so a path that reaches a read by any route the
 // source-side tracing misses still fails closed (GMS-V0-004).
 var (
-	sinkCall    = regexp.MustCompile(`\b(file|files|fileTree|srcDir|srcDirs|setSrcDirs|from|into|dir|resolve|resolveSibling|File|Paths\.get|Path\.of|Path|Files\.\w+|FileInputStream|FileReader|FileTree|RandomAccessFile|ZipFile|JarFile)\s*(?:<[\w\s.,<>?*]*>\s*)?\(`)
-	bareSink    = regexp.MustCompile(`(?m)(?:^|[\s.(;{])(file|files|fileTree|srcDir|srcDirs|from|into)[ \t]+([^\s=({.,)}][^\n;}]*)`)
-	assignSink  = regexp.MustCompile(`\b(srcDirs|srcDir|source)[ \t]*\+?=`)
-	readerSink  = regexp.MustCompile(`\??\.\s*(readText|readLines|readBytes|inputStream|bufferedReader|reader|forEachLine|useLines|eachLine|withReader|newReader|newInputStream|getText|text)\b`)
-	sinkToken   = regexp.MustCompile(`[A-Za-z_]\w*`)
-	namedLabel  = regexp.MustCompile(`^\s*(?::|=[^=])`)
-	resolvedIDs = map[string]bool{
+	sinkCall = regexp.MustCompile(`\b(file|files|fileTree|zipTree|tarTree|fromFile|uri|getPath|srcFile|srcDir|srcDirs|setSrcDirs|from|into|dir|dirs|resolve|resolveSibling|File|Paths\.get|Path\.of|Path|Files\.\w+|FileInputStream|FileReader|FileTree|RandomAccessFile|ZipFile|JarFile|Scanner|URL|URI|URI\.create|fileContents|fileProvider)\s*(?:<[\w\s.,<>?*]*>\s*)?\(`)
+	// hiddenSink finds code that can give a read or a project lookup another
+	// name: an import alias, a member import of the NIO path factories, a type
+	// alias, a callable reference and a name in backticks that needs none.
+	hiddenSink = regexp.MustCompile("\\bimport\\s+[\\w.`]+[ \\t]+as[ \\t]+[\\w`]+|\\bimport\\s+java\\.nio\\.file\\.(?:Paths|Path|Files)\\.[\\w*]+|\\btypealias\\s+\\w+|::\\s*`?\\w+|`[A-Za-z_]\\w*`")
+	// harmlessReference names the references that read no file and find no
+	// project; a reference to a function the build declares is one too, since
+	// the function's own reads are checked.
+	harmlessReference = regexp.MustCompile(`^::\s*(?:class|contains|isBlank|isNotBlank|isEmpty|isNotEmpty|trim|lowercase|uppercase|toInt|toLong)$`)
+	pathReference     = regexp.MustCompile(`^::\s*(?:file|files|fileTree|zipTree|tarTree|uri|project|include|includeBuild)$`)
+	assignSink        = regexp.MustCompile(`\b(srcDirs|srcDir|srcFile|source)[ \t]*\+?=`)
+	readerSink        = regexp.MustCompile(`\??\.\s*(readText|readLines|readBytes|inputStream|bufferedReader|reader|forEachLine|useLines|eachLine|withReader|newReader|newInputStream|getText|text)\b`)
+	sinkToken         = regexp.MustCompile(`[A-Za-z_]\w*`)
+	namedLabel        = regexp.MustCompile(`^\s*(?::|=[^=])`)
+	resolvedIDs       = map[string]bool{
 		"file": true, "files": true, "fileTree": true, "File": true, "dir": true, "resolve": true,
 		"project": true, "rootProject": true, "projectDir": true, "rootDir": true, "layout": true,
 		"projectDirectory": true, "buildDirectory": true, "buildDir": true, "asFile": true, "get": true,
@@ -2178,6 +2221,79 @@ var (
 	}
 )
 
+// nestedProject finds a project lookup after a string inside a template,
+// "${pick("x", projects.core)}", where codeOnly cannot tell it from text.
+var nestedProject = regexp.MustCompile(`(?s)["'].*\bprojects?\b`)
+
+// templateCode returns the expression of each outermost ${...} in text's
+// strings. A string inside an expression does not end the one around it, and
+// an expression that does not close is returned to the end of text.
+func templateCode(text string) []string {
+	var out []string
+	for i := 0; i < len(text); {
+		if text[i] != '"' && text[i] != '\'' {
+			i++
+			continue
+		}
+		var found []string
+		i, found = skipString(text, i)
+		out = append(out, found...)
+	}
+	return out
+}
+
+// skipString returns the index after the string that starts at i, and the
+// expressions of its templates.
+func skipString(text string, i int) (int, []string) {
+	quote := text[i : i+1]
+	if strings.HasPrefix(text[i:], `"""`) {
+		quote = `"""`
+	}
+	var found []string
+	for i += len(quote); i < len(text); {
+		switch {
+		case strings.HasPrefix(text[i:], quote):
+			return i + len(quote), found
+		case text[i] == '\\' && len(quote) == 1:
+			i += 2
+		case strings.HasPrefix(text[i:], "${") && quote != "'":
+			start := i + 2
+			end := templateEnd(text, start)
+			found = append(found, text[start:end])
+			i = end + 1
+		default:
+			i++
+		}
+	}
+	return len(text), found
+}
+
+// templateEnd returns the index of the brace that closes the template whose
+// expression starts at i, or len(text).
+func templateEnd(text string, i int) int {
+	for depth := 0; i < len(text); {
+		switch text[i] {
+		case '"', '\'':
+			i, _ = skipString(text, i)
+			continue
+		case '{':
+			depth++
+		case '}':
+			if depth == 0 {
+				return i
+			}
+			depth--
+		}
+		i++
+	}
+	return len(text)
+}
+
+// declaresFunction reports whether build itself declares a function name.
+func declaresFunction(build, name string) bool {
+	return regexp.MustCompile(`\bfun\s+` + regexp.QuoteMeta(name) + `\s*\(`).MatchString(build)
+}
+
 // unresolvedRead returns the first read in build whose path this reader
 // cannot place, or "": an argument or receiver built from anything but
 // string literals, the project's own directories, Gradle's outputs and
@@ -2195,6 +2311,34 @@ func unresolvedRead(build string, vouched []string) string {
 		argument string
 		call     string
 	}
+	// "${FileInputStream(p).read()}" is code inside a string, which the sinks
+	// below skip as text.
+	for _, expression := range templateCode(build) {
+		if slices.Contains(vouched, expression) {
+			continue
+		}
+		code := codeOnly(expression)
+		if sinkCall.MatchString(code) || readerSink.MatchString(code) || nestedProject.MatchString(expression) {
+			return expression
+		}
+		for _, hidden := range hiddenSink.FindAllString(code, -1) {
+			if !harmlessReference.MatchString(hidden) {
+				return expression
+			}
+		}
+	}
+	// listOf(p).map(::file) reads each p, and FixtureInput(p) under an import
+	// alias, without a call the sinks below find.
+	for _, m := range hiddenSink.FindAllStringIndex(build, -1) {
+		hidden := build[m[0]:m[1]]
+		if inLiteral(m[0]) || slices.Contains(vouched, hidden) || harmlessReference.MatchString(hidden) {
+			continue
+		}
+		if name, ok := strings.CutPrefix(hidden, "::"); ok && !pathReference.MatchString(hidden) && declaresFunction(build, strings.TrimSpace(name)) {
+			continue
+		}
+		return hidden
+	}
 	var sinks []sink
 	for _, m := range sinkCall.FindAllStringIndex(build, -1) {
 		if inLiteral(m[0]) {
@@ -2206,11 +2350,6 @@ func unresolvedRead(build string, vouched []string) string {
 		}
 		call := strings.TrimRight(typeArguments.ReplaceAllString(build[m[0]:m[1]-1], ""), " \t")
 		sinks = append(sinks, sink{m[1], build[m[1] : m[1]+end], call})
-	}
-	for _, m := range bareSink.FindAllStringSubmatchIndex(build, -1) {
-		if !inLiteral(m[2]) {
-			sinks = append(sinks, sink{m[4], build[m[4]:m[5]], ""})
-		}
 	}
 	for _, m := range assignSink.FindAllStringSubmatchIndex(build, -1) {
 		if inLiteral(m[2]) || strings.HasPrefix(build[m[1]:], "=") {
@@ -2276,7 +2415,7 @@ func unresolvedRead(build string, vouched []string) string {
 			}
 		}
 	}
-	return ""
+	return textPath(build, vouched)
 }
 
 // nameOnlyValue ends a value that keeps only a file's own name, dropping
@@ -2345,7 +2484,7 @@ func (r resolver) nameOnly(arg string, seen map[string]bool) bool {
 			}
 			return false
 		}
-		// A Groovy list, [f.name], passes each element on.
+		// A list, [f.name], passes each element on.
 		if strings.HasPrefix(arg, "[") && closerOf(arg[1:]) == len(arg)-2 {
 			for _, element := range splitArguments(arg[1 : len(arg)-1]) {
 				if r.nameOnly(element, seen) {
@@ -2387,10 +2526,8 @@ var typedCall = regexp.MustCompile(`^([A-Za-z_]\w*)\s*(?:<[\w\s.,<>?*]*>\s*)?\(`
 // log message, "Uses projects.core", is not read as code. A template,
 // "${projects.core.path}", is code and stays.
 //
-// It finds strings with the boundaries stripComments uses, a Groovy slashy
-// string (/"/) included, so a quote inside one does not pair with a later
-// quote and hide the code between them. A string that does not close is
-// left as code.
+// It finds strings with the boundaries stripComments uses. A string that
+// does not close is left as code.
 func codeOnly(text string) string {
 	out := []byte(text)
 	blank := func(from, to int) {
@@ -2412,10 +2549,9 @@ func codeOnly(text string) string {
 			}
 			blank(i+3, i+3+end)
 			i += 3 + end + 3
-		case text[i] == '"' || text[i] == '\'',
-			text[i] == '/' && !strings.HasPrefix(text[i:], "//") && !strings.HasPrefix(text[i:], "/*") && valueStarts([]byte(text[:i])):
+		case text[i] == '"' || text[i] == '\'':
 			end := i + 1
-			for end < len(text) && text[end] != text[i] && (text[i] == '/' || text[end] != '\n') {
+			for end < len(text) && text[end] != text[i] && text[end] != '\n' {
 				if text[end] == '\\' {
 					end++
 				}
@@ -2733,7 +2869,7 @@ func (r resolver) wholeDir(value string, depth int) bool {
 	if m := dirCollection.FindStringIndex(value); m != nil && closerOf(value[m[1]:]) == len(value)-m[1]-1 {
 		return r.anyWholeDir(splitArguments(value[m[1]:len(value)-1]), depth)
 	}
-	// A Groovy list, [projectDir, "x"], reads each element too.
+	// A list, [projectDir, "x"], reads each element too.
 	if len(value) > 1 && value[0] == '[' && closerOf(value[1:]) == len(value)-2 {
 		return r.anyWholeDir(splitArguments(value[1:len(value)-1]), depth)
 	}
@@ -2774,7 +2910,7 @@ var dirConversion = regexp.MustCompile(`(?:\s*\??\.\s*(?:path|absolutePath|canon
 var dirWrapper = regexp.MustCompile(`^(?:project\s*\.\s*)?(?:file|files|fileTree|File|Path|Path\s*\.\s*of|Paths\s*\.\s*get|layout\s*\.\s*projectDirectory\s*\.\s*dir)\s*\(([^,()]*)\)$`)
 
 // wholeDirLiteral is a literal that names the module directory itself:
-// ".", "./", "$projectDir", "${rootDir}", or a Groovy single-quoted '.'
+// ".", "./", "$projectDir", "${rootDir}", or a single-quoted '.'
 // or './'.
 var wholeDirLiteral = regexp.MustCompile(`^(?:"(?:\.?/?|\$\{?(?:projectDir|rootDir|project\.projectDir|rootProject\.projectDir)\}?/?\.?)"|'\.?/?')$`)
 
@@ -2834,14 +2970,14 @@ var settingsBinding = regexp.MustCompile(`\b(?:val|var|def)\s+([A-Za-z_]\w*)\s*(
 // since the read it makes is neither recorded nor refused at its call
 // (GMS-V0-004).
 // helperParams names the parameters of a helper's parameter list:
-// f: File, val g: File = x and Groovy's def h(f) name f, g and f.
+// f: File and val g: File = x name f and g.
 func helperParams(list string) []string {
 	var params []string
 	for _, param := range splitArguments(list) {
 		p := strings.TrimSpace(strings.SplitN(strings.SplitN(param, "=", 2)[0], ":", 2)[0])
 		p = strings.TrimSpace(strings.TrimPrefix(strings.TrimPrefix(p, "val "), "var "))
 		if fields := strings.Fields(p); len(fields) > 1 {
-			p = fields[len(fields)-1] // Groovy's typed File f
+			p = fields[len(fields)-1] // a typed File f
 		}
 		if identifier.MatchString(p) {
 			params = append(params, p)
@@ -3408,9 +3544,6 @@ const mutators = `add|addAll|addFirst|addLast|set|put|putAll|plusAssign|push|off
 // mutatorCall is a call that puts values in a collection: dirs.add(.
 var mutatorCall = regexp.MustCompile(`^\s*\??\.\s*(?:` + mutators + `)\s*\(`)
 
-// bareMutatorCall is a Groovy one without parentheses: dirs.setFrom x.
-var bareMutatorCall = regexp.MustCompile(`^[ \t]*\??\.[ \t]*(?:` + mutators + `)[ \t]+["'$A-Za-z_\[]`)
-
 // scopedMutation is a scope function whose block can change its receiver
 // unseen: dirs.apply { add(x) }.
 var scopedMutation = regexp.MustCompile(`^\s*\??\.\s*(?:apply|also|run)\s*\{`)
@@ -3421,7 +3554,7 @@ var declaredFunction = regexp.MustCompile(`\b(?:fun\s+(?:<[^>]*>\s*)?(?:[\w.<>?*
 
 // passedToHelper reports whether name, declared as a collection that can
 // change, is handed at use to a function the build declares, which can
-// change it unseen: addDirs(dirs), addDirs dirs and dirs.addDir() all do.
+// change it unseen: addDirs(dirs) and dirs.addDir() both do.
 // A string or file passed to a helper cannot change.
 func (r resolver) passedToHelper(name string, use []int) bool {
 	build := r.build
@@ -3450,20 +3583,13 @@ func (r resolver) passedToHelper(name string, use []int) bool {
 			return true
 		}
 	}
-	// addDirs dirs is a Groovy call without parentheses.
-	line := build[strings.LastIndexByte(build[:use[0]], '\n')+1 : use[1]]
-	for _, m := range groovyCallee.FindAllStringSubmatch(line, -1) {
-		if declaredNames[m[1]] {
-			return true
-		}
-	}
 	return false
 }
 
 // followedUse reports whether a use of a collection is one the reader
 // follows without losing what goes in it: a read-only member (dirs.size,
 // dirs.forEach { }), a for loop over it, or an argument or assigned value
-// of a path call (srcDirs(dirs), srcDirs = dirs, Groovy srcDirs dirs).
+// of a path call (srcDirs(dirs), srcDirs = dirs).
 // Anything else, a cast, a scope function or an unknown call, may share
 // the collection with code that changes it.
 func (r resolver) followedUse(use []int) bool {
@@ -3491,15 +3617,11 @@ func (r resolver) followedUse(use []int) bool {
 			return true
 		}
 	}
-	line := build[strings.LastIndexByte(build[:use[0]], '\n')+1 : use[0]]
-	if m := bareCallBefore.FindStringSubmatch(line); m != nil && isPathCall(m[1]) {
-		return true
-	}
 	return false
 }
 
 // isCollection reports whether name is a collection a later write can
-// change: one a collection call or Groovy list declares, or an alias of one.
+// change: one a collection call declares, or an alias of one.
 func (r resolver) isCollection(name string) bool {
 	return r.collections[name] || regexp.MustCompile(`\b(?:val|var|def)\s+`+regexp.QuoteMeta(name)+`\b[^=\n]*=\s*(?:`+mutableCollection+`)`).MatchString(r.build)
 }
@@ -3516,11 +3638,9 @@ var (
 	loopIn = regexp.MustCompile(`\bin$`)
 	// assignedPathCall ends srcDirs = or srcDirs += before a value.
 	assignedPathCall = regexp.MustCompile(`([A-Za-z_]\w*)\s*\+?=$`)
-	// bareCallBefore ends a Groovy path call without parentheses: srcDirs .
-	bareCallBefore = regexp.MustCompile(`(?:^|[\s{;.])([A-Za-z_]\w*)[ \t]+$`)
 )
 
-// mutableCollection opens a collection a helper can change: a Groovy list,
+// mutableCollection opens a collection a helper can change: a list,
 // mutableListOf(, ArrayList(, files(; listOf( too, which a cast makes mutable.
 const mutableCollection = `\[|(?:project\s*\.\s*|layout\s*\.\s*|objects\s*\.\s*)?(?:mutableListOf|mutableSetOf|mutableMapOf|arrayListOf|arrayOf|hashSetOf|linkedSetOf|hashMapOf|listOf|setOf|mapOf|files|fileCollection|ArrayList|HashSet|LinkedHashSet|LinkedList|HashMap|LinkedHashMap|TreeSet)\b`
 
@@ -3529,9 +3649,6 @@ var collectionMethod = regexp.MustCompile(`^\s*\??\.\s*([A-Za-z_]\w*)\s*[({]`)
 
 // calleeBefore is the name a call's ( follows.
 var calleeBefore = regexp.MustCompile(`([A-Za-z_]\w*)\s*(?:<[^()]*>\s*)?$`)
-
-// groovyCallee is a word followed by an argument, as addDirs in addDirs dirs.
-var groovyCallee = regexp.MustCompile(`\b([A-Za-z_]\w*)\s+[\w"'(\[]`)
 
 // added reports whether a value put in a collection, assigned again or
 // passed to a helper, as projectDir in dirs.add(projectDir), resolves and names no whole module
@@ -3593,9 +3710,6 @@ var chainLink = regexp.MustCompile(`^\s*\??\.\s*[A-Za-z_]\w*[ \t]*`)
 // aliasTarget ends a declaration or assignment of a bare name that opens a
 // statement, after a line break, { , ; or ->: val alias =.
 var aliasTarget = regexp.MustCompile(`(?:^|[\n{;]|->)[ \t]*((?:val|var|def)\s+)?([A-Za-z_]\w*)\s*(?::[^=\n]*)?=[ \t]*$`)
-
-// leftShift is a Groovy append: dirs << x.
-var leftShift = regexp.MustCompile(`^[ \t]*<<(?:[^<=]|$)`)
 
 // indexAssign is an element assignment: dirs[0] = x.
 var indexAssign = regexp.MustCompile(`^\s*\[[^\]\n]*\]\s*=(?:[^=]|$)`)
@@ -3693,22 +3807,8 @@ func (r resolver) name(name string, at int) bool {
 					return false
 				}
 			}
-			if c := bareMutatorCall.FindStringIndex(rest); c != nil {
-				handled = true
-				from := use[1] + c[1] - 1
-				if !r.added(build[from:expressionEnd(build, from)], from) {
-					return false
-				}
-			}
 			if scopedMutation.MatchString(rest) || withReceiver(build, use[0]) || r.passedToHelper(name, use) {
 				return false
-			}
-			if i := leftShift.FindStringIndex(rest); i != nil {
-				handled = true
-				from := use[1] + i[1]
-				if !r.added(build[from:expressionEnd(build, from)], from) {
-					return false
-				}
 			}
 			if i := indexAssign.FindStringIndex(rest); i != nil {
 				handled = true

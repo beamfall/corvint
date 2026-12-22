@@ -29,6 +29,10 @@ func TestGMSV0002GradleDeclaration(t *testing.T) {
 	if a, _ := Digest(got); func() bool { b, _ := Digest(without); return a == b }() {
 		t.Fatal("the gradle member does not change the declared digest")
 	}
+	known := ParseCommands([]byte(strings.Replace(gradleCommandsFixture, `"task":`, `"knownNames": ["slurp"], "task":`, 1)))
+	if known.Invalid || known.Gradle == nil || !slices.Equal(known.Gradle.KnownNames, []string{"slurp"}) {
+		t.Fatalf("knownNames member: %#v", known)
+	}
 	for name, gradle := range map[string]string{
 		"no argv":            `{"argv": [], "task": "test", "languages": ["kotlin"]}`,
 		"bad task":           `{"argv": ["./gradlew"], "task": ":app:test", "languages": ["kotlin"]}`,
@@ -38,6 +42,7 @@ func TestGMSV0002GradleDeclaration(t *testing.T) {
 		"bad module":         `{"argv": ["./gradlew"], "task": "test", "languages": ["kotlin"], "modules": {"app": []}}`,
 		"escaping ignore":    `{"argv": ["./gradlew"], "task": "test", "languages": ["kotlin"], "ignore": ["../x"]}`,
 		"go as a language":   `{"argv": ["./gradlew"], "task": "test", "languages": ["go"]}`,
+		"bad known name":     `{"argv": ["./gradlew"], "task": "test", "languages": ["kotlin"], "knownNames": ["a.b"]}`,
 		"argv with newlines": `{"argv": ["./gradlew\n"], "task": "test", "languages": ["kotlin"]}`,
 	} {
 		raw := `{"profile": "corvint-test-commands/0", "gradle": ` + gradle + `, "languages": {"kotlin": ["make", "gate"], "java": {"none": "no java"}}}`
