@@ -1,6 +1,7 @@
 package doccorpus
 
 import (
+	"slices"
 	"sort"
 	"strings"
 
@@ -152,15 +153,21 @@ func (c *compiler) admitTestKnowledge(p Provider, record ProviderRecord) error {
 			return fail("test-knowledge reviews are required exactly for run+reviewed")
 		}
 		anchors := append([]Anchor{r.Test}, r.Sources...)
+		receipt := []Anchor{}
+		if r.Receipt != nil {
+			receipt = append(receipt, *r.Receipt)
+		}
+		for _, a := range slices.Concat(anchors, receipt) {
+			if err := c.primaryOnlyAnchor("test-knowledge", a); err != nil {
+				return err
+			}
+		}
 		for _, a := range anchors {
 			if a.Revision != set.Revision {
 				return fail("test-knowledge anchor is not pinned to the set revision")
 			}
 		}
-		if r.Receipt != nil {
-			anchors = append(anchors, *r.Receipt)
-		}
-		for _, a := range anchors {
+		for _, a := range slices.Concat(anchors, receipt) {
 			if err := c.checkTestKnowledgeAnchor(a); err != nil {
 				return err
 			}

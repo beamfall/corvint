@@ -1255,8 +1255,9 @@ intent. The frozen core MCP surface and CEM wire remain unchanged.
   V1-1986)) An anchor names the repository that owns its
   revision: the primary repository, or the declared additional repository whose pinned revision
   it is. An anchor whose repository differs, including one naming an undeclared repository, is
-  refused. Provider records still name the primary repository as their source, and native
-  provider inputs stay at the primary revision.
+  refused; one at a revision declared nowhere is refused as `DCP-V1-850` says. Provider records
+  still name the primary repository as their source, and native provider inputs stay at the
+  primary revision.
 - `DCP-V1-178`: (accepted under the owner's standing auto-accept (2026-10-11) (GitHub #1243;
   V1-1986)) Freshness checks the scopes and inputs of each
   additional repository against that repository's live checkout (commit and working tree), not
@@ -1269,7 +1270,8 @@ intent. The frozen core MCP surface and CEM wire remain unchanged.
   the artifact built from it, are byte-identical to those built before this contract. The
   primary-only reads that do not yet span repositories (the native provider, test-knowledge
   anchors, `/2` behavior repositories, symbol re-resolution and the receipt's top-level
-  `repository`) are unchanged and keep their existing gaps.
+  `repository`) are unchanged and keep their existing gaps. `DCP-V1-851` and `DCP-V1-852` name
+  the repository in the refusals and the gap of those reads.
 - `DCP-V1-155`: (accepted under the owner's standing auto-accept (2026-10-11) (GitHub #1240;
   V1-1984)) A corpus read checks the freshness of every pinned input for a number of Git
   operations that does not depend on the input count: inputs the live revision index holds clean
@@ -2111,6 +2113,11 @@ declaration (`docs/specs/workspace-declaration-v0.md`, `workspace.Load`) rather 
   `TestDCPV1604DocsCorpusWorkspaceManifest`, `TestDCPV1604DocsCorpusWorkspaceTraceAndGaps` and
   `TestDocsCorpusOperationFlagMatrix` (`cmd/corvint`).
 
+### Typed additional-repository refusals and get by path (V1-1994)
+
+`DCP-V1-850` to `DCP-V1-854` are in
+[`documentation-corpus-additional-repositories-v1.md`](documentation-corpus-additional-repositories-v1.md).
+
 - `DCP-V1-606`: (proposed; V1-3006; experimental under the standing lane auto-accept; amended 2026-11-09 by the owner's decision cutting the hosted surfaces, which removed `corvint-corpus-http`) The
   companions' artifact and request reads (`corpusindex.ReadFile` and `ReadFileContext`) MUST
   refuse a path that is not a regular file from its metadata before opening it, open without
@@ -2789,6 +2796,9 @@ Acceptance: `TestLegacyDiscoveryInventory`, `TestLegacyDiscoveryDeterministicRea
 `corpus-input-unavailable` covers missing, unsafe or oversized local inputs.
 `corpus-platform-unsupported` covers every local input read on a platform other than darwin and
 linux, refused before the input root is opened (`PRS-V1-022`, decision 0559).
+`corpus-revision-undeclared` covers a provider anchor at a revision the manifest declares nowhere
+(`DCP-V1-850`), and `corpus-path-ambiguous` a `get` path several subjects are anchored at
+(`DCP-V1-853`).
 `corpus-capacity-exceeded` covers a corpus over a named capacity limit and an exhausted Git
 operation budget or output bound during inventory, build or freshness (`DCP-V1-157`, `DCP-V1-158`),
 and a query index over its posting or key-byte bound (`DCP-V1-194`).

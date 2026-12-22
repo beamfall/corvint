@@ -3860,6 +3860,23 @@
     "health": "KEEP"
   },
   {
+    "path": "docs/specs/documentation-corpus-additional-repositories-v1.md",
+    "title": "Documentation corpus additional repositories V1",
+    "reqPrefix": "DCP-V1",
+    "intent": "proposed",
+    "delivery": "experimental",
+    "claim": "A corpus that spans repositories names the repository and revision in each refusal, and a corpus get query selects a path in a named repository.",
+    "dependsOn": [
+      "docs/specs/documentation-corpus-v1.md"
+    ],
+    "supersededBy": null,
+    "closableToday": false,
+    "implementation": [
+      "internal/doccorpus"
+    ],
+    "health": "KEEP"
+  },
+  {
     "path": "docs/specs/corvint-tasks-lease-gate-latency-v0.md",
     "title": "Corvint Tasks lease-gate latency V0",
     "reqPrefix": "LGL-V0",

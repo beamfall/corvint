@@ -423,8 +423,8 @@ type SearchQuality struct {
 	UnmatchedIDFShare float64 `json:"unmatched_idf_share,omitempty"`
 }
 
-// PathResolution names the repository and path a trace or gaps request gave and the native file
-// subject ID it resolved to (DCP-V1-602).
+// PathResolution names the repository and path a get, trace or gaps request gave and the subject
+// ID it resolved to (DCP-V1-602, DCP-V1-853).
 type PathResolution struct {
 	Repository string `json:"repository"`
 	Path       string `json:"path"`

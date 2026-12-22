@@ -578,6 +578,9 @@ func validateManifest(m Manifest) error {
 		if p.Kind != "native" && p.Kind != "records" {
 			return &Error{Code: "corpus-provider-unavailable", Message: "named provider is unavailable"}
 		}
+		if r, ok := m.additionalRepository(p.Revision); ok && p.Kind == "native" {
+			return fail(unsupportedRepository("a native provider does", r.ID, p.Revision, "its revision is the primary repository's"))
+		}
 		if p.Kind == "native" && (p.Version != "1" || p.Record != "" || p.Shards != nil || p.Revision != m.Repository.Revision) {
 			return fail("native provider revision mismatch")
 		}
@@ -637,6 +640,11 @@ func validateManifest(m Manifest) error {
 		}
 		if in.Purpose == "provider" && (!providerHasPath(p, in.Path) || p.Revision != in.Revision) {
 			return fail("provider artifact revision mismatch")
+		}
+		if p.Kind == "native" {
+			if err := m.unsupportedNativeInput(in.Revision); err != nil {
+				return err
+			}
 		}
 		if p.Kind == "native" && (!m.nativeRevision(in.Revision) || in.Purpose != "source") {
 			return fail("native input revision or purpose mismatch")

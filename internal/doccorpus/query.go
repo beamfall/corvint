@@ -438,22 +438,28 @@ func queryContext(ctx context.Context, a *Artifact, request Request, freshness s
 	}
 	// DCP-V1-602: a declared alias names its repository's root-commit identity.
 	request.Repository = a.Manifest.repositoryOfAlias(request.Repository)
-	pathForm := (request.Operation == "trace" || request.Operation == "gaps") && request.Path != ""
+	// DCP-V1-853: get by path is a request without an ID; a get by ID has always ignored a path.
+	pathForm := request.Path != "" && (request.Operation == "trace" || request.Operation == "gaps" || request.Operation == "get" && request.ID == "")
 	if request.Repository != "" && (request.Operation != "locate" && request.Operation != "recommend-tests" && !pathForm || !a.Manifest.declaresRepository(request.Repository)) {
-		return Receipt{}, fail("repository qualifier applies only to locate, recommend-tests and a trace or gaps path and must name a declared repository")
+		return Receipt{}, fail("repository qualifier applies only to locate, recommend-tests and a get, trace or gaps path and must name a declared repository")
 	}
 	var resolution *PathResolution
-	if request.Path != "" && (request.Operation == "trace" || request.Operation == "gaps") {
+	if pathForm {
 		if request.ID != "" {
 			return Receipt{}, fail("trace and gaps take an id or a path, not both")
-		}
-		id, err := a.Manifest.nativeFileID(request.Repository, request.Path)
-		if err != nil {
-			return Receipt{}, err
 		}
 		repository := request.Repository
 		if repository == "" {
 			repository = a.Manifest.Repository.ID
+		}
+		var id string
+		if request.Operation == "get" {
+			id, err = getPathID(a, repository, request.Path)
+		} else {
+			id, err = a.Manifest.nativeFileID(request.Repository, request.Path)
+		}
+		if err != nil {
+			return Receipt{}, err
 		}
 		resolution = &PathResolution{Repository: repository, Path: request.Path, ID: id}
 		request.ID = id
@@ -546,7 +552,10 @@ func queryContext(ctx context.Context, a *Artifact, request Request, freshness s
 			return Receipt{}, e
 		}
 	case "get", "trace":
-		get(a, request.ID, &r)
+		// DCP-V1-853: a path no subject answers has no ID, which must not match a record without one.
+		if resolution == nil || resolution.ID != "" {
+			get(a, request.ID, &r)
+		}
 		if request.Operation == "trace" && len(a.FlowRelations) > 0 && isFlowSubject(a, request.ID) {
 			// DCP-V1-098: trace walks the same declared flow relations as impact/affected.
 			r.Results = append(r.Results, TraceFlows(a, []string{request.ID}, request.Depth))

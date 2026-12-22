@@ -176,7 +176,11 @@ func (c *compiler) importBehaviorV2(p ProviderRecord) error {
 			c.behaviorGap(repo.RootCommit, "stale-repository-member", "/2 member revision differs from the manifest expectation")
 		}
 		if repo.RootCommit != c.manifest.Repository.ID {
-			c.behaviorGap(repo.RootCommit, "repository-evidence-unavailable", "external repository bytes and live revision were not observed by this local corpus")
+			reason := "external repository bytes and live revision were not observed by this local corpus"
+			if c.manifest.declaresRepository(repo.RootCommit) {
+				reason = unsupportedRepository("/2 behavior repositories do", repo.RootCommit, repo.Revision, "only the primary repository is read")
+			}
+			c.behaviorGap(repo.RootCommit, "repository-evidence-unavailable", reason)
 		}
 	}
 	for _, repo := range c.manifest.BehaviorRepositories {
