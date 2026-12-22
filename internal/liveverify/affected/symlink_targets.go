@@ -396,16 +396,30 @@ func (links linkIndex) aliased(name string) bool {
 
 // possibleAlias reports whether two paths may name one entry, component by
 // component. Unicode normalisation is not modelled, so two components past
-// ASCII may be one name, and so may an ASCII one and one that differs from it
-// only by bytes past ASCII, which some file systems ignore.
+// ASCII may be one name. Next to an ASCII one, a character past ASCII may be
+// ignored or fold to any letters (U+00DF to `ss`), so only the order of the
+// ASCII characters the two share tells them apart.
 func possibleAlias(one, two string) bool {
 	left, right := strings.Split(one, "/"), strings.Split(two, "/")
 	return slices.EqualFunc(left, right, func(a, b string) bool {
 		if strings.EqualFold(a, b) || !asciiText(a) && !asciiText(b) {
 			return true
 		}
-		return asciiText(a) != asciiText(b) && strings.EqualFold(asciiOnly(a), asciiOnly(b))
+		if asciiText(a) {
+			a, b = b, a
+		}
+		return !asciiText(a) && asciiText(b) && inOrder(strings.ToLower(asciiOnly(a)), strings.ToLower(b))
 	})
+}
+
+// inOrder reports whether text holds the bytes of part in their order.
+func inOrder(part, text string) bool {
+	for i := 0; i < len(text) && part != ""; i++ {
+		if text[i] == part[0] {
+			part = part[1:]
+		}
+	}
+	return part == ""
 }
 
 // asciiOnly returns text without its bytes past ASCII.

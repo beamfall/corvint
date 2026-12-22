@@ -361,7 +361,12 @@ func TestSymlinkAliasBeforeClimb_AFPV09965(t *testing.T) {
 		{"case", "B", "b", "deep/other.sh", true},
 		{"normal form", "caf\u00e9", "cafe\u0301", "deep/other.sh", true},
 		{"ignored rune", "b\u200d", "b", "deep/other.sh", true},
+		{"folds to two letters", "strasse", "stra\u00dfe", "deep/other.sh", true},
+		{"folds to two letters, link in ASCII", "STRA\u1e9eE", "strasse", "deep/other.sh", true},
+		{"ligature", "file", "\ufb01le", "deep/other.sh", true},
+		{"folds to one letter", "kit", "\u212ait", "deep/other.sh", true},
 		{"other name", "c", "b", "deep/other.sh", false},
+		{"other letters beside a ligature", "fold", "\ufb01le", "deep/other.sh", false},
 		{"other name beside a link past ASCII", "c", "caf\u00e9", "deep/other.sh", false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
