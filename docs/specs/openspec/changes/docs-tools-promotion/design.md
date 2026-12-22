@@ -52,6 +52,9 @@ JSON differently.
 - `state`, `qualifier` and `run` on `docs_claims` stay preview. They read supplied status records,
   which none of the three qualification repositories is known to have. Alternative considered: hold
   the whole tool back. It was rejected because the path and query forms do not depend on them.
+- `kind` and `exclude_kind` on `docs_claims` stay preview for the same reason. The filter reads claim
+  details that only supplied records carry. On a corpus built with no extra input every claim is
+  `unspecified`, so the filter returns all claims or none.
 - `docs_validate` is not removed although its payload matches `docs_info`. It also rederives the
   artifact from its pinned inputs and refuses on a mismatch, which `docs_info` does not do.
 - The query set is new and small: 15 queries for each repository, 45 in all. The rc.4 set is frozen
@@ -99,8 +102,8 @@ rule. Reverting the runner commit also removes the query set and its owner rows.
 ## Owner decisions (open)
 
 - DTP-D1: may the input and output schemas of `corvint.docs_locate` (path lookup only),
-  `corvint.docs_claims` (without the three status selectors) and `corvint.docs_find_related` join the
-  stable set for 1.x, with `paths` and its batch answer left out?
+  `corvint.docs_claims` (path and text lookup only) and `corvint.docs_find_related` join the stable
+  set for 1.x, with every preview input of DTP-V1-002 and the batch answer left out?
   Recommended: yes, once DTP-V1-004 passes. This is the same kind of decision as RCF-D2.
 
 ## Risks

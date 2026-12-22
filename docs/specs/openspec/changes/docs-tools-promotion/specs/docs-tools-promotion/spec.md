@@ -30,7 +30,8 @@ locate`, `claims` and `related`. These parts of the three tools SHALL stay `prev
   path lookup only, because the CLI verb `locate` takes a path and no text;
 - the `paths` input of `docs_locate` and of `docs_claims`, and the `corvint-corpus-batch/1` answer
   it returns, which is a different document with no CLI twin;
-- the `state`, `qualifier` and `run` inputs of `docs_claims` and the answers they select;
+- the `kind`, `exclude_kind`, `state`, `qualifier` and `run` inputs of `docs_claims` and the
+  answers they select, because each depends on supplied records;
 - the result order of all three tools.
 
 A caller MUST be able to see this in three places: the description the tool serves for each preview

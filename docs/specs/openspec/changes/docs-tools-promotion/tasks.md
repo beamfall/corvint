@@ -73,9 +73,9 @@ accepted RCF-V1-011.
   Requirements: DTP-V1-002, DTP-V1-006, DTP-V1-007. Proof: `make compatibility-check`,
   `make mcp-server-doc-check` and `make openspec-check`.
 - [ ] 5.2 In the commit of task 5.1, begin the description of each preview input with "Preview:":
-  `query`, `kind` and `paths` of `docs_locate`; `paths`, `state`, `qualifier` and `run` of
-  `docs_claims`. Change the served text in `internal/mcp/corpusbridge/descriptions.go` and the catalog
-  text in `internal/capcatalog/mcp.go`, and regenerate `docs/MCP-SERVER.md`. `query` and `kind` of
+  `query`, `kind` and `paths` of `docs_locate`; `paths`, `kind`, `exclude_kind`, `state`,
+  `qualifier` and `run` of `docs_claims`. Change the served text in `internal/mcp/corpusbridge/descriptions.go` and the catalog
+  text in `internal/capcatalog/mcp.go`, and regenerate `docs/MCP-SERVER.md`. `path` and `query` of
   `docs_claims` stay unmarked. Add `TestDTPV1002PreviewInputsMarked` to
   `internal/mcp/corpusbridge/parity_test.go`.
   Requirements: DTP-V1-002. Proof: the test fails when a mark is missing or is on a stable input, and

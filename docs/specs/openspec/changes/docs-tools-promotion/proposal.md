@@ -49,7 +49,7 @@ Each remaining tool gets one outcome. Reasons and evidence are in `design.md`.
 | Tool | Outcome | Reason |
 |---|---|---|
 | `corvint.docs_locate` | stable for path lookup; the `query`, `kind` and `paths` inputs stay preview | Answers "where is this path documented" with line anchors on a plain corpus; the CLI verb has no text lookup to compare with |
-| `corvint.docs_claims` | stable; the `state`, `qualifier`, `run` and `paths` inputs stay preview | Claim text can be compared with the pinned lines; the first three need supplied records, and `paths` has no CLI twin |
+| `corvint.docs_claims` | stable; the `kind`, `exclude_kind`, `state`, `qualifier`, `run` and `paths` inputs stay preview | Claim text can be compared with the pinned lines; the first five need supplied records, and `paths` has no CLI twin |
 | `corvint.docs_find_related` | stable | Relations carry anchors on a plain corpus |
 | `corvint.docs_validate` | still experimental | Returns the same payload as `docs_info` with no passage; its description promises a list of failed checks it does not return |
 | `corvint.docs_inventory` | still experimental | Pages through mixed record types with no closed record shape |
@@ -133,9 +133,9 @@ tool's answer is a strict subset of another tool's answer. No such test exists f
   in `design.md`.
 - The three tools have not been run on Beamfall, on the pinned public repository or on the whole of
   Corvint.
-- The preview inputs get no qualification evidence from this change. The `repository` input of
-  `docs_locate` and the `kind` and `exclude_kind` filters of `docs_claims` are held by the schema
-  fixtures, but the query set does not require a query that uses them.
+- The preview inputs get no qualification evidence from this change. The stable `repository`
+  input of `docs_locate` is held by the schema fixtures and an existing CLI and MCP parity test, but
+  the query set does not require a query that uses it.
 - Tools that need supplied records were not run on a corpus that has them.
 - Whether anyone uses the tools that stay experimental is unknown.
 
