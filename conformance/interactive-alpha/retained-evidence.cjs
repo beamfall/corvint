@@ -41,7 +41,7 @@ const duration = value => Number.isFinite(value) && value >= 0;
 
 function validateBuild(build) {
   closed(build, ['digest', 'unknown', 'reason']);
-  assert.ok(typeof build.unknown === 'boolean' && (build.digest === '' || digest(build.digest)), 'invalid app build');
+  assert.ok(typeof build.unknown === 'boolean' && (digest(build.digest) || (build.unknown && build.digest === '')), 'invalid app build');
   if (Object.hasOwn(build, 'reason')) assert.equal(typeof build.reason, 'string');
 }
 
@@ -70,7 +70,7 @@ function validateObservation(row, kind) {
     assert.ok(row.durationMissing === true && row.durationMs === 0, 'invalid missing duration');
   }
   validateFailure(row);
-  if (Object.hasOwn(row, 'attemptDetails')) {
+  if (kind === 'e2e' && row.state === 'passed' || Object.hasOwn(row, 'attemptDetails')) {
     assert.ok(Array.isArray(row.attemptDetails) && row.attemptDetails.length > 0, 'invalid JS attempts');
     for (const [index, attempt] of row.attemptDetails.entries()) {
       closed(attempt, ['state', 'retry', 'durationMs', 'failureMessage', 'anchor', 'artifacts']);

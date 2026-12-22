@@ -261,3 +261,16 @@ require('node:module').syncBuiltinESMExports();
   // The VSIX confinement check follows successful provider validation and precedes launching Code.
   assert.match(result.stderr, /Error: CORVINT_VSIX is not a file inside CORVINT_RELEASE_EXTRACTED_ROOT/);
 });
+
+test('a retained Playwright pass needs its attempts', () => {
+  const value = fixture('e2e', 'passed');
+  delete value.receipt.tests[0].attemptDetails;
+  assert.throws(() => decode(JSON.stringify(value)), /attempts/);
+});
+
+test('a known retained build needs its digest', () => {
+  const value = fixture('e2e', 'passed');
+  value.receipt.appBuildAtStart.digest = '';
+  value.receipt.appBuildAtPublish.digest = '';
+  assert.throws(() => decode(JSON.stringify(value)), /app build/);
+});
