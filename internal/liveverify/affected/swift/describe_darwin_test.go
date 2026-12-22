@@ -39,7 +39,7 @@ func spawn(_ script: String, session: Bool) -> pid_t {
     posix_spawn_file_actions_init(&actions)
     posix_spawn_file_actions_addopen(&actions, 1, "/dev/null", O_WRONLY, 0)
     posix_spawn_file_actions_addopen(&actions, 2, "/dev/null", O_WRONLY, 0)
-    let arguments = ["/bin/sh", "-c", script].map { strdup($0) } + [nil]
+    let arguments: [UnsafeMutablePointer<CChar>?] = [strdup("/bin/sh"), strdup("-c"), strdup(script), nil]
     posix_spawn(&pid, "/bin/sh", &actions, &attributes, arguments, nil)
     return pid
 }
