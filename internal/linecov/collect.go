@@ -327,7 +327,13 @@ func runOne(ctx context.Context, o CollectOptions, env []string, pkg, name, bin,
 		out.Divergent = "incomplete-process-tree"
 		return out
 	}
-	auditData, _ := os.ReadFile(audit)
+	// A test that started no child leaves no audit; any other read failure
+	// could hide an uninstrumented child, so it yields no record.
+	auditData, err := os.ReadFile(audit)
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		out.Divergent = "exec-audit: " + err.Error()
+		return out
+	}
 	if bytes.Contains(auditData, []byte("uninstrumented-child\t")) {
 		// A child without coverage metadata (git, a shell, node, a Go binary
 		// built without -cover) executed code this record cannot show, so no
@@ -342,7 +348,7 @@ func runOne(ctx context.Context, o CollectOptions, env []string, pkg, name, bin,
 		return out
 	}
 	var counterDirs []string
-	_ = filepath.WalkDir(children, func(p string, d os.DirEntry, err error) error {
+	if err := filepath.WalkDir(children, func(p string, d os.DirEntry, err error) error {
 		if err != nil {
 			return err
 		}
@@ -350,7 +356,10 @@ func runOne(ctx context.Context, o CollectOptions, env []string, pkg, name, bin,
 			counterDirs = append(counterDirs, filepath.Dir(p))
 		}
 		return nil
-	})
+	}); err != nil {
+		out.Divergent = "child-counters: " + err.Error()
+		return out
+	}
 	for _, line := range strings.Split(string(auditData), "\n") {
 		if p, ok := strings.CutPrefix(line, "covered-child\t"); ok {
 			out.child = true
