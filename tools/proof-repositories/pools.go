@@ -185,46 +185,134 @@ type sealRef struct {
 // refs are drafts. Outside a repository there is none; a repository in which
 // the ref cannot be read is refused.
 func findSealRef(ctx context.Context, dir string) (*sealRef, error) {
-	if _, err := os.Stat(dir); err != nil {
+	tag, main, err := sealRefs(ctx, dir)
+	if err != nil {
 		return nil, err
 	}
-	unreadable := func(format string, a ...any) error { return refuse("seal-ref-unreadable", format, a...) }
+	ref := tag
+	if ref == nil {
+		ref = main
+	}
+	if ref == nil {
+		return nil, nil
+	}
+	return ref, ref.resolve(ctx)
+}
+
+// sealRefs finds the first candidate tag and the main branch, unresolved. The
+// tag is nil before the first candidate; both are nil outside a repository. A
+// repository with neither is refused.
+func sealRefs(ctx context.Context, dir string) (tag, main *sealRef, err error) {
+	if _, err := os.Stat(dir); err != nil {
+		return nil, nil, err
+	}
 	if _, err := git(ctx, dir, "rev-parse", "--show-toplevel"); err != nil {
 		if strings.Contains(err.Error(), "not a git repository") {
-			return nil, nil
+			return nil, nil, nil
 		}
-		return nil, unreadable("%v", err)
+		return nil, nil, refRefusal("%v", err)
 	}
 	const published, local = "refs/remotes/origin/main", "refs/heads/main"
 	out, err := git(ctx, dir, "for-each-ref", "--format=%(refname)", "refs/tags", published, local)
 	if err != nil {
-		return nil, unreadable("%v", err)
+		return nil, nil, refRefusal("%v", err)
 	}
-	ref := sealRef{repo: dir}
 	first := 0
 	for line := range strings.Lines(out) {
 		name := strings.TrimSpace(line)
 		// Git only warns about a broken ref and leaves it out.
 		if !strings.HasPrefix(name, "refs/") {
-			return nil, unreadable("%s", name)
+			return nil, nil, refRefusal("%s", name)
 		}
-		tag, isTag := strings.CutPrefix(name, "refs/tags/")
+		candidate, isTag := strings.CutPrefix(name, "refs/tags/")
 		switch {
 		case isTag:
-			if n := candidateNumber(tag); n > 0 && (first == 0 || n < first) {
-				first, ref.name, ref.tagged = n, name, true
+			if n := candidateNumber(candidate); n > 0 && (first == 0 || n < first) {
+				first, tag = n, &sealRef{name: name, tagged: true, repo: dir}
 			}
-		case !ref.tagged && (ref.name == "" || name == published):
-			ref.name = name
+		case main == nil || name == published:
+			main = &sealRef{name: name, repo: dir}
 		}
 	}
-	if ref.name == "" {
-		return nil, unreadable("there is no candidate tag from %s on and no main branch to compare with", firstCandidateTag)
+	if tag == nil && main == nil {
+		return nil, nil, refRefusal("there is no candidate tag from %s on and no main branch to compare with", firstCandidateTag)
 	}
-	if ref.commit, err = git(ctx, dir, "rev-parse", "--verify", ref.name+"^{commit}"); err != nil {
-		return nil, unreadable("%s: %v", ref.name, err)
+	return tag, main, nil
+}
+
+func refRefusal(format string, a ...any) error { return refuse("seal-ref-unreadable", format, a...) }
+
+func (s *sealRef) resolve(ctx context.Context) (err error) {
+	if s.commit, err = git(ctx, s.repo, "rev-parse", "--verify", s.name+"^{commit}"); err != nil {
+		return refRefusal("%s: %v", s.name, err)
 	}
-	return &ref, nil
+	return nil
+}
+
+// checkCommittedHashes refuses to hash a file again once a different hash of
+// it was committed to main or tagged with the first candidate, even if that
+// hash file has been deleted since. The history is read, so a shallow clone or
+// a repository without a main branch is refused; a hash that only an unmerged
+// branch holds is a draft and is not seen.
+func checkCommittedHashes(ctx context.Context, path string) error {
+	body, err := boundedRead(path)
+	if err != nil {
+		return err
+	}
+	dir := filepath.Dir(path)
+	tag, main, err := sealRefs(ctx, dir)
+	if err != nil || tag == nil && main == nil {
+		return err
+	}
+	if main == nil {
+		return refRefusal("there is no main branch to compare %s with", path)
+	}
+	if out, err := git(ctx, dir, "rev-parse", "--is-shallow-repository"); err != nil || out != "false" {
+		return refRefusal("a shallow clone does not show whether %s was hashed before", path)
+	}
+	rel, err := repoPath(ctx, dir, hashPath(path))
+	if err != nil {
+		return err
+	}
+	sum := sha(body)
+	for _, ref := range []*sealRef{tag, main} {
+		if ref == nil {
+			continue
+		}
+		if err := ref.resolve(ctx); err != nil {
+			return err
+		}
+		if err := ref.neverHashedOtherwise(ctx, path, rel, sum); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// neverHashedOtherwise reads every version of the hash file rel in the ref's
+// history.
+func (s *sealRef) neverHashedOtherwise(ctx context.Context, path, rel, sum string) error {
+	commits, err := git(ctx, s.repo, "log", "--full-history", "--format=%H", s.commit, "--", ":(top,literal)"+rel)
+	if err != nil {
+		return refRefusal("%s: %v", s.name, err)
+	}
+	for _, commit := range strings.Fields(commits) {
+		held, err := git(ctx, s.repo, "ls-tree", "--full-tree", "--name-only", commit, "--", rel)
+		if err != nil {
+			return refRefusal("%s: %v", s.name, err)
+		}
+		if held == "" {
+			continue // the commit that deleted it
+		}
+		hashed, err := readHashFile(atCommit(ctx, s.repo, commit), hashPath(path))
+		if err != nil {
+			return refRefusal("%s: %v", s.name, err)
+		}
+		if hashed != sum {
+			return refuse("rule-hash-mismatch", "%s is %s, but %s hashed it as %s in %s", path, sum, s.name, hashed, commit)
+		}
+	}
+	return nil
 }
 
 // binds refuses a pool that differs from the one sealed at the ref. A main

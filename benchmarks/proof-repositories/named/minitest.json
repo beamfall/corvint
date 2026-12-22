@@ -3,43 +3,47 @@
   "role": "named",
   "runner": "minitest",
   "repository": {
-    "slug": "rails/rails",
-    "url": "https://github.com/rails/rails",
-    "sha": "091ae141107f294dd7dcf6d4816681beac69c038",
-    "commitDate": "2026-12-22",
-    "subdirectory": "activesupport"
+    "slug": "shopify/ruby-lsp",
+    "url": "https://github.com/shopify/ruby-lsp",
+    "sha": "0caadc14962232ac1d1440f8a296fc8d8c29feeb",
+    "commitDate": "2026-12-21"
   },
   "lockfiles": [
     {
+      "path": ".ruby-version",
+      "kind": "dependency-manifest",
+      "sha256": "2e9fe584010a41f374317eb891684ccaab818403e8fa8eb7b2053c1810a8c00a"
+    },
+    {
       "path": "Gemfile",
       "kind": "dependency-manifest",
-      "sha256": "fa04069536968b45fbda7aa83a0d2efd5ff6bf5c8f454fdbc62ea26cc65db07b"
+      "sha256": "37cdfdc7f2bfcd933868109386be8155176a2307a6bcaf05428e1a88f83b3f07"
     },
     {
       "path": "Gemfile.lock",
       "kind": "lockfile",
-      "sha256": "13a55d560877d320e59fa82ef9ab3907f74830e3cfb9d19ba2608a36397a9552"
+      "sha256": "391244dbb37403ea2bc0527c50bcdab08919e6264938bb3b3447fd3c28dc9549"
     },
     {
-      "path": "activesupport/activesupport.gemspec",
+      "path": "ruby-lsp.gemspec",
       "kind": "dependency-manifest",
-      "sha256": "7c32f48ffe1aa4877875e20de88bda6ac620ce18e7a00b66eff515c941b27cd1"
+      "sha256": "d73ba78a2316ed15f78cc63da437ec11dac9eb2b35293b5006c25db4a4f186a1"
     }
   ],
   "toolchains": [
     {
       "name": "ruby",
-      "version": ">= 3.3.5",
-      "source": "activesupport/activesupport.gemspec"
+      "version": "4.0.5",
+      "source": ".ruby-version"
     },
     {
       "name": "minitest",
-      "version": "6.0.6",
+      "version": "6.0.1",
       "source": "Gemfile.lock"
     },
     {
       "name": "bundler",
-      "version": "4.0.12",
+      "version": "4.0.3",
       "source": "Gemfile.lock"
     }
   ],
@@ -53,42 +57,100 @@
       "status": "OBSERVED",
       "text": "MIT",
       "method": "repository licence reported by the GitHub API",
-      "source": "https://api.github.com/repos/rails/rails",
-      "commit": "091ae141107f294dd7dcf6d4816681beac69c038",
+      "source": "https://api.github.com/repos/Shopify/ruby-lsp",
+      "commit": "0caadc14962232ac1d1440f8a296fc8d8c29feeb",
       "date": "2026-12-22"
     },
     "tests": {
       "status": "OBSERVED",
-      "value": 3652,
-      "method": "static count of test and def test_ declarations in 181 files under activesupport/; tests generated at run time are not counted",
-      "source": "https://api.github.com/repos/rails/rails/tarball/091ae141107f294dd7dcf6d4816681beac69c038",
-      "commit": "091ae141107f294dd7dcf6d4816681beac69c038",
+      "value": 1033,
+      "method": "static count of def test_ methods, found with a Ruby parser, in the 65 _test.rb files that the Rakefile selects; test source inside heredocs and tests generated at run time are not counted",
+      "source": "https://api.github.com/repos/Shopify/ruby-lsp/tarball/0caadc14962232ac1d1440f8a296fc8d8c29feeb",
+      "commit": "0caadc14962232ac1d1440f8a296fc8d8c29feeb",
       "date": "2026-12-22"
     },
     "suiteMinutes": {
-      "status": "NOT_OBSERVED",
-      "reason": "Rails runs its suite on Buildkite; no GitHub Actions job gives a duration, and the suite was not run for this record"
+      "status": "OBSERVED",
+      "value": 7.9,
+      "method": "ci-job-duration: the job Ruby 4.0 on ubuntu-latest, which runs the whole suite; job start to end, setup included. The run is on 4d57cae33733c6694c63a08de20704639584b4d2, whose tree is the pin's tree; the pin itself has no CI run",
+      "source": "https://api.github.com/repos/Shopify/ruby-lsp/actions/runs/50712853390/jobs",
+      "commit": "4d57cae33733c6694c63a08de20704639584b4d2",
+      "date": "2026-12-22"
     },
     "greenRate": {
-      "status": "NOT_OBSERVED",
-      "reason": "the repository has no GitHub Actions test workflow, which PRR-V1-001 reads; Rails tests on Buildkite"
+      "status": "OBSERVED",
+      "workflow": ".github/workflows/ci.yml",
+      "successful": 13,
+      "completed": 15,
+      "percent": 86.7,
+      "windowStart": "2026-09-23",
+      "windowEnd": "2026-12-21",
+      "source": "https://api.github.com/repos/Shopify/ruby-lsp/actions/workflows/22099747/runs?branch=main&event=push&created=2026-09-23T00:00:00Z..2026-12-21T23:59:59Z",
+      "date": "2026-12-22"
     },
     "mergedPullRequests": {
       "status": "OBSERVED",
-      "value": 2843,
+      "value": 289,
       "method": "GitHub search count of pull requests merged on or after 2025-12-22",
-      "source": "https://api.github.com/search/issues?q=repo:rails/rails+is:pr+is:merged+merged:>=2025-12-22",
+      "source": "https://api.github.com/search/issues?q=repo:Shopify/ruby-lsp+is:pr+is:merged+merged:>=2025-12-22",
       "date": "2026-12-22"
     }
   },
   "alternates": [
-    "shopify/ruby-lsp",
     "shopify/tapioca"
   ],
+  "swap": {
+    "replaces": "rails/rails",
+    "failedCriterion": "green-rate",
+    "evidence": {
+      "status": "NOT_OBSERVED",
+      "reason": "none of the repository's 15 GitHub Actions workflows runs the framework's test suite, and the rule reads the green rate from such a workflow; Rails tests on Buildkite",
+      "source": "https://api.github.com/repos/rails/rails/actions/workflows",
+      "date": "2026-12-22"
+    },
+    "untouched": {
+      "result": "untouched",
+      "searches": [
+        {
+          "scope": "tracked files at 585b5990b55a79747a41e43b8ffc0ffd6106310b",
+          "query": "git grep -ilF shopify/ruby-lsp",
+          "date": "2026-12-22",
+          "matches": [
+            {
+              "path": "benchmarks/proof-repositories/named/minitest.json",
+              "kind": "candidate-mention"
+            },
+            {
+              "path": "docs/build-log/2026-12-22-proof-repositories.md",
+              "kind": "candidate-mention"
+            }
+          ]
+        },
+        {
+          "scope": "every blob, commit message and tag in the Corvint object store, 131942 objects, reachable or not",
+          "query": "shopify/ruby-lsp with /, \\/, __, --, %2F, :, _, -, . or space between owner and name, any case",
+          "date": "2026-12-22",
+          "matches": [
+            {
+              "path": "benchmarks/proof-repositories/named/minitest.json",
+              "kind": "candidate-mention"
+            },
+            {
+              "path": "docs/build-log/2026-12-22-proof-repositories.md",
+              "kind": "candidate-mention"
+            }
+          ]
+        }
+      ]
+    }
+  },
   "notes": [
-    "The merged pull request count is for the whole repository.",
-    "The green rate cannot be measured by the rule as written, so this repository neither passes nor fails. The owner decides between changing the source and a swap.",
-    "Shopify/ruby-lsp at 0caadc14962232ac1d1440f8a296fc8d8c29feeb passes every criterion: MIT, 1095 declarations, 9.4 minutes on Ubuntu with Ruby 3.4, 13 of 15 runs green, 289 merged pull requests.",
-    "Shopify/tapioca at 82750c1991bd2dc58f1933fb8a1acee0cc01afa9: MIT, 23 of 23 runs green, 205 merged pull requests, 15.9 to 26.4 minutes; its tests were not counted."
+    "Replaces rails/rails, whose green rate and suite time cannot be measured by the rule: it has no GitHub Actions test workflow. That is neither a failure nor a pass. The orchestrator decided the swap under PRR-V1-010; this is not a second Rails component, so it is not one of the owner's cases.",
+    "The green rate rests on a sample of only 15 completed runs. One more failure, 13 of 16 or 81.3 percent, would fail the rule. Both failed runs, 49625539209 and 49654160871, failed only in build_node (macos-latest), the VS Code extension's tests; every Minitest job in them passed.",
+    "The suite needs the Git submodule test/fixtures/prism. The pinned tree fixes its commit, but fetching the pin does not fetch it.",
+    "The same CI run took 7.2 minutes on Ubuntu with Ruby 3.4, 9.7 with Ruby 3.3, and 25.0 in its slowest job, Windows with Ruby 4.0.",
+    "Both untouched searches match only this manifest and the build log, which named the repository as a candidate. Corvint's documents also name the ruby-lsp program as a language server that corvint-lsp can start; its tests use a fake server, and no Corvint run on this repository is recorded.",
+    "Shopify/tapioca at 82750c1991bd2dc58f1933fb8a1acee0cc01afa9: MIT, 23 of 23 runs green, 205 merged pull requests, 15.9 to 26.4 minutes; its tests were not counted.",
+    "The untouched search covers the local Corvint object store, which includes unpublished development history from 2026-09-18. History outside that store was not read (NOT_OBSERVED)."
   ]
 }

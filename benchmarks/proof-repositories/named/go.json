@@ -111,6 +111,6 @@
     "Replaces prometheus/prometheus, which measured 331 of 426 runs green.",
     "cli/cli passes every measured criterion, but Corvint ran on its 70 rows in the full ContextBench run of 2026-10-25 (benchmarks/results/v0415-contextbench-full-2026-10-25.json), so PRR-V1-010 does not allow it as a swap.",
     "Also measured: go-task/task had 67 of 85 runs green and gohugoio/hugo took 86.9 minutes on Ubuntu, so neither could be the swap. Both stay held-out candidates, whose rule covers licence and activity only.",
-    "The untouched search covers this repository only. Its history starts on 2026-10-29; the earlier private history was not readable with this login (NOT_OBSERVED)."
+    "The untouched search covers the local Corvint object store, which includes unpublished development history from 2026-09-18. History outside that store was not read (NOT_OBSERVED)."
   ]
 }

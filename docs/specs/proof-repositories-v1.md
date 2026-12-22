@@ -16,7 +16,7 @@ Authoritative inputs: change folder `docs/specs/openspec/changes/proof-repositor
 - Claim: One pinned public repository per blocking runner, and one held-out repository per family drawn once by seed from sealed pools, carry the 1.0 selection proof.
 - Status: proposed (2026-11-09; V1-5827; change `proof-repositories`) / partial
 - Exists: `tools/proof-repositories`, seven named manifests, an unhashed rule and four sealed pools under `benchmarks/proof-repositories/`.
-- Blocked on: the owner's Playwright and Minitest choices (task 4); the first qualification-candidate tag (tasks 6 and 7); the owner's mirrors and flow acceptances.
+- Blocked on: the owner's Playwright choice and whether suite time is elapsed or summed (task 4); the first qualification-candidate tag (tasks 6 and 7); the owner's mirrors and flow acceptances.
 - Read next: Requirements; Delivery and traceability; Rollback.
 
 ## User and boundary
@@ -228,7 +228,10 @@ uses for demotions before the freeze; the run on the RC tag confirms them. (G12,
 A named repository that fails the rule MUST be replaced only by a repository that passes the hashed
 rule, chosen before the rule is hashed and before any Corvint run on that repository. Each swap MUST
 be reported in the manifest with the failed criterion, its evidence and the replacement's measured
-values. Only two cases MUST go back to the owner: a Minitest alternate that is a second Rails
+values. A swap is also justified when the primary's green rate or suite time is NOT_OBSERVED because
+the rule's own source does not exist for that repository; the evidence MUST then give the reason, a
+source URL that shows it and the date. This is reported as "cannot be measured by the rule", never
+as a failure or a pass, and no other criterion may use it. Only two cases MUST go back to the owner: a Minitest alternate that is a second Rails
 component, and Playwright if freeCodeCamp fails with no passing candidate. (G12a, G10; R42 (panel
 pick) A13)
 
@@ -271,16 +274,16 @@ pool MUST NOT change; the draw (PRR-V1-004) reads it as sealed.
 
 | Requirement | Task | Implementation | Evidence |
 |---|---|---|---|
-| PRR-V1-001 | 4 | `rule.go`; values measured, rule not hashed | `TestGreenRate_PRR_V1_001`, `TestRuleHashMismatch_PRR_V1_001`, `TestRuleCriteria_PRR_V1_001`, `TestHashRule_PRR_V1_001_002`, `TestFreezeListNeedsHashedRule_PRR_V1_001_004`, `TestRuleStatesEveryField_PRR_V1_001` |
-| PRR-V1-002 | 4 | `manifest.go`, `rule.go`; seven manifests, five pass | `TestObservationStates_PRR_V1_002`, `TestSwap_PRR_V1_002_010`, `TestCommittedRecords_PRR_V1_002_PRR_V1_011`, `TestHashRuleChecksSwaps_PRR_V1_002_010` |
-| PRR-V1-003 | 3 | `manifest.go`, `fetch.go`; image digests, six toolchain versions, mirrors and flow file open | `TestPinMismatch_PRR_V1_003`, `TestPinUnavailable_PRR_V1_003`, `TestFlowFileFrozen_PRR_V1_003`, `TestMirrorNotAssumed_PRR_V1_003`, `TestFetchAtPin_PRR_V1_003`, `TestVersionRangeIsOpen_PRR_V1_003` |
+| PRR-V1-001 | 4 | `rule.go`; values measured, rule not hashed | `TestGreenRate_PRR_V1_001`, `TestRuleHashMismatch_PRR_V1_001`, `TestRuleCriteria_PRR_V1_001`, `TestHashRule_PRR_V1_001_002`, `TestFreezeListNeedsHashedRule_PRR_V1_001_004`, `TestRuleStatesEveryField_PRR_V1_001`, `TestHashedRuleBinds_PRR_V1_001` |
+| PRR-V1-002 | 4 | `manifest.go`, `rule.go`; seven manifests, six pass | `TestObservationStates_PRR_V1_002`, `TestSwap_PRR_V1_002_010`, `TestCommittedRecords_PRR_V1_002_PRR_V1_011`, `TestHashRuleChecksSwaps_PRR_V1_002_010` |
+| PRR-V1-003 | 3 | `manifest.go`, `fetch.go`; image digests, five toolchain versions, mirrors and flow file open | `TestPinMismatch_PRR_V1_003`, `TestPinUnavailable_PRR_V1_003`, `TestFlowFileFrozen_PRR_V1_003`, `TestMirrorNotAssumed_PRR_V1_003`, `TestFetchAtPin_PRR_V1_003`, `TestVersionRangeIsOpen_PRR_V1_003` |
 | PRR-V1-004 | 6 | `draw.go`; real draw NOT_RUN | `TestDeterministicDraw_PRR_V1_004`, `TestNoRedraw_PRR_V1_004`, `TestVerifyDraw_PRR_V1_004`, `TestDrawnList_PRR_V1_004_005`, `TestDrawIsProvedFromTag_PRR_V1_004`, `TestFreezeListNeedsHashedRule_PRR_V1_001_004`, `TestDrawEvidenceIsStated_PRR_V1_004_005`, `TestFixtureListIsMarked_PRR_V1_004`; no real seed yet |
 | PRR-V1-005 | 5 | `pools.go`, `draw.go`; searches recorded per entry | `TestSealPools_PRR_V1_005_011`, `TestDrawnList_PRR_V1_004_005`, `TestDrawEvidenceIsStated_PRR_V1_004_005` |
 | PRR-V1-006 | 7 | not yet built | NOT_RUN |
 | PRR-V1-007 | 8 | `heldout.go`; no held-out run yet | `TestE2EUnnarrowed_PRR_V1_007`, `TestHeldoutGate_PRR_V1_007_009`, `TestE2EInventoryIsCovered_PRR_V1_007_008` |
 | PRR-V1-008 | 8 | `heldout.go`; no verdict yet | `TestMissBound_PRR_V1_008`, `TestRefusalCeiling_PRR_V1_008`, `TestRerunComparison_PRR_V1_008`, `TestOtherBlocks_PRR_V1_007_008`, `TestRunEvidenceIsStated_PRR_V1_008`, `TestE2EInventoryIsCovered_PRR_V1_007_008`, `TestFixtureVerdictIsNoPass_PRR_V1_008`, `TestRealVerdictNeedsGate_PRR_V1_008_009` |
 | PRR-V1-009 | 8 | `heldout.go`; no held-out run yet | `TestHeldoutRunIsBound_PRR_V1_009`, `TestHeldoutGate_PRR_V1_007_009`, `TestGateRecordBindsRun_PRR_V1_009`, `TestRealVerdictNeedsGate_PRR_V1_008_009` |
-| PRR-V1-010 | 4 | `rule.go`; three swaps recorded, Playwright with the owner | `TestSwap_PRR_V1_002_010`, `TestSwapEvidenceFails_PRR_V1_010`, `TestHashRuleChecksSwaps_PRR_V1_002_010` |
+| PRR-V1-010 | 4 | `rule.go`; four swaps recorded, Playwright with the owner | `TestSwap_PRR_V1_002_010`, `TestSwapEvidenceFails_PRR_V1_010`, `TestSwapUnmeasurable_PRR_V1_010`, `TestHashRuleChecksSwaps_PRR_V1_002_010` |
 | PRR-V1-011 | 5 | `pools.go`; four pools sealed 2026-12-22 | `TestSealedPoolUnchanged_PRR_V1_011`, `TestSealCommand_PRR_V1_011`, `TestCommittedRecords_PRR_V1_002_PRR_V1_011`, `TestSupersededDraftIsNoSeal_PRR_V1_011`, `TestCommittedSealBinds_PRR_V1_011`, `TestUnreadableSealRefused_PRR_V1_011` |
 
 Implementation files are in `tools/proof-repositories/`. The delivery record is

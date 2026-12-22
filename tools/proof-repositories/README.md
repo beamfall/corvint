@@ -22,7 +22,7 @@ command's flags and an example. Exit 0 means the check passed, 1 a named refusal
 |---|---|---|
 | Pin | `check-manifest`, `fetch`, `verify-checkout` | a moved or unavailable pin, a changed lockfile |
 | Playwright flows | `check-flow-file` | a flow file that is not frozen, or changed since |
-| Rule | `check-rule`, `hash-rule`, `check-swap` | an unmeasured or failing value, an unjustified or held-out swap |
+| Rule | `check-rule`, `hash-rule`, `check-swap` | an unmeasured or failing value, an unjustified or held-out swap, a rule that main or the first candidate tag hashed differently |
 | Pools | `seal-pools` | under five entries, a touched candidate, a missing search, a pool that differs from the tagged one, or before a tag from the one on main |
 | Draw | `draw`, `verify-draw`, `freeze-list` | any other tag or seed, late pools, a second draw, a changed slug |
 | Held-out runs | `gate-heldout`, `plan-e2e`, `verdict` | early runs, an edited list, flows, narrowed E2E, one run, absent evidence |
@@ -33,6 +33,15 @@ date; a value nobody measured is `NOT_OBSERVED` or `NOT_RUN` with the reason, an
 check. A field that is absent or null is refused with `evidence-missing`, never read as zero; write
 an empty list as `[]`. `check-manifest` lists as `open` what is not pinned yet, version ranges
 included. An empty `mirror` means the owner has not created that mirror; no URL is assumed.
+
+A swap needs a measured value of the primary that fails. For the green rate and the suite time,
+`check-swap` also accepts proof that the rule's source does not exist for the primary: a
+`NOT_OBSERVED` value with a reason, an https URL in that repository and a date. It then prints
+`cannot be measured by the rule`.
+
+`hash-rule` reads every version of the rule's hash file in the history of `origin/main`, or `main`
+if the clone has no `origin/main`, and of the first candidate tag. A different hash there is refused
+with `rule-hash-mismatch`, also after the file is deleted. A shallow clone is refused.
 
 The seed of the real draw is the commit of `v1.0.0-rc.4`, once that tag is pushed. `verify-draw`,
 `freeze-list` and `gate-heldout` read that tag and the pools in its commit again (`--repo`,

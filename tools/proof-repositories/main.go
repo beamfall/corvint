@@ -44,7 +44,7 @@ func commands() []subcommand {
 			"[--rule FILE] --manifest FILE", "--manifest " + manifestsDir + "/rspec.json", setupCheckRule},
 		{"hash-rule", "hash the rule once all seven named repositories pass (PRR-V1-001, 002)",
 			"[--rule FILE] [--named DIR] [--pools DIR]", "--rule " + ruleFile, setupHashRule},
-		{"check-swap", "check a replacement for a failing primary (PRR-V1-010)",
+		{"check-swap", "check a replacement for a primary that fails or cannot be measured (PRR-V1-010)",
 			"[--rule FILE] [--pools DIR] --manifest FILE", "--manifest " + manifestsDir + "/playwright.json", setupCheckSwap},
 		{"check-flow-file", "refuse to seal the Playwright fault set before its flows are frozen (PRR-V1-003)",
 			"--manifest FILE --flow-file FILE", "--manifest " + manifestsDir + "/playwright.json --flow-file .corvint/flows.json", setupCheckFlowFile},
@@ -216,7 +216,7 @@ func setupCheckRule(fs *flag.FlagSet) ([]*string, func(context.Context, io.Write
 func setupHashRule(fs *flag.FlagSet) ([]*string, func(context.Context, io.Writer) error) {
 	rulePath, pools := ruleFlag(fs), poolsFlag(fs)
 	named := fs.String("named", manifestsDir, "directory of the seven named manifests")
-	return []*string{rulePath, pools, named}, func(_ context.Context, w io.Writer) error {
+	return []*string{rulePath, pools, named}, func(ctx context.Context, w io.Writer) error {
 		r, _, err := loadRule(*rulePath)
 		if err != nil {
 			return err
@@ -230,6 +230,9 @@ func setupHashRule(fs *flag.FlagSet) ([]*string, func(context.Context, io.Writer
 			return err
 		}
 		if err := checkRuleReady(r, ms, ps); err != nil {
+			return err
+		}
+		if err := checkCommittedHashes(ctx, *rulePath); err != nil {
 			return err
 		}
 		if err := writeHashFile(*rulePath); err != nil {
@@ -261,6 +264,10 @@ func setupCheckSwap(fs *flag.FlagSet) ([]*string, func(context.Context, io.Write
 		}
 		if err := checkSwap(r, m, ps); err != nil {
 			return err
+		}
+		if s := m.Swap; s.unmeasurable() {
+			fmt.Fprintf(w, "%s: %s cannot be measured by the rule: %s (%s, %s)\n",
+				s.Replaces, s.FailedCriterion, s.Evidence.Reason, s.Evidence.Source, s.Evidence.Date)
 		}
 		fmt.Fprintf(w, "%s replaces %s for %s\n", m.Repository.Slug, m.Swap.Replaces, m.Runner)
 		return nil

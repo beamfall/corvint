@@ -226,6 +226,63 @@ func TestSwapEvidenceFails_PRR_V1_010(t *testing.T) {
 	}
 }
 
+// A primary the rule cannot measure may be swapped too, but only when the
+// evidence proves that the rule's own source does not exist for it.
+func TestSwapUnmeasurable_PRR_V1_010(t *testing.T) {
+	const source = "https://api.github.com/repos/rails/rails/actions/workflows"
+	proof := observation{Status: notObserved, Reason: "no Actions workflow runs the suite", Source: source, Date: testDay}
+	swapped := func(criterion string, edit func(*observation)) manifest {
+		m := testManifest("minitest")
+		e := proof
+		if edit != nil {
+			edit(&e)
+		}
+		m.Swap = &swap{Replaces: "rails/rails", FailedCriterion: criterion, Evidence: e, Untouched: untouchedFixture()}
+		return m
+	}
+	for _, criterion := range []string{"green-rate", "suite-minutes"} {
+		if err := checkSwap(testRule(), swapped(criterion, nil), nil); err != nil {
+			t.Fatalf("%s: %v", criterion, err)
+		}
+		for name, edit := range map[string]func(*observation){
+			"no reason":                 func(o *observation) { o.Reason = "" },
+			"blank reason":              func(o *observation) { o.Reason = " " },
+			"no source":                 func(o *observation) { o.Source = "" },
+			"source is no URL":          func(o *observation) { o.Source = "the Actions tab of rails/rails" },
+			"source is not https":       func(o *observation) { o.Source = strings.Replace(source, "https", "http", 1) },
+			"another repository":        func(o *observation) { o.Source = "https://api.github.com/repos/rails/rails-html/actions/workflows" },
+			"no date":                   func(o *observation) { o.Date = "" },
+			"no calendar date":          func(o *observation) { o.Date = "2026-13-01" },
+			"not run":                   func(o *observation) { o.Status = notRun },
+			"observed without a value":  func(o *observation) { o.Status, o.Method = observed, "read" },
+			"unmeasured but with value": func(o *observation) { v := 80.0; o.Value = &v },
+		} {
+			t.Run(criterion+" "+name, func(t *testing.T) {
+				wantRefusal(t, checkSwap(testRule(), swapped(criterion, edit), nil), "swap-not-reported", "evidence")
+			})
+		}
+	}
+	for _, criterion := range []string{"tests", "licence", "merged-pull-requests", "running-app"} {
+		wantRefusal(t, checkSwap(testRule(), swapped(criterion, nil), nil), "swap-not-reported", "evidence")
+	}
+	// The replacement itself still has to be measured and pass.
+	m := swapped("green-rate", nil)
+	m.Measured.SuiteMinutes = unread(notObserved, "x")
+	wantRefusal(t, checkSwap(testRule(), m, nil), "rule-values-unmeasured", "suite-minutes")
+
+	dir := t.TempDir()
+	rulePath, path := filepath.Join(dir, "rule.json"), filepath.Join(dir, "minitest.json")
+	writeJSON(t, rulePath, testRule())
+	writeHashed(t, path, swapped("green-rate", nil))
+	code, out := cli("check-swap", "--rule", rulePath, "--manifest", path, "--pools", sealedPools(t))
+	if code != 0 || !strings.Contains(out, "rails/rails: green-rate cannot be measured by the rule: "+proof.Reason) || !strings.Contains(out, source) {
+		t.Fatalf("exit %d: %s", code, out)
+	}
+	if strings.Contains(out, pass) || strings.Contains(strings.ToLower(out), "fail") {
+		t.Fatalf("an unmeasurable value was judged: %s", out)
+	}
+}
+
 // hash-rule checks the swap itself; check-swap need not have been run.
 func TestHashRuleChecksSwaps_PRR_V1_002_010(t *testing.T) {
 	for name, tc := range map[string]struct {
@@ -318,4 +375,114 @@ func TestVersionRangeIsOpen_PRR_V1_003(t *testing.T) {
 	if code, out := cli("check-manifest", "--manifest", path, "--complete"); code != 1 || !strings.Contains(out, "refused: manifest-incomplete") {
 		t.Fatalf("exit %d: %s", code, out)
 	}
+}
+
+// hashedRuleRepo commits a hashed rule to main and returns a hash-rule call.
+func hashedRuleRepo(t *testing.T) (repo gitRepo, rulePath string, hashRule func() (int, string)) {
+	t.Helper()
+	repo = newGitRepo(t)
+	fixture, named := namedDir(t, nil)
+	body, err := os.ReadFile(fixture)
+	if err != nil {
+		t.Fatal(err)
+	}
+	repo.write("rule.json", string(body))
+	repo.commit("rule")
+	rulePath = filepath.Join(repo.root, "rule.json")
+	pools := sealedPools(t)
+	hashRule = func() (int, string) { return cli("hash-rule", "--rule", rulePath, "--named", named, "--pools", pools) }
+	if code, out := hashRule(); code != 0 {
+		t.Fatalf("exit %d: %s", code, out)
+	}
+	repo.commit("hash the rule")
+	return repo, rulePath, hashRule
+}
+
+// changeRule lowers a threshold and deletes the hash file.
+func changeRule(t *testing.T, path string) {
+	t.Helper()
+	var r rule
+	if err := readEvidence(path, &r); err != nil {
+		t.Fatal(err)
+	}
+	r.MinTests--
+	writeJSON(t, path, r)
+	if err := os.Remove(hashPath(path)); err != nil && !os.IsNotExist(err) {
+		t.Fatal(err)
+	}
+}
+
+// Deleting the hash file does not let a changed rule be hashed again.
+func TestHashedRuleBinds_PRR_V1_001(t *testing.T) {
+	refused := func(t *testing.T, hashRule func() (int, string), path, code string, parts ...string) {
+		t.Helper()
+		got, out := hashRule()
+		if got != 1 || !strings.Contains(out, "refused: "+code) {
+			t.Fatalf("exit %d: %s", got, out)
+		}
+		for _, p := range parts {
+			if !strings.Contains(out, p) {
+				t.Fatalf("%q is not in %s", p, out)
+			}
+		}
+		if _, err := os.Stat(hashPath(path)); !os.IsNotExist(err) {
+			t.Fatal("a refused rule was hashed")
+		}
+	}
+	t.Run("unchanged", func(t *testing.T) {
+		_, path, hashRule := hashedRuleRepo(t)
+		if err := os.Remove(hashPath(path)); err != nil {
+			t.Fatal(err)
+		}
+		if code, out := hashRule(); code != 0 {
+			t.Fatalf("exit %d: %s", code, out)
+		}
+	})
+	t.Run("hash file deleted", func(t *testing.T) {
+		_, path, hashRule := hashedRuleRepo(t)
+		changeRule(t, path)
+		refused(t, hashRule, path, "rule-hash-mismatch", "refs/heads/main")
+	})
+	t.Run("deletion committed", func(t *testing.T) {
+		repo, path, hashRule := hashedRuleRepo(t)
+		changeRule(t, path)
+		repo.commit("drop the hash")
+		refused(t, hashRule, path, "rule-hash-mismatch", "refs/heads/main")
+	})
+	t.Run("hashed after the candidate tag", func(t *testing.T) {
+		repo, path, hashRule := hashedRuleRepo(t)
+		repo.git("tag", firstCandidateTag, "HEAD~1")
+		changeRule(t, path)
+		refused(t, hashRule, path, "rule-hash-mismatch", "refs/heads/main")
+	})
+	t.Run("hashed at the candidate tag only", func(t *testing.T) {
+		repo, path, hashRule := hashedRuleRepo(t)
+		repo.git("tag", firstCandidateTag)
+		repo.git("update-ref", "refs/remotes/origin/main", "HEAD~1")
+		changeRule(t, path)
+		refused(t, hashRule, path, "rule-hash-mismatch", "refs/tags/"+firstCandidateTag)
+	})
+	t.Run("draft on another branch", func(t *testing.T) {
+		repo, path, hashRule := hashedRuleRepo(t)
+		repo.git("checkout", "--quiet", "-b", "draft")
+		repo.git("branch", "--force", "main", "HEAD~1")
+		changeRule(t, path)
+		if code, out := hashRule(); code != 0 {
+			t.Fatalf("a draft binds the rule: exit %d: %s", code, out)
+		}
+	})
+	t.Run("no main branch", func(t *testing.T) {
+		repo, path, hashRule := hashedRuleRepo(t)
+		repo.git("tag", firstCandidateTag, "HEAD~1")
+		repo.git("branch", "--move", "main", "trunk")
+		changeRule(t, path)
+		refused(t, hashRule, path, "seal-ref-unreadable", "main")
+	})
+	t.Run("shallow clone", func(t *testing.T) {
+		repo, path, hashRule := hashedRuleRepo(t)
+		changeRule(t, path)
+		repo.commit("drop the hash")
+		repo.write(".git/shallow", repo.git("rev-parse", "HEAD")+"\n")
+		refused(t, hashRule, path, "seal-ref-unreadable", "shallow")
+	})
 }

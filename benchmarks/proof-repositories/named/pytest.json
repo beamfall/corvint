@@ -119,6 +119,6 @@
     "Replaces pydantic/pydantic, which measured 233 of 283 runs green with 48 failures.",
     "The repository names no exact Python version; the runner image has to fix one.",
     "pallets/flask fails activity. fastapi/fastapi is held out by owner decision R21, but Corvint ran on it before; see the build log.",
-    "The untouched search covers this repository only. Its history starts on 2026-10-29; the earlier private history was not readable with this login (NOT_OBSERVED)."
+    "The untouched search covers the local Corvint object store, which includes unpublished development history from 2026-09-18. History outside that store was not read (NOT_OBSERVED)."
   ]
 }

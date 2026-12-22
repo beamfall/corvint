@@ -10,25 +10,34 @@ pool and no gate on held-out runs (PRR-V1-001 to PRR-V1-011).
 
 - `tools/proof-repositories` checks manifests, fetches at a pin, seals pools, draws by seed and
   gates held-out runs. It executes no fetched content and writes to no remote.
-- Three named repositories were swapped under PRR-V1-010 because the primary failed the green rate:
+- Four named repositories were swapped under PRR-V1-010, three because the primary failed the green
+  rate and one because the rule cannot measure it:
 
 | Runner | Primary, successful of completed runs | Replacement |
 |---|---|---|
 | Go | prometheus/prometheus, 331 of 426 (77.7 percent) | jesseduffield/lazygit |
 | Jest | prettier/prettier, 203 of 344 (59.0 percent) | react/react |
 | pytest | pydantic/pydantic, 233 of 283 (82.3 percent) | python-poetry/poetry |
+| Minitest | rails/rails, cannot be measured by the rule | Shopify/ruby-lsp |
 
+- Shopify/ruby-lsp for Rails is an orchestrator decision under PRR-V1-010. Only a second Rails
+  component would go to the owner, and this is not one. No Rails workflow on GitHub Actions runs the
+  framework's tests, so neither its green rate nor its suite time has the source the rule reads.
+- PRR-V1-010 gained that case, for these two criteria only. The evidence is NOT_OBSERVED with a
+  reason, an https URL in the replaced repository and a date. `check-swap` prints "cannot be
+  measured by the rule". The tool cannot check that the URL shows what the reason says; a reviewer
+  has to. Counting the missing source as a failure was rejected, because nothing was measured.
 - cli/cli, the planned Go alternate, passes every value but is not untouched: the full ContextBench
   run of 2026-10-25 used 70 of its rows. PRR-V1-010 bars it as a swap.
 - fastapi/fastapi is in no pool. Committed retrieval benchmarks ran Corvint on it, which
   PRR-V1-005 forbids. Owner decision R21 had expected it to be a candidate.
 - The rule file is committed without a hash. PRR-V1-001 wants seven passing repositories first, and
-  two are open, so `hash-rule` refuses. Lowering a threshold to get a hash was rejected.
-- Cancelled runs count as completed, as PRR-V1-001 is written. That is the owner's decision and it
-  decides two results. Without cancelled runs the same recorded counts give prettier 98.5 percent
-  (203 of 206), prometheus 77.7 (331 of 426, none cancelled), pydantic 82.9 (233 of 281) and
-  freeCodeCamp 97.2 (352 of 362). prettier would then need no swap; prometheus and pydantic would
-  still fail, and freeCodeCamp would still fail on its test count.
+  Playwright is open, so `hash-rule` refuses. Lowering a threshold to get a hash was rejected.
+- Cancelled runs count as completed, as PRR-V1-001 is written. This is an orchestrator decision.
+  Without cancelled runs the same recorded counts give prettier 98.5 percent (203 of 206),
+  prometheus 77.7 (331 of 426, none cancelled), pydantic 82.9 (233 of 281) and freeCodeCamp 97.2
+  (352 of 362). prettier would then need no swap; prometheus and pydantic would still fail, and
+  freeCodeCamp would still fail on its test count.
 - Test counts are static declarations at the pin, except freeCodeCamp, whose CI log prints its
   count. Suite times are CI job durations with setup included. No suite was run for this record.
 - The pools were sealed now, although the rule has no hash, because the draw accepts only pools
@@ -57,8 +66,13 @@ A review of the first version led to these decisions:
   untouched search covers was corrected in every entry.
 - A toolchain version that is a range or a moving name is listed as open. Vitest 4.1.12, Jest 30.4.2
   and pytest 9.2.0 are now pinned from the lockfiles at the pins. Open are node for Vitest (`lts/*`)
-  and Playwright (`26`), python for pytest (`>=3.11`), ruby for RSpec (`>= 2.7.0`) and Minitest
-  (`>= 3.3.5`), and rspec (`~> 3.7`): the manifests record no exact version for them.
+  and Playwright (`26`), python for pytest (`>=3.11`), ruby for RSpec (`>= 2.7.0`), and rspec
+  (`~> 3.7`): the manifests record no exact version for them.
+- `hash-rule` refuses a rule that was hashed differently before, also after the hash file is
+  deleted. It reads every version of the hash file in the history of main (`origin/main` if the
+  clone has it) and of the first candidate tag. The tag alone is not enough, because the rule may be
+  hashed after it. A hash that only an unmerged branch holds is not seen, and neither is a rule file
+  under another path. A shallow clone and a repository without main are refused.
 
 ## Evidence
 
@@ -74,12 +88,22 @@ both days included: 90 days, the range the recorded queries ask for.
 | Playwright | freeCodeCamp/freeCodeCamp | 275 | 8.0 | 75.5 | 3356 | fails tests and green rate |
 | pytest | python-poetry/poetry | 1580 | 1.4 | 100.0 | 257 | passes |
 | RSpec | rubocop/rubocop | 22599 | 2.3 | 98.9 | 1416 | passes |
-| Minitest | rails/rails, `activesupport/` | 3652 | NOT_OBSERVED | NOT_OBSERVED | 2843 | unmeasured |
+| Minitest | Shopify/ruby-lsp | 1033 | 7.9 | 86.7 | 289 | passes |
 
 The react/react suite time covers one variant only: the five shards of the experimental development
 build, summed. Its workflow runs more variants, and their total was not measured.
 
-Rails tests on Buildkite, so the GitHub Actions formula has nothing to read.
+The Shopify/ruby-lsp green rate rests on a sample of only 15 completed runs, 13 of them green. One
+more failure, 13 of 16 or 81.3 percent, would fail the rule. Both failed runs failed only in the
+macOS job for the VS Code extension; every Minitest job passed. The suite time is the Ubuntu job
+with Ruby 4.0, the version the pin names. An earlier note gave 1095 tests and 9.4 minutes: the count
+came from a text search that also found test source inside heredocs, and the time was the Ruby 3.4
+job of another run. The current count uses a Ruby parser on the 65 files the Rakefile selects.
+
+Of the 15 workflows of rails/rails, two test release tools, none runs the framework's suite, and
+Rails tests on Buildkite. At the pin measured first, `activesupport/` had 3652 static test
+declarations and the repository 2843 merged pull requests; its green rate and suite time are
+NOT_OBSERVED.
 
 Sealed pools, SHA-256 of each file:
 
@@ -103,10 +127,9 @@ refuses it, and a verdict on fixture runs never exits 0.
 
 ## Consequence
 
-The owner decides three things before the rule can be hashed: the Playwright repository; whether
-Rails keeps its place with another green-rate source or gives way to Shopify/ruby-lsp, which passes
-every value; and whether cancelled runs should count. The owner also creates the seven mirrors and
-accepts the freeCodeCamp flows. The sealed pools must be in the commit tagged `v1.0.0-rc.4`;
+The owner decides two things before the rule can be hashed: the Playwright repository, and whether
+suite time means elapsed time or the sum of parallel jobs. The owner also creates the seven mirrors
+and accepts the freeCodeCamp flows. The sealed pools must be in the commit tagged `v1.0.0-rc.4`;
 otherwise the draw refuses with `pool-not-sealed-before-tag`.
 
 ## Rollback

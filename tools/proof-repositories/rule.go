@@ -4,9 +4,11 @@ package main
 import (
 	"errors"
 	"fmt"
+	"net/url"
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"time"
 )
 
@@ -215,7 +217,25 @@ func failsCriterion(r rule, name string, o observation) bool {
 	return false
 }
 
-// checkSwap checks a replacement for a failing primary (PRR-V1-010).
+// unmeasurable reports a swap whose primary cannot be measured by the rule
+// (PRR-V1-010): the source the rule reads does not exist for it. Only the green
+// rate and the suite time qualify, and the evidence must say why, when, and
+// where in the replaced repository that shows.
+func (s *swap) unmeasurable() bool {
+	e := s.Evidence
+	if s.FailedCriterion != "green-rate" && s.FailedCriterion != "suite-minutes" {
+		return false
+	}
+	if e.Status != notObserved || strings.TrimSpace(e.Reason) == "" || !validDate(e.Date) {
+		return false
+	}
+	u, err := url.Parse(e.Source)
+	return err == nil && u.Scheme == "https" && u.Host != "" &&
+		strings.Contains(strings.ToLower(u.Path)+"/", "/"+strings.ToLower(s.Replaces)+"/")
+}
+
+// checkSwap checks a replacement for a primary that fails the rule or cannot
+// be measured by it (PRR-V1-010).
 func checkSwap(r rule, m manifest, pools []pool) error {
 	if err := checkNotHeldOut(m, pools); err != nil {
 		return err
@@ -227,13 +247,14 @@ func checkSwap(r rule, m manifest, pools []pool) error {
 	if s == nil || !slugPattern.MatchString(s.Replaces) || s.Replaces == m.Repository.Slug || !slices.Contains(criterionNames, s.FailedCriterion) {
 		return refuse("swap-not-reported", "%s: the manifest names no replaced repository and failed criterion", m.Runner)
 	}
-	if p := s.Evidence.problem(); p != "" || s.Evidence.Status != observed {
-		return refuse("swap-not-reported", "%s: the failed criterion's evidence is not a measured value", m.Runner)
+	unmeasurable := s.unmeasurable()
+	if p := s.Evidence.problem(); p != "" || s.Evidence.Status != observed && !unmeasurable {
+		return refuse("swap-not-reported", "%s: the failed criterion's evidence is neither a measured value nor proof that the rule cannot measure it", m.Runner)
 	}
 	if want := primaries[m.Runner].Slug; s.Replaces != want {
 		return refuse("swap-not-justified", "%s: the swap replaces %s, but the primary is %s", m.Runner, s.Replaces, want)
 	}
-	if !failsCriterion(r, s.FailedCriterion, s.Evidence) {
+	if !unmeasurable && !failsCriterion(r, s.FailedCriterion, s.Evidence) {
 		return refuse("swap-not-justified", "%s: the evidence does not show that %s fails %s", m.Runner, s.Replaces, s.FailedCriterion)
 	}
 	if err := s.Untouched.check(m.Repository.Slug); err != nil {

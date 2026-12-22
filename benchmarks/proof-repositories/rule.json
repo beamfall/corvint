@@ -20,6 +20,6 @@
     "playwright": "freecodecamp/freecodecamp",
     "pytest": "python-poetry/poetry",
     "rspec": "rubocop/rubocop",
-    "minitest": "rails/rails"
+    "minitest": "shopify/ruby-lsp"
   }
 }
