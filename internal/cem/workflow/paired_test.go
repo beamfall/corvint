@@ -1,6 +1,8 @@
 package workflow
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"os"
 	"path/filepath"
 	"strings"
@@ -138,5 +140,46 @@ func TestCAXV0033PairedStatusReverifiesTheRange(t *testing.T) {
 	}
 	if _, err := status(); cemcode.CodeOf(err) != cemcode.InvalidField {
 		t.Fatalf("non-canonical document: %v", err)
+	}
+}
+
+// CAX-V0-033: a citation stays bound to a regular file. A path that is a
+// symbolic link at the head is drift even when its blob and span digest match,
+// as cite-paired would refuse to write it (CAX-V0-032).
+func TestCAXV0033PairedStatusRefusesALinkedCitation(t *testing.T) {
+	app, tests, testsBase, _, hunk := pairedFixture(t)
+	if err := os.Symlink("calc_test.go", filepath.Join(tests, "pkg", "calc", "linked_test.go")); err != nil {
+		t.Skip(err)
+	}
+	head := commitRange(t, tests, nil)
+	if _, err := citePaired(t, app, tests, "tests="+testsBase+".."+head, hunk); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(app, "corvint", "paired.json")
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	document, err := wire.ParsePairedEvidence(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	digest := sha256.Sum256([]byte("calc_test.go"))
+	citation := &document.Citations[0]
+	citation.Path = "pkg/calc/linked_test.go"
+	citation.BlobOid = gitCmd(t, tests, "rev-parse", head+":"+citation.Path)
+	citation.Span = wire.PairedSpan{Start: 0, End: int64(len("calc_test.go"))}
+	citation.SpanSha256 = hex.EncodeToString(digest[:])
+	linked, err := wire.EncodePairedEvidence(*document)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, linked, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := openSession(t, app).PairedStatus(ctx(), PairedStatusOptions{
+		MapPath: wire.ExcludedCEMPath, Paired: "corvint/paired.json", Root: tests,
+	}); cemcode.CodeOf(err) != cemcode.EvidenceDrift {
+		t.Fatalf("citation of a symbolic link: %v", err)
 	}
 }

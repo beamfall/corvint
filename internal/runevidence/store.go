@@ -417,7 +417,8 @@ func readDirBounded(dir string, limit int) ([]fs.DirEntry, error) {
 // retain applies RVD-V1-009 to entries in write order and returns those kept, in write order.
 // Walking newest first, an entry is kept while one of its tests has fewer than Keep newer kept
 // entries; the newest entry is always kept. Then the oldest kept entries go until the distinct
-// record bytes fit the cap, never the newest.
+// record bytes fit the cap and the entries number at most MaxReadRecords, never the newest: a
+// reader opens no more than that and would report the rest as corruption.
 func (s Store) retain(entries []Entry) []Entry {
 	keep := make([]bool, len(entries))
 	counts := map[string]int{}
@@ -455,7 +456,7 @@ func (s Store) retain(entries []Entry) []Entry {
 			kept = append(kept, entry)
 		}
 	}
-	return kept
+	return kept[max(0, len(kept)-MaxReadRecords):]
 }
 
 // removeUnreferenced deletes the record files no kept entry names, after the log naming only the
