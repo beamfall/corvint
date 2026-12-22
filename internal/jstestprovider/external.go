@@ -510,7 +510,7 @@ func externalReady(ctx context.Context, address string, limit time.Duration, loo
 }
 
 func readBoundedReport(path string, limit int) ([]byte, error) {
-	f, err := os.Open(path)
+	f, err := openRegular(path)
 	if err != nil {
 		return nil, err
 	}

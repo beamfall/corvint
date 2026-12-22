@@ -135,6 +135,18 @@ func TestBuildScriptReachesDependentModules_KATV0006(t *testing.T) {
 		{"sibling as a receiver", map[string]string{
 			"build.gradle.kts": "with(project(\":app\")) { dependencies { add(\"api\", project(\":core-api\")) } }\n",
 		}, "core-api", every},
+		{"sibling as a receiver after a space", map[string]string{
+			"build.gradle.kts": "with (project(\":app\")) { dependencies { add(\"api\", project(\":core-api\")) } }\n",
+		}, "core-api", every},
+		{"listed projects configured", map[string]string{
+			"build.gradle.kts": "configure(listOf(project(\":app\"))) { dependencies { add(\"api\", project(\":core-api\")) } }\n",
+		}, "core-api", every},
+		{"listed projects configured after a space", map[string]string{
+			"build.gradle.kts": "configure (listOf(project(\":app\"))) { dependencies { add(\"api\", project(\":core-api\")) } }\n",
+		}, "core-api", every},
+		{"project set configured after a space", map[string]string{
+			"build.gradle.kts": "configure (subprojects) { dependencies { add(\"api\", project(\":core-api\")) } }\n",
+		}, "core-api", every},
 		{"shared block on the next line", map[string]string{
 			"build.gradle.kts": "subprojects\n{ dependencies { add(\"api\", project(\":core-api\")) } }\n",
 		}, "core-api", every},

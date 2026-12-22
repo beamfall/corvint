@@ -9,7 +9,10 @@ import (
 	"reflect"
 	"runtime"
 	"slices"
+	"strings"
 	"testing"
+
+	"github.com/Beamfall/corvint/internal/testrunner"
 )
 
 type completenessVector struct {
@@ -220,4 +223,97 @@ func TestCCPV0005NativeReceiptMustNameTheCitedPlan(t *testing.T) {
 		b, _ := json.Marshal(r)
 		t.Fatalf("a receipt naming another plan was read against the cited one: %s", b)
 	}
+}
+
+// TestCCPV0005NativePlanIdentityIsTheRunners respells the cited plan. The runner
+// names a plan by its own serialization, so member order, spacing and escapes
+// change nothing, while a value, an unknown member or a second spelling of a
+// member does (CCP-V0-005).
+func TestCCPV0005NativePlanIdentityIsTheRunners(t *testing.T) {
+	dir := filepath.Join(repositoryRoot(t), "protocol/cem-completeness-1/artifacts")
+	read := func(name string) []byte {
+		data, err := os.ReadFile(filepath.Join(dir, name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return data
+	}
+	genuine, receipt := string(read("runner-plan-0.json")), read("runner-receipt-0.json")
+	var members map[string]any
+	if err := json.Unmarshal([]byte(genuine), &members); err != nil {
+		t.Fatal(err)
+	}
+	sorted, err := json.MarshalIndent(members, "", "  ")
+	if err != nil {
+		t.Fatal(err)
+	}
+	replaced := func(old, new string) string {
+		if !strings.Contains(genuine, old) {
+			t.Fatalf("the plan has no %q", old)
+		}
+		return strings.Replace(genuine, old, new, 1)
+	}
+	for name, test := range map[string]struct {
+		plan string
+		want bool
+	}{
+		"as written":        {genuine, true},
+		"members sorted":    {string(sorted), true},
+		"escaped":           {replaced("/fixture/repo", `\/fixture\u002frepo`), true},
+		"default left out":  {replaced(`"target":"",`, ""), true},
+		"default spelled":   {replaced(`"timeoutSeconds":120`, `"timeoutSeconds":120,"formatter":""`), true},
+		"other value":       {replaced(`"timeoutSeconds":120`, `"timeoutSeconds":121`), false},
+		"unknown member":    {replaced(`"target":"",`, `"target":"","extra":1,`), false},
+		"unknown tool name": {replaced(`"tools":null`, `"tools":{"x":{"path":""}}`), false},
+		"other case":        {replaced(`"target":"",`, `"Target":"",`), false},
+		"repeated member":   {replaced(`"target":"",`, `"target":"","target":"",`), false},
+		"trailing value":    {genuine + "{}", false},
+	} {
+		plan := test.plan
+		if got := adaptRunnerReceipt("r", "corvint-test-runner-receipt/0", receipt, []byte(plan)).Readable; got != test.want {
+			t.Errorf("%s: readable %t, want %t", name, got, test.want)
+		}
+	}
+}
+
+// TestCCPV0005NativePlanMembersMatchThePortableReader binds the plan type to
+// the fixture that TestCCPV0005PortablePlanHasEveryMember reads. The portable
+// reader declares the type again, so a member added here must be added to the
+// fixture and there (CCP-V0-005).
+func TestCCPV0005NativePlanMembersMatchThePortableReader(t *testing.T) {
+	raw, err := os.ReadFile(filepath.Join(repositoryRoot(t), "interop/cem01-go/testdata/runner-plan/every-member.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var plan testrunner.PlanDocument
+	if err := testrunner.DecodeDocument(raw, &plan); err != nil {
+		t.Fatal(err)
+	}
+	if got := testrunner.Identity(plan); got != stableDigest(raw) {
+		t.Errorf("identity %s, want the digest of the fixture", got)
+	}
+	var empty func(name string, v reflect.Value)
+	empty = func(name string, v reflect.Value) {
+		if v.IsZero() {
+			t.Errorf("the fixture leaves %s empty", name)
+			return
+		}
+		switch v.Kind() {
+		case reflect.Pointer:
+			empty(name, v.Elem())
+		case reflect.Struct:
+			for i := range v.NumField() {
+				empty(name+"."+v.Type().Field(i).Name, v.Field(i))
+			}
+		case reflect.Slice:
+			if v.Type().Elem().Kind() == reflect.Struct {
+				empty(name+"[0]", v.Index(0))
+			}
+		case reflect.Map:
+			for _, key := range v.MapKeys() {
+				empty(name+"["+key.String()+"]", v.MapIndex(key))
+			}
+		}
+	}
+	empty("plan", reflect.ValueOf(plan))
 }

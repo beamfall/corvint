@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -62,5 +63,37 @@ func TestIdentityCollectionIsBoundedByTheOperation(t *testing.T) {
 	whole, err := digestFileContext(context.Background(), config)
 	if want, _ := digestFile(config); err != nil || whole != want || whole == "" {
 		t.Fatalf("digest = %q %v, want %q", whole, err, want)
+	}
+}
+
+// V1-3020: a bound file that a run replaced with a FIFO is refused, not waited
+// on, by every reader of a named file.
+func TestBoundFileReadersRefuseAFIFO(t *testing.T) {
+	pipe := filepath.Join(t.TempDir(), "bun.lock")
+	if err := syscall.Mkfifo(pipe, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	drift := func() error {
+		if (Config{ConfigFile: pipe}).inputDrift(context.Background(), Identity{}) == nil {
+			return nil
+		}
+		return errors.New("input-identity-changed")
+	}
+	for name, read := range map[string]func() error{
+		"digest": func() error { _, err := digestFileContext(context.Background(), pipe); return err },
+		"drift":  drift,
+		"report": func() error { _, err := readBoundedReport(pipe, 1024); return err },
+		"lock":   func() error { _, err := bunLockfile(pipe); return err },
+	} {
+		done := make(chan error, 1)
+		go func() { done <- read() }()
+		select {
+		case err := <-done:
+			if err == nil {
+				t.Errorf("%s: a FIFO was read as a file", name)
+			}
+		case <-time.After(5 * time.Second):
+			t.Errorf("%s: blocked on a FIFO", name)
+		}
 	}
 }
