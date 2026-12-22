@@ -4,6 +4,7 @@ package groupreap
 
 import (
 	"os/exec"
+	"strconv"
 	"syscall"
 	"testing"
 	"time"
@@ -11,19 +12,31 @@ import (
 
 // WQO-V0-052: a group leader is found by an exact argument and its group is
 // stopped and killed under identity pinning; a marked non-leader is not found.
+// Each marked process is one shell that waits in its own `read` on a pipe this
+// test holds, so it has no child to outlive it and ends when the test does.
 func TestGroupLeadersWithArgumentAndStopKillGroup(t *testing.T) {
 	const marker = "corvint.groupreaptest=7f3a9c"
 	start := func(leader bool) (*exec.Cmd, chan error) {
-		command := exec.Command("/bin/sh", "-c", "sleep 600; :", marker)
+		command := exec.Command("/bin/sh", "-c", "read line; :", marker)
+		if _, err := command.StdinPipe(); err != nil {
+			t.Fatal(err)
+		}
 		if leader {
 			command.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 		}
 		if err := command.Start(); err != nil {
 			t.Fatal(err)
 		}
-		done := make(chan error, 1)
-		go func() { done <- command.Wait() }()
-		t.Cleanup(func() { _ = command.Process.Kill() })
+		done, reaped := make(chan error, 1), make(chan struct{})
+		go func() { done <- command.Wait(); close(reaped) }()
+		t.Cleanup(func() {
+			_ = command.Process.Kill()
+			select {
+			case <-reaped:
+			case <-time.After(time.Minute):
+				t.Errorf("process %d did not exit", command.Process.Pid)
+			}
+		})
 		return command, done
 	}
 	leader, leaderDone := start(true)
@@ -43,6 +56,13 @@ func TestGroupLeadersWithArgumentAndStopKillGroup(t *testing.T) {
 	}
 	if len(found) != 1 || found[0].PID != leader.Process.Pid {
 		t.Fatalf("leaders %v, want only %d (follower %d)", found, leader.Process.Pid, follower.Process.Pid)
+	}
+	for _, pid := range []int{leader.Process.Pid, follower.Process.Pid} {
+		// pgrep exits 1 when nothing matches.
+		out, err := exec.Command("pgrep", "-P", strconv.Itoa(pid)).Output()
+		if exit, ok := err.(*exec.ExitError); !ok || exit.ExitCode() != 1 {
+			t.Fatalf("process %d has children %q: %v", pid, out, err)
+		}
 	}
 	if err := StopKillGroup(found[0]); err != nil {
 		t.Fatal(err)
