@@ -57,7 +57,7 @@
         "type": "source",
         "path": "internal/jstestprovider/application_attestation.go"
       },
-      "reviewed_at": "b98c1845cffccad7b505abd305e45e0f5e429a52"
+      "reviewed_at": "c8deb5a9078bee21f61cef70bf651832af156feb"
     },
     {
       "from": "js-session",
