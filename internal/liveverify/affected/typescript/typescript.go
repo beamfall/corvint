@@ -16,10 +16,13 @@ import (
 	"errors"
 	"path"
 	"regexp"
+	"runtime"
 	"slices"
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"unicode/utf8"
 
 	"github.com/Beamfall/corvint/internal/liveverify/affected"
@@ -530,12 +533,13 @@ func (language Language) observe(root *affected.Source, resolveAliases bool) (af
 	sort.Slice(configs, func(left, right int) bool { return configs[left].path < configs[right].path })
 	sort.Slice(scopes, func(left, right int) bool { return scopes[left].directory < scopes[right].directory })
 	observations := make([]observation, 0, len(owned))
-	for _, relative := range owned {
+	scans := scanOwned(owned, bodies)
+	for offset, relative := range owned {
 		body, readable := bodies[relative]
 		if !readable {
 			continue
 		}
-		scan := scanImportSites(relative, body)
+		scan := scans[offset]
 		sites[relative] = &sourceIndex{
 			body: body, offsets: scan.offsets, specifiers: scan.specifiers,
 			literalRequires: scan.literalRequires,
@@ -1180,6 +1184,40 @@ type importScan struct {
 	err             error
 	globs           []loaderCall
 	mocks           []loaderCall
+}
+
+// scanWorkers bounds the modules scanned at once.
+const scanWorkers = 8
+
+// scanOwned is scanImportSites of every owned module with a body, each result
+// at its module's offset. A scan reads only its path and body, so a bounded
+// pool computes them and the caller consumes them in the serial order
+// (AFP-V0-9951).
+func scanOwned(owned []string, bodies map[string]string) []importScan {
+	scans := make([]importScan, len(owned))
+	scan := func(offset int) {
+		if body, readable := bodies[owned[offset]]; readable {
+			scans[offset] = scanImportSites(owned[offset], body)
+		}
+	}
+	workers := min(runtime.GOMAXPROCS(0), scanWorkers, len(owned))
+	if workers < 2 {
+		for offset := range owned {
+			scan(offset)
+		}
+		return scans
+	}
+	var next atomic.Int64
+	var pending sync.WaitGroup
+	for range workers {
+		pending.Go(func() {
+			for offset := int(next.Add(1)) - 1; offset < len(owned); offset = int(next.Add(1)) - 1 {
+				scan(offset)
+			}
+		})
+	}
+	pending.Wait()
+	return scans
 }
 
 func scanImportSites(relative, body string) importScan {

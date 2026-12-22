@@ -86,7 +86,9 @@ func TestAFUV1059BuildCancellation(t *testing.T) {
 	defer cancel()
 	injected := &walkCancelContext{Context: ctx, cancel: cancel}
 	graph, err := affected.Build(injected, root, languages.All()...)
-	if injected.visits.Load() != 10 || graph != nil || !errors.Is(err, context.Canceled) {
+	// AFP-V0-9954: each of the other three plugins under way may reach one
+	// more visit, where it sees the cancellation.
+	if visits := injected.visits.Load(); visits < 10 || visits > 13 || graph != nil || !errors.Is(err, context.Canceled) {
 		t.Fatalf("visits=%d graph=%v error=%v", injected.visits.Load(), graph, err)
 	}
 	if _, err := affected.Build(context.Background(), root, languages.All()...); err != nil {

@@ -4,11 +4,14 @@ package main
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"path/filepath"
+	"reflect"
 	"testing"
 
 	"github.com/Beamfall/corvint/internal/liveverify/affected"
+	"github.com/Beamfall/corvint/internal/sessiontest"
 )
 
 // AFP-V0-9451: count runner entries, not files, helpers, benchmarks or TestMain.
@@ -110,6 +113,64 @@ func TestAffectedByPathFunctionCounts_AFPV09451(t *testing.T) {
 			if added.TestCount != counts[added.UnitID] {
 				t.Fatal(added)
 			}
+		}
+	}
+}
+
+// AFP-V0-9953: counting units beside each other gives every unit the count it
+// has alone, an unreadable file included.
+func TestAffectedCountsBesideEachOther_AFPV09953(t *testing.T) {
+	root := t.TempDir()
+	var plan affected.Plan
+	want := map[string]int{}
+	for index := range 40 {
+		name := fmt.Sprintf("p%d/p_test.go", index)
+		id := fmt.Sprintf("go:example.test/p%d", index)
+		body := "package p\n\nimport \"testing\"\n"
+		for test := range index % 4 {
+			body += fmt.Sprintf("\nfunc TestN%d(t *testing.T) {}\n", test)
+		}
+		want[id] = index % 4
+		if index%7 == 6 {
+			want[id] = -1
+		} else {
+			if err := os.MkdirAll(filepath.Join(root, filepath.Dir(name)), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(filepath.Join(root, name), []byte(body), 0o644); err != nil {
+				t.Fatal(err)
+			}
+		}
+		plan.Selected = append(plan.Selected, affected.Selection{UnitID: id, Tests: []string{name}})
+	}
+	plan.Selected = append(plan.Selected, affected.Selection{UnitID: "ts:web", Tests: []string{"a.test.ts", "b.test.ts"}})
+	want["ts:web"] = 2
+	if got := affectedTestCounts(root, plan); !reflect.DeepEqual(got, want) {
+		t.Fatalf("counts %v, want %v", got, want)
+	}
+	if got := affectedTestCounts(root, affected.Plan{}); len(got) != 0 {
+		t.Fatalf("an empty plan counted %v", got)
+	}
+}
+
+// AFP-V0-9952: an uncached plan and the CI profile observe the Go sources for
+// their proof; only a cached local plan reuses its own observation.
+func TestOnlyCachedLocalPlansReuseTheirObservation_AFPV09952(t *testing.T) {
+	cached := affectedInvocation{Cache: "/cache"}
+	for _, c := range []struct {
+		name       string
+		invocation affectedInvocation
+		profile    string
+		want       bool
+	}{
+		{"affected with the cache", cached, "", true},
+		{"test with the cache", cached, sessiontest.ProfileLocal, true},
+		{"the CI profile", cached, sessiontest.ProfileCI, false},
+		{"no cache", affectedInvocation{}, "", false},
+		{"no cache in CI", affectedInvocation{}, sessiontest.ProfileCI, false},
+	} {
+		if got := reusesPlanObservation(c.invocation, c.profile); got != c.want {
+			t.Errorf("%s: %v, want %v", c.name, got, c.want)
 		}
 	}
 }

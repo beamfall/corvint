@@ -40,6 +40,7 @@ import (
 	"strings"
 	"unicode"
 
+	"github.com/Beamfall/corvint/internal/liveverify/affected"
 	"github.com/Beamfall/corvint/internal/noncodemap"
 	"github.com/Beamfall/corvint/internal/taskprojection"
 )
@@ -204,6 +205,21 @@ type Index struct {
 	done         chan struct{}
 	index        *repositoryIndex
 	err          error
+}
+
+// ReuseObservation lets a qualified selection through this index take its Go
+// observation from GRAPH, the plan graph the selection answers for, instead of
+// reading the Go sources a second time (AFP-V0-9952). Only a caller whose plan
+// already accepts the verified graph cache may call it, before it selects; a
+// frozen or CI selection observes for itself. A nil index is left alone.
+func (index *Index) ReuseObservation(graph *affected.Graph) {
+	if index == nil {
+		return
+	}
+	<-index.done
+	if index.index != nil {
+		index.index.partial.plan = graph
+	}
 }
 
 // StartIndex indexes ROOT for MODULE in the background, through memo when

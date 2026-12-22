@@ -701,6 +701,14 @@ func testWithin(path, directory string) bool {
 	return err == nil && relative != ".." && !strings.HasPrefix(relative, ".."+string(filepath.Separator)) && !filepath.IsAbs(relative)
 }
 
+// reusesPlanObservation reports whether a selection may take its Go observation
+// from the plan graph (AFP-V0-9952): only a plan that already accepts the
+// verified graph cache, never an uncached plan or the CI profile, whose proof
+// reads the sources itself.
+func reusesPlanObservation(invocation affectedInvocation, profile string) bool {
+	return invocation.Cache != "" && profile != sessiontest.ProfileCI
+}
+
 // testScanMemo is the gateselect scan memo kept beside the affected graph
 // entries in the resolved cache directory, or nil when there is none
 // (AFP-V0-822).
@@ -773,6 +781,9 @@ func testRunInput(ctx context.Context, root string, options testOptions, source 
 	if err == nil {
 		details.e2e = receipt.Plan.E2E
 		input.GraphDigest = graph.Digest()
+		if reusesPlanObservation(invocation, options.profile) {
+			index.ReuseObservation(graph)
+		}
 		err = testFillPlan(ctx, &input, receipt, graph, root, options.base, index)
 	}
 	if err == nil {

@@ -475,7 +475,8 @@ protocol, changing digest bytes, and broadening the session unknown allowlist.
   fallback. Every dirty path SHALL pass validation before a nested-module downgrade to NOTHING.
   Missing base evidence SHALL disable additive narrowing. The legacy selector APIs,
   receipt and manifest shapes, exit codes and stderr contracts stay unchanged. Re-observation
-  is bounded by the existing graph bounds and a two-minute context. The pinned CI executable
+  is bounded by the existing graph bounds and a two-minute context. AFP-V0-9952 lets a cached
+  local plan supply that observation from its own verified graph. The pinned CI executable
   and tested checkout remain the authority; a receipt is not an authentication mechanism.
 - `AFP-V0-9501`: (accepted under the owner's standing auto-accept (2026-10-11); V1-5094)
   `make selection-contract-check`, via `script/selection-contract-check.sh`, SHALL replay the
@@ -3833,10 +3834,52 @@ copy-on-write `With` methods.
   graph cache, this host (12 CPUs): `corvint test --dry-run` went from 38.1–42.3 s to
   32.6–33.3 s wall, and from 60.1–65.5 to 49.8–51.2 CPU-s, with byte-identical JSON and stderr.
   Six of the slowest selection-baseline changes replayed with identical results and summed step
-  seconds 405.5 to 386.0 (inside run-to-run noise). Non-goals: sharing the plan graph's
-  observation with the proof; any cross-process or persisted cache; a CI time budget. Failure mode:
+  seconds 405.5 to 386.0 (inside run-to-run noise). AFP-V0-9952 amends the last bound for a
+  cached local plan only: the shared observation may then come from that plan's own graph.
+  Non-goals: a cache of the partial graph itself; a CI time budget. Failure mode:
   a future caller that mutated the shared graph in place would leak one caller's selection inputs
   into the other's, so the graph's `With` methods stay copy-on-write.
+
+### Local plan latency (2026-12-22)
+
+Intent (owner, 2026-12-22): every everyday Corvint command must be fast enough never to slow the
+work down. On a Go server of 128 packages with a web application, a cache hit of
+`corvint affected --base` spent most of its time observing the Go tree again for the verdict,
+after the verified cache had already answered the plan. The requirements below change where and
+when work happens, never what is selected.
+
+- **AFP-V0-9951:** (experimental under the owner's standing lane auto-accept (2026-10-11))
+  The TypeScript plugin MAY scan the import sites of its owned modules beside each other on at
+  most 8 workers. Each scan SHALL depend only on its module's name and body, and the plugin SHALL
+  read the scans in module order, so the first refusal, every edge and the result are those of a
+  serial scan. Falsifier: a pooled scan that differs from the serial scan of the same module.
+- **AFP-V0-9952:** (experimental under the owner's standing lane auto-accept (2026-10-11))
+  Amending AFP-V0-9500 and AFP-V0-11134: when a local `corvint affected` or `corvint test` plan
+  accepts the verified graph cache, its qualifying proof MAY take the Go observation from that
+  plan's own graph instead of reading the Go sources a second time. The derived graph SHALL be
+  composed from the golang plugin's admitted result by the same builder as a fresh partial graph,
+  with the repository declarations read afresh, and SHALL equal it in canonical body, digest and
+  every unit. Another root, a graph without a disk root, a plugin the plan did not observe, or any
+  derivation error SHALL fall back to a fresh `affected.BuildPartial`. An uncached plan, the CI
+  profile, `tools/gate-affected-select` and every other caller SHALL keep the fresh observation.
+  The proof then rests on the cache validity rules (AFP-V0-391) the plan already rests on: it is
+  no longer an independent second read of the tree, which only the uncached and CI forms give.
+  Failure mode: a stale entry the stamps accept would mislead the proof as well as the plan.
+  Falsifier: a tree on which the derived and the fresh partial graphs differ. Non-goal: reuse
+  across roots or by a frozen selection.
+- **AFP-V0-9953:** (experimental under the owner's standing lane auto-accept (2026-10-11))
+  `corvint affected` MAY count the runner entries of its selected units beside each other on at
+  most 8 workers. Every count SHALL be the one AFP-V0-9451 gives the unit alone, an unreadable
+  file included. Falsifier: a count that depends on the number of workers.
+- **AFP-V0-9954:** (experimental under the owner's standing lane auto-accept (2026-10-11))
+  A disk build MAY observe its language plugins beside each other, at most 4 at a time. Results
+  SHALL be admitted in plugin order, the failure reported SHALL be the first in that order however
+  late it arrives, and no observation SHALL still run when the build returns, cancelled or not.
+  Failure mode: more file bodies are held in memory at once than one plugin after another holds,
+  still bounded by the source limits. Falsifier: a graph, digest or error that differs from the
+  serial build's, or a data race under `go test -race`.
+
+Measured evidence and its limits are in `docs/build-log/2026-12-22-local-plan-latency.md`.
 
 ## Non-goals
 
@@ -4465,8 +4508,15 @@ review before promotion. See `docs/build-log/2026-11-08-avdrv.md` for check resu
 | AFP-V0-3665 | `../build-log/2026-11-11-nomiss.md` (closed-world table) | review of the residual list; no test |
 | AFP-V0-2830 | `.github/shell-tests/run.sh` (the `pr-base.sh` proof before planning) | `test_AFPV02830_pull_request_plans_from_the_proven_first_parent`, `test_AFPV02830_unproven_first_parent_runs_every_step` in `.github/shell-tests/trusted_selection_test.py`; hosted run `NOT_OBSERVED` |
 | AFP-V0-2831 | the `Select web-flows consumer` step of `ci.yml` | `.github/web-flows/plan_base_test.py` (proven parent, refused proof requires the consumer, merge queue keeps its base, bindings); hosted run `NOT_OBSERVED` |
+| AFP-V0-9951 | `scanOwned` in `internal/liveverify/affected/typescript/typescript.go` | `TestAFPV09951PooledScansAreTheSerialScans` |
+| AFP-V0-9952 | `Graph.Partial`, `Graph.observed` and `ErrNotObserved` (`internal/liveverify/affected/graph.go`); `(*Index).ReuseObservation` (`internal/gateselect/select.go`); `derive` (`internal/gateselect/partialgraph.go`); `reusesPlanObservation` (`cmd/corvint/test.go`) | `TestAFPV09952PartialGraphFromAnObservationIsTheFreshOne` (fresh and restored graphs, read-scope trees), `TestAFPV09952PartialRefusesWhatItDidNotObserve`, `TestPartialGraphFromThePlanObservation_AFPV09952` (no build, another root and no offer build fresh), `TestOnlyCachedLocalPlansReuseTheirObservation_AFPV09952`, `TestAFPV09952AffectedCachedPlanMatchesUncached` |
+| AFP-V0-9953 | `affectedTestCounts` and `selectedTestCount` in `cmd/corvint/affected_test_counts.go` | `TestAffectedCountsBesideEachOther_AFPV09953` |
+| AFP-V0-9954 | `observeAhead`, `observedAhead` and `observeDisk` in `internal/liveverify/affected/graph.go` | `TestAFPV09954ObservationsBesideEachOtherBuildTheSameGraph`, `TestAFPV09954FirstFailureInPluginOrderAndNoObservationOutlivesTheBuild` |
 
 ## Rollback
+
+For AFP-V0-9951 to AFP-V0-9954, revert their commit: drop `ReuseObservation` with its two calls, `Graph.Partial` and `derive`, and
+restore the serial loops. No plan, cache entry or receipt changes.
 
 For AFP-V0-11134, delete `internal/gateselect/partialgraph.go`, the `partial` field of
 `repositoryIndex` and the build count in `TestAddedRecordEntryBothSelectors_AFPV3423`, and call

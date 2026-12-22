@@ -5,12 +5,16 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	json "encoding/json/v2"
+	"errors"
 	"fmt"
 	"io/fs"
+	"runtime"
 	"slices"
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
+	"sync/atomic"
 )
 
 // Graph is the composed dependency graph over every participating language.
@@ -148,6 +152,10 @@ type Graph struct {
 	// input, not part of the observed graph or its digest.
 	gatedLocatorChanges  []string
 	readScopeTreesDigest string
+	// observed is each plugin's own result as build admitted it, which a
+	// partial graph can be derived from (AFP-V0-9952). It is not part of the
+	// digest: every field of it that selects is already bound there.
+	observed map[string]Result
 	// goAdditive holds the golang plugin's additive-change records, sorted
 	// by unit (ADN-V0-002). Like priorReadScopes it is a selection input,
 	// not part of the observed graph or its digest.
@@ -355,6 +363,40 @@ func BuildPartial(ctx context.Context, root string, languages ...Language) (*Gra
 	return graph, err
 }
 
+// ErrNotObserved reports that a graph holds no observation a partial graph
+// could be derived from.
+var ErrNotObserved = errors.New("the graph holds no observation of the requested root and languages")
+
+// Partial is BuildPartial over the plugin results this graph was built from,
+// so a caller that already trusts the graph's observation does not read the
+// sources again (AFP-V0-9952). The repository declarations are read afresh.
+// Another root, a graph with no disk root, or a plugin this graph did not
+// observe is ErrNotObserved, and the caller builds its own.
+func (graph *Graph) Partial(ctx context.Context, root string, languages ...Language) (*Graph, error) {
+	if graph.root == "" || graph.root != root {
+		return nil, ErrNotObserved
+	}
+	for _, language := range languages {
+		if _, held := graph.observed[language.Name()]; !held {
+			return nil, ErrNotObserved
+		}
+	}
+	partial, err := build(ctx, languages, declarationsOf(DiskSourceContext(ctx, root), true), func(language Language) (Result, error) {
+		result := graph.observed[language.Name()]
+		// A restored result carries the read-scope trees its graph applied;
+		// build applies the declared ones again.
+		result.Units = slices.Clone(result.Units)
+		for index := range result.Units {
+			result.Units[index].ReadScopeTrees = nil
+		}
+		return result, nil
+	})
+	if partial != nil {
+		partial.root = root
+	}
+	return partial, err
+}
+
 // buildDisk is Build over an explicit disk reader, which may record what the
 // observation read (AFP-V0-391). It also returns each plugin's result in
 // language order, the input a cached graph is restored from.
@@ -370,19 +412,10 @@ func buildDisk(ctx context.Context, reader *Source, languages []Language, partia
 			return value, err
 		}
 	}
+	ahead := observeAhead(ctx, reader, languages)
+	defer ahead.stop()
 	graph, err := build(ctx, languages, declared, func(language Language) (Result, error) {
-		if err := ctx.Err(); err != nil {
-			return Result{}, err
-		}
-		var result Result
-		var err error
-		if explicit, ok := language.(SourceLanguage); ok {
-			result, err = explicit.UnitsSource(reader)
-		} else {
-			// Its reads bypass reader, so no stamp could pin them.
-			reader.record.refuse("language " + language.Name() + " reads outside the recorded source")
-			result, err = language.Units(ctx, root)
-		}
+		result, err := ahead.next()
 		if cancelled := ctx.Err(); cancelled != nil {
 			return Result{}, cancelled
 		}
@@ -395,6 +428,72 @@ func buildDisk(ctx context.Context, reader *Source, languages []Language, partia
 		graph.root = root
 	}
 	return graph, results, err
+}
+
+// observeWorkers bounds the plugins observed at once (AFP-V0-9954).
+const observeWorkers = 4
+
+// observedAhead holds plugin observations made beside each other and handed
+// out in plugin order, so admission, the first failure reported and the graph
+// are those of observing them one after another (AFP-V0-9954).
+type observedAhead struct {
+	slots   []observedSlot
+	taken   int
+	stopped atomic.Bool
+	workers sync.WaitGroup
+}
+
+type observedSlot struct {
+	result Result
+	err    error
+	done   chan struct{}
+}
+
+func observeAhead(ctx context.Context, reader *Source, languages []Language) *observedAhead {
+	ahead := &observedAhead{slots: make([]observedSlot, len(languages))}
+	for index := range ahead.slots {
+		ahead.slots[index].done = make(chan struct{})
+	}
+	var following atomic.Int64
+	for range min(observeWorkers, runtime.GOMAXPROCS(0), len(languages)) {
+		ahead.workers.Go(func() {
+			for index := int(following.Add(1)) - 1; index < len(languages); index = int(following.Add(1)) - 1 {
+				slot := &ahead.slots[index]
+				if !ahead.stopped.Load() {
+					slot.result, slot.err = observeDisk(ctx, reader, languages[index])
+				}
+				close(slot.done)
+			}
+		})
+	}
+	return ahead
+}
+
+// next waits for the following plugin's observation.
+func (ahead *observedAhead) next() (Result, error) {
+	slot := &ahead.slots[ahead.taken]
+	ahead.taken++
+	<-slot.done
+	return slot.result, slot.err
+}
+
+// stop starts no further observation and waits for those under way, so none
+// reads the tree after its build returned.
+func (ahead *observedAhead) stop() {
+	ahead.stopped.Store(true)
+	ahead.workers.Wait()
+}
+
+func observeDisk(ctx context.Context, reader *Source, language Language) (Result, error) {
+	if err := ctx.Err(); err != nil {
+		return Result{}, err
+	}
+	if explicit, ok := language.(SourceLanguage); ok {
+		return explicit.UnitsSource(reader)
+	}
+	// Its reads bypass reader, so no stamp could pin them.
+	reader.record.refuse("language " + language.Name() + " reads outside the recorded source")
+	return language.Units(ctx, reader.root)
 }
 
 // declarations is what the repository's own Corvint declarations add to the
@@ -460,6 +559,7 @@ func build(ctx context.Context, languages []Language, declared func() (declarati
 		execUsers:  make(map[string][]string),
 		claimants:  make(map[string]Language),
 		frontierBy: make(map[string][]string),
+		observed:   make(map[string]Result, len(languages)),
 	}
 	seenLanguage := make(map[string]bool, len(languages))
 	frontier := make(map[string]bool)
@@ -491,6 +591,7 @@ func build(ctx context.Context, languages []Language, declared func() (declarati
 		if err := graph.admit(ctx, name, result, own); err != nil {
 			return nil, err
 		}
+		graph.observed[name] = result
 		graph.frontierBy[name] = sortedKeys(own)
 		for reason := range own {
 			frontier[reason] = true

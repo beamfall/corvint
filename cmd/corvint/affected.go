@@ -1349,6 +1349,9 @@ func compileAffected(ctx context.Context, invocation affectedInvocation) (affect
 	if err == nil {
 		// SLF-V1-007: the verdict corvint test prints for this plan, which
 		// the affected-plan/1 projection prints; --full prints no verdict.
+		if reusesPlanObservation(invocation, "") {
+			index.ReuseObservation(graph)
+		}
 		err = affectedDecideVerdict(ctx, invocation.Root, &receipt, graph, index)
 	}
 	return receipt, err

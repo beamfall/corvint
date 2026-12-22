@@ -22,6 +22,9 @@ type partialGraph struct {
 	root  string
 	graph *affected.Graph
 	built int // successful builds, read by tests only
+	// plan is the caller's own plan graph, whose Go observation this one may
+	// reuse (AFP-V0-9952); nil reads the sources again.
+	plan *affected.Graph
 }
 
 // buildPartialGraph is affected.BuildPartial with the Go plugin; tests
@@ -44,13 +47,24 @@ func (memo *partialGraph) observe(ctx context.Context, root string) (*affected.G
 		}
 		return buildPartialGraph(ctx, root)
 	}
-	graph, err := buildPartialGraph(ctx, root)
+	graph, err := memo.derive(ctx, root)
 	if err != nil {
 		return nil, err
 	}
 	memo.root, memo.graph = root, graph
 	memo.built++
 	return graph, nil
+}
+
+// derive takes the Go observation from the plan graph when the caller offered
+// one of the same root, and builds a fresh graph otherwise or on any failure.
+func (memo *partialGraph) derive(ctx context.Context, root string) (*affected.Graph, error) {
+	if memo.plan != nil {
+		if graph, err := memo.plan.Partial(ctx, root, golang.New()); err == nil {
+			return graph, nil
+		}
+	}
+	return buildPartialGraph(ctx, root)
 }
 
 // partialGraphOf returns index's memo, nil for a nil index.
