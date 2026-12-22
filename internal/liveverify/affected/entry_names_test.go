@@ -47,7 +47,7 @@ func entryNamesAnyOracle(graph *Graph, name, entry string, dirty []string) bool 
 // site, and a graph with or without its prepared index.
 func TestEntryNamesAnyMatchesPerTokenSplit_AZUV1960(t *testing.T) {
 	random := rand.New(rand.NewPCG(5, 11))
-	words := []string{"docs", "a", "b", "guide.md", "x.json", "lib", "..", ".", ""}
+	words := []string{"docs", "a", "b", "guide.md", "x.json", "lib", parentDir, ".", ""}
 	name := func() string {
 		parts := make([]string, 1+random.IntN(4))
 		for i := range parts {
