@@ -41,12 +41,13 @@ with every passage verified, and the DCS-V1-404 ranking evaluation was identical
 - **Updater.** `corvint-update` reads private release assets through the GitHub API and explains
   inaccessible inventories.
 - **Speed.** `corvint impact` and other index reads take about half the time and well under half
-  the memory on a large repository. Affected-test planning does less matching work, and `affected`
-  refuses a stale `corvint` binary before it plans instead of after.
+  the memory on a large repository. Affected-test planning does less matching work, line-coverage
+  selection takes less than half the CPU time on a large index, and `affected` refuses a stale
+  `corvint` binary before it plans instead of after.
 - **Tests no longer left out of a selection.** Function tests are kept when new code lands outside
   every coverage block. A Gradle Kotlin build file or version catalog changed above Java tests
-  keeps the plan open instead of selecting nothing, and a changed module build script selects the
-  tests of dependent modules. Every Swift process launcher is found across an import cycle.
+  keeps the plan open instead of selecting nothing. A changed module selects the tests of modules
+  whose build scripts depend on it, or of every module when another script configures them. Every Swift process launcher is found across an import cycle.
 - **Runs no longer reported as passed.** A Playwright run that exited nonzero with no failed test,
   a Playwright report that holds no test, a run whose test, config or lockfile changed while it
   ran, and a mutant killed only because the sandbox failed to start are all refused. Playwright and
@@ -60,6 +61,9 @@ with every passage verified, and the DCS-V1-404 ranking evaluation was identical
   with the same name. A failing result is not hidden by a passing one in the same record.
 - **Run cleanup.** A timed-out JavaScript or Ruby coverage run ends together with its workers, and
   a suite run ends when its command exits.
+- **Dependencies.** The pinned OpenSpec toolchain and the VS Code extension's development packages
+  move past published advisories in `cross-spawn`, `minimatch` and `semver`. None of them ships in a
+  Corvint binary.
 - **Toolchain.** Built with go1.27.5 ([decision 0602](decisions/0602-go-1-27-5-revision-admitted-2026-12-20.md)).
 
 ### Removed since rc.3
