@@ -286,7 +286,7 @@ Each entry names the task in `tasks.md`, then the requirements, implementation a
   table with the catalog and the three published tables. Evidence:
   `TestDTPV1001EveryDocsToolHasAnOutcome` and `TestDTPV1007DocsToolStatusAgrees`, each with a changed
   label and a missing tool.
-- Task 3.1 (DTP-V1-006): one schema fixture for each of the three tools and seven output fixtures, with
+- Task 3.1 (DTP-V1-006): one schema fixture for each of the three tools and eight output fixtures, with
   records and without, under `internal/mcp/corpusbridge/testdata/dtp-contract/`. The preview inputs
   and the batch answer are in none of them. Evidence: `TestDTPV1006DocsToolSchemas` and
   `TestDTPV1006DocsToolOutputs`, which also inject a renamed, a removed and a retyped member and a
