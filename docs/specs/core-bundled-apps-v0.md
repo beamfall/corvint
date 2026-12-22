@@ -65,10 +65,11 @@ At base `1a401eb5ee68ff4a0541534b33a5d6538793e9ea`:
   cite its accepted decision. The release check MUST refuse an entry that cites none.
   `corvint-update` MUST install and roll back the whole set. Every executable MUST refuse to run
   beside a mismatched version, with a named error. `corvint` MUST check the `corvint-docs` it is
-  about to run, beside it or on `PATH`, by one bounded `--version --json`: it MUST refuse a known
-  mismatch of version, of stamped commit or of version profile, naming both sides, and run
-  nothing. When no version can be read it MUST print one warning line on stderr and then run the
-  app. A matched pair MUST keep its exact output and exit status (V1-5239). A test MUST interrupt
+  about to run, beside it or on `PATH`, by one `--version --json` bounded to 10 seconds and 4096
+  bytes, which leaves no process of its group running. It reads `profile` before the other members.
+  It MUST refuse a known mismatch of version, of stamped commit or of version profile, naming both
+  sides, and run nothing. When no version can be read it MUST print one warning line on stderr and
+  then run the app. A matched pair MUST keep its exact output and exit status (V1-5239). A test MUST interrupt
   an install and show that the set either refuses with that error or is restored.
 - `CMS-V0-003`: No Core verb in `core-compatibility-freeze-v1` may forward to a bundled app. A test
   MUST run every Core verb with no bundled-app binary on PATH. A non-Core `corvint <sub>` kept for
@@ -175,7 +176,7 @@ assumed to pass.
 | Requirement | Implementation | Evidence |
 | --- | --- | --- |
 | `CMS-V0-001` | import and write ratchet (V1-4800) | ratchet test with a seeded cross-unit edge and a seeded `.corvint/` write |
-| `CMS-V0-002` | release manifest and `corvint-update`; the version check in `internal/docsenvelope` (`CheckSibling`, `CheckBeside`), `cmd/corvint/docs_shim.go` and `cmd/corvint-docs/corpus_integration.go`, and the one-version install probe in `internal/releasecandidate` (`ARTIFACT-BIN-V0-510..512`, V1-5237) | manifest refusal test (`release-binary`, `ARTIFACT-BIN-V0-004`); `TestDocsShimRefusesSiblingAtAnotherVersion`, `TestCMSV0002CheckSiblingComparesVersionAndProfile`, `TestCMSV0002DocsShimRefusesKnownMismatch`, `TestCMSV0002DocsShimWarnsOnUnreadableVersion`, `TestCoreReadRefusesSiblingCoreAtAnotherVersion`, `TestARTIFACTBINV0511InstallPlacesAppsBesideCorvintAtOneVersion`; the `corvint-update` whole-set install, rollback and interrupted-install restore in `internal/update` (`UPD-V0-920` to `UPD-V0-922`, V1-5466): `TestUPDV0920ApplyInstallsTheWholeCoreSet`, `TestUPDV0921RollbackAndInterruptedSetRestore`, `TestUPDV0922MissingAppRefusesAndEqualBuildCompletesTheSet`; a published release carrying the app archives is NOT_RUN until the release workflow publishes them |
+| `CMS-V0-002` | release manifest and `corvint-update`; the version check in `internal/docsenvelope` (`CheckSibling`, `CheckBeside`), `cmd/corvint/docs_shim.go` and `cmd/corvint-docs/corpus_integration.go`, and the one-version install probe in `internal/releasecandidate` (`ARTIFACT-BIN-V0-510..512`, V1-5237) | manifest refusal test (`release-binary`, `ARTIFACT-BIN-V0-004`); `TestDocsShimRefusesSiblingAtAnotherVersion`, `TestCMSV0002CheckSiblingComparesVersionAndProfile`, `TestCMSV0002DocsShimRefusesKnownMismatch`, `TestCMSV0002DocsShimWarnsOnUnreadableVersion`, `TestCMSV0002ProbeBounds`, `TestCMSV0002ProbeLeavesNoProcess`, `TestCMSV0002VersionCheckWritesNoProfile`, `TestCoreReadRefusesSiblingCoreAtAnotherVersion`, `TestARTIFACTBINV0511InstallPlacesAppsBesideCorvintAtOneVersion`; the `corvint-update` whole-set install, rollback and interrupted-install restore in `internal/update` (`UPD-V0-920` to `UPD-V0-922`, V1-5466): `TestUPDV0920ApplyInstallsTheWholeCoreSet`, `TestUPDV0921RollbackAndInterruptedSetRestore`, `TestUPDV0922MissingAppRefusesAndEqualBuildCompletesTheSet`; a published release carrying the app archives is NOT_RUN until the release workflow publishes them |
 | `CMS-V0-003` | Core verb dispatcher | no-app PATH test over every Core verb |
 | `CMS-V0-004` | each extraction PR | CLI/wire golden diff; frozen eval parity; benchmarks |
 | `CMS-V0-005` | `affected` module mapping | replay before and after, recorded in the build log |

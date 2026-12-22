@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/Beamfall/corvint/internal/companioncli"
+	"github.com/Beamfall/corvint/internal/groupreap"
 	"github.com/Beamfall/corvint/internal/versionline"
 )
 
@@ -60,7 +61,9 @@ func ProbeVersion(ctx context.Context, executable string) (versionline.Line, err
 }
 
 // probe runs executable with arguments, no stdin and environ (nil inherits),
-// and returns at most versionProbeLimit bytes of its stdout.
+// and returns at most versionProbeLimit bytes of its stdout. It leaves no process
+// of executable's group running, and a descendant that outlives an answered
+// executable does not lose the answer.
 func probe(ctx context.Context, executable string, environ []string, arguments ...string) (string, error) {
 	ctx, cancel := context.WithTimeout(ctx, versionProbeTimeout)
 	defer cancel()
@@ -71,7 +74,13 @@ func probe(ctx context.Context, executable string, environ []string, arguments .
 	command.Stdout = &limitedWriter{w: &stdout, remaining: versionProbeLimit}
 	command.Stderr = io.Discard
 	command.WaitDelay = time.Second
-	if err := command.Run(); err != nil {
+	groupreap.Contain(command)
+	wait, err := groupreap.Drain(ctx, command, command.WaitDelay)
+	if err == nil {
+		err = wait()
+	}
+	// ErrWaitDelay: executable itself succeeded and a descendant held its stdout.
+	if err != nil && !errors.Is(err, exec.ErrWaitDelay) {
 		return "", fmt.Errorf("%s %s: %w", filepath.Base(executable), strings.Join(arguments, " "), err)
 	}
 	return stdout.String(), nil
@@ -178,8 +187,21 @@ func probeIdentity(ctx context.Context, executable string, environ []string) (ve
 	if err != nil {
 		return line, "", err
 	}
-	var document struct {
+	// The profile decides whether the other members mean what this build reads,
+	// so it is read before them.
+	var header struct {
 		Profile string `json:"profile"`
+	}
+	if json.Unmarshal([]byte(text), &header) == nil && header.Profile != "" && header.Profile != companioncli.VersionProfile {
+		var stated struct {
+			Version string `json:"version"`
+		}
+		if json.Unmarshal([]byte(text), &stated) == nil {
+			line.Version = stated.Version
+		}
+		return line, header.Profile, nil
+	}
+	var document struct {
 		Version string `json:"version"`
 		Commit  string `json:"commit"`
 		Release bool   `json:"release"`
@@ -195,9 +217,9 @@ func probeIdentity(ctx context.Context, executable string, environ []string) (ve
 		line.Commit = document.Commit
 	}
 	if line.Version == "" {
-		return line, document.Profile, errors.New("--version --json printed no version")
+		return line, header.Profile, errors.New("--version --json printed no version")
 	}
-	return line, document.Profile, nil
+	return line, header.Profile, nil
 }
 
 // limitedWriter discards bytes past its bound so a hostile --version cannot

@@ -8,6 +8,7 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/Beamfall/corvint/internal/companioncli"
 	"github.com/Beamfall/corvint/internal/execfile"
@@ -120,6 +121,7 @@ func TestCMSV0002CheckSiblingComparesVersionAndProfile(t *testing.T) {
 		{"other stamped commit", document(profile, "1.0.0", commitB, "true"), self, []string{commitA, commitB}, nil},
 		{"other profile", document("p/9", "1.0.0", commitA, "true"), self, []string{"p/9", profile, "corvint-docs is version 1.0.0", "Corvint is version 1.0.0"}, nil},
 		{"other profile without a version", document("p/9", "", "", "true"), self, []string{"p/9", profile, "corvint-docs is version unknown"}, nil},
+		{"other profile with another version type", `echo '{"profile":"p/9","version":{"major":2},"release":"yes"}'`, self, []string{"p/9", profile, "corvint-docs is version unknown"}, nil},
 		{"no version", document(profile, "", "", "true"), self, nil, []string{"corvint-docs", "Corvint 1.0.0"}},
 		{"failing", "exit 3", self, nil, []string{"exit status 3", "Corvint 1.0.0"}},
 		{"unbounded", "head -c 100000 /dev/zero | tr '\\0' x", self, nil, []string{"printed no version"}},
@@ -146,5 +148,30 @@ func TestCMSV0002CheckSiblingComparesVersionAndProfile(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// CMS-V0-002: the probe reads at most 4096 bytes of the answer and waits at most 10 seconds for it.
+func TestCMSV0002ProbeBounds(t *testing.T) {
+	if versionProbeTimeout != 10*time.Second {
+		t.Errorf("the probe waits %s, want 10s", versionProbeTimeout)
+	}
+	if runtime.GOOS == "windows" {
+		t.Skip("the stand-in is a shell script")
+	}
+	for _, test := range []struct {
+		bytes int
+		read  bool
+	}{{4096, true}, {4097, false}} {
+		open, end := `{"version":"1.0.0","pad":"`, `"}`
+		answer := open + strings.Repeat("x", test.bytes-len(open)-len(end)) + end
+		sibling := filepath.Join(t.TempDir(), "corvint-docs")
+		if err := execfile.WriteFile(sibling, []byte("#!/bin/sh\nprintf '%s' '"+answer+"'\n"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		line, _, err := probeIdentity(context.Background(), sibling, nil)
+		if (err == nil && line.Version == "1.0.0") != test.read {
+			t.Errorf("an answer of %d bytes: version %q, %v", test.bytes, line.Version, err)
+		}
 	}
 }

@@ -206,6 +206,26 @@ func TestPRBV0005ForwardedDocsChildKeepsOnlyPIDKnobs(t *testing.T) {
 	}
 }
 
+// CMS-V0-002, PRB-V0-005: the version check runs corvint-docs without any profile knob, so it writes
+// no profile file of its own; the forwarded run keeps a knob with {pid}.
+func TestCMSV0002VersionCheckWritesNoProfile(t *testing.T) {
+	capture := fakeDocsApp(t)
+	body := "#!/bin/sh\nprintf '%s|%s|%s\\n' \"$1\" \"${CORVINT_CPUPROFILE-unset}\" \"${CORVINT_MEMPROFILE-unset}\" >> \"$CORVINT_TEST_CAPTURE\"\nif [ \"$1\" = --version ]; then echo 'corvint-docs " + selfVersionLine().Version + "'; fi\n"
+	if err := execfile.WriteFile(filepath.Join(filepath.Dir(capture), "corvint-docs"), []byte(body), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("CORVINT_CPUPROFILE", "/profiles/cpu-{pid}.prof")
+	t.Setenv("CORVINT_MEMPROFILE", "/profiles/mem-{pid}.prof")
+	var stdout, stderr bytes.Buffer
+	if code := run([]string{"docs", "nav"}, strings.NewReader(""), &stdout, &stderr); code != 0 {
+		t.Fatalf("exit %d stderr %q", code, &stderr)
+	}
+	const want = "--version|unset|unset\ndocs|/profiles/cpu-{pid}.prof|/profiles/mem-{pid}.prof\n"
+	if recorded, err := os.ReadFile(capture); err != nil || string(recorded) != want {
+		t.Errorf("child environments %q (%v); want %q", recorded, err, want)
+	}
+}
+
 // besideDocsApp puts a corvint-docs stand-in beside the running test executable, where Locate
 // looks first, printing versionLine for --version and recording any other argument vector; PATH
 // holds nothing. It is removed when the test ends so the PATH-based tests see no sibling.
