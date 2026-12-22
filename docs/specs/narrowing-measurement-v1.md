@@ -165,7 +165,7 @@ harness. Missing, partial, stale or self-reported evidence is NOT_RUN and never 
 A runner is selective when its FIH-V1 verdict is zero-miss and it is not DEMOTED (settled
 release-tasks S5, review release-tasks 22). Verdicts MUST be judged on the milestone M5a
 qualification candidate SHA (owner decision R2 (2026-11-09), around 2026-12-08); verdicts taken
-after the freeze confirm them on the RC SHA. At the freeze (2026-12-15) every runner without PASS
+after the freeze confirm them on the RC SHA. At the freeze (REL-V1-003) every runner without PASS
 or PUBLISH-ONLY with a zero-miss verdict MUST be recorded as DEMOTED in the release decision file
 with an owner reason, and in 1.0 MUST run its full suite with a printed reason. Demotions MUST be
 recorded before the freeze. If fewer than four of the seven runners are selective, the report MUST

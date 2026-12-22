@@ -640,7 +640,7 @@ request is opened.
 Source: G18, G10a. If the criterion in GHA-V1-030 is not met by 2026-12-15, the bespoke scripts MUST
 stay for 1.0 and the cut-over MUST be the first 1.0.x change.
 
-**Scenario: Not matched by the freeze**
+**Scenario: Not matched by the deadline**
 - WHEN only 22 pull requests have matched on 2026-12-15
 - THEN 1.0 ships with the bespoke scripts and the shadow job continues
 
