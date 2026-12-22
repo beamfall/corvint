@@ -4,9 +4,11 @@
 
 Build tasks in order. Each names its requirement IDs and its proof.
 
-- [ ] 1 Owner accepts the superseding decision (AGT-V1-028); file the ticket in `.taskman/`; reserve
+- [x] 1 Owner accepts the superseding decision (AGT-V1-028); file the ticket in `.taskman/`; reserve
       AGT-V1-001 to 030. Proof: `corvint-tasks ticket show` lists the thirty IDs.
-- [ ] 2 First commit: create `docs/specs/agent-packages-v1.md`; annotate PRS-V1-006 citations;
+      Decision 0603 accepted 2026-12-22; V1-5830 filed. The reservation ledger refuses IDs already
+      in use, and this accepted change has used all thirty since 2026-11-09, so it holds them.
+- [x] 2 First commit: create `docs/specs/agent-packages-v1.md`; annotate PRS-V1-006 citations;
       regenerate the spec index. Proof: `make spec-requirements` lists AGT-V1-001 to 030.
 - [ ] 3 Check every NOT_VERIFIED upstream item, including the Codex `Stop` block reason and
       `SessionStart` source `compact`, and record the result with URL and date (AGT-V1-013, 018).

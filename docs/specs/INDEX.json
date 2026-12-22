@@ -5072,5 +5072,18 @@
     "closableToday": false,
     "implementation": [],
     "health": "KEEP"
+  },
+  {
+    "path": "docs/specs/agent-packages-v1.md",
+    "title": "Agent Packages V1",
+    "reqPrefix": "AGT-V1",
+    "intent": "accepted (owner, 2026-12-22, decision 0603; V1-5830)",
+    "delivery": "experimental; not-started",
+    "claim": "One generated package per agent host calls the binary, which reports the affected tests at the end of a turn and never blocks an edit.",
+    "dependsOn": [],
+    "supersededBy": null,
+    "closableToday": false,
+    "implementation": [],
+    "health": "KEEP"
   }
 ]

@@ -30,8 +30,8 @@ two skill-only packages, with no hooks and no MCP registration, and no package i
 2. **What stays cut.** Context injection, MCP tools that return retrieved context, the LSP server,
    the evaluation runner, the shared `corvint-harness-event/0` profile and its event layer, and the
    Gemini CLI package. This record changes no other item of decision 0594.
-3. **PRS-V1-006 is replaced** (`docs/specs/corvint-1.0-product-and-release-v1.md:356-358@76775ce6`;
-   evidence row at `docs/specs/corvint-1.0-product-and-release-v1.md:560@c34ff9a8`). The new rule:
+3. **PRS-V1-006 is replaced** (`docs/specs/corvint-1.0-product-and-release-v1.md:356-358@5062e044`;
+   evidence row at `docs/specs/corvint-1.0-product-and-release-v1.md:560@5ee650d3`). The new rule:
    the plain CLI stays in Core scope; Claude Code and Codex must meet `AGT-V1-008` to `AGT-V1-021`
    and qualify under `AGT-V1-023` before 1.0. "At FALLBACK" and "Formal FULL ... MUST NOT block
    Core" no longer apply. OpenCode and Pi are preview and never block, and Pi is installed only on
@@ -40,10 +40,10 @@ two skill-only packages, with no hooks and no MCP registration, and no package i
    and operating system.
 4. **Retired specs stay retired.** `agent-harness-integration-v0.md` and
    `host-lifecycle-qualification-v1.md` stay as history. The first commit of the change annotates
-   the `PRS-V1-006` citations at `docs/specs/host-lifecycle-qualification-v1.md:13@3a57eacb`,
-   `docs/specs/host-lifecycle-qualification-v1.md:27@663cd515`,
-   `docs/specs/host-lifecycle-qualification-v1.md:84@d1dcd932` and
-   `docs/specs/public-release-v0.md:97@217d4a9a`. The first spec does not cite `PRS-V1-006`, so it
+   the `PRS-V1-006` citations at `docs/specs/host-lifecycle-qualification-v1.md:13@ebe788e9`,
+   `docs/specs/host-lifecycle-qualification-v1.md:27@08eeaf07`,
+   `docs/specs/host-lifecycle-qualification-v1.md:84@e9665af9` and
+   `docs/specs/public-release-v0.md:97@b1bcfbce`. The first spec does not cite `PRS-V1-006`, so it
    needs no annotation.
 5. **Home and licence.** The packages, generator, skills and harness live in
    `beamfall/corvint-agents` under Apache-2.0 (R25), the terms this repository has had since

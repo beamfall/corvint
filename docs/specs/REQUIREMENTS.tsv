@@ -943,6 +943,36 @@ IID-V0-004	docs/specs/agent-instruction-doctor-v0.md	Candidate sources MUST carr
 IID-V0-005	docs/specs/agent-instruction-doctor-v0.md	The attachment MUST distinguish host-loaded, empty-selected, shadowed,	unrecorded	-
 IID-V0-006	docs/specs/agent-instruction-doctor-v0.md	Evaluation MUST use bounded pinned index bytes only. Symlinks, excluded sources,	unrecorded	-
 IID-V0-007	docs/specs/agent-instruction-doctor-v0.md	Focused tests MUST cover default wire/authority preservation, selection and blan	unrecorded	-
+AGT-V1-001	docs/specs/agent-packages-v1.md	(accepted 2026-12-22, decision 0603; V1-5830; delivery experimental) Support tie	owner	2026-12-22; decision 0603; V1-5830
+AGT-V1-002	docs/specs/agent-packages-v1.md	(accepted 2026-12-22, decision 0603; V1-5830; delivery experimental) Home and li	owner	2026-12-22; decision 0603; V1-5830
+AGT-V1-003	docs/specs/agent-packages-v1.md	(accepted 2026-12-22, decision 0603; V1-5830; delivery experimental) Hook comman	owner	2026-12-22; decision 0603; V1-5830
+AGT-V1-004	docs/specs/agent-packages-v1.md	(accepted 2026-12-22, decision 0603; V1-5830; delivery experimental) Versioned m	owner	2026-12-22; decision 0603; V1-5830
+AGT-V1-005	docs/specs/agent-packages-v1.md	(accepted 2026-12-22, decision 0603; V1-5830; delivery experimental) One source,	owner	2026-12-22; decision 0603; V1-5830
+AGT-V1-006	docs/specs/agent-packages-v1.md	(accepted 2026-12-22, decision 0603; V1-5830; delivery experimental) Supported r	owner	2026-12-22; decision 0603; V1-5830
+AGT-V1-007	docs/specs/agent-packages-v1.md	(accepted 2026-12-22, decision 0603; V1-5830; delivery experimental) Distributio	owner	2026-12-22; decision 0603; V1-5830
+AGT-V1-008	docs/specs/agent-packages-v1.md	(accepted 2026-12-22, decision 0603; V1-5830; delivery experimental) One documen	owner	2026-12-22; decision 0603; V1-5830
+AGT-V1-009	docs/specs/agent-packages-v1.md	(accepted 2026-12-22, decision 0603; V1-5830; delivery experimental) Doctor	owner	2026-12-22; decision 0603; V1-5830
+AGT-V1-010	docs/specs/agent-packages-v1.md	(accepted 2026-12-22, decision 0603; V1-5830; delivery experimental) MCP registr	owner	2026-12-22; decision 0603; V1-5830
+AGT-V1-011	docs/specs/agent-packages-v1.md	(accepted 2026-12-22, decision 0603; V1-5830; delivery experimental) Three skill	owner	2026-12-22; decision 0603; V1-5830
+AGT-V1-012	docs/specs/agent-packages-v1.md	(accepted 2026-12-22, decision 0603; V1-5830; delivery experimental) After-edit	owner	2026-12-22; decision 0603; V1-5830
+AGT-V1-013	docs/specs/agent-packages-v1.md	(accepted 2026-12-22, decision 0603; V1-5830; delivery experimental) End-of-turn	owner	2026-12-22; decision 0603; V1-5830
+AGT-V1-014	docs/specs/agent-packages-v1.md	(accepted 2026-12-22, decision 0603; V1-5830; delivery experimental) Edits with	owner	2026-12-22; decision 0603; V1-5830
+AGT-V1-015	docs/specs/agent-packages-v1.md	(accepted 2026-12-22, decision 0603; V1-5830; delivery experimental) Never runs	owner	2026-12-22; decision 0603; V1-5830
+AGT-V1-016	docs/specs/agent-packages-v1.md	(accepted 2026-12-22, decision 0603; V1-5830; delivery experimental) Output limi	owner	2026-12-22; decision 0603; V1-5830
+AGT-V1-017	docs/specs/agent-packages-v1.md	(accepted 2026-12-22, decision 0603; V1-5830; delivery experimental) Session-sta	owner	2026-12-22; decision 0603; V1-5830
+AGT-V1-018	docs/specs/agent-packages-v1.md	(accepted 2026-12-22, decision 0603; V1-5830; delivery experimental) Compaction	owner	2026-12-22; decision 0603; V1-5830
+AGT-V1-019	docs/specs/agent-packages-v1.md	(accepted 2026-12-22, decision 0603; V1-5830; delivery experimental) No context	owner	2026-12-22; decision 0603; V1-5830
+AGT-V1-020	docs/specs/agent-packages-v1.md	(accepted 2026-12-22, decision 0603; V1-5830; delivery experimental) Instruction	owner	2026-12-22; decision 0603; V1-5830
+AGT-V1-021	docs/specs/agent-packages-v1.md	(accepted 2026-12-22, decision 0603; V1-5830; delivery experimental) Kill switch	owner	2026-12-22; decision 0603; V1-5830
+AGT-V1-022	docs/specs/agent-packages-v1.md	(accepted 2026-12-22, decision 0603; V1-5830; delivery experimental) Session sta	owner	2026-12-22; decision 0603; V1-5830
+AGT-V1-023	docs/specs/agent-packages-v1.md	(accepted 2026-12-22, decision 0603; V1-5830; delivery experimental) Meaning of	owner	2026-12-22; decision 0603; V1-5830
+AGT-V1-024	docs/specs/agent-packages-v1.md	(accepted 2026-12-22, decision 0603; V1-5830; delivery experimental) Gate on pin	owner	2026-12-22; decision 0603; V1-5830
+AGT-V1-025	docs/specs/agent-packages-v1.md	(accepted 2026-12-22, decision 0603; V1-5830; delivery experimental) Weekly chec	owner	2026-12-22; decision 0603; V1-5830
+AGT-V1-026	docs/specs/agent-packages-v1.md	(accepted 2026-12-22, decision 0603; V1-5830; delivery experimental) Offline pas	owner	2026-12-22; decision 0603; V1-5830
+AGT-V1-027	docs/specs/agent-packages-v1.md	(accepted 2026-12-22, decision 0603; V1-5830; delivery experimental) Retire `int	owner	2026-12-22; decision 0603; V1-5830
+AGT-V1-028	docs/specs/agent-packages-v1.md	(accepted 2026-12-22, decision 0603; V1-5830; delivery experimental) Superseding	owner	2026-12-22; decision 0603; V1-5830
+AGT-V1-029	docs/specs/agent-packages-v1.md	(accepted 2026-12-22, decision 0603; V1-5830; delivery experimental) Qualificati	owner	2026-12-22; decision 0603; V1-5830
+AGT-V1-030	docs/specs/agent-packages-v1.md	(accepted 2026-12-22, decision 0603; V1-5830; delivery experimental) End-of-turn	owner	2026-12-22; decision 0603; V1-5830
 ALO-V0-001	docs/specs/aggregate-local-outcome-v0.md	Activation MUST require the explicit enrolled aggregate selector and exact bound	unrecorded	-
 ALO-V0-002	docs/specs/aggregate-local-outcome-v0.md	Legacy trace, learning, ranking, public fixtures and ordinary /0 behavior MUST	unrecorded	-
 ALO-V0-003	docs/specs/aggregate-local-outcome-v0.md	Candidate and admitted sets MUST use the complete pinned current context-index	unrecorded	-
@@ -2618,7 +2648,7 @@ PRS-V1-002	docs/specs/corvint-1.0-product-and-release-v1.md	Only Core surfaces c
 PRS-V1-003	docs/specs/corvint-1.0-product-and-release-v1.md	Every gate on the Core critical path to 1.0 MUST be closable by the owner withou	unrecorded	-
 PRS-V1-004	docs/specs/corvint-1.0-product-and-release-v1.md	Release platforms MUST be linux/amd64, linux/arm64 and darwin/arm64 native	unrecorded	-
 PRS-V1-005	docs/specs/corvint-1.0-product-and-release-v1.md	A Core release candidate MUST NOT require companion input. Companions keep their	unrecorded	-
-PRS-V1-006	docs/specs/corvint-1.0-product-and-release-v1.md	Core host scope MUST be the plain CLI, plus the exact-version Codex CLI and Clau	unrecorded	-
+PRS-V1-006	docs/specs/corvint-1.0-product-and-release-v1.md	(replaced by decision 0603, 2026-12-22; see `AGT-V1-001`) Core host scope MUST b	unrecorded	-
 PRS-V1-007	docs/specs/corvint-1.0-product-and-release-v1.md	Corvint 1.0 MUST NOT claim CEM, OCM or frontier interoperability unless V1-0014	unrecorded	-
 PRS-V1-008	docs/specs/corvint-1.0-product-and-release-v1.md	The 1.0 Core candidate MUST pass the three Core jobs (two since decision 0597) o	unrecorded	-
 PRS-V1-009	docs/specs/corvint-1.0-product-and-release-v1.md	Core installed qualification MUST be the native archive lifecycle of	unrecorded	-

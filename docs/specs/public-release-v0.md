@@ -94,7 +94,7 @@ qualifies or promotes anything.
   public repository with cases frozen before execution (V1-0019, `PRS-V1-008`).
 - The 2026-09-16 clause "still require exact runtime FULL/authority evidence" binds only a
   companion host profile, not the Core release. Installed Codex CLI and Claude Code local use are
-  Core host rows at FALLBACK on exact versions (`PRS-V1-006`); tuples whose host API cannot supply
+  Core host rows at FALLBACK on exact versions (`PRS-V1-006`, replaced by decision 0603); tuples whose host API cannot supply
   authority stay FALLBACK or UNSUPPORTED and do not block Core.
 - `PUB-V0-004`, `-005`, `-006`, `-009`, `-010`, `-020`, the companion input of `PUB-V0-022` and the
   2026-09-16 clause "missing core installed ... evidence blocks release" bind only the companion
