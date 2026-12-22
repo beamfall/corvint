@@ -95,8 +95,37 @@ func foreignDirectoryMention(body, directory []byte) bool {
 }
 
 var foreignJoinNeedle = []byte("oin")
-var foreignJoinStart = regexp.MustCompile(`\b(?:[Jj]oin|joinpath)\s*\(`)
 var foreignJoinLiteral = regexp.MustCompile("^\\s*(\"(?:\\\\.|[^\"\\\\])*\"|'(?:\\\\.|[^'\\\\])*'|`[^`]*`)\\s*([,)])")
+
+// foreignJoinNext returns the offset just after the next join call's opening
+// parenthesis at or after from, or -1. It finds what the expression
+// `\b(?:[Jj]oin|joinpath)\s*\(` matches; matching that expression itself cost
+// 15% of an uncached plan's CPU time, once per file and callee directory.
+func foreignJoinNext(body []byte, from int) int {
+	for {
+		index := bytes.Index(body[from:], foreignJoinNeedle)
+		if index < 0 {
+			return -1
+		}
+		start := from + index - 1
+		from += index + len(foreignJoinNeedle)
+		if start < 0 || body[start] != 'j' && body[start] != 'J' || start > 0 && foreignJoinWordByte(body[start-1]) {
+			continue
+		}
+		rest := body[from:]
+		if body[start] == 'j' {
+			rest = bytes.TrimPrefix(rest, []byte("path"))
+		}
+		rest = bytes.TrimLeft(rest, " \t\n\f\r")
+		if len(rest) > 0 && rest[0] == '(' {
+			return len(body) - len(rest) + 1
+		}
+	}
+}
+
+func foreignJoinWordByte(c byte) bool {
+	return c == '_' || c >= '0' && c <= '9' || c >= 'A' && c <= 'Z' || c >= 'a' && c <= 'z'
+}
 
 // AZU-V0-8901: consume whole literal operands before deciding which directory
 // a join can reach. An unresolved intermediate operand may traverse out of
@@ -105,10 +134,10 @@ var foreignJoinLiteral = regexp.MustCompile("^\\s*(\"(?:\\\\.|[^\"\\\\])*\"|'(?:
 func normalizedForeignJoin(body []byte, script string) bool {
 	directory := path.Dir(script)
 	if !bytes.Contains(body, foreignJoinNeedle) {
-		return false // Every foreignJoinStart match contains "oin".
+		return false // Every join call contains "oin".
 	}
-	for _, call := range foreignJoinStart.FindAllIndex(body, -1) {
-		args, prefix, seen := body[call[1]:], "", false
+	for offset := foreignJoinNext(body, 0); offset >= 0; offset = foreignJoinNext(body, offset) {
+		args, prefix, seen := body[offset:], "", false
 		for {
 			literal := foreignJoinLiteral.FindSubmatch(args)
 			if literal == nil {
