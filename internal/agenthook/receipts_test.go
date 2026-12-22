@@ -1,0 +1,89 @@
+// SPDX-License-Identifier: Apache-2.0
+
+package agenthook
+
+import (
+	"strings"
+	"testing"
+
+	"github.com/Beamfall/corvint/internal/sessiontest"
+)
+
+// TestAGTV1014Receipts decides from run records alone which selected units are open.
+func TestAGTV1014Receipts(t *testing.T) {
+	const unit = "go:m/a"
+	with := func(change func(*sessiontest.Receipt)) sessiontest.Receipt {
+		receipt := passing("t1", unit)
+		change(&receipt)
+		return receipt
+	}
+	outcome := func(result, slice string) sessiontest.Receipt {
+		return with(func(r *sessiontest.Receipt) {
+			r.Invocations[0].Outcomes[0].Outcome, r.Invocations[0].Outcomes[0].Slice = result, slice
+		})
+	}
+	dirty := []sessiontest.PathDigest{{Path: "a", Digest: "1"}, {Path: "b", Digest: "2"}}
+	tests := []struct {
+		name     string
+		receipts []sessiontest.Receipt
+		current  *sessiontest.SourceIdentity
+		pending  bool
+	}{
+		{"none", nil, &sessiontest.SourceIdentity{Tree: "t1"}, true},
+		{"passed", []sessiontest.Receipt{passing("t1", unit)}, &sessiontest.SourceIdentity{Tree: "t1"}, false},
+		{"another tree", []sessiontest.Receipt{passing("t2", unit)}, &sessiontest.SourceIdentity{Tree: "t1"}, true},
+		{"no tree", []sessiontest.Receipt{passing("", unit)}, &sessiontest.SourceIdentity{}, true},
+		{"unknown current tree", []sessiontest.Receipt{passing("t1", unit)}, nil, true},
+		{"another unit", []sessiontest.Receipt{passing("t1", "go:m/b")}, &sessiontest.SourceIdentity{Tree: "t1"}, true},
+		{"same dirty bytes in another order", []sessiontest.Receipt{with(func(r *sessiontest.Receipt) {
+			r.Source.Paths = []sessiontest.PathDigest{dirty[1], dirty[0]}
+		})}, &sessiontest.SourceIdentity{Tree: "t1", Paths: dirty}, false},
+		{"other dirty bytes", []sessiontest.Receipt{with(func(r *sessiontest.Receipt) { r.Source.Paths = dirty[:1] })}, &sessiontest.SourceIdentity{Tree: "t1", Paths: dirty}, true},
+		{"failed", []sessiontest.Receipt{outcome("FAIL", sessiontest.SliceWhole)}, &sessiontest.SourceIdentity{Tree: "t1"}, true},
+		{"not run", []sessiontest.Receipt{outcome(sessiontest.OutcomeNotRun, sessiontest.SliceWhole)}, &sessiontest.SourceIdentity{Tree: "t1"}, true},
+		{"passed then failed", []sessiontest.Receipt{passing("t1", unit), outcome("FAIL", sessiontest.SliceWhole)}, &sessiontest.SourceIdentity{Tree: "t1"}, true},
+		{"failed then passed", []sessiontest.Receipt{outcome("FAIL", sessiontest.SliceWhole), passing("t1", unit)}, &sessiontest.SourceIdentity{Tree: "t1"}, false},
+		{"one part of two", []sessiontest.Receipt{outcome(sessiontest.OutcomePass, "1/2")}, &sessiontest.SourceIdentity{Tree: "t1"}, true},
+		{"selected slice of this base", []sessiontest.Receipt{outcome(sessiontest.OutcomePass, sessiontest.SliceSelected)}, &sessiontest.SourceIdentity{Tree: "t1"}, false},
+		{"selected slice of another base", []sessiontest.Receipt{with(func(r *sessiontest.Receipt) {
+			r.Base, r.Invocations[0].Outcomes[0].Slice = nextCommit, sessiontest.SliceSelected
+		})}, &sessiontest.SourceIdentity{Tree: "t1"}, true},
+		{"whole passing run without outcomes", []sessiontest.Receipt{with(func(r *sessiontest.Receipt) {
+			r.Scope, r.ShardCount, r.Invocations = sessiontest.ScopeFull, 1, nil
+		})}, &sessiontest.SourceIdentity{Tree: "t1"}, false},
+		{"excluded", []sessiontest.Receipt{with(func(r *sessiontest.Receipt) {
+			r.Scope, r.ShardCount, r.Invocations, r.Excluded = sessiontest.ScopeFull, 1, nil, []string{unit}
+		})}, &sessiontest.SourceIdentity{Tree: "t1"}, true},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			if got := pendingUnits([]string{unit}, startCommit, test.receipts, test.current)[unit]; got != test.pending {
+				t.Errorf("pending %v, want %v", got, test.pending)
+			}
+		})
+	}
+}
+
+// TestAGTV1014ReportNamesOpenPaths flags the paths that select a test without a receipt and
+// leaves out the ones whose tests passed.
+func TestAGTV1014ReportNamesOpenPaths(t *testing.T) {
+	b := newBench(t)
+	b.store().Begin("s", startCommit, false)
+	b.repository.changes.Paths = []string{"a/a.go", "b/b.go"}
+	b.repository.plan.Tests = []Test{{Unit: "go:m/b", Name: "m/b", Path: "b/b.go"}, {Unit: "go:m/a", Name: "m/a", Path: "a/a.go"}}
+	b.repository.pathUnits = map[string][]string{"a/a.go": {"go:m/a"}, "b/b.go": {"go:m/b"}}
+	b.repository.receipts = []sessiontest.Receipt{passing("t1", "go:m/b")}
+	_, text := decision(t, b.run(HostClaudeCode, "Stop", claudeStop))
+	want := "corvint: 2 tests selected for 2 changed paths since 111111111111\n- m/a (no receipt)\n- m/b\nno receipt for this tree:\n- a/a.go\nrun: corvint test --base " + startCommit
+	if text != want {
+		t.Errorf("text %q", text)
+	}
+	if strings.Contains(text, "never ran") {
+		t.Error("a missing receipt does not say the test never ran")
+	}
+	b.repository.receipts = append(b.repository.receipts, passing("t1", "go:m/a"))
+	b.repository.changes.Digest = "d2"
+	if _, text = decision(t, b.run(HostClaudeCode, "Stop", claudeStop)); !strings.Contains(text, "every selected test has a passing receipt for this tree") {
+		t.Errorf("text %q", text)
+	}
+}

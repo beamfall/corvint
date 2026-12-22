@@ -1,0 +1,15 @@
+{
+  "session_id": "0199a213",
+  "transcript_path": null,
+  "cwd": "@ROOT@",
+  "model": "gpt-codex",
+  "hook_event_name": "PostToolUse",
+  "permission_mode": "default",
+  "turn_id": "turn-1",
+  "tool_name": "apply_patch",
+  "tool_use_id": "call-1",
+  "tool_input": {
+    "command": "*** Begin Patch\n*** Add File: b/new.go\n+package b\n*** Update File: a/a.go\n*** Move to: a/moved.go\n@@\n-old\n+new\n*** Delete File: c/c.go\n*** End Patch"
+  },
+  "tool_response": "Done!"
+}

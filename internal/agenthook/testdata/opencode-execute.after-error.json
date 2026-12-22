@@ -1,0 +1,14 @@
+{
+  "session_id": "ses_01",
+  "cwd": "@ROOT@",
+  "event": {
+    "tool": "edit",
+    "status": "error",
+    "input": {
+      "path": "a/a.go"
+    },
+    "error": {
+      "message": "not found"
+    }
+  }
+}

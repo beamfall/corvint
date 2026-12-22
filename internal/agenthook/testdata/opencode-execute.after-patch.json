@@ -1,0 +1,11 @@
+{
+  "session_id": "ses_01",
+  "cwd": "@ROOT@",
+  "event": {
+    "tool": "patch",
+    "status": "completed",
+    "input": {
+      "patchText": "*** Begin Patch\n*** Add File: b/new.go\n+package b\n*** Update File: a/a.go\n*** Move to: a/moved.go\n@@\n-old\n+new\n*** Delete File: c/c.go\n*** End Patch"
+    }
+  }
+}

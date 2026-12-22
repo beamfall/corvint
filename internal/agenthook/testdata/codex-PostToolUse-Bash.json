@@ -1,0 +1,15 @@
+{
+  "session_id": "0199a213",
+  "transcript_path": null,
+  "cwd": "@ROOT@",
+  "model": "gpt-codex",
+  "hook_event_name": "PostToolUse",
+  "permission_mode": "default",
+  "turn_id": "turn-1",
+  "tool_name": "Bash",
+  "tool_use_id": "call-2",
+  "tool_input": {
+    "command": "sed -i s/a/b/ a/a.go"
+  },
+  "tool_response": ""
+}

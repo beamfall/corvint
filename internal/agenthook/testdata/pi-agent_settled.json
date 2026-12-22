@@ -1,0 +1,8 @@
+{
+  "session_id": "ses_01",
+  "cwd": "@ROOT@",
+  "event": {
+    "type": "agent_settled",
+    "aborted": false
+  }
+}
