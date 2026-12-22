@@ -454,6 +454,9 @@ func (e engine) run(ctx context.Context, command string) (r Result, err error) {
 		return r, errors.New("network permission required: --allow-network; freshness UNKNOWN")
 	}
 	oldDigest, err := digest(destination)
+	if errors.Is(err, os.ErrNotExist) {
+		return r, fmt.Errorf("no installed binary to update at %s: install a release there first, or name another directory", destination)
+	}
 	if err != nil {
 		return r, fmt.Errorf("installed binary: %w", err)
 	}

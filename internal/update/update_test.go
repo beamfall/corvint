@@ -1267,3 +1267,19 @@ func TestSmokeFailureNamesExitStatus(t *testing.T) {
 		t.Errorf("help smoke: %v", err)
 	}
 }
+
+// An apply into a directory without the binary says what to do, not only that a lookup failed.
+func TestUPDV0004ApplyWithoutAnInstalledBinary(t *testing.T) {
+	e := fixtureEngine(t)
+	if err := os.MkdirAll(e.config.BinDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	destination := filepath.Join(e.config.BinDir, "corvint")
+	if err := os.Remove(destination); err != nil && !os.IsNotExist(err) {
+		t.Fatal(err)
+	}
+	_, err := e.run(context.Background(), "apply")
+	if err == nil || !strings.Contains(err.Error(), "no installed binary to update at "+destination) {
+		t.Fatalf("apply without an installed binary: %v", err)
+	}
+}
