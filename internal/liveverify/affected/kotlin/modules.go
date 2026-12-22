@@ -5,6 +5,7 @@ import (
 	"path"
 	"regexp"
 	"strings"
+	"unicode"
 
 	"github.com/Beamfall/corvint/internal/liveverify/affected"
 )
@@ -170,17 +171,56 @@ func (graph *moduleGraph) scan(root *affected.Source, builds map[string]bool, sc
 // kept or called on, so that it can gain dependencies in this script. Kotlin and
 // Groovy both continue a call chain on the next line.
 func configuresProject(code string, start, after int) bool {
-	before := strings.TrimRight(code[:start], " \t\r\n")
+	before := trimReceiver(code[:start])
 	rest := strings.TrimLeft(code[after:], " \t\r\n")
+	for strings.HasPrefix(rest, ")") && opensGroup(before) {
+		before = strings.TrimRight(before[:len(before)-1], " \t\r\n")
+		rest = strings.TrimLeft(rest[1:], " \t\r\n")
+	}
 	return rest != "" && strings.IndexByte("{.?!", rest[0]) >= 0 ||
 		strings.HasSuffix(before, "=") || opensCall(before, "with")
 }
 
-// opensCall reports whether before ends in name and the parenthesis that opens
-// its arguments. Kotlin and Groovy both allow a space between the two.
+// trimReceiver returns before without the objects that the name after it is
+// called on: "with(" for "with(rootProject.".
+func trimReceiver(before string) string {
+	for {
+		before = strings.TrimRight(before, " \t\r\n")
+		object, called := strings.CutSuffix(before, ".")
+		if !called {
+			return before
+		}
+		object = strings.TrimSuffix(strings.TrimRight(object, "!? \t\r\n"), "()")
+		rest := strings.TrimRightFunc(object, isIdentifier)
+		if rest == object {
+			return before
+		}
+		before = rest
+	}
+}
+
+// opensGroup reports whether before ends in a parenthesis that opens no call's
+// arguments.
+func opensGroup(before string) bool {
+	callee, opened := strings.CutSuffix(before, "(")
+	callee = strings.TrimRight(callee, " \t")
+	return opened && !strings.HasSuffix(callee, ">") && strings.TrimRightFunc(callee, isIdentifier) == callee
+}
+
+func isIdentifier(r rune) bool { return r == '_' || unicode.IsLetter(r) || unicode.IsDigit(r) }
+
+// opensCall reports whether before ends in name, perhaps with type arguments,
+// and the parenthesis that opens its arguments. Kotlin and Groovy both allow a
+// space between them.
 func opensCall(before, name string) bool {
 	callee, opened := strings.CutSuffix(before, "(")
-	return opened && strings.HasSuffix(strings.TrimRight(callee, " \t"), name)
+	callee = strings.TrimRight(callee, " \t")
+	if typed, ok := strings.CutSuffix(callee, ">"); ok {
+		if at := strings.LastIndexAny(typed, "<>"); at >= 0 && typed[at] == '<' {
+			callee = strings.TrimRight(typed[:at], " \t")
+		}
+	}
+	return opened && strings.HasSuffix(callee, name)
 }
 
 // projectSetUse reports whether a script configures a set of projects in a
@@ -202,7 +242,13 @@ func projectSetUse(code string) (block, value bool) {
 	for _, end := range wordEnds(code, "configure") {
 		// `extensions.configure(...)` and the like configure no project.
 		before := code[:end-len("configure")]
-		block = block || strings.HasPrefix(strings.TrimLeft(code[end:], " \t"), "(") && (!strings.HasSuffix(before, ".") || strings.HasSuffix(before, "roject."))
+		rest := strings.TrimLeft(code[end:], " \t")
+		if strings.HasPrefix(rest, "<") {
+			// configure<Project>(...) takes projects; configure<Extension> { } does not.
+			_, rest, _ = strings.Cut(rest, ">")
+			rest = strings.TrimLeft(rest, " \t")
+		}
+		block = block || strings.HasPrefix(rest, "(") && (!strings.HasSuffix(before, ".") || strings.HasSuffix(before, "roject."))
 	}
 	return block, value
 }

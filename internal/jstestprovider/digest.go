@@ -26,7 +26,7 @@ func openRegular(path string) (*os.File, error) {
 		err = errors.New("not-regular")
 	}
 	if err != nil {
-		f.Close()
+		_ = f.Close()
 		return nil, err
 	}
 	return f, nil

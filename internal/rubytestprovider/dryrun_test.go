@@ -244,6 +244,10 @@ func TestLPCVV0090FilterTextNamesNoOptionsFile(t *testing.T) {
 		{[]string{"rspec", "-e", "reads", "-O", "dry.rspec"}, true},
 		{[]string{"sh", "-c", "rspec -O dry.rspec"}, true},
 		{[]string{"ssh", "h", "-t", "rspec -O dry.rspec"}, true},
+		{[]string{"ssh", "rspec", "-t", "rspec -O dry.rspec"}, true},
+		{[]string{"ssh", "rspec", "-t", "rspec --dry-run"}, true},
+		{[]string{"docker", "exec", "rspec", "bash", "-ce", `rspec -O dry.rspec "$@"`, "--"}, true},
+		{[]string{"docker", "run", "-w", "/srv/rspec", "image", "bash", "-ce", `bundle exec rspec -O dry.rspec "$@"`, "--"}, true},
 	} {
 		if got := OptionsAskDryRun(dir, test.argv, ""); got != test.want {
 			t.Errorf("%q: %t, want %t", test.argv, got, test.want)

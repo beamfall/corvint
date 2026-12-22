@@ -91,7 +91,7 @@ func OptionsAskDryRun(dir string, argv []string, config string) bool {
 // in a command line it holds (sh -c "rspec -O ci.rspec"), asks for a dry run, and
 // whether one replaces the project and home files. Only RSpec's own option does,
 // and a file this host cannot see may not be RSpec's. The text of another of its
-// options (--example "--options=x") names no file.
+// options (--example "--options=x") names no file, unless it may be a command line.
 func namedOptionsFiles(dir string, argv []string) (asks, replaced bool) {
 	own := rspecArgumentsStart(argv)
 	read := map[string]bool{}
@@ -122,7 +122,7 @@ func namedOptionsFiles(dir string, argv []string) (asks, replaced bool) {
 	}
 	look(argv, own, text)
 	for index, word := range argv {
-		if inner := strings.FieldsFunc(word, endsShellWord); len(inner) > 1 && !text[index] {
+		if inner := strings.FieldsFunc(word, endsShellWord); len(inner) > 1 && (!text[index] || holdsRSpecCommand(word)) {
 			look(inner, len(inner), nil)
 		}
 	}
@@ -146,6 +146,13 @@ func freeText(argv []string, own int) map[int]bool {
 		}
 	}
 	return text
+}
+
+// holdsRSpecCommand reports whether text names rspec as a word. A host or path
+// before the command can look like rspec, which makes such text another program's
+// command line: ssh rspec -t "rspec --dry-run".
+func holdsRSpecCommand(text string) bool {
+	return slices.ContainsFunc(strings.FieldsFunc(text, endsShellWord), namesRSpec)
 }
 
 // endsShellWord reports whether r can end a word of a shell command line, or
@@ -228,8 +235,8 @@ func wordsAskDryRun(words []string) bool {
 		if isText {
 			isText = false
 			// A path or name before the command can look like rspec, which makes
-			// this another program's -e SPEC_OPTS=--dry-run.
-			if assignment.MatchString(word) && mentionsDryRun(word) {
+			// this another program's -e SPEC_OPTS=--dry-run or -t "rspec --dry-run".
+			if (assignment.MatchString(word) || holdsRSpecCommand(word)) && mentionsDryRun(word) {
 				return true
 			}
 			continue
