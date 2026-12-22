@@ -1,7 +1,7 @@
 # Change proposal: agent packages for Claude Code, Codex, OpenCode and Pi
 
 Change name: `agent-packages`
-Ticket: none filed yet. A ticket is filed in `.taskman/` before any lane starts; it holds the queue.
+Ticket: V1-5830 in `.taskman/`, which holds the queue.
 Product requirement served: PROD-TEST-009 (an agent asks for the affected tests through MCP),
 PROD-DOCS-001 and PROD-TASK-007 (agents use the documentation and task products) in
 `docs/specs/PRODUCT-PLAN-1.0.md`
@@ -14,11 +14,11 @@ answer 18, owner decisions R4, R5, R13, R17, R25, R27, R30, R39 and R40 (2026-11
 amend R26), and the owner instruction of 2026-11-09 ("we also want to make sure that we have support
 for claude, codex, opencode and pi as part of this plan. the support should be world class and
 industry leading")
-Intent status: proposed (written 2026-11-09; only the owner can accept it)
+Intent status: accepted (owner, 2026-12-22, through decision 0603; written 2026-11-09)
 Delivery status: not-started
 Written before dispatch: yes. No lane has been started.
-Supersedes in part: decision 0594 item 1 and requirement PRS-V1-006. This proposal cannot be
-accepted until the superseding decision described under "Superseding decision" is accepted.
+Supersedes in part: decision 0594 item 1 and requirement PRS-V1-006. Decision 0603, accepted on
+2026-12-22, is the superseding decision described under "Superseding decision".
 
 This change follows the G14 layout: `proposal.md` (this file), `design.md`, `tasks.md` and
 `specs/agent-packages/spec.md`.

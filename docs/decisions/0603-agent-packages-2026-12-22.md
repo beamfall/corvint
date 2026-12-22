@@ -1,12 +1,12 @@
-# Proposed: rebuild the agent packages and replace PRS-V1-006
+# Decision 0603: rebuild the agent packages and replace PRS-V1-006
 
 - Date: 2026-12-22
-- Status: proposed; owner acceptance pending. This file has no decision number and no row in
-  `docs/decisions/README.md`. Until the owner accepts it, `AGT-V1-028` allows no build work.
-- Scope direction: on 2026-12-22 the owner said in chat that the agent packages are in scope for
-  `1.0.0-rc.5`. That sets scope. It does not accept this text.
-- Would supersede: decision 0594 item 1, in part. Would replace: `PRS-V1-006`, and with it
-  rows 5 and 6 of decision 0373, which ratified it.
+- Status: accepted. Authority: repository owner, in chat on 2026-12-22: "Accept the decision", in
+  answer to "Do you accept the agent packages decision with the three recommended answers, including
+  creating the empty public repository beamfall/corvint-agents?" Ticket: V1-5830.
+- Scope direction: on 2026-12-22 the owner also put the agent packages in scope for `1.0.0-rc.5`.
+- Supersedes: decision 0594 item 1, in part. Replaces: `PRS-V1-006`, and with it rows 5 and 6 of
+  decision 0373, which ratified it.
 - Read with: `docs/specs/openspec/changes/agent-packages/` (the change; `AGT-V1-001` to `-030`) and
   decision 0596 (G19 to G21, R5, R25, R27, R39, R40, D2, D4, D5, D17, N5, N6).
 
@@ -68,7 +68,7 @@ two skill-only packages, with no hooks and no MCP registration, and no package i
    stands, and is why Pi is opt-in.
 10. **Relation to answer 18.** The change asked for this to be part of the single decision that
     supersedes the pre-cut contract. That decision is 0596, accepted on 2026-11-10, and it is not
-    reopened. This record completes it for `PRS-V1-006` and takes its own number on acceptance.
+    reopened. This record completes it for `PRS-V1-006` under its own number.
 
 ## If qualification has not passed by the freeze
 
@@ -79,7 +79,7 @@ The accepted freeze date, 2026-12-15 (`PROD-INT-013`), has passed, and no later 
 | Choice | Effect |
 |---|---|
 | A. Hold, no exit | 1.0 waits until both hosts pass, however long that takes. |
-| B. Hold, with an owner exit (recommended) | 1.0 waits. The owner may demote one or both hosts to preview in a written note that names the host and each scenario that failed or is `NOT_RUN`. |
+| B. Hold, with an owner exit (chosen) | 1.0 waits. The owner may demote one or both hosts to preview in a written note that names the host and each scenario that failed or is `NOT_RUN`. |
 | C. Demote automatically | An unqualified host ships as preview and 1.0 is not held. |
 
 B keeps the bar, uses the exit decision 0596 already has, and leaves the call with the owner. Under
@@ -88,21 +88,17 @@ carry the packages before they qualify if its notes call them unqualified.
 
 ## Rollback
 
-Before acceptance, delete this file. After it, a later decision withdraws the change: the thirty
+A later decision withdraws the change: the thirty
 `AGT-V1` IDs are retired, not reused, and `PRS-V1-006` applies again. Users set `CORVINT_HOOKS=off`
 or uninstall the package.
 
-## What the owner accepts
+## Owner answers
 
-> I accept PROPOSED-agent-packages: it supersedes decision 0594 item 1 in part and replaces
-> PRS-V1-006 as written in points 1 to 10, with the recommended answer to each open choice.
+The owner took the recommended answer to each choice on 2026-12-22:
 
-Open choices. The sentence takes each recommendation unless the owner names another answer:
-
-1. **Not qualified by the freeze: A, B or C?** Recommended: B.
-2. **Which freeze applies to agent versions?** Recommended: the commit tagged as the final release
-   candidate (M8). Agent versions and models are pinned, and any demotion note is written, before
-   that tag. This replaces 2026-12-15 for the agent packages only.
-3. **May `beamfall/corvint-agents` be created as a public repository now?** It does not exist, and
-   decision 0596 keeps its creation and visibility with the owner. Recommended: yes, created empty
-   on acceptance. Publishing any package or npm version still needs separate owner approval.
+1. **Not qualified by the freeze:** choice B above.
+2. **Which freeze applies to agent versions:** the commit tagged as the final release candidate
+   (M8). Agent versions and models are pinned, and any demotion note is written, before that tag.
+   This replaces 2026-12-15 for the agent packages only.
+3. **`beamfall/corvint-agents`:** created on 2026-12-22 as a public, empty repository. Publishing any
+   package or npm version still needs separate owner approval.
