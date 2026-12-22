@@ -13,10 +13,12 @@
 - One feature candidate after rc.4 (owner decision, 2026-12-22, amends RCF-V1-002). The question
   was "Do you approve changing the rc.4 release rule so that 1.0.0-rc.5 can add features, with only
   blocker fixes or the final candidate allowed after it?" and the answer was "all approved". rc.5
-  carries the tickets of release `v1-0-0-rc-5` (V1-5833) and any fix for an rc.4 blocker. Its
-  evidence follows REL-V1-014, and stable still waits 21 days after the final candidate is
-  published. The owner was not asked about the freeze date (2026-12-15, REL-V1-003), so this change
-  leaves it and the demotion rule as they are; how the freeze applies to rc.5 features is open.
+  carries the tickets of release `v1-0-0-rc-5` (V1-5833) and any fix for an rc.4 blocker.
+  Stable still waits 21 days after the final candidate is published. The owner was not asked two
+  things. First, reuse of rc.4 evidence: REL-V1-014 allows it only for a blocker rebuild, so rc.5
+  redoes everything except the held-out draw until the owner decides otherwise. Second, the freeze
+  date (2026-12-15, REL-V1-003): this change leaves it and the demotion rule as they are, and how
+  the freeze applies to rc.5 features is open.
   The decision does not approve a tag or a publication. Alternative considered: ship the features
   after 1.0. The owner chose them for rc.5.
 - Readiness before the tag, not after. REL-V1-002 makes the first pushed candidate tag the seed of
