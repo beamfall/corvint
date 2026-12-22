@@ -1517,11 +1517,11 @@ func ansiQuoted(text string) (value string, length int, certain bool) {
 		}
 		code, _ := strconv.ParseUint(text[digits:end], base, 32)
 		if next == 'u' || next == 'U' {
-			certain = certain && code != 0
-			out.WriteRune(rune(code))
+			certain = certain && code != 0 && code <= utf8.MaxRune && utf8.ValidRune(rune(code)) //nolint:gosec // G115: at most utf8.MaxRune here
+			out.WriteRune(rune(code))                                                            //nolint:gosec // G115: a value that is no rune is uncertain above
 		} else {
-			certain = certain && byte(code) != 0
-			out.WriteByte(byte(code))
+			certain = certain && byte(code) != 0 //nolint:gosec // G115: bash keeps the low byte of an octal escape
+			out.WriteByte(byte(code))            //nolint:gosec // G115: as above
 		}
 		i = end
 	}

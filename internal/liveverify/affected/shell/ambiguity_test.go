@@ -237,6 +237,20 @@ func TestAnsiCommandStringLinks_AFPV09971(t *testing.T) {
 	}
 }
 
+// AFP-V0-9971: an escape that names no Unicode character has no certain decoding,
+// so its command string holds.
+func TestAnsiCommandInvalidCharacterHolds_AFPV09971(t *testing.T) {
+	scripts := map[string]string{
+		"too_large": "bash -c $'. ./x\\U00110000.sh'\n",
+		"negative":  "bash -c $'. ./x\\UFFFFFFFF.sh'\n",
+		"surrogate": "bash -c $'. ./x\\uD800.sh'\n",
+	}
+	graph := holdGraph(t, scripts, nil)
+	for name := range scripts {
+		t.Run(name, func(t *testing.T) { wantUnbounded(t, graph, UnboundedDynamicSource, name) })
+	}
+}
+
 // AFP-V0-9971: a shift that can only be arithmetic holds nothing.
 func TestArithmeticShiftDoesNotHold_AFPV09971(t *testing.T) {
 	for _, body := range []string{
