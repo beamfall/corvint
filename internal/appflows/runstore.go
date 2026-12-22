@@ -109,6 +109,7 @@ func storedRecords(record runevidence.Record) ([]TestRunEvidence, error) {
 			if err != nil {
 				return nil, err
 			}
+			r.record = record.Entry.ID
 			records = append(records, r)
 		}
 		return records, nil
@@ -328,7 +329,7 @@ func rowRecords(id string, rows []runevidence.Row) []TestRunEvidence {
 			Runner:  RunRunner{Name: row.Instance, Version: row.RunnerVersion},
 			Source:  RunSource{Commit: row.Commit, Tree: row.Tree, Clean: row.Clean},
 			TestKey: row.TestID, Project: row.Project, Attempts: []RunAttempt{}, Cleanup: "not-declared",
-			NegativeControls: []NegativeControl{}, granularity: row.Granularity, slice: row.Slice,
+			NegativeControls: []NegativeControl{}, granularity: row.Granularity, slice: row.Slice, record: id,
 		}
 		if row.Outcome != "not-run" {
 			attempt := RunAttempt{Ordinal: 1, Outcome: row.Outcome, AssertionAnchors: []RunAnchor{}, Attachments: []RunAttachment{}}
