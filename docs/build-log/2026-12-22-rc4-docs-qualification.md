@@ -7,15 +7,16 @@ Requirements: RCF-V1-007, RCF-V1-008, RCF-V1-009, RCF-V1-010. Change: `rc4-candi
 PASS. Commits after `0bc3087bd` changed RCF-V1-010 trigger paths, so the earlier pin no longer
 covered `main`. Two runs of `TestRCFV1008Qualification` on one newer commit produced
 byte-identical reports, and DCS-V1-404 passed in both runs. The commit is the rc.4 branch with
-the audit fixes merged. An earlier pass the same day on `af6ae42ca` gave the same report digest.
+the audit fixes merged. Earlier passes the same day on `af6ae42ca` and `0d47d3a93`
+gave the same report digest.
 
 | Field | Value |
 | --- | --- |
-| Corvint commit under test | `0d47d3a93716f391c8dba1a14dafd5329f08ae69` (tree `8ec8a8c7e5ea0f087b8cfa888e05316e2301df38`) |
+| Corvint commit under test | `788eaf0eab54ada18a08eb5ed05c426e947216c3` (tree `84f86c7a666f77f17d6b75ad477f3a99970d0f47`) |
 | Toolchain and host | go1.27.5, WSL lane host (Linux/amd64), `script/heavy.sh` local slot |
 | Query set digest (`queries.sha256`) | `d1ade010f0c6f6b4c08b7fc2bafecef1e3e0780556100e50c3d8ad0d8ff1e5a0` |
 | `TestRCFV1007FrozenQuerySet` | PASS |
-| `TestRCFV1008Qualification` | PASS, 145.10 s and 139.87 s |
+| `TestRCFV1008Qualification` | PASS, 246.02 s and 197.96 s (host busy with other test runs) |
 | Report sha256, both runs | `49150bbe1c2bb620b30d58f8454602211f8e5d61da97c070e6091c72f5a003bc` |
 | `TestDCSV1404SearchRankingEvalFixture` | PASS in both runs |
 
