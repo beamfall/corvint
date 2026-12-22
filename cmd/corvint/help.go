@@ -221,6 +221,8 @@ func topicText(topic string) string {
 		return howHelp
 	case "mcp":
 		return mcpHelp
+	case "agent":
+		return agentHelp
 	case "test":
 		return testHelp
 	case "tests":
@@ -281,6 +283,7 @@ Commands:
     test-evidence  read retained test dependencies (RSP-V0)
   Experimental, agent hosts and local records:
     mcp  local read-only stdio MCP server (MCPV0)
+    agent  hooks, manifest and doctor of the agent packages (AGT-V1)
 
 Global options:
   --root PATH  Repository root (default: current directory).

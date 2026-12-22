@@ -26,6 +26,7 @@ var requireCleanRefusalForms = map[string]struct {
 }{
 	"init": {args: []string{"init"}}, "adopt": {args: []string{"adopt"}},
 	"mcp":           {args: []string{"mcp"}, noRoot: true},
+	"agent":         {args: []string{"agent", "manifest"}},
 	"context":       {args: []string{"context", "--path", "main.go"}},
 	"index":         {args: []string{"index"}},
 	"instructions":  {args: []string{"instructions", "--subject", "main.go", "--host", "codex", "--host-version", "0.153.2", "--cwd", ".", "--profile", "default"}},

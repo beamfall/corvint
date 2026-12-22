@@ -92,6 +92,10 @@ var cliKitTable = []cliKitRow{
 	{path: "line-evidence refresh", refusal: "line-evidence-invalid-arguments"},
 	{path: "inventory", refusal: "inventory-invalid-arguments"},
 	{path: "inventory refresh", refusal: "inventory-invalid-arguments"},
+	{path: "agent", refusal: "agent-invalid-arguments"},
+	{path: "agent hook", refusal: "agent-invalid-arguments"},
+	{path: "agent manifest", refusal: "agent-invalid-arguments"},
+	{path: "agent doctor", refusal: "agent-invalid-arguments"},
 	{path: "mcp", refusal: "invalid-arguments", ownsRoot: true},
 	{path: "review", refusal: "invalid-arguments"},
 
