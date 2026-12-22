@@ -3865,7 +3865,7 @@
     "reqPrefix": "DCP-V1",
     "intent": "proposed",
     "delivery": "experimental",
-    "claim": "Refusals name the additional repository, and `get` selects a path in a named repository.",
+    "claim": "Refusals name the additional repository, `get` selects a path in a named repository, and TypeScript and JavaScript imports are relations.",
     "dependsOn": [
       "docs/specs/documentation-corpus-v1.md"
     ],

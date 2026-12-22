@@ -924,6 +924,36 @@ func (resolver *WebImportResolver) declaredPackage(importer, specifier string) b
 	return declared[types]
 }
 
+// Package reports the package that specifier, as named by importer, imports
+// under resolution, which Resolve returned for the same pair. A package module
+// is the package the specifier names; a URL-scheme specifier names a whole
+// module, so it is its own name. A repository file is also a package import
+// when the package.json nearest the file declares the name the specifier
+// spells: a workspace package that `paths` maps to its own source. A file that
+// merely shadows a declared or builtin name belongs to no such package, and a
+// relative, alias or unresolved specifier names none (DCP-V1-862, proposed).
+func (resolver *WebImportResolver) Package(importer, specifier string, resolution WebImportResolution) (string, bool) {
+	switch resolution.State {
+	case WebImportPackage:
+		if webSchemeSpecifier(specifier) {
+			return specifier, true
+		}
+		return webPackageName(specifier), true
+	case WebImportRepository:
+		if webRelativeSpecifier(specifier) {
+			return "", false
+		}
+		manifest := resolver.nearestManifest(path.Dir(resolution.Target))
+		source, ok := resolver.index.Sources[path.Join(manifest, "package.json")]
+		if !ok {
+			return "", false
+		}
+		name, ok := packageManifestName(source)
+		return name, ok && name != "" && name == webPackageName(specifier)
+	}
+	return "", false
+}
+
 func (resolver *WebImportResolver) nearestManifest(directory string) string {
 	if manifest, ok := resolver.manifest[directory]; ok {
 		return manifest

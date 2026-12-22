@@ -22,8 +22,10 @@ corvint query --task 'DraftSources implementation' --corpus=corpus.json
 The manifest declares every input path, commit, blob and SHA-256 in each scope before analyzer
 admission. Compilation refuses missing/extra inputs, unknown providers, mismatched identities and
 recursive generated sources. Unsupported analyzers remain gaps. Native extraction includes indexed
-symbols/test declarations, literal Markdown paragraphs and anchored Go imports; it does not infer
-runtime call graphs, API behavior or UI journeys. A declaration is never a test execution result.
+symbols/test declarations, literal Markdown paragraphs and anchored Go, TypeScript and JavaScript
+imports, with a gap for each TypeScript or JavaScript import that cannot be resolved; it does not
+infer runtime call graphs, API behavior or UI journeys. A declaration is never a test execution
+result.
 
 `manifest` takes repeated `--scope PATH` values and emits one manifest with one scope per path in
 byte order; a duplicate or nested scope is refused. The default `corvint-corpus-input/1` manifest

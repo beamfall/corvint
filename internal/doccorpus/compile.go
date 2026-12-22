@@ -1761,7 +1761,7 @@ func (c *compiler) nativeImports(provider Provider) error {
 			}
 		}
 	}
-	return nil
+	return c.nativeWebImports(provider, available)
 }
 func (c *compiler) nativeParagraphs(provider Provider) error {
 	for _, in := range c.manifest.Inputs {

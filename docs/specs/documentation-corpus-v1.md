@@ -2127,7 +2127,8 @@ declaration (`docs/specs/workspace-declaration-v0.md`, `workspace.Load`) rather 
 ### Typed additional-repository refusals and get by path (V1-1994)
 
 `DCP-V1-850` to `DCP-V1-855` are in
-[`documentation-corpus-additional-repositories-v1.md`](documentation-corpus-additional-repositories-v1.md).
+[`documentation-corpus-additional-repositories-v1.md`](documentation-corpus-additional-repositories-v1.md),
+with the TypeScript and JavaScript import relations `DCP-V1-860` to `DCP-V1-867` (V1-5831).
 
 ### Named generated-input refusals (GitHub #1960)
 

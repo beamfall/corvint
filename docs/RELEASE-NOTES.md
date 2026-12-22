@@ -222,6 +222,13 @@ corvint docs corpus build --artifact CORPUS.json > CORPUS.new.json && mv CORPUS.
   (DCP-V1-852). Every other artifact differs only in the derivation its builder engine names
   (DCP-V1-855). Rebuild with the command above.
 
+- Derivation 13: #0000 (V1-5831; the batch merge number replaces #0000). A TypeScript or JavaScript
+  input now has an `imports` relation to each repository file or package its imports resolve to, so
+  `docs_find_related` answers for those files and packages (DCP-V1-860 to DCP-V1-862). An import
+  that cannot be resolved, is outside the corpus or has no line to anchor is a gap (DCP-V1-863), as
+  are `require()` and computed `import()` calls (DCP-V1-864). Records of Go inputs are unchanged
+  (DCP-V1-866). Rebuild with the command above.
+
 ### CEM 1.0 hunk-revert limits (V1-1266)
 
 - `cem verify --hunk-revert` (opt-in, `CEM-V1-088`/`089`) is the only source of the `held` tier.

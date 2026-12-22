@@ -626,8 +626,8 @@ type webLexer struct {
 	// previous is the last token next yielded, the zero punctuation at the
 	// start of the text; it decides whether a `/` may open a regex.
 	previous webToken
-	// start is the offset of the last token scan yielded; only the class
-	// member walk reads it, to place each token on its line.
+	// start is the offset of the last token scan yielded; the class member
+	// walk and the import evidence read it, to place a token on its line.
 	start int
 	// unterminated names the construct the file ended inside, empty when the
 	// scan completed. It is the refusal the caller files in Index.Unparsed.
@@ -921,7 +921,7 @@ func webClauseToken(token webToken) bool {
 // string after `from`, directly after `import`, and inside `import(`.
 func webImports(text string) (map[string]struct{}, string) {
 	result := make(map[string]struct{})
-	unterminated := walkWebImports(text, func(specifier string, _ bool) {
+	unterminated := walkWebImports(text, func(specifier string, _ bool, _ int) {
 		result[specifier] = struct{}{}
 	})
 	return result, unterminated
@@ -935,7 +935,7 @@ func webImports(text string) (map[string]struct{}, string) {
 // second result is the unterminated-construct reason webImports reports.
 func WebImportKinds(text string) (map[string]bool, string) {
 	result := make(map[string]bool)
-	unterminated := walkWebImports(text, func(specifier string, typeOnly bool) {
+	unterminated := walkWebImports(text, func(specifier string, typeOnly bool, _ int) {
 		if previous, seen := result[specifier]; seen {
 			result[specifier] = previous && typeOnly
 			return
@@ -945,8 +945,9 @@ func WebImportKinds(text string) (map[string]bool, string) {
 	return result, unterminated
 }
 
-// walkWebImports visits each specifier-carrying statement in source order.
-func walkWebImports(text string, visit func(specifier string, typeOnly bool)) string {
+// walkWebImports visits each specifier-carrying statement in source order, with
+// the offset of the quoted specifier.
+func walkWebImports(text string, visit func(specifier string, typeOnly bool, offset int)) string {
 	lexer := &webLexer{text: text}
 	previous := webToken{}
 	for {
@@ -960,7 +961,8 @@ func walkWebImports(text string, visit func(specifier string, typeOnly bool)) st
 		}
 		specifier, typeOnly, last := webSpecifier(lexer, token.text)
 		if specifier != "" {
-			visit(specifier, typeOnly)
+			// The specifier is the last token webSpecifier read.
+			visit(specifier, typeOnly, lexer.start)
 		}
 		previous = last
 	}

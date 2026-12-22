@@ -55,6 +55,9 @@ var derivationFixtureDigests = map[string]string{
 	// additional repository (DCP-V1-852, DCP-V1-855); the fixture is a single repository, so its
 	// digest is unchanged.
 	"12": "a571c3440bc8df0f5e1c5f758ce85b78511dc24d6820a32961311e272d1a3568",
+	// Derivation 13 records what TypeScript and JavaScript inputs import (DCP-V1-860,
+	// DCP-V1-867); the fixture's one web source imports nothing, so its digest is unchanged.
+	"13": "a571c3440bc8df0f5e1c5f758ce85b78511dc24d6820a32961311e272d1a3568",
 }
 
 // derivationRepositoryFixtureDigests pins, from the last derivation without the fixture on, the
@@ -63,6 +66,15 @@ var derivationFixtureDigests = map[string]string{
 var derivationRepositoryFixtureDigests = map[string]string{
 	"11": "908b3aea72a7f8a9b1a215c7cf2d9be02200166833f3d4bb12e3b853733a6602",
 	"12": "3a5420c0bfaa35fafdfce075fe07c68de6fa7eca3896e4c1ce88004c887bbe12",
+	"13": "3a5420c0bfaa35fafdfce075fe07c68de6fa7eca3896e4c1ce88004c887bbe12",
+}
+
+// derivationWebImportFixtureDigests pins, from the last derivation without them on, the digest of
+// a corpus whose TypeScript input imports files and packages, records neither fixture above holds
+// (DCX-V1-471, DCP-V1-867).
+var derivationWebImportFixtureDigests = map[string]string{
+	"12": "0284bd260b4867dd3649f95ec13866d4b856546c1b7d71ee64e5d874fd15f42a",
+	"13": "04df9b89651065b077d21d2ef0578ec020ca64e0feec2e90ff99ed554588559b",
 }
 
 // TestDCXV1471VerifiedReadAcrossBuilderRevisions: the verified read admits an artifact recorded
@@ -176,6 +188,21 @@ func TestDCPV1855RepositoryDerivationGuard(t *testing.T) {
 		t.Fatal(err)
 	}
 	if want := derivationRepositoryFixtureDigests[DerivationVersion]; Digest(data) != want {
+		t.Fatalf("fixture derivation digest %s, pinned %q for derivation %s: a change that alters the derived records must increment DerivationVersion and pin the new digest", Digest(data), want, DerivationVersion)
+	}
+}
+
+// TestDCPV1867WebImportDerivationGuard fails when the records derived from TypeScript and
+// JavaScript imports change without a new DerivationVersion (DCX-V1-471, DCP-V1-867).
+func TestDCPV1867WebImportDerivationGuard(t *testing.T) {
+	fixedCommits(t)
+	normal := *webImportCorpus(t, webImportFiles, "src")
+	normal.Builder, normal.SHA256, normal.ManifestSHA256 = Builder{}, "", ""
+	data, err := Encode(normal)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := derivationWebImportFixtureDigests[DerivationVersion]; Digest(data) != want {
 		t.Fatalf("fixture derivation digest %s, pinned %q for derivation %s: a change that alters the derived records must increment DerivationVersion and pin the new digest", Digest(data), want, DerivationVersion)
 	}
 }

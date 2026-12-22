@@ -6,13 +6,13 @@ Intent status: proposed
 Delivery status: experimental
 Health: KEEP
 
-Authoritative inputs: V1-1994; the [documentation corpus contract](documentation-corpus-v1.md),
+Authoritative inputs: V1-1994; V1-5831; the [documentation corpus contract](documentation-corpus-v1.md),
 `DCP-V1-175` to `DCP-V1-179` and `DCP-V1-600` to `DCP-V1-605`.
 
 ## Agent digest
-- Claim: Refusals name the additional repository, and `get` selects a path in a named repository.
+- Claim: Refusals name the additional repository, `get` selects a path in a named repository, and TypeScript and JavaScript imports are relations.
 - Status: proposed; experimental.
-- Exists: the typed refusals, and get by path in the query API and `docs corpus get`, with tests.
+- Exists: the typed refusals, get by path in the query API and `docs corpus get`, and TypeScript and JavaScript import relations, with tests.
 - Blocked on: owner acceptance; get by path in `corvint.docs_get`, whose stable schema needs `id`.
 - Read next: Requirements; Failure modes; Evidence.
 
@@ -21,6 +21,9 @@ Authoritative inputs: V1-1994; the [documentation corpus contract](documentation
 `DCP-V1-175` to `DCP-V1-179` let a corpus span repositories, but an anchor at a revision nobody
 declared, and evidence a primary-only read cannot span, were refused without naming either, and
 `get` could not select a path in a named repository.
+
+The native provider recorded import relations for Go inputs only, so `docs_find_related` answered
+nothing about a TypeScript or JavaScript file or package (V1-5831).
 
 This is a companion to `documentation-corpus-v1.md`, whose Requirements section already holds 256
 obligations, the limit (`SRG-V0-740`). The IDs keep the parent's DCP-V1 prefix, as
@@ -63,15 +66,56 @@ input and authority boundary, failure codes and acceptance gates also govern the
 - `DCP-V1-854`: (proposed; V1-1994) A manifest without additional repositories and its `get` by ID
   receipts, and the artifact built from it, are byte-identical to those built before
   `DCP-V1-850`, except for the builder's engine label, which names the derivation (`DCP-V1-855`),
-  and the digests that cover it.
+  and the digests that cover it. The records of `DCP-V1-860` to `DCP-V1-866` are outside this
+  comparison.
 - `DCP-V1-855`: (proposed; V1-1994) Derivation `12` (`DCX-V1-471`) names the gap reason of
   `DCP-V1-852`. The verified read refuses an artifact of derivation `11` or earlier until it is
   rebuilt, and `docs/RELEASE-NOTES.md` lists the derivation.
+- `DCP-V1-860`: (proposed; V1-5831) A native provider MUST record an `imports` relation for each
+  import specifier the source index records in one of its TypeScript or JavaScript inputs (`.ts`,
+  `.tsx`, `.js`, `.jsx`, `.mjs`, `.cjs`), when the index's import resolver names what the specifier
+  imports. The recorded forms are `import ... from`, a side-effect `import`, `import type`,
+  `export ... from` and `import()` with a literal, on one line or several. A type-only import has
+  the same relation, whose limitation says that runtime applicability is unknown. No other
+  resolver, project name or path rule decides a target.
+- `DCP-V1-861`: (proposed; V1-5831) A specifier that resolves to a repository file has a relation
+  to the subject `NATIVE:file:PATH` of exactly that file in the importer's own repository, with the
+  identifier `NATIVE:imports-file:IMPORTER:SPECIFIER`. When that file is not among the provider's
+  collected inputs, the import has no file relation and a gap says so.
+- `DCP-V1-862`: (proposed; V1-5831) A specifier that resolves to a builtin, URL-scheme or declared
+  package has a relation to `NATIVE:package:NAME`, with the identifier
+  `NATIVE:imports:IMPORTER:SPECIFIER`. `NAME` is the package part of the specifier (`react` for
+  `react/client`, `@scope/name` for `@scope/name/sub`), or the whole specifier when it has a URL
+  scheme, so `fs` and `node:fs` stay two names. A bare specifier that resolves to a repository file
+  has this relation too, beside the file relation, only when the `package.json` nearest that file
+  declares `NAME`: a workspace package mapped to its own source. A file that only shadows a package
+  name has the file relation alone.
+- `DCP-V1-863`: (proposed; V1-5831) Each relation has one anchor, at the line that holds the
+  specifier's quoted text in the first statement that carries it. A comment, a string or a longer
+  specifier that contains the same text is never the anchor. An unresolved or ambiguous specifier,
+  a file outside the collected inputs, an unusable or taken package identifier (`DCP-V1-865`), and a
+  line that is missing or over the span bound MUST each be a `not-collected` gap of the importer,
+  never a guessed relation and never a refused build. One gap covers one reason in one file. It
+  counts the specifiers and names at most 16 of them, each cut at 128 bytes.
+- `DCP-V1-864`: (proposed; V1-5831) A `require()` call and an `import()` call whose argument is not
+  one whole literal have no relation. A `not-collected` gap of the file counts them. A file whose
+  source ends inside a comment, string or template keeps the gap the index already reports.
+- `DCP-V1-865`: (proposed; V1-5831) A package whose identifier already names another record, or
+  names a manifest record of the repository inventory (`DCP-V1-700`) or one of its claims, has no
+  package relation, and a gap names the specifier. A Go import and a web import of one name, such
+  as `path`, are therefore never one package.
+- `DCP-V1-866`: (proposed; V1-5831) The records of Go inputs, their identifiers, labels, anchors
+  and gap texts are unchanged, and every existing size and record bound holds.
+- `DCP-V1-867`: (proposed; V1-5831) Derivation `13` (`DCX-V1-471`) adds the records of
+  `DCP-V1-860` to `DCP-V1-865`. The verified read refuses an artifact of derivation `12` or earlier
+  until it is rebuilt, and `docs/RELEASE-NOTES.md` lists the derivation.
 
 ## Non-goals
 
 Reading additional repositories in the primary-only families, and exposing the path form of `get`
-in the MCP tool.
+in the MCP tool. Reading `require()`, inferring a target the import resolver leaves unresolved,
+joining `fs` and `node:fs`, and import relations for languages other than Go, TypeScript and
+JavaScript.
 
 ## Failure modes
 
@@ -79,14 +123,22 @@ in the MCP tool.
 (`DCP-V1-850`), and `corpus-path-ambiguous` a `get` path several subjects are anchored at
 (`DCP-V1-853`). Every other refusal here keeps `corpus-refused`.
 
+An import without a relation is a gap (`DCP-V1-863`, `DCP-V1-864`), so an empty `related` answer is
+read together with the file's gaps. A corpus whose imports exceed the relation or subject bound is
+refused with `native relation bound exceeded`, as for Go.
+
 ## Evidence
 
 | Requirement | Implementation | Tests |
 |---|---|---|
 | DCP-V1-850..855 | `internal/doccorpus/repository_refusals.go`, `providers.go`, `compile.go`, `test_knowledge.go`, `flow_relations.go`, `claim_audit.go`, `behavior_v2.go`, `query.go`, `encoding.go`; `cmd/corvint-docs/docs_corpus.go` | `TestDCPV1850AnchorAtUndeclaredRevision`, `TestDCPV1851NativeInputsNameUnsupportedRepository`, `TestDCPV1851PrimaryOnlyAnchorsNameUnsupportedRepository`, `TestDCPV1852BehaviorRepositoryGapNamesAdditionalRepository`, `TestDCPV1853GetByPathInEitherRepository`, `TestDCPV1853GetByPathWithoutAlias`, `TestDCPV1850DeclaredRevisions`, `TestDCPV1853PathNeverAnswersWithAnotherFile`, `TestDCPV1853UncanonicalPathIsAMiss`, `TestDCPV1853PathSelection`, `TestDCPV1853DocsCorpusGetByPath`, `TestDCPV1854SingleRepositoryGetUnchanged`, `TestDCPV1855RepositoryDerivationGuard` |
+| DCP-V1-860..867 | `internal/doccorpus/web_imports.go`, `compile.go`, `encoding.go`; `internal/contextindex/webimportevidence.go`, `webimports.go`, `webresolve.go` | `TestDCPV1860WebImportRelations`, `TestDCPV1861WebImportInAdditionalRepository`, `TestDCPV1862WebImportPackage`, `TestDCPV1863WebImportStatements`, `TestDCPV1863WebImportWithoutAnchor`, `TestDCPV1865WebImportIdentifierClash`, `TestDCPV1867WebImportDerivationGuard`, `TestDCXV1471DerivationVersionGuard`, `TestDCPV1855RepositoryDerivationGuard` |
 
 ## Rollback
 
 Revert `internal/doccorpus/repository_refusals.go`, its callers and the `get` path options. Every
 artifact built at derivation 12 must then be rebuilt, because the restored build expects
 derivation 11: raise the derivation again instead of reusing 11 if such artifacts were shared.
+
+For `DCP-V1-860` to `DCP-V1-867`, revert `internal/doccorpus/web_imports.go` and its call. The same
+rule applies: raise the derivation again if artifacts of derivation 13 were shared.
