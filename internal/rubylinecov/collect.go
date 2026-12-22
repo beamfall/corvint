@@ -194,7 +194,7 @@ func collectOnce(ctx context.Context, o Options) (*Run, error) {
 	}
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
-	err = cmd.Run()
+	err = linecov.RunIsolated(cmd)
 	if ctx.Err() != nil {
 		return nil, fmt.Errorf("rubylinecov: suite run: %w", ctx.Err())
 	}
