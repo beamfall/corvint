@@ -25,7 +25,8 @@ frozen bar; 1 is any other status or a refusal; 2 is an invocation error.
 
 - **Bar file** (`narrowing-bar/0`): status, thresholds, and per runner the repository, its pinned
   commit and its PR list with the list's SHA-256. A bar counts as frozen only with status
-  `frozen`, a matching hash file, both committed, and no earlier commit that froze other bytes.
+  `frozen`, a matching hash file, both committed, and no earlier commit that froze other bytes
+  under this or another name in the same directory. A bar frozen in another directory is not found.
   The thresholds may be stricter than the requirement, never looser. `bar.json` here is a
   **proposal** with no repositories; every command refuses it with `bar-file-proposed` until the
   owner fills it in and sets `frozen`.

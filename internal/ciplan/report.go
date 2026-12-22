@@ -7,6 +7,8 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/Beamfall/corvint/internal/langplugin"
 	"github.com/Beamfall/corvint/internal/sessiontest"
@@ -109,17 +111,43 @@ func saved(plan Plan) string {
 func cell(text string) string {
 	const most = 400
 	var b strings.Builder
-	for i, r := range strings.Join(strings.Fields(text), " ") {
+	text = strings.Join(strings.Fields(text), " ")
+	for i, r := range text {
 		if i >= most {
 			_, _ = b.WriteString("...")
 			break
+		}
+		if unicode.IsControl(r) || unicode.Is(unicode.Cf, r) {
+			// A bidirectional or zero-width character could show another
+			// text than the one the repository holds.
+			_, _ = fmt.Fprintf(&b, "(U+%04X)", r)
+			continue
 		}
 		if strings.ContainsRune("\\`*_[]<>|#!&~", r) {
 			_ = b.WriteByte('\\')
 		}
 		_, _ = b.WriteRune(r)
+		if linksAfter(text[:i+utf8.RuneLen(r)], text[i+utf8.RuneLen(r):]) {
+			_, _ = b.WriteString("<!-- -->")
+		}
 	}
 	return b.String()
+}
+
+// linksAfter reports whether GitHub could make a link of the text around this
+// point: a bare URL, a host that starts with www, a mention, an e-mail address
+// or an issue reference. It links those without any Markdown character that a
+// backslash could escape, so an empty comment parts them instead.
+func linksAfter(before, after string) bool {
+	switch before[len(before)-1] {
+	case ':':
+		return strings.HasPrefix(after, "//")
+	case 'w', 'W':
+		return strings.HasPrefix(after, ".") && len(before) >= 3 && strings.EqualFold(before[len(before)-3:], "www")
+	case '@', '#':
+		return after != "" && (after[0] >= '0' && after[0] <= '9' || after[0]|0x20 >= 'a' && after[0]|0x20 <= 'z')
+	}
+	return false
 }
 
 // Miss is one unit that failed in the full run and that the plan left out,
@@ -134,7 +162,8 @@ type Miss struct {
 
 // ShadowReport compares one plan with a full run of the same tree.
 // Undetermined lists each failure the full run reports at a coarser grain
-// than the plan selected at, so it can be neither a hit nor a miss.
+// than the plan selected at, or without naming a test (Unit is then empty), so
+// it can be neither a hit nor a miss.
 type ShadowReport struct {
 	Base           string   `json:"base"`
 	Full           int      `json:"full"`
@@ -193,15 +222,30 @@ func Shadow(plan, full Plan, receipts []sessiontest.Receipt, unreadable []string
 			}
 		}
 		selection, planned := plan.Find(runner.Runner)
+		named, unnamed := false, 0
 		for _, receipt := range own {
 			for _, invocation := range receipt.Invocations {
+				found := false
 				for _, outcome := range invocation.Outcomes {
 					switch outcome.Outcome {
 					case sessiontest.OutcomeFail, sessiontest.OutcomeBuildFailed, sessiontest.OutcomeTimedOut:
+						found = true
 						report.judge(plan, runner.Runner, selection, planned, outcome)
 					}
 				}
+				named = named || found
+				if invocation.Exit != 0 && !found {
+					unnamed++
+				}
 			}
+		}
+		if unnamed == 0 && result == sessiontest.ResultFail && !named {
+			unnamed = 1
+		}
+		if unnamed != 0 && !(planned && selection.Full) {
+			// The run failed and no receipt says which test did, so the
+			// plan may have left that test out.
+			report.Undetermined = append(report.Undetermined, Miss{Outcome: sessiontest.OutcomeFail, Runner: runner.Runner, Reason: fmt.Sprintf("the full run failed %d times without naming a failing test, so whether the plan selects it is not known", unnamed)})
 		}
 	}
 	if claimed != len(receipts) {
@@ -267,7 +311,11 @@ func (r ShadowReport) Section(limit int) string {
 		rows = append(rows, fmt.Sprintf("- Would-be miss: %s %s (%s). %s\n", cell(miss.Unit), cell(miss.Slice), miss.Outcome, cell(miss.Reason)))
 	}
 	for _, miss := range r.Undetermined {
-		rows = append(rows, fmt.Sprintf("- Undetermined: %s (%s). %s\n", cell(miss.Unit), miss.Outcome, cell(miss.Reason)))
+		unit := miss.Unit
+		if unit == "" {
+			unit = "a " + miss.Runner + " run"
+		}
+		rows = append(rows, fmt.Sprintf("- Undetermined: %s (%s). %s\n", cell(unit), miss.Outcome, cell(miss.Reason)))
 	}
 	if len(rows) != 0 {
 		_ = b.WriteByte('\n')

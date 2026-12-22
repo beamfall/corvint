@@ -5,11 +5,13 @@
 // which makes every runner run its full command, or
 // `full:<runner>[,<runner>]`, which makes each named runner run its full
 // command on every instance. Every surface reads the parsed value from this
-// package and defines no grammar of its own (RNC-V1-008): a command line
-// (affected, test, watch, context --path, review, ci) calls Parse or FromEnv
-// and exits 2 on an error; a surface that must answer instead of failing (an
-// agent hook, the MCP affected tool) calls Read, which selects every test on
-// an unknown value. The package reads no file and starts no process.
+// package and defines no grammar of its own (RNC-V1-008): a command that
+// plans or runs tests (affected, test, watch, review, ci) calls FromEnv and
+// exits 2 on an error; `context --path`, whose other parts do not depend on a
+// plan, calls FromEnv, withholds its plan and exits 0; a surface that must
+// answer instead of failing (an agent hook, the MCP affected tool) calls Read,
+// which selects every test on an unknown value. The package reads no file and
+// starts no process.
 package killswitch
 
 import (

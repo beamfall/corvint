@@ -6,14 +6,19 @@ package main
 
 import (
 	"encoding/json"
+	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
+	"reflect"
 	"regexp"
 	"slices"
 	"strings"
 	"testing"
 
+	"github.com/Beamfall/corvint/internal/extevidence"
+	"github.com/Beamfall/corvint/internal/linecov"
+	"github.com/Beamfall/corvint/internal/liveverify/affected"
 	"github.com/Beamfall/corvint/internal/testid"
 	"github.com/Beamfall/corvint/internal/testrunner/killswitch"
 )
@@ -157,11 +162,159 @@ func TestNMSV1008AffectedAppliesTheKillSwitch(t *testing.T) {
 	if verdict := selectionJSON(t, compact); !strings.Contains(verdict, `"scope":"full"`) || !strings.Contains(verdict, "kill-switch") {
 		t.Fatalf("full compact: %s", verdict)
 	}
+	clean := affectedFixtureRepository(t) // --path refuses a dirty worktree
 	for _, runner := range testid.Runners {
 		document, stderr := selectionDocument(t, "full:"+runner, full...)
 		details := selectionJSON(t, document["degradationDetails"])
 		if !strings.Contains(details, "CORVINT_SELECTION=full:"+runner) || !strings.Contains(stderr, "KILL-SWITCH kill-switch: CORVINT_SELECTION=full:"+runner) {
 			t.Fatalf("full:%s: details %s stderr %s", runner, details, stderr)
+		}
+		plan := document["plan"].(map[string]any)
+		if plan["scope"] != "UNKNOWN" || !strings.Contains(selectionJSON(t, plan["unknown"]), `"reason":"kill-switch"`) || !strings.Contains(stderr, "run every test of "+runner) {
+			t.Fatalf("full:%s: the plan is not widened: %s stderr %s", runner, selectionJSON(t, plan), stderr)
+		}
+		byPath, _ := selectionDocument(t, "full:"+runner, "--root", clean, "affected", "--by-path", "--path", "docs-note.md")
+		entry := byPath["paths"].([]any)[0].(map[string]any)
+		if entry["scope"] != "UNKNOWN" || !strings.Contains(selectionJSON(t, entry["unknown"]), `"reason":"kill-switch"`) {
+			t.Fatalf("full:%s: --by-path is not widened: %s", runner, selectionJSON(t, byPath))
+		}
+	}
+}
+
+// NMS-V1-008: `full:go` makes the Go projection and its command name every
+// package with tests; another runner's value leaves them narrowed.
+func TestNMSV1008AffectedNamesEveryGoPackage(t *testing.T) {
+	root, base, _ := sessionFixture(t, "pass")
+	const narrowed, whole = "'example.test/m/a'", "'example.test/m/a' 'example.test/m/b'"
+	for value, want := range map[string]struct {
+		packages string
+		operands string
+	}{
+		"":            {`["example.test/m/a"]`, narrowed},
+		"full":        {`["example.test/m/a","example.test/m/b"]`, whole},
+		"full:go":     {`["example.test/m/a","example.test/m/b"]`, whole},
+		"full:jest":   {`["example.test/m/a"]`, narrowed},
+		"full:vitest": {`["example.test/m/a"]`, narrowed},
+	} {
+		document, _ := selectionDocument(t, value, "--root", root, "affected", "--base", base, "--full")
+		provider := document["provider"].(map[string]any)["go"].(map[string]any)
+		if got := selectionJSON(t, provider["packages"]); got != want.packages || provider["state"] != providerStateRunnable {
+			t.Errorf("%q: provider.go %s", value, selectionJSON(t, provider))
+		}
+		commands := []string{}
+		for _, check := range document["advice"].(map[string]any)["checks"].([]any) {
+			if command := check.(map[string]any)["command"].(string); strings.HasPrefix(command, adviceAdvisoryGoTest+" '") {
+				commands = append(commands, command)
+			}
+		}
+		if !slices.Equal(commands, []string{adviceAdvisoryGoTest + " " + want.operands}) {
+			t.Errorf("%q: Go commands %q", value, commands)
+		}
+	}
+}
+
+// switchedReceipt is a planned receipt that narrows every runner a plan
+// narrows beside its units.
+func switchedReceipt() affectedReceipt {
+	advisory := func(command, reason string) affectedCheck {
+		return affectedCheck{Command: command, Kind: adviceKindAdvisory, Reason: reason, Source: adviceSourcePlan}
+	}
+	return affectedReceipt{
+		Advice: affectedAdvice{
+			Checks: []affectedCheck{
+				{Command: "make gate", Kind: adviceKindMandatory, Source: adviceAgentsName},
+				advisory("corvint test --base 'x' --dry-run", "focused"),
+				advisory(adviceAdvisoryGoTest+" 'm/a'", "narrowed go"),
+				advisory(adviceCompileGoTest+" 'm/c'", "compile"),
+				advisory(adviceAdvisoryRSpec+" './spec/a_spec.rb'", "narrowed rspec"),
+				advisory("PYTHONPATH='src' "+adviceAdvisoryPytest+" './tests/test_a.py'", "narrowed pytest"),
+			},
+			TestSelection: map[string]any{"state": extevidence.SelectionNarrow, "selected": []any{"e2e/a.spec.ts"}},
+			Unknown:       []string{"other"},
+		},
+		LineSelection: &linecov.Selection{},
+		Plan: affected.Plan{
+			Scope: affected.ScopeBounded,
+			E2E:   &affected.E2EPlan{Scope: affected.E2EScopeBounded, Selected: []affected.E2ESelection{{}}},
+		},
+		Provider: affectedProvider{Go: affectedGoProvider{Packages: []string{"m/a"}, State: providerStateRunnable, all: []string{"m/a", "m/b"}}},
+	}
+}
+
+// NMS-V1-008: a value that names a runner drops every narrowing that
+// runner's part of the plan carries, and no other runner's; the planned
+// receipt itself is not edited.
+func TestNMSV1008SwitchDropsEachRunnersNarrowing(t *testing.T) {
+	const (
+		goWhole     = adviceAdvisoryGoTest + " 'm/a' 'm/b'"
+		pytestWhole = "PYTHONPATH='src' " + adviceAdvisoryPytest
+	)
+	for _, value := range append([]string{""}, testid.Runners...) {
+		setting := "full"
+		if value != "" {
+			setting = "full:" + value
+		}
+		selectionSwitch, err := killswitch.Parse(setting)
+		if err != nil {
+			t.Fatal(err)
+		}
+		planned := switchedReceipt()
+		got := applyAffectedSwitch(planned, selectionSwitch).(affectedReceipt)
+		if !reflect.DeepEqual(planned, switchedReceipt()) {
+			t.Fatalf("%s: the planned receipt was edited", setting)
+		}
+		whole := map[string]bool{
+			testid.Go:         got.LineSelection == nil && slices.Equal(got.Provider.Go.Packages, []string{"m/a", "m/b"}) && got.Advice.Checks[2].Command == goWhole,
+			testid.Playwright: got.Advice.TestSelection["state"] == extevidence.SelectionUnknown && got.Plan.E2E.Scope == affected.E2EScopeUnknown && strings.Contains(selectionJSON(t, got.Plan.E2E.Unknown), killswitch.Reason),
+			testid.RSpec:      got.Advice.Checks[4].Command == adviceAdvisoryRSpec,
+			testid.Pytest:     got.Advice.Checks[5].Command == pytestWhole,
+		}
+		untouched := map[string]bool{
+			testid.Go:         got.LineSelection != nil && slices.Equal(got.Provider.Go.Packages, []string{"m/a"}) && got.Advice.Checks[2] == planned.Advice.Checks[2],
+			testid.Playwright: got.Advice.TestSelection["state"] == extevidence.SelectionNarrow && got.Plan.E2E.Scope == affected.E2EScopeBounded,
+			testid.RSpec:      got.Advice.Checks[4] == planned.Advice.Checks[4],
+			testid.Pytest:     got.Advice.Checks[5] == planned.Advice.Checks[5],
+		}
+		for runner := range whole {
+			if named := value == "" || value == runner; named && !whole[runner] || !named && !untouched[runner] {
+				t.Errorf("%s: %s is whole %v, untouched %v: %s", setting, runner, whole[runner], untouched[runner], selectionJSON(t, got))
+			}
+		}
+		if got.Plan.Scope != affected.ScopeUnknown || len(got.Advice.Checks) != len(planned.Advice.Checks) || got.Advice.Checks[3] != planned.Advice.Checks[3] {
+			t.Errorf("%s: %s", setting, selectionJSON(t, got))
+		}
+	}
+}
+
+// NMS-V1-008: a plan that selected no Go package names all of them under the
+// switch; one with no resolvable module, or with more than a bundle holds,
+// keeps no list and says so.
+func TestNMSV1008SwitchedGoProjectionStates(t *testing.T) {
+	selectionSwitch, err := killswitch.Parse("full:go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	const missing = "NO_ADVISORY_GO_COMMAND: provider.go.state is "
+	many := make([]string, providerMaxPackagePatterns+1)
+	for index := range many {
+		many[index] = fmt.Sprintf("m/p%05d", index)
+	}
+	for name, test := range map[string]struct {
+		provider affectedGoProvider
+		state    string
+		commands int
+		unknown  []string
+	}{
+		"nothing selected": {affectedGoProvider{State: providerStateEmpty, all: []string{"m/a"}}, providerStateRunnable, 1, []string{}},
+		"no Go test":       {affectedGoProvider{State: providerStateEmpty, noGoUnits: true}, providerStateEmpty, 0, []string{missing + providerStateEmpty}},
+		"no module path":   {affectedGoProvider{State: providerStateModuleUnknown}, providerStateModuleUnknown, 0, []string{missing + providerStateModuleUnknown}},
+		"over the bound":   {affectedGoProvider{State: providerStateEmpty, all: many}, providerStateBoundExceeded, 0, []string{missing + providerStateBoundExceeded}},
+	} {
+		test.provider.Packages = []string{}
+		receipt := affectedReceipt{Provider: affectedProvider{Go: test.provider}, Advice: affectedAdvice{Checks: []affectedCheck{}, Unknown: []string{missing + test.provider.State}}}
+		got := applyAffectedSwitch(receipt, selectionSwitch).(affectedReceipt)
+		if got.Provider.Go.State != test.state || len(got.Advice.Checks) != test.commands || !slices.Equal(got.Advice.Unknown, test.unknown) || (test.commands == 0) != (len(got.Provider.Go.Packages) == 0) {
+			t.Errorf("%s: %s", name, selectionJSON(t, got))
 		}
 	}
 }
@@ -212,6 +365,10 @@ func TestNMSV1008ReviewAndPathBriefFollowTheKillSwitch(t *testing.T) {
 	on, _ := selectionDocument(t, "full", review...)
 	if got := selectionJSON(t, on); !strings.Contains(got, `"reason":"kill-switch"`) || !strings.Contains(got, `"scope":"UNKNOWN"`) {
 		t.Fatalf("full: %s", got)
+	}
+	goOnly, _ := selectionDocument(t, "full:go", review...)
+	if got := selectionJSON(t, goOnly); !strings.Contains(got, `"reason":"kill-switch"`) || !strings.Contains(got, `"scope":"UNKNOWN"`) {
+		t.Fatalf("full:go: %s", got)
 	}
 	brief := []string{"--root", root, "context", "--path", "cmd/demo/main.go"}
 	for value, want := range map[string]string{"": "", "full": killswitch.Reason, "full:jest": killswitch.Reason, "ful": killswitch.CodeUnknown, " full": killswitch.CodeUnknown, "FULL": killswitch.CodeUnknown} {

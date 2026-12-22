@@ -7,6 +7,7 @@ package main
 import (
 	"encoding/json"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -214,6 +215,113 @@ func TestGHAV1005JobRefusesAPlanItCannotTrust(t *testing.T) {
 	refused("other base", ciCodeSourceMismatch, ciJob(root, "HEAD", output, entry, receipt))
 	writeInventoryFiles(t, root, map[string]string{"b/b.go": "package b\n\nfunc B() int { return 9 }\n"})
 	refused("other tree", ciCodeSourceMismatch, ciJob(root, base, output, entry, receipt))
+}
+
+// GHA-V1-005: a plan made with other declared test commands is refused, and
+// the refusal says so.
+func TestGHAV1005JobRefusesOtherDeclaredCommands(t *testing.T) {
+	unsetSelection(t)
+	root, base, log := sessionFixture(t, "pass")
+	output, _ := ciPlanned(t, root, base)
+	plan := ciDecoded(t, output)
+	plan.Runners[0].Manifest.DeclaredDigest = "sha256:" + strings.Repeat("0", 64)
+	var err error
+	if plan.Runners[0].ManifestDigest, err = sessiontest.Digest(plan.Runners[0].Manifest); err != nil {
+		t.Fatal(err)
+	}
+	encoded, digest, err := ciplan.Encode(plan)
+	if err != nil {
+		t.Fatal(err)
+	}
+	output.Plan, output.PlanDigest = filepath.Join(t.TempDir(), "plan.json"), digest
+	if err := os.WriteFile(output.Plan, encoded, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	receipt := filepath.Join(t.TempDir(), "receipt.json")
+	code, _, stderr := runCLI(t, ciJob(root, base, output, output.Matrix.Include[0], receipt)...)
+	if refusal := ciRefusal(t, stderr); code != 2 || refusal.Code != ciCodeSourceMismatch || !strings.Contains(refusal.Message, "declared test commands") {
+		t.Fatalf("exit %d refusal %+v", code, refusal)
+	}
+	if ran := sessionRunnerLog(t, log); strings.Contains(ran, "go test") {
+		t.Fatalf("a test ran:\n%s", ran)
+	}
+}
+
+// GHA-V1-009: the help names the refusal code the command prints.
+func TestGHAV1009HelpNamesTheRefusalCode(t *testing.T) {
+	if !strings.Contains(ciHelp, killswitch.CodeUnknown) || !strings.Contains(ciHelp, ciCodeKillSwitchMismatch) {
+		t.Errorf("corvint ci --help lacks %s or %s", killswitch.CodeUnknown, ciCodeKillSwitchMismatch)
+	}
+}
+
+// GHA-V1-005: two runners' jobs in one checkout keep separate default
+// receipts, and the output check admits each.
+func TestGHAV1005DefaultReceiptNamesTheRunner(t *testing.T) {
+	root, _, _ := sessionFixture(t, "pass")
+	git, err := exec.LookPath("git")
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := map[string]testOptions{
+		"test-run.json":          {shardCount: 1},
+		"test-run.2.json":        {shard: 2, shardCount: 3},
+		"test-run.go.json":       {runner: "go", shardCount: 1},
+		"test-run.vitest.json":   {runner: "vitest", shardCount: 1},
+		"test-run.go.2.json":     {runner: "go", shard: 2, shardCount: 3},
+		"test-run.vitest.2.json": {runner: "vitest", shard: 2, shardCount: 3},
+	}
+	for name, options := range want {
+		path, err := testDefaultReceiptPath(t.Context(), git, root, options)
+		if err != nil || filepath.Base(path) != name {
+			t.Errorf("%+v: %s, %v; want %s", options, path, err, name)
+			continue
+		}
+		if err := testCheckOutputPath(t.Context(), git, root, path); err != nil {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+	for _, name := range []string{"test-run..json", "test-run.go.2.3.json", "test-run.Go.json", "other.json"} {
+		if testDefaultReceiptName.MatchString(name) {
+			t.Errorf("%s is admitted under the Git directory", name)
+		}
+	}
+}
+
+// GHA-V1-004: every ci command that writes a file refuses a tracked file and
+// Git metadata; outside a repository, where the result job runs, there is
+// nothing to protect.
+func TestGHAV1004OutputPathsAreChecked(t *testing.T) {
+	unsetSelection(t)
+	root, base, _ := sessionFixture(t, "pass")
+	narrowed, _ := ciPlanned(t, root, base)
+	t.Setenv(killswitch.Env, "full")
+	full, _ := ciPlanned(t, root, base)
+	unsetSelection(t)
+	outside := t.TempDir()
+	tracked := filepath.Join(root, "a", "a.go")
+	source := mustRead(t, tracked)
+	for name, args := range map[string][]string{
+		"manifest":      {"ci", "manifest", "--plan", narrowed.Plan, "--plan-digest", narrowed.PlanDigest, "--runner", "go"},
+		"shadow-report": {"ci", "shadow-report", "--plan", narrowed.Plan, "--plan-digest", narrowed.PlanDigest, "--full-plan", full.Plan, "--full-plan-digest", full.PlanDigest},
+	} {
+		for _, out := range []string{tracked, filepath.Join(root, ".git", "config")} {
+			before := mustRead(t, out)
+			code, stdout, stderr := runCLI(t, append([]string{"--root", root}, append(slices.Clone(args), "--out", out)...)...)
+			if code != 2 || stdout != "" || !strings.Contains(stderr, "--out "+out) || !slices.Equal(mustRead(t, out), before) {
+				t.Errorf("%s --out %s: exit %d stdout %q stderr %s", name, out, code, stdout, stderr)
+			}
+		}
+		out := filepath.Join(outside, name+".json")
+		if _, _, stderr := runCLI(t, append([]string{"--root", outside}, append(slices.Clone(args), "--out", out)...)...); strings.Contains(stderr, "--out") {
+			t.Errorf("%s outside a repository: %s", name, stderr)
+		}
+		if len(mustRead(t, out)) == 0 {
+			t.Errorf("%s wrote nothing", name)
+		}
+	}
+	if !slices.Equal(mustRead(t, tracked), source) {
+		t.Error("a tracked file changed")
+	}
 }
 
 // GHA-V1-005: --runner and --plan-digest go together and take none of the

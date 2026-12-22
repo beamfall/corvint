@@ -154,7 +154,50 @@ func (b barFile) validate() error {
 
 // checkHistory refuses a bar that was frozen with other bytes before: editing
 // a frozen bar and its hash file together is still an edit after the freeze.
+// So is a new frozen bar under another name beside it: every JSON file the
+// directory ever held is examined.
 func (b *loadedBar) checkHistory(ctx context.Context, base string, data []byte) error {
+	if err := b.checkFileHistory(ctx, base, data); err != nil {
+		return err
+	}
+	output, err := git(ctx, b.dir, "log", "--full-history", "--format=", "--name-only", "--no-renames", "--relative", "-z", "--", ".")
+	if err != nil {
+		return err
+	}
+	names := strings.FieldsFunc(string(output), func(r rune) bool { return r == 0 || r == '\n' })
+	slices.Sort(names)
+	for _, name := range slices.Compact(names) {
+		if name == base || strings.Contains(name, "/") || filepath.Ext(name) != ".json" {
+			continue
+		}
+		if err := b.checkOtherFile(ctx, name, data); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// checkOtherFile refuses when name, another file of the bar's directory, ever
+// held a frozen bar with other bytes than data.
+func (b *loadedBar) checkOtherFile(ctx context.Context, name string, data []byte) error {
+	output, err := git(ctx, b.dir, "log", "--full-history", "--format=%H", "--", name)
+	if err != nil {
+		return err
+	}
+	for _, commit := range strings.Fields(string(output)) {
+		earlier, err := git(ctx, b.dir, "show", commit+":./"+name)
+		if err != nil {
+			continue // The commit removed the file.
+		}
+		var bar barFile
+		if decodeStrict(earlier, &bar) == nil && bar.Profile == barProfile && bar.Status == statusFrozen && string(earlier) != string(data) {
+			return refuse("bar-file-changed-after-freeze", "commit %s froze other bytes as %s", commit, name)
+		}
+	}
+	return nil
+}
+
+func (b *loadedBar) checkFileHistory(ctx context.Context, base string, data []byte) error {
 	output, err := git(ctx, b.dir, "log", "--full-history", "--format=%H", "--", base)
 	if err != nil {
 		return err

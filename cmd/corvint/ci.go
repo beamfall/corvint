@@ -8,8 +8,10 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"regexp"
 	"slices"
 	"strconv"
@@ -57,7 +59,9 @@ costs a full run.
 Refusals (exit 2, nothing written): ci-plan-unsupported for another profile
 or an unknown member; ci-plan-digest-mismatch when the bytes are not the
 published ones; ci-plan-invalid; ci-plan-incomplete when nothing can be
-planned; selection-kill-switch-unknown for an unknown CORVINT_SELECTION.
+planned; kill-switch-value-unknown for an unknown CORVINT_SELECTION.
+corvint test --shard-plan refuses with ci-plan-kill-switch-mismatch a plan made
+without the kill switch now in force.
 Exit: 0 done, 2 usage or refusal, 3 an INCOMPLETE shadow report.
 Writes: --out only, replaced through a temporary file.
 
@@ -121,11 +125,11 @@ func runCI(ctx context.Context, root string, args []string, stdout, stderr io.Wr
 	case "plan":
 		err = runCIPlan(ctx, root, args, stdout, stderr)
 	case "manifest":
-		err = runCIManifest(args)
+		err = runCIManifest(ctx, root, args)
 	case "summary":
 		err = runCISummary(args, stdout)
 	case "shadow-report":
-		code, err = runCIShadowReport(args, stdout)
+		code, err = runCIShadowReport(ctx, root, args, stdout)
 	default:
 		err = argumentError(fmt.Sprintf("unknown ci subcommand %q; %s", verb, ciUsage))
 	}
@@ -194,6 +198,46 @@ func readCIPlan(name, published string) (ciplan.Plan, error) {
 		return ciplan.Plan{}, &gokernel.Error{Code: ciplan.CodeInvalid, Message: name + " is not a readable regular file of at most " + strconv.Itoa(ciplan.MaxBytes) + " bytes: " + err.Error()}
 	}
 	return ciplan.Decode(name, raw, published)
+}
+
+// checkCIOutput refuses a tracked file, Git metadata or another path of the
+// repository around root that an artifact must not replace. The result job of
+// the documented workflow has no checkout, and then nothing needs protection.
+func checkCIOutput(ctx context.Context, root, name string) error {
+	if root == "" {
+		root = "."
+	}
+	directory, err := filepath.Abs(root)
+	if err != nil {
+		return argumentError("--root " + root + ": " + err.Error())
+	}
+	top := repositoryAround(directory)
+	if top == "" {
+		return nil
+	}
+	git, err := exec.LookPath("git")
+	if err != nil {
+		return affectedGitExecutableRefusal()
+	}
+	if err := testCheckOutputPath(ctx, git, top, name); err != nil {
+		return argumentError("--out " + name + ": " + err.Error())
+	}
+	return nil
+}
+
+// repositoryAround is directory or its nearest parent with a .git entry, or
+// empty. An entry that cannot be examined counts as one.
+func repositoryAround(directory string) string {
+	for {
+		if _, err := os.Lstat(filepath.Join(directory, ".git")); !errors.Is(err, fs.ErrNotExist) {
+			return directory
+		}
+		parent := filepath.Dir(directory)
+		if parent == directory {
+			return ""
+		}
+		directory = parent
+	}
 }
 
 func writeCIFile(name string, content []byte) error {
@@ -486,7 +530,7 @@ func ciEstimatedSaved(m sessiontest.Manifest, universe []string, history []sessi
 
 // runCIManifest is `corvint ci manifest`: the manifest the result job hands
 // to `corvint test verify-shards` (GHA-V1-010).
-func runCIManifest(args []string) error {
+func runCIManifest(ctx context.Context, root string, args []string) error {
 	f := newCIFlags("manifest")
 	name, digest, runner, out := f.text("plan", true), f.text("plan-digest", true), f.text("runner", true), f.text("out", true)
 	if err := f.parse(args, false); err != nil {
@@ -499,6 +543,9 @@ func runCIManifest(args []string) error {
 	selected, ok := plan.Find(*runner)
 	if !ok {
 		return argumentError(fmt.Sprintf("--runner %q is not in the plan", *runner))
+	}
+	if err := checkCIOutput(ctx, root, *out); err != nil {
+		return err
 	}
 	encoded, err := sessiontest.Encode(selected.Manifest)
 	if err != nil {
@@ -523,7 +570,7 @@ func runCISummary(args []string, stdout io.Writer) error {
 }
 
 // runCIShadowReport is `corvint ci shadow-report` (GHA-V1-020).
-func runCIShadowReport(args []string, stdout io.Writer) (int, error) {
+func runCIShadowReport(ctx context.Context, root string, args []string, stdout io.Writer) (int, error) {
 	f := newCIFlags("shadow-report")
 	name, digest := f.text("plan", true), f.text("plan-digest", true)
 	fullName, fullDigest := f.text("full-plan", true), f.text("full-plan-digest", true)
@@ -538,6 +585,11 @@ func runCIShadowReport(args []string, stdout io.Writer) (int, error) {
 	full, err := readCIPlan(*fullName, *fullDigest)
 	if err != nil {
 		return 0, err
+	}
+	if *out != "" {
+		if err := checkCIOutput(ctx, root, *out); err != nil {
+			return 0, err
+		}
 	}
 	receipts, unreadable := []sessiontest.Receipt{}, []string{}
 	for _, path := range f.set.Args() {

@@ -1080,7 +1080,8 @@
       "usage": [
         "corvint [--root PATH] test --base FULL_COMMIT_ID [--shard I/N] [--placement universe|balanced|measured [--shard-plan PATH]] [--profile local|ci [--confine PATH]] [--go-parallel N] [--line-index FILE] [--format json] [--dry-run [--summary|--full|--pins]] [--manifest PATH] [--receipt PATH] [--accept-stale-binary]",
         "corvint test --base FULL_COMMIT_ID --placement measured --shard-plan PATH --plan-digest DIGEST --runner NAME [--shard I/N] [--receipt PATH] [--accept-stale-binary]",
-        "corvint test --base FULL_COMMIT_ID --placement measured --shard-plan PATH --plan-digest DIGEST --runner NAME --shard I/N"
+        "corvint test --base FULL_COMMIT_ID --placement measured --shard-plan PATH --plan-digest DIGEST --runner NAME --shard I/N",
+        "corvint test --shard-plan refuses with ci-plan-kill-switch-mismatch a plan made"
       ],
       "flags": [
         "--accept-stale-binary",
@@ -1103,9 +1104,7 @@
         "--shard-plan",
         "--summary"
       ],
-      "required": [
-        "--base FULL_COMMIT_ID"
-      ],
+      "required": [],
       "example": "corvint test --base FULL_COMMIT_ID",
       "help": "corvint test --help"
     },

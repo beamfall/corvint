@@ -186,9 +186,9 @@ every instance of each named runner (Go: its whole universe and each nested modu
 the manifest and receipt record `killSwitch`, and stderr prints `corvint-test: KILL-SWITCH`. An
 unknown value exits 2 with `kill-switch-value-unknown` and runs nothing on `corvint test`,
 `corvint affected` and `corvint watch`. `corvint affected` names an active switch on stderr and in
-the plan's degradations; `full` makes the plan's scope UNKNOWN with the unknown `kill-switch` and
-the compact verdict full, and a runner list changes that runner's part of the verdict, not the unit
-list. `corvint affected jobs` runs every declared job under any active switch. `corvint watch`,
+the plan's degradations; either form makes the plan's one scope UNKNOWN with the unknown
+`kill-switch`. `full` makes the compact verdict full, and a runner list makes only the named
+runners full there; the unit list stays as it was (NMS-V1-008). `corvint affected jobs` runs every declared job under any active switch. `corvint watch`,
 which answers only narrowed Go selections, refuses a switch that sends Go to its full command with
 `kill-switch-full-unsupported`. The MCP `affected` tool selects every test (MTT-V1-008).
 `killswitch.Read` is the answer an agent hook gives: a value outside the grammar selects every test.

@@ -1004,7 +1004,7 @@
         "decide digests the packages of HEAD (--packages, default go list ./...) and prints a corvint-test-reuse-decision/0: REUSE only when an admitted record (--trust, default local,main; pull_request needs --pull-request N) passed the package under the same identity with the same digest; --run-list writes the packages still to run.",
         "It writes only the named files; exit 3 when no record or decision can be produced.",
         "--manifest PATH writes the same corvint-test-manifest/0 in every form.",
-        "Each shard writes one corvint-test-run/0 receipt (default <git-dir>/corvint/test-run[.I].json) and appends its bytes as one record of the private run evidence store <git-dir>/corvint/evidence, which flows status and test-evidence read; a failed append prints run-evidence-write-failed and keeps the exit status.",
+        "Each shard writes one corvint-test-run/0 receipt (default <git-dir>/corvint/test-run[.I].json, or test-run.RUNNER[.I].json with --runner) and appends its bytes as one record of the private run evidence store <git-dir>/corvint/evidence, which flows status and test-evidence read; a failed append prints run-evidence-write-failed and keeps the exit status.",
         "Planning reads the committed test inventory (.corvint/test-inventory.json) at HEAD and prints one \"corvint-test: INVENTORY STATE reasons=...\" line on stderr (an \"inventory:\" summary line, or the dry-run JSON \"inventory\" member); it never narrows the plan, only sends an instance it cannot vouch for to its full command, and never writes the inventory (TIV-V1-002)."
       ],
       "unknowns": [
@@ -1415,7 +1415,7 @@
         "Write PATH outside the checkout: an untracked file changes the source identity.",
         "manifest writes one runner's manifest for corvint test verify-shards.",
         "shadow-report compares the plan with the receipts of a full run of the same tree, planned under CORVINT_SELECTION=full: --out writes corvint-ci-shadow-report/0 JSON and stdout gets a Markdown section naming every would-be miss.",
-        "Refusals (exit 2, nothing written): ci-plan-unsupported for another profile or an unknown member; ci-plan-digest-mismatch when the bytes are not the published ones; ci-plan-invalid; ci-plan-incomplete when nothing can be planned; selection-kill-switch-unknown for an unknown CORVINT_SELECTION.",
+        "Refusals (exit 2, nothing written): ci-plan-unsupported for another profile or an unknown member; ci-plan-digest-mismatch when the bytes are not the published ones; ci-plan-invalid; ci-plan-incomplete when nothing can be planned; kill-switch-value-unknown for an unknown CORVINT_SELECTION.",
         "Writes: --out only, replaced through a temporary file."
       ],
       "unknowns": [

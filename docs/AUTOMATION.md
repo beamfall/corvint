@@ -70,7 +70,7 @@ about their safety as a triggered step.
 
 Where each row was verified:
 
-- `affected`: profile `cmd/corvint/affected.go:42@af9fb447`; exits `cmd/corvint/affected.go:918-1013@50fa11a0`; its
+- `affected`: profile `cmd/corvint/affected.go:42@af9fb447`; exits `cmd/corvint/affected.go:922-1017@50fa11a0`; its
   refusals are emitted without the ledger recorder (`cmd/corvint/main.go:664-669@234e1cc0`); help text
   "runs no test, writes no repository state" (`cmd/corvint/help.go:471@f024c3ab`).
 - `impact --base`: profile `internal/contextindex/range_impact.go:24@49493543`; exits and ledger calls
@@ -200,7 +200,9 @@ never blocks.
    --plan-digest DIGEST --runner NAME --shard I/N`. It never plans again, and it runs no test and
    exits 2 when the plan is not the published one or is for another tree.
 3. **Verify.** One job that always runs checks every planned shard's receipt with
-   `corvint test verify-shards`. A failed, cancelled, skipped or missing shard fails it.
+   `corvint test verify-shards`. A failed, cancelled, skipped or missing shard fails it. So does a
+   matrix it cannot read, or one whose entry count is not `jobs`: it never passes with a planned
+   shard unverified. A plan with no job passes with nothing to verify.
 4. **Report.** `corvint ci summary` prints the job summary. It does not decide the result.
 
 Keep the artifact outside the checkout. An untracked file changes the source identity.
@@ -235,14 +237,18 @@ jobs:
             export CORVINT_SELECTION=full
           fi
           out=$(corvint ci plan --base "$base" --go-shards 3 --out "$RUNNER_TEMP/plan.json")
+          # Each assignment fails the step when its value is missing or null.
+          digest=$(jq -er .planDigest <<<"$out")
+          jobs=$(jq -er .jobs <<<"$out")
+          matrix=$(jq -ec .matrix <<<"$out")
           {
             echo "base=$base"
-            echo "digest=$(jq -r .planDigest <<<"$out")"
-            echo "jobs=$(jq -r .jobs <<<"$out")"
-            echo "matrix=$(jq -c .matrix <<<"$out")"
+            echo "digest=$digest"
+            echo "jobs=$jobs"
+            echo "matrix=$matrix"
           } >> "$GITHUB_OUTPUT"
           corvint ci summary --plan "$RUNNER_TEMP/plan.json" \
-            --plan-digest "$(jq -r .planDigest <<<"$out")" >> "$GITHUB_STEP_SUMMARY"
+            --plan-digest "$digest" >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@FULL_COMMIT_SHA
         with:
           name: corvint-plan
@@ -288,18 +294,30 @@ jobs:
           path: ${{ runner.temp }}/corvint
       - env:
           DIGEST: ${{ needs.plan.outputs.digest }}
+          JOBS: ${{ needs.plan.outputs.jobs }}
           MATRIX: ${{ needs.plan.outputs.matrix }}
           PLAN_RESULT: ${{ needs.plan.result }}
+          RUN_RESULT: ${{ needs.run.result }}
         run: |
           set -euo pipefail
-          [ "$PLAN_RESULT" = success ]
+          [ "$PLAN_RESULT" = success ] || { echo "plan job: $PLAN_RESULT" >&2; exit 1; }
+          # The run job is skipped only when the plan has no job.
+          case "$RUN_RESULT:$JOBS" in
+            success:* | skipped:0) ;;
+            *) echo "run job: $RUN_RESULT, planned jobs: $JOBS $MATRIX" >&2; exit 1 ;;
+          esac
+          # Every planned job must be here to be verified, each with its runner.
+          count=$(jq -er '.include | map(.runner | strings) | length' <<<"$MATRIX")
+          [ "$count" -eq "$JOBS" ]
+          [ "$count" -ne 0 ] || { echo "the plan lists no shard to verify"; exit 0; }
+          runners=$(jq -er '.include[].runner' <<<"$MATRIX")
           cd "$RUNNER_TEMP/corvint"
           index=0
           declare -A receipts
           while read -r runner; do
             receipts[$runner]+=" corvint-receipt-$index/receipt.json"
             index=$((index + 1))
-          done < <(jq -r '.include[].runner' <<<"$MATRIX")
+          done <<<"$runners"
           for runner in "${!receipts[@]}"; do
             corvint ci manifest --plan corvint-plan/plan.json --plan-digest "$DIGEST" \
               --runner "$runner" --out manifest.json

@@ -132,8 +132,9 @@ from the frozen one. (G4, G10a)
 
 Delivery: experimental, V1-5838. `list` builds the 12-month list from the pinned repository's
 history, `bar-check` and `measure` refuse a bar that is proposed, edited, uncommitted or frozen
-twice. `tools/narrowing-measure/bar.json` is a proposal. Not delivered: the frozen bar, the four
-repositories and the 200-PR Go feasibility replay, which are the owner's and V1-5828's.
+twice, under its own name or another name in its directory. `tools/narrowing-measure/bar.json` is a
+proposal. Not delivered: a refusal of a second frozen bar in another directory; the frozen bar, the
+four repositories and the 200-PR Go feasibility replay, which are the owner's and V1-5828's.
 
 - `NMS-V1-006`: (accepted by the owner, 2026-12-22; V1-5838; delivery experimental) The report states its sample and uncertainty
 
@@ -214,13 +215,17 @@ pytest, Ruby and GitHub action proposals cite it and do not define their own for
 - WHEN an agent hook asks for the affected tests
 - THEN all tests are selected and the answer names the unknown value
 
-Delivery: experimental, V1-5838. `internal/testrunner/killswitch` is the only parser (`Parse`; `Read`
-for a surface that answers instead of exiting 2). `corvint affected` (every planning form),
+Delivery: experimental, V1-5838. `internal/testrunner/killswitch` is the only parser (`Parse`;
+`Read` for a surface that answers instead of exiting 2). `corvint affected` (every planning form),
 `affected jobs`, `test`, `watch` and `review` exit 2 on an unknown value; `context --path` and the
-MCP `affected` tool withhold the narrowed plan and name the reason. With `full` the plan carries
-scope UNKNOWN and the unknown `kill-switch`, the state every plan reader already runs in full, and
-the compact verdict says full. Not delivered: the agent hook command, which change `agent-packages`
-owns and which will answer with `Read`; the GitHub Action; the release-candidate exercise.
+MCP `affected` tool withhold the narrowed plan and name the reason. With either form the plan
+carries scope UNKNOWN and the unknown `kill-switch`, the state every plan reader already runs in
+full. The parts of the plan that belong to one runner widen for each named runner: the Go package
+list and command name every package with tests and the Go line selection is dropped, the RSpec and
+pytest commands lose their file operands, and the Playwright selection and end-to-end scope become
+unknown. The compact verdict says full, for the named runner or for all. Not delivered: the agent
+hook command, which change `agent-packages` owns and which will answer with `Read`; the GitHub
+Action; the release-candidate exercise.
 
 - `NMS-V1-009`: (accepted by the owner, 2026-12-22; V1-5838; delivery experimental) Every fallback is printed and listed
 
@@ -285,9 +290,9 @@ Requirements without a row have no delivered part.
 | `NMS-V1-002` | `tools/narrowing-measure`: `TestNMSV1002CostRatio`, `TestNMSV1002MissingDurationsNeverPass`, `TestNMSV1002SlicesAreChargedAtTheWholePackage`, `TestNMSV1002MeasureEndToEnd` |
 | `NMS-V1-003` | `tools/narrowing-measure`: `TestNMSV1003PublishOnlyRunners` |
 | `NMS-V1-004` | `tools/narrowing-measure`: `TestNMSV1004MissesAreJudgedFirst`, `TestNMSV1004ProofIsRecomputedAndBound`, `TestNMSV1004ProofThatCannotBeRecomputedIsRefused` |
-| `NMS-V1-005` | `tools/narrowing-measure`: `TestNMSV1005FrozenBarIsAccepted`, `TestNMSV1005ProposedBarIsRefused`, `TestNMSV1005EditedBarIsRefused`, `TestNMSV1005EditedListIsRefused`, `TestNMSV1005UnusableBarsAreRefused`, `TestNMSV1005ReplayListIsTheTwelveMonthWindow`, `TestNMSV1005TooFewMergedPRsIsInvalid`, `TestNMSV1005ShallowHistoryIsRefused` |
+| `NMS-V1-005` | `tools/narrowing-measure`: `TestNMSV1005FrozenBarIsAccepted`, `TestNMSV1005ProposedBarIsRefused`, `TestNMSV1005EditedBarIsRefused`, `TestNMSV1005RenamedBarIsRefused`, `TestNMSV1005EditedListIsRefused`, `TestNMSV1005UnusableBarsAreRefused`, `TestNMSV1005ReplayListIsTheTwelveMonthWindow`, `TestNMSV1005TooFewMergedPRsIsInvalid`, `TestNMSV1005ShallowHistoryIsRefused` |
 | `NMS-V1-006` | `tools/narrowing-measure`: `TestNMSV1006SampleAndUncertainty`, `TestNMSV1006ExcludedPRsAreCountedAndShrinkTheSample`, `TestNMSV1006UnusableEvidenceIsNotRun`, `TestNMSV1006SelfReportedEvidenceIsNotAccepted`, `TestNMSV1006DamagedInputIsNotRun` |
-| `NMS-V1-008` | `internal/testrunner/killswitch`: `TestNMSV1008HookReadingNeverNarrowsOnAnUnknownValue`; `cmd/corvint`: `TestNMSV1008OneParserForEverySurface`, `TestNMSV1008AffectedRefusesUnknownKillSwitch`, `TestNMSV1008AffectedAppliesTheKillSwitch`, `TestNMSV1008AffectedJobsRunUnderTheKillSwitch`, `TestNMSV1008ReviewAndPathBriefFollowTheKillSwitch`, `TestNMSV1008TestEntryPoint`, `TestNMSV1008WatchEntryPoint`; `internal/mcp/toolgroup`: `TestNMSV1008AffectedToolNeverNarrowsOnAnUnknownValue` |
+| `NMS-V1-008` | `internal/testrunner/killswitch`: `TestNMSV1008HookReadingNeverNarrowsOnAnUnknownValue`; `cmd/corvint`: `TestNMSV1008OneParserForEverySurface`, `TestNMSV1008AffectedRefusesUnknownKillSwitch`, `TestNMSV1008AffectedAppliesTheKillSwitch`, `TestNMSV1008AffectedNamesEveryGoPackage`, `TestNMSV1008SwitchDropsEachRunnersNarrowing`, `TestNMSV1008SwitchedGoProjectionStates`, `TestNMSV1008AffectedJobsRunUnderTheKillSwitch`, `TestNMSV1008ReviewAndPathBriefFollowTheKillSwitch`, `TestNMSV1008TestEntryPoint`, `TestNMSV1008WatchEntryPoint`; `internal/mcp/toolgroup`: `TestNMSV1008AffectedToolNeverNarrowsOnAnUnknownValue` |
 | `NMS-V1-009` | `tools/narrowing-measure`: `TestNMSV1009FallbacksAreListedWithTheirReason` |
 | `NMS-V1-010` | `tools/narrowing-measure`: `TestNMSV1010HeldOutListFollowsTheDraw` |
 

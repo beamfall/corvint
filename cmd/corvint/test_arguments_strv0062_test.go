@@ -18,6 +18,7 @@ func TestSTRV0062ArgumentRefusalNamesTheFault(t *testing.T) {
 		want      string
 	}{
 		"unknown flag":             {[]string{"test", "--out", "x"}, "flag provided but not defined: -out; usage: corvint test --base FULL_COMMIT_ID"},
+		"usage names the plan":     {[]string{"test", "--out", "x"}, "[--placement universe|balanced|measured [--shard-plan PATH [--runner NAME --plan-digest DIGEST]]]"},
 		"missing value":            {[]string{"test", "--base"}, "flag needs an argument: -base; usage: corvint test"},
 		"stray positional":         {[]string{"test", "--base", strings.Repeat("a", 40), "extra"}, "unexpected argument \\\"extra\\\"; usage: corvint test"},
 		"ci without confine":       {[]string{"test", "--base", strings.Repeat("a", 40), "--profile", "ci"}, "--profile ci needs --confine ABSOLUTE_PATH"},

@@ -13,9 +13,12 @@ variable or cuts a `full:` value.
   their shape is frozen. A plan with scope UNKNOWN and an unknown entry already makes every reader
   run everything, so `full` sets that, adds the unknown `kill-switch` and the degradation of the
   same name, and the compact verdict says `scope=full`. No field was added.
-- **A runner list leaves the unit list alone.** The unit list names files and packages, not runner
-  instances. The switch changes that runner's part of the verdict, drops the Go line selection for
-  `full:go`, and is named in the degradations and on stderr. `corvint test` runs the runner in full.
+- **A runner list widens the plan too.** A plan has one scope for all its runners, so any active
+  switch makes it UNKNOWN. The unit list stays as it was: it names files and packages, not runner
+  instances, and stderr says it is not a complete selection. What the plan holds for one runner
+  widens for that runner only: the Go package list, command and line selection, the RSpec and pytest
+  commands, and the Playwright selection and end-to-end scope. Review found the first version left
+  most of these narrowed under `full:<runner>`. Jest, Vitest and Minitest have no such part.
 - **CI jobs and path briefs widen on any active switch.** A declared job or a brief can mix
   runners, so `full:jest` cannot be applied to part of it: `affected jobs` runs every declared job,
   and `context --path` lists no plan and gives the reason.

@@ -236,6 +236,10 @@ type affectedGoProvider struct {
 	// the wire.
 	compile     []string
 	compileOver int
+	// all is the sorted import paths of every Go unit that declares a test,
+	// what the kill switch runs instead of Packages (NMS-V1-008). It is not
+	// on the wire.
+	all []string
 }
 
 // affectedAdvice is the grounded check list (AFP-V0-009). Checks is ordered
@@ -2384,14 +2388,28 @@ func providerGoProjection(graph *affected.Graph, plan affected.Plan) affectedGoP
 	if len(compile) > providerMaxPackagePatterns {
 		compile, compileOver = nil, len(compile)
 	}
-	packages := providerGoPackages(plan)
+	packages, all := providerGoPackages(plan), providerGoTested(graph)
 	if len(packages) == 0 {
-		return affectedGoProvider{Packages: []string{}, State: providerStateEmpty, noGoUnits: !graphHasGoUnit(graph), compile: compile, compileOver: compileOver}
+		return affectedGoProvider{Packages: []string{}, State: providerStateEmpty, noGoUnits: !graphHasGoUnit(graph), compile: compile, compileOver: compileOver, all: all}
 	}
 	if len(packages) > providerMaxPackagePatterns {
-		return affectedGoProvider{Packages: []string{}, State: providerStateBoundExceeded, compile: compile, compileOver: compileOver}
+		return affectedGoProvider{Packages: []string{}, State: providerStateBoundExceeded, compile: compile, compileOver: compileOver, all: all}
 	}
-	return affectedGoProvider{Packages: packages, State: providerStateRunnable, compile: compile, compileOver: compileOver}
+	return affectedGoProvider{Packages: packages, State: providerStateRunnable, compile: compile, compileOver: compileOver, all: all}
+}
+
+// providerGoTested is the sorted import paths of the graph's Go units that
+// declare a test file.
+func providerGoTested(graph *affected.Graph) []string {
+	var packages []string
+	for _, id := range graph.UnitIDs() {
+		path, isGo := strings.CutPrefix(id, "go:")
+		if unit, ok := graph.Unit(id); isGo && ok && len(unit.Tests) > 0 {
+			packages = append(packages, path)
+		}
+	}
+	slices.Sort(packages)
+	return packages
 }
 
 // providerGoUntested is the sorted import paths of the Go units that declare

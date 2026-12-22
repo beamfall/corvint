@@ -208,7 +208,8 @@ first when a package is selected whole; the plan is unchanged
 (TSP-V0-944).
 Without --dry-run a supplied --manifest must equal the recomputed one.
 Each shard writes one
-corvint-test-run/0 receipt (default <git-dir>/corvint/test-run[.I].json)
+corvint-test-run/0 receipt (default <git-dir>/corvint/test-run[.I].json,
+or test-run.RUNNER[.I].json with --runner)
 and appends its bytes as one record of the private run evidence store
 <git-dir>/corvint/evidence, which flows status and test-evidence read; a
 failed append prints run-evidence-write-failed and keeps the exit status.
@@ -329,7 +330,7 @@ func parseTestOptions(args []string) (testOptions, error) {
 	f.BoolVar(&options.pins, "pins", false, "")
 	f.BoolVar(&options.acceptStaleBinary, "accept-stale-binary", false, "")
 	requireClean := f.Bool("require-clean", false, "")
-	const usage = "usage: corvint test --base FULL_COMMIT_ID [--shard I/N] [--placement universe|balanced|measured [--shard-plan PATH]] [--profile local|ci --confine PATH] [--go-parallel N] [--line-index FILE] [--format json] [--dry-run [--summary|--full|--pins]] [--manifest PATH] [--receipt PATH] [--accept-stale-binary]"
+	const usage = "usage: corvint test --base FULL_COMMIT_ID [--shard I/N] [--placement universe|balanced|measured [--shard-plan PATH [--runner NAME --plan-digest DIGEST]]] [--profile local|ci --confine PATH] [--go-parallel N] [--line-index FILE] [--format json] [--dry-run [--summary|--full|--pins]] [--manifest PATH] [--receipt PATH] [--accept-stale-binary]"
 	// The refusal names the flag or argument at fault (STR-V0-062), as the
 	// flag package reports it: "flag provided but not defined: -out".
 	if err := f.Parse(args); err != nil {
@@ -643,7 +644,7 @@ func testManifestOutput(options testOptions) string {
 	return "" // without --dry-run the manifest is only read
 }
 
-var testDefaultReceiptName = regexp.MustCompile(`^test-run(\.[0-9]+)?\.json$`)
+var testDefaultReceiptName = regexp.MustCompile(`^test-run(\.[a-z][a-z0-9_-]*)?(\.[0-9]+)?\.json$`)
 
 // testCheckOutputPath refuses an output path STR-V0-001 forbids: a tracked
 // file, Git metadata other than the default receipt names under
@@ -670,7 +671,7 @@ func testCheckOutputPath(ctx context.Context, gitExecutable, root, name string) 
 	switch {
 	case testWithin(resolved, gitDir) || testWithin(resolved, commonDir):
 		if filepath.Dir(resolved) != filepath.Join(gitDir, "corvint") || !testDefaultReceiptName.MatchString(filepath.Base(resolved)) {
-			return errors.New("is Git metadata; only <git-dir>/corvint/test-run[.I].json may be written there")
+			return errors.New("is Git metadata; only <git-dir>/corvint/test-run[.RUNNER][.I].json may be written there")
 		}
 		return nil
 	case testWithin(resolved, filepath.Join(top, ".corvint")):
@@ -1500,17 +1501,22 @@ func testExecute(ctx context.Context, root string, options testOptions, m sessio
 // zero selects the profile default (sessiontest.Runner.ShardBudget).
 var testBudget time.Duration
 
-// testDefaultReceiptPath is <git-dir>/corvint/test-run[.I].json.
+// testDefaultReceiptPath is <git-dir>/corvint/test-run[.I].json. A --runner
+// job names its runner too (test-run.RUNNER[.I].json), so two runners' jobs in
+// one checkout keep both receipts (GHA-V1-005).
 func testDefaultReceiptPath(ctx context.Context, gitExecutable, root string, options testOptions) (string, error) {
 	gitDir, err := testGitDir(ctx, gitExecutable, root)
 	if err != nil {
 		return "", err
 	}
-	base := "test-run.json"
-	if options.shardCount > 1 {
-		base = fmt.Sprintf("test-run.%d.json", options.shard)
+	base := "test-run."
+	if options.runner != "" {
+		base += options.runner + "."
 	}
-	return filepath.Join(gitDir, "corvint", base), nil
+	if options.shardCount > 1 {
+		base += strconv.Itoa(options.shard) + "."
+	}
+	return filepath.Join(gitDir, "corvint", base+"json"), nil
 }
 
 // testGitDir is the repository's absolute Git directory.

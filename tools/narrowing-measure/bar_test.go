@@ -103,6 +103,40 @@ func TestNMSV1005EditedBarIsRefused(t *testing.T) {
 	b.check(t, "bar-file-changed-after-freeze")
 }
 
+// NMS-V1-005: a new file name is not a new freeze; the same bytes under
+// another name are not an edit.
+func TestNMSV1005RenamedBarIsRefused(t *testing.T) {
+	b := writeBar(t, newRepository(t), frozenBar(), fixtureList(100))
+	commitAll(t, b.root, "freeze", fixtureDate)
+	rename := func(name, message string, date time.Time) {
+		t.Helper()
+		data, err := os.ReadFile(b.bar)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, old := range []string{b.bar, b.hash} {
+			if err := os.Remove(old); err != nil {
+				t.Fatal(err)
+			}
+		}
+		b.bar = writeFile(t, filepath.Join(b.root, name), data)
+		b.hash = writeFile(t, filepath.Join(b.root, name+".sha256"), []byte(digest(data)+"  "+name+"\n"))
+		commitAll(t, b.root, message, date)
+	}
+	rename("same.json", "rename", fixtureDate.Add(time.Hour))
+	b.check(t, "")
+	for _, name := range []string{b.bar, b.hash} {
+		if err := os.Remove(name); err != nil {
+			t.Fatal(err)
+		}
+	}
+	stricter := frozenBar()
+	stricter.Thresholds.NarrowedPercent = 70
+	b = writeBar(t, b.root, stricter, fixtureList(100))
+	rename("later.json", "edit and rename", fixtureDate.Add(2*time.Hour))
+	b.check(t, "bar-file-changed-after-freeze")
+}
+
 func TestNMSV1005EditedListIsRefused(t *testing.T) {
 	b := writeBar(t, newRepository(t), frozenBar(), fixtureList(100))
 	commitAll(t, b.root, "freeze", fixtureDate)

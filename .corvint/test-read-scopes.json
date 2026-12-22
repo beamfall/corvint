@@ -1043,7 +1043,9 @@
     "internal/cem/workflow": [
       "protocol/cem-1.0/stable/repository-envelope-packet/"
     ],
-    "internal/ciplan": [],
+    "internal/ciplan": [
+      "docs/AUTOMATION.md"
+    ],
     "internal/command/flows": [
       ".claude/hooks/",
       ".codex/hooks.json",

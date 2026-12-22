@@ -418,6 +418,58 @@ func TestGHAV1020PartialFullRunIsIncomplete(t *testing.T) {
 	}
 }
 
+// GHA-V1-020: a full run that failed without naming a failing test is an
+// undetermined failure, never a complete report with nothing to say. A
+// runner the plan runs in full hides no miss.
+func TestGHAV1020FailureWithoutAFailingTestIsUndetermined(t *testing.T) {
+	plan, full := shadowPlans(t)
+	exited := func(failed ...string) []sessiontest.Receipt {
+		receipts := fullReceipts(t, full, failed...)
+		receipts[0].Invocations[0].Exit = 1
+		receipts[0] = sessiontest.Finish(receipts[0], full.Runners[0].Manifest)
+		return receipts
+	}
+	resultOnly := fullReceipts(t, full)
+	resultOnly[0].Result = sessiontest.ResultFail
+	for name, receipts := range map[string][]sessiontest.Receipt{"nonzero exit": exited(), "result FAIL": resultOnly} {
+		report, err := Shadow(plan, full, receipts, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if report.State != ShadowComplete || len(report.Misses) != 0 || len(report.Undetermined) != 1 || report.Undetermined[0].Runner != "go" || report.Undetermined[0].Outcome != sessiontest.OutcomeFail {
+			t.Errorf("%s: report %+v", name, report)
+			continue
+		}
+		if section := report.Section(SummaryBytes); !strings.Contains(section, "- Undetermined failures: 1\n") || !strings.Contains(section, "- Undetermined: a go run (FAIL). ") {
+			t.Errorf("%s: section:\n%s", name, section)
+		}
+	}
+	if report, err := Shadow(plan, full, exited("go:m/a"), nil); err != nil || len(report.Undetermined) != 0 || len(report.Misses) != 0 {
+		t.Errorf("a named selected failure: report %+v, %v", report, err)
+	}
+	if report, err := Shadow(full, full, exited(), nil); err != nil || len(report.Undetermined) != 0 || len(report.Misses) != 0 {
+		t.Errorf("a full plan: report %+v, %v", report, err)
+	}
+}
+
+// GHA-V1-011, GHA-V1-020: repository text in a summary cannot become a link,
+// a mention or an issue reference, and cannot reorder the line.
+func TestGHAV1011CellIsInert(t *testing.T) {
+	for text, want := range map[string]string{
+		"see https://a.example/x":   "see https:<!-- -->//a.example/x",
+		"WWW.a.example www.b":       "WWW<!-- -->.a.example www<!-- -->.b",
+		"@someone a@b.example x@.":  "@<!-- -->someone a@<!-- -->b.example x@.",
+		"fixes #12 # x":             "fixes \\#<!-- -->12 \\# x",
+		"a\u202eb\u200bc\x1b[1m":    "a(U+202E)b(U+200B)c(U+001B)\\[1m",
+		"sha256:abc a|`b`\n<i>":     "sha256:abc a\\|\\`b\\` \\<i\\>",
+		"CORVINT_SELECTION=full:go": "CORVINT\\_SELECTION=full:go",
+	} {
+		if got := cell(text); got != want {
+			t.Errorf("cell(%q) = %q, want %q", text, got, want)
+		}
+	}
+}
+
 // GHA-V1-020: only a full plan of the same tree can be compared with.
 func TestGHAV1020OtherPlansAreRefused(t *testing.T) {
 	plan, full := shadowPlans(t)

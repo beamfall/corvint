@@ -80,7 +80,7 @@ func runAffectedByPath(ctx context.Context, invocation affectedInvocation, selec
 	result := affectedByPath(receipt, graph, invocation.PathList)
 	result.Degradations = receipt.Degradations
 	result.DegradationDetails = receipt.DegradationDetails
-	if selectionSwitch.All {
+	if selectionSwitch.Active() {
 		for index := range result.Paths {
 			entry := &result.Paths[index]
 			entry.Scope, entry.Unknown = affected.ScopeUnknown, affectedSwitchUnknown(entry.Unknown, selectionSwitch)

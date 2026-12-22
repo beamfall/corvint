@@ -181,7 +181,8 @@ runner (`cmd/corvint/test.go`, `testHelp`, integ 9ec3a29d0).
 
 Delivery: experimental, V1-5838. The selector is `corvint test --runner NAME --plan-digest DIGEST`.
 A job also refuses a plan for another base, tree or set of declared commands, and one made without
-the kill switch when the job has it. Not delivered: the result job (V1-5829).
+the kill switch when the job has it. Its default receipt path names the runner. Not delivered: the
+result job (V1-5829).
 
 - `GHA-V1-006`: (accepted by the owner, 2026-12-22; V1-5829; delivery experimental) Unsure means run everything
 
@@ -315,6 +316,10 @@ treats a runner with no selected tests as passing".
 - WHEN the run job is skipped
 - THEN the result job fails, naming both missing shards
 
+Delivery: experimental, V1-5838, the documentation only: the result job of `docs/AUTOMATION.md`
+"Adopter CI recipe", whose script the tests run as written. Not delivered: the starter workflows
+(V1-5829).
+
 - `GHA-V1-011`: (accepted by the owner, 2026-12-22; V1-5838; delivery experimental) Job summary
 
 Source: G16, G2. The action MUST write a job summary produced by the binary that states, per runner,
@@ -403,7 +408,8 @@ MUST state that shadow mode runs the full suite on every pull request, so its co
 
 Delivery: experimental, V1-5838. `corvint ci shadow-report` writes `corvint-ci-shadow-report/0` and
 the summary section, and `docs/AUTOMATION.md` states the cost. A failure that the receipts do not
-name to a test is reported as undetermined, never as no miss. Not delivered: `mode: shadow`
+name to a test, or a failed run that names no failing test, is reported as undetermined, never as no
+miss. Not delivered: `mode: shadow`
 (V1-5829).
 
 - `GHA-V1-021`: (accepted by the owner, 2026-12-22; V1-5829; delivery experimental) PR comment from the review evidence check
@@ -696,15 +702,16 @@ its workflows and the hosted runs stay with V1-5829.
 
 | Requirement | Evidence |
 | --- | --- |
-| `GHA-V1-004` | `cmd/corvint`: `TestGHAV1004PlanCommand`, `TestGHAV1004PlanRefusals`, `TestGHAV1004PlanEqualsAffected` |
-| `GHA-V1-005` | `cmd/corvint`: `TestGHAV1005MatrixJobsRunThePlan`, `TestGHAV1005JobRefusesAPlanItCannotTrust`, `TestGHAV1005RunnerOptions`; `internal/ciplan`: `TestGHAV1005DigestMismatchIsRefused`, `TestGHAV1005FourJobsHoldExactlyTheSelection`, `TestGHAV1005ShardsAreRenumberedPerRunner` |
+| `GHA-V1-004` | `cmd/corvint`: `TestGHAV1004PlanCommand`, `TestGHAV1004PlanRefusals`, `TestGHAV1004PlanEqualsAffected`, `TestGHAV1004OutputPathsAreChecked`; `internal/ciplan`: `TestGHAV1004RecipePlanStepFailsClosed` |
+| `GHA-V1-005` | `cmd/corvint`: `TestGHAV1005MatrixJobsRunThePlan`, `TestGHAV1005JobRefusesAPlanItCannotTrust`, `TestGHAV1005JobRefusesOtherDeclaredCommands`, `TestGHAV1005DefaultReceiptNamesTheRunner`, `TestGHAV1005RunnerOptions`; `internal/ciplan`: `TestGHAV1005DigestMismatchIsRefused`, `TestGHAV1005FourJobsHoldExactlyTheSelection`, `TestGHAV1005ShardsAreRenumberedPerRunner` |
 | `GHA-V1-006` | `cmd/corvint`: `TestGHAV1006PlannerRefusalIsAFullMatrix` |
 | `GHA-V1-007` | `cmd/corvint`: `TestGHAV1007GoSumAloneRunsEveryGoTest` |
 | `GHA-V1-008` | `docs/AUTOMATION.md` "What this protects against" |
-| `GHA-V1-009` | `cmd/corvint`: `TestGHAV1009PlanAppliesTheKillSwitch`, `TestGHAV1009JobRefusesAPlanMadeWithoutTheSwitch`, `TestNMSV1008OneParserForEverySurface`, `TestNMSV1008AffectedRefusesUnknownKillSwitch`, `TestNMSV1008TestEntryPoint`, `TestNMSV1008WatchEntryPoint`; `internal/testrunner/killswitch`: `TestNMSV1008HookReadingNeverNarrowsOnAnUnknownValue`; `internal/mcp/toolgroup`: `TestNMSV1008AffectedToolNeverNarrowsOnAnUnknownValue` |
-| `GHA-V1-011` | `cmd/corvint`: `TestGHAV1011SummaryCommand`; `internal/ciplan`: `TestGHAV1011SummaryStatesWhatIsNotObserved`, `TestGHAV1011SummaryIsBounded` |
+| `GHA-V1-009` | `cmd/corvint`: `TestGHAV1009PlanAppliesTheKillSwitch`, `TestGHAV1009JobRefusesAPlanMadeWithoutTheSwitch`, `TestGHAV1009HelpNamesTheRefusalCode`, `TestNMSV1008OneParserForEverySurface`, `TestNMSV1008AffectedRefusesUnknownKillSwitch`, `TestNMSV1008TestEntryPoint`, `TestNMSV1008WatchEntryPoint`; `internal/testrunner/killswitch`: `TestNMSV1008HookReadingNeverNarrowsOnAnUnknownValue`; `internal/mcp/toolgroup`: `TestNMSV1008AffectedToolNeverNarrowsOnAnUnknownValue` |
+| `GHA-V1-010` | `internal/ciplan`: `TestGHAV1010RecipeResultJobFailsClosed` |
+| `GHA-V1-011` | `cmd/corvint`: `TestGHAV1011SummaryCommand`; `internal/ciplan`: `TestGHAV1011SummaryStatesWhatIsNotObserved`, `TestGHAV1011SummaryIsBounded`, `TestGHAV1011CellIsInert` |
 | `GHA-V1-018` | `internal/ciplan`: `TestGHAV1018RoundTrip`, `TestGHAV1018UnknownVersionOrMemberIsRefused`, `TestGHAV1018DamagedDocumentIsRefused`, `TestGHAV1018ContradictoryPlanIsRefused`, `TestGHAV1018RunnerOfEachUnit`, `TestGHAV1018DeclaredCommandIsFull` |
-| `GHA-V1-020` | `cmd/corvint`: `TestGHAV1020ShadowReportCommand`; `internal/ciplan`: `TestGHAV1020WouldBeMissIsReported`, `TestGHAV1020UnselectedRunnerFailureIsAMiss`, `TestGHAV1020CoarseFailureIsUndetermined`, `TestGHAV1020PartialFullRunIsIncomplete`, `TestGHAV1020OtherPlansAreRefused` |
+| `GHA-V1-020` | `cmd/corvint`: `TestGHAV1020ShadowReportCommand`; `internal/ciplan`: `TestGHAV1020WouldBeMissIsReported`, `TestGHAV1020UnselectedRunnerFailureIsAMiss`, `TestGHAV1020CoarseFailureIsUndetermined`, `TestGHAV1020FailureWithoutAFailingTestIsUndetermined`, `TestGHAV1020PartialFullRunIsIncomplete`, `TestGHAV1020OtherPlansAreRefused` |
 
 ## Rollback
 
