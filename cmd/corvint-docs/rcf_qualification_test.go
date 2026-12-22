@@ -1235,3 +1235,217 @@ func rcfAddLiveSymbol(doc map[string]any) map[string]any {
 	doc["symbol_anchors"] = []any{map[string]any{"anchor": "fixture-live", "state": "live", "reason": "pinned fixture location", "live": live}}
 	return live
 }
+
+// The DTP-V1-003 frozen query set of the three docs tools and its committed digest.
+const (
+	dtpQuerySetPath   = "testdata/dtp-v1-qualification/queries.json"
+	dtpQuerySetDigest = "testdata/dtp-v1-qualification/queries.sha256"
+	dtpQuerySetSchema = "corvint-dtp-qualification-queries/1"
+	dtpQueriesPerTool = 5
+	dtpExpectRecords  = "records"
+	dtpExpectEmpty    = "empty"
+)
+
+type dtpQuerySet struct {
+	Schema       string          `json:"schema"`
+	Requirement  string          `json:"requirement"`
+	Frozen       string          `json:"frozen"`
+	Limit        int             `json:"limit"`
+	Repositories []dtpRepository `json:"repositories"`
+}
+
+type dtpRepository struct {
+	Name     string     `json:"name"`
+	URL      string     `json:"url"`
+	Commit   string     `json:"commit"`
+	Evidence string     `json:"evidence"`
+	Scopes   []string   `json:"scopes"`
+	Queries  []dtpQuery `json:"queries"`
+}
+
+// dtpQuery is one question for one docs tool: its MCP arguments, whether the
+// answer must hold records or be empty, and the question in words.
+type dtpQuery struct {
+	ID        string            `json:"id"`
+	Tool      string            `json:"tool"`
+	Arguments map[string]string `json:"arguments"`
+	Expect    string            `json:"expect"`
+	Question  string            `json:"question"`
+}
+
+// dtpOperations is every tool the DTP-V1-004 qualification covers: its CLI verb,
+// which is also its receipt's operation, and the inputs a query may use. Every
+// other input of these tools is a preview input (DTP-V1-002) or not a question.
+var dtpOperations = map[string]struct {
+	verb   string
+	inputs []string
+}{
+	"corvint.docs_locate":       {"locate", []string{"path"}},
+	"corvint.docs_claims":       {"claims", []string{"path", "query"}},
+	"corvint.docs_find_related": {"related", []string{"id"}},
+}
+
+// input returns the query's one stable input and its value, or an error that
+// names the entry.
+func (q dtpQuery) input() (string, string, error) {
+	operation, ok := dtpOperations[q.Tool]
+	if !ok {
+		return "", "", fmt.Errorf("%s: the qualification does not cover the tool %q", q.ID, q.Tool)
+	}
+	for name := range q.Arguments {
+		if !slices.Contains(operation.inputs, name) {
+			return "", "", fmt.Errorf("%s: %s input %q is not one the set may use", q.ID, q.Tool, name)
+		}
+	}
+	if len(q.Arguments) != 1 {
+		return "", "", fmt.Errorf("%s: %d inputs, want exactly one of %v", q.ID, len(q.Arguments), operation.inputs)
+	}
+	for name, value := range q.Arguments {
+		if strings.TrimSpace(value) == "" || len(value) > rcfMaxQueryBytes {
+			return "", "", fmt.Errorf("%s: %s is outside the query bound", q.ID, name)
+		}
+		return name, value, nil
+	}
+	return "", "", fmt.Errorf("%s: no input", q.ID)
+}
+
+// dtpParseQuerySet checks a query set against its digest file (DTP-V1-003) and
+// every rule the requirement gives, and returns the set and its digest.
+func dtpParseQuerySet(raw, pinned []byte) (dtpQuerySet, string, error) {
+	var set dtpQuerySet
+	digest := rcfDigest(raw)
+	if want := digest + "  queries.json\n"; string(pinned) != want {
+		return set, digest, fmt.Errorf("query set digest %s does not match %s %q; an edit starts a new set and a new run", digest, dtpQuerySetDigest, pinned)
+	}
+	decoder := json.NewDecoder(bytes.NewReader(raw))
+	decoder.DisallowUnknownFields()
+	if err := decoder.Decode(&set); err != nil {
+		return set, digest, err
+	}
+	if set.Schema != dtpQuerySetSchema || set.Requirement != "DTP-V1-003" || set.Limit < 1 || set.Limit > doccorpus.MaxResults {
+		return set, digest, fmt.Errorf("header %s %s limit %d", set.Schema, set.Requirement, set.Limit)
+	}
+	ids := map[string]bool{}
+	for _, repo := range set.Repositories {
+		asked, records := map[string]int{}, map[string]int{}
+		for _, q := range repo.Queries {
+			if ids[q.ID] || !strings.HasPrefix(q.ID, repo.Name+"-") {
+				return set, digest, fmt.Errorf("query id %q is duplicated or outside %s", q.ID, repo.Name)
+			}
+			ids[q.ID] = true
+			input, _, err := q.input()
+			if err != nil {
+				return set, digest, err
+			}
+			if q.Expect != dtpExpectRecords && q.Expect != dtpExpectEmpty {
+				return set, digest, fmt.Errorf("%s: expectation %q", q.ID, q.Expect)
+			}
+			if strings.TrimSpace(q.Question) == "" {
+				return set, digest, fmt.Errorf("%s: no question", q.ID)
+			}
+			asked[q.Tool]++
+			asked[q.Tool+" "+input]++
+			if q.Expect == dtpExpectRecords {
+				records[q.Tool]++
+			}
+		}
+		for tool := range dtpOperations {
+			if asked[tool] != dtpQueriesPerTool || records[tool] < dtpQueriesPerTool-1 {
+				return set, digest, fmt.Errorf("%s: %s has %d queries, %d of which expect records", repo.Name, tool, asked[tool], records[tool])
+			}
+		}
+		if asked["corvint.docs_claims path"] < 2 || asked["corvint.docs_claims query"] < 2 {
+			return set, digest, fmt.Errorf("%s: corvint.docs_claims needs two path and two text queries", repo.Name)
+		}
+	}
+	return set, digest, nil
+}
+
+// dtpLoadQuerySet reads the committed DTP-V1-003 set and returns it with its digest.
+func dtpLoadQuerySet(t *testing.T) (dtpQuerySet, string) {
+	t.Helper()
+	raw, err := os.ReadFile(dtpQuerySetPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pinned, err := os.ReadFile(dtpQuerySetDigest)
+	if err != nil {
+		t.Fatal(err)
+	}
+	set, digest, err := dtpParseQuerySet(raw, pinned)
+	if err != nil {
+		t.Fatalf("DTP-V1-003: %v", err)
+	}
+	return set, digest
+}
+
+// DTP-V1-003: the committed set matches its digest, asks each of the three tools
+// five questions about each repository the RCF-V1-007 set pins, and uses no
+// preview input. An edited set and an entry with a preview input are refused.
+func TestDTPV1003FrozenQuerySet(t *testing.T) {
+	set, _ := dtpLoadQuerySet(t)
+	pinned, _ := rcfLoadQuerySet(t)
+	if len(set.Repositories) != len(pinned.Repositories) {
+		t.Fatalf("DTP-V1-003: %d repositories, want the %d of RCF-V1-007", len(set.Repositories), len(pinned.Repositories))
+	}
+	for i, repo := range set.Repositories {
+		want := pinned.Repositories[i]
+		if repo.Name != want.Name || repo.URL != want.URL || repo.Commit != want.Commit || repo.Evidence != want.Evidence || !slices.Equal(repo.Scopes, want.Scopes) {
+			t.Errorf("DTP-V1-003: %s is not the repository RCF-V1-007 pins as %s", repo.Name, want.Name)
+		}
+	}
+
+	raw, err := os.ReadFile(dtpQuerySetPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	digest, err := os.ReadFile(dtpQuerySetDigest)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, edit := range []struct{ name, from, to string }{
+		{"query", "internal/doccorpus/query.go", "internal/doccorpus/read.go"},
+		{"expectation", `"expect": "empty"`, `"expect": "records"`},
+	} {
+		edited := bytes.Replace(raw, []byte(edit.from), []byte(edit.to), 1)
+		if bytes.Equal(edited, raw) {
+			t.Fatalf("the %s edit changed nothing", edit.name)
+		}
+		if _, _, err := dtpParseQuerySet(edited, digest); err == nil || !strings.Contains(err.Error(), "an edit starts a new set") {
+			t.Errorf("DTP-V1-003: an edited %s passed: %v", edit.name, err)
+		}
+	}
+
+	for _, preview := range []struct {
+		entry, tool string
+		inputs      []string
+	}{
+		{"corvint-01", "corvint.docs_locate", []string{"query", "kind", "paths"}},
+		{"corvint-06", "corvint.docs_claims", []string{"paths", "kind", "exclude_kind", "state", "qualifier", "run"}},
+	} {
+		for _, input := range preview.inputs {
+			edited, err := json.Marshal(dtpWithInput(set, preview.entry, input))
+			if err != nil {
+				t.Fatal(err)
+			}
+			_, _, err = dtpParseQuerySet(edited, []byte(rcfDigest(edited)+"  queries.json\n"))
+			if err == nil || !strings.Contains(err.Error(), preview.entry+":") || !strings.Contains(err.Error(), strconv.Quote(input)) {
+				t.Errorf("DTP-V1-003: %s with the preview input %s passed or is not named: %v", preview.tool, input, err)
+			}
+		}
+	}
+}
+
+// dtpWithInput copies the set with one entry's input replaced by the named one.
+func dtpWithInput(set dtpQuerySet, entry, input string) dtpQuerySet {
+	set.Repositories = slices.Clone(set.Repositories)
+	for i := range set.Repositories {
+		set.Repositories[i].Queries = slices.Clone(set.Repositories[i].Queries)
+		for j := range set.Repositories[i].Queries {
+			if q := &set.Repositories[i].Queries[j]; q.ID == entry {
+				q.Arguments = map[string]string{input: "value"}
+			}
+		}
+	}
+	return set
+}

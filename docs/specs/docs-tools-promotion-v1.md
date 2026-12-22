@@ -291,6 +291,10 @@ Each entry names the task in `tasks.md`, then the requirements, implementation a
   and the batch answer are in none of them. Evidence: `TestDTPV1006DocsToolSchemas` and
   `TestDTPV1006DocsToolOutputs`, which also inject a renamed, a removed and a retyped member and a
   changed preview input.
+- Task 4.1 (DTP-V1-003): the frozen set of 45 queries, digest
+  `3c2044eb9559e7f30d2f0b2a1580f33db9ab8f9d1eefad2443ef8d29d0dcac64`, under
+  `cmd/corvint-docs/testdata/dtp-v1-qualification/`. Evidence: `TestDTPV1003FrozenQuerySet`, which
+  also refuses an edited query, an edited expectation and each preview input by entry name.
 - Tasks 4.4 and 5.1 to 6.1 (DTP-V1-002, DTP-V1-009 and the binding run of DTP-V1-004): `NOT_RUN`.
   The three tools stay `experimental`, and no qualification pin exists.
 

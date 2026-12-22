@@ -34,7 +34,7 @@ only in task 5.1, after the qualification of task 4.4 passes.
 
 ## 4. Qualification
 
-- [ ] 4.1 Commit `queries.json` and `queries.sha256` under
+- [x] 4.1 Commit `queries.json` and `queries.sha256` under
   `cmd/corvint-docs/testdata/dtp-v1-qualification/`, with `TestDTPV1003FrozenQuerySet`.
   Fifteen queries for each repository, 45 in all: five path queries for `locate`, five for `claims`
   with at least two path and two text queries, and five IDs for `related`.
