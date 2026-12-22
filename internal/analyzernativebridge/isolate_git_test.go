@@ -12,7 +12,12 @@ import (
 func TestMain(m *testing.M) {
 	// A caller's pinned dates would otherwise leak into fixture commits and
 	// change their SHAs, as testsupport.IsolateGit also guards (V1-4695).
-	for _, variable := range []string{"GIT_AUTHOR_DATE", "GIT_COMMITTER_DATE"} {
+	// A caller's repository would take the fixtures' writes.
+	for _, variable := range []string{
+		"GIT_AUTHOR_DATE", "GIT_COMMITTER_DATE",
+		"GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_COMMON_DIR", "GIT_PREFIX", "GIT_NAMESPACE",
+		"GIT_OBJECT_DIRECTORY", "GIT_ALTERNATE_OBJECT_DIRECTORIES",
+	} {
 		if err := os.Unsetenv(variable); err != nil {
 			panic(err)
 		}

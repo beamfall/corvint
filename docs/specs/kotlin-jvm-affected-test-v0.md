@@ -143,7 +143,7 @@ composed annotations, external inherited tests/specs, generated sources, custom 
 DI/service loading, resources, fixtures, and build-logic-defined source sets cannot be closed by
 this source-only adapter and remain unknown. Kotlin under conventional `buildSrc`/`build-logic`
 paths and Kotlin Gradle scripts conservatively reaches repository tests instead of being treated as
-ordinary application source. A wildcard import whose name is no repository package imports the
+ordinary application source; a test of the build logic itself stays a runnable test. A wildcard import whose name is no repository package imports the
 members of a class, object, or enum, so it resolves through that declaration or its enclosing
 package exactly as a single-name import does. When a top-level declaration and a package share the
 qualified name an import walks back to, both remain candidate edges and the ambiguous-declaration

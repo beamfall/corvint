@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -376,7 +377,6 @@ func TestTCQV0051ModulePathNamesTheFile(t *testing.T) {
 	if _, err := openSession(t, root).Prepare(ctx(), PrepareOptions{Base: base, Target: target}); err != nil {
 		t.Fatal(err)
 	}
-	const span = ":3.16,3.27 1 1\n"
 	for _, tc := range []struct {
 		profile string
 		covered []string
@@ -385,23 +385,84 @@ func TestTCQV0051ModulePathNamesTheFile(t *testing.T) {
 		{"example.com/server/server/util.go" + span, []string{"server/util.go"}},
 		{"example.com/server/tool/util.go" + span, []string{"tool/util.go"}},
 		{"example.com/server/util.go" + span + "example.com/server/server/util.go" + span, []string{"server/util.go", "util.go"}},
+		{"example.com/server/internal/server/util.go" + span, nil}, // generated and not tracked
 		{"elsewhere/server/util.go" + span, []string{"server/util.go"}},
 	} {
-		writeFile(t, root, "cover.out", "mode: set\n"+tc.profile)
-		if _, err := openSession(t, root).Cover(ctx(), CoverOptions{
-			MapPath: wire.ExcludedCEMPath, Coverprofile: "cover.out", TestRun: "go test ./...", Output: witnessMap,
-		}); err != nil {
-			t.Fatalf("profile %q: %v", tc.profile, err)
-		}
-		var covered []string
-		for _, hunk := range readMapAt(t, root, witnessMap).Hunks {
-			if hunk.Coverage.State == wire.CoverageCovered {
-				covered = append(covered, hunk.Path)
+		requireCovered(t, root, tc.profile, tc.covered)
+	}
+}
+
+// TestTCQV0051ModulePathAtTheHead: the module path is the one the head's go.mod
+// declares, whether the patch changes it, moves the file or creates it.
+func TestTCQV0051ModulePathAtTheHead(t *testing.T) {
+	t.Parallel()
+	util := func(n string) string { return "package m\n\nfunc F() int { return " + n + " }\n" }
+	for name, tc := range map[string]struct {
+		base, target map[string]string
+		move         [2]string
+		profile      string
+		covered      []string
+	}{
+		"renamed module": {
+			base:    map[string]string{"go.mod": "module example.com/old\n\ngo 1.27.0\n"},
+			target:  map[string]string{"go.mod": "module example.com/server\n\ngo 1.27.0\n"},
+			profile: "example.com/server/util.go", covered: []string{"util.go"},
+		},
+		"created module": {
+			target:  map[string]string{"go.mod": "module example.com/server\n\ngo 1.27.0\n"},
+			profile: "example.com/server/util.go", covered: []string{"util.go"},
+		},
+		"changed elsewhere": {
+			base:    map[string]string{"go.mod": "module example.com/server\n\ngo 1.26.0\n"},
+			target:  map[string]string{"go.mod": "module example.com/server\n\ngo 1.27.0\n"},
+			profile: "example.com/server/util.go", covered: []string{"util.go"},
+		},
+		"moved go.mod": {
+			base:    map[string]string{"nested/go.mod": "module example.com/server\n\ngo 1.27.0\n"},
+			move:    [2]string{"nested/go.mod", "go.mod"},
+			profile: "example.com/server/util.go", covered: []string{"util.go"},
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			root, _, _ := makeCalcRepo(t)
+			gitCmd(t, root, "rm", "-q", "--ignore-unmatch", "go.mod")
+			files := map[string]string{"util.go": util("1"), "server/util.go": util("1")}
+			maps.Copy(files, tc.base)
+			base := commitRange(t, root, files)
+			if tc.move[0] != "" {
+				gitCmd(t, root, "mv", tc.move[0], tc.move[1])
 			}
+			files = map[string]string{"util.go": util("2"), "server/util.go": util("2")}
+			maps.Copy(files, tc.target)
+			target := commitRange(t, root, files)
+			if _, err := openSession(t, root).Prepare(ctx(), PrepareOptions{Base: base, Target: target}); err != nil {
+				t.Fatal(err)
+			}
+			requireCovered(t, root, tc.profile+span, tc.covered)
+		})
+	}
+}
+
+// span is a covered profile block over line 3.
+const span = ":3.16,3.27 1 1\n"
+
+func requireCovered(t *testing.T, root, profile string, want []string) {
+	t.Helper()
+	writeFile(t, root, "cover.out", "mode: set\n"+profile)
+	if _, err := openSession(t, root).Cover(ctx(), CoverOptions{
+		MapPath: wire.ExcludedCEMPath, Coverprofile: "cover.out", TestRun: "go test ./...", Output: witnessMap,
+	}); err != nil {
+		t.Fatalf("profile %q: %v", profile, err)
+	}
+	var covered []string
+	for _, hunk := range readMapAt(t, root, witnessMap).Hunks {
+		if hunk.Coverage.State == wire.CoverageCovered {
+			covered = append(covered, hunk.Path)
 		}
-		slices.Sort(covered)
-		if !slices.Equal(covered, tc.covered) {
-			t.Errorf("profile %q covers %v, want %v", tc.profile, covered, tc.covered)
-		}
+	}
+	slices.Sort(covered)
+	if !slices.Equal(covered, want) {
+		t.Errorf("profile %q covers %v, want %v", profile, covered, want)
 	}
 }

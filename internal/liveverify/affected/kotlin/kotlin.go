@@ -358,7 +358,9 @@ func makeObservation(relative string, scan sourceScan, layout buildLayout, front
 		aliases:     scan.aliases,
 		imports:     scan.imports,
 	}
-	if isBuildConfiguration(relative) {
+	// A build's own test still runs: only its other sources are configuration.
+	ownTest := scan.test && conventionalTestSource(relative) && strings.HasSuffix(relative, ".kt")
+	if isBuildConfiguration(relative) && !ownTest {
 		observation.config = true
 		observation.unit = affected.Unit{ID: "kotlin:config:" + relative, Sources: []string{relative}}
 		return observation

@@ -640,8 +640,9 @@ it qualifies a claim without proving adequacy or correctness.
   discovers profiles, runs tests, or accepts a second parser. The witness records the profile's
   SHA-256 and the operator's `--test-run` identity (1..256 bytes, no control characters)
   verbatim; Corvint never derives, verifies, or normalizes either. A Go profile path that starts
-  with a module path declared by a `go.mod` of the map's base revision belongs to the file it names
-  in that module, the longest module path first, when that file is tracked at the map's head. Any
+  with a module path declared by a `go.mod` at the map's head belongs to the file it names in that
+  module, the longest module path first, or to no path when that file is not tracked at the map's
+  head; a module path that two `go.mod` files declare is not one. Any
   other profile path belongs to the longest path tracked at the map's head that equals it or that it ends in after a `/`, so
   `m/sub/util.go` belongs to `sub/util.go` and never to the root `util.go`; it matches the hunk
   path it belongs to and no other. The paths tracked at the map's head are those of its base

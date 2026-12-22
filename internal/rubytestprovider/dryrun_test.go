@@ -50,6 +50,12 @@ func TestLPCVV0090DryRunIsInfrastructure(t *testing.T) {
 		"xdg file":           {file: "~/.config/rspec/options", body: "--dry-run\n", report: stock, want: true},
 		"custom file":        {file: "ci.rspec", body: "--dry-run\n", argv: []string{"--options", "ci.rspec"}, report: stock, want: true},
 		"replaced file":      {file: ".rspec", body: "--dry-run\n", argv: []string{"--options", "clean.rspec"}, report: stock},
+		"uppercase option":   {file: ".rspec", body: "--dry-run\n", argv: []string{"--OPTIONS", "clean.rspec"}, report: stock},
+		"uppercase custom":   {file: "ci.rspec", body: "--dry-run\n", argv: []string{"--Options=ci.rspec"}, report: stock, want: true},
+		"text in a file":     {file: ".rspec", body: "--example 'supports --dry-run'\n--tag \"a --dry-run\"\n", report: stock},
+		"text in an option":  {argv: []string{"--example", "supports --dry-run", "-esupports --dry-run", "--pattern=a --dry-run b"}, report: stock},
+		"text in SPEC_OPTS":  {specOpts: "-e 'supports --dry-run'", report: stock},
+		"quoted option":      {file: ".rspec", body: "--example 'a b' \"--dry-run\"\n", report: stock, want: true},
 		"missing custom":     {file: ".rspec", body: "--dry-run\n", argv: []string{"--options", "absent.rspec"}, report: stock, want: true},
 		"environment":        {specOpts: "--color --dry-run", report: stock, want: true},
 		"command":            {argv: []string{"--dry-run"}, report: stock, want: true},
@@ -72,6 +78,33 @@ func TestLPCVV0090DryRunIsInfrastructure(t *testing.T) {
 			rspec := append([]string{fakeRSpec(t, test.report, 0)}, test.argv...)
 			requireDryRun(t, run(t, Config{Dir: root, RSpec: rspec, Formatter: test.formatter}), test.want)
 		})
+	}
+}
+
+// LPCV-V0-090: an options flag of a program before RSpec replaces none of
+// RSpec's own files.
+func TestLPCVV0090OnlyRSpecsOptionReplacesItsFiles(t *testing.T) {
+	root := t.TempDir()
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("XDG_CONFIG_HOME", "")
+	t.Setenv("SPEC_OPTS", "")
+	write(t, filepath.Join(root, ".rspec"), "--dry-run\n", 0o644)
+	for _, name := range []string{"wrap.py", "clean.rspec"} {
+		write(t, filepath.Join(root, name), "", 0o644)
+	}
+	for command, want := range map[string]string{
+		"python3 -O wrap.py rspec":                   ".rspec",
+		"python3 -O wrap.py":                         ".rspec",
+		"rspec --options clean.rspec":                "",
+		"bundle exec rspec -O clean.rspec":           "",
+		"python3 -O wrap.py bin/rspec -Oclean.rspec": "",
+		"ruby run.rb -- --options clean.rspec":       "",
+		"python3 -O wrap.py ruby run.rb -- --color":  ".rspec",
+		"tool --options clean.rspec sh -c rspec":     ".rspec",
+	} {
+		if got := dryRunRequested(root, strings.Fields(command)); got != want {
+			t.Errorf("%s: %q, want %q", command, got, want)
+		}
 	}
 }
 

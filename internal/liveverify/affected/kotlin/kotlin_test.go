@@ -5,6 +5,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"testing"
@@ -609,6 +610,31 @@ func TestBuildLogicChangeReachesEveryTest(t *testing.T) {
 		plan := affected.Select(graph, []string{convention})
 		if got := plan.SelectedTests(); len(got) != 1 || got[0] != "app/src/test/kotlin/example/ExampleTest.kt" {
 			t.Fatalf("%s selected=%v", convention, got)
+		}
+	}
+}
+
+// A test of the build logic itself runs when it or that logic changes.
+func TestBuildLogicOwnTestStaysRunnable(t *testing.T) {
+	const appTest = "app/src/test/kotlin/example/ExampleTest.kt"
+	for _, build := range []string{"buildSrc", "tooling/buildSrc", "build-logic", "tooling/build-logic"} {
+		root := t.TempDir()
+		convention := build + "/src/main/kotlin/Conv.kt"
+		own := build + "/src/test/kotlin/ConvTest.kt"
+		write(t, root, "settings.gradle.kts", "rootProject.name = \"fixture\"\n")
+		write(t, root, convention, "import org.gradle.api.tasks.testing.Test\nclass Conv\n")
+		write(t, root, own, "import org.junit.Test\nclass ConvTest { @Test fun works() { Conv() } }\n")
+		write(t, root, appTest, junit("example", "ExampleTest", "example.Subject"))
+		graph, err := affected.Build(context.Background(), root, New())
+		if err != nil {
+			t.Fatal(err)
+		}
+		for changed, want := range map[string][]string{own: {own}, convention: {appTest, own}} {
+			got := affected.Select(graph, []string{changed}).SelectedTests()
+			slices.Sort(got)
+			if !slices.Equal(got, want) {
+				t.Errorf("%s selected=%v want %v", changed, got, want)
+			}
 		}
 	}
 }

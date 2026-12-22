@@ -71,7 +71,7 @@ func (s *Session) Cover(ctx context.Context, options CoverOptions) (map[string]a
 	if err != nil {
 		return nil, err
 	}
-	modules, err := s.goModules(ctx, document.BaseRevision, tracked)
+	modules, err := s.goModules(ctx, document.BaseRevision, tracked, parsed)
 	if err != nil {
 		return nil, err
 	}
@@ -211,58 +211,111 @@ func (s *Session) trackedAtHead(ctx context.Context, base string, parsed *patch.
 	return tracked, nil
 }
 
-// goModules gives the module path that each tracked go.mod declares at the base
-// revision, with the directory prefix of its files. One the base lacks or that
-// does not name its module plainly is left to the suffix rule.
-func (s *Session) goModules(ctx context.Context, base string, tracked map[string]bool) (map[string]string, error) {
+// goModules gives the module path that each go.mod tracked at the map's head
+// declares there, with the directory prefix of its files. The patch supplies a
+// module line it adds; otherwise the base content, under the file's old name
+// when the patch renames it, still holds. A go.mod that does not name its
+// module plainly is left to the suffix rule.
+func (s *Session) goModules(ctx context.Context, base string, tracked map[string]bool, parsed *patch.Patch) (map[string]string, error) {
 	defer s.repository.BeginObjectSession()()
+	changed := map[string]*patch.Group{}
+	for _, group := range parsed.Groups {
+		if group.NewPath != nil {
+			changed[*group.NewPath] = group
+		}
+	}
 	modules := map[string]string{}
 	for name := range tracked {
 		prefix, isModule := strings.CutSuffix(name, "go.mod")
 		if !isModule || prefix != "" && !strings.HasSuffix(prefix, "/") {
 			continue
 		}
-		entry, exists, err := s.repository.LookupTreeEntry(ctx, base, name)
-		if err != nil {
-			return nil, err
-		}
-		if !exists || entry.Type != "blob" {
-			continue
-		}
-		data, err := s.repository.BlobBytes(ctx, entry.OID)
-		if err != nil {
-			return nil, err
-		}
-		for line := range strings.Lines(string(data)) {
-			if fields := strings.Fields(line); len(fields) > 1 && fields[0] == "module" {
-				module := strings.Trim(fields[1], "\"`")
-				// Two files that declare one module path leave it to the suffix rule.
-				if _, twice := modules[module]; twice {
-					prefix = noModule
-				}
-				modules[module] = prefix
-				break
+		module, source := "", name
+		if group := changed[name]; group != nil {
+			module, source = addedModule(group), ""
+			if group.OldPath != nil {
+				source = *group.OldPath
 			}
 		}
+		if module == "" && source != "" {
+			var err error
+			if module, err = s.baseModule(ctx, base, source); err != nil {
+				return nil, err
+			}
+		}
+		if module == "" {
+			continue
+		}
+		// Two files that declare one module path leave it to the suffix rule.
+		if _, twice := modules[module]; twice {
+			prefix = noModule
+		}
+		modules[module] = prefix
 	}
 	return modules, nil
 }
 
-// noModule is a directory prefix that no tracked path has.
+// baseModule is the module path the go.mod at name declares at the base
+// revision, "" for none.
+func (s *Session) baseModule(ctx context.Context, base, name string) (string, error) {
+	entry, exists, err := s.repository.LookupTreeEntry(ctx, base, name)
+	if err != nil || !exists || entry.Type != "blob" {
+		return "", err
+	}
+	data, err := s.repository.BlobBytes(ctx, entry.OID)
+	if err != nil {
+		return "", err
+	}
+	for line := range strings.Lines(string(data)) {
+		if module := moduleLine(line); module != "" {
+			return module, nil
+		}
+	}
+	return "", nil
+}
+
+// addedModule is the module path a changed go.mod's added lines declare, "" for
+// none.
+func addedModule(group *patch.Group) string {
+	for _, hunk := range group.Hunks {
+		for _, body := range hunk.Body {
+			if body.Prefix != '+' {
+				continue
+			}
+			if module := moduleLine(string(body.Payload)); module != "" {
+				return module
+			}
+		}
+	}
+	return ""
+}
+
+// moduleLine is the module path one go.mod line declares, "" for none.
+func moduleLine(line string) string {
+	if fields := strings.Fields(line); len(fields) > 1 && fields[0] == "module" {
+		return strings.Trim(fields[1], "\"`")
+	}
+	return ""
+}
+
+// noModule marks a module path that two files declare.
 const noModule = "/"
 
 // profileOwners gives each profile path the tracked path it belongs to
 // (TCQ-V0-051). A Go file is found through the longest module path it starts
 // with, so github.com/o/server/util.go is the root util.go of module
-// github.com/o/server and not server/util.go. Any other belongs to the longest
+// github.com/o/server and not server/util.go; when that file is not tracked
+// (generated and ignored, say) the path belongs to none. Any other belongs to the longest
 // tracked path that equals it or that it ends in after a "/", so a block of
 // m/sub/util.go is never one of util.go. One that ends in no tracked path has
 // no entry.
 func profileOwners(lines map[string][]lineInterval, tracked map[string]bool, modules map[string]string) map[string]string {
 	owners := map[string]string{}
 	for profilePath := range lines {
-		if path := moduleFile(profilePath, modules); tracked[path] {
-			owners[profilePath] = path
+		if path := moduleFile(profilePath, modules); path != "" {
+			if tracked[path] {
+				owners[profilePath] = path
+			}
 			continue
 		}
 		for candidate, more := profilePath, true; more; _, candidate, more = strings.Cut(candidate, "/") {
@@ -276,13 +329,17 @@ func profileOwners(lines map[string][]lineInterval, tracked map[string]bool, mod
 }
 
 // moduleFile is the repository path of a Go profile path under the longest
-// module path it starts with, "" for none.
+// module path it starts with, "" when it starts with none or two files declare
+// that one.
 func moduleFile(profilePath string, modules map[string]string) string {
 	if !strings.HasSuffix(profilePath, ".go") {
 		return ""
 	}
 	for end := strings.LastIndexByte(profilePath, '/'); end > 0; end = strings.LastIndexByte(profilePath[:end], '/') {
 		if prefix, ok := modules[profilePath[:end]]; ok {
+			if prefix == noModule {
+				return ""
+			}
 			return prefix + profilePath[end+1:]
 		}
 	}

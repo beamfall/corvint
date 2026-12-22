@@ -23,6 +23,11 @@ func TestRSpecDryRunRefused(t *testing.T) {
 		{name: "config replaces project options", file: ".rspec", content: "--dry-run\n", config: "ci.rspec"},
 		{name: "exec prefix", prefix: []string{"exec", "rspec", "--dry-run"}, refused: true},
 		{name: "exec prefix environment", prefix: []string{"run", "-e", "SPEC_OPTS=--dry-run", "image", "rspec"}, refused: true},
+		{name: "exec prefix attached environment", prefix: []string{"run", "--env=SPEC_OPTS=--color --dry-run", "image", "rspec"}, refused: true},
+		{name: "exec prefix shell command", prefix: []string{"sh", "-c", "cd app && exec rspec --dry-run \"$@\""}, refused: true},
+		{name: "exec prefix shell environment", prefix: []string{"bash", "-lc", "SPEC_OPTS='--color --dry-run' rspec"}, refused: true},
+		{name: "exec prefix example text", prefix: []string{"exec", "rspec", "--example", "supports --dry-run"}},
+		{name: "example text", file: ".rspec", content: "--example 'supports --dry-run'\n"},
 		{name: "commented out", file: ".rspec", content: "# --dry-run\n"},
 		{name: "no options"},
 	} {
