@@ -10,16 +10,26 @@ The lane copies each statement below into `proof-repositories-v1.md`, inside its
 
 The rule MUST be committed with its SHA-256 before any run: licence MIT, Apache-2.0 or BSD; at least
 500 tests; full suite at most 30 minutes of elapsed CI time; default-branch green rate at least 85
-percent; at least 100 merged PRs in 12 months. Elapsed CI time is the time from the earliest start
-to the latest end of the jobs in the workflow run that runs that runner's tests, never the sum of
-the jobs, and it is the same for all seven runners. Every job that ran in that run counts, skipped
-jobs do not, and the run MUST be a completed run with one attempt. (Amended 2026-12-22: "elapsed CI
-time" is the owner's answer quoted in PRR-V1-010; which jobs and which run count is proposed.) The
-green rate MUST be computed as successful runs divided by completed
-runs of the repository's named test workflow on default-branch pushes over the 90 days before the
-seal, read from the GitHub Actions API; the manifest names the workflow. Each named repository's
-values MUST be measured before the rule is hashed. The Playwright repository MUST additionally run
-browser E2E against a running application. (G12, review release-tasks 15)
+percent; at least 100 merged PRs in 12 months. The green rate MUST be computed as successful runs
+divided by completed runs of the repository's named test workflow on default-branch pushes over the
+90 days before the seal, read from the GitHub Actions API; the manifest names the workflow. Each
+named repository's values MUST be measured before the rule is hashed. The Playwright repository MUST
+additionally run browser E2E against a running application. (G12, review release-tasks 15)
+
+Suite time (proposed 2026-12-22, this whole paragraph; the owner approved only that the 30-minute
+limit is measured as elapsed CI time, in the answer quoted in PRR-V1-010). The suite time MUST be
+measured in the same way for all seven runners: it is the median elapsed time of the latest 20
+successful runs with a single attempt of the workflow that the green rate names, on the default
+branch, started by a push or a schedule. The latest runs are the latest ones created on or before
+the last day of the green-rate window, UTC. Where fewer than 20 exist, all of them count. Elapsed
+time is the time from the earliest job start to the latest job end, counting every job that ran and
+no skipped job, never the sum of the jobs. There is one fallback: where the workflow has no such run
+on the default branch, its pull-request runs on any branch are read instead, with everything else
+unchanged, and the manifest records that it uses the fallback. The rule file MUST state this
+definition in full, so that the rule's hash binds it, and a rule file that leaves out a part or
+states another definition is refused. The manifest MUST record the count and, for each run, its ID,
+its attempt and its elapsed minutes. A wrong count, an attempt other than 1 and a stated suite time
+that is not the median of the listed runs are refused.
 
 #### Scenario: Rule edited after a run
 
@@ -33,6 +43,14 @@ browser E2E against a running application. (G12, review release-tasks 15)
   before the seal, 160 of them successful
 - **WHEN** the rule check runs
 - **THEN** the recorded green rate is 88.9 percent with the API query as its source
+
+#### Scenario: Suite time computed
+
+- **GIVEN** 20 listed runs with a single attempt, nine of them longer than 30 minutes, and a median of
+  28.5 minutes
+- **WHEN** the rule check runs
+- **THEN** the suite time is 28.5 minutes and passes, and a manifest that states the time of one run
+  instead is refused
 
 ### Requirement: PRR-V1-002 Seven named repositories
 
@@ -64,10 +82,11 @@ fetched at the pinned SHA, never vendored. (G1, G12)
 Flows on the pinned Playwright repository (decided 2026-11-09 under R42, A16). Agents write the
 flow declarations on the JupyterLab pin. Corvint proposes links and the owner accepts them, per
 flow, with `corvint-docs flows accept --flow ID --by NAME`. The target is 10 flows with at least 40
-accepted links, accepted in one sitting by 2026-12-04. The flow file MUST then be frozen and its
-hash recorded in the JupyterLab manifest before the Playwright fault set is sealed (FIH-V1-002).
-The acceptances are the owner's act. Held-out repositories get no flows (PRR-V1-007). (Amended
-2026-12-22 by the owner's answer quoted in PRR-V1-010; it named freeCodeCamp before.)
+accepted links, accepted in one sitting. The date set for that, 2026-12-04, was missed; a new date
+is needed from the owner. The flow file MUST then be frozen and its hash recorded in the JupyterLab
+manifest before the Playwright fault set is sealed (FIH-V1-002). The acceptances are the owner's
+act. Held-out repositories get no flows (PRR-V1-007). (Amended 2026-12-22 by the owner's answer
+quoted in PRR-V1-010; it named freeCodeCamp before.)
 
 Qualification mirrors (decided 2026-11-09 under R42, N4; recorded with low confidence). The seven
 named repositories each need a public mirror in the `beamfall` organisation, a pushed copy of the
@@ -224,8 +243,10 @@ no other criterion may use it. Only two cases MUST go back to the owner: a Minit
 is a second Rails component, and Playwright if freeCodeCamp fails with no passing candidate. The
 Playwright case is decided: freeCodeCamp failed, and the owner was asked "use JupyterLab as the
 Playwright proof repository, with the 30-minute limit measured as elapsed CI time?" and answered
-"all three approved" on 2026-12-22. jupyterlab/jupyterlab replaces freeCodeCamp. (G12a, G10; R42
-(panel pick) A13)
+"all three approved" on 2026-12-22. That answer approves two things here: JupyterLab as the
+Playwright repository, and the 30-minute limit measured as elapsed CI time. The question has only
+these two parts; this record does not know what the third item was and claims no approval from it.
+jupyterlab/jupyterlab replaces freeCodeCamp. (G12a, G10; R42 (panel pick) A13)
 
 #### Scenario: Flask fails activity
 

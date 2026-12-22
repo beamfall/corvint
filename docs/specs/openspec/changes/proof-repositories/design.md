@@ -26,10 +26,10 @@ Status: proposed (2026-11-09). Requirement text lives in `specs/proof-repositori
 8. Cypress is dropped from 1.0 and listed as post-1.0 (owner decision R6 (2026-11-09)).
 9. Flows on the pinned Playwright repository (decided 2026-11-09 under R42, A16). Agents write the
    flow declarations on the JupyterLab pin; the owner accepts links per flow. Target: 10 flows
-   with at least 40 accepted links, accepted in one sitting by 2026-12-04, then frozen and hashed
-   into the manifest before the Playwright fault set is sealed. The acceptances are the owner's
-   act. The 10 and the 40 are panel numbers. (Amended 2026-12-22: JupyterLab replaces
-   freeCodeCamp by the owner's answer quoted in PRR-V1-010.)
+   with at least 40 accepted links, accepted in one sitting, then frozen and hashed into the
+   manifest before the Playwright fault set is sealed. The date set for that, 2026-12-04, was
+   missed; a new date is needed from the owner. The acceptances are the owner's act. The
+   10 and the 40 are panel numbers. (Amended 2026-12-22: JupyterLab replaces freeCodeCamp by the owner's answer quoted in PRR-V1-010.)
 10. Qualification mirrors (decided 2026-11-09 under R42, N4; low confidence). Seven public mirrors
     `beamfall/corvint-qual-<runner>` (`go`, `vitest`, `jest`, `playwright`, `pytest`, `rspec`,
     `minitest`) are needed by 2026-11-27. Each is a pushed copy of the pinned commit, not a GitHub
@@ -187,8 +187,9 @@ V1-0019 single untouched repository. Requirement IDs are retired, not reused.
   frozen with the manifest (review completeness F16). It can only start after the draw. Settled
   (decided 2026-11-09 under R42, N7): N7 is closed by A12, and A14 added the Go repository on the
   same terms.
-- Open for the owner to act on, not to decide: the link acceptances on the JupyterLab pin by
-  2026-12-04 (A16) and the creation of the seven mirrors by 2026-11-27 (N4).
+- Open for the owner to act on, not to decide: the link acceptances on the JupyterLab pin
+  (A16; the date 2026-12-04 was missed and a new one is needed from the owner) and the creation of the seven
+  mirrors by 2026-11-27 (N4).
 - Decided, R42 (panel pick) A9: held-out sets pass at up to 3 misses in 100, each published with
   its interval, filed P1 and fixed before the candidate; named sets allow zero known misses
   (PRR-V1-008).

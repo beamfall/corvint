@@ -62,10 +62,33 @@
     "suiteMinutes": {
       "status": "OBSERVED",
       "value": 1.4,
-      "method": "elapsed CI time: earliest start to latest end of the 5 jobs that ran in the workflow run; unit tests on Ubuntu and Windows, e2e, lint and type checks",
-      "source": "https://api.github.com/repos/vuejs/core/actions/runs/50928659163/jobs",
-      "commit": "132459294e814399d3e9e9f8f0fb8cc5bd30a4e2",
-      "date": "2026-12-22"
+      "method": "median elapsed CI time by the suiteTime definition of rule.json; elapsed time of a run from its jobs at /actions/runs/ID/jobs. Unit tests on Ubuntu and Windows, e2e, lint and type checks.",
+      "source": "https://api.github.com/repos/vuejs/core/actions/workflows/8857134/runs?branch=main&created=%3C%3D2026-12-21T23:59:59Z",
+      "date": "2026-12-22",
+      "workflow": ".github/workflows/ci.yml",
+      "count": 20,
+      "runs": [
+        { "id": 50928659163, "attempt": 1, "event": "push", "createdAt": "2026-12-21T23:47:51Z", "commit": "132459294e814399d3e9e9f8f0fb8cc5bd30a4e2", "minutes": 1.4 },
+        { "id": 50804867914, "attempt": 1, "event": "push", "createdAt": "2026-12-21T12:52:58Z", "commit": "ea9e52cae8bf2cff3ea2c0163df772100d487ecd", "minutes": 1.52 },
+        { "id": 50614365473, "attempt": 1, "event": "push", "createdAt": "2026-12-20T10:38:03Z", "commit": "f6d7e14af7f5c581dff512dc510a6b3be4de25fa", "minutes": 1.48 },
+        { "id": 50263930676, "attempt": 1, "event": "push", "createdAt": "2026-12-18T09:12:37Z", "commit": "c4718f17f1b168317f326c916419ca26696ffced", "minutes": 1.07 },
+        { "id": 50245178653, "attempt": 1, "event": "push", "createdAt": "2026-12-18T07:05:14Z", "commit": "b1b5fc9b9b53c2e53c9da1867363bb21c9a9a951", "minutes": 1.48 },
+        { "id": 50241929933, "attempt": 1, "event": "push", "createdAt": "2026-12-18T06:40:59Z", "commit": "66fe123e2cf87e5e9ee752e0d90af2494ca3048c", "minutes": 1.17 },
+        { "id": 50236730351, "attempt": 1, "event": "push", "createdAt": "2026-12-18T06:02:04Z", "commit": "7a9a46adca1c8b4c710bcfdd3b3ec6c6a8901113", "minutes": 1.57 },
+        { "id": 50236108841, "attempt": 1, "event": "push", "createdAt": "2026-12-18T05:57:10Z", "commit": "566bc45990c700c1545bfe6d2a22a24559cd66a4", "minutes": 1.47 },
+        { "id": 50235234822, "attempt": 1, "event": "push", "createdAt": "2026-12-18T05:50:10Z", "commit": "7393cdaee32b94d2d2ca551fb13175956c6a3af4", "minutes": 1.55 },
+        { "id": 50235070216, "attempt": 1, "event": "push", "createdAt": "2026-12-18T05:48:50Z", "commit": "55482292bab0cdc8c30856e6bb8869b441e93a26", "minutes": 1.3 },
+        { "id": 49753476839, "attempt": 1, "event": "push", "createdAt": "2026-12-16T08:27:43Z", "commit": "ede97e29f65bf635c08136a35b2b36d0eb6eb23e", "minutes": 1.45 },
+        { "id": 49708295861, "attempt": 1, "event": "push", "createdAt": "2026-12-16T03:14:22Z", "commit": "741da943ba51ef4757c40e2cd962e5bdea8fda95", "minutes": 1.27 },
+        { "id": 49678979205, "attempt": 1, "event": "push", "createdAt": "2026-12-15T23:58:48Z", "commit": "0021d1b99d6367e58d96fec0e77ce76ee6cca58f", "minutes": 1.18 },
+        { "id": 48498972570, "attempt": 1, "event": "push", "createdAt": "2026-12-10T07:49:26Z", "commit": "c38f697f17840716c2ce6cdaba26ed7853b1c1e3", "minutes": 1.42 },
+        { "id": 48498149888, "attempt": 1, "event": "push", "createdAt": "2026-12-10T07:43:50Z", "commit": "374a046fd4445af9ab3a7d573f951344c5b84ac9", "minutes": 1.35 },
+        { "id": 48497714169, "attempt": 1, "event": "push", "createdAt": "2026-12-10T07:40:50Z", "commit": "2fec7d53e6075b00df500c54a60373a27c11cab9", "minutes": 1.4 },
+        { "id": 48491756819, "attempt": 1, "event": "push", "createdAt": "2026-12-10T06:58:56Z", "commit": "a403872bf2ca80e0ba82bc61f48f6289118b841f", "minutes": 1.58 },
+        { "id": 48491711543, "attempt": 1, "event": "push", "createdAt": "2026-12-10T06:58:36Z", "commit": "bfec01b9a410cddb25ad02d61b26b6c1364edd4f", "minutes": 1.38 },
+        { "id": 48485913689, "attempt": 1, "event": "push", "createdAt": "2026-12-10T06:15:38Z", "commit": "597cc5461a1fe6156e97a5ec178d8419246516d4", "minutes": 1.12 },
+        { "id": 48249981737, "attempt": 1, "event": "push", "createdAt": "2026-12-09T07:12:07Z", "commit": "fc6940a2c4ec009d686bc8757fa6829915d02a31", "minutes": 1.15 }
+      ]
     },
     "greenRate": {
       "status": "OBSERVED",
@@ -90,7 +113,7 @@
     "vitejs/vite"
   ],
   "notes": [
-    "In 12 successful runs of the window the elapsed time had a median of 1.5 and a maximum of 1.6 minutes.",
+    "The 20 runs took 1.07 to 1.58 minutes. Run 50928659163 is at the pin; the others are on older commits of the default branch. Run 50241929933 ran only a release job and skipped the tests; the definition counts it, and without it the median is also 1.4.",
     "The repository names no exact Node version; the runner image has to fix one.",
     "The green rate is 0.5 points above the threshold.",
     "vitejs/vite measured 200 of 372 runs green and fails the rule."

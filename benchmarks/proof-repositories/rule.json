@@ -8,6 +8,28 @@
   ],
   "minTests": 500,
   "maxSuiteMinutes": 30,
+  "suiteTime": {
+    "statistic": "median",
+    "runs": 20,
+    "whenFewerExist": "all of them, with the count recorded",
+    "workflow": "the workflow the green rate names",
+    "branch": "default",
+    "events": [
+      "push",
+      "schedule"
+    ],
+    "conclusion": "success",
+    "attempt": 1,
+    "latest": "created on or before the last day of the green-rate window, UTC",
+    "elapsed": "earliest job start to latest job end, counting every job that ran and no skipped job",
+    "fallback": {
+      "when": "the workflow has no such run on the default branch",
+      "branch": "any",
+      "events": [
+        "pull_request"
+      ]
+    }
+  },
   "minGreenRatePercent": 85,
   "greenRateWindowDays": 90,
   "minMergedPullRequests": 100,

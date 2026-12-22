@@ -26,7 +26,8 @@ Each task names its requirement IDs and its proof.
    rule-hash-mismatch and held-out-swap tests.
    Open: the seven manifests pass and five swaps are recorded, Shopify/ruby-lsp for Rails and
    jupyterlab/jupyterlab for freeCodeCamp (owner's answer, 2026-12-22) included. The rule has no
-   hash: a reviewer has to confirm the Rails source URL first (Limits of the spec).
+   hash: the owner has to accept the wording of the suite-time definition in PRR-V1-001 first,
+   because a hash on main cannot change. A reviewer confirmed the Rails source on 2026-12-22.
 - [ ] 6 Run the draw once after the first candidate tag (REL-V1-002): seed is that tag's commit SHA;
    commit the draw record, then the drawn list with each repository's pin and check results. A
    drawn repository that proves unusable is reported, not replaced or redrawn (H3). Requirements:

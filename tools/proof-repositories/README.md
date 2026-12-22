@@ -34,9 +34,13 @@ check. A field that is absent or null is refused with `evidence-missing`, never 
 an empty list as `[]`. `check-manifest` lists as `open` what is not pinned yet, version ranges
 included. An empty `mirror` means the owner has not created that mirror; no URL is assumed.
 
-The suite time is elapsed CI time (PRR-V1-001): earliest start to latest end of all jobs that ran in
-the workflow run that runs that runner's tests, not the sum of the jobs. It is not the cost of a
-replay: the jobs of the recorded JupyterLab run last 14.2 minutes elapsed and 145.4 summed.
+The suite time is the median elapsed CI time of the latest 20 qualifying runs (PRR-V1-001).
+`suiteTime` in `rule.json` states the whole definition, and a rule that states another one is
+refused with `rule-invalid`. A manifest lists each run with its ID, attempt and elapsed minutes. The
+tool computes the median and refuses a wrong count, an attempt other than 1 or a stated value that
+differs from the median with `manifest-invalid`. It does not ask GitHub whether the runs are real.
+Elapsed time is not the cost of a replay: the JupyterLab runs have a median of 14.7 minutes elapsed
+and 135.7 summed.
 
 A swap needs a measured value of the primary that fails. For the green rate and the suite time,
 `check-swap` also accepts proof that the rule's source does not exist for the primary: a

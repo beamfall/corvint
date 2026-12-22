@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -36,6 +37,16 @@ func number(v float64) observation {
 	return observation{Status: observed, Value: &v, Method: "fixture", Source: testSource, Date: testDay}
 }
 
+// suite is a suite time of 20 runs that each took v minutes.
+func suite(v float64) suiteTime {
+	s := suiteTime{observation: number(v), Workflow: "test.yml", Count: 20}
+	for i := range s.Count {
+		s.Runs = append(s.Runs, suiteRun{ID: int64(100 - i), Attempt: 1, Event: "push",
+			CreatedAt: fmt.Sprintf("2026-12-21T10:%02d:00Z", 59-i), Commit: strings.Repeat("c", 40), Minutes: v})
+	}
+	return s
+}
+
 func text(v string) observation {
 	return observation{Status: observed, Text: v, Method: "fixture", Source: testSource, Date: testDay}
 }
@@ -49,7 +60,7 @@ func untouchedFixture() *untouched {
 func testRule() rule {
 	return rule{
 		Profile: ruleProfile, Licences: []string{"MIT", "Apache-2.0", "BSD-2-Clause", "BSD-3-Clause"},
-		MinTests: 500, MaxSuiteMinutes: 30, MinGreenRatePercent: 85, GreenRateWindowDays: 90,
+		MinTests: 500, MaxSuiteMinutes: 30, SuiteTime: suiteRule, MinGreenRatePercent: 85, GreenRateWindowDays: 90,
 		MinMergedPullRequests: 100, MergedPullRequestWindowMonths: 12, PlaywrightRequiresRunningApp: true,
 		Named: map[string]string{
 			"go": "fixture/go", "vitest": "fixture/vitest", "jest": "fixture/jest", "playwright": "fixture/playwright",
@@ -65,7 +76,7 @@ func testManifest(runner string) manifest {
 	m.Toolchains = []toolchain{{Name: runner, Version: "1.0.0", Source: testSource}}
 	m.ImageDigest = unread(notObserved, "fixture")
 	m.Measured = measurements{
-		Licence: text("MIT"), Tests: number(900), SuiteMinutes: number(12), MergedPullRequests: number(300),
+		Licence: text("MIT"), Tests: number(900), SuiteMinutes: suite(12), MergedPullRequests: number(300),
 		GreenRate: greenRate{Status: observed, Workflow: "test.yml", Successful: 160, Completed: 180, Percent: 88.9,
 			WindowStart: "2026-09-24", WindowEnd: testDay, Source: testSource, Date: testDay},
 	}

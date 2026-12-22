@@ -70,7 +70,7 @@ func TestRuleCriteria_PRR_V1_001(t *testing.T) {
 	}{
 		"licence":              {func(m *manifest) { m.Measured.Licence = text("GPL-3.0") }, fail},
 		"tests":                {func(m *manifest) { m.Measured.Tests = number(499) }, fail},
-		"suite-minutes":        {func(m *manifest) { m.Measured.SuiteMinutes = number(30.1) }, fail},
+		"suite-minutes":        {func(m *manifest) { m.Measured.SuiteMinutes = suite(30.1) }, fail},
 		"merged-pull-requests": {func(m *manifest) { m.Measured.MergedPullRequests = number(99) }, fail},
 		"running-app":          {func(m *manifest) { no := text("no"); m.Measured.RunningApp = &no }, fail},
 	} {
@@ -88,7 +88,7 @@ func TestRuleCriteria_PRR_V1_001(t *testing.T) {
 		}
 	}
 	m := testManifest("go")
-	m.Measured.SuiteMinutes = unread(notRun, "no box")
+	m.Measured.SuiteMinutes = suiteTime{observation: unread(notRun, "no box")}
 	if c := resultOf(t, evaluate(testRule(), m), "suite-minutes"); c.Result != notRun {
 		t.Fatalf("an unmeasured value was judged: %+v", c)
 	}
@@ -146,7 +146,7 @@ func TestHashRule_PRR_V1_001_002(t *testing.T) {
 		edit func(*manifest)
 		code string
 	}{
-		"unmeasured": {func(m *manifest) { m.Measured.SuiteMinutes = unread(notRun, "no box") }, "rule-values-unmeasured"},
+		"unmeasured": {func(m *manifest) { m.Measured.SuiteMinutes = suiteTime{observation: unread(notRun, "no box")} }, "rule-values-unmeasured"},
 		"failed":     {func(m *manifest) { m.Measured.Tests = number(3) }, "rule-failed"},
 	} {
 		rulePath, named := namedDir(t, func(m *manifest) {
@@ -292,7 +292,7 @@ func TestSwapUnmeasurable_PRR_V1_010(t *testing.T) {
 	}
 	// The replacement itself still has to be measured and pass.
 	m := swapped("green-rate", nil)
-	m.Measured.SuiteMinutes = unread(notObserved, "x")
+	m.Measured.SuiteMinutes = suiteTime{observation: unread(notObserved, "x")}
 	wantRefusal(t, checkSwap(testRule(), m, nil), "rule-values-unmeasured", "suite-minutes")
 
 	dir := t.TempDir()

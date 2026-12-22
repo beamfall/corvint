@@ -23,13 +23,13 @@ const (
 
 // rule is the selection rule (PRR-V1-001). Named binds the seven slugs, so a
 // later swap changes the rule's hash.
-// MaxSuiteMinutes limits elapsed CI time, from the earliest start to the latest
-// end of the jobs in the workflow run that runs the tests, not their sum.
+// MaxSuiteMinutes limits the elapsed CI time that SuiteTime defines.
 type rule struct {
 	Profile                       string            `json:"profile"`
 	Licences                      []string          `json:"licences"`
 	MinTests                      float64           `json:"minTests"`
 	MaxSuiteMinutes               float64           `json:"maxSuiteMinutes"`
+	SuiteTime                     suiteDefinition   `json:"suiteTime"`
 	MinGreenRatePercent           float64           `json:"minGreenRatePercent"`
 	GreenRateWindowDays           int               `json:"greenRateWindowDays"`
 	MinMergedPullRequests         float64           `json:"minMergedPullRequests"`
@@ -42,6 +42,9 @@ func (r rule) validate() error {
 	if r.Profile != ruleProfile || len(r.Licences) == 0 || r.MinTests <= 0 || r.MaxSuiteMinutes <= 0 || r.MinGreenRatePercent <= 0 ||
 		r.GreenRateWindowDays <= 0 || r.MinMergedPullRequests <= 0 || r.MergedPullRequestWindowMonths <= 0 {
 		return refuse("rule-invalid", "profile %q needs every threshold", r.Profile)
+	}
+	if !r.SuiteTime.known() {
+		return refuse("rule-invalid", "suiteTime is not the definition this tool applies")
 	}
 	if len(r.Named) != len(runners) {
 		return refuse("rule-invalid", "%d named repositories, want %d", len(r.Named), len(runners))
@@ -130,10 +133,11 @@ func evaluate(r rule, m manifest) []criterion {
 			green.Result = pass
 		}
 	}
+	suite := m.Measured.SuiteMinutes
 	cs := []criterion{
 		judgeLicence(r, m.Measured.Licence),
 		judgeNumber("tests", m.Measured.Tests, "tests", func(v float64) bool { return v >= r.MinTests }),
-		judgeNumber("suite-minutes", m.Measured.SuiteMinutes, "minutes", func(v float64) bool { return v <= r.MaxSuiteMinutes }),
+		judgeNumber("suite-minutes", suite.observation, fmt.Sprintf("minutes, median of %d runs", suite.Count), func(v float64) bool { return v <= r.MaxSuiteMinutes }),
 		green,
 		judgeActivity(r, m.Measured.MergedPullRequests),
 	}

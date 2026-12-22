@@ -24,11 +24,20 @@ pool and no gate on held-out runs (PRR-V1-001 to PRR-V1-011).
 - jupyterlab/jupyterlab for freeCodeCamp is the owner's decision, because PRR-V1-010 sends that case
   to the owner. Asked "use JupyterLab as the Playwright proof repository, with the 30-minute limit
   measured as elapsed CI time?", the owner answered on 2026-12-22: "all three approved".
-- The 30-minute limit is elapsed CI time for every runner: earliest start to latest end of the jobs
-  in the workflow run that runs that runner's tests. The owner's answer covers "elapsed CI time".
-  Two details are ours and marked proposed in PRR-V1-001: all jobs that ran count, lint and builds
-  included, because that is the literal reading and never the smaller number; and the recorded run
-  has one attempt, because a later re-run adds the idle time in between.
+- That answer approves two things here: JupyterLab as the Playwright repository, and the 30-minute
+  limit measured as elapsed CI time. How the elapsed time is measured is ours and is proposed until
+  the owner accepts it: the median of the latest 20 successful, single-attempt runs of the workflow
+  the green rate names, on the default branch, by push or schedule. All jobs that ran count, lint
+  and builds included. One recorded run let the recorder pick a run that passes; 20 runs by a rule
+  do not.
+- "Latest" ends at the last day of the green-rate window, so that a later reading gives the same
+  runs. It has no first day: a window would leave some repositories with few runs.
+- The one fallback reads pull-request runs where the workflow has no such run on the default branch.
+  No repository uses it. Shopify/ruby-lsp was the doubtful case; its workflow has 20 push runs on
+  main, back to 2026-07-13.
+- `rule.json` states the definition in `suiteTime`, so the hash binds it. The tool applies exactly
+  one definition and refuses a rule that states another. The manifests list the 20 runs, and the
+  tool computes the median from minutes with two decimals.
 - Shopify/ruby-lsp for Rails is an orchestrator decision under PRR-V1-010. Only a second Rails
   component would go to the owner, and this is not one. No Rails workflow on GitHub Actions runs the
   framework's tests, so neither its green rate nor its suite time has the source the rule reads.
@@ -42,9 +51,8 @@ pool and no gate on held-out runs (PRR-V1-001 to PRR-V1-011).
 - fastapi/fastapi is in no pool. Committed retrieval benchmarks ran Corvint on it, which
   PRR-V1-005 forbids. Owner decision R21 had expected it to be a candidate.
 - The rule file is committed without a hash. All seven repositories pass and `hash-rule` accepts the
-  rule, but the spec's Limits section wants a reviewer to confirm the Rails source URL before the
-  hash, and no reviewer has confirmed all 15 workflows. The reading below is the builder's own. A
-  hash cannot be taken back once it is on main, so it was not committed.
+  rule, but the wording of the suite-time definition needs the owner's acceptance. A hash cannot be
+  taken back once it is on main, so it was not committed.
 - Cancelled runs count as completed, as PRR-V1-001 is written. This is an orchestrator decision.
   Without cancelled runs the same recorded counts give prettier 98.5 percent (203 of 206),
   prometheus 77.7 (331 of 426, none cancelled), pydantic 82.9 (233 of 281) and freeCodeCamp 97.2
@@ -93,41 +101,47 @@ Read-only GitHub API queries on 2026-12-22; each value carries its source in
 `benchmarks/proof-repositories/named/`. The green-rate window is 2026-09-23 to 2026-12-21,
 both days included: 90 days, the range the recorded queries ask for.
 
-| Runner | Repository | Tests | Elapsed minutes | Green, percent | Merged PRs | Result |
+| Runner | Repository | Tests | Median elapsed minutes | Green, percent | Merged PRs | Result |
 |---|---|---|---|---|---|---|
-| Go | jesseduffield/lazygit | 808 | 12.9 | 96.9 | 505 | passes |
+| Go | jesseduffield/lazygit | 808 | 13.775 | 96.9 | 505 | passes |
 | Vitest | vuejs/core | 4011 | 1.4 | 85.5 | 1394 | passes |
-| Jest | react/react | 6350 | 3.3 | 93.1 | 673 | passes |
-| Playwright | jupyterlab/jupyterlab | 950 | 14.2 | 87.5 | 1082 | passes |
-| pytest | python-poetry/poetry | 1580 | 4.4 | 100.0 | 257 | passes |
-| RSpec | rubocop/rubocop | 22599 | 15.4 | 98.9 | 1416 | passes |
-| Minitest | Shopify/ruby-lsp | 1033 | 25.0 | 86.7 | 289 | passes |
+| Jest | react/react | 6350 | 4.425 | 93.1 | 673 | passes |
+| Playwright | jupyterlab/jupyterlab | 950 | 14.675 | 87.5 | 1082 | passes |
+| pytest | python-poetry/poetry | 1580 | 4.29 | 100.0 | 257 | passes |
+| RSpec | rubocop/rubocop | 22599 | 28.5 | 98.9 | 1416 | passes |
+| Minitest | Shopify/ruby-lsp | 1033 | 23.69 | 86.7 | 289 | passes |
 
-The first version of this table mixed single jobs and sums. Its minutes were 3.6 for lazygit (two
-jobs added), 2.1 for vuejs/core (two added), 6.4 for react/react (five shards of one variant added),
-1.4 for poetry, 2.3 for rubocop and 7.9 for ruby-lsp (one job each). Every value is now elapsed CI
-time, and more successful runs of the window were read to see how far the recorded run is typical:
+The minutes are medians over 20 runs each. The run IDs and the minutes of each run are in the
+manifests. The summed columns add up the jobs of one run:
 
-| Runner | Recorded run | Elapsed | Its jobs summed | Runs read | Median | Maximum |
-|---|---|---|---|---|---|---|
-| Go | 50862414538 | 12.9 | 29.1 | 12 | 15.6 | 16.6 |
-| Vitest | 50928659163 | 1.4 | 5.2 | 12 | 1.5 | 1.6 |
-| Jest | 50903101658 | 3.3 | 254.6 | 6 | 3.4 | 4.9 |
-| Playwright | 50808139092 | 14.2 | 145.4 | 20 | 14.8 | 16.9 |
-| pytest | 50818052235 | 4.4 | 56.3 | 30 | 4.4 | 6.3 with one attempt |
-| RSpec | 50846088878 | 15.4 | 72.9 | 30 | 16.3 | 36.6 |
-| Minitest | 50712853390 | 25.0 | 127.1 | 13 | 24.3 | 26.8 |
+| Runner | Minimum | Median | Maximum | Runs over 30 | Summed, median | Summed, maximum | Created |
+|---|---|---|---|---|---|---|---|
+| Go | 11.15 | 13.775 | 16.63 | 0 | 28.9 | 32.5 | 12-20 to 12-21 |
+| Vitest | 1.07 | 1.4 | 1.58 | 0 | 5.0 | 5.8 | 12-09 to 12-21 |
+| Jest | 3.07 | 4.425 | 14.65 | 0 | 252.7 | 261.6 | 12-07 to 12-21 |
+| Playwright | 12.77 | 14.675 | 16.93 | 0 | 135.7 | 145.7 | 12-17 to 12-21 |
+| pytest | 0.17 | 4.29 | 6.3 | 0 | 54.5 | 61.4 | 11-09 to 12-21 |
+| RSpec | 10.73 | 28.5 | 36.55 | 9 | 61.8 | 72.9 | 12-18 to 12-21 |
+| Minitest | 20.82 | 23.69 | 26.75 | 0 | 120.3 | 137.5 | 07-13 to 12-15 |
 
-- rubocop: 13 of the 30 runs were pushed within about 80 seconds on 2026-12-18 and waited for
-  runners; 10 of them took more than 30 minutes. Outside that group the maximum is 16.7.
-- poetry: two runs that were started again later show 56.0 and 448.3 minutes, idle time included.
-- ruby-lsp is the closest to the limit; its slowest job is Windows with Ruby 4.0.
-- react/react: one more run, outside the six, took 7.4.
+- rubocop is the closest to the limit, and its median depends on the day of the reading. Of its 20
+  runs, 13 were pushed within 88 seconds on 2026-12-18 and waited for runners; nine of them took
+  more than 30 minutes. Outside that group the maximum is 15.65. Over its last 60 successful runs,
+  the median of any 20 in a row lies between 14.0 and 28.5. An earlier version of this record said
+  that 10 runs of the group took more than 30 minutes; nine did.
+- poetry: five of the 20 runs took 0.17 to 0.35 minutes, because change detection skipped every test
+  job. They are successful runs of the workflow, so the definition counts them. Without them the
+  median is 4.4. Runs with a second attempt are excluded: two show 56.0 and 448.3 minutes, idle time
+  included.
+- vuejs/core: one of the 20 runs ran only a release job. Without it the median is also 1.4.
+- Most runs are not at the pin, because 20 runs span many commits. The newest run is at the pin for
+  Vitest, Jest and pytest, and two runs are for Playwright. None is for Go (the newest is 22
+  commits before the pin), RSpec (4 before) and Minitest (6 before; its pin has no CI run).
+- Earlier versions of this table used one run or one job per repository. For react/react that was
+  6.4 minutes, five shards of one variant added.
 
-A full replay costs the summed time, not the elapsed time. For JupyterLab the summed time of all
-jobs had a median of 137.3 minutes and a maximum of 158.1 over the 20 runs; an earlier search over
-17 runs gave a median of 137.6 for the test shards alone. So one full replay is about 138 machine
-minutes. That is the real cost to plan for, although the rule only sees 14.2.
+A full replay costs the summed time, not the elapsed time: about 136 machine minutes for JupyterLab,
+although the rule sees 14.7. That is the real cost to plan for.
 
 JupyterLab, measured on 2026-12-22 at `9ae268ffc733aba7470b60bcd877e68e35c68354`:
 
@@ -152,14 +166,16 @@ with Ruby 4.0, the version the pin names, took 7.9 minutes. An earlier note gave
 count came from a text search that also found test source inside heredocs. The current count uses a
 Ruby parser on the 65 files the Rakefile selects.
 
-Of the 15 workflows of rails/rails, two test release tools, none runs the framework's suite, and
-Rails tests on Buildkite. The builder read the nine workflow files on main on 2026-12-22: shell
-checks, labels, stale issues, releases, two tool suites and two checks that generate a new
-application. Lint and RuboCop are listed but have no file on main; at the branch commit of their one
-recorded run they check documentation and style. The other four are "Ruby Gem", with no file and no
-runs, and three Copilot entries that GitHub provides. At the pin measured first, `activesupport/`
-had 3652 static test declarations and the repository 2843 merged pull requests; its green rate and
-suite time are NOT_OBSERVED.
+A reviewer confirmed the Rails source on 2026-12-22. rails/rails lists 15 workflows and none runs
+the framework's suite. The reviewer read the nine files on main at
+`e4f88d855d562ed45cefa4ad95a8ac524113a87a`: devcontainer-shellcheck, devcontainer-smoke-test and
+rails-new-docker (generated applications), labeler, more-info-needed, stale, release, and
+rail_inspector and rails_releaser_tests (`rake` in two tool directories). Six entries have no file
+on main: Lint and RuboCop, one run each from a fork's pull request; "Ruby Gem", with an empty path
+and no runs; and three GitHub Copilot entries, judged by name and type. The commit statuses show
+`buildkite/rails`. The URL alone does not prove the reason; it does together with the files. At the
+pin measured first, `activesupport/` had 3652 static test declarations and the repository 2843
+merged pull requests; its green rate and suite time are NOT_OBSERVED.
 
 Sealed pools, SHA-256 of each file:
 
@@ -183,9 +199,10 @@ refuses it, and a verdict on fixture runs never exits 0.
 
 ## Consequence
 
-Before the rule is hashed, a reviewer opens the Rails source URL and confirms that no workflow runs
-the framework's tests. The owner creates the seven mirrors and accepts the JupyterLab flows. The
-sealed pools must be in the commit tagged `v1.0.0-rc.4`; otherwise the draw refuses with
+Before the rule is hashed, the owner accepts the wording of the suite-time definition in PRR-V1-001.
+The owner also creates the seven mirrors and accepts the JupyterLab flows. The date set for the
+flows, 2026-12-04, was missed, and a new date is needed from the owner. The sealed pools
+must be in the commit tagged `v1.0.0-rc.4`; otherwise the draw refuses with
 `pool-not-sealed-before-tag`.
 
 ## Rollback

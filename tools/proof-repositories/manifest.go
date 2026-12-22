@@ -144,7 +144,7 @@ type flowFile struct {
 type measurements struct {
 	Licence            observation  `json:"licence"`
 	Tests              observation  `json:"tests"`
-	SuiteMinutes       observation  `json:"suiteMinutes"`
+	SuiteMinutes       suiteTime    `json:"suiteMinutes"`
 	GreenRate          greenRate    `json:"greenRate"`
 	MergedPullRequests observation  `json:"mergedPullRequests"`
 	RunningApp         *observation `json:"runningApp,omitempty"`
@@ -237,7 +237,7 @@ func (m manifest) validate() error {
 		o    observation
 	}
 	fields := []field{
-		{"licence", m.Measured.Licence}, {"tests", m.Measured.Tests}, {"suiteMinutes", m.Measured.SuiteMinutes},
+		{"licence", m.Measured.Licence}, {"tests", m.Measured.Tests},
 		{"mergedPullRequests", m.Measured.MergedPullRequests}, {"imageDigest", m.ImageDigest},
 	}
 	if playwright {
@@ -247,6 +247,9 @@ func (m manifest) validate() error {
 		if p := f.o.problem(); p != "" {
 			return bad("%s %s", f.name, p)
 		}
+	}
+	if p := m.Measured.SuiteMinutes.problemWith(m.Measured.GreenRate); p != "" {
+		return bad("suiteMinutes %s", p)
 	}
 	if p := m.Measured.GreenRate.problem(); p != "" {
 		return bad("greenRate %s", p)
