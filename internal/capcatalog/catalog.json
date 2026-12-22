@@ -1303,6 +1303,58 @@
       ]
     },
     {
+      "name": "agent",
+      "helpTopic": "corvint help agent",
+      "purpose": "hooks, manifest and doctor of the agent packages",
+      "maturity": "experimental",
+      "owningSpec": "AGT-V1",
+      "freezeContract": null,
+      "operations": [
+        "doctor",
+        "hook",
+        "manifest"
+      ],
+      "nestedOperations": {},
+      "requiredFlags": {
+        "agent hook": [
+          "--host"
+        ]
+      },
+      "flags": [
+        "--agent-version",
+        "--host",
+        "--json",
+        "--package",
+        "--supported"
+      ],
+      "schemaIds": [],
+      "inputs": null,
+      "outputs": null,
+      "exitCodesMentioned": [
+        2
+      ],
+      "writes": null,
+      "selfObservationLedger": "not-listed",
+      "writeStatements": [
+        "Writes: one file per session under corvint/agent-sessions in the user cache directory, holding paths, commit SHAs, tree digests and timestamps, for 24 hours (AGT-V1-022).",
+        "Writes nothing."
+      ],
+      "unknowns": [
+        {
+          "field": "inputs",
+          "reason": "COMMAND --help does not separate input from output schemas; schemaIds lists every schema identifier it names"
+        },
+        {
+          "field": "outputs",
+          "reason": "COMMAND --help does not separate input from output schemas; schemaIds lists every schema identifier it names"
+        },
+        {
+          "field": "writes",
+          "reason": "the root help Support boundary does not classify this command; see writeStatements"
+        }
+      ]
+    },
+    {
       "name": "how",
       "helpTopic": "corvint help how",
       "purpose": "how do I GOAL: alias of flows appmap how",
@@ -1496,6 +1548,7 @@
       "inventory",
       "line-evidence",
       "mcp",
+      "agent",
       "how"
     ],
     "default": "off",

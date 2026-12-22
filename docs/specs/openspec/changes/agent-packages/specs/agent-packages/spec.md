@@ -15,7 +15,7 @@ installed only on explicit opt-in.
 
 #### Scenario: OpenCode not qualified at the freeze
 
-- **WHEN** the OpenCode package has no retained pass on 2026-12-15
+- **WHEN** the OpenCode package has no retained pass at the commit tagged as the final release candidate
 - **THEN** 1.0 ships with OpenCode marked preview and the release is not held
 
 ### Requirement: AGT-V1-002 Home and licence
@@ -40,6 +40,11 @@ Source: G20. `corvint agent hook <event> --host <claude-code|codex|opencode|pi>`
 payload on stdin, update session state (AGT-V1-022), and write the host's expected reply on stdout.
 All event mapping and decision logic MUST live in the binary; a shim MUST only pass the payload and
 print the reply.
+
+Implementation note (2026-12-22): a usage error of `corvint agent hook` exits 0 with its message on
+stderr and nothing on stdout, because AGT-V1-015 allows no block here and a host reads exit 2 as one.
+A call with undefined options and no event, `--host` or `--supported` is not a host's and exits 2
+(CMP-V1-003).
 
 #### Scenario: Codex after-edit
 
@@ -246,6 +251,16 @@ read from the append-only run result record of PROD-TEST-020. The report MUST sa
 not "never ran": a run outside `corvint test` leaves no receipt. Until PROD-TEST-020 is delivered
 this requirement cannot be qualified. (The earlier title was "Edits whose tests never ran".)
 
+Implementation note (V1-5830): a receipt records a commit and the changed paths Git reports, so it
+can count only when those account for the whole working tree. No receipt counts while the tree has a
+Git-ignored file outside Corvint's own files, a submodule, a nested repository or an index entry
+marked assume-unchanged or skip-worktree; while the session has an edit Git does not show; or when
+the session's start commit or edited paths are not fully recorded. A repository with
+`node_modules`, for example, never has a receipt that counts. The report then says "no receipt
+counts for this tree" with the reason and its code, and that a passing run does not clear the flag.
+Receipts that could not be read give `receipts-unreadable` or `timeout` instead. An "UNKNOWN, run
+all" report counts only a full run and says "no receipt of a full run for this tree".
+
 #### Scenario: Agent did not run the tests
 
 - **WHEN** the agent edited a file and ended the turn without running its tests
@@ -347,6 +362,19 @@ writable by their owner only. `affected`, `query`, `status` and every other read
 write session state, with or without a session. Earlier wording, superseded by D17: "Whether
 invariant 4 permits this as written is an owner question."
 
+Proposed amendment (2026-12-22, awaiting the owner; not accepted): replace "The state MUST hold
+only paths, commit SHAs and timestamps" with "The state MUST hold only paths, commit SHAs,
+timestamps, the kind of each record and the three values below".
+
+- One SHA-256 for each working tree that was reported. It covers the start commit and the names
+  and bytes of the changed paths. AGT-V1-013 gives the same working-tree digest no second nudge,
+  so the digest has to be kept.
+- A random ID beside that digest. Two hooks of one session can record the same digest at the same
+  moment; the ID tells each hook whether its own record came first, so only one reports.
+- An `incomplete` marker, which holds no value. It says that an edited path was not kept, because
+  it was too long, shaped like a secret, past the limit or unreadable. The report is then UNKNOWN
+  and says of no test that it passed.
+
 Concurrent and continued sessions (review ci-agents F27). The repository root in the key is the
 root of the working tree the session runs in, so each Git worktree has its own state. A resumed
 session keeps its session ID and MUST reuse its unexpired state, including the commit recorded at
@@ -441,10 +469,10 @@ first qualification run and MUST NOT change after it.
 
 ### Requirement: AGT-V1-024 Gate on pinned versions
 
-Source: G21, G10a, answer 16. The 1.0 gate MUST use the Claude Code and Codex versions pinned at the
-freeze on 2026-12-15, on Linux and macOS, and qualification MUST rerun on every package or Corvint
-change. The runs follow AGT-V1-029 (owner's machines, subscription logins) and each release
-candidate gets one evidence file.
+Source: G21, G10a, answer 16. The 1.0 gate MUST use the Claude Code and Codex versions pinned before
+the commit tagged as the final release candidate (decision 0603), on Linux and macOS, and
+qualification MUST rerun on every package or Corvint change. The runs follow AGT-V1-029 (owner's
+machines, subscription logins) and each release candidate gets one evidence file.
 
 #### Scenario: Package change
 

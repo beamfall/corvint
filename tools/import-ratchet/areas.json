@@ -133,6 +133,8 @@
         "cmd/corvint-mcp",
         "cmd/corvint-ruby-test-provider",
         "cmd/corvint-test-runner",
+        "integrations",
+        "internal/agenthook",
         "internal/appflows/e2erunner",
         "internal/browsercov",
         "internal/csharpregions",

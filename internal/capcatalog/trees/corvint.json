@@ -186,6 +186,89 @@
     },
     {
       "path": [
+        "agent"
+      ],
+      "command": "corvint agent",
+      "summary": "Serve the coding agent packages: hooks, manifest and doctor (experimental, AGT-V1)",
+      "usage": [
+        "corvint [--root PATH] agent doctor [--host HOST] [--package DIR] [--agent-version VERSION] [--json]",
+        "corvint [--root PATH] agent hook EVENT --host HOST [--supported MIN..MAX]",
+        "corvint agent manifest [--json]"
+      ],
+      "flags": [
+        "--agent-version",
+        "--host",
+        "--json",
+        "--package",
+        "--root",
+        "--supported"
+      ],
+      "required": [],
+      "example": "corvint agent doctor",
+      "help": "corvint agent --help"
+    },
+    {
+      "path": [
+        "agent",
+        "doctor"
+      ],
+      "command": "corvint agent doctor",
+      "summary": "",
+      "usage": [
+        "corvint [--root PATH] agent doctor [--host HOST] [--package DIR] [--agent-version VERSION] [--json]"
+      ],
+      "flags": [
+        "--agent-version",
+        "--host",
+        "--json",
+        "--package",
+        "--root"
+      ],
+      "required": [],
+      "example": "corvint agent doctor",
+      "help": "corvint agent doctor --help"
+    },
+    {
+      "path": [
+        "agent",
+        "hook"
+      ],
+      "command": "corvint agent hook",
+      "summary": "",
+      "usage": [
+        "corvint [--root PATH] agent hook EVENT --host HOST [--supported MIN..MAX]"
+      ],
+      "flags": [
+        "--host",
+        "--root",
+        "--supported"
+      ],
+      "required": [
+        "EVENT",
+        "--host HOST"
+      ],
+      "example": "corvint agent hook EVENT --host HOST",
+      "help": "corvint agent hook --help"
+    },
+    {
+      "path": [
+        "agent",
+        "manifest"
+      ],
+      "command": "corvint agent manifest",
+      "summary": "",
+      "usage": [
+        "corvint agent manifest [--json]"
+      ],
+      "flags": [
+        "--json"
+      ],
+      "required": [],
+      "example": "corvint agent manifest",
+      "help": "corvint agent manifest --help"
+    },
+    {
+      "path": [
         "cem"
       ],
       "command": "corvint cem",

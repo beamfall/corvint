@@ -1,0 +1,99 @@
+# Agent hook commands (V1-5830, 2026-12-22)
+
+Tasks 4 and 5 of change `agent-packages`: `corvint agent hook`, `corvint agent manifest` and
+`corvint agent doctor`. The upstream facts behind each payload are in
+`docs/build-log/2026-12-22-agent-upstream-check.md`; the page behind each fixture is in
+`internal/agenthook/testdata/SOURCES.md`. No agent host was installed or run.
+
+## Decisions
+
+- **The planner is a child process.** The hook runs the `corvint affected` command of its own
+  binary and reads the plan's JSON, so the report and the command cannot answer differently. The
+  child is killed when the budget ends. Rejected: calling the planner in the same process, where a
+  slow plan cannot be stopped.
+- **No repository and a broken repository differ.** With no `.git` in any parent directory the
+  end-of-turn hook prints nothing. With one that Git cannot read it prints "UNKNOWN, run all"
+  (`repository-unavailable`).
+- **Loop guard by tree digest.** Session state holds a SHA-256 of each working tree that was
+  reported. AGT-V1-022 lists paths, commit SHAs and timestamps only, and AGT-V1-013 needs to know
+  whether the tree changed. The digest holds no content and is the least that serves both. The
+  amendment that names it, its random ID and the `incomplete` marker awaits the owner.
+- **The report is recorded before it is printed.** Two end-of-turn hooks that run at the same time
+  print one report. When it cannot be recorded, the loop guard cannot hold either, so the hook
+  prints "UNKNOWN, run all" (`session-state-unavailable`) without a block.
+- **Recorded paths only widen.** A recorded edit that the diff does not show (an ignored file, or
+  one marked assume-unchanged) is planned on its own. When the plan cannot account for it the
+  report is "UNKNOWN, run all" (`recorded-path-outside-diff`).
+- **No start commit is filled in later.** A session whose start was not seen gets
+  "UNKNOWN, run all", never a diff against today's HEAD.
+- **Compaction writes no state, and a fork gets its own.** A resumed session keeps its start
+  commit.
+- **`agent hook` never exits 2 for a host.** A host reads exit 2 as a block, so a usage error exits 0 with its
+  message on stderr, also when the error is in an option before `agent hook` or in a profile
+  setting, and a panic exits 0. An event or a host this binary does not know exits 0 with no
+  output, because a newer host may send either to an older binary. `manifest` and `doctor` keep
+  exit 2. So does a hook call with undefined options and no event, `--host` or `--supported`: no
+  registration has that form, and `TestCMPV1003CorvintExitCodes` requires exit 2 for an undefined
+  option on every command (CMP-V1-003).
+- **`doctor` exits 1 only when a check is FAIL.** A warning, such as a host that is not installed,
+  exits 0.
+- **A receipt counts only when it can account for the whole tree.** A receipt records a commit and
+  the changed paths Git reports. A file outside both can change without the receipt showing it, so
+  the hook says of no test that it passed when the tree has an ignored file, a submodule, or a
+  tracked file with the assume-unchanged or skip-worktree bit; when the session state is
+  incomplete or has no start commit; or when an edit was recorded that Git does not show. Files
+  that Corvint itself writes below `.corvint/` are the exception. A repository with ignored files,
+  such as `node_modules`, therefore never has a receipt that counts. The report says so with the
+  reason (`receipts-not-accountable` for the files, the reason code of the session state
+  otherwise), and says that a passing run does not clear the flag; "no receipt" alone sent the
+  agent back to tests that had passed. An UNKNOWN report counts only a full run and says that.
+  Rejected: comparing file times with the receipt, because a receipt has no start time and a tool
+  can set a file time. Counting ignored files needs their digests in the receipt, a format change.
+- **No child outlives the hook.** Each Git read runs in a process group of its own and ends with the
+  hook's budget or signal. The planner gets SIGTERM, then after a grace period it is stopped, its
+  children are killed with the groups they lead, and it is killed. Four Git probes that the planner
+  shares with `affected` take no context; they stay in the planner's group and end with it.
+- **State is append-only, with two exceptions.** Hooks of one session run at once, so the file is
+  created only where there is none, expired state is started over by a record after a gap longer
+  than the lifetime, and the first start record counts. Each report record has a random ID, and the
+  hook whose record is first reports. A forked session replaces the file: its state is new by
+  definition. So does expired state with no room for a start record, and the new state is then
+  marked incomplete. A hook whose record went to a replaced file writes it to the new one, at most
+  four times; after that the session is marked incomplete. Rejected: a lock file, which a killed
+  hook can leave.
+- **Names that could read as prose are quoted.** A path or a test name with a space, a quote, a
+  backtick, an angle bracket, a control character or invalid UTF-8 is quoted in a report.
+- **Receipts count for the same tree only.** A receipt written before the same content was
+  committed reads as "no receipt". The text never says that a test did not run.
+
+## Limits
+
+- OpenCode's `file.edited` and `tool.execute.after` document no path field that the hook can rely
+  on, so an OpenCode edit records nothing. The end-of-turn diff still finds it. The mapping covers
+  OpenCode's V1 plugin API; V2 removed `file.edited` and `session.compacted`.
+- Pi's `tool_execution_end` carries no input, so only `tool_result` records an edit.
+- `Stop` returns a block whenever the diff is not empty and this tree was not reported, as
+  AGT-V1-013 says. That includes a turn whose tests all have a passing receipt, a selection of no
+  test and a tree that was dirty before the session began.
+- The budgets are the accepted ones. End-of-turn latency is not measured here (task 9).
+
+- SIGKILL of the hook itself cannot be handled: the children end on their own limits then. On
+  platforms other than Linux and macOS the hook ends the planner only, not its descendants.
+- A session whose state expired and that resumes at the moment another session's start removes
+  expired files can lose that state. Its next report is "UNKNOWN, run all".
+- A session whose start was not seen stays at `no-start-commit` until it ends. Recording HEAD at the
+  first end of turn would hide the commits made before it.
+- On macOS a recorded path that differs from Git's in case or Unicode form counts as an edit Git
+  does not show. That widens the report.
+
+## Evidence
+
+`internal/agenthook` tests each host and event against the fixtures, with a planner double, and
+`cmd/corvint/agent_test.go` runs the commands on real Git repositories with the real planner.
+`TestAGTV1013ReportMatchesAffected` compares the report with `corvint affected --base` for eleven
+changes in several languages. HOME and the cache directory are temporary in every test.
+`TestAGTV1015NoProcessSurvives` hangs each kind of Git child, ends the hook by its budget and by a
+signal, and finds every planted process gone. `TestAGTV1022ConcurrentFirstStops` and
+`TestAGTV1022ConcurrentFirstEdits` pass 50 runs with the race detector.
+
+Rollback: revert the commits, or set `CORVINT_HOOKS=off`. No existing format changed.

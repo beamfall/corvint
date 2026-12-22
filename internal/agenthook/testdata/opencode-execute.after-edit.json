@@ -1,0 +1,13 @@
+{
+  "session_id": "ses_01",
+  "cwd": "@ROOT@",
+  "event": {
+    "tool": "edit",
+    "status": "completed",
+    "input": {
+      "path": "a/a.go",
+      "oldString": "a",
+      "newString": "b"
+    }
+  }
+}

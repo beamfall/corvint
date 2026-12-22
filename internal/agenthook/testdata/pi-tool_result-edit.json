@@ -1,0 +1,13 @@
+{
+  "session_id": "ses_01",
+  "cwd": "@ROOT@",
+  "event": {
+    "type": "tool_result",
+    "toolName": "edit",
+    "toolCallId": "call_1",
+    "input": {
+      "path": "a/a.go"
+    },
+    "isError": false
+  }
+}

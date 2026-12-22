@@ -1,0 +1,19 @@
+{
+  "session_id": "abc123",
+  "transcript_path": "@ROOT@/../transcript.jsonl",
+  "cwd": "@ROOT@",
+  "permission_mode": "default",
+  "hook_event_name": "PostToolUse",
+  "tool_name": "Edit",
+  "tool_input": {
+    "file_path": "@ROOT@/a/a.go",
+    "old_string": "original text",
+    "new_string": "replacement text",
+    "replace_all": false
+  },
+  "tool_response": {
+    "filePath": "@ROOT@/a/a.go"
+  },
+  "tool_use_id": "toolu_01ABC124",
+  "duration_ms": 9
+}

@@ -16,9 +16,13 @@ import (
 // return and as soon as signalled ends on SIGINT or SIGTERM; ctx, which may also end at an
 // adapter's host-kill deadline, only drives the command.
 func runProfiledContext(signalled, ctx context.Context, arguments []string, stdin io.Reader, stdout, stderr io.Writer, lookup runtimeenv.Lookup) int {
-	return procprofile.Run(signalled, lookup, func(err error) { emitError(stderr, profileKnobError(err)) }, func() int {
+	code := procprofile.Run(signalled, lookup, func(err error) { emitError(stderr, profileKnobError(err)) }, func() int {
 		return runContext(ctx, arguments, stdin, stdout, stderr)
 	})
+	if agentHookRequested(arguments) {
+		return 0
+	}
+	return code
 }
 
 func profileKnobError(err error) error {

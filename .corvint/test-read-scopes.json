@@ -450,6 +450,7 @@
       "experimental/analyzers/sqlnative/",
       "go.mod",
       "go.sum",
+      "integrations/",
       "internal/"
     ],
     "conformance/cli-parity-v0": [
@@ -457,6 +458,8 @@
       "cmd/corvint/",
       "go.mod",
       "go.sum",
+      "integrations/",
+      "internal/agenthook/",
       "internal/analyzerenvelope/",
       "internal/analyzerruby/",
       "internal/appflows/",
@@ -716,6 +719,8 @@
       "examples/evidence-provider/v0/",
       "go.mod",
       "go.sum",
+      "integrations/",
+      "internal/agenthook/",
       "internal/analyzerenvelope/",
       "internal/analyzerruby/",
       "internal/appflows/",
@@ -836,6 +841,7 @@
       "internal/workspace/"
     ],
     "experimental/analyzers/sqlnative": [],
+    "internal/agenthook": [],
     "internal/analyzerdotnet": [
       "cmd/corvint-analyzer-dotnet/",
       "go.mod"
@@ -1270,6 +1276,8 @@
       "cmd/corvint/",
       "go.mod",
       "go.sum",
+      "integrations/",
+      "internal/agenthook/",
       "internal/analyzerenvelope/",
       "internal/analyzerruby/",
       "internal/appflows/",
@@ -1515,6 +1523,8 @@
       "experimental/analyzers/sqlnative/",
       "go.mod",
       "go.sum",
+      "integrations/",
+      "internal/agenthook/",
       "internal/analyzerenvelope/",
       "internal/analyzerruby/",
       "internal/appflows/",

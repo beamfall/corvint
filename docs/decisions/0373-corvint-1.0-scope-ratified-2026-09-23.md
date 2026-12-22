@@ -15,8 +15,8 @@ authorized one full-gate run at a candidate head. Independent review of the firs
 | 2 | Classification table is the 1.0 disposition of every shipped surface (`PRS-V1-010`) | yes | Surfaces missing from the table default to experimental. |
 | 3 | darwin/arm64 Core; linux/arm64 and darwin/amd64 FALLBACK (`PRS-V1-004`) | yes | |
 | 4 | linux/amd64 second Core platform (`PRS-V1-004`) | yes | No native linux/amd64 host is named yet. Without native evidence at candidate freeze the platform is reported FALLBACK, as the spec's failure mode says. GitHub Actions `ubuntu` runners are native linux/amd64 and are the default host unless the owner names another. |
-| 5 | Installed Codex CLI and Claude Code stay FALLBACK Core host rows on exact versions (`PRS-V1-006`) | yes | The classification rows conditioned on this question are now Core. |
-| 6 | Formal host FULL and protected authority leave the Core path | yes | Amendment recorded in `public-release-v0.md`. |
+| 5 | Installed Codex CLI and Claude Code stay FALLBACK Core host rows on exact versions (`PRS-V1-006`) | yes | The classification rows conditioned on this question are now Core. Superseded by decision 0603 (2026-12-22). |
+| 6 | Formal host FULL and protected authority leave the Core path | yes | Amendment recorded in `public-release-v0.md`. Superseded by decision 0603 (2026-12-22). |
 | 7 | V1-0014 independent interoperability is post-1.0; no interoperability claim in 1.0 (`PRS-V1-007`) | yes | V1-0014 leaves v0-7; V1-0015 is already COMPLETED, so its recorded V1-0014 dependency stays (the store refuses `set-dependencies` on completed tickets) and is moot. |
 | 8 | V1-0019 stays a Core blocker in owner-closable form (`PRS-V1-008`) | yes | The untouched public repository is not yet named; the owner selects it before the cases are frozen. V1-0019 becomes MANUAL. |
 | 9 | `PUB-V0-020` and V1-0004 move to the companion profile (`PRS-V1-009`) | yes | |
