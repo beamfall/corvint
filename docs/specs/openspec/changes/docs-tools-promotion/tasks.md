@@ -48,7 +48,7 @@ only in task 5.1, after the qualification of task 4.4 passes.
   `corvint-rcf-qualification-report/1`, the 25 queries a repository and the rc.4 tests unchanged.
   Requirements: DTP-V1-004, DTP-V1-005. Proof: focused `TestDTPV1004` and `TestDTPV1005` tests,
   and the existing `TestRCFV1008` tests.
-- [ ] 4.3 Add owner rows to `.corvint/test-selection.json` and make `tools/rcf-currency/main.go`
+- [x] 4.3 Add owner rows to `.corvint/test-selection.json` and make `tools/rcf-currency/main.go`
   check a second pin, with `TestCurrencyDocsToolsPin`. The file hard-codes the rc.4 values, so the
   second pin needs its own: pin `docs/specs/dtp-qualification.json` (members `commit` and
   `report_sha256`), test `TestDTPV1004Qualification`, query set

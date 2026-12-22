@@ -19,6 +19,10 @@ claim's text against its lines nor a stated `records` or `empty` expectation.
 - A repository that is not configured, or has a question missing, is `NOT_RUN`. A failure outranks it.
 - The report is created only at an absolute path that does not exist and is outside this checkout
   and outside every repository under test, links resolved.
+- `tools/rcf-currency` checks both pins with the same rules, each with its own variable, and prints
+  every refusal. A run of one never stands in for the other. A missing second pin fails the gate, as
+  a missing first one does (RCF-V1-013), so a release candidate is held until task 4.4 pins a run or
+  the owner withdraws the second check.
 
 ## Evidence
 

@@ -180,6 +180,20 @@ output directories outside the checkout; the reproducibility script refuses one 
    CORVINT_RCF_QUALIFY=/abs/qualify/config.json go run ./tools/rcf-currency --candidate FULL_COMMIT
    ```
 
+   The same gate holds a second pin, `docs/specs/dtp-qualification.json`, for `docs_locate`,
+   `docs_claims` and `docs_find_related` (DTP-V1-004, DTP-V1-008, V1-5831). It fails while that pin
+   is missing. The run uses the checkouts and corpora above with its own report. `/abs/dtp` is a new
+   directory outside the clone and outside `/abs/qualify`:
+
+   ```sh
+   jq '.report = "/abs/dtp/report.json"' /abs/qualify/config.json > /abs/dtp/config.json
+   CORVINT_DTP_QUALIFY=/abs/dtp/config.json go test -count=1 -v -timeout 30m \
+     -run '^TestDTPV1004Qualification$' ./cmd/corvint-docs
+   ```
+
+   For the candidate gate, remove that report too and set `CORVINT_DTP_QUALIFY=/abs/dtp/config.json`
+   beside `CORVINT_RCF_QUALIFY`.
+
    Decision 0594 retired the optional companion bundle, its gate and its installed
    qualification (`script/corvint-companion-release-gate`, `script/public-release-check`); a
    release now carries only Core tuples.

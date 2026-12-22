@@ -300,6 +300,11 @@ Each entry names the task in `tasks.md`, then the requirements, implementation a
   injected failure for each case of DTP-V1-005 in the `TestDTPV1005` tests, and the unchanged
   `TestRCFV1008` tests. A trial run failed on `vue-11` to `vue-14`: the vue corpus has no relation
   (`docs/build-log/2026-12-22-docs-tools-qualification-runner.md`).
+- Task 4.3 (DTP-V1-008): `tools/rcf-currency` checks the second pin with the rules of the first, and
+  `.corvint/test-selection.json` has the owner row of the query set. The gate fails while the second
+  pin is missing. Evidence: `TestCurrencyDocsToolsPin`, with a changed `locate` source, and
+  `TestCurrencyDocsToolsLiveConfiguration`. The empty `CORVINT_DTP_QUALIFY` in the release workflow is
+  handed to the integrator and is not in this delivery.
 - Tasks 4.4 and 5.1 to 6.1 (DTP-V1-002, DTP-V1-009 and the binding run of DTP-V1-004): `NOT_RUN`.
   The three tools stay `experimental`, and no qualification pin exists.
 

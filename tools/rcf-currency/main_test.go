@@ -725,3 +725,166 @@ func TestCurrencyCatalogFailure(t *testing.T) {
 		})
 	}
 }
+
+// docsToolsFixture is a repository under the checked-in owner declaration whose
+// two pins both name its first commit. It returns the docs tools configuration,
+// its report path and a passing report.
+func docsToolsFixture(t *testing.T) (gate, string, string, []byte) {
+	t.Helper()
+	owners, err := readFile(filepath.Join("..", "..", selectionPath))
+	if err != nil {
+		t.Fatal(err)
+	}
+	root := t.TempDir()
+	fixtureGit(t, root, "init", "-q")
+	writeBuildFixture(t, root)
+	write(t, filepath.Join(root, selectionPath), owners)
+	write(t, filepath.Join(root, locateSource), []byte("package doccorpus\nconst Locate = 1\n"))
+	repos, reports := []any{}, []any{}
+	for i := range 3 {
+		name := fmt.Sprintf("repo%d", i)
+		items := make([]any, 15)
+		for j := range items {
+			items[j] = map[string]string{"id": fmt.Sprint(j)}
+		}
+		repos = append(repos, map[string]any{"name": name, "commit": strings.Repeat("a", 40), "evidence": "full", "queries": items})
+		reports = append(reports, map[string]any{"name": name, "commit": strings.Repeat("a", 40), "evidence": "full", "verdict": "PASS", "queries": 15, "records": items, "unverified": 0, "failures": []any{}, "status_before_sha256": strings.Repeat("b", 64), "status_after_sha256": strings.Repeat("b", 64)})
+	}
+	queries, err := json.Marshal(map[string]any{"repositories": repos})
+	if err != nil {
+		t.Fatal(err)
+	}
+	write(t, filepath.Join(root, "cmd/corvint-docs/testdata/dtp-v1-qualification/queries.json"), queries) //corvint:fixture-path
+	pin, err := json.Marshal(qualificationPin{Commit: commit(t, root), ReportSHA256: strings.Repeat("c", 64)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	write(t, filepath.Join(root, pinPath), pin)
+	write(t, filepath.Join(root, docsToolsPin), pin)
+	commit(t, root)
+	reportPath := filepath.Join(t.TempDir(), "report.json")
+	configPath := filepath.Join(t.TempDir(), "config.json")
+	config, err := json.Marshal(map[string]string{"report": reportPath})
+	if err != nil {
+		t.Fatal(err)
+	}
+	write(t, configPath, config)
+	report, err := json.Marshal(map[string]any{"schema": "corvint-dtp-qualification-report/1", "query_set_sha256": fmt.Sprintf("%x", sha256.Sum256(queries)), "verdict": "PASS", "repositories": reports})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return gate{root: root}, configPath, reportPath, report
+}
+
+const (
+	docsToolsPin = "docs/specs/dtp-qualification.json"
+	locateSource = "internal/doccorpus/query.go" //corvint:fixture-path
+)
+
+// environment is a lookup of the given NAME, VALUE pairs only.
+func environment(pairs ...string) func(string) string {
+	return func(name string) string {
+		for i := 0; i < len(pairs); i += 2 {
+			if pairs[i] == name {
+				return pairs[i+1]
+			}
+		}
+		return ""
+	}
+}
+
+// DTP-V1-008 scenario "Late change to locate": the candidate check holds both
+// pins, and a changed locate source needs a new run of the docs tools too.
+func TestCurrencyDocsToolsPin(t *testing.T) {
+	t.Run("current pins", func(t *testing.T) {
+		g, _, _, _ := docsToolsFixture(t)
+		results, err := g.checkAll(fixtureGit(t, g.root, "rev-parse", "HEAD"), environment())
+		if err != nil || len(results) != 2 || !strings.Contains(results[0], "reason=no-trigger-diff") || !strings.Contains(results[1], "reason=no-trigger-diff") {
+			t.Fatalf("DTP-V1-008: results=%q err=%v", results, err)
+		}
+	})
+	t.Run("changed locate source", func(t *testing.T) {
+		g, _, _, _ := docsToolsFixture(t)
+		write(t, filepath.Join(g.root, locateSource), []byte("package doccorpus\nconst Locate = 2\n"))
+		results, err := g.checkAll(commit(t, g.root), environment())
+		if len(results) != 0 || err == nil {
+			t.Fatalf("DTP-V1-008: results=%q err=%v", results, err)
+		}
+		for _, want := range []string{"RCF-V1-010: trigger diff requires CORVINT_RCF_QUALIFY", "DTP-V1-008: trigger diff requires CORVINT_DTP_QUALIFY"} {
+			if !strings.Contains(err.Error(), want) {
+				t.Errorf("DTP-V1-008: %v; want %q", err, want)
+			}
+		}
+	})
+	t.Run("missing pin", func(t *testing.T) {
+		g, _, _, _ := docsToolsFixture(t)
+		if err := os.Remove(filepath.Join(g.root, docsToolsPin)); err != nil {
+			t.Fatal(err)
+		}
+		results, err := g.checkAll(commit(t, g.root), environment())
+		if len(results) != 1 || err == nil || !strings.Contains(err.Error(), "DTP-V1-008: missing qualification pin") || strings.Contains(err.Error(), "RCF-V1-010") {
+			t.Fatalf("DTP-V1-008: results=%q err=%v", results, err)
+		}
+	})
+	t.Run("changed query set", func(t *testing.T) {
+		g, _, _, _ := docsToolsFixture(t)
+		write(t, filepath.Join(g.root, "cmd/corvint-docs/testdata/dtp-v1-qualification/queries.json"), []byte("{}\n")) //corvint:fixture-path
+		if _, err := g.checkAll(commit(t, g.root), environment()); err == nil || !strings.Contains(err.Error(), "DTP-V1-008: trigger diff requires CORVINT_DTP_QUALIFY") {
+			t.Fatalf("DTP-V1-008: %v", err)
+		}
+	})
+	for _, tc := range []struct{ name, old, new, want string }{
+		{"fresh report", "", "", ""},
+		{"rc.4 report schema", "corvint-dtp-", "corvint-rcf-", "is not PASS"},
+		{"failed report", `report/1","verdict":"PASS"`, `report/1","verdict":"FAIL"`, "is not PASS"},
+		{"other query set", `"query_set_sha256":"`, `"query_set_sha256":"0`, "query-set digest mismatch"},
+		{"fewer queries", `"queries":15`, `"queries":14`, "incomplete or failing"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			g, config, reportPath, report := docsToolsFixture(t)
+			write(t, filepath.Join(g.root, locateSource), []byte("package doccorpus\nconst Locate = 2\n"))
+			candidate := commit(t, g.root)
+			if !strings.Contains(string(report), tc.old) {
+				t.Fatalf("report has no %q", tc.old)
+			}
+			report = []byte(strings.Replace(string(report), tc.old, tc.new, 1))
+			var calls []string
+			g.runTest = func(pkg, name string) error {
+				calls = append(calls, name)
+				if name != rankingTest {
+					write(t, reportPath, report)
+				}
+				return nil
+			}
+			results, err := g.checkAll(candidate, environment("CORVINT_DTP_QUALIFY", config))
+			if err == nil || !strings.Contains(err.Error(), "RCF-V1-010: trigger diff requires CORVINT_RCF_QUALIFY") {
+				t.Fatalf("DTP-V1-008: a docs tools run stood in for the rc.4 one: %v", err)
+			}
+			if tc.want != "" {
+				if len(results) != 0 || !strings.Contains(err.Error(), tc.want) {
+					t.Fatalf("DTP-V1-008: results=%q err=%v; want %q", results, err, tc.want)
+				}
+				return
+			}
+			if len(results) != 1 || !strings.Contains(results[0], fmt.Sprintf("report_sha256=%x", sha256.Sum256(report))) || strings.Contains(err.Error(), "DTP-V1-008") {
+				t.Fatalf("DTP-V1-008: results=%q err=%v", results, err)
+			}
+			if want := "TestDTPV1004Qualification," + rankingTest + "," + rankingTest; strings.Join(calls, ",") != want {
+				t.Fatalf("DTP-V1-008: calls %v, want %s", calls, want)
+			}
+		})
+	}
+}
+
+// DTP-V1-008: the docs tools run receives its own configuration and no other.
+func TestCurrencyDocsToolsLiveConfiguration(t *testing.T) {
+	if _, err := exec.LookPath("bash"); err != nil {
+		t.Skip("bash is unavailable")
+	}
+	t.Setenv("CORVINT_RCF_QUALIFY", "/fixture/other")
+	root := t.TempDir()
+	write(t, filepath.Join(root, "script", "heavy.sh"), []byte("set -eu\ntest \"$CORVINT_DTP_QUALIFY\" = /fixture/config\ntest -z \"${CORVINT_RCF_QUALIFY+x}\"\ncat <<'EVENTS'\n"+events(qualificationPackage, "TestDTPV1004Qualification", "pass")+"EVENTS\n"))
+	if err := (gate{root: root, qualification: &docsTools}).liveTest(qualificationPackage, "TestDTPV1004Qualification", "/fixture/config"); err != nil {
+		t.Fatalf("DTP-V1-008: %v", err)
+	}
+}
