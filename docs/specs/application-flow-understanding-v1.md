@@ -724,6 +724,8 @@ paths, and `--page` and `--claims` differ.
   or is no longer rendered, is excused from `claim-lost-proven` by an unexpired entry naming its ID;
   the byte comparison always uses the regenerated form, with waived claims in their `WAIVED` form,
   never the committed form (DMF-V1-001, superseding the earlier keep-committed rule).
+  `legacy_test_keys` (present when non-empty) lists each link whose test key is a Go import path,
+  with its canonical `replacement` or a `reason`, and never fails the check (CTI-V1-012).
   `expired_waivers` (present when non-empty) lists each expired waiver, `claim` and `expires`, whose
   claim the check found. `worktree` (DMF-V1-005) is `{"state":"clean"}`, or `dirty` with `changed`
   (the count of tracked paths under the intents directory, page, sidecar, docs root, registry or

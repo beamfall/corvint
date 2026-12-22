@@ -4,6 +4,8 @@ package sessiontest
 
 import (
 	"encoding/json"
+	"slices"
+	"strings"
 	"testing"
 
 	"github.com/Beamfall/corvint/internal/jstestprovider"
@@ -96,7 +98,7 @@ func TestPTDV1003VitestNativeReportWithoutDurationIsNotMeasured(t *testing.T) {
 		return `{"numTotalTests":1,"success":true,"testResults":[{"name":"/r/src/math.test.ts","status":"passed","assertionResults":[
 			{"fullName":"math adds","title":"adds","status":"passed"` + duration + `,"failureMessages":[]}]}]}`
 	}
-	run := func(report string) Outcome {
+	run := func(report string, invalid bool) Outcome {
 		t.Helper()
 		tests, infra, err := jstestprovider.ParseVitestJSON([]byte(report))
 		if err != nil || infra != nil {
@@ -111,12 +113,28 @@ func TestPTDV1003VitestNativeReportWithoutDurationIsNotMeasured(t *testing.T) {
 			t.Fatalf("outcomes %+v reasons %v", outcomes, reasons)
 		}
 		receipt := Finish(Receipt{ShardIndex: 0, Invocations: []Invocation{{Outcomes: outcomes}}}, Manifest{})
+		var wantInvalid []string
+		if invalid {
+			wantInvalid = []string{outcomes[0].Unit}
+		}
+		if !slices.Equal(receipt.DurationInvalid, wantInvalid) {
+			t.Fatalf("report %s: durationInvalid %v", report, receipt.DurationInvalid)
+		}
 		return receipt.Invocations[0].Outcomes[0]
 	}
-	if got := run(native("")); got.Outcome != OutcomePass || got.DurationMs != nil || got.DurationSource != testduration.NotMeasured {
+	if got := run(native(""), false); got.Outcome != OutcomePass || got.DurationMs != nil || got.DurationSource != testduration.NotMeasured {
 		t.Fatalf("omitted duration was measured: %+v", got)
 	}
-	if got := run(native(`,"duration":7`)); got.DurationMs == nil || *got.DurationMs != 7 || got.DurationSource != testduration.SourceVitest {
+	if got := run(native(`,"duration":"oops"`), true); got.Outcome != OutcomePass || got.DurationMs != nil || got.DurationSource != testduration.NotMeasured {
+		t.Fatalf("invalid duration: %+v", got)
+	}
+	// An earlier assertion without timing cannot hide a later malformed value.
+	mixed := strings.Replace(native(`,"duration":"oops"`), `"assertionResults":[`,
+		`"assertionResults":[{"fullName":"math subtracts","title":"subtracts","status":"passed"},`, 1)
+	if got := run(mixed, true); got.DurationMs != nil || got.DurationSource != testduration.NotMeasured {
+		t.Fatalf("mixed durations: %+v", got)
+	}
+	if got := run(native(`,"duration":7`), false); got.DurationMs == nil || *got.DurationMs != 7 || got.DurationSource != testduration.SourceVitest {
 		t.Fatalf("present duration: %+v", got)
 	}
 }

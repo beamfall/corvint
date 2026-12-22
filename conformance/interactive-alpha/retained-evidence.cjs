@@ -41,7 +41,7 @@ const duration = value => Number.isFinite(value) && value >= 0;
 
 function validateBuild(build) {
   closed(build, ['digest', 'unknown', 'reason']);
-  assert.ok(typeof build.unknown === 'boolean' && (build.digest === '' || digest(build.digest)), 'invalid app build');
+  assert.ok(typeof build.unknown === 'boolean' && (digest(build.digest) || (build.unknown && build.digest === '')), 'invalid app build');
   if (Object.hasOwn(build, 'reason')) assert.equal(typeof build.reason, 'string');
 }
 
@@ -62,15 +62,18 @@ function validateFailure(row) {
 
 function validateObservation(row, kind) {
   const keys = ['name', 'fullName', 'state', 'retries', 'durationMs', 'anchor', 'failureMessage'];
-  closed(row, keys.concat(kind === 'unit' ? ['durationMissing'] : ['artifacts', 'attemptDetails']));
+  closed(row, keys.concat(kind === 'unit' ? ['durationMissing', 'durationInvalid'] : ['artifacts', 'attemptDetails']));
   assert.ok(nonempty(row.name) && typeof row.fullName === 'string', 'invalid JS test name');
   assert.ok(terminalStates.includes(row.state), 'unsupported JS observation');
   assert.ok(count(row.retries) && duration(row.durationMs), 'invalid JS test retries or duration');
   if (Object.hasOwn(row, 'durationMissing')) {
     assert.ok(row.durationMissing === true && row.durationMs === 0, 'invalid missing duration');
   }
+  if (Object.hasOwn(row, 'durationInvalid')) {
+    assert.ok(row.durationInvalid === true && row.durationMissing === true, 'invalid duration marker');
+  }
   validateFailure(row);
-  if (Object.hasOwn(row, 'attemptDetails')) {
+  if ((kind === 'e2e' && row.state === 'passed') || Object.hasOwn(row, 'attemptDetails')) {
     assert.ok(Array.isArray(row.attemptDetails) && row.attemptDetails.length > 0, 'invalid JS attempts');
     for (const [index, attempt] of row.attemptDetails.entries()) {
       closed(attempt, ['state', 'retry', 'durationMs', 'failureMessage', 'anchor', 'artifacts']);

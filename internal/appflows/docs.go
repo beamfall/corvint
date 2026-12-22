@@ -126,6 +126,9 @@ type DocCheck struct {
 	// ByteDetail explains a rendered-bytes-differ failure; the bytes stay the authority
 	// (DMF-V1-006).
 	ByteDetail *DocByteDetail `json:"byte_detail,omitempty"`
+	// LegacyTestKeys are the test links that name a Go package by its import path, so the author can
+	// migrate them; they never fail the check and are absent with none (CTI-V1-012).
+	LegacyTestKeys []LegacyTestKey `json:"legacy_test_keys,omitempty"`
 }
 
 // Claim-list states of a byte-failure explanation (DMF-V1-006).
@@ -194,6 +197,8 @@ type docBuild struct {
 	waivers  []DocWaiver
 	waived   []string
 	expired  []DocExpiredWaiver
+	// legacyKeys are the import-path test keys the check reports (CTI-V1-012).
+	legacyKeys []LegacyTestKey
 }
 
 type docFile struct {
@@ -247,7 +252,7 @@ func CheckDocs(ctx context.Context, root string, set IntentSet, o DocOptions, wa
 	failures = append(failures, b.failures...)
 	detail := byteDetail(len(pageFailure) != 0, len(sidecarFailure) != 0, committed, b.claims)
 	report := DocCheck{Schema: DocCheckSchema, Revision: b.revision, Status: "pass", Failures: failures, Waived: b.waived,
-		ExpiredWaivers: mergeExpired(b.expired, expired), Coverage: b.coverage, ByteDetail: detail}
+		ExpiredWaivers: mergeExpired(b.expired, expired), Coverage: b.coverage, ByteDetail: detail, LegacyTestKeys: b.legacyKeys}
 	if len(failures) != 0 {
 		report.Status = "fail"
 	}
@@ -263,7 +268,8 @@ func buildDocs(ctx context.Context, root string, set IntentSet, o DocOptions) (d
 		return docBuild{}, err
 	}
 	at.stability = readFlowStability(ctx, root, o.Registry, o.Evidence, at)
-	b := docBuild{set: set, claims: docClaims(set, links, o.Evidence, at, o.Page), failures: []DocFailure{}, revision: at.commit, waived: []string{}}
+	b := docBuild{set: set, claims: docClaims(set, links, o.Evidence, at, o.Page), failures: []DocFailure{}, revision: at.commit, waived: []string{},
+		legacyKeys: at.legacyTestKeys(links)}
 	if b.waivers, err = committedWaivers(ctx, root, at.commit, o.Waivers); err != nil {
 		return docBuild{}, err
 	}

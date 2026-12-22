@@ -830,7 +830,9 @@ two requirements make its version name its content and make each receipt carry i
   Failure modes: an unreadable or ambiguous selection runs the full command, never fewer tests;
   a filter that matches no test is a pass of `swift test` that the selection already proved
   reaches the changed target.
-  Acceptance evidence: `TestSwiftTargetSelection_SATSV0763` in `internal/sessiontest`; the
+  A target-filtered Swift run reports the file tier. A whole package or suite reports full.
+  Acceptance evidence: `TestSwiftTargetEffectTier` and `TestSwiftTargetSelection_SATSV0763`
+  in `internal/sessiontest`; the
   beamfall-apple timing in `docs/build-log/2026-12-20-swift-target-selection.md`.
   Rollback: remove the `swiftTargets` member from the declaration; the full command runs again.
 
@@ -1195,7 +1197,7 @@ CI immediately (AFP-V0-030). Removing the command removes no other capability.
 | STR-V0-8705 | `providerUnavailable` and the refusals of `providerOutcomes` in `internal/sessiontest/provider.go`; `Runner.Execute` in `run.go` | `internal/sessiontest/provider_test.go` TestSTRV08705ProviderRefusalsAreNotRun; `internal/sessiontest/provider_unix_test.go` TestSTRV08705RunnerProviderUnavailable; `cmd/corvint/test_provider_strv08701_unix_test.go` TestSTRV08705CLIUnavailableProviderIsNotRun |
 | STR-V0-8706 | `testSelectionUnits` and its call in `testFillPlan` (`cmd/corvint/test.go`); `Input.SelectionIncomplete` in `internal/sessiontest/plan.go` | `cmd/corvint/test_selection_strv08706_test.go` TestSTRV08706TestSelectionUnits; TestSTRV08702BuildProviderUnits |
 | STR-V0-8707 | "Per-language run status" in this spec; `testHelp` in `cmd/corvint/test.go` | `cmd/corvint/test_provider_strv08701_unix_test.go` TestSTRV08707CLIDryRunListsProviderInvocation |
-| STR-V0-8708 | `swiftTargetsDeclaration` in `internal/sessiontest/declared.go`; `placeSwiftTargets` in `internal/sessiontest/plan.go`; `swiftFilter` in `internal/sessiontest/run.go` | `internal/sessiontest/swift_target_test.go` TestSwiftTargetSelection_SATSV0763; `internal/sessiontest/swift_target_env_unix_test.go` TestSwiftTargetsEnvPrefixRuns_STRV08708, TestCommandNameSeparatesEnvPrefixes_STRV08708 |
+| STR-V0-8708 | `swiftTargetsDeclaration` in `internal/sessiontest/declared.go`; `placeSwiftTargets` in `internal/sessiontest/plan.go`; `swiftFilter` in `internal/sessiontest/run.go` | `internal/sessiontest/swift_target_test.go` TestSwiftTargetSelection_SATSV0763, TestSwiftTargetEffectTier; `internal/sessiontest/swift_target_env_unix_test.go` TestSwiftTargetsEnvPrefixRuns_STRV08708, TestCommandNameSeparatesEnvPrefixes_STRV08708 |
 | STR-V0-8709 | `testSwiftWholePackages` in `cmd/corvint/test.go`; `placeSwiftTargets` in `internal/sessiontest/plan.go`; the `declared:swift-package:` case in `internal/sessiontest/run.go` | `internal/sessiontest/swift_target_test.go` TestSwiftWholePackage_STRV08709; `cmd/corvint` TestSwiftWholePackages_STRV08709 |
 | STR-V0-5802 | `internal/sessiontest/gouniverse.go`; `Runner.confirmUniverse`, `Runner.Execute` and `Finish` in `internal/sessiontest/run.go`; `Verify` in `internal/sessiontest/verify.go`, both through `untestedGo`; `testWriteReceipt` and `runTestVerifyShards` in `cmd/corvint/test.go`; `receiptOutcomes` in `internal/runevidence/record.go` | `internal/sessiontest/excluded_packages_unix_test.go` TestSTRV05802ExcludedPackagesDoNotEndTheRun, TestSTRV05802OnlyExcludedUnits, TestSTRV05802OnlyExcludedUnitsPerShard, TestSTRV05802DeclaredGoSuite, TestSTRV05802DeclaredGoSuiteWithoutPackages, TestSTRV05802DeclaredTagsDecideTheExclusion, TestSTRV05802OtherDifferencesStillRefuse (real `go`); `cmd/corvint/test_excluded_packages_unix_test.go` TestSTRV05802CLIExcludedPackage (bound run, receipt, verify-shards), TestSTRV05802CLIFullRunTestsNothing, TestSTRV05802CLIVerifyListsReceiptExclusions; `internal/runevidence/store_test.go` TestRVDV1006RowsFromBothProfiles (never a pass) |
 

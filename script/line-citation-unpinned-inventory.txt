@@ -331,7 +331,6 @@ docs/specs/human-documentation-compiler-v0.md	internal/doccompiler/receipt.go:92
 docs/specs/human-documentation-compiler-v0.md	internal/doccompiler/receipt.go:96
 docs/specs/index-snapshot-v0.md	docs/specs/falsifiable-packet-v0.md:635
 docs/specs/js-live-test-provider-v0.md	internal/jstestprovider/playwright_cleanup.go:26
-docs/specs/js-live-test-provider-v0.md	internal/jstestprovider/vitest.go:82
 docs/specs/lexical-relevance-floor-v0.md	cmd/corvint/lrf.go:61
 docs/specs/live-proof-carrying-verification-v0.md	internal/testvalidity/projection.go:182
 docs/specs/live-proof-carrying-verification-v0.md	internal/testvalidity/projection.go:218
