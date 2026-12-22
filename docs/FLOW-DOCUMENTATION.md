@@ -21,6 +21,12 @@ are bounded to 64 MiB. Existing corpus input retains its 128 MiB bound; the gene
 reach 256 MiB including that corpus and generated metadata. Total output is bounded to 320 MiB.
 Narrow scope above those limits.
 
+Pages do not name the source revision; `generation.json` and `provider.json` do. Regenerating at a
+later revision therefore changes only those two files and the pages of flows whose content changed,
+for example a member, one of its line numbers or a related flow. The first regeneration of a version
+6 record rewrites every page once. Gaps found in the scope, such as opaque gitlinks and dynamic
+routes, are listed in `generation.json` under `gaps`.
+
 The construct matrix includes Ruby methods, jobs, literal Rails routes and class validation/hooks;
 JS/TS named functions/arrows (`.js`, `.mjs`, `.cjs`, `.jsx`, `.ts`, `.tsx`), literal route/Angular registrations; React JSX conditional candidates;
 and literal Angular HTML binding attributes. Dynamic dispatch and unsupported forms remain unknown.
@@ -29,7 +35,8 @@ Restricted findings, arbitrary source bodies and source literals are never copie
 Check compares each original claim/paragraph's span hash using its logical identity. Unchanged spans
 remain fresh after line insertion. A flow also binds its static call inventory, so adding, removing
 or changing a call in its body is stale even when the declaration line is unchanged. A manifest
-from generator version 1 or 2 (before the V1-0461 fixes) is refused as `flowdocs-generator-stale`; regenerate it. Changed spans become stale; missing/ambiguous identities are
+from generator version 1 to 5 is refused as `flowdocs-generator-stale`; regenerate it. A version 6
+manifest still reads. Changed spans become stale; missing/ambiguous identities are
 unresolved and retired, without guessing renames. It also lists added identities. Output checking
 compares the original generation's bytes, including unexpected files, in `--output-dir` or else in
 the output directory generate recorded in `generation.json` (only for an output inside `--root`).

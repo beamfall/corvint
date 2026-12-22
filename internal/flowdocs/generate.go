@@ -5,6 +5,7 @@ import (
 	json "encoding/json/v2"
 	"fmt"
 	"path"
+	"slices"
 	"sort"
 	"strings"
 
@@ -36,8 +37,15 @@ const Schema = "corvint-flow-documentation/1"
 // declared inventory members against top-level classes, enums, namespaces,
 // consts, lets, vars, interfaces and type aliases, and the web mask blanks
 // JavaScript regex literals (V1-5501, GPK-V0-395), so a version 5 manifest can
-// no longer be rederived byte for byte.
-const Version = "6"
+// no longer be rederived byte for byte. Version 7 (V1-5599, AFU-V1-045) leaves
+// the source revision and scope-wide gaps out of the pages, so a page changes
+// only with its content; extraction is unchanged, so a version 6 manifest still
+// rederives with its own page text.
+const Version = "7"
+
+// pageRevisionVersion is the readable generator version whose pages and imported
+// citations print the source revision (AFU-V1-045).
+const pageRevisionVersion = "6"
 
 // predecessorVersions are generator versions whose manifests are refused with
 // StaleGeneratorCode rather than the generic unsupported-version failure.
@@ -155,6 +163,12 @@ func memberAccess(code string, start int) bool {
 }
 
 func Generate(ctx context.Context, root string, o Options) (*Result, error) {
+	return generateVersion(ctx, root, o, Version)
+}
+
+// generateVersion generates with the page bytes of a readable generator version, so Open rederives
+// a version 6 manifest exactly.
+func generateVersion(ctx context.Context, root string, o Options, version string) (*Result, error) {
 	if !validScope(o.Scope) {
 		return nil, fail("scope must be a confined repository path")
 	}
@@ -201,7 +215,7 @@ func Generate(ctx context.Context, root string, o Options) (*Result, error) {
 	if err != nil {
 		return nil, err
 	}
-	m := Manifest{Schema: Schema, Version: Version, Source: doccorpus.Repository{ID: repository, Revision: o.Revision}, Scope: o.Scope, OutputDir: o.OutputDir, Flows: []Flow{}, Outputs: []Output{}, Gaps: []string{"Source-only lexical candidates: dynamic dispatch, metaprogramming, regex literals, interpolation, unsupported templates and runtime order are unresolved.", "Accepted variation denominator and runtime coverage are unknown unless separately supplied by revalidated corpus evidence.", "Gitlinks are opaque superproject identities; their contents are not inspected."}}
+	m := Manifest{Schema: Schema, Version: version, Source: doccorpus.Repository{ID: repository, Revision: o.Revision}, Scope: o.Scope, OutputDir: o.OutputDir, Flows: []Flow{}, Outputs: []Output{}, Gaps: slices.Clone(sourceGaps)}
 	m.OpaqueGitlinks, err = opaqueGitlinks(ctx, auth, index, o.Revision, o.Scope)
 	if err != nil {
 		return nil, err
@@ -218,9 +232,9 @@ func Generate(ctx context.Context, root string, o Options) (*Result, error) {
 			return nil, fail("corpus source must match generation source; cross-revision joins unresolved")
 		}
 	}
-	p := doccorpus.ProviderRecord{Schema: doccorpus.AdoptionProviderSchema, ID: "flowdocs", Version: Version, Source: m.Source, Subjects: []doccorpus.Subject{}, Claims: []doccorpus.Claim{}, Relations: []doccorpus.Relation{}, Journeys: []doccorpus.Journey{}, Observations: []doccorpus.ObservationLink{}, Details: map[string]doccorpus.RecordDetails{}}
+	p := doccorpus.ProviderRecord{Schema: doccorpus.AdoptionProviderSchema, ID: "flowdocs", Version: version, Source: m.Source, Subjects: []doccorpus.Subject{}, Claims: []doccorpus.Claim{}, Relations: []doccorpus.Relation{}, Journeys: []doccorpus.Journey{}, Observations: []doccorpus.ObservationLink{}, Details: map[string]doccorpus.RecordDetails{}}
 	for _, link := range m.OpaqueGitlinks {
-		text := "Opaque gitlink " + link.Path + " at " + link.Commit + "; nested contents outside coverage"
+		text := gitlinkGap(link)
 		m.Gaps = append(m.Gaps, text)
 		p.Subjects = append(p.Subjects, doccorpus.Subject{ID: identity("gitlink", link.Path), Kind: "module", Name: text, Provider: p.ID, Evidence: doccorpus.Evidence{Derivation: "source-derived", Trust: "generated", State: "unknown", Freshness: "unknown", Anchors: []doccorpus.Anchor{}, Unknown: text, Limitations: []string{"Superproject commit identity only; no submodule source or runtime evidence"}}})
 	}
@@ -322,7 +336,7 @@ func Generate(ctx context.Context, root string, o Options) (*Result, error) {
 	related := m.Flows
 	if inv != nil {
 		related = nil
-		m.Gaps = append(m.Gaps, "Declared inventory flows: structural and lexical relations between flows are not derived.")
+		m.Gaps = append(m.Gaps, inventoryRelationsGap)
 	}
 	// Shared source files are an explicit structural relation, not inferred calls.
 	for i, f := range related {
@@ -405,7 +419,7 @@ func Open(ctx context.Context, root string, raw []byte) (*Result, error) {
 	if m.Schema == Schema && predecessorVersions[m.Version] {
 		return nil, &doccorpus.Error{Code: StaleGeneratorCode, Message: "generation manifest was written by flow-docs generator version " + m.Version + "; regenerate it with docs pages generate (generator version " + Version + ") before check or finalize"}
 	}
-	if m.Schema != Schema || m.Version != Version {
+	if m.Schema != Schema || m.Version != Version && m.Version != pageRevisionVersion {
 		return nil, fail("unsupported generator version")
 	}
 	var corpus []byte
@@ -420,7 +434,7 @@ func Open(ctx context.Context, root string, raw []byte) (*Result, error) {
 	if err != nil {
 		return nil, err
 	}
-	r, err := Generate(ctx, root, Options{Revision: m.Source.Revision, Scope: m.Scope, OutputDir: m.OutputDir, Corpus: corpus, Flows: flows})
+	r, err := generateVersion(ctx, root, Options{Revision: m.Source.Revision, Scope: m.Scope, OutputDir: m.OutputDir, Corpus: corpus, Flows: flows}, m.Version)
 	if err != nil {
 		return nil, err
 	}
@@ -503,7 +517,7 @@ func Finalize(ctx context.Context, root string, r *Result, revision, providerPat
 	}
 	m.Schema = doccorpus.ManifestSchemaV2
 	m.MergeRule = "disjoint-union"
-	m.Providers = append(m.Providers, doccorpus.Provider{ID: "flowdocs", Kind: "records", Version: Version, Revision: revision, Record: providerPath})
+	m.Providers = append(m.Providers, doccorpus.Provider{ID: "flowdocs", Kind: "records", Version: r.Manifest.Version, Revision: revision, Record: providerPath})
 	in := inventory.Inputs[0]
 	in.Provider = "flowdocs"
 	in.Purpose = "provider"
