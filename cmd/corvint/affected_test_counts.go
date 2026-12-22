@@ -7,7 +7,10 @@ import (
 	"go/doc"
 	"go/parser"
 	"go/token"
+	"runtime"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"unicode"
 	"unicode/utf8"
 
@@ -18,29 +21,45 @@ import (
 // files. It never executes discovery or changes selection. -1 is unavailable,
 // not a fabricated zero or a fallback to the old test-file count.
 func affectedTestCounts(root string, plan affected.Plan) map[string]int {
-	counts := make(map[string]int, len(plan.Selected))
 	source := affected.DiskSource(root)
-	for _, selected := range plan.Selected {
-		count := len(selected.Tests)
-		if strings.HasPrefix(selected.UnitID, "go:") {
-			count = 0
-			for _, name := range selected.Tests {
-				body, err := source.Read(name)
-				if err != nil {
-					count = -1
-					break
-				}
-				n := runnableGoTests(name, body)
-				if n < 0 {
-					count = -1
-					break
-				}
-				count += n
+	results := make([]int, len(plan.Selected))
+	var next atomic.Int64
+	var workers sync.WaitGroup
+	for range min(testCountWorkers, runtime.GOMAXPROCS(0), len(results)) {
+		workers.Go(func() {
+			for index := int(next.Add(1)) - 1; index < len(results); index = int(next.Add(1)) - 1 {
+				results[index] = selectedTestCount(source, plan.Selected[index])
 			}
-		}
-		counts[selected.UnitID] = count
+		})
+	}
+	workers.Wait()
+	counts := make(map[string]int, len(results))
+	for index, selected := range plan.Selected {
+		counts[selected.UnitID] = results[index]
 	}
 	return counts
+}
+
+// testCountWorkers bounds the units counted at once (AFP-V0-9953).
+const testCountWorkers = 8
+
+func selectedTestCount(source *affected.Source, selected affected.Selection) int {
+	if !strings.HasPrefix(selected.UnitID, "go:") {
+		return len(selected.Tests)
+	}
+	count := 0
+	for _, name := range selected.Tests {
+		body, err := source.Read(name)
+		if err != nil {
+			return -1
+		}
+		n := runnableGoTests(name, body)
+		if n < 0 {
+			return -1
+		}
+		count += n
+	}
+	return count
 }
 
 func runnableGoTests(name string, body []byte) int {
