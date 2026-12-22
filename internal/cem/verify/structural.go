@@ -379,8 +379,8 @@ func isOrderSensitive(decl ast.Decl) bool {
 // renameProven: the new token stream is exactly the base stream with every
 // from identifier replaced by to and every non-directive comment replaced by
 // its whole-word substitution image;
-// both names are unexported, `to` is fresh in the base file, and `from` is
-// declared in the base file without any use the file cannot resolve alone
+// both names are unexported and neither is `init`, which the runtime calls by
+// name, `to` is fresh in the base file, and `from` is declared in the base file without any use the file cannot resolve alone
 // (selector, composite-literal key, struct field, interface or concrete
 // method, package name) (CEM-SM-007).
 func renameProven(old, new []byte) bool {
@@ -392,7 +392,7 @@ func renameProven(old, new []byte) bool {
 	if !ok {
 		return false
 	}
-	if exported(from) || exported(to) {
+	if exported(from) || exported(to) || from == "init" || to == "init" {
 		return false
 	}
 	if identOccurs(oldFile.tokens, to) {
