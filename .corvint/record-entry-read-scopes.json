@@ -27,7 +27,7 @@
         ".corvint/changes/8668f77b73eaf7b203abbb922aa1fe9cff8fd6c8.cem.json"
       ],
       "reason": "conformance/use-cases-v0/main_test.go testUCV0ProfileMigration validates the fixed ledger; validator.read follows its pinned receipt subjects, including only the listed sealed CEM. The ledger and receipt JSON inputs are included in the source binding.",
-      "sourceSha256": "e2f1978e89d1c73cd349938411977ecc3d83c9bbcc7496b9e16094ddea2eee05"
+      "sourceSha256": "ffbbf363df38065ac0bd447226f4369fe3cba72af583b3e8d2be7d417dce27c1"
     },
     "go:github.com/Beamfall/corvint/internal/cem/wire": {
       "reads": [
