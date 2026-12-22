@@ -285,8 +285,9 @@ type FrontierRoute interface {
 // path-open: the hidden edge may bind any path, so the reason bears on a dirty
 // path no plugin owns. Both lists are validated at Build: each reason carries
 // the plugin's own namespace and no further field. A plugin that resolves
-// against files it does not own, such as every repository file, must not
-// implement it.
+// against files it does not own, such as every repository file, must report
+// those files as a ResolutionInput or record them as path tokens; otherwise it
+// must not implement it.
 type FrontierReach interface {
 	// SourceBoundFrontiers names the reasons whose hidden edge the plugin's
 	// own resolution binds only to a path its Owns claims, one of its units
@@ -316,6 +317,9 @@ type FrontierReach interface {
 // bare entry, this static proof does not need located sites. Only reasons also
 // declared source-bound qualify; located entries still retain their read evidence
 // (AZU-V1-960). Without this declaration, missing sites retain uncertainty.
+// Result.FrontierSites recorded for a bare reason of this kind names the files
+// whose own reads the plugin cannot bound; while there is one, the entry bears
+// on every dirty path no plugin owns (SATS-V0-771).
 type SourceOnlyFrontiers interface {
 	SourceOnlyFrontiers() []string
 }

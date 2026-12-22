@@ -44,8 +44,37 @@ Decisions:
   manifest code can now change it. Setting `xcrun_nocache=1` for describe would avoid the write and
   the exposure, at the price of a rescan on each lookup. That choice is left to the owner.
 - The SDKSettings message is read as a consequence of step 2, not of the cache write: a cache file
-  that cannot be created is a warning to xcrun. This is inference from the order of the log; no
-  hosted run has tested it. So this repair alone may leave the four hosted tests failing. The read
+  that cannot be created is a warning to xcrun. Two local probes with `sandbox-exec` on macOS
+  support this. With only the cache write denied, `xcrun --no-cache --find swift` (with and without
+  `--sdk macosx`) prints the same cache warning and still finds swift. With only reads of the
+  MobileDevice framework denied, it fails as the hosted log does: the library is not loaded,
+  `xcodebuild` fails, and xcrun is `unable to find utility "swift"`. No hosted run has tested it. So this repair alone may leave the four hosted tests failing. The read
   they would then need is
   `(subpath "/Library/Apple/System/Library/PrivateFrameworks/MobileDevice.framework")`, which this
   change does not add because it was scoped to the cache file.
+
+## Prose no C-family file reads (V1-5826, `SATS-V0-771`)
+
+A fixture with a Swift change, an OpenSpec proposal and an unrelated C program reproduced the
+report: `cfamily:link-graph-unmodelled` bore on the plan only because the proposal has no owner.
+
+Decisions:
+
+- The C-family plugin now declares its frontier reach, as the Python and Swift plugins do. The
+  link-graph reason joins sources the plugin owns, so an unowned path bears on it only through a
+  build input or a file that reads the path.
+- Only prose is known to be no build input. The plugin reads no build description, so data, `.txt`
+  (`CMakeLists.txt`) and names without an extension keep the entry.
+- "Can read" is a lexical over-approximation. A call or constructor whose name suggests a path is a
+  read, and only a plain literal with a file extension bounds it. The first form also accepted an
+  empty argument list; that was wrong, because `QFile f(path); f.open()` holds its path already.
+- Files with an unbounded read are recorded as the reason's `FrontierSites`, which the graph cache
+  already keeps. A source-only reason with recorded sites bears on every unowned path. No other
+  plugin combines the two for a bare reason except Python's absolute import, whose bare form is
+  never an entry.
+- The hint names the reader: the unit and the path, or up to three files whose path is not shown.
+- `execv` and its family are not reads: the started program is no C-family file. The spec lists this
+  with the other known unknowns, which `UNOWNED_DIRTY_PATH` keeps visible.
+
+The whole-package run for this change also showed that `SATS-V0-770` named an Objective-C test target
+where a Swift test target had only lost its sources. The entry now needs a C-family source.

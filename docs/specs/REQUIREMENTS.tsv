@@ -8530,6 +8530,7 @@ SATS-V0-764	docs/specs/swift-affected-test-understanding-v0.md	(experimental und
 SATS-V0-765	docs/specs/swift-affected-test-understanding-v0.md	(proposed 2026-12-20; V1-5809; delivery experimental) Every site entry of a	unrecorded	-
 SATS-V0-766	docs/specs/swift-affected-test-understanding-v0.md	(proposed 2026-12-20; V1-5809; delivery experimental) When a `swift` executable	unrecorded	-
 SATS-V0-770	docs/specs/swift-affected-test-understanding-v0.md	(proposed 2026-12-22; V1-5808; delivery experimental) A SwiftPM target that	unrecorded	-
+SATS-V0-771	docs/specs/swift-affected-test-understanding-v0.md	(proposed 2026-12-22; V1-5826; delivery experimental) The permanent	unrecorded	-
 SAC-001	docs/specs/swift-apple-analyzer-candidate-v0.md	`internal/analyzerswift` and `cmd/corvint-analyzer-swift` remain isolated native	unrecorded	-
 SAC-002	docs/specs/swift-apple-analyzer-candidate-v0.md	The request is the frozen experimental envelope with family `swift-apple`, exact	unrecorded	-
 SAC-003	docs/specs/swift-apple-analyzer-candidate-v0.md	The closed coordinate descriptor binds Swift language `6.3`, SwiftPM tools `6.0`	unrecorded	-

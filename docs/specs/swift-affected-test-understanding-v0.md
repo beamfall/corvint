@@ -273,8 +273,8 @@ a complete executable plan. An absent shared scheme or XCUITest app-host edge is
   to its headers or sources, or to a target it depends on, reaches the Swift targets that depend on
   it and their tests. The whole directory counts, whatever `sources`, `exclude` or
   `publicHeadersPath` say; that only widens. A target with a C-family main file is an executable
-  for the launch edges of `SATS-V0-764`. A `testTarget` of this kind with files MUST bear the site
-  entry `swift:test-framework-unresolved`, because no Swift unit holds its tests. Failure modes: a
+  for the launch edges of `SATS-V0-764`. A `testTarget` of this kind with a C-family source below its directory MUST
+  bear the site entry `swift:test-framework-unresolved`, because no Swift unit holds its tests. Failure modes: a
   dependency list the scanner cannot read keeps `swift:package-manifest-unresolved`
   (`SATS-V0-009`), and so does a target directory outside the repository root. A deleted header or
   a changed `module.modulemap` belongs to no unit and keeps its own unknown. Before this rule such a
@@ -283,6 +283,27 @@ a complete executable plan. An absent shared scheme or XCUITest app-host edge is
   directory is covered only by the C-family include edges. Non-goals: a target that mixes Swift and
   C-family files, Xcode targets, and which tests an Objective-C test target holds. Rollback: skip
   targets with no Swift file in `observePackage` again.
+- `SATS-V0-771`: (proposed 2026-12-22; V1-5826; delivery experimental) The permanent
+  `cfamily:link-graph-unmodelled` entry of a plan whose changed paths no C-family file owns MUST be
+  left out only when the analysis proves that no C-family file can read an unowned changed path.
+  That needs all of the following. (1) The path is prose: its name ends in `.md`, `.markdown`,
+  `.rst`, `.adoc` or `.asciidoc`. Any other path, `.txt` included, may be a build input and keeps the
+  entry (`AFP-V0-511`). (2) No C-family file names the path. The plugin MUST record as path tokens
+  the unowned targets of its includes, the targets of `#embed`, and every whole string literal passed
+  first to a call or constructor whose name suggests a path. A match makes that unit a reader: it and
+  its dependents are reached, the entry stays, and its hint names the unit and the path. (3) No
+  C-family file may read a path its text does not show. Such a file is one with a path-shaped call
+  whose first argument is anything but one plain literal with a file extension (a `/dev/` literal
+  needs none), a file stream without a literal, `openat`, a shell command, a file function used as a
+  value or macro, `incbin`, a `_binary_` symbol, a path-shaped Objective-C selector, or a file that
+  could not be read. While one exists the entry stays and its hint names up to three such files.
+  Every other `cfamily:` reason, such as a macro include, still bears on every unowned path, and
+  `UNOWNED_DIRTY_PATH` MUST stay for every unowned path, so the plan stays `UNKNOWN`. Failure mode: a
+  name that only resembles a file operation keeps the entry, which is noise and not a missed read.
+  Known unknowns: a program the C-family code starts, a reader behind a library function with a
+  neutral name, and a document a build step turns into a header. `UNOWNED_DIRTY_PATH` covers each.
+  Non-goal: the link graph itself. Rollback: delete `frontier_reach.go` in the C-family plugin, which
+  makes every unowned path bear again.
 
 ## Detection and known unknowns
 
@@ -374,3 +395,4 @@ Go/Python behavior remain unchanged.
 | `SATS-V0-765` | `claimPaths` and `linkExecutables` in `internal/liveverify/affected/swift/swift.go`; `testSwiftWholePackages` in `cmd/corvint/test.go` | `TestPackageWideEntries_SATSV0765`, `TestCrossPackageOverlapIsNotPackageWide_SATSV0765`, `TestPackageOverlapSurvivesAnEarlierOuterClaim_SATSV0765` |
 | `SATS-V0-766` | `describePackage`, `runDescribe` and `ToolchainIdentity` in `internal/liveverify/affected/swift/describe.go`; `describeSandbox` in `describe_darwin.go` and `describe_other.go` | `TestDescribeEnvironmentAndCancellation_SATSV0766`, `TestDescribeRefusedWithoutSandbox_SATSV0766`, `TestDescribeXcrunCacheNames_SATSV0766`, `TestDescribeSandboxAllowsOnlyTheXcrunCache_SATSV0766` (macOS), `TestDescribedPackage_SATSV0766`, `TestDescribeLeavesRepositoryUnmodified_SATSV0766`, `TestDescribeFailureFallsBack_SATSV0766`, `TestDescribedManifestReadsStayUnresolved_SATSV0766`, `TestDescribeTimeoutKillsTheProcessGroup_SATSV0766`, `TestDescribeKillsTheProcessGroupOnSuccess_SATSV0766`, `TestProcessRunningSeesZombiesAsStopped_SATSV0766`, `TestDescribeRunsWithoutTheCallersTerminal_SATSV0766`, `TestDescribeManifestChildrenStopAtTheCPULimit_SATSV0766`, `TestToolchainIdentityKeysTheCompilerBehindTheShim_SATSV0766` |
 | `SATS-V0-770` | `nonSwiftTarget` and `packageTargetRoot` in `internal/liveverify/affected/swift/swift.go` | `TestCFamilyTargetsKeepDependencyEdges_SATSV0770`, `TestCFamilyTargetUncertaintyStaysUnknown_SATSV0770`, `TestObjectiveCTestTargetIsANamedFrontier_SATSV0770` |
+| `SATS-V0-771` | `frontier_reach.go` and `foreign_reads.go` in `internal/liveverify/affected/cfamily/`; `bearsOnUnowned`, `unownedReaderHint` and `unboundedReadHint` in `internal/liveverify/affected/select.go` | `TestUnreadProseRaisesNoLinkGraphFrontier_SATSV0771`, `TestPossibleForeignReadKeepsTheLinkGraphFrontier_SATSV0771`, `TestBoundedReadsCloseTheLinkGraphFrontier_SATSV0771`, `TestUnboundedReadersAreRecordedAndBounded_SATSV0771` |
