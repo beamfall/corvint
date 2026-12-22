@@ -735,9 +735,12 @@ record that can justify skipping a test without weakening `LPCV-V0-008`, `LPCV-V
   `linecov ruby-collect` and `ruby-select` commands collect a clean immutable Ruby index and
   analyze committed diffs. They expose required inputs, examples, a command-tree snapshot and
   capability rows, and report candidate coverage/fallback/exclusion counts separately from the
-  effective static plan. The retained full dry-equalizer RSpec shadow has four seeded changes,
+  effective static plan. `ruby-collect` refuses a suite that exits nonzero, and Ruby collection
+  refuses an RSpec dry run, whose examples report `passed` without running; neither writes an index.
+  The retained full dry-equalizer RSpec shadow has four seeded changes,
   zero misses and a measured narrowing rate. This bounded run does not admit production
   exclusion or replace the 1,000-change promotion gate. Witness: `TestLanguageCommands`,
+  `TestLanguageCollectRefusesFailedRubySuite`, `TestLiveRSpecDryRunRefused`,
   `docs/experiments/linecov-2026-11-04-ruby-shadow.json`.
 - `LPCV-V0-7605`: (accepted under standing implementation authority, V1-4415) Ruby collection
   runs each test alone as well as in order, compares exactly one terminal outcome and unions
@@ -2208,9 +2211,14 @@ projection is recomputed from observations. The document is a preview and is nev
   `NOT_PRODUCED` with reason `junit-report-unavailable`. A run that cannot be completely observed carries `infrastructure`
   with one of `start-failed`, `timeout`, `cancelled`, `runner-signalled` (terminated by a signal,
   even after writing a report), `runner-exit-unobserved`, `report-missing`,
-  `report-invalid`, `report-count-mismatch`, `rspec-errors-outside-examples` or
+  `report-invalid`, `dry-run`, `report-count-mismatch`, `rspec-errors-outside-examples` or
   `runner-exit-unexplained` (a nonzero exit with no failed example), exits 1 after printing, and is
-  never a pass. A `--dir` outside a Git worktree or secret-shaped, an extra argument or a `--spec`
+  never a pass. `dry-run` is an RSpec dry run, which reports examples as `passed` without running
+  them. RSpec's stock JSON report does not mark one, so for a stock formatter run the provider looks
+  for `--dry-run` or its abbreviations, before the run, in the command, `SPEC_OPTS`, `.rspec`,
+  `.rspec-local`, the user's global RSpec options files and a named `--options` file; the Corvint
+  formatter reports the setting itself (`LPCV-V0-136`). A stock run does not reveal a dry run set by
+  spec code (`config.dry_run = true`) or only inside a container. A `--dir` outside a Git worktree or secret-shaped, an extra argument or a `--spec`
   that is not project-relative is refused with exit 2 and no document. A failed example exits 0.
 - `LPCV-V0-091`: (accepted under the owner's standing auto-accept (2026-10-11); V1-1797) With
   repeated `--exec-prefix` arguments (for example `docker compose run --rm app`), RSpec runs through
@@ -2241,7 +2249,8 @@ projection is recomputed from observations. The document is a preview and is nev
 - `LPCV-V0-093`: (accepted under the owner's standing auto-accept (2026-10-11); V1-1797)
   `testvaliditydoc` MUST decode the document closed, refuse a document whose helper set digest,
   example identity, status or blob shapes break `LPCV-V0-092` or whose project, helper or example
-  path is secret-shaped, and recompute, per example:
+  path is secret-shaped, or that has a nonzero exit status with no `infrastructure`, no failed or
+  `unknown` example and no positive summary failure count, and recompute, per example:
   association `ASSOCIATED` anchored at its `id`; execution `PASSED`, `FAILED` or `SKIPPED` from
   `passed`, `failed` or `pending`, `UNSUPPORTED` for `unknown`, and `INFRASTRUCTURE` for every
   example of a run with `infrastructure`; hygiene `UNSUPPORTED`, reason `ruby-hygiene-not-produced`
@@ -2293,6 +2302,7 @@ Failure modes, each prevented by the cited requirement:
 |---|---|
 | A crashed, timed-out or report-less run reads as a pass. | `LPCV-V0-090` `infrastructure`, `LPCV-V0-093` `INFRASTRUCTURE` |
 | An exit 1 with no failed example (a load error) reads as a pass. | `LPCV-V0-090` `runner-exit-unexplained` |
+| A dry run, which executes no example, reads as a pass. | `LPCV-V0-090` `dry-run`, `LPCV-V0-136` `corvint_runtime.dry_run` |
 | A runner killed after writing a failure report reads as a completed run. | `LPCV-V0-090` `runner-signalled` |
 | A failure past the 2,000-example bound reads as a pass. | `LPCV-V0-093` summary failure count, `LPCV-V0-094` `retained-examples-omitted` |
 | A symlinked or added helper drops out of freshness silently. | `LPCV-V0-092` `helper-not-regular-file`, `LPCV-V0-094` `retained-helper-set-changed` |
@@ -2448,8 +2458,9 @@ projection-neutral, and a run without `--formatter` is the `LPCV-V0-131..135` ru
   outcome, and record `formatter: corvint-rspec-json/0`. The formatter adds to every example
   `shared_group_inclusion_backtrace`, one `{"inclusion_location": "<file>:<line>"}` frame per shared
   group the example was included through (RSpec's `formatted_inclusion_location`, innermost first,
-  `[]` for none), and adds the report member `corvint_runtime` (`LPCV-V0-138`); the rest is RSpec's
-  JSON report. `LPCV-V0-134` then yields `sharedExample` with the including file and line, or
+  `[]` for none), and adds the report member `corvint_runtime`, which carries the container of
+  `LPCV-V0-138` and `dry_run: true` when RSpec's configuration is a dry run however it was set
+  (`LPCV-V0-090` `dry-run`); the rest is RSpec's JSON report. `LPCV-V0-134` then yields `sharedExample` with the including file and line, or
   `not-shared`. `--formatter stock`, or no flag, keeps the stock formatter; the document then carries
   no `formatter` and shared origin stays `not-reported`. Any other value is refused with exit 2 and
   no document. `testvaliditydoc` decodes `formatter` closed and optional.
