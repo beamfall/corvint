@@ -1319,7 +1319,7 @@ func version(ctx context.Context, binary, home, component string) (string, int, 
 	}
 	o := runProcess(ctx, binary, home, arg)
 	if o.Err != nil || o.ExitStatus != 0 || !o.OwnedProcessGroupCleanup {
-		return "", 0, fmt.Errorf("version smoke failed: %v", o.Err)
+		return "", 0, fmt.Errorf("version smoke failed: %s", smokeFailure(o))
 	}
 	s := strings.TrimSpace(string(o.Stdout))
 	if component == "tasks" {
@@ -1385,7 +1385,7 @@ func smokeFailure(o procgroup.Observation) string {
 func smoke(ctx context.Context, binary, home, arg string) error {
 	o := runProcess(ctx, binary, home, arg)
 	if o.Err != nil || o.ExitStatus != 0 || !o.OwnedProcessGroupCleanup {
-		return fmt.Errorf("help smoke failed: %v", o.Err)
+		return fmt.Errorf("help smoke failed: %s", smokeFailure(o))
 	}
 	return nil
 }
