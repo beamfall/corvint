@@ -174,10 +174,48 @@ A receipt outcome with unit `go:<package>` MUST be read as the Go package-level 
 `typescript:<runner>:<path>` MUST be read as the file-level ID `<runner>:<path>`, and an outcome
 without `testId` MUST be read at the granularity of its unit. Stored records MUST NOT be rewritten.
 
+The run evidence reader and a flow link whose test key is `go:<import path>` MUST read that key as
+`go:<directory>` only when the tree of the commit it is read at (the receipt's own, or the
+evaluated one for a link) shows that the root module holds the package. A missing or unreadable
+`go.mod`, a `go.mod` among the run's dirty paths, another module, a package at or below a nested
+`go.mod`, vendored code and a package the commit does not hold MUST NOT be joined. A run that is
+not joined, unless its unit belongs to another module, MUST NOT be hidden behind an older result
+that is no failure (passed, flaky, skipped or not run) of a test it may name: the test then has no
+result, and another such row of the same run gives it none. The run MUST NOT remove a failure, older
+or of the same run, which stays the result until a newer run names the test. A Go unit may name the
+test whose key is that unit, a test whose package directory is a suffix of the unit's import path in
+whole path elements, and always the root package, whose import path the unit cannot rule out. The
+flows checks MUST name each link that uses the legacy Go key. A test whose link key is not joined
+reads `NOT_OBSERVED`, a failing run stored under the same key included, and `legacy_test_keys` gives
+the reason. `corvint test-evidence` MUST join a queried test to stored runs by the same rule.
+
 **Scenario: receipt written before this change**
 - GIVEN a receipt from integ 9ec3a29d0 with unit `typescript:vitest:src/a.test.ts`
 - WHEN a report reads it
 - THEN the outcome is joined as `vitest:src/a.test.ts` at file granularity
+
+**Scenario: flow link written before this change**
+- GIVEN a root module `example.test/m` and a reviewed link with key `go:example.test/m/internal/x`
+- WHEN `flows status` reads a run of the package `go:internal/x`
+- THEN the link shows that run's outcome and `legacy_test_keys` names `go:internal/x` to write instead
+
+**Scenario: nested module**
+- GIVEN the same link and a committed `internal/x/go.mod`
+- WHEN `flows status` reads the same run
+- THEN the test shows `NOT_OBSERVED` and `legacy_test_keys` gives the reason `nested-module`
+
+**Scenario: newer legacy failure in a test-evidence answer**
+- GIVEN an older pass with `testId` `go:internal/x` and a newer failing receipt without `testId`
+  whose unit is `go:example.test/m/internal/x`
+- WHEN `corvint test-evidence --test go:internal/x` runs
+- THEN `runs` shows the newer failure
+
+**Scenario: unresolved run after a failure**
+- GIVEN an older failure with `testId` `go:internal/x` and a newer passing receipt without `testId`
+  whose unit `go:example.test/m/sub/internal/x` names a package the commit does not hold
+- WHEN `flows status` or `corvint test-evidence` reads them
+- THEN the result is the failure; had the older run passed, there would be no result and the reason
+  would be `test-unit-unresolved`
 
 ## Surfaces
 
@@ -193,6 +231,20 @@ Delivered by ticket V1-5398 (build-log `docs/build-log/2026-11-11-canonical-test
   `slice`. A Go unit resolves through the root `go.mod`; a `python:<module>` unit and a
   nested-module `go-module:<dir>` unit name no file and carry no `testId`. `Outcome.ReadTestID`
   reads a receipt without the field at its unit's granularity (CTI-V1-012).
+- Legacy Go keys (CTI-V1-012, V1-5535): `internal/appflows/gopackages.go` maps an import path to a
+  package directory from one commit's tree and root `go.mod`, whose module path stands on its own
+  line or alone in a `module` block; `runevidence.Store.ResolveUnit` applies it on read, together
+  with the `typescript` and `ruby` unit forms of `testid.FromUnit`, and the flows reports apply it
+  to link keys. `corvint test-evidence` joins its queried and recorded test names through the same
+  code (`appflows.OpenStoredTests`), prints the name it was asked for, and adds
+  `test-unit-unresolved` to the reasons of `runs` when it withdraws a result. A root `go.mod` over
+  1 MiB is not read and establishes no module. `flows status` and `flows docs --check` add
+  `legacy_test_keys` when a link has one: `flow_id`, `from`, `test_key` and `replacement`, or
+  `reason` (`module-not-established`, `other-module`, `nested-module`, `vendored`,
+  `package-absent`). It never changes the check's status. `flows status` gives a test the reason
+  `test-unit-unresolved` when the newest run that may name it could not be resolved and no failure
+  stands. `flows gaps` gives `missing` instead of `passed` beside such a run of the same source
+  that failed.
 - The plan: `corvint affected --summary` (`affected-summary/1`) and the `corvint.affected` MCP tool,
   which returns that verdict, carry `tiers.testIds` for the tier-0 and tier-1 units, derived as the
   receipt derives `testId`. The frozen `affected-plan/0` and `affected-plan/1` documents are not
@@ -231,7 +283,7 @@ group chain (`RSpecExample` implements the rule).
 | CTI-V1-009 | `TestCTIV1009GoPlanReceiptAndWatchAgree`, `TestCTIV1009PlanAndReceiptAgreePerRunner` (`cmd/corvint`); `TestCTIV1009GoUnitDirFromRootModule`, `TestRVDV1004WatchReceipt` (watch receipt outcomes stamped like `corvint test`'s) (`internal/sessiontest`); `TestRVDV1004CLITestAppendsOneRecordPerRun`, `TestRVDV1004WatchAppendsOneRecordPerSave`, `TestRVDV1007ProdTest020TestThenFlowsStatus` (run evidence rows and a flow link join on the canonical ID); `TestSTRV0010CLIRunWritesReceipt`, `TestSTRV08704CLIMixedGoAndPlaywrightRun` read `testId` back from written receipts |
 | CTI-V1-010 | `TestCTIV1010DuplicateJestTitlesWidenToFile` (`internal/testid`) |
 | CTI-V1-011 | `TestCTIV1011UnknownAndMalformedWidenWithReason`, `TestCTIV1007RSpecAndMinitest` (`internal/testid`) |
-| CTI-V1-012 | `TestCTIV1012LegacyUnitKeys` (`internal/testid`), `TestCTIV1012ReceiptWithAndWithoutTestID` (`internal/sessiontest`) |
+| CTI-V1-012 | `TestCTIV1012LegacyUnitKeys` (`internal/testid`), `TestCTIV1012ReceiptWithAndWithoutTestID` (`internal/sessiontest`), `TestCTIV1012LegacyReceiptUnitReadsAsPackageID` (`internal/runevidence`), `TestCTIV1012LegacyGoLinkJoinsOnlyItsPackage`, `TestCTIV1012SymlinkedNestedModuleIsNotJoined`, `TestCTIV1012ChecksReportLegacyGoLinkKeys`, `TestCTIV1012GapsWithholdPassBesideUnresolvedFailure`, `TestAFLV1002UnresolvedNewerRunIsNotHidden`, `TestCTIV1012NewerNestedOrVendoredFailureWithdrawsOlderPass`, `TestCTIV1012OversizedGoModIsNotRead`, `TestCTIV1012UnresolvedRunKeepsAFailure`, `TestCTIV1012UnresolvedRowOutranksPassOfItsRun`, `TestCTIV1012LegacyFileUnitIsNotHidden` (`internal/appflows`), `TestCTIV1012TestEvidenceJoinsLegacyGoUnits` (`internal/testevidencedoc`) |
 
 ## Non-goals
 

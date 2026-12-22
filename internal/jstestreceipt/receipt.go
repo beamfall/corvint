@@ -57,7 +57,9 @@ type TestOutcome struct {
 	// DurationMissing marks a test whose reporter gave no numeric duration: DurationMS is then
 	// the wire's zero, not a measurement, and a reader records NOT_MEASURED (PTD-V1-003).
 	// Absent means DurationMS is the reporter's own time, so existing receipts are unchanged.
-	DurationMissing bool              `json:"durationMissing,omitempty"`
+	DurationMissing bool `json:"durationMissing,omitempty"`
+	// DurationInvalid distinguishes malformed reporter input from an omitted duration.
+	DurationInvalid bool              `json:"durationInvalid,omitempty"`
 	Anchor          *Anchor           `json:"anchor,omitempty"`
 	FailureMessage  string            `json:"failureMessage,omitempty"`
 	Artifacts       []FailureArtifact `json:"artifacts,omitempty"`

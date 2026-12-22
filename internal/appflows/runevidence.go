@@ -68,6 +68,11 @@ type TestRunEvidence struct {
 	// record names the store record or named file this record was read from, so rows of one record
 	// are told apart from a newer record's (RVD-V1-007). It is never encoded.
 	record string
+	// unit is a converted receipt row's Go unit when the receipt gave no testId; TestKey is then the
+	// unit's canonical package ID, or the unit itself when it has none, and such a record joins no
+	// link (CTI-V1-012). unresolved says its module could not be established. Neither is encoded.
+	unit       string
+	unresolved bool
 }
 
 type RunRunner struct {

@@ -104,6 +104,9 @@ type Store struct {
 	Now func() time.Time
 	// LockWait bounds the wait for the store lock; zero is DefaultLockWait.
 	LockWait time.Duration
+	// ResolveUnit reads the units of receipts without testId as canonical IDs (CTI-V1-012); nil
+	// keeps the units. Only Read uses it: the stored bytes and the log keep what the receipt named.
+	ResolveUnit UnitResolver
 }
 
 func (s Store) lockWait() time.Duration {
@@ -486,6 +489,8 @@ type Record struct {
 type Corrupt struct {
 	ID    string   `json:"id"`
 	Tests []string `json:"tests"`
+	// Commit is the commit the log line names, at which a reader resolves the tests' Go units.
+	Commit string `json:"-"`
 }
 
 // Snapshot is what one read of the store found: the intact records in write order, the skipped
@@ -597,12 +602,12 @@ func (s Store) Read() (Snapshot, error) {
 		}
 		var parsed Parsed
 		if err == nil && ID(data) == entry.ID {
-			parsed, err = Parse(data)
+			parsed, err = ParseWith(data, s.ResolveUnit)
 		} else if err == nil {
 			err = errors.New("record bytes do not hash to the record's name")
 		}
 		if err != nil {
-			skipped = append(skipped, Corrupt{ID: entry.ID, Tests: nonNil(entry.Tests)})
+			skipped = append(skipped, Corrupt{ID: entry.ID, Tests: nonNil(entry.Tests), Commit: entry.Commit})
 			corrupt()
 			continue
 		}
