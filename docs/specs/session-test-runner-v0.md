@@ -827,7 +827,9 @@ two requirements make its version name its content and make each receipt carry i
   Failure modes: an unreadable or ambiguous selection runs the full command, never fewer tests;
   a filter that matches no test is a pass of `swift test` that the selection already proved
   reaches the changed target.
-  Acceptance evidence: `TestSwiftTargetSelection_SATSV0763` in `internal/sessiontest`; the
+  A target-filtered Swift run reports the file tier. A whole package or suite reports full.
+  Acceptance evidence: `TestSwiftTargetEffectTier` and `TestSwiftTargetSelection_SATSV0763`
+  in `internal/sessiontest`; the
   beamfall-apple timing in `docs/build-log/2026-12-20-swift-target-selection.md`.
   Rollback: remove the `swiftTargets` member from the declaration; the full command runs again.
 

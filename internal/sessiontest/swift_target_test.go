@@ -178,3 +178,25 @@ func TestSwiftWholePackage_STRV08709(t *testing.T) {
 		t.Fatalf("argv %q, want %q", got, want)
 	}
 }
+
+func TestSwiftTargetEffectTier(t *testing.T) {
+	targets := &SwiftTargets{Argv: []string{"swift", "test"}}
+	for _, tc := range []struct {
+		name    string
+		targets *SwiftTargets
+		units   []string
+		whole   map[string][]string
+		tier    string
+	}{
+		{"filtered target", targets, []string{"swift:spm:./KitTests"}, nil, "file"},
+		{"no selector", nil, []string{"swift:spm:./KitTests"}, nil, "full"},
+		{"whole package", targets, []string{"swift:spm:./KitTests"}, map[string][]string{".": {"manifest changed"}}, "full"},
+		{"mixed frameworks", targets, []string{"swift:spm:./KitTests", "swift:xcode:Other"}, nil, "full"},
+	} {
+		input := Input{GoSelection: "NOTHING no Go change", RunnerProfile: ProfileLocal,
+			Declared: Declared{SwiftTargets: tc.targets}, Selected: tc.units, SwiftWholePackages: tc.whole}
+		if got := input.SelectionVerdict().Runners; !slices.Equal(got, []RunnerVerdict{{Runner: "swift", Tier: tc.tier}}) {
+			t.Errorf("%s: tiers %+v, want %s", tc.name, got, tc.tier)
+		}
+	}
+}

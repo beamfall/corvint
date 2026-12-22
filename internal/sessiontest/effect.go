@@ -188,6 +188,11 @@ func selectedTier(input Input, id string) (string, string) {
 		}
 		return language, contract.TierFull
 	case runLanguage:
+		if language == "swift" && swiftTargetSelectable(input) {
+			if dir, _, ok := swiftPackageTarget(id); ok && len(input.SwiftWholePackages[dir]) == 0 {
+				return language, contract.TierFile
+			}
+		}
 		if tier, ok := gradleTier(input, language); ok {
 			return language, tier
 		}
