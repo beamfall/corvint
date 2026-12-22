@@ -12,11 +12,11 @@ only in task 5.1, after the qualification of task 4.4 passes.
 
 ## 2. Tables agree
 
-- [ ] 2.1 Give `corpusRow` in `internal/capcatalog/mcp.go` an availability argument, set the three
+- [x] 2.1 Give `corpusRow` in `internal/capcatalog/mcp.go` an availability argument, set the three
   rc.4 tools to `stable`, stop calling them experimental in
   `internal/mcp/corpusbridge/descriptions.go`, and regenerate `docs/MCP-SERVER.md`.
   Requirements: DTP-V1-007. Proof: `make mcp-server-doc-check` and the `tools/list` golden tests.
-- [ ] 2.2 Add `TestDTPV1007DocsToolStatusAgrees` and `TestDTPV1001EveryDocsToolHasAnOutcome` to
+- [x] 2.2 Add `TestDTPV1007DocsToolStatusAgrees` and `TestDTPV1001EveryDocsToolHasAnOutcome` to
   `internal/capcatalog/mcp_table_test.go`. Both read each tool's outcome from the outcome table of
   `docs/specs/docs-tools-promotion-v1.md` (task 1.2), one row for each tool with its name and
   outcome. The status test also reads the label from the catalog, `docs/MCP-SERVER.md`,

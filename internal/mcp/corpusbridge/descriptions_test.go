@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/Beamfall/corvint/internal/capcatalog"
 	"github.com/Beamfall/corvint/internal/mcp/bridge"
 	"github.com/Beamfall/corvint/internal/mcp/docsbridge"
 )
@@ -98,5 +99,28 @@ func TestDMFV1009NoDocsTestSelectionTool(t *testing.T) {
 	}
 	if len(AllTools()) != len(docsToolTable) {
 		t.Fatalf("corpus tools %d, want the %d of the table", len(AllTools()), len(docsToolTable))
+	}
+}
+
+// DTP-V1-007: the description a stable corpus tool serves calls neither the tool nor its evidence
+// experimental, every other corpus tool still says it, and the label comes from the tool table.
+func TestDTPV1007StableToolDescriptions(t *testing.T) {
+	label := map[string]string{}
+	for _, row := range capcatalog.MCPToolsFor(capcatalog.ServerDocs) {
+		label[row.Name] = row.Availability
+	}
+	stable := []string{}
+	for _, tool := range AllTools() {
+		served := strings.Contains(strings.ToLower(tool.Description), "experimental")
+		if want := label[tool.Name] != capcatalog.AvailabilityStable; served != want {
+			t.Errorf("%s is %s in the tool table; its description says experimental: %t", tool.Name, label[tool.Name], served)
+		}
+		if label[tool.Name] == capcatalog.AvailabilityStable {
+			stable = append(stable, tool.Name)
+		}
+	}
+	slices.Sort(stable)
+	if want := []string{"corvint.docs_get", "corvint.docs_info", "corvint.docs_search"}; !slices.Equal(stable, want) {
+		t.Fatalf("stable corpus tools %v, want %v", stable, want)
 	}
 }

@@ -278,6 +278,14 @@ Each entry names the task in `tasks.md`, then the requirements, implementation a
 
 - Task 1.2 (all): this spec, its `docs/specs/README.md` row and the generated spec index. Evidence:
   `make spec-requirements-check`.
+- Task 2.1 (DTP-V1-007): `corpusRow` in `internal/capcatalog/mcp.go` takes the availability, the
+  three tools of RCF-V1-006 are `stable`, and `internal/mcp/corpusbridge/descriptions.go` no longer
+  calls them experimental. Evidence: `TestDTPV1007StableToolDescriptions`,
+  `make mcp-server-doc-check` and the `tools/list` tests.
+- Task 2.2 (DTP-V1-001, DTP-V1-007): `internal/capcatalog/mcp_table_test.go` compares the outcome
+  table with the catalog and the three published tables. Evidence:
+  `TestDTPV1001EveryDocsToolHasAnOutcome` and `TestDTPV1007DocsToolStatusAgrees`, each with a changed
+  label and a missing tool.
 - Tasks 4.4 and 5.1 to 6.1 (DTP-V1-002, DTP-V1-009 and the binding run of DTP-V1-004): `NOT_RUN`.
   The three tools stay `experimental`, and no qualification pin exists.
 
