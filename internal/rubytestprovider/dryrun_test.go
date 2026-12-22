@@ -55,6 +55,14 @@ func TestLPCVV0090DryRunIsInfrastructure(t *testing.T) {
 		"text in a file":     {file: ".rspec", body: "--example 'supports --dry-run'\n--tag \"a --dry-run\"\n", report: stock},
 		"text in an option":  {argv: []string{"--example", "supports --dry-run", "-esupports --dry-run", "--pattern=a --dry-run b"}, report: stock},
 		"text in SPEC_OPTS":  {specOpts: "-e 'supports --dry-run'", report: stock},
+		"text is the option": {argv: []string{"--example", "--dry-run", "--tag", "--dry-run"}, report: stock},
+		"option after text":  {argv: []string{"-e", "-e", "--dry-run"}, report: stock, want: true},
+		"option after empty": {argv: []string{"--example=", "--dry-run"}, report: stock, want: true},
+		"template block":     {file: ".rspec", body: "<% if ENV['CI'] %>--dry-run<% end %>\n", report: stock, want: true},
+		"template value":     {file: ".rspec", body: "--color <%='--dry-run'%>\n", report: stock, want: true},
+		"template list":      {file: ".rspec", body: "<%= %w[--color --dry-run].join(' ') %>\n", report: stock, want: true},
+		"template choice":    {file: ".rspec", body: "--tag <%= ENV['X'] ? 'a' : '--dry-run' %>\n", report: stock, want: true},
+		"template without":   {file: ".rspec", body: "# --dry-run\n--tag <%= 'x' %> --require ./x--dry-run.rb\n", report: stock},
 		"quoted option":      {file: ".rspec", body: "--example 'a b' \"--dry-run\"\n", report: stock, want: true},
 		"missing custom":     {file: ".rspec", body: "--dry-run\n", argv: []string{"--options", "absent.rspec"}, report: stock, want: true},
 		"environment":        {specOpts: "--color --dry-run", report: stock, want: true},
@@ -157,5 +165,27 @@ func TestLPCVV0090LiveRSpecDryRun(t *testing.T) {
 			}
 			requireDryRun(t, document, test.want)
 		})
+	}
+}
+
+// LPCV-V0-090: before the word that names rspec, an option belongs to another
+// program and its value may be the command that runs RSpec.
+func TestLPCVV0090DryRunInACommandLine(t *testing.T) {
+	for _, test := range []struct {
+		argv []string
+		want bool
+	}{
+		{[]string{"sh", "-c", "rspec --dry-run>log"}, true},
+		{[]string{"sh", "-c", "rspec --dry-run 2>&1 | tee log"}, true},
+		{[]string{"ssh", "h", "-t", "cd /app && rspec --dry-run"}, true},
+		{[]string{"ssh", "h", "-t", "bin/test --dry-run"}, true},
+		{[]string{"docker", "run", "-e", "SPEC_OPTS=--dry-run", "image", "rspec"}, true},
+		{[]string{"sh", "-c", "bundle exec rspec -e 'supports --dry-run'"}, false},
+		{[]string{"ssh", "h", "-t", "cd /app && rspec -e --dry-run"}, false},
+		{[]string{"bundle", "exec", "rspec", "-t", "--dry-run"}, false},
+	} {
+		if got := OptionsAskDryRun(test.argv, nil); got != test.want {
+			t.Errorf("%q: %t, want %t", test.argv, got, test.want)
+		}
 	}
 }
