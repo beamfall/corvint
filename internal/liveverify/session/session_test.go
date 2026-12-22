@@ -13,6 +13,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"testing"
 	"time"
@@ -778,6 +779,44 @@ func TestSettleCountsChangesThePollMissed(t *testing.T) {
 	second := waitFor(t, log, hangBound, func(e Event) bool { return e.Sequence == 2 && e.State == StateRunning })
 	if len(second.Scope) != 1 || second.Scope[0] != "./..." {
 		t.Fatalf("scope of a run whose identity includes a source edit = %v, want full scope", second.Scope)
+	}
+}
+
+// registeringContext counts the child contexts still registered with it. Its
+// Value hides the wrapped context, so context registers children through
+// AfterFunc.
+type registeringContext struct {
+	context.Context
+	live atomic.Int32
+}
+
+func (*registeringContext) Value(any) any { return nil }
+
+func (c *registeringContext) AfterFunc(f func()) func() bool {
+	c.live.Add(1)
+	stop := context.AfterFunc(c.Context, f)
+	return func() bool { c.live.Add(-1); return stop() }
+}
+
+// TestCompletedRunReleasesItsContext pins that a run that ends normally
+// leaves nothing registered on the session's context.
+func TestCompletedRunReleasesItsContext(t *testing.T) {
+	dir := t.TempDir()
+	modPath, testPath := writeModule(t, dir, "package fixture\n\nimport \"testing\"\n\nfunc TestAssertion(t *testing.T) {\n}\n")
+	log := &eventLog{}
+	cfg := baseConfig(t, dir, modPath, testPath, log)
+	s := &Session{cfg: cfg, runDone: make(chan struct{}, 1)}
+	identity, _, err := s.digest(t.Context(), cfg.Files)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.currentIdentity = identity
+	ctx := &registeringContext{Context: t.Context()}
+	s.startRun(ctx, identity, cfg.Scope)
+	<-s.runDone
+	waitForSequenceTerminal(t, log, 1, StatePassed, hangBound)
+	if live := ctx.live.Load(); live != 0 {
+		t.Fatalf("%d run context(s) still registered after the run completed", live)
 	}
 }
 

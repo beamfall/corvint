@@ -378,6 +378,9 @@ func (s *Session) startRun(ctx context.Context, identity string, scope []string)
 			default:
 			}
 		}()
+		// Deferred last, so a completed run is released from ctx before
+		// runDone reports it.
+		defer cancel()
 
 		plan := gorunner.Plan{
 			GoExecutable:     s.cfg.GoExecutable,
