@@ -1674,6 +1674,8 @@ func TestGMSV0004PathGivenAsText(t *testing.T) {
 		"repositories { maven { url(p) } }",
 		"repositories { maven { url = p } }",
 		"repositories { maven(p) }",
+		"repositories { maven() { url = p } }",
+		"repositories { maven( ) { url(p) } }",
 		"repositories { maven { url = if (true) uri(\"https://a.b\") else p } }",
 		"println(\"${repositories { maven { url(p) } }}\")",
 	} {
@@ -1692,6 +1694,7 @@ func TestGMSV0004PathGivenAsText(t *testing.T) {
 		"val f = file(\"a.xml\")\n" + parser + ".parse(f)",
 		"repositories { maven { url = uri(\"https://a.b\") } }",
 		"repositories { maven(\"https://a.b\") }",
+		"repositories { maven() { url = uri(\"https://a.b\") } }",
 		"repositories { maven { url = if (true) { uri(\"https://a.b\") } else { uri(\"https://c.d\") } } }",
 	} {
 		if got := run("app/build.gradle.kts", text); got.Full {

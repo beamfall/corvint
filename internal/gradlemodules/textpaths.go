@@ -100,6 +100,10 @@ func textPath(build string, vouched []string) string {
 		if end < 0 {
 			return lineFrom(build, m[0])
 		}
+		if strings.TrimSpace(build[m[1]:m[1]+end]) == "" {
+			// maven() { url = p } takes its url in the block, checked above.
+			continue
+		}
 		argument := urlLabel.ReplaceAllString(strings.TrimSpace(splitArguments(build[m[1] : m[1]+end])[0]), "")
 		if use := build[m[0] : m[1]+end+1]; !slices.Contains(vouched, use) && !urlArgument(argument) {
 			return use

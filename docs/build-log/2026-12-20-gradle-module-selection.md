@@ -118,3 +118,6 @@ without one. A relative task path in a block that configures other projects now 
 call whose path names no included module. Refusing every task dependency in such a block was not taken:
 beamfall-android-ui's `subprojects` block holds `dependsOn(releaseExactGateGuard)`, a root task with no project
 path behind it, and would then always select Full.
+
+The run on `3a66917fa` scored 5/5 on the pull request, with one note: `maven() { url = ... }` selected Full because
+its empty parentheses were read as a url. Empty parentheses are now skipped, and the block's `url` is still checked.
