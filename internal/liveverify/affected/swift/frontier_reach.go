@@ -72,3 +72,23 @@ func xcodeSuiteInputBundle(relative string) (string, bool) {
 // plugin entries scoped to their site target (SATS-V0-764): they also bear
 // on a dirty resolution input or unowned path as the plugin-wide entry would.
 func (Language) SiteScopedFrontiers() bool { return true }
+
+// PackageDirectory returns the package directory of a `swift:spm:` unit id.
+func PackageDirectory(id string) (string, bool) {
+	rest, ok := strings.CutPrefix(id, "swift:spm:")
+	index := strings.LastIndex(rest, "/")
+	if !ok || index <= 0 {
+		return "", false
+	}
+	return rest[:index], true
+}
+
+// PackageWideEntry reports whether a site entry of a SwiftPM unit is
+// heuristic-dependent evidence about its whole package (SATS-V0-765,
+// STR-V0-8709). Every entry is, including one added later, except the
+// generic overlapping membership, which also marks a SwiftPM target that
+// shares files with an Xcode target; overlap within a package raises
+// FrontierPackageOverlap as well.
+func PackageWideEntry(entry string) bool {
+	return entry != FrontierOverlappingMembership
+}

@@ -28,6 +28,7 @@ import (
 	"github.com/Beamfall/corvint/internal/liveverify/affected"
 	"github.com/Beamfall/corvint/internal/liveverify/affected/golang"
 	"github.com/Beamfall/corvint/internal/liveverify/affected/languages"
+	"github.com/Beamfall/corvint/internal/liveverify/affected/swift"
 	"github.com/Beamfall/corvint/internal/liveverify/affected/typescript"
 	"github.com/Beamfall/corvint/internal/plansnapshot"
 	"github.com/Beamfall/corvint/internal/projectprofile"
@@ -2349,8 +2350,16 @@ func equalStringSlices(left, right []string) bool {
 	return true
 }
 
+// affectedLanguages is the plugin set of `affected` and `test` planning; its
+// Swift plugin reads SwiftPM manifests through describe (SATS-V0-766).
 func affectedLanguages() []affected.Language {
-	return languages.All()
+	all := languages.All()
+	for index, language := range all {
+		if language.Name() == (swift.Language{}).Name() {
+			all[index] = swift.Described()
+		}
+	}
+	return all
 }
 
 // providerGoProjection derives the exact import paths a go-live-plan/0 bundle

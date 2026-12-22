@@ -831,6 +831,22 @@ two requirements make its version name its content and make each receipt carry i
   Rollback: remove the `swiftTargets` member from the declaration; the full command runs again.
 
 
+- `STR-V0-8709`: (proposed 2026-12-20; V1-5809; delivery experimental) A SwiftPM package whose
+  graph units carry heuristic-dependent evidence SHALL run whole under `swiftTargets`: when any
+  `swift:spm:<dir>/<target>` unit of the graph, reached or not, carries a `Frontier` entry other
+  than `swift:overlapping-target-membership` (`SATS-V0-765`: a misread manifest's overlapping
+  membership, an unresolved process launch, tests in a non-test target, which covers a re-exported
+  test framework, or dynamic registration), a selected target of that package is placed as
+  `declared:swift-package:<dir>` and runs the `swiftTargets` argv plus `--package-path <dir>`
+  (omitted for `.`) with no `--filter`. Other packages keep their filters. Plugin-wide entries,
+  which include an unresolved manifest, already run the declared swift command when they bear
+  (`AFP-V0-2750`). Failure modes: a graph unit that cannot be read leaves the package unfiltered;
+  an entry is never turned into a narrower selection. Non-goals: package-wide handling of Xcode
+  units, which never run filtered. Acceptance evidence: `TestSwiftWholePackage_STRV08709` in
+  `internal/sessiontest`, `TestSwiftWholePackages_STRV08709` in `cmd/corvint`.
+  Rollback: stop filling `Input.SwiftWholePackages`; every package is filtered as under
+  STR-V0-8708.
+
 ## Per-language run status
 
 Status at STR-V0-8701 to STR-V0-8707 (2026-11-09; V1-5256). "Declared command" is the language's
@@ -847,7 +863,7 @@ nothing and records `noSuite`, and no entry is `INCOMPLETE` (STR-V0-004).
 | TypeScript and JavaScript, any other runner | `typescript:<runner>:<path>` | declared command | declared command named in `checks`, not run |
 | Ruby | `ruby:<unit>` | declared command, or with no `ruby` command `ruby:rspec:` files through the `contract` adapter and Minitest through each instance's full command (RNC-V1-019); `corvint-ruby-test-provider` is not driven | declared command named in `checks`, not run |
 | Python | `python:<module>` | declared command, or with no `python` command the module's listed test files through the `contract` adapter's pytest instances (RNC-V1-019) | declared command named in `checks`, not run |
-| Swift, SwiftPM target | `swift:spm:<dir>/<target>` | with `swiftTargets`: one filtered `swift test` per package directory (STR-V0-8708, experimental); otherwise the declared command | declared command named in `checks`, not run |
+| Swift, SwiftPM target | `swift:spm:<dir>/<target>` | with `swiftTargets`: one filtered `swift test` per package directory (STR-V0-8708, experimental), unfiltered for a package with heuristic-dependent evidence (STR-V0-8709); otherwise the declared command | declared command named in `checks`, not run |
 | Rust, Swift (Xcode targets), Kotlin, .NET, shell and every other plugin language | `<language>:<unit>` | declared command | declared command named in `checks`, not run |
 | Go live tests (`corvint-go-test-provider`) | not selected by this command | not driven; Go runs through the `go` adapter | not driven |
 | Make targets and CI jobs (`driver:`) | reported by the plan | not run by this command | not run by this command |
@@ -1137,6 +1153,7 @@ CI immediately (AFP-V0-030). Removing the command removes no other capability.
 | STR-V0-8706 | `testSelectionUnits` and its call in `testFillPlan` (`cmd/corvint/test.go`); `Input.SelectionIncomplete` in `internal/sessiontest/plan.go` | `cmd/corvint/test_selection_strv08706_test.go` TestSTRV08706TestSelectionUnits; TestSTRV08702BuildProviderUnits |
 | STR-V0-8707 | "Per-language run status" in this spec; `testHelp` in `cmd/corvint/test.go` | `cmd/corvint/test_provider_strv08701_unix_test.go` TestSTRV08707CLIDryRunListsProviderInvocation |
 | STR-V0-8708 | `swiftTargetsDeclaration` in `internal/sessiontest/declared.go`; `placeSwiftTargets` in `internal/sessiontest/plan.go`; `swiftFilter` in `internal/sessiontest/run.go` | `internal/sessiontest/swift_target_test.go` TestSwiftTargetSelection_SATSV0763; `internal/sessiontest/swift_target_env_unix_test.go` TestSwiftTargetsEnvPrefixRuns_STRV08708, TestCommandNameSeparatesEnvPrefixes_STRV08708 |
+| STR-V0-8709 | `testSwiftWholePackages` in `cmd/corvint/test.go`; `placeSwiftTargets` in `internal/sessiontest/plan.go`; the `declared:swift-package:` case in `internal/sessiontest/run.go` | `internal/sessiontest/swift_target_test.go` TestSwiftWholePackage_STRV08709; `cmd/corvint` TestSwiftWholePackages_STRV08709 |
 
 ## Open decisions
 

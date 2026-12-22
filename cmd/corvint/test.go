@@ -23,10 +23,12 @@ import (
 	"github.com/Beamfall/corvint/internal/extevidence"
 	"github.com/Beamfall/corvint/internal/gateselect"
 	"github.com/Beamfall/corvint/internal/gokernel"
+	"github.com/Beamfall/corvint/internal/gradlemodules"
 	"github.com/Beamfall/corvint/internal/langplugin"
 	"github.com/Beamfall/corvint/internal/linecov"
 	"github.com/Beamfall/corvint/internal/liveverify/affected"
 	"github.com/Beamfall/corvint/internal/liveverify/affected/golang"
+	"github.com/Beamfall/corvint/internal/liveverify/affected/swift"
 	"github.com/Beamfall/corvint/internal/runevidence"
 	"github.com/Beamfall/corvint/internal/sessiontest"
 	"github.com/Beamfall/corvint/internal/testid"
@@ -866,7 +868,52 @@ func testFillPlan(ctx context.Context, input *sessiontest.Input, receipt affecte
 			}
 		}
 	}
+	testGradleSelection(input, root, receipt.Plan.Dirty)
 	return nil
+}
+
+// testGradleSelection fills input.Gradle, the module selection `corvint test`
+// runs by and `corvint affected` reports, so both describe one run
+// (GMS-V0-011). It reads the planned tree's settings and build files and
+// narrows only the Gradle languages' commands. os.Root keeps every read
+// inside the checkout: a symlinked build file or module directory that
+// leaves it is refused, not followed.
+func testGradleSelection(input *sessiontest.Input, root string, dirty []string) {
+	if input.Declared.Gradle == nil {
+		return
+	}
+	var selection gradlemodules.Selection
+	if checkout, err := os.OpenRoot(root); err != nil {
+		selection = gradlemodules.Selection{Full: true, Reason: "the checkout cannot be opened: " + err.Error()}
+	} else {
+		selection = gradlemodules.Select(checkout.FS(), *input.Declared.Gradle, dirty, gradleObserved(*input, checkout.FS()))
+		_ = checkout.Close()
+	}
+	input.Gradle = &selection
+}
+
+// gradleObserved lists the test files the plan selected for the Gradle
+// languages, so the module selection keeps each one's module (GMS-V0-013):
+// a unit's listed tests, or the unit's own path when it names a file inside
+// the checkout.
+func gradleObserved(input sessiontest.Input, checkout fs.FS) []string {
+	observed := []string{}
+	for _, id := range input.Selected {
+		language, rest, ok := strings.Cut(id, ":")
+		if !ok || !slices.Contains(input.Declared.Gradle.Languages, language) {
+			continue
+		}
+		if files := input.SelectedTests[id]; len(files) > 0 {
+			observed = append(observed, files...)
+		} else if info, err := fs.Stat(checkout, rest); err == nil && info.Mode().IsRegular() {
+			observed = append(observed, rest)
+		} else {
+			// A unit with no file to place is owned by no module, so the
+			// selection is Full rather than dropping it (GMS-V0-013).
+			observed = append(observed, id)
+		}
+	}
+	return observed
 }
 
 // testPlanScope fills the inputs the scope decision reads from a plan: the
@@ -918,6 +965,39 @@ func testPlanScope(input *sessiontest.Input, receipt affectedReceipt, plan gates
 	}
 	input.Universe, input.Excluded = testGoUniverse(graph)
 	input.GoSelection = testGoSelection(plan, receipt.Plan.Dirty, input.Unknown, input.Universe, root, index)
+	input.SwiftWholePackages = testSwiftWholePackages(graph)
+}
+
+// testSwiftWholePackages maps each SwiftPM package directory whose graph
+// units, reached or not, carry a heuristic-dependent site entry to those
+// entries, so a selected target of it runs the whole package rather than a
+// filter (STR-V0-8709, SATS-V0-765).
+func testSwiftWholePackages(graph *affected.Graph) map[string][]string {
+	whole := map[string][]string{}
+	for _, id := range graph.UnitIDs() {
+		directory, ok := swift.PackageDirectory(id)
+		if !ok {
+			continue
+		}
+		unit, read := graph.Unit(id)
+		if !read {
+			// STR-V0-8709: a unit that cannot be read leaves its package
+			// unfiltered.
+			if !slices.Contains(whole[directory], "unreadable-unit") {
+				whole[directory] = append(whole[directory], "unreadable-unit")
+			}
+			continue
+		}
+		for _, entry := range unit.Frontier {
+			if swift.PackageWideEntry(entry) && !slices.Contains(whole[directory], entry) {
+				whole[directory] = append(whole[directory], entry)
+			}
+		}
+	}
+	for directory := range whole {
+		slices.Sort(whole[directory])
+	}
+	return whole
 }
 
 // testInventoryScope reads the committed test inventory, never writing it

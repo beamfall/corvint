@@ -306,6 +306,7 @@ func affectedDecideVerdict(ctx context.Context, root string, full *affectedRecei
 		_, input.LineUnits = testLineUnits(*full.LineSelection)
 	}
 	testPlanScope(&input, *full, plan, graph, root, index)
+	testGradleSelection(&input, root, full.Plan.Dirty)
 	// RNC-V1-008: the kill switch corvint test applies decides the verdict
 	// too; a value outside its grammar is refused, as corvint test refuses it.
 	selectionSwitch, err := killswitch.FromEnv(os.Getenv)

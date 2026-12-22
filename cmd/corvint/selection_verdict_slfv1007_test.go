@@ -204,3 +204,29 @@ func TestSelectionVerdictUnownedPathParity_SLFV1007(t *testing.T) {
 		})
 	}
 }
+
+// GMS-V0-011, SLF-V1-007: a resource no language runner owns, which a Gradle
+// module owns, is ignored on every surface, which then reports the Gradle
+// languages at the file tier, and `corvint test` stays narrowed.
+func TestGMSV0011GradleOwnedResourceVerdictParity(t *testing.T) {
+	files := map[string]string{
+		".corvint/test-commands.json": `{"profile": "corvint-test-commands/0",
+  "gradle": {"argv": ["./gradlew"], "task": "testDebugUnitTest", "languages": ["kotlin"]},
+  "languages": {"kotlin": ["make", "gate"]}}` + "\n",
+		"settings.gradle.kts":              "include(\":app\")\n",
+		"app/build.gradle.kts":             "plugins { id(\"java\") }\n",
+		"app/src/main/kotlin/App.kt":       "class App\n",
+		"app/src/main/res/values/name.xml": "<resources/>\n",
+	}
+	root, base := slfv1007Commit(t, files, map[string]string{"app/src/main/res/values/name.xml": "<resources></resources>\n"})
+	verdict, scope := slfv1007Surfaces(t, root, base)
+	ignored := false
+	for _, entry := range verdict.Unknown {
+		if entry.Reason == "UNOWNED_DIRTY_PATH" {
+			ignored = entry.Effect == sessiontest.EffectIgnored
+		}
+	}
+	if !ignored || scope != sessiontest.ScopeNarrowed || !reflect.DeepEqual(verdict.Runners, []sessiontest.RunnerVerdict{{Runner: "kotlin", Tier: "file"}}) {
+		t.Fatalf("verdict %+v with test scope %s", verdict, scope)
+	}
+}

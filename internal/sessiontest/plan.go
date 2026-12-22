@@ -15,6 +15,7 @@ import (
 
 	"github.com/Beamfall/corvint/.github/cishards"
 	"github.com/Beamfall/corvint/internal/gateselect"
+	"github.com/Beamfall/corvint/internal/gradlemodules"
 	"github.com/Beamfall/corvint/internal/linecov"
 	"github.com/Beamfall/corvint/internal/testid"
 	"github.com/Beamfall/corvint/internal/testrunner/contract"
@@ -97,11 +98,20 @@ type Input struct {
 	// plan.dirty path; FULL covers it even when no unit names it.
 	DirtyLanguages []string
 	GoSelection    string // the AFP-V0-012 verdict line: run/FALLBACK/NOTHING
+	// Gradle is the module selection of Declared.Gradle over the plan's
+	// dirty paths (GMS-V0-011); nil when the declaration has no gradle
+	// member.
+	Gradle *gradlemodules.Selection
 	// GoSlices maps a selected Go import path to its STR-V0-063 slice: the
 	// anchored -run pattern of the tests that can observe the change, or
 	// the reason the package runs whole. A package without an entry runs
 	// whole without a reason.
 	GoSlices map[string]GoSlice
+	// SwiftWholePackages maps a SwiftPM package directory to the
+	// heuristic-dependent entries its graph units carry; a selected target
+	// of such a package runs the whole package, never a filter
+	// (STR-V0-8709).
+	SwiftWholePackages map[string][]string
 	// Excluded lists each graph Go unit the caller left out of Universe
 	// with its reason, as "<unit>: <reason>" (STR-V0-069).
 	Excluded    []string
@@ -426,6 +436,9 @@ func Build(input Input) (Manifest, error) {
 		input.GoSlices = nil
 	}
 	var killed []string
+	// forced holds the languages whose full command a kill switch or an
+	// unusable inventory requires; the Gradle selection never replaces one.
+	forced := map[string]bool{}
 	for _, instance := range input.Instances {
 		if instance.Runner == testid.Go {
 			// RNC-V1-008: the root universe is one Go instance; each nested
@@ -444,6 +457,7 @@ func Build(input Input) (Manifest, error) {
 		}
 		if _, declared := input.Declared.Command(runnerLanguages[instance.Runner]); declared {
 			languages[runnerLanguages[instance.Runner]] = true
+			forced[runnerLanguages[instance.Runner]] = true
 		} else if !slices.Contains(killed, instance.Key()) {
 			killed = append(killed, instance.Key())
 		}
@@ -463,6 +477,7 @@ func Build(input Input) (Manifest, error) {
 			if command, declared := input.Declared.Command(language); declared {
 				if len(command.Argv) != 0 {
 					languages[language] = true
+					forced[language] = true
 				}
 				continue
 			}
@@ -517,14 +532,24 @@ func Build(input Input) (Manifest, error) {
 		// the declared full commands, it does not drop a selected test.
 		manifest.Units = append(manifest.Units, Unit{Adapter: AdapterProvider, Shard: 0, Slice: SliceWhole, Unit: id})
 	}
+	if manifest.Scope != ScopeFull {
+		units := len(manifest.Units)
+		manifest.placeGradle(input, languages, forced)
+		// A module-owned change no language selector claims (a resource)
+		// can still select Gradle tasks: the plan is then not empty.
+		if manifest.Scope == ScopeNothing && (len(manifest.Units) != units || len(languages) != 0) {
+			manifest.Scope, manifest.Reason = ScopeNarrowed, ""
+		}
+	}
 	if len(swiftSelected) != 0 && !languages["swift"] {
 		// FULL and every forced swift suite already set languages["swift"],
 		// whose full command covers each selected target.
-		manifest.placeSwiftTargets(swiftSelected, languages)
+		manifest.placeSwiftTargets(swiftSelected, input.SwiftWholePackages, languages)
 	}
 	for _, language := range sortedKeys(languages) {
 		manifest.declaredLanguage(input, language)
 	}
+	manifest.explainGradleFull(input)
 	if manifest.Scope != ScopeFull {
 		for _, key := range killed {
 			if input.RunnerProfile == ProfileCI {
@@ -752,9 +777,94 @@ func (m *Manifest) declaredLanguage(input Input, language string) {
 	}
 }
 
+// GradleUnitPrefix starts the declared unit of one selected Gradle task:
+// `declared:gradle::app:testDebugUnitTest` (GMS-V0-011).
+const GradleUnitPrefix = "declared:gradle:"
+
+// placeGradle replaces the full commands of the Gradle languages a narrowed
+// plan runs with one unit per selected module task (GMS-V0-011). A Full
+// selection, the ci profile, or a declaration without a gradle member keeps
+// the declared full commands; so does every language the gradle member does
+// not name.
+func (m *Manifest) placeGradle(input Input, languages, forced map[string]bool) {
+	config, selection := input.Declared.Gradle, input.Gradle
+	if config == nil || selection == nil {
+		return
+	}
+	if m.RunnerProfile == ProfileCI {
+		// CI launches only Go: a selection that reaches Gradle tests names
+		// the Gradle languages' full commands as required checks.
+		if selection.Full || len(selection.Tasks) != 0 {
+			for _, language := range config.Languages {
+				languages[language] = true
+			}
+		}
+		return
+	}
+	// A Full selection, tasks that would not fit the argument limit as one
+	// invocation, or a Gradle language whose full command a kill switch or
+	// an unusable inventory forces, keep the declared full commands. They run
+	// even when no Gradle language was planned: a path the selection cannot
+	// model (a script the build runs, say) still reaches Gradle tests
+	// (GMS-V0-012).
+	forcedGradle := slices.ContainsFunc(config.Languages, func(language string) bool { return forced[language] })
+	if selection.Full || forcedGradle || !contract.ArgvFits(append(append([]string{}, config.Argv...), selection.Tasks...)) {
+		for _, language := range config.Languages {
+			languages[language] = true
+		}
+		return
+	}
+	// A selected module runs its tasks whether or not the planner chose a
+	// Gradle language unit for the change (GMS-V0-011).
+	for _, language := range config.Languages {
+		delete(languages, language)
+	}
+	for _, task := range selection.Tasks {
+		reason := "gradle: always runs"
+		if module, _, ok := cutTask(task); ok && selection.Why[module] != "" {
+			reason = "gradle " + module + ": " + selection.Why[module]
+		}
+		m.Units = append(m.Units, Unit{Adapter: AdapterDeclared, Reason: reason, Shard: 0, Slice: SliceWhole, Unit: GradleUnitPrefix + task})
+	}
+}
+
+// explainGradleFull names why a Full Gradle selection runs the Gradle
+// languages' declared full commands: the unit carries the selection's
+// reason, so the manifest and the summary say what the reader could not
+// model (GMS-V0-012). A unit that already states a reason keeps it.
+func (m *Manifest) explainGradleFull(input Input) {
+	if input.Declared.Gradle == nil || input.Gradle == nil || !input.Gradle.Full || input.Gradle.Reason == "" {
+		return
+	}
+	for i, unit := range m.Units {
+		if unit.Adapter != AdapterDeclared || unit.Reason != "" {
+			continue
+		}
+		for _, language := range input.Declared.Gradle.Languages {
+			if unit.Unit == "declared:"+language {
+				m.Units[i].Reason = "gradle: " + input.Gradle.Reason
+			}
+		}
+	}
+}
+
+// cutTask splits ":app:testDebugUnitTest" into ":app" and the task name.
+func cutTask(task string) (module, name string, ok bool) {
+	index := strings.LastIndex(task, ":")
+	if index <= 0 {
+		return "", "", false
+	}
+	return task[:index], task[index+1:], true
+}
+
 // SwiftTargetUnitPrefix starts the declared unit of one selected SwiftPM
 // target: `declared:swift-target:<package-directory>/<target>` (STR-V0-8708).
 const SwiftTargetUnitPrefix = "declared:swift-target:"
+
+// SwiftPackageUnitPrefix starts the declared unit of one SwiftPM package that
+// runs whole under swiftTargets: `declared:swift-package:<package-directory>`
+// (STR-V0-8709).
+const SwiftPackageUnitPrefix = "declared:swift-package:"
 
 // swiftTargetSelectable reports whether a selected Swift unit may run as its
 // own target rather than the declared swift full command (STR-V0-8708): the
@@ -767,14 +877,22 @@ func swiftTargetSelectable(input Input) bool {
 // placeSwiftTargets adds one unit per selected SwiftPM target, or, when any
 // selected unit is not a `swift:spm:` target (an Xcode target, which this
 // selector does not address), marks the swift full command instead, so no
-// selected test is left to a filter that cannot name it (STR-V0-8708).
-func (m *Manifest) placeSwiftTargets(selected []string, languages map[string]bool) {
+// selected test is left to a filter that cannot name it (STR-V0-8708). A
+// target of a package in whole adds that package's unfiltered unit
+// (STR-V0-8709).
+func (m *Manifest) placeSwiftTargets(selected []string, whole map[string][]string, languages map[string]bool) {
 	units := make([]Unit, 0, len(selected))
 	for _, id := range selected {
 		directory, target, ok := swiftPackageTarget(id)
 		if !ok {
 			languages["swift"] = true
 			return
+		}
+		if reasons := whole[directory]; len(reasons) != 0 {
+			units = append(units, Unit{Adapter: AdapterDeclared,
+				Reason: "swift package " + directory + " runs whole: " + strings.Join(reasons, ", "),
+				Shard:  0, Slice: SliceWhole, Unit: SwiftPackageUnitPrefix + directory})
+			continue
 		}
 		units = append(units, Unit{Adapter: AdapterDeclared, Reason: "swift target " + target + " (" + id + ")",
 			Shard: 0, Slice: SliceWhole, Unit: SwiftTargetUnitPrefix + directory + "/" + target})

@@ -102,6 +102,10 @@ func Collect(ctx context.Context, root string, o CollectOptions) ([]Outcome, err
 	if err != nil {
 		return nil, err
 	}
+	goroot, err := goCommandGOROOT(ctx, root, env)
+	if err != nil {
+		return nil, err
+	}
 	slots := make(chan struct{}, o.Parallel) // test processes in flight
 	results := make([][]Outcome, len(o.Packages))
 	errs := make([]error, len(o.Packages))
@@ -139,7 +143,7 @@ func Collect(ctx context.Context, root string, o CollectOptions) ([]Outcome, err
 		if err != nil {
 			return nil, err
 		}
-		overlay, err = collectorOverlay(overlayWork, overlay, o.Module)
+		overlay, err = collectorOverlay(overlayWork, overlay, o.Module, goroot)
 		if err != nil {
 			return nil, err
 		}

@@ -17,6 +17,7 @@ import (
 
 	"github.com/Beamfall/corvint/internal/gokernel"
 	"github.com/Beamfall/corvint/internal/liveverify/affected"
+	"github.com/Beamfall/corvint/internal/liveverify/affected/swift"
 )
 
 // affectedPathsFromMaxBytes bounds one --paths-from file (AFP-V0-395): the
@@ -237,6 +238,10 @@ var affectedProgramIdentity = sync.OnceValue(func() string {
 	return affectedFileIdentity(name, running, affectedProcessStarted)
 })
 
+// affectedSwiftToolchain names the toolchain swift.Described reads manifests
+// with; it is a member of the graph cache key.
+var affectedSwiftToolchain = sync.OnceValue(swift.ToolchainIdentity)
+
 // affectedPathsFromBeforeOpen runs just before the --paths-from file is
 // opened; tests replace it to stage a replacement race (AFP-V0-395).
 var affectedPathsFromBeforeOpen = func(string) {}
@@ -291,7 +296,13 @@ func affectedBuildGraph(ctx context.Context, invocation affectedInvocation) (gra
 	if invocation.Cache == "" {
 		return affected.Build(ctx, invocation.Root, affectedLanguages()...)
 	}
-	graph, outcome, err := affected.BuildCachedExcluding(ctx, invocation.Root, invocation.Cache, invocation.CacheExcluded, affectedProgramIdentity(), affectedLanguages()...)
+	program := affectedProgramIdentity()
+	if program != "" {
+		// SATS-V0-766: the Swift plugin's graph also depends on the toolchain
+		// that described its manifests.
+		program += "\nswift-toolchain:\n" + affectedSwiftToolchain()
+	}
+	graph, outcome, err := affected.BuildCachedExcluding(ctx, invocation.Root, invocation.Cache, invocation.CacheExcluded, program, affectedLanguages()...)
 	if err == nil {
 		affectedCacheObserved(outcome)
 	}
