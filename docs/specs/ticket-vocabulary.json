@@ -346,6 +346,7 @@
     "change-report-impact": "preview",
     "compatibility-promise": "release",
     "docs-mcp-hardening": "mcp",
+    "docs-tools-promotion": "mcp",
     "e2e-inventory-discovery": "inventory",
     "fault-injection-harness": "measurement",
     "feature-map-from-flows": "flows",
