@@ -47,6 +47,9 @@ var agentPlanner = func(ctx context.Context, args ...string) (*exec.Cmd, error) 
 	return exec.CommandContext(ctx, executable, args...), nil
 }
 
+// agentBudget replaces the event budgets of AGT-V1-015 in tests.
+var agentBudget func(agenthook.Kind) time.Duration
+
 // agentErrorCode is the form of a refusal code this binary prints.
 var agentErrorCode = regexp.MustCompile(`^[a-z0-9]+(-[a-z0-9]+)*$`)
 
@@ -80,6 +83,7 @@ func runAgentHook(ctx context.Context, root string, args []string, stdin io.Read
 		Open: func(ctx context.Context, directory string) (agenthook.Repository, error) {
 			return openAgentRepository(ctx, root, directory)
 		},
+		Budget: agentBudget,
 	}.Run(ctx, request, stdin, stdout)
 	return 0
 }
