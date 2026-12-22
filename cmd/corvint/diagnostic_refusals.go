@@ -68,14 +68,14 @@ func enclosingRepositoryRoot(root string) string {
 // empty .git directory is not a repository, and Git ignores it too.
 func holdsRepository(directory string) bool {
 	entry := filepath.Join(directory, ".git")
-	info, err := os.Stat(entry)
+	info, err := os.Stat(entry) //nolint:gosec // G703: entry is .git under an ancestor of the root the caller chose; only its type is read
 	if err != nil {
 		return false
 	}
 	if !info.IsDir() {
 		return true
 	}
-	_, err = os.Lstat(filepath.Join(entry, "HEAD"))
+	_, err = os.Lstat(filepath.Join(entry, "HEAD")) //nolint:gosec // G703: a fixed name under that entry; only its presence is read
 	return err == nil
 }
 

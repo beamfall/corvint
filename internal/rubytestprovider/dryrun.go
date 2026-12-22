@@ -131,10 +131,10 @@ func namedOptionsFiles(dir string, argv []string) (asks, replaced bool) {
 func endsShellWord(r rune) bool { return strings.ContainsRune(" \t\r\n;&|()<>=`'\"", r) }
 
 func optionsFileAsksDryRun(path string) bool {
-	if info, err := os.Stat(path); err != nil || !info.Mode().IsRegular() {
+	if info, err := os.Stat(path); err != nil || !info.Mode().IsRegular() { //nolint:gosec // G703: an options file RSpec itself reads as this user; only its type is read
 		return false
 	}
-	file, err := os.Open(path)
+	file, err := os.Open(path) //nolint:gosec // G304: the same file, read up to maxOptionsFileBytes and never printed
 	if err != nil {
 		return false // RSpec reads it as the same user
 	}

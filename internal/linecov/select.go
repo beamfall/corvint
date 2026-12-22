@@ -269,7 +269,7 @@ func codeTokens(src []byte) (out, closing []span) {
 		p := tf.Position(pos)
 		switch tok {
 		case token.RBRACE:
-			closing = append(closing, span{int32(p.Line), int32(p.Column), int32(p.Line)})
+			closing = append(closing, span{int32(p.Line), int32(p.Column), int32(p.Line)}) //nolint:gosec // G115: positions in one source file held in memory
 			continue
 		case token.COMMENT, token.LBRACE, token.SEMICOLON:
 			continue
