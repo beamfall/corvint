@@ -327,7 +327,7 @@ const oldDeclarationNote = sessiontest.DeclarationPath + ": found but not read i
 // oldDeclarationIgnored reports whether root has a declaration only at the old path, which
 // corvint test reads in Corvint's own repository and nowhere else (RNC-V1-013).
 func oldDeclarationIgnored(root string) bool {
-	info, err := os.Lstat(filepath.Join(root, filepath.FromSlash(sessiontest.DeclarationPath)))
+	info, err := os.Lstat(filepath.Join(root, filepath.FromSlash(sessiontest.DeclarationPath))) //nolint:gosec // G703: a fixed path under the root the caller chose; only its type is read
 	return err == nil && info.Mode().IsRegular() && sessiontest.ReadDeclared(root).Source == ""
 }
 

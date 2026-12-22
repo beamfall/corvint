@@ -8,6 +8,7 @@ import (
 	"go/parser"
 	"go/scanner"
 	"go/token"
+	"math"
 	"path"
 	"sort"
 	"strings"
@@ -149,8 +150,10 @@ func (ix *Index) analyzePath(d FileDiff, read func(path string) ([]byte, error),
 	}
 	var code, closing, newCode []span
 	if !test {
-		code, closing = codeTokens(src)
-		newCode, _ = codeTokens(d.NewSource)
+		from, to := hunkWindow(d.Hunks)
+		code, closing = codeTokens(src, from, to)
+		from, to = hunkWindow(d.NewHunks)
+		newCode, _ = codeTokens(d.NewSource, from, to)
 	}
 	// The path's tests join the effect only once every hunk is mapped.
 	local := Effect{Tests: map[int32]bool{}, Blocks: map[BlockRef]bool{}, Direct: map[int32]bool{}}
@@ -254,9 +257,25 @@ func (ix *Index) Analyze(diffs []FileDiff, read func(path string) ([]byte, error
 // span is one source token: where it starts and the line it ends on.
 type span struct{ line, col, endLine int32 }
 
+// hunkWindow is the line range holding every hunk and, for an insertion, the
+// line on each side of it.
+func hunkWindow(hunks []Hunk) (from, to int) {
+	from = math.MaxInt
+	for _, h := range hunks {
+		from, to = min(from, h.Start, h.End), max(to, h.Start+1, h.End)
+	}
+	return from, to
+}
+
 // codeTokens lists src's tokens that are code: not a comment, brace or
 // semicolon, which no coverage block needs to hold; and its closing braces.
-func codeTokens(src []byte) (out, closing []span) {
+// It lists every such token touching lines [from, to] and may list others:
+// placing each token of a large file costs more than the rest of the plan. A
+// line directive renumbers lines, so a source holding one is listed whole.
+func codeTokens(src []byte, from, to int) (out, closing []span) {
+	if bytes.Contains(src, []byte("//line ")) || bytes.Contains(src, []byte("/*line ")) {
+		from, to = 0, math.MaxInt
+	}
 	fset := token.NewFileSet()
 	tf := fset.AddFile("", -1, len(src))
 	var sc scanner.Scanner
@@ -266,10 +285,16 @@ func codeTokens(src []byte) (out, closing []span) {
 		if tok == token.EOF {
 			return out, closing
 		}
+		if tf.LineCount() < from { // the scanner has not reached the window
+			continue
+		}
 		p := tf.Position(pos)
+		if p.Line > to {
+			return out, closing
+		}
 		switch tok {
 		case token.RBRACE:
-			closing = append(closing, span{int32(p.Line), int32(p.Column), int32(p.Line)})
+			closing = append(closing, span{int32(p.Line), int32(p.Column), int32(p.Line)}) //nolint:gosec // G115: positions in one source file held in memory
 			continue
 		case token.COMMENT, token.LBRACE, token.SEMICOLON:
 			continue
@@ -286,7 +311,7 @@ func codeTokens(src []byte) (out, closing []span) {
 // cover it (LPCV-V0-952).
 func (ix *Index) selectLines(fi int32, f *File, code []span, fset *token.FileSet, fn *ast.FuncDecl, lo, hi int, e Effect) {
 	// Fast negative lookup: an unexecuted file still compiles when touched.
-	if len(ix.TestsOfFile(f.Path)) == 0 {
+	if !ix.HasTests(f.Path) {
 		return
 	}
 	hits := map[[4]int32]bool{}

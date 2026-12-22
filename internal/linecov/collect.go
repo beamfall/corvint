@@ -329,7 +329,7 @@ func runOne(ctx context.Context, o CollectOptions, env []string, pkg, name, bin,
 	}
 	// A test that started no child leaves no audit; any other read failure
 	// could hide an uninstrumented child, so it yields no record.
-	auditData, err := os.ReadFile(audit)
+	auditData, err := os.ReadFile(audit) //nolint:gosec // G304: a file this function names in its own work directory
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
 		out.Divergent = "exec-audit: " + err.Error()
 		return out
