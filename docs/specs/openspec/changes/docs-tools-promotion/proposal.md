@@ -71,7 +71,8 @@ No tool is removed. MTT-V1-001 allows removal before the freeze only when a fixt
 tool's answer is a strict subset of another tool's answer. No such test exists for any of them.
 
 - The three promoted tools must first pass a frozen query set on the three rc.4 repositories.
-- Their CLI verbs `locate`, `claims` and `related` are promoted with them.
+- Their CLI verbs `locate`, `claims` and `related` stay experimental. The owner was asked about the
+  tools only (DTP-D1); promoting the verbs needs its own answer.
 - `paths` returns a different document, `corvint-corpus-batch/1`. That answer stays preview too.
 - Each preview input says so in the description the tool serves, in `docs/MCP-SERVER.md` and in
   `docs/COMPATIBILITY.md`.

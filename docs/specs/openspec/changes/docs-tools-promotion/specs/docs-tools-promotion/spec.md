@@ -23,8 +23,9 @@ V1-4859 and V1-4858 own any later outcome of `docs_draft` and `docs_consume`.
 ### Requirement: DTP-V1-002 Promotion scope
 
 The promotion MUST cover exactly `corvint.docs_locate`, `corvint.docs_claims` and
-`corvint.docs_find_related` on `corvint-docs mcp`, and the CLI verbs `corvint-docs docs corpus
-locate`, `claims` and `related`. These parts of the three tools SHALL stay `preview`:
+`corvint.docs_find_related` on `corvint-docs mcp`. The CLI verbs `corvint-docs docs corpus locate`,
+`claims` and `related` stay `experimental`; the qualification uses them only to compare answers
+(DTP-V1-004). These parts of the three tools SHALL stay `preview`:
 
 - the `query` and `kind` inputs of `docs_locate` and the answers they select. The tool is stable for
   path lookup only, because the CLI verb `locate` takes a path and no text;
@@ -158,8 +159,8 @@ too, before and independently of the promotion.
 
 ### Requirement: DTP-V1-008 Rerun on change
 
-A change to the corpus build, to any promoted verb or tool, or to code either depends on MUST make
-the recorded DTP-V1-004 evidence stale. The release-candidate currency check SHALL apply the
+A change to the corpus build, to any promoted tool or its CLI twin, or to code either depends on
+MUST make the recorded DTP-V1-004 evidence stale. The release-candidate currency check SHALL apply the
 RCF-V1-013 rules to a second pin, `docs/specs/dtp-qualification.json`, and MUST fail a candidate
 whose pin is stale until the qualification passes on it.
 
