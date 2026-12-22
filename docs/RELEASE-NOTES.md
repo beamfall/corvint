@@ -40,14 +40,18 @@ with every passage verified, and the DCS-V1-404 ranking evaluation was identical
   empty generation inputs are rejected.
 - **Updater.** `corvint-update` reads private release assets through the GitHub API and explains
   inaccessible inventories.
-- **Speed.** `corvint impact` and other index reads take about half the time and well under half
-  the memory on a large repository. Affected-test planning does less matching work, line-coverage
-  selection takes less than half the CPU time on a large index, and `affected` refuses a stale
-  `corvint` binary before it plans instead of after.
+- **Speed.** Measured on one large repository or index, one host each
+  ([pull request 299](https://github.com/beamfall/corvint/pull/299),
+  [local plan record](build-log/2026-12-22-local-plan-latency.md)): `corvint impact` 1.45–1.85 s to
+  about 0.9 s with less than half the memory; `affected --head` 6.0 s to 4.3 s; a local
+  `affected --base` plan about 6.0 s to 2.2 s, or 2.1 s to 0.8 s from the cache, using somewhat more
+  memory; planning from line coverage 72 ms to 30 ms of CPU time (median). `affected` refuses a
+  stale `corvint` binary before it plans instead of after.
 - **Tests no longer left out of a selection.** Function tests are kept when new code lands outside
   every coverage block. A Gradle Kotlin build file or version catalog changed above Java tests
   keeps the plan open instead of selecting nothing. A changed module selects the tests of modules
-  whose build scripts depend on it, or of every module when another script configures them. Every Swift process launcher is found across an import cycle.
+  whose build scripts depend on it, or of every module when another script configures them. Every
+  Swift process launcher is found across an import cycle.
 - **Runs no longer reported as passed.** A Playwright run that exited nonzero with no failed test,
   a Playwright report that holds no test, a run whose test, config or lockfile changed while it
   ran, and a mutant killed only because the sandbox failed to start are all refused. Playwright and
@@ -61,25 +65,30 @@ with every passage verified, and the DCS-V1-404 ranking evaluation was identical
   with the same name. A failing result is not hidden by a passing one in the same record.
 - **Run cleanup.** A timed-out JavaScript or Ruby coverage run ends together with its workers, and
   a suite run ends when its command exits.
-- **Dependencies.** The pinned OpenSpec toolchain and the VS Code extension's development packages
-  move past published advisories in `cross-spawn`, `minimatch` and `semver`. None of them ships in a
+- **Dependencies.** The pinned OpenSpec toolchain, the VS Code extension's development packages and
+  the VS Code editor-test client move past published advisories in `cross-spawn`, `minimatch` and `semver`. None of them ships in a
   Corvint binary.
 - **Toolchain.** Built with go1.27.5 ([decision 0602](decisions/0602-go-1-27-5-revision-admitted-2026-12-20.md)).
 
 ### Removed since rc.3
 
-All of these were `experimental`. There is no replacement command.
+The commands were `experimental`. The MCP tool name `corvint.test_validity` was `stable` in rc.3 and
+is removed all the same. Nothing replaces any of them.
 
-- `corvint test-validity`, `corvint test-plan` and `corvint runs`.
+- `corvint test-validity` (with its `--corpus` join), `corvint test-plan` and `corvint runs`.
 - `corvint tests lint`, `corvint tests duplicates` and `corvint tests validity`. The other
   `corvint tests` subcommands stay.
 - The `corvint-test-validity-mcp` program, its `corvint.test_validity` tool, and the
   `test-validity` tool group of `corvint mcp`, which now exits 2.
+- The runner-plugin source tools `corvint-runner-plugin`, `corvint-runner-reference` and
+  `runner-qualification`. No release archive contained them.
 
 ### Added since rc.3
 
 - `corvint line-evidence` (`experimental`): collects line evidence for declared Go, Vitest, Jest,
   RSpec or Minitest tests on a clean committed tree. It runs the project's tests and hooks.
+- `corvint-docs flows propose`, `flows accept` and `flows parity` (`experimental`): propose test
+  links for a flow, record a named reviewer's acceptance, and check a flow parity manifest.
 
 ### Still experimental or preview
 

@@ -27,9 +27,11 @@ the audit fixes merged. An earlier pass the same day on `af6ae42ca` gave the sam
 
 The pinned checkouts, manifests and query set are those of
 [the 2026-11-18 record](2026-11-18-rc4-docs-qualification.md). For corvint and vue every query
-verified the same number of passages as the run behind the previous pin (`51800e0d…`); the record
-and artifact digests differ. That run also verified 504 and 886 passages. The 502 and 504 in the
-2026-11-18 table came from the runner before its repair.
+verified the same number of passages as the run behind the previous pin. That run's retained report
+(sha256 `51800e0dcdfb250e23acf0deab35e9a75a533283022b7f6ffb3f69bab92138bd`) records 504 for corvint,
+570 for beamfall and 886 for vue; the 2026-11-18 record did not state those counts, and the 502 and
+504 in its table are from its first run, before the runner repair. The artifact digests above differ
+from that report's, which match the 2026-11-18 table.
 
 The `git status` digests before and after every repository's run are the empty-input digest, so the
 runs left each checkout unchanged.
