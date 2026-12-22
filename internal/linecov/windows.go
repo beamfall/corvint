@@ -117,7 +117,7 @@ func windowOverlay(dir, work string) (string, string, error) {
 			return "", "", err
 		}
 		dst := filepath.Join(work, fmt.Sprintf("window-%d.go", i))
-		if err = os.WriteFile(dst, src, 0600); err != nil {
+		if err = os.WriteFile(dst, src, 0600); err != nil { //nolint:gosec // dst is the caller-owned overlay work directory plus a fixed window-N.go name; only the contents come from the scanned file.
 			return "", "", err
 		}
 		replace[p] = dst
