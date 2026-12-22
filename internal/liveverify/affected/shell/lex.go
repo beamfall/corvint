@@ -43,13 +43,14 @@ type script struct {
 	naming      string
 	cases       int
 	arithmetic  int
-	// incomplete also covers ambiguous arithmetic and dollar-quoted delimiters.
-	// It reports a here-document that no delimiter line ended: one
+	// incomplete reports a here-document that no delimiter line ended: one
 	// that reached the end of the text, one cut by the `)` closing its
 	// command substitution, or one whose operator line never ended. Shells
 	// disagree on such a body (bash ends an empty-delimited body inside `$(`
-	// at the `)`; dash refuses the file), so a file holding one is held as a
-	// dynamic source (AFP-V0-9971).
+	// at the `)`; dash refuses the file). It also reports a shift that may
+	// open a here-document, a delimiter whose spelling is uncertain and a
+	// bracket or brace that nothing closes. A file holding any of these is
+	// held as a dynamic source (AFP-V0-9971).
 	incomplete bool
 }
 
@@ -90,13 +91,17 @@ func plainWords(words []string) []string {
 	return plain
 }
 
+func newScript() script {
+	return script{functions: map[string]int{}, definitions: map[string]int{}, bodies: map[string]body{}}
+}
+
 // parse lexes shell text into commands. It is a deliberately small lexer:
 // quoting, comments, line continuations, heredocs, command and process
 // substitutions, subshells, brace groups and function bodies are recognised,
 // and anything else is kept as word text. A misreading can add or drop an
 // edge in either direction only for constructs it does not model.
 func parse(text string) script {
-	out := script{functions: map[string]int{}, definitions: map[string]int{}, bodies: map[string]body{}}
+	out := newScript()
 	lexer := &lexer{src: text, out: &out}
 	lexer.parse(0, false, false)
 	return out
@@ -106,6 +111,9 @@ type lexer struct {
 	src string
 	pos int
 	out *script
+	// depth counts the arithmetic expansions being read, bounding how often
+	// one text is read again as a command substitution.
+	depth int
 }
 
 type heredoc struct {
@@ -192,7 +200,7 @@ func (l *lexer) parse(closer byte, inherited, substituted bool) {
 		if start < 0 {
 			return
 		}
-		word := strings.ReplaceAll(l.src[start:l.pos], "\\\n", "")
+		word := joinedLines(l.src[start:l.pos])
 		start = -1
 		switch {
 		case cases > 0 && len(words) == 0 && word == "esac":
@@ -269,6 +277,9 @@ func (l *lexer) parse(closer byte, inherited, substituted bool) {
 	}
 	for l.pos < len(l.src) {
 		c := l.src[l.pos]
+		if strings.IndexByte("<>&|;($", c) >= 0 {
+			l.joinOperator()
+		}
 		if pattern && (c == '|' || c == '(' || c == ')') {
 			endWord()
 			if c == ')' {
@@ -283,8 +294,13 @@ func (l *lexer) parse(closer byte, inherited, substituted bool) {
 		// expression (a `=~` regex, a `||` or `&&` between tests), not to the
 		// command list, whether the test opens the command or follows a
 		// control word such as `if`, `while` or `!` in it; a `[[` that is an
-		// argument opens no test (openTest, AFP-V0-3145).
-		if openTest(words) && strings.IndexByte("()|&<>", c) >= 0 {
+		// argument opens no test (openTest, AFP-V0-3145). An operator right
+		// after `]]` follows the test.
+		if openTest(words) && (start < 0 || joinedLines(l.src[start:l.pos]) != "]]") && strings.IndexByte("()|&<>", c) >= 0 {
+			if strings.HasPrefix(l.src[l.pos:], "<<") {
+				// No test holds this operator, so where the test ends is unsure.
+				l.out.incomplete = true
+			}
 			begin()
 			l.pos++
 			continue
@@ -368,6 +384,13 @@ func (l *lexer) parse(closer byte, inherited, substituted bool) {
 				l.pos += 2
 				continue
 			}
+			if start >= 0 && openSubscript(l.src[start:l.pos]) {
+				// bash reads `name[1<<2]=` as one word in command position
+				// and a here-document elsewhere. Hold both readings.
+				l.out.incomplete = true
+				l.pos += 2
+				continue
+			}
 			endWord()
 			if cmd, _ := commandWord(words); cmd == "let" {
 				// A bare << after let may redirect the builtin. A quoted
@@ -392,9 +415,16 @@ func (l *lexer) parse(closer byte, inherited, substituted bool) {
 			} else {
 				words = append(words, redirect)
 			}
+		case c == '[' && start >= 0 && !pattern && identifier(joinedLines(l.src[start:l.pos])) && assignmentPosition(words):
+			// bash reads a subscript whole, its blanks and operators included.
+			if text, ok := l.enclosed(subscript, inFunction()); !ok || strings.Contains(text, "<<") {
+				l.out.incomplete = true
+			}
 		case c == '(':
-			if start >= 0 && strings.HasSuffix(l.src[start:l.pos], "=") {
-				l.balanced('(', ')')
+			if start >= 0 && strings.HasSuffix(joinedLines(l.src[start:l.pos]), "=") {
+				if text, ok := l.enclosed(array, inFunction()); !ok || strings.Contains(text, "<<") {
+					l.out.incomplete = true
+				}
 				continue
 			}
 			if l.peek(1) == '(' {
@@ -433,6 +463,11 @@ func (l *lexer) parse(closer byte, inherited, substituted bool) {
 	if len(pending) != 0 {
 		// An operator on the last line, or one inside a substitution
 		// that closed on its own line, has no body read.
+		l.out.incomplete = true
+	}
+	if closer != 0 {
+		// No `)` closed the substitution, so bash refuses it and reads on
+		// from a line this reading took as part of it.
 		l.out.incomplete = true
 	}
 }
@@ -493,12 +528,26 @@ func (l *lexer) doubleQuoted(inFunction bool) {
 			l.pos++
 			return
 		case '$':
-			l.dollar(inFunction)
+			l.quotedDollar(inFunction)
 		case '`':
 			l.backtick(inFunction)
 		default:
 			l.pos++
 		}
+	}
+}
+
+// quotedDollar lexes one `$` inside double quotes, where `$'` and `$"` open
+// no string.
+func (l *lexer) quotedDollar(inFunction bool) {
+	l.joinOperator()
+	switch l.peek(1) {
+	case '\'', '"':
+		l.pos++
+	case '{':
+		l.parameter(true, inFunction)
+	default:
+		l.dollar(inFunction)
 	}
 }
 
@@ -513,34 +562,43 @@ func (l *lexer) backtick(inFunction bool) {
 	}
 	end = min(end, len(l.src))
 	inner := strings.ReplaceAll(l.src[l.pos+1:end], "\\`", "`")
-	sub := &lexer{src: inner, out: l.out}
+	sub := &lexer{src: inner, out: l.out, depth: l.depth}
 	sub.parse(0, inFunction, true)
 	l.pos = min(end+1, len(l.src))
 }
 
-// A plain shift has no nested syntax that might instead be two subshells.
-var plainShift = regexp.MustCompile(`^\(\([ \t]*[[:alnum:]_]+[ \t]*<<[ \t]*[[:alnum:]_]+[ \t]*\)\)$`)
+// maxArithmeticDepth bounds nested `$((` expansions. A deeper one is read once,
+// as a command substitution, and holds the file.
+const maxArithmeticDepth = 8
 
 // dollar lexes one `$` expansion: a command substitution is lexed as commands
-// of its own; arithmetic, parameter and ANSI-C forms are skipped whole.
+// of its own, and so are those inside an arithmetic or parameter expansion.
 func (l *lexer) dollar(inFunction bool) {
+	l.joinOperator()
 	switch {
 	case strings.HasPrefix(l.src[l.pos:], "$(("):
-		l.pos++
-		start := l.pos
-		l.balanced('(', ')')
-		expr := l.src[start:l.pos]
-		// A nested command substitution may contain a here-string. Its
-		// three-byte operator cannot start a here-document body.
-		if strings.Contains(strings.ReplaceAll(expr, "<<<", " "), "<<") && !plainShift.MatchString(expr) {
-			l.out.incomplete = true
+		l.depth++
+		if !l.arithmetic(inFunction) {
+			l.pos += 2
+			l.parse(')', inFunction, true)
 		}
+		l.depth--
 	case l.peek(1) == '(':
 		l.pos += 2
 		l.parse(')', inFunction, true)
-	case l.peek(1) == '{':
+	case l.peek(1) == '[':
+		// The old arithmetic form. A shell without it reads the text as a
+		// word, where `<<` opens a here-document and a quote opens a string.
+		start := l.pos
 		l.pos++
-		l.balanced('{', '}')
+		if text, ok := l.enclosed(subscript, inFunction); !ok || strings.Contains(text, "<<") || strings.ContainsAny(text, "'\"\n") {
+			l.out.incomplete = true
+			l.pos = max(l.pos, start+1)
+		}
+	case l.peek(1) == '{':
+		l.parameter(false, inFunction)
+	case l.peek(1) == '$':
+		l.pos += 2
 	case l.peek(1) == '\'':
 		l.pos++
 		for l.pos++; l.pos < len(l.src) && l.src[l.pos] != '\''; l.pos++ {
@@ -554,28 +612,234 @@ func (l *lexer) dollar(inFunction bool) {
 	}
 }
 
-// balanced skips from an opening delimiter at pos past its match, skipping
-// quoted text.
-func (l *lexer) balanced(open, close byte) {
-	depth := 0
-	for l.pos < len(l.src) {
+// quotedDefault matches a parameter expansion whose operand double quotes
+// around it still quote, so that a single quote in it is text to a POSIX
+// shell. bash reads it as a quote unless it runs in POSIX mode.
+var quotedDefault = regexp.MustCompile(`^\{[!#]?([A-Za-z0-9_]+|[@*#?$!-])(\[[^]]*\])?:?[-=+?]`)
+
+// sourcingDefault matches an unquoted parameter expansion whose operand
+// starts with a source command: `${x:-. ./a.sh}` in command position runs it.
+var sourcingDefault = regexp.MustCompile(`^[^-+=]*[-+=]\s*(\.|source)\s`)
+
+// parameter reads a `${` expansion, inside double quotes when quoted.
+func (l *lexer) parameter(quoted, inFunction bool) {
+	l.pos++
+	context := braces
+	if quoted && quotedDefault.MatchString(l.src[l.pos:min(l.pos+256, len(l.src))]) {
+		context = quotedBraces
+	}
+	// `${ command; }` and `${| command; }` run commands in recent shells.
+	if strings.IndexByte(" \t\n|(", l.peek(1)) >= 0 {
+		l.out.incomplete = true
+	}
+	if text, ok := l.enclosed(context, inFunction); !ok || !quoted && sourcingDefault.MatchString(text) {
+		l.out.incomplete = true
+	}
+}
+
+// arithmetic reads a `$((` expansion and reports whether it is one. As in
+// bash it is arithmetic only when its inner parenthesis closes right before
+// the outer one; `$((cmd) )` is a command substitution that opens with a
+// subshell, and arithmetic then leaves pos where it was. A shift inside a
+// command substitution, and one in text that is not arithmetic, may be a
+// here-document, so it holds the file; a shift in arithmetic opens nothing.
+func (l *lexer) arithmetic(inFunction bool) bool {
+	if l.depth > maxArithmeticDepth {
+		l.out.incomplete = true
+		return false
+	}
+	start, before := l.pos, *l.out
+	l.pos += 2
+	expression, ok := l.enclosed(parentheses, inFunction)
+	if closed := l.skipContinuations(l.pos); ok && closed < len(l.src) && l.src[closed] == ')' {
+		l.pos = closed + 1
+		if strings.Contains(expression, "<<") && strings.ContainsAny(expression, "'\n") {
+			l.out.incomplete = true
+		}
+		return true
+	}
+	// The text is read again as commands, so drop what this reading recorded.
+	before.incomplete = l.out.incomplete || !ok || strings.Contains(expression, "<<")
+	*l.out = before
+	l.pos = start
+	return false
+}
+
+// enclosure is a bracketed text that enclosed reads, by the way bash reads
+// what is inside it.
+type enclosure int
+
+const (
+	// parentheses holds an arithmetic expression.
+	parentheses enclosure = iota
+	// subscript holds an array index or a `$[` expression.
+	subscript
+	// array holds the words of `name=(`, comments included.
+	array
+	// braces holds a parameter expansion.
+	braces
+	// quotedBraces holds one whose operand is still double quoted.
+	quotedBraces
+)
+
+// enclosed reads from the opening bracket at pos past its match, following
+// quotes and nested expansions as bash does, and returns the text between
+// them with here-strings blanked. Commands substituted inside it are
+// recorded. Without a match it returns false and leaves pos past the opening
+// bracket alone.
+func (l *lexer) enclosed(context enclosure, inFunction bool) (string, bool) {
+	open, close := byte('('), byte(')')
+	switch context {
+	case subscript:
+		open, close = '[', ']'
+	case braces, quotedBraces:
+		// A brace inside a parameter expansion does not nest.
+		open, close = 0, '}'
+	}
+	start := l.pos
+	l.pos++
+	for depth := 1; l.pos < len(l.src); {
 		switch c := l.src[l.pos]; {
 		case c == '\\':
-			l.pos++
+			l.pos = min(l.pos+2, len(l.src))
+			continue
+		case context == quotedBraces && (c == '\'' || c == '$' && l.peek(1) == '\''):
+			// Read the quote as bash does, and hold the file when a shell
+			// that reads it as text would end the expansion elsewhere.
+			from := l.pos
+			if c == '$' {
+				l.dollar(inFunction)
+			} else {
+				l.singleQuoted()
+			}
+			if l.pos == len(l.src) || strings.ContainsAny(l.src[from+1:l.pos], "}\"$`\\") {
+				l.out.incomplete = true
+			}
+			continue
 		case c == '\'':
 			l.singleQuoted()
 			continue
+		case c == '"':
+			l.doubleQuoted(inFunction)
+			continue
+		case c == '`':
+			l.backtick(inFunction)
+			continue
+		case c == '$' && context == quotedBraces:
+			l.quotedDollar(inFunction)
+			continue
+		case c == '$':
+			l.dollar(inFunction)
+			continue
+		case context == array && c == '#' && strings.IndexByte(" \t\n(", l.src[l.pos-1]) >= 0:
+			for l.pos < len(l.src) && l.src[l.pos] != '\n' {
+				l.pos++
+			}
+			continue
+		case context == array && strings.IndexByte("(;&|<>", c) >= 0:
+			// No array word holds an operator: bash refuses the assignment
+			// and reads on, a process substitution apart.
+			l.out.incomplete = true
+			if c == '(' {
+				depth++
+			}
 		case c == open:
 			depth++
 		case c == close:
 			depth--
-			if depth == 0 {
-				l.pos++
-				return
-			}
 		}
 		l.pos++
+		if depth == 0 {
+			return strings.ReplaceAll(joinedLines(l.src[start+1:l.pos-1]), "<<<", " "), true
+		}
 	}
+	l.pos = start + 1
+	return "", false
+}
+
+// skipContinuations returns the first offset at or after at that starts no
+// backslash-newline.
+func (l *lexer) skipContinuations(at int) int {
+	for strings.HasPrefix(l.src[min(at, len(l.src)):], "\\\n") {
+		at += 2
+	}
+	return at
+}
+
+// joinOperator removes the backslash-newlines inside the operator or
+// expansion opening at pos, as every shell does before it recognises a token,
+// so `<\` and `<` on the next line are the one operator `<<`.
+func (l *lexer) joinOperator() {
+	for at := l.pos + 1; at < len(l.src); at++ {
+		if next := l.skipContinuations(at); next != at {
+			if next >= len(l.src) || strings.IndexByte("<>&|;()-[{'\"$", l.src[next]) < 0 {
+				return
+			}
+			l.src = l.src[:at] + l.src[next:]
+		}
+		if strings.IndexByte("<>&|;($", l.src[at]) < 0 {
+			return
+		}
+	}
+}
+
+// joinedLines removes the backslash-newlines of shell text. Inside single
+// quotes, `$'...'` included, both bytes are text.
+func joinedLines(text string) string {
+	if !strings.Contains(text, "\\\n") {
+		return text
+	}
+	var out strings.Builder
+	var quote byte
+	ansi, dollar := false, false
+	for i := 0; i < len(text); i++ {
+		c := text[i]
+		opensANSI := dollar
+		dollar = false
+		switch {
+		case c == '\\' && (quote != '\'' || ansi) && i+1 < len(text):
+			i++
+			if text[i] == '\n' && !ansi {
+				dollar = opensANSI
+				continue
+			}
+			out.WriteByte(c)
+			c = text[i]
+		case quote != 0 && c == quote:
+			quote, ansi = 0, false
+		case quote == 0 && (c == '\'' || c == '"'):
+			quote = c
+			ansi = c == '\'' && opensANSI
+		case quote == 0 && c == '$':
+			dollar = true
+		}
+		out.WriteByte(c)
+	}
+	return out.String()
+}
+
+// identifier reports whether text is a shell variable name.
+func identifier(text string) bool {
+	return assignment.MatchString(text+"=") && !strings.ContainsAny(text, "=+[")
+}
+
+// assignmentPosition reports whether an assignment may follow words: only
+// other assignments and the reserved words a command may follow come first.
+func assignmentPosition(words []string) bool {
+	for _, word := range plainWords(words) {
+		if !testLeaders[word] && !assignment.MatchString(word) {
+			return false
+		}
+	}
+	return true
+}
+
+// openSubscript reports whether word is a name and a subscript that no `]`
+// has closed.
+func openSubscript(word string) bool {
+	word = joinedLines(word)
+	open := strings.IndexByte(word, '[')
+	return open > 0 && identifier(word[:open]) && strings.Count(word, "[") > strings.Count(word, "]")
 }
 
 // heredocOperator reads the delimiter after `<<`.
@@ -585,8 +849,8 @@ func (l *lexer) heredocOperator() (heredoc, bool) {
 		body.dash = true
 		l.pos++
 	}
-	for l.pos < len(l.src) && (l.src[l.pos] == ' ' || l.src[l.pos] == '\t') {
-		l.pos++
+	for l.pos = l.skipContinuations(l.pos); l.peek(0) == ' ' || l.peek(0) == '\t'; {
+		l.pos = l.skipContinuations(l.pos + 1)
 	}
 	value, consumed, quoted, certain := quoteRemoved(l.src[l.pos:], true)
 	l.pos += consumed
@@ -615,13 +879,17 @@ func (l *lexer) heredoc(body heredoc, inFunction, substitution bool) bool {
 	closed, cut := false, false
 	for l.pos < len(l.src) {
 		start := l.pos
-		end := strings.IndexByte(l.src[l.pos:], '\n')
-		line := l.src[l.pos:]
-		if end >= 0 {
-			line = l.src[l.pos : l.pos+end]
-			l.pos += end + 1
-		} else {
-			l.pos = len(l.src)
+		line := l.bodyLine()
+		if body.expands && continues(line) {
+			// An expanding body's backslash-newline joins the next line
+			// before the shell looks for the delimiter.
+			var joined strings.Builder
+			for continues(line) && l.pos < len(l.src) {
+				joined.WriteString(line[:len(line)-1])
+				line = l.bodyLine()
+			}
+			joined.WriteString(line)
+			line = joined.String()
 		}
 		// The delimiter line must match byte for byte: a shell does not
 		// trim a trailing carriage return, so `EOF\r` does not end a body
@@ -641,6 +909,9 @@ func (l *lexer) heredoc(body heredoc, inFunction, substitution bool) bool {
 			// that rest as shell text.
 			rest := len(line) - len(check) + len(body.delimiter)
 			if unbalancedParen(line[rest:]) >= 0 {
+				if !strings.HasPrefix(l.src[start:], line) {
+					l.src = l.src[:start] + line + "\n" + l.src[l.pos:]
+				}
 				l.pos = start + rest
 				cut = true
 				break
@@ -657,6 +928,18 @@ func (l *lexer) heredoc(body heredoc, inFunction, substitution bool) bool {
 		l.substitutions(text, inFunction)
 	}
 	return cut
+}
+
+// bodyLine returns the physical line at pos and moves pos past it.
+func (l *lexer) bodyLine() string {
+	line, rest, _ := strings.Cut(l.src[l.pos:], "\n")
+	l.pos = len(l.src) - len(rest)
+	return line
+}
+
+// continues reports a line whose last backslash no other backslash escapes.
+func continues(line string) bool {
+	return (len(line)-len(strings.TrimRight(line, "\\")))%2 == 1
 }
 
 // unbalancedParen returns the offset of the first `)` in line that no
@@ -679,7 +962,7 @@ func unbalancedParen(line string) int {
 
 // substitutions lexes the command substitutions of double-quote-like text.
 func (l *lexer) substitutions(text string, inFunction bool) {
-	sub := &lexer{src: text, out: l.out}
+	sub := &lexer{src: text, out: l.out, depth: l.depth}
 	for sub.pos < len(sub.src) {
 		switch sub.src[sub.pos] {
 		case '\\':

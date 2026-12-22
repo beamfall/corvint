@@ -20,6 +20,7 @@ import (
 	"regexp"
 	"slices"
 	"sort"
+	"strconv"
 	"strings"
 	"unicode/utf8"
 
@@ -356,7 +357,8 @@ func observe(relative, text string, known map[string]bool) (affected.Unit, compu
 				}
 			case shells[word]:
 				// A command string's commands are scanned as the file's own.
-				if script, ok := commandString(args); ok {
+				if script, certain, ok := commandString(args); ok {
+					dynamic = dynamic || !certain
 					inner := parse(script)
 					commands = append(commands, inner.commands...)
 					// A here-document no delimiter ends holds the file as
@@ -850,19 +852,24 @@ var functionBypassPrefixes = map[string]bool{
 // shells are the interpreters whose script argument is an invocation edge.
 var shells = map[string]bool{"bash": true, "sh": true, "zsh": true, "ksh": true, "dash": true, "bats": true}
 
-// commandString returns the operand of an interpreter's `-c` option.
-func commandString(args []string) (string, bool) {
+// commandString returns the operand of an interpreter's `-c` option and
+// whether its quoting was read for certain (AFP-V0-9971).
+func commandString(args []string) (script string, certain, ok bool) {
 	for index, arg := range args {
 		if unquote(arg) == "-c" && index+1 < len(args) {
-			return unquote(args[index+1]), true
+			script, _, _, certain = quoteRemoved(args[index+1], false)
+			return script, certain, true
 		}
 	}
-	return "", false
+	return "", true, false
 }
 
 // commandStrings parses each value of a computed command string. A part the
 // file does not fix stays a computed name, so it never reads as a literal.
-// It reports whether a value bound cut the list (AFP-V0-3147).
+// It reports whether a value bound cut the list (AFP-V0-3147). Expansion
+// replaces a command substitution or a dollar quote inside a value by a
+// computed name, although the inner shell runs or reads that text, so a value
+// holding one is also parsed as written (AFP-V0-9971).
 func commandStrings(script string, values map[string][]string) ([]command, bool) {
 	var cut bool
 	var out []command
@@ -873,7 +880,40 @@ func commandStrings(script string, values map[string][]string) ([]command, bool)
 		// bound does (AFP-V0-9971).
 		cut = cut || parsed.incomplete
 	}
+	seen := map[string]bool{}
+	for names := referencedNames(script); len(names) != 0; names = names[1:] {
+		if seen[names[0]] {
+			continue
+		}
+		seen[names[0]] = true
+		for _, value := range values[names[0]] {
+			names = append(names, referencedNames(value)...)
+			if strings.Contains(value, wildcard) {
+				cut = true
+			}
+			if innerSyntax.MatchString(value) {
+				parsed := parse(value)
+				out = append(out, parsed.commands...)
+				cut = cut || parsed.incomplete
+			}
+		}
+	}
 	return out, cut
+}
+
+// innerSyntax matches value text that expand folds into a computed name but a
+// shell given the value reads as commands, quotes or a plain `$`.
+var innerSyntax = regexp.MustCompile("`|\\$[^A-Za-z_{]|\\$$|\\$\\{[A-Za-z0-9_]*[^}A-Za-z0-9_]")
+
+var nameReference = regexp.MustCompile(`\$\{?[!#]?([A-Za-z_][A-Za-z0-9_]*)`)
+
+// referencedNames lists the variables text expands.
+func referencedNames(text string) []string {
+	var names []string
+	for _, match := range nameReference.FindAllStringSubmatch(text, -1) {
+		names = append(names, match[1])
+	}
+	return names
 }
 
 // invokedScripts lists an interpreter command's script operands: the first
@@ -1362,12 +1402,12 @@ func unquote(word string) string {
 	return value
 }
 
-// quoteRemoved removes syntactic quotes and escapes. In delimiter mode it stops
-// at an unquoted metacharacter. An uncertain spelling must hold the script.
+// quoteRemoved removes syntactic quotes and escapes and decodes `$'...'`. In
+// delimiter mode it stops at an unquoted metacharacter. An uncertain spelling
+// must hold the script.
 func quoteRemoved(text string, delimiter bool) (value string, consumed int, quoted, certain bool) {
 	var out strings.Builder
 	var quote byte
-	var ansi bool
 	certain = true
 	i := 0
 	for i < len(text) {
@@ -1376,18 +1416,29 @@ func quoteRemoved(text string, delimiter bool) (value string, consumed int, quot
 			break
 		}
 		i++
+		if delimiter && quote != '\'' && (c == '`' || c == '$' && i < len(text) && strings.IndexByte("({[", text[i]) >= 0) {
+			// An expansion keeps the blanks and operators inside it, and the
+			// delimiter line spells it in a way shells disagree on.
+			certain = false
+		}
 		switch {
 		case quote != 0 && c == quote:
-			quote, ansi = 0, false
-		case quote == 0 && delimiter && c == '$' && i < len(text) && (text[i] == '\'' || text[i] == '"'):
-			quote, quoted = text[i], true
-			ansi = quote == '\''
+			quote = 0
+		case quote == 0 && c == '$' && i < len(text) && text[i] == '\'':
+			decoded, length, exact := ansiQuoted(text[i+1:])
+			out.WriteString(decoded)
+			i += 1 + length
+			quoted = true
+			// A shell without `$'...'` reads another delimiter.
+			certain = certain && exact && !delimiter
+		case quote == 0 && c == '$' && i < len(text) && text[i] == '"':
+			quote, quoted = '"', true
 			i++
 			// Locale translation and shell dialect can change the delimiter.
-			certain = false
+			certain = certain && !delimiter
 		case quote == 0 && (c == '\'' || c == '"'):
 			quote, quoted = c, true
-		case c == '\\' && (quote != '\'' || ansi) && i < len(text):
+		case c == '\\' && quote != '\'' && i < len(text):
 			next := text[i]
 			if quote == '"' && strings.IndexByte("$`\"\\\n", next) < 0 {
 				out.WriteByte(c)
@@ -1403,6 +1454,75 @@ func quoteRemoved(text string, delimiter bool) (value string, consumed int, quot
 		}
 	}
 	return out.String(), i, quoted, certain && quote == 0
+}
+
+// ansiEscapes are the one-letter escapes of `$'...'`.
+var ansiEscapes = map[byte]byte{
+	'a': '\a', 'b': '\b', 'e': 0x1b, 'E': 0x1b, 'f': '\f', 'n': '\n', 'r': '\r',
+	't': '\t', 'v': '\v', '\\': '\\', '\'': '\'', '"': '"', '?': '?',
+}
+
+// ansiQuoted decodes the text after `$'` up to its closing quote as bash
+// does. It returns the value, the bytes read with the closing quote, and
+// whether the value is certain: a NUL cuts the string, a `\c` or `\x{` escape
+// is not decoded here, and an unclosed string has no value.
+func ansiQuoted(text string) (value string, length int, certain bool) {
+	var out strings.Builder
+	certain = true
+	for i := 0; i < len(text); {
+		c := text[i]
+		i++
+		if c == '\'' {
+			return out.String(), i, certain
+		}
+		if c != '\\' || i == len(text) {
+			out.WriteByte(c)
+			continue
+		}
+		next := text[i]
+		if plain, ok := ansiEscapes[next]; ok {
+			out.WriteByte(plain)
+			i++
+			continue
+		}
+		digits, base, most := i+1, 16, 0
+		switch {
+		case next >= '0' && next <= '7':
+			digits, base, most = i, 8, 3
+		case next == 'x':
+			most = 2
+		case next == 'u':
+			most = 4
+		case next == 'U':
+			most = 8
+		}
+		end := digits
+		for end < len(text) && end < digits+most {
+			if _, err := strconv.ParseUint(text[end:end+1], base, 8); err != nil {
+				break
+			}
+			end++
+		}
+		if end == digits {
+			// An escape bash does not know keeps its backslash. `\c` and
+			// `\x{` have readings this decoder does not model.
+			certain = certain && next != 'c' && next != 'x'
+			out.WriteByte(c)
+			out.WriteByte(next)
+			i++
+			continue
+		}
+		code, _ := strconv.ParseUint(text[digits:end], base, 32)
+		if next == 'u' || next == 'U' {
+			certain = certain && code != 0
+			out.WriteRune(rune(code))
+		} else {
+			certain = certain && byte(code) != 0
+			out.WriteByte(byte(code))
+		}
+		i = end
+	}
+	return out.String(), len(text), false
 }
 
 // Path tokens use the AFP-V0-012 lexicon after expansions are blanked; a token
