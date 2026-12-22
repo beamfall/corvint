@@ -5,6 +5,8 @@ package docsenvelope
 import (
 	"bytes"
 	"context"
+	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -13,6 +15,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Beamfall/corvint/internal/companioncli"
 	"github.com/Beamfall/corvint/internal/versionline"
 )
 
@@ -30,7 +33,7 @@ const (
 
 // Beside reports whether executable lives in the running executable's own
 // directory, the place Locate looks first. Only a sibling installed there is
-// part of this install's set; one found on PATH is not checked.
+// part of this install's set; CheckBeside does not check one found on PATH.
 func Beside(executable string) bool {
 	self, err := os.Executable()
 	if err != nil {
@@ -49,18 +52,29 @@ func Beside(executable string) bool {
 // one bounded line and parses it: the `NAME VERSION (build N, commit SHA)`
 // form (PUB-V0-053) or the plain `NAME VERSION` an unstamped companion prints.
 func ProbeVersion(ctx context.Context, executable string) (versionline.Line, error) {
+	text, err := probe(ctx, executable, nil, "--version")
+	if err != nil {
+		return versionline.Line{}, err
+	}
+	return ParseVersionLine(text)
+}
+
+// probe runs executable with arguments, no stdin and environ (nil inherits),
+// and returns at most versionProbeLimit bytes of its stdout.
+func probe(ctx context.Context, executable string, environ []string, arguments ...string) (string, error) {
 	ctx, cancel := context.WithTimeout(ctx, versionProbeTimeout)
 	defer cancel()
-	command := exec.CommandContext(ctx, executable, "--version")
+	command := exec.CommandContext(ctx, executable, arguments...)
 	command.Stdin = nil
+	command.Env = environ
 	var stdout bytes.Buffer
 	command.Stdout = &limitedWriter{w: &stdout, remaining: versionProbeLimit}
 	command.Stderr = io.Discard
 	command.WaitDelay = time.Second
 	if err := command.Run(); err != nil {
-		return versionline.Line{}, fmt.Errorf("%s --version: %w", filepath.Base(executable), err)
+		return "", fmt.Errorf("%s %s: %w", filepath.Base(executable), strings.Join(arguments, " "), err)
 	}
-	return ParseVersionLine(stdout.String())
+	return stdout.String(), nil
 }
 
 // ParseVersionLine reads a plain --version line of either form.
@@ -109,6 +123,81 @@ func CheckBeside(ctx context.Context, executable string, self versionline.Line) 
 		return ""
 	}
 	return reason + "; the executables beside each other must be one release: " + InstallHint()
+}
+
+// Handshake is what CheckSibling found. At most one member is set; with
+// neither, the sibling is the same release.
+type Handshake struct {
+	// Refusal names a known version, commit or profile mismatch.
+	Refusal string
+	// Warning says why the sibling's version could not be compared.
+	Warning string
+}
+
+// CheckSibling runs the CMS-V0-002 check of the corvint-docs that corvint is
+// about to run, beside it or on PATH: one bounded `--version --json` with
+// environ, compared with self and with companioncli.VersionProfile. A known
+// mismatch is a Refusal that names both sides; an answer that states no
+// version, or a self without one, is a Warning.
+func CheckSibling(ctx context.Context, executable string, environ []string, self versionline.Line) Handshake {
+	if self.Version == "" {
+		return Handshake{Warning: "this executable states no version, so " + filepath.Base(executable) + " was not checked against it"}
+	}
+	other, profile, err := probeIdentity(ctx, executable, environ)
+	if profile != "" && profile != companioncli.VersionProfile {
+		version := other.Version
+		if version == "" {
+			version = "unknown"
+		}
+		return refuseSibling(executable, fmt.Sprintf("%s is version %s with version profile %s, %s is version %s with version profile %s",
+			other.Name, version, profile, self.Name, self.Version, companioncli.VersionProfile))
+	}
+	if err != nil {
+		return Handshake{Warning: fmt.Sprintf("cannot read the version of %s (%v), so it was not checked against %s %s", filepath.Base(executable), err, self.Name, self.Version)}
+	}
+	if reason := Mismatch(self, other); reason != "" {
+		return refuseSibling(executable, reason)
+	}
+	return Handshake{}
+}
+
+func refuseSibling(executable, reason string) Handshake {
+	if Beside(executable) {
+		return Handshake{Refusal: reason + "; the executables beside each other must be one release: " + InstallHint()}
+	}
+	return Handshake{Refusal: reason + "; " + executable + " on PATH must be the same release: " + InstallHint()}
+}
+
+// probeIdentity reads the sibling's version line and version profile. An
+// answer in the plain line form states no profile. The JSON commit counts only
+// for a release build: an unstamped build reports its VCS revision there, which
+// is not a stamped commit (PUB-V0-052).
+func probeIdentity(ctx context.Context, executable string, environ []string) (versionline.Line, string, error) {
+	line := versionline.Line{Name: filepath.Base(executable)}
+	text, err := probe(ctx, executable, environ, "--version", "--json")
+	if err != nil {
+		return line, "", err
+	}
+	var document struct {
+		Profile string `json:"profile"`
+		Version string `json:"version"`
+		Commit  string `json:"commit"`
+		Release bool   `json:"release"`
+	}
+	if json.Unmarshal([]byte(text), &document) != nil {
+		if plain, err := ParseVersionLine(text); err == nil {
+			return plain, "", nil
+		}
+		return line, "", errors.New("--version --json printed no version")
+	}
+	line.Version = document.Version
+	if document.Release {
+		line.Commit = document.Commit
+	}
+	if line.Version == "" {
+		return line, document.Profile, errors.New("--version --json printed no version")
+	}
+	return line, document.Profile, nil
 }
 
 // limitedWriter discards bytes past its bound so a hostile --version cannot

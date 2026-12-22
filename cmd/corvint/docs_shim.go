@@ -5,10 +5,12 @@ package main
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"os"
 	"os/exec"
 	"runtime/debug"
+	"slices"
 	"strings"
 	"syscall"
 	"time"
@@ -83,7 +85,7 @@ func runDocsShim(ctx context.Context, args []string, stdin io.Reader, stdout, st
 }
 
 // selfVersionLine is this executable's own --version line (PUB-V0-053), parsed,
-// the identity the beside check compares a sibling against.
+// the identity the version check compares corvint-docs against.
 func selfVersionLine() versionline.Line {
 	info, _ := debug.ReadBuildInfo()
 	line, _ := docsenvelope.ParseVersionLine(versionText(versionIdentityFrom(version, build, sourceCommit, info)))
@@ -93,23 +95,34 @@ func selfVersionLine() versionline.Line {
 // forwardToDocs runs corvint-docs with this invocation's argument vector and streams, and
 // returns its exit status. It adds no flags, environment or credentials (CMS-V0-003), and drops
 // only the profile knobs procprofile.ChildEnvironment names. A missing executable is the named
-// NOT_INSTALLED gap for forwarded, the form the user ran, exit 2; one installed beside corvint at
-// another version is the named version-mismatch refusal, exit 2 (CMS-V0-002). A corvint-docs
-// killed by signal N exits 128+N, as a shell reports it.
+// NOT_INSTALLED gap for forwarded, the form the user ran, exit 2; one known to be another version
+// or version profile, beside corvint or on PATH, is the named version-mismatch refusal, exit 2; one
+// whose version cannot be read is run after one warning line (CMS-V0-002). A corvint-docs killed by
+// signal N exits 128+N, as a shell reports it.
 func forwardToDocs(ctx context.Context, args []string, forwarded string, stdin io.Reader, stdout, stderr io.Writer) int {
 	executable, err := docsenvelope.Locate(docsenvelope.Binary)
 	if err != nil {
 		emitError(stderr, &gokernel.Error{Code: docsenvelope.NotInstalledCode, Message: docsenvelope.NotInstalledMessage(docsenvelope.Binary, forwarded)})
 		return 2
 	}
-	// CMS-V0-002: a corvint-docs installed beside this executable must be the same release.
-	if reason := docsenvelope.CheckBeside(ctx, executable, selfVersionLine()); reason != "" {
-		emitError(stderr, &gokernel.Error{Code: docsenvelope.VersionMismatchCode, Message: forwarded + " refused: " + reason})
+	environ := procprofile.ChildEnvironment(os.Environ())
+	// CMS-V0-002: the corvint-docs about to run must be the same release.
+	// The check writes no profile file of its own, not even for a knob with the {pid} token.
+	unprofiled := slices.DeleteFunc(slices.Clone(environ), func(entry string) bool {
+		name, _, _ := strings.Cut(entry, "=")
+		return slices.Contains(procprofile.Knobs, name)
+	})
+	check := docsenvelope.CheckSibling(ctx, executable, unprofiled, selfVersionLine())
+	if check.Refusal != "" {
+		emitError(stderr, &gokernel.Error{Code: docsenvelope.VersionMismatchCode, Message: forwarded + " refused: " + check.Refusal})
 		return 2
+	}
+	if check.Warning != "" && ctx.Err() == nil {
+		fmt.Fprintf(stderr, "corvint: warning: %s\n", check.Warning)
 	}
 	command := exec.CommandContext(ctx, executable, args...)
 	command.Stdin, command.Stdout, command.Stderr = stdin, stdout, stderr
-	command.Env = procprofile.ChildEnvironment(os.Environ())
+	command.Env = environ
 	docsenvelope.StopOnCancel(command, docsForwardWaitDelay)
 	err = command.Run()
 	var exit *exec.ExitError

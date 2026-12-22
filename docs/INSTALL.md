@@ -46,7 +46,8 @@ The `corvint` archive holds the one `corvint` executable. `corvint docs` is an e
 Install the set together, in one directory: `corvint` looks for its apps beside its own
 executable first, and a `corvint` installed alone answers every `corvint docs` verb with
 `not-installed`. All members of one release carry one version; `corvint` refuses, with
-`version-mismatch`, to run a `corvint-docs` beside it from another release.
+`version-mismatch`, to run a `corvint-docs` from another release, beside it or on `PATH`. When
+it cannot read that version it prints one warning line and runs the app.
 
 These names describe build targets, not proof that every target has passed a native test.
 Windows is excluded from this release set. Keep the archive's notices and checksum files.

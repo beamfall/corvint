@@ -10,12 +10,13 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/Beamfall/corvint/internal/companioncli"
 	"github.com/Beamfall/corvint/internal/execfile"
 )
 
 // fakeDocsApp puts a corvint-docs stand-in on PATH that records its argument vector in the file
 // CORVINT_TEST_CAPTURE names, echoes stdin to stdout after a marker, writes one stderr line and
-// exits 3. PATH holds nothing else, so an unforwarded invocation cannot reach any real binary.
+// exits 3. It answers --version as this build does and does not record that probe. PATH holds nothing else, so an unforwarded invocation cannot reach any real binary.
 func fakeDocsApp(t *testing.T) string {
 	t.Helper()
 	if runtime.GOOS == "windows" {
@@ -23,7 +24,7 @@ func fakeDocsApp(t *testing.T) string {
 	}
 	dir := t.TempDir()
 	// Builtins only: PATH holds nothing but this directory.
-	script := "#!/bin/sh\nprintf '%s\\n' \"$@\" > \"$CORVINT_TEST_CAPTURE\"\nprintf 'forwarded:'\nwhile IFS= read -r line || [ -n \"$line\" ]; do printf '%s' \"$line\"; done\nprintf 'app stderr\\n' >&2\nexit 3\n"
+	script := "#!/bin/sh\nif [ \"$1\" = --version ]; then printf '%s\\n' 'corvint-docs " + selfVersionLine().Version + "'; exit 0; fi\nprintf '%s\\n' \"$@\" > \"$CORVINT_TEST_CAPTURE\"\nprintf 'forwarded:'\nwhile IFS= read -r line || [ -n \"$line\" ]; do printf '%s' \"$line\"; done\nprintf 'app stderr\\n' >&2\nexit 3\n"
 	if err := execfile.WriteFile(filepath.Join(dir, "corvint-docs"), []byte(script), 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -283,4 +284,87 @@ func TestAFUV1111DocsSubcommandHelpPointsAtRealFlags(t *testing.T) {
 			t.Errorf("%q: docs help does not point at the subcommand flags:\n%s", args, stdout.String())
 		}
 	}
+}
+
+// docsVersionJSON is the --version --json document of a corvint-docs stand-in.
+func docsVersionJSON(profile, version string) string {
+	return `{"binary":"corvint-docs","commit":"unknown","commitState":"unknown","profile":"` + profile + `","release":false,"version":"` + version + `"}`
+}
+
+// CMS-V0-002, V1-5239: the shim checks the corvint-docs it is about to run wherever it was found.
+// A known version or profile mismatch is refused, names both and runs nothing.
+func TestCMSV0002DocsShimRefusesKnownMismatch(t *testing.T) {
+	self := selfVersionLine()
+	matched := docsVersionJSON(companioncli.VersionProfile, self.Version)
+	for _, test := range []struct {
+		name, answer string
+		want         []string
+	}{
+		{"version", docsVersionJSON(companioncli.VersionProfile, "9.9.9"), []string{"corvint-docs is version 9.9.9", "Corvint is version " + self.Version}},
+		{"plain version line", "corvint-docs 9.9.9", []string{"corvint-docs is version 9.9.9", "Corvint is version " + self.Version}},
+		{"profile", docsVersionJSON("corvint-companion-version/9", self.Version), []string{"corvint-companion-version/9", companioncli.VersionProfile, "corvint-docs is version " + self.Version, "Corvint is version " + self.Version}},
+	} {
+		for place, install := range map[string]func(*testing.T, string) string{"beside": besideDocsApp, "PATH": pathDocsApp} {
+			t.Run(test.name+" "+place, func(t *testing.T) {
+				capture := install(t, test.answer)
+				for _, args := range [][]string{{"docs", "nav"}, {"flows", "map"}, {"how", "x"}, {"impact", "--corpus=c.json", "a.go"}} {
+					var stdout, stderr bytes.Buffer
+					code := run(args, strings.NewReader(""), &stdout, &stderr)
+					if code != 2 || stdout.Len() != 0 || !strings.Contains(stderr.String(), `"code": "version-mismatch"`) {
+						t.Fatalf("%q: exit %d stdout %q stderr %q", args, code, &stdout, &stderr)
+					}
+					for _, want := range test.want {
+						if !strings.Contains(stderr.String(), want) {
+							t.Errorf("%q: stderr %q does not name %q", args, &stderr, want)
+						}
+					}
+				}
+				if _, err := os.Stat(capture); err == nil {
+					t.Fatal("a mismatched corvint-docs was still run")
+				}
+			})
+		}
+	}
+	for place, install := range map[string]func(*testing.T, string) string{"beside": besideDocsApp, "PATH": pathDocsApp} {
+		t.Run("matched "+place, func(t *testing.T) {
+			capture := install(t, matched)
+			var stdout, stderr bytes.Buffer
+			if code := run([]string{"docs", "nav"}, strings.NewReader(""), &stdout, &stderr); code != 0 || stdout.Len() != 0 || stderr.Len() != 0 {
+				t.Fatalf("exit %d stdout %q stderr %q", code, &stdout, &stderr)
+			}
+			if raw, err := os.ReadFile(capture); err != nil || string(raw) != "docs\nnav\n" {
+				t.Fatalf("forwarded argv %q, %v", raw, err)
+			}
+		})
+	}
+}
+
+// CMS-V0-002, V1-5239: a corvint-docs whose version cannot be read is run with one warning line.
+func TestCMSV0002DocsShimWarnsOnUnreadableVersion(t *testing.T) {
+	for place, install := range map[string]func(*testing.T, string) string{"beside": besideDocsApp, "PATH": pathDocsApp} {
+		for _, answer := range []string{"", "no version here at all", `{"profile":"` + companioncli.VersionProfile + `"}`, `{"version":`} {
+			t.Run(place+" "+answer, func(t *testing.T) {
+				capture := install(t, answer)
+				var stdout, stderr bytes.Buffer
+				code := run([]string{"docs", "nav"}, strings.NewReader(""), &stdout, &stderr)
+				if code != 0 || stdout.Len() != 0 || strings.Count(stderr.String(), "\n") != 1 || !strings.HasPrefix(stderr.String(), "corvint: warning: ") || !strings.Contains(stderr.String(), "corvint-docs") || !strings.Contains(stderr.String(), selfVersionLine().Version) {
+					t.Fatalf("exit %d stdout %q stderr %q", code, &stdout, &stderr)
+				}
+				if raw, err := os.ReadFile(capture); err != nil || string(raw) != "docs\nnav\n" {
+					t.Fatalf("forwarded argv %q, %v", raw, err)
+				}
+			})
+		}
+	}
+}
+
+// pathDocsApp is besideDocsApp with the stand-in in the only PATH directory instead.
+func pathDocsApp(t *testing.T, versionLine string) string {
+	t.Helper()
+	capture := fakeDocsApp(t)
+	script := "#!/bin/sh\nif [ \"$1\" = --version ]; then printf '%s\\n' '" + versionLine + "'; exit 0; fi\nprintf '%s\\n' \"$@\" > \"$CORVINT_TEST_CAPTURE\"\n"
+	if err := execfile.WriteFile(filepath.Join(filepath.Dir(capture), "corvint-docs"), []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	return capture
 }
