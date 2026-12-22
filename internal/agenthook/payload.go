@@ -56,7 +56,7 @@ type toolInput struct {
 // session start can print its readiness line for the right directory.
 func parsePayload(host hostSpec, event string, kind Kind, raw []byte) (Payload, string) {
 	if len(raw) > MaxPayloadBytes {
-		return Payload{}, ReasonPayloadTooLarge
+		return leadingFields(raw), ReasonPayloadTooLarge
 	}
 	if trimmed := bytes.TrimSpace(raw); len(trimmed) == 0 || trimmed[0] != '{' || !json.Valid(trimmed) {
 		return Payload{}, ReasonPayloadInvalid
@@ -65,6 +65,34 @@ func parsePayload(host hostSpec, event string, kind Kind, raw []byte) (Payload, 
 		return parseWrapped(host, kind, raw)
 	}
 	return parseNative(host, event, kind, raw)
+}
+
+// leadingFields reads the session and the directory from the start of a payload that was cut
+// off. They are missing when the host wrote them after the part that did not fit.
+func leadingFields(raw []byte) Payload {
+	decoder := json.NewDecoder(bytes.NewReader(raw))
+	if token, err := decoder.Token(); err != nil || token != json.Delim('{') {
+		return Payload{}
+	}
+	var payload Payload
+	for {
+		name, err := decoder.Token()
+		if err != nil {
+			break
+		}
+		var value json.RawMessage
+		if decoder.Decode(&value) != nil {
+			break
+		}
+		switch name {
+		case "session_id":
+			_ = json.Unmarshal(value, &payload.Session)
+		case "cwd":
+			_ = json.Unmarshal(value, &payload.Directory)
+		}
+	}
+	payload, _ = checkSession(payload)
+	return payload
 }
 
 func checkSession(payload Payload) (Payload, string) {

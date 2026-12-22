@@ -35,8 +35,9 @@ answer holds the turn open once per state of the tree.
 start says so and every other event prints nothing.
 Budgets: 1 s for an edit, 3 s for every other event (AGT-V1-015).
 CORVINT_HOOKS=off turns every hook off (AGT-V1-021).
-Exit: 0 whatever happens once the command line is valid, an unknown EVENT or
-HOST included. A malformed command line exits 2 before stdin is read.
+Exit: 0 whatever happens, because a host reads another code as an order to hold
+the turn open. A malformed command line prints agent-invalid-arguments on stderr
+and nothing on stdout; stdin is not read.
 Writes: one file per session under corvint/agent-sessions in the user cache
 directory, holding paths, commit SHAs, tree digests and timestamps, for 24 hours
 (AGT-V1-022).
@@ -52,7 +53,7 @@ that package. --agent-version is the version you state; no agent is run and no
 network is used. A result is OK, WARN, INACTIVE, NOT_VERIFIED or FAIL.
 Exit: 0, or 1 when a check is FAIL. Writes nothing.
 
-Refusals (exit 2): agent-invalid-arguments, with nothing on stdout.
+Refusals (exit 2, except hook): agent-invalid-arguments, with nothing on stdout.
 
 Example:
   corvint agent doctor --host claude-code

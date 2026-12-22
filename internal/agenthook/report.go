@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"strings"
 	"unicode"
+	"unicode/utf8"
 
 	"github.com/Beamfall/corvint/internal/secretscreen"
 	"github.com/Beamfall/corvint/internal/selectionswitch"
@@ -20,11 +21,29 @@ const (
 	maxCodes     = 5
 )
 
-// item makes one identifier safe to print: one line, bounded, screened.
+// item makes one identifier safe to print: one line, bounded, screened. A name that could
+// read as prose, markup or a code span to the agent is quoted, so it stands as a name.
 func item(text string) string {
-	if strings.ContainsFunc(text, func(r rune) bool { return !unicode.IsPrint(r) }) {
+	if printable(text) && strings.ContainsAny(text, " `\"'<>") {
+		return bounded(strconv.Quote(text))
+	}
+	return sentence(text)
+}
+
+// sentence is item for text that is meant as prose, such as the planner's reason.
+func sentence(text string) string {
+	if !printable(text) {
 		text = strconv.QuoteToASCII(text)
 	}
+	return bounded(text)
+}
+
+func printable(text string) bool {
+	return utf8.ValidString(text) && !strings.ContainsFunc(text, func(r rune) bool { return !unicode.IsPrint(r) })
+}
+
+// bounded cuts and screens text that is already one line.
+func bounded(text string) string {
 	if screened, hit := secretscreen.Screen(text); hit {
 		text = screened
 	}
@@ -57,7 +76,7 @@ func plural(count int, noun string) string {
 // to name.
 func unknownText(reason, detail, base string) string {
 	var text strings.Builder
-	fmt.Fprintf(&text, "corvint: UNKNOWN, run all (reason: %s", item(reason))
+	fmt.Fprintf(&text, "corvint: UNKNOWN, run all (reason: %s", sentence(reason))
 	if detail != "" {
 		fmt.Fprintf(&text, ": %s", detail)
 	}
@@ -74,7 +93,7 @@ func unknownSelection(value string) string {
 	if len(value) > 64 {
 		value = strings.ToValidUTF8(value[:64], "") + "..."
 	}
-	return selectionswitch.Variable + "=" + item(strconv.QuoteToASCII(value))
+	return selectionswitch.Variable + "=" + bounded(strconv.QuoteToASCII(value))
 }
 
 // codes joins the distinct reason codes of a plan that is trusted but not complete.

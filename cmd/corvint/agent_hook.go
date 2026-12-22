@@ -22,7 +22,7 @@ import (
 	"github.com/Beamfall/corvint/internal/agenthook"
 	"github.com/Beamfall/corvint/internal/appflows"
 	"github.com/Beamfall/corvint/internal/contextindex"
-	"github.com/Beamfall/corvint/internal/docsenvelope"
+	"github.com/Beamfall/corvint/internal/groupreap"
 	"github.com/Beamfall/corvint/internal/liveverify/affected"
 	"github.com/Beamfall/corvint/internal/procprofile"
 	"github.com/Beamfall/corvint/internal/sessiontest"
@@ -31,7 +31,7 @@ import (
 const (
 	// agentPlannerGrace is how long a planner past its deadline may take to stop its own children.
 	agentPlannerGrace = 150 * time.Millisecond
-	// agentPlannerBytes bounds one planner answer.
+	// agentPlannerBytes bounds one planner or Git answer.
 	agentPlannerBytes = 64 << 20
 	// agentOutsidePaths bounds the recorded edits planned one by one.
 	agentOutsidePaths = 256
@@ -53,9 +53,30 @@ var agentBudget func(agenthook.Kind) time.Duration
 // agentErrorCode is the form of a refusal code this binary prints.
 var agentErrorCode = regexp.MustCompile(`^[a-z0-9]+(-[a-z0-9]+)*$`)
 
-// runAgentHook is `corvint agent hook` (AGT-V1-003). Once the command line is valid the exit
-// code is 0.
-func runAgentHook(ctx context.Context, root string, args []string, stdin io.Reader, stdout, stderr io.Writer) int {
+// agentHookRequested reports whether arguments call `agent hook`, however wrong the options
+// before the command are. Exit 2 makes Claude Code and Codex hold the turn open or drop the
+// prompt, so no failure of such a call may reach the host as an exit code (AGT-V1-003).
+func agentHookRequested(arguments []string) bool {
+	for index, argument := range arguments[:max(0, len(arguments)-1)] {
+		if argument == "agent" && arguments[index+1] == "hook" {
+			return true
+		}
+		if !strings.HasPrefix(argument, "-") && (index == 0 || !strings.HasPrefix(arguments[index-1], "-")) {
+			return false
+		}
+	}
+	return false
+}
+
+// runAgentHook is `corvint agent hook` (AGT-V1-003). The exit code is always 0. A command line
+// it cannot read is explained on stderr, and stdin is not read.
+func runAgentHook(ctx context.Context, root string, args []string, stdin io.Reader, stdout, stderr io.Writer) (code int) {
+	// A Go panic exits with 2, which a host reads as a block.
+	defer func() {
+		if problem := recover(); problem != nil {
+			code = 0
+		}
+	}()
 	if os.Getenv(agenthook.KillSwitch) == "off" {
 		return 0
 	}
@@ -68,13 +89,15 @@ func runAgentHook(ctx context.Context, root string, args []string, stdin io.Read
 		problem = "agent hook needs --host"
 	}
 	if problem != "" {
-		return agentRefuse(stderr, problem)
+		agentRefuse(stderr, problem)
+		return 0
 	}
 	request := agenthook.Request{Event: positionals[0], Host: options["--host"]}
 	if text := options["--supported"]; text != "" {
 		supported, err := agenthook.ParseRange(text)
 		if err != nil {
-			return agentRefuse(stderr, "--supported: "+err.Error())
+			agentRefuse(stderr, "--supported: "+err.Error())
+			return 0
 		}
 		request.Supported = &supported
 	}
@@ -107,7 +130,7 @@ func agentTopLevel(ctx context.Context, directory string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	output, err := hermeticGitCommand(ctx, git, directory, "rev-parse", "--show-toplevel").Output()
+	output, err := agentGit(ctx, git, directory, "rev-parse", "--show-toplevel")
 	if err != nil {
 		return "", err
 	}
@@ -142,11 +165,35 @@ type agentRepository struct{ root, git string }
 func (r agentRepository) Root() string { return r.root }
 
 func (r agentRepository) output(ctx context.Context, args ...string) ([]byte, error) {
-	return hermeticGitCommand(ctx, r.git, r.root, args...).Output()
+	return agentGit(ctx, r.git, r.root, args...)
+}
+
+// agentGit runs one Git read in a process group of its own, so that ending ctx, or leaving
+// this process, ends the read and everything it started (AGT-V1-015).
+func agentGit(ctx context.Context, git, directory string, args ...string) ([]byte, error) {
+	command := hermeticGitCommand(ctx, git, directory, args...)
+	stdout := agentBuffer{limit: agentPlannerBytes}
+	command.Stdout = &stdout
+	groupreap.Contain(command)
+	err := groupreap.Run(command)
+	return stdout.data.Bytes(), err
+}
+
+// commit is the full ID of the commit revision names.
+func (r agentRepository) commit(ctx context.Context, revision string) (string, error) {
+	output, err := r.output(ctx, "rev-parse", "--verify", "--quiet", revision+"^{commit}")
+	if err != nil {
+		return "", err
+	}
+	commit := strings.TrimSpace(string(output))
+	if !validGitObjectID(commit) {
+		return "", errors.New("git named no commit")
+	}
+	return commit, nil
 }
 
 func (r agentRepository) Head(ctx context.Context) (string, error) {
-	head, err := affectedHeadRevision(ctx, r.git, r.root)
+	head, err := r.commit(ctx, "HEAD")
 	if err == nil {
 		return head, nil
 	}
@@ -185,7 +232,7 @@ func (r agentRepository) Changes(ctx context.Context, start string, recorded []s
 	}
 	var committed []string
 	if start != "" {
-		if _, err := affectedRevision(ctx, r.git, r.root, start); err != nil {
+		if _, err := r.commit(ctx, start); err != nil {
 			return agenthook.Changes{}, &agenthook.CodedError{Code: agenthook.ReasonStartUnavailable, Err: err}
 		}
 		if committed, err = affected.RangePaths(ctx, r.git, r.root, start); err != nil {
@@ -355,10 +402,9 @@ func (r agentRepository) affected(ctx context.Context, answer any, args ...strin
 		command.Env = os.Environ()
 	}
 	command.Env = procprofile.ChildEnvironment(command.Env)
-	docsenvelope.StopOnCancel(command, agentPlannerGrace)
 	stdout, stderr := agentBuffer{limit: agentPlannerBytes}, agentBuffer{limit: agenthook.MaxPayloadBytes}
 	command.Stdin, command.Stdout, command.Stderr = nil, &stdout, &stderr
-	if err := command.Run(); err != nil {
+	if err := runAgentPlanner(command); err != nil {
 		code := agenthook.ReasonPlanFailed
 		var refusal struct {
 			Code string `json:"code"`
@@ -383,10 +429,58 @@ func (r agentRepository) Receipts(ctx context.Context) ([]sessiontest.Receipt, e
 	if err != nil {
 		return nil, err
 	}
-	return agenthook.DecodeReceipts(snapshot), nil
+	receipts := agenthook.DecodeReceipts(snapshot)
+	if len(receipts) == 0 {
+		return nil, nil
+	}
+	if err := r.accountable(ctx); err != nil {
+		return nil, err
+	}
+	return receipts, nil
 }
 
-// agentBuffer keeps a planner's output and fails the write that passes limit.
+// agentOwnIgnored are the ignored files Corvint itself writes below .corvint. No test reads
+// them.
+var agentOwnIgnored = regexp.MustCompile(`^\.corvint/(\.gitignore|index/.*|self-observations\.jsonl|\.self-observations\..*)$`)
+
+// accountable refuses a working tree that holds a file whose bytes no receipt binds: an ignored
+// file, a submodule, or a tracked file Git was told not to look at. A receipt records the
+// commit and the changed paths Git reports, so such a file may have changed since the run and
+// the receipt would still look current (AGT-V1-014).
+func (r agentRepository) accountable(ctx context.Context) error {
+	unbound := errors.New("a file is not covered by any receipt")
+	ignored := []string{"ls-files", "--others", "--ignored", "--exclude-standard", "-z"}
+	// --directory keeps Git out of large ignored trees.
+	outside, err := r.output(ctx, append(slices.Clone(ignored), "--directory", "--no-empty-directory", "--", ":(top)", ":(top,exclude).corvint")...)
+	if err != nil {
+		return err
+	}
+	if len(outside) != 0 {
+		return unbound
+	}
+	own, err := r.output(ctx, append(slices.Clone(ignored), "--", ":(top).corvint")...)
+	if err != nil {
+		return err
+	}
+	for path := range strings.SplitSeq(strings.TrimSuffix(string(own), "\x00"), "\x00") {
+		if path != "" && !agentOwnIgnored.MatchString(path) {
+			return unbound
+		}
+	}
+	tracked, err := r.output(ctx, "ls-files", "--stage", "-v", "-z")
+	if err != nil {
+		return err
+	}
+	for entry := range strings.SplitSeq(strings.TrimSuffix(string(tracked), "\x00"), "\x00") {
+		// H is a file Git compares with the index. 100 and 120 are a file and a symlink.
+		if entry != "" && !strings.HasPrefix(entry, "H 100") && !strings.HasPrefix(entry, "H 120") {
+			return unbound
+		}
+	}
+	return nil
+}
+
+// agentBuffer keeps a child's output and fails the write that passes limit.
 type agentBuffer struct {
 	data  bytes.Buffer
 	limit int
@@ -394,7 +488,7 @@ type agentBuffer struct {
 
 func (b *agentBuffer) Write(data []byte) (int, error) {
 	if b.data.Len()+len(data) > b.limit {
-		return 0, errors.New("the planner's output is over the limit")
+		return 0, errors.New("the output is over the limit")
 	}
 	return b.data.Write(data)
 }

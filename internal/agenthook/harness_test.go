@@ -36,10 +36,12 @@ type fakeRepository struct {
 	pathErr    error
 	receipts   []sessiontest.Receipt
 	receiptErr error
-	beforePlan func(context.Context)
-	beforeHead func(context.Context)
-	recorded   []string
-	planned    int
+	// beforeChanges runs after the hook has read its session state.
+	beforeChanges func()
+	beforePlan    func(context.Context)
+	beforeHead    func(context.Context)
+	recorded      []string
+	planned       int
 }
 
 func (f *fakeRepository) Root() string { return f.root }
@@ -52,6 +54,9 @@ func (f *fakeRepository) Head(ctx context.Context) (string, error) {
 func (f *fakeRepository) Index(context.Context) string { return f.index }
 func (f *fakeRepository) Changes(_ context.Context, _ string, recorded []string) (Changes, error) {
 	f.recorded = recorded
+	if f.beforeChanges != nil {
+		f.beforeChanges()
+	}
 	return f.changes, f.changesErr
 }
 func (f *fakeRepository) Plan(ctx context.Context, base string) (Plan, error) {

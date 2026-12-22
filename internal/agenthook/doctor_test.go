@@ -36,7 +36,7 @@ func TestAGTV1006Range(t *testing.T) {
 			t.Errorf("%s contains %s: want %v", test.text, test.version, test.want)
 		}
 	}
-	for _, text := range []string{"", "1.0.0", "1.0..1.1.0", "..", "1.0.0..x", "1.0.0..1.x"} {
+	for _, text := range []string{"", "1.0.0", "1.0..1.1.0", strings.Repeat(".", 2), "1.0.0..x", "1.0.0..1.x"} {
 		if _, err := ParseRange(text); err == nil {
 			t.Errorf("%q was read", text)
 		}

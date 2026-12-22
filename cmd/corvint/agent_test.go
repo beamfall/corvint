@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"io/fs"
@@ -297,6 +298,33 @@ func TestAGTV1014ReceiptFlag(t *testing.T) {
 	if pending = agentHook(t, root, "SessionStart", `,"source":"compact"`); pending != "" {
 		t.Errorf("every test has a receipt, printed %q", pending)
 	}
+	unproven := func(name string) {
+		t.Helper()
+		if pending := agentHook(t, root, "SessionStart", `,"source":"compact"`); !strings.Contains(pending, "pending, no receipt for this tree\n") {
+			t.Errorf("%s: the receipt still counted, printed %q", name, pending)
+		}
+	}
+	// A shell edit to a file Git does not report leaves the tree of the receipt unchanged.
+	exclude := filepath.Join(root, ".git", "info", "exclude")
+	agentWrite(t, root, ".git/info/exclude", "local.env\n")
+	agentWrite(t, root, "a/local.env", "x")
+	unproven("an ignored file")
+	if err := os.Remove(filepath.Join(root, "a", "local.env")); err != nil {
+		t.Fatal(err)
+	}
+	agentWrite(t, root, ".corvint/local.env", "x")
+	unproven("an ignored file beside Corvint's own")
+	if err := errors.Join(os.Remove(filepath.Join(root, ".corvint", "local.env")), os.Remove(exclude)); err != nil {
+		t.Fatal(err)
+	}
+	for _, flag := range []string{"assume-unchanged", "skip-worktree"} {
+		affectedGit(t, root, "update-index", "--"+flag, "c/c.go")
+		unproven(flag)
+		affectedGit(t, root, "update-index", "--no-"+flag, "c/c.go")
+	}
+	if pending = agentHook(t, root, "SessionStart", `,"source":"compact"`); pending != "" {
+		t.Errorf("the tree is the tested one again, printed %q", pending)
+	}
 	agentAppend(t, root, "a/a.go", "\n// y\n")
 	if report = agentHook(t, root, "Stop", ""); !strings.Contains(report, "example.test/agent/a (no receipt)") {
 		t.Errorf("a receipt of another tree counted: %q", report)
@@ -425,13 +453,31 @@ func TestAGTV1022HooksLeaveTheRepositoryAlone(t *testing.T) {
 	cache := agentMachine(t)
 	root := agentGoRepository(t)
 	agentAppend(t, root, "a/a.go", "\n// x\n")
-	affectedGit(t, root, "status", "--porcelain")
 	before := agentTree(t, root)
 	agentHook(t, root, "SessionStart", agentStartup)
 	agentHook(t, root, "PostToolUse", `,"tool_name":"Edit","tool_input":{"file_path":"a/a.go"}`)
 	agentHook(t, root, "Stop", "")
 	if after := agentTree(t, root); !slices.Equal(before, after) {
 		t.Errorf("the checkout changed:\n%v\n%v", before, after)
+	}
+	// A hook a Git command started inherits the variables of that command's repository.
+	other := agentGoRepository(t)
+	elsewhere := agentTree(t, other)
+	t.Run("another repository in the environment", func(t *testing.T) {
+		t.Setenv("GIT_DIR", filepath.Join(other, ".git"))
+		t.Setenv("GIT_WORK_TREE", other)
+		t.Setenv("GIT_INDEX_FILE", filepath.Join(other, ".git", "index"))
+		agentAppend(t, root, "b/b.go", "\n// x\n")
+		before = agentTree(t, root)
+		if report := agentHook(t, root, "Stop", ""); !strings.Contains(report, "- b/b.go") {
+			t.Errorf("report %q", report)
+		}
+		if after := agentTree(t, root); !slices.Equal(before, after) {
+			t.Error("the checkout changed")
+		}
+	})
+	if after := agentTree(t, other); !slices.Equal(elsewhere, after) {
+		t.Error("the other repository changed")
 	}
 	sessions := filepath.Join(cache, "corvint", "agent-sessions")
 	state := agentTree(t, sessions)
@@ -490,10 +536,11 @@ func TestAGTV1015UnusableInputs(t *testing.T) {
 	agentWrite(t, filepath.Dir(blocked), "file", "")
 	t.Setenv("XDG_CACHE_HOME", blocked)
 	t.Setenv("LocalAppData", blocked)
-	if runtime.GOOS != "darwin" {
-		if report := agentHook(t, root, "Stop", ""); !strings.HasPrefix(report, "corvint: UNKNOWN, run all (reason: session-state-unavailable)") {
-			t.Errorf("unwritable cache: %q", report)
-		}
+	if runtime.GOOS == "darwin" {
+		t.Setenv("HOME", blocked)
+	}
+	if report := agentHook(t, root, "Stop", ""); !strings.HasPrefix(report, "corvint: UNKNOWN, run all (reason: session-state-unavailable)") {
+		t.Errorf("unwritable cache: %q", report)
 	}
 }
 
@@ -537,14 +584,6 @@ func TestAGTV1003ArgumentRefusals(t *testing.T) {
 	for _, args := range [][]string{
 		{"agent"},
 		{"agent", "install"},
-		{"agent", "hook"},
-		{"agent", "hook", "Stop"},
-		{"agent", "hook", "--host", "codex"},
-		{"agent", "hook", "Stop", "SessionStart", "--host", "codex"},
-		{"agent", "hook", "Stop", "--host"},
-		{"agent", "hook", "Stop", "--host", "codex", "--host", "pi"},
-		{"agent", "hook", "Stop", "--host", "codex", "--supported", "1"},
-		{"agent", "hook", "Stop", "--host", "codex", "--force"},
 		{"agent", "manifest", "extra"},
 		{"agent", "manifest", "--json=yes"},
 		{"agent", "doctor", "extra"},
@@ -555,6 +594,25 @@ func TestAGTV1003ArgumentRefusals(t *testing.T) {
 			t.Errorf("%v: exit %d, stdout %q, stderr %q", args, code, stdout, stderr)
 		}
 	}
+	// Exit 2 would make a host hold the turn open, so a hook explains itself on stderr only.
+	for _, args := range [][]string{
+		{},
+		{"Stop"},
+		{"--host", "codex"},
+		{"Stop", "SessionStart", "--host", "codex"},
+		{"Stop", "--host"},
+		{"Stop", "--host", ""},
+		{"Stop", "--host", "codex", "--host", "pi"},
+		{"Stop", "--host", "codex", "--supported", "1"},
+		{"Stop", "--host", "codex", "--supported", "1.0.0..2"},
+		{"Stop", "--host", "codex", "--force"},
+		{"Stop", "--host", "codex", "--future", "x"},
+	} {
+		stdout, stderr, code := agentRun(forbiddenAgentReader{t}, append([]string{"agent", "hook"}, args...)...)
+		if code != 0 || stdout != "" || inventoryRefusalCode(t, stderr) != "agent-invalid-arguments" {
+			t.Errorf("hook %v: exit %d, stdout %q, stderr %q", args, code, stdout, stderr)
+		}
+	}
 	// A host may add an event or be new to this binary. Its session goes on.
 	for _, args := range [][]string{{"agent", "hook", "PreToolUse", "--host", "codex"}, {"agent", "hook", "Stop", "--host", "cursor"}} {
 		if stdout, stderr, code := agentRun(strings.NewReader("{}"), args...); stdout != "" || stderr != "" || code != 0 {
@@ -562,6 +620,39 @@ func TestAGTV1003ArgumentRefusals(t *testing.T) {
 		}
 	}
 }
+
+// TestAGTV1003HookExitCode covers the failures before the command itself: options before
+// `agent hook`, and a profile setting that stops every command.
+func TestAGTV1003HookExitCode(t *testing.T) {
+	agentMachine(t)
+	run := func(profile string, args ...string) (stdout, stderr string, code int) {
+		var out, problem bytes.Buffer
+		lookup := func(name string) (string, bool) { return profile, profile != "" && strings.HasPrefix(name, "CORVINT_") }
+		code = runProfiledContext(t.Context(), t.Context(), args, forbiddenAgentReader{t}, &out, &problem, lookup)
+		return out.String(), problem.String(), code
+	}
+	hook := []string{"agent", "hook", "Stop", "--host", "claude-code"}
+	for _, before := range [][]string{{"--root"}, {"--require-clean"}, {"--root", t.TempDir(), "--future", "x"}} {
+		if stdout, stderr, code := run("", append(before, hook...)...); code != 0 || stdout != "" || stderr == "" {
+			t.Errorf("%v: exit %d, stdout %q, stderr %q", before, code, stdout, stderr)
+		}
+	}
+	if code := runAgentHook(t.Context(), "", hook[2:], strings.NewReader("{"), panickingAgentWriter{}, io.Discard); code != 0 {
+		t.Errorf("a panic exits %d", code)
+	}
+	if stdout, stderr, code := run("relative/profile", hook...); code != 0 || stdout != "" || stderr == "" {
+		t.Errorf("profile setting: exit %d, stdout %q, stderr %q", code, stdout, stderr)
+	}
+	for _, args := range [][]string{{"--root", "--root", "agent", "manifest"}, {"agent", "install", "agent", "hook"}, {"affected", "agent", "hook"}, {"agent"}} {
+		if _, _, code := run("", args...); code == 0 {
+			t.Errorf("%v exits 0", args)
+		}
+	}
+}
+
+type panickingAgentWriter struct{}
+
+func (panickingAgentWriter) Write([]byte) (int, error) { panic("planted") }
 
 // forbiddenAgentReader fails the test when stdin is read.
 type forbiddenAgentReader struct{ t *testing.T }

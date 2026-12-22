@@ -64,6 +64,15 @@ type Changes struct {
 	Source *sessiontest.SourceIdentity
 }
 
+// bind drops Source when the session knows of an edit no receipt binds: one Git does not
+// report, or one that may be missing from the state (AGT-V1-014). A report that calls such a
+// tree tested would be wrong, and one that asks for a run again is only slow.
+func (c *Changes) bind(state State) {
+	if len(c.Outside) != 0 || state.Incomplete || state.Start == "" {
+		c.Source = nil
+	}
+}
+
 // Test is one test a plan selects.
 type Test struct {
 	// Unit is the planner's unit ID, which receipts name.
@@ -100,6 +109,8 @@ type Repository interface {
 	PlanPaths(ctx context.Context, paths []string) (Plan, error)
 	// PathUnits maps each path to the units it selects by itself.
 	PathUnits(ctx context.Context, paths []string) (map[string][]string, error)
+	// Receipts are the stored run receipts. It fails when the working tree holds
+	// a file no receipt binds, because none then proves anything about the tree.
 	Receipts(ctx context.Context) ([]sessiontest.Receipt, error)
 }
 
@@ -166,12 +177,14 @@ func (r Runner) Run(ctx context.Context, request Request, stdin io.Reader, stdou
 	e := &event{Runner: r, host: host, name: request.Event, kind: kind, request: request}
 	e.active.Store(&kind)
 	limit := budget(kind)
+	started := time.Now()
 	watch := time.NewTimer(limit - replyMargin)
 	defer watch.Stop()
 	work, cancel := context.WithTimeout(ctx, limit-workMargin)
 	defer cancel()
-	done := make(chan reply, 1)
+	done, ended := make(chan reply, 1), make(chan struct{})
 	go func() {
+		defer close(ended)
 		defer func() {
 			if recover() != nil {
 				done <- e.failure(ReasonInternalError)
@@ -188,6 +201,15 @@ func (r Runner) Run(ctx context.Context, request Request, stdin io.Reader, stdou
 		answer = e.failure(ReasonTimeout)
 	}
 	e.write(stdout, answer)
+	// The reply is out. The event's children still have to end: stopping them takes
+	// less than workMargin, and the budget holds when it was the budget that ended.
+	cancel()
+	left := time.NewTimer(min(workMargin, limit-time.Since(started)))
+	defer left.Stop()
+	select {
+	case <-ended:
+	case <-left.C:
+	}
 }
 
 // outOfRange reports whether the binary is outside the range the package declares.
@@ -262,11 +284,19 @@ func (e *event) handle(ctx context.Context, stdin io.Reader) reply {
 }
 
 // malformed is the reply to a payload that could not be read. A session start still says
-// whether Corvint is ready; it just records nothing.
+// whether Corvint is ready. An edit whose paths are lost marks the session, so the end of the
+// turn does not claim to know every path.
 func (e *event) malformed(ctx context.Context, payload Payload, code string) reply {
 	if *e.active.Load() == KindSessionStart {
 		repository, _ := e.Open(ctx, payload.Directory)
 		return reply{text: e.readiness(ctx, repository)}
+	}
+	if e.kind == KindAfterEdit && payload.Session != "" && !e.outOfRange() {
+		if repository, err := e.Open(ctx, payload.Directory); err == nil && repository != nil {
+			if store, err := e.store(repository); err == nil {
+				_ = store.Record(payload.Session, nil, true)
+			}
+		}
 	}
 	return e.failure(code)
 }
@@ -274,7 +304,7 @@ func (e *event) malformed(ctx context.Context, payload Payload, code string) rep
 // readiness is the one session-start line (AGT-V1-017).
 func (e *event) readiness(ctx context.Context, repository Repository) string {
 	if e.outOfRange() {
-		return fmt.Sprintf("corvint: version %s found, this package supports %s; hooks are inactive", item(firstWord(e.Version)), item(e.request.Supported.String()))
+		return fmt.Sprintf("corvint: version %s found, this package supports %s; hooks are inactive", item(firstWord(e.Version)), sentence(e.request.Supported.String()))
 	}
 	index := "unavailable"
 	if repository != nil {
@@ -330,7 +360,7 @@ func (e *event) sessionStart(ctx context.Context, payload Payload) reply {
 		// UNKNOWN, so a failure does not hide the readiness line.
 		if head, err := repository.Head(ctx); err == nil {
 			if store, err := e.store(repository); err == nil {
-				store.Purge()
+				store.Purge(ctx, payload.Session)
 				_ = store.Begin(payload.Session, head, payload.Source == "fork")
 			}
 		}
@@ -409,6 +439,7 @@ func (e *event) endOfTurn(ctx context.Context, payload Payload) reply {
 	if err != nil {
 		return e.failure(reasonOf(ctx, err, ReasonRepository))
 	}
+	changes.bind(state)
 	if len(changes.Paths)+len(changes.Outside) == 0 && !state.Incomplete {
 		return reply{}
 	}
@@ -434,17 +465,26 @@ func (e *event) endOfTurn(ctx context.Context, payload Payload) reply {
 	if reason != "" {
 		return reply{text: e.unknownReport(ctx, repository, changes, reason, detail, state.Start), block: true}
 	}
-	receipts, _ := repository.Receipts(ctx)
+	receipts := readReceipts(ctx, repository)
 	pending := pendingUnits(units(plan), plan.Base, receipts, changes.Source)
 	flagged := e.flagged(ctx, repository, plan, changes, pending)
 	return reply{text: reportText(plan, len(changes.Paths)+len(changes.Outside), pending, flagged), block: true}
+}
+
+// readReceipts returns no receipt when they, or what they prove, cannot be read.
+func readReceipts(ctx context.Context, repository Repository) []sessiontest.Receipt {
+	receipts, err := repository.Receipts(ctx)
+	if err != nil {
+		return nil
+	}
+	return receipts
 }
 
 // unknownReport is the UNKNOWN reply with the changed paths no full run covers yet.
 func (e *event) unknownReport(ctx context.Context, repository Repository, changes Changes, reason, detail, base string) string {
 	text := unknownText(reason, detail, base)
 	if changes.Source != nil {
-		if receipts, err := repository.Receipts(ctx); err == nil && passedFull(receipts, *changes.Source) {
+		if passedFull(readReceipts(ctx, repository), *changes.Source) {
 			return text + "\nevery test has a passing receipt for this tree"
 		}
 	}
@@ -556,11 +596,12 @@ func (e *event) afterCompaction(ctx context.Context, payload Payload) reply {
 	if err != nil {
 		return e.failure(reasonOf(ctx, err, ReasonRepository))
 	}
+	changes.bind(state)
 	if len(changes.Paths)+len(changes.Outside) == 0 && !state.Incomplete {
 		return reply{}
 	}
 	plan, reason, detail := e.plan(ctx, repository, state, changes)
-	receipts, _ := repository.Receipts(ctx)
+	receipts := readReceipts(ctx, repository)
 	if reason != "" {
 		if changes.Source != nil && passedFull(receipts, *changes.Source) {
 			return reply{}

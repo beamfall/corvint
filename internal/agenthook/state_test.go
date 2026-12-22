@@ -84,6 +84,12 @@ func TestAGTV1022ResumeAndFork(t *testing.T) {
 	if state := b.state("child"); state.Start != nextCommit || len(state.Paths) != 0 {
 		t.Errorf("a fork starts at the current HEAD with no paths: %+v", state)
 	}
+	b.store().Record("child", []string{"b/b.go"}, false)
+	b.repository.head = startCommit
+	begin("child", "fork")
+	if state := b.state("child"); state.Start != startCommit || len(state.Paths) != 0 {
+		t.Errorf("a fork took over state that was there: %+v", state)
+	}
 	if b.stateFiles()[b.store().file("parent")] != parent {
 		t.Error("the fork changed its parent's state")
 	}
@@ -198,6 +204,67 @@ func TestAGTV1022Expiry(t *testing.T) {
 	}
 	if !b.state("new").Exists {
 		t.Error("live state was removed")
+	}
+}
+
+// TestAGTV1022ExpiryReachesEveryFile plants more live entries than one directory read returns.
+func TestAGTV1022ExpiryReachesEveryFile(t *testing.T) {
+	b := newBench(t)
+	b.store().Begin("old", startCommit, false)
+	directory := filepath.Dir(b.store().file("old"))
+	past := time.Now().Add(-StateLifetime - time.Minute)
+	for index := range purgeBatch + 100 {
+		name := filepath.Join(directory, fmt.Sprintf("%04d%s", index, stateSuffix))
+		if err := os.WriteFile(name, nil, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Chtimes(name, past, past); err != nil {
+			t.Fatal(err)
+		}
+	}
+	b.store().Purge(t.Context(), "old")
+	if entries, _ := os.ReadDir(directory); len(entries) != 1 {
+		t.Errorf("%d entries are left, want the live one", len(entries))
+	}
+}
+
+func TestAGTV1022SharedFileIsRefused(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("no permission bits")
+	}
+	b := newBench(t)
+	b.store().Begin("s", startCommit, false)
+	if err := os.Chmod(b.store().file("s"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := b.store().Load("s"); err == nil {
+		t.Error("state others can read was used")
+	}
+}
+
+// TestAGTV1022LostEditMarksTheSession sends after-edit payloads whose paths cannot be read.
+func TestAGTV1022LostEditMarksTheSession(t *testing.T) {
+	large := strings.Repeat("x", MaxPayloadBytes)
+	tests := []struct {
+		name, payload string
+		incomplete    bool
+	}{
+		{"unknown shape", `{"session_id":"s","hook_event_name":"PostToolUse","tool_name":"Write","tool_input":7}`, true},
+		{"too large", `{"session_id":"s","hook_event_name":"PostToolUse","tool_name":"Write","tool_input":{"content":"` + large + `"}}`, true},
+		{"too large, session last", `{"tool_input":{"content":"` + large + `"},"session_id":"s"}`, false},
+		{"another tool", `{"session_id":"s","hook_event_name":"PostToolUse","tool_name":"Read","tool_input":{"file_path":"a/a.go"}}`, false},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			b := newBench(t)
+			b.store().Begin("s", startCommit, false)
+			if output := b.run(HostClaudeCode, "PostToolUse", test.payload); output != "" {
+				t.Errorf("printed %q", output)
+			}
+			if state := b.state("s"); state.Incomplete != test.incomplete || len(state.Paths) != 0 {
+				t.Errorf("state %+v", state)
+			}
+		})
 	}
 }
 

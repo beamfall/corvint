@@ -4,6 +4,8 @@ package agenthook
 
 import (
 	"bytes"
+	"context"
+	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -29,7 +31,7 @@ const (
 	// stateReserveBytes is room past maxStateBytes that only nudge and
 	// incomplete records use, so a full path list still gets its loop guard.
 	stateReserveBytes = 1 << 16
-	maxPurge          = 512
+	purgeBatch        = 512
 )
 
 const stateSuffix = ".jsonl"
@@ -55,6 +57,9 @@ type stateRecord struct {
 	Commit string `json:"commit,omitempty"`
 	Path   string `json:"path,omitempty"`
 	Digest string `json:"digest,omitempty"`
+	// ID is random. It tells the hook that wrote a nudge its own record from one
+	// that another hook wrote at the same moment.
+	ID string `json:"id,omitempty"`
 }
 
 // Store is the session state of one working tree.
@@ -134,6 +139,15 @@ func (s Store) checkDirectory() (absent bool, err error) {
 // open opens the state file of session without following a symlink, or returns
 // os.ErrNotExist when there is none or it has expired.
 func (s Store) open(session string, flags int) (*os.File, os.FileInfo, error) {
+	file, info, err := s.openAny(session, flags)
+	if err == nil && s.expired(info) {
+		return nil, nil, errors.Join(os.ErrNotExist, file.Close())
+	}
+	return file, info, err
+}
+
+// openAny is open for expired state too.
+func (s Store) openAny(session string, flags int) (*os.File, os.FileInfo, error) {
 	absent, err := s.checkDirectory()
 	if err != nil {
 		return nil, nil, err
@@ -148,9 +162,6 @@ func (s Store) open(session string, flags int) (*os.File, os.FileInfo, error) {
 	}
 	if !listed.Mode().IsRegular() || !private(listed) {
 		return nil, nil, errStateRefused
-	}
-	if s.expired(listed) {
-		return nil, nil, os.ErrNotExist
 	}
 	file, err := os.OpenFile(name, flags, 0)
 	if err != nil {
@@ -199,7 +210,8 @@ func (s Store) Load(session string) (State, error) {
 	return state, nil
 }
 
-// records calls visit for each readable line of the state file of session.
+// records calls visit for each readable line of the state file of session. A gap longer than
+// StateLifetime starts the state over: what is before it had expired when Begin wrote again.
 func (s Store) records(session string, visit func(stateRecord)) error {
 	file, _, err := s.open(session, os.O_RDONLY)
 	if err != nil {
@@ -210,11 +222,23 @@ func (s Store) records(session string, visit func(stateRecord)) error {
 	if err != nil {
 		return err
 	}
+	var live []stateRecord
+	var last time.Time
 	for line := range bytes.Lines(data) {
 		var record stateRecord
-		if json.Unmarshal(line, &record) == nil {
-			visit(record)
+		if json.Unmarshal(line, &record) != nil {
+			continue
 		}
+		if at, err := time.Parse(time.RFC3339, record.At); err == nil {
+			if !last.IsZero() && at.Sub(last) > StateLifetime {
+				live = nil
+			}
+			last = at
+		}
+		live = append(live, record)
+	}
+	for _, record := range live {
+		visit(record)
 	}
 	return nil
 }
@@ -222,6 +246,10 @@ func (s Store) records(session string, visit func(stateRecord)) error {
 // Begin gives session a state that starts at commit, which is empty when no
 // commit is known. State that is already there is kept, unless fresh asks for a
 // new one (a forked session, AGT-V1-022).
+//
+// Hooks of one session run at once, so nothing here replaces a file another hook may have
+// written to. The file is created only where there is none, expired state is started over by
+// a record after it, and Load takes the first start record.
 func (s Store) Begin(session, commit string, fresh bool) error {
 	if !fresh {
 		file, _, err := s.open(session, os.O_RDONLY)
@@ -238,12 +266,24 @@ func (s Store) Begin(session, commit string, fresh bool) error {
 	if absent, err := s.checkDirectory(); err != nil || absent {
 		return errors.Join(errStateRefused, err)
 	}
+	start := encodeRecord(stateRecord{Kind: "start", At: s.stamp(), Commit: commit})
+	if !fresh {
+		file, err := os.OpenFile(s.file(session), os.O_WRONLY|os.O_APPEND|os.O_CREATE|os.O_EXCL, 0o600)
+		if errors.Is(err, os.ErrExist) {
+			file, _, err = s.openAny(session, os.O_WRONLY|os.O_APPEND)
+		}
+		if err != nil {
+			return err
+		}
+		_, err = file.Write(start)
+		return errors.Join(err, file.Close())
+	}
 	temporary, err := os.CreateTemp(s.directory, "new-*.tmp")
 	if err != nil {
 		return err
 	}
 	defer os.Remove(temporary.Name())
-	_, err = temporary.Write(encodeRecord(stateRecord{Kind: "start", At: s.stamp(), Commit: commit}))
+	_, err = temporary.Write(start)
 	if err = errors.Join(err, temporary.Close()); err != nil {
 		return err
 	}
@@ -320,23 +360,24 @@ func (s Store) Record(session string, paths []string, incomplete bool) error {
 // When two hooks of one session run at once, for example because the hook is
 // registered twice, the first record in the file wins.
 func (s Store) Reserve(session, digest string) (bool, error) {
-	mine := s.now().UTC().Format(time.RFC3339Nano)
-	if err := s.append(session, maxStateBytes+stateReserveBytes, stateRecord{Kind: "nudge", At: mine, Digest: digest}); err != nil {
+	mine := rand.Text()
+	if err := s.append(session, maxStateBytes+stateReserveBytes, stateRecord{Kind: "nudge", At: s.stamp(), Digest: digest, ID: mine}); err != nil {
 		return false, err
 	}
 	won := false
 	found := false
 	err := s.records(session, func(record stateRecord) {
 		if !found && record.Kind == "nudge" && record.Digest == digest {
-			found, won = true, record.At == mine
+			found, won = true, record.ID == mine
 		}
 	})
 	return won, err
 }
 
-// Purge removes expired state of every session. It looks at a bounded number of
-// entries and ignores failures: it is housekeeping, not a guarantee.
-func (s Store) Purge() {
+// Purge removes expired state of every session but this one until ctx ends. Another hook of
+// this session may be writing to its file, and Begin starts that over. It ignores failures:
+// it is housekeeping, not a guarantee.
+func (s Store) Purge(ctx context.Context, session string) {
 	if absent, err := s.checkDirectory(); err != nil || absent {
 		return
 	}
@@ -345,14 +386,20 @@ func (s Store) Purge() {
 		return
 	}
 	defer directory.Close()
-	entries, _ := directory.ReadDir(maxPurge)
-	for _, entry := range entries {
-		name := entry.Name()
-		if !strings.HasSuffix(name, stateSuffix) && !strings.HasSuffix(name, ".tmp") {
-			continue
+	own := filepath.Base(s.file(session))
+	for ctx.Err() == nil {
+		entries, err := directory.ReadDir(purgeBatch)
+		for _, entry := range entries {
+			name := entry.Name()
+			if name == own || !strings.HasSuffix(name, stateSuffix) && !strings.HasSuffix(name, ".tmp") {
+				continue
+			}
+			if info, err := entry.Info(); err == nil && info.Mode().IsRegular() && s.expired(info) {
+				_ = os.Remove(filepath.Join(s.directory, name))
+			}
 		}
-		if info, err := entry.Info(); err == nil && info.Mode().IsRegular() && s.expired(info) {
-			_ = os.Remove(filepath.Join(s.directory, name))
+		if err != nil {
+			return
 		}
 	}
 }
