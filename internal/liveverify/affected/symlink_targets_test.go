@@ -328,3 +328,23 @@ func TestSymlinksPhysicalTarget_AFPV09965(t *testing.T) {
 		}
 	}
 }
+
+func TestRelativeSymlinkAliases(t *testing.T) {
+	for _, tc := range []struct {
+		target, dirty string
+		unknown       bool
+	}{
+		{"SRC/x.sh", "src/x.sh", true},
+		{"caf\u00e9", "cafe\u0301/x.sh", true},
+		{"src", "src/x.sh", true},
+		{"src", "src2/x.sh", false},
+	} {
+		graph := (&Graph{languages: []string{"shell"}}).WithSymlinks(Symlinks{
+			Listed: true, Targets: map[string]string{"l": tc.target}, Root: "/r",
+		})
+		got := graph.symlinkTargets([]string{tc.dirty})
+		if (len(got) != 0) != tc.unknown {
+			t.Errorf("target %q, dirty %q: unknowns %v", tc.target, tc.dirty, got)
+		}
+	}
+}

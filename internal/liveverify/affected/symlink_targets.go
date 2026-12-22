@@ -369,11 +369,27 @@ func throughLink(dirtyPath string, targets map[string]string) bool {
 // "." being the repository root.
 func belowAny(dirtyPath string, regions []string) bool {
 	for _, region := range regions {
-		if region == "." || dirtyPath == region || strings.HasPrefix(dirtyPath, region+"/") {
+		// Only compare whole components. Without a normalization model,
+		// a non-ASCII component may alias another spelling.
+		if region == "." || possiblePathPrefix(region, dirtyPath) {
 			return true
 		}
 	}
 	return false
+}
+
+func possiblePathPrefix(region, dirty string) bool {
+	for {
+		component, rest, more := strings.Cut(region, "/")
+		entry, tail, below := strings.Cut(dirty, "/")
+		if !strings.EqualFold(component, entry) && asciiText(component) && asciiText(entry) {
+			return false
+		}
+		if !more || !below {
+			return !more
+		}
+		region, dirty = rest, tail
+	}
 }
 
 // asciiText reports whether text holds only ASCII bytes, the only bytes whose
