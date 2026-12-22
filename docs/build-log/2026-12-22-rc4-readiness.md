@@ -4,8 +4,8 @@ Requirements: RCF-V1-003. Change: `rc4-candidate`, task 4.2.
 
 ## Result
 
-HOLD. The tag `v1.0.0-rc.4` MUST NOT be pushed: seven rows are `NOT_RUN`. This pass reads
-`origin/main` at `af6ae42ca59a94c6fc3cc7586ae988658443bcf7`. The candidate commit is not chosen
+HOLD. The tag `v1.0.0-rc.4` MUST NOT be pushed: six rows are `NOT_RUN`. This pass reads
+`origin/main` at `af6ae42ca59a94c6fc3cc7586ae988658443bcf7`, and row 4 at `b222a9f59`. The candidate commit is not chosen
 yet, so rows 5, 10 and 13 must be read again on it. No row is `WAIVED`, because the owner has
 waived nothing for rc.4. It replaces the [first pass](2026-11-18-rc4-readiness.md).
 
@@ -14,7 +14,7 @@ waived nothing for rc.4. It replaces the [first pass](2026-11-18-rc4-readiness.m
 | 1 | M4 merged (H7) | NOT_RUN | No layering and release merge (PRODUCT-PLAN-1.0 milestone M4) was found in the history of `origin/main`. |
 | 2 | Removals done | NOT_RUN | The `source-removal` change has 1 of 17 tasks ticked. Batches B0 to B3 have landed without their tasks being ticked. No evidence was found for B4 to B11. |
 | 3 | Flow links signed (H6) | NOT_RUN | The `flow-link-proposals` change has 7 of 8 tasks done. Task 8, the recorded Corvint proposals and acceptances, is open. |
-| 4 | Held-out pools sealed (PRR-V1-004) | NOT_RUN | There is no seal record. The `proof-repositories` change has 0 of 9 tasks done. The tag commit seeds the draw (H3) and the draw is never repeated, so the pools must be sealed before the tag. |
+| 4 | Held-out pools sealed (PRR-V1-011) | PASS | The four pool files and their SHA-256 files are on `main` from merge `b222a9f59` (pull request 301), an ancestor of the candidate. Each hash matches its file; the pools list 5 Go, 5 JS/TS, 6 Python and 5 Ruby repositories. The tag commit seeds the draw (PRR-V1-004) and the draw is never repeated. |
 | 5 | Release gates pass on the commit (V1-3177, V1-3055, V1-4850) | NOT_RUN | The scheduled `release-gates.yml` run 50834875371 on `main` at `639c4ba05` (2026-12-21) passed every gate job. It must pass on the candidate commit. The three tickets are still open. |
 | 6 | Tag workflow build job (REL-V1-005) | PASS | The `build` job in `.github/workflows/release-binaries.yml` built the rc.3 archives (run 44356855906). It runs again for the rc.4 tag. |
 | 7 | Three-target `binaries.json` (REL-V1-008) | PASS | `tools/release-binary/binaries.json` lists darwin/arm64, linux/amd64 and linux/arm64. |
