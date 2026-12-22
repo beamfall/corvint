@@ -67,7 +67,7 @@ func ProbeVersion(ctx context.Context, executable string) (versionline.Line, err
 func probe(ctx context.Context, executable string, environ []string, arguments ...string) (string, error) {
 	ctx, cancel := context.WithTimeout(ctx, versionProbeTimeout)
 	defer cancel()
-	command := exec.CommandContext(ctx, executable, arguments...)
+	command := exec.CommandContext(ctx, executable, arguments...) //nolint:gosec // G204: a Corvint companion the caller resolved, started without a shell for its --version answer
 	command.Stdin = nil
 	command.Env = environ
 	var stdout bytes.Buffer

@@ -44,7 +44,7 @@ var agentPlanner = func(ctx context.Context, args ...string) (*exec.Cmd, error) 
 	if err != nil {
 		return nil, err
 	}
-	return exec.CommandContext(ctx, executable, args...), nil
+	return exec.CommandContext(ctx, executable, args...), nil //nolint:gosec // G204: this binary itself, started without a shell; the arguments are the planner options the hook builds
 }
 
 // agentBudget replaces the event budgets of AGT-V1-015 in tests.

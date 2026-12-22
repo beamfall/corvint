@@ -242,7 +242,7 @@ func checkCIOutput(ctx context.Context, root, name string) error {
 // empty. An entry that cannot be examined counts as one.
 func repositoryAround(directory string) string {
 	for {
-		if _, err := os.Lstat(filepath.Join(directory, ".git")); !errors.Is(err, fs.ErrNotExist) {
+		if _, err := os.Lstat(filepath.Join(directory, ".git")); !errors.Is(err, fs.ErrNotExist) { //nolint:gosec // G703: only the existence of a .git entry above the caller's own --root or --out path is read
 			return directory
 		}
 		parent := filepath.Dir(directory)

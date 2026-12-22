@@ -74,7 +74,7 @@ func recomputeProof(ctx context.Context, files proofFiles, entry barRunner, comm
 	out := filepath.Join(dir, "verdict.json")
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Minute)
 	defer cancel()
-	command := exec.CommandContext(ctx, files.Binary, "verdict", "--preregistration", files.Preregistration, "--hash", files.Hash,
+	command := exec.CommandContext(ctx, files.Binary, "verdict", "--preregistration", files.Preregistration, "--hash", files.Hash, //nolint:gosec // G204: the harness and its input files are the ones the operator names, started without a shell
 		"--set", files.Set, "--seal", files.Seal, "--results", files.Results, "--record", files.Record, "--out", out)
 	command.WaitDelay = 5 * time.Second
 	printed, runErr := command.CombinedOutput()

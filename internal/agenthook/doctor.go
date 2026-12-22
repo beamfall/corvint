@@ -128,7 +128,7 @@ func readConfig(name string) ([]byte, error) {
 	if !info.Mode().IsRegular() || info.Size() > maxConfigBytes {
 		return nil, fmt.Errorf("%s is not a regular file of at most %d bytes", filepath.Base(name), maxConfigBytes)
 	}
-	file, err := os.Open(name)
+	file, err := os.Open(name) //nolint:gosec // G304: a host or package file at a path the doctor builds, regular and read within maxConfigBytes
 	if err != nil {
 		return nil, err
 	}

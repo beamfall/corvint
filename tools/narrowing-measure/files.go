@@ -64,7 +64,7 @@ func readInput(name string) ([]byte, error) {
 	if !info.Mode().IsRegular() {
 		return nil, fmt.Errorf("%s is not a regular file", name)
 	}
-	file, err := os.Open(name)
+	file, err := os.Open(name) //nolint:gosec // G304: an input file the operator names, regular and read within maxInputBytes
 	if err != nil {
 		return nil, err
 	}
@@ -109,7 +109,7 @@ func (o *boundedOutput) Write(data []byte) (int, error) {
 func git(ctx context.Context, dir string, limit int, args ...string) ([]byte, error) {
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Minute)
 	defer cancel()
-	command := exec.CommandContext(ctx, "git", append([]string{"--literal-pathspecs", "-c", "core.hooksPath=/dev/null", "-C", dir}, args...)...)
+	command := exec.CommandContext(ctx, "git", append([]string{"--literal-pathspecs", "-c", "core.hooksPath=/dev/null", "-C", dir}, args...)...) //nolint:gosec // G204: a fixed git program without a shell; every path argument follows --literal-pathspecs
 	command.Env = append(os.Environ(), "GIT_NO_REPLACE_OBJECTS=1", "GIT_TERMINAL_PROMPT=0", "GIT_OPTIONAL_LOCKS=0")
 	command.WaitDelay = 5 * time.Second
 	stdout, stderr := boundedOutput{limit: limit}, boundedOutput{limit: 64 << 10}

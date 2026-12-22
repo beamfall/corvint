@@ -167,7 +167,7 @@ func (s Store) openAny(session string, flags int) (*os.File, os.FileInfo, error)
 	if !listed.Mode().IsRegular() || !private(listed) {
 		return nil, nil, errStateRefused
 	}
-	file, err := os.OpenFile(name, flags, 0)
+	file, err := os.OpenFile(name, flags, 0) //nolint:gosec // G304: a digest-named file in the checked private state directory, compared with its Lstat below
 	if err != nil {
 		return nil, nil, err
 	}
