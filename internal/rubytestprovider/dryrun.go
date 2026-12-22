@@ -17,12 +17,14 @@ var (
 	// abbreviation, any case, "_" for "-". It takes no value, so the
 	// --dry-run=client of another program in an exec prefix is not one.
 	dryRunOption = regexp.MustCompile(`(?im)(?:^|[^\w-])--dry(?:[-_](?:r(?:un?)?)?)?(?:$|[^\w=-])`)
-	// optionsFileFlag is RSpec's -O, alone or after other short options, or
-	// --options, with the text up to its value.
-	optionsFileFlag = regexp.MustCompile(`^(?:-[a-zA-Z]*?O|(?i:--o(?:p(?:t(?:i(?:o(?:ns?)?)?)?)?)?)(?:=|$))`)
+	// optionsFileFlag is RSpec's -O, alone or after short options that take no
+	// value, or --options, with the text up to its value.
+	optionsFileFlag = regexp.MustCompile(`^(?:-[bcnwX]*O|(?i:--o(?:p(?:t(?:i(?:o(?:ns?)?)?)?)?)?)(?:=|$))`)
 	// textOption is an RSpec option whose value is free text, alone or with
 	// that value attached.
-	textOption = regexp.MustCompile(`^(?:(?i:--(?:example(?:[-_]matches)?|tag|(?:exclude[-_])?pattern))(?:=|$)|-[eEtP])`)
+	textOption = regexp.MustCompile(`^(?:(?i:--(?:example(?:[-_]matches)?|tag|(?:exclude[-_])?pattern))(?:=|$)|-[bcnwX]*[eEtP])`)
+	// assignment is the start of an environment assignment.
+	assignment = regexp.MustCompile(`^[A-Za-z_]\w*=`)
 	// shellEscape is a backslash and the character it applies to.
 	shellEscape = regexp.MustCompile(`(?s)\\.`)
 	unquote     = strings.NewReplacer(`"`, "", `'`, "", `\`, "")
@@ -85,6 +87,7 @@ func OptionsAskDryRun(dir string, argv, files []string) bool {
 // and a file this host cannot see may not be RSpec's.
 func namedOptionsFiles(dir string, argv []string) (asks, replaced bool) {
 	own := rspecArgumentsStart(argv)
+	read := map[string]bool{}
 	look := func(words []string, own int) {
 		for index, word := range words {
 			flag := optionsFileFlag.FindString(word)
@@ -98,7 +101,10 @@ func namedOptionsFiles(dir string, argv []string) (asks, replaced bool) {
 			if !filepath.IsAbs(path) {
 				path = filepath.Join(dir, path)
 			}
-			asks = asks || optionsFileAsksDryRun(path)
+			if !read[path] {
+				read[path] = true
+				asks = asks || optionsFileAsksDryRun(path)
+			}
 			info, err := os.Stat(path)
 			replaced = replaced || index >= own && err == nil && info.Mode().IsRegular()
 		}
@@ -112,8 +118,9 @@ func namedOptionsFiles(dir string, argv []string) (asks, replaced bool) {
 	return asks, replaced
 }
 
-// endsShellWord reports whether r can end a word of a shell command line.
-func endsShellWord(r rune) bool { return strings.ContainsRune(" \t\r\n;&|()<>`'\"", r) }
+// endsShellWord reports whether r can end a word of a shell command line, or
+// the name in an assignment.
+func endsShellWord(r rune) bool { return strings.ContainsRune(" \t\r\n;&|()<>=`'\"", r) }
 
 func optionsFileAsksDryRun(path string) bool {
 	if info, err := os.Stat(path); err != nil || !info.Mode().IsRegular() {
@@ -190,6 +197,11 @@ func wordsAskDryRun(words []string) bool {
 	for _, word := range words {
 		if isText {
 			isText = false
+			// A path or name before the command can look like rspec, which makes
+			// this another program's -e SPEC_OPTS=--dry-run.
+			if assignment.MatchString(word) && mentionsDryRun(word) {
+				return true
+			}
 			continue
 		}
 		if option := textOption.FindString(word); option != "" {
