@@ -19,9 +19,8 @@ var symlinkOperandTests = []string{
 	"lister_test.sh", "reader_test.sh", "listed_test.sh", "sub_test.sh",
 }
 
-// symlinkChange labels how a row's change alters the tree. The planner is
-// given no change status, so the label only documents the row and decides
-// which side of the change a link is read from.
+// symlinkChange labels the measured change passed to the planner and
+// determines which side of the change a link is read from.
 type symlinkChange string
 
 const (
@@ -144,10 +143,11 @@ func TestSymlinkOperand_V15368(t *testing.T) {
 		{"dangling_link_deleted", "dangle", changeDeleted, []string{"dangle_test.sh"}, nil},
 	} {
 		t.Run(row.name, func(t *testing.T) {
-			if missed := symlinkMisses(t, affected.Select(graph, []string{row.dirty}), row.reads); !slices.Equal(missed, row.missed) {
+			measured := graph.WithChangeStatus(map[string]affected.ChangeStatus{row.dirty: affected.ChangeStatus(row.status)})
+			if missed := symlinkMisses(t, affected.Select(measured, []string{row.dirty}), row.reads); !slices.Equal(missed, row.missed) {
 				t.Errorf("%s %s without links: missed %v, want %v", row.dirty, row.status, missed, row.missed)
 			}
-			plan := affected.Select(graph.WithSymlinks(symlinkOperandLinks(row.dirty, row.status)), []string{row.dirty})
+			plan := affected.Select(measured.WithSymlinks(symlinkOperandLinks(row.dirty, row.status)), []string{row.dirty})
 			if missed := symlinkMisses(t, plan, row.reads); len(missed) != 0 {
 				t.Errorf("%s %s with links: missed %v (unknown %v)", row.dirty, row.status, missed, plan.Unknown)
 			}
