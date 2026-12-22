@@ -5072,5 +5072,31 @@
     "closableToday": false,
     "implementation": [],
     "health": "KEEP"
+  },
+  {
+    "path": "docs/specs/github-action-v1.md",
+    "title": "GitHub Action V1",
+    "reqPrefix": "GHA-V1",
+    "intent": "proposed (change `github-action`, 2026-11-09; V1-5829)",
+    "delivery": "experimental",
+    "claim": "One GitHub Action plans once with the pinned Corvint binary, runs exactly the planned tests in shards, and runs everything whenever the plan cannot be trusted.",
+    "dependsOn": [],
+    "supersededBy": null,
+    "closableToday": false,
+    "implementation": [],
+    "health": "KEEP"
+  },
+  {
+    "path": "docs/specs/narrowing-measurement-v1.md",
+    "title": "Narrowing Measurement V1",
+    "reqPrefix": "NMS-V1",
+    "intent": "proposed (change `narrowing-measurement`, 2026-11-09; V1-5828)",
+    "delivery": "not-started",
+    "claim": "Each runner's narrowing is measured against a bar frozen before the release candidate, misses first, and one kill switch forces full runs.",
+    "dependsOn": [],
+    "supersededBy": null,
+    "closableToday": false,
+    "implementation": [],
+    "health": "KEEP"
   }
 ]
