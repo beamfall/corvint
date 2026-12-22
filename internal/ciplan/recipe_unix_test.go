@@ -10,6 +10,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/Beamfall/corvint/internal/execfile"
 )
 
 // recipeStep is one `run: |` step of the workflow in docs/AUTOMATION.md: its
@@ -70,7 +72,7 @@ func runRecipe(t *testing.T, script, corvint string, env map[string]string) (int
 		"corvint": "#!/bin/sh\necho \"$*\" >>'" + log + "'\n" + corvint,
 		"git":     "#!/bin/sh\ncase $1 in merge-base) echo base ;; esac\n",
 	} {
-		if err := os.WriteFile(filepath.Join(bin, name), []byte(body), 0o700); err != nil { //nolint:gosec // a stub must be executable
+		if err := execfile.WriteFile(filepath.Join(bin, name), []byte(body), 0o700); err != nil {
 			t.Fatal(err)
 		}
 	}
