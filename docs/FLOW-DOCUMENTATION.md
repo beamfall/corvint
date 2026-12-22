@@ -42,7 +42,8 @@ compares the original generation's bytes, including unexpected files, in `--outp
 the output directory generate recorded in `generation.json` (only for an output inside `--root`).
 With neither, or a directory that no longer exists, the report says `output: NOT_CHECKED` with a
 reason and `clean: false`. Neither check nor
-finalize writes files. Check exits 0 without drift, 1 for drift and 2 for invalid input. `--previous`
+finalize writes files. Check exits 0 without drift, 1 for drift and 2 for invalid input. A coverage
+gap added or retired since generation counts as drift. `--previous`
 on generate validates the supplied predecessor; use check to obtain the explicit transition delta.
 
 ## Use your own flow inventory
