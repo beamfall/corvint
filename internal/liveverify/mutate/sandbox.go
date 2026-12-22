@@ -17,7 +17,7 @@ import (
 // a sandbox runs no cited test at all.
 type sandbox struct {
 	name    string
-	confine func(writable []string) ([]string, error)
+	confine func(readable, writable []string) ([]string, error)
 }
 
 // findSandbox is the seam tests use to simulate a host without a sandbox.
@@ -35,7 +35,7 @@ func HostSandbox() (string, error) {
 // the system binary by absolute path so PATH cannot substitute it.
 var sandboxes = map[string]struct {
 	executable string
-	confine    func(string) func([]string) ([]string, error)
+	confine    func(string) func(readable, writable []string) ([]string, error)
 }{
 	"darwin": {"/usr/bin/sandbox-exec", seatbelt},
 	"linux":  {"bwrap", bubblewrap},
@@ -55,8 +55,9 @@ func hostSandbox() (sandbox, error) {
 
 // seatbelt renders the argv prefix that runs a command under a macOS
 // sandbox-exec profile allowing writes only under the writable directories.
-func seatbelt(executable string) func([]string) ([]string, error) {
-	return func(writable []string) ([]string, error) {
+// Every host path stays readable there, so readable adds nothing.
+func seatbelt(executable string) func(readable, writable []string) ([]string, error) {
+	return func(_, writable []string) ([]string, error) {
 		profile, err := seatbeltProfile(writable)
 		if err != nil {
 			return nil, err
@@ -88,10 +89,20 @@ func seatbeltProfile(writable []string) (string, error) {
 // bubblewrap renders the argv prefix that runs a command under bwrap: the
 // whole filesystem read-only except the writable directories, a fresh /dev
 // and /proc, no network, and a private pid namespace whose death takes every
-// descendant with it.
-func bubblewrap(executable string) func([]string) ([]string, error) {
-	return func(writable []string) ([]string, error) {
+// descendant with it. The fresh /dev hides whatever the host keeps under it,
+// so a readable path there, as every workspace path is when TMPDIR is in
+// /dev/shm, is bound back read-only: bwrap otherwise starts the command from
+// $HOME, without a word, when its working directory is hidden.
+func bubblewrap(executable string) func(readable, writable []string) ([]string, error) {
+	return func(readable, writable []string) ([]string, error) {
 		argv := []string{executable, "--ro-bind", "/", "/", "--dev", "/dev", "--proc", "/proc"}
+		for _, directory := range readable {
+			resolved, err := filepath.EvalSymlinks(directory)
+			if err != nil || !strings.HasPrefix(resolved, "/dev/") {
+				continue
+			}
+			argv = append(argv, "--ro-bind", resolved, resolved)
+		}
 		for _, directory := range writable {
 			resolved, err := filepath.EvalSymlinks(directory)
 			if err != nil {

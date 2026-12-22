@@ -154,6 +154,9 @@ func (runner interpreter) parsesThenRuns(ctx context.Context, names []string) (r
 	if timedOut {
 		return runTimedOut, output
 	}
+	if err != nil && mutate.LauncherRefused(output) {
+		return runBroken, output
+	}
 	if err != nil {
 		return runUncollectable, output
 	}
@@ -162,7 +165,8 @@ func (runner interpreter) parsesThenRuns(ctx context.Context, names []string) (r
 
 // classifyRun separates a red test from a run pytest never collected and
 // both from a run that produced no verdict at all. Only pytest's own exit
-// status counts.
+// status counts, so a sandbox launcher that refused to start, which exits 1 as
+// a red pytest run does, is no verdict.
 func classifyRun(err error, timedOut bool, output string) runOutcome {
 	if err == nil {
 		return runPassed
@@ -171,7 +175,7 @@ func classifyRun(err error, timedOut bool, output string) runOutcome {
 		return runTimedOut
 	}
 	var exit *exec.ExitError
-	if !errors.As(err, &exit) {
+	if !errors.As(err, &exit) || mutate.LauncherRefused(output) {
 		return runBroken
 	}
 	switch exit.ExitCode() {
