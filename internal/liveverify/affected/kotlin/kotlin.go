@@ -142,10 +142,12 @@ func (language Language) UnitsSource(root *affected.Source) (affected.Result, er
 	observations := make([]sourceObservation, 0, len(files))
 	seenIDs := make(map[string]bool, len(files))
 	java := make([]javaReferrer, 0)
+	javaPaths := make([]string, 0)
 	texts := make(map[string]string, len(files))
 	for _, relative := range files {
 		body, readErr := root.Read(relative)
 		if strings.HasSuffix(relative, ".java") {
+			javaPaths = append(javaPaths, relative)
 			// The java plugin reports an unreadable file; here a Java file
 			// only matters for what it references.
 			if readErr == nil {
@@ -177,7 +179,7 @@ func (language Language) UnitsSource(root *affected.Source) (affected.Result, er
 		observations = append(observations, observation)
 	}
 	resolve(observations, frontier)
-	markJavaDependents(observations, java, texts)
+	markJavaDependents(observations, java, javaPaths, texts)
 	units := make([]affected.Unit, 0, len(observations))
 	for _, observation := range observations {
 		units = append(units, observation.unit)
