@@ -152,7 +152,8 @@ The superseding decision MUST state:
    repository and `.corvint/`, is not repository or trace state; it is bounded, expires, and is
    never an input to ranking, evidence, authority or learning." and loses its
    `--learn-slot-weights` clause (E3). AGT-V1-022 limits the state to paths, commit SHAs and
-   timestamps. The `AGENTS.md` wording is listed in the acceptance record (ACR-V1-002).
+   timestamps; an amendment for the tree digest, its ID and the `incomplete` marker awaits the
+   owner. The `AGENTS.md` wording is listed in the acceptance record (ACR-V1-002).
 5. Commit `841a58cbd` is 209 files and 27,208 deleted lines, not 133 and 16,800 as the panel brief
    says.
 6. Where the weekly run files its report: proposed as an issue in `beamfall/corvint-agents`, because

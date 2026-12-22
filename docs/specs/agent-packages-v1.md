@@ -60,7 +60,7 @@ preview, MUST NOT block 1.0, and MUST NOT be called supported without a qualifyi
 installed only on explicit opt-in.
 
 **Scenario: OpenCode not qualified at the freeze**
-- WHEN the OpenCode package has no retained pass on 2026-12-15
+- WHEN the OpenCode package has no retained pass at the commit tagged as the final release candidate
 - THEN 1.0 ships with OpenCode marked preview and the release is not held
 
 - `AGT-V1-002`: (accepted 2026-12-22, decision 0603; V1-5830; delivery experimental) Home and licence
@@ -84,6 +84,9 @@ Source: G20. `corvint agent hook <event> --host <claude-code|codex|opencode|pi>`
 payload on stdin, update session state (AGT-V1-022), and write the host's expected reply on stdout.
 All event mapping and decision logic MUST live in the binary; a shim MUST only pass the payload and
 print the reply.
+
+Implementation note (2026-12-22): a usage error of `corvint agent hook` exits 0 with its message on
+stderr and nothing on stdout, because AGT-V1-015 allows no block here and a host reads exit 2 as one.
 
 **Scenario: Codex after-edit**
 - WHEN the Codex shim forwards a `PostToolUse` payload for an edit to `internal/a/a.go`
@@ -366,6 +369,19 @@ writable by their owner only. `affected`, `query`, `status` and every other read
 write session state, with or without a session. Earlier wording, superseded by D17: "Whether
 invariant 4 permits this as written is an owner question."
 
+Proposed amendment (2026-12-22, awaiting the owner; not accepted): replace "The state MUST hold
+only paths, commit SHAs and timestamps" with "The state MUST hold only paths, commit SHAs,
+timestamps, the kind of each record and the three values below".
+
+- One SHA-256 for each working tree that was reported. It covers the start commit and the names
+  and bytes of the changed paths. AGT-V1-013 gives the same working-tree digest no second nudge,
+  so the digest has to be kept.
+- A random ID beside that digest. Two hooks of one session can record the same digest at the same
+  moment; the ID tells each hook whether its own record came first, so only one reports.
+- An `incomplete` marker, which holds no value. It says that an edited path was not kept, because
+  it was too long, shaped like a secret, past the limit or unreadable. The report is then UNKNOWN
+  and says of no test that it passed.
+
 Concurrent and continued sessions (review ci-agents F27). The repository root in the key is the
 root of the working tree the session runs in, so each Git worktree has its own state. A resumed
 session keeps its session ID and MUST reuse its unexpired state, including the commit recorded at
@@ -449,10 +465,10 @@ first qualification run and MUST NOT change after it.
 
 - `AGT-V1-024`: (accepted 2026-12-22, decision 0603; V1-5830; delivery experimental) Gate on pinned versions
 
-Source: G21, G10a, answer 16. The 1.0 gate MUST use the Claude Code and Codex versions pinned at the
-freeze on 2026-12-15, on Linux and macOS, and qualification MUST rerun on every package or Corvint
-change. The runs follow AGT-V1-029 (owner's machines, subscription logins) and each release
-candidate gets one evidence file.
+Source: G21, G10a, answer 16. The 1.0 gate MUST use the Claude Code and Codex versions pinned before
+the commit tagged as the final release candidate (decision 0603), on Linux and macOS, and
+qualification MUST rerun on every package or Corvint change. The runs follow AGT-V1-029 (owner's
+machines, subscription logins) and each release candidate gets one evidence file.
 
 **Scenario: Package change**
 - WHEN a new package version is tagged
@@ -607,8 +623,8 @@ vocabulary no longer applies.
 
 | Requirement | Task | Implementation | Evidence |
 |---|---|---|---|
-| AGT-V1-003, AGT-V1-009, AGT-V1-012, AGT-V1-013, AGT-V1-015 to AGT-V1-022 | 4 | `internal/agenthook/`, `cmd/corvint/agent.go`, `cmd/corvint/agent_hook.go`, `cmd/corvint/agent_doctor.go` | `TestAGTV1003` to `TestAGTV1022` in `internal/agenthook/` and `cmd/corvint/agent_test.go`; no real agent run |
-| AGT-V1-014 | 5 | `internal/agenthook/receipts.go` | `TestAGTV1014Receipts`, `TestAGTV1014ReportNamesOpenPaths`, `TestAGTV1014ReceiptFlag` |
+| AGT-V1-003, AGT-V1-009, AGT-V1-012, AGT-V1-013, AGT-V1-015 to AGT-V1-022 | 4 | `internal/agenthook/`, `cmd/corvint/agent.go`, `cmd/corvint/agent_hook.go`, `cmd/corvint/agent_planner_unix.go`, `cmd/corvint/agent_planner_other.go`, `cmd/corvint/agent_doctor.go` | the `TestAGTV1` tests in `internal/agenthook/` and `cmd/corvint/`, from `TestAGTV1003ArgumentRefusals` to `TestAGTV1022HooksLeaveTheRepositoryAlone`; no real agent run |
+| AGT-V1-014 | 5 | `internal/agenthook/receipts.go` | `TestAGTV1014Receipts`, `TestAGTV1014UnprovenTree`, `TestAGTV1014ReportNamesOpenPaths`, `TestAGTV1014ReceiptFlag` |
 | AGT-V1-002, AGT-V1-004, AGT-V1-005, AGT-V1-007, AGT-V1-008, AGT-V1-010, AGT-V1-011 | 6 | binary side only: the manifest and doctor's trust step; packages not started | `TestAGTV1004Manifest`, `TestAGTV1008DoctorNamesTheCodexTrustStep`, `TestAGTV1010ManifestServers`; packages `NOT_RUN` |
 | AGT-V1-029 | 7 | not started | `NOT_RUN` |
 | AGT-V1-001, AGT-V1-006, AGT-V1-023 to AGT-V1-026 | 8 | the range notice of AGT-V1-006 in the binary; the rest not started | `TestAGTV1006VersionOutOfRange`, `TestAGTV1006Range`; qualification `NOT_RUN` |
