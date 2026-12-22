@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"encoding/json/jsontext"
 	jsonv2 "encoding/json/v2"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -59,10 +60,25 @@ type rcfQuery struct {
 	ID    string `json:"id"`
 	Kind  string `json:"kind"`
 	Query string `json:"query"`
+	// docs is the DTP-V1-003 query this one asks; nil for an RCF-V1-007 search.
+	docs *dtpQuery
+}
+
+// surfaces returns the query's CLI verb, which is also its receipt's operation,
+// and flags, and its MCP tool and arguments.
+func (q rcfQuery) surfaces(limit int) (verb string, flags []string, tool string, arguments map[string]any, err error) {
+	if q.docs == nil {
+		return "search", []string{"--query", q.Query}, "corvint.docs_search", map[string]any{"query": q.Query, "limit": limit, "receipt": "full"}, nil
+	}
+	input, value, err := q.docs.input()
+	if err != nil {
+		return "", nil, "", nil, err
+	}
+	return dtpOperations[q.docs.Tool].verb, []string{"--" + input, value}, q.docs.Tool, map[string]any{input: value, "limit": limit}, nil
 }
 
 // rcfAnswer is one query's raw output on each surface: the CLI's stdout and
-// exit code, and the corvint.docs_search response line of `corvint-docs mcp`.
+// exit code, and the tool's response line of `corvint-docs mcp`.
 type rcfAnswer struct {
 	CLI      []byte
 	CLICode  int
@@ -185,20 +201,25 @@ func TestRCFV1007FrozenQuerySet(t *testing.T) {
 }
 
 // rcfCollect asks every query on both surfaces against one corpus artifact:
-// the CLI `docs corpus search` in process, and corvint.docs_search on one real
-// `corvint-docs mcp` session in a child of this test binary.
+// the CLI `docs corpus` verb in process, and its MCP tool on one real
+// `corvint-docs mcp` session in a child of this test binary. It leaves out a
+// query that names no covered tool; rcfCheck fails it.
 func rcfCollect(t *testing.T, root, artifact string, limit int, queries []rcfQuery) (map[string]rcfAnswer, error) {
 	t.Helper()
 	answers := map[string]rcfAnswer{}
 	requests := []string{}
 	for i, q := range queries {
-		code, out, _ := corpusCLI(t, root, "docs", "corpus", "search", "--artifact", artifact, "--query", q.Query, "--limit", strconv.Itoa(limit))
+		verb, flags, tool, input, err := q.surfaces(limit)
+		if err != nil {
+			continue
+		}
+		code, out, _ := corpusCLI(t, root, slices.Concat([]string{"docs", "corpus", verb, "--artifact", artifact}, flags, []string{"--limit", strconv.Itoa(limit)})...)
 		answers[q.ID] = rcfAnswer{CLI: []byte(out), CLICode: code}
-		arguments, err := json.Marshal(map[string]any{"query": q.Query, "limit": limit, "receipt": "full"})
+		arguments, err := json.Marshal(input)
 		if err != nil {
 			return nil, err
 		}
-		requests = append(requests, fmt.Sprintf(`{"jsonrpc":"2.0","id":%d,"method":"tools/call","params":{"name":"corvint.docs_search","arguments":%s}}`, i+1, arguments))
+		requests = append(requests, fmt.Sprintf(`{"jsonrpc":"2.0","id":%d,"method":"tools/call","params":{"name":%q,"arguments":%s}}`, i+1, tool, arguments))
 	}
 	frames, err := rcfMCPSession(root, artifact, requests)
 	if err != nil {
@@ -304,14 +325,10 @@ func (v *rcfVerifier) verify(a lineanchor.Anchor) string {
 	if a.SpanSHA256 == "" {
 		return "line span digest is missing"
 	}
-	lines := bytes.SplitAfter(data, []byte("\n"))
-	if len(lines) > 0 && len(lines[len(lines)-1]) == 0 {
-		lines = lines[:len(lines)-1]
-	}
-	if a.Start < 1 || a.End < a.Start || a.End > len(lines) {
+	span, ok := v.span(a)
+	if !ok {
 		return "line span is outside the pinned blob"
 	}
-	span := bytes.Join(lines[a.Start-1:a.End], nil)
 	if len(bytes.TrimSpace(span)) == 0 || len(span) > lineanchor.MaxSpanBytes {
 		return "line span is empty or exceeds the excerpt bound"
 	}
@@ -319,6 +336,18 @@ func (v *rcfVerifier) verify(a lineanchor.Anchor) string {
 		return "line span digest does not match the pinned blob"
 	}
 	return ""
+}
+
+// span returns the lines the anchor names in its blob, once that blob is read.
+func (v *rcfVerifier) span(a lineanchor.Anchor) ([]byte, bool) {
+	lines := bytes.SplitAfter(v.blobs[a.Blob], []byte("\n"))
+	if len(lines) > 0 && len(lines[len(lines)-1]) == 0 {
+		lines = lines[:len(lines)-1]
+	}
+	if a.Start < 1 || a.End < a.Start || a.End > len(lines) {
+		return nil, false
+	}
+	return bytes.Join(lines[a.Start-1:a.End], nil), true
 }
 
 // rcfSearchReceipt is the closed allowlist for the qualification's plain
@@ -370,26 +399,34 @@ func rcfAnchors(raw []byte, out *[]lineanchor.Anchor) error {
 		}
 		*out = append(*out, result.Evidence.Anchors...)
 	}
-	for _, rank := range receipt.ResultRanks {
+	*out = append(*out, rcfSharedAnchors(receipt.ResultRanks, receipt.Envelope, receipt.SymbolAnchors)...)
+	return nil
+}
+
+// rcfSharedAnchors is every passage a receipt of any operation holds outside
+// its citations and results.
+func rcfSharedAnchors(ranks map[string]doccorpus.ResultRank, envelope *doccorpus.TrustEnvelope, symbols []doccorpus.SymbolAnchorCheck) []lineanchor.Anchor {
+	var out []lineanchor.Anchor
+	for _, rank := range ranks {
 		if rank.MatchAnchor != nil {
-			*out = append(*out, *rank.MatchAnchor)
+			out = append(out, *rank.MatchAnchor)
 		}
 	}
-	if receipt.Envelope != nil {
-		for _, citation := range receipt.Envelope.Citations {
-			*out = append(*out, citation.Anchor)
+	if envelope != nil {
+		for _, citation := range envelope.Citations {
+			out = append(out, citation.Anchor)
 		}
 	}
-	for _, symbol := range receipt.SymbolAnchors {
+	for _, symbol := range symbols {
 		if live := symbol.Live; live != nil {
-			*out = append(*out, lineanchor.Anchor{
+			out = append(out, lineanchor.Anchor{
 				Revision: live.Revision, Path: live.Path, Blob: live.Blob,
 				SHA256: live.SHA256, Start: live.Start, End: live.End,
 				SpanSHA256: live.SpanSHA256,
 			})
 		}
 	}
-	return nil
+	return out
 }
 
 func rcfDigest(data []byte) string {
@@ -406,6 +443,119 @@ func rcfPassageName(a lineanchor.Anchor, digestOnly bool) string {
 	return name
 }
 
+// dtpReceipt is the closed allowlist for the DTP-V1-003 questions: the members
+// a receipt of locate, claims or related holds for them. Any other member, such
+// as one only a preview input or a supplied record brings, fails qualification
+// until its passages are verified here too.
+type dtpReceipt struct {
+	Envelope       *doccorpus.TrustEnvelope        `json:"trust_envelope,omitempty"`
+	Meaning        string                          `json:"meaning,omitempty"`
+	Offset         int                             `json:"offset,omitempty"`
+	NextOffset     *int                            `json:"next_offset,omitempty"`
+	Schema         string                          `json:"schema"`
+	Operation      string                          `json:"operation"`
+	ArtifactSHA256 string                          `json:"artifact_sha256"`
+	Repository     doccorpus.Repository            `json:"repository"`
+	Tree           string                          `json:"tree"`
+	Trust          string                          `json:"trust"`
+	Freshness      string                          `json:"freshness"`
+	State          string                          `json:"state"`
+	Miss           string                          `json:"miss"`
+	Results        []jsontext.Value                `json:"results"`
+	Citations      []lineanchor.Anchor             `json:"citations"`
+	Capabilities   []doccorpus.Capability          `json:"capabilities"`
+	Limitations    []string                        `json:"limitations"`
+	Omitted        int                             `json:"omitted"`
+	SymbolAnchors  []doccorpus.SymbolAnchorCheck   `json:"symbol_anchors,omitempty"`
+	ResultRanks    map[string]doccorpus.ResultRank `json:"result_ranks,omitempty"`
+	ClaimKinds     map[string]string               `json:"claim_kinds,omitempty"`
+}
+
+// dtpRecord is what the qualification checks of one returned record. claim says
+// whether it is a claim, whose text must be its source lines.
+type dtpRecord struct {
+	id      string
+	claim   bool
+	text    string
+	anchors []lineanchor.Anchor
+}
+
+// dtpAnchors decodes the closed receipt and each record in the shape its
+// operation returns, and collects every passage of both.
+func dtpAnchors(raw []byte, operation string) ([]dtpRecord, []lineanchor.Anchor, error) {
+	var receipt dtpReceipt
+	if err := jsonv2.Unmarshal(raw, &receipt, jsonv2.RejectUnknownMembers(true)); err != nil {
+		return nil, nil, err
+	}
+	if receipt.Schema != doccorpus.ReceiptSchema {
+		return nil, nil, fmt.Errorf("unsupported receipt schema")
+	}
+	var records []dtpRecord
+	anchors := receipt.Citations
+	for _, value := range receipt.Results {
+		record, err := dtpDecodeRecord(value, operation)
+		if err != nil {
+			return nil, nil, err
+		}
+		records = append(records, record)
+		anchors = append(anchors, record.anchors...)
+	}
+	return records, append(anchors, rcfSharedAnchors(receipt.ResultRanks, receipt.Envelope, receipt.SymbolAnchors)...), nil
+}
+
+// dtpDecodeRecord reads one record: locate returns subjects and the relations of
+// the documents about them, claims returns claims and related returns relations.
+func dtpDecodeRecord(value jsontext.Value, operation string) (dtpRecord, error) {
+	closed := jsonv2.RejectUnknownMembers(true)
+	if operation == "locate" {
+		var subject doccorpus.Subject
+		if err := jsonv2.Unmarshal(value, &subject, closed); err == nil && subject.ID != "" && subject.Kind != "" {
+			return dtpRecord{id: subject.ID, anchors: subject.Evidence.Anchors}, nil
+		}
+	}
+	if operation == "locate" || operation == "related" {
+		var relation doccorpus.Relation
+		if err := jsonv2.Unmarshal(value, &relation, closed); err == nil && relation.ID != "" && relation.From != "" && relation.To != "" && relation.Type != "" {
+			return dtpRecord{id: relation.ID, anchors: relation.Evidence.Anchors}, nil
+		}
+	}
+	if operation == "claims" {
+		var claim doccorpus.Claim
+		if err := jsonv2.Unmarshal(value, &claim, closed); err == nil && claim.ID != "" && claim.Subject != "" {
+			return dtpRecord{id: claim.ID, claim: true, text: claim.Text, anchors: claim.Evidence.Anchors}, nil
+		}
+	}
+	return dtpRecord{}, fmt.Errorf("unsupported %s record", operation)
+}
+
+// dtpRecordFailures applies the DTP-V1-004 rules rc.4 does not have: the answer
+// matches its stated expectation, every record has an anchor, and a claim's text
+// is the lines each of its verified anchors names, less one trailing newline.
+func dtpRecordFailures(verifier *rcfVerifier, q dtpQuery, records []dtpRecord, verified map[lineanchor.Anchor]bool, digestOnly bool) []rcfFailure {
+	var failures []rcfFailure
+	if (len(records) > 0) != (q.Expect == dtpExpectRecords) {
+		failures = append(failures, rcfFailure{Reason: fmt.Sprintf("the answer holds %d records, want %s", len(records), q.Expect)})
+	}
+	for _, record := range records {
+		name := record.id
+		if digestOnly {
+			name = "sha256:" + rcfDigest([]byte(name))
+		}
+		if len(record.anchors) == 0 {
+			failures = append(failures, rcfFailure{Passage: name, Reason: "record has no anchor"})
+		}
+		for _, anchor := range record.anchors {
+			if !record.claim || !verified[anchor] {
+				continue // a passage that did not verify already failed
+			}
+			if span, _ := verifier.span(anchor); strings.TrimSuffix(record.text, "\n") != strings.TrimSuffix(string(span), "\n") {
+				failures = append(failures, rcfFailure{Passage: name, Reason: "claim text is not the source lines its anchor names"})
+			}
+		}
+	}
+	return failures
+}
+
 // rcfCheck applies RCF-V1-008 to every query's answers: CLI success, a full
 // MCP result, byte-equal canonical records, the result and frame bounds, the
 // pinned source revision, and every returned passage verified. It returns the
@@ -417,21 +567,26 @@ func rcfCheck(root, commit, artifactDigest string, limit int, digestOnly bool, q
 	}
 	for _, q := range queries {
 		report.Queries++
+		verb, _, tool, _, err := q.surfaces(limit)
+		if err != nil {
+			fail(q.ID, "", err.Error())
+			continue
+		}
 		a, ok := answers[q.ID]
 		if !ok {
 			fail(q.ID, "", "query was not asked")
 			continue
 		}
 		if a.CLICode != 0 {
-			fail(q.ID, "", "docs corpus search exited "+strconv.Itoa(a.CLICode))
+			fail(q.ID, "", "docs corpus "+verb+" exited "+strconv.Itoa(a.CLICode))
 			continue
 		}
 		if len(a.MCPFrame) == 0 {
-			fail(q.ID, "", "corvint.docs_search gave no response")
+			fail(q.ID, "", tool+" gave no response")
 			continue
 		}
 		if len(a.MCPFrame) > protocol.MaxMessageBytes {
-			fail(q.ID, "", "corvint.docs_search response exceeds the MCP message bound")
+			fail(q.ID, "", tool+" response exceeds the MCP message bound")
 		}
 		var frame struct {
 			Result *struct {
@@ -444,7 +599,7 @@ func rcfCheck(root, commit, artifactDigest string, limit int, digestOnly bool, q
 			} `json:"result"`
 		}
 		if err := json.Unmarshal(a.MCPFrame, &frame); err != nil || frame.Result == nil || frame.Result.IsError || len(frame.Result.StructuredContent) == 0 {
-			fail(q.ID, "", "corvint.docs_search did not answer with a receipt")
+			fail(q.ID, "", tool+" did not answer with a receipt")
 			continue
 		}
 		cli, cliErr := rcfCanonical(a.CLI)
@@ -477,18 +632,25 @@ func rcfCheck(root, commit, artifactDigest string, limit int, digestOnly bool, q
 		if artifactDigest == "" || receipt.ArtifactSHA256 != artifactDigest {
 			fail(q.ID, "", "receipt artifact digest differs from the admitted artifact")
 		}
-		if receipt.Operation != "search" || receipt.Repository.Revision != commit {
-			fail(q.ID, "", "receipt is not a search of the pinned commit")
+		if receipt.Operation != verb || receipt.Repository.Revision != commit {
+			fail(q.ID, "", "receipt is not a "+verb+" of the pinned commit")
 		}
 		if len(receipt.Results) > limit {
 			fail(q.ID, "", fmt.Sprintf("%d results exceed the limit %d", len(receipt.Results), limit))
 		}
 		var anchors []lineanchor.Anchor
-		if err := rcfAnchors(a.CLI, &anchors); err != nil {
+		var records []dtpRecord
+		if q.docs == nil {
+			err = rcfAnchors(a.CLI, &anchors)
+		} else {
+			records, anchors, err = dtpAnchors(a.CLI, verb)
+		}
+		if err != nil {
 			fail(q.ID, "", "receipt anchors cannot be read")
 			continue
 		}
 		seen := map[lineanchor.Anchor]bool{}
+		verified := map[lineanchor.Anchor]bool{}
 		passages := 0
 		for _, anchor := range anchors {
 			if seen[anchor] {
@@ -501,7 +663,13 @@ func rcfCheck(root, commit, artifactDigest string, limit int, digestOnly bool, q
 				fail(q.ID, rcfPassageName(anchor, digestOnly), reason)
 				continue
 			}
+			verified[anchor] = true
 			report.PassagesVerified++
+		}
+		if q.docs != nil {
+			for _, failure := range dtpRecordFailures(verifier, *q.docs, records, verified, digestOnly) {
+				fail(q.ID, failure.Passage, failure.Reason)
+			}
 		}
 		report.Records = append(report.Records, rcfRecord{Query: q.ID, RecordSHA256: rcfDigest(cli), Results: len(receipt.Results), Passages: passages})
 	}
@@ -1448,4 +1616,428 @@ func dtpWithInput(set dtpQuerySet, entry, input string) dtpQuerySet {
 		}
 	}
 	return set
+}
+
+// rcf is the repository as the shared runner takes it.
+func (r dtpRepository) rcf() rcfRepository {
+	repo := rcfRepository{Name: r.Name, URL: r.URL, Commit: r.Commit, Evidence: r.Evidence, Scopes: r.Scopes}
+	for _, q := range r.Queries {
+		repo.Queries = append(repo.Queries, rcfQuery{ID: q.ID, docs: &q})
+	}
+	return repo
+}
+
+// dtpFixtureRepository is a committed Go and Markdown source whose native corpus
+// answers five questions of each tool, the last one of each with no record.
+func dtpFixtureRepository(t *testing.T, name, evidence string) (string, dtpRepository) {
+	t.Helper()
+	root := taskContextRepository(t)
+	for _, file := range []string{"cart", "order", "price", "ship"} {
+		cemWrite(t, root, "cache/"+file+".go", "package cache\n\nimport \"fmt\"\n\nfunc "+strings.ToUpper(file)+"() { fmt.Println(1) }\n")
+	}
+	cemWrite(t, root, "cache/cart.md", "# Cart\n\nThe cart totals the order,\nthen prints the price.\n")
+	cemGit(t, root, "add", "cache")
+	cemGit(t, root, "commit", "-qm", "docs tools fixture")
+	repo := dtpRepository{Name: name, Commit: cemGit(t, root, "rev-parse", "HEAD"), Evidence: evidence}
+	writeCorpusFixture(t, root, repo.Commit, "cache")
+	for _, group := range []struct{ tool, input, values string }{
+		{"corvint.docs_locate", "path", "cache/cart.go cache/cart.md cache/demux.go cache/order.go cache/none.go"},
+		{"corvint.docs_claims", "path", "cache/cart.md cache/cart.go"},
+		{"corvint.docs_claims", "query", "cart Split zebra"},
+		{"corvint.docs_find_related", "id", "native:file:cache/cart.go native:file:cache/order.go native:file:cache/price.go native:file:cache/ship.go native:file:cache/cart.md"},
+	} {
+		for _, value := range strings.Fields(group.values) {
+			q := dtpQuery{ID: fmt.Sprintf("%s-%02d", name, len(repo.Queries)+1), Tool: group.tool, Arguments: map[string]string{group.input: value}, Expect: dtpExpectRecords, Question: "fixture"}
+			if len(repo.Queries)%dtpQueriesPerTool == dtpQueriesPerTool-1 {
+				q.Expect = dtpExpectEmpty
+			}
+			repo.Queries = append(repo.Queries, q)
+		}
+	}
+	return root, repo
+}
+
+// dtpFixtureRun writes a configuration that names every repository of the set at
+// root, except the unconfigured ones, and runs it.
+func dtpFixtureRun(t *testing.T, root string, set dtpQuerySet, reportPath string, unconfigured ...string) (rcfReport, error) {
+	t.Helper()
+	targets := map[string]any{}
+	for _, repo := range set.Repositories {
+		if !slices.Contains(unconfigured, repo.Name) {
+			targets[repo.Name] = map[string]string{"root": root, "artifact": "corpus.json"}
+		}
+	}
+	raw, err := json.Marshal(map[string]any{"report": reportPath, "repositories": targets})
+	if err != nil {
+		t.Fatal(err)
+	}
+	config := filepath.Join(t.TempDir(), "config.json")
+	if err := os.WriteFile(config, raw, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return dtpQualify(t, config, set, "digest")
+}
+
+// dtpFixtureSet asks the fixture's questions as three repositories, the second
+// of them digest-only.
+func dtpFixtureSet(t *testing.T) (string, dtpQuerySet) {
+	t.Helper()
+	root, repo := dtpFixtureRepository(t, "fixture", "full")
+	second, third := repo, repo
+	second.Name, second.Evidence, third.Name = "second", rcfDigestOnly, "third"
+	return root, dtpQuerySet{Limit: 20, Repositories: []dtpRepository{repo, second, third}}
+}
+
+// DTP-V1-004 scenario "Clean run": 45 answered questions pass, and the report
+// holds only digests and counts for the digest-only repository.
+func TestDTPV1004QualificationPassesOnAFixture(t *testing.T) {
+	root, set := dtpFixtureSet(t)
+	path := filepath.Join(t.TempDir(), "report.json")
+	report, err := dtpFixtureRun(t, root, set, path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if report.Schema != "corvint-dtp-qualification-report/1" || report.QuerySetSHA256 != "digest" || report.Verdict != "PASS" || len(report.Repositories) != 3 {
+		t.Fatalf("DTP-V1-004: %+v", report)
+	}
+	for _, repo := range report.Repositories {
+		if repo.Verdict != "PASS" || repo.Queries != 15 || len(repo.Records) != 15 || repo.PassagesVerified == 0 || repo.Unverified != 0 || repo.StatusBefore != repo.StatusAfter {
+			t.Errorf("DTP-V1-004: %+v", repo)
+		}
+	}
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var written rcfReport
+	if err := json.Unmarshal(raw, &written); err != nil || written.Verdict != "PASS" || len(written.Repositories) != 3 {
+		t.Fatalf("DTP-V1-004: written report %s: %v", raw, err)
+	}
+	digests, err := json.Marshal(report.Repositories[1])
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, leak := range []string{"cart", "native:", "Println"} {
+		if bytes.Contains(digests, []byte(leak)) {
+			t.Errorf("DTP-V1-004: digest-only report leaks %q: %s", leak, digests)
+		}
+	}
+}
+
+// DTP-V1-004: a run that leaves out a repository or a question is NOT_RUN, not a
+// pass, and a failure outranks it.
+func TestDTPV1004PartialRunIsNotRun(t *testing.T) {
+	root, set := dtpFixtureSet(t)
+	report, err := dtpFixtureRun(t, root, set, filepath.Join(t.TempDir(), "report.json"), "third")
+	if err != nil || report.Verdict != "NOT_RUN" || report.Repositories[2].Verdict != "NOT_RUN" {
+		t.Fatalf("DTP-V1-004: an unconfigured repository: %+v %v", report, err)
+	}
+	set.Repositories[0].Queries = set.Repositories[0].Queries[1:]
+	report, err = dtpFixtureRun(t, root, set, filepath.Join(t.TempDir(), "report.json"))
+	if err != nil || report.Verdict != "NOT_RUN" || report.Repositories[0].Verdict != "NOT_RUN" || report.Repositories[0].Reason == "" {
+		t.Fatalf("DTP-V1-004: 44 questions: %+v %v", report, err)
+	}
+	set.Repositories[1].Queries = slices.Clone(set.Repositories[1].Queries)
+	set.Repositories[1].Queries[0].Expect = dtpExpectEmpty
+	report, err = dtpFixtureRun(t, root, set, filepath.Join(t.TempDir(), "report.json"))
+	if err != nil || report.Verdict != "FAIL" {
+		t.Fatalf("DTP-V1-004: a failure in a partial run: %+v %v", report, err)
+	}
+}
+
+// DTP-V1-004: the run refuses, before it asks anything, a report path that is not
+// absolute, lies in this checkout or a repository under test, or exists.
+func TestDTPV1004ReportPathIsRefused(t *testing.T) {
+	root, set := dtpFixtureSet(t)
+	checkout, err := filepath.Abs(filepath.Join("..", ".."))
+	if err != nil {
+		t.Fatal(err)
+	}
+	outside := t.TempDir()
+	if err := os.WriteFile(filepath.Join(outside, "old.json"), []byte("old"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(checkout, filepath.Join(outside, "link")); err != nil {
+		t.Skipf("symlinks are not available: %v", err)
+	}
+	for _, tc := range []struct{ name, path, want string }{
+		{"missing", "", "absolute"},
+		{"relative", "report.json", "absolute"},
+		{"in the checkout", filepath.Join(checkout, "dtp-report.json"), "outside"},
+		{"in the checkout by a link", filepath.Join(outside, "link", "dtp-report.json"), "outside"},
+		{"in a repository under test", filepath.Join(root, "dtp-report.json"), "outside"},
+		{"existing", filepath.Join(outside, "old.json"), "exists"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			report, err := dtpFixtureRun(t, root, set, tc.path)
+			if err == nil || !strings.Contains(err.Error(), tc.want) || len(report.Repositories) != 0 {
+				t.Fatalf("DTP-V1-004: report path %q: %v %+v", tc.path, err, report)
+			}
+		})
+	}
+	if raw, err := os.ReadFile(filepath.Join(outside, "old.json")); err != nil || string(raw) != "old" {
+		t.Fatalf("DTP-V1-004: the existing report changed: %q %v", raw, err)
+	}
+	for _, path := range []string{filepath.Join(checkout, "dtp-report.json"), filepath.Join(root, "dtp-report.json")} {
+		if _, err := os.Lstat(path); !os.IsNotExist(err) {
+			t.Errorf("DTP-V1-004: %s: %v", path, err)
+		}
+	}
+}
+
+// DTP-V1-005: each injected defect, on both surfaces alike unless it is about
+// their difference, fails the run and names its query and passage. Questions 01,
+// 06 and 11 are the first of each tool; 05 expects no record.
+func TestDTPV1005InjectedFailures(t *testing.T) {
+	root, repo := dtpFixtureRepository(t, "fixture", "full")
+	first := func(doc map[string]any) map[string]any { return doc["results"].([]any)[0].(map[string]any) }
+	empty := func(doc map[string]any) { doc["results"], doc["citations"] = []any{}, []any{} }
+	both := func(query string, edit func(map[string]any)) func(*testing.T, map[string]rcfAnswer) {
+		return func(t *testing.T, answers map[string]rcfAnswer) {
+			answers[query] = rcfRewriteAnswer(t, answers[query], edit)
+		}
+	}
+	type injection struct {
+		name, query, reason string
+		passage             bool
+		tamper              func(*testing.T, map[string]rcfAnswer)
+	}
+	cases := []injection{
+		{"altered claim text", "fixture-06", "claim text is not the source lines", true, both("fixture-06", func(doc map[string]any) {
+			first(doc)["text"] = first(doc)["text"].(string) + "!"
+		})},
+		{"claim text with a second trailing newline", "fixture-06", "claim text is not the source lines", true, both("fixture-06", func(doc map[string]any) {
+			first(doc)["text"] = strings.TrimSuffix(first(doc)["text"].(string), "\n") + "\n\n"
+		})},
+		{"records where none are expected", "fixture-05", "want empty", false, func(t *testing.T, answers map[string]rcfAnswer) {
+			answers["fixture-05"] = answers["fixture-01"]
+		}},
+		{"claim in a locate answer", "fixture-01", "receipt anchors cannot be read", false, both("fixture-01", func(doc map[string]any) {
+			record := first(doc)
+			delete(record, "kind")
+			delete(record, "name")
+			record["subject"], record["text"] = "native:file:cache/cart.go", "package cache"
+		})},
+	}
+	for _, q := range []string{"fixture-01", "fixture-06", "fixture-11"} {
+		cases = append(cases,
+			injection{"altered passage digest", q, "line span digest does not match", true, both(q, func(doc map[string]any) {
+				doc["citations"].([]any)[0].(map[string]any)["span_sha256"] = doccorpus.Digest([]byte("tampered"))
+			})},
+			injection{"record with no anchor", q, "record has no anchor", true, both(q, func(doc map[string]any) {
+				first(doc)["evidence"].(map[string]any)["anchors"] = []any{}
+			})},
+			injection{"empty answer", q, "want records", false, both(q, empty)},
+			injection{"unknown operation", q, "receipt is not a", false, both(q, func(doc map[string]any) { doc["operation"] = "search" })},
+			injection{"unknown record member", q, "receipt anchors cannot be read", false, both(q, func(doc map[string]any) { first(doc)["future"] = "passage" })},
+			injection{"unknown receipt member", q, "receipt anchors cannot be read", false, both(q, func(doc map[string]any) { doc["future"] = "passage" })},
+			injection{"null record", q, "receipt anchors cannot be read", false, both(q, func(doc map[string]any) { doc["results"].([]any)[0] = nil })},
+			injection{"too many records", q, "exceed the limit 20", false, both(q, func(doc map[string]any) {
+				for len(doc["results"].([]any)) <= 20 {
+					doc["results"] = append(doc["results"].([]any), first(doc))
+				}
+			})},
+		)
+	}
+	for _, tc := range cases {
+		t.Run(tc.name+"/"+tc.query, func(t *testing.T) {
+			report := rcfQualify(t, repo.rcf(), 20, root, "corpus.json", func(answers map[string]rcfAnswer) { tc.tamper(t, answers) })
+			if report.Verdict != "FAIL" || len(report.Failures) != 1 {
+				t.Fatalf("DTP-V1-005: %+v", report.Failures)
+			}
+			if f := report.Failures[0]; f.Query != tc.query || !strings.Contains(f.Reason, tc.reason) || (f.Passage != "") != tc.passage {
+				t.Fatalf("DTP-V1-005: failure does not name the query, passage and cause: %+v", f)
+			}
+		})
+	}
+}
+
+// DTP-V1-004: one trailing newline is no difference between a claim and its lines.
+func TestDTPV1004ClaimTextIgnoresOneTrailingNewline(t *testing.T) {
+	root, repo := dtpFixtureRepository(t, "fixture", "full")
+	for _, end := range []string{"", "\n"} {
+		report := rcfQualify(t, repo.rcf(), 20, root, "corpus.json", func(answers map[string]rcfAnswer) {
+			answers["fixture-06"] = rcfRewriteAnswer(t, answers["fixture-06"], func(doc map[string]any) {
+				for _, record := range doc["results"].([]any) {
+					claim := record.(map[string]any)
+					claim["text"] = strings.TrimSuffix(claim["text"].(string), "\n") + end
+				}
+			})
+		})
+		if report.Verdict != "PASS" {
+			t.Errorf("DTP-V1-004: claim text ending in %q: %+v", end, report.Failures)
+		}
+	}
+}
+
+// DTP-V1-005: an MCP answer that differs from the CLI answer fails the run.
+func TestDTPV1005SurfaceMismatchFailsTheRun(t *testing.T) {
+	root, repo := dtpFixtureRepository(t, "fixture", "full")
+	for _, query := range []string{"fixture-01", "fixture-06", "fixture-11"} {
+		report := rcfQualify(t, repo.rcf(), 20, root, "corpus.json", func(answers map[string]rcfAnswer) {
+			a := answers[query]
+			a.MCPFrame = rcfRewrite(t, a.MCPFrame, func(frame map[string]any) {
+				frame["result"].(map[string]any)["structuredContent"].(map[string]any)["freshness"] = "stale"
+			})
+			answers[query] = a
+		})
+		if report.Verdict != "FAIL" || len(report.Failures) == 0 {
+			t.Fatalf("DTP-V1-005: a surface mismatch passed: %+v", report)
+		}
+		for _, f := range report.Failures {
+			if f.Query != query || !strings.Contains(f.Reason, "records differ") {
+				t.Errorf("DTP-V1-005: %+v", f)
+			}
+		}
+	}
+}
+
+// DTP-V1-005: a checkout that changes during the run fails it.
+func TestDTPV1005ChangedCheckoutFailsTheRun(t *testing.T) {
+	root, repo := dtpFixtureRepository(t, "fixture", "full")
+	report := rcfQualify(t, repo.rcf(), 20, root, "corpus.json", func(map[string]rcfAnswer) { cemWrite(t, root, "left-behind.txt", "x") })
+	if report.Verdict != "FAIL" || report.StatusBefore == report.StatusAfter || !slices.ContainsFunc(report.Failures, func(f rcfFailure) bool { return f.Reason == "git status --porcelain changed" }) {
+		t.Fatalf("DTP-V1-005: %+v", report)
+	}
+}
+
+// DTP-V1-005: a question for a tool the runner does not cover fails, not skips.
+func TestDTPV1005UnknownToolFailsTheRun(t *testing.T) {
+	root, repo := dtpFixtureRepository(t, "fixture", "full")
+	repo.Queries[2].Tool = "corvint.docs_get"
+	report := rcfQualify(t, repo.rcf(), 20, root, "corpus.json", nil)
+	if report.Verdict != "FAIL" || report.Queries != 15 || len(report.Failures) != 1 || report.Failures[0].Query != "fixture-03" || !strings.Contains(report.Failures[0].Reason, "does not cover the tool") {
+		t.Fatalf("DTP-V1-005: %+v", report)
+	}
+}
+
+// DTP-V1-004: a digest-only repository names a failed record by digest.
+func TestDTPV1004DigestOnlyFailure(t *testing.T) {
+	root, repo := dtpFixtureRepository(t, "fixture", rcfDigestOnly)
+	report := rcfQualify(t, repo.rcf(), 20, root, "corpus.json", func(answers map[string]rcfAnswer) {
+		answers["fixture-06"] = rcfRewriteAnswer(t, answers["fixture-06"], func(doc map[string]any) {
+			doc["results"].([]any)[0].(map[string]any)["text"] = "altered"
+		})
+	})
+	raw, err := json.Marshal(report)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if report.Verdict != "FAIL" || len(report.Failures) != 1 || !strings.HasPrefix(report.Failures[0].Passage, "sha256:") || bytes.Contains(raw, []byte("cart")) || bytes.Contains(raw, []byte("altered")) {
+		t.Fatalf("DTP-V1-004: %s", raw)
+	}
+}
+
+// The DTP-V1-004 run: its opt-in variable and its report schema.
+const (
+	dtpQualifyEnv   = "CORVINT_DTP_QUALIFY"
+	dtpReportSchema = "corvint-dtp-qualification-report/1"
+)
+
+// dtpQualify runs the set on the repositories the configuration at path names
+// and writes the report there. It returns an error, having asked nothing, when
+// the configuration cannot give a run that leaves every checkout alone. A
+// repository that is not configured or has a question missing is NOT_RUN.
+func dtpQualify(t *testing.T, path string, set dtpQuerySet, digest string) (rcfReport, error) {
+	t.Helper()
+	report := rcfReport{Schema: dtpReportSchema, QuerySetSHA256: digest}
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		return report, err
+	}
+	var config rcfRunConfig
+	if err := json.Unmarshal(raw, &config); err != nil {
+		return report, err
+	}
+	if len(set.Repositories) != rcfRepositoryCount {
+		return report, fmt.Errorf("the query set has %d repositories, want %d", len(set.Repositories), rcfRepositoryCount)
+	}
+	checkouts := []string{filepath.Join("..", "..")}
+	for _, target := range config.Repositories {
+		if target.Root != "" {
+			checkouts = append(checkouts, target.Root)
+		}
+	}
+	if err := dtpReportPath(config.Report, checkouts); err != nil {
+		return report, err
+	}
+	for _, repo := range set.Repositories {
+		target, ok := config.Repositories[repo.Name]
+		if !ok || target.Root == "" || target.Artifact == "" {
+			report.Repositories = append(report.Repositories, rcfRepositoryReport{Name: repo.Name, Commit: repo.Commit, Evidence: repo.Evidence, Verdict: "NOT_RUN", Reason: "repository not configured", Failures: []rcfFailure{}, Records: []rcfRecord{}})
+			continue
+		}
+		result := rcfQualify(t, repo.rcf(), set.Limit, target.Root, target.Artifact, nil)
+		if want := len(dtpOperations) * dtpQueriesPerTool; result.Verdict == "PASS" && result.Queries != want {
+			result.Verdict, result.Reason = "NOT_RUN", fmt.Sprintf("%d of %d queries asked", result.Queries, want)
+		}
+		report.Repositories = append(report.Repositories, result)
+	}
+	report.Verdict = rcfVerdict(report.Repositories)
+	encoded, err := json.MarshalIndent(report, "", "  ")
+	if err != nil {
+		return report, err
+	}
+	file, err := os.OpenFile(config.Report, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+	if err != nil {
+		return report, err
+	}
+	_, err = file.Write(append(encoded, '\n'))
+	return report, errors.Join(err, file.Close())
+}
+
+// dtpReportPath refuses a report path that is not absolute, already exists or,
+// links resolved, lies in one of the checkouts.
+func dtpReportPath(path string, checkouts []string) error {
+	if !filepath.IsAbs(path) {
+		return fmt.Errorf("the run configuration needs an absolute report path: %q", path)
+	}
+	if _, err := os.Lstat(path); err == nil {
+		return fmt.Errorf("the report exists: %s", path)
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	dir, err := filepath.EvalSymlinks(filepath.Dir(path))
+	if err != nil {
+		return err
+	}
+	for _, checkout := range checkouts {
+		root, err := filepath.Abs(checkout)
+		if err != nil {
+			return err
+		}
+		if root, err = filepath.EvalSymlinks(root); err != nil {
+			return err
+		}
+		if rel, err := filepath.Rel(root, dir); err == nil && filepath.IsLocal(rel) {
+			return fmt.Errorf("the report must be outside the checkout %s: %s", root, path)
+		}
+	}
+	return nil
+}
+
+// TestDTPV1004Qualification is the owner-run qualification of the three docs
+// tools (task 4.4). CORVINT_DTP_QUALIFY names its run configuration, which has the
+// form of the RCF-V1-008 one; without it the test skips. It asks the frozen
+// DTP-V1-003 set on both surfaces and writes a digest-and-count report. The
+// checkouts and corpora that TestRCFV1008Prepare makes serve this run too.
+func TestDTPV1004Qualification(t *testing.T) {
+	path := os.Getenv(dtpQualifyEnv)
+	if path == "" {
+		t.Skip(dtpQualifyEnv + " is not set; the DTP-V1-004 qualification is owner-run")
+	}
+	set, digest := dtpLoadQuerySet(t)
+	report, err := dtpQualify(t, path, set, digest)
+	if err != nil {
+		t.Fatalf("DTP-V1-004: %v", err)
+	}
+	for _, repo := range report.Repositories {
+		t.Logf("%s %s %s: %d queries, %d passages verified, %d unverified", repo.Name, repo.Verdict, repo.Reason, repo.Queries, repo.PassagesVerified, repo.Unverified)
+		for _, f := range repo.Failures {
+			t.Logf("  %s %s: %s", f.Query, f.Passage, f.Reason)
+		}
+	}
+	if report.Verdict != "PASS" {
+		t.Fatalf("DTP-V1-004: qualification %s", report.Verdict)
+	}
 }

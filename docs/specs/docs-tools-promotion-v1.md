@@ -15,8 +15,8 @@ Authoritative inputs: change folder `docs/specs/openspec/changes/docs-tools-prom
 ## Agent digest
 - Claim: Every docs MCP tool has one outcome; three more turn stable only after a frozen run.
 - Status: accepted by the owner on 2026-12-22 / partial
-- Exists: the outcome table below. The three tools of this change are still experimental.
-- Blocked on: the qualification run (task 4.4), then the promotion commit (task 5.1).
+- Exists: the outcome table, query set and runner. The three tools are still experimental.
+- Blocked on: an owner choice for `docs_find_related`, then tasks 4.4 (run) and 5.1 (promotion).
 - Read next: Outcome of every docs tool; Requirements; Delivery and traceability; Rollback.
 
 ## User and boundary
@@ -295,6 +295,11 @@ Each entry names the task in `tasks.md`, then the requirements, implementation a
   `3c2044eb9559e7f30d2f0b2a1580f33db9ab8f9d1eefad2443ef8d29d0dcac64`, under
   `cmd/corvint-docs/testdata/dtp-v1-qualification/`. Evidence: `TestDTPV1003FrozenQuerySet`, which
   also refuses an edited query, an edited expectation and each preview input by entry name.
+- Task 4.2 (DTP-V1-004, DTP-V1-005): `cmd/corvint-docs/rcf_qualification_test.go` asks the three
+  tools and their CLI verbs on the rc.4 runner. Evidence: the focused `TestDTPV1004` tests, one
+  injected failure for each case of DTP-V1-005 in the `TestDTPV1005` tests, and the unchanged
+  `TestRCFV1008` tests. A trial run failed on `vue-11` to `vue-14`: the vue corpus has no relation
+  (`docs/build-log/2026-12-22-docs-tools-qualification-runner.md`).
 - Tasks 4.4 and 5.1 to 6.1 (DTP-V1-002, DTP-V1-009 and the binding run of DTP-V1-004): `NOT_RUN`.
   The three tools stay `experimental`, and no qualification pin exists.
 

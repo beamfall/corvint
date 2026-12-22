@@ -39,7 +39,7 @@ only in task 5.1, after the qualification of task 4.4 passes.
   Fifteen queries for each repository, 45 in all: five path queries for `locate`, five for `claims`
   with at least two path and two text queries, and five IDs for `related`.
   Requirements: DTP-V1-003. Proof: the test fails on an edited query and on a preview input.
-- [ ] 4.2 Extend `cmd/corvint-docs/rcf_qualification_test.go` to `locate`, `claims` and `related`,
+- [x] 4.2 Extend `cmd/corvint-docs/rcf_qualification_test.go` to `locate`, `claims` and `related`,
   with one injected-failure test for each case DTP-V1-005 names. `TestDTPV1004Qualification` takes
   its run configuration from the file `CORVINT_DTP_QUALIFY` names, and is skipped when the variable
   is unset. It writes a report with schema `corvint-dtp-qualification-report/1` to the absolute
