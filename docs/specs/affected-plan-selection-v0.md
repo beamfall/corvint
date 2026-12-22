@@ -320,9 +320,12 @@ measure. None of them drops a unit the change can reach.
   gives; AFP-V0-9993 reads its walk directories instead.
 - **AFP-V0-9992:** (proposed 2026-11-11; delivery experimental; V1-5191)
   A dirty path MUST be an admitted deletion, raising no `UNINDEXED_SOURCE_PATH`, when the
-  change status proves deletion, the shell plugin is its only claimant, it has a file suffix,
+  shell plugin is its only claimant, it has a file suffix,
   no unit owns it, it is absent from the observed checkout, it lies outside every directory
-  the shell plugin does not observe, and the checkout is not sparse. A path present on disk,
+  the shell plugin does not observe, the checkout is not sparse, and its change status is
+  deleted or unknown. An unknown status (a plan with no base) proves nothing, so the observed
+  absence decides. A path the change added, modified or changed the type of, a path present on
+  disk,
   an extensionless path
   (the plugin claims extensionless files under script directories by location alone), a
   second claimant, an unobserved directory, a sparse checkout and a graph with no disk root
@@ -366,7 +369,10 @@ measure. None of them drops a unit the change can reach.
   links, lies below one, or equals or lies below the repository path a link resolves to. A
   relative target MUST also match under ASCII case folding. Components with non-ASCII bytes
   MAY match other spellings because filesystem normalization is unknown. Each comparison
-  respects directory boundaries. A target resolves lexically against the link's directory and
+  respects directory boundaries. A path component that names a link only under such another
+  spelling MUST resolve the target to the repository root, because the file system decides
+  whether the link is followed, and a dirty path MUST lie below a link under the same
+  comparison. A target resolves lexically against the link's directory and
   then through further links of the tree. A target outside the repository resolves to no path.
   A target that cannot be read, or
   whose resolution passes through more than 40 links, resolves to the repository root. When
@@ -3319,10 +3325,24 @@ in build-log entry `docs/build-log/2026-11-11-shellwalk.md`.
   data like any other body; its lines SHALL NOT be lexed as commands. Only a missing delimiter
   word opens none. An ANSI-C or locale quoted delimiter (`<<$'EOF'`, `<<$"EOF"`) SHALL end at its
   decoded spelling for a plain quoted string. Only an unquoted, unescaped dollar introduces
-  these forms. The plan MUST hold when dialect, locale or escape decoding is uncertain.
+  these forms. The plan MUST hold when dialect, locale or escape decoding is uncertain, and
+  when an unquoted delimiter holds a command, parameter or arithmetic expansion.
   A quote inside the other quote kind is literal. Only a syntactically active backslash
   escapes the next byte. A shift inside arithmetic commands, expansions or quoted operands
   of `let` MUST NOT open a here-document. An ambiguous shift or redirection MUST hold the file.
+  A plain arithmetic command that holds a shift (`((x<<2))`, or one in `if`, `while` or `for`)
+  also holds the file, because adjacent subshells start the same way, and so does a shift in an
+  array subscript or in the old `$[` form. An arithmetic expansion that closes with `))` does not hold for its shift,
+  unless the expression also holds a single quote or a newline.
+  A backslash-newline MUST be removed before operators, words and delimiters are recognised,
+  and in a here-document body whose delimiter is unquoted before its lines are compared, but
+  not where a quote keeps it. Quotes, comments and command substitutions inside an array value,
+  a subscript, an arithmetic expression or a `${` operand MUST be read as such, and one that
+  nothing closes MUST hold the file. An unquoted `${` operand that starts with a source command
+  MUST hold it too. A command string MUST be read after quote removal, `$'` escapes decoded;
+  one whose decoding is uncertain MUST hold the file. A variable that a command string expands
+  MUST also be read as written when its value holds a backquote, a `$` that starts no plain name
+  or a `${` operator.
   Inside a command substitution, a body line that starts with the
   delimiter and whose rest holds the unbalanced `)` SHALL end the body, its rest lexed as the
   shell text that closes the substitution (bash ends `$(cat <<''` at the `)` line and
@@ -4252,7 +4272,9 @@ nothing) and `TestAffectedChangeStatusCLI_AFPV09960`, which reads the record fro
 JSON and the text form. The entry is `docs/build-log/2026-11-15-sel1115.md`.
 AFP-V0-9990: `TestShellWalkFacts_AFPV09990` (one row per walker, opacity reason and control)
 and `TestShellWalkFactsTempRoot_AFPV09990`. AFP-V0-9991: `TestShellWalkOperandFragments_AFPV09991`
-and `TestBareOperandListerAcceptance_V15193`. AFP-V0-9992: `TestDeletedShellScriptAdmission_AFPV09992`
+and `TestBareOperandListerAcceptance_V15193`. AFP-V0-9992: `TestShellDeletionRequiresStatus`
+(added, modified and type-changed paths refused; deleted, unknown and no-base ones admitted),
+`TestDeletedShellScriptAdmission_AFPV09992`
 (the admitted deletion and the on-disk, extensionless, sparse, unobserved and second-claimant
 controls) and `TestSeamWidensRatherThanNarrowingOnUnknownInput`, whose shell case now writes the
 new file to disk. AFP-V0-9993: `TestDeletedScriptRelationHelpers_AFPV09993`. AFP-V0-9994:
@@ -4277,7 +4299,11 @@ each hold; closed bodies, including one with a `)` in a body line, do not),
 `<<\$'EOF'` end at the `$EOF` line and the source after it holds; each failed with the round-1
 decode) and `TestHereDocumentFixturesAgreeWithBash_AFPV09971` (bash runs the source after each
 fixture), and `TestShiftAndDelimiterCollision` (later delimiter lookalikes and arithmetic
-shifts preserve the source command). AFP-V0-9972 to
+shifts preserve the source command). `TestSourceBashRunsHolds_AFPV09971` holds one row per
+script found by a differential run against bash 5.3.9, `TestSourcedByBashAgreesWithBash_AFPV09971`
+runs each row under bash, `TestAnsiCommandStringLinks_AFPV09971` checks the scripts a decoded
+command string names, and `TestArithmeticShiftDoesNotHold_AFPV09971` keeps plain arithmetic
+expansions narrow. AFP-V0-9972 to
 AFP-V0-9974 (V1-5217): `TestWalkerOptionValues_AFPV09972`, `TestGitPathOutputWalks_AFPV09973`
 and `TestAwkProgramFiles_AFPV09974`. AFP-V0-9975 to AFP-V0-9977 (V1-5226):
 `TestWrappedCommands_AFPV09975`, `TestInterpreterStartupNames_AFPV09976`,
@@ -4312,7 +4338,8 @@ census of repository tests the git rule holds is
 `make unbounded-readers-check` against `.corvint/unbounded-readers.json`; the lane entry is
 `docs/build-log/2026-11-11-shellwalk.md`.
 AFP-V0-9965: `TestSymlinkOperand_V15368` (one row per V1-5368 case and neighbour; no row
-misses a test), `TestSymlinks_AFPV09965` (the list read from a Git repository: tracked,
+misses a test), `TestSymlinkAliasBeforeClimb_AFPV09965` (a chained link or a dirty path
+that spells a link in another case or Unicode form), `TestSymlinks_AFPV09965` (the list read from a Git repository: tracked,
 retargeted, deleted, dangling, chained, escaping, absolute and unreadable links, and an
 unlistable commit), `TestSymlinksReenter_AFPV09965` (targets that climb out and re-enter,
 absolute targets through an alias, a `..` after an outside or in-tree link, a dangling
