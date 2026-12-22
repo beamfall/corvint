@@ -203,7 +203,7 @@ func analyzerGoldenOutput(t *testing.T, mutate func(*Index)) (string, string) {
 	testGit(t, root, "add", "-A")
 	testGit(t, root, "commit", "-qm", "golden corpus")
 	ctx := context.Background()
-	index, err := Build(ctx, root)
+	index, err := buildFull(ctx, root)
 	if err != nil {
 		t.Fatal(err)
 	}

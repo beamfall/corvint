@@ -241,6 +241,9 @@ func yamlQuoteEnd(s string) int {
 
 // yamlScalar reads a plain, single-quoted or double-quoted one-line scalar as a string.
 func yamlScalar(s string, n int) (string, *yamlRefusal) {
+	if s == "" { // only a `: value` line has one
+		return "", &yamlRefusal{n, "empty key"}
+	}
 	switch s[0] {
 	case '\'':
 		if yamlQuoteEnd(s) != len(s)-1 {

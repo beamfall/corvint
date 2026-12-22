@@ -1,10 +1,69 @@
 package contextindex
 
 import (
+	"bytes"
 	"context"
+	"os"
 	"reflect"
 	"testing"
 )
+
+// buildFull is the cold writer build: every table a snapshot stores.
+func buildFull(ctx context.Context, root string) (*Index, error) {
+	return buildStable(ctx, root, (*Index).compile)
+}
+
+// TestReadBuildsSkipSnapshotOnlyTables pins that a build no snapshot will be
+// written from spends nothing on the vocabulary, that every other table equals
+// the writer build's, and that a snapshot written from either is the same bytes.
+func TestReadBuildsSkipSnapshotOnlyTables(t *testing.T) {
+	ctx, root := context.Background(), evalQueryRepository(t)
+	full, err := buildFull(ctx, root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if full.Vocabulary == nil || full.Vocabulary.IdentGraph == nil || full.Vocabulary.SymbolWindows.keyCount() == 0 {
+		t.Fatal("the writer build lacks a table the snapshot stores")
+	}
+	written := func(index *Index) []byte {
+		receipt, err := WriteSnapshot(index)
+		if err != nil {
+			t.Fatal(err)
+		}
+		data, err := os.ReadFile(receipt.Path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return data
+	}
+	want := written(full)
+	tables := *full
+	tables.Vocabulary = nil
+	for name, build := range map[string]func() (*Index, error){
+		"Build":                func() (*Index, error) { return Build(ctx, root) },
+		"BuildContext":         func() (*Index, error) { return BuildContext(ctx, root, "") },
+		"BuildContextObserved": func() (*Index, error) { return BuildContextObserved(ctx, root, "", nil) },
+		"BuildRevisionContext": func() (*Index, error) { return BuildRevisionContext(ctx, root, full.CommitRevision) },
+	} {
+		index, err := build()
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		if index.Vocabulary != nil {
+			t.Fatalf("%s built the snapshot-only vocabulary", name)
+		}
+		if name == "BuildRevisionContext" {
+			// It observes no worktree status.
+			index.StatusSHA256, index.DirtyPaths = tables.StatusSHA256, tables.DirtyPaths
+		}
+		if !reflect.DeepEqual(index, &tables) {
+			t.Fatalf("%s tables differ from the writer build's", name)
+		}
+		if !bytes.Equal(written(index), want) {
+			t.Fatalf("%s: snapshot bytes differ from the writer build's", name)
+		}
+	}
+}
 
 // indexWithSymbolWindows builds the index the way index does for a snapshot,
 // with the term table and its symbol windows attached.
