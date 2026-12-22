@@ -179,15 +179,15 @@ The run evidence reader and a flow link whose test key is `go:<import path>` MUS
 evaluated one for a link) shows that the root module holds the package. A missing or unreadable
 `go.mod`, a `go.mod` among the run's dirty paths, another module, a package at or below a nested
 `go.mod`, vendored code and a package the commit does not hold MUST NOT be joined. A run that is
-not joined, unless its unit belongs to another module, MUST NOT be hidden behind an older pass of a
-test it may name: the test then has no result, and another passing row of the same run gives it
-none. The run MUST NOT remove a failure, older or of the same run, which stays the result until a
-newer run names the test. A Go unit may name the test whose key is that unit, a test whose package
-directory is a suffix of the unit's import path in whole path elements, and always the root
-package, whose import path the unit cannot rule out. The flows checks MUST name each link that uses
-the legacy Go key. A test whose link key is not joined reads `NOT_OBSERVED`, a failing run stored
-under the same key included, and `legacy_test_keys` gives the reason. `corvint test-evidence` MUST
-join a queried test to stored runs by the same rule.
+not joined, unless its unit belongs to another module, MUST NOT be hidden behind an older result
+that is no failure (passed, flaky, skipped or not run) of a test it may name: the test then has no
+result, and another such row of the same run gives it none. The run MUST NOT remove a failure, older
+or of the same run, which stays the result until a newer run names the test. A Go unit may name the
+test whose key is that unit, a test whose package directory is a suffix of the unit's import path in
+whole path elements, and always the root package, whose import path the unit cannot rule out. The
+flows checks MUST name each link that uses the legacy Go key. A test whose link key is not joined
+reads `NOT_OBSERVED`, a failing run stored under the same key included, and `legacy_test_keys` gives
+the reason. `corvint test-evidence` MUST join a queried test to stored runs by the same rule.
 
 **Scenario: receipt written before this change**
 - GIVEN a receipt from integ 9ec3a29d0 with unit `typescript:vitest:src/a.test.ts`
