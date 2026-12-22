@@ -397,6 +397,10 @@ func (language Language) observePackage(root *affected.Source, manifest string, 
 	} else if !productsRead {
 		frontier[FrontierManifestUnresolved] = true
 	}
+	everyFile, err := root.Files(func(_, _ string) bool { return true })
+	if err != nil {
+		return nil, err
+	}
 	packageDirectory := path.Dir(manifest)
 	candidates := make([]candidate, 0, len(targets))
 	for _, target := range targets {
@@ -405,6 +409,12 @@ func (language Language) observePackage(root *affected.Source, manifest string, 
 			targetFiles = describedFiles[target.name]
 		}
 		if len(targetFiles) == 0 {
+			observed, ok := nonSwiftTarget(packageDirectory, target, productNames[target.name], everyFile)
+			if !ok {
+				frontier[FrontierManifestUnresolved] = true
+				continue
+			}
+			candidates = append(candidates, observed)
 			continue
 		}
 		local := map[string]bool{}
@@ -429,6 +439,52 @@ func (language Language) observePackage(root *affected.Source, manifest string, 
 			launchNames: productNames[target.name], launches: launches, spawns: spawns, locates: locates})
 	}
 	return candidates, nil
+}
+
+// nonSwiftTarget observes a target that compiles no Swift file (SATS-V0-770):
+// a C, C++ or Objective-C target, or a system library. The C-family plugin
+// owns its files, so the unit keeps no path; it keeps the target's declared
+// dependencies and an edge to every unit that owns a file below the target
+// directory, so a change to one of its headers reaches the Swift targets that
+// import it. The whole directory counts, whatever `sources`, `exclude` or
+// `publicHeadersPath` say: too much there only widens a selection.
+//
+// It reports false for a target directory outside the repository root, whose
+// files no edge can name.
+func nonSwiftTarget(packageDirectory string, target packageTarget, launchNames, everyFile []string) (candidate, bool) {
+	targetRoot := packageTargetRoot(packageDirectory, target)
+	reads := "..."
+	if targetRoot != "." {
+		if !affected.ValidRelativePath(targetRoot) {
+			return candidate{}, false
+		}
+		reads = targetRoot + "/..."
+	}
+	observed := candidate{module: target.name, rawImports: make(map[string]bool, len(target.dependencies)),
+		executable: target.kind == "executableTarget" || len(launchNames) != 0, launchNames: launchNames,
+		frontier: map[string]bool{},
+		unit:     affected.Unit{ID: "swift:spm:" + packageDirectory + "/" + target.name, PathImports: []string{reads}}}
+	for _, dependency := range target.dependencies {
+		observed.rawImports[dependency] = true
+	}
+	inside := false
+	for _, file := range everyFile {
+		if targetRoot != "." && !strings.HasPrefix(file, targetRoot+"/") {
+			continue
+		}
+		inside = true
+		// SwiftPM builds a regular target with a C-family main file as an
+		// executable, as it does for main.swift.
+		if stem, _, _ := strings.Cut(path.Base(file), "."); target.kind == "target" && stem == "main" {
+			observed.executable = true
+		}
+	}
+	if target.kind == "testTarget" && inside {
+		// Its Objective-C tests are no Swift unit's tests, so a plan that
+		// reaches it cannot select them and must say so.
+		observed.frontier[FrontierFrameworkUnresolved] = true
+	}
+	return observed, true
 }
 
 // packagePathPattern matches a literal local `.package(path:)` dependency.
@@ -456,7 +512,7 @@ func manifestConditions(code string) int {
 }
 
 func scanPackageTargets(text string) ([]packageTarget, bool) {
-	kinds := map[string]bool{"target": true, "executableTarget": true, "testTarget": true}
+	kinds := map[string]bool{"target": true, "executableTarget": true, "testTarget": true, "systemLibrary": true}
 	targets := make([]packageTarget, 0, 16)
 	complete := true
 	mask := swiftCodeMask(text)
@@ -887,7 +943,9 @@ func stringLiterals(text string) []string {
 	return values
 }
 
-func packageTargetFiles(packageDirectory string, target packageTarget, swiftFiles []string) []string {
+// packageTargetRoot returns the repository-relative directory of a target:
+// its declared `path`, or SwiftPM's default below Sources or Tests.
+func packageTargetRoot(packageDirectory string, target packageTarget) string {
 	targetRoot := target.path
 	if targetRoot == "" {
 		base := "Sources"
@@ -896,7 +954,11 @@ func packageTargetFiles(packageDirectory string, target packageTarget, swiftFile
 		}
 		targetRoot = path.Join(base, target.name)
 	}
-	targetRoot = joinRelative(packageDirectory, targetRoot)
+	return joinRelative(packageDirectory, targetRoot)
+}
+
+func packageTargetFiles(packageDirectory string, target packageTarget, swiftFiles []string) []string {
+	targetRoot := packageTargetRoot(packageDirectory, target)
 	wanted := make([]string, 0, len(target.sources))
 	for _, source := range target.sources {
 		wanted = append(wanted, joinRelative(targetRoot, source))

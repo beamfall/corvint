@@ -259,6 +259,24 @@ a complete executable plan. An absent shared scheme or XCUITest app-host edge is
   review-guidance affected section and the ownership audit. Path impact, indexing and every other
   reader build the scanner-only plugin (`New`), so no read pays a manifest compile. Rollback: build
   the planning plugin with `New` instead of `Described`, which restores the scanner alone.
+- `SATS-V0-770`: (proposed 2026-12-22; V1-5808; delivery experimental) A SwiftPM target that
+  compiles no Swift file (a C, C++ or Objective-C `target`, `executableTarget` or `testTarget`, or a
+  `systemLibrary`) MUST stay a `swift:spm:` unit. It keeps no path, because the C-family plugin
+  owns its files. It MUST keep every declared dependency as an edge, and an edge to every unit that
+  owns a file below the target directory (the declared `path`, else SwiftPM's default), so a change
+  to its headers or sources, or to a target it depends on, reaches the Swift targets that depend on
+  it and their tests. The whole directory counts, whatever `sources`, `exclude` or
+  `publicHeadersPath` say; that only widens. A target with a C-family main file is an executable
+  for the launch edges of `SATS-V0-764`. A `testTarget` of this kind with files MUST bear the site
+  entry `swift:test-framework-unresolved`, because no Swift unit holds its tests. Failure modes: a
+  dependency list the scanner cannot read keeps `swift:package-manifest-unresolved`
+  (`SATS-V0-009`), and so does a target directory outside the repository root. A deleted header or
+  a changed `module.modulemap` belongs to no unit and keeps its own unknown. Before this rule such a
+  target and its edges were dropped, so a change to a Swift target behind an Objective-C target
+  selected nothing and reported no unknown. Known unknowns: a header search path outside the target
+  directory is covered only by the C-family include edges. Non-goals: a target that mixes Swift and
+  C-family files, Xcode targets, and which tests an Objective-C test target holds. Rollback: skip
+  targets with no Swift file in `observePackage` again.
 
 ## Detection and known unknowns
 
@@ -349,3 +367,4 @@ Go/Python behavior remain unchanged.
 | `SATS-V0-764` | `SiteScopedFrontiers` in `internal/liveverify/affected/swift/frontier_reach.go`; `frontierUnknowns` in `internal/liveverify/affected/select.go`; `observePackage`/`materialize` in `internal/liveverify/affected/swift/swift.go` | `TestSiteScopedFrontiersBearOnlyWhenReached_SATSV0764`, `TestCrossRepositoryPackageIsANamedFrontier_SATSV0761`, `TestFrontierReachHoldsForUnownedPaths_AFPV0511` |
 | `SATS-V0-765` | `claimPaths` and `linkExecutables` in `internal/liveverify/affected/swift/swift.go`; `testSwiftWholePackages` in `cmd/corvint/test.go` | `TestPackageWideEntries_SATSV0765`, `TestCrossPackageOverlapIsNotPackageWide_SATSV0765`, `TestPackageOverlapSurvivesAnEarlierOuterClaim_SATSV0765` |
 | `SATS-V0-766` | `describePackage`, `runDescribe` and `ToolchainIdentity` in `internal/liveverify/affected/swift/describe.go`; `describeSandbox` in `describe_darwin.go` and `describe_other.go` | `TestDescribeEnvironmentAndCancellation_SATSV0766`, `TestDescribeRefusedWithoutSandbox_SATSV0766`, `TestDescribedPackage_SATSV0766`, `TestDescribeLeavesRepositoryUnmodified_SATSV0766`, `TestDescribeFailureFallsBack_SATSV0766`, `TestDescribedManifestReadsStayUnresolved_SATSV0766`, `TestDescribeTimeoutKillsTheProcessGroup_SATSV0766`, `TestDescribeKillsTheProcessGroupOnSuccess_SATSV0766`, `TestProcessRunningSeesZombiesAsStopped_SATSV0766`, `TestDescribeRunsWithoutTheCallersTerminal_SATSV0766`, `TestDescribeManifestChildrenStopAtTheCPULimit_SATSV0766`, `TestToolchainIdentityKeysTheCompilerBehindTheShim_SATSV0766` |
+| `SATS-V0-770` | `nonSwiftTarget` and `packageTargetRoot` in `internal/liveverify/affected/swift/swift.go` | `TestCFamilyTargetsKeepDependencyEdges_SATSV0770`, `TestCFamilyTargetUncertaintyStaysUnknown_SATSV0770`, `TestObjectiveCTestTargetIsANamedFrontier_SATSV0770` |
