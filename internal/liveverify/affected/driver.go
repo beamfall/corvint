@@ -5,6 +5,7 @@ import (
 	"path"
 	"slices"
 	"sort"
+	"strconv"
 	"strings"
 )
 
@@ -253,9 +254,17 @@ func driverUnitsObserved(source *Source, reasons map[string][]string, unresolved
 
 func driverModulePath(body []byte) string {
 	for _, line := range strings.Split(string(body), "\n") {
-		if fields := strings.Fields(line); len(fields) >= 2 && fields[0] == "module" {
-			return strings.Trim(fields[1], `"`)
+		line, _, _ = strings.Cut(line, "//")
+		fields := strings.Fields(line)
+		if len(fields) != 2 || fields[0] != "module" {
+			continue
 		}
+		// A quoted path is a Go string literal, as the go tool reads it.
+		if strings.HasPrefix(fields[1], `"`) {
+			module, _ := strconv.Unquote(fields[1])
+			return module
+		}
+		return fields[1]
 	}
 	return ""
 }

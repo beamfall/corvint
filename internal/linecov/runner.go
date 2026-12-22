@@ -348,9 +348,16 @@ func ModulePath(root string) (string, error) {
 		return "", err
 	}
 	for _, line := range strings.Split(string(data), "\n") {
-		if f := strings.Fields(line); len(f) == 2 && f[0] == "module" {
-			return strings.Trim(f[1], `"`), nil
+		line, _, _ = strings.Cut(line, "//")
+		f := strings.Fields(line)
+		if len(f) != 2 || f[0] != "module" {
+			continue
 		}
+		// A quoted path is a Go string literal, as the go tool reads it.
+		if strings.HasPrefix(f[1], `"`) {
+			return strconv.Unquote(f[1])
+		}
+		return f[1], nil
 	}
 	return "", errors.New("go.mod has no module directive")
 }

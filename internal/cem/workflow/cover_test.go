@@ -392,6 +392,27 @@ func TestTCQV0051ModulePathNamesTheFile(t *testing.T) {
 	}
 }
 
+// TestTCQV0051QuotedModulePathIsDecoded: the go tool reads a quoted module path
+// as a Go string literal and writes the decoded path in the profile.
+func TestTCQV0051QuotedModulePathIsDecoded(t *testing.T) {
+	t.Parallel()
+	root, _, _ := makeCalcRepo(t)
+	files := func(n string) map[string]string {
+		return map[string]string{
+			"go.mod":          "module \"example.com/esc\\x61ped\"// the root\n\ngo 1.27.0\n",
+			"util.go":         "package m\n\nfunc F() int { return " + n + " }\n",
+			"escaped/util.go": "package escaped\n\nfunc G() int { return " + n + " }\n",
+		}
+	}
+	base := commitRange(t, root, files("1"))
+	target := commitRange(t, root, files("2"))
+	if _, err := openSession(t, root).Prepare(ctx(), PrepareOptions{Base: base, Target: target}); err != nil {
+		t.Fatal(err)
+	}
+	requireCovered(t, root, "example.com/escaped/util.go"+span, []string{"util.go"})
+	requireCovered(t, root, "example.com/escaped/escaped/util.go"+span, []string{"escaped/util.go"})
+}
+
 // TestTCQV0051ModulePathAtTheHead: the module path is the one the head's go.mod
 // declares, whether the patch changes it, moves the file or creates it.
 func TestTCQV0051ModulePathAtTheHead(t *testing.T) {

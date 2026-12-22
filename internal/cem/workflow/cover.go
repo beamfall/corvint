@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+	"strconv"
 	"strings"
 
 	"github.com/Beamfall/corvint/internal/cem/coverprofile"
@@ -290,12 +291,23 @@ func addedModule(group *patch.Group) string {
 	return ""
 }
 
-// moduleLine is the module path one go.mod line declares, "" for none.
+// moduleLine is the module path one go.mod line declares, "" for none. A quoted
+// path is a Go string literal, as the go tool reads it, so profile paths carry
+// its decoded form.
 func moduleLine(line string) string {
-	if fields := strings.Fields(line); len(fields) > 1 && fields[0] == "module" {
-		return strings.Trim(fields[1], "\"`")
+	line, _, _ = strings.Cut(line, "//")
+	fields := strings.Fields(line)
+	if len(fields) != 2 || fields[0] != "module" {
+		return ""
 	}
-	return ""
+	if !strings.HasPrefix(fields[1], `"`) {
+		return fields[1]
+	}
+	module, err := strconv.Unquote(fields[1])
+	if err != nil {
+		return ""
+	}
+	return module
 }
 
 // noModule marks a module path that two files declare.
