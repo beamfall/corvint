@@ -15,15 +15,34 @@ the owner approves the protected publish job (REL-V1-005 to REL-V1-007).
 
 ### Requirement: RCF-V1-002 Candidate numbering after rc.4
 
-A qualification rebuild for a blocker MUST take the next unused `rc` number and SHALL cite its
-blocker ticket in the release notes. The M8 release candidate MUST take the next unused number
-after the last qualification rebuild. A number SHALL never be reused or moved to another commit.
+`v1.0.0-rc.5` MAY add features, limited to the member tickets of release `v1-0-0-rc-5`. A blocker
+found in rc.4 is fixed in rc.5, whose release notes SHALL cite the blocker ticket. rc.5 MUST redo
+every evidence class of REL-V1-014 except the held-out draw. A result measured on rc.4 MUST NOT be
+carried forward to rc.5 unless a later owner decision allows it. This amendment does not change
+the demotion rule (REL-V1-004). The day rc.5 is tagged is the freeze (REL-V1-003).
+After rc.5, every candidate MUST be a qualification rebuild for a blocker or the M8
+release candidate. A qualification rebuild MUST take the next unused `rc` number and SHALL cite its
+blocker ticket in the release notes. The M8 release candidate MUST take the next unused number after
+the last qualification rebuild. A number SHALL never be reused or moved to another commit.
+
+#### Scenario: Feature candidate
+
+- **GIVEN** `v1.0.0-rc.4` is published and qualification finds blocker ticket B
+- **WHEN** `v1.0.0-rc.5` is tagged with the features of release `v1-0-0-rc-5` and the fix for B
+- **THEN** its release notes cite B and no evidence result is carried forward from rc.4
+- **AND** the held-out draw seeded by rc.4 is not redrawn
+
+#### Scenario: Feature after rc.5
+
+- **GIVEN** `v1.0.0-rc.5` is published
+- **WHEN** a later candidate is proposed that adds a feature
+- **THEN** it is not tagged; only a blocker rebuild or the M8 release candidate may follow
 
 #### Scenario: Blocker rebuild
 
-- **GIVEN** `v1.0.0-rc.4` is published and qualification finds blocker ticket B
+- **GIVEN** `v1.0.0-rc.5` is published and qualification finds blocker ticket B
 - **WHEN** the fix is merged and a rebuild is tagged
-- **THEN** the tag is `v1.0.0-rc.5` and its release notes cite B
+- **THEN** the tag is `v1.0.0-rc.6` and its release notes cite B
 - **AND** the held-out draw seeded by rc.4 is not redrawn
 
 ### Requirement: RCF-V1-003 Readiness record before the tag

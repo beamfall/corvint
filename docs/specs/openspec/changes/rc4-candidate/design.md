@@ -6,10 +6,23 @@
   rebuilt only for blockers (R2, REL-V1-002), and an RC published at M8 after the freeze. Naming
   the M5a tag `v1.0.0-rc.4` gives the qualification run published bytes. V1-0019 and the held-out
   repositories then judge the same bytes a user can install, as rc.1 to rc.3 did. A blocker
-  rebuild takes `rc.5`, `rc.6` and so on, and cites its blocker ticket. The M8 RC takes the next
-  free number after the freeze. Alternative considered: cut rc.4 now as an interim like rc.3. It
+  rebuild takes the next number and cites its blocker ticket. The M8 RC takes the next free number
+  after the freeze. Alternative considered: cut rc.4 now as an interim like rc.3. It
   was rejected because it would spend a candidate before M4 lands (H7) and before the release gates
   can pass on the single-root repository (V1-3177).
+- One feature candidate after rc.4 (owner decision, 2026-12-22, amends RCF-V1-002). The question
+  was "Do you approve changing the rc.4 release rule so that 1.0.0-rc.5 can add features, with only
+  blocker fixes or the final candidate allowed after it?" and the answer was "all approved". rc.5
+  carries the tickets of release `v1-0-0-rc-5` (V1-5833) and any fix for an rc.4 blocker.
+  Stable still waits 21 days after the final candidate is published. The owner was not asked
+  about reuse of rc.4 evidence: REL-V1-014 allows it only for a blocker rebuild, so rc.5 redoes
+  everything except the held-out draw until the owner decides otherwise.
+  The decision does not approve a tag or a publication. Alternative considered: ship the features
+  after 1.0. The owner chose them for rc.5.
+- Freeze (owner, 2026-12-22). The question was "move the 1.0 feature freeze from 2026-12-15 to the
+  day 1.0.0-rc.5 is tagged?" and the answer was "all three approved". With the old date every rc.5
+  feature would have shipped in 1.0 as preview. The demotion rule and the separate 2026-12-15
+  deadlines (macOS per-merge check, action cut-over) were not part of the question and stay.
 - Readiness before the tag, not after. REL-V1-002 makes the first pushed candidate tag the seed of
   the held-out draw, which is never redrawn (H3). A tag pushed too early cannot be taken back
   without changing the draw, so every readiness item is checked first. The readiness items cite

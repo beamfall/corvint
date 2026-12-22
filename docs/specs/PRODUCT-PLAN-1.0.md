@@ -107,7 +107,7 @@ earlier one, the later one governs and the requirement says so.
 | G6 | One flow file `.corvint/flows.json`; flow selects, variation shown | PROD-TEST-004, PROD-DOCS-004 |
 | G7 | Watch gated for all seven runners | PROD-TEST-007 |
 | G8 | CEM, OCM and dogfood ceremony replaced; `corvint cem` removed | PROD-INT-009, PROD-INT-017, "Removed from 1.0" |
-| G10, G10a | Definition of done, freeze 2026-12-15, stable no earlier than 2027-01-05 | PROD-INT-012, PROD-INT-013 |
+| G10, G10a | Definition of done, freeze the day `v1.0.0-rc.5` is tagged (it was 2026-12-15), stable no earlier than 2027-01-05 | PROD-INT-012, PROD-INT-013 |
 | G11 | Unlinked E2E tests always run; links proposed and accepted | PROD-TEST-018, PROD-DOCS-012 |
 | G13 | Test kind enum and kind source | PROD-TEST-003 |
 | G14 | Accept the plan once; auto-accept implementing proposals; OpenSpec change folders (its "no npm tool, no `openspec/` root" clause amended by H12) | PROD-INT-011 |
@@ -263,16 +263,21 @@ Dates (G10a, as amended by owner decision R2 (2026-11-09)).
 - Source removals: finish by 2026-12-01, before the qualification candidate.
 - Qualification candidate (M5a): tagged about 2026-12-08. Qualification (fault injection, held-out
   repositories, agent qualification) runs on this candidate before the freeze. The candidate is
-  rebuilt only for a blocker.
-- Freeze: 2026-12-15. What is not proven by then ships as "preview" or runs the full suite with a
-  printed reason. The owner records each demotion verdict before the freeze, from the qualification
-  results on the M5a candidate.
+  rebuilt only for a blocker. Exception (owner, 2026-12-22): `v1.0.0-rc.5` may add the features of
+  release `v1-0-0-rc-5` (RCF-V1-002, REL-V1-002). This takes precedence wherever this plan says the
+  candidate is rebuilt only for blockers.
+- Freeze: the day `v1.0.0-rc.5` is tagged (owner, 2026-12-22; it was 2026-12-15). Every other line in
+  this plan that gives 2026-12-15 as the freeze date means that day. Separate deadlines set for
+  2026-12-15, for the per-merge macOS check (D7) and the action cut-over (G18), do not move. What is
+  not proven by the freeze ships as "preview" or runs the full suite with a printed reason. The owner
+  records each demotion verdict before the freeze, from the qualification results on the M5a
+  candidate.
 - Release candidate: tagged first, then published after the owner's approval (M8).
 - Stable (owner decision H1 (2026-11-10)): not published before the latest of 2027-01-05; the end
   of the 21-day Tasks RC trial (2026-12-08 to 2026-12-29, unless it restarts on a store format
   change under TCF-V1-009); the Corvint RC publish date plus 21 days; and the end of the 7-day soak
-  on the frozen RC. Because 2026-12-15 plus 21 days is 2027-01-05, the earliest stable date holds
-  only if the RC is published on the freeze date and no code change restarts a clock. A code
+  on the frozen RC. 2027-01-05 is a lower bound only: the RC is published on or after the day
+  rc.5 is tagged, so its date plus 21 days falls later. A code
   change in the Corvint RC restarts the soak and the RC-publish clock, not the Tasks trial; a late
   batch (B8b, B11) restarts a clock only if it changes a shipped binary (REL-V1-003).
 
@@ -1550,7 +1555,7 @@ list.
     trial repository, read from the store event log.
   - Intent: proposed. Delivery: not-started. State: MISSING.
   - Scenario: an unproven requirement at freeze.
-    - **WHEN** a requirement has no evidence on 2026-12-15
+    - **WHEN** a requirement has no evidence at the freeze (PROD-INT-013)
     - **THEN** it ships as preview or runs the full suite with a printed reason, and the owner's
       demotion note is in the decision file
   - Implemented by: nothing yet. Planned: `release-process` and `acceptance-record`.
@@ -1558,12 +1563,13 @@ list.
   - Evidence today: none.
   - Acceptance evidence at 1.0: the signed decision file, with the PR agreement figure.
 
-- `PROD-INT-013`: (accepted, decision 0596; V1-5272) The freeze date MUST be 2026-12-15. The RC is
-  published after the owner's signature. Stable is not promoted before the latest of 2027-01-05, the
-  end of the 21-day Tasks RC trial, the RC publish date plus 21 days and the end of the 7-day soak
-  on the frozen RC (owner decision H1 (2026-11-10)).
+- `PROD-INT-013`: (accepted, decision 0596; V1-5272; amended 2026-12-22) The freeze MUST be the day
+  `v1.0.0-rc.5` is tagged. The RC is published after the owner's signature. Stable is not promoted
+  before the latest of 2027-01-05, the end of the 21-day Tasks RC trial, the RC publish date plus 21
+  days and the end of the 7-day soak on the frozen RC (owner decision H1 (2026-11-10)).
   - Changed: (changed 2026-11-09, owner decision R2 (2026-11-09)) Qualification runs before the
-    freeze, on the M5a candidate tagged about 2026-12-08 and rebuilt only for blockers.
+    freeze, on the M5a candidate tagged about 2026-12-08 and rebuilt only for blockers. (changed
+    2026-12-22, owner) The freeze moved from 2026-12-15 to the day `v1.0.0-rc.5` is tagged.
   - Source: G10a; owner decision R2 (2026-11-09); owner decision H1 (2026-11-10).
   - Intent: proposed. Delivery: not-started. State: MISSING.
   - Scenario: a fix during soak.
@@ -2054,7 +2060,8 @@ Panel file counts are estimates not yet checked by a build.
 
 Order follows G27, with testing at milestones only (no constant testing between them). Owner dates:
 the M5a qualification candidate about 2026-12-08 (owner decision R2 (2026-11-09)), the freeze
-2026-12-15 (G10a), and stable no earlier than 2027-01-05 (G10a, R2). Removals finish by 2026-12-01
+2026-12-15 (G10a; moved by the owner on 2026-12-22 to the day `v1.0.0-rc.5` is tagged), and stable
+no earlier than 2027-01-05 (G10a, R2). Removals finish by 2026-12-01
 (settled in review, completeness F6; confirm in the record). Removal verdicts and proof are one
 build-log entry per removal batch (owner decision R34 (2026-11-09)), and `make windows-vet` runs
 once per removal batch before its push (owner decision R36 (2026-11-09)). The build order of the
@@ -2067,9 +2074,9 @@ change folders is in "Proposal dependency table".
 | M2 | `.github`-only PR | Items 0594 deferred, `vscode-extension.yml`, `cem-release-gate.yml`, `intake-containment.yml`, the dangling `.github/workflows/release-gates.yml:90@3aa27b74` target, cishards entries; lane and batch steps out of CI; required-check list checked and the ruleset updated in the same window | Required CI checks |
 | M3 | Removal lanes on the integration branch | G8, G23, G24, G26 removals and lint trims as the first lanes, before directory moves; compile-check only. Removals complete by 2026-12-01; a batch not merged by then moves to 1.0.x. `spec-set-cleanup` verdicts land with the matching removal batch (R41). Per batch: `go vet ./...` in both modules, `make windows-vet` once before the batch's push (R36), `make -n gate doc-gates shell-test release-binaries-check`, a zero-hit `git grep -F` for each deleted path over live paths, and one build-log entry (R34) | Per-batch reference closure (no tests) |
 | M4 | Layering and release merge (about 2026-12-08), landed before the M5a tag (owner decision H7 (2026-11-10)) | The layering integration branch merges with the 1.0 feature lanes; lane tooling moves to a private operator repository after it, in batch B8b (R42, E9; RMV-V1-025) | `corvint affected --base <pre-batch SHA>` with the selected tests, plus required CI |
-| M5 | Action cut-over | After 30 shadow PRs with no would-be miss (PROD-INT-021): first a `.github` PR, then the non-`.github` tools; ideally before the freeze, otherwise first 1.0.x change | Shadow record |
+| M5 | Action cut-over | After 30 shadow PRs with no would-be miss (PROD-INT-021): first a `.github` PR, then the non-`.github` tools; by 2026-12-15 (G18), otherwise first 1.0.x change | Shadow record |
 | M5a | Qualification candidate tag, about 2026-12-08 (owner decision R2 (2026-11-09)) | A qualification candidate is tagged from the integration result; it is rebuilt only for blockers. The Tasks RC is tagged the same day (R42, C22); publishing that tag is the owner's act. Tagged only after M4 lands (owner decision H7 (2026-11-10)). The held-out pools are sealed before the tag, and the tag's commit SHA seeds the draw (owner decision H3 (2026-11-10); PROD-INT-008). If the Playwright flow links are not signed by 2026-12-04, M5a slips until they are; Playwright is not demoted (owner decision H6 (2026-11-10)) | Tag recorded; candidate builds |
-| M6 | Freeze, 2026-12-15 | Owner records demotions from the FIH and NMS verdicts on the M5a candidate (PROD-INT-012 notes, R2); nothing removed in the two weeks before except the action cut-over (removal panel r5) and the two late removal batches: B8b (by 2026-12-10, or the first 1.0.x) and B11 (by 2026-12-15) (R42, E5; REL-V1-009) | none |
+| M6 | Freeze, the day `v1.0.0-rc.5` is tagged (PROD-INT-013) | Owner records demotions from the FIH and NMS verdicts on the M5a candidate (PROD-INT-012 notes, R2); nothing removed in the two weeks before except the action cut-over (removal panel r5) and the two late removal batches: B8b (by 2026-12-10, or the first 1.0.x) and B11 (by 2026-12-15) (R42, E5; REL-V1-009) | none |
 | M7 | Per-product end-to-end qualification on the M5a candidate, before the freeze (R2) | PROD-TEST-014 to 016 per runner (R19); PROD-INT-008 pinned and held-out repositories; PROD-INT-017 scripted qualification per product; agent qualification on the owner's machines (R39, R40); Tasks conformance pack and tag (PROD-TASK-010, beamfall/core per R18) | Full qualification on the benchmark box, Linux and macOS (hosts proposed in PROD-INT-008 notes, O23); confirmed again on the RC |
 | M8 | RC tag, then approve and publish | The RC tag is pushed first and the tag workflow builds the artifacts; owner signature 1 is the approval in the protected environment that publishes them (PROD-INT-014, R2) | Full suite in the tag workflow |
 | M9 | Soak and trial | 7 days and at least 30 real PRs; 21-day Tasks trial on the frozen RC, 2026-12-08 to 2026-12-29 (R42, C22). A code change in the Corvint RC restarts the soak and the RC-publish clock; the Tasks trial restarts only on a store format change (TCF-V1-009); B8b and B11 restart a clock only if they change a shipped binary (owner decision H1 (2026-11-10); REL-V1-003) | Soak records |
@@ -2272,7 +2279,7 @@ from what is still open. Nothing is accepted until the record exists.
 | 15 | Tiered narrowing bar | G4 |
 | 16 | One flow file `.corvint/flows.json`; flow selects, variation shown | G6 |
 | 17 | CEM, OCM and dogfood ceremony replaced; `corvint cem` removed | G8 |
-| 18 | Definition of done, qualification candidate (M5a) about 2026-12-08, freeze 2026-12-15, stable no earlier than 2027-01-05, owner signs twice | G10; G10a; R2 |
+| 18 | Definition of done, qualification candidate (M5a) about 2026-12-08, freeze the day `v1.0.0-rc.5` is tagged, stable no earlier than 2027-01-05, owner signs twice | G10; G10a; R2 |
 | 19 | Unlinked E2E tests always run; links proposed and accepted | G11 |
 | 20 | Test kind enum and kind source, reporting only | G13 |
 | 21 | Tag-started release with protected owner approval; no notarization, install script or Homebrew | G15a |

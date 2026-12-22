@@ -39,7 +39,7 @@ Status: proposed (2026-11-09). Requirement text lives in `specs/fault-injection-
     sealed (decided 2026-11-09 under R42, A16; FIH-V1-002, PRR-V1-003).
 12. The cost check runs in two steps: full-suite timing of the seven pinned repositories by
     2026-11-16, then the one-PR-per-runner probe by 2026-11-27. Budget 96 host-hours inside the M7
-    window (2026-12-08 to 2026-12-15); over budget, three measures apply in order, and a remaining
+    window (2026-12-08 to the freeze); over budget, three measures apply in order, and a remaining
     excess returns to the owner (decided 2026-11-09 under R42, A18; FIH-V1-010). The held-out part
     of the projection cannot be measured until the draw.
 13. Timing of the held-out work. The drawn repositories are unknown until the first candidate tag

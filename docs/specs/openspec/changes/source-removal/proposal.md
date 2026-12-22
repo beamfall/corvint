@@ -21,7 +21,7 @@ rollback), `tasks.md` (ordered build tasks and acceptance evidence),
 (a verdict for every top-level path the batches do not list, RMV-V1-031).
 Owner decisions applied: R14, R28, R29, R32, R33, R34 and R36 (2026-11-09), and the decisions
 made 2026-11-09 under R42: D11, D14, D15, E1, E5, E6, E9, M6 and N11; see `design.md`.
-Removals finish by 2026-12-01 (owner plan line, before the 2026-12-15 freeze), except the two
+Removals finish by 2026-12-01 (owner plan line, before the freeze), except the two
 batches whose gates fall later: B8b (after the layering merge, about 2026-12-08; by 2026-12-10
 or it moves to 1.0.x, E5) and B11 (action cut-over, by 2026-12-15).
 Intent status: accepted (owner, 2026-11-18; G14 classification under decision 0596)

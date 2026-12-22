@@ -57,10 +57,12 @@ Verified against integ 9ec3a29d0 on 2026-11-09:
 
 - Milestone M0: the `v1-0` release object is rewritten through `corvint-tasks release update`; each
   open ticket is mapped to a plan requirement or moved to `post-1-0` with a recorded reason.
-- Milestone M5a: a qualification candidate tag about 2026-12-08, rebuilt only for blockers. Its
+- Milestone M5a: a qualification candidate tag about 2026-12-08, rebuilt only for blockers
+  (one exception, `v1.0.0-rc.5`: owner, 2026-12-22, RCF-V1-002). Its
   pushed tag SHA seeds the held-out draw, which is never redrawn (owner decision H3 (2026-11-10)).
-- One calendar rule: freeze 2026-12-15; stable no earlier than the latest of 2027-01-05, the end
-  of the Tasks RC trial, Corvint RC publish plus 21 days, and the end of the soak. A late batch
+- One calendar rule: freeze the day `v1.0.0-rc.5` is tagged (owner, 2026-12-22);
+  stable no earlier than the latest of 2027-01-05, the end of the Tasks RC trial, Corvint RC publish
+  plus 21 days, and the end of the soak. A late batch
   (B8b, B11) restarts a clock only if it changes a shipped binary (owner decision H1
   (2026-11-10)).
 - Demotion verdicts recorded on a named freeze-candidate SHA and confirmed on the RC SHA. A

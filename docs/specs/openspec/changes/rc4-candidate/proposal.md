@@ -64,7 +64,8 @@ Read on `origin/main` 1795bfc0d, 2026-11-18:
 ## What Changes
 
 - `v1.0.0-rc.4` is the M5a qualification candidate tag. Its commit seeds the held-out draw
-  (REL-V1-002). A blocker rebuild takes the next `rc` number. The M8 release candidate takes the
+  (REL-V1-002). `v1.0.0-rc.5` may add features (RCF-V1-002, owner 2026-12-22).
+  A blocker rebuild takes the next `rc` number. The M8 release candidate takes the
   number after the last qualification rebuild.
 - A readiness record lists every item that must pass, or carry a recorded owner waiver, before the
   rc.4 tag is pushed.
