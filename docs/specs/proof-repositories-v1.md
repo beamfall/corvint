@@ -271,17 +271,17 @@ pool MUST NOT change; the draw (PRR-V1-004) reads it as sealed.
 
 | Requirement | Task | Implementation | Evidence |
 |---|---|---|---|
-| PRR-V1-001 | 4 | `rule.go`; values measured, rule not hashed | `TestGreenRate_PRR_V1_001`, `TestRuleHashMismatch_PRR_V1_001`, `TestRuleCriteria_PRR_V1_001`, `TestHashRule_PRR_V1_001_002` |
-| PRR-V1-002 | 4 | `manifest.go`, `rule.go`; seven manifests, five pass | `TestObservationStates_PRR_V1_002`, `TestSwap_PRR_V1_002_010`, `TestCommittedRecords_PRR_V1_002_PRR_V1_011` |
-| PRR-V1-003 | 3 | `manifest.go`, `fetch.go`; image digests, mirrors and flow file open | `TestPinMismatch_PRR_V1_003`, `TestPinUnavailable_PRR_V1_003`, `TestFlowFileFrozen_PRR_V1_003`, `TestMirrorNotAssumed_PRR_V1_003`, `TestFetchAtPin_PRR_V1_003` |
-| PRR-V1-004 | 6 | `draw.go`; real draw NOT_RUN | `TestDeterministicDraw_PRR_V1_004`, `TestNoRedraw_PRR_V1_004`, `TestVerifyDraw_PRR_V1_004`, `TestDrawnList_PRR_V1_004_005`; fixture seeds only |
-| PRR-V1-005 | 5 | `pools.go`, `draw.go`; searches recorded per entry | `TestSealPools_PRR_V1_005_011`, `TestDrawnList_PRR_V1_004_005` |
+| PRR-V1-001 | 4 | `rule.go`; values measured, rule not hashed | `TestGreenRate_PRR_V1_001`, `TestRuleHashMismatch_PRR_V1_001`, `TestRuleCriteria_PRR_V1_001`, `TestHashRule_PRR_V1_001_002`, `TestFreezeListNeedsHashedRule_PRR_V1_001_004`, `TestRuleStatesEveryField_PRR_V1_001` |
+| PRR-V1-002 | 4 | `manifest.go`, `rule.go`; seven manifests, five pass | `TestObservationStates_PRR_V1_002`, `TestSwap_PRR_V1_002_010`, `TestCommittedRecords_PRR_V1_002_PRR_V1_011`, `TestHashRuleChecksSwaps_PRR_V1_002_010` |
+| PRR-V1-003 | 3 | `manifest.go`, `fetch.go`; image digests, six toolchain versions, mirrors and flow file open | `TestPinMismatch_PRR_V1_003`, `TestPinUnavailable_PRR_V1_003`, `TestFlowFileFrozen_PRR_V1_003`, `TestMirrorNotAssumed_PRR_V1_003`, `TestFetchAtPin_PRR_V1_003`, `TestVersionRangeIsOpen_PRR_V1_003` |
+| PRR-V1-004 | 6 | `draw.go`; real draw NOT_RUN | `TestDeterministicDraw_PRR_V1_004`, `TestNoRedraw_PRR_V1_004`, `TestVerifyDraw_PRR_V1_004`, `TestDrawnList_PRR_V1_004_005`, `TestDrawIsProvedFromTag_PRR_V1_004`, `TestFreezeListNeedsHashedRule_PRR_V1_001_004`, `TestDrawEvidenceIsStated_PRR_V1_004_005`, `TestFixtureListIsMarked_PRR_V1_004`; no real seed yet |
+| PRR-V1-005 | 5 | `pools.go`, `draw.go`; searches recorded per entry | `TestSealPools_PRR_V1_005_011`, `TestDrawnList_PRR_V1_004_005`, `TestDrawEvidenceIsStated_PRR_V1_004_005` |
 | PRR-V1-006 | 7 | not yet built | NOT_RUN |
-| PRR-V1-007 | 8 | `heldout.go`; no held-out run yet | `TestE2EUnnarrowed_PRR_V1_007`, `TestHeldoutGate_PRR_V1_007_009` |
-| PRR-V1-008 | 8 | `heldout.go`; no verdict yet | `TestMissBound_PRR_V1_008`, `TestRefusalCeiling_PRR_V1_008`, `TestRerunComparison_PRR_V1_008`, `TestOtherBlocks_PRR_V1_007_008` |
-| PRR-V1-009 | 8 | `heldout.go`; no held-out run yet | `TestHeldoutRunIsBound_PRR_V1_009`, `TestHeldoutGate_PRR_V1_007_009` |
-| PRR-V1-010 | 4 | `rule.go`; three swaps recorded, Playwright with the owner | `TestSwap_PRR_V1_002_010` |
-| PRR-V1-011 | 5 | `pools.go`; four pools sealed 2026-12-22 | `TestSealedPoolUnchanged_PRR_V1_011`, `TestSealCommand_PRR_V1_011`, `TestCommittedRecords_PRR_V1_002_PRR_V1_011` |
+| PRR-V1-007 | 8 | `heldout.go`; no held-out run yet | `TestE2EUnnarrowed_PRR_V1_007`, `TestHeldoutGate_PRR_V1_007_009`, `TestE2EInventoryIsCovered_PRR_V1_007_008` |
+| PRR-V1-008 | 8 | `heldout.go`; no verdict yet | `TestMissBound_PRR_V1_008`, `TestRefusalCeiling_PRR_V1_008`, `TestRerunComparison_PRR_V1_008`, `TestOtherBlocks_PRR_V1_007_008`, `TestRunEvidenceIsStated_PRR_V1_008`, `TestE2EInventoryIsCovered_PRR_V1_007_008`, `TestFixtureVerdictIsNoPass_PRR_V1_008`, `TestRealVerdictNeedsGate_PRR_V1_008_009` |
+| PRR-V1-009 | 8 | `heldout.go`; no held-out run yet | `TestHeldoutRunIsBound_PRR_V1_009`, `TestHeldoutGate_PRR_V1_007_009`, `TestGateRecordBindsRun_PRR_V1_009`, `TestRealVerdictNeedsGate_PRR_V1_008_009` |
+| PRR-V1-010 | 4 | `rule.go`; three swaps recorded, Playwright with the owner | `TestSwap_PRR_V1_002_010`, `TestSwapEvidenceFails_PRR_V1_010`, `TestHashRuleChecksSwaps_PRR_V1_002_010` |
+| PRR-V1-011 | 5 | `pools.go`; four pools sealed 2026-12-22 | `TestSealedPoolUnchanged_PRR_V1_011`, `TestSealCommand_PRR_V1_011`, `TestCommittedRecords_PRR_V1_002_PRR_V1_011`, `TestSupersededDraftIsNoSeal_PRR_V1_011`, `TestCommittedSealBinds_PRR_V1_011`, `TestUnreadableSealRefused_PRR_V1_011` |
 
 Implementation files are in `tools/proof-repositories/`. The delivery record is
 `docs/build-log/2026-12-22-proof-repositories.md`.

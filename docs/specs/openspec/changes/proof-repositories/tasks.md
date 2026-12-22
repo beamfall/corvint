@@ -4,9 +4,6 @@ Each task names its requirement IDs and its proof.
 
 - [x] 2 First commit: create `proof-repositories-v1.md`, its `docs/specs/README.md` row and the
    regenerated index. Requirements: PRR-V1-001..011. Proof: spec diff.
-- [x] 3 Manifest format and the fetch-at-pin tool, with the Playwright flow file hash (A16) and the
-   mirror URL field, filled only after the owner creates each mirror (N4). Requirements:
-   PRR-V1-003. Proof: pin-mismatch, pin-unavailable and flow-file-not-frozen tests.
 - [x] 5 Assemble the four family pools: check each candidate against the licence, activity and
    untouched rules (candidates include fastapi, solidus, payload, helm with its test count, and
    go-task; pool membership is NOT_DECIDED); write the four pool files with at least 5
@@ -17,6 +14,12 @@ Each task names its requirement IDs and its proof.
    Done 2026-12-22: Go 5, JS/TS 5, Python 6, Ruby 5 entries. fastapi is excluded as touched.
 - [ ] 1 File the ticket, reserve prefix `PRR-V1` and set `requirementRefs` to the eleven IDs. Proof:
    `ticket show` read back.
+- [ ] 3 Manifest format and the fetch-at-pin tool, with the Playwright flow file hash (A16) and the
+   mirror URL field, filled only after the owner creates each mirror (N4). Requirements:
+   PRR-V1-003. Proof: pin-mismatch, pin-unavailable and flow-file-not-frozen tests.
+   Open: the format, the tool and the three tests are delivered. PRR-V1-003 is not met: no runner
+   image digest, six toolchain versions that are ranges or moving names, no mirror, and no
+   accepted freeCodeCamp flow file.
 - [ ] 4 Measure test count, suite time, 90-day green rate (Actions API formula) and merged PRs for
    each named repository; record owner swap notes where a check fails; then commit and hash the
    rule. Requirements: PRR-V1-001, 002, 010. Proof: measured values with sources; rule hash;

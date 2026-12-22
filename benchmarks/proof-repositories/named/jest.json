@@ -33,8 +33,8 @@
     },
     {
       "name": "jest",
-      "version": "^30.4.1",
-      "source": "package.json"
+      "version": "30.4.2",
+      "source": "yarn.lock"
     }
   ],
   "imageDigest": {
@@ -74,7 +74,7 @@
       "completed": 102,
       "percent": 93.1,
       "windowStart": "2026-09-23",
-      "windowEnd": "2026-12-22",
+      "windowEnd": "2026-12-21",
       "source": "https://api.github.com/repos/react/react/actions/workflows/106946368/runs?branch=main&event=push&created=2026-09-23T00:00:00Z..2026-12-21T23:59:59Z",
       "date": "2026-12-22"
     },
@@ -95,7 +95,7 @@
     "evidence": {
       "status": "OBSERVED",
       "value": 59.0,
-      "method": "203 successful of 344 completed runs of .github/workflows/prod-test.yml on default-branch pushes, 2026-09-23 to 2026-12-22",
+      "method": "203 successful of 344 completed runs of .github/workflows/prod-test.yml on default-branch pushes, 2026-09-23 to 2026-12-21",
       "source": "https://api.github.com/repos/prettier/prettier/actions/workflows/439700/runs?branch=main&event=push&created=2026-09-23T00:00:00Z..2026-12-21T23:59:59Z",
       "date": "2026-12-22"
     },
@@ -132,6 +132,6 @@
     "Replaces prettier/prettier. 138 of its 344 completed runs were cancelled and 3 failed; PRR-V1-001 divides by completed runs, so cancelled runs count against it. Without them it would be 203 of 206.",
     "babel/babel measured 155 of 203 runs green and fails the rule. stylelint/stylelint passes the counts but does not run Jest.",
     "The repository was named facebook/react before. That name occurs in one unreferenced object, a copy of npm registry metadata for the ctx7 package whose sample commands mention it.",
-    "The untouched search covers this repository only. Its history starts on 2026-10-29; the earlier private history was not readable with this login (NOT_OBSERVED)."
+    "The untouched search covers the local Corvint object store, which includes unpublished development history from 2026-09-18. History outside that store was not read (NOT_OBSERVED)."
   ]
 }

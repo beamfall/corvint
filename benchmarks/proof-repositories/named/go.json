@@ -64,7 +64,7 @@
       "completed": 194,
       "percent": 96.9,
       "windowStart": "2026-09-23",
-      "windowEnd": "2026-12-22",
+      "windowEnd": "2026-12-21",
       "source": "https://api.github.com/repos/jesseduffield/lazygit/actions/workflows/806575/runs?branch=master&event=push&created=2026-09-23T00:00:00Z..2026-12-21T23:59:59Z",
       "date": "2026-12-22"
     },
@@ -85,7 +85,7 @@
     "evidence": {
       "status": "OBSERVED",
       "value": 77.7,
-      "method": "331 successful of 426 completed runs of .github/workflows/ci.yml on default-branch pushes, 2026-09-23 to 2026-12-22",
+      "method": "331 successful of 426 completed runs of .github/workflows/ci.yml on default-branch pushes, 2026-09-23 to 2026-12-21",
       "source": "https://api.github.com/repos/prometheus/prometheus/actions/workflows/34174364/runs?branch=main&event=push&created=2026-09-23T00:00:00Z..2026-12-21T23:59:59Z",
       "date": "2026-12-22"
     },

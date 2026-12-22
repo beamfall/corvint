@@ -81,7 +81,7 @@
       "completed": 466,
       "percent": 75.5,
       "windowStart": "2026-09-23",
-      "windowEnd": "2026-12-22",
+      "windowEnd": "2026-12-21",
       "source": "https://api.github.com/repos/freeCodeCamp/freeCodeCamp/actions/workflows/2139888/runs?branch=main&event=push&created=2026-09-23T00:00:00Z..2026-12-21T23:59:59Z",
       "date": "2026-12-22"
     },
