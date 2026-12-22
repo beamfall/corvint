@@ -200,6 +200,10 @@ func (s *Session) run(ctx context.Context) error {
 	// across coalesced settles and settles whose identity failed, so a later
 	// narrower batch never drops an earlier fallback (GLTP-V0-047).
 	unrun := map[string]bool{}
+	// uncovered records that a settle whose identity failed added changes to
+	// unrun after the pending scope was computed, so starting the pending run
+	// does not cover them.
+	uncovered := false
 	var debounceC <-chan time.Time
 	var debounceTimer *time.Timer
 
@@ -240,6 +244,7 @@ func (s *Session) run(ctx context.Context) error {
 			dirty = map[string]bool{}
 			identity, digests, err := s.digest(ctx, cfg.Files)
 			if err != nil {
+				uncovered = true
 				continue
 			}
 			s.mu.Lock()
@@ -249,6 +254,7 @@ func (s *Session) run(ctx context.Context) error {
 				continue
 			}
 			scope := s.affectedScope(unrun)
+			uncovered = false
 			s.mu.Lock()
 			s.currentIdentity = identity
 			s.currentDigests = digests
@@ -270,7 +276,9 @@ func (s *Session) run(ctx context.Context) error {
 			s.mu.Unlock()
 			if nextIdentity != "" {
 				s.startRun(ctx, nextIdentity, nextScope)
-				unrun = map[string]bool{}
+				if !uncovered {
+					unrun = map[string]bool{}
+				}
 			}
 		}
 	}

@@ -600,6 +600,59 @@ func TestQueuedNarrowSettleKeepsEarlierFallback(t *testing.T) {
 	}
 }
 
+// TestFailedDigestSettleOutlivesQueuedRun covers GLTP-V0-047 when both hold
+// at once: a run queued before a settle whose identity could not be computed
+// covers none of that settle's changes, so starting it must not drop them.
+func TestFailedDigestSettleOutlivesQueuedRun(t *testing.T) {
+	dir := t.TempDir()
+	mod, path := writeModule(t, dir, heldTest)
+	log := &eventLog{}
+	cfg := baseConfig(t, dir, mod, path, log)
+	source := sourceModule(t, dir, &cfg)
+	extra := filepath.Join(dir, "extra_test.go")
+	saveFile(t, extra, "package fixture\n")
+	cfg.Files = append(cfg.Files, extra)
+	cfg.TestFiles[extra] = true
+	s := &Session{cfg: cfg, runDone: make(chan struct{}, 1)}
+	ctx, cancel := context.WithCancel(t.Context())
+	done := make(chan error, 1)
+	go func() { done <- s.run(ctx) }()
+	defer func() { cancel(); <-done }()
+	until := func(phase string, ready func() bool) {
+		t.Helper()
+		for end := time.Now().Add(hangBound); !ready(); time.Sleep(10 * time.Millisecond) {
+			if time.Now().After(end) {
+				t.Fatalf("timeout during %s: %+v", phase, log.snapshot())
+			}
+		}
+	}
+	until("fixture startup", func() bool {
+		_, err := os.Stat(filepath.Join(dir, "ready"))
+		return err == nil
+	})
+
+	saveFile(t, path, "package fixture\nimport \"testing\"\nfunc TestAssertion(t *testing.T) {}\n")
+	until("queued narrow settle", func() bool {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		return s.pendingIdentity != ""
+	})
+	if err := os.Remove(extra); err != nil {
+		t.Fatal(err)
+	}
+	saveFile(t, source, "package fixture\n\nconst edited = 1\n")
+	time.Sleep(400 * time.Millisecond)
+	if err := os.WriteFile(filepath.Join(dir, "release"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, log, hangBound, func(e Event) bool { return e.Sequence == 2 && e.State != StateRunning })
+	saveFile(t, extra, "package fixture\n\n")
+	third := waitFor(t, log, hangBound, func(e Event) bool { return e.Sequence == 3 && e.State == StateRunning })
+	if len(third.Scope) != 1 || third.Scope[0] != "./..." {
+		t.Fatalf("run scope after a failed settle behind a queued run = %v, want full scope for the non-test edit", third.Scope)
+	}
+}
+
 // TestFailedDigestSettleKeepsFallback covers GLTP-V0-047 when a settle's
 // identity cannot be computed: its non-test change still forces the next
 // run's full scope.
