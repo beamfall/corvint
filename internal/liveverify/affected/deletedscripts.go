@@ -47,7 +47,7 @@ const WitnessDeletedScriptObserver = "DELETED_SCRIPT_OBSERVER"
 // files under script directories by location alone, and the deleted bytes may
 // not have been a shell script) keep the entry.
 func (graph *Graph) deletedShellScript(dirty string) bool {
-	if graph.root == "" || graph.sparse || !fs.ValidPath(dirty) || path.Ext(dirty) == "" {
+	if graph.ChangeStatusOf(dirty) != ChangeDeleted || graph.root == "" || graph.sparse || !fs.ValidPath(dirty) || path.Ext(dirty) == "" {
 		return false
 	}
 	if claimed := graph.claimantsOf(dirty); len(claimed) != 1 || claimed[0] != "shell" {
@@ -81,6 +81,11 @@ func (graph *Graph) observesDeletedScript(index int, tokens []pathToken, dirty s
 	id := graph.order[index]
 	if strings.HasPrefix(id, "go:") || graph.scopeExcludes(id, dirty) {
 		return false
+	}
+	// Other plugins need not describe computed command names. A unit that
+	// could reach this path cannot be ruled out from its tokens alone.
+	if !strings.HasPrefix(id, "shell:") {
+		return true
 	}
 	unit := graph.units[id]
 	if unit.WalkOpaque != "" || unit.PathTokensBounded || walksPath(unit.WalkDirectories, dirty) {
