@@ -40,6 +40,26 @@ with every passage verified, and the DCS-V1-404 ranking evaluation was identical
   empty generation inputs are rejected.
 - **Updater.** `corvint-update` reads private release assets through the GitHub API and explains
   inaccessible inventories.
+- **Speed.** `corvint impact` and other index reads take about half the time and well under half
+  the memory on a large repository. Affected-test planning does less matching work, and `affected`
+  refuses a stale `corvint` binary before it plans instead of after.
+- **Tests no longer left out of a selection.** Function tests are kept when new code lands outside
+  every coverage block. A Gradle Kotlin build file or version catalog changed above Java tests
+  keeps the plan open instead of selecting nothing, and a changed module build script selects the
+  tests of dependent modules. Every Swift process launcher is found across an import cycle.
+- **Runs no longer reported as passed.** A Playwright run that exited nonzero with no failed test,
+  a Playwright report that holds no test, a run whose test, config or lockfile changed while it
+  ran, and a mutant killed only because the sandbox failed to start are all refused. Playwright and
+  Vitest tests that never ran are `NOT_RUN`, not skipped. A run is incomplete when a leaked process
+  still holds the runner's output. An RSpec dry run, which reports every example as passed without
+  running it, is refused. `corvint-go-test-provider test-run` refuses flags given as packages.
+- **Live sessions.** A watched file that is deleted, or edited just before a run settles, counts as
+  a change.
+- **Change evidence.** Both verifiers read a runner receipt only against the plan whose digest it
+  records. A coverage path is credited to the longest tracked path it ends in. A failing result is
+  not hidden by a passing one in the same record.
+- **Run cleanup.** A timed-out JavaScript or Ruby coverage run ends together with its workers, and
+  a suite run ends when its command exits.
 - **Toolchain.** Built with go1.27.5 ([decision 0602](decisions/0602-go-1-27-5-revision-admitted-2026-12-20.md)).
 
 ### Removed since rc.3
@@ -74,6 +94,14 @@ All of these were `experimental`. There is no replacement command.
   the qualification replaced prometheus with `vuejs/core` for this reason.
 - Corpus setup (V1-5689): use a binary built with `-buildvcs=false`, and pass a `--manifest` path
   relative to `--root`.
+- Live sessions: a watched file that becomes unreadable, larger than 16 MiB or not a regular file
+  while the session is idle does not clear the last `passed` result. Run the session again.
+- Line coverage: in a nested Go module whose import path leaves out its directory, coverage can be
+  credited to a file of the same name at the repository root.
+- RSpec with its stock JSON formatter: a dry run set in spec code, or only inside a container, cannot
+  be detected. The Corvint formatter detects both.
+- Gradle: a module dependency added by a binary plugin or held in a variable is not seen when that
+  module's build script changes.
 
 ### Untouched-repository validation (V1-0019, RCF-V1-004)
 
