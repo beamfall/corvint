@@ -76,7 +76,7 @@ func gitRaw(ctx context.Context, root string, args ...string) ([]byte, error) {
 		"-c", "core.hooksPath=/dev/null", "-c", "core.fsmonitor=false", "-c", "commit.gpgsign=false", "-c", "tag.gpgsign=false",
 		"-c", "user.name=Proof Repositories", "-c", "user.email=proof-repositories@invalid",
 	}, args...)
-	c := exec.Command("git", argv...)
+	c := exec.Command("git", argv...) //nolint:gosec // G204: a fixed git program without a shell, hooks, prompts or ambient GIT_ variables
 	c.Dir = root
 	// An ambient Git pointer must not redirect an operation to another index.
 	for _, v := range os.Environ() {
@@ -125,7 +125,7 @@ func git(ctx context.Context, root string, args ...string) (string, error) {
 func sha(body []byte) string { h := sha256.Sum256(body); return hex.EncodeToString(h[:]) }
 
 func boundedRead(path string) ([]byte, error) {
-	f, err := os.Open(path)
+	f, err := os.Open(path) //nolint:gosec // G304: a record file the operator names, read within a byte limit
 	if err != nil {
 		return nil, err
 	}
@@ -252,7 +252,7 @@ func writeHashFile(path string) error {
 	if err != nil {
 		return err
 	}
-	return os.WriteFile(hashPath(path), []byte(sha(body)+"  "+filepath.Base(path)+"\n"), 0o644)
+	return os.WriteFile(hashPath(path), []byte(sha(body)+"  "+filepath.Base(path)+"\n"), 0o644) //nolint:gosec // G306: a public digest committed beside its record
 }
 
 // readHashed reads a strict JSON file that a committed hash file must match.
@@ -284,7 +284,7 @@ func createJSON(path, existsCode string, v any) error {
 	if err != nil {
 		return err
 	}
-	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644)
+	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644) //nolint:gosec // G304: a new public record at the path the operator names; O_EXCL never overwrites
 	if errors.Is(err, os.ErrExist) {
 		return refuse(existsCode, "%s exists", path)
 	}

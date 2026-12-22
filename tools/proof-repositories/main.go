@@ -165,7 +165,7 @@ func emit(w io.Writer, out string, v any) error {
 		_, err = fmt.Fprintf(w, "%s\n", body)
 		return err
 	}
-	return os.WriteFile(out, append(body, '\n'), 0o644)
+	return os.WriteFile(out, append(body, '\n'), 0o644) //nolint:gosec // G306: a public JSON record the operator asked for
 }
 
 func setupCheckManifest(fs *flag.FlagSet) ([]*string, func(context.Context, io.Writer) error) {

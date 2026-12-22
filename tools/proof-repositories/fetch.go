@@ -76,7 +76,7 @@ func checkUnmodified(ctx context.Context, root string) error {
 // fetchPin fetches one commit into a new directory and verifies it. It
 // executes nothing from the repository, and leaves no directory on a refusal.
 func fetchPin(ctx context.Context, m manifest, from, dest string) (err error) {
-	if err := os.Mkdir(dest, 0o755); errors.Is(err, os.ErrExist) {
+	if err := os.Mkdir(dest, 0o755); errors.Is(err, os.ErrExist) { //nolint:gosec // G301: a checkout of a public repository, no secrets inside
 		return refuse("destination-exists", "%s exists", dest)
 	} else if err != nil {
 		return err
