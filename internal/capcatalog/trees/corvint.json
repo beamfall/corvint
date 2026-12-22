@@ -495,6 +495,135 @@
     },
     {
       "path": [
+        "ci"
+      ],
+      "command": "corvint ci",
+      "summary": "Plan one CI pipeline once and report on it (experimental, GHA-V1)",
+      "usage": [
+        "corvint ci manifest --plan PATH --plan-digest DIGEST --runner NAME --out PATH",
+        "corvint [--root PATH] ci plan --base FULL_COMMIT_ID --out PATH [--go-shards N] [--durations PATH]... [--accept-stale-binary]",
+        "corvint ci shadow-report --plan PATH --plan-digest DIGEST --full-plan PATH --full-plan-digest DIGEST [--out PATH] RECEIPT...",
+        "corvint ci summary --plan PATH --plan-digest DIGEST [--archive-digest DIGEST]"
+      ],
+      "flags": [
+        "--accept-stale-binary",
+        "--archive-digest",
+        "--base",
+        "--durations",
+        "--full-plan",
+        "--full-plan-digest",
+        "--go-shards",
+        "--out",
+        "--plan",
+        "--plan-digest",
+        "--root",
+        "--runner"
+      ],
+      "required": [],
+      "example": "corvint ci manifest --plan PATH --plan-digest DIGEST --runner NAME --out PATH",
+      "help": "corvint ci --help"
+    },
+    {
+      "path": [
+        "ci",
+        "manifest"
+      ],
+      "command": "corvint ci manifest",
+      "summary": "",
+      "usage": [
+        "corvint ci manifest --plan PATH --plan-digest DIGEST --runner NAME --out PATH"
+      ],
+      "flags": [
+        "--out",
+        "--plan",
+        "--plan-digest",
+        "--runner"
+      ],
+      "required": [
+        "--plan PATH",
+        "--plan-digest DIGEST",
+        "--runner NAME",
+        "--out PATH"
+      ],
+      "example": "corvint ci manifest --plan PATH --plan-digest DIGEST --runner NAME --out PATH",
+      "help": "corvint ci manifest --help"
+    },
+    {
+      "path": [
+        "ci",
+        "plan"
+      ],
+      "command": "corvint ci plan",
+      "summary": "",
+      "usage": [
+        "corvint [--root PATH] ci plan --base FULL_COMMIT_ID --out PATH [--go-shards N] [--durations PATH]... [--accept-stale-binary]"
+      ],
+      "flags": [
+        "--accept-stale-binary",
+        "--base",
+        "--durations",
+        "--go-shards",
+        "--out",
+        "--root"
+      ],
+      "required": [
+        "--base FULL_COMMIT_ID",
+        "--out PATH"
+      ],
+      "example": "corvint ci plan --base FULL_COMMIT_ID --out PATH",
+      "help": "corvint ci plan --help"
+    },
+    {
+      "path": [
+        "ci",
+        "shadow-report"
+      ],
+      "command": "corvint ci shadow-report",
+      "summary": "",
+      "usage": [
+        "corvint ci shadow-report --plan PATH --plan-digest DIGEST --full-plan PATH --full-plan-digest DIGEST [--out PATH] RECEIPT..."
+      ],
+      "flags": [
+        "--full-plan",
+        "--full-plan-digest",
+        "--out",
+        "--plan",
+        "--plan-digest"
+      ],
+      "required": [
+        "--plan PATH",
+        "--plan-digest DIGEST",
+        "--full-plan PATH",
+        "--full-plan-digest DIGEST",
+        "RECEIPT..."
+      ],
+      "example": "corvint ci shadow-report --plan PATH --plan-digest DIGEST --full-plan PATH --full-plan-digest DIGEST RECEIPT...",
+      "help": "corvint ci shadow-report --help"
+    },
+    {
+      "path": [
+        "ci",
+        "summary"
+      ],
+      "command": "corvint ci summary",
+      "summary": "",
+      "usage": [
+        "corvint ci summary --plan PATH --plan-digest DIGEST [--archive-digest DIGEST]"
+      ],
+      "flags": [
+        "--archive-digest",
+        "--plan",
+        "--plan-digest"
+      ],
+      "required": [
+        "--plan PATH",
+        "--plan-digest DIGEST"
+      ],
+      "example": "corvint ci summary --plan PATH --plan-digest DIGEST",
+      "help": "corvint ci summary --help"
+    },
+    {
+      "path": [
         "context"
       ],
       "command": "corvint context",
@@ -949,7 +1078,9 @@
       "command": "corvint test",
       "summary": "Run the affected test set (experimental, STR-V0)",
       "usage": [
-        "corvint [--root PATH] test --base FULL_COMMIT_ID [--shard I/N] [--placement universe|balanced|measured [--shard-plan PATH]] [--profile local|ci [--confine PATH]] [--go-parallel N] [--line-index FILE] [--format json] [--dry-run [--summary|--full|--pins]] [--manifest PATH] [--receipt PATH] [--accept-stale-binary]"
+        "corvint [--root PATH] test --base FULL_COMMIT_ID [--shard I/N] [--placement universe|balanced|measured [--shard-plan PATH]] [--profile local|ci [--confine PATH]] [--go-parallel N] [--line-index FILE] [--format json] [--dry-run [--summary|--full|--pins]] [--manifest PATH] [--receipt PATH] [--accept-stale-binary]",
+        "corvint test --base FULL_COMMIT_ID --placement measured --shard-plan PATH --plan-digest DIGEST --runner NAME [--shard I/N] [--receipt PATH] [--accept-stale-binary]",
+        "corvint test --base FULL_COMMIT_ID --placement measured --shard-plan PATH --plan-digest DIGEST --runner NAME --shard I/N"
       ],
       "flags": [
         "--accept-stale-binary",
@@ -963,9 +1094,11 @@
         "--manifest",
         "--pins",
         "--placement",
+        "--plan-digest",
         "--profile",
         "--receipt",
         "--root",
+        "--runner",
         "--shard",
         "--shard-plan",
         "--summary"

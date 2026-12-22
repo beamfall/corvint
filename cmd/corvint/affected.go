@@ -236,6 +236,10 @@ type affectedGoProvider struct {
 	// the wire.
 	compile     []string
 	compileOver int
+	// all is the sorted import paths of every Go unit that declares a test,
+	// what the kill switch runs instead of Packages (NMS-V1-008). It is not
+	// on the wire.
+	all []string
 }
 
 // affectedAdvice is the grounded check list (AFP-V0-009). Checks is ordered
@@ -916,6 +920,16 @@ func setAffectedSelectionProfile(invocation *affectedInvocation, value string) e
 }
 
 func runAffected(ctx context.Context, invocation affectedInvocation, stdout, stderr io.Writer) int {
+	// NMS-V1-008: a kill-switch value outside the grammar exits 2 before any
+	// planning, on every form that plans a selection.
+	var selectionSwitch killswitch.Switch
+	if affectedPlans(invocation) {
+		var err error
+		if selectionSwitch, err = affectedSelectionSwitch(); err != nil {
+			emitError(stderr, err)
+			return 2
+		}
+	}
 	if invocation.PlaywrightList != "" {
 		return runAffectedDiscovery(ctx, invocation, stdout, stderr)
 	}
@@ -929,21 +943,13 @@ func runAffected(ctx context.Context, invocation affectedInvocation, stdout, std
 		return runAffectedOwnershipAudit(ctx, invocation, stdout, stderr)
 	}
 	if invocation.JobsDeclaration != "" {
-		return runAffectedJobs(ctx, invocation, stdout, stderr)
+		return runAffectedJobs(ctx, invocation, selectionSwitch, stdout, stderr)
 	}
 	if invocation.ProposeDataMap != "" {
 		return runAffectedProposeDataMap(invocation, stdout, stderr)
 	}
-	// RNC-V1-008: a kill-switch value outside the kill-switch grammar exits
-	// 2 before any planning. A valid switch is applied by corvint test; the
-	// frozen affected-plan/1 document has no FULL kill-switch state yet
-	// (CCF-V1-006), so this command says on stderr that its plan is not
-	// widened.
-	if selectionSwitch, err := killswitch.FromEnv(os.Getenv); err != nil {
-		emitError(stderr, &gokernel.Error{Code: killswitch.CodeUnknown, Message: err.Error()})
-		return 2
-	} else if selectionSwitch.Active() {
-		_, _ = fmt.Fprintf(stderr, "corvint affected: KILL-SWITCH %s; this plan is not widened by it, corvint test applies it\n", selectionSwitch.Describe())
+	if selectionSwitch.Active() {
+		writeAffectedSwitch(stderr, selectionSwitch)
 	}
 	if invocation.Head != "" {
 		// AFP-V0-9989: plan a clean checkout of --head, written from Git
@@ -958,7 +964,7 @@ func runAffected(ctx context.Context, invocation affectedInvocation, stdout, std
 	}
 	invocation.sharedVia = !invocation.Full
 	if invocation.ByPath {
-		return runAffectedByPath(ctx, invocation, stdout, stderr)
+		return runAffectedByPath(ctx, invocation, selectionSwitch, stdout, stderr)
 	}
 	var receipt any
 	var err error
@@ -971,6 +977,7 @@ func runAffected(ctx context.Context, invocation affectedInvocation, stdout, std
 	}
 	if err == nil {
 		receipt, err = degradeStaleAffected(ctx, invocation.Root, receipt, invocation.AcceptStaleBinary, stdout, stderr)
+		receipt = applyAffectedSwitch(receipt, selectionSwitch)
 	}
 	if err == nil && !invocation.Full {
 		receipt, err = compactAffectedReceipt(receipt)
@@ -2381,14 +2388,28 @@ func providerGoProjection(graph *affected.Graph, plan affected.Plan) affectedGoP
 	if len(compile) > providerMaxPackagePatterns {
 		compile, compileOver = nil, len(compile)
 	}
-	packages := providerGoPackages(plan)
+	packages, all := providerGoPackages(plan), providerGoTested(graph)
 	if len(packages) == 0 {
-		return affectedGoProvider{Packages: []string{}, State: providerStateEmpty, noGoUnits: !graphHasGoUnit(graph), compile: compile, compileOver: compileOver}
+		return affectedGoProvider{Packages: []string{}, State: providerStateEmpty, noGoUnits: !graphHasGoUnit(graph), compile: compile, compileOver: compileOver, all: all}
 	}
 	if len(packages) > providerMaxPackagePatterns {
-		return affectedGoProvider{Packages: []string{}, State: providerStateBoundExceeded, compile: compile, compileOver: compileOver}
+		return affectedGoProvider{Packages: []string{}, State: providerStateBoundExceeded, compile: compile, compileOver: compileOver, all: all}
 	}
-	return affectedGoProvider{Packages: packages, State: providerStateRunnable, compile: compile, compileOver: compileOver}
+	return affectedGoProvider{Packages: packages, State: providerStateRunnable, compile: compile, compileOver: compileOver, all: all}
+}
+
+// providerGoTested is the sorted import paths of the graph's Go units that
+// declare a test file.
+func providerGoTested(graph *affected.Graph) []string {
+	var packages []string
+	for _, id := range graph.UnitIDs() {
+		path, isGo := strings.CutPrefix(id, "go:")
+		if unit, ok := graph.Unit(id); isGo && ok && len(unit.Tests) > 0 {
+			packages = append(packages, path)
+		}
+	}
+	slices.Sort(packages)
+	return packages
 }
 
 // providerGoUntested is the sorted import paths of the Go units that declare

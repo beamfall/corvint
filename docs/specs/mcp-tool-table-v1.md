@@ -184,11 +184,10 @@ R13 (2026-11-09); PROD-TEST-013)
 
 Delivered state (V1-5447, 2026-11-11):
 
-- No command line reads `CORVINT_SELECTION` yet: neither `corvint affected` nor `corvint test`
-  parses it, so there is no second parser to keep in step. "The CLI grammar" is the grammar of the
-  kill-switch requirement of change `narrowing-measurement`, implemented once in
-  `internal/selectionswitch` (`Parse`); the `affected` tool is its only caller, and the command line
-  must call the same `Parse` when that change lands.
+- "The CLI grammar" is NMS-V1-008, implemented once in `internal/testrunner/killswitch` and read by
+  `corvint affected`, `test`, `watch` and this tool. `internal/selectionswitch` holds the tool's view
+  of the parsed value and no grammar. It is stricter on one point: a value that names a runner twice
+  is unknown here and one runner on the command line. The tool selects every test either way.
 - Runner names are checked against the seven runner tokens (`testid.Runners`). A
   `full:<runner>[,<runner>]` value that names any other runner is an unknown value with reason
   `kill-switch-value-unknown`, as that change's kill-switch requirement (NMS-V1-008) classifies

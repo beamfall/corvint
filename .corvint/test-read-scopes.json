@@ -470,6 +470,7 @@
       "internal/cem/witnesspaths/",
       "internal/cem/workflow/",
       "internal/cemcode/",
+      "internal/ciplan/",
       "internal/cliapp/",
       "internal/clitree/",
       "internal/command/flows/",
@@ -727,6 +728,7 @@
       "internal/cem/witnesspaths/",
       "internal/cem/workflow/",
       "internal/cemcode/",
+      "internal/ciplan/",
       "internal/cliapp/",
       "internal/clitree/",
       "internal/command/flows/",
@@ -1041,6 +1043,9 @@
     "internal/cem/workflow": [
       "protocol/cem-1.0/stable/repository-envelope-packet/"
     ],
+    "internal/ciplan": [
+      "docs/AUTOMATION.md"
+    ],
     "internal/command/flows": [
       ".claude/hooks/",
       ".codex/hooks.json",
@@ -1277,6 +1282,7 @@
       "internal/cem/witnesspaths/",
       "internal/cem/workflow/",
       "internal/cemcode/",
+      "internal/ciplan/",
       "internal/cliapp/",
       "internal/clitree/",
       "internal/command/flows/",
@@ -1520,6 +1526,7 @@
       "internal/cem/witnesspaths/",
       "internal/cem/workflow/",
       "internal/cemcode/",
+      "internal/ciplan/",
       "internal/cliapp/",
       "internal/clierror/",
       "internal/clitree/",
@@ -2012,6 +2019,7 @@
       "Makefile",
       "script/gen-spec-requirements.sh"
     ],
+    "tools/narrowing-measure": [],
     "tools/plugin-dirs": [],
     "tools/rcf-currency": [
       ".corvint/test-selection.json",

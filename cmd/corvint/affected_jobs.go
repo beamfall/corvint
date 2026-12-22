@@ -15,6 +15,7 @@ import (
 	"github.com/Beamfall/corvint/internal/gokernel"
 	"github.com/Beamfall/corvint/internal/jobinputs"
 	"github.com/Beamfall/corvint/internal/liveverify/affected/golang"
+	"github.com/Beamfall/corvint/internal/testrunner/killswitch"
 )
 
 // parseAffectedJobsOptions reads `affected jobs --base FULL_COMMIT_ID
@@ -66,7 +67,7 @@ func parseAffectedJobsOptions(rest []string) (affectedInvocation, error) {
 // runAffectedJobs writes the corvint-ci-job-plan/0 of the range: exit 0 with
 // a plan, 3 when the declaration cannot be read (every job then runs), 2 on
 // an input or planning error.
-func runAffectedJobs(ctx context.Context, invocation affectedInvocation, stdout, stderr io.Writer) int {
+func runAffectedJobs(ctx context.Context, invocation affectedInvocation, selectionSwitch killswitch.Switch, stdout, stderr io.Writer) int {
 	plan := jobinputs.Plan{Profile: jobinputs.PlanProfile, Tool: "affected jobs", Base: invocation.Base, Declaration: invocation.JobsDeclaration, Jobs: []jobinputs.JobResult{}}
 	declarationPath := invocation.JobsDeclaration
 	full := declarationPath
@@ -116,13 +117,29 @@ func runAffectedJobs(ctx context.Context, invocation affectedInvocation, stdout,
 	evidence.GoDirectories = func(packages jobinputs.GoPackages) (map[string]string, error) {
 		return jobinputs.GoDirectories(ctx, invocation.Root, "", nil, packages)
 	}
-	plan.Jobs = jobinputs.Evaluate(declaration, declarationPath, evidence)
+	plan.Jobs = applyJobsSwitch(jobinputs.Evaluate(declaration, declarationPath, evidence), selectionSwitch)
 	plan.OK = true
 	if err := gokernel.WriteCanonicalJSON(stdout, plan); err != nil {
 		emitError(stderr, &gokernel.Error{Code: "output-failed", Message: "cannot write the job plan"})
 		return 2
 	}
 	return 0
+}
+
+// applyJobsSwitch runs every job the plan would skip while the kill switch is
+// set (NMS-V1-008). A job may run tests of any runner, so a runner list runs
+// every job too.
+func applyJobsSwitch(jobs []jobinputs.JobResult, selectionSwitch killswitch.Switch) []jobinputs.JobResult {
+	if !selectionSwitch.Active() {
+		return jobs
+	}
+	for index := range jobs {
+		if jobs[index].Decision == jobinputs.DecisionSkip {
+			jobs[index].Decision, jobs[index].Reason = jobinputs.DecisionRun, killswitch.Reason
+			jobs[index].Witnesses = []jobinputs.Witness{{Kind: killswitch.Reason, Detail: selectionSwitch.Describe()}}
+		}
+	}
+	return jobs
 }
 
 // affectedJobsTree lists revision's tree with blob sizes, and the byte size

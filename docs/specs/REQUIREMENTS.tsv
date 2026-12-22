@@ -5625,6 +5625,42 @@ GENESIS-022	docs/specs/genesis-backfill.md	a model result MAY create only a `MOD
 GENESIS-023	docs/specs/genesis-backfill.md	unchanged immutable inputs and an unchanged routing profile MUST reuse the prior	unrecorded	-
 GENESIS-024	docs/specs/genesis-backfill.md	activation MUST emit a canonical, source-content-free receipt whose operational	unrecorded	-
 GENESIS-025	docs/specs/genesis-backfill.md	(proposed 2026-09-22, V1-0008, not accepted) an activation MUST end within its t	unrecorded	-
+GHA-V1-001	docs/specs/github-action-v1.md	(accepted by the owner, 2026-12-22; V1-5829; delivery experimental) One action p	owner	2026-12-22; V1-5829
+GHA-V1-002	docs/specs/github-action-v1.md	(accepted by the owner, 2026-12-22; V1-5829; delivery experimental) Verified bin	owner	2026-12-22; V1-5829
+GHA-V1-003	docs/specs/github-action-v1.md	(accepted by the owner, 2026-12-22; V1-5829; delivery experimental) Base resolut	owner	2026-12-22; V1-5829
+GHA-V1-017	docs/specs/github-action-v1.md	(accepted by the owner, 2026-12-22; V1-5829; delivery experimental) Pull request	owner	2026-12-22; V1-5829
+GHA-V1-018	docs/specs/github-action-v1.md	(accepted by the owner, 2026-12-22; V1-5838; delivery experimental) One plan art	owner	2026-12-22; V1-5838
+GHA-V1-004	docs/specs/github-action-v1.md	(accepted by the owner, 2026-12-22; V1-5838; delivery experimental) The plan and	owner	2026-12-22; V1-5838
+GHA-V1-005	docs/specs/github-action-v1.md	(accepted by the owner, 2026-12-22; V1-5838; delivery experimental) Run exactly	owner	2026-12-22; V1-5838
+GHA-V1-006	docs/specs/github-action-v1.md	(accepted by the owner, 2026-12-22; V1-5829; delivery experimental) Unsure means	owner	2026-12-22; V1-5829
+GHA-V1-007	docs/specs/github-action-v1.md	(accepted by the owner, 2026-12-22; V1-5829; delivery experimental) The non-code	owner	2026-12-22; V1-5829
+GHA-V1-008	docs/specs/github-action-v1.md	(accepted by the owner, 2026-12-22; V1-5829; delivery experimental) Config and e	owner	2026-12-22; V1-5829
+GHA-V1-009	docs/specs/github-action-v1.md	(accepted by the owner, 2026-12-22; V1-5829; delivery experimental) Kill switch	owner	2026-12-22; V1-5829
+GHA-V1-010	docs/specs/github-action-v1.md	(accepted by the owner, 2026-12-22; V1-5829; delivery experimental) One always-r	owner	2026-12-22; V1-5829
+GHA-V1-011	docs/specs/github-action-v1.md	(accepted by the owner, 2026-12-22; V1-5838; delivery experimental) Job summary	owner	2026-12-22; V1-5838
+GHA-V1-012	docs/specs/github-action-v1.md	(accepted by the owner, 2026-12-22; V1-5829; delivery experimental) Platforms	owner	2026-12-22; V1-5829
+GHA-V1-013	docs/specs/github-action-v1.md	(accepted by the owner, 2026-12-22; V1-5829; delivery experimental) Full mode fo	owner	2026-12-22; V1-5829
+GHA-V1-014	docs/specs/github-action-v1.md	(accepted by the owner, 2026-12-22; V1-5829; delivery experimental) Pinned versi	owner	2026-12-22; V1-5829
+GHA-V1-015	docs/specs/github-action-v1.md	(accepted by the owner, 2026-12-22; V1-5829; delivery experimental) Licence	owner	2026-12-22; V1-5829
+GHA-V1-016	docs/specs/github-action-v1.md	(accepted by the owner, 2026-12-22; V1-5829; delivery experimental) Release of t	owner	2026-12-22; V1-5829
+GHA-V1-020	docs/specs/github-action-v1.md	(accepted by the owner, 2026-12-22; V1-5838; delivery experimental) Shadow mode	owner	2026-12-22; V1-5838
+GHA-V1-021	docs/specs/github-action-v1.md	(accepted by the owner, 2026-12-22; V1-5829; delivery experimental) PR comment f	owner	2026-12-22; V1-5829
+GHA-V1-022	docs/specs/github-action-v1.md	(accepted by the owner, 2026-12-22; V1-5829; delivery experimental) Docs drift s	owner	2026-12-22; V1-5829
+GHA-V1-023	docs/specs/github-action-v1.md	(accepted by the owner, 2026-12-22; V1-5829; delivery experimental) Flow gaps st	owner	2026-12-22; V1-5829
+GHA-V1-024	docs/specs/github-action-v1.md	(accepted by the owner, 2026-12-22; V1-5829; delivery experimental) Tasks ticket	owner	2026-12-22; V1-5829
+GHA-V1-025	docs/specs/github-action-v1.md	(accepted by the owner, 2026-12-22; V1-5829; delivery experimental) Starter work	owner	2026-12-22; V1-5829
+GHA-V1-026	docs/specs/github-action-v1.md	(accepted by the owner, 2026-12-22; V1-5829; delivery experimental) Index cache	owner	2026-12-22; V1-5829
+GHA-V1-027	docs/specs/github-action-v1.md	(accepted by the owner, 2026-12-22; V1-5829; delivery experimental) Widen-only `	owner	2026-12-22; V1-5829
+GHA-V1-028	docs/specs/github-action-v1.md	(accepted by the owner, 2026-12-22; V1-5829; delivery experimental) `working-dir	owner	2026-12-22; V1-5829
+GHA-V1-029	docs/specs/github-action-v1.md	(accepted by the owner, 2026-12-22; V1-5829; delivery experimental) Static check	owner	2026-12-22; V1-5829
+GHA-V1-030	docs/specs/github-action-v1.md	(accepted by the owner, 2026-12-22; V1-5829; delivery experimental) Shadow next	owner	2026-12-22; V1-5829
+GHA-V1-031	docs/specs/github-action-v1.md	(accepted by the owner, 2026-12-22; V1-5829; delivery experimental) What the cut	owner	2026-12-22; V1-5829
+GHA-V1-032	docs/specs/github-action-v1.md	(accepted by the owner, 2026-12-22; V1-5829; delivery experimental) Deadline	owner	2026-12-22; V1-5829
+GHA-V1-033	docs/specs/github-action-v1.md	(accepted by the owner, 2026-12-22; V1-5829; delivery experimental) Daily full r	owner	2026-12-22; V1-5829
+GHA-V1-040	docs/specs/github-action-v1.md	(accepted by the owner, 2026-12-22; V1-5829; delivery experimental) Tag starts t	owner	2026-12-22; V1-5829
+GHA-V1-041	docs/specs/github-action-v1.md	(accepted by the owner, 2026-12-22; V1-5829; delivery experimental) Owner approv	owner	2026-12-22; V1-5829
+GHA-V1-042	docs/specs/github-action-v1.md	(accepted by the owner, 2026-12-22; V1-5829; delivery experimental) Protected ta	owner	2026-12-22; V1-5829
+GHA-V1-043	docs/specs/github-action-v1.md	(accepted by the owner, 2026-12-22; V1-5829; delivery experimental) The action c	owner	2026-12-22; V1-5829
 GAG-V0-001	docs/specs/go-archive-gate-v0.md	The gate MUST create one private parent directory under `${TMPDIR:-/tmp}` with a	unrecorded	-
 GAG-V0-002	docs/specs/go-archive-gate-v0.md	The gate MUST export `HOME`, `TMPDIR`, `GOTMPDIR`, and `GOCACHE` to those privat	unrecorded	-
 GAG-V0-003	docs/specs/go-archive-gate-v0.md	The gate MUST pin the toolchain to the locally installed one rather than allowin	unrecorded	-
@@ -6843,6 +6879,17 @@ MER-V0-017	docs/specs/migration-evidence-ratchet-v0.md	`corvint migration-ratche
 MER-V0-018	docs/specs/migration-evidence-ratchet-v0.md	A record MAY carry `source` `{commit, path, start, end}` naming the 1-based	unrecorded	-
 MER-V0-098	docs/specs/migration-evidence-ratchet-v0.md	(standing lane auto-accept, 2026-10-28; V1-2915) `migration-ratchet seal` MUST a	standing	2026-10-28; V1-2915
 MER-V0-099	docs/specs/migration-evidence-ratchet-v0.md	(standing lane auto-accept, 2026-10-28; V1-2915) A profile with record `source`	standing	2026-10-28; V1-2915
+NMS-V1-001	docs/specs/narrowing-measurement-v1.md	(accepted by the owner, 2026-12-22; V1-5838; delivery experimental) Narrowing ra	owner	2026-12-22; V1-5838
+NMS-V1-002	docs/specs/narrowing-measurement-v1.md	(accepted by the owner, 2026-12-22; V1-5838; delivery experimental) Cost ratio f	owner	2026-12-22; V1-5838
+NMS-V1-003	docs/specs/narrowing-measurement-v1.md	(accepted by the owner, 2026-12-22; V1-5838; delivery experimental) Publish-only	owner	2026-12-22; V1-5838
+NMS-V1-004	docs/specs/narrowing-measurement-v1.md	(accepted by the owner, 2026-12-22; V1-5838; delivery experimental) Zero misses	owner	2026-12-22; V1-5838
+NMS-V1-005	docs/specs/narrowing-measurement-v1.md	(accepted by the owner, 2026-12-22; V1-5838; delivery experimental) Replay sourc	owner	2026-12-22; V1-5838
+NMS-V1-006	docs/specs/narrowing-measurement-v1.md	(accepted by the owner, 2026-12-22; V1-5838; delivery experimental) The report s	owner	2026-12-22; V1-5838
+NMS-V1-007	docs/specs/narrowing-measurement-v1.md	(accepted by the owner, 2026-12-22; delivery not-started) Freeze and demote	owner	2026-12-22
+NMS-V1-008	docs/specs/narrowing-measurement-v1.md	(accepted by the owner, 2026-12-22; V1-5838; delivery experimental) Kill switch	owner	2026-12-22; V1-5838
+NMS-V1-009	docs/specs/narrowing-measurement-v1.md	(accepted by the owner, 2026-12-22; V1-5838; delivery experimental) Every fallba	owner	2026-12-22; V1-5838
+NMS-V1-010	docs/specs/narrowing-measurement-v1.md	(accepted by the owner, 2026-12-22; V1-5838; delivery experimental) Replay corpo	owner	2026-12-22; V1-5838
+NMS-V1-011	docs/specs/narrowing-measurement-v1.md	(accepted by the owner, 2026-12-22; delivery not-started) Agreement figure	owner	2026-12-22
 NJB-001	docs/specs/native-jvm-bridge-analyzer-candidates-v0.md	each family is one exact profile/target tuple and a standalone CLI package; no	unrecorded	-
 NJB-002	docs/specs/native-jvm-bridge-analyzer-candidates-v0.md	canonical one-LF JSON input/output is bounded before decode, base64 decode, fact	unrecorded	-
 NJB-003	docs/specs/native-jvm-bridge-analyzer-candidates-v0.md	facts are typed, ordered, and digest-bound by the bridge-owned 14-field evidence	unrecorded	-

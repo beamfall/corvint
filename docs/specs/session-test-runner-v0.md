@@ -203,9 +203,11 @@ of every requirement below and the binding gate until this spec is promoted.
 - `STR-V0-011`: Receipts are evidence only. They MUST NOT feed ranking, selection, learning or
   authority; a later CEM citation needs its own accepted requirement. The accepted readers
   besides `verify-shards` are AFP-V0-2487's advisory `--fail-fast-order`, which reorders the
-  disclosed plan for its reader and changes no selection, run order, shard or authority, and the
+  disclosed plan for its reader and changes no selection, run order, shard or authority, the
   run evidence store (RVD-V1-006, RVD-V1-007), which reports stored receipts in `flows status`
-  and `test-evidence` and never feeds selection (RVD-V1-011).
+  and `test-evidence` and never feeds selection (RVD-V1-011), and two report-only readers:
+  `tools/narrowing-measure` (NMS-V1-001, NMS-V1-002, NMS-V1-004) and `corvint ci shadow-report`
+  (GHA-V1-020). Neither changes a plan, a selection or what runs.
 - `STR-V0-012`: Local and CI SHALL run the same binary code path. The CI profile adds only
   admission: planner and runner built outside the PR checkout from the reviewed pinned source
   (AFP-V0-013/028), the merge-queue backstop and the forward-qualification trip and kill switch

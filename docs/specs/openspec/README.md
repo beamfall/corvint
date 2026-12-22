@@ -97,14 +97,14 @@ the proposal header serves.
 | `flow-schema-version` | Schema version for the flow file | PROD-INT-016 | waiting for owner |
 | `flows-status-report` | `corvint flows status`, joining run results to flows | PROD-TEST-010 | waiting for owner |
 | `flows-unlinked-tests-report` | Report of E2E tests with no flow link; those tests always run | PROD-TEST-005 | accepted |
-| `github-action` | The GitHub Action in `beamfall/corvint-action` (R22 to R25) | PROD-TEST-012; PROD-INT-006 | waiting for owner |
+| `github-action` | The GitHub Action in `beamfall/corvint-action` (R22 to R25) | PROD-TEST-012; PROD-INT-006 | accepted |
 | `how-rewrite` | Rewrite of `corvint how` | PROD-DOCS-007; PROD-INT-004 | accepted |
 | `jest-provider` | Jest runner provider, line-exact (R7, R8) | PROD-TEST-006, 008, 011 | waiting for owner |
 | `line-evidence` | Line-level evidence behind line-exact selection (R8, R9) | PROD-TEST-008 | accepted |
 | `hub-read-scopes` | Declared read scopes for the hub test packages, with whole-repository tests moved out (V1-5201, V1-5234) | PROD-TEST-001, 002 | waiting for owner |
 | `macos-required-shards` | Required macOS checks on the release candidate | PROD-INT-015 | waiting for owner |
 | `mcp-tool-table` | One table of MCP tool names and schemas; one `corvint-docs mcp` server (R13, R30) | PROD-DOCS-001, 010; PROD-TEST-009 | waiting for owner |
-| `narrowing-measurement` | Narrowing measurement, the tiered bar and the `CORVINT_SELECTION` kill switch (R13, R16) | PROD-TEST-002, 008, 011; PROD-INT-007, 008 | waiting for owner |
+| `narrowing-measurement` | Narrowing measurement, the tiered bar and the `CORVINT_SELECTION` kill switch (R13, R16) | PROD-TEST-002, 008, 011; PROD-INT-007, 008 | accepted |
 | `non-code-map` | Non-code files run everything by default; proven map entries narrow | PROD-TEST-002, 008, 012 | waiting for owner |
 | `openspec-check` | Go check of the change folders and of the propose, apply and archive stages, and validation by the OpenSpec command (R41, H12) | PROD-INT-011, 010 | waiting for owner |
 | `per-test-durations` | Per-test durations in every runner's receipt (R19) | PROD-TEST-016 | waiting for owner |

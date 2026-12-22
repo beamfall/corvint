@@ -17,7 +17,7 @@ The compiled-in contract remains active and unchanged.
 - Claim: One compiled-in contract drives every blocking runner by canonical test ID and runner instance; every fallback runs a full command with a reason.
 - Status: accepted / partial. Change `runner-contract` auto-accepted under G14 (decision 0596); tasks 1 to 4, 6 and 9 delivered under V1-5416; task 5 (but Minitest) and part of task 7 under V1-5443.
 - Exists: `internal/testrunner/contract` (Go, Vitest, Playwright, Jest, pytest and RSpec select and parse; Minitest runs full); the `corvint test` `contract` adapter running narrowed Vitest, Jest, Playwright, pytest and RSpec selections with per-test receipt results (RNC-V1-019); `internal/testrunner/killswitch` (NMS-V1-008 grammar) on `corvint test`, `affected` and `watch`; `.corvint/test-commands.json` with built-in defaults; `unowned-path` and `runner-removed` FULL plans.
-- Blocked on: Minitest selection and parser (task 5); the kill switch in agent hooks, MCP, the Action and a widened `affected` plan (task 7); tasks 8, 10, 11, 12; deleting Corvint's old declaration edits `.github/`.
+- Blocked on: Minitest selection and parser (task 5); the kill switch in the agent hook command (change `agent-packages`) and the Action (task 7); tasks 8, 10, 11, 12; deleting Corvint's old declaration edits `.github/`.
 - Read next: Requirements; Surfaces; Traceability.
 
 ## User and boundary
@@ -185,11 +185,14 @@ off). `corvint test` applies it: `full` plans FULL with reason `kill-switch`, `f
 every instance of each named runner (Go: its whole universe and each nested module) in full and keeps the others narrowed,
 the manifest and receipt record `killSwitch`, and stderr prints `corvint-test: KILL-SWITCH`. An
 unknown value exits 2 with `kill-switch-value-unknown` and runs nothing on `corvint test`,
-`corvint affected` and `corvint watch`. `corvint affected` names an active switch on stderr without
-widening its frozen plan, and `corvint watch`, which answers only narrowed Go selections, refuses a
-switch that sends Go to its full command with `kill-switch-full-unsupported`. Not yet built: the
-FULL kill-switch state in the `corvint affected` plan (frozen output, CCF-V1-006), agent hooks, the
-MCP tools and the GitHub Action.
+`corvint affected` and `corvint watch`. `corvint affected` names an active switch on stderr and in
+the plan's degradations; either form makes the plan's one scope UNKNOWN with the unknown
+`kill-switch`. `full` makes the compact verdict full, and a runner list makes only the named
+runners full there; the unit list stays as it was (NMS-V1-008). `corvint affected jobs` runs every declared job under any active switch. `corvint watch`,
+which answers only narrowed Go selections, refuses a switch that sends Go to its full command with
+`kill-switch-full-unsupported`. The MCP `affected` tool selects every test (MTT-V1-008).
+`killswitch.Read` is the answer an agent hook gives: a value outside the grammar selects every test.
+Not yet built: the agent hook command (change `agent-packages`) and the GitHub Action repository.
 
 **Scenario: Jest only**
 - WHEN the kill switch is set for Jest only
@@ -486,8 +489,8 @@ Delivered by ticket V1-5443 (build-log `docs/build-log/2026-11-13-runner-contrac
   `Input.KillSwitch` and `testinventory.Verdict.ForceFull` apply it in `corvint test`; the
   manifest and receipt gain `killSwitch`.
 - NOT_PRODUCED by V1-5443: the Minitest selection and parser (the Ruby hook is the line-coverage
-  collector; build log), the kill switch's widened `affected` plan, hooks, MCP and Action surfaces,
-  and tasks 8, 10, 11 and 12 (build log).
+  collector; build log), the kill switch in the agent hook command and the Action repository, and
+  tasks 8, 10, 11 and 12 (build log).
 
 ## Traceability
 
@@ -500,7 +503,7 @@ Delivered by ticket V1-5443 (build-log `docs/build-log/2026-11-13-runner-contrac
 | RNC-V1-005 | `TestRNCV1005GoReport`, `TestRNCV1005VitestReport`, `TestRNCV1005PlaywrightReport`, `TestRNCV1005GoTruncatedLineIsReported`, `TestRNCV1005FileLevelFailuresFailTheRun`, `TestRNCV1005JestReport`, `TestRNCV1005PytestReport`, `TestRNCV1005RSpecSelectionAndReport` (`internal/testrunner/contract`); `TestRNCV1019ContractRunRecordsPerTestResults` (`internal/sessiontest`); `TestRNCV1010JestSelectionRunsEndToEnd` (`cmd/corvint`) |
 | RNC-V1-006 | `TestRNCV1006MissingResultsAreNotRun`, `TestRNCV1006GoPackageThatEndsAbnormallyIsIncomplete`, `TestRNCV1006DuplicateResultsKeepTheMostSevere`, `TestRNCV1006RunRecordsFailureIncompletenessAndDuplicates` (`internal/testrunner/contract`); `TestRNCV1019ContractRunFailsClosed`, `TestRNCV1006OmittedInventoriedTestIsNotRun`, `TestRNCV1006ContractUnitsCarryListedTests` (`internal/sessiontest`); `TestRNCV1006ListedTestsOfUnchangedFiles` (`internal/testinventory`) |
 | RNC-V1-007 | `TestRNCV1007RunnerKinds` (`internal/testrunner/contract`); `TestRNCV1019ContractUnitsPlanTheSelectedFiles` (`internal/sessiontest`); the frozen `affected` plan signal is NOT_PRODUCED |
-| RNC-V1-008 | `TestRNCV1008KillSwitchGrammar`, `TestRNCV1008KillSwitchScope` (`internal/testrunner/killswitch`); `TestRNCV1008KillSwitchPlans`, `TestRNCV1008GoKillSwitchRunsNestedModules` (`internal/sessiontest`); `TestRNCV1008KillSwitchOnCorvintTest`, `TestRNCV1008KillSwitchOnAffectedAndWatch` (`cmd/corvint`); hooks, MCP and the Action NOT_PRODUCED |
+| RNC-V1-008 | `TestRNCV1008KillSwitchGrammar`, `TestRNCV1008KillSwitchScope` (`internal/testrunner/killswitch`); `TestRNCV1008KillSwitchPlans`, `TestRNCV1008GoKillSwitchRunsNestedModules` (`internal/sessiontest`); `TestRNCV1008KillSwitchOnCorvintTest`, `TestRNCV1008KillSwitchOnAffectedAndWatch`, `TestNMSV1008AffectedAppliesTheKillSwitch` (`cmd/corvint`); the MCP tool under MTT-V1-008; the agent hook command and the Action repository NOT_PRODUCED |
 | RNC-V1-009 | NOT_PRODUCED (task 10) |
 | RNC-V1-010 | `TestRNCV1010JestSelectionRunsEndToEnd`, `TestJSTV1009TwoRootFixtureThroughTheConsumers` (`cmd/corvint`) |
 | RNC-V1-011 | `TestRNCV1019ContractUnitsPlanTheSelectedFiles` (the printed tier and exact flag come from the planned selection); the release manifest is NOT_PRODUCED (task 12) |

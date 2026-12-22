@@ -1,12 +1,17 @@
 // SPDX-License-Identifier: Apache-2.0
 
-// Package killswitch reads the CORVINT_SELECTION kill switch. Its grammar is
-// the one change `narrowing-measurement` owns for the kill switch: exactly `full`,
+// Package killswitch reads the CORVINT_SELECTION kill switch. Parse is the one
+// parser of the NMS-V1-008 grammar (GHA-V1-009 cites it): exactly `full`,
 // which makes every runner run its full command, or
 // `full:<runner>[,<runner>]`, which makes each named runner run its full
 // command on every instance. Every surface reads the parsed value from this
-// package and defines no grammar of its own (RNC-V1-008). The package reads
-// no file and starts no process.
+// package and defines no grammar of its own (RNC-V1-008): a command that
+// plans or runs tests (affected, test, watch, review, ci) calls FromEnv and
+// exits 2 on an error; `context --path`, whose other parts do not depend on a
+// plan, calls FromEnv, withholds its plan and exits 0; a surface that must
+// answer instead of failing (an agent hook, the MCP affected tool) calls Read,
+// which selects every test on an unknown value. The package reads no file and
+// starts no process.
 package killswitch
 
 import (
@@ -41,6 +46,9 @@ type Switch struct {
 	// Runners are the runners `full:<runner>[,<runner>]` names, sorted and
 	// unique.
 	Runners []string
+	// Named are the runners as the value lists them, in order, a repeated
+	// name included.
+	Named []string
 }
 
 // Active reports whether the switch forces any runner to run in full.
@@ -88,12 +96,50 @@ func Parse(value string) (Switch, error) {
 		}
 	}
 	slices.Sort(runners)
-	return Switch{Raw: value, Runners: runners}, nil
+	return Switch{Raw: value, Runners: runners, Named: strings.Split(list, ",")}, nil
 }
 
 // FromEnv parses the switch from getenv(Env).
 func FromEnv(getenv func(string) string) (Switch, error) {
 	return Parse(getenv(Env))
+}
+
+// Reading is the switch as a surface that never exits 2 reads it: an agent
+// hook or the MCP affected tool (NMS-V1-008). A value outside the grammar is
+// Unknown and selects every test, never fewer.
+type Reading struct {
+	Switch
+	// Unknown is true for a non-empty value outside the grammar.
+	Unknown bool
+	// Detail is one line naming the value and what it does; empty when off.
+	Detail string
+}
+
+// SelectsAll reports whether every test of every runner is selected.
+func (r Reading) SelectsAll() bool { return r.All || r.Unknown }
+
+// Reason is CodeUnknown for a value outside the grammar, Reason for a valid
+// one and empty when the switch is off.
+func (r Reading) Reason() string {
+	switch {
+	case r.Unknown:
+		return CodeUnknown
+	case r.Active():
+		return Reason
+	}
+	return ""
+}
+
+// Read parses value without refusing it.
+func Read(value string) Reading {
+	parsed, err := Parse(value)
+	switch {
+	case err != nil:
+		return Reading{Switch: Switch{Raw: value}, Unknown: true, Detail: err.Error() + "; every test is selected"}
+	case parsed.Active():
+		return Reading{Switch: parsed, Detail: parsed.Describe()}
+	}
+	return Reading{}
 }
 
 func unknown(value string) error {

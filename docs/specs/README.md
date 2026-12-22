@@ -334,6 +334,8 @@ For a bounded lookup, use [Agent evidence routes](../AGENT-ROUTES.md#from-index-
 | Release candidate 4 V1 | [`release-candidate-4-v1.md`](release-candidate-4-v1.md) RCF-V1-001..013; health KEEP | accepted by the owner on 2026-11-18 | partial | rc.4 is the M5a candidate; docs corpus search leaves experimental after a frozen run. |
 | Flow Link Proposals V1 | [`flow-link-proposals-v1.md`](flow-link-proposals-v1.md) FLP-V1-001..011; health KEEP | proposed | experimental | Propose flow links for human acceptance; only accepted, fresh links may narrow E2E tests. |
 | Line Evidence V1 | [`line-evidence-v1.md`](line-evidence-v1.md) LEV-V1-001..015; health KEEP | accepted | experimental | Private tree-bound line evidence augments file selection with explicit widening reasons. |
+| Narrowing Measurement V1 | [`narrowing-measurement-v1.md`](narrowing-measurement-v1.md) NMS-V1-001..011; health KEEP | accepted by the owner on 2026-12-22 (change `narrowing-measurement`; V1-5828) | experimental | Each runner's narrowing is measured against a bar frozen before the release candidate, misses first, and one kill switch forces full runs. |
+| GitHub Action V1 | [`github-action-v1.md`](github-action-v1.md) GHA-V1-001..043; health KEEP | accepted by the owner on 2026-12-22 (change `github-action`; V1-5829) | experimental | One GitHub Action plans once with the pinned Corvint binary, runs exactly the planned tests in shards, and runs everything whenever the plan cannot be trusted. |
 
 “Accepted direction” means the repository owner has explicitly selected the product outcome, while
 individual generated or inferred claims still require review. A spec can be accepted and still have
