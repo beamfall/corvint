@@ -315,6 +315,18 @@ func TestAGTV1015HeadStates(t *testing.T) {
 			t.Errorf("report %q", report)
 		}
 	})
+	t.Run("missing index", func(t *testing.T) {
+		agentMachine(t)
+		root := agentGoRepository(t)
+		if line := agentHook(t, root, "SessionStart", agentStartup); !strings.Contains(line, "; index absent (run: corvint index --if-stale); ") {
+			t.Errorf("start %q", line)
+		}
+		// The plan does not need the index, so the report is the exact one.
+		agentAppend(t, root, "c/c.go", "\n// x\n")
+		if report := agentHook(t, root, "Stop", ""); !slices.Equal(reportedTests(report), []string{"example.test/agent/c"}) {
+			t.Errorf("report %q", report)
+		}
+	})
 	t.Run("a directory that is gone", func(t *testing.T) {
 		agentMachine(t)
 		root := filepath.Join(t.TempDir(), "gone")
