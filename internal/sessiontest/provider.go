@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"path"
+	"slices"
 	"sort"
 	"strings"
 	"unicode"
@@ -356,7 +357,9 @@ func providerOutcomes(planned Planned, exit int, capture *providerCapture, out i
 		recorded := Outcome{Outcome: outcome, Slice: unit.Slice, Unit: unit.Unit}
 		if outcome != OutcomeNotRun {
 			measure := testduration.Missing()
-			if !unattributed {
+			if slices.ContainsFunc(timed[index], func(m testduration.Measure) bool { return m.Invalid }) {
+				measure.Invalid = true
+			} else if !unattributed {
 				measure, _ = testduration.Attempts(timed[index], providerSources[runner])
 			}
 			recorded = timedOutcome(recorded, &measure)

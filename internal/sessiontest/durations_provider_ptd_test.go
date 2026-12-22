@@ -5,6 +5,7 @@ package sessiontest
 import (
 	"encoding/json"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/Beamfall/corvint/internal/jstestprovider"
@@ -126,6 +127,12 @@ func TestPTDV1003VitestNativeReportWithoutDurationIsNotMeasured(t *testing.T) {
 	}
 	if got := run(native(`,"duration":"oops"`), true); got.Outcome != OutcomePass || got.DurationMs != nil || got.DurationSource != testduration.NotMeasured {
 		t.Fatalf("invalid duration: %+v", got)
+	}
+	// An earlier assertion without timing cannot hide a later malformed value.
+	mixed := strings.Replace(native(`,"duration":"oops"`), `"assertionResults":[`,
+		`"assertionResults":[{"fullName":"math subtracts","title":"subtracts","status":"passed"},`, 1)
+	if got := run(mixed, true); got.DurationMs != nil || got.DurationSource != testduration.NotMeasured {
+		t.Fatalf("mixed durations: %+v", got)
 	}
 	if got := run(native(`,"duration":7`), false); got.DurationMs == nil || *got.DurationMs != 7 || got.DurationSource != testduration.SourceVitest {
 		t.Fatalf("present duration: %+v", got)
