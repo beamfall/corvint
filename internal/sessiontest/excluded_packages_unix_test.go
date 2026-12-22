@@ -6,10 +6,12 @@ package sessiontest
 import (
 	"bytes"
 	"context"
+	"io"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 )
 
@@ -43,11 +45,25 @@ func excludedFixture(t *testing.T, extra map[string]string) (*Runner, *bytes.Buf
 		}
 	}
 	output := &bytes.Buffer{}
+	echo := &lockedWriter{writer: output}
 	return &Runner{
 		Declared: Declared{GoEnv: []string{"CGO_ENABLED=0", "GOTOOLCHAIN=local"}, GoFlags: []string{"-count=1"}, Languages: []LanguageCommand{}},
-		Environ:  append(os.Environ(), "GOWORK=off", "GOFLAGS="), Errors: output, Output: output, Root: root, Tool: "corvint test",
+		Environ:  append(os.Environ(), "GOWORK=off", "GOFLAGS="), Errors: echo, Output: echo, Root: root, Tool: "corvint test",
 		Recheck: func(context.Context) (SourceIdentity, error) { return excludedSource, nil },
 	}, output
+}
+
+// lockedWriter lets a run's output and its errors, which arrive on separate
+// goroutines, share one buffer.
+type lockedWriter struct {
+	mu     sync.Mutex
+	writer io.Writer
+}
+
+func (w *lockedWriter) Write(p []byte) (int, error) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return w.writer.Write(p)
 }
 
 var excludedSource = SourceIdentity{Head: "h", Paths: []PathDigest{}, Tree: "t"}
