@@ -850,6 +850,8 @@ func Test03IndependentStructuralPredicates(t *testing.T) {
 		{"rename-field", "rename", "package p\ntype box struct{ old int }\n", "package p\ntype box struct{ next int }\n", false},
 		{"rename-method", "rename", "package p\ntype box int\nfunc(box) old(){}\n", "package p\ntype box int\nfunc(box) next(){}\n", false},
 		{"rename-directive", "rename", "package p\n//go:linkname old external\nvar old int\n", "package p\n//go:linkname next external\nvar next int\n", false},
+		{"rename-from-init", "rename", "package p\nvar n int\nfunc init(){ n = 1 }\n", "package p\nvar n int\nfunc setup(){ n = 1 }\n", false},
+		{"rename-to-init", "rename", "package p\nvar n int\nfunc setup(){ n = 1 }\n", "package p\nvar n int\nfunc init(){ n = 1 }\n", false},
 		{"rename-two-pairs", "rename", "package p\nvar old, other int\n", "package p\nvar next, different int\n", false},
 		{"move-functions", "move", "package p\nfunc a(){}\nfunc b(){}\n", "package p\nfunc b(){}\nfunc a(){}\n", true},
 		{"move-vars", "move", "package p\nvar a=first()\nvar b=second()\n", "package p\nvar b=second()\nvar a=first()\n", false},
