@@ -402,3 +402,22 @@ func TestReexportedTestsAndAssignedMembersFailClosed_SATSV0764(t *testing.T) {
 		}
 	}
 }
+
+// SATS-V0-764: two targets that share a module name can make the merged import
+// graph cyclic. The launcher answer must not depend on where the cycle is cut:
+// every target that reaches a process start links the executable it names.
+func TestLauncherReachIsCompleteAcrossAnImportCycle_SATSV0764(t *testing.T) {
+	// Map order decides which import of A is visited first.
+	for range 64 {
+		candidates := []candidate{
+			{module: "A", rawImports: map[string]bool{"B": true, "C": true}},
+			{module: "B", rawImports: map[string]bool{"A": true}, launches: "tool"},
+			{module: "C", rawImports: map[string]bool{}, spawns: true},
+			{module: "tool", rawImports: map[string]bool{}, executable: true},
+		}
+		linkExecutables(candidates)
+		if !candidates[1].rawImports["tool"] {
+			t.Fatal("B imports A, which imports the process helper C, but B has no edge to the tool it names")
+		}
+	}
+}
