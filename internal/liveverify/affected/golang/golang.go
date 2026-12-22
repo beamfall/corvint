@@ -166,26 +166,26 @@ func hiddenSourcePath(relative string) bool {
 // hidden output; an invalid declaration holds nothing.
 func packageSourceFiles(root *affected.Source) (files, manifests []string, bounded bool, err error) {
 	declared := affected.DeclaredNonSourceHolds(root)
-	observed, bounded, err := root.FilesIncluding(func(relative, name string) bool {
-		return (strings.HasSuffix(name, ".go") || name == "go.mod") &&
+	named := func(name string) bool { return strings.HasSuffix(name, ".go") || name == "go.mod" }
+	claim := func(relative, name string) bool {
+		return named(name) &&
 			!(hiddenSourcePath(relative) && declared(relative))
-	}, includedDirectories...)
+	}
+	observed, bounded, err := root.FilesIncluding(claim, includedDirectories...)
 	if err != nil {
 		return nil, nil, false, err
 	}
-	// AFP-V0-008, V1-5793: a bounded subtree in a repository where the walk observed
-	// no Go at all, such as a warm SwiftPM `.build`, hides Go only if some
-	// file is named like Go source. An unbounded name-only walk that finds
-	// none proves the empty view exact; any finding or failure keeps the
-	// frontier.
-	if bounded && len(observed) == 0 {
-		absent, absentErr := root.IncludedNamesAbsent(func(name string) bool {
-			return strings.HasSuffix(name, ".go") || name == "go.mod"
-		}, includedDirectories...)
-		if absentErr != nil {
-			return nil, nil, false, absentErr
+	// AFP-V0-008, V1-5793, V1-5822: a bounded subtree, such as a warm SwiftPM
+	// `.build` or a cache below a hidden directory, hides Go only if some
+	// file this walk did not observe is named like Go source. An unbounded
+	// name-only walk that finds none proves the view exact; any finding or
+	// failure keeps the frontier.
+	if bounded {
+		complete, completeErr := root.IncludedNamesComplete(named, claim, observed, includedDirectories...)
+		if completeErr != nil {
+			return nil, nil, false, completeErr
 		}
-		bounded = !absent
+		bounded = !complete
 	}
 	for _, relative := range observed {
 		if path.Base(relative) == "go.mod" {
