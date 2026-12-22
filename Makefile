@@ -9,17 +9,26 @@ CORVINT_BIN ?= corvint
 # GO_TEST_TIMEOUT is the per-package hang detector, not a performance budget (decision 0082).
 # cmd/corvint measured 596.0s and internal/tasks/store 1,304-1,448s (V1-1294) against Go's former
 # implicit 10m package deadline. Frozen replay has a separate 9m context covering cold candidate
-# build and replay; the 30m package deadline does not extend it. Root -p 1 serializes top-level Go
-# build/test programs as a bounded scheduling experiment; nested build flags and intra-package
-# concurrency remain unchanged. Cost: docs/agent-memory/optimizations.md; no deadline changes here.
+# build and replay; the 30m package deadline does not extend it.
 GO_TEST_TIMEOUT ?= 30m
+# GO_TEST_P is how many packages the gate's go-test step and the GO_TEST_COMMAND targets build and
+# test at once (GOC-V0-093, V1-5815): `make gate GO_TEST_P=1` restores the serial run. Unset or
+# empty it is max(1, CPUs/4), the CPU share the script/heavy.sh slots use. It is exported, so
+# script/heavy.sh and the ledger's go-test step read the same value; it enters no ledger key.
+# Intra-package concurrency is unchanged. Measurements: docs/agent-memory/optimizations.md.
+ifeq ($(strip $(GO_TEST_P)),)
+override GO_TEST_P := $(shell n=$$(getconf _NPROCESSORS_ONLN 2>/dev/null) || n=1; [ "$${n:-0}" -ge 4 ] 2>/dev/null && echo $$((n / 4)) || echo 1)
+endif
+export GO_TEST_P
 
 # GO_TEST_COMMAND is the go test invocation of the specindex, core-n1 and tasks targets; go-test
 # instead runs the declaration .github/cishards/test-commands.json through tools/test-commands-run
 # (STR-V0-006; test-commands-check keeps that rule to one line). GO_TEST_FLAGS is the invocation
 # without -count=1: the ledger tier (GL-V0-004) adds it itself where a package's reads lack bounds.
+# Its -p 1 is the declared value those two rules compare; GO_TEST_P replaces it when a command runs,
+# here for GO_TEST_COMMAND and in tools/gate-ledger for ledger/go-test.
 GO_TEST_FLAGS = -p 1 -timeout $(GO_TEST_TIMEOUT)
-GO_TEST_COMMAND = $(HEAVY_NICE_PREFIX) env GOCACHE=$(CORVINT_GOCACHE) GOTOOLCHAIN=local go test $(GO_TEST_FLAGS) -count=1
+GO_TEST_COMMAND = $(HEAVY_NICE_PREFIX) env GOCACHE=$(CORVINT_GOCACHE) GOTOOLCHAIN=local go test $(subst -p 1 ,-p $(GO_TEST_P) ,$(GO_TEST_FLAGS)) -count=1
 # DOC_GATE_GO_TEST runs a doc gate's go test through script/heavy.sh, so doc-gates queues on the
 # host test semaphore (and may offload) like every other Go test (ASD-V0-924, V1-3442).
 DOC_GATE_GO_TEST = script/heavy.sh $(GO_TEST_COMMAND)
@@ -134,13 +143,54 @@ GATE_STEPS = \
   unbounded-readers-check \
   walk-skipdir-check \
   # end of GATE_STEPS: add a step above, in sorted order, ending its line with a backslash
+# GATE_STATIC_STEPS are the gate steps that read or type-check the tree and run no test. GOC-V0-090:
+# `make gate` runs them before every other step, go-test included, so a format, lint or
+# specification fault stops the gate in minutes. It orders GATE_STEPS and adds no step: a name absent
+# from GATE_STEPS is dropped. The format, vet and lint steps run first, because they find most faults,
+# then the sorted *-check steps, then cross-vet. A new *-check gate step belongs in both lists.
+GATE_STATIC_STEPS = \
+  go-version \
+  go-format-check \
+  go-vet \
+  go-lint \
+  analyzer-schema-check \
+  bash32-check \
+  binary-blobs-check \
+  ci-least-privilege-check \
+  conflict-markers-check \
+  decision-numbers-check \
+  diagnostic-coverage-check \
+  documentation-paths-check \
+  eol-policy-check \
+  error-code-ownership-check \
+  goos-filenames-check \
+  host-package-versions-check \
+  legal-file-pins-check \
+  license-headers-check \
+  line-citations-check \
+  mkfifo-build-tags-check \
+  release-binaries-check \
+  requirement-definitions-check \
+  spec-claims-check \
+  spec-requirements-check \
+  stray-backups-check \
+  test-commands-check \
+  test-exec-writes-check \
+  test-read-scopes-check \
+  traceability-tests-check \
+  unbounded-readers-check \
+  walk-skipdir-check \
+  cross-vet \
+  # end of GATE_STATIC_STEPS
+GATE_STATIC_RUN = $(filter $(GATE_STEPS),$(GATE_STATIC_STEPS))
+GATE_LATER_RUN = $(filter-out $(GATE_STATIC_RUN),$(GATE_STEPS))
 .PHONY: gate
 # Mandatory even when a caller supplied an empty value; inherited by every sub-make.
 gate: override CORVINT_REQUIRE_NODE = 1
 # Recursive make otherwise replays a caller's empty command-line assignment.
 gate: override MAKEOVERRIDES += CORVINT_REQUIRE_NODE=1
 export CORVINT_REQUIRE_NODE
-gate: gate-receipt-clear $(addprefix ledger/,$(GATE_STEPS)) ## Run the exhaustive repository gate (heavy)
+gate: gate-receipt-clear $(addprefix ledger/,$(GATE_STATIC_RUN) $(GATE_LATER_RUN)) ## Run the exhaustive repository gate (heavy)
 	@command -v node >/dev/null 2>&1 || { echo "gate: required node is not on PATH" >&2; exit 1; }
 	@script/gate-receipt record
 
@@ -149,7 +199,14 @@ gate: gate-receipt-clear $(addprefix ledger/,$(GATE_STEPS)) ## Run the exhaustiv
 # does not clear the receipt.
 ifneq ($(filter gate,$(or $(MAKECMDGOALS),gate)),)
 $(GATE_STEPS) $(addprefix ledger/,$(GATE_STEPS)): | gate-receipt-clear
+# GOC-V0-091: under `make -j` too, no other step starts until every static step has passed.
+$(GATE_LATER_RUN) $(addprefix ledger/,$(GATE_LATER_RUN)): | $(addprefix ledger/,$(GATE_STATIC_RUN))
 endif
+
+# gate-static runs only the static steps, through the ledger, so a pass here is a hit in the next
+# `make gate` (GOC-V0-092). It neither clears nor records the gate receipt.
+.PHONY: gate-static
+gate-static: $(addprefix ledger/,$(GATE_STATIC_RUN)) ## Run only the gate's static checks (format, vet, lint, specs)
 
 # ledger/STEP runs STEP through tools/gate-ledger (docs/specs/gate-ledger-v0.md): the step is
 # skipped only when a pass is recorded for byte-identical inputs, from any worktree of this

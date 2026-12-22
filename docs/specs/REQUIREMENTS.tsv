@@ -5751,6 +5751,12 @@ GOC-V0-010	docs/specs/go-only-cutover-v0.md	A complete `make gate` MUST first re
 GOC-V0-011	docs/specs/go-only-cutover-v0.md	`script/spec-toolchain-conformance.sh` (`STA-V0-011`) MAY run Python and `pip` t	unrecorded	-
 GOC-V0-081	docs/specs/go-only-cutover-v0.md	`make doc-gates` MUST run `no-python-runtime-dependency-test`, so a pull request	unrecorded	-
 GOC-V0-062	docs/specs/go-only-cutover-v0.md	The `GOC-V0-008` scan MUST treat Python named as a language in JSON data as data	unrecorded	-
+GOC-V0-090	docs/specs/go-only-cutover-v0.md	`make gate` MUST run its static steps before every other gate step, `go-test`	unrecorded	-
+GOC-V0-091	docs/specs/go-only-cutover-v0.md	`GOC-V0-090` MUST hold under `make -j` too: when `gate` is a goal, every other s	unrecorded	-
+GOC-V0-092	docs/specs/go-only-cutover-v0.md	`make gate-static` MUST run exactly the static steps through the ledger, so a st	unrecorded	-
+GOC-V0-093	docs/specs/go-only-cutover-v0.md	The Makefile variable `GO_TEST_P` MUST size how many packages `make gate`'s	unrecorded	-
+GOC-V0-094	docs/specs/go-only-cutover-v0.md	`gate-ledger go-test` MUST replace the value of the `-p` flag in the command it	unrecorded	-
+GOC-V0-095	docs/specs/go-only-cutover-v0.md	`script/heavy.sh` MUST use a set `GO_TEST_P`, capped at the CPU count, as the `-	unrecorded	-
 GPK-V0-8000	docs/specs/go-production-kernel-migration-v0.md	(accepted under the owner's standing auto-accept (2026-10-11); amended under the	standing	2026-10-11; 2026-11-04; V1-2746
 GPK-V0-8001	docs/specs/go-production-kernel-migration-v0.md	(accepted under the owner's standing auto-accept (2026-10-11); V1-2746)	standing	2026-10-11; V1-2746
 GPK-V0-001	docs/specs/go-production-kernel-migration-v0.md	The migration MUST preserve the complete CLI surface present at the pinned	unrecorded	-
@@ -7127,6 +7133,8 @@ UPD-V0-016	docs/specs/operator-update-v0.md	(accepted under the owner's standing
 UPD-V0-017	docs/specs/operator-update-v0.md	(accepted under the owner's standing auto-accept (2026-10-11); V1-3014) A Tasks	standing	2026-10-11; V1-3014
 UPD-V0-367	docs/specs/operator-update-v0.md	(proposed (V1-3184); amended by decision 0594) Core and Tasks are each checked f	unrecorded	-
 UPD-V0-368	docs/specs/operator-update-v0.md	(proposed (V1-3184)) `--github-token-env NAME` MAY authenticate release reads wi	unrecorded	-
+UPD-V0-200	docs/specs/operator-update-v0.md	(proposed 2026-12-22; delivery experimental; V1-5573) Whenever a result carries	unrecorded	-
+UPD-V0-201	docs/specs/operator-update-v0.md	(proposed 2026-12-22; delivery experimental; V1-5573) A completely read inventor	unrecorded	-
 UPD-V0-920	docs/specs/operator-update-v0.md	(proposed 2026-11-12; delivery experimental; V1-5466) `apply --component core`	unrecorded	-
 UPD-V0-921	docs/specs/operator-update-v0.md	(proposed 2026-11-12; delivery experimental; V1-5466) `rollback` of a receipt wi	unrecorded	-
 UPD-V0-922	docs/specs/operator-update-v0.md	(proposed 2026-11-12; delivery experimental; V1-5466) On a platform in the app	unrecorded	-

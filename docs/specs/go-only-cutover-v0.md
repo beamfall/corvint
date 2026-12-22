@@ -145,6 +145,35 @@ this change.
   `python3`, a `"python"` in any other list, such as a JSON argv (`["python","go"]` included),
   `"python:REASON"` outside a `"detail"` field, such as an image tag, and a line that also runs an
   interpreter MUST still fail (V1-4531).
+- `GOC-V0-090`: `make gate` MUST run its static steps before every other gate step, `go-test`
+  included, and a static step that fails MUST stop the gate before any other step starts. The static
+  steps are `go-version`, `go-vet`, `go-lint`, `cross-vet` and every `*-check` step of `GATE_STEPS`;
+  `GATE_STATIC_STEPS` in the Makefile lists them in run order. The set of gate steps, each step's
+  ledger key and the meaning of the receipt (`GOC-V0-010`) stay the same: a clean gate still runs
+  every step and records last. A static fault used to surface after the full test run
+  (V1-5812). Under `make --keep-going` the static faults are all reported and the other steps still
+  do not start. Making the `gate` rule depend on `GATE_STEPS` alone again is the rollback.
+- `GOC-V0-091`: `GOC-V0-090` MUST hold under `make -j` too: when `gate` is a goal, every other step
+  waits for all static steps. A step run on its own MUST NOT wait for them.
+- `GOC-V0-092`: `make gate-static` MUST run exactly the static steps through the ledger, so a step
+  that passed is a hit in the next `make gate` on the same inputs. It MUST neither clear nor record
+  the gate receipt, and its pass is no gate result.
+- `GOC-V0-093`: The Makefile variable `GO_TEST_P` MUST size how many packages `make gate`'s
+  `go-test` step and the `GO_TEST_COMMAND` targets build and test at once. Unset or empty, it MUST be
+  max(1, CPUs/4), and 1 when the CPU count cannot be read. `make gate GO_TEST_P=N`, or the same name
+  in the environment, overrides it. `GO_TEST_FLAGS` keeps the `-p 1` that `STR-V0-006` compares with
+  the declared test command, and `go test`'s per-package timeout is unchanged (V1-5815).
+  `make go-test` runs the declaration as written, at `-p 1`, and so does the gate's `go-test` step
+  with `CORVINT_GATE_LEDGER=off`. `GO_TEST_P=1` is the rollback.
+- `GOC-V0-094`: `gate-ledger go-test` MUST replace the value of the `-p` flag in the command it is
+  given with a set `GO_TEST_P` and print the value it used. The value MUST NOT enter any ledger key,
+  and the launched tests MUST NOT see the variable, so a pass recorded at one value holds at every
+  other. A value that is not a decimal integer from 1 to 256 MUST exit 2 before any package runs.
+- `GOC-V0-095`: `script/heavy.sh` MUST use a set `GO_TEST_P`, capped at the CPU count, as the `-p` it
+  exports through `GOFLAGS` when `HEAVY_P` is unset. `HEAVY_P`, a `-p` in `GOFLAGS` and an explicit
+  `-p` argument win over it. `GOMAXPROCS` keeps the `HEAVY_P` default. An `--admit-only` command MUST
+  NOT receive it, because a ledger key binds the `GOFLAGS` an admitted gate runs with. An offloaded
+  command keeps the remote host's own bound. A malformed value is refused with exit 2.
 
 ## Non-goals and boundaries
 
@@ -187,6 +216,12 @@ unmeasured when the owner has cancelled measurement; it is not an inferred PASS.
 | GOC-V0-011 | exact-path external-conformance exemption in `script/no-python-runtime-dependency_test.sh` | the script's self-test allows the exempt script's own `python3` line and fails the same line under `script/build.sh`, `script/spec-toolchain-conformance.sh.bak`, a prefixed path and a Makefile recipe naming the script; it detects `GATE_STEPS` listing `spec-toolchain-conformance`, another target depending on it and another recipe running it, while allowing its own target; four mutants of the exemption and reachability rules each fail a self-test (V1-1970) |
 | GOC-V0-081 | `DOC_GATE_TARGETS` in `Makefile` | the script's self-test fails unless `DOC_GATE_TARGETS` lists `no-python-runtime-dependency-test`; it allows a single-quoted JSON language list and a quoted JSON `detail` naming `python`, and still reports a call after a JSON literal, a braced `sh -c` or `bash -lc` group, a JSON-shaped argument to `sh -c`, `bash -c --`, `/bin/sh` or `eval`, a JSON-shaped continuation line and a non-JSON braced assignment; dropping the command guard or the command-position guard fails a self-test; `script/batch-precheck_test.sh` passes with the extended list |
 | GOC-V0-062 | `mask_language_names` stage in `scan()` of `script/no-python-runtime-dependency_test.sh` | the script's self-test passes a copy of the `FRONTIER_OTHER_LANGS` list line of `script/batch-precheck.sh`, a `"detail":"python:dynamic-import"` plan fixture and a `"languages"` list, and checks that each is flagged without the stage. It still flags a `["python3", ...]` argv, `["python","build.py"]`, `["python","-c","go"]`, a `"python3 hook.py"` command, a language list followed by `python3 -c` on the same line, `"python:3"` and an `"image": "python:alpine"` tag, and the argv `["python","go"]` as a JSON `"command"`, as a shell argument and after a `"languages"` list on the same line, which the first stage masked by adjacency alone. At `6c33df33` the scan failed on a JSON language list in `script/batch-precheck.sh` and one in `script/batch-precheck_test.sh`, and it passes after the change |
+| GOC-V0-090 | `GATE_STATIC_STEPS`, `GATE_STATIC_RUN`, `GATE_LATER_RUN` and the `gate` rule in `Makefile` | `script/gate-receipt_test.sh`: the static list equals the named steps of `GATE_STEPS`; a passing gate runs every step, the static steps first and the record last; a failing `go-format-check`, `go-lint` or `cross-vet` fails the gate with no other step started |
+| GOC-V0-091 | the order-only rule for `GATE_LATER_RUN` in `Makefile` | `script/gate-receipt_test.sh` runs the `GOC-V0-090` cases under `-j1` and `-j8`; its standalone-step case still runs one step only |
+| GOC-V0-092 | `gate-static` in `Makefile` | `script/gate-receipt_test.sh`: `gate-static` runs exactly the static steps, with no clear and no record |
+| GOC-V0-093 | `GO_TEST_P` and `GO_TEST_COMMAND` in `Makefile` | `script/lane-scripts_test.sh`: the default follows the CPU count, an override reaches `GO_TEST_COMMAND` and `GO_TEST_FLAGS` stays `-p 1`; `tools/test-commands-check` tests; measurements in `docs/agent-memory/optimizations.md` |
+| GOC-V0-094 | `goTestParallelism` in `tools/gate-ledger/main.go` | `TestGoTestParallelismReachesTheCommandAndNoKey` in `tools/gate-ledger/main_test.go` |
+| GOC-V0-095 | `go_p` in `script/heavy.sh` | `script/lane-scripts_test.sh`: default, override, CPU cap, `HEAVY_P` and `GOFLAGS` precedence, `--admit-only` and the refusal |
 
 GOC-V0-008 retained evidence (source-removal B1):
 

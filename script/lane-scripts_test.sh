@@ -46,7 +46,7 @@ trap 'exit 143' TERM
 # ASD-V0-2371 (V1-4350): fixtures that inherit TMPDIR write under $tmp, never the caller's TMPDIR.
 mkdir "$tmp/tmpdir" || exit 1
 export TMPDIR=$tmp/tmpdir XDG_CACHE_HOME=$tmp/xdg
-unset CORVINT_GOCACHE GOCACHE GOTMPDIR
+unset CORVINT_GOCACHE GOCACHE GOTMPDIR GO_TEST_P
 # Shared fixture helpers are available even when their former first test is not selected.
 g() { git -c user.name=t -c user.email=t@example.invalid -c init.defaultBranch=main "$@"; }
 busy() { perl -MFcntl=:flock -e 'open(my $f, ">>", $ARGV[0]) or exit 2; exit(flock($f, LOCK_EX | LOCK_NB) ? 1 : 0)' "$1"; }
@@ -607,6 +607,29 @@ got=$(GOENV=$tmp/empty-go.env HEAVY_SLOTS=2 HEAVY_P=3 GOFLAGS= "$heavy" sh -c 'p
 [[ $got == -p=3 ]] || fail "heavy.sh GOFLAGS=$got, want -p=3"
 got=$(HEAVY_SLOTS=2 HEAVY_P=3 GOFLAGS='-p=1 -mod=mod' "$heavy" sh -c 'printf %s "$GOFLAGS"' 2> /dev/null)
 [[ $got == '-p=1 -mod=mod' ]] || fail "heavy.sh overrode an explicit GOFLAGS -p: $got"
+# GOC-V0-095 (V1-5815): GO_TEST_P is the exported -p when HEAVY_P is unset, capped at the CPU count,
+# and leaves GOMAXPROCS at the slot share; HEAVY_P and an explicit GOFLAGS -p win; --admit-only
+# ignores it, because a gate-ledger key binds the admitted GOFLAGS; a malformed value is refused.
+go_test_p() { # ARGS: the "GOFLAGS GOMAXPROCS" a command under heavy.sh saw
+  env -u GOMAXPROCS GOENV="$tmp/empty-go.env" HEAVY_SLOTS=1 "$@" 2> /dev/null
+}
+saw='printf "%s %s" "$GOFLAGS" "$GOMAXPROCS"'
+share=$(go_test_p GOFLAGS= "$heavy" sh -c "$saw")
+cpus=${share##* }
+[[ $share == "-p=$cpus $cpus" ]] || fail "heavy.sh default bound: $share"
+got=$(go_test_p GOFLAGS= GO_TEST_P=1 "$heavy" sh -c "$saw")
+[[ $got == "-p=1 $cpus" ]] || fail "heavy.sh ignored GO_TEST_P: $got, want -p=1 $cpus"
+got=$(go_test_p GOFLAGS= GO_TEST_P=9999 "$heavy" sh -c "$saw")
+[[ $got == "-p=$cpus $cpus" ]] || fail "heavy.sh did not cap GO_TEST_P at the CPU count: $got"
+got=$(go_test_p GOFLAGS= GO_TEST_P=2 HEAVY_P=1 "$heavy" sh -c "$saw")
+[[ $got == '-p=1 1' ]] || fail "GO_TEST_P overrode HEAVY_P: $got"
+got=$(go_test_p GOFLAGS=-p=3 GO_TEST_P=1 "$heavy" sh -c "$saw")
+[[ $got == "-p=3 $cpus" ]] || fail "GO_TEST_P overrode an explicit GOFLAGS -p: $got"
+got=$(go_test_p GOFLAGS= GO_TEST_P=1 "$heavy" --admit-only sh -c "$saw")
+[[ $got == "$share" ]] || fail "GO_TEST_P reached an --admit-only command: $got, want $share"
+GO_TEST_P=0 "$heavy" true > "$tmp/out" 2> "$tmp/err"
+[[ $? == 2 && $(cat "$tmp/out") == 'heavy.sh: REFUSED invalid-parallelism (exit 2)' ]] && grep -q 'GO_TEST_P=0' "$tmp/err" ||
+  fail "heavy.sh accepted GO_TEST_P=0: $(cat "$tmp/out" "$tmp/err")"
 # ASD-V0-2475 (V1-4513): with no GOFLAGS in the environment, a go.env (GOENV) GOFLAGS reaches the
 # command with -p appended, and a go.env value that sets -p is kept as go reads it.
 if command -v go > /dev/null; then
@@ -645,6 +668,20 @@ HEAVY_SLOTS=1 "$heavy" env -v TMPDIR="$tmp" sh -c 'printf "saw=%s\n" "$TMPDIR"' 
 HEAVY_NICE=20 "$heavy" true > "$tmp/out" 2> "$tmp/err"
 [[ $? == 2 && $(cat "$tmp/out") == 'heavy.sh: REFUSED invalid-nice (exit 2)' ]] && grep -q 'REFUSE invalid-nice' "$tmp/err" || fail "heavy.sh accepted HEAVY_NICE=20"
 makefile="$script/../Makefile"
+# GOC-V0-093 (V1-5815): GO_TEST_P defaults to max(1, CPUs/4), also when set empty, and an override
+# from the command line or the environment reaches GO_TEST_COMMAND; GO_TEST_FLAGS keeps the declared -p 1.
+printf 'show-p:\n\t@echo "$(GO_TEST_P) $$GO_TEST_P|$(GO_TEST_FLAGS)|$(GO_TEST_COMMAND)"\n' > "$tmp/show-p.mk"
+show_p() { # ARGS: make variables or env words before `make`
+  "$@" -s --no-print-directory -C "$script/.." -f Makefile -f "$tmp/show-p.mk" show-p
+}
+want=$((cpus / 4 > 0 ? cpus / 4 : 1))
+for spec in "$want make" "$want make GO_TEST_P=" "$want env GO_TEST_P= make" "3 make GO_TEST_P=3" "5 env GO_TEST_P=5 make"; do
+  # shellcheck disable=SC2086 # the words are the command
+  got=$(show_p ${spec#* }) || fail "make could not print GO_TEST_P for: $spec"
+  n=${spec%% *}
+  [[ $got == "$n $n|-p 1 -timeout 30m|"*" go test -p $n -timeout 30m -count=1" ]] ||
+    fail "GO_TEST_P for '${spec#* }': $got, want $n"
+done
 grep -qx 'HEAVY_NICE ?= 10' "$makefile" || fail "Makefile HEAVY_NICE default is not 10"
 grep -q '^HEAVY_NICE_PREFIX = $(if $(filter-out 0,$(HEAVY_NICE)),' "$makefile" || fail "Makefile HEAVY_NICE=0 does not opt out"
 for recipe in 'GO_TEST_COMMAND = $(HEAVY_NICE_PREFIX) ' '	@$(HEAVY_NICE_PREFIX) env $(GATE_LEDGER) run $* '; do

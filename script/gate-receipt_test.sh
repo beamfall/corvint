@@ -221,6 +221,57 @@ make -s -C "$source_root" -f "$source_root/Makefile" -f "$test_root/order.mk" -j
     fail "standalone probe make failed"
 [ "$(cat "$order_log")" = step ] || fail "a standalone gate step ran gate-receipt-clear"
 
+# GOC-V0-090 to GOC-V0-092: the static steps run before every other gate step, and one that fails
+# stops the gate before go-test starts, serially and under `make -j`. The same graph runs with
+# recipes that log their own step name, and STATIC_FAIL names the step that fails.
+static_log="$test_root/static.log"
+{
+    cat <<'MK'
+gate-receipt-clear:
+	@:
+$(GATE_STEPS):
+	@echo $@ >> "$(STATIC_LOG)"; test $@ != "$(STATIC_FAIL)"
+gate:
+	@echo record >> "$(STATIC_LOG)"
+print-gate-sets:
+	@echo $(sort $(GATE_STEPS)) > "$(STATIC_LOG).steps"
+	@echo $(sort $(GATE_STATIC_STEPS)) > "$(STATIC_LOG).static"
+	@echo $(sort $(filter %-check go-version go-vet go-lint cross-vet,$(GATE_STEPS))) > "$(STATIC_LOG).expected"
+MK
+    sed '1,/^gate:$/d' "$test_root/order.mk" | sed 1d
+} > "$test_root/static.mk"
+static_make() {
+    rm -f "$static_log"
+    CORVINT_GATE_LEDGER=off make -s -C "$source_root" -f "$source_root/Makefile" -f "$test_root/static.mk" \
+        STATIC_LOG="$static_log" "$@" > "$test_root/static.out" 2>&1
+}
+static_make print-gate-sets || fail "static set probe: $(cat "$test_root/static.out")"
+cmp -s "$static_log.static" "$static_log.expected" ||
+    fail "GATE_STATIC_STEPS is not GATE_STEPS' go-version, go-vet, go-lint, cross-vet and *-check steps"
+static_count=$(wc -w < "$static_log.static" | tr -d ' ')
+for jobs in -j1 -j8; do
+    static_make "$jobs" gate STATIC_FAIL= || fail "static order probe $jobs: $(cat "$test_root/static.out")"
+    # Every step runs and the record is last. A step that is also another step's prerequisite runs
+    # once more in that step's own make, so only its first run is compared.
+    awk '!seen[$0]++' "$static_log" > "$static_log.first"
+    mv "$static_log.first" "$static_log"
+    [ "$(sed '$d' "$static_log" | sort | tr '\n' ' ')" = "$(tr ' ' '\n' < "$static_log.steps" | sort | tr '\n' ' ')" ] ||
+        fail "the gate's step set changed under $jobs: $(tr ' ' '\n' < "$static_log.steps" | sort > "$static_log.want"; sed '$d' "$static_log" | sort | diff "$static_log.want" - || :)"
+    [ "$(sed -n '$p' "$static_log")" = record ] || fail "gate recorded before its last step under $jobs"
+    [ "$(sed "${static_count}q" "$static_log" | sort | tr '\n' ' ')" = "$(tr ' ' '\n' < "$static_log.static" | sort | tr '\n' ' ')" ] ||
+        fail "a gate step ran before the static steps finished under $jobs"
+    for step in go-format-check go-lint cross-vet; do
+        if static_make "$jobs" gate STATIC_FAIL="$step"; then fail "gate passed with $step failing under $jobs"; fi
+        grep -qx "$step" "$static_log" || fail "the probe never ran $step under $jobs"
+        while read -r ran; do
+            grep -qw -- "$ran" "$static_log.static" || fail "$ran started after $step failed under $jobs"
+        done < "$static_log"
+    done
+done
+static_make -j1 gate-static STATIC_FAIL= || fail "gate-static probe: $(cat "$test_root/static.out")"
+[ "$(sort -u "$static_log" | tr '\n' ' ')" = "$(tr ' ' '\n' < "$static_log.static" | sort | tr '\n' ' ')" ] ||
+    fail "gate-static did not run exactly the static steps"
+
 # Run the real final gate recipe with cheap stand-ins for its expensive steps.
 # The fake ledger launcher emulates recursive make; on a cached pass it launches
 # nothing, proving the uncached availability check still protects the receipt.
