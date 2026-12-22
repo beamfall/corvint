@@ -153,6 +153,7 @@ let package = Package(name: "Mixed", targets: [
     .target(name: "Other"),
     .testTarget(name: "KitObjCTests", dependencies: ["Kit"]),
     .testTarget(name: "OtherTests", dependencies: ["Other"]),
+    .testTarget(name: "EmptyTests", dependencies: ["Other"], path: "Tests/OtherTests", sources: ["Empty.swift"]),
 ])
 `,
 		"Sources/Kit/Kit.swift":         "public let kit = 1\n",

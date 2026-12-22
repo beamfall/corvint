@@ -14,6 +14,7 @@ import (
 	"io/fs"
 	"path"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -441,6 +442,9 @@ func (language Language) observePackage(root *affected.Source, manifest string, 
 	return candidates, nil
 }
 
+// cFamilySources are the sources SwiftPM compiles in a target without Swift.
+var cFamilySources = []string{".c", ".cc", ".cpp", ".cxx", ".c++", ".m", ".mm", ".s"}
+
 // nonSwiftTarget observes a target that compiles no Swift file (SATS-V0-770):
 // a C, C++ or Objective-C target, or a system library. The C-family plugin
 // owns its files, so the unit keeps no path; it keeps the target's declared
@@ -467,19 +471,19 @@ func nonSwiftTarget(packageDirectory string, target packageTarget, launchNames, 
 	for _, dependency := range target.dependencies {
 		observed.rawImports[dependency] = true
 	}
-	inside := false
+	compiles := false
 	for _, file := range everyFile {
 		if targetRoot != "." && !strings.HasPrefix(file, targetRoot+"/") {
 			continue
 		}
-		inside = true
+		compiles = compiles || slices.Contains(cFamilySources, strings.ToLower(path.Ext(file)))
 		// SwiftPM builds a regular target with a C-family main file as an
 		// executable, as it does for main.swift.
 		if stem, _, _ := strings.Cut(path.Base(file), "."); target.kind == "target" && stem == "main" {
 			observed.executable = true
 		}
 	}
-	if target.kind == "testTarget" && inside {
+	if target.kind == "testTarget" && compiles {
 		// Its Objective-C tests are no Swift unit's tests, so a plan that
 		// reaches it cannot select them and must say so.
 		observed.frontier[FrontierFrameworkUnresolved] = true
