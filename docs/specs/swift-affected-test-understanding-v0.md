@@ -190,7 +190,7 @@ a complete executable plan. An absent shared scheme or XCUITest app-host edge is
   source, a UI-test app host, Appium/Maestro presence, and a `.swift` file outside every target
   (`swift:unmapped-source`). Unmapped source stays plugin-wide because such files can be compiled
   together with copied target sources and so read them without any import; only a
-  project-owned declaration can narrow it. Known unknowns: a remote package that depends back on
+  project-owned declaration can narrow it (`SATS-V0-772`, `SATS-V0-773`). Known unknowns: a remote package that depends back on
   this repository is invisible whether pinned or version-required. Non-goals: per-file Swift
   selection, import-scoped unmapped source. Rollback: drop `SiteScopedFrontiers` from the Swift
   plugin, which makes unit entries bear only when reached as before, and restore the removed
@@ -304,6 +304,40 @@ a complete executable plan. An absent shared scheme or XCUITest app-host edge is
   neutral name, and a document a build step turns into a header. `UNOWNED_DIRTY_PATH` covers each.
   Non-goal: the link graph itself. Rollback: delete `frontier_reach.go` in the C-family plugin, which
   makes every unowned path bear again.
+- `SATS-V0-772`: (proposed 2026-12-22; V1-5804; delivery not-started) A repository MAY declare in
+  `.corvint/swift-unmapped-sources.json` what its `.swift` files outside every target read. The file
+  is one object of at most 64 KiB with exactly two members: `profile`, equal to
+  `corvint-swift-unmapped-sources/0`, and `directories`, a list of 1 to 256 entries. An entry has
+  exactly four members. `directory` is a repository-relative directory with a trailing `/`, never the
+  root and never `.corvint/` or below. `reads` is a non-empty, strictly ascending list of module names
+  (SwiftPM target or Xcode product module). `command` is the project's own check of the directory, and
+  `reason` says why the list is complete; both are printable text of at most 512 bytes without
+  backquotes. Entries MUST be strictly ascending by `directory`, and none may lie below another. The
+  plugin MUST check the file against the tree: every module in `reads` names at least one observed
+  target (a name several targets share reads all of them), every entry covers at least one unmapped
+  file, and every covered file is readable and imports no repository module its entry omits. A
+  package manifest, version-specific ones included, is never covered. Failure modes: any defect MUST
+  refuse the whole declaration, so `swift:unmapped-source` stays plugin-wide and
+  `swift:unmapped-declaration-refused:<defect>` joins it. The defect is a fixed text with the entry's
+  position and never repeats the refused input. A repository with no unmapped file raises neither.
+  Corvint MUST NOT run `command`. Known unknowns: a covered file compiled together with copied target
+  sources needs no import, and a program below the directory may start a built tool, so a read the
+  project left out of `reads` is not detected; `reason` puts that claim before a reviewer.
+  Non-goals: entries for single files or patterns, and deriving `reads` from imports. Rollback:
+  delete the declaration.
+- `SATS-V0-773`: (proposed 2026-12-22; V1-5804; delivery not-started) Each entry of an accepted
+  `SATS-V0-772` declaration MUST replace `swift:unmapped-source`, for the files it covers only, by the
+  site entry `swift:unmapped-source:<directory>:check=<command>` of a unit `swift:unmapped:<directory>`
+  that depends on every unit of the modules in `reads`. The entry bears under the rules of
+  `SATS-V0-764`: when the plan reaches the unit, so when a declared module or anything it depends on
+  changes, and on a dirty resolution input or unowned path. The declaration file is a resolution
+  input. An unmapped file no entry covers MUST keep the plugin-wide `swift:unmapped-source`. The unit
+  holds no tests and owns no path, so a changed file inside the directory MUST keep its
+  `UNINDEXED_SOURCE_PATH`, and it MUST bear the site entry as well. Failure mode: an entry whose
+  `reads` is wider than needed bears more often, which only widens. Known unknowns: the ones of
+  `SATS-V0-772`. Non-goals: running the check, and narrowing a change inside the directory; the
+  declaration says what the directory reads, not who reads the directory. Rollback: drop the call to
+  the reader in `UnitsSource`, which makes every unmapped file plugin-wide again.
 
 ## Detection and known unknowns
 
@@ -396,3 +430,5 @@ Go/Python behavior remain unchanged.
 | `SATS-V0-766` | `describePackage`, `runDescribe` and `ToolchainIdentity` in `internal/liveverify/affected/swift/describe.go`; `describeSandbox` in `describe_darwin.go` and `describe_other.go` | `TestDescribeEnvironmentAndCancellation_SATSV0766`, `TestDescribeRefusedWithoutSandbox_SATSV0766`, `TestDescribeXcrunCacheNames_SATSV0766`, `TestDescribeSandboxAllowsOnlyTheXcrunCache_SATSV0766` (macOS), `TestDescribedPackage_SATSV0766`, `TestDescribeLeavesRepositoryUnmodified_SATSV0766`, `TestDescribeFailureFallsBack_SATSV0766`, `TestDescribedManifestReadsStayUnresolved_SATSV0766`, `TestDescribeTimeoutKillsTheProcessGroup_SATSV0766`, `TestDescribeKillsTheProcessGroupOnSuccess_SATSV0766`, `TestProcessRunningSeesZombiesAsStopped_SATSV0766`, `TestDescribeRunsWithoutTheCallersTerminal_SATSV0766`, `TestDescribeManifestChildrenStopAtTheCPULimit_SATSV0766`, `TestToolchainIdentityKeysTheCompilerBehindTheShim_SATSV0766` |
 | `SATS-V0-770` | `nonSwiftTarget` and `packageTargetRoot` in `internal/liveverify/affected/swift/swift.go` | `TestCFamilyTargetsKeepDependencyEdges_SATSV0770`, `TestCFamilyTargetUncertaintyStaysUnknown_SATSV0770`, `TestObjectiveCTestTargetIsANamedFrontier_SATSV0770` |
 | `SATS-V0-771` | `frontier_reach.go` and `foreign_reads.go` in `internal/liveverify/affected/cfamily/`; `bearsOnUnowned`, `unownedReaderHint` and `unboundedReadHint` in `internal/liveverify/affected/select.go` | `TestUnreadProseRaisesNoLinkGraphFrontier_SATSV0771`, `TestPossibleForeignReadKeepsTheLinkGraphFrontier_SATSV0771`, `TestBoundedReadsCloseTheLinkGraphFrontier_SATSV0771`, `TestUnboundedReadersAreRecordedAndBounded_SATSV0771` |
+| `SATS-V0-772` | none yet (`docs/specs/openspec/changes/swift-unmapped-sources`) | none yet |
+| `SATS-V0-773` | none yet (`docs/specs/openspec/changes/swift-unmapped-sources`) | none yet |
