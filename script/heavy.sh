@@ -26,6 +26,10 @@
 #                   (ASD-V0-2477); an argv GOMAXPROCS assignment still wins.
 #                   With no GOFLAGS in the environment, -p is appended to `go env GOFLAGS` (a GOENV
 #                   or $GOROOT/go.env value), which the exported GOFLAGS would otherwise replace.
+#   GO_TEST_P       the Makefile's package parallelism (GOC-V0-095). With HEAVY_P unset it is the -p
+#                   exported through GOFLAGS, at most the CPU count; GOMAXPROCS keeps the HEAVY_P
+#                   default. --admit-only ignores it, so no gate-ledger key (which binds GOFLAGS)
+#                   depends on it, and an offloaded command uses the remote host's own bound.
 #   HEAVY_LOCK_DIR  directory holding the slot lock files; default /tmp/corvint-heavy-<uid>.
 #                   Every lane on the host must use the same directory and the same HEAVY_SLOTS.
 #   HEAVY_NICE      scheduling niceness the command runs at (0..19); default 10, so hook adapters
@@ -2846,6 +2850,12 @@ main() {
   printf 'heavy.sh: script sha256=%s %s\n' "$heavy_script" "${BASH_SOURCE[0]}" >&2
   cpus=$(cpu_count)
   slot_limits "$cpus"
+  # GOC-V0-095: GO_TEST_P sizes a command's -p, never an admission's, whose GOFLAGS a ledger key binds.
+  local go_p=$par
+  if [[ -z $heavy_admit_only && -z ${HEAVY_P-} && -n ${GO_TEST_P-} ]]; then
+    [[ $GO_TEST_P =~ ^[1-9][0-9]{0,3}$ ]] || refuse "invalid-parallelism GO_TEST_P=$GO_TEST_P (want a positive integer)"
+    go_p=$((GO_TEST_P < cpus ? GO_TEST_P : cpus))
+  fi
   disk_floor
   writable_paths control "$@"
   # ASD-V0-931: one spelling of the lock dir, so a nested HEAVY_HELD always matches its holder.
@@ -2968,7 +2978,7 @@ main() {
   heavy_load_wait=0
   [[ ${HEAVY_HELD-} == "$slot_dir"/slot* ]] || load_wait "$cpus"
   pin_go
-  bound_parallelism "$par" "$@"
+  bound_parallelism "$go_p" "$@"
   # Local toolchain/default setup must not weaken the automatic or manifest admission.
   if [[ -n $heavy_selection_mode ]] && ! source_tests_unfiltered "$heavy_selection_mode" "$@"; then
     selection_policy "$@"

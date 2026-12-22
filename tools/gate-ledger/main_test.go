@@ -1377,3 +1377,47 @@ func TestDigestKeyBindsHostCoverageEnvironment(t *testing.T) {
 		})
 	}
 }
+
+// TestGoTestParallelismReachesTheCommandAndNoKey replays GOC-V0-094: GO_TEST_P replaces the -p value
+// of the go test command and is dropped from its environment, a pass recorded at one value hits at
+// another, an unset or empty value leaves the command as given, and an invalid one runs nothing.
+func TestGoTestParallelismReachesTheCommandAndNoKey(t *testing.T) {
+	t.Parallel()
+	testplatform.SkipPOSIXShell(t, "the ledger step under test is an sh -c command")
+	root := fixtureRepository(t)
+	log := filepath.Join(t.TempDir(), "ARGS")
+	args := []string{"go-test", "--", "sh", "-c", `echo "$@ env=${GO_TEST_P-unset}" >> "$0"`, log, "-p", "1", "-timeout", "30m"}
+	ran := func() string {
+		data, _ := os.ReadFile(log)
+		_ = os.Remove(log)
+		return strings.TrimSpace(string(data))
+	}
+	edit := func(body string) {
+		if err := os.WriteFile(filepath.Join(root, "main.go"), []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for i, tc := range []struct{ value, want string }{{"8", "8"}, {"", "1"}, {"16", "16"}} {
+		edit(fmt.Sprintf("package main // %d\n", i))
+		setenv(t, "GO_TEST_P", tc.value)
+		code, out := ledgerRun(t, args...)
+		if code != 0 || strings.Contains(out, "PARALLEL -p "+tc.want+" from GO_TEST_P") != (tc.value != "") {
+			t.Fatalf("GO_TEST_P=%q: code %d, %q", tc.value, code, out)
+		}
+		if got, want := ran(), "-p "+tc.want+" -timeout 30m -count=1 ./... env=unset"; got != want {
+			t.Fatalf("GO_TEST_P=%q ran %q, want %q", tc.value, got, want)
+		}
+	}
+	before := records(t)
+	setenv(t, "GO_TEST_P", "2")
+	if code, out := ledgerRun(t, args...); code != 0 || !strings.Contains(out, "HIT") || ran() != "" || records(t) != before {
+		t.Fatalf("a pass at -p 16 missed at -p 2: code %d, %q", code, out)
+	}
+	edit("package main // invalid\n")
+	for _, value := range []string{"0", "-1", "08", "4x", "257", " 4"} {
+		setenv(t, "GO_TEST_P", value)
+		if code, out := ledgerRun(t, args...); code != 2 || !strings.Contains(out, "invalid GO_TEST_P=") || ran() != "" {
+			t.Fatalf("GO_TEST_P=%q: code %d, %q", value, code, out)
+		}
+	}
+}

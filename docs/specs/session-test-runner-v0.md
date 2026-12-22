@@ -561,7 +561,8 @@ two requirements make its version name its content and make each receipt carry i
   `script/heavy.sh`'s 40-minute remote cap (`HEAVY_REMOTE_TIMEOUT`), and heavy.sh's
   `GOFLAGS=-p=N` cannot raise it because an explicit `-p` flag wins. Non-goals: the ci profile and
   CI's flags (AFP-V0-028); a default other than the declared `-p`. Failure mode: tests that share a
-  host resource can contend at a higher `-p`; the flag is opt-in and the full gate keeps `-p 1`.
+  host resource can contend at a higher `-p`; the flag is opt-in. The full gate
+  sizes its own `-p` with `GO_TEST_P` (`GOC-V0-093`) and leaves the declaration at `-p 1`.
   Rollback: remove `--go-parallel` and `Declared.WithGoParallel`.
 - `STR-V0-174`: (experimental under the standing lane auto-accept, 2026-10-11; V1-3155) When the
   caller's environment sets `CORVINT_GOCACHE` non-empty, `corvint test` (local profile) and
