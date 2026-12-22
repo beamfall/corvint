@@ -286,7 +286,8 @@ above stands with that substitution.
   read thereafter. Each run is
   its own process group, killed after the run whatever its outcome. On macOS the sandbox is
   `/usr/bin/sandbox-exec`; on Linux it is `bwrap` with the filesystem bound read-only, the
-  writable set bound read-write, a fresh `/dev` and `/proc`, `--unshare-net`, and
+  writable set bound read-write, a fresh `/dev` and `/proc` (the exported revision and module cache
+  are bound back read-only when they lie under `/dev`, as under `/dev/shm`), `--unshare-net`, and
   `--unshare-pid` so the pid namespace dies with the run. A host with no sandbox runs no test
   and the row is `NOT_RUN` with `detail` `cited tests cannot be sandboxed: R`. A run that ends
   without go test's own failure report (`--- FAIL` or a `FAIL` package line) is a

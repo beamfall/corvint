@@ -152,7 +152,7 @@ states only the condition checked there.
 
 | Code | First emitting site | At the cited site |
 |---|---|---|
-| `exit-status-unexplained` | `internal/jstestprovider/runner.go:158@12546fed` | the Vitest process exited nonzero but none of its parsed outcomes are `failed` or `infrastructure` (e.g. an error thrown outside any test's own run) |
+| `exit-status-unexplained` | `internal/jstestprovider/runner.go:158@12546fed` | the Vitest process exited nonzero but none of its parsed outcomes are `failed` or `infrastructure` (e.g. an error thrown outside any test's own run); the Playwright test process emits the same code in both server modes when it exited nonzero and no parsed outcome accounts for it, as a run failed under `failOnFlakyTests` does (`internal/jstestprovider/caller_owned.go:playwrightUnexplainedExit`) |
 | `no-suites-collected` | `internal/jstestprovider/vitest.go:82` | the Vitest report produced no test outcome; the Playwright report path emits the same code at `internal/jstestprovider/playwright.go:140@431b4332` when the report has no suites |
 | `output-overflow` | `internal/jstestprovider/runner.go:187@9d6d4640` | the Vitest process observation reports combined, stdout, or stderr output overflow (checked after timeout) |
 | `passed-cleanup-failed` | `internal/jstestprovider/playwright_cleanup.go:26` | the Playwright report has at least one suite and a run-level `errors` entry (such as a worker fixture teardown or cleanup failure) while every parsed outcome is `passed`, `flaky` or `skipped`; the detail is the first error's scrubbed, secret-screened message, and a run with a failing outcome is left unchanged (TSA-V0-168) |
