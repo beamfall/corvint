@@ -1,0 +1,318 @@
+// SPDX-License-Identifier: Apache-2.0
+
+package main
+
+import (
+	"fmt"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+
+	"github.com/Beamfall/corvint/internal/runevidence"
+	"github.com/Beamfall/corvint/internal/sessiontest"
+	"github.com/Beamfall/corvint/internal/testid"
+	"github.com/Beamfall/corvint/internal/testrunner/contract"
+	"github.com/Beamfall/corvint/internal/testrunner/killswitch"
+)
+
+// Reasons that evidence is not usable. Each one leaves a runner NOT_RUN.
+const (
+	reasonStoreMissing     = "run-evidence-missing"
+	reasonStoreDamaged     = "run-evidence-corrupt"
+	reasonSelfReported     = "run-evidence-self-reported"
+	reasonManifestMissing  = "manifest-missing"
+	reasonOrphan           = "receipt-without-manifest"
+	reasonManifestDamaged  = "manifest-unreadable"
+	reasonRunPartial       = "run-partial"
+	reasonBuildStale       = "build-not-the-measured-commit"
+	reasonSourceModified   = "source-modified"
+	reasonPlanMissing      = "plan-run-missing"
+	reasonPlanStale        = "plan-run-stale"
+	reasonPlanRepeated     = "plan-run-repeated"
+	reasonBaselineMissing  = "baseline-run-missing"
+	reasonBaselineRepeated = "baseline-run-repeated"
+)
+
+// maxManifests bounds one manifest directory.
+const maxManifests = 4096
+
+// recordedRun is one manifest with every stored receipt that binds it.
+type recordedRun struct {
+	manifest sessiontest.Manifest
+	receipts []sessiontest.Receipt
+	// result is Verify's own answer over the receipts, never a receipt's word.
+	result string
+	// unusable says why the run cannot be read as evidence; empty when it can.
+	unusable string
+}
+
+type evidence struct {
+	// byHead holds the runs of each commit in manifest digest order.
+	byHead map[string][]recordedRun
+	// problems are the damaged or missing inputs, each "reason: detail".
+	problems []string
+	// damaged is set when an input could not be read whole, so what it held
+	// is unknown and no runner can pass on the rest.
+	damaged bool
+}
+
+// loadEvidence reads the run evidence stores and the plan manifests. commit is
+// the Corvint commit under measurement: a run another build produced is stale.
+func loadEvidence(stores []string, manifests, commit string) (evidence, error) {
+	found := evidence{byHead: map[string][]recordedRun{}}
+	plans, err := loadManifests(manifests, &found)
+	if err != nil {
+		return found, err
+	}
+	receipts, orphans := map[string][]sessiontest.Receipt{}, 0
+	for _, dir := range stores {
+		snapshot, err := runevidence.Store{Dir: dir}.Read()
+		if err != nil {
+			found.problem(reasonStoreMissing, "%s: %v", dir, err)
+			continue
+		}
+		if !snapshot.Present() {
+			found.problem(reasonStoreMissing, "%s holds no run evidence", dir)
+			continue
+		}
+		if len(snapshot.Corrupt) != 0 || snapshot.LogUnreadable {
+			found.problem(reasonStoreDamaged, "%s: %d damaged records, log unreadable: %t", dir, len(snapshot.Corrupt), snapshot.LogUnreadable)
+		}
+		for _, record := range snapshot.Records {
+			if record.Entry.Profile != runevidence.ProfileReceipt {
+				// Another tool's report, ingested: nothing Corvint observed.
+				found.problem(reasonSelfReported, "%s: record %s is %s", dir, record.Entry.ID, record.Entry.Profile)
+				continue
+			}
+			receipt, err := sessiontest.ReadReceipt(filepath.Join(dir, "records", record.Entry.ID+".json"))
+			if err != nil {
+				found.problem(reasonStoreDamaged, "%s: %v", dir, err)
+				continue
+			}
+			if _, ok := plans[receipt.ManifestDigest]; !ok {
+				orphans++
+				continue
+			}
+			receipts[receipt.ManifestDigest] = append(receipts[receipt.ManifestDigest], receipt)
+		}
+	}
+	if orphans != 0 {
+		found.problem(reasonOrphan, "%d receipts bind a manifest %s does not hold", orphans, manifests)
+	}
+	digests := make([]string, 0, len(plans))
+	for id := range plans {
+		digests = append(digests, id)
+	}
+	slices.Sort(digests)
+	for _, id := range digests {
+		run := recordedRun{manifest: plans[id], receipts: receipts[id]}
+		var reasons []string
+		run.result, reasons = sessiontest.Verify(run.manifest, id, run.receipts, nil)
+		producer := run.manifest.Producer
+		switch {
+		case producer == nil || producer.CommitState != "clean" || producer.Commit != commit:
+			run.unusable = reasonBuildStale
+		case len(run.manifest.Source.Paths) != 0:
+			run.unusable = reasonSourceModified
+		case run.result != sessiontest.ResultPass && run.result != sessiontest.ResultFail:
+			run.unusable = reasonRunPartial + ": " + strings.Join(reasons[:min(len(reasons), 1)], "")
+		}
+		head := run.manifest.Source.Head
+		found.byHead[head] = append(found.byHead[head], run)
+	}
+	return found, nil
+}
+
+func (e *evidence) problem(reason, format string, args ...any) {
+	if reason != reasonSelfReported && reason != reasonOrphan {
+		e.damaged = true
+	}
+	e.problems = append(e.problems, reason+": "+fmt.Sprintf(format, args...))
+}
+
+func loadManifests(dir string, found *evidence) (map[string]sessiontest.Manifest, error) {
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		found.problem(reasonManifestMissing, "%v", err)
+		return map[string]sessiontest.Manifest{}, nil
+	}
+	if len(entries) > maxManifests {
+		return nil, refuse("too-many-manifests", "%s holds %d entries, the limit is %d", dir, len(entries), maxManifests)
+	}
+	plans := map[string]sessiontest.Manifest{}
+	for _, entry := range entries {
+		if filepath.Ext(entry.Name()) != ".json" {
+			continue
+		}
+		manifest, id, err := sessiontest.ReadManifest(filepath.Join(dir, entry.Name()))
+		if err != nil {
+			found.problem(reasonManifestDamaged, "%v", err)
+			continue
+		}
+		plans[id] = manifest
+	}
+	return plans, nil
+}
+
+// planRun is the one usable run of the PR's own plan. A run under the kill
+// switch is never one: its plan was forced.
+func (e evidence) planRun(pull pullRequest) (recordedRun, string) {
+	var match []recordedRun
+	stale := ""
+	for _, run := range e.byHead[pull.HeadSHA] {
+		switch {
+		case run.manifest.KillSwitch != "" || run.manifest.Base == "":
+		case run.manifest.Base != pull.BaseSHA:
+			stale = reasonPlanStale
+		case run.unusable != "":
+			stale = run.unusable
+		default:
+			match = append(match, run)
+		}
+	}
+	return only(match, stale, reasonPlanMissing, reasonPlanRepeated)
+}
+
+// baselineRun is the one usable full run of the runner at the PR's head: a run
+// the kill switch forced, else a FULL plan run.
+func (e evidence) baselineRun(runner string, pull pullRequest) (recordedRun, string) {
+	var forced, full []recordedRun
+	stale := ""
+	for _, run := range e.byHead[pull.HeadSHA] {
+		switched := forcedFull(run.manifest.KillSwitch, runner)
+		switch {
+		case !switched && run.manifest.Scope != sessiontest.ScopeFull:
+		case run.unusable != "":
+			stale = run.unusable
+		case switched:
+			forced = append(forced, run)
+		default:
+			full = append(full, run)
+		}
+	}
+	if len(forced) != 0 {
+		full = forced
+	}
+	return only(full, stale, reasonBaselineMissing, reasonBaselineRepeated)
+}
+
+// forcedFull reports whether the kill switch a manifest states forced runner
+// to its full command. The manifest holds the sentence of Switch.Describe,
+// which carries the raw value; one that does not parse forced nothing.
+func forcedFull(described, runner string) bool {
+	_, rest, _ := strings.Cut(described, killswitch.Env+"=")
+	raw, _, _ := strings.Cut(rest, " ")
+	selection, err := killswitch.Parse(raw)
+	return err == nil && selection.Full(runner)
+}
+
+// only refuses to choose between two runs: picking one could pick the better.
+func only(runs []recordedRun, stale, missing, repeated string) (recordedRun, string) {
+	switch {
+	case len(runs) == 1:
+		return runs[0], ""
+	case len(runs) > 1:
+		return recordedRun{}, repeated
+	case stale != "":
+		return recordedRun{}, stale
+	}
+	return recordedRun{}, missing
+}
+
+// runnerUnit is one unit of a run that belongs to the measured runner.
+type runnerUnit struct {
+	// id is the comparable unit: a Go package or a test file.
+	id      string
+	tier    string
+	reason  string
+	outcome string
+	// durationMs is nil when nothing measured the unit's own time.
+	durationMs *int64
+	// slice marks a Go package narrowed to some of its tests.
+	slice bool
+}
+
+// languages maps a runner to the language whose declared full command runs it.
+var languages = map[string]string{
+	testid.Go: "go", testid.Vitest: "typescript", testid.Jest: "typescript", testid.Playwright: "typescript",
+	testid.Pytest: "python", testid.RSpec: "ruby", testid.Minitest: "ruby",
+}
+
+// units lists what the run executed for runner, with the tier it ran at.
+func (r recordedRun) units(runner string) []runnerUnit {
+	outcomes, tiers := map[string]sessiontest.Outcome{}, map[string][2]string{}
+	reported := map[string]string{}
+	for _, receipt := range r.receipts {
+		for _, invocation := range receipt.Invocations {
+			for _, outcome := range invocation.Outcomes {
+				outcomes[outcome.Unit+" "+outcome.Slice] = outcome
+			}
+			if invocation.Instance == "" {
+				continue
+			}
+			tiers[invocation.Instance] = [2]string{invocation.Tier, invocation.ExactReason}
+			if owner, _, _ := strings.Cut(invocation.Instance, "@"); owner == runner {
+				for _, result := range invocation.Tests {
+					if id, err := testid.Parse(result.ID); err == nil {
+						reported[id.FileLevel().String()] = result.Outcome
+					}
+				}
+			}
+		}
+	}
+	full := r.manifest.Scope == sessiontest.ScopeFull
+	units := []runnerUnit{}
+	for _, unit := range r.manifest.Units {
+		outcome := outcomes[unit.Key()]
+		entry := runnerUnit{id: unit.Unit, reason: unit.Reason, outcome: outcome.Outcome, durationMs: outcome.DurationMs, slice: unit.Slice == sessiontest.SliceSelected}
+		switch unit.Adapter {
+		case sessiontest.AdapterGo:
+			if runner != testid.Go || outcome.Outcome == sessiontest.OutcomeNoTests || outcome.Outcome == sessiontest.OutcomeExcluded {
+				continue
+			}
+			entry.tier = contract.TierFile
+			if strings.HasPrefix(r.manifest.LineIndex, "NARROWED ") {
+				entry.tier = contract.TierLine
+			}
+		case sessiontest.AdapterContract:
+			if owner, _, _ := strings.Cut(unit.Slice, "@"); owner != runner {
+				continue
+			}
+			entry.tier = tiers[unit.Slice][0]
+			entry.reason = tiers[unit.Slice][1]
+			delete(reported, unit.Unit)
+		case sessiontest.AdapterProvider:
+			parts := strings.SplitN(unit.Unit, ":", 3)
+			if len(parts) != 3 || parts[1] != runner {
+				continue
+			}
+			entry.tier, entry.reason = contract.TierFull, "provider-runs-the-whole-suite"
+			if runner == testid.Playwright {
+				entry.tier = contract.TierFlow
+			}
+		case sessiontest.AdapterDeclared:
+			name := strings.TrimPrefix(unit.Unit, "declared:")
+			owner, _, _ := strings.Cut(name, "@")
+			if owner != runner && name != languages[runner] {
+				continue
+			}
+			entry.tier = contract.TierFull
+			if entry.reason == "" {
+				entry.reason = "declared-full-command"
+			}
+		default:
+			continue
+		}
+		if full {
+			entry.tier, entry.reason = contract.TierFull, r.manifest.Reason
+		}
+		units = append(units, entry)
+	}
+	// A test file the runner reported and no unit covers belongs to the suite,
+	// and nothing recorded its time.
+	for id, outcome := range reported {
+		units = append(units, runnerUnit{id: id, tier: contract.TierFull, outcome: outcome})
+	}
+	return units
+}

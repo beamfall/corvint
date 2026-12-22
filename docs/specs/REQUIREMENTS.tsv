@@ -6873,16 +6873,16 @@ MER-V0-017	docs/specs/migration-evidence-ratchet-v0.md	`corvint migration-ratche
 MER-V0-018	docs/specs/migration-evidence-ratchet-v0.md	A record MAY carry `source` `{commit, path, start, end}` naming the 1-based	unrecorded	-
 MER-V0-098	docs/specs/migration-evidence-ratchet-v0.md	(standing lane auto-accept, 2026-10-28; V1-2915) `migration-ratchet seal` MUST a	standing	2026-10-28; V1-2915
 MER-V0-099	docs/specs/migration-evidence-ratchet-v0.md	(standing lane auto-accept, 2026-10-28; V1-2915) A profile with record `source`	standing	2026-10-28; V1-2915
-NMS-V1-001	docs/specs/narrowing-measurement-v1.md	(proposed 2026-11-09; delivery not-started) Narrowing rate per runner	unrecorded	-
-NMS-V1-002	docs/specs/narrowing-measurement-v1.md	(proposed 2026-11-09; delivery not-started) Cost ratio from recorded per-test du	unrecorded	-
-NMS-V1-003	docs/specs/narrowing-measurement-v1.md	(proposed 2026-11-09; delivery not-started) Publish-only runners	unrecorded	-
-NMS-V1-004	docs/specs/narrowing-measurement-v1.md	(proposed 2026-11-09; delivery not-started) Zero misses are evaluated first	unrecorded	-
-NMS-V1-005	docs/specs/narrowing-measurement-v1.md	(proposed 2026-11-09; delivery not-started) Replay source, Go feasibility check	unrecorded	-
-NMS-V1-006	docs/specs/narrowing-measurement-v1.md	(proposed 2026-11-09; delivery not-started) The report states its sample and unc	unrecorded	-
+NMS-V1-001	docs/specs/narrowing-measurement-v1.md	(proposed 2026-11-09; V1-5838; delivery experimental) Narrowing rate per runner	unrecorded	-
+NMS-V1-002	docs/specs/narrowing-measurement-v1.md	(proposed 2026-11-09; V1-5838; delivery experimental) Cost ratio from recorded p	unrecorded	-
+NMS-V1-003	docs/specs/narrowing-measurement-v1.md	(proposed 2026-11-09; V1-5838; delivery experimental) Publish-only runners	unrecorded	-
+NMS-V1-004	docs/specs/narrowing-measurement-v1.md	(proposed 2026-11-09; V1-5838; delivery experimental) Zero misses are evaluated	unrecorded	-
+NMS-V1-005	docs/specs/narrowing-measurement-v1.md	(proposed 2026-11-09; V1-5838; delivery experimental) Replay source, Go feasibil	unrecorded	-
+NMS-V1-006	docs/specs/narrowing-measurement-v1.md	(proposed 2026-11-09; V1-5838; delivery experimental) The report states its samp	unrecorded	-
 NMS-V1-007	docs/specs/narrowing-measurement-v1.md	(proposed 2026-11-09; delivery not-started) Freeze and demote	unrecorded	-
 NMS-V1-008	docs/specs/narrowing-measurement-v1.md	(proposed 2026-11-09; V1-5838; delivery experimental) Kill switch	unrecorded	-
-NMS-V1-009	docs/specs/narrowing-measurement-v1.md	(proposed 2026-11-09; delivery not-started) Every fallback is printed and listed	unrecorded	-
-NMS-V1-010	docs/specs/narrowing-measurement-v1.md	(proposed 2026-11-09; delivery not-started) Replay corpora and their role	unrecorded	-
+NMS-V1-009	docs/specs/narrowing-measurement-v1.md	(proposed 2026-11-09; V1-5838; delivery experimental) Every fallback is printed	unrecorded	-
+NMS-V1-010	docs/specs/narrowing-measurement-v1.md	(proposed 2026-11-09; V1-5838; delivery experimental) Replay corpora and their r	unrecorded	-
 NMS-V1-011	docs/specs/narrowing-measurement-v1.md	(proposed 2026-11-09; delivery not-started) Agreement figure	unrecorded	-
 NJB-001	docs/specs/native-jvm-bridge-analyzer-candidates-v0.md	each family is one exact profile/target tuple and a standalone CLI package; no	unrecorded	-
 NJB-002	docs/specs/native-jvm-bridge-analyzer-candidates-v0.md	canonical one-LF JSON input/output is bounded before decode, base64 decode, fact	unrecorded	-

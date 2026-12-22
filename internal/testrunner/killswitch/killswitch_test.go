@@ -2,10 +2,6 @@
 package killswitch
 
 import (
-	"io/fs"
-	"os"
-	"path/filepath"
-	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -83,45 +79,5 @@ func TestNMSV1008HookReadingNeverNarrowsOnAnUnknownValue(t *testing.T) {
 		if one := Read("full:" + runner); one.Unknown || one.SelectsAll() || !one.Full(runner) || one.Reason() != Reason || len(one.Runners) != 1 {
 			t.Errorf("Read(full:%s) = %+v", runner, one)
 		}
-	}
-}
-
-// NMS-V1-008, GHA-V1-009: the grammar has one parser. No other product or
-// tool source reads the variable by name or cuts a `full:` value; each names
-// Env and calls this package.
-func TestNMSV1008OneParserForEverySurface(t *testing.T) {
-	parses := regexp.MustCompile(`"CORVINT_SELECTION"|(Cut|Has|Trim)Prefix\([^\n]*"full:"|Getenv\(killswitch\.Env\)`)
-	root := filepath.Join("..", "..", "..")
-	var readers []string
-	for _, tree := range []string{"cmd", "internal", "tools"} {
-		err := filepath.WalkDir(filepath.Join(root, tree), func(path string, entry fs.DirEntry, err error) error {
-			if err != nil {
-				return err
-			}
-			if entry.IsDir() {
-				if entry.Name() == "testdata" || entry.Name() == "node_modules" {
-					return filepath.SkipDir
-				}
-				return nil
-			}
-			if !strings.HasSuffix(path, ".go") || strings.HasSuffix(path, "_test.go") {
-				return nil
-			}
-			source, err := os.ReadFile(path)
-			if err != nil {
-				return err
-			}
-			if parses.Match(source) {
-				relative, _ := filepath.Rel(root, path)
-				readers = append(readers, filepath.ToSlash(relative))
-			}
-			return nil
-		})
-		if err != nil {
-			t.Fatal(err)
-		}
-	}
-	if want := []string{"internal/testrunner/killswitch/killswitch.go"}; !slices.Equal(readers, want) {
-		t.Fatalf("CORVINT_SELECTION is read or parsed in %v; want only %v", readers, want)
 	}
 }

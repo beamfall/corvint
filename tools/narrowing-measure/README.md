@@ -1,0 +1,67 @@
+# Narrowing measurement
+
+Release-evidence tool for `docs/specs/narrowing-measurement-v1.md` (NMS-V1). For one runner at one
+Corvint commit it measures how many replayed PRs were narrowed and what share of the full suite's
+recorded test time the narrowed runs cost, and judges both against a bar frozen beforehand. It is
+not a product command: it computes no plan, runs no test and changes no repository.
+
+```sh
+GOTOOLCHAIN=local go build -o /tmp/narrowing-measure ./tools/narrowing-measure
+GOTOOLCHAIN=local go build -o /tmp/fault-harness ./tools/fault-harness
+/tmp/narrowing-measure list --root REPO_DIR --repository OWNER/NAME --pin PIN_SHA \
+  --out go.pulls.json
+/tmp/narrowing-measure bar-check --bar bar.json --hash bar.json.sha256
+/tmp/narrowing-measure measure --bar bar.json --hash bar.json.sha256 --runner go \
+  --commit CORVINT_SHA --evidence REPO_DIR/.git/corvint/evidence --manifests MANIFEST_DIR \
+  --fault-harness /tmp/fault-harness --preregistration go.prereg.json \
+  --preregistration-hash go.prereg.json.sha256 --set go.faults.json --seal go.seal.json \
+  --results go.results.json --record go.run.json --out go.narrowing.json
+```
+
+`COMMAND --help` prints the flags and an example. Exit 0 is PASS, PUBLISH-ONLY, an OK list or a
+frozen bar; 1 is any other status or a refusal; 2 is an invocation error.
+
+## Inputs
+
+- **Bar file** (`narrowing-bar/0`): status, thresholds, and per runner the repository, its pinned
+  commit and its PR list with the list's SHA-256. A bar counts as frozen only with status
+  `frozen`, a matching hash file, both committed, and no earlier commit that froze other bytes.
+  The thresholds may be stricter than the requirement, never looser. `bar.json` here is a
+  **proposal** with no repositories; every command refuses it with `bar-file-proposed` until the
+  owner fills it in and sets `frozen`.
+- **PR list** (`narrowing-replay-source/0`): written by `list` from the pinned repository's own
+  first-parent history. It finds merge commits and squash commits that name their PR. A PR landed
+  as several rebased commits is not found; `unnumbered` counts the commits that name no PR.
+  `--held-out-draw` builds the 50 newest PRs instead, for a repository the committed draw names in
+  a `repositories` array of four.
+- **Run evidence**: per PR, one `corvint test` run of the plan and one full run at the same head,
+  both by a clean build of the measured commit, on unmodified sources. The full run is one under
+  `CORVINT_SELECTION=full` or `full:RUNNER`. Keep each run's manifest in the `--manifests`
+  directory. The tool recomputes each run's result from its manifest and receipts.
+- **Fault proof**: the six files of `fault-harness verdict`. The tool runs that command itself; it
+  does not accept a verdict file.
+
+## Status
+
+The first line that applies decides:
+
+1. FAIL `confirmed-miss`.
+2. INVALID `excluded-share-over-cap`: more than 5 percent of a baseline's tests were excluded.
+3. NOT_RUN `fault-proof-build-unbound` or `fault-proof-build-stale`: a zero-miss proof that does
+   not name the measured commit. The fault harness records no Corvint commit today, so no runner
+   can pass until it does.
+4. FAIL: the proof is missing, refused, for another repository, or not zero-miss.
+5. NOT_RUN `evidence-incomplete`: an input is damaged, or a listed PR has a missing, partial, stale
+   or self-reported run. Every such PR is listed with its reason.
+6. INVALID `replay-source-too-small`: fewer than 100 PRs were measured.
+7. PUBLISH-ONLY for Playwright, RSpec and Minitest.
+8. FAIL `narrowing-rate-below-bar`, `cost-ratio-above-bar` or `cost-ratio-not-measured`; else PASS.
+
+## Limits
+
+- Run evidence is unkeyed. The checks refuse mistakes and stale files, not someone who writes a
+  consistent forgery.
+- A Go package narrowed to some of its tests is charged at the whole package's time, so its cost is
+  overstated; `slicesChargedWhole` counts them.
+- A full run of a runner other than Go uses the declared command, which records no per-test times,
+  so its cost ratio is NOT_MEASURED and it cannot pass.

@@ -2012,6 +2012,7 @@
       "Makefile",
       "script/gen-spec-requirements.sh"
     ],
+    "tools/narrowing-measure": [],
     "tools/plugin-dirs": [],
     "tools/rcf-currency": [
       ".corvint/test-selection.json",

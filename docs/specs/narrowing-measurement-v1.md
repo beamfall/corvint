@@ -14,7 +14,7 @@ PROD-INT-007 and PROD-INT-008).
 ## Agent digest
 - Claim: Each runner's narrowing is measured against a bar frozen before the release candidate, misses first, and one kill switch forces full runs.
 - Status: proposed (change `narrowing-measurement`, 2026-11-09; V1-5828) / experimental
-- Exists: the kill switch (NMS-V1-008).
+- Exists: the kill switch (NMS-V1-008) and `tools/narrowing-measure` (NMS-V1-001 to 006, 009, 010).
 - Blocked on: the proof repositories (V1-5827) and the owner's bar values for every measured verdict.
 - Read next: Requirements; Delivery and traceability; Rollback.
 
@@ -37,7 +37,7 @@ Minitest in 1.0 (G4); no Cypress (owner decision R6 (2026-11-09)).
 Requirement IDs are stable. Each requirement keeps the change's text; a closing `Delivery:` line
 says what this tree delivers.
 
-- `NMS-V1-001`: (proposed 2026-11-09; delivery not-started) Narrowing rate per runner
+- `NMS-V1-001`: (proposed 2026-11-09; V1-5838; delivery experimental) Narrowing rate per runner
 
 The measurement MUST report, for each runner, the number of replayed PRs, the number whose plan is
 narrowed, and their ratio. A PR is narrowed for a runner when that runner's tier is `line` or
@@ -55,7 +55,11 @@ narrowed, and their ratio. A PR is narrowed for a runner when that runner's tier
 - WHEN the measurement runs
 - THEN that PR does not count as narrowed for Playwright
 
-- `NMS-V1-002`: (proposed 2026-11-09; delivery not-started) Cost ratio from recorded per-test durations
+Delivery: experimental, V1-5838. `tools/narrowing-measure` counts a PR as narrowed only when every
+unit its plan ran for the runner has tier `line` or `file`; an unknown tier counts as full. No
+runner has been measured.
+
+- `NMS-V1-002`: (proposed 2026-11-09; V1-5838; delivery experimental) Cost ratio from recorded per-test durations
 
 For each narrowed PR the measurement MUST compute the selected tests' summed duration divided by the
 full suite's summed duration, using per-test durations recorded from a full baseline run at the
@@ -75,7 +79,12 @@ at 50 percent or less; the report MUST state this. (G4, review release-tasks 13)
 - WHEN the measurement runs
 - THEN the cost ratio is `NOT_MEASURED` and the runner cannot PASS
 
-- `NMS-V1-003`: (proposed 2026-11-09; delivery not-started) Publish-only runners
+Delivery: experimental, V1-5838. The ratio uses the full run's recorded times for both sides. A Go
+package narrowed to some tests is charged whole. One missing time makes the PR and the median
+`NOT_MEASURED`. Not delivered: per-test times for a full run of a runner other than Go, which uses
+the declared command.
+
+- `NMS-V1-003`: (proposed 2026-11-09; V1-5838; delivery experimental) Publish-only runners
 
 Playwright, RSpec and Minitest MUST be measured and published with the same fields, with status
 PUBLISH-ONLY and no threshold. (G4)
@@ -85,7 +94,10 @@ PUBLISH-ONLY and no threshold. (G4)
 - WHEN the report is written
 - THEN its rate and cost ratio appear with status PUBLISH-ONLY
 
-- `NMS-V1-004`: (proposed 2026-11-09; delivery not-started) Zero misses are evaluated first
+Delivery: experimental, V1-5838. The same report with status PUBLISH-ONLY. A missing proof, a miss or
+incomplete evidence still replaces that status.
+
+- `NMS-V1-004`: (proposed 2026-11-09; V1-5838; delivery experimental) Zero misses are evaluated first
 
 A runner whose fault-injection verdict (FIH-V1) is missing or not zero-miss MUST have status FAIL,
 and its narrowing numbers MUST NOT change that status. (G3, G4)
@@ -95,7 +107,11 @@ and its narrowing numbers MUST NOT change that status. (G3, G4)
 - WHEN the report is written
 - THEN Jest's status is FAIL with reason `confirmed-miss`
 
-- `NMS-V1-005`: (proposed 2026-11-09; delivery not-started) Replay source, Go feasibility check and freeze before the RC
+Delivery: experimental, V1-5838. The tool recomputes the verdict with `fault-harness verdict` and
+judges it before any number. A zero-miss proof that does not name the measured Corvint commit is
+NOT_RUN. The fault harness does not record that commit yet, so no runner can pass today.
+
+- `NMS-V1-005`: (proposed 2026-11-09; V1-5838; delivery experimental) Replay source, Go feasibility check and freeze before the RC
 
 For each runner, the replay source MUST be the merged PRs of its pinned repository in the 12 months
 before the manifest SHA, at least 100 PRs (owner decision R19 (2026-11-09), review release-tasks
@@ -114,7 +130,12 @@ from the frozen one. (G4, G10a)
 - WHEN the PR list is built
 - THEN the runner's result is `INVALID` with reason `replay-source-too-small`
 
-- `NMS-V1-006`: (proposed 2026-11-09; delivery not-started) The report states its sample and uncertainty
+Delivery: experimental, V1-5838. `list` builds the 12-month list from the pinned repository's
+history, `bar-check` and `measure` refuse a bar that is proposed, edited, uncommitted or frozen
+twice. `tools/narrowing-measure/bar.json` is a proposal. Not delivered: the frozen bar, the four
+repositories and the 200-PR Go feasibility replay, which are the owner's and V1-5828's.
+
+- `NMS-V1-006`: (proposed 2026-11-09; V1-5838; delivery experimental) The report states its sample and uncertainty
 
 Each runner report MUST state the commit, repository, PR count, excluded PRs with reasons, the
 excluded-test share, and a 95 percent Wilson interval for the narrowing rate (settled release-tasks
@@ -132,6 +153,11 @@ runner's miss proof (R42 (panel pick) A10). (G4)
 - GIVEN a baseline in which 7 percent of tests are excluded
 - WHEN the report is written
 - THEN the runner's result is `INVALID` with reason `excluded-share-over-cap`
+
+Delivery: experimental, V1-5838. Every field is in `narrowing-measurement/0`. The share is the
+largest one over the proof's baselines. A PR that did not build in its full run, or whose plan
+selected nothing for the runner, is excluded and counted. The 2 percent cap stays in the fault
+harness. Missing, partial, stale or self-reported evidence is NOT_RUN and never a pass.
 
 - `NMS-V1-007`: (proposed 2026-11-09; delivery not-started) Freeze and demote
 
@@ -196,7 +222,7 @@ scope UNKNOWN and the unknown `kill-switch`, the state every plan reader already
 the compact verdict says full. Not delivered: the agent hook command, which change `agent-packages`
 owns and which will answer with `Read`; the GitHub Action; the release-candidate exercise.
 
-- `NMS-V1-009`: (proposed 2026-11-09; delivery not-started) Every fallback is printed and listed
+- `NMS-V1-009`: (proposed 2026-11-09; V1-5838; delivery experimental) Every fallback is printed and listed
 
 Every full-suite fallback, whether from demotion, kill switch, refusal or UNKNOWN, MUST be printed
 in the run output and listed in the release manifest with its reason. (G1, G2)
@@ -206,7 +232,11 @@ in the run output and listed in the release manifest with its reason. (G1, G2)
 - WHEN a user runs `corvint affected` in a Minitest repository
 - THEN the output states that Minitest runs in full and why
 
-- `NMS-V1-010`: (proposed 2026-11-09; delivery not-started) Replay corpora and their role
+Delivery: experimental, V1-5838. The measurement prints each fallback reason and lists it with its
+PRs. The plan and run outputs already print theirs. Not delivered: the release manifest and
+demotion, which need NMS-V1-007.
+
+- `NMS-V1-010`: (proposed 2026-11-09; V1-5838; delivery experimental) Replay corpora and their role
 
 Plain replay over 200 Corvint, 100 Beamfall and 50 PRs on each held-out repository MUST report
 selection size and over-selection only; it MUST NOT be presented as miss evidence. The held-out
@@ -229,6 +259,10 @@ NMS-V1-005 (at least 100 PRs, owner decision R19 (2026-11-09)). (G3, G12)
 - THEN it reports selection size and over-selection and states that misses are measured by the
   fault-injection set
 
+Delivery: experimental, V1-5838. `list --held-out-draw` builds the 50-PR list for a repository the
+committed draw names and none for another. PRR-V1-004 defines no record format in this tree, so
+the tool reads a `repositories` array of four. Not delivered: the draw and the replay report.
+
 - `NMS-V1-011`: (proposed 2026-11-09; delivery not-started) Agreement figure
 
 Owner decision R20 (2026-11-09). The release report MUST state the agreement figure: the share of
@@ -247,7 +281,15 @@ Requirements without a row have no delivered part.
 
 | Requirement | Evidence |
 |---|---|
-| `NMS-V1-008` | `internal/testrunner/killswitch`: `TestNMSV1008OneParserForEverySurface`, `TestNMSV1008HookReadingNeverNarrowsOnAnUnknownValue`; `cmd/corvint`: `TestNMSV1008AffectedRefusesUnknownKillSwitch`, `TestNMSV1008AffectedAppliesTheKillSwitch`, `TestNMSV1008AffectedJobsRunUnderTheKillSwitch`, `TestNMSV1008ReviewAndPathBriefFollowTheKillSwitch`, `TestNMSV1008TestEntryPoint`, `TestNMSV1008WatchEntryPoint`; `internal/mcp/toolgroup`: `TestNMSV1008AffectedToolNeverNarrowsOnAnUnknownValue` |
+| `NMS-V1-001` | `tools/narrowing-measure`: `TestNMSV1001NarrowingRate`, `TestNMSV1001FlowAndFullTiersAreNotNarrowed` |
+| `NMS-V1-002` | `tools/narrowing-measure`: `TestNMSV1002CostRatio`, `TestNMSV1002MissingDurationsNeverPass`, `TestNMSV1002SlicesAreChargedAtTheWholePackage`, `TestNMSV1002MeasureEndToEnd` |
+| `NMS-V1-003` | `tools/narrowing-measure`: `TestNMSV1003PublishOnlyRunners` |
+| `NMS-V1-004` | `tools/narrowing-measure`: `TestNMSV1004MissesAreJudgedFirst`, `TestNMSV1004ProofIsRecomputedAndBound`, `TestNMSV1004ProofThatCannotBeRecomputedIsRefused` |
+| `NMS-V1-005` | `tools/narrowing-measure`: `TestNMSV1005FrozenBarIsAccepted`, `TestNMSV1005ProposedBarIsRefused`, `TestNMSV1005EditedBarIsRefused`, `TestNMSV1005EditedListIsRefused`, `TestNMSV1005UnusableBarsAreRefused`, `TestNMSV1005ReplayListIsTheTwelveMonthWindow`, `TestNMSV1005TooFewMergedPRsIsInvalid`, `TestNMSV1005ShallowHistoryIsRefused` |
+| `NMS-V1-006` | `tools/narrowing-measure`: `TestNMSV1006SampleAndUncertainty`, `TestNMSV1006ExcludedPRsAreCountedAndShrinkTheSample`, `TestNMSV1006UnusableEvidenceIsNotRun`, `TestNMSV1006SelfReportedEvidenceIsNotAccepted`, `TestNMSV1006DamagedInputIsNotRun` |
+| `NMS-V1-008` | `internal/testrunner/killswitch`: `TestNMSV1008HookReadingNeverNarrowsOnAnUnknownValue`; `cmd/corvint`: `TestNMSV1008OneParserForEverySurface`, `TestNMSV1008AffectedRefusesUnknownKillSwitch`, `TestNMSV1008AffectedAppliesTheKillSwitch`, `TestNMSV1008AffectedJobsRunUnderTheKillSwitch`, `TestNMSV1008ReviewAndPathBriefFollowTheKillSwitch`, `TestNMSV1008TestEntryPoint`, `TestNMSV1008WatchEntryPoint`; `internal/mcp/toolgroup`: `TestNMSV1008AffectedToolNeverNarrowsOnAnUnknownValue` |
+| `NMS-V1-009` | `tools/narrowing-measure`: `TestNMSV1009FallbacksAreListedWithTheirReason` |
+| `NMS-V1-010` | `tools/narrowing-measure`: `TestNMSV1010HeldOutListFollowsTheDraw` |
 
 ## Rollback
 
