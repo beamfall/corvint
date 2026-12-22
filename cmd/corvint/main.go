@@ -26,7 +26,7 @@ import (
 )
 
 // PUB-V0-001 keeps this literal synchronized with VERSION.
-const version = "1.0.0-rc.3"
+const version = "1.0.0-rc.4"
 const maximumImpactLimit = 50
 const defaultHarnessBudgetBytes = 8_000
 
