@@ -263,7 +263,9 @@ Dates (G10a, as amended by owner decision R2 (2026-11-09)).
 - Source removals: finish by 2026-12-01, before the qualification candidate.
 - Qualification candidate (M5a): tagged about 2026-12-08. Qualification (fault injection, held-out
   repositories, agent qualification) runs on this candidate before the freeze. The candidate is
-  rebuilt only for a blocker.
+  rebuilt only for a blocker. Exception (owner, 2026-12-22): `v1.0.0-rc.5` may add the features of
+  release `v1-0-0-rc-5` (RCF-V1-002, REL-V1-002). This takes precedence wherever this plan says the
+  candidate is rebuilt only for blockers. The freeze date below is unchanged.
 - Freeze: 2026-12-15. What is not proven by then ships as "preview" or runs the full suite with a
   printed reason. The owner records each demotion verdict before the freeze, from the qualification
   results on the M5a candidate.

@@ -22,7 +22,8 @@
   the names fixed earlier (fastapi, solidus, payload, helm, go-task) may be pool candidates. The
   tag workflow runs the full suite and builds, then stops. M8 is "RC approval and publish": the
   owner signs and approves the protected publish job. The soak clock starts at publish, not at tag.
-- Rebuild only for blockers (owner decision R2). A rebuilt candidate cites the blocker ticket that
+- Rebuild only for blockers (owner decision R2), except the one feature candidate `v1.0.0-rc.5`
+  (owner, 2026-12-22; RCF-V1-002). A rebuilt candidate cites the blocker ticket that
   caused it. Decided 2026-11-09 under R42, D16: the held-out draw is never redrawn on a blocker
   rebuild; its seed is the first pushed candidate tag. REL-V1-014 sorts all other evidence into
   three classes: always redone, redone only when the diff touches the class's declared input

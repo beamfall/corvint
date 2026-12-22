@@ -32,6 +32,11 @@ review finding 3)
 The seed MUST be the commit SHA of the first pushed candidate tag. The draw MUST NOT be redrawn
 on a rebuild; REL-V1-014 says what a rebuild repeats. (decided 2026-11-09 under R42, D16)
 
+Exception (owner, 2026-12-22): `v1.0.0-rc.5` MAY be cut without a blocker ticket, to add the member
+tickets of release `v1-0-0-rc-5`, as RCF-V1-002 says. The exception covers that one candidate. It
+MUST NOT redraw the held-out repositories, and it changes neither the freeze date of REL-V1-003 nor
+the demotion rule of REL-V1-004.
+
 The draw is the seeded draw of PRR-V1-004: one held-out repository for each family (Go, JS/TS,
 Python, Ruby), taken from that family's pool, which PRR-V1-011 seals and hashes before the first
 candidate tag is pushed. No fixed list of held-out repositories applies. (owner decision H3
@@ -52,7 +57,7 @@ candidate tag is pushed. No fixed list of held-out repositories applies. (owner 
 #### Scenario: A rebuild without a blocker
 
 - **GIVEN** a candidate tag already pushed
-- **WHEN** a new candidate is proposed that names no open blocker ticket
+- **WHEN** a new candidate other than `v1.0.0-rc.5` is proposed that names no open blocker ticket
 - **THEN** the release record refuses it
 
 ### Requirement: REL-V1-003 Release calendar
