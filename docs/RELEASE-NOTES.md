@@ -3,7 +3,7 @@
 ## 1.0.0-rc.4 release candidate (draft; not tagged)
 
 Status: draft. `v1.0.0-rc.4` is not tagged. The readiness record
-(`docs/build-log/2026-11-18-rc4-readiness.md`, RCF-V1-003) holds the tag while any row is
+(`docs/build-log/2026-12-22-rc4-readiness.md`, RCF-V1-003) holds the tag while any row is
 `NOT_RUN` or `FAIL`. rc.4 is the M5a qualification candidate (owner decision RCF-D3).
 
 ### Promoted (RCF-V1-006, RCF-V1-011)
@@ -20,8 +20,42 @@ Status: draft. `v1.0.0-rc.4` is not tagged. The readiness record
 The promotion rests on the frozen three-repository qualification: Corvint, `beamfall/core`
 (digest-only) and `vuejs/core`, 25 queries each. Two runs on one commit gave byte-identical reports
 with every passage verified, and the DCS-V1-404 ranking evaluation was identical in both runs
-(`docs/build-log/2026-11-18-rc4-docs-qualification.md`). Independent external utility is
+(`docs/build-log/2026-12-22-rc4-docs-qualification.md`). Independent external utility is
 `EXTERNAL_DEPENDENT` and `NOT_RUN`.
+
+### Changed since rc.3
+
+- **Test selection narrows more often.** Go plans stay narrow in linked worktrees and with large
+  build caches, and accept packages whose files are all excluded by build constraints. Swift
+  changes select `swift test --filter` targets, with manifests read through
+  `swift package describe`. Gradle changes select module test tasks. A path that cannot be placed
+  still selects everything (fail closed). A local plan reuses one observation of the repository.
+- **Line coverage.** Works with `-trimpath` toolchains, reads `//go:embed` windows correctly, and
+  handles runs ended by a signal.
+- **Ruby.** Line reading is refused below Ruby 3.3, and sources are read as UTF-8 in any locale.
+- **Flow links.** Proposed test links are pinned, reviewed and selected explicitly.
+- **Hardening.** Source-map URLs and map reads are confined to the repository root; browser probes
+  are loopback-only and follow no redirects; JSON with trailing data, excessive nesting or a BOM is
+  handled strictly; executable and browser identities are validated; incomplete map proposals and
+  empty generation inputs are rejected.
+- **Updater.** `corvint-update` reads private release assets through the GitHub API and explains
+  inaccessible inventories.
+- **Toolchain.** Built with go1.27.5 ([decision 0602](decisions/0602-go-1-27-5-revision-admitted-2026-12-20.md)).
+
+### Removed since rc.3
+
+All of these were `experimental`. There is no replacement command.
+
+- `corvint test-validity`, `corvint test-plan` and `corvint runs`.
+- `corvint tests lint`, `corvint tests duplicates` and `corvint tests validity`. The other
+  `corvint tests` subcommands stay.
+- The `corvint-test-validity-mcp` program, its `corvint.test_validity` tool, and the
+  `test-validity` tool group of `corvint mcp`, which now exits 2.
+
+### Added since rc.3
+
+- `corvint line-evidence` (`experimental`): collects line evidence for declared Go, Vitest, Jest,
+  RSpec or Minitest tests on a clean committed tree. It runs the project's tests and hooks.
 
 ### Still experimental or preview
 

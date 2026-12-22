@@ -267,8 +267,8 @@ reconstructed proof. A missing historical Git object fails closed. Input files a
 Acceptance tests cover unchanged scope, trigger changes, additions/deletions/renames, removed
 owner mappings, missing configuration, a skipped named test, missing/stale/failing reports,
 wrong query-set digest, wrong candidate checkout, and live success bound to the candidate.
-The release workflow integration and readiness citation remain pending host integration under the
-lane's prohibition on `.github/` edits. The exact workflow patch is in the V1-5692 build log.
+The `rcf-currency` job of `.github/workflows/release-gates.yml` runs the gate on a dispatch, and
+readiness row 13 cites it.
 
 ## Delivery and traceability
 
@@ -276,14 +276,14 @@ Each entry names the task in `tasks.md`, then the requirements, implementation a
 
 - Tasks 4.3 and 4.4 (RCF-V1-001, RCF-V1-002): NOT_PRODUCED until the owner tags rc.4.
 - Task 4.1 (RCF-V1-003): done (RCF-D1 applied, V1-5545 COMPLETED).
-- Task 4.2 (RCF-V1-003): first-pass record `docs/build-log/2026-11-18-rc4-readiness.md` is HOLD:
-  rows M4, removals, flow links, held-out pools and V1-0374 are `NOT_RUN`, and release gates are
-  `FAIL`. The task completes only when every row is `PASS` or `WAIVED` on the candidate commit.
+- Task 4.2 (RCF-V1-003): record `docs/build-log/2026-12-22-rc4-readiness.md` is HOLD: rows M4,
+  removals, flow links, held-out pools, release gates, V1-0374 and qualification currency are
+  `NOT_RUN`. The task completes only when every row is `PASS` or `WAIVED` on the candidate commit.
 - Task 5.1 (all): independent review (gpt-6.1-sol, high) found three P1s and one P2. The repair
   (`e86fc10a2`) fixed live-span verification, artifact binding and checkout identity; the
   fix-only re-review confirmed all three. P1-3, executable enforcement of the RCF-V1-010 rerun,
-  stayed open after two rounds. It is rescoped to V1-5692 under the lane convergence cap, and until
-  then readiness row 13 holds the tag. Record: `docs/build-log/2026-11-18-rc4-qualification-review-repair.md`.
+  stayed open after two rounds and was rescoped to V1-5692 under the lane convergence cap. V1-5692
+  is COMPLETED (`tools/rcf-currency`). Record: `docs/build-log/2026-11-18-rc4-qualification-review-repair.md`.
 - Task 4.4 (RCF-V1-004, RCF-V1-005): draft section "1.0.0-rc.4 release candidate" in
   `docs/RELEASE-NOTES.md`, with V1-0019 `NOT_RUN`. It is final once the tag is published.
 - Task 3.2 (RCF-V1-006): delivery `validated` for exactly the promoted scope: the four CLI verbs,
