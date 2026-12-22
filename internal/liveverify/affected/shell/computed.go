@@ -93,7 +93,11 @@ func variableValues(commands []command) map[string][]string {
 				}
 				break
 			}
-			add(match[1], unquote(raw[len(match[0]):]))
+			value, _, _, certain := quoteRemoved(raw[len(match[0]):], false)
+			if !certain {
+				value += wildcard
+			}
+			add(match[1], value)
 		}
 	}
 	return values

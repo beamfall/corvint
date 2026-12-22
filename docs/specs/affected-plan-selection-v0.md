@@ -319,10 +319,14 @@ measure. None of them drops a unit the change can reach.
   directory are not named. A helper's operands are not named, for the reason AFP-V0-9129
   gives; AFP-V0-9993 reads its walk directories instead.
 - **AFP-V0-9992:** (proposed 2026-11-11; delivery experimental; V1-5191)
-  A dirty path MUST be an admitted deletion, raising no `UNINDEXED_SOURCE_PATH`, when the shell
-  plugin is its only claimant, it has a file suffix, no unit owns it, it is absent from the
-  checkout the graph was observed from, it lies outside every directory the shell plugin does
-  not observe, and the checkout is not sparse. A path present on disk, an extensionless path
+  A dirty path MUST be an admitted deletion, raising no `UNINDEXED_SOURCE_PATH`, when the
+  shell plugin is its only claimant, it has a file suffix,
+  no unit owns it, it is absent from the observed checkout, it lies outside every directory
+  the shell plugin does not observe, the checkout is not sparse, and its change status is
+  deleted or unknown. An unknown status (a plan with no base) proves nothing, so the observed
+  absence decides. A path the change added, modified or changed the type of, a path present on
+  disk,
+  an extensionless path
   (the plugin claims extensionless files under script directories by location alone), a
   second claimant, an unobserved directory, a sparse checkout and a graph with no disk root
   MUST keep the entry. The admitted path MUST stay unowned for frontier rules (AFP-V0-2749), so
@@ -338,7 +342,8 @@ measure. None of them drops a unit the change can reach.
   be an observer. A Go unit is not one: its lone token component names a directory at any depth
   under rule (c) already (AFP-V0-2203). The relation is closed: the AFP-V0-9990 constructs are
   the only ways a shell unit's walk is unresolved, and each makes the unit an observer of every
-  deleted script.
+  deleted script. Other plugins outside Go and shell need not report computed script names.
+  Every such unit whose declared read scope permits the path MUST be treated as an observer.
 - **AFP-V0-9994:** (proposed 2026-11-11; delivery experimental; V1-5191)
   The planner MUST select every observer of an admitted deleted shell script that no other
   rule reached, with the witness kind `DELETED_SCRIPT_OBSERVER` naming the smallest such path,
@@ -362,8 +367,17 @@ measure. None of them drops a unit the change can reach.
   a graph built with the shell plugin, the plan MUST then carry the unknown
   `LANGUAGE_FRONTIER` `shell:symlink-target:<path>` for each dirty path that is one of those
   links, lies below one, or equals or lies below the repository path a link resolves to. A
-  target resolves lexically against the link's directory and then through further links of the
-  tree; a target outside the repository resolves to no path; a target that cannot be read, or
+  relative target MUST also match under ASCII case folding. Two components that both hold
+  non-ASCII bytes MUST be taken as one name, because filesystem normalization is unknown. A
+  component with non-ASCII bytes and one without MUST be taken as one name when the ASCII
+  characters of the first, case folded, appear in the second in the same order: a character
+  past ASCII may be ignored or fold to any letters (`straße` and `STRASSE`). Each comparison
+  respects directory boundaries. A path component that names a link only under such another
+  spelling MUST resolve the target to the repository root, because the file system decides
+  whether the link is followed, and a dirty path MUST lie below a link under the same
+  comparison. A target resolves lexically against the link's directory and
+  then through further links of the tree. A target outside the repository resolves to no path.
+  A target that cannot be read, or
   whose resolution passes through more than 40 links, resolves to the repository root. When
   the links cannot be listed (no measured commit, a Git failure, or a listing that reaches the
   8 MiB status bound), a plan with a dirty path MUST carry `shell:symlink-inventory-unknown`
@@ -3313,11 +3327,60 @@ in build-log entry `docs/build-log/2026-11-11-shellwalk.md`.
   whose body ends at the first empty line (after leading tabs are stripped for `<<-`), read as
   data like any other body; its lines SHALL NOT be lexed as commands. Only a missing delimiter
   word opens none. An ANSI-C or locale quoted delimiter (`<<$'EOF'`, `<<$"EOF"`) SHALL end at its
-  decoded spelling, as in bash: NOT_DONE (fix round 2). The delimiter keeps the base derivation
-  (`$EOF`), which is exact for `<<'$''EOF'`, `<<"$"'EOF'` and `<<\$'EOF'` (both shells end at a
-  `$EOF` line); a `<<$'EOF'` body ends only at a later `$EOF` line or the end of the text, which
-  the end-of-file rule below holds, so only a file that also holds a later `$EOF` line reads the
-  commands between as data, as on the base. Inside a command substitution, a body line that starts with the
+  decoded spelling for a plain quoted string. Only an unquoted, unescaped dollar introduces
+  these forms. The plan MUST hold when dialect, locale or escape decoding is uncertain, and
+  when an unquoted delimiter holds a command, parameter or arithmetic expansion.
+  A quote inside the other quote kind is literal. Only a syntactically active backslash
+  escapes the next byte. A shift inside arithmetic commands, expansions or quoted operands
+  of `let` MUST NOT open a here-document. An ambiguous shift or redirection MUST hold the file.
+  A plain arithmetic command that holds a shift (`((x<<2))`, or one in `if`, `while` or `for`)
+  also holds the file, because adjacent subshells start the same way, and so does a shift in an
+  array subscript or in the old `$[` form. A word SHALL open a subscript only where a shell
+  accepts an assignment: before the command word, and never as the operand of a redirection
+  (`2>err[`). A subscript or a `$[` expression that holds a newline or an unquoted `;`, `&` or
+  `|`, or that nothing closes, MUST hold the file, because a shell that reads none there runs
+  the rest as commands. An arithmetic expansion that closes with `))` does not hold for its shift,
+  unless the expression also holds a single quote or a newline.
+  A backslash-newline MUST be removed before operators, words and delimiters are recognised, and
+  in a here-document body whose delimiter is unquoted before its lines are compared, but not where
+  a quote keeps it. Double quotes, comments and command substitutions inside an array value, a
+  subscript, an arithmetic expression or a `${` operand MUST be read as such, and one that nothing
+  closes MUST hold the file. A process substitution MUST be read as commands in a `[[` test too,
+  and an empty one MUST hold the file, because bash drops it. A single quote or `$'` is a quote in
+  an array value, a `${` pattern (`#`, `%`, `/`) and an unquoted `${` default. In an arithmetic
+  expression, a subscript or a `${name:offset}` bash runs a substitution between such quotes, and
+  dash does in `$((`, so a quoted span in arithmetic or a subscript that holds `$`, a backquote, a
+  backslash, a double quote or a bracket of any kind MUST hold the file. In an offset, in a `${`
+  default inside double quotes and in a here-document body, its `${` operands included, they are
+  text, so a substitution after one is read. An assignment whose subscript cannot be matched (more
+  than two further levels of brackets, or a quoted `]`) MUST hold the file. An unquoted `${`
+  expansion MUST hold the file when its text, quotes removed and nested expansions dropped, holds
+  the word `.` or `source` after a blank or one of `-=+/?` and before a blank, or ends with that
+  word where the expansion starts a command (`${x:-. ./a.sh}`, `${S:-source} "$X"`), and when its
+  quotes cannot be decoded.
+  `${ command; }` and `${| command; }` MUST hold the file.
+  No other computed command is detected. These forms resolve as if they sourced or ran nothing:
+  a command name held in a variable or printed by a substitution (`$D "$X"`, `$(echo .) "$X"`);
+  a source or run command after an expansion that leaves no word (`${x/} . "$X"`, and
+  `$e bash ./x.sh` with `$e` empty); a script name joined to such an expansion
+  (`bash sourced.sh$x`); text that a builtin reads again (`eval`, a `trap` handler,
+  `let 'a[$(. ./x.sh)]=1'`, `declare 'a[$(. ./x.sh)]=1'`, or a variable with such text that
+  arithmetic expands); `coproc`; `-c` joined to other options (`bash -ec`); a command string built
+  by an array, `printf -v`, `read`, `+=` or `$1`; and a script that a shell reads from standard
+  input, a device or a process substitution (`. /dev/stdin <./x.sh`, `source <(cat ./x.sh)`).
+  Forms of one shell are excluded too: in dash an alias of `.` (`alias z=.`), a `[[` that holds
+  `&` (`[[ a & . "$X" ]]`) and a `$'` string with an escaped quote, which dash ends there; in
+  bash 3.2 a file that ends in a backslash with no newline (`. ./x.sh\`).
+  A command string MUST be read after quote removal, `$'` escapes decoded; one whose
+  decoding is uncertain MUST hold the file. A variable that a command string
+  expands MUST also be read as written when its value holds a backquote, a `$` that starts no
+  plain name or a `${` operator.
+  Splitting a file into commands MUST cost work in proportion to its size; the bound covers the
+  lexer, not the resolution of the commands it returns. It makes at most two readings, each stopped
+  after 64 units a byte plus 4,096 (a unit is a byte read, read again or copied) or at 1,000
+  constructs open at once. A construct that nothing closes ends the first reading, and the second
+  takes its brackets as plain text. A reading that stops MUST hold the file.
+  Inside a command substitution, a body line that starts with the
   delimiter and whose rest holds the unbalanced `)` SHALL end the body, its rest lexed as the
   shell text that closes the substitution (bash ends `$(cat <<''` at the `)` line and
   `$(cat <<EOF` at `EOF)`). A here-document that no delimiter line ends, one so cut, one whose
@@ -4246,7 +4309,9 @@ nothing) and `TestAffectedChangeStatusCLI_AFPV09960`, which reads the record fro
 JSON and the text form. The entry is `docs/build-log/2026-11-15-sel1115.md`.
 AFP-V0-9990: `TestShellWalkFacts_AFPV09990` (one row per walker, opacity reason and control)
 and `TestShellWalkFactsTempRoot_AFPV09990`. AFP-V0-9991: `TestShellWalkOperandFragments_AFPV09991`
-and `TestBareOperandListerAcceptance_V15193`. AFP-V0-9992: `TestDeletedShellScriptAdmission_AFPV09992`
+and `TestBareOperandListerAcceptance_V15193`. AFP-V0-9992: `TestShellDeletionRequiresStatus`
+(added, modified and type-changed paths refused; deleted, unknown and no-base ones admitted),
+`TestDeletedShellScriptAdmission_AFPV09992`
 (the admitted deletion and the on-disk, extensionless, sparse, unobserved and second-claimant
 controls) and `TestSeamWidensRatherThanNarrowingOnUnknownInput`, whose shell case now writes the
 new file to disk. AFP-V0-9993: `TestDeletedScriptRelationHelpers_AFPV09993`. AFP-V0-9994:
@@ -4266,11 +4331,19 @@ dash when present and checks the shells read the file the plugin names),
 `x=$(cat <<''\nbody\n)\n. "$X"`, `EOF)`, end of file without the delimiter, an operator on the
 last line or on its substitution's closing line, an escaped ANSI-C delimiter and a command string
 each hold; closed bodies, including one with a `)` in a body line, do not),
-`TestAnsiCQuotedDelimiterWidens_AFPV09971` (undecoded ANSI-C and locale delimiters reach the end
-of the text and hold), `TestQuotedDollarDelimiter_AFPV09971` (`<<'$''EOF'`, `<<"$"'EOF'` and
+`TestAnsiCQuotedDelimiterWidens_AFPV09971` (dollar-quoted delimiters keep the hold),
+`TestQuotedDollarDelimiter_AFPV09971` (`<<'$''EOF'`, `<<"$"'EOF'` and
 `<<\$'EOF'` end at the `$EOF` line and the source after it holds; each failed with the round-1
 decode) and `TestHereDocumentFixturesAgreeWithBash_AFPV09971` (bash runs the source after each
-fixture). AFP-V0-9972 to
+fixture), and `TestShiftAndDelimiterCollision` (later delimiter lookalikes and arithmetic
+shifts preserve the source command). `TestSourceBashRunsHolds_AFPV09971` holds one row per
+script found by a differential run against bash 5.3.9, `TestSourcedByBashAgreesWithBash_AFPV09971`
+runs each row under bash, `TestBracketOutsideAssignmentResolves_AFPV09971` and
+`TestOrdinaryExpansionsDoNotHold_AFPV09971` keep plain brackets and operands from holding,
+`TestReadingCostIsBounded_AFPV09971` counts the work of deeply nested and unclosed text,
+`TestAnsiCommandStringLinks_AFPV09971` checks the scripts a decoded
+command string names, and `TestArithmeticShiftDoesNotHold_AFPV09971` keeps plain arithmetic
+expansions narrow. AFP-V0-9972 to
 AFP-V0-9974 (V1-5217): `TestWalkerOptionValues_AFPV09972`, `TestGitPathOutputWalks_AFPV09973`
 and `TestAwkProgramFiles_AFPV09974`. AFP-V0-9975 to AFP-V0-9977 (V1-5226):
 `TestWrappedCommands_AFPV09975`, `TestInterpreterStartupNames_AFPV09976`,
@@ -4305,7 +4378,9 @@ census of repository tests the git rule holds is
 `make unbounded-readers-check` against `.corvint/unbounded-readers.json`; the lane entry is
 `docs/build-log/2026-11-11-shellwalk.md`.
 AFP-V0-9965: `TestSymlinkOperand_V15368` (one row per V1-5368 case and neighbour; no row
-misses a test), `TestSymlinks_AFPV09965` (the list read from a Git repository: tracked,
+misses a test), `TestSymlinkAliasBeforeClimb_AFPV09965` (a chained link or a dirty path
+that spells a link in another case or Unicode form, or with a letter that folds to two),
+`TestSymlinks_AFPV09965` (the list read from a Git repository: tracked,
 retargeted, deleted, dangling, chained, escaping, absolute and unreadable links, and an
 unlistable commit), `TestSymlinksReenter_AFPV09965` (targets that climb out and re-enter,
 absolute targets through an alias, a `..` after an outside or in-tree link, a dangling

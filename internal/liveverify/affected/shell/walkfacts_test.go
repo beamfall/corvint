@@ -129,6 +129,7 @@ func TestShellWalkOperandFragments_AFPV09991(t *testing.T) {
 func TestBareOperandListerAcceptance_V15193(t *testing.T) {
 	root := t.TempDir()
 	write(t, root, "script/a.sh", "true\n")
+	write(t, root, "script/new.sh", "true\n") // The graph observes the post-addition tree.
 	write(t, root, "script/b.sh", "true\n")
 	write(t, root, "lister_test.sh", "ls script | wc -l\n")
 	write(t, root, "finder_test.sh", "find script -name '*.sh' -exec sh {} \\;\n")
