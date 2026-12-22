@@ -120,3 +120,14 @@ func TestAGTV1003PayloadRefusals(t *testing.T) {
 		})
 	}
 }
+
+// TestAGTV1015OversizedPayloadIsDrained reads past the bound, so a host that is still writing
+// does not get a broken pipe.
+func TestAGTV1015OversizedPayloadIsDrained(t *testing.T) {
+	b := newBench(t)
+	stdin := strings.NewReader(`{"session_id":"s"}` + strings.Repeat(" ", MaxPayloadBytes+1<<20))
+	b.stream(HostClaudeCode, "Stop", stdin)
+	if stdin.Len() != 0 {
+		t.Errorf("%d bytes were left unread", stdin.Len())
+	}
+}

@@ -207,11 +207,12 @@ func TestAGTV1022Expiry(t *testing.T) {
 	}
 }
 
-// TestAGTV1022ExpiryReachesEveryFile plants more live entries than one directory read returns.
+// TestAGTV1022ExpiryReachesEveryFile plants more expired entries than one directory read
+// returns. The session's own file stays: another hook of it may be adding to it right now.
 func TestAGTV1022ExpiryReachesEveryFile(t *testing.T) {
 	b := newBench(t)
-	b.store().Begin("old", startCommit, false)
-	directory := filepath.Dir(b.store().file("old"))
+	b.store().Begin("own", startCommit, false)
+	directory := filepath.Dir(b.store().file("own"))
 	past := time.Now().Add(-StateLifetime - time.Minute)
 	for index := range purgeBatch + 100 {
 		name := filepath.Join(directory, fmt.Sprintf("%04d%s", index, stateSuffix))
@@ -222,9 +223,13 @@ func TestAGTV1022ExpiryReachesEveryFile(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	b.store().Purge(t.Context(), "old")
-	if entries, _ := os.ReadDir(directory); len(entries) != 1 {
-		t.Errorf("%d entries are left, want the live one", len(entries))
+	own := b.store().file("own")
+	if err := os.Chtimes(own, past, past); err != nil {
+		t.Fatal(err)
+	}
+	b.store().Purge(t.Context(), "own")
+	if entries, _ := os.ReadDir(directory); len(entries) != 1 || entries[0].Name() != filepath.Base(own) {
+		t.Errorf("%d entries are left, want the session's own", len(entries))
 	}
 }
 

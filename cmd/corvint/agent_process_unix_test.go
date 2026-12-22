@@ -137,7 +137,8 @@ exec %s "$@"
 }
 
 // TestAGTV1015PlannerChildrenEnd plants a planner that ignores SIGTERM and starts children in
-// process groups of their own until it is killed, so the last one is a moment old then.
+// process groups of their own until it is killed, so the last one is a moment old then. Each
+// child has a child in its group.
 func TestAGTV1015PlannerChildrenEnd(t *testing.T) {
 	if _, err := exec.LookPath("perl"); err != nil {
 		t.Skip("perl gives the planted children a process group")
@@ -149,8 +150,9 @@ func TestAGTV1015PlannerChildrenEnd(t *testing.T) {
 	pids := t.TempDir()
 	setAgentPlanner(t, func(ctx context.Context, _ ...string) *exec.Cmd {
 		return exec.CommandContext(ctx, "sh", "-c", `trap '' TERM
+child='sleep 300 & echo "$$ $!" >"$1/c$$"; wait'
 while :; do
-	perl -e 'setpgrp(0, 0); exec "sleep", "300"' &
+	perl -e 'setpgrp(0, 0); exec "sh", "-c", $ARGV[0], "sh", $ARGV[1]' "$child" "$1" &
 	echo "$$ $!" >"$1/$!"
 	sleep 0.05
 done`, "sh", pids)

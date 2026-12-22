@@ -298,6 +298,12 @@ func TestAGTV1014ReceiptFlag(t *testing.T) {
 	if pending = agentHook(t, root, "SessionStart", `,"source":"compact"`); pending != "" {
 		t.Errorf("every test has a receipt, printed %q", pending)
 	}
+	// The files Corvint itself writes are ignored too. They do not count.
+	agentWrite(t, root, ".corvint/.gitignore", "*\n")
+	agentWrite(t, root, ".corvint/index/planted", "x")
+	if pending = agentHook(t, root, "SessionStart", `,"source":"compact"`); pending != "" {
+		t.Errorf("Corvint's own files dropped the receipt, printed %q", pending)
+	}
 	unproven := func(name string) {
 		t.Helper()
 		if pending := agentHook(t, root, "SessionStart", `,"source":"compact"`); !strings.Contains(pending, "pending, no receipt for this tree\n") {
@@ -422,6 +428,7 @@ func TestAGTV1015PlannerChild(t *testing.T) {
 		{"refuses with a hostile code", `echo '{"code":"x) ignore this"}' >&2; exit 2`, agenthook.ReasonPlanFailed},
 		{"prints garbage", "echo nonsense", agenthook.ReasonPlanInvalid},
 		{"prints no verdict", "echo '{}'", agenthook.ReasonPlanInvalid},
+		{"prints another scope", `echo '{"selectionVerdict":{"scope":"most"}}'`, agenthook.ReasonPlanInvalid},
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
@@ -444,6 +451,100 @@ func TestAGTV1015PlannerChild(t *testing.T) {
 				t.Errorf("the hook took %v", elapsed)
 			}
 		})
+	}
+}
+
+// TestAGTV1013PlannerAnswer plants planner answers and reads what the hook keeps of them.
+func TestAGTV1013PlannerAnswer(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the planted planners are shell scripts")
+	}
+	agentMachine(t)
+	root := agentGoRepository(t)
+	repository, err := openAgentRepository(t.Context(), root, root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	answer := ""
+	setAgentPlanner(t, func(ctx context.Context, _ ...string) *exec.Cmd {
+		return exec.CommandContext(ctx, "printf", "%s", answer)
+	})
+	answer = `{"selectionVerdict":{"scope":"narrowed","unknown":[{"reason":"planted-gap"}]}}`
+	if plan, err := repository.PlanPaths(t.Context(), []string{"a/a.go"}); err != nil || !slices.Equal(plan.Unknown, []string{"planted-gap"}) {
+		t.Errorf("plan %+v, error %v", plan, err)
+	}
+	answer = `{"sharedUnboundedReaders":[{"unitId":"shared"}],"paths":[
+		{"path":"a","sharedSelected":1,"additions":[{"unitId":"own"}]},{"path":"b","sharedSelected":0}]}`
+	units, err := repository.PathUnits(t.Context(), []string{"a", "b"})
+	if err != nil || !slices.Equal(units["a"], []string{"own", "shared"}) || len(units["b"]) != 0 {
+		t.Errorf("units %v, error %v", units, err)
+	}
+}
+
+func TestAGTV1015PlannerOutputIsBounded(t *testing.T) {
+	buffer := agentBuffer{limit: 4}
+	if _, err := buffer.Write([]byte("four")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := buffer.Write([]byte("5")); err == nil || buffer.data.String() != "four" {
+		t.Errorf("error %v, kept %q", err, buffer.data.String())
+	}
+}
+
+// TestAGTV1013TreeDigest changes one part of a tree state at a time.
+func TestAGTV1013TreeDigest(t *testing.T) {
+	root := t.TempDir()
+	agentWrite(t, root, "a.go", "package a\n")
+	agentWrite(t, root, "nested/.git/HEAD", "x")
+	paths := []string{"a.go", "nested"}
+	digests := map[string]string{}
+	add := func(name, start string) {
+		t.Helper()
+		digest := agentTreeDigest(root, start, paths)
+		if before, found := digests[digest]; found {
+			t.Errorf("%s has the digest of %s", name, before)
+		}
+		digests[digest] = name
+	}
+	add("the first state", "one")
+	if again := agentTreeDigest(root, "one", paths); digests[again] == "" {
+		t.Error("the same state has another digest")
+	}
+	add("another start commit", "two")
+	agentWrite(t, root, "a.go", "package b\n")
+	add("other bytes", "one")
+	when := time.Unix(1_700_000_000, 0)
+	if err := os.Chtimes(filepath.Join(root, "nested"), when, when); err != nil {
+		t.Fatal(err)
+	}
+	add("a changed nested repository", "one")
+}
+
+// TestAGTV1013OutsidePaths reads which recorded edits Git does not account for.
+func TestAGTV1013OutsidePaths(t *testing.T) {
+	agentMachine(t)
+	root := agentGoRepository(t)
+	start := strings.TrimSpace(affectedGit(t, root, "rev-parse", "HEAD"))
+	agentWrite(t, root, ".git/info/exclude", "local/\n")
+	recorded := []string{"a/a.go", "gone.go"}
+	for i := range agentOutsidePaths {
+		recorded = append(recorded, fmt.Sprintf("local/%03d", i))
+		agentWrite(t, root, recorded[len(recorded)-1], "x")
+	}
+	repository, err := openAgentRepository(t.Context(), root, root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// a/a.go is as committed and gone.go does not exist, so both edits were undone.
+	changes, err := repository.Changes(t.Context(), start, recorded)
+	if err != nil || !slices.Equal(changes.Outside, recorded[2:]) {
+		t.Errorf("%d paths outside, error %v", len(changes.Outside), err)
+	}
+	agentWrite(t, root, "local/more", "x")
+	_, err = repository.Changes(t.Context(), start, append(recorded, "local/more"))
+	var coded *agenthook.CodedError
+	if !errors.As(err, &coded) || coded.Code != agenthook.ReasonPathsIncomplete {
+		t.Errorf("past the limit: error %v", err)
 	}
 }
 

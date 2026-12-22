@@ -39,6 +39,11 @@ func TestAGTV1016WholeReplyIsScreened(t *testing.T) {
 	if got := screened("corvint: " + secret); strings.Contains(got, secret) || !strings.Contains(got, ReasonOutputWithheld) {
 		t.Errorf("screened %q", got)
 	}
+	var output strings.Builder
+	(&event{kind: KindEndOfTurn}).write(&output, reply{text: "corvint: " + secret})
+	if got := output.String(); strings.Contains(got, secret) || !strings.Contains(got, ReasonOutputWithheld) {
+		t.Errorf("written %q", got)
+	}
 	if got := screened("corvint: fine"); got != "corvint: fine" {
 		t.Errorf("screened %q", got)
 	}
