@@ -142,10 +142,12 @@ func (language Language) UnitsSource(root *affected.Source) (affected.Result, er
 	observations := make([]sourceObservation, 0, len(files))
 	seenIDs := make(map[string]bool, len(files))
 	java := make([]javaReferrer, 0)
+	javaPaths := make([]string, 0)
 	texts := make(map[string]string, len(files))
 	for _, relative := range files {
 		body, readErr := root.Read(relative)
 		if strings.HasSuffix(relative, ".java") {
+			javaPaths = append(javaPaths, relative)
 			// The java plugin reports an unreadable file; here a Java file
 			// only matters for what it references.
 			if readErr == nil {
@@ -176,8 +178,12 @@ func (language Language) UnitsSource(root *affected.Source) (affected.Result, er
 		seenIDs[observation.unit.ID] = true
 		observations = append(observations, observation)
 	}
-	resolve(observations, frontier)
-	markJavaDependents(observations, java, texts)
+	modules, err := observeModules(root, layout.projectMapped)
+	if err != nil {
+		return affected.Result{}, err
+	}
+	resolve(observations, modules, frontier)
+	markJavaDependents(observations, java, javaPaths, texts)
 	units := make([]affected.Unit, 0, len(observations))
 	for _, observation := range observations {
 		units = append(units, observation.unit)
@@ -953,13 +959,24 @@ func qualify(packageName string, declarations []string) []string {
 	return compactSorted(values)
 }
 
-func resolve(observations []sourceObservation, frontier map[string]bool) {
+func resolve(observations []sourceObservation, modules *moduleGraph, frontier map[string]bool) {
 	aliases := make(map[string]map[string]bool, len(observations)*2)
 	packages := make(map[string]map[string]bool, len(observations))
 	configs := make([]sourceObservation, 0)
+	everywhere := map[string]bool{}
+	reachedBy := map[string][]string{}
 	for _, observation := range observations {
 		if observation.config {
 			configs = append(configs, observation)
+		}
+		if path.Base(observation.relative) == "build.gradle.kts" {
+			reached, all := modules.reach(path.Dir(observation.relative))
+			if all {
+				everywhere[observation.unit.ID] = true
+			}
+			for module := range reached {
+				reachedBy[module] = append(reachedBy[module], observation.unit.ID)
+			}
 		}
 		if !observation.config {
 			add(packages, observation.packageName, observation.unit.ID)
@@ -989,6 +1006,14 @@ func resolve(observations []sourceObservation, frontier map[string]bool) {
 		for _, config := range configs {
 			if configApplies(config.relative, observation.relative) {
 				edges[config.unit.ID] = true
+			}
+		}
+		// A build script never imports a dependency's: every test imports the
+		// root script, which may name any module.
+		if !observation.config {
+			merge(edges, everywhere)
+			for _, config := range reachedBy[modules.owner(observation.relative)] {
+				edges[config] = true
 			}
 		}
 		delete(edges, observation.unit.ID)

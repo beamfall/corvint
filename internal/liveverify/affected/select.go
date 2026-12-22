@@ -793,6 +793,7 @@ func (graph *Graph) frontierUnknowns(reached map[string]Witness, narrowed, reads
 		sources[source.Detail] = append(sources[source.Detail], source)
 	}
 	involved, unowned, terminal := graph.participants(reached, carried, followed, dirty, nonSource)
+	dirtyPaths, unownedPaths := splitPaths(dirty), splitPaths(unowned)
 	siteScopedHints := make(map[string]string)
 	participating := make(map[string]bool, len(involved))
 	// A participating plugin's entry whose every site lies in a hosted
@@ -807,7 +808,7 @@ func (graph *Graph) frontierUnknowns(reached map[string]Witness, narrowed, reads
 		participating[name] = true
 		steered := graph.steeredBy(name, dirty)
 		for _, reason := range graph.frontierBy[name] {
-			if !steered && !graph.entryNamesAny(name, reason, dirty) {
+			if !steered && !graph.entryNamesAny(name, reason, dirtyPaths) {
 				if verdict := graph.frontierEntryVerdict(name, reason, hosted, reached, followed, dirty, false); verdict.closed && verdict.fixture {
 					fixtureClosed[name] = append(fixtureClosed[name], reason)
 					if hostedBy[name] == nil {
@@ -861,7 +862,7 @@ func (graph *Graph) frontierUnknowns(reached map[string]Witness, narrowed, reads
 		path := graph.steeringPath(name, dirty, unowned)
 		for _, id := range graph.unitIDs(name) {
 			for _, reason := range graph.units[id].Frontier {
-				if !steered && (!graph.bearsOnUnowned(name, reason, closed, unowned) || graph.unownedOutsideRunnerSite(name, reason, unowned)) {
+				if !steered && (!graph.bearsOnUnowned(name, reason, closed, unownedPaths) || graph.unownedOutsideRunnerSite(name, reason, unownedPaths)) {
 					continue
 				}
 				bear(FrontierBearer{Detail: reason, Via: FrontierBearerUnownedPath, Language: name, DirtyPath: path})
@@ -907,7 +908,7 @@ func (graph *Graph) frontierUnknowns(reached map[string]Witness, narrowed, reads
 			}
 			steered := graph.readsResolutionInput(name, unowned)
 			for _, entry := range graph.frontierBy[name] {
-				if !steered && !graph.entryNamesAny(name, entry, unowned) {
+				if !steered && !graph.entryNamesAny(name, entry, unownedPaths) {
 					verdict := graph.frontierEntryVerdict(name, entry, hosted, reached, followed, dirty, false)
 					if verdict.closed && verdict.fixture {
 						fixtureClosed[name] = append(fixtureClosed[name], entry)
@@ -920,7 +921,7 @@ func (graph *Graph) frontierUnknowns(reached map[string]Witness, narrowed, reads
 						continue
 					}
 				}
-				if steered || (graph.bearsOnUnowned(name, entry, closed, unowned) && !graph.unownedOutsideRunnerSite(name, entry, unowned)) {
+				if steered || (graph.bearsOnUnowned(name, entry, closed, unownedPaths) && !graph.unownedOutsideRunnerSite(name, entry, unownedPaths)) {
 					bear(FrontierBearer{Detail: entry, Via: FrontierBearerUnownedPath, Language: name, DirtyPath: unowned[0]})
 					if !reasons[entry] {
 						reasons[entry] = true
@@ -1294,7 +1295,7 @@ func (graph *Graph) hostedFixtureDirectories(unowned []string) []string {
 // `testdata` directories, below which the plugin lists no path, and the entry
 // locates no site there. A `+N` bound hides sites the rule cannot inspect, so
 // it is kept.
-func (graph *Graph) bearsOnUnowned(name, entry string, fixtures, unowned []string) bool {
+func (graph *Graph) bearsOnUnowned(name, entry string, fixtures []string, unowned []splitPath) bool {
 	fields := strings.SplitN(entry, ":", 4)
 	if len(fields) < 2 {
 		return true
@@ -1334,7 +1335,7 @@ func (graph *Graph) bearsOnUnowned(name, entry string, fixtures, unowned []strin
 // unit's tokens; overflow entries use the complete site record. A located
 // site with no owner, a missing site record, or a bounded token set cannot
 // prove absence of a read. Only nonempty, owned site lists with complete token sets can.
-func (graph *Graph) entryNamesAny(name, entry string, dirty []string) bool {
+func (graph *Graph) entryNamesAny(name, entry string, dirty []splitPath) bool {
 	sites := graph.frontierEntrySites(name, entry)
 	if len(sites) == 0 {
 		return true
@@ -1345,22 +1346,18 @@ func (graph *Graph) entryNamesAny(name, entry string, dirty []string) bool {
 		if !owned || graph.units[id].PathTokensBounded {
 			return true
 		}
-		tokens := graph.units[id].PathTokens
+		tokens := graph.unitPathTokens(id)
 		// Display tokens also retain unresolved literal references that an
 		// adapter did not put in its path-token index.
+		var displayed []pathToken
 		if _, token, found := strings.Cut(site, "`"); found {
 			if token, _, closed := strings.Cut(token, "`"); closed {
-				tokens = append(slices.Clone(tokens), token)
+				displayed = []pathToken{newPathToken(token)}
 			}
 		}
 		for _, path := range dirty {
-			if path == file {
+			if path.path == file || namesAnyShaped(tokens, path.parts, path.shape, false) || namesAnyShaped(displayed, path.parts, path.shape, false) {
 				return true
-			}
-			for _, token := range tokens {
-				if namesPath(token, strings.Split(path, "/")) {
-					return true
-				}
 			}
 		}
 	}
@@ -1374,7 +1371,7 @@ func (graph *Graph) entryNamesAny(name, entry string, dirty []string) bool {
 // checked. The remaining hidden edge binds a runner, the plugin's own units
 // or an ancestor configuration, as FrontierReach declares. Unknown sites,
 // driver inputs and unhosted fixtures retain the conservative floor.
-func (graph *Graph) unownedOutsideRunnerSite(name, entry string, unowned []string) bool {
+func (graph *Graph) unownedOutsideRunnerSite(name, entry string, unowned []splitPath) bool {
 	fields := strings.SplitN(entry, ":", 4)
 	if len(fields) < 3 || !graph.ancestorBound[name][fields[0]+":"+fields[1]] {
 		return false
@@ -1384,7 +1381,8 @@ func (graph *Graph) unownedOutsideRunnerSite(name, entry string, unowned []strin
 		return false
 	}
 	directory := relativeDirectory(site)
-	for _, dirtyPath := range unowned {
+	for _, split := range unowned {
+		dirtyPath := split.path
 		if DriverInput(dirtyPath) {
 			return false
 		}

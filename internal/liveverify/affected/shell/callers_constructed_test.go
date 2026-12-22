@@ -5,6 +5,8 @@ package shell
 import (
 	"context"
 	"encoding/json"
+	"math/rand/v2"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -566,5 +568,40 @@ func TestForeignDirectoryMentionPrefilter_AZU_V0_8901(t *testing.T) {
 		if foreignDirectoryMention([]byte(body), []byte("script")) || match([]byte(body)) {
 			t.Errorf("%q: not a mention of the script directory", body)
 		}
+	}
+}
+
+// The join scan must find exactly the calls this expression matches
+// (AZU-V0-8901): one missed call would drop a possible foreign caller.
+func TestForeignJoinNextMatchesTheExpression_AZU_V0_8901(t *testing.T) {
+	expression := regexp.MustCompile(`\b(?:[Jj]oin|joinpath)\s*\(`)
+	parts := []string{"join", "Join", "joinpath", "Joinpath", "oin", "path", "j", "J", "(", " ", "\t", "\n", "\v", "\f", "\r", ".", "_", "9", "x", "Z", "\"run\"", "\u00e9", "\xff"}
+	check := func(body string) {
+		want := []int{}
+		for _, match := range expression.FindAllStringIndex(body, -1) {
+			want = append(want, match[1])
+		}
+		got := []int{}
+		for offset := foreignJoinNext([]byte(body), 0); offset >= 0; offset = foreignJoinNext([]byte(body), offset) {
+			got = append(got, offset)
+		}
+		if !slices.Equal(got, want) {
+			t.Fatalf("join calls in %q end at %v, want %v", body, got, want)
+		}
+	}
+	for _, a := range parts {
+		for _, b := range parts {
+			for _, c := range parts {
+				check(a + b + c)
+			}
+		}
+	}
+	random := rand.New(rand.NewPCG(1, 2))
+	for range 50000 {
+		body := ""
+		for range 4 + random.IntN(12) {
+			body += parts[random.IntN(len(parts))]
+		}
+		check(body)
 	}
 }

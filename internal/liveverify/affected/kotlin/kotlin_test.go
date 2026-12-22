@@ -256,6 +256,43 @@ func TestJavaSiblingSourceWidensCrossLanguageDependency(t *testing.T) {
 	}
 }
 
+// The Java plugin owns no build file and models no module graph, so a changed
+// Kotlin-script build file must not bound a plan while Java it configures exists.
+func TestBuildFileChangeIsUnboundedWhileJavaExists_JATV0001(t *testing.T) {
+	root := t.TempDir()
+	configs := []string{"settings.gradle.kts", "build.gradle.kts", "app/build.gradle.kts", "lib/build.gradle.kts", "gradle/libs.versions.toml"}
+	for _, config := range configs {
+		write(t, root, config, "\n")
+	}
+	write(t, root, "tools/gradle/libs.versions.toml", "\n")
+	write(t, root, "app/src/test/java/a/MTest.java", "package a;\nimport org.junit.Test;\npublic class MTest { @Test public void t() {} }\n")
+	scope := func(config string) string {
+		t.Helper()
+		graph, err := affected.Build(context.Background(), root, New())
+		if err != nil {
+			t.Fatal(err)
+		}
+		return affected.Select(graph, []string{config}).Scope
+	}
+	for _, config := range configs {
+		if got := scope(config); got != affected.ScopeUnknown {
+			t.Errorf("%s: scope=%s, want UNKNOWN: a Java test depends on it", config, got)
+		}
+	}
+	// A catalog reaches only its own build, which holds no Java here.
+	if got := scope("tools/gradle/libs.versions.toml"); got != affected.ScopeBounded {
+		t.Errorf("unrelated catalog: scope=%s, want BOUNDED", got)
+	}
+	if err := os.Remove(filepath.Join(root, "app/src/test/java/a/MTest.java")); err != nil {
+		t.Fatal(err)
+	}
+	for _, config := range configs {
+		if got := scope(config); got != affected.ScopeBounded {
+			t.Errorf("%s: scope=%s without Java, want BOUNDED", config, got)
+		}
+	}
+}
+
 func TestSamePackageAndWildcardImportsAreConservativeEdges(t *testing.T) {
 	root := t.TempDir()
 	write(t, root, "build.gradle.kts", "plugins { kotlin(\"jvm\") version \"2.2.0\" }\n")

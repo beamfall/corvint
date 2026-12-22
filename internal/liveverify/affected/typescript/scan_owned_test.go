@@ -3,7 +3,9 @@ package typescript
 
 import (
 	"fmt"
+	"math/rand/v2"
 	"reflect"
+	"strings"
 	"testing"
 )
 
@@ -41,5 +43,35 @@ func TestAFPV09951PooledScansAreTheSerialScans(t *testing.T) {
 	}
 	if got := scanOwned(nil, nil); len(got) != 0 {
 		t.Fatalf("no modules gave %d scans", len(got))
+	}
+}
+
+// TJAA-V0-771: the text a static import pattern is matched against holds every
+// match the whole module has, whatever follows the last specifier.
+func TestStaticImportTextKeepsEveryMatch_TJAAV0771(t *testing.T) {
+	pieces := []string{"import", "export", "from", "type", " ", " ", "\t", "\n", "\r", ";", "'", "\"", "'./a'", "\"./b\"", "{x}", "*", "}", "x", "\u00a0", "\ufeff", "\u2003", "\x0b", "\xff", "''", "import './c'", "export * from './d'", "import type './e'", "typefrom", "Array.from(x)"}
+	random := rand.New(rand.NewPCG(3, 7))
+	matched, cut := 0, 0
+	for range 40000 {
+		var text strings.Builder
+		for range 1 + random.IntN(14) {
+			text.WriteString(pieces[random.IntN(len(pieces))])
+		}
+		for index, pattern := range staticImportPatterns {
+			start := staticImportText(text.String(), staticImportWords[index])
+			got, want := pattern.FindAllStringSubmatchIndex(start, -1), pattern.FindAllStringSubmatchIndex(text.String(), -1)
+			if !reflect.DeepEqual(got, want) {
+				t.Fatalf("pattern %d over %q matched %v, want %v (text cut to %q)", index, text.String(), got, want, start)
+			}
+			if len(want) != 0 {
+				matched++
+				if len(start) < text.Len() {
+					cut++
+				}
+			}
+		}
+	}
+	if matched < 1000 || cut < 1000 {
+		t.Fatalf("the cases do not exercise a match in a cut text: %d matched, %d cut", matched, cut)
 	}
 }
