@@ -14,7 +14,7 @@
 
 Decision 0596 accepted the outcome: Claude Code and Codex block 1.0 at a full bar, and OpenCode and
 Pi ship as preview (G19). It left the older texts to a later agent decision
-(`docs/specs/PRODUCT-PLAN-1.0.md:2206@cbd64180`). This is that decision. Today `integrations/` holds
+(`docs/specs/PRODUCT-PLAN-1.0.md:2207@cbd64180`). This is that decision. Today `integrations/` holds
 two skill-only packages, with no hooks and no MCP registration, and no package is qualified.
 
 ## Decision
