@@ -27,6 +27,21 @@ type partialGraph struct {
 	plan *affected.Graph
 }
 
+// ReuseObservation lets a qualified selection through this index take its Go
+// observation from GRAPH, the plan graph the selection answers for, instead of
+// reading the Go sources a second time (AFP-V0-9952). Only a caller whose plan
+// already accepts the verified graph cache may call it, before it selects; a
+// frozen or CI selection observes for itself. A nil index is left alone.
+func (index *Index) ReuseObservation(graph *affected.Graph) {
+	if index == nil {
+		return
+	}
+	<-index.done
+	if index.index != nil {
+		index.index.partial.plan = graph
+	}
+}
+
 // buildPartialGraph is affected.BuildPartial with the Go plugin; tests
 // replace it to count or fail builds.
 var buildPartialGraph = func(ctx context.Context, root string) (*affected.Graph, error) {
