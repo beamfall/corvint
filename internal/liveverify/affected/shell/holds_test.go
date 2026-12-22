@@ -682,6 +682,20 @@ func TestInterpreterPreloadOptions_AFPV09711(t *testing.T) {
 	}
 }
 
+func TestAmbiguousArithmeticHolds(t *testing.T) {
+	if parse(`v=$(($(grep -c . <<< "$all") - 1))`).incomplete {
+		t.Error("a nested here-string was treated as an ambiguous shift")
+	}
+	for _, body := range []string{
+		"let x<<2\nbody\n2\n",
+		"echo $((cat <<EOF) )\nbody\nEOF\n",
+	} {
+		if !parse(body).incomplete {
+			t.Errorf("%q: ambiguous redirection did not hold", body)
+		}
+	}
+}
+
 func TestShellQuoteRemoval(t *testing.T) {
 	for raw, want := range map[string]string{
 		`"it's"`: "it's",

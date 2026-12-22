@@ -1,6 +1,7 @@
 package shell
 
 import (
+	"regexp"
 	"slices"
 	"strings"
 )
@@ -42,7 +43,8 @@ type script struct {
 	naming      string
 	cases       int
 	arithmetic  int
-	// incomplete reports a here-document that no delimiter line ended: one
+	// incomplete also covers ambiguous arithmetic and dollar-quoted delimiters.
+	// It reports a here-document that no delimiter line ended: one
 	// that reached the end of the text, one cut by the `)` closing its
 	// command substitution, or one whose operator line never ended. Shells
 	// disagree on such a body (bash ends an empty-delimited body inside `$(`
@@ -117,8 +119,8 @@ type heredoc struct {
 // frame is one open construct: a function body or brace group, a subshell
 // (paren) or a compound command (keyword), with its block id.
 type frame struct {
-	function, paren, keyword bool
-	id                       int
+	function, paren, keyword, arithmetic bool
+	id                                   int
 }
 
 // parse reads commands until EOF or, when closer is ')', the parenthesis that
@@ -358,7 +360,20 @@ func (l *lexer) parse(closer byte, inherited, substituted bool) {
 			l.pos += 3
 			words = append(words, redirect)
 		case c == '<' && l.peek(1) == '<':
+			if slices.ContainsFunc(stack, func(f frame) bool { return f.arithmetic }) {
+				// Adjacent subshells and arithmetic share this opening.
+				// Keep parsing commands and hold either interpretation.
+				l.out.incomplete = true
+				begin()
+				l.pos += 2
+				continue
+			}
 			endWord()
+			if cmd, _ := commandWord(words); cmd == "let" {
+				// A bare << after let may redirect the builtin. A quoted
+				// shift was already consumed as part of its argument.
+				l.out.incomplete = true
+			}
 			l.pos += 2
 			if body, ok := l.heredocOperator(); ok {
 				pending = append(pending, body)
@@ -392,7 +407,7 @@ func (l *lexer) parse(closer byte, inherited, substituted bool) {
 				continue
 			}
 			endAt("(")
-			push(frame{paren: true})
+			push(frame{paren: true, arithmetic: l.peek(1) == '('})
 			l.pos++
 		case c == ')':
 			endAt(")")
@@ -503,13 +518,23 @@ func (l *lexer) backtick(inFunction bool) {
 	l.pos = min(end+1, len(l.src))
 }
 
+// A plain shift has no nested syntax that might instead be two subshells.
+var plainShift = regexp.MustCompile(`^\(\([ \t]*[[:alnum:]_]+[ \t]*<<[ \t]*[[:alnum:]_]+[ \t]*\)\)$`)
+
 // dollar lexes one `$` expansion: a command substitution is lexed as commands
 // of its own; arithmetic, parameter and ANSI-C forms are skipped whole.
 func (l *lexer) dollar(inFunction bool) {
 	switch {
 	case strings.HasPrefix(l.src[l.pos:], "$(("):
 		l.pos++
+		start := l.pos
 		l.balanced('(', ')')
+		expr := l.src[start:l.pos]
+		// A nested command substitution may contain a here-string. Its
+		// three-byte operator cannot start a here-document body.
+		if strings.Contains(strings.ReplaceAll(expr, "<<<", " "), "<<") && !plainShift.MatchString(expr) {
+			l.out.incomplete = true
+		}
 	case l.peek(1) == '(':
 		l.pos += 2
 		l.parse(')', inFunction, true)
