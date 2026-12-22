@@ -114,6 +114,24 @@ func TestBuildScriptReachesDependentModules_KATV0006(t *testing.T) {
 		{"sibling configured from the root", map[string]string{
 			"build.gradle.kts": "project(\":app\") { dependencies { add(\"api\", project(\":core-api\")) } }\n",
 		}, "core-api", every},
+		{"sibling configured on the next line", map[string]string{
+			"build.gradle.kts": "project(\":app\")\n    .dependencies { add(\"api\", project(\":core-api\")) }\n",
+		}, "core-api", every},
+		{"sibling block on the next line", map[string]string{
+			"build.gradle.kts": "project(\":app\")\n{ dependencies { add(\"api\", project(\":core-api\")) } }\n",
+		}, "core-api", every},
+		{"optional sibling configured from the root", map[string]string{
+			"build.gradle.kts": "findProject(\":app\")?.dependencies?.add(\"api\", project(\":core-api\"))\n",
+		}, "core-api", every},
+		{"sibling assigned on the next line", map[string]string{
+			"build.gradle.kts": "val app =\n    project(\":app\")\napp.dependencies.add(\"api\", project(\":core-api\"))\n",
+		}, "core-api", every},
+		{"sibling as a receiver", map[string]string{
+			"build.gradle.kts": "with(project(\":app\")) { dependencies { add(\"api\", project(\":core-api\")) } }\n",
+		}, "core-api", every},
+		{"shared block on the next line", map[string]string{
+			"build.gradle.kts": "subprojects\n{ dependencies { add(\"api\", project(\":core-api\")) } }\n",
+		}, "core-api", every},
 		{"convention plugin", map[string]string{
 			"build-logic/src/main/kotlin/Feature.kt": "fun apply(target: Project) = target.dependencies.add(\"api\", target.project(\":core-api\"))\n",
 		}, "core-api", every},

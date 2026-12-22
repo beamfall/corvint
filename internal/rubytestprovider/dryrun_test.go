@@ -50,6 +50,7 @@ func TestLPCVV0090DryRunIsInfrastructure(t *testing.T) {
 		"xdg file":           {file: "~/.config/rspec/options", body: "--dry-run\n", report: stock, want: true},
 		"custom file":        {file: "ci.rspec", body: "--dry-run\n", argv: []string{"--options", "ci.rspec"}, report: stock, want: true},
 		"replaced file":      {file: ".rspec", body: "--dry-run\n", argv: []string{"--options", "clean.rspec"}, report: stock},
+		"file in a filter":   {file: ".rspec", body: "--dry-run\n", argv: []string{"--example", "--options=clean.rspec"}, report: stock, want: true},
 		"uppercase option":   {file: ".rspec", body: "--dry-run\n", argv: []string{"--OPTIONS", "clean.rspec"}, report: stock},
 		"uppercase custom":   {file: "ci.rspec", body: "--dry-run\n", argv: []string{"--Options=ci.rspec"}, report: stock, want: true},
 		"text in a file":     {file: ".rspec", body: "--example 'supports --dry-run'\n--tag \"a --dry-run\"\n", report: stock},

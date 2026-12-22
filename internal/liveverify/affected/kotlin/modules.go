@@ -121,9 +121,11 @@ func (graph *moduleGraph) scan(root *affected.Source, builds map[string]bool, sc
 			}
 			named = append(named, targets...)
 			// A project configured from this script can gain dependencies here.
-			rest := strings.TrimLeft(code[after:], " \t")
-			before := strings.TrimRight(code[:end-len(call)], " \t")
-			shared = shared || strings.HasPrefix(rest, "{") || strings.HasPrefix(rest, ".") || strings.HasSuffix(before, "=")
+			// Kotlin and Groovy both continue a call chain on the next line.
+			rest := strings.TrimLeft(code[after:], " \t\r\n")
+			before := strings.TrimRight(code[:end-len(call)], " \t\r\n")
+			shared = shared || rest != "" && strings.IndexByte("{.?!", rest[0]) >= 0 ||
+				strings.HasSuffix(before, "=") || strings.HasSuffix(before, "with(")
 		}
 	}
 	for _, end := range wordEnds(code, "projects") {
@@ -169,7 +171,7 @@ func projectSetUse(code string) (block, value bool) {
 	for _, word := range projectSets {
 		for _, end := range wordEnds(code, word) {
 			before := strings.TrimRight(code[:end-len(word)], " \t\r\n")
-			if strings.HasPrefix(strings.TrimLeft(code[end:], " \t"), "{") || strings.HasSuffix(before, "configure(") {
+			if strings.HasPrefix(strings.TrimLeft(code[end:], " \t\r\n"), "{") || strings.HasSuffix(before, "configure(") {
 				block = true
 			} else {
 				value = true

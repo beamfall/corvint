@@ -106,7 +106,9 @@ func namedOptionsFiles(dir string, argv []string) (asks, replaced bool) {
 				asks = asks || optionsFileAsksDryRun(path)
 			}
 			info, err := os.Stat(path)
-			replaced = replaced || index >= own && err == nil && info.Mode().IsRegular()
+			// After --example or the like the word is a filter, not RSpec's option.
+			filter := index > 0 && textOption.FindString(words[index-1]) == words[index-1]
+			replaced = replaced || index >= own && !filter && err == nil && info.Mode().IsRegular()
 		}
 	}
 	look(argv, own)
