@@ -45,8 +45,9 @@ a missing index or an unwritable cache directory each end in exit status 0 with 
 guessed. The change's `design.md` lists each failure and its handling.
 
 A person or package that calls the commands with arguments they do not accept gets the refusal
-`agent-invalid-arguments` with the usage line on stderr and exit status 2. The hook never takes that
-path for its payload, its environment or a host or event it does not know.
+`agent-invalid-arguments` with the usage line on stderr and exit status 2, except `agent hook`, which
+exits 0 in every form a host can send (see AGT-V1-003). The hook never takes that path for its
+payload, its environment or a host or event it does not know.
 
 ## Requirements
 
@@ -277,6 +278,16 @@ flag every changed path whose selected tests have no passing receipt covering th
 read from the append-only run result record of PROD-TEST-020. The report MUST say "no receipt",
 not "never ran": a run outside `corvint test` leaves no receipt. Until PROD-TEST-020 is delivered
 this requirement cannot be qualified. (The earlier title was "Edits whose tests never ran".)
+
+Implementation note (V1-5830): a receipt records a commit and the changed paths Git reports, so it
+can count only when those account for the whole working tree. No receipt counts while the tree has a
+Git-ignored file outside Corvint's own files, a submodule, a nested repository or an index entry
+marked assume-unchanged or skip-worktree; while the session has an edit Git does not show; or when
+the session's start commit or edited paths are not fully recorded. A repository with
+`node_modules`, for example, never has a receipt that counts. The report then says "no receipt
+counts for this tree" with the reason and its code, and that a passing run does not clear the flag.
+Receipts that could not be read give `receipts-unreadable` or `timeout` instead. An "UNKNOWN, run
+all" report counts only a full run and says "no receipt of a full run for this tree".
 
 **Scenario: Agent did not run the tests**
 - WHEN the agent edited a file and ended the turn without running its tests
@@ -625,8 +636,8 @@ vocabulary no longer applies.
 
 | Requirement | Task | Implementation | Evidence |
 |---|---|---|---|
-| AGT-V1-003, AGT-V1-009, AGT-V1-012, AGT-V1-013, AGT-V1-015 to AGT-V1-022 | 4 | `internal/agenthook/`, `cmd/corvint/agent.go`, `cmd/corvint/agent_hook.go`, `cmd/corvint/agent_planner_unix.go`, `cmd/corvint/agent_planner_other.go`, `cmd/corvint/agent_doctor.go` | the `TestAGTV1` tests in `internal/agenthook/` and `cmd/corvint/`, from `TestAGTV1003ArgumentRefusals` to `TestAGTV1022HooksLeaveTheRepositoryAlone`; no real agent run |
-| AGT-V1-014 | 5 | `internal/agenthook/receipts.go` | `TestAGTV1014Receipts`, `TestAGTV1014UnprovenTree`, `TestAGTV1014ReportNamesOpenPaths`, `TestAGTV1014ReceiptFlag` |
+| AGT-V1-003, AGT-V1-009, AGT-V1-012, AGT-V1-013, AGT-V1-015 to AGT-V1-022 | 4 | `internal/agenthook/`, `cmd/corvint/agent.go`, `cmd/corvint/agent_hook.go`, `cmd/corvint/agent_planner_unix.go`, `cmd/corvint/agent_planner_other.go`, `cmd/corvint/agent_doctor.go` | `TestAGTV1003ArgumentRefusals`, `TestAGTV1003HookExitCode`, `TestAGTV1009DoctorChecks`, `TestAGTV1012AfterEditRecordsOnlyPathsInside`, `TestAGTV1013ReportMatchesAffected`, `TestAGTV1015NoProcessSurvives`, `TestAGTV1016TruncationAndScreen`, `TestAGTV1017ReadinessLine`, `TestAGTV1018Compaction`, `TestAGTV1020Instructions`, `TestAGTV1021KillSwitch`, `TestAGTV1022HooksLeaveTheRepositoryAlone`; no real agent run |
+| AGT-V1-014 | 5 | `internal/agenthook/receipts.go` | `TestAGTV1014Receipts`, `TestAGTV1014UnprovenTree`, `TestAGTV1014ReportNamesOpenPaths`, `TestAGTV1014UnknownCountsFullRuns`, `TestAGTV1014ReceiptFlag` |
 | AGT-V1-002, AGT-V1-004, AGT-V1-005, AGT-V1-007, AGT-V1-008, AGT-V1-010, AGT-V1-011 | 6 | binary side only: the manifest and doctor's trust step; packages not started | `TestAGTV1004Manifest`, `TestAGTV1008DoctorNamesTheCodexTrustStep`, `TestAGTV1010ManifestServers`; packages `NOT_RUN` |
 | AGT-V1-029 | 7 | not started | `NOT_RUN` |
 | AGT-V1-001, AGT-V1-006, AGT-V1-023 to AGT-V1-026 | 8 | the range notice of AGT-V1-006 in the binary; the rest not started | `TestAGTV1006VersionOutOfRange`, `TestAGTV1006Range`; qualification `NOT_RUN` |

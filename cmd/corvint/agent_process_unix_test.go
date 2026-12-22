@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"github.com/Beamfall/corvint/internal/agenthook"
+	"github.com/Beamfall/corvint/internal/execfile"
 )
 
 const (
@@ -86,7 +87,7 @@ case "$(ps -o args= -p $PPID) git $*" in
 esac
 exec %s "$@"
 `, hung.owner, hung.command, pids, pids, pids, shellQuote(git))
-				if err := os.WriteFile(filepath.Join(bin, "git"), []byte(script), 0o755); err != nil {
+				if err := execfile.WriteFile(filepath.Join(bin, "git"), []byte(script), 0o755); err != nil {
 					t.Fatal(err)
 				}
 				budget := "10s"

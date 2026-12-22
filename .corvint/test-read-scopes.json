@@ -834,6 +834,7 @@
       "internal/workspace/"
     ],
     "experimental/analyzers/sqlnative": [],
+    "internal/agenthook": [],
     "internal/analyzerdotnet": [
       "cmd/corvint-analyzer-dotnet/",
       "go.mod"

@@ -102,7 +102,8 @@ func TestAGTV1014ReportNamesOpenPaths(t *testing.T) {
 }
 
 // TestAGTV1014UnprovenTree gives every test a passing receipt for the tree Git shows, then
-// removes one reason to believe that tree is the whole of what changed.
+// removes one reason to believe that tree is the whole of what changed. Both reports say which,
+// and whether a passing run would clear the flag.
 func TestAGTV1014UnprovenTree(t *testing.T) {
 	full := passing("t1", "go:m/a")
 	full.Scope, full.ShardCount = sessiontest.ScopeFull, 1
@@ -110,16 +111,22 @@ func TestAGTV1014UnprovenTree(t *testing.T) {
 		name  string
 		start string
 		plant func(*bench)
-		clean bool
+		// reason is empty when the receipt counts.
+		reason string
+		rerun  bool
 	}{
-		{"complete state", startCommit, func(*bench) {}, true},
+		{"complete state", startCommit, func(*bench) {}, "", false},
 		{"an edit Git does not show", startCommit, func(b *bench) {
 			b.repository.changes.Outside = []string{"ignored.go"}
 			b.repository.pathPlan = b.repository.plan
-		}, false},
-		{"an edit that was not kept", startCommit, func(b *bench) { b.store().Record("s", nil, true) }, false},
-		{"no start commit", "", func(*bench) {}, false},
-		{"a file no receipt binds", startCommit, func(b *bench) { b.repository.receiptErr = errors.New("an ignored file") }, false},
+		}, ReasonPathOutsideDiff, false},
+		{"an edit that was not kept", startCommit, func(b *bench) { b.store().Record("s", nil, true) }, ReasonPathsIncomplete, false},
+		{"no start commit", "", func(*bench) {}, ReasonNoStartCommit, false},
+		{"a file no receipt binds", startCommit, func(b *bench) {
+			b.repository.receiptErr = &CodedError{Code: ReasonReceiptsNotAccountable}
+		}, ReasonReceiptsNotAccountable, false},
+		{"a tree without an identity", startCommit, func(b *bench) { b.repository.changes.Source = nil }, ReasonReceiptsNotAccountable, false},
+		{"unreadable receipts", startCommit, func(b *bench) { b.repository.receiptErr = errors.New("planted") }, ReasonReceiptsUnreadable, true},
 	}
 	for _, test := range tests {
 		for _, plan := range []string{"trusted", "unknown"} {
@@ -133,13 +140,42 @@ func TestAGTV1014UnprovenTree(t *testing.T) {
 				test.plant(b)
 				compaction := b.run(HostClaudeCode, "SessionStart", `{"session_id":"s","hook_event_name":"SessionStart","source":"compact"}`)
 				_, text := decision(t, b.run(HostClaudeCode, "Stop", claudeStop))
-				if passed := strings.Contains(text, "passing receipt for this tree"); passed != test.clean {
+				clean := test.reason == ""
+				if passed := strings.Contains(text, "passing receipt for this tree"); passed != clean {
 					t.Errorf("end of turn %q", text)
 				}
-				if quiet := compaction == "" || strings.Contains(compaction, "passing receipt for this tree"); quiet != test.clean {
+				if quiet := compaction == "" || strings.Contains(compaction, "passing receipt for this tree"); quiet != clean {
 					t.Errorf("after compaction %q", compaction)
+				}
+				if clean {
+					return
+				}
+				why := "no receipt counts for this tree: " + meaning(test.reason) + " (reason: " + test.reason + ")"
+				for _, report := range []string{text, compaction} {
+					if !strings.Contains(report, why) || strings.Contains(report, "planted") {
+						t.Errorf("the report does not say %q: %q", why, report)
+					}
+					if strings.Contains(report, "no receipt for this tree") || strings.Contains(report, "(no receipt)") {
+						t.Errorf("the report says a run left no receipt: %q", report)
+					}
+					if rerun := !strings.Contains(report, "a passing run of the tests does not clear this"); rerun != test.rerun {
+						t.Errorf("a run clears the flag: %v, want %v: %q", rerun, test.rerun, report)
+					}
 				}
 			})
 		}
+	}
+}
+
+// TestAGTV1014UnknownCountsFullRuns has a passing receipt of a narrowed run for this very tree.
+// An UNKNOWN report asks for all tests, so it says that a full run is what is missing.
+func TestAGTV1014UnknownCountsFullRuns(t *testing.T) {
+	b := newBench(t)
+	b.store().Begin("s", startCommit, false)
+	b.repository.receipts = []sessiontest.Receipt{passing("t1", "go:m/a")}
+	b.repository.plan.Full = "unowned-path"
+	_, text := decision(t, b.run(HostClaudeCode, "Stop", claudeStop))
+	if !strings.HasSuffix(text, "\nno receipt of a full run for this tree:\n- a/a.go") {
+		t.Errorf("text %q", text)
 	}
 }

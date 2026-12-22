@@ -251,6 +251,16 @@ read from the append-only run result record of PROD-TEST-020. The report MUST sa
 not "never ran": a run outside `corvint test` leaves no receipt. Until PROD-TEST-020 is delivered
 this requirement cannot be qualified. (The earlier title was "Edits whose tests never ran".)
 
+Implementation note (V1-5830): a receipt records a commit and the changed paths Git reports, so it
+can count only when those account for the whole working tree. No receipt counts while the tree has a
+Git-ignored file outside Corvint's own files, a submodule, a nested repository or an index entry
+marked assume-unchanged or skip-worktree; while the session has an edit Git does not show; or when
+the session's start commit or edited paths are not fully recorded. A repository with
+`node_modules`, for example, never has a receipt that counts. The report then says "no receipt
+counts for this tree" with the reason and its code, and that a passing run does not clear the flag.
+Receipts that could not be read give `receipts-unreadable` or `timeout` instead. An "UNKNOWN, run
+all" report counts only a full run and says "no receipt of a full run for this tree".
+
 #### Scenario: Agent did not run the tests
 
 - **WHEN** the agent edited a file and ended the turn without running its tests

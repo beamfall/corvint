@@ -32,7 +32,11 @@ const (
 	// incomplete records use, so a full path list still gets its loop guard.
 	stateReserveBytes = 1 << 16
 	purgeBatch        = 512
+	stateAppendTries  = 4
 )
+
+// stateOpened runs between the open and the write of an append. Only tests set it.
+var stateOpened func()
 
 const stateSuffix = ".jsonl"
 
@@ -247,9 +251,10 @@ func (s Store) records(session string, visit func(stateRecord)) error {
 // commit is known. State that is already there is kept, unless fresh asks for a
 // new one (a forked session, AGT-V1-022).
 //
-// Hooks of one session run at once, so nothing here replaces a file another hook may have
-// written to. The file is created only where there is none, expired state is started over by
-// a record after it, and Load takes the first start record.
+// Hooks of one session run at once, so the file is created only where there is none, expired
+// state is started over by a record after it, and Load takes the first start record. Only two
+// cases replace the file: a fork, and expired state with no room left, whose replacement is
+// marked incomplete because another hook may have started it over already.
 func (s Store) Begin(session, commit string, fresh bool) error {
 	if !fresh {
 		file, _, err := s.open(session, os.O_RDONLY)
@@ -270,7 +275,12 @@ func (s Store) Begin(session, commit string, fresh bool) error {
 	if !fresh {
 		file, err := os.OpenFile(s.file(session), os.O_WRONLY|os.O_APPEND|os.O_CREATE|os.O_EXCL, 0o600)
 		if errors.Is(err, os.ErrExist) {
-			file, _, err = s.openAny(session, os.O_WRONLY|os.O_APPEND)
+			var info os.FileInfo
+			file, info, err = s.openAny(session, os.O_WRONLY|os.O_APPEND)
+			if err == nil && info.Size()+int64(len(start)) > maxStateBytes {
+				incomplete := encodeRecord(stateRecord{Kind: "incomplete", At: s.stamp()})
+				return errors.Join(file.Close(), s.replace(session, slices.Concat(start, incomplete)))
+			}
 		}
 		if err != nil {
 			return err
@@ -278,12 +288,17 @@ func (s Store) Begin(session, commit string, fresh bool) error {
 		_, err = file.Write(start)
 		return errors.Join(err, file.Close())
 	}
+	return s.replace(session, start)
+}
+
+// replace puts a state file that holds data in the place of the one session has.
+func (s Store) replace(session string, data []byte) error {
 	temporary, err := os.CreateTemp(s.directory, "new-*.tmp")
 	if err != nil {
 		return err
 	}
 	defer os.Remove(temporary.Name())
-	_, err = temporary.Write(start)
+	_, err = temporary.Write(data)
 	if err = errors.Join(err, temporary.Close()); err != nil {
 		return err
 	}
@@ -299,22 +314,34 @@ func encodeRecord(record stateRecord) []byte {
 	return slices.Concat([]byte("\n"), encoded, []byte("\n"))
 }
 
-// append writes records in one write. It refuses to grow the file past limit.
+// append writes records in one write. It refuses to grow the file past limit. Records that
+// went to a file another hook replaced meanwhile are written again to the new one.
 func (s Store) append(session string, limit int64, records ...stateRecord) error {
-	file, info, err := s.open(session, os.O_WRONLY|os.O_APPEND)
-	if err != nil {
-		return err
-	}
 	var data []byte
 	for _, record := range records {
 		data = append(data, encodeRecord(record)...)
 	}
-	if info.Size()+int64(len(data)) > limit {
-		_ = file.Close()
-		return errors.New("the session state is full")
+	for range stateAppendTries {
+		file, info, err := s.open(session, os.O_WRONLY|os.O_APPEND)
+		if err != nil {
+			return err
+		}
+		if info.Size()+int64(len(data)) > limit {
+			_ = file.Close()
+			return errors.New("the session state is full")
+		}
+		if stateOpened != nil {
+			stateOpened()
+		}
+		_, err = file.Write(data)
+		if err = errors.Join(err, file.Close()); err != nil {
+			return err
+		}
+		if current, err := os.Lstat(s.file(session)); err == nil && os.SameFile(info, current) {
+			return nil
+		}
 	}
-	_, err = file.Write(data)
-	return errors.Join(err, file.Close())
+	return errors.New("the session state was replaced during every write")
 }
 
 // storable reports whether a path may be kept: bounded, and not shaped like a

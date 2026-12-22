@@ -143,7 +143,7 @@ func reportedTests(report string) []string {
 		if !listed {
 			break
 		}
-		tests = append(tests, strings.TrimSuffix(name, " (no receipt)"))
+		tests = append(tests, strings.TrimSuffix(strings.TrimSuffix(name, " (no receipt)"), " (no receipt counts)"))
 	}
 	slices.Sort(tests)
 	return tests
@@ -304,10 +304,15 @@ func TestAGTV1014ReceiptFlag(t *testing.T) {
 	if pending = agentHook(t, root, "SessionStart", `,"source":"compact"`); pending != "" {
 		t.Errorf("Corvint's own files dropped the receipt, printed %q", pending)
 	}
+	// The run passed and left a receipt, so the text gives the reason it does not count and does
+	// not offer another run as the remedy.
+	const reason = "no receipt counts for this tree: the working tree has files no receipt covers: Git-ignored files, a submodule, a nested repository or hidden index entries (reason: receipts-not-accountable)"
+	const remedy = "\na passing run of the tests does not clear this\nrun: corvint test --base "
 	unproven := func(name string) {
 		t.Helper()
-		if pending := agentHook(t, root, "SessionStart", `,"source":"compact"`); !strings.Contains(pending, "pending, no receipt for this tree\n") {
-			t.Errorf("%s: the receipt still counted, printed %q", name, pending)
+		pending := agentHook(t, root, "SessionStart", `,"source":"compact"`)
+		if !strings.Contains(pending, "pending, "+reason+"\n") || !strings.Contains(pending, remedy) || strings.Contains(pending, "no receipt for this tree") {
+			t.Errorf("%s: printed %q", name, pending)
 		}
 	}
 	// A shell edit to a file Git does not report leaves the tree of the receipt unchanged.
@@ -334,6 +339,13 @@ func TestAGTV1014ReceiptFlag(t *testing.T) {
 	agentAppend(t, root, "a/a.go", "\n// y\n")
 	if report = agentHook(t, root, "Stop", ""); !strings.Contains(report, "example.test/agent/a (no receipt)") {
 		t.Errorf("a receipt of another tree counted: %q", report)
+	}
+	agentWrite(t, root, ".git/info/exclude", "local.env\n")
+	agentWrite(t, root, "a/local.env", "x")
+	agentAppend(t, root, "a/a.go", "\n// z\n")
+	report = agentHook(t, root, "Stop", "")
+	if !strings.Contains(report, "example.test/agent/a (no receipt counts)\n") || !strings.Contains(report, reason+":\n- a/a.go"+remedy) || strings.Contains(report, "no receipt for this tree") {
+		t.Errorf("end of turn with an ignored file: %q", report)
 	}
 }
 
@@ -749,13 +761,18 @@ func TestAGTV1003HookExitCode(t *testing.T) {
 			t.Errorf("%v: exit %d, stdout %q, stderr %q", before, code, stdout, stderr)
 		}
 	}
-	if code := runAgentHook(t.Context(), "", hook[2:], strings.NewReader("{"), panickingAgentWriter{}, io.Discard); code != 0 {
+	var problem bytes.Buffer
+	if code := runAgentHook(t.Context(), "", hook[2:], strings.NewReader("{"), panickingAgentWriter{}, &problem); code != 0 {
 		t.Errorf("a panic exits %d", code)
+	}
+	if text := problem.String(); inventoryRefusalCode(t, text) != "internal-error" || strings.Contains(text, "planted") || strings.Count(text, "\n") != 1 {
+		t.Errorf("a panic prints %q", text)
 	}
 	if stdout, stderr, code := run("relative/profile", hook...); code != 0 || stdout != "" || stderr == "" {
 		t.Errorf("profile setting: exit %d, stdout %q, stderr %q", code, stdout, stderr)
 	}
-	for _, args := range [][]string{{"agent", "hook", "--future"}, {"--root", "--root", "agent", "manifest"}, {"agent", "install", "agent", "hook"}, {"affected", "agent", "hook"}, {"agent"}} {
+	for _, args := range [][]string{{"agent", "hook", "--future"}, {"--root", "--root", "agent", "manifest"}, {"agent", "install", "agent", "hook"}, {"affected", "agent", "hook"}, {"agent"},
+		{"--require-clean", "impact", "agent", "hook"}, {"--json", "affected", "agent", "hook"}} {
 		if _, _, code := run("", args...); code == 0 {
 			t.Errorf("%v exits 0", args)
 		}

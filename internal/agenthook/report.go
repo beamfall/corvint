@@ -108,10 +108,31 @@ func codes(all []string) string {
 	return strings.Join(all, ", ")
 }
 
+// uncountedText says why no receipt counts for the tree (AGT-V1-014). A report that only said
+// "no receipt" would send the agent to run tests that already passed.
+func uncountedText(code string) string {
+	return "no receipt counts for this tree: " + meaning(code) + " (reason: " + sentence(code) + ")"
+}
+
+// rerunText says that a passing run leaves the flag as it is, so that the command of the report
+// does not read as the way to clear it. It is empty where a run can clear the flag, as for
+// receipts this one event could not read.
+func rerunText(uncounted string) string {
+	switch uncounted {
+	case "", ReasonReceiptsUnreadable, ReasonTimeout:
+		return ""
+	}
+	return "a passing run of the tests does not clear this\n"
+}
+
 // reportText is the end-of-turn report of a trusted plan: every selected test,
 // those without a receipt marked, the changed paths they leave open, and one
-// command (AGT-V1-013, AGT-V1-014).
-func reportText(plan Plan, changed int, pending map[string]bool, flagged []string) string {
+// command (AGT-V1-013, AGT-V1-014). uncounted is the reason when no receipt can count.
+func reportText(plan Plan, changed int, pending map[string]bool, flagged []string, uncounted string) string {
+	mark, heading := " (no receipt)", "no receipt for this tree"
+	if uncounted != "" {
+		mark, heading = " (no receipt counts)", uncountedText(uncounted)
+	}
 	var text strings.Builder
 	fmt.Fprintf(&text, "corvint: %s selected for %s since %.12s\n", plural(len(plan.Tests), "test"), plural(changed, "changed path"), plan.Base)
 	names := make([]string, 0, len(plan.Tests))
@@ -136,7 +157,7 @@ func reportText(plan Plan, changed int, pending map[string]bool, flagged []strin
 	})
 	list(&text, names, func(name string) string {
 		if open[name] {
-			return item(name) + " (no receipt)"
+			return item(name) + mark
 		}
 		return item(name)
 	})
@@ -144,8 +165,9 @@ func reportText(plan Plan, changed int, pending map[string]bool, flagged []strin
 		fmt.Fprintf(&text, "partly unknown: %s\n", codes(plan.Unknown))
 	}
 	if len(flagged) != 0 {
-		text.WriteString("no receipt for this tree:\n")
+		fmt.Fprintf(&text, "%s:\n", heading)
 		list(&text, flagged, item)
+		text.WriteString(rerunText(uncounted))
 	} else if len(plan.Tests) != 0 {
 		text.WriteString("every selected test has a passing receipt for this tree\n")
 	}
@@ -153,8 +175,9 @@ func reportText(plan Plan, changed int, pending map[string]bool, flagged []strin
 	return text.String()
 }
 
-// pendingText restates only the tests without a receipt (AGT-V1-018).
-func pendingText(plan Plan, pending map[string]bool) string {
+// pendingText restates only the tests without a receipt (AGT-V1-018). uncounted is the reason
+// when no receipt can count.
+func pendingText(plan Plan, pending map[string]bool, uncounted string) string {
 	var names []string
 	for _, test := range plan.Tests {
 		if pending[test.Unit] && !slices.Contains(names, test.Name) {
@@ -165,8 +188,13 @@ func pendingText(plan Plan, pending map[string]bool) string {
 		return ""
 	}
 	var text strings.Builder
-	fmt.Fprintf(&text, "corvint: %s pending, no receipt for this tree\n", plural(len(names), "selected test"))
+	heading := "no receipt for this tree"
+	if uncounted != "" {
+		heading = uncountedText(uncounted)
+	}
+	fmt.Fprintf(&text, "corvint: %s pending, %s\n", plural(len(names), "selected test"), heading)
 	list(&text, names, item)
+	text.WriteString(rerunText(uncounted))
 	fmt.Fprintf(&text, "run: corvint test --base %s", plan.Base)
 	return text.String()
 }

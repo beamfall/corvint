@@ -43,17 +43,24 @@ Tasks 4 and 5 of change `agent-packages`: `corvint agent hook`, `corvint agent m
   tracked file with the assume-unchanged or skip-worktree bit; when the session state is
   incomplete or has no start commit; or when an edit was recorded that Git does not show. Files
   that Corvint itself writes below `.corvint/` are the exception. A repository with ignored files,
-  such as `node_modules`, therefore always reads "no receipt". Rejected: comparing file times with
-  the receipt, because a receipt has no start time and a tool can set a file time.
+  such as `node_modules`, therefore never has a receipt that counts. The report says so with the
+  reason (`receipts-not-accountable` for the files, the reason code of the session state
+  otherwise), and says that a passing run does not clear the flag; "no receipt" alone sent the
+  agent back to tests that had passed. An UNKNOWN report counts only a full run and says that.
+  Rejected: comparing file times with the receipt, because a receipt has no start time and a tool
+  can set a file time. Counting ignored files needs their digests in the receipt, a format change.
 - **No child outlives the hook.** Each Git read runs in a process group of its own and ends with the
   hook's budget or signal. The planner gets SIGTERM, then after a grace period it is stopped, its
   children are killed with the groups they lead, and it is killed. Four Git probes that the planner
   shares with `affected` take no context; they stay in the planner's group and end with it.
-- **State is append-only.** Hooks of one session run at once, so no hook replaces a file another may
-  have written to. The file is created only where there is none, expired state is started over by a
-  record after a gap longer than the lifetime, and the first start record counts. Each report
-  record has a random ID, and the hook whose record is first reports. A forked session is the
-  exception: its state is new by definition. Rejected: a lock file, which a killed hook can leave.
+- **State is append-only, with two exceptions.** Hooks of one session run at once, so the file is
+  created only where there is none, expired state is started over by a record after a gap longer
+  than the lifetime, and the first start record counts. Each report record has a random ID, and the
+  hook whose record is first reports. A forked session replaces the file: its state is new by
+  definition. So does expired state with no room for a start record, and the new state is then
+  marked incomplete. A hook whose record went to a replaced file writes it to the new one, at most
+  four times; after that the session is marked incomplete. Rejected: a lock file, which a killed
+  hook can leave.
 - **Names that could read as prose are quoted.** A path or a test name with a space, a quote, a
   backtick, an angle bracket, a control character or invalid UTF-8 is quoted in a report.
 - **Receipts count for the same tree only.** A receipt written before the same content was

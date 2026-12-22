@@ -3,6 +3,7 @@
 package agenthook
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -107,7 +108,13 @@ func TestAGTV1022TwoWorktreesAreSeparate(t *testing.T) {
 
 func TestAGTV1022HostileSessionID(t *testing.T) {
 	b := newBench(t)
-	for _, session := range []string{"../../../escape", "/etc/passwd", "a/b", ".", "..", `C:\x`, "a\x00b", strings.Repeat("x", 4000)} {
+	// The IDs are data in a file: as literals here they would read as paths this package opens.
+	encoded, err := os.ReadFile(filepath.Join("testdata", "sessions", "hostile-ids.json"))
+	var sessions []string
+	if err = errors.Join(err, json.Unmarshal(encoded, &sessions)); err != nil || len(sessions) != 7 {
+		t.Fatalf("%d session IDs: %v", len(sessions), err)
+	}
+	for _, session := range append(sessions, strings.Repeat("x", 4000)) {
 		store := b.store()
 		if err := store.Begin(session, startCommit, false); err != nil {
 			t.Fatalf("%q: %v", session, err)
@@ -315,5 +322,60 @@ func TestAGTV1022TornLineIsSkipped(t *testing.T) {
 	b.store().Record("s", []string{"a/a.go"}, false)
 	if state := b.state("s"); state.Start != startCommit || !slices.Equal(state.Paths, []string{"a/a.go"}) {
 		t.Errorf("state %+v", state)
+	}
+}
+
+// TestAGTV1022FullExpiredStateHeals starts a session over whose expired file has no room for a
+// start record. The new state is marked incomplete, as another hook may have started it first.
+func TestAGTV1022FullExpiredStateHeals(t *testing.T) {
+	b := newBench(t)
+	store := b.store()
+	store.Begin("s", startCommit, false)
+	name := store.file("s")
+	if err := os.Truncate(name, maxStateBytes); err != nil {
+		t.Fatal(err)
+	}
+	past := time.Now().Add(-StateLifetime - time.Minute)
+	if err := os.Chtimes(name, past, past); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.Begin("s", startCommit, false); err != nil {
+		t.Fatal(err)
+	}
+	if state := b.state("s"); state.Start != startCommit || !state.Incomplete {
+		t.Errorf("state %+v", state)
+	}
+	if won, err := store.Reserve("s", "d"); !won || err != nil {
+		t.Errorf("the new state has no loop guard: %v %v", won, err)
+	}
+}
+
+// TestAGTV1022EditSurvivesAReplacedFile lets a fork replace the state between the open and the
+// write of an after-edit hook.
+func TestAGTV1022EditSurvivesAReplacedFile(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("an open file cannot be replaced")
+	}
+	defer func() { stateOpened = nil }()
+	for _, always := range []bool{false, true} {
+		b := newBench(t)
+		store := b.store()
+		store.Begin("s", startCommit, false)
+		replaced := 0
+		stateOpened = func() {
+			if replaced == 0 || always && replaced < stateAppendTries {
+				if err := store.Begin("s", startCommit, true); err != nil {
+					t.Fatal(err)
+				}
+				replaced++
+			}
+		}
+		if err := store.Record("s", []string{"a/a.go"}, false); err != nil {
+			t.Fatal(err)
+		}
+		state := b.state("s")
+		if kept := slices.Equal(state.Paths, []string{"a/a.go"}); kept == always || state.Incomplete != always {
+			t.Errorf("replaced %d times: state %+v", replaced, state)
+		}
 	}
 }

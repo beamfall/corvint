@@ -61,11 +61,20 @@ func agentHookRequested(arguments []string) bool {
 		if argument == "agent" && arguments[index+1] == "hook" {
 			return agentHostCall(arguments[index+2:])
 		}
-		if !strings.HasPrefix(argument, "-") && (index == 0 || !strings.HasPrefix(arguments[index-1], "-")) {
+		if !strings.HasPrefix(argument, "-") && !agentOptionValue(arguments, index) {
 			return false
 		}
 	}
 	return false
+}
+
+// agentOptionValue reports whether the word at index may be the value of the option before it.
+// Only --root is known to take one. After another option a command name is the command.
+func agentOptionValue(arguments []string, index int) bool {
+	if index == 0 || !strings.HasPrefix(arguments[index-1], "-") {
+		return false
+	}
+	return arguments[index-1] == "--root" || !slices.Contains(topLevelCommands, arguments[index])
 }
 
 // agentHostCall reports whether a host may have sent args, the words after `agent hook`. Only a
@@ -85,6 +94,8 @@ func runAgentHook(ctx context.Context, root string, args []string, stdin io.Read
 	// A Go panic exits with 2, which a host reads as a block.
 	defer func() {
 		if problem := recover(); problem != nil {
+			// The value is not printed: it may hold file content.
+			inventoryRefuse(stderr, agenthook.ReasonInternalError, "corvint agent hook failed inside")
 			code = 0
 		}
 	}()
@@ -443,14 +454,10 @@ func (r agentRepository) Receipts(ctx context.Context) ([]sessiontest.Receipt, e
 	if err != nil {
 		return nil, err
 	}
-	receipts := agenthook.DecodeReceipts(snapshot)
-	if len(receipts) == 0 {
-		return nil, nil
-	}
 	if err := r.accountable(ctx); err != nil {
 		return nil, err
 	}
-	return receipts, nil
+	return agenthook.DecodeReceipts(snapshot), nil
 }
 
 // agentOwnIgnored are the ignored files Corvint itself writes below .corvint. No test reads
@@ -462,7 +469,7 @@ var agentOwnIgnored = regexp.MustCompile(`^\.corvint/(\.gitignore|index/.*|self-
 // commit and the changed paths Git reports, so such a file may have changed since the run and
 // the receipt would still look current (AGT-V1-014).
 func (r agentRepository) accountable(ctx context.Context) error {
-	unbound := errors.New("a file is not covered by any receipt")
+	unbound := &agenthook.CodedError{Code: agenthook.ReasonReceiptsNotAccountable}
 	ignored := []string{"ls-files", "--others", "--ignored", "--exclude-standard", "-z"}
 	// --directory keeps Git out of large ignored trees.
 	outside, err := r.output(ctx, append(slices.Clone(ignored), "--directory", "--no-empty-directory", "--", ":(top)", ":(top,exclude).corvint")...)

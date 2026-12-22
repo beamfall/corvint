@@ -62,15 +62,36 @@ type Changes struct {
 	// Source is the identity a receipt for this tree has, or nil when the tree
 	// has none.
 	Source *sessiontest.SourceIdentity
+	// uncounted is the reason code when no receipt can count for the tree.
+	uncounted string
 }
 
 // bind drops Source when the session knows of an edit no receipt binds: one Git does not
 // report, or one that may be missing from the state (AGT-V1-014). A report that calls such a
 // tree tested would be wrong, and one that asks for a run again is only slow.
 func (c *Changes) bind(state State) {
-	if len(c.Outside) != 0 || state.Incomplete || state.Start == "" {
+	switch {
+	case state.Start == "":
+		c.uncounted = ReasonNoStartCommit
+	case state.Incomplete:
+		c.uncounted = ReasonPathsIncomplete
+	case len(c.Outside) != 0:
+		c.uncounted = ReasonPathOutsideDiff
+	case c.Source == nil:
+		c.uncounted = ReasonReceiptsNotAccountable
+	}
+	if c.uncounted != "" {
 		c.Source = nil
 	}
+}
+
+// uncountedReason is the code of why no receipt can count for the tree, or empty when one can.
+// err is what Repository.Receipts returned.
+func (c *Changes) uncountedReason(ctx context.Context, err error) string {
+	if c.uncounted != "" || err == nil {
+		return c.uncounted
+	}
+	return reasonOf(ctx, err, ReasonReceiptsUnreadable)
 }
 
 // Test is one test a plan selects.
@@ -110,7 +131,8 @@ type Repository interface {
 	// PathUnits maps each path to the units it selects by itself.
 	PathUnits(ctx context.Context, paths []string) (map[string][]string, error)
 	// Receipts are the stored run receipts. It fails when the working tree holds
-	// a file no receipt binds, because none then proves anything about the tree.
+	// a file no receipt binds, because none then proves anything about the tree:
+	// a CodedError with ReasonReceiptsNotAccountable, also when there is no receipt.
 	// On an error no receipt counts.
 	Receipts(ctx context.Context) ([]sessiontest.Receipt, error)
 }
@@ -467,29 +489,35 @@ func (e *event) endOfTurn(ctx context.Context, payload Payload) reply {
 		return reply{text: e.unknownReport(ctx, repository, changes, reason, detail, state.Start), block: true}
 	}
 	receipts, err := repository.Receipts(ctx)
-	if err != nil {
+	uncounted := changes.uncountedReason(ctx, err)
+	if uncounted != "" {
 		receipts = nil
 	}
 	pending := pendingUnits(units(plan), plan.Base, receipts, changes.Source)
 	flagged := e.flagged(ctx, repository, plan, changes, pending)
-	return reply{text: reportText(plan, len(changes.Paths)+len(changes.Outside), pending, flagged), block: true}
+	return reply{text: reportText(plan, len(changes.Paths)+len(changes.Outside), pending, flagged, uncounted), block: true}
 }
 
 // unknownReport is the UNKNOWN reply with the changed paths no full run covers yet.
 func (e *event) unknownReport(ctx context.Context, repository Repository, changes Changes, reason, detail, base string) string {
 	text := unknownText(reason, detail, base)
-	if changes.Source != nil {
-		if receipts, err := repository.Receipts(ctx); err == nil && passedFull(receipts, *changes.Source) {
-			return text + "\nevery test has a passing receipt for this tree"
-		}
+	receipts, err := repository.Receipts(ctx)
+	uncounted := changes.uncountedReason(ctx, err)
+	if uncounted == "" && passedFull(receipts, *changes.Source) {
+		return text + "\nevery test has a passing receipt for this tree"
 	}
 	paths := slices.Concat(changes.Paths, changes.Outside)
 	if len(paths) == 0 {
 		return text
 	}
 	var flagged strings.Builder
-	flagged.WriteString("\nno receipt for this tree:\n")
+	if uncounted == "" {
+		flagged.WriteString("\nno receipt of a full run for this tree:\n")
+	} else {
+		fmt.Fprintf(&flagged, "\n%s:\n", uncountedText(uncounted))
+	}
 	list(&flagged, paths, item)
+	flagged.WriteString(rerunText(uncounted))
 	return text + strings.TrimSuffix(flagged.String(), "\n")
 }
 
@@ -597,16 +625,21 @@ func (e *event) afterCompaction(ctx context.Context, payload Payload) reply {
 	}
 	plan, reason, detail := e.plan(ctx, repository, state, changes)
 	receipts, err := repository.Receipts(ctx)
-	if err != nil {
+	uncounted := changes.uncountedReason(ctx, err)
+	if uncounted != "" {
 		receipts = nil
 	}
 	if reason != "" {
-		if changes.Source != nil && passedFull(receipts, *changes.Source) {
+		text := unknownText(reason, detail, state.Start)
+		switch {
+		case uncounted != "":
+			text += strings.TrimSuffix("\n"+uncountedText(uncounted)+"\n"+rerunText(uncounted), "\n")
+		case passedFull(receipts, *changes.Source):
 			return reply{}
 		}
-		return reply{text: unknownText(reason, detail, state.Start)}
+		return reply{text: text}
 	}
-	return reply{text: pendingText(plan, pendingUnits(units(plan), plan.Base, receipts, changes.Source))}
+	return reply{text: pendingText(plan, pendingUnits(units(plan), plan.Base, receipts, changes.Source), uncounted)}
 }
 
 // reasonOf is the code of err: its own when it carries one, timeout when the budget

@@ -36,7 +36,10 @@ func runAgentPlanner(command *exec.Cmd) error {
 
 // killAgentPlanner kills the planner and its children, each with the process group it leads. The
 // planner is stopped first: it can then start no child, and it cannot reap one, so each child's
-// ID still names that child when the signal is sent. RunContained kills the planner's own group.
+// ID still names that child when the signal is sent, and a plain kill cannot reach another
+// process. This holds because the planner does not ignore SIGCHLD: if it did, the kernel would
+// reap an ended child at once and could give its ID away. RunContained kills the planner's own
+// group.
 func killAgentPlanner(command *exec.Cmd) {
 	planner := command.Process.Pid
 	if command.Process.Signal(syscall.SIGSTOP) != nil {

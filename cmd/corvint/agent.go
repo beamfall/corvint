@@ -28,7 +28,11 @@ start prints one readiness line. An edit records its path and prints nothing. Th
 end of a turn names the tests corvint affected selects for the session's changes,
 which of them have no receipt for this tree, and one corvint test command. After
 a compaction the pending tests are printed again. When any of that cannot be
-known the answer is "UNKNOWN, run all" and a reason code. A hook never runs a
+known the answer is "UNKNOWN, run all" and a reason code; it counts only receipts
+of a full run. No receipt counts at all while the working tree has files no
+receipt covers (Git-ignored files such as node_modules, a submodule, hidden index
+entries) or the session has an edit Git does not show. The report then gives that
+reason, and a passing run does not clear it (AGT-V1-014). A hook never runs a
 test and never refuses a tool call. On Claude Code and Codex the end-of-turn
 answer holds the turn open once per state of the tree.
 --supported is the version range the package declares. Outside it the session

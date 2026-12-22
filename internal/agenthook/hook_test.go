@@ -260,7 +260,9 @@ func TestAGTV1013UnknownSelectionValue(t *testing.T) {
 
 func TestAGTV1013StartCommitReasons(t *testing.T) {
 	b := newBench(t)
-	if _, text := decision(t, b.run(HostClaudeCode, "Stop", claudeStop)); text != "corvint: UNKNOWN, run all (reason: no-start-commit)\nno receipt for this tree:\n- a/a.go" {
+	if _, text := decision(t, b.run(HostClaudeCode, "Stop", claudeStop)); text != "corvint: UNKNOWN, run all (reason: no-start-commit)\n"+
+		"no receipt counts for this tree: the session has no recorded start commit, so its changes have no base (reason: no-start-commit):\n"+
+		"- a/a.go\na passing run of the tests does not clear this" {
 		t.Errorf("no session start: %q", text)
 	}
 	b = newBench(t)
