@@ -311,3 +311,79 @@ func TestRNCV1006MissingResultsAreNotRun(t *testing.T) {
 		t.Fatalf("a missing report: %+v", run)
 	}
 }
+
+// RNC-V1-006: a test the report lists but the runner never ran is NOT_RUN,
+// not a skip. The Playwright statuses are those version 1.60 writes when a
+// dependency project fails or a serial group aborts; the Vitest ones are
+// those version 4.1 writes for the tests after a --bail.
+func TestRNCV1006ListedTestsThatNeverRanAreNotRun(t *testing.T) {
+	cases := []struct {
+		name, runner, report, selected string
+		want                           map[string]string
+		notRun                         []string
+	}{
+		{
+			name: "playwright", runner: testid.Playwright, selected: "playwright:e2e/b.spec.js",
+			report: `{"config":{"rootDir":"/repo/e2e"},"errors":[],"suites":[{"title":"b.spec.js","file":"b.spec.js","specs":[
+				{"title":"ran","tests":[{"projectName":"dep","expectedStatus":"passed","status":"expected","results":[{"status":"passed","duration":2}]}]},
+				{"title":"never ran","tests":[{"projectName":"dep","expectedStatus":"passed","status":"skipped","results":[]}]},
+				{"title":"aborted","tests":[{"projectName":"dep","expectedStatus":"passed","status":"skipped","results":[{"status":"skipped","duration":0}]}]},
+				{"title":"declared skip","tests":[{"projectName":"dep","expectedStatus":"skipped","status":"skipped","results":[{"status":"skipped","duration":0}]}]}]}]}`,
+			want: map[string]string{
+				"playwright:e2e/b.spec.js::dep::ran":           OutcomePass,
+				"playwright:e2e/b.spec.js::dep::never ran":     OutcomeNotRun,
+				"playwright:e2e/b.spec.js::dep::aborted":       OutcomeNotRun,
+				"playwright:e2e/b.spec.js::dep::declared skip": OutcomeSkip,
+			},
+			notRun: []string{"playwright:e2e/b.spec.js::dep::aborted", "playwright:e2e/b.spec.js::dep::never ran"},
+		},
+		{
+			name: "vitest", runner: testid.Vitest, selected: "vitest:web/b.test.js",
+			report: `{"success":true,"testResults":[{"name":"/repo/web/b.test.js","status":"passed","assertionResults":[
+				{"ancestorTitles":[],"title":"ran","status":"passed","duration":1},
+				{"ancestorTitles":[],"title":"never ran","status":"pending"},
+				{"ancestorTitles":[],"title":"declared skip","status":"skipped"}]}]}`,
+			want: map[string]string{
+				"vitest:web/b.test.js::ran":           OutcomePass,
+				"vitest:web/b.test.js::never ran":     OutcomeNotRun,
+				"vitest:web/b.test.js::declared skip": OutcomeSkip,
+			},
+			notRun: []string{"vitest:web/b.test.js::never ran"},
+		},
+	}
+	for _, test := range cases {
+		t.Run(test.name, func(t *testing.T) {
+			r, _ := For(test.runner)
+			results, err := r.Parse(ParseRequest{Instance: Instance{Runner: test.runner, Root: "."}, Report: []byte(test.report), Root: "/repo"})
+			if err != nil {
+				t.Fatal(err)
+			}
+			run := Reconcile([]string{test.selected}, results)
+			outcomes := map[string]string{}
+			for _, result := range run.Results {
+				outcomes[result.ID] = result.Outcome
+			}
+			if !reflect.DeepEqual(outcomes, test.want) {
+				t.Errorf("outcomes\n got %v\nwant %v", outcomes, test.want)
+			}
+			if !run.Incomplete || !slices.Equal(run.NotRun, test.notRun) {
+				t.Errorf("incomplete %v, not run %q; want %q", run.Incomplete, run.NotRun, test.notRun)
+			}
+		})
+	}
+}
+
+// RNC-V1-006: of two results under one ID, one that never ran is not hidden
+// by one that passed, and a failure still wins.
+func TestRNCV1006DuplicateNotRunIsKept(t *testing.T) {
+	const id = "vitest:a.test.js::same"
+	for other, want := range map[string]string{OutcomePass: OutcomeNotRun, OutcomeSkip: OutcomeNotRun, OutcomeFail: OutcomeFail, OutcomeError: OutcomeError} {
+		notRun := Result{ID: id, Outcome: OutcomeNotRun, Granularity: testid.GranularityTest}
+		ran := Result{ID: id, Outcome: other, Granularity: testid.GranularityTest}
+		for _, results := range [][]Result{{notRun, ran}, {ran, notRun}} {
+			if run := Reconcile([]string{"vitest:a.test.js"}, results); len(run.Results) != 1 || run.Results[0].Outcome != want {
+				t.Errorf("%s with NOT_RUN: %+v, want %s", other, run.Results, want)
+			}
+		}
+	}
+}

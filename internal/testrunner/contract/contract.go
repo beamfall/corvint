@@ -353,14 +353,15 @@ type Run struct {
 	Duplicates []string `json:"duplicates,omitempty"`
 }
 
-// severity orders outcomes for merging duplicate results.
-var severity = map[string]int{OutcomeNotRun: 0, OutcomeSkip: 1, OutcomePass: 2, OutcomeFail: 3, OutcomeError: 4}
+// severity orders outcomes for merging duplicate results: a pass never hides
+// a test that did not run.
+var severity = map[string]int{OutcomeSkip: 1, OutcomePass: 2, OutcomeNotRun: 3, OutcomeFail: 4, OutcomeError: 5}
 
 // Reconcile joins the selected IDs with a report's results. A test-level
 // selection is answered by its own result, or by a file-level result of
 // its file when the report names no test of that file; a file-level
-// selection by any result in its file. A selection with no answer is
-// NOT_RUN and the run is Incomplete. A nil selection is the full command:
+// selection by any result in its file. A selection with no answer, and a
+// result that says its test never ran, is NOT_RUN and the run is Incomplete. A nil selection is the full command:
 // the run is Incomplete only when the report names nothing or a package or
 // file did not finish.
 func Reconcile(selected []string, results []Result) Run {
@@ -401,6 +402,11 @@ func Reconcile(selected []string, results []Result) Run {
 			}
 		}
 		return false
+	}
+	for id, result := range byID {
+		if result.Outcome == OutcomeNotRun {
+			run.NotRun = append(run.NotRun, id)
+		}
 	}
 	for _, selection := range selected {
 		if !answered(selection) {
