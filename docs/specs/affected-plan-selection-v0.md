@@ -367,8 +367,11 @@ measure. None of them drops a unit the change can reach.
   a graph built with the shell plugin, the plan MUST then carry the unknown
   `LANGUAGE_FRONTIER` `shell:symlink-target:<path>` for each dirty path that is one of those
   links, lies below one, or equals or lies below the repository path a link resolves to. A
-  relative target MUST also match under ASCII case folding. Components with non-ASCII bytes
-  MAY match other spellings because filesystem normalization is unknown. Each comparison
+  relative target MUST also match under ASCII case folding. Two components that both hold
+  non-ASCII bytes MUST be taken as one name, because filesystem normalization is unknown. A
+  component with non-ASCII bytes and one without MUST be taken as one name when the ASCII
+  characters of the first, case folded, appear in the second in the same order: a character
+  past ASCII may be ignored or fold to any letters (`straße` and `STRASSE`). Each comparison
   respects directory boundaries. A path component that names a link only under such another
   spelling MUST resolve the target to the repository root, because the file system decides
   whether the link is followed, and a dirty path MUST lie below a link under the same
@@ -3332,17 +3335,33 @@ in build-log entry `docs/build-log/2026-11-11-shellwalk.md`.
   of `let` MUST NOT open a here-document. An ambiguous shift or redirection MUST hold the file.
   A plain arithmetic command that holds a shift (`((x<<2))`, or one in `if`, `while` or `for`)
   also holds the file, because adjacent subshells start the same way, and so does a shift in an
-  array subscript or in the old `$[` form. An arithmetic expansion that closes with `))` does not hold for its shift,
+  array subscript or in the old `$[` form. A word SHALL open a subscript only where a shell
+  accepts an assignment: before the command word, and never as the operand of a redirection
+  (`2>err[`). A subscript or a `$[` expression that holds a newline or an unquoted `;`, `&` or
+  `|`, or that nothing closes, MUST hold the file, because a shell that reads none there runs
+  the rest as commands. An arithmetic expansion that closes with `))` does not hold for its shift,
   unless the expression also holds a single quote or a newline.
-  A backslash-newline MUST be removed before operators, words and delimiters are recognised,
-  and in a here-document body whose delimiter is unquoted before its lines are compared, but
-  not where a quote keeps it. Quotes, comments and command substitutions inside an array value,
-  a subscript, an arithmetic expression or a `${` operand MUST be read as such, and one that
-  nothing closes MUST hold the file. An unquoted `${` operand that starts with a source command
-  MUST hold it too. A command string MUST be read after quote removal, `$'` escapes decoded;
-  one whose decoding is uncertain MUST hold the file. A variable that a command string expands
-  MUST also be read as written when its value holds a backquote, a `$` that starts no plain name
-  or a `${` operator.
+  A backslash-newline MUST be removed before operators, words and delimiters are recognised, and
+  in a here-document body whose delimiter is unquoted before its lines are compared, but not where
+  a quote keeps it. Quotes, comments and command substitutions inside an array value, a subscript,
+  an arithmetic expression or a `${` operand MUST be read as such, and one that nothing closes
+  MUST hold the file. In a here-document body a single quote and `$'` are text, in a `${` operand
+  too, so a substitution after one is read. An unquoted `${` expansion MUST hold the file when its
+  text, quotes removed and nested expansions dropped, holds the word `.` or `source` after a blank
+  or one of `-=+/?` and before a blank, or ends with that word where the expansion starts a
+  command (`${x:-. ./a.sh}`, `${S:-source} "$X"`), and when its quotes cannot be decoded. No other
+  computed command is detected: a name held in a variable or printed by a substitution (`$D "$X"`,
+  `$(echo .) "$X"`), and a source command that follows an expansion which leaves no word
+  (`${x/} . "$X"`), resolve as if they sourced nothing. `${ command; }` and `${| command; }`
+  MUST hold the file. A command string MUST be read after quote removal, `$'` escapes decoded; one whose
+  decoding is uncertain MUST hold the file. Outside a delimiter `$'` is read as bash reads it;
+  dash, which ends it at an escaped quote, is not modelled. A variable that a command string
+  expands MUST also be read as written when its value holds a backquote, a `$` that starts no
+  plain name or a `${` operator.
+  Reading a file MUST cost work in proportion to its size: at most two readings, each stopped
+  after 64 units a byte plus 4,096 (a unit is a byte read, read again or copied) or at 1,000
+  constructs open at once. A construct that nothing closes ends the first reading, and the second
+  takes its brackets as plain text. A reading that stops MUST hold the file.
   Inside a command substitution, a body line that starts with the
   delimiter and whose rest holds the unbalanced `)` SHALL end the body, its rest lexed as the
   shell text that closes the substitution (bash ends `$(cat <<''` at the `)` line and
@@ -4301,7 +4320,10 @@ decode) and `TestHereDocumentFixturesAgreeWithBash_AFPV09971` (bash runs the sou
 fixture), and `TestShiftAndDelimiterCollision` (later delimiter lookalikes and arithmetic
 shifts preserve the source command). `TestSourceBashRunsHolds_AFPV09971` holds one row per
 script found by a differential run against bash 5.3.9, `TestSourcedByBashAgreesWithBash_AFPV09971`
-runs each row under bash, `TestAnsiCommandStringLinks_AFPV09971` checks the scripts a decoded
+runs each row under bash, `TestBracketOutsideAssignmentResolves_AFPV09971` and
+`TestOrdinaryExpansionsDoNotHold_AFPV09971` keep plain brackets and operands from holding,
+`TestReadingCostIsBounded_AFPV09971` counts the work of deeply nested and unclosed text,
+`TestAnsiCommandStringLinks_AFPV09971` checks the scripts a decoded
 command string names, and `TestArithmeticShiftDoesNotHold_AFPV09971` keeps plain arithmetic
 expansions narrow. AFP-V0-9972 to
 AFP-V0-9974 (V1-5217): `TestWalkerOptionValues_AFPV09972`, `TestGitPathOutputWalks_AFPV09973`
@@ -4339,7 +4361,8 @@ census of repository tests the git rule holds is
 `docs/build-log/2026-11-11-shellwalk.md`.
 AFP-V0-9965: `TestSymlinkOperand_V15368` (one row per V1-5368 case and neighbour; no row
 misses a test), `TestSymlinkAliasBeforeClimb_AFPV09965` (a chained link or a dirty path
-that spells a link in another case or Unicode form), `TestSymlinks_AFPV09965` (the list read from a Git repository: tracked,
+that spells a link in another case or Unicode form, or with a letter that folds to two),
+`TestSymlinks_AFPV09965` (the list read from a Git repository: tracked,
 retargeted, deleted, dangling, chained, escaping, absolute and unreadable links, and an
 unlistable commit), `TestSymlinksReenter_AFPV09965` (targets that climb out and re-enter,
 absolute targets through an alias, a `..` after an outside or in-tree link, a dangling
