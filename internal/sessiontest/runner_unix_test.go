@@ -562,3 +562,39 @@ func TestSTRV0059ReceiptBindsAdapterManifestVersion(t *testing.T) {
 		t.Fatalf("receipt without the version read as %v", err)
 	}
 }
+
+// STR-V0-014: a declared command that exits while a background process it
+// started still holds the output pipe ends with its own exit status after the
+// wait delay, and the process is killed. The run used to block on the pipe
+// until the shard budget, six hours by default, and ended INCOMPLETE.
+func TestSTRV0014BackgroundProcessDoesNotHoldTheRun(t *testing.T) {
+	runner, m, _, dir := runnerFixture(t, "pass")
+	script := "#!/bin/sh\n[ \"$1\" = --version ] && { echo 1; exit 0; }\nsleep 60 &\necho $! > \"$FAKE_DIR/grandchild\"\necho done\n"
+	if err := execfile.WriteFile(filepath.Join(dir, "suite"), []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	runner.Declared.Languages = []LanguageCommand{{Argv: []string{"./suite"}, Language: "suite"}}
+	m.Units = []Unit{{Adapter: AdapterDeclared, Shard: 0, Slice: SliceWhole, Unit: "declared:suite"}}
+	digest, _ := Digest(m)
+	var output bytes.Buffer
+	runner.Output = &output
+	started := time.Now()
+	receipt := runner.Execute(context.Background(), m, digest, 0)
+	if elapsed := time.Since(started); elapsed > 45*time.Second {
+		t.Errorf("the run waited %s for the background process", elapsed)
+	}
+	if receipt.Result != ResultPass || output.String() != "done\n" {
+		t.Fatalf("%s %v output %q", receipt.Result, receipt.Incomplete, output.String())
+	}
+	raw, err := os.ReadFile(filepath.Join(dir, "grandchild"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	pid, _ := strconv.Atoi(strings.TrimSpace(string(raw)))
+	for deadline := time.Now().Add(5 * time.Second); syscall.Kill(pid, 0) == nil; time.Sleep(20 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			_ = syscall.Kill(pid, syscall.SIGKILL)
+			t.Fatalf("grandchild %d survived", pid)
+		}
+	}
+}

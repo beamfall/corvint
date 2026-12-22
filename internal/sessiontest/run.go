@@ -993,15 +993,23 @@ func (r *Runner) launch(ctx context.Context, planned Planned, identity [2]string
 	cmd := exec.CommandContext(runCtx, identity[0], argv[1:]...)
 	cmd.Dir, cmd.Env, cmd.Stderr, cmd.WaitDelay = r.workDir(planned.Dir), env, r.Errors, 10*time.Second
 	ownGroup(cmd)
-	stdout, err := cmd.StdoutPipe()
+	stdout, sink := io.Pipe()
+	cmd.Stdout = sink
 	started := time.Now()
-	if err == nil {
-		err = cmd.Start()
-	}
-	if err != nil {
+	if err := cmd.Start(); err != nil {
 		recorded.Outcomes = notRun(planned.Units)
 		return recorded, "an adapter could not start: " + err.Error(), nil
 	}
+	// The adapter's exit ends its output: a background process that still
+	// holds the pipe is given WaitDelay, then killed with the group, instead
+	// of holding the shard until its budget runs out.
+	exited := make(chan struct{})
+	go func() {
+		defer close(exited)
+		_ = cmd.Wait()
+		killGroup(cmd)
+		_ = sink.Close()
+	}()
 	packages, elapsed := map[string]string{}, map[string]float64{}
 	var document providerCapture
 	var pytestOut *pytestOutput
@@ -1021,8 +1029,8 @@ func (r *Runner) launch(ctx context.Context, planned Planned, identity [2]string
 	default:
 		_, _ = io.Copy(r.Output, stdout)
 	}
-	_ = cmd.Wait()
-	killGroup(cmd)
+	_ = stdout.Close()
+	<-exited
 	recorded.ElapsedMilliseconds = time.Since(started).Milliseconds()
 	if cmd.ProcessState != nil {
 		recorded.Exit = cmd.ProcessState.ExitCode()
