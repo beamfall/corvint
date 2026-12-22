@@ -119,6 +119,7 @@ func TestDeclaredGoSuiteSharesHiddenUniverse_AZU_V0_9923(t *testing.T) {
 case "$1" in
 env) echo go1.27.3; exit 0;;
 list)
+  [ "$2" = -e ] && exit 1 # no proof that a build constraint excludes a package (STR-V0-5802)
   echo "$*" > "$FAKE_DIR/list-argv"
   [ "$FAKE_MODE" = listfail ] && exit 1
   echo m/a

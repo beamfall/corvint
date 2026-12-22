@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -33,6 +34,9 @@ const (
 	OutcomeBuildFailed = "BUILD_FAILED"
 	OutcomeTimedOut    = "TIMED_OUT"
 	OutcomeNotRun      = "NOT_RUN"
+	// OutcomeExcluded is a planned Go package whose every Go file a build
+	// constraint excludes: neither tested nor passed (STR-V0-5802).
+	OutcomeExcluded = "EXCLUDED"
 )
 
 // DefaultBudget is the total wall-clock budget of one local shard, every
@@ -166,6 +170,9 @@ type Planned struct {
 	Units []Unit
 	// contract is set on a contract invocation (RNC-V1-019).
 	contract *contractPlan
+	// goFlags are the profile's go test flags, which Execute sets for the
+	// discovery that lists the universe under them (STR-V0-5802).
+	goFlags []string
 }
 
 // Invocations derives one shard's typed argv (STR-V0-005, STR-V0-006): one
@@ -382,6 +389,7 @@ func (r *Runner) Execute(ctx context.Context, m Manifest, manifestDigest string,
 	// by the shard deadline, and none starts after it.
 	discoverCtx, cancelDiscover := r.withDeadline(ctx, deadline)
 	defer cancelDiscover()
+	_, goFlags := GoExecutor(m.RunnerProfile, r.Declared, r.Root, r.Confine)
 	for _, invocation := range planned {
 		key := runnerKey(invocation)
 		if _, done := versions[key]; done {
@@ -412,7 +420,8 @@ func (r *Runner) Execute(ctx context.Context, m Manifest, manifestDigest string,
 			planned = withoutRunner(planned, key)
 			continue
 		}
-		runner, version, hidden, err := r.discover(discoverCtx, invocation, deadline)
+		invocation.goFlags = goFlags
+		runner, version, universe, err := r.discover(discoverCtx, invocation, deadline)
 		if err != nil && (errors.Is(err, errDiscoveryBudget) || (ctx.Err() == nil && discoverCtx.Err() != nil)) {
 			// The budget ended this runner's discovery: no later probe or
 			// adapter starts (V1-1311).
@@ -440,9 +449,15 @@ func (r *Runner) Execute(ctx context.Context, m Manifest, manifestDigest string,
 		// AZU-V0-9923: the declared Go suite adds the hidden packages its
 		// discovery listed, which ./... alone skips.
 		for index := range planned {
-			if len(hidden) != 0 && declaredGoSuite(planned[index]) {
-				planned[index].Argv = append(append([]string{}, planned[index].Argv...), hidden...)
+			if len(universe.hidden) != 0 && declaredGoSuite(planned[index]) {
+				planned[index].Argv = append(append([]string{}, planned[index].Argv...), universe.hidden...)
 			}
+		}
+		if len(universe.excluded) != 0 {
+			receipt.Excluded = withExcludedGo(receipt.Excluded, universe.excluded)
+			var recorded []Invocation
+			planned, recorded = withoutExcludedGo(planned, universe.excluded, manifests[AdapterGo].Profile, versions[key])
+			receipt.Invocations = append(receipt.Invocations, recorded...)
 		}
 	}
 	launched, drifted := false, false
@@ -501,7 +516,10 @@ func NewReceipt(m Manifest, manifestDigest string, shard int, tool string) Recei
 
 // Finish sets the result and summary and applies the receipt bound: any
 // incomplete reason or unit without a terminal outcome is INCOMPLETE, then
-// any failed outcome or nonzero exit is FAIL (STR-V0-009, STR-V0-010).
+// any failed outcome or nonzero exit is FAIL (STR-V0-009, STR-V0-010). A
+// shard with excluded Go units is INCOMPLETE when no shard of the manifest has
+// a Go unit to run; discovery proved the exclusions of the whole universe, not
+// only of this shard (STR-V0-5802).
 func Finish(receipt Receipt, m Manifest) Receipt {
 	expected := map[string]bool{}
 	for _, unit := range m.Units {
@@ -509,7 +527,7 @@ func Finish(receipt Receipt, m Manifest) Receipt {
 			expected[unit.Key()] = true
 		}
 	}
-	passed, failed, notRun := 0, false, 0
+	passed, failed, notRun, excluded := 0, false, 0, 0
 	receipt.DurationInvalid = stampDurations(receipt.Invocations, receipt.DurationInvalid)
 	for _, invocation := range receipt.Invocations {
 		if invocation.Exit != 0 {
@@ -522,6 +540,8 @@ func Finish(receipt Receipt, m Manifest) Receipt {
 				passed++
 			case OutcomeNotRun:
 				notRun++
+			case OutcomeExcluded:
+				excluded++
 			default:
 				failed = true
 			}
@@ -529,6 +549,11 @@ func Finish(receipt Receipt, m Manifest) Receipt {
 	}
 	if notRun+len(expected) != 0 {
 		receipt.Incomplete = append(receipt.Incomplete, fmt.Sprintf("%d execution units have no terminal outcome", notRun+len(expected)))
+	}
+	if excluded != 0 {
+		if reason := untestedGo(m.Units, BuildExcludedGoUnits(receipt.Excluded)); reason != "" {
+			receipt.Incomplete = append(receipt.Incomplete, reason)
+		}
 	}
 	total := 0
 	for _, unit := range m.Units {
@@ -544,12 +569,15 @@ func Finish(receipt Receipt, m Manifest) Receipt {
 	default:
 		receipt.Result = ResultPass
 	}
-	where := "; the full suite runs under make gate and the required CI checks"
+	where, untested := "; the full suite runs under make gate and the required CI checks", ""
+	if excluded != 0 {
+		untested = fmt.Sprintf("; %d excluded by build constraints, not tested", excluded)
+	}
 	switch receipt.Scope {
 	case ScopeNarrowed:
-		receipt.Summary = fmt.Sprintf("selected units passed: %d of %d", passed, total) + where
+		receipt.Summary = fmt.Sprintf("selected units passed: %d of %d", passed, total) + untested + where
 	case ScopeFull:
-		receipt.Summary = fmt.Sprintf("FULL units passed: %d of %d", passed, total)
+		receipt.Summary = fmt.Sprintf("FULL units passed: %d of %d", passed, total) + untested
 	default:
 		receipt.Summary = "no execution unit selected" + where
 	}
@@ -642,13 +670,14 @@ func (r *Runner) drift(ctx context.Context, planned SourceIdentity) string {
 // for the Go adapter checks that `go list ./...` plus explicit hidden
 // packages is the planned universe (STR-V0-004). The declared Go suite
 // confirms the same universe, or, with no plan, that no hidden Go source
-// exists (AZU-V0-9923); it returns the hidden patterns its argv adds. A
+// exists (AZU-V0-9923); it returns the hidden patterns its argv adds and the
+// planned packages build constraints exclude whole (STR-V0-5802). A
 // declared command is probed by its own name: `go` answers
 // `go env GOVERSION`, anything else `--version`. A declared argv[0] with a
 // path separator is a repository-relative path (STR-V0-003: commands run
 // from the repository root), so it is resolved against Root, never against
 // the caller's working directory; a bare name is looked up on PATH.
-func (r *Runner) discover(ctx context.Context, invocation Planned, deadline time.Time) (string, string, []string, error) {
+func (r *Runner) discover(ctx context.Context, invocation Planned, deadline time.Time) (string, string, goUniverse, error) {
 	// The probes run with the launch's cache (STR-V0-174), so a declared
 	// cache the caller replaced cannot fail discovery first.
 	name, versionArgs, env := invocation.Argv[0], []string{"--version"}, GoCacheOverride(invocation.Env, r.Environ)
@@ -670,7 +699,7 @@ func (r *Runner) discover(ctx context.Context, invocation Planned, deadline time
 	if strings.Contains(name, "/") && !filepath.IsAbs(name) {
 		root, err := filepath.Abs(r.Root)
 		if err != nil {
-			return "", "", nil, fmt.Errorf("runner %s not found: %v", name, err)
+			return "", "", goUniverse{}, fmt.Errorf("runner %s not found: %v", name, err)
 		}
 		// A runner instance's command (RNC-V1-014) runs from its root, so
 		// its relative argv[0] (bin/rails) is resolved there.
@@ -678,17 +707,17 @@ func (r *Runner) discover(ctx context.Context, invocation Planned, deadline time
 	}
 	runner, err := exec.LookPath(lookup)
 	if err != nil {
-		return "", "", nil, fmt.Errorf("runner %s not found", name)
+		return "", "", goUniverse{}, fmt.Errorf("runner %s not found", name)
 	}
 	output, err := r.probe(ctx, deadline, runner, invocation.Dir, env, versionArgs...)
 	version, _, _ := strings.Cut(strings.TrimSpace(string(output)), "\n")
 	if errors.Is(err, errDiscoveryBudget) {
-		return "", "", nil, err
+		return "", "", goUniverse{}, err
 	}
 	if err != nil || version == "" {
-		return "", "", nil, errors.New("runner version cannot be read")
+		return "", "", goUniverse{}, errors.New("runner version cannot be read")
 	}
-	var hidden []string
+	var universe goUniverse
 	switch {
 	case invocation.Adapter == AdapterGo && invocation.Dir != "":
 		// A nested module's packages are not indexed (STR-V0-064): the
@@ -698,14 +727,14 @@ func (r *Runner) discover(ctx context.Context, invocation Planned, deadline time
 			err = errors.New("go list ./... failed in " + invocation.Dir + "; the nested module cannot be confirmed")
 		}
 	case invocation.Adapter == AdapterGo:
-		_, err = r.confirmUniverse(ctx, deadline, runner, env)
+		universe, err = r.confirmUniverse(ctx, deadline, runner, env, invocation.goFlags)
 	case declaredGoSuite(invocation):
-		hidden, err = r.confirmDeclaredGo(ctx, deadline, runner, env)
+		universe, err = r.confirmDeclaredGo(ctx, deadline, runner, env, invocation.goFlags)
 	}
 	if err != nil {
-		return "", "", nil, err
+		return "", "", goUniverse{}, err
 	}
-	return runner, version, hidden, nil
+	return runner, version, universe, nil
 }
 
 // envPrefixed reports whether argv starts with a bare `env` followed only by
@@ -781,25 +810,59 @@ func hiddenGoPatterns(root string, universe []string) ([]string, error) {
 	return patterns, nil
 }
 
-// confirmUniverse lists ./... plus the hidden patterns at the repository root
-// and validates the complete planned Go universe; go list reports a package
-// matched twice once. It returns the hidden patterns it listed.
-func (r *Runner) confirmUniverse(ctx context.Context, deadline time.Time, runner string, env []string) ([]string, error) {
+// confirmUniverse lists ./... plus the hidden patterns at the repository root,
+// under the build flags of the tests, and validates the complete planned Go
+// universe; go list reports a package matched twice once. go list ./... omits
+// a package whose every Go file a build constraint excludes, and refuses one
+// named explicitly, so a planned package it does not list is accepted only
+// when the toolchain itself proves that exclusion (STR-V0-5802). It returns
+// the hidden patterns it listed and the excluded packages.
+func (r *Runner) confirmUniverse(ctx context.Context, deadline time.Time, runner string, env, flags []string) (goUniverse, error) {
+	unconfirmed := errors.New("go list ./... failed; the Go universe cannot be confirmed")
 	hidden, err := hiddenGoPatterns(r.Root, r.Universe)
 	if err != nil {
-		return nil, errors.New("go list ./... failed; the Go universe cannot be confirmed")
+		return goUniverse{}, unconfirmed
 	}
-	listed, err := r.probe(ctx, deadline, runner, "", env, append([]string{"list", "./..."}, hidden...)...)
+	buildFlags, _ := goBuildFlags(flags)
+	list := func() ([]byte, error) {
+		args := append(append([]string{"list"}, buildFlags...), "./...")
+		return r.probe(ctx, deadline, runner, "", env, append(args, hidden...)...)
+	}
+	listed, err := list()
+	if err != nil && !errors.Is(err, errDiscoveryBudget) && len(hidden) != 0 {
+		// An excluded hidden package is named explicitly, which go list
+		// refuses: list again without the proved ones.
+		named := slices.DeleteFunc(slices.Clone(hidden), func(pattern string) bool { return strings.HasPrefix(pattern, "./") })
+		excluded, proofErr := r.excludedGoPackages(ctx, deadline, runner, env, flags, named)
+		if proofErr != nil {
+			return goUniverse{}, proofErr
+		}
+		if len(excluded) != 0 {
+			for pkg, dir := range excluded {
+				hidden = slices.DeleteFunc(hidden, func(pattern string) bool { return pattern == pkg || pattern == dir })
+			}
+			listed, err = list()
+		}
+	}
 	if errors.Is(err, errDiscoveryBudget) {
-		return nil, err
+		return goUniverse{}, err
 	}
 	if err != nil {
-		return nil, errors.New("go list ./... failed; the Go universe cannot be confirmed")
+		return goUniverse{}, unconfirmed
 	}
-	if difference := universeDifference(strings.Fields(string(listed)), r.Universe); difference != "" {
-		return nil, errors.New("go list ./... differs from the planned Go universe: " + difference)
+	packages := strings.Fields(string(listed))
+	_, unlisted := universeDifference(packages, r.Universe)
+	excluded, err := r.excludedGoPackages(ctx, deadline, runner, env, flags, unlisted)
+	if err != nil {
+		return goUniverse{}, err
 	}
-	return hidden, nil
+	proved := slices.Sorted(maps.Keys(excluded))
+	unplanned, unlisted := universeDifference(append(packages, proved...), r.Universe)
+	if len(unplanned)+len(unlisted) != 0 {
+		return goUniverse{}, fmt.Errorf("go list ./... differs from the planned Go universe: %d unplanned %s, %d unlisted %s",
+			len(unplanned), firstOf(unplanned), len(unlisted), firstOf(unlisted))
+	}
+	return goUniverse{hidden: hidden, excluded: proved}, nil
 }
 
 // confirmDeclaredGo confirms what the declared Go suite's `go test ./...`
@@ -809,9 +872,9 @@ func (r *Runner) confirmUniverse(ctx context.Context, deadline time.Time, runner
 // own hidden-source walk must find no Go source below a dot or underscore
 // directory; otherwise the hidden tests cannot be confirmed and nothing runs
 // for the suite, never a PASS that skipped them.
-func (r *Runner) confirmDeclaredGo(ctx context.Context, deadline time.Time, runner string, env []string) ([]string, error) {
+func (r *Runner) confirmDeclaredGo(ctx context.Context, deadline time.Time, runner string, env, flags []string) (goUniverse, error) {
 	if r.Universe != nil {
-		return r.confirmUniverse(ctx, deadline, runner, env)
+		return r.confirmUniverse(ctx, deadline, runner, env, flags)
 	}
 	root, err := filepath.Abs(r.Root)
 	var hidden []string
@@ -820,12 +883,12 @@ func (r *Runner) confirmDeclaredGo(ctx context.Context, deadline time.Time, runn
 	}
 	const unconfirmed = "no plan gave a Go universe, and go test ./... skips dot and underscore directories"
 	if err != nil {
-		return nil, fmt.Errorf("%s: the Go source below them cannot be confirmed (%v)", unconfirmed, err)
+		return goUniverse{}, fmt.Errorf("%s: the Go source below them cannot be confirmed (%v)", unconfirmed, err)
 	}
 	if len(hidden) != 0 {
-		return nil, fmt.Errorf("%s: the Go source below them cannot be confirmed without the graph (%d files, first %s)", unconfirmed, len(hidden), hidden[0])
+		return goUniverse{}, fmt.Errorf("%s: the Go source below them cannot be confirmed without the graph (%d files, first %s)", unconfirmed, len(hidden), hidden[0])
 	}
-	return nil, nil
+	return goUniverse{}, nil
 }
 
 // workDir is the directory an invocation runs from: the repository root, or
@@ -855,12 +918,13 @@ func (r *Runner) probe(ctx context.Context, deadline time.Time, runner, dir stri
 	return stdout.Bytes(), err
 }
 
-func universeDifference(listed, planned []string) string {
+// universeDifference returns the listed packages the plan lacks and the
+// planned packages the listing lacks, each sorted.
+func universeDifference(listed, planned []string) (extra, missing []string) {
 	want := map[string]bool{}
 	for _, pkg := range planned {
 		want[pkg] = true
 	}
-	var extra, missing []string
 	got := map[string]bool{}
 	for _, pkg := range listed {
 		got[pkg] = true
@@ -873,12 +937,9 @@ func universeDifference(listed, planned []string) string {
 			missing = append(missing, pkg)
 		}
 	}
-	if len(extra)+len(missing) == 0 {
-		return ""
-	}
 	sort.Strings(extra)
 	sort.Strings(missing)
-	return fmt.Sprintf("%d unplanned %s, %d unlisted %s", len(extra), firstOf(extra), len(missing), firstOf(missing))
+	return extra, missing
 }
 
 func firstOf(values []string) string {

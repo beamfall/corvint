@@ -186,7 +186,8 @@ of every requirement below and the binding gate until this spec is promoted.
   included; every receipt carries the manifest digest and source identity and records result
   `PASS`; the union of executed
   execution units equals the manifest's with none twice; every execution unit has exactly one
-  passing terminal outcome; and every adapter invocation exited zero. A missing, extra, duplicate
+  passing terminal outcome, or is `EXCLUDED` with its recorded reason in a run that tested another
+  Go unit (STR-V0-5802); and every adapter invocation exited zero. A missing, extra, duplicate
   or foreign receipt, a receipt whose result is `INCOMPLETE` (drift, cancellation or an exceeded
   bound), or an execution unit without an outcome, is `INCOMPLETE`; any failed, timed
   out or build-failed outcome, or any nonzero exit, is `FAIL`. Both exit nonzero, `INCOMPLETE`
@@ -847,6 +848,42 @@ two requirements make its version name its content and make each receipt carry i
   Rollback: stop filling `Input.SwiftWholePackages`; every package is filtered as under
   STR-V0-8708.
 
+- `STR-V0-5802`: (proposed 2026-12-21; V1-5802; delivery experimental; amends STR-V0-009 and the
+  universe check of STR-V0-004) `go list ./...` omits a package whose every Go file a build
+  constraint excludes (`//go:build ignore`, an undeclared tag, another platform, cgo off), while
+  the plan indexes it. Discovery SHALL accept a planned package the listing lacks only when the
+  toolchain proves that exclusion: `go list -e -json`, under the runner, environment and build
+  flags of the tests, reports the package in the repository's own root module with ignored Go
+  files, no other Go file and the error `build constraints exclude all Go files`. The source text
+  is never read to decide it. The listing itself uses the same build flags. An excluded hidden
+  package (AZU-V0-9923) is proved the same way and left out of the explicit patterns, which
+  `go list` and `go test` refuse. The declared Go suite shares the check. Such a package SHALL
+  NOT be an argument of `go test`; a selected one gets the outcome `EXCLUDED` in an invocation
+  record with no argv, and every one is an entry
+  `go:<package>: build constraints exclude every Go file; not built or tested` in the receipt's
+  `excluded` list, with one `corvint-test: EXCLUDED <entry>` line. The summary SHALL count
+  excluded units apart from passed ones (`; N excluded by build constraints, not tested`), and
+  `verify-shards` SHALL list under `excluded`, each once, every package an `EXCLUDED` outcome or a
+  receipt's `excluded` list names for this reason, selected or not; it reports `INCOMPLETE` for an
+  `EXCLUDED` unit whose receipt records no such entry.
+  A run whose every selected Go unit is excluded tested no Go and SHALL be `INCOMPLETE`, whatever
+  other adapters ran, with one reason that names the packages and says to declare the tag in
+  `goFlags` or run the full gate. The rule covers the whole manifest: a shard that holds only
+  excluded packages is `PASS` with `0 of N` passed when another shard has a Go unit to run, and
+  `verify-shards` applies the same rule to the union of the receipts. One Go unit that ran leaves
+  the result to the outcomes.
+  Failure modes: a deleted, emptied, moved or broken package, an unplanned package, a build flag
+  the build-context model does not know, an unreadable answer or a changed toolchain message
+  proves nothing, and the run stays `INCOMPLETE`. A change to only an excluded package that has test
+  files selects just that package, so its narrowed run is `INCOMPLETE` too. An excluded package
+  without test files, such as a lone `//go:build ignore` program, selects no unit: a change to only
+  that package runs no test and passes with `no execution unit selected`, as before this rule.
+  Non-goals: testing the package under its tags (declare them in `goFlags`); nested modules, whose
+  own `./...` is not compared with a plan; the dry-run plan, which still counts the unit.
+  Acceptance evidence: `TestSTRV05802*` in `internal/sessiontest` and `cmd/corvint`.
+  Rollback: revert the change; a repository holding such a package ends every Go run
+  `INCOMPLETE` again.
+
 ## Per-language run status
 
 Status at STR-V0-8701 to STR-V0-8707 (2026-11-09; V1-5256). "Declared command" is the language's
@@ -920,6 +957,9 @@ A selected provider unit that did not run is `NOT_RUN` and the run is `INCOMPLET
 | CI admission fails (pins, queue rules, `.github/` change, trip, kill switch) | `FULL` |
 | A `DIRECT_TEST_CHANGE` package whose changed test files share a declared name with an unchanged one, declare `init` or `TestMain` or initialize a variable with a call (now or at base), declare no test function, do not parse or cannot be read, or whose package another dirty path also reaches (STR-V0-063) | the package runs whole with that reason in its manifest unit; nothing is narrowed on a missing proof |
 | A dependent nested module's synthetic unit (AFP-V0-582) in the graph (STR-V0-069) | left out of the root Go universe and recorded in the manifest's and each receipt's `excluded` list and an `EXCLUDED` verdict line; the run is not `INCOMPLETE` for it |
+| A planned Go package whose every Go file a build constraint excludes, proved by the toolchain (STR-V0-5802) | never given to `go test`; `EXCLUDED` outcome when selected, receipt `excluded` entry and verdict line; the run is not `INCOMPLETE` for it while another Go unit runs |
+| Every selected Go unit of the manifest is such a package (STR-V0-5802) | `INCOMPLETE` naming the packages, whatever other adapters ran |
+| A planned Go package missing from `go list` for any other reason, or an unplanned one (STR-V0-004, STR-V0-5802) | `INCOMPLETE` naming it, no Go unit runs |
 | A changed test file whose test function an unchanged test file calls (STR-V0-070), or whose import set differs from the package's at base or holds a blank or dot import now or at base (STR-V0-071) | the package runs whole with a reason naming the files, the name or the import path |
 | Several changed test packages whose separability the one bulk walk cannot settle (STR-V0-072) | each such package runs whole with the `not separable` reason; nothing is narrowed |
 | Unknown flag, flag without its value, stray argument (STR-V0-062) | exit 2 `invalid-arguments` naming the word at fault, then the usage line; nothing written |
@@ -1154,6 +1194,7 @@ CI immediately (AFP-V0-030). Removing the command removes no other capability.
 | STR-V0-8707 | "Per-language run status" in this spec; `testHelp` in `cmd/corvint/test.go` | `cmd/corvint/test_provider_strv08701_unix_test.go` TestSTRV08707CLIDryRunListsProviderInvocation |
 | STR-V0-8708 | `swiftTargetsDeclaration` in `internal/sessiontest/declared.go`; `placeSwiftTargets` in `internal/sessiontest/plan.go`; `swiftFilter` in `internal/sessiontest/run.go` | `internal/sessiontest/swift_target_test.go` TestSwiftTargetSelection_SATSV0763; `internal/sessiontest/swift_target_env_unix_test.go` TestSwiftTargetsEnvPrefixRuns_STRV08708, TestCommandNameSeparatesEnvPrefixes_STRV08708 |
 | STR-V0-8709 | `testSwiftWholePackages` in `cmd/corvint/test.go`; `placeSwiftTargets` in `internal/sessiontest/plan.go`; the `declared:swift-package:` case in `internal/sessiontest/run.go` | `internal/sessiontest/swift_target_test.go` TestSwiftWholePackage_STRV08709; `cmd/corvint` TestSwiftWholePackages_STRV08709 |
+| STR-V0-5802 | `internal/sessiontest/gouniverse.go`; `Runner.confirmUniverse`, `Runner.Execute` and `Finish` in `internal/sessiontest/run.go`; `Verify` in `internal/sessiontest/verify.go`, both through `untestedGo`; `testWriteReceipt` and `runTestVerifyShards` in `cmd/corvint/test.go`; `receiptOutcomes` in `internal/runevidence/record.go` | `internal/sessiontest/excluded_packages_unix_test.go` TestSTRV05802ExcludedPackagesDoNotEndTheRun, TestSTRV05802OnlyExcludedUnits, TestSTRV05802OnlyExcludedUnitsPerShard, TestSTRV05802DeclaredGoSuite, TestSTRV05802DeclaredGoSuiteWithoutPackages, TestSTRV05802DeclaredTagsDecideTheExclusion, TestSTRV05802OtherDifferencesStillRefuse (real `go`); `cmd/corvint/test_excluded_packages_unix_test.go` TestSTRV05802CLIExcludedPackage (bound run, receipt, verify-shards), TestSTRV05802CLIFullRunTestsNothing, TestSTRV05802CLIVerifyListsReceiptExclusions; `internal/runevidence/store_test.go` TestRVDV1006RowsFromBothProfiles (never a pass) |
 
 ## Open decisions
 

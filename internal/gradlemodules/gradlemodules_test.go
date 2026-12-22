@@ -41,6 +41,9 @@ func config() Config {
 		Languages: []string{"kotlin", "java"},
 		Modules:   map[string][]string{":bench": {}},
 		Ignore:    []string{"docs/**", "**/*.md"},
+		// Names the fixtures use and do not declare, so that a test meets
+		// the check it is about and not the one for unknown names.
+		KnownNames: []string{"FixtureInput", "bad", "doc", "f", "fixtureHome", "keystorePath", "names", "others", "p", "reason", "settingsObject", "shipped", "uiCheckout"},
 	}
 }
 
@@ -132,10 +135,8 @@ func TestGMSV0004UnmodelledSettingsFailClosed(t *testing.T) {
 		"absolute settings read": func(f fstest.MapFS) {
 			f["settings.gradle.kts"].Data = append(f["settings.gradle.kts"].Data, "dependencyResolutionManagement { versionCatalogs { create(\"x\") { from(files(\"/work/repo/core/catalog.toml\")) } } }\n"...)
 		},
-		"bare absolute settings read": func(f fstest.MapFS) {
-			f["settings.gradle"] = &fstest.MapFile{Data: append([]byte(nil), f["settings.gradle.kts"].Data...)}
-			delete(f, "settings.gradle.kts")
-			f["settings.gradle"].Data = append(f["settings.gradle"].Data, "includeBuild \"/work/repo/core\"\n"...)
+		"absolute included build": func(f fstest.MapFS) {
+			f["settings.gradle.kts"].Data = append(f["settings.gradle.kts"].Data, "includeBuild(\"/work/repo/core\")\n"...)
 		},
 		"unknown project": func(f fstest.MapFS) {
 			f["core/build.gradle.kts"] = &fstest.MapFile{Data: []byte(`dependencies { api(project(":gone")) }`)}
@@ -381,17 +382,15 @@ func TestGMSV0004CommentsInStrings(t *testing.T) {
 	}
 	// An escaped quote does not end a string, so the call after it counts.
 	files = fixture()
-	delete(files, "feature-x/build.gradle.kts")
-	files["feature-x/build.gradle"] = file("def label = 'it\\'s'\ndependencies { implementation project ':core' }\n")
+	files["feature-x/build.gradle.kts"] = file("val label = \"it\\\"s\"\ndependencies { implementation(project(\":core\")) }\n")
 	if got := Select(files, config(), changed, nil); got.Full || !slices.Contains(got.Tasks, ":feature-x:testDebugUnitTest") {
 		t.Fatalf("an escaped quote erased a dependency: %+v", got)
 	}
-	// A comment marker inside a Groovy slashy string is text too.
+	// A plain raw string is one string, comment marker and all.
 	files = fixture()
-	delete(files, "feature-x/build.gradle.kts")
-	files["feature-x/build.gradle"] = file("def glob = /src\\/*/\ndependencies { implementation project(':core') }\n/* tail */\n")
+	files["feature-x/build.gradle.kts"] = file("val glob = \"\"\"src/*\"\"\"\ndependencies { implementation(project(\":core\")) }\n/* tail */\n")
 	if got := Select(files, config(), changed, nil); got.Full || !slices.Contains(got.Tasks, ":feature-x:testDebugUnitTest") {
-		t.Fatalf("a slashy string erased a dependency: %+v", got)
+		t.Fatalf("a raw string erased a dependency: %+v", got)
 	}
 	for name, text := range map[string]string{
 		"unterminated block":  "dependencies { }\n/* project(\":core\")\n",
@@ -403,16 +402,16 @@ func TestGMSV0004CommentsInStrings(t *testing.T) {
 			t.Fatalf("%s: %+v", name, got)
 		}
 	}
-	// A Groovy dollar-slashy string is not modelled: a `//` in it would
-	// erase the dependency after it, so it selects Full.
+	// A raw string holding a quote or a backslash does not end or escape as
+	// a plain one does, so it selects Full.
 	for name, text := range map[string]string{
-		"dollar-slashy":       "def url = $/https://example.org/$; dependencies { implementation project(':core') }\n",
-		"unterminated slashy": "def glob = /src\ndependencies { implementation project(':core') }\n",
+		"raw quote":     "val x = \"\"\"a \"b\" c\"\"\"\ndependencies { implementation(project(\":core\")) }\n",
+		"raw backslash": "val x = \"\"\"a\\\"\"\"\ndependencies { implementation(project(\":core\")) }\n",
+		"raw end quote": "val x = \"\"\"a\"\"\"\"\ndependencies { implementation(project(\":core\")) }\n",
 	} {
 		files := fixture()
-		delete(files, "feature-x/build.gradle.kts")
-		files["feature-x/build.gradle"] = file(text)
-		if got := Select(files, config(), changed, nil); !got.Full {
+		files["feature-x/build.gradle.kts"] = file(text)
+		if got := Select(files, config(), changed, nil); !got.Full || !strings.Contains(got.Reason, "string or comment") {
 			t.Fatalf("%s: %+v", name, got)
 		}
 	}
@@ -475,7 +474,6 @@ func TestGMSV0008RootBuildSharedPath(t *testing.T) {
 		"allprojects":   `allprojects { sourceSets { test { resources.srcDir(file("fixtures/data")) } } }`,
 		"project block": `project(":app") { sourceSets { test { resources.srcDir("fixtures/data") } } }`,
 		"configure":     `configure(subprojects) { sourceSets { test { resources.srcDir("fixtures/data") } } }`,
-		"groovy":        `subprojects { sourceSets { test { resources.srcDir 'fixtures/data' } } }`,
 	} {
 		nested := fstest.MapFS{
 			"settings.gradle.kts":           {Data: []byte(`include(":app", ":app:fixtures", ":bench")`)},
@@ -484,10 +482,6 @@ func TestGMSV0008RootBuildSharedPath(t *testing.T) {
 			"app/build.gradle.kts":          {Data: []byte(`plugins { }`)},
 			"app/fixtures/build.gradle.kts": {Data: []byte(`plugins { }`)},
 			"app/fixtures/data/a.json":      {Data: []byte(`{}`)},
-		}
-		if name == "groovy" {
-			nested["build.gradle"] = nested["build.gradle.kts"]
-			delete(nested, "build.gradle.kts")
 		}
 		got := Select(nested, config(), []string{"app/fixtures/data/a.json"}, nil)
 		if name == "anchored" {
@@ -527,28 +521,19 @@ func TestGMSV0008RootBuildSharedPath(t *testing.T) {
 			t.Fatalf("%s: project text in a string: %+v", name, got)
 		}
 	}
-	// A quote inside a Groovy slashy string does not pair with a later
-	// quote and hide the dependency between them.
-	slashy := fixture()
-	delete(slashy, "app/build.gradle.kts")
-	slashy["app/build.gradle"] = &fstest.MapFile{Data: []byte("def quote = /\"/\ndependencies { implementation(project(\":core\")) }\n")}
-	if got := Select(slashy, config(), []string{"core/src/main/kotlin/Core.kt"}, nil); got.Full || !slices.Contains(got.Modules, ":app") {
-		t.Fatalf("a slashy string hid a dependency: %+v", got)
-	}
 }
 
-// GMS-V0-008: a relative read is found whatever carries it, Groovy calls
-// without parentheses and list assignments included.
-func TestGMSV0008UnparenthesizedReads(t *testing.T) {
+// GMS-V0-008: a relative read is found whatever carries it, a list
+// assignment included.
+func TestGMSV0008RelativeReadCarriers(t *testing.T) {
 	for name, build := range map[string]string{
-		"groovy call":     `sourceSets { test { resources.srcDir "../shared/fixtures" } }`,
-		"groovy files":    `dependencies { testImplementation files '../shared/fixtures/lib.jar' }`,
-		"list assignment": `sourceSets { test { resources.srcDirs = ["src/test/resources", "../shared/fixtures"] } }`,
+		"call":            `sourceSets { test { resources.srcDir("../shared/fixtures") } }`,
+		"files":           `dependencies { testImplementation(files("../shared/fixtures/lib.jar")) }`,
+		"list assignment": `sourceSets { test { resources.srcDirs = listOf("src/test/resources", "../shared/fixtures") } }`,
 		"kotlin plus":     `sourceSets { test { resources.srcDirs += listOf("../shared/fixtures") } }`,
 	} {
 		files := fixture()
-		delete(files, "feature-x/build.gradle.kts")
-		files["feature-x/build.gradle"] = &fstest.MapFile{Data: []byte(build)}
+		files["feature-x/build.gradle.kts"] = &fstest.MapFile{Data: []byte(build)}
 		files["shared/fixtures/lib.jar"] = &fstest.MapFile{Data: []byte(`x`)}
 		got := Select(files, config(), []string{"shared/fixtures/lib.jar"}, nil)
 		if got.Full || !slices.Contains(got.Tasks, ":feature-x:testDebugUnitTest") {
@@ -577,15 +562,13 @@ func TestGMSV0004JoinedRelativePath(t *testing.T) {
 // module's files, so the selection is Full.
 func TestGMSV0004ComputedRootBuildPath(t *testing.T) {
 	for name, build := range map[string]string{
-		"joined literal":  `subprojects { sourceSets { test { resources.srcDir(rootProject.file("core" + "/fixtures")) } } }`,
-		"template":        `subprojects { sourceSets { test { resources.srcDir(rootProject.file("core/${name}")) } } }`,
-		"variable":        `val shared = "core/fixtures"` + "\n" + `subprojects { sourceSets { test { resources.srcDir(rootProject.file(shared)) } } }`,
-		"rootDir.resolve": `subprojects { sourceSets { test { resources.srcDir(rootDir.resolve(name)) } } }`,
-		"groovy joined":   `subprojects { sourceSets { test { resources.srcDir "core" + "/fixtures" } } }`,
-		"groovy template": `subprojects { sourceSets { test { resources.srcDir "$rootDir/core/fixtures" } } }`,
-		"groovy list":     `subprojects { sourceSets { test { resources.srcDirs = ["$rootDir/core/fixtures"] } } }`,
-		"groovy variable": `subprojects { sourceSets { test { resources.srcDirs fixtureDirs } } }`,
-		"chained resolve": `subprojects { sourceSets { test { resources.srcDir(rootProject.file("core").resolve("../fixtures")) } } }`,
+		"joined literal":   `subprojects { sourceSets { test { resources.srcDir(rootProject.file("core" + "/fixtures")) } } }`,
+		"template":         `subprojects { sourceSets { test { resources.srcDir(rootProject.file("core/${name}")) } } }`,
+		"variable":         `val shared = "core/fixtures"` + "\n" + `subprojects { sourceSets { test { resources.srcDir(rootProject.file(shared)) } } }`,
+		"rootDir.resolve":  `subprojects { sourceSets { test { resources.srcDir(rootDir.resolve(name)) } } }`,
+		"assigned list":    `subprojects { sourceSets { test { resources.srcDirs = listOf("$rootDir/core/fixtures") } } }`,
+		"unknown variable": `subprojects { sourceSets { test { resources.srcDirs(fixtureDirs) } } }`,
+		"chained resolve":  `subprojects { sourceSets { test { resources.srcDir(rootProject.file("core").resolve("../fixtures")) } } }`,
 	} {
 		files := fixture()
 		files["build.gradle.kts"] = &fstest.MapFile{Data: []byte(build)}
@@ -601,15 +584,14 @@ func TestGMSV0004ComputedRootBuildPath(t *testing.T) {
 	}
 }
 
-// GMS-V0-004: a settings path the reader cannot follow, with or without
-// Groovy's parentheses, selects Full; a literal included build is still read.
+// GMS-V0-004: a settings path the reader cannot follow
+// selects Full; a literal included build is still read.
 func TestGMSV0004ComputedSettingsPath(t *testing.T) {
 	for name, line := range map[string]string{
 		"computed includeBuild": "includeBuild(pluginsDir)",
-		"bare computed":         "includeBuild pluginsDir",
-		"bare template":         `includeBuild "$rootDir/core/plugins"`,
+		"template":              `includeBuild("$rootDir/core/plugins")`,
 		"joined literal":        `includeBuild("core" + "/plugins")`,
-		"bare list computed":    "def inputs = files 'core/a.properties', pluginsDir",
+		"list computed":         `val inputs = files("core/a.properties", pluginsDir)`,
 	} {
 		files := fixture()
 		files["settings.gradle.kts"] = &fstest.MapFile{Data: append(append([]byte{}, files["settings.gradle.kts"].Data...), []byte("\n"+line+"\n")...)}
@@ -632,50 +614,42 @@ func TestGMSV0004ComputedSettingsPath(t *testing.T) {
 		t.Fatal("an untrimmed computedSettings argument was accepted")
 	}
 	files = fixture()
-	files["settings.gradle.kts"] = &fstest.MapFile{Data: append(append([]byte{}, files["settings.gradle.kts"].Data...), []byte("\nincludeBuild 'core/plugins'\n")...)}
+	files["settings.gradle.kts"] = &fstest.MapFile{Data: append(append([]byte{}, files["settings.gradle.kts"].Data...), []byte("\nincludeBuild(\"core/plugins\")\n")...)}
 	if got := Select(files, config(), []string{"core/plugins/src/main/kotlin/P.kt"}, nil); !got.Full {
-		t.Fatalf("a change in a bare included build was not Full: %+v", got)
+		t.Fatalf("a change in a literal included build was not Full: %+v", got)
 	}
-	// Every argument of a bare call is a settings read, on one line or on
-	// the next after a trailing comma.
+	// Every argument of a call is a settings read, on one line or the next.
 	for name, line := range map[string]string{
-		"bare list":       "def inputs = files 'core/a.properties', 'feature-x/b.properties'",
-		"bare list lines": "def inputs = files 'core/a.properties',\n    'feature-x/b.properties'",
+		"list":       "val inputs = files(\"core/a.properties\", \"feature-x/b.properties\")",
+		"list lines": "val inputs = files(\"core/a.properties\",\n    \"feature-x/b.properties\")",
 	} {
 		files = fixture()
 		files["settings.gradle.kts"] = &fstest.MapFile{Data: append(append([]byte{}, files["settings.gradle.kts"].Data...), []byte("\n"+line+"\n")...)}
 		if got := Select(files, config(), []string{"feature-x/b.properties"}, nil); !got.Full {
-			t.Errorf("%s: a change to a later bare settings argument was not Full: %+v", name, got)
+			t.Errorf("%s: a change to a later settings argument was not Full: %+v", name, got)
 		}
 	}
 }
 
-// GMS-V0-004, GMS-V0-007, GMS-V0-008: Groovy calls without parentheses are
-// read like their parenthesized forms, and a script applied from the root
-// build file is refused.
-func TestGMSV0004GroovyCallsWithoutParentheses(t *testing.T) {
-	files := fixture()
-	files["feature-x/build.gradle"] = &fstest.MapFile{Data: []byte("def core = project ':core'\ndef fixtures = rootProject.file 'shared/fixtures'\ndescription = 'a project for tests'\ndependencies { implementation core }\n")}
-	delete(files, "feature-x/build.gradle.kts")
-	got := Select(files, config(), []string{"core/src/main/kotlin/Core.kt"}, nil)
-	if got.Full || !slices.Contains(got.Tasks, ":feature-x:testDebugUnitTest") {
-		t.Fatalf("project ':core' did not make :feature-x a dependent: %+v", got)
-	}
-	got = Select(files, config(), []string{"shared/fixtures/a.json"}, nil)
-	if got.Full || !slices.Contains(got.Tasks, ":feature-x:testDebugUnitTest") {
-		t.Fatalf("rootProject.file 'shared/fixtures' did not record a reader: %+v", got)
-	}
-	for name, build := range map[string]string{
-		"computed project":   "def core = project coreName\n",
-		"computed root file": "def fixtures = rootProject.file fixturesDir\n",
-	} {
-		files := fixture()
-		files["feature-x/build.gradle.kts"] = &fstest.MapFile{Data: []byte(build)}
-		if got := Select(files, config(), []string{"core/src/main/kotlin/Core.kt"}, nil); !got.Full {
-			t.Errorf("%s: a computed Groovy argument was modelled: %+v", name, got)
+// GMS-V0-004: a Groovy settings, root or module build file selects Full and
+// is named, whatever it holds; so does a script the root build applies.
+func TestGMSV0004GroovyScriptFailsClosed(t *testing.T) {
+	changed := []string{"core/src/main/kotlin/Core.kt"}
+	for _, path := range []string{"settings.gradle", "build.gradle", "feature-x/build.gradle"} {
+		for _, text := range []string{
+			"",
+			"sourceSets { test { resources.srcDir(/test/) } }\n",
+			"def url = ('core/repo-url.txt' as File).text\n",
+		} {
+			files := fixture()
+			delete(files, path+".kts")
+			files[path] = &fstest.MapFile{Data: []byte(text)}
+			if got := Select(files, config(), changed, nil); !got.Full || !strings.HasPrefix(got.Reason, path+" is a Groovy script") {
+				t.Errorf("%s holding %q: got %+v, want Full naming it", path, text, got)
+			}
 		}
 	}
-	files = fixture()
+	files := fixture()
 	files["build.gradle.kts"] = &fstest.MapFile{Data: []byte(`apply(from = "gradle/deps.gradle.kts")`)}
 	if got := Select(files, config(), []string{"core/src/main/kotlin/Core.kt"}, nil); !got.Full {
 		t.Fatalf("a script applied from the root build was not refused: %+v", got)
@@ -701,13 +675,16 @@ func TestGMSV0004MultilineInclude(t *testing.T) {
 		t.Fatalf("got %+v, want tasks %v", got, want)
 	}
 	for name, settings := range map[string]string{
-		"unclosed":         "include(\":core\"\n",
-		"groovy continued": "include ':core',\n    ':app', ':feature-x', ':bench'\n",
+		"unclosed": "include(\":core\"\n",
 	} {
 		files["settings.gradle.kts"] = &fstest.MapFile{Data: []byte(settings)}
 		if got := Select(files, config(), []string{"core/src/main/kotlin/Core.kt"}, nil); !got.Full || !strings.Contains(got.Reason, "include call") {
 			t.Errorf("%s: got %+v, want Full", name, got)
 		}
+	}
+	files["settings.gradle.kts"] = &fstest.MapFile{Data: []byte("include(\":core\")\nlistOf(\":app\").forEach(::include)\n")}
+	if got := Select(files, config(), []string{"core/src/main/kotlin/Core.kt"}, nil); !got.Full || !strings.Contains(got.Reason, "names include without calling it") {
+		t.Errorf("an include reference: got %+v, want Full", got)
 	}
 }
 
@@ -848,8 +825,7 @@ func TestGMSV0008ReadUnderNestedModule(t *testing.T) {
 // as .parentFile does, is not modelled.
 func TestGMSV0004RootBuildChainedPath(t *testing.T) {
 	files := fixture()
-	delete(files, "build.gradle.kts")
-	files["build.gradle"] = &fstest.MapFile{Data: []byte("subprojects { sourceSets { test { resources.srcDirs = [rootProject.file(\"core/fixtures\").parentFile] } } }\n")}
+	files["build.gradle.kts"] = &fstest.MapFile{Data: []byte("subprojects { sourceSets { test { resources.srcDirs = listOf(rootProject.file(\"core/fixtures\").parentFile) } } }\n")}
 	if got := Select(files, config(), []string{"core/other.json"}, nil); !got.Full || !strings.Contains(got.Reason, "chains a call") {
 		t.Fatalf("a chained root build read was modelled: %+v", got)
 	}
@@ -884,7 +860,7 @@ func TestGMSV0004OwnReadThroughLink(t *testing.T) {
 // GMS-V0-004: a settings file that applies another script can include
 // modules the reader never sees, so it is not modelled.
 func TestGMSV0004SettingsAppliesScript(t *testing.T) {
-	for _, line := range []string{`apply(from = "modules.gradle.kts")`, `apply from: "modules.gradle"`, "apply {\n    from(\"modules.gradle.kts\")\n}", `apply(mapOf("from" to "m.gradle"))`, `apply([from: 'm.gradle'])`, `apply(['from': 'm.gradle'])`} {
+	for _, line := range []string{`apply(from = "modules.gradle.kts")`, "apply {\n    from(\"modules.gradle.kts\")\n}", `apply(mapOf("from" to "m.gradle"))`} {
 		files := fixture()
 		files["settings.gradle.kts"] = &fstest.MapFile{Data: []byte("include(\":core\")\n" + line + "\n")}
 		if got := Select(files, config(), []string{"core/src/main/kotlin/Core.kt"}, nil); !got.Full || !strings.Contains(got.Reason, "applies another script") {
@@ -898,8 +874,7 @@ func TestGMSV0004SettingsAppliesScript(t *testing.T) {
 // its target; neither is modelled.
 func TestGMSV0004RootValueSourceAndLinkedSettingsPath(t *testing.T) {
 	files := fixture()
-	delete(files, "build.gradle.kts")
-	files["build.gradle"] = &fstest.MapFile{Data: []byte("subprojects { sourceSets { test { resources.srcDirs = [rootDir] } } }\n")}
+	files["build.gradle.kts"] = &fstest.MapFile{Data: []byte("subprojects { sourceSets { test { resources.srcDirs = listOf(rootDir) } } }\n")}
 	if got := Select(files, config(), []string{"core/fixtures.json"}, nil); !got.Full || !strings.Contains(got.Reason, "root directory value") {
 		t.Fatalf("a root directory source value was modelled: %+v", got)
 	}
@@ -993,7 +968,7 @@ func TestGMSV0004QuotedAccessorAndSettingsChain(t *testing.T) {
 		"scoped receiver":       "val v = file(\"core/placeholder.properties\").run { resolveSibling(\"versions.properties\").readText() }\n",
 		"safe call":             "val f = file(\"core/placeholder.properties\")\nval v = f?.parentFile?.resolve(\"versions.properties\")\n",
 		"path operator":         "val v = (rootDir.toPath() / \"core/versions.properties\").readText()\n",
-		"saved helper argument": "def readVersion(f) { f.parentFile.resolve('versions.properties').text }\ndef p = file('core/placeholder.properties')\ndef v = readVersion(p)\n",
+		"saved helper argument": "fun readVersion(f: File) = f.parentFile.resolve(\"versions.properties\").readText()\nval p = file(\"core/placeholder.properties\")\nval v = readVersion(p)\n",
 	} {
 		files = fixture()
 		files["settings.gradle.kts"].Data = append(append([]byte(nil), files["settings.gradle.kts"].Data...), lines...)
@@ -1010,7 +985,6 @@ func TestGMSV0004QuotedAccessorAndSettingsChain(t *testing.T) {
 		"scoped directory":    "val v = with(layout.settingsDirectory.dir(\"core\")) { file(\"versions.properties\") }.asFile.readText()\n",
 		"scoped run":          "val v = kitDir.run { resolve(\"versions.properties\") }.readText()\n",
 		"unknown receiver":    "val v = kitDir.resolve(\"versions.properties\").readText()\n",
-		"groovy directory":    "def d = layout.settingsDirectory.dir 'core'\ndef v = d.file 'versions.properties'\n",
 		"other project's dir": "val v = other.rootDir.resolve(\"versions.properties\").readText()\n",
 	} {
 		files = fixture()
@@ -1040,8 +1014,7 @@ func TestGMSV0004QuotedAccessorAndSettingsChain(t *testing.T) {
 	// rootDir.resolve(name) reads a path no literal records, so it needs a
 	// computedSettings vouch as file(name) does.
 	for name, lines := range map[string]string{
-		"resolved name":   "val configPath = \"core/versions.properties\"\nval props = rootDir.resolve(configPath).readText()\n",
-		"groovy resolved": "def configPath = 'core/versions.properties'\ndef props = rootDir.resolve configPath\n",
+		"resolved name": "val configPath = \"core/versions.properties\"\nval props = rootDir.resolve(configPath).readText()\n",
 	} {
 		files = fixture()
 		files["settings.gradle.kts"].Data = append(append([]byte(nil), files["settings.gradle.kts"].Data...), lines...)
@@ -1059,7 +1032,6 @@ func TestGMSV0004QuotedAccessorAndSettingsChain(t *testing.T) {
 		"walk":        "val v = rootDir.walkTopDown().first { it.name == \"versions.properties\" }.readText()\n",
 		"listing":     "val v = settingsDir.resolve(\"core\").listFiles()!!.first().readText()\n",
 		"lambda walk": "val v = rootDir.walk { maxDepth(3) }\n",
-		"groovy walk": "rootDir.eachFileRecurse { f -> if (f.name == 'versions.properties') println(f.text) }\n",
 		"file tree":   "val v = fileTree(rootDir).files\n",
 	} {
 		files = fixture()
@@ -1134,14 +1106,13 @@ func TestGMSV0004VouchedLiteralLeavesOtherArgumentsChecked(t *testing.T) {
 	vouched := config()
 	vouched.ComputedReads = map[string][]string{":app": {`"data/$variant"`}}
 	for name, want := range map[string]bool{
-		"def variant = 'debug'\nsourceSets { test { resources.srcDirs(\"data/$variant\", fixtureHome) } }\n":          true,
-		"def variant = 'debug'\nsourceSets { test { resources.srcDirs(\"data/$variant\") } }\n":                       false,
+		"val variant = \"debug\"\nsourceSets { test { resources.srcDirs(\"data/$variant\", fixtureHome) } }\n":        true,
+		"val variant = \"debug\"\nsourceSets { test { resources.srcDirs(\"data/$variant\") } }\n":                     false,
 		"sourceSets { test { resources.srcDirs(providers.gradleProperty(\"data/$variant\").get(), fixtureHome) } }\n": true,
 		"sourceSets { test { resources.srcDirs(providers.gradleProperty(\"data/$variant\").map { it }.get()) } }\n":   false,
 	} {
 		files := fixture()
-		delete(files, "app/build.gradle.kts")
-		files["app/build.gradle"] = &fstest.MapFile{Data: []byte(name)}
+		files["app/build.gradle.kts"] = &fstest.MapFile{Data: []byte(name)}
 		if got := Select(files, vouched, []string{"core/fixtures/x.json"}, nil); got.Full != want {
 			t.Errorf("%q: Full = %v, want %v: %+v", name, got.Full, want, got)
 		}
@@ -1160,14 +1131,11 @@ func TestGMSV0004ComputedModuleReadFailsClosed(t *testing.T) {
 		"joined":           "sourceSets { test { resources.srcDir(\"data/\" + v) } }\n",
 		"file":             "val x = file(\"data/${v}/x.json\").readText()\n",
 		"nested in list":   "sourceSets { test { resources.srcDirs(listOf(\"a\", \"data/$v\")) } }\n",
-		"groovy bare":      "sourceSets { test { resources.srcDir \"data/$v\" } }\n",
-		"groovy list":      "sourceSets { test { resources.srcDirs = [\"a\", \"data/$v\"] } }\n",
+		"assigned list":    "sourceSets { test { resources.srcDirs = listOf(\"a\", \"data/$v\") } }\n",
 		"multiline call":   "sourceSets { test { resources.srcDir(\n    \"data/$v\"\n) } }\n",
 		"after a paren":    "sourceSets { test { resources.srcDir(\")\".let { file(\"data/$v\") }) } }\n",
-		"groovy list arg":  "sourceSets { test { resources.setSrcDirs([\"$fixtures/data\"]) } }\n",
 		"via a variable":   "val fixturePath = \"$fixtures/data\"\nsourceSets { test { resources.srcDir(fixturePath) } }\n",
 		"via two names":    "val base = \"$fixtures/data\"\nval p: String = base\nsourceSets { test { resources.srcDirs(listOf(p)) } }\n",
-		"groovy def bare":  "def p = \"data/$v\"\nsourceSets { test { resources.srcDir p } }\n",
 		"ext property":     "ext.fixturePath = \"$fixtures/data\"\nsourceSets { test { resources.srcDir(fixturePath) } }\n",
 		"after a brace":    "sourceSets { test { val p = \"$fixtures/data\"; resources.srcDir(p) } }\n",
 		"after a lambda":   "listOf(1).forEach { n -> val p = \"data/$n\"\n file(p) }\n",
@@ -1189,15 +1157,13 @@ func TestGMSV0004ComputedModuleReadFailsClosed(t *testing.T) {
 		"forEach":          "val fixtures = providers.gradleProperty(\"fixturesDir\").get()\nval paths = listOf(\"$fixtures/data\")\npaths.forEach { resources.srcDir(it) }\n",
 		"named lambda":     "val fixtures = providers.gradleProperty(\"fixturesDir\").get()\nval paths = listOf(\"$fixtures/data\")\npaths.map { it.trim() }.forEachIndexed { i, p -> sourceSets[i].resources.srcDir(p) }\n",
 		"for loop":         "val fixtures = providers.gradleProperty(\"fixturesDir\").get()\nval paths = listOf(\"$fixtures/data\")\nfor (p in paths) { sourceSets { test { resources.srcDir(p) } } }\n",
-		"groovy each":      "def fixtures = providers.gradleProperty(\"fixturesDir\").get()\ndef paths = [\"$fixtures/data\"]\npaths.each { sourceSets.test.resources.srcDir it }\n",
 		"comment joins":    "val/* fixture path */p = providers.gradleProperty(\"fixturesDir\").get()\nsourceSets { test { resources.srcDir(p) } }\n",
-		"helper argument":  "def addFixtures(p) { sourceSets.test.resources.srcDir(p) }\naddFixtures(providers.gradleProperty(\"fixturesDir\").get())\n",
+		"helper argument":  "fun addFixtures(p: String) { sourceSets[\"test\"].resources.srcDir(p) }\naddFixtures(providers.gradleProperty(\"fixturesDir\").get())\n",
 		"lookup lambda":    "val fixtureText = providers.gradleProperty(\"fixturesFile\").map { file(it).readText() }.get()\ntasks.withType<Test>().configureEach { systemProperty(\"fixtureText\", fixtureText) }\n",
-		"nested helpers":   "def passFixtures(q) { sourceSets[\"test\"].resources.srcDir(q) }\ndef addFixtures(p) { passFixtures(p) }\naddFixtures(providers.gradleProperty(\"fixturesDir\").get())\n",
-		"recursive helper": "def addFixtures(p, n) { if (n > 0) { addFixtures(p, n - 1) } else { sourceSets.test.resources.srcDir(p) } }\naddFixtures(providers.gradleProperty(\"fixturesDir\").get(), 2)\n",
+		"nested helpers":   "fun passFixtures(q: String) { sourceSets[\"test\"].resources.srcDir(q) }\nfun addFixtures(p: String) { passFixtures(p) }\naddFixtures(providers.gradleProperty(\"fixturesDir\").get())\n",
+		"recursive helper": "fun addFixtures(p: String, n: Int) { if (n > 0) { addFixtures(p, n - 1) } else { sourceSets[\"test\"].resources.srcDir(p) } }\naddFixtures(providers.gradleProperty(\"fixturesDir\").get(), 2)\n",
 		"helper by name":   "fun addFixtures(name: String, dir: String) = sourceSets[name].resources.srcDir(dir)\nval fixtures = providers.gradleProperty(\"fixturesDir\").get()\naddFixtures(\"test\", fixtures)\n",
-		"groovy bare env":  "sourceSets { test { resources.srcDir System.getenv(\"FIXTURES\") } }\n",
-		"groovy helper":    "def fixturePath() { providers.gradleProperty(\"fixturesDir\").get() }\nsourceSets { test { resources.srcDir(fixturePath()) } }\n",
+		"block helper":     "fun fixturePath(): String { return providers.gradleProperty(\"fixturesDir\").get() }\nsourceSets { test { resources.srcDir(fixturePath()) } }\n",
 		"helper expr":      "fun fixturePath() = providers.gradleProperty(\"fixturesDir\").get()\nsourceSets { test { resources.srcDir(fixturePath()) } }\n",
 		"delegated":        "val fixturePath by providers.gradleProperty(\"fixturesDir\")\nsourceSets { test { resources.srcDir(fixturePath) } }\n",
 		"by project":       "val fixturesDir: String by project\nsourceSets { test { resources.srcDir(fixturesDir) } }\n",
@@ -1246,7 +1212,6 @@ func TestGMSV0004RenameAndTwoBuildFilesFailClosed(t *testing.T) {
 	changed := []string{"core/src/main/kotlin/Core.kt"}
 	for name, settings := range map[string]string{
 		"kotlin rename": "include(\":core\", \":app\")\nproject(\":app\").name = \"application\"\n",
-		"groovy rename": "include ':core', ':app'\nproject(':app').name = 'application'\n",
 		"setName":       "include(\":core\", \":app\")\nfindProject(\":app\")?.setName(\"application\")\n",
 	} {
 		files := fixture()
@@ -1277,7 +1242,7 @@ func TestGMSV0004UnmodelledPathArgumentsFailClosed(t *testing.T) {
 	for name, edit := range map[string][2]string{
 		"at sign":          {"app/build.gradle.kts", "sourceSets { test { resources.srcDir(\"fixtures/data@v2\") } }\n"},
 		"root setSrcDirs":  {"build.gradle.kts", "subprojects { sourceSets { test { resources.setSrcDirs(listOf(\"$fixtures/data\")) } } }\n"},
-		"root assignment":  {"build.gradle", "subprojects { sourceSets { test { resources.srcDirs = [\"$fixtures/data\"] } } }\n"},
+		"root assignment":  {"build.gradle.kts", "subprojects { sourceSets { test { resources.srcDirs = listOf(\"$fixtures/data\") } } }\n"},
 		"absolute":         {"app/build.gradle.kts", "sourceSets { test { resources.srcDir(\"/work/repo/core/fixtures\") } }\n"},
 		"root absolute":    {"build.gradle.kts", "subprojects { sourceSets { test { resources.srcDir(\"/work/repo/core/fixtures\") } } }\n"},
 		"root property":    {"build.gradle.kts", "val key = \"fixturesDir\"\nsubprojects { sourceSets { test { resources.srcDir(providers.gradleProperty(key).get()) } } }\n"},
@@ -1297,17 +1262,10 @@ func TestGMSV0004UnmodelledPathArgumentsFailClosed(t *testing.T) {
 		"saved up":         {"app/build.gradle.kts", "val f = file(\"fixtures\")\nsourceSets { test { resources.srcDir(f.resolve(\"../../core/fixtures\")) } }\n"},
 		"helper moves":     {"app/build.gradle.kts", "fun relocate(p: File) = p.resolve(\"../other\")\nval base = file(\"fixtures\")\nsourceSets { test { resources.srcDir(relocate(base)) } }\n"},
 		"helper moves arg": {"app/build.gradle.kts", "fun relocate(p: File) = p.parentFile\nsourceSets { test { resources.srcDir(relocate(file(\"fixtures\"))) } }\n"},
-		"groovy helper":    {"app/build.gradle", "def relocate(File p) { p.resolve('../other') }\ndef base = file('fixtures')\nsourceSets { test { resources.srcDir relocate(base) } }\n"},
 		"helper named arg": {"app/build.gradle.kts", "fun relocate(n: Int = 0, p: File) = p.resolve(\"../other\")\nval base = file(\"fixtures\")\nsourceSets { test { resources.srcDir(relocate(p = base)) } }\n"},
 		"helper position":  {"app/build.gradle.kts", "fun relocate(n: File, p: File) = p.resolve(\"../other\")\nval base = file(\"fixtures\")\nsourceSets { test { resources.srcDir(relocate(file(\"x\"), base)) } }\n"},
 	} {
 		files := fixture()
-		if edit[0] == "build.gradle" {
-			delete(files, "build.gradle.kts")
-		}
-		if edit[0] == "app/build.gradle" {
-			delete(files, "app/build.gradle.kts")
-		}
 		files[edit[0]] = &fstest.MapFile{Data: []byte(edit[1])}
 		if got := Select(files, config(), changed, nil); !got.Full {
 			t.Errorf("%s: an unmodelled path argument narrowed: %+v", name, got)
@@ -1332,10 +1290,8 @@ func TestGMSV0004UnplacedReadFailsClosed(t *testing.T) {
 		"lookup lambda":                           {"app/build.gradle.kts", "val p = System.getenv(\"FIXTURES\")\nval t = p?.let { File(it).readText() }\n"},
 		"undeclared":                              {"app/build.gradle.kts", "val t = File(settingsObject.path).readText()\n"},
 		"stream":                                  {"app/build.gradle.kts", "val s = FileInputStream(fixtureHome)\n"},
-		"groovy bare":                             {"app/build.gradle", "sourceSets { test { resources.srcDir fixtureHome } }\n"},
-		"groovy assign":                           {"app/build.gradle", "sourceSets { test { resources.srcDirs = fixtureDirs } }\n"},
+		"assigned name":                           {"app/build.gradle.kts", "sourceSets { test { resources.srcDirs = fixtureDirs } }\n"},
 		"root lambda":                             {"build.gradle.kts", "val dirs = providers.gradleProperty(\"dirs\").get().split(\",\")\nsubprojects { dirs.forEach { file(it).readText() } }\n"},
-		"groovy helper":                           {"app/build.gradle", "def addFixtures(p) { sourceSets.test.resources.srcDir(p) }\naddFixtures providers.gradleProperty(\"fixturesDir\").get()\n"},
 		"one unplaced call":                       {"app/build.gradle.kts", "fun load(p: String): String { return file(p).readText() }\nval a = load(\"a.json\")\nval b = load(settingsObject.path)\n"},
 		"template":                                {"app/build.gradle.kts", "val t = File(projectDir, \"${settingsObject.name}\").readText()\n"},
 		"shadowed built-in":                       {"app/build.gradle.kts", "val path = settingsObject.path\nval t = File(path).readText()\n"},
@@ -1366,18 +1322,17 @@ func TestGMSV0004UnplacedReadFailsClosed(t *testing.T) {
 		"collection index":                        {"app/build.gradle.kts", "val dirs = arrayOf(\"fixtures\")\ndirs[0] = other\nandroid.sourceSets[\"test\"].resources.srcDirs(*dirs)\n"},
 		"helper module directory":                 {"app/build.gradle.kts", "fun fixtures() = projectDir\nandroid.sourceSets[\"test\"].resources.srcDir(fixtures())\n"},
 		"helper working directory read":           {"app/build.gradle.kts", "fun data() = \"core/x.json\"\nval t = File(data()).readText()\n"},
-		"groovy module directory list":            {"app/build.gradle", "android { sourceSets { test { resources.srcDirs = [projectDir] } } }\n"},
+		"assigned module directory list":          {"app/build.gradle.kts", "android.sourceSets[\"test\"].resources.srcDirs = listOf(projectDir)\n"},
 		"typed module directory list":             {"app/build.gradle.kts", "android.sourceSets[\"test\"].resources.srcDirs(listOf<File>(projectDir))\n"},
-		"groovy quoted module directory":          {"app/build.gradle", "android { sourceSets { test { resources.srcDirs = ['.'] } } }\n"},
-		"groovy quoted module directory slash":    {"app/build.gradle", "android { sourceSets { test { resources.srcDir './' } } }\n"},
-		"root groovy quoted module directory":     {"build.gradle", "subprojects { sourceSets { test { resources.srcDirs = ['.'] } } }\n"},
+		"quoted module directory":                 {"app/build.gradle.kts", "android.sourceSets[\"test\"].resources.srcDirs = listOf(\".\")\n"},
+		"quoted module directory slash":           {"app/build.gradle.kts", "android.sourceSets[\"test\"].resources.srcDir(\"./\")\n"},
+		"root quoted module directory":            {"build.gradle.kts", "subprojects { sourceSets { test { resources.srcDirs = listOf(\".\") } } }\n"},
 		"lambda module directory":                 {"app/build.gradle.kts", "listOf(projectDir).forEach { d -> android.sourceSets[\"test\"].resources.srcDir(d) }\n"},
 		"lambda module directory path":            {"app/build.gradle.kts", "listOf(projectDir).forEach { d -> android.sourceSets[\"test\"].resources.srcDir(d.path) }\n"},
 		"lambda module directory file":            {"app/build.gradle.kts", "listOf(projectDir).forEach { d -> android.sourceSets[\"test\"].resources.srcDir(file((d).absolutePath)) }\n"},
 		"loop module directory path":              {"app/build.gradle.kts", "for (d in listOf(projectDir)) android.sourceSets[\"test\"].resources.srcDir(d.toString())\n"},
 		"implicit lambda module directory":        {"app/build.gradle.kts", "listOf(projectDir).forEach { android.sourceSets[\"test\"].resources.srcDir(it) }\n"},
 		"loop module directory":                   {"app/build.gradle.kts", "for (d in listOf(projectDir)) {\n    android.sourceSets[\"test\"].resources.srcDir(d)\n}\n"},
-		"groovy loop module directory":            {"app/build.gradle", "for (d in [projectDir]) { android { sourceSets { test { resources.srcDir(d) } } } }\n"},
 		"mapped module directory list":            {"app/build.gradle.kts", "android.sourceSets[\"test\"].resources.srcDirs(listOf(projectDir).map { it })\n"},
 		"converted module directory list":         {"app/build.gradle.kts", "val dirs = listOf(projectDir)\nandroid.sourceSets[\"test\"].resources.srcDirs(dirs.toList())\n"},
 		"helper parameter working directory read": {"app/build.gradle.kts", "fun load(p: String) = File(p).readText()\nval data = load(\"core/fixtures/data.json\")\n"},
@@ -1386,19 +1341,17 @@ func TestGMSV0004UnplacedReadFailsClosed(t *testing.T) {
 		"template working directory read":         {"app/build.gradle.kts", "val p = \"core/fixtures\"\nval t = File(\"$p/data.json\").readText()\n"},
 		"collection passed to a helper":           {"app/build.gradle.kts", "fun addDirs(d: MutableList<String>) { d.add(projectDir.path) }\nval dirs = mutableListOf(\"safe\")\naddDirs(dirs)\nandroid.sourceSets[\"test\"].resources.srcDirs(dirs)\n"},
 		"collection extension":                    {"app/build.gradle.kts", "fun MutableList<String>.addDir() { add(projectDir.path) }\nval dirs = mutableListOf(\"safe\")\ndirs.addDir()\nandroid.sourceSets[\"test\"].resources.srcDirs(dirs)\n"},
-		"groovy collection passed to a method":    {"app/build.gradle", "def addDirs(d) { d << projectDir.path }\ndef dirs = ['safe']\naddDirs dirs\nandroid { sourceSets { test { resources.srcDirs(dirs) } } }\n"},
-		"groovy module directory element":         {"app/build.gradle", "android { sourceSets { test { resources.srcDirs = ['src/x', projectDir.path] } } }\n"},
+		"assigned module directory element":       {"app/build.gradle.kts", "android.sourceSets[\"test\"].resources.srcDirs = listOf(\"src/x\", projectDir.path)\n"},
 		"helper argument module directory":        {"app/build.gradle.kts", "fun identity(p: File) = p\nandroid.sourceSets[\"test\"].resources.srcDir(identity(projectDir))\n"},
 		"helper argument working directory read":  {"app/build.gradle.kts", "fun identity(p: String) = p\nval t = File(identity(\"core/x.json\")).readText()\n"},
-		"groovy append":                           {"app/build.gradle", "def dirs = ['fixtures']\ndirs << settingsObject.path\nandroid { sourceSets { test { resources.srcDirs(dirs) } } }\n"},
+		"plus-assigned collection":                {"app/build.gradle.kts", "val dirs = mutableListOf(\"fixtures\")\ndirs += settingsObject.path\nandroid.sourceSets[\"test\"].resources.srcDirs(dirs)\n"},
 		"collection alias":                        {"app/build.gradle.kts", "val dirs = mutableListOf(\"fixtures\")\nval alias = dirs\nalias.add(providers.gradleProperty(\"fixturesDir\").get())\nandroid.sourceSets[\"test\"].resources.srcDirs(dirs)\n"},
-		"grouped collection alias":                {"app/build.gradle", "def dirs = ['fixtures']\ndef alias = (dirs)\nalias.add(fixtureHome)\nsourceSets.test.resources.srcDirs(dirs)\n"},
+		"grouped collection alias":                {"app/build.gradle.kts", "val dirs = mutableListOf(\"fixtures\")\nval alias = (dirs)\nalias.add(fixtureHome)\nandroid.sourceSets[\"test\"].resources.srcDirs(dirs)\n"},
 		"grouped kotlin collection alias":         {"app/build.gradle.kts", "val dirs = mutableListOf(\"fixtures\")\nval alias = ((dirs))\nalias.add(providers.gradleProperty(\"fixturesDir\").get())\nandroid.sourceSets[\"test\"].resources.srcDirs(dirs)\n"},
-		"file collection setFrom":                 {"app/build.gradle", "def dirs = files('fixtures')\ndirs.setFrom(fixtureHome)\nsourceSets.test.resources.srcDirs(dirs)\n"},
+		"file collection setFrom":                 {"app/build.gradle.kts", "val dirs = files(\"fixtures\")\ndirs.setFrom(fixtureHome)\nandroid.sourceSets[\"test\"].resources.srcDirs(dirs)\n"},
 		"file collection from":                    {"app/build.gradle.kts", "val dirs = files(\"fixtures\")\ndirs.from(providers.gradleProperty(\"fixturesDir\").get())\nandroid.sourceSets[\"test\"].resources.srcDirs(dirs)\n"},
-		"groovy bare setFrom":                     {"app/build.gradle", "def dirs = files('fixtures')\ndirs.setFrom fixtureHome\nsourceSets.test.resources.srcDirs(dirs)\n"},
 		"cast collection alias":                   {"app/build.gradle.kts", "val dirs = mutableListOf(\"fixtures\")\nval alias = (dirs as MutableList<String>)\nalias.add(providers.gradleProperty(\"fixturesDir\").get())\nandroid.sourceSets[\"test\"].resources.srcDirs(dirs)\n"},
-		"bare cast alias":                         {"app/build.gradle", "def dirs = ['fixtures']\ndef alias = dirs as List\nalias.add(fixtureHome)\nsourceSets.test.resources.srcDirs(dirs)\n"},
+		"bare cast alias":                         {"app/build.gradle.kts", "val dirs = mutableListOf(\"fixtures\")\nval alias = dirs as MutableList<String>\nalias.add(fixtureHome)\nandroid.sourceSets[\"test\"].resources.srcDirs(dirs)\n"},
 		"nested generic cast":                     {"app/build.gradle.kts", "val dirs = mutableListOf(\"fixtures\")\nval alias = dirs as? MutableList<Comparable<String>>\nalias!!.add(providers.gradleProperty(\"fixturesDir\").get())\nandroid.sourceSets[\"test\"].resources.srcDirs(dirs)\n"},
 		"alias passed to a helper":                {"app/build.gradle.kts", "fun addDirs(d: MutableList<String>) { d.add(providers.gradleProperty(\"fixturesDir\").get()) }\nval dirs = mutableListOf(\"safe\")\nval alias = dirs\naddDirs(alias)\nandroid.sourceSets[\"test\"].resources.srcDirs(dirs)\n"},
 		"collection passed to an unknown call":    {"app/build.gradle.kts", "val dirs = mutableListOf(\"fixtures\")\nregisterDirs(dirs)\nandroid.sourceSets[\"test\"].resources.srcDirs(dirs)\n"},
@@ -1407,9 +1360,7 @@ func TestGMSV0004UnplacedReadFailsClosed(t *testing.T) {
 		"helper-returned child leaves its base":   {"app/build.gradle.kts", "fun fixtureChild() = \"../fixtures/data.json\"\nfun load(base: File, child: String) = base.resolve(child).readText()\nval t = load(file(\"data\"), fixtureChild())\n"},
 		"bound child leaves its base":             {"app/build.gradle.kts", "val up = \"../fixtures/data.json\"\nfun load(base: File, child: String) = base.resolve(child).readText()\nval t = load(file(\"data\"), up)\n"},
 		"helper child leaves its base":            {"app/build.gradle.kts", "fun load(base: File, child: String) = base.resolve(child).readText()\nval t = load(file(\"data\"), \"../fixtures/x.json\")\n"},
-		"groovy helper child leaves its base":     {"app/build.gradle", "def load(base, child) { new File(base, child).text }\ndef t = load(file('data'), '../fixtures/x.json')\n"},
 		"joined string path":                      {"app/build.gradle.kts", "var p = \"fix\"\np += \"tures/data\"\nandroid.sourceSets[\"test\"].resources.srcDir(p)\n"},
-		"groovy joined string path":               {"app/build.gradle", "def p = 'fix'\np += 'tures/data'\nsourceSets.test.resources.srcDir(p)\n"},
 		"assignment value on the next line":       {"app/build.gradle.kts", "sourceSets { test { resources.srcDirs =\n        setOf(projectDir) } }\n"},
 		"name taken as a path":                    {"app/build.gradle.kts", "sourceSets { test { resources.srcDir(file(\"unused/fixtures\").name) } }\n"},
 		"converted name taken as a path":          {"app/build.gradle.kts", "sourceSets { test { resources.srcDir(file(\"unused/fixtures\").name.toString()) } }\n"},
@@ -1420,32 +1371,27 @@ func TestGMSV0004UnplacedReadFailsClosed(t *testing.T) {
 		"project path taken as a path":            {"app/build.gradle.kts", "sourceSets { test { resources.srcDir(path) } }\n"},
 		"listed name taken as a path":             {"app/build.gradle.kts", "sourceSets { test { resources.srcDirs(listOf(file(\"unused/fixtures\").name)) } }\n"},
 		"typed list name taken as a path":         {"app/build.gradle.kts", "sourceSets { test { resources.srcDirs(listOf<String>(file(\"unused/fixtures\").name)) } }\n"},
-		"groovy list name taken as a path":        {"app/build.gradle", "sourceSets { test { resources.srcDirs = [file('unused/fixtures').name] } }\n"},
-		"reassigned name taken as a path":         {"app/build.gradle", "def p = 'unused'\np = file('unused/fixtures').name\nsourceSets.test.resources.srcDir(p)\n"},
+		"assigned list name taken as a path":      {"app/build.gradle.kts", "sourceSets { test { resources.srcDirs = listOf(file(\"unused/fixtures\").name) } }\n"},
+		"reassigned name taken as a path":         {"app/build.gradle.kts", "var p = \"unused\"\np = file(\"unused/fixtures\").name\nsourceSets { test { resources.srcDir(p) } }\n"},
 		"name under the module directory":         {"app/build.gradle.kts", "val f = file(\"unused/fixtures\")\nsourceSets { test { resources.srcDir(File(projectDir, f.name)) } }\n"},
 		"name under a bound module directory":     {"app/build.gradle.kts", "val f = file(\"unused/fixtures\")\nval d = projectDir\nval t = File(d, f.name).readText()\n"},
 		"name under a looped module directory":    {"app/build.gradle.kts", "val f = file(\"unused/fixtures\")\nlistOf(projectDir).forEach { d -> android.sourceSets[\"test\"].resources.srcDir(File(d, f.name)) }\n"},
 		"name under a passed module directory":    {"app/build.gradle.kts", "val f = file(\"unused/fixtures\")\nfun add(d: File) { android.sourceSets[\"test\"].resources.srcDir(File(d, f.name)) }\nadd(projectDir)\n"},
 		"name under a dotted module directory":    {"app/build.gradle.kts", "val f = file(\"unused/fixtures\")\nsourceSets { test { resources.srcDir(File(File(projectDir, \".\"), f.name)) } }\n"},
-		"groovy name under the module directory":  {"app/build.gradle", "def f = file('unused/fixtures')\nsourceSets.test.resources.srcDir(new File(projectDir, f.name))\n"},
 		"bound name taken as a path":              {"app/build.gradle.kts", "val n = file(\"unused/fixtures\").name\nsourceSets { test { resources.srcDir(n) } }\n"},
-		"groovy name taken as a path":             {"app/build.gradle", "sourceSets { test { resources.srcDir file('unused/fixtures').getName() } }\n"},
 		"directory set add":                       {"app/build.gradle.kts", "val fixtureHome = settingsObject.path\nkotlin.sourceSets.main { kotlin.directories.add(fixtureHome) }\n"},
 		"directory set addAll":                    {"app/build.gradle.kts", "kotlin.sourceSets.main { java.directories.addAll(listOf(settingsObject.path)) }\n"},
 		"unlisted collection call":                {"app/build.gradle.kts", "val dirs = mutableListOf(\"a\")\ndirs.fill(settingsObject.path)\n"},
 		"collection returned":                     {"app/build.gradle.kts", "val dirs = mutableListOf(\"fixtures\")\nfun share() = dirs\nandroid.sourceSets[\"test\"].resources.srcDirs(dirs)\n"},
 		"collection alias in a block":             {"app/build.gradle.kts", "val dirs = mutableListOf(\"fixtures\")\nrun { val alias = dirs; alias.add(providers.gradleProperty(\"fixturesDir\").get()) }\nandroid.sourceSets[\"test\"].resources.srcDirs(dirs)\n"},
 		"collection add module directory":         {"app/build.gradle.kts", "val dirs = mutableListOf<Any>(\"fixtures\")\ndirs.add(projectDir)\nandroid.sourceSets[\"test\"].resources.srcDirs(dirs)\n"},
-		"groovy append module directory":          {"app/build.gradle", "def dirs = ['fixtures']\ndirs << projectDir\nandroid { sourceSets { test { resources.srcDirs(dirs) } } }\n"},
+		"plus-assigned module directory":          {"app/build.gradle.kts", "val dirs = mutableListOf<Any>(\"fixtures\")\ndirs += projectDir\nandroid.sourceSets[\"test\"].resources.srcDirs(dirs)\n"},
 		"helper parameter module directory":       {"app/build.gradle.kts", "fun addFixtures(p: File) { android.sourceSets[\"test\"].resources.srcDir(p) }\naddFixtures(projectDir)\n"},
 		"zip file":                                {"app/build.gradle.kts", "val z = ZipFile(settingsObject.path)\n"},
 		"shadowed parameter":                      {"app/build.gradle.kts", "fun load(name: String) = file(name).readText()\nval t = load(settingsObject.path)\n"},
 		"lambda over lookup":                      {"app/build.gradle.kts", "val xs = listOf(\"a\").map { System.getenv(it) }\nval t = xs.map { file(it).readText() }\n"},
 	} {
 		files := fixture()
-		if edit[0] == "app/build.gradle" {
-			delete(files, "app/build.gradle.kts")
-		}
 		files[edit[0]] = &fstest.MapFile{Data: []byte(edit[1])}
 		if got := Select(files, config(), changed, nil); !got.Full {
 			t.Errorf("%s: an unplaced read narrowed: %+v", name, got)
@@ -1475,6 +1421,527 @@ func TestGMSV0004UnplacedReadFailsClosed(t *testing.T) {
 		vouched.ComputedReads = map[string][]string{":app": {"fixtureHome"}}
 		if got := Select(files, vouched, changed, nil); got.Full || !slices.Equal(got.Tasks, []string{":feature-x:testDebugUnitTest"}) {
 			t.Errorf("%s: a placed read did not narrow: %+v", name, got)
+		}
+	}
+}
+
+// GMS-V0-004: a settings read the reader cannot place selects Full, a
+// callable reference and a backticked name included, unless
+// gradle.computedSettings vouches for it; a placed literal, a message and a
+// name that needs its backticks still narrow, and a literal some unknown call
+// takes makes that path Full (V1-5813).
+func TestGMSV0004UnplacedSettingsReadFailsClosed(t *testing.T) {
+	settings := func(lines string) fstest.MapFS {
+		files := fixture()
+		files["settings.gradle.kts"].Data = append(append([]byte(nil), files["settings.gradle.kts"].Data...), lines...)
+		return files
+	}
+	core := []string{"core/src/main/kotlin/Core.kt"}
+	for name, tc := range map[string]struct {
+		lines   string
+		vouches []string
+	}{
+		"file reference":        {"val v = System.getenv(\"URL_FILE\")?.let(::file)\n", []string{"::file"}},
+		"constructor reference": {"val v = listOf(p).map(::File).first().readText()\n", nil},
+		"undeclared":            {"val v = File(settingsObject.path).readText()\n", []string{"settingsObject.path", "File(settingsObject.path)"}},
+		"backticked call":       {"val v = `file`(p).readText()\n", nil},
+		"stream":                {"val v = java.io.FileInputStream(p).readBytes()\n", nil},
+	} {
+		if got := Select(settings(tc.lines), config(), core, nil); !got.Full {
+			t.Errorf("%s: an unplaced settings read narrowed: %+v", name, got)
+		}
+		if tc.vouches == nil {
+			continue
+		}
+		vouched := config()
+		vouched.ComputedSettings = tc.vouches
+		if got := Select(settings(tc.lines), vouched, core, nil); got.Full {
+			t.Errorf("%s: a vouched settings read was not accepted: %+v", name, got)
+		}
+	}
+	for name, lines := range map[string]string{
+		"message":         "logger.lifecycle(\"composite kit from core and app\")\n",
+		"backticked name": "plugins { `java-library` }\n",
+		"literal":         "val v = file(\"gradle/repo-url.txt\").readText()\n",
+	} {
+		if got := Select(settings(lines), config(), core, nil); got.Full {
+			t.Errorf("%s: made a core change Full: %+v", name, got)
+		}
+	}
+	for name, lines := range map[string]string{
+		"command argument": "val v = providers.exec { commandLine(\"cat\", \"core/repo-url.txt\") }\n",
+		"command line":     "val v = run(\"cat core/repo-url.txt\")\n",
+	} {
+		if got := Select(settings(lines), config(), []string{"core/repo-url.txt"}, nil); !got.Full {
+			t.Errorf("%s: a change to the path it names narrowed: %+v", name, got)
+		}
+		if got := Select(settings(lines), config(), core, nil); got.Full {
+			t.Errorf("%s: made another core change Full: %+v", name, got)
+		}
+	}
+}
+
+// GMS-V0-004: code that gives a file read or a project lookup another name
+// selects Full, and so does a computed path under a less common path call,
+// unless gradle.computedReads vouches for the text the reason names (V1-5813).
+func TestGMSV0004RenamedReadFailsClosed(t *testing.T) {
+	core := []string{"core/src/main/kotlin/Core.kt"}
+	build := func(path, text string) fstest.MapFS {
+		files := fixture()
+		files[path] = &fstest.MapFile{Data: []byte(text)}
+		return files
+	}
+	for name, tc := range map[string]struct{ text, vouch string }{
+		"import alias":       {"import java.io.FileInputStream as FixtureInput\nval s = FixtureInput(System.getenv(\"FIXTURE_FILE\"))\n", "import java.io.FileInputStream as FixtureInput"},
+		"member import":      {"import java.nio.file.Paths.get\nval s = get(fixtureHome).toFile()\n", "import java.nio.file.Paths.get"},
+		"type alias":         {"typealias FixtureInput = java.io.FileInputStream\nval s = FixtureInput(fixtureHome)\n", "typealias FixtureInput"},
+		"project reference":  {"listOf(\":core\").map(::project).forEach { dependencies.add(\"implementation\", it) }\n", "::project"},
+		"bound reference":    {"listOf(\":core\").map(project::project).forEach { dependencies.add(\"implementation\", it) }\n", "::project"},
+		"quoted reference":   {"listOf(\":core\").map(::`project`)\n", ""},
+		"stream constructor": {"val s = listOf(fixtureHome).map(java.io::FileInputStream)\n", ""},
+		"own name for file":  {"fun project(p: String) = p\nlistOf(\":core\").map(::project)\n", ""},
+		"archive":            {"val s = zipTree(fixtureHome)\n", "fixtureHome"},
+		"file system":        {"val s = java.nio.file.FileSystems.getDefault().getPath(fixtureHome)\n", "fixtureHome"},
+		"text resource":      {"val s = resources.text.fromFile(fixtureHome)\n", ""},
+		"manifest":           {"android.sourceSets[\"test\"].manifest.srcFile(fixtureHome)\n", "fixtureHome"},
+	} {
+		files := build("app/build.gradle.kts", tc.text)
+		if got := Select(files, config(), core, nil); !got.Full {
+			t.Errorf("%s: a renamed read narrowed: %+v", name, got)
+		}
+		if tc.vouch == "" {
+			continue
+		}
+		vouched := config()
+		vouched.ComputedReads = map[string][]string{":app": {tc.vouch}}
+		if got := Select(files, vouched, core, nil); got.Full {
+			t.Errorf("%s: a vouched name was not accepted: %+v", name, got)
+		}
+	}
+	if got := Select(build("build.gradle.kts", "import java.io.File as F\n"), config(), core, nil); !got.Full {
+		t.Errorf("a root build import alias narrowed: %+v", got)
+	}
+	for name, text := range map[string]string{
+		"class":        "tasks.withType(Test::class.java)\n",
+		"own function": "fun label(p: String) = p.trim()\nval s = listOf(\"a\").map(::label)\n",
+		"string check": "val ok = listOf(\"a\").all(text::contains)\n",
+		"plain import": "import java.util.Properties\nval p = Properties()\n",
+		"message":      "logger.lifecycle(\"import a.B as C, typealias D, ::file\")\n",
+	} {
+		if got := Select(build("app/build.gradle.kts", text), config(), core, nil); got.Full {
+			t.Errorf("%s: harmless code selected Full: %+v", name, got)
+		}
+	}
+}
+
+// GMS-V0-004: a dependency reached through projects other than as
+// projects.name, a handle on another project, and a read or project lookup
+// inside a string template each select Full; message templates do not (V1-5813).
+func TestGMSV0004TemplateAndProjectHandlesFailClosed(t *testing.T) {
+	core := []string{"core/src/main/kotlin/Core.kt"}
+	run := func(text string, vouch ...string) Selection {
+		files := fixture()
+		files["app/build.gradle.kts"] = &fstest.MapFile{Data: []byte(text + "\n")}
+		c := config()
+		c.ComputedReads = map[string][]string{":app": vouch}
+		return Select(files, c, core, nil)
+	}
+	for _, text := range []string{
+		"dependencies { implementation(projects?.core) }",
+		"val refs = projects\ndependencies { implementation(refs.core) }",
+		"dependencies { with(projects) { implementation(core) } }",
+		`val s = "${FileInputStream(fixtureHome).read()}"`,
+		`val s = """${FileInputStream(fixtureHome).read()}"""`,
+		`val s = "x ${if (y) "a" else fixtureHome.readText()} z"`,
+		`val s = "${label("${file(fixtureHome)}")}"`,
+		`val s = "${listOf(p).map(::file)}"`,
+		`val s = "${pick("x", projects.core)}"`,
+		`val s = "${pick("x", project(":core"))}"`,
+		`val s = "${file(fixtureHome)`,
+		`val s = parent!!.file("core/src/main")`,
+		`val s = project.parent?.file("core/src/main")`,
+		`val s = gradle.rootProject.file("core/src/main")`,
+		`val s = with(rootProject) { file("core/src/main") }`,
+		`val s = rootProject?.file("core/src/main")`,
+		`val s = tasks.getByPath(":core:jar").outputs`,
+		`evaluationDependsOn(":core")`,
+		`val s = java.util.Scanner(fixtureHome)`,
+		`val s = URL(fixtureHome).openStream()`,
+		`val s = providers.fileContents(fixtureProp).asText`,
+	} {
+		if got := run(text); !got.Full {
+			t.Errorf("%s narrowed: %+v", text, got)
+		}
+	}
+	for _, text := range []string{
+		`val s = "${doc.name} says 'no: ${if (shipped) "yes" else "no"}' ${it.joinToString()}"`,
+		`val s = "${Foo::class.java} uses file(p)"`,
+		`val s = '"'` + "\n" + `val r = "v"`,
+		`publishing { pom { parent = "x" } }`,
+	} {
+		if got := run(text); got.Full {
+			t.Errorf("%s selected Full: %+v", text, got)
+		}
+	}
+	// Moved out of the string, the read is vouched for by its argument.
+	if got := run("val b = FileInputStream(fixtureHome).read()\nval s = \"${b}\"", "fixtureHome"); got.Full {
+		t.Errorf("a vouched read outside the template was not accepted: %+v", got)
+	}
+}
+
+// GMS-V0-004: a name the reader does not know selects Full, as does a known
+// path member with no receiver in sight; known, declared and vouched names do
+// not (V1-5813).
+func TestGMSV0004UnknownNameFailsClosed(t *testing.T) {
+	run := func(file, text string, known ...string) Selection {
+		c := config()
+		c.KnownNames = known
+		files := fixture()
+		files[file] = &fstest.MapFile{Data: []byte(text + "\n")}
+		return Select(files, c, []string{"core/src/main/kotlin/Core.kt"}, nil)
+	}
+	for _, text := range []string{
+		`val v = with(file("fixtures")) { resolve("../data/value.txt") }`,
+		`val v = URL("file:../core/x").openStream()`,
+		`val v = slurp("x")`,
+		`val v = "x".loadIt()`,
+		`val v = "${slurp("x")}"`,
+		`val v = this.resolve("x")`,
+		`val v = projectDir.run { file("x") }`,
+		`val v = projectDir.apply { listFiles() }`,
+		`fun Project.helper() = 1`,
+		`val v = projectDir.parentFile.listFiles()`,
+		`val v = projectDir.parent`,
+		`val v = layout.projectDirectory.asFile.parentFile.walkTopDown()`,
+		`repositories { maven { url = "../core/repo" } }`,
+		`android.sourceSets["test"].manifest.srcFile("/work/repo/core/AndroidManifest.xml")`,
+		`val v = zipTree("/work/repo/core/x.zip")`,
+		`val v = tarTree("C:/repo/core/x.tar")`,
+		`val v = "/" + "work"`,
+		`val v = exec { commandLine("sh", "-c", "cat ../core/x") }`,
+		`val v = exec { commandLine("sh", "-c", "cd ../core && cat x") }`,
+		`tasks.withType<Test> { args("--dir=../core/x") }`,
+		`tasks.withType<Test> { args("-I/work/repo/core") }`,
+	} {
+		if got := run("app/build.gradle.kts", text); !got.Full {
+			t.Errorf("%s narrowed: %+v", text, got)
+		}
+	}
+	if got := run("build.gradle.kts", `val v = slurp("x")`); !got.Full {
+		t.Errorf("an unknown name in the root build narrowed: %+v", got)
+	}
+	if got := run("build.gradle.kts", `subprojects { tasks.named("test") { dependsOn(":core:jar") } }`); !got.Full {
+		t.Errorf("a task path in a root project block narrowed: %+v", got)
+	}
+	for _, text := range []string{
+		`val label = "slurp(x) reads nothing"`,
+		"fun helper(n: Int) = n + 1\nval v = helper(2)",
+		"import com.example.Thing\nval v = listOf(1, 2).map { it + 1 }",
+		`tasks.register("gen") { doLast { println("done") } }`,
+		`repositories { maven { url = uri("https://example.com/m2") } }`,
+	} {
+		if got := run("app/build.gradle.kts", text); got.Full {
+			t.Errorf("%s selected Full: %+v", text, got)
+		}
+	}
+	if got := run("app/build.gradle.kts", `val v = slurp("x")`, "slurp"); got.Full {
+		t.Errorf("a vouched name selected Full: %+v", got)
+	}
+}
+
+// GMS-V0-004: a parser or a repository takes its path as text, so one that is
+// not plainly a file or a web address fails closed. The same words in a message
+// read nothing; code in the message's template does.
+func TestGMSV0004PathGivenAsText(t *testing.T) {
+	const parser = "groovy.json.JsonSlurper()"
+	const p = "val p = providers.gradleProperty(\"x\").get()\n"
+	run := func(file, text string, vouched ...string) Selection {
+		c := config()
+		c.ComputedReads = map[string][]string{":app": vouched}
+		files := fixture()
+		files[file] = &fstest.MapFile{Data: []byte(p + text + "\n")}
+		return Select(files, c, []string{"core/src/main/kotlin/Core.kt"}, nil)
+	}
+	for _, text := range []string{
+		parser + ".parse(p)",
+		parser + ".parse(\"fixtures/x.xml\")",
+		parser + ".parse(\n p\n)",
+		parser + ".parse(file(\"a.xml\").path)",
+		parser + ".parse(if (true) p else file(\"a.xml\"))",
+		"listOf(p).forEach { " + parser + ".parse(it) }",
+		"val f = file(\"a.xml\")\nlistOf(p).forEach { f -> " + parser + ".parse(f) }",
+		"val f = file(\"a.xml\")\nmapOf(p to p).forEach { (k, f) -> " + parser + ".parse(f) }",
+		"val f = file(\"a.xml\")\nfor (f in listOf(p)) " + parser + ".parse(f)",
+		"val f = file(\"a.xml\")\nfun read(f: String) = " + parser + ".parse(f)",
+		"val it = file(\"a.xml\")\nlistOf(p).forEach { " + parser + ".parse(it) }",
+		"val it = file(\"a.xml\")\n" + parser + ".parse(it)",
+		"if (true) { val f = file(\"a.xml\") }\n" + parser + ".parse(f)",
+		parser + ".parse(f)\nval f = file(\"a.xml\")",
+		"val f = file(\"a.xml\")\nwith(p) { " + parser + ".parse(f) }",
+		"val f = file(\"a.xml\")\np.apply { " + parser + ".parse(f) }",
+		"val f = file(\"a.xml\")\np.run { " + parser + ".parse(f) }",
+		"val f = file(\"a.xml\")\nwith(p) { " + parser + ".parse(this) }",
+		"val f = file(\"a.xml\")\nwith(p) { " + parser + ".parse(this.f) }",
+		"println(\"${" + parser + ".parse(p)}\")",
+		"repositories { maven { url(p) } }",
+		"repositories { maven { url = p } }",
+		"repositories { maven(p) }",
+		"repositories { maven() { url = p } }",
+		"repositories { maven( ) { url(p) } }",
+		"repositories { maven { url = if (true) uri(\"https://a.b\") else p } }",
+		"println(\"${repositories { maven { url(p) } }}\")",
+	} {
+		if got := run("app/build.gradle.kts", text); !got.Full || !strings.Contains(got.Reason, "reads a path from") {
+			t.Errorf("%s was not refused as a path: %+v", text, got)
+		}
+		if got := run("build.gradle.kts", text); !got.Full || !strings.Contains(got.Reason, "reads a path from") {
+			t.Errorf("%s was not refused as a path in the root build: %+v", text, got)
+		}
+	}
+	for _, text := range []string{
+		"logger.lifecycle(\"url = 'local'\")",
+		"logger.lifecycle(\"parse('x')\")",
+		"logger.lifecycle(\"\"\"url(p) parse(p)\"\"\")",
+		parser + ".parse(file(\"a.xml\"))",
+		"val f = file(\"a.xml\")\n" + parser + ".parse(f)",
+		"tasks.register(\"x\") { val f = file(\"a.xml\")\n" + parser + ".parse(f) }",
+		"repositories { maven { url = uri(\"https://a.b\") } }",
+		"repositories { maven(\"https://a.b\") }",
+		"repositories { maven() { url = uri(\"https://a.b\") } }",
+		"repositories { maven { url = if (true) { uri(\"https://a.b\") } else { uri(\"https://c.d\") } } }",
+	} {
+		if got := run("app/build.gradle.kts", text); got.Full {
+			t.Errorf("%s selected Full: %+v", text, got)
+		}
+	}
+	if got := run("app/build.gradle.kts", parser+".parse(p)", "parse(p)"); got.Full {
+		t.Errorf("a vouched use selected Full: %+v", got)
+	}
+	if got := run("app/build.gradle.kts", parser+".parse(p)", "p"); !got.Full {
+		t.Errorf("a vouch for another use of the value covered the parser: %+v", got)
+	}
+}
+
+// GMS-V0-002: a knownNames entry is one plain name.
+func TestGMSV0002KnownNames(t *testing.T) {
+	for _, name := range []string{"", "a.b", "a b", "a(", "1a"} {
+		c := config()
+		c.KnownNames = []string{name}
+		if c.Validate() == nil {
+			t.Errorf("knownNames accepted %q", name)
+		}
+	}
+	c := config()
+	c.KnownNames = []string{"slurp"}
+	if err := c.Validate(); err != nil {
+		t.Error(err)
+	}
+}
+
+// GMS-V0-004: a task path into another module is a dependency on it, and a
+// computed one fails closed. A systemProperty value is a path, not a key.
+// A build that walks or copies its whole directory reads the modules nested in it.
+func TestGMSV0004OwnDirectoryReachesNestedModules(t *testing.T) {
+	for text, affected := range map[string]bool{
+		`projectDir.copyRecursively(file("../snapshot"), overwrite = true)`: true,
+		`val d = projectDir` + "\n" + `d.walk().toList()`:                   true,
+		`layout.projectDirectory.asFileTree.files`:                          true,
+		`tasks.withType<Test> { workingDir = projectDir }`:                  true,
+		`projectDir.resolve("src").walk().toList()`:                         false,
+		`val v = "$projectDir/src/x.txt"`:                                   false,
+	} {
+		files := fstest.MapFS{
+			"settings.gradle.kts":           {Data: []byte("include(\":app\", \":app:fixtures\")\n")},
+			"build.gradle.kts":              {Data: []byte("")},
+			"app/build.gradle.kts":          {Data: []byte(text + "\n")},
+			"app/fixtures/build.gradle.kts": {Data: []byte("")},
+		}
+		cfg := config()
+		cfg.Modules = nil
+		got := Select(files, cfg, []string{"app/fixtures/data.txt"}, nil)
+		if got.Full || slices.Contains(got.Tasks, ":app:testDebugUnitTest") != affected {
+			t.Errorf("%s: want :app affected %t, got %+v", text, affected, got)
+		}
+	}
+}
+
+// A task path held in a name still reaches the call that takes the name.
+func TestGMSV0004NamedTaskPathIsADependency(t *testing.T) {
+	run := func(root, app, changed string) Selection {
+		files := fstest.MapFS{
+			"settings.gradle.kts":           {Data: []byte("include(\":app\", \":app:fixtures\", \":core\")\n")},
+			"build.gradle.kts":              {Data: []byte(root + "\n")},
+			"app/build.gradle.kts":          {Data: []byte(app + "\n")},
+			"app/fixtures/build.gradle.kts": {Data: []byte("")},
+			"core/build.gradle.kts":         {Data: []byte("")},
+		}
+		cfg := config()
+		cfg.Modules = nil
+		cfg.KnownNames = []string{"wiring"}
+		return Select(files, cfg, []string{changed}, nil)
+	}
+	call := "\n" + `tasks.named("test") { dependsOn(gen) }`
+	for _, app := range []string{
+		`val gen = "fixtures:gen"` + call,
+		`val gen = listOf("fixtures:gen")` + call,
+		`val gen = "fixtures:$x"` + call,
+		`val gen: String by project` + call,
+		`val gen = findProperty("gen") as String` + call,
+		`var gen = "clean"` + "\n" + `gen = providers.gradleProperty("gen").get()` + call,
+		`val gen = mutableListOf("clean")` + "\n" + `gen.add(providers.gradleProperty("gen").get())` + call,
+		`val gen = "clean"` + "\n" + `listOf(findProperty("gen")).forEach { gen -> dependsOn(gen) }`,
+		`val gen = "clean"` + "\n" + `fun wire(gen: String) { tasks.named("test") { dependsOn(gen) } }`,
+		`val it = "clean"` + "\n" + `listOf(findProperty("gen")).forEach { tasks.named("test") { dependsOn(it) } }`,
+		`val gen = "clean"` + "\n" + `mapOf("a" to findProperty("gen")).forEach { (a, gen) -> tasks.named("test") { dependsOn(gen) } }`,
+		`val gen = "clean"` + "\n" + `with(wiring) { tasks.named("test") { dependsOn(gen) } }`,
+		`val gen = "clean"` + "\n" + `wiring.apply { tasks.named("test") { dependsOn(gen) } }`,
+		`val gen = "clean"` + "\n" + `wiring.run { tasks.named("test") { dependsOn(gen) } }`,
+		`val gen = "clean"` + "\n" + `with(wiring) { tasks.named("test") { dependsOn(this.gen) } }`,
+		`val description = "clean"` + "\n" + `tasks.named("test") { dependsOn(description) }`,
+		`if (true) { val gen = "clean" }` + call,
+		`tasks.named("test") { dependsOn(gen) }` + "\n" + `val gen = "clean"`,
+		`tasks.named("test") { dependsOn("clean", findProperty("gen")) }`,
+		`tasks.named("test") { dependsOn += findProperty("gen") }`,
+		`val gen = ":gate"` + call,
+		`tasks.named("test") { dependsOn(":gate") }`,
+	} {
+		if got := run("", app, "app/fixtures/data.txt"); !got.Full && !slices.Contains(got.Tasks, ":app:testDebugUnitTest") {
+			t.Errorf("%s missed :app: %+v", app, got)
+		}
+	}
+	block := "\n" + `subprojects { tasks.named("test") { dependsOn(gen) } }`
+	for _, root := range []string{
+		`val gen = ":core:jar"` + block,
+		`val gen = "core:$x"` + block,
+		`val path = ":core:jar"` + "\n" + `val gen = path` + block,
+		`val gen = mutableListOf<String>()` + "\n" + `gen.add(":core:jar")` + block,
+		`val (gen, other) = listOf(":core:jar", "x")` + block,
+		`val gen = tasks.register("gate") { dependsOn(":core:jar") }` + block,
+		`val gen = providers.gradleProperty("gen").get()` + block,
+		`tasks.register("gate") { dependsOn(":core:jar") }` + "\n" + `val gen = tasks.named("gate")` + block,
+		`tasks.register("gate") { dependsOn(":core:jar") }` + "\n" + `val gen = tasks.register("top") { dependsOn("gate") }` + block,
+		`val gen = tasks.register("top")` + "\n" + `tasks.configureEach { dependsOn(":core:jar") }` + block,
+		`tasks.register("gate") { dependsOn(":core:jar") }` + "\n" + `val gen = tasks.named("gate")` + "\n" + `val sub = subprojects` + "\n" + `sub.forEach { it.tasks.named("test") { dependsOn(gen) } }`,
+		`tasks.register("gate") { dependsOn(":core:jar") }` + "\n" + `afterEvaluate {` + "\n" + `val gen = tasks.named("gate")` + block + "\n}",
+		`run {` + "\n" + `val gen = ":core:jar"` + block + "\n}",
+		`val gen = mutableListOf<Any>()` + "\n" + `subprojects { gen.add(tasks.named("jar")) }` + "\n" + `subprojects { tasks.named("test") { inputs.files(gen) } }`,
+		`var gen = "clean"` + "\n" + `gen = providers.gradleProperty("gen").get()` + block,
+		`val gen = tasks.register("gate") { dependsOn(findProperty("gen")) }` + block,
+		`subprojects { tasks.named("test") { dependsOn(rootProject.tasks.named("gate")) } }`,
+		`subprojects.forEach { it.tasks.named("test") { dependsOn(":core:jar") } }`,
+		`extra["gen"] = ":core:jar"`,
+	} {
+		if got := run(root, "", "core/x.txt"); !got.Full {
+			t.Errorf("root %s narrowed: %+v", root, got)
+		}
+	}
+	for _, root := range []string{
+		`tasks.register("gate") { dependsOn(":core:jar") }`,
+		`val gen = "clean"` + "\n" + `tasks.register("gate") { dependsOn(":core:jar") }` + block,
+		`val gen: String = "clean"` + block,
+		`val gen = tasks.register("gate") { group = "checks" }` + block,
+		`val gen = tasks.register("gate") { group = "checks" }` + "\n" + `subprojects { pluginManager.withPlugin("maven-publish") { tasks.withType<Test>().configureEach { dependsOn(gen) } } }`,
+		`val label = "x"` + "\n" + `tasks.register("gate") { dependsOn(":core:jar") }` + "\n" + `subprojects { tasks.named("test") { group = label } }`,
+		`val gen = tasks.withType<Exec>().matching { it.name == "gate" }` + block,
+	} {
+		if got := run(root, "", "core/x.txt"); got.Full || slices.Contains(got.Tasks, ":app:testDebugUnitTest") {
+			t.Errorf("root %s: %+v", root, got)
+		}
+	}
+}
+
+// "fixtures:gen" in a root block is :app:fixtures:gen for :app, so no single
+// module stands for it.
+func TestGMSV0004RelativeTaskPathInARootBlock(t *testing.T) {
+	run := func(root, app string) Selection {
+		files := fixture()
+		files["settings.gradle.kts"] = &fstest.MapFile{Data: []byte("include(\":app\", \":app:fixtures\", \":core\", \":bench\")\n")}
+		files["build.gradle.kts"] = &fstest.MapFile{Data: []byte(root + "\n")}
+		files["app/build.gradle.kts"] = &fstest.MapFile{Data: []byte(app + "\n")}
+		files["app/fixtures/build.gradle.kts"] = &fstest.MapFile{}
+		files["core/build.gradle.kts"] = &fstest.MapFile{}
+		files["bench/build.gradle.kts"] = &fstest.MapFile{}
+		return Select(files, config(), []string{"app/fixtures/data.txt"}, nil)
+	}
+	const wire = `tasks.named("test") { dependsOn("fixtures:gen") }`
+	for _, root := range []string{
+		`subprojects { if (name == "app") { ` + wire + ` } }`,
+		`subprojects { afterEvaluate { ` + wire + ` } }`,
+		`subprojects.forEach { it.` + wire + ` }`,
+		`allprojects { ` + wire + ` }`,
+		`configure(subprojects) { ` + wire + ` }`,
+		`val gen = "fixtures:gen"` + "\n" + `subprojects { tasks.named("test") { dependsOn(gen) } }`,
+		`subprojects { tasks.create(mapOf("name" to "g", "dependsOn" to "fixtures:gen")) }`,
+		`subprojects { tasks.named("test") { dependsOn("clean", "elsewhere:gen") } }`,
+	} {
+		if got := run(root, ""); !got.Full || !strings.Contains(got.Reason, "block that configures other projects") {
+			t.Errorf("root %s: %+v", root, got)
+		}
+	}
+	for _, app := range []string{
+		`tasks.named("test") { dependsOn("elsewhere:gen") }`,
+		`tasks.named("test") { dependsOn(":core:elsewhere:gen") }`,
+		`tasks.named("test") { dependsOn(":core") }`,
+	} {
+		if got := run("", app); !got.Full || !strings.Contains(got.Reason, "computed or unknown path") {
+			t.Errorf("unknown module in %s narrowed: %+v", app, got)
+		}
+	}
+	for _, root := range []string{
+		`subprojects { tasks.named("test") { dependsOn("clean") } }`,
+		`subprojects { dependencies { add("testImplementation", "junit:junit:4.13.2") } }`,
+	} {
+		if got := run(root, ""); got.Full || slices.Contains(got.Tasks, ":app:testDebugUnitTest") {
+			t.Errorf("root %s: %+v", root, got)
+		}
+	}
+}
+
+func TestGMSV0004TaskPathIsADependency(t *testing.T) {
+	run := func(text string) Selection {
+		files := fixture()
+		files["app/build.gradle.kts"] = &fstest.MapFile{Data: []byte(text + "\n")}
+		return Select(files, config(), []string{"core/src/main/kotlin/Core.kt"}, nil)
+	}
+	for _, text := range []string{
+		`tasks.named("test") { dependsOn(":core:jar") }`,
+		`tasks.named("test") { dependsOn("jar", ":core:jar") }`,
+		`val r = tasks.named(":core:jar").get().outputs.files`,
+		`val dep = ":core"`,
+		`android { targetProjectPath = ":core" }`,
+		`tasks.withType<Test> { systemProperty("d", "../core/src") }`,
+	} {
+		if got := run(text); got.Full || !slices.Contains(got.Tasks, ":app:testDebugUnitTest") {
+			t.Errorf("%s missed :app: %+v", text, got)
+		}
+	}
+	for _, text := range []string{
+		`val p = "${dep}:jar"`,
+		`val p = ":$dep:jar"`,
+		`val dep = "core"` + "\n" + `val p = ":" + dep + ":jar"`,
+		`tasks.named("test") { dependsOn(dep + ":jar") }`,
+		`val p = listOf("", dep, "jar").joinToString(":")`,
+		`val p = ":%s:jar".format(dep)`,
+		`val p = dep.plus(":jar")`,
+		`val p = (":core") + dep`,
+		`val p = ":$dep"` + "\n" + `tasks.named("test") { dependsOn(p) }`,
+		`listOf(":$dep").forEach { dependsOn(it) }`,
+		`val p = "\u003acore\u003ajar"`,
+		`tasks.named("test") { dependsOn(":$dep") }`,
+	} {
+		if got := run(text); !got.Full {
+			t.Errorf("%s narrowed: %+v", text, got)
+		}
+	}
+	for _, text := range []string{
+		`tasks.named("test") { dependsOn(":app:gen") }`,
+		`val p = "${project.path}:testDebugUnitTest"`,
+		`val p = "$name: done"`,
+		`val v = "1"` + "\n" + `dependencies { implementation("g:a:$v") }`,
+		`val n = if (name.startsWith(":")) name else ":$name"` + "\n" + `check(n == "x")`,
+	} {
+		if got := run(text); got.Full || slices.Contains(got.Tasks, ":app:testDebugUnitTest") {
+			t.Errorf("%s: %+v", text, got)
 		}
 	}
 }

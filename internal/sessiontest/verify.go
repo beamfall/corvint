@@ -2,7 +2,9 @@ package sessiontest
 
 import (
 	"fmt"
+	"slices"
 	"sort"
+	"strings"
 )
 
 // Verify is the STR-V0-009 verify-shards check: the union of shard receipts
@@ -27,6 +29,7 @@ func Verify(m Manifest, digest string, receipts []Receipt, unreadable []string) 
 	registered := AdapterManifests()
 	seenShard := map[int]bool{}
 	seenUnit := map[string]bool{}
+	var excluded []string
 	for index, receipt := range receipts {
 		name := fmt.Sprintf("receipt %d (shard %d)", index, receipt.ShardIndex)
 		switch {
@@ -75,6 +78,13 @@ func Verify(m Manifest, digest string, receipts []Receipt, unreadable []string) 
 					incomplete = append(incomplete, name+": duplicate unit "+key)
 				case outcome.Outcome == OutcomeNotRun:
 					incomplete = append(incomplete, name+": unit "+key+" NOT_RUN")
+				case outcome.Outcome == OutcomeExcluded:
+					// STR-V0-5802: a package no build includes has no result
+					// to require, only the reason its receipt records.
+					if !strings.HasPrefix(outcome.Unit, "go:") || !slices.Contains(receipt.Excluded, outcome.Unit+excludedGoReason) {
+						incomplete = append(incomplete, name+": unit "+key+" EXCLUDED without a recorded reason")
+					}
+					excluded = append(excluded, outcome.Unit)
 				case outcome.Outcome != OutcomePass && outcome.Outcome != OutcomeNoTests:
 					failed = append(failed, name+": unit "+key+" "+outcome.Outcome)
 				}
@@ -96,6 +106,10 @@ func Verify(m Manifest, digest string, receipts []Receipt, unreadable []string) 
 	sort.Strings(missing)
 	for _, key := range missing {
 		incomplete = append(incomplete, "unit "+key+" has no outcome")
+	}
+	// Any other Go unit has an outcome of its own or a reason above.
+	if reason := untestedGo(m.Units, excluded); reason != "" {
+		incomplete = append(incomplete, reason)
 	}
 	switch {
 	case len(incomplete) != 0:
