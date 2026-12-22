@@ -1,0 +1,119 @@
+package rubytestprovider
+
+import (
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/Beamfall/corvint/internal/testvalidity"
+)
+
+const dryRunReport = `{"version":"3.13.6","examples":[{"id":"./spec/models/user_spec.rb[1:1]","full_description":"User saves","status":"passed","file_path":"./spec/models/user_spec.rb","line_number":2}],"summary":{"example_count":1,"failure_count":0,"pending_count":0,"errors_outside_of_examples_count":0}CORVINT_RUNTIME}`
+
+func requireDryRun(t *testing.T, document Document, want bool) {
+	t.Helper()
+	if got := document.Infrastructure != nil && document.Infrastructure.Reason == "dry-run"; got != want {
+		t.Fatalf("dry-run refused=%t want %t: infrastructure=%+v", got, want, document.Infrastructure)
+	}
+	if err := Validate(document); err != nil {
+		t.Fatal(err)
+	}
+	if state := ProjectRun(document).Execution.State; (state == testvalidity.ExecutionInfrastructure) != want {
+		t.Fatalf("run state=%s", state)
+	}
+}
+
+// LPCV-V0-090: RSpec's dry run reports every example as passed without running
+// it, and the stock JSON report does not say so, so every place RSpec reads
+// the option from is checked.
+func TestLPCVV0090DryRunIsInfrastructure(t *testing.T) {
+	requireHost(t)
+	stock := strings.Replace(dryRunReport, "CORVINT_RUNTIME", "", 1)
+	for name, test := range map[string]struct {
+		file, body string // relative to the project, or to HOME after "~/"
+		specOpts   string
+		argv       []string
+		formatter  string
+		report     string
+		want       bool
+	}{
+		"no option":          {report: stock},
+		"unrelated options":  {file: ".rspec", body: "--color\n# --dry-run\n--tag dry-run\n--require ./spec/x--dry-run.rb\n", specOpts: "--order rand", report: stock},
+		"project file":       {file: ".rspec", body: "--color --dry-run\n", report: stock, want: true},
+		"abbreviated option": {file: ".rspec", body: "--dry\n", report: stock, want: true},
+		"local file":         {file: ".rspec-local", body: "--dry-run\n", report: stock, want: true},
+		"home file":          {file: "~/.rspec", body: "--dry-run\n", report: stock, want: true},
+		"xdg file":           {file: "~/.config/rspec/options", body: "--dry-run\n", report: stock, want: true},
+		"custom file":        {file: "ci.rspec", body: "--dry-run\n", argv: []string{"--options", "ci.rspec"}, report: stock, want: true},
+		"environment":        {specOpts: "--color --dry-run", report: stock, want: true},
+		"command":            {argv: []string{"--dry-run"}, report: stock, want: true},
+		"formatter marker":   {formatter: FormatterCorvint, report: strings.Replace(dryRunReport, "CORVINT_RUNTIME", `,"corvint_runtime":{"dry_run":true}`, 1), want: true},
+		"formatter no mark":  {formatter: FormatterCorvint, report: strings.Replace(dryRunReport, "CORVINT_RUNTIME", `,"corvint_runtime":{}`, 1)},
+	} {
+		t.Run(name, func(t *testing.T) {
+			root, home := repository(t), t.TempDir()
+			t.Setenv("HOME", home)
+			t.Setenv("XDG_CONFIG_HOME", "")
+			t.Setenv("SPEC_OPTS", test.specOpts)
+			if test.file != "" {
+				path := filepath.Join(root, test.file)
+				if rest, ok := strings.CutPrefix(test.file, "~/"); ok {
+					path = filepath.Join(home, rest)
+				}
+				write(t, path, test.body, 0o644)
+			}
+			rspec := append([]string{fakeRSpec(t, test.report, 0)}, test.argv...)
+			requireDryRun(t, run(t, Config{Dir: root, RSpec: rspec, Formatter: test.formatter}), test.want)
+		})
+	}
+}
+
+// LPCV-V0-090, LPCV-V0-136: real RSpec, skipped without the rspec-core gem.
+// The one example fails when it runs, so a pass can only be a dry run.
+func TestLPCVV0090LiveRSpecDryRun(t *testing.T) {
+	requireHost(t)
+	ruby, err := exec.LookPath("ruby")
+	if err != nil {
+		t.Skip("ruby is unavailable")
+	}
+	if out, err := exec.Command(ruby, "-e", "gem 'rspec-core'").CombinedOutput(); err != nil {
+		t.Skipf("the rspec-core gem is unavailable: %s", out)
+	}
+	rspec := []string{ruby, "-e", "require 'rspec/core'; $0 = 'rspec'; exit RSpec::Core::Runner.run(ARGV)", "--"}
+	for name, test := range map[string]struct {
+		options, specOpts, helper, formatter string
+		want                                 bool
+	}{
+		"stock runs":                {},
+		"stock project file":        {options: "--dry-run\n", want: true},
+		"stock environment":         {specOpts: "--dry-run", want: true},
+		"corvint runs":              {formatter: FormatterCorvint},
+		"corvint project file":      {options: "--dry-run\n", formatter: FormatterCorvint, want: true},
+		"corvint environment":       {specOpts: "--dry-run", formatter: FormatterCorvint, want: true},
+		"corvint set by a helper":   {helper: "RSpec.configure { |c| c.dry_run = true }\n", formatter: FormatterCorvint, want: true},
+		"corvint comment in .rspec": {options: "# --dry-run\n", formatter: FormatterCorvint},
+	} {
+		t.Run(name, func(t *testing.T) {
+			root := repository(t)
+			t.Setenv("HOME", t.TempDir())
+			t.Setenv("XDG_CONFIG_HOME", "")
+			t.Setenv("SPEC_OPTS", test.specOpts)
+			if err := os.RemoveAll(filepath.Join(root, "spec")); err != nil {
+				t.Fatal(err)
+			}
+			write(t, filepath.Join(root, "spec", "only_spec.rb"), test.helper+"RSpec.describe('only') { it('fails') { raise 'ran' } }\n", 0o644)
+			write(t, filepath.Join(root, ".rspec"), test.options, 0o644)
+			document := run(t, Config{Dir: root, RSpec: rspec, Formatter: test.formatter})
+			wantStatus := "failed"
+			if test.want {
+				wantStatus = "passed" // what RSpec reports for an example it did not run
+			}
+			if len(document.Examples) != 1 || document.Examples[0].Status != wantStatus {
+				t.Fatalf("examples=%+v infrastructure=%+v", document.Examples, document.Infrastructure)
+			}
+			requireDryRun(t, document, test.want)
+		})
+	}
+}
