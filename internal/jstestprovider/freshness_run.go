@@ -70,7 +70,7 @@ func digestBoundedRegularFile(path string, limit int64) (string, error) {
 	if err != nil || !before.Mode().IsRegular() {
 		return "", errors.New("not-regular")
 	}
-	file, err := os.Open(path)
+	file, err := openRegular(path)
 	if err != nil {
 		return "", err
 	}

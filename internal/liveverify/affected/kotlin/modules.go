@@ -173,7 +173,14 @@ func configuresProject(code string, start, after int) bool {
 	before := strings.TrimRight(code[:start], " \t\r\n")
 	rest := strings.TrimLeft(code[after:], " \t\r\n")
 	return rest != "" && strings.IndexByte("{.?!", rest[0]) >= 0 ||
-		strings.HasSuffix(before, "=") || strings.HasSuffix(before, "with(")
+		strings.HasSuffix(before, "=") || opensCall(before, "with")
+}
+
+// opensCall reports whether before ends in name and the parenthesis that opens
+// its arguments. Kotlin and Groovy both allow a space between the two.
+func opensCall(before, name string) bool {
+	callee, opened := strings.CutSuffix(before, "(")
+	return opened && strings.HasSuffix(strings.TrimRight(callee, " \t"), name)
 }
 
 // projectSetUse reports whether a script configures a set of projects in a
@@ -182,7 +189,7 @@ func projectSetUse(code string) (block, value bool) {
 	for _, word := range projectSets {
 		for _, end := range wordEnds(code, word) {
 			before := strings.TrimRight(code[:end-len(word)], " \t\r\n")
-			if strings.HasPrefix(strings.TrimLeft(code[end:], " \t\r\n"), "{") || strings.HasSuffix(before, "configure(") {
+			if strings.HasPrefix(strings.TrimLeft(code[end:], " \t\r\n"), "{") || opensCall(before, "configure") {
 				block = true
 			} else {
 				value = true
@@ -195,7 +202,7 @@ func projectSetUse(code string) (block, value bool) {
 	for _, end := range wordEnds(code, "configure") {
 		// `extensions.configure(...)` and the like configure no project.
 		before := code[:end-len("configure")]
-		block = block || strings.HasPrefix(code[end:], "(") && (!strings.HasSuffix(before, ".") || strings.HasSuffix(before, "roject."))
+		block = block || strings.HasPrefix(strings.TrimLeft(code[end:], " \t"), "(") && (!strings.HasSuffix(before, ".") || strings.HasSuffix(before, "roject."))
 	}
 	return block, value
 }

@@ -90,12 +90,17 @@ func OptionsAskDryRun(dir string, argv []string, config string) bool {
 // namedOptionsFiles reports whether an options file that argv names, itself or
 // in a command line it holds (sh -c "rspec -O ci.rspec"), asks for a dry run, and
 // whether one replaces the project and home files. Only RSpec's own option does,
-// and a file this host cannot see may not be RSpec's.
+// and a file this host cannot see may not be RSpec's. The text of another of its
+// options (--example "--options=x") names no file.
 func namedOptionsFiles(dir string, argv []string) (asks, replaced bool) {
 	own := rspecArgumentsStart(argv)
 	read := map[string]bool{}
-	look := func(words []string, own int) {
+	text := freeText(argv, own)
+	look := func(words []string, own int, text map[int]bool) {
 		for index, word := range words {
+			if text[index] {
+				continue
+			}
 			flag := optionsFileFlag.FindString(word)
 			if flag == "" {
 				continue
@@ -112,18 +117,35 @@ func namedOptionsFiles(dir string, argv []string) (asks, replaced bool) {
 				asks = asks || optionsFileAsksDryRun(path)
 			}
 			info, err := os.Stat(path)
-			// After --example or the like the word is a filter, not RSpec's option.
-			filter := index > 0 && textOption.FindString(words[index-1]) == words[index-1]
-			replaced = replaced || index >= own && !filter && err == nil && info.Mode().IsRegular()
+			replaced = replaced || index >= own && err == nil && info.Mode().IsRegular()
 		}
 	}
-	look(argv, own)
-	for _, word := range argv {
-		if inner := strings.FieldsFunc(word, endsShellWord); len(inner) > 1 {
-			look(inner, len(inner))
+	look(argv, own, text)
+	for index, word := range argv {
+		if inner := strings.FieldsFunc(word, endsShellWord); len(inner) > 1 && !text[index] {
+			look(inner, len(inner), nil)
 		}
 	}
 	return asks, replaced
+}
+
+// freeText holds the index of each word of argv from own on that is or carries
+// the text of an RSpec option. An environment assignment is not one, for the
+// reason that wordsAskDryRun gives.
+func freeText(argv []string, own int) map[int]bool {
+	text := map[int]bool{}
+	for index := own; index < len(argv); index++ {
+		option := textOption.FindString(argv[index])
+		if option == "" {
+			continue
+		}
+		text[index] = true
+		if option == argv[index] && !strings.HasSuffix(option, "=") && index+1 < len(argv) {
+			index++
+			text[index] = !assignment.MatchString(argv[index])
+		}
+	}
+	return text
 }
 
 // endsShellWord reports whether r can end a word of a shell command line, or

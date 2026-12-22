@@ -226,3 +226,27 @@ func TestLPCVV0090SelectorNamedRSpec(t *testing.T) {
 	rspec := []string{fakeRSpec(t, strings.Replace(dryRunReport, "CORVINT_RUNTIME", "", 1), 0), "-e", "supports --dry-run"}
 	requireDryRun(t, run(t, Config{Dir: repository(t), RSpec: rspec, Specs: []string{"spec/rspec"}}), false)
 }
+
+// LPCV-V0-090: text given to a filter names no options file, and a real option
+// in a command line that argv holds still does.
+func TestLPCVV0090FilterTextNamesNoOptionsFile(t *testing.T) {
+	dir := t.TempDir()
+	write(t, filepath.Join(dir, "dry.rspec"), "--dry-run\n", 0o644)
+	for _, test := range []struct {
+		argv []string
+		want bool
+	}{
+		{[]string{"rspec", "--example", "--options=dry.rspec"}, false},
+		{[]string{"rspec", "-e", "-Odry.rspec"}, false},
+		{[]string{"rspec", "-e", "reads --options dry.rspec"}, false},
+		{[]string{"rspec", "--example=reads --options dry.rspec"}, false},
+		{[]string{"rspec", "--options=dry.rspec"}, true},
+		{[]string{"rspec", "-e", "reads", "-O", "dry.rspec"}, true},
+		{[]string{"sh", "-c", "rspec -O dry.rspec"}, true},
+		{[]string{"ssh", "h", "-t", "rspec -O dry.rspec"}, true},
+	} {
+		if got := OptionsAskDryRun(dir, test.argv, ""); got != test.want {
+			t.Errorf("%q: %t, want %t", test.argv, got, test.want)
+		}
+	}
+}

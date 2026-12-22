@@ -205,22 +205,12 @@ func decodeRunInventory(raw []byte) (runInventory, error) {
 
 // adaptCompletenessReceipt is the runner adapter: only a row labelled
 // corvint-test-runner-receipt/0 is read as a runner receipt (CEM-V1-310), and
-// only when its planSha256 is the digest of the cited plan's compact JSON
-// (CCP-V0-005).
+// only when its planSha256 is the cited plan's identity (CCP-V0-005).
 func adaptCompletenessReceipt(row stableRunner, receiptBytes, planBytes []byte) readCompleteness {
 	run := readCompleteness{digest: row.SHA256}
 	if row.Profile != "corvint-test-runner-receipt/0" {
 		run.opaque = true
 		return run
-	}
-	var plan struct {
-		Profile string `json:"profile"`
-		Request struct {
-			Runner        string            `json:"runner"`
-			Project       string            `json:"project"`
-			ExpectedTests []string          `json:"expectedTests"`
-			InputFiles    map[string]string `json:"inputFiles"`
-		} `json:"request"`
 	}
 	var receipt struct {
 		Profile     string `json:"profile"`
@@ -234,11 +224,11 @@ func adaptCompletenessReceipt(row stableRunner, receiptBytes, planBytes []byte) 
 			Complete bool `json:"complete"`
 		} `json:"observation"`
 	}
-	if json.Unmarshal(planBytes, &plan) != nil || json.Unmarshal(receiptBytes, &receipt) != nil || plan.Profile != "corvint-test-runner-plan/0" || receipt.Profile != "corvint-test-runner-receipt/0" || plan.Request.Runner == "" || plan.Request.Runner != receipt.Observation.Runner {
+	plan, err := decodeRunnerPlan(planBytes)
+	if err != nil || json.Unmarshal(receiptBytes, &receipt) != nil || plan.Profile != "corvint-test-runner-plan/0" || receipt.Profile != "corvint-test-runner-receipt/0" || plan.Request.Runner == "" || plan.Request.Runner != receipt.Observation.Runner {
 		return run
 	}
-	var compact bytes.Buffer
-	if json.Compact(&compact, planBytes) != nil || shaHex(compact.Bytes()) != receipt.PlanSHA256 {
+	if plan.identity() != receipt.PlanSHA256 {
 		return run
 	}
 	run.readable, run.complete = true, receipt.Observation.Complete
