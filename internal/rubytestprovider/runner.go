@@ -194,7 +194,8 @@ func Run(ctx context.Context, config Config) (Document, error) {
 
 	dryRun := ""
 	if !shipped {
-		dryRun = dryRunRequested(dir, argv)
+		// A selector may end in a file named rspec.
+		dryRun = dryRunRequested(dir, argv[:len(argv)-len(config.Specs)])
 	}
 	observation := procgroup.Run(ctx, procgroup.Spec{Argv: resolveArgv(argv), Dir: dir, Env: os.Environ(), Timeout: timeout, OutputLimit: rubytestreceipt.MaxRunnerOutputBytes, OverflowPolicy: procgroup.OverflowTruncate})
 	report, reportErr := readBounded(root, jsonReport, rubytestreceipt.MaxReportBytes)

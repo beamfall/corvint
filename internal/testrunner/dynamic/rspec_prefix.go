@@ -184,7 +184,7 @@ func rspecDryRun(r tr.Request) bool {
 		}
 		files = []string{config}
 	}
-	return rubytestprovider.OptionsAskDryRun(r.ExecPrefix, files)
+	return rubytestprovider.OptionsAskDryRun(r.Root, r.ExecPrefix, files)
 }
 
 // inclusionLocations admits one example's shared_group_inclusion_backtrace

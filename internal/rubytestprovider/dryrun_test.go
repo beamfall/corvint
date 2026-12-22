@@ -63,6 +63,15 @@ func TestLPCVV0090DryRunIsInfrastructure(t *testing.T) {
 		"template list":      {file: ".rspec", body: "<%= %w[--color --dry-run].join(' ') %>\n", report: stock, want: true},
 		"template choice":    {file: ".rspec", body: "--tag <%= ENV['X'] ? 'a' : '--dry-run' %>\n", report: stock, want: true},
 		"template without":   {file: ".rspec", body: "# --dry-run\n--tag <%= 'x' %> --require ./x--dry-run.rb\n", report: stock},
+		"operator as text":   {file: ".rspec", body: "-e <<\n--dry-run\n", report: stock, want: true},
+		"operator in env":    {specOpts: "--example & --dry-run", report: stock, want: true},
+		"template quoting":   {file: ".rspec", body: "<%= '' %>'--'dry-run\n", report: stock, want: true},
+		"template escape":    {file: ".rspec", body: "<%= \"--color\\t--dry-run\" %>\n", report: stock, want: true},
+		"template comment":   {file: ".rspec", body: "# <%= \"\\n--dry-run\" %>\n", report: stock, want: true},
+		"oversized file":     {file: ".rspec", body: strings.Repeat("--color\n", maxOptionsFileBytes/8+1), report: stock, want: true},
+		"nested assignments": {file: ".rspec", body: strings.Repeat("SPEC_OPTS=", maxOptionsFileBytes/10-1), report: stock},
+		"file in shell":      {file: "ci.rspec", body: "--dry-run\n", argv: []string{"sh -c 'rspec --options ci.rspec'"}, report: stock, want: true},
+		"file after shorts":  {file: "ci.rspec", body: "--dry-run\n", argv: []string{"-bOci.rspec"}, report: stock, want: true},
 		"quoted option":      {file: ".rspec", body: "--example 'a b' \"--dry-run\"\n", report: stock, want: true},
 		"missing custom":     {file: ".rspec", body: "--dry-run\n", argv: []string{"--options", "absent.rspec"}, report: stock, want: true},
 		"environment":        {specOpts: "--color --dry-run", report: stock, want: true},
@@ -168,8 +177,9 @@ func TestLPCVV0090LiveRSpecDryRun(t *testing.T) {
 	}
 }
 
-// LPCV-V0-090: before the word that names rspec, an option belongs to another
-// program and its value may be the command that runs RSpec.
+// LPCV-V0-090: before RSpec's own arguments, an option belongs to another
+// program and a word may hold a command or an assignment, so any mention of the
+// option counts there, even in text.
 func TestLPCVV0090DryRunInACommandLine(t *testing.T) {
 	for _, test := range []struct {
 		argv []string
@@ -177,15 +187,37 @@ func TestLPCVV0090DryRunInACommandLine(t *testing.T) {
 	}{
 		{[]string{"sh", "-c", "rspec --dry-run>log"}, true},
 		{[]string{"sh", "-c", "rspec --dry-run 2>&1 | tee log"}, true},
+		{[]string{"sh", "-c", `rspec "--dry"-run`}, true},
+		{[]string{"sh", "-c", "OPTS=--dry-run; rspec $OPTS"}, true},
+		{[]string{"env", "OPTS=--dry-run", "bin/test"}, true},
+		{[]string{"make", "spec", "RSPEC_OPTS=--dry-run --color"}, true},
 		{[]string{"ssh", "h", "-t", "cd /app && rspec --dry-run"}, true},
 		{[]string{"ssh", "h", "-t", "bin/test --dry-run"}, true},
+		{[]string{"kubectl", "exec", "pod", "--", "ssh", "h", "-t", "bin/test --dry-run"}, true},
 		{[]string{"docker", "run", "-e", "SPEC_OPTS=--dry-run", "image", "rspec"}, true},
-		{[]string{"sh", "-c", "bundle exec rspec -e 'supports --dry-run'"}, false},
-		{[]string{"ssh", "h", "-t", "cd /app && rspec -e --dry-run"}, false},
+		{[]string{"docker", "run", "--name", "rspec", "-e", "SPEC_OPTS=--dry-run", "image", "rspec"}, true},
+		{[]string{"kubectl", "--dry-run=client", "run", "x", "--", "rspec"}, false},
 		{[]string{"bundle", "exec", "rspec", "-t", "--dry-run"}, false},
+		{[]string{"bundle", "exec", "rspec", "-e", "supports --dry-run"}, false},
+		{[]string{"parallel_rspec", "--", "-e", "supports --dry-run"}, false},
+		{[]string{"sh", "-c", `exec bundle exec rspec "$@"`, "--", "-e", "supports --dry-run"}, false},
+		// Text that cannot be told from the option is refused.
+		{[]string{"sh", "-c", "bundle exec rspec -e 'supports --dry-run'"}, true},
+		{[]string{"bin/test", "-e", "supports --dry-run"}, true},
 	} {
-		if got := OptionsAskDryRun(test.argv, nil); got != test.want {
+		if got := OptionsAskDryRun(t.TempDir(), test.argv, nil); got != test.want {
 			t.Errorf("%q: %t, want %t", test.argv, got, test.want)
 		}
 	}
+}
+
+// LPCV-V0-090: a selector that ends in rspec does not hide where RSpec's own
+// arguments start.
+func TestLPCVV0090SelectorNamedRSpec(t *testing.T) {
+	requireHost(t)
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("XDG_CONFIG_HOME", "")
+	t.Setenv("SPEC_OPTS", "")
+	rspec := []string{fakeRSpec(t, strings.Replace(dryRunReport, "CORVINT_RUNTIME", "", 1), 0), "-e", "supports --dry-run"}
+	requireDryRun(t, run(t, Config{Dir: repository(t), RSpec: rspec, Specs: []string{"spec/rspec"}}), false)
 }

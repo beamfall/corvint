@@ -2217,8 +2217,11 @@ projection is recomputed from observations. The document is a preview and is nev
   them. RSpec's stock JSON report does not mark one, so for a stock formatter run the provider looks
   for `--dry-run` or another spelling RSpec accepts for it, before the run, in the command,
   `SPEC_OPTS`, and the `--options` file the command names or, without one, `.rspec`, `.rspec-local`
-  and the user's global RSpec options files, which such a file replaces; the Corvint formatter reports the setting itself (`LPCV-V0-136`). A stock run does not reveal a dry run set by
-  spec code (`config.dry_run = true`) or only inside a container. A `--dir` outside a Git worktree or secret-shaped, an extra argument or a `--spec`
+  and the user's global RSpec options files, which such a file replaces; the Corvint formatter reports the setting itself (`LPCV-V0-136`). The text of an RSpec option, such as
+  `--example`, is not the option. Where the provider cannot tell the two apart (before RSpec's own
+  arguments in the command, or in an options file that holds ERB) it assumes a dry run; the Corvint
+  formatter settles such a run. A stock run does not reveal a dry run set by
+  spec code (`config.dry_run = true`), computed by ERB in an options file or set only inside a container. A `--dir` outside a Git worktree or secret-shaped, an extra argument or a `--spec`
   that is not project-relative is refused with exit 2 and no document. A failed example exits 0.
 - `LPCV-V0-091`: (accepted under the owner's standing auto-accept (2026-10-11); V1-1797) With
   repeated `--exec-prefix` arguments (for example `docker compose run --rm app`), RSpec runs through
