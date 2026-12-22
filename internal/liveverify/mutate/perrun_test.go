@@ -23,7 +23,7 @@ func fakeLauncher(t *testing.T, script string) {
 	}
 	previous := findSandbox
 	findSandbox = func() (sandbox, error) {
-		return sandbox{name: "fake", confine: func([]string) ([]string, error) {
+		return sandbox{name: "fake", confine: func(_, _ []string) ([]string, error) {
 			return []string{shell, "-c", script, "launcher"}, nil
 		}}, nil
 	}
