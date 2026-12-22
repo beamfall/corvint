@@ -10,9 +10,9 @@ Build tasks in order. Each names its requirement IDs and its proof.
       in use, and this accepted change has used all thirty since 2026-11-09, so it holds them.
 - [x] 2 First commit: create `docs/specs/agent-packages-v1.md`; annotate PRS-V1-006 citations;
       regenerate the spec index. Proof: `make spec-requirements` lists AGT-V1-001 to 030.
-- [ ] 3 Check every NOT_VERIFIED upstream item, including the Codex `Stop` block reason and
+- [x] 3 Check every NOT_VERIFIED upstream item, including the Codex `Stop` block reason and
       `SessionStart` source `compact`, and record the result with URL and date (AGT-V1-013, 018).
-      Proof: a retained note per item.
+      Proof: a retained note per item: `docs/build-log/2026-12-22-agent-upstream-check.md`.
 - [ ] 4 Binary: `corvint agent hook`, `corvint agent manifest`, `corvint agent doctor` (one singular
       noun, no `agents` alias; D4), session state limited to paths, commit SHAs and timestamps in
       owner-readable files (D17), `CORVINT_HOOKS`, the `Stop` decision with loop guard, the
