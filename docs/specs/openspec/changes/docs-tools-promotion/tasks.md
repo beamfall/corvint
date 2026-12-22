@@ -1,11 +1,11 @@
 # Tasks: `docs-tools-promotion`
 
-Waits for the owner (DTP-D1 in `design.md`). Task 2.1 may start earlier, because it applies the
-accepted RCF-V1-011.
+The owner accepted DTP-D1 on 2026-12-22 (`design.md`), so every task may start. The labels change
+only in task 5.1, after the qualification of task 4.4 passes.
 
 ## 1. Spec
 
-- [ ] 1.1 Record the owner's answer to DTP-D1 in `design.md` and the acceptance log.
+- [x] 1.1 Record the owner's answer to DTP-D1 in `design.md` and the acceptance log.
   Requirements: DTP-V1-002. Proof: `script/acceptance-log-audit.sh` reports nothing for this change.
 - [ ] 1.2 Write `docs/specs/docs-tools-promotion-v1.md` from the accepted delta and index it.
   Requirements: DTP-V1-001 to DTP-V1-009. Proof: `make spec-requirements-check`.

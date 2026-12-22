@@ -90,7 +90,7 @@ the proposal header serves.
 | `context-proven-only` | Cut the unproven context surfaces (task packet, features, overview, ranking, traces, context benches) and keep the proven ones; re-home the instruction doctor; reduce the path brief (decision 0597) | decision 0594 item 1; PROD-TASK-006 | archived 2026-11-11 (`changes/archive/2026-11-11-context-proven-only/`) |
 | `deadcode-ratchet` | A pinned dead-function report with a shrinking baseline, then deletion of what it lists (V1-4801, V1-4827) | none named (owner decision R33, checklist O42) | waiting for owner |
 | `docs-mcp-hardening` | Honest docs checks and usable docs MCP tools | PROD-DOCS-001, 003, 005, 007, 009 | waiting for owner |
-| `docs-tools-promotion` | Outcome of every remaining `docs_*` tool; qualify and promote `docs_locate`, `docs_claims` and `docs_find_related` | PROD-DOCS-001, 009, 010 | waiting for owner |
+| `docs-tools-promotion` | Outcome of every remaining `docs_*` tool; qualify and promote `docs_locate`, `docs_claims` and `docs_find_related` | PROD-DOCS-001, 009, 010 | accepted |
 | `e2e-inventory-discovery` | Discovery of browser E2E tests into the inventory | PROD-TEST-004 | waiting for owner |
 | `fault-injection-harness` | Planted faults on the held-out repositories to test the no-missed-test claim (R19) | PROD-TEST-002, 011; PROD-INT-008 | auto-accepted |
 | `feature-map-from-flows` | Feature map generated from `.corvint/flows.json` (preview) | PROD-DOCS-004, 006, 011 | accepted |

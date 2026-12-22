@@ -99,12 +99,16 @@ Before a release carries the labels, revert the promotion commit. The three tool
 separate commit and stays. After publication, narrowing or removal follows the CMP-V1-004 notice
 rule. Reverting the runner commit also removes the query set and its owner rows.
 
-## Owner decisions (open)
+## Owner decisions
 
 - DTP-D1: may the input and output schemas of `corvint.docs_locate` (path lookup only),
   `corvint.docs_claims` (path and text lookup only) and `corvint.docs_find_related` join the stable
   set for 1.x, with every preview input of DTP-V1-002 and the batch answer left out?
   Recommended: yes, once DTP-V1-004 passes. This is the same kind of decision as RCF-D2.
+  Answer (owner, 2026-12-22): "Accept", to the question "Do you accept making those three
+  documentation tools part of the stable 1.x set once they pass qualification?". The question stated
+  path lookup for `docs_locate` and path and text lookup for `docs_claims`. The preview inputs and
+  the batch answer stay out. A tool that does not pass DTP-V1-004 stays experimental.
 
 ## Risks
 

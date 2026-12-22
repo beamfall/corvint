@@ -12,13 +12,12 @@ Requirement IDs this change modifies: CMP-V1-003 item 6 and CMP-V1-005
 (`compatibility-promise-v1.md`), for three more tools only
 Owner answers this change implements: the scope decision of 2026-12-22 recorded in V1-5831 (in
 scope for 1.0.0-rc.5, not deferred to 1.0.x)
-Intent status: proposed (written 2026-12-22; only the owner can accept it, because it adds to the
-stable set)
+Intent status: accepted (owner, 2026-12-22, DTP-D1 in `design.md`; written the same day)
 Delivery status: not-started
 Written before dispatch: yes. No lane has been started for this change.
 
 This change follows the G14 layout: `proposal.md` (this file), `design.md`, `tasks.md` and
-`specs/docs-tools-promotion/spec.md`. It is logged `pending-owner` in `../../acceptance-log.tsv`.
+`specs/docs-tools-promotion/spec.md`. It is logged `owner` in `../../acceptance-log.tsv`.
 
 ## Why
 
