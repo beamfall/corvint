@@ -1,7 +1,10 @@
 // SPDX-License-Identifier: Apache-2.0
 package linecov
 
-import "os"
+import (
+	"os"
+	"slices"
+)
 
 // FileByPath returns the indexed file. Callers must treat index storage as
 // immutable. The same lookup is used by Go and language plugins (LPCV-V0-7602).
@@ -32,6 +35,13 @@ func (ix *Index) BlocksAtLine(path string, line int32) []Block {
 		}
 	}
 	return out
+}
+
+// HasTests reports whether any test reached a block of path, without listing
+// them as TestsOfFile does.
+func (ix *Index) HasTests(path string) bool {
+	f, ok := ix.FileByPath(path)
+	return ok && slices.ContainsFunc(f.Blocks, func(b Block) bool { return len(b.Tests) != 0 })
 }
 
 // TestsOfFile returns each test that reached any block of path, in index order.

@@ -79,7 +79,7 @@ func AnalyzeLines(ix *linecov.Index, diffs []linecov.FileDiff, src Sources) line
 		if !ok {
 			return fail("uninstrumented file %s", d.Path)
 		}
-		if len(ix.TestsOfFile(d.Path)) == 0 {
+		if !ix.HasTests(d.Path) {
 			return fail("unexecuted file %s", d.Path)
 		}
 		if f.OID != d.OldOID {
