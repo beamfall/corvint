@@ -193,7 +193,11 @@ func afterLast(argv []string, named func(string) bool) int {
 	return len(argv)
 }
 
-func namesRSpec(word string) bool { return filepath.Base(word) == "rspec" }
+// namesRSpec reports whether word can be the rspec command. An assignment whose
+// value is a path to something of that name (APP_ROOT=/srv/rspec) is not.
+func namesRSpec(word string) bool {
+	return filepath.Base(word) == "rspec" && !assignment.MatchString(word)
+}
 
 // launcher is a word that can come before rspec and only starts it.
 func launcher(word string) bool {
@@ -203,10 +207,12 @@ func launcher(word string) bool {
 // rspecArguments is the index in argv from which every word is RSpec's, and
 // whether that is certain. It is where rspec is the command that argv runs. A
 // host, container or path can have that name too (ssh rspec -t "rake spec"), so
-// after any other program the last word that names rspec is only a guess. When
-// no word does, RSpec's arguments follow the last "--" if an option comes next,
-// since any other word there may be a command; start is len(argv) when nothing
-// shows where they are.
+// after any other program the last word that names rspec is only a guess, unless
+// it follows bundle exec and no ssh, which has the remote shell split the words
+// again. When no word names rspec, its arguments follow the last "--" if an option
+// comes next, since any other word there may be a command. An assignment there
+// makes it a guess, since -e is also how docker sets one. start is len(argv) when
+// nothing shows where they are.
 func rspecArguments(argv []string) (start int, certain bool) {
 	first := slices.IndexFunc(argv, namesRSpec)
 	if first < 0 {
@@ -214,11 +220,12 @@ func rspecArguments(argv []string) (start int, certain bool) {
 		if start < len(argv) && !strings.HasPrefix(argv[start], "-") {
 			start = len(argv)
 		}
-		return start, true
+		return start, !slices.ContainsFunc(argv[start:], assignment.MatchString)
 	}
 	before := argv[:first]
 	if !slices.ContainsFunc(before, func(word string) bool { return !launcher(word) }) ||
-		first > 1 && filepath.Base(before[first-2]) == "bundle" && before[first-1] == "exec" {
+		first > 1 && filepath.Base(before[first-2]) == "bundle" && before[first-1] == "exec" &&
+			!slices.ContainsFunc(before, func(word string) bool { return filepath.Base(word) == "ssh" }) {
 		return first + 1, true
 	}
 	return afterLast(argv, namesRSpec), false

@@ -208,8 +208,37 @@ func trimReceiver(before string) string {
 func opensGroup(text, before string) bool {
 	opened := strings.HasSuffix(before, "(")
 	callee := strings.TrimRight(text[:max(len(before)-1, 0)], " \t")
-	return opened && (callee == "" || !strings.ContainsRune("\"'`])>", rune(callee[len(callee)-1])) &&
+	return opened && (statementStart.MatchString(callee) || closesCondition(before[:len(before)-1]) || callee == "" || !strings.ContainsRune("\"'`])>", rune(callee[len(callee)-1])) &&
 		strings.TrimRightFunc(callee, isIdentifier) == callee)
+}
+
+// statementStart is a keyword that an expression follows, so that a parenthesis
+// after it opens no arguments.
+var statementStart = regexp.MustCompile(`(?:^|\W)(?:else|return|in)$`)
+
+// conditionStart is a keyword whose parentheses hold a condition or a loop.
+var conditionStart = regexp.MustCompile(`(?:^|\W)(?:if|while|for)\s*$`)
+
+// closesCondition reports whether code ends in the parenthesis that closes the
+// condition of a statement: "if (enabled)".
+func closesCondition(code string) bool {
+	code = strings.TrimRight(code, " \t")
+	if !strings.HasSuffix(code, ")") {
+		return false
+	}
+	depth := 0
+	for at := len(code) - 1; at >= 0; at-- {
+		switch code[at] {
+		case ')':
+			depth++
+		case '(':
+			depth--
+		}
+		if depth == 0 {
+			return conditionStart.MatchString(code[:at])
+		}
+	}
+	return false
 }
 
 func isIdentifier(r rune) bool { return r == '_' || unicode.IsLetter(r) || unicode.IsDigit(r) }

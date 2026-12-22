@@ -144,6 +144,12 @@ func TestBuildScriptReachesDependentModules_KATV0006(t *testing.T) {
 		{"parenthesized sibling as a receiver", map[string]string{
 			"build.gradle.kts": "with ((project(\":app\"))) { dependencies { add(\"api\", project(\":core-api\")) } }\n",
 		}, "core-api", every},
+		{"parenthesized sibling after a condition", map[string]string{
+			"build.gradle.kts": "if (file(\"a)\").exists()) (project(\":app\")).apply { dependencies { add(\"api\", project(\":core-api\")) } }\n",
+		}, "core-api", every},
+		{"parenthesized sibling after else", map[string]string{
+			"build.gradle.kts": "if (offline) println() else (project(\":app\")).apply { dependencies { add(\"api\", project(\":core-api\")) } }\n",
+		}, "core-api", every},
 		{"typed configuration of a sibling", map[string]string{
 			"build.gradle.kts": "configure<Project>(project(\":app\")) { dependencies { add(\"api\", project(\":core-api\")) } }\n",
 		}, "core-api", every},
@@ -156,6 +162,7 @@ func TestBuildScriptReachesDependentModules_KATV0006(t *testing.T) {
 		{"dependency block on a quoted configuration stays narrow", home("\"implementation\"(project(\":core-api\")) { isTransitive = false }"), "core-api", []string{coreTest, homeTest}},
 		{"dependency block on a backticked configuration stays narrow", home("`implementation`(project(\":core-api\")) { isTransitive = false }"), "core-api", []string{coreTest, homeTest}},
 		{"dependency block on an indexed configuration stays narrow", home("configurations[\"api\"](project(\":core-api\")) { isTransitive = false }"), "core-api", []string{coreTest, homeTest}},
+		{"dependency block on a looked-up configuration stays narrow", home("configurations.getByName(\"api\")(project(\":core-api\")) { isTransitive = false }"), "core-api", []string{coreTest, homeTest}},
 		{"scoped typed extension stays narrow", map[string]string{
 			"feature/home/build.gradle.kts": "with(extensions) { configure<Android>(\"android\") { } }\ndependencies { implementation(project(\":core-api\")) }\n",
 		}, "core-api", []string{coreTest, homeTest}},

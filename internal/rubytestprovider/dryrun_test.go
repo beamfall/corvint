@@ -216,6 +216,10 @@ func TestLPCVV0090DryRunInACommandLine(t *testing.T) {
 		{[]string{"ssh", "rspec", "-t", "cd /app && SPEC_OPTS=--dry-run bundle exec rake spec"}, true},
 		{[]string{"ssh", "rspec", "-t", "env SPEC_OPTS=--dry-run rake spec"}, true},
 		{[]string{"docker", "exec", "rspec", "bash", "-ce", "bin/rspec.sh --dry-run"}, true},
+		{[]string{"env", "APP_ROOT=/srv/rspec", "docker", "exec", "-e", "SPEC_OPTS=--dry-run", "app", "bundle", "exec", "rspec"}, true},
+		{[]string{"env", "APP_ROOT=/srv/rspec", "docker", "exec", "app", "bash", "-ce", "bundle exec rspec --dry-run"}, true},
+		{[]string{"npm", "run", "spec", "--", "-e", "SPEC_OPTS=--dry-run", "app"}, true},
+		{[]string{"ssh", "ci", "bundle", "exec", "rspec", "-e", "supports --dry-run"}, true}, // the host splits it again
 		// Text that cannot be told from the option is refused.
 		{[]string{"docker", "exec", "app", "rspec", "-e", "supports --dry-run"}, true},
 		{[]string{"sh", "-c", "bundle exec rspec -e 'supports --dry-run'"}, true},
