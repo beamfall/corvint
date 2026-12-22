@@ -2,10 +2,12 @@
 package main
 
 import (
+	"context"
 	"fmt"
 	"io"
 	"maps"
 	"os"
+	"os/exec"
 	"slices"
 	"strings"
 
@@ -13,6 +15,7 @@ import (
 	"github.com/Beamfall/corvint/internal/gokernel"
 	"github.com/Beamfall/corvint/internal/liveverify/affected"
 	"github.com/Beamfall/corvint/internal/liveverify/affected/typescript"
+	"github.com/Beamfall/corvint/internal/selectionpolicy"
 	"github.com/Beamfall/corvint/internal/testid"
 	"github.com/Beamfall/corvint/internal/testrunner/killswitch"
 )
@@ -26,6 +29,23 @@ func affectedSelectionSwitch() (killswitch.Switch, error) {
 		return killswitch.Switch{}, &gokernel.Error{Code: killswitch.CodeUnknown, Message: err.Error()}
 	}
 	return selectionSwitch, nil
+}
+
+// withConfirmedMisses is selectionSwitch with each runner the committed
+// selection policy blocks also sent to its full command: a confirmed miss
+// turns its runner's narrowing off through the switch every surface already
+// honours (RSP-V0-037). The policy is read at each revision and, when worktree
+// is set, in root's working tree; a change can add a block, never remove one
+// that its base still holds. Without a policy the switch is returned as it is.
+func withConfirmedMisses(ctx context.Context, root string, selectionSwitch killswitch.Switch, worktree bool, revisions ...string) killswitch.Switch {
+	gitExecutable, lookErr := exec.LookPath("git")
+	git := func(arguments ...string) ([]byte, error) {
+		if lookErr != nil {
+			return nil, lookErr
+		}
+		return hermeticGitCommand(ctx, gitExecutable, root, arguments...).Output()
+	}
+	return selectionpolicy.Read(git, root, worktree, revisions...).Apply(selectionSwitch)
 }
 
 // affectedPlans reports whether the invocation plans a selection. The other
@@ -64,13 +84,13 @@ func applyAffectedSwitch(receipt any, selectionSwitch killswitch.Switch) any {
 		planned.Plan.Unknown = affectedSwitchUnknown(planned.Plan.Unknown, selectionSwitch)
 		if selectionSwitch.Full(testid.Go) {
 			planned.LineSelection = nil
-			planned.Advice, planned.Provider.Go = affectedGoInFull(planned.Advice, planned.Provider.Go)
+			planned.Advice, planned.Provider.Go = affectedGoInFull(planned.Advice, planned.Provider.Go, affectedInFullReason(selectionSwitch, testid.Go))
 		}
 		if selectionSwitch.Full(testid.RSpec) {
-			planned.Advice.Checks = affectedCommandInFull(planned.Advice.Checks, adviceAdvisoryRSpec)
+			planned.Advice.Checks = affectedCommandInFull(planned.Advice.Checks, adviceAdvisoryRSpec, affectedInFullReason(selectionSwitch, testid.RSpec))
 		}
 		if selectionSwitch.Full(testid.Pytest) {
-			planned.Advice.Checks = affectedCommandInFull(planned.Advice.Checks, adviceAdvisoryPytest)
+			planned.Advice.Checks = affectedCommandInFull(planned.Advice.Checks, adviceAdvisoryPytest, affectedInFullReason(selectionSwitch, testid.Pytest))
 		}
 		if selectionSwitch.Full(testid.Playwright) {
 			if planned.Advice.TestSelection != nil {
@@ -98,13 +118,21 @@ func applyAffectedSwitch(receipt any, selectionSwitch killswitch.Switch) any {
 	return receipt
 }
 
-const affectedInFullReason = "runs every test of this runner: " + killswitch.Env + " turns its selection off"
+// affectedInFullReason names what turned runner's selection off: the variable
+// when its own value does, otherwise the committed selection policy.
+func affectedInFullReason(selectionSwitch killswitch.Switch, runner string) string {
+	source := selectionpolicy.Path
+	if selectionSwitch.Raw == "full" || slices.Contains(selectionSwitch.Named, runner) {
+		source = killswitch.Env
+	}
+	return "runs every test of this runner: " + source + " turns its selection off"
+}
 
 // affectedGoInFull makes the Go projection and its advisory command name every
 // package with tests. A projection with no module path, or a graph with no Go
 // test, stays as it is. More packages than one bundle holds leave no list and
 // no command, as they do for a selection.
-func affectedGoInFull(advice affectedAdvice, provider affectedGoProvider) (affectedAdvice, affectedGoProvider) {
+func affectedGoInFull(advice affectedAdvice, provider affectedGoProvider, reason string) (affectedAdvice, affectedGoProvider) {
 	if provider.State == providerStateModuleUnknown || len(provider.all) == 0 {
 		return advice, provider
 	}
@@ -128,21 +156,21 @@ func affectedGoInFull(advice affectedAdvice, provider affectedGoProvider) (affec
 	}
 	provider.Packages, provider.State = provider.all, providerStateRunnable
 	advice.Checks = slices.Insert(advice.Checks, at, affectedCheck{
-		Command: adviceAdvisoryGoTest + " " + shellQuoteJoin(provider.all), Kind: adviceKindAdvisory, Reason: affectedInFullReason, Source: adviceSourcePlan,
+		Command: adviceAdvisoryGoTest + " " + shellQuoteJoin(provider.all), Kind: adviceKindAdvisory, Reason: reason, Source: adviceSourcePlan,
 	})
 	return advice, provider
 }
 
 // affectedCommandInFull drops the file operands of a runner's advisory
 // command. The operands are quoted repository paths that start with "./".
-func affectedCommandInFull(checks []affectedCheck, runner string) []affectedCheck {
+func affectedCommandInFull(checks []affectedCheck, runner, reason string) []affectedCheck {
 	checks = slices.Clone(checks)
 	for index, check := range checks {
 		if check.Source != adviceSourcePlan {
 			continue
 		}
 		if prefix, _, found := strings.Cut(check.Command, runner+" './"); found {
-			checks[index].Command, checks[index].Reason = prefix+runner, affectedInFullReason
+			checks[index].Command, checks[index].Reason = prefix+runner, reason
 		}
 	}
 	return checks

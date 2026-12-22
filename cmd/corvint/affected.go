@@ -929,6 +929,12 @@ func runAffected(ctx context.Context, invocation affectedInvocation, stdout, std
 			emitError(stderr, err)
 			return 2
 		}
+		if invocation.Head != "" {
+			// The root's checkout is not what --head plans.
+			selectionSwitch = withConfirmedMisses(ctx, invocation.Root, selectionSwitch, false, invocation.Base, invocation.Head)
+		} else {
+			selectionSwitch = withConfirmedMisses(ctx, invocation.Root, selectionSwitch, true, invocation.Base, "HEAD")
+		}
 	}
 	if invocation.PlaywrightList != "" {
 		return runAffectedDiscovery(ctx, invocation, stdout, stderr)

@@ -49,6 +49,9 @@ type Switch struct {
 	// Named are the runners as the value lists them, in order, a repeated
 	// name included.
 	Named []string
+	// Causes are the reasons Force gave, in order and unique: what sends a
+	// runner to its full command beside the variable's own value.
+	Causes []string
 }
 
 // Active reports whether the switch forces any runner to run in full.
@@ -57,12 +60,37 @@ func (s Switch) Active() bool { return s.All || len(s.Runners) != 0 }
 // Full reports whether runner runs its full command under the switch.
 func (s Switch) Full(runner string) bool { return s.All || slices.Contains(s.Runners, runner) }
 
-// Describe is the switch as one line a surface prints, naming the raw value.
-func (s Switch) Describe() string {
-	if s.All {
-		return Reason + ": " + Env + "=" + s.Raw + " makes every runner run its full command"
+// Force is s with runners also sent to their full command, every runner when
+// none is named, because of cause. It only widens: nothing s forces is
+// released. A confirmed miss turns its runner off through it
+// (internal/selectionpolicy, RSP-V0-037), so every surface that honours the
+// variable honours the miss too. s is not edited.
+func (s Switch) Force(cause string, runners ...string) Switch {
+	s.All = s.All || len(runners) == 0
+	s.Runners = sortedUnique(slices.Concat(s.Runners, runners))
+	if !slices.Contains(s.Causes, cause) {
+		s.Causes = append(slices.Clone(s.Causes), cause)
 	}
-	return Reason + ": " + Env + "=" + s.Raw + " makes " + strings.Join(s.Runners, ", ") + " run the full command on every instance"
+	return s
+}
+
+// Describe is the switch as one line a surface prints: the raw value first,
+// when the variable is set, then each cause Force gave.
+func (s Switch) Describe() string {
+	causes := s.Causes
+	if s.Raw != "" || len(causes) == 0 {
+		effect := "every runner run its full command"
+		if s.Raw != "full" {
+			effect = strings.Join(sortedUnique(slices.Clone(s.Named)), ", ") + " run the full command on every instance"
+		}
+		causes = slices.Concat([]string{Env + "=" + s.Raw + " makes " + effect}, causes)
+	}
+	return Reason + ": " + strings.Join(causes, "; ")
+}
+
+func sortedUnique(runners []string) []string {
+	slices.Sort(runners)
+	return slices.Compact(runners)
 }
 
 // Accepted names the accepted forms, for a refusal message.
@@ -86,17 +114,13 @@ func Parse(value string) (Switch, error) {
 	if !ok || list == "" {
 		return Switch{}, unknown(value)
 	}
-	var runners []string
-	for _, runner := range strings.Split(list, ",") {
+	named := strings.Split(list, ",")
+	for _, runner := range named {
 		if !testid.KnownRunner(runner) {
 			return Switch{}, unknown(value)
 		}
-		if !slices.Contains(runners, runner) {
-			runners = append(runners, runner)
-		}
 	}
-	slices.Sort(runners)
-	return Switch{Raw: value, Runners: runners, Named: strings.Split(list, ",")}, nil
+	return Switch{Raw: value, Runners: sortedUnique(slices.Clone(named)), Named: named}, nil
 }
 
 // FromEnv parses the switch from getenv(Env).

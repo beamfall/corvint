@@ -473,6 +473,7 @@
       "callers": [
         ".github/macos/shard.py",
         "Makefile",
+        "cmd/corvint/selection_parity_unix_test.go",
         "conformance/release-artifact-v0/release_notes_platform_claims_test.go",
         "internal/analyzershell/analyze_test.go",
         "internal/liveverify/affected/golang/golang_test.go",

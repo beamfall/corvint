@@ -658,7 +658,9 @@ holes: a test the selection should run goes unrun without a refusal or a finding
   a Git stamp); `manifest-producer-unverified` when that commit is absent here, is not HEAD or an
   ancestor of HEAD, or git cannot compare it; `manifest-producer-stale` when it is an ancestor of
   HEAD from which a non-test Go source file, `go.mod` or `go.sum` differs (the AFP-V0-846 rule,
-  narrowed to descendants, so a selection a pre-fix binary computed never runs). `--plan` prints
+  narrowed to descendants, so a selection a pre-fix binary computed never runs); and
+  `manifest-confirmed-miss` when the committed selection policy records a confirmed Go miss the
+  manifest does not state (AZU-V0-10041). `--plan` prints
   `heavy.sh: REFUSE CODE WHY`, then `fix: ...` naming the rebuild (`go install ./cmd/corvint`, or
   `go run ./cmd/corvint`) and the regenerate command (`corvint test --base <origin/main sha>
   --dry-run --manifest PATH`), then the stdout marker `heavy.sh: REFUSED CODE (exit 2)`; an

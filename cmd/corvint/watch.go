@@ -135,8 +135,11 @@ func runWatch(ctx context.Context, root string, args []string, stdin io.Reader, 
 	if err != nil {
 		return watchRefuse(diagnostic, killswitch.CodeUnknown, err.Error())
 	}
-	if selectionSwitch.Full(testid.Go) {
+	refuseFull := func() int {
 		return watchRefuse(diagnostic, killswitch.CodeActive, selectionSwitch.Describe()+"; watch answers only narrowed Go selections, so run corvint test for the full command")
+	}
+	if selectionSwitch.Full(testid.Go) {
+		return refuseFull()
 	}
 	if root == "" {
 		root = "."
@@ -145,6 +148,10 @@ func runWatch(ctx context.Context, root string, args []string, stdin io.Reader, 
 	if err != nil {
 		emitError(diagnostic, err)
 		return 2
+	}
+	// RSP-V0-037: so is a confirmed Go miss the checkout records.
+	if selectionSwitch = withConfirmedMisses(ctx, resolved, selectionSwitch, true, "HEAD"); selectionSwitch.Full(testid.Go) {
+		return refuseFull()
 	}
 	ix, err := linecov.Open(*index)
 	if err != nil {

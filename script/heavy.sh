@@ -1883,12 +1883,60 @@ not_admitted() {
   printf 'heavy.sh: HEAVY_SELECTION=%s not admitted: %s\n' "$HEAVY_SELECTION" "$1" >&2
 }
 
+# confirmed_miss_perl MANIFEST: RSP-V0-037/038. Reads .corvint/selection-policy.json in the working
+# tree, at HEAD and at the manifest's base. Exits 1 with one stdout line when it blocks Go and the
+# manifest neither has scope FULL nor states the block in killSwitch. A policy, commit or runner
+# this check cannot read counts as a block, so a doubt asks for a new manifest and never passes.
+confirmed_miss_perl='
+use strict; use warnings; use JSON::PP;
+my $file = ".corvint/selection-policy.json";
+sub blocked { print "$_[0]\n"; exit 1 }
+open(my $fh, "<", $ARGV[0]) or exit 0; # manifest_perl refuses it
+my $m = eval { local $/; JSON::PP->new->decode(<$fh>) };
+ref $m eq "HASH" or exit 0;
+my $kill = defined $m->{killSwitch} && !ref $m->{killSwitch} ? $m->{killSwitch} : "";
+my $full = ($m->{scope} // "") eq "FULL";
+sub check {
+  my ($where, $raw) = @_;
+  my $p = eval { JSON::PP->new->utf8->decode($raw) };
+  my $known = ref $p eq "HASH" && ($p->{profile} // "") eq "corvint-selection-policy/0" && $raw !~ /\\u/
+    && !grep({ !/^(profile|samplingRate|misses)$/ } keys %$p) && (() = $raw =~ /"misses"/g) <= 1
+    && (!exists $p->{samplingRate} || defined $p->{samplingRate} && $p->{samplingRate} =~ /^(0(\.[0-9]{1,9})?|1(\.0{1,9})?)\z/)
+    && ref($p->{misses} // []) eq "ARRAY" && !grep { ref $_ ne "HASH" || ($_->{id} // "") !~ /^[a-z0-9][a-z0-9._-]{0,63}\z/ } @{ $p->{misses} // [] };
+  return if $full;
+  if (!$known) {
+    index($kill, $file) >= 0 or blocked("$file $where cannot be read here, and $ARGV[0] does not state it");
+    return;
+  }
+  for my $miss (@{ $p->{misses} // [] }) {
+    next if ($miss->{runner} // "") =~ /^(vitest|jest|playwright|pytest|rspec|minitest)\z/;
+    index($kill, "confirmed miss $miss->{id} in $file ") >= 0 or blocked("$file $where records confirmed miss $miss->{id}, which runs every Go package, and $ARGV[0] does not state it");
+  }
+}
+sub git { open(my $g, "-|", "git", @_) or return; binmode $g; local $/; my $out = <$g>; close $g or return; return $out // "" }
+if (-e $file || -l $file) {
+  my $raw = "";
+  if (-f $file && !-l $file && open(my $f, "<:raw", $file)) { local $/; $raw = <$f> // "" }
+  check("in the working tree", $raw);
+}
+my $base = defined $m->{base} && !ref $m->{base} ? $m->{base} : "";
+for my $at (["at HEAD", "HEAD"], $base eq "" ? () : ["at base " . substr($base, 0, 12), $base]) {
+  my ($where, $commit) = @$at;
+  my $listed = git("ls-tree", "-z", "$commit^{commit}", "--", $file);
+  if (!defined $listed) { check("($where not readable)", ""); next }
+  next if $listed eq "";
+  my $raw = $listed =~ /^100(?:644|755) blob ([0-9a-f]+)\t/ ? git("cat-file", "blob", $1) : "";
+  check($where, $raw // "");
+}
+'
+
 # manifest_producer_check MANIFEST: TSP-V0-8131 (V1-5011). A corvint-test-manifest/0 names the HEAD
 # it was planned for (source.head) and, since STR-V0-8301, the commit of the corvint that wrote it
 # (producer.commit). Succeeds when source.head is HEAD and the producer is HEAD itself, or an
 # ancestor of HEAD from which no non-test Go source, go.mod or go.sum differs (the AFP-V0-846
 # staleness rule, narrowed to descendants). Otherwise sets producer_code (manifest-head,
-# manifest-producer-missing, manifest-producer-unverified or manifest-producer-stale), producer_why
+# manifest-producer-missing, manifest-producer-unverified, manifest-producer-stale or
+# manifest-confirmed-miss), producer_why
 # and producer_fix (the regenerate command) and returns 1. A manifest Perl cannot parse, or of
 # another profile, returns 0 so manifest_perl refuses it as before. Only git reads run.
 manifest_producer_check() {
@@ -1927,6 +1975,14 @@ manifest_producer_check() {
         producer_code=manifest-producer-stale producer_why="manifest-producer-stale: $manifest was written by corvint built from ${producer:0:12}, and $count Go source path(s) differ at HEAD ${head:0:12}: $shown"
       fi
     fi
+  fi
+  # RSP-V0-037/038: a confirmed Go miss runs every Go package, also from a manifest whose planner
+  # did not read the selection policy or ran before the miss was recorded.
+  if [[ -z $producer_code ]]; then
+    producer_why=$(perl -e "$confirmed_miss_perl" "$manifest" 2> /dev/null) || {
+      producer_code=manifest-confirmed-miss
+      producer_why="manifest-confirmed-miss: ${producer_why:-the selection policy could not be checked}"
+    }
   fi
   [[ -z $producer_code ]]
 }

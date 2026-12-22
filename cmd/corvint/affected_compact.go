@@ -311,6 +311,7 @@ func affectedDecideVerdict(ctx context.Context, root string, full *affectedRecei
 	if err != nil {
 		return err
 	}
+	selectionSwitch = withConfirmedMisses(ctx, root, selectionSwitch, true, full.Range.Base, "HEAD")
 	testInventoryScope(ctx, root, &input, selectionSwitch)
 	verdict := input.SelectionVerdict()
 	full.selection = &verdict

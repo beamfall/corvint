@@ -70,7 +70,7 @@ about their safety as a triggered step.
 
 Where each row was verified:
 
-- `affected`: profile `cmd/corvint/affected.go:42@af9fb447`; exits `cmd/corvint/affected.go:922-1017@50fa11a0`; its
+- `affected`: profile `cmd/corvint/affected.go:42@af9fb447`; exits `cmd/corvint/affected.go:922-1023@ac6b86e0`; its
   refusals are emitted without the ledger recorder (`cmd/corvint/main.go:664-669@234e1cc0`); help text
   "runs no test, writes no repository state" (`cmd/corvint/help.go:471@f024c3ab`).
 - `impact --base`: profile `internal/contextindex/range_impact.go:24@49493543`; exits and ledger calls

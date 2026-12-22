@@ -1,0 +1,160 @@
+// SPDX-License-Identifier: Apache-2.0
+
+package main
+
+import (
+	"bytes"
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/Beamfall/corvint/internal/selectionpolicy"
+)
+
+func tool(arguments ...string) (int, string, string) {
+	var stdout, stderr bytes.Buffer
+	code := run(arguments, &stdout, &stderr)
+	return code, stdout.String(), stderr.String()
+}
+
+func fixtureGit(t *testing.T, root string, arguments ...string) string {
+	t.Helper()
+	command := exec.Command("git", append([]string{"-C", root, "-c", "user.name=t", "-c", "user.email=t@example.invalid", "-c", "commit.gpgsign=false"}, arguments...)...)
+	command.Env = append(os.Environ(), "GIT_CONFIG_GLOBAL="+os.DevNull, "GIT_CONFIG_NOSYSTEM=1")
+	out, err := command.CombinedOutput()
+	if err != nil {
+		t.Fatalf("git %v: %v %s", arguments, err, out)
+	}
+	return strings.TrimSpace(string(out))
+}
+
+// policyAt commits body as the policy (none when empty) and returns the commit.
+func policyAt(t *testing.T, body string) (root, commit string) {
+	t.Helper()
+	root = t.TempDir()
+	fixtureGit(t, root, "init", "-q")
+	if body != "" {
+		writePolicy(t, root, body)
+		fixtureGit(t, root, "add", "-A")
+	}
+	fixtureGit(t, root, "commit", "-q", "--allow-empty", "-m", "base")
+	return root, fixtureGit(t, root, "rev-parse", "HEAD")
+}
+
+func writePolicy(t *testing.T, root, body string) {
+	t.Helper()
+	path := filepath.Join(root, filepath.FromSlash(selectionpolicy.Path))
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte(body), 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// RSP-V0-037: the rate comes from the compared base alone, an unset one is
+// refused rather than defaulted, and one pair of commits always decides alike.
+func TestRSPV0037SamplingNeedsTheOwnersRate(t *testing.T) {
+	head := strings.Repeat("b", 40)
+	for name, c := range map[string]struct {
+		body, want string
+		code       int
+	}{
+		"no policy":  {"", "sampling-rate-unset", 2},
+		"no rate":    {`{"profile":"corvint-selection-policy/0"}`, "sampling-rate-unset", 2},
+		"unreadable": {`{"profile":"corvint-selection-policy/0","samplingRate":0.5}`, "policy-unreadable", 2},
+		"zero":       {`{"profile":"corvint-selection-policy/0","samplingRate":"0"}`, `"sampled": false`, 0},
+		"one":        {`{"profile":"corvint-selection-policy/0","samplingRate":"1"}`, `"sampled": true`, 0},
+	} {
+		t.Run(name, func(t *testing.T) {
+			root, base := policyAt(t, c.body)
+			// The working tree's rate must not count.
+			writePolicy(t, root, `{"profile":"corvint-selection-policy/0","samplingRate":"0.5"}`)
+			code, stdout, stderr := tool("sampled", "--root", root, "--base", base, "--head", head)
+			if code != c.code || !strings.Contains(stdout+stderr, c.want) || (code == 0) != (stderr == "") || (code == 0) != (stdout != "") {
+				t.Fatalf("exit %d stdout %s stderr %s", code, stdout, stderr)
+			}
+		})
+	}
+	root, _ := policyAt(t, "")
+	for _, base := range []string{"HEAD", strings.Repeat("c", 40)} {
+		if code, _, stderr := tool("sampled", "--root", root, "--base", base, "--head", head); code != 2 || !strings.Contains(stderr, "commit-invalid") {
+			t.Errorf("base %s: exit %d %s", base, code, stderr)
+		}
+	}
+	hits := 0
+	for index := range 10000 {
+		if draw(strings.Repeat("a", 40), fmt.Sprintf("%040x", index)) < 0.1 {
+			hits++
+		}
+	}
+	if hits < 850 || hits > 1150 {
+		t.Errorf("a rate of 0.1 sampled %d of 10000 heads", hits)
+	}
+}
+
+const confirmedCheck = `{"profile":"corvint-main-miss-check/0","runId":7,"sha":"` + sha + `","epoch":3,"results":[
+{"pr":11,"merge":"` + sha + `","base":"` + base + `","verdict":"CONFIRMED","packages":[{"package":"example.test/m/a","verdict":"flake"},{"package":"example.test/m/b","verdict":"confirmed"}]},
+{"pr":12,"merge":"` + sha + `","base":"` + base + `","verdict":"FLAKE","packages":[{"package":"example.test/m/c","verdict":"flake"}]},
+{"pr":13,"merge":null,"base":null,"verdict":"UNCONFIRMED","packages":[{"package":"example.test/m/d","verdict":"unconfirmed"}]}]}`
+
+const (
+	sha  = "dddddddddddddddddddddddddddddddddddddddd"
+	base = "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"
+)
+
+// RSP-V0-057: only a confirmed package becomes a record; a flake or an
+// unconfirmed suspicion never does. The rate and earlier records are kept, the
+// same document adds nothing twice, and no file is written.
+func TestRSPV0057OnlyAConfirmedMissIsRecorded(t *testing.T) {
+	root := t.TempDir()
+	check := filepath.Join(t.TempDir(), "check.json")
+	write := func(body string) {
+		if err := os.WriteFile(check, []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write(confirmedCheck)
+	code, stdout, stderr := tool("record", "--root", root, "--check", check)
+	if code != 0 {
+		t.Fatalf("exit %d %s", code, stderr)
+	}
+	policy, err := selectionpolicy.Decode([]byte(stdout))
+	if err != nil || len(policy.Misses) != 1 || policy.SamplingRate != nil {
+		t.Fatalf("policy %+v: %v", policy, err)
+	}
+	if miss := policy.Misses[0]; miss.ID != "run7-pr11-1" || miss.Runner != "go" || miss.Test != "example.test/m/b" || miss.Base != base || miss.Head != sha {
+		t.Errorf("miss %+v", miss)
+	}
+	if entries, err := os.ReadDir(root); err != nil || len(entries) != 0 {
+		t.Errorf("record wrote into the repository: %v %v", entries, err)
+	}
+
+	writePolicy(t, root, strings.Replace(stdout, `"misses"`, `"samplingRate": "0.1", "misses"`, 1))
+	code, again, stderr := tool("record", "--root", root, "--check", check)
+	policy, err = selectionpolicy.Decode([]byte(again))
+	if code != 0 || err != nil || len(policy.Misses) != 1 || policy.SamplingRate == nil || *policy.SamplingRate != "0.1" {
+		t.Errorf("second record: exit %d %s %+v %v", code, stderr, policy, err)
+	}
+
+	for name, body := range map[string]string{
+		"other profile":        strings.Replace(confirmedCheck, "main-miss-check/0", "other/0", 1),
+		"confirmed, no commit": strings.Replace(confirmedCheck, `"merge":"`+sha+`"`, `"merge":null`, 1),
+		"confirmed, no package": strings.Replace(confirmedCheck, `"verdict":"confirmed"`,
+			`"verdict":"flake"`, 1),
+		"not JSON": "{",
+	} {
+		write(body)
+		if code, stdout, stderr := tool("record", "--root", root, "--check", check); code != 2 || stdout != "" || !strings.Contains(stderr, "check-unreadable") {
+			t.Errorf("%s: exit %d %s %s", name, code, stdout, stderr)
+		}
+	}
+	writePolicy(t, root, "{")
+	write(confirmedCheck)
+	if code, _, stderr := tool("record", "--root", root, "--check", check); code != 2 || !strings.Contains(stderr, "policy-unreadable") {
+		t.Errorf("unreadable policy: exit %d %s", code, stderr)
+	}
+}
