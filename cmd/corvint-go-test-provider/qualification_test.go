@@ -97,7 +97,7 @@ func runQualificationAuthority(ctx context.Context, encoded string, capability [
 // dependency is never executed, and its read-only directory refuses a rename.
 func replaceDriftTarget(root, target string, body []byte) error {
 	if filepath.Base(target) == "fixture.txt" {
-		return os.WriteFile(target, body, 0700)
+		return execfile.WriteFile(target, body, 0700)
 	}
 	next := filepath.Join(root, "next")
 	if err := execfile.WriteFile(next, body, 0700); err != nil {
