@@ -7,6 +7,7 @@ package linecov
 import (
 	"bytes"
 	"context"
+	"os"
 	"os/exec"
 	"strconv"
 	"strings"
@@ -72,5 +73,35 @@ func TestRunIsolatedKillsTheGroupOnCancel(t *testing.T) {
 			t.Fatalf("descendant %d survived cancellation", child)
 		}
 		time.Sleep(20 * time.Millisecond)
+	}
+}
+
+// LPCV-V0-7601: an exec audit the collector cannot read may name an
+// uninstrumented child, so the test yields no record.
+func TestUnreadableExecAuditYieldsNoRecord(t *testing.T) {
+	requireGo(t)
+	if os.Geteuid() == 0 {
+		t.Skip("root reads a file whatever its mode")
+	}
+	root := t.TempDir()
+	writeTree(t, root, map[string]string{
+		"go.mod":        fixture["go.mod"],
+		"um/um.go":      "package um\n\nfunc U() {}\n",
+		"um/um_test.go": "package um\n\nimport (\n\t\"os\"\n\t\"os/exec\"\n\t\"syscall\"\n\t\"testing\"\n)\n\nfunc TestU(t *testing.T) {\n\tos.Getenv(\"HOME\") // creates the readable environment audit\n\told := syscall.Umask(0o777)\n\terr := exec.Command(\"true\").Run()\n\tsyscall.Umask(old)\n\tif err != nil {\n\t\tt.Fatal(err)\n\t}\n\tU()\n}\n",
+	})
+	out, err := Collect(context.Background(), root, CollectOptions{
+		Module: "example.com/m", Packages: []string{"um"}, Work: t.TempDir(),
+		Timeout: time.Minute, SuiteTimeout: time.Minute,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(out) == 0 {
+		t.Fatal("no outcome")
+	}
+	for _, o := range out {
+		if o.Record != nil || !strings.Contains(o.Divergent, "exec-audit") {
+			t.Errorf("%s kept a record over an unreadable exec audit: %+v", o.Name, o)
+		}
 	}
 }
