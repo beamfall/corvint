@@ -1383,7 +1383,9 @@ fixed interval for mtime/size change, debounces detected changes for a fixed win
 current-input identity: a SHA-256 digest over the sorted `(path, content-digest)` pairs of every
 watched file plus the pinned toolchain version string. This identity is an internal
 debounce/staleness key, distinct from any canonical GLTP wire identity, and is never placed on the
-wire as one. The change baseline (the mtime/size snapshot) is sampled before the first identity is
+wire as one. A watched file deleted after the session starts contributes no pair, so its deletion is
+a change like any other and forces the full `Config.Scope`; one missing at the start is refused.
+The change baseline (the mtime/size snapshot) is sampled before the first identity is
 computed, so an edit landing between the two is detected as a change rather than absorbed into a
 baseline that no longer matches the identity labelling the result. With no `-watch` flag the `session` subcommand enumerates every `.go`, `go.mod`, and
 `go.sum` file under the repository root, skipping dot-named directories below the root but never the
@@ -1394,7 +1396,8 @@ discovery admits only an entry that is, or links to, a regular file, so a FIFO o
 `*.go` is never watched; each watched file is read only when it is a regular file, opened without
 blocking, at most 16 MiB, within a 256 MiB aggregate budget for the set, and with cancellation
 checked between bounded chunks; an input over either bound is refused by name instead of read.
-Evidence: `TestDigestBoundsWatchedReads`, `TestResolveWatchedFilesExcludesNonRegular`.
+Evidence: `TestDigestBoundsWatchedReads`, `TestResolveWatchedFilesExcludesNonRegular`,
+`TestDeletedWatchedFileSchedulesFullRun`, `TestRunRefusesFileMissingAtStart`.
 
 - **GLTP-V0-046.** Exactly one run is active at a time. A newer settled identity detected while a run
 is in flight does not cancel that run; it is queued and started only after the in-flight run
@@ -1428,7 +1431,9 @@ subcommand reads `Config.ModulePath` from the repository root's `go.mod` `module
 `go mod edit -json` reports it — an interpreted-string (quoted) path is unquoted and a trailing `//`
 comment is ignored — and leaves it empty for any form it cannot read. Evidence:
 `TestAffectedScopeFallsBackWhenSelectionCannotBeJustified`, `TestAffectedScopeFallsBackForNestedModuleTest`, `TestReadModulePathMatchesGoModEdit`,
-`TestQueuedNarrowSettleKeepsEarlierFallback`, `TestFailedDigestSettleKeepsFallback`.
+`TestQueuedNarrowSettleKeepsEarlierFallback`, `TestFailedDigestSettleKeepsFallback`,
+`TestFailedDigestSettleOutlivesQueuedRun`, `TestSettleCountsChangesThePollMissed`,
+`TestDeletedWatchedFileSchedulesFullRun`.
 
 - **GLTP-V0-048.** (amended 2026-11-09 by the owner's decision cutting the hosted surfaces, which removed `internal/console`) Each run is executed via `gorunner.Run` — the same contained runner
 `provider.Execute` uses internally for process-group spawn, output-byte capping, and
