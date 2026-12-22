@@ -44,6 +44,10 @@ a missing index or an unwritable cache directory each end in exit status 0 with 
 "UNKNOWN, run all" and a reason code. An unknown payload shape is reported by reason code and never
 guessed. The change's `design.md` lists each failure and its handling.
 
+A person or package that calls the commands with arguments they do not accept gets the refusal
+`agent-invalid-arguments` with the usage line on stderr and exit status 2. The hook never takes that
+path for its payload, its environment or a host or event it does not know.
+
 ## Requirements
 
 Requirement IDs are stable. Each requirement keeps the change's text.
