@@ -384,7 +384,7 @@ func (r *Runner) Execute(ctx context.Context, m Manifest, manifestDigest string,
 		receipt.Incomplete = append(receipt.Incomplete, "this platform cannot own and kill a process group; nothing ran")
 		planned = nil
 	}
-	versions := map[string][2]string{}
+	versions, failed := map[string][2]string{}, map[string]bool{}
 	// Discovery spends the shard budget too (STR-V0-015): each probe is bound
 	// by the shard deadline, and none starts after it.
 	discoverCtx, cancelDiscover := r.withDeadline(ctx, deadline)
@@ -392,7 +392,7 @@ func (r *Runner) Execute(ctx context.Context, m Manifest, manifestDigest string,
 	_, goFlags := GoExecutor(m.RunnerProfile, r.Declared, r.Root, r.Confine)
 	for _, invocation := range planned {
 		key := runnerKey(invocation)
-		if _, done := versions[key]; done {
+		if _, done := versions[key]; done || failed[key] {
 			continue
 		}
 		if !r.clock().Before(deadline) {
@@ -430,6 +430,7 @@ func (r *Runner) Execute(ctx context.Context, m Manifest, manifestDigest string,
 			break
 		}
 		if err != nil {
+			failed[key] = true
 			receipt.Incomplete = append(receipt.Incomplete, key+": "+err.Error())
 			// STR-V0-8705: a provider that cannot be discovered leaves each
 			// of its selected tests recorded NOT_RUN beside the reason.

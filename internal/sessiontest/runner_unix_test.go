@@ -598,3 +598,19 @@ func TestSTRV0014BackgroundProcessDoesNotHoldTheRun(t *testing.T) {
 		}
 	}
 }
+
+// STR-V0-004: a runner whose discovery fails is probed once and named once,
+// however many invocations it had.
+func TestSTRV0004FailedDiscoveryIsProbedOnce(t *testing.T) {
+	runner, m, _, dir := runnerFixture(t, "noversion")
+	for _, slice := range []string{"0/2", "1/2"} {
+		m.Units = append(m.Units, Unit{Adapter: AdapterGo, Flag: "-run", Pattern: "^T$", Shard: 0, Slice: slice, Unit: "go:m/a"})
+	}
+	digest, _ := Digest(m)
+	receipt := runner.Execute(context.Background(), m, digest, 0)
+	probes, _ := os.ReadFile(filepath.Join(dir, "probes"))
+	want := []string{"go: runner version cannot be read", "3 execution units have no terminal outcome"}
+	if string(probes) != "env\n" || !reflect.DeepEqual(receipt.Incomplete, want) {
+		t.Fatalf("probes %q, incomplete %q", probes, receipt.Incomplete)
+	}
+}
