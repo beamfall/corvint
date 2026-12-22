@@ -103,6 +103,17 @@ Decisions:
 A run of the built command on a small repository showed the plan with the declaration absent, valid,
 edited, broken and deleted, each as the tests expect, with the graph cache in use.
 
-The saving on the ticket's application checkout is not measured. There the preview reads most of the
-application's modules, including the one the ticket's probe changed. A change to a module it reads
-still bears the entry, so only a change to the remaining modules can become cheaper.
+The saving on the ticket's application checkout is not measured, and at its commit 2e350d5f none is
+expected yet. Plans over a scratch export of that commit, on Linux, accepted a declaration for its
+preview directory and showed:
+
+- The declaration works as specified. A change to `BeamfallWatchCore`, which the preview does not
+  read, no longer bears `swift:unmapped-source`. The ticket's own probe changes
+  `BeamfallListenerCore`, which the preview copies, so it bears the entry with the check command.
+- `swift:dynamic-test-discovery` is plugin-wide there, before and after this change, and keeps the
+  whole Swift suite by itself. Test targets of the Xcode project depend on applications with
+  run-script phases, and `SATS-V0-764` keeps that case plugin-wide. The rule was completed after the
+  measurement of 2026-12-20, which is why that entry does not list it.
+- The `BeamfallWatchCore` change also bears `swift:overlapping-target-membership`.
+
+Narrowing those two entries is separate work; this change leaves both rules alone.
