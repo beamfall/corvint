@@ -421,6 +421,31 @@ func TestPackageBoundsAttributesResolvedPackages(t *testing.T) {
 	}
 }
 
+// TestPackageBoundsFollowTestOnlyRunners pins that a package whose tests alone
+// run a command is bound by what that command imports (GL-V0-009): its test
+// observes dep through the binary, which neither `go list -deps -test` nor a
+// path token of its own names, so a ledger key without it replays a stale pass.
+func TestPackageBoundsFollowTestOnlyRunners(t *testing.T) {
+	root := writeFixture(t, map[string]string{
+		"dep/dep.go":             "package dep\n",
+		"tool/main.go":           "package main\n\nimport _ \"example.com/fixture/dep\"\n\nfunc main() {}\n",
+		"runner/runner_test.go":  runnerTest("runner", fixtureModule+"/tool"),
+		"bystander/bystander.go": "package bystander\n",
+		"importer/importer.go":   "package importer\n\nimport _ \"example.com/fixture/runner\"\n",
+		"runner/runner.go":       "package runner\n",
+	})
+	lines, err := packageBounds(fixtureModule, root, []string{"dep/dep.go"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := "bound example.com/fixture/dep frontier dep/dep.go\n" +
+		"bound example.com/fixture/runner frontier dep/dep.go\n" +
+		"bound example.com/fixture/tool frontier dep/dep.go\n"
+	if got := strings.Join(lines, ""); got != want {
+		t.Errorf("bounds:\n%s\nwant:\n%s", got, want)
+	}
+}
+
 // TestDeclaredPackagesAreBoundByTheirScope covers GL-V0-050 (V1-0634): the
 // -unresolved and -bounds listings treat a declared root locator as the
 // selector does, bound by its declaration, subtree and declared entries; an

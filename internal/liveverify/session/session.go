@@ -20,8 +20,11 @@ import (
 	"go/parser"
 	"go/token"
 	"io"
+	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -185,6 +188,10 @@ func (s *Session) run(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	// Only a file the session has already read may go missing later.
+	if path := absentFile(cfg.Files, digests); path != "" {
+		return &fs.PathError{Op: "stat", Path: path, Err: fs.ErrNotExist}
+	}
 	s.mu.Lock()
 	s.currentIdentity = identity
 	s.currentDigests = digests
@@ -200,6 +207,10 @@ func (s *Session) run(ctx context.Context) error {
 	// across coalesced settles and settles whose identity failed, so a later
 	// narrower batch never drops an earlier fallback (GLTP-V0-047).
 	unrun := map[string]bool{}
+	// uncovered records that a settle whose identity failed added changes to
+	// unrun after the pending scope was computed, so starting the pending run
+	// does not cover them.
+	uncovered := false
 	var debounceC <-chan time.Time
 	var debounceTimer *time.Timer
 
@@ -240,15 +251,32 @@ func (s *Session) run(ctx context.Context) error {
 			dirty = map[string]bool{}
 			identity, digests, err := s.digest(ctx, cfg.Files)
 			if err != nil {
+				uncovered = true
 				continue
 			}
 			s.mu.Lock()
 			unchanged := identity == s.currentIdentity
+			previous := s.currentDigests
 			s.mu.Unlock()
 			if unchanged {
 				continue
 			}
+			// The identity can include an edit no poll has reported yet, which
+			// must count towards the scope of the run it labels (GLTP-V0-047).
+			for _, path := range cfg.Files {
+				before, had := previous[path]
+				after, has := digests[path]
+				if had != has || before != after {
+					unrun[path] = true
+				}
+			}
 			scope := s.affectedScope(unrun)
+			// A deleted test file may have taken its package with it, so its
+			// directory cannot justify a narrower scope (GLTP-V0-047).
+			if absentFile(slices.Collect(maps.Keys(unrun)), digests) != "" {
+				scope = cfg.Scope
+			}
+			uncovered = false
 			s.mu.Lock()
 			s.currentIdentity = identity
 			s.currentDigests = digests
@@ -270,7 +298,9 @@ func (s *Session) run(ctx context.Context) error {
 			s.mu.Unlock()
 			if nextIdentity != "" {
 				s.startRun(ctx, nextIdentity, nextScope)
-				unrun = map[string]bool{}
+				if !uncovered {
+					unrun = map[string]bool{}
+				}
 			}
 		}
 	}
@@ -348,6 +378,9 @@ func (s *Session) startRun(ctx context.Context, identity string, scope []string)
 			default:
 			}
 		}()
+		// Deferred last, so a completed run is released from ctx before
+		// runDone reports it.
+		defer cancel()
 
 		plan := gorunner.Plan{
 			GoExecutable:     s.cfg.GoExecutable,
@@ -767,7 +800,9 @@ func diffSnapshot(previous, next map[string]fileStat) []string {
 // path-framed content of every file in files, plus ToolchainVersion. It is
 // an internal debounce/staleness identity, not a canonical GLTP wire value.
 // It also returns each file's content digest, which binds a source anchor
-// to the content the identity names (GLTP-V0-052).
+// to the content the identity names (GLTP-V0-052). A file that does not
+// exist contributes no pair and has no digest, so deleting one changes the
+// identity like any other edit (GLTP-V0-045); any other read error fails.
 func (s *Session) digest(ctx context.Context, files []string) (string, map[string][sha256.Size]byte, error) {
 	sorted := append([]string(nil), files...)
 	sort.Strings(sorted)
@@ -776,6 +811,9 @@ func (s *Session) digest(ctx context.Context, files []string) (string, map[strin
 	var total int64
 	for _, path := range sorted {
 		content, err := readWatchedContent(ctx, path, maxWatchedTotalBytes-total)
+		if errors.Is(err, fs.ErrNotExist) {
+			continue
+		}
 		if err != nil {
 			return "", nil, err
 		}
@@ -789,6 +827,16 @@ func (s *Session) digest(ctx context.Context, files []string) (string, map[strin
 	}
 	io.WriteString(hasher, s.cfg.ToolchainVersion)
 	return hex.EncodeToString(hasher.Sum(nil)), digests, nil
+}
+
+// absentFile returns one of files that digests does not cover, or "".
+func absentFile(files []string, digests map[string][sha256.Size]byte) string {
+	for _, path := range files {
+		if _, ok := digests[path]; !ok {
+			return path
+		}
+	}
+	return ""
 }
 
 // Watched-input bounds (V1-3018): one file over maxWatchedFileBytes, or a
