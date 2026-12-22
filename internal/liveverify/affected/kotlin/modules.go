@@ -29,11 +29,13 @@ var (
 	// projectPathLiteral matches a quoted project or task path, which names a
 	// module wherever it stands (`targetProjectPath = ":app"`).
 	projectPathLiteral = regexp.MustCompile(`["'](:[A-Za-z0-9_][A-Za-z0-9_.:-]*)["']`)
-	projectAccessor    = regexp.MustCompile(`^(?:\s*\.\s*[A-Za-z_][A-Za-z0-9_]*)+`)
-	projectCalls       = []string{"project", "findProject", "evaluationDependsOn"}
-	projectSets        = []string{"subprojects", "allprojects", "childProjects"}
-	projectHooks       = []string{"beforeProject", "afterProject", "projectsEvaluated"}
-	accessorName       = strings.NewReplacer("-", "", "_", "", ".", "")
+	// accessorProject is an accessor up to the project it stands for.
+	accessorProject = regexp.MustCompile(`(?s)^.*?\.\s*dependencyProject\b`)
+	projectAccessor = regexp.MustCompile(`^(?:\s*\.\s*[A-Za-z_][A-Za-z0-9_]*)+`)
+	projectCalls    = []string{"project", "findProject", "evaluationDependsOn"}
+	projectSets     = []string{"subprojects", "allprojects", "childProjects"}
+	projectHooks    = []string{"beforeProject", "afterProject", "projectsEvaluated"}
+	accessorName    = strings.NewReplacer("-", "", "_", "", ".", "")
 )
 
 func observeModules(root *affected.Source, projectMapped bool) (*moduleGraph, error) {
@@ -120,16 +122,15 @@ func (graph *moduleGraph) scan(root *affected.Source, builds map[string]bool, sc
 				continue
 			}
 			named = append(named, targets...)
-			// A project configured from this script can gain dependencies here.
-			// Kotlin and Groovy both continue a call chain on the next line.
-			rest := strings.TrimLeft(code[after:], " \t\r\n")
-			before := strings.TrimRight(code[:end-len(call)], " \t\r\n")
-			shared = shared || rest != "" && strings.IndexByte("{.?!", rest[0]) >= 0 ||
-				strings.HasSuffix(before, "=") || strings.HasSuffix(before, "with(")
+			shared = shared || configuresProject(code, end-len(call), after)
 		}
 	}
 	for _, end := range wordEnds(code, "projects") {
-		targets := graph.resolveAccessor(builds, directory, projectAccessor.FindString(code[end:]))
+		accessor := projectAccessor.FindString(code[end:])
+		if project := accessorProject.FindString(accessor); project != "" {
+			shared = shared || configuresProject(code, end-len("projects"), end+len(project))
+		}
+		targets := graph.resolveAccessor(builds, directory, accessor)
 		if len(targets) == 0 {
 			graph.unresolved = true
 		}
@@ -163,6 +164,16 @@ func (graph *moduleGraph) scan(root *affected.Source, builds map[string]bool, sc
 		graph.onAll[directory] = true
 		graph.unresolved = graph.unresolved || shared
 	}
+}
+
+// configuresProject reports whether the project that code[start:after] names is
+// kept or called on, so that it can gain dependencies in this script. Kotlin and
+// Groovy both continue a call chain on the next line.
+func configuresProject(code string, start, after int) bool {
+	before := strings.TrimRight(code[:start], " \t\r\n")
+	rest := strings.TrimLeft(code[after:], " \t\r\n")
+	return rest != "" && strings.IndexByte("{.?!", rest[0]) >= 0 ||
+		strings.HasSuffix(before, "=") || strings.HasSuffix(before, "with(")
 }
 
 // projectSetUse reports whether a script configures a set of projects in a

@@ -30,12 +30,18 @@ func TestRSpecDryRunRefused(t *testing.T) {
 		{name: "exec prefix options file", file: "dry.rspec", content: "--dry-run\n", prefix: []string{"exec", "rspec", "--options", "dry.rspec"}, refused: true},
 		{name: "exec prefix attached options file", file: "dry.rspec", content: "--dry-run\n", prefix: []string{"exec", "rspec", "-Odry.rspec"}, refused: true},
 		{name: "exec prefix clean options file", file: "ci.rspec", content: "--color\n", prefix: []string{"exec", "rspec", "-Oci.rspec"}},
+		{name: "exec prefix options file replaces project options", file: ".rspec", content: "--dry-run\n", prefix: []string{"exec", "rspec", "-Oclean.rspec"}},
+		{name: "exec prefix options file outside the host", file: ".rspec", content: "--dry-run\n", prefix: []string{"exec", "rspec", "-Omissing.rspec"}, refused: true},
+		{name: "config after an exec prefix options file", file: "ci.rspec", content: "--dry-run\n", config: "ci.rspec", prefix: []string{"exec", "rspec", "-Oclean.rspec"}, refused: true},
 		{name: "example text", file: ".rspec", content: "--example 'supports --dry-run'\n"},
 		{name: "commented out", file: ".rspec", content: "# --dry-run\n"},
 		{name: "no options"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			root := t.TempDir()
+			if err := os.WriteFile(filepath.Join(root, "clean.rspec"), []byte("--color\n"), 0o600); err != nil {
+				t.Fatal(err)
+			}
 			if c.file != "" {
 				if err := os.WriteFile(filepath.Join(root, c.file), []byte(c.content), 0o600); err != nil {
 					t.Fatal(err)

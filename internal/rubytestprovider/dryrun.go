@@ -15,7 +15,8 @@ const maxOptionsFileBytes = 1 << 20
 var (
 	// dryRunOption is --dry-run or a spelling OptionParser accepts for it: an
 	// abbreviation, any case, "_" for "-". It takes no value, so the
-	// --dry-run=client of another program in an exec prefix is not one.
+	// --dry-run=client of another program in an exec prefix is not one. RSpec has
+	// no short form: it refuses -D as an invalid option.
 	dryRunOption = regexp.MustCompile(`(?im)(?:^|[^\w-])--dry(?:[-_](?:r(?:un?)?)?)?(?:$|[^\w=-])`)
 	// optionsFileFlag is RSpec's -O, alone or after short options that take no
 	// value, or --options, with the text up to its value.
@@ -71,14 +72,19 @@ func dryRunRequested(dir string, argv []string) string {
 }
 
 // OptionsAskDryRun reports whether the command line argv, an options file it
-// names relative to dir, or any RSpec options file in files asks RSpec for a dry
-// run. A file that cannot be read asks for none.
-func OptionsAskDryRun(dir string, argv, files []string) bool {
-	if commandAsksDryRun(argv) || slices.ContainsFunc(files, optionsFileAsksDryRun) {
+// names relative to dir, or the options file RSpec then reads asks for a dry run.
+// That file is config, given after argv, or else the project's own files unless
+// argv replaces them. A file that cannot be read asks for none.
+func OptionsAskDryRun(dir string, argv []string, config string) bool {
+	if commandAsksDryRun(argv) {
 		return true
 	}
-	asks, _ := namedOptionsFiles(dir, argv)
-	return asks
+	asks, replaced := namedOptionsFiles(dir, argv)
+	if asks || config != "" {
+		return asks || optionsFileAsksDryRun(config)
+	}
+	return !replaced && (optionsFileAsksDryRun(filepath.Join(dir, ".rspec")) ||
+		optionsFileAsksDryRun(filepath.Join(dir, ".rspec-local")))
 }
 
 // namedOptionsFiles reports whether an options file that argv names, itself or

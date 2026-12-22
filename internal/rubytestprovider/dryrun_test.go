@@ -210,7 +210,7 @@ func TestLPCVV0090DryRunInACommandLine(t *testing.T) {
 		{[]string{"sh", "-c", "bundle exec rspec -e 'supports --dry-run'"}, true},
 		{[]string{"bin/test", "-e", "supports --dry-run"}, true},
 	} {
-		if got := OptionsAskDryRun(t.TempDir(), test.argv, nil); got != test.want {
+		if got := OptionsAskDryRun(t.TempDir(), test.argv, ""); got != test.want {
 			t.Errorf("%q: %t, want %t", test.argv, got, test.want)
 		}
 	}

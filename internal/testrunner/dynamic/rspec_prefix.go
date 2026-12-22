@@ -176,15 +176,11 @@ func buildRSpec(r tr.Request, v *tr.Invocation) error {
 // (TRE-V0-007). The run has its own HOME and no SPEC_OPTS, and --options
 // replaces the project's files.
 func rspecDryRun(r tr.Request) bool {
-	files := []string{filepath.Join(r.Root, ".rspec"), filepath.Join(r.Root, ".rspec-local")}
-	if r.Config != "" {
-		config := r.Config
-		if !filepath.IsAbs(config) {
-			config = filepath.Join(r.Root, config)
-		}
-		files = []string{config}
+	config := r.Config
+	if config != "" && !filepath.IsAbs(config) {
+		config = filepath.Join(r.Root, config)
 	}
-	return rubytestprovider.OptionsAskDryRun(r.Root, r.ExecPrefix, files)
+	return rubytestprovider.OptionsAskDryRun(r.Root, r.ExecPrefix, config)
 }
 
 // inclusionLocations admits one example's shared_group_inclusion_backtrace

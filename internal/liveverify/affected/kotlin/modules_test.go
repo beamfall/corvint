@@ -126,6 +126,12 @@ func TestBuildScriptReachesDependentModules_KATV0006(t *testing.T) {
 		{"sibling assigned on the next line", map[string]string{
 			"build.gradle.kts": "val app =\n    project(\":app\")\napp.dependencies.add(\"api\", project(\":core-api\"))\n",
 		}, "core-api", every},
+		{"sibling configured through its accessor", map[string]string{
+			"build.gradle.kts": "projects\n    .app\n    .dependencyProject\n    .dependencies.add(\"api\", projects.coreApi)\n",
+		}, "core-api", every},
+		{"sibling accessor as a receiver", map[string]string{
+			"build.gradle.kts": "with(projects.app.dependencyProject) { dependencies.add(\"api\", projects.coreApi) }\n",
+		}, "core-api", every},
 		{"sibling as a receiver", map[string]string{
 			"build.gradle.kts": "with(project(\":app\")) { dependencies { add(\"api\", project(\":core-api\")) } }\n",
 		}, "core-api", every},
