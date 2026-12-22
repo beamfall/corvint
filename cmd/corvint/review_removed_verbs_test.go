@@ -27,8 +27,8 @@ func TestRemovedGuidanceVerbsKeepTheirBytes(t *testing.T) {
 	}{
 		{[]string{"features"}, "argument command: invalid choice: 'features'"},
 		{[]string{"overview"}, "argument command: invalid choice: 'overview'"},
-		{[]string{"--root", ".", "features"}, "argument command: invalid choice: 'features'"},
-		{[]string{"--root", ".", "overview"}, "argument command: invalid choice: 'overview'"},
+		{[]string{"--root", "../..", "features"}, "argument command: invalid choice: 'features'"},
+		{[]string{"--root", "../..", "overview"}, "argument command: invalid choice: 'overview'"},
 		{[]string{"features", "--help"}, "argument command: invalid choice: 'features'"},
 		{[]string{"overview", "--base", "HEAD"}, "argument command: invalid choice: 'overview'"},
 		{[]string{"help", "features"}, "unknown help topic: 'features'"},
