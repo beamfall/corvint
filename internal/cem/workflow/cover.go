@@ -7,10 +7,10 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
-	"strconv"
 	"strings"
 
 	"github.com/Beamfall/corvint/internal/cem/coverprofile"
+	"github.com/Beamfall/corvint/internal/cem/gomodpath"
 	"github.com/Beamfall/corvint/internal/cem/patch"
 	"github.com/Beamfall/corvint/internal/cem/publish"
 	"github.com/Beamfall/corvint/internal/cem/wire"
@@ -214,7 +214,7 @@ func (s *Session) trackedAtHead(ctx context.Context, base string, parsed *patch.
 
 // goModules gives the module path that each go.mod tracked at the map's head
 // declares there, with the directory prefix of its files. The patch supplies a
-// module line it adds; otherwise the base content, under the file's old name
+// module line it shows; otherwise the base content, under the file's old name
 // when the patch renames it, still holds. A go.mod that does not name its
 // module plainly is left to the suffix rule.
 func (s *Session) goModules(ctx context.Context, base string, tracked map[string]bool, parsed *patch.Patch) (map[string]string, error) {
@@ -233,7 +233,7 @@ func (s *Session) goModules(ctx context.Context, base string, tracked map[string
 		}
 		module, source := "", name
 		if group := changed[name]; group != nil {
-			module, source = addedModule(group), ""
+			module, source = newModule(group), ""
 			if group.OldPath != nil {
 				source = *group.OldPath
 			}
@@ -267,46 +267,23 @@ func (s *Session) baseModule(ctx context.Context, base, name string) (string, er
 	if err != nil {
 		return "", err
 	}
-	for line := range strings.Lines(string(data)) {
-		if module := moduleLine(line); module != "" {
-			return module, nil
-		}
-	}
-	return "", nil
+	module, _ := gomodpath.Declared(data)
+	return module, nil
 }
 
-// addedModule is the module path a changed go.mod's added lines declare, "" for
-// none.
-func addedModule(group *patch.Group) string {
+// newModule is the module path the new side of a changed go.mod's hunks
+// declares, "" for none. Unchanged lines count, since a block's opening line can
+// be one.
+func newModule(group *patch.Group) string {
+	var side []byte
 	for _, hunk := range group.Hunks {
 		for _, body := range hunk.Body {
-			if body.Prefix != '+' {
-				continue
-			}
-			if module := moduleLine(string(body.Payload)); module != "" {
-				return module
+			if body.Prefix != '-' {
+				side = append(append(side, body.Payload...), '\n')
 			}
 		}
 	}
-	return ""
-}
-
-// moduleLine is the module path one go.mod line declares, "" for none. A quoted
-// path is a Go string literal, as the go tool reads it, so profile paths carry
-// its decoded form.
-func moduleLine(line string) string {
-	line, _, _ = strings.Cut(line, "//")
-	fields := strings.Fields(line)
-	if len(fields) != 2 || fields[0] != "module" {
-		return ""
-	}
-	if !strings.HasPrefix(fields[1], `"`) {
-		return fields[1]
-	}
-	module, err := strconv.Unquote(fields[1])
-	if err != nil {
-		return ""
-	}
+	module, _ := gomodpath.Declared(side)
 	return module
 }
 

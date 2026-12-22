@@ -14,6 +14,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/Beamfall/corvint/internal/cem/gomodpath"
 )
 
 // RunnerID names everything that must match between collection and
@@ -347,17 +349,8 @@ func ModulePath(root string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	for _, line := range strings.Split(string(data), "\n") {
-		line, _, _ = strings.Cut(line, "//")
-		f := strings.Fields(line)
-		if len(f) != 2 || f[0] != "module" {
-			continue
-		}
-		// A quoted path is a Go string literal, as the go tool reads it.
-		if strings.HasPrefix(f[1], `"`) {
-			return strconv.Unquote(f[1])
-		}
-		return f[1], nil
+	if module, err := gomodpath.Declared(data); module != "" || err != nil {
+		return module, err
 	}
 	return "", errors.New("go.mod has no module directive")
 }

@@ -11,6 +11,7 @@ func TestDriverModulePathReadsTheDeclaredPath(t *testing.T) {
 		"module example.com/m // note\n":          "example.com/m",
 		"module \"example.com/m\"// note\n":       "example.com/m",
 		"module \"example.com/esc\\x61ped\"\n":    "example.com/escaped",
+		"module (\n\texample.com/m\n)\n":          "example.com/m",
 		"// module example.com/no\n\ngo 1.27.0\n": "",
 	} {
 		if got := driverModulePath([]byte(content)); got != want {

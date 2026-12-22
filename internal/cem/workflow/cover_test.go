@@ -438,6 +438,15 @@ func TestTCQV0051ModulePathAtTheHead(t *testing.T) {
 			target:  map[string]string{"go.mod": "module example.com/server\n\ngo 1.27.0\n"},
 			profile: "example.com/server/util.go", covered: []string{"util.go"},
 		},
+		"renamed module in a block": {
+			base:    map[string]string{"go.mod": "module (\n\texample.com/old\n)\n\ngo 1.27.0\n"},
+			target:  map[string]string{"go.mod": "module (\n\texample.com/server\n)\n\ngo 1.27.0\n"},
+			profile: "example.com/server/util.go", covered: []string{"util.go"},
+		},
+		"unchanged module in a block": {
+			base:    map[string]string{"go.mod": "module (\n\texample.com/server\n)\n\ngo 1.27.0\n"},
+			profile: "example.com/server/util.go", covered: []string{"util.go"},
+		},
 		"moved go.mod": {
 			base:    map[string]string{"nested/go.mod": "module example.com/server\n\ngo 1.27.0\n"},
 			move:    [2]string{"nested/go.mod", "go.mod"},
