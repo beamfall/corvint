@@ -1,0 +1,249 @@
+{
+  "profile": "proof-repositories-pool/1",
+  "family": "ruby",
+  "entries": [
+    {
+      "slug": "activeadmin/activeadmin",
+      "url": "https://github.com/activeadmin/activeadmin",
+      "runner": "rspec",
+      "licence": {
+        "status": "OBSERVED",
+        "text": "MIT",
+        "method": "repository licence reported by the GitHub API",
+        "source": "https://api.github.com/repos/activeadmin/activeadmin",
+        "commit": "6ac1c4b80fe2b09f9a438f794e45d7dac4e632a2",
+        "date": "2026-12-22"
+      },
+      "mergedPullRequests": {
+        "status": "OBSERVED",
+        "value": 180,
+        "method": "GitHub search count of pull requests merged on or after 2025-12-22",
+        "source": "https://api.github.com/search/issues?q=repo:activeadmin/activeadmin+is:pr+is:merged+merged:>=2025-12-22",
+        "date": "2026-12-22"
+      },
+      "untouched": {
+        "result": "untouched",
+        "searches": [
+          {
+            "scope": "tracked files at e76a5a328ab7b1c9c348a509d047ac099544ea86",
+            "query": "git grep -ilF activeadmin/activeadmin",
+            "date": "2026-12-22",
+            "matches": []
+          },
+          {
+            "scope": "every blob, commit message and tag in the Corvint object store, 131594 objects, reachable or not",
+            "query": "activeadmin/activeadmin with /, __, --, %2F or : between owner and name, any case",
+            "date": "2026-12-22",
+            "matches": []
+          }
+        ]
+      },
+      "notes": [
+        "Runner evidence: Gemfile:32 at 6ac1c4b80fe2b09f9a438f794e45d7dac4e632a2.",
+        "The untouched search covers the local Corvint object store, which includes unpublished development history from 2026-09-18. History outside that store was not read (NOT_OBSERVED)."
+      ]
+    },
+    {
+      "slug": "fastlane/fastlane",
+      "url": "https://github.com/fastlane/fastlane",
+      "runner": "rspec",
+      "licence": {
+        "status": "OBSERVED",
+        "text": "MIT",
+        "method": "repository licence reported by the GitHub API",
+        "source": "https://api.github.com/repos/fastlane/fastlane",
+        "commit": "f07ea36d748f66d33f1d30be0b06d260e6ebfc9f",
+        "date": "2026-12-22"
+      },
+      "mergedPullRequests": {
+        "status": "OBSERVED",
+        "value": 767,
+        "method": "GitHub search count of pull requests merged on or after 2025-12-22",
+        "source": "https://api.github.com/search/issues?q=repo:fastlane/fastlane+is:pr+is:merged+merged:>=2025-12-22",
+        "date": "2026-12-22"
+      },
+      "untouched": {
+        "result": "untouched",
+        "searches": [
+          {
+            "scope": "tracked files at e76a5a328ab7b1c9c348a509d047ac099544ea86",
+            "query": "git grep -ilF fastlane/fastlane",
+            "date": "2026-12-22",
+            "matches": []
+          },
+          {
+            "scope": "every blob, commit message and tag in the Corvint object store, 131594 objects, reachable or not",
+            "query": "fastlane/fastlane with /, __, --, %2F or : between owner and name, any case",
+            "date": "2026-12-22",
+            "matches": []
+          }
+        ]
+      },
+      "notes": [
+        "Runner evidence: Gemfile:33 at f07ea36d748f66d33f1d30be0b06d260e6ebfc9f.",
+        "The untouched search covers the local Corvint object store, which includes unpublished development history from 2026-09-18. History outside that store was not read (NOT_OBSERVED)."
+      ]
+    },
+    {
+      "slug": "solidusio/solidus",
+      "url": "https://github.com/solidusio/solidus",
+      "runner": "rspec",
+      "licence": {
+        "status": "OBSERVED",
+        "text": "BSD-3-Clause",
+        "method": "repository licence reported by the GitHub API",
+        "source": "https://api.github.com/repos/solidusio/solidus",
+        "commit": "f820c3ac92442e9171d59e27a46ebcd843a65663",
+        "date": "2026-12-22"
+      },
+      "mergedPullRequests": {
+        "status": "OBSERVED",
+        "value": 278,
+        "method": "GitHub search count of pull requests merged on or after 2025-12-22",
+        "source": "https://api.github.com/search/issues?q=repo:solidusio/solidus+is:pr+is:merged+merged:>=2025-12-22",
+        "date": "2026-12-22"
+      },
+      "untouched": {
+        "result": "untouched",
+        "searches": [
+          {
+            "scope": "tracked files at e76a5a328ab7b1c9c348a509d047ac099544ea86",
+            "query": "git grep -ilF solidusio/solidus",
+            "date": "2026-12-22",
+            "matches": [
+              {
+                "path": "docs/specs/openspec/changes/proof-repositories/design.md",
+                "kind": "candidate-mention"
+              },
+              {
+                "path": "docs/specs/openspec/changes/proof-repositories/specs/proof-repositories/spec.md",
+                "kind": "candidate-mention"
+              },
+              {
+                "path": "docs/specs/proof-repositories-v1.md",
+                "kind": "candidate-mention"
+              }
+            ]
+          },
+          {
+            "scope": "every blob, commit message and tag in the Corvint object store, 131594 objects, reachable or not",
+            "query": "solidusio/solidus with /, __, --, %2F or : between owner and name, any case",
+            "date": "2026-12-22",
+            "matches": [
+              {
+                "path": "docs/specs/openspec/changes/proof-repositories/design.md",
+                "kind": "candidate-mention"
+              },
+              {
+                "path": "docs/specs/openspec/changes/proof-repositories/proposal.md",
+                "kind": "candidate-mention"
+              },
+              {
+                "path": "docs/specs/openspec/changes/proof-repositories/specs/proof-repositories/spec.md",
+                "kind": "candidate-mention"
+              },
+              {
+                "path": "docs/specs/proof-repositories-v1.md",
+                "kind": "candidate-mention"
+              },
+              {
+                "path": "unreferenced blob 02bf198cd4e6e52630a94f3fe61d9b763c186b26",
+                "kind": "candidate-mention"
+              },
+              {
+                "path": "unreferenced blob 9edef1f7f5510945f8ceb0f6b9daabe5d2872ac3",
+                "kind": "candidate-mention"
+              }
+            ]
+          }
+        ]
+      },
+      "notes": [
+        "Runner evidence: Gemfile:28 at f820c3ac92442e9171d59e27a46ebcd843a65663.",
+        "The untouched search covers the local Corvint object store, which includes unpublished development history from 2026-09-18. History outside that store was not read (NOT_OBSERVED)."
+      ]
+    },
+    {
+      "slug": "spree/spree",
+      "url": "https://github.com/spree/spree",
+      "runner": "rspec",
+      "licence": {
+        "status": "OBSERVED",
+        "text": "BSD-3-Clause",
+        "method": "repository licence reported by the GitHub API",
+        "source": "https://api.github.com/repos/spree/spree",
+        "commit": "3903ba270f61fedb7e79993e41644579a37168d2",
+        "date": "2026-12-22"
+      },
+      "mergedPullRequests": {
+        "status": "OBSERVED",
+        "value": 1844,
+        "method": "GitHub search count of pull requests merged on or after 2025-12-22",
+        "source": "https://api.github.com/search/issues?q=repo:spree/spree+is:pr+is:merged+merged:>=2025-12-22",
+        "date": "2026-12-22"
+      },
+      "untouched": {
+        "result": "untouched",
+        "searches": [
+          {
+            "scope": "tracked files at e76a5a328ab7b1c9c348a509d047ac099544ea86",
+            "query": "git grep -ilF spree/spree",
+            "date": "2026-12-22",
+            "matches": []
+          },
+          {
+            "scope": "every blob, commit message and tag in the Corvint object store, 131594 objects, reachable or not",
+            "query": "spree/spree with /, __, --, %2F or : between owner and name, any case",
+            "date": "2026-12-22",
+            "matches": []
+          }
+        ]
+      },
+      "notes": [
+        "Runner evidence: spree/common_spree_dependencies.rb:30 at 3903ba270f61fedb7e79993e41644579a37168d2.",
+        "The untouched search covers the local Corvint object store, which includes unpublished development history from 2026-09-18. History outside that store was not read (NOT_OBSERVED)."
+      ]
+    },
+    {
+      "slug": "viewcomponent/view_component",
+      "url": "https://github.com/viewcomponent/view_component",
+      "runner": "minitest",
+      "licence": {
+        "status": "OBSERVED",
+        "text": "MIT",
+        "method": "repository licence reported by the GitHub API",
+        "source": "https://api.github.com/repos/ViewComponent/view_component",
+        "commit": "e22ff4013e57952d8608e4b03c6fadc371cae585",
+        "date": "2026-12-22"
+      },
+      "mergedPullRequests": {
+        "status": "OBSERVED",
+        "value": 241,
+        "method": "GitHub search count of pull requests merged on or after 2025-12-22",
+        "source": "https://api.github.com/search/issues?q=repo:ViewComponent/view_component+is:pr+is:merged+merged:>=2025-12-22",
+        "date": "2026-12-22"
+      },
+      "untouched": {
+        "result": "untouched",
+        "searches": [
+          {
+            "scope": "tracked files at e76a5a328ab7b1c9c348a509d047ac099544ea86",
+            "query": "git grep -ilF viewcomponent/view_component",
+            "date": "2026-12-22",
+            "matches": []
+          },
+          {
+            "scope": "every blob, commit message and tag in the Corvint object store, 131594 objects, reachable or not",
+            "query": "viewcomponent/view_component with /, __, --, %2F or : between owner and name, any case",
+            "date": "2026-12-22",
+            "matches": []
+          }
+        ]
+      },
+      "notes": [
+        "Runner evidence: Gemfile:28 at e22ff4013e57952d8608e4b03c6fadc371cae585.",
+        "The untouched search covers the local Corvint object store, which includes unpublished development history from 2026-09-18. History outside that store was not read (NOT_OBSERVED)."
+      ]
+    }
+  ]
+}

@@ -1,0 +1,252 @@
+{
+  "profile": "proof-repositories-pool/1",
+  "family": "python",
+  "entries": [
+    {
+      "slug": "aio-libs/aiohttp",
+      "url": "https://github.com/aio-libs/aiohttp",
+      "runner": "pytest",
+      "licence": {
+        "status": "OBSERVED",
+        "text": "Apache-2.0",
+        "method": "repository licence reported by the GitHub API",
+        "source": "https://api.github.com/repos/aio-libs/aiohttp",
+        "commit": "c1f2bb683a99a824c4752889db511b484d928f4e",
+        "date": "2026-12-22"
+      },
+      "mergedPullRequests": {
+        "status": "OBSERVED",
+        "value": 2286,
+        "method": "GitHub search count of pull requests merged on or after 2025-12-22",
+        "source": "https://api.github.com/search/issues?q=repo:aio-libs/aiohttp+is:pr+is:merged+merged:>=2025-12-22",
+        "date": "2026-12-22"
+      },
+      "untouched": {
+        "result": "untouched",
+        "searches": [
+          {
+            "scope": "tracked files at e76a5a328ab7b1c9c348a509d047ac099544ea86",
+            "query": "git grep -ilF aio-libs/aiohttp",
+            "date": "2026-12-22",
+            "matches": []
+          },
+          {
+            "scope": "every blob, commit message and tag in the Corvint object store, 131594 objects, reachable or not",
+            "query": "aio-libs/aiohttp with /, __, --, %2F or : between owner and name, any case",
+            "date": "2026-12-22",
+            "matches": []
+          }
+        ]
+      },
+      "notes": [
+        "Runner evidence: Makefile:110 at c1f2bb683a99a824c4752889db511b484d928f4e.",
+        "The untouched search covers the local Corvint object store, which includes unpublished development history from 2026-09-18. History outside that store was not read (NOT_OBSERVED)."
+      ]
+    },
+    {
+      "slug": "dask/dask",
+      "url": "https://github.com/dask/dask",
+      "runner": "pytest",
+      "licence": {
+        "status": "OBSERVED",
+        "text": "BSD-3-Clause",
+        "method": "repository licence reported by the GitHub API",
+        "source": "https://api.github.com/repos/dask/dask",
+        "commit": "b1e40047e49b0153ed2273a0614e5d418879ed50",
+        "date": "2026-12-22"
+      },
+      "mergedPullRequests": {
+        "status": "OBSERVED",
+        "value": 221,
+        "method": "GitHub search count of pull requests merged on or after 2025-12-22",
+        "source": "https://api.github.com/search/issues?q=repo:dask/dask+is:pr+is:merged+merged:>=2025-12-22",
+        "date": "2026-12-22"
+      },
+      "untouched": {
+        "result": "untouched",
+        "searches": [
+          {
+            "scope": "tracked files at e76a5a328ab7b1c9c348a509d047ac099544ea86",
+            "query": "git grep -ilF dask/dask",
+            "date": "2026-12-22",
+            "matches": []
+          },
+          {
+            "scope": "every blob, commit message and tag in the Corvint object store, 131594 objects, reachable or not",
+            "query": "dask/dask with /, __, --, %2F or : between owner and name, any case",
+            "date": "2026-12-22",
+            "matches": []
+          }
+        ]
+      },
+      "notes": [
+        "Runner evidence: pyproject.toml:78 at b1e40047e49b0153ed2273a0614e5d418879ed50.",
+        "The untouched search covers the local Corvint object store, which includes unpublished development history from 2026-09-18. History outside that store was not read (NOT_OBSERVED)."
+      ]
+    },
+    {
+      "slug": "mitmproxy/mitmproxy",
+      "url": "https://github.com/mitmproxy/mitmproxy",
+      "runner": "pytest",
+      "licence": {
+        "status": "OBSERVED",
+        "text": "MIT",
+        "method": "repository licence reported by the GitHub API",
+        "source": "https://api.github.com/repos/mitmproxy/mitmproxy",
+        "commit": "484d8a5b4f1354834435fcb6cb57e81d542a9e98",
+        "date": "2026-12-22"
+      },
+      "mergedPullRequests": {
+        "status": "OBSERVED",
+        "value": 233,
+        "method": "GitHub search count of pull requests merged on or after 2025-12-22",
+        "source": "https://api.github.com/search/issues?q=repo:mitmproxy/mitmproxy+is:pr+is:merged+merged:>=2025-12-22",
+        "date": "2026-12-22"
+      },
+      "untouched": {
+        "result": "untouched",
+        "searches": [
+          {
+            "scope": "tracked files at e76a5a328ab7b1c9c348a509d047ac099544ea86",
+            "query": "git grep -ilF mitmproxy/mitmproxy",
+            "date": "2026-12-22",
+            "matches": []
+          },
+          {
+            "scope": "every blob, commit message and tag in the Corvint object store, 131594 objects, reachable or not",
+            "query": "mitmproxy/mitmproxy with /, __, --, %2F or : between owner and name, any case",
+            "date": "2026-12-22",
+            "matches": []
+          }
+        ]
+      },
+      "notes": [
+        "Runner evidence: pyproject.toml:143 at 484d8a5b4f1354834435fcb6cb57e81d542a9e98.",
+        "The untouched search covers the local Corvint object store, which includes unpublished development history from 2026-09-18. History outside that store was not read (NOT_OBSERVED)."
+      ]
+    },
+    {
+      "slug": "psf/black",
+      "url": "https://github.com/psf/black",
+      "runner": "pytest",
+      "licence": {
+        "status": "OBSERVED",
+        "text": "MIT",
+        "method": "repository licence reported by the GitHub API",
+        "source": "https://api.github.com/repos/psf/black",
+        "commit": "c85984d355802c526312ae77000e5f30f1933706",
+        "date": "2026-12-22"
+      },
+      "mergedPullRequests": {
+        "status": "OBSERVED",
+        "value": 511,
+        "method": "GitHub search count of pull requests merged on or after 2025-12-22",
+        "source": "https://api.github.com/search/issues?q=repo:psf/black+is:pr+is:merged+merged:>=2025-12-22",
+        "date": "2026-12-22"
+      },
+      "untouched": {
+        "result": "untouched",
+        "searches": [
+          {
+            "scope": "tracked files at e76a5a328ab7b1c9c348a509d047ac099544ea86",
+            "query": "git grep -ilF psf/black",
+            "date": "2026-12-22",
+            "matches": []
+          },
+          {
+            "scope": "every blob, commit message and tag in the Corvint object store, 131594 objects, reachable or not",
+            "query": "psf/black with /, __, --, %2F or : between owner and name, any case",
+            "date": "2026-12-22",
+            "matches": []
+          }
+        ]
+      },
+      "notes": [
+        "Runner evidence: pyproject.toml:94 at c85984d355802c526312ae77000e5f30f1933706.",
+        "The untouched search covers the local Corvint object store, which includes unpublished development history from 2026-09-18. History outside that store was not read (NOT_OBSERVED)."
+      ]
+    },
+    {
+      "slug": "sqlfluff/sqlfluff",
+      "url": "https://github.com/sqlfluff/sqlfluff",
+      "runner": "pytest",
+      "licence": {
+        "status": "OBSERVED",
+        "text": "MIT",
+        "method": "repository licence reported by the GitHub API",
+        "source": "https://api.github.com/repos/sqlfluff/sqlfluff",
+        "commit": "492098cb2cc62b63875068756edf4eb2b65b7915",
+        "date": "2026-12-22"
+      },
+      "mergedPullRequests": {
+        "status": "OBSERVED",
+        "value": 1320,
+        "method": "GitHub search count of pull requests merged on or after 2025-12-22",
+        "source": "https://api.github.com/search/issues?q=repo:sqlfluff/sqlfluff+is:pr+is:merged+merged:>=2025-12-22",
+        "date": "2026-12-22"
+      },
+      "untouched": {
+        "result": "untouched",
+        "searches": [
+          {
+            "scope": "tracked files at e76a5a328ab7b1c9c348a509d047ac099544ea86",
+            "query": "git grep -ilF sqlfluff/sqlfluff",
+            "date": "2026-12-22",
+            "matches": []
+          },
+          {
+            "scope": "every blob, commit message and tag in the Corvint object store, 131594 objects, reachable or not",
+            "query": "sqlfluff/sqlfluff with /, __, --, %2F or : between owner and name, any case",
+            "date": "2026-12-22",
+            "matches": []
+          }
+        ]
+      },
+      "notes": [
+        "Runner evidence: pyproject.toml:101 at 492098cb2cc62b63875068756edf4eb2b65b7915.",
+        "The untouched search covers the local Corvint object store, which includes unpublished development history from 2026-09-18. History outside that store was not read (NOT_OBSERVED)."
+      ]
+    },
+    {
+      "slug": "urllib3/urllib3",
+      "url": "https://github.com/urllib3/urllib3",
+      "runner": "pytest",
+      "licence": {
+        "status": "OBSERVED",
+        "text": "MIT",
+        "method": "repository licence reported by the GitHub API",
+        "source": "https://api.github.com/repos/urllib3/urllib3",
+        "commit": "2cb4be9effbdb919d95b20b7142d71826f5d103b",
+        "date": "2026-12-22"
+      },
+      "mergedPullRequests": {
+        "status": "OBSERVED",
+        "value": 155,
+        "method": "GitHub search count of pull requests merged on or after 2025-12-22",
+        "source": "https://api.github.com/search/issues?q=repo:urllib3/urllib3+is:pr+is:merged+merged:>=2025-12-22",
+        "date": "2026-12-22"
+      },
+      "untouched": {
+        "result": "untouched",
+        "searches": [
+          {
+            "scope": "tracked files at e76a5a328ab7b1c9c348a509d047ac099544ea86",
+            "query": "git grep -ilF urllib3/urllib3",
+            "date": "2026-12-22",
+            "matches": []
+          },
+          {
+            "scope": "every blob, commit message and tag in the Corvint object store, 131594 objects, reachable or not",
+            "query": "urllib3/urllib3 with /, __, --, %2F or : between owner and name, any case",
+            "date": "2026-12-22",
+            "matches": []
+          }
+        ]
+      },
+      "notes": [
+        "Runner evidence: pyproject.toml:71 at 2cb4be9effbdb919d95b20b7142d71826f5d103b.",
+        "The untouched search covers the local Corvint object store, which includes unpublished development history from 2026-09-18. History outside that store was not read (NOT_OBSERVED)."
+      ]
+    }
+  ]
+}
