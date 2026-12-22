@@ -57,11 +57,26 @@ func notQueryRepositoryRootRefusal(root string) error {
 // none; no Git process runs on this refusal path.
 func enclosingRepositoryRoot(root string) string {
 	for parent := filepath.Dir(root); parent != root; root, parent = parent, filepath.Dir(parent) {
-		if _, err := os.Stat(filepath.Join(parent, ".git")); err == nil {
+		if holdsRepository(parent) {
 			return parent
 		}
 	}
 	return ""
+}
+
+// holdsRepository reports whether directory has a .git file or a .git directory with a HEAD; a stray
+// empty .git directory is not a repository, and Git ignores it too.
+func holdsRepository(directory string) bool {
+	entry := filepath.Join(directory, ".git")
+	info, err := os.Stat(entry)
+	if err != nil {
+		return false
+	}
+	if !info.IsDir() {
+		return true
+	}
+	_, err = os.Lstat(filepath.Join(entry, "HEAD"))
+	return err == nil
 }
 
 func genesisPlatformRefusal(platform string) error {
