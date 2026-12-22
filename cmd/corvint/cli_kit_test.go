@@ -92,6 +92,11 @@ var cliKitTable = []cliKitRow{
 	{path: "line-evidence refresh", refusal: "line-evidence-invalid-arguments"},
 	{path: "inventory", refusal: "inventory-invalid-arguments"},
 	{path: "inventory refresh", refusal: "inventory-invalid-arguments"},
+	{path: "ci", refusal: "invalid-arguments"},
+	{path: "ci plan", refusal: "invalid-arguments"},
+	{path: "ci manifest", refusal: "invalid-arguments"},
+	{path: "ci summary", refusal: "invalid-arguments"},
+	{path: "ci shadow-report", refusal: "invalid-arguments"},
 	{path: "mcp", refusal: "invalid-arguments", ownsRoot: true},
 	{path: "review", refusal: "invalid-arguments"},
 

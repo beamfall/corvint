@@ -45,6 +45,9 @@ Usage:
     [--profile local|ci [--confine PATH]] [--go-parallel N] [--line-index FILE]
     [--format json] [--dry-run [--summary|--full|--pins]] [--manifest PATH] [--receipt PATH]
     [--accept-stale-binary]
+  corvint test --base FULL_COMMIT_ID --placement measured --shard-plan PATH
+    --plan-digest DIGEST --runner NAME [--shard I/N] [--receipt PATH]
+    [--accept-stale-binary]
   corvint test verify-shards --manifest PATH RECEIPT...
   corvint test shards --count N --files PATH [--durations PATH]... [--runs K]
       [--test-slices PATH --split-allow PATH]
@@ -239,6 +242,10 @@ const testPartitionDirectory = ".github/cishards"
 
 type testOptions struct {
 	base, placement, profile, confine, manifest, receipt, shardPlan string
+	// runner and planDigest are --runner and --plan-digest: --shard-plan is a
+	// corvint-ci-plan/0 artifact and this run executes one shard of one of
+	// its runners (GHA-V1-005).
+	runner, planDigest string
 	// lineIndex is --line-index, the linecov index whose line selection
 	// narrows a NARROWED run (GLS-V0-020).
 	lineEvidenceIndex, lineEvidenceFamily, lineEvidenceConfig string
@@ -310,6 +317,8 @@ func parseTestOptions(args []string) (testOptions, error) {
 	once("receipt", &options.receipt)
 	once("shard-plan", &options.shardPlan)
 	once("line-index", &options.lineIndex)
+	once("runner", &options.runner)
+	once("plan-digest", &options.planDigest)
 	shard := ""
 	once("shard", &shard)
 	goParallel := ""
@@ -348,6 +357,11 @@ func parseTestOptions(args []string) (testOptions, error) {
 		return options, argumentError("--placement must be universe, balanced or measured")
 	case (options.placement == sessiontest.PlacementMeasured) != (options.shardPlan != ""):
 		return options, argumentError("--placement measured needs --shard-plan PATH, and --shard-plan applies only to it (STR-V0-054)")
+	case (options.runner != "") != (options.planDigest != ""):
+		return options, argumentError("--runner NAME and --plan-digest DIGEST name one runner of a CI plan together (GHA-V1-005)")
+	case options.runner != "" && (options.placement != sessiontest.PlacementMeasured || options.profile != sessiontest.ProfileLocal ||
+		options.dryRun || options.manifest != "" || options.lineIndex != "" || goParallel != ""):
+		return options, argumentError("--runner executes one shard of a CI plan: it needs --placement measured --shard-plan PATH and takes no --dry-run, --manifest, --line-index, --go-parallel or --profile ci (GHA-V1-005)")
 	case options.profile != sessiontest.ProfileLocal && options.profile != sessiontest.ProfileCI:
 		return options, argumentError("--profile must be local or ci")
 	case options.profile == sessiontest.ProfileCI && !filepath.IsAbs(options.confine):
@@ -387,7 +401,7 @@ func parseTestOptions(args []string) (testOptions, error) {
 		switch {
 		case options.profile == sessiontest.ProfileCI:
 			return options, argumentError("--profile ci --placement " + options.placement + " may only be computed with --dry-run; CI executes universe placement (" + requirement + ")")
-		case options.shardCount > 1 && options.manifest == "":
+		case options.shardCount > 1 && options.manifest == "" && options.runner == "":
 			return options, argumentError("a sharded --placement " + options.placement + " run needs --manifest PATH from one --dry-run, which every shard must reproduce (" + requirement + ")")
 		}
 	}
@@ -423,6 +437,9 @@ func runTestWithEvidence(ctx context.Context, root string, args []string, stdout
 	if err != nil {
 		emitError(stderr, &gokernel.Error{Code: killswitch.CodeUnknown, Message: err.Error()})
 		return 2
+	}
+	if options.runner != "" {
+		return runTestPlanned(ctx, root, options, selectionSwitch, stdout, stderr)
 	}
 	var shardPlan *sessiontest.ShardPlan
 	if options.shardPlan != "" {

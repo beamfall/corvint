@@ -13,7 +13,7 @@ Authoritative inputs: change folder `docs/specs/openspec/changes/github-action/`
 ## Agent digest
 - Claim: One GitHub Action plans once with the pinned Corvint binary, runs exactly the planned tests in shards, and runs everything whenever the plan cannot be trusted.
 - Status: proposed (change `github-action`, 2026-11-09; V1-5829) / experimental
-- Exists: nothing yet.
+- Exists: `corvint ci`, `corvint test --runner` and the kill switch (V1-5838); no action exists.
 - Blocked on: the `beamfall/corvint-action` repository, the `.github` pull requests, the shadow runs and the cut-over (V1-5829).
 - Read next: Requirements; Delivery and traceability; Rollback.
 
@@ -119,7 +119,7 @@ commit's diff as before.
 - WHEN the action runs on the merge checkout
 - THEN the diff is `HEAD^1..HEAD` of the merge commit and the plan selects for the tree under test
 
-- `GHA-V1-018`: (proposed 2026-11-09; V1-5829; delivery experimental) One plan artifact with a digest
+- `GHA-V1-018`: (proposed 2026-11-09; V1-5838; delivery experimental) One plan artifact with a digest
 
 Source: owner decision R22 (2026-11-09); review fixes F2, F5. The plan job MUST compute the plan
 once and upload it as one artifact. The plan command MUST write schema-versioned JSON (proposed
@@ -134,7 +134,11 @@ GHA-V1-004 MUST bind to this schema.
 - WHEN a shard built for `/0` reads it
 - THEN it exits 2 naming the profile and runs no test
 
-- `GHA-V1-004`: (proposed 2026-11-09; V1-5829; delivery experimental) The plan and matrix come from the binary
+Delivery: experimental, V1-5838, the artifact and every reader in the binary. `internal/ciplan` owns
+the profile; `corvint test --runner`, `ci manifest`, `ci summary` and `ci shadow-report` check the
+digest before they read a member. Not delivered: the action's plan job that uploads it (V1-5829).
+
+- `GHA-V1-004`: (proposed 2026-11-09; V1-5838; delivery experimental) The plan and matrix come from the binary
 
 Source: G16, answer 6; owner decision R22 (2026-11-09); review fix F5. The action MUST obtain the
 plan, the per-runner matrix and the shard split from one `corvint` read command (proposed name
@@ -147,7 +151,11 @@ rule.
 - WHEN the action and `corvint affected --base SHA` run on the same commit pair and inputs
 - THEN the action's selected tests equal the command's selections
 
-- `GHA-V1-005`: (proposed 2026-11-09; V1-5829; delivery experimental) Run exactly the selected tests
+Delivery: experimental, V1-5838. The final name is `corvint ci plan --base SHA --out PATH`. Its one
+line of JSON (`corvint-ci-plan-output/0`) holds the five step outputs and `jobs`. Not delivered: the
+action that exposes them (V1-5829).
+
+- `GHA-V1-005`: (proposed 2026-11-09; V1-5838; delivery experimental) Run exactly the selected tests
 
 Source: G16, PROD-TEST-006; owner decision R22 (2026-11-09); review fix F2. Each matrix entry MUST
 run its runner's selected tests from the plan artifact of GHA-V1-018, through `corvint test
@@ -171,6 +179,10 @@ runner (`cmd/corvint/test.go`, `testHelp`, integ 9ec3a29d0).
 - WHEN the shard starts
 - THEN it runs no test, fails with a typed message, and the result job fails
 
+Delivery: experimental, V1-5838. The selector is `corvint test --runner NAME --plan-digest DIGEST`.
+A job also refuses a plan for another base, tree or set of declared commands, and one made without
+the kill switch when the job has it. Not delivered: the result job (V1-5829).
+
 - `GHA-V1-006`: (proposed 2026-11-09; V1-5829; delivery experimental) Unsure means run everything
 
 Source: G16, answer 2, G2. When the binary refuses, times out, or reports UNKNOWN or FULL for a
@@ -181,6 +193,10 @@ its full suite. Each widening MUST print a one-line reason.
 - WHEN the plan command exits with an error
 - THEN every runner runs its full suite and the summary names the error code
 
+Delivery: experimental, V1-5838, the part inside the plan command: a selection that is refused,
+incomplete, UNKNOWN or FULL gives a full matrix with a one-line reason. Not delivered: the action's
+own full run when the plan command crashes, times out or cannot start (V1-5829).
+
 - `GHA-V1-007`: (proposed 2026-11-09; V1-5829; delivery experimental) The non-code file rule cannot be weakened
 
 Source: G15b. The action MUST apply the binary's rule for changed non-code files unchanged (full by
@@ -190,6 +206,9 @@ MUST offer no input that disables or relaxes it.
 **Scenario: Lockfile change**
 - WHEN a pull request changes only `go.sum`
 - THEN every Go test runs
+
+Delivery: experimental, V1-5838, the binary's rule in a plan: a change to `go.sum` alone plans every
+Go test. Not delivered: the action, which must offer no input that relaxes it (V1-5829).
 
 - `GHA-V1-008`: (proposed 2026-11-09; V1-5829; delivery experimental) Config and event trust
 
@@ -231,6 +250,10 @@ reading configuration from the base ref is no longer needed.
 **Scenario: `pull_request_target`**
 - WHEN the action is started by a `pull_request_target` event
 - THEN it exits non-zero with a typed message and runs nothing
+
+Delivery: experimental, V1-5838, the documentation only: `docs/AUTOMATION.md` "Adopter CI recipe"
+states the threat model and forbids `pull_request_target` checkouts. Not delivered: the action's
+fork, configuration and event rules (V1-5829).
 
 - `GHA-V1-009`: (proposed 2026-11-09; V1-5829; delivery experimental) Kill switch
 
@@ -292,7 +315,7 @@ treats a runner with no selected tests as passing".
 - WHEN the run job is skipped
 - THEN the result job fails, naming both missing shards
 
-- `GHA-V1-011`: (proposed 2026-11-09; V1-5829; delivery experimental) Job summary
+- `GHA-V1-011`: (proposed 2026-11-09; V1-5838; delivery experimental) Job summary
 
 Source: G16, G2. The action MUST write a job summary produced by the binary that states, per runner,
 the number of selected and total tests, whether it narrowed or ran fully and why, every fallback
@@ -303,6 +326,10 @@ The summary MUST be bounded with a truncation marker and totals.
 **Scenario: No recorded durations**
 - WHEN no per-test durations are recorded
 - THEN the summary shows time saved as `NOT_OBSERVED`
+
+Delivery: experimental, V1-5838. `corvint ci summary` prints it; `--archive-digest` supplies the
+digest, which is otherwise `NOT_OBSERVED`. Not delivered: the action's step that writes it
+(V1-5829).
 
 - `GHA-V1-012`: (proposed 2026-11-09; V1-5829; delivery experimental) Platforms
 
@@ -361,7 +388,7 @@ with write permission.
 
 The next requirements are preview at 1.0: specified, never release-blocking.
 
-- `GHA-V1-020`: (proposed 2026-11-09; V1-5829; delivery experimental) Shadow mode and would-be-miss report
+- `GHA-V1-020`: (proposed 2026-11-09; V1-5838; delivery experimental) Shadow mode and would-be-miss report
 
 Source: G16 (preview for adopters), G18 (needed on Corvint's own CI before the freeze).
 `mode: shadow` MUST run the full suite, compute the plan for the same range, and report the selected
@@ -373,6 +400,11 @@ MUST state that shadow mode runs the full suite on every pull request, so its co
 **Scenario: A would-be miss**
 - WHEN a test fails in the full run and the plan did not select it
 - THEN the report lists it as a would-be miss with the plan's reason for leaving it out
+
+Delivery: experimental, V1-5838. `corvint ci shadow-report` writes `corvint-ci-shadow-report/0` and
+the summary section, and `docs/AUTOMATION.md` states the cost. A failure that the receipts do not
+name to a test is reported as undetermined, never as no miss. Not delivered: `mode: shadow`
+(V1-5829).
 
 - `GHA-V1-021`: (proposed 2026-11-09; V1-5829; delivery experimental) PR comment from the review evidence check
 
@@ -659,7 +691,20 @@ release published by GHA-V1-041.
 
 ## Delivery and traceability
 
-No requirement is delivered yet.
+Requirements without a row have no delivered part. Every row covers the binary half only; the action,
+its workflows and the hosted runs stay with V1-5829.
+
+| Requirement | Evidence |
+| --- | --- |
+| `GHA-V1-004` | `cmd/corvint`: `TestGHAV1004PlanCommand`, `TestGHAV1004PlanRefusals`, `TestGHAV1004PlanEqualsAffected` |
+| `GHA-V1-005` | `cmd/corvint`: `TestGHAV1005MatrixJobsRunThePlan`, `TestGHAV1005JobRefusesAPlanItCannotTrust`, `TestGHAV1005RunnerOptions`; `internal/ciplan`: `TestGHAV1005DigestMismatchIsRefused`, `TestGHAV1005FourJobsHoldExactlyTheSelection`, `TestGHAV1005ShardsAreRenumberedPerRunner` |
+| `GHA-V1-006` | `cmd/corvint`: `TestGHAV1006PlannerRefusalIsAFullMatrix` |
+| `GHA-V1-007` | `cmd/corvint`: `TestGHAV1007GoSumAloneRunsEveryGoTest` |
+| `GHA-V1-008` | `docs/AUTOMATION.md` "What this protects against" |
+| `GHA-V1-009` | `cmd/corvint`: `TestGHAV1009PlanAppliesTheKillSwitch`, `TestGHAV1009JobRefusesAPlanMadeWithoutTheSwitch`, `TestNMSV1008OneParserForEverySurface`, `TestNMSV1008AffectedRefusesUnknownKillSwitch`, `TestNMSV1008TestEntryPoint`, `TestNMSV1008WatchEntryPoint`; `internal/testrunner/killswitch`: `TestNMSV1008HookReadingNeverNarrowsOnAnUnknownValue`; `internal/mcp/toolgroup`: `TestNMSV1008AffectedToolNeverNarrowsOnAnUnknownValue` |
+| `GHA-V1-011` | `cmd/corvint`: `TestGHAV1011SummaryCommand`; `internal/ciplan`: `TestGHAV1011SummaryStatesWhatIsNotObserved`, `TestGHAV1011SummaryIsBounded` |
+| `GHA-V1-018` | `internal/ciplan`: `TestGHAV1018RoundTrip`, `TestGHAV1018UnknownVersionOrMemberIsRefused`, `TestGHAV1018DamagedDocumentIsRefused`, `TestGHAV1018ContradictoryPlanIsRefused`, `TestGHAV1018RunnerOfEachUnit`, `TestGHAV1018DeclaredCommandIsFull` |
+| `GHA-V1-020` | `cmd/corvint`: `TestGHAV1020ShadowReportCommand`; `internal/ciplan`: `TestGHAV1020WouldBeMissIsReported`, `TestGHAV1020UnselectedRunnerFailureIsAMiss`, `TestGHAV1020CoarseFailureIsUndetermined`, `TestGHAV1020PartialFullRunIsIncomplete`, `TestGHAV1020OtherPlansAreRefused` |
 
 ## Rollback
 

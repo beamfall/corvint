@@ -223,6 +223,8 @@ func topicText(topic string) string {
 		return mcpHelp
 	case "test":
 		return testHelp
+	case "ci":
+		return ciHelp
 	case "tests":
 		return testsHelp
 	case "watch":
@@ -278,6 +280,7 @@ Commands:
     watch  rerun the tests a save can affect (LPCV-V0)
     line-evidence  refresh private line evidence (LEV-V1)
     inventory  refresh the committed test inventory (TIV-V1)
+    ci         plan CI test jobs once and report on them (GHA-V1)
     test-evidence  read retained test dependencies (RSP-V0)
   Experimental, agent hosts and local records:
     mcp  local read-only stdio MCP server (MCPV0)

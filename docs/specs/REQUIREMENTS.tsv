@@ -5629,21 +5629,21 @@ GHA-V1-001	docs/specs/github-action-v1.md	(proposed 2026-11-09; V1-5829; deliver
 GHA-V1-002	docs/specs/github-action-v1.md	(proposed 2026-11-09; V1-5829; delivery experimental) Verified binary, pinned ve	unrecorded	-
 GHA-V1-003	docs/specs/github-action-v1.md	(proposed 2026-11-09; V1-5829; delivery experimental) Base resolution per event	unrecorded	-
 GHA-V1-017	docs/specs/github-action-v1.md	(proposed 2026-11-09; V1-5829; delivery experimental) Pull request diff ends at	unrecorded	-
-GHA-V1-018	docs/specs/github-action-v1.md	(proposed 2026-11-09; V1-5829; delivery experimental) One plan artifact with a d	unrecorded	-
-GHA-V1-004	docs/specs/github-action-v1.md	(proposed 2026-11-09; V1-5829; delivery experimental) The plan and matrix come f	unrecorded	-
-GHA-V1-005	docs/specs/github-action-v1.md	(proposed 2026-11-09; V1-5829; delivery experimental) Run exactly the selected t	unrecorded	-
+GHA-V1-018	docs/specs/github-action-v1.md	(proposed 2026-11-09; V1-5838; delivery experimental) One plan artifact with a d	unrecorded	-
+GHA-V1-004	docs/specs/github-action-v1.md	(proposed 2026-11-09; V1-5838; delivery experimental) The plan and matrix come f	unrecorded	-
+GHA-V1-005	docs/specs/github-action-v1.md	(proposed 2026-11-09; V1-5838; delivery experimental) Run exactly the selected t	unrecorded	-
 GHA-V1-006	docs/specs/github-action-v1.md	(proposed 2026-11-09; V1-5829; delivery experimental) Unsure means run everythin	unrecorded	-
 GHA-V1-007	docs/specs/github-action-v1.md	(proposed 2026-11-09; V1-5829; delivery experimental) The non-code file rule can	unrecorded	-
 GHA-V1-008	docs/specs/github-action-v1.md	(proposed 2026-11-09; V1-5829; delivery experimental) Config and event trust	unrecorded	-
 GHA-V1-009	docs/specs/github-action-v1.md	(proposed 2026-11-09; V1-5829; delivery experimental) Kill switch	unrecorded	-
 GHA-V1-010	docs/specs/github-action-v1.md	(proposed 2026-11-09; V1-5829; delivery experimental) One always-running result	unrecorded	-
-GHA-V1-011	docs/specs/github-action-v1.md	(proposed 2026-11-09; V1-5829; delivery experimental) Job summary	unrecorded	-
+GHA-V1-011	docs/specs/github-action-v1.md	(proposed 2026-11-09; V1-5838; delivery experimental) Job summary	unrecorded	-
 GHA-V1-012	docs/specs/github-action-v1.md	(proposed 2026-11-09; V1-5829; delivery experimental) Platforms	unrecorded	-
 GHA-V1-013	docs/specs/github-action-v1.md	(proposed 2026-11-09; V1-5829; delivery experimental) Full mode for periodic run	unrecorded	-
 GHA-V1-014	docs/specs/github-action-v1.md	(proposed 2026-11-09; V1-5829; delivery experimental) Pinned versions	unrecorded	-
 GHA-V1-015	docs/specs/github-action-v1.md	(proposed 2026-11-09; V1-5829; delivery experimental) Licence	unrecorded	-
 GHA-V1-016	docs/specs/github-action-v1.md	(proposed 2026-11-09; V1-5829; delivery experimental) Release of the action repo	unrecorded	-
-GHA-V1-020	docs/specs/github-action-v1.md	(proposed 2026-11-09; V1-5829; delivery experimental) Shadow mode and would-be-m	unrecorded	-
+GHA-V1-020	docs/specs/github-action-v1.md	(proposed 2026-11-09; V1-5838; delivery experimental) Shadow mode and would-be-m	unrecorded	-
 GHA-V1-021	docs/specs/github-action-v1.md	(proposed 2026-11-09; V1-5829; delivery experimental) PR comment from the review	unrecorded	-
 GHA-V1-022	docs/specs/github-action-v1.md	(proposed 2026-11-09; V1-5829; delivery experimental) Docs drift step	unrecorded	-
 GHA-V1-023	docs/specs/github-action-v1.md	(proposed 2026-11-09; V1-5829; delivery experimental) Flow gaps step	unrecorded	-
