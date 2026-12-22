@@ -45,7 +45,7 @@ seven runners and partly supersedes decision 0592 (RSP-V0-025/026).
 - Compiled-in runner with no caller. `internal/testrunner/registry/runner_plugin.go:83-91`
   (`SelectionPlugin`) returns a `RubyPlugin` for `rspec`, `minitest`, `test-unit` and `rails-test`;
   `registry/ruby_plugin.go:45` (`NewRubyPlugin`) builds it on `internal/rubylinecov`, which handles
-  RSpec, Minitest and test-unit (`rubylinecov/collect.go:5`, `:288`; `select.go:13`).
+  RSpec, Minitest and test-unit (`rubylinecov/collect.go:5`, `:300`; `select.go:13`).
   `internal/testrunner/dynamic/ruby_selection.go:19,57` handles the same four runner names. A
   repository-wide search finds no non-test caller of `SelectionPlugin` or `NewRubyPlugin`.
 - Run. `corvint test` admits only `corvint-js-test-provider` with runners `playwright` and `vitest`

@@ -12,6 +12,8 @@ import (
 	"strings"
 	"unicode"
 	"unicode/utf8"
+
+	"github.com/Beamfall/corvint/internal/cem/gomodpath"
 )
 
 // MaxGuardImporterDirectories bounds the direct importers whose tests a hunk
@@ -35,11 +37,7 @@ func indexImporters(tree string) *importIndex {
 	if err != nil {
 		return index
 	}
-	for _, line := range strings.Split(string(data), "\n") {
-		if fields := strings.Fields(line); len(fields) == 2 && fields[0] == "module" {
-			index.module = strings.Trim(fields[1], `"`)
-		}
-	}
+	index.module, _ = gomodpath.Declared(data)
 	if index.module == "" {
 		return index
 	}

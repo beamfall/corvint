@@ -156,6 +156,7 @@ func ReadRunEvidence(filenames []string) ([]TestRunEvidence, error) {
 			if err != nil {
 				return nil, err
 			}
+			r.record = "evidence:" + name
 			records = append(records, r)
 		}
 	}

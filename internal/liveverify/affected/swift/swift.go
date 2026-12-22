@@ -231,51 +231,33 @@ func hasMainFile(files []string) bool {
 // known unknown.
 func linkExecutables(candidates []candidate) {
 	var executables []candidate
-	byModule := map[string][]candidate{}
 	for _, candidate := range candidates {
 		if candidate.executable {
 			executables = append(executables, candidate)
 		}
-		byModule[candidate.module] = append(byModule[candidate.module], candidate)
 	}
-	// launcher is computed over the import edges before any executable edge
-	// is added below, so a launch edge never makes its target a launcher.
-	memo := map[string]bool{}
-	var launcher func(module string, visiting map[string]bool) bool
-	launcher = func(module string, visiting map[string]bool) bool {
-		if known, ok := memo[module]; ok {
-			return known
-		}
-		if visiting[module] {
-			return false
-		}
-		visiting[module] = true
-		result := false
-		for _, candidate := range byModule[module] {
-			if candidate.spawns {
-				result = true
-				break
+	// launching is computed over the import edges before any executable edge
+	// is added below, so a launch edge never makes its target a launcher. It
+	// runs to a fixpoint because targets that share a module name can merge
+	// into an import cycle, which a memoized walk would answer too early.
+	launching := map[string]bool{}
+	for grew := true; grew; {
+		grew = false
+		for _, candidate := range candidates {
+			if launching[candidate.module] {
+				continue
 			}
+			reaches := candidate.spawns
 			for imported := range candidate.rawImports {
-				if launcher(imported, visiting) {
-					result = true
-					break
-				}
+				reaches = reaches || launching[imported]
 			}
-			if result {
-				break
+			if reaches {
+				launching[candidate.module], grew = true, true
 			}
 		}
-		delete(visiting, module)
-		memo[module] = result
-		return result
-	}
-	launchers := make([]bool, len(candidates))
-	for index, candidate := range candidates {
-		launchers[index] = launcher(candidate.module, map[string]bool{})
 	}
 	for index, candidate := range candidates {
-		if !launchers[index] || candidate.launches == "" {
+		if !launching[candidate.module] || candidate.launches == "" {
 			continue
 		}
 		linked := false

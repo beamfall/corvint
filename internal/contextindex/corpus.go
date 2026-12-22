@@ -18,7 +18,7 @@ func BuildRevisionContext(ctx context.Context, root, revision string) (*Index, e
 	if err != nil {
 		return nil, err
 	}
-	index.compile()
+	index.compileRead()
 	return index, nil
 }
 

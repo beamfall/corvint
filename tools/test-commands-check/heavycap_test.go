@@ -467,6 +467,15 @@ exec env -i PATH="$PATH" HOME="`+root+`" TMPDIR="`+root+`" LC_ALL=C bash -s
 			t.Fatal(err)
 		}
 	}
+	// The receiver's HOME, and so its Go cache, lies below TMPDIR; report a disk filesystem so a
+	// tmpfs TMPDIR does not reach the RAM-backed cache refusal, which is not under test here.
+	realStat, err := exec.LookPath("stat")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := execfile.WriteFile(filepath.Join(root, "bin", "stat"), []byte("#!/bin/sh\n[ \"$1 $2 $3\" != '-f -c %T' ] || { echo ext2/ext3; exit 0; }\nexec \""+realStat+"\" \"$@\"\n"), 0700); err != nil {
+		t.Fatal(err)
+	}
 	for key, value := range map[string]string{
 		"HEAVY_REMOTE_HOST": "fixture", "HEAVY_REMOTE_SSH": ssh,
 		"HEAVY_REMOTE_CLONE": clone, "HEAVY_REMOTE_ROOT": filepath.Join(root, "remote"),

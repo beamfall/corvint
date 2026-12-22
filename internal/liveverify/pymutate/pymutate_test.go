@@ -367,6 +367,8 @@ func TestClassifyRunSeparatesACollectionErrorFromARedTest(t *testing.T) {
 		{"exit 4", 4, nil, false, runUsage},
 		{"sandbox did not start", 0, errors.New("sandbox did not start"), false, runBroken},
 		{"timed out", 1, nil, true, runTimedOut},
+		// bwrap and sandbox-exec exit 1 themselves when they cannot start.
+		{"launcher refused", 1, nil, false, runBroken},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			err := test.err
@@ -374,7 +376,11 @@ func TestClassifyRunSeparatesACollectionErrorFromARedTest(t *testing.T) {
 				testplatform.SkipPOSIXShell(t, "the exit statuses come from sh -c \"exit N\"")
 				err = exec.Command("sh", "-c", "exit "+string(rune('0'+test.exit))).Run()
 			}
-			if got := classifyRun(err, test.timedOut, ""); got != test.want {
+			output := ""
+			if test.name == "launcher refused" {
+				output = "bwrap: Creating new namespace failed: Resource temporarily unavailable\n"
+			}
+			if got := classifyRun(err, test.timedOut, output); got != test.want {
 				t.Errorf("err=%v timedOut=%v: got %d want %d", err, test.timedOut, got, test.want)
 			}
 		})

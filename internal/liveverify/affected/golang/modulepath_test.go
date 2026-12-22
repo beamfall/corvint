@@ -21,6 +21,7 @@ func TestReadModulePathMatchesGoModEdit(t *testing.T) {
 		"// module fake.example.com/decoy\nmodule example.com/real3\n\ngo 1.27.0\n": "example.com/real3",
 		"module example.com/crlf\r\n\r\ngo 1.27.0\r\n":                              "example.com/crlf",
 		"go 1.27.0\n\nmodule example.com/afterGo\n":                                 "example.com/afterGo",
+		"module (\n\texample.com/block // note\n)\n\ngo 1.27.0\n":                   "example.com/block",
 		"module \"example.com/esc\\x61ped\"\n":                                      "example.com/escaped",
 	}
 	for content, want := range cases {

@@ -270,6 +270,11 @@ func Execute(ctx context.Context, r Request, inv Invocation) (out Execution, ret
 		if !containment.Complete() {
 			out.Input.ExecutionProblems = append(out.Input.ExecutionProblems, Problem{"process-containment", containmentDetail(i, containment)})
 		}
+		if errors.Is(runErr, exec.ErrWaitDelay) {
+			// The leader exited 0, but a descendant sampling missed still
+			// held its output: it leaked and the output may be cut short.
+			out.Input.ExecutionProblems = append(out.Input.ExecutionProblems, Problem{"process-containment", fmt.Sprintf("phase %d: a descendant still held the output pipes after the runner exited", i)})
+		}
 		var retireErr error
 		if retirer != nil {
 			// Retain the record before any fallible post-processing, so a

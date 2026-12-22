@@ -65,8 +65,13 @@ Each `runnerReceipts` row of the map is read as follows.
 - A row whose `profile` is not `corvint-test-runner-receipt/0` is opaque and is never read as a
   runner receipt.
 - Otherwise the row's plan must decode with `profile: corvint-test-runner-plan/0` and the receipt
-  with `profile: corvint-test-runner-receipt/0`, and `request.runner` must equal
-  `observation.runner`. If not, the row is not readable.
+  with `profile: corvint-test-runner-receipt/0`, `request.runner` must equal
+  `observation.runner`, and the receipt's `planSha256` must equal the plan's identity: the
+  SHA-256 of the plan as the runner serializes it. That is compact JSON with the members in the
+  order of `runnerPlan` in `interop/cem01-go/runner_plan.go`, map keys sorted, the members it marks
+  `omitempty` left out when empty, any other absent member written as its zero value (`null`, `""`,
+  `0`, `false` or an object of such members), and `<`, `>`, `&`, U+2028 and U+2029 escaped. A plan with a
+  repeated, unknown or differently cased member does not decode. If not, the row is not readable.
 - A readable row yields: runner and project (`request`), the selection (`request.expectedTests`),
   input file digests (`request.inputFiles`), terminal outcomes (`observation.tests[].id/state`),
   and completeness (`observation.complete`).

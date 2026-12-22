@@ -172,8 +172,8 @@ The build number is not part of the pin; the executable digest already distingui
 (?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)(?:(?:a|b|rc)(?:0|[1-9][0-9]*)|-[0-9A-Za-z]+(?:[.-][0-9A-Za-z]+)*)?(?:\+[0-9A-Za-z]+(?:[.-][0-9A-Za-z]+)*)?
 ```
 
-This grammar admits the current `1.0.0-rc.3`, which with its PUB-V0-052 development form
-`1.0.0-rc.3.dev` (2026-10-27, GitHub #1902) is the only V0 developer-preview token admitted
+This grammar admits the current `1.0.0-rc.4`, which with its PUB-V0-052 development form
+`1.0.0-rc.4.dev` (2026-10-27, GitHub #1902) is the only V0 developer-preview token admitted
 for `corvint`. Every other token is `CLI_INCOMPATIBLE` until an amendment adds an
 exact tested tuple. Version is pin identity, not capability proof: installed and worktree builds
 with the same token may expose different commands. Symlink chains are allowed only through the

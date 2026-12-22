@@ -20,7 +20,7 @@
 </p>
 
 <p align="center">
-  <img alt="Version: 1.0.0-rc.3" src="https://img.shields.io/badge/version-1.0.0--rc.3-1971c2">
+  <img alt="Version: 1.0.0-rc.4" src="https://img.shields.io/badge/version-1.0.0--rc.4-1971c2">
   <img alt="Architecture: local first" src="https://img.shields.io/badge/architecture-local--first-0b7285">
   <img alt="Runtime: single Go binary" src="https://img.shields.io/badge/runtime-single%20Go%20binary-00add8">
   <img alt="Module dependencies: none" src="https://img.shields.io/badge/module%20dependencies-none-2f9e44">

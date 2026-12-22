@@ -23,6 +23,7 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
+	"unicode"
 	"unicode/utf8"
 
 	"github.com/Beamfall/corvint/internal/liveverify/affected"
@@ -1235,8 +1236,8 @@ func scanImportSites(relative, body string) importScan {
 			offsets[ref] = offset
 		}
 	}
-	for _, pattern := range staticImportPatterns {
-		for _, match := range pattern.FindAllStringSubmatchIndex(withoutComments, -1) {
+	for index, pattern := range staticImportPatterns {
+		for _, match := range pattern.FindAllStringSubmatchIndex(staticImportText(withoutComments, staticImportWords[index]), -1) {
 			add(withoutComments[match[2]:match[3]], match[2])
 			scan.specifiers[match[2]] = withoutComments[match[2]:match[3]]
 		}
@@ -1279,9 +1280,11 @@ func scanImportSites(relative, body string) importScan {
 		add(ref.text, ref.offset)
 		scan.specifiers[ref.offset] = ref.text
 	}
-	unified := unicodeLineTerminators.Replace(body)
-	for _, match := range referencePathPattern.FindAllStringSubmatchIndex(unified, -1) {
-		add(relativeReference(unified[match[2]:match[3]]), match[2])
+	if strings.Contains(body, "<reference") {
+		unified := unicodeLineTerminators.Replace(body)
+		for _, match := range referencePathPattern.FindAllStringSubmatchIndex(unified, -1) {
+			add(relativeReference(unified[match[2]:match[3]]), match[2])
+		}
 	}
 	scan.refs, scan.offsets, scan.err = sortedKeys(offsets), offsets, parseErr
 	return scan
@@ -1462,6 +1465,42 @@ var staticImportPatterns = []*regexp.Regexp{
 	// The from keyword follows ECMAScript whitespace, `}` or `*`, never a quote, so a string
 	// "from" in an exported word list is no clause (TJAA-V0-771).
 	regexp.MustCompile(`(?ms)(?:^|;)[\t ]*(?:import|export)\b[^;]*?[` + ecmaScriptSpace + `}*]from[` + ecmaScriptSpace + `]*["']([^"'\r\n]+)["']`),
+}
+
+// staticImportWords holds, for each staticImportPatterns entry, the keyword its
+// specifier's opening quote follows.
+var staticImportWords = []string{"import", "from"}
+
+// staticImportText returns the start of text that holds every match of the
+// pattern whose specifier follows word: it ends at the specifier after the last
+// word that white space, and `type` after an import, separate from a quote.
+// Every match ends at or before that quote and no pattern looks past its own
+// end, so matching the start alone finds the same matches; the rest of a module
+// is most of it and needs no regular expression.
+func staticImportText(text, word string) string {
+	for end := len(text); ; {
+		at := strings.LastIndex(text[:end], word)
+		if at < 0 {
+			return ""
+		}
+		rest := strings.TrimLeftFunc(text[at+len(word):], importSpace)
+		if word == "import" {
+			rest = strings.TrimLeftFunc(strings.TrimPrefix(rest, "type"), importSpace)
+		}
+		if rest != "" && (rest[0] == '"' || rest[0] == '\'') {
+			closing := strings.IndexAny(rest[1:], "\"'")
+			if closing < 0 {
+				return text
+			}
+			return text[:len(text)-len(rest)+closing+2]
+		}
+		end = at
+	}
+}
+
+// importSpace holds at least every character of ecmaScriptSpace.
+func importSpace(character rune) bool {
+	return unicode.IsSpace(character) || character == '\uFEFF'
 }
 
 // ecmaScriptSpace is a regexp character-class body for ECMAScript WhiteSpace and LineTerminator:

@@ -3,7 +3,9 @@
 package testconfine
 
 import (
+	"errors"
 	"fmt"
+	"io/fs"
 	"runtime"
 	"syscall"
 	"unsafe"
@@ -68,7 +70,9 @@ func ExecConfined(rules []Rule, argv0 string, argv, env []string) error {
 		if rule.Dir {
 			access = handledAccess
 		}
-		if err := addRule(int(ruleset), rule.Path, access); err != nil {
+		// Another process's temporary file can vanish after Rules listed it; a
+		// path that no longer exists grants nothing, which only denies more.
+		if err := addRule(int(ruleset), rule.Path, access); err != nil && !errors.Is(err, fs.ErrNotExist) {
 			return err
 		}
 	}

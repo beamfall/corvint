@@ -275,6 +275,37 @@ func TestRVDV1009SizeCap(t *testing.T) {
 	}
 }
 
+// RVD-V1-009, RVD-V1-010: the writer never keeps more entries than one read takes, so a store of
+// many small tests is not reported as damaged; the oldest go first.
+func TestRVDV1009KeepsNoMoreEntriesThanAReadTakes(t *testing.T) {
+	s := testStore(t)
+	id, err := s.Append(receipt(commitA, treeA, "go:m/a=PASS"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	seed := readLog(t, s)[0]
+	entries := make([]Entry, MaxReadRecords)
+	for index := range entries {
+		entries[index] = seed
+		entries[index].Tests = []string{fmt.Sprintf("go:m/t%d", index)}
+	}
+	if err := s.writeLog(entries); err != nil {
+		t.Fatal(err)
+	}
+	newest, err := s.Append(receipt(commitA, treeB, "go:m/new=PASS"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	kept := readLog(t, s)
+	if len(kept) != MaxReadRecords || kept[0].Tests[0] != "go:m/t1" || kept[len(kept)-1].ID != newest {
+		t.Fatalf("writer kept %d entries from %v", len(kept), kept[0].Tests)
+	}
+	snapshot, err := s.Read()
+	if err != nil || len(snapshot.Reasons) != 0 || len(snapshot.Records) != MaxReadRecords || snapshot.Records[0].Entry.ID != id {
+		t.Fatalf("records %d reasons %v err %v", len(snapshot.Records), snapshot.Reasons, err)
+	}
+}
+
 // RVD-V1-010: a record edited by hand is skipped and named with its tests; the others still read;
 // reading changes nothing.
 func TestRVDV1010CorruptRecordSkipped(t *testing.T) {

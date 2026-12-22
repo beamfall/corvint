@@ -6,6 +6,8 @@ import (
 	"slices"
 	"sort"
 	"strings"
+
+	"github.com/Beamfall/corvint/internal/cem/gomodpath"
 )
 
 // The driver claimant (AZU-V0-001) owns every build or CI driver input: make
@@ -252,12 +254,8 @@ func driverUnitsObserved(source *Source, reasons map[string][]string, unresolved
 }
 
 func driverModulePath(body []byte) string {
-	for _, line := range strings.Split(string(body), "\n") {
-		if fields := strings.Fields(line); len(fields) >= 2 && fields[0] == "module" {
-			return strings.Trim(fields[1], `"`)
-		}
-	}
-	return ""
+	module, _ := gomodpath.Declared(body)
+	return module
 }
 
 // driverUnitBuilder collects one unit's edges. evaluated marks a make target

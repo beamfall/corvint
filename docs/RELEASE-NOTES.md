@@ -3,7 +3,7 @@
 ## 1.0.0-rc.4 release candidate (draft; not tagged)
 
 Status: draft. `v1.0.0-rc.4` is not tagged. The readiness record
-(`docs/build-log/2026-11-18-rc4-readiness.md`, RCF-V1-003) holds the tag while any row is
+(`docs/build-log/2026-12-22-rc4-readiness.md`, RCF-V1-003) holds the tag while any row is
 `NOT_RUN` or `FAIL`. rc.4 is the M5a qualification candidate (owner decision RCF-D3).
 
 ### Promoted (RCF-V1-006, RCF-V1-011)
@@ -20,8 +20,75 @@ Status: draft. `v1.0.0-rc.4` is not tagged. The readiness record
 The promotion rests on the frozen three-repository qualification: Corvint, `beamfall/core`
 (digest-only) and `vuejs/core`, 25 queries each. Two runs on one commit gave byte-identical reports
 with every passage verified, and the DCS-V1-404 ranking evaluation was identical in both runs
-(`docs/build-log/2026-11-18-rc4-docs-qualification.md`). Independent external utility is
+(`docs/build-log/2026-12-22-rc4-docs-qualification.md`). Independent external utility is
 `EXTERNAL_DEPENDENT` and `NOT_RUN`.
+
+### Changed since rc.3
+
+- **Test selection narrows more often.** Go plans stay narrow in linked worktrees and with large
+  build caches, and accept packages whose files are all excluded by build constraints. Swift
+  changes select `swift test --filter` targets, with manifests read through
+  `swift package describe`. Gradle changes select module test tasks. A path that cannot be placed
+  still selects everything (fail closed). A local plan reuses one observation of the repository.
+- **Line coverage.** Works with `-trimpath` toolchains, reads `//go:embed` windows correctly, and
+  handles runs ended by a signal.
+- **Ruby.** Line reading is refused below Ruby 3.3, and sources are read as UTF-8 in any locale.
+- **Flow links.** Proposed test links are pinned, reviewed and selected explicitly.
+- **Hardening.** Source-map URLs and map reads are confined to the repository root; browser probes
+  are loopback-only and follow no redirects; JSON with trailing data, excessive nesting or a BOM is
+  handled strictly; executable and browser identities are validated; incomplete map proposals and
+  empty generation inputs are rejected.
+- **Updater.** `corvint-update` reads private release assets through the GitHub API and explains
+  inaccessible inventories.
+- **Speed.** Measured on one large repository or index, one host each
+  ([pull request 299](https://github.com/beamfall/corvint/pull/299),
+  [local plan record](build-log/2026-12-22-local-plan-latency.md)): `corvint impact` 1.45–1.85 s to
+  about 0.9 s with less than half the memory; `affected --head` 6.0 s to 4.3 s; a local
+  `affected --base` plan about 6.0 s to 2.2 s, or 2.1 s to 0.8 s from the cache, using somewhat more
+  memory; planning from line coverage 72 ms to 30 ms of CPU time (median). `affected` refuses a
+  stale `corvint` binary before it plans instead of after.
+- **Tests no longer left out of a selection.** Function tests are kept when new code lands outside
+  every coverage block. A Gradle Kotlin build file or version catalog changed above Java tests
+  keeps the plan open instead of selecting nothing. A changed module selects the tests of modules
+  whose build scripts depend on it, or of every module when another script configures them. Every
+  Swift process launcher is found across an import cycle.
+- **Runs no longer reported as passed.** A Playwright run that exited nonzero with no failed test,
+  a Playwright report that holds no test, a run whose test, config or lockfile changed while it
+  ran, and a mutant killed only because the sandbox failed to start are all refused. Playwright and
+  Vitest tests that never ran are `NOT_RUN`, not skipped. A run is incomplete when a leaked process
+  still holds the runner's output. An RSpec dry run, which reports every example as passed without
+  running it, is refused. `corvint-go-test-provider test-run` refuses flags given as packages.
+- **Live sessions.** A watched file that is deleted, or edited just before a run settles, counts as
+  a change.
+- **Change evidence.** Both verifiers read a runner receipt only against the plan whose digest it
+  records. A Go coverage path is credited to the file its module declares, not to another file
+  with the same name. A failing result is not hidden by a passing one in the same record.
+- **Run cleanup.** A timed-out JavaScript or Ruby coverage run ends together with its workers, and
+  a suite run ends when its command exits.
+- **Dependencies.** The pinned OpenSpec toolchain, the VS Code extension's development packages and
+  the VS Code editor-test client move past published advisories in `cross-spawn`, `minimatch` and `semver`. None of them ships in a
+  Corvint binary.
+- **Toolchain.** Built with go1.27.5 ([decision 0602](decisions/0602-go-1-27-5-revision-admitted-2026-12-20.md)).
+
+### Removed since rc.3
+
+The commands were `experimental`. The MCP tool name `corvint.test_validity` was `stable` in rc.3 and
+is removed all the same. Nothing replaces any of them.
+
+- `corvint test-validity` (with its `--corpus` join), `corvint test-plan` and `corvint runs`.
+- `corvint tests lint`, `corvint tests duplicates` and `corvint tests validity`. The other
+  `corvint tests` subcommands stay.
+- The `corvint-test-validity-mcp` program, its `corvint.test_validity` tool, and the
+  `test-validity` tool group of `corvint mcp`, which now exits 2.
+- The runner-plugin source tools `corvint-runner-plugin`, `corvint-runner-reference` and
+  `runner-qualification`. No release archive contained them.
+
+### Added since rc.3
+
+- `corvint line-evidence` (`experimental`): collects line evidence for declared Go, Vitest, Jest,
+  RSpec or Minitest tests on a clean committed tree. It runs the project's tests and hooks.
+- `corvint-docs flows propose`, `flows accept` and `flows parity` (`experimental`): propose test
+  links for a flow, record a named reviewer's acceptance, and check a flow parity manifest.
 
 ### Still experimental or preview
 
@@ -40,6 +107,12 @@ with every passage verified, and the DCS-V1-404 ranking evaluation was identical
   the qualification replaced prometheus with `vuejs/core` for this reason.
 - Corpus setup (V1-5689): use a binary built with `-buildvcs=false`, and pass a `--manifest` path
   relative to `--root`.
+- Live sessions: a watched file that becomes unreadable, larger than 16 MiB or not a regular file
+  while the session is idle does not clear the last `passed` result. Run the session again.
+- RSpec with its stock JSON formatter: a dry run set in spec code, or only inside a container, cannot
+  be detected. The Corvint formatter detects both.
+- Gradle: a module dependency added by a binary plugin or held in a variable is not seen when that
+  module's build script changes.
 
 ### Untouched-repository validation (V1-0019, RCF-V1-004)
 

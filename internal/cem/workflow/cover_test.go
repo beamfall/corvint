@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -292,5 +293,211 @@ func TestTCQV0097CoveredRangesIntersectMergedIntervals(t *testing.T) {
 	}
 	if got := coveredRanges([]int64{1}, nil); got == nil || len(got) != 0 {
 		t.Fatalf("coveredRanges with no intervals = %#v, want non-nil empty", got)
+	}
+}
+
+// TestTCQV0051ProfilePathBelongsToTheLongestTrackedPath: a block of
+// sub/util.go never covers the root util.go it also ends in, and naming both
+// files is not ambiguous. The tracked paths are those of the map's own head, so
+// a later commit that deletes sub/util.go changes nothing.
+func TestTCQV0051ProfilePathBelongsToTheLongestTrackedPath(t *testing.T) {
+	t.Parallel()
+	root, _, _ := makeCalcRepo(t)
+	base := commitRange(t, root, map[string]string{
+		"util.go":     "package m\n\nfunc F() int { return 1 }\n",
+		"sub/util.go": "package sub\n\nfunc G() int { return 1 }\n",
+	})
+	target := commitRange(t, root, map[string]string{
+		"util.go":     "package m\n\nfunc F() int { return 2 }\n",
+		"new/util.go": "package new\n\nfunc H() int { return 1 }\n",
+	})
+	if _, err := openSession(t, root).Prepare(ctx(), PrepareOptions{Base: base, Target: target}); err != nil {
+		t.Fatal(err)
+	}
+	states := func(profile string) map[string]string {
+		t.Helper()
+		writeFile(t, root, "cover.out", "mode: set\n"+profile)
+		result, err := openSession(t, root).Cover(ctx(), CoverOptions{
+			MapPath: wire.ExcludedCEMPath, Coverprofile: "cover.out", TestRun: "go test ./...", Output: witnessMap,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		got := map[string]string{}
+		for _, hunk := range readMapAt(t, root, witnessMap).Hunks {
+			got[hunk.Path] = hunk.Coverage.State
+			if slices.Contains(result["notInstrumentedHunks"].([]string), hunk.ID) {
+				got[hunk.Path] = wire.CoverageNotInstrumented
+			}
+		}
+		return got
+	}
+	const (
+		sub     = "example.com/m/sub/util.go:3.16,3.27 1 1\n"
+		created = "example.com/m/new/util.go:3.16,3.27 1 1\n"
+		own     = "example.com/m/util.go:3.16,3.27 1 "
+	)
+	check := func(when string) {
+		t.Helper()
+		for _, tc := range []struct{ profile, root, created string }{
+			{sub, wire.CoverageNotInstrumented, wire.CoverageNotInstrumented},
+			{created, wire.CoverageNotInstrumented, wire.CoverageCovered},
+			{sub + created + own + "1\n", wire.CoverageCovered, wire.CoverageCovered},
+			{sub + created + own + "0\n", wire.CoverageUncovered, wire.CoverageCovered},
+		} {
+			if got := states(tc.profile); got["util.go"] != tc.root || got["new/util.go"] != tc.created {
+				t.Errorf("%s, profile %q: states %v, want util.go %s and new/util.go %s", when, tc.profile, got, tc.root, tc.created)
+			}
+		}
+	}
+	check("at the target")
+	gitCmd(t, root, "rm", "-q", "sub/util.go")
+	gitCmd(t, root, "commit", "-qm", "later")
+	check("after a later deletion")
+}
+
+// TestTCQV0051ModulePathNamesTheFile: a module whose path ends in the name of
+// one of its directories gives its root file a profile path that also ends in
+// that directory's file. The module path decides which file ran.
+func TestTCQV0051ModulePathNamesTheFile(t *testing.T) {
+	t.Parallel()
+	root, _, _ := makeCalcRepo(t)
+	base := commitRange(t, root, map[string]string{
+		"go.mod":         "module example.com/server // the root\n\ngo 1.27.0\n",
+		"tool/go.mod":    "module \"example.com/server/tool\"\n\ngo 1.27.0\n",
+		"util.go":        "package m\n\nfunc F() int { return 1 }\n",
+		"server/util.go": "package server\n\nfunc G() int { return 1 }\n",
+		"tool/util.go":   "package tool\n\nfunc H() int { return 1 }\n",
+	})
+	target := commitRange(t, root, map[string]string{
+		"util.go":        "package m\n\nfunc F() int { return 2 }\n",
+		"server/util.go": "package server\n\nfunc G() int { return 2 }\n",
+		"tool/util.go":   "package tool\n\nfunc H() int { return 2 }\n",
+	})
+	if _, err := openSession(t, root).Prepare(ctx(), PrepareOptions{Base: base, Target: target}); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		profile string
+		covered []string
+	}{
+		{"example.com/server/util.go" + span, []string{"util.go"}},
+		{"example.com/server/server/util.go" + span, []string{"server/util.go"}},
+		{"example.com/server/tool/util.go" + span, []string{"tool/util.go"}},
+		{"example.com/server/util.go" + span + "example.com/server/server/util.go" + span, []string{"server/util.go", "util.go"}},
+		{"example.com/server/internal/server/util.go" + span, nil}, // generated and not tracked
+		{"elsewhere/server/util.go" + span, []string{"server/util.go"}},
+	} {
+		requireCovered(t, root, tc.profile, tc.covered)
+	}
+}
+
+// TestTCQV0051QuotedModulePathIsDecoded: the go tool reads a quoted module path
+// as a Go string literal and writes the decoded path in the profile.
+func TestTCQV0051QuotedModulePathIsDecoded(t *testing.T) {
+	t.Parallel()
+	root, _, _ := makeCalcRepo(t)
+	files := func(n string) map[string]string {
+		return map[string]string{
+			"go.mod":          "module \"example.com/esc\\x61ped\"// the root\n\ngo 1.27.0\n",
+			"util.go":         "package m\n\nfunc F() int { return " + n + " }\n",
+			"escaped/util.go": "package escaped\n\nfunc G() int { return " + n + " }\n",
+		}
+	}
+	base := commitRange(t, root, files("1"))
+	target := commitRange(t, root, files("2"))
+	if _, err := openSession(t, root).Prepare(ctx(), PrepareOptions{Base: base, Target: target}); err != nil {
+		t.Fatal(err)
+	}
+	requireCovered(t, root, "example.com/escaped/util.go"+span, []string{"util.go"})
+	requireCovered(t, root, "example.com/escaped/escaped/util.go"+span, []string{"escaped/util.go"})
+}
+
+// TestTCQV0051ModulePathAtTheHead: the module path is the one the head's go.mod
+// declares, whether the patch changes it, moves the file or creates it.
+func TestTCQV0051ModulePathAtTheHead(t *testing.T) {
+	t.Parallel()
+	util := func(n string) string { return "package m\n\nfunc F() int { return " + n + " }\n" }
+	for name, tc := range map[string]struct {
+		base, target map[string]string
+		move         [2]string
+		profile      string
+		covered      []string
+	}{
+		"renamed module": {
+			base:    map[string]string{"go.mod": "module example.com/old\n\ngo 1.27.0\n"},
+			target:  map[string]string{"go.mod": "module example.com/server\n\ngo 1.27.0\n"},
+			profile: "example.com/server/util.go", covered: []string{"util.go"},
+		},
+		"created module": {
+			target:  map[string]string{"go.mod": "module example.com/server\n\ngo 1.27.0\n"},
+			profile: "example.com/server/util.go", covered: []string{"util.go"},
+		},
+		"changed elsewhere": {
+			base:    map[string]string{"go.mod": "module example.com/server\n\ngo 1.26.0\n"},
+			target:  map[string]string{"go.mod": "module example.com/server\n\ngo 1.27.0\n"},
+			profile: "example.com/server/util.go", covered: []string{"util.go"},
+		},
+		"renamed module in a block": {
+			base:    map[string]string{"go.mod": "module (\n\texample.com/old\n)\n\ngo 1.27.0\n"},
+			target:  map[string]string{"go.mod": "module (\n\texample.com/server\n)\n\ngo 1.27.0\n"},
+			profile: "example.com/server/util.go", covered: []string{"util.go"},
+		},
+		"renamed module far from its block's opening": {
+			base:    map[string]string{"go.mod": "module (\n\n\n\n\n\n\texample.com/old\n)\n"},
+			target:  map[string]string{"go.mod": "module (\n\n\n\n\n\n\texample.com/server\n)\n"},
+			profile: "example.com/server/util.go", covered: []string{"util.go"},
+		},
+		"unchanged module in a block": {
+			base:    map[string]string{"go.mod": "module (\n\texample.com/server\n)\n\ngo 1.27.0\n"},
+			profile: "example.com/server/util.go", covered: []string{"util.go"},
+		},
+		"moved go.mod": {
+			base:    map[string]string{"nested/go.mod": "module example.com/server\n\ngo 1.27.0\n"},
+			move:    [2]string{"nested/go.mod", "go.mod"},
+			profile: "example.com/server/util.go", covered: []string{"util.go"},
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			root, _, _ := makeCalcRepo(t)
+			gitCmd(t, root, "rm", "-q", "--ignore-unmatch", "go.mod")
+			files := map[string]string{"util.go": util("1"), "server/util.go": util("1")}
+			maps.Copy(files, tc.base)
+			base := commitRange(t, root, files)
+			if tc.move[0] != "" {
+				gitCmd(t, root, "mv", tc.move[0], tc.move[1])
+			}
+			files = map[string]string{"util.go": util("2"), "server/util.go": util("2")}
+			maps.Copy(files, tc.target)
+			target := commitRange(t, root, files)
+			if _, err := openSession(t, root).Prepare(ctx(), PrepareOptions{Base: base, Target: target}); err != nil {
+				t.Fatal(err)
+			}
+			requireCovered(t, root, tc.profile+span, tc.covered)
+		})
+	}
+}
+
+// span is a covered profile block over line 3.
+const span = ":3.16,3.27 1 1\n"
+
+func requireCovered(t *testing.T, root, profile string, want []string) {
+	t.Helper()
+	writeFile(t, root, "cover.out", "mode: set\n"+profile)
+	if _, err := openSession(t, root).Cover(ctx(), CoverOptions{
+		MapPath: wire.ExcludedCEMPath, Coverprofile: "cover.out", TestRun: "go test ./...", Output: witnessMap,
+	}); err != nil {
+		t.Fatalf("profile %q: %v", profile, err)
+	}
+	var covered []string
+	for _, hunk := range readMapAt(t, root, witnessMap).Hunks {
+		if hunk.Coverage.State == wire.CoverageCovered {
+			covered = append(covered, hunk.Path)
+		}
+	}
+	slices.Sort(covered)
+	if !slices.Equal(covered, want) {
+		t.Errorf("profile %q covers %v, want %v", profile, covered, want)
 	}
 }

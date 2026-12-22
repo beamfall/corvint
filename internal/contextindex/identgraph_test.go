@@ -24,7 +24,7 @@ func identGraphFixture(t *testing.T) *Index {
 	for number := 1; number <= 6; number++ {
 		files[fmt.Sprintf("fill/fill%d.go", number)] = fmt.Sprintf("package fill\n\n// widget pipeline note %d\nfunc Filler%d() {}\n", number, number)
 	}
-	index, err := Build(context.Background(), impactRepositoryWithFiles(t, files))
+	index, err := buildFull(context.Background(), impactRepositoryWithFiles(t, files))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -66,7 +66,7 @@ func TestIdentGraphBounds(t *testing.T) {
 			files[fmt.Sprintf("p%d/common.go", number)] = fmt.Sprintf("package p%d\n\nfunc Commonplace() {}\n", number)
 		}
 		files["user/user.go"] = "package user\n\nfunc Uses() { Commonplace() }\n"
-		index, err := Build(context.Background(), impactRepositoryWithFiles(t, files))
+		index, err := buildFull(context.Background(), impactRepositoryWithFiles(t, files))
 		if err != nil {
 			t.Fatal(err)
 		}

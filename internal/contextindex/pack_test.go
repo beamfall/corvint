@@ -26,7 +26,7 @@ func packFixture(t *testing.T) (*Index, SnapshotReceipt) {
 	}
 	testGit(t, root, "add", "-A")
 	testGit(t, root, "-c", "user.name=t", "-c", "user.email=t@x", "commit", "-qm", "touch demux")
-	index, err := Build(context.Background(), root)
+	index, err := buildFull(context.Background(), root)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -459,7 +459,7 @@ func TestPackDeferredBodyRefusalIsComputedOnceAcrossLaterLoads(t *testing.T) {
 	}
 	testGit(t, index.Root, "add", "-A")
 	testGit(t, index.Root, "-c", "user.name=t", "-c", "user.email=t@x", "commit", "-qm", "large")
-	index, err := Build(context.Background(), index.Root)
+	index, err := buildFull(context.Background(), index.Root)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -511,7 +511,7 @@ func TestPackQueryAndEventLoadsVerifyABodyOnlyWhenItIsRead(t *testing.T) {
 	}
 	testGit(t, index.Root, "add", "-A")
 	testGit(t, index.Root, "-c", "user.name=t", "-c", "user.email=t@x", "commit", "-qm", "large")
-	index, err := Build(context.Background(), index.Root)
+	index, err := buildFull(context.Background(), index.Root)
 	if err != nil {
 		t.Fatal(err)
 	}

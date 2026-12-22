@@ -18,7 +18,9 @@ import (
 	"time"
 
 	"github.com/Beamfall/corvint/internal/gokernel"
+	"github.com/Beamfall/corvint/internal/liveverify/affected"
 	"github.com/Beamfall/corvint/internal/liveverify/affected/golang"
+	"github.com/Beamfall/corvint/internal/testrunner/killswitch"
 )
 
 // selfBinaryStaleCode is the degradation a Corvint binary reports when it runs
@@ -64,9 +66,80 @@ type headRead struct {
 	elapsed  time.Duration
 }
 
-// selfBinaryStale judges this binary against root (AFP-V0-846).
+// judgedBinary is the verdict judgeBeforePlanning reached for root, carried on
+// the context so the plan's own check does not judge again (ACX-V0-751).
+type judgedBinary struct {
+	root      string
+	freshness binaryFreshness
+}
+
+type judgedBinaryKey struct{}
+
+// selfBinaryStale judges this binary against root (AFP-V0-846), or returns the
+// verdict judgeBeforePlanning already reached.
 func selfBinaryStale(ctx context.Context, root string) binaryFreshness {
+	if judged, ok := ctx.Value(judgedBinaryKey{}).(judgedBinary); ok && judged.root == root {
+		return judged.freshness
+	}
 	return selfBinaryStaleAt(ctx, root, nil)
+}
+
+// runJudgedAffected is runAffected behind the pre-planning check.
+func runJudgedAffected(ctx context.Context, invocation affectedInvocation, stdout, stderr io.Writer) int {
+	ctx, invocation, refusal := judgeBeforePlanning(ctx, invocation)
+	if refusal != nil {
+		emitError(stderr, refusal)
+		return 2
+	}
+	return runAffected(ctx, invocation, stdout, stderr)
+}
+
+// judgeBeforePlanning judges this binary before `corvint affected` plans, so
+// the AFP-V0-9730 refusal does not wait for a plan it discards. It returns
+// that refusal, or the context and invocation to plan with: they carry the
+// verdict and the HEAD and dirty set it was reached at, so the plan is bound to
+// the HEAD that was judged and neither is read twice.
+//
+// It leaves the check after the plan, by returning its arguments, for an
+// accepted stale binary and for each form that prints something, or can refuse
+// for another reason, between here and that check. A refusal the reads below
+// give is left for the plan to report too, so it still comes first.
+func judgeBeforePlanning(ctx context.Context, invocation affectedInvocation) (context.Context, affectedInvocation, error) {
+	otherForm := invocation.PlaywrightList != "" || invocation.CacheStatus || invocation.AuditChanges != "" || invocation.OwnershipAudit ||
+		invocation.JobsDeclaration != "" || invocation.ProposeDataMap != "" || invocation.Head != "" || invocation.Snapshot != "" || invocation.PlaywrightConfig != ""
+	refusesLater := len(invocation.AppmapImpacts) != 0 || len(invocation.PathList) != 0 && !invocation.Worktree
+	if invocation.AcceptStaleBinary || otherForm || refusesLater {
+		return ctx, invocation, nil
+	}
+	if selectionSwitch, err := killswitch.FromEnv(os.Getenv); err != nil || selectionSwitch.Active() {
+		return ctx, invocation, nil
+	}
+	root := invocation.Root
+	gitExecutable, err := exec.LookPath("git")
+	if err != nil {
+		return ctx, invocation, nil
+	}
+	started := time.Now()
+	revision, err := affectedHeadRevision(ctx, gitExecutable, root)
+	if err != nil {
+		return ctx, invocation, nil
+	}
+	freshness := selfBinaryStaleAt(ctx, root, &headRead{revision: revision, elapsed: time.Since(started)})
+	dirty, err := affected.DirtyPaths(ctx, gitExecutable, root)
+	if err != nil {
+		return ctx, invocation, nil
+	}
+	if freshness.Code == selfBinaryStaleCode {
+		if invocation.RequireClean && len(dirty) != 0 {
+			return ctx, invocation, nil
+		}
+		if _, err := affectedRangePaths(ctx, gitExecutable, root, invocation.Base); err != nil {
+			return ctx, invocation, nil
+		}
+		return ctx, invocation, selfBinaryStaleRefusal(freshness, "affected")
+	}
+	invocation.observed = &affectedObservation{revision: revision, dirty: dirty}
+	return context.WithValue(ctx, judgedBinaryKey{}, judgedBinary{root: root, freshness: freshness}), invocation, nil
 }
 
 // selfBinaryStaleAt is selfBinaryStale against the HEAD the caller read, so

@@ -158,7 +158,7 @@ func bunLockfile(path string) (int, error) {
 	if filepath.Base(path) != "bun.lock" {
 		return refuse(fmt.Sprintf("%s is not a text bun.lock", filepath.Base(path)))
 	}
-	f, err := os.Open(path)
+	f, err := openRegular(path)
 	if err != nil {
 		return refuse(err.Error())
 	}
@@ -182,6 +182,7 @@ func bunVersion(ctx context.Context, executable string) (string, error) {
 	cmd := exec.CommandContext(ctx, executable, "--version")
 	var out bytes.Buffer
 	cmd.Stdout = &out
+	cmd.WaitDelay = time.Second // a child may hold stdout open past the limit
 	if err := cmd.Run(); err != nil {
 		return "", err
 	}

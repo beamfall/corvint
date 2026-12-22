@@ -44,7 +44,7 @@ func TestIsolateGitSurvivesAnUnopenableGlobalConfiguration(t *testing.T) {
 		t.Fatalf("control failed for another reason: %v: %s", err, output)
 	}
 
-	for _, name := range []string{"GIT_AUTHOR_DATE", "GIT_COMMITTER_DATE"} {
+	for _, name := range append([]string{"GIT_AUTHOR_DATE", "GIT_COMMITTER_DATE"}, repositoryVariables...) {
 		t.Setenv(name, os.Getenv(name))
 	}
 	for _, variable := range gitIsolation {
@@ -89,5 +89,54 @@ func TestIsolateGitRemovesCallerDates_CCFV19800(t *testing.T) {
 		if value, exists := os.LookupEnv(name); exists {
 			t.Errorf("%s still inherited: %q", name, value)
 		}
+	}
+}
+
+// A package-level fixture isolation also drops the repository a Git hook or
+// `git bisect run` exports, so a fixture cannot write into the caller's.
+func TestIsolateGitLeavesTheCallersRepository(t *testing.T) {
+	git, err := exec.LookPath("git")
+	if err != nil {
+		t.Skip("git is not installed")
+	}
+	for _, variable := range gitIsolation {
+		t.Setenv(variable[0], os.Getenv(variable[0]))
+	}
+	for _, name := range []string{"GIT_AUTHOR_DATE", "GIT_COMMITTER_DATE"} {
+		t.Setenv(name, os.Getenv(name))
+	}
+	for _, name := range repositoryVariables {
+		t.Setenv(name, "")
+		if err := os.Unsetenv(name); err != nil {
+			t.Fatal(err)
+		}
+	}
+	run := func(directory string, arguments ...string) {
+		t.Helper()
+		command := exec.Command(git, arguments...)
+		command.Dir = directory
+		if output, err := command.CombinedOutput(); err != nil {
+			t.Fatalf("git %v: %v: %s", arguments, err, output)
+		}
+	}
+	caller, fixture := t.TempDir(), t.TempDir()
+	run(caller, "init", "-q")
+	config := filepath.Join(caller, ".git", "config")
+	before, err := os.ReadFile(config)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("GIT_DIR", filepath.Join(caller, ".git"))
+	t.Setenv("GIT_WORK_TREE", caller)
+	t.Setenv("GIT_INDEX_FILE", filepath.Join(caller, ".git", "index"))
+	IsolateGit()
+	run(fixture, "init", "-q")
+	run(fixture, "config", "user.name", "fixture")
+	after, err := os.ReadFile(config)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(after) != string(before) {
+		t.Fatalf("the fixture wrote to the caller's repository:\n%s", after)
 	}
 }

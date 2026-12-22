@@ -3,6 +3,7 @@ package affected
 import (
 	"fmt"
 	"maps"
+	"math/rand/v2"
 	"slices"
 	"strings"
 	"testing"
@@ -135,5 +136,36 @@ func TestReadersMatchesDirtyMajorScan(t *testing.T) {
 		if got, want := graph.Namers(dirtyPath), namersOracle(graph, dirtyPath); !slices.Equal(got, want) {
 			t.Fatalf("%s: namers %v, oracle %v", dirtyPath, got, want)
 		}
+	}
+}
+
+// AFP-V0-021: the shape comparison refutes only tokens the full matcher
+// refuses, for every partial, whole, climbing and multi-run form.
+func TestPathShapeRefutesOnlyNonMatches(t *testing.T) {
+	names := []string{"", ".", parentDir, "a", "b", "ab", "ba", "aab", "abb", "a.go", "b.go", "\u00e9a"}
+	random := rand.New(rand.NewPCG(1, 2))
+	pick := func(most int) string {
+		parts := make([]string, 1+random.IntN(most))
+		for index := range parts {
+			parts[index] = names[random.IntN(len(names))]
+		}
+		return strings.Join(parts, "/")
+	}
+	matched, refuted := 0, 0
+	for range 200_000 {
+		value, parts := pick(5), strings.Split(pick(6), "/")
+		token, anyDepth := newPathToken(value), random.IntN(2) == 0
+		want := namesPathOracle(value, parts, anyDepth)
+		if got := namesAny([]pathToken{token}, parts, anyDepth); got != want {
+			t.Fatalf("token %q path %q anyDepth=%v: %v, full matcher %v", value, parts, anyDepth, got, want)
+		}
+		if want {
+			matched++
+		} else if !token.needs.within(shapeOf(parts)) {
+			refuted++
+		}
+	}
+	if matched < 1000 || refuted < 1000 {
+		t.Fatalf("%d matches and %d refutations prove too little", matched, refuted)
 	}
 }

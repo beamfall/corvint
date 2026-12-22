@@ -51,6 +51,14 @@ type Parser struct {
 	awaitMatch     bool
 	awaitIndent    bool
 	validateSyntax bool
+	depth          depthCursor
+}
+
+// depthCursor is the bracket depth before tokens[index] of the span starting at
+// first. The lexer writes each token once, so a span's start identifies it.
+type depthCursor struct {
+	first        *Token
+	index, depth int
 }
 
 // openDefinition is one definition whose suite has been entered and not yet
@@ -1567,20 +1575,30 @@ func (parser *Parser) HasTopLevel(tokens []Token, want string) bool {
 	return false
 }
 
+// TopLevel reports whether tokens[target] sits outside every bracket opened in
+// tokens. Callers ask at each index of a span in turn, so the count resumes
+// where the last question about the same span ended; recounting from the start
+// each time is quadratic in the length of one literal.
 func (parser *Parser) TopLevel(tokens []Token, target int) bool {
-	depth := 0
-	for index := 0; index < target; index++ {
-		if tokens[index].Kind != KindSymbol {
+	if target <= 0 {
+		return true
+	}
+	cursor := &parser.depth
+	if cursor.first != &tokens[0] || cursor.index > target {
+		*cursor = depthCursor{first: &tokens[0]}
+	}
+	for ; cursor.index < target; cursor.index++ {
+		if tokens[cursor.index].Kind != KindSymbol {
 			continue
 		}
-		switch parser.Text(tokens[index]) {
+		switch parser.Text(tokens[cursor.index]) {
 		case "(", "[", "{":
-			depth++
+			cursor.depth++
 		case ")", "]", "}":
-			depth--
+			cursor.depth--
 		}
 	}
-	return depth == 0
+	return cursor.depth == 0
 }
 
 func (parser *Parser) typeParameterDefault(tokens []Token) bool {

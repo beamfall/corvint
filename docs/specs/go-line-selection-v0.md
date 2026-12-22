@@ -388,8 +388,9 @@ misses under fault injection, and the selection adds at most 100 ms p95 for a 50
   ran under, and the blob OID of every selector and collector source file it qualified (the non-test
   Go files of `internal/linecov` that index, select and collect, the qualification and CI helpers
   in `tools/linecov`,
-  `cmd/corvint/affected_linecov.go`, and `internal/liveverify/affected/readers.go`, whose reader
-  rules decide which units an exclusion may drop; amended 2026-11-08). `linecov qualify -summarize -record FILE` writes it only for
+  `cmd/corvint/affected_linecov.go`, `internal/cem/gomodpath/gomodpath.go`, which reads the module
+  path, and `internal/liveverify/affected/readers.go`, whose reader
+  rules decide which units an exclusion may drop; amended 2026-11-08 and 2026-12-22). `linecov qualify -summarize -record FILE` writes it only for
   zero misses, at least one killed mutant and passing controls. Reports bind the implementation
   source blobs at the clean VCS revision recorded in the running executable; an executable without
   that provenance may produce an experiment report but cannot produce a qualification record.

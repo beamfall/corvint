@@ -40,11 +40,6 @@ func newWorkspace(ctx context.Context, configuration exportSettings, box sandbox
 		remove()
 		return workspace{}, nil, err
 	}
-	space.moduleCache, err = hostModuleCache()
-	if err != nil {
-		remove()
-		return workspace{}, nil, err
-	}
 	if err := exportInto(ctx, configuration, space.export); err != nil {
 		remove()
 		return workspace{}, nil, err
@@ -62,7 +57,12 @@ func layoutWorkspace(root, cacheDir string, box sandbox) (workspace, error) {
 			return workspace{}, fmt.Errorf("mutate: create %s: %w", directory, err)
 		}
 	}
-	prefix, err := box.confine([]string{space.scratch, space.cache})
+	moduleCache, err := hostModuleCache()
+	if err != nil {
+		return workspace{}, err
+	}
+	space.moduleCache = moduleCache
+	prefix, err := box.confine([]string{root, moduleCache}, []string{space.scratch, space.cache})
 	if err != nil {
 		return workspace{}, err
 	}

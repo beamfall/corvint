@@ -12,6 +12,7 @@ import (
 	"os/exec"
 	"os/signal"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"syscall"
@@ -170,6 +171,27 @@ func TestExecutorHelper(t *testing.T) {
 		for {
 			time.Sleep(time.Second)
 		}
+	case "leak", "leaker":
+		// leak's child starts a sleeper in its own session and exits at once,
+		// so no ancestry links the sleeper, which holds the output pipes, to
+		// the leader.
+		exe, _ := os.Executable()
+		child := exec.Command(exe, "-test.run=^TestExecutorHelper$")
+		child.Stdout, child.Stderr = os.Stdout, os.Stderr
+		child.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
+		if os.Getenv("CORVINT_EXEC_MODE") == "leak" {
+			child.Env = append(os.Environ(), "CORVINT_EXEC_MODE=leaker")
+			if child.Run() != nil {
+				os.Exit(9)
+			}
+			fmt.Print("native result")
+			os.Exit(0)
+		}
+		child.Env = append(os.Environ(), "CORVINT_EXEC_MODE=sleep")
+		if child.Start() != nil || os.WriteFile(os.Getenv("CORVINT_EXEC_TARGET"), []byte(fmt.Sprint(child.Process.Pid)), 0600) != nil {
+			os.Exit(9)
+		}
+		os.Exit(0)
 	case "sleep":
 		time.Sleep(10 * time.Minute)
 		os.Exit(0)
@@ -796,6 +818,38 @@ func TestExecuteRetiresEscapedDetachedDescendants(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// TRE-V0-034: a descendant that ancestry sampling missed and that still holds
+// the output pipes after a clean exit makes the run incomplete; its exit 0 is
+// not the whole result.
+func TestExecuteReportsDescendantHoldingOutput(t *testing.T) {
+	r, inv := executorRequest(t)
+	r.TimeoutSeconds = 120
+	target := filepath.Join(r.Root, "leaked")
+	inv.Environment["CORVINT_EXEC_TARGET"] = target
+	inv.Environment["CORVINT_EXEC_MODE"] = "leak"
+	inv.GracefulInterrupt = true // the short output bound
+	out, err := Execute(context.Background(), r, inv)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pid := 0
+	if b, e := os.ReadFile(target); e != nil {
+		t.Fatal(e)
+	} else if _, e = fmt.Sscan(string(b), &pid); e != nil || pid <= 1 {
+		t.Fatalf("leaked pid file %q", b)
+	}
+	// A slow start lets the sampler record and retire the sleeper; then
+	// nothing holds the output and the run is complete.
+	leaked := syscall.Kill(pid, 0) == nil
+	if leaked {
+		_ = syscall.Kill(pid, syscall.SIGKILL)
+	}
+	reported := slices.ContainsFunc(out.Input.ExecutionProblems, func(p Problem) bool { return p.Code == "process-containment" })
+	if out.Input.ExitCode != 0 || leaked && !reported {
+		t.Fatalf("exit %d, leaked %v, problems %+v", out.Input.ExitCode, leaked, out.Input.ExecutionProblems)
 	}
 }
 

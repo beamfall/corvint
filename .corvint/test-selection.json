@@ -689,6 +689,12 @@
       ]
     },
     {
+      "paths": "internal/cem/gomodpath/*.go",
+      "tests": [
+        "cmd/corvint-docs/rcf_qualification_test.go"
+      ]
+    },
+    {
       "paths": "internal/cem/patch/*.go",
       "tests": [
         "cmd/corvint-docs/rcf_qualification_test.go"

@@ -454,6 +454,9 @@ func (e engine) run(ctx context.Context, command string) (r Result, err error) {
 		return r, errors.New("network permission required: --allow-network; freshness UNKNOWN")
 	}
 	oldDigest, err := digest(destination)
+	if errors.Is(err, os.ErrNotExist) {
+		return r, fmt.Errorf("no installed binary to update at %s: install a release there first, or name another directory", destination)
+	}
 	if err != nil {
 		return r, fmt.Errorf("installed binary: %w", err)
 	}
@@ -1319,7 +1322,7 @@ func version(ctx context.Context, binary, home, component string) (string, int, 
 	}
 	o := runProcess(ctx, binary, home, arg)
 	if o.Err != nil || o.ExitStatus != 0 || !o.OwnedProcessGroupCleanup {
-		return "", 0, fmt.Errorf("version smoke failed: %v", o.Err)
+		return "", 0, fmt.Errorf("version smoke failed: %s", smokeFailure(o))
 	}
 	s := strings.TrimSpace(string(o.Stdout))
 	if component == "tasks" {
@@ -1385,7 +1388,7 @@ func smokeFailure(o procgroup.Observation) string {
 func smoke(ctx context.Context, binary, home, arg string) error {
 	o := runProcess(ctx, binary, home, arg)
 	if o.Err != nil || o.ExitStatus != 0 || !o.OwnedProcessGroupCleanup {
-		return fmt.Errorf("help smoke failed: %v", o.Err)
+		return fmt.Errorf("help smoke failed: %s", smokeFailure(o))
 	}
 	return nil
 }

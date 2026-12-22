@@ -334,6 +334,7 @@ func WriteSnapshot(index *Index) (SnapshotReceipt, error) {
 			return SnapshotReceipt{}, err
 		}
 	}
+	index.ensureVocabulary()
 	target := snapshotPath(directory, index.ObjectFormat, index.Revision, engineID)
 	temporary, err := os.CreateTemp(directory, "snapshot-*.tmp")
 	if err != nil {

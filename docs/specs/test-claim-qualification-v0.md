@@ -639,9 +639,15 @@ it qualifies a claim without proving adequacy or correctness.
   coverage bound, through the `internal/cem/coverprofile` parser (`Parse`); Corvint never
   discovers profiles, runs tests, or accepts a second parser. The witness records the profile's
   SHA-256 and the operator's `--test-run` identity (1..256 bytes, no control characters)
-  verbatim; Corvint never derives, verifies, or normalizes either. A hunk path matches a profile
-  path that equals it or ends in `/` plus it; two distinct matching profile paths (whatever their
-  block counts, `TCQ-V0-097`), a malformed
+  verbatim; Corvint never derives, verifies, or normalizes either. A Go profile path that starts
+  with a module path declared by a `go.mod` at the map's head belongs to the file it names in that
+  module, the longest module path first, or to no path when that file is not tracked at the map's
+  head; a module path that two `go.mod` files declare is not one. Any
+  other profile path belongs to the longest path tracked at the map's head that equals it or that it ends in after a `/`, so
+  `m/sub/util.go` belongs to `sub/util.go` and never to the root `util.go`; it matches the hunk
+  path it belongs to and no other. The paths tracked at the map's head are those of its base
+  revision with its patch applied, read once per call; a tree that cannot be read refuses. Two
+  distinct matching profile paths (whatever their block counts, `TCQ-V0-097`), a malformed
   profile, an empty or oversized test-run identity, and a non-canonical (`cem/0.1`) map are each
   refused as `invalid-arguments` and leave the map unchanged.
 - `TCQ-V0-052`: the witness is one optional hunk member `coverage` admitted only on `cem/0.3`:
@@ -698,7 +704,8 @@ it qualifies a claim without proving adequacy or correctness.
   `pkg/a.go` as ambiguous instead of silently taking the covered one. `cover` checks its context
   before each hunk and refuses `git-cancelled` once it is cancelled, leaving the map unchanged.
   The covered-range semantics of `TCQ-V0-053` and every unambiguous profile's witness are
-  unchanged. Non-goals: no parser change, no new witness member, no change to path matching.
+  unchanged. Non-goals: no parser change, no new witness member; path matching is the
+  `TCQ-V0-051` rule.
   Failure modes: a profile that previously resolved a hunk path only because the other matching
   path had no positive count now refuses `invalid-arguments` naming both paths; the operator
   removes the stray path or runs `cover` from a profile that names one. Rollback: restore the
@@ -1169,7 +1176,7 @@ non-authoritative and slated for separate removal.
 | `TCQ-V0-048` | `internal/tcq/observation.go`, `internal/tcq/encode.go` | `TestObservationEnvironmentIsAdditive` |
 | `TCQ-V0-049` | `internal/tcq/flake.go`, `internal/jstestprovider/projection.go`, `internal/jstestprovider/playwright.go` | `TestFlakyRuleNeedsDivergentTerminalOutcomes`, `TestFlakyOutcomeIsSharedRule`, `TestParsePlaywrightJSON_MixedStates` |
 | `TCQ-V0-050` | `internal/tcq/evaluate.go`, `internal/tcq/assemble.go` | `TestSameRevisionDivergentOutcomesAreFlaky`, `TestPriorObservationVariantMismatchIsNotFlaky`, `TestPriorObservationsRequireDynamicTupleAndTarget`, `TestReasonVocabularyMatchesFrontierSeam` |
-| `TCQ-V0-051` | `internal/cem/workflow/cover.go`, `internal/cem/cli/cli.go`, `internal/cem/coverprofile/coverprofile.go`, `internal/liveverify/gorunner/coverage.go` | `TestCoverRefusesAmbiguousAndInvalidInputs`, `TestParseCoverProfileExportsBlocks` |
+| `TCQ-V0-051` | `internal/cem/workflow/cover.go`, `internal/cem/cli/cli.go`, `internal/cem/coverprofile/coverprofile.go`, `internal/liveverify/gorunner/coverage.go` | `TestCoverRefusesAmbiguousAndInvalidInputs`, `TestTCQV0051ProfilePathBelongsToTheLongestTrackedPath`, `TestTCQV0051ModulePathNamesTheFile`, `TestParseCoverProfileExportsBlocks` |
 | `TCQ-V0-052` | `internal/cem/wire/map.go`, `internal/cem/workflow/commands.go` `checkSpec03Output` | `TestInheritedCoverageWitness` (since V1-1278 S2b the witness is inherited by `cem/1.0`; the `cem/0.3` upgrade and its test are retired by V1-1278 S2b (`CEM-V1-215`)) |
 | `TCQ-V0-053` | `internal/cem/workflow/cover.go`, `internal/cem/workflow/workflow.go` | `TestCoverRecordsCoverageWitnessAndReportDowngrades` |
 | `TCQ-V0-054` | `internal/cem/workflow/read.go` | `TestCoverRecordsCoverageWitnessAndReportDowngrades` |
@@ -1188,7 +1195,7 @@ non-authoritative and slated for separate removal.
 | `TCQ-V0-093` | `parseSameChangeTests` over `resolveHunk` in `internal/cem/workflow/discriminate.go`; `cem discriminate` usage and help in `cmd/corvint/help.go` | `TestTCQV0093SameChangeTestAcceptsTheCiteSelector` (removed) (`internal/cem/workflow`): ordinals and IDs select the same hunks; non-canonical and out-of-range ordinals refuse `invalid-arguments` (untested: the decision 0594 cut of PR #176 removed its last citing test; a path or function its row names remains; no test cites it now, V1-5333) |
 | `TCQ-V0-094` | `probeDetail`, `runnerCause`, `resolveRunner` and `findRunner` in `internal/liveverify/rbmutate/rspec.go`; `Report.Cause` and `judge` in `rbmutate.go`; `Judge.RunnerUnavailable` in `internal/cemdiscriminate/cemdiscriminate.go`; `judgeHunks` in `internal/cem/workflow/discriminate.go`; `cem discriminate` help | `TestTCQV0094RunnerProbeNamesTheCause`, `TestTCQV0094UnsandboxedCopyStillNamesAnAbsentRunner`, `TestFPKV0069RunnerUnavailableIsUnsupportedAtTheRunnerStage` (`internal/liveverify/rbmutate`); `TestDiscriminateNamesAnAbsentRSpec` (removed) (`internal/cem/workflow`): with rspec absent the hunk detail names `runner-not-found`, the probe and its status, and the result names `runnerUnavailable` with `runnerUnavailableHunks: 1` |
 | `TCQ-V0-097` | `coveredIntervalsByPath`, `profileLinesFor`, `coveredRanges` and the per-hunk context check in `internal/cem/workflow/cover.go` | `TestTCQV0097CoverKeepsCoveredLinesAsIntervals`, `TestTCQV0097CoveredRangesIntersectMergedIntervals`, `TestCoverRefusesAmbiguousAndInvalidInputs` (`ambiguous-zero-count`) (`internal/cem/workflow`): a `1.1,4294967295.2` block covers added line 2 in under 2 s; a cancelled context refuses; merged intervals reproduce the line-set ranges; a zero-count matching path refuses as ambiguous |
-| `TCQ-V0-091` | `profilePaths`, `profileNames` and the `notInstrumented` result in `internal/cem/workflow/cover.go`; `cem cover` help | `TestCoverRecordsCoverageWitnessAndReportDowngrades` (`internal/cem/workflow`): a profile naming another file yields `uncovered` in the map and `notInstrumented: 1`; a zero-count instrumented hunk yields `notInstrumented: 0` |
+| `TCQ-V0-091` | `profileOwners`, `profileNames` and the `notInstrumented` result in `internal/cem/workflow/cover.go`; `cem cover` help | `TestCoverRecordsCoverageWitnessAndReportDowngrades` (`internal/cem/workflow`): a profile naming another file yields `uncovered` in the map and `notInstrumented: 1`; a zero-count instrumented hunk yields `notInstrumented: 0` |
 | `TCQ-V0-065` | `cem cover` help in `cmd/corvint/help.go`; the unchanged `internal/cem/coverprofile` parser and `profileLinesFor` in `internal/cem/workflow/cover.go` | `TestTCQV0065CoverAcceptsANonGoLineProfile` (`internal/cem/workflow`): a Ruby hunk gets a `covered` witness from a converted `mode: set` profile and `uncovered` from a zero count |
 | `TCQ-V0-066` | `runnerTestSuffix`, `claimedTests` and `unjudgedReason` in `internal/cem/workflow/discriminate.go`; `rubyRun` and `foldRuns` in `internal/cemdiscriminate/cemdiscriminate.go`; `cem discriminate` help in `cmd/corvint/help.go` | `TestTCQV0066DiscriminationCandidatesAdmitRubySpecClaims` (removed) (`internal/cem/workflow`): a Ruby hunk citing `_spec.rb` files is a candidate with only those, Go keeps `_test.go`, and the not-run reasons name the missed rule; `TestTCQV0066JudgesARubyHunkThroughTheRSpecArm` (removed) (`internal/cemdiscriminate`): a band-edge spec discriminates, a weak spec leaves survivors on the hunk line, both cited together discriminate; it skips without a sandbox or `ruby` (untested: the decision 0594 cut of PR #176 removed its last citing tests; a path or function its row names remains; no test cites it now, V1-5333) |
 | `TCQ-V0-067` | `Runner`, `Runners` and `RunnerFor` in `internal/cemdiscriminate/cemdiscriminate.go`; `runnerTestSuffix` in `internal/cem/workflow/discriminate.go` | `TestTCQV0067RunnersDeclareSourceAndTestRules` (removed) (`internal/cemdiscriminate`): exactly the Go and Ruby arms are declared, each complete, and test files and other languages are not judged; `TestTCQV0067CandidateRuleAgreesWithTheRunnerDeclarations` (removed) (`internal/cem/workflow`): the candidate rule and the declarations agree path by path (untested: the decision 0594 cut of PR #176 removed its last citing tests; a path or function its row names remains; no test cites it now, V1-5333) |

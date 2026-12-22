@@ -99,6 +99,33 @@ func requireRubyFloor(t *testing.T, exe string) {
 	}
 }
 
+// A Ruby suite that exits nonzero writes no index, as for a Go suite: its
+// passing tests' records would otherwise select from a failed baseline.
+func TestLanguageCollectRefusesFailedRubySuite(t *testing.T) {
+	exe, err := exec.LookPath("ruby")
+	if err != nil {
+		t.Skip("ruby unavailable")
+	}
+	requireRubyFloor(t, exe)
+	if err := exec.Command(exe, "-e", "gem 'minitest'").Run(); err != nil {
+		t.Skip("minitest unavailable")
+	}
+	root := t.TempDir()
+	file := "test/a_test.rb"
+	write(t, root, file, "require 'minitest/autorun'\nclass ATest < Minitest::Test\n def test_a; assert true; end\n def test_b; assert false; end\nend\n")
+	run(t, root, "git", "init", "-q")
+	run(t, root, "git", "add", ".")
+	run(t, root, "git", "-c", "user.name=t", "-c", "user.email=t@invalid", "-c", "commit.gpgsign=false", "commit", "-qm", "base")
+	index := filepath.Join(t.TempDir(), "idx")
+	argv, _ := json.Marshal([]string{exe, file})
+	if err := languageCollect("ruby", []string{"-root", root, "-out", index, "-command", string(argv)}); err == nil || !strings.Contains(err.Error(), "suite failed") {
+		t.Errorf("collecting a failed suite: %v", err)
+	}
+	if _, err := os.Stat(index); err == nil {
+		t.Error("a failed suite wrote an index")
+	}
+}
+
 // LPCV-V0-7605/7608: a Ruby plan executes its line-level candidate only when
 // the family is admitted; an unexecuted-line edit then selects and runs no
 // test, a load-time edit stays whole, and every refusal keeps the static plan

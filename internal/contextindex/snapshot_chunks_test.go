@@ -52,7 +52,7 @@ func TestSnapshotChunkedBodyEqualsSingleMessage_IDXSNAPV0806(t *testing.T) {
 	fixture := taskContextFixture(t)
 	indexes := map[string]*Index{"fixture": fixture, "empty": {}, "vocabulary only": {Vocabulary: &TermTable{}}}
 	if root := os.Getenv("CORVINT_SNAPSHOT_PARITY_ROOT"); root != "" {
-		built, err := Build(context.Background(), root)
+		built, err := buildFull(context.Background(), root)
 		if err != nil {
 			t.Fatal(err)
 		}

@@ -71,7 +71,7 @@ about their safety as a triggered step.
 Where each row was verified:
 
 - `affected`: profile `cmd/corvint/affected.go:42@af9fb447`; exits `cmd/corvint/affected.go:918-1010@c510c682`; its
-  refusals are emitted without the ledger recorder (`cmd/corvint/main.go:664-669@7ed11581`); help text
+  refusals are emitted without the ledger recorder (`cmd/corvint/main.go:664-669@234e1cc0`); help text
   "runs no test, writes no repository state" (`cmd/corvint/help.go:460@f024c3ab`).
 - `impact --base`: profile `internal/contextindex/range_impact.go:24@49493543`; exits and ledger calls
   as for `affected`; envelope
@@ -91,7 +91,7 @@ as part of that dated run.
 
 Corvint sets no whole-command timeout on these steps. Some internal Git steps carry their own
 deadline and fail the command when it expires: the index build and the range-impact diff use 30 s
-(`internal/contextindex/git.go:27@e8c8d0ea`, `internal/contextindex/index.go:335@c925936b`,
+(`internal/contextindex/git.go:27@e8c8d0ea`, `internal/contextindex/index.go:336@c925936b`,
 `internal/contextindex/range_impact.go:124@c925936b`), and `affected` reads `git status` under 10 s
 (`internal/liveverify/affected/dirty.go:37@bb3abea6`, `internal/liveverify/affected/dirty.go:53@d3f19770`). Otherwise
 the process cancels only on `SIGINT` or `SIGTERM` (`cmd/corvint/main.go:1112@5434511f`,

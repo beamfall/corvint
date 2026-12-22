@@ -205,7 +205,8 @@ module CorvintLinecov
       own_dump
       if SUITE && !@forked
         take('load')
-        emit('kind' => 'framework', 'name' => @framework&.first, 'version' => @framework && version)
+        dry = @framework&.first == 'rspec' && ::RSpec.configuration.dry_run?
+        emit('kind' => 'framework', 'name' => @framework&.first, 'version' => @framework && version, 'dry_run' => dry)
       else
         take('child', 'test' => ENV['CORVINT_LINECOV_TEST'])
       end

@@ -276,7 +276,7 @@ func (s *Session) PairedStatus(ctx context.Context, options PairedStatusOptions)
 		if err != nil {
 			return nil, err
 		}
-		if !exists || entry.Type != "blob" || entry.OID != citation.BlobOid {
+		if !exists || entry.Type != "blob" || entry.Mode != "100644" && entry.Mode != "100755" || entry.OID != citation.BlobOid {
 			return nil, cemcode.New(cemcode.EvidenceDrift, "paired citation %s is not blob %s at the range head", citation.Path, citation.BlobOid)
 		}
 		blob, err := repository.BlobBytes(ctx, entry.OID)

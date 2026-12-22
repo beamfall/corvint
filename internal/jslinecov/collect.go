@@ -348,7 +348,7 @@ func (o Options) run(ctx context.Context, root string, scope v8.Scope, dir, file
 	cmd.Dir, cmd.Env = root, env
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
-	runErr := cmd.Run()
+	runErr := linecov.RunIsolated(cmd)
 	if ctx.Err() != nil {
 		return result{}, ctx.Err()
 	}
@@ -360,6 +360,9 @@ func (o Options) run(ctx context.Context, root string, scope v8.Scope, dir, file
 	switch {
 	case errors.As(runErr, &exit):
 		code = exit.ExitCode()
+	case errors.Is(runErr, exec.ErrWaitDelay):
+		// Its coverage is incomplete: the process was still running.
+		return result{why: "left a process holding its output"}, nil
 	case runErr != nil:
 		return result{}, fmt.Errorf("jslinecov: run %s: %w", o.Runner, runErr)
 	}
@@ -406,7 +409,7 @@ func (o Options) run(ctx context.Context, root string, scope v8.Scope, dir, file
 	if code != 0 {
 		return res, nil
 	} // retain native failures for qualification, never coverage records
-	if err := o.coverage(ctx, root, scope, cov, res.lines); err != nil {
+	if err := o.coverage(rctx, root, scope, cov, res.lines); err != nil {
 		res.why = "unreadable coverage: " + err.Error()
 	}
 	return res, nil
@@ -431,13 +434,16 @@ func (o Options) coverage(ctx context.Context, root string, scope v8.Scope, cov 
 	case "deno-test":
 		cmd := exec.CommandContext(ctx, o.Executable, "coverage", "--lcov", cov)
 		cmd.Dir = root
-		var stderr bytes.Buffer
-		cmd.Stderr = &stderr
-		b, err := cmd.Output()
+		var stdout, stderr bytes.Buffer
+		cmd.Stdout, cmd.Stderr = &stdout, &stderr
+		err := linecov.RunIsolated(cmd)
+		if ctx.Err() != nil {
+			return fmt.Errorf("deno coverage: %w", ctx.Err())
+		}
 		if err != nil {
 			return fmt.Errorf("deno coverage: %v: %s", err, tail(stderr.Bytes()))
 		}
-		return l.AddLCOV(b, root, scope)
+		return l.AddLCOV(stdout.Bytes(), root, scope)
 	}
 	files, err := filepath.Glob(filepath.Join(cov, "coverage-*.json"))
 	if err != nil {

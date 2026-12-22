@@ -10,6 +10,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/Beamfall/corvint/internal/testrunner/killswitch"
 )
 
 // AFP-V0-9730 (V1-4968): a binary whose Go source differs from the analyzed
@@ -147,5 +149,57 @@ func TestStaleBinaryRefusesThePlanUnlessAccepted_AFPV09730(t *testing.T) {
 	receipt, _, stderr2, code := runAffectedCLI(t, root)
 	if degradations, _ := receipt["degradations"].([]any); code != 0 || len(degradations) != 1 || degradations[0] != selfBinaryUnverifiedCode || !strings.Contains(stderr2, "corvint: DEGRADED "+selfBinaryUnverifiedCode) {
 		t.Fatalf("an unverified binary was refused or lost its degradation: exit %d %v %s", code, receipt["degradations"], stderr2)
+	}
+}
+
+// AFP-V0-9730: the refusal is reached before the plan it would discard, whose
+// graph build costs seconds, and a request the plan refuses for another reason
+// still reports that reason. A binary that is not refused is planned with once.
+func TestStaleBinaryIsRefusedBeforePlanning_AFPV09730(t *testing.T) {
+	root, built := selfBinaryRepository(t)
+	stubSelfBuildInfo(t, selfBinaryInfo("example.test/self", built))
+	planned := 0
+	previous := affectedGraphContext
+	affectedGraphContext = func(ctx context.Context) context.Context { planned++; return previous(ctx) }
+	t.Cleanup(func() { affectedGraphContext = previous })
+	forms := [][]string{nil, {"--full"}, {"--summary"}, {"--format", "text"}, {"--base", built}, {"--worktree", "--path", "self.go"}, {"--worktree", "--by-path", "--path", "self.go"}}
+	for _, options := range forms {
+		planned = 0
+		if stdout, stderr, code := runAffectedForm(t, root, false, options...); code != 0 || planned != 1 {
+			t.Fatalf("%v: a fresh binary exited %d after %d plans:\n%s%s", options, code, planned, stdout, stderr)
+		}
+	}
+	commitSelfBinaryFiles(t, root, map[string]string{"self.go": "package self\n\nfunc Self() int { return 2 }\n", ".gitignore": "ignored.go\n"})
+	var want bytes.Buffer
+	emitError(&want, selfBinaryStaleRefusal(selfBinaryStale(context.Background(), root), "affected"))
+	planned = 0
+	for _, options := range forms {
+		if stdout, stderr, code := runAffectedForm(t, root, false, options...); code != 2 || stdout != "" || stderr != want.String() || planned != 0 {
+			t.Fatalf("%v: a stale binary exited %d after %d plans:\n%s%swant\n%s", options, code, planned, stdout, stderr, want.String())
+		}
+	}
+	// The path form can refuse an ignored path only once it has the graph, so
+	// its stale refusal stays behind the plan.
+	if _, stderr, code := runAffectedForm(t, root, false, "--path", "self.go"); code != 2 || stderr != want.String() {
+		t.Fatalf("--path: a stale binary exited %d:\n%s", code, stderr)
+	}
+	for _, file := range []string{"ignored.go", "untracked.go"} {
+		if err := os.WriteFile(filepath.Join(root, file), []byte("package self\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		options, reason := []string{"--path", file}, "ignored"
+		if file == "untracked.go" {
+			options, reason = []string{"--require-clean"}, file
+		}
+		if _, stderr, code := runAffectedForm(t, root, false, options...); code != 2 || strings.Contains(stderr, selfBinaryStaleCode) || !strings.Contains(stderr, reason) {
+			t.Fatalf("%v: exit %d lost the refusal naming %q:\n%s", options, code, reason, stderr)
+		}
+	}
+	if _, stderr, code := runAffectedForm(t, root, false, "--base", strings.Repeat("ab", 20)); code != 2 || strings.Contains(stderr, selfBinaryStaleCode) {
+		t.Fatalf("an unknown base lost its own refusal: exit %d\n%s", code, stderr)
+	}
+	t.Setenv(killswitch.Env, "invalid value")
+	if _, stderr, code := runAffectedForm(t, root, false); code != 2 || !strings.Contains(stderr, killswitch.CodeUnknown) {
+		t.Fatalf("an unknown kill switch lost its own refusal: exit %d\n%s", code, stderr)
 	}
 }

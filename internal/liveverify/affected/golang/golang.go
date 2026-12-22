@@ -35,6 +35,7 @@ import (
 	"sync/atomic"
 	"unicode/utf8"
 
+	"github.com/Beamfall/corvint/internal/cem/gomodpath"
 	"github.com/Beamfall/corvint/internal/liveverify/affected"
 )
 
@@ -1241,13 +1242,6 @@ func workspaceDirectories(root *affected.Source, frontier map[string]bool) ([]st
 	return directories, nil
 }
 
-func stripComment(line string) string {
-	if index := strings.Index(line, "//"); index >= 0 {
-		return line[:index]
-	}
-	return line
-}
-
 func appendUse(directories []string, value string, frontier map[string]bool) []string {
 	cleaned := path.Clean(filepath.ToSlash(value))
 	if cleaned == "." || affected.ValidRelativePath(cleaned) {
@@ -1273,8 +1267,7 @@ func enclosingModule(directory string, modules map[string]module) (module, bool)
 }
 
 // readModulePath extracts the module path from go.mod without importing the
-// module tooling: the first "module <path>" line wins, which is the whole of
-// the grammar that matters here.
+// module tooling.
 func readModulePath(root string) (string, error) {
 	return readModuleSourcePath(affected.DiskSource(root), ".")
 }
@@ -1313,26 +1306,13 @@ func readModuleSourcePath(root *affected.Source, directory string) (string, erro
 	if err != nil {
 		return "", err
 	}
-	for _, line := range strings.Split(string(body), "\n") {
-		fields := strings.Fields(stripComment(line))
-		if len(fields) != 2 || fields[0] != "module" {
-			continue
-		}
-		value := fields[1]
-		if strings.HasPrefix(value, "\"") || strings.HasPrefix(value, "`") {
-			// A quoted path follows Go string-literal rules, as modfile reads
-			// it; a raw string (which the go tool refuses) or an escape this
-			// cannot interpret is uncertainty (V1-0873).
-			unquoted, err := strconv.Unquote(value)
-			if err != nil || value[0] == '`' {
-				return "", fmt.Errorf("%w: go.mod module path %s is not a Go string literal", affected.ErrInvalidLanguage, value)
-			}
-			value = unquoted
-		}
-		if value == "" {
-			continue
-		}
-		return value, nil
+	// A path the go tool refuses to unquote is uncertainty (V1-0873).
+	module, err := gomodpath.Declared(body)
+	if err != nil {
+		return "", fmt.Errorf("%w: %w", affected.ErrInvalidLanguage, err)
+	}
+	if module != "" {
+		return module, nil
 	}
 	return "", fmt.Errorf("%w: go.mod declares no module path", affected.ErrInvalidLanguage)
 }

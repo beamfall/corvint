@@ -291,26 +291,18 @@ func lowerHexOnly(s string) bool {
 
 // adaptRunnerReceipt is the runner adapter: it reads a row labelled
 // corvint-test-runner-receipt/0 whose receipt and plan decode under the
-// corvint-test-runner receipt and plan profiles. An opaque row is never read
-// as a runner receipt (CEM-V1-310); an undecodable one is not readable
-// (CCP-V0-005).
+// corvint-test-runner receipt and plan profiles, and whose receipt names that
+// plan by planSha256, the runner's own identity for it. An opaque row is never
+// read as a runner receipt (CEM-V1-310); any other is not readable (CCP-V0-005).
 func adaptRunnerReceipt(digest, label string, receiptBytes, planBytes []byte) citedRun {
 	run := citedRun{ReceiptSha256: digest}
 	if label != wire.StableRunnerReceiptProfile {
 		run.Opaque = true
 		return run
 	}
-	var plan struct {
-		Profile string `json:"profile"`
-		Request struct {
-			Runner        string            `json:"runner"`
-			Project       string            `json:"project"`
-			ExpectedTests []string          `json:"expectedTests"`
-			InputFiles    map[string]string `json:"inputFiles"`
-		} `json:"request"`
-	}
 	var receipt struct {
 		Profile     string `json:"profile"`
+		PlanSha256  string `json:"planSha256"`
 		Observation struct {
 			Runner string `json:"runner"`
 			Tests  []struct {
@@ -320,7 +312,11 @@ func adaptRunnerReceipt(digest, label string, receiptBytes, planBytes []byte) ci
 			Complete bool `json:"complete"`
 		} `json:"observation"`
 	}
-	if json.Unmarshal(planBytes, &plan) != nil || json.Unmarshal(receiptBytes, &receipt) != nil || plan.Profile != "corvint-test-runner-plan/0" || receipt.Profile != wire.StableRunnerReceiptProfile || plan.Request.Runner == "" || plan.Request.Runner != receipt.Observation.Runner {
+	plan, err := decodeRunnerPlan(planBytes)
+	if err != nil || json.Unmarshal(receiptBytes, &receipt) != nil || plan.Profile != "corvint-test-runner-plan/0" || receipt.Profile != wire.StableRunnerReceiptProfile || plan.Request.Runner == "" || plan.Request.Runner != receipt.Observation.Runner {
+		return run
+	}
+	if plan.identity() != receipt.PlanSha256 {
 		return run
 	}
 	run.Readable, run.Complete = true, receipt.Observation.Complete

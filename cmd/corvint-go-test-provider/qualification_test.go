@@ -59,7 +59,7 @@ func runQualificationAuthority(ctx context.Context, encoded string, capability [
 		if err := os.Chmod(target, 0700); err != nil {
 			return 97
 		}
-		if err := execfile.WriteFile(target, append(original, []byte("\nAT14 drift\n")...), 0700); err != nil {
+		if err := replaceDriftTarget(root, target, append(original, []byte("\nAT14 drift\n")...)); err != nil {
 			return 98
 		}
 		if mode == "dependency" {
@@ -76,7 +76,7 @@ func runQualificationAuthority(ctx context.Context, encoded string, capability [
 		if err := os.Chmod(target, 0700); err != nil {
 			return 101
 		}
-		if err := execfile.WriteFile(target, original, 0700); err != nil {
+		if err := replaceDriftTarget(root, target, original); err != nil {
 			return 102
 		}
 		if mode == "dependency" {
@@ -89,6 +89,21 @@ func runQualificationAuthority(ctx context.Context, encoded string, capability [
 		return 104
 	}
 	return code
+}
+
+// replaceDriftTarget swaps new bytes into target. The parent has just run the
+// Go executable, and Linux refuses to open a file for writing while any process
+// still maps it (ETXTBSY), so the executable is replaced by rename. The
+// dependency is never executed, and its read-only directory refuses a rename.
+func replaceDriftTarget(root, target string, body []byte) error {
+	if filepath.Base(target) == "fixture.txt" {
+		return execfile.WriteFile(target, body, 0700)
+	}
+	next := filepath.Join(root, "next")
+	if err := execfile.WriteFile(next, body, 0700); err != nil {
+		return err
+	}
+	return os.Rename(next, target)
 }
 
 func qualificationDriftBundle(t *testing.T, mode string) authorityBundle {

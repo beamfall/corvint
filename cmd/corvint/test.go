@@ -571,7 +571,7 @@ func runTestWithEvidence(ctx context.Context, root string, args []string, stdout
 
 // testCommandNotices prints where the full commands came from
 // (RNC-V1-013): a notice when Corvint's own repository is read from its
-// old path, and one DEFAULT line for each planned runner instance, and for
+// old path, a line when another repository's old path is ignored, and one DEFAULT line for each planned runner instance, and for
 // Go, whose full command is the built-in default.
 func testCommandNotices(m sessiontest.Manifest, declared sessiontest.Declared, root string, stderr io.Writer) {
 	if m.KillSwitch != "" {
@@ -579,6 +579,9 @@ func testCommandNotices(m sessiontest.Manifest, declared sessiontest.Declared, r
 	}
 	if declared.Source == sessiontest.DeclarationPath {
 		_, _ = fmt.Fprintf(stderr, "corvint-test: NOTICE the full commands are read from the old path %s for one release; move them to %s\n", sessiontest.DeclarationPath, sessiontest.CommandsPath)
+	}
+	if declared.Source == "" && oldDeclarationIgnored(root) {
+		_, _ = fmt.Fprintf(stderr, "corvint-test: IGNORED %s\n", oldDeclarationNote)
 	}
 	goDefault := false
 	for _, unit := range m.Units {

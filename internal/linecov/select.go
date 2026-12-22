@@ -8,6 +8,7 @@ import (
 	"go/parser"
 	"go/scanner"
 	"go/token"
+	"math"
 	"path"
 	"sort"
 	"strings"
@@ -147,9 +148,12 @@ func (ix *Index) analyzePath(d FileDiff, read func(path string) ([]byte, error),
 		}
 		return fail(class, "declarations or function boundaries changed %s", d.Path)
 	}
-	var code []span
+	var code, closing, newCode []span
 	if !test {
-		code = codeTokens(src)
+		from, to := hunkWindow(d.Hunks)
+		code, closing = codeTokens(src, from, to)
+		from, to = hunkWindow(d.NewHunks)
+		newCode, _ = codeTokens(d.NewSource, from, to)
 	}
 	// The path's tests join the effect only once every hunk is mapped.
 	local := Effect{Tests: map[int32]bool{}, Blocks: map[BlockRef]bool{}, Direct: map[int32]bool{}}
@@ -203,6 +207,9 @@ func (ix *Index) analyzePath(d FileDiff, read func(path string) ([]byte, error),
 			// An unrecorded test is kept by Narrow anyway.
 		default:
 			ix.selectLines(int32(fileIdx), file, code, fset, fn, lo, hi, local)
+			if holdsCode(newCode, nh) && !file.anchors(closing, lo, hi, insert) {
+				ix.selectFunc(int32(fileIdx), file, fset, fn, local)
+			}
 		}
 	}
 	for id := range local.Tests {
@@ -250,24 +257,48 @@ func (ix *Index) Analyze(diffs []FileDiff, read func(path string) ([]byte, error
 // span is one source token: where it starts and the line it ends on.
 type span struct{ line, col, endLine int32 }
 
+// hunkWindow is the line range holding every hunk and, for an insertion, the
+// line on each side of it.
+func hunkWindow(hunks []Hunk) (from, to int) {
+	from = math.MaxInt
+	for _, h := range hunks {
+		from, to = min(from, h.Start, h.End), max(to, h.Start+1, h.End)
+	}
+	return from, to
+}
+
 // codeTokens lists src's tokens that are code: not a comment, brace or
-// semicolon, which no coverage block needs to hold.
-func codeTokens(src []byte) []span {
+// semicolon, which no coverage block needs to hold; and its closing braces.
+// It lists every such token touching lines [from, to] and may list others:
+// placing each token of a large file costs more than the rest of the plan. A
+// line directive renumbers lines, so a source holding one is listed whole.
+func codeTokens(src []byte, from, to int) (out, closing []span) {
+	if bytes.Contains(src, []byte("//line ")) || bytes.Contains(src, []byte("/*line ")) {
+		from, to = 0, math.MaxInt
+	}
 	fset := token.NewFileSet()
 	tf := fset.AddFile("", -1, len(src))
 	var sc scanner.Scanner
 	sc.Init(tf, src, nil, scanner.ScanComments)
-	var out []span
 	for {
 		pos, tok, lit := sc.Scan()
 		if tok == token.EOF {
-			return out
+			return out, closing
 		}
-		switch tok {
-		case token.COMMENT, token.LBRACE, token.RBRACE, token.SEMICOLON:
+		if tf.LineCount() < from { // the scanner has not reached the window
 			continue
 		}
 		p := tf.Position(pos)
+		if p.Line > to {
+			return out, closing
+		}
+		switch tok {
+		case token.RBRACE:
+			closing = append(closing, span{int32(p.Line), int32(p.Column), int32(p.Line)}) //nolint:gosec // G115: positions in one source file held in memory
+			continue
+		case token.COMMENT, token.LBRACE, token.SEMICOLON:
+			continue
+		}
 		out = append(out, span{int32(p.Line), int32(p.Column), int32(p.Line + strings.Count(lit, "\n"))})
 	}
 }
@@ -280,7 +311,7 @@ func codeTokens(src []byte) []span {
 // cover it (LPCV-V0-952).
 func (ix *Index) selectLines(fi int32, f *File, code []span, fset *token.FileSet, fn *ast.FuncDecl, lo, hi int, e Effect) {
 	// Fast negative lookup: an unexecuted file still compiles when touched.
-	if len(ix.TestsOfFile(f.Path)) == 0 {
+	if !ix.HasTests(f.Path) {
 		return
 	}
 	hits := map[[4]int32]bool{}
@@ -308,17 +339,61 @@ func (ix *Index) selectLines(fi int32, f *File, code []span, fset *token.FileSet
 		if int(c.endLine) < lo || int(c.line) > hi || f.covers(c.line, c.col) {
 			continue
 		}
-		first, last := fset.Position(fn.Pos()).Line, fset.Position(fn.End()).Line
-		for bi, b := range f.Blocks {
-			if int(b.Start) >= first && int(b.End) <= last {
-				e.Blocks[BlockRef{fi, int32(bi)}] = true
-				for _, t := range b.Tests {
-					e.Tests[t] = true
-				}
-			}
-		}
+		ix.selectFunc(fi, f, fset, fn, e)
 		return
 	}
+}
+
+// selectFunc adds every test that executed a block of fn.
+func (ix *Index) selectFunc(fi int32, f *File, fset *token.FileSet, fn *ast.FuncDecl, e Effect) {
+	first, last := fset.Position(fn.Pos()).Line, fset.Position(fn.End()).Line
+	for bi, b := range f.Blocks {
+		if int(b.Start) >= first && int(b.End) <= last {
+			e.Blocks[BlockRef{fi, int32(bi)}] = true
+			for _, t := range b.Tests {
+				e.Tests[t] = true
+			}
+		}
+	}
+}
+
+// holdsCode reports whether a code token lies on h's lines.
+func holdsCode(code []span, h Hunk) bool {
+	for _, c := range code {
+		if int(c.endLine) >= h.Start && int(c.line) <= h.End {
+			return true
+		}
+	}
+	return false
+}
+
+// anchors reports whether one block decides who runs new code put in place
+// of base lines [lo, hi], or inserted between lo and hi. Comments, blank
+// lines and the rest of a closing brace's line belong to no block, so code
+// put there runs when the function goes on past them, which no neighbouring
+// block shows: the branch the brace closes may never have run (LPCV-V0-952).
+func (f *File) anchors(closing []span, lo, hi int, insert bool) bool {
+	// closes reports a closing brace on [from, to] that b does not hold.
+	closes := func(b Block, from, to int) bool {
+		for _, c := range closing {
+			if int(c.line) >= from && int(c.line) <= to && (c.line > b.End || c.line == b.End && c.col >= b.EndCol) {
+				return true
+			}
+		}
+		return false
+	}
+	for _, b := range f.Blocks {
+		start, end := int(b.Start), int(b.End)
+		switch {
+		case start > hi:
+			return false
+		case insert && (start <= lo && end >= hi || start == hi || end == lo && !closes(b, lo, lo)):
+			return true
+		case !insert && start <= lo && end >= hi && !closes(b, lo, hi):
+			return true
+		}
+	}
+	return false
 }
 
 // covers reports whether a block holds the byte at line, col.

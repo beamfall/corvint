@@ -59,9 +59,13 @@ refuses each of those omissions by name, and never passes without one.
 - `CCP-V0-005`: (standing lane auto-accept, 2026-10-28; V1-2947) The runner adapter MUST read a
   `runnerReceipts` row as a runner receipt only when its label is
   `corvint-test-runner-receipt/0` (`CEM-V1-310`) and its plan and receipt decode with the runner
-  plan and receipt profiles and agree on the runner. An opaque row is `receipt-opaque`, an
-  unreadable labelled row `receipt-not-readable`, and a readable receipt with `complete: false`
-  `receipt-incomplete`, each in `notObserved`.
+  plan and receipt profiles, agree on the runner, and the receipt's `planSha256` is the cited
+  plan's identity: the SHA-256 of the runner's own serialization of the plan (its fixed member
+  order, no insignificant whitespace, empty optional members left out). The spelling of the cited
+  JSON does not change it, and a receipt of another plan is never read against the cited one. A
+  plan with a repeated, unknown or differently cased member does not decode. An opaque row is `receipt-opaque`,
+  an unreadable labelled row `receipt-not-readable`, and a readable receipt with
+  `complete: false` `receipt-incomplete`, each in `notObserved`.
 - `CCP-V0-006`: (standing lane auto-accept, 2026-10-28; V1-2947) With a valid inventory the
   verifier MUST refuse, with one explicit `missing` entry each: a non-passing inventory outcome
   whose run the map does not cite (`failed-run-omitted`, naming test, attempt and terminal
@@ -149,7 +153,7 @@ ceilings then reads none again, as before.
 | CCP-V0-002 | `internal/cem/verify/completeness.go`, `interop/cem01-go/completeness.go` | `TestCCPV0009NativeCompletenessVectors`, `TestCCPV0009PortableCompletenessVectors` | experimental |
 | CCP-V0-003 | `internal/cem/verify/completeness.go`, `interop/cem01-go/completeness.go` | `TestCCPV0003InventoryRefusals`, `TestCCPV0009PortableCompletenessVectors` | experimental |
 | CCP-V0-004 | `internal/cem/verify/completeness.go`, `interop/cem01-go/completeness.go` | `TestCCPV0009NativeCompletenessVectors`, `TestCCPV0009PortableCompletenessVectors` | experimental |
-| CCP-V0-005 | `internal/cem/verify/completeness.go`, `interop/cem01-go/completeness.go` | `TestCCPV0006RequiredTestSelectedButUnrecordedRefusesReceiptMissing`, `TestCCPV0009NativeCompletenessVectors` | experimental |
+| CCP-V0-005 | `internal/cem/verify/completeness.go`, `internal/cem/verify/runner_plan.go`, `interop/cem01-go/completeness.go`, `interop/cem01-go/runner_plan.go` | `TestCCPV0006RequiredTestSelectedButUnrecordedRefusesReceiptMissing`, `TestCCPV0005NativeReceiptMustNameTheCitedPlan`, `TestCCPV0005NativePlanIdentityIsTheRunners`, `TestCCPV0005NativePlanMembersMatchTheRunner` (`internal/cem/verify`), `TestCCPV0005PortableReceiptMustNameTheCitedPlan`, `TestCCPV0005PortablePlanIdentityIsTheRunners`, `TestCCPV0005PortablePlanHasEveryMember` (`interop/cem01-go`), `TestCCPV0009NativeCompletenessVectors` | experimental |
 | CCP-V0-006 | `internal/cem/verify/completeness.go`, `interop/cem01-go/completeness.go` | `TestCCPV0006RequiredTestSelectedButUnrecordedRefusesReceiptMissing`, `TestCCPV0009NativeCompletenessVectors`, `TestCCPV0009PortableCompletenessVectors` | experimental |
 | CCP-V0-007 | `internal/cem/verify/completeness.go`, `interop/cem01-go/completeness.go` | `TestCCPV0009NativeCompletenessVectors`, `TestCCPV0009PortableCompletenessVectors` | experimental |
 | CCP-V0-008 | `internal/cem/verify/completeness.go`, `interop/cem01-go/completeness.go` | `TestCCPV0009NativeCompletenessVectors`, `TestCCPV0009PortableCompletenessVectors` | experimental |

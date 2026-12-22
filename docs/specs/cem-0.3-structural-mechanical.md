@@ -65,7 +65,7 @@ and the canonical patch. A reason the consumer cannot reproduce fails verificati
   `from -> to`, every occurrence of `from` becomes `to`, and every non-directive comment equals
   its whole-word substitution image, so an unchanged comment that still names `from` is not a
   proven rename (decision 0521); both names are
-  unexported, `to` does not occur in the base file, `from` is declared in the file, and `from`
+  unexported and neither is `init`, which the runtime calls by name, `to` does not occur in the base file, `from` is declared in the file, and `from`
   never appears as a selector, composite-literal key, struct field, interface or concrete method,
   or package name. Directive comments (`//go:`, `//line `, `//export `) MUST be unchanged.
 - `CEM-SM-008`: `move` MUST hold only when tokens outside top-level declarations are unchanged,
@@ -171,7 +171,7 @@ are widened under their own specs.
 | `CEM-SM-004` | `structuralImage` with `sim.ApplyHunks` | `TestStructuralProvenIsolatesHunksExceptMove` |
 | `CEM-SM-005` | `parseBoth`, `formatterOnlyProven` | `TestStructuralRefusesUnprovableInputs` |
 | `CEM-SM-006` | `internal/cem/workflow/commands.go` `Mark`, `checkSpec03Output`, `writeMap` (every writer, V1-0384) | retired by V1-1278 S2b (`CEM-V1-215`): `checkSpec03Output` and the `cem/0.3` upgrade are deleted, so their tests are deleted; `TestMarkRefusesARetiredMapBeforeMutation` holds the retired-map refusal and `TestCEMV1143StableProducerMutationsStayStable` the stable mark |
-| `CEM-SM-007` | `renameProven`, `identSubstitution` | `TestStructuralTruePositives`, `TestStructuralNearMisses`, `TestStructuralRefusesUnprovableInputs`, `TestCEMSM007RenameIsStrict` (the native 0.3 vector test was retired by V1-1278 S2b (`CEM-V1-215`)) |
+| `CEM-SM-007` | `renameProven`, `identSubstitution` | `TestStructuralTruePositives`, `TestStructuralNearMisses`, `TestStructuralRefusesUnprovableInputs`, `TestCEMSM007RenameIsStrict`, `Test03IndependentStructuralPredicates` (`interop/cem01-go`) (the native 0.3 vector test was retired by V1-1278 S2b (`CEM-V1-215`)) |
 | `CEM-SM-008` | `moveProven` | `TestStructuralTruePositives`, `TestStructuralNearMisses`, `TestStructuralRefusesUnprovableInputs` |
 | `CEM-SM-009` | `importReorderProven` | `TestStructuralTruePositives`, `TestStructuralNearMisses` |
 | `CEM-SM-010` | `formatterOnlyProven` | `TestStructuralTruePositives`, `TestStructuralNearMisses` |

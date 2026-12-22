@@ -294,7 +294,7 @@ func TestSnapshotReuseRecomputesIdentGraphForUnchangedReferrers(t *testing.T) {
 		"graph/use.go":    "package graph\n\nfunc Caller() int { return ComputeTotal() + HelperValue() }\n",
 	})
 	prior := testGit(t, source, "rev-parse", "HEAD")
-	baseline, err := Build(context.Background(), cloneAtRevision(t, source, prior))
+	baseline, err := buildFull(context.Background(), cloneAtRevision(t, source, prior))
 	if err != nil {
 		t.Fatal(err)
 	}

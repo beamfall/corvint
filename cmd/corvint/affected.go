@@ -130,7 +130,7 @@ type affectedInvocation struct {
 	sharedVia bool
 	// observed is the HEAD and dirty set a caller already read for this
 	// plan, so the compile does not read them again; its closing recheck
-	// still compares both (AFP-V0-824). Only `corvint test` sets it.
+	// still compares both (AFP-V0-824).
 	observed *affectedObservation
 	// RequireClean refuses to plan over a worktree with any status entry
 	// (AFP-V0-045).
@@ -1997,7 +1997,7 @@ func withFocusedNextStep(advice affectedAdvice, root, base string, plan affected
 		info, err := os.Stat(filepath.Join(root, filepath.FromSlash(name)))
 		return err == nil && info.Mode().IsRegular()
 	}
-	if !declared(sessiontest.CommandsPath) && !declared(sessiontest.DeclarationPath) {
+	if !declared(sessiontest.CommandsPath) && (!declared(sessiontest.DeclarationPath) || oldDeclarationIgnored(root)) {
 		advice.Unknown = sortedUniqueStrings(append(advice.Unknown, adviceFocusedUndeclared))
 		return advice
 	}

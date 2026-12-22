@@ -59,16 +59,10 @@ func BuildContextObserved(ctx context.Context, root, subject string, opening *Lo
 	return buildStableFrom(ctx, root, &opening.observed, contextCompile(subject))
 }
 
-// contextCompile is the complete compile pass BuildContext and
+// contextCompile is the read compile pass BuildContext and
 // BuildContextObserved share. The test relation can use imports for any
 // anchor, including packets without a subject, so subject-only extraction
 // would give cold reads different evidence from a full snapshot.
 func contextCompile(subject string) func(*Index) {
-	return func(index *Index) {
-		index.compileTables(nil)
-		index.sortUnparsed()
-		index.Vocabulary = index.buildVocabulary()
-		index.Vocabulary.SymbolWindows = index.buildSymbolWindows()
-		index.Vocabulary.IdentGraph = index.buildIdentGraph(index.Vocabulary)
-	}
+	return (*Index).compileRead
 }

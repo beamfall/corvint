@@ -61,9 +61,9 @@ func BuildForSnapshot(ctx context.Context, root string) (*Index, error) {
 		}
 	}
 	if !snapshotReuseEnabled() {
-		return Build(ctx, root)
+		return buildStable(ctx, root, (*Index).compile)
 	}
-	// A refused or absent prior leaves the reuse empty, which is Build exactly.
+	// A refused or absent prior leaves the reuse empty, which is the cold writer build exactly.
 	return buildStableReusing(ctx, root, nil, (*Index).compile, newSnapshotReuse(root))
 }
 

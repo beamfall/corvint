@@ -384,7 +384,7 @@ func (r *Runner) Execute(ctx context.Context, m Manifest, manifestDigest string,
 		receipt.Incomplete = append(receipt.Incomplete, "this platform cannot own and kill a process group; nothing ran")
 		planned = nil
 	}
-	versions := map[string][2]string{}
+	versions, failed := map[string][2]string{}, map[string]bool{}
 	// Discovery spends the shard budget too (STR-V0-015): each probe is bound
 	// by the shard deadline, and none starts after it.
 	discoverCtx, cancelDiscover := r.withDeadline(ctx, deadline)
@@ -392,7 +392,7 @@ func (r *Runner) Execute(ctx context.Context, m Manifest, manifestDigest string,
 	_, goFlags := GoExecutor(m.RunnerProfile, r.Declared, r.Root, r.Confine)
 	for _, invocation := range planned {
 		key := runnerKey(invocation)
-		if _, done := versions[key]; done {
+		if _, done := versions[key]; done || failed[key] {
 			continue
 		}
 		if !r.clock().Before(deadline) {
@@ -430,6 +430,7 @@ func (r *Runner) Execute(ctx context.Context, m Manifest, manifestDigest string,
 			break
 		}
 		if err != nil {
+			failed[key] = true
 			receipt.Incomplete = append(receipt.Incomplete, key+": "+err.Error())
 			// STR-V0-8705: a provider that cannot be discovered leaves each
 			// of its selected tests recorded NOT_RUN beside the reason.
@@ -993,15 +994,23 @@ func (r *Runner) launch(ctx context.Context, planned Planned, identity [2]string
 	cmd := exec.CommandContext(runCtx, identity[0], argv[1:]...)
 	cmd.Dir, cmd.Env, cmd.Stderr, cmd.WaitDelay = r.workDir(planned.Dir), env, r.Errors, 10*time.Second
 	ownGroup(cmd)
-	stdout, err := cmd.StdoutPipe()
+	stdout, sink := io.Pipe()
+	cmd.Stdout = sink
 	started := time.Now()
-	if err == nil {
-		err = cmd.Start()
-	}
-	if err != nil {
+	if err := cmd.Start(); err != nil {
 		recorded.Outcomes = notRun(planned.Units)
 		return recorded, "an adapter could not start: " + err.Error(), nil
 	}
+	// The adapter's exit ends its output: a background process that still
+	// holds the pipe is given WaitDelay, then killed with the group, instead
+	// of holding the shard until its budget runs out.
+	exited := make(chan struct{})
+	go func() {
+		defer close(exited)
+		_ = cmd.Wait()
+		killGroup(cmd)
+		_ = sink.Close()
+	}()
 	packages, elapsed := map[string]string{}, map[string]float64{}
 	var document providerCapture
 	var pytestOut *pytestOutput
@@ -1021,8 +1030,8 @@ func (r *Runner) launch(ctx context.Context, planned Planned, identity [2]string
 	default:
 		_, _ = io.Copy(r.Output, stdout)
 	}
-	_ = cmd.Wait()
-	killGroup(cmd)
+	_ = stdout.Close()
+	<-exited
 	recorded.ElapsedMilliseconds = time.Since(started).Milliseconds()
 	if cmd.ProcessState != nil {
 		recorded.Exit = cmd.ProcessState.ExitCode()

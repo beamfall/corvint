@@ -22,7 +22,7 @@ func taskContextFixture(t *testing.T) *Index {
 		"legacy/Legacy.groovy":     "package legacy;\n\npublic class Legacy {}\n",
 		"legacy/LegacyTest.groovy": "package legacy;\n\npublic class LegacyTest {}\n",
 	})
-	index, err := Build(context.Background(), root)
+	index, err := buildFull(context.Background(), root)
 	if err != nil {
 		t.Fatal(err)
 	}

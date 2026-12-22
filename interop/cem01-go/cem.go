@@ -2121,7 +2121,7 @@ func rename03(a, b syntax03) bool {
 			return false
 		}
 	}
-	if from == "" || from == to || ast.IsExported(from) || ast.IsExported(to) {
+	if from == "" || from == to || from == "init" || to == "init" || ast.IsExported(from) || ast.IsExported(to) {
 		return false
 	}
 	for _, t := range a.Tokens {

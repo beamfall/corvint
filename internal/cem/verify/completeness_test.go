@@ -1,13 +1,18 @@
 package verify
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"os"
 	"path/filepath"
 	"reflect"
 	"runtime"
+	"slices"
+	"strings"
 	"testing"
+
+	"github.com/Beamfall/corvint/internal/testrunner"
 )
 
 type completenessVector struct {
@@ -133,4 +138,190 @@ func TestCCPV0003InventoryRefusals(t *testing.T) {
 			t.Fatalf("%s: %+v", name, r)
 		}
 	}
+}
+
+// TestCCPV0005NativeReceiptMustNameTheCitedPlan cites a plan whose inputs and
+// selection were rewritten to what the inventory expects, beside the receipt of
+// the plan that really ran. The receipt still names the original plan by
+// planSha256, so its row is not readable and the check never passes
+// (CCP-V0-005).
+func TestCCPV0005NativeReceiptMustNameTheCitedPlan(t *testing.T) {
+	if runtime.GOOS != "darwin" && runtime.GOOS != "linux" {
+		t.Skip("stable artifact roots are only supported on Darwin/Linux")
+	}
+	const receipt = "5e0af7807953ff823e91bb5a8eea2b0681b11a7e46dfc7b3e05641c79a052d30"
+	dir := filepath.Join(repositoryRoot(t), "protocol/cem-completeness-1")
+	read := func(path string) []byte {
+		data, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return data
+	}
+	type vector struct {
+		Name        string `json:"name"`
+		Map         string `json:"map"`
+		Inventory   string `json:"inventory"`
+		MapProducer string `json:"mapProducer"`
+		Target      string `json:"target"`
+	}
+	var packet struct {
+		ArtifactRoot string   `json:"artifactRoot"`
+		Vectors      []vector `json:"vectors"`
+	}
+	if err := json.Unmarshal(read(filepath.Join(dir, "VECTORS.json")), &packet); err != nil {
+		t.Fatal(err)
+	}
+	at := slices.IndexFunc(packet.Vectors, func(v vector) bool {
+		return v.Name == "source-identity-mismatch"
+	})
+	if at < 0 {
+		t.Fatal("no source-identity-mismatch vector")
+	}
+	v := packet.Vectors[at]
+	inventory := read(filepath.Join(dir, v.Inventory))
+	var expected runInventory
+	if err := json.Unmarshal(inventory, &expected); err != nil {
+		t.Fatal(err)
+	}
+	// The artifact root refuses a symlinked ancestor, and macOS temporary paths have one.
+	root, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.CopyFS(root, os.DirFS(filepath.Join(dir, packet.ArtifactRoot))); err != nil {
+		t.Fatal(err)
+	}
+	name := filepath.Join(root, "artifacts", "runner-plan-0.json")
+	genuine := read(name)
+	var plan map[string]any
+	if err := json.Unmarshal(genuine, &plan); err != nil {
+		t.Fatal(err)
+	}
+	request := plan["request"].(map[string]any)
+	for _, run := range expected.Runs {
+		if run.ReceiptSha256 == receipt {
+			request["inputFiles"] = run.InputFiles
+		}
+	}
+	selection := []string{}
+	for _, required := range expected.RequiredTests {
+		if required.Runner == "go-test" {
+			selection = append(selection, required.ID)
+		}
+	}
+	request["expectedTests"] = selection
+	forged, err := json.Marshal(plan)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(name, forged, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	raw := bytes.ReplaceAll(read(filepath.Join(dir, v.Map)), []byte(stableDigest(genuine)), []byte(stableDigest(forged)))
+	r := Completeness(context.Background(), raw, CompletenessOptions{ArtifactRoot: root, MapProducer: v.MapProducer, Target: v.Target, Inventory: inventory})
+	unreadable := slices.ContainsFunc(r.NotObserved, func(e CompletenessEntry) bool {
+		return e.Reason == "receipt-not-readable" && e.ReceiptSha256 == receipt
+	})
+	if r.Outcome == "PASS" || !unreadable {
+		b, _ := json.Marshal(r)
+		t.Fatalf("a receipt naming another plan was read against the cited one: %s", b)
+	}
+}
+
+// TestCCPV0005NativePlanIdentityIsTheRunners respells the cited plan. The runner
+// names a plan by its own serialization, so member order, spacing and escapes
+// change nothing, while a value, an unknown member or a second spelling of a
+// member does (CCP-V0-005).
+func TestCCPV0005NativePlanIdentityIsTheRunners(t *testing.T) {
+	dir := filepath.Join(repositoryRoot(t), "protocol/cem-completeness-1/artifacts")
+	read := func(name string) []byte {
+		data, err := os.ReadFile(filepath.Join(dir, name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return data
+	}
+	genuine, receipt := string(read("runner-plan-0.json")), read("runner-receipt-0.json")
+	var members map[string]any
+	if err := json.Unmarshal([]byte(genuine), &members); err != nil {
+		t.Fatal(err)
+	}
+	sorted, err := json.MarshalIndent(members, "", "  ")
+	if err != nil {
+		t.Fatal(err)
+	}
+	replaced := func(old, new string) string {
+		if !strings.Contains(genuine, old) {
+			t.Fatalf("the plan has no %q", old)
+		}
+		return strings.Replace(genuine, old, new, 1)
+	}
+	for name, test := range map[string]struct {
+		plan string
+		want bool
+	}{
+		"as written":        {genuine, true},
+		"members sorted":    {string(sorted), true},
+		"escaped":           {replaced("/fixture/repo", `\/fixture\u002frepo`), true},
+		"default left out":  {replaced(`"target":"",`, ""), true},
+		"default spelled":   {replaced(`"timeoutSeconds":120`, `"timeoutSeconds":120,"formatter":""`), true},
+		"other value":       {replaced(`"timeoutSeconds":120`, `"timeoutSeconds":121`), false},
+		"unknown member":    {replaced(`"target":"",`, `"target":"","extra":1,`), false},
+		"unknown tool name": {replaced(`"tools":null`, `"tools":{"x":{"path":""}}`), false},
+		"other case":        {replaced(`"target":"",`, `"Target":"",`), false},
+		"repeated member":   {replaced(`"target":"",`, `"target":"","target":"",`), false},
+		"trailing value":    {genuine + "{}", false},
+	} {
+		plan := test.plan
+		if got := adaptRunnerReceipt("r", "corvint-test-runner-receipt/0", receipt, []byte(plan)).Readable; got != test.want {
+			t.Errorf("%s: readable %t, want %t", name, got, test.want)
+		}
+	}
+}
+
+// TestCCPV0005NativePlanMembersMatchTheRunner binds the runner's plan type to
+// the fixture that this verifier and the portable one (in
+// TestCCPV0005PortablePlanHasEveryMember) read. Each declares the type again, so
+// a member the runner gains must be added to the fixture and to both
+// (CCP-V0-005).
+func TestCCPV0005NativePlanMembersMatchTheRunner(t *testing.T) {
+	raw, err := os.ReadFile(filepath.Join(repositoryRoot(t), "interop/cem01-go/testdata/runner-plan/every-member.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var plan testrunner.PlanDocument
+	if err := testrunner.DecodeDocument(raw, &plan); err != nil {
+		t.Fatal(err)
+	}
+	if got := testrunner.Identity(plan); got != stableDigest(raw) {
+		t.Errorf("the runner's identity %s, want the digest of the fixture", got)
+	}
+	if read, err := decodeRunnerPlan(raw); err != nil || read.identity() != stableDigest(raw) {
+		t.Errorf("this verifier's identity %s, %v, want the digest of the fixture", read.identity(), err)
+	}
+	var empty func(name string, v reflect.Value)
+	empty = func(name string, v reflect.Value) {
+		if v.IsZero() {
+			t.Errorf("the fixture leaves %s empty", name)
+			return
+		}
+		switch v.Kind() {
+		case reflect.Pointer:
+			empty(name, v.Elem())
+		case reflect.Struct:
+			for i := range v.NumField() {
+				empty(name+"."+v.Type().Field(i).Name, v.Field(i))
+			}
+		case reflect.Slice:
+			if v.Type().Elem().Kind() == reflect.Struct {
+				empty(name+"[0]", v.Index(0))
+			}
+		case reflect.Map:
+			for _, key := range v.MapKeys() {
+				empty(name+"["+key.String()+"]", v.MapIndex(key))
+			}
+		}
+	}
+	empty("plan", reflect.ValueOf(plan))
 }

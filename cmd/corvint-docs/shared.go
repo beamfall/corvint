@@ -236,11 +236,26 @@ func refused(code, message string, refusal diagnostic.Refusal) error {
 
 func enclosingRepositoryRoot(root string) string {
 	for parent := filepath.Dir(root); parent != root; root, parent = parent, filepath.Dir(parent) {
-		if _, err := os.Stat(filepath.Join(parent, ".git")); err == nil {
+		if holdsRepository(parent) {
 			return parent
 		}
 	}
 	return ""
+}
+
+// holdsRepository reports whether directory has a .git file or a .git directory with a HEAD; a stray
+// empty .git directory is not a repository, and Git ignores it too.
+func holdsRepository(directory string) bool {
+	entry := filepath.Join(directory, ".git")
+	info, err := os.Stat(entry) //nolint:gosec // G703: entry is .git under an ancestor of the root the caller chose; only its type is read
+	if err != nil {
+		return false
+	}
+	if !info.IsDir() {
+		return true
+	}
+	_, err = os.Lstat(filepath.Join(entry, "HEAD")) //nolint:gosec // G703: a fixed name under that entry; only its presence is read
+	return err == nil
 }
 
 // commandPositionAfterRoots is the index of the first argument after the

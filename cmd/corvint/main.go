@@ -26,7 +26,7 @@ import (
 )
 
 // PUB-V0-001 keeps this literal synchronized with VERSION.
-const version = "1.0.0-rc.3"
+const version = "1.0.0-rc.4"
 const maximumImpactLimit = 50
 const defaultHarnessBudgetBytes = 8_000
 
@@ -666,7 +666,7 @@ func runContext(ctx context.Context, arguments []string, stdin io.Reader, stdout
 				emitError(stderr, affectedErr)
 				return 2
 			}
-			return runAffected(ctx, root, stdout, stderr)
+			return runJudgedAffected(ctx, root, stdout, stderr)
 		}
 		if root, rest, requested := testInvocation(arguments); requested {
 			return runTest(ctx, root, rest, stdout, stderr)

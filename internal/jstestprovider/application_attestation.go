@@ -132,7 +132,7 @@ func readBoundedRegularFile(path string, limit int64) ([]byte, error) {
 	if err != nil || !before.Mode().IsRegular() {
 		return nil, errors.New("not-regular")
 	}
-	file, err := os.Open(path)
+	file, err := openRegular(path)
 	if err != nil {
 		return nil, err
 	}

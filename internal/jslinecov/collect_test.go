@@ -7,11 +7,14 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/Beamfall/corvint/internal/execfile"
 	"github.com/Beamfall/corvint/internal/linecov"
+	"github.com/Beamfall/corvint/internal/linecov/v8"
 )
 
 // fixture copies testdata/repo to a fresh directory and, when
@@ -264,5 +267,71 @@ func TestFilter(t *testing.T) {
 	}
 	if _, err := Collect(context.Background(), ".", Options{Runner: "karma", Executable: "/x", Work: "/w"}); err == nil {
 		t.Fatal("unknown runner accepted")
+	}
+}
+
+// A timed-out runner's workers inherit its output pipes: the timeout must end
+// the run and the workers, not wait for them (LPCV-V0-965).
+func TestTimeoutStopsRunnerDescendants(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the stand-in runner is a shell script")
+	}
+	root := t.TempDir()
+	pidFile := filepath.Join(root, "worker.pid")
+	runner := filepath.Join(root, "node")
+	if err := execfile.WriteFile(runner, []byte("#!/bin/sh\nsleep 20 &\necho $! > '"+pidFile+"'\nwait\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	o := Options{Module: "m", Runner: "node-test", Executable: runner}
+	started := time.Now()
+	res, err := o.run(context.Background(), root, v8.RepoScope(root, nil), filepath.Join(root, "work"), "a.test.js", nil, time.Second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.HasPrefix(res.why, "timed out") {
+		t.Errorf("why = %q, want a timeout", res.why)
+	}
+	if took := time.Since(started); took > 15*time.Second {
+		t.Errorf("a 1s timeout took %s", took)
+	}
+	pid, err := os.ReadFile(pidFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for deadline := time.Now().Add(5 * time.Second); exec.Command("kill", "-0", strings.TrimSpace(string(pid))).Run() == nil; time.Sleep(20 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatal("the runner's worker outlived the timed-out run")
+		}
+	}
+}
+
+// deno writes its report in a second process; the run's timeout bounds that
+// one too (LPCV-V0-965).
+func TestTimeoutBoundsDenoCoverage(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the stand-in deno is a shell script")
+	}
+	root := t.TempDir()
+	runner := filepath.Join(root, "deno")
+	if err := execfile.WriteFile(runner, []byte(`#!/bin/sh
+if [ "$1" = coverage ]; then sleep 20; exit; fi
+for arg; do case $arg in --junit-path=*) report=${arg#*=} ;; esac; done
+cat > "$report" <<'XML'
+<testsuites tests="1" failures="0" errors="0"><testsuite name="./a.test.ts" tests="1" failures="0" errors="0" disabled="0"><testcase name="a" classname="./a.test.ts" time="0.001"></testcase></testsuite></testsuites>
+XML
+`), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	o := Options{Module: "m", Runner: "deno-test", Executable: runner}
+	started := time.Now()
+	res, err := o.run(context.Background(), root, v8.RepoScope(root, nil), filepath.Join(root, "work"), "a.test.ts", nil, 2*time.Second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(res.why, "deno coverage: context deadline exceeded") {
+		t.Errorf("why = %q, want the deno coverage timeout", res.why)
+	}
+	if took := time.Since(started); took > 15*time.Second {
+		t.Errorf("a 2s timeout took %s", took)
 	}
 }

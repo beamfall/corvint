@@ -1,6 +1,7 @@
 package jstestprovider
 
 import (
+	"context"
 	"encoding/json"
 	"testing"
 
@@ -86,7 +87,7 @@ func TestPWPV0961BrowserlessNpxRunTupleCandidate(t *testing.T) {
 		r.Identity.NodeVersion = "" // bare npx: neither argv[0] nor npm_node_execpath named node
 		report.NodeVersion = reported
 		fillRecordedNodeVersion(&r, report)
-		if err := bindQualifiedReport(&r, report); err != nil {
+		if err := bindQualifiedReport(context.Background(), &r, report); err != nil {
 			t.Fatalf("browserless run refused: %v", err)
 		}
 		return r

@@ -4,12 +4,34 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
+	"fmt"
 	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
 	"sort"
+	"syscall"
 )
+
+// openRegular opens the regular file path for reading. A run may have replaced
+// the file with a FIFO, whose plain open waits for a writer; that and any other
+// kind of file is refused instead.
+func openRegular(path string) (*os.File, error) {
+	f, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NONBLOCK, 0) //nolint:gosec // G304: the caller's own configured path, only read
+	if err != nil {
+		return nil, err
+	}
+	info, err := f.Stat()
+	if err == nil && !info.Mode().IsRegular() {
+		err = errors.New("not-regular")
+	}
+	if err != nil {
+		_ = f.Close()
+		return nil, err
+	}
+	return f, nil
+}
 
 // digestFile hashes one file's content. An empty path digests as "" so a
 // caller can distinguish "not configured" from "hashed"; a named file that
@@ -30,7 +52,7 @@ func digestFileContext(ctx context.Context, path string) (string, error) {
 	if err := ctx.Err(); err != nil {
 		return "", err
 	}
-	f, err := os.Open(path)
+	f, err := openRegular(path)
 	if err != nil {
 		return "", err
 	}
@@ -89,6 +111,28 @@ func digestCombined(ctx context.Context, paths ...string) (string, error) {
 // and empty." An entry that does not resolve to a regular file (a symlink to
 // a directory, a dangling symlink) makes the identity unknown as well.
 func DigestAppBuildDir(dir string) (AppBuildIdentity, error) {
+	return digestAppBuildDir(context.Background(), dir)
+}
+
+// closingAppBuild is the app build identity after the run, bounded by closingContext. Running out of
+// time is an error, not an unknown identity: an unknown identity is never stale, so a build the run
+// replaced would otherwise read as unremarkable. A caller's cancellation is reported by the caller.
+func (c Config) closingAppBuild(ctx context.Context, dir string) (AppBuildIdentity, error) {
+	closing, cancel := c.closingContext(ctx)
+	defer cancel()
+	id, err := digestAppBuildDir(closing, dir)
+	switch {
+	case err == nil:
+		return id, nil
+	case ctx.Err() != nil:
+		return AppBuildIdentity{Unknown: true, Reason: "run was cancelled before the app build was read again"}, nil
+	case closing.Err() != nil:
+		return AppBuildIdentity{}, fmt.Errorf("app build directory could not be read again within the timeout: %w", closing.Err())
+	}
+	return AppBuildIdentity{}, err
+}
+
+func digestAppBuildDir(ctx context.Context, dir string) (AppBuildIdentity, error) {
 	if dir == "" {
 		return AppBuildIdentity{Unknown: true, Reason: "no app build directory configured"}, nil
 	}
@@ -114,7 +158,7 @@ func DigestAppBuildDir(dir string) (AppBuildIdentity, error) {
 			unbindable = rel
 			return filepath.SkipAll
 		}
-		digest, err := digestFile(path)
+		digest, err := digestFileContext(ctx, path)
 		if err != nil {
 			return err
 		}

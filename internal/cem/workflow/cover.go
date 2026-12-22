@@ -10,8 +10,10 @@ import (
 	"strings"
 
 	"github.com/Beamfall/corvint/internal/cem/coverprofile"
+	"github.com/Beamfall/corvint/internal/cem/gomodpath"
 	"github.com/Beamfall/corvint/internal/cem/patch"
 	"github.com/Beamfall/corvint/internal/cem/publish"
+	"github.com/Beamfall/corvint/internal/cem/sim"
 	"github.com/Beamfall/corvint/internal/cem/wire"
 	"github.com/Beamfall/corvint/internal/cemcode"
 )
@@ -67,20 +69,28 @@ func (s *Session) Cover(ctx context.Context, options CoverOptions) (map[string]a
 	if err != nil {
 		return nil, err
 	}
+	tracked, err := s.trackedAtHead(ctx, document.BaseRevision, parsed)
+	if err != nil {
+		return nil, err
+	}
+	modules, err := s.goModules(ctx, document.BaseRevision, tracked, parsed)
+	if err != nil {
+		return nil, err
+	}
 	coveredLines := coveredIntervalsByPath(blocks)
+	owners := profileOwners(coveredLines, tracked, modules)
 	covered, uncovered := 0, 0
 	// notInstrumented names the uncovered hunks whose path no profile block
 	// names at all, apart from an instrumented hunk no block reaches; the map
 	// witness stays uncovered for both (TCQ-V0-091).
 	notInstrumented := []string{}
-	instrumented := profilePaths(blocks)
 	states := make([]wire.CoverageStateHunk, 0, len(document.Hunks))
 	for index := range document.Hunks {
 		if ctx.Err() != nil {
 			return nil, cemcode.New(cemcode.GitCancelled, "coverage witness recording cancelled")
 		}
 		hunk := &document.Hunks[index]
-		lines, err := profileLinesFor(coveredLines, hunk.Path)
+		lines, err := profileLinesFor(coveredLines, owners, hunk.Path)
 		if err != nil {
 			return nil, err
 		}
@@ -96,7 +106,7 @@ func (s *Session) Cover(ctx context.Context, options CoverOptions) (map[string]a
 			covered++
 		} else {
 			uncovered++
-			if !profileNames(instrumented, hunk.Path) {
+			if !profileNames(owners, hunk.Path) {
 				notInstrumented = append(notInstrumented, hunk.ID)
 				state = wire.CoverageNotInstrumented
 			}
@@ -174,21 +184,147 @@ func (s *Session) writeCoverageStates(mapPath string, options CoverOptions, prof
 	return filepath.Join(s.workRoot.Path(), filepath.FromSlash(relative)), nil
 }
 
-// profilePaths is the set of every profile path a block names, whatever its
-// count.
-func profilePaths(blocks []coverprofile.Block) map[string]bool {
-	paths := map[string]bool{}
-	for _, block := range blocks {
-		paths[block.ProfilePath] = true
+// maxTrackedPaths bounds the tree entries one cover reads; a larger tree is
+// refused.
+const maxTrackedPaths = 400_000
+
+// trackedAtHead is the set of paths tracked at the map's head: those of its
+// base revision, read once, with the patch's file groups applied. It holds for
+// the map even when HEAD has moved since.
+func (s *Session) trackedAtHead(ctx context.Context, base string, parsed *patch.Patch) (map[string]bool, error) {
+	paths, err := s.repository.RevisionPaths(ctx, base, maxTrackedPaths, nil)
+	if err != nil {
+		return nil, err
 	}
-	return paths
+	tracked := make(map[string]bool, len(paths))
+	for _, path := range paths {
+		tracked[path] = true
+	}
+	for _, group := range parsed.Groups {
+		if group.OldPath != nil {
+			delete(tracked, *group.OldPath)
+		}
+	}
+	for _, group := range parsed.Groups {
+		if group.NewPath != nil {
+			tracked[*group.NewPath] = true
+		}
+	}
+	return tracked, nil
 }
 
-// profileNames reports whether any profile path matches hunkPath under the
-// profileLinesFor rule.
-func profileNames(paths map[string]bool, hunkPath string) bool {
-	for profilePath := range paths {
-		if profilePath == hunkPath || strings.HasSuffix(profilePath, "/"+hunkPath) {
+// goModules gives the module path that each go.mod tracked at the map's head
+// declares there, with the directory prefix of its files. A go.mod that does
+// not name its module plainly is left to the suffix rule.
+func (s *Session) goModules(ctx context.Context, base string, tracked map[string]bool, parsed *patch.Patch) (map[string]string, error) {
+	defer s.repository.BeginObjectSession()()
+	changed := map[string]*patch.Group{}
+	for _, group := range parsed.Groups {
+		if group.NewPath != nil {
+			changed[*group.NewPath] = group
+		}
+	}
+	modules := map[string]string{}
+	for name := range tracked {
+		prefix, isModule := strings.CutSuffix(name, "go.mod")
+		if !isModule || prefix != "" && !strings.HasSuffix(prefix, "/") {
+			continue
+		}
+		module, err := s.headModule(ctx, base, name, changed[name])
+		if err != nil {
+			return nil, err
+		}
+		if module == "" {
+			continue
+		}
+		// Two files that declare one module path leave it to the suffix rule.
+		if _, twice := modules[module]; twice {
+			prefix = noModule
+		}
+		modules[module] = prefix
+	}
+	return modules, nil
+}
+
+// headModule is the module path the go.mod at name declares at the map's head,
+// "" for none: its base content with group, the patch's change to it, applied.
+func (s *Session) headModule(ctx context.Context, base, name string, group *patch.Group) (string, error) {
+	source := &name
+	if group != nil {
+		source = group.OldPath
+	}
+	var data []byte
+	if source != nil {
+		entry, exists, err := s.repository.LookupTreeEntry(ctx, base, *source)
+		if err != nil || !exists || entry.Type != "blob" {
+			return "", err
+		}
+		if data, err = s.repository.BlobBytes(ctx, entry.OID); err != nil {
+			return "", err
+		}
+	}
+	if group != nil {
+		var err error
+		if data, err = sim.ApplyHunks(group, data); err != nil {
+			return "", err
+		}
+	}
+	module, _ := gomodpath.Declared(data)
+	return module, nil
+}
+
+// noModule marks a module path that two files declare.
+const noModule = "/"
+
+// profileOwners gives each profile path the tracked path it belongs to
+// (TCQ-V0-051). A Go file is found through the longest module path it starts
+// with, so github.com/o/server/util.go is the root util.go of module
+// github.com/o/server and not server/util.go; when that file is not tracked
+// (generated and ignored, say) the path belongs to none. Any other belongs to the longest
+// tracked path that equals it or that it ends in after a "/", so a block of
+// m/sub/util.go is never one of util.go. One that ends in no tracked path has
+// no entry.
+func profileOwners(lines map[string][]lineInterval, tracked map[string]bool, modules map[string]string) map[string]string {
+	owners := map[string]string{}
+	for profilePath := range lines {
+		if path := moduleFile(profilePath, modules); path != "" {
+			if tracked[path] {
+				owners[profilePath] = path
+			}
+			continue
+		}
+		for candidate, more := profilePath, true; more; _, candidate, more = strings.Cut(candidate, "/") {
+			if tracked[candidate] {
+				owners[profilePath] = candidate
+				break
+			}
+		}
+	}
+	return owners
+}
+
+// moduleFile is the repository path of a Go profile path under the longest
+// module path it starts with, "" when it starts with none or two files declare
+// that one.
+func moduleFile(profilePath string, modules map[string]string) string {
+	if !strings.HasSuffix(profilePath, ".go") {
+		return ""
+	}
+	for end := strings.LastIndexByte(profilePath, '/'); end > 0; end = strings.LastIndexByte(profilePath[:end], '/') {
+		if prefix, ok := modules[profilePath[:end]]; ok {
+			if prefix == noModule {
+				return ""
+			}
+			return prefix + profilePath[end+1:]
+		}
+	}
+	return ""
+}
+
+// profileNames reports whether any profile path belongs to hunkPath.
+func profileNames(owners map[string]string, hunkPath string) bool {
+	for _, owner := range owners {
+		if owner == hunkPath {
 			return true
 		}
 	}
@@ -241,14 +377,14 @@ func coveredIntervalsByPath(blocks []coverprofile.Block) map[string][]lineInterv
 	return byPath
 }
 
-// profileLinesFor resolves a hunk path to at most one profile path: the same
-// path, or a profile path ending in "/"+hunk path. Every profile path counts,
-// including one whose blocks all have a zero count (TCQ-V0-097): two distinct
-// matches make the witness ambiguous, and Corvint refuses rather than guessing.
-func profileLinesFor(lines map[string][]lineInterval, hunkPath string) ([]lineInterval, error) {
+// profileLinesFor resolves a hunk path to at most one profile path: the one
+// profileOwners gives it. Every profile path counts, including one whose blocks
+// all have a zero count (TCQ-V0-097): two distinct matches make the witness
+// ambiguous, and Corvint refuses rather than guessing.
+func profileLinesFor(lines map[string][]lineInterval, owners map[string]string, hunkPath string) ([]lineInterval, error) {
 	var matches []string
-	for profilePath := range lines {
-		if profilePath == hunkPath || strings.HasSuffix(profilePath, "/"+hunkPath) {
+	for profilePath, owner := range owners {
+		if owner == hunkPath {
 			matches = append(matches, profilePath)
 		}
 	}
