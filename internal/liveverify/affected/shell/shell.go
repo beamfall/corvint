@@ -1358,20 +1358,51 @@ func unquote(word string) string {
 	if !strings.ContainsAny(word, `'"\`) {
 		return word
 	}
+	value, _, _, _ := quoteRemoved(word, false)
+	return value
+}
+
+// quoteRemoved removes syntactic quotes and escapes. In delimiter mode it stops
+// at an unquoted metacharacter. An uncertain spelling must hold the script.
+func quoteRemoved(text string, delimiter bool) (value string, consumed int, quoted, certain bool) {
 	var out strings.Builder
-	for index := 0; index < len(word); index++ {
-		switch word[index] {
-		case '\'', '"':
-		case '\\':
-			if index+1 < len(word) {
-				index++
-				out.WriteByte(word[index])
+	var quote byte
+	var ansi bool
+	certain = true
+	i := 0
+	for i < len(text) {
+		c := text[i]
+		if delimiter && quote == 0 && strings.IndexByte(" \t\n;&|<>()", c) >= 0 {
+			break
+		}
+		i++
+		switch {
+		case quote != 0 && c == quote:
+			quote, ansi = 0, false
+		case quote == 0 && delimiter && c == '$' && i < len(text) && (text[i] == '\'' || text[i] == '"'):
+			quote, quoted = text[i], true
+			ansi = quote == '\''
+			i++
+			// Locale translation and shell dialect can change the delimiter.
+			certain = false
+		case quote == 0 && (c == '\'' || c == '"'):
+			quote, quoted = c, true
+		case c == '\\' && (quote != '\'' || ansi) && i < len(text):
+			next := text[i]
+			if quote == '"' && strings.IndexByte("$`\"\\\n", next) < 0 {
+				out.WriteByte(c)
+				continue
+			}
+			i++
+			if next != '\n' {
+				quoted = true
+				out.WriteByte(next)
 			}
 		default:
-			out.WriteByte(word[index])
+			out.WriteByte(c)
 		}
 	}
-	return out.String()
+	return out.String(), i, quoted, certain && quote == 0
 }
 
 // Path tokens use the AFP-V0-012 lexicon after expansions are blanked; a token

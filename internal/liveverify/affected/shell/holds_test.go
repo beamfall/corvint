@@ -681,3 +681,18 @@ func TestInterpreterPreloadOptions_AFPV09711(t *testing.T) {
 		})
 	}
 }
+
+func TestShellQuoteRemoval(t *testing.T) {
+	for raw, want := range map[string]string{
+		`"it's"`: "it's",
+		`'a"b'`:  `a"b`,
+		`'a\b'`:  `a\b`,
+		`"a\b"`:  `a\b`,
+		`"a\"b"`: `a"b`,
+		`a\ b`:   "a b",
+	} {
+		if got := unquote(raw); got != want {
+			t.Errorf("unquote(%q) = %q, want %q", raw, got, want)
+		}
+	}
+}
