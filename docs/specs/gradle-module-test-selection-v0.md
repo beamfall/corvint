@@ -134,7 +134,8 @@ All requirements are experimental under the owner's standing lane auto-accept (2
     `"file:"` URL, and `parent` or `parentFile`
     of a directory other than for `mkdirs()`
   - a parser or repository that takes its path as text, in a settings, root or module build file:
-    `parse(...)` of anything but one `file(...)` or stream call or a `val` bound to one, and a `url` or
+    `parse(...)` of anything but one `file(...)` or stream call or a `val` bound to one (declared once, earlier in
+    the same block; `it`, a parameter and a name used inside a nested block are refused), and a `url` or
     `maven(...)` of anything but an http or https literal, one `uri(...)` call, or an `if` whose every branch
     is one of those. The same words inside a string are a message and read nothing; the code of a
     template in it is checked
@@ -145,7 +146,10 @@ All requirements are experimental under the owner's standing lane auto-accept (2
   - in such a block, a relative task path (`"fixtures:gen"`), which is a different task in each project; in any
     build file, a task call's path whose project part is not exactly an included module
   - a `dependsOn` or similar argument other than a string literal, a task of the same project, or a `val` that
-    is only ever bound to one of those (a property, a reassigned variable and a parameter can name any task);
+    is only ever bound to one of those (a property, a reassigned variable and a parameter can name any task),
+    is declared before the call in a block around it, and shares no name with a member the reader knows. Only
+    blocks that take a task or a project (`tasks.named`, `configureEach`, `subprojects`, `withPlugin`) or no
+    receiver (`if`, `for`) may stand between them; `with`, `apply`, `run` and any other block select Full;
   - a task path that reaches `dependsOn` or a similar call from a property, a root task (`":gate"`), and a
     root value that holds a task path and reaches a block that configures other projects, or `extra`
   - a root task that a block configuring other projects takes through a root value (`tasks.named("gate")`),

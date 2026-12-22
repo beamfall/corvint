@@ -1670,6 +1670,18 @@ func TestGMSV0004PathGivenAsText(t *testing.T) {
 		parser + ".parse(if (true) p else file(\"a.xml\"))",
 		"listOf(p).forEach { " + parser + ".parse(it) }",
 		"val f = file(\"a.xml\")\nlistOf(p).forEach { f -> " + parser + ".parse(f) }",
+		"val f = file(\"a.xml\")\nmapOf(p to p).forEach { (k, f) -> " + parser + ".parse(f) }",
+		"val f = file(\"a.xml\")\nfor (f in listOf(p)) " + parser + ".parse(f)",
+		"val f = file(\"a.xml\")\nfun read(f: String) = " + parser + ".parse(f)",
+		"val it = file(\"a.xml\")\nlistOf(p).forEach { " + parser + ".parse(it) }",
+		"val it = file(\"a.xml\")\n" + parser + ".parse(it)",
+		"if (true) { val f = file(\"a.xml\") }\n" + parser + ".parse(f)",
+		parser + ".parse(f)\nval f = file(\"a.xml\")",
+		"val f = file(\"a.xml\")\nwith(p) { " + parser + ".parse(f) }",
+		"val f = file(\"a.xml\")\np.apply { " + parser + ".parse(f) }",
+		"val f = file(\"a.xml\")\np.run { " + parser + ".parse(f) }",
+		"val f = file(\"a.xml\")\nwith(p) { " + parser + ".parse(this) }",
+		"val f = file(\"a.xml\")\nwith(p) { " + parser + ".parse(this.f) }",
 		"println(\"${" + parser + ".parse(p)}\")",
 		"repositories { maven { url(p) } }",
 		"repositories { maven { url = p } }",
@@ -1692,6 +1704,7 @@ func TestGMSV0004PathGivenAsText(t *testing.T) {
 		"logger.lifecycle(\"\"\"url(p) parse(p)\"\"\")",
 		parser + ".parse(file(\"a.xml\"))",
 		"val f = file(\"a.xml\")\n" + parser + ".parse(f)",
+		"tasks.register(\"x\") { val f = file(\"a.xml\")\n" + parser + ".parse(f) }",
 		"repositories { maven { url = uri(\"https://a.b\") } }",
 		"repositories { maven(\"https://a.b\") }",
 		"repositories { maven() { url = uri(\"https://a.b\") } }",
@@ -1764,6 +1777,7 @@ func TestGMSV0004NamedTaskPathIsADependency(t *testing.T) {
 		}
 		cfg := config()
 		cfg.Modules = nil
+		cfg.KnownNames = []string{"wiring"}
 		return Select(files, cfg, []string{changed}, nil)
 	}
 	call := "\n" + `tasks.named("test") { dependsOn(gen) }`
@@ -1777,6 +1791,15 @@ func TestGMSV0004NamedTaskPathIsADependency(t *testing.T) {
 		`val gen = mutableListOf("clean")` + "\n" + `gen.add(providers.gradleProperty("gen").get())` + call,
 		`val gen = "clean"` + "\n" + `listOf(findProperty("gen")).forEach { gen -> dependsOn(gen) }`,
 		`val gen = "clean"` + "\n" + `fun wire(gen: String) { tasks.named("test") { dependsOn(gen) } }`,
+		`val it = "clean"` + "\n" + `listOf(findProperty("gen")).forEach { tasks.named("test") { dependsOn(it) } }`,
+		`val gen = "clean"` + "\n" + `mapOf("a" to findProperty("gen")).forEach { (a, gen) -> tasks.named("test") { dependsOn(gen) } }`,
+		`val gen = "clean"` + "\n" + `with(wiring) { tasks.named("test") { dependsOn(gen) } }`,
+		`val gen = "clean"` + "\n" + `wiring.apply { tasks.named("test") { dependsOn(gen) } }`,
+		`val gen = "clean"` + "\n" + `wiring.run { tasks.named("test") { dependsOn(gen) } }`,
+		`val gen = "clean"` + "\n" + `with(wiring) { tasks.named("test") { dependsOn(this.gen) } }`,
+		`val description = "clean"` + "\n" + `tasks.named("test") { dependsOn(description) }`,
+		`if (true) { val gen = "clean" }` + call,
+		`tasks.named("test") { dependsOn(gen) }` + "\n" + `val gen = "clean"`,
 		`tasks.named("test") { dependsOn("clean", findProperty("gen")) }`,
 		`tasks.named("test") { dependsOn += findProperty("gen") }`,
 		`val gen = ":gate"` + call,
@@ -1815,7 +1838,9 @@ func TestGMSV0004NamedTaskPathIsADependency(t *testing.T) {
 	for _, root := range []string{
 		`tasks.register("gate") { dependsOn(":core:jar") }`,
 		`val gen = "clean"` + "\n" + `tasks.register("gate") { dependsOn(":core:jar") }` + block,
+		`val gen: String = "clean"` + block,
 		`val gen = tasks.register("gate") { group = "checks" }` + block,
+		`val gen = tasks.register("gate") { group = "checks" }` + "\n" + `subprojects { pluginManager.withPlugin("maven-publish") { tasks.withType<Test>().configureEach { dependsOn(gen) } } }`,
 		`val label = "x"` + "\n" + `tasks.register("gate") { dependsOn(":core:jar") }` + "\n" + `subprojects { tasks.named("test") { group = label } }`,
 		`val gen = tasks.withType<Exec>().matching { it.name == "gate" }` + block,
 	} {

@@ -317,10 +317,14 @@ func unplacedTask(build, text string) bool {
 }
 
 // placedTask reports whether every value build binds to name is a val made
-// from a literal or a task of the same project.
+// from a literal or a task of the same project, and whether each dependsOn or
+// similar call that takes name sees one of those values.
 func placedTask(build, name string) bool {
-	quoted := regexp.QuoteMeta(name)
-	declaration := regexp.MustCompile(`\bval\s+` + quoted + `\b(\s*=\s*|\s+by\s+)`)
+	if kotlinWords[name] || plainNames[name] || pathNames[name] {
+		// it, and a member of the block's receiver, hide a val of the name.
+		return false
+	}
+	declaration := regexp.MustCompile(`\bval\s+` + regexp.QuoteMeta(name) + `\b(?:\s*:\s*[A-Z][\w.<>?]*)?(\s*=\s*|\s+by\s+)`)
 	declared := declaration.FindAllStringSubmatchIndex(build, -1)
 	if len(declared) == 0 {
 		return false
@@ -349,15 +353,93 @@ func placedTask(build, name string) bool {
 		}
 		starts[m[0]] = true
 	}
-	// Any other binding of the name can hold another value: a parameter, a
-	// later write, a loop or a destructured value.
-	binding := regexp.MustCompile(`\b(?:va[lr]|fun|object|class)\s+` + quoted + `\b|\b(?:va[lr]|for)\s*\([^)\n]*\b` + quoted + `\b|\b` + quoted + `\b\s*(?:->|:[^:]|[-+]?=[^=]|,[^\n(){}]*->)`)
-	for _, m := range binding.FindAllStringIndex(codeOnly(build), -1) {
+	code := codeOnly(build)
+	return !boundElsewhere(code, name, starts) && seenByOrderCalls(build, name, starts)
+}
+
+// boundElsewhere reports whether code binds name anywhere but at starts: a
+// parameter, a later write, a loop or a destructured value can hold another
+// value.
+func boundElsewhere(code, name string, starts map[int]bool) bool {
+	quoted := regexp.QuoteMeta(name)
+	binding := regexp.MustCompile(`\b(?:va[lr]|def|fun|object|class)\s+` + quoted + `\b|\b` + quoted + `\b\s*(?:->|:(?:[^:]|$)|[-+]?=[^=])`)
+	for _, m := range binding.FindAllStringIndex(code, -1) {
 		if !starts[m[0]] {
+			return true
+		}
+	}
+	for _, m := range declaredGroup.FindAllStringSubmatch(code, -1) {
+		if slices.Contains(nameToken.FindAllString(strings.Join(m[1:], " "), -1), name) {
+			return true
+		}
+	}
+	return false
+}
+
+// seenByOrderCalls reports whether each dependsOn or similar call in build that
+// takes name comes after one of the declarations at starts, inside its block,
+// with only blocks in between that taskBlock knows.
+func seenByOrderCalls(build, name string, starts map[int]bool) bool {
+	code := blankStrings(build)
+	use := regexp.MustCompile(`\b` + regexp.QuoteMeta(name) + `\b`)
+	for _, m := range orderCall.FindAllStringIndex(codeOnly(build), -1) {
+		end := closerOf(code[m[1]:])
+		if end < 0 || code[m[0]] == ' ' {
+			// A call in a template has blocks this reader does not follow.
 			return false
+		}
+		for _, u := range use.FindAllStringIndex(code[m[1]:m[1]+end], -1) {
+			around, seen := openBlocks(code, m[1]+u[0]), false
+			for start := range starts {
+				outer := openBlocks(code, start)
+				if start < m[0] && len(outer) <= len(around) && slices.Equal(outer, around[:len(outer)]) &&
+					!slices.ContainsFunc(around[len(outer):], func(brace int) bool { return !taskBlock(code, brace) }) {
+					seen = true
+				}
+			}
+			if !seen {
+				return false
+			}
 		}
 	}
 	return true
+}
+
+// openBlocks returns the index of every { in code still open at the index at,
+// outermost first.
+func openBlocks(code string, at int) []int {
+	open := []int{}
+	for i, c := range code[:at] {
+		switch {
+		case c == '{':
+			open = append(open, i)
+		case c == '}' && len(open) > 0:
+			open = open[:len(open)-1]
+		}
+	}
+	return open
+}
+
+var (
+	// callBrackets is an innermost (...) or <...> of a call.
+	callBrackets = regexp.MustCompile(`\([^()]*\)|<[^<>\n]*>`)
+	// taskBlockCall ends the text before a { whose block has no receiver, or
+	// has a task or a project for one. with, apply and run take any receiver,
+	// whose members can hide a val.
+	taskBlockCall = regexp.MustCompile(`(?:^|[^.\w])(?:(?:\w+\s*\.\s*)*(?:subprojects|allprojects|afterEvaluate|projectsEvaluated|whenReady|withPlugin|withId|doFirst|doLast)|(?:\w+\s*\.\s*)*tasks(?:\s*\.\s*\w+)*?\s*\.\s*(?:named|register|registering|existing|creating|getting|getByName|create|withType|matching|configureEach|all)|if|else|for|while)\s*$`)
+)
+
+// taskBlock reports whether the block that opens at brace is one whose
+// receiver taskBlockCall knows.
+func taskBlock(code string, brace int) bool {
+	before := code[:brace]
+	for {
+		next := callBrackets.ReplaceAllString(before, "")
+		if next == before {
+			return taskBlockCall.MatchString(before)
+		}
+		before = next
+	}
 }
 
 // passedToTaskCall reports whether a task call's arguments use name, or

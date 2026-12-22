@@ -121,3 +121,11 @@ path behind it, and would then always select Full.
 
 The run on `3a66917fa` scored 5/5 on the pull request, with one note: `maven() { url = ... }` selected Full because
 its empty parentheses were read as a url. Empty parentheses are now skipped, and the block's `url` is still checked.
+
+The run on `bf27d75da` scored 5/5 twice locally and 4/5 on another machine: `val it = file("a.xml")` vouched for
+`parse(it)` in a lambda whose own `it` is a property. A name was accepted when a suitable `val` stood anywhere in
+the file. A parser now takes a name only from the one `val` earlier in the same block. `dependsOn(gen)` had the same
+gap; it needs its `val` declared earlier in a block around it, and nothing in between but blocks whose receiver is a
+task or a project, because beamfall-android-ui takes root tasks inside `subprojects`. `with`, `apply` and `run` select
+Full. A member of a task type that the reader does not list can still hide a `val` of the same name in such a block.
+A `val` with a written type (`val gen: String = "clean"`) now narrows as the untyped one does (V1-5819).

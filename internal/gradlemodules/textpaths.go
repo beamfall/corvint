@@ -59,7 +59,7 @@ func textPath(build string, vouched []string) string {
 			return lineFrom(build, m[0])
 		}
 		use := build[m[0] : open+1+end+1]
-		if !slices.Contains(vouched, use) && !fileArgument(build, code, strings.TrimSpace(build[open+1:open+1+end])) {
+		if !slices.Contains(vouched, use) && !fileArgument(build, code, strings.TrimSpace(build[open+1:open+1+end]), m[0]) {
 			return use
 		}
 	}
@@ -126,31 +126,24 @@ func lineFrom(text string, i int) string {
 	return strings.TrimSpace(line)
 }
 
-// fileArgument reports whether argument is a file or a stream: a call that
-// makes one, or a name whose only binding in the build is a val of one.
-func fileArgument(build, code, argument string) bool {
+// fileArgument reports whether argument, used at the index at, is a file or a
+// stream: a call that makes one, or a name whose only binding in the build is
+// a val of one, declared before the use in the same block. A block in between
+// can bind the name again, as it or as a member of its receiver.
+func fileArgument(build, code, argument string, at int) bool {
 	if fileExpression(argument) {
 		return true
 	}
-	if !identifier.MatchString(argument) {
+	if !identifier.MatchString(argument) || kotlinWords[argument] {
 		return false
 	}
-	name := regexp.QuoteMeta(argument)
-	declared := regexp.MustCompile(`\bval\s+`+name+`\s*(?::\s*File\s*)?=`).FindAllStringIndex(code, -1)
-	if len(declared) != 1 || !fileExpression(build[declared[0][1]:expressionEnd(build, declared[0][1])]) {
+	declared := regexp.MustCompile(`\bval\s+`+regexp.QuoteMeta(argument)+`\s*(?::\s*File\s*)?=`).FindAllStringIndex(code, -1)
+	if len(declared) != 1 {
 		return false
 	}
-	// A parameter, a loop variable or a second declaration can hide the val.
-	rest := code[:declared[0][0]] + strings.Repeat(" ", declared[0][1]-declared[0][0]) + code[declared[0][1]:]
-	if regexp.MustCompile(`\b(?:val|var|def|fun)\s+` + name + `\b|\b` + name + `\s*:(?:[^:]|$)`).MatchString(rest) {
-		return false
-	}
-	for _, m := range declaredGroup.FindAllStringSubmatch(rest, -1) {
-		if slices.Contains(nameToken.FindAllString(strings.Join(m[1:], " "), -1), argument) {
-			return false
-		}
-	}
-	return true
+	start, value := declared[0][0], declared[0][1]
+	return start < at && slices.Equal(openBlocks(code, start), openBlocks(code, at)) &&
+		fileExpression(build[value:expressionEnd(build, value)]) && !boundElsewhere(code, argument, map[int]bool{start: true})
 }
 
 // fileExpression reports whether text is one call that makes a file or a
