@@ -104,6 +104,9 @@ func runCallerOwned(ctx context.Context, cfg E2EConfig) (Receipt, error) {
 	}
 	receipt.Tests = tests
 	receipt.Infrastructure = playwrightUnexplainedExit(testObs, tests)
+	if receipt.Infrastructure == nil {
+		receipt.Infrastructure = cfg.inputDrift(ctx, identity)
+	}
 	return receipt, nil
 }
 
