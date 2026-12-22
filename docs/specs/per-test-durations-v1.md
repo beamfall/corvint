@@ -94,6 +94,9 @@ to their sum.
 
 - `PTD-V1-007`: (accepted under the owner's standing auto-accept (2026-10-11); V1-5449) Invalid values are named
 
+The Vitest provider marks a nonnumeric duration as invalid. An absent or null duration
+remains unmeasured without that marker.
+
 A negative, non-numeric or above-bound duration MUST be recorded as `NOT_MEASURED`, and the receipt
 MUST list the test under `duration-invalid`.
 

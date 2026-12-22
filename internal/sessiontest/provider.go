@@ -191,6 +191,7 @@ type providerReportedTest struct {
 	// DurationMissing is the receipt's mark that the runner gave no time, so DurationMs is
 	// the wire's zero (PTD-V1-003).
 	DurationMissing bool   `json:"durationMissing"`
+	DurationInvalid bool   `json:"durationInvalid"`
 	FullName        string `json:"fullName"`
 	Retries         int    `json:"retries"`
 	State           string `json:"state"`
@@ -208,6 +209,8 @@ func providerTestMeasure(runner string, test providerReportedTest) testduration.
 	switch {
 	case test.State == "infrastructure":
 		return testduration.Missing()
+	case test.DurationInvalid:
+		return testduration.Measure{Source: testduration.NotMeasured, Invalid: true}
 	case len(test.AttemptDetails) != 0:
 		attempts := make([]testduration.Measure, 0, len(test.AttemptDetails))
 		for _, attempt := range test.AttemptDetails {

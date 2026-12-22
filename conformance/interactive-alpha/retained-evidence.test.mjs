@@ -274,3 +274,12 @@ test('a known retained build needs its digest', () => {
   value.receipt.appBuildAtPublish.digest = '';
   assert.throws(() => decode(JSON.stringify(value)), /app build/);
 });
+
+test('a retained Vitest result can mark a malformed reporter duration', () => {
+  const value = fixture('unit', 'passed');
+  const observation = value.receipt.tests[0];
+  Object.assign(observation, { durationMs: 0, durationMissing: true, durationInvalid: true });
+  assert.equal(decode(JSON.stringify(value)).tests[0].state, 'passed');
+  delete observation.durationMissing;
+  assert.throws(() => decode(JSON.stringify(value)), /duration marker/);
+});

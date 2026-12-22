@@ -120,6 +120,11 @@ func TestPTDV1003VitestMissingDurationIsMarked(t *testing.T) {
 			t.Fatalf("%s: %+v", missing.FullName, missing)
 		}
 	}
+	for i, outcome := range outcomes {
+		if outcome.DurationInvalid != (i == 3) {
+			t.Errorf("%s: durationInvalid %t", outcome.FullName, outcome.DurationInvalid)
+		}
+	}
 	if outcomes[3].State != StateFailed {
 		t.Fatalf("a non-numeric duration lost the outcome: %+v", outcomes[3])
 	}
