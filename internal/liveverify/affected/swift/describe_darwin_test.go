@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"strconv"
+	"strings"
 	"syscall"
 	"testing"
 	"time"
@@ -155,6 +156,42 @@ func TestDescribeRunsWithoutTheCallersTerminal_SATSV0766(t *testing.T) {
 	for _, argument := range arguments {
 		if regexp.MustCompile(`\(literal "/dev/tty"\)`).MatchString(argument) {
 			t.Fatalf("the sandbox profile grants /dev/tty: %s", argument)
+		}
+	}
+}
+
+// SATS-V0-766: inside describe's sandbox xcrun can create the temporary file
+// of its lookup cache, and a neighbour whose name only resembles it stays
+// refused.
+func TestDescribeSandboxAllowsOnlyTheXcrunCache_SATSV0766(t *testing.T) {
+	output, err := exec.Command("/usr/bin/getconf", "DARWIN_USER_TEMP_DIR").Output()
+	if err != nil {
+		t.Skipf("no Darwin user temporary directory: %v", err)
+	}
+	directory, err := filepath.EvalSymlinks(strings.TrimSpace(string(output)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	write := func(name string) bool {
+		file := filepath.Join(directory, name)
+		if _, err := os.Lstat(file); err == nil {
+			t.Fatalf("%s already exists", file)
+		}
+		t.Cleanup(func() { os.Remove(file) })
+		executable, arguments, ok := describeSandbox("/usr/bin/swift", []string{"package"}, t.TempDir())
+		if !ok {
+			t.Skip("no sandbox on this host")
+		}
+		// The first two arguments are -p and the profile.
+		return exec.Command(executable, arguments[0], arguments[1], "/usr/bin/touch", file).Run() == nil
+	}
+	suffix := strconv.FormatInt(int64(10_000_000+os.Getpid()%10_000_000), 10)
+	if !write("xcrun_db-" + suffix) {
+		t.Error("the sandbox refuses xcrun's temporary cache file")
+	}
+	for _, name := range []string{"xcrun_db-" + suffix + "0", "xcrun_dbx" + suffix} {
+		if write(name) {
+			t.Errorf("the sandbox allows a write to %s", name)
 		}
 	}
 }

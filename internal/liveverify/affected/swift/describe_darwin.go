@@ -36,10 +36,14 @@ func describeSupported() bool {
 // developer directory.
 const describeSystemReadable = `(literal "/") (subpath "/System") (subpath "/usr") (subpath "/bin") (subpath "/sbin") (subpath "/dev") ` +
 	`(subpath "/Library/Developer") (subpath "/Library/Preferences") (subpath "/private/var/db") ` +
-	`(regex #"^/private/var/folders/[^/]+/[^/]+/T/xcrun_db$")`
+	describeXcrunCacheFilter
+
+// describeXcrunCacheFilter lets xcrun read and refresh its lookup cache, which
+// it keeps outside describe's directory whatever TMPDIR says.
+const describeXcrunCacheFilter = `(regex #"` + describeXcrunCache + `")`
 
 // describeSandbox wraps describe in a sandbox that denies the network, any
-// write outside work and any read of file contents outside work, the
+// write outside work but to xcrun's lookup cache, and any read of file contents outside work, the
 // toolchain, the developer directory and the system (SATS-V0-766). Manifest
 // code runs in that process, and what it reads can return in target names
 // and so in the plan, so no file of the user's stays in its reach. SwiftPM
@@ -51,7 +55,7 @@ func describeSandbox(swift string, arguments []string, work string) (string, []s
 	if !describeSupported() {
 		return "", nil, false
 	}
-	writable := `(subpath ` + strconv.Quote(work) + `) (literal "/dev/null") (literal "/dev/dtracehelper")`
+	writable := `(subpath ` + strconv.Quote(work) + `) (literal "/dev/null") (literal "/dev/dtracehelper") ` + describeXcrunCacheFilter
 	readable := describeSystemReadable + ` (subpath ` + strconv.Quote(work) + `)`
 	for _, extra := range describeWritable {
 		writable += ` (subpath ` + strconv.Quote(extra) + `)`

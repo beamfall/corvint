@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"slices"
 	"strconv"
@@ -457,6 +458,29 @@ func TestDescribeRefusedWithoutSandbox_SATSV0766(t *testing.T) {
 	}
 	if _, err := os.Stat(record); !os.IsNotExist(err) {
 		t.Fatalf("describe ran without a sandbox: %v", err)
+	}
+}
+
+// SATS-V0-766: the sandbox opens xcrun's lookup cache and the temporary file
+// xcrun renames to it, and no other name beside them.
+func TestDescribeXcrunCacheNames_SATSV0766(t *testing.T) {
+	pattern := regexp.MustCompile(describeXcrunCache)
+	const directory = "/private/var/folders/ab/cd_ef0/T/"
+	for _, name := range []string{directory + "xcrun_db", directory + "xcrun_db-RSqFQ7sY"} {
+		if !pattern.MatchString(name) {
+			t.Errorf("%s is refused", name)
+		}
+	}
+	for _, name := range []string{
+		directory + "xcrun_db-", directory + "xcrun_db-RSqFQ7s", directory + "xcrun_db-RSqFQ7sYY",
+		directory + "xcrun_db-RSqF_7sY", directory + "xcrun_db-RSqF/7sY", directory + "xcrun_db/x",
+		directory + "xcrun_dbs", directory + "axcrun_db", directory + "sub/xcrun_db",
+		"/private/var/folders/ab/cd_ef0/C/xcrun_db", "/private/var/folders/ab/T/xcrun_db",
+		"/Users/x/private/var/folders/ab/cd_ef0/T/xcrun_db", directory + "secret",
+	} {
+		if pattern.MatchString(name) {
+			t.Errorf("%s is allowed", name)
+		}
 	}
 }
 

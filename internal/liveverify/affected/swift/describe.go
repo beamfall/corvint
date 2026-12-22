@@ -34,6 +34,15 @@ var describeStderr io.Writer
 // describeOutputLimit bounds the JSON describe may print.
 const describeOutputLimit = 64 << 20
 
+// describeXcrunCache matches the two names xcrun gives its lookup cache in
+// the user's Darwin temporary directory: `xcrun_db`, and the `xcrun_db-` file
+// with eight random characters it writes first and renames to it. The macOS
+// describe sandbox allows exactly these files there, so the pattern is anchored and
+// spells the eight characters out in the subset of regular expressions both
+// the sandbox and Go read (SATS-V0-766).
+const describeXcrunCache = `^/private/var/folders/[^/]+/[^/]+/T/xcrun_db(-` +
+	`[A-Za-z0-9][A-Za-z0-9][A-Za-z0-9][A-Za-z0-9][A-Za-z0-9][A-Za-z0-9][A-Za-z0-9][A-Za-z0-9])?$`
+
 // toolchainSwift returns the `swift` executable on PATH, or "" when none is.
 func toolchainSwift() string {
 	found, err := exec.LookPath("swift")

@@ -223,7 +223,10 @@ a complete executable plan. An absent shared scheme or XCUITest app-host edge is
   `XDG_CACHE_HOME`, `CLANG_MODULE_CACHE_PATH` and `TMPDIR`. On macOS, where SwiftPM recreates its
   `~/.swiftpm` links from the account's home directory whatever `HOME` says and the `xcrun` shim
   writes its own caches, describe SHALL run under `/usr/bin/sandbox-exec` with a profile that denies
-  the network, signals to any process outside its own sandbox and every file write outside that directory, with SwiftPM's own manifest sandbox
+  the network, signals to any process outside its own sandbox and every file write outside that directory
+  except xcrun's lookup cache (V1-5824): exactly the files `xcrun_db` and `xcrun_db-` followed by
+  eight letters or digits in the user's Darwin temporary directory, where xcrun writes them whatever
+  `TMPDIR` says. SwiftPM's own manifest sandbox is
   turned off (`--disable-sandbox`) because the two cannot nest. The same profile SHALL deny
   reading file contents anywhere but that directory, the toolchain, the developer directory xcrun
   uses (`DEVELOPER_DIR`, else `xcode-select -p`, widened to its `.app` bundle) and the system (`/System`, `/usr`, `/bin`, `/sbin`, `/dev`, `/Library/Developer`,
@@ -237,9 +240,12 @@ a complete executable plan. An absent shared scheme or XCUITest app-host edge is
   terminal outside the captured output; its process group is
   killed whole when describe exits, succeeds, times out or is cancelled. SwiftPM runs a manifest in a
   process group of its own and a manifest child can start a new session, so on macOS every process
-  under describe also inherits a CPU limit equal to the timeout; a survivor stays in the sandbox. Residual (accepted 2026-12-21, V1-5818): a manifest child that leaves describe's process group is not killed when describe ends. It keeps running until it exits or reaches the CPU limit. It stays in the sandbox, which allows it no network, no reads outside the allowed files, no writes outside the temporary directory and no signals out of the sandbox. `sandbox-exec` cannot refuse a fork to the manifest alone, and cannot reach into the sandbox from outside it. `swift build` and `swift test` run the same manifest with weaker containment. The temporary
-  directory is removed afterwards; the repository, its `.build`, the user's home and caches stay
-  unmodified (invariant 4), and describe resolves no package and makes no network request. A
+  under describe also inherits a CPU limit equal to the timeout; a survivor stays in the sandbox. Residual (accepted 2026-12-21, V1-5818): a manifest child that leaves describe's process group is not killed when describe ends. It keeps running until it exits or reaches the CPU limit. It stays in the sandbox, which allows it no network, no reads outside the allowed files, no writes outside the temporary directory and no signals out of the sandbox. `sandbox-exec` cannot refuse a fork to the manifest alone, and cannot reach into the sandbox from outside it. `swift build` and `swift test` run the same manifest with weaker containment.
+  Residual (V1-5824, not yet accepted): that text predates the lookup cache. A manifest can now also
+  write `xcrun_db`, which later `xcrun` calls of the same user outside the sandbox read to find a
+  tool, as any process of the user can. The temporary
+  directory is removed afterwards; the repository, its `.build`, the user's home and caches
+  other than xcrun's lookup cache stay unmodified (invariant 4), and describe resolves no package and makes no network request. A
   described package needs no literal manifest, so the scanner's incomplete, mutated or
   unreadable-product causes of `swift:manifest-unresolved` do not apply to it; a package plugin, a
   manifest `#if` or out-of-target condition, a local package outside the root, and any manifest
@@ -366,5 +372,5 @@ Go/Python behavior remain unchanged.
 | `SATS-V0-763` | `placeSwiftTargets` in `internal/sessiontest/plan.go`; `swiftFilter` in `internal/sessiontest/run.go` | `TestSwiftTargetSelection_SATSV0763` |
 | `SATS-V0-764` | `SiteScopedFrontiers` in `internal/liveverify/affected/swift/frontier_reach.go`; `frontierUnknowns` in `internal/liveverify/affected/select.go`; `observePackage`/`materialize` in `internal/liveverify/affected/swift/swift.go` | `TestSiteScopedFrontiersBearOnlyWhenReached_SATSV0764`, `TestCrossRepositoryPackageIsANamedFrontier_SATSV0761`, `TestFrontierReachHoldsForUnownedPaths_AFPV0511` |
 | `SATS-V0-765` | `claimPaths` and `linkExecutables` in `internal/liveverify/affected/swift/swift.go`; `testSwiftWholePackages` in `cmd/corvint/test.go` | `TestPackageWideEntries_SATSV0765`, `TestCrossPackageOverlapIsNotPackageWide_SATSV0765`, `TestPackageOverlapSurvivesAnEarlierOuterClaim_SATSV0765` |
-| `SATS-V0-766` | `describePackage`, `runDescribe` and `ToolchainIdentity` in `internal/liveverify/affected/swift/describe.go`; `describeSandbox` in `describe_darwin.go` and `describe_other.go` | `TestDescribeEnvironmentAndCancellation_SATSV0766`, `TestDescribeRefusedWithoutSandbox_SATSV0766`, `TestDescribedPackage_SATSV0766`, `TestDescribeLeavesRepositoryUnmodified_SATSV0766`, `TestDescribeFailureFallsBack_SATSV0766`, `TestDescribedManifestReadsStayUnresolved_SATSV0766`, `TestDescribeTimeoutKillsTheProcessGroup_SATSV0766`, `TestDescribeKillsTheProcessGroupOnSuccess_SATSV0766`, `TestProcessRunningSeesZombiesAsStopped_SATSV0766`, `TestDescribeRunsWithoutTheCallersTerminal_SATSV0766`, `TestDescribeManifestChildrenStopAtTheCPULimit_SATSV0766`, `TestToolchainIdentityKeysTheCompilerBehindTheShim_SATSV0766` |
+| `SATS-V0-766` | `describePackage`, `runDescribe` and `ToolchainIdentity` in `internal/liveverify/affected/swift/describe.go`; `describeSandbox` in `describe_darwin.go` and `describe_other.go` | `TestDescribeEnvironmentAndCancellation_SATSV0766`, `TestDescribeRefusedWithoutSandbox_SATSV0766`, `TestDescribeXcrunCacheNames_SATSV0766`, `TestDescribeSandboxAllowsOnlyTheXcrunCache_SATSV0766` (macOS), `TestDescribedPackage_SATSV0766`, `TestDescribeLeavesRepositoryUnmodified_SATSV0766`, `TestDescribeFailureFallsBack_SATSV0766`, `TestDescribedManifestReadsStayUnresolved_SATSV0766`, `TestDescribeTimeoutKillsTheProcessGroup_SATSV0766`, `TestDescribeKillsTheProcessGroupOnSuccess_SATSV0766`, `TestProcessRunningSeesZombiesAsStopped_SATSV0766`, `TestDescribeRunsWithoutTheCallersTerminal_SATSV0766`, `TestDescribeManifestChildrenStopAtTheCPULimit_SATSV0766`, `TestToolchainIdentityKeysTheCompilerBehindTheShim_SATSV0766` |
 | `SATS-V0-770` | `nonSwiftTarget` and `packageTargetRoot` in `internal/liveverify/affected/swift/swift.go` | `TestCFamilyTargetsKeepDependencyEdges_SATSV0770`, `TestCFamilyTargetUncertaintyStaysUnknown_SATSV0770`, `TestObjectiveCTestTargetIsANamedFrontier_SATSV0770` |
