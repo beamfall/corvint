@@ -65,8 +65,9 @@ Each `runnerReceipts` row of the map is read as follows.
 - A row whose `profile` is not `corvint-test-runner-receipt/0` is opaque and is never read as a
   runner receipt.
 - Otherwise the row's plan must decode with `profile: corvint-test-runner-plan/0` and the receipt
-  with `profile: corvint-test-runner-receipt/0`, and `request.runner` must equal
-  `observation.runner`. If not, the row is not readable.
+  with `profile: corvint-test-runner-receipt/0`, `request.runner` must equal
+  `observation.runner`, and the receipt's `planSha256` must equal the SHA-256 of the plan's JSON
+  without insignificant whitespace. If not, the row is not readable.
 - A readable row yields: runner and project (`request`), the selection (`request.expectedTests`),
   input file digests (`request.inputFiles`), terminal outcomes (`observation.tests[].id/state`),
   and completeness (`observation.complete`).
