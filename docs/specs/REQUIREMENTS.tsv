@@ -7880,6 +7880,16 @@ RDS-V0-005	docs/specs/retriever-disagreement-v0.md	The whole report MUST be dete
 RDS-V0-006	docs/specs/retriever-disagreement-v0.md	`signal.proposed_state` MUST be `answerable` only when `structural_vote` is	unrecorded	-
 RDS-V0-007	docs/specs/retriever-disagreement-v0.md	The command MUST be read-only (`AGENTS.md` invariant 4): it writes no repository	unrecorded	-
 RDS-V0-008	docs/specs/retriever-disagreement-v0.md	The report MUST carry a `coverage` block mirroring the packet's denominators —	unrecorded	-
+RVE-V1-001	docs/specs/review-evidence-check-v1.md	(proposed 2026-11-09; delivery not-started; preview) The plan is recomputed, not	unrecorded	-
+RVE-V1-002	docs/specs/review-evidence-check-v1.md	(proposed 2026-11-09; delivery not-started; preview) Selected tests must have pa	unrecorded	-
+RVE-V1-003	docs/specs/review-evidence-check-v1.md	(proposed 2026-11-09; delivery not-started; preview) Untested variations of chan	unrecorded	-
+RVE-V1-004	docs/specs/review-evidence-check-v1.md	(proposed 2026-11-09; delivery not-started; preview) Unassigned E2E tests	unrecorded	-
+RVE-V1-005	docs/specs/review-evidence-check-v1.md	(proposed 2026-11-09; delivery not-started; preview) Stale docs through a file	unrecorded	-
+RVE-V1-006	docs/specs/review-evidence-check-v1.md	(proposed 2026-11-09; delivery not-started; preview) Ticket criteria without evi	unrecorded	-
+RVE-V1-007	docs/specs/review-evidence-check-v1.md	(proposed 2026-11-09; delivery not-started; preview) Verdict and exit code	unrecorded	-
+RVE-V1-008	docs/specs/review-evidence-check-v1.md	(proposed 2026-11-09; delivery not-started; preview) One body for all consumers	unrecorded	-
+RVE-V1-009	docs/specs/review-evidence-check-v1.md	(proposed 2026-11-09; delivery not-started; preview) Preview, deterministic, rea	unrecorded	-
+RVE-V1-010	docs/specs/review-evidence-check-v1.md	(proposed 2026-11-09; delivery not-started; preview) One MCP table row	unrecorded	-
 DIRTY-CACHE-001	docs/specs/revision-cache-dirty-worktree-v0.md	query index sources MUST come only from the resolved `HEAD^{tree}`. A tracked	unrecorded	-
 DIRTY-CACHE-002	docs/specs/revision-cache-dirty-worktree-v0.md	memory and disk cache lookup MUST use repository root, immutable tree OID, and	unrecorded	-
 DIRTY-CACHE-003	docs/specs/revision-cache-dirty-worktree-v0.md	a dirty query MUST receive an unshared freshness view with its own sources map	unrecorded	-

@@ -5098,5 +5098,18 @@
     "closableToday": false,
     "implementation": [],
     "health": "KEEP"
+  },
+  {
+    "path": "docs/specs/review-evidence-check-v1.md",
+    "title": "Review Evidence Check V1",
+    "reqPrefix": "RVE-V1",
+    "intent": "proposed (change `review-evidence-check`, awaiting the owner; V1-5837)",
+    "delivery": "experimental; not started",
+    "claim": "`corvint review` recomputes the affected plan and reports whether recorded evidence covers it; missing or stale evidence is never clean.",
+    "dependsOn": [],
+    "supersededBy": null,
+    "closableToday": false,
+    "implementation": [],
+    "health": "KEEP"
   }
 ]
