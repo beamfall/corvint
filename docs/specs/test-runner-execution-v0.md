@@ -47,6 +47,8 @@ analyzer families need explicit runtime/domain disposition; their presence is no
 - `TRE-V0-007`: Parsing MUST verify native completion/count semantics and reject ambiguous identities.
   Report completeness describes observed native inventory, not requirement coverage or test adequacy.
   Expected selector coverage MUST be checked separately; one language's pass cannot hide another gap.
+  An RSpec dry run reports examples as passed without running them: a request whose options files or
+  exec prefix ask for one MUST be refused, and one the Corvint formatter reports MUST be incomplete.
 - `TRE-V0-008`: Execution MUST enforce bounded time/output and retire owned ordinary descendants on
   exit, timeout, overflow and interruption. Trusted local runner code is not an OS security sandbox;
   hostile detached sessions and unqualified device/app authority remain explicit limits.

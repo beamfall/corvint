@@ -393,6 +393,9 @@ func parseRSpec(b []byte, o *tr.Observation, corvint bool) error {
 			Pending  int `json:"pending_count"`
 			Errors   int `json:"errors_outside_of_examples_count"`
 		}
+		Runtime struct {
+			DryRun bool `json:"dry_run"`
+		} `json:"corvint_runtime"`
 	}
 	if err := decode(b, &r); err != nil {
 		return err
@@ -405,6 +408,9 @@ func parseRSpec(b []byte, o *tr.Observation, corvint bool) error {
 	}
 	if r.Summary.Errors != 0 {
 		problem(o, "outside-example-errors", fmt.Sprint(r.Summary.Errors))
+	}
+	if corvint && r.Runtime.DryRun {
+		problem(o, "dry-run", "RSpec reported examples as passed without running them")
 	}
 	failed, pending := 0, 0
 	for _, e := range r.Examples {

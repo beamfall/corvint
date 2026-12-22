@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 )
 
@@ -64,6 +65,12 @@ func dryRunRequested(dir string, argv []string) string {
 		}
 	}
 	return ""
+}
+
+// OptionsAskDryRun reports whether any of words, or any RSpec options file in
+// files, asks RSpec for a dry run. A file that cannot be read asks for none.
+func OptionsAskDryRun(words, files []string) bool {
+	return slices.ContainsFunc(words, dryRunOption.MatchString) || slices.ContainsFunc(files, optionsFileAsksDryRun)
 }
 
 func optionsFileAsksDryRun(path string) bool {

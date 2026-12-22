@@ -129,6 +129,9 @@ func buildRSpec(r tr.Request, v *tr.Invocation) error {
 		}
 		return mapPath(p)
 	}
+	if rspecDryRun(r) {
+		return fmt.Errorf("the RSpec options ask for a dry run, which reports examples as passed without running them")
+	}
 	argv := append([]string{}, r.ExecPrefix...)
 	if r.Formatter == RSpecFormatterCorvint {
 		v.Files[rspecCorvintFormatter] = rubytestprovider.CorvintFormatterSource()
@@ -166,6 +169,22 @@ func buildRSpec(r tr.Request, v *tr.Invocation) error {
 	}
 	v.Argv = append(v.Argv, argv...)
 	return nil
+}
+
+// rspecDryRun reports whether the exec prefix or the options files this run
+// reads ask RSpec for a dry run, which its stock report does not reveal
+// (TRE-V0-007). The run has its own HOME and no SPEC_OPTS, and --options
+// replaces the project's files.
+func rspecDryRun(r tr.Request) bool {
+	files := []string{filepath.Join(r.Root, ".rspec"), filepath.Join(r.Root, ".rspec-local")}
+	if r.Config != "" {
+		config := r.Config
+		if !filepath.IsAbs(config) {
+			config = filepath.Join(r.Root, config)
+		}
+		files = []string{config}
+	}
+	return rubytestprovider.OptionsAskDryRun(r.ExecPrefix, files)
 }
 
 // inclusionLocations admits one example's shared_group_inclusion_backtrace
