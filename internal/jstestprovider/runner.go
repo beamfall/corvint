@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -72,6 +73,20 @@ func (c Config) identity(ctx context.Context, argv []string) (Identity, error) {
 		Environment:     declaredEnv(c.DeclaredEnvKeys),
 		Argv:            argv,
 	}, nil
+}
+
+// inputDrift reports a bound input that no longer has the digest taken before the run. The runner may
+// then have executed other bytes than the receipt names, so the run must not read as passed. The
+// external mode applies the same rule.
+func (c Config) inputDrift(ctx context.Context, before Identity) *InfrastructureFailure {
+	tests, testsErr := digestFiles(ctx, c.TestFiles)
+	config, configErr := digestFileContext(ctx, c.ConfigFile)
+	pkg, pkgErr := digestCombined(ctx, c.PackageJSON, c.Lockfile)
+	if testsErr == nil && configErr == nil && pkgErr == nil &&
+		maps.Equal(tests, before.TestFileDigests) && config == before.ConfigDigest && pkg == before.PackageDigest {
+		return nil
+	}
+	return &InfrastructureFailure{Reason: "input-identity-changed", Detail: "a bound config, test or package file changed during the run"}
 }
 
 func declaredEnv(keys []string) map[string]string {
@@ -159,6 +174,9 @@ func RunUnit(ctx context.Context, cfg UnitConfig) (Receipt, error) {
 			Reason: "exit-status-unexplained",
 			Detail: fmt.Sprintf("vitest exited %d but the JSON report has no failed or infrastructure outcome to account for it", obs.ExitStatus),
 		}
+	}
+	if receipt.Infrastructure == nil {
+		receipt.Infrastructure = cfg.inputDrift(ctx, identity)
 	}
 	return receipt, nil
 }
@@ -403,6 +421,9 @@ func RunE2E(ctx context.Context, cfg E2EConfig) (Receipt, error) {
 	}
 	receipt.Tests = tests
 	receipt.Infrastructure = playwrightUnexplainedExit(testObs, tests)
+	if receipt.Infrastructure == nil {
+		receipt.Infrastructure = cfg.inputDrift(ctx, identity)
+	}
 	return receipt, nil
 }
 

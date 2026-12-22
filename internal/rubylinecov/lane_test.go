@@ -3,8 +3,11 @@ package rubylinecov
 
 import (
 	"context"
+	"errors"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -103,6 +106,23 @@ func TestLiveRSpecIsolation(t *testing.T) {
 		t.Fatalf("outcomes %+v unordered %v", run.Outcomes, ix.Unordered)
 	}
 	checkCalc(t, ix, sorted("./spec/calc_spec.rb[1:1]", "./spec/other_spec.rb[1:1]"), "./spec/calc_spec.rb[1:2]", "./spec/calc_spec.rb[1:3]")
+}
+
+// A dry run reports every example as passed without running it, so its
+// coverage would say that no test reaches any line (LPCV-V0-954).
+func TestLiveRSpecDryRunRefused(t *testing.T) {
+	requireRuby(t, "rspec-core")
+	root := t.TempDir()
+	project(t, root, "rspec")
+	t.Setenv("SPEC_OPTS", "--dry-run")
+	run, err := Collect(context.Background(), Options{Root: root, Work: t.TempDir(), Timeout: 2 * time.Minute,
+		Argv: []string{"ruby", "-e", `require "rspec/core"; exit RSpec::Core::Runner.run(ARGV)`, "spec"}})
+	if err == nil {
+		t.Fatalf("a dry run was collected: %+v", run.Outcomes)
+	}
+	if !strings.Contains(err.Error(), "dry run") {
+		t.Fatalf("error = %v, want the dry run named", err)
+	}
 }
 
 func TestDataDrivenTestUnit(t *testing.T) {
@@ -205,5 +225,33 @@ func TestObservedFork(t *testing.T) {
 	}
 	if got := lineTests(ix, "lib/helper.rb", 2); got != "LaneTest#test_fork" {
 		t.Fatalf("the child's line is recorded for %q", got)
+	}
+}
+
+// A timed-out suite's descendants inherit its stderr pipe: the timeout must
+// end the run and the descendants, not wait for them (LPCV-V0-954).
+func TestTimeoutStopsSuiteDescendants(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the stand-in suite is a shell command")
+	}
+	root := laneProject(t, "")
+	pidFile := filepath.Join(t.TempDir(), "child.pid")
+	started := time.Now()
+	_, err := collectOnce(context.Background(), Options{Root: root, Work: t.TempDir(), Timeout: time.Second,
+		Argv: []string{"sh", "-c", `sleep 20 & echo $! > "$1"; wait`, "sh", pidFile}})
+	if !errors.Is(err, context.DeadlineExceeded) {
+		t.Errorf("error = %v, want the deadline", err)
+	}
+	if took := time.Since(started); took > 15*time.Second {
+		t.Errorf("a 1s timeout took %s", took)
+	}
+	pid, err := os.ReadFile(pidFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for deadline := time.Now().Add(5 * time.Second); exec.Command("kill", "-0", strings.TrimSpace(string(pid))).Run() == nil; time.Sleep(20 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatal("the suite's child outlived the timed-out run")
+		}
 	}
 }

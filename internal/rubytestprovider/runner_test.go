@@ -191,6 +191,27 @@ func TestLPCVV0090InfrastructureReasons(t *testing.T) {
 	}
 }
 
+// LPCV-V0-093: the provider never writes a nonzero exit with nothing failed
+// unless it carries infrastructure, so a document that does cannot be read as
+// a pass.
+func TestLPCVV0093UnexplainedExitStatusIsRefused(t *testing.T) {
+	requireHost(t)
+	passing := strings.Replace(strings.Replace(cannedReport, `"status":"failed"`, `"status":"passed"`, 1), `"failure_count":1`, `"failure_count":0`, 1)
+	document := run(t, Config{Dir: repository(t), RSpec: []string{fakeRSpec(t, passing, 0)}})
+	if err := Validate(document); err != nil || ProjectRun(document).Execution.State != testvalidity.ExecutionPassed {
+		t.Fatalf("passing run: %v %+v", err, document)
+	}
+	one := 1
+	document.ExitStatus = &one
+	if Validate(document) == nil {
+		t.Fatalf("a passing document with exit status 1 validated as %+v", ProjectRun(document).Execution)
+	}
+	failed := run(t, Config{Dir: repository(t), RSpec: []string{fakeRSpec(t, cannedReport, 1)}})
+	if err := Validate(failed); err != nil {
+		t.Fatalf("a failing run with exit status 1 was refused: %v", err)
+	}
+}
+
 // LPCV-V0-091: under an exec prefix (a container whose .git names a host
 // path), Git is observed on the host, never through the prefix.
 func TestLPCVV0091ExecPrefixObservesGitOnHost(t *testing.T) {

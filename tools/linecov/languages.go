@@ -82,6 +82,9 @@ func languageCollect(language string, args []string) error {
 		if err != nil {
 			return err
 		}
+		if run.ExitCode() != 0 {
+			return fmt.Errorf("ruby-collect: suite failed (exit %d)", run.ExitCode())
+		}
 		ix, err = rubylinecov.Index(".", commit, run, oids)
 		if err != nil {
 			return err

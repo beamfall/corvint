@@ -143,7 +143,11 @@ func ParsePlaywrightJSON(data []byte) ([]TestOutcome, *InfrastructureFailure, er
 	for _, s := range report.Suites {
 		walkPlaywrightSuite(s, &out)
 	}
-	return out, playwrightCleanupFailure(report.Errors, out), nil
+	failure := playwrightCleanupFailure(report.Errors, out)
+	if failure == nil && len(out) == 0 {
+		failure = &InfrastructureFailure{Reason: "no-suites-collected", Detail: "the Playwright report lists no test"}
+	}
+	return out, failure, nil
 }
 
 func walkPlaywrightSuite(s playwrightSuite, out *[]TestOutcome) {

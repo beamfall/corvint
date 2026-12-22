@@ -174,3 +174,51 @@ func TestProbeClientDoesNotFollowRedirects(t *testing.T) {
 		t.Fatalf("status %d, redirect followed=%v; want 302 and not followed", resp.StatusCode, hit)
 	}
 }
+
+// Playwright exits non-zero with a report that names no error and no failed
+// test when a policy such as a failing global teardown or a crashed reporter
+// ends the run; those tests must not become passing records.
+func TestPlaywrightUnexplainedExitFailsTheRun(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the stand-in runner is a shell script")
+	}
+	for _, tc := range []struct {
+		name, status, exit string
+		list               bool
+		want               string // the state reported, "" for a refused run
+	}{
+		{"passed exit 0", "expected", "exit 0", false, "passed"},
+		{"passed exit 1", "expected", "exit 1", false, ""},
+		{"passed killed", "expected", "kill -9 $$", false, ""},
+		{"failed exit 1", "unexpected", "exit 1", false, "failed"},
+		{"list exit 0", "skipped", "exit 0", true, "listed"},
+		{"list exit 1", "skipped", "exit 1", true, ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			root := t.TempDir()
+			report := `{"config":{"rootDir":"` + root + `"},"errors":[],"suites":[{"title":"a.spec.ts","file":"a.spec.ts","specs":[{"title":"t","file":"a.spec.ts","line":1,"tests":[{"projectName":"p","status":"` + tc.status + `"}]}]}]}`
+			script := "#!/bin/sh\ncat > \"$PLAYWRIGHT_JSON_OUTPUT_FILE\" <<'END'\n" + report + "\nEND\n" + tc.exit + "\n"
+			if err := os.WriteFile(filepath.Join(root, "playwright"), []byte(script), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			c := &collector{Options: Options{Root: root, Bin: root, Work: t.TempDir()}}
+			p := &playwright{}
+			got := ""
+			var err error
+			if tc.list {
+				var specs []string
+				if specs, err = p.specs(context.Background(), c); len(specs) == 1 {
+					got = "listed"
+				}
+			} else {
+				var ran []result
+				if ran, err = p.run(context.Background(), c, t.TempDir(), "a.spec.ts", nil); len(ran) == 1 {
+					got = ran[0].State
+				}
+			}
+			if got != tc.want || (err == nil) != (tc.want != "") {
+				t.Fatalf("got %q, error %v; want %q", got, err, tc.want)
+			}
+		})
+	}
+}

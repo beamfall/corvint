@@ -180,3 +180,55 @@ func TestE2EUnexplainedNonzeroExitIsNotAPass(t *testing.T) {
 		}
 	}
 }
+
+// TestInputsEditedDuringRunAreInfrastructure edits one bound input while the stand-in runner runs
+// and still reports a pass. The receipt names the inputs' digests taken before the run, so the
+// outcome belongs to other bytes and must not read as a clean pass.
+func TestInputsEditedDuringRunAreInfrastructure(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {}))
+	defer server.Close()
+	for _, edited := range []string{"new.spec.js", "playwright.config.js", "package-lock.json"} {
+		edit := func(t *testing.T, cfg E2EConfig) {
+			runner, err := os.ReadFile(cfg.TestArgv[0])
+			if err != nil {
+				t.Fatal(err)
+			}
+			writeFile(t, cfg.TestArgv[0], string(runner)+"echo edited >> '"+filepath.Join(cfg.Dir, edited)+"'\n")
+		}
+		check := func(t *testing.T, receipt Receipt, err error) {
+			t.Helper()
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(receipt.Tests) != 1 || receipt.Infrastructure == nil || receipt.Infrastructure.Reason != "input-identity-changed" {
+				t.Fatalf("tests=%d infrastructure=%+v, want input-identity-changed", len(receipt.Tests), receipt.Infrastructure)
+			}
+		}
+		t.Run("caller-owned/"+edited, func(t *testing.T) {
+			cfg, _ := callerOwnedConfig(t, server.URL+"/")
+			edit(t, cfg)
+			receipt, err := RunE2E(context.Background(), cfg)
+			check(t, receipt, err)
+		})
+		t.Run("provider-started/"+edited, func(t *testing.T) {
+			cfg, _ := callerOwnedConfig(t, server.URL+"/")
+			edit(t, cfg)
+			cfg.CallerOwnedServer, cfg.ServerArgv = false, []string{"/bin/sleep", "30"}
+			receipt, err := RunE2E(context.Background(), cfg)
+			check(t, receipt, err)
+		})
+		t.Run("unit/"+edited, func(t *testing.T) {
+			cfg, _ := callerOwnedConfig(t, server.URL+"/")
+			bin := t.TempDir()
+			npx := filepath.Join(bin, "npx")
+			report := `{"success":true,"testResults":[{"name":"new.spec.js","status":"passed","assertionResults":[{"title":"counter","fullName":"counter","status":"passed"}]}]}`
+			writeFile(t, npx, "#!/bin/sh\nfor a; do case $a in --outputFile=*) printf '%s' '"+report+"' > \"${a#--outputFile=}\";; esac; done\necho edited >> '"+filepath.Join(cfg.Dir, edited)+"'\n")
+			if err := os.Chmod(npx, 0o755); err != nil {
+				t.Fatal(err)
+			}
+			t.Setenv("PATH", bin)
+			receipt, err := RunUnit(context.Background(), UnitConfig{Config: cfg.Config})
+			check(t, receipt, err)
+		})
+	}
+}

@@ -192,6 +192,10 @@ func Run(ctx context.Context, config Config) (Document, error) {
 		document.Runtime = probeRuntime(ctx, config.ExecPrefix, dir, timeout)
 	}
 
+	dryRun := ""
+	if !shipped {
+		dryRun = dryRunRequested(dir, argv)
+	}
 	observation := procgroup.Run(ctx, procgroup.Spec{Argv: resolveArgv(argv), Dir: dir, Env: os.Environ(), Timeout: timeout, OutputLimit: rubytestreceipt.MaxRunnerOutputBytes, OverflowPolicy: procgroup.OverflowTruncate})
 	report, reportErr := readBounded(root, jsonReport, rubytestreceipt.MaxReportBytes)
 	var junit []byte
@@ -266,7 +270,12 @@ func Run(ctx context.Context, config Config) (Document, error) {
 		}
 		document.Examples = append(document.Examples, example)
 	}
+	if shipped && parsed.CorvintRuntime != nil && parsed.CorvintRuntime.DryRun {
+		dryRun = "RSpec's own configuration"
+	}
 	switch {
+	case dryRun != "":
+		document.Infrastructure = &Infrastructure{Reason: "dry-run", Detail: "rspec ran as a dry run, which reports examples as passed without running them; it was asked for by " + dryRun}
 	case parsed.Summary.ExampleCount != len(parsed.Examples):
 		document.Infrastructure = &Infrastructure{Reason: "report-count-mismatch", Detail: "summary example_count differs from the reported examples"}
 	case parsed.Summary.ErrorsOutsideOfExamplesCount > 0:
@@ -298,6 +307,7 @@ type rspecReport struct {
 	Examples       []rspecExample `json:"examples"`
 	CorvintRuntime *struct {
 		Container *string `json:"container"`
+		DryRun    bool    `json:"dry_run"`
 	} `json:"corvint_runtime"`
 	Summary struct {
 		ExampleCount                 int `json:"example_count"`
