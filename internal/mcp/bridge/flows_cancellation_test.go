@@ -11,6 +11,7 @@ import (
 	"runtime"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -19,7 +20,7 @@ import (
 // This proves cancellation reaches graph construction rather than an earlier Git call.
 type impactWalkContext struct {
 	context.Context
-	visits  int
+	visits  atomic.Int64
 	once    sync.Once
 	reached chan struct{}
 	release chan struct{}
@@ -32,8 +33,7 @@ func (c *impactWalkContext) Err() error {
 	for {
 		frame, more := frames.Next()
 		if strings.Contains(frame.Function, "affected.walkSourceFilesContext.func") {
-			c.visits++
-			if c.visits == 10 {
+			if c.visits.Add(1) == 10 {
 				c.once.Do(func() { close(c.reached); <-c.release })
 			}
 			break
@@ -95,6 +95,7 @@ func TestAFUV1059FlowsImpactCancelledMidWalk(t *testing.T) {
 		t.Fatal("impact never reached real walk")
 	}
 	cancel()
+	atCancel := injected.visits.Load()
 	close(injected.release)
 	select {
 	case err := <-done:
@@ -104,8 +105,10 @@ func TestAFUV1059FlowsImpactCancelledMidWalk(t *testing.T) {
 	case <-time.After(5 * time.Second):
 		t.Fatal("cancelled impact kept walking")
 	}
-	if injected.visits != 10 {
-		t.Fatalf("walk continued: %d callbacks", injected.visits)
+	// AFP-V0-9954: other plugins walk on while the tenth callback is held. Each
+	// of the three may reach one more visit, where it sees the cancellation.
+	if after := injected.visits.Load() - atCancel; after > 3 {
+		t.Fatalf("walk continued: %d callbacks after the cancellation", after)
 	}
 	if result, err := registry.Call(context.Background(), ToolFlowsImpact, args); err != nil || result.State != "READY" {
 		t.Fatalf("subsequent=%#v %v", result, err)
