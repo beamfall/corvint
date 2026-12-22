@@ -319,10 +319,11 @@ measure. None of them drops a unit the change can reach.
   directory are not named. A helper's operands are not named, for the reason AFP-V0-9129
   gives; AFP-V0-9993 reads its walk directories instead.
 - **AFP-V0-9992:** (proposed 2026-11-11; delivery experimental; V1-5191)
-  A dirty path MUST be an admitted deletion, raising no `UNINDEXED_SOURCE_PATH`, when the shell
-  plugin is its only claimant, it has a file suffix, no unit owns it, it is absent from the
-  checkout the graph was observed from, it lies outside every directory the shell plugin does
-  not observe, and the checkout is not sparse. A path present on disk, an extensionless path
+  A dirty path MUST be an admitted deletion, raising no `UNINDEXED_SOURCE_PATH`, when the
+  change status proves deletion, the shell plugin is its only claimant, it has a file suffix,
+  no unit owns it, it is absent from the observed checkout, it lies outside every directory
+  the shell plugin does not observe, and the checkout is not sparse. A path present on disk,
+  an extensionless path
   (the plugin claims extensionless files under script directories by location alone), a
   second claimant, an unobserved directory, a sparse checkout and a graph with no disk root
   MUST keep the entry. The admitted path MUST stay unowned for frontier rules (AFP-V0-2749), so
@@ -338,7 +339,8 @@ measure. None of them drops a unit the change can reach.
   be an observer. A Go unit is not one: its lone token component names a directory at any depth
   under rule (c) already (AFP-V0-2203). The relation is closed: the AFP-V0-9990 constructs are
   the only ways a shell unit's walk is unresolved, and each makes the unit an observer of every
-  deleted script.
+  deleted script. Other plugins outside Go and shell need not report computed script names.
+  Every such unit whose declared read scope permits the path MUST be treated as an observer.
 - **AFP-V0-9994:** (proposed 2026-11-11; delivery experimental; V1-5191)
   The planner MUST select every observer of an admitted deleted shell script that no other
   rule reached, with the witness kind `DELETED_SCRIPT_OBSERVER` naming the smallest such path,
@@ -362,8 +364,11 @@ measure. None of them drops a unit the change can reach.
   a graph built with the shell plugin, the plan MUST then carry the unknown
   `LANGUAGE_FRONTIER` `shell:symlink-target:<path>` for each dirty path that is one of those
   links, lies below one, or equals or lies below the repository path a link resolves to. A
-  target resolves lexically against the link's directory and then through further links of the
-  tree; a target outside the repository resolves to no path; a target that cannot be read, or
+  relative target MUST also match under ASCII case folding. Components with non-ASCII bytes
+  MAY match other spellings because filesystem normalization is unknown. Each comparison
+  respects directory boundaries. A target resolves lexically against the link's directory and
+  then through further links of the tree. A target outside the repository resolves to no path.
+  A target that cannot be read, or
   whose resolution passes through more than 40 links, resolves to the repository root. When
   the links cannot be listed (no measured commit, a Git failure, or a listing that reaches the
   8 MiB status bound), a plan with a dirty path MUST carry `shell:symlink-inventory-unknown`
@@ -3313,11 +3318,12 @@ in build-log entry `docs/build-log/2026-11-11-shellwalk.md`.
   whose body ends at the first empty line (after leading tabs are stripped for `<<-`), read as
   data like any other body; its lines SHALL NOT be lexed as commands. Only a missing delimiter
   word opens none. An ANSI-C or locale quoted delimiter (`<<$'EOF'`, `<<$"EOF"`) SHALL end at its
-  decoded spelling, as in bash: NOT_DONE (fix round 2). The delimiter keeps the base derivation
-  (`$EOF`), which is exact for `<<'$''EOF'`, `<<"$"'EOF'` and `<<\$'EOF'` (both shells end at a
-  `$EOF` line); a `<<$'EOF'` body ends only at a later `$EOF` line or the end of the text, which
-  the end-of-file rule below holds, so only a file that also holds a later `$EOF` line reads the
-  commands between as data, as on the base. Inside a command substitution, a body line that starts with the
+  decoded spelling for a plain quoted string. Only an unquoted, unescaped dollar introduces
+  these forms. The plan MUST hold when dialect, locale or escape decoding is uncertain.
+  A quote inside the other quote kind is literal. Only a syntactically active backslash
+  escapes the next byte. A shift inside arithmetic commands, expansions or quoted operands
+  of `let` MUST NOT open a here-document. An ambiguous shift or redirection MUST hold the file.
+  Inside a command substitution, a body line that starts with the
   delimiter and whose rest holds the unbalanced `)` SHALL end the body, its rest lexed as the
   shell text that closes the substitution (bash ends `$(cat <<''` at the `)` line and
   `$(cat <<EOF` at `EOF)`). A here-document that no delimiter line ends, one so cut, one whose
@@ -4266,11 +4272,12 @@ dash when present and checks the shells read the file the plugin names),
 `x=$(cat <<''\nbody\n)\n. "$X"`, `EOF)`, end of file without the delimiter, an operator on the
 last line or on its substitution's closing line, an escaped ANSI-C delimiter and a command string
 each hold; closed bodies, including one with a `)` in a body line, do not),
-`TestAnsiCQuotedDelimiterWidens_AFPV09971` (undecoded ANSI-C and locale delimiters reach the end
-of the text and hold), `TestQuotedDollarDelimiter_AFPV09971` (`<<'$''EOF'`, `<<"$"'EOF'` and
+`TestAnsiCQuotedDelimiterWidens_AFPV09971` (dollar-quoted delimiters keep the hold),
+`TestQuotedDollarDelimiter_AFPV09971` (`<<'$''EOF'`, `<<"$"'EOF'` and
 `<<\$'EOF'` end at the `$EOF` line and the source after it holds; each failed with the round-1
 decode) and `TestHereDocumentFixturesAgreeWithBash_AFPV09971` (bash runs the source after each
-fixture). AFP-V0-9972 to
+fixture), and `TestShiftAndDelimiterCollision` (later delimiter lookalikes and arithmetic
+shifts preserve the source command). AFP-V0-9972 to
 AFP-V0-9974 (V1-5217): `TestWalkerOptionValues_AFPV09972`, `TestGitPathOutputWalks_AFPV09973`
 and `TestAwkProgramFiles_AFPV09974`. AFP-V0-9975 to AFP-V0-9977 (V1-5226):
 `TestWrappedCommands_AFPV09975`, `TestInterpreterStartupNames_AFPV09976`,

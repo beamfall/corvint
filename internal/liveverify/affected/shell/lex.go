@@ -588,28 +588,18 @@ func (l *lexer) heredocOperator() (heredoc, bool) {
 	for l.pos < len(l.src) && (l.src[l.pos] == ' ' || l.src[l.pos] == '\t') {
 		l.pos++
 	}
-	begin := l.pos
-	for l.pos < len(l.src) && strings.IndexByte(" \t\n;&|<>()", l.src[l.pos]) < 0 {
-		if l.src[l.pos] == '\'' || l.src[l.pos] == '"' {
-			quote := l.src[l.pos]
-			end := strings.IndexByte(l.src[l.pos+1:], quote)
-			if end < 0 {
-				l.pos = len(l.src)
-				break
-			}
-			l.pos += end + 2
-			continue
-		}
-		l.pos++
+	value, consumed, quoted, certain := quoteRemoved(l.src[l.pos:], true)
+	l.pos += consumed
+	body.delimiter = value
+	body.expands = !quoted
+	if !certain {
+		l.out.incomplete = true
 	}
-	raw := l.src[begin:l.pos]
-	body.delimiter = unquote(raw)
-	body.expands = !strings.ContainsAny(raw, `'"\\`)
 	// A quoted empty delimiter (`<<''`, `<<""`) is a here-document whose
 	// body ends at the first empty line, as in bash and dash; its body is
 	// data, never commands (AFP-V0-9971). Only a missing delimiter word is
 	// no here-document.
-	return body, raw != ""
+	return body, consumed != 0
 }
 
 // heredoc consumes one heredoc body, from pos to its delimiter line, as data.

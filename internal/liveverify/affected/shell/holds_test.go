@@ -443,9 +443,7 @@ func TestIncompleteHereDocumentsHold_AFPV09971(t *testing.T) {
 	}
 }
 
-// AFP-V0-9971: the lexer does not decode an ANSI-C or locale quoted delimiter
-// (`<<$'EOF'` stays `$EOF`, NOT_DONE), so its body reaches the end of the
-// text and holds the file by the end-of-file rule.
+// AFP-V0-9971: the source after each dollar-quoted delimiter holds the file.
 func TestAnsiCQuotedDelimiterWidens_AFPV09971(t *testing.T) {
 	tests := map[string]string{
 		"ansi_c":       "cat <<$'EOF'\nbody\nEOF\n. \"$X\"\n",
@@ -493,7 +491,11 @@ func TestHereDocumentFixturesAgreeWithBash_AFPV09971(t *testing.T) {
 	if err != nil {
 		t.Skipf("bash is not on PATH (%v): the bash oracle for AFP-V0-9971 did not run", err)
 	}
-	t.Logf("running fixtures under %s", binary)
+	version, err := exec.Command(binary, "--version").Output()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Logf("running fixtures under %s: %s", binary, strings.SplitN(string(version), "\n", 2)[0])
 	fixtures := map[string]string{
 		"subst_empty":    incompleteHereDocuments["subst_empty"],
 		"subst_body":     incompleteHereDocuments["subst_body"],
@@ -503,6 +505,9 @@ func TestHereDocumentFixturesAgreeWithBash_AFPV09971(t *testing.T) {
 		"escaped_dollar": quotedDollarDelimiters["escaped_dollar"],
 		"ansi_c":         "cat <<$'EOF'\nbody\nEOF\n. \"$X\"\n",
 		"ansi_c_empty":   "cat <<$''\nbody\n\n. \"$X\"\n",
+	}
+	for name, body := range shiftAndDelimiterCases {
+		fixtures[name] = body
 	}
 	for name, body := range fixtures {
 		root := t.TempDir()
@@ -679,6 +684,27 @@ func TestInterpreterPreloadOptions_AFPV09711(t *testing.T) {
 				t.Fatalf("walk opaque %q; want %q or %q", unit.WalkOpaque, OpaqueInterpreter, OpaqueToolchain)
 			}
 		})
+	}
+}
+
+var shiftAndDelimiterCases = map[string]string{
+	"ansi_collision":   "cat <<$'EOF'\nEOF\n. \"$X\"\n$EOF\n",
+	"locale_collision": "cat <<$\"EOF\"\nEOF\n. \"$X\"\n$EOF\n",
+	"literal_quote":    "cat <<\"it's\"\nit's\n. \"$X\"\nits\n",
+	"shift_command":    "((x<<2))\n. \"$X\"\n2\n",
+	"shift_expansion":  "v=$((x<<2))\n. \"$X\"\n2\n",
+	"shift_let":        "let 'x<<2'\n. \"$X\"\n2\n",
+}
+
+func TestShiftAndDelimiterCollision(t *testing.T) {
+	graph := holdGraph(t, shiftAndDelimiterCases, nil)
+	for name, body := range shiftAndDelimiterCases {
+		if !slices.ContainsFunc(parse(body).commands, func(c command) bool {
+			return strings.Join(c.words, " ") == `. "$X"`
+		}) {
+			t.Errorf("%s: source swallowed", name)
+		}
+		wantUnbounded(t, graph, UnboundedDynamicSource, name)
 	}
 }
 
