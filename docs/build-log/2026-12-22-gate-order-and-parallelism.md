@@ -61,7 +61,8 @@ owner's qualification.
   changes. Rejected: recognising a checkout by its remote or commit, which a user's clone can share.
   An earlier `report.json` is renamed, not deleted, because the marker cannot say who wrote it.
 - `script/heavy.sh` accepts a `GO_TEST_P` up to 9999 and caps it at the CPU count, while
-  `gate-ledger` refuses one above 256. Left as is: both are safe, and a test asserts the cap at 9999.
+  `gate-ledger` refuses one above 256. Left as is: both are safe, and a test asserts the cap at
+  9999.
 
 Both new tests fail on the code before the repair.
 
