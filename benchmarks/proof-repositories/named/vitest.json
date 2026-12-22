@@ -1,0 +1,97 @@
+{
+  "profile": "proof-repositories-manifest/1",
+  "role": "named",
+  "runner": "vitest",
+  "repository": {
+    "slug": "vuejs/core",
+    "url": "https://github.com/vuejs/core",
+    "sha": "132459294e814399d3e9e9f8f0fb8cc5bd30a4e2",
+    "commitDate": "2026-12-21"
+  },
+  "lockfiles": [
+    {
+      "path": "package.json",
+      "kind": "dependency-manifest",
+      "sha256": "9aa2a4d449288e89d42088e29be14c3435d3cc687808cfd85143daa467374501"
+    },
+    {
+      "path": "pnpm-lock.yaml",
+      "kind": "lockfile",
+      "sha256": "a54eaa0b1114db00104cffa94f485efb12477db1bbd2d67436f7c01f768f0bae"
+    }
+  ],
+  "toolchains": [
+    {
+      "name": "node",
+      "version": "lts/*",
+      "source": ".node-version"
+    },
+    {
+      "name": "pnpm",
+      "version": "12.29.0",
+      "source": "package.json packageManager"
+    },
+    {
+      "name": "vitest",
+      "version": "^4.1.12",
+      "source": "package.json"
+    }
+  ],
+  "imageDigest": {
+    "status": "NOT_OBSERVED",
+    "reason": "no runner image has been built for this pin"
+  },
+  "mirror": "",
+  "measured": {
+    "licence": {
+      "status": "OBSERVED",
+      "text": "MIT",
+      "method": "repository licence reported by the GitHub API",
+      "source": "https://api.github.com/repos/vuejs/core",
+      "commit": "132459294e814399d3e9e9f8f0fb8cc5bd30a4e2",
+      "date": "2026-12-22"
+    },
+    "tests": {
+      "status": "OBSERVED",
+      "value": 4011,
+      "method": "static count of test( and it( declarations in 198 files under the repository root; tests generated at run time are not counted",
+      "source": "https://api.github.com/repos/vuejs/core/tarball/132459294e814399d3e9e9f8f0fb8cc5bd30a4e2",
+      "commit": "132459294e814399d3e9e9f8f0fb8cc5bd30a4e2",
+      "date": "2026-12-22"
+    },
+    "suiteMinutes": {
+      "status": "OBSERVED",
+      "value": 2.1,
+      "method": "ci-job-duration: unit 1.0 plus e2e 1.1 on Ubuntu; job start to end, setup included",
+      "source": "https://api.github.com/repos/vuejs/core/actions/runs/50928659163/jobs",
+      "commit": "132459294e814399d3e9e9f8f0fb8cc5bd30a4e2",
+      "date": "2026-12-22"
+    },
+    "greenRate": {
+      "status": "OBSERVED",
+      "workflow": ".github/workflows/ci.yml",
+      "successful": 147,
+      "completed": 172,
+      "percent": 85.5,
+      "windowStart": "2026-09-23",
+      "windowEnd": "2026-12-22",
+      "source": "https://api.github.com/repos/vuejs/core/actions/workflows/8857134/runs?branch=main&event=push&created=2026-09-23T00:00:00Z..2026-12-21T23:59:59Z",
+      "date": "2026-12-22"
+    },
+    "mergedPullRequests": {
+      "status": "OBSERVED",
+      "value": 1394,
+      "method": "GitHub search count of pull requests merged on or after 2025-12-22",
+      "source": "https://api.github.com/search/issues?q=repo:vuejs/core+is:pr+is:merged+merged:>=2025-12-22",
+      "date": "2026-12-22"
+    }
+  },
+  "alternates": [
+    "vitejs/vite"
+  ],
+  "notes": [
+    "The repository names no exact Node version; the runner image has to fix one.",
+    "The green rate is 0.5 points above the threshold.",
+    "vitejs/vite measured 200 of 372 runs green and fails the rule."
+  ]
+}

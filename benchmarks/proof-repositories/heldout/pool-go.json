@@ -1,0 +1,469 @@
+{
+  "profile": "proof-repositories-pool/1",
+  "family": "go",
+  "entries": [
+    {
+      "slug": "containerd/containerd",
+      "url": "https://github.com/containerd/containerd",
+      "runner": "go",
+      "licence": {
+        "status": "OBSERVED",
+        "text": "Apache-2.0",
+        "method": "repository licence reported by the GitHub API",
+        "source": "https://api.github.com/repos/containerd/containerd",
+        "commit": "8f7d548cb917374025d081a24fb5043faea5965f",
+        "date": "2026-12-22"
+      },
+      "mergedPullRequests": {
+        "status": "OBSERVED",
+        "value": 1175,
+        "method": "GitHub search count of pull requests merged on or after 2025-12-22",
+        "source": "https://api.github.com/search/issues?q=repo:containerd/containerd+is:pr+is:merged+merged:>=2025-12-22",
+        "date": "2026-12-22"
+      },
+      "untouched": {
+        "result": "untouched",
+        "searches": [
+          {
+            "scope": "tracked files at e76a5a328ab7b1c9c348a509d047ac099544ea86",
+            "query": "git grep -ilF containerd/containerd",
+            "date": "2026-12-22",
+            "matches": []
+          },
+          {
+            "scope": "every blob, commit message and tag in the Corvint object store, 131594 objects, reachable or not",
+            "query": "containerd/containerd with /, __, --, %2F or : between owner and name, any case",
+            "date": "2026-12-22",
+            "matches": []
+          }
+        ]
+      },
+      "notes": [
+        "Runner evidence: go.mod:3 at 8f7d548cb917374025d081a24fb5043faea5965f.",
+        "The untouched search covers this repository only. Its history starts on 2026-10-29; the earlier private history was not readable with this login (NOT_OBSERVED).",
+        "containerd occurs as a Docker component name in three tracked files."
+      ]
+    },
+    {
+      "slug": "go-task/task",
+      "url": "https://github.com/go-task/task",
+      "runner": "go",
+      "licence": {
+        "status": "OBSERVED",
+        "text": "MIT",
+        "method": "repository licence reported by the GitHub API",
+        "source": "https://api.github.com/repos/go-task/task",
+        "commit": "8de77aa19d57a0640e9e7117d436d9639f37ba01",
+        "date": "2026-12-22"
+      },
+      "mergedPullRequests": {
+        "status": "OBSERVED",
+        "value": 247,
+        "method": "GitHub search count of pull requests merged on or after 2025-12-22",
+        "source": "https://api.github.com/search/issues?q=repo:go-task/task+is:pr+is:merged+merged:>=2025-12-22",
+        "date": "2026-12-22"
+      },
+      "untouched": {
+        "result": "untouched",
+        "searches": [
+          {
+            "scope": "tracked files at e76a5a328ab7b1c9c348a509d047ac099544ea86",
+            "query": "git grep -ilF go-task/task",
+            "date": "2026-12-22",
+            "matches": [
+              {
+                "path": "docs/decisions/0596-accept-product-plan-1-0-2026-11-10.md",
+                "kind": "candidate-mention"
+              },
+              {
+                "path": "docs/specs/PRODUCT-PLAN-1.0.md",
+                "kind": "candidate-mention"
+              },
+              {
+                "path": "docs/specs/openspec/changes/fault-injection-harness/design.md",
+                "kind": "candidate-mention"
+              },
+              {
+                "path": "docs/specs/openspec/changes/proof-repositories/design.md",
+                "kind": "candidate-mention"
+              },
+              {
+                "path": "docs/specs/openspec/changes/proof-repositories/specs/proof-repositories/spec.md",
+                "kind": "candidate-mention"
+              },
+              {
+                "path": "docs/specs/proof-repositories-v1.md",
+                "kind": "candidate-mention"
+              }
+            ]
+          },
+          {
+            "scope": "every blob, commit message and tag in the Corvint object store, 131594 objects, reachable or not",
+            "query": "go-task/task with /, __, --, %2F or : between owner and name, any case",
+            "date": "2026-12-22",
+            "matches": [
+              {
+                "path": "docs/decisions/0595-accept-product-plan-1-0-2026-11-10.md",
+                "kind": "candidate-mention"
+              },
+              {
+                "path": "docs/decisions/0596-accept-product-plan-1-0-2026-11-10.md",
+                "kind": "candidate-mention"
+              },
+              {
+                "path": "docs/decisions/PROPOSED-accept-product-plan-1.0.md",
+                "kind": "candidate-mention"
+              },
+              {
+                "path": "docs/specs/PRODUCT-PLAN-1.0.md",
+                "kind": "candidate-mention"
+              },
+              {
+                "path": "docs/specs/openspec/changes/fault-injection-harness/design.md",
+                "kind": "candidate-mention"
+              },
+              {
+                "path": "docs/specs/openspec/changes/fault-injection-harness/specs/fault-injection-harness/spec.md",
+                "kind": "candidate-mention"
+              },
+              {
+                "path": "docs/specs/openspec/changes/proof-repositories/design.md",
+                "kind": "candidate-mention"
+              },
+              {
+                "path": "docs/specs/openspec/changes/proof-repositories/proposal.md",
+                "kind": "candidate-mention"
+              },
+              {
+                "path": "docs/specs/openspec/changes/proof-repositories/specs/proof-repositories/spec.md",
+                "kind": "candidate-mention"
+              },
+              {
+                "path": "docs/specs/proof-repositories-v1.md",
+                "kind": "candidate-mention"
+              },
+              {
+                "path": "unreferenced blob 20c4dc21436d8b2fd4ed603b9757b8ead8121f84",
+                "kind": "candidate-mention"
+              },
+              {
+                "path": "unreferenced blob 23ddd7a04a42a59c69c1b9259af78ec2e244dcaa",
+                "kind": "candidate-mention"
+              },
+              {
+                "path": "unreferenced blob 2a66f1818ea6b5096214e92c692f8a8baf7b00ee",
+                "kind": "candidate-mention"
+              },
+              {
+                "path": "unreferenced blob 452dc6fdd088092dd0c7c51c2567c6ce692a0088",
+                "kind": "candidate-mention"
+              },
+              {
+                "path": "unreferenced blob 8cf875a07ba01a9b61479f7af58bf6b509c0b081",
+                "kind": "candidate-mention"
+              },
+              {
+                "path": "unreferenced blob a23cd686883ab4c547d1d903968ae59da4e15e72",
+                "kind": "candidate-mention"
+              },
+              {
+                "path": "unreferenced blob b6a1166d01e11359ffcd10aeebba96f0eb7fcae7",
+                "kind": "candidate-mention"
+              },
+              {
+                "path": "unreferenced blob bb59f2b30beb0f2823a7c819eb6ed0df4b0d9e49",
+                "kind": "candidate-mention"
+              },
+              {
+                "path": "unreferenced blob be24a74b72454162b6839936bf99c2bb35df1afd",
+                "kind": "candidate-mention"
+              },
+              {
+                "path": "unreferenced blob c5aa36dba8dd8c6224eebba85e3fe0c1f7853c41",
+                "kind": "candidate-mention"
+              },
+              {
+                "path": "unreferenced blob cd7556117748baf6644660e2ac20849f06ea8334",
+                "kind": "candidate-mention"
+              },
+              {
+                "path": "unreferenced blob d8421129ce17d505242f19ccbafd947dd53f30df",
+                "kind": "candidate-mention"
+              },
+              {
+                "path": "unreferenced blob ebdcf4d0389d8d041f64d499310958ff65c6f8b9",
+                "kind": "candidate-mention"
+              },
+              {
+                "path": "unreferenced blob ee1158c400ecd53fb69dff338808bfc6fc16360c",
+                "kind": "candidate-mention"
+              },
+              {
+                "path": "unreferenced blob fb94a758aaa80c1086eacffae70e9964d8324929",
+                "kind": "candidate-mention"
+              }
+            ]
+          }
+        ]
+      },
+      "notes": [
+        "Runner evidence: go.mod:3 at 8de77aa19d57a0640e9e7117d436d9639f37ba01.",
+        "The untouched search covers this repository only. Its history starts on 2026-10-29; the earlier private history was not readable with this login (NOT_OBSERVED)."
+      ]
+    },
+    {
+      "slug": "gohugoio/hugo",
+      "url": "https://github.com/gohugoio/hugo",
+      "runner": "go",
+      "licence": {
+        "status": "OBSERVED",
+        "text": "Apache-2.0",
+        "method": "repository licence reported by the GitHub API",
+        "source": "https://api.github.com/repos/gohugoio/hugo",
+        "commit": "255efd86096c1c2475a0f6ac98c47efd922a2724",
+        "date": "2026-12-22"
+      },
+      "mergedPullRequests": {
+        "status": "OBSERVED",
+        "value": 611,
+        "method": "GitHub search count of pull requests merged on or after 2025-12-22",
+        "source": "https://api.github.com/search/issues?q=repo:gohugoio/hugo+is:pr+is:merged+merged:>=2025-12-22",
+        "date": "2026-12-22"
+      },
+      "untouched": {
+        "result": "untouched",
+        "searches": [
+          {
+            "scope": "tracked files at e76a5a328ab7b1c9c348a509d047ac099544ea86",
+            "query": "git grep -ilF gohugoio/hugo",
+            "date": "2026-12-22",
+            "matches": []
+          },
+          {
+            "scope": "every blob, commit message and tag in the Corvint object store, 131594 objects, reachable or not",
+            "query": "gohugoio/hugo with /, __, --, %2F or : between owner and name, any case",
+            "date": "2026-12-22",
+            "matches": []
+          }
+        ]
+      },
+      "notes": [
+        "Runner evidence: go.mod:189 at 255efd86096c1c2475a0f6ac98c47efd922a2724.",
+        "The untouched search covers this repository only. Its history starts on 2026-10-29; the earlier private history was not readable with this login (NOT_OBSERVED).",
+        "Hugo occurs as an example site renderer in the deployment-neutral-index-platform spec."
+      ]
+    },
+    {
+      "slug": "helm/helm",
+      "url": "https://github.com/helm/helm",
+      "runner": "go",
+      "licence": {
+        "status": "OBSERVED",
+        "text": "Apache-2.0",
+        "method": "repository licence reported by the GitHub API",
+        "source": "https://api.github.com/repos/helm/helm",
+        "commit": "bf2843abef4710c16ef9550a912b6fa988d64f6a",
+        "date": "2026-12-22"
+      },
+      "mergedPullRequests": {
+        "status": "OBSERVED",
+        "value": 573,
+        "method": "GitHub search count of pull requests merged on or after 2025-12-22",
+        "source": "https://api.github.com/search/issues?q=repo:helm/helm+is:pr+is:merged+merged:>=2025-12-22",
+        "date": "2026-12-22"
+      },
+      "untouched": {
+        "result": "untouched",
+        "searches": [
+          {
+            "scope": "tracked files at e76a5a328ab7b1c9c348a509d047ac099544ea86",
+            "query": "git grep -ilF helm/helm",
+            "date": "2026-12-22",
+            "matches": [
+              {
+                "path": "docs/decisions/0596-accept-product-plan-1-0-2026-11-10.md",
+                "kind": "candidate-mention"
+              },
+              {
+                "path": "docs/specs/PRODUCT-PLAN-1.0.md",
+                "kind": "candidate-mention"
+              },
+              {
+                "path": "docs/specs/openspec/changes/fault-injection-harness/design.md",
+                "kind": "candidate-mention"
+              },
+              {
+                "path": "docs/specs/openspec/changes/proof-repositories/design.md",
+                "kind": "candidate-mention"
+              },
+              {
+                "path": "docs/specs/openspec/changes/proof-repositories/specs/proof-repositories/spec.md",
+                "kind": "candidate-mention"
+              },
+              {
+                "path": "docs/specs/proof-repositories-v1.md",
+                "kind": "candidate-mention"
+              }
+            ]
+          },
+          {
+            "scope": "every blob, commit message and tag in the Corvint object store, 131594 objects, reachable or not",
+            "query": "helm/helm with /, __, --, %2F or : between owner and name, any case",
+            "date": "2026-12-22",
+            "matches": [
+              {
+                "path": "docs/decisions/0595-accept-product-plan-1-0-2026-11-10.md",
+                "kind": "candidate-mention"
+              },
+              {
+                "path": "docs/decisions/0596-accept-product-plan-1-0-2026-11-10.md",
+                "kind": "candidate-mention"
+              },
+              {
+                "path": "docs/decisions/PROPOSED-accept-product-plan-1.0.md",
+                "kind": "candidate-mention"
+              },
+              {
+                "path": "docs/specs/PRODUCT-PLAN-1.0.md",
+                "kind": "candidate-mention"
+              },
+              {
+                "path": "docs/specs/openspec/changes/fault-injection-harness/design.md",
+                "kind": "candidate-mention"
+              },
+              {
+                "path": "docs/specs/openspec/changes/fault-injection-harness/proposal.md",
+                "kind": "candidate-mention"
+              },
+              {
+                "path": "docs/specs/openspec/changes/fault-injection-harness/specs/fault-injection-harness/spec.md",
+                "kind": "candidate-mention"
+              },
+              {
+                "path": "docs/specs/openspec/changes/proof-repositories/design.md",
+                "kind": "candidate-mention"
+              },
+              {
+                "path": "docs/specs/openspec/changes/proof-repositories/proposal.md",
+                "kind": "candidate-mention"
+              },
+              {
+                "path": "docs/specs/openspec/changes/proof-repositories/specs/proof-repositories/spec.md",
+                "kind": "candidate-mention"
+              },
+              {
+                "path": "docs/specs/proof-repositories-v1.md",
+                "kind": "candidate-mention"
+              },
+              {
+                "path": "unreferenced blob 20c4dc21436d8b2fd4ed603b9757b8ead8121f84",
+                "kind": "candidate-mention"
+              },
+              {
+                "path": "unreferenced blob 23ddd7a04a42a59c69c1b9259af78ec2e244dcaa",
+                "kind": "candidate-mention"
+              },
+              {
+                "path": "unreferenced blob 2a66f1818ea6b5096214e92c692f8a8baf7b00ee",
+                "kind": "candidate-mention"
+              },
+              {
+                "path": "unreferenced blob 452dc6fdd088092dd0c7c51c2567c6ce692a0088",
+                "kind": "candidate-mention"
+              },
+              {
+                "path": "unreferenced blob 8cf875a07ba01a9b61479f7af58bf6b509c0b081",
+                "kind": "candidate-mention"
+              },
+              {
+                "path": "unreferenced blob a23cd686883ab4c547d1d903968ae59da4e15e72",
+                "kind": "candidate-mention"
+              },
+              {
+                "path": "unreferenced blob b6a1166d01e11359ffcd10aeebba96f0eb7fcae7",
+                "kind": "candidate-mention"
+              },
+              {
+                "path": "unreferenced blob bb59f2b30beb0f2823a7c819eb6ed0df4b0d9e49",
+                "kind": "candidate-mention"
+              },
+              {
+                "path": "unreferenced blob be24a74b72454162b6839936bf99c2bb35df1afd",
+                "kind": "candidate-mention"
+              },
+              {
+                "path": "unreferenced blob c5aa36dba8dd8c6224eebba85e3fe0c1f7853c41",
+                "kind": "candidate-mention"
+              },
+              {
+                "path": "unreferenced blob cd7556117748baf6644660e2ac20849f06ea8334",
+                "kind": "candidate-mention"
+              },
+              {
+                "path": "unreferenced blob d8421129ce17d505242f19ccbafd947dd53f30df",
+                "kind": "candidate-mention"
+              },
+              {
+                "path": "unreferenced blob ebdcf4d0389d8d041f64d499310958ff65c6f8b9",
+                "kind": "candidate-mention"
+              },
+              {
+                "path": "unreferenced blob ee1158c400ecd53fb69dff338808bfc6fc16360c",
+                "kind": "candidate-mention"
+              },
+              {
+                "path": "unreferenced blob fb94a758aaa80c1086eacffae70e9964d8324929",
+                "kind": "candidate-mention"
+              }
+            ]
+          }
+        ]
+      },
+      "notes": [
+        "Runner evidence: go.mod:3 at bf2843abef4710c16ef9550a912b6fa988d64f6a.",
+        "The untouched search covers this repository only. Its history starts on 2026-10-29; the earlier private history was not readable with this login (NOT_OBSERVED)."
+      ]
+    },
+    {
+      "slug": "traefik/traefik",
+      "url": "https://github.com/traefik/traefik",
+      "runner": "go",
+      "licence": {
+        "status": "OBSERVED",
+        "text": "MIT",
+        "method": "repository licence reported by the GitHub API",
+        "source": "https://api.github.com/repos/traefik/traefik",
+        "commit": "65afa7ef5788e1bbbb4f2185d05ab6d473f06ee5",
+        "date": "2026-12-22"
+      },
+      "mergedPullRequests": {
+        "status": "OBSERVED",
+        "value": 1032,
+        "method": "GitHub search count of pull requests merged on or after 2025-12-22",
+        "source": "https://api.github.com/search/issues?q=repo:traefik/traefik+is:pr+is:merged+merged:>=2025-12-22",
+        "date": "2026-12-22"
+      },
+      "untouched": {
+        "result": "untouched",
+        "searches": [
+          {
+            "scope": "tracked files at e76a5a328ab7b1c9c348a509d047ac099544ea86",
+            "query": "git grep -ilF traefik/traefik",
+            "date": "2026-12-22",
+            "matches": []
+          },
+          {
+            "scope": "every blob, commit message and tag in the Corvint object store, 131594 objects, reachable or not",
+            "query": "traefik/traefik with /, __, --, %2F or : between owner and name, any case",
+            "date": "2026-12-22",
+            "matches": []
+          }
+        ]
+      },
+      "notes": [
+        "Runner evidence: go.mod:3 at 65afa7ef5788e1bbbb4f2185d05ab6d473f06ee5.",
+        "The untouched search covers this repository only. Its history starts on 2026-10-29; the earlier private history was not readable with this login (NOT_OBSERVED)."
+      ]
+    }
+  ]
+}

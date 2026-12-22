@@ -1,0 +1,249 @@
+{
+  "profile": "proof-repositories-pool/1",
+  "family": "js-ts",
+  "entries": [
+    {
+      "slug": "backstage/backstage",
+      "url": "https://github.com/backstage/backstage",
+      "runner": "jest",
+      "licence": {
+        "status": "OBSERVED",
+        "text": "Apache-2.0",
+        "method": "repository licence reported by the GitHub API",
+        "source": "https://api.github.com/repos/backstage/backstage",
+        "commit": "2118a27b48e6f59460b58c831c7843727112714c",
+        "date": "2026-12-22"
+      },
+      "mergedPullRequests": {
+        "status": "OBSERVED",
+        "value": 3266,
+        "method": "GitHub search count of pull requests merged on or after 2025-12-22",
+        "source": "https://api.github.com/search/issues?q=repo:backstage/backstage+is:pr+is:merged+merged:>=2025-12-22",
+        "date": "2026-12-22"
+      },
+      "untouched": {
+        "result": "untouched",
+        "searches": [
+          {
+            "scope": "tracked files at e76a5a328ab7b1c9c348a509d047ac099544ea86",
+            "query": "git grep -ilF backstage/backstage",
+            "date": "2026-12-22",
+            "matches": []
+          },
+          {
+            "scope": "every blob, commit message and tag in the Corvint object store, 131594 objects, reachable or not",
+            "query": "backstage/backstage with /, __, --, %2F or : between owner and name, any case",
+            "date": "2026-12-22",
+            "matches": []
+          }
+        ]
+      },
+      "notes": [
+        "Runner evidence: package.json:98 at 2118a27b48e6f59460b58c831c7843727112714c.",
+        "The untouched search covers this repository only. Its history starts on 2026-10-29; the earlier private history was not readable with this login (NOT_OBSERVED)."
+      ]
+    },
+    {
+      "slug": "payloadcms/payload",
+      "url": "https://github.com/payloadcms/payload",
+      "runner": "vitest",
+      "licence": {
+        "status": "OBSERVED",
+        "text": "MIT",
+        "method": "repository licence reported by the GitHub API",
+        "source": "https://api.github.com/repos/payloadcms/payload",
+        "commit": "c3bb921197a77055b2870b1f63206c935adb3893",
+        "date": "2026-12-22"
+      },
+      "mergedPullRequests": {
+        "status": "OBSERVED",
+        "value": 2291,
+        "method": "GitHub search count of pull requests merged on or after 2025-12-22",
+        "source": "https://api.github.com/search/issues?q=repo:payloadcms/payload+is:pr+is:merged+merged:>=2025-12-22",
+        "date": "2026-12-22"
+      },
+      "untouched": {
+        "result": "untouched",
+        "searches": [
+          {
+            "scope": "tracked files at e76a5a328ab7b1c9c348a509d047ac099544ea86",
+            "query": "git grep -ilF payloadcms/payload",
+            "date": "2026-12-22",
+            "matches": [
+              {
+                "path": "docs/specs/openspec/changes/proof-repositories/design.md",
+                "kind": "candidate-mention"
+              },
+              {
+                "path": "docs/specs/openspec/changes/proof-repositories/specs/proof-repositories/spec.md",
+                "kind": "candidate-mention"
+              },
+              {
+                "path": "docs/specs/proof-repositories-v1.md",
+                "kind": "candidate-mention"
+              }
+            ]
+          },
+          {
+            "scope": "every blob, commit message and tag in the Corvint object store, 131594 objects, reachable or not",
+            "query": "payloadcms/payload with /, __, --, %2F or : between owner and name, any case",
+            "date": "2026-12-22",
+            "matches": [
+              {
+                "path": "docs/specs/openspec/changes/proof-repositories/design.md",
+                "kind": "candidate-mention"
+              },
+              {
+                "path": "docs/specs/openspec/changes/proof-repositories/proposal.md",
+                "kind": "candidate-mention"
+              },
+              {
+                "path": "docs/specs/openspec/changes/proof-repositories/specs/proof-repositories/spec.md",
+                "kind": "candidate-mention"
+              },
+              {
+                "path": "docs/specs/proof-repositories-v1.md",
+                "kind": "candidate-mention"
+              },
+              {
+                "path": "unreferenced blob 02bf198cd4e6e52630a94f3fe61d9b763c186b26",
+                "kind": "candidate-mention"
+              },
+              {
+                "path": "unreferenced blob 9edef1f7f5510945f8ceb0f6b9daabe5d2872ac3",
+                "kind": "candidate-mention"
+              }
+            ]
+          }
+        ]
+      },
+      "notes": [
+        "Runner evidence: package.json:149 at c3bb921197a77055b2870b1f63206c935adb3893.",
+        "The untouched search covers this repository only. Its history starts on 2026-10-29; the earlier private history was not readable with this login (NOT_OBSERVED)."
+      ]
+    },
+    {
+      "slug": "reduxjs/redux-toolkit",
+      "url": "https://github.com/reduxjs/redux-toolkit",
+      "runner": "vitest",
+      "licence": {
+        "status": "OBSERVED",
+        "text": "MIT",
+        "method": "repository licence reported by the GitHub API",
+        "source": "https://api.github.com/repos/reduxjs/redux-toolkit",
+        "commit": "26a755977d57294af3345ea48d00800e6126e67b",
+        "date": "2026-12-22"
+      },
+      "mergedPullRequests": {
+        "status": "OBSERVED",
+        "value": 203,
+        "method": "GitHub search count of pull requests merged on or after 2025-12-22",
+        "source": "https://api.github.com/search/issues?q=repo:reduxjs/redux-toolkit+is:pr+is:merged+merged:>=2025-12-22",
+        "date": "2026-12-22"
+      },
+      "untouched": {
+        "result": "untouched",
+        "searches": [
+          {
+            "scope": "tracked files at e76a5a328ab7b1c9c348a509d047ac099544ea86",
+            "query": "git grep -ilF reduxjs/redux-toolkit",
+            "date": "2026-12-22",
+            "matches": []
+          },
+          {
+            "scope": "every blob, commit message and tag in the Corvint object store, 131594 objects, reachable or not",
+            "query": "reduxjs/redux-toolkit with /, __, --, %2F or : between owner and name, any case",
+            "date": "2026-12-22",
+            "matches": []
+          }
+        ]
+      },
+      "notes": [
+        "Runner evidence: packages/toolkit/package.json:229 at 26a755977d57294af3345ea48d00800e6126e67b.",
+        "The untouched search covers this repository only. Its history starts on 2026-10-29; the earlier private history was not readable with this login (NOT_OBSERVED)."
+      ]
+    },
+    {
+      "slug": "tanstack/query",
+      "url": "https://github.com/tanstack/query",
+      "runner": "vitest",
+      "licence": {
+        "status": "OBSERVED",
+        "text": "MIT",
+        "method": "repository licence reported by the GitHub API",
+        "source": "https://api.github.com/repos/TanStack/query",
+        "commit": "40991b1632e48d50b43c0016fdf4253bd78bc62e",
+        "date": "2026-12-22"
+      },
+      "mergedPullRequests": {
+        "status": "OBSERVED",
+        "value": 2011,
+        "method": "GitHub search count of pull requests merged on or after 2025-12-22",
+        "source": "https://api.github.com/search/issues?q=repo:TanStack/query+is:pr+is:merged+merged:>=2025-12-22",
+        "date": "2026-12-22"
+      },
+      "untouched": {
+        "result": "untouched",
+        "searches": [
+          {
+            "scope": "tracked files at e76a5a328ab7b1c9c348a509d047ac099544ea86",
+            "query": "git grep -ilF tanstack/query",
+            "date": "2026-12-22",
+            "matches": []
+          },
+          {
+            "scope": "every blob, commit message and tag in the Corvint object store, 131594 objects, reachable or not",
+            "query": "tanstack/query with /, __, --, %2F or : between owner and name, any case",
+            "date": "2026-12-22",
+            "matches": []
+          }
+        ]
+      },
+      "notes": [
+        "Runner evidence: packages/query-core/package.json:28 at 40991b1632e48d50b43c0016fdf4253bd78bc62e.",
+        "The untouched search covers this repository only. Its history starts on 2026-10-29; the earlier private history was not readable with this login (NOT_OBSERVED)."
+      ]
+    },
+    {
+      "slug": "trpc/trpc",
+      "url": "https://github.com/trpc/trpc",
+      "runner": "vitest",
+      "licence": {
+        "status": "OBSERVED",
+        "text": "MIT",
+        "method": "repository licence reported by the GitHub API",
+        "source": "https://api.github.com/repos/trpc/trpc",
+        "commit": "cc244082da130563811707d8d3bd0bbfef1c99dd",
+        "date": "2026-12-22"
+      },
+      "mergedPullRequests": {
+        "status": "OBSERVED",
+        "value": 600,
+        "method": "GitHub search count of pull requests merged on or after 2025-12-22",
+        "source": "https://api.github.com/search/issues?q=repo:trpc/trpc+is:pr+is:merged+merged:>=2025-12-22",
+        "date": "2026-12-22"
+      },
+      "untouched": {
+        "result": "untouched",
+        "searches": [
+          {
+            "scope": "tracked files at e76a5a328ab7b1c9c348a509d047ac099544ea86",
+            "query": "git grep -ilF trpc/trpc",
+            "date": "2026-12-22",
+            "matches": []
+          },
+          {
+            "scope": "every blob, commit message and tag in the Corvint object store, 131594 objects, reachable or not",
+            "query": "trpc/trpc with /, __, --, %2F or : between owner and name, any case",
+            "date": "2026-12-22",
+            "matches": []
+          }
+        ]
+      },
+      "notes": [
+        "Runner evidence: package.json:18 at cc244082da130563811707d8d3bd0bbfef1c99dd.",
+        "The untouched search covers this repository only. Its history starts on 2026-10-29; the earlier private history was not readable with this login (NOT_OBSERVED)."
+      ]
+    }
+  ]
+}

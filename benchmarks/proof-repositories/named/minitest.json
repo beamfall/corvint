@@ -1,0 +1,94 @@
+{
+  "profile": "proof-repositories-manifest/1",
+  "role": "named",
+  "runner": "minitest",
+  "repository": {
+    "slug": "rails/rails",
+    "url": "https://github.com/rails/rails",
+    "sha": "091ae141107f294dd7dcf6d4816681beac69c038",
+    "commitDate": "2026-12-22",
+    "subdirectory": "activesupport"
+  },
+  "lockfiles": [
+    {
+      "path": "Gemfile",
+      "kind": "dependency-manifest",
+      "sha256": "fa04069536968b45fbda7aa83a0d2efd5ff6bf5c8f454fdbc62ea26cc65db07b"
+    },
+    {
+      "path": "Gemfile.lock",
+      "kind": "lockfile",
+      "sha256": "13a55d560877d320e59fa82ef9ab3907f74830e3cfb9d19ba2608a36397a9552"
+    },
+    {
+      "path": "activesupport/activesupport.gemspec",
+      "kind": "dependency-manifest",
+      "sha256": "7c32f48ffe1aa4877875e20de88bda6ac620ce18e7a00b66eff515c941b27cd1"
+    }
+  ],
+  "toolchains": [
+    {
+      "name": "ruby",
+      "version": ">= 3.3.5",
+      "source": "activesupport/activesupport.gemspec"
+    },
+    {
+      "name": "minitest",
+      "version": "6.0.6",
+      "source": "Gemfile.lock"
+    },
+    {
+      "name": "bundler",
+      "version": "4.0.12",
+      "source": "Gemfile.lock"
+    }
+  ],
+  "imageDigest": {
+    "status": "NOT_OBSERVED",
+    "reason": "no runner image has been built for this pin"
+  },
+  "mirror": "",
+  "measured": {
+    "licence": {
+      "status": "OBSERVED",
+      "text": "MIT",
+      "method": "repository licence reported by the GitHub API",
+      "source": "https://api.github.com/repos/rails/rails",
+      "commit": "091ae141107f294dd7dcf6d4816681beac69c038",
+      "date": "2026-12-22"
+    },
+    "tests": {
+      "status": "OBSERVED",
+      "value": 3652,
+      "method": "static count of test and def test_ declarations in 181 files under activesupport/; tests generated at run time are not counted",
+      "source": "https://api.github.com/repos/rails/rails/tarball/091ae141107f294dd7dcf6d4816681beac69c038",
+      "commit": "091ae141107f294dd7dcf6d4816681beac69c038",
+      "date": "2026-12-22"
+    },
+    "suiteMinutes": {
+      "status": "NOT_OBSERVED",
+      "reason": "Rails runs its suite on Buildkite; no GitHub Actions job gives a duration, and the suite was not run for this record"
+    },
+    "greenRate": {
+      "status": "NOT_OBSERVED",
+      "reason": "the repository has no GitHub Actions test workflow, which PRR-V1-001 reads; Rails tests on Buildkite"
+    },
+    "mergedPullRequests": {
+      "status": "OBSERVED",
+      "value": 2843,
+      "method": "GitHub search count of pull requests merged on or after 2025-12-22",
+      "source": "https://api.github.com/search/issues?q=repo:rails/rails+is:pr+is:merged+merged:>=2025-12-22",
+      "date": "2026-12-22"
+    }
+  },
+  "alternates": [
+    "shopify/ruby-lsp",
+    "shopify/tapioca"
+  ],
+  "notes": [
+    "The merged pull request count is for the whole repository.",
+    "The green rate cannot be measured by the rule as written, so this repository neither passes nor fails. The owner decides between changing the source and a swap.",
+    "Shopify/ruby-lsp at 0caadc14962232ac1d1440f8a296fc8d8c29feeb passes every criterion: MIT, 1095 declarations, 9.4 minutes on Ubuntu with Ruby 3.4, 13 of 15 runs green, 289 merged pull requests.",
+    "Shopify/tapioca at 82750c1991bd2dc58f1933fb8a1acee0cc01afa9: MIT, 23 of 23 runs green, 205 merged pull requests, 15.9 to 26.4 minutes; its tests were not counted."
+  ]
+}

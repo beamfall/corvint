@@ -1,0 +1,91 @@
+{
+  "profile": "proof-repositories-manifest/1",
+  "role": "named",
+  "runner": "rspec",
+  "repository": {
+    "slug": "rubocop/rubocop",
+    "url": "https://github.com/rubocop/rubocop",
+    "sha": "653809ce3e19674a1fa62f91ae24919f476983a6",
+    "commitDate": "2026-12-22"
+  },
+  "lockfiles": [
+    {
+      "path": "Gemfile",
+      "kind": "dependency-manifest",
+      "sha256": "30ec74f2948692a46b2320d1f19d6ee72b126ba94e2d326e356d334793a039bf"
+    },
+    {
+      "path": "rubocop.gemspec",
+      "kind": "dependency-manifest",
+      "sha256": "1d9fbe318a932a48de049358eae098ab29493c12164f6563ed394fbc62a59bb6"
+    }
+  ],
+  "toolchains": [
+    {
+      "name": "ruby",
+      "version": ">= 2.7.0",
+      "source": "rubocop.gemspec required_ruby_version"
+    },
+    {
+      "name": "rspec",
+      "version": "~> 3.7",
+      "source": "Gemfile"
+    }
+  ],
+  "imageDigest": {
+    "status": "NOT_OBSERVED",
+    "reason": "no runner image has been built for this pin"
+  },
+  "mirror": "",
+  "measured": {
+    "licence": {
+      "status": "OBSERVED",
+      "text": "MIT",
+      "method": "repository licence reported by the GitHub API",
+      "source": "https://api.github.com/repos/rubocop/rubocop",
+      "commit": "653809ce3e19674a1fa62f91ae24919f476983a6",
+      "date": "2026-12-22"
+    },
+    "tests": {
+      "status": "OBSERVED",
+      "value": 22599,
+      "method": "static count of it, specify, example and its declarations in 778 files under the repository root; tests generated at run time are not counted",
+      "source": "https://api.github.com/repos/rubocop/rubocop/tarball/653809ce3e19674a1fa62f91ae24919f476983a6",
+      "commit": "653809ce3e19674a1fa62f91ae24919f476983a6",
+      "date": "2026-12-22"
+    },
+    "suiteMinutes": {
+      "status": "OBSERVED",
+      "value": 2.3,
+      "method": "ci-job-duration: Spec on Ubuntu with Ruby 4.0; job start to end, setup included",
+      "source": "https://api.github.com/repos/rubocop/rubocop/actions/runs/50846088878/jobs",
+      "commit": "e2c13ec9a7fef56ca568b6fc7f56fe75fadeb40e",
+      "date": "2026-12-22"
+    },
+    "greenRate": {
+      "status": "OBSERVED",
+      "workflow": ".github/workflows/rubocop.yml",
+      "successful": 730,
+      "completed": 738,
+      "percent": 98.9,
+      "windowStart": "2026-09-23",
+      "windowEnd": "2026-12-22",
+      "source": "https://api.github.com/repos/rubocop/rubocop/actions/workflows/1073843/runs?branch=master&event=push&created=2026-09-23T00:00:00Z..2026-12-21T23:59:59Z",
+      "date": "2026-12-22"
+    },
+    "mergedPullRequests": {
+      "status": "OBSERVED",
+      "value": 1416,
+      "method": "GitHub search count of pull requests merged on or after 2025-12-22",
+      "source": "https://api.github.com/search/issues?q=repo:rubocop/rubocop+is:pr+is:merged+merged:>=2025-12-22",
+      "date": "2026-12-22"
+    }
+  },
+  "alternates": [
+    "dependabot/dependabot-core"
+  ],
+  "notes": [
+    "The repository commits no Gemfile.lock; its Gemfile and gemspec are hashed instead.",
+    "dependabot/dependabot-core had no default-branch push run of ci.yml in the window, so its green rate is NOT_OBSERVED."
+  ]
+}

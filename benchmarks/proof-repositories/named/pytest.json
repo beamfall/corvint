@@ -1,0 +1,124 @@
+{
+  "profile": "proof-repositories-manifest/1",
+  "role": "named",
+  "runner": "pytest",
+  "repository": {
+    "slug": "python-poetry/poetry",
+    "url": "https://github.com/python-poetry/poetry",
+    "sha": "2ff8206a5117bd6cc945eb024426497224580d87",
+    "commitDate": "2026-12-21"
+  },
+  "lockfiles": [
+    {
+      "path": "poetry.lock",
+      "kind": "lockfile",
+      "sha256": "431fc75f51f844c91a8f3588f1dcc168521d1984861ca3d526c3d67f6b8cee72"
+    },
+    {
+      "path": "pyproject.toml",
+      "kind": "dependency-manifest",
+      "sha256": "452473f14885c8871ffec8b5e82833d4769da96b1dd2c313ea46f2518dcebf0a"
+    }
+  ],
+  "toolchains": [
+    {
+      "name": "python",
+      "version": ">=3.11",
+      "source": "pyproject.toml requires-python"
+    },
+    {
+      "name": "poetry-core",
+      "version": "2.5.0",
+      "source": "pyproject.toml"
+    },
+    {
+      "name": "pytest",
+      "version": ">=9.0",
+      "source": "pyproject.toml"
+    }
+  ],
+  "imageDigest": {
+    "status": "NOT_OBSERVED",
+    "reason": "no runner image has been built for this pin"
+  },
+  "mirror": "",
+  "measured": {
+    "licence": {
+      "status": "OBSERVED",
+      "text": "MIT",
+      "method": "repository licence reported by the GitHub API",
+      "source": "https://api.github.com/repos/python-poetry/poetry",
+      "commit": "2ff8206a5117bd6cc945eb024426497224580d87",
+      "date": "2026-12-22"
+    },
+    "tests": {
+      "status": "OBSERVED",
+      "value": 1580,
+      "method": "static count of def test_ functions; a parametrized function counts once in 130 files under the repository root; tests generated at run time are not counted",
+      "source": "https://api.github.com/repos/python-poetry/poetry/tarball/2ff8206a5117bd6cc945eb024426497224580d87",
+      "commit": "2ff8206a5117bd6cc945eb024426497224580d87",
+      "date": "2026-12-22"
+    },
+    "suiteMinutes": {
+      "status": "OBSERVED",
+      "value": 1.4,
+      "method": "ci-job-duration: one Ubuntu test job; job start to end, setup included",
+      "source": "https://api.github.com/repos/python-poetry/poetry/actions/runs/50818052235/jobs",
+      "commit": "2ff8206a5117bd6cc945eb024426497224580d87",
+      "date": "2026-12-22"
+    },
+    "greenRate": {
+      "status": "OBSERVED",
+      "workflow": ".github/workflows/tests.yaml",
+      "successful": 53,
+      "completed": 53,
+      "percent": 100.0,
+      "windowStart": "2026-09-23",
+      "windowEnd": "2026-12-22",
+      "source": "https://api.github.com/repos/python-poetry/poetry/actions/workflows/90976191/runs?branch=main&event=push&created=2026-09-23T00:00:00Z..2026-12-21T23:59:59Z",
+      "date": "2026-12-22"
+    },
+    "mergedPullRequests": {
+      "status": "OBSERVED",
+      "value": 257,
+      "method": "GitHub search count of pull requests merged on or after 2025-12-22",
+      "source": "https://api.github.com/search/issues?q=repo:python-poetry/poetry+is:pr+is:merged+merged:>=2025-12-22",
+      "date": "2026-12-22"
+    }
+  },
+  "alternates": [],
+  "swap": {
+    "replaces": "pydantic/pydantic",
+    "failedCriterion": "green-rate",
+    "evidence": {
+      "status": "OBSERVED",
+      "value": 82.3,
+      "method": "233 successful of 283 completed runs of .github/workflows/ci.yml on default-branch pushes, 2026-09-23 to 2026-12-22",
+      "source": "https://api.github.com/repos/pydantic/pydantic/actions/workflows/52902/runs?branch=main&event=push&created=2026-09-23T00:00:00Z..2026-12-21T23:59:59Z",
+      "date": "2026-12-22"
+    },
+    "untouched": {
+      "result": "untouched",
+      "searches": [
+        {
+          "scope": "tracked files at e76a5a328ab7b1c9c348a509d047ac099544ea86",
+          "query": "git grep -ilF python-poetry/poetry",
+          "date": "2026-12-22",
+          "matches": []
+        },
+        {
+          "scope": "every blob, commit message and tag in the Corvint object store, 131594 objects, reachable or not",
+          "query": "python-poetry/poetry with /, __, --, %2F or : between owner and name, any case",
+          "date": "2026-12-22",
+          "matches": []
+        }
+      ]
+    }
+  },
+  "notes": [
+    "Replaces pydantic/pydantic, which measured 233 of 283 runs green with 48 failures.",
+    "The repository names no exact Python version; the runner image has to fix one.",
+    "pallets/flask fails activity. fastapi/fastapi is held out by owner decision R21, but Corvint ran on it before; see the build log.",
+    "The untouched search covers this repository only. Its history starts on 2026-10-29; the earlier private history was not readable with this login (NOT_OBSERVED)."
+  ]
+}

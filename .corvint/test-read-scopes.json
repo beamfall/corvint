@@ -2014,6 +2014,7 @@
     ],
     "tools/plugin-dirs": [],
     "tools/proof-repositories": [
+      "benchmarks/proof-repositories/",
       "go.mod",
       "go.sum",
       "internal/groupreap/"

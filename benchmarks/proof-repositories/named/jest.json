@@ -1,0 +1,137 @@
+{
+  "profile": "proof-repositories-manifest/1",
+  "role": "named",
+  "runner": "jest",
+  "repository": {
+    "slug": "react/react",
+    "url": "https://github.com/react/react",
+    "sha": "0572957be4b113c763d7345f58ccfa79de80bc0e",
+    "commitDate": "2026-12-21"
+  },
+  "lockfiles": [
+    {
+      "path": "package.json",
+      "kind": "dependency-manifest",
+      "sha256": "c038ce1aff9bf2b4d149616a7b8c8c5e41af1252abd6833397f13becb66815d3"
+    },
+    {
+      "path": "yarn.lock",
+      "kind": "lockfile",
+      "sha256": "a2697bf14e3dd28fd1b0836ec88facd1618c24161c67bec589b338bfe69f1ec5"
+    }
+  ],
+  "toolchains": [
+    {
+      "name": "node",
+      "version": "24.22.1",
+      "source": ".nvmrc"
+    },
+    {
+      "name": "yarn",
+      "version": "1.22.22",
+      "source": "package.json packageManager"
+    },
+    {
+      "name": "jest",
+      "version": "^30.4.1",
+      "source": "package.json"
+    }
+  ],
+  "imageDigest": {
+    "status": "NOT_OBSERVED",
+    "reason": "no runner image has been built for this pin"
+  },
+  "mirror": "",
+  "measured": {
+    "licence": {
+      "status": "OBSERVED",
+      "text": "MIT",
+      "method": "repository licence reported by the GitHub API",
+      "source": "https://api.github.com/repos/react/react",
+      "commit": "0572957be4b113c763d7345f58ccfa79de80bc0e",
+      "date": "2026-12-22"
+    },
+    "tests": {
+      "status": "OBSERVED",
+      "value": 6350,
+      "method": "static count of test( and it( declarations in 389 files under the repository root; tests generated at run time are not counted",
+      "source": "https://api.github.com/repos/react/react/tarball/0572957be4b113c763d7345f58ccfa79de80bc0e",
+      "commit": "0572957be4b113c763d7345f58ccfa79de80bc0e",
+      "date": "2026-12-22"
+    },
+    "suiteMinutes": {
+      "status": "OBSERVED",
+      "value": 6.4,
+      "method": "ci-job-duration: the five shards of the experimental development variant, summed; the workflow runs more variants; job start to end, setup included",
+      "source": "https://api.github.com/repos/react/react/actions/runs/50903101658/jobs",
+      "commit": "0572957be4b113c763d7345f58ccfa79de80bc0e",
+      "date": "2026-12-22"
+    },
+    "greenRate": {
+      "status": "OBSERVED",
+      "workflow": ".github/workflows/runtime_build_and_test.yml",
+      "successful": 95,
+      "completed": 102,
+      "percent": 93.1,
+      "windowStart": "2026-09-23",
+      "windowEnd": "2026-12-22",
+      "source": "https://api.github.com/repos/react/react/actions/workflows/106946368/runs?branch=main&event=push&created=2026-09-23T00:00:00Z..2026-12-21T23:59:59Z",
+      "date": "2026-12-22"
+    },
+    "mergedPullRequests": {
+      "status": "OBSERVED",
+      "value": 673,
+      "method": "GitHub search count of pull requests merged on or after 2025-12-22",
+      "source": "https://api.github.com/search/issues?q=repo:react/react+is:pr+is:merged+merged:>=2025-12-22",
+      "date": "2026-12-22"
+    }
+  },
+  "alternates": [
+    "babel/babel"
+  ],
+  "swap": {
+    "replaces": "prettier/prettier",
+    "failedCriterion": "green-rate",
+    "evidence": {
+      "status": "OBSERVED",
+      "value": 59.0,
+      "method": "203 successful of 344 completed runs of .github/workflows/prod-test.yml on default-branch pushes, 2026-09-23 to 2026-12-22",
+      "source": "https://api.github.com/repos/prettier/prettier/actions/workflows/439700/runs?branch=main&event=push&created=2026-09-23T00:00:00Z..2026-12-21T23:59:59Z",
+      "date": "2026-12-22"
+    },
+    "untouched": {
+      "result": "untouched",
+      "searches": [
+        {
+          "scope": "tracked files at e76a5a328ab7b1c9c348a509d047ac099544ea86",
+          "query": "git grep -ilF react/react",
+          "date": "2026-12-22",
+          "matches": []
+        },
+        {
+          "scope": "every blob, commit message and tag in the Corvint object store, 131594 objects, reachable or not",
+          "query": "react/react with /, __, --, %2F or : between owner and name, any case",
+          "date": "2026-12-22",
+          "matches": []
+        },
+        {
+          "scope": "every blob, commit message and tag in the Corvint object store, 131594 objects, reachable or not",
+          "query": "facebook/react with /, __, --, %2F or : between owner and name, any case",
+          "date": "2026-12-22",
+          "matches": [
+            {
+              "path": "unreferenced blob 7b139545c8c5db3c6749a367512a3aa8a6c1b3b0",
+              "kind": "candidate-mention"
+            }
+          ]
+        }
+      ]
+    }
+  },
+  "notes": [
+    "Replaces prettier/prettier. 138 of its 344 completed runs were cancelled and 3 failed; PRR-V1-001 divides by completed runs, so cancelled runs count against it. Without them it would be 203 of 206.",
+    "babel/babel measured 155 of 203 runs green and fails the rule. stylelint/stylelint passes the counts but does not run Jest.",
+    "The repository was named facebook/react before. That name occurs in one unreferenced object, a copy of npm registry metadata for the ctx7 package whose sample commands mention it.",
+    "The untouched search covers this repository only. Its history starts on 2026-10-29; the earlier private history was not readable with this login (NOT_OBSERVED)."
+  ]
+}

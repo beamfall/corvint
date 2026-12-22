@@ -1,0 +1,111 @@
+{
+  "profile": "proof-repositories-manifest/1",
+  "role": "named",
+  "runner": "playwright",
+  "repository": {
+    "slug": "freecodecamp/freecodecamp",
+    "url": "https://github.com/freecodecamp/freecodecamp",
+    "sha": "d1b2e277ec325883a47dae9f59f2c16819eeca69",
+    "commitDate": "2026-12-22"
+  },
+  "lockfiles": [
+    {
+      "path": "package.json",
+      "kind": "dependency-manifest",
+      "sha256": "95fcfdd80e5413f059d4596d2a477aa9732b547fcbee34d6548189fb0c22dc9f"
+    },
+    {
+      "path": "pnpm-lock.yaml",
+      "kind": "lockfile",
+      "sha256": "4546bb76c038f1d7b73f211d1d9b0634c9f459ce50f35b5d199f300258db87ee"
+    }
+  ],
+  "toolchains": [
+    {
+      "name": "node",
+      "version": "26",
+      "source": ".nvmrc"
+    },
+    {
+      "name": "pnpm",
+      "version": "12.29.0",
+      "source": "package.json packageManager"
+    },
+    {
+      "name": "playwright",
+      "version": "1.66.0",
+      "source": "pnpm-lock.yaml"
+    }
+  ],
+  "browserBuild": {
+    "status": "OBSERVED",
+    "text": "chromium 160.0.8195.19, revision 1259",
+    "method": "browser build that Playwright 1.66.0 installs",
+    "source": "https://api.github.com/repos/microsoft/playwright/contents/packages/playwright-core/browsers.json?ref=v1.66.0",
+    "date": "2026-12-22"
+  },
+  "imageDigest": {
+    "status": "NOT_OBSERVED",
+    "reason": "no runner image has been built for this pin"
+  },
+  "mirror": "",
+  "measured": {
+    "licence": {
+      "status": "OBSERVED",
+      "text": "BSD-3-Clause",
+      "method": "repository licence reported by the GitHub API",
+      "source": "https://api.github.com/repos/freeCodeCamp/freeCodeCamp",
+      "commit": "d1b2e277ec325883a47dae9f59f2c16819eeca69",
+      "date": "2026-12-22"
+    },
+    "tests": {
+      "status": "OBSERVED",
+      "value": 275,
+      "method": "the Running 275 tests line of the Playwright chromium job; other browsers repeat the same tests",
+      "source": "https://api.github.com/repos/freeCodeCamp/freeCodeCamp/actions/jobs/157837563634/logs",
+      "commit": "b4fa1d2f005b6bb8740b591581877ac1f6c46785",
+      "date": "2026-12-22"
+    },
+    "suiteMinutes": {
+      "status": "OBSERVED",
+      "value": 8.0,
+      "method": "ci-job-duration: the Playwright chromium job on a pull request; job start to end, setup included",
+      "source": "https://api.github.com/repos/freeCodeCamp/freeCodeCamp/actions/runs/51111679670/jobs",
+      "commit": "b4fa1d2f005b6bb8740b591581877ac1f6c46785",
+      "date": "2026-12-22"
+    },
+    "greenRate": {
+      "status": "OBSERVED",
+      "workflow": ".github/workflows/node.js-tests.yml",
+      "successful": 352,
+      "completed": 466,
+      "percent": 75.5,
+      "windowStart": "2026-09-23",
+      "windowEnd": "2026-12-22",
+      "source": "https://api.github.com/repos/freeCodeCamp/freeCodeCamp/actions/workflows/2139888/runs?branch=main&event=push&created=2026-09-23T00:00:00Z..2026-12-21T23:59:59Z",
+      "date": "2026-12-22"
+    },
+    "mergedPullRequests": {
+      "status": "OBSERVED",
+      "value": 3356,
+      "method": "GitHub search count of pull requests merged on or after 2025-12-22",
+      "source": "https://api.github.com/search/issues?q=repo:freeCodeCamp/freeCodeCamp+is:pr+is:merged+merged:>=2025-12-22",
+      "date": "2026-12-22"
+    },
+    "runningApp": {
+      "status": "OBSERVED",
+      "text": "yes",
+      "method": "the E2E workflow starts the API and client containers before it runs Playwright",
+      "source": "https://api.github.com/repos/freeCodeCamp/freeCodeCamp/contents/.github/workflows/e2e-playwright.yml?ref=d1b2e277ec325883a47dae9f59f2c16819eeca69",
+      "commit": "d1b2e277ec325883a47dae9f59f2c16819eeca69",
+      "date": "2026-12-22"
+    }
+  },
+  "alternates": [],
+  "notes": [
+    "Fails the rule on tests (275 E2E tests) and on green rate (352 of 466; 104 cancelled, 10 failed; without the cancelled runs 352 of 362). No replacement passes, so PRR-V1-010 returns the choice to the owner.",
+    "E2E runs only for pull requests, so the default-branch green rate does not cover it.",
+    "The flow file is not frozen; check-flow-file refuses until it is.",
+    "RocketChat/Rocket.Chat fails the licence criterion and payloadcms/payload is held out."
+  ]
+}
