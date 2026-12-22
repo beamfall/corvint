@@ -8,7 +8,9 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+	"time"
 
+	"github.com/Beamfall/corvint/internal/companioncli"
 	"github.com/Beamfall/corvint/internal/execfile"
 	"github.com/Beamfall/corvint/internal/versionline"
 )
@@ -91,5 +93,85 @@ func TestCMSV0002ProbeVersionAndCheckBeside(t *testing.T) {
 	}
 	if _, err := ProbeVersion(context.Background(), sibling); err == nil {
 		t.Fatal("an unbounded --version probed as a version")
+	}
+}
+
+// CMS-V0-002, V1-5239: CheckSibling compares the version, the stamped commit of a release and the
+// version profile of a corvint-docs wherever it is, refuses a known mismatch naming both sides, and
+// only warns when no version can be read.
+func TestCMSV0002CheckSiblingComparesVersionAndProfile(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the stand-in is a shell script")
+	}
+	commitA, commitB := strings.Repeat("a", 40), strings.Repeat("b", 40)
+	self := versionline.Line{Name: "Corvint", Version: "1.0.0", Build: "7", Commit: commitA}
+	document := func(profile, version, commit, release string) string {
+		return `printf '%s\n' '{"profile":"` + profile + `","version":"` + version + `","commit":"` + commit + `","release":` + release + `,"later":1}'`
+	}
+	const profile = companioncli.VersionProfile
+	for _, test := range []struct {
+		name, body       string
+		self             versionline.Line
+		refusal, warning []string
+	}{
+		{"same release", document(profile, "1.0.0", commitA, "true"), self, nil, nil},
+		{"unstamped commit is not compared", document(profile, "1.0.0", commitB, "false"), self, nil, nil},
+		{"plain line of the same version", "echo corvint-docs 1.0.0", self, nil, nil},
+		{"other version", document(profile, "2.0.0", commitA, "true"), self, []string{"corvint-docs is version 2.0.0", "Corvint is version 1.0.0", "docs/INSTALL.md"}, nil},
+		{"other stamped commit", document(profile, "1.0.0", commitB, "true"), self, []string{commitA, commitB}, nil},
+		{"other profile", document("p/9", "1.0.0", commitA, "true"), self, []string{"p/9", profile, "corvint-docs is version 1.0.0", "Corvint is version 1.0.0"}, nil},
+		{"other profile without a version", document("p/9", "", "", "true"), self, []string{"p/9", profile, "corvint-docs is version unknown"}, nil},
+		{"other profile with another version type", `echo '{"profile":"p/9","version":{"major":2},"release":"yes"}'`, self, []string{"p/9", profile, "corvint-docs is version unknown"}, nil},
+		{"no version", document(profile, "", "", "true"), self, nil, []string{"corvint-docs", "Corvint 1.0.0"}},
+		{"failing", "exit 3", self, nil, []string{"exit status 3", "Corvint 1.0.0"}},
+		{"unbounded", "head -c 100000 /dev/zero | tr '\\0' x", self, nil, []string{"printed no version"}},
+		{"self without a version", document(profile, "1.0.0", commitA, "true"), versionline.Line{}, nil, []string{"this executable states no version"}},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			sibling := filepath.Join(t.TempDir(), "corvint-docs")
+			script := "#!/bin/sh\n[ \"$*\" = '--version --json' ] || exit 9\n" + test.body + "\n"
+			if err := execfile.WriteFile(sibling, []byte(script), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			got := CheckSibling(context.Background(), sibling, nil, test.self)
+			for _, part := range []struct {
+				kind, text string
+				want       []string
+			}{{"refusal", got.Refusal, test.refusal}, {"warning", got.Warning, test.warning}} {
+				if (part.text == "") != (part.want == nil) || len(part.text) > 1000 || strings.Contains(part.text, "\n") {
+					t.Errorf("%s = %q, want %q", part.kind, part.text, part.want)
+				}
+				for _, want := range part.want {
+					if !strings.Contains(part.text, want) {
+						t.Errorf("%s %q does not name %q", part.kind, part.text, want)
+					}
+				}
+			}
+		})
+	}
+}
+
+// CMS-V0-002: the probe reads at most 4096 bytes of the answer and waits at most 10 seconds for it.
+func TestCMSV0002ProbeBounds(t *testing.T) {
+	if versionProbeTimeout != 10*time.Second {
+		t.Errorf("the probe waits %s, want 10s", versionProbeTimeout)
+	}
+	if runtime.GOOS == "windows" {
+		t.Skip("the stand-in is a shell script")
+	}
+	for _, test := range []struct {
+		bytes int
+		read  bool
+	}{{4096, true}, {4097, false}} {
+		open, end := `{"version":"1.0.0","pad":"`, `"}`
+		answer := open + strings.Repeat("x", test.bytes-len(open)-len(end)) + end
+		sibling := filepath.Join(t.TempDir(), "corvint-docs")
+		if err := execfile.WriteFile(sibling, []byte("#!/bin/sh\nprintf '%s' '"+answer+"'\n"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		line, _, err := probeIdentity(context.Background(), sibling, nil)
+		if (err == nil && line.Version == "1.0.0") != test.read {
+			t.Errorf("an answer of %d bytes: version %q, %v", test.bytes, line.Version, err)
+		}
 	}
 }

@@ -285,16 +285,16 @@ and consume tools run the `corvint-docs` executable's `docs-tool` verb. The depr
 | `corvint.docs_find_related` | experimental | `--corpus-artifact PATH` | Subjects related to one subject | `corvint-docs docs corpus related --artifact PATH` |
 | `corvint.docs_flow` | experimental | `--corpus-artifact PATH` | One documented flow, its sections and records | `corvint-docs docs corpus flow --artifact PATH` |
 | `corvint.docs_gaps` | experimental | `--corpus-artifact PATH` | Producer gap claims, optionally for one subject or gap kind | `corvint-docs docs corpus gaps --artifact PATH` |
-| `corvint.docs_get` | experimental | `--corpus-artifact PATH` | One subject and its links, by id or legacy case id | `corvint-docs docs corpus get --artifact PATH` |
+| `corvint.docs_get` | stable | `--corpus-artifact PATH` | One subject and its links, by id or legacy case id | `corvint-docs docs corpus get --artifact PATH` |
 | `corvint.docs_get_journey` | experimental | `--corpus-artifact PATH` | One user journey of a subject | `corvint-docs docs corpus journey --artifact PATH` |
 | `corvint.docs_get_stability` | experimental | `--corpus-artifact PATH` | Stability records of one subject | `corvint-docs docs corpus stability --artifact PATH` |
 | `corvint.docs_how` | planned | default | Answer a how-to question from the application map | `corvint-docs how --json` |
-| `corvint.docs_info` | experimental | `--corpus-artifact PATH` | The corpus header, revision and capabilities | `corvint-docs docs corpus info --artifact PATH` |
+| `corvint.docs_info` | stable | `--corpus-artifact PATH` | The corpus header, revision and capabilities | `corvint-docs docs corpus info --artifact PATH` |
 | `corvint.docs_intent` | experimental | `--corpus-artifact PATH` | Intent records of one subject, or every intent comparison | `corvint-docs docs corpus intent --artifact PATH` |
 | `corvint.docs_inventory` | experimental | `--corpus-artifact PATH` | A page of the corpus inventory of a schema /2 artifact | `corvint-docs docs corpus inventory --artifact PATH` |
 | `corvint.docs_locate` | experimental | `--corpus-artifact PATH` | Where a path is documented, or module and symbol subjects ranked by a query, with line anchors | `corvint-docs docs corpus locate --artifact PATH` |
 | `corvint.docs_navigation` | experimental | `--corpus-artifact PATH` | Navigation structure of one flow, or of the flows a query selects by name or linked test | `corvint-docs docs corpus navigation --artifact PATH` |
-| `corvint.docs_search` | experimental | `--corpus-artifact PATH` | Search the corpus: a compact receipt by default, the full one on request | `corvint-docs docs corpus search --artifact PATH` |
+| `corvint.docs_search` | stable | `--corpus-artifact PATH` | Search the corpus: a compact receipt by default, the full one on request | `corvint-docs docs corpus search --artifact PATH` |
 | `corvint.docs_trace` | experimental | `--corpus-artifact PATH` | Relations walked from one subject to a depth | `corvint-docs docs corpus trace --artifact PATH` |
 | `corvint.docs_validate` | experimental | `--corpus-artifact PATH` | Validation of the corpus artifact itself | `corvint-docs docs corpus validate --artifact PATH` |
 | `corvint.docs_vocabulary` | experimental | `--corpus-artifact PATH` | Corpus vocabulary entries matching a term | `corvint-docs docs corpus vocabulary --artifact PATH` |
@@ -598,7 +598,7 @@ Validation of the corpus artifact itself.
 - Input `offset`: Records to skip before this page, for a schema /2 artifact.
 - Input `retirement`: Which retired records to include: the corpus retirement filter.
 - Output profile: `corvint-corpus-receipt/2`
-- Tool errors: `cancelled`, `server-busy`, `corpus-input-unavailable`, `corpus-refused`, `corpus-unavailable`, `deadline-exceeded`, `internal-error`, `corvint-envelope-terminator-collision`
+- Tool errors: `cancelled`, `server-busy`, `corpus-input-unavailable`, `corpus-refused`, `corpus-revision-undeclared`, `corpus-unavailable`, `deadline-exceeded`, `internal-error`, `corvint-envelope-terminator-collision`
 - Parity test: `corvint-docs TestCorpusTypedCLIMCPEndToEnd`
 
 ### `corvint.docs_vocabulary`

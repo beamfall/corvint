@@ -16,11 +16,16 @@ import (
 // scope, the shape GitHub #1972 reports, and writes it to corpus.json.
 func sourceFixture(t *testing.T) string {
 	t.Helper()
-	root := t.TempDir()
-	files := map[string]string{
+	return sourceFixtureOf(t, map[string]string{
 		"docs/cart.md": "# Cart\n\nThe cart totals the order.\n",
 		"src/cart.go":  "package src\n\n// Cart holds the order.\ntype Cart struct{}\n\n// TotalDue sums the order.\nfunc TotalDue() int { return 1 }\n",
-	}
+	})
+}
+
+// sourceFixtureOf is sourceFixture over the given docs/ and src/ files.
+func sourceFixtureOf(t *testing.T, files map[string]string) string {
+	t.Helper()
+	root := t.TempDir()
 	for p, data := range files {
 		if err := os.MkdirAll(filepath.Dir(filepath.Join(root, p)), 0o700); err != nil {
 			t.Fatal(err)

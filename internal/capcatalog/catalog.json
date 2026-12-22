@@ -2285,7 +2285,7 @@
     {
       "name": "corvint.docs_get",
       "server": "corvint-docs mcp",
-      "availability": "experimental",
+      "availability": "stable",
       "summary": "One subject and its links, by id or legacy case id",
       "optIn": "--corpus-artifact PATH",
       "inputSchema": "internal/mcp/corpusbridge/corpusbridge.go",
@@ -2427,7 +2427,7 @@
     {
       "name": "corvint.docs_info",
       "server": "corvint-docs mcp",
-      "availability": "experimental",
+      "availability": "stable",
       "summary": "The corpus header, revision and capabilities",
       "optIn": "--corpus-artifact PATH",
       "inputSchema": "internal/mcp/corpusbridge/corpusbridge.go",
@@ -2654,7 +2654,7 @@
     {
       "name": "corvint.docs_search",
       "server": "corvint-docs mcp",
-      "availability": "experimental",
+      "availability": "stable",
       "summary": "Search the corpus: a compact receipt by default, the full one on request",
       "optIn": "--corpus-artifact PATH",
       "inputSchema": "internal/mcp/corpusbridge/corpusbridge.go",
@@ -2784,6 +2784,7 @@
         "server-busy",
         "corpus-input-unavailable",
         "corpus-refused",
+        "corpus-revision-undeclared",
         "corpus-unavailable",
         "deadline-exceeded",
         "internal-error",

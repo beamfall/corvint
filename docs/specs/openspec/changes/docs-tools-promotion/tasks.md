@@ -7,16 +7,16 @@ only in task 5.1, after the qualification of task 4.4 passes.
 
 - [x] 1.1 Record the owner's answer to DTP-D1 in `design.md` and the acceptance log.
   Requirements: DTP-V1-002. Proof: `script/acceptance-log-audit.sh` reports nothing for this change.
-- [ ] 1.2 Write `docs/specs/docs-tools-promotion-v1.md` from the accepted delta and index it.
+- [x] 1.2 Write `docs/specs/docs-tools-promotion-v1.md` from the accepted delta and index it.
   Requirements: DTP-V1-001 to DTP-V1-009. Proof: `make spec-requirements-check`.
 
 ## 2. Tables agree
 
-- [ ] 2.1 Give `corpusRow` in `internal/capcatalog/mcp.go` an availability argument, set the three
+- [x] 2.1 Give `corpusRow` in `internal/capcatalog/mcp.go` an availability argument, set the three
   rc.4 tools to `stable`, stop calling them experimental in
   `internal/mcp/corpusbridge/descriptions.go`, and regenerate `docs/MCP-SERVER.md`.
   Requirements: DTP-V1-007. Proof: `make mcp-server-doc-check` and the `tools/list` golden tests.
-- [ ] 2.2 Add `TestDTPV1007DocsToolStatusAgrees` and `TestDTPV1001EveryDocsToolHasAnOutcome` to
+- [x] 2.2 Add `TestDTPV1007DocsToolStatusAgrees` and `TestDTPV1001EveryDocsToolHasAnOutcome` to
   `internal/capcatalog/mcp_table_test.go`. Both read each tool's outcome from the outcome table of
   `docs/specs/docs-tools-promotion-v1.md` (task 1.2), one row for each tool with its name and
   outcome. The status test also reads the label from the catalog, `docs/MCP-SERVER.md`,
@@ -26,7 +26,7 @@ only in task 5.1, after the qualification of task 4.4 passes.
 
 ## 3. Contracts
 
-- [ ] 3.1 Add schema and output fixtures for the three tools under
+- [x] 3.1 Add schema and output fixtures for the three tools under
   `internal/mcp/corpusbridge/testdata/dtp-contract/`, with `TestDTPV1006DocsToolSchemas` and
   `TestDTPV1006DocsToolOutputs` in `internal/mcp/corpusbridge/parity_test.go`. Leave out the preview
   inputs and the `corvint-corpus-batch/1` answer.
@@ -34,12 +34,12 @@ only in task 5.1, after the qualification of task 4.4 passes.
 
 ## 4. Qualification
 
-- [ ] 4.1 Commit `queries.json` and `queries.sha256` under
+- [x] 4.1 Commit `queries.json` and `queries.sha256` under
   `cmd/corvint-docs/testdata/dtp-v1-qualification/`, with `TestDTPV1003FrozenQuerySet`.
   Fifteen queries for each repository, 45 in all: five path queries for `locate`, five for `claims`
   with at least two path and two text queries, and five IDs for `related`.
   Requirements: DTP-V1-003. Proof: the test fails on an edited query and on a preview input.
-- [ ] 4.2 Extend `cmd/corvint-docs/rcf_qualification_test.go` to `locate`, `claims` and `related`,
+- [x] 4.2 Extend `cmd/corvint-docs/rcf_qualification_test.go` to `locate`, `claims` and `related`,
   with one injected-failure test for each case DTP-V1-005 names. `TestDTPV1004Qualification` takes
   its run configuration from the file `CORVINT_DTP_QUALIFY` names, and is skipped when the variable
   is unset. It writes a report with schema `corvint-dtp-qualification-report/1` to the absolute
@@ -48,7 +48,7 @@ only in task 5.1, after the qualification of task 4.4 passes.
   `corvint-rcf-qualification-report/1`, the 25 queries a repository and the rc.4 tests unchanged.
   Requirements: DTP-V1-004, DTP-V1-005. Proof: focused `TestDTPV1004` and `TestDTPV1005` tests,
   and the existing `TestRCFV1008` tests.
-- [ ] 4.3 Add owner rows to `.corvint/test-selection.json` and make `tools/rcf-currency/main.go`
+- [x] 4.3 Add owner rows to `.corvint/test-selection.json` and make `tools/rcf-currency/main.go`
   check a second pin, with `TestCurrencyDocsToolsPin`. The file hard-codes the rc.4 values, so the
   second pin needs its own: pin `docs/specs/dtp-qualification.json` (members `commit` and
   `report_sha256`), test `TestDTPV1004Qualification`, query set

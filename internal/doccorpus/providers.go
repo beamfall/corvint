@@ -268,6 +268,9 @@ func (c *compiler) checkEvidence(e *Evidence, external bool) error {
 	return nil
 }
 func (c *compiler) checkAnchor(a Anchor, external bool) error {
+	if err := c.undeclaredRevision(a); err != nil {
+		return err
+	}
 	// An anchor names the repository that owns its revision: the primary repository or a declared
 	// additional repository at its pinned revision (DCP-V1-177).
 	if repository, _ := c.manifest.revisionRepository(c.root, a.Revision); a.Repository != repository || !textOK(a.Reason) {

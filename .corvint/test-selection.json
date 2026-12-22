@@ -150,6 +150,12 @@
       ]
     },
     {
+      "paths": "cmd/corvint-docs/testdata/dtp-v1-qualification/**",
+      "tests": [
+        "cmd/corvint-docs/rcf_qualification_test.go"
+      ]
+    },
+    {
       "paths": "cmd/corvint-docs/testdata/rcf-v1-qualification/**",
       "tests": [
         "cmd/corvint-docs/rcf_qualification_test.go"

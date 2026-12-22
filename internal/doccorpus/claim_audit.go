@@ -121,6 +121,9 @@ func (c *compiler) admitClaimAudits(p Provider, record ProviderRecord) error {
 			return fail("claim-audit evidence is a bounded list")
 		}
 		for _, a := range r.Evidence {
+			if err := c.primaryOnlyAnchor("claim-audit", a); err != nil {
+				return err
+			}
 			if err := c.checkTestKnowledgeAnchor(a); err != nil {
 				return fail("invalid claim-audit evidence anchor")
 			}

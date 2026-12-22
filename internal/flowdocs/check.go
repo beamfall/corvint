@@ -56,7 +56,12 @@ type Check struct {
 	// OutputHint names the flag that makes a NOT_CHECKED output comparable (AFU-V1-110).
 	OutputHint string `json:"output_hint,omitempty"`
 	OutputDir  string `json:"output_dir,omitempty"`
-	Clean      bool   `json:"clean"`
+	// AddedGaps and RetiredGaps are the manifest gaps only the target or only the previous
+	// generation has: a README does not list them, so nothing else reports the change (AFU-V1-045).
+	// An opaque gitlink's gap is in OpaqueChanges instead. Absent when the gaps are the same.
+	AddedGaps   []string `json:"added_gaps,omitempty"`
+	RetiredGaps []string `json:"retired_gaps,omitempty"`
+	Clean       bool     `json:"clean"`
 	// Worktree says whether the worktree differs from HEAD under the scope and the compared output
 	// directory (DMF-V1-005); bindings stay answers about the named revisions.
 	Worktree *docworktree.Status `json:"worktree,omitempty"`
@@ -91,6 +96,25 @@ func collectBindings(m Manifest) map[string]checkItem {
 	}
 	return r
 }
+
+// gapsOnlyIn lists the gaps of m that other does not have, without the gaps of opaque gitlinks.
+func gapsOnlyIn(m, other Manifest) []string {
+	known := map[string]bool{}
+	for _, gap := range other.Gaps {
+		known[gap] = true
+	}
+	for _, link := range m.OpaqueGitlinks {
+		known[gitlinkGap(link)] = true
+	}
+	only := []string{}
+	for _, gap := range m.Gaps {
+		if !known[gap] {
+			only = append(only, gap)
+		}
+	}
+	return only
+}
+
 func CheckRevision(ctx context.Context, root string, previous []byte, revision, output string) (Check, error) {
 	old, err := Open(ctx, root, previous)
 	if err != nil {
@@ -125,6 +149,10 @@ func CheckRevision(ctx context.Context, root string, previous []byte, revision, 
 		}
 	}
 	sort.Slice(result.OpaqueChanges, func(i, j int) bool { return result.OpaqueChanges[i].Path < result.OpaqueChanges[j].Path })
+	result.AddedGaps, result.RetiredGaps = gapsOnlyIn(current.Manifest, old.Manifest), gapsOnlyIn(old.Manifest, current.Manifest)
+	if len(result.AddedGaps)+len(result.RetiredGaps) > 0 {
+		result.Clean = false
+	}
 	before, after := collectBindings(old.Manifest), collectBindings(current.Manifest)
 	keys := []string{}
 	for id := range before {

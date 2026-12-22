@@ -5,7 +5,7 @@ Ticket: V1-5831 in `.taskman/`, milestone `v1-0`
 Product requirement served: PROD-DOCS-001, PROD-DOCS-009 and PROD-DOCS-010 in
 `docs/specs/PRODUCT-PLAN-1.0.md`
 Owning capability spec: `docs/specs/docs-tools-promotion-v1.md`, a new spec with prefix `DTP-V1`,
-written when this change is accepted (the prefix is absent from the repository at 32f686e97,
+written when this change was accepted (the prefix was absent from the repository at 32f686e97,
 checked 2026-12-22)
 Requirement IDs this change adds: DTP-V1-001 to DTP-V1-009
 Requirement IDs this change modifies: CMP-V1-003 item 6 and CMP-V1-005
@@ -13,7 +13,7 @@ Requirement IDs this change modifies: CMP-V1-003 item 6 and CMP-V1-005
 Owner answers this change implements: the scope decision of 2026-12-22 recorded in V1-5831 (in
 scope for 1.0.0-rc.5, not deferred to 1.0.x)
 Intent status: accepted (owner, 2026-12-22, DTP-D1 in `design.md`; written the same day)
-Delivery status: not-started
+Delivery status: in progress; see `docs/specs/docs-tools-promotion-v1.md`
 Written before dispatch: yes. No lane has been started for this change.
 
 This change follows the G14 layout: `proposal.md` (this file), `design.md`, `tasks.md` and

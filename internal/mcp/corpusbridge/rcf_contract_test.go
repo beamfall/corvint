@@ -134,6 +134,10 @@ func rcfOutputShape(name string, fields map[string]string) *rcfShape {
 		node := root.at("$.structuredContent.results[]")
 		node.variants = []*rcfShape{node.without("subject", "text"), node.without("name", "kind")}
 	}
+	if name == "locate-owner" {
+		node := root.at("$.structuredContent.results[]")
+		node.variants = []*rcfShape{node.without("from", "to", "type"), node.without("name", "kind")}
+	}
 	if name == "info-optional" {
 		node := root.at("$.results[]")
 		node.variants = []*rcfShape{

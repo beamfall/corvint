@@ -2,9 +2,14 @@ package corpusbridge
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
+	"maps"
 	"os"
+	"os/exec"
+	"path/filepath"
 	"reflect"
+	"slices"
 	"sort"
 	"strings"
 	"testing"
@@ -227,6 +232,15 @@ func rcfOutputContract(t *testing.T, name string, value any) {
 	if err := json.Unmarshal([]byte(mustJSON(t, value)), &wire); err != nil {
 		t.Fatal(err)
 	}
+	fields := rcfWireFields(wire)
+	rcfContract(t, name+"-output", fields)
+	if err := rcfOutputShape(name, rcfReadContract(t, name+"-output")).check("$", wire); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// rcfWireFields lists every member of a decoded answer as "path (type)".
+func rcfWireFields(wire any) map[string]string {
 	fields := map[string]string{}
 	var walk func(string, any)
 	walk = func(path string, v any) {
@@ -253,10 +267,7 @@ func rcfOutputContract(t *testing.T, name string, value any) {
 		}
 	}
 	walk("$", wire)
-	rcfContract(t, name+"-output", fields)
-	if err := rcfOutputShape(name, rcfReadContract(t, name+"-output")).check("$", wire); err != nil {
-		t.Fatal(err)
-	}
+	return fields
 }
 
 // An explicit field list allows additive fields, but every existing field and
@@ -278,7 +289,11 @@ func rcfContract(t *testing.T, name string, got map[string]string) {
 
 func rcfReadContract(t *testing.T, name string) map[string]string {
 	t.Helper()
-	path := "testdata/rcf-contract/" + name + ".json"
+	return readContract(t, "testdata/rcf-contract/"+name+".json")
+}
+
+func readContract(t *testing.T, path string) map[string]string {
+	t.Helper()
 	raw, err := os.ReadFile(path)
 	if err != nil {
 		t.Fatal(err)
@@ -288,4 +303,336 @@ func rcfReadContract(t *testing.T, name string) map[string]string {
 		t.Fatalf("invalid contract %s: %v", path, err)
 	}
 	return want
+}
+
+// The three tools of DTP-V1-002. dtpPreviewInputs are the inputs that stay preview, so no fixture
+// holds them and a change to them fails no contract test (DTP-V1-006).
+var dtpPreviewInputs = map[string][]string{
+	"corvint.docs_locate":       {"query", "kind", "paths"},
+	"corvint.docs_claims":       {"paths", "kind", "exclude_kind", "state", "qualifier", "run"},
+	"corvint.docs_find_related": {},
+}
+
+const dtpContractDir = "testdata/dtp-contract/"
+
+// dtpStableSchema is a tool's served schemas in wire form, without its preview inputs.
+func dtpStableSchema(t *testing.T, tool bridge.ToolDescriptor) map[string]any {
+	t.Helper()
+	var wire map[string]any
+	if err := json.Unmarshal([]byte(mustJSON(t, map[string]any{"input": tool.InputSchema, "output": tool.OutputSchema})), &wire); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range dtpPreviewInputs[tool.Name] {
+		delete(wire["input"].(map[string]any)["properties"].(map[string]any), name)
+	}
+	return wire
+}
+
+// dtpSchemaError compares a schema with its fixture and names every member that is gone or retyped.
+// A new input is an addition a reviewer accepts by adding it to the fixture.
+func dtpSchemaError(name string, schema map[string]any, want map[string]string) error {
+	got := map[string]string{}
+	for part, value := range schema {
+		rcfSchemaFields(part, value, got)
+	}
+	if err := dtpMemberError(name, got, want); err != nil {
+		return err
+	}
+	return rcfSchemaContract(name, schema, want)
+}
+
+func dtpMemberError(name string, got, want map[string]string) error {
+	var problems []string
+	for member, kind := range want {
+		if value, ok := got[member]; !ok {
+			problems = append(problems, fmt.Sprintf("%s: member %s is gone, want %s", name, member, kind))
+		} else if value != kind {
+			problems = append(problems, fmt.Sprintf("%s: member %s is %s, want %s", name, member, value, kind))
+		}
+	}
+	sort.Strings(problems)
+	if len(problems) > 0 {
+		return errors.New(strings.Join(problems, "\n"))
+	}
+	return nil
+}
+
+// dtpOutputError compares one whole answer with its fixture: no member gone or retyped anywhere, and
+// every record carrying every member the fixture lists for it.
+func dtpOutputError(name string, wire any, want map[string]string) error {
+	if err := dtpMemberError(name, rcfWireFields(wire), want); err != nil {
+		return err
+	}
+	if err := rcfOutputShape(name, want).check("$", wire); err != nil {
+		return fmt.Errorf("%s: %w", name, err)
+	}
+	return nil
+}
+
+// dtpAnswer is one real answer of a docs tool, pinned by testdata/dtp-contract/<name>-output.json.
+type dtpAnswer struct {
+	name, tool string
+	args       map[string]any
+	records    bool
+	relation   string // the type of a relation record the answer must hold
+	result     map[string]any
+}
+
+// wire is a fresh copy of the answer in wire form.
+func (a dtpAnswer) wire(t *testing.T) map[string]any {
+	t.Helper()
+	var wire map[string]any
+	if err := json.Unmarshal([]byte(mustJSON(t, a.result)), &wire); err != nil {
+		t.Fatal(err)
+	}
+	return wire
+}
+
+func (a dtpAnswer) contract(t *testing.T) map[string]string {
+	t.Helper()
+	return readContract(t, dtpContractDir+a.name+"-output.json")
+}
+
+// dtpAnswers calls the three tools over a source corpus and over one where a supplied subject
+// documents the source file.
+func dtpAnswers(t *testing.T) []dtpAnswer {
+	t.Helper()
+	files := map[string]string{
+		"docs/cart.md": "# Cart\n\nThe cart totals the order.\n",
+		"src/cart.go":  "package src\n\nimport \"fmt\"\n\n// Total prints the order.\nfunc Total() { fmt.Println(1) }\n",
+	}
+	source := []dtpAnswer{
+		{name: "locate", tool: "corvint.docs_locate", args: map[string]any{"path": "src/cart.go"}, records: true},
+		{name: "locate-miss", tool: "corvint.docs_locate", args: map[string]any{"path": "src/none.go"}},
+		{name: "claims-path", tool: "corvint.docs_claims", args: map[string]any{"path": "docs/cart.md"}, records: true},
+		{name: "claims-query", tool: "corvint.docs_claims", args: map[string]any{"query": "cart totals order"}, records: true},
+		{name: "claims-miss", tool: "corvint.docs_claims", args: map[string]any{"path": "docs/none.md"}},
+		{name: "related", tool: "corvint.docs_find_related", args: map[string]any{"id": "native:file:src/cart.go"}, records: true},
+		{name: "related-miss", tool: "corvint.docs_find_related", args: map[string]any{"id": "native:file:docs/cart.md"}},
+	}
+	owned := []dtpAnswer{
+		{name: "locate-owner", tool: "corvint.docs_locate", args: map[string]any{"path": "src/cart.go"}, records: true, relation: "documents"},
+	}
+	call := func(root string, answers []dtpAnswer) {
+		t.Helper()
+		registry, err := New(root, "corpus.json")
+		if err != nil {
+			t.Fatal(err)
+		}
+		group := Group{Registry: registry}
+		for i, a := range answers {
+			result, rpcErr := group.Call(t.Context(), a.tool, a.args)
+			if rpcErr != nil || result["isError"] != false {
+				t.Fatalf("%s: call: %v %v", a.name, result, rpcErr)
+			}
+			answers[i].result = result
+		}
+	}
+	call(sourceFixtureOf(t, files), source)
+	ownedRoot := sourceFixtureOf(t, files)
+	addDocumentingProvider(t, ownedRoot, "native:file:docs/cart.md", "native:file:src/cart.go")
+	call(ownedRoot, owned)
+	return append(source, owned...)
+}
+
+// addDocumentingProvider rebuilds root's corpus.json with a committed provider record whose one
+// subject documents target and cites the anchors of the native subject source.
+func addDocumentingProvider(t *testing.T, root, source, target string) {
+	t.Helper()
+	raw, err := os.ReadFile(filepath.Join(root, "corpus.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var native doccorpus.Artifact
+	if err := json.Unmarshal(raw, &native); err != nil {
+		t.Fatal(err)
+	}
+	at := slices.IndexFunc(native.Subjects, func(s doccorpus.Subject) bool { return s.ID == source })
+	if at < 0 {
+		t.Fatalf("no subject %s", source)
+	}
+	evidence := doccorpus.Evidence{Derivation: "declared", Trust: "generated", State: "supported", Freshness: "fresh", Limitations: []string{"fixture declaration; does not prove behavior"}}
+	for _, anchor := range native.Subjects[at].Evidence.Anchors {
+		anchor.Authority, anchor.Kind, anchor.Reason = "external-provider", "declared", "fixture provider assertion"
+		evidence.Anchors = append(evidence.Anchors, anchor)
+	}
+	m := native.Manifest
+	record, err := doccorpus.Encode(doccorpus.ProviderRecord{
+		Schema: doccorpus.ProviderSchema, ID: "adapter", Version: "1", Source: m.Repository,
+		Subjects:     []doccorpus.Subject{{ID: "adapter:cart", Kind: "capability", Name: "cart", Provider: "adapter", Evidence: evidence}},
+		Relations:    []doccorpus.Relation{{ID: "adapter:documents-cart", From: "adapter:cart", To: target, Type: "documents", Provider: "adapter", Evidence: evidence}},
+		Claims:       []doccorpus.Claim{},
+		Journeys:     []doccorpus.Journey{},
+		Observations: []doccorpus.ObservationLink{},
+		Capabilities: []doccorpus.CapabilityDeclaration{{Name: "subjects", State: "present", Reason: "fixture subjects"}, {Name: "relations", State: "present", Reason: "fixture relations"}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	const path = "evidence/provider.json"
+	if err := os.MkdirAll(filepath.Join(root, "evidence"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, path), record, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	git := func(args ...string) string {
+		t.Helper()
+		c := exec.Command("git", append([]string{"-C", root, "-c", "user.name=test", "-c", "user.email=test@invalid"}, args...)...)
+		out, err := c.CombinedOutput()
+		if err != nil {
+			t.Fatalf("git %v: %v %s", args, err, out)
+		}
+		return strings.TrimSpace(string(out))
+	}
+	git("add", path)
+	git("commit", "-qm", "provider")
+	revision := git("rev-parse", "HEAD")
+	m.Providers = append(m.Providers, doccorpus.Provider{ID: "adapter", Kind: "records", Version: "1", Revision: revision, Record: path})
+	m.Scopes = append(m.Scopes, doccorpus.Scope{Path: path, Revision: revision})
+	m.Inputs = append(m.Inputs, doccorpus.Input{Path: path, Revision: revision, Blob: blobID(record), SHA256: doccorpus.Digest(record), Provider: "adapter", Purpose: "provider"})
+	a, err := doccorpus.Build(t.Context(), root, m)
+	if err != nil {
+		t.Fatal(err)
+	}
+	data, err := doccorpus.Encode(a)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "corpus.json"), data, 0o600); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// DTP-V1-006: the stable schema members of the three tools are pinned, the preview inputs are not.
+// A served output schema leaves the receipt's members open, so each tool's real answers are held to
+// their output fixtures here too: a member renamed in code fails and is named.
+func TestDTPV1006DocsToolSchemas(t *testing.T) {
+	answers := dtpAnswers(t)
+	served := map[string]bridge.ToolDescriptor{}
+	for _, tool := range bridge.WithOutputSchemas(AllTools()) {
+		served[tool.Name] = tool
+	}
+	for name, preview := range dtpPreviewInputs {
+		t.Run(name, func(t *testing.T) {
+			tool, ok := served[name]
+			if !ok {
+				t.Fatalf("%s is not served", name)
+			}
+			want := readContract(t, dtpContractDir+name+"-schemas.json")
+			if err := dtpSchemaError(name, dtpStableSchema(t, tool), want); err != nil {
+				t.Fatal(err)
+			}
+			answered := false
+			for _, a := range answers {
+				if a.tool != name {
+					continue
+				}
+				answered = true
+				if err := dtpOutputError(a.name, a.wire(t), a.contract(t)); err != nil {
+					t.Error(err)
+				}
+			}
+			if !answered {
+				t.Errorf("no answer of %s is checked", name)
+			}
+			for member := range want {
+				for _, input := range preview {
+					if strings.HasPrefix(member, "input.properties."+input+".") {
+						t.Errorf("the fixture holds the preview input %s: %s", input, member)
+					}
+				}
+			}
+			properties := func(schema map[string]any, part string) map[string]any {
+				return schema[part].(map[string]any)["properties"].(map[string]any)
+			}
+			for _, tc := range []struct {
+				name, member string
+				edit         func(map[string]any)
+			}{
+				{"removed input", "input.properties.limit.type", func(s map[string]any) { delete(properties(s, "input"), "limit") }},
+				{"renamed output", "output.properties.tool.type", func(s map[string]any) {
+					out := properties(s, "output")
+					out["name"] = out["tool"]
+					delete(out, "tool")
+				}},
+				{"retyped input", "input.properties.caller_revision.type", func(s map[string]any) {
+					properties(s, "input")["caller_revision"].(map[string]any)["type"] = "integer"
+				}},
+			} {
+				t.Run(tc.name, func(t *testing.T) {
+					schema := dtpStableSchema(t, tool)
+					tc.edit(schema)
+					if err := dtpSchemaError(name, schema, want); err == nil || !strings.Contains(err.Error(), tc.member) {
+						t.Fatalf("error %v does not name %s", err, tc.member)
+					}
+				})
+			}
+			t.Run("changed preview inputs", func(t *testing.T) {
+				changed := tool
+				changed.InputSchema = maps.Clone(tool.InputSchema)
+				inputs := maps.Clone(tool.InputSchema["properties"].(map[string]any))
+				for i, input := range preview {
+					if inputs[input] == nil {
+						t.Fatalf("%s has no preview input %s", name, input)
+					}
+					inputs[input] = map[string]any{"type": "boolean"}
+					if i == 0 {
+						delete(inputs, input)
+					}
+				}
+				changed.InputSchema["properties"] = inputs
+				if err := dtpSchemaError(name, dtpStableSchema(t, changed), want); err != nil {
+					t.Fatalf("a preview input change failed the stable contract: %v", err)
+				}
+			})
+		})
+	}
+}
+
+// DTP-V1-006: the members of each tool's answer are pinned with records and without. The
+// corvint-corpus-batch/1 answer of a paths batch is preview and has no fixture.
+func TestDTPV1006DocsToolOutputs(t *testing.T) {
+	for _, tc := range dtpAnswers(t) {
+		t.Run(tc.name, func(t *testing.T) {
+			records := func(wire map[string]any) []any {
+				return wire["structuredContent"].(map[string]any)["results"].([]any)
+			}
+			if got := len(records(tc.wire(t))); (got > 0) != tc.records {
+				t.Fatalf("%d records, want records: %t", got, tc.records)
+			}
+			if tc.relation != "" && !slices.ContainsFunc(records(tc.wire(t)), func(record any) bool {
+				return record.(map[string]any)["type"] == tc.relation
+			}) {
+				t.Fatalf("no %s relation in %v", tc.relation, records(tc.wire(t)))
+			}
+			want := tc.contract(t)
+			if err := dtpOutputError(tc.name, tc.wire(t), want); err != nil {
+				t.Fatal(err)
+			}
+
+			reject := func(kind, member string, edit func(map[string]any)) {
+				t.Helper()
+				wire := tc.wire(t)
+				edit(wire)
+				if err := dtpOutputError(tc.name, wire, want); err == nil || !strings.Contains(err.Error(), member) {
+					t.Errorf("%s member: error %v does not name %s", kind, err, member)
+				}
+			}
+			content := func(wire map[string]any) map[string]any { return wire["structuredContent"].(map[string]any) }
+			reject("removed", "$.structuredContent.miss", func(wire map[string]any) { delete(content(wire), "miss") })
+			reject("retyped", "$.structuredContent.omitted", func(wire map[string]any) { content(wire)["omitted"] = "0" })
+			if !tc.records {
+				return
+			}
+			reject("renamed", "provider", func(wire map[string]any) {
+				last := records(wire)[len(records(wire))-1].(map[string]any)
+				last["source"] = last["provider"]
+				delete(last, "provider")
+			})
+			reject("retyped record", "evidence", func(wire map[string]any) {
+				records(wire)[0].(map[string]any)["evidence"] = "none"
+			})
+		})
+	}
 }

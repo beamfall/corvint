@@ -3,6 +3,7 @@ package flowdocs
 import (
 	"fmt"
 	"html"
+	"slices"
 	"sort"
 	"strings"
 )
@@ -22,13 +23,48 @@ func quote(s string) string {
 	}
 	return b.String()
 }
+
+// sourceGaps are the gaps of every generation, whatever its scope holds.
+var sourceGaps = []string{
+	"Source-only lexical candidates: dynamic dispatch, metaprogramming, regex literals, interpolation, unsupported templates and runtime order are unresolved.",
+	"Accepted variation denominator and runtime coverage are unknown unless separately supplied by revalidated corpus evidence.",
+	"Gitlinks are opaque superproject identities; their contents are not inspected.",
+}
+
+// inventoryRelationsGap is the gap of every generation from a declared inventory.
+const inventoryRelationsGap = "Declared inventory flows: structural and lexical relations between flows are not derived."
+
+// gitlinkGap names one gitlink and its commit in generation.json and provider.json.
+func gitlinkGap(link OpaqueGitlink) string {
+	return "Opaque gitlink " + link.Path + " at " + link.Commit + "; nested contents outside coverage"
+}
+
+// pageGaps is the gap list a README prints: only the gaps every generation of its kind has. A gap
+// found in one file of the scope would otherwise change the README of every flow, so the page
+// points to generation.json for those (AFU-V1-045).
+func pageGaps(m Manifest) []string {
+	if m.Version == pageRevisionVersion {
+		return m.Gaps
+	}
+	gaps := slices.Clone(sourceGaps)
+	if m.Inventory != nil {
+		gaps = append(gaps, inventoryRelationsGap)
+	}
+	return append(gaps, "Gaps found in this scope, opaque gitlinks included, are listed in generation.json gaps.")
+}
+
 func render(m Manifest) map[string][]byte {
 	files := map[string][]byte{}
+	revision := "recorded in generation.json"
+	if m.Version == pageRevisionVersion {
+		revision = m.Source.Revision
+	}
+	gaps := pageGaps(m)
 	for _, f := range m.Flows {
 		for _, section := range sections {
 			var b strings.Builder
 			fmt.Fprintf(&b, "# %s — %s\n\n", quote(f.Name), section)
-			fmt.Fprintf(&b, "Source revision: %s. Trust: generated. Freshness: pinned source; run docs flows check for a later revision.\n\n", m.Source.Revision)
+			fmt.Fprintf(&b, "Source revision: %s. Trust: generated. Freshness: pinned source; run docs flows check for a later revision.\n\n", revision)
 			for _, p := range f.Paragraphs {
 				if p.Section != section {
 					continue
@@ -72,7 +108,7 @@ func render(m Manifest) map[string][]byte {
 					}
 					b.WriteByte('\n')
 				}
-				for _, g := range m.Gaps {
+				for _, g := range gaps {
 					fmt.Fprintf(&b, "\n- %s\n", quote(g))
 				}
 				renderInventoryMembers(&b, m, f)

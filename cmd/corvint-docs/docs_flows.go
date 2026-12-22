@@ -229,7 +229,8 @@ bindings are bounded lexical observations, never accepted intent or runtime proo
 --flows FILE groups declarations into the project's declared flows; unresolved
 members and unassigned declarations are reported, never generated as flows.
 Check and finalize are read-only. Check reports each stable claim/paragraph's
-fresh/stale/unresolved source binding and byte drift of the rendered pages (exit 1).
+fresh/stale/unresolved source binding, coverage gaps added or retired since generation,
+and byte drift of the rendered pages (exit 1).
 Generate records an output directory inside --root in generation.json; check compares
 --output-dir, else that recorded directory. With neither, or a directory that does not
 exist, output is NOT_CHECKED with a reason and the check is never clean (exit 1); with

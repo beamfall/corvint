@@ -4733,6 +4733,15 @@ DMF-V1-009	docs/specs/docs-mcp-hardening-v1.md	(accepted automatically under G14
 DMF-V1-010	docs/specs/docs-mcp-hardening-v1.md	(accepted automatically under G14, decision 0596; V1-5409) Actionable tool error	owner	decision 0596; V1-5409
 DMF-V1-011	docs/specs/docs-mcp-hardening-v1.md	(accepted automatically under G14, decision 0596; V1-5409) Rebuilt corpus served	owner	decision 0596; V1-5409
 DMF-V1-013	docs/specs/docs-mcp-hardening-v1.md	(accepted automatically under G14, decision 0596; V1-5409) `docs consume` stale	owner	decision 0596; V1-5409
+DTP-V1-001	docs/specs/docs-tools-promotion-v1.md	(accepted by the owner, 2026-12-22) Every remaining docs tool has one outcome	owner	2026-12-22
+DTP-V1-002	docs/specs/docs-tools-promotion-v1.md	(accepted by the owner, 2026-12-22) Promotion scope	owner	2026-12-22
+DTP-V1-003	docs/specs/docs-tools-promotion-v1.md	(accepted by the owner, 2026-12-22) Frozen query set	owner	2026-12-22
+DTP-V1-004	docs/specs/docs-tools-promotion-v1.md	(accepted by the owner, 2026-12-22) Verified, consistent and read-only qualifica	owner	2026-12-22
+DTP-V1-005	docs/specs/docs-tools-promotion-v1.md	(accepted by the owner, 2026-12-22) The runner detects each failure	owner	2026-12-22
+DTP-V1-006	docs/specs/docs-tools-promotion-v1.md	(accepted by the owner, 2026-12-22) Stable schemas	owner	2026-12-22
+DTP-V1-007	docs/specs/docs-tools-promotion-v1.md	(accepted by the owner, 2026-12-22) Published tables agree	owner	2026-12-22
+DTP-V1-008	docs/specs/docs-tools-promotion-v1.md	(accepted by the owner, 2026-12-22) Rerun on change	owner	2026-12-22
+DTP-V1-009	docs/specs/docs-tools-promotion-v1.md	(accepted by the owner, 2026-12-22) One promotion commit and its rollback	owner	2026-12-22
 DCI-V0-001	docs/specs/documentation-ci-v0.md	The classifier MUST read a clean checkout at the full captured target SHA, requi	unrecorded	-
 DCI-V0-002	docs/specs/documentation-ci-v0.md	The closed path scope MUST be modified existing mode-100644 `README.md` and,	unrecorded	-
 DCI-V0-003	docs/specs/documentation-ci-v0.md	README fenced and indented code bytes MUST remain identical. The admitted Markdo	unrecorded	-
@@ -4790,6 +4799,12 @@ DCG-V0-743	docs/specs/documentation-citation-gate-v0.md	(experimental under the 
 DCG-V0-744	docs/specs/documentation-citation-gate-v0.md	(experimental under the standing lane auto-accept (2026-11-01); V1-3746) A table	standing	2026-11-01; V1-3746
 DCG-V0-745	docs/specs/documentation-citation-gate-v0.md	(experimental under the standing lane auto-accept (2026-11-01); V1-3746)	standing	2026-11-01; V1-3746
 DCG-V0-746	docs/specs/documentation-citation-gate-v0.md	(experimental under the standing lane auto-accept (2026-11-01); V1-3388) The	standing	2026-11-01; V1-3388
+DCP-V1-850	docs/specs/documentation-corpus-additional-repositories-v1.md	(proposed; V1-1994) A provider anchor with a well-formed repository, revision an	unrecorded	-
+DCP-V1-851	docs/specs/documentation-corpus-additional-repositories-v1.md	(proposed; V1-1994) A read that does not span a declared additional repository	unrecorded	-
+DCP-V1-852	docs/specs/documentation-corpus-additional-repositories-v1.md	(proposed; V1-1994) A `/2` behavior repository that is a declared additional	unrecorded	-
+DCP-V1-853	docs/specs/documentation-corpus-additional-repositories-v1.md	(proposed; V1-1994) A corpus `get` query without an ID MAY give a path, with an	unrecorded	-
+DCP-V1-854	docs/specs/documentation-corpus-additional-repositories-v1.md	(proposed; V1-1994) A manifest without additional repositories and its `get` by	unrecorded	-
+DCP-V1-855	docs/specs/documentation-corpus-additional-repositories-v1.md	(proposed; V1-1994) Derivation `12` (`DCX-V1-471`) names the gap reason of	unrecorded	-
 DCX-V1-370	docs/specs/documentation-corpus-extraction-delta-v1.md	(accepted under the owner's standing auto-accept (2026-10-11); GitHub #1582) The	standing	2026-10-11; #1582
 DCX-V1-371	docs/specs/documentation-corpus-extraction-delta-v1.md	(accepted under the owner's standing auto-accept (2026-10-11); GitHub #1582) Eac	standing	2026-10-11; #1582
 DCX-V1-372	docs/specs/documentation-corpus-extraction-delta-v1.md	(accepted under the owner's standing auto-accept (2026-10-11); GitHub #1582) Eac	standing	2026-10-11; #1582

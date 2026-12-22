@@ -1009,7 +1009,11 @@
     "internal/archivepath": [],
     "internal/browsercov": [],
     "internal/capcatalog": [
-      "docs/specs/INDEX.json"
+      "docs/CAPABILITIES.md",
+      "docs/COMPATIBILITY.md",
+      "docs/MCP-SERVER.md",
+      "docs/specs/INDEX.json",
+      "docs/specs/docs-tools-promotion-v1.md"
     ],
     "internal/cem/gitauth": [],
     "internal/cem/patch": [

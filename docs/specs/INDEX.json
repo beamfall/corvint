@@ -5111,5 +5111,35 @@
     "closableToday": false,
     "implementation": [],
     "health": "KEEP"
+  },
+  {
+    "path": "docs/specs/docs-tools-promotion-v1.md",
+    "title": "Docs tools promotion V1",
+    "reqPrefix": "DTP-V1",
+    "intent": "accepted by the owner on 2026-12-22",
+    "delivery": "partial",
+    "claim": "Every docs MCP tool has one outcome; three more turn stable only after a frozen run.",
+    "dependsOn": [],
+    "supersededBy": null,
+    "closableToday": false,
+    "implementation": [],
+    "health": "KEEP"
+  },
+  {
+    "path": "docs/specs/documentation-corpus-additional-repositories-v1.md",
+    "title": "Documentation corpus additional repositories V1",
+    "reqPrefix": "DCP-V1",
+    "intent": "proposed",
+    "delivery": "experimental",
+    "claim": "Refusals name the additional repository, and `get` selects a path in a named repository.",
+    "dependsOn": [
+      "docs/specs/documentation-corpus-v1.md"
+    ],
+    "supersededBy": null,
+    "closableToday": false,
+    "implementation": [
+      "internal/doccorpus"
+    ],
+    "health": "KEEP"
   }
 ]
