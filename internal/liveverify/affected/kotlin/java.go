@@ -101,13 +101,22 @@ func fileJvmNameValue(text string) (string, bool) {
 // by its own name and a top-level function or property through its file facade
 // (FileKt, or the @file:JvmName value). The Java dependents belong to another
 // plugin and no edge crosses namespaces, so a reached unit keeps scope UNKNOWN.
-func markJavaDependents(observations []sourceObservation, java []javaReferrer, texts map[string]string) {
-	if len(java) == 0 {
+// A build file configures Java too, and no module graph says which: any Java in
+// the repository depends on it, or for a catalog any Java in its build
+// (JAT-V0-001).
+func markJavaDependents(observations []sourceObservation, java []javaReferrer, javaPaths []string, texts map[string]string) {
+	if len(javaPaths) == 0 {
 		return
 	}
 	for index := range observations {
 		observation := &observations[index]
 		if observation.config {
+			for _, source := range javaPaths {
+				if !isVersionCatalog(observation.relative) || configApplies(observation.relative, source) {
+					observation.unit.Frontier = []string{FrontierJavaDependent}
+					break
+				}
+			}
 			continue
 		}
 		names := jvmNames(observation, texts[observation.relative])

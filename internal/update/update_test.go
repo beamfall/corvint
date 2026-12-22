@@ -1252,3 +1252,34 @@ func TestPrivateReleaseAsset(t *testing.T) {
 		t.Fatal("accepted missing asset ID")
 	}
 }
+
+// A smoke run that exits nonzero names its exit status, never a nil error.
+func TestSmokeFailureNamesExitStatus(t *testing.T) {
+	dir := t.TempDir()
+	binary := filepath.Join(dir, "corvint")
+	if err := execfile.WriteFile(binary, []byte("#!/bin/sh\nexit 7\n"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := version(context.Background(), binary, dir, "core"); err == nil || err.Error() != "version smoke failed: exit status 7" {
+		t.Errorf("version smoke: %v", err)
+	}
+	if err := smoke(context.Background(), binary, dir, "--help"); err == nil || err.Error() != "help smoke failed: exit status 7" {
+		t.Errorf("help smoke: %v", err)
+	}
+}
+
+// An apply into a directory without the binary says what to do, not only that a lookup failed.
+func TestUPDV0004ApplyWithoutAnInstalledBinary(t *testing.T) {
+	e := fixtureEngine(t)
+	if err := os.MkdirAll(e.config.BinDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	destination := filepath.Join(e.config.BinDir, "corvint")
+	if err := os.Remove(destination); err != nil && !os.IsNotExist(err) {
+		t.Fatal(err)
+	}
+	_, err := e.run(context.Background(), "apply")
+	if err == nil || !strings.Contains(err.Error(), "no installed binary to update at "+destination) {
+		t.Fatalf("apply without an installed binary: %v", err)
+	}
+}

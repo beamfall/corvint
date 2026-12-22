@@ -803,12 +803,17 @@ func danglingExpression(parser *pythongrammar.Parser, tokens []pythongrammar.Tok
 }
 
 func danglingLambda(parser *pythongrammar.Parser, tokens []pythongrammar.Token) bool {
+	// Every lambda before a top-level colon finds that same colon, so one search answers for them all.
+	colon := -1
 	for index, token := range tokens {
-		if !parser.Name(token, "lambda") {
+		if index < colon || !parser.Name(token, "lambda") {
 			continue
 		}
-		colon := parser.SpanColon(tokens, index+1)
-		if colon >= 0 && colon == len(tokens)-1 {
+		colon = parser.SpanColon(tokens, index+1)
+		if colon < 0 {
+			return false
+		}
+		if colon == len(tokens)-1 {
 			return true
 		}
 	}

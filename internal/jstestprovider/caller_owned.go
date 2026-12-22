@@ -2,6 +2,7 @@ package jstestprovider
 
 import (
 	"context"
+	"fmt"
 	"net/netip"
 	"net/url"
 	"os"
@@ -102,5 +103,23 @@ func runCallerOwned(ctx context.Context, cfg E2EConfig) (Receipt, error) {
 		return receipt, nil
 	}
 	receipt.Tests = tests
+	receipt.Infrastructure = playwrightUnexplainedExit(testObs, tests)
+	if receipt.Infrastructure == nil {
+		receipt.Infrastructure = cfg.inputDrift(ctx, identity)
+	}
 	return receipt, nil
+}
+
+// playwrightUnexplainedExit returns the exit-status-unexplained failure when the Playwright process
+// exited nonzero although no outcome failed, as Playwright does for a run it fails under
+// failOnFlakyTests: the runner rejected the run, so its receipt never reads as passed. The external
+// mode applies the same rule.
+func playwrightUnexplainedExit(obs procgroup.Observation, outcomes []TestOutcome) *InfrastructureFailure {
+	if obs.ExitStatus == 0 || explainedPlaywrightFailure(outcomes) {
+		return nil
+	}
+	return &InfrastructureFailure{
+		Reason: "exit-status-unexplained",
+		Detail: fmt.Sprintf("playwright exited %d but its JSON report has no failing test or run-level error to account for it (failOnFlakyTests fails a run this way)", obs.ExitStatus),
+	}
 }

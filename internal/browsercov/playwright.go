@@ -6,8 +6,10 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"sort"
 	"strconv"
@@ -91,7 +93,29 @@ func (p *playwright) report(ctx context.Context, c *collector, dir string, extra
 	if ctx.Err() != nil {
 		return nil, ctx.Err()
 	}
+	// A failing test explains a non-zero exit; anything else (a killed runner,
+	// a failing exit policy) fails the run.
+	var exit *exec.ExitError
+	if errors.As(runErr, &exit) && !pwAnyFailed(r.Suites) {
+		return nil, fmt.Errorf("browsercov: playwright failed though no test did (%v): %s", runErr, tail(stderr.Bytes()))
+	}
 	return &r, nil
+}
+
+func pwAnyFailed(suites []pwSuite) bool {
+	for _, s := range suites {
+		for _, sp := range s.Specs {
+			for _, t := range sp.Tests {
+				if pwState(t.Status) == "failed" {
+					return true
+				}
+			}
+		}
+		if pwAnyFailed(s.Suites) {
+			return true
+		}
+	}
+	return false
 }
 
 func (p *playwright) specs(ctx context.Context, c *collector) ([]string, error) {

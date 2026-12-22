@@ -58,3 +58,51 @@ func TestAFUV1014StatusSkipsStaticRecord(t *testing.T) {
 		t.Fatalf("a STATIC record alone gave %+v", got)
 	}
 }
+
+// RVD-V1-007: one record may hold several rows for a test, one per runner instance or slice of a
+// receipt and one per project of an ingested run. A failing row is that record's result wherever it
+// stands; a newer record still replaces it, even one that carries the same run_id.
+func TestRVDV1007FailingRowOfOneRecordWins(t *testing.T) {
+	at := head{commit: "c1", tree: "t1"}
+	receipt := func(id string, outcomes ...string) []TestRunEvidence {
+		t.Helper()
+		record := runevidence.Record{Entry: runevidence.Entry{ID: id, Profile: runevidence.ProfileReceipt}}
+		for _, outcome := range outcomes {
+			record.Rows = append(record.Rows, runevidence.Row{TestID: "go:a", Outcome: outcome, Commit: "c1", Tree: "t1", Clean: true})
+		}
+		records, err := storedRecords(record)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return records
+	}
+	for _, tc := range []struct {
+		name     string
+		evidence []TestRunEvidence
+		want     string
+	}{
+		{"fail then pass", receipt("one", "failed", "passed"), "failed"},
+		{"pass then fail", receipt("one", "passed", "failed"), "failed"},
+		{"timed out, pass, not run", receipt("one", "timedOut", "passed", "not-run"), "timedOut"},
+		{"newer passing record", append(receipt("one", "failed", "passed"), receipt("two", "passed")...), "passed"},
+	} {
+		if got := lastResult(tc.evidence, "go:a", "", at); got.Result != tc.want {
+			t.Errorf("%s: %+v, want %s", tc.name, got, tc.want)
+		}
+	}
+
+	ingested := func(record, project, outcome string) TestRunEvidence {
+		return TestRunEvidence{Schema: RunEvidenceSchema, Authority: AuthorityIngested, RunID: "run-1", TestKey: "k", Project: project, record: record,
+			Source: RunSource{Commit: "c1", Tree: "t1", Clean: true}, Attempts: []RunAttempt{{Ordinal: 1, Outcome: outcome}}}
+	}
+	projects := []TestRunEvidence{ingested("one", "chromium", "failed"), ingested("one", "webkit", "passed")}
+	if got := lastResult(projects, "k", "", at); got.Result != "failed" {
+		t.Errorf("failing project of one run: %+v", got)
+	}
+	if got := lastResult(projects, "k", "webkit", at); got.Result != "passed" {
+		t.Errorf("webkit alone: %+v", got)
+	}
+	if got := lastResult(append(projects, ingested("two", "webkit", "passed")), "k", "", at); got.Result != "passed" {
+		t.Errorf("a newer record with the same run_id: %+v", got)
+	}
+}

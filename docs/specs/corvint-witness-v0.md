@@ -232,7 +232,8 @@ report, which is a distinct package with its own CLI verb.
   run MUST be recordable as, and bind only as, a new closed profile `corvint-go-test-run/0`
   (`internal/gotestrun`), leaving `corvint-go-live-session-event/0` unchanged.
   `corvint-go-test-provider test-run [--dir DIR] [--timeout D] [PACKAGE...]` runs `go test -json
-  -count=1` once (default `./...`; the count flag since AGW-V0-040) under the bounded process group and prints one document: the
+  -count=1` once (default `./...`; the count flag since AGW-V0-040; a PACKAGE beginning with `-` is
+  refused with exit 2) under the bounded process group and prints one document: the
   repository-relative run and module directories, the `module` path from the nearest `go.mod`
   inside the worktree, the object format, the repository identity (revision, tree, dirty state)
   observed before and after the run, and, per test (subtests included, keeping the last terminal

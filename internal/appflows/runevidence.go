@@ -65,6 +65,9 @@ type TestRunEvidence struct {
 	granularity string
 	// slice is a converted receipt row's slice of its unit, "" for a whole one (RVD-V1-006).
 	slice string
+	// record names the store record or named file this record was read from, so rows of one record
+	// are told apart from a newer record's (RVD-V1-007). It is never encoded.
+	record string
 }
 
 type RunRunner struct {

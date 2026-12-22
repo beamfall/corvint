@@ -104,6 +104,22 @@ func requireSandbox(t *testing.T) {
 	}
 }
 
+// hostToolDirectory holds the shim that stands for a host-installed RSpec. The
+// Linux sandbox replaces /dev, so with TMPDIR in /dev/shm it goes elsewhere.
+func hostToolDirectory(t *testing.T) string {
+	t.Helper()
+	directory := t.TempDir()
+	if resolved, err := filepath.EvalSymlinks(directory); err != nil || !strings.HasPrefix(resolved, "/dev/") {
+		return directory
+	}
+	directory, err := os.MkdirTemp("/var/tmp", "corvint-rbmutate-test-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.RemoveAll(directory) })
+	return directory
+}
+
 // requireRuby returns the minirspec argv: a host ruby running the test double.
 func requireRuby(t *testing.T) []string {
 	t.Helper()
@@ -111,7 +127,7 @@ func requireRuby(t *testing.T) []string {
 	if err != nil {
 		t.Skip("ruby is not available")
 	}
-	shim, err := minirspec.Install(t.TempDir())
+	shim, err := minirspec.Install(hostToolDirectory(t))
 	if err != nil {
 		t.Fatal(err)
 	}

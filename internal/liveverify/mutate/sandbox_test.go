@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -196,7 +197,7 @@ func TestBubblewrapArgvConfinesWritesAndNetwork(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	argv, err := bubblewrap("/usr/bin/bwrap")([]string{directory})
+	argv, err := bubblewrap("/usr/bin/bwrap")([]string{"/"}, []string{directory})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -205,8 +206,52 @@ func TestBubblewrapArgvConfinesWritesAndNetwork(t *testing.T) {
 	if strings.Join(argv, " ") != strings.Join(want, " ") {
 		t.Fatalf("argv = %q, want %q", argv, want)
 	}
-	if _, err := bubblewrap("/usr/bin/bwrap")([]string{filepath.Join(directory, "missing")}); err == nil {
+	if _, err := bubblewrap("/usr/bin/bwrap")(nil, []string{filepath.Join(directory, "missing")}); err == nil {
 		t.Error("an unresolvable path produced an argv")
+	}
+}
+
+// TestRunJudgesFromATemporaryDirectoryUnderDev: with TMPDIR in /dev/shm the
+// sandbox's fresh /dev hid the export, bwrap started go from $HOME and every
+// run ended without a verdict. The export and the module cache are bound back
+// read-only, the tests still cannot write them, and the mutant is judged.
+func TestRunJudgesFromATemporaryDirectoryUnderDev(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("only the bwrap sandbox replaces /dev")
+	}
+	requireSandbox(t)
+	shared, err := os.MkdirTemp("/dev/shm", "corvint-mutate-test-")
+	if err != nil {
+		t.Skipf("/dev/shm is not writable: %v", err)
+	}
+	t.Cleanup(func() { _ = os.RemoveAll(shared) })
+	git := gitExecutable(t)
+	root, revision := standardFixture(t, git, fixtureCalcTest)
+	t.Setenv("TMPDIR", shared)
+	report, err := Run(context.Background(), baseRequest(root, git, revision))
+	if err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+	if report.Verdict != Killed {
+		t.Fatalf("verdict = %s (%s), want %s", report.Verdict, report.Detail, Killed)
+	}
+
+	moduleCache := filepath.Join(shared, "modcache")
+	if err := os.Mkdir(moduleCache, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("GOMODCACHE", moduleCache)
+	exported, err := Open(context.Background(), baseRequest(root, git, revision))
+	if err != nil {
+		t.Fatalf("Open: %v", err)
+	}
+	defer exported.Close()
+	for _, directory := range []string{exported.Dir(), moduleCache} {
+		output, _, err := exported.Run(context.Background(), time.Minute, exported.Dir(), os.Environ(),
+			"sh", "-c", `cd "$1" && ! touch planted 2>/dev/null && pwd`, "sh", directory)
+		if err != nil || strings.TrimSpace(output) != directory {
+			t.Errorf("%s inside the sandbox: output %q, err %v; want it visible and read-only", directory, output, err)
+		}
 	}
 }
 
@@ -238,7 +283,7 @@ func TestRunRefusesToJudgeARunWithoutAVerdict(t *testing.T) {
 	root, revision := standardFixture(t, git, fixtureCalcTest)
 	previous := findSandbox
 	findSandbox = func() (sandbox, error) {
-		return sandbox{name: "broken", confine: func([]string) ([]string, error) { return []string{broken}, nil }}, nil
+		return sandbox{name: "broken", confine: func(_, _ []string) ([]string, error) { return []string{broken}, nil }}, nil
 	}
 	t.Cleanup(func() { findSandbox = previous })
 	_, err = Run(context.Background(), baseRequest(root, git, revision))
@@ -262,7 +307,7 @@ func TestRunReportsASandboxLauncherRefusalAsUnavailable(t *testing.T) {
 	root, revision := standardFixture(t, git, fixtureCalcTest)
 	previous := findSandbox
 	findSandbox = func() (sandbox, error) {
-		return sandbox{name: "refusing", confine: func([]string) ([]string, error) {
+		return sandbox{name: "refusing", confine: func(_, _ []string) ([]string, error) {
 			return []string{shell, "-c", `[ "$2" = version ] && exit 0; echo 'sandbox-exec: sandbox_apply: Operation not permitted' >&2; exit 71`, "sandbox-exec"}, nil
 		}}, nil
 	}

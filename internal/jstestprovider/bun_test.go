@@ -12,6 +12,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/Beamfall/corvint/internal/execfile"
 )
@@ -97,6 +98,31 @@ exit %d
 		t.Fatal(err)
 	}
 	return path, argsFile
+}
+
+// A child that keeps bun's output open must not outlast the version limit.
+func TestBunVersionLimitHoldsWithOpenPipe(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("fake bun is a POSIX shell script")
+	}
+	dir := t.TempDir()
+	path, pidFile := filepath.Join(dir, "bun"), filepath.Join(dir, "child.pid")
+	if err := execfile.WriteFile(path, []byte("#!/bin/sh\nsleep 25 &\necho $! > '"+pidFile+"'\necho 1.3.0\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if pid, err := os.ReadFile(pidFile); err == nil {
+			_ = exec.Command("kill", strings.TrimSpace(string(pid))).Run()
+		}
+	})
+	started := time.Now()
+	version, err := bunVersion(context.Background(), path)
+	if took := time.Since(started); took > bunVersionTimeout+5*time.Second {
+		t.Errorf("the version check took %s", took)
+	}
+	if err == nil {
+		t.Errorf("version %q accepted from an unfinished command", version)
+	}
 }
 
 // bunFixtureRepo is a committed Git repository with a unit and a preloaded integration suite.

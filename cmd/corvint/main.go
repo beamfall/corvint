@@ -666,7 +666,7 @@ func runContext(ctx context.Context, arguments []string, stdin io.Reader, stdout
 				emitError(stderr, affectedErr)
 				return 2
 			}
-			return runAffected(ctx, root, stdout, stderr)
+			return runJudgedAffected(ctx, root, stdout, stderr)
 		}
 		if root, rest, requested := testInvocation(arguments); requested {
 			return runTest(ctx, root, rest, stdout, stderr)

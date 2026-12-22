@@ -323,6 +323,9 @@ func AcceptLinks(ctx context.Context, root, flow, by, variation string, only []s
 	// Serialize two reviewers updating different flows in this worktree.
 	lock, err := os.OpenFile(filepath.Join(dir, "flow-link-accept.lock"), os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
 	if err != nil {
+		if errors.Is(err, os.ErrExist) {
+			return 0, fmt.Errorf("another flows accept holds this worktree's accept lock; if none is running, an interrupted one left it: remove it and retry: %w", err)
+		}
 		return 0, err
 	}
 	defer os.Remove(lock.Name())

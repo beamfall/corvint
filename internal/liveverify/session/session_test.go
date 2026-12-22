@@ -6,12 +6,14 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"testing"
 	"time"
@@ -600,6 +602,66 @@ func TestQueuedNarrowSettleKeepsEarlierFallback(t *testing.T) {
 	}
 }
 
+// refuseDigest grows a watched file past the per-file cap, so the next
+// settle's identity cannot be computed.
+func refuseDigest(t *testing.T, path string) {
+	t.Helper()
+	if err := os.Truncate(path, maxWatchedFileBytes+1); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// TestFailedDigestSettleOutlivesQueuedRun covers GLTP-V0-047 when both hold
+// at once: a run queued before a settle whose identity could not be computed
+// covers none of that settle's changes, so starting it must not drop them.
+func TestFailedDigestSettleOutlivesQueuedRun(t *testing.T) {
+	dir := t.TempDir()
+	mod, path := writeModule(t, dir, heldTest)
+	log := &eventLog{}
+	cfg := baseConfig(t, dir, mod, path, log)
+	source := sourceModule(t, dir, &cfg)
+	extra := filepath.Join(dir, "extra_test.go")
+	saveFile(t, extra, "package fixture\n")
+	cfg.Files = append(cfg.Files, extra)
+	cfg.TestFiles[extra] = true
+	s := &Session{cfg: cfg, runDone: make(chan struct{}, 1)}
+	ctx, cancel := context.WithCancel(t.Context())
+	done := make(chan error, 1)
+	go func() { done <- s.run(ctx) }()
+	defer func() { cancel(); <-done }()
+	until := func(phase string, ready func() bool) {
+		t.Helper()
+		for end := time.Now().Add(hangBound); !ready(); time.Sleep(10 * time.Millisecond) {
+			if time.Now().After(end) {
+				t.Fatalf("timeout during %s: %+v", phase, log.snapshot())
+			}
+		}
+	}
+	until("fixture startup", func() bool {
+		_, err := os.Stat(filepath.Join(dir, "ready"))
+		return err == nil
+	})
+
+	saveFile(t, path, "package fixture\nimport \"testing\"\nfunc TestAssertion(t *testing.T) {}\n")
+	until("queued narrow settle", func() bool {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		return s.pendingIdentity != ""
+	})
+	refuseDigest(t, extra)
+	saveFile(t, source, "package fixture\n\nconst edited = 1\n")
+	time.Sleep(400 * time.Millisecond)
+	if err := os.WriteFile(filepath.Join(dir, "release"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, log, hangBound, func(e Event) bool { return e.Sequence == 2 && e.State != StateRunning })
+	saveFile(t, extra, "package fixture\n\n")
+	third := waitFor(t, log, hangBound, func(e Event) bool { return e.Sequence == 3 && e.State == StateRunning })
+	if len(third.Scope) != 1 || third.Scope[0] != "./..." {
+		t.Fatalf("run scope after a failed settle behind a queued run = %v, want full scope for the non-test edit", third.Scope)
+	}
+}
+
 // TestFailedDigestSettleKeepsFallback covers GLTP-V0-047 when a settle's
 // identity cannot be computed: its non-test change still forces the next
 // run's full scope.
@@ -619,9 +681,7 @@ func TestFailedDigestSettleKeepsFallback(t *testing.T) {
 	if err := os.WriteFile(sourcePath, []byte("package fixture\n\nconst edited = 1\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.Remove(testPath); err != nil {
-		t.Fatal(err)
-	}
+	refuseDigest(t, testPath)
 	time.Sleep(400 * time.Millisecond)
 	if err := os.WriteFile(testPath, []byte(passing+"\n"), 0o644); err != nil {
 		t.Fatal(err)
@@ -629,6 +689,134 @@ func TestFailedDigestSettleKeepsFallback(t *testing.T) {
 	second := waitFor(t, log, hangBound, func(e Event) bool { return e.Sequence == 2 && e.State == StateRunning })
 	if len(second.Scope) != 1 || second.Scope[0] != "./..." {
 		t.Fatalf("run scope after a failed settle = %v, want full scope for the non-test edit", second.Scope)
+	}
+}
+
+// TestDeletedWatchedFileSchedulesFullRun covers GLTP-V0-045 and GLTP-V0-047
+// for a deletion: a pass from before it must not stay the latest result, the
+// run covers the full scope because the file's package may be gone with it,
+// and restoring the file is an ordinary change again.
+func TestDeletedWatchedFileSchedulesFullRun(t *testing.T) {
+	dir := t.TempDir()
+	passing := "package fixture\n\nimport \"testing\"\n\nfunc TestAssertion(t *testing.T) {\n}\n"
+	modPath, testPath := writeModule(t, dir, passing)
+	log := &eventLog{}
+	cfg := baseConfig(t, dir, modPath, testPath, log)
+	if err := os.Mkdir(filepath.Join(dir, "pkg"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	only := filepath.Join(dir, "pkg", "only_test.go")
+	saveFile(t, only, passing)
+	cfg.Files = append(cfg.Files, only)
+	cfg.TestFiles[only] = true
+	ctx, cancel := context.WithCancel(t.Context())
+	done := make(chan error, 1)
+	go func() { done <- Run(ctx, cfg) }()
+	defer func() { cancel(); <-done }()
+
+	first := waitForSequenceTerminal(t, log, 1, StatePassed, hangBound)
+	if err := os.Remove(only); err != nil {
+		t.Fatal(err)
+	}
+	second := waitForSequenceTerminal(t, log, 2, StatePassed, hangBound)
+	if second.Identity == first.Identity || len(second.Scope) != 1 || second.Scope[0] != "./..." {
+		t.Fatalf("run after a deletion = %+v, want a new identity and full scope", second)
+	}
+	saveFile(t, only, passing)
+	third := waitForSequenceTerminal(t, log, 3, StatePassed, hangBound)
+	if third.Identity != first.Identity {
+		t.Fatalf("identity after restoring the file = %s, want %s", third.Identity, first.Identity)
+	}
+}
+
+// TestRunRefusesFileMissingAtStart pins that only a file the session has
+// already read may be absent: one missing at the start is a Config error.
+func TestRunRefusesFileMissingAtStart(t *testing.T) {
+	dir := t.TempDir()
+	modPath, testPath := writeModule(t, dir, "package fixture\n")
+	log := &eventLog{}
+	cfg := baseConfig(t, dir, modPath, testPath, log)
+	missing := filepath.Join(dir, "missing.go")
+	cfg.Files = append(cfg.Files, missing)
+	err := Run(t.Context(), cfg)
+	if !errors.Is(err, fs.ErrNotExist) || !strings.Contains(err.Error(), missing) || len(log.snapshot()) != 0 {
+		t.Fatalf("Run = %v, events %+v, want a refusal naming %s", err, log.snapshot(), missing)
+	}
+}
+
+// TestSettleCountsChangesThePollMissed covers GLTP-V0-047 when the settled
+// identity already includes an edit no poll has reported: the run labelled
+// with that identity must not be narrowed as if only the test file changed.
+// An edit that keeps mtime and size stands in for one landing between the
+// last poll and the settle.
+func TestSettleCountsChangesThePollMissed(t *testing.T) {
+	dir := t.TempDir()
+	passing := "package fixture\n\nimport \"testing\"\n\nfunc TestAssertion(t *testing.T) {\n}\n"
+	modPath, testPath := writeModule(t, dir, passing)
+	log := &eventLog{}
+	cfg := baseConfig(t, dir, modPath, testPath, log)
+	source := sourceModule(t, dir, &cfg)
+	saveFile(t, source, "package fixture\n\nconst edited = 1\n")
+	before, err := os.Stat(source)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	done := make(chan error, 1)
+	go func() { done <- Run(ctx, cfg) }()
+	defer func() { cancel(); <-done }()
+
+	waitForSequenceTerminal(t, log, 1, StatePassed, hangBound)
+	staged := filepath.Join(dir, "staged")
+	saveFile(t, staged, "package fixture\n\nconst edited = 2\n")
+	if err := os.Chtimes(staged, before.ModTime(), before.ModTime()); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(staged, source); err != nil {
+		t.Fatal(err)
+	}
+	saveFile(t, testPath, passing+"\n")
+	second := waitFor(t, log, hangBound, func(e Event) bool { return e.Sequence == 2 && e.State == StateRunning })
+	if len(second.Scope) != 1 || second.Scope[0] != "./..." {
+		t.Fatalf("scope of a run whose identity includes a source edit = %v, want full scope", second.Scope)
+	}
+}
+
+// registeringContext counts the child contexts still registered with it. Its
+// Value hides the wrapped context, so context registers children through
+// AfterFunc.
+type registeringContext struct {
+	context.Context
+	live atomic.Int32
+}
+
+func (*registeringContext) Value(any) any { return nil }
+
+func (c *registeringContext) AfterFunc(f func()) func() bool {
+	c.live.Add(1)
+	stop := context.AfterFunc(c.Context, f)
+	return func() bool { c.live.Add(-1); return stop() }
+}
+
+// TestCompletedRunReleasesItsContext pins that a run that ends normally
+// leaves nothing registered on the session's context.
+func TestCompletedRunReleasesItsContext(t *testing.T) {
+	dir := t.TempDir()
+	modPath, testPath := writeModule(t, dir, "package fixture\n\nimport \"testing\"\n\nfunc TestAssertion(t *testing.T) {\n}\n")
+	log := &eventLog{}
+	cfg := baseConfig(t, dir, modPath, testPath, log)
+	s := &Session{cfg: cfg, runDone: make(chan struct{}, 1)}
+	identity, _, err := s.digest(t.Context(), cfg.Files)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.currentIdentity = identity
+	ctx := &registeringContext{Context: t.Context()}
+	s.startRun(ctx, identity, cfg.Scope)
+	<-s.runDone
+	waitForSequenceTerminal(t, log, 1, StatePassed, hangBound)
+	if live := ctx.live.Load(); live != 0 {
+		t.Fatalf("%d run context(s) still registered after the run completed", live)
 	}
 }
 

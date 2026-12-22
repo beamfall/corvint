@@ -261,8 +261,9 @@ type Index struct {
 	// than Unparsed: Unparsed names a source a grammar refused outright, this
 	// names one a scanner walked but could not finish.
 	ExtractionNotes []ExtractionNote
-	// Vocabulary is the packet's term table (termtable.go), built with the
-	// tables on the build and packet paths and carried in the snapshot.
+	// Vocabulary is the term table (termtable.go) the snapshot carries. No read
+	// verb consults it, so an in-memory build leaves it nil and WriteSnapshot
+	// derives it for an index that has none.
 	Vocabulary *TermTable
 	blobFacts  map[string]*blobFacts
 	// rubyMapped names the requested Ruby paths an impact's autoload mapper
@@ -310,7 +311,7 @@ func (index *Index) UnparsedPaths() map[string]string {
 }
 
 func Build(ctx context.Context, root string) (*Index, error) {
-	return buildStable(ctx, root, (*Index).compile)
+	return buildStable(ctx, root, (*Index).compileRead)
 }
 
 // BuildContext compiles the same evidence as Build. Test-relation anchors
@@ -766,6 +767,25 @@ func (index *Index) compile() {
 	windows := index.buildSymbolWindows()
 	index.Vocabulary = <-vocabulary
 	index.Vocabulary.SymbolWindows = windows
+	index.Vocabulary.IdentGraph = index.buildIdentGraph(index.Vocabulary)
+}
+
+// compileRead is compile without the vocabulary, symbol windows and identifier
+// graph, which only a snapshot carries. On a large repository those are most of
+// a build's CPU and memory, spent for an index that is read once and dropped.
+func (index *Index) compileRead() {
+	index.compileTables(nil)
+	index.sortUnparsed()
+}
+
+// ensureVocabulary gives an index from compileRead the tables compile adds, so
+// what a snapshot stores does not depend on which build produced the index.
+func (index *Index) ensureVocabulary() {
+	if index.Vocabulary != nil {
+		return
+	}
+	index.Vocabulary = index.buildVocabulary()
+	index.Vocabulary.SymbolWindows = index.buildSymbolWindows()
 	index.Vocabulary.IdentGraph = index.buildIdentGraph(index.Vocabulary)
 }
 

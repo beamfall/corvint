@@ -172,6 +172,11 @@ func jestShapeResults(runner string, request ParseRequest) ([]Result, error) {
 			if outcome == "" {
 				outcome = OutcomeError
 			}
+			if runner == testid.Vitest && assertion.Status == "pending" {
+				// Vitest writes a skip as "skipped"; "pending" is a test it
+				// never ran, such as one after a --bail (RNC-V1-006).
+				outcome = OutcomeNotRun
+			}
 			measure := testduration.Missing()
 			if assertion.Duration != nil {
 				measure = testduration.FromMilliseconds(*assertion.Duration, testduration.SourceJest)
@@ -271,9 +276,10 @@ type playwrightSuite struct {
 	Specs []struct {
 		Title string `json:"title"`
 		Tests []struct {
-			ProjectName string `json:"projectName"`
-			Status      string `json:"status"`
-			Results     []struct {
+			ProjectName    string `json:"projectName"`
+			ExpectedStatus string `json:"expectedStatus"`
+			Status         string `json:"status"`
+			Results        []struct {
 				Duration float64 `json:"duration"`
 			} `json:"results"`
 		} `json:"tests"`
@@ -310,6 +316,12 @@ func (playwrightRunner) Parse(request ParseRequest) ([]Result, error) {
 				outcome := map[string]string{"expected": OutcomePass, "flaky": OutcomePass, "unexpected": OutcomeFail, "skipped": OutcomeSkip}[test.Status]
 				if outcome == "" {
 					outcome = OutcomeError
+				}
+				if outcome == OutcomeSkip && test.ExpectedStatus != "" && test.ExpectedStatus != "skipped" {
+					// Playwright also writes "skipped" for a test it never
+					// ran or interrupted; only a real skip expects to be
+					// skipped (RNC-V1-006).
+					outcome = OutcomeNotRun
 				}
 				total := 0.0
 				for _, attempt := range test.Results {

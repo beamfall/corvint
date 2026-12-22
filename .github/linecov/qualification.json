@@ -1,14 +1,14 @@
 {
   "profile": "linecov-qualified/1",
   "family": "go",
-  "runner": "go1.27.5 linux amd64 arch=\"GOAMD64=v1 GOFIPS140=off\" cgo=1 goflags=\"-race\" goexperiment=\"\" runtime=\"\" exec=\"sha256:70db598ccdefb3b9b51cb395f19924fd78e62269d54d3909be1e2517d9f6fe1c\" test=\"-test.paniconexit0 -test.v=test2json -test.timeout=50m0s\" atomic",
-  "indexCommit": "54b18af5609f00f0d940ede3fa9c964e9c27dbdb",
+  "runner": "go1.27.5 linux amd64 arch=\"GOAMD64=v1 GOFIPS140=off\" cgo=1 goflags=\"-race\" goexperiment=\"\" runtime=\"\" exec=\"sha256:af083836d2fd80d6250dfc8f7bbd818e5d250d5085411ac09d2900e8b2c8ada9\" test=\"-test.paniconexit0 -test.v=test2json -test.timeout=50m0s\" atomic",
+  "indexCommit": "a2a6c4122a5cebb1e51698a05f9082bc85078d9c",
   "report": {
-    "digest": "sha256:1cfcb82cc58376c23ae3d6df9123d3d4f071e59b40833e4fd4bf8962f130bfd0",
+    "digest": "sha256:cdb0b42976b7e1875f2cc73d2101f9a9b8e9d28090e086f1be0f6138da8a9000",
     "seed": 20261116,
-    "sites": 21,
-    "mutants": 20,
-    "killed": 15,
+    "sites": 24,
+    "mutants": 23,
+    "killed": 16,
     "invalid": 1,
     "controls": 2,
     "misses": 0,
@@ -45,7 +45,7 @@
     "internal/gateselect/readscopes.go": "28db2760591bed5244ce591ee704f0557fc7db52",
     "internal/linecov/admission.go": "5606b2837ead7ba9be37030211206404edcb6d7d",
     "internal/linecov/audit.go": "4ee56fdde8f2f709ac4d9726e7aa0da1aef7af03",
-    "internal/linecov/collect.go": "f618b928e433651d3885a800c2a3e68646b82775",
+    "internal/linecov/collect.go": "d157aaa484b475233cfee60708765758453496a6",
     "internal/linecov/compact.go": "656dac6d1a976c55d3f2170eb7485148dff59bd5",
     "internal/linecov/decide.go": "ef8e2f12241cd0913232c664c03595f50fcd6bb7",
     "internal/linecov/envaudit.go": "dd10e4c7b1fed5a81e1eaec05cd0b4e388d278fb",
@@ -64,14 +64,14 @@
     "internal/linecov/redundancy.go": "8fab0e7209c9ee29883e44b42ee7f1aa4b14bb43",
     "internal/linecov/runner.go": "a17275207b1f530aaa52e9d7d4f975f51fea856e",
     "internal/linecov/segments.go": "68f9eb5019b3a26a0f64a8c7a421f6316d819865",
-    "internal/linecov/select.go": "ab7560b7944ee40f491658b26072a5995c3fb880",
+    "internal/linecov/select.go": "d39517de85521bd62f1de6a2da4bbde322aedf9b",
     "internal/linecov/shadow.go": "6f1d09d6d71bf3aef1e37f98e3473594cd774a4a",
     "internal/linecov/syscallenv.go": "8fd7fcad56e156d64fc0a91bd4c6ae7118802fc3",
     "internal/linecov/windows.go": "bfe91be6e6e7575b49c65d75997b27e18ea179c1",
     "internal/linecov/worktree.go": "96c53b9242a63b0477d4b40c90ae79073d0f2835",
-    "internal/liveverify/affected/readers.go": "baaac32e1a82e9c17d6183c40ea41c3c5eabe163",
+    "internal/liveverify/affected/readers.go": "0101ebbe2c042661f4718b6525b6f580c99cec1e",
     "tools/linecov/ci.go": "a3a3e8e27e1126d9f5162049667312c8b4321db3",
     "tools/linecov/main.go": "42b11f7e9d0a125d86922c95629c9cc9d9b2b7c6",
-    "tools/linecov/qualify.go": "ee313bfd21750d8f152049ccfdb037198b504f0b"
+    "tools/linecov/qualify.go": "6d61cb2ca35d63343a12ed7a7cb94f8099c25c81"
   }
 }

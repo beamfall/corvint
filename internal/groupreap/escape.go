@@ -89,7 +89,7 @@ const (
 	// survivorBound limits the signal-free post-retirement observation.
 	survivorBound = 2 * time.Second
 	sweepPoll     = 2 * time.Millisecond
-	// maxEscaped bounds the retained escaped identities of one run.
+	// maxEscaped bounds the escaped identities of one run retained at once.
 	maxEscaped = 4096
 )
 
@@ -245,13 +245,32 @@ type sampled struct {
 // false when the bound left a new identity untracked.
 func recordEscaped(seen map[int]sampled, table map[int]Process, leader int) bool {
 	owned := ownedTree(table, leader)
-	complete := true
+	complete, dropped := true, false
 	for _, p := range escapedOf(table, owned) {
-		if !trackEscaped(seen, p, owned[p.PID]) {
-			complete = false
+		if trackEscaped(seen, p, owned[p.PID]) {
+			continue
 		}
+		if !dropped {
+			dropExited(seen, table)
+			dropped = true
+			if trackEscaped(seen, p, owned[p.PID]) {
+				continue
+			}
+		}
+		complete = false
 	}
 	return complete
+}
+
+// dropExited forgets the identities the table proves gone: absent, a zombie,
+// or a PID now naming another start time. None can return or be signalled, so
+// the bound counts only identities that may still be alive (V1-5619).
+func dropExited(seen map[int]sampled, table map[int]Process) {
+	for pid, p := range seen {
+		if q, ok := table[pid]; !ok || !q.same(p.Process) || q.State == StateZombie {
+			delete(seen, pid)
+		}
+	}
 }
 
 // trackEscaped adds one escaped owned identity to seen. It reports false when

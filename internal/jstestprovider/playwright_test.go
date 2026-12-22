@@ -130,6 +130,23 @@ func TestParsePlaywrightJSON_NoSuitesCollected(t *testing.T) {
 	}
 }
 
+// TestParsePlaywrightJSON_SuitesWithoutTests confirms a report whose suites
+// hold no test is the same run-level failure, not an empty passing run.
+func TestParsePlaywrightJSON_SuitesWithoutTests(t *testing.T) {
+	for _, report := range []string{
+		`{"suites":[{"title":"a.spec.ts","file":"a.spec.ts","specs":[]}]}`,
+		`{"suites":[{"title":"a.spec.ts","specs":[{"title":"t","tests":[]}],"suites":[{"title":"d"}]}]}`,
+	} {
+		outcomes, infra, err := ParsePlaywrightJSON([]byte(report))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if infra == nil || infra.Reason != "no-suites-collected" {
+			t.Errorf("%s: outcomes %+v, failure %+v; want no-suites-collected", report, outcomes, infra)
+		}
+	}
+}
+
 // TestParsePlaywrightJSON_EmptyReport confirms a report with no suites and no
 // errors (e.g. "{}") still surfaces as a run-level InfrastructureFailure
 // rather than a silently-passing empty receipt.

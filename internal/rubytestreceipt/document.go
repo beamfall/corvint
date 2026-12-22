@@ -188,6 +188,9 @@ func Validate(document Document) error {
 			return err
 		}
 	}
+	if document.Infrastructure == nil && document.ExitStatus != nil && *document.ExitStatus != 0 && !AnyFailed(document.Examples) && (document.Summary == nil || document.Summary.Failures == 0) {
+		return errors.New("Ruby provider document has a nonzero exit status with no failed example and no infrastructure reason")
+	}
 	if err := validateSelection(document); err != nil {
 		return err
 	}

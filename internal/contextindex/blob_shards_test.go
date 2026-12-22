@@ -26,7 +26,7 @@ func TestBlobShardsReuseCommittedFactsAcrossChanges(t *testing.T) {
 			"invalid.go":         "package broken\nfunc bad(\n",
 			"binary.txt":         "a\x00b",
 		})
-		before, err := Build(context.Background(), root)
+		before, err := buildFull(context.Background(), root)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -53,7 +53,7 @@ func TestBlobShardsReuseCommittedFactsAcrossChanges(t *testing.T) {
 			t.Fatalf("reused %d sources, before %d", len(loaded.blobFacts), len(before.Sources))
 		}
 		loaded.blobFacts = nil
-		full, err := Build(context.Background(), root)
+		full, err := buildFull(context.Background(), root)
 		if err != nil {
 			t.Fatal(err)
 		}

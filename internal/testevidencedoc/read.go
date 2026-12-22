@@ -123,6 +123,9 @@ func storedRuns(ctx context.Context, root string, d Document, tree string) *Runs
 			if !tests[row.TestID] || row.Project != "" {
 				continue
 			}
+			if previous, held := newest[row.TestID]; held && previous.Record == record.Entry.ID && failing(previous.Outcome) && !failing(row.Outcome) {
+				continue
+			}
 			newest[row.TestID] = Run{Test: row.TestID, Outcome: row.Outcome, NativeOutcome: row.NativeOutcome, Granularity: row.Granularity,
 				Record: record.Entry.ID, Tree: row.Tree, Commit: row.Commit, AtRevision: tree != "" && row.Tree == tree && row.Clean,
 				DurationMs: row.DurationMs, DurationSource: row.DurationSource}
@@ -145,6 +148,10 @@ func storedRuns(ctx context.Context, root string, d Document, tree string) *Runs
 	slices.SortFunc(runs.Results, func(a, b Run) int { return strings.Compare(a.Test, b.Test) })
 	return runs
 }
+
+// failing reports a stored outcome that is a failure. One record may hold several rows for a test,
+// and a failing one is its result (RVD-V1-007).
+func failing(outcome string) bool { return outcome == "failed" || outcome == "timedOut" }
 
 // changeKind admits only understood Git entry modes and transitions. Unknown
 // forms remain undecoded; the selector must retain uncertainty (RSP-V0-051).

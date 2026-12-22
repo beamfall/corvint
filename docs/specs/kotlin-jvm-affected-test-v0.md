@@ -89,7 +89,26 @@ claim safe test omission, or amend the LPCV promotion tranche.
 ## Unit identity and invocation
 
 Source units use `kotlin:source:<repository-path>`. Kotlin Gradle build scripts use
-`kotlin:config:<repository-path>` and are conservative dependencies of affected descendant units.
+`kotlin:config:<repository-path>` and are conservative dependencies of affected descendant units and,
+for a module's `build.gradle.kts`, of every source and test unit in a module that may depend on that
+module, directly or transitively (`KAT-V0-006`): a dependency version changed there moves the
+dependents' classpath too.
+
+- A module may depend on another when its build script, Kotlin or Groovy, names it: `project(":a:b")`,
+  `findProject`, `evaluationDependsOn`, a type-safe accessor (`projects.fooBar` for `:foo-bar`), or any
+  quoted project or task path (`targetProjectPath = ":app"`, `dependsOn(":lab:assembleRelease")`).
+  A path starts at each settings script's directory at or above the build script.
+- A project named in a convention plugin (`buildSrc`, `build-logic`, another `.gradle` or
+  `.gradle.kts` script), or in a script that configures other projects (`subprojects { }`,
+  `allprojects { }`, `configure(...)`, `project(":x") { }`), is a dependency of every module; a
+  quoted task path there is not, because it only orders tasks. A
+  module that reads such a project set as a value may depend on every module.
+- A dependency that cannot be read (a computed path, a path with no directory, an unknown accessor, a
+  build script that does not lex, `includeFlat`, or a remapped project directory, `KAT-V0-009`) makes
+  every module build script reach every unit. A module nothing names keeps the narrow reach.
+- Not seen: a dependency added by a binary plugin, one on another module's output file, and one added
+  through a project held in a variable by other means. This is a token scan, not a Gradle evaluation.
+
 Runnable unit identities have this shape:
 
 ```text
@@ -124,7 +143,7 @@ composed annotations, external inherited tests/specs, generated sources, custom 
 DI/service loading, resources, fixtures, and build-logic-defined source sets cannot be closed by
 this source-only adapter and remain unknown. Kotlin under conventional `buildSrc`/`build-logic`
 paths and Kotlin Gradle scripts conservatively reaches repository tests instead of being treated as
-ordinary application source. A wildcard import whose name is no repository package imports the
+ordinary application source; a test of the build logic itself stays a runnable test. A wildcard import whose name is no repository package imports the
 members of a class, object, or enum, so it resolves through that declaration or its enclosing
 package exactly as a single-name import does. When a top-level declaration and a package share the
 qualified name an import walks back to, both remain candidate edges and the ambiguous-declaration
@@ -199,6 +218,7 @@ remain unowned and a dirty one correctly widens with `UNOWNED_DIRTY_PATH`.
 | Requirement | Evidence |
 |---|---|
 | `KAT-V0-001..007`, `KAT-V0-009` | `internal/liveverify/affected/kotlin/kotlin_test.go` |
+| `KAT-V0-006` (module dependents of a build script) | `TestBuildScriptReachesDependentModules_KATV0006`, `TestBuildScriptDependentsResolveInANestedBuild_KATV0006` in `internal/liveverify/affected/kotlin/modules_test.go` |
 | `KAT-V0-761` | `TestVersionCatalogIsABuildConfigurationOfItsBuild_KATV0761` in `internal/liveverify/affected/kotlin/catalog_test.go` |
 | `KAT-V0-762` | `TestAndroidTestModuleYieldsATypedUnit_KATV0762` in `internal/liveverify/affected/kotlin/catalog_test.go` |
 | `KAT-V0-763` | `TestIncludeBuildOutsideTheRootIsANamedFrontier_KATV0763` in `internal/liveverify/affected/kotlin/catalog_test.go` |

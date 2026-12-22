@@ -20,6 +20,8 @@ func TestMain(m *testing.M) {
 	}
 	rules, err := Rules(root, "pkg", []string{"docs/"})
 	if err == nil {
+		// A listed path that vanished before the ruleset opened it is skipped.
+		rules = append(rules, Rule{Path: filepath.Join(root, "vanished"), Dir: true})
 		script := "for f in pkg/a docs/b secret/c; do if cat $f >/dev/null 2>&1; then echo read $f; else echo denied $f; fi; done; ls secret >/dev/null 2>&1 || echo denied-list secret; " +
 			"mkdir pkg/m && mv pkg/a pkg/m/a && echo moved pkg/m/a; ln docs/b pkg/b2 && echo linked pkg/b2; mv secret/c pkg/c 2>/dev/null || echo denied-move secret/c"
 		err = ExecConfined(rules, "/bin/sh", []string{"sh", "-c", script}, os.Environ())

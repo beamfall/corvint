@@ -1,12 +1,14 @@
 package verify
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"os"
 	"path/filepath"
 	"reflect"
 	"runtime"
+	"slices"
 	"testing"
 )
 
@@ -132,5 +134,90 @@ func TestCCPV0003InventoryRefusals(t *testing.T) {
 		if r.Outcome != CompletenessRefuse || len(r.Missing) != 1 || r.Missing[0].Reason != "inventory-invalid" || r.Inventory == nil || r.Inventory.Independence != CompletenessNotObserved {
 			t.Fatalf("%s: %+v", name, r)
 		}
+	}
+}
+
+// TestCCPV0005NativeReceiptMustNameTheCitedPlan cites a plan whose inputs and
+// selection were rewritten to what the inventory expects, beside the receipt of
+// the plan that really ran. The receipt still names the original plan by
+// planSha256, so its row is not readable and the check never passes
+// (CCP-V0-005).
+func TestCCPV0005NativeReceiptMustNameTheCitedPlan(t *testing.T) {
+	if runtime.GOOS != "darwin" && runtime.GOOS != "linux" {
+		t.Skip("stable artifact roots are only supported on Darwin/Linux")
+	}
+	const receipt = "5e0af7807953ff823e91bb5a8eea2b0681b11a7e46dfc7b3e05641c79a052d30"
+	dir := filepath.Join(repositoryRoot(t), "protocol/cem-completeness-1")
+	read := func(path string) []byte {
+		data, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return data
+	}
+	type vector struct {
+		Name        string `json:"name"`
+		Map         string `json:"map"`
+		Inventory   string `json:"inventory"`
+		MapProducer string `json:"mapProducer"`
+		Target      string `json:"target"`
+	}
+	var packet struct {
+		ArtifactRoot string   `json:"artifactRoot"`
+		Vectors      []vector `json:"vectors"`
+	}
+	if err := json.Unmarshal(read(filepath.Join(dir, "VECTORS.json")), &packet); err != nil {
+		t.Fatal(err)
+	}
+	at := slices.IndexFunc(packet.Vectors, func(v vector) bool {
+		return v.Name == "source-identity-mismatch"
+	})
+	if at < 0 {
+		t.Fatal("no source-identity-mismatch vector")
+	}
+	v := packet.Vectors[at]
+	inventory := read(filepath.Join(dir, v.Inventory))
+	var expected runInventory
+	if err := json.Unmarshal(inventory, &expected); err != nil {
+		t.Fatal(err)
+	}
+	root := t.TempDir()
+	if err := os.CopyFS(root, os.DirFS(filepath.Join(dir, packet.ArtifactRoot))); err != nil {
+		t.Fatal(err)
+	}
+	name := filepath.Join(root, "artifacts", "runner-plan-0.json")
+	genuine := read(name)
+	var plan map[string]any
+	if err := json.Unmarshal(genuine, &plan); err != nil {
+		t.Fatal(err)
+	}
+	request := plan["request"].(map[string]any)
+	for _, run := range expected.Runs {
+		if run.ReceiptSha256 == receipt {
+			request["inputFiles"] = run.InputFiles
+		}
+	}
+	selection := []string{}
+	for _, required := range expected.RequiredTests {
+		if required.Runner == "go-test" {
+			selection = append(selection, required.ID)
+		}
+	}
+	request["expectedTests"] = selection
+	forged, err := json.Marshal(plan)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(name, forged, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	raw := bytes.ReplaceAll(read(filepath.Join(dir, v.Map)), []byte(stableDigest(genuine)), []byte(stableDigest(forged)))
+	r := Completeness(context.Background(), raw, CompletenessOptions{ArtifactRoot: root, MapProducer: v.MapProducer, Target: v.Target, Inventory: inventory})
+	unreadable := slices.ContainsFunc(r.NotObserved, func(e CompletenessEntry) bool {
+		return e.Reason == "receipt-not-readable" && e.ReceiptSha256 == receipt
+	})
+	if r.Outcome == "PASS" || !unreadable {
+		b, _ := json.Marshal(r)
+		t.Fatalf("a receipt naming another plan was read against the cited one: %s", b)
 	}
 }

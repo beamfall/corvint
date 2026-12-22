@@ -163,7 +163,7 @@ func fixture(t *testing.T, mode string) Request {
 			t.Fatal(err)
 		}
 	}
-	return Request{Executable: exe, Args: []string{mode}, Dir: root, Repositories: []Repository{{ID: "main", Root: root}}, Outside: []OutsideClass{{"toolchain", "/usr"}, {"toolchain", "/lib"}, {"toolchain", "/etc"}, {"temporary", "/dev"}}, EventCap: 10000, PathCap: 1000}
+	return Request{Executable: exe, Args: []string{mode}, Dir: root, Repositories: []Repository{{ID: "main", Root: root}}, Outside: []OutsideClass{{"toolchain", "/usr"}, {"toolchain", "/lib"}, {"toolchain", "/etc"}, {"temporary", "/dev/null"}}, EventCap: 10000, PathCap: 1000}
 }
 func traceFixture(t *testing.T, q Request) Result {
 	t.Helper()

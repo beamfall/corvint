@@ -159,6 +159,35 @@ func acceptCart(t *testing.T, f flowPlanFixture, only ...string) {
 	commitAll(t, f.root, "review selected checkout links")
 }
 
+// An interrupted accept leaves its lock file: the next one refuses without a write and says how to
+// recover, and works once the lock is removed.
+func TestAcceptLinksNamesALeftoverLock(t *testing.T) {
+	f := linkFixture(t)
+	if _, err := ProposeLinks(t.Context(), f.root, "checkout", true); err != nil {
+		t.Fatal(err)
+	}
+	dir, err := proposalDirectory(f.root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	lock := filepath.Join(dir, "flow-link-accept.lock")
+	if err := os.WriteFile(lock, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	accept := func() (int, error) {
+		return AcceptLinks(t.Context(), f.root, "checkout", "Reviewer", "checkout.happy", []string{linkedCart})
+	}
+	if n, err := accept(); n != 0 || err == nil || !strings.Contains(err.Error(), "remove it and retry") || !strings.Contains(err.Error(), lock) {
+		t.Fatalf("accept under a leftover lock: %d, %v", n, err)
+	}
+	if err := os.Remove(lock); err != nil {
+		t.Fatalf("the refused accept removed a lock it did not hold: %v", err)
+	}
+	if n, err := accept(); n != 1 || err != nil {
+		t.Fatalf("accept after removing the lock: %d, %v", n, err)
+	}
+}
+
 func TestFLPV1007AcceptedOnly(t *testing.T) {
 	f := linkFixture(t)
 	graph, err := affected.Build(t.Context(), f.root, languages.All()...)

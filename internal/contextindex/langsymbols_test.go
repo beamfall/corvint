@@ -469,3 +469,28 @@ func TestLeadingByteOrderMarkDoesNotHideTheFirstLine(t *testing.T) {
 		}
 	}
 }
+
+// Bracket depth is counted once per span. Recounting it from the span's start at every token made
+// one long literal quadratic: 128 KiB of `for x in [1, 1, ...]: pass` took 14 s, and a know-how
+// symbol pin parses up to 1 MiB with no way to cancel.
+func TestPythonLongSpansParseInLinearTime(t *testing.T) {
+	const size = 256 << 10
+	fill := func(unit string) string { return strings.Repeat(unit, size/len(unit)) }
+	for name, source := range map[string]string{
+		"list":        "for x in [" + fill("1, ") + "]: pass\n",
+		"nested dict": "X = {" + fill("'a': {'b': [1, 2]}, ") + "}\n",
+		"star args":   "f(" + fill("*a, ") + ")\n",
+		"subscripts":  "x = a" + fill("[1:2]") + "\n",
+		"walrus":      "x = [" + fill("(a := 1), ") + "]\n",
+		"lambdas":     "x = [" + fill("lambda x: x, ") + "]\n",
+	} {
+		started := time.Now()
+		extents, ok := SymbolExtents("a.py", []byte(source+"def real(): pass\n"))
+		if elapsed := time.Since(started); elapsed > 5*time.Second {
+			t.Errorf("%s: %d bytes took %v: the parse is not linear", name, len(source), elapsed)
+		}
+		if !ok || len(extents) == 0 || extents[len(extents)-1].Name != "real" {
+			t.Errorf("%s: ok=%v extents=%v, want the last to be real", name, ok, extents)
+		}
+	}
+}

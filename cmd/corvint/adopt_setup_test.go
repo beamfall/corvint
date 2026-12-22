@@ -159,6 +159,10 @@ func TestAdoptSetupReportsEachGapClass(t *testing.T) {
 			os.Remove(filepath.Join(root, ".corvint", "test-commands.json"))
 		}, ".corvint/test-commands.json: absent"},
 		{"test-commands", func(t *testing.T, root string) {
+			os.MkdirAll(filepath.Join(root, ".github", "cishards"), 0o755)
+			os.Rename(filepath.Join(root, ".corvint", "test-commands.json"), filepath.Join(root, ".github", "cishards", "test-commands.json"))
+		}, ".github/cishards/test-commands.json: found but not read in this repository; move it to .corvint/test-commands.json"},
+		{"test-commands", func(t *testing.T, root string) {
 			os.WriteFile(filepath.Join(root, ".corvint", "test-commands.json"), []byte(`{"profile":"other/0","go":{}}`), 0o644)
 		}, `profile is "other/0"`},
 	} {

@@ -254,6 +254,8 @@ func lastResult(evidence []TestRunEvidence, key, project string, at head) Status
 // per-title result (AFL-V1-002). Freshness is reported separately: the result is stale, with its
 // commit and tree, unless the record is bound to the evaluated commit and tree from a clean
 // worktree. STATIC records never count (AFU-V1-014); with no record the result is NOT_OBSERVED.
+// One record may hold several rows naming the pair, one per runner instance, slice or project: a
+// failing row is then that record's result, wherever it stands (RVD-V1-007).
 // multi is set for a variation with several projects: a receipt row, which names no project, then
 // stands for none of them, and the result is NOT_OBSERVED with reason project-not-recorded when
 // such a row is the only record naming the test (AFL-V1-002).
@@ -267,6 +269,9 @@ func lastResultFor(evidence []TestRunEvidence, target testTarget, project string
 			continue
 		}
 		if g, ok := matchesTarget(r, target, project, multi); ok {
+			if pick != nil && pick.record == r.record && pick.RunID == r.RunID && failing(pick) && !failing(r) {
+				continue
+			}
 			pick, granularity = r, g
 		} else if _, named := matchesTarget(r, target, "", false); named && multi && r.Project == "" {
 			t.Reason = ReasonProjectNotRecorded
@@ -280,6 +285,12 @@ func lastResultFor(evidence []TestRunEvidence, target testTarget, project string
 	t.Result, t.Stale, t.SourceCommit, t.RunID, t.Authority = Classify(pick.Attempts), stale, pick.Source.Commit, pick.RunID, pick.Authority
 	t.SourceTree, t.Granularity, t.Slice = pick.Source.Tree, granularity, pick.slice
 	return t
+}
+
+// failing reports a record whose attempts read as a failure.
+func failing(r *TestRunEvidence) bool {
+	outcome := Classify(r.Attempts)
+	return outcome == "failed" || outcome == "timedOut"
 }
 
 // nonNilSources keeps the result_sources member an array.

@@ -1452,10 +1452,10 @@ func TestAFPV0560CompactPlanKeepsFrontierExcluded(t *testing.T) {
 }
 
 // writeTestCommandDeclaration writes an empty corvint test command declaration
-// (sessiontest.DeclarationPath) under root.
+// (sessiontest.CommandsPath) under root.
 func writeTestCommandDeclaration(t *testing.T, root string) {
 	t.Helper()
-	declaration := filepath.Join(root, filepath.FromSlash(sessiontest.DeclarationPath))
+	declaration := filepath.Join(root, filepath.FromSlash(sessiontest.CommandsPath))
 	if err := os.MkdirAll(filepath.Dir(declaration), 0o755); err != nil {
 		t.Fatal(err)
 	}

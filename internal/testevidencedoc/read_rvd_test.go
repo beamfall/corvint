@@ -72,3 +72,26 @@ func TestRVDV1012TestEvidenceReadsStoreWithoutWriting(t *testing.T) {
 		}
 	}
 }
+
+// RVD-V1-007: one receipt may hold several outcomes for a test, one per runner instance or slice.
+// The failing one is the record's result, and a newer record still replaces it.
+func TestRVDV1007FailingRowOfOneRecordWins(t *testing.T) {
+	root := repository(t)
+	store := runevidence.Store{Dir: runevidence.Locate(filepath.Join(root, ".git"))}
+	commit := strings.Repeat("a", 40)
+	const outcome = `{"durationGranularity":"file","durationMs":12,"durationSource":"go-test2json","outcome":"FAIL","slice":"whole","unit":"go:m/a"}`
+	both := strings.Replace(string(rvdReceipt(commit, "FAIL")), outcome,
+		strings.Replace(outcome, "whole", "1/2", 1)+","+strings.NewReplacer("whole", "2/2", "FAIL", "PASS").Replace(outcome), 1)
+	if !strings.Contains(both, `"2/2"`) {
+		t.Fatal("the receipt holds one outcome")
+	}
+	for _, step := range []struct{ receipt, want string }{{both, "failed"}, {string(rvdReceipt(commit, "PASS")), "passed"}} {
+		if _, err := store.Append([]byte(step.receipt)); err != nil {
+			t.Fatal(err)
+		}
+		d := Read(context.Background(), root, Query{Test: "go:m/a", Revision: "HEAD"})
+		if d.Runs == nil || len(d.Runs.Results) != 1 || d.Runs.Results[0].Outcome != step.want {
+			t.Fatalf("runs %+v, want %s", d.Runs, step.want)
+		}
+	}
+}

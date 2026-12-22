@@ -5,6 +5,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"testing"
@@ -253,6 +254,43 @@ func TestJavaSiblingSourceWidensCrossLanguageDependency(t *testing.T) {
 	other := affected.Select(graph, []string{"core/src/main/kotlin/com/ex/core/Other.kt"})
 	if other.Scope != affected.ScopeBounded {
 		t.Fatalf("other scope=%s unknown=%v", other.Scope, other.Unknown)
+	}
+}
+
+// The Java plugin owns no build file and models no module graph, so a changed
+// Kotlin-script build file must not bound a plan while Java it configures exists.
+func TestBuildFileChangeIsUnboundedWhileJavaExists_JATV0001(t *testing.T) {
+	root := t.TempDir()
+	configs := []string{"settings.gradle.kts", "build.gradle.kts", "app/build.gradle.kts", "lib/build.gradle.kts", "gradle/libs.versions.toml"}
+	for _, config := range configs {
+		write(t, root, config, "\n")
+	}
+	write(t, root, "tools/gradle/libs.versions.toml", "\n")
+	write(t, root, "app/src/test/java/a/MTest.java", "package a;\nimport org.junit.Test;\npublic class MTest { @Test public void t() {} }\n")
+	scope := func(config string) string {
+		t.Helper()
+		graph, err := affected.Build(context.Background(), root, New())
+		if err != nil {
+			t.Fatal(err)
+		}
+		return affected.Select(graph, []string{config}).Scope
+	}
+	for _, config := range configs {
+		if got := scope(config); got != affected.ScopeUnknown {
+			t.Errorf("%s: scope=%s, want UNKNOWN: a Java test depends on it", config, got)
+		}
+	}
+	// A catalog reaches only its own build, which holds no Java here.
+	if got := scope("tools/gradle/libs.versions.toml"); got != affected.ScopeBounded {
+		t.Errorf("unrelated catalog: scope=%s, want BOUNDED", got)
+	}
+	if err := os.Remove(filepath.Join(root, "app/src/test/java/a/MTest.java")); err != nil {
+		t.Fatal(err)
+	}
+	for _, config := range configs {
+		if got := scope(config); got != affected.ScopeBounded {
+			t.Errorf("%s: scope=%s without Java, want BOUNDED", config, got)
+		}
 	}
 }
 
@@ -555,17 +593,49 @@ func TestBuildConfigurationChangeReachesEveryTest(t *testing.T) {
 }
 
 func TestBuildLogicChangeReachesEveryTest(t *testing.T) {
-	root := t.TempDir()
-	write(t, root, "settings.gradle.kts", "rootProject.name = \"fixture\"\n")
-	write(t, root, "buildSrc/src/main/kotlin/TestConvention.kt", "class TestConvention\n")
-	write(t, root, "app/src/test/kotlin/example/ExampleTest.kt", junit("example", "ExampleTest", "example.Subject"))
-	graph, err := affected.Build(context.Background(), root, New())
-	if err != nil {
-		t.Fatal(err)
+	for _, convention := range []string{
+		"buildSrc/src/main/kotlin/TestConvention.kt",
+		"tooling/buildSrc/src/main/kotlin/TestConvention.kt",
+		"build-logic/src/main/kotlin/TestConvention.kt",
+		"tooling/build-logic/src/main/kotlin/TestConvention.kt",
+	} {
+		root := t.TempDir()
+		write(t, root, "settings.gradle.kts", "rootProject.name = \"fixture\"\n")
+		write(t, root, convention, "class TestConvention\n")
+		write(t, root, "app/src/test/kotlin/example/ExampleTest.kt", junit("example", "ExampleTest", "example.Subject"))
+		graph, err := affected.Build(context.Background(), root, New())
+		if err != nil {
+			t.Fatal(err)
+		}
+		plan := affected.Select(graph, []string{convention})
+		if got := plan.SelectedTests(); len(got) != 1 || got[0] != "app/src/test/kotlin/example/ExampleTest.kt" {
+			t.Fatalf("%s selected=%v", convention, got)
+		}
 	}
-	plan := affected.Select(graph, []string{"buildSrc/src/main/kotlin/TestConvention.kt"})
-	if got := plan.SelectedTests(); len(got) != 1 || got[0] != "app/src/test/kotlin/example/ExampleTest.kt" {
-		t.Fatalf("selected=%v", got)
+}
+
+// A test of the build logic itself runs when it or that logic changes.
+func TestBuildLogicOwnTestStaysRunnable(t *testing.T) {
+	const appTest = "app/src/test/kotlin/example/ExampleTest.kt"
+	for _, build := range []string{"buildSrc", "tooling/buildSrc", "build-logic", "tooling/build-logic"} {
+		root := t.TempDir()
+		convention := build + "/src/main/kotlin/Conv.kt"
+		own := build + "/src/test/kotlin/ConvTest.kt"
+		write(t, root, "settings.gradle.kts", "rootProject.name = \"fixture\"\n")
+		write(t, root, convention, "import org.gradle.api.tasks.testing.Test\nclass Conv\n")
+		write(t, root, own, "import org.junit.Test\nclass ConvTest { @Test fun works() { Conv() } }\n")
+		write(t, root, appTest, junit("example", "ExampleTest", "example.Subject"))
+		graph, err := affected.Build(context.Background(), root, New())
+		if err != nil {
+			t.Fatal(err)
+		}
+		for changed, want := range map[string][]string{own: {own}, convention: {appTest, own}} {
+			got := affected.Select(graph, []string{changed}).SelectedTests()
+			slices.Sort(got)
+			if !slices.Equal(got, want) {
+				t.Errorf("%s selected=%v want %v", changed, got, want)
+			}
+		}
 	}
 }
 

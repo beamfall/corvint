@@ -153,7 +153,8 @@ func TestRNCV1013CLIFullCommandScenarios(t *testing.T) {
 	t.Run("old CI path ignored for adopters", func(t *testing.T) {
 		root, log := pytestAdopter(t, map[string]string{".github/cishards/test-commands.json": `{"profile": "corvint-test-commands/0", "go": {"env": {}, "flags": []}, "languages": {"python": ["make", "py"]}}`})
 		code, stderr := run(t, root)
-		if code != 0 || !strings.Contains(stderr, "DEFAULT pytest@.") || strings.Contains(stderr, "NOTICE") {
+		if code != 0 || !strings.Contains(stderr, "DEFAULT pytest@.") || strings.Contains(stderr, "NOTICE") ||
+			strings.Count(stderr, "corvint-test: IGNORED .github/cishards/test-commands.json: found but not read in this repository; move it to .corvint/test-commands.json\n") != 1 {
 			t.Fatalf("exit %d stderr %s", code, stderr)
 		}
 		if got := launched(t, log); got != "python --version\npython -m pytest\n" {
