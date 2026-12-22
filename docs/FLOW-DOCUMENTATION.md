@@ -88,7 +88,9 @@ claim kinds use the existing corpus adoption contract. No source or provider com
 unknown module records with nested contents outside coverage. Finalize scopes each regular
 superproject source file separately so a gitlink is never submitted as a missing blob. The generic
 `docs corpus manifest` scope rules remain unchanged; use flow finalization for this profile.
-Gitlink identity changes appear separately in `opaque_changes` and make check fail closed.
+Gitlink identity changes appear separately in `opaque_changes` and make check fail closed. A gap
+found in the scope is only in `generation.json`, so check lists gap changes in `added_gaps` and
+`retired_gaps`, and either one makes it report drift.
 
 ## Original journeys, tests and accepted variations
 

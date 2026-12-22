@@ -487,3 +487,28 @@ func TestDMFV1013ConsumeStaleNamesBothRevisions(t *testing.T) {
 		t.Fatalf("edited draft at the current commit: %s", stderr)
 	}
 }
+
+// AFU-V1-045, DMF-V1-002: a manifest gap only one of the two generations has makes the flows part
+// STALE and is named with its text, for the manifest that records it.
+func TestAFUV1045DocsCheckNamesGapChanges(t *testing.T) {
+	root := docsCheckFlowsRepository(t)
+	saved := docsCheckRevision
+	t.Cleanup(func() { docsCheckRevision = saved })
+	docsCheckRevision = func(ctx context.Context, root string, previous []byte, revision, output string) (flowdocs.Check, error) {
+		check, err := saved(ctx, root, previous, revision, output)
+		check.AddedGaps, check.RetiredGaps, check.Clean = []string{"a new gap"}, []string{"an old gap"}, false
+		return check, err
+	}
+	code, report, stderr := runDocsCheckCLI(t, root)
+	if code != 1 || len(report.Parts) != 3 || report.Parts[1].State != "STALE" {
+		t.Fatalf("docs check %d %+v %s", code, report, stderr)
+	}
+	got := []string{}
+	for _, item := range report.Parts[1].Stale {
+		got = append(got, item.Path+": "+item.Detail)
+	}
+	want := []string{"docs/flows/generation.json: gap added: a new gap", "docs/flows/generation.json: gap retired: an old gap"}
+	if !slices.Equal(got, want) {
+		t.Fatalf("stale items %q, want %q", got, want)
+	}
+}

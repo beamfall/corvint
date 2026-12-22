@@ -339,3 +339,153 @@ func TestAFUV1045PreviousVersionRecordStillReads(t *testing.T) {
 		}
 	}
 }
+
+// TestAFUV1045PageTextPointsToTheRecord (AFU-V1-045, V1-5599): a page says where its source revision
+// is recorded, a README lists the gaps every generation of its kind has and points to
+// generation.json for those of its scope, and a citation keeps a revision that is not the source's.
+func TestAFUV1045PageTextPointsToTheRecord(t *testing.T) {
+	ctx := context.Background()
+	root, first := fixture(t, map[string]string{"app/view.ts": "export function View() {\n fetch('/api');\n}\n"})
+	for name, inventory := range map[string][]byte{"declaration flows": nil, "declared inventory": []byte(stableInventory)} {
+		r, err := Generate(ctx, root, Options{Revision: first, Scope: "app", Flows: inventory})
+		if err != nil {
+			t.Fatal(err)
+		}
+		want := slices.Clone(sourceGaps)
+		if inventory != nil {
+			want = append(want, inventoryRelationsGap)
+		}
+		want = append(want, "Gaps found in this scope, opaque gitlinks included, are listed in generation.json gaps.")
+		readmes := 0
+		for page, text := range r.Files {
+			if !strings.HasSuffix(page, ".md") {
+				continue
+			}
+			if !strings.Contains(string(text), "\n\nSource revision: recorded in generation.json. Trust: generated.") {
+				t.Errorf("%s: %s does not say where its revision is recorded", name, page)
+			}
+			if !strings.HasSuffix(page, "/README.md") {
+				continue
+			}
+			readmes++
+			for _, gap := range want {
+				if !strings.Contains(string(text), quote(gap)) {
+					t.Errorf("%s: %s does not list %q", name, page, gap)
+				}
+			}
+			if listed := strings.Contains(string(text), quote(inventoryRelationsGap)); listed != (inventory != nil) {
+				t.Errorf("%s: %s lists the inventory gap: %v", name, page, listed)
+			}
+		}
+		if readmes == 0 {
+			t.Fatalf("%s: no README", name)
+		}
+	}
+
+	corpus := journeyCorpus(t, root, first, "first.json")
+	r, err := Generate(ctx, root, Options{Revision: first, Scope: "app", Corpus: corpus})
+	if err != nil {
+		t.Fatal(err)
+	}
+	m := r.Manifest
+	historical := strings.Repeat("7", 40)
+	texts := func() string {
+		all := ""
+		for _, paragraph := range contextParagraphs(m, m.Flows[0]) {
+			all += paragraph.text
+		}
+		return all
+	}
+	if got := texts(); !strings.Contains(got, " @ source revision; span ") || strings.Contains(got, first) {
+		t.Fatalf("a citation of the source revision carries it: %s", got)
+	}
+	// The journey keeps an anchor at the source revision, and gains a historical witness.
+	journey := &m.Corpus.Journeys[0]
+	witness := journey.Evidence.Anchors[0]
+	witness.Revision = historical
+	journey.Evidence.Anchors = append(slices.Clone(journey.Evidence.Anchors), witness)
+	if got := texts(); !strings.Contains(got, " @ source revision; span ") || !strings.Contains(got, " @ "+historical+"; span ") {
+		t.Fatalf("a historical citation lost its revision: %s", got)
+	}
+}
+
+// TestAFUV1045CheckReportsGapChanges (AFU-V1-045, V1-5599): a README no longer lists a gap found in
+// one file of the scope, so the check compares the manifests' gaps and names what was added and
+// what was retired, for a version 6 record too. Equal gaps add no member to the result.
+func TestAFUV1045CheckReportsGapChanges(t *testing.T) {
+	ctx := context.Background()
+	root, first := fixture(t, map[string]string{"app/view.ts": "export function View() {\n fetch('/api');\n}\n"})
+	second := commitFiles(t, root, map[string]string{"app/routes.rb": "get dynamic_path\n"})
+	const gap = "dynamic Ruby route unresolved"
+	for _, version := range []string{"6", Version} {
+		records := map[string][]byte{}
+		for _, rev := range []string{first, second} {
+			r, err := generateVersion(ctx, root, Options{Revision: rev, Scope: "app"}, version)
+			if err != nil {
+				t.Fatal(err)
+			}
+			records[rev] = r.Files["generation.json"]
+		}
+		for _, c := range []struct {
+			name, from, to string
+			added, retired bool
+		}{
+			{"added", first, second, true, false},
+			{"retired", second, first, false, true},
+			{"unchanged", second, second, false, false},
+		} {
+			checked, err := CheckRevision(ctx, root, records[c.from], c.to, "")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if slices.Contains(checked.AddedGaps, gap) != c.added || slices.Contains(checked.RetiredGaps, gap) != c.retired {
+				t.Errorf("version %s %s: added %q retired %q", version, c.name, checked.AddedGaps, checked.RetiredGaps)
+			}
+			data, err := doccorpus.Encode(checked)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if bytes.Contains(data, []byte(`"added_gaps"`)) != c.added || bytes.Contains(data, []byte(`"retired_gaps"`)) != c.retired {
+				t.Errorf("version %s %s: result members %s", version, c.name, data)
+			}
+		}
+	}
+
+	// Nothing but the gap changed, so the comparison of the gaps alone makes the check not clean.
+	previous, err := Generate(ctx, root, Options{Revision: first, Scope: "app"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	out := filepath.Join(t.TempDir(), "output")
+	if err := Materialize(out, previous); err != nil {
+		t.Fatal(err)
+	}
+	checked, err := CheckRevision(ctx, root, previous.Files["generation.json"], second, out)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if checked.Clean || len(checked.AddedGaps) == 0 || len(checked.OutputDifferences)+len(checked.Added)+len(checked.Retired)+len(checked.OpaqueChanges) != 0 {
+		t.Fatalf("a new gap alone: %+v", checked)
+	}
+}
+
+// TestAFUV1045GitlinkGapIsAnOpaqueChange (AFU-V1-045): a gitlink bump changes a gap that names its
+// commit; opaque_changes reports it, and the gap comparison does not repeat it.
+func TestAFUV1045GitlinkGapIsAnOpaqueChange(t *testing.T) {
+	ctx := context.Background()
+	root, first := fixture(t, map[string]string{"app/view.ts": "export function View() {\n fetch('/api');\n}\n"})
+	bump := func(commit string) string {
+		git(t, root, "update-index", "--add", "--cacheinfo", "160000,"+commit+",app/opaque")
+		git(t, root, "commit", "-qm", "gitlink")
+		return git(t, root, "rev-parse", "HEAD")
+	}
+	before := bump(first)
+	r, err := Generate(ctx, root, Options{Revision: before, Scope: "app"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	checked, err := CheckRevision(ctx, root, r.Files["generation.json"], bump(before), "")
+	if err != nil || len(checked.OpaqueChanges) != 1 || len(checked.AddedGaps)+len(checked.RetiredGaps) != 0 {
+		t.Fatalf("gitlink bump: %v %+v", err, checked)
+	}
+}

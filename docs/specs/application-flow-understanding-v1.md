@@ -1144,8 +1144,13 @@ accepted variation, or a replacement for independent application/browser qualifi
   revision stays in the citation. A flow README lists only the gaps every generation has and points to
   `generation.json` for the gaps found in the scope, opaque gitlinks included. So a generation at a
   later revision that does not change a flow's content leaves that flow's pages byte-identical
-  (`TestAFUV1045PagesAreStableAcrossRevisions`), while an edited, missing or extra page, a stale record
-  and a changed member are still drift (`TestAFUV1045StablePagesStillReportDrift`). A version 6
+  (`TestAFUV1045PagesAreStableAcrossRevisions`), while an edited, missing or extra page, a stale
+  record and a changed member are still drift (`TestAFUV1045StablePagesStillReportDrift`). Because
+  a page does not show those gaps, check compares the gaps of the two manifests: `added_gaps` and
+  `retired_gaps` list the texts only the target or only the previous generation has, each absent
+  when empty, and either one is drift, for a version 6 manifest too
+  (`TestAFUV1045CheckReportsGapChanges`). The gap of an opaque gitlink is reported only in
+  `opaque_changes`. A version 6
   manifest still reads: it rederives with the page text of version 6 and keeps its version in
   `finalize` (`TestAFUV1045PreviousVersionRecordStillReads`). Byte checking compares the original rendered directory,
   including missing/extra/changed files, without writing anything. `docs flows generate` records an
