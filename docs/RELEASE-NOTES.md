@@ -56,8 +56,8 @@ with every passage verified, and the DCS-V1-404 ranking evaluation was identical
 - **Live sessions.** A watched file that is deleted, or edited just before a run settles, counts as
   a change.
 - **Change evidence.** Both verifiers read a runner receipt only against the plan whose digest it
-  records. A coverage path is credited to the longest tracked path it ends in. A failing result is
-  not hidden by a passing one in the same record.
+  records. A Go coverage path is credited to the file its module declares, not to another file
+  with the same name. A failing result is not hidden by a passing one in the same record.
 - **Run cleanup.** A timed-out JavaScript or Ruby coverage run ends together with its workers, and
   a suite run ends when its command exits.
 - **Toolchain.** Built with go1.27.5 ([decision 0602](decisions/0602-go-1-27-5-revision-admitted-2026-12-20.md)).
@@ -96,8 +96,6 @@ All of these were `experimental`. There is no replacement command.
   relative to `--root`.
 - Live sessions: a watched file that becomes unreadable, larger than 16 MiB or not a regular file
   while the session is idle does not clear the last `passed` result. Run the session again.
-- Line coverage: in a nested Go module whose import path leaves out its directory, coverage can be
-  credited to a file of the same name at the repository root.
 - RSpec with its stock JSON formatter: a dry run set in spec code, or only inside a container, cannot
   be detected. The Corvint formatter detects both.
 - Gradle: a module dependency added by a binary plugin or held in a variable is not seen when that
