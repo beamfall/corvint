@@ -1439,7 +1439,7 @@ m=$(rg rev-list --first-parent --merges "$rbase..$rhead" | cut -c1-12 | tr '\n' 
   $out == *'commits=5 first-parent-merges=2 corvint=Corvint stub'* ]] || fail "packet header: $out"
 [[ $(sed -n '/^## Lane overlap/,/^$/p' <<< "$out" | sed 1d) == "shared.txt merges=2 ${m% }" ]] || fail "packet overlap: $out"
 [[ $out == *"## corvint impact --base $rbase"$'\n'"args: --root "*" impact --base $rbase"$'\n''impact line 1'* ]] &&
-  [[ $out == *$'impact line 4\nexit=0\n'* ]] || fail "packet impact section: $out"
+  [[ $out == *$'impact line 4\nexit=0' ]] || fail "packet impact section: $out"
 out=$(BATCH_REVIEW_LINES=2 packet "$rbase" HEAD)
 [[ $out == *$'impact line 1\n... 3 more lines elided (BATCH_REVIEW_LINES=2)\nexit=0'* ]] || fail "packet bound: $out"
 out=$(STUB_CORVINT=hang BATCH_REVIEW_TIMEOUT=1 packet "$rbase")
@@ -1970,16 +1970,18 @@ grep -Eq '^heavy.sh: slot 1/1 after [1-9]' "$pol/err" || fail "a foreign HEAVY_H
 ok
 fi
 if selected admission 29; then
-# ASD-V0-930: the Makefile admits build, tasks-build, doc-gates and batch-precheck
+# ASD-V0-930: the Makefile admits build, doc-gates and batch-precheck
 # through HEAVY_ADMIT, script/heavy.sh by default and empty under CI. Both doc-gates lines carry it: the
 # script/doc-gates-summary.sh make and the conformance/use-cases-v0 run.
 # The probe rule is read from stdin, not --eval, which GNU Make 3.81 (macOS) lacks.
 adm() { (cd "$script/.." && printf 'heavy-admit-show: ; @printf "[%%s]\\n" "$(HEAVY_ADMIT)"\n' |
   env -u CI -u HEAVY_ADMIT "$@" make -s --no-print-directory -f Makefile -f - heavy-admit-show); }
 [[ $(adm) == '[script/heavy.sh --admit-only]' && $(adm CI=true) == '[]' && $(adm HEAVY_ADMIT=) == '[]' ]] || fail "HEAVY_ADMIT default: $(adm) $(adm CI=true)"
-(cd "$script/.." && make -n --no-print-directory HEAVY_ADMIT=WRAP build tasks-build batch-precheck 2> /dev/null) > "$tmp/admit.out"
-(cd "$script/.." && make -n --no-print-directory HEAVY_ADMIT=echo doc-gates 2> /dev/null) >> "$tmp/admit.out"
-[[ $(grep -c '^WRAP env GOCACHE=.* go build ' "$tmp/admit.out") == 2 ]] && grep -Eq '^(BATCH_PRECHECK_LANE_CLOSEOUT=0 )?WRAP script/batch-precheck.sh' "$tmp/admit.out" &&
+(cd "$script/.." && make -n --no-print-directory HEAVY_ADMIT=WRAP build batch-precheck 2> "$tmp/err") > "$tmp/admit.out" ||
+  fail "make cannot expand build and batch-precheck: $(cat "$tmp/err")"
+(cd "$script/.." && make -n --no-print-directory HEAVY_ADMIT=echo doc-gates 2> "$tmp/err") >> "$tmp/admit.out" ||
+  fail "make cannot expand doc-gates: $(cat "$tmp/err")"
+[[ $(grep -c '^WRAP env GOCACHE=.* go build ' "$tmp/admit.out") == 1 ]] && grep -Eq '^(BATCH_PRECHECK_LANE_CLOSEOUT=0 )?WRAP script/batch-precheck.sh' "$tmp/admit.out" &&
   grep -Eq '^script/doc-gates-summary\.sh echo ([^ ]*/)?make --no-print-directory --keep-going -j[1-9][0-9]* doc-gate/' "$tmp/admit.out" &&
   grep -qx 'echo env GOTOOLCHAIN=local go run ./conformance/use-cases-v0' "$tmp/admit.out" ||
   fail "a heavy Makefile target is not admitted through HEAVY_ADMIT: $(cat "$tmp/admit.out")"
