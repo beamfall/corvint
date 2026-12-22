@@ -971,6 +971,14 @@ func packageBounds(module, root string, paths []string) ([]string, error) {
 		}
 		for _, rule := range index.attributeStructure(p) {
 			bind(rule.directories, rule.kind, p)
+			// A package whose tests alone run a reached command's binary runs
+			// that command's code, and no plan stands behind this listing to
+			// add it as execUsersOf does for a selection (AFP-V0-2993).
+			if rule.kind == "frontier" {
+				for _, directory := range rule.directories {
+					bind(index.testRunners[directory], rule.kind, p)
+				}
+			}
 		}
 		if resolvedReaders(p) {
 			bind(boundedReaders(index.resolvingReaders(p), scopes, nil, p), "reader", p)
