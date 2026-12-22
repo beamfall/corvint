@@ -67,8 +67,10 @@ const PathTokenBound = "path-token-bound"
 // bears whichever witness won (AFP-V0-581 (2)).
 func (graph *Graph) readers(reached map[string]Witness, dirty []string) (narrowed, reads map[string]bool) {
 	split := make([][]string, len(dirty))
+	shapes := make([]pathShape, len(dirty))
 	for i, dirtyPath := range dirty {
 		split[i] = strings.Split(dirtyPath, "/")
+		shapes[i] = shapeOf(split[i])
 	}
 	narrowed = make(map[string]bool)
 	reads = make(map[string]bool)
@@ -90,7 +92,7 @@ func (graph *Graph) readers(reached map[string]Witness, dirty []string) (narrowe
 			if content[i] != nil && !graph.listingMayChange(dirtyPath) {
 				unitTokens = content[i]
 			}
-			if !namesAny(unitTokens, split[j], goUnit && !resolvedEvidence(dirtyPath)) {
+			if !namesAnyShaped(unitTokens, split[j], shapes[j], goUnit && !resolvedEvidence(dirtyPath)) {
 				continue
 			}
 			if graph.foreignTestFile(id, dirtyPath) && !namesFileName(unitTokens, split[j]) {
@@ -987,8 +989,15 @@ func (graph *Graph) splitPathTokens() [][]pathToken {
 // drops the V1-0290 file-name-only rule: a Go unit's lone component names a
 // directory component too, for a path other than a CEM (AFP-V0-2203).
 func namesAny(tokens []pathToken, parts []string, anyDepth bool) bool {
-	for _, token := range tokens {
-		if token.namesAt(parts, anyDepth) {
+	return namesAnyShaped(tokens, parts, shapeOf(parts), anyDepth)
+}
+
+// namesAnyShaped is namesAny for a caller that matches one path against many
+// units and so takes its shape once. The shape only skips tokens no run of
+// which can match.
+func namesAnyShaped(tokens []pathToken, parts []string, shape pathShape, anyDepth bool) bool {
+	for index := range tokens {
+		if tokens[index].needs.within(shape) && tokens[index].namesAt(parts, anyDepth) {
 			return true
 		}
 	}
@@ -996,14 +1005,75 @@ func namesAny(tokens []pathToken, parts []string, anyDepth bool) bool {
 }
 
 // pathToken is a token's componentRuns with namesPath's file-name-only rule
-// for a lone component decided once.
+// for a lone component decided once, and the shape every path it names has.
 type pathToken struct {
 	runs     []run
 	nameOnly bool
+	needs    pathShape
 }
 
 func newPathToken(value string) pathToken {
-	return pathToken{runs: componentRuns(value), nameOnly: !strings.HasPrefix(value, "/") && !strings.Contains(value, "..")}
+	token := pathToken{runs: componentRuns(value), nameOnly: !strings.HasPrefix(value, "/") && !strings.Contains(value, "..")}
+	for index, candidate := range token.runs {
+		// Any one run may name the path, so only what all of them need is
+		// needed by the token.
+		if needs := candidate.shape(); index == 0 {
+			token.needs = needs
+		} else {
+			token.needs = pathShape{token.needs.whole & needs.whole, token.needs.starts & needs.starts, token.needs.ends & needs.ends}
+		}
+	}
+	return token
+}
+
+// pathShape is three hashed sets over path components: the whole names, how
+// they start and how they end (their first or last byte, and two bytes). A run
+// matches a path only if each set of its own is within the path's (matchesAt),
+// so comparing shapes refutes a match without comparing strings; a shape that
+// is within proves nothing.
+type pathShape struct{ whole, starts, ends uint64 }
+
+func (needs pathShape) within(path pathShape) bool {
+	return needs.whole&^path.whole|needs.starts&^path.starts|needs.ends&^path.ends == 0
+}
+
+func shapeOf(parts []string) pathShape {
+	var shape pathShape
+	for _, part := range parts {
+		if part == "" {
+			continue
+		}
+		shape.whole |= shapeBit(part)
+		shape.starts |= shapeBit(part[:1]) | shapeBit(part[:min(2, len(part))])
+		shape.ends |= shapeBit(part[len(part)-1:]) | shapeBit(part[max(0, len(part)-2):])
+	}
+	return shape
+}
+
+// shape is what matchesAt requires of the components the run matches.
+func (candidate run) shape() pathShape {
+	var shape pathShape
+	last := len(candidate.components) - 1
+	for position, component := range candidate.components {
+		switch {
+		case position == 0 && candidate.partialFirst && position != last:
+			shape.ends |= shapeBit(component[max(0, len(component)-2):])
+		case position == last && candidate.partialLast:
+			shape.starts |= shapeBit(component[:min(2, len(component))])
+		default:
+			shape.whole |= shapeBit(component)
+		}
+	}
+	return shape
+}
+
+// shapeBit hashes a name (FNV-1a) to one bit.
+func shapeBit(name string) uint64 {
+	hash := uint32(2166136261)
+	for index := range len(name) {
+		hash = (hash ^ uint32(name[index])) * 16777619
+	}
+	return 1 << (hash >> 26)
 }
 
 type run struct {
