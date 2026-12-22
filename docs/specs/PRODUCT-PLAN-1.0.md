@@ -1419,7 +1419,8 @@ list.
     against a running app). Named repositories (G12a, each checked against the rule first, any swap
     reported; NOT_VERIFIED): Go `prometheus/prometheus` (alternate `cli/cli`); Vitest `vuejs/core`
     (`vitejs/vite`); Jest `prettier/prettier` (`babel/babel`); Playwright
-    `freeCodeCamp/freeCodeCamp` (`RocketChat/Rocket.Chat`); pytest `pydantic/pydantic`
+    `freeCodeCamp/freeCodeCamp` (`RocketChat/Rocket.Chat`; swapped on 2026-12-22 for
+    `jupyterlab/jupyterlab` by the owner's answer quoted in PRR-V1-010); pytest `pydantic/pydantic`
     (`pallets/flask`); RSpec `rubocop/rubocop` (`thoughtbot/factory_bot`); Minitest `rails/rails`
     activesupport (`jekyll/jekyll`). Held-out pools are sealed before the M5a candidate tag is
     pushed, and the draw record is committed before any fault is generated for a drawn repository

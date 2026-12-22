@@ -34,6 +34,10 @@ check. A field that is absent or null is refused with `evidence-missing`, never 
 an empty list as `[]`. `check-manifest` lists as `open` what is not pinned yet, version ranges
 included. An empty `mirror` means the owner has not created that mirror; no URL is assumed.
 
+The suite time is elapsed CI time (PRR-V1-001): earliest start to latest end of all jobs that ran in
+the workflow run that runs that runner's tests, not the sum of the jobs. It is not the cost of a
+replay: the jobs of the recorded JupyterLab run last 14.2 minutes elapsed and 145.4 summed.
+
 A swap needs a measured value of the primary that fails. For the green rate and the suite time,
 `check-swap` also accepts proof that the rule's source does not exist for the primary: a
 `NOT_OBSERVED` value with a reason, a date and an https URL of that repository on `github.com` or

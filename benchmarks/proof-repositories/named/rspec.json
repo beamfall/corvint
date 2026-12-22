@@ -56,8 +56,8 @@
     },
     "suiteMinutes": {
       "status": "OBSERVED",
-      "value": 2.3,
-      "method": "ci-job-duration: Spec on Ubuntu with Ruby 4.0; job start to end, setup included",
+      "value": 15.4,
+      "method": "elapsed CI time: earliest start to latest end of the 18 jobs that ran in the workflow run; every Ruby version and platform",
       "source": "https://api.github.com/repos/rubocop/rubocop/actions/runs/50846088878/jobs",
       "commit": "e2c13ec9a7fef56ca568b6fc7f56fe75fadeb40e",
       "date": "2026-12-22"
@@ -85,6 +85,7 @@
     "dependabot/dependabot-core"
   ],
   "notes": [
+    "In 30 successful runs of the window the elapsed time had a median of 16.3 and a maximum of 36.6 minutes. Thirteen of them were pushed within about 80 seconds on 2026-12-18 and waited for runners; 10 of those took more than 30 minutes, although their summed job time was normal. The highest value outside that group is 16.7.",
     "The repository commits no Gemfile.lock; its Gemfile and gemspec are hashed instead.",
     "dependabot/dependabot-core had no default-branch push run of ci.yml in the window, so its green rate is NOT_OBSERVED."
   ]

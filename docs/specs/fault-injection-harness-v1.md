@@ -94,9 +94,10 @@ superseded by A17: "exactly 30 reverts of real bug fixes, chosen by the revert s
 recorded in the pre-registration".
 
 Flow-reaching faults (decided 2026-11-09 under R42, A16). The Playwright set MUST hold at least 20
-faults in code reached by a linked flow. The flows are those of the pinned freeCodeCamp repository
+faults in code reached by a linked flow. The flows are those of the pinned JupyterLab repository
 (10 flows with at least 40 owner-accepted links), frozen and hashed into its manifest before this
-set is sealed (PRR-V1-003).
+set is sealed (PRR-V1-003). (Amended 2026-12-22 by the owner's answer quoted in PRR-V1-010; it named
+freeCodeCamp before.)
 
 **Scenario: Same rule, same thirty**
 - GIVEN one rule-file hash and one frame of qualifying PRs

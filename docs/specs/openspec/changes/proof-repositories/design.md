@@ -25,10 +25,11 @@ Status: proposed (2026-11-09). Requirement text lives in `specs/proof-repositori
    (owner decision R19 (2026-11-09)).
 8. Cypress is dropped from 1.0 and listed as post-1.0 (owner decision R6 (2026-11-09)).
 9. Flows on the pinned Playwright repository (decided 2026-11-09 under R42, A16). Agents write the
-   flow declarations on the freeCodeCamp pin; the owner accepts links per flow. Target: 10 flows
+   flow declarations on the JupyterLab pin; the owner accepts links per flow. Target: 10 flows
    with at least 40 accepted links, accepted in one sitting by 2026-12-04, then frozen and hashed
    into the manifest before the Playwright fault set is sealed. The acceptances are the owner's
-   act. The 10 and the 40 are panel numbers; freeCodeCamp's spec count is NOT_VERIFIED.
+   act. The 10 and the 40 are panel numbers. (Amended 2026-12-22: JupyterLab replaces
+   freeCodeCamp by the owner's answer quoted in PRR-V1-010.)
 10. Qualification mirrors (decided 2026-11-09 under R42, N4; low confidence). Seven public mirrors
     `beamfall/corvint-qual-<runner>` (`go`, `vitest`, `jest`, `playwright`, `pytest`, `rspec`,
     `minitest`) are needed by 2026-11-27. Each is a pushed copy of the pinned commit, not a GitHub
@@ -83,6 +84,9 @@ hashed.
 | RSpec | rubocop/rubocop | MIT | `.rspec` (`--require spec_helper`); `spec/` | 1226 | passes checked criteria |
 | Minitest | rails/rails, `activesupport/` | MIT | `activesupport.gemspec:41` depends on `minitest >= 5.1`; `activesupport/test/` | 2099 (whole repository) | passes checked criteria; PR count is for the whole repository |
 
+Swapped since: the Go, Jest, Playwright, pytest and Minitest entries of this table. The manifests in
+`benchmarks/proof-repositories/named/` hold the current repositories.
+
 Alternates. Entries marked "withdrawn (R21)" name a repository that was held out under R21 and is
 now a held-out pool candidate (H3); it stays out of the named set and cannot be used as a swap
 while it is in a pool.
@@ -114,9 +118,10 @@ repeats the helm/helm checks when the Go pool is assembled.
 
 Open points on the primary seven:
 
-- freeCodeCamp: whether its Playwright suite drives a running application that can be started in a
-  pinned image, and whether it finishes within 30 minutes, are NOT_VERIFIED. Its repository is large
-  (GitHub reports 584,606 KB).
+- Settled 2026-12-22: freeCodeCamp failed on tests and green rate, and jupyterlab/jupyterlab
+  replaces it (PRR-V1-010). Earlier wording: freeCodeCamp: whether its Playwright suite drives a
+  running application that can be started in a pinned image, and whether it finishes within 30
+  minutes, are NOT_VERIFIED. Its repository is large (GitHub reports 584,606 KB).
 - rails/rails: the rule's PR and test counts should be read for `activesupport/` alone. The count of
   PRs touching `activesupport/` was not measured (NOT_VERIFIED).
 
@@ -153,7 +158,7 @@ is no longer untouched under G12 and must not enter any held-out pool.
 - Four sealed pool files of at least 5 candidates each, with their hashes committed before the
   first candidate tag; the draw record (seed, indexes, drawn slugs); and the drawn list with
   each repository's pin, check results and hash.
-- The freeCodeCamp flow file hash in its manifest, with 10 flows and at least 40 accepted links
+- The JupyterLab flow file hash in its manifest, with 10 flows and at least 40 accepted links
   (A16), and the seven mirror URLs once the owner has created the mirrors (N4).
 - Go tests for rule-hash mismatch, pin mismatch, held-out swap refusal, pool-seal refusal on a
   failed check, deterministic draw, no-redraw refusal, touched-repository refusal, short pool,
@@ -168,7 +173,8 @@ V1-0019 single untouched repository. Requirement IDs are retired, not reused.
 
 - Decided, R42 (panel pick) A13: swaps (pytest, RSpec and others) are made by rule and reported
   (PRR-V1-010). Two cases still go to the owner when they arise: a Minitest alternate that is a
-  second Rails component, and Playwright if freeCodeCamp fails with no passing candidate.
+  second Rails component, and Playwright if freeCodeCamp fails with no passing candidate. The
+  second one arose and is decided: JupyterLab (owner's answer, 2026-12-22, quoted in PRR-V1-010).
 - Settled, owner decision H3 (2026-11-10): held-out repositories are a seeded draw that is never
   redrawn. Earlier wording, superseded by H3: owner decision R21 (2026-11-09), a fixed list
   (fastapi, solidus, payload) with a failing one returned to the owner, and A14 (decided
@@ -181,7 +187,7 @@ V1-0019 single untouched repository. Requirement IDs are retired, not reused.
   frozen with the manifest (review completeness F16). It can only start after the draw. Settled
   (decided 2026-11-09 under R42, N7): N7 is closed by A12, and A14 added the Go repository on the
   same terms.
-- Open for the owner to act on, not to decide: the link acceptances on the freeCodeCamp pin by
+- Open for the owner to act on, not to decide: the link acceptances on the JupyterLab pin by
   2026-12-04 (A16) and the creation of the seven mirrors by 2026-11-27 (N4).
 - Decided, R42 (panel pick) A9: held-out sets pass at up to 3 misses in 100, each published with
   its interval, filed P1 and fixed before the candidate; named sets allow zero known misses

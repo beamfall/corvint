@@ -71,8 +71,8 @@
     },
     "suiteMinutes": {
       "status": "OBSERVED",
-      "value": 7.9,
-      "method": "ci-job-duration: the job Ruby 4.0 on ubuntu-latest, which runs the whole suite; job start to end, setup included. The run is on 4d57cae33733c6694c63a08de20704639584b4d2, whose tree is the pin's tree; the pin itself has no CI run",
+      "value": 25.0,
+      "method": "elapsed CI time: earliest start to latest end of the 15 jobs that ran in the workflow run; every Ruby version and platform, lint and the VS Code extension. The run is on 4d57cae33733c6694c63a08de20704639584b4d2, whose tree is the pin's tree; the pin itself has no CI run",
       "source": "https://api.github.com/repos/Shopify/ruby-lsp/actions/runs/50712853390/jobs",
       "commit": "4d57cae33733c6694c63a08de20704639584b4d2",
       "date": "2026-12-22"
@@ -148,7 +148,7 @@
     "Replaces rails/rails, whose green rate and suite time cannot be measured by the rule: it has no GitHub Actions test workflow. That is neither a failure nor a pass. The orchestrator decided the swap under PRR-V1-010; this is not a second Rails component, so it is not one of the owner's cases.",
     "The green rate rests on a sample of only 15 completed runs. One more failure, 13 of 16 or 81.3 percent, would fail the rule. Both failed runs, 49625539209 and 49654160871, failed only in build_node (macos-latest), the VS Code extension's tests; every Minitest job in them passed.",
     "The suite needs the Git submodule test/fixtures/prism. The pinned tree fixes its commit, but fetching the pin does not fetch it.",
-    "The same CI run took 7.2 minutes on Ubuntu with Ruby 3.4, 9.7 with Ruby 3.3, and 25.0 in its slowest job, Windows with Ruby 4.0.",
+    "The Ubuntu job with Ruby 4.0, the version the pin names, runs the whole suite in 7.9 minutes. The slowest job, Windows with Ruby 4.0, took 25.0. All 13 successful runs of the window had a median elapsed time of 24.3 and a maximum of 26.8 minutes, close to the limit of 30.",
     "Both untouched searches match only this manifest and the build log, which named the repository as a candidate. Corvint's documents also name the ruby-lsp program as a language server that corvint-lsp can start; its tests use a fake server, and no Corvint run on this repository is recorded.",
     "Shopify/tapioca at 82750c1991bd2dc58f1933fb8a1acee0cc01afa9: MIT, 23 of 23 runs green, 205 merged pull requests, 15.9 to 26.4 minutes; its tests were not counted.",
     "The untouched search covers the local Corvint object store, which includes unpublished development history from 2026-09-18. History outside that store was not read (NOT_OBSERVED)."

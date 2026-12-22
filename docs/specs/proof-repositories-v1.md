@@ -16,7 +16,7 @@ Authoritative inputs: change folder `docs/specs/openspec/changes/proof-repositor
 - Claim: One pinned public repository per blocking runner, and one held-out repository per family drawn once by seed from sealed pools, carry the 1.0 selection proof.
 - Status: proposed (2026-11-09; V1-5827; change `proof-repositories`) / partial
 - Exists: `tools/proof-repositories`, seven named manifests, an unhashed rule and four sealed pools under `benchmarks/proof-repositories/`.
-- Blocked on: the owner's Playwright choice and whether suite time is elapsed or summed (task 4); the first qualification-candidate tag (tasks 6 and 7); the owner's mirrors and flow acceptances.
+- Blocked on: a reviewer's confirmation of the Rails source URL, then the rule hash (task 4; see Limits); the first qualification-candidate tag (tasks 6 and 7); the owner's mirrors and flow acceptances.
 - Read next: Requirements; Delivery and traceability; Rollback.
 
 ## User and boundary
@@ -42,8 +42,13 @@ Requirement IDs are stable. Each requirement keeps the change's text.
   committed and hashed
 
 The rule MUST be committed with its SHA-256 before any run: licence MIT, Apache-2.0 or BSD; at least
-500 tests; full suite at most 30 minutes; default-branch green rate at least 85 percent; at least
-100 merged PRs in 12 months. The green rate MUST be computed as successful runs divided by completed
+500 tests; full suite at most 30 minutes of elapsed CI time; default-branch green rate at least 85
+percent; at least 100 merged PRs in 12 months. Elapsed CI time is the time from the earliest start
+to the latest end of the jobs in the workflow run that runs that runner's tests, never the sum of
+the jobs, and it is the same for all seven runners. Every job that ran in that run counts, skipped
+jobs do not, and the run MUST be a completed run with one attempt. (Amended 2026-12-22: "elapsed CI
+time" is the owner's answer quoted in PRR-V1-010; which jobs and which run count is proposed.) The
+green rate MUST be computed as successful runs divided by completed
 runs of the repository's named test workflow on default-branch pushes over the 90 days before the
 seal, read from the GitHub Actions API; the manifest names the workflow. Each named repository's
 values MUST be measured before the rule is hashed. The Playwright repository MUST additionally run
@@ -86,11 +91,12 @@ build where used and container image digest, and the manifest itself MUST be has
 fetched at the pinned SHA, never vendored. (G1, G12)
 
 Flows on the pinned Playwright repository (decided 2026-11-09 under R42, A16). Agents write the
-flow declarations on the freeCodeCamp pin. Corvint proposes links and the owner accepts them, per
+flow declarations on the JupyterLab pin. Corvint proposes links and the owner accepts them, per
 flow, with `corvint-docs flows accept --flow ID --by NAME`. The target is 10 flows with at least 40
 accepted links, accepted in one sitting by 2026-12-04. The flow file MUST then be frozen and its
-hash recorded in the freeCodeCamp manifest before the Playwright fault set is sealed (FIH-V1-002).
-The acceptances are the owner's act. Held-out repositories get no flows (PRR-V1-007).
+hash recorded in the JupyterLab manifest before the Playwright fault set is sealed (FIH-V1-002).
+The acceptances are the owner's act. Held-out repositories get no flows (PRR-V1-007). (Amended
+2026-12-22 by the owner's answer quoted in PRR-V1-010; it named freeCodeCamp before.)
 
 Qualification mirrors (decided 2026-11-09 under R42, N4; recorded with low confidence). The seven
 named repositories each need a public mirror in the `beamfall` organisation, a pushed copy of the
@@ -106,7 +112,7 @@ after the mirror is created.
 - THEN it refuses with `pin-mismatch`
 
 **Scenario: Flow file not frozen**
-- GIVEN the freeCodeCamp manifest with no flow file hash
+- GIVEN the JupyterLab manifest with no flow file hash
 - WHEN the Playwright fault set is sealed
 - THEN sealing refuses and names the missing flow file hash
 
@@ -233,8 +239,11 @@ the rule's own source does not exist for that repository; the evidence MUST then
 the date and a source URL that shows it, on github.com or api.github.com and in the replaced
 repository. This is reported as "cannot be measured by the rule", never as a failure or a pass, and
 no other criterion may use it. Only two cases MUST go back to the owner: a Minitest alternate that
-is a second Rails component, and Playwright if freeCodeCamp fails with no passing candidate. (G12a,
-G10; R42 (panel pick) A13)
+is a second Rails component, and Playwright if freeCodeCamp fails with no passing candidate. The
+Playwright case is decided: freeCodeCamp failed, and the owner was asked "use JupyterLab as the
+Playwright proof repository, with the 30-minute limit measured as elapsed CI time?" and answered
+"all three approved" on 2026-12-22. jupyterlab/jupyterlab replaces freeCodeCamp. (G12a, G10; R42
+(panel pick) A13)
 
 **Scenario: Flask fails activity**
 - GIVEN the measured 20 merged PRs for pallets/flask
@@ -276,7 +285,8 @@ pool MUST NOT change; the draw (PRR-V1-004) reads it as sealed.
 - PRR-V1-010, a primary that cannot be measured: the tool checks that the source URL is a GitHub
   page or API address of the replaced repository. It makes no request and cannot tie the stated
   reason to that page, because the reason is a judgement about what the repository's workflows
-  contain. A reviewer has to open the URL and confirm it before the rule is hashed.
+  contain. A reviewer has to open the URL and confirm it before the rule is hashed. For Rails this
+  is still open.
 - PRR-V1-001, an edited rule: every command that reads the rule compares it with each hash
   committed for that path on main and in the first candidate tag. A copy of the rule at another
   path, or outside a repository, has no such history; the tool does not detect that.
@@ -285,16 +295,16 @@ pool MUST NOT change; the draw (PRR-V1-004) reads it as sealed.
 
 | Requirement | Task | Implementation | Evidence |
 |---|---|---|---|
-| PRR-V1-001 | 4 | `rule.go`; values measured, rule not hashed | `TestGreenRate_PRR_V1_001`, `TestRuleHashMismatch_PRR_V1_001`, `TestRuleCriteria_PRR_V1_001`, `TestHashRule_PRR_V1_001_002`, `TestFreezeListNeedsHashedRule_PRR_V1_001_004`, `TestRuleStatesEveryField_PRR_V1_001`, `TestHashedRuleBinds_PRR_V1_001`, `TestEditedRuleRefusedEverywhere_PRR_V1_001` |
-| PRR-V1-002 | 4 | `manifest.go`, `rule.go`; seven manifests, six pass | `TestObservationStates_PRR_V1_002`, `TestSwap_PRR_V1_002_010`, `TestCommittedRecords_PRR_V1_002_PRR_V1_011`, `TestHashRuleChecksSwaps_PRR_V1_002_010` |
-| PRR-V1-003 | 3 | `manifest.go`, `fetch.go`; image digests, five toolchain versions, mirrors and flow file open | `TestPinMismatch_PRR_V1_003`, `TestPinUnavailable_PRR_V1_003`, `TestFlowFileFrozen_PRR_V1_003`, `TestMirrorNotAssumed_PRR_V1_003`, `TestFetchAtPin_PRR_V1_003`, `TestVersionRangeIsOpen_PRR_V1_003` |
+| PRR-V1-001 | 4 | `rule.go`; seven repositories pass, rule not hashed | `TestGreenRate_PRR_V1_001`, `TestRuleHashMismatch_PRR_V1_001`, `TestRuleCriteria_PRR_V1_001`, `TestHashRule_PRR_V1_001_002`, `TestFreezeListNeedsHashedRule_PRR_V1_001_004`, `TestRuleStatesEveryField_PRR_V1_001`, `TestHashedRuleBinds_PRR_V1_001`, `TestEditedRuleRefusedEverywhere_PRR_V1_001` |
+| PRR-V1-002 | 4 | `manifest.go`, `rule.go`; seven manifests, all pass | `TestObservationStates_PRR_V1_002`, `TestSwap_PRR_V1_002_010`, `TestCommittedRecords_PRR_V1_002_PRR_V1_011`, `TestHashRuleChecksSwaps_PRR_V1_002_010` |
+| PRR-V1-003 | 3 | `manifest.go`, `fetch.go`; image digests, six toolchain versions, mirrors and flow file open | `TestPinMismatch_PRR_V1_003`, `TestPinUnavailable_PRR_V1_003`, `TestFlowFileFrozen_PRR_V1_003`, `TestMirrorNotAssumed_PRR_V1_003`, `TestFetchAtPin_PRR_V1_003`, `TestVersionRangeIsOpen_PRR_V1_003` |
 | PRR-V1-004 | 6 | `draw.go`; real draw NOT_RUN | `TestDeterministicDraw_PRR_V1_004`, `TestNoRedraw_PRR_V1_004`, `TestVerifyDraw_PRR_V1_004`, `TestDrawnList_PRR_V1_004_005`, `TestDrawIsProvedFromTag_PRR_V1_004`, `TestFreezeListNeedsHashedRule_PRR_V1_001_004`, `TestDrawEvidenceIsStated_PRR_V1_004_005`, `TestFixtureListIsMarked_PRR_V1_004`; no real seed yet |
 | PRR-V1-005 | 5 | `pools.go`, `draw.go`; searches recorded per entry | `TestSealPools_PRR_V1_005_011`, `TestDrawnList_PRR_V1_004_005`, `TestDrawEvidenceIsStated_PRR_V1_004_005` |
 | PRR-V1-006 | 7 | not yet built | NOT_RUN |
 | PRR-V1-007 | 8 | `heldout.go`; no held-out run yet | `TestE2EUnnarrowed_PRR_V1_007`, `TestHeldoutGate_PRR_V1_007_009`, `TestE2EInventoryIsCovered_PRR_V1_007_008` |
 | PRR-V1-008 | 8 | `heldout.go`; no verdict yet | `TestMissBound_PRR_V1_008`, `TestRefusalCeiling_PRR_V1_008`, `TestRerunComparison_PRR_V1_008`, `TestOtherBlocks_PRR_V1_007_008`, `TestRunEvidenceIsStated_PRR_V1_008`, `TestE2EInventoryIsCovered_PRR_V1_007_008`, `TestFixtureVerdictIsNoPass_PRR_V1_008`, `TestRealVerdictNeedsGate_PRR_V1_008_009` |
 | PRR-V1-009 | 8 | `heldout.go`; no held-out run yet | `TestHeldoutRunIsBound_PRR_V1_009`, `TestHeldoutGate_PRR_V1_007_009`, `TestGateRecordBindsRun_PRR_V1_009`, `TestRealVerdictNeedsGate_PRR_V1_008_009` |
-| PRR-V1-010 | 4 | `rule.go`; four swaps recorded, Playwright with the owner | `TestSwap_PRR_V1_002_010`, `TestSwapEvidenceFails_PRR_V1_010`, `TestSwapUnmeasurable_PRR_V1_010`, `TestHashRuleChecksSwaps_PRR_V1_002_010` |
+| PRR-V1-010 | 4 | `rule.go`; five swaps recorded, Playwright by the owner's answer | `TestSwap_PRR_V1_002_010`, `TestSwapEvidenceFails_PRR_V1_010`, `TestSwapUnmeasurable_PRR_V1_010`, `TestHashRuleChecksSwaps_PRR_V1_002_010` |
 | PRR-V1-011 | 5 | `pools.go`; four pools sealed 2026-12-22 | `TestSealedPoolUnchanged_PRR_V1_011`, `TestSealCommand_PRR_V1_011`, `TestCommittedRecords_PRR_V1_002_PRR_V1_011`, `TestSupersededDraftIsNoSeal_PRR_V1_011`, `TestCommittedSealBinds_PRR_V1_011`, `TestUnreadableSealRefused_PRR_V1_011` |
 
 Implementation files are in `tools/proof-repositories/`. The delivery record is

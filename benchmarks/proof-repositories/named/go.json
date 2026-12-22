@@ -51,8 +51,8 @@
     },
     "suiteMinutes": {
       "status": "OBSERVED",
-      "value": 3.6,
-      "method": "ci-job-duration: unit tests on Ubuntu 0.9 plus integration tests with the latest git 2.7, without the race detector; job start to end, setup included",
+      "value": 12.9,
+      "method": "elapsed CI time: earliest start to latest end of the 10 jobs that ran in the workflow run; unit and integration tests, the race detector and older git versions included",
       "source": "https://api.github.com/repos/jesseduffield/lazygit/actions/runs/50862414538/jobs",
       "commit": "0e4fe548bf308ff7b70a1fa739a355bd72f6a3f5",
       "date": "2026-12-22"
@@ -109,6 +109,7 @@
   },
   "notes": [
     "Replaces prometheus/prometheus, which measured 331 of 426 runs green.",
+    "The slowest job, integration tests with the race detector, took 12.9 of the 12.9 elapsed minutes. In 12 successful runs of the window the elapsed time had a median of 15.6 and a maximum of 16.6 minutes.",
     "cli/cli passes every measured criterion, but Corvint ran on its 70 rows in the full ContextBench run of 2026-10-25 (benchmarks/results/v0415-contextbench-full-2026-10-25.json), so PRR-V1-010 does not allow it as a swap.",
     "Also measured: go-task/task had 67 of 85 runs green and gohugoio/hugo took 86.9 minutes on Ubuntu, so neither could be the swap. Both stay held-out candidates, whose rule covers licence and activity only.",
     "The untouched search covers the local Corvint object store, which includes unpublished development history from 2026-09-18. History outside that store was not read (NOT_OBSERVED)."

@@ -61,8 +61,8 @@
     },
     "suiteMinutes": {
       "status": "OBSERVED",
-      "value": 2.1,
-      "method": "ci-job-duration: unit 1.0 plus e2e 1.1 on Ubuntu; job start to end, setup included",
+      "value": 1.4,
+      "method": "elapsed CI time: earliest start to latest end of the 5 jobs that ran in the workflow run; unit tests on Ubuntu and Windows, e2e, lint and type checks",
       "source": "https://api.github.com/repos/vuejs/core/actions/runs/50928659163/jobs",
       "commit": "132459294e814399d3e9e9f8f0fb8cc5bd30a4e2",
       "date": "2026-12-22"
@@ -90,6 +90,7 @@
     "vitejs/vite"
   ],
   "notes": [
+    "In 12 successful runs of the window the elapsed time had a median of 1.5 and a maximum of 1.6 minutes.",
     "The repository names no exact Node version; the runner image has to fix one.",
     "The green rate is 0.5 points above the threshold.",
     "vitejs/vite measured 200 of 372 runs green and fails the rule."

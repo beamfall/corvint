@@ -18,14 +18,15 @@ Each task names its requirement IDs and its proof.
    mirror URL field, filled only after the owner creates each mirror (N4). Requirements:
    PRR-V1-003. Proof: pin-mismatch, pin-unavailable and flow-file-not-frozen tests.
    Open: the format, the tool and the three tests are delivered. PRR-V1-003 is not met: no runner
-   image digest, five toolchain versions that are ranges or moving names, no mirror, and no
-   accepted freeCodeCamp flow file.
+   image digest, six toolchain versions that are ranges or moving names, no mirror, and no
+   accepted JupyterLab flow file.
 - [ ] 4 Measure test count, suite time, 90-day green rate (Actions API formula) and merged PRs for
    each named repository; record owner swap notes where a check fails; then commit and hash the
    rule. Requirements: PRR-V1-001, 002, 010. Proof: measured values with sources; rule hash;
    rule-hash-mismatch and held-out-swap tests.
-   Open: the seven manifests and four swaps are recorded, Shopify/ruby-lsp for Rails included; the
-   rule has no hash, because freeCodeCamp fails (owner decision).
+   Open: the seven manifests pass and five swaps are recorded, Shopify/ruby-lsp for Rails and
+   jupyterlab/jupyterlab for freeCodeCamp (owner's answer, 2026-12-22) included. The rule has no
+   hash: a reviewer has to confirm the Rails source URL first (Limits of the spec).
 - [ ] 6 Run the draw once after the first candidate tag (REL-V1-002): seed is that tag's commit SHA;
    commit the draw record, then the drawn list with each repository's pin and check results. A
    drawn repository that proves unusable is reported, not replaced or redrawn (H3). Requirements:

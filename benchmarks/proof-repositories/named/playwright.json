@@ -3,45 +3,60 @@
   "role": "named",
   "runner": "playwright",
   "repository": {
-    "slug": "freecodecamp/freecodecamp",
-    "url": "https://github.com/freecodecamp/freecodecamp",
-    "sha": "d1b2e277ec325883a47dae9f59f2c16819eeca69",
-    "commitDate": "2026-12-22"
+    "slug": "jupyterlab/jupyterlab",
+    "url": "https://github.com/jupyterlab/jupyterlab",
+    "sha": "9ae268ffc733aba7470b60bcd877e68e35c68354",
+    "commitDate": "2026-12-21"
   },
   "lockfiles": [
     {
-      "path": "package.json",
+      "path": "galata/package.json",
       "kind": "dependency-manifest",
-      "sha256": "95fcfdd80e5413f059d4596d2a477aa9732b547fcbee34d6548189fb0c22dc9f"
+      "sha256": "eaa988e15c4fe4436b417cd874addf1b81566b865c6f76ec1db3d8fb158a0573"
     },
     {
-      "path": "pnpm-lock.yaml",
+      "path": "package.json",
+      "kind": "dependency-manifest",
+      "sha256": "3613057704c60a42ec968e8e5c24ecf738495efbcced86dc0c63130b6239be7d"
+    },
+    {
+      "path": "pyproject.toml",
+      "kind": "dependency-manifest",
+      "sha256": "ccc3d005c0497911148b77ea4286f49f9cb5bf47caf92e26cc81e79a6c847230"
+    },
+    {
+      "path": "yarn.lock",
       "kind": "lockfile",
-      "sha256": "4546bb76c038f1d7b73f211d1d9b0634c9f459ce50f35b5d199f300258db87ee"
+      "sha256": "3b007aeee9780f48d52b8d78f2b175fa690d29c13110aade11578c987edd4df6"
     }
   ],
   "toolchains": [
     {
       "name": "node",
-      "version": "26",
-      "source": ".nvmrc"
+      "version": ">=20.0.0",
+      "source": "jupyterlab/staging/package.json engines"
     },
     {
-      "name": "pnpm",
-      "version": "12.29.0",
+      "name": "python",
+      "version": ">=3.11",
+      "source": "pyproject.toml requires-python"
+    },
+    {
+      "name": "yarn",
+      "version": "3.5.0",
       "source": "package.json packageManager"
     },
     {
       "name": "playwright",
-      "version": "1.66.0",
-      "source": "pnpm-lock.yaml"
+      "version": "1.66.1",
+      "source": "yarn.lock"
     }
   ],
   "browserBuild": {
     "status": "OBSERVED",
-    "text": "chromium 160.0.8195.19, revision 1259",
-    "method": "browser build that Playwright 1.66.0 installs",
-    "source": "https://api.github.com/repos/microsoft/playwright/contents/packages/playwright-core/browsers.json?ref=v1.66.0",
+    "text": "chromium 161.0.8219.4, revision 1260",
+    "method": "browser build that Playwright 1.66.1 installs",
+    "source": "https://api.github.com/repos/microsoft/playwright/contents/packages/playwright-core/browsers.json?ref=v1.66.1",
     "date": "2026-12-22"
   },
   "imageDigest": {
@@ -54,11 +69,58 @@
       "status": "OBSERVED",
       "text": "BSD-3-Clause",
       "method": "repository licence reported by the GitHub API",
-      "source": "https://api.github.com/repos/freeCodeCamp/freeCodeCamp",
-      "commit": "d1b2e277ec325883a47dae9f59f2c16819eeca69",
+      "source": "https://api.github.com/repos/jupyterlab/jupyterlab",
+      "commit": "9ae268ffc733aba7470b60bcd877e68e35c68354",
       "date": "2026-12-22"
     },
     "tests": {
+      "status": "OBSERVED",
+      "value": 950,
+      "method": "sum of the Running N tests lines of the Chromium jobs: jupyterlab 804, documentation 81, galata 60, memory-leak 4, csp 1; the Firefox jobs repeat the 804 and count once",
+      "source": "https://api.github.com/repos/jupyterlab/jupyterlab/actions/runs/50808139092/jobs",
+      "commit": "9ae268ffc733aba7470b60bcd877e68e35c68354",
+      "date": "2026-12-22"
+    },
+    "suiteMinutes": {
+      "status": "OBSERVED",
+      "value": 14.2,
+      "method": "elapsed CI time: earliest start to latest end of the 23 jobs that ran in the workflow run; 19 Playwright shards in Chromium and Firefox and four other jobs",
+      "source": "https://api.github.com/repos/jupyterlab/jupyterlab/actions/runs/50808139092/jobs",
+      "commit": "9ae268ffc733aba7470b60bcd877e68e35c68354",
+      "date": "2026-12-22"
+    },
+    "greenRate": {
+      "status": "OBSERVED",
+      "workflow": ".github/workflows/galata.yml",
+      "successful": 293,
+      "completed": 335,
+      "percent": 87.5,
+      "windowStart": "2026-09-23",
+      "windowEnd": "2026-12-21",
+      "source": "https://api.github.com/repos/jupyterlab/jupyterlab/actions/workflows/12104641/runs?branch=main&event=push&created=2026-09-23T00:00:00Z..2026-12-21T23:59:59Z",
+      "date": "2026-12-22"
+    },
+    "mergedPullRequests": {
+      "status": "OBSERVED",
+      "value": 1082,
+      "method": "GitHub search count of pull requests merged on or after 2025-12-22",
+      "source": "https://api.github.com/search/issues?q=repo:jupyterlab/jupyterlab+is:pr+is:merged+merged:>=2025-12-22",
+      "date": "2026-12-22"
+    },
+    "runningApp": {
+      "status": "OBSERVED",
+      "text": "yes",
+      "method": "the UI Tests workflow starts JupyterLab and waits for http://localhost:8888/lab before it runs Playwright",
+      "source": "https://api.github.com/repos/jupyterlab/jupyterlab/contents/.github/workflows/galata.yml?ref=9ae268ffc733aba7470b60bcd877e68e35c68354",
+      "commit": "9ae268ffc733aba7470b60bcd877e68e35c68354",
+      "date": "2026-12-22"
+    }
+  },
+  "alternates": [],
+  "swap": {
+    "replaces": "freecodecamp/freecodecamp",
+    "failedCriterion": "tests",
+    "evidence": {
       "status": "OBSERVED",
       "value": 275,
       "method": "the Running 275 tests line of the Playwright chromium job; other browsers repeat the same tests",
@@ -66,46 +128,35 @@
       "commit": "b4fa1d2f005b6bb8740b591581877ac1f6c46785",
       "date": "2026-12-22"
     },
-    "suiteMinutes": {
-      "status": "OBSERVED",
-      "value": 8.0,
-      "method": "ci-job-duration: the Playwright chromium job on a pull request; job start to end, setup included",
-      "source": "https://api.github.com/repos/freeCodeCamp/freeCodeCamp/actions/runs/51111679670/jobs",
-      "commit": "b4fa1d2f005b6bb8740b591581877ac1f6c46785",
-      "date": "2026-12-22"
-    },
-    "greenRate": {
-      "status": "OBSERVED",
-      "workflow": ".github/workflows/node.js-tests.yml",
-      "successful": 352,
-      "completed": 466,
-      "percent": 75.5,
-      "windowStart": "2026-09-23",
-      "windowEnd": "2026-12-21",
-      "source": "https://api.github.com/repos/freeCodeCamp/freeCodeCamp/actions/workflows/2139888/runs?branch=main&event=push&created=2026-09-23T00:00:00Z..2026-12-21T23:59:59Z",
-      "date": "2026-12-22"
-    },
-    "mergedPullRequests": {
-      "status": "OBSERVED",
-      "value": 3356,
-      "method": "GitHub search count of pull requests merged on or after 2025-12-22",
-      "source": "https://api.github.com/search/issues?q=repo:freeCodeCamp/freeCodeCamp+is:pr+is:merged+merged:>=2025-12-22",
-      "date": "2026-12-22"
-    },
-    "runningApp": {
-      "status": "OBSERVED",
-      "text": "yes",
-      "method": "the E2E workflow starts the API and client containers before it runs Playwright",
-      "source": "https://api.github.com/repos/freeCodeCamp/freeCodeCamp/contents/.github/workflows/e2e-playwright.yml?ref=d1b2e277ec325883a47dae9f59f2c16819eeca69",
-      "commit": "d1b2e277ec325883a47dae9f59f2c16819eeca69",
-      "date": "2026-12-22"
+    "untouched": {
+      "result": "untouched",
+      "searches": [
+        {
+          "scope": "tracked files at f18ae6eaa9eef4cdfa00d1e5083e7876a724f9e8",
+          "query": "git grep -ilF jupyterlab/jupyterlab, and the word jupyter",
+          "date": "2026-12-22",
+          "matches": []
+        },
+        {
+          "scope": "every blob, commit message and tag in the Corvint object store, 132359 objects, reachable or not",
+          "query": "jupyterlab/jupyterlab and the former name jupyter/jupyterlab with /, \\/, __, --, %2F, :, _, -, . or space between owner and name, and the word jupyter, any case",
+          "date": "2026-12-22",
+          "matches": []
+        }
+      ]
     }
   },
-  "alternates": [],
   "notes": [
-    "Fails the rule on tests (275 E2E tests) and on green rate (352 of 466; 104 cancelled, 10 failed; without the cancelled runs 352 of 362). No replacement passes, so PRR-V1-010 returns the choice to the owner.",
-    "E2E runs only for pull requests, so the default-branch green rate does not cover it.",
+    "Replaces freeCodeCamp/freeCodeCamp, which fails the rule on tests (275) and on green rate (352 of 466; 104 cancelled, 10 failed; without the cancelled runs 352 of 362).",
+    "Owner decision under PRR-V1-010. Asked \"use JupyterLab as the Playwright proof repository, with the 30-minute limit measured as elapsed CI time?\", the owner answered on 2026-12-22: \"all three approved\".",
+    "The elapsed time hides the cost: the 23 jobs of the recorded run add up to 145.4 minutes. In 20 successful runs the elapsed time had a median of 14.8 and a maximum of 16.9 minutes, and the summed time of all jobs a median of 137.3 and a maximum of 158.1. One full replay on one machine costs the summed time.",
+    "The green rate counts 28 cancelled and 14 failed runs. Without the cancelled runs it is 293 of 307.",
+    "The repository names no exact Node or Python version, and pyproject.toml gives ranges for the Python packages, with no Python lockfile; the runner image has to fix them. The recorded CI run used Node 24.22.3 and Python 3.12.16.",
+    "The documentation tests check out jupyterlab/jupyterlab-demo at its moving default branch. This pin does not fix that commit.",
+    "The workflow can skip its jobs on a push when the repository variable CI_SAVE_RUNNER_TIME is true. All 20 sampled runs ran the 19 shards.",
+    "The repository was named jupyter/jupyterlab before; the untouched search covers that name.",
     "The flow file is not frozen; check-flow-file refuses until it is.",
-    "RocketChat/Rocket.Chat fails the licence criterion and payloadcms/payload is held out."
+    "RocketChat/Rocket.Chat fails the licence criterion and payloadcms/payload is held out.",
+    "The untouched search covers the local Corvint object store, which includes unpublished development history from 2026-09-18. History outside that store was not read (NOT_OBSERVED)."
   ]
 }

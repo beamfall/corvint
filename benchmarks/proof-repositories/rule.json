@@ -17,7 +17,7 @@
     "go": "jesseduffield/lazygit",
     "vitest": "vuejs/core",
     "jest": "react/react",
-    "playwright": "freecodecamp/freecodecamp",
+    "playwright": "jupyterlab/jupyterlab",
     "pytest": "python-poetry/poetry",
     "rspec": "rubocop/rubocop",
     "minitest": "shopify/ruby-lsp"

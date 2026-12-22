@@ -23,6 +23,8 @@ const (
 
 // rule is the selection rule (PRR-V1-001). Named binds the seven slugs, so a
 // later swap changes the rule's hash.
+// MaxSuiteMinutes limits elapsed CI time, from the earliest start to the latest
+// end of the jobs in the workflow run that runs the tests, not their sum.
 type rule struct {
 	Profile                       string            `json:"profile"`
 	Licences                      []string          `json:"licences"`
