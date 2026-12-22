@@ -1382,12 +1382,6 @@
       ]
     },
     {
-      "paths": "script/affected-zero-unknown-merges.txt",
-      "tests": [
-        "internal/liveverify/affected/liverepo/ownership_completeness_test.go"
-      ]
-    },
-    {
       "paths": "script/gate-receipt",
       "tests": [
         "internal/liveverify/affected/liverepo/ownership_completeness_test.go"
