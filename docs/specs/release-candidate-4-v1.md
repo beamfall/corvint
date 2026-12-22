@@ -58,9 +58,9 @@ the owner approves the protected publish job (REL-V1-005 to REL-V1-007).
 `v1.0.0-rc.5` MAY add features, limited to the member tickets of release `v1-0-0-rc-5`. A blocker
 found in rc.4 is fixed in rc.5, whose release notes SHALL cite the blocker ticket. rc.5 MUST redo
 every evidence class of REL-V1-014 except the held-out draw. A result measured on rc.4 MUST NOT be
-carried forward to rc.5 unless a later owner decision allows it. This amendment changes neither the
-freeze date (REL-V1-003) nor the demotion rule (REL-V1-004); how the freeze applies to rc.5 features
-is undecided. After rc.5, every candidate MUST be a qualification rebuild for a blocker or the M8
+carried forward to rc.5 unless a later owner decision allows it. This amendment does not change
+the demotion rule (REL-V1-004). The day rc.5 is tagged is the freeze (REL-V1-003).
+After rc.5, every candidate MUST be a qualification rebuild for a blocker or the M8
 release candidate. A qualification rebuild MUST take the next unused `rc` number and SHALL cite its
 blocker ticket in the release notes. The M8 release candidate MUST take the next unused number after
 the last qualification rebuild. A number SHALL never be reused or moved to another commit.

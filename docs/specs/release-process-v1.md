@@ -55,13 +55,15 @@ Non-goals:
   a rebuild; REL-V1-014 says what a rebuild repeats. (decided 2026-11-09 under R42, D16)
   Exception (owner, 2026-12-22): `v1.0.0-rc.5` MAY be cut without a blocker ticket, to add the member
   tickets of release `v1-0-0-rc-5`, as RCF-V1-002 says. The exception covers that one candidate. It
-  MUST NOT redraw the held-out repositories, and it changes neither the freeze date of REL-V1-003 nor
-  the demotion rule of REL-V1-004.
+  MUST NOT redraw the held-out repositories, and it does not change the
+  demotion rule of REL-V1-004.
   The draw is the seeded draw of PRR-V1-004: one held-out repository for each family (Go, JS/TS,
   Python, Ruby), taken from that family's pool, which PRR-V1-011 seals and hashes before the first
   candidate tag is pushed. No fixed list of held-out repositories applies. (owner decision H3
   (2026-11-10))
-- `REL-V1-003`: Release calendar. The freeze MUST be 2026-12-15. Stable MUST NOT be promoted before
+- `REL-V1-003`: Release calendar. The freeze MUST be the day `v1.0.0-rc.5` is tagged (owner,
+  2026-12-22; it was 2026-12-15). The separate 2026-12-15 deadlines of REL-V1-009 and REL-V1-015 do
+  not move. Stable MUST NOT be promoted before
   the latest of four dates: 2027-01-05; the end of the 21-day Tasks RC trial; the Corvint RC publish
   date plus 21 days; and the end of the 7-day soak. (G10a; owner decision R2 (2026-11-09); review
   finding 1; owner decision H1 (2026-11-10))

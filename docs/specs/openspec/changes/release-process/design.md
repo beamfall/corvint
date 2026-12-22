@@ -3,7 +3,8 @@
 ## Decisions
 
 - Calendar (owner decision R2, 2026-11-09; G10a; review finding 1; owner decision H1
-  (2026-11-10)). M5a tags a qualification candidate about 2026-12-08. The freeze is 2026-12-15.
+  (2026-11-10)). M5a tags a qualification candidate about 2026-12-08. The freeze is the day
+  `v1.0.0-rc.5` is tagged (owner, 2026-12-22; it was 2026-12-15).
   Stable is promoted no earlier than the latest of four dates: 2027-01-05; the end of the 21-day
   Tasks RC trial (2026-12-08 to 2026-12-29 unless it restarts); the Corvint RC publish date plus
   21 days; and the end of the 7-day soak (REL-V1-003, PROD-INT-013).
