@@ -1120,6 +1120,80 @@ func TestUPDV0367ReleasesObservedSerialisedAndTokenRefusal(t *testing.T) {
 	}
 }
 
+// TestUPDV0200UnknownReasonCodes checks that each cause of an UNKNOWN freshness
+// carries its own code: a source hidden from an anonymous request asks for
+// authentication and names the option, and a source with no release at all is
+// neither that, nor another channel's release, nor an unreadable inventory
+// (UPD-V0-200, UPD-V0-201).
+func TestUPDV0200UnknownReasonCodes(t *testing.T) {
+	e := fixtureEngine(t)
+	writeScript(t, filepath.Join(e.config.BinDir, "corvint"), 407)
+	tasks, _ := json.Marshal([]release{{Tag: "tasks-dev-20261030.1", Published: time.Now()}})
+	draft, _ := json.Marshal([]release{{Tag: "v9.0.0", Draft: true, Published: time.Now()}})
+	for _, c := range []struct {
+		name, token, body string
+		status            int
+		dial              error
+		offline           bool
+		code              string
+		contains          []string
+		excludes          []string
+	}{
+		{name: "hidden from an anonymous request", status: 404, code: "source-needs-authentication", contains: []string{"404", "needs authentication", "--github-token-env"}, excludes: []string{"could not be read", "rate limit"}},
+		{name: "hidden from the token", token: "secret-token", status: 404, code: "source-not-visible-to-token", contains: []string{"404", "read access"}, excludes: []string{"--github-token-env", "rate limit"}},
+		{name: "no release at all", status: 200, body: "[]", code: "no-published-release", contains: []string{"lists 0 published release(s)", "has no published release yet"}, excludes: []string{"none has a tag", "could not be read", "rate limit", "--github-token-env"}},
+		{name: "only a draft", status: 200, body: string(draft), code: "no-published-release", contains: []string{"lists 0 published release(s)"}},
+		{name: "no release at all with a token", token: "secret-token", status: 200, body: "[]", code: "no-published-release"},
+		{name: "another channel only", status: 200, body: string(tasks), code: "no-matching-release", contains: []string{"lists 1 published release(s)", "none has a tag starting"}},
+		{name: "refused request", status: 403, code: "inventory-unreadable", contains: []string{"status 403"}},
+		{name: "rejected token", token: "secret-token", status: 401, code: "inventory-unreadable", contains: []string{"status 401"}},
+		{name: "network failure", dial: errors.New("no route"), code: "inventory-unreadable", contains: []string{"could not be read"}, excludes: []string{"needs authentication", "published release"}},
+		{name: "no network grant", offline: true, code: "network-not-permitted", contains: []string{"--allow-network"}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			e := e
+			e.token, e.config.AllowNetwork = c.token, !c.offline
+			e.client = &http.Client{Transport: transportFunc(func(*http.Request) (*http.Response, error) {
+				if c.dial != nil {
+					return nil, c.dial
+				}
+				return &http.Response{StatusCode: c.status, Body: io.NopCloser(strings.NewReader(c.body))}, nil
+			})}
+			r, err := e.run(context.Background(), "check")
+			wire, _ := json.Marshal(r)
+			if err == nil || r.Freshness != "UNKNOWN" || !strings.Contains(string(wire), `"unknownReasonCode":"`+c.code+`"`) {
+				t.Fatalf("want code %s: %s %v", c.code, wire, err)
+			}
+			for _, want := range c.contains {
+				if !strings.Contains(r.UnknownReason, want) {
+					t.Errorf("reason %q lacks %q", r.UnknownReason, want)
+				}
+			}
+			for _, unwanted := range c.excludes {
+				if strings.Contains(r.UnknownReason, unwanted) {
+					t.Errorf("reason %q contains %q", r.UnknownReason, unwanted)
+				}
+			}
+			if strings.Contains(string(wire)+err.Error(), "secret-token") {
+				t.Error("the token value was printed")
+			}
+		})
+	}
+	t.Setenv("CORVINT_UPDATE_TEST_TOKEN", "")
+	r, err := Run(context.Background(), "check", Config{Component: "core", BinDir: e.config.BinDir, StateDir: e.config.StateDir, AllowNetwork: true, TokenEnv: "CORVINT_UPDATE_TEST_TOKEN"})
+	if err == nil || r.UnknownReasonCode != "token-variable-unset" {
+		t.Fatalf("unset token variable: %+v %v", r, err)
+	}
+	core, _ := json.Marshal([]release{{Tag: "v1.0.0-rc.3", Prerelease: true, Published: time.Now(), Assets: []asset{{Name: "corvint_" + e.platform + ".tar.gz", URL: "https://github.com/core"}}}})
+	e.client = &http.Client{Transport: transportFunc(func(*http.Request) (*http.Response, error) {
+		return &http.Response{StatusCode: 200, Body: io.NopCloser(bytes.NewReader(core))}, nil
+	})}
+	r, err = e.run(context.Background(), "check")
+	if wire, _ := json.Marshal(r); err != nil || strings.Contains(string(wire), "unknownReason") {
+		t.Fatalf("an observed release carries a reason: %s %v", wire, err)
+	}
+}
+
 // UPD-V0-910 (V1-3301): a .dev build of an RC precedes the published RC, while
 // a .dev build still outranks an earlier release.
 func TestUPDV0910DevelopmentBuildPrecedesItsRelease(t *testing.T) {

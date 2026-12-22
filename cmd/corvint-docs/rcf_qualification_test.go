@@ -970,6 +970,8 @@ type rcfRunConfig struct {
 // set on both surfaces for every configured repository and writes a
 // digest-and-count report. A repository left unconfigured is NOT_RUN, and the
 // run passes only when every repository passes. Without the variable it skips.
+// `make rcf-qualify RCF_QUALIFY_DIR=/abs/dir` prepares the checkouts, artifacts
+// and configuration (TestRCFV1008Prepare) and then runs it.
 func TestRCFV1008Qualification(t *testing.T) {
 	path := os.Getenv(rcfQualifyEnv)
 	if path == "" {

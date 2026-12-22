@@ -10,7 +10,8 @@
 //	gate-ledger go-test [--packages LIST] -- GO_TEST [FLAG...]
 //	                                        run the resolved packages through Go's own test cache
 //	                                        and the unresolved packages under a tree-keyed record;
-//	                                        --packages limits the run to LIST's go list patterns
+//	                                        --packages limits the run to LIST's go list patterns;
+//	                                        GO_TEST_P=N replaces the -p value GO_TEST carries
 //	gate-ledger plan STEP...                print HIT or RUN per step; reads nothing but the ledger
 //	gate-ledger digest [--verify] FILE      write the worktree digest the run's steps share through
 //	                                        GATE_LEDGER_SHARED_DIGEST, or check it still holds
@@ -37,6 +38,7 @@ import (
 	"regexp"
 	"slices"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 	"unicode"
@@ -53,6 +55,9 @@ const (
 	unresolved  = "go-test-unresolved"
 	packageStep = "go-test-package"
 	toolingPath = "Makefile"
+
+	// goTestPVariable names the go test package parallelism (GOC-V0-094).
+	goTestPVariable = "GO_TEST_P"
 )
 
 // listFields are the `go list -json` fields the per-package bound reads: the
@@ -238,6 +243,11 @@ func run(inv invocation, args []string, stdout, stderr io.Writer) int {
 		if !ok {
 			return usage(stderr)
 		}
+		command, inv, err := goTestParallelism(command, inv, stdout)
+		if err != nil {
+			fmt.Fprintf(stderr, "%s%v\n", prefixOut, err)
+			return 2
+		}
 		l := open(inv, stdout, stderr)
 		l.scope = scope
 		return l.goTest(command)
@@ -371,6 +381,36 @@ func (l *ledger) runStep(step string, packages []string, command []string) int {
 	}
 	fmt.Fprintf(l.stdout, "%sRECORD %s %s%s\n", prefixOut, step, short(key), l.stagedNote())
 	return 0
+}
+
+// maxGoTestP bounds GO_TEST_P, so a mistyped value never asks for thousands of packages at once.
+const maxGoTestP = 256
+
+// goTestParallelism applies GO_TEST_P, the host-sized package parallelism the Makefile exports, to
+// the go test command's own -p value (GOC-V0-094). It changes how many packages run at once and
+// nothing else: the command enters no ledger key, and the variable is dropped from the returned
+// invocation, so neither a key nor a test under it can depend on the host. Unset or empty, or with
+// no -p in the command, the command is returned as given; an invalid value is an error before any
+// package runs.
+func goTestParallelism(goTest []string, inv invocation, stdout io.Writer) ([]string, invocation, error) {
+	value := inv.getenv(goTestPVariable)
+	inv.env = slices.DeleteFunc(slices.Clone(inv.env), func(entry string) bool {
+		return strings.HasPrefix(entry, goTestPVariable+"=")
+	})
+	if value == "" {
+		return goTest, inv, nil
+	}
+	if n, err := strconv.Atoi(value); err != nil || n < 1 || n > maxGoTestP || strconv.Itoa(n) != value {
+		return nil, inv, fmt.Errorf("invalid %s=%q (want 1..%d)", goTestPVariable, value, maxGoTestP)
+	}
+	at := slices.Index(goTest, "-p")
+	if at < 0 || at+1 >= len(goTest) {
+		return goTest, inv, nil
+	}
+	goTest = slices.Clone(goTest)
+	goTest[at+1] = value
+	fmt.Fprintf(stdout, "%sPARALLEL -p %s from %s\n", prefixOut, value, goTestPVariable)
+	return goTest, inv, nil
 }
 
 // goTest partitions `./...` into the packages whose reads their literals bound,
