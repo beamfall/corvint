@@ -402,7 +402,7 @@ func TestBoundedSubtreeBesideALinkedCheckout_AFPV0008(t *testing.T) {
 			}
 			git := func(args ...string) {
 				t.Helper()
-				command := exec.Command("git", append([]string{"-c", "user.name=t", "-c", "user.email=t@example.test", "-c", "commit.gpgsign=false"}, args...)...)
+				command := exec.Command("git", append([]string{"-c", "user.name=t", "-c", "user.email=t@example.test", "-c", "commit.gpgsign=false", "-c", "maintenance.auto=false", "-c", "gc.auto=0"}, args...)...)
 				command.Dir = root
 				command.Env = append(os.Environ(), "GIT_CONFIG_GLOBAL="+os.DevNull, "GIT_CONFIG_NOSYSTEM=1")
 				if output, err := command.CombinedOutput(); err != nil {
