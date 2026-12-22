@@ -140,6 +140,24 @@ func TestAffectedAdviceOmitsFocusedCommandWithoutDeclaration_ACXV0853(t *testing
 	if !slices.Contains(advice.Unknown, adviceFocusedUndeclared) || !strings.Contains(adviceFocusedUndeclared, sessiontest.CommandsPath) || !strings.Contains(adviceFocusedUndeclared, "built-in default") {
 		t.Fatalf("unknown does not name the missing declaration: %v", advice.Unknown)
 	}
+	// The old path is no declaration outside Corvint's own repository
+	// (RNC-V1-013): corvint test ignores it there.
+	old := filepath.Join(root, filepath.FromSlash(sessiontest.DeclarationPath))
+	if err := os.MkdirAll(filepath.Dir(old), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(old, []byte("{}\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if got := withFocusedNextStep(base, root, "abc123", plan); !slices.Contains(got.Unknown, adviceFocusedUndeclared) {
+		t.Fatalf("the ignored old path counted as a declaration: %+v", got)
+	}
+	if err := os.WriteFile(filepath.Join(root, "go.mod"), []byte("module github.com/Beamfall/corvint\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if got := withFocusedNextStep(base, root, "abc123", plan); slices.Contains(got.Unknown, adviceFocusedUndeclared) {
+		t.Fatalf("Corvint's own old path is not a declaration: %+v", got)
+	}
 	writeTestCommandDeclaration(t, root)
 	if got := withFocusedNextStep(base, root, "abc123", plan); slices.Contains(got.Unknown, adviceFocusedUndeclared) || !slices.ContainsFunc(got.Checks, func(check affectedCheck) bool { return strings.HasPrefix(check.Command, "corvint test") }) {
 		t.Fatalf("declared root lost the focused command: %+v", got)

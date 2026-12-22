@@ -1997,7 +1997,7 @@ func withFocusedNextStep(advice affectedAdvice, root, base string, plan affected
 		info, err := os.Stat(filepath.Join(root, filepath.FromSlash(name)))
 		return err == nil && info.Mode().IsRegular()
 	}
-	if !declared(sessiontest.CommandsPath) && !declared(sessiontest.DeclarationPath) {
+	if !declared(sessiontest.CommandsPath) && (!declared(sessiontest.DeclarationPath) || oldDeclarationIgnored(root)) {
 		advice.Unknown = sortedUniqueStrings(append(advice.Unknown, adviceFocusedUndeclared))
 		return advice
 	}
