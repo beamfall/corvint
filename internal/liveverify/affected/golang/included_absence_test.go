@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"slices"
+	"strings"
 	"testing"
 	"testing/fstest"
 
@@ -17,9 +18,19 @@ import (
 	"github.com/Beamfall/corvint/internal/liveverify/affected/golang"
 )
 
+// lowerIncludedBound keeps these trees small: the walks compare against the
+// bound and do nothing else with it, and
+// TestBoundedSubtreeAtTheShippedBound_AFPV0008 covers its real value.
+func lowerIncludedBound(t *testing.T) {
+	t.Helper()
+	saved := affected.IncludedDirectoryBound
+	affected.IncludedDirectoryBound = 40
+	t.Cleanup(func() { affected.IncludedDirectoryBound = saved })
+}
+
 // boundedNoGoTree is a repository with no Go source whose hidden `.build`
 // subtree, like a warm SwiftPM build directory, exceeds the per-subtree
-// MaxIncludedDirectoryEntries bound. late, when set, is a file placed after
+// IncludedDirectoryBound. late, when set, is a file placed after
 // every filler entry, so the bounded walk never reaches it.
 func boundedNoGoTree(late string) map[string]string {
 	files := map[string]string{
@@ -31,7 +42,7 @@ func boundedNoGoTree(late string) map[string]string {
 		// only zz's listing, which only the absence walk stamps.
 		".build/zz/keep.txt": "",
 	}
-	for index := 0; index < affected.MaxIncludedDirectoryEntries; index++ {
+	for index := 0; index < affected.IncludedDirectoryBound; index++ {
 		files[fmt.Sprintf(".build/checkouts/entry-%05d", index)] = ""
 	}
 	if late != "" {
@@ -68,6 +79,7 @@ func mapFS(files map[string]string) fstest.MapFS {
 // immutable source; a Go-named file the bounded walk skipped keeps the
 // frontier.
 func TestBoundedSubtreeWithoutGoNamesIsExact_AFPV0008(t *testing.T) {
+	lowerIncludedBound(t)
 	for _, tc := range []struct {
 		name     string
 		late     string
@@ -113,6 +125,7 @@ func TestCachedAbsenceIsInvalidatedByALateGoFile_AFPV0008(t *testing.T) {
 	saved := affected.GraphCacheRacyWindow
 	affected.GraphCacheRacyWindow = 0
 	t.Cleanup(func() { affected.GraphCacheRacyWindow = saved })
+	lowerIncludedBound(t)
 	root := writeTree(t, boundedNoGoTree(""))
 	// BuildCached creates this directory 0700; t.TempDir itself may be
 	// group-writable, which the cache refuses (V1-3521).
@@ -153,6 +166,7 @@ func isWalkBounded(unknown affected.Unknown) bool {
 // AFP-V0-008, V1-5793: a symlinked .go file or go.mod past the bound is a file the
 // Go toolchain reads through the link, so the absence proof keeps the frontier.
 func TestBoundedSubtreeSymlinkedGoNamesKeepTheFrontier_AFPV0008(t *testing.T) {
+	lowerIncludedBound(t)
 	for _, late := range []string{".build/zz/late.go", ".build/zz/go.mod"} {
 		t.Run(filepath.Base(late), func(t *testing.T) {
 			files := boundedNoGoTree("")
@@ -195,11 +209,12 @@ func boundedGoTree(late string) map[string]string {
 	return files
 }
 
-// AFP-V0-008, V1-5530: with Go observed, a bounded subtree is still exact when a
+// AFP-V0-008, V1-5822: with Go observed, a bounded subtree is still exact when a
 // complete walk claims only the files the bounded walk saw. A package whose
 // source the bound hid, even one that imports the changed package, keeps the
 // frontier and so the full plan.
 func TestBoundedSubtreeWithObservedGoIsExact_AFPV0008(t *testing.T) {
+	lowerIncludedBound(t)
 	importer := "package late\n\nimport _ \"example.test/bounded/core\"\n"
 	for _, tc := range []struct {
 		name, late, content string
@@ -254,14 +269,85 @@ func TestBoundedSubtreeWithObservedGoIsExact_AFPV0008(t *testing.T) {
 	}
 }
 
-// AFP-V0-008, V1-5530: a symlinked Go name past the bound is still a finding when
-// the repository has Go.
+// AFP-V0-008, V1-5822: with a subtree bounded, a symlinked Go name is a finding
+// when the repository has Go, past the bound and also where the bounded walk
+// did reach, because that walk drops a link silently.
 func TestBoundedSubtreeSymlinkWithObservedGoKeepsTheFrontier_AFPV0008(t *testing.T) {
-	files := boundedGoTree("")
-	files[".build/zz/target.txt"] = "package late\n"
-	root := writeTree(t, files)
-	if err := os.Symlink("target.txt", filepath.Join(root, ".build", "zz", "late.go")); err != nil {
-		t.Skipf("symlinks unavailable: %v", err)
+	lowerIncludedBound(t)
+	for _, link := range []string{".build/zz/late.go", "core/link.go"} {
+		t.Run(filepath.Base(link), func(t *testing.T) {
+			files := boundedGoTree("")
+			files[filepath.ToSlash(filepath.Dir(link))+"/target.txt"] = "package late\n"
+			root := writeTree(t, files)
+			if err := os.Symlink("target.txt", filepath.Join(root, filepath.FromSlash(link))); err != nil {
+				t.Skipf("symlinks unavailable: %v", err)
+			}
+			result, err := golang.New().Units(context.Background(), root)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !slices.Contains(result.Frontier, golang.FrontierIncludedDirectoryWalkBounded) {
+				t.Fatalf("frontier=%v", result.Frontier)
+			}
+		})
+	}
+}
+
+// AFP-V0-008, V1-5822: past the bound, only a Go name or a directory has to be
+// nameable. An unrelated file no unit can name leaves the view exact.
+func TestBoundedSubtreeWithUnnameableEntries_AFPV0008(t *testing.T) {
+	lowerIncludedBound(t)
+	for _, tc := range []struct {
+		name, late string
+		exact      bool
+	}{
+		{name: "unrelated file", late: `build/zz/a\b.txt`, exact: true},
+		{name: "unrelated hidden file", late: `.build/zz/a\b.txt`, exact: true},
+		{name: "Go file", late: `build/zz/a\b.go`},
+		{name: "hidden Go file", late: `.build/zz/a\b.go`},
+		{name: "Go file in an unnameable directory", late: `build/zz/a\b/late.go`},
+		{name: "unnameable directory without Go", late: `build/zz/a\b/keep.txt`},
+		{name: "hidden unnameable directory without Go", late: `.build/zz/a\b/keep.txt`},
+	} {
+		files := map[string]string{"Package.swift": "// swift-tools-version:5.9\n", tc.late: ""}
+		for index := 0; index < affected.IncludedDirectoryBound; index++ {
+			files[fmt.Sprintf("%s/checkouts/entry-%05d", strings.SplitN(tc.late, "/", 2)[0], index)] = ""
+		}
+		check := func(t *testing.T, result affected.Result, err error) {
+			t.Helper()
+			if err != nil {
+				t.Fatal(err)
+			}
+			if slices.Contains(result.Frontier, golang.FrontierIncludedDirectoryWalkBounded) == tc.exact {
+				t.Fatalf("exact=%t frontier=%v", tc.exact, result.Frontier)
+			}
+		}
+		t.Run(tc.name+"/disk", func(t *testing.T) {
+			if runtime.GOOS == "windows" {
+				t.Skip("a backslash separates path components on windows")
+			}
+			result, err := golang.New().Units(context.Background(), writeTree(t, files))
+			check(t, result, err)
+		})
+		t.Run(tc.name+"/fs", func(t *testing.T) {
+			result, err := golang.New().UnitsSource(affected.FSSource(mapFS(files)))
+			check(t, result, err)
+		})
+	}
+}
+
+// AFP-V0-008, V1-5822: a directory past the bound that cannot be listed may hold
+// Go, so it keeps the frontier.
+func TestBoundedSubtreeWithUnreadableDirectoryKeepsTheFrontier_AFPV0008(t *testing.T) {
+	lowerIncludedBound(t)
+	root := writeTree(t, boundedGoTree(""))
+	sealed := filepath.Join(root, ".build", "zz")
+	if err := os.Chmod(sealed, 0); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(sealed, 0o700) })
+	if _, err := os.ReadDir(sealed); err == nil {
+		t.Skip("this user or platform can list a directory without permission bits")
 	}
 	result, err := golang.New().Units(context.Background(), root)
 	if err != nil {
@@ -272,9 +358,33 @@ func TestBoundedSubtreeSymlinkWithObservedGoKeepsTheFrontier_AFPV0008(t *testing
 	}
 }
 
-// AFP-V0-008, V1-5530: a linked checkout both walks skip does not defeat the proof,
+// AFP-V0-008, V1-5822: the shipped bound is 20,000 entries. The tree is in memory,
+// so its size costs no disk writes.
+func TestBoundedSubtreeAtTheShippedBound_AFPV0008(t *testing.T) {
+	if affected.MaxIncludedDirectoryEntries != 20_000 || affected.IncludedDirectoryBound != affected.MaxIncludedDirectoryEntries {
+		t.Fatalf("bound=%d applied=%d, want 20000", affected.MaxIncludedDirectoryEntries, affected.IncludedDirectoryBound)
+	}
+	for _, tc := range []struct {
+		late  string
+		exact bool
+	}{
+		{late: "", exact: true},
+		{late: ".build/zz/late.go", exact: false},
+	} {
+		result, err := golang.New().UnitsSource(affected.FSSource(mapFS(boundedGoTree(tc.late))))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if slices.Contains(result.Frontier, golang.FrontierIncludedDirectoryWalkBounded) == tc.exact {
+			t.Fatalf("late=%q exact=%t frontier=%v", tc.late, tc.exact, result.Frontier)
+		}
+	}
+}
+
+// AFP-V0-008, V1-5822: a linked checkout both walks skip does not defeat the proof,
 // and one the bound hid does, because its module manifest was never observed.
 func TestBoundedSubtreeBesideALinkedCheckout_AFPV0008(t *testing.T) {
+	lowerIncludedBound(t)
 	for _, tc := range []struct {
 		lane  string
 		exact bool
@@ -303,7 +413,7 @@ func TestBoundedSubtreeBesideALinkedCheckout_AFPV0008(t *testing.T) {
 			git("add", ".")
 			git("commit", "-qm", "initial")
 			git("worktree", "add", "-q", "--detach", tc.lane, "HEAD")
-			for index := 0; index < affected.MaxIncludedDirectoryEntries; index++ {
+			for index := 0; index < affected.IncludedDirectoryBound; index++ {
 				name := filepath.Join(root, ".build", "checkouts", fmt.Sprintf("entry-%05d", index))
 				if index == 0 {
 					if err := os.MkdirAll(filepath.Dir(name), 0o755); err != nil {

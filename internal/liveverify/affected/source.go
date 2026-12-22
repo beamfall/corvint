@@ -150,9 +150,9 @@ func (s *Source) FilesIncluding(accept func(relative, name string) bool, include
 			if s.record != nil {
 				visit = func(relative string) { s.record.path(s.root, relative, false) }
 			}
-			shared.files, shared.bounded, shared.err = walkSourceFilesContext(s.ctx, s.root, acceptEveryName, included, visit, s, MaxIncludedDirectoryEntries, false)
+			shared.files, shared.bounded, shared.err = walkSourceFilesContext(s.ctx, s.root, acceptEveryName, included, visit, s, IncludedDirectoryBound, false)
 		} else {
-			shared.files, shared.bounded, shared.err = walkSourceFS(s.fsys, acceptEveryName, included, MaxIncludedDirectoryEntries)
+			shared.files, shared.bounded, shared.err = walkSourceFS(s.fsys, acceptEveryName, included, IncludedDirectoryBound, false)
 		}
 	})
 	if shared.err != nil {
@@ -177,30 +177,35 @@ func (s *Source) FilesIncluding(accept func(relative, name string) bool, include
 
 // IncludedNamesComplete reports whether one complete walk of the source claims
 // no file outside observed, the files a FilesIncluding walk with the same
-// claim and included directories returned (AFP-V0-008, V1-5793, V1-5530). The
+// claim and included directories returned (AFP-V0-008, V1-5793, V1-5822). The
 // walk has no per-subtree MaxIncludedDirectoryEntries bound, so it proves that
 // a bounded FilesIncluding walk hid none of a language's files.
 //
-// Only a completed walk is proof. A walk past MaxWalkEntries, an unreadable or
-// unnameable entry, or any other walk failure returns false and no error, so
-// the caller keeps the frontier it already had; only cancellation is an error.
+// named admits every base name claim can claim. Only a file it admits has to
+// have a canonical path, so an unrelated file no unit can name does not spoil
+// the proof.
+//
+// Only a completed walk is proof. A walk past MaxWalkEntries, an unreadable
+// entry, a directory or admitted file no path can name, or any other walk
+// failure returns false and no error, so the caller keeps the frontier it
+// already had; only cancellation is an error.
 // The walk records each directory it lists for a graph cache stamp, so a
 // cached graph that relied on the proof is invalidated when a listing changes.
 // It skips a linked checkout exactly when FilesIncluding does, claiming that
 // checkout's go.mod, so a checkout the bound hid is a finding. A claimed name
 // on a symlink or other non-regular entry is one too, since the Go toolchain
 // reads a symlinked .go file or go.mod through the link.
-func (s *Source) IncludedNamesComplete(claim func(relative, name string) bool, observed []string, included ...string) (bool, error) {
+func (s *Source) IncludedNamesComplete(named func(name string) bool, claim func(relative, name string) bool, observed []string, included ...string) (bool, error) {
 	if err := s.stopped(); err != nil {
 		return false, err
 	}
-	if s == nil || claim == nil {
+	if s == nil || named == nil || claim == nil {
 		return false, ErrInvalidLanguage
 	}
 	var found []string
 	var err error
 	if s.fsys != nil {
-		found, _, err = walkSourceFS(s.fsys, acceptEveryName, included, MaxWalkEntries)
+		found, _, err = walkSourceFS(s.fsys, named, included, MaxWalkEntries, true)
 	} else {
 		if s.root == "" || !filepath.IsAbs(s.root) {
 			return false, fmt.Errorf("%w: root %q is not absolute", ErrInvalidLanguage, s.root)
@@ -216,7 +221,7 @@ func (s *Source) IncludedNamesComplete(claim func(relative, name string) bool, o
 		if s.record != nil {
 			visit = func(relative string) { s.record.path(s.root, relative, false) }
 		}
-		found, _, err = walkSourceFilesContext(ctx, s.root, acceptEveryName, included, visit, checkouts, MaxWalkEntries, true)
+		found, _, err = walkSourceFilesContext(ctx, s.root, named, included, visit, checkouts, MaxWalkEntries, true)
 	}
 	if cancelled := s.cancelled(); cancelled != nil {
 		return false, cancelled
@@ -680,7 +685,9 @@ func (s *Source) Walk(relative string, visit fs.WalkDirFunc) (errOut error) {
 	})
 }
 
-func walkSourceFS(source fs.FS, accept func(name string) bool, includedDirectories []string, includedBound int) ([]string, bool, error) {
+// walkSourceFS is walkSourceFilesContext over a supplied filesystem, which
+// already refuses every non-regular entry.
+func walkSourceFS(source fs.FS, accept func(name string) bool, includedDirectories []string, includedBound int, completeness bool) ([]string, bool, error) {
 	included := make(map[string]bool, len(includedDirectories))
 	for _, name := range includedDirectories {
 		included[name] = true
@@ -706,6 +713,12 @@ func walkSourceFS(source fs.FS, accept func(name string) bool, includedDirectori
 		files = append(files, slashed)
 		return nil
 	}
+	visit := func(current string) error {
+		if completeness && current != "." && !ValidRelativePath(current) {
+			return fmt.Errorf("%w: %q", ErrWalkUnrepresentable, current)
+		}
+		return nil
+	}
 	var walkIncluded func(string) (bool, error)
 	walkIncluded = func(includedRoot string) (bool, error) {
 		includedEntries := 1
@@ -715,7 +728,7 @@ func walkSourceFS(source fs.FS, accept func(name string) bool, includedDirectori
 				return fmt.Errorf("%w: %s", ErrWalkUnreadable, current)
 			}
 			if current == includedRoot {
-				return nil
+				return visit(current)
 			}
 			entries++
 			if entries > MaxWalkEntries {
@@ -742,7 +755,7 @@ func walkSourceFS(source fs.FS, accept func(name string) bool, includedDirectori
 					}
 					return fs.SkipDir
 				}
-				return nil
+				return visit(current)
 			}
 			return recordFile(current, entry)
 		})
@@ -777,7 +790,7 @@ func walkSourceFS(source fs.FS, accept func(name string) bool, includedDirectori
 				}
 				return fs.SkipDir
 			}
-			return nil
+			return visit(current)
 		}
 		return recordFile(current, entry)
 	})
