@@ -5078,7 +5078,7 @@
     "title": "Proof Repositories V1",
     "reqPrefix": "PRR-V1",
     "intent": "proposed (2026-11-09; V1-5827; change `proof-repositories`)",
-    "delivery": "not-started",
+    "delivery": "partial",
     "claim": "One pinned public repository per blocking runner, and one held-out repository per family drawn once by seed from sealed pools, carry the 1.0 selection proof.",
     "dependsOn": [],
     "supersededBy": null,

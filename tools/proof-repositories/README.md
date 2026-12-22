@@ -10,7 +10,7 @@ GOTOOLCHAIN=local go build -o /tmp/proof-repositories ./tools/proof-repositories
 /tmp/proof-repositories check-manifest --manifest benchmarks/proof-repositories/named/go.json
 /tmp/proof-repositories check-rule --manifest benchmarks/proof-repositories/named/go.json
 /tmp/proof-repositories fetch --manifest benchmarks/proof-repositories/named/go.json \
-  --dest /tmp/prometheus
+  --dest /tmp/lazygit
 /tmp/proof-repositories seal-pools --named benchmarks/proof-repositories/named
 ```
 

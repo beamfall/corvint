@@ -4,7 +4,7 @@ Owner: Russell Lewis
 Date: 2026-12-22
 Requirement prefix: `PRR-V1`
 Intent status: proposed (2026-11-09; V1-5827; change `proof-repositories`)
-Delivery status: not-started
+Delivery status: partial
 Health: KEEP
 Authoritative inputs: change folder `docs/specs/openspec/changes/proof-repositories/`
 (`proposal.md`, `design.md`, `tasks.md` and `specs/proof-repositories/spec.md`),
@@ -14,9 +14,9 @@ Authoritative inputs: change folder `docs/specs/openspec/changes/proof-repositor
 
 ## Agent digest
 - Claim: One pinned public repository per blocking runner, and one held-out repository per family drawn once by seed from sealed pools, carry the 1.0 selection proof.
-- Status: proposed (2026-11-09; V1-5827; change `proof-repositories`) / not-started
-- Exists: nothing yet beyond the change folder.
-- Blocked on: the first qualification-candidate tag (tasks 6 and 7); the owner's mirrors and flow acceptances.
+- Status: proposed (2026-11-09; V1-5827; change `proof-repositories`) / partial
+- Exists: `tools/proof-repositories`, seven named manifests, an unhashed rule and four sealed pools under `benchmarks/proof-repositories/`.
+- Blocked on: the owner's Playwright and Minitest choices (task 4); the first qualification-candidate tag (tasks 6 and 7); the owner's mirrors and flow acceptances.
 - Read next: Requirements; Delivery and traceability; Rollback.
 
 ## User and boundary
@@ -38,7 +38,7 @@ value nobody measured is recorded as NOT_OBSERVED or NOT_RUN, never estimated.
 
 Requirement IDs are stable. Each requirement keeps the change's text.
 
-- `PRR-V1-001`: (proposed 2026-11-09; delivery not-started) The selection rule is measured, then
+- `PRR-V1-001`: (proposed 2026-11-09; delivery partial) The selection rule is measured, then
   committed and hashed
 
 The rule MUST be committed with its SHA-256 before any run: licence MIT, Apache-2.0 or BSD; at least
@@ -60,7 +60,7 @@ browser E2E against a running application. (G12, review release-tasks 15)
 - WHEN the rule check runs
 - THEN the recorded green rate is 88.9 percent with the API query as its source
 
-- `PRR-V1-002`: (proposed 2026-11-09; delivery not-started) Seven named repositories
+- `PRR-V1-002`: (proposed 2026-11-09; delivery partial) Seven named repositories
 
 One named repository per blocking runner MUST be recorded with its measured rule values and used for
 tuning and published numbers: the G12a primaries, or a swap made under PRR-V1-010. A repository
@@ -79,7 +79,7 @@ owner decision R21 (2026-11-09) and A14, are kept out as pool candidates (owner 
 - WHEN the swap is checked
 - THEN it refuses with `held-out-repository`
 
-- `PRR-V1-003`: (proposed 2026-11-09; delivery not-started) Manifest pins everything
+- `PRR-V1-003`: (proposed 2026-11-09; delivery partial) Manifest pins everything
 
 Each manifest MUST pin the repository URL, commit SHA, lockfile hashes, toolchain versions, browser
 build where used and container image digest, and the manifest itself MUST be hashed. Source MUST be
@@ -115,7 +115,7 @@ after the mirror is created.
 - WHEN the manifest is read
 - THEN it holds no mirror URL, and no URL is assumed from the name
 
-- `PRR-V1-004`: (proposed 2026-11-09; delivery not-started) Four held-out repositories, drawn from
+- `PRR-V1-004`: (proposed 2026-11-09; delivery partial) Four held-out repositories, drawn from
   sealed pools
 
 Owner decision H3 (2026-11-10). One held-out repository per family (Go, JS/TS, Python, Ruby) MUST
@@ -150,7 +150,7 @@ pool; A14 (decided 2026-11-09 under R42) added helm/helm with alternate go-task/
 - WHEN a second draw is requested for the same family
 - THEN it refuses with `held-out-already-drawn`
 
-- `PRR-V1-005`: (proposed 2026-11-09; delivery not-started) Untouched means untouched
+- `PRR-V1-005`: (proposed 2026-11-09; delivery experimental) Untouched means untouched
 
 A held-out repository or pool entry MUST have had no Corvint run, configuration, flow or fix keyed
 to it before its pool is sealed. go-chi/chi MUST be excluded because run-001 used it. Every pool
@@ -182,7 +182,7 @@ first candidate tag and the freeze. (G12, G3, owner decision R19 (2026-11-09), o
 - WHEN its 100 faults are generated
 - THEN their hash is committed before any selected run
 
-- `PRR-V1-007`: (proposed 2026-11-09; delivery not-started) No flows on held-out repositories
+- `PRR-V1-007`: (proposed 2026-11-09; delivery partial) No flows on held-out repositories
 
 Held-out runs MUST use no flow declarations and MUST run E2E tests unnarrowed. (G12, G2)
 
@@ -191,7 +191,7 @@ Held-out runs MUST use no flow declarations and MUST run E2E tests unnarrowed. (
 - WHEN the plan is computed
 - THEN every E2E test is selected with reason `held-out-unnarrowed`
 
-- `PRR-V1-008`: (proposed 2026-11-09; delivery not-started) Held-out blocking conditions
+- `PRR-V1-008`: (proposed 2026-11-09; delivery partial) Held-out blocking conditions
 
 A held-out result MUST block the release on more than 3 confirmed misses in N = 100 (reported with
 the 95 percent Wilson interval), on excluded tests above 5 percent of the suite, on refusals above
@@ -211,7 +211,7 @@ the seven named repositories' fault sets allow zero known misses. (G12, owner de
 - WHEN the verdict is computed
 - THEN it blocks with `miss-bound-exceeded`
 
-- `PRR-V1-009`: (proposed 2026-11-09; delivery not-started) Where and when held-out runs happen
+- `PRR-V1-009`: (proposed 2026-11-09; delivery partial) Where and when held-out runs happen
 
 Held-out runs MUST run on the benchmark box, on Linux or macOS, only against the M5a
 qualification-candidate tag or an RC tag. The run on the M5a tag gives the results the owner
@@ -223,7 +223,7 @@ uses for demotions before the freeze; the run on the RC tag confirms them. (G12,
 - WHEN a held-out run is started
 - THEN it refuses with `held-out-before-rc`
 
-- `PRR-V1-010`: (proposed 2026-11-09; delivery not-started) Swaps are made by rule and reported
+- `PRR-V1-010`: (proposed 2026-11-09; delivery partial) Swaps are made by rule and reported
 
 A named repository that fails the rule MUST be replaced only by a repository that passes the hashed
 rule, chosen before the rule is hashed and before any Corvint run on that repository. Each swap MUST
@@ -238,7 +238,7 @@ pick) A13)
 - THEN the rule check fails it, and only a replacement that passes the rule and has no Corvint
   run can be recorded, with the swap reported in the manifest
 
-- `PRR-V1-011`: (proposed 2026-11-09; delivery not-started) Held-out candidate pools
+- `PRR-V1-011`: (proposed 2026-11-09; delivery experimental) Held-out candidate pools
 
 Review release-tasks 16; owner decision H3 (2026-11-10). For each family (Go, JS/TS, Python, Ruby)
 a pool file MUST list at least 5 candidates, each entry stating its runner and the search showing
@@ -271,17 +271,20 @@ pool MUST NOT change; the draw (PRR-V1-004) reads it as sealed.
 
 | Requirement | Task | Implementation | Evidence |
 |---|---|---|---|
-| PRR-V1-001 | 4 | not yet built | not yet built |
-| PRR-V1-002 | 4 | not yet built | not yet built |
-| PRR-V1-003 | 3 | not yet built | not yet built |
-| PRR-V1-004 | 6 | not yet built | not yet built |
-| PRR-V1-005 | 5 | not yet built | not yet built |
-| PRR-V1-006 | 7 | not yet built | not yet built |
-| PRR-V1-007 | 8 | not yet built | not yet built |
-| PRR-V1-008 | 8 | not yet built | not yet built |
-| PRR-V1-009 | 8 | not yet built | not yet built |
-| PRR-V1-010 | 4 | not yet built | not yet built |
-| PRR-V1-011 | 5 | not yet built | not yet built |
+| PRR-V1-001 | 4 | `rule.go`; values measured, rule not hashed | `TestGreenRate_PRR_V1_001`, `TestRuleHashMismatch_PRR_V1_001`, `TestRuleCriteria_PRR_V1_001`, `TestHashRule_PRR_V1_001_002` |
+| PRR-V1-002 | 4 | `manifest.go`, `rule.go`; seven manifests, five pass | `TestObservationStates_PRR_V1_002`, `TestSwap_PRR_V1_002_010`, `TestCommittedRecords_PRR_V1_002_PRR_V1_011` |
+| PRR-V1-003 | 3 | `manifest.go`, `fetch.go`; image digests, mirrors and flow file open | `TestPinMismatch_PRR_V1_003`, `TestPinUnavailable_PRR_V1_003`, `TestFlowFileFrozen_PRR_V1_003`, `TestMirrorNotAssumed_PRR_V1_003`, `TestFetchAtPin_PRR_V1_003` |
+| PRR-V1-004 | 6 | `draw.go`; real draw NOT_RUN | `TestDeterministicDraw_PRR_V1_004`, `TestNoRedraw_PRR_V1_004`, `TestVerifyDraw_PRR_V1_004`, `TestDrawnList_PRR_V1_004_005`; fixture seeds only |
+| PRR-V1-005 | 5 | `pools.go`, `draw.go`; searches recorded per entry | `TestSealPools_PRR_V1_005_011`, `TestDrawnList_PRR_V1_004_005` |
+| PRR-V1-006 | 7 | not yet built | NOT_RUN |
+| PRR-V1-007 | 8 | `heldout.go`; no held-out run yet | `TestE2EUnnarrowed_PRR_V1_007`, `TestHeldoutGate_PRR_V1_007_009` |
+| PRR-V1-008 | 8 | `heldout.go`; no verdict yet | `TestMissBound_PRR_V1_008`, `TestRefusalCeiling_PRR_V1_008`, `TestRerunComparison_PRR_V1_008`, `TestOtherBlocks_PRR_V1_007_008` |
+| PRR-V1-009 | 8 | `heldout.go`; no held-out run yet | `TestHeldoutRunIsBound_PRR_V1_009`, `TestHeldoutGate_PRR_V1_007_009` |
+| PRR-V1-010 | 4 | `rule.go`; three swaps recorded, Playwright with the owner | `TestSwap_PRR_V1_002_010` |
+| PRR-V1-011 | 5 | `pools.go`; four pools sealed 2026-12-22 | `TestSealedPoolUnchanged_PRR_V1_011`, `TestSealCommand_PRR_V1_011`, `TestCommittedRecords_PRR_V1_002_PRR_V1_011` |
+
+Implementation files are in `tools/proof-repositories/`. The delivery record is
+`docs/build-log/2026-12-22-proof-repositories.md`.
 
 ## Rollback
 
