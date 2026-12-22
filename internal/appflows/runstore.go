@@ -31,13 +31,13 @@ type RunEvidenceRead struct {
 	unnamed bool
 	// stored is how many records the store gave; they come first in the records a report reads.
 	stored int
-	// held are the CorruptTests names read as Go units at their record's commit (CTI-V1-012); a
-	// held name with open set belongs to a module that could not be established.
+	// held are the CorruptTests names read as units at their record's commit (CTI-V1-012); a held
+	// name with open set belongs to a module that could not be established.
 	held []heldUnit
 }
 
-// heldUnit is one package-level Go name of a skipped record: its canonical ID, or, with open set,
-// the unit whose package is not known.
+// heldUnit is one unit name of a skipped record: its canonical ID, or, with open set, the Go unit
+// whose package is not known.
 type heldUnit struct {
 	key  string
 	open bool
@@ -53,7 +53,7 @@ func RunEvidenceStore(ctx context.Context, root string) (runevidence.Store, erro
 	return runevidence.Store{Dir: runevidence.Locate(strings.TrimSpace(string(out)))}, nil
 }
 
-// held are the names of a skipped record read as Go units at the record's commit.
+// held are the names of a skipped record read as units at the record's commit.
 func (g *goPackages) held(c runevidence.Corrupt) []heldUnit {
 	var units []heldUnit
 	for _, name := range c.Tests {
@@ -233,9 +233,10 @@ func WithStoredRunEvidence(ctx context.Context, root string, records []TestRunEv
 // own test key, or a file-level ID of the target's test file, which is how a corvint test receipt
 // names it (RVD-V1-010, AFL-V1-002). The store names a held test as its key, then " @" and the
 // project when the record has one; a key may itself hold " @" (a tag in a test title), so each
-// name is read both ways: whole as a key with no project, and split at its last " @". A Go unit is
-// also read as the package it named, and one whose package is not known holds every target it may
-// name (CTI-V1-012). A skipped record whose tests the store cannot name may have held any target.
+// name is read both ways: whole as a key with no project, and split at its last " @". A unit is
+// also read as the package or test file it named, and a Go one whose package is not known holds
+// every target it may name (CTI-V1-012). A skipped record whose tests the store cannot name may have
+// held any target.
 func (r *RunEvidenceRead) corruptTarget(target testTarget, project string) bool {
 	if r == nil {
 		return false
@@ -251,7 +252,7 @@ func (r *RunEvidenceRead) corruptTarget(target testTarget, project string) bool 
 		_, ok := matchesTarget(&probe, target, project, false)
 		return ok || key == target.key
 	}
-	if target.heldBy(r.held) {
+	if target.heldBy(r.held) || slices.ContainsFunc(r.held, func(u heldUnit) bool { return !u.open && held(u.key, "") }) {
 		return true
 	}
 	for _, name := range r.CorruptTests {
@@ -447,7 +448,7 @@ func rowRecords(id string, rows []runevidence.Row) []TestRunEvidence {
 
 // testTarget is one declared test link target of a variation: its key and, when the link names
 // one, the test file. pkg is the canonical package-level ID of a Go package key at the evaluated
-// commit (CTI-V1-012), "" when the key is no Go package key or has none there.
+// commit, or the file-level ID of a legacy test-file key (CTI-V1-012), "" when the key has none.
 type testTarget struct{ key, path, pkg string }
 
 // target is the target key names at the evaluated commit.

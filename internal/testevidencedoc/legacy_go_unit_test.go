@@ -23,6 +23,8 @@ const legacyUnit = "go:example.test/m/internal/x"
 type goRun struct {
 	unit, id, outcome string
 	dirtyModule       bool
+	named             string // outcome of a second row, with testId go:internal/x
+	namedFirst        bool   // that row stands before the other
 }
 
 func appendGoRun(t *testing.T, root, commit string, run goRun) string {
@@ -30,6 +32,12 @@ func appendGoRun(t *testing.T, root, commit string, run goRun) string {
 	receipt := strings.Replace(string(rvdReceipt(commit, run.outcome)), `"unit":"go:m/a"`, `"unit":"`+run.unit+`"`, 1)
 	if run.id != "" {
 		receipt = strings.Replace(receipt, `"unit":`, `"testId":"`+run.id+`","unit":`, 1)
+	}
+	if run.named != "" && run.namedFirst {
+		receipt = strings.Replace(receipt, `"outcomes":[`, `"outcomes":[{"testId":"go:internal/x","outcome":"`+run.named+`","unit":"`+run.unit+`"},`, 1)
+	} else if run.named != "" {
+		receipt = strings.Replace(receipt, `"outcomes":[`, `"outcomes":[{"outcome":"`+run.outcome+`","unit":"`+run.unit+`"},`, 1)
+		receipt = strings.Replace(receipt, `"outcome":"`+run.outcome+`","slice":"whole",`, `"outcome":"`+run.named+`","slice":"whole","testId":"go:internal/x",`, 1)
 	}
 	if run.dirtyModule {
 		receipt = strings.Replace(receipt, `"paths":[]`, `"paths":[{"digest":"d","path":"go.mod"}]`, 1)
@@ -65,11 +73,21 @@ func TestCTIV1012TestEvidenceJoinsLegacyGoUnits(t *testing.T) {
 	}{
 		{"newer legacy failure", nil, []string{"go:internal/x", legacyUnit}, []goRun{pass, {unit: legacyUnit, outcome: "FAIL"}}, "failed", ""},
 		{"newer current failure", nil, []string{"go:internal/x", legacyUnit}, []goRun{{unit: legacyUnit, outcome: "PASS"}, {unit: legacyUnit, id: "go:internal/x", outcome: "FAIL"}}, "failed", ""},
-		{"newer failure of an unestablished module", nil, []string{"go:internal/x", legacyUnit}, []goRun{pass, {legacyUnit, "", "FAIL", true}}, "", appflows.ReasonTestUnitUnresolved},
-		{"resolved run after an unestablished one", nil, []string{"go:internal/x", legacyUnit}, []goRun{{legacyUnit, "", "FAIL", true}, {unit: legacyUnit, outcome: "PASS"}}, "passed", ""},
+		{"newer failure of an unestablished module", nil, []string{"go:internal/x", legacyUnit}, []goRun{pass, {unit: legacyUnit, outcome: "FAIL", dirtyModule: true}}, "", appflows.ReasonTestUnitUnresolved},
+		{"resolved run after an unestablished one", nil, []string{"go:internal/x", legacyUnit}, []goRun{{unit: legacyUnit, outcome: "FAIL", dirtyModule: true}, {unit: legacyUnit, outcome: "PASS"}}, "passed", ""},
 		{"newer failure of a nested module", nested, []string{"go:internal/x"}, []goRun{pass, {unit: legacyUnit, outcome: "FAIL"}}, "", appflows.ReasonTestUnitUnresolved},
 		{"newer failure of another package", nil, []string{"go:internal/x", legacyUnit}, []goRun{pass, {unit: "go:example.test/m/x", outcome: "FAIL"}}, "passed", ""},
 		{"newer failure of another module", nil, []string{"go:internal/x", legacyUnit}, []goRun{pass, {unit: "go:other.test/o/internal/x", outcome: "FAIL"}}, "passed", ""},
+		{"failure before an unresolved pass", nil, []string{"go:internal/x", legacyUnit}, []goRun{{unit: legacyUnit, id: "go:internal/x", outcome: "FAIL"}, {unit: "go:example.test/m/sub/internal/x", outcome: "PASS"}}, "failed", ""},
+		{"root failure before an unresolved pass", map[string]string{"m.go": "package m\n"}, []string{"go:.", "go:example.test/m"},
+			[]goRun{{unit: "go:example.test/m", id: "go:.", outcome: "FAIL"}, {unit: "go:example.test/m/gone", outcome: "PASS"}}, "failed", ""},
+		{"pass beside an unresolved row of its run", nil, []string{"go:internal/x", legacyUnit}, []goRun{pass, {unit: legacyUnit, outcome: "FAIL", dirtyModule: true, named: "PASS"}}, "", appflows.ReasonTestUnitUnresolved},
+		{"failure beside an unresolved row of its run", nil, []string{"go:internal/x", legacyUnit}, []goRun{pass, {unit: legacyUnit, outcome: "PASS", dirtyModule: true, named: "FAIL"}}, "failed", ""},
+		{"older failure, unresolved row before a pass of its run", nil, []string{"go:internal/x", legacyUnit}, []goRun{{unit: legacyUnit, id: "go:internal/x", outcome: "FAIL"}, {unit: legacyUnit, outcome: "PASS", dirtyModule: true, named: "PASS"}}, "failed", ""},
+		{"older failure, unresolved row after a pass of its run", nil, []string{"go:internal/x", legacyUnit}, []goRun{{unit: legacyUnit, id: "go:internal/x", outcome: "FAIL"}, {unit: legacyUnit, outcome: "PASS", dirtyModule: true, named: "PASS", namedFirst: true}}, "failed", ""},
+		{"older pass, unresolved row after a pass of its run", nil, []string{"go:internal/x", legacyUnit}, []goRun{pass, {unit: legacyUnit, outcome: "FAIL", dirtyModule: true, named: "PASS", namedFirst: true}}, "", appflows.ReasonTestUnitUnresolved},
+		{"newer failure of a test file", nil, []string{"vitest:a.test.ts", "typescript:vitest:a.test.ts"},
+			[]goRun{{unit: "typescript:vitest:a.test.ts", id: "vitest:a.test.ts", outcome: "PASS"}, {unit: "typescript:vitest:a.test.ts", outcome: "FAIL"}}, "failed", ""},
 		{"unit that spells another directory", map[string]string{"go.mod": "module x\n", "m.go": "package m\n"}, []string{"go:x"},
 			[]goRun{{unit: "go:x/x", id: "go:x", outcome: "PASS"}, {unit: "go:x", outcome: "FAIL"}}, "passed", ""},
 	} {

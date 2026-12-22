@@ -8,6 +8,7 @@ import (
 	"errors"
 	"io"
 	"io/fs"
+	"maps"
 	"os"
 	"slices"
 	"sort"
@@ -94,9 +95,9 @@ func Read(ctx context.Context, root string, q Query) Document {
 // storedRuns reads the run evidence store, without writing it (RVD-V1-012), for the tests the
 // answer names: the queried test, or the tests of its records. A Go package is joined by its
 // canonical ID whichever form the name and the stored unit use, and a run whose package cannot be
-// established withdraws the older result of a test it may name (CTI-V1-012). A store that cannot be
-// located or read gives no runs; the answer's own status is unchanged, since stored runs are
-// context and never evidence freshness (RVD-V1-007).
+// established withdraws the older result of a test it may name, unless that is a failure
+// (CTI-V1-012). A store that cannot be located or read gives no runs; the answer's own status is
+// unchanged, since stored runs are context and never evidence freshness (RVD-V1-007).
 func storedRuns(ctx context.Context, root string, d Document, tree string) *Runs {
 	names := []string{d.Query.Test, d.Query.Explain}
 	for _, r := range d.Records {
@@ -117,6 +118,7 @@ func storedRuns(ctx context.Context, root string, d Document, tree string) *Runs
 	}
 	runs := &Runs{Reasons: []string{}, Results: []Run{}}
 	newest := map[string]Run{}
+	before := map[string]Run{}       // the result an earlier record left
 	withdrawn := map[string]string{} // test to the record whose run may name it
 	for _, record := range snapshot.Records {
 		for _, row := range record.Rows {
@@ -124,15 +126,23 @@ func storedRuns(ctx context.Context, root string, d Document, tree string) *Runs
 				continue
 			}
 			for _, name := range tests.MayName(row) {
-				delete(newest, name)
+				if held := newest[name]; !failing(held.Outcome) {
+					delete(newest, name)
+					if held.Record == record.Entry.ID && failing(before[name].Outcome) {
+						newest[name] = before[name]
+					}
+				}
 				withdrawn[name] = record.Entry.ID
 			}
 			for _, name := range tests.Named(row) {
-				if withdrawn[name] == record.Entry.ID {
+				if withdrawn[name] == record.Entry.ID && !failing(row.Outcome) {
 					continue
 				}
 				if previous, held := newest[name]; held && previous.Record == record.Entry.ID && failing(previous.Outcome) && !failing(row.Outcome) {
 					continue
+				}
+				if newest[name].Record != record.Entry.ID {
+					before[name] = newest[name]
 				}
 				delete(withdrawn, name)
 				newest[name] = Run{Test: name, Outcome: row.Outcome, NativeOutcome: row.NativeOutcome, Granularity: row.Granularity,
@@ -149,6 +159,7 @@ func storedRuns(ctx context.Context, root string, d Document, tree string) *Runs
 	if len(runs.CorruptRecords) != 0 || (snapshot.LogUnreadable && len(newest) != 0) {
 		runs.Reasons = append(runs.Reasons, runevidence.ReasonCorrupt)
 	}
+	maps.DeleteFunc(withdrawn, func(name, _ string) bool { _, kept := newest[name]; return kept })
 	if len(withdrawn) != 0 {
 		runs.Reasons = append(runs.Reasons, appflows.ReasonTestUnitUnresolved)
 	}

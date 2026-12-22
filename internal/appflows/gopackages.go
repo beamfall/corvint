@@ -121,10 +121,11 @@ func fullOID(name string) bool {
 
 var errGoModule = errors.New("go.mod does not give one module path")
 
-// goModulePath reads the one module directive of a go.mod. Anything it does not read exactly, a
-// parenthesised or repeated directive, a raw string or a block comment, gives no path.
+// goModulePath reads the one module directive of a go.mod, on its own line or alone in a module
+// block. Anything it does not read exactly, a repeated directive, a raw string or a block comment,
+// gives no path.
 func goModulePath(body string) (string, error) {
-	module, block := "", false
+	module, block, moduleBlock := "", false, false
 	for line := range strings.Lines(body) {
 		line, _, _ = strings.Cut(line, "//")
 		fields := strings.Fields(line)
@@ -133,8 +134,16 @@ func goModulePath(body string) (string, error) {
 			return "", errGoModule
 		case len(fields) == 0:
 			continue
+		case moduleBlock && fields[0] == ")" && len(fields) == 1:
+			moduleBlock = false
+			continue
+		case moduleBlock:
+			fields = append([]string{"module"}, fields...)
 		case block:
 			block = fields[0] != ")"
+			continue
+		case strings.Join(fields, "") == "module(":
+			moduleBlock = true
 			continue
 		}
 		block = fields[len(fields)-1] == "("
@@ -156,7 +165,7 @@ func goModulePath(body string) (string, error) {
 			return "", errGoModule
 		}
 	}
-	if module == "" {
+	if module == "" || moduleBlock {
 		return "", errGoModule
 	}
 	return module, nil
@@ -188,13 +197,17 @@ func (g *goPackages) directory(commit, importPath string) (dir, reason string) {
 	return dir, ""
 }
 
-// resolveUnit is the store's unit resolver: the canonical package-level ID of a receipt's Go unit
-// at the receipt's commit. Only another module's unit is settled as no package of this repository:
-// one of an unestablished module, or of a package the root module does not hold because it is
-// nested, vendored or absent, may still have run a directory a test names, so it stays open.
+// resolveUnit is the store's unit resolver: the canonical ID of a receipt's unit, a Go one read as
+// the package it names at the receipt's commit. Only another module's Go unit is settled as no
+// package of this repository: one of an unestablished module, or of a package the root module does
+// not hold because it is nested, vendored or absent, may still have run a directory a test names, so
+// it stays open.
 func (g *goPackages) resolveUnit(commit, unit string) (string, bool) {
 	importPath, ok := strings.CutPrefix(unit, "go:")
 	if !ok {
+		if id, ok := testid.FromUnit(unit, nil); ok {
+			return id.String(), true
+		}
 		return "", true
 	}
 	dir, reason := g.directory(commit, importPath)
@@ -221,10 +234,18 @@ func goPackageKey(key string) (testid.ID, bool) {
 }
 
 // canonical is the package-level ID a Go package key names at commit: the key itself when its path
-// is a package directory there, else the ID of its import path, else "".
+// is a package directory there, else the ID of its import path, else "". A legacy test-file key
+// gives its file-level ID, so it still joins the receipts that carry the same unit.
 func (g *goPackages) canonical(commit, key string) string {
-	if _, ok := goPackageKey(key); !ok || g == nil {
+	if g == nil {
 		return ""
+	}
+	if _, ok := goPackageKey(key); !ok {
+		id, ok := testid.FromUnit(key, nil)
+		if !ok {
+			return ""
+		}
+		return id.String()
 	}
 	if g.isPackage(commit, key) {
 		return key

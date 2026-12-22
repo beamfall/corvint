@@ -12,8 +12,15 @@ import (
 
 const legacyUnit = "go:example.test/m/internal/items"
 
-// itemsResolver establishes the module example.test/m at commitA only.
+// itemsResolver establishes the module example.test/m at commitA only. A test-file unit needs no
+// module.
 func itemsResolver(commit, unit string) (string, bool) {
+	if unit == "typescript:vitest:a.test.ts" {
+		return "vitest:a.test.ts", true
+	}
+	if !strings.HasPrefix(unit, "go:") {
+		return "", true
+	}
 	if commit != commitA {
 		return "", false
 	}
@@ -48,7 +55,10 @@ func TestCTIV1012LegacyReceiptUnitReadsAsPackageID(t *testing.T) {
 		{"dirty nested go.mod", dirty(`{"path":"internal/items/go.mod","digest":"d"}`), itemsResolver, legacyUnit, legacyUnit, true},
 		{"unreadable dirty path", dirty(`7`), itemsResolver, legacyUnit, legacyUnit, true},
 		{"receipt testId wins", bytes.Replace(plain, []byte(`"unit":`), []byte(`"testId":"go:elsewhere","unit":`), 1), itemsResolver, "go:elsewhere", "", false},
-		{"not a Go unit", receipt(commitA, treeA, "typescript:vitest:a.test.ts=PASS"), itemsResolver, "typescript:vitest:a.test.ts", "", false},
+		{"test-file unit", receipt(commitB, treeB, "typescript:vitest:a.test.ts=PASS"), itemsResolver, "vitest:a.test.ts", "", false},
+		{"test-file unit, dirty go.mod", bytes.Replace(receipt(commitA, treeA, "typescript:vitest:a.test.ts=PASS"), []byte(`"paths":[]`), []byte(`"paths":[{"path":"go.mod","digest":"d"}]`), 1),
+			itemsResolver, "vitest:a.test.ts", "", false},
+		{"unit without an ID", receipt(commitB, treeB, "python:pkg.mod=PASS"), itemsResolver, "python:pkg.mod", "", false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			parsed, err := ParseWith(tc.data, tc.resolve)

@@ -205,9 +205,10 @@ Delivered by ticket V1-5448 (build-log `docs/build-log/2026-11-11-run-evidence.m
 - Rows (RVD-V1-006): a `corvint-test-run/0` receipt gives one row per unit outcome, granularity
   `file` (a receipt unit is a Go package or a test file on this tree), keyed by the outcome's
   `testId` when present (CTI-V1-009) and otherwise by its unit (CTI-V1-012), a Go unit as the
-  package-level ID it has at the receipt's commit and never as a guess, with the outcome
-  mapped to the test-run-evidence/0 vocabulary, the runner instance (`go`, `declared:<command>` or
-  `provider:<runner>` until TIV-V1-003 instance IDs exist), tree, commit, clean flag and the
+  package-level ID it has at the receipt's commit and never as a guess, a `typescript` or `ruby`
+  test-file unit as its file-level ID, with the outcome mapped to the test-run-evidence/0
+  vocabulary, the runner instance (`go`, `declared:<command>` or `provider:<runner>` until
+  TIV-V1-003 instance IDs exist), tree, commit, clean flag and the
   outcome's `durationMs`, `durationSource` and `durationGranularity` (PTD-V1-008). A
   `test-run-evidence/0` document gives one row per test with its AFU-V1-013 classification and its
   retry count; a STATIC line gives none.

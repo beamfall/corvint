@@ -9,10 +9,12 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/Beamfall/corvint/internal/execfile"
 	"github.com/Beamfall/corvint/internal/runevidence"
 )
 
@@ -140,6 +142,7 @@ func TestCTIV1012LegacyGoLinkJoinsOnlyItsPackage(t *testing.T) {
 		{"canonical link, legacy receipt", nil, "go:internal/x", unit, "", "passed"},
 		{"canonical link, current receipt", nil, "go:internal/x", unit, "go:internal/x", "passed"},
 		{"root package", nil, "go:example.test/m", "go:example.test/m", "go:.", "passed"},
+		{"module in a block", map[string]string{"go.mod": "module ( // x\n\n\t\"example.test/m\" // y\n)\n\ngo 1.22\n"}, legacyKey, unit, "", "passed"},
 		{"quoted module with comment", map[string]string{"go.mod": "// x\nmodule \"example.test/m\" // y\n"}, legacyKey, unit, "go:internal/x", "passed"},
 
 		{"another package", nil, "go:example.test/m/x", unit, "go:internal/x", ResultNotObserved},
@@ -157,6 +160,10 @@ func TestCTIV1012LegacyGoLinkJoinsOnlyItsPackage(t *testing.T) {
 		{"go.mod without a module", map[string]string{"go.mod": "go 1.22\n"}, legacyKey, unit, "go:internal/x", ResultNotObserved},
 		{"go.mod with two modules", map[string]string{"go.mod": legacyModule + "module example.test/n\n"}, legacyKey, unit, "go:internal/x", ResultNotObserved},
 		{"module named inside a block", map[string]string{"go.mod": "require (\n\tmodule example.test/m\n)\n"}, legacyKey, unit, "go:internal/x", ResultNotObserved},
+		{"empty module block", map[string]string{"go.mod": "module (\n)\n"}, legacyKey, unit, "go:internal/x", ResultNotObserved},
+		{"two modules in a block", map[string]string{"go.mod": "module (\n\texample.test/m\n\texample.test/n\n)\n"}, legacyKey, unit, "go:internal/x", ResultNotObserved},
+		{"module block after a module", map[string]string{"go.mod": legacyModule + "module (\n\texample.test/n\n)\n"}, legacyKey, unit, "go:internal/x", ResultNotObserved},
+		{"unclosed module block", map[string]string{"go.mod": "module (\n\texample.test/m\n"}, legacyKey, unit, "go:internal/x", ResultNotObserved},
 		{"raw-string module", map[string]string{"go.mod": "module `example.test/m`\n"}, legacyKey, unit, "go:internal/x", ResultNotObserved},
 		{"vendored package", map[string]string{"vendor/dep.test/d/d.go": "package d\n"}, "go:example.test/m/vendor/dep.test/d", unit, "go:vendor/dep.test/d", ResultNotObserved},
 		{"vendored copy of the import path", map[string]string{"vendor/example.test/m/internal/x/x.go": "package x\n"}, legacyKey, unit, "go:internal/x", ResultNotObserved},
@@ -238,6 +245,95 @@ func TestCTIV1012NewerNestedOrVendoredFailureWithdrawsOlderPass(t *testing.T) {
 	}
 }
 
+// CTI-V1-012: an unresolved run withdraws an older pass of every test it may name, the root package
+// included, but never a failure: that stays the result until a newer run names the test.
+func TestCTIV1012UnresolvedRunKeepsAFailure(t *testing.T) {
+	type run struct{ unit, id, outcome string }
+	for _, tc := range []struct {
+		name, key string
+		runs      []run
+		want      string
+	}{
+		{"nested directory, pass", "go:internal/x", []run{{legacyKey, "go:internal/x", "FAIL"}, {"go:example.test/m/sub/internal/x", "", "PASS"}}, "failed"},
+		{"nested directory, failure", "go:internal/x", []run{{legacyKey, "go:internal/x", "FAIL"}, {"go:example.test/m/sub/internal/x", "", "FAIL"}}, "failed"},
+		{"nested directory, older pass", "go:internal/x", []run{{legacyKey, "go:internal/x", "PASS"}, {"go:example.test/m/sub/internal/x", "", "PASS"}}, ResultNotObserved},
+		{"root package, pass", "go:example.test/m", []run{{"go:example.test/m", "go:.", "FAIL"}, {"go:example.test/m/gone", "", "PASS"}}, "failed"},
+		{"root package, older pass", "go:example.test/m", []run{{"go:example.test/m", "go:.", "PASS"}, {"go:example.test/m/gone", "", "FAIL"}}, ResultNotObserved},
+		{"newer named pass", "go:internal/x", []run{{legacyKey, "go:internal/x", "FAIL"}, {"go:example.test/m/sub/internal/x", "", "PASS"}, {legacyKey, "", "PASS"}}, "passed"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			root := legacyGoRepo(t, legacyGoFiles(nil), tc.key)
+			for _, r := range tc.runs {
+				appendGoReceipt(t, root, r.unit, r.id, r.outcome)
+			}
+			report, raw := goKeyStatus(t, root)
+			got := onlyGoResult(t, report)
+			if got.Result != tc.want || (tc.want == ResultNotObserved) != (got.Reason == ReasonTestUnitUnresolved) {
+				t.Fatal(raw)
+			}
+		})
+	}
+}
+
+// CTI-V1-012, RVD-V1-007: a passing row beside an unresolved one in the same run restores no
+// result, and a failing one is the run's result.
+func TestCTIV1012UnresolvedRowOutranksPassOfItsRun(t *testing.T) {
+	for _, tc := range []struct {
+		older, outcome, want, reason string
+		namedFirst                   bool
+	}{
+		{"PASS", "PASS", ResultNotObserved, ReasonTestUnitUnresolved, false}, {"PASS", "FAIL", "failed", "", false},
+		{"PASS", "PASS", ResultNotObserved, ReasonTestUnitUnresolved, true}, {"PASS", "FAIL", "failed", "", true},
+		{"FAIL", "PASS", "failed", "", false}, {"FAIL", "PASS", "failed", "", true},
+	} {
+		root := legacyGoRepo(t, legacyGoFiles(nil), "go:internal/x")
+		appendGoReceipt(t, root, legacyKey, "go:internal/x", tc.older)
+		rows := []string{fmt.Sprintf(`{"outcome":"FAIL","unit":%q}`, legacyKey), fmt.Sprintf(`{"testId":"go:internal/x","outcome":%q,"unit":%q}`, tc.outcome, legacyKey)}
+		if tc.namedFirst {
+			slices.Reverse(rows)
+		}
+		data := fmt.Sprintf(`{"profile":"corvint-test-run/0","source":{"head":%q,"paths":[{"digest":"d","path":"go.mod"}],"tree":%q},"invocations":[{"adapter":"go","outcomes":[%s]}]}`,
+			gitOut(t, root, "rev-parse", "HEAD"), gitOut(t, root, "rev-parse", "HEAD^{tree}"), strings.Join(rows, ","))
+		if _, err := goKeyStore(t, root).Append([]byte(data)); err != nil {
+			t.Fatal(err)
+		}
+		report, raw := goKeyStatus(t, root)
+		if got := onlyGoResult(t, report); got.Result != tc.want || got.Reason != tc.reason {
+			t.Errorf("%+v: %s", tc, raw)
+		}
+	}
+}
+
+// CTI-V1-012, RVD-V1-007, RVD-V1-010: a test-file unit without testId reads as its file-level ID, so
+// its newer failure, or its skipped record, is not hidden behind an older pass.
+func TestCTIV1012LegacyFileUnitIsNotHidden(t *testing.T) {
+	for _, tc := range []struct{ name, key, unit, id string }{
+		{"by path", "a title", "typescript:vitest:a_test.go", "vitest:a_test.go"},
+		{"by ID", "vitest:web/a.test.ts", "typescript:vitest:web/a.test.ts", "vitest:web/a.test.ts"},
+		{"by legacy key", "typescript:vitest:web/a.test.ts", "typescript:vitest:web/a.test.ts", "vitest:web/a.test.ts"},
+		{"Ruby", "rspec:spec/a_spec.rb", "ruby:rspec:spec/a_spec", "rspec:spec/a_spec.rb"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			root := legacyGoRepo(t, legacyGoFiles(nil), tc.key)
+			result := func(want, reason string) {
+				t.Helper()
+				report, raw := goKeyStatus(t, root)
+				if got := onlyGoResult(t, report); got.Result != want || got.Reason != reason {
+					t.Fatalf("want %s %q: %s", want, reason, raw)
+				}
+			}
+			appendGoReceipt(t, root, tc.unit, tc.id, "PASS")
+			result("passed", "")
+			held := appendGoReceipt(t, root, tc.unit, "", "FAIL")
+			result("failed", "")
+			if err := os.WriteFile(filepath.Join(goKeyStore(t, root).Dir, "records", held+".json"), []byte("damaged"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			result(ResultNotObserved, runevidence.ReasonCorrupt)
+		})
+	}
+}
+
 // CTI-V1-012: a root go.mod over the bound establishes no module and its content is never read.
 func TestCTIV1012OversizedGoModIsNotRead(t *testing.T) {
 	if runtime.GOOS == "windows" {
@@ -248,7 +344,7 @@ func TestCTIV1012OversizedGoModIsNotRead(t *testing.T) {
 	log := filepath.Join(t.TempDir(), "log")
 	wrapper := filepath.Join(t.TempDir(), "git")
 	script := fmt.Sprintf("#!/bin/sh\necho \"$*\" >> '%s'\nexec '%s' \"$@\"\n", log, packages.git.Executable)
-	if err := os.WriteFile(wrapper, []byte(script), 0o700); err != nil {
+	if err := execfile.WriteFile(wrapper, []byte(script), 0o700); err != nil {
 		t.Fatal(err)
 	}
 	packages.git.Executable = wrapper

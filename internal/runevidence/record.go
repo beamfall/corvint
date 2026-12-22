@@ -10,6 +10,7 @@ package runevidence
 
 import (
 	"bytes"
+	"cmp"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -146,13 +147,14 @@ var errNotRunDocument = errors.New("not a " + ProfileReceipt + " receipt or " + 
 // count. Anything else is refused.
 func Parse(data []byte) (Parsed, error) { return ParseWith(data, nil) }
 
-// UnitResolver gives the canonical package-level ID of a receipt's Go unit at commit (CTI-V1-012).
-// An empty id with settled true says the unit is no package of the repository; settled false says
-// it may still be one, so an older result must not stand for it. This package imports
+// UnitResolver gives the canonical ID of a receipt's unit at commit (CTI-V1-012): the package-level
+// one of a Go unit, the file-level one of a test-file unit. An empty id with settled true says the
+// unit is no package of the repository or has no ID; settled false says a Go unit may still be a
+// package, so an older pass must not stand for it. This package imports
 // only the standard library, so the reader that holds the repository supplies it.
 type UnitResolver func(commit, unit string) (id string, settled bool)
 
-// ParseWith is Parse with the Go units of outcomes without testId read through resolve. With a nil
+// ParseWith is Parse with the units of outcomes without testId read through resolve. With a nil
 // resolve every such row keeps its unit as its TestID.
 func ParseWith(data []byte, resolve UnitResolver) (Parsed, error) {
 	if len(data) > MaxRecordBytes {
@@ -192,9 +194,7 @@ func parseReceipt(data []byte, resolve UnitResolver) (Parsed, error) {
 	}
 	parsed := Parsed{Profile: ProfileReceipt, Tree: doc.Source.Tree, Commit: doc.Source.Head, Rows: []Row{}}
 	clean := len(doc.Source.Paths) == 0
-	if resolve != nil && touchesModule(doc.Source.Paths) {
-		resolve = func(string, string) (string, bool) { return "", false }
-	}
+	moduleChanged := resolve != nil && touchesModule(doc.Source.Paths)
 	for _, invocation := range doc.Invocations {
 		for _, outcome := range invocation.Outcomes {
 			if outcome.Unit == "" {
@@ -203,12 +203,16 @@ func parseReceipt(data []byte, resolve UnitResolver) (Parsed, error) {
 			id, unit, unresolved := outcome.TestID, "", false
 			if id == "" {
 				id = outcome.Unit
-				if resolve != nil && strings.HasPrefix(id, "go:") {
-					unit = id
-					mapped, settled := resolve(doc.Source.Head, unit)
-					if unresolved = !settled; mapped != "" {
-						id = mapped
+				if resolve != nil {
+					mapped, settled := "", false
+					isGo := strings.HasPrefix(id, "go:")
+					if !isGo || !moduleChanged {
+						mapped, settled = resolve(doc.Source.Head, id)
 					}
+					if isGo {
+						unit, unresolved = id, !settled
+					}
+					id = cmp.Or(mapped, id)
 				}
 			}
 			outcomeWord, known := receiptOutcomes[outcome.Outcome]

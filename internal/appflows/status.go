@@ -263,28 +263,37 @@ func FlowStatus(ctx context.Context, root string, set IntentSet, options StatusO
 // multi is set for a variation with several projects: a receipt row, which names no project, then
 // stands for none of them, and the result is NOT_OBSERVED with reason project-not-recorded when
 // such a row is the only record naming the test (AFL-V1-002). A record whose Go unit may name the
-// test but could not be resolved withdraws every older result, and any other row of its own run
-// does not restore one: the result is NOT_OBSERVED with reason test-unit-unresolved until a newer
-// run names the test (CTI-V1-012).
+// test but could not be resolved withdraws an older result that is no failure, and a row of its own
+// run restores none unless it failed: the result is NOT_OBSERVED with reason test-unit-unresolved
+// until a newer run names the test. A failure stays the result (CTI-V1-012).
 func lastResultFor(evidence []TestRunEvidence, target testTarget, project string, multi bool, at head) StatusTest {
 	t := StatusTest{TestKey: target.key, Project: project, Result: ResultNotObserved}
-	var pick *TestRunEvidence
-	granularity, unresolved := "", (*TestRunEvidence)(nil)
+	var pick, before *TestRunEvidence // before is the result an earlier run left, whatever pick's run says
+	granularity, beforeGranularity, unresolved := "", "", (*TestRunEvidence)(nil)
 	for i := range evidence {
 		r := &evidence[i]
 		if r.Authority == AuthorityStatic {
 			continue
 		}
 		if r.unresolved && target.mayBe(r.unit) {
-			pick, unresolved = nil, r
+			unresolved = r
+			if pick != nil && !failing(pick) {
+				if before == nil || pick.record != r.record || pick.RunID != r.RunID || !failing(before) {
+					before = nil
+				}
+				pick, granularity = before, beforeGranularity
+			}
 			continue
 		}
-		if unresolved != nil && unresolved.record == r.record && unresolved.RunID == r.RunID {
+		if unresolved != nil && unresolved.record == r.record && unresolved.RunID == r.RunID && !failing(r) {
 			continue
 		}
 		if g, ok := matchesTarget(r, target, project, multi); ok {
 			if pick != nil && pick.record == r.record && pick.RunID == r.RunID && failing(pick) && !failing(r) {
 				continue
+			}
+			if pick == nil || pick.record != r.record || pick.RunID != r.RunID {
+				before, beforeGranularity = pick, granularity
 			}
 			pick, granularity = r, g
 		} else if _, named := matchesTarget(r, target, "", false); named && multi && r.Project == "" {

@@ -104,7 +104,7 @@ type Store struct {
 	Now func() time.Time
 	// LockWait bounds the wait for the store lock; zero is DefaultLockWait.
 	LockWait time.Duration
-	// ResolveUnit reads the Go units of receipts without testId as canonical IDs (CTI-V1-012); nil
+	// ResolveUnit reads the units of receipts without testId as canonical IDs (CTI-V1-012); nil
 	// keeps the units. Only Read uses it: the stored bytes and the log keep what the receipt named.
 	ResolveUnit UnitResolver
 }
