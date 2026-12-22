@@ -365,6 +365,16 @@ func TestSTRV0011ReceiptsHaveNoOtherReader(t *testing.T) {
 		// evidence store, and its help text names the profile; it reads none.
 		"cmd/corvint/watch.go watchHelp literal",
 		"internal/sessiontest/watch.go WatchReceipt Receipt",
+		// AGT-V1-014 (accepted, decision 0603): the agent hook names in its report the changed
+		// paths with no passing receipt for the current tree. The tests it lists come from
+		// corvint affected alone; after a compaction it lists only those of them with no such
+		// receipt (AGT-V1-018). No receipt changes the plan or a run.
+		"cmd/corvint/agent_hook.go agentRepository.Receipts Receipt",
+		"internal/agenthook/hook.go Repository Receipt",
+		"internal/agenthook/receipts.go DecodeReceipts Receipt",
+		"internal/agenthook/receipts.go passedFull Receipt",
+		"internal/agenthook/receipts.go passedWhole Receipt",
+		"internal/agenthook/receipts.go pendingUnits Receipt",
 	}
 	var extra, missing []string
 	for _, site := range sites {
@@ -385,6 +395,8 @@ func TestSTRV0011ReceiptsHaveNoOtherReader(t *testing.T) {
 		// The reader and its one dispatch.
 		"cmd/corvint importer",
 		"cmd/corvint/test.go runTest reference",
+		// The agent hook's receipt report (AGT-V1-014); it calls no reader of a receipt file.
+		"internal/agenthook importer",
 		// The script and make runner plugins (RSP-V0-040 step 4, RSP-V0-050)
 		// read only sessiontest's command declarations (DeclarationPath,
 		// ParseDeclared, LanguageCommand, AdapterGo, MaxDocumentBytes).
