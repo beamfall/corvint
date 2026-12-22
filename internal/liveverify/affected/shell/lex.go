@@ -1,6 +1,7 @@
 package shell
 
 import (
+	"bytes"
 	"regexp"
 	"slices"
 	"strings"
@@ -52,6 +53,8 @@ type script struct {
 	// bracket or brace that nothing closes. A file holding any of these is
 	// held as a dynamic source (AFP-V0-9971).
 	incomplete bool
+	// work counts the bytes read, read again and copied (AFP-V0-9971).
+	work int
 }
 
 // body is a function's brace body: its block id and the block id holding
@@ -100,20 +103,121 @@ func newScript() script {
 // substitutions, subshells, brace groups and function bodies are recognised,
 // and anything else is kept as word text. A misreading can add or drop an
 // edge in either direction only for constructs it does not model.
+//
+// A bracket that nothing closes is only known at the end of the text. The
+// first one ends the reading, and the text is read once more with every such
+// opening taken as plain text, so unclosed nesting costs two readings and not
+// one for each level. The script is then incomplete (AFP-V0-9971).
 func parse(text string) script {
-	out := newScript()
-	lexer := &lexer{src: text, out: &out}
-	lexer.parse(0, false, false)
+	out, stopped := read(text, false)
+	if stopped {
+		first := out.work
+		out, _ = read(text, true)
+		out.incomplete = true
+		out.work += first
+	}
 	return out
 }
 
+// read lexes text once and reports whether it stopped early.
+func read(text string, flat bool) (script, bool) {
+	out := newScript()
+	meter := &meter{limit: workPerByte*len(text) + workFloor, flat: flat}
+	lexer := &lexer{src: []byte(text), out: &out, meter: meter}
+	lexer.parse(0, false, false)
+	out.work = meter.work
+	return out, meter.stopped
+}
+
+// workPerByte and workFloor bound one reading of a text by its size, and
+// maxNesting the constructs open at once. The 5,791 real scripts measured
+// needed under a tenth of the first; a text that passes a bound holds.
+const (
+	workPerByte = 64
+	workFloor   = 4096
+	maxNesting  = 1000
+)
+
+// meter is the cost of one reading, shared by the lexers of its inner texts.
+type meter struct {
+	work, limit, nesting int
+	// flat takes every bracket enclosed would read as plain text.
+	flat bool
+	// stopped ends the reading: every loop over the text checks it.
+	stopped bool
+}
+
 type lexer struct {
-	src string
-	pos int
-	out *script
+	src   []byte
+	pos   int
+	out   *script
+	meter *meter
 	// depth counts the arithmetic expansions being read, bounding how often
 	// one text is read again as a command substitution.
 	depth int
+	// commands holds the offsets of the `$((` openings read as arithmetic
+	// once and found to be command substitutions.
+	commands map[int]bool
+	// body marks here-document text, where no quote character quotes.
+	body bool
+}
+
+// inner returns a lexer for text taken out of the source.
+func (l *lexer) inner(text string) *lexer {
+	l.charge(len(text))
+	return &lexer{src: []byte(text), out: l.out, meter: l.meter, depth: l.depth}
+}
+
+// charge adds n bytes of work and stops the reading past its limit.
+func (l *lexer) charge(n int) {
+	l.meter.work += n
+	if l.meter.work > l.meter.limit {
+		l.stop()
+	}
+}
+
+// stop ends the reading and holds the file.
+func (l *lexer) stop() {
+	l.meter.stopped = true
+	l.out.incomplete = true
+}
+
+// enter opens one more nested construct; the caller defers leave.
+func (l *lexer) enter() {
+	l.meter.nesting++
+	if l.meter.nesting > maxNesting {
+		l.stop()
+	}
+}
+
+func (l *lexer) leave() { l.meter.nesting-- }
+
+// more reports text left to read, and charges the step that reads it.
+func (l *lexer) more() bool {
+	l.charge(1)
+	return l.pos < len(l.src) && !l.meter.stopped
+}
+
+// skip moves to the offset end.
+func (l *lexer) skip(end int) {
+	l.charge(end - l.pos)
+	l.pos = end
+}
+
+// text returns the source from start to pos without its line continuations,
+// or nothing once the reading stopped: each construct still open asks for its
+// own text while it ends.
+func (l *lexer) text(start int) string {
+	if l.meter.stopped {
+		return ""
+	}
+	l.charge(l.pos - start)
+	return joinedLines(string(l.src[start:l.pos]))
+}
+
+// at reports whether the source continues with prefix.
+func (l *lexer) at(prefix string) bool {
+	return bytes.HasPrefix(l.src[l.pos:], []byte(prefix))
 }
 
 type heredoc struct {
@@ -125,7 +229,8 @@ type heredoc struct {
 }
 
 // frame is one open construct: a function body or brace group, a subshell
-// (paren) or a compound command (keyword), with its block id.
+// (paren) or a compound command (keyword), with its block id. A frame inside
+// a function or an arithmetic one is one as well.
 type frame struct {
 	function, paren, keyword, arithmetic bool
 	id                                   int
@@ -134,6 +239,10 @@ type frame struct {
 // parse reads commands until EOF or, when closer is ')', the parenthesis that
 // closes the substitution it was called for, leaving pos past it.
 func (l *lexer) parse(closer byte, inherited, substituted bool) {
+	l.enter()
+	defer l.leave()
+	defer func(body bool) { l.body = body }(l.body)
+	l.body = false
 	var (
 		words       []string
 		start       = -1
@@ -163,6 +272,11 @@ func (l *lexer) parse(closer byte, inherited, substituted bool) {
 			}
 		}
 		l.out.naming = ""
+		if len(stack) > 0 {
+			top := stack[len(stack)-1]
+			entry.function = entry.function || top.function
+			entry.arithmetic = entry.arithmetic || top.arithmetic
+		}
 		stack = append(stack, entry)
 	}
 	// arm starts a compound command's next arm, a new block.
@@ -181,15 +295,7 @@ func (l *lexer) parse(closer byte, inherited, substituted bool) {
 	}
 	var lead, trail string
 	inFunction := func() bool {
-		if inherited {
-			return true
-		}
-		for _, entry := range stack {
-			if entry.function {
-				return true
-			}
-		}
-		return false
+		return inherited || len(stack) > 0 && stack[len(stack)-1].function
 	}
 	pop := func() {
 		if len(stack) > 0 {
@@ -200,7 +306,7 @@ func (l *lexer) parse(closer byte, inherited, substituted bool) {
 		if start < 0 {
 			return
 		}
-		word := joinedLines(l.src[start:l.pos])
+		word := l.text(start)
 		start = -1
 		switch {
 		case cases > 0 && len(words) == 0 && word == "esac":
@@ -275,7 +381,7 @@ func (l *lexer) parse(closer byte, inherited, substituted bool) {
 			start = l.pos
 		}
 	}
-	for l.pos < len(l.src) {
+	for l.more() {
 		c := l.src[l.pos]
 		if strings.IndexByte("<>&|;($", c) >= 0 {
 			l.joinOperator()
@@ -296,8 +402,8 @@ func (l *lexer) parse(closer byte, inherited, substituted bool) {
 		// control word such as `if`, `while` or `!` in it; a `[[` that is an
 		// argument opens no test (openTest, AFP-V0-3145). An operator right
 		// after `]]` follows the test.
-		if openTest(words) && (start < 0 || joinedLines(l.src[start:l.pos]) != "]]") && strings.IndexByte("()|&<>", c) >= 0 {
-			if strings.HasPrefix(l.src[l.pos:], "<<") {
+		if strings.IndexByte("()|&<>", c) >= 0 && l.openTest(words) && !l.closesTest(start) {
+			if l.at("<<") {
 				// No test holds this operator, so where the test ends is unsure.
 				l.out.incomplete = true
 			}
@@ -326,9 +432,7 @@ func (l *lexer) parse(closer byte, inherited, substituted bool) {
 			endWord()
 			l.pos++
 		case c == '#' && start < 0:
-			for l.pos < len(l.src) && l.src[l.pos] != '\n' {
-				l.pos++
-			}
+			l.comment()
 		case c == '\\':
 			// A line continuation joins the words around it.
 			if l.pos+1 < len(l.src) && l.src[l.pos+1] == '\n' {
@@ -348,7 +452,11 @@ func (l *lexer) parse(closer byte, inherited, substituted bool) {
 			l.backtick(inFunction())
 		case c == '$':
 			begin()
+			from, braced := l.pos, l.peek(1) == '{'
 			l.dollar(inFunction())
+			if braced && !pattern && l.assignmentPosition(words) && !assignment.MatchString(l.text(start)) && sourcing(l.text(from), true) {
+				l.out.incomplete = true
+			}
 		case c == ';' && cases > 0 && (l.peek(1) == ';' || l.peek(1) == '&'):
 			endAt(";;")
 			arm()
@@ -371,12 +479,12 @@ func (l *lexer) parse(closer byte, inherited, substituted bool) {
 			begin()
 			l.pos += 2
 			l.parse(')', inFunction(), true)
-		case c == '<' && strings.HasPrefix(l.src[l.pos:], "<<<"):
+		case l.at("<<<"):
 			endWord()
 			l.pos += 3
 			words = append(words, redirect)
 		case c == '<' && l.peek(1) == '<':
-			if slices.ContainsFunc(stack, func(f frame) bool { return f.arithmetic }) {
+			if len(stack) > 0 && stack[len(stack)-1].arithmetic {
 				// Adjacent subshells and arithmetic share this opening.
 				// Keep parsing commands and hold either interpretation.
 				l.out.incomplete = true
@@ -384,7 +492,7 @@ func (l *lexer) parse(closer byte, inherited, substituted bool) {
 				l.pos += 2
 				continue
 			}
-			if start >= 0 && openSubscript(l.src[start:l.pos]) {
+			if start >= 0 && openSubscript(l.text(start)) {
 				// bash reads `name[1<<2]=` as one word in command position
 				// and a here-document elsewhere. Hold both readings.
 				l.out.incomplete = true
@@ -392,6 +500,7 @@ func (l *lexer) parse(closer byte, inherited, substituted bool) {
 				continue
 			}
 			endWord()
+			l.charge(len(words))
 			if cmd, _ := commandWord(words); cmd == "let" {
 				// A bare << after let may redirect the builtin. A quoted
 				// shift was already consumed as part of its argument.
@@ -402,7 +511,7 @@ func (l *lexer) parse(closer byte, inherited, substituted bool) {
 				pending = append(pending, body)
 			}
 		case c == '<' || c == '>':
-			if start >= 0 && strings.Trim(l.src[start:l.pos], "0123456789") == "" {
+			if start >= 0 && strings.Trim(l.text(start), "0123456789") == "" {
 				start = -1
 			}
 			endWord()
@@ -410,18 +519,19 @@ func (l *lexer) parse(closer byte, inherited, substituted bool) {
 			for l.pos < len(l.src) && strings.IndexByte("<>&|", l.src[l.pos]) >= 0 {
 				l.pos++
 			}
-			if op := l.src[operator:l.pos]; op == ">" || op == ">|" {
+			if op := string(l.src[operator:l.pos]); op == ">" || op == ">|" {
 				words = append(words, writeRedirect)
 			} else {
 				words = append(words, redirect)
 			}
-		case c == '[' && start >= 0 && !pattern && identifier(joinedLines(l.src[start:l.pos])) && assignmentPosition(words):
+		case c == '[' && start >= 0 && !pattern && l.nameSince(start) && l.assignmentPosition(words):
 			// bash reads a subscript whole, its blanks and operators included.
-			if text, ok := l.enclosed(subscript, inFunction()); !ok || strings.Contains(text, "<<") {
+			// A shell that opens none here ends a command at a newline.
+			if text, ok := l.enclosed(subscript, inFunction()); !ok || strings.Contains(text, "<<") || strings.Contains(text, "\n") {
 				l.out.incomplete = true
 			}
 		case c == '(':
-			if start >= 0 && strings.HasSuffix(joinedLines(l.src[start:l.pos]), "=") {
+			if start >= 0 && l.src[l.wordEnd(start)] == '=' {
 				if text, ok := l.enclosed(array, inFunction()); !ok || strings.Contains(text, "<<") {
 					l.out.incomplete = true
 				}
@@ -510,17 +620,27 @@ func name(word string) bool {
 }
 
 func (l *lexer) singleQuoted() {
-	end := strings.IndexByte(l.src[l.pos+1:], '\'')
+	end := bytes.IndexByte(l.src[l.pos+1:], '\'')
 	if end < 0 {
-		l.pos = len(l.src)
+		l.skip(len(l.src))
 		return
 	}
-	l.pos += end + 2
+	l.skip(l.pos + end + 2)
+}
+
+// comment moves to the end of the line.
+func (l *lexer) comment() {
+	end := bytes.IndexByte(l.src[l.pos:], '\n')
+	if end < 0 {
+		l.skip(len(l.src))
+		return
+	}
+	l.skip(l.pos + end)
 }
 
 func (l *lexer) doubleQuoted(inFunction bool) {
 	l.pos++
-	for l.pos < len(l.src) {
+	for l.more() {
 		switch l.src[l.pos] {
 		case '\\':
 			l.pos = min(l.pos+2, len(l.src))
@@ -561,10 +681,9 @@ func (l *lexer) backtick(inFunction bool) {
 		end++
 	}
 	end = min(end, len(l.src))
-	inner := strings.ReplaceAll(l.src[l.pos+1:end], "\\`", "`")
-	sub := &lexer{src: inner, out: l.out, depth: l.depth}
+	sub := l.inner(strings.ReplaceAll(string(l.src[l.pos+1:end]), "\\`", "`"))
 	sub.parse(0, inFunction, true)
-	l.pos = min(end+1, len(l.src))
+	l.skip(min(end+1, len(l.src)))
 }
 
 // maxArithmeticDepth bounds nested `$((` expansions. A deeper one is read once,
@@ -576,7 +695,7 @@ const maxArithmeticDepth = 8
 func (l *lexer) dollar(inFunction bool) {
 	l.joinOperator()
 	switch {
-	case strings.HasPrefix(l.src[l.pos:], "$(("):
+	case l.at("$(("):
 		l.depth++
 		if !l.arithmetic(inFunction) {
 			l.pos += 2
@@ -600,13 +719,13 @@ func (l *lexer) dollar(inFunction bool) {
 	case l.peek(1) == '$':
 		l.pos += 2
 	case l.peek(1) == '\'':
-		l.pos++
-		for l.pos++; l.pos < len(l.src) && l.src[l.pos] != '\''; l.pos++ {
-			if l.src[l.pos] == '\\' {
-				l.pos++
+		end := l.pos + 2
+		for ; end < len(l.src) && l.src[end] != '\''; end++ {
+			if l.src[end] == '\\' {
+				end++
 			}
 		}
-		l.pos = min(l.pos+1, len(l.src))
+		l.skip(min(end+1, len(l.src)))
 	default:
 		l.pos++
 	}
@@ -617,22 +736,35 @@ func (l *lexer) dollar(inFunction bool) {
 // shell. bash reads it as a quote unless it runs in POSIX mode.
 var quotedDefault = regexp.MustCompile(`^\{[!#]?([A-Za-z0-9_]+|[@*#?$!-])(\[[^]]*\])?:?[-=+?]`)
 
-// sourcingDefault matches an unquoted parameter expansion whose operand
-// starts with a source command: `${x:-. ./a.sh}` in command position runs it.
-var sourcingDefault = regexp.MustCompile(`^[^-+=]*[-+=]\s*(\.|source)\s`)
+// sourceWord matches a source command that word splitting can make out of an
+// expansion's operand, and sourceName one that is the whole operand.
+var (
+	sourceWord = regexp.MustCompile(`[-=+/?\s](\.|source)\s`)
+	sourceName = regexp.MustCompile(`[-=+/?\s](\.|source)$`)
+)
+
+// sourcing reports whether the unquoted parameter expansion text may run a
+// source command, as `${x:-. ./a.sh}` does in command position. Quotes are
+// removed and nested expansions taken as empty. command marks an expansion
+// that starts a command, which can also be the source command's name alone.
+func sourcing(text string, command bool) bool {
+	value, _, _, certain := quoteRemoved(text, false)
+	value = expansion.ReplaceAllString(strings.TrimSuffix(strings.TrimPrefix(value, "${"), "}"), "")
+	return !certain || sourceWord.MatchString(value) || command && sourceName.MatchString(value)
+}
 
 // parameter reads a `${` expansion, inside double quotes when quoted.
 func (l *lexer) parameter(quoted, inFunction bool) {
 	l.pos++
 	context := braces
-	if quoted && quotedDefault.MatchString(l.src[l.pos:min(l.pos+256, len(l.src))]) {
+	if quoted && (l.body || quotedDefault.Match(l.src[l.pos:min(l.pos+256, len(l.src))])) {
 		context = quotedBraces
 	}
 	// `${ command; }` and `${| command; }` run commands in recent shells.
 	if strings.IndexByte(" \t\n|(", l.peek(1)) >= 0 {
 		l.out.incomplete = true
 	}
-	if text, ok := l.enclosed(context, inFunction); !ok || !quoted && sourcingDefault.MatchString(text) {
+	if text, ok := l.enclosed(context, inFunction); !ok || !quoted && sourcing(text, false) {
 		l.out.incomplete = true
 	}
 }
@@ -644,6 +776,9 @@ func (l *lexer) parameter(quoted, inFunction bool) {
 // command substitution, and one in text that is not arithmetic, may be a
 // here-document, so it holds the file; a shift in arithmetic opens nothing.
 func (l *lexer) arithmetic(inFunction bool) bool {
+	if l.meter.flat || l.commands[l.pos] {
+		return false
+	}
 	if l.depth > maxArithmeticDepth {
 		l.out.incomplete = true
 		return false
@@ -662,6 +797,10 @@ func (l *lexer) arithmetic(inFunction bool) bool {
 	before.incomplete = l.out.incomplete || !ok || strings.Contains(expression, "<<")
 	*l.out = before
 	l.pos = start
+	if l.commands == nil {
+		l.commands = map[int]bool{}
+	}
+	l.commands[start] = true
 	return false
 }
 
@@ -685,8 +824,8 @@ const (
 // enclosed reads from the opening bracket at pos past its match, following
 // quotes and nested expansions as bash does, and returns the text between
 // them with here-strings blanked. Commands substituted inside it are
-// recorded. Without a match it returns false and leaves pos past the opening
-// bracket alone.
+// recorded. Without a match it stops the reading, or, in a flat one, returns
+// false with pos past the opening bracket alone.
 func (l *lexer) enclosed(context enclosure, inFunction bool) (string, bool) {
 	open, close := byte('('), byte(')')
 	switch context {
@@ -696,11 +835,21 @@ func (l *lexer) enclosed(context enclosure, inFunction bool) (string, bool) {
 		// A brace inside a parameter expansion does not nest.
 		open, close = 0, '}'
 	}
+	l.enter()
+	defer l.leave()
 	start := l.pos
 	l.pos++
-	for depth := 1; l.pos < len(l.src); {
-		switch c := l.src[l.pos]; {
+	if l.meter.flat {
+		return "", false
+	}
+	// opening marks the start of an array word.
+	opening := true
+	for depth := 1; l.more(); {
+		c, starts := l.src[l.pos], opening
+		opening = strings.IndexByte(" \t\n(", c) >= 0
+		switch {
 		case c == '\\':
+			opening = starts && l.at("\\\n")
 			l.pos = min(l.pos+2, len(l.src))
 			continue
 		case context == quotedBraces && (c == '\'' || c == '$' && l.peek(1) == '\''):
@@ -712,7 +861,7 @@ func (l *lexer) enclosed(context enclosure, inFunction bool) (string, bool) {
 			} else {
 				l.singleQuoted()
 			}
-			if l.pos == len(l.src) || strings.ContainsAny(l.src[from+1:l.pos], "}\"$`\\") {
+			if l.pos == len(l.src) || bytes.ContainsAny(l.src[from+1:l.pos], "}\"$`\\") {
 				l.out.incomplete = true
 			}
 			continue
@@ -731,10 +880,12 @@ func (l *lexer) enclosed(context enclosure, inFunction bool) (string, bool) {
 		case c == '$':
 			l.dollar(inFunction)
 			continue
-		case context == array && c == '#' && strings.IndexByte(" \t\n(", l.src[l.pos-1]) >= 0:
-			for l.pos < len(l.src) && l.src[l.pos] != '\n' {
-				l.pos++
-			}
+		case context == array && c == '#' && starts:
+			l.comment()
+			continue
+		case context == array && c == '[' && starts:
+			// An element's own subscript, where `#` starts no comment.
+			l.enclosed(subscript, inFunction)
 			continue
 		case context == array && strings.IndexByte("(;&|<>", c) >= 0:
 			// No array word holds an operator: bash refuses the assignment
@@ -743,6 +894,9 @@ func (l *lexer) enclosed(context enclosure, inFunction bool) (string, bool) {
 			if c == '(' {
 				depth++
 			}
+		case context == subscript && (strings.IndexByte("\n;&|", c) >= 0 || (c == '<' || c == '>') && l.peek(1) == '('):
+			// Where a shell reads no subscript, a command ends here.
+			l.out.incomplete = true
 		case c == open:
 			depth++
 		case c == close:
@@ -750,34 +904,43 @@ func (l *lexer) enclosed(context enclosure, inFunction bool) (string, bool) {
 		}
 		l.pos++
 		if depth == 0 {
-			return strings.ReplaceAll(joinedLines(l.src[start+1:l.pos-1]), "<<<", " "), true
+			text := l.text(start + 1)
+			return strings.ReplaceAll(strings.TrimSuffix(text, string(close)), "<<<", " "), true
 		}
 	}
-	l.pos = start + 1
+	l.stop()
 	return "", false
 }
 
 // skipContinuations returns the first offset at or after at that starts no
 // backslash-newline.
 func (l *lexer) skipContinuations(at int) int {
-	for strings.HasPrefix(l.src[min(at, len(l.src)):], "\\\n") {
+	from := at
+	for at+1 < len(l.src) && l.src[at] == '\\' && l.src[at+1] == '\n' {
 		at += 2
 	}
+	l.charge(at - from)
 	return at
 }
 
-// joinOperator removes the backslash-newlines inside the operator or
-// expansion opening at pos, as every shell does before it recognises a token,
-// so `<\` and `<` on the next line are the one operator `<<`.
+// joinOperator moves the backslash-newlines inside the operator or expansion
+// opening at pos in front of it, since every shell removes them before it
+// recognises a token: `<\` and `<` on the next line are the one operator
+// `<<`. The source keeps its length, so no offset changes. No operator is
+// longer than three bytes.
 func (l *lexer) joinOperator() {
-	for at := l.pos + 1; at < len(l.src); at++ {
+	for size := 1; size < 3 && l.pos+size < len(l.src); size++ {
+		at := l.pos + size
 		if next := l.skipContinuations(at); next != at {
 			if next >= len(l.src) || strings.IndexByte("<>&|;()-[{'\"$", l.src[next]) < 0 {
 				return
 			}
-			l.src = l.src[:at] + l.src[next:]
+			operator := string(l.src[l.pos:at])
+			copy(l.src[l.pos:], l.src[at:next])
+			l.skip(next - size)
+			copy(l.src[l.pos:], operator)
 		}
-		if strings.IndexByte("<>&|;($", l.src[at]) < 0 {
+		if strings.IndexByte("<>&|;($", l.src[l.pos+size]) < 0 {
 			return
 		}
 	}
@@ -823,11 +986,47 @@ func identifier(text string) bool {
 	return assignment.MatchString(text+"=") && !strings.ContainsAny(text, "=+[")
 }
 
-// assignmentPosition reports whether an assignment may follow words: only
-// other assignments and the reserved words a command may follow come first.
-func assignmentPosition(words []string) bool {
-	for _, word := range plainWords(words) {
-		if !testLeaders[word] && !assignment.MatchString(word) {
+// nameSince reports whether the word from start to pos is a variable name.
+func (l *lexer) nameSince(start int) bool {
+	at := l.skipContinuations(start)
+	first := at
+	for at < l.pos {
+		c := l.src[at]
+		if c != '_' && (c < 'a' || c > 'z') && (c < 'A' || c > 'Z') && (at == first || c < '0' || c > '9') {
+			return false
+		}
+		l.charge(1)
+		at = l.skipContinuations(at + 1)
+	}
+	return first < l.pos
+}
+
+// wordEnd returns the offset of the last byte before pos of the word from
+// start, its line continuations aside.
+func (l *lexer) wordEnd(start int) int {
+	end := l.pos
+	for end-2 > start && l.src[end-2] == '\\' && l.src[end-1] == '\n' {
+		end -= 2
+	}
+	l.charge(l.pos - end)
+	return end - 1
+}
+
+// assignmentPosition reports whether bash reads the word after words as an
+// assignment: only other assignments, redirections and the reserved words a
+// command may follow come first. The operand of a redirection is a plain
+// word, whatever comes before it.
+func (l *lexer) assignmentPosition(words []string) bool {
+	for index := 0; index < len(words); index++ {
+		l.charge(1)
+		switch word := words[index]; {
+		case word == redirect || word == writeRedirect:
+			index++
+			if index == len(words) {
+				return false
+			}
+		case word == "coproc" || word == "-p" && index > 0 && words[index-1] == "time":
+		case !testLeaders[word] && !assignment.MatchString(word):
 			return false
 		}
 	}
@@ -837,7 +1036,6 @@ func assignmentPosition(words []string) bool {
 // openSubscript reports whether word is a name and a subscript that no `]`
 // has closed.
 func openSubscript(word string) bool {
-	word = joinedLines(word)
 	open := strings.IndexByte(word, '[')
 	return open > 0 && identifier(word[:open]) && strings.Count(word, "[") > strings.Count(word, "]")
 }
@@ -852,8 +1050,7 @@ func (l *lexer) heredocOperator() (heredoc, bool) {
 	for l.pos = l.skipContinuations(l.pos); l.peek(0) == ' ' || l.peek(0) == '\t'; {
 		l.pos = l.skipContinuations(l.pos + 1)
 	}
-	value, consumed, quoted, certain := quoteRemoved(l.src[l.pos:], true)
-	l.pos += consumed
+	value, quoted, certain, found := l.delimiter()
 	body.delimiter = value
 	body.expands = !quoted
 	if !certain {
@@ -863,7 +1060,21 @@ func (l *lexer) heredocOperator() (heredoc, bool) {
 	// body ends at the first empty line, as in bash and dash; its body is
 	// data, never commands (AFP-V0-9971). Only a missing delimiter word is
 	// no here-document.
-	return body, consumed != 0
+	return body, found
+}
+
+// delimiter reads the here-document delimiter at pos. It looks at a window of
+// the source that grows until the word ends inside it.
+func (l *lexer) delimiter() (value string, quoted, certain, found bool) {
+	for size := 64; ; size *= 2 {
+		end := min(l.pos+size, len(l.src))
+		l.charge(end - l.pos)
+		value, consumed, quoted, certain := quoteRemoved(string(l.src[l.pos:end]), true)
+		if l.pos+consumed < end || end == len(l.src) {
+			l.pos += consumed
+			return value, quoted, certain, consumed != 0
+		}
+	}
 }
 
 // heredoc consumes one heredoc body, from pos to its delimiter line, as data.
@@ -877,10 +1088,11 @@ func (l *lexer) heredocOperator() (heredoc, bool) {
 func (l *lexer) heredoc(body heredoc, inFunction, substitution bool) bool {
 	var lines []string
 	closed, cut := false, false
-	for l.pos < len(l.src) {
+	for l.more() {
 		start := l.pos
 		line := l.bodyLine()
-		if body.expands && continues(line) {
+		joins := body.expands && continues(line)
+		if joins {
 			// An expanding body's backslash-newline joins the next line
 			// before the shell looks for the delimiter.
 			var joined strings.Builder
@@ -909,8 +1121,13 @@ func (l *lexer) heredoc(body heredoc, inFunction, substitution bool) bool {
 			// that rest as shell text.
 			rest := len(line) - len(check) + len(body.delimiter)
 			if unbalancedParen(line[rest:]) >= 0 {
-				if !strings.HasPrefix(l.src[start:], line) {
-					l.src = l.src[:start] + line + "\n" + l.src[l.pos:]
+				if joins {
+					// Put the joined line where its last part ends.
+					start = l.pos - len(line)
+					if l.src[l.pos-1] == '\n' {
+						start--
+					}
+					copy(l.src[start:], line)
 				}
 				l.pos = start + rest
 				cut = true
@@ -932,9 +1149,9 @@ func (l *lexer) heredoc(body heredoc, inFunction, substitution bool) bool {
 
 // bodyLine returns the physical line at pos and moves pos past it.
 func (l *lexer) bodyLine() string {
-	line, rest, _ := strings.Cut(l.src[l.pos:], "\n")
-	l.pos = len(l.src) - len(rest)
-	return line
+	line, rest, _ := bytes.Cut(l.src[l.pos:], []byte("\n"))
+	l.skip(len(l.src) - len(rest))
+	return string(line)
 }
 
 // continues reports a line whose last backslash no other backslash escapes.
@@ -962,15 +1179,16 @@ func unbalancedParen(line string) int {
 
 // substitutions lexes the command substitutions of double-quote-like text.
 func (l *lexer) substitutions(text string, inFunction bool) {
-	sub := &lexer{src: text, out: l.out, depth: l.depth}
-	for sub.pos < len(sub.src) {
+	sub := l.inner(text)
+	sub.body = true
+	for sub.more() {
 		switch sub.src[sub.pos] {
 		case '\\':
 			sub.pos += 2
 		case '`':
 			sub.backtick(inFunction)
 		case '$':
-			sub.dollar(inFunction)
+			sub.quotedDollar(inFunction)
 		default:
 			sub.pos++
 		}
@@ -982,12 +1200,25 @@ func (l *lexer) substitutions(text string, inFunction bool) {
 // `[[`, in command position, and no `]]` follows it (AFP-V0-3145). A `[[`
 // that is an argument (`echo [[ marker`) opens nothing, so the `&&`, `||`,
 // `|` or `;` after it still ends the command.
-func openTest(words []string) bool {
+func (l *lexer) openTest(words []string) bool {
 	at := 0
 	for at < len(words) && testLeaders[words[at]] {
 		at++
 	}
+	l.charge(at)
+	if at < len(words) && words[at] == "[[" {
+		l.charge(len(words))
+	}
 	return at < len(words) && words[at] == "[[" && !slices.Contains(words[at+1:], "]]")
+}
+
+// closesTest reports whether the word from start to pos, if any, is `]]`.
+func (l *lexer) closesTest(start int) bool {
+	if start < 0 {
+		return false
+	}
+	at := l.skipContinuations(start)
+	return at < l.pos && l.src[at] == ']' && l.text(at) == "]]"
 }
 
 // testLeaders are the reserved words after which a command, and so a `[[`,

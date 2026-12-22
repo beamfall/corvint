@@ -2,6 +2,7 @@
 package shell
 
 import (
+	"maps"
 	"os"
 	"os/exec"
 	"slices"
@@ -75,11 +76,72 @@ var sourcedByBash = map[string]string{
 	"value_brace":        "v='echo ${x:-\"}\"} && . \"$X\"'\nbash -c \"$v\"\n",
 	"value_lone_dollar":  "v='[[ a =~ ^(a|b)$ ]] && . \"$X\"'\nbash -c \"$v\"\n",
 	"value_ansi":         "v=$'echo \\'a\\nb\\'\\n. \"$X\"'\nbash -c \"$v\"\n",
+
+	// The operand of a redirection is a plain word, so `[` in it opens nothing.
+	"redirect_output":           "{ :; } >err[\n. \"$X\"\necho done ]\n",
+	"redirect_append":           "{ :; } >>err[\n. \"$X\"\necho done ]\n",
+	"redirect_descriptor":       "{ :; } 2>err[\n. \"$X\"\necho done ]\n",
+	"redirect_here_string":      "{ :; } <<<err[\n. \"$X\"\necho done ]\n",
+	"redirect_both":             "{ :; } &>err[\n. \"$X\"\necho done ]\n",
+	"redirect_clobber":          "{ :; } >|err[\n. \"$X\"\necho done ]\n",
+	"redirect_read_write":       "{ :; } <>err[\n. \"$X\"\necho done ]\n",
+	"redirect_duplicate":        "{ :; } >&err[\n. \"$X\"\necho done ]\n",
+	"redirect_after_subshell":   "( : ) >err[\n. \"$X\"\necho done ]\n",
+	"redirect_after_assignment": "x=1 >err[\n. \"$X\"\necho done ]\n",
+	"redirect_after_arithmetic": "((1)) >err[\n. \"$X\"\necho done ]\n",
+	"redirect_after_case":       "case a in a) ;; esac >err[\n. \"$X\"\necho done ]\n",
+	"redirect_after_function":   "f() { :; } >err[\n. \"$X\"\necho done ]\n",
+	"redirect_after_test":       "[[ a ]] >err[\n. \"$X\"\necho done ]\n",
+	"redirect_after_line_start": ">err[\n. \"$X\"\necho done ]\n",
+	"redirect_second":           "x=1 >a 2>err[\n. \"$X\"\necho done ]\n",
+
+	// Text that may open a subscript, read by a shell that opens none.
+	"subscript_argument": "echo a[\n. \"$X\"\n]\n",
+	"subscript_case":     "a[case a in a) \"\";; esac]= . \"$X\"\n",
+	"subscript_operator": "<() . \"$X\"\na[1<<2]=3\n",
+
+	// An unquoted operand that word splitting turns into a source command.
+	"operand_escaped":       "${x:-\\. $X}\n",
+	"operand_quoted":        "${x:-'.' $X}\n",
+	"operand_prefixed":      "${x:-command . $X}\n",
+	"operand_replacement":   "${PATH//*/. $X}\n",
+	"operand_after_command": "command ${x:-. $X}\n",
+	"operand_name":          "${x:-source} \"$X\"\n",
+	"operand_nested":        "${x:-${y:-. $X}}\n",
+
+	// No quote character quotes in here-document text.
+	"body_operand_text": "cat <<E\n${PATH:1:'$(. \"$X\")'}\nE\n",
+	"body_ansi":         "cat <<E\n$'it\n$(. \"$X\")\nE\n",
+	"body_dollar_quote": "cat <<E\necho '$'\n$(. \"$X\")\nE\n",
+	"body_operand":      "cat <<E\n${x:-'$(. \"$X\")'}\nE\n",
+
+	// Text that another reading of the same bytes hides.
+	"subshells_here_document": "((cat <<E); (\ncase x in\nE\n. \"$X\"\n))\n",
+	"array_process":           "x=(<(. $X))\n",
+	"ansi_command_nul":        "bash -c $'. ./sourced.sh\\0 zz'\n",
+	"ansi_command_braced_hex": "bash -c $'. ./sou\\x{72}ced.sh'\n",
+}
+
+// sourcedByOneShell are scripts whose `. "$X"` only some shells run: bash 4 or
+// later, bash 5.3 for `${ command; }`, and dash for a quote in `$[` or a `;`
+// in a subscript. They must hold as well, but no oracle checks them.
+var sourcedByOneShell = map[string]string{
+	"redirect_append_both":        "{ :; } &>>err[\n. \"$X\"\necho done ]\n",
+	"array_element_comment":       "a=([1 # ]=2)\n. \"$X\"\n: )\n",
+	"time_option":                 "declare -A a; time -p a[1 # ]=1; . \"$X\"\n",
+	"coprocess":                   "declare -A a; coproc a[1 # ]=1; . \"$X\"\n",
+	"old_arithmetic_single_quote": "echo \"$[ ' ]\"\n. \"$X\"\necho \"' ]\"\n",
+	"command_braces":              "echo ${ . $X; }\n",
+	"command_braces_quoted":       "echo \"${ . $X; }\"\n",
+	"subscript_separator":         "a[ ; . \"$X\" ; echo ]\n",
+	"old_arithmetic_separator":    "echo $[ ; . \"$X\" ; echo ]\n",
 }
 
 func TestSourceBashRunsHolds_AFPV09971(t *testing.T) {
-	graph := holdGraph(t, sourcedByBash, nil)
-	for name := range sourcedByBash {
+	scripts := maps.Clone(sourcedByBash)
+	maps.Copy(scripts, sourcedByOneShell)
+	graph := holdGraph(t, scripts, nil)
+	for name := range scripts {
 		t.Run(name, func(t *testing.T) { wantUnbounded(t, graph, UnboundedDynamicSource, name) })
 	}
 }
@@ -128,6 +190,44 @@ func TestArithmeticShiftDoesNotHold_AFPV09971(t *testing.T) {
 		"v=$((1 << ${#a}))\n",
 		"v=$(($(nproc) << 2))\n",
 		"echo \"$((1 << $1))\"\n",
+	} {
+		if parse(body).incomplete {
+			t.Errorf("%q: held", body)
+		}
+	}
+}
+
+// AFP-V0-9971: `[` in a redirection's operand, or in an argument, opens no
+// subscript, so the literal source on the next line stays an import edge and
+// the file does not hold.
+func TestBracketOutsideAssignmentResolves_AFPV09971(t *testing.T) {
+	for _, before := range []string{
+		"{ :; } >err[", "{ :; } >>err[", "{ :; } 2>err[", "{ :; } <<<err[", "{ :; } &>err[",
+		"{ :; } >|err[", "{ :; } <>err[", "{ :; } >&err[", "x=1 >err[", ">err[", "echo a[",
+	} {
+		root := t.TempDir()
+		write(t, root, "script/lib.sh", "true\n")
+		write(t, root, "script/run.sh", before+"\n. ./script/lib.sh\necho done ]\n")
+		unit, ok := build(t, root).Unit("shell:script/run.sh")
+		if !ok || !slices.Contains(unit.Imports, "shell:script/lib.sh") || unit.UnboundedReads != "" {
+			t.Errorf("%q: imports %v, unbounded %q, want shell:script/lib.sh alone", before, unit.Imports, unit.UnboundedReads)
+		}
+	}
+}
+
+// AFP-V0-9971: ordinary subscripts and parameter expansions hold nothing.
+func TestOrdinaryExpansionsDoNotHold_AFPV09971(t *testing.T) {
+	for _, body := range []string{
+		"x=${1:-.}\n",
+		"cd ${1:-.}\n",
+		"find ${dir:-.} -name x\n",
+		"echo ${x%.} ${x##*.} ${x//./_}\n",
+		"${CC:-cc} -o a a.c\n",
+		"${x:+command} a\n",
+		"x=${y//$'\\n'/ }\n",
+		"a[1]=2\na[$i]=\"b\"\na[i + 1]+=c\n",
+		"a=(b \"c\" $(d) [2]=e)\n",
+		"cat <<E\nit's ${x:-a} and $(date)\nE\n",
 	} {
 		if parse(body).incomplete {
 			t.Errorf("%q: held", body)
