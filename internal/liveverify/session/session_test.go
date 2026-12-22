@@ -743,6 +743,44 @@ func TestRunRefusesFileMissingAtStart(t *testing.T) {
 	}
 }
 
+// TestSettleCountsChangesThePollMissed covers GLTP-V0-047 when the settled
+// identity already includes an edit no poll has reported: the run labelled
+// with that identity must not be narrowed as if only the test file changed.
+// An edit that keeps mtime and size stands in for one landing between the
+// last poll and the settle.
+func TestSettleCountsChangesThePollMissed(t *testing.T) {
+	dir := t.TempDir()
+	passing := "package fixture\n\nimport \"testing\"\n\nfunc TestAssertion(t *testing.T) {\n}\n"
+	modPath, testPath := writeModule(t, dir, passing)
+	log := &eventLog{}
+	cfg := baseConfig(t, dir, modPath, testPath, log)
+	source := sourceModule(t, dir, &cfg)
+	saveFile(t, source, "package fixture\n\nconst edited = 1\n")
+	before, err := os.Stat(source)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	done := make(chan error, 1)
+	go func() { done <- Run(ctx, cfg) }()
+	defer func() { cancel(); <-done }()
+
+	waitForSequenceTerminal(t, log, 1, StatePassed, hangBound)
+	staged := filepath.Join(dir, "staged")
+	saveFile(t, staged, "package fixture\n\nconst edited = 2\n")
+	if err := os.Chtimes(staged, before.ModTime(), before.ModTime()); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(staged, source); err != nil {
+		t.Fatal(err)
+	}
+	saveFile(t, testPath, passing+"\n")
+	second := waitFor(t, log, hangBound, func(e Event) bool { return e.Sequence == 2 && e.State == StateRunning })
+	if len(second.Scope) != 1 || second.Scope[0] != "./..." {
+		t.Fatalf("scope of a run whose identity includes a source edit = %v, want full scope", second.Scope)
+	}
+}
+
 // TestEditBeforeBaselineSnapshotIsDetected covers GLTP-V0-045: an edit that
 // lands after the initial identity is computed must still be detected, or
 // the session labels results with an identity the files no longer have.

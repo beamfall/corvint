@@ -256,9 +256,19 @@ func (s *Session) run(ctx context.Context) error {
 			}
 			s.mu.Lock()
 			unchanged := identity == s.currentIdentity
+			previous := s.currentDigests
 			s.mu.Unlock()
 			if unchanged {
 				continue
+			}
+			// The identity can include an edit no poll has reported yet, which
+			// must count towards the scope of the run it labels (GLTP-V0-047).
+			for _, path := range cfg.Files {
+				before, had := previous[path]
+				after, has := digests[path]
+				if had != has || before != after {
+					unrun[path] = true
+				}
 			}
 			scope := s.affectedScope(unrun)
 			// A deleted test file may have taken its package with it, so its
