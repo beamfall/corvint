@@ -120,11 +120,56 @@ var sourcedByBash = map[string]string{
 	"array_process":           "x=(<(. $X))\n",
 	"ansi_command_nul":        "bash -c $'. ./sourced.sh\\0 zz'\n",
 	"ansi_command_braced_hex": "bash -c $'. ./sou\\x{72}ced.sh'\n",
+
+	// A single quote is text in an arithmetic expression, a subscript, an
+	// offset and a here-document body, so a substitution after one runs.
+	"arithmetic_single_quote": "echo $(( '$(. \"$X\")' ))\n",
+	"arithmetic_ansi":         "echo $(( $'$(. \"$X\")' ))\n",
+	"arithmetic_ansi_hex":     "echo $(( $'\\x24(. \"$X\")' ))\n",
+	"arithmetic_quoted":       "echo \"$(( '$(. \"$X\")' ))\"\n",
+	"arithmetic_operand":      "echo $(( ${x:-'$(. \"$X\")'} ))\n",
+	"arithmetic_parenthesis":  "echo $(( ')) + (( 1' ))\n. \"$X\"\n",
+	"subscript_declared":      "declare a['$(. \"$X\")']=1\n",
+	"subscript_declared_name": "x='a[$(. \"$X\")]'; declare b['$x']=1\n",
+	"subscript_element":       "a=(['$(. \"$X\")']=1)\n",
+	"offset_single_quote":     "echo ${PATH:'$(. \"$X\")':1}\n",
+	"offset_length":           "echo ${PATH:1:'$(. \"$X\")'}\n",
+	"offset_quoted":           "echo \"${PATH:'$(. \"$X\")':1}\"\n",
+	"arithmetic_backquote":    "echo $(( '`. ./sourced.sh`' ))\n",
+	"arithmetic_ansi_octal":   "echo $(( $'\\44\\50. ./sourced.sh\\51' ))\n",
+	"body_arithmetic":         "cat <<E\n$(( '$(. \"$X\")' ))\nE\n",
+	"body_arithmetic_ansi":    "cat <<E\n$(( $'$(. \"$X\")' ))\nE\n",
+	"body_arithmetic_file":    "cat <<E\n$(( '$(. ./sourced.sh)' ))\nE\n",
+
+	// A default whose operand the double quotes around it still quote.
+	"default_continued":       "echo \"${x:\\\n-'$(. \"$X\")'}\"\n",
+	"default_continued_name":  "echo \"${x\\\n:-'$(. \"$X\")'}\"\n",
+	"default_continued_twice": "echo \"${x\\\n:\\\n-'$(. \"$X\")'}\"\n",
+	"default_nested_index":    "echo \"${a[b[1]]:-'$(. \"$X\")'}\"\n",
+	"default_positional":      "echo \"${@:-'$(. \"$X\")'}\"\n",
+	"default_divided_index":   "echo \"${a[b[1]/2]:-'$(. \"$X\")'}\"\n",
+	"default_long_name":       "echo \"${" + strings.Repeat("v", 300) + ":-'$(. \"$X\")'}\"\n",
+
+	// A process substitution in a test, and an assignment before the source
+	// command whose subscript nests another.
+	"test_process":             "[[ -s <(. \"$X\") ]]\n",
+	"test_process_output":      "[[ -s >(. \"$X\") ]]\n",
+	"test_process_continued":   "[[ -s <\\\n(. \"$X\") ]]\n",
+	"empty_process":            "<() . \"$X\"\n",
+	"empty_process_joined":     ">f <()source \"$X\" ]\n",
+	"assignment_nested":        "a[b[1]]=2 . \"$X\"\n",
+	"assignment_nested_append": "a[b[1]]+=2 . \"$X\"\n",
+	"assignment_nested_length": "a[${#a[@]}]=b . \"$X\"\n",
+	"assignment_nested_deep":   "a[b[c[d[1]]]]=2 . \"$X\"\n",
+
+	// An operand whose decoded value is not certain.
+	"operand_braced_hex": "${x:-$'\\x{2e}' $X}\n",
 }
 
 // sourcedByOneShell are scripts whose `. "$X"` only some shells run: bash 4 or
-// later, bash 5.3 for `${ command; }`, and dash for a quote in `$[` or a `;`
-// in a subscript. They must hold as well, but no oracle checks them.
+// later, bash 5.3 for `${ command; }` and for a quote in a subscript or a `((`
+// command, and dash for a quote in `$[` or `$((` or a `;` or `|` in a
+// subscript. They must hold as well, but no oracle checks them.
 var sourcedByOneShell = map[string]string{
 	"redirect_append_both":        "{ :; } &>>err[\n. \"$X\"\necho done ]\n",
 	"array_element_comment":       "a=([1 # ]=2)\n. \"$X\"\n: )\n",
@@ -135,6 +180,19 @@ var sourcedByOneShell = map[string]string{
 	"command_braces_quoted":       "echo \"${ . $X; }\"\n",
 	"subscript_separator":         "a[ ; . \"$X\" ; echo ]\n",
 	"old_arithmetic_separator":    "echo $[ ; . \"$X\" ; echo ]\n",
+	"arithmetic_parenthesis":      "( echo $(( ')) )\n. ./sourced.sh\necho ' ))\n",
+	"arithmetic_command_quote":    "(( '$(. \"$X\")' ))\n",
+	"arithmetic_command_ansi":     "(( $'$(. \"$X\")' ))\n",
+	"arithmetic_command_operand":  "(( ${x:-'$(. \"$X\")'} ))\n",
+	"arithmetic_loop_quote":       "for ((i='$(. \"$X\")';i<0;i++)); do :; done\n",
+	"subscript_quote":             "a['$(. \"$X\")']=1\n",
+	"subscript_ansi":              "a[$'$(. \"$X\")']=1\n",
+	"subscript_expanded":          "echo ${a['$(. \"$X\")']}\n",
+	"subscript_expanded_quoted":   "echo \"${a['$(. \"$X\")']}\"\n",
+	"assignment_quoted_bracket":   "declare -A a; a[\"]\"]=2 . \"$X\"\n",
+	"default_quoted_index":        "declare -A a; echo \"${a[\"]#\"]:-'$(. \"$X\")'}\"\n",
+	"subscript_pipe":              "a[ | . \"$X\" | echo ]\n",
+	"command_braces_continued":    "echo \"${\\\n . $X; }\"\n",
 }
 
 func TestSourceBashRunsHolds_AFPV09971(t *testing.T) {
@@ -228,9 +286,34 @@ func TestOrdinaryExpansionsDoNotHold_AFPV09971(t *testing.T) {
 		"a[1]=2\na[$i]=\"b\"\na[i + 1]+=c\n",
 		"a=(b \"c\" $(d) [2]=e)\n",
 		"cat <<E\nit's ${x:-a} and $(date)\nE\n",
+		"a['x y']=1\nb[$'k']=2\necho ${a['x y']} \"${a['x y']}\"\n",
+		"echo \"${x:-'a'}\" \"${x#'$'}\" \"${x%%'}'*}\" \"${a[$i]//'\"'/}\" \"${@#'\"'}\"\n",
+		"echo \"${x\\\n#'\"'}\"\n",
+		"echo ${x:-'$y'} ${x-'\"'} ${x:+'(a)'} ${x/'}'/b}\n",
+		"echo $(( 'a' + 1 ))\n(( x == '1' ))\n",
+		"[[ -s <(date) && $x =~ ^('$'|a)$ ]]\n",
 	} {
 		if parse(body).incomplete {
 			t.Errorf("%q: held", body)
+		}
+	}
+}
+
+// AFP-V0-9971: a literal source in a process substitution inside a test, and
+// one after an assignment whose subscript nests another, are import edges.
+func TestNestedLiteralSourceLinks_AFPV09971(t *testing.T) {
+	for _, body := range []string{
+		"[[ -s <(. ./script/lib.sh) ]]\n",
+		"[[ -s >(. ./script/lib.sh) ]]\n",
+		"a[${#a[@]}]=b . ./script/lib.sh\n",
+		"a[b[c[1]]]=2 . ./script/lib.sh\n",
+	} {
+		root := t.TempDir()
+		write(t, root, "script/lib.sh", "true\n")
+		write(t, root, "script/run.sh", body)
+		unit, ok := build(t, root).Unit("shell:script/run.sh")
+		if !ok || !slices.Contains(unit.Imports, "shell:script/lib.sh") || unit.UnboundedReads != "" {
+			t.Errorf("%q: imports %v, unbounded %q, want shell:script/lib.sh alone", body, unit.Imports, unit.UnboundedReads)
 		}
 	}
 }

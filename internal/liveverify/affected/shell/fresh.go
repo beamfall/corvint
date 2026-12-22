@@ -417,6 +417,11 @@ func onlyAssigned(r *resolver, name string) bool {
 	if r.counts[name] < 2 || r.conflicting[name] || r.text == "" {
 		return false
 	}
-	assignments, ok := occurrences(r.text, name)
-	return ok && assignments == r.counts[name]
+	only, known := r.onlyAssigned[name]
+	if !known {
+		assignments, ok := occurrences(r.text, name)
+		only = ok && assignments == r.counts[name]
+		r.onlyAssigned[name] = only
+	}
+	return only
 }

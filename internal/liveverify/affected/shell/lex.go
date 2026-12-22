@@ -160,6 +160,9 @@ type lexer struct {
 	commands map[int]bool
 	// body marks here-document text, where no quote character quotes.
 	body bool
+	// textual marks an arithmetic expression or a subscript, where a single
+	// quote may be text.
+	textual bool
 }
 
 // inner returns a lexer for text taken out of the source.
@@ -241,8 +244,8 @@ type frame struct {
 func (l *lexer) parse(closer byte, inherited, substituted bool) {
 	l.enter()
 	defer l.leave()
-	defer func(body bool) { l.body = body }(l.body)
-	l.body = false
+	defer func(body, textual bool) { l.body, l.textual = body, textual }(l.body, l.textual)
+	l.body, l.textual = false, false
 	var (
 		words       []string
 		start       = -1
@@ -381,6 +384,14 @@ func (l *lexer) parse(closer byte, inherited, substituted bool) {
 			start = l.pos
 		}
 	}
+	arithmetic := func() bool {
+		return len(stack) > 0 && stack[len(stack)-1].arithmetic
+	}
+	// textual reports a place where a single quote may be text: a `((`
+	// command, or a subscript outside an assignment.
+	textual := func() bool {
+		return arithmetic() || start >= 0 && l.indexed(start) && openSubscript(l.text(start))
+	}
 	for l.more() {
 		c := l.src[l.pos]
 		if strings.IndexByte("<>&|;($", c) >= 0 {
@@ -401,8 +412,9 @@ func (l *lexer) parse(closer byte, inherited, substituted bool) {
 		// command list, whether the test opens the command or follows a
 		// control word such as `if`, `while` or `!` in it; a `[[` that is an
 		// argument opens no test (openTest, AFP-V0-3145). An operator right
-		// after `]]` follows the test.
-		if strings.IndexByte("()|&<>", c) >= 0 && l.openTest(words) && !l.closesTest(start) {
+		// after `]]` follows the test. A process substitution is one there too.
+		process := (c == '<' || c == '>') && l.peek(1) == '('
+		if strings.IndexByte("()|&<>", c) >= 0 && !process && l.openTest(words) && !l.closesTest(start) {
 			if l.at("<<") {
 				// No test holds this operator, so where the test ends is unsure.
 				l.out.incomplete = true
@@ -443,7 +455,9 @@ func (l *lexer) parse(closer byte, inherited, substituted bool) {
 			l.pos = min(l.pos+2, len(l.src))
 		case c == '\'':
 			begin()
+			l.textual = textual()
 			l.singleQuoted()
+			l.textual = false
 		case c == '"':
 			begin()
 			l.doubleQuoted(inFunction())
@@ -453,7 +467,9 @@ func (l *lexer) parse(closer byte, inherited, substituted bool) {
 		case c == '$':
 			begin()
 			from, braced := l.pos, l.peek(1) == '{'
+			l.textual = textual()
 			l.dollar(inFunction())
+			l.textual = false
 			if braced && !pattern && l.assignmentPosition(words) && !assignment.MatchString(l.text(start)) && sourcing(l.text(from), true) {
 				l.out.incomplete = true
 			}
@@ -475,16 +491,22 @@ func (l *lexer) parse(closer byte, inherited, substituted bool) {
 			// would end an empty command and turn the next command's
 			// `&&` or `||` lead into `&` or `|`.
 			l.pos += len(op)
-		case (c == '<' || c == '>') && l.peek(1) == '(':
+		case process:
 			begin()
 			l.pos += 2
+			before := len(l.out.commands)
 			l.parse(')', inFunction(), true)
+			if len(l.out.commands) == before {
+				// bash drops an empty one, so the word after it, or joined
+				// to it, may be the command.
+				l.out.incomplete = true
+			}
 		case l.at("<<<"):
 			endWord()
 			l.pos += 3
 			words = append(words, redirect)
 		case c == '<' && l.peek(1) == '<':
-			if len(stack) > 0 && stack[len(stack)-1].arithmetic {
+			if arithmetic() {
 				// Adjacent subshells and arithmetic share this opening.
 				// Keep parsing commands and hold either interpretation.
 				l.out.incomplete = true
@@ -528,6 +550,12 @@ func (l *lexer) parse(closer byte, inherited, substituted bool) {
 			// bash reads a subscript whole, its blanks and operators included.
 			// A shell that opens none here ends a command at a newline.
 			if text, ok := l.enclosed(subscript, inFunction()); !ok || strings.Contains(text, "<<") || strings.Contains(text, "\n") {
+				l.out.incomplete = true
+			}
+			// An assignment that the word pattern does not match would hide
+			// the command after it.
+			l.pos = l.skipContinuations(l.pos)
+			if (l.peek(0) == '=' || l.peek(0) == '+') && !assignment.MatchString(l.text(start)+"=") {
 				l.out.incomplete = true
 			}
 		case c == '(':
@@ -620,12 +648,22 @@ func name(word string) bool {
 }
 
 func (l *lexer) singleQuoted() {
-	end := bytes.IndexByte(l.src[l.pos+1:], '\'')
+	from := l.pos + 1
+	end := bytes.IndexByte(l.src[from:], '\'')
 	if end < 0 {
 		l.skip(len(l.src))
 		return
 	}
-	l.skip(l.pos + end + 2)
+	l.skip(from + end + 1)
+	l.holdText(from)
+}
+
+// holdText holds the file when the quoted text from from to pos could run a
+// command, or end the construct around it, where its quote is text instead.
+func (l *lexer) holdText(from int) {
+	if l.textual && bytes.ContainsAny(l.src[from:l.pos], "$`\\\"()[]{}") {
+		l.out.incomplete = true
+	}
 }
 
 // comment moves to the end of the line.
@@ -719,22 +757,19 @@ func (l *lexer) dollar(inFunction bool) {
 	case l.peek(1) == '$':
 		l.pos += 2
 	case l.peek(1) == '\'':
-		end := l.pos + 2
+		from := l.pos + 2
+		end := from
 		for ; end < len(l.src) && l.src[end] != '\''; end++ {
 			if l.src[end] == '\\' {
 				end++
 			}
 		}
 		l.skip(min(end+1, len(l.src)))
+		l.holdText(min(from, l.pos))
 	default:
 		l.pos++
 	}
 }
-
-// quotedDefault matches a parameter expansion whose operand double quotes
-// around it still quote, so that a single quote in it is text to a POSIX
-// shell. bash reads it as a quote unless it runs in POSIX mode.
-var quotedDefault = regexp.MustCompile(`^\{[!#]?([A-Za-z0-9_]+|[@*#?$!-])(\[[^]]*\])?:?[-=+?]`)
 
 // sourceWord matches a source command that word splitting can make out of an
 // expansion's operand, and sourceName one that is the whole operand.
@@ -756,17 +791,73 @@ func sourcing(text string, command bool) bool {
 // parameter reads a `${` expansion, inside double quotes when quoted.
 func (l *lexer) parameter(quoted, inFunction bool) {
 	l.pos++
-	context := braces
-	if quoted && (l.body || quotedDefault.Match(l.src[l.pos:min(l.pos+256, len(l.src))])) {
-		context = quotedBraces
+	// A quote is one for certain in a pattern, and in the word of a default
+	// that nothing quotes. Elsewhere a shell may read it as text.
+	context := quotedBraces
+	switch l.operator() {
+	case '#', '%', '/':
+		if !l.body {
+			context = braces
+		}
+	case '-', '=', '+', '?':
+		if !quoted {
+			context = braces
+		}
 	}
 	// `${ command; }` and `${| command; }` run commands in recent shells.
-	if strings.IndexByte(" \t\n|(", l.peek(1)) >= 0 {
+	if first := l.skipContinuations(l.pos + 1); first < len(l.src) && strings.IndexByte(" \t\n|(", l.src[first]) >= 0 {
 		l.out.incomplete = true
 	}
 	if text, ok := l.enclosed(context, inFunction); !ok || !quoted && sourcing(text, false) {
 		l.out.incomplete = true
 	}
+}
+
+// operator returns the operator of the `${` expansion whose brace is at pos,
+// without the colon of a default, or 0 when it is not certain which one it is.
+func (l *lexer) operator() byte {
+	at := l.pos
+	next := func() byte {
+		l.charge(1)
+		if at = l.skipContinuations(at + 1); at < len(l.src) {
+			return l.src[at]
+		}
+		return 0
+	}
+	c := next()
+	if c == '!' {
+		c = next()
+	}
+	first := at
+	if c == '@' || c == '*' {
+		c = next()
+	} else {
+		for c == '_' || c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' {
+			c = next()
+		}
+	}
+	if at == first {
+		return 0
+	}
+	if c == '[' {
+		for depth := 1; depth > 0; {
+			switch c = next(); c {
+			case '[':
+				depth++
+			case ']':
+				depth--
+			case 0, '\'', '"', '\\', '`', '(', '{', '}':
+				return 0
+			}
+		}
+		c = next()
+	}
+	if c == ':' {
+		if c = next(); strings.IndexByte("-=+?", c) < 0 {
+			return ':'
+		}
+	}
+	return c
 }
 
 // arithmetic reads a `$((` expansion and reports whether it is one. As in
@@ -817,7 +908,7 @@ const (
 	array
 	// braces holds a parameter expansion.
 	braces
-	// quotedBraces holds one whose operand is still double quoted.
+	// quotedBraces holds one where a shell may read a single quote as text.
 	quotedBraces
 )
 
@@ -837,6 +928,10 @@ func (l *lexer) enclosed(context enclosure, inFunction bool) (string, bool) {
 	}
 	l.enter()
 	defer l.leave()
+	defer func(textual bool) { l.textual = textual }(l.textual)
+	if context == parentheses || context == subscript {
+		l.textual = true
+	}
 	start := l.pos
 	l.pos++
 	if l.meter.flat {
@@ -999,6 +1094,16 @@ func (l *lexer) nameSince(start int) bool {
 		at = l.skipContinuations(at + 1)
 	}
 	return first < l.pos
+}
+
+// indexed reports whether the word from start opens with a name and a bracket.
+func (l *lexer) indexed(start int) bool {
+	at := l.skipContinuations(start)
+	for at < l.pos && (l.src[at] == '_' || l.src[at] >= '0' && l.src[at] <= '9' || l.src[at]|0x20 >= 'a' && l.src[at]|0x20 <= 'z') {
+		l.charge(1)
+		at = l.skipContinuations(at + 1)
+	}
+	return at < l.pos && l.src[at] == '['
 }
 
 // wordEnd returns the offset of the last byte before pos of the word from

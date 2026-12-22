@@ -1032,8 +1032,9 @@ func inTestDirectory(relative string) bool {
 	return false
 }
 
-// assignment matches a shell variable assignment word.
-var assignment = regexp.MustCompile(`^([A-Za-z_][A-Za-z0-9_]*)(\[[^]]*\])?(\+?)=`)
+// assignment matches a shell variable assignment word. A subscript may hold
+// two more levels of brackets, as in `a[${#a[@]}]=`.
+var assignment = regexp.MustCompile(`^([A-Za-z_][A-Za-z0-9_]*)(\[[^]]*\]|\[(?:[^][]|\[(?:[^][]|\[[^][]*\])*\])*\])?(\+?)=`)
 
 // declarers take assignments as operands.
 var declarers = map[string]bool{"local": true, "export": true, "readonly": true, "declare": true, "typeset": true}
@@ -1049,6 +1050,8 @@ type resolver struct {
 	conflicting map[string]bool
 	// text is the file's text, for the whole-word checks of AFP-V0-2954.
 	text string
+	// onlyAssigned remembers the answer of that check for each name.
+	onlyAssigned map[string]bool
 	// plainAt holds, for each name, the index of a command that is that
 	// name's assignment alone (TSP-V0-004).
 	plainAt   map[string]int
@@ -1063,7 +1066,7 @@ func newResolver(relative string, commands []command) *resolver {
 	if directory == "." {
 		directory = ""
 	}
-	r := &resolver{directory: directory, values: map[string]string{}, counts: map[string]int{}, conflicting: map[string]bool{}, plainAt: map[string]int{}, resolving: map[string]bool{}}
+	r := &resolver{directory: directory, values: map[string]string{}, counts: map[string]int{}, conflicting: map[string]bool{}, onlyAssigned: map[string]bool{}, plainAt: map[string]int{}, resolving: map[string]bool{}}
 	for at, cmd := range commands {
 		words := plainWords(cmd.words)
 		declaring := false

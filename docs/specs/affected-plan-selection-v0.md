@@ -3343,22 +3343,40 @@ in build-log entry `docs/build-log/2026-11-11-shellwalk.md`.
   unless the expression also holds a single quote or a newline.
   A backslash-newline MUST be removed before operators, words and delimiters are recognised, and
   in a here-document body whose delimiter is unquoted before its lines are compared, but not where
-  a quote keeps it. Quotes, comments and command substitutions inside an array value, a subscript,
-  an arithmetic expression or a `${` operand MUST be read as such, and one that nothing closes
-  MUST hold the file. In a here-document body a single quote and `$'` are text, in a `${` operand
-  too, so a substitution after one is read. An unquoted `${` expansion MUST hold the file when its
-  text, quotes removed and nested expansions dropped, holds the word `.` or `source` after a blank
-  or one of `-=+/?` and before a blank, or ends with that word where the expansion starts a
-  command (`${x:-. ./a.sh}`, `${S:-source} "$X"`), and when its quotes cannot be decoded. No other
-  computed command is detected: a name held in a variable or printed by a substitution (`$D "$X"`,
-  `$(echo .) "$X"`), and a source command that follows an expansion which leaves no word
-  (`${x/} . "$X"`), resolve as if they sourced nothing. `${ command; }` and `${| command; }`
-  MUST hold the file. A command string MUST be read after quote removal, `$'` escapes decoded; one whose
-  decoding is uncertain MUST hold the file. Outside a delimiter `$'` is read as bash reads it;
-  dash, which ends it at an escaped quote, is not modelled. A variable that a command string
+  a quote keeps it. Double quotes, comments and command substitutions inside an array value, a
+  subscript, an arithmetic expression or a `${` operand MUST be read as such, and one that nothing
+  closes MUST hold the file. A process substitution MUST be read as commands in a `[[` test too,
+  and an empty one MUST hold the file, because bash drops it. A single quote or `$'` is a quote in
+  an array value, a `${` pattern (`#`, `%`, `/`) and an unquoted `${` default. In an arithmetic
+  expression, a subscript or a `${name:offset}` bash runs a substitution between such quotes, and
+  dash does in `$((`, so a quoted span in arithmetic or a subscript that holds `$`, a backquote, a
+  backslash, a double quote or a bracket of any kind MUST hold the file. In an offset, in a `${`
+  default inside double quotes and in a here-document body, its `${` operands included, they are
+  text, so a substitution after one is read. An assignment whose subscript cannot be matched (more
+  than two further levels of brackets, or a quoted `]`) MUST hold the file. An unquoted `${`
+  expansion MUST hold the file when its text, quotes removed and nested expansions dropped, holds
+  the word `.` or `source` after a blank or one of `-=+/?` and before a blank, or ends with that
+  word where the expansion starts a command (`${x:-. ./a.sh}`, `${S:-source} "$X"`), and when its
+  quotes cannot be decoded.
+  `${ command; }` and `${| command; }` MUST hold the file.
+  No other computed command is detected. These forms resolve as if they sourced or ran nothing:
+  a command name held in a variable or printed by a substitution (`$D "$X"`, `$(echo .) "$X"`);
+  a source or run command after an expansion that leaves no word (`${x/} . "$X"`, and
+  `$e bash ./x.sh` with `$e` empty); a script name joined to such an expansion
+  (`bash sourced.sh$x`); text that a builtin reads again (`eval`, a `trap` handler,
+  `let 'a[$(. ./x.sh)]=1'`, `declare 'a[$(. ./x.sh)]=1'`, or a variable with such text that
+  arithmetic expands); `coproc`; `-c` joined to other options (`bash -ec`); a command string built
+  by an array, `printf -v`, `read`, `+=` or `$1`; and a script that a shell reads from standard
+  input, a device or a process substitution (`. /dev/stdin <./x.sh`, `source <(cat ./x.sh)`).
+  Forms of one shell are excluded too: in dash an alias of `.` (`alias z=.`), a `[[` that holds
+  `&` (`[[ a & . "$X" ]]`) and a `$'` string with an escaped quote, which dash ends there; in
+  bash 3.2 a file that ends in a backslash with no newline (`. ./x.sh\`).
+  A command string MUST be read after quote removal, `$'` escapes decoded; one whose
+  decoding is uncertain MUST hold the file. A variable that a command string
   expands MUST also be read as written when its value holds a backquote, a `$` that starts no
   plain name or a `${` operator.
-  Reading a file MUST cost work in proportion to its size: at most two readings, each stopped
+  Splitting a file into commands MUST cost work in proportion to its size; the bound covers the
+  lexer, not the resolution of the commands it returns. It makes at most two readings, each stopped
   after 64 units a byte plus 4,096 (a unit is a byte read, read again or copied) or at 1,000
   constructs open at once. A construct that nothing closes ends the first reading, and the second
   takes its brackets as plain text. A reading that stops MUST hold the file.

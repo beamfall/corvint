@@ -62,3 +62,32 @@ misses went from 873 to 303. The base caught two of the 303 by misreading a quot
 continuation before `$e . "$X"`, a form it misses on its own. Dash has three such scripts, from
 `$'`. Of 5,791 real scripts (repository, sibling checkouts, system), none holds that did not hold
 before this round, and the most work was 3.8 units a byte against the bound of 64.
+
+## After the third review
+
+- Shells disagree on a single quote in arithmetic and in a subscript: bash 5.3 runs a substitution
+  between the quotes in every such place, bash 3.2 and dash in some. The reader keeps the quote and
+  holds the file when the quoted text could run a command or end the construct around it. Reading
+  the text as commands instead would link a literal source, but only for the shells that run it.
+- In double quotes a `${` operand is read with its single quotes as text unless the operator is
+  certainly `#`, `%` or `/`. That replaced a pattern for defaults that a line continuation, a long
+  name or a nested subscript defeated.
+- An empty `<()` holds the file. bash drops it, so the next word is the command. Other expansions
+  that leave no word stay excluded, now with the run form named in AFP-V0-9971.
+- The check that every assignment of a name has the same text ran once for each use and read the
+  whole file each time. The resolver now keeps its answer for a name.
+
+The comparison ran on twelve seeds of 1,500 to 5,000 scripts with quotes in arithmetic, subscripts
+and offsets, continued defaults, process substitutions in tests and nested subscripts added to the
+generator. Misses on the base, before this round and after it:
+
+| Shell | Seven seeds without vanishing expansions | Five seeds with them |
+| --- | --- | --- |
+| bash 5.3 | 2,503, 1,517, 0 of 14,787 sourced | 1,427, 908, 92 of 7,849 |
+| bash 3.2 | 551, 300, 0 of 3,958 | 463, 283, 37 of 3,003 |
+| dash | 685, 185, 4 of 7,941 | 369, 138, 40 of 4,159 |
+
+No script is missed that the base or the previous round held. The scripts read of those still missed
+have a source command after an expansion that leaves no word or, in dash, an escaped quote in `$'`
+or a `[[` that holds `&`. Of the 5,791 real scripts none changed its hold or its edges in this
+round.
