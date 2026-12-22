@@ -81,9 +81,9 @@ any clock. (owner decision H1 (2026-11-10))
 
 #### Scenario: A late RC publish
 
-- **GIVEN** a Tasks trial that ends on 2026-12-29 and an RC published on 2026-12-20
+- **GIVEN** a Tasks trial that ends on 2026-12-29 and an RC published on 2027-01-05
 - **WHEN** the stable date is computed
-- **THEN** it is 2027-01-10, the RC publish date plus 21 days
+- **THEN** it is 2027-01-26, the RC publish date plus 21 days
 
 #### Scenario: A fix during the soak
 
@@ -94,10 +94,10 @@ any clock. (owner decision H1 (2026-11-10))
 
 #### Scenario: A restarted Tasks trial sets the date
 
-- **GIVEN** the RC is published on 2026-12-16
-- **AND** a store format change restarts the Tasks trial on 2026-12-18
+- **GIVEN** the RC is published on 2026-12-29
+- **AND** a store format change restarts the Tasks trial on 2027-01-02
 - **WHEN** the stable date is computed
-- **THEN** it is 2027-01-08, the end of the restarted trial
+- **THEN** it is 2027-01-23, the end of the restarted trial
 
 #### Scenario: A B11 batch that changes only `.github` files
 
@@ -427,7 +427,7 @@ If that has not happened by 2026-12-15, the per-merge check MUST stay advisory f
 - **WHEN** the release gates are evaluated
 - **THEN** the candidate is not offered for approval
 
-#### Scenario: Flakes still open at the freeze
+#### Scenario: Flakes still open on 2026-12-15
 
 - **GIVEN** an open macOS flake ticket on 2026-12-15
 - **WHEN** the required-status list for 1.0 is fixed

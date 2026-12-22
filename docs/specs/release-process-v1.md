@@ -230,7 +230,7 @@ Non-goals:
 | REL-V1-012 | A CEM gate in the release object; Tasks qualification on a new store; Documentation qualification alone on PATH; No nightly pass in the last 24 hours |
 | REL-V1-013 | No signature; Allowed-signers changed in the released tree |
 | REL-V1-014 | A rebuild outside a class's paths; A changed path in no class; A third rebuild; Blocker found in a held-out repository |
-| REL-V1-015 | macOS fails on the release candidate; Flakes still open at the freeze |
+| REL-V1-015 | macOS fails on the release candidate; Flakes still open on 2026-12-15 |
 
 ## Acceptance and rollback
 

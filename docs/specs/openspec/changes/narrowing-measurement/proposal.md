@@ -24,7 +24,7 @@ of the full suite. Playwright, RSpec and Minitest publish their numbers with no 
 evaluated first (G3); a runner that fails the miss proof cannot pass on narrowing. The thresholds
 are checked for feasibility on a 200-PR Go replay and frozen before the release candidate (RC) is
 measured; runner verdicts are judged on the milestone M5a candidate SHA (owner decision R2
-(2026-11-09)) and confirmed on the RC SHA. At the freeze on 2026-12-15 (G10a), a runner without a
+(2026-11-09)) and confirmed on the RC SHA. At the freeze (G10a; REL-V1-003), a runner without a
 pass ships running its full suite with a printed reason (G10), and a global or per-runner kill
 switch `CORVINT_SELECTION=full` must exist and be tested in the RC.
 
