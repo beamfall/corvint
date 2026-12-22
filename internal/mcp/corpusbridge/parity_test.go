@@ -6,7 +6,10 @@ import (
 	"fmt"
 	"maps"
 	"os"
+	"os/exec"
+	"path/filepath"
 	"reflect"
+	"slices"
 	"sort"
 	"strings"
 	"testing"
@@ -366,8 +369,146 @@ func dtpOutputError(name string, wire any, want map[string]string) error {
 	return nil
 }
 
+// dtpAnswer is one real answer of a docs tool, pinned by testdata/dtp-contract/<name>-output.json.
+type dtpAnswer struct {
+	name, tool string
+	args       map[string]any
+	records    bool
+	relation   string // the type of a relation record the answer must hold
+	result     map[string]any
+}
+
+// wire is a fresh copy of the answer in wire form.
+func (a dtpAnswer) wire(t *testing.T) map[string]any {
+	t.Helper()
+	var wire map[string]any
+	if err := json.Unmarshal([]byte(mustJSON(t, a.result)), &wire); err != nil {
+		t.Fatal(err)
+	}
+	return wire
+}
+
+func (a dtpAnswer) contract(t *testing.T) map[string]string {
+	t.Helper()
+	return readContract(t, dtpContractDir+a.name+"-output.json")
+}
+
+// dtpAnswers calls the three tools over a source corpus and over one where a supplied subject
+// documents the source file.
+func dtpAnswers(t *testing.T) []dtpAnswer {
+	t.Helper()
+	files := map[string]string{
+		"docs/cart.md": "# Cart\n\nThe cart totals the order.\n",
+		"src/cart.go":  "package src\n\nimport \"fmt\"\n\n// Total prints the order.\nfunc Total() { fmt.Println(1) }\n",
+	}
+	source := []dtpAnswer{
+		{name: "locate", tool: "corvint.docs_locate", args: map[string]any{"path": "src/cart.go"}, records: true},
+		{name: "locate-miss", tool: "corvint.docs_locate", args: map[string]any{"path": "src/none.go"}},
+		{name: "claims-path", tool: "corvint.docs_claims", args: map[string]any{"path": "docs/cart.md"}, records: true},
+		{name: "claims-query", tool: "corvint.docs_claims", args: map[string]any{"query": "cart totals order"}, records: true},
+		{name: "claims-miss", tool: "corvint.docs_claims", args: map[string]any{"path": "docs/none.md"}},
+		{name: "related", tool: "corvint.docs_find_related", args: map[string]any{"id": "native:file:src/cart.go"}, records: true},
+		{name: "related-miss", tool: "corvint.docs_find_related", args: map[string]any{"id": "native:file:docs/cart.md"}},
+	}
+	owned := []dtpAnswer{
+		{name: "locate-owner", tool: "corvint.docs_locate", args: map[string]any{"path": "src/cart.go"}, records: true, relation: "documents"},
+	}
+	call := func(root string, answers []dtpAnswer) {
+		t.Helper()
+		registry, err := New(root, "corpus.json")
+		if err != nil {
+			t.Fatal(err)
+		}
+		group := Group{Registry: registry}
+		for i, a := range answers {
+			result, rpcErr := group.Call(t.Context(), a.tool, a.args)
+			if rpcErr != nil || result["isError"] != false {
+				t.Fatalf("%s: call: %v %v", a.name, result, rpcErr)
+			}
+			answers[i].result = result
+		}
+	}
+	call(sourceFixtureOf(t, files), source)
+	ownedRoot := sourceFixtureOf(t, files)
+	addDocumentingProvider(t, ownedRoot, "native:file:docs/cart.md", "native:file:src/cart.go")
+	call(ownedRoot, owned)
+	return append(source, owned...)
+}
+
+// addDocumentingProvider rebuilds root's corpus.json with a committed provider record whose one
+// subject documents target and cites the anchors of the native subject source.
+func addDocumentingProvider(t *testing.T, root, source, target string) {
+	t.Helper()
+	raw, err := os.ReadFile(filepath.Join(root, "corpus.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var native doccorpus.Artifact
+	if err := json.Unmarshal(raw, &native); err != nil {
+		t.Fatal(err)
+	}
+	at := slices.IndexFunc(native.Subjects, func(s doccorpus.Subject) bool { return s.ID == source })
+	if at < 0 {
+		t.Fatalf("no subject %s", source)
+	}
+	evidence := doccorpus.Evidence{Derivation: "declared", Trust: "generated", State: "supported", Freshness: "fresh", Limitations: []string{"fixture declaration; does not prove behavior"}}
+	for _, anchor := range native.Subjects[at].Evidence.Anchors {
+		anchor.Authority, anchor.Kind, anchor.Reason = "external-provider", "declared", "fixture provider assertion"
+		evidence.Anchors = append(evidence.Anchors, anchor)
+	}
+	m := native.Manifest
+	record, err := doccorpus.Encode(doccorpus.ProviderRecord{
+		Schema: doccorpus.ProviderSchema, ID: "adapter", Version: "1", Source: m.Repository,
+		Subjects:     []doccorpus.Subject{{ID: "adapter:cart", Kind: "capability", Name: "cart", Provider: "adapter", Evidence: evidence}},
+		Relations:    []doccorpus.Relation{{ID: "adapter:documents-cart", From: "adapter:cart", To: target, Type: "documents", Provider: "adapter", Evidence: evidence}},
+		Claims:       []doccorpus.Claim{},
+		Journeys:     []doccorpus.Journey{},
+		Observations: []doccorpus.ObservationLink{},
+		Capabilities: []doccorpus.CapabilityDeclaration{{Name: "subjects", State: "present", Reason: "fixture subjects"}, {Name: "relations", State: "present", Reason: "fixture relations"}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	const path = "evidence/provider.json"
+	if err := os.MkdirAll(filepath.Join(root, "evidence"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, path), record, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	git := func(args ...string) string {
+		t.Helper()
+		c := exec.Command("git", append([]string{"-C", root, "-c", "user.name=test", "-c", "user.email=test@invalid"}, args...)...)
+		out, err := c.CombinedOutput()
+		if err != nil {
+			t.Fatalf("git %v: %v %s", args, err, out)
+		}
+		return strings.TrimSpace(string(out))
+	}
+	git("add", path)
+	git("commit", "-qm", "provider")
+	revision := git("rev-parse", "HEAD")
+	m.Providers = append(m.Providers, doccorpus.Provider{ID: "adapter", Kind: "records", Version: "1", Revision: revision, Record: path})
+	m.Scopes = append(m.Scopes, doccorpus.Scope{Path: path, Revision: revision})
+	m.Inputs = append(m.Inputs, doccorpus.Input{Path: path, Revision: revision, Blob: blobID(record), SHA256: doccorpus.Digest(record), Provider: "adapter", Purpose: "provider"})
+	a, err := doccorpus.Build(t.Context(), root, m)
+	if err != nil {
+		t.Fatal(err)
+	}
+	data, err := doccorpus.Encode(a)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "corpus.json"), data, 0o600); err != nil {
+		t.Fatal(err)
+	}
+}
+
 // DTP-V1-006: the stable schema members of the three tools are pinned, the preview inputs are not.
+// A served output schema leaves the receipt's members open, so each tool's real answers are held to
+// their output fixtures here too: a member renamed in code fails and is named.
 func TestDTPV1006DocsToolSchemas(t *testing.T) {
+	answers := dtpAnswers(t)
 	served := map[string]bridge.ToolDescriptor{}
 	for _, tool := range bridge.WithOutputSchemas(AllTools()) {
 		served[tool.Name] = tool
@@ -381,6 +522,19 @@ func TestDTPV1006DocsToolSchemas(t *testing.T) {
 			want := readContract(t, dtpContractDir+name+"-schemas.json")
 			if err := dtpSchemaError(name, dtpStableSchema(t, tool), want); err != nil {
 				t.Fatal(err)
+			}
+			answered := false
+			for _, a := range answers {
+				if a.tool != name {
+					continue
+				}
+				answered = true
+				if err := dtpOutputError(a.name, a.wire(t), a.contract(t)); err != nil {
+					t.Error(err)
+				}
+			}
+			if !answered {
+				t.Errorf("no answer of %s is checked", name)
 			}
 			for member := range want {
 				for _, input := range preview {
@@ -439,54 +593,27 @@ func TestDTPV1006DocsToolSchemas(t *testing.T) {
 // DTP-V1-006: the members of each tool's answer are pinned with records and without. The
 // corvint-corpus-batch/1 answer of a paths batch is preview and has no fixture.
 func TestDTPV1006DocsToolOutputs(t *testing.T) {
-	root := sourceFixtureOf(t, map[string]string{
-		"docs/cart.md": "# Cart\n\nThe cart totals the order.\n",
-		"src/cart.go":  "package src\n\nimport \"fmt\"\n\n// Total prints the order.\nfunc Total() { fmt.Println(1) }\n",
-	})
-	registry, err := New(root, "corpus.json")
-	if err != nil {
-		t.Fatal(err)
-	}
-	group := Group{Registry: registry}
-	for _, tc := range []struct {
-		name, tool string
-		args       map[string]any
-		records    bool
-	}{
-		{"locate", "corvint.docs_locate", map[string]any{"path": "src/cart.go"}, true},
-		{"locate-miss", "corvint.docs_locate", map[string]any{"path": "src/none.go"}, false},
-		{"claims-path", "corvint.docs_claims", map[string]any{"path": "docs/cart.md"}, true},
-		{"claims-query", "corvint.docs_claims", map[string]any{"query": "cart totals order"}, true},
-		{"claims-miss", "corvint.docs_claims", map[string]any{"path": "docs/none.md"}, false},
-		{"related", "corvint.docs_find_related", map[string]any{"id": "native:file:src/cart.go"}, true},
-		{"related-miss", "corvint.docs_find_related", map[string]any{"id": "native:file:docs/cart.md"}, false},
-	} {
+	for _, tc := range dtpAnswers(t) {
 		t.Run(tc.name, func(t *testing.T) {
-			result, rpcErr := group.Call(t.Context(), tc.tool, tc.args)
-			if rpcErr != nil || result["isError"] != false {
-				t.Fatalf("call: %v %v", result, rpcErr)
-			}
-			answer := func() map[string]any {
-				var wire map[string]any
-				if err := json.Unmarshal([]byte(mustJSON(t, result)), &wire); err != nil {
-					t.Fatal(err)
-				}
-				return wire
-			}
 			records := func(wire map[string]any) []any {
 				return wire["structuredContent"].(map[string]any)["results"].([]any)
 			}
-			if got := len(records(answer())); (got > 0) != tc.records {
+			if got := len(records(tc.wire(t))); (got > 0) != tc.records {
 				t.Fatalf("%d records, want records: %t", got, tc.records)
 			}
-			want := readContract(t, dtpContractDir+tc.name+"-output.json")
-			if err := dtpOutputError(tc.name, answer(), want); err != nil {
+			if tc.relation != "" && !slices.ContainsFunc(records(tc.wire(t)), func(record any) bool {
+				return record.(map[string]any)["type"] == tc.relation
+			}) {
+				t.Fatalf("no %s relation in %v", tc.relation, records(tc.wire(t)))
+			}
+			want := tc.contract(t)
+			if err := dtpOutputError(tc.name, tc.wire(t), want); err != nil {
 				t.Fatal(err)
 			}
 
 			reject := func(kind, member string, edit func(map[string]any)) {
 				t.Helper()
-				wire := answer()
+				wire := tc.wire(t)
 				edit(wire)
 				if err := dtpOutputError(tc.name, wire, want); err == nil || !strings.Contains(err.Error(), member) {
 					t.Errorf("%s member: error %v does not name %s", kind, err, member)

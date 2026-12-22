@@ -839,6 +839,7 @@ func TestCurrencyDocsToolsPin(t *testing.T) {
 		{"failed report", `report/1","verdict":"PASS"`, `report/1","verdict":"FAIL"`, "is not PASS"},
 		{"other query set", `"query_set_sha256":"`, `"query_set_sha256":"0`, "query-set digest mismatch"},
 		{"fewer queries", `"queries":15`, `"queries":14`, "incomplete or failing"},
+		{"missing record", `{"id":"0"},`, "", "incomplete or failing"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			g, config, reportPath, report := docsToolsFixture(t)

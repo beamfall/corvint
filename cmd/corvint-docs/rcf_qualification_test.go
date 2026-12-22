@@ -1829,6 +1829,9 @@ func TestDTPV1005InjectedFailures(t *testing.T) {
 			})},
 			injection{"empty answer", q, "want records", false, both(q, empty)},
 			injection{"unknown operation", q, "receipt is not a", false, both(q, func(doc map[string]any) { doc["operation"] = "search" })},
+			injection{"another revision", q, "of the pinned commit", false, both(q, func(doc map[string]any) {
+				doc["repository"].(map[string]any)["revision"] = strings.Repeat("0", 40)
+			})},
 			injection{"unknown record member", q, "receipt anchors cannot be read", false, both(q, func(doc map[string]any) { first(doc)["future"] = "passage" })},
 			injection{"unknown receipt member", q, "receipt anchors cannot be read", false, both(q, func(doc map[string]any) { doc["future"] = "passage" })},
 			injection{"null record", q, "receipt anchors cannot be read", false, both(q, func(doc map[string]any) { doc["results"].([]any)[0] = nil })},
