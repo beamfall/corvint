@@ -301,6 +301,7 @@ Each entry names the task in `tasks.md`, then the requirements, implementation a
   steps in `docs/RELEASE-RUNBOOK.md`). It refuses, unchanged, a directory or checkout that its own
   marker does not identify. Evidence: `TestRCFV1008PrepareMakesAQualifiableRun`,
   `TestRCFV1008PrepareRefusesWhatItDidNotMake`, `TestRCFV1008PrepareResumesItsOwnDirectory`,
+  `TestRCFV1008PrepareIgnoresInheritedGitLocation`,
   `TestRCFV1008QualificationPassesOnAFixture`, `TestRCFV1008UnverifiedPassageFailsTheRun`,
   `TestRCFV1008SurfaceMismatchFailsTheRun`, `TestRCFV1008DigestOnlyReport`,
   `TestRCFV1008LiveSymbolSpanFailsTheRun`, `TestRCFV1008UnknownReceiptFormFailsClosed`,

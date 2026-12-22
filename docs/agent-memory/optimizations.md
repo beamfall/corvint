@@ -29,7 +29,7 @@ linux/amd64, 32 CPUs, 31 GB of memory, `GOMAXPROCS=8`, warm build cache, other w
 | 16 | about 43 s, derived | 24.5 to 25.5 | 0 |
 
 The gate's `go-test` step sets no `GOMAXPROCS`, so its times will differ from these. The derived
-rows leave out a wait: a `sleep 600` that the `internal/groupreap` tests leave behind
+rows leave out a wait: a `sleep 600` that the `internal/groupreap` tests left behind (fixed since)
 held the scratch lock of the next `script/heavy.sh` run, so the wrapper reported 733.5 s and
 391.3 s. The start is the leaked process's recorded start plus 600 s; for `-p 1` that start is known
 only to within the 57 s run that leaked it. One run at each value shows no flake but cannot rule one

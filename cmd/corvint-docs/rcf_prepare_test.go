@@ -309,11 +309,13 @@ func rcfPrepareRepository(binary, root string, repo rcfRepository, generated []s
 
 // rcfRun runs one command in dir and returns its standard output. A failure names the program, its
 // first arguments and its standard error. Git does not look for a repository above dir, so a damaged
-// checkout never makes a command act on one that holds the run directory.
+// checkout never makes a command act on one that holds the run directory. Git's inherited location
+// variables are dropped for the same reason: a GIT_DIR from a Git hook would point every command at
+// the caller's repository.
 func rcfRun(dir, name string, arguments ...string) ([]byte, error) {
 	command := exec.Command(name, arguments...)
 	command.Dir = dir
-	command.Env = append(os.Environ(), "GIT_TERMINAL_PROMPT=0", "GOTOOLCHAIN=local", "GIT_CEILING_DIRECTORIES="+filepath.Dir(dir))
+	command.Env = append(fixtureGitEnvironment(), "GIT_TERMINAL_PROMPT=0", "GOTOOLCHAIN=local", "GIT_CEILING_DIRECTORIES="+filepath.Dir(dir))
 	var stdout, stderr bytes.Buffer
 	command.Stdout, command.Stderr = &stdout, &stderr
 	if err := command.Run(); err != nil {
@@ -388,4 +390,43 @@ func mustAbs(t *testing.T, path string) string {
 		t.Fatal(err)
 	}
 	return abs
+}
+
+// RCF-V1-008: a run started where Git exported its location variables, as a hook does, still acts
+// only on the checkouts it makes. The repository those variables name keeps its HEAD and its index.
+func TestRCFV1008PrepareIgnoresInheritedGitLocation(t *testing.T) {
+	source, repo := rcfFixtureRepository(t, "full")
+	repo.URL, repo.Scopes = source, []string{"proof.go"}
+	caller := t.TempDir()
+	cemGit(t, caller, "init", "-q")
+	cemWrite(t, caller, "kept.txt", "kept\n")
+	cemGit(t, caller, "add", "kept.txt")
+	cemGit(t, caller, "commit", "-qm", "kept")
+	state := func() string {
+		var out strings.Builder
+		for _, name := range []string{"HEAD", "index", "config"} {
+			raw, err := os.ReadFile(filepath.Join(caller, ".git", name))
+			if err != nil {
+				t.Fatal(err)
+			}
+			out.Write(raw)
+		}
+		return out.String()
+	}
+	before := state()
+	t.Setenv("GIT_DIR", filepath.Join(caller, ".git"))
+	t.Setenv("GIT_WORK_TREE", caller)
+	t.Setenv("GIT_INDEX_FILE", filepath.Join(caller, ".git", "index"))
+
+	dir := filepath.Join(t.TempDir(), "run")
+	_, err := rcfPrepare(dir, []rcfRepository{repo}, nil)
+	if state() != before {
+		t.Fatal("the repository named by the inherited variables changed")
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	if head := cemGit(t, filepath.Join(dir, repo.Name), "rev-parse", "HEAD"); head != repo.Commit {
+		t.Fatalf("prepared checkout is at %s, want %s", head, repo.Commit)
+	}
 }
