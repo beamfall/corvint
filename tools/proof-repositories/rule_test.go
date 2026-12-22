@@ -2,6 +2,7 @@
 package main
 
 import (
+	"context"
 	"os"
 	"path/filepath"
 	"slices"
@@ -251,6 +252,22 @@ func TestSwapUnmeasurable_PRR_V1_010(t *testing.T) {
 			"source is no URL":          func(o *observation) { o.Source = "the Actions tab of rails/rails" },
 			"source is not https":       func(o *observation) { o.Source = strings.Replace(source, "https", "http", 1) },
 			"another repository":        func(o *observation) { o.Source = "https://api.github.com/repos/rails/rails-html/actions/workflows" },
+			"another host":              func(o *observation) { o.Source = "https://example.org/rails/rails" },
+			"host that ends alike":      func(o *observation) { o.Source = "https://notgithub.com/rails/rails" },
+			"host that starts alike":    func(o *observation) { o.Source = "https://github.com.example.org/rails/rails" },
+			"host as the user name":     func(o *observation) { o.Source = "https://github.com@example.org/rails/rails" },
+			"a user name":               func(o *observation) { o.Source = "https://example@github.com/rails/rails" },
+			"another port":              func(o *observation) { o.Source = "https://github.com:8443/rails/rails" },
+			"slug below another":        func(o *observation) { o.Source = "https://github.com/example/x/blob/main/rails/rails" },
+			"slug below another, API":   func(o *observation) { o.Source = "https://api.github.com/repos/example/x/contents/rails/rails" },
+			"slug in the query":         func(o *observation) { o.Source = "https://github.com/search?q=/rails/rails/" },
+			"slug in the fragment":      func(o *observation) { o.Source = "https://github.com/example/x#/rails/rails/" },
+			"slug as one segment":       func(o *observation) { o.Source = "https://github.com/rails%2Frails" },
+			"path that leaves the slug": func(o *observation) { o.Source = "https://github.com/rails/rails/../../example/x" },
+			"escaped path that leaves":  func(o *observation) { o.Source = "https://github.com/rails/rails/%2e%2e/%2E%2E/example/x" },
+			"API path on the site":      func(o *observation) { o.Source = "https://github.com/repos/rails/rails" },
+			"site path on the API":      func(o *observation) { o.Source = "https://api.github.com/rails/rails" },
+			"owner only":                func(o *observation) { o.Source = "https://github.com/rails" },
 			"no date":                   func(o *observation) { o.Date = "" },
 			"no calendar date":          func(o *observation) { o.Date = "2026-13-01" },
 			"not run":                   func(o *observation) { o.Status = notRun },
@@ -260,6 +277,14 @@ func TestSwapUnmeasurable_PRR_V1_010(t *testing.T) {
 			t.Run(criterion+" "+name, func(t *testing.T) {
 				wantRefusal(t, checkSwap(testRule(), swapped(criterion, edit), nil), "swap-not-reported", "evidence")
 			})
+		}
+	}
+	for _, url := range []string{
+		"https://github.com/rails/rails", "https://github.com/Rails/Rails/actions/", "https://GitHub.com/rails/rails/tree/main/.github/workflows",
+		"https://api.github.com/repos/rails/rails", "https://api.github.com/repos/rails/rails/actions/workflows?per_page=100",
+	} {
+		if err := checkSwap(testRule(), swapped("green-rate", func(o *observation) { o.Source = url }), nil); err != nil {
+			t.Errorf("%s: %v", url, err)
 		}
 	}
 	for _, criterion := range []string{"tests", "licence", "merged-pull-requests", "running-app"} {
@@ -339,12 +364,12 @@ func TestHashRuleChecksSwaps_PRR_V1_002_010(t *testing.T) {
 func TestRuleStatesEveryField_PRR_V1_001(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "rule.json")
 	writeWithout(t, path, testRule(), "playwrightRequiresRunningApp", false)
-	_, _, err := loadRule(path)
+	_, _, err := readRule(path)
 	wantRefusal(t, err, "evidence-missing", "playwrightRequiresRunningApp")
 	if err := writeHashFile(path); err != nil {
 		t.Fatal(err)
 	}
-	_, _, err = loadRule(path)
+	_, _, err = readRule(path)
 	wantRefusal(t, err, "evidence-missing", "playwrightRequiresRunningApp")
 }
 
@@ -398,8 +423,8 @@ func hashedRuleRepo(t *testing.T) (repo gitRepo, rulePath string, hashRule func(
 	return repo, rulePath, hashRule
 }
 
-// changeRule lowers a threshold and deletes the hash file.
-func changeRule(t *testing.T, path string) {
+// lowerThreshold edits the rule and leaves its hash file alone.
+func lowerThreshold(t *testing.T, path string) {
 	t.Helper()
 	var r rule
 	if err := readEvidence(path, &r); err != nil {
@@ -407,6 +432,12 @@ func changeRule(t *testing.T, path string) {
 	}
 	r.MinTests--
 	writeJSON(t, path, r)
+}
+
+// changeRule lowers a threshold and deletes the hash file.
+func changeRule(t *testing.T, path string) {
+	t.Helper()
+	lowerThreshold(t, path)
 	if err := os.Remove(hashPath(path)); err != nil && !os.IsNotExist(err) {
 		t.Fatal(err)
 	}
@@ -471,6 +502,24 @@ func TestHashedRuleBinds_PRR_V1_001(t *testing.T) {
 			t.Fatalf("a draft binds the rule: exit %d: %s", code, out)
 		}
 	})
+	// Git leaves a side branch out of a file's history when the merge took
+	// nothing from it, unless the full history is asked for.
+	t.Run("dropped by a merge", func(t *testing.T) {
+		repo, path, hashRule := hashedRuleRepo(t)
+		repo.git("branch", "side")
+		repo.git("reset", "--quiet", "--hard", "HEAD~1")
+		repo.write("other", "x\n")
+		repo.commit("other")
+		repo.git("merge", "--quiet", "--no-ff", "--no-commit", "side")
+		repo.git("rm", "--quiet", "--force", "rule.json.sha256")
+		repo.commit("merge side without the hash")
+		repo.git("branch", "--delete", "--force", "side")
+		if parents := strings.Fields(repo.git("log", "-1", "--format=%P")); len(parents) != 2 {
+			t.Fatalf("the merge has parents %v", parents)
+		}
+		changeRule(t, path)
+		refused(t, hashRule, path, "rule-hash-mismatch", "refs/heads/main")
+	})
 	t.Run("no main branch", func(t *testing.T) {
 		repo, path, hashRule := hashedRuleRepo(t)
 		repo.git("tag", firstCandidateTag, "HEAD~1")
@@ -485,4 +534,76 @@ func TestHashedRuleBinds_PRR_V1_001(t *testing.T) {
 		repo.write(".git/shallow", repo.git("rev-parse", "HEAD")+"\n")
 		refused(t, hashRule, path, "seal-ref-unreadable", "shallow")
 	})
+}
+
+// Every command that reads the rule compares it with its committed hashes, so
+// writing a new hash beside an edited rule does not help.
+func TestEditedRuleRefusedEverywhere_PRR_V1_001(t *testing.T) {
+	held := newGitRepo(t)
+	held.write("go.sum", "x\n")
+	drawn := newRealDraw(t, held.commit("pin"), nil)
+	manifests := t.TempDir()
+	plain, swapped := filepath.Join(manifests, "go.json"), filepath.Join(manifests, "jest.json")
+	writeHashed(t, plain, testManifest("go"))
+	m := testManifest("jest")
+	m.Swap = &swap{Replaces: "prettier/prettier", FailedCriterion: "tests", Evidence: number(3), Untouched: untouchedFixture()}
+	writeHashed(t, swapped, m)
+	pools := sealedPools(t)
+
+	for name, tc := range map[string]struct {
+		run func(rulePath string) (int, string)
+		// unedited is the refusal of the unedited rule, if there is one.
+		unedited string
+	}{
+		"check-rule": {run: func(p string) (int, string) { return cli("check-rule", "--rule", p, "--manifest", plain) }},
+		"check-swap": {run: func(p string) (int, string) {
+			return cli("check-swap", "--rule", p, "--manifest", swapped, "--pools", pools)
+		}, unedited: "rule-already-hashed"},
+		"seal-pools": {run: func(p string) (int, string) { return cli("seal-pools", "--rule", p, "--pools", pools) }},
+		"freeze-list": {run: func(p string) (int, string) {
+			list := filepath.Join(t.TempDir(), "list.json")
+			code, out := cli(append([]string{"freeze-list", "--draw", drawn.draw, "--checks", drawn.checks, "--rule", p, "--out", list}, drawn.flags()...)...)
+			if _, err := os.Stat(list); code != 0 && !os.IsNotExist(err) {
+				t.Error("a refused list was written")
+			}
+			return code, out
+		}},
+		"gate-heldout": {run: func(p string) (int, string) {
+			_, err := heldoutGate(context.Background(), gateRequest{Repo: drawn.repo.root, Remote: "origin", Tag: firstCandidateTag, List: drawn.list,
+				Pools: drawn.pools, Rule: p, Family: "go", Checkout: held.root, Box: "fixture-box", OS: "linux"})
+			if err != nil {
+				return 1, "refused: " + err.Error()
+			}
+			return 0, ""
+		}},
+		"hash-rule": {},
+	} {
+		t.Run(name, func(t *testing.T) {
+			repo, path, hashRule := hashedRuleRepo(t)
+			run := func() (int, string) { return hashRule() }
+			if tc.run != nil {
+				run = func() (int, string) { return tc.run(path) }
+			}
+			if code, out := run(); code != 0 && (tc.unedited == "" || !strings.Contains(out, "refused: "+tc.unedited)) {
+				t.Fatalf("the unedited rule: exit %d: %s", code, out)
+			}
+			refused := func(when string) {
+				t.Helper()
+				if code, out := run(); code != 1 || !strings.Contains(out, "refused: rule-hash-mismatch") || !strings.Contains(out, "refs/heads/main") {
+					t.Errorf("%s: exit %d: %s", when, code, out)
+				}
+			}
+			lowerThreshold(t, path)
+			if err := writeHashFile(path); err != nil {
+				t.Fatal(err)
+			}
+			refused("hash rewritten")
+			repo.commit("rewrite the hash")
+			refused("rewritten hash committed")
+			if err := os.Remove(hashPath(path)); err != nil {
+				t.Fatal(err)
+			}
+			refused("hash file deleted")
+		})
+	}
 }

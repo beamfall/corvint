@@ -122,7 +122,7 @@ func heldoutGate(ctx context.Context, q gateRequest) (gateRecord, error) {
 	} else if err != nil {
 		return rec, err
 	}
-	r, hashed, err := loadRule(q.Rule)
+	r, hashed, err := loadRule(ctx, q.Rule)
 	if err != nil {
 		return rec, err
 	}

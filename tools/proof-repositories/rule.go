@@ -2,10 +2,12 @@
 package main
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"net/url"
 	"os"
+	"path"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -50,9 +52,21 @@ func (r rule) validate() error {
 	return nil
 }
 
-// loadRule reads the rule. A rule with no hash file is not hashed yet, which
-// callers report; a rule that differs from its hash is refused.
-func loadRule(path string) (r rule, hashed bool, err error) {
+// loadRule reads the rule for a command: every command that uses the rule
+// comes through here. A rule that differs from its hash file, or from a hash
+// committed for it, is refused, so an edited rule with a new hash file beside
+// it is refused as well.
+func loadRule(ctx context.Context, path string) (r rule, hashed bool, err error) {
+	r, hashed, err = readRule(path)
+	if err != nil {
+		return r, hashed, err
+	}
+	return r, hashed, checkCommittedHashes(ctx, path)
+}
+
+// readRule reads the rule without its history. A rule with no hash file is not
+// hashed yet, which callers report.
+func readRule(path string) (r rule, hashed bool, err error) {
 	if _, err = os.Lstat(hashPath(path)); errors.Is(err, os.ErrNotExist) {
 		if err = readEvidence(path, &r); err != nil {
 			return r, false, err
@@ -229,9 +243,31 @@ func (s *swap) unmeasurable() bool {
 	if e.Status != notObserved || strings.TrimSpace(e.Reason) == "" || !validDate(e.Date) {
 		return false
 	}
-	u, err := url.Parse(e.Source)
-	return err == nil && u.Scheme == "https" && u.Host != "" &&
-		strings.Contains(strings.ToLower(u.Path)+"/", "/"+strings.ToLower(s.Replaces)+"/")
+	return inRepository(e.Source, s.Replaces)
+}
+
+// inRepository reports a GitHub page or API address of the repository: the
+// slug must be the path's own owner and name segments.
+func inRepository(source, slug string) bool {
+	u, err := url.Parse(source)
+	if err != nil || u.Scheme != "https" || u.User != nil {
+		return false
+	}
+	root := "/"
+	switch strings.ToLower(u.Host) {
+	case "github.com":
+	case "api.github.com":
+		root = "/repos/"
+	default:
+		return false
+	}
+	// A dot segment would lead out of the repository.
+	if path.Clean(u.Path) != strings.TrimSuffix(u.Path, "/") {
+		return false
+	}
+	want := root + slug + "/"
+	at := u.EscapedPath() + "/"
+	return len(at) >= len(want) && strings.EqualFold(at[:len(want)], want)
 }
 
 // checkSwap checks a replacement for a primary that fails the rule or cannot

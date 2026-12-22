@@ -229,11 +229,12 @@ A named repository that fails the rule MUST be replaced only by a repository tha
 rule, chosen before the rule is hashed and before any Corvint run on that repository. Each swap MUST
 be reported in the manifest with the failed criterion, its evidence and the replacement's measured
 values. A swap is also justified when the primary's green rate or suite time is NOT_OBSERVED because
-the rule's own source does not exist for that repository; the evidence MUST then give the reason, a
-source URL that shows it and the date. This is reported as "cannot be measured by the rule", never
-as a failure or a pass, and no other criterion may use it. Only two cases MUST go back to the owner: a Minitest alternate that is a second Rails
-component, and Playwright if freeCodeCamp fails with no passing candidate. (G12a, G10; R42 (panel
-pick) A13)
+the rule's own source does not exist for that repository; the evidence MUST then give the reason,
+the date and a source URL that shows it, on github.com or api.github.com and in the replaced
+repository. This is reported as "cannot be measured by the rule", never as a failure or a pass, and
+no other criterion may use it. Only two cases MUST go back to the owner: a Minitest alternate that
+is a second Rails component, and Playwright if freeCodeCamp fails with no passing candidate. (G12a,
+G10; R42 (panel pick) A13)
 
 **Scenario: Flask fails activity**
 - GIVEN the measured 20 merged PRs for pallets/flask
@@ -270,11 +271,21 @@ pool MUST NOT change; the draw (PRR-V1-004) reads it as sealed.
 - WHEN the pool file differs from its hash
 - THEN the draw refuses with `pool-hash-mismatch`
 
+## Limits
+
+- PRR-V1-010, a primary that cannot be measured: the tool checks that the source URL is a GitHub
+  page or API address of the replaced repository. It makes no request and cannot tie the stated
+  reason to that page, because the reason is a judgement about what the repository's workflows
+  contain. A reviewer has to open the URL and confirm it before the rule is hashed.
+- PRR-V1-001, an edited rule: every command that reads the rule compares it with each hash
+  committed for that path on main and in the first candidate tag. A copy of the rule at another
+  path, or outside a repository, has no such history; the tool does not detect that.
+
 ## Delivery and traceability
 
 | Requirement | Task | Implementation | Evidence |
 |---|---|---|---|
-| PRR-V1-001 | 4 | `rule.go`; values measured, rule not hashed | `TestGreenRate_PRR_V1_001`, `TestRuleHashMismatch_PRR_V1_001`, `TestRuleCriteria_PRR_V1_001`, `TestHashRule_PRR_V1_001_002`, `TestFreezeListNeedsHashedRule_PRR_V1_001_004`, `TestRuleStatesEveryField_PRR_V1_001`, `TestHashedRuleBinds_PRR_V1_001` |
+| PRR-V1-001 | 4 | `rule.go`; values measured, rule not hashed | `TestGreenRate_PRR_V1_001`, `TestRuleHashMismatch_PRR_V1_001`, `TestRuleCriteria_PRR_V1_001`, `TestHashRule_PRR_V1_001_002`, `TestFreezeListNeedsHashedRule_PRR_V1_001_004`, `TestRuleStatesEveryField_PRR_V1_001`, `TestHashedRuleBinds_PRR_V1_001`, `TestEditedRuleRefusedEverywhere_PRR_V1_001` |
 | PRR-V1-002 | 4 | `manifest.go`, `rule.go`; seven manifests, six pass | `TestObservationStates_PRR_V1_002`, `TestSwap_PRR_V1_002_010`, `TestCommittedRecords_PRR_V1_002_PRR_V1_011`, `TestHashRuleChecksSwaps_PRR_V1_002_010` |
 | PRR-V1-003 | 3 | `manifest.go`, `fetch.go`; image digests, five toolchain versions, mirrors and flow file open | `TestPinMismatch_PRR_V1_003`, `TestPinUnavailable_PRR_V1_003`, `TestFlowFileFrozen_PRR_V1_003`, `TestMirrorNotAssumed_PRR_V1_003`, `TestFetchAtPin_PRR_V1_003`, `TestVersionRangeIsOpen_PRR_V1_003` |
 | PRR-V1-004 | 6 | `draw.go`; real draw NOT_RUN | `TestDeterministicDraw_PRR_V1_004`, `TestNoRedraw_PRR_V1_004`, `TestVerifyDraw_PRR_V1_004`, `TestDrawnList_PRR_V1_004_005`, `TestDrawIsProvedFromTag_PRR_V1_004`, `TestFreezeListNeedsHashedRule_PRR_V1_001_004`, `TestDrawEvidenceIsStated_PRR_V1_004_005`, `TestFixtureListIsMarked_PRR_V1_004`; no real seed yet |

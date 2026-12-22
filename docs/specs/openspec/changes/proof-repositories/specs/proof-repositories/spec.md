@@ -211,11 +211,12 @@ A named repository that fails the rule MUST be replaced only by a repository tha
 rule, chosen before the rule is hashed and before any Corvint run on that repository. Each swap MUST
 be reported in the manifest with the failed criterion, its evidence and the replacement's measured
 values. A swap is also justified when the primary's green rate or suite time is NOT_OBSERVED because
-the rule's own source does not exist for that repository; the evidence MUST then give the reason, a
-source URL that shows it and the date. This is reported as "cannot be measured by the rule", never
-as a failure or a pass, and no other criterion may use it. Only two cases MUST go back to the owner: a Minitest alternate that is a second Rails
-component, and Playwright if freeCodeCamp fails with no passing candidate. (G12a, G10; R42 (panel
-pick) A13)
+the rule's own source does not exist for that repository; the evidence MUST then give the reason,
+the date and a source URL that shows it, on github.com or api.github.com and in the replaced
+repository. This is reported as "cannot be measured by the rule", never as a failure or a pass, and
+no other criterion may use it. Only two cases MUST go back to the owner: a Minitest alternate that
+is a second Rails component, and Playwright if freeCodeCamp fails with no passing candidate. (G12a,
+G10; R42 (panel pick) A13)
 
 #### Scenario: Flask fails activity
 

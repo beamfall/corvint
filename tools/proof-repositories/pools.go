@@ -249,11 +249,11 @@ func (s *sealRef) resolve(ctx context.Context) (err error) {
 	return nil
 }
 
-// checkCommittedHashes refuses to hash a file again once a different hash of
-// it was committed to main or tagged with the first candidate, even if that
-// hash file has been deleted since. The history is read, so a shallow clone or
-// a repository without a main branch is refused; a hash that only an unmerged
-// branch holds is a draft and is not seen.
+// checkCommittedHashes refuses a file once a different hash of it was
+// committed to main or tagged with the first candidate, even if that hash file
+// has been replaced or deleted since. The history is read, so a shallow clone
+// or a repository without a main branch is refused; a hash that only an
+// unmerged branch holds is a draft and is not seen.
 func checkCommittedHashes(ctx context.Context, path string) error {
 	body, err := boundedRead(path)
 	if err != nil {

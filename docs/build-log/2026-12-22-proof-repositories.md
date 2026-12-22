@@ -24,9 +24,10 @@ pool and no gate on held-out runs (PRR-V1-001 to PRR-V1-011).
   component would go to the owner, and this is not one. No Rails workflow on GitHub Actions runs the
   framework's tests, so neither its green rate nor its suite time has the source the rule reads.
 - PRR-V1-010 gained that case, for these two criteria only. The evidence is NOT_OBSERVED with a
-  reason, an https URL in the replaced repository and a date. `check-swap` prints "cannot be
-  measured by the rule". The tool cannot check that the URL shows what the reason says; a reviewer
-  has to. Counting the missing source as a failure was rejected, because nothing was measured.
+  reason, a date and an https URL on github.com or api.github.com whose path starts with the
+  replaced repository. `check-swap` prints "cannot be measured by the rule". The tool cannot check
+  that the URL shows what the reason says; a reviewer has to. Counting the missing source as a
+  failure was rejected, because nothing was measured.
 - cli/cli, the planned Go alternate, passes every value but is not untouched: the full ContextBench
   run of 2026-10-25 used 70 of its rows. PRR-V1-010 bars it as a swap.
 - fastapi/fastapi is in no pool. Committed retrieval benchmarks ran Corvint on it, which
@@ -68,11 +69,12 @@ A review of the first version led to these decisions:
   and pytest 9.2.0 are now pinned from the lockfiles at the pins. Open are node for Vitest (`lts/*`)
   and Playwright (`26`), python for pytest (`>=3.11`), ruby for RSpec (`>= 2.7.0`), and rspec
   (`~> 3.7`): the manifests record no exact version for them.
-- `hash-rule` refuses a rule that was hashed differently before, also after the hash file is
-  deleted. It reads every version of the hash file in the history of main (`origin/main` if the
-  clone has it) and of the first candidate tag. The tag alone is not enough, because the rule may be
-  hashed after it. A hash that only an unmerged branch holds is not seen, and neither is a rule file
-  under another path. A shallow clone and a repository without main are refused.
+- Every command that reads the rule refuses one that was hashed differently before, also after the
+  hash file is rewritten or deleted. It reads every version of the hash file in the history of main
+  (`origin/main` if the clone has it) and of the first candidate tag, including a version that a
+  merge dropped. The tag alone is not enough, because the rule may be hashed after it. A hash that
+  only an unmerged branch holds is not seen, and neither is a rule file under another path. A
+  shallow clone and a repository without main are refused.
 
 ## Evidence
 

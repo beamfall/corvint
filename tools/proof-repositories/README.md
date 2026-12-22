@@ -36,12 +36,15 @@ included. An empty `mirror` means the owner has not created that mirror; no URL 
 
 A swap needs a measured value of the primary that fails. For the green rate and the suite time,
 `check-swap` also accepts proof that the rule's source does not exist for the primary: a
-`NOT_OBSERVED` value with a reason, an https URL in that repository and a date. It then prints
-`cannot be measured by the rule`.
+`NOT_OBSERVED` value with a reason, a date and an https URL of that repository on `github.com` or
+`api.github.com`. It then prints `cannot be measured by the rule`. The tool does not open the URL;
+a reviewer has to confirm that it shows the reason.
 
-`hash-rule` reads every version of the rule's hash file in the history of `origin/main`, or `main`
-if the clone has no `origin/main`, and of the first candidate tag. A different hash there is refused
-with `rule-hash-mismatch`, also after the file is deleted. A shallow clone is refused.
+Every command that takes `--rule` reads each version of the rule's hash file in the history of
+`origin/main`, or `main` if the clone has no `origin/main`, and of the first candidate tag. A
+different hash there is refused with `rule-hash-mismatch`, also after the file is rewritten or
+deleted. A shallow clone and a repository without main are refused with `seal-ref-unreadable`. A
+rule file at another path or outside a repository has no history to compare.
 
 The seed of the real draw is the commit of `v1.0.0-rc.4`, once that tag is pushed. `verify-draw`,
 `freeze-list` and `gate-heldout` read that tag and the pools in its commit again (`--repo`,

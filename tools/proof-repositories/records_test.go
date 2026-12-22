@@ -11,7 +11,7 @@ import (
 // disjoint, whatever the measured values say.
 func TestCommittedRecords_PRR_V1_002_PRR_V1_011(t *testing.T) {
 	root := filepath.Join("..", "..")
-	r, hashed, err := loadRule(filepath.Join(root, ruleFile))
+	r, hashed, err := readRule(filepath.Join(root, ruleFile))
 	if err != nil {
 		t.Fatal(err)
 	}

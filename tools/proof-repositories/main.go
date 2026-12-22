@@ -196,8 +196,8 @@ func reportRule(w io.Writer, hashed bool) {
 
 func setupCheckRule(fs *flag.FlagSet) ([]*string, func(context.Context, io.Writer) error) {
 	rulePath, path := ruleFlag(fs), manifestFlag(fs)
-	return []*string{rulePath, path}, func(_ context.Context, w io.Writer) error {
-		r, hashed, err := loadRule(*rulePath)
+	return []*string{rulePath, path}, func(ctx context.Context, w io.Writer) error {
+		r, hashed, err := loadRule(ctx, *rulePath)
 		if err != nil {
 			return err
 		}
@@ -217,7 +217,7 @@ func setupHashRule(fs *flag.FlagSet) ([]*string, func(context.Context, io.Writer
 	rulePath, pools := ruleFlag(fs), poolsFlag(fs)
 	named := fs.String("named", manifestsDir, "directory of the seven named manifests")
 	return []*string{rulePath, pools, named}, func(ctx context.Context, w io.Writer) error {
-		r, _, err := loadRule(*rulePath)
+		r, _, err := loadRule(ctx, *rulePath)
 		if err != nil {
 			return err
 		}
@@ -232,9 +232,6 @@ func setupHashRule(fs *flag.FlagSet) ([]*string, func(context.Context, io.Writer
 		if err := checkRuleReady(r, ms, ps); err != nil {
 			return err
 		}
-		if err := checkCommittedHashes(ctx, *rulePath); err != nil {
-			return err
-		}
 		if err := writeHashFile(*rulePath); err != nil {
 			return err
 		}
@@ -245,8 +242,8 @@ func setupHashRule(fs *flag.FlagSet) ([]*string, func(context.Context, io.Writer
 
 func setupCheckSwap(fs *flag.FlagSet) ([]*string, func(context.Context, io.Writer) error) {
 	rulePath, path, pools := ruleFlag(fs), manifestFlag(fs), poolsFlag(fs)
-	return []*string{rulePath, path, pools}, func(_ context.Context, w io.Writer) error {
-		r, hashed, err := loadRule(*rulePath)
+	return []*string{rulePath, path, pools}, func(ctx context.Context, w io.Writer) error {
+		r, hashed, err := loadRule(ctx, *rulePath)
 		if err != nil {
 			return err
 		}
@@ -330,7 +327,7 @@ func setupSealPools(fs *flag.FlagSet) ([]*string, func(context.Context, io.Write
 	rulePath, pools := ruleFlag(fs), poolsFlag(fs)
 	named := fs.String("named", "", "directory of the named manifests, whose alternates are kept out as well")
 	return []*string{rulePath, pools}, func(ctx context.Context, w io.Writer) error {
-		r, hashed, err := loadRule(*rulePath)
+		r, hashed, err := loadRule(ctx, *rulePath)
 		if err != nil {
 			return err
 		}
@@ -418,7 +415,7 @@ func setupFreezeList(fs *flag.FlagSet) ([]*string, func(context.Context, io.Writ
 	checks := fs.String("checks", "", "check results of the drawn repositories")
 	out := fs.String("out", "", "drawn list to create, with its hash file")
 	return []*string{rulePath, &q.Pools, drawPath, checks, out}, func(ctx context.Context, w io.Writer) error {
-		r, hashed, err := loadRule(*rulePath)
+		r, hashed, err := loadRule(ctx, *rulePath)
 		if err != nil {
 			return err
 		}
