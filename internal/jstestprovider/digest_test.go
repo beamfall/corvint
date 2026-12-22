@@ -2,9 +2,12 @@ package jstestprovider
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
+	"time"
 )
 
 func writeFile(t *testing.T, path, content string) {
@@ -95,5 +98,40 @@ func TestDigestCombined_ChangesWithEitherInput(t *testing.T) {
 	}
 	if base == changed {
 		t.Fatalf("want digest to change when the lockfile changes")
+	}
+}
+
+// TestClosingReadsStopAtTheRunTimeout covers the reads made after a run. The caller's context has no
+// deadline of its own, so only the configured timeout can end them, and an unfinished read must not
+// look like an unchanged input.
+func TestClosingReadsStopAtTheRunTimeout(t *testing.T) {
+	dir := t.TempDir()
+	config := filepath.Join(dir, "vitest.config.js")
+	writeFile(t, config, "export default {}\n")
+	cfg := Config{ConfigFile: config, Timeout: time.Minute}
+	before, err := cfg.identity(context.Background(), []string{filepath.Join(dir, "runner")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if failure := cfg.inputDrift(context.Background(), before); failure != nil {
+		t.Fatalf("unchanged input: %+v", failure)
+	}
+	if id, err := cfg.closingAppBuild(context.Background(), dir); err != nil || id.Digest == "" {
+		t.Fatalf("app build = %+v, %v", id, err)
+	}
+
+	cfg.Timeout = time.Nanosecond
+	failure := cfg.inputDrift(context.Background(), before)
+	if failure == nil || failure.Reason != "input-identity-changed" || !strings.Contains(failure.Detail, "could not be read again") {
+		t.Fatalf("expired input read = %+v, want a could-not-be-read-again failure", failure)
+	}
+	if id, err := cfg.closingAppBuild(context.Background(), dir); !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("expired app build read = %+v, %v, want context.DeadlineExceeded", id, err)
+	}
+
+	cancelled, stop := context.WithCancel(context.Background())
+	stop()
+	if id, err := cfg.closingAppBuild(cancelled, dir); err != nil || !id.Unknown {
+		t.Fatalf("cancelled app build read = %+v, %v, want an unknown identity", id, err)
 	}
 }

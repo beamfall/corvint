@@ -1,6 +1,7 @@
 package jstestprovider
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -53,7 +54,7 @@ func TestPWPV3015BrowserlessTestsBindAndQualify(t *testing.T) {
 		browserlessTest("skipped", BrowserlessProject, `{"corvintBrowserless":"not-run"}`, StateSkipped),
 		browserlessTest("auth fixture", BrowserlessProject, `{"corvintBrowserless":"fixture-failed-before-browser"}`, StateInfrastructure),
 	)
-	if err := bindQualifiedReport(&r, report); err != nil {
+	if err := bindQualifiedReport(context.Background(), &r, report); err != nil {
 		t.Fatalf("mixed browser and browserless run refused: %v", err)
 	}
 	if named := ProjectLocationUnknownTests(r); len(named) != 0 {
@@ -104,7 +105,7 @@ func TestPWPV3016BrowserIdentityMissingRefusedAndNamed(t *testing.T) {
 	for name, bad := range cases {
 		t.Run(name, func(t *testing.T) {
 			r, report := browserlessReport(t, browserlessTest("api", BrowserlessProject, `{"corvintBrowserless":"no-browser-use"}`, StatePassed), bad)
-			if err := bindQualifiedReport(&r, report); err == nil || err.Error() != "project-location-unknown" {
+			if err := bindQualifiedReport(context.Background(), &r, report); err == nil || err.Error() != "project-location-unknown" {
 				t.Fatalf("err=%v, want project-location-unknown", err)
 			}
 			if named := ProjectLocationUnknownTests(r); !reflect.DeepEqual(named, []string{"/receipt/tests/1"}) {
@@ -115,7 +116,7 @@ func TestPWPV3016BrowserIdentityMissingRefusedAndNamed(t *testing.T) {
 	t.Run("runner-1.60.0", func(t *testing.T) {
 		r, report := browserlessReport(t, browserlessTest("api", BrowserlessProject, `{"corvintBrowserless":"no-browser-use"}`, StatePassed))
 		r.Identity.RunnerVersion, report.Version = "1.60.0", "1.60.0"
-		if err := bindQualifiedReport(&r, report); err == nil || err.Error() != "project-location-unknown" {
+		if err := bindQualifiedReport(context.Background(), &r, report); err == nil || err.Error() != "project-location-unknown" {
 			t.Fatalf("1.60.0 browserless err=%v", err)
 		}
 	})

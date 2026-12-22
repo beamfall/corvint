@@ -74,7 +74,7 @@ func runCallerOwned(ctx context.Context, cfg E2EConfig) (Receipt, error) {
 		Timeout:     testTimeout,
 		OutputLimit: outputLimitOrDefault(cfg.OutputLimit),
 	})
-	atPublish, err := DigestAppBuildDir(cfg.AppBuildDir)
+	atPublish, err := cfg.closingAppBuild(ctx, cfg.AppBuildDir)
 	if err != nil {
 		return Receipt{}, err
 	}

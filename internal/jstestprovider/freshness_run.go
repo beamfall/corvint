@@ -280,11 +280,13 @@ func RunFreshE2E(ctx context.Context, cfg E2EConfig) (r Receipt, err error) {
 	if reason != "" {
 		fail(reason)
 	}
-	after, e := cfg.identity(ctx, r.Identity.Argv)
+	closing, closingCancel := cfg.closingContext(ctx)
+	defer closingCancel()
+	after, e := cfg.identity(closing, r.Identity.Argv)
 	if e == nil {
 		after.ConfigInputDigests = map[string]string{}
 		for path := range r.Identity.ConfigInputDigests {
-			if d, e := digestFile(path); e == nil {
+			if d, e := digestFileContext(closing, path); e == nil {
 				after.ConfigInputDigests[path] = d
 			}
 		}
