@@ -182,6 +182,7 @@ func bunVersion(ctx context.Context, executable string) (string, error) {
 	cmd := exec.CommandContext(ctx, executable, "--version")
 	var out bytes.Buffer
 	cmd.Stdout = &out
+	cmd.WaitDelay = time.Second // a child may hold stdout open past the limit
 	if err := cmd.Run(); err != nil {
 		return "", err
 	}
