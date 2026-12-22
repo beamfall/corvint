@@ -13,6 +13,7 @@ import (
 	"github.com/Beamfall/corvint/internal/cem/gomodpath"
 	"github.com/Beamfall/corvint/internal/cem/patch"
 	"github.com/Beamfall/corvint/internal/cem/publish"
+	"github.com/Beamfall/corvint/internal/cem/sim"
 	"github.com/Beamfall/corvint/internal/cem/wire"
 	"github.com/Beamfall/corvint/internal/cemcode"
 )
@@ -213,10 +214,8 @@ func (s *Session) trackedAtHead(ctx context.Context, base string, parsed *patch.
 }
 
 // goModules gives the module path that each go.mod tracked at the map's head
-// declares there, with the directory prefix of its files. The patch supplies a
-// module line it shows; otherwise the base content, under the file's old name
-// when the patch renames it, still holds. A go.mod that does not name its
-// module plainly is left to the suffix rule.
+// declares there, with the directory prefix of its files. A go.mod that does
+// not name its module plainly is left to the suffix rule.
 func (s *Session) goModules(ctx context.Context, base string, tracked map[string]bool, parsed *patch.Patch) (map[string]string, error) {
 	defer s.repository.BeginObjectSession()()
 	changed := map[string]*patch.Group{}
@@ -231,18 +230,9 @@ func (s *Session) goModules(ctx context.Context, base string, tracked map[string
 		if !isModule || prefix != "" && !strings.HasSuffix(prefix, "/") {
 			continue
 		}
-		module, source := "", name
-		if group := changed[name]; group != nil {
-			module, source = newModule(group), ""
-			if group.OldPath != nil {
-				source = *group.OldPath
-			}
-		}
-		if module == "" && source != "" {
-			var err error
-			if module, err = s.baseModule(ctx, base, source); err != nil {
-				return nil, err
-			}
+		module, err := s.headModule(ctx, base, name, changed[name])
+		if err != nil {
+			return nil, err
 		}
 		if module == "" {
 			continue
@@ -256,35 +246,31 @@ func (s *Session) goModules(ctx context.Context, base string, tracked map[string
 	return modules, nil
 }
 
-// baseModule is the module path the go.mod at name declares at the base
-// revision, "" for none.
-func (s *Session) baseModule(ctx context.Context, base, name string) (string, error) {
-	entry, exists, err := s.repository.LookupTreeEntry(ctx, base, name)
-	if err != nil || !exists || entry.Type != "blob" {
-		return "", err
+// headModule is the module path the go.mod at name declares at the map's head,
+// "" for none: its base content with group, the patch's change to it, applied.
+func (s *Session) headModule(ctx context.Context, base, name string, group *patch.Group) (string, error) {
+	source := &name
+	if group != nil {
+		source = group.OldPath
 	}
-	data, err := s.repository.BlobBytes(ctx, entry.OID)
-	if err != nil {
-		return "", err
+	var data []byte
+	if source != nil {
+		entry, exists, err := s.repository.LookupTreeEntry(ctx, base, *source)
+		if err != nil || !exists || entry.Type != "blob" {
+			return "", err
+		}
+		if data, err = s.repository.BlobBytes(ctx, entry.OID); err != nil {
+			return "", err
+		}
+	}
+	if group != nil {
+		var err error
+		if data, err = sim.ApplyHunks(group, data); err != nil {
+			return "", err
+		}
 	}
 	module, _ := gomodpath.Declared(data)
 	return module, nil
-}
-
-// newModule is the module path the new side of a changed go.mod's hunks
-// declares, "" for none. Unchanged lines count, since a block's opening line can
-// be one.
-func newModule(group *patch.Group) string {
-	var side []byte
-	for _, hunk := range group.Hunks {
-		for _, body := range hunk.Body {
-			if body.Prefix != '-' {
-				side = append(append(side, body.Payload...), '\n')
-			}
-		}
-	}
-	module, _ := gomodpath.Declared(side)
-	return module
 }
 
 // noModule marks a module path that two files declare.
