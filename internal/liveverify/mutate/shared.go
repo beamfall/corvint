@@ -51,6 +51,12 @@ func (exported *Export) Run(ctx context.Context, timeout time.Duration, dir stri
 	return output.String(), timedOut, err
 }
 
+// LauncherRefused reports whether output is nothing but the sandbox launcher's
+// own refusal line (TCQ-V0-059, TCQ-V0-064). The launcher then exits 1, which
+// a runner that reads verdicts from exit statuses must not take for its test
+// tool's own status: nothing ran.
+func LauncherRefused(output string) bool { return launcherRefused(output) != nil }
+
 // Scratch is the one directory the sandbox lets a run write, emptied before
 // every Run; a sibling runner points the interpreter's temporary files at it.
 func (exported *Export) Scratch() string { return exported.space.scratch }
