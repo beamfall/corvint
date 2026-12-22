@@ -44,8 +44,10 @@ three edits; with a panic planted on the reuse path it fails, so it does reach t
 ## Consequence
 
 A cached local plan's proof is no longer an independent second read of the tree: a stale entry
-that the cache's stamps accept would mislead the plan and its proof together. Only the uncached
-and CI forms give the independent read. More file bodies are held in memory at once during a
+that the cache's stamps accept would mislead the plan and its proof together. After a cache
+miss, a file that was already dirty and is edited again while the command runs is judged as the
+plan first read it; the next plan sees the edit. Only the uncached and CI forms give the
+independent read. More file bodies are held in memory at once during a
 build, within the existing source limits.
 
 Rollback: revert this change; no cache profile, plan or receipt format changed.

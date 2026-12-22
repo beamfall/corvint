@@ -3864,7 +3864,9 @@ when work happens, never what is selected.
   profile, `tools/gate-affected-select` and every other caller SHALL keep the fresh observation.
   The proof then rests on the cache validity rules (AFP-V0-391) the plan already rests on: it is
   no longer an independent second read of the tree, which only the uncached and CI forms give.
-  Failure mode: a stale entry the stamps accept would mislead the proof as well as the plan.
+  Failure mode: a stale entry the stamps accept would mislead the proof as well as the plan. A
+  proof that reuses a graph built on a cache miss likewise does not see an already dirty file
+  edited again after the plan observed it; the next plan does.
   Falsifier: a tree on which the derived and the fresh partial graphs differ. Non-goal: reuse
   across roots or by a frozen selection.
 - **AFP-V0-9953:** (experimental under the owner's standing lane auto-accept (2026-10-11))
