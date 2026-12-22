@@ -206,7 +206,8 @@ is its own release, published by the owner (step 10 for Core):
 | Tasks developer | `tasks-dev-YYYYMMDD.N` | `corvint-tasks_<goos>_<goarch>.tar.gz`, `SHA256SUMS` and `build-verification_<goos>_<goarch>.json`, published from [beamfall/corvint-tasks](https://github.com/beamfall/corvint-tasks) (decision 0594; [INSTALL](INSTALL.md#standalone-tasks-archive)) |
 
 Until such a release exists, `corvint-update check --allow-network --component core|tasks`
-reports freshness `UNKNOWN` with an `unknownReason` naming the empty channel; that is the expected
+reports freshness `UNKNOWN` with an `unknownReason` naming the empty channel (`unknownReasonCode`
+`no-published-release`, or `no-matching-release` when other releases exist); that is the expected
 state, not an updater fault. After publication, retain each component's `check` and a disposable
 `apply`/`rollback` (`--bin-dir`/`--state-dir` in a scratch directory) as the release's update-route
 evidence. Publishing a release or marking it a prerelease is an owner action like the tag push.

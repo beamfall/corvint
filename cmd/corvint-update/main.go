@@ -23,7 +23,8 @@ const usage = `usage: corvint-update check|apply|rollback --component core|tasks
 check reports whether a newer official release of the component exists; apply installs it with an atomic
 switch and keeps the previous binaries for rollback; rollback restores them. The core component is the
 whole core set: corvint with corvint-docs, corvint-docs-mcp and corvint-mcp from the same release, on
-platforms the release ships them for. No request leaves the host without --allow-network.
+platforms the release ships them for. No request leaves the host without --allow-network. A private
+source needs --github-token-env NAME, the name of the variable that holds a token able to read it.
 Example: corvint-update check --component core --allow-network`
 
 func main() {
