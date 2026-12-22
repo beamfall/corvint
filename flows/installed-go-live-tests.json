@@ -57,7 +57,7 @@
         "type": "source",
         "path": "internal/gotestrun/run.go"
       },
-      "reviewed_at": "4714d010959b84380e8f14c0bdf88c7b4f7ff283"
+      "reviewed_at": "5c7d3f4d0b9933570e26fd45cbd20b700781f298"
     },
     {
       "from": "go-session",

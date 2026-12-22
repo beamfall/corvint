@@ -1047,8 +1047,14 @@ func resolveImport(ref importRef, aliases, packages map[string]map[string]bool) 
 func isBuildConfiguration(relative string) bool {
 	name := path.Base(relative)
 	return name == "build.gradle.kts" || name == "settings.gradle.kts" || strings.HasSuffix(name, ".gradle.kts") ||
-		strings.HasPrefix(relative, "buildSrc/") || strings.HasPrefix(relative, "build-logic/") ||
-		strings.Contains(relative, "/build-logic/")
+		isConventionSource(relative)
+}
+
+// isConventionSource reports a file under a buildSrc or build-logic directory,
+// at the root or in an included build: its plugins can configure any project.
+func isConventionSource(relative string) bool {
+	rooted := "/" + relative
+	return strings.Contains(rooted, "/buildSrc/") || strings.Contains(rooted, "/build-logic/")
 }
 
 func configApplies(config, source string) bool {
@@ -1059,7 +1065,7 @@ func configApplies(config, source string) bool {
 		build := path.Dir(directory)
 		return build == "." || strings.HasPrefix(source, build+"/")
 	}
-	if strings.HasPrefix(config, "buildSrc/") || strings.HasPrefix(config, "build-logic/") || strings.Contains(config, "/build-logic/") {
+	if isConventionSource(config) {
 		return true
 	}
 	if name != "build.gradle.kts" && strings.HasSuffix(name, ".gradle.kts") {

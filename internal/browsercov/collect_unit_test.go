@@ -14,6 +14,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/Beamfall/corvint/internal/execfile"
 )
 
 func TestAloneOneTest(t *testing.T) {
@@ -198,7 +200,7 @@ func TestPlaywrightUnexplainedExitFailsTheRun(t *testing.T) {
 			root := t.TempDir()
 			report := `{"config":{"rootDir":"` + root + `"},"errors":[],"suites":[{"title":"a.spec.ts","file":"a.spec.ts","specs":[{"title":"t","file":"a.spec.ts","line":1,"tests":[{"projectName":"p","status":"` + tc.status + `"}]}]}]}`
 			script := "#!/bin/sh\ncat > \"$PLAYWRIGHT_JSON_OUTPUT_FILE\" <<'END'\n" + report + "\nEND\n" + tc.exit + "\n"
-			if err := os.WriteFile(filepath.Join(root, "playwright"), []byte(script), 0o755); err != nil {
+			if err := execfile.WriteFile(filepath.Join(root, "playwright"), []byte(script), 0o755); err != nil {
 				t.Fatal(err)
 			}
 			c := &collector{Options: Options{Root: root, Bin: root, Work: t.TempDir()}}

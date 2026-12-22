@@ -592,17 +592,24 @@ func TestBuildConfigurationChangeReachesEveryTest(t *testing.T) {
 }
 
 func TestBuildLogicChangeReachesEveryTest(t *testing.T) {
-	root := t.TempDir()
-	write(t, root, "settings.gradle.kts", "rootProject.name = \"fixture\"\n")
-	write(t, root, "buildSrc/src/main/kotlin/TestConvention.kt", "class TestConvention\n")
-	write(t, root, "app/src/test/kotlin/example/ExampleTest.kt", junit("example", "ExampleTest", "example.Subject"))
-	graph, err := affected.Build(context.Background(), root, New())
-	if err != nil {
-		t.Fatal(err)
-	}
-	plan := affected.Select(graph, []string{"buildSrc/src/main/kotlin/TestConvention.kt"})
-	if got := plan.SelectedTests(); len(got) != 1 || got[0] != "app/src/test/kotlin/example/ExampleTest.kt" {
-		t.Fatalf("selected=%v", got)
+	for _, convention := range []string{
+		"buildSrc/src/main/kotlin/TestConvention.kt",
+		"tooling/buildSrc/src/main/kotlin/TestConvention.kt",
+		"build-logic/src/main/kotlin/TestConvention.kt",
+		"tooling/build-logic/src/main/kotlin/TestConvention.kt",
+	} {
+		root := t.TempDir()
+		write(t, root, "settings.gradle.kts", "rootProject.name = \"fixture\"\n")
+		write(t, root, convention, "class TestConvention\n")
+		write(t, root, "app/src/test/kotlin/example/ExampleTest.kt", junit("example", "ExampleTest", "example.Subject"))
+		graph, err := affected.Build(context.Background(), root, New())
+		if err != nil {
+			t.Fatal(err)
+		}
+		plan := affected.Select(graph, []string{convention})
+		if got := plan.SelectedTests(); len(got) != 1 || got[0] != "app/src/test/kotlin/example/ExampleTest.kt" {
+			t.Fatalf("%s selected=%v", convention, got)
+		}
 	}
 }
 

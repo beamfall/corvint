@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Beamfall/corvint/internal/execfile"
 	"github.com/Beamfall/corvint/internal/linecov"
 	"github.com/Beamfall/corvint/internal/linecov/v8"
 )
@@ -278,7 +279,7 @@ func TestTimeoutStopsRunnerDescendants(t *testing.T) {
 	root := t.TempDir()
 	pidFile := filepath.Join(root, "worker.pid")
 	runner := filepath.Join(root, "node")
-	if err := os.WriteFile(runner, []byte("#!/bin/sh\nsleep 20 &\necho $! > '"+pidFile+"'\nwait\n"), 0o755); err != nil {
+	if err := execfile.WriteFile(runner, []byte("#!/bin/sh\nsleep 20 &\necho $! > '"+pidFile+"'\nwait\n"), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	o := Options{Module: "m", Runner: "node-test", Executable: runner}
@@ -312,7 +313,7 @@ func TestTimeoutBoundsDenoCoverage(t *testing.T) {
 	}
 	root := t.TempDir()
 	runner := filepath.Join(root, "deno")
-	if err := os.WriteFile(runner, []byte(`#!/bin/sh
+	if err := execfile.WriteFile(runner, []byte(`#!/bin/sh
 if [ "$1" = coverage ]; then sleep 20; exit; fi
 for arg; do case $arg in --junit-path=*) report=${arg#*=} ;; esac; done
 cat > "$report" <<'XML'

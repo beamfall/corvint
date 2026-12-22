@@ -130,7 +130,7 @@ type affectedInvocation struct {
 	sharedVia bool
 	// observed is the HEAD and dirty set a caller already read for this
 	// plan, so the compile does not read them again; its closing recheck
-	// still compares both (AFP-V0-824). Only `corvint test` sets it.
+	// still compares both (AFP-V0-824).
 	observed *affectedObservation
 	// RequireClean refuses to plan over a worktree with any status entry
 	// (AFP-V0-045).
