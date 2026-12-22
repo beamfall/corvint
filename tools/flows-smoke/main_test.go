@@ -7,6 +7,9 @@ import (
 	"bytes"
 	"compress/gzip"
 	"context"
+	"encoding/json"
+	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -15,6 +18,9 @@ import (
 
 	"github.com/Beamfall/corvint/internal/appflows"
 	"github.com/Beamfall/corvint/internal/execfile"
+	"github.com/Beamfall/corvint/internal/flowreports"
+	"github.com/Beamfall/corvint/internal/liveverify/affected"
+	"github.com/Beamfall/corvint/internal/liveverify/affected/languages"
 )
 
 const (
@@ -125,11 +131,11 @@ func TestFSVV1007FixtureIsPinned_V15410(t *testing.T) {
 		t.Skip("git is not installed")
 	}
 	work := t.TempDir()
-	first, err := buildFixture(context.Background(), git, filepath.Join(work, "a"), appflows.FlowsWriteVersion())
+	first, err := buildFixture(context.Background(), git, filepath.Join(work, "a"), supportedVersion)
 	if err != nil {
 		t.Fatal(err)
 	}
-	second, err := buildFixture(context.Background(), git, filepath.Join(work, "b"), appflows.FlowsWriteVersion())
+	second, err := buildFixture(context.Background(), git, filepath.Join(work, "b"), supportedVersion)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -147,8 +153,53 @@ func TestFSVV1007FixtureIsPinned_V15410(t *testing.T) {
 	if _, err := appflows.ReadFlowsDeclaration(unsupported.root); appflows.AsFlowsRefusal(err) == nil || !appflows.AsFlowsRefusal(err).Unsupported() {
 		t.Fatalf("the unsupported copy %s is not refused as unsupported: %v", raw, err)
 	}
-	if declared, err := appflows.ReadFlowsDeclaration(first.root); err != nil || declared.Version != appflows.FlowsWriteVersion() {
+	if declared, err := appflows.ReadFlowsDeclaration(first.root); err != nil || declared.Version != supportedVersion {
 		t.Fatalf("the supported copy: %+v %v", declared, err)
+	}
+}
+
+// planInProcess answers the smoke's commands with this source's own planner
+// and flow reports, so the fixtures and the expected plan are checked against
+// them before a release archive exists.
+func planInProcess(t *testing.T) runFunc {
+	return func(root string, args ...string) result {
+		ctx := context.Background()
+		var out, diag bytes.Buffer
+		if args[0] == "flows" {
+			env := flowreports.Env{
+				EmitError:   func(w io.Writer, err error) { fmt.Fprintln(w, err) },
+				BaseRefusal: func(base string) error { return fmt.Errorf("base %s is not a commit", base) },
+			}
+			code := flowreports.Run(ctx, root, args[1], args[2:], &out, &diag, env)
+			return result{code: code, stdout: out.String(), stderr: diag.String()}
+		}
+		graph, err := affected.Build(ctx, root, languages.All()...)
+		if err != nil {
+			t.Fatal(err)
+		}
+		plan := affected.Select(graph, []string{"src/checkout.ts"})
+		plan = appflows.JoinFlowPlan(ctx, root, graph, plan, args[2])
+		raw, err := json.Marshal(map[string]any{"plan": plan})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return result{stdout: string(raw)}
+	}
+}
+
+// FSV-V1-007 (V1-5410): the fixtures the release smoke builds pass its checks
+// under this source's planner and reports.
+func TestFSVV1007FixturesPassUnderThisPlanner_V15410(t *testing.T) {
+	git, err := exec.LookPath("git")
+	if err != nil {
+		t.Skip("git is not installed")
+	}
+	supported, unsupported, err := buildFixtures(context.Background(), git, t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if failures := checks(planInProcess(t), supported, unsupported, appflows.FlowsWriteVersion()+1); len(failures) != 0 {
+		t.Fatalf("the release smoke would fail: %v", failures)
 	}
 }
 
