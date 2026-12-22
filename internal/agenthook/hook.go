@@ -111,6 +111,7 @@ type Repository interface {
 	PathUnits(ctx context.Context, paths []string) (map[string][]string, error)
 	// Receipts are the stored run receipts. It fails when the working tree holds
 	// a file no receipt binds, because none then proves anything about the tree.
+	// On an error no receipt counts.
 	Receipts(ctx context.Context) ([]sessiontest.Receipt, error)
 }
 
@@ -465,26 +466,20 @@ func (e *event) endOfTurn(ctx context.Context, payload Payload) reply {
 	if reason != "" {
 		return reply{text: e.unknownReport(ctx, repository, changes, reason, detail, state.Start), block: true}
 	}
-	receipts := readReceipts(ctx, repository)
+	receipts, err := repository.Receipts(ctx)
+	if err != nil {
+		receipts = nil
+	}
 	pending := pendingUnits(units(plan), plan.Base, receipts, changes.Source)
 	flagged := e.flagged(ctx, repository, plan, changes, pending)
 	return reply{text: reportText(plan, len(changes.Paths)+len(changes.Outside), pending, flagged), block: true}
-}
-
-// readReceipts returns no receipt when they, or what they prove, cannot be read.
-func readReceipts(ctx context.Context, repository Repository) []sessiontest.Receipt {
-	receipts, err := repository.Receipts(ctx)
-	if err != nil {
-		return nil
-	}
-	return receipts
 }
 
 // unknownReport is the UNKNOWN reply with the changed paths no full run covers yet.
 func (e *event) unknownReport(ctx context.Context, repository Repository, changes Changes, reason, detail, base string) string {
 	text := unknownText(reason, detail, base)
 	if changes.Source != nil {
-		if passedFull(readReceipts(ctx, repository), *changes.Source) {
+		if receipts, err := repository.Receipts(ctx); err == nil && passedFull(receipts, *changes.Source) {
 			return text + "\nevery test has a passing receipt for this tree"
 		}
 	}
@@ -601,7 +596,10 @@ func (e *event) afterCompaction(ctx context.Context, payload Payload) reply {
 		return reply{}
 	}
 	plan, reason, detail := e.plan(ctx, repository, state, changes)
-	receipts := readReceipts(ctx, repository)
+	receipts, err := repository.Receipts(ctx)
+	if err != nil {
+		receipts = nil
+	}
 	if reason != "" {
 		if changes.Source != nil && passedFull(receipts, *changes.Source) {
 			return reply{}
