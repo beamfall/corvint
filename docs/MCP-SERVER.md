@@ -598,7 +598,7 @@ Validation of the corpus artifact itself.
 - Input `offset`: Records to skip before this page, for a schema /2 artifact.
 - Input `retirement`: Which retired records to include: the corpus retirement filter.
 - Output profile: `corvint-corpus-receipt/2`
-- Tool errors: `cancelled`, `server-busy`, `corpus-input-unavailable`, `corpus-refused`, `corpus-unavailable`, `deadline-exceeded`, `internal-error`, `corvint-envelope-terminator-collision`
+- Tool errors: `cancelled`, `server-busy`, `corpus-input-unavailable`, `corpus-refused`, `corpus-revision-undeclared`, `corpus-unavailable`, `deadline-exceeded`, `internal-error`, `corvint-envelope-terminator-collision`
 - Parity test: `corvint-docs TestCorpusTypedCLIMCPEndToEnd`
 
 ### `corvint.docs_vocabulary`

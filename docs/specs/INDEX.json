@@ -3865,7 +3865,7 @@
     "reqPrefix": "DCP-V1",
     "intent": "proposed",
     "delivery": "experimental",
-    "claim": "A corpus that spans repositories names the repository and revision in each refusal, and a corpus get query selects a path in a named repository.",
+    "claim": "Refusals name the additional repository, and `get` selects a path in a named repository.",
     "dependsOn": [
       "docs/specs/documentation-corpus-v1.md"
     ],

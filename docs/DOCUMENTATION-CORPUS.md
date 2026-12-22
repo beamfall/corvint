@@ -126,7 +126,11 @@ native provider; `paths` and `kinds` then also restrict its own inputs, and one
 corvint docs corpus build --manifest adoption-input.json > corpus.json
 corvint docs corpus inventory --artifact corpus.json --limit 256 --offset 0
 corvint docs corpus get --artifact corpus.json --id provider:record-id
+corvint docs corpus get --artifact corpus.json --path docs/login.md --repository e2e
 ```
+
+`get` takes exactly one of `--id` or `--path`. `--repository`, a root commit or a declared alias,
+names the repository of the path; without it the path is in the primary repository.
 
 Use `next_offset` until absent to traverse the immutable inventory, including claims and relations.
 The result's artifact digest binds each page; `omitted` counts all records outside that page. Other

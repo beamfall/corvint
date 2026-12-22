@@ -1270,8 +1270,9 @@ intent. The frozen core MCP surface and CEM wire remain unchanged.
   the artifact built from it, are byte-identical to those built before this contract. The
   primary-only reads that do not yet span repositories (the native provider, test-knowledge
   anchors, `/2` behavior repositories, symbol re-resolution and the receipt's top-level
-  `repository`) are unchanged and keep their existing gaps. `DCP-V1-851` and `DCP-V1-852` name
-  the repository in the refusals and the gap of those reads.
+  `repository`) still read only the primary repository and keep their gaps and refusals, except
+  that `DCP-V1-851` and `DCP-V1-852` change the texts, which now name the additional repository.
+  The builder label that names the derivation is outside this rule (`DCP-V1-855`).
 - `DCP-V1-155`: (accepted under the owner's standing auto-accept (2026-10-11) (GitHub #1240;
   V1-1984)) A corpus read checks the freshness of every pinned input for a number of Git
   operations that does not depend on the input count: inputs the live revision index holds clean
@@ -2077,6 +2078,7 @@ declaration (`docs/specs/workspace-declaration-v0.md`, `workspace.Load`) rather 
   `trace` takes exactly one of `--id` or `--path`, and `gaps` takes at most one. A path resolves to
   the native file subject ID of that path in `--repository`, else in the primary repository. The
   receipt records `path_resolution` `{repository, path, id}` and otherwise answers as for the ID.
+  An ID that another file's record holds is a miss (`DCP-V1-853`).
   `--repository`, here and on `locate` and `recommend-tests`, accepts a declared alias as well as a
   root commit. It is refused on `trace` and `gaps` without `--path` (`invalid-arguments`), and for
   an undeclared repository (`corpus-refused`). The MCP tools are unchanged.
@@ -2113,11 +2115,6 @@ declaration (`docs/specs/workspace-declaration-v0.md`, `workspace.Load`) rather 
   `TestDCPV1604DocsCorpusWorkspaceManifest`, `TestDCPV1604DocsCorpusWorkspaceTraceAndGaps` and
   `TestDocsCorpusOperationFlagMatrix` (`cmd/corvint`).
 
-### Typed additional-repository refusals and get by path (V1-1994)
-
-`DCP-V1-850` to `DCP-V1-854` are in
-[`documentation-corpus-additional-repositories-v1.md`](documentation-corpus-additional-repositories-v1.md).
-
 - `DCP-V1-606`: (proposed; V1-3006; experimental under the standing lane auto-accept; amended 2026-11-09 by the owner's decision cutting the hosted surfaces, which removed `corvint-corpus-http`) The
   companions' artifact and request reads (`corpusindex.ReadFile` and `ReadFileContext`) MUST
   refuse a path that is not a regular file from its metadata before opening it, open without
@@ -2126,6 +2123,11 @@ declaration (`docs/specs/workspace-declaration-v0.md`, `workspace.Load`) rather 
   no writer or a stalled read never hangs `corvint-corpus-http` startup. Failure modes: a platform
   without a nonblocking open relies on the metadata check alone. Rollback: restore the unchecked
   `os.Open` read.
+
+### Typed additional-repository refusals and get by path (V1-1994)
+
+`DCP-V1-850` to `DCP-V1-855` are in
+[`documentation-corpus-additional-repositories-v1.md`](documentation-corpus-additional-repositories-v1.md).
 
 ### Named generated-input refusals (GitHub #1960)
 

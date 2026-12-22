@@ -80,7 +80,7 @@
         "corvint-docs [--root PATH] docs corpus extract --profile PATH --revision FULL_COMMIT [--profile-sha256 HEX] [--schema 1|2] [--repository ROOT_COMMIT|ALIAS] [--workspace FILE] [--no-workspace] [--repo ALIAS=ROOT]",
         "corvint-docs [--root PATH] docs corpus flow --artifact CORPUS.json --id ID [--section NAME[,NAME]] [--include KIND[,KIND]] [--limit N] [--offset N] [--retirement POLICY.json] [--caller-revision FULL_COMMIT] [--verify-rederive] [--timings] [--workspace FILE] [--no-workspace] [--repo ALIAS=ROOT]",
         "corvint-docs [--root PATH] docs corpus gaps --artifact CORPUS.json [--id ID] [--path PATH] [--repository ROOT_COMMIT|ALIAS] [--kind KIND[,KIND]] [--limit N] [--offset N] [--retirement POLICY.json] [--caller-revision FULL_COMMIT] [--verify-rederive] [--timings] [--workspace FILE] [--no-workspace] [--repo ALIAS=ROOT]",
-        "corvint-docs [--root PATH] docs corpus get --artifact CORPUS.json --id ID [--limit N] [--offset N] [--retirement POLICY.json] [--caller-revision FULL_COMMIT] [--verify-rederive] [--timings] [--workspace FILE] [--no-workspace] [--repo ALIAS=ROOT]",
+        "corvint-docs [--root PATH] docs corpus get --artifact CORPUS.json [--id ID] [--path PATH] [--repository ROOT_COMMIT|ALIAS] [--limit N] [--offset N] [--retirement POLICY.json] [--caller-revision FULL_COMMIT] [--verify-rederive] [--timings] [--workspace FILE] [--no-workspace] [--repo ALIAS=ROOT]",
         "corvint-docs [--root PATH] docs corpus import-cases --format testrail-json|csv --input EXPORT [--content ids-paths-titles|full]",
         "corvint-docs [--root PATH] docs corpus import-cases --format testrail-json|csv --input REQUEST.json [--content ids-paths-titles|full] [--workspace FILE] [--no-workspace] [--repo ALIAS=ROOT]",
         "corvint-docs [--root PATH] docs corpus info --artifact CORPUS.json [--limit N] [--offset N] [--retirement POLICY.json] [--caller-revision FULL_COMMIT] [--verify-rederive] [--timings] [--workspace FILE] [--no-workspace] [--repo ALIAS=ROOT]",
@@ -914,9 +914,9 @@
         "get"
       ],
       "command": "corvint-docs docs corpus get",
-      "summary": "Experimental documentation corpus: one subject by ID",
+      "summary": "Experimental documentation corpus: one subject, by --id or by the file --path (in --repository; exactly one)",
       "usage": [
-        "corvint-docs [--root PATH] docs corpus get --artifact CORPUS.json --id ID [--limit N] [--offset N] [--retirement POLICY.json] [--caller-revision FULL_COMMIT] [--verify-rederive] [--timings] [--workspace FILE] [--no-workspace] [--repo ALIAS=ROOT]"
+        "corvint-docs [--root PATH] docs corpus get --artifact CORPUS.json [--id ID] [--path PATH] [--repository ROOT_COMMIT|ALIAS] [--limit N] [--offset N] [--retirement POLICY.json] [--caller-revision FULL_COMMIT] [--verify-rederive] [--timings] [--workspace FILE] [--no-workspace] [--repo ALIAS=ROOT]"
       ],
       "flags": [
         "--artifact",
@@ -925,7 +925,9 @@
         "--limit",
         "--no-workspace",
         "--offset",
+        "--path",
         "--repo",
+        "--repository",
         "--retirement",
         "--root",
         "--timings",
@@ -933,10 +935,9 @@
         "--workspace"
       ],
       "required": [
-        "--artifact CORPUS.json",
-        "--id ID"
+        "--artifact CORPUS.json"
       ],
-      "example": "corvint-docs docs corpus get --artifact CORPUS.json --id ID",
+      "example": "corvint-docs docs corpus get --artifact CORPUS.json",
       "help": "corvint-docs docs corpus get --help"
     },
     {

@@ -456,13 +456,18 @@ func queryContext(ctx context.Context, a *Artifact, request Request, freshness s
 		if request.Operation == "get" {
 			id, err = getPathID(a, repository, request.Path)
 		} else {
-			id, err = a.Manifest.nativeFileID(request.Repository, request.Path)
+			// DCP-V1-853: an ID that is another file's never answers for this path.
+			if id, err = a.Manifest.nativeFileID(request.Repository, request.Path); err == nil && a.nativeIDElsewhere(id, repository, request.Path) {
+				id = ""
+			}
 		}
 		if err != nil {
 			return Receipt{}, err
 		}
 		resolution = &PathResolution{Repository: repository, Path: request.Path, ID: id}
-		request.ID = id
+		if request.ID = id; id == "" {
+			request.ID = noRecordID
+		}
 	}
 	// DCP-V1-332: only a live reader's checkout can observe the caller revision's ancestry.
 	if request.CallerRevision != "" {
@@ -552,10 +557,7 @@ func queryContext(ctx context.Context, a *Artifact, request Request, freshness s
 			return Receipt{}, e
 		}
 	case "get", "trace":
-		// DCP-V1-853: a path no subject answers has no ID, which must not match a record without one.
-		if resolution == nil || resolution.ID != "" {
-			get(a, request.ID, &r)
-		}
+		get(a, request.ID, &r)
 		if request.Operation == "trace" && len(a.FlowRelations) > 0 && isFlowSubject(a, request.ID) {
 			// DCP-V1-098: trace walks the same declared flow relations as impact/affected.
 			r.Results = append(r.Results, TraceFlows(a, []string{request.ID}, request.Depth))

@@ -320,6 +320,14 @@ func compileCorpus(ctx context.Context, o corpusOptions) ([]byte, error) {
 	}
 	// DCP-V1-602: trace takes exactly one of --id or --path, gaps at most one; --repository
 	// names the repository of the path. Checked after parsing, before anything is read.
+	// DCP-V1-853: get takes exactly one too, and an option it was given is not empty. Without
+	// either it keeps the refusal of its once required --id.
+	if o.op == "get" && (o.given["--id"] && o.given["--path"] || o.given["--repository"] && !o.given["--path"]) {
+		return nil, argumentError("corpus get takes exactly one of --id or --path, and --repository only with --path")
+	}
+	if o.op == "get" && strings.TrimSpace(o.id) == "" && strings.TrimSpace(o.path) == "" {
+		return nil, argumentError("missing required corpus option")
+	}
 	if (o.op == "trace" || o.op == "gaps") && (o.id != "" && o.path != "" || o.op == "trace" && o.id == "" && o.path == "" || o.repository != "" && o.path == "") {
 		return nil, argumentError("corpus " + o.op + " takes --id or --path, and --repository only with --path")
 	}

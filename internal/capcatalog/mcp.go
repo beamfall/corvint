@@ -283,6 +283,14 @@ func corpusRow(name, availability, summary, cli string, own ...MCPInput) MCPTool
 	}
 }
 
+// corpusValidateRow is docs_validate, the one corpus tool that compiles the artifact again, so the
+// only one that can return a code of the compilation (DCP-V1-850).
+func corpusValidateRow() MCPTool {
+	row := corpusRow("corvint.docs_validate", AvailabilityExperimental, "Validation of the corpus artifact itself", "validate")
+	row.Errors = errorsOf("corpus-input-unavailable", "corpus-refused", "corpus-revision-undeclared", "corpus-unavailable", "deadline-exceeded", "internal-error", collision)
+	return row
+}
+
 var (
 	corpusID    = in("id", "Subject id, or legacy case id, to read.")
 	corpusQuery = in("query", "Text to rank records against.")
@@ -470,7 +478,7 @@ func mcpToolRows() []MCPTool {
 			in("depth", "How many relation hops to walk."),
 			corpusID,
 		),
-		corpusRow("corvint.docs_validate", AvailabilityExperimental, "Validation of the corpus artifact itself", "validate"),
+		corpusValidateRow(),
 		corpusRow("corvint.docs_vocabulary", AvailabilityExperimental, "Corpus vocabulary entries matching a term", "vocabulary", corpusQuery),
 		{
 			Name: "corvint.docs_draft", Server: ServerDocs, Availability: AvailabilityExperimental,

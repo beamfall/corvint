@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -142,5 +143,81 @@ func TestDCPV1604DocsCorpusWorkspaceTraceAndGaps(t *testing.T) {
 	}
 	if _, code := corpusCLICode(t, app, "info", "--artifact", "corpus.json", "--repo", "e2e="+tests, "--repo", "web="+app+"-web"); code != "corpus-refused" {
 		t.Fatalf("undeclared alias: %q, want corpus-refused", code)
+	}
+}
+
+// TestDCPV1853DocsCorpusGetByPath: get answers for a file in either checkout, named by alias or
+// root commit, takes exactly one of --id or --path, and by --id returns the bytes it always did.
+func TestDCPV1853DocsCorpusGetByPath(t *testing.T) {
+	t.Parallel()
+	app, tests := corpusWorkspaceRepos(t)
+	// One path in both repositories: neither read is ambiguous.
+	for _, root := range []string{app, tests} {
+		if err := os.MkdirAll(filepath.Join(root, "shared"), 0700); err != nil {
+			t.Fatal(err)
+		}
+		cemWrite(t, root, "shared/same.md", "# Same path in "+filepath.Base(root)+"\n")
+		cemGit(t, root, "add", "shared/same.md")
+		cemGit(t, root, "commit", "-qm", "shared")
+	}
+	revision := cemGit(t, app, "rev-parse", "HEAD")
+	manifest, code := corpusCLICode(t, app, "manifest", "--revision", revision, "--scope", "shared", "--scope", "e2e:shared", "--timestamp", "2026-10-28T00:00:00Z")
+	if code != "" {
+		t.Fatal(code)
+	}
+	cemWrite(t, app, "corpus-input.json", manifest)
+	artifact, code := corpusCLICode(t, app, "build", "--manifest", "corpus-input.json")
+	if code != "" {
+		t.Fatal(code)
+	}
+	cemWrite(t, app, "corpus.json", artifact)
+	base := []string{"get", "--artifact", "corpus.json"}
+	lib := cemGit(t, tests, "rev-list", "--max-parents=0", "HEAD")
+	for name, c := range map[string]struct {
+		args []string
+		id   string
+	}{
+		"primary":          {[]string{"--path", "shared/same.md"}, "native:file:shared/same.md"},
+		"alias":            {[]string{"--path", "shared/same.md", "--repository", "e2e"}, "native:file:e2e:shared/same.md"},
+		"root commit":      {[]string{"--path", "shared/same.md", "--repository", lib}, "native:file:e2e:shared/same.md"},
+		"id, as it always": {[]string{"--id", "native:file:e2e:shared/same.md"}, "native:file:e2e:shared/same.md"},
+	} {
+		out, code := corpusCLICode(t, app, append(slices.Clone(base), c.args...)...)
+		var r struct {
+			State          string
+			PathResolution *struct{ ID string } `json:"path_resolution"`
+			Results        []struct{ ID string }
+		}
+		if code != "" || json.Unmarshal([]byte(out), &r) != nil {
+			t.Fatalf("%s: %s", name, code)
+		}
+		if r.State != "ready" || len(r.Results) == 0 || r.Results[0].ID != c.id {
+			t.Errorf("%s: %+v, want %s", name, r, c.id)
+		}
+		if byPath := slices.Contains(c.args, "--path"); byPath != (r.PathResolution != nil) || byPath && r.PathResolution.ID != c.id {
+			t.Errorf("%s: path resolution %+v", name, r.PathResolution)
+		}
+	}
+	for name, c := range map[string]struct {
+		args []string
+		code string
+	}{
+		"id and path":             {[]string{"--id", "native:file:shared/same.md", "--path", "shared/same.md"}, "invalid-arguments"},
+		"path and an empty id":    {[]string{"--id=", "--path", "shared/same.md"}, "invalid-arguments"},
+		"id and an empty path":    {[]string{"--id", "native:file:shared/same.md", "--path="}, "invalid-arguments"},
+		"repository without path": {[]string{"--id", "native:file:shared/same.md", "--repository", "e2e"}, "invalid-arguments"},
+		"neither":                 {nil, "invalid-arguments"},
+		"empty path":              {[]string{"--path", " "}, "invalid-arguments"},
+		"undeclared alias":        {[]string{"--path", "shared/same.md", "--repository", "web"}, "corpus-refused"},
+		"undeclared repository":   {[]string{"--path", "shared/same.md", "--repository", strings.Repeat("9", 40)}, "corpus-refused"},
+	} {
+		if out, code := corpusCLICode(t, app, append(slices.Clone(base), c.args...)...); code != c.code {
+			t.Errorf("%s: code %q, want %q: %s", name, code, c.code, out)
+		}
+	}
+	// Without --id and --path the refusal is the one a missing --id always had.
+	exit, out, stderr := corpusCLI(t, app, append([]string{"docs", "corpus"}, base...)...)
+	if exit != 2 || out != "" || !strings.Contains(stderr, "missing required corpus option") {
+		t.Errorf("get without --id or --path: exit %d, stdout %q, stderr %q", exit, out, stderr)
 	}
 }

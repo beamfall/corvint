@@ -10,10 +10,10 @@ Authoritative inputs: V1-1994; the [documentation corpus contract](documentation
 `DCP-V1-175` to `DCP-V1-179` and `DCP-V1-600` to `DCP-V1-605`.
 
 ## Agent digest
-- Claim: A corpus that spans repositories names the repository and revision in each refusal, and a corpus get query selects a path in a named repository.
+- Claim: Refusals name the additional repository, and `get` selects a path in a named repository.
 - Status: proposed; experimental.
-- Exists: the typed refusals and the path form of `get` in the corpus query API, with focused tests.
-- Blocked on: the path form in the `docs corpus get` command and the `corvint.docs_get` tool; owner acceptance.
+- Exists: the typed refusals, and get by path in the query API and `docs corpus get`, with tests.
+- Blocked on: owner acceptance; get by path in `corvint.docs_get`, whose stable schema needs `id`.
 - Read next: Requirements; Failure modes; Evidence.
 
 ## User and current state
@@ -47,20 +47,31 @@ input and authority boundary, failure codes and acceptance gates also govern the
   `DCP-V1-851` form. An undeclared member keeps its existing reason.
 - `DCP-V1-853`: (proposed; V1-1994) A corpus `get` query without an ID MAY give a path, with an
   optional `repository` (a root commit or a declared alias; the primary when omitted). It selects
-  the native file subject of that path in that repository, else the one subject with an anchor at
-  exactly that path and repository, and otherwise answers as for that ID with `path_resolution`.
+  the native file subject of that path when that subject has an anchor at exactly that path and
+  repository, else the one subject that has such an anchor, and answers with `path_resolution`.
   The same path in two repositories is therefore never ambiguous. Several anchored subjects are
   refused with `corpus-path-ambiguous`, their count and at most eight of their IDs. No subject is
-  an ordinary miss, whose `path_resolution.id` is empty where native inputs do not reach.
-  A repository without a path, or with an ID, is refused (`corpus-refused`). A `get` by ID still
-  ignores a path. The CLI and `corvint.docs_get` do not expose the path form yet.
-- `DCP-V1-854`: (proposed; V1-1994) A manifest without additional repositories, its artifact and
-  its `get` by ID receipts are byte-identical to those built before `DCP-V1-850`.
+  an ordinary miss, answered as for the native file ID of that path. Its `path_resolution.id` is
+  that ID, or empty where native inputs do not reach or where another file's record holds that ID:
+  the primary path `e2e:a.md` and the path `a.md` of the repository aliased `e2e` spell one ID. The
+  same record MUST NOT answer a `trace` or `gaps` path either. A path is compared as given: `../x`,
+  `/a.md`, `./a.md`, `d//a.md` and another letter case are ordinary misses that echo it, and
+  nothing outside the corpus is read. A repository without a path, or with an ID, is refused
+  (`corpus-refused`), and a query with an ID ignores a path. `docs corpus get` takes exactly one of
+  `--id` or `--path`, and `--repository` only with `--path`; anything else is `invalid-arguments`.
+  `corvint.docs_get` takes only an ID, as its stable input schema (`RCF-V1-011`) says.
+- `DCP-V1-854`: (proposed; V1-1994) A manifest without additional repositories and its `get` by ID
+  receipts, and the artifact built from it, are byte-identical to those built before
+  `DCP-V1-850`, except for the builder's engine label, which names the derivation (`DCP-V1-855`),
+  and the digests that cover it.
+- `DCP-V1-855`: (proposed; V1-1994) Derivation `12` (`DCX-V1-471`) names the gap reason of
+  `DCP-V1-852`. The verified read refuses an artifact of derivation `11` or earlier until it is
+  rebuilt, and `docs/RELEASE-NOTES.md` lists the derivation.
 
 ## Non-goals
 
 Reading additional repositories in the primary-only families, and exposing the path form of `get`
-in the command line or the MCP tool.
+in the MCP tool.
 
 ## Failure modes
 
@@ -72,8 +83,10 @@ in the command line or the MCP tool.
 
 | Requirement | Implementation | Tests |
 |---|---|---|
-| DCP-V1-850..854 | `internal/doccorpus/repository_refusals.go`, `providers.go`, `compile.go`, `test_knowledge.go`, `flow_relations.go`, `claim_audit.go`, `behavior_v2.go`, `query.go` | `TestDCPV1850AnchorAtUndeclaredRevision`, `TestDCPV1851NativeInputsNameUnsupportedRepository`, `TestDCPV1851PrimaryOnlyAnchorsNameUnsupportedRepository`, `TestDCPV1852BehaviorRepositoryGapNamesAdditionalRepository`, `TestDCPV1853GetByPathInEitherRepository`, `TestDCPV1853GetByPathWithoutAlias`, `TestDCPV1854SingleRepositoryGetUnchanged` |
+| DCP-V1-850..855 | `internal/doccorpus/repository_refusals.go`, `providers.go`, `compile.go`, `test_knowledge.go`, `flow_relations.go`, `claim_audit.go`, `behavior_v2.go`, `query.go`, `encoding.go`; `cmd/corvint-docs/docs_corpus.go` | `TestDCPV1850AnchorAtUndeclaredRevision`, `TestDCPV1851NativeInputsNameUnsupportedRepository`, `TestDCPV1851PrimaryOnlyAnchorsNameUnsupportedRepository`, `TestDCPV1852BehaviorRepositoryGapNamesAdditionalRepository`, `TestDCPV1853GetByPathInEitherRepository`, `TestDCPV1853GetByPathWithoutAlias`, `TestDCPV1850DeclaredRevisions`, `TestDCPV1853PathNeverAnswersWithAnotherFile`, `TestDCPV1853UncanonicalPathIsAMiss`, `TestDCPV1853PathSelection`, `TestDCPV1853DocsCorpusGetByPath`, `TestDCPV1854SingleRepositoryGetUnchanged`, `TestDCPV1855RepositoryDerivationGuard` |
 
 ## Rollback
 
-Revert `internal/doccorpus/repository_refusals.go` and its callers. No stored artifact changes.
+Revert `internal/doccorpus/repository_refusals.go`, its callers and the `get` path options. Every
+artifact built at derivation 12 must then be rebuilt, because the restored build expects
+derivation 11: raise the derivation again instead of reusing 11 if such artifacts were shared.

@@ -216,6 +216,12 @@ corvint docs corpus build --artifact CORPUS.json > CORPUS.new.json && mv CORPUS.
   `repository_inventory` can declare further environment words and the environment of named deploy
   jobs (DCI-V1-028, DCI-V1-029). Rebuild with the command above.
 
+- Derivation 12: #0000 (V1-1994; the batch merge number replaces #0000). When a `/2` behavior
+  repository is also a declared additional repository, its `repository-evidence-unavailable` gap
+  now says that behavior evidence there is not supported, with the repository and revision
+  (DCP-V1-852). Every other artifact differs only in the derivation its builder engine names
+  (DCP-V1-855). Rebuild with the command above.
+
 ### CEM 1.0 hunk-revert limits (V1-1266)
 
 - `cem verify --hunk-revert` (opt-in, `CEM-V1-088`/`089`) is the only source of the `held` tier.

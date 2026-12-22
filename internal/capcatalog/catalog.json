@@ -2641,6 +2641,7 @@
         "server-busy",
         "corpus-input-unavailable",
         "corpus-refused",
+        "corpus-revision-undeclared",
         "corpus-unavailable",
         "deadline-exceeded",
         "internal-error",

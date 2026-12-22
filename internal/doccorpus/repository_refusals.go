@@ -73,22 +73,28 @@ func (m Manifest) unsupportedNativeInput(revision string) error {
 	return fail(unsupportedRepository("native inputs do", r.ID, revision, reason))
 }
 
+// noRecordID stands for the ID of a path no record answers. No record can have it (identifier), so
+// a request that carries it matches nothing, and it never reaches a receipt.
+const noRecordID = "\x00"
+
 // getPathID resolves path in repository to the one subject get returns (DCP-V1-853): the native
 // file subject when the corpus holds it, else the single subject anchored at the path in that
-// repository. No subject resolves to the native ID, or to none where native inputs do not reach.
+// repository. No subject resolves to the native ID, or to none where native inputs do not reach
+// or the native ID is another file's.
 func getPathID(a *Artifact, repository, path string) (string, error) {
 	native, err := a.Manifest.nativeFileID(repository, path)
-	if err != nil {
+	if err != nil || a.nativeIDElsewhere(native, repository, path) {
 		native = ""
 	}
 	anchored := []string{}
 	for _, s := range a.Subjects {
+		if !anchoredAt(s, repository, path) {
+			continue
+		}
 		if native != "" && s.ID == native {
 			return native, nil
 		}
-		if slices.ContainsFunc(s.Evidence.Anchors, func(x Anchor) bool { return x.Path == path && x.Repository == repository }) {
-			anchored = append(anchored, s.ID)
-		}
+		anchored = append(anchored, s.ID)
 	}
 	switch len(anchored) {
 	case 0:
@@ -99,4 +105,45 @@ func getPathID(a *Artifact, repository, path string) (string, error) {
 	slices.Sort(anchored)
 	shown := anchored[:min(len(anchored), 8)]
 	return "", &Error{Code: pathAmbiguousCode, Message: fmt.Sprintf("%d subjects are anchored at %s in repository %s; get one by id: %s", len(anchored), boundedText(path, 256), repository, strings.Join(shown, ", "))}
+}
+
+// anchoredAt reports whether s has an anchor at exactly path in repository.
+func anchoredAt(s Subject, repository, path string) bool {
+	return slices.ContainsFunc(s.Evidence.Anchors, func(x Anchor) bool { return x.Path == path && x.Repository == repository })
+}
+
+// nativeIDElsewhere reports whether id, the native file ID spelled for path in repository, is
+// another file's (DCP-V1-853). A colon in a path makes that possible: "e2e:a.md" in the primary
+// repository and "a.md" in the repository aliased e2e spell one ID, and "a.md:excerpt" spells the
+// ID of a claim of "a.md". A build refuses both files together, so at most one owns the ID.
+func (a *Artifact) nativeIDElsewhere(id, repository, path string) bool {
+	for _, s := range a.Subjects {
+		if s.ID == id {
+			return !anchoredAt(s, repository, path)
+		}
+	}
+	if slices.ContainsFunc(a.Claims, func(c Claim) bool { return c.ID == id }) {
+		return true
+	}
+	// A file without a subject still has gaps under its ID.
+	elsewhere := false
+	pinned := func(provider, revision, p string) bool {
+		if provider+":file:"+a.Manifest.nativeQualifier(revision)+p != id {
+			return false
+		}
+		owner, _ := a.Manifest.revisionRepository("", revision)
+		elsewhere = elsewhere || p != path || owner != repository
+		return p == path && owner == repository
+	}
+	for _, in := range a.Manifest.Inputs {
+		if pinned(in.Provider, in.Revision, in.Path) {
+			return false
+		}
+	}
+	for _, in := range a.Manifest.OverBoundInputs {
+		if pinned(in.Provider, in.Revision, in.Path) {
+			return false
+		}
+	}
+	return elsewhere
 }

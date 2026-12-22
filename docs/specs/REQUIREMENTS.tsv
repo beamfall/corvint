@@ -4773,7 +4773,8 @@ DCP-V1-850	docs/specs/documentation-corpus-additional-repositories-v1.md	(propos
 DCP-V1-851	docs/specs/documentation-corpus-additional-repositories-v1.md	(proposed; V1-1994) A read that does not span a declared additional repository	unrecorded	-
 DCP-V1-852	docs/specs/documentation-corpus-additional-repositories-v1.md	(proposed; V1-1994) A `/2` behavior repository that is a declared additional	unrecorded	-
 DCP-V1-853	docs/specs/documentation-corpus-additional-repositories-v1.md	(proposed; V1-1994) A corpus `get` query without an ID MAY give a path, with an	unrecorded	-
-DCP-V1-854	docs/specs/documentation-corpus-additional-repositories-v1.md	(proposed; V1-1994) A manifest without additional repositories, its artifact and	unrecorded	-
+DCP-V1-854	docs/specs/documentation-corpus-additional-repositories-v1.md	(proposed; V1-1994) A manifest without additional repositories and its `get` by	unrecorded	-
+DCP-V1-855	docs/specs/documentation-corpus-additional-repositories-v1.md	(proposed; V1-1994) Derivation `12` (`DCX-V1-471`) names the gap reason of	unrecorded	-
 DCX-V1-370	docs/specs/documentation-corpus-extraction-delta-v1.md	(accepted under the owner's standing auto-accept (2026-10-11); GitHub #1582) The	standing	2026-10-11; #1582
 DCX-V1-371	docs/specs/documentation-corpus-extraction-delta-v1.md	(accepted under the owner's standing auto-accept (2026-10-11); GitHub #1582) Eac	standing	2026-10-11; #1582
 DCX-V1-372	docs/specs/documentation-corpus-extraction-delta-v1.md	(accepted under the owner's standing auto-accept (2026-10-11); GitHub #1582) Eac	standing	2026-10-11; #1582

@@ -33,6 +33,8 @@ var errorDetails = map[string]errorDetail{
 	"invalid-root":                {"the repository root is unavailable", false, "restart the server with --root naming a Git repository"},
 	"repository-unavailable":      {"the repository root changed or is unavailable", false, "restart the server with --root naming the repository"},
 	"corpus-refused":              {"the configured corpus artifact was refused", false, "rebuild the artifact with corvint-docs docs corpus build --manifest FILE"},
+	"corpus-revision-undeclared":  {"corpus evidence is anchored at a revision its manifest does not declare", false, "declare the revision in the corpus manifest or correct the anchor, then rebuild the artifact"},
+	"corpus-path-ambiguous":       {"several subjects are anchored at the path", false, "call again with one of the subject IDs the message names"},
 	"corpus-unavailable":          {"the configured corpus artifact cannot be read", false, "build it with corvint-docs docs corpus build --manifest FILE"},
 	"corpus-input-unavailable":    {"a corpus input the call needs is unavailable", false, "restart the server on the repository root the artifact was built for"},
 	"not-served":                  {"this tool is not served by this server", false, "use the server the tool's description names"},

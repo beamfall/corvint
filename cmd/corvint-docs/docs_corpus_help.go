@@ -50,7 +50,7 @@ func buildCorpusOperations() []corpusOperation {
 		read("validate", "recheck the artifact against its original inputs", nil),
 		read("inventory", "page through every subject, claim and relation ID", nil),
 		read("search", "rank subjects by text, optionally of some kinds or with claim hits", []string{"--query"}, "--include", "--kind"),
-		read("get", "one subject by ID", []string{"--id"}),
+		read("get", "one subject, by --id or by the file --path (in --repository; exactly one)", nil, "--id", "--path", "--repository"),
 		read("trace", "source citations of one subject, by --id or by the file --path (in --repository)", nil, "--id", "--path", "--repository"),
 		read("related", "subjects related to one subject", []string{"--id"}),
 		read("journey", "one recorded journey and its observations", []string{"--id"}),
