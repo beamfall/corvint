@@ -4703,6 +4703,15 @@ DMF-V1-009	docs/specs/docs-mcp-hardening-v1.md	(accepted automatically under G14
 DMF-V1-010	docs/specs/docs-mcp-hardening-v1.md	(accepted automatically under G14, decision 0596; V1-5409) Actionable tool error	owner	decision 0596; V1-5409
 DMF-V1-011	docs/specs/docs-mcp-hardening-v1.md	(accepted automatically under G14, decision 0596; V1-5409) Rebuilt corpus served	owner	decision 0596; V1-5409
 DMF-V1-013	docs/specs/docs-mcp-hardening-v1.md	(accepted automatically under G14, decision 0596; V1-5409) `docs consume` stale	owner	decision 0596; V1-5409
+DTP-V1-001	docs/specs/docs-tools-promotion-v1.md	(accepted by the owner, 2026-12-22) Every remaining docs tool has one outcome	owner	2026-12-22
+DTP-V1-002	docs/specs/docs-tools-promotion-v1.md	(accepted by the owner, 2026-12-22) Promotion scope	owner	2026-12-22
+DTP-V1-003	docs/specs/docs-tools-promotion-v1.md	(accepted by the owner, 2026-12-22) Frozen query set	owner	2026-12-22
+DTP-V1-004	docs/specs/docs-tools-promotion-v1.md	(accepted by the owner, 2026-12-22) Verified, consistent and read-only qualifica	owner	2026-12-22
+DTP-V1-005	docs/specs/docs-tools-promotion-v1.md	(accepted by the owner, 2026-12-22) The runner detects each failure	owner	2026-12-22
+DTP-V1-006	docs/specs/docs-tools-promotion-v1.md	(accepted by the owner, 2026-12-22) Stable schemas	owner	2026-12-22
+DTP-V1-007	docs/specs/docs-tools-promotion-v1.md	(accepted by the owner, 2026-12-22) Published tables agree	owner	2026-12-22
+DTP-V1-008	docs/specs/docs-tools-promotion-v1.md	(accepted by the owner, 2026-12-22) Rerun on change	owner	2026-12-22
+DTP-V1-009	docs/specs/docs-tools-promotion-v1.md	(accepted by the owner, 2026-12-22) One promotion commit and its rollback	owner	2026-12-22
 DCI-V0-001	docs/specs/documentation-ci-v0.md	The classifier MUST read a clean checkout at the full captured target SHA, requi	unrecorded	-
 DCI-V0-002	docs/specs/documentation-ci-v0.md	The closed path scope MUST be modified existing mode-100644 `README.md` and,	unrecorded	-
 DCI-V0-003	docs/specs/documentation-ci-v0.md	README fenced and indented code bytes MUST remain identical. The admitted Markdo	unrecorded	-
