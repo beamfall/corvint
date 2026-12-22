@@ -225,6 +225,8 @@ func topicText(topic string) string {
 		return agentHelp
 	case "test":
 		return testHelp
+	case "ci":
+		return ciHelp
 	case "tests":
 		return testsHelp
 	case "watch":
@@ -280,6 +282,7 @@ Commands:
     watch  rerun the tests a save can affect (LPCV-V0)
     line-evidence  refresh private line evidence (LEV-V1)
     inventory  refresh the committed test inventory (TIV-V1)
+    ci         plan CI test jobs once and report on them (GHA-V1)
     test-evidence  read retained test dependencies (RSP-V0)
   Experimental, agent hosts and local records:
     mcp  local read-only stdio MCP server (MCPV0)
@@ -375,6 +378,14 @@ line-evidence-unqualified: no runner has an admitted FIH record. Without a store
 the existing file-level plan is unchanged. The opt-in --selection-profile
 e2e-line-experimental is experimental and only adds or ranks E2E tests.
 Example: corvint affected --selection-profile e2e-line-experimental --format text
+
+CORVINT_SELECTION=full makes the plan's scope UNKNOWN with the unknown
+kill-switch and the verdict full, so its reader runs every test;
+full:RUNNER[,RUNNER] does the same to each named runner's part of the verdict,
+and corvint affected jobs runs every declared job under either. Any other
+non-empty value, a different case or a stray space included, exits 2 with
+kill-switch-value-unknown and prints no plan (NMS-V1-008).
+Example: CORVINT_SELECTION=full corvint affected --base FULL_COMMIT_ID
 
 The command reads the Git worktree status, builds the multi-language unit graph
 from source text, and writes one affected-plan/1 document to stdout: the
@@ -546,7 +557,7 @@ Example: corvint affected --base FULL_SHA --accept-stale-binary.
 --fail-fast-order (experimental, AFP-V0-2487; JSON plan only, not with --full,
 --summary, --by-path, --format text or --playwright-config) adds an order
 member: the selected units that a local corvint test receipt in the Git
-directory (corvint/test-run.json, corvint/test-run.N.json) records as FAIL,
+directory (corvint/test-run[.RUNNER][.N].json) records as FAIL,
 BUILD_FAILED or TIMED_OUT come first, each group in plan order. The key, each
 receipt read with its sha256, and OBSERVED or NOT_OBSERVED are disclosed. The
 selection and every other member are unchanged; without the flag no receipt

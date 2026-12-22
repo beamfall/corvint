@@ -375,6 +375,16 @@ func TestSTRV0011ReceiptsHaveNoOtherReader(t *testing.T) {
 		"internal/agenthook/receipts.go passedFull Receipt",
 		"internal/agenthook/receipts.go passedWhole Receipt",
 		"internal/agenthook/receipts.go pendingUnits Receipt",
+		// GHA-V1-020: the shadow report compares a plan with the receipts of a full run.
+		"cmd/corvint/ci.go runCIShadowReport ReadReceipt",
+		"cmd/corvint/ci.go runCIShadowReport Receipt",
+		"internal/ciplan/report.go Shadow Receipt",
+		"internal/ciplan/report.go Shadow Verify",
+		// NMS-V1-001, NMS-V1-002, NMS-V1-004: the release measurement reads recorded runs.
+		"tools/narrowing-measure/evidence.go loadEvidence ReadReceipt",
+		"tools/narrowing-measure/evidence.go loadEvidence Receipt",
+		"tools/narrowing-measure/evidence.go loadEvidence Verify",
+		"tools/narrowing-measure/evidence.go recordedRun Receipt",
 	}
 	var extra, missing []string
 	for _, site := range sites {
@@ -397,10 +407,12 @@ func TestSTRV0011ReceiptsHaveNoOtherReader(t *testing.T) {
 		"cmd/corvint/test.go runTest reference",
 		// The agent hook's receipt report (AGT-V1-014); it calls no reader of a receipt file.
 		"internal/agenthook importer",
+		"internal/ciplan importer",
 		// The script and make runner plugins (RSP-V0-040 step 4, RSP-V0-050)
 		// read only sessiontest's command declarations (DeclarationPath,
 		// ParseDeclared, LanguageCommand, AdapterGo, MaxDocumentBytes).
 		"internal/testrunner/registry importer",
+		"tools/narrowing-measure importer",
 		// Tools that read sessiontest's command declarations, not receipts.
 		"tools/test-commands-check importer",
 		"tools/test-commands-run importer",

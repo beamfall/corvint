@@ -45,6 +45,9 @@ Usage:
     [--profile local|ci [--confine PATH]] [--go-parallel N] [--line-index FILE]
     [--format json] [--dry-run [--summary|--full|--pins]] [--manifest PATH] [--receipt PATH]
     [--accept-stale-binary]
+  corvint test --base FULL_COMMIT_ID --placement measured --shard-plan PATH
+    --plan-digest DIGEST --runner NAME [--shard I/N] [--receipt PATH]
+    [--accept-stale-binary]
   corvint test verify-shards --manifest PATH RECEIPT...
   corvint test shards --count N --files PATH [--durations PATH]... [--runs K]
       [--test-slices PATH --split-allow PATH]
@@ -205,7 +208,8 @@ first when a package is selected whole; the plan is unchanged
 (TSP-V0-944).
 Without --dry-run a supplied --manifest must equal the recomputed one.
 Each shard writes one
-corvint-test-run/0 receipt (default <git-dir>/corvint/test-run[.I].json)
+corvint-test-run/0 receipt (default <git-dir>/corvint/test-run[.I].json,
+or test-run.RUNNER[.I].json with --runner)
 and appends its bytes as one record of the private run evidence store
 <git-dir>/corvint/evidence, which flows status and test-evidence read; a
 failed append prints run-evidence-write-failed and keeps the exit status.
@@ -239,6 +243,10 @@ const testPartitionDirectory = ".github/cishards"
 
 type testOptions struct {
 	base, placement, profile, confine, manifest, receipt, shardPlan string
+	// runner and planDigest are --runner and --plan-digest: --shard-plan is a
+	// corvint-ci-plan/0 artifact and this run executes one shard of one of
+	// its runners (GHA-V1-005).
+	runner, planDigest string
 	// lineIndex is --line-index, the linecov index whose line selection
 	// narrows a NARROWED run (GLS-V0-020).
 	lineEvidenceIndex, lineEvidenceFamily, lineEvidenceConfig string
@@ -310,6 +318,8 @@ func parseTestOptions(args []string) (testOptions, error) {
 	once("receipt", &options.receipt)
 	once("shard-plan", &options.shardPlan)
 	once("line-index", &options.lineIndex)
+	once("runner", &options.runner)
+	once("plan-digest", &options.planDigest)
 	shard := ""
 	once("shard", &shard)
 	goParallel := ""
@@ -320,7 +330,7 @@ func parseTestOptions(args []string) (testOptions, error) {
 	f.BoolVar(&options.pins, "pins", false, "")
 	f.BoolVar(&options.acceptStaleBinary, "accept-stale-binary", false, "")
 	requireClean := f.Bool("require-clean", false, "")
-	const usage = "usage: corvint test --base FULL_COMMIT_ID [--shard I/N] [--placement universe|balanced|measured [--shard-plan PATH]] [--profile local|ci --confine PATH] [--go-parallel N] [--line-index FILE] [--format json] [--dry-run [--summary|--full|--pins]] [--manifest PATH] [--receipt PATH] [--accept-stale-binary]"
+	const usage = "usage: corvint test --base FULL_COMMIT_ID [--shard I/N] [--placement universe|balanced|measured [--shard-plan PATH [--runner NAME --plan-digest DIGEST]]] [--profile local|ci --confine PATH] [--go-parallel N] [--line-index FILE] [--format json] [--dry-run [--summary|--full|--pins]] [--manifest PATH] [--receipt PATH] [--accept-stale-binary]"
 	// The refusal names the flag or argument at fault (STR-V0-062), as the
 	// flag package reports it: "flag provided but not defined: -out".
 	if err := f.Parse(args); err != nil {
@@ -348,6 +358,11 @@ func parseTestOptions(args []string) (testOptions, error) {
 		return options, argumentError("--placement must be universe, balanced or measured")
 	case (options.placement == sessiontest.PlacementMeasured) != (options.shardPlan != ""):
 		return options, argumentError("--placement measured needs --shard-plan PATH, and --shard-plan applies only to it (STR-V0-054)")
+	case (options.runner != "") != (options.planDigest != ""):
+		return options, argumentError("--runner NAME and --plan-digest DIGEST name one runner of a CI plan together (GHA-V1-005)")
+	case options.runner != "" && (options.placement != sessiontest.PlacementMeasured || options.profile != sessiontest.ProfileLocal ||
+		options.dryRun || options.manifest != "" || options.lineIndex != "" || goParallel != ""):
+		return options, argumentError("--runner executes one shard of a CI plan: it needs --placement measured --shard-plan PATH and takes no --dry-run, --manifest, --line-index, --go-parallel or --profile ci (GHA-V1-005)")
 	case options.profile != sessiontest.ProfileLocal && options.profile != sessiontest.ProfileCI:
 		return options, argumentError("--profile must be local or ci")
 	case options.profile == sessiontest.ProfileCI && !filepath.IsAbs(options.confine):
@@ -387,7 +402,7 @@ func parseTestOptions(args []string) (testOptions, error) {
 		switch {
 		case options.profile == sessiontest.ProfileCI:
 			return options, argumentError("--profile ci --placement " + options.placement + " may only be computed with --dry-run; CI executes universe placement (" + requirement + ")")
-		case options.shardCount > 1 && options.manifest == "":
+		case options.shardCount > 1 && options.manifest == "" && options.runner == "":
 			return options, argumentError("a sharded --placement " + options.placement + " run needs --manifest PATH from one --dry-run, which every shard must reproduce (" + requirement + ")")
 		}
 	}
@@ -423,6 +438,9 @@ func runTestWithEvidence(ctx context.Context, root string, args []string, stdout
 	if err != nil {
 		emitError(stderr, &gokernel.Error{Code: killswitch.CodeUnknown, Message: err.Error()})
 		return 2
+	}
+	if options.runner != "" {
+		return runTestPlanned(ctx, root, options, selectionSwitch, stdout, stderr)
 	}
 	var shardPlan *sessiontest.ShardPlan
 	if options.shardPlan != "" {
@@ -626,7 +644,10 @@ func testManifestOutput(options testOptions) string {
 	return "" // without --dry-run the manifest is only read
 }
 
-var testDefaultReceiptName = regexp.MustCompile(`^test-run(\.[0-9]+)?\.json$`)
+var testDefaultReceiptName = regexp.MustCompile(`^test-run(\.[a-z][a-z0-9_-]*)?(\.[0-9]+)?\.json$`)
+
+// errOutputNotIgnored refuses a new worktree file Git does not ignore.
+var errOutputNotIgnored = errors.New("is in the worktree and not ignored, so writing it would change the source identity; write it outside the worktree, to an ignored path, or under <git-dir>/corvint")
 
 // testCheckOutputPath refuses an output path STR-V0-001 forbids: a tracked
 // file, Git metadata other than the default receipt names under
@@ -653,7 +674,7 @@ func testCheckOutputPath(ctx context.Context, gitExecutable, root, name string) 
 	switch {
 	case testWithin(resolved, gitDir) || testWithin(resolved, commonDir):
 		if filepath.Dir(resolved) != filepath.Join(gitDir, "corvint") || !testDefaultReceiptName.MatchString(filepath.Base(resolved)) {
-			return errors.New("is Git metadata; only <git-dir>/corvint/test-run[.I].json may be written there")
+			return errors.New("is Git metadata; only <git-dir>/corvint/test-run[.RUNNER][.I].json may be written there")
 		}
 		return nil
 	case testWithin(resolved, filepath.Join(top, ".corvint")):
@@ -677,7 +698,7 @@ func testCheckOutputPath(ctx context.Context, gitExecutable, root, name string) 
 			return err
 		}
 		if err := hermeticGitCommand(deadline, gitExecutable, root, "check-ignore", "-q", "--no-index", "--", filepath.ToSlash(fromRoot)).Run(); err != nil {
-			return errors.New("is in the worktree and not ignored, so writing it would change the source identity; write it outside the worktree, to an ignored path, or under <git-dir>/corvint")
+			return errOutputNotIgnored
 		}
 	}
 	return nil
@@ -1483,17 +1504,22 @@ func testExecute(ctx context.Context, root string, options testOptions, m sessio
 // zero selects the profile default (sessiontest.Runner.ShardBudget).
 var testBudget time.Duration
 
-// testDefaultReceiptPath is <git-dir>/corvint/test-run[.I].json.
+// testDefaultReceiptPath is <git-dir>/corvint/test-run[.I].json. A --runner
+// job names its runner too (test-run.RUNNER[.I].json), so two runners' jobs in
+// one checkout keep both receipts (GHA-V1-005).
 func testDefaultReceiptPath(ctx context.Context, gitExecutable, root string, options testOptions) (string, error) {
 	gitDir, err := testGitDir(ctx, gitExecutable, root)
 	if err != nil {
 		return "", err
 	}
-	base := "test-run.json"
-	if options.shardCount > 1 {
-		base = fmt.Sprintf("test-run.%d.json", options.shard)
+	base := "test-run."
+	if options.runner != "" {
+		base += options.runner + "."
 	}
-	return filepath.Join(gitDir, "corvint", base), nil
+	if options.shardCount > 1 {
+		base += strconv.Itoa(options.shard) + "."
+	}
+	return filepath.Join(gitDir, "corvint", base+"json"), nil
 }
 
 // testGitDir is the repository's absolute Git directory.

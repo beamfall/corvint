@@ -335,6 +335,8 @@ For a bounded lookup, use [Agent evidence routes](../AGENT-ROUTES.md#from-index-
 | Flow Link Proposals V1 | [`flow-link-proposals-v1.md`](flow-link-proposals-v1.md) FLP-V1-001..011; health KEEP | proposed | experimental | Propose flow links for human acceptance; only accepted, fresh links may narrow E2E tests. |
 | Line Evidence V1 | [`line-evidence-v1.md`](line-evidence-v1.md) LEV-V1-001..015; health KEEP | accepted | experimental | Private tree-bound line evidence augments file selection with explicit widening reasons. |
 | Agent Packages V1 | [`agent-packages-v1.md`](agent-packages-v1.md) AGT-V1-001..030; health KEEP | accepted (owner, 2026-12-22, decision 0603; V1-5830) | experimental; partially delivered | One generated package per agent host calls the binary, which reports the affected tests at the end of a turn and never blocks an edit. |
+| Narrowing Measurement V1 | [`narrowing-measurement-v1.md`](narrowing-measurement-v1.md) NMS-V1-001..011; health KEEP | accepted by the owner on 2026-12-22 (change `narrowing-measurement`; V1-5828) | experimental | Each runner's narrowing is measured against a bar frozen before the release candidate, misses first, and one kill switch forces full runs. |
+| GitHub Action V1 | [`github-action-v1.md`](github-action-v1.md) GHA-V1-001..043; health KEEP | accepted by the owner on 2026-12-22 (change `github-action`; V1-5829) | experimental | One GitHub Action plans once with the pinned Corvint binary, runs exactly the planned tests in shards, and runs everything whenever the plan cannot be trusted. |
 
 “Accepted direction” means the repository owner has explicitly selected the product outcome, while
 individual generated or inferred claims still require review. A spec can be accepted and still have

@@ -169,7 +169,7 @@
           "name": "TestCMPV1003TestRunReceiptContract"
         }
       ],
-      "notes": "One receipt per shard (default `<git-dir>/corvint/test-run[.I].json`); the fixture `internal/sessiontest/testdata/corvint-test-run-0.contract.json` holds every documented member."
+      "notes": "One receipt per shard (default `<git-dir>/corvint/test-run[.I].json`, or `test-run.RUNNER[.I].json` with `--runner`); the fixture `internal/sessiontest/testdata/corvint-test-run-0.contract.json` holds every documented member."
     },
     {
       "id": "run-evidence",

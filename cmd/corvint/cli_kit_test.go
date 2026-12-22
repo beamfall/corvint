@@ -96,6 +96,11 @@ var cliKitTable = []cliKitRow{
 	{path: "agent hook", refusal: "agent-invalid-arguments"},
 	{path: "agent manifest", refusal: "agent-invalid-arguments"},
 	{path: "agent doctor", refusal: "agent-invalid-arguments"},
+	{path: "ci", refusal: "invalid-arguments"},
+	{path: "ci plan", refusal: "invalid-arguments"},
+	{path: "ci manifest", refusal: "invalid-arguments"},
+	{path: "ci summary", refusal: "invalid-arguments"},
+	{path: "ci shadow-report", refusal: "invalid-arguments"},
 	{path: "mcp", refusal: "invalid-arguments", ownsRoot: true},
 	{path: "review", refusal: "invalid-arguments"},
 

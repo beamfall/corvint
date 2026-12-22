@@ -5,6 +5,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/Beamfall/corvint/internal/testid"
 )
 
 // RNC-V1-008 (the narrowing-measurement grammar): exactly `full` or
@@ -49,5 +51,33 @@ func TestRNCV1008KillSwitchScope(t *testing.T) {
 	}
 	if _, err := FromEnv(func(name string) string { return map[string]string{Env: "fulll"}[name] }); err == nil {
 		t.Fatal("FromEnv accepted fulll")
+	}
+}
+
+// NMS-V1-008: a surface that answers instead of exiting 2 (an agent hook, the
+// MCP affected tool) reads the value with Read. A value outside the grammar,
+// whatever is wrong with it, selects every test and names the value; it never
+// reads as off or as a runner list.
+func TestNMSV1008HookReadingNeverNarrowsOnAnUnknownValue(t *testing.T) {
+	for _, value := range []string{
+		"ful", "fulll", "fast", "FULL", "Full", "full:", "full:Jest", "full:jest,", "full:cypress", "full:go,cypress",
+		"go=full", " ", " full", "full ", "full\n", "\tfull", "full: jest", "full :jest", "full:go, jest", "off", "0", "false",
+	} {
+		reading := Read(value)
+		if !reading.Unknown || !reading.SelectsAll() || reading.Active() || reading.Reason() != CodeUnknown || reading.Raw != value ||
+			!strings.Contains(reading.Detail, "every test is selected") || !strings.HasPrefix(reading.Detail, Env+"=") || strings.Contains(reading.Detail, "\n") {
+			t.Errorf("Read(%q) = %+v reason %q", value, reading, reading.Reason())
+		}
+	}
+	if off := Read(""); off.Unknown || off.SelectsAll() || off.Active() || off.Reason() != "" || off.Detail != "" {
+		t.Errorf("Read(empty) = %+v", off)
+	}
+	if all := Read("full"); all.Unknown || !all.SelectsAll() || all.Reason() != Reason || all.Detail == "" {
+		t.Errorf("Read(full) = %+v", all)
+	}
+	for _, runner := range testid.Runners {
+		if one := Read("full:" + runner); one.Unknown || one.SelectsAll() || !one.Full(runner) || one.Reason() != Reason || len(one.Runners) != 1 {
+			t.Errorf("Read(full:%s) = %+v", runner, one)
+		}
 	}
 }
