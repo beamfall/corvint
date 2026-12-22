@@ -6,6 +6,7 @@ import (
 	"context"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
 	"slices"
@@ -169,6 +170,156 @@ func TestBoundedSubtreeSymlinkedGoNamesKeepTheFrontier_AFPV0008(t *testing.T) {
 			want := []string{golang.FrontierIncludedDirectoryWalkBounded}
 			if len(result.Units) != 0 || !slices.Equal(result.Frontier, want) {
 				t.Fatalf("units=%d frontier=%v want %v", len(result.Units), result.Frontier, want)
+			}
+		})
+	}
+}
+
+// boundedGoTree is boundedNoGoTree in a repository with a Go module: core and
+// its importer app, an unrelated other, and Go inside a hidden directory the
+// bounded walk does reach.
+func boundedGoTree(late string) map[string]string {
+	files := boundedNoGoTree(late)
+	for name, content := range map[string]string{
+		"go.mod":              "module example.test/bounded\n\ngo 1.27.0\n",
+		"core/core.go":        "package core\n",
+		"core/core_test.go":   "package core\n",
+		"app/app.go":          "package app\n\nimport _ \"example.test/bounded/core\"\n",
+		"app/app_test.go":     "package app\n",
+		"other/other.go":      "package other\n",
+		"other/other_test.go": "package other\n",
+		".build/a/seen.go":    "package a\n",
+	} {
+		files[name] = content
+	}
+	return files
+}
+
+// AFP-V0-008, V1-5530: with Go observed, a bounded subtree is still exact when a
+// complete walk claims only the files the bounded walk saw. A package whose
+// source the bound hid, even one that imports the changed package, keeps the
+// frontier and so the full plan.
+func TestBoundedSubtreeWithObservedGoIsExact_AFPV0008(t *testing.T) {
+	importer := "package late\n\nimport _ \"example.test/bounded/core\"\n"
+	for _, tc := range []struct {
+		name, late, content string
+		exact               bool
+	}{
+		{name: "nothing hidden", exact: true},
+		{name: "importer past the bound", late: ".build/zz/late.go", content: importer},
+		{name: "module past the bound", late: ".build/zz/go.mod", content: "module example.test/late\n"},
+	} {
+		files := boundedGoTree(tc.late)
+		if tc.late != "" {
+			files[tc.late] = tc.content
+		}
+		check := func(t *testing.T, graph *affected.Graph) {
+			t.Helper()
+			plan := affected.Select(graph, []string{"core/core.go"})
+			if slices.ContainsFunc(plan.Unknown, isWalkBounded) == tc.exact {
+				t.Fatalf("exact=%t unknown=%v", tc.exact, plan.Unknown)
+			}
+			if !tc.exact {
+				if plan.Scope != affected.ScopeUnknown {
+					t.Fatalf("scope=%s", plan.Scope)
+				}
+				return
+			}
+			selected := plan.SelectedTests()
+			for _, want := range []string{"core/core_test.go", "app/app_test.go"} {
+				if !slices.Contains(selected, want) {
+					t.Fatalf("selected=%v lacks %s", selected, want)
+				}
+			}
+			if plan.Scope != affected.ScopeBounded || slices.Contains(selected, "other/other_test.go") {
+				t.Fatalf("scope=%s selected=%v unknown=%v", plan.Scope, selected, plan.Unknown)
+			}
+		}
+		t.Run(tc.name+"/disk", func(t *testing.T) {
+			graph, err := affected.Build(context.Background(), writeTree(t, files), golang.New())
+			if err != nil {
+				t.Fatal(err)
+			}
+			check(t, graph)
+		})
+		t.Run(tc.name+"/fs", func(t *testing.T) {
+			result, err := golang.New().UnitsSource(affected.FSSource(mapFS(files)))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if slices.Contains(result.Frontier, golang.FrontierIncludedDirectoryWalkBounded) == tc.exact {
+				t.Fatalf("exact=%t frontier=%v", tc.exact, result.Frontier)
+			}
+		})
+	}
+}
+
+// AFP-V0-008, V1-5530: a symlinked Go name past the bound is still a finding when
+// the repository has Go.
+func TestBoundedSubtreeSymlinkWithObservedGoKeepsTheFrontier_AFPV0008(t *testing.T) {
+	files := boundedGoTree("")
+	files[".build/zz/target.txt"] = "package late\n"
+	root := writeTree(t, files)
+	if err := os.Symlink("target.txt", filepath.Join(root, ".build", "zz", "late.go")); err != nil {
+		t.Skipf("symlinks unavailable: %v", err)
+	}
+	result, err := golang.New().Units(context.Background(), root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Contains(result.Frontier, golang.FrontierIncludedDirectoryWalkBounded) {
+		t.Fatalf("frontier=%v", result.Frontier)
+	}
+}
+
+// AFP-V0-008, V1-5530: a linked checkout both walks skip does not defeat the proof,
+// and one the bound hid does, because its module manifest was never observed.
+func TestBoundedSubtreeBesideALinkedCheckout_AFPV0008(t *testing.T) {
+	for _, tc := range []struct {
+		lane  string
+		exact bool
+	}{
+		{lane: ".build/a/lane", exact: true},
+		{lane: ".build/zz/lane", exact: false},
+	} {
+		t.Run(filepath.Base(filepath.Dir(tc.lane)), func(t *testing.T) {
+			root, err := filepath.EvalSymlinks(writeTree(t, map[string]string{
+				"go.mod":       "module example.test/bounded\n\ngo 1.27.0\n",
+				"core/core.go": "package core\n",
+			}))
+			if err != nil {
+				t.Fatal(err)
+			}
+			git := func(args ...string) {
+				t.Helper()
+				command := exec.Command("git", append([]string{"-c", "user.name=t", "-c", "user.email=t@example.test", "-c", "commit.gpgsign=false"}, args...)...)
+				command.Dir = root
+				command.Env = append(os.Environ(), "GIT_CONFIG_GLOBAL="+os.DevNull, "GIT_CONFIG_NOSYSTEM=1")
+				if output, err := command.CombinedOutput(); err != nil {
+					t.Fatalf("git %v: %v\n%s", args, err, output)
+				}
+			}
+			git("init", "-q")
+			git("add", ".")
+			git("commit", "-qm", "initial")
+			git("worktree", "add", "-q", "--detach", tc.lane, "HEAD")
+			for index := 0; index < affected.MaxIncludedDirectoryEntries; index++ {
+				name := filepath.Join(root, ".build", "checkouts", fmt.Sprintf("entry-%05d", index))
+				if index == 0 {
+					if err := os.MkdirAll(filepath.Dir(name), 0o755); err != nil {
+						t.Fatal(err)
+					}
+				}
+				if err := os.WriteFile(name, nil, 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			result, err := golang.New().UnitsSource(affected.DiskSourceContext(context.Background(), root))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if slices.Contains(result.Frontier, golang.FrontierIncludedDirectoryWalkBounded) == tc.exact {
+				t.Fatalf("exact=%t frontier=%v", tc.exact, result.Frontier)
 			}
 		})
 	}

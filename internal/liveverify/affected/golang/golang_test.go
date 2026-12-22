@@ -45,6 +45,8 @@ func TestIncludedDirectoryWalkBoundWidensInsteadOfRefusing_AFPV0008(t *testing.T
 		"go.mod":            "module example.test/bounded\n\ngo 1.27.0\n",
 		"core/core.go":      "package core\n",
 		"core/core_test.go": "package core\n",
+		// Past every filler entry, so the bounded walk never reaches it.
+		"dist/zz/late.go": "package late\n",
 	} {
 		full := filepath.Join(root, filepath.FromSlash(name))
 		if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil {
@@ -55,9 +57,6 @@ func TestIncludedDirectoryWalkBoundWidensInsteadOfRefusing_AFPV0008(t *testing.T
 		}
 	}
 	dist := filepath.Join(root, "dist")
-	if err := os.Mkdir(dist, 0o755); err != nil {
-		t.Fatal(err)
-	}
 	for index := 0; index < affected.MaxIncludedDirectoryEntries; index++ {
 		name := filepath.Join(dist, fmt.Sprintf("entry-%05d", index))
 		if err := os.WriteFile(name, nil, 0o600); err != nil {
