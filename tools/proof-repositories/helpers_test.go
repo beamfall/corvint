@@ -43,7 +43,7 @@ func text(v string) observation {
 func unread(status, reason string) observation { return observation{Status: status, Reason: reason} }
 
 func untouchedFixture() *untouched {
-	return &untouched{Result: resultUntouched, Searches: []search{{Scope: "fixture", Query: "fixture/x", Date: testDay}}}
+	return &untouched{Result: resultUntouched, Searches: []search{{Scope: "fixture", Query: "fixture/x", Date: testDay, Matches: []match{}}}}
 }
 
 func testRule() rule {
@@ -62,12 +62,12 @@ func testManifest(runner string) manifest {
 	m := manifest{Profile: manifestProfile, Role: "named", Runner: runner, Alternates: []string{}, Notes: []string{}}
 	m.Repository = pin{Slug: "fixture/" + runner, URL: "https://github.com/fixture/" + runner, SHA: strings.Repeat("a", 40), CommitDate: testDay}
 	m.Lockfiles = []lockfile{{Path: "deps.lock", Kind: "lockfile", SHA256: strings.Repeat("b", 64)}}
-	m.Toolchains = []toolchain{{Name: runner, Version: "1.0", Source: testSource}}
+	m.Toolchains = []toolchain{{Name: runner, Version: "1.0.0", Source: testSource}}
 	m.ImageDigest = unread(notObserved, "fixture")
 	m.Measured = measurements{
 		Licence: text("MIT"), Tests: number(900), SuiteMinutes: number(12), MergedPullRequests: number(300),
 		GreenRate: greenRate{Status: observed, Workflow: "test.yml", Successful: 160, Completed: 180, Percent: 88.9,
-			WindowStart: "2026-09-23", WindowEnd: testDay, Source: testSource, Date: testDay},
+			WindowStart: "2026-09-24", WindowEnd: testDay, Source: testSource, Date: testDay},
 	}
 	if runner == "playwright" {
 		build, app := unread(notObserved, "fixture"), text("yes")
@@ -129,10 +129,51 @@ func sealedPools(t *testing.T) string {
 	t.Helper()
 	dir := t.TempDir()
 	writePools(t, dir, nil)
-	if _, err := sealPools(dir, testRule(), nil); err != nil {
+	if _, err := sealPools(context.Background(), dir, testRule(), nil); err != nil {
 		t.Fatal(err)
 	}
 	return dir
+}
+
+// poolsIn reads the sealed pools in dir.
+func poolsIn(t *testing.T, dir string) []pool {
+	t.Helper()
+	ps, err := loadPools(boundedRead, dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return ps
+}
+
+// writeWithout writes v as JSON without the field at path, or with it null.
+// A path names object keys; a list on the way is entered at its first item.
+func writeWithout(t *testing.T, file string, v any, path string, null bool) {
+	t.Helper()
+	body, err := json.Marshal(v)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var doc map[string]any
+	if err := json.Unmarshal(body, &doc); err != nil {
+		t.Fatal(err)
+	}
+	keys := strings.Split(path, ".")
+	at := doc
+	for _, k := range keys[:len(keys)-1] {
+		next := at[k]
+		if list, ok := next.([]any); ok {
+			next = list[0]
+		}
+		at = next.(map[string]any)
+	}
+	last := keys[len(keys)-1]
+	if _, ok := at[last]; !ok {
+		t.Fatalf("the document has no %s", path)
+	}
+	if delete(at, last); null {
+		at[last] = nil
+	}
+	writeJSON(t, file, doc)
 }
 
 // cli runs one command line and returns its exit code and output.

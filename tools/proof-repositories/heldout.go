@@ -44,18 +44,26 @@ var (
 	flowDeclarations = []string{".corvint/flows.json", ".corvint/e2e-flows.json"}
 )
 
-// checkCandidateTag accepts the M5a candidate tag and every later candidate.
-func checkCandidateTag(tag string) error {
+// candidateNumber is N of a v1.0.0-rc.N tag from firstCandidateTag on, else 0.
+func candidateNumber(tag string) int {
 	if m := candidateTag.FindStringSubmatch(tag); m != nil {
 		if n, err := strconv.Atoi(m[1]); err == nil && n >= firstCandidateIndex {
-			return nil
+			return n
 		}
+	}
+	return 0
+}
+
+// checkCandidateTag accepts the M5a candidate tag and every later candidate.
+func checkCandidateTag(tag string) error {
+	if candidateNumber(tag) > 0 {
+		return nil
 	}
 	return refuse("held-out-before-rc", "%q is not a candidate tag from %s on", tag, firstCandidateTag)
 }
 
 type gateRequest struct {
-	Repo, Remote, Tag, List, Family, Checkout, Box, OS string
+	Repo, Remote, Tag, List, Pools, Rule, Family, Checkout, Box, OS string
 }
 
 type gateRecord struct {
@@ -91,6 +99,9 @@ func heldoutGate(ctx context.Context, q gateRequest) (gateRecord, error) {
 	if err != nil {
 		return rec, err
 	}
+	if err := requireFields(q.List, body, &l); err != nil {
+		return rec, err
+	}
 	rec.ListSHA256 = sha(body)
 	if l.Profile != listProfile {
 		return rec, refuse("held-out-list-changed", "profile %q", l.Profile)
@@ -109,6 +120,16 @@ func heldoutGate(ctx context.Context, q gateRequest) (gateRecord, error) {
 	if err := errors.Join(checkHead(ctx, q.Repo, rec.TagCommit), checkUnmodified(ctx, q.Repo)); errors.As(err, &pinErr) {
 		return rec, refuse("candidate-not-checked-out", "%s", pinErr.Detail)
 	} else if err != nil {
+		return rec, err
+	}
+	r, hashed, err := loadRule(q.Rule)
+	if err != nil {
+		return rec, err
+	}
+	if !hashed {
+		return rec, refuse("rule-unhashed", "the rule must be hashed before a held-out run")
+	}
+	if err := proveList(ctx, drawRequest{Repo: q.Repo, Remote: q.Remote, Pools: q.Pools}, l, r); err != nil {
 		return rec, err
 	}
 	i := slices.IndexFunc(l.Families, func(e listEntry) bool { return e.Family == q.Family })
@@ -168,19 +189,24 @@ type heldoutCase struct {
 
 // heldoutRun is one complete run of a held-out repository's fault set.
 type heldoutRun struct {
-	Profile        string         `json:"profile"`
-	Fixture        bool           `json:"fixture"`
-	RunID          string         `json:"runId"`
-	Family         string         `json:"family"`
-	Slug           string         `json:"slug"`
-	SHA            string         `json:"sha"`
-	Tag            string         `json:"tag"`
-	TagCommit      string         `json:"tagCommit"`
-	FaultSetSHA256 string         `json:"faultSetSha256"`
-	SuiteTests     int            `json:"suiteTests"`
-	ExcludedTests  []string       `json:"excludedTests"`
-	Cases          []heldoutCase  `json:"cases"`
-	E2E            []e2eSelection `json:"e2e"`
+	Profile        string        `json:"profile"`
+	Fixture        bool          `json:"fixture"`
+	RunID          string        `json:"runId"`
+	Family         string        `json:"family"`
+	Slug           string        `json:"slug"`
+	Runner         string        `json:"runner"`
+	SHA            string        `json:"sha"`
+	Tag            string        `json:"tag"`
+	TagCommit      string        `json:"tagCommit"`
+	FaultSetSHA256 string        `json:"faultSetSha256"`
+	SuiteTests     int           `json:"suiteTests"`
+	ExcludedTests  []string      `json:"excludedTests"`
+	Cases          []heldoutCase `json:"cases"`
+	// E2ETests is the size of the E2E inventory. Zero needs NoE2EReason, so a
+	// run that lost its E2E selection does not read as one with nothing to run.
+	E2ETests    int            `json:"e2eTests"`
+	NoE2EReason string         `json:"noE2eReason,omitempty"`
+	E2E         []e2eSelection `json:"e2e"`
 }
 
 func (r heldoutRun) validate() error {
@@ -191,6 +217,15 @@ func (r heldoutRun) validate() error {
 		!hexSHA1.MatchString(r.TagCommit) || !hexSHA256.MatchString(r.FaultSetSHA256) || len(r.Cases) == 0 {
 		return refuse("run-invalid", "run %q lacks an identity field or has no case", r.RunID)
 	}
+	if !slices.Contains(families[familyIndex(r.Family)].Runners, r.Runner) {
+		return refuse("run-invalid", "run %q has the runner %q, which is not a %s runner", r.RunID, r.Runner, r.Family)
+	}
+	if r.ExcludedTests == nil {
+		return refuse("evidence-missing", "run %q does not state excludedTests", r.RunID)
+	}
+	if err := r.validateE2E(); err != nil {
+		return err
+	}
 	seen := map[string]bool{}
 	for _, c := range r.Cases {
 		switch {
@@ -198,10 +233,30 @@ func (r heldoutRun) validate() error {
 			return refuse("run-invalid", "case %q is unnamed or repeated", c.ID)
 		case !slices.Contains([]string{outcomeCounted, outcomeRefused, outcomeNoKill, outcomeError}, c.Outcome):
 			return refuse("run-invalid", "case %s has the unknown outcome %q", c.ID, c.Outcome)
+		case c.MissedTests == nil:
+			return refuse("evidence-missing", "case %s does not state missedTests", c.ID)
 		case c.OverSelected < 0 || c.Outcome != outcomeCounted && len(c.MissedTests) > 0:
 			return refuse("run-invalid", "case %s has impossible counts", c.ID)
 		}
 		seen[c.ID] = true
+	}
+	return nil
+}
+
+// validateE2E refuses an E2E selection that does not account for the inventory.
+func (r heldoutRun) validateE2E() error {
+	if r.E2E == nil {
+		return refuse("evidence-missing", "run %q does not state e2e", r.RunID)
+	}
+	if r.E2ETests < len(r.E2E) || (r.E2ETests == 0) != (r.NoE2EReason != "") {
+		return refuse("run-invalid", "run %q lists %d of %d E2E tests; none needs a reason and only none has one", r.RunID, len(r.E2E), r.E2ETests)
+	}
+	seen := map[string]bool{}
+	for _, s := range r.E2E {
+		if s.Test == "" || seen[s.Test] {
+			return refuse("run-invalid", "E2E test %q is unnamed or repeated", s.Test)
+		}
+		seen[s.Test] = true
 	}
 	return nil
 }
@@ -221,6 +276,7 @@ type heldoutVerdict struct {
 	Fixture       bool     `json:"fixture"`
 	Family        string   `json:"family"`
 	Slug          string   `json:"slug"`
+	Runner        string   `json:"runner"`
 	SHA           string   `json:"sha"`
 	Tag           string   `json:"tag"`
 	TagCommit     string   `json:"tagCommit"`
@@ -233,6 +289,8 @@ type heldoutVerdict struct {
 	WilsonLower95 float64  `json:"wilsonLower95"`
 	WilsonUpper95 float64  `json:"wilsonUpper95"`
 	OverSelected  int      `json:"overSelected"`
+	E2ETests      int      `json:"e2eTests"`
+	NoE2EReason   string   `json:"noE2eReason,omitempty"`
 	Blocks        []block  `json:"blocks"`
 	OwedActions   []string `json:"owedActions"`
 }
@@ -291,8 +349,8 @@ func rerunDifference(a, b heldoutRun) string {
 
 // buildHeldoutVerdict applies the blocking conditions to a run and its rerun.
 func buildHeldoutVerdict(first, second heldoutRun) (heldoutVerdict, error) {
-	v := heldoutVerdict{Profile: verdictProfile, Fixture: first.Fixture, Family: first.Family, Slug: first.Slug, SHA: first.SHA,
-		Tag: first.Tag, TagCommit: first.TagCommit, Status: statusPass, Misses: []miss{}, Blocks: []block{}, OwedActions: []string{}}
+	v := heldoutVerdict{Profile: verdictProfile, Fixture: first.Fixture, Family: first.Family, Slug: first.Slug, Runner: first.Runner,
+		SHA: first.SHA, E2ETests: first.E2ETests, NoE2EReason: first.NoE2EReason, Tag: first.Tag, TagCommit: first.TagCommit, Status: statusPass, Misses: []miss{}, Blocks: []block{}, OwedActions: []string{}}
 	for _, r := range []heldoutRun{first, second} {
 		if err := r.validate(); err != nil {
 			return v, err
@@ -306,8 +364,9 @@ func buildHeldoutVerdict(first, second heldoutRun) (heldoutVerdict, error) {
 		ok   bool
 	}{
 		{"fixture", first.Fixture == second.Fixture}, {"family", first.Family == second.Family}, {"slug", first.Slug == second.Slug},
-		{"sha", first.SHA == second.SHA}, {"tag", first.Tag == second.Tag && first.TagCommit == second.TagCommit},
+		{"runner", first.Runner == second.Runner}, {"sha", first.SHA == second.SHA}, {"tag", first.Tag == second.Tag && first.TagCommit == second.TagCommit},
 		{"faultSetSha256", first.FaultSetSHA256 == second.FaultSetSHA256}, {"suiteTests", first.SuiteTests == second.SuiteTests},
+		{"e2eTests", first.E2ETests == second.E2ETests && first.NoE2EReason == second.NoE2EReason},
 	} {
 		if !same.ok {
 			return v, refuse("rerun-not-identical", "the two runs differ in %s", same.name)
@@ -354,6 +413,12 @@ func buildHeldoutVerdict(first, second heldoutRun) (heldoutVerdict, error) {
 	if v.Errors > 0 {
 		add("failed-measurement", "%d cases have no result", v.Errors)
 	}
+	if first.Runner == "playwright" && first.E2ETests == 0 {
+		add("e2e-missing", "a Playwright run lists no E2E test: %s", first.NoE2EReason)
+	}
+	if n := len(first.E2E); n < first.E2ETests {
+		add("e2e-narrowed", "%d of %d E2E tests are listed", n, first.E2ETests)
+	}
 	for _, s := range first.E2E {
 		if !s.Selected || s.Reason != unnarrowed {
 			add("e2e-narrowed", "%s was not selected with reason %s", s.Test, unnarrowed)
@@ -371,8 +436,16 @@ func buildHeldoutVerdict(first, second heldoutRun) (heldoutVerdict, error) {
 
 // checkGateRecord binds a real run to the gate that allowed it.
 func checkGateRecord(r heldoutRun, g gateRecord) error {
-	if g.Profile != gateProfile || g.Family != r.Family || g.Slug != r.Slug || g.SHA != r.SHA || g.Tag != r.Tag || g.TagCommit != r.TagCommit {
-		return refuse("gate-record-mismatch", "the gate allowed %s at %s under %s, not this run", g.Slug, g.SHA, g.Tag)
+	for _, f := range []struct{ name, gate, run string }{
+		{"profile", g.Profile, gateProfile}, {"family", g.Family, r.Family}, {"slug", g.Slug, r.Slug}, {"runner", g.Runner, r.Runner},
+		{"sha", g.SHA, r.SHA}, {"tag", g.Tag, r.Tag}, {"tagCommit", g.TagCommit, r.TagCommit},
+	} {
+		if f.gate != f.run {
+			return refuse("gate-record-mismatch", "the gate record's %s is %q, not %q", f.name, f.gate, f.run)
+		}
+	}
+	if g.Box == "" || g.OS != "linux" && g.OS != "darwin" || !hexSHA256.MatchString(g.ListSHA256) {
+		return refuse("gate-record-mismatch", "the gate record names no box, supported system and list digest")
 	}
 	return nil
 }

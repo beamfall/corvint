@@ -22,19 +22,26 @@ command's flags and an example. Exit 0 means the check passed, 1 a named refusal
 |---|---|---|
 | Pin | `check-manifest`, `fetch`, `verify-checkout` | a moved or unavailable pin, a changed lockfile |
 | Playwright flows | `check-flow-file` | a flow file that is not frozen, or changed since |
-| Rule | `check-rule`, `hash-rule`, `check-swap` | an unmeasured or failing value, a held-out swap |
-| Pools | `seal-pools` | under five entries, a touched candidate, a missing search |
-| Draw | `draw`, `verify-draw`, `freeze-list` | any other tag, late pools, a second draw |
-| Held-out runs | `gate-heldout`, `plan-e2e`, `verdict` | early runs, flows, narrowed E2E, one run |
+| Rule | `check-rule`, `hash-rule`, `check-swap` | an unmeasured or failing value, an unjustified or held-out swap |
+| Pools | `seal-pools` | under five entries, a touched candidate, a missing search, a pool that differs from the tagged one, or before a tag from the one on main |
+| Draw | `draw`, `verify-draw`, `freeze-list` | any other tag or seed, late pools, a second draw, a changed slug |
+| Held-out runs | `gate-heldout`, `plan-e2e`, `verdict` | early runs, an edited list, flows, narrowed E2E, one run, absent evidence |
 
 Files are strict JSON with a `profile`. A file that must not change has its digest beside it in
 `FILE.sha256`, in `sha256sum` format. A measured value is `OBSERVED` with its method, source and
 date; a value nobody measured is `NOT_OBSERVED` or `NOT_RUN` with the reason, and never passes a
-check. An empty `mirror` means the owner has not created that mirror; no URL is assumed.
+check. A field that is absent or null is refused with `evidence-missing`, never read as zero; write
+an empty list as `[]`. `check-manifest` lists as `open` what is not pinned yet, version ranges
+included. An empty `mirror` means the owner has not created that mirror; no URL is assumed.
 
-The seed of the real draw is the commit of `v1.0.0-rc.4`, once that tag is pushed. `draw
---fixture-seed` rehearses the draw and marks its record as a fixture, which every later step
-refuses as evidence. `testdata/fixture-draw` holds such a record, computed outside this tool.
+The seed of the real draw is the commit of `v1.0.0-rc.4`, once that tag is pushed. `verify-draw`,
+`freeze-list` and `gate-heldout` read that tag and the pools in its commit again (`--repo`,
+`--remote`, `--pools`) and recompute the draw; they do not trust the record.
+
+`draw --fixture-seed` rehearses the draw and marks its record as a fixture. `verify-draw` and
+`freeze-list` accept it for the rehearsal, print `FIXTURE` and keep the mark; `gate-heldout`
+refuses it. A verdict on fixture runs is `FIXTURE_PASS` or `FIXTURE_BLOCK` and always exits 1.
+`testdata/fixture-draw` holds such a record, computed outside this tool.
 
 `gate-heldout` records the benchmark box as the operator states it. The tool checks the operating
 system, the tag, the pin and the flow files; it cannot prove which machine it runs on.

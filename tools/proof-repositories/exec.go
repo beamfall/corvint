@@ -6,6 +6,7 @@ package main
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -16,6 +17,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"reflect"
 	"regexp"
 	"strings"
 	"sync"
@@ -165,11 +167,75 @@ func readStrict(path string, v any) ([]byte, error) {
 	return body, nil
 }
 
+// readEvidence reads a strict JSON file that must state every field.
+func readEvidence(path string, v any) error {
+	body, err := readStrict(path, v)
+	if err != nil {
+		return err
+	}
+	return requireFields(path, body, v)
+}
+
+// requireFields refuses JSON that leaves out a field of v or sets it to null.
+// Go decodes both to the zero value, so an absent list of missed tests would
+// read as "none missed". Only fields tagged omitempty may be absent.
+func requireFields(name string, body []byte, v any) error {
+	var raw any
+	if err := json.Unmarshal(body, &raw); err != nil {
+		return err
+	}
+	if at := absentField(raw, reflect.TypeOf(v).Elem(), ""); at != "" {
+		return refuse("evidence-missing", "%s: %s is absent or null", name, at)
+	}
+	return nil
+}
+
+// absentField returns the path of the first field that raw does not state.
+func absentField(raw any, t reflect.Type, at string) string {
+	if raw == nil {
+		return cmp.Or(at, "the document")
+	}
+	switch t.Kind() {
+	case reflect.Pointer:
+		return absentField(raw, t.Elem(), at)
+	case reflect.Slice:
+		items, _ := raw.([]any)
+		for i, item := range items {
+			if missing := absentField(item, t.Elem(), fmt.Sprintf("%s[%d]", at, i)); missing != "" {
+				return missing
+			}
+		}
+	case reflect.Struct:
+		object, _ := raw.(map[string]any)
+		for i := range t.NumField() {
+			f := t.Field(i)
+			if f.Anonymous {
+				if missing := absentField(raw, f.Type, at); missing != "" {
+					return missing
+				}
+				continue
+			}
+			key, options, _ := strings.Cut(f.Tag.Get("json"), ",")
+			value := object[key]
+			if value == nil && options == "omitempty" {
+				continue
+			}
+			if missing := absentField(value, f.Type, strings.TrimPrefix(at+"."+key, ".")); missing != "" {
+				return missing
+			}
+		}
+	}
+	return ""
+}
+
 func hashPath(path string) string { return path + ".sha256" }
 
+// reader returns a file's bytes, from disk or from a commit.
+type reader func(path string) ([]byte, error)
+
 // readHashFile reads the digest of a file in sha256sum format.
-func readHashFile(path string) (string, error) {
-	body, err := boundedRead(path)
+func readHashFile(read reader, path string) (string, error) {
+	body, err := read(path)
 	if err != nil {
 		return "", err
 	}
@@ -191,11 +257,15 @@ func writeHashFile(path string) error {
 
 // readHashed reads a strict JSON file that a committed hash file must match.
 func readHashed(path, unhashed, mismatch string, v any) ([]byte, error) {
-	want, err := readHashFile(hashPath(path))
+	return readHashedFrom(boundedRead, path, unhashed, mismatch, v)
+}
+
+func readHashedFrom(read reader, path, unhashed, mismatch string, v any) ([]byte, error) {
+	want, err := readHashFile(read, hashPath(path))
 	if err != nil {
 		return nil, refuse(unhashed, "%v", err)
 	}
-	body, err := boundedRead(path)
+	body, err := read(path)
 	if err != nil {
 		return nil, err
 	}

@@ -57,12 +57,12 @@ func commands() []subcommand {
 		{"draw", "draw one repository per family, once (PRR-V1-004)",
 			"(--tag TAG | --fixture-seed SHA) [--pools DIR] --out FILE", "--tag " + firstCandidateTag + " --out " + poolsDir + "/draw.json", setupDraw},
 		{"verify-draw", "recompute a draw from its seed and the sealed pools (PRR-V1-004)",
-			"--draw FILE [--pools DIR]", "--draw " + poolsDir + "/draw.json", setupVerifyDraw},
+			"--draw FILE [--pools DIR] [--repo DIR] [--remote NAME]", "--draw " + poolsDir + "/draw.json", setupVerifyDraw},
 		{"freeze-list", "write and hash the drawn list with its check results (PRR-V1-004, 005)",
-			"--draw FILE --checks FILE [--rule FILE] [--pools DIR] --out FILE",
+			"--draw FILE --checks FILE [--rule FILE] [--pools DIR] [--repo DIR] [--remote NAME] --out FILE",
 			"--draw " + poolsDir + "/draw.json --checks checks.json --out " + poolsDir + "/list.json", setupFreezeList},
 		{"gate-heldout", "allow or refuse one held-out run (PRR-V1-007, 009)",
-			"--tag TAG --list FILE --family FAMILY --checkout DIR --box NAME [--out FILE]",
+			"--tag TAG --list FILE [--rule FILE] [--pools DIR] --family FAMILY --checkout DIR --box NAME [--out FILE]",
 			"--tag " + firstCandidateTag + " --list " + poolsDir + "/list.json --family go --checkout /tmp/held --box windows-wsl2", setupGateHeldout},
 		{"plan-e2e", "select every E2E test of a held-out repository (PRR-V1-007)",
 			"--tests FILE [--out FILE]", "--tests e2e-tests.txt", setupPlanE2E},
@@ -145,6 +145,16 @@ func poolsFlag(fs *flag.FlagSet) *string {
 	return fs.String("pools", poolsDir, "directory of the four pool files")
 }
 
+// fixtureNotice marks the output of every command that ran on a fixture.
+const fixtureNotice = "FIXTURE %s; not release evidence\n"
+
+// candidateFlags name where the first candidate tag is read.
+func candidateFlags(fs *flag.FlagSet, q *drawRequest) {
+	fs.StringVar(&q.Repo, "repo", ".", "Corvint repository that holds the tag and the pools")
+	fs.StringVar(&q.Remote, "remote", "origin", "remote that must have the tag")
+	fs.StringVar(&q.Pools, "pools", poolsDir, "directory of the four pool files")
+}
+
 // emit writes v as indented JSON to out, or to w when out is empty.
 func emit(w io.Writer, out string, v any) error {
 	body, err := json.MarshalIndent(v, "", "  ")
@@ -215,7 +225,7 @@ func setupHashRule(fs *flag.FlagSet) ([]*string, func(context.Context, io.Writer
 		if err != nil {
 			return err
 		}
-		ps, err := loadPools(*pools)
+		ps, err := loadPools(boundedRead, *pools)
 		if err != nil {
 			return err
 		}
@@ -245,7 +255,7 @@ func setupCheckSwap(fs *flag.FlagSet) ([]*string, func(context.Context, io.Write
 		if hashed && r.Named[m.Runner] != m.Repository.Slug {
 			return refuse("rule-already-hashed", "the hashed rule names %s for %s", r.Named[m.Runner], m.Runner)
 		}
-		ps, err := loadPools(*pools)
+		ps, err := loadPools(boundedRead, *pools)
 		if err != nil {
 			return err
 		}
@@ -312,7 +322,7 @@ func setupVerifyCheckout(fs *flag.FlagSet) ([]*string, func(context.Context, io.
 func setupSealPools(fs *flag.FlagSet) ([]*string, func(context.Context, io.Writer) error) {
 	rulePath, pools := ruleFlag(fs), poolsFlag(fs)
 	named := fs.String("named", "", "directory of the named manifests, whose alternates are kept out as well")
-	return []*string{rulePath, pools}, func(_ context.Context, w io.Writer) error {
+	return []*string{rulePath, pools}, func(ctx context.Context, w io.Writer) error {
 		r, hashed, err := loadRule(*rulePath)
 		if err != nil {
 			return err
@@ -327,7 +337,7 @@ func setupSealPools(fs *flag.FlagSet) ([]*string, func(context.Context, io.Write
 				also = append(append(also, m.Repository.Slug), m.Alternates...)
 			}
 		}
-		sums, err := sealPools(*pools, r, also)
+		sums, err := sealPools(ctx, *pools, r, also)
 		if err != nil {
 			return err
 		}
@@ -341,7 +351,7 @@ func setupSealPools(fs *flag.FlagSet) ([]*string, func(context.Context, io.Write
 
 func reportDraw(w io.Writer, d draw) {
 	if d.Fixture {
-		fmt.Fprintln(w, "FIXTURE draw; not release evidence")
+		fmt.Fprintf(w, fixtureNotice, "draw")
 	}
 	for _, f := range d.Families {
 		fmt.Fprintf(w, "%s\t%d of %d\t%s\n", f.Family, f.Index, f.PoolSize, f.Slug)
@@ -349,25 +359,24 @@ func reportDraw(w io.Writer, d draw) {
 }
 
 func setupDraw(fs *flag.FlagSet) ([]*string, func(context.Context, io.Writer) error) {
-	pools := poolsFlag(fs)
-	tag := fs.String("tag", "", "first pushed candidate tag, whose commit is the seed")
+	var q drawRequest
+	candidateFlags(fs, &q)
+	fs.StringVar(&q.Tag, "tag", "", "first pushed candidate tag, whose commit is the seed")
 	seed := fs.String("fixture-seed", "", "rehearse with this 40-digit seed; the record is marked as a fixture")
-	repo := fs.String("repo", ".", "Corvint repository that holds the tag and the pools")
-	remote := fs.String("remote", "origin", "remote that must have the tag")
-	out := fs.String("out", "", "draw record to create")
-	return []*string{pools, out}, func(ctx context.Context, w io.Writer) error {
-		if (*tag == "") == (*seed == "") {
+	fs.StringVar(&q.Out, "out", "", "draw record to create")
+	return []*string{&q.Pools, &q.Out}, func(ctx context.Context, w io.Writer) error {
+		if (q.Tag == "") == (*seed == "") {
 			return errors.New("give one of --tag and --fixture-seed")
 		}
 		var d draw
 		var err error
 		if *seed != "" {
-			if d, err = computeDraw(*pools, *seed); err == nil {
+			if d, err = computeDraw(boundedRead, q.Pools, *seed); err == nil {
 				d.Fixture = true
-				err = createJSON(*out, "held-out-already-drawn", d)
+				err = createJSON(q.Out, "held-out-already-drawn", d)
 			}
 		} else {
-			d, err = drawFromTag(ctx, drawRequest{Repo: *repo, Remote: *remote, Tag: *tag, Pools: *pools, Out: *out})
+			d, err = drawFromTag(ctx, q)
 		}
 		if err != nil {
 			return err
@@ -378,14 +387,15 @@ func setupDraw(fs *flag.FlagSet) ([]*string, func(context.Context, io.Writer) er
 }
 
 func setupVerifyDraw(fs *flag.FlagSet) ([]*string, func(context.Context, io.Writer) error) {
-	pools := poolsFlag(fs)
+	var q drawRequest
+	candidateFlags(fs, &q)
 	path := fs.String("draw", "", "draw record")
-	return []*string{pools, path}, func(_ context.Context, w io.Writer) error {
+	return []*string{&q.Pools, path}, func(ctx context.Context, w io.Writer) error {
 		var d draw
-		if _, err := readStrict(*path, &d); err != nil {
+		if err := readEvidence(*path, &d); err != nil {
 			return err
 		}
-		if err := verifyDraw(d, *pools); err != nil {
+		if _, err := proveDraw(ctx, q, d); err != nil {
 			return err
 		}
 		reportDraw(w, d)
@@ -394,30 +404,33 @@ func setupVerifyDraw(fs *flag.FlagSet) ([]*string, func(context.Context, io.Writ
 }
 
 func setupFreezeList(fs *flag.FlagSet) ([]*string, func(context.Context, io.Writer) error) {
-	rulePath, pools := ruleFlag(fs), poolsFlag(fs)
+	rulePath := ruleFlag(fs)
+	var q drawRequest
+	candidateFlags(fs, &q)
 	drawPath := fs.String("draw", "", "draw record")
 	checks := fs.String("checks", "", "check results of the drawn repositories")
 	out := fs.String("out", "", "drawn list to create, with its hash file")
-	return []*string{rulePath, pools, drawPath, checks, out}, func(_ context.Context, w io.Writer) error {
+	return []*string{rulePath, &q.Pools, drawPath, checks, out}, func(ctx context.Context, w io.Writer) error {
 		r, hashed, err := loadRule(*rulePath)
 		if err != nil {
 			return err
 		}
 		var d draw
-		if _, err := readStrict(*drawPath, &d); err != nil {
+		if err := readEvidence(*drawPath, &d); err != nil {
 			return err
 		}
 		if !hashed && !d.Fixture {
 			return refuse("rule-unhashed", "the rule must be hashed before a drawn list is frozen")
 		}
-		if err := verifyDraw(d, *pools); err != nil {
+		pools, err := proveDraw(ctx, q, d)
+		if err != nil {
 			return err
 		}
 		var c drawnChecks
-		if _, err := readStrict(*checks, &c); err != nil {
+		if err := readEvidence(*checks, &c); err != nil {
 			return err
 		}
-		l, err := freezeList(d, c, r)
+		l, err := freezeList(d, c, r, pools)
 		if err != nil {
 			return err
 		}
@@ -426,6 +439,9 @@ func setupFreezeList(fs *flag.FlagSet) ([]*string, func(context.Context, io.Writ
 		}
 		if err := writeHashFile(*out); err != nil {
 			return err
+		}
+		if l.Fixture {
+			fmt.Fprintf(w, fixtureNotice, "list")
 		}
 		for _, e := range l.Families {
 			fmt.Fprintf(w, "%s\t%s\t%s\t%s\n", e.Family, e.Slug, e.Status, e.FailedCheck)
@@ -440,11 +456,13 @@ func setupGateHeldout(fs *flag.FlagSet) ([]*string, func(context.Context, io.Wri
 	fs.StringVar(&q.Remote, "remote", "origin", "remote that must have the tag")
 	fs.StringVar(&q.Tag, "tag", "", "candidate tag that is checked out")
 	fs.StringVar(&q.List, "list", "", "frozen drawn list")
+	fs.StringVar(&q.Pools, "pools", poolsDir, "directory of the four pool files, read at "+firstCandidateTag)
+	fs.StringVar(&q.Rule, "rule", ruleFile, "hashed selection rule")
 	fs.StringVar(&q.Family, "family", "", "go, js-ts, python or ruby")
 	fs.StringVar(&q.Checkout, "checkout", "", "held-out repository checkout")
 	fs.StringVar(&q.Box, "box", "", "benchmark box that runs it, recorded as stated")
 	out := fs.String("out", "", "gate record; standard output when empty")
-	return []*string{&q.List, &q.Family, &q.Checkout}, func(ctx context.Context, w io.Writer) error {
+	return []*string{&q.List, &q.Pools, &q.Rule, &q.Family, &q.Checkout}, func(ctx context.Context, w io.Writer) error {
 		rec, err := heldoutGate(ctx, q)
 		if err != nil {
 			return err
@@ -476,10 +494,10 @@ func setupVerdict(fs *flag.FlagSet) ([]*string, func(context.Context, io.Writer)
 	out := fs.String("out", "", "verdict file; standard output when empty")
 	return []*string{first, second}, func(_ context.Context, w io.Writer) error {
 		var a, b heldoutRun
-		if _, err := readStrict(*first, &a); err != nil {
+		if err := readEvidence(*first, &a); err != nil {
 			return err
 		}
-		if _, err := readStrict(*second, &b); err != nil {
+		if err := readEvidence(*second, &b); err != nil {
 			return err
 		}
 		v, err := buildHeldoutVerdict(a, b)
@@ -491,15 +509,23 @@ func setupVerdict(fs *flag.FlagSet) ([]*string, func(context.Context, io.Writer)
 				return refuse("gate-record-missing", "a real verdict needs --gate")
 			}
 			var g gateRecord
-			if _, err := readStrict(*gate, &g); err != nil {
+			if err := readEvidence(*gate, &g); err != nil {
 				return err
 			}
 			if err := checkGateRecord(a, g); err != nil {
 				return err
 			}
 		}
+		if v.Fixture {
+			// A rehearsal never passes: neither its status nor its exit code
+			// can be mistaken for a held-out result.
+			v.Status = "FIXTURE_" + v.Status
+		}
 		if err := emit(w, *out, v); err != nil {
 			return err
+		}
+		if v.Fixture && *out != "" {
+			fmt.Fprintf(w, fixtureNotice, "verdict")
 		}
 		if v.Status != statusPass {
 			return errBlocked

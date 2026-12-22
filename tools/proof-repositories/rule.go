@@ -52,13 +52,17 @@ func (r rule) validate() error {
 // callers report; a rule that differs from its hash is refused.
 func loadRule(path string) (r rule, hashed bool, err error) {
 	if _, err = os.Lstat(hashPath(path)); errors.Is(err, os.ErrNotExist) {
-		if _, err = readStrict(path, &r); err != nil {
+		if err = readEvidence(path, &r); err != nil {
 			return r, false, err
 		}
 		return r, false, r.validate()
 	}
-	if _, err = readHashed(path, "rule-unhashed", "rule-hash-mismatch", &r); err != nil {
+	body, err := readHashed(path, "rule-unhashed", "rule-hash-mismatch", &r)
+	if err != nil {
 		return r, false, err
+	}
+	if err := requireFields(path, body, &r); err != nil {
+		return r, true, err
 	}
 	return r, true, r.validate()
 }
@@ -124,6 +128,7 @@ func evaluate(r rule, m manifest) []criterion {
 var criterionNames = []string{"licence", "tests", "suite-minutes", "green-rate", "merged-pull-requests", "running-app"}
 
 // checkWindow refuses a green rate read over another window than the rule's.
+// Both dates are days of the window, so 90 days end 89 days after the start.
 func checkWindow(r rule, m manifest) error {
 	g := m.Measured.GreenRate
 	if g.Status != observed {
@@ -131,7 +136,7 @@ func checkWindow(r rule, m manifest) error {
 	}
 	start, err1 := time.Parse(time.DateOnly, g.WindowStart)
 	end, err2 := time.Parse(time.DateOnly, g.WindowEnd)
-	if err1 != nil || err2 != nil || end.Sub(start) != time.Duration(r.GreenRateWindowDays)*24*time.Hour {
+	if err1 != nil || err2 != nil || end.Sub(start) != time.Duration(r.GreenRateWindowDays-1)*24*time.Hour {
 		return refuse("manifest-invalid", "%s: greenRate window %s to %s is not %d days", m.Runner, g.WindowStart, g.WindowEnd, r.GreenRateWindowDays)
 	}
 	return nil
@@ -168,10 +173,55 @@ func checkNotHeldOut(m manifest, pools []pool) error {
 	return nil
 }
 
+// primaries are the repositories the G12a table in the change's design.md
+// chose first. Any other named repository is a swap and needs its record.
+var primaries = map[string]pin{
+	"go":         {Slug: "prometheus/prometheus"},
+	"vitest":     {Slug: "vuejs/core"},
+	"jest":       {Slug: "prettier/prettier"},
+	"playwright": {Slug: "freecodecamp/freecodecamp"},
+	"pytest":     {Slug: "pydantic/pydantic"},
+	"rspec":      {Slug: "rubocop/rubocop"},
+	"minitest":   {Slug: "rails/rails", Subdirectory: "activesupport"},
+}
+
+func isPrimary(m manifest) bool {
+	p := primaries[m.Runner]
+	return m.Repository.Slug == p.Slug && m.Repository.Subdirectory == p.Subdirectory
+}
+
+// failsCriterion reports whether a measured value misses the named criterion.
+// A value of the wrong kind proves no failure.
+func failsCriterion(r rule, name string, o observation) bool {
+	switch name {
+	case "licence":
+		return o.Text != "" && !slices.Contains(r.Licences, o.Text)
+	case "running-app":
+		return o.Text == "no"
+	}
+	if o.Value == nil {
+		return false
+	}
+	switch v := *o.Value; name {
+	case "tests":
+		return v < r.MinTests
+	case "suite-minutes":
+		return v > r.MaxSuiteMinutes
+	case "green-rate":
+		return v < r.MinGreenRatePercent
+	case "merged-pull-requests":
+		return v < r.MinMergedPullRequests
+	}
+	return false
+}
+
 // checkSwap checks a replacement for a failing primary (PRR-V1-010).
 func checkSwap(r rule, m manifest, pools []pool) error {
 	if err := checkNotHeldOut(m, pools); err != nil {
 		return err
+	}
+	if m.Runner == "minitest" && m.Repository.Slug == "rails/rails" {
+		return refuse("owner-decision-required", "a second Rails component does not add diversity; the owner decides that swap")
 	}
 	s := m.Swap
 	if s == nil || !slugPattern.MatchString(s.Replaces) || s.Replaces == m.Repository.Slug || !slices.Contains(criterionNames, s.FailedCriterion) {
@@ -180,8 +230,11 @@ func checkSwap(r rule, m manifest, pools []pool) error {
 	if p := s.Evidence.problem(); p != "" || s.Evidence.Status != observed {
 		return refuse("swap-not-reported", "%s: the failed criterion's evidence is not a measured value", m.Runner)
 	}
-	if m.Runner == "minitest" && m.Repository.Slug == "rails/rails" {
-		return refuse("owner-decision-required", "a second Rails component does not add diversity; the owner decides that swap")
+	if want := primaries[m.Runner].Slug; s.Replaces != want {
+		return refuse("swap-not-justified", "%s: the swap replaces %s, but the primary is %s", m.Runner, s.Replaces, want)
+	}
+	if !failsCriterion(r, s.FailedCriterion, s.Evidence) {
+		return refuse("swap-not-justified", "%s: the evidence does not show that %s fails %s", m.Runner, s.Replaces, s.FailedCriterion)
 	}
 	if err := s.Untouched.check(m.Repository.Slug); err != nil {
 		return err
@@ -219,7 +272,7 @@ func checkRuleReady(r rule, named []manifest, pools []pool) error {
 		if err := checkNotHeldOut(m, pools); err != nil {
 			return err
 		}
-		if m.Swap != nil {
+		if m.Swap != nil || !isPrimary(m) {
 			if err := checkSwap(r, m, pools); err != nil {
 				return err
 			}

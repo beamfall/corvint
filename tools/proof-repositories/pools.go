@@ -2,10 +2,12 @@
 package main
 
 import (
+	"context"
 	"errors"
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 )
 
 const (
@@ -64,8 +66,9 @@ func (u *untouched) check(slug string) error {
 		return refuse("untouched-search-missing", "%s records no search for earlier Corvint use", slug)
 	}
 	for _, s := range u.Searches {
-		if s.Scope == "" || s.Query == "" || !validDate(s.Date) {
-			return refuse("untouched-search-missing", "%s has a search with no scope, query or date", slug)
+		// An absent match list is not a search that found nothing.
+		if s.Scope == "" || s.Query == "" || !validDate(s.Date) || s.Matches == nil {
+			return refuse("untouched-search-missing", "%s has a search with no scope, query, date or match list", slug)
 		}
 		for _, m := range s.Matches {
 			if m.Kind != mentionOnly {
@@ -144,9 +147,9 @@ func (p pool) check(r rule, named []string) error {
 }
 
 // loadPool reads a sealed pool and returns its digest.
-func loadPool(dir, family string) (pool, string, error) {
+func loadPool(read reader, dir, family string) (pool, string, error) {
 	var p pool
-	body, err := readHashed(poolPath(dir, family), "pool-not-sealed", "pool-hash-mismatch", &p)
+	body, err := readHashedFrom(read, poolPath(dir, family), "pool-not-sealed", "pool-hash-mismatch", &p)
 	if err != nil {
 		return p, "", err
 	}
@@ -156,10 +159,10 @@ func loadPool(dir, family string) (pool, string, error) {
 	return p, sha(body), nil
 }
 
-func loadPools(dir string) ([]pool, error) {
+func loadPools(read reader, dir string) ([]pool, error) {
 	var ps []pool
 	for _, f := range families {
-		p, _, err := loadPool(dir, f.Name)
+		p, _, err := loadPool(read, dir, f.Name)
 		if err != nil {
 			return nil, err
 		}
@@ -168,12 +171,102 @@ func loadPools(dir string) ([]pool, error) {
 	return ps, nil
 }
 
+// sealRef is the commit whose pools count as sealed.
+type sealRef struct {
+	name   string
+	tagged bool
+	repo   string
+	commit string
+}
+
+// findSealRef names the commit that binds the pools in dir: the first
+// candidate tag from firstCandidateTag on (PRR-V1-011) or, before any exists,
+// the main branch, as published if the clone knows origin's. Commits on other
+// refs are drafts. Outside a repository there is none; a repository in which
+// the ref cannot be read is refused.
+func findSealRef(ctx context.Context, dir string) (*sealRef, error) {
+	if _, err := os.Stat(dir); err != nil {
+		return nil, err
+	}
+	unreadable := func(format string, a ...any) error { return refuse("seal-ref-unreadable", format, a...) }
+	if _, err := git(ctx, dir, "rev-parse", "--show-toplevel"); err != nil {
+		if strings.Contains(err.Error(), "not a git repository") {
+			return nil, nil
+		}
+		return nil, unreadable("%v", err)
+	}
+	const published, local = "refs/remotes/origin/main", "refs/heads/main"
+	out, err := git(ctx, dir, "for-each-ref", "--format=%(refname)", "refs/tags", published, local)
+	if err != nil {
+		return nil, unreadable("%v", err)
+	}
+	ref := sealRef{repo: dir}
+	first := 0
+	for line := range strings.Lines(out) {
+		name := strings.TrimSpace(line)
+		// Git only warns about a broken ref and leaves it out.
+		if !strings.HasPrefix(name, "refs/") {
+			return nil, unreadable("%s", name)
+		}
+		tag, isTag := strings.CutPrefix(name, "refs/tags/")
+		switch {
+		case isTag:
+			if n := candidateNumber(tag); n > 0 && (first == 0 || n < first) {
+				first, ref.name, ref.tagged = n, name, true
+			}
+		case !ref.tagged && (ref.name == "" || name == published):
+			ref.name = name
+		}
+	}
+	if ref.name == "" {
+		return nil, unreadable("there is no candidate tag from %s on and no main branch to compare with", firstCandidateTag)
+	}
+	if ref.commit, err = git(ctx, dir, "rev-parse", "--verify", ref.name+"^{commit}"); err != nil {
+		return nil, unreadable("%s: %v", ref.name, err)
+	}
+	return &ref, nil
+}
+
+// binds refuses a pool that differs from the one sealed at the ref. A main
+// branch without a hash file has sealed nothing yet; a candidate tag without
+// one was pushed too early, and sealing after it is refused.
+func (s *sealRef) binds(ctx context.Context, dir, family, sum string) error {
+	path := poolPath(dir, family)
+	rel, err := repoPath(ctx, s.repo, hashPath(path))
+	if err != nil {
+		return err
+	}
+	held, err := git(ctx, s.repo, "ls-tree", "--full-tree", "--name-only", s.commit, "--", rel)
+	if err != nil {
+		return refuse("seal-ref-unreadable", "%s: %v", s.name, err)
+	}
+	if held == "" && s.tagged {
+		return refuse("pool-not-sealed-before-tag", "%s has no %s", s.name, rel)
+	}
+	if held == "" {
+		return nil
+	}
+	_, sealed, err := loadPool(atCommit(ctx, s.repo, s.commit), dir, family)
+	if err != nil {
+		return refuse("seal-ref-unreadable", "%s: %v", s.name, err)
+	}
+	if sealed != sum {
+		return refuse("pool-hash-mismatch", "%s is %s, %s sealed it as %s", path, sum, s.name, sealed)
+	}
+	return nil
+}
+
 // sealPools checks all four pools, then writes their hash files. One failing
-// pool seals none. A sealed pool that changed is refused, never resealed.
-func sealPools(dir string, r rule, alsoNamed []string) (map[string]string, error) {
+// pool seals none. A sealed pool that changed is refused, never resealed; the
+// candidate tag or main counts, so deleting the hash file does not help.
+func sealPools(ctx context.Context, dir string, r rule, alsoNamed []string) (map[string]string, error) {
 	named := slices.Clone(alsoNamed)
 	for _, s := range r.Named {
 		named = append(named, s)
+	}
+	ref, err := findSealRef(ctx, dir)
+	if err != nil {
+		return nil, err
 	}
 	sums := map[string]string{}
 	for _, f := range families {
@@ -196,6 +289,11 @@ func sealPools(dir string, r rule, alsoNamed []string) (map[string]string, error
 			return nil, err
 		}
 		sums[f.Name] = sha(body)
+		if ref != nil {
+			if err := ref.binds(ctx, dir, f.Name, sums[f.Name]); err != nil {
+				return nil, err
+			}
+		}
 	}
 	for _, f := range families {
 		if err := writeHashFile(poolPath(dir, f.Name)); err != nil {

@@ -9,6 +9,7 @@ import (
 	"math/big"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 )
@@ -47,13 +48,13 @@ type draw struct {
 
 // computeDraw is a pure function of the seed and the four sealed pools. The
 // seed enters as its 40 ASCII hex digits.
-func computeDraw(dir, seed string) (draw, error) {
+func computeDraw(read reader, dir, seed string) (draw, error) {
 	d := draw{Profile: drawProfile, Algorithm: drawAlgorithm, Seed: seed}
 	if !hexSHA1.MatchString(seed) {
 		return d, refuse("seed-invalid", "%q is not a full lower-case commit SHA", seed)
 	}
 	for _, f := range families {
-		p, sum, err := loadPool(dir, f.Name)
+		p, sum, err := loadPool(read, dir, f.Name)
 		if err != nil {
 			return d, err
 		}
@@ -69,15 +70,17 @@ func computeDraw(dir, seed string) (draw, error) {
 	return d, nil
 }
 
-// verifyDraw recomputes a record from its seed and the sealed pools.
-func verifyDraw(d draw, dir string) error {
+// verifyDraw recomputes a record from its seed and the sealed pools that read
+// returns. It cannot tell whether the seed is the candidate's commit; proveDraw
+// does that for a real draw.
+func verifyDraw(read reader, d draw, dir string) error {
 	if d.Profile != drawProfile || d.Algorithm != drawAlgorithm {
 		return refuse("draw-invalid", "profile %q, algorithm %q", d.Profile, d.Algorithm)
 	}
 	if !d.Fixture && d.Tag != firstCandidateTag {
 		return refuse("seed-not-first-candidate", "%q is not %s", d.Tag, firstCandidateTag)
 	}
-	pools, err := loadPools(dir)
+	pools, err := loadPools(read, dir)
 	if err != nil {
 		return err
 	}
@@ -86,7 +89,7 @@ func verifyDraw(d draw, dir string) error {
 			return refuse("fixture-evidence", "the %s pool is a fixture", p.Family)
 		}
 	}
-	want, err := computeDraw(dir, d.Seed)
+	want, err := computeDraw(read, dir, d.Seed)
 	if err != nil {
 		return err
 	}
@@ -156,6 +159,73 @@ func repoPath(ctx context.Context, repo, path string) (string, error) {
 	return rel, nil
 }
 
+// atCommit reads files as one commit of the repository holds them.
+func atCommit(ctx context.Context, repo, commit string) reader {
+	return func(path string) ([]byte, error) {
+		rel, err := repoPath(ctx, repo, path)
+		if err != nil {
+			return nil, err
+		}
+		return gitRaw(ctx, repo, "cat-file", "blob", commit+":"+rel)
+	}
+}
+
+// proveDraw checks a draw record and returns the pools it was drawn from. For
+// a real draw the seed must be the first candidate tag's commit, and the pools
+// are the ones that commit holds, whatever the record or the disk says. A
+// fixture is checked against the pools on disk and stays a fixture.
+func proveDraw(ctx context.Context, q drawRequest, d draw) ([]pool, error) {
+	read := reader(boundedRead)
+	if !d.Fixture && d.Tag == firstCandidateTag {
+		seed, err := tagCommit(ctx, q.Repo, q.Remote, firstCandidateTag)
+		if err != nil {
+			return nil, err
+		}
+		if d.Seed != seed {
+			return nil, refuse("seed-not-first-candidate", "the seed %s is not %s, the commit of %s", d.Seed, seed, firstCandidateTag)
+		}
+		read = atCommit(ctx, q.Repo, seed)
+	}
+	if err := verifyDraw(read, d, q.Pools); err != nil {
+		return nil, err
+	}
+	return loadPools(read, q.Pools)
+}
+
+// proveList recomputes the draw a real list claims and rebuilds the list from
+// its own check results, so neither a changed slug nor a changed status passes
+// because the file was hashed again.
+func proveList(ctx context.Context, q drawRequest, l drawnList, r rule) error {
+	seed, err := tagCommit(ctx, q.Repo, q.Remote, firstCandidateTag)
+	if err != nil {
+		return err
+	}
+	if l.Seed != seed {
+		return refuse("seed-not-first-candidate", "the list's seed %s is not %s, the commit of %s", l.Seed, seed, firstCandidateTag)
+	}
+	d, err := computeDraw(atCommit(ctx, q.Repo, seed), q.Pools, seed)
+	if err != nil {
+		return err
+	}
+	d.Tag = firstCandidateTag
+	pools, err := proveDraw(ctx, q, d)
+	if err != nil {
+		return err
+	}
+	c := drawnChecks{Profile: checksProfile}
+	for _, e := range l.Families {
+		c.Families = append(c.Families, e.drawnCheck)
+	}
+	want, err := freezeList(d, c, r, pools)
+	if err != nil {
+		return err
+	}
+	if !reflect.DeepEqual(l, want) {
+		return refuse("held-out-list-changed", "its checks give another status than the list records")
+	}
+	return nil
+}
+
 // drawFromTag performs the one real draw. It refuses once any commit in the
 // repository has held the record, even if the file was deleted since.
 func drawFromTag(ctx context.Context, q drawRequest) (draw, error) {
@@ -199,7 +269,7 @@ func drawFromTag(ctx context.Context, q drawRequest) (draw, error) {
 				return d, refuse("pool-not-sealed-before-tag", "%s differs from %s", rel, q.Tag)
 			}
 		}
-		p, _, err := loadPool(q.Pools, f.Name)
+		p, _, err := loadPool(boundedRead, q.Pools, f.Name)
 		if err != nil {
 			return d, err
 		}
@@ -207,7 +277,7 @@ func drawFromTag(ctx context.Context, q drawRequest) (draw, error) {
 			return d, refuse("fixture-evidence", "the %s pool is a fixture", f.Name)
 		}
 	}
-	if d, err = computeDraw(q.Pools, seed); err != nil {
+	if d, err = computeDraw(boundedRead, q.Pools, seed); err != nil {
 		return d, err
 	}
 	d.Tag = q.Tag
@@ -250,9 +320,21 @@ type drawnList struct {
 	Families []listEntry `json:"families"`
 }
 
+// poolRunner returns the runner of a pool entry, or "" when there is none.
+func poolRunner(pools []pool, family, slug string) string {
+	for _, p := range pools {
+		for _, e := range p.Entries {
+			if p.Family == family && e.Slug == slug {
+				return e.Runner
+			}
+		}
+	}
+	return ""
+}
+
 // freezeList turns the draw and its checks into the drawn list. A failing
 // repository keeps its place with the failed check; nothing replaces it.
-func freezeList(d draw, c drawnChecks, r rule) (drawnList, error) {
+func freezeList(d draw, c drawnChecks, r rule, pools []pool) (drawnList, error) {
 	l := drawnList{Profile: listProfile, Fixture: d.Fixture, Seed: d.Seed}
 	if c.Profile != checksProfile {
 		return l, refuse("checks-invalid", "profile %q", c.Profile)
@@ -271,8 +353,13 @@ func freezeList(d draw, c drawnChecks, r rule) (drawnList, error) {
 		if e.Family != f.Family || e.Slug != f.Slug {
 			return l, refuse("held-out-not-drawn", "%s was not drawn for %s; %s was", e.Slug, f.Family, f.Slug)
 		}
-		if !slices.Contains(families[familyIndex(f.Family)].Runners, e.Runner) {
-			return l, refuse("checks-invalid", "%s: runner %q", e.Slug, e.Runner)
+		if want := poolRunner(pools, f.Family, f.Slug); want == "" || e.Runner != want {
+			return l, refuse("checks-invalid", "%s: runner %q, its pool entry says %q", e.Slug, e.Runner, want)
+		}
+		for _, o := range []observation{e.Licence, e.MergedPullRequests} {
+			if msg := o.problem(); msg != "" {
+				return l, refuse("checks-incomplete", "%s: a measured value %s", e.Slug, msg)
+			}
 		}
 		var touch *refusal
 		if err := e.Untouched.check(e.Slug); errors.As(err, &touch) && touch.Code == "touched-repository" {

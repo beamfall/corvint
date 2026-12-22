@@ -115,9 +115,15 @@ func namedDir(t *testing.T, edit func(*manifest)) (rulePath, named string) {
 	t.Helper()
 	dir := t.TempDir()
 	rulePath, named = filepath.Join(dir, "rule.json"), filepath.Join(dir, "named")
-	writeJSON(t, rulePath, testRule())
+	r := testRule()
+	for _, runner := range runners {
+		r.Named[runner] = primaries[runner].Slug
+	}
+	writeJSON(t, rulePath, r)
 	for _, r := range runners {
 		m := testManifest(r)
+		m.Repository.Slug, m.Repository.Subdirectory = primaries[r].Slug, primaries[r].Subdirectory
+		m.Repository.URL = "https://github.com/" + m.Repository.Slug
 		if edit != nil {
 			edit(&m)
 		}
@@ -131,7 +137,7 @@ func TestHashRule_PRR_V1_001_002(t *testing.T) {
 	if code, out := cli("hash-rule", "--rule", rulePath, "--named", named, "--pools", sealedPools(t)); code != 0 {
 		t.Fatalf("exit %d: %s", code, out)
 	}
-	if want, err := readHashFile(rulePath + ".sha256"); err != nil || len(want) != 64 {
+	if want, err := readHashFile(boundedRead, rulePath+".sha256"); err != nil || len(want) != 64 {
 		t.Fatalf("hash %q: %v", want, err)
 	}
 
@@ -169,7 +175,7 @@ func TestSwap_PRR_V1_002_010(t *testing.T) {
 	pools := []pool{testPool("js-ts")}
 	swapped := func(edit func(*manifest)) manifest {
 		m := testManifest("playwright")
-		m.Swap = &swap{Replaces: "fixture/old", FailedCriterion: "merged-pull-requests", Evidence: number(20), Untouched: untouchedFixture()}
+		m.Swap = &swap{Replaces: "freecodecamp/freecodecamp", FailedCriterion: "merged-pull-requests", Evidence: number(20), Untouched: untouchedFixture()}
 		if edit != nil {
 			edit(&m)
 		}
@@ -188,7 +194,128 @@ func TestSwap_PRR_V1_002_010(t *testing.T) {
 	}), pools), "touched-repository")
 	wantRefusal(t, checkSwap(testRule(), swapped(func(m *manifest) { m.Swap = nil }), pools), "swap-not-reported")
 	wantRefusal(t, checkSwap(testRule(), swapped(func(m *manifest) { m.Swap.Evidence = unread(notObserved, "x") }), pools), "swap-not-reported", "evidence")
+	wantRefusal(t, checkSwap(testRule(), swapped(func(m *manifest) { m.Swap.Replaces = "fixture/old" }), pools), "swap-not-justified", "freecodecamp/freecodecamp")
 	rails := swapped(nil)
 	rails.Runner, rails.Repository.Slug, rails.BrowserBuild, rails.Measured.RunningApp = "minitest", "rails/rails", nil, nil
 	wantRefusal(t, checkSwap(testRule(), rails, pools), "owner-decision-required", "Rails")
+}
+
+// The evidence must miss the criterion the swap names.
+func TestSwapEvidenceFails_PRR_V1_010(t *testing.T) {
+	for name, tc := range map[string]struct{ misses, meets observation }{
+		"licence":              {text("NOASSERTION"), text("MIT")},
+		"tests":                {number(499), number(99999)},
+		"suite-minutes":        {number(30.1), number(30)},
+		"green-rate":           {number(84.9), number(85)},
+		"merged-pull-requests": {number(99), number(100)},
+		"running-app":          {text("no"), text("yes")},
+	} {
+		m := testManifest("jest")
+		m.Swap = &swap{Replaces: "prettier/prettier", FailedCriterion: name, Evidence: tc.misses, Untouched: untouchedFixture()}
+		if err := checkSwap(testRule(), m, nil); err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		wrongKind := number(1)
+		if tc.misses.Value != nil {
+			wrongKind = text("bad")
+		}
+		for _, o := range []observation{tc.meets, wrongKind} {
+			m.Swap.Evidence = o
+			wantRefusal(t, checkSwap(testRule(), m, nil), "swap-not-justified", name)
+		}
+	}
+}
+
+// hash-rule checks the swap itself; check-swap need not have been run.
+func TestHashRuleChecksSwaps_PRR_V1_002_010(t *testing.T) {
+	for name, tc := range map[string]struct {
+		runner string
+		edit   func(*manifest)
+		code   string
+	}{
+		"recorded": {"jest", func(m *manifest) {
+			m.Swap = &swap{Replaces: "prettier/prettier", FailedCriterion: "tests", Evidence: number(3), Untouched: untouchedFixture()}
+		}, ""},
+		"no record": {"jest", func(*manifest) {}, "swap-not-reported"},
+		"evidence passes": {"jest", func(m *manifest) {
+			m.Swap = &swap{Replaces: "prettier/prettier", FailedCriterion: "tests", Evidence: number(99999), Untouched: untouchedFixture()}
+		}, "swap-not-justified"},
+		"touched": {"jest", func(m *manifest) {
+			m.Swap = &swap{Replaces: "prettier/prettier", FailedCriterion: "tests", Evidence: number(3), Untouched: untouchedFixture()}
+			m.Swap.Untouched.Result = "touched"
+		}, "touched-repository"},
+		"second Rails component": {"minitest", func(m *manifest) { m.Repository.Subdirectory = "activemodel" }, "owner-decision-required"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			rulePath, named := namedDir(t, func(m *manifest) {
+				if m.Runner != tc.runner {
+					return
+				}
+				if m.Runner == "jest" {
+					m.Repository.Slug, m.Repository.URL = "fixture/jest", "https://github.com/fixture/jest"
+				}
+				tc.edit(m)
+			})
+			if tc.runner == "jest" {
+				r := testRule()
+				for _, runner := range runners {
+					r.Named[runner] = primaries[runner].Slug
+				}
+				r.Named["jest"] = "fixture/jest"
+				writeJSON(t, rulePath, r)
+			}
+			code, out := cli("hash-rule", "--rule", rulePath, "--named", named, "--pools", sealedPools(t))
+			if tc.code == "" {
+				if code != 0 {
+					t.Fatalf("exit %d: %s", code, out)
+				}
+				return
+			}
+			if code != 1 || !strings.Contains(out, "refused: "+tc.code) {
+				t.Fatalf("exit %d: %s", code, out)
+			}
+		})
+	}
+}
+
+// A rule without the running-app switch would skip that criterion.
+func TestRuleStatesEveryField_PRR_V1_001(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "rule.json")
+	writeWithout(t, path, testRule(), "playwrightRequiresRunningApp", false)
+	_, _, err := loadRule(path)
+	wantRefusal(t, err, "evidence-missing", "playwrightRequiresRunningApp")
+	if err := writeHashFile(path); err != nil {
+		t.Fatal(err)
+	}
+	_, _, err = loadRule(path)
+	wantRefusal(t, err, "evidence-missing", "playwrightRequiresRunningApp")
+}
+
+func TestVersionRangeIsOpen_PRR_V1_003(t *testing.T) {
+	for version, exact := range map[string]bool{
+		"1.27.0": true, "v24.22.1": true, "12.29.0+sha512.ab": true, "6.0.0-rc.1": true, "3.3.5.1": true,
+		"26": false, "3.11": false, "lts/*": false, "^4.1.12": false, "~> 3.7": false, ">= 2.7.0": false, "1.2.x": false, "1.2.3 || 2.0.0": false, "latest": false,
+	} {
+		m := testManifest("go")
+		m.Toolchains[0].Version = version
+		unpinned, _ := m.open()
+		if open := slices.ContainsFunc(unpinned, func(s string) bool { return strings.HasPrefix(s, "toolchain go:") }); open == exact {
+			t.Errorf("%q: open %v, exact %v", version, open, exact)
+		}
+	}
+	m := testManifest("go")
+	m.ImageDigest = text("sha256:" + strings.Repeat("a", 64))
+	path := filepath.Join(t.TempDir(), "go.json")
+	writeHashed(t, path, m)
+	if code, out := cli("check-manifest", "--manifest", path, "--complete"); code != 0 {
+		t.Fatalf("exit %d: %s", code, out)
+	}
+	m.Toolchains[0].Version = ">= 1.27.0"
+	writeHashed(t, path, m)
+	if code, out := cli("check-manifest", "--manifest", path); code != 0 || !strings.Contains(out, "open: toolchain go:") {
+		t.Fatalf("exit %d: %s", code, out)
+	}
+	if code, out := cli("check-manifest", "--manifest", path, "--complete"); code != 1 || !strings.Contains(out, "refused: manifest-incomplete") {
+		t.Fatalf("exit %d: %s", code, out)
+	}
 }

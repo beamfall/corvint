@@ -2,6 +2,7 @@
 package main
 
 import (
+	"fmt"
 	"math"
 	"path"
 	"regexp"
@@ -26,6 +27,10 @@ var runners = []string{"go", "vitest", "jest", "playwright", "pytest", "rspec", 
 
 // A slug is stored in lower case, so its byte order is the draw's order.
 var slugPattern = regexp.MustCompile(`^[a-z0-9][a-z0-9-]*/[a-z0-9._-]+$`)
+
+// exactVersion is a full version number. A range, a major version or a moving
+// name such as lts/* leaves the toolchain open.
+var exactVersion = regexp.MustCompile(`^v?[0-9]+(\.[0-9]+){2,}([-+][0-9A-Za-z.+-]+)?$`)
 
 // observation is one measured value with where, how and when it was read, or
 // the reason nobody measured it. It is never an estimate.
@@ -257,6 +262,11 @@ func (m manifest) open() (unpinned, reported []string) {
 	}
 	if m.BrowserBuild != nil && m.BrowserBuild.Status != observed {
 		unpinned = append(unpinned, "browserBuild: "+m.BrowserBuild.Status+": "+m.BrowserBuild.Reason)
+	}
+	for _, t := range m.Toolchains {
+		if !exactVersion.MatchString(t.Version) {
+			unpinned = append(unpinned, fmt.Sprintf("toolchain %s: %s states %q, not an exact version", t.Name, t.Source, t.Version))
+		}
 	}
 	if m.Runner == "playwright" && m.Role == "named" && m.FlowFile == nil {
 		unpinned = append(unpinned, "flowFile.sha256: the flow file is not frozen")
