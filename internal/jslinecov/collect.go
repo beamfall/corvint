@@ -348,7 +348,7 @@ func (o Options) run(ctx context.Context, root string, scope v8.Scope, dir, file
 	cmd.Dir, cmd.Env = root, env
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
-	runErr := cmd.Run()
+	runErr := linecov.RunIsolated(cmd)
 	if ctx.Err() != nil {
 		return result{}, ctx.Err()
 	}
@@ -360,6 +360,9 @@ func (o Options) run(ctx context.Context, root string, scope v8.Scope, dir, file
 	switch {
 	case errors.As(runErr, &exit):
 		code = exit.ExitCode()
+	case errors.Is(runErr, exec.ErrWaitDelay):
+		// Its coverage is incomplete: the process was still running.
+		return result{why: "left a process holding its output"}, nil
 	case runErr != nil:
 		return result{}, fmt.Errorf("jslinecov: run %s: %w", o.Runner, runErr)
 	}
