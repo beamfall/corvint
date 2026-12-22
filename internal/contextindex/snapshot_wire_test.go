@@ -19,7 +19,7 @@ func TestSnapshotBytesAreDeterministic(t *testing.T) {
 		var first SnapshotReceipt
 		var gobBytes, packBytes []byte
 		for build := range 4 {
-			index, err := Build(context.Background(), root)
+			index, err := buildFull(context.Background(), root)
 			if err != nil {
 				t.Fatal(err)
 			}
