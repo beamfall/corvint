@@ -92,23 +92,22 @@ func Read(ctx context.Context, root string, q Query) Document {
 }
 
 // storedRuns reads the run evidence store, without writing it (RVD-V1-012), for the tests the
-// answer names: the queried test, or the tests of its records. A store that cannot be located or
-// read gives no runs; the answer's own status is unchanged, since stored runs are context and never
-// evidence freshness (RVD-V1-007).
+// answer names: the queried test, or the tests of its records. A Go package is joined by its
+// canonical ID whichever form the name and the stored unit use, and a run whose package cannot be
+// established withdraws the older result of a test it may name (CTI-V1-012). A store that cannot be
+// located or read gives no runs; the answer's own status is unchanged, since stored runs are
+// context and never evidence freshness (RVD-V1-007).
 func storedRuns(ctx context.Context, root string, d Document, tree string) *Runs {
-	tests := map[string]bool{}
-	for _, test := range []string{d.Query.Test, d.Query.Explain} {
-		if test != "" {
-			tests[test] = true
-		}
-	}
+	names := []string{d.Query.Test, d.Query.Explain}
 	for _, r := range d.Records {
-		tests[r.Test] = true
+		names = append(names, r.Test)
 	}
-	if len(tests) == 0 {
+	slices.Sort(names)
+	names = slices.DeleteFunc(slices.Compact(names), func(name string) bool { return name == "" })
+	if len(names) == 0 {
 		return nil
 	}
-	store, err := appflows.RunEvidenceStore(ctx, root)
+	store, tests, err := appflows.OpenStoredTests(ctx, root, d.Query.Revision, names)
 	if err != nil {
 		return nil
 	}
@@ -118,26 +117,40 @@ func storedRuns(ctx context.Context, root string, d Document, tree string) *Runs
 	}
 	runs := &Runs{Reasons: []string{}, Results: []Run{}}
 	newest := map[string]Run{}
+	withdrawn := map[string]string{} // test to the record whose run may name it
 	for _, record := range snapshot.Records {
 		for _, row := range record.Rows {
-			if !tests[row.TestID] || row.Project != "" {
+			if row.Project != "" {
 				continue
 			}
-			if previous, held := newest[row.TestID]; held && previous.Record == record.Entry.ID && failing(previous.Outcome) && !failing(row.Outcome) {
-				continue
+			for _, name := range tests.MayName(row) {
+				delete(newest, name)
+				withdrawn[name] = record.Entry.ID
 			}
-			newest[row.TestID] = Run{Test: row.TestID, Outcome: row.Outcome, NativeOutcome: row.NativeOutcome, Granularity: row.Granularity,
-				Record: record.Entry.ID, Tree: row.Tree, Commit: row.Commit, AtRevision: tree != "" && row.Tree == tree && row.Clean,
-				DurationMs: row.DurationMs, DurationSource: row.DurationSource}
+			for _, name := range tests.Named(row) {
+				if withdrawn[name] == record.Entry.ID {
+					continue
+				}
+				if previous, held := newest[name]; held && previous.Record == record.Entry.ID && failing(previous.Outcome) && !failing(row.Outcome) {
+					continue
+				}
+				delete(withdrawn, name)
+				newest[name] = Run{Test: name, Outcome: row.Outcome, NativeOutcome: row.NativeOutcome, Granularity: row.Granularity,
+					Record: record.Entry.ID, Tree: row.Tree, Commit: row.Commit, AtRevision: tree != "" && row.Tree == tree && row.Clean,
+					DurationMs: row.DurationMs, DurationSource: row.DurationSource}
+			}
 		}
 	}
 	for _, corrupt := range snapshot.Corrupt {
-		if slices.ContainsFunc(corrupt.Tests, func(test string) bool { return tests[test] }) {
+		if tests.Held(corrupt) {
 			runs.CorruptRecords = append(runs.CorruptRecords, corrupt.ID)
 		}
 	}
 	if len(runs.CorruptRecords) != 0 || (snapshot.LogUnreadable && len(newest) != 0) {
 		runs.Reasons = append(runs.Reasons, runevidence.ReasonCorrupt)
+	}
+	if len(withdrawn) != 0 {
+		runs.Reasons = append(runs.Reasons, appflows.ReasonTestUnitUnresolved)
 	}
 	for _, run := range newest {
 		runs.Results = append(runs.Results, run)

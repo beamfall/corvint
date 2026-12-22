@@ -53,6 +53,82 @@ func RunEvidenceStore(ctx context.Context, root string) (runevidence.Store, erro
 	return runevidence.Store{Dir: runevidence.Locate(strings.TrimSpace(string(out)))}, nil
 }
 
+// held are the names of a skipped record read as Go units at the record's commit.
+func (g *goPackages) held(c runevidence.Corrupt) []heldUnit {
+	var units []heldUnit
+	for _, name := range c.Tests {
+		if id, settled := g.resolveUnit(c.Commit, name); id != "" || !settled && !g.isPackage(c.Commit, name) {
+			units = append(units, heldUnit{key: cmp.Or(id, name), open: !settled})
+		}
+	}
+	return units
+}
+
+// heldBy reports whether one of the units names the target or may name it.
+func (t testTarget) heldBy(units []heldUnit) bool {
+	return slices.ContainsFunc(units, func(u heldUnit) bool { return u.open && t.mayBe(u.key) || !u.open && u.key == t.id() })
+}
+
+// StoredTests joins the rows of the run evidence store to test names read at one commit, by the
+// rule the flows reports use for link keys (CTI-V1-012), for a reader that keeps the rows.
+type StoredTests struct {
+	packages *goPackages
+	targets  []testTarget
+	named    map[string][]testTarget // by each key a row may name the target with
+}
+
+// OpenStoredTests is the repository's run evidence store, its Go units resolved, and the join of
+// its rows to names at commit.
+func OpenStoredTests(ctx context.Context, root, commit string, names []string) (runevidence.Store, *StoredTests, error) {
+	store, err := RunEvidenceStore(ctx, root)
+	if err != nil {
+		return store, nil, err
+	}
+	tests := &StoredTests{packages: newGoPackages(ctx, root), named: map[string][]testTarget{}}
+	store.ResolveUnit = tests.packages.resolveUnit
+	at := head{commit: commit, packages: tests.packages}
+	for _, name := range names {
+		target := at.target(name, "")
+		tests.targets = append(tests.targets, target)
+		tests.named[target.key] = append(tests.named[target.key], target)
+		if target.id() != target.key {
+			tests.named[target.id()] = append(tests.named[target.id()], target)
+		}
+	}
+	return store, tests, nil
+}
+
+// Named are the tests row is a run of.
+func (s *StoredTests) Named(row runevidence.Row) []string {
+	var names []string
+	for _, target := range s.named[row.TestID] {
+		if target.named(&rowRecords("", []runevidence.Row{row})[0]) {
+			names = append(names, target.key)
+		}
+	}
+	return names
+}
+
+// MayName are the tests row may be a run of although its Go package is not established: an older
+// result of one of them is withdrawn (CTI-V1-012).
+func (s *StoredTests) MayName(row runevidence.Row) []string {
+	var names []string
+	for _, target := range s.targets {
+		if row.Unresolved && target.mayBe(row.Unit) {
+			names = append(names, target.key)
+		}
+	}
+	return names
+}
+
+// Held reports whether a skipped record held one of the tests (RVD-V1-010).
+func (s *StoredTests) Held(c runevidence.Corrupt) bool {
+	units := s.packages.held(c)
+	return slices.ContainsFunc(s.targets, func(t testTarget) bool {
+		return slices.Contains(c.Tests, t.key) || slices.Contains(c.Tests, t.id()) || t.heldBy(units)
+	})
+}
+
 // ReadStoredRunEvidence reads the store without writing it (RVD-V1-012) and returns its records as
 // test-run-evidence/0 records in write order, oldest first, so the newest record that names a test
 // is the last one a report sees (RVD-V1-007). An ingested record gives its own lines; a receipt
@@ -78,11 +154,7 @@ func ReadStoredRunEvidence(ctx context.Context, root string) ([]TestRunEvidence,
 		}
 		read.CorruptRecords = append(read.CorruptRecords, c.ID)
 		read.CorruptTests = append(read.CorruptTests, c.Tests...)
-		for _, name := range c.Tests {
-			if id, settled := packages.resolveUnit(c.Commit, name); id != "" || !settled && !packages.isPackage(c.Commit, name) {
-				read.held = append(read.held, heldUnit{key: cmp.Or(id, name), open: !settled})
-			}
-		}
+		read.held = append(read.held, packages.held(c)...)
 		if !slices.Contains(read.Reasons, runevidence.ReasonCorrupt) {
 			read.Reasons = append(read.Reasons, runevidence.ReasonCorrupt)
 		}
@@ -179,10 +251,8 @@ func (r *RunEvidenceRead) corruptTarget(target testTarget, project string) bool 
 		_, ok := matchesTarget(&probe, target, project, false)
 		return ok || key == target.key
 	}
-	for _, unit := range r.held {
-		if unit.open && target.mayBe(unit.key) || !unit.open && unit.key == target.id() {
-			return true
-		}
+	if target.heldBy(r.held) {
+		return true
 	}
 	for _, name := range r.CorruptTests {
 		if held(name, "") {

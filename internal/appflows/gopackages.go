@@ -89,13 +89,28 @@ func (g *goPackages) at(commit string) *goCommit {
 			read.packages[path.Dir(name)] = true
 		}
 	}
-	if manifest == "" {
-		return read
-	}
-	if body, err := g.git.Output(g.ctx, "cat-file", "blob", manifest); err == nil && len(body) <= maxGoModBytes {
-		read.module, _ = goModulePath(string(body))
+	if manifest != "" {
+		read.module = g.module(manifest)
 	}
 	return read
+}
+
+// module is the module path the go.mod blob gives, "" when it gives none. Git's own size for the
+// blob is checked first, so an oversized one is never read.
+func (g *goPackages) module(blob string) string {
+	size, err := g.git.Output(g.ctx, "cat-file", "-s", blob)
+	if err != nil {
+		return ""
+	}
+	if bytes, err := strconv.ParseInt(strings.TrimSpace(string(size)), 10, 64); err != nil || bytes > maxGoModBytes {
+		return ""
+	}
+	body, err := g.git.Output(g.ctx, "cat-file", "blob", blob)
+	if err != nil {
+		return ""
+	}
+	module, _ := goModulePath(string(body))
+	return module
 }
 
 // fullOID reports a full lower-case SHA-1 or SHA-256 object name, so a stored commit is never read
@@ -174,8 +189,9 @@ func (g *goPackages) directory(commit, importPath string) (dir, reason string) {
 }
 
 // resolveUnit is the store's unit resolver: the canonical package-level ID of a receipt's Go unit
-// at the receipt's commit. A unit of an unestablished module, or of a package the commit does not
-// hold, stays open.
+// at the receipt's commit. Only another module's unit is settled as no package of this repository:
+// one of an unestablished module, or of a package the root module does not hold because it is
+// nested, vendored or absent, may still have run a directory a test names, so it stays open.
 func (g *goPackages) resolveUnit(commit, unit string) (string, bool) {
 	importPath, ok := strings.CutPrefix(unit, "go:")
 	if !ok {
@@ -183,7 +199,7 @@ func (g *goPackages) resolveUnit(commit, unit string) (string, bool) {
 	}
 	dir, reason := g.directory(commit, importPath)
 	if reason != "" {
-		return "", reason != LegacyKeyModuleUnknown && reason != LegacyKeyPackageAbsent
+		return "", reason == LegacyKeyOtherModule
 	}
 	id, err := testid.New(testid.Go, dir)
 	if err != nil {

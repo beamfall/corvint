@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -149,6 +150,8 @@ func TestCTIV1012LegacyGoLinkJoinsOnlyItsPackage(t *testing.T) {
 		{"nested module", map[string]string{"internal/x/go.mod": "module example.test/m/internal/x\n"}, legacyKey, unit, "go:internal/x", ResultNotObserved},
 		{"nested module above the package", map[string]string{"internal/go.mod": "module example.test/m/internal\n"}, legacyKey, unit, "go:internal/x", ResultNotObserved},
 		{"nested module, canonical link, legacy receipt", map[string]string{"internal/x/go.mod": "module example.test/m/internal/x\n"}, "go:internal/x", unit, "", ResultNotObserved},
+		{"nested module, same legacy key without testId", map[string]string{"internal/x/go.mod": "module example.test/m/internal/x\n"}, legacyKey, unit, "", ResultNotObserved},
+		{"another module, same legacy key without testId", nil, "go:other.test/o/x", "go:other.test/o/x", "", ResultNotObserved},
 		{"missing go.mod", map[string]string{"go.mod": ""}, legacyKey, unit, "go:internal/x", ResultNotObserved},
 		{"missing go.mod, legacy receipt", map[string]string{"go.mod": ""}, legacyKey, unit, "", ResultNotObserved},
 		{"go.mod without a module", map[string]string{"go.mod": "go 1.22\n"}, legacyKey, unit, "go:internal/x", ResultNotObserved},
@@ -205,6 +208,59 @@ func TestAFLV1002UnresolvedNewerRunIsNotHidden(t *testing.T) {
 		if got := onlyGoResult(t, report); got.Result != "passed" || got.Reason != "" {
 			t.Fatalf("%s: a newer resolved run did not count: %s", key, raw)
 		}
+	}
+}
+
+// CTI-V1-012: a newer legacy failure whose package the root module does not hold, because it is
+// nested or vendored, joins nothing and still withdraws the older pass of the directory it may name.
+func TestCTIV1012NewerNestedOrVendoredFailureWithdrawsOlderPass(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		files map[string]string
+		unit  string
+		want  string
+	}{
+		{"nested", map[string]string{"internal/x/go.mod": "module example.test/m/internal/x\n"}, legacyKey, ResultNotObserved},
+		{"vendored", map[string]string{"vendor/example.test/m/internal/x/x.go": "package x\n"}, legacyKey, ResultNotObserved},
+		{"another module", nil, "go:other.test/o/internal/x", "passed"},
+		{"another nested package", map[string]string{"nested/go.mod": "module example.test/m/nested\n"}, "go:example.test/m/nested", "passed"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			root := legacyGoRepo(t, legacyGoFiles(tc.files), "go:internal/x")
+			appendGoReceipt(t, root, legacyKey, "go:internal/x", "PASS")
+			appendGoReceipt(t, root, tc.unit, "", "FAIL")
+			report, raw := goKeyStatus(t, root)
+			got := onlyGoResult(t, report)
+			if got.Result != tc.want || (tc.want == ResultNotObserved) != (got.Reason == ReasonTestUnitUnresolved) {
+				t.Fatal(raw)
+			}
+		})
+	}
+}
+
+// CTI-V1-012: a root go.mod over the bound establishes no module and its content is never read.
+func TestCTIV1012OversizedGoModIsNotRead(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the Git wrapper is a shell script")
+	}
+	root := legacyGoRepo(t, legacyGoFiles(map[string]string{"go.mod": legacyModule + "//" + strings.Repeat("x", maxGoModBytes)}), legacyKey)
+	packages := newGoPackages(context.Background(), root)
+	log := filepath.Join(t.TempDir(), "log")
+	wrapper := filepath.Join(t.TempDir(), "git")
+	script := fmt.Sprintf("#!/bin/sh\necho \"$*\" >> '%s'\nexec '%s' \"$@\"\n", log, packages.git.Executable)
+	if err := os.WriteFile(wrapper, []byte(script), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	packages.git.Executable = wrapper
+	if _, reason := packages.directory(gitOut(t, root, "rev-parse", "HEAD"), "example.test/m/internal/x"); reason != LegacyKeyModuleUnknown {
+		t.Fatalf("reason %q", reason)
+	}
+	calls, err := os.ReadFile(log)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(calls), "ls-tree") || strings.Contains(string(calls), "cat-file blob") {
+		t.Fatalf("git calls:\n%s", calls)
 	}
 }
 

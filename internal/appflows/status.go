@@ -98,7 +98,7 @@ type StatusTest struct {
 const ReasonProjectNotRecorded = "project-not-recorded"
 
 // ReasonTestUnitUnresolved is the reason of a NOT_OBSERVED result when the newest record that may
-// name the test is a receipt without testId whose Go module could not be established: it is not
+// name the test is a receipt without testId whose Go package could not be established: it is not
 // joined, and no older result stands for it (CTI-V1-012, invariant 2).
 const ReasonTestUnitUnresolved = "test-unit-unresolved"
 

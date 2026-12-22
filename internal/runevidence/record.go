@@ -147,9 +147,9 @@ var errNotRunDocument = errors.New("not a " + ProfileReceipt + " receipt or " + 
 func Parse(data []byte) (Parsed, error) { return ParseWith(data, nil) }
 
 // UnitResolver gives the canonical package-level ID of a receipt's Go unit at commit (CTI-V1-012).
-// An empty id with settled true says the unit is no package of the root module; settled false says
-// that is not known. This package imports only the standard library, so the reader that holds the
-// repository supplies it.
+// An empty id with settled true says the unit is no package of the repository; settled false says
+// it may still be one, so an older result must not stand for it. This package imports
+// only the standard library, so the reader that holds the repository supplies it.
 type UnitResolver func(commit, unit string) (id string, settled bool)
 
 // ParseWith is Parse with the Go units of outcomes without testId read through resolve. With a nil

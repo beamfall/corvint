@@ -23,6 +23,10 @@ Decisions taken for V1-5535:
 - The report of legacy link keys is in `flows docs --check` and `flows status`. The
   `internal/flowdocs` checker reads generated bindings and has no intents or links as input.
 - A legacy key is reported and never fails the check, so an existing check keeps its status.
-- `corvint test-evidence` still names stored receipts by their unit. It does not read links.
+- `corvint test-evidence` joins a queried test to stored runs through the same code as the flows
+  reports, so a stored Go unit whose commit is not in the repository no longer answers a query by
+  its text.
+- A run of a nested, vendored or absent package withdraws an older result of a directory it may
+  name. A unit of another module withdraws nothing.
 - A key with no dot in its first element, outside the root module, is read as the canonical ID of
   a removed package and is not reported.
