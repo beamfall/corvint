@@ -243,7 +243,7 @@ func qualify(args []string) error {
 		rep.Baseline = append(rep.Baseline, result)
 	}
 	git := func(args ...string) error {
-		_, err := output(*root, "git", append([]string{"-c", "user.name=Russell Lewis", "-c", "user.email=me@russe11.com", "-c", "commit.gpgsign=false"}, args...)...)
+		_, err := output(*root, "git", append([]string{"-c", "user.name=Beamfall", "-c", "user.email=noreply@beamfall.com", "-c", "commit.gpgsign=false"}, args...)...)
 		return err
 	}
 	defer git("reset", "-q", "--hard", ix.Commit)
