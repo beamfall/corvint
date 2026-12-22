@@ -87,6 +87,8 @@ print the reply.
 
 Implementation note (2026-12-22): a usage error of `corvint agent hook` exits 0 with its message on
 stderr and nothing on stdout, because AGT-V1-015 allows no block here and a host reads exit 2 as one.
+A call with undefined options and no event, `--host` or `--supported` is not a host's and exits 2
+(CMP-V1-003).
 
 **Scenario: Codex after-edit**
 - WHEN the Codex shim forwards a `PostToolUse` payload for an edit to `internal/a/a.go`

@@ -37,7 +37,8 @@ Budgets: 1 s for an edit, 3 s for every other event (AGT-V1-015).
 CORVINT_HOOKS=off turns every hook off (AGT-V1-021).
 Exit: 0 whatever happens, because a host reads another code as an order to hold
 the turn open. A malformed command line prints agent-invalid-arguments on stderr
-and nothing on stdout; stdin is not read.
+and nothing on stdout; stdin is not read. It exits 2 only when it has undefined
+options and nothing else, which no host sends.
 Writes: one file per session under corvint/agent-sessions in the user cache
 directory, holding paths, commit SHAs, tree digests and timestamps, for 24 hours
 (AGT-V1-022).

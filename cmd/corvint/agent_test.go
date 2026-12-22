@@ -708,9 +708,20 @@ func TestAGTV1003ArgumentRefusals(t *testing.T) {
 		{"Stop", "--host", "codex", "--supported", "1.0.0..2"},
 		{"Stop", "--host", "codex", "--force"},
 		{"Stop", "--host", "codex", "--future", "x"},
+		{"Stop", "--future"},
+		{"--future", "Stop"},
+		{"--future", "--host=codex"},
+		{"--future", "--supported=1"},
 	} {
 		stdout, stderr, code := agentRun(forbiddenAgentReader{t}, append([]string{"agent", "hook"}, args...)...)
 		if code != 0 || stdout != "" || inventoryRefusalCode(t, stderr) != "agent-invalid-arguments" {
+			t.Errorf("hook %v: exit %d, stdout %q, stderr %q", args, code, stdout, stderr)
+		}
+	}
+	// No host sends undefined options alone, so they exit as in every command (CMP-V1-003).
+	for _, args := range [][]string{{"--future"}, {"--future=x", "-z"}} {
+		stdout, stderr, code := agentRun(forbiddenAgentReader{t}, append([]string{"agent", "hook"}, args...)...)
+		if code != 2 || stdout != "" || inventoryRefusalCode(t, stderr) != "agent-invalid-arguments" {
 			t.Errorf("hook %v: exit %d, stdout %q, stderr %q", args, code, stdout, stderr)
 		}
 	}
@@ -744,7 +755,7 @@ func TestAGTV1003HookExitCode(t *testing.T) {
 	if stdout, stderr, code := run("relative/profile", hook...); code != 0 || stdout != "" || stderr == "" {
 		t.Errorf("profile setting: exit %d, stdout %q, stderr %q", code, stdout, stderr)
 	}
-	for _, args := range [][]string{{"--root", "--root", "agent", "manifest"}, {"agent", "install", "agent", "hook"}, {"affected", "agent", "hook"}, {"agent"}} {
+	for _, args := range [][]string{{"agent", "hook", "--future"}, {"--root", "--root", "agent", "manifest"}, {"agent", "install", "agent", "hook"}, {"affected", "agent", "hook"}, {"agent"}} {
 		if _, _, code := run("", args...); code == 0 {
 			t.Errorf("%v exits 0", args)
 		}

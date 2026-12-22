@@ -59,7 +59,7 @@ var agentErrorCode = regexp.MustCompile(`^[a-z0-9]+(-[a-z0-9]+)*$`)
 func agentHookRequested(arguments []string) bool {
 	for index, argument := range arguments[:max(0, len(arguments)-1)] {
 		if argument == "agent" && arguments[index+1] == "hook" {
-			return true
+			return agentHostCall(arguments[index+2:])
 		}
 		if !strings.HasPrefix(argument, "-") && (index == 0 || !strings.HasPrefix(arguments[index-1], "-")) {
 			return false
@@ -68,8 +68,19 @@ func agentHookRequested(arguments []string) bool {
 	return false
 }
 
-// runAgentHook is `corvint agent hook` (AGT-V1-003). The exit code is always 0. A command line
-// it cannot read is explained on stderr, and stdin is not read.
+// agentHostCall reports whether a host may have sent args, the words after `agent hook`. Only a
+// call with undefined options and nothing else is not a host's: a registration has an event and
+// the options the hook defines.
+func agentHostCall(args []string) bool {
+	return len(args) == 0 || slices.ContainsFunc(args, func(argument string) bool {
+		name, _, _ := splitWitnessFlag(argument)
+		return !strings.HasPrefix(argument, "-") || name == "--host" || name == "--supported"
+	})
+}
+
+// runAgentHook is `corvint agent hook` (AGT-V1-003). The exit code is 0. Only a call with nothing
+// but undefined options, which no host makes, exits 2 like every command (CMP-V1-003). A command
+// line it cannot read is explained on stderr, and stdin is not read.
 func runAgentHook(ctx context.Context, root string, args []string, stdin io.Reader, stdout, stderr io.Writer) (code int) {
 	// A Go panic exits with 2, which a host reads as a block.
 	defer func() {
@@ -89,8 +100,11 @@ func runAgentHook(ctx context.Context, root string, args []string, stdin io.Read
 		problem = "agent hook needs --host"
 	}
 	if problem != "" {
-		agentRefuse(stderr, problem)
-		return 0
+		refusal := agentRefuse(stderr, problem)
+		if agentHostCall(args) {
+			return 0
+		}
+		return refusal
 	}
 	request := agenthook.Request{Event: positionals[0], Host: options["--host"]}
 	if text := options["--supported"]; text != "" {

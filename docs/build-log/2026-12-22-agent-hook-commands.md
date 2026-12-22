@@ -28,11 +28,13 @@ Tasks 4 and 5 of change `agent-packages`: `corvint agent hook`, `corvint agent m
   "UNKNOWN, run all", never a diff against today's HEAD.
 - **Compaction writes no state, and a fork gets its own.** A resumed session keeps its start
   commit.
-- **`agent hook` never exits 2.** A host reads exit 2 as a block, so a usage error exits 0 with its
+- **`agent hook` never exits 2 for a host.** A host reads exit 2 as a block, so a usage error exits 0 with its
   message on stderr, also when the error is in an option before `agent hook` or in a profile
   setting, and a panic exits 0. An event or a host this binary does not know exits 0 with no
   output, because a newer host may send either to an older binary. `manifest` and `doctor` keep
-  exit 2.
+  exit 2. So does a hook call with undefined options and no event, `--host` or `--supported`: no
+  registration has that form, and `TestCMPV1003CorvintExitCodes` requires exit 2 for an undefined
+  option on every command (CMP-V1-003).
 - **`doctor` exits 1 only when a check is FAIL.** A warning, such as a host that is not installed,
   exits 0.
 - **A receipt counts only when it can account for the whole tree.** A receipt records a commit and
