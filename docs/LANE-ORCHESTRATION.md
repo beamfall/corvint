@@ -77,7 +77,8 @@ Other docs cite this paragraph instead of repeating it.
 `script/heavy.sh` is a host-wide counting semaphore: `HEAVY_SLOTS` commands run at once (default
 CPUs/4, so 3 on 12 CPUs), the rest wait quietly and print `heavy.sh: slot N/M after Ss` when
 admitted. Each admitted command gets `GOFLAGS=-p=HEAVY_P` (default CPUs/slots) unless `GOFLAGS`
-already sets `-p`; an explicit `-p` argument still wins. Local runs also export
+already sets `-p`; an explicit `-p` argument still wins. With `HEAVY_P` unset, an exported
+`GO_TEST_P` (the Makefile's package parallelism, GOC-V0-095) is that `-p`. Local runs also export
 `GOMAXPROCS=par`, the validated slot share, unless the caller already set it (ASD-V0-2477,
 V1-5040). This caps the Go runtime inside a test binary as well as build concurrency; an argv
 `GOMAXPROCS=N` or `env GOMAXPROCS=N` wins. Selection-baseline replay workers follow this runtime

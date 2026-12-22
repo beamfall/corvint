@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
-// rcf-currency enforces RCF-V1-010/013 at a dispatched release-candidate gate.
+// rcf-currency enforces RCF-V1-010/013 and DTP-V1-008 at a dispatched
+// release-candidate gate.
 package main
 
 import (
@@ -40,15 +41,60 @@ type qualificationPin struct {
 	ReportSHA256 string `json:"report_sha256"`
 }
 
+// qualification is one owner-run test whose pinned evidence the gate holds to
+// the RCF-V1-013 rules.
+type qualification struct {
+	requirement  string // names the check in a refusal
+	pin          string // the committed commit and report digest
+	test         string
+	querySet     string
+	variable     string // names the live-run configuration
+	reportSchema string
+	queries      int // for each repository
+}
+
+var (
+	docsSearch = qualification{"RCF-V1-010", pinPath, qualificationTest, queryPath, "CORVINT_RCF_QUALIFY", "corvint-rcf-qualification-report/1", 25}
+	docsTools  = qualification{"DTP-V1-008", "docs/specs/dtp-qualification.json", "TestDTPV1004Qualification", qualificationDir + "/testdata/dtp-v1-qualification/queries.json", "CORVINT_DTP_QUALIFY", "corvint-dtp-qualification-report/1", 15}
+)
+
 type gate struct {
-	root    string
-	runTest func(pkg, name string) error
+	root          string
+	runTest       func(pkg, name string) error
+	qualification *qualification // nil is docsSearch
+}
+
+func (g gate) qualified() qualification {
+	if g.qualification == nil {
+		return docsSearch
+	}
+	return *g.qualification
+}
+
+// checkAll checks both pins, each with the configuration its own variable names,
+// and reports every refusal. A run of one never stands in for the other.
+func (g gate) checkAll(candidate string, getenv func(string) string) ([]string, error) {
+	var results []string
+	var failures []error
+	for _, q := range []*qualification{&docsSearch, &docsTools} {
+		g.qualification = q
+		result, err := g.check(candidate, getenv(q.variable))
+		if err != nil {
+			failures = append(failures, fmt.Errorf("FAIL %s: %w", q.requirement, err))
+			continue
+		}
+		if q == &docsTools {
+			result += " requirement=" + q.requirement
+		}
+		results = append(results, result)
+	}
+	return results, errors.Join(failures...)
 }
 
 func main() {
 	candidate := flag.String("candidate", "", "required full candidate commit SHA")
 	flag.Usage = func() {
-		fmt.Fprintln(flag.CommandLine.Output(), "Usage: go run ./tools/rcf-currency --candidate FULL_SHA\nRun from a clean candidate checkout. Changed triggers require CORVINT_RCF_QUALIFY\npointing to the existing live-run config, with a new absolute report path outside\nthe checkout. Example: go run ./tools/rcf-currency --candidate $(git rev-parse HEAD)")
+		fmt.Fprintln(flag.CommandLine.Output(), "Usage: go run ./tools/rcf-currency --candidate FULL_SHA\nRun from a clean candidate checkout. Changed triggers require CORVINT_RCF_QUALIFY\nand CORVINT_DTP_QUALIFY, each pointing to its own live-run config with a new\nabsolute report path outside the checkout. Example: go run ./tools/rcf-currency --candidate $(git rev-parse HEAD)")
 		flag.PrintDefaults()
 	}
 	flag.Parse()
@@ -57,12 +103,14 @@ func main() {
 		os.Exit(1)
 	}
 	g := gate{root: "."}
-	result, err := g.check(*candidate, os.Getenv("CORVINT_RCF_QUALIFY"))
+	results, err := g.checkAll(*candidate, os.Getenv)
+	for _, result := range results {
+		fmt.Println(result)
+	}
 	if err != nil {
-		fmt.Fprintln(os.Stderr, "FAIL RCF-V1-010:", err)
+		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}
-	fmt.Println(result)
 }
 
 func hexID(s string, n int) bool {
@@ -191,7 +239,8 @@ func (g gate) check(candidate, config string) (string, error) {
 	if err := g.cleanCandidate(candidate); err != nil {
 		return "", err
 	}
-	pinBytes, err := g.git("show", candidate+":"+pinPath)
+	q := g.qualified()
+	pinBytes, err := g.git("show", candidate+":"+q.pin)
 	if err != nil {
 		return "", fmt.Errorf("missing qualification pin: %w", err)
 	}
@@ -258,10 +307,10 @@ func (g gate) check(candidate, config string) (string, error) {
 		return fmt.Sprintf("PASS candidate=%s qualified=%s report_sha256=%s reason=no-trigger-diff", candidate, pin.Commit, pin.ReportSHA256), nil
 	}
 	if config == "" {
-		return "", errors.New("trigger diff requires CORVINT_RCF_QUALIFY configuration")
+		return "", fmt.Errorf("trigger diff requires %s configuration", q.variable)
 	}
 	if !filepath.IsAbs(config) {
-		return "", errors.New("CORVINT_RCF_QUALIFY must name an absolute configuration path")
+		return "", fmt.Errorf("%s must name an absolute configuration path", q.variable)
 	}
 	raw, err := readFile(config)
 	if err != nil {
@@ -303,18 +352,18 @@ func (g gate) check(candidate, config string) (string, error) {
 	if runTest == nil {
 		runTest = func(pkg, name string) error { return checkout.liveTest(pkg, name, config) }
 	}
-	if err := runTest(build.pkg, qualificationTest); err != nil {
+	if err := runTest(build.pkg, q.test); err != nil {
 		return "", err
 	}
 	report, err := readFile(cfg.Report)
 	if err != nil {
 		return "", fmt.Errorf("missing qualification report: %w", err)
 	}
-	queries, err := g.git("show", candidate+":"+queryPath)
+	queries, err := g.git("show", candidate+":"+q.querySet)
 	if err != nil {
 		return "", err
 	}
-	if err := validateReport(report, queries); err != nil {
+	if err := q.validateReport(report, queries); err != nil {
 		return "", err
 	}
 	for range 2 {
@@ -331,7 +380,7 @@ func (g gate) check(candidate, config string) (string, error) {
 	return fmt.Sprintf("PASS candidate=%s report_sha256=%x reason=current-live-qualification ranking_runs=2", candidate, sha256.Sum256(report)), nil
 }
 
-func validateReport(raw, queries []byte) error {
+func (q qualification) validateReport(raw, queries []byte) error {
 	var set struct {
 		Repositories []struct {
 			Name, Commit, Evidence string
@@ -357,7 +406,7 @@ func validateReport(raw, queries []byte) error {
 	if err := json.Unmarshal(raw, &report); err != nil {
 		return fmt.Errorf("invalid qualification report: %w", err)
 	}
-	if report.Schema != "corvint-rcf-qualification-report/1" || report.Verdict != "PASS" {
+	if report.Schema != q.reportSchema || report.Verdict != "PASS" {
 		return errors.New("qualification report is not PASS")
 	}
 	if report.QuerySetSHA256 != fmt.Sprintf("%x", sha256.Sum256(queries)) {
@@ -368,7 +417,7 @@ func validateReport(raw, queries []byte) error {
 	}
 	for i, expected := range set.Repositories {
 		r := report.Repositories[i]
-		if r.Name != expected.Name || r.Commit != expected.Commit || r.Evidence != expected.Evidence || r.Verdict != "PASS" || r.Queries != 25 || len(expected.Queries) != 25 || len(r.Records) != 25 || r.Unverified != 0 || len(r.Failures) != 0 || !hexID(r.StatusBefore, 64) || r.StatusBefore != r.StatusAfter {
+		if r.Name != expected.Name || r.Commit != expected.Commit || r.Evidence != expected.Evidence || r.Verdict != "PASS" || r.Queries != q.queries || len(expected.Queries) != q.queries || len(r.Records) != q.queries || r.Unverified != 0 || len(r.Failures) != 0 || !hexID(r.StatusBefore, 64) || r.StatusBefore != r.StatusAfter {
 			return fmt.Errorf("incomplete or failing qualification repository %s", expected.Name)
 		}
 	}
@@ -420,7 +469,7 @@ func (g gate) liveTest(pkg, name, config string) error {
 	cmd.Dir = g.root
 	// Qualification configuration, private corpora and the report are host-local.
 	cmd.Env = append(archivebuild.ReleaseEnvironment(runtime.GOOS, runtime.GOARCH),
-		"CORVINT_RCF_QUALIFY="+config, "HEAVY_REMOTE_HOST="+os.Getenv("HEAVY_REMOTE_HOST"), "HEAVY_REMOTE=0",
+		g.qualified().variable+"="+config, "HEAVY_REMOTE_HOST="+os.Getenv("HEAVY_REMOTE_HOST"), "HEAVY_REMOTE=0",
 		"HEAVY_LOCAL_REASON=qualification requires local configuration, private corpora and report")
 	cmd.Stderr = os.Stderr
 	out, err := cmd.StdoutPipe()

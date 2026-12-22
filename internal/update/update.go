@@ -92,6 +92,10 @@ type Result struct {
 	Channel          string `json:"channel,omitempty"`
 	ReleasesObserved *int   `json:"releasesObserved,omitempty"`
 	UnknownReason    string `json:"unknownReason,omitempty"`
+	// UnknownReasonCode is the stable type of UnknownReason, set whenever it
+	// is, so a caller can tell a source that needs authentication or has no
+	// release from a network failure without reading prose (UPD-V0-200).
+	UnknownReasonCode string `json:"unknownReasonCode,omitempty"`
 	// Authenticated is true when release API requests carried the operator's
 	// token (UPD-V0-368).
 	Authenticated     bool   `json:"authenticated,omitempty"`
@@ -214,7 +218,7 @@ func Run(ctx context.Context, command string, c Config) (Result, error) {
 	if c.TokenEnv != "" && command != "rollback" {
 		e.token = strings.TrimSpace(os.Getenv(c.TokenEnv))
 		if e.token == "" {
-			return Result{Component: c.Component, Freshness: "UNKNOWN", Action: command, PublisherIdentity: "NOT_VERIFIED", Source: officialSource(c.Component), Channel: channel(c.Component), UnknownReason: "--github-token-env " + c.TokenEnv + " names an unset or empty variable; export the token or omit the option for anonymous requests"}, errors.New("release API token variable " + c.TokenEnv + " is unset or empty")
+			return Result{Component: c.Component, Freshness: "UNKNOWN", Action: command, PublisherIdentity: "NOT_VERIFIED", Source: officialSource(c.Component), Channel: channel(c.Component), UnknownReason: "--github-token-env " + c.TokenEnv + " names an unset or empty variable; export the token or omit the option for anonymous requests", UnknownReasonCode: codeTokenUnset}, errors.New("release API token variable " + c.TokenEnv + " is unset or empty")
 		}
 	}
 	return e.execute(ctx, command)
@@ -241,28 +245,44 @@ func channel(component string) string {
 	return "v"
 }
 
-// unknownReason turns a discovery failure into the actionable cause the
-// result carries with freshness UNKNOWN (UPD-V0-367).
-func (e engine) unknownReason(err error, observed int) string {
+// The unknownReasonCode vocabulary (UPD-V0-200).
+const (
+	codeNetworkNotPermitted = "network-not-permitted"
+	codeTokenUnset          = "token-variable-unset"
+	codeNeedsAuthentication = "source-needs-authentication"
+	codeHiddenFromToken     = "source-not-visible-to-token"
+	codeNoPublishedRelease  = "no-published-release"
+	codeNoMatchingRelease   = "no-matching-release"
+	codePaginationCap       = "pagination-cap"
+	codeUnreadable          = "inventory-unreadable"
+)
+
+// unknownReason turns a discovery failure into the type and the actionable
+// cause the result carries with freshness UNKNOWN (UPD-V0-200, UPD-V0-367).
+func (e engine) unknownReason(err error, observed int) (code, reason string) {
 	name, _ := binaryName(e.config.Component)
 	asset := name + "_" + e.platform + ".tar.gz"
+	source := officialSource(e.config.Component)
 	switch {
+	case errors.Is(err, errReleaseNotFound) && e.authenticated():
+		return codeHiddenFromToken, source + " returned HTTP status 404; the repository may be private, inaccessible or missing; verify that the token has read access to the repository"
 	case errors.Is(err, errReleaseNotFound):
-		hint := "verify that the token has read access to the repository"
-		if !e.authenticated() {
-			hint = "retry with --github-token-env naming a token with repository read access"
-		}
-		return fmt.Sprintf("%s returned HTTP status 404; the repository may be private, inaccessible or missing; %s", officialSource(e.config.Component), hint)
+		// GitHub answers 404, not 401, for a private repository.
+		return codeNeedsAuthentication, source + " returned HTTP status 404 to an anonymous request; a private repository needs authentication and is otherwise reported as missing; retry with --github-token-env naming a token with repository read access"
 	case errors.Is(err, errNoRelease):
-		return fmt.Sprintf("%s lists %d published release(s) and none has a tag starting %q with asset %s; an official %s release must be published (an owner-authorized action, docs/RELEASE-RUNBOOK.md) before freshness can be known", officialSource(e.config.Component), observed, channel(e.config.Component), asset, map[string]string{"core": "Core RC or stable (vX.Y.Z-rc.N)", "tasks": "Tasks developer (tasks-dev-YYYYMMDD.N)"}[e.config.Component])
+		publish := fmt.Sprintf("an official %s release must be published (an owner-authorized action, docs/RELEASE-RUNBOOK.md) before freshness can be known", map[string]string{"core": "Core RC or stable (vX.Y.Z-rc.N)", "tasks": "Tasks developer (tasks-dev-YYYYMMDD.N)"}[e.config.Component])
+		if observed == 0 {
+			return codeNoPublishedRelease, fmt.Sprintf("%s lists 0 published release(s): it was read and has no published release yet; %s", source, publish)
+		}
+		return codeNoMatchingRelease, fmt.Sprintf("%s lists %d published release(s) and none has a tag starting %q with asset %s; %s", source, observed, channel(e.config.Component), asset, publish)
 	case errors.Is(err, errPaginationCap):
-		return fmt.Sprintf("%s lists more than %d releases, beyond the bounded discovery window; freshness cannot be established", officialSource(e.config.Component), observed)
+		return codePaginationCap, fmt.Sprintf("%s lists more than %d releases, beyond the bounded discovery window; freshness cannot be established", source, observed)
 	}
 	hint := "rerun with network access to api.github.com"
 	if !e.authenticated() {
 		hint += ", or with --github-token-env when the anonymous API rate limit applies"
 	}
-	return fmt.Sprintf("the release inventory of %s could not be read (%v); %s", officialSource(e.config.Component), err, hint)
+	return codeUnreadable, fmt.Sprintf("the release inventory of %s could not be read (%v); %s", source, err, hint)
 }
 
 var errReleaseNotFound = errors.New("release HTTP status 404")
@@ -414,6 +434,7 @@ func (e engine) run(ctx context.Context, command string) (r Result, err error) {
 		r.Source, r.Channel = officialSource(c.Component), channel(c.Component)
 	}
 	if command != "rollback" && !c.AllowNetwork {
+		r.UnknownReasonCode = codeNetworkNotPermitted
 		r.UnknownReason = "network not permitted; rerun with --allow-network to read the official release inventory"
 		return r, errors.New("network permission required: --allow-network; freshness UNKNOWN")
 	}
@@ -475,7 +496,7 @@ func (e engine) run(ctx context.Context, command string) (r Result, err error) {
 		r.ReleasesObserved = &observed
 	}
 	if err != nil {
-		r.UnknownReason = e.unknownReason(err, observed)
+		r.UnknownReasonCode, r.UnknownReason = e.unknownReason(err, observed)
 		return r, err
 	}
 	r.AvailableTag = selected.Tag

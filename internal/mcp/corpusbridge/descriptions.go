@@ -13,8 +13,15 @@ import (
 // two docs tool families say it in the same words.
 const TestingServerNote = docsbridge.TestingServerNote
 
-// corpusTrust is the trust statement every corpus tool carries.
-const corpusTrust = "Read-only, source-revalidated experimental corpus evidence; generated authority and explicit limitations remain."
+// The trust statement every corpus tool carries: a tool the tool table labels stable does not call
+// its evidence experimental (DTP-V1-007).
+const (
+	stableCorpusTrust       = "Read-only, source-revalidated corpus evidence; generated authority and explicit limitations remain."
+	experimentalCorpusTrust = "Read-only, source-revalidated experimental corpus evidence; generated authority and explicit limitations remain."
+)
+
+// stableOperations are the operations whose tools capcatalog labels stable (RCF-V1-006).
+var stableOperations = map[string]bool{"info": true, "search": true, "get": true}
 
 // toolDescriptions says, per corpus operation, what task the tool serves, what it returns and which
 // other tool serves the nearest different task (DMF-V1-008). Each one is distinct; descriptions
@@ -43,7 +50,11 @@ var toolDescriptions = map[string]string{
 
 // toolDescription is the full description of one corpus operation's tool.
 func toolDescription(op string) string {
-	description := toolDescriptions[op] + " " + corpusTrust
+	trust := experimentalCorpusTrust
+	if stableOperations[op] {
+		trust = stableCorpusTrust
+	}
+	description := toolDescriptions[op] + " " + trust
 	if op == "search" {
 		description += " " + SearchIncludeDescription + " " + SearchReceiptDescription
 	}
