@@ -3,7 +3,7 @@
 Owner: Russell Lewis
 Date: 2026-12-22
 Requirement prefix: `NMS-V1`
-Intent status: proposed (change `narrowing-measurement`, 2026-11-09; V1-5828)
+Intent status: accepted by the owner on 2026-12-22 (change `narrowing-measurement`; V1-5828)
 Delivery status: experimental
 Health: KEEP
 Authoritative inputs: change folder `docs/specs/openspec/changes/narrowing-measurement/`
@@ -13,7 +13,7 @@ PROD-INT-007 and PROD-INT-008).
 
 ## Agent digest
 - Claim: Each runner's narrowing is measured against a bar frozen before the release candidate, misses first, and one kill switch forces full runs.
-- Status: proposed (change `narrowing-measurement`, 2026-11-09; V1-5828) / experimental
+- Status: accepted by the owner on 2026-12-22 (change `narrowing-measurement`; V1-5828) / experimental
 - Exists: the kill switch (NMS-V1-008) and `tools/narrowing-measure` (NMS-V1-001 to 006, 009, 010).
 - Blocked on: the proof repositories (V1-5827) and the owner's bar values for every measured verdict.
 - Read next: Requirements; Delivery and traceability; Rollback.
@@ -37,7 +37,7 @@ Minitest in 1.0 (G4); no Cypress (owner decision R6 (2026-11-09)).
 Requirement IDs are stable. Each requirement keeps the change's text; a closing `Delivery:` line
 says what this tree delivers.
 
-- `NMS-V1-001`: (proposed 2026-11-09; V1-5838; delivery experimental) Narrowing rate per runner
+- `NMS-V1-001`: (accepted by the owner, 2026-12-22; V1-5838; delivery experimental) Narrowing rate per runner
 
 The measurement MUST report, for each runner, the number of replayed PRs, the number whose plan is
 narrowed, and their ratio. A PR is narrowed for a runner when that runner's tier is `line` or
@@ -59,7 +59,7 @@ Delivery: experimental, V1-5838. `tools/narrowing-measure` counts a PR as narrow
 unit its plan ran for the runner has tier `line` or `file`; an unknown tier counts as full. No
 runner has been measured.
 
-- `NMS-V1-002`: (proposed 2026-11-09; V1-5838; delivery experimental) Cost ratio from recorded per-test durations
+- `NMS-V1-002`: (accepted by the owner, 2026-12-22; V1-5838; delivery experimental) Cost ratio from recorded per-test durations
 
 For each narrowed PR the measurement MUST compute the selected tests' summed duration divided by the
 full suite's summed duration, using per-test durations recorded from a full baseline run at the
@@ -84,7 +84,7 @@ package narrowed to some tests is charged whole. One missing time makes the PR a
 `NOT_MEASURED`. Not delivered: per-test times for a full run of a runner other than Go, which uses
 the declared command.
 
-- `NMS-V1-003`: (proposed 2026-11-09; V1-5838; delivery experimental) Publish-only runners
+- `NMS-V1-003`: (accepted by the owner, 2026-12-22; V1-5838; delivery experimental) Publish-only runners
 
 Playwright, RSpec and Minitest MUST be measured and published with the same fields, with status
 PUBLISH-ONLY and no threshold. (G4)
@@ -97,7 +97,7 @@ PUBLISH-ONLY and no threshold. (G4)
 Delivery: experimental, V1-5838. The same report with status PUBLISH-ONLY. A missing proof, a miss or
 incomplete evidence still replaces that status.
 
-- `NMS-V1-004`: (proposed 2026-11-09; V1-5838; delivery experimental) Zero misses are evaluated first
+- `NMS-V1-004`: (accepted by the owner, 2026-12-22; V1-5838; delivery experimental) Zero misses are evaluated first
 
 A runner whose fault-injection verdict (FIH-V1) is missing or not zero-miss MUST have status FAIL,
 and its narrowing numbers MUST NOT change that status. (G3, G4)
@@ -111,7 +111,7 @@ Delivery: experimental, V1-5838. The tool recomputes the verdict with `fault-har
 judges it before any number. A zero-miss proof that does not name the measured Corvint commit is
 NOT_RUN. The fault harness does not record that commit yet, so no runner can pass today.
 
-- `NMS-V1-005`: (proposed 2026-11-09; V1-5838; delivery experimental) Replay source, Go feasibility check and freeze before the RC
+- `NMS-V1-005`: (accepted by the owner, 2026-12-22; V1-5838; delivery experimental) Replay source, Go feasibility check and freeze before the RC
 
 For each runner, the replay source MUST be the merged PRs of its pinned repository in the 12 months
 before the manifest SHA, at least 100 PRs (owner decision R19 (2026-11-09), review release-tasks
@@ -135,7 +135,7 @@ history, `bar-check` and `measure` refuse a bar that is proposed, edited, uncomm
 twice. `tools/narrowing-measure/bar.json` is a proposal. Not delivered: the frozen bar, the four
 repositories and the 200-PR Go feasibility replay, which are the owner's and V1-5828's.
 
-- `NMS-V1-006`: (proposed 2026-11-09; V1-5838; delivery experimental) The report states its sample and uncertainty
+- `NMS-V1-006`: (accepted by the owner, 2026-12-22; V1-5838; delivery experimental) The report states its sample and uncertainty
 
 Each runner report MUST state the commit, repository, PR count, excluded PRs with reasons, the
 excluded-test share, and a 95 percent Wilson interval for the narrowing rate (settled release-tasks
@@ -159,7 +159,7 @@ largest one over the proof's baselines. A PR that did not build in its full run,
 selected nothing for the runner, is excluded and counted. The 2 percent cap stays in the fault
 harness. Missing, partial, stale or self-reported evidence is NOT_RUN and never a pass.
 
-- `NMS-V1-007`: (proposed 2026-11-09; delivery not-started) Freeze and demote
+- `NMS-V1-007`: (accepted by the owner, 2026-12-22; delivery not-started) Freeze and demote
 
 A runner is selective when its FIH-V1 verdict is zero-miss and it is not DEMOTED (settled
 release-tasks S5, review release-tasks 22). Verdicts MUST be judged on the milestone M5a
@@ -186,7 +186,7 @@ decision H2 (2026-11-10))
 - THEN the report states a blocking miss for that runner and names both SHAs
 - AND the runner is not recorded as DEMOTED
 
-- `NMS-V1-008`: (proposed 2026-11-09; V1-5838; delivery experimental) Kill switch
+- `NMS-V1-008`: (accepted by the owner, 2026-12-22; V1-5838; delivery experimental) Kill switch
 
 Owner decision R13 (2026-11-09). `CORVINT_SELECTION` accepts exactly two forms: `full`, which
 forces every runner's plan to FULL, and `full:<runner>[,<runner>]`, which forces each named runner
@@ -222,7 +222,7 @@ scope UNKNOWN and the unknown `kill-switch`, the state every plan reader already
 the compact verdict says full. Not delivered: the agent hook command, which change `agent-packages`
 owns and which will answer with `Read`; the GitHub Action; the release-candidate exercise.
 
-- `NMS-V1-009`: (proposed 2026-11-09; V1-5838; delivery experimental) Every fallback is printed and listed
+- `NMS-V1-009`: (accepted by the owner, 2026-12-22; V1-5838; delivery experimental) Every fallback is printed and listed
 
 Every full-suite fallback, whether from demotion, kill switch, refusal or UNKNOWN, MUST be printed
 in the run output and listed in the release manifest with its reason. (G1, G2)
@@ -236,7 +236,7 @@ Delivery: experimental, V1-5838. The measurement prints each fallback reason and
 PRs. The plan and run outputs already print theirs. Not delivered: the release manifest and
 demotion, which need NMS-V1-007.
 
-- `NMS-V1-010`: (proposed 2026-11-09; V1-5838; delivery experimental) Replay corpora and their role
+- `NMS-V1-010`: (accepted by the owner, 2026-12-22; V1-5838; delivery experimental) Replay corpora and their role
 
 Plain replay over 200 Corvint, 100 Beamfall and 50 PRs on each held-out repository MUST report
 selection size and over-selection only; it MUST NOT be presented as miss evidence. The held-out
@@ -263,7 +263,7 @@ Delivery: experimental, V1-5838. `list --held-out-draw` builds the 50-PR list fo
 committed draw names and none for another. PRR-V1-004 defines no record format in this tree, so
 the tool reads a `repositories` array of four. Not delivered: the draw and the replay report.
 
-- `NMS-V1-011`: (proposed 2026-11-09; delivery not-started) Agreement figure
+- `NMS-V1-011`: (accepted by the owner, 2026-12-22; delivery not-started) Agreement figure
 
 Owner decision R20 (2026-11-09). The release report MUST state the agreement figure: the share of
 PRs in the soak window whose narrowed-run pass/fail outcome equals the full-run pass/fail outcome

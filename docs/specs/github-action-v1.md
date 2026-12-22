@@ -3,7 +3,7 @@
 Owner: Russell Lewis
 Date: 2026-12-22
 Requirement prefix: `GHA-V1`
-Intent status: proposed (change `github-action`, 2026-11-09; V1-5829)
+Intent status: accepted by the owner on 2026-12-22 (change `github-action`; V1-5829)
 Delivery status: experimental
 Health: KEEP
 Authoritative inputs: change folder `docs/specs/openspec/changes/github-action/` (`proposal.md`,
@@ -12,7 +12,7 @@ Authoritative inputs: change folder `docs/specs/openspec/changes/github-action/`
 
 ## Agent digest
 - Claim: One GitHub Action plans once with the pinned Corvint binary, runs exactly the planned tests in shards, and runs everything whenever the plan cannot be trusted.
-- Status: proposed (change `github-action`, 2026-11-09; V1-5829) / experimental
+- Status: accepted by the owner on 2026-12-22 (change `github-action`; V1-5829) / experimental
 - Exists: `corvint ci`, `corvint test --runner` and the kill switch (V1-5838); no action exists.
 - Blocked on: the `beamfall/corvint-action` repository, the `.github` pull requests, the shadow runs and the cut-over (V1-5829).
 - Read next: Requirements; Delivery and traceability; Rollback.
@@ -35,7 +35,7 @@ says what this tree delivers. Requirements with no such line are not started.
 
 The next requirements block 1.0 (the action core).
 
-- `GHA-V1-001`: (proposed 2026-11-09; V1-5829; delivery experimental) One action plus a starter workflow, no account
+- `GHA-V1-001`: (accepted by the owner, 2026-12-22; V1-5829; delivery experimental) One action plus a starter workflow, no account
 
 Source: G16, G17; review fix F13. `beamfall/corvint-action` MUST provide one composite action plus
 a starter workflow to copy (plan job, run job, result job), MUST need no account and no secret, and
@@ -50,7 +50,7 @@ ships a reusable workflow is open (NEW-CI-2).
 - WHEN the job uses the action on a pull request
 - THEN the action plans and runs the selected tests without requesting any other permission
 
-- `GHA-V1-002`: (proposed 2026-11-09; V1-5829; delivery experimental) Verified binary, pinned version
+- `GHA-V1-002`: (accepted by the owner, 2026-12-22; V1-5829; delivery experimental) Verified binary, pinned version
 
 Source: G16, G15a; owner decision R14 (2026-11-09); review fix F6. Each action release MUST pin one
 exact Corvint version and, for each binary it downloads, the SHA-256 of that binary's archive on
@@ -70,7 +70,7 @@ archive per binary per target (`tools/release-binary/build.go`, `archiveName`, i
 - WHEN the downloaded archive's digest differs from the pinned digest
 - THEN the job fails with a typed message, no binary is executed and no test runs
 
-- `GHA-V1-003`: (proposed 2026-11-09; V1-5829; delivery experimental) Base resolution per event
+- `GHA-V1-003`: (accepted by the owner, 2026-12-22; V1-5829; delivery experimental) Base resolution per event
 
 Source: G16. The base MUST be the merge base of the base and head commits on `pull_request`,
 `merge_group.base_sha` on `merge_group`, and `before` on `push`, deepening the clone as needed. When
@@ -100,7 +100,7 @@ diff taken from `before`). Known limit: if the run for the previous push failed 
 its commits are not in the next push's diff; the scheduled full run (GHA-V1-013) is the backstop.
 Whether to use the last successful run's commit instead is open (NEW-CI-1).
 
-- `GHA-V1-017`: (proposed 2026-11-09; V1-5829; delivery experimental) Pull request diff ends at the tested tree
+- `GHA-V1-017`: (accepted by the owner, 2026-12-22; V1-5829; delivery experimental) Pull request diff ends at the tested tree
 
 Source: review fix F4, settled without the owner. On `pull_request`, `actions/checkout` tests the
 merge commit `refs/pull/N/merge`. The action MUST diff `HEAD^1..HEAD` of that tested merge commit.
@@ -119,7 +119,7 @@ commit's diff as before.
 - WHEN the action runs on the merge checkout
 - THEN the diff is `HEAD^1..HEAD` of the merge commit and the plan selects for the tree under test
 
-- `GHA-V1-018`: (proposed 2026-11-09; V1-5838; delivery experimental) One plan artifact with a digest
+- `GHA-V1-018`: (accepted by the owner, 2026-12-22; V1-5838; delivery experimental) One plan artifact with a digest
 
 Source: owner decision R22 (2026-11-09); review fixes F2, F5. The plan job MUST compute the plan
 once and upload it as one artifact. The plan command MUST write schema-versioned JSON (proposed
@@ -138,7 +138,7 @@ Delivery: experimental, V1-5838, the artifact and every reader in the binary. `i
 the profile; `corvint test --runner`, `ci manifest`, `ci summary` and `ci shadow-report` check the
 digest before they read a member. Not delivered: the action's plan job that uploads it (V1-5829).
 
-- `GHA-V1-004`: (proposed 2026-11-09; V1-5838; delivery experimental) The plan and matrix come from the binary
+- `GHA-V1-004`: (accepted by the owner, 2026-12-22; V1-5838; delivery experimental) The plan and matrix come from the binary
 
 Source: G16, answer 6; owner decision R22 (2026-11-09); review fix F5. The action MUST obtain the
 plan, the per-runner matrix and the shard split from one `corvint` read command (proposed name
@@ -155,7 +155,7 @@ Delivery: experimental, V1-5838. The final name is `corvint ci plan --base SHA -
 line of JSON (`corvint-ci-plan-output/0`) holds the five step outputs and `jobs`. Not delivered: the
 action that exposes them (V1-5829).
 
-- `GHA-V1-005`: (proposed 2026-11-09; V1-5838; delivery experimental) Run exactly the selected tests
+- `GHA-V1-005`: (accepted by the owner, 2026-12-22; V1-5838; delivery experimental) Run exactly the selected tests
 
 Source: G16, PROD-TEST-006; owner decision R22 (2026-11-09); review fix F2. Each matrix entry MUST
 run its runner's selected tests from the plan artifact of GHA-V1-018, through `corvint test
@@ -183,7 +183,7 @@ Delivery: experimental, V1-5838. The selector is `corvint test --runner NAME --p
 A job also refuses a plan for another base, tree or set of declared commands, and one made without
 the kill switch when the job has it. Not delivered: the result job (V1-5829).
 
-- `GHA-V1-006`: (proposed 2026-11-09; V1-5829; delivery experimental) Unsure means run everything
+- `GHA-V1-006`: (accepted by the owner, 2026-12-22; V1-5829; delivery experimental) Unsure means run everything
 
 Source: G16, answer 2, G2. When the binary refuses, times out, or reports UNKNOWN or FULL for a
 runner, that runner MUST run its full suite; when the plan as a whole fails, every runner MUST run
@@ -197,7 +197,7 @@ Delivery: experimental, V1-5838, the part inside the plan command: a selection t
 incomplete, UNKNOWN or FULL gives a full matrix with a one-line reason. Not delivered: the action's
 own full run when the plan command crashes, times out or cannot start (V1-5829).
 
-- `GHA-V1-007`: (proposed 2026-11-09; V1-5829; delivery experimental) The non-code file rule cannot be weakened
+- `GHA-V1-007`: (accepted by the owner, 2026-12-22; V1-5829; delivery experimental) The non-code file rule cannot be weakened
 
 Source: G15b. The action MUST apply the binary's rule for changed non-code files unchanged (full by
 default; narrowed only by an accepted, fault-proven map entry; never narrowed for the G15b list) and
@@ -210,7 +210,7 @@ MUST offer no input that disables or relaxes it.
 Delivery: experimental, V1-5838, the binary's rule in a plan: a change to `go.sum` alone plans every
 Go test. Not delivered: the action, which must offer no input that relaxes it (V1-5829).
 
-- `GHA-V1-008`: (proposed 2026-11-09; V1-5829; delivery experimental) Config and event trust
+- `GHA-V1-008`: (accepted by the owner, 2026-12-22; V1-5829; delivery experimental) Config and event trust
 
 Source: G16; owner decision R23 (2026-11-09); owner decision R24 (2026-11-09); owner decision R31
 (2026-11-09); review fix F7.
@@ -255,7 +255,7 @@ Delivery: experimental, V1-5838, the documentation only: `docs/AUTOMATION.md` "A
 states the threat model and forbids `pull_request_target` checkouts. Not delivered: the action's
 fork, configuration and event rules (V1-5829).
 
-- `GHA-V1-009`: (proposed 2026-11-09; V1-5829; delivery experimental) Kill switch
+- `GHA-V1-009`: (accepted by the owner, 2026-12-22; V1-5829; delivery experimental) Kill switch
 
 Source: G10, G16; owner decision R13 (2026-11-09). When `CORVINT_SELECTION` is `full`, every test
 of every runner MUST run; when it is `full:<runner>[,<runner>]` (for example `full:go,jest`), those
@@ -282,7 +282,7 @@ Delivery: experimental, V1-5838, the binary half. The binary reads the variable 
 parser of NMS-V1-008, and an unknown value exits 2 with `kill-switch-value-unknown` naming it. Not
 delivered: the action's pass-through and the release-candidate exercise (V1-5829).
 
-- `GHA-V1-010`: (proposed 2026-11-09; V1-5829; delivery experimental) One always-running result job
+- `GHA-V1-010`: (accepted by the owner, 2026-12-22; V1-5829; delivery experimental) One always-running result job
 
 Source: G16; owner decision R22 (2026-11-09); review fix F3. The starter workflows MUST include one
 result job with a stable name that runs on every outcome. It MUST compare the expected shard list in
@@ -315,7 +315,7 @@ treats a runner with no selected tests as passing".
 - WHEN the run job is skipped
 - THEN the result job fails, naming both missing shards
 
-- `GHA-V1-011`: (proposed 2026-11-09; V1-5838; delivery experimental) Job summary
+- `GHA-V1-011`: (accepted by the owner, 2026-12-22; V1-5838; delivery experimental) Job summary
 
 Source: G16, G2. The action MUST write a job summary produced by the binary that states, per runner,
 the number of selected and total tests, whether it narrowed or ran fully and why, every fallback
@@ -331,7 +331,7 @@ Delivery: experimental, V1-5838. `corvint ci summary` prints it; `--archive-dige
 digest, which is otherwise `NOT_OBSERVED`. Not delivered: the action's step that writes it
 (V1-5829).
 
-- `GHA-V1-012`: (proposed 2026-11-09; V1-5829; delivery experimental) Platforms
+- `GHA-V1-012`: (accepted by the owner, 2026-12-22; V1-5829; delivery experimental) Platforms
 
 Source: answer 16, G15a, G16. The action MUST run on Linux (amd64, arm64) and macOS (arm64) runners
 and MUST refuse a Windows runner with a typed message.
@@ -340,7 +340,7 @@ and MUST refuse a Windows runner with a typed message.
 - WHEN the job runs on `windows-latest`
 - THEN the action exits non-zero with a message that Windows runners are unsupported in 1.0
 
-- `GHA-V1-013`: (proposed 2026-11-09; V1-5829; delivery experimental) Full mode for periodic runs
+- `GHA-V1-013`: (accepted by the owner, 2026-12-22; V1-5829; delivery experimental) Full mode for periodic runs
 
 Source: answer 6. The action MUST offer `mode: full`, which runs every test and records the plan the
 binary would have produced for the same range. The documented setup MUST include a scheduled full
@@ -350,7 +350,7 @@ run on the default branch (proposed daily).
 - WHEN the scheduled workflow runs in `mode: full`
 - THEN every test runs and the artifact holds both the full results and the plan
 
-- `GHA-V1-014`: (proposed 2026-11-09; V1-5829; delivery experimental) Pinned versions
+- `GHA-V1-014`: (accepted by the owner, 2026-12-22; V1-5829; delivery experimental) Pinned versions
 
 Source: G15a, G17. The action MUST be tagged `v1` (moving major) and `v1.x.y` (fixed, never moved
 or deleted). The documentation MUST recommend pinning by full commit SHA. Every action used inside
@@ -361,7 +361,7 @@ through a new action release.
 - WHEN `v1.2.0` has been published
 - THEN it always resolves to the same commit, and `v1` moves only by a new release
 
-- `GHA-V1-015`: (proposed 2026-11-09; V1-5829; delivery experimental) Licence
+- `GHA-V1-015`: (accepted by the owner, 2026-12-22; V1-5829; delivery experimental) Licence
 
 Source: G17; owner decision R25 (2026-11-09). `beamfall/corvint-action` MUST carry the Apache-2.0
 licence, the same licence as `beamfall/corvint` as a whole (`LICENSING.md`, decision 0586, integ
@@ -375,7 +375,7 @@ repository is Apache-2.0 with no path boundary.
 - WHEN the repository is created
 - THEN its `LICENSE` holds the Apache-2.0 text and the README states it
 
-- `GHA-V1-016`: (proposed 2026-11-09; V1-5829; delivery experimental) Release of the action repository
+- `GHA-V1-016`: (accepted by the owner, 2026-12-22; V1-5829; delivery experimental) Release of the action repository
 
 Source: G15a, extended to the action repository by this proposal (owner to confirm). A pushed
 `v1.x.y` tag MUST run the action's tests on Linux and macOS, then stop; moving `v1` and publishing
@@ -388,7 +388,7 @@ with write permission.
 
 The next requirements are preview at 1.0: specified, never release-blocking.
 
-- `GHA-V1-020`: (proposed 2026-11-09; V1-5838; delivery experimental) Shadow mode and would-be-miss report
+- `GHA-V1-020`: (accepted by the owner, 2026-12-22; V1-5838; delivery experimental) Shadow mode and would-be-miss report
 
 Source: G16 (preview for adopters), G18 (needed on Corvint's own CI before the freeze).
 `mode: shadow` MUST run the full suite, compute the plan for the same range, and report the selected
@@ -406,7 +406,7 @@ the summary section, and `docs/AUTOMATION.md` states the cost. A failure that th
 name to a test is reported as undetermined, never as no miss. Not delivered: `mode: shadow`
 (V1-5829).
 
-- `GHA-V1-021`: (proposed 2026-11-09; V1-5829; delivery experimental) PR comment from the review evidence check
+- `GHA-V1-021`: (accepted by the owner, 2026-12-22; V1-5829; delivery experimental) PR comment from the review evidence check
 
 Source: G16 (preview), G25 item 2; owner decision R4 (2026-11-09); owner decision R23 (2026-11-09);
 review fix F8. A separate workflow triggered by `workflow_run`, the only part holding
@@ -439,7 +439,7 @@ values, and MUST be bounded. In addition:
 - THEN the mention and link are escaped, the string is printed as text and never evaluated, and
   only the workflow's own marked comment is created or updated
 
-- `GHA-V1-022`: (proposed 2026-11-09; V1-5829; delivery experimental) Docs drift step
+- `GHA-V1-022`: (accepted by the owner, 2026-12-22; V1-5829; delivery experimental) Docs drift step
 
 Source: G16 (preview), answer 8; owner decision R4 (2026-11-09). An optional step MUST run the
 `corvint-docs` drift check and report stale documents in the summary. The step is advisory by
@@ -450,7 +450,7 @@ default and MUST NOT fail the job; one documented opt-in input makes it blocking
 - WHEN a change makes a documented command stale
 - THEN the summary lists the page and the cited source
 
-- `GHA-V1-023`: (proposed 2026-11-09; V1-5829; delivery experimental) Flow gaps step
+- `GHA-V1-023`: (accepted by the owner, 2026-12-22; V1-5829; delivery experimental) Flow gaps step
 
 Source: G16 (preview), G11. An optional step MUST report `corvint flows gaps` and the count of
 `unassigned` E2E tests in the summary.
@@ -459,7 +459,7 @@ Source: G16 (preview), G11. An optional step MUST report `corvint flows gaps` an
 - WHEN a pull request adds an E2E test linked to no flow
 - THEN the summary counts it as `unassigned` and the test runs
 
-- `GHA-V1-024`: (proposed 2026-11-09; V1-5829; delivery experimental) Tasks ticket-gate step
+- `GHA-V1-024`: (accepted by the owner, 2026-12-22; V1-5829; delivery experimental) Tasks ticket-gate step
 
 Source: G16 (preview), G9 integration I1; owner decision R7 (2026-11-09). An optional step MUST emit
 the `corvint test` receipt ID as a step output for a ticket gate, and MUST NOT write to any Tasks
@@ -470,7 +470,7 @@ result record), not at a path chosen by the workflow.
 - WHEN the step runs for a pull request that names a ticket
 - THEN the receipt ID is an output and no store is opened for writing
 
-- `GHA-V1-025`: (proposed 2026-11-09; V1-5829; delivery experimental) Starter workflows per runner
+- `GHA-V1-025`: (accepted by the owner, 2026-12-22; V1-5829; delivery experimental) Starter workflows per runner
 
 Source: G16 (preview), G1. The action repository MUST ship one starter workflow for each of the
 seven blocking runners (Go, Vitest, Jest, Playwright, pytest, RSpec, Minitest), each exercised in
@@ -500,7 +500,7 @@ acceptance stays NOT_RUN.
 - WHEN a repository with a merge queue copies a starter unchanged
 - THEN the result job runs on the `merge_group` event and reports the required check
 
-- `GHA-V1-026`: (proposed 2026-11-09; V1-5829; delivery experimental) Index cache reuse
+- `GHA-V1-026`: (accepted by the owner, 2026-12-22; V1-5829; delivery experimental) Index cache reuse
 
 Source: G16 (preview); review ci-agents F15. The action MAY restore a Corvint index from the Actions
 cache. The cache key MUST be the digest of the verified Corvint binary plus the commit the index was
@@ -529,7 +529,7 @@ matches both and passes its integrity check".
 - WHEN the restored index does not hash to the digest recorded at save time
 - THEN the entry is discarded, the index is rebuilt and the plan is unchanged
 
-- `GHA-V1-027`: (proposed 2026-11-09; V1-5829; delivery experimental) Widen-only `always-run` input
+- `GHA-V1-027`: (accepted by the owner, 2026-12-22; V1-5829; delivery experimental) Widen-only `always-run` input
 
 Source: review ci-agents F16 (adopter gap; preview). The action MUST accept an `always-run` input
 that lists tests or test paths to add to every plan. The input MUST only add tests: it MUST NOT
@@ -545,7 +545,7 @@ entry that matches no test in the plan's runners MUST fail the plan job with exi
 - WHEN `always-run` names a path that no runner owns
 - THEN the plan job fails with exit 2 and names the entry
 
-- `GHA-V1-028`: (proposed 2026-11-09; V1-5829; delivery experimental) `working-directory` input
+- `GHA-V1-028`: (accepted by the owner, 2026-12-22; V1-5829; delivery experimental) `working-directory` input
 
 Source: review ci-agents F16 (adopter gap; preview). The action MUST accept a `working-directory`
 input naming a directory inside the checkout. Every Corvint command MUST run there, and the plan
@@ -560,7 +560,7 @@ the plan job with exit 2.
 - WHEN `working-directory` is `../other`
 - THEN the plan job fails with exit 2 and nothing else runs
 
-- `GHA-V1-029`: (proposed 2026-11-09; V1-5829; delivery experimental) Static checks on the action repository
+- `GHA-V1-029`: (accepted by the owner, 2026-12-22; V1-5829; delivery experimental) Static checks on the action repository
 
 Source: review ci-agents F16 (preview). The test workflow of `beamfall/corvint-action` MUST run
 `actionlint` and `zizmor` on every workflow, the composite action and each starter, and MUST fail
@@ -573,7 +573,7 @@ ecosystem so that SHA pins (GHA-V1-014) get update pull requests.
 
 The next requirements cover Corvint's own CI (G18, G27).
 
-- `GHA-V1-030`: (proposed 2026-11-09; V1-5829; delivery experimental) Shadow next to the bespoke scripts
+- `GHA-V1-030`: (accepted by the owner, 2026-12-22; V1-5829; delivery experimental) Shadow next to the bespoke scripts
 
 Source: G18; owner decision R2 (2026-11-09); review fixes F9, F10. Corvint's own CI MUST run the
 action in shadow mode next to the bespoke jobs on every pull request. A pull request matches when
@@ -596,7 +596,7 @@ shadow is the PROD-TEST-012 acceptance, are open (D18).
   pull request in that period
 - THEN the cut-over criterion is met
 
-- `GHA-V1-031`: (proposed 2026-11-09; V1-5829; delivery experimental) What the cut-over replaces
+- `GHA-V1-031`: (accepted by the owner, 2026-12-22; V1-5829; delivery experimental) What the cut-over replaces
 
 Source: G27, G18. At cut-over the action MUST replace `tools/gate-ledger`, `script/gate-receipt`,
 `script/go-archive-gate` and `script/adopter-ci-advisory.sh` (G27), and the bespoke selection inputs
@@ -625,7 +625,7 @@ request is opened.
 - WHEN the cut-over lands
 - THEN `git grep` finds no caller of a removed script or variable outside history files
 
-- `GHA-V1-032`: (proposed 2026-11-09; V1-5829; delivery experimental) Deadline
+- `GHA-V1-032`: (accepted by the owner, 2026-12-22; V1-5829; delivery experimental) Deadline
 
 Source: G18, G10a. If the criterion in GHA-V1-030 is not met by 2026-12-15, the bespoke scripts MUST
 stay for 1.0 and the cut-over MUST be the first 1.0.x change.
@@ -634,7 +634,7 @@ stay for 1.0 and the cut-over MUST be the first 1.0.x change.
 - WHEN only 22 pull requests have matched on 2026-12-15
 - THEN 1.0 ships with the bespoke scripts and the shadow job continues
 
-- `GHA-V1-033`: (proposed 2026-11-09; V1-5829; delivery experimental) Daily full run on Corvint's own main
+- `GHA-V1-033`: (accepted by the owner, 2026-12-22; V1-5829; delivery experimental) Daily full run on Corvint's own main
 
 Source: answer 6, G18. Corvint's own CI MUST run the action in `mode: full` on `main` at least daily
 and report any would-be miss.
@@ -645,7 +645,7 @@ and report any would-be miss.
 
 The next requirements cover release publishing for `beamfall/corvint` (G15a).
 
-- `GHA-V1-040`: (proposed 2026-11-09; V1-5829; delivery experimental) Tag starts the release build, which stops
+- `GHA-V1-040`: (accepted by the owner, 2026-12-22; V1-5829; delivery experimental) Tag starts the release build, which stops
 
 Source: G15a; owner decision R24 (2026-11-09). A pushed, protected version tag MUST start a workflow
 that runs the full Go test and vet commands in both modules, builds `linux/amd64`, `linux/arm64` and
@@ -659,7 +659,7 @@ after approval) is open (D17).
 - WHEN `v1.0.0-rc.1` is pushed
 - THEN the build artifacts exist on the run and no release is published
 
-- `GHA-V1-041`: (proposed 2026-11-09; V1-5829; delivery experimental) Owner approval publishes
+- `GHA-V1-041`: (accepted by the owner, 2026-12-22; V1-5829; delivery experimental) Owner approval publishes
 
 Source: G15a, G10; owner decision R24 (2026-11-09). The publish job MUST run only after owner
 approval in a protected GitHub environment and MUST be the only job with repository or release write
@@ -671,7 +671,7 @@ counted as write permission here. Where GHA-V1-040 to GHA-V1-043 finally live (t
 - WHEN the owner approves the environment
 - THEN the publish job creates the release from the stopped run's artifacts, unchanged
 
-- `GHA-V1-042`: (proposed 2026-11-09; V1-5829; delivery experimental) Protected tags and pinned actions
+- `GHA-V1-042`: (accepted by the owner, 2026-12-22; V1-5829; delivery experimental) Protected tags and pinned actions
 
 Source: G15a. Version tags MUST be protected, every action in the release workflow MUST be pinned by
 full commit SHA, and 1.0 MUST ship no notarization, install script or Homebrew tap.
@@ -680,7 +680,7 @@ full commit SHA, and 1.0 MUST ship no notarization, install script or Homebrew t
 - WHEN a release workflow step names an action by tag
 - THEN the workflow check refuses the change
 
-- `GHA-V1-043`: (proposed 2026-11-09; V1-5829; delivery experimental) The action consumes only these releases
+- `GHA-V1-043`: (accepted by the owner, 2026-12-22; V1-5829; delivery experimental) The action consumes only these releases
 
 Source: G15a, G16. The digests pinned in an action release MUST be copied from the `SHA256SUMS` of a
 release published by GHA-V1-041.
