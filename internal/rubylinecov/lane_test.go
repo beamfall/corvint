@@ -108,6 +108,23 @@ func TestLiveRSpecIsolation(t *testing.T) {
 	checkCalc(t, ix, sorted("./spec/calc_spec.rb[1:1]", "./spec/other_spec.rb[1:1]"), "./spec/calc_spec.rb[1:2]", "./spec/calc_spec.rb[1:3]")
 }
 
+// A dry run reports every example as passed without running it, so its
+// coverage would say that no test reaches any line (LPCV-V0-954).
+func TestLiveRSpecDryRunRefused(t *testing.T) {
+	requireRuby(t, "rspec-core")
+	root := t.TempDir()
+	project(t, root, "rspec")
+	t.Setenv("SPEC_OPTS", "--dry-run")
+	run, err := Collect(context.Background(), Options{Root: root, Work: t.TempDir(), Timeout: 2 * time.Minute,
+		Argv: []string{"ruby", "-e", `require "rspec/core"; exit RSpec::Core::Runner.run(ARGV)`, "spec"}})
+	if err == nil {
+		t.Fatalf("a dry run was collected: %+v", run.Outcomes)
+	}
+	if !strings.Contains(err.Error(), "dry run") {
+		t.Fatalf("error = %v, want the dry run named", err)
+	}
+}
+
 func TestDataDrivenTestUnit(t *testing.T) {
 	requireRuby(t, "test-unit")
 	root := laneProject(t, "require 'test/unit'\nclass LaneTest < Test::Unit::TestCase\n data('one'=>1, 'two'=>2)\n def test_value(value); assert(value > 0); end\nend\n")

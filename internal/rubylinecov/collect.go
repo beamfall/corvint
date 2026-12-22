@@ -123,6 +123,7 @@ type event struct {
 	Version   string               `json:"version"`
 	Status    string               `json:"status"`
 	Loaded    bool                 `json:"loaded"`
+	DryRun    bool                 `json:"dry_run"`
 	ElapsedNS int64                `json:"elapsed_ns"`
 	Lines     map[string][]int32   `json:"lines"`
 	Methods   map[string][]span    `json:"methods"`
@@ -297,6 +298,9 @@ func read(dir string) (*Run, error) {
 	}
 	if suite.framework == nil || suite.framework.Name == "" {
 		return nil, errors.New("rubylinecov: no RSpec, Minitest or test-unit test ran")
+	}
+	if suite.framework.DryRun {
+		return nil, errors.New("rubylinecov: the suite ran as an RSpec dry run, which reports examples as passed without running them")
 	}
 	run := &Run{
 		Runner: fmt.Sprintf("ruby %s %s %s coverage=lines,methods", suite.start.Ruby, suite.framework.Name, suite.framework.Version),
