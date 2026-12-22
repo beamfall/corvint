@@ -20,8 +20,11 @@ import (
 	"go/parser"
 	"go/token"
 	"io"
+	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -185,6 +188,10 @@ func (s *Session) run(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	// Only a file the session has already read may go missing later.
+	if path := absentFile(cfg.Files, digests); path != "" {
+		return &fs.PathError{Op: "stat", Path: path, Err: fs.ErrNotExist}
+	}
 	s.mu.Lock()
 	s.currentIdentity = identity
 	s.currentDigests = digests
@@ -254,6 +261,11 @@ func (s *Session) run(ctx context.Context) error {
 				continue
 			}
 			scope := s.affectedScope(unrun)
+			// A deleted test file may have taken its package with it, so its
+			// directory cannot justify a narrower scope (GLTP-V0-047).
+			if absentFile(slices.Collect(maps.Keys(unrun)), digests) != "" {
+				scope = cfg.Scope
+			}
 			uncovered = false
 			s.mu.Lock()
 			s.currentIdentity = identity
@@ -775,7 +787,9 @@ func diffSnapshot(previous, next map[string]fileStat) []string {
 // path-framed content of every file in files, plus ToolchainVersion. It is
 // an internal debounce/staleness identity, not a canonical GLTP wire value.
 // It also returns each file's content digest, which binds a source anchor
-// to the content the identity names (GLTP-V0-052).
+// to the content the identity names (GLTP-V0-052). A file that does not
+// exist contributes no pair and has no digest, so deleting one changes the
+// identity like any other edit (GLTP-V0-045); any other read error fails.
 func (s *Session) digest(ctx context.Context, files []string) (string, map[string][sha256.Size]byte, error) {
 	sorted := append([]string(nil), files...)
 	sort.Strings(sorted)
@@ -784,6 +798,9 @@ func (s *Session) digest(ctx context.Context, files []string) (string, map[strin
 	var total int64
 	for _, path := range sorted {
 		content, err := readWatchedContent(ctx, path, maxWatchedTotalBytes-total)
+		if errors.Is(err, fs.ErrNotExist) {
+			continue
+		}
 		if err != nil {
 			return "", nil, err
 		}
@@ -797,6 +814,16 @@ func (s *Session) digest(ctx context.Context, files []string) (string, map[strin
 	}
 	io.WriteString(hasher, s.cfg.ToolchainVersion)
 	return hex.EncodeToString(hasher.Sum(nil)), digests, nil
+}
+
+// absentFile returns one of files that digests does not cover, or "".
+func absentFile(files []string, digests map[string][sha256.Size]byte) string {
+	for _, path := range files {
+		if _, ok := digests[path]; !ok {
+			return path
+		}
+	}
+	return ""
 }
 
 // Watched-input bounds (V1-3018): one file over maxWatchedFileBytes, or a

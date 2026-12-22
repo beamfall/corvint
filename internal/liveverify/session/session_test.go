@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -600,6 +601,15 @@ func TestQueuedNarrowSettleKeepsEarlierFallback(t *testing.T) {
 	}
 }
 
+// refuseDigest grows a watched file past the per-file cap, so the next
+// settle's identity cannot be computed.
+func refuseDigest(t *testing.T, path string) {
+	t.Helper()
+	if err := os.Truncate(path, maxWatchedFileBytes+1); err != nil {
+		t.Fatal(err)
+	}
+}
+
 // TestFailedDigestSettleOutlivesQueuedRun covers GLTP-V0-047 when both hold
 // at once: a run queued before a settle whose identity could not be computed
 // covers none of that settle's changes, so starting it must not drop them.
@@ -637,9 +647,7 @@ func TestFailedDigestSettleOutlivesQueuedRun(t *testing.T) {
 		defer s.mu.Unlock()
 		return s.pendingIdentity != ""
 	})
-	if err := os.Remove(extra); err != nil {
-		t.Fatal(err)
-	}
+	refuseDigest(t, extra)
 	saveFile(t, source, "package fixture\n\nconst edited = 1\n")
 	time.Sleep(400 * time.Millisecond)
 	if err := os.WriteFile(filepath.Join(dir, "release"), nil, 0o600); err != nil {
@@ -672,9 +680,7 @@ func TestFailedDigestSettleKeepsFallback(t *testing.T) {
 	if err := os.WriteFile(sourcePath, []byte("package fixture\n\nconst edited = 1\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.Remove(testPath); err != nil {
-		t.Fatal(err)
-	}
+	refuseDigest(t, testPath)
 	time.Sleep(400 * time.Millisecond)
 	if err := os.WriteFile(testPath, []byte(passing+"\n"), 0o644); err != nil {
 		t.Fatal(err)
@@ -682,6 +688,58 @@ func TestFailedDigestSettleKeepsFallback(t *testing.T) {
 	second := waitFor(t, log, hangBound, func(e Event) bool { return e.Sequence == 2 && e.State == StateRunning })
 	if len(second.Scope) != 1 || second.Scope[0] != "./..." {
 		t.Fatalf("run scope after a failed settle = %v, want full scope for the non-test edit", second.Scope)
+	}
+}
+
+// TestDeletedWatchedFileSchedulesFullRun covers GLTP-V0-045 and GLTP-V0-047
+// for a deletion: a pass from before it must not stay the latest result, the
+// run covers the full scope because the file's package may be gone with it,
+// and restoring the file is an ordinary change again.
+func TestDeletedWatchedFileSchedulesFullRun(t *testing.T) {
+	dir := t.TempDir()
+	passing := "package fixture\n\nimport \"testing\"\n\nfunc TestAssertion(t *testing.T) {\n}\n"
+	modPath, testPath := writeModule(t, dir, passing)
+	log := &eventLog{}
+	cfg := baseConfig(t, dir, modPath, testPath, log)
+	if err := os.Mkdir(filepath.Join(dir, "pkg"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	only := filepath.Join(dir, "pkg", "only_test.go")
+	saveFile(t, only, passing)
+	cfg.Files = append(cfg.Files, only)
+	cfg.TestFiles[only] = true
+	ctx, cancel := context.WithCancel(t.Context())
+	done := make(chan error, 1)
+	go func() { done <- Run(ctx, cfg) }()
+	defer func() { cancel(); <-done }()
+
+	first := waitForSequenceTerminal(t, log, 1, StatePassed, hangBound)
+	if err := os.Remove(only); err != nil {
+		t.Fatal(err)
+	}
+	second := waitForSequenceTerminal(t, log, 2, StatePassed, hangBound)
+	if second.Identity == first.Identity || len(second.Scope) != 1 || second.Scope[0] != "./..." {
+		t.Fatalf("run after a deletion = %+v, want a new identity and full scope", second)
+	}
+	saveFile(t, only, passing)
+	third := waitForSequenceTerminal(t, log, 3, StatePassed, hangBound)
+	if third.Identity != first.Identity {
+		t.Fatalf("identity after restoring the file = %s, want %s", third.Identity, first.Identity)
+	}
+}
+
+// TestRunRefusesFileMissingAtStart pins that only a file the session has
+// already read may be absent: one missing at the start is a Config error.
+func TestRunRefusesFileMissingAtStart(t *testing.T) {
+	dir := t.TempDir()
+	modPath, testPath := writeModule(t, dir, "package fixture\n")
+	log := &eventLog{}
+	cfg := baseConfig(t, dir, modPath, testPath, log)
+	missing := filepath.Join(dir, "missing.go")
+	cfg.Files = append(cfg.Files, missing)
+	err := Run(t.Context(), cfg)
+	if !errors.Is(err, fs.ErrNotExist) || !strings.Contains(err.Error(), missing) || len(log.snapshot()) != 0 {
+		t.Fatalf("Run = %v, events %+v, want a refusal naming %s", err, log.snapshot(), missing)
 	}
 }
 
