@@ -48,8 +48,8 @@ Each remaining tool gets one outcome. Reasons and evidence are in `design.md`.
 
 | Tool | Outcome | Reason |
 |---|---|---|
-| `corvint.docs_locate` | stable | Answers "where is this path documented" with line anchors on a plain corpus |
-| `corvint.docs_claims` | stable; the `state`, `qualifier` and `run` selectors stay preview | Claim text can be compared with the pinned lines; those three selectors need supplied records |
+| `corvint.docs_locate` | stable for path lookup; the `query`, `kind` and `paths` inputs stay preview | Answers "where is this path documented" with line anchors on a plain corpus; the CLI verb has no text lookup to compare with |
+| `corvint.docs_claims` | stable; the `state`, `qualifier`, `run` and `paths` inputs stay preview | Claim text can be compared with the pinned lines; the first three need supplied records, and `paths` has no CLI twin |
 | `corvint.docs_find_related` | stable | Relations carry anchors on a plain corpus |
 | `corvint.docs_validate` | still experimental | Returns the same payload as `docs_info` with no passage; its description promises a list of failed checks it does not return |
 | `corvint.docs_inventory` | still experimental | Pages through mixed record types with no closed record shape |
@@ -73,6 +73,9 @@ tool's answer is a strict subset of another tool's answer. No such test exists f
 
 - The three promoted tools must first pass a frozen query set on the three rc.4 repositories.
 - Their CLI verbs `locate`, `claims` and `related` are promoted with them.
+- `paths` returns a different document, `corvint-corpus-batch/1`. That answer stays preview too.
+- Each preview input says so in the description the tool serves, in `docs/MCP-SERVER.md` and in
+  `docs/COMPATIBILITY.md`.
 - The tool table takes its label per tool, which also corrects the three rc.4 tools.
 - A test compares the label of every `docs_*` tool across all published tables.
 
@@ -86,7 +89,8 @@ tool's answer is a strict subset of another tool's answer. No such test exists f
 ### Modified Capabilities
 
 - `compatibility-promise` (CMP-V1-003 item 6, CMP-V1-005): three more tools' schemas become
-  stable and leave the preview list.
+  stable and leave the preview list, except the inputs and the batch answer DTP-V1-002 keeps
+  preview.
 
 ## Impact
 
@@ -94,22 +98,31 @@ tool's answer is a strict subset of another tool's answer. No such test exists f
   `cmd/corvint-docs/testdata/dtp-v1-qualification/`, contract fixtures under
   `internal/mcp/corpusbridge/testdata/dtp-contract/`, `docs/specs/dtp-qualification.json` and one
   qualification build-log entry.
-- Changed code: `internal/capcatalog/mcp.go` (labels), `internal/mcp/corpusbridge/descriptions.go`
-  (the word "experimental" in the trust sentence of stable tools), `tools/rcf-currency`.
+- Changed code: `internal/capcatalog/mcp.go` (labels and preview marks on inputs),
+  `internal/mcp/corpusbridge/descriptions.go` (the word "experimental" in the trust sentence of
+  stable tools, and preview marks on inputs) and `tools/rcf-currency/main.go` (a second pin; the
+  file hard-codes the rc.4 paths, variable, schema and counts today).
 - Changed tests: `cmd/corvint-docs/rcf_qualification_test.go`,
   `internal/mcp/corpusbridge/parity_test.go`, `internal/capcatalog/mcp_table_test.go`.
-- Changed documents and data: `tools/compatibility-table/surfaces.json`, the generated
+- Changed workflow: `.github/workflows/release-gates.yml` sets the new qualification variable empty
+  beside `CORVINT_RCF_QUALIFY`.
+- Changed documents and data: `tools/compatibility-table/surfaces.json` (two existing rows,
+  `docs-search-mcp-schemas` and `mcp-schemas`), the generated
   `docs/COMPATIBILITY.md` and `docs/MCP-SERVER.md`, `docs/CAPABILITIES.md`, `README.md`,
   `docs/RELEASE-NOTES.md`, `docs/specs/compatibility-promise-v1.md`,
   `docs/specs/PRODUCT-PLAN-1.0.md` (PROD-DOCS-009 state only), `.corvint/test-selection.json`.
-- Changed golden: any `tools/list` golden that holds the trust sentence of a stable tool.
-- No change to ranking, the corpus wire, tool inputs or tool outputs.
+- Changed golden: any `tools/list` golden that holds the description of a stable tool or its inputs.
+- No change to `tools/compatibility-table/main.go`. Its catalogue rejects a row ID it does not list,
+  so this change extends an existing row instead of adding one.
+- No change to ranking, the corpus wire, or the names, types and meaning of tool inputs and outputs.
 
 ## Non-goals
 
 - No decision on generated documentation. V1-4859 and V1-4858 own it. `user-docs` owns prose
   guides and does not promote tools.
 - No promise about result order. It stays `preview`.
+- No text lookup or batch flag for the CLI verbs. Promoting those inputs later needs CLI twins and a
+  qualification of their own.
 - No fix to the tools that stay experimental.
 - No change to the rc.4 query set, its digest or its recorded evidence.
 - No tag, publication or claim of independent usefulness.
@@ -120,6 +133,9 @@ tool's answer is a strict subset of another tool's answer. No such test exists f
   in `design.md`.
 - The three tools have not been run on Beamfall, on the pinned public repository or on the whole of
   Corvint.
+- The preview inputs get no qualification evidence from this change. The `repository` input of
+  `docs_locate` and the `kind` and `exclude_kind` filters of `docs_claims` are held by the schema
+  fixtures, but the query set does not require a query that uses them.
 - Tools that need supplied records were not run on a corpus that has them.
 - Whether anyone uses the tools that stay experimental is unknown.
 

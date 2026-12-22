@@ -2094,7 +2094,7 @@ and nothing is written yet. The states were refreshed on 2026-11-09: every folde
 now on disk, so none is "planned". The four `-hardening` rows were added in the same refresh; their
 edges come from the review verdict files and are proposed. The `compatibility-promise`,
 `ticket-taxonomy` and `tasks-store-cutover` rows were added on 2026-11-10. The table has one row
-for each of the 45 folders on disk, and `docs/specs/openspec/README.md` lists the same folders.
+for each of the 46 folders on disk, and `docs/specs/openspec/README.md` lists the same folders.
 
 | Change folder | State | Needs first | Unblocks |
 |---|---|---|---|

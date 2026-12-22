@@ -73,7 +73,7 @@ proposal, and differences from the proposal headers: "Proposal traceability" in 
 The Status column is the folder's acceptance-log row: "waiting for owner" for `pending-owner`
 (the proposal's intent is proposed only), "auto-accepted" for `auto` and "accepted" for `owner`
 (ACR-V1-015). No folder is planned without a `proposal.md` now. Status "archived" means every task
-is ticked and the folder is under `changes/archive/`. The table has one row for each of the 45
+is ticked and the folder is under `changes/archive/`. The table has one row for each of the 46
 folders under `changes/` and for each archived change. The PROD column gives the plan requirements
 the proposal header serves.
 

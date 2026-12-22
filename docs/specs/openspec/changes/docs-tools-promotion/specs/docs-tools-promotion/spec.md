@@ -24,9 +24,19 @@ V1-4859 and V1-4858 own any later outcome of `docs_draft` and `docs_consume`.
 
 The promotion MUST cover exactly `corvint.docs_locate`, `corvint.docs_claims` and
 `corvint.docs_find_related` on `corvint-docs mcp`, and the CLI verbs `corvint-docs docs corpus
-locate`, `claims` and `related`. The `state`, `qualifier` and `run` inputs of `docs_claims`, the
-answers they select, and the result order of all three tools SHALL stay `preview`. Every other
-`docs_*` tool that DTP-V1-001 lists as experimental MUST keep that label.
+locate`, `claims` and `related`. These parts of the three tools SHALL stay `preview`:
+
+- the `query` and `kind` inputs of `docs_locate` and the answers they select. The tool is stable for
+  path lookup only, because the CLI verb `locate` takes a path and no text;
+- the `paths` input of `docs_locate` and of `docs_claims`, and the `corvint-corpus-batch/1` answer
+  it returns, which is a different document with no CLI twin;
+- the `state`, `qualifier` and `run` inputs of `docs_claims` and the answers they select;
+- the result order of all three tools.
+
+A caller MUST be able to see this in three places: the description the tool serves for each preview
+input says that the input is preview, the input's row in `docs/MCP-SERVER.md` says the same, and
+`docs/COMPATIBILITY.md` names each preview input and the batch answer. Every other `docs_*` tool
+that DTP-V1-001 lists as experimental MUST keep that label.
 
 #### Scenario: Status selector stays preview
 
@@ -34,15 +44,36 @@ answers they select, and the result order of all three tools SHALL stay `preview
 - **WHEN** a reader looks up the `state` input of `corvint.docs_claims` in `docs/COMPATIBILITY.md`
 - **THEN** it is listed as `preview`, and the tool's `path` and `query` inputs are `stable`
 
+#### Scenario: Text lookup by locate stays preview
+
+- **GIVEN** the promotion commit has landed
+- **WHEN** a client lists the tools of `corvint-docs mcp`
+- **THEN** the descriptions of the `query`, `kind` and `paths` inputs of `corvint.docs_locate` say
+  they are preview, and the description of its `path` input does not
+
+#### Scenario: Batch answer stays preview
+
+- **GIVEN** the promotion commit has landed
+- **WHEN** a reader looks up the `paths` input of `corvint.docs_claims` in `docs/COMPATIBILITY.md`
+- **THEN** the input and its `corvint-corpus-batch/1` answer are listed as `preview`
+
 ### Requirement: DTP-V1-003 Frozen query set
 
 Before the first qualification run, a query set MUST be committed with its SHA-256 digest. It SHALL
 use the three repositories and commits of the RCF-V1-007 set and hold, for each repository, five
-queries for each promoted tool. `docs_locate` and `docs_claims` MUST each have at least two path
-queries and two text queries. Each query MUST state whether it expects `records` or `empty`, and
-each tool SHALL have at least four queries per repository that expect `records`. The set MUST NOT
-change after the first run; a change starts a new set and a new run. The RCF-V1-007 set MUST NOT
-change.
+queries for each promoted tool, which is 15 for each repository and 45 in all. Every `docs_locate`
+query MUST be a single-path query. `docs_claims` MUST have at least two single-path queries and two
+text queries for each repository. No query SHALL use an input that DTP-V1-002 keeps `preview`, so
+the set gives no evidence for those inputs. Each query MUST state whether it expects `records` or
+`empty`, and each tool SHALL have at least four queries per repository that expect `records`. The
+set MUST NOT change after the first run; a change starts a new set and a new run. The RCF-V1-007 set
+MUST NOT change.
+
+#### Scenario: Query uses a preview input
+
+- **GIVEN** a `docs_locate` entry that gives `query` or `paths` in place of `path`
+- **WHEN** `TestDTPV1003FrozenQuerySet` runs
+- **THEN** it fails and names the entry
 
 #### Scenario: Query edited after a run
 
@@ -56,7 +87,8 @@ For every query of the DTP-V1-003 set, the qualification MUST run the CLI verb a
 against the same corpus artifact and SHALL require all of the following:
 
 - every returned record has an anchor, and every anchor verifies against its pinned blob;
-- every claim text equals the source lines its anchor names;
+- every claim text equals the source lines its anchor names. One trailing newline is ignored on
+  each side, and no other difference is;
 - the CLI and MCP records are byte-equal after RFC 8785 canonical JSON encoding (PROD-DOCS-010);
 - the answer matches the query's stated `records` or `empty` expectation;
 - output stays within the documented bounds;
@@ -92,10 +124,14 @@ record shape the runner does not know MUST fail the run rather than be skipped.
 
 ### Requirement: DTP-V1-006 Stable schemas
 
-The input and output schemas of the three promoted tools MUST be held by committed contract
+The stable input and output members of the three promoted tools MUST be held by committed contract
 fixtures, one schema fixture for each tool and output fixtures for an answer with records and one
-without. A removed, renamed or retyped member SHALL fail the contract tests. The promotion MUST add
-a `stable` row to `tools/compatibility-table/surfaces.json` that names those tests (CMP-V1-002).
+without. A removed, renamed or retyped stable member SHALL fail the contract tests. The fixtures
+MUST NOT hold the inputs DTP-V1-002 keeps `preview` or the `corvint-corpus-batch/1` answer, so a
+change to those does not fail them. The promotion MUST extend the existing `stable` row
+`docs-search-mcp-schemas` of `tools/compatibility-table/surfaces.json` to name the three tools and
+those tests (CMP-V1-002). The notes of that row and of the `preview` row `mcp-schemas` SHALL name
+the preview inputs and the batch answer.
 
 #### Scenario: Field renamed
 
@@ -106,11 +142,12 @@ a `stable` row to `tools/compatibility-table/surfaces.json` that names those tes
 ### Requirement: DTP-V1-007 Published tables agree
 
 The label of every `docs_*` tool MUST agree in each of these that lists it: the capability
-catalog, `docs/MCP-SERVER.md`, `docs/CAPABILITIES.md` and `docs/COMPATIBILITY.md`. The catalog SHALL be the source of
-the label. A tool is `stable` in the first three exactly when `docs/COMPATIBILITY.md` lists its
-schemas as `stable`. The description a stable tool serves MUST NOT call the tool or its evidence
-experimental. The three tools of RCF-V1-006 MUST meet this requirement too, before and
-independently of the promotion.
+catalog, `docs/MCP-SERVER.md`, `docs/CAPABILITIES.md` and `docs/COMPATIBILITY.md`. The catalog SHALL
+be the source of the label. A tool is `stable` in the first three exactly when
+`docs/COMPATIBILITY.md` lists its schemas as `stable`, with or without named preview inputs. The
+description a stable tool serves MUST NOT call the tool or its evidence experimental. It still marks
+the inputs DTP-V1-002 keeps `preview`. The three tools of RCF-V1-006 MUST meet this requirement
+too, before and independently of the promotion.
 
 #### Scenario: Catalog label lags the compatibility table
 
