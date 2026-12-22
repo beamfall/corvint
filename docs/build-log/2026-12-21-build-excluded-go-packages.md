@@ -46,7 +46,8 @@ would decide the exclusion from source text and could drop a package the tests d
 `corvint-test-run/0` gains the outcome value `EXCLUDED`, and `verify-shards` an `excluded` member
 only when it is not empty. An older `verify-shards` reports `FAIL` for a receipt that holds the
 new outcome. A package built only under a tag stays untested until `goFlags` declares the tag, and
-a change to only such packages, a `//go:build ignore` generator included, ends `INCOMPLETE` and
-needs the full gate.
+a change to only such packages ends `INCOMPLETE` and needs the full gate when they have test files.
+One without test files, such as a lone `//go:build ignore` generator, selects no unit, so a change
+to only that package still passes with `no execution unit selected`.
 
 Rollback: revert this change; the refusal returns.

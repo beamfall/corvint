@@ -874,8 +874,10 @@ two requirements make its version name its content and make each receipt carry i
   the result to the outcomes.
   Failure modes: a deleted, emptied, moved or broken package, an unplanned package, a build flag
   the build-context model does not know, an unreadable answer or a changed toolchain message
-  proves nothing, and the run stays `INCOMPLETE`. A change to nothing but a `//go:build ignore`
-  program selects only that package, so its narrowed run is `INCOMPLETE` too.
+  proves nothing, and the run stays `INCOMPLETE`. A change to only an excluded package that has test
+  files selects just that package, so its narrowed run is `INCOMPLETE` too. An excluded package
+  without test files, such as a lone `//go:build ignore` program, selects no unit: a change to only
+  that package runs no test and passes with `no execution unit selected`, as before this rule.
   Non-goals: testing the package under its tags (declare them in `goFlags`); nested modules, whose
   own `./...` is not compared with a plan; the dry-run plan, which still counts the unit.
   Acceptance evidence: `TestSTRV05802*` in `internal/sessiontest` and `cmd/corvint`.
