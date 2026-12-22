@@ -123,13 +123,13 @@ func (graph *moduleGraph) scan(root *affected.Source, builds map[string]bool, sc
 				continue
 			}
 			named = append(named, targets...)
-			shared = shared || configuresProject(code, end-len(call), after)
+			shared = shared || configuresProject(text, code, end-len(call), after)
 		}
 	}
 	for _, end := range wordEnds(code, "projects") {
 		accessor := projectAccessor.FindString(code[end:])
 		if project := accessorProject.FindString(accessor); project != "" {
-			shared = shared || configuresProject(code, end-len("projects"), end+len(project))
+			shared = shared || configuresProject(text, code, end-len("projects"), end+len(project))
 		}
 		targets := graph.resolveAccessor(builds, directory, accessor)
 		if len(targets) == 0 {
@@ -170,16 +170,19 @@ func (graph *moduleGraph) scan(root *affected.Source, builds map[string]bool, sc
 // configuresProject reports whether the project that code[start:after] names is
 // kept or called on, so that it can gain dependencies in this script. Kotlin and
 // Groovy both continue a call chain on the next line.
-func configuresProject(code string, start, after int) bool {
+func configuresProject(text, code string, start, after int) bool {
 	before := trimReceiver(code[:start])
 	rest := strings.TrimLeft(code[after:], " \t\r\n")
-	for strings.HasPrefix(rest, ")") && opensGroup(before) {
+	for strings.HasPrefix(rest, ")") && opensGroup(text, before) {
 		before = strings.TrimRight(before[:len(before)-1], " \t\r\n")
 		rest = strings.TrimLeft(rest[1:], " \t\r\n")
 	}
 	return rest != "" && strings.IndexByte("{.?!", rest[0]) >= 0 ||
 		strings.HasSuffix(before, "=") || opensCall(before, "with")
 }
+
+// projectType is the type argument of a call that takes projects.
+var projectType = regexp.MustCompile(`^<\s*(?:org\.gradle\.api\.)?Project\s*>[ \t]*`)
 
 // trimReceiver returns before without the objects that the name after it is
 // called on: "with(" for "with(rootProject.".
@@ -199,12 +202,14 @@ func trimReceiver(before string) string {
 	}
 }
 
-// opensGroup reports whether before ends in a parenthesis that opens no call's
-// arguments.
-func opensGroup(before string) bool {
-	callee, opened := strings.CutSuffix(before, "(")
-	callee = strings.TrimRight(callee, " \t")
-	return opened && !strings.HasSuffix(callee, ">") && strings.TrimRightFunc(callee, isIdentifier) == callee
+// opensGroup reports whether before, the start of a script's code, ends in a
+// parenthesis that opens no call's arguments. text is the script with its
+// literals, which can name a call too: "implementation"(...).
+func opensGroup(text, before string) bool {
+	opened := strings.HasSuffix(before, "(")
+	callee := strings.TrimRight(text[:max(len(before)-1, 0)], " \t")
+	return opened && (callee == "" || !strings.ContainsRune("\"'`])>", rune(callee[len(callee)-1])) &&
+		strings.TrimRightFunc(callee, isIdentifier) == callee)
 }
 
 func isIdentifier(r rune) bool { return r == '_' || unicode.IsLetter(r) || unicode.IsDigit(r) }
@@ -243,10 +248,8 @@ func projectSetUse(code string) (block, value bool) {
 		// `extensions.configure(...)` and the like configure no project.
 		before := code[:end-len("configure")]
 		rest := strings.TrimLeft(code[end:], " \t")
-		if strings.HasPrefix(rest, "<") {
-			// configure<Project>(...) takes projects; configure<Extension> { } does not.
-			_, rest, _ = strings.Cut(rest, ">")
-			rest = strings.TrimLeft(rest, " \t")
+		if typed := projectType.FindString(rest); typed != "" {
+			rest = rest[len(typed):] // any other type is an extension's
 		}
 		block = block || strings.HasPrefix(rest, "(") && (!strings.HasSuffix(before, ".") || strings.HasSuffix(before, "roject."))
 	}

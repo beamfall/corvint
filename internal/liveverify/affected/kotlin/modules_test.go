@@ -153,6 +153,12 @@ func TestBuildScriptReachesDependentModules_KATV0006(t *testing.T) {
 		{"typed configuration of a project set", map[string]string{
 			"build.gradle.kts": "configure<Project>(subprojects) { dependencies { add(\"api\", project(\":core-api\")) } }\n",
 		}, "core-api", every},
+		{"dependency block on a quoted configuration stays narrow", home("\"implementation\"(project(\":core-api\")) { isTransitive = false }"), "core-api", []string{coreTest, homeTest}},
+		{"dependency block on a backticked configuration stays narrow", home("`implementation`(project(\":core-api\")) { isTransitive = false }"), "core-api", []string{coreTest, homeTest}},
+		{"dependency block on an indexed configuration stays narrow", home("configurations[\"api\"](project(\":core-api\")) { isTransitive = false }"), "core-api", []string{coreTest, homeTest}},
+		{"scoped typed extension stays narrow", map[string]string{
+			"feature/home/build.gradle.kts": "with(extensions) { configure<Android>(\"android\") { } }\ndependencies { implementation(project(\":core-api\")) }\n",
+		}, "core-api", []string{coreTest, homeTest}},
 		{"typed extension stays narrow", map[string]string{
 			"app/build.gradle.kts": "configure<Android> { }\nextensions.configure<Android>(\"android\") { }\ndependencies { implementation((rootProject.project(\":core-api\"))) }\n",
 		}, "app", []string{appTest}},

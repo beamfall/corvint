@@ -74,6 +74,7 @@ func TestLPCVV0090DryRunIsInfrastructure(t *testing.T) {
 		"file in shell":      {file: "ci.rspec", body: "--dry-run\n", argv: []string{"sh -c 'rspec --options ci.rspec'"}, report: stock, want: true},
 		"file in assignment": {file: "ci.rspec", body: "--dry-run\n", argv: []string{"RSPEC_OPTS=-O ci.rspec"}, report: stock, want: true},
 		"attached text in O": {file: ".rspec", body: "--dry-run\n", argv: []string{"-tIO", "spec/models/user_spec.rb"}, report: stock, want: true},
+		"command as text":    {file: ".rspec", body: "--example 'rspec --dry-run prints'\n", report: stock},
 		"text after shorts":  {file: ".rspec", body: "-ce 'supports --dry-run'\n", report: stock},
 		"file after shorts":  {file: "ci.rspec", body: "--dry-run\n", argv: []string{"-bOci.rspec"}, report: stock, want: true},
 		"quoted option":      {file: ".rspec", body: "--example 'a b' \"--dry-run\"\n", report: stock, want: true},
@@ -114,14 +115,16 @@ func TestLPCVV0090OnlyRSpecsOptionReplacesItsFiles(t *testing.T) {
 		write(t, filepath.Join(root, name), "", 0o644)
 	}
 	for command, want := range map[string]string{
-		"python3 -O wrap.py rspec":                   ".rspec",
-		"python3 -O wrap.py":                         ".rspec",
-		"rspec --options clean.rspec":                "",
-		"bundle exec rspec -O clean.rspec":           "",
-		"python3 -O wrap.py bin/rspec -Oclean.rspec": "",
-		"ruby run.rb -- --options clean.rspec":       "",
-		"python3 -O wrap.py ruby run.rb -- --color":  ".rspec",
-		"tool --options clean.rspec sh -c rspec":     ".rspec",
+		"python3 -O wrap.py rspec":                       ".rspec",
+		"python3 -O wrap.py":                             ".rspec",
+		"rspec --options clean.rspec":                    "",
+		"bundle exec rspec -O clean.rspec":               "",
+		"python3 -O wrap.py bin/rspec -Oclean.rspec":     "",
+		"ruby run.rb -- --options clean.rspec":           "",
+		"python3 -O wrap.py ruby run.rb -- --color":      ".rspec",
+		"tool --options clean.rspec sh -c rspec":         ".rspec",
+		"docker exec app rspec -e --options=clean.rspec": ".rspec",
+		"rspec -O clean.rspec spec/rspec":                "",
 	} {
 		if got := dryRunRequested(root, strings.Fields(command)); got != want {
 			t.Errorf("%s: %q, want %q", command, got, want)
@@ -206,7 +209,15 @@ func TestLPCVV0090DryRunInACommandLine(t *testing.T) {
 		{[]string{"bundle", "exec", "rspec", "-e", "supports --dry-run"}, false},
 		{[]string{"parallel_rspec", "--", "-e", "supports --dry-run"}, false},
 		{[]string{"sh", "-c", `exec bundle exec rspec "$@"`, "--", "-e", "supports --dry-run"}, false},
+		{[]string{"rspec", "-e", "rspec --dry-run prints examples"}, false},
+		{[]string{"rspec", "-e", "supports --dry-run", "spec/rspec"}, false},
+		{[]string{"env", "CI=1", "bundle", "exec", "ruby", "-S", "rspec", "-e", "supports --dry-run"}, false},
+		{[]string{"docker", "exec", "app", "bundle", "exec", "rspec", "-e", "supports --dry-run"}, false},
+		{[]string{"ssh", "rspec", "-t", "cd /app && SPEC_OPTS=--dry-run bundle exec rake spec"}, true},
+		{[]string{"ssh", "rspec", "-t", "env SPEC_OPTS=--dry-run rake spec"}, true},
+		{[]string{"docker", "exec", "rspec", "bash", "-ce", "bin/rspec.sh --dry-run"}, true},
 		// Text that cannot be told from the option is refused.
+		{[]string{"docker", "exec", "app", "rspec", "-e", "supports --dry-run"}, true},
 		{[]string{"sh", "-c", "bundle exec rspec -e 'supports --dry-run'"}, true},
 		{[]string{"bin/test", "-e", "supports --dry-run"}, true},
 	} {
@@ -240,12 +251,14 @@ func TestLPCVV0090FilterTextNamesNoOptionsFile(t *testing.T) {
 		{[]string{"rspec", "-e", "-Odry.rspec"}, false},
 		{[]string{"rspec", "-e", "reads --options dry.rspec"}, false},
 		{[]string{"rspec", "--example=reads --options dry.rspec"}, false},
+		{[]string{"bundle", "exec", "rspec", "-e", "runs rspec with --options dry.rspec"}, false},
 		{[]string{"rspec", "--options=dry.rspec"}, true},
 		{[]string{"rspec", "-e", "reads", "-O", "dry.rspec"}, true},
 		{[]string{"sh", "-c", "rspec -O dry.rspec"}, true},
 		{[]string{"ssh", "h", "-t", "rspec -O dry.rspec"}, true},
 		{[]string{"ssh", "rspec", "-t", "rspec -O dry.rspec"}, true},
 		{[]string{"ssh", "rspec", "-t", "rspec --dry-run"}, true},
+		{[]string{"ssh", "rspec", "-t", "SPEC_OPTS='-O dry.rspec' rake spec"}, true},
 		{[]string{"docker", "exec", "rspec", "bash", "-ce", `rspec -O dry.rspec "$@"`, "--"}, true},
 		{[]string{"docker", "run", "-w", "/srv/rspec", "image", "bash", "-ce", `bundle exec rspec -O dry.rspec "$@"`, "--"}, true},
 	} {

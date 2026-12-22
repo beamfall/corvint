@@ -91,14 +91,15 @@ func OptionsAskDryRun(dir string, argv []string, config string) bool {
 // in a command line it holds (sh -c "rspec -O ci.rspec"), asks for a dry run, and
 // whether one replaces the project and home files. Only RSpec's own option does,
 // and a file this host cannot see may not be RSpec's. The text of another of its
-// options (--example "--options=x") names no file, unless it may be a command line.
+// options (--example "--options=x") names no file; where it may be another
+// program's, it may name one but replaces none.
 func namedOptionsFiles(dir string, argv []string) (asks, replaced bool) {
-	own := rspecArgumentsStart(argv)
+	own, certain := rspecArguments(argv)
 	read := map[string]bool{}
 	text := freeText(argv, own)
 	look := func(words []string, own int, text map[int]bool) {
 		for index, word := range words {
-			if text[index] {
+			if certain && text[index] {
 				continue
 			}
 			flag := optionsFileFlag.FindString(word)
@@ -117,12 +118,12 @@ func namedOptionsFiles(dir string, argv []string) (asks, replaced bool) {
 				asks = asks || optionsFileAsksDryRun(path)
 			}
 			info, err := os.Stat(path)
-			replaced = replaced || index >= own && err == nil && info.Mode().IsRegular()
+			replaced = replaced || index >= own && !text[index] && err == nil && info.Mode().IsRegular()
 		}
 	}
 	look(argv, own, text)
 	for index, word := range argv {
-		if inner := strings.FieldsFunc(word, endsShellWord); len(inner) > 1 && (!text[index] || holdsRSpecCommand(word)) {
+		if inner := strings.FieldsFunc(word, endsShellWord); len(inner) > 1 && !(certain && text[index]) {
 			look(inner, len(inner), nil)
 		}
 	}
@@ -130,8 +131,7 @@ func namedOptionsFiles(dir string, argv []string) (asks, replaced bool) {
 }
 
 // freeText holds the index of each word of argv from own on that is or carries
-// the text of an RSpec option. An environment assignment is not one, for the
-// reason that wordsAskDryRun gives.
+// the text of an RSpec option.
 func freeText(argv []string, own int) map[int]bool {
 	text := map[int]bool{}
 	for index := own; index < len(argv); index++ {
@@ -142,17 +142,10 @@ func freeText(argv []string, own int) map[int]bool {
 		text[index] = true
 		if option == argv[index] && !strings.HasSuffix(option, "=") && index+1 < len(argv) {
 			index++
-			text[index] = !assignment.MatchString(argv[index])
+			text[index] = true
 		}
 	}
 	return text
-}
-
-// holdsRSpecCommand reports whether text names rspec as a word. A host or path
-// before the command can look like rspec, which makes such text another program's
-// command line: ssh rspec -t "rspec --dry-run".
-func holdsRSpecCommand(text string) bool {
-	return slices.ContainsFunc(strings.FieldsFunc(text, endsShellWord), namesRSpec)
 }
 
 // endsShellWord reports whether r can end a word of a shell command line, or
@@ -202,27 +195,44 @@ func afterLast(argv []string, named func(string) bool) int {
 
 func namesRSpec(word string) bool { return filepath.Base(word) == "rspec" }
 
-// rspecArgumentsStart is the index in argv from which every word is RSpec's:
-// after the last word that names rspec, or without one after the last "--" when
-// an option follows it, since any other word there may be a command. It is
-// len(argv) when neither shows where RSpec's own arguments start.
-func rspecArgumentsStart(argv []string) int {
-	if slices.ContainsFunc(argv, namesRSpec) {
-		return afterLast(argv, namesRSpec)
+// launcher is a word that can come before rspec and only starts it.
+func launcher(word string) bool {
+	return slices.Contains([]string{"bundle", "exec", "ruby", "-S", "env"}, filepath.Base(word)) || assignment.MatchString(word)
+}
+
+// rspecArguments is the index in argv from which every word is RSpec's, and
+// whether that is certain. It is where rspec is the command that argv runs. A
+// host, container or path can have that name too (ssh rspec -t "rake spec"), so
+// after any other program the last word that names rspec is only a guess. When
+// no word does, RSpec's arguments follow the last "--" if an option comes next,
+// since any other word there may be a command; start is len(argv) when nothing
+// shows where they are.
+func rspecArguments(argv []string) (start int, certain bool) {
+	first := slices.IndexFunc(argv, namesRSpec)
+	if first < 0 {
+		start = afterLast(argv, func(word string) bool { return word == "--" })
+		if start < len(argv) && !strings.HasPrefix(argv[start], "-") {
+			start = len(argv)
+		}
+		return start, true
 	}
-	start := afterLast(argv, func(word string) bool { return word == "--" })
-	if start < len(argv) && !strings.HasPrefix(argv[start], "-") {
-		return len(argv)
+	before := argv[:first]
+	if !slices.ContainsFunc(before, func(word string) bool { return !launcher(word) }) ||
+		first > 1 && filepath.Base(before[first-2]) == "bundle" && before[first-1] == "exec" {
+		return first + 1, true
 	}
-	return start
+	return afterLast(argv, namesRSpec), false
 }
 
 // commandAsksDryRun reports whether the command line argv asks RSpec for a dry
-// run. Before RSpec's own arguments a word may be a command line or an
-// environment assignment, and -t or -e belongs to another program, so any
-// mention of the option there counts, even inside text.
+// run. Outside what are certainly RSpec's own arguments a word may be a command
+// line or an environment assignment, and -t or -e belongs to another program, so
+// any mention of the option there counts, even inside text.
 func commandAsksDryRun(argv []string) bool {
-	own := rspecArgumentsStart(argv)
+	own, certain := rspecArguments(argv)
+	if !certain {
+		own = len(argv)
+	}
 	return slices.ContainsFunc(argv[:own], mentionsDryRun) || wordsAskDryRun(argv[own:])
 }
 
@@ -234,11 +244,6 @@ func wordsAskDryRun(words []string) bool {
 	for _, word := range words {
 		if isText {
 			isText = false
-			// A path or name before the command can look like rspec, which makes
-			// this another program's -e SPEC_OPTS=--dry-run or -t "rspec --dry-run".
-			if (assignment.MatchString(word) || holdsRSpecCommand(word)) && mentionsDryRun(word) {
-				return true
-			}
 			continue
 		}
 		if option := textOption.FindString(word); option != "" {
