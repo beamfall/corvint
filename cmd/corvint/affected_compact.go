@@ -6,7 +6,6 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
-	"os"
 	"sort"
 
 	"github.com/Beamfall/corvint/internal/gateselect"
@@ -14,7 +13,6 @@ import (
 	"github.com/Beamfall/corvint/internal/linecov"
 	"github.com/Beamfall/corvint/internal/liveverify/affected"
 	"github.com/Beamfall/corvint/internal/sessiontest"
-	"github.com/Beamfall/corvint/internal/testrunner/killswitch"
 )
 
 // affectedExcludedDigestPrefix tags the digest of the full exclusion list.
@@ -309,9 +307,9 @@ func affectedDecideVerdict(ctx context.Context, root string, full *affectedRecei
 	testGradleSelection(&input, root, full.Plan.Dirty)
 	// RNC-V1-008: the kill switch corvint test applies decides the verdict
 	// too; a value outside its grammar is refused, as corvint test refuses it.
-	selectionSwitch, err := killswitch.FromEnv(os.Getenv)
+	selectionSwitch, err := affectedSelectionSwitch()
 	if err != nil {
-		return &gokernel.Error{Code: killswitch.CodeUnknown, Message: err.Error()}
+		return err
 	}
 	testInventoryScope(ctx, root, &input, selectionSwitch)
 	verdict := input.SelectionVerdict()

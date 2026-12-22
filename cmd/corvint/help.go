@@ -373,6 +373,14 @@ the existing file-level plan is unchanged. The opt-in --selection-profile
 e2e-line-experimental is experimental and only adds or ranks E2E tests.
 Example: corvint affected --selection-profile e2e-line-experimental --format text
 
+CORVINT_SELECTION=full makes the plan's scope UNKNOWN with the unknown
+kill-switch and the verdict full, so its reader runs every test;
+full:RUNNER[,RUNNER] does the same to each named runner's part of the verdict,
+and corvint affected jobs runs every declared job under either. Any other
+non-empty value, a different case or a stray space included, exits 2 with
+kill-switch-value-unknown and prints no plan (NMS-V1-008).
+Example: CORVINT_SELECTION=full corvint affected --base FULL_COMMIT_ID
+
 The command reads the Git worktree status, builds the multi-language unit graph
 from source text, and writes one affected-plan/1 document to stdout: the
 selector's plan (selected units with witnesses and test counts, an exclusion

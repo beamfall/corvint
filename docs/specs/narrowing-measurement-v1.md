@@ -4,7 +4,7 @@ Owner: Russell Lewis
 Date: 2026-12-22
 Requirement prefix: `NMS-V1`
 Intent status: proposed (change `narrowing-measurement`, 2026-11-09; V1-5828)
-Delivery status: not-started
+Delivery status: experimental
 Health: KEEP
 Authoritative inputs: change folder `docs/specs/openspec/changes/narrowing-measurement/`
 (`proposal.md`, `design.md`, `tasks.md` and `specs/narrowing-measurement/spec.md`) and
@@ -13,8 +13,8 @@ PROD-INT-007 and PROD-INT-008).
 
 ## Agent digest
 - Claim: Each runner's narrowing is measured against a bar frozen before the release candidate, misses first, and one kill switch forces full runs.
-- Status: proposed (change `narrowing-measurement`, 2026-11-09; V1-5828) / not-started
-- Exists: nothing yet.
+- Status: proposed (change `narrowing-measurement`, 2026-11-09; V1-5828) / experimental
+- Exists: the kill switch (NMS-V1-008).
 - Blocked on: the proof repositories (V1-5827) and the owner's bar values for every measured verdict.
 - Read next: Requirements; Delivery and traceability; Rollback.
 
@@ -160,7 +160,7 @@ decision H2 (2026-11-10))
 - THEN the report states a blocking miss for that runner and names both SHAs
 - AND the runner is not recorded as DEMOTED
 
-- `NMS-V1-008`: (proposed 2026-11-09; delivery not-started) Kill switch
+- `NMS-V1-008`: (proposed 2026-11-09; V1-5838; delivery experimental) Kill switch
 
 Owner decision R13 (2026-11-09). `CORVINT_SELECTION` accepts exactly two forms: `full`, which
 forces every runner's plan to FULL, and `full:<runner>[,<runner>]`, which forces each named runner
@@ -187,6 +187,14 @@ pytest, Ruby and GitHub action proposals cite it and do not define their own for
 - GIVEN `CORVINT_SELECTION=ful`
 - WHEN an agent hook asks for the affected tests
 - THEN all tests are selected and the answer names the unknown value
+
+Delivery: experimental, V1-5838. `internal/testrunner/killswitch` is the only parser (`Parse`; `Read`
+for a surface that answers instead of exiting 2). `corvint affected` (every planning form),
+`affected jobs`, `test`, `watch` and `review` exit 2 on an unknown value; `context --path` and the
+MCP `affected` tool withhold the narrowed plan and name the reason. With `full` the plan carries
+scope UNKNOWN and the unknown `kill-switch`, the state every plan reader already runs in full, and
+the compact verdict says full. Not delivered: the agent hook command, which change `agent-packages`
+owns and which will answer with `Read`; the GitHub Action; the release-candidate exercise.
 
 - `NMS-V1-009`: (proposed 2026-11-09; delivery not-started) Every fallback is printed and listed
 
@@ -235,7 +243,11 @@ the same commit is excluded and counted.
 
 ## Delivery and traceability
 
-No requirement is delivered yet.
+Requirements without a row have no delivered part.
+
+| Requirement | Evidence |
+|---|---|
+| `NMS-V1-008` | `internal/testrunner/killswitch`: `TestNMSV1008OneParserForEverySurface`, `TestNMSV1008HookReadingNeverNarrowsOnAnUnknownValue`; `cmd/corvint`: `TestNMSV1008AffectedRefusesUnknownKillSwitch`, `TestNMSV1008AffectedAppliesTheKillSwitch`, `TestNMSV1008AffectedJobsRunUnderTheKillSwitch`, `TestNMSV1008ReviewAndPathBriefFollowTheKillSwitch`, `TestNMSV1008TestEntryPoint`, `TestNMSV1008WatchEntryPoint`; `internal/mcp/toolgroup`: `TestNMSV1008AffectedToolNeverNarrowsOnAnUnknownValue` |
 
 ## Rollback
 

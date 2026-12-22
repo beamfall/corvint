@@ -27,7 +27,7 @@ arm64, Go 1.27.1, at `01b6804`); the worked example at the end is that run.
   since-removed console "carries no authority" (line 25), and decision 0373 took formal host FULL and protected
   authority off the Core path (row 6, line 19); a CI or hook invocation of the same binary gains
   nothing either path lacks. In particular: `affected` never claims omitted tests are safe to skip
-  (`cmd/corvint/help.go:460-461@d5d6e05c`).
+  (`cmd/corvint/help.go:468-469@d5d6e05c`).
 - **Network.** "Local-only; no network or telemetry" (root help support boundary)
   (`cmd/corvint/help.go:293@a8866a48`). Fetching the commits a step needs is the runner's job.
 
@@ -70,9 +70,9 @@ about their safety as a triggered step.
 
 Where each row was verified:
 
-- `affected`: profile `cmd/corvint/affected.go:42@af9fb447`; exits `cmd/corvint/affected.go:918-1010@c510c682`; its
+- `affected`: profile `cmd/corvint/affected.go:42@af9fb447`; exits `cmd/corvint/affected.go:918-1013@50fa11a0`; its
   refusals are emitted without the ledger recorder (`cmd/corvint/main.go:664-669@234e1cc0`); help text
-  "runs no test, writes no repository state" (`cmd/corvint/help.go:460@f024c3ab`).
+  "runs no test, writes no repository state" (`cmd/corvint/help.go:468@f024c3ab`).
 - `impact --base`: profile `internal/contextindex/range_impact.go:24@49493543`; exits and ledger calls
   as for `affected`; envelope
   `cmd/corvint/main.go:873@dedd82e3`; range capacity from `corvint impact --help`. With no snapshot it builds

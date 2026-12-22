@@ -5091,7 +5091,7 @@
     "title": "Narrowing Measurement V1",
     "reqPrefix": "NMS-V1",
     "intent": "proposed (change `narrowing-measurement`, 2026-11-09; V1-5828)",
-    "delivery": "not-started",
+    "delivery": "experimental",
     "claim": "Each runner's narrowing is measured against a bar frozen before the release candidate, misses first, and one kill switch forces full runs.",
     "dependsOn": [],
     "supersededBy": null,

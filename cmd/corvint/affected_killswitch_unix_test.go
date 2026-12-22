@@ -1,0 +1,229 @@
+// SPDX-License-Identifier: Apache-2.0
+
+//go:build !windows
+
+package main
+
+import (
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"regexp"
+	"strings"
+	"testing"
+
+	"github.com/Beamfall/corvint/internal/testid"
+	"github.com/Beamfall/corvint/internal/testrunner/killswitch"
+)
+
+// unknownSelectionValues are values outside the NMS-V1-008 grammar: typos,
+// case, stray whitespace, an empty list item, an unknown runner and the
+// reversed form.
+var unknownSelectionValues = []string{
+	"ful", "FULL", " ", " full", "full ", "full\n", "full:", "full: jest", "full:Jest", "full:jest,", "full:cypress", "go=full",
+}
+
+// refusesUnknownSelection runs args once per unknown value and requires exit
+// 2, the typed code, the value named and nothing on stdout.
+func refusesUnknownSelection(t *testing.T, entry string, args ...string) {
+	t.Helper()
+	for _, value := range unknownSelectionValues {
+		t.Setenv(killswitch.Env, value)
+		code, stdout, stderr := runCLI(t, args...)
+		var refusal struct {
+			Code  string `json:"code"`
+			Error string `json:"error"`
+		}
+		line := strings.TrimSpace(stderr[strings.LastIndex(strings.TrimSpace(stderr), "\n")+1:])
+		if err := json.Unmarshal([]byte(line), &refusal); err != nil {
+			t.Fatalf("%s %q: stderr %s: %v", entry, value, stderr, err)
+		}
+		quoted, _ := json.Marshal(value)
+		if code != 2 || stdout != "" || refusal.Code != killswitch.CodeUnknown || !strings.Contains(refusal.Error, killswitch.Env+"="+string(quoted)) {
+			t.Fatalf("%s %q: exit %d stdout %s stderr %s", entry, value, code, stdout, stderr)
+		}
+	}
+}
+
+// selectionDocument runs args under value and decodes the stdout document.
+func selectionDocument(t *testing.T, value string, args ...string) (map[string]any, string) {
+	t.Helper()
+	t.Setenv(killswitch.Env, value)
+	code, stdout, stderr := runCLI(t, args...)
+	var document map[string]any
+	if code != 0 {
+		t.Fatalf("%q %v: exit %d stderr %s", value, args, code, stderr)
+	}
+	if err := json.Unmarshal([]byte(stdout), &document); err != nil {
+		t.Fatalf("%q %v: %v\n%s", value, args, err, stdout)
+	}
+	return document, stderr
+}
+
+// unsetSelection removes the variable and restores it after the test.
+func unsetSelection(t *testing.T) {
+	t.Helper()
+	t.Setenv(killswitch.Env, "")
+	if err := os.Unsetenv(killswitch.Env); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// NMS-V1-008, GHA-V1-009: every planning form of `corvint affected` refuses a
+// value outside the grammar, before any plan is printed.
+func TestNMSV1008AffectedRefusesUnknownKillSwitch(t *testing.T) {
+	root, _ := jestFixtureRepository(t, true)
+	base := jestFixtureChange(t, root)
+	for name, form := range map[string][]string{
+		"compact": nil, "full": {"--full"}, "summary": {"--summary"},
+		"playwright": {"--playwright-config", "playwright.config.ts"},
+	} {
+		refusesUnknownSelection(t, "affected "+name, append([]string{"--root", root, "affected", "--base", base}, form...)...)
+	}
+	refusesUnknownSelection(t, "affected by-path", "--root", root, "affected", "--by-path", "--path", "src/a.js")
+	refusesUnknownSelection(t, "affected jobs", "--root", root, "affected", "jobs", "--base", base)
+	refusesUnknownSelection(t, "review", "--root", root, "review", "--base", base)
+}
+
+// NMS-V1-008: with the switch unset or empty `corvint affected` plans as
+// before; `full` widens every form to the state its consumers run in full;
+// each `full:<runner>` is accepted, recorded and named on stderr.
+func TestNMSV1008AffectedAppliesTheKillSwitch(t *testing.T) {
+	root := affectedFixtureRepository(t)
+	affectedGit(t, root, "commit", "-q", "--allow-empty", "-m", "next")
+	if err := os.WriteFile(filepath.Join(root, "docs-note.md"), []byte("# note\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	args := []string{"--root", root, "affected", "--base", "HEAD~1"}
+	full := append(append([]string{}, args...), "--full")
+	unsetSelection(t)
+	code, unset, _ := runCLI(t, full...)
+	if code != 0 || strings.Contains(unset, killswitch.Reason) {
+		t.Fatalf("unset: exit %d %s", code, unset)
+	}
+	t.Setenv(killswitch.Env, "")
+	if _, empty, _ := runCLI(t, full...); empty != unset {
+		t.Fatalf("empty value differs from unset:\n%s\n%s", empty, unset)
+	}
+	document, stderr := selectionDocument(t, "full", full...)
+	plan := document["plan"].(map[string]any)
+	if plan["scope"] != "UNKNOWN" || !strings.Contains(selectionJSON(t, plan["unknown"]), `"reason":"kill-switch"`) ||
+		!strings.Contains(selectionJSON(t, document["degradations"]), `"kill-switch"`) || !strings.Contains(stderr, "KILL-SWITCH") || !strings.Contains(stderr, "this plan selects every test") {
+		t.Fatalf("full --full: plan %s stderr %s", selectionJSON(t, document), stderr)
+	}
+	compact, _ := selectionDocument(t, "full", args...)
+	if verdict := selectionJSON(t, compact); !strings.Contains(verdict, `"scope":"full"`) || !strings.Contains(verdict, "kill-switch") {
+		t.Fatalf("full compact: %s", verdict)
+	}
+	for _, runner := range testid.Runners {
+		document, stderr := selectionDocument(t, "full:"+runner, full...)
+		details := selectionJSON(t, document["degradationDetails"])
+		if !strings.Contains(details, "CORVINT_SELECTION=full:"+runner) || !strings.Contains(stderr, "KILL-SWITCH kill-switch: CORVINT_SELECTION=full:"+runner) {
+			t.Fatalf("full:%s: details %s stderr %s", runner, details, stderr)
+		}
+	}
+}
+
+func selectionJSON(t *testing.T, value any) string {
+	t.Helper()
+	raw, err := json.Marshal(value)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(raw)
+}
+
+// NMS-V1-008: a job declaration may hold tests of several runners, so any
+// active switch turns every skipped CI job into one that runs.
+func TestNMSV1008AffectedJobsRunUnderTheKillSwitch(t *testing.T) {
+	root := materializationFixture(t)
+	reuseFixtureWrite(t, root, map[string]string{
+		"docs/a.md":                "# a\n",
+		".github/workflows/ci.yml": "name: CI\n",
+		".corvint/ci-job-inputs.json": `{"profile":"corvint-ci-job-inputs/0","jobs":[` +
+			`{"workflow":".github/workflows/ci.yml","job":"go-interop","paths":["interop/m/"]}]}` + "\n",
+	})
+	base := reuseFixtureCommit(t, root, "base")
+	reuseFixtureWrite(t, root, map[string]string{"docs/a.md": "# changed\n"})
+	reuseFixtureCommit(t, root, "docs")
+	args := []string{"--root", root, "affected", "jobs", "--base", base}
+	for value, want := range map[string]string{"": `"decision":"SKIP"`, "full": `"decision":"RUN"`, "full:jest": `"decision":"RUN"`, "full:go": `"decision":"RUN"`} {
+		document, _ := selectionDocument(t, value, args...)
+		jobs := selectionJSON(t, document["jobs"])
+		if !strings.Contains(jobs, want) || (value != "") != strings.Contains(jobs, `"reason":"kill-switch"`) {
+			t.Fatalf("%q: jobs %s; want %s", value, jobs, want)
+		}
+	}
+}
+
+// NMS-V1-008: the review packet embeds the plan with the switch applied, and
+// a path brief lists no plan while the switch is set or unknown.
+func TestNMSV1008ReviewAndPathBriefFollowTheKillSwitch(t *testing.T) {
+	root, base := guidanceFixture(t)
+	guidanceWrite(t, root, "cmd/demo/main.go", "package main\n// Feature: greeting\nfunc main() { println() }\n")
+	guidanceGit(t, root, "commit", "-qam", "change")
+	review := []string{"--root", root, "review", "--base", base}
+	off, _ := selectionDocument(t, "", review...)
+	if strings.Contains(selectionJSON(t, off), killswitch.Reason) {
+		t.Fatalf("off: %s", selectionJSON(t, off))
+	}
+	on, _ := selectionDocument(t, "full", review...)
+	if got := selectionJSON(t, on); !strings.Contains(got, `"reason":"kill-switch"`) || !strings.Contains(got, `"scope":"UNKNOWN"`) {
+		t.Fatalf("full: %s", got)
+	}
+	brief := []string{"--root", root, "context", "--path", "cmd/demo/main.go"}
+	for value, want := range map[string]string{"": "", "full": killswitch.Reason, "full:jest": killswitch.Reason, "ful": killswitch.CodeUnknown, " full": killswitch.CodeUnknown, "FULL": killswitch.CodeUnknown} {
+		t.Setenv(killswitch.Env, value)
+		code, stdout, stderr := runCLI(t, brief...)
+		if code != 0 || want == "" && strings.Contains(stdout, "kill-switch") || want != "" && !strings.Contains(stdout, want) {
+			t.Fatalf("context --path %q: exit %d stdout %s stderr %s", value, code, stdout, stderr)
+		}
+	}
+}
+
+// NMS-V1-008: `corvint test` refuses a value outside the grammar before
+// planning and starts no runner; unset and empty narrow as before; `full` and
+// `full:jest` run Jest's full command.
+func TestNMSV1008TestEntryPoint(t *testing.T) {
+	root, log := jestFixtureRepository(t, true)
+	base := jestFixtureChange(t, root)
+	args := []string{"--root", root, "test", "--base", base}
+	refusesUnknownSelection(t, "test", args...)
+	refusesUnknownSelection(t, "test --dry-run", append(args, "--dry-run")...)
+	if got := launched(t, log); got != "" {
+		t.Fatalf("a refused value launched Jest:\n%s", got)
+	}
+	calls := map[string]string{}
+	for _, value := range []string{"unset", "", "full", "full:jest", "full:go"} {
+		unsetSelection(t)
+		if value != "unset" {
+			t.Setenv(killswitch.Env, value)
+		}
+		if err := os.Remove(log); err != nil && !os.IsNotExist(err) {
+			t.Fatal(err)
+		}
+		if code, _, stderr := runCLI(t, args...); code != 0 {
+			t.Fatalf("%q: exit %d %s", value, code, stderr)
+		}
+		calls[value] = regexp.MustCompile(`--outputFile=\S+`).ReplaceAllString(launched(t, log), "--outputFile=REPORT")
+	}
+	if calls["unset"] == "jest \n" || calls[""] != calls["unset"] || calls["full:go"] != calls["unset"] || calls["full"] != "jest \n" || calls["full:jest"] != "jest \n" {
+		t.Fatalf("Jest calls by value: %q", calls)
+	}
+}
+
+// NMS-V1-008: `corvint watch`, which answers only narrowed Go selections,
+// refuses a value outside the grammar and a value that names Go; unset, empty
+// and other runners reach the next check.
+func TestNMSV1008WatchEntryPoint(t *testing.T) {
+	root, _ := jestFixtureRepository(t, true)
+	args := []string{"--root", root, "watch", "--index", filepath.Join(t.TempDir(), "absent.idx"), "--once"}
+	refusesUnknownSelection(t, "watch", args...)
+	for value, refused := range map[string]bool{"": false, "full": true, "full:go": true, "full:jest": false, "full:jest,go": true} {
+		t.Setenv(killswitch.Env, value)
+		code, stdout, stderr := runCLI(t, args...)
+		if code != 2 || stdout != "" || strings.Contains(stderr, killswitch.CodeActive) != refused || strings.Contains(stderr, killswitch.CodeUnknown) {
+			t.Fatalf("%q: exit %d stdout %s stderr %s", value, code, stdout, stderr)
+		}
+	}
+}

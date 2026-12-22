@@ -14,6 +14,7 @@ import (
 	"github.com/Beamfall/corvint/internal/liveverify/affected"
 	"github.com/Beamfall/corvint/internal/pathbrief"
 	"github.com/Beamfall/corvint/internal/testevidencedoc"
+	"github.com/Beamfall/corvint/internal/testrunner/killswitch"
 )
 
 // pathContextEvidenceReads bounds the retained test-evidence reads of one path brief.
@@ -170,6 +171,13 @@ func pathContextReasons(reasons []string, fallback string) string {
 // returns why the plan is missing when it cannot.
 func pathContextGraph(ctx context.Context, root, revision string, groups [][]string) (*affected.Graph, string) {
 	files := affected.NormalizePaths(slices.Concat(groups...))
+	// NMS-V1-008: the brief lists a narrowed plan, so with the kill switch set
+	// it lists none and names why.
+	if selectionSwitch, err := affectedSelectionSwitch(); err != nil {
+		return nil, pathContextRefusalCode(err)
+	} else if selectionSwitch.Active() {
+		return nil, killswitch.Reason
+	}
 	switch {
 	case len(files) == 0:
 		return nil, "no-file-at-head"

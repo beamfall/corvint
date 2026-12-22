@@ -6880,7 +6880,7 @@ NMS-V1-004	docs/specs/narrowing-measurement-v1.md	(proposed 2026-11-09; delivery
 NMS-V1-005	docs/specs/narrowing-measurement-v1.md	(proposed 2026-11-09; delivery not-started) Replay source, Go feasibility check	unrecorded	-
 NMS-V1-006	docs/specs/narrowing-measurement-v1.md	(proposed 2026-11-09; delivery not-started) The report states its sample and unc	unrecorded	-
 NMS-V1-007	docs/specs/narrowing-measurement-v1.md	(proposed 2026-11-09; delivery not-started) Freeze and demote	unrecorded	-
-NMS-V1-008	docs/specs/narrowing-measurement-v1.md	(proposed 2026-11-09; delivery not-started) Kill switch	unrecorded	-
+NMS-V1-008	docs/specs/narrowing-measurement-v1.md	(proposed 2026-11-09; V1-5838; delivery experimental) Kill switch	unrecorded	-
 NMS-V1-009	docs/specs/narrowing-measurement-v1.md	(proposed 2026-11-09; delivery not-started) Every fallback is printed and listed	unrecorded	-
 NMS-V1-010	docs/specs/narrowing-measurement-v1.md	(proposed 2026-11-09; delivery not-started) Replay corpora and their role	unrecorded	-
 NMS-V1-011	docs/specs/narrowing-measurement-v1.md	(proposed 2026-11-09; delivery not-started) Agreement figure	unrecorded	-

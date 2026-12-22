@@ -255,6 +255,10 @@ Earlier wording, superseded by R13: the per-runner form `go=full,jest=full`, and
 - WHEN the repository variable is `go=full`
 - THEN the plan step exits 2 naming the value, and the result job fails
 
+Delivery: experimental, V1-5838, the binary half. The binary reads the variable through the one
+parser of NMS-V1-008, and an unknown value exits 2 with `kill-switch-value-unknown` naming it. Not
+delivered: the action's pass-through and the release-candidate exercise (V1-5829).
+
 - `GHA-V1-010`: (proposed 2026-11-09; V1-5829; delivery experimental) One always-running result job
 
 Source: G16; owner decision R22 (2026-11-09); review fix F3. The starter workflows MUST include one

@@ -16,6 +16,7 @@ import (
 	"github.com/Beamfall/corvint/internal/genesis"
 	"github.com/Beamfall/corvint/internal/gokernel"
 	"github.com/Beamfall/corvint/internal/liveverify/affected"
+	"github.com/Beamfall/corvint/internal/testrunner/killswitch"
 )
 
 type guidanceInvocation struct {
@@ -145,9 +146,9 @@ func guidanceError(err error) error {
 func runGuidance(ctx context.Context, in guidanceInvocation, stdout, stderr io.Writer) int {
 	raw, err := compileGuidance(ctx, in, nil)
 	if err != nil {
-		var stale *gokernel.Error
-		if errors.As(err, &stale) && stale.Code == selfBinaryStaleCode {
-			err = stale // AFP-V0-9730: the refusal keeps its own code (V1-5012).
+		var typed *gokernel.Error
+		if errors.As(err, &typed) && (typed.Code == selfBinaryStaleCode || typed.Code == killswitch.CodeUnknown) {
+			err = typed // AFP-V0-9730 (V1-5012), NMS-V1-008: the refusal keeps its own code.
 		} else if refusal := repositoryOwnershipRefusal(ctx, in.Root); refusal != nil {
 			err = refusal
 		} else {
@@ -251,6 +252,10 @@ func reviewGuidance(ctx context.Context, s *genesis.GuidanceSnapshot, in guidanc
 	// RGV-V0-013, AFP-V0-9730 (V1-5012): review.affected is this binary's
 	// plan, so a stale binary refuses before planning, as the standalone
 	// command it must equal does.
+	selectionSwitch, err := affectedSelectionSwitch()
+	if err != nil {
+		return nil, err
+	}
 	freshness := selfBinaryStale(ctx, in.Root)
 	if freshness.Code == selfBinaryStaleCode {
 		return nil, guidanceStaleRefusal(freshness)
@@ -269,7 +274,10 @@ func reviewGuidance(ctx context.Context, s *genesis.GuidanceSnapshot, in guidanc
 	} else if full, err = snapshotReviewAffected(ctx, s, in, paths); err != nil {
 		return nil, err
 	}
-	if err := review.setAffected(degradeGuidanceAffected(full, freshness, out)); err != nil {
+	// NMS-V1-008: the embedded plan carries the kill switch as the standalone
+	// command's does.
+	planned := applyAffectedSwitch(degradeGuidanceAffected(full, freshness, out), selectionSwitch).(affectedReceipt)
+	if err := review.setAffected(planned); err != nil {
 		return nil, err
 	}
 	current, err := s.CurrentRef(ctx)
