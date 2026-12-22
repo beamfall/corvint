@@ -643,3 +643,61 @@ func TestRecordEscapedBound(t *testing.T) {
 		break
 	}
 }
+
+// sampledTable is a table of a leader's group member (PID 10) and escaped
+// children count strong from first, each its own group.
+func sampledTable(first, count int) map[int]Process {
+	table := map[int]Process{10: {PID: 10, PPID: 1, PGID: 10, Start: 1}}
+	for pid := first; pid < first+count; pid++ {
+		table[pid] = Process{PID: pid, PPID: 10, PGID: pid, Start: int64(pid)}
+	}
+	return table
+}
+
+// TestPGOV0007_RecordEscapedDropsExitedIdentities: a long gate that spawns
+// more short-lived escaped processes than the bound keeps a complete record,
+// because an identity the table proves gone no longer needs tracking, while
+// an orphan that is still alive stays recorded (V1-5619).
+func TestPGOV0007_RecordEscapedDropsExitedIdentities(t *testing.T) {
+	seen := map[int]sampled{}
+	orphan := Process{PID: 100, PPID: 1, PGID: 100, Start: 100}
+	table := sampledTable(100, 1)
+	for first := 1000; first < 1000+3*maxEscaped; first += 512 {
+		if !recordEscaped(seen, table, 10) {
+			t.Fatalf("an identity was left untracked with %d alive", len(table)-1)
+		}
+		if len(seen) > maxEscaped {
+			t.Fatalf("%d identities retained beyond the bound", len(seen))
+		}
+		table = sampledTable(first, 512)
+		table[orphan.PID] = orphan
+	}
+	if got, ok := seen[orphan.PID]; !ok || !got.same(orphan) {
+		t.Fatal("a live orphaned identity was dropped")
+	}
+}
+
+// TestPGOV0007_RecordEscapedReplacesReusedPIDAtBound: at the bound, zombie
+// and reused PIDs free their entries for new identities.
+func TestPGOV0007_RecordEscapedReplacesReusedPIDAtBound(t *testing.T) {
+	seen := map[int]sampled{}
+	if !recordEscaped(seen, sampledTable(1000, maxEscaped), 10) {
+		t.Fatal("the bound itself was refused")
+	}
+	table := sampledTable(1000, maxEscaped+1)
+	reused, zombie, added := table[1000], table[1001], table[1000+maxEscaped]
+	reused.Start, zombie.State = 1<<40, StateZombie
+	table[1000], table[1001] = reused, zombie
+	if !recordEscaped(seen, table, 10) || !seen[1000].same(reused) || !seen[added.PID].same(added) {
+		t.Fatal("a proved-gone identity kept its entry over a live one")
+	}
+}
+
+// TestPGOV0007_RecordEscapedLiveBound: more live identities than the bound
+// still leave the record incomplete.
+func TestPGOV0007_RecordEscapedLiveBound(t *testing.T) {
+	seen := map[int]sampled{}
+	if recordEscaped(seen, sampledTable(1000, maxEscaped+1), 10) || len(seen) != maxEscaped {
+		t.Fatalf("a live identity beyond the bound was not reported (%d tracked)", len(seen))
+	}
+}
