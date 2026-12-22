@@ -616,6 +616,17 @@ compatibility-table: ## Regenerate docs/COMPATIBILITY.md from tools/compatibilit
 compatibility-check:
 	@GOCACHE=$(CORVINT_GOCACHE) GOTOOLCHAIN=local go run ./tools/compatibility-table >/dev/null
 
+# rcf-qualify is the owner's RCF-V1-008 docs-search qualification from a clean clone (V1-5689,
+# docs/RELEASE-RUNBOOK.md): it checks out the pinned repositories and builds their corpus artifacts
+# under RCF_QUALIFY_DIR, an absolute path outside this checkout, then asks every pinned query and
+# writes RCF_QUALIFY_DIR/report.json. It needs the network on a first run and is not a gate step.
+RCF_QUALIFY_TEST = HEAVY_REMOTE=0 HEAVY_LOCAL_REASON='the qualification reads and writes RCF_QUALIFY_DIR on this host' $(DOC_GATE_GO_TEST) -v
+.PHONY: rcf-qualify
+rcf-qualify:
+	@case "$(RCF_QUALIFY_DIR)" in /*) ;; *) echo "usage: make rcf-qualify RCF_QUALIFY_DIR=/abs/dir (outside this checkout)" >&2; exit 2 ;; esac
+	@CORVINT_RCF_PREPARE="$(RCF_QUALIFY_DIR)" $(RCF_QUALIFY_TEST) -run '^TestRCFV1008Prepare$$' ./cmd/corvint-docs
+	@CORVINT_RCF_QUALIFY="$(RCF_QUALIFY_DIR)/config.json" $(RCF_QUALIFY_TEST) -run '^TestRCFV1008Qualification$$' ./cmd/corvint-docs
+
 # spec-toolchain-conformance installs the OpenSpec and Spec Kit releases pinned in
 # interop/spec-toolchains/versions.json with checksum verification, runs their validators, and
 # asserts that Corvint's derived obligations equal upstream's own view (STA-V0-011,
