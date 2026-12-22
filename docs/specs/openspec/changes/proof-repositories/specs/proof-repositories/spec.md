@@ -244,8 +244,9 @@ is a second Rails component, and Playwright if freeCodeCamp fails with no passin
 Playwright case is decided: freeCodeCamp failed, and the owner was asked "use JupyterLab as the
 Playwright proof repository, with the 30-minute limit measured as elapsed CI time?" and answered
 "all three approved" on 2026-12-22. That answer approves two things here: JupyterLab as the
-Playwright repository, and the 30-minute limit measured as elapsed CI time. The question has only
-these two parts; this record does not know what the third item was and claims no approval from it.
+Playwright repository, and the 30-minute limit measured as elapsed CI time. They were one of the
+three items; the other two, the freeze on the day `v1.0.0-rc.5` is tagged and TypeScript and
+JavaScript import relations in the documentation index, do not concern this requirement.
 jupyterlab/jupyterlab replaces freeCodeCamp. (G12a, G10; R42 (panel pick) A13)
 
 #### Scenario: Flask fails activity
