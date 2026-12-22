@@ -246,16 +246,30 @@ func TestGraphDigestWalkFacts_AFPV09995(t *testing.T) {
 	}
 }
 
+// AFP-V0-9992: a change that added, modified or retyped the path did not
+// delete it. An unknown status, which is every path of a plan with no base,
+// leaves the checkout to decide.
 func TestShellDeletionRequiresStatus(t *testing.T) {
 	const dirty = "script/stale.sh"
-	g, err := Build(context.Background(), t.TempDir(), shellFake())
+	g, err := Build(context.Background(), t.TempDir(), shellFake(
+		Unit{ID: "shell:script/reader_test.sh", Tests: []string{"script/reader_test.sh"}, PathTokens: []string{dirty}},
+	))
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, status := range []ChangeStatus{ChangeUnknown, ChangeAdded, ChangeModified, ChangeTypeChanged} {
+	for _, status := range []ChangeStatus{ChangeAdded, ChangeModified, ChangeTypeChanged} {
 		plan := Select(g.WithChangeStatus(map[string]ChangeStatus{dirty: status}), []string{dirty})
 		if !slices.ContainsFunc(plan.Unknown, func(u Unknown) bool { return u.Reason == UnknownUnindexedSourcePath }) {
 			t.Errorf("absent %s script: unknowns %v", status, plan.Unknown)
+		}
+	}
+	for name, graph := range map[string]*Graph{
+		"no base": g,
+		"unknown": g.WithChangeStatus(map[string]ChangeStatus{dirty: ChangeUnknown}),
+	} {
+		plan := Select(graph, []string{dirty})
+		if len(plan.Unknown) != 0 || !slices.Equal(plan.SelectedTests(), []string{"script/reader_test.sh"}) {
+			t.Errorf("%s: unknowns %v, selected %v, want only the reader", name, plan.Unknown, plan.SelectedTests())
 		}
 	}
 }
