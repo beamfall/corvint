@@ -11,7 +11,6 @@ import (
 	"strings"
 
 	"github.com/Beamfall/corvint/internal/cem/wire"
-	"github.com/Beamfall/corvint/internal/testrunner"
 )
 
 // The completeness profile (docs/specs/cem-completeness-profile-v0.md,
@@ -301,7 +300,6 @@ func adaptRunnerReceipt(digest, label string, receiptBytes, planBytes []byte) ci
 		run.Opaque = true
 		return run
 	}
-	var plan testrunner.PlanDocument
 	var receipt struct {
 		Profile     string `json:"profile"`
 		PlanSha256  string `json:"planSha256"`
@@ -314,10 +312,11 @@ func adaptRunnerReceipt(digest, label string, receiptBytes, planBytes []byte) ci
 			Complete bool `json:"complete"`
 		} `json:"observation"`
 	}
-	if testrunner.DecodeDocument(planBytes, &plan) != nil || json.Unmarshal(receiptBytes, &receipt) != nil || plan.Profile != testrunner.PlanProfile || receipt.Profile != wire.StableRunnerReceiptProfile || plan.Request.Runner == "" || plan.Request.Runner != receipt.Observation.Runner {
+	plan, err := decodeRunnerPlan(planBytes)
+	if err != nil || json.Unmarshal(receiptBytes, &receipt) != nil || plan.Profile != "corvint-test-runner-plan/0" || receipt.Profile != wire.StableRunnerReceiptProfile || plan.Request.Runner == "" || plan.Request.Runner != receipt.Observation.Runner {
 		return run
 	}
-	if testrunner.Identity(plan) != receipt.PlanSha256 {
+	if plan.identity() != receipt.PlanSha256 {
 		return run
 	}
 	run.Readable, run.Complete = true, receipt.Observation.Complete

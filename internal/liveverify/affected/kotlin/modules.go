@@ -5,6 +5,7 @@ import (
 	"path"
 	"regexp"
 	"strings"
+	"unicode"
 
 	"github.com/Beamfall/corvint/internal/liveverify/affected"
 )
@@ -122,13 +123,13 @@ func (graph *moduleGraph) scan(root *affected.Source, builds map[string]bool, sc
 				continue
 			}
 			named = append(named, targets...)
-			shared = shared || configuresProject(code, end-len(call), after)
+			shared = shared || configuresProject(text, code, end-len(call), after)
 		}
 	}
 	for _, end := range wordEnds(code, "projects") {
 		accessor := projectAccessor.FindString(code[end:])
 		if project := accessorProject.FindString(accessor); project != "" {
-			shared = shared || configuresProject(code, end-len("projects"), end+len(project))
+			shared = shared || configuresProject(text, code, end-len("projects"), end+len(project))
 		}
 		targets := graph.resolveAccessor(builds, directory, accessor)
 		if len(targets) == 0 {
@@ -169,18 +170,91 @@ func (graph *moduleGraph) scan(root *affected.Source, builds map[string]bool, sc
 // configuresProject reports whether the project that code[start:after] names is
 // kept or called on, so that it can gain dependencies in this script. Kotlin and
 // Groovy both continue a call chain on the next line.
-func configuresProject(code string, start, after int) bool {
-	before := strings.TrimRight(code[:start], " \t\r\n")
+func configuresProject(text, code string, start, after int) bool {
+	before := trimReceiver(code[:start])
 	rest := strings.TrimLeft(code[after:], " \t\r\n")
+	for strings.HasPrefix(rest, ")") && opensGroup(text, before) {
+		before = strings.TrimRight(before[:len(before)-1], " \t\r\n")
+		rest = strings.TrimLeft(rest[1:], " \t\r\n")
+	}
 	return rest != "" && strings.IndexByte("{.?!", rest[0]) >= 0 ||
 		strings.HasSuffix(before, "=") || opensCall(before, "with")
 }
 
-// opensCall reports whether before ends in name and the parenthesis that opens
-// its arguments. Kotlin and Groovy both allow a space between the two.
+// projectType is the type argument of a call that takes projects.
+var projectType = regexp.MustCompile(`^<\s*(?:org\.gradle\.api\.)?Project\s*>[ \t]*`)
+
+// trimReceiver returns before without the objects that the name after it is
+// called on: "with(" for "with(rootProject.".
+func trimReceiver(before string) string {
+	for {
+		before = strings.TrimRight(before, " \t\r\n")
+		object, called := strings.CutSuffix(before, ".")
+		if !called {
+			return before
+		}
+		object = strings.TrimSuffix(strings.TrimRight(object, "!? \t\r\n"), "()")
+		rest := strings.TrimRightFunc(object, isIdentifier)
+		if rest == object {
+			return before
+		}
+		before = rest
+	}
+}
+
+// opensGroup reports whether before, the start of a script's code, ends in a
+// parenthesis that opens no call's arguments. text is the script with its
+// literals, which can name a call too: "implementation"(...).
+func opensGroup(text, before string) bool {
+	opened := strings.HasSuffix(before, "(")
+	callee := strings.TrimRight(text[:max(len(before)-1, 0)], " \t")
+	return opened && (statementStart.MatchString(callee) || closesCondition(before[:len(before)-1]) || callee == "" || !strings.ContainsRune("\"'`])>", rune(callee[len(callee)-1])) &&
+		strings.TrimRightFunc(callee, isIdentifier) == callee)
+}
+
+// statementStart is a keyword that an expression follows, so that a parenthesis
+// after it opens no arguments.
+var statementStart = regexp.MustCompile(`(?:^|\W)(?:else|return|in)$`)
+
+// conditionStart is a keyword whose parentheses hold a condition or a loop.
+var conditionStart = regexp.MustCompile(`(?:^|\W)(?:if|while|for)\s*$`)
+
+// closesCondition reports whether code ends in the parenthesis that closes the
+// condition of a statement: "if (enabled)".
+func closesCondition(code string) bool {
+	code = strings.TrimRight(code, " \t")
+	if !strings.HasSuffix(code, ")") {
+		return false
+	}
+	depth := 0
+	for at := len(code) - 1; at >= 0; at-- {
+		switch code[at] {
+		case ')':
+			depth++
+		case '(':
+			depth--
+		}
+		if depth == 0 {
+			return conditionStart.MatchString(code[:at])
+		}
+	}
+	return false
+}
+
+func isIdentifier(r rune) bool { return r == '_' || unicode.IsLetter(r) || unicode.IsDigit(r) }
+
+// opensCall reports whether before ends in name, perhaps with type arguments,
+// and the parenthesis that opens its arguments. Kotlin and Groovy both allow a
+// space between them.
 func opensCall(before, name string) bool {
 	callee, opened := strings.CutSuffix(before, "(")
-	return opened && strings.HasSuffix(strings.TrimRight(callee, " \t"), name)
+	callee = strings.TrimRight(callee, " \t")
+	if typed, ok := strings.CutSuffix(callee, ">"); ok {
+		if at := strings.LastIndexAny(typed, "<>"); at >= 0 && typed[at] == '<' {
+			callee = strings.TrimRight(typed[:at], " \t")
+		}
+	}
+	return opened && strings.HasSuffix(callee, name)
 }
 
 // projectSetUse reports whether a script configures a set of projects in a
@@ -202,7 +276,11 @@ func projectSetUse(code string) (block, value bool) {
 	for _, end := range wordEnds(code, "configure") {
 		// `extensions.configure(...)` and the like configure no project.
 		before := code[:end-len("configure")]
-		block = block || strings.HasPrefix(strings.TrimLeft(code[end:], " \t"), "(") && (!strings.HasSuffix(before, ".") || strings.HasSuffix(before, "roject."))
+		rest := strings.TrimLeft(code[end:], " \t")
+		if typed := projectType.FindString(rest); typed != "" {
+			rest = rest[len(typed):] // any other type is an extension's
+		}
+		block = block || strings.HasPrefix(rest, "(") && (!strings.HasSuffix(before, ".") || strings.HasSuffix(before, "roject."))
 	}
 	return block, value
 }

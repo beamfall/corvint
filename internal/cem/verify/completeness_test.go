@@ -276,11 +276,12 @@ func TestCCPV0005NativePlanIdentityIsTheRunners(t *testing.T) {
 	}
 }
 
-// TestCCPV0005NativePlanMembersMatchThePortableReader binds the plan type to
-// the fixture that TestCCPV0005PortablePlanHasEveryMember reads. The portable
-// reader declares the type again, so a member added here must be added to the
-// fixture and there (CCP-V0-005).
-func TestCCPV0005NativePlanMembersMatchThePortableReader(t *testing.T) {
+// TestCCPV0005NativePlanMembersMatchTheRunner binds the runner's plan type to
+// the fixture that this verifier and the portable one (in
+// TestCCPV0005PortablePlanHasEveryMember) read. Each declares the type again, so
+// a member the runner gains must be added to the fixture and to both
+// (CCP-V0-005).
+func TestCCPV0005NativePlanMembersMatchTheRunner(t *testing.T) {
 	raw, err := os.ReadFile(filepath.Join(repositoryRoot(t), "interop/cem01-go/testdata/runner-plan/every-member.json"))
 	if err != nil {
 		t.Fatal(err)
@@ -290,7 +291,10 @@ func TestCCPV0005NativePlanMembersMatchThePortableReader(t *testing.T) {
 		t.Fatal(err)
 	}
 	if got := testrunner.Identity(plan); got != stableDigest(raw) {
-		t.Errorf("identity %s, want the digest of the fixture", got)
+		t.Errorf("the runner's identity %s, want the digest of the fixture", got)
+	}
+	if read, err := decodeRunnerPlan(raw); err != nil || read.identity() != stableDigest(raw) {
+		t.Errorf("this verifier's identity %s, %v, want the digest of the fixture", read.identity(), err)
 	}
 	var empty func(name string, v reflect.Value)
 	empty = func(name string, v reflect.Value) {

@@ -1009,6 +1009,7 @@
       "interop/cem01-go/testdata/multi-runner/",
       "interop/cem01-go/testdata/non-regular/",
       "interop/cem01-go/testdata/omission/",
+      "interop/cem01-go/testdata/runner-plan/",
       "protocol/cem-1.0/artifacts/",
       "protocol/cem-1.0/manifest.json",
       "protocol/cem-1.0/maps/",
