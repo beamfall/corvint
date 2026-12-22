@@ -75,10 +75,22 @@ func (c Config) identity(ctx context.Context, argv []string) (Identity, error) {
 	}, nil
 }
 
-// inputDrift reports a bound input that no longer has the digest taken before the run. The runner may
-// then have executed other bytes than the receipt names, so the run must not read as passed. The
-// external mode applies the same rule.
+// closingContext bounds one read made after the run. The run may have replaced an input with a very
+// large file, and the caller's own ctx may never end.
+func (c Config) closingContext(ctx context.Context) (context.Context, context.CancelFunc) {
+	timeout := c.Timeout
+	if timeout <= 0 {
+		timeout = defaultTimeout
+	}
+	return context.WithTimeout(ctx, timeout)
+}
+
+// inputDrift reports a bound input that no longer has the digest taken before the run, or that could
+// not be read again within the run's timeout. The runner may then have executed other bytes than the
+// receipt names, so the run must not read as passed. The external mode applies the same rule.
 func (c Config) inputDrift(ctx context.Context, before Identity) *InfrastructureFailure {
+	ctx, cancel := c.closingContext(ctx)
+	defer cancel()
 	tests, testsErr := digestFiles(ctx, c.TestFiles)
 	config, configErr := digestFileContext(ctx, c.ConfigFile)
 	pkg, pkgErr := digestCombined(ctx, c.PackageJSON, c.Lockfile)
@@ -86,7 +98,11 @@ func (c Config) inputDrift(ctx context.Context, before Identity) *Infrastructure
 		maps.Equal(tests, before.TestFileDigests) && config == before.ConfigDigest && pkg == before.PackageDigest {
 		return nil
 	}
-	return &InfrastructureFailure{Reason: "input-identity-changed", Detail: "a bound config, test or package file changed during the run"}
+	detail := "a bound config, test or package file changed during the run"
+	if ctx.Err() != nil {
+		detail = "a bound config, test or package file could not be read again before the timeout or cancellation"
+	}
+	return &InfrastructureFailure{Reason: "input-identity-changed", Detail: detail}
 }
 
 func declaredEnv(keys []string) map[string]string {
@@ -393,7 +409,7 @@ func RunE2E(ctx context.Context, cfg E2EConfig) (Receipt, error) {
 	descendantsGone := serverObs.OwnedProcessGroupCleanup
 	receipt.ServerDescendantsGone = &descendantsGone
 
-	atPublish, err := DigestAppBuildDir(cfg.AppBuildDir)
+	atPublish, err := cfg.closingAppBuild(ctx, cfg.AppBuildDir)
 	if err != nil {
 		return Receipt{}, err
 	}

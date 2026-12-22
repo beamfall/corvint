@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
+	"fmt"
 	"io"
 	"io/fs"
 	"os"
@@ -110,6 +111,28 @@ func digestCombined(ctx context.Context, paths ...string) (string, error) {
 // and empty." An entry that does not resolve to a regular file (a symlink to
 // a directory, a dangling symlink) makes the identity unknown as well.
 func DigestAppBuildDir(dir string) (AppBuildIdentity, error) {
+	return digestAppBuildDir(context.Background(), dir)
+}
+
+// closingAppBuild is the app build identity after the run, bounded by closingContext. Running out of
+// time is an error, not an unknown identity: an unknown identity is never stale, so a build the run
+// replaced would otherwise read as unremarkable. A caller's cancellation is reported by the caller.
+func (c Config) closingAppBuild(ctx context.Context, dir string) (AppBuildIdentity, error) {
+	closing, cancel := c.closingContext(ctx)
+	defer cancel()
+	id, err := digestAppBuildDir(closing, dir)
+	switch {
+	case err == nil:
+		return id, nil
+	case ctx.Err() != nil:
+		return AppBuildIdentity{Unknown: true, Reason: "run was cancelled before the app build was read again"}, nil
+	case closing.Err() != nil:
+		return AppBuildIdentity{}, fmt.Errorf("app build directory could not be read again within the timeout: %w", closing.Err())
+	}
+	return AppBuildIdentity{}, err
+}
+
+func digestAppBuildDir(ctx context.Context, dir string) (AppBuildIdentity, error) {
 	if dir == "" {
 		return AppBuildIdentity{Unknown: true, Reason: "no app build directory configured"}, nil
 	}
@@ -135,7 +158,7 @@ func DigestAppBuildDir(dir string) (AppBuildIdentity, error) {
 			unbindable = rel
 			return filepath.SkipAll
 		}
-		digest, err := digestFile(path)
+		digest, err := digestFileContext(ctx, path)
 		if err != nil {
 			return err
 		}

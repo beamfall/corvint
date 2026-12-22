@@ -162,10 +162,11 @@ func runExternal(ctx context.Context, cfg E2EConfig) (Receipt, error) {
 	postCtx, cancel := context.WithTimeout(context.Background(), time.Second)
 	lifecycle.ReadyAtPublish = externalReady(postCtx, cfg.ServerReadyURL, time.Second, cfg.LoopbackGet) == nil
 	cancel()
-	r.AppBuildAtPublish, err = DigestAppBuildDir(cfg.AppBuildDir)
+	r.AppBuildAtPublish, err = cfg.closingAppBuild(ctx, cfg.AppBuildDir)
 	if err != nil {
 		r.AppBuildAtPublish = AppBuildIdentity{Unknown: true, Reason: err.Error()}
 	}
+	buildUnread := errors.Is(err, context.DeadlineExceeded)
 	r.StaleAppBuild = isStaleAppBuild(r.AppBuildAtStart, r.AppBuildAtPublish)
 	if provider != nil {
 		if !provider.unchanged() {
@@ -191,8 +192,10 @@ func runExternal(ctx context.Context, cfg E2EConfig) (Receipt, error) {
 			setApplicationAttestationFailure(&r, "test-repository-drift")
 		}
 	}
-	after, identityErr := cfg.identity(ctx, argv)
-	lifecycle.InputsUnchanged = identityErr == nil && reflect.DeepEqual(identity, after)
+	closingCtx, closingCancel := cfg.closingContext(ctx)
+	after, identityErr := cfg.identity(closingCtx, argv)
+	closingCancel()
+	lifecycle.InputsUnchanged = identityErr == nil && !buildUnread && reflect.DeepEqual(identity, after)
 	r.Cancelled = obs.Cancelled || ctx.Err() != nil
 	if boundary := externalBoundaryFailure(obs, timeout); boundary != nil {
 		r.Infrastructure = boundary
@@ -207,7 +210,7 @@ func runExternal(ctx context.Context, cfg E2EConfig) (Receipt, error) {
 		lifecycle.InputsUnchanged = false
 	}
 	if !lifecycle.InputsUnchanged {
-		r.Infrastructure = &InfrastructureFailure{Reason: "input-identity-changed", Detail: "bound config, test, package, preflight declaration or declared environment changed"}
+		r.Infrastructure = &InfrastructureFailure{Reason: "input-identity-changed", Detail: "bound config, test, package, preflight declaration or declared environment changed, or an input could not be read again before the timeout or cancellation"}
 	}
 	data, readErr := readBoundedReport(reportPath, jstestreceipt.ExternalOutputLimit)
 	if readErr != nil {
@@ -240,7 +243,9 @@ func runExternal(ctx context.Context, cfg E2EConfig) (Receipt, error) {
 		externalHygiene(r.Tests)
 	}
 	fillRecordedNodeVersion(&r, report)
-	if err := bindQualifiedReport(&r, report); err != nil {
+	bindCtx, bindCancel := cfg.closingContext(ctx)
+	defer bindCancel()
+	if err := bindQualifiedReport(bindCtx, &r, report); err != nil {
 		r.Infrastructure = externalReportFailure(profile, "report-identity-unknown", err.Error())
 	}
 	if cfg.KeepReporters {
@@ -522,7 +527,7 @@ func readBoundedReport(path string, limit int) ([]byte, error) {
 	return data, err
 }
 
-func bindQualifiedReport(r *Receipt, report qualifiedReport) error {
+func bindQualifiedReport(ctx context.Context, r *Receipt, report qualifiedReport) error {
 	r.Schedule = report.Schedule
 	if err := jstestreceipt.ConfigInputsWithinBounds(report.ConfigFiles); err != nil {
 		return err
@@ -532,7 +537,7 @@ func bindQualifiedReport(r *Receipt, report qualifiedReport) error {
 	}
 	r.Identity.ConfigInputDigests = report.ConfigFiles
 	for path, digest := range report.ConfigFiles {
-		current, err := digestFile(path)
+		current, err := digestFileContext(ctx, path)
 		if err != nil || current != digest {
 			r.External.InputsUnchanged = false
 			return errors.New("config-input-drift")

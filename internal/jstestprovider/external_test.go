@@ -598,7 +598,7 @@ func TestQualifiedReportConfigInputBounds(t *testing.T) {
 		}
 		report.ConfigFiles[helper] = digest
 	}
-	if err := bindQualifiedReport(&r, report); err != nil {
+	if err := bindQualifiedReport(context.Background(), &r, report); err != nil {
 		t.Fatalf("301 config inputs within both bounds refused: %v", err)
 	}
 	if len(r.Identity.ConfigInputDigests) != 301 || !QualifiedReceiptBindingReady(r, r.Tests[0]) {
@@ -610,7 +610,7 @@ func TestQualifiedReportConfigInputBounds(t *testing.T) {
 		report.ConfigFiles[fmt.Sprintf("/missing/helper-%d.cjs", i)] = "digest"
 	}
 	want := fmt.Sprintf("config-inputs-overflow: observed %d config inputs, limit %d", jstestreceipt.ExternalMaxConfigInputs+1, jstestreceipt.ExternalMaxConfigInputs)
-	if err := bindQualifiedReport(&r, report); err == nil || err.Error() != want {
+	if err := bindQualifiedReport(context.Background(), &r, report); err == nil || err.Error() != want {
 		t.Fatalf("config input count overflow err=%v, want %q", err, want)
 	}
 
@@ -626,7 +626,7 @@ func TestQualifiedReportConfigInputBounds(t *testing.T) {
 		t.Fatalf("byte-bound fixture also exceeds the count bound: %d", len(report.ConfigFiles))
 	}
 	want = fmt.Sprintf("config-inputs-overflow: observed %d config input bytes, limit %d", size, jstestreceipt.ExternalMaxConfigInputBytes)
-	if err := bindQualifiedReport(&r, report); err == nil || err.Error() != want {
+	if err := bindQualifiedReport(context.Background(), &r, report); err == nil || err.Error() != want {
 		t.Fatalf("config input byte overflow err=%v, want %q", err, want)
 	}
 	if failure := externalReportFailure(SensitiveExternalProfile, "report-identity-unknown", want); failure.Detail != "untrusted reporter output rejected" {
@@ -664,7 +664,7 @@ func TestQualifiedReportNamesUnboundSetupProjectFiles(t *testing.T) {
 	}
 
 	r, report := fixture()
-	err = bindQualifiedReport(&r, report)
+	err = bindQualifiedReport(context.Background(), &r, report)
 	want := "test-file-unbound: " + setupFile + " (not passed with --test-file)"
 	if err == nil || err.Error() != want {
 		t.Fatalf("setup-project run err=%v, want %q", err, want)
@@ -675,7 +675,7 @@ func TestQualifiedReportNamesUnboundSetupProjectFiles(t *testing.T) {
 
 	r, report = fixture()
 	r.Identity.TestFileDigests[setupFile] = "setup"
-	if err := bindQualifiedReport(&r, report); err != nil {
+	if err := bindQualifiedReport(context.Background(), &r, report); err != nil {
 		t.Fatalf("setup file bound with --test-file still refused: %v", err)
 	}
 	for _, test := range r.Tests {
@@ -687,7 +687,7 @@ func TestQualifiedReportNamesUnboundSetupProjectFiles(t *testing.T) {
 	r, report = fixture()
 	r.Identity.TestFileDigests[setupFile] = "changed"
 	delete(report.Files, "/repo/test.cjs")
-	err = bindQualifiedReport(&r, report)
+	err = bindQualifiedReport(context.Background(), &r, report)
 	want = "test-file-unbound: " + setupFile + " (reporter digest differs from the --test-file digest); /repo/test.cjs (not digested by the reporter)"
 	if err == nil || err.Error() != want {
 		t.Fatalf("cause detail err=%v, want %q", err, want)
@@ -705,7 +705,7 @@ func TestQualifiedReportNamesUnboundSetupProjectFiles(t *testing.T) {
 		r.Tests = append(r.Tests, extra)
 	}
 	report.Tests = r.Tests
-	err = bindQualifiedReport(&r, report)
+	err = bindQualifiedReport(context.Background(), &r, report)
 	want = "test-file-unbound: /repo/auth.setup.cjs (not passed with --test-file)"
 	for i := range 7 {
 		want += fmt.Sprintf("; /repo/extra-%02d.cjs (not passed with --test-file)", i)
