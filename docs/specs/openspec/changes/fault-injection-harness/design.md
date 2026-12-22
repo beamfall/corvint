@@ -35,8 +35,9 @@ Status: proposed (2026-11-09). Requirement text lives in `specs/fault-injection-
    receipt (owner decision R19 (2026-11-09)).
 10. "Line-level proven" means zero-miss with plans at line granularity (review release-tasks 21).
 11. The Playwright set holds at least 20 faults in code reached by a linked flow; the flows are the
-    10 flows and at least 40 owner-accepted links on the freeCodeCamp pin, frozen before the set is
-    sealed (decided 2026-11-09 under R42, A16; FIH-V1-002, PRR-V1-003).
+    10 flows and at least 40 owner-accepted links on the JupyterLab pin, frozen before the set is
+    sealed (decided 2026-11-09 under R42, A16; FIH-V1-002, PRR-V1-003; repository changed from
+    freeCodeCamp 2026-12-22, PRR-V1-010).
 12. The cost check runs in two steps: full-suite timing of the seven pinned repositories by
     2026-11-16, then the one-PR-per-runner probe by 2026-11-27. Budget 96 host-hours inside the M7
     window (2026-12-08 to the freeze); over budget, three measures apply in order, and a remaining

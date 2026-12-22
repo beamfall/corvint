@@ -1,0 +1,162 @@
+{
+  "profile": "proof-repositories-pool/1",
+  "family": "python",
+  "fixture": true,
+  "entries": [
+    {
+      "slug": "fixture/python-c",
+      "url": "https://github.com/fixture/python-c",
+      "runner": "pytest",
+      "licence": {
+        "status": "OBSERVED",
+        "text": "MIT",
+        "method": "fixture",
+        "source": "https://api.example.invalid/fixture",
+        "date": "2026-12-22"
+      },
+      "mergedPullRequests": {
+        "status": "OBSERVED",
+        "value": 300,
+        "method": "fixture",
+        "source": "https://api.example.invalid/fixture",
+        "date": "2026-12-22"
+      },
+      "untouched": {
+        "result": "untouched",
+        "searches": [
+          {
+            "scope": "fixture",
+            "query": "fixture/python-c",
+            "date": "2026-12-22",
+            "matches": []
+          }
+        ]
+      },
+      "notes": []
+    },
+    {
+      "slug": "fixture/python-a",
+      "url": "https://github.com/fixture/python-a",
+      "runner": "pytest",
+      "licence": {
+        "status": "OBSERVED",
+        "text": "MIT",
+        "method": "fixture",
+        "source": "https://api.example.invalid/fixture",
+        "date": "2026-12-22"
+      },
+      "mergedPullRequests": {
+        "status": "OBSERVED",
+        "value": 300,
+        "method": "fixture",
+        "source": "https://api.example.invalid/fixture",
+        "date": "2026-12-22"
+      },
+      "untouched": {
+        "result": "untouched",
+        "searches": [
+          {
+            "scope": "fixture",
+            "query": "fixture/python-a",
+            "date": "2026-12-22",
+            "matches": []
+          }
+        ]
+      },
+      "notes": []
+    },
+    {
+      "slug": "fixture/python-d",
+      "url": "https://github.com/fixture/python-d",
+      "runner": "pytest",
+      "licence": {
+        "status": "OBSERVED",
+        "text": "MIT",
+        "method": "fixture",
+        "source": "https://api.example.invalid/fixture",
+        "date": "2026-12-22"
+      },
+      "mergedPullRequests": {
+        "status": "OBSERVED",
+        "value": 300,
+        "method": "fixture",
+        "source": "https://api.example.invalid/fixture",
+        "date": "2026-12-22"
+      },
+      "untouched": {
+        "result": "untouched",
+        "searches": [
+          {
+            "scope": "fixture",
+            "query": "fixture/python-d",
+            "date": "2026-12-22",
+            "matches": []
+          }
+        ]
+      },
+      "notes": []
+    },
+    {
+      "slug": "fixture/python-b",
+      "url": "https://github.com/fixture/python-b",
+      "runner": "pytest",
+      "licence": {
+        "status": "OBSERVED",
+        "text": "MIT",
+        "method": "fixture",
+        "source": "https://api.example.invalid/fixture",
+        "date": "2026-12-22"
+      },
+      "mergedPullRequests": {
+        "status": "OBSERVED",
+        "value": 300,
+        "method": "fixture",
+        "source": "https://api.example.invalid/fixture",
+        "date": "2026-12-22"
+      },
+      "untouched": {
+        "result": "untouched",
+        "searches": [
+          {
+            "scope": "fixture",
+            "query": "fixture/python-b",
+            "date": "2026-12-22",
+            "matches": []
+          }
+        ]
+      },
+      "notes": []
+    },
+    {
+      "slug": "fixture/python-e",
+      "url": "https://github.com/fixture/python-e",
+      "runner": "pytest",
+      "licence": {
+        "status": "OBSERVED",
+        "text": "MIT",
+        "method": "fixture",
+        "source": "https://api.example.invalid/fixture",
+        "date": "2026-12-22"
+      },
+      "mergedPullRequests": {
+        "status": "OBSERVED",
+        "value": 300,
+        "method": "fixture",
+        "source": "https://api.example.invalid/fixture",
+        "date": "2026-12-22"
+      },
+      "untouched": {
+        "result": "untouched",
+        "searches": [
+          {
+            "scope": "fixture",
+            "query": "fixture/python-e",
+            "date": "2026-12-22",
+            "matches": []
+          }
+        ]
+      },
+      "notes": []
+    }
+  ]
+}

@@ -7660,6 +7660,17 @@ PPA-V0-012	docs/specs/proof-preserving-abstraction-v0.md	The package MUST remain
 PPA-V0-013	docs/specs/proof-preserving-abstraction-v0.md	P0 MUST remain library-only and experimental. No runtime, CLI, query, compaction	unrecorded	-
 PPA-V0-014	docs/specs/proof-preserving-abstraction-v0.md	Source qualification is an adapter responsibility. A CEM relation, documentation	unrecorded	-
 PPA-V0-015	docs/specs/proof-preserving-abstraction-v0.md	Promotion requires 100% rejection of at least 10,000 hostile strengthening mutan	unrecorded	-
+PRR-V1-001	docs/specs/proof-repositories-v1.md	(proposed 2026-11-09; delivery partial) The selection rule is measured, then	unrecorded	-
+PRR-V1-002	docs/specs/proof-repositories-v1.md	(proposed 2026-11-09; delivery partial) Seven named repositories	unrecorded	-
+PRR-V1-003	docs/specs/proof-repositories-v1.md	(proposed 2026-11-09; delivery partial) Manifest pins everything	unrecorded	-
+PRR-V1-004	docs/specs/proof-repositories-v1.md	(proposed 2026-11-09; delivery partial) Four held-out repositories, drawn from	unrecorded	-
+PRR-V1-005	docs/specs/proof-repositories-v1.md	(proposed 2026-11-09; delivery experimental) Untouched means untouched	unrecorded	-
+PRR-V1-006	docs/specs/proof-repositories-v1.md	(proposed 2026-11-09; delivery not-started) One hundred frozen faults per held-o	unrecorded	-
+PRR-V1-007	docs/specs/proof-repositories-v1.md	(proposed 2026-11-09; delivery partial) No flows on held-out repositories	unrecorded	-
+PRR-V1-008	docs/specs/proof-repositories-v1.md	(proposed 2026-11-09; delivery partial) Held-out blocking conditions	unrecorded	-
+PRR-V1-009	docs/specs/proof-repositories-v1.md	(proposed 2026-11-09; delivery partial) Where and when held-out runs happen	unrecorded	-
+PRR-V1-010	docs/specs/proof-repositories-v1.md	(proposed 2026-11-09; delivery partial) Swaps are made by rule and reported	unrecorded	-
+PRR-V1-011	docs/specs/proof-repositories-v1.md	(proposed 2026-11-09; delivery experimental) Held-out candidate pools	unrecorded	-
 PT-V0-001	docs/specs/proof-tour-v0.md	The fresh tour MUST create a labelled disposable synthetic Git fixture in a new	unrecorded	-
 PT-V0-002	docs/specs/proof-tour-v0.md	The tour MUST execute actual installed Corvint query/context/impact/affected and	unrecorded	-
 PT-V0-003	docs/specs/proof-tour-v0.md	The producer MUST derive the exact documented canonical diff profile, use	unrecorded	-

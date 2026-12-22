@@ -1532,6 +1532,18 @@
       ]
     },
     {
+      "paths": "tools/proof-repositories/README.md",
+      "tests": [
+        "internal/liveverify/affected/liverepo/ownership_completeness_test.go"
+      ]
+    },
+    {
+      "paths": "tools/proof-repositories/testdata/**",
+      "tests": [
+        "internal/liveverify/affected/liverepo/ownership_completeness_test.go"
+      ]
+    },
+    {
       "paths": "tools/release-binary/**",
       "tests": [
         "cmd/corvint-docs/rcf_qualification_test.go"

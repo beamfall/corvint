@@ -1,0 +1,185 @@
+{
+  "profile": "proof-repositories-manifest/1",
+  "role": "named",
+  "runner": "playwright",
+  "repository": {
+    "slug": "jupyterlab/jupyterlab",
+    "url": "https://github.com/jupyterlab/jupyterlab",
+    "sha": "9ae268ffc733aba7470b60bcd877e68e35c68354",
+    "commitDate": "2026-12-21"
+  },
+  "lockfiles": [
+    {
+      "path": "galata/package.json",
+      "kind": "dependency-manifest",
+      "sha256": "eaa988e15c4fe4436b417cd874addf1b81566b865c6f76ec1db3d8fb158a0573"
+    },
+    {
+      "path": "package.json",
+      "kind": "dependency-manifest",
+      "sha256": "3613057704c60a42ec968e8e5c24ecf738495efbcced86dc0c63130b6239be7d"
+    },
+    {
+      "path": "pyproject.toml",
+      "kind": "dependency-manifest",
+      "sha256": "ccc3d005c0497911148b77ea4286f49f9cb5bf47caf92e26cc81e79a6c847230"
+    },
+    {
+      "path": "yarn.lock",
+      "kind": "lockfile",
+      "sha256": "3b007aeee9780f48d52b8d78f2b175fa690d29c13110aade11578c987edd4df6"
+    }
+  ],
+  "toolchains": [
+    {
+      "name": "node",
+      "version": ">=20.0.0",
+      "source": "jupyterlab/staging/package.json engines"
+    },
+    {
+      "name": "python",
+      "version": ">=3.11",
+      "source": "pyproject.toml requires-python"
+    },
+    {
+      "name": "yarn",
+      "version": "3.5.0",
+      "source": "package.json packageManager"
+    },
+    {
+      "name": "playwright",
+      "version": "1.66.1",
+      "source": "yarn.lock"
+    }
+  ],
+  "browserBuild": {
+    "status": "OBSERVED",
+    "text": "chromium 161.0.8219.4, revision 1260",
+    "method": "browser build that Playwright 1.66.1 installs",
+    "source": "https://api.github.com/repos/microsoft/playwright/contents/packages/playwright-core/browsers.json?ref=v1.66.1",
+    "date": "2026-12-22"
+  },
+  "imageDigest": {
+    "status": "NOT_OBSERVED",
+    "reason": "no runner image has been built for this pin"
+  },
+  "mirror": "",
+  "measured": {
+    "licence": {
+      "status": "OBSERVED",
+      "text": "BSD-3-Clause",
+      "method": "repository licence reported by the GitHub API",
+      "source": "https://api.github.com/repos/jupyterlab/jupyterlab",
+      "commit": "9ae268ffc733aba7470b60bcd877e68e35c68354",
+      "date": "2026-12-22"
+    },
+    "tests": {
+      "status": "OBSERVED",
+      "value": 950,
+      "method": "sum of the Running N tests lines of the Chromium jobs: jupyterlab 804, documentation 81, galata 60, memory-leak 4, csp 1; the Firefox jobs repeat the 804 and count once",
+      "source": "https://api.github.com/repos/jupyterlab/jupyterlab/actions/runs/50808139092/jobs",
+      "commit": "9ae268ffc733aba7470b60bcd877e68e35c68354",
+      "date": "2026-12-22"
+    },
+    "suiteMinutes": {
+      "status": "OBSERVED",
+      "value": 14.675,
+      "method": "median elapsed CI time by the suiteTime definition of rule.json; elapsed time of a run from its jobs at /actions/runs/ID/jobs. 19 Playwright shards in Chromium and Firefox and four other jobs.",
+      "source": "https://api.github.com/repos/jupyterlab/jupyterlab/actions/workflows/12104641/runs?branch=main&created=%3C%3D2026-12-21T23:59:59Z",
+      "date": "2026-12-22",
+      "workflow": ".github/workflows/galata.yml",
+      "count": 20,
+      "runs": [
+        { "id": 50864484019, "attempt": 1, "event": "schedule", "createdAt": "2026-12-21T18:02:04Z", "commit": "9ae268ffc733aba7470b60bcd877e68e35c68354", "minutes": 14.98 },
+        { "id": 50808139092, "attempt": 1, "event": "push", "createdAt": "2026-12-21T13:11:32Z", "commit": "9ae268ffc733aba7470b60bcd877e68e35c68354", "minutes": 14.18 },
+        { "id": 50796162076, "attempt": 1, "event": "schedule", "createdAt": "2026-12-21T12:02:13Z", "commit": "9007ee13c20c619ab009623f00d576ced10a6f8f", "minutes": 16.27 },
+        { "id": 50739933245, "attempt": 1, "event": "schedule", "createdAt": "2026-12-21T06:03:42Z", "commit": "9007ee13c20c619ab009623f00d576ced10a6f8f", "minutes": 14.4 },
+        { "id": 50698358521, "attempt": 1, "event": "schedule", "createdAt": "2026-12-21T00:04:00Z", "commit": "9007ee13c20c619ab009623f00d576ced10a6f8f", "minutes": 16.48 },
+        { "id": 50660381078, "attempt": 1, "event": "schedule", "createdAt": "2026-12-20T18:02:03Z", "commit": "9007ee13c20c619ab009623f00d576ced10a6f8f", "minutes": 14.27 },
+        { "id": 50622458878, "attempt": 1, "event": "schedule", "createdAt": "2026-12-20T12:02:08Z", "commit": "9007ee13c20c619ab009623f00d576ced10a6f8f", "minutes": 13.3 },
+        { "id": 50588947378, "attempt": 1, "event": "schedule", "createdAt": "2026-12-20T06:02:18Z", "commit": "9007ee13c20c619ab009623f00d576ced10a6f8f", "minutes": 12.77 },
+        { "id": 50557184892, "attempt": 1, "event": "schedule", "createdAt": "2026-12-20T00:04:06Z", "commit": "9007ee13c20c619ab009623f00d576ced10a6f8f", "minutes": 14.87 },
+        { "id": 50520784068, "attempt": 1, "event": "schedule", "createdAt": "2026-12-19T18:01:14Z", "commit": "9007ee13c20c619ab009623f00d576ced10a6f8f", "minutes": 15.72 },
+        { "id": 50484865105, "attempt": 1, "event": "schedule", "createdAt": "2026-12-19T12:01:58Z", "commit": "9007ee13c20c619ab009623f00d576ced10a6f8f", "minutes": 14.48 },
+        { "id": 50452034252, "attempt": 1, "event": "schedule", "createdAt": "2026-12-19T06:02:10Z", "commit": "9007ee13c20c619ab009623f00d576ced10a6f8f", "minutes": 12.85 },
+        { "id": 50415166476, "attempt": 1, "event": "schedule", "createdAt": "2026-12-19T00:03:57Z", "commit": "9007ee13c20c619ab009623f00d576ced10a6f8f", "minutes": 14.88 },
+        { "id": 50355929968, "attempt": 1, "event": "schedule", "createdAt": "2026-12-18T18:02:07Z", "commit": "9007ee13c20c619ab009623f00d576ced10a6f8f", "minutes": 14.47 },
+        { "id": 50318085813, "attempt": 1, "event": "push", "createdAt": "2026-12-18T14:41:52Z", "commit": "9007ee13c20c619ab009623f00d576ced10a6f8f", "minutes": 16.45 },
+        { "id": 50297435833, "attempt": 1, "event": "push", "createdAt": "2026-12-18T12:41:35Z", "commit": "c79855c5095f1995e362d7b36a47ba1a1e8f81a0", "minutes": 16.93 },
+        { "id": 50291121834, "attempt": 1, "event": "schedule", "createdAt": "2026-12-18T12:02:13Z", "commit": "33c8f8ecafe4547341202bfa709f92a209dd9c28", "minutes": 16.33 },
+        { "id": 50236762538, "attempt": 1, "event": "schedule", "createdAt": "2026-12-18T06:02:18Z", "commit": "33c8f8ecafe4547341202bfa709f92a209dd9c28", "minutes": 13.25 },
+        { "id": 50188914029, "attempt": 1, "event": "schedule", "createdAt": "2026-12-18T00:04:23Z", "commit": "33c8f8ecafe4547341202bfa709f92a209dd9c28", "minutes": 14.87 },
+        { "id": 50120791739, "attempt": 1, "event": "schedule", "createdAt": "2026-12-17T18:01:13Z", "commit": "33c8f8ecafe4547341202bfa709f92a209dd9c28", "minutes": 13.95 }
+      ]
+    },
+    "greenRate": {
+      "status": "OBSERVED",
+      "workflow": ".github/workflows/galata.yml",
+      "successful": 293,
+      "completed": 335,
+      "percent": 87.5,
+      "windowStart": "2026-09-23",
+      "windowEnd": "2026-12-21",
+      "source": "https://api.github.com/repos/jupyterlab/jupyterlab/actions/workflows/12104641/runs?branch=main&event=push&created=2026-09-23T00:00:00Z..2026-12-21T23:59:59Z",
+      "date": "2026-12-22"
+    },
+    "mergedPullRequests": {
+      "status": "OBSERVED",
+      "value": 1082,
+      "method": "GitHub search count of pull requests merged on or after 2025-12-22",
+      "source": "https://api.github.com/search/issues?q=repo:jupyterlab/jupyterlab+is:pr+is:merged+merged:>=2025-12-22",
+      "date": "2026-12-22"
+    },
+    "runningApp": {
+      "status": "OBSERVED",
+      "text": "yes",
+      "method": "the UI Tests workflow starts JupyterLab and waits for http://localhost:8888/lab before it runs Playwright",
+      "source": "https://api.github.com/repos/jupyterlab/jupyterlab/contents/.github/workflows/galata.yml?ref=9ae268ffc733aba7470b60bcd877e68e35c68354",
+      "commit": "9ae268ffc733aba7470b60bcd877e68e35c68354",
+      "date": "2026-12-22"
+    }
+  },
+  "alternates": [],
+  "swap": {
+    "replaces": "freecodecamp/freecodecamp",
+    "failedCriterion": "tests",
+    "evidence": {
+      "status": "OBSERVED",
+      "value": 275,
+      "method": "the Running 275 tests line of the Playwright chromium job; other browsers repeat the same tests",
+      "source": "https://api.github.com/repos/freeCodeCamp/freeCodeCamp/actions/jobs/157837563634/logs",
+      "commit": "b4fa1d2f005b6bb8740b591581877ac1f6c46785",
+      "date": "2026-12-22"
+    },
+    "untouched": {
+      "result": "untouched",
+      "searches": [
+        {
+          "scope": "tracked files at f18ae6eaa9eef4cdfa00d1e5083e7876a724f9e8",
+          "query": "git grep -ilF jupyterlab/jupyterlab, and the word jupyter",
+          "date": "2026-12-22",
+          "matches": []
+        },
+        {
+          "scope": "every blob, commit message and tag in the Corvint object store, 132359 objects, reachable or not",
+          "query": "jupyterlab/jupyterlab and the former name jupyter/jupyterlab with /, \\/, __, --, %2F, :, _, -, . or space between owner and name, and the word jupyter, any case",
+          "date": "2026-12-22",
+          "matches": []
+        }
+      ]
+    }
+  },
+  "notes": [
+    "Replaces freeCodeCamp/freeCodeCamp, which fails the rule on tests (275) and on green rate (352 of 466; 104 cancelled, 10 failed; without the cancelled runs 352 of 362).",
+    "Owner decision under PRR-V1-010. Asked \"use JupyterLab as the Playwright proof repository, with the 30-minute limit measured as elapsed CI time?\", the owner answered on 2026-12-22: \"all three approved\". The answer covers those two points; how the elapsed time is measured is proposed.",
+    "The 20 runs took 12.77 to 16.93 minutes. Run 50864484019 is at the pin; the others are on older commits of the default branch. The elapsed time hides the cost: the 23 jobs of one run add up to a median of 135.7 and a maximum of 145.7 minutes. One full replay on one machine costs the summed time.",
+    "The green rate counts 28 cancelled and 14 failed runs. Without the cancelled runs it is 293 of 307.",
+    "The repository names no exact Node or Python version, and pyproject.toml gives ranges for the Python packages, with no Python lockfile; the runner image has to fix them. The recorded CI run used Node 24.22.3 and Python 3.12.16.",
+    "The documentation tests check out jupyterlab/jupyterlab-demo at its moving default branch. This pin does not fix that commit.",
+    "The workflow can skip its jobs on a push when the repository variable CI_SAVE_RUNNER_TIME is true. All 20 recorded runs ran 23 jobs.",
+    "The repository was named jupyter/jupyterlab before; the untouched search covers that name.",
+    "The flow file is not frozen; check-flow-file refuses until it is.",
+    "RocketChat/Rocket.Chat fails the licence criterion and payloadcms/payload is held out.",
+    "The untouched search covers the local Corvint object store, which includes unpublished development history from 2026-09-18. History outside that store was not read (NOT_OBSERVED)."
+  ]
+}

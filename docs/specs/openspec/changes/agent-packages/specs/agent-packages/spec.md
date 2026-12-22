@@ -610,10 +610,11 @@ and Codex cannot pass until they return.
 
 Source: fix F23. The 3 s end-of-turn budget in AGT-V1-015 is a proposal, not measured. Before
 release, the end-of-turn hook latency MUST be measured on the seven pinned repositories (prometheus,
-vuejs/core, prettier, freeCodeCamp, pydantic, rubocop, rails activesupport) and the p50 and p95
-recorded as acceptance evidence. The released end-of-turn budget MUST be at least that p95 plus a
-margin stated with the evidence, or the hook MUST be changed until its p95 fits under 3 s. The
-evidence names the host, Corvint version and cold or warm index.
+vuejs/core, prettier, JupyterLab, pydantic, rubocop, rails activesupport; JupyterLab replaced
+freeCodeCamp on 2026-12-22 by the owner's answer quoted in PRR-V1-010) and the p50 and p95 recorded
+as acceptance evidence. The released end-of-turn budget MUST be at least that p95 plus a margin
+stated with the evidence, or the hook MUST be changed until its p95 fits under 3 s. The evidence
+names the host, Corvint version and cold or warm index.
 
 Failure mode: the measured p95 exceeds the proposed budget; the release either raises the budget
 with the evidence or keeps 3 s with the hook replying "UNKNOWN, run all" on timeout, and the gap is

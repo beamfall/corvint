@@ -92,12 +92,13 @@ execution keeps Playwright config identity.
 - Stale, disagreeing and dangling fixtures each run the test with their reason.
 - A determinism test: two proposal runs on the same inputs give identical scores.
 - Proposals and acceptance recorded on Corvint's own flows (PROD-DOCS-012 acceptance evidence).
-- On the pinned freeCodeCamp repository: flow declarations written by agents, links proposed by
-  Corvint and accepted by the owner per flow with `flows accept --flow ID --by NAME`. Target: 10
-  flows with at least 40 accepted links, accepted in one sitting by 2026-12-04, then frozen and
-  hashed into the proof manifest before the Playwright fault set is sealed; that set holds at least
-  20 faults in code reached by a linked flow. The acceptances are the owner's act (decided
-  2026-11-09 under R42, A16; PRR-V1-003, FIH-V1-002).
+- On the pinned JupyterLab repository (freeCodeCamp until 2026-12-22, PRR-V1-010): flow declarations
+  written by agents, links proposed by Corvint and accepted by the owner per flow with `flows accept
+  --flow ID --by NAME`. Target: 10 flows with at least 40 accepted links, accepted in one sitting,
+  then frozen and hashed into the proof manifest before the Playwright fault set is sealed; that
+  set holds at least 20 faults in code reached by a linked flow. The date set for the acceptances,
+  2026-12-04, was missed; a new date is needed from the owner. The acceptances are the owner's act
+  (decided 2026-11-09 under R42, A16; PRR-V1-003, FIH-V1-002).
 
 ## Rollback
 

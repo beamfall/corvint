@@ -2050,6 +2050,12 @@
     ],
     "tools/narrowing-measure": [],
     "tools/plugin-dirs": [],
+    "tools/proof-repositories": [
+      "benchmarks/proof-repositories/",
+      "go.mod",
+      "go.sum",
+      "internal/groupreap/"
+    ],
     "tools/rcf-currency": [
       ".corvint/test-selection.json",
       "cmd/corvint-docs/",

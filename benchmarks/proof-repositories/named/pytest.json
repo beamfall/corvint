@@ -1,0 +1,148 @@
+{
+  "profile": "proof-repositories-manifest/1",
+  "role": "named",
+  "runner": "pytest",
+  "repository": {
+    "slug": "python-poetry/poetry",
+    "url": "https://github.com/python-poetry/poetry",
+    "sha": "2ff8206a5117bd6cc945eb024426497224580d87",
+    "commitDate": "2026-12-21"
+  },
+  "lockfiles": [
+    {
+      "path": "poetry.lock",
+      "kind": "lockfile",
+      "sha256": "431fc75f51f844c91a8f3588f1dcc168521d1984861ca3d526c3d67f6b8cee72"
+    },
+    {
+      "path": "pyproject.toml",
+      "kind": "dependency-manifest",
+      "sha256": "452473f14885c8871ffec8b5e82833d4769da96b1dd2c313ea46f2518dcebf0a"
+    }
+  ],
+  "toolchains": [
+    {
+      "name": "python",
+      "version": ">=3.11",
+      "source": "pyproject.toml requires-python"
+    },
+    {
+      "name": "poetry-core",
+      "version": "2.5.0",
+      "source": "pyproject.toml"
+    },
+    {
+      "name": "pytest",
+      "version": "9.2.0",
+      "source": "poetry.lock"
+    }
+  ],
+  "imageDigest": {
+    "status": "NOT_OBSERVED",
+    "reason": "no runner image has been built for this pin"
+  },
+  "mirror": "",
+  "measured": {
+    "licence": {
+      "status": "OBSERVED",
+      "text": "MIT",
+      "method": "repository licence reported by the GitHub API",
+      "source": "https://api.github.com/repos/python-poetry/poetry",
+      "commit": "2ff8206a5117bd6cc945eb024426497224580d87",
+      "date": "2026-12-22"
+    },
+    "tests": {
+      "status": "OBSERVED",
+      "value": 1580,
+      "method": "static count of def test_ functions; a parametrized function counts once in 130 files under the repository root; tests generated at run time are not counted",
+      "source": "https://api.github.com/repos/python-poetry/poetry/tarball/2ff8206a5117bd6cc945eb024426497224580d87",
+      "commit": "2ff8206a5117bd6cc945eb024426497224580d87",
+      "date": "2026-12-22"
+    },
+    "suiteMinutes": {
+      "status": "OBSERVED",
+      "value": 4.29,
+      "method": "median elapsed CI time by the suiteTime definition of rule.json; elapsed time of a run from its jobs at /actions/runs/ID/jobs. Linux, macOS and Windows with every Python version.",
+      "source": "https://api.github.com/repos/python-poetry/poetry/actions/workflows/90976191/runs?branch=main&created=%3C%3D2026-12-21T23:59:59Z",
+      "date": "2026-12-22",
+      "workflow": ".github/workflows/tests.yaml",
+      "count": 20,
+      "runs": [
+        { "id": 50818052235, "attempt": 1, "event": "push", "createdAt": "2026-12-21T14:06:10Z", "commit": "2ff8206a5117bd6cc945eb024426497224580d87", "minutes": 4.4 },
+        { "id": 48100370995, "attempt": 1, "event": "push", "createdAt": "2026-12-08T15:59:49Z", "commit": "3e3f1827b91d1c9b11be8fe6a8bcdb59732d2bfe", "minutes": 4.4 },
+        { "id": 48009496353, "attempt": 1, "event": "push", "createdAt": "2026-12-08T07:18:28Z", "commit": "79a959f191c244d8679274292e41a1d2b8a0bca7", "minutes": 4.43 },
+        { "id": 44892361315, "attempt": 1, "event": "push", "createdAt": "2026-11-21T10:01:59Z", "commit": "3cc663a738522c90dc2b50fcadc74e39ada4b73a", "minutes": 4.33 },
+        { "id": 44886583775, "attempt": 1, "event": "push", "createdAt": "2026-11-21T08:48:17Z", "commit": "0a7c86ae528319c2cf26062e00dcdd5d6efc9d07", "minutes": 4.12 },
+        { "id": 44457941557, "attempt": 1, "event": "push", "createdAt": "2026-11-19T04:23:04Z", "commit": "406ff8932e8775e1a82cea9f7f85c4b4b651eec7", "minutes": 4.42 },
+        { "id": 44457054585, "attempt": 1, "event": "push", "createdAt": "2026-11-19T04:15:26Z", "commit": "31c50cbdd48978bfacbeb25ba802817b3283b1c2", "minutes": 0.18 },
+        { "id": 44351396715, "attempt": 1, "event": "push", "createdAt": "2026-11-18T16:48:03Z", "commit": "34ad5bf805506d78ef1bdef41d5ca2a343325150", "minutes": 4.92 },
+        { "id": 44329225371, "attempt": 1, "event": "push", "createdAt": "2026-11-18T14:53:12Z", "commit": "8c9066af1342cd9fe38dffb5d12f6d90b01225dd", "minutes": 4.52 },
+        { "id": 43969907827, "attempt": 1, "event": "push", "createdAt": "2026-11-16T22:25:26Z", "commit": "8c3ddc37a168c9de59448780a3585aac1861852c", "minutes": 0.18 },
+        { "id": 43956396761, "attempt": 1, "event": "push", "createdAt": "2026-11-16T21:05:02Z", "commit": "a031eadb6559cea9d3362cdb7d38c6fd10907f4d", "minutes": 0.35 },
+        { "id": 43687027026, "attempt": 1, "event": "push", "createdAt": "2026-11-15T06:47:23Z", "commit": "18668c8dacdbac00c6f758bd4609602122c78df4", "minutes": 3.98 },
+        { "id": 43685372644, "attempt": 1, "event": "push", "createdAt": "2026-11-15T06:25:30Z", "commit": "20da0fc94475d62d5ef9f382431639001234553d", "minutes": 4.5 },
+        { "id": 43684384406, "attempt": 1, "event": "push", "createdAt": "2026-11-15T06:12:28Z", "commit": "d5991b1bc1e5e6a1b23c8bb09745079c45652c52", "minutes": 4.47 },
+        { "id": 43683697730, "attempt": 1, "event": "push", "createdAt": "2026-11-15T06:03:20Z", "commit": "86093b2cb42389125430918eba79303155190c7f", "minutes": 6.3 },
+        { "id": 42819948613, "attempt": 1, "event": "push", "createdAt": "2026-11-10T12:55:56Z", "commit": "4acc75e19f128c8340c6f977a35e53b5f7f39071", "minutes": 3.97 },
+        { "id": 42720560112, "attempt": 1, "event": "push", "createdAt": "2026-11-09T23:27:10Z", "commit": "610d11a8692e1ebd39200314ab250e72a885dd55", "minutes": 0.17 },
+        { "id": 42717412281, "attempt": 1, "event": "push", "createdAt": "2026-11-09T23:04:38Z", "commit": "eba05f5d602fc7c620aaa58122c7adde08f39c15", "minutes": 4.25 },
+        { "id": 42715974757, "attempt": 1, "event": "push", "createdAt": "2026-11-09T22:54:25Z", "commit": "983807bd9151915d57f597ffe058d7b393640fcd", "minutes": 4.07 },
+        { "id": 42713540791, "attempt": 1, "event": "push", "createdAt": "2026-11-09T22:37:29Z", "commit": "0c917f09caeb7afdb0c4b1a626ffcd0a3602437c", "minutes": 0.2 }
+      ]
+    },
+    "greenRate": {
+      "status": "OBSERVED",
+      "workflow": ".github/workflows/tests.yaml",
+      "successful": 53,
+      "completed": 53,
+      "percent": 100.0,
+      "windowStart": "2026-09-23",
+      "windowEnd": "2026-12-21",
+      "source": "https://api.github.com/repos/python-poetry/poetry/actions/workflows/90976191/runs?branch=main&event=push&created=2026-09-23T00:00:00Z..2026-12-21T23:59:59Z",
+      "date": "2026-12-22"
+    },
+    "mergedPullRequests": {
+      "status": "OBSERVED",
+      "value": 257,
+      "method": "GitHub search count of pull requests merged on or after 2025-12-22",
+      "source": "https://api.github.com/search/issues?q=repo:python-poetry/poetry+is:pr+is:merged+merged:>=2025-12-22",
+      "date": "2026-12-22"
+    }
+  },
+  "alternates": [],
+  "swap": {
+    "replaces": "pydantic/pydantic",
+    "failedCriterion": "green-rate",
+    "evidence": {
+      "status": "OBSERVED",
+      "value": 82.3,
+      "method": "233 successful of 283 completed runs of .github/workflows/ci.yml on default-branch pushes, 2026-09-23 to 2026-12-21",
+      "source": "https://api.github.com/repos/pydantic/pydantic/actions/workflows/52902/runs?branch=main&event=push&created=2026-09-23T00:00:00Z..2026-12-21T23:59:59Z",
+      "date": "2026-12-22"
+    },
+    "untouched": {
+      "result": "untouched",
+      "searches": [
+        {
+          "scope": "tracked files at e76a5a328ab7b1c9c348a509d047ac099544ea86",
+          "query": "git grep -ilF python-poetry/poetry",
+          "date": "2026-12-22",
+          "matches": []
+        },
+        {
+          "scope": "every blob, commit message and tag in the Corvint object store, 131594 objects, reachable or not",
+          "query": "python-poetry/poetry with /, __, --, %2F or : between owner and name, any case",
+          "date": "2026-12-22",
+          "matches": []
+        }
+      ]
+    }
+  },
+  "notes": [
+    "Replaces pydantic/pydantic, which measured 233 of 283 runs green with 48 failures.",
+    "The 20 runs took 0.17 to 6.3 minutes. Run 50818052235 is at the pin; the others are on older commits of the default branch. Five of them, of 0.17 to 0.35 minutes, ran only 2 jobs and no test, because the workflow's change detection skipped the rest; the definition counts them. Without them the median is 4.4. Runs with a second attempt are not counted: two of them show 56.0 and 448.3 minutes, idle time between attempts included.",
+    "The repository names no exact Python version; the runner image has to fix one.",
+    "pallets/flask fails activity. fastapi/fastapi is held out by owner decision R21, but Corvint ran on it before; see the build log.",
+    "The untouched search covers the local Corvint object store, which includes unpublished development history from 2026-09-18. History outside that store was not read (NOT_OBSERVED)."
+  ]
+}
