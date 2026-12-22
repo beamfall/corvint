@@ -2013,6 +2013,11 @@
       "script/gen-spec-requirements.sh"
     ],
     "tools/plugin-dirs": [],
+    "tools/proof-repositories": [
+      "go.mod",
+      "go.sum",
+      "internal/groupreap/"
+    ],
     "tools/rcf-currency": [
       ".corvint/test-selection.json",
       "cmd/corvint-docs/",

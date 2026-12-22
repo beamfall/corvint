@@ -1,0 +1,185 @@
+// SPDX-License-Identifier: Apache-2.0
+package main
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+const (
+	testDay     = "2026-12-22"
+	testSource  = "https://api.example.invalid/fixture"
+	fixtureSeed = "0123456789abcdef0123456789abcdef01234567"
+)
+
+// wantRefusal fails unless err carries the refusal code and names each part.
+func wantRefusal(t *testing.T, err error, code string, parts ...string) {
+	t.Helper()
+	var r *refusal
+	if !errors.As(err, &r) || r.Code != code {
+		t.Fatalf("got %v, want refusal %s", err, code)
+	}
+	for _, p := range parts {
+		if !strings.Contains(r.Detail, p) {
+			t.Fatalf("refusal %q does not name %q", err, p)
+		}
+	}
+}
+
+func number(v float64) observation {
+	return observation{Status: observed, Value: &v, Method: "fixture", Source: testSource, Date: testDay}
+}
+
+func text(v string) observation {
+	return observation{Status: observed, Text: v, Method: "fixture", Source: testSource, Date: testDay}
+}
+
+func unread(status, reason string) observation { return observation{Status: status, Reason: reason} }
+
+func untouchedFixture() *untouched {
+	return &untouched{Result: resultUntouched, Searches: []search{{Scope: "fixture", Query: "fixture/x", Date: testDay}}}
+}
+
+func testRule() rule {
+	return rule{
+		Profile: ruleProfile, Licences: []string{"MIT", "Apache-2.0", "BSD-2-Clause", "BSD-3-Clause"},
+		MinTests: 500, MaxSuiteMinutes: 30, MinGreenRatePercent: 85, GreenRateWindowDays: 90,
+		MinMergedPullRequests: 100, MergedPullRequestWindowMonths: 12, PlaywrightRequiresRunningApp: true,
+		Named: map[string]string{
+			"go": "fixture/go", "vitest": "fixture/vitest", "jest": "fixture/jest", "playwright": "fixture/playwright",
+			"pytest": "fixture/pytest", "rspec": "fixture/rspec", "minitest": "fixture/minitest",
+		},
+	}
+}
+
+func testManifest(runner string) manifest {
+	m := manifest{Profile: manifestProfile, Role: "named", Runner: runner, Alternates: []string{}, Notes: []string{}}
+	m.Repository = pin{Slug: "fixture/" + runner, URL: "https://github.com/fixture/" + runner, SHA: strings.Repeat("a", 40), CommitDate: testDay}
+	m.Lockfiles = []lockfile{{Path: "deps.lock", Kind: "lockfile", SHA256: strings.Repeat("b", 64)}}
+	m.Toolchains = []toolchain{{Name: runner, Version: "1.0", Source: testSource}}
+	m.ImageDigest = unread(notObserved, "fixture")
+	m.Measured = measurements{
+		Licence: text("MIT"), Tests: number(900), SuiteMinutes: number(12), MergedPullRequests: number(300),
+		GreenRate: greenRate{Status: observed, Workflow: "test.yml", Successful: 160, Completed: 180, Percent: 88.9,
+			WindowStart: "2026-09-23", WindowEnd: testDay, Source: testSource, Date: testDay},
+	}
+	if runner == "playwright" {
+		build, app := unread(notObserved, "fixture"), text("yes")
+		m.BrowserBuild, m.Measured.RunningApp = &build, &app
+	}
+	return m
+}
+
+func testEntry(family string, n string) poolEntry {
+	slug := "fixture/" + family + "-" + n
+	return poolEntry{Slug: slug, URL: "https://github.com/" + slug, Runner: families[familyIndex(family)].Runners[0],
+		Licence: text("MIT"), MergedPullRequests: number(300), Untouched: untouchedFixture(), Notes: []string{}}
+}
+
+func testPool(family string) pool {
+	p := pool{Profile: poolProfile, Family: family, Fixture: true}
+	for _, n := range []string{"e", "a", "d", "b", "c"} {
+		p.Entries = append(p.Entries, testEntry(family, n))
+	}
+	return p
+}
+
+func writeJSON(t *testing.T, path string, v any) {
+	t.Helper()
+	body, err := json.MarshalIndent(v, "", "  ")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, append(body, '\n'), 0o600); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// writeHashed writes v and its hash file.
+func writeHashed(t *testing.T, path string, v any) {
+	t.Helper()
+	writeJSON(t, path, v)
+	if err := writeHashFile(path); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// writePools writes four fixture pools, changed by edit, without sealing them.
+func writePools(t *testing.T, dir string, edit func(*pool)) {
+	t.Helper()
+	for _, f := range families {
+		p := testPool(f.Name)
+		if edit != nil {
+			edit(&p)
+		}
+		writeJSON(t, poolPath(dir, f.Name), p)
+	}
+}
+
+func sealedPools(t *testing.T) string {
+	t.Helper()
+	dir := t.TempDir()
+	writePools(t, dir, nil)
+	if _, err := sealPools(dir, testRule(), nil); err != nil {
+		t.Fatal(err)
+	}
+	return dir
+}
+
+// cli runs one command line and returns its exit code and output.
+func cli(args ...string) (int, string) {
+	var out bytes.Buffer
+	code := run(context.Background(), args, &out)
+	return code, out.String()
+}
+
+// gitRepo is a synthetic Git repository in a temporary directory.
+type gitRepo struct {
+	t    *testing.T
+	root string
+}
+
+func newGitRepo(t *testing.T) gitRepo {
+	t.Helper()
+	r := gitRepo{t, t.TempDir()}
+	r.git("init", "--quiet", "--initial-branch=main")
+	// A fetch of a bare SHA from a local path needs this on older servers.
+	r.git("config", "uploadpack.allowAnySHA1InWant", "true")
+	return r
+}
+
+func (r gitRepo) git(args ...string) string {
+	r.t.Helper()
+	out, err := git(context.Background(), r.root, args...)
+	if err != nil {
+		r.t.Fatal(err)
+	}
+	return out
+}
+
+func (r gitRepo) write(name, body string) {
+	r.t.Helper()
+	path := filepath.Join(r.root, filepath.FromSlash(name))
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		r.t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
+		r.t.Fatal(err)
+	}
+}
+
+func (r gitRepo) commit(message string) string {
+	r.t.Helper()
+	r.git("add", "--all")
+	r.git("commit", "--quiet", "-m", message)
+	return r.git("rev-parse", "HEAD")
+}

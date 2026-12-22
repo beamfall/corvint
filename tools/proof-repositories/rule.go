@@ -1,0 +1,232 @@
+// SPDX-License-Identifier: Apache-2.0
+package main
+
+import (
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"slices"
+	"time"
+)
+
+const (
+	ruleProfile = "proof-repositories-rule/1"
+
+	pass = "PASS"
+	fail = "FAIL"
+)
+
+// rule is the selection rule (PRR-V1-001). Named binds the seven slugs, so a
+// later swap changes the rule's hash.
+type rule struct {
+	Profile                       string            `json:"profile"`
+	Licences                      []string          `json:"licences"`
+	MinTests                      float64           `json:"minTests"`
+	MaxSuiteMinutes               float64           `json:"maxSuiteMinutes"`
+	MinGreenRatePercent           float64           `json:"minGreenRatePercent"`
+	GreenRateWindowDays           int               `json:"greenRateWindowDays"`
+	MinMergedPullRequests         float64           `json:"minMergedPullRequests"`
+	MergedPullRequestWindowMonths int               `json:"mergedPullRequestWindowMonths"`
+	PlaywrightRequiresRunningApp  bool              `json:"playwrightRequiresRunningApp"`
+	Named                         map[string]string `json:"named"`
+}
+
+func (r rule) validate() error {
+	if r.Profile != ruleProfile || len(r.Licences) == 0 || r.MinTests <= 0 || r.MaxSuiteMinutes <= 0 || r.MinGreenRatePercent <= 0 ||
+		r.GreenRateWindowDays <= 0 || r.MinMergedPullRequests <= 0 || r.MergedPullRequestWindowMonths <= 0 {
+		return refuse("rule-invalid", "profile %q needs every threshold", r.Profile)
+	}
+	if len(r.Named) != len(runners) {
+		return refuse("rule-invalid", "%d named repositories, want %d", len(r.Named), len(runners))
+	}
+	for _, n := range runners {
+		if !slugPattern.MatchString(r.Named[n]) {
+			return refuse("rule-invalid", "no named repository for %s", n)
+		}
+	}
+	return nil
+}
+
+// loadRule reads the rule. A rule with no hash file is not hashed yet, which
+// callers report; a rule that differs from its hash is refused.
+func loadRule(path string) (r rule, hashed bool, err error) {
+	if _, err = os.Lstat(hashPath(path)); errors.Is(err, os.ErrNotExist) {
+		if _, err = readStrict(path, &r); err != nil {
+			return r, false, err
+		}
+		return r, false, r.validate()
+	}
+	if _, err = readHashed(path, "rule-unhashed", "rule-hash-mismatch", &r); err != nil {
+		return r, false, err
+	}
+	return r, true, r.validate()
+}
+
+// criterion is one rule check. Result is PASS, FAIL or the observation's own
+// NOT_OBSERVED or NOT_RUN.
+type criterion struct {
+	Name, Result, Value, Source string
+}
+
+func judge(name string, o observation, value string, ok func() bool) criterion {
+	if o.Status != observed {
+		return criterion{name, o.Status, o.Reason, ""}
+	}
+	c := criterion{name, fail, value, o.Source}
+	if ok() {
+		c.Result = pass
+	}
+	return c
+}
+
+func judgeNumber(name string, o observation, unit string, ok func(float64) bool) criterion {
+	v := 0.0
+	if o.Value != nil {
+		v = *o.Value
+	}
+	return judge(name, o, fmt.Sprintf("%g %s", v, unit), func() bool { return o.Value != nil && ok(v) })
+}
+
+func judgeLicence(r rule, o observation) criterion {
+	return judge("licence", o, o.Text, func() bool { return slices.Contains(r.Licences, o.Text) })
+}
+
+func judgeActivity(r rule, o observation) criterion {
+	return judgeNumber("merged-pull-requests", o, fmt.Sprintf("merged in %d months", r.MergedPullRequestWindowMonths),
+		func(v float64) bool { return v >= r.MinMergedPullRequests })
+}
+
+// evaluate checks every rule criterion of one named repository.
+func evaluate(r rule, m manifest) []criterion {
+	g := m.Measured.GreenRate
+	green := criterion{"green-rate", g.Status, g.Reason, ""}
+	if g.Status == observed {
+		green = criterion{"green-rate", fail, fmt.Sprintf("%.1f percent (%d of %d)", g.Percent, g.Successful, g.Completed), g.Source}
+		// The exact ratio decides; the rounded percent is only for reading.
+		if 100*float64(g.Successful) >= r.MinGreenRatePercent*float64(g.Completed) {
+			green.Result = pass
+		}
+	}
+	cs := []criterion{
+		judgeLicence(r, m.Measured.Licence),
+		judgeNumber("tests", m.Measured.Tests, "tests", func(v float64) bool { return v >= r.MinTests }),
+		judgeNumber("suite-minutes", m.Measured.SuiteMinutes, "minutes", func(v float64) bool { return v <= r.MaxSuiteMinutes }),
+		green,
+		judgeActivity(r, m.Measured.MergedPullRequests),
+	}
+	if app := m.Measured.RunningApp; app != nil && r.PlaywrightRequiresRunningApp {
+		cs = append(cs, judge("running-app", *app, app.Text, func() bool { return app.Text == "yes" }))
+	}
+	return cs
+}
+
+var criterionNames = []string{"licence", "tests", "suite-minutes", "green-rate", "merged-pull-requests", "running-app"}
+
+// checkWindow refuses a green rate read over another window than the rule's.
+func checkWindow(r rule, m manifest) error {
+	g := m.Measured.GreenRate
+	if g.Status != observed {
+		return nil
+	}
+	start, err1 := time.Parse(time.DateOnly, g.WindowStart)
+	end, err2 := time.Parse(time.DateOnly, g.WindowEnd)
+	if err1 != nil || err2 != nil || end.Sub(start) != time.Duration(r.GreenRateWindowDays)*24*time.Hour {
+		return refuse("manifest-invalid", "%s: greenRate window %s to %s is not %d days", m.Runner, g.WindowStart, g.WindowEnd, r.GreenRateWindowDays)
+	}
+	return nil
+}
+
+// requirePass refuses unless every criterion was measured and passes.
+func requirePass(r rule, m manifest) error {
+	if err := checkWindow(r, m); err != nil {
+		return err
+	}
+	cs := evaluate(r, m)
+	for _, c := range cs {
+		if c.Result == fail {
+			return refuse("rule-failed", "%s: %s fails %s: %s", m.Runner, m.Repository.Slug, c.Name, c.Value)
+		}
+	}
+	for _, c := range cs {
+		if c.Result != pass {
+			return refuse("rule-values-unmeasured", "%s: %s %s is %s: %s", m.Runner, m.Repository.Slug, c.Name, c.Result, c.Value)
+		}
+	}
+	return nil
+}
+
+// checkNotHeldOut keeps pool members out of the named set (PRR-V1-002).
+func checkNotHeldOut(m manifest, pools []pool) error {
+	for _, p := range pools {
+		for _, e := range p.Entries {
+			if e.Slug == m.Repository.Slug || slices.Contains(m.Alternates, e.Slug) {
+				return refuse("held-out-repository", "%s is in the %s pool and cannot be a named repository or an alternate", e.Slug, p.Family)
+			}
+		}
+	}
+	return nil
+}
+
+// checkSwap checks a replacement for a failing primary (PRR-V1-010).
+func checkSwap(r rule, m manifest, pools []pool) error {
+	if err := checkNotHeldOut(m, pools); err != nil {
+		return err
+	}
+	s := m.Swap
+	if s == nil || !slugPattern.MatchString(s.Replaces) || s.Replaces == m.Repository.Slug || !slices.Contains(criterionNames, s.FailedCriterion) {
+		return refuse("swap-not-reported", "%s: the manifest names no replaced repository and failed criterion", m.Runner)
+	}
+	if p := s.Evidence.problem(); p != "" || s.Evidence.Status != observed {
+		return refuse("swap-not-reported", "%s: the failed criterion's evidence is not a measured value", m.Runner)
+	}
+	if m.Runner == "minitest" && m.Repository.Slug == "rails/rails" {
+		return refuse("owner-decision-required", "a second Rails component does not add diversity; the owner decides that swap")
+	}
+	if err := s.Untouched.check(m.Repository.Slug); err != nil {
+		return err
+	}
+	return requirePass(r, m)
+}
+
+// loadNamed reads the seven named manifests.
+func loadNamed(dir string) ([]manifest, error) {
+	var ms []manifest
+	for _, n := range runners {
+		path := filepath.Join(dir, n+".json")
+		if _, err := os.Lstat(path); errors.Is(err, os.ErrNotExist) {
+			return nil, refuse("named-repository-missing", "no manifest %s", path)
+		}
+		m, err := loadManifest(path)
+		if err != nil {
+			return nil, err
+		}
+		if m.Runner != n || m.Role != "named" {
+			return nil, refuse("manifest-invalid", "%s holds a %s manifest for %s", path, m.Role, m.Runner)
+		}
+		ms = append(ms, m)
+	}
+	return ms, nil
+}
+
+// checkRuleReady refuses to hash the rule until the seven named repositories
+// are measured and pass, and none is held out.
+func checkRuleReady(r rule, named []manifest, pools []pool) error {
+	for _, m := range named {
+		if r.Named[m.Runner] != m.Repository.Slug {
+			return refuse("rule-invalid", "the rule names %s for %s, its manifest %s", r.Named[m.Runner], m.Runner, m.Repository.Slug)
+		}
+		if err := checkNotHeldOut(m, pools); err != nil {
+			return err
+		}
+		if m.Swap != nil {
+			if err := checkSwap(r, m, pools); err != nil {
+				return err
+			}
+		}
+		if err := requirePass(r, m); err != nil {
+			return err
+		}
+	}
+	return nil
+}

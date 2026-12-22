@@ -1,0 +1,162 @@
+{
+  "profile": "proof-repositories-pool/1",
+  "family": "go",
+  "fixture": true,
+  "entries": [
+    {
+      "slug": "fixture/go-c",
+      "url": "https://github.com/fixture/go-c",
+      "runner": "go",
+      "licence": {
+        "status": "OBSERVED",
+        "text": "MIT",
+        "method": "fixture",
+        "source": "https://api.example.invalid/fixture",
+        "date": "2026-12-22"
+      },
+      "mergedPullRequests": {
+        "status": "OBSERVED",
+        "value": 300,
+        "method": "fixture",
+        "source": "https://api.example.invalid/fixture",
+        "date": "2026-12-22"
+      },
+      "untouched": {
+        "result": "untouched",
+        "searches": [
+          {
+            "scope": "fixture",
+            "query": "fixture/go-c",
+            "date": "2026-12-22",
+            "matches": []
+          }
+        ]
+      },
+      "notes": []
+    },
+    {
+      "slug": "fixture/go-a",
+      "url": "https://github.com/fixture/go-a",
+      "runner": "go",
+      "licence": {
+        "status": "OBSERVED",
+        "text": "MIT",
+        "method": "fixture",
+        "source": "https://api.example.invalid/fixture",
+        "date": "2026-12-22"
+      },
+      "mergedPullRequests": {
+        "status": "OBSERVED",
+        "value": 300,
+        "method": "fixture",
+        "source": "https://api.example.invalid/fixture",
+        "date": "2026-12-22"
+      },
+      "untouched": {
+        "result": "untouched",
+        "searches": [
+          {
+            "scope": "fixture",
+            "query": "fixture/go-a",
+            "date": "2026-12-22",
+            "matches": []
+          }
+        ]
+      },
+      "notes": []
+    },
+    {
+      "slug": "fixture/go-d",
+      "url": "https://github.com/fixture/go-d",
+      "runner": "go",
+      "licence": {
+        "status": "OBSERVED",
+        "text": "MIT",
+        "method": "fixture",
+        "source": "https://api.example.invalid/fixture",
+        "date": "2026-12-22"
+      },
+      "mergedPullRequests": {
+        "status": "OBSERVED",
+        "value": 300,
+        "method": "fixture",
+        "source": "https://api.example.invalid/fixture",
+        "date": "2026-12-22"
+      },
+      "untouched": {
+        "result": "untouched",
+        "searches": [
+          {
+            "scope": "fixture",
+            "query": "fixture/go-d",
+            "date": "2026-12-22",
+            "matches": []
+          }
+        ]
+      },
+      "notes": []
+    },
+    {
+      "slug": "fixture/go-b",
+      "url": "https://github.com/fixture/go-b",
+      "runner": "go",
+      "licence": {
+        "status": "OBSERVED",
+        "text": "MIT",
+        "method": "fixture",
+        "source": "https://api.example.invalid/fixture",
+        "date": "2026-12-22"
+      },
+      "mergedPullRequests": {
+        "status": "OBSERVED",
+        "value": 300,
+        "method": "fixture",
+        "source": "https://api.example.invalid/fixture",
+        "date": "2026-12-22"
+      },
+      "untouched": {
+        "result": "untouched",
+        "searches": [
+          {
+            "scope": "fixture",
+            "query": "fixture/go-b",
+            "date": "2026-12-22",
+            "matches": []
+          }
+        ]
+      },
+      "notes": []
+    },
+    {
+      "slug": "fixture/go-e",
+      "url": "https://github.com/fixture/go-e",
+      "runner": "go",
+      "licence": {
+        "status": "OBSERVED",
+        "text": "MIT",
+        "method": "fixture",
+        "source": "https://api.example.invalid/fixture",
+        "date": "2026-12-22"
+      },
+      "mergedPullRequests": {
+        "status": "OBSERVED",
+        "value": 300,
+        "method": "fixture",
+        "source": "https://api.example.invalid/fixture",
+        "date": "2026-12-22"
+      },
+      "untouched": {
+        "result": "untouched",
+        "searches": [
+          {
+            "scope": "fixture",
+            "query": "fixture/go-e",
+            "date": "2026-12-22",
+            "matches": []
+          }
+        ]
+      },
+      "notes": []
+    }
+  ]
+}
