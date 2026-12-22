@@ -139,8 +139,9 @@ func TreeSymlinks(ctx context.Context, gitExecutable, repository, tree, commit s
 	}
 	links.Changed = slices.Sorted(maps.Keys(changed))
 	reentered := map[string]string{}
+	index := indexLinks(links.Targets)
 	for link := range links.Targets {
-		position, inside := resolveSymlink(link, links.Targets, root)
+		position, inside := resolveSymlink(link, index, root)
 		if inside || position == "" {
 			continue
 		}
@@ -277,8 +278,10 @@ func linkTarget(repository, tree string, roots []string, relative string) string
 // path that leaves the repository: with the absolute position it reaches,
 // root joined with the rest of the path unresolved, when it climbs above the
 // root (physicalPath resolves it), and empty for a link to an absolute target
-// outside. With no root, a climb above the root resolves to ".".
-func resolveSymlink(start string, targets map[string]string, root string) (string, bool) {
+// outside. With no root, a climb above the root resolves to ".". A component
+// that names a link only under another spelling (linkIndex.aliased) also
+// resolves to ".": the file system decides whether the link is followed.
+func resolveSymlink(start string, links linkIndex, root string) (string, bool) {
 	pending := strings.Split(start, "/")
 	var current []string
 	hops := 0
@@ -299,8 +302,12 @@ func resolveSymlink(start string, targets map[string]string, root string) (strin
 			continue
 		}
 		current = append(current, component)
-		target, link := targets[strings.Join(current, "/")]
+		reached := strings.Join(current, "/")
+		target, link := links.targets[reached]
 		if !link {
+			if links.aliased(reached) {
+				return ".", true
+			}
 			continue
 		}
 		hops++
@@ -333,8 +340,9 @@ func (graph *Graph) symlinkTargets(normalized []string) []Unknown {
 		return []Unknown{{Reason: UnknownLanguageFrontier, Detail: FrontierShellSymlinkInventoryUnknown}}
 	}
 	regions := make([]string, 0, len(links.Targets))
+	index := indexLinks(links.Targets)
 	for link := range links.Targets {
-		if region, inside := resolveSymlink(link, links.Targets, links.Root); inside {
+		if region, inside := resolveSymlink(link, index, links.Root); inside {
 			regions = append(regions, region)
 		}
 	}
@@ -342,18 +350,79 @@ func (graph *Graph) symlinkTargets(normalized []string) []Unknown {
 	regions = slices.Compact(regions)
 	var unknown []Unknown
 	for _, dirtyPath := range normalized {
-		if slices.Contains(links.Changed, dirtyPath) || throughLink(dirtyPath, links.Targets) || belowAny(dirtyPath, regions) {
+		if slices.Contains(links.Changed, dirtyPath) || throughLink(dirtyPath, index) || belowAny(dirtyPath, regions) {
 			unknown = append(unknown, Unknown{Reason: UnknownLanguageFrontier, Detail: FrontierShellSymlinkTarget + ":" + dirtyPath})
 		}
 	}
 	return unknown
 }
 
-// throughLink reports whether dirtyPath or one of its ancestors is a link of
-// targets.
-func throughLink(dirtyPath string, targets map[string]string) bool {
+// linkIndex finds a link by its path, exactly or under another spelling of it.
+type linkIndex struct {
+	targets map[string]string
+	// folded holds each link in lower case, and other each link with a byte
+	// past ASCII.
+	folded map[string]bool
+	other  []string
+}
+
+func indexLinks(targets map[string]string) linkIndex {
+	links := linkIndex{targets: targets, folded: make(map[string]bool, len(targets))}
+	for link := range targets {
+		links.folded[strings.ToLower(link)] = true
+		if !asciiText(link) {
+			links.other = append(links.other, link)
+		}
+	}
+	return links
+}
+
+// aliased reports whether a file system may open a link when asked for the
+// path name, which spells it in another case or another Unicode form.
+func (links linkIndex) aliased(name string) bool {
+	if links.folded[strings.ToLower(name)] {
+		return true
+	}
+	if !asciiText(name) {
+		for link := range links.targets {
+			if possibleAlias(link, name) {
+				return true
+			}
+		}
+		return false
+	}
+	return slices.ContainsFunc(links.other, func(link string) bool { return possibleAlias(link, name) })
+}
+
+// possibleAlias reports whether two paths may name one entry, component by
+// component. Unicode normalisation is not modelled, so two components past
+// ASCII may be one name, and so may an ASCII one and one that differs from it
+// only by bytes past ASCII, which some file systems ignore.
+func possibleAlias(one, two string) bool {
+	left, right := strings.Split(one, "/"), strings.Split(two, "/")
+	return slices.EqualFunc(left, right, func(a, b string) bool {
+		if strings.EqualFold(a, b) || !asciiText(a) && !asciiText(b) {
+			return true
+		}
+		return asciiText(a) != asciiText(b) && strings.EqualFold(asciiOnly(a), asciiOnly(b))
+	})
+}
+
+// asciiOnly returns text without its bytes past ASCII.
+func asciiOnly(text string) string {
+	return strings.Map(func(r rune) rune {
+		if r >= 0x80 {
+			return -1
+		}
+		return r
+	}, text)
+}
+
+// throughLink reports whether dirtyPath or one of its ancestors is a link,
+// under any spelling.
+func throughLink(dirtyPath string, links linkIndex) bool {
 	for prefix := dirtyPath; prefix != ""; {
-		if _, link := targets[prefix]; link {
+		if _, link := links.targets[prefix]; link || links.aliased(prefix) {
 			return true
 		}
 		cut := strings.LastIndexByte(prefix, '/')

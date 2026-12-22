@@ -85,12 +85,12 @@ func TestSymlinks_AFPV09965(t *testing.T) {
 		"link": "real", "chain": "real/sub", "climb": "other", "absolute": "plain",
 		"dangle": "missing", "loop/a": ".", "link/sub/x": "real/sub/x",
 	} {
-		if got, inside := resolveSymlink(start, links.Targets, links.Root); !inside || got != want {
+		if got, inside := resolveSymlink(start, indexLinks(links.Targets), links.Root); !inside || got != want {
 			t.Errorf("resolve %s: %q %v, want %q", start, got, inside, want)
 		}
 	}
 	for _, start := range []string{"escape", "foreign", "../x"} {
-		if got, inside := resolveSymlink(start, links.Targets, links.Root); inside {
+		if got, inside := resolveSymlink(start, indexLinks(links.Targets), links.Root); inside {
 			t.Errorf("resolve %s: %q inside, want outside", start, got)
 		}
 	}
@@ -346,5 +346,35 @@ func TestRelativeSymlinkAliases(t *testing.T) {
 		if (len(got) != 0) != tc.unknown {
 			t.Errorf("target %q, dirty %q: unknowns %v", tc.target, tc.dirty, got)
 		}
+	}
+}
+
+// AFP-V0-9965: a component that names a link only in another case or Unicode
+// form may be that link, so the plan widens as it does for the exact name.
+func TestSymlinkAliasBeforeClimb_AFPV09965(t *testing.T) {
+	for _, tc := range []struct {
+		name, through, link, dirty string
+		unknown                    bool
+	}{
+		{"exact", "b", "b", "deep/other.sh", true},
+		{"exact leaves others", "b", "b", "far/other.sh", false},
+		{"case", "B", "b", "deep/other.sh", true},
+		{"normal form", "caf\u00e9", "cafe\u0301", "deep/other.sh", true},
+		{"ignored rune", "b\u200d", "b", "deep/other.sh", true},
+		{"other name", "c", "b", "deep/other.sh", false},
+		{"other name beside a link past ASCII", "c", "caf\u00e9", "deep/other.sh", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			graph := (&Graph{languages: []string{"shell"}}).WithSymlinks(Symlinks{Listed: true, Root: "/r", Targets: map[string]string{
+				"a": tc.through + "/../other.sh", tc.link: "deep/src",
+			}})
+			if got := graph.symlinkTargets([]string{tc.dirty}); (len(got) != 0) != tc.unknown {
+				t.Errorf("unknowns %v, want unknown %v", got, tc.unknown)
+			}
+		})
+	}
+	graph := (&Graph{languages: []string{"shell"}}).WithSymlinks(Symlinks{Listed: true, Root: "/r", Targets: map[string]string{"b": "deep/src"}})
+	if got := graph.symlinkTargets([]string{"B/x.sh"}); len(got) == 0 {
+		t.Error("a dirty path below another spelling of a link raised no unknown")
 	}
 }
