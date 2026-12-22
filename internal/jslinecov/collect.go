@@ -409,7 +409,7 @@ func (o Options) run(ctx context.Context, root string, scope v8.Scope, dir, file
 	if code != 0 {
 		return res, nil
 	} // retain native failures for qualification, never coverage records
-	if err := o.coverage(ctx, root, scope, cov, res.lines); err != nil {
+	if err := o.coverage(rctx, root, scope, cov, res.lines); err != nil {
 		res.why = "unreadable coverage: " + err.Error()
 	}
 	return res, nil
@@ -434,13 +434,16 @@ func (o Options) coverage(ctx context.Context, root string, scope v8.Scope, cov 
 	case "deno-test":
 		cmd := exec.CommandContext(ctx, o.Executable, "coverage", "--lcov", cov)
 		cmd.Dir = root
-		var stderr bytes.Buffer
-		cmd.Stderr = &stderr
-		b, err := cmd.Output()
+		var stdout, stderr bytes.Buffer
+		cmd.Stdout, cmd.Stderr = &stdout, &stderr
+		err := linecov.RunIsolated(cmd)
+		if ctx.Err() != nil {
+			return fmt.Errorf("deno coverage: %w", ctx.Err())
+		}
 		if err != nil {
 			return fmt.Errorf("deno coverage: %v: %s", err, tail(stderr.Bytes()))
 		}
-		return l.AddLCOV(b, root, scope)
+		return l.AddLCOV(stdout.Bytes(), root, scope)
 	}
 	files, err := filepath.Glob(filepath.Join(cov, "coverage-*.json"))
 	if err != nil {

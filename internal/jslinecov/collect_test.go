@@ -303,3 +303,34 @@ func TestTimeoutStopsRunnerDescendants(t *testing.T) {
 		}
 	}
 }
+
+// deno writes its report in a second process; the run's timeout bounds that
+// one too (LPCV-V0-965).
+func TestTimeoutBoundsDenoCoverage(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the stand-in deno is a shell script")
+	}
+	root := t.TempDir()
+	runner := filepath.Join(root, "deno")
+	if err := os.WriteFile(runner, []byte(`#!/bin/sh
+if [ "$1" = coverage ]; then sleep 20; exit; fi
+for arg; do case $arg in --junit-path=*) report=${arg#*=} ;; esac; done
+cat > "$report" <<'XML'
+<testsuites tests="1" failures="0" errors="0"><testsuite name="./a.test.ts" tests="1" failures="0" errors="0" disabled="0"><testcase name="a" classname="./a.test.ts" time="0.001"></testcase></testsuite></testsuites>
+XML
+`), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	o := Options{Module: "m", Runner: "deno-test", Executable: runner}
+	started := time.Now()
+	res, err := o.run(context.Background(), root, v8.RepoScope(root, nil), filepath.Join(root, "work"), "a.test.ts", nil, 2*time.Second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(res.why, "deno coverage: context deadline exceeded") {
+		t.Errorf("why = %q, want the deno coverage timeout", res.why)
+	}
+	if took := time.Since(started); took > 15*time.Second {
+		t.Errorf("a 2s timeout took %s", took)
+	}
+}
