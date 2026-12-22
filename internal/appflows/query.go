@@ -136,6 +136,8 @@ type Gap struct {
 type head struct {
 	commit, tree string
 	stability    *flowStability
+	// packages names Go package keys canonically (CTI-V1-012); nil compares keys as written.
+	packages *goPackages
 }
 
 // ReadRunEvidence reads --evidence files of canonical test-run-evidence/0 records, one per line,
@@ -252,7 +254,7 @@ func evaluateSet(ctx context.Context, root string, set IntentSet) ([]EvaluatedLi
 	if err != nil {
 		return nil, head{}, errors.New("evaluated revision has no tree")
 	}
-	return links, head{commit: set.Revision, tree: strings.TrimSpace(string(tree))}, nil
+	return links, head{commit: set.Revision, tree: strings.TrimSpace(string(tree)), packages: newGoPackages(ctx, root)}, nil
 }
 
 func flowLinks(links []EvaluatedLink, flow string) []EvaluatedLink {
@@ -358,12 +360,16 @@ func variationEvidence(intent FlowIntent, v FlowVariation, links []EvaluatedLink
 	}
 	pairs := []TestEvidence{}
 	for _, key := range declaredTargets(links, "test", v.VariationID) {
+		target := at.target(key, "")
 		for _, project := range projects {
 			matching := slices.DeleteFunc(slices.Clone(evidence), func(r TestRunEvidence) bool {
-				return r.TestKey != key || (project != "" && r.Project != project)
+				return !target.named(&r) || (project != "" && r.Project != project)
 			})
 			state := evidenceState(matching, controls, at)
 			detail := ""
+			if state == "passed" && slices.ContainsFunc(evidence, func(r TestRunEvidence) bool { return at.unresolvedFailure(r, target) }) {
+				state = "missing"
+			}
 			if state == "passed" {
 				state, detail = at.stability.qualify(key, project, matching, controls, at)
 			}
@@ -371,6 +377,14 @@ func variationEvidence(intent FlowIntent, v FlowVariation, links []EvaluatedLink
 		}
 	}
 	return pairs
+}
+
+// unresolvedFailure reports a run of the evaluated source that did not pass and may name target but
+// whose Go module could not be established. It joins nothing, so no pass can be claimed beside it
+// (CTI-V1-012).
+func (at head) unresolvedFailure(r TestRunEvidence, target testTarget) bool {
+	return r.unresolved && r.Source == RunSource{Commit: at.commit, Tree: at.tree, Clean: true} &&
+		Classify(r.Attempts) != "passed" && target.mayBe(r.unit)
 }
 
 // evidenceState evaluates run evidence only; a pass still needs registry qualification.

@@ -13,7 +13,16 @@ V1-5807 uses the existing file tier for a selected SwiftPM target, consistent wi
 module-level Gradle selection. The effect summary uses the placement rules for a valid
 target. A whole package, full suite or mixed selection keeps the full tier (STR-V0-8708).
 
-V1-5535 remains open. The flow-document revision checker handles generated bindings.
-Application flow links and the evidence join belong to the application-flow package. A
-receipt's import path alone cannot establish the root module directive required by
-CTI-V1-012. Stripping an assumed prefix could associate different packages.
+V1-5535 reads a Go import path as a package directory only from a commit's own tree and root
+`go.mod` (CTI-V1-012). Receipts resolve at their commit and links at the evaluated one. The
+store keeps the bytes it was given. A run whose module cannot be established joins nothing,
+and it withdraws an older result of any test it may name.
+
+Decisions taken for V1-5535:
+
+- The report of legacy link keys is in `flows docs --check` and `flows status`. The
+  `internal/flowdocs` checker reads generated bindings and has no intents or links as input.
+- A legacy key is reported and never fails the check, so an existing check keeps its status.
+- `corvint test-evidence` still names stored receipts by their unit. It does not read links.
+- A key with no dot in its first element, outside the root module, is read as the canonical ID of
+  a removed package and is not reported.

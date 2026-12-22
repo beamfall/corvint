@@ -4,6 +4,7 @@ package appflows
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -30,6 +31,16 @@ type RunEvidenceRead struct {
 	unnamed bool
 	// stored is how many records the store gave; they come first in the records a report reads.
 	stored int
+	// held are the CorruptTests names read as Go units at their record's commit (CTI-V1-012); a
+	// held name with open set belongs to a module that could not be established.
+	held []heldUnit
+}
+
+// heldUnit is one package-level Go name of a skipped record: its canonical ID, or, with open set,
+// the unit whose package is not known.
+type heldUnit struct {
+	key  string
+	open bool
 }
 
 // RunEvidenceStore is the run evidence store of the repository at root:
@@ -46,12 +57,16 @@ func RunEvidenceStore(ctx context.Context, root string) (runevidence.Store, erro
 // test-run-evidence/0 records in write order, oldest first, so the newest record that names a test
 // is the last one a report sees (RVD-V1-007). An ingested record gives its own lines; a receipt
 // gives one LOCALLY_OBSERVED record per row, which never carries the run header a verified record
-// needs. At most maxRunRecords records are returned, the newest kept, with Truncated set.
+// needs. A receipt row without testId is named by the package-level ID its unit has at the record's
+// commit (CTI-V1-012). At most maxRunRecords records are returned, the newest kept, with Truncated
+// set.
 func ReadStoredRunEvidence(ctx context.Context, root string) ([]TestRunEvidence, *RunEvidenceRead, error) {
 	store, err := RunEvidenceStore(ctx, root)
 	if err != nil {
 		return nil, nil, err
 	}
+	packages := newGoPackages(ctx, root)
+	store.ResolveUnit = packages.resolveUnit
 	snapshot, err := store.Read()
 	if err != nil {
 		return nil, nil, errors.New("the run evidence store cannot be read")
@@ -63,6 +78,11 @@ func ReadStoredRunEvidence(ctx context.Context, root string) ([]TestRunEvidence,
 		}
 		read.CorruptRecords = append(read.CorruptRecords, c.ID)
 		read.CorruptTests = append(read.CorruptTests, c.Tests...)
+		for _, name := range c.Tests {
+			if id, settled := packages.resolveUnit(c.Commit, name); id != "" || !settled && !packages.isPackage(c.Commit, name) {
+				read.held = append(read.held, heldUnit{key: cmp.Or(id, name), open: !settled})
+			}
+		}
 		if !slices.Contains(read.Reasons, runevidence.ReasonCorrupt) {
 			read.Reasons = append(read.Reasons, runevidence.ReasonCorrupt)
 		}
@@ -76,7 +96,7 @@ func ReadStoredRunEvidence(ctx context.Context, root string) ([]TestRunEvidence,
 		record := snapshot.Records[index]
 		converted, err := storedRecords(record)
 		if err != nil {
-			corrupt(runevidence.Corrupt{ID: record.Entry.ID, Tests: record.Entry.Tests})
+			corrupt(runevidence.Corrupt{ID: record.Entry.ID, Tests: record.Entry.Tests, Commit: record.Entry.Commit})
 			continue
 		}
 		if total+len(converted) > maxRunRecords {
@@ -141,8 +161,9 @@ func WithStoredRunEvidence(ctx context.Context, root string, records []TestRunEv
 // own test key, or a file-level ID of the target's test file, which is how a corvint test receipt
 // names it (RVD-V1-010, AFL-V1-002). The store names a held test as its key, then " @" and the
 // project when the record has one; a key may itself hold " @" (a tag in a test title), so each
-// name is read both ways: whole as a key with no project, and split at its last " @". A skipped
-// record whose tests the store cannot name may have held any target.
+// name is read both ways: whole as a key with no project, and split at its last " @". A Go unit is
+// also read as the package it named, and one whose package is not known holds every target it may
+// name (CTI-V1-012). A skipped record whose tests the store cannot name may have held any target.
 func (r *RunEvidenceRead) corruptTarget(target testTarget, project string) bool {
 	if r == nil {
 		return false
@@ -156,7 +177,12 @@ func (r *RunEvidenceRead) corruptTarget(target testTarget, project string) bool 
 		}
 		probe := TestRunEvidence{TestKey: key, Project: heldProject, granularity: runevidence.GranularityFile}
 		_, ok := matchesTarget(&probe, target, project, false)
-		return ok
+		return ok || key == target.key
+	}
+	for _, unit := range r.held {
+		if unit.open && target.mayBe(unit.key) || !unit.open && unit.key == target.id() {
+			return true
+		}
 	}
 	for _, name := range r.CorruptTests {
 		if held(name, "") {
@@ -208,13 +234,14 @@ func FlowImpactResults(ctx context.Context, root string, set IntentSet, base str
 	if err != nil {
 		return nil, errors.New("evaluated revision has no tree")
 	}
-	at := head{commit: report.Revision, tree: strings.TrimSpace(string(tree))}
+	at := head{commit: report.Revision, tree: strings.TrimSpace(string(tree)), packages: newGoPackages(ctx, root)}
 	paths := testPaths(set)
 	for index := range report.Flows {
 		flow := &report.Flows[index]
 		for _, key := range flow.TestKeys {
-			target := testTarget{key: key, path: paths[flow.FlowID+"\x00"+key]}
-			flow.LastResults = append(flow.LastResults, store.settle(lastResult(evidence, key, "", at), evidence, target, "", false, at))
+			target := at.target(key, paths[flow.FlowID+"\x00"+key])
+			last := lastResultFor(evidence, testTarget{key: key, pkg: target.pkg}, "", false, at)
+			flow.LastResults = append(flow.LastResults, store.settle(last, evidence, target, "", false, at))
 		}
 	}
 	return doccorpus.Encode(report)
@@ -330,6 +357,7 @@ func rowRecords(id string, rows []runevidence.Row) []TestRunEvidence {
 			Source:  RunSource{Commit: row.Commit, Tree: row.Tree, Clean: row.Clean},
 			TestKey: row.TestID, Project: row.Project, Attempts: []RunAttempt{}, Cleanup: "not-declared",
 			NegativeControls: []NegativeControl{}, granularity: row.Granularity, slice: row.Slice, record: id,
+			unit: row.Unit, unresolved: row.Unresolved,
 		}
 		if row.Outcome != "not-run" {
 			attempt := RunAttempt{Ordinal: 1, Outcome: row.Outcome, AssertionAnchors: []RunAnchor{}, Attachments: []RunAttachment{}}
@@ -348,14 +376,49 @@ func rowRecords(id string, rows []runevidence.Row) []TestRunEvidence {
 }
 
 // testTarget is one declared test link target of a variation: its key and, when the link names
-// one, the test file.
-type testTarget struct{ key, path string }
+// one, the test file. pkg is the canonical package-level ID of a Go package key at the evaluated
+// commit (CTI-V1-012), "" when the key is no Go package key or has none there.
+type testTarget struct{ key, path, pkg string }
+
+// target is the target key names at the evaluated commit.
+func (at head) target(key, path string) testTarget {
+	return testTarget{key: key, path: path, pkg: at.packages.canonical(at.commit, key)}
+}
+
+// id is the key a file-level record names the target by.
+func (t testTarget) id() string { return cmp.Or(t.pkg, t.key) }
+
+// mayBe reports whether a Go unit whose module is not established may name the target: it is the
+// link's own key, or its import path ends in the target's directory.
+func (t testTarget) mayBe(unit string) bool {
+	if unit == t.key {
+		return true
+	}
+	id, err := testid.Parse(t.id())
+	if err != nil || id.Runner != testid.Go || !id.IsFileLevel() {
+		return false
+	}
+	return id.File == "." || strings.HasSuffix("/"+strings.TrimPrefix(unit, "go:"), "/"+id.File)
+}
+
+// unnamedUnit reports a receipt row whose Go unit has no canonical package ID.
+func (r *TestRunEvidence) unnamedUnit() bool { return r.unit != "" && r.TestKey == r.unit }
+
+// named reports whether r's key is the target's. A Go unit without a canonical package ID names
+// nothing, whatever its text (CTI-V1-011), and a file-level record names a Go package by its
+// canonical ID only, so a legacy link key never reads as the directory it spells.
+func (t testTarget) named(r *TestRunEvidence) bool {
+	if r.unnamedUnit() {
+		return false
+	}
+	return r.TestKey == t.id() || r.TestKey == t.key && r.granularity != runevidence.GranularityFile
+}
 
 // attachedTestTargets are the tests a flows status report attaches to a variation: the targets of
 // its test links whose review state is reviewed, so a stale, unreviewed, inferred or otherwise
 // unaccepted link attaches nothing (AFL-V1-001). Each key keeps its file path (the smallest one
 // when several links name the key) so a file-level result can be joined to it.
-func attachedTestTargets(links []EvaluatedLink, from string) []testTarget {
+func attachedTestTargets(links []EvaluatedLink, from string, at head) []testTarget {
 	paths := map[string]string{}
 	for _, l := range links {
 		if l.ReviewState != ReviewReviewed || l.Target.Type != "test" || l.From != from {
@@ -368,29 +431,30 @@ func attachedTestTargets(links []EvaluatedLink, from string) []testTarget {
 	}
 	targets := []testTarget{}
 	for _, key := range slices.Sorted(maps.Keys(paths)) {
-		targets = append(targets, testTarget{key: key, path: paths[key]})
+		targets = append(targets, at.target(key, paths[key]))
 	}
 	return targets
 }
 
 // matchesTarget reports whether record r names target under project, and at which granularity:
-// test when the record's key is the target's own, file when a file-level record names the target's
-// test file (by path or by its canonical file-level test ID) or its key. A file-level record with
-// no project (a corvint test receipt row) stands for the project only when the variation declares
-// at most one (multi false): with several, it cannot say which of them ran (AFL-V1-002).
+// test when the record's key is the target's own or its Go package's canonical ID, file when a
+// file-level record names the target's test file (by path or by its canonical file-level test ID)
+// or its key. A file-level record with no project (a corvint test receipt row) stands for the
+// project only when the variation declares at most one (multi false): with several, it cannot say
+// which of them ran (AFL-V1-002).
 func matchesTarget(r *TestRunEvidence, target testTarget, project string, multi bool) (string, bool) {
 	file := r.granularity == runevidence.GranularityFile
 	projectOK := project == "" || r.Project == project || file && r.Project == "" && !multi
 	if !projectOK {
 		return "", false
 	}
-	if r.TestKey == target.key {
+	if target.named(r) {
 		if file {
 			return runevidence.GranularityFile, true
 		}
 		return runevidence.GranularityTest, true
 	}
-	if !file || target.path == "" {
+	if !file || target.path == "" || r.unnamedUnit() {
 		return "", false
 	}
 	if r.TestKey == target.path {

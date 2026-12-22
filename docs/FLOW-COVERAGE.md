@@ -154,7 +154,11 @@ test file or a Go package, never one title, so its outcome reaches a title link 
 `granularity: file` and is never shown as a per-title result, with its `slice` when the run
 covered part of the file; an ingested record has `granularity: test`. A receipt names no
 Playwright project, so for a variation of several projects each test stays `NOT_OBSERVED` with
-reason `project-not-recorded`. `STATIC` records never count. A variation with no attached test carries the
+reason `project-not-recorded`. A link that still names a Go package by its import path
+(`go:<module>/<package>`) joins the package's canonical `go:<directory>` results only when the
+root `go.mod` establishes it; `flows status` and `flows docs --check` list it in
+`legacy_test_keys` with the `replacement` to write, or the `reason` there is none (CTI-V1-012).
+`STATIC` records never count. A variation with no attached test carries the
 code `no-test`. `--provider FILE` adds the provider's `inventory` state and `unassigned`, the count
 of its E2E tests no variation links (the same number as gaps' `unlinked_total`); without it
 `unassigned` is `null`. `--base SHA` limits the report to exactly the flows and variations

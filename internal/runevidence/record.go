@@ -14,6 +14,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"path"
 	"slices"
 	"strings"
 )
@@ -50,6 +51,13 @@ type Row struct {
 	DurationMs          *int64 `json:"durationMs,omitempty"`
 	DurationSource      string `json:"durationSource,omitempty"`
 	DurationGranularity string `json:"durationGranularity,omitempty"`
+	// Unit is the Go unit of a receipt outcome that carries no testId, "" for every other row and
+	// for a read with no resolver. TestID is then its CTI-V1-012 package-level ID, or the unit
+	// itself when it has none.
+	Unit string `json:"-"`
+	// Unresolved is set when TestID is Unit because the module could not be established: the row
+	// may be any package its import path ends in.
+	Unresolved bool `json:"-"`
 }
 
 // Key is the retention key of the row's test: its ID, and its project when it has one.
@@ -136,7 +144,17 @@ var errNotRunDocument = errors.New("not a " + ProfileReceipt + " receipt or " + 
 // row per unit outcome, marked file because a receipt unit is a package or a test file; a
 // test-run-evidence/0 document gives one row per test with its final classification and retry
 // count. Anything else is refused.
-func Parse(data []byte) (Parsed, error) {
+func Parse(data []byte) (Parsed, error) { return ParseWith(data, nil) }
+
+// UnitResolver gives the canonical package-level ID of a receipt's Go unit at commit (CTI-V1-012).
+// An empty id with settled true says the unit is no package of the root module; settled false says
+// that is not known. This package imports only the standard library, so the reader that holds the
+// repository supplies it.
+type UnitResolver func(commit, unit string) (id string, settled bool)
+
+// ParseWith is Parse with the Go units of outcomes without testId read through resolve. With a nil
+// resolve every such row keeps its unit as its TestID.
+func ParseWith(data []byte, resolve UnitResolver) (Parsed, error) {
 	if len(data) > MaxRecordBytes {
 		return Parsed{}, fmt.Errorf("record exceeds %d bytes", MaxRecordBytes)
 	}
@@ -148,12 +166,23 @@ func Parse(data []byte) (Parsed, error) {
 		Profile string `json:"profile"`
 	}
 	if json.Unmarshal(trimmed, &probe) == nil && probe.Profile == ProfileReceipt {
-		return parseReceipt(trimmed)
+		return parseReceipt(trimmed, resolve)
 	}
 	return parseIngested(data)
 }
 
-func parseReceipt(data []byte) (Parsed, error) {
+// touchesModule reports whether a run's dirty paths hold a go.mod, or one that cannot be read: the
+// commit then does not say which module the run built.
+func touchesModule(paths []json.RawMessage) bool {
+	return slices.ContainsFunc(paths, func(raw json.RawMessage) bool {
+		var entry struct {
+			Path string `json:"path"`
+		}
+		return json.Unmarshal(raw, &entry) != nil || entry.Path == "" || path.Base(entry.Path) == "go.mod"
+	})
+}
+
+func parseReceipt(data []byte, resolve UnitResolver) (Parsed, error) {
 	var doc receiptDocument
 	if err := json.Unmarshal(data, &doc); err != nil {
 		return Parsed{}, err
@@ -163,21 +192,31 @@ func parseReceipt(data []byte) (Parsed, error) {
 	}
 	parsed := Parsed{Profile: ProfileReceipt, Tree: doc.Source.Tree, Commit: doc.Source.Head, Rows: []Row{}}
 	clean := len(doc.Source.Paths) == 0
+	if resolve != nil && touchesModule(doc.Source.Paths) {
+		resolve = func(string, string) (string, bool) { return "", false }
+	}
 	for _, invocation := range doc.Invocations {
 		for _, outcome := range invocation.Outcomes {
 			if outcome.Unit == "" {
 				return Parsed{}, errors.New("receipt outcome names no unit")
 			}
-			id := outcome.TestID
+			id, unit, unresolved := outcome.TestID, "", false
 			if id == "" {
 				id = outcome.Unit
+				if resolve != nil && strings.HasPrefix(id, "go:") {
+					unit = id
+					mapped, settled := resolve(doc.Source.Head, unit)
+					if unresolved = !settled; mapped != "" {
+						id = mapped
+					}
+				}
 			}
 			outcomeWord, known := receiptOutcomes[outcome.Outcome]
 			if !known {
 				outcomeWord = "failed"
 			}
 			row := Row{
-				TestID: id, Granularity: GranularityFile, Outcome: outcomeWord, NativeOutcome: outcome.Outcome,
+				TestID: id, Unit: unit, Unresolved: unresolved, Granularity: GranularityFile, Outcome: outcomeWord, NativeOutcome: outcome.Outcome,
 				Instance: receiptInstance(invocation.Adapter, outcome.Unit), RunnerVersion: invocation.Version,
 				Tree: doc.Source.Tree, Commit: doc.Source.Head, Clean: clean,
 				DurationMs: outcome.DurationMs, DurationSource: outcome.DurationSource, DurationGranularity: outcome.DurationGranularity,

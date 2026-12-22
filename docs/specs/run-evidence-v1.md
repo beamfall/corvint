@@ -204,7 +204,8 @@ Delivered by ticket V1-5448 (build-log `docs/build-log/2026-11-11-run-evidence.m
   within them are read and `run-evidence-corrupt` is reported (RVD-V1-010).
 - Rows (RVD-V1-006): a `corvint-test-run/0` receipt gives one row per unit outcome, granularity
   `file` (a receipt unit is a Go package or a test file on this tree), keyed by the outcome's
-  `testId` when present (CTI-V1-009) and otherwise by its unit (CTI-V1-012), with the outcome
+  `testId` when present (CTI-V1-009) and otherwise by its unit (CTI-V1-012), a Go unit as the
+  package-level ID it has at the receipt's commit and never as a guess, with the outcome
   mapped to the test-run-evidence/0 vocabulary, the runner instance (`go`, `declared:<command>` or
   `provider:<runner>` until TIV-V1-003 instance IDs exist), tree, commit, clean flag and the
   outcome's `durationMs`, `durationSource` and `durationGranularity` (PTD-V1-008). A
@@ -249,11 +250,11 @@ Delivered by ticket V1-5448 (build-log `docs/build-log/2026-11-11-run-evidence.m
 | RVD-V1-003 | `TestRVDV1001HashNamedRecordsAndLog` (`internal/runevidence`); the `corvint-tasks receipt put` digest check is NOT_RUN (a Tasks write, refused in the delivering lane) |
 | RVD-V1-004 | `TestRVDV1004CLITestAppendsOneRecordPerRun`, `TestRVDV1004WatchAppendsOneRecordPerSave` (`cmd/corvint`), `TestRVDV1004WatchReceipt` (`internal/sessiontest`) |
 | RVD-V1-005 | `TestRVDV1005IngestRecord` (`internal/command/flows`) |
-| RVD-V1-006 | `TestRVDV1006RowsFromBothProfiles` (`internal/runevidence`) |
-| RVD-V1-007 | `TestRVDV1007ProdTest020TestThenFlowsStatus` (`cmd/corvint`), `TestRVDV1007FlowsReadersUseStore`, `TestRVDV1007FlowsToolsReadStore` (`internal/command/flows`), `TestRVDV1007NewestStoredResultWins` (newest record wins, freshness separate) (`internal/appflows`), `TestRVDV1007FailingRowOfOneRecordWins` (`internal/appflows`, `internal/testevidencedoc`) |
+| RVD-V1-006 | `TestRVDV1006RowsFromBothProfiles` (`internal/runevidence`), `TestCTIV1012LegacyReceiptUnitReadsAsPackageID` (`internal/runevidence`) |
+| RVD-V1-007 | `TestRVDV1007ProdTest020TestThenFlowsStatus` (`cmd/corvint`), `TestRVDV1007FlowsReadersUseStore`, `TestRVDV1007FlowsToolsReadStore` (`internal/command/flows`), `TestRVDV1007NewestStoredResultWins` (newest record wins, freshness separate) (`internal/appflows`), `TestRVDV1007FailingRowOfOneRecordWins` (`internal/appflows`, `internal/testevidencedoc`), `TestRVDV1007LegacyGoLinkInImpactAndGaps` (`internal/appflows`) |
 | RVD-V1-008 | `TestRVDV1008NoListingVerb` (`cmd/corvint`); the "removed verb" scenario, `TestRVDV1008RunsVerbIsUnknown` (`cmd/corvint`), is skipped: gated on change `source-removal` |
 | RVD-V1-009 | `TestRVDV1009RetentionAt21Runs`, `TestRVDV1009SizeCap`, `TestRVDV1009KeepsNoMoreEntriesThanAReadTakes` (`internal/runevidence`) |
-| RVD-V1-010 | `TestRVDV1010CorruptRecordSkipped`, `TestRVDV1010UnreadableLogRebuilt`, `TestRVDV1010LockWaitIsBounded`, `TestRVDV1010ReadIsBounded`, `TestRVDV1010OversizedCorruptRecordsStayWithinTheReadBudget`, `TestRVDV1010FailedReadReportsWhatItConsumed` (`internal/runevidence`), `TestRVDV1010StatusNamesCorruptRecord` (`internal/command/flows`), `TestRVDV1010UnparsableStoreRecordSkippedAndMarked_V15658` (unparseable, unknown-profile and damaged records, with and without a log, through status, impact and the MCP tools; `RunEvidenceRead.settle` in `internal/appflows/runstore.go`) (`internal/flowreports`), `TestRVDV1010CLIWriteFailureKeepsExitCode` (`cmd/corvint`) |
+| RVD-V1-010 | `TestRVDV1010CorruptRecordSkipped`, `TestRVDV1010UnreadableLogRebuilt`, `TestRVDV1010LockWaitIsBounded`, `TestRVDV1010ReadIsBounded`, `TestRVDV1010OversizedCorruptRecordsStayWithinTheReadBudget`, `TestRVDV1010FailedReadReportsWhatItConsumed` (`internal/runevidence`), `TestRVDV1010StatusNamesCorruptRecord` (`internal/command/flows`), `TestRVDV1010UnparsableStoreRecordSkippedAndMarked_V15658` (unparseable, unknown-profile and damaged records, with and without a log, through status, impact and the MCP tools; `RunEvidenceRead.settle` in `internal/appflows/runstore.go`) (`internal/flowreports`), `TestRVDV1010CLIWriteFailureKeepsExitCode` (`cmd/corvint`), `TestRVDV1010ResolvedReadLeavesStoreAndNamesCorruptCommit` (`internal/runevidence`), `TestRVDV1010CorruptLegacyRecordBlanksItsPackage` (`internal/appflows`) |
 | RVD-V1-011 | `TestRVDV1011NoSelectionPackageReadsTheStore`, `TestRVDV1011StoredResultsDoNotChangePlan` (`tools/import-ratchet`) |
 | RVD-V1-012 | `TestRVDV1012ReadMissingStoreWritesNothing`, `TestRVDV1010CorruptRecordSkipped` (`internal/runevidence`), `TestRVDV1007FlowsReadersUseStore`, `TestRVDV1007FlowsToolsReadStore` (`internal/command/flows`), `TestRVDV1007ProdTest020TestThenFlowsStatus` (`cmd/corvint`), `TestRVDV1012TestEvidenceReadsStoreWithoutWriting` (`internal/testevidencedoc`) |
 

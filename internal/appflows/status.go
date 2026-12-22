@@ -42,6 +42,9 @@ type StatusReport struct {
 	// provider, and then Unassigned is null, never zero (AFL-V1-001, AFU-V1-150).
 	Inventory  InventoryState `json:"inventory"`
 	Unassigned *int           `json:"unassigned"`
+	// LegacyTestKeys are the listed flows' test links that name a Go package by its import path;
+	// absent with none (CTI-V1-012).
+	LegacyTestKeys []LegacyTestKey `json:"legacy_test_keys,omitempty"`
 }
 
 // StatusFlow is one flow in intent order; the report computes no complete/incomplete status, which
@@ -93,6 +96,11 @@ type StatusTest struct {
 // projects when the only record naming the test is a receipt row, which names no project: it
 // cannot say which project ran (AFL-V1-002, invariant 2).
 const ReasonProjectNotRecorded = "project-not-recorded"
+
+// ReasonTestUnitUnresolved is the reason of a NOT_OBSERVED result when the newest record that may
+// name the test is a receipt without testId whose Go module could not be established: it is not
+// joined, and no older result stands for it (CTI-V1-012, invariant 2).
+const ReasonTestUnitUnresolved = "test-unit-unresolved"
 
 // StatusTotals counts everything the report describes, dropped rows included.
 type StatusTotals struct {
@@ -171,6 +179,7 @@ func FlowStatus(ctx context.Context, root string, set IntentSet, options StatusO
 	}
 	for _, intent := range flows {
 		own := flowLinks(links, intent.FlowID)
+		report.LegacyTestKeys = append(report.LegacyTestKeys, at.legacyTestKeys(own)...)
 		flow := StatusFlow{FlowID: intent.FlowID, Proposed: intent.Proposed, Reason: reasons[intent.FlowID], Variations: []StatusVariation{}}
 		for _, v := range intent.Variations {
 			if touched != nil && !touched[intent.FlowID+"\x00"+v.VariationID] {
@@ -181,7 +190,7 @@ func FlowStatus(ctx context.Context, root string, set IntentSet, options StatusO
 			if len(projects) == 0 {
 				projects = []string{""}
 			}
-			targets := attachedTestTargets(own, v.VariationID)
+			targets := attachedTestTargets(own, v.VariationID, at)
 			// Count overlapping key/project pairs once, including rows past the cap.
 			// A failed canonical binding remains visible on the merged row.
 			canonical := map[[2]string]int{}
@@ -202,7 +211,7 @@ func FlowStatus(ctx context.Context, root string, set IntentSet, options StatusO
 					}
 					if row.Reason == "" {
 						id, _ := testid.Parse(row.TestKey)
-						target := testTarget{key: row.TestKey, path: id.File}
+						target := at.target(row.TestKey, id.File)
 						row = store.settle(lastResultFor(evidence, target, row.Project, len(v.Projects) > 1, at), evidence, target, row.Project, len(v.Projects) > 1, at)
 					}
 					variation.Tests = append(variation.Tests, row)
@@ -241,11 +250,6 @@ func FlowStatus(ctx context.Context, root string, set IntentSet, options StatusO
 	return doccorpus.Encode(report)
 }
 
-// lastResult is lastResultFor a target known only by its key.
-func lastResult(evidence []TestRunEvidence, key, project string, at head) StatusTest {
-	return lastResultFor(evidence, testTarget{key: key}, project, false, at)
-}
-
 // lastResultFor picks the newest record that names the pair, the last in evidence order (the
 // store's records in append order, then the named receipts and --evidence files), whatever its
 // tree (RVD-V1-007): a newer failing run is never hidden behind an older passing one. A record
@@ -258,14 +262,24 @@ func lastResult(evidence []TestRunEvidence, key, project string, at head) Status
 // failing row is then that record's result, wherever it stands (RVD-V1-007).
 // multi is set for a variation with several projects: a receipt row, which names no project, then
 // stands for none of them, and the result is NOT_OBSERVED with reason project-not-recorded when
-// such a row is the only record naming the test (AFL-V1-002).
+// such a row is the only record naming the test (AFL-V1-002). A record whose Go unit may name the
+// test but could not be resolved withdraws every older result, and any other row of its own run
+// does not restore one: the result is NOT_OBSERVED with reason test-unit-unresolved until a newer
+// run names the test (CTI-V1-012).
 func lastResultFor(evidence []TestRunEvidence, target testTarget, project string, multi bool, at head) StatusTest {
 	t := StatusTest{TestKey: target.key, Project: project, Result: ResultNotObserved}
 	var pick *TestRunEvidence
-	granularity := ""
+	granularity, unresolved := "", (*TestRunEvidence)(nil)
 	for i := range evidence {
 		r := &evidence[i]
 		if r.Authority == AuthorityStatic {
+			continue
+		}
+		if r.unresolved && target.mayBe(r.unit) {
+			pick, unresolved = nil, r
+			continue
+		}
+		if unresolved != nil && unresolved.record == r.record && unresolved.RunID == r.RunID {
 			continue
 		}
 		if g, ok := matchesTarget(r, target, project, multi); ok {
@@ -278,6 +292,9 @@ func lastResultFor(evidence []TestRunEvidence, target testTarget, project string
 		}
 	}
 	if pick == nil {
+		if unresolved != nil {
+			t.Reason = ReasonTestUnitUnresolved
+		}
 		return t
 	}
 	t.Reason = ""
