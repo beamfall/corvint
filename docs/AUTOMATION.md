@@ -201,8 +201,9 @@ never blocks.
    exits 2 when the plan is not the published one or is for another tree.
 3. **Verify.** One job that always runs checks every planned shard's receipt with
    `corvint test verify-shards`. A failed, cancelled, skipped or missing shard fails it. So does a
-   matrix it cannot read, or one whose entry count is not `jobs`: it never passes with a planned
-   shard unverified. A plan with no job passes with nothing to verify.
+   matrix it cannot read, one whose entry count is not `jobs`, or one that is not the matrix the
+   plan artifact holds: it never passes with a planned shard unverified. A plan with no job passes
+   with nothing to verify.
 4. **Report.** `corvint ci summary` prints the job summary. It does not decide the result.
 
 Keep the artifact outside the checkout. An untracked file changes the source identity.
@@ -307,11 +308,16 @@ jobs:
             *) echo "run job: $RUN_RESULT, planned jobs: $JOBS $MATRIX" >&2; exit 1 ;;
           esac
           # Every planned job must be here to be verified, each with its runner.
-          count=$(jq -er '.include | map(.runner | strings) | length' <<<"$MATRIX")
+          count=$(jq -er '.include | map(.runner | strings | select(length > 0)) | length' <<<"$MATRIX")
           [ "$count" -eq "$JOBS" ]
+          # The outputs must be the ones the published plan holds.
+          cd "$RUNNER_TEMP/corvint"
+          corvint ci summary --plan corvint-plan/plan.json --plan-digest "$DIGEST" >/dev/null
+          planned=$(jq -ecS '.plan.matrix' corvint-plan/plan.json)
+          published=$(jq -ecS . <<<"$MATRIX")
+          [ "$published" = "$planned" ] || { echo "job outputs: $published, plan.json: $planned" >&2; exit 1; }
           [ "$count" -ne 0 ] || { echo "the plan lists no shard to verify"; exit 0; }
           runners=$(jq -er '.include[].runner' <<<"$MATRIX")
-          cd "$RUNNER_TEMP/corvint"
           index=0
           declare -A receipts
           while read -r runner; do
@@ -345,7 +351,11 @@ corvint ci shadow-report --plan plan.json --plan-digest DIGEST \
 ```
 
 It names every would-be miss: a test that failed in the full run and that the plan left out. Exit 3
-means the full run was incomplete, so the report proves nothing. A shadow run executes the full
+means the report is `INCOMPLETE` and proves nothing: a receipt is missing, or a run failed without
+naming a failing test. The report counts such a run as an undetermined failure. One limit remains.
+A test process that names one failing test and also fails for another reason has one exit code, so
+the report shows only the named failure. Read the log of a failed process before you rely on the
+count of misses. A shadow run executes the full
 suite on every pull request, so it costs as much as a full run. In Corvint's own repository
 `cmd/corvint` alone takes about 591 s.
 

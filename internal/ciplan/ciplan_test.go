@@ -419,8 +419,8 @@ func TestGHAV1020PartialFullRunIsIncomplete(t *testing.T) {
 }
 
 // GHA-V1-020: a full run that failed without naming a failing test is an
-// undetermined failure, never a complete report with nothing to say. A
-// runner the plan runs in full hides no miss.
+// undetermined failure and an INCOMPLETE report, never a complete one with
+// nothing to say. A runner the plan runs in full hides no miss.
 func TestGHAV1020FailureWithoutAFailingTestIsUndetermined(t *testing.T) {
 	plan, full := shadowPlans(t)
 	exited := func(failed ...string) []sessiontest.Receipt {
@@ -436,7 +436,7 @@ func TestGHAV1020FailureWithoutAFailingTestIsUndetermined(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if report.State != ShadowComplete || len(report.Misses) != 0 || len(report.Undetermined) != 1 || report.Undetermined[0].Runner != "go" || report.Undetermined[0].Outcome != sessiontest.OutcomeFail {
+		if report.State != ShadowIncomplete || len(report.Incomplete) != 1 || !strings.HasPrefix(report.Incomplete[0], "go: ") || len(report.Misses) != 0 || len(report.Undetermined) != 1 || report.Undetermined[0].Runner != "go" || report.Undetermined[0].Outcome != sessiontest.OutcomeFail {
 			t.Errorf("%s: report %+v", name, report)
 			continue
 		}
@@ -444,11 +444,42 @@ func TestGHAV1020FailureWithoutAFailingTestIsUndetermined(t *testing.T) {
 			t.Errorf("%s: section:\n%s", name, section)
 		}
 	}
-	if report, err := Shadow(plan, full, exited("go:m/a"), nil); err != nil || len(report.Undetermined) != 0 || len(report.Misses) != 0 {
+	if report, err := Shadow(plan, full, exited("go:m/a"), nil); err != nil || report.State != ShadowComplete || len(report.Undetermined) != 0 || len(report.Misses) != 0 {
 		t.Errorf("a named selected failure: report %+v, %v", report, err)
 	}
-	if report, err := Shadow(full, full, exited(), nil); err != nil || len(report.Undetermined) != 0 || len(report.Misses) != 0 {
+	if report, err := Shadow(full, full, exited(), nil); err != nil || report.State != ShadowComplete || len(report.Undetermined) != 0 || len(report.Misses) != 0 {
 		t.Errorf("a full plan: report %+v, %v", report, err)
+	}
+}
+
+// GHA-V1-020: a shard that names its failure does not hide another shard that
+// failed without naming one, and both keep their count.
+func TestGHAV1020NamedFailureDoesNotHideAnUnnamedOne(t *testing.T) {
+	plan := narrowedPlan(t)
+	full := fixturePlan(t, fixtureManifest(t, sessiontest.ScopeFull, 3, goUnit("m/a", 0), goUnit("m/b", 1), goUnit("m/c", 2), vitestUnit("web/a.test.ts")))
+	manifest := full.Runners[0].Manifest
+	receipts := fullReceipts(t, full, "go:m/a")
+	failed := 0
+	for i, receipt := range receipts {
+		if receipt.ManifestDigest != full.Runners[0].ManifestDigest {
+			continue
+		}
+		receipts[i].Invocations[0].Exit = 1
+		receipts[i] = sessiontest.Finish(receipts[i], manifest)
+		failed++
+	}
+	if failed != 3 {
+		t.Fatalf("%d go shards, want 3", failed)
+	}
+	report, err := Shadow(plan, full, receipts, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if report.State != ShadowIncomplete || len(report.Undetermined) != 1 || report.Undetermined[0].Runner != "go" || !strings.Contains(report.Undetermined[0].Reason, "failed 2 times") {
+		t.Fatalf("report %+v", report)
+	}
+	if section := report.Section(SummaryBytes); !strings.Contains(section, "State: INCOMPLETE") || !strings.Contains(section, "- Undetermined failures: 1\n") {
+		t.Errorf("section:\n%s", section)
 	}
 }
 

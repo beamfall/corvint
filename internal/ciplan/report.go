@@ -26,8 +26,8 @@ const (
 	// ShadowProfile is the would-be-miss report's schema (GHA-V1-020).
 	ShadowProfile = "corvint-ci-shadow-report/0"
 	// ShadowComplete and ShadowIncomplete say whether the full run left every
-	// receipt it owed. An incomplete report never states that nothing was
-	// missed.
+	// receipt it owed and named what failed. An incomplete report never states
+	// that nothing was missed.
 	ShadowComplete   = "COMPLETE"
 	ShadowIncomplete = "INCOMPLETE"
 )
@@ -179,8 +179,10 @@ type ShadowReport struct {
 }
 
 // Shadow reports what plan would have missed of the full run that full's
-// receipts record. Every receipt the full plan owes must verify; without
-// them the report is INCOMPLETE and still lists the failures it can see.
+// receipts record. Every receipt the full plan owes must verify and every
+// failed invocation must name a failing test; otherwise the report is
+// INCOMPLETE and still lists the failures it can see. An invocation has one
+// exit code, so one that names a test cannot show a second, unnamed failure.
 func Shadow(plan, full Plan, receipts []sessiontest.Receipt, unreadable []string) (ShadowReport, error) {
 	report := ShadowReport{Base: plan.Base, Head: plan.Head, Incomplete: slices.Clone(unreadable), Misses: []Miss{}, Profile: ShadowProfile, State: ShadowComplete, Undetermined: []Miss{}}
 	if report.Incomplete == nil {
@@ -245,6 +247,7 @@ func Shadow(plan, full Plan, receipts []sessiontest.Receipt, unreadable []string
 		if unnamed != 0 && !(planned && selection.Full) {
 			// The run failed and no receipt says which test did, so the
 			// plan may have left that test out.
+			report.Incomplete = append(report.Incomplete, runner.Runner+": the full run failed without naming a failing test")
 			report.Undetermined = append(report.Undetermined, Miss{Outcome: sessiontest.OutcomeFail, Runner: runner.Runner, Reason: fmt.Sprintf("the full run failed %d times without naming a failing test, so whether the plan selects it is not known", unnamed)})
 		}
 	}

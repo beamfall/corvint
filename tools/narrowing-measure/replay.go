@@ -71,7 +71,7 @@ func buildList(ctx context.Context, request listRequest) (replayList, error) {
 	if err := fullHistory(ctx, request.Root); err != nil {
 		return list, err
 	}
-	output, err := git(ctx, request.Root, "log", "--first-parent", "--format=%H%x00%P%x00%cI%x00%s", request.Pin)
+	output, err := git(ctx, request.Root, maxLogBytes, "log", "--first-parent", "--format=%H%x00%P%x00%cI%x00%s", request.Pin)
 	if err != nil {
 		return list, err
 	}

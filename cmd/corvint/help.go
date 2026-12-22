@@ -554,7 +554,7 @@ Example: corvint affected --base FULL_SHA --accept-stale-binary.
 --fail-fast-order (experimental, AFP-V0-2487; JSON plan only, not with --full,
 --summary, --by-path, --format text or --playwright-config) adds an order
 member: the selected units that a local corvint test receipt in the Git
-directory (corvint/test-run.json, corvint/test-run.N.json) records as FAIL,
+directory (corvint/test-run[.RUNNER][.N].json) records as FAIL,
 BUILD_FAILED or TIMED_OUT come first, each group in plan order. The key, each
 receipt read with its sha256, and OBSERVED or NOT_OBSERVED are disclosed. The
 selection and every other member are unchanged; without the flag no receipt

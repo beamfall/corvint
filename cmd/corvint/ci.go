@@ -53,15 +53,16 @@ manifest writes one runner's manifest for corvint test verify-shards.
 summary prints a bounded Markdown job summary. shadow-report compares the
 plan with the receipts of a full run of the same tree, planned under
 CORVINT_SELECTION=full: --out writes corvint-ci-shadow-report/0 JSON and
-stdout gets a Markdown section naming every would-be miss. The full run
-costs a full run.
+stdout gets a Markdown section naming every would-be miss. It is INCOMPLETE
+when a receipt is missing or a run failed without naming a failing test. The
+full run costs a full run.
 
 Refusals (exit 2, nothing written): ci-plan-unsupported for another profile
 or an unknown member; ci-plan-digest-mismatch when the bytes are not the
 published ones; ci-plan-invalid; ci-plan-incomplete when nothing can be
 planned; kill-switch-value-unknown for an unknown CORVINT_SELECTION.
-corvint test --shard-plan refuses with ci-plan-kill-switch-mismatch a plan made
-without the kill switch now in force.
+A job refuses with ci-plan-kill-switch-mismatch a plan made without the kill
+switch now in force.
 Exit: 0 done, 2 usage or refusal, 3 an INCOMPLETE shadow report.
 Writes: --out only, replaced through a temporary file.
 
@@ -200,9 +201,11 @@ func readCIPlan(name, published string) (ciplan.Plan, error) {
 	return ciplan.Decode(name, raw, published)
 }
 
-// checkCIOutput refuses a tracked file, Git metadata or another path of the
-// repository around root that an artifact must not replace. The result job of
-// the documented workflow has no checkout, and then nothing needs protection.
+// checkCIOutput refuses a tracked file, Git metadata or another path that an
+// artifact must not replace, in the repository around root and in the one
+// around the file. The result job of the documented workflow has no checkout,
+// and then nothing needs protection. A bare repository has no .git entry and
+// is not recognised.
 func checkCIOutput(ctx context.Context, root, name string) error {
 	if root == "" {
 		root = "."
@@ -211,16 +214,26 @@ func checkCIOutput(ctx context.Context, root, name string) error {
 	if err != nil {
 		return argumentError("--root " + root + ": " + err.Error())
 	}
-	top := repositoryAround(directory)
-	if top == "" {
-		return nil
-	}
-	git, err := exec.LookPath("git")
+	output, err := filepath.Abs(name)
 	if err != nil {
-		return affectedGitExecutableRefusal()
-	}
-	if err := testCheckOutputPath(ctx, git, top, name); err != nil {
 		return argumentError("--out " + name + ": " + err.Error())
+	}
+	own := repositoryAround(testResolveExisting(directory))
+	holder := repositoryAround(testResolveExisting(filepath.Dir(output)))
+	for _, top := range slices.Compact([]string{own, holder}) {
+		if top == "" {
+			continue
+		}
+		git, err := exec.LookPath("git")
+		if err != nil {
+			return affectedGitExecutableRefusal()
+		}
+		err = testCheckOutputPath(ctx, git, top, name)
+		// A new file in a repository this command does not read, such as one
+		// around the checkout, changes no source identity it binds.
+		if err != nil && !(top != own && errors.Is(err, errOutputNotIgnored)) {
+			return argumentError("--out " + name + ": " + err.Error())
+		}
 	}
 	return nil
 }
@@ -280,8 +293,8 @@ func runCIPlan(ctx context.Context, root string, args []string, stdout, stderr i
 	if err != nil {
 		return err
 	}
-	if err := testCheckOutputPath(ctx, tree.git, tree.root, *out); err != nil {
-		return argumentError("--out " + *out + ": " + err.Error())
+	if err := checkCIOutput(ctx, tree.root, *out); err != nil {
+		return err
 	}
 	history := make([]sessiontest.History, 0, len(durations))
 	for _, name := range durations {

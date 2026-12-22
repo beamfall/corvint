@@ -14,13 +14,14 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"regexp"
 	"slices"
 	"sort"
 	"strings"
 	"time"
 
+	"github.com/Beamfall/corvint/internal/langplugin"
 	"github.com/Beamfall/corvint/internal/sessiontest"
+	"github.com/Beamfall/corvint/internal/testid"
 )
 
 // affectedOrder is the opt-in fail-fast order of a compact plan's selection
@@ -72,9 +73,20 @@ const (
 
 var affectedOrderKey = []string{"recent-local-failure", "plan-order"}
 
-// failFastReceiptName matches the receipt names `corvint test` writes:
-// test-run.json and test-run.<shard>.json.
-var failFastReceiptName = regexp.MustCompile(`^test-run(\.[0-9]+)?\.json$`)
+// isFailFastReceipt reports whether `corvint test` writes a receipt under
+// name by default: test-run[.RUNNER][.SHARD].json (GHA-V1-005). A word that is
+// no test runner or language is a file somebody kept, not a receipt; so is the
+// receipt of a runner known only as a build tool or a declared consumer.
+func isFailFastReceipt(name string) bool {
+	match := testDefaultReceiptName.FindStringSubmatch(name)
+	if match == nil {
+		return false
+	}
+	runner := strings.TrimPrefix(match[1], ".")
+	_, language := langplugin.Lookup(runner)
+	_, framework := langplugin.RunnerLanguage(runner)
+	return runner == "" || testid.KnownRunner(runner) || language || framework
+}
 
 // affectedFailFastOrder adds the fail-fast order to a compact receipt, reading
 // the `corvint test` receipts under root's Git directory (TSP-V0-7305). Every
@@ -155,7 +167,7 @@ func readFailFastReceipts(gitDir string) (receipts []affectedOrderReceipt, unlis
 	}
 	var candidates []candidate
 	for _, entry := range entries {
-		if !entry.Type().IsRegular() || !failFastReceiptName.MatchString(entry.Name()) {
+		if !entry.Type().IsRegular() || !isFailFastReceipt(entry.Name()) {
 			continue
 		}
 		// A metadata failure is disclosed even if the receipt is outside the
@@ -186,7 +198,8 @@ func readFailFastReceipts(gitDir string) (receipts []affectedOrderReceipt, unlis
 		// outside the bounded probe pool (TSP-V0-7305).
 		var unsharded *candidate
 		for i := maxFailFastReceipts; i < len(candidates); i++ {
-			if failFastReceiptName.FindStringSubmatch(candidates[i].name)[1] == "" {
+			// Neither a runner nor a shard in the name.
+			if strings.Join(testDefaultReceiptName.FindStringSubmatch(candidates[i].name)[1:], "") == "" {
 				kept := candidates[i]
 				unsharded = &kept
 				break

@@ -13,6 +13,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/Beamfall/corvint/internal/capcatalog"
 	"github.com/Beamfall/corvint/internal/ciplan"
 	"github.com/Beamfall/corvint/internal/gokernel"
 	"github.com/Beamfall/corvint/internal/sessiontest"
@@ -254,6 +255,35 @@ func TestGHAV1009HelpNamesTheRefusalCode(t *testing.T) {
 	}
 }
 
+// CLI-V1: the command catalogue reads a help line that starts with a command
+// as its usage, so prose that starts so changes that command's entry.
+func TestCIHelpProseIsNotAnotherCommandsUsage(t *testing.T) {
+	usage := false
+	for line := range strings.Lines(ciHelp) {
+		if line = strings.TrimRight(line, "\n"); line == "" {
+			usage = false
+		}
+		usage = usage || strings.HasPrefix(line, "Usage") || strings.HasPrefix(line, "Example")
+		if strings.HasPrefix(line, "corvint ") && !usage {
+			t.Errorf("a prose line reads as usage: %s", line)
+		}
+	}
+	tree, ok := capcatalog.TreeSnapshot("corvint")
+	if !ok {
+		t.Fatal("no command tree")
+	}
+	for _, node := range tree.Nodes {
+		if node.Command != "corvint test" {
+			continue
+		}
+		if !slices.Equal(node.Required, []string{"--base FULL_COMMIT_ID"}) || node.Example != "corvint test --base FULL_COMMIT_ID" {
+			t.Errorf("corvint test requires %q, example %q", node.Required, node.Example)
+		}
+		return
+	}
+	t.Error("the tree has no corvint test")
+}
+
 // GHA-V1-005: two runners' jobs in one checkout keep separate default
 // receipts, and the output check admits each.
 func TestGHAV1005DefaultReceiptNamesTheRunner(t *testing.T) {
@@ -321,6 +351,48 @@ func TestGHAV1004OutputPathsAreChecked(t *testing.T) {
 	}
 	if !slices.Equal(mustRead(t, tracked), source) {
 		t.Error("a tracked file changed")
+	}
+}
+
+// GHA-V1-004: the file is protected by the repository it is in, wherever
+// --root points: outside any repository, below the top or in another one.
+func TestGHAV1004OutputInAnotherRepositoryIsChecked(t *testing.T) {
+	unsetSelection(t)
+	root, base, _ := sessionFixture(t, "pass")
+	plan, _ := ciPlanned(t, root, base)
+	other, _, _ := sessionFixture(t, "pass")
+	tracked, metadata := filepath.Join(other, "a", "a.go"), filepath.Join(other, ".git", "config")
+	manifest := []string{"ci", "manifest", "--plan", plan.Plan, "--plan-digest", plan.PlanDigest, "--runner", "go"}
+	for name, test := range map[string]struct {
+		root string
+		args []string
+	}{
+		"manifest outside a repository":  {t.TempDir(), manifest},
+		"manifest in another repository": {root, manifest},
+		"manifest below the top":         {filepath.Join(other, "a"), manifest},
+		"plan":                           {root, []string{"ci", "plan", "--base", base, "--accept-stale-binary"}},
+	} {
+		for _, out := range []string{tracked, metadata} {
+			before := mustRead(t, out)
+			code, stdout, stderr := runCLI(t, append([]string{"--root", test.root}, append(slices.Clone(test.args), "--out", out)...)...)
+			if code != 2 || stdout != "" || !strings.Contains(stderr, "--out "+out) || !slices.Equal(mustRead(t, out), before) {
+				t.Errorf("%s --out %s: exit %d stdout %q stderr %s", name, out, code, stdout, stderr)
+			}
+		}
+	}
+	// In the repository the command reads, a new file changes the identity.
+	untracked := filepath.Join(root, "new.json")
+	for _, args := range [][]string{manifest, {"ci", "plan", "--base", base, "--accept-stale-binary"}} {
+		code, _, stderr := runCLI(t, append([]string{"--root", root}, append(slices.Clone(args), "--out", untracked)...)...)
+		if _, err := os.Lstat(untracked); code != 2 || !os.IsNotExist(err) || !strings.Contains(stderr, "not ignored") {
+			t.Errorf("%v: exit %d, %v, stderr %s", args, code, err, stderr)
+		}
+	}
+	// A new file beside another repository's own changes nothing there that
+	// this run binds.
+	created := filepath.Join(other, "new.json")
+	if code, _, stderr := runCLI(t, append([]string{"--root", root}, append(slices.Clone(manifest), "--out", created)...)...); code != 0 || len(mustRead(t, created)) == 0 {
+		t.Errorf("a new file in another repository: exit %d stderr %s", code, stderr)
 	}
 }
 
@@ -498,6 +570,15 @@ func TestGHAV1020ShadowReportCommand(t *testing.T) {
 	}
 	if got := report(3, receipt, filepath.Join(t.TempDir(), "absent.json")); got.State != ciplan.ShadowIncomplete {
 		t.Fatalf("an unreadable receipt: %+v", got)
+	}
+	unnamed := readSessionReceipt(t, receipt)
+	unnamed.Invocations[0].Exit, unnamed.Result = 1, sessiontest.ResultFail
+	raw, err := sessiontest.Encode(unnamed)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := report(3, writeShardsInput(t, t.TempDir(), "unnamed.json", string(raw))); got.State != ciplan.ShadowIncomplete || len(got.Undetermined) != 1 || len(got.Misses) != 0 {
+		t.Fatalf("a failed run that names no test: %+v", got)
 	}
 	failed := readSessionReceipt(t, receipt)
 	for i := range failed.Invocations {

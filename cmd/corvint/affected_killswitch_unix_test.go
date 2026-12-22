@@ -19,6 +19,7 @@ import (
 	"github.com/Beamfall/corvint/internal/extevidence"
 	"github.com/Beamfall/corvint/internal/linecov"
 	"github.com/Beamfall/corvint/internal/liveverify/affected"
+	"github.com/Beamfall/corvint/internal/liveverify/affected/typescript"
 	"github.com/Beamfall/corvint/internal/testid"
 	"github.com/Beamfall/corvint/internal/testrunner/killswitch"
 )
@@ -423,6 +424,38 @@ func TestNMSV1008WatchEntryPoint(t *testing.T) {
 		code, stdout, stderr := runCLI(t, args...)
 		if code != 2 || stdout != "" || strings.Contains(stderr, killswitch.CodeActive) != refused || strings.Contains(stderr, killswitch.CodeUnknown) {
 			t.Fatalf("%q: exit %d stdout %s stderr %s", value, code, stdout, stderr)
+		}
+	}
+}
+
+// NMS-V1-008, GHA-V1-009: the Playwright plan drops its own narrowing under
+// `full` and `full:playwright`, and keeps it under another runner's switch.
+func TestNMSV1008SwitchDropsThePlaywrightSelection(t *testing.T) {
+	root := playwrightFreshnessFixture(t)
+	base := strings.TrimSpace(affectedGit(t, root, "rev-parse", "HEAD"))
+	writePlaywrightCLIFile(t, root, "src/page.ts", `export const page = "committed"`)
+	affectedGit(t, root, "commit", "-qam", "edit page")
+	args := []string{"--root", root, "affected", "--playwright-config", "playwright.config.ts", "--playwright-discovery", writePlaywrightDiscoveryFile(t, root), "--base", base}
+	planUnder := func(value string) map[string]any {
+		document, _ := selectionDocument(t, value, args...)
+		return document["plan"].(map[string]any)
+	}
+	narrowed := planUnder("")
+	if narrowed["scope"] == affected.ScopeUnknown || narrowed["fallback"] == typescript.PlaywrightFallbackFullSuite {
+		t.Fatalf("the fixture is not narrowed: %v", narrowed)
+	}
+	if other := planUnder("full:go"); !reflect.DeepEqual(other, narrowed) {
+		t.Errorf("full:go changed the Playwright plan: %v", other)
+	}
+	for _, value := range []string{"full", "full:playwright"} {
+		plan := planUnder(value)
+		unknown, _ := plan["unknown"].([]any)
+		named := slices.ContainsFunc(unknown, func(raw any) bool {
+			entry := raw.(map[string]any)
+			return entry["axis"] == typescript.PlaywrightAxisSelection && entry["reason"] == killswitch.Reason && strings.Contains(entry["detail"].(string), value)
+		})
+		if plan["scope"] != affected.ScopeUnknown || plan["fallback"] != typescript.PlaywrightFallbackFullSuite || !named {
+			t.Errorf("%s: scope %v, fallback %v, unknown %v", value, plan["scope"], plan["fallback"], unknown)
 		}
 	}
 }

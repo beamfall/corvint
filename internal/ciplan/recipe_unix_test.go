@@ -52,9 +52,10 @@ func recipeStepAfter(t *testing.T, marker string) recipeStep {
 }
 
 // runRecipe runs script as the hosted runner does, with corvint and git
-// replaced by stubs first on PATH, and returns its exit code, its output and
-// the corvint commands it ran.
-func runRecipe(t *testing.T, script, corvint string, env map[string]string) (int, string, string) {
+// replaced by stubs first on PATH and plan as the downloaded plan.json unless
+// it is empty. It returns the exit code, the output and the corvint commands
+// the script ran.
+func runRecipe(t *testing.T, script, corvint, plan string, env map[string]string) (int, string, string) {
 	t.Helper()
 	bash, err := exec.LookPath("bash")
 	if err != nil {
@@ -76,8 +77,14 @@ func runRecipe(t *testing.T, script, corvint string, env map[string]string) (int
 			t.Fatal(err)
 		}
 	}
-	if err := os.Mkdir(filepath.Join(temp, "corvint"), 0o700); err != nil {
+	artifact := filepath.Join(temp, "corvint", "corvint-plan")
+	if err := os.MkdirAll(artifact, 0o700); err != nil {
 		t.Fatal(err)
+	}
+	if plan != "" {
+		if err := os.WriteFile(filepath.Join(artifact, "plan.json"), []byte(plan), 0o600); err != nil {
+			t.Fatal(err)
+		}
 	}
 	command := exec.CommandContext(t.Context(), bash, "--noprofile", "--norc", "-eo", "pipefail", "-c", script)
 	command.Dir = temp
@@ -96,7 +103,8 @@ func runRecipe(t *testing.T, script, corvint string, env map[string]string) (int
 
 // GHA-V1-010: the documented required job is green only when it verified a
 // receipt for every planned job, or when the plan has none. A matrix it
-// cannot read, a count that differs and a run that did not succeed fail it.
+// cannot read, a count that differs, outputs that are not what plan.json
+// holds and a run that did not succeed fail it.
 func TestGHAV1010RecipeResultJobFailsClosed(t *testing.T) {
 	step := recipeStepAfter(t, "\n  corvint:")
 	for _, line := range []string{"JOBS: ${{ needs.plan.outputs.jobs }}", "RUN_RESULT: ${{ needs.run.result }}", "PLAN_RESULT: ${{ needs.plan.result }}", "MATRIX: ${{ needs.plan.outputs.matrix }}"} {
@@ -105,41 +113,61 @@ func TestGHAV1010RecipeResultJobFailsClosed(t *testing.T) {
 		}
 	}
 	const (
-		three = `{"include":[{"runner":"go","shard":"0/2"},{"runner":"go","shard":"1/2"},{"runner":"vitest","shard":"0/1"}]}`
-		empty = `{"include":[]}`
+		three    = `{"include":[{"runner":"go","shard":"0/2"},{"runner":"go","shard":"1/2"},{"runner":"vitest","shard":"0/1"}]}`
+		empty    = `{"include":[]}`
+		trailing = `{"include":[{"runner":"go","shard":"0/1"},{"runner":"","shard":"0/1"}]}`
 	)
 	for name, test := range map[string]struct {
 		plan, run, jobs, matrix string
 		corvint                 string
-		ok                      bool
-		verified                int
+		// artifact is the matrix plan.json holds, or empty for no plan.json.
+		artifact string
+		ok       bool
+		verified int
 	}{
-		"good":                 {"success", "success", "3", three, "", true, 2},
-		"no job":               {"success", "skipped", "0", empty, "", true, 0},
-		"no job, run green":    {"success", "success", "0", empty, "", true, 0},
-		"empty matrix text":    {"success", "success", "3", "", "", false, 0},
-		"null matrix":          {"success", "success", "3", "null", "", false, 0},
-		"null matrix, no job":  {"success", "skipped", "0", "null", "", false, 0},
-		"no include":           {"success", "success", "3", "{}", "", false, 0},
-		"truncated matrix":     {"success", "success", "3", three[:60], "", false, 0},
-		"empty include":        {"success", "success", "3", empty, "", false, 0},
-		"count too high":       {"success", "success", "4", three, "", false, 0},
-		"count too low":        {"success", "success", "2", three, "", false, 0},
-		"no count":             {"success", "success", "", three, "", false, 0},
-		"no count, no matrix":  {"success", "success", "", "", "", false, 0},
-		"count null":           {"success", "success", "null", three, "", false, 0},
-		"entry with no runner": {"success", "success", "1", `{"include":[{"shard":"0/1"}]}`, "", false, 0},
-		"run failed":           {"success", "failure", "3", three, "", false, 0},
-		"run cancelled":        {"success", "cancelled", "3", three, "", false, 0},
-		"run skipped":          {"success", "skipped", "3", three, "", false, 0},
-		"no run result":        {"success", "", "3", three, "", false, 0},
-		"run failed, no job":   {"success", "failure", "0", empty, "", false, 0},
-		"plan failed":          {"failure", "skipped", "", "", "", false, 0},
-		"a shard fails":        {"success", "success", "3", three, "[ \"$1\" = ci ]\n", false, 1},
-		"manifest fails":       {"success", "success", "3", three, "[ \"$1\" != ci ]\n", false, 0},
+		"good":                 {"success", "success", "3", three, "", three, true, 2},
+		"no job":               {"success", "skipped", "0", empty, "", empty, true, 0},
+		"no job, run green":    {"success", "success", "0", empty, "", empty, true, 0},
+		"empty matrix text":    {"success", "success", "3", "", "", three, false, 0},
+		"null matrix":          {"success", "success", "3", "null", "", three, false, 0},
+		"null matrix, no job":  {"success", "skipped", "0", "null", "", empty, false, 0},
+		"no include":           {"success", "success", "3", "{}", "", three, false, 0},
+		"truncated matrix":     {"success", "success", "3", three[:60], "", three, false, 0},
+		"empty include":        {"success", "success", "3", empty, "", three, false, 0},
+		"count too high":       {"success", "success", "4", three, "", three, false, 0},
+		"count too low":        {"success", "success", "2", three, "", three, false, 0},
+		"no count":             {"success", "success", "", three, "", three, false, 0},
+		"no count, no matrix":  {"success", "success", "", "", "", three, false, 0},
+		"count null":           {"success", "success", "null", three, "", three, false, 0},
+		"entry with no runner": {"success", "success", "1", `{"include":[{"shard":"0/1"}]}`, "", `{"include":[{"shard":"0/1"}]}`, false, 0},
+		"run failed":           {"success", "failure", "3", three, "", three, false, 0},
+		"run cancelled":        {"success", "cancelled", "3", three, "", three, false, 0},
+		"run skipped":          {"success", "skipped", "3", three, "", three, false, 0},
+		"no run result":        {"success", "", "3", three, "", three, false, 0},
+		"run failed, no job":   {"success", "failure", "0", empty, "", empty, false, 0},
+		"plan failed":          {"failure", "skipped", "", "", "", three, false, 0},
+		"a shard fails":        {"success", "success", "3", three, "[ \"$1\" = ci ]\n", three, false, 1},
+		"manifest fails":       {"success", "success", "3", three, "[ \"$1\" != ci ]\n", three, false, 0},
+		// The plan job's outputs are not what plan.json holds.
+		"no job beside a real plan":            {"success", "success", "0", empty, "", three, false, 0},
+		"no job beside a real plan, skipped":   {"success", "skipped", "0", empty, "", three, false, 0},
+		"a runner missing from the outputs":    {"success", "success", "2", `{"include":[{"runner":"go","shard":"0/2"},{"runner":"go","shard":"1/2"}]}`, "", three, false, 0},
+		"another runner in the outputs":        {"success", "success", "3", strings.Replace(three, "vitest", "jest", 1), "", three, false, 0},
+		"another shard in the outputs":         {"success", "success", "3", strings.Replace(three, "1/2", "0/2", 1), "", three, false, 0},
+		"no plan artifact":                     {"success", "success", "3", three, "", "", false, 0},
+		"no plan artifact, no job":             {"success", "skipped", "0", empty, "", "", false, 0},
+		"a plan that is not the published one": {"success", "skipped", "0", empty, "[ \"$2\" != summary ]\n", empty, false, 0},
+		// An entry with an empty runner is a job nobody can verify.
+		"last entry with an empty runner": {"success", "success", "2", trailing, "", trailing, false, 0},
+		// The plan job can fail after it wrote its outputs.
+		"plan failed after its outputs": {"failure", "skipped", "0", empty, "", empty, false, 0},
 	} {
 		t.Run(name, func(t *testing.T) {
-			code, output, ran := runRecipe(t, step.script, test.corvint, map[string]string{"PLAN_RESULT": test.plan, "RUN_RESULT": test.run, "JOBS": test.jobs, "MATRIX": test.matrix, "DIGEST": "sha256:d"})
+			plan := ""
+			if test.artifact != "" {
+				plan = `{"plan":{"matrix":` + test.artifact + `},"planDigest":"sha256:d"}`
+			}
+			code, output, ran := runRecipe(t, step.script, test.corvint, plan, map[string]string{"PLAN_RESULT": test.plan, "RUN_RESULT": test.run, "JOBS": test.jobs, "MATRIX": test.matrix, "DIGEST": "sha256:d"})
 			if (code == 0) != test.ok || strings.Count(ran, "test verify-shards") != test.verified {
 				t.Errorf("exit %d, output %q, ran:\n%s", code, output, ran)
 			}
@@ -168,7 +196,7 @@ func TestGHAV1004RecipePlanStepFailsClosed(t *testing.T) {
 		"empty":     {``, false},
 	} {
 		t.Run(name, func(t *testing.T) {
-			code, output, ran := runRecipe(t, step.script, "[ \"$2\" != plan ] || echo '"+test.output+"'\n", env)
+			code, output, ran := runRecipe(t, step.script, "[ \"$2\" != plan ] || echo '"+test.output+"'\n", "", env)
 			if (code == 0) != test.ok || strings.Contains(ran, "ci summary") != test.ok {
 				t.Errorf("exit %d, output %q, ran:\n%s", code, output, ran)
 			}

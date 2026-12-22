@@ -3,10 +3,13 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -135,6 +138,82 @@ func TestNMSV1005RenamedBarIsRefused(t *testing.T) {
 	b = writeBar(t, b.root, stricter, fixtureList(100))
 	rename("later.json", "edit and rename", fixtureDate.Add(2*time.Hour))
 	b.check(t, "bar-file-changed-after-freeze")
+}
+
+// NMS-V1-005: Git reads a leading ":" as pathspec magic and brackets as a
+// pattern. A bar with such a name still has its own history examined.
+func TestNMSV1005BarNameIsNotAPattern(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Windows file names cannot hold a colon")
+	}
+	stricter := frozenBar()
+	stricter.Thresholds.NarrowedPercent = 70
+	move := func(b fixtureBar, name string) fixtureBar {
+		t.Helper()
+		data, err := os.ReadFile(b.bar)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, old := range []string{b.bar, b.hash} {
+			if err := os.Remove(old); err != nil {
+				t.Fatal(err)
+			}
+		}
+		b.bar = writeFile(t, filepath.Join(b.root, name), data)
+		b.hash = writeFile(t, filepath.Join(b.root, name+".sha256"), []byte(digest(data)+"  "+name+"\n"))
+		return b
+	}
+	for _, name := range []string{":bar.json", ":(exclude)bar.json", "bar[1].json"} {
+		root := newRepository(t)
+		b := move(writeBar(t, root, frozenBar(), fixtureList(100)), name)
+		commitAll(t, root, "freeze", fixtureDate)
+		b.check(t, "")
+		b = move(writeBar(t, root, stricter, fixtureList(100)), name)
+		commitAll(t, root, "edit", fixtureDate.Add(time.Hour))
+		b.check(t, "bar-file-changed-after-freeze")
+
+		root = newRepository(t)
+		b = move(writeBar(t, root, frozenBar(), fixtureList(100)), name)
+		commitAll(t, root, "freeze", fixtureDate)
+		for _, old := range []string{b.bar, b.hash} {
+			if err := os.Remove(old); err != nil {
+				t.Fatal(err)
+			}
+		}
+		b = move(writeBar(t, root, stricter, fixtureList(100)), "later.json")
+		commitAll(t, root, "edit and rename", fixtureDate.Add(time.Hour))
+		b.check(t, "bar-file-changed-after-freeze")
+	}
+}
+
+// NMS-V1-005: Git output is read up to a bound. An earlier version of the bar
+// over the bound cannot be examined, so it counts as an edit.
+func TestNMSV1005GitOutputIsBounded(t *testing.T) {
+	root := newRepository(t)
+	b := writeBar(t, root, frozenBar(), fixtureList(100))
+	data, err := os.ReadFile(b.bar)
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeFile(t, b.bar, append(bytes.Repeat([]byte(" "), maxInputBytes), data...))
+	commitAll(t, root, "freeze an oversized bar", fixtureDate)
+	ctx := context.Background()
+	if output, err := git(ctx, root, maxInputBytes, "show", "HEAD:./bar.json"); !errors.Is(err, errGitOutputTooLarge) || output != nil {
+		t.Fatalf("%d bytes, %v", len(output), err)
+	}
+	if output, err := git(ctx, root, maxInputBytes+len(data), "show", "HEAD:./bar.json"); err != nil || len(output) != maxInputBytes+len(data) {
+		t.Fatalf("at the bound: %d bytes, %v", len(output), err)
+	}
+	writeFile(t, b.bar, data)
+	commitAll(t, root, "edit", fixtureDate.Add(time.Hour))
+	b.check(t, "bar-file-changed-after-freeze")
+
+	// Another file of that size was never read as a bar, so it froze nothing.
+	root = newRepository(t)
+	b = writeBar(t, root, frozenBar(), fixtureList(100))
+	writeFile(t, filepath.Join(root, "samples.json"), append(bytes.Repeat([]byte(" "), maxInputBytes), data...))
+	commitAll(t, root, "freeze beside a large file", fixtureDate)
+	b.check(t, "")
 }
 
 func TestNMSV1005EditedListIsRefused(t *testing.T) {

@@ -646,6 +646,9 @@ func testManifestOutput(options testOptions) string {
 
 var testDefaultReceiptName = regexp.MustCompile(`^test-run(\.[a-z][a-z0-9_-]*)?(\.[0-9]+)?\.json$`)
 
+// errOutputNotIgnored refuses a new worktree file Git does not ignore.
+var errOutputNotIgnored = errors.New("is in the worktree and not ignored, so writing it would change the source identity; write it outside the worktree, to an ignored path, or under <git-dir>/corvint")
+
 // testCheckOutputPath refuses an output path STR-V0-001 forbids: a tracked
 // file, Git metadata other than the default receipt names under
 // <git-dir>/corvint, and the .corvint/ ledgers.
@@ -695,7 +698,7 @@ func testCheckOutputPath(ctx context.Context, gitExecutable, root, name string) 
 			return err
 		}
 		if err := hermeticGitCommand(deadline, gitExecutable, root, "check-ignore", "-q", "--no-index", "--", filepath.ToSlash(fromRoot)).Run(); err != nil {
-			return errors.New("is in the worktree and not ignored, so writing it would change the source identity; write it outside the worktree, to an ignored path, or under <git-dir>/corvint")
+			return errOutputNotIgnored
 		}
 	}
 	return nil

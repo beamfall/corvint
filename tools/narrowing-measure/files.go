@@ -22,6 +22,12 @@ import (
 // maxInputBytes bounds every JSON file a person hands the tool.
 const maxInputBytes = 16 << 20
 
+// maxLogBytes bounds the history of a repository or directory.
+const maxLogBytes = 64 << 20
+
+// errGitOutputTooLarge refuses Git output over the caller's bound.
+var errGitOutputTooLarge = errors.New("the output is larger than its bound")
+
 var (
 	hexSHA1   = regexp.MustCompile(`^[0-9a-f]{40}$`)
 	hexSHA256 = regexp.MustCompile(`^[0-9a-f]{64}$`)
@@ -83,27 +89,44 @@ func decodeStrict(data []byte, v any) error {
 	return nil
 }
 
-// git runs one read-only Git command in dir: no hooks, no replacement objects
-// and no prompt can change or hold up what it reads.
-func git(ctx context.Context, dir string, args ...string) ([]byte, error) {
+// boundedOutput keeps the first limit bytes written to it.
+type boundedOutput struct {
+	kept  bytes.Buffer
+	limit int
+	over  bool
+}
+
+func (o *boundedOutput) Write(data []byte) (int, error) {
+	room := min(len(data), o.limit-o.kept.Len())
+	o.over = o.over || room < len(data)
+	_, _ = o.kept.Write(data[:room])
+	return len(data), nil
+}
+
+// git runs one read-only Git command in dir and returns at most limit bytes:
+// no hooks, no replacement objects and no prompt can change or hold up what it
+// reads, and a path argument is a name, never a pattern.
+func git(ctx context.Context, dir string, limit int, args ...string) ([]byte, error) {
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Minute)
 	defer cancel()
-	command := exec.CommandContext(ctx, "git", append([]string{"-c", "core.hooksPath=/dev/null", "-C", dir}, args...)...)
+	command := exec.CommandContext(ctx, "git", append([]string{"--literal-pathspecs", "-c", "core.hooksPath=/dev/null", "-C", dir}, args...)...)
 	command.Env = append(os.Environ(), "GIT_NO_REPLACE_OBJECTS=1", "GIT_TERMINAL_PROMPT=0", "GIT_OPTIONAL_LOCKS=0")
 	command.WaitDelay = 5 * time.Second
-	var stderr bytes.Buffer
-	command.Stderr = &stderr
-	output, err := command.Output()
-	if err != nil {
-		return nil, fmt.Errorf("git %s: %v: %s", args[0], err, bytes.TrimSpace(stderr.Bytes()))
+	stdout, stderr := boundedOutput{limit: limit}, boundedOutput{limit: 64 << 10}
+	command.Stdout, command.Stderr = &stdout, &stderr
+	if err := command.Run(); err != nil {
+		return nil, fmt.Errorf("git %s: %v: %s", args[0], err, bytes.TrimSpace(stderr.kept.Bytes()))
 	}
-	return output, nil
+	if stdout.over {
+		return nil, fmt.Errorf("git %s: %w: %d bytes", args[0], errGitOutputTooLarge, limit)
+	}
+	return stdout.kept.Bytes(), nil
 }
 
 // fullHistory refuses a shallow clone, whose missing history would shorten a
 // PR list or hide an earlier version of a frozen file.
 func fullHistory(ctx context.Context, dir string) error {
-	shallow, err := git(ctx, dir, "rev-parse", "--is-shallow-repository")
+	shallow, err := git(ctx, dir, maxInputBytes, "rev-parse", "--is-shallow-repository")
 	if err != nil {
 		return err
 	}
@@ -115,7 +138,7 @@ func fullHistory(ctx context.Context, dir string) error {
 
 // committed refuses a file whose bytes differ from the ones HEAD holds.
 func committed(ctx context.Context, name string, data []byte) error {
-	head, err := git(ctx, filepath.Dir(name), "show", "HEAD:./"+filepath.Base(name))
+	head, err := git(ctx, filepath.Dir(name), maxInputBytes, "show", "HEAD:./"+filepath.Base(name))
 	if err != nil {
 		return refuse("file-not-committed", "%s: %v", name, err)
 	}

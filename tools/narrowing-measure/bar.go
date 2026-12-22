@@ -4,6 +4,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -160,7 +161,7 @@ func (b *loadedBar) checkHistory(ctx context.Context, base string, data []byte) 
 	if err := b.checkFileHistory(ctx, base, data); err != nil {
 		return err
 	}
-	output, err := git(ctx, b.dir, "log", "--full-history", "--format=", "--name-only", "--no-renames", "--relative", "-z", "--", ".")
+	output, err := git(ctx, b.dir, maxLogBytes, "log", "--full-history", "--format=", "--name-only", "--no-renames", "--relative", "-z", "--", ".")
 	if err != nil {
 		return err
 	}
@@ -180,14 +181,16 @@ func (b *loadedBar) checkHistory(ctx context.Context, base string, data []byte) 
 // checkOtherFile refuses when name, another file of the bar's directory, ever
 // held a frozen bar with other bytes than data.
 func (b *loadedBar) checkOtherFile(ctx context.Context, name string, data []byte) error {
-	output, err := git(ctx, b.dir, "log", "--full-history", "--format=%H", "--", name)
+	output, err := git(ctx, b.dir, maxLogBytes, "log", "--full-history", "--format=%H", "--", name)
 	if err != nil {
 		return err
 	}
 	for _, commit := range strings.Fields(string(output)) {
-		earlier, err := git(ctx, b.dir, "show", commit+":./"+name)
+		earlier, err := git(ctx, b.dir, maxInputBytes, "show", commit+":./"+name)
 		if err != nil {
-			continue // The commit removed the file.
+			// The commit removed the file, or it holds more than loadBar reads,
+			// so no run was ever judged by it.
+			continue
 		}
 		var bar barFile
 		if decodeStrict(earlier, &bar) == nil && bar.Profile == barProfile && bar.Status == statusFrozen && string(earlier) != string(data) {
@@ -198,12 +201,15 @@ func (b *loadedBar) checkOtherFile(ctx context.Context, name string, data []byte
 }
 
 func (b *loadedBar) checkFileHistory(ctx context.Context, base string, data []byte) error {
-	output, err := git(ctx, b.dir, "log", "--full-history", "--format=%H", "--", base)
+	output, err := git(ctx, b.dir, maxLogBytes, "log", "--full-history", "--format=%H", "--", base)
 	if err != nil {
 		return err
 	}
 	for _, commit := range strings.Fields(string(output)) {
-		earlier, err := git(ctx, b.dir, "show", commit+":./"+base)
+		earlier, err := git(ctx, b.dir, maxInputBytes, "show", commit+":./"+base)
+		if errors.Is(err, errGitOutputTooLarge) {
+			return refuse("bar-file-changed-after-freeze", "commit %s holds other bytes, too many to examine", commit)
+		}
 		if err != nil {
 			continue // The commit removed the file, so it froze nothing.
 		}
