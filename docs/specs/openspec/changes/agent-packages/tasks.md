@@ -13,15 +13,16 @@ Build tasks in order. Each names its requirement IDs and its proof.
 - [x] 3 Check every NOT_VERIFIED upstream item, including the Codex `Stop` block reason and
       `SessionStart` source `compact`, and record the result with URL and date (AGT-V1-013, 018).
       Proof: a retained note per item: `docs/build-log/2026-12-22-agent-upstream-check.md`.
-- [ ] 4 Binary: `corvint agent hook`, `corvint agent manifest`, `corvint agent doctor` (one singular
+- [x] 4 Binary: `corvint agent hook`, `corvint agent manifest`, `corvint agent doctor` (one singular
       noun, no `agents` alias; D4), session state limited to paths, commit SHAs and timestamps in
       owner-readable files (D17), `CORVINT_HOOKS`, the `Stop` decision with loop guard, the
       session-start diff, the unknown `CORVINT_SELECTION` rule, budgets and secret screen. No
       `SubagentStop` hook is registered (N5). (AGT-V1-003, 009, 012 to 022). Proof: unit tests per
       host and event, including the loop-guard, unknown-value, plural-noun and state-content
-      scenarios.
-- [ ] 5 Receipt flag after PROD-TEST-020 lands (AGT-V1-014). Proof: the "no receipt" scenario
-      passes.
+      scenarios. Delivered in `internal/agenthook/` and `cmd/corvint/agent*.go`; decisions in
+      `docs/build-log/2026-12-22-agent-hook-commands.md`.
+- [x] 5 Receipt flag after PROD-TEST-020 lands (AGT-V1-014). Proof: the "no receipt" scenario
+      passes: `TestAGTV1014ReceiptFlag`.
 - [ ] 6 Create `beamfall/corvint-agents` under Apache-2.0: generator, three skills (tasks skill on
       the `corvint-tasks` CLI), four shims, MCP registration from change `mcp-tool-table`, drift
       check, npm publishing for OpenCode and Pi (AGT-V1-002, 004, 005, 007, 010, 011). Proof: drift

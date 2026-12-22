@@ -4,7 +4,7 @@ Owner: Russell Lewis
 Date: 2026-12-22
 Requirement prefix: `AGT-V1`
 Intent status: accepted (owner, 2026-12-22, decision 0603; V1-5830)
-Delivery status: experimental; not-started
+Delivery status: experimental; partially delivered
 Health: KEEP
 Authoritative inputs: change folder `docs/specs/openspec/changes/agent-packages/`
 (`proposal.md`, `design.md`, `tasks.md` and `specs/agent-packages/spec.md`),
@@ -14,9 +14,9 @@ Authoritative inputs: change folder `docs/specs/openspec/changes/agent-packages/
 
 ## Agent digest
 - Claim: One generated package per agent host calls the binary, which reports the affected tests at the end of a turn and never blocks an edit.
-- Status: accepted (owner, 2026-12-22, decision 0603; V1-5830) / experimental; not-started
-- Exists: the accepted change and decision 0603; no agent command, package or qualification run yet.
-- Blocked on: the binary commands (tasks 3 to 5), then the package repository (tasks 6 and 7), qualification on real agent versions (task 8) and the latency measurement (task 9).
+- Status: accepted (owner, 2026-12-22, decision 0603; V1-5830) / experimental; partially delivered
+- Exists: `corvint agent hook`, `corvint agent manifest` and `corvint agent doctor` (`internal/agenthook/`, `cmd/corvint/agent*.go`), tested per host and event on fixtures from the vendors' documentation; no package and no run on a real agent yet.
+- Blocked on: the package repository (tasks 6 and 7), qualification on real agent versions (task 8) and the latency measurement (task 9).
 - Read next: User and boundary; Requirements; Superseded requirement; Delivery and traceability; Rollback.
 
 ## User and boundary
@@ -603,11 +603,11 @@ vocabulary no longer applies.
 
 | Requirement | Task | Implementation | Evidence |
 |---|---|---|---|
-| AGT-V1-003, AGT-V1-009, AGT-V1-012, AGT-V1-013, AGT-V1-015 to AGT-V1-022 | 4 | not started | `NOT_RUN` |
-| AGT-V1-014 | 5 | not started | `NOT_RUN` |
-| AGT-V1-002, AGT-V1-004, AGT-V1-005, AGT-V1-007, AGT-V1-008, AGT-V1-010, AGT-V1-011 | 6 | not started | `NOT_RUN` |
+| AGT-V1-003, AGT-V1-009, AGT-V1-012, AGT-V1-013, AGT-V1-015 to AGT-V1-022 | 4 | `internal/agenthook/`, `cmd/corvint/agent.go`, `cmd/corvint/agent_hook.go`, `cmd/corvint/agent_doctor.go` | `TestAGTV1003` to `TestAGTV1022` in `internal/agenthook/` and `cmd/corvint/agent_test.go`; no real agent run |
+| AGT-V1-014 | 5 | `internal/agenthook/receipts.go` | `TestAGTV1014Receipts`, `TestAGTV1014ReportNamesOpenPaths`, `TestAGTV1014ReceiptFlag` |
+| AGT-V1-002, AGT-V1-004, AGT-V1-005, AGT-V1-007, AGT-V1-008, AGT-V1-010, AGT-V1-011 | 6 | binary side only: the manifest and doctor's trust step; packages not started | `TestAGTV1004Manifest`, `TestAGTV1008DoctorNamesTheCodexTrustStep`, `TestAGTV1010ManifestServers`; packages `NOT_RUN` |
 | AGT-V1-029 | 7 | not started | `NOT_RUN` |
-| AGT-V1-001, AGT-V1-006, AGT-V1-023 to AGT-V1-026 | 8 | not started | `NOT_RUN` |
+| AGT-V1-001, AGT-V1-006, AGT-V1-023 to AGT-V1-026 | 8 | the range notice of AGT-V1-006 in the binary; the rest not started | `TestAGTV1006VersionOutOfRange`, `TestAGTV1006Range`; qualification `NOT_RUN` |
 | AGT-V1-030 | 9 | not started | `NOT_RUN` |
 | AGT-V1-027 | 10 | not started | `NOT_RUN` |
 | AGT-V1-028 | 1 | decision 0603, accepted 2026-12-22 | `docs/decisions/0603-agent-packages-2026-12-22.md` |
