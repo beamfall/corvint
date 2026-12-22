@@ -23,7 +23,7 @@ waived nothing for rc.4. It replaces the [first pass](2026-11-18-rc4-readiness.m
 | 10 | Candidate-byte linux/amd64 qualification workflow (V1-0374) | NOT_RUN | The `linux-core` job binds the candidate through its `candidate_sums_sha256` input. The run on the candidate archives remains. |
 | 11 | Commit authorship on `origin/main` (V1-5621) | PASS | The history was rewritten on 2026-11-18 with owner approval. The ticket is COMPLETED. |
 | 12 | RCF-V1-006 to RCF-V1-011 delivered | PASS | See the [2026-11-18 qualification record](2026-11-18-rc4-docs-qualification.md). |
-| 13 | Qualification current for the candidate (RCF-V1-010) | NOT_RUN | The qualification passed again on `3d249bbbf`, which includes the audit fixes, and the pin names it ([record](2026-12-22-rc4-docs-qualification.md)). V1-5692 is COMPLETED: the `rcf-currency` job of `release-gates.yml` compares the candidate with the pin. That job must pass on the candidate. |
+| 13 | Qualification current for the candidate (RCF-V1-010) | NOT_RUN | The qualification passed again on `030d0aab5`, which includes the audit fixes, and the pin names it ([record](2026-12-22-rc4-docs-qualification.md)). V1-5692 is COMPLETED: the `rcf-currency` job of `release-gates.yml` compares the candidate with the pin. That job must pass on the candidate. |
 
 ## What frees the tag
 
