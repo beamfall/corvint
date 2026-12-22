@@ -3,22 +3,22 @@
   "family": "js-ts",
   "entries": [
     {
-      "slug": "backstage/backstage",
-      "url": "https://github.com/backstage/backstage",
+      "slug": "carbon-design-system/carbon",
+      "url": "https://github.com/carbon-design-system/carbon",
       "runner": "jest",
       "licence": {
         "status": "OBSERVED",
         "text": "Apache-2.0",
         "method": "repository licence reported by the GitHub API",
-        "source": "https://api.github.com/repos/backstage/backstage",
-        "commit": "2118a27b48e6f59460b58c831c7843727112714c",
+        "source": "https://api.github.com/repos/carbon-design-system/carbon",
+        "commit": "2b16d3558d6b918ef921f5b0922d2a8f39f7ae18",
         "date": "2026-12-22"
       },
       "mergedPullRequests": {
         "status": "OBSERVED",
-        "value": 3266,
+        "value": 1669,
         "method": "GitHub search count of pull requests merged on or after 2025-12-22",
-        "source": "https://api.github.com/search/issues?q=repo:backstage/backstage+is:pr+is:merged+merged:>=2025-12-22",
+        "source": "https://api.github.com/search/issues?q=repo:carbon-design-system/carbon+is:pr+is:merged+merged:>=2025-12-22",
         "date": "2026-12-22"
       },
       "untouched": {
@@ -26,21 +26,21 @@
         "searches": [
           {
             "scope": "tracked files at e76a5a328ab7b1c9c348a509d047ac099544ea86",
-            "query": "git grep -ilF backstage/backstage",
+            "query": "git grep -ilF carbon-design-system/carbon",
             "date": "2026-12-22",
             "matches": []
           },
           {
-            "scope": "every blob, commit message and tag in the Corvint object store, 131594 objects, reachable or not",
-            "query": "backstage/backstage with /, __, --, %2F or : between owner and name, any case",
+            "scope": "every blob, commit message and tag in the Corvint object store, 131811 objects, reachable or not",
+            "query": "carbon-design-system/carbon with /, \\/, __, --, %2F, :, _, -, . or a space between owner and name, any case",
             "date": "2026-12-22",
             "matches": []
           }
         ]
       },
       "notes": [
-        "Runner evidence: package.json:98 at 2118a27b48e6f59460b58c831c7843727112714c.",
-        "The untouched search covers this repository only. Its history starts on 2026-10-29; the earlier private history was not readable with this login (NOT_OBSERVED)."
+        "Runner evidence: package.json:27 and jest.config.js:8 at 2b16d3558d6b918ef921f5b0922d2a8f39f7ae18.",
+        "The untouched search covers the local Corvint object store, which includes unpublished development history from 2026-09-18. History outside that store was not read (NOT_OBSERVED)."
       ]
     },
     {
@@ -119,7 +119,7 @@
       },
       "notes": [
         "Runner evidence: package.json:149 at c3bb921197a77055b2870b1f63206c935adb3893.",
-        "The untouched search covers this repository only. Its history starts on 2026-10-29; the earlier private history was not readable with this login (NOT_OBSERVED)."
+        "The untouched search covers the local Corvint object store, which includes unpublished development history from 2026-09-18. History outside that store was not read (NOT_OBSERVED)."
       ]
     },
     {
@@ -160,7 +160,7 @@
       },
       "notes": [
         "Runner evidence: packages/toolkit/package.json:229 at 26a755977d57294af3345ea48d00800e6126e67b.",
-        "The untouched search covers this repository only. Its history starts on 2026-10-29; the earlier private history was not readable with this login (NOT_OBSERVED)."
+        "The untouched search covers the local Corvint object store, which includes unpublished development history from 2026-09-18. History outside that store was not read (NOT_OBSERVED)."
       ]
     },
     {
@@ -201,7 +201,7 @@
       },
       "notes": [
         "Runner evidence: packages/query-core/package.json:28 at 40991b1632e48d50b43c0016fdf4253bd78bc62e.",
-        "The untouched search covers this repository only. Its history starts on 2026-10-29; the earlier private history was not readable with this login (NOT_OBSERVED)."
+        "The untouched search covers the local Corvint object store, which includes unpublished development history from 2026-09-18. History outside that store was not read (NOT_OBSERVED)."
       ]
     },
     {
@@ -242,7 +242,7 @@
       },
       "notes": [
         "Runner evidence: package.json:18 at cc244082da130563811707d8d3bd0bbfef1c99dd.",
-        "The untouched search covers this repository only. Its history starts on 2026-10-29; the earlier private history was not readable with this login (NOT_OBSERVED)."
+        "The untouched search covers the local Corvint object store, which includes unpublished development history from 2026-09-18. History outside that store was not read (NOT_OBSERVED)."
       ]
     }
   ]

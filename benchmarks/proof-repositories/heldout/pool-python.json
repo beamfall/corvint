@@ -40,7 +40,7 @@
       },
       "notes": [
         "Runner evidence: Makefile:110 at c1f2bb683a99a824c4752889db511b484d928f4e.",
-        "The untouched search covers this repository only. Its history starts on 2026-10-29; the earlier private history was not readable with this login (NOT_OBSERVED)."
+        "The untouched search covers the local Corvint object store, which includes unpublished development history from 2026-09-18. History outside that store was not read (NOT_OBSERVED)."
       ]
     },
     {
@@ -81,7 +81,7 @@
       },
       "notes": [
         "Runner evidence: pyproject.toml:78 at b1e40047e49b0153ed2273a0614e5d418879ed50.",
-        "The untouched search covers this repository only. Its history starts on 2026-10-29; the earlier private history was not readable with this login (NOT_OBSERVED)."
+        "The untouched search covers the local Corvint object store, which includes unpublished development history from 2026-09-18. History outside that store was not read (NOT_OBSERVED)."
       ]
     },
     {
@@ -121,8 +121,8 @@
         ]
       },
       "notes": [
-        "Runner evidence: pyproject.toml:71 at 484d8a5b4f1354834435fcb6cb57e81d542a9e98.",
-        "The untouched search covers this repository only. Its history starts on 2026-10-29; the earlier private history was not readable with this login (NOT_OBSERVED)."
+        "Runner evidence: pyproject.toml:143 at 484d8a5b4f1354834435fcb6cb57e81d542a9e98.",
+        "The untouched search covers the local Corvint object store, which includes unpublished development history from 2026-09-18. History outside that store was not read (NOT_OBSERVED)."
       ]
     },
     {
@@ -163,7 +163,7 @@
       },
       "notes": [
         "Runner evidence: pyproject.toml:94 at c85984d355802c526312ae77000e5f30f1933706.",
-        "The untouched search covers this repository only. Its history starts on 2026-10-29; the earlier private history was not readable with this login (NOT_OBSERVED)."
+        "The untouched search covers the local Corvint object store, which includes unpublished development history from 2026-09-18. History outside that store was not read (NOT_OBSERVED)."
       ]
     },
     {
@@ -204,7 +204,7 @@
       },
       "notes": [
         "Runner evidence: pyproject.toml:101 at 492098cb2cc62b63875068756edf4eb2b65b7915.",
-        "The untouched search covers this repository only. Its history starts on 2026-10-29; the earlier private history was not readable with this login (NOT_OBSERVED)."
+        "The untouched search covers the local Corvint object store, which includes unpublished development history from 2026-09-18. History outside that store was not read (NOT_OBSERVED)."
       ]
     },
     {
@@ -245,7 +245,7 @@
       },
       "notes": [
         "Runner evidence: pyproject.toml:71 at 2cb4be9effbdb919d95b20b7142d71826f5d103b.",
-        "The untouched search covers this repository only. Its history starts on 2026-10-29; the earlier private history was not readable with this login (NOT_OBSERVED)."
+        "The untouched search covers the local Corvint object store, which includes unpublished development history from 2026-09-18. History outside that store was not read (NOT_OBSERVED)."
       ]
     }
   ]

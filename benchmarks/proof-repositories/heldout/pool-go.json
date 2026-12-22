@@ -40,7 +40,7 @@
       },
       "notes": [
         "Runner evidence: go.mod:3 at 8f7d548cb917374025d081a24fb5043faea5965f.",
-        "The untouched search covers this repository only. Its history starts on 2026-10-29; the earlier private history was not readable with this login (NOT_OBSERVED).",
+        "The untouched search covers the local Corvint object store, which includes unpublished development history from 2026-09-18. History outside that store was not read (NOT_OBSERVED).",
         "containerd occurs as a Docker component name in three tracked files."
       ]
     },
@@ -208,7 +208,7 @@
       },
       "notes": [
         "Runner evidence: go.mod:3 at 8de77aa19d57a0640e9e7117d436d9639f37ba01.",
-        "The untouched search covers this repository only. Its history starts on 2026-10-29; the earlier private history was not readable with this login (NOT_OBSERVED)."
+        "The untouched search covers the local Corvint object store, which includes unpublished development history from 2026-09-18. History outside that store was not read (NOT_OBSERVED)."
       ]
     },
     {
@@ -249,7 +249,7 @@
       },
       "notes": [
         "Runner evidence: go.mod:189 at 255efd86096c1c2475a0f6ac98c47efd922a2724.",
-        "The untouched search covers this repository only. Its history starts on 2026-10-29; the earlier private history was not readable with this login (NOT_OBSERVED).",
+        "The untouched search covers the local Corvint object store, which includes unpublished development history from 2026-09-18. History outside that store was not read (NOT_OBSERVED).",
         "Hugo occurs as an example site renderer in the deployment-neutral-index-platform spec."
       ]
     },
@@ -421,7 +421,7 @@
       },
       "notes": [
         "Runner evidence: go.mod:3 at bf2843abef4710c16ef9550a912b6fa988d64f6a.",
-        "The untouched search covers this repository only. Its history starts on 2026-10-29; the earlier private history was not readable with this login (NOT_OBSERVED)."
+        "The untouched search covers the local Corvint object store, which includes unpublished development history from 2026-09-18. History outside that store was not read (NOT_OBSERVED)."
       ]
     },
     {
@@ -462,7 +462,7 @@
       },
       "notes": [
         "Runner evidence: go.mod:3 at 65afa7ef5788e1bbbb4f2185d05ab6d473f06ee5.",
-        "The untouched search covers this repository only. Its history starts on 2026-10-29; the earlier private history was not readable with this login (NOT_OBSERVED)."
+        "The untouched search covers the local Corvint object store, which includes unpublished development history from 2026-09-18. History outside that store was not read (NOT_OBSERVED)."
       ]
     }
   ]

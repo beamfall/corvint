@@ -40,7 +40,7 @@
       },
       "notes": [
         "Runner evidence: Gemfile:32 at 6ac1c4b80fe2b09f9a438f794e45d7dac4e632a2.",
-        "The untouched search covers this repository only. Its history starts on 2026-10-29; the earlier private history was not readable with this login (NOT_OBSERVED)."
+        "The untouched search covers the local Corvint object store, which includes unpublished development history from 2026-09-18. History outside that store was not read (NOT_OBSERVED)."
       ]
     },
     {
@@ -81,7 +81,7 @@
       },
       "notes": [
         "Runner evidence: Gemfile:33 at f07ea36d748f66d33f1d30be0b06d260e6ebfc9f.",
-        "The untouched search covers this repository only. Its history starts on 2026-10-29; the earlier private history was not readable with this login (NOT_OBSERVED)."
+        "The untouched search covers the local Corvint object store, which includes unpublished development history from 2026-09-18. History outside that store was not read (NOT_OBSERVED)."
       ]
     },
     {
@@ -160,7 +160,7 @@
       },
       "notes": [
         "Runner evidence: Gemfile:28 at f820c3ac92442e9171d59e27a46ebcd843a65663.",
-        "The untouched search covers this repository only. Its history starts on 2026-10-29; the earlier private history was not readable with this login (NOT_OBSERVED)."
+        "The untouched search covers the local Corvint object store, which includes unpublished development history from 2026-09-18. History outside that store was not read (NOT_OBSERVED)."
       ]
     },
     {
@@ -201,7 +201,7 @@
       },
       "notes": [
         "Runner evidence: spree/common_spree_dependencies.rb:30 at 3903ba270f61fedb7e79993e41644579a37168d2.",
-        "The untouched search covers this repository only. Its history starts on 2026-10-29; the earlier private history was not readable with this login (NOT_OBSERVED)."
+        "The untouched search covers the local Corvint object store, which includes unpublished development history from 2026-09-18. History outside that store was not read (NOT_OBSERVED)."
       ]
     },
     {
@@ -242,7 +242,7 @@
       },
       "notes": [
         "Runner evidence: Gemfile:28 at e22ff4013e57952d8608e4b03c6fadc371cae585.",
-        "The untouched search covers this repository only. Its history starts on 2026-10-29; the earlier private history was not readable with this login (NOT_OBSERVED)."
+        "The untouched search covers the local Corvint object store, which includes unpublished development history from 2026-09-18. History outside that store was not read (NOT_OBSERVED)."
       ]
     }
   ]
