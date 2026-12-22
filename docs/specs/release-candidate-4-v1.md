@@ -298,7 +298,9 @@ Each entry names the task in `tasks.md`, then the requirements, implementation a
   opt-in run `TestRCFV1008Qualification` under `CORVINT_RCF_QUALIFY`). The owner runs it with
   `make rcf-qualify RCF_QUALIFY_DIR=/abs/dir`, which first builds the checkouts, artifacts and
   configuration through `cmd/corvint-docs/rcf_prepare_test.go` (`TestRCFV1008Prepare`, V1-5689;
-  steps in `docs/RELEASE-RUNBOOK.md`). Evidence: `TestRCFV1008PrepareMakesAQualifiableRun`,
+  steps in `docs/RELEASE-RUNBOOK.md`). It refuses, unchanged, a directory or checkout that its own
+  marker does not identify. Evidence: `TestRCFV1008PrepareMakesAQualifiableRun`,
+  `TestRCFV1008PrepareRefusesWhatItDidNotMake`, `TestRCFV1008PrepareResumesItsOwnDirectory`,
   `TestRCFV1008QualificationPassesOnAFixture`, `TestRCFV1008UnverifiedPassageFailsTheRun`,
   `TestRCFV1008SurfaceMismatchFailsTheRun`, `TestRCFV1008DigestOnlyReport`,
   `TestRCFV1008LiveSymbolSpanFailsTheRun`, `TestRCFV1008UnknownReceiptFormFailsClosed`,

@@ -157,7 +157,8 @@ output directories outside the checkout; the reproducibility script refuses one 
    Then the docs-search qualification (RCF-V1-008, V1-5689). When a trigger file changed since the
    commit in `docs/specs/rcf-qualification.json`, the owner runs it from a clean clone at
    `FULL_COMMIT`, with the Go toolchain of `go.mod`, git and network access to the pinned
-   repositories. `/abs/qualify` is any directory outside the clone:
+   repositories. `/abs/qualify` is a new or empty directory outside the clone, or one an earlier run
+   of this command made. Anything else there is refused and left unchanged:
 
    ```sh
    make rcf-qualify RCF_QUALIFY_DIR=/abs/qualify
@@ -170,7 +171,8 @@ output directories outside the checkout; the reproducibility script refuses one 
    is `PASS`. A VCS-stamped builder makes every query fail with "artifact cannot be rederived from
    current builder". The seven Corvint files that carry a generated-output marker are left out by
    name (DCP-V1-607, `rcfGeneratedInputs` in `cmd/corvint-docs/rcf_prepare_test.go`); update that
-   list when the pinned commit moves. A second run reuses the checkouts. The candidate gate
+   list when the pinned commit moves. A second run reuses the checkouts and renames an earlier
+   `report.json` to `report.1.json` (then `.2` and so on). The candidate gate
    repeats the qualification from the same configuration, and refuses an existing report:
 
    ```sh

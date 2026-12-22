@@ -272,6 +272,31 @@ static_make -j1 gate-static STATIC_FAIL= || fail "gate-static probe: $(cat "$tes
 [ "$(sort -u "$static_log" | tr '\n' ' ')" = "$(tr ' ' '\n' < "$static_log.static" | sort | tr '\n' ' ')" ] ||
     fail "gate-static did not run exactly the static steps"
 
+# GOC-V0-092 with the ledger on and private to this case: gate reuses gate-static's pass of a step
+# with a declared input scope and runs a step without one again. The caller leaves Node optional,
+# unset or set empty, whatever an enclosing gate exported; a shared digest would stage the passes.
+for optional in unset empty; do
+    ledger_make() {
+        rm -f "$static_log"
+        env -u MAKEFLAGS -u MAKEOVERRIDES -u CORVINT_REQUIRE_NODE -u GATE_LEDGER_SHARED_DIGEST \
+            CORVINT_GATE_LEDGER=on CORVINT_GATE_LEDGER_DIR="$test_root/ledger-$optional" \
+            make -s -C "$source_root" -f "$source_root/Makefile" -f "$test_root/static.mk" -j1 \
+            GATE_STEPS='go-format-check stray-backups-check gate-receipt-test' \
+            STATIC_LOG="$static_log" STATIC_FAIL= "$@" > "$test_root/static.out" 2>&1
+    }
+    if [ "$optional" = empty ]; then set -- CORVINT_REQUIRE_NODE=; else set --; fi
+    ledger_make "$@" gate-static || fail "ledger gate-static probe: $(cat "$test_root/static.out")"
+    [ "$(tr '\n' ' ' < "$static_log")" = "go-format-check stray-backups-check " ] ||
+        fail "gate-static on an empty ledger ran: $(cat "$static_log")"
+    ledger_make "$@" gate || fail "ledger gate probe: $(cat "$test_root/static.out")"
+    grep -q 'HIT go-format-check ' "$test_root/static.out" ||
+        fail "gate did not reuse gate-static's go-format-check (Node $optional): $(cat "$test_root/static.out")"
+    grep -q 'RUN stray-backups-check: no declared input scope' "$test_root/static.out" ||
+        fail "gate reused a step without a declared scope: $(cat "$test_root/static.out")"
+    [ "$(tr '\n' ' ' < "$static_log")" = "stray-backups-check gate-receipt-test record " ] ||
+        fail "gate after gate-static ran: $(cat "$static_log")"
+done
+
 # Run the real final gate recipe with cheap stand-ins for its expensive steps.
 # The fake ledger launcher emulates recursive make; on a cached pass it launches
 # nothing, proving the uncached availability check still protects the receipt.

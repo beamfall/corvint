@@ -48,6 +48,23 @@ All on linux/amd64, 32 CPUs, 31 GB of memory, with other work on the host.
 NOT_RUN: a full `make gate` before and after, three full gate runs at the new default, and the
 owner's qualification.
 
+## Repair after review
+
+- `gate-static` did not set the mandatory Node variable that `gate` sets and the ledger key hashes,
+  so its passes were never reused (GOC-V0-092). Both targets now set it. Rejected: dropping the
+  variable from the key, which would let a run without Node count for the gate. The requirement now
+  covers only steps with a declared input scope; the others run every time, as GL-V0-003 says.
+- `rcf-qualify` took over a directory it had not made: it detached the HEAD of a user's checkout,
+  deleted `report.json` and overwrote `config.json`. It now writes a marker into its directory and
+  into each checkout's `.git`, and checks everything before its first change. Its own checkout is
+  refused too when it is on a branch, at a commit the command did not check out, or has local
+  changes. Rejected: recognising a checkout by its remote or commit, which a user's clone can share.
+  An earlier `report.json` is renamed, not deleted, because the marker cannot say who wrote it.
+- `script/heavy.sh` accepts a `GO_TEST_P` up to 9999 and caps it at the CPU count, while
+  `gate-ledger` refuses one above 256. Left as is: both are safe, and a test asserts the cap at 9999.
+
+Both new tests fail on the code before the repair.
+
 ## Rollback
 
 `GO_TEST_P=1` restores the serial run. Making `gate` depend on `GATE_STEPS` alone restores the old

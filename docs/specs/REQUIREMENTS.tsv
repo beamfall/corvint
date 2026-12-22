@@ -5753,7 +5753,7 @@ GOC-V0-081	docs/specs/go-only-cutover-v0.md	`make doc-gates` MUST run `no-python
 GOC-V0-062	docs/specs/go-only-cutover-v0.md	The `GOC-V0-008` scan MUST treat Python named as a language in JSON data as data	unrecorded	-
 GOC-V0-090	docs/specs/go-only-cutover-v0.md	`make gate` MUST run its static steps before every other gate step, `go-test`	unrecorded	-
 GOC-V0-091	docs/specs/go-only-cutover-v0.md	`GOC-V0-090` MUST hold under `make -j` too: when `gate` is a goal, every other s	unrecorded	-
-GOC-V0-092	docs/specs/go-only-cutover-v0.md	`make gate-static` MUST run exactly the static steps through the ledger, so a st	unrecorded	-
+GOC-V0-092	docs/specs/go-only-cutover-v0.md	`make gate-static` MUST run exactly the static steps through the ledger, with th	unrecorded	-
 GOC-V0-093	docs/specs/go-only-cutover-v0.md	The Makefile variable `GO_TEST_P` MUST size how many packages `make gate`'s	unrecorded	-
 GOC-V0-094	docs/specs/go-only-cutover-v0.md	`gate-ledger go-test` MUST replace the value of the `-p` flag in the command it	unrecorded	-
 GOC-V0-095	docs/specs/go-only-cutover-v0.md	`script/heavy.sh` MUST use a set `GO_TEST_P`, capped at the CPU count, as the `-	unrecorded	-

@@ -186,9 +186,9 @@ GATE_STATIC_RUN = $(filter $(GATE_STEPS),$(GATE_STATIC_STEPS))
 GATE_LATER_RUN = $(filter-out $(GATE_STATIC_RUN),$(GATE_STEPS))
 .PHONY: gate
 # Mandatory even when a caller supplied an empty value; inherited by every sub-make.
-gate: override CORVINT_REQUIRE_NODE = 1
+gate gate-static: override CORVINT_REQUIRE_NODE = 1
 # Recursive make otherwise replays a caller's empty command-line assignment.
-gate: override MAKEOVERRIDES += CORVINT_REQUIRE_NODE=1
+gate gate-static: override MAKEOVERRIDES += CORVINT_REQUIRE_NODE=1
 export CORVINT_REQUIRE_NODE
 gate: gate-receipt-clear $(addprefix ledger/,$(GATE_STATIC_RUN) $(GATE_LATER_RUN)) ## Run the exhaustive repository gate (heavy)
 	@command -v node >/dev/null 2>&1 || { echo "gate: required node is not on PATH" >&2; exit 1; }
@@ -203,8 +203,9 @@ $(GATE_STEPS) $(addprefix ledger/,$(GATE_STEPS)): | gate-receipt-clear
 $(GATE_LATER_RUN) $(addprefix ledger/,$(GATE_LATER_RUN)): | $(addprefix ledger/,$(GATE_STATIC_RUN))
 endif
 
-# gate-static runs only the static steps, through the ledger, so a pass here is a hit in the next
-# `make gate` (GOC-V0-092). It neither clears nor records the gate receipt.
+# gate-static runs only the static steps, through the ledger and with the key inputs `gate` uses, so
+# a step with a declared input scope that passes here is a hit in the next `make gate` (GOC-V0-092).
+# It neither clears nor records the gate receipt.
 .PHONY: gate-static
 gate-static: $(addprefix ledger/,$(GATE_STATIC_RUN)) ## Run only the gate's static checks (format, vet, lint, specs)
 
@@ -675,11 +676,12 @@ compatibility-check:
 
 # rcf-qualify is the owner's RCF-V1-008 docs-search qualification from a clean clone (V1-5689,
 # docs/RELEASE-RUNBOOK.md): it checks out the pinned repositories and builds their corpus artifacts
-# under RCF_QUALIFY_DIR, an absolute path outside this checkout, then asks every pinned query and
-# writes RCF_QUALIFY_DIR/report.json. It needs the network on a first run and is not a gate step.
+# under RCF_QUALIFY_DIR, a new or empty directory outside this checkout or one an earlier run made
+# (anything else is refused unchanged), then asks every pinned query and writes
+# RCF_QUALIFY_DIR/report.json. It needs the network on a first run and is not a gate step.
 RCF_QUALIFY_TEST = HEAVY_REMOTE=0 HEAVY_LOCAL_REASON='the qualification reads and writes RCF_QUALIFY_DIR on this host' $(DOC_GATE_GO_TEST) -v
 .PHONY: rcf-qualify
-rcf-qualify:
+rcf-qualify: ## Run the owner's docs-search qualification in RCF_QUALIFY_DIR (network, not a gate step)
 	@case "$(RCF_QUALIFY_DIR)" in /*) ;; *) echo "usage: make rcf-qualify RCF_QUALIFY_DIR=/abs/dir (outside this checkout)" >&2; exit 2 ;; esac
 	@CORVINT_RCF_PREPARE="$(RCF_QUALIFY_DIR)" $(RCF_QUALIFY_TEST) -run '^TestRCFV1008Prepare$$' ./cmd/corvint-docs
 	@CORVINT_RCF_QUALIFY="$(RCF_QUALIFY_DIR)/config.json" $(RCF_QUALIFY_TEST) -run '^TestRCFV1008Qualification$$' ./cmd/corvint-docs

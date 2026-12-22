@@ -155,9 +155,11 @@ this change.
   do not start. Making the `gate` rule depend on `GATE_STEPS` alone again is the rollback.
 - `GOC-V0-091`: `GOC-V0-090` MUST hold under `make -j` too: when `gate` is a goal, every other step
   waits for all static steps. A step run on its own MUST NOT wait for them.
-- `GOC-V0-092`: `make gate-static` MUST run exactly the static steps through the ledger, so a step
-  that passed is a hit in the next `make gate` on the same inputs. It MUST neither clear nor record
-  the gate receipt, and its pass is no gate result.
+- `GOC-V0-092`: `make gate-static` MUST run exactly the static steps through the ledger, with the
+  same key inputs as `make gate`, the mandatory Node setting included. A static step with a declared
+  input scope that passed is then a hit in the next `make gate` on the same inputs. A step without
+  one runs again there and is never recorded (`GL-V0-003`). `gate-static` MUST neither clear nor
+  record the gate receipt, and its pass is no gate result.
 - `GOC-V0-093`: The Makefile variable `GO_TEST_P` MUST size how many packages `make gate`'s
   `go-test` step and the `GO_TEST_COMMAND` targets build and test at once. Unset or empty, it MUST be
   max(1, CPUs/4), and 1 when the CPU count cannot be read. `make gate GO_TEST_P=N`, or the same name
@@ -218,7 +220,7 @@ unmeasured when the owner has cancelled measurement; it is not an inferred PASS.
 | GOC-V0-062 | `mask_language_names` stage in `scan()` of `script/no-python-runtime-dependency_test.sh` | the script's self-test passes a copy of the `FRONTIER_OTHER_LANGS` list line of `script/batch-precheck.sh`, a `"detail":"python:dynamic-import"` plan fixture and a `"languages"` list, and checks that each is flagged without the stage. It still flags a `["python3", ...]` argv, `["python","build.py"]`, `["python","-c","go"]`, a `"python3 hook.py"` command, a language list followed by `python3 -c` on the same line, `"python:3"` and an `"image": "python:alpine"` tag, and the argv `["python","go"]` as a JSON `"command"`, as a shell argument and after a `"languages"` list on the same line, which the first stage masked by adjacency alone. At `6c33df33` the scan failed on a JSON language list in `script/batch-precheck.sh` and one in `script/batch-precheck_test.sh`, and it passes after the change |
 | GOC-V0-090 | `GATE_STATIC_STEPS`, `GATE_STATIC_RUN`, `GATE_LATER_RUN` and the `gate` rule in `Makefile` | `script/gate-receipt_test.sh`: the static list equals the named steps of `GATE_STEPS`; a passing gate runs every step, the static steps first and the record last; a failing `go-format-check`, `go-lint` or `cross-vet` fails the gate with no other step started |
 | GOC-V0-091 | the order-only rule for `GATE_LATER_RUN` in `Makefile` | `script/gate-receipt_test.sh` runs the `GOC-V0-090` cases under `-j1` and `-j8`; its standalone-step case still runs one step only |
-| GOC-V0-092 | `gate-static` in `Makefile` | `script/gate-receipt_test.sh`: `gate-static` runs exactly the static steps, with no clear and no record |
+| GOC-V0-092 | `gate-static` in `Makefile` | `script/gate-receipt_test.sh`: `gate-static` runs exactly the static steps, with no clear and no record; with the ledger on, `gate` after `gate-static` hits `go-format-check` and runs the undeclared `stray-backups-check` again |
 | GOC-V0-093 | `GO_TEST_P` and `GO_TEST_COMMAND` in `Makefile` | `script/lane-scripts_test.sh`: the default follows the CPU count, an override reaches `GO_TEST_COMMAND` and `GO_TEST_FLAGS` stays `-p 1`; `tools/test-commands-check` tests; measurements in `docs/agent-memory/optimizations.md` |
 | GOC-V0-094 | `goTestParallelism` in `tools/gate-ledger/main.go` | `TestGoTestParallelismReachesTheCommandAndNoKey` in `tools/gate-ledger/main_test.go` |
 | GOC-V0-095 | `go_p` in `script/heavy.sh` | `script/lane-scripts_test.sh`: default, override, CPU cap, `HEAVY_P` and `GOFLAGS` precedence, `--admit-only` and the refusal |

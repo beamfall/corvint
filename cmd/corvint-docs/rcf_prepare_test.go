@@ -20,6 +20,10 @@ const (
 	// rcfInventoryTime is the manifest timestamp of the recorded RCF-V1-008 runs, so an unchanged
 	// builder reproduces their artifacts.
 	rcfInventoryTime = "2026-11-18T00:00:00Z"
+	// rcfMarker names the file that marks what rcfPrepare made: one in the run directory and one in
+	// each checkout's .git, which also lists every commit rcfPrepare put at HEAD, one a line.
+	rcfMarker     = "corvint-rcf-qualify"
+	rcfMarkerText = "Made by make rcf-qualify (RCF-V1-008).\n"
 )
 
 // rcfGeneratedInputs lists, for each pinned repository, the files of its scopes that carry a
@@ -42,7 +46,8 @@ var rcfGeneratedInputs = map[string][]string{
 // TestRCFV1008Prepare sets up the owner-run qualification. `make rcf-qualify RCF_QUALIFY_DIR=DIR`
 // runs it with CORVINT_RCF_PREPARE=DIR and then runs TestRCFV1008Qualification on the
 // DIR/config.json it writes. It needs git, network access to the pinned repositories and disk space
-// for their full history. A second run reuses the checkouts and replaces everything else.
+// for their full history. A second run reuses the checkouts, moves an earlier report aside and
+// replaces the rest. A directory that holds anything it did not make is refused unchanged.
 func TestRCFV1008Prepare(t *testing.T) {
 	dir := os.Getenv(rcfPrepareEnv)
 	if dir == "" {
@@ -87,36 +92,162 @@ func rcfPrepare(dir string, repositories []rcfRepository, generated map[string][
 	if err := inside(); err != nil { // again, now that a symlink cannot hide it
 		return "", err
 	}
+	targets := map[string]map[string]string{}
+	for _, repo := range repositories {
+		targets[repo.Name] = map[string]string{"root": filepath.Join(dir, repo.Name), "artifact": ".git/corpus.json"}
+	}
+	report, config := filepath.Join(dir, "report.json"), filepath.Join(dir, "config.json")
+	raw, err := json.MarshalIndent(map[string]any{"report": report, "repositories": targets}, "", "  ")
+	if err != nil {
+		return "", err
+	}
+	raw = append(raw, '\n')
+	if err := rcfOwned(dir, config, raw, repositories); err != nil {
+		return "", fmt.Errorf("%w; nothing was changed: set RCF_QUALIFY_DIR to a new or empty directory", err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, rcfMarker), []byte(rcfMarkerText), 0o600); err != nil {
+		return "", err
+	}
+	if err := rcfSetAside(report); err != nil {
+		return "", err
+	}
 	// An artifact is admitted only by the builder that made it. A test binary carries no VCS stamp,
 	// so the builder must carry none either.
 	binary := filepath.Join(dir, "corvint-docs")
 	if _, err := rcfRun(".", "go", "build", "-buildvcs=false", "-o", binary, "."); err != nil {
 		return "", err
 	}
-	report := filepath.Join(dir, "report.json")
-	if err := os.Remove(report); err != nil && !errors.Is(err, os.ErrNotExist) {
-		return "", err
-	}
-	targets := map[string]map[string]string{}
 	for _, repo := range repositories {
-		root := filepath.Join(dir, repo.Name)
-		if err := rcfPrepareRepository(binary, root, repo, generated[repo.Name]); err != nil {
+		if err := rcfPrepareRepository(binary, filepath.Join(dir, repo.Name), repo, generated[repo.Name]); err != nil {
 			return "", fmt.Errorf("%s: %w", repo.Name, err)
 		}
-		targets[repo.Name] = map[string]string{"root": root, "artifact": ".git/corpus.json"}
 	}
-	raw, err := json.MarshalIndent(map[string]any{"report": report, "repositories": targets}, "", "  ")
+	return config, os.WriteFile(config, raw, 0o600)
+}
+
+// rcfOwned reports what in dir rcfPrepare did not make, without changing anything: any entry of an
+// unmarked directory, and in a marked one a config.json other than want or a foreign or changed
+// checkout.
+func rcfOwned(dir, config string, want []byte, repositories []rcfRepository) error {
+	entries, err := os.ReadDir(dir)
 	if err != nil {
-		return "", err
+		return err
 	}
-	config := filepath.Join(dir, "config.json")
-	return config, os.WriteFile(config, append(raw, '\n'), 0o600)
+	if len(entries) == 0 {
+		return nil
+	}
+	if marker, err := rcfReadMarker(filepath.Join(dir, rcfMarker)); err != nil {
+		return err
+	} else if marker == nil {
+		return fmt.Errorf("%s holds %s, and make rcf-qualify did not make this directory", dir, entries[0].Name())
+	}
+	if raw, err := os.ReadFile(config); err == nil && !bytes.Equal(raw, want) {
+		return fmt.Errorf("%s is not the file make rcf-qualify writes there", config)
+	} else if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	for _, repo := range repositories {
+		if err := rcfOwnedCheckout(filepath.Join(dir, repo.Name)); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// rcfOwnedCheckout refuses a checkout that rcfPrepare did not make or that changed since: a missing
+// marker, a branch, a commit it never checked out, or local changes.
+func rcfOwnedCheckout(root string) error {
+	if _, err := os.Lstat(root); errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	for _, path := range []string{root, filepath.Join(root, ".git")} { // no symlink, no linked worktree
+		if info, err := os.Lstat(path); err != nil || !info.IsDir() {
+			return fmt.Errorf("%s is not a checkout make rcf-qualify made", root)
+		}
+	}
+	commits, err := rcfReadMarker(filepath.Join(root, ".git", rcfMarker))
+	if err != nil {
+		return err
+	}
+	if commits == nil {
+		return fmt.Errorf("%s is not a checkout make rcf-qualify made", root)
+	}
+	if _, err := os.Lstat(filepath.Join(root, ".git", "HEAD")); errors.Is(err, os.ErrNotExist) {
+		// Stopped before git init: nothing but .git may be there.
+		if entries, err := os.ReadDir(root); err != nil || len(entries) != 1 {
+			return fmt.Errorf("%s holds files make rcf-qualify did not make", root)
+		}
+		return nil
+	}
+	if head, err := rcfRun(root, "git", "rev-parse", "-q", "--verify", "HEAD^{commit}"); err == nil {
+		if _, err := rcfRun(root, "git", "symbolic-ref", "-q", "HEAD"); err == nil {
+			return fmt.Errorf("the checkout %s is on a branch, which make rcf-qualify never leaves", root)
+		}
+		if commit := strings.TrimSpace(string(head)); !slices.Contains(commits, commit) {
+			return fmt.Errorf("the checkout %s is at %s, which make rcf-qualify did not check out", root, commit)
+		}
+	}
+	return rcfUnchanged(root)
+}
+
+// rcfReadMarker returns the lines of the marker at path, or nil when there is none.
+func rcfReadMarker(path string) ([]string, error) {
+	if info, err := os.Lstat(path); errors.Is(err, os.ErrNotExist) {
+		return nil, nil
+	} else if err != nil {
+		return nil, err
+	} else if !info.Mode().IsRegular() {
+		return nil, fmt.Errorf("%s is not a regular file", path)
+	}
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		return nil, err
+	}
+	if !strings.HasPrefix(string(raw), rcfMarkerText) {
+		return nil, fmt.Errorf("%s was not written by make rcf-qualify", path)
+	}
+	return strings.Split(string(raw), "\n"), nil
+}
+
+// rcfUnchanged refuses a checkout with local changes. It takes no lock, so it writes nothing.
+func rcfUnchanged(root string) error {
+	status, err := rcfRun(root, "git", "--no-optional-locks", "status", "--porcelain", "--untracked-files=normal")
+	if err != nil {
+		return err
+	}
+	if len(status) > 0 {
+		return fmt.Errorf("the checkout %s has local changes", root)
+	}
+	return nil
+}
+
+// rcfSetAside renames an earlier report to the first free report.N.json, so no run deletes one.
+func rcfSetAside(report string) error {
+	if _, err := os.Lstat(report); errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	for n := 1; ; n++ {
+		aside := fmt.Sprintf("%s.%d.json", strings.TrimSuffix(report, ".json"), n)
+		if _, err := os.Lstat(aside); errors.Is(err, os.ErrNotExist) {
+			return os.Rename(report, aside)
+		} else if err != nil {
+			return err
+		}
+	}
 }
 
 // rcfPrepareRepository checks repo out in root with full history, which a corpus needs to identify
 // the repository, and builds its artifact inside .git, where git status does not see it.
 func rcfPrepareRepository(binary, root string, repo rcfRepository, generated []string) error {
-	if _, err := os.Lstat(filepath.Join(root, ".git")); errors.Is(err, os.ErrNotExist) {
+	marker := filepath.Join(root, ".git", rcfMarker)
+	if _, err := os.Lstat(filepath.Join(root, ".git", "HEAD")); errors.Is(err, os.ErrNotExist) {
+		// Marked before git init, so a run that stops here is recognised by the next one.
+		if err := os.MkdirAll(filepath.Dir(marker), 0o755); err != nil {
+			return err
+		}
+		if err := os.WriteFile(marker, []byte(rcfMarkerText), 0o600); err != nil {
+			return err
+		}
 		if _, err := rcfRun(".", "git", "init", "-q", root); err != nil {
 			return err
 		}
@@ -128,13 +259,20 @@ func rcfPrepareRepository(binary, root string, repo rcfRepository, generated []s
 			return err
 		}
 	}
-	if _, err := rcfRun(root, "git", "checkout", "-q", "--detach", repo.Commit); err != nil {
+	commits, err := rcfReadMarker(marker)
+	if err != nil {
 		return err
 	}
-	if status, err := rcfRun(root, "git", "status", "--porcelain"); err != nil {
+	if !slices.Contains(commits, repo.Commit) {
+		if err := os.WriteFile(marker, []byte(rcfMarkerText+strings.Join(append(commits[1:len(commits)-1], repo.Commit), "\n")+"\n"), 0o600); err != nil {
+			return err
+		}
+	}
+	if _, err := rcfRun(root, "git", "checkout", "-q", "--no-overwrite-ignore", "--detach", repo.Commit); err != nil {
 		return err
-	} else if len(status) > 0 {
-		return fmt.Errorf("the checkout %s has local changes; remove it and run again", root)
+	}
+	if err := rcfUnchanged(root); err != nil {
+		return err
 	}
 	scopes := repo.Scopes
 	if len(generated) > 0 {
@@ -170,11 +308,12 @@ func rcfPrepareRepository(binary, root string, repo rcfRepository, generated []s
 }
 
 // rcfRun runs one command in dir and returns its standard output. A failure names the program, its
-// first arguments and its standard error.
+// first arguments and its standard error. Git does not look for a repository above dir, so a damaged
+// checkout never makes a command act on one that holds the run directory.
 func rcfRun(dir, name string, arguments ...string) ([]byte, error) {
 	command := exec.Command(name, arguments...)
 	command.Dir = dir
-	command.Env = append(os.Environ(), "GIT_TERMINAL_PROMPT=0", "GOTOOLCHAIN=local")
+	command.Env = append(os.Environ(), "GIT_TERMINAL_PROMPT=0", "GOTOOLCHAIN=local", "GIT_CEILING_DIRECTORIES="+filepath.Dir(dir))
 	var stdout, stderr bytes.Buffer
 	command.Stdout, command.Stderr = &stdout, &stderr
 	if err := command.Run(); err != nil {
