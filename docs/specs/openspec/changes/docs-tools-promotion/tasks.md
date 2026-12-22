@@ -26,7 +26,7 @@ only in task 5.1, after the qualification of task 4.4 passes.
 
 ## 3. Contracts
 
-- [ ] 3.1 Add schema and output fixtures for the three tools under
+- [x] 3.1 Add schema and output fixtures for the three tools under
   `internal/mcp/corpusbridge/testdata/dtp-contract/`, with `TestDTPV1006DocsToolSchemas` and
   `TestDTPV1006DocsToolOutputs` in `internal/mcp/corpusbridge/parity_test.go`. Leave out the preview
   inputs and the `corvint-corpus-batch/1` answer.
