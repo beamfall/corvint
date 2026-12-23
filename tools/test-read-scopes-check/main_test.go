@@ -811,3 +811,112 @@ func TestWholeTreeEntryNeedsAReason_AFP_V0_3010(t *testing.T) {
 		}
 	}
 }
+
+// V1-5287: a string literal starting or ending on a line carrying
+// //corvint:fixture-path is not a root locator even when it contains a ".."
+// climb, so the package's literals are not resolved from the repository root.
+// Only the marked literal is exempt: an unmarked climb, a marker on another
+// line, an unmarked literal in the same statement, or a second unmarked climb
+// in the same file or another test file of the package still makes all test
+// files of the package root-relative.
+func TestFixtureMarkedParentClimbIsNoRootLocator_V1_5287(t *testing.T) {
+	parent := strings.TrimSuffix(up, "/")
+	marker := "//" + "corvint:fixture-path"
+	const sibling = "package p\n\nvar sibling = \"docs/specs/a.md\"\n"
+	for name, c := range map[string]struct {
+		test  string
+		extra map[string]string
+		code  int
+		want  []string
+		never string
+	}{
+		"marked single-line climb yields no finding": {
+			test:  "package p\n\nvar src = \"package x\\nvar _ = filepath.Join(\\\"" + parent + "\\\", \\\"a\\\")\\n\" " + marker + "\nvar other = \"docs/specs/a.md\"\n",
+			extra: map[string]string{"p/sibling_test.go": sibling},
+			code:  0, want: []string{"test-read-scopes-check: ok"},
+		},
+		"marked multiline raw climb yields no finding": {
+			test:  "package p\n\nvar src = `package x\nvar _ = filepath.Join(\"" + parent + "\", \"a\")\n` " + marker + "\nvar other = \"docs/specs/a.md\"\n",
+			extra: map[string]string{"p/sibling_test.go": sibling},
+			code:  0, want: []string{"test-read-scopes-check: ok"},
+		},
+		"unmarked climb still counts across package": {
+			test:  "package p\n\nvar src = `package x\nvar _ = filepath.Join(\"" + parent + "\", \"a\")\n`\nvar other = \"docs/specs/a.md\"\n",
+			extra: map[string]string{"p/sibling_test.go": sibling},
+			code:  1,
+			want: []string{
+				"p/workflow_edit_oracle_test.go names docs/specs/a.md, outside its entries",
+				"p/sibling_test.go names docs/specs/a.md, outside its entries",
+			},
+		},
+		"marked climb does not exempt unmarked climb in same file": {
+			test:  "package p\n\nvar src = \"" + parent + "\" " + marker + "\nvar realTop = \"" + parent + "\"\nvar other = \"docs/specs/a.md\"\n",
+			extra: map[string]string{"p/sibling_test.go": sibling},
+			code:  1,
+			want: []string{
+				"p/workflow_edit_oracle_test.go:4 holds \"" + parent + "\"",
+				"p/workflow_edit_oracle_test.go names docs/specs/a.md, outside its entries",
+				"p/sibling_test.go names docs/specs/a.md, outside its entries",
+			},
+			never: "p/workflow_edit_oracle_test.go:3",
+		},
+		"marked climb does not exempt unmarked climb in another file": {
+			test:  "package p\n\nvar src = \"" + parent + "\" " + marker + "\nvar other = \"docs/specs/a.md\"\n",
+			extra: map[string]string{"p/z_other_test.go": "package p\n\nvar realTop = \"" + parent + "\"\n"},
+			code:  1,
+			want: []string{
+				"p/z_other_test.go:3 holds \"" + parent + "\"",
+				"p/workflow_edit_oracle_test.go names docs/specs/a.md, outside its entries",
+			},
+			never: "p/workflow_edit_oracle_test.go:3",
+		},
+		"marker on another line does not exempt climb": {
+			test: "package p\n\n" + marker + "\nvar src = \"" + parent + "\"\nvar other = \"docs/specs/a.md\"\n",
+			code: 1,
+			want: []string{
+				"p/workflow_edit_oracle_test.go:4 holds \"" + parent + "\"",
+				"p/workflow_edit_oracle_test.go names docs/specs/a.md, outside its entries",
+			},
+		},
+		"marked literal in same statement does not exempt unmarked climb literal": {
+			test: "package p\n\nvar climbs = []string{\n\t\"" + parent + "\", " + marker + "\n\t\"" + parent + "\",\n}\nvar other = \"docs/specs/a.md\"\n",
+			code: 1,
+			want: []string{
+				"p/workflow_edit_oracle_test.go:5 holds \"" + parent + "\"",
+				"p/workflow_edit_oracle_test.go names docs/specs/a.md, outside its entries",
+			},
+			never: "p/workflow_edit_oracle_test.go:4",
+		},
+		"marked climb inside temp-root-only function keeps exemption": {
+			test: "package p\n\nimport (\n\t\"os\"\n\t\"path/filepath\"\n\t\"testing\"\n)\n\n" +
+				"var realRoot = \"" + parent + "\"\n\n" +
+				"func TestTemp(t *testing.T) {\n" +
+				"\tdir := t.TempDir()\n" +
+				"\t_ = \"package x\\nvar _ = \\\"" + parent + "\\\"\\n\" " + marker + "\n" +
+				"\t_ = os.WriteFile(filepath.Join(dir, \"docs/specs/a.md\"), nil, 0o600)\n}\n",
+			code: 0, want: []string{"test-read-scopes-check: ok"},
+		},
+	} {
+		files := map[string]string{
+			"go.mod":                         "module example.test/m\n\ngo 1.27\n",
+			"docs/specs/a.md":                "# a\n",
+			"p/p.go":                         "package p\n",
+			"p/workflow_edit_oracle_test.go": c.test,
+			".corvint/test-read-scopes.json": `{"profile":"corvint-test-read-scopes/0","packages":{"p":[]}}`,
+		}
+		for file, body := range c.extra {
+			files[file] = body
+		}
+		var stdout, stderr bytes.Buffer
+		code := run(writeRepository(t, files), &stdout, &stderr)
+		output := stdout.String() + stderr.String()
+		if code != c.code || c.never != "" && strings.Contains(output, c.never) {
+			t.Errorf("%s: code=%d want %d; output %q reports %q", name, code, c.code, output, c.never)
+		}
+		for _, want := range c.want {
+			if !strings.Contains(output, want) {
+				t.Errorf("%s: output %q lacks %q", name, output, want)
+			}
+		}
+	}
+}

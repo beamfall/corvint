@@ -5371,6 +5371,7 @@ repository root because another test of the package climbs to it, so the lane ha
 literal that no test reads.
 
 - **AFP-V0-828:** (experimental under the owner's standing lane auto-accept, 2026-10-11; V1-3137;
+  amended 2026-12-23 by the owner (V1-5287);
   amends the AFP-V0-023 check) The check SHALL NOT resolve from the repository root an AFP-V0-021
   token of a test file whose every literal occurrence in that file lies in a temp-root-only
   function; the token SHALL still resolve against the package directory. A top-level function is
@@ -5378,7 +5379,8 @@ literal that no test reads.
   `*testing.T`, `*testing.B`, `*testing.F` or `testing.TB` that the function never reassigns, or
   calls `os.MkdirTemp`, and neither it nor any same-package test-file function, method or
   package-level variable it names, transitively, (a) holds a root-locating literal (a parent-only
-  token, the Git root lookup, `GOMOD` or `GOWORK`), (b) calls `runtime.Caller`, `runtime.Callers`,
+  token, the Git root lookup, `GOMOD` or `GOWORK`) that `ASD-V0-895` does not mark as a fixture path,
+  (b) calls `runtime.Caller`, `runtime.Callers`,
   `os.Getwd`, `os.Executable` or `filepath.Abs`, (c) selects from a non-standard import or sits
   in a file with any dot import, standard or not, (d) selects through a name it declares locally
   that also names an import (a shadowed import is not the import; a shadowed `os` also creates no
