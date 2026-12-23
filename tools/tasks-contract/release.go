@@ -53,6 +53,7 @@ func (r refusal) String() string { return r.code + ": " + r.detail }
 type releaseInputs struct {
 	contract  fs.FS
 	corvint   fs.FS
+	exempt    map[string][]string
 	manifest  string
 	record    string
 	tasksRepo string
@@ -65,7 +66,7 @@ func checkRelease(ctx context.Context, in releaseInputs) ([]refusal, error) {
 	if err != nil {
 		return []refusal{{reasonSchemaMismatch, "the vendored contract does not verify: " + err.Error()}}, nil
 	}
-	refusals, err := callerRefusals(c, in.corvint)
+	refusals, err := callerRefusals(c, in.corvint, in.exempt)
 	if err != nil {
 		return nil, err
 	}
@@ -83,7 +84,7 @@ func checkRelease(ctx context.Context, in releaseInputs) ([]refusal, error) {
 	return append(refusals, checkRecord(r, c, tag)...), nil
 }
 
-func callerRefusals(c contract, corvint fs.FS) ([]refusal, error) {
+func callerRefusals(c contract, corvint fs.FS, exempt map[string][]string) ([]refusal, error) {
 	if len(c.commands) == 0 {
 		return []refusal{{reasonCommandListMissing, "no " + commandsFile + " is vendored, so the caller check did not run"}}, nil
 	}
@@ -92,7 +93,7 @@ func callerRefusals(c contract, corvint fs.FS) ([]refusal, error) {
 		return nil, err
 	}
 	var refusals []refusal
-	for _, failure := range checkCallers(c.commands, outsideList, uses) {
+	for _, failure := range checkCallers(c.commands, exempt, uses) {
 		code, detail, _ := strings.Cut(failure, ": ")
 		refusals = append(refusals, refusal{code, detail})
 	}

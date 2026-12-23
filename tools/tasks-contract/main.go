@@ -65,14 +65,14 @@ func run(ctx context.Context, arguments []string, stdout, stderr io.Writer) int 
 		fmt.Fprint(stdout, usage)
 		return exitOK
 	case "callers":
-		if flags.Parse(rest) != nil || !complete(flags, stderr, 0) {
+		if flags.Parse(rest) != nil || !complete(flags, stderr, false) {
 			return exitRefused
 		}
 		return runCallers(*root, stdout, stderr)
 	case "cite":
 		ticket := flags.String("ticket", "", "ticket ID")
 		commit := flags.String("commit", "", "the ticket's recorded commit")
-		if flags.Parse(rest) != nil || !complete(flags, stderr, -1) {
+		if flags.Parse(rest) != nil || !complete(flags, stderr, true) {
 			return exitRefused
 		}
 		if err := appflows.ResolveCitations(ctx, *root, *ticket, *commit, flags.Args()); err != nil {
@@ -81,11 +81,11 @@ func run(ctx context.Context, arguments []string, stdout, stderr io.Writer) int 
 		fmt.Fprintf(stdout, "tasks-contract cite: PASS ticket %s, %d citation(s) at %s\n", *ticket, flags.NArg(), *commit)
 		return exitOK
 	case "release-check":
-		in := releaseInputs{contract: vendored()}
+		in := releaseInputs{contract: vendored(), exempt: outsideList}
 		flags.StringVar(&in.manifest, "manifest", "", "release-manifest.json of the release candidate")
 		flags.StringVar(&in.record, "record", "", "corvint-tasks conformance record")
 		flags.StringVar(&in.tasksRepo, "tasks-repo", "", "local corvint-tasks repository that holds the paired tag")
-		if flags.Parse(rest) != nil || !complete(flags, stderr, 0) {
+		if flags.Parse(rest) != nil || !complete(flags, stderr, false) {
 			return exitRefused
 		}
 		in.corvint = os.DirFS(*root)
@@ -95,8 +95,8 @@ func run(ctx context.Context, arguments []string, stdout, stderr io.Writer) int 
 	return exitRefused
 }
 
-// complete refuses an empty flag, a stray argument (positional 0) and a missing one (positional -1).
-func complete(flags *flag.FlagSet, stderr io.Writer, positional int) bool {
+// complete refuses an empty flag, and an argument unless the command takes arguments.
+func complete(flags *flag.FlagSet, stderr io.Writer, arguments bool) bool {
 	ok := true
 	flags.VisitAll(func(f *flag.Flag) {
 		if f.Value.String() == "" {
@@ -104,12 +104,8 @@ func complete(flags *flag.FlagSet, stderr io.Writer, positional int) bool {
 			ok = false
 		}
 	})
-	if positional == 0 && flags.NArg() > 0 {
+	if !arguments && flags.NArg() > 0 {
 		fmt.Fprintf(stderr, "%s: unexpected arguments %q\n", flags.Name(), flags.Args())
-		return false
-	}
-	if positional < 0 && flags.NArg() == 0 {
-		fmt.Fprintf(stderr, "%s: pass at least one citation\n", flags.Name())
 		return false
 	}
 	return ok
@@ -125,7 +121,7 @@ func runCallers(root string, stdout, stderr io.Writer) int {
 	if err != nil {
 		return refuse(stderr, "callers", err.Error())
 	}
-	refusals, err := callerRefusals(c, os.DirFS(root))
+	refusals, err := callerRefusals(c, os.DirFS(root), outsideList)
 	if err != nil {
 		return refuse(stderr, "callers", err.Error())
 	}
@@ -143,6 +139,7 @@ func reportCallers(refusals []refusal, stdout, stderr io.Writer) int {
 	if len(refusals) > 0 {
 		return exitRefused
 	}
+	reportExemptions("callers", outsideList, stdout)
 	fmt.Fprintln(stdout, "tasks-contract callers: PASS")
 	return exitOK
 }
@@ -158,6 +155,7 @@ func runReleaseCheck(ctx context.Context, in releaseInputs, stdout, stderr io.Wr
 	if len(refusals) > 0 {
 		return exitRefused
 	}
+	reportExemptions("release-check", in.exempt, stdout)
 	fmt.Fprintln(stdout, "tasks-contract release-check: PASS")
 	return exitOK
 }

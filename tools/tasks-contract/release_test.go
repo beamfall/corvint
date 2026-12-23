@@ -88,8 +88,8 @@ func (r *release) commit(tag string) string {
 	return r.git("rev-parse", "HEAD")
 }
 
-// check runs the release check and returns its refusals by code.
-func (r *release) check() map[string]string {
+// inputs writes the manifest and the record and returns what the release check reads.
+func (r *release) inputs() releaseInputs {
 	r.t.Helper()
 	in := releaseInputs{contract: r.contract, corvint: r.corvint, tasksRepo: r.repo}
 	directory := r.t.TempDir()
@@ -105,7 +105,13 @@ func (r *release) check() map[string]string {
 		}
 	}
 	in.manifest, in.record = filepath.Join(directory, "manifest"), filepath.Join(directory, "record")
-	refusals, err := checkRelease(r.t.Context(), in)
+	return in
+}
+
+// check runs the release check and returns its refusals by code.
+func (r *release) check() map[string]string {
+	r.t.Helper()
+	refusals, err := checkRelease(r.t.Context(), r.inputs())
 	if err != nil {
 		r.t.Fatal(err)
 	}
@@ -140,6 +146,20 @@ func TestTINV1001PassingReleaseIsAccepted(t *testing.T) {
 	at(rc.record, "tasks")["version"], at(rc.record, "tasks")["commit"] = "1.0.1-rc.2", commit
 	if found := rc.check(); len(found) != 0 {
 		t.Fatalf("a candidate paired with the newest candidate is refused: %v", found)
+	}
+}
+
+// TestTINV1013ReleaseCheckNamesExemptions: a passing release check names each exempted use.
+func TestTINV1013ReleaseCheckNamesExemptions(t *testing.T) {
+	r := newRelease(t)
+	tree := callerTree()
+	tree["docs/A.md"].Data = []byte("`corvint-tasks queue snapshot`")
+	r.corvint = tree
+	in := r.inputs()
+	in.exempt = map[string][]string{"docs/A.md": {"queue snapshot"}}
+	var stdout, stderr bytes.Buffer
+	if code := runReleaseCheck(t.Context(), in, &stdout, &stderr); code != exitOK || !strings.Contains(stdout.String(), `EXEMPT docs/A.md calls the unlisted "corvint-tasks queue snapshot"`) {
+		t.Fatalf("exit %d, stdout %q, stderr %q", code, &stdout, &stderr)
 	}
 }
 

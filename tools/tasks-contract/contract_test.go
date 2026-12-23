@@ -100,6 +100,23 @@ func (c contractCopy) drop(name string) {
 	c.MapFS[pinFile] = &fstest.MapFile{Data: raw}
 }
 
+// empty removes every case of one fixture list and records the new digest in pin.json.
+func (c contractCopy) empty(member string) {
+	c.t.Helper()
+	var fixture map[string]json.RawMessage
+	if err := json.Unmarshal(c.MapFS[fixtureFile].Data, &fixture); err != nil || fixture[member] == nil {
+		c.t.Fatalf("the fixture holds no list %q: %v", member, err)
+	}
+	fixture[member] = json.RawMessage("[]")
+	raw, err := json.Marshal(fixture)
+	if err != nil {
+		c.t.Fatal(err)
+	}
+	before := digest(c.MapFS[fixtureFile].Data)
+	c.MapFS[fixtureFile] = &fstest.MapFile{Data: raw}
+	c.replace(pinFile, before, digest(raw))
+}
+
 func TestTINV1004DriftIsRefused(t *testing.T) {
 	ticket := "taskman-ticket-v1.schema.json"
 	for name, test := range map[string]struct {
@@ -119,6 +136,8 @@ func TestTINV1004DriftIsRefused(t *testing.T) {
 			"is refused at"},
 		"invalid document refused elsewhere": {func(c contractCopy) { c.repin(fixtureFile, `"member": "`, `"member": "other.`) },
 			"is not refused at member"},
+		"no valid document":       {func(c contractCopy) { c.empty("valid") }, "needs a valid and an invalid document"},
+		"no invalid document":     {func(c contractCopy) { c.empty("invalid") }, "needs a valid and an invalid document"},
 		"list of another profile": {func(c contractCopy) { c.repin(commandsFile, commandsProfile, "other/1") }, "profile is"},
 	} {
 		t.Run(name, func(t *testing.T) {

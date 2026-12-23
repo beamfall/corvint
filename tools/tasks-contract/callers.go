@@ -3,7 +3,9 @@ package main
 
 import (
 	"fmt"
+	"io"
 	"io/fs"
+	"maps"
 	"path"
 	"regexp"
 	"slices"
@@ -27,7 +29,7 @@ var outsideList = map[string][]string{
 	".claude/skills/corvint-lane-flow/SKILL.md": {"ticket delivery-screen"},
 	"ROADMAP.md": {"release list"},
 	"docs/LANE-ORCHESTRATION.md": {
-		"decision", "dispatch", "queue parity", "queue snapshot", "ticket delivery-screen", "ticket digest",
+		"dispatch", "queue parity", "queue snapshot", "ticket delivery-screen", "ticket digest",
 		"ticket orphan-lanes", "ticket recur", "ticket similar", "widen", "work deliver", "work start",
 	},
 	"docs/SELF-DEVELOPMENT.md": {"criterion-binding capture"},
@@ -177,6 +179,15 @@ func checkCallers(commands []supportedCommand, exempt map[string][]string, uses 
 	}
 	slices.Sort(failures)
 	return slices.Compact(failures)
+}
+
+// reportExemptions names every exempted use, so that a pass never hides one.
+func reportExemptions(command string, exempt map[string][]string, stdout io.Writer) {
+	for _, file := range slices.Sorted(maps.Keys(exempt)) {
+		for _, name := range exempt[file] {
+			fmt.Fprintf(stdout, "tasks-contract %s: EXEMPT %s calls the unlisted \"corvint-tasks %s\"\n", command, file, name)
+		}
+	}
 }
 
 // listed accepts a listed command, and a one-word command followed by a word its arguments offer:

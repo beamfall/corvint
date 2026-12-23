@@ -25,6 +25,9 @@ Corvint stays optional: a queue policy without this gate needs no Corvint instal
    }
    ```
 
+3. Name each entry of the gate's `env` in the policy's `environment.allowedEnvKeys` too.
+   `corvint-tasks` refuses a policy whose gate asks for another name.
+
 The gate runs `corvint affected` and `corvint test` against the base commit, then stores the receipt
 with `corvint-tasks receipt put`. It passes only when `corvint test` passes. A failed run stores its
 receipt too. These reasons, printed on stderr with exit status 2, never pass the gate:
@@ -35,9 +38,15 @@ receipt too. These reasons, printed on stderr with exit status 2, never pass the
 | `corvint-receipt-missing` | `corvint test` wrote no receipt file |
 | `corvint-receipt-not-stored` | `corvint-tasks` refused the receipt |
 
-The receipt ID is the SHA-256 of the receipt file as `corvint test` wrote it; `receipt put` prints
-it as `sha256`. Check the stored receipts later, with or without Corvint installed:
+The receipt ID is the SHA-256 of the receipt file as `corvint test` wrote it. `receipt put` prints
+it as `sha256`, with the stored file as `path`. The stored file is named by its ID, so any SHA-256
+tool can check it later, with or without Corvint installed:
 
 ```sh
+shasum -a 256 .git/taskman/witness-receipts/*
 corvint-tasks receipt audit --witness-receipts
 ```
+
+The audit counts these receipts in `storedFiles` but does not hash them. It hashes only the
+Playwright reports that tickets cite. Pruning the Tasks receipt store deletes receipts that no
+ticket cites, so copy the ones you need first.

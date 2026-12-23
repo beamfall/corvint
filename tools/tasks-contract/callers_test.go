@@ -76,6 +76,21 @@ func TestTINV1013ExemptionsOnlyShrink(t *testing.T) {
 	}
 }
 
+// TestTINV1013ExemptionsAreVisible: a passing check names each exempted document and command.
+func TestTINV1013ExemptionsAreVisible(t *testing.T) {
+	var stdout, stderr bytes.Buffer
+	if code := run(t.Context(), []string{"callers", "--root", "../.."}, &stdout, &stderr); code != exitOK {
+		t.Fatalf("exit %d, stderr %q", code, &stderr)
+	}
+	for file, commands := range outsideList {
+		for _, command := range commands {
+			if want := "EXEMPT " + file + ` calls the unlisted "corvint-tasks ` + command + `"`; !strings.Contains(stdout.String(), want) {
+				t.Errorf("no line %q in %s", want, &stdout)
+			}
+		}
+	}
+}
+
 func TestTINV1013CommandsAreRead(t *testing.T) {
 	for _, test := range []struct{ name, text, want string }{
 		{"a.md", "prose about corvint-tasks queue status", ""},
@@ -106,7 +121,7 @@ func TestTINV1013NoListIsNotRun(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	refusals, err := callerRefusals(c, callerTree())
+	refusals, err := callerRefusals(c, callerTree(), nil)
 	if err != nil || len(refusals) != 1 || refusals[0].code != reasonCommandListMissing {
 		t.Fatalf("got %v %v", refusals, err)
 	}

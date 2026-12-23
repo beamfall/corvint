@@ -85,7 +85,7 @@ func citedDeclaration(ctx context.Context, root, rev, ticket string) (*FlowsDecl
 		return nil, err
 	}
 	for _, e := range entries {
-		if e.name != FlowsDeclarationPath {
+		if e.name != path.Base(FlowsDeclarationPath) {
 			continue
 		}
 		raw, err := committedBlob(ctx, root, e)
