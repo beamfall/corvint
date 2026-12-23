@@ -9,6 +9,7 @@ import (
 	"path"
 	"reflect"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"unicode"
@@ -817,6 +818,13 @@ func dependentModuleUnits(root *affected.Source, files []string, modules map[str
 // and a root Go universe excludes it (STR-V0-069).
 func DependentModuleUnit(unit affected.Unit) bool {
 	return len(unit.Sources) == 0 && len(unit.Tests) == 0 && len(unit.Frontier) == 1 && unit.Frontier[0] == FrontierNestedModule
+}
+
+// OutsideModuleUnit reports whether unit holds Go files of a tree that has no
+// module (AFP-V0-900). The go command lists no such package, so its identity
+// is a directory, not an import path.
+func OutsideModuleUnit(unit affected.Unit) bool {
+	return slices.Contains(unit.Frontier, FrontierModulePath)
 }
 
 // nearestModuleDirectory is the directory of the nearest module at or above

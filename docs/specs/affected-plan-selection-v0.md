@@ -54,6 +54,8 @@ V1-4281) adds AFP-V0-2400 to AFP-V0-2406 here for the same reason; see build-log
 `2026-11-03-selbugs-selection-correctness`.
 Lane
 fr-scripts (2026-11-04; V1-4532, V1-4512) adds AFP-V0-2540 to AFP-V0-2542 here for the same reason.
+Lane rc5-adopt (2026-12-22; V1-5800) adds AFP-V0-900 and AFP-V0-901 here
+for the same reason; see build-log entry `2026-12-22-rc5-adopt`.
 Lane gcr-w20 (2026-11-01; V1-3912) adds AFP-V0-920
 here for the same reason; see build-log entry `2026-11-01-gcr-w20`.
 Lane selaudit (2026-11-06; the selection audit, build-log entry `2026-11-06-selection-audit`) adds
@@ -1431,6 +1433,36 @@ outside every other read of `main_test.go`. The two requirements below replace t
   (`CHANGE_REACHES_PACKAGE_INITIALIZATION`), 151 units as before. The fallback is the real reach:
   `Build` reaches `nonGoImpactUnknowns`, whose `dialect.LookupImpact` runs the registered code
   lines, which run `flowWordBefore`; a registration rule could at most select 147.
+
+- **AFP-V0-900:** (proposed 2026-12-22; V1-5800; delivery experimental; amends AFP-V0-008) In a tree
+  whose root holds neither a `go.mod` nor a `go.work` and that has no nested module, every Go file
+  is outside every module. The Go plugin SHALL then record `go:module-path-unresolved` on each such
+  package, not on the whole language: the entry makes a plan `UNKNOWN` when the plan reaches that
+  package (its source, a file it embeds or reads, or a path a build constraint hides), and a change
+  to another language keeps its own scope. A manifest that exists and cannot be read, names no
+  module or is a symbolic link to nothing, a `go.work`, a nested module, and a lookup that fails are
+  not absence: each keeps the language-wide entry. A Go file under `testdata` is no package and no
+  gap, as the go command ignores it.
+
+Non-goals: finding the repository the file is copied into, and trees with a nested module but no
+root one, whose nested imports are judged against observed module paths that do not exist there.
+Failure mode: a package that reads paths the plugin cannot bound still bears on every change.
+Acceptance: `TestAFPV0900GoFileOutsideEveryModuleGapsOnlyItsOwnPlans`,
+`TestAFPV0900TestdataGoFileIsNoGapWithoutAModule`. Rollback: raise the language-wide entry whenever
+the root module path is unread.
+
+- **AFP-V0-901:** (proposed 2026-12-22; V1-5800; delivery experimental; amends AFP-V0-003 and
+  STR-V0-069) `corvint test` SHALL leave a package of AFP-V0-900 out of the full Go universe and name
+  it on an `EXCLUDED` line, because the go command lists no package outside a module and Go files
+  that belong to none cannot run. It SHALL stay in the universe, which plans the full Go fallback,
+  when the plan selects it, when the change touches a `go.mod` or `go.work`, and when `GO111MODULE`
+  in the environment or the declared Go environment is anything but `on`. `provider.go.state` SHALL
+  be `MODULE_PATH_UNRESOLVED` when the plan selects such a package, and SHALL NOT be otherwise.
+
+Non-goals: running the package's tests. Failure mode: the exclusion is stated, never silent.
+Acceptance: `TestAFPV0901ForeignChangeLeavesAModulelessGoTestOut`,
+`TestAFPV0901ReachedModulelessGoTestStaysFull`. Rollback: return every graph package from
+`testGoUniverse`.
 
 - **AFP-V0-920:** (experimental under the owner's standing lane auto-accept, 2026-10-11; V1-3912)
   When `corvint affected` cannot create a scratch directory under the temporary directory (a full
@@ -4482,6 +4514,8 @@ review before promotion. See `docs/build-log/2026-11-08-avdrv.md` for check resu
 | AFP-V0-3011 | the narrowed `internal/jstestprovider`, `internal/mcp/tasksbridge`, `cmd/corvint-go-test-provider` and `tools/flow-guide-check` entries of `.corvint/test-read-scopes.json` and the reasons of `.corvint/test-read-scope-trees.json` | the per-package measurement, confined runs, fault injection and before/after plan counts in `../build-log/2026-11-07-rscope.md` |
 | AFP-V0-3150 | `goListTargets`, `goBuildTargets`, `dependencyDirectories` and `dependencyCovered` in `tools/test-read-scopes-check/main.go` (the closure findings); the generation command in `docs/TEST-READ-SCOPES.md` | `TestClosureDeclarationCannotFallBelowItsClosure_AFP_V0_3150` in `tools/test-read-scopes-check/main_test.go` (a complete closure passes; a dropped entry and a new import of the target each exit 1 naming the directory); the repository fault injection in `../build-log/2026-11-07-rscope.md` |
 | AFP-V0-3151 | the closure entries of the twelve packages in `.corvint/test-read-scopes.json`, the `procgroup.Spec` build in `cmd/corvint-corpus-mcp/binary_unix_test.go`, and the remaining reasons of `.corvint/test-read-scope-trees.json` | `TestClosureReaderIsNotSelectedOutsideItsClosure_AFP_V0_3151` in `tools/test-read-scopes-check/main_test.go`; confined runs and the before/after plans for the `guards.go` and `internal/tasks/journal/` edits in `../build-log/2026-11-07-rscope.md` |
+| AFP-V0-900 | `observeModules`, `moduleAbsent` and the `absent` entry of `observeDirectory` in `internal/liveverify/affected/golang/golang.go`; `OutsideModuleUnit` in `nested.go` | `internal/liveverify/affected/golang/outside_module_afpv0900_test.go` TestAFPV0900GoFileOutsideEveryModuleGapsOnlyItsOwnPlans, TestAFPV0900TestdataGoFileIsNoGapWithoutAModule |
+| AFP-V0-901 | `testGoUniverse` and `testKeepsOutsideModule` in `cmd/corvint/test.go`; `providerGoProjection`, `providerGoTested` and `graphHasGoUnit` in `cmd/corvint/affected.go` | `cmd/corvint/outside_module_afpv0901_unix_test.go` TestAFPV0901ForeignChangeLeavesAModulelessGoTestOut, TestAFPV0901ReachedModulelessGoTestStaysFull |
 | AFP-V0-920 | `affectedTempUnavailable` and `auditAffectedChange` in `cmd/corvint/affected_audit.go` | `TestAffectedAuditTempUnavailableNamesTMPDIR_AFPV0920` (a missing `TMPDIR` exits 2 with `temp-unavailable`, the path and the `TMPDIR` advice) |
 | AFP-V0-832 | `affectedDocumentationOnly` and its two checks in `compileAffectedGraph` (`cmd/corvint/affected.go`, `cmd/corvint/affected_freshness.go`); the `--path` paragraph of `corvint help affected` | `TestPathListToleratesDirtyDocumentation_AFP_V0_832` in `cmd/corvint/affected_path_test.go` |
 | AFP-V0-2440 | `unownedUnknown` and `fixtureOnlyClaim` in `internal/liveverify/affected/select.go` | `TestFixtureOnlyClaimIsNoUnindexedSource_AFPV2440` in `internal/liveverify/affected/fixtures_test.go` (two reclassified shapes; five kept: unhosted, indexed below, outside testdata, a Go claim, a second indexing claimant); `TestRubyFixturesOfANewGoPackageAreNoUnindexedSource_V14446` in `internal/liveverify/affected/replay_v14446_test.go` (real plugins; a no-`go.mod` negative control); both fail with the rule disabled; live replay of PR 85 in build log `2026-11-03-mqfix` |

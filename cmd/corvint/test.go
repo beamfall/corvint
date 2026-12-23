@@ -12,6 +12,7 @@ import (
 	"os"
 	"os/exec"
 	"os/signal"
+	"path"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -1006,7 +1007,7 @@ func testPlanScope(input *sessiontest.Input, receipt affectedReceipt, plan gates
 	for _, entry := range receipt.Plan.Unknown {
 		input.Unknown = append(input.Unknown, sessiontest.Unknown{Detail: entry.Detail, Reason: entry.Reason, Hint: entry.Hint})
 	}
-	input.Universe, input.Excluded = testGoUniverse(graph)
+	input.Universe, input.Excluded = testGoUniverse(graph, testKeepsOutsideModule(receipt.Plan, input.Declared.GoEnv))
 	input.GoSelection = testGoSelection(plan, receipt.Plan.Dirty, input.Unknown, input.Universe, root, index)
 	input.SwiftWholePackages = testSwiftWholePackages(graph)
 }
@@ -1262,21 +1263,47 @@ func testPlanRunSet(verdict string, planned []string) string {
 // testGoUniverse is every graph Go package the root runner can list, using
 // ./... plus explicit hidden packages. A dependent nested module's synthetic
 // unit (AFP-V0-582) is not a root package and is excluded with its reason
-// instead of left for discovery to report unlisted (STR-V0-069).
-func testGoUniverse(graph *affected.Graph) (universe, excluded []string) {
+// instead of left for discovery to report unlisted (STR-V0-069). So is a
+// package outside every module unless keep admits it (AFP-V0-901).
+func testGoUniverse(graph *affected.Graph, keep func(id string) bool) (universe, excluded []string) {
 	universe = []string{}
 	for _, id := range graph.UnitIDs() {
 		pkg, ok := strings.CutPrefix(id, "go:")
 		if !ok {
 			continue
 		}
-		if unit, _ := graph.Unit(id); golang.DependentModuleUnit(unit) {
+		unit, _ := graph.Unit(id)
+		if golang.DependentModuleUnit(unit) {
 			excluded = append(excluded, id+": a dependent nested module (AFP-V0-582) the root module's go list ./... does not list; its own tests are not run")
+			continue
+		}
+		if golang.OutsideModuleUnit(unit) && !keep(id) {
+			excluded = append(excluded, id+": Go files outside every module (AFP-V0-901), which the go command lists as no package; their tests are not run")
 			continue
 		}
 		universe = append(universe, pkg)
 	}
 	return universe, excluded
+}
+
+// testKeepsOutsideModule reports the packages outside every module that stay
+// in the Go universe (AFP-V0-901): one the plan selected, every one when the
+// change touches a module or workspace manifest, which is then why there is no
+// module, and every one when GO111MODULE turns module mode off, where the go
+// command does run them.
+func testKeepsOutsideModule(plan affected.Plan, goEnv []string) func(id string) bool {
+	all := slices.ContainsFunc(plan.Dirty, func(dirty string) bool {
+		name := path.Base(dirty)
+		return name == "go.mod" || name == "go.work"
+	})
+	for _, entry := range append([]string{"GO111MODULE=" + os.Getenv("GO111MODULE")}, goEnv...) {
+		if value, found := strings.CutPrefix(entry, "GO111MODULE="); found && value != "" && value != "on" {
+			all = true
+		}
+	}
+	return func(id string) bool {
+		return all || slices.ContainsFunc(plan.Selected, func(selection affected.Selection) bool { return selection.UnitID == id })
+	}
 }
 
 // testReadOptional reads at most MaxDocumentBytes through the opened

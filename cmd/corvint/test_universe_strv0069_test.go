@@ -44,7 +44,7 @@ func TestSTRV0069NestedModuleRequiringTheRootLeavesTheGoUniverse(t *testing.T) {
 	if !slices.Contains(graph.UnitIDs(), "go:example.test/root/tools/auth") {
 		t.Fatalf("the fixture has no AFP-V0-582 unit: %q", graph.UnitIDs())
 	}
-	universe, excluded := testGoUniverse(graph)
+	universe, excluded := testGoUniverse(graph, func(string) bool { return false })
 	if len(excluded) != 1 || !strings.HasPrefix(excluded[0], "go:example.test/root/tools/auth: a dependent nested module") {
 		t.Fatalf("excluded %q", excluded)
 	}

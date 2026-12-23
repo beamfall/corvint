@@ -2389,6 +2389,12 @@ func providerGoProjection(graph *affected.Graph, plan affected.Plan) affectedGoP
 		compile, compileOver = nil, len(compile)
 	}
 	packages, all := providerGoPackages(plan), providerGoTested(graph)
+	for _, importPath := range append(slices.Clone(packages), compile...) {
+		// AFP-V0-901: a directory outside every module is no import path.
+		if unit, known := graph.Unit("go:" + importPath); known && golang.OutsideModuleUnit(unit) {
+			return affectedGoProvider{Packages: []string{}, State: providerStateModuleUnknown}
+		}
+	}
 	if len(packages) == 0 {
 		return affectedGoProvider{Packages: []string{}, State: providerStateEmpty, noGoUnits: !graphHasGoUnit(graph), compile: compile, compileOver: compileOver, all: all}
 	}
@@ -2399,12 +2405,12 @@ func providerGoProjection(graph *affected.Graph, plan affected.Plan) affectedGoP
 }
 
 // providerGoTested is the sorted import paths of the graph's Go units that
-// declare a test file.
+// declare a test file and belong to a module.
 func providerGoTested(graph *affected.Graph) []string {
 	var packages []string
 	for _, id := range graph.UnitIDs() {
 		path, isGo := strings.CutPrefix(id, "go:")
-		if unit, ok := graph.Unit(id); isGo && ok && len(unit.Tests) > 0 {
+		if unit, ok := graph.Unit(id); isGo && ok && len(unit.Tests) > 0 && !golang.OutsideModuleUnit(unit) {
 			packages = append(packages, path)
 		}
 	}
@@ -2429,9 +2435,10 @@ func providerGoUntested(graph *affected.Graph, plan affected.Plan) []string {
 	return packages
 }
 
+// graphHasGoUnit reports whether the graph holds a Go unit of a module.
 func graphHasGoUnit(graph *affected.Graph) bool {
 	for _, id := range graph.UnitIDs() {
-		if strings.HasPrefix(id, "go:") {
+		if unit, _ := graph.Unit(id); strings.HasPrefix(id, "go:") && !golang.OutsideModuleUnit(unit) {
 			return true
 		}
 	}

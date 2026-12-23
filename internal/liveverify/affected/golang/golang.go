@@ -56,7 +56,9 @@ const (
 	// FrontierCgo reports cgo, whose C side carries edges Go source cannot show.
 	FrontierCgo = "go:cgo-frontier"
 	// FrontierModulePath reports that an observed module's path could not be
-	// read, which makes every import into that module unresolvable.
+	// read, which makes every import into that module unresolvable. In a tree
+	// with no module at all it is the entry of each package outside one
+	// (AFP-V0-900), so it bears only on a plan that reaches that package.
 	FrontierModulePath = "go:module-path-unresolved"
 	// FrontierNestedModule reports a go.mod below the root that no go.work use
 	// directive lists and whose manifest does not rule out an import of an
@@ -98,6 +100,8 @@ type module struct {
 	dir    string
 	path   string
 	listed bool
+	// absent marks the root of a tree that has no module (AFP-V0-900).
+	absent bool
 }
 
 // Language observes Go packages under one module root.
@@ -692,6 +696,10 @@ func (Language) observeDirectory(root *affected.Source, owner module, directory 
 		unitFrontier = append(unitFrontier, FrontierSymlinkedSource)
 		frontierBears = ""
 	}
+	if owner.absent {
+		unitFrontier = append(unitFrontier, FrontierModulePath)
+		frontierBears = ""
+	}
 	// A command's root locator reaches every unit that runs the command; a
 	// rule (d) chain skips only the build-only edges of `go vet` and `go
 	// list` (AFP-V0-2951).
@@ -1184,10 +1192,15 @@ func observeModules(root *affected.Source, manifests []string, frontier map[stri
 		return nil, nil, err
 	}
 	modules := make(map[string]module, len(listed)+len(manifests))
+	outside := false
 	for _, directory := range listed {
 		modulePath, err := readModuleSourcePath(root, directory)
 		if err != nil {
-			frontier[FrontierModulePath] = true
+			if directory == "." && moduleAbsent(root, err) {
+				outside = true
+			} else {
+				frontier[FrontierModulePath] = true
+			}
 		}
 		modules[directory] = module{dir: directory, path: modulePath, listed: true}
 	}
@@ -1203,6 +1216,13 @@ func observeModules(root *affected.Source, manifests []string, frontier map[stri
 		nested = append(nested, directory)
 		modules[directory] = module{dir: directory}
 	}
+	if outside && len(nested) != 0 {
+		// A nested module's imports are judged against the observed module
+		// paths, and there is none to judge against.
+		frontier[FrontierModulePath] = true
+	} else if outside {
+		modules["."] = module{dir: ".", listed: true, absent: true}
+	}
 	evidence := nestedModules(root, nested, modules)
 	for _, judged := range evidence {
 		if judged.Open != "" && !judged.Dependent {
@@ -1210,6 +1230,21 @@ func observeModules(root *affected.Source, manifests []string, frontier map[stri
 		}
 	}
 	return modules, evidence, nil
+}
+
+// moduleAbsent reports whether the root holds neither a go.mod nor a go.work,
+// so its Go files belong to no module (AFP-V0-900). readErr is why the root
+// go.mod was not read. A manifest that exists and cannot be read, a symbolic
+// link to nothing included, is no absence, and neither is a failed lookup.
+func moduleAbsent(root *affected.Source, readErr error) bool {
+	if !errors.Is(readErr, fs.ErrNotExist) {
+		return false
+	}
+	if _, err := root.Stat("go.work"); !errors.Is(err, fs.ErrNotExist) {
+		return false
+	}
+	links, err := root.LinkedEntries(".", func(name string) bool { return name == "go.mod" || name == "go.work" })
+	return err == nil && len(links) == 0
 }
 
 // workspaceDirectories lists the module directories the root's go.work uses,
