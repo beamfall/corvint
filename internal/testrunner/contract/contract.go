@@ -201,11 +201,14 @@ var ErrNotImplemented = errors.New(ReasonNotImplemented)
 // the report was read only in part or records a failure no result carries:
 // Malformed counts unreadable lines (the run is incomplete), and Failures
 // are run-level failures, such as a Jest report's `success: false` or a
-// Playwright report's top-level `errors` (the run failed). ReconcileParsed
-// keeps the results and applies both.
+// Playwright report's top-level `errors` (the run failed). Incomplete is set
+// when the report contradicts itself about which tests it lists, so some may
+// be missing (the run is incomplete). ReconcileParsed keeps the results and
+// applies all three.
 type ReportError struct {
-	Malformed int
-	Failures  []string
+	Malformed  int
+	Failures   []string
+	Incomplete bool
 }
 
 func (e *ReportError) Error() string {
@@ -437,8 +440,8 @@ func Reconcile(selected []string, results []Result) Run {
 }
 
 // ReconcileParsed is Reconcile over what Parse returned. A *ReportError
-// keeps the results it came with: unreadable lines make the run Incomplete
-// and run-level failures make it Failed. Any other error leaves the report
+// keeps the results it came with: unreadable lines, or a report marked
+// Incomplete, make the run Incomplete and run-level failures make it Failed. Any other error leaves the report
 // unusable, so every selected test is NOT_RUN and the run is Incomplete.
 func ReconcileParsed(selected []string, results []Result, err error) Run {
 	var partial *ReportError
@@ -447,7 +450,7 @@ func ReconcileParsed(selected []string, results []Result, err error) Run {
 		return Reconcile(selected, results)
 	case errors.As(err, &partial):
 		run := Reconcile(selected, results)
-		run.Incomplete = run.Incomplete || partial.Malformed != 0
+		run.Incomplete = run.Incomplete || partial.Incomplete || partial.Malformed != 0
 		run.Failed = run.Failed || len(partial.Failures) != 0
 		return run
 	}

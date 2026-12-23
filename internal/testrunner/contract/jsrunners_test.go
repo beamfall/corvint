@@ -98,6 +98,29 @@ func TestJSTotalMismatchKeepsObservedFailures(t *testing.T) {
 		if len(results) != 1 || results[0].ID != name+":a.test.js::two" || results[0].Outcome != OutcomeFail {
 			t.Fatalf("%s: results = %+v, want only the failed test", name, results)
 		}
+		if run := ReconcileParsed(nil, results, err); !run.Failed || !run.Incomplete {
+			t.Fatalf("%s: run = %+v, want failed and incomplete", name, run)
+		}
+	}
+}
+
+// V1-5852, RNC-V1-006: a file-level failure answers a selected test of a file
+// with no test result, so dropping the pass beside it must not make the run
+// look complete.
+func TestJSTotalMismatchWithFileFailureIsIncomplete(t *testing.T) {
+	const report = `{"numTotalTests":2,"success":false,"testResults":[` +
+		`{"name":"/r/a.test.js","status":"failed","assertionResults":[` +
+		`{"ancestorTitles":[],"title":"one","status":"passed","duration":1}]}]}`
+	for _, name := range []string{testid.Jest, testid.Vitest} {
+		runner, ok := For(name)
+		if !ok {
+			t.Fatalf("For(%q) not found", name)
+		}
+		results, err := runner.Parse(ParseRequest{Instance: Instance{Runner: name, Root: "."}, Root: "/r", Report: []byte(report)})
+		selected := []string{name + ":a.test.js::one", name + ":a.test.js::two"}
+		if run := ReconcileParsed(selected, results, err); !run.Failed || !run.Incomplete {
+			t.Fatalf("%s: run = %+v, want failed and incomplete", name, run)
+		}
 	}
 }
 

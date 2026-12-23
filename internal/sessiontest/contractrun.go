@@ -367,13 +367,17 @@ func contractOutcomes(planned Planned, root, report string, readErr error, out i
 	run := contract.ReconcileParsed(plan.expected, results, parseErr)
 	var reasons []string
 	var partial *contract.ReportError
+	detail := ""
+	if errors.As(parseErr, &partial) && partial.Incomplete {
+		detail = " (" + providerText(partial.Error()) + ")"
+	}
 	switch {
-	case parseErr != nil && !errors.As(parseErr, &partial):
+	case parseErr != nil && partial == nil:
 		reasons = append(reasons, fmt.Sprintf("contract %s: the machine report cannot be read (%s); its %d selected test files are NOT_RUN", key, providerText(parseErr.Error()), len(tests)))
 	case len(run.NotRun) != 0:
-		reasons = append(reasons, fmt.Sprintf("contract %s: %d selected tests have no result in the report or never ran, so they are NOT_RUN: %s", key, len(run.NotRun), firstOf(run.NotRun)))
+		reasons = append(reasons, fmt.Sprintf("contract %s: %d selected tests have no result in the report or never ran, so they are NOT_RUN: %s%s", key, len(run.NotRun), firstOf(run.NotRun), detail))
 	case run.Incomplete:
-		reasons = append(reasons, fmt.Sprintf("contract %s: the report records a file or package that did not finish, or lines it could not read", key))
+		reasons = append(reasons, fmt.Sprintf("contract %s: the report records a file or package that did not finish, or lines it could not read%s", key, detail))
 	}
 	if plan.request.Instance.Runner == testid.Pytest && len(plan.unlisted) != 0 && (parseErr == nil || errors.As(parseErr, &partial)) {
 		// PYR-V1-006, RNC-V1-002: a selected file the inventory lists no test

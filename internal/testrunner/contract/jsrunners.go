@@ -208,7 +208,7 @@ func jestShapeResults(runner string, request ParseRequest) ([]Result, error) {
 		failures := slices.DeleteFunc(results, func(result Result) bool {
 			return result.Outcome != OutcomeFail && result.Outcome != OutcomeError
 		})
-		return failures, &ReportError{Failures: []string{fmt.Sprintf("%s report: numTotalTests is %d but %d assertion result(s) were listed", runner, *report.NumTotalTests, listed)}}
+		return failures, &ReportError{Incomplete: true, Failures: []string{fmt.Sprintf("%s report: numTotalTests is %d but %d assertion result(s) were listed", runner, *report.NumTotalTests, listed)}}
 	}
 	if report.Success != nil && !*report.Success && !failed {
 		return results, &ReportError{Failures: []string{runner + " report: success is false but no test or file failed"}}
