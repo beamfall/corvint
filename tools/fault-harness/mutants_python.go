@@ -643,6 +643,12 @@ func pythonCollectTokenSites(src []byte, toks []pythonToken, marks pythonMarks, 
 				if i > 0 && toks[i-1].kind == pythonTokOp && toks[i-1].text == "." {
 					break
 				}
+				// 0xFF.real is valid and 256.real is not, so an integer that touches
+				// an attribute access gets no decimal replacement.
+				if i+1 < len(toks) && toks[i+1].kind == pythonTokOp && toks[i+1].text == "." &&
+					toks[i+1].offset == t.offset+len(t.text) {
+					break
+				}
 				if v, ok := pythonParseInt64(t.text); ok {
 					var nextVal string
 					if v == 1<<63-1 {

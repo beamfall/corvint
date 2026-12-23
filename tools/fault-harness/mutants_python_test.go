@@ -725,6 +725,9 @@ var pythonParseSources = []struct {
 	minor int
 	src   string
 }{
+	{"integer attributes", 9, `y = 0xFF.to_bytes(1, "big") + 0x10 .real
+x = 0b101.bit_count(0o17.real, 0x1F)
+`},
 	{"expressions", 9, `import os
 @deco(1 + 2, flag=True)
 def calc(p, /, q=1 + 2, *args, k: int = 3, **kw) -> "list[int]":
