@@ -58,8 +58,8 @@ The draw is run once. A rebuild or a later candidate tag does not change the see
 (REL-V1-014). A reader who has the seed and the sealed pool files reproduces the four results with
 `sha256sum` and one modulo.
 
-Three ways to a second draw needed only a moved seed tag, and the tool now refuses them (proposed in
-PRR-V1-004, not yet accepted by the owner). The search for an earlier record reads the full history
+Three ways to a second draw needed only a moved seed tag, and the tool now refuses them (PRR-V1-004,
+accepted 2026-12-23 by the owner). The search for an earlier record reads the full history
 of every ref, because a plain `git log` skips a side branch that added and deleted the record before
 its merge; it ignores local replace refs and grafts. The pools and the record have one place, because
 a copied pool directory has no record beside it. Searching the history for any `draw.json` was the

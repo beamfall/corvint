@@ -219,3 +219,6 @@ must be in the commit tagged `v1.0.0-rc.4`; otherwise the draw refuses with
 
 Revert the commits. Nothing outside `tools/proof-repositories`, `benchmarks/proof-repositories`, the
 specs and two `.corvint` lists changed.
+
+2026-12-23: the owner accepted the text of `PRR-V1-004` that refuses a second draw, with its four
+scenarios (V1-5827). The rest of `PRR-V1-004` keeps its status.
