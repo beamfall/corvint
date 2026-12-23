@@ -488,15 +488,25 @@ func TestQualificationReadsSuccessiveRetentions(t *testing.T) {
 		ConfigDigest: digest, PackageDigest: digest, NodeVersion: "v22.0.0", RunnerName: "vitest",
 		RunnerVersion: "5.0.3", Environment: map[string]string{}, Argv: []string{"npx", "vitest"},
 	}
+	unknownBuild := jstestprovider.AppBuildIdentity{
+		Unknown: true,
+		Reason:  "vitest runs against source directly, not a served build",
+	}
+	const read = `require(process.argv[1]).readRetainedEvidence(process.argv[2])
+		.then(row => process.stdout.write(row.raw))
+		.catch(err => { console.error(err); process.exitCode = 1; });`
 	for _, state := range []jstestprovider.ExecutionState{jstestprovider.StatePassed, jstestprovider.StateFailed} {
-		receipt := jstestprovider.Receipt{Kind: "unit", Identity: identity, Tests: []jstestprovider.TestOutcome{{Name: "adds", State: state}}}
+		receipt := jstestprovider.Receipt{
+			Kind:              "unit",
+			Identity:          identity,
+			AppBuildAtStart:   unknownBuild,
+			AppBuildAtPublish: unknownBuild,
+			Tests:             []jstestprovider.TestOutcome{{Name: "adds", State: state}},
+		}
 		var stdout, stderr bytes.Buffer
 		if err := emit(&stdout, &stderr, receipt, root); err != nil {
 			t.Fatalf("%s: %v: %s", state, err, &stderr)
 		}
-		const read = `require(process.argv[1]).readRetainedEvidence(process.argv[2])
-			.then(row => process.stdout.write(row.raw))
-			.catch(err => { console.error(err); process.exitCode = 1; });`
 		cmd := exec.CommandContext(t.Context(), node, "-e", read, "../../conformance/interactive-alpha/retained-evidence.cjs", root)
 		got, err := cmd.CombinedOutput()
 		if err != nil || !bytes.Equal(got, stdout.Bytes()) {
@@ -506,4 +516,48 @@ func TestQualificationReadsSuccessiveRetentions(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(root, ".corvint", "test-evidence", ".gitignore")); err != nil {
 		t.Fatal(err)
 	}
+	t.Run("refuses malformed app build", func(t *testing.T) {
+		for _, tc := range []struct {
+			name  string
+			build jstestprovider.AppBuildIdentity
+		}{
+			{name: "empty digest with unknown false"},
+			{name: "bad digest", build: jstestprovider.AppBuildIdentity{Digest: "not-a-digest"}},
+		} {
+			badRoot := t.TempDir()
+			if err := os.Mkdir(filepath.Join(badRoot, ".git"), 0700); err != nil {
+				t.Fatal(err)
+			}
+			receipt := jstestprovider.Receipt{
+				Kind:              "unit",
+				Identity:          identity,
+				AppBuildAtStart:   tc.build,
+				AppBuildAtPublish: tc.build,
+				Tests:             []jstestprovider.TestOutcome{{Name: "adds", State: jstestprovider.StatePassed}},
+			}
+			var stdout, stderr bytes.Buffer
+			if err := emit(&stdout, &stderr, receipt, badRoot); err != nil {
+				t.Fatalf("%s: emit: %v: %s", tc.name, err, &stderr)
+			}
+			cmd := exec.CommandContext(t.Context(), node, "-e", read, "../../conformance/interactive-alpha/retained-evidence.cjs", badRoot)
+			got, err := cmd.CombinedOutput()
+			if err == nil || !strings.Contains(string(got), "invalid app build") {
+				t.Fatalf("%s: want invalid app build refusal, got err=%v output=%q", tc.name, err, got)
+			}
+		}
+		const missingUnknown = `const { decode } = require(process.argv[1]);
+			const doc = JSON.parse(require('node:fs').readFileSync(process.argv[2], 'utf8'));
+			delete doc.receipt.appBuildAtStart.unknown;
+			delete doc.receipt.appBuildAtPublish.unknown;
+			decode(JSON.stringify(doc));`
+		retained, err := filepath.Glob(filepath.Join(root, ".corvint", "test-evidence", "corvint-js-test-provider-*.json"))
+		if err != nil || len(retained) == 0 {
+			t.Fatalf("missing retained fixture: %v %v", retained, err)
+		}
+		cmd := exec.CommandContext(t.Context(), node, "-e", missingUnknown, "../../conformance/interactive-alpha/retained-evidence.cjs", retained[0])
+		got, err := cmd.CombinedOutput()
+		if err == nil || !strings.Contains(string(got), "invalid app build") {
+			t.Fatalf("missing unknown: want invalid app build refusal, got err=%v output=%q", err, got)
+		}
+	})
 }

@@ -275,6 +275,27 @@ test('a known retained build needs its digest', () => {
   assert.throws(() => decode(JSON.stringify(value)), /app build/);
 });
 
+test('malformed retained app builds are refused', () => {
+  const malformed = [
+    { digest: '', unknown: false },
+    { digest: 'not-a-digest', unknown: false },
+    { digest: 'a'.repeat(63), unknown: false },
+    { digest: 'A'.repeat(64), unknown: false },
+    { digest: 'not-a-digest', unknown: true, reason: 'source' },
+    { digest: 'a'.repeat(64) },
+    { digest: '' },
+  ];
+  for (const kind of ['unit', 'e2e']) {
+    for (const build of malformed) {
+      for (const field of ['appBuildAtStart', 'appBuildAtPublish']) {
+        const value = fixture(kind, 'passed');
+        value.receipt[field] = { ...build };
+        assert.throws(() => decode(JSON.stringify(value)), /invalid app build/);
+      }
+    }
+  }
+});
+
 test('a retained Vitest result can mark a malformed reporter duration', () => {
   const value = fixture('unit', 'passed');
   const observation = value.receipt.tests[0];
