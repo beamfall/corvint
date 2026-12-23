@@ -104,3 +104,65 @@ func TestRVEV1002SlicesOfAUnit(t *testing.T) {
 		})
 	}
 }
+
+// STR-V0-010: a passing Go outcome listed in invocation.Untested is treated
+// like NO_TESTS: accepted only for a whole package with no _test.go file,
+// otherwise not counted with reason no-tests-ran; undeclared settings keep
+// their own reason first, and nil Untested behaves as before.
+func TestSTRV0010UntestedPassInReview(t *testing.T) {
+	root := t.TempDir()
+	shopWrite(t, root, map[string]string{
+		"go.mod":                "module example.test/m\n\ngo 1.27.0\n",
+		"tested/tested.go":      "package tested\n",
+		"tested/tested_test.go": "package tested\n",
+		"bare/bare.go":          "package bare\n",
+	})
+	tested := sessiontest.Unit{Adapter: sessiontest.AdapterGo, Slice: sessiontest.SliceWhole, Unit: "go:example.test/m/tested"}
+	bare := sessiontest.Unit{Adapter: sessiontest.AdapterGo, Slice: sessiontest.SliceWhole, Unit: "go:example.test/m/bare"}
+	source := sessiontest.SourceIdentity{Head: strings.Repeat("a", 40), Tree: strings.Repeat("b", 40)}
+	for name, test := range map[string]struct {
+		unit     sessiontest.Unit
+		untested sessiontest.Untested
+		changed  []string
+		want     string
+	}{
+		"untested pass with test file":            {tested, sessiontest.Untested{tested.Unit}, []string{}, "no-tests-ran"},
+		"untested pass without test file":         {bare, sessiontest.Untested{bare.Unit}, []string{}, ""},
+		"pass not listed in untested":             {tested, sessiontest.Untested{bare.Unit}, []string{}, ""},
+		"pass with empty untested":                {tested, sessiontest.Untested{}, []string{}, ""},
+		"pass with nil untested":                  {tested, nil, []string{}, ""},
+		"untested pass keeps undeclared settings": {tested, sessiontest.Untested{tested.Unit}, []string{"GOFLAGS=-run=XXX"}, "settings-not-declared: GOFLAGS"},
+		"untested bare keeps undeclared settings": {bare, sessiontest.Untested{bare.Unit}, []string{"GOFLAGS=-run=XXX"}, "settings-not-declared: GOFLAGS"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			evidence := &reviewEvidence{
+				partition:    "sha256:plan",
+				rows:         map[string][]reviewRow{},
+				goPackageDir: sessiontest.GoUnitDir(root),
+				root:         root,
+			}
+			receipt := sessiontest.Receipt{
+				Revision:        source.Head,
+				Source:          source,
+				SourceDigest:    mustDigest(source),
+				Result:          sessiontest.ResultPass,
+				PartitionDigest: evidence.partition,
+				Invocations: []sessiontest.Invocation{{
+					Adapter:         sessiontest.AdapterGo,
+					AdapterManifest: sessiontest.AdapterManifests()[sessiontest.AdapterGo].Profile,
+					Argv:            []string{"go", "test", "-json"},
+					Env:             []string{},
+					Untested:        test.untested,
+					Settings:        &sessiontest.RunSettings{Changed: test.changed},
+					Outcomes:        []sessiontest.Outcome{{Unit: test.unit.Unit, Slice: test.unit.Slice, Outcome: sessiontest.OutcomePass}},
+				}},
+			}
+			if state, reason := evidence.add(receipt, "receipt.json", source); state != "OBSERVED" {
+				t.Fatalf("receipt %s %s", state, reason)
+			}
+			if got, _ := evidence.coverage(test.unit); got != test.want {
+				t.Fatalf("coverage %q, want %q", got, test.want)
+			}
+		})
+	}
+}

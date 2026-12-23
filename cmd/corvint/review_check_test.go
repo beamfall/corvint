@@ -254,6 +254,14 @@ func TestRVEV1002SelectedTestWithoutACountedPass(t *testing.T) {
 		}, reviewcheck.VerdictIncomplete, "not-run"},
 		"source digest": {func(r *sessiontest.Receipt) { r.SourceDigest = "sha256:" + strings.Repeat("0", 64) }, reviewcheck.VerdictIncomplete, "not-run"},
 		"revision":      {func(r *sessiontest.Receipt) { r.Revision = strings.Repeat("1", 40) }, reviewcheck.VerdictIncomplete, "not-run"},
+		"untested pass, undeclared setting": {func(r *sessiontest.Receipt) {
+			first(r).Untested = sessiontest.Untested{subject}
+			first(r).Settings = &sessiontest.RunSettings{Changed: []string{"GOFLAGS=-run=XXX"}}
+		}, reviewcheck.VerdictFindings, "settings-not-declared: GOFLAGS"},
+		"untested pass":  {func(r *sessiontest.Receipt) { first(r).Untested = sessiontest.Untested{subject} }, reviewcheck.VerdictFindings, "no-tests-ran"},
+		"untested other": {func(r *sessiontest.Receipt) { first(r).Untested = sessiontest.Untested{"go:example.test/m/other"} }, reviewcheck.VerdictClean, ""},
+		"untested empty": {func(r *sessiontest.Receipt) { first(r).Untested = sessiontest.Untested{} }, reviewcheck.VerdictClean, ""},
+		"untested nil":   {func(r *sessiontest.Receipt) { first(r).Untested = nil }, reviewcheck.VerdictClean, ""},
 	} {
 		t.Run(name, func(t *testing.T) {
 			receipt := reviewReceipt(t, manifest)
