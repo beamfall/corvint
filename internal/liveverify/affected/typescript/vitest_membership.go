@@ -16,6 +16,8 @@ import (
 type vitestMembership struct {
 	// includes holds the include patterns of every Vitest config by its directory.
 	includes map[string][]*regexp.Regexp
+	// dedicated holds the directories with a config that Vitest finds there by itself.
+	dedicated map[string]bool
 	// open lists the directories whose Vitest run is not proven: a vite.config with no
 	// vitest.config beside it, or a package.json that names Vitest and finds no proven config.
 	open []string
@@ -44,10 +46,10 @@ var (
 // them, or a file that could be one, is not a literal the adapter reads, or when started names a
 // run of Vitest that is not a plain one (TJAA-V0-1188).
 func readVitestMembership(root *affected.Source, files []string, configs []config, bodies map[string]string, started *runnerBlocker) *vitestMembership {
-	read := &vitestMembership{includes: map[string][]*regexp.Regexp{}}
 	dedicated := map[string]bool{}
+	read := &vitestMembership{includes: map[string][]*regexp.Regexp{}, dedicated: dedicated}
 	for _, config := range configs {
-		if config.runner == runnerVitest && prefixedConfig(path.Base(config.path), "vitest.config") {
+		if config.runner == runnerVitest && foundVitestConfig(path.Base(config.path)) {
 			dedicated[config.directory] = true
 		}
 	}
@@ -55,9 +57,7 @@ func readVitestMembership(root *affected.Source, files []string, configs []confi
 		return nil
 	}
 	// A workspace file, JSON included, adds projects with patterns of their own.
-	workspaces, err := root.Files(affected.ByName(func(name string) bool {
-		return strings.HasPrefix(name, "vitest.workspace.") || strings.HasPrefix(name, "vitest.projects.")
-	}))
+	workspaces, err := root.Files(affected.ByName(vitestWorkspaceName))
 	if err != nil || len(workspaces) != 0 {
 		return nil
 	}
@@ -99,7 +99,7 @@ func readVitestMembership(root *affected.Source, files []string, configs []confi
 // looks in that directory and then in each one above it.
 func (read *vitestMembership) configured(directory string) bool {
 	for {
-		if _, found := read.includes[directory]; found {
+		if read.dedicated[directory] {
 			return true
 		}
 		if directory == "." || slices.Contains(read.open, directory) {

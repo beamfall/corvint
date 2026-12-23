@@ -34,6 +34,11 @@ var (
 	// unnamedScript matches a package manager told to run a name the text does not spell out.
 	unnamedScript = regexp.MustCompile("(?:\\b(?:npm|pnpm|yarn|bun|npx|bunx)|\\b(?:npm|pnpm|yarn|bun)\\b[^;&|\n]*\\b(?:run|run-script)|(?:^|\\s)--run)(?:\\s+-\\S+)*\\s+[\"']?[$%{`]")
 
+	// scriptPattern matches a '/pattern/', which pnpm takes for every script whose name it matches.
+	scriptPattern = regexp.MustCompile("\\b(?:pnpm\\b|(?:npm|yarn|bun)\\b[^;&|\n]*\\s(?:run|run-script)\\b)[^;&|\n]*\\s(?:/[^\\s\"';&|]*/|\"/[^\"\n]*/\"|'/[^'\n]*/')(?:[\\s\"'`;&|)]|$)")
+	// listedPattern matches the same in a list of words.
+	listedPattern = regexp.MustCompile(`"run(?:-script)?"\s*,\s*"/[^"\n]*/"`)
+
 	vitestBinaries = stringSet([]string{"vitest", "node_modules/.bin/vitest", "./node_modules/.bin/vitest"})
 	// vitestRunners are the words that may stand before a binary of the repository.
 	vitestRunners = [][]string{
@@ -191,6 +196,16 @@ func (read vitestInvocations) names(text string) bool {
 	return false
 }
 
+// matches reports a text that runs scripts by a pattern. unnamed reports one that runs a script it
+// does not spell out in any way.
+func (read vitestInvocations) matches(text string) bool {
+	return len(read.scripts) != 0 && scriptPattern.MatchString(text)
+}
+
+func (read vitestInvocations) unnamed(text string) bool {
+	return read.matches(text) || len(read.scripts) != 0 && unnamedScript.MatchString(text)
+}
+
 func globMatches(pattern, name string) bool {
 	return regexp.MustCompile(`^` + strings.ReplaceAll(regexp.QuoteMeta(pattern), `\*`, ".*") + `$`).MatchString(name)
 }
@@ -198,6 +213,9 @@ func globMatches(pattern, name string) bool {
 // reaches reports whether a script text runs Vitest, directly or through a script known to: any text
 // that names one, unless every command that does is deaf.
 func (read vitestInvocations) reaches(text string) bool {
+	if read.matches(text) {
+		return true
+	}
 	if !read.names(text) {
 		return false
 	}
@@ -213,13 +231,13 @@ func (read vitestInvocations) reaches(text string) bool {
 // whose found config a `--config` may name, or "".
 func (read vitestInvocations) command(text, directory string) string {
 	if !read.names(text) {
-		if len(read.scripts) != 0 && unnamedScript.MatchString(text) {
+		if read.unnamed(text) {
 			return "script"
 		}
 		return ""
 	}
 	segments, simple := commandSegments(text)
-	if !simple || unnamedScript.MatchString(text) {
+	if !simple || read.unnamed(text) {
 		return read.blame(text)
 	}
 	for _, words := range segments {

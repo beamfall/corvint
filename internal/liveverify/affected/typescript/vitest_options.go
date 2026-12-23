@@ -282,6 +282,16 @@ func vitestPlainPlugins(value string, imports map[string]string) bool {
 	return true
 }
 
+// foundVitestConfig reports the name of a config that Vitest finds by itself, so that it reads no
+// vite.config beside it. A longer one, `vitest.config.e2e.ts`, is read only when a run names it.
+func foundVitestConfig(base string) bool {
+	switch base {
+	case "vitest.config.ts", "vitest.config.mts", "vitest.config.cts", "vitest.config.js", "vitest.config.mjs", "vitest.config.cjs":
+		return true
+	}
+	return false
+}
+
 // vitestConfigsRead raises the config frontier for every option Vitest would read that
 // vitestUnreadOption does not, and gives each governed test an edge to the config, so closing the
 // frontier selects them all. The vite.config Vitest falls back to is a governing config as well.
@@ -291,7 +301,7 @@ func vitestConfigsRead(configs []config, observations []observation, bodies map[
 	for _, config := range configs {
 		if config.runner == runnerVitest {
 			known[config.path] = config
-			dedicated[config.directory] = dedicated[config.directory] || prefixedConfig(path.Base(config.path), "vitest.config")
+			dedicated[config.directory] = dedicated[config.directory] || foundVitestConfig(path.Base(config.path))
 		}
 	}
 	for _, name := range sortedKeys(bodies) {

@@ -65,7 +65,7 @@ func proveVitestAliases(configs []config, observations []observation, bodies map
 	for _, config := range configs {
 		if config.runner == runnerVitest {
 			names[config.path] = true
-			if prefixedConfig(path.Base(config.path), "vitest.config") {
+			if foundVitestConfig(path.Base(config.path)) {
 				dedicated[config.directory] = true
 			}
 		}

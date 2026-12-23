@@ -323,3 +323,28 @@ files, and only with a committed inventory. No merge gained or lost a Vitest fil
 `turbo`, `nx` or `npm-run-all`, a repository script beside a start in one command, a lint rule name
 such as `vitest/no-focused-tests` in a lint config, `test.css: true` and `resolve.conditions`. Each
 keeps the suite. None changed a measured merge.
+
+## Closing repair
+
+A last cold review found five more gaps in the closed lists. Every fix is narrower text matching.
+
+- **A workspace file is refused by its name, before its kind is asked.** The name was one branch of
+  the module rules, behind a check that let a module without a `vitest` string pass. A plain list
+  exported from `vitest.workspace.ts` was silent, and so was a change to that file itself.
+- **Vitest finds a config by six exact names.** `vitest.config.e2e.ts` counted as the config of its
+  folder and hid the `vite.config.ts` that a plain run loads. It is still read as a config, so its
+  own unknowns stay. `prefixedConfig`, which other runners share, is unchanged. A
+  `vite.config.e2e.ts` stays read as a config that may govern, which can only keep more tests.
+- **A type import is one clause.** The old pattern ran on to a later statement when no semicolon
+  stood between them.
+- **A `#` is a comment only when it surely is one** (`vitest_comments.go`). The reader follows
+  quotes over lines, escapes and YAML values. When it cannot tell, it keeps the text, and the
+  grammar refuses it if it names Vitest. Batch, PowerShell and fish files keep every `#`, because
+  their quoting differs.
+- **A `/pattern/` after `run` is refused**, since pnpm runs every script it matches.
+
+Each new guard was broken by hand. Guards whose change no test could see were removed or given a
+test.
+
+The twelve merges and 29 one-line edits measured above were planned again with the code before and
+after this repair. Every plan has the same tests, unknowns and scope.

@@ -1921,10 +1921,12 @@ with its reason.
   the nearest alias config map every import of every observed module to the same path, and neither
   claims an import that the other does not. An import that starts with `node:` or a URL scheme is
   held to the same test. A runner other than Playwright Test and proven Vitest still blocks.
-- `TJAA-V0-1175`: (proposed; V1-5844) The config of a folder is its `vitest.config.*`, or its
-  `vite.config.*` when no `vitest.config.*` is beside it and a Vitest test is below it. With proven
-  configs, an aliased import of a file that is not a source module, such as a style sheet, MUST take
-  the reason and site its relative spelling has.
+- `TJAA-V0-1175`: (proposed; V1-5844) The config of a folder is its file named exactly
+  `vitest.config.` and `ts`, `mts`, `cts`, `js`, `mjs` or `cjs`, or its `vite.config.*` when no such
+  file is beside it and a Vitest test is below it. A `vitest.config.*` with another name, such as
+  `vitest.config.e2e.ts`, MUST be read as a config and MUST NOT stand in for one of those. With
+  proven configs, an aliased import of a file that is not a source module, such as a style sheet,
+  MUST take the reason and site its relative spelling has.
 - `TJAA-V0-1176`: (proposed; V1-5844) A Vitest config is not proven when it has a computed, array or
   overlapping alias, an alias key that holds `:`, a spread, a merged or computed export, an escaped
   name, a non-empty `plugins` list, or one of the names `environments`, `extends`, `projects`,
@@ -2007,10 +2009,10 @@ with its reason.
   `typescript:executable-config-unresolved` at its file and line when the repository has a Vitest
   test, and then no alias table (`TJAA-V0-1174`) or membership (`TJAA-V0-1184`) is proven.
 - `TJAA-V0-1189`: (proposed; V1-5844) Every Vitest config, and every Vite config Vitest falls back
-  to, MUST be one exported object whose every option is on the closed list below by name and holds
-  a value of the form the list gives it. Any other option or value, and any other statement in the
-  file, MUST raise `typescript:executable-config-unresolved` at its line and MUST keep every test
-  the config governs, with or without aliases.
+  to (`TJAA-V0-1175`), MUST be one exported object whose every option is on the closed list below by
+  name and holds a value of the form the list gives it. Any other option or value, and any other
+  statement in the file, MUST raise `typescript:executable-config-unresolved` at its line and MUST
+  keep every test the config governs, with or without aliases.
   Evidence for `1188` and `1189`: `vitest_closed_v15844_test.go`, which also holds the lists below
   against the code, `vitest_soundness_v15844_test.go` and
   `TestGraphCacheReadsVitestInvocations_V1_5844`. Rollback: they go with `1173` to `1179` and
@@ -2048,7 +2050,9 @@ and, in quotes, any text without a backslash, backtick, line break or `$(`.
 A text names a script when a word of it is the script name, alone, after the last `:` or `#`, after
 the first `:`, or by a `*` pattern. A script reaches Vitest when its text names Vitest, or a script
 that does, in a segment that is neither `install` nor `deaf`. A package manager that is told to run
-a name starting with `$`, `%`, `{` or a backtick is refused where any script reaches Vitest.
+a name starting with `$`, `%`, `{` or a backtick is refused where any script reaches Vitest. So is
+one that is told to run a `/pattern/`, quoted or not, or that is `pnpm` with such a word anywhere
+after it: pnpm runs every script that the pattern matches.
 
 - Binaries: `vitest`, `node_modules/.bin/vitest`, `./node_modules/.bin/vitest`.
 - Runners: `npx --no-install`, `npx --no`, `npx --yes`, `npx -y`, `npx`, `npm exec --`, `npm
@@ -2109,9 +2113,10 @@ a name starting with `$`, `%`, `{` or a backtick is refused where any script rea
   `.editorconfig`, `.nvmrc`, `.node-version`, `.git-blame-ignore-revs`, `.mailmap`, `.DS_Store`,
   `package.json`, `package-lock.json`, `npm-shrinkwrap.json`, `pnpm-lock.yaml`.
 
-The file rules. A file is read unless its extension or name is on the last two lists, it lies below
-`dist`, `target` or a hidden folder that is not listed, or it is a TypeScript or JavaScript project
-config or `.corvint/test-inventory.json`.
+The file rules. A source or data file whose base name starts with `vitest.workspace.` or
+`vitest.projects.` is refused first, whatever it holds. Any other file is read unless its extension
+or name is on the last two lists, it lies below `dist`, `target` or a hidden folder that is not
+listed, or it is a TypeScript or JavaScript project config or `.corvint/test-inventory.json`.
 
 - `package.json`: each script is one line. Fields on the manifest data list are not read. Any other
   field follows the JSON rule.
@@ -2127,6 +2132,12 @@ config or `.corvint/test-inventory.json`.
 - Shell and batch files, Make and just recipes, and Docker `RUN`: each line is one line of the
   grammar. A heredoc, a line that continues another and, in a shell or batch file, a quote opened
   on an earlier line are refused.
+- Comments: in shell, YAML, TOML, Make and just files and Dockerfiles, a `#` ends the line only
+  where it surely starts a comment: at the start of a word, outside every quote, those opened on
+  earlier lines included, with a backslash taken as an escape. In YAML a block of text is a script
+  of its own, and in another value the comment starts after the value. Where the reader cannot tell,
+  the `#` and all after it, in the lines below too, stay text. In `.bat`, `.cmd`, `.ps1` and `.fish`
+  files no line is cut.
 - TOML: a table header or a key may name a script; any other line that names one is refused.
 - Any other file: a line that names `vitest` is refused, and one that names a script is when the
   file holds a flag, `$`, `%`, a backtick, `{` or a backslash.
@@ -2134,17 +2145,28 @@ config or `.corvint/test-inventory.json`.
   when the program holds a word that can start another, such as `exec`, `spawn` or `process`.
 - TypeScript and JavaScript modules: `vitest` in a string is refused unless the string is the
   specifier of an import and names `vitest`, `vitest/config` in a Vitest or Vite config, another
-  entry of `vitest` for its types alone, another package, or a module of the repository. A string
-  that reaches a script is refused when the module holds a known way to start a program.
+  entry of `vitest` for its types alone, another package, or a module of the repository. For its
+  types alone means `import type` with one name, one list of names in braces or `* as` a name, or
+  `export type` with one list in braces or one `*`, and then `from` with nothing else between. It
+  also means `typeof import(`. A string that reaches a script is refused when the module holds a
+  known way to start a program.
 - `NODE_OPTIONS`, `node-options` or `script-shell` in any file read is refused, whatever its value.
-  So are `vitest.workspace.*` and `vitest.projects.*` files, and in JSON the executors `@nx/vite`,
-  `@nrwl/vite`, `@angular/build`, `@analogjs/vitest` and `@vitest/browser`.
+  So are in JSON the executors `@nx/vite`, `@nrwl/vite`, `@angular/build`, `@analogjs/vitest` and
+  `@vitest/browser`, and a list with `"run"` and then a `"/pattern/"` where a script reaches Vitest.
 
 Limits, none of them proven: a command typed by hand or held outside the repository; a file that is
 not read, or a program or data file longer than the file bound; a name built from parts, escapes or
 variables; a program that starts a script by a call this reader does not know; the folder a command
 runs in; a shell alias, function or replaced binary; a setting that an accepted SETTING changes in a
-program that is not Vitest.
+program that is not Vitest; a comment line of a program file that is text there, such as one inside
+a string of several lines; the `escape` directive of a Dockerfile; a `/pattern/` that stands apart
+from `run` in a list of words.
+
+The cost: a script or CI step that starts Vitest through a wrapper is refused, however harmless.
+`cross-env`, `turbo run test`, `pnpm -r test`, `pnpm --filter web test`, `run-s`, `concurrently`,
+`cd web && vitest` and a `lint-staged` entry with `vitest related` are the usual ones. Most
+repositories with several packages hold one, and there every plan keeps the whole suite and nothing
+narrows. That is the price of a closed grammar, not a fault to repair one wrapper at a time.
 
 ### Closed lists of TJAA-V0-1189 (V1-5844)
 
@@ -2615,9 +2637,9 @@ persisted; run-identity documents carrying `corvint-test-closure/0` digests are 
 | `TJAA-V0-1163` (V1-5843) | `TestPlaywrightSpreadResolved_TJAA_V0_1163`, `TestPlaywrightSpreadUnresolved_TJAA_V0_1163`, `TestPlaywrightGlobalHookThroughSpread_TJAA_V0_1163` in `playwright_config_export_test.go`; `readPlaywrightExport`, `playwrightSpreadContent` in `playwright_config_export.go` | proposed |
 | `TJAA-V0-1164` (V1-5843) | `TestPlaywrightOwnListMembership_TJAA_V0_1164`, `TestPlaywrightOwnListKeepsStaticMembership_TJAA_V0_1164`, `TestPlaywrightOwnListRefusals_TJAA_V0_1164` in `playwright_own_list_test.go`; `TestTIVV1004PlaywrightListerSpreadBase` (`internal/testinventory`); `PlaywrightDiscoveryFromOwnList` in `playwright_own_list.go` | proposed |
 | `TJAA-V0-1170`, `TJAA-V0-1171`, `TJAA-V0-1172` (V1-5844) | `TestSolutionConfigAliasNarrowsVitest_V1_5844`, `TestSolutionConfigReferences_V1_5844` in `vitest_aliases_v15844_test.go`; `typeScriptSolution`, `solutionAliases`, `typeScriptChainProgram`, `resolveMembers` in `solution_aliases.go` | proposed |
-| `TJAA-V0-1173`, `TJAA-V0-1174`, `TJAA-V0-1175`, `TJAA-V0-1176`, `TJAA-V0-1177` (V1-5844) | `TestVitestAliasRefusalsAreNamed_V1_5844`, `TestVitestAliasFallbacks_V1_5844` in `vitest_aliases_v15844_test.go`; `proveVitestAliases`, `readVitestAliases`, `compare` in `vitest_aliases.go` | proposed |
+| `TJAA-V0-1173`, `TJAA-V0-1174`, `TJAA-V0-1175`, `TJAA-V0-1176`, `TJAA-V0-1177` (V1-5844) | `TestVitestAliasRefusalsAreNamed_V1_5844`, `TestVitestAliasFallbacks_V1_5844` in `vitest_aliases_v15844_test.go`; `TestVitestConfigNames_V1_5844` in `vitest_closing_v15844_test.go`; `foundVitestConfig` in `vitest_options.go`; `proveVitestAliases`, `readVitestAliases`, `compare` in `vitest_aliases.go` | proposed |
 | `TJAA-V0-1178`, `TJAA-V0-1179` (V1-5844) | `TestAliasConfigChangeKeepsSuite_V1_5844`, `TestVitestAliasFaultCheck_V1_5844` in `vitest_aliases_v15844_test.go` | proposed |
-| `TJAA-V0-1188` (V1-5844) | `TestVitestStartsOutsideTheGrammar_V1_5844`, `TestVitestCommandGrammar_V1_5844`, `TestVitestCommandFiles_V1_5844`, `TestVitestClosedListsMatchTheSpec_V1_5844` in `vitest_closed_v15844_test.go`; `commandSegments`, `segment`, `arguments` in `vitest_commands.go`; `vitestInvocationBlocker` in `vitest_invocations.go` | proposed |
+| `TJAA-V0-1188` (V1-5844) | `TestVitestStartsOutsideTheGrammar_V1_5844`, `TestVitestCommandGrammar_V1_5844`, `TestVitestCommandFiles_V1_5844`, `TestVitestClosedListsMatchTheSpec_V1_5844` in `vitest_closed_v15844_test.go`; `TestVitestWorkspaceFiles_V1_5844`, `TestVitestTypeImportIsOneClause_V1_5844`, `TestVitestHashInText_V1_5844`, `TestVitestScriptPattern_V1_5844` in `vitest_closing_v15844_test.go`; `commandSegments`, `segment`, `arguments` in `vitest_commands.go`; `withoutComments` in `vitest_comments.go`; `vitestInvocationBlocker` in `vitest_invocations.go` | proposed |
 | `TJAA-V0-1189` (V1-5844) | `TestVitestOptionValuesAreLiterals_V1_5844`, `TestVitestClosedListsMatchTheSpec_V1_5844` in `vitest_closed_v15844_test.go`; `TestVitestOptionFilesAreNotSilent_V1_5844` in `vitest_soundness_v15844_test.go`; `vitestUnreadOption`, `vitestLiteral`, `vitestPreamble` in `vitest_options.go` | proposed |
 | `TJAA-V0-1180`, `TJAA-V0-1181` (V1-5801) | `TestLiteralImportCallIsAnEdge_TJAAV01180` in `module_kinds_v15801_test.go`; `TestScanImportsSeparatesImportTypesAndLiteralTextFromDynamicImports`, `TestDynamicImportWithCommentBeforeParenthesisRaisesFrontier` in `typescript_test.go`; `scanImportCall`, `exactImportCall` in `typescript.go` | proposed |
 | `TJAA-V0-1182`, `TJAA-V0-1183` (V1-5801) | `TestAssetImportIsAnEdge_TJAAV01182` in `module_kinds_v15801_test.go`; `leafModules`, `leafStylesheet` in `source_proofs.go` | proposed |

@@ -9541,7 +9541,7 @@ TJAA-V0-1171	docs/specs/typescript-javascript-affected-adapter-v0.md	(proposed; 
 TJAA-V0-1172	docs/specs/typescript-javascript-affected-adapter-v0.md	(proposed; V1-5844) The adapter MUST keep `typescript:path-alias-unresolved` and	unrecorded	-
 TJAA-V0-1173	docs/specs/typescript-javascript-affected-adapter-v0.md	(proposed; V1-5844) The adapter reads the alias table of a Vitest or Vite config	unrecorded	-
 TJAA-V0-1174	docs/specs/typescript-javascript-affected-adapter-v0.md	(proposed; V1-5844; amending `TJAA-V0-037` and `TJAA-V0-050`) Vitest does not re	unrecorded	-
-TJAA-V0-1175	docs/specs/typescript-javascript-affected-adapter-v0.md	(proposed; V1-5844) The config of a folder is its `vitest.config.*`, or its	unrecorded	-
+TJAA-V0-1175	docs/specs/typescript-javascript-affected-adapter-v0.md	(proposed; V1-5844) The config of a folder is its file named exactly	unrecorded	-
 TJAA-V0-1176	docs/specs/typescript-javascript-affected-adapter-v0.md	(proposed; V1-5844) A Vitest config is not proven when it has a computed, array	unrecorded	-
 TJAA-V0-1177	docs/specs/typescript-javascript-affected-adapter-v0.md	(proposed; V1-5844) When a Vitest config is not proven the adapter MUST keep	unrecorded	-
 TJAA-V0-1178	docs/specs/typescript-javascript-affected-adapter-v0.md	(proposed; V1-5844) A change to an alias config, a config it references or	unrecorded	-
