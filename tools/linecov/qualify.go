@@ -1040,12 +1040,17 @@ func summarizeReports(root, record string, files []string) error {
 			return fmt.Errorf("%s: profile %q", file, r.Profile)
 		}
 		if i == 0 {
-			all = QualReport{Profile: QualificationProfile, Seed: r.Seed, Index: r.Index, Packages: r.Packages, Suite: r.Suite, Order: r.Order, Sources: r.Sources, ExcludedControls: r.ExcludedControls}
+			all = QualReport{Profile: QualificationProfile, Seed: r.Seed, Index: r.Index, Packages: r.Packages, Suite: r.Suite, Order: r.Order, Sources: r.Sources, ExcludedControls: r.ExcludedControls, MaxRSS: r.MaxRSS, MaxRSSEnforced: r.MaxRSSEnforced}
 		} else if !reflect.DeepEqual(r.Sources, all.Sources) || r.Seed != all.Seed || r.Index != all.Index || strings.Join(r.Packages, ",") != strings.Join(all.Packages, ",") || strings.Join(r.Suite, ",") != strings.Join(all.Suite, ",") {
 			return fmt.Errorf("%s: another implementation, index, seed, package set or suite than %s", file, files[0])
 		}
 		if !slices.Equal(r.ExcludedControls, all.ExcludedControls) {
 			return fmt.Errorf("%s: control exclusions differ from %s", file, files[0])
+		}
+		// Whether a mutant is invalid depends on the bound its suite ran
+		// under, so one summary states one bound (LPCV-V0-7642).
+		if r.MaxRSS != all.MaxRSS || r.MaxRSSEnforced != all.MaxRSSEnforced {
+			return fmt.Errorf("%s: memory limit of %d bytes (enforced %v), %s has %d (enforced %v)", file, r.MaxRSS, r.MaxRSSEnforced, files[0], all.MaxRSS, all.MaxRSSEnforced)
 		}
 		for _, b := range r.Baseline {
 			if b.State != "passed" {

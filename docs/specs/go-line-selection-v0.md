@@ -380,8 +380,9 @@ misses under fault injection, and the selection adds at most 100 ms p95 for a 50
   the mutated and suite packages, every mutant's site, kind, operator, kept and failing tests, misses
   and selection time, the counts of mutants, kills, invalid mutants and misses, kept-set sizes, and
   every control's result. `-start K -count N` runs the K-th to K+N-1-th sites of the one seeded
-  order, and `linecov qualify -summarize REPORT...` refuses reports of another index, seed or suite or
-  overlapping ranges and folds the rest. Any miss or failed control exits 1.
+  order, and `linecov qualify -summarize REPORT...` refuses reports of another index, seed or
+  suite, of another memory limit (`LPCV-V0-7642`) or of overlapping ranges and folds the rest.
+  Any miss or failed control exits 1.
 - `GLS-V0-034`: (accepted under the owner's standing auto-accept (2026-10-11); V1-4365) The
   qualification record `.github/linecov/qualification.json` (`linecov-qualified/1`) names the family
   `go`, the summarized report's digest, mutant, kill, control and miss counts, the runner identity it
@@ -452,7 +453,8 @@ misses under fault injection, and the selection adds at most 100 ms p95 for a 50
   defaults to `8GiB`; zero or a negative value is refused. Outside Linux no portable, unprivileged
   group measurement exists, so the watchdog is off and the run's `go test -timeout` deadline is
   the only bound. qualify then prints that the limit is unenforced. Each report records the bound
-  as `maxRSSBytes` and whether it was enforced as `maxRSSEnforced`. The watchdog is stopped before the
+  as `maxRSSBytes` and whether it was enforced as `maxRSSEnforced`; a summary keeps both and
+  refuses reports that disagree on either (`LPCV-V0-7642`). The watchdog is stopped before the
   `go` process is reaped (`LPCV-V0-7640`). Failure mode: a mutant that
   allocates without bound, such as a loop mutant that never advances a lexer, grows a test binary
   until the kernel OOM-kills it. V1-5336 observed 22 GB of anonymous RSS, after which systemd

@@ -911,6 +911,10 @@ record that can justify skipping a test without weakening `LPCV-V0-008`, `LPCV-V
   failing test to compare with the selection, so `linecov qualify` MUST fail naming the package
   and the site, and never records the mutant as survived. Witness:
   `TestQualifyFailsOnACrashWithoutDeclaredTests`.
+- `LPCV-V0-7642`: (accepted under standing implementation authority, V1-5608) `linecov qualify
+  -summarize` MUST keep `maxRSSBytes` and `maxRSSEnforced` and refuse reports that differ in
+  either, because the bound decides which mutants are `invalid`. Witness:
+  `TestSummarizeKeepsOneMemoryLimit`.
 - `LPCV-V0-7606`: (accepted under standing implementation authority, V1-4421) The explicit
   `linecov js-collect` and `js-select` commands collect JavaScript/TypeScript indexes through
   the shared builder and validated `linecov.Decode` (`Load` is Open + Decode), apply `jslinecov.Analyze`, and report recorded
