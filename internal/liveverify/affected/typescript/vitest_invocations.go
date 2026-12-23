@@ -48,8 +48,11 @@ var (
 	vitestPassed        = regexp.MustCompile("['\"`\\s]--['\"`\\s]|argv|ARGV|os\\.Args|\\$@")
 	// vitestArgumentKey matches a YAML key that holds arguments apart from their command.
 	vitestArgumentKey = regexp.MustCompile(`(?mi)^\s*(?:-\s+)?["']?[\w-]*(?:args|arguments|options|flags|parameters)["']?\s*:`)
-	vitestModulePlace = regexp.MustCompile(`(?:\b(?:from|import|module)|\b(?:import|require|resolve|\w*[mM]ock|\w*Actual|\w*Mock\w*)\s*(?:<[^()]*(?:\([^()]*\))?[^()]*>)?\s*\(|\btypes\s*=)\s*$`)
-	vitestIdentifier  = regexp.MustCompile(`^\s*(?:(?:as|from|in|of|instanceof)\b|[.,})\]:;=?!&|)(\[]|$)`)
+	// vitestPackageEntry is what stands before the name in a package's own entry, "@scope/package/vitest".
+	vitestPackageEntry = regexp.MustCompile("['\"`]@?[A-Za-z0-9_-][A-Za-z0-9._/-]*/$")
+	vitestTypeImport   = regexp.MustCompile(`(?m)^\s*(?:import|export)\s+type\s*\{[^{}]*\}\s*from\s*["'][^"'\n]*["']`)
+	vitestModulePlace  = regexp.MustCompile(`(?:\b(?:from|import|module)|\b(?:import|require|resolve|\w*[mM]ock|\w*Actual|\w*Mock\w*)\s*(?:<[^()]*(?:\([^()]*\))?[^()]*>)?\s*\(|\btypes\s*=)\s*$`)
+	vitestIdentifier   = regexp.MustCompile(`^\s*(?:(?:as|from|in|of|instanceof)\b|[.,})\]:;=?!&|)(\[]|$)`)
 
 	vitestManagers = stringSet([]string{"npm", "pnpm", "yarn", "bun", "nx", "turbo", "lerna", "npm-run-all", "run-s", "run-p", "nr"})
 	// vitestDashManagers pass on only what follows a `--`.
@@ -556,7 +559,8 @@ func (read vitestInvocations) module(name, body string) bool {
 	}
 	base := path.Base(name)
 	if !prefixedConfig(base, "vitest.config") && !prefixedConfig(base, "vite.config") {
-		if strings.Contains(clean, "vitest/config") || strings.Contains(clean, "vitest/node") {
+		running := vitestTypeImport.ReplaceAllString(clean, "")
+		if strings.Contains(running, "vitest/config") || strings.Contains(running, "vitest/node") {
 			return true
 		}
 	}
@@ -570,6 +574,10 @@ func (read vitestInvocations) program(text string, modules bool) (int, string) {
 	for _, found := range vitestMention.FindAllStringSubmatchIndex(text, -1) {
 		start, end := found[3], found[4]
 		before, after := text[:start], text[end:]
+		if entry := vitestPackageEntry.FindStringIndex(before); modules && entry != nil && after != "" && after[0] == before[entry[0]] &&
+			!strings.Contains(before[entry[0]:], "node_modules") && vitestModulePlace.MatchString(before[max(0, entry[0]-160):entry[0]]) {
+			continue
+		}
 		quoted := before != "" && strings.ContainsRune("'\"`", rune(before[len(before)-1])) && after != "" && after[0] == before[len(before)-1]
 		if quoted && modules && vitestModulePlace.MatchString(before[max(0, len(before)-161):len(before)-1]) {
 			continue

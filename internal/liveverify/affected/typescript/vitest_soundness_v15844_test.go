@@ -75,6 +75,9 @@ func TestVitestOtherConfigRunIsNotSilent_V1_5844(t *testing.T) {
 		"hidden workflow":            {"package.json": quiet, ".github/workflows/ci.yml": "jobs:\n  t:\n    steps:\n      - run: npx vitest run --config config/unit.ts\n"},
 		"hidden program":             {"package.json": quiet, ".github/scripts/run.mjs": "import { execSync } from 'node:child_process';\nexecSync('npx vitest run --config config/unit.ts');\n"},
 		"build script":               {"package.json": quiet, "build/run.sh": "npx vitest run --config config/unit.ts\n"},
+		"type and value import":      {"package.json": quiet, "tools/run.mts": "import type { Reporter } from 'vitest/node';\nconst { startVitest } = await import('vitest/node');\n"},
+		"binary path":                {"package.json": quiet, "tools/run.mjs": "import { spawnSync } from 'node:child_process';\nspawnSync('node_modules/.bin/vitest', ['run', '--config', 'config/unit.ts']);\n"},
+		"binary path, imported":      {"package.json": quiet, "tools/run.mjs": "await import('node_modules/.bin/vitest');\n"},
 		"cli module":                 {"package.json": quiet, "tools/run.sh": "node node_modules/vitest/dist/cli.js run --config config/unit.ts\n"},
 		"npm run, dashes first":      {"package.json": vitestPackage(`"unit":"vitest run","test":"npm run -- unit --config config/unit.ts"`)},
 		"root flag":                  {"package.json": vitestPackage(`"test":"vitest run --root config"`)},
@@ -109,6 +112,8 @@ func TestVitestPlainRunsStayQuiet_V1_5844(t *testing.T) {
 		"types":          {"src/env.d.ts": "/// <reference types=\"vitest/config\" />\n", "tsconfig.x.json": `{"compilerOptions":{"types":["vitest/globals"]}}`},
 		"lock file":      {"package-lock.json": `{"packages":{"node_modules/vitest":{"bin":{"vitest":"vitest.mjs"}}}}`},
 		"plain mentions": {"src/lib/word.ts": "// vitest --config x\nimport type {} from 'vitest';\nexport const word = 'w';\n"},
+		"type import":    {"src/lib/report.ts": "import type { Reporter } from 'vitest/node';\nexport type Own = Reporter;\n"},
+		"package entry":  {"src/lib/match.ts": "import '@scope/matchers/vitest';\nimport 'matchers/vitest';\n", "package.json": `{"scripts":{"test":"vitest run"},"devDependencies":{"vitest":"4.0.0","@scope/matchers":"1.0.0","matchers":"1.0.0"}}`},
 	} {
 		for setting, base := range map[string]map[string]string{"alias": {}, "no alias": noAliases(nil)} {
 			t.Run(name+"/"+setting, func(t *testing.T) {
