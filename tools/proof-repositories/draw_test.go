@@ -83,7 +83,7 @@ func candidateRepo(t *testing.T, tag string) (repo gitRepo, pools string) {
 	repo.git("init", "--quiet", "--bare", remote)
 	repo.git("remote", "add", "origin", remote)
 	repo.git("commit", "--quiet", "--allow-empty", "-m", "base")
-	pools = filepath.Join(repo.root, "heldout")
+	pools = filepath.Join(repo.root, filepath.FromSlash(poolsDir))
 	writePools(t, pools, func(p *pool) { p.Fixture = false })
 	if _, err := sealPools(context.Background(), pools, testRule(), nil); err != nil {
 		t.Fatal(err)
@@ -141,6 +141,119 @@ func TestDrawFromTag_PRR_V1_004(t *testing.T) {
 	req = drawRequest{Repo: repo.root, Remote: "origin", Tag: firstCandidateTag, Pools: pools, Out: filepath.Join(pools, "draw.json")}
 	_, err = drawFromTag(ctx, req)
 	wantRefusal(t, err, "pool-not-sealed-before-tag")
+}
+
+// moveSeedTag moves the seed tag to HEAD, here and on the remote.
+func moveSeedTag(repo gitRepo) {
+	repo.git("tag", "--force", "-a", "-m", "moved", firstCandidateTag)
+	repo.git("push", "--quiet", "--force", "origin", "refs/tags/"+firstCandidateTag)
+}
+
+// Moving the seed tag after the draw voids the record and the list; it does not
+// open a second draw.
+func TestMovedTagRefused_PRR_V1_004(t *testing.T) {
+	r := newRealDraw(t, strings.Repeat("c", 40), nil)
+	record := filepath.Join(r.pools, "draw.json")
+	writeJSON(t, record, r.d)
+	r.repo.commit("record the draw")
+	moveSeedTag(r.repo)
+	for name, args := range map[string][]string{
+		"verify-draw": {"verify-draw", "--draw", record},
+		"freeze-list": {"freeze-list", "--draw", record, "--checks", r.checks, "--rule", r.rule, "--out", filepath.Join(t.TempDir(), "list.json")},
+	} {
+		if code, out := cli(append(args, r.flags()...)...); code != 1 || !strings.Contains(out, "refused: seed-not-first-candidate") {
+			t.Fatalf("%s: exit %d: %s", name, code, out)
+		}
+	}
+	_, err := heldoutGate(context.Background(), gateRequest{Repo: r.repo.root, Remote: "origin", Tag: firstCandidateTag, List: r.list, Pools: r.pools,
+		Rule: r.rule, Family: "go", Checkout: r.repo.root, Box: "fixture-box", OS: "linux"})
+	wantRefusal(t, err, "seed-not-first-candidate")
+	if err := os.Remove(record); err != nil {
+		t.Fatal(err)
+	}
+	_, err = drawFromTag(context.Background(), drawRequest{Repo: r.repo.root, Remote: "origin", Tag: firstCandidateTag, Pools: r.pools, Out: record})
+	wantRefusal(t, err, "held-out-already-drawn")
+}
+
+// A record committed and deleted on a side branch still forbids a second draw
+// after the merge, when plain git log no longer walks that branch.
+func TestDrawDeletedOnMergedBranch_PRR_V1_004(t *testing.T) {
+	r := newRealDraw(t, strings.Repeat("c", 40), nil)
+	record := filepath.Join(r.pools, "draw.json")
+	r.repo.git("checkout", "--quiet", "-b", "side")
+	writeJSON(t, record, r.d)
+	r.repo.commit("record the draw")
+	if err := os.Remove(record); err != nil {
+		t.Fatal(err)
+	}
+	r.repo.commit("delete the draw")
+	r.repo.git("checkout", "--quiet", "main")
+	r.repo.write("other", "x\n")
+	r.repo.commit("main moves on")
+	r.repo.git("merge", "--quiet", "--no-ff", "-m", "merge side", "side")
+	r.repo.git("branch", "--quiet", "--delete", "--force", "side")
+	moveSeedTag(r.repo)
+	_, err := drawFromTag(context.Background(), drawRequest{Repo: r.repo.root, Remote: "origin", Tag: firstCandidateTag, Pools: r.pools, Out: record})
+	wantRefusal(t, err, "held-out-already-drawn")
+}
+
+// The pools and the record have one place. A copy of the pools, or another
+// record name, does not open a second draw once the tag has moved.
+func TestDrawHasOnePlace_PRR_V1_004(t *testing.T) {
+	ctx := context.Background()
+	r := newRealDraw(t, strings.Repeat("c", 40), nil)
+	writeJSON(t, filepath.Join(r.pools, "draw.json"), r.d)
+	alt := filepath.Join(r.repo.root, "alt")
+	if err := os.CopyFS(alt, os.DirFS(r.pools)); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(filepath.Join(alt, "draw.json")); err != nil {
+		t.Fatal(err)
+	}
+	r.repo.commit("record the draw and copy the pools")
+	moveSeedTag(r.repo)
+	for _, try := range [][2]string{
+		{alt, filepath.Join(alt, "draw.json")},
+		{alt, filepath.Join(r.pools, "draw.json")},
+		{r.pools, filepath.Join(r.pools, "draw-2.json")},
+		{r.pools, filepath.Join(r.repo.root, "draw.json")},
+	} {
+		_, err := drawFromTag(ctx, drawRequest{Repo: r.repo.root, Remote: "origin", Tag: firstCandidateTag, Pools: try[0], Out: try[1]})
+		wantRefusal(t, err, "draw-invalid", drawFile)
+	}
+	for _, path := range []string{filepath.Join(alt, "draw.json"), filepath.Join(r.pools, "draw-2.json"), filepath.Join(r.repo.root, "draw.json")} {
+		if _, err := os.Stat(path); !os.IsNotExist(err) {
+			t.Fatalf("a refused draw wrote %s", path)
+		}
+	}
+	// A record made by hand from the copied pools is not proved either.
+	d, err := computeDraw(boundedRead, alt, r.repo.git("rev-parse", "HEAD"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	d.Tag = firstCandidateTag
+	_, err = proveDraw(ctx, drawRequest{Repo: r.repo.root, Remote: "origin", Pools: alt}, d)
+	wantRefusal(t, err, "draw-invalid", drawFile)
+}
+
+// Only the tag itself, on another repository, counts as pushed.
+func TestUnpushedTagRefused_PRR_V1_004(t *testing.T) {
+	ctx := context.Background()
+	repo, pools := candidateRepo(t, "")
+	repo.git("tag", firstCandidateTag)
+	req := drawRequest{Repo: repo.root, Remote: "origin", Tag: firstCandidateTag, Pools: pools, Out: filepath.Join(pools, "draw.json")}
+	repo.git("push", "--quiet", "origin", "HEAD:refs/heads/refs/tags/"+firstCandidateTag)
+	_, err := drawFromTag(ctx, req)
+	wantRefusal(t, err, "candidate-tag-not-pushed", `the remote has ""`)
+
+	repo.git("remote", "add", "self", repo.root)
+	worktree := filepath.Join(t.TempDir(), "worktree")
+	repo.git("worktree", "add", "--quiet", "--detach", worktree)
+	for _, remote := range []string{".", "self", repo.root, "file://" + repo.root, filepath.Join(repo.root, ".git"), worktree} {
+		req.Remote = remote
+		_, err := drawFromTag(ctx, req)
+		wantRefusal(t, err, "candidate-tag-not-pushed", "is this repository")
+	}
 }
 
 func listChecks(d draw) drawnChecks {

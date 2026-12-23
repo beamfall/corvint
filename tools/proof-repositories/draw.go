@@ -115,14 +115,21 @@ func tagCommit(ctx context.Context, repo, remote, tag string) (string, error) {
 	if err != nil {
 		return "", refuse("candidate-tag-missing", "%s is not in this repository", tag)
 	}
+	if self, err := isOwnRepository(ctx, repo, remote); err != nil {
+		return "", err
+	} else if self {
+		return "", refuse("candidate-tag-not-pushed", "the remote %q is this repository", remote)
+	}
 	out, err := git(ctx, repo, "ls-remote", "--", remote, ref, ref+"^{}")
 	if err != nil {
 		return "", err
 	}
 	pushed := ""
 	for line := range strings.Lines(out) {
-		// An annotated tag also lists the commit it peels to; that one counts.
-		if fields := strings.Fields(line); len(fields) == 2 && (pushed == "" || strings.HasSuffix(fields[1], "^{}")) {
+		// Git also lists longer names that end in ref, such as a branch
+		// refs/heads/refs/tags/NAME. An annotated tag also lists the commit it
+		// peels to; that one counts.
+		if fields := strings.Fields(line); len(fields) == 2 && (fields[1] == ref && pushed == "" || fields[1] == ref+"^{}") {
 			pushed = fields[0]
 		}
 	}
@@ -130,6 +137,37 @@ func tagCommit(ctx context.Context, repo, remote, tag string) (string, error) {
 		return "", refuse("candidate-tag-not-pushed", "%s is not pushed at %s; the remote has %q", tag, local, pushed)
 	}
 	return local, nil
+}
+
+// isOwnRepository reports whether the remote is a local path to the repository
+// itself or to one of its worktrees, where every local tag looks pushed.
+func isOwnRepository(ctx context.Context, repo, remote string) (bool, error) {
+	url, err := git(ctx, repo, "ls-remote", "--get-url", "--", remote)
+	if err != nil {
+		return false, err
+	}
+	top, err := git(ctx, repo, "rev-parse", "--show-toplevel")
+	if err != nil {
+		return false, err
+	}
+	dir := strings.TrimPrefix(url, "file://")
+	if !filepath.IsAbs(dir) {
+		dir = filepath.Join(top, dir)
+	}
+	if info, err := os.Stat(dir); err != nil || !info.IsDir() {
+		return false, nil // not a local directory; ls-remote decides
+	}
+	var common [2]os.FileInfo
+	for i, d := range []string{top, dir} {
+		path, err := git(ctx, d, "rev-parse", "--path-format=absolute", "--git-common-dir")
+		if err != nil {
+			return false, err
+		}
+		if common[i], err = os.Stat(path); err != nil {
+			return false, err
+		}
+	}
+	return os.SameFile(common[0], common[1]), nil
 }
 
 // repoPath returns path relative to the repository's top level, with slashes.
@@ -170,6 +208,20 @@ func atCommit(ctx context.Context, repo, commit string) reader {
 	}
 }
 
+// checkDrawPlace refuses a real draw from pools, or into a record, at another
+// place in the repository. A copy of the pools has no record beside it, so it
+// would open a second draw once the tag has moved.
+func checkDrawPlace(ctx context.Context, repo string, records ...string) error {
+	for _, path := range records {
+		if rel, err := repoPath(ctx, repo, path); err != nil {
+			return err
+		} else if rel != drawFile {
+			return refuse("draw-invalid", "a real draw reads the pools in %s and its record is %s, not %s", poolsDir, drawFile, rel)
+		}
+	}
+	return nil
+}
+
 // proveDraw checks a draw record and returns the pools it was drawn from. For
 // a real draw the seed must be the first candidate tag's commit, and the pools
 // are the ones that commit holds, whatever the record or the disk says. A
@@ -177,6 +229,9 @@ func atCommit(ctx context.Context, repo, commit string) reader {
 func proveDraw(ctx context.Context, q drawRequest, d draw) ([]pool, error) {
 	read := reader(boundedRead)
 	if !d.Fixture && d.Tag == firstCandidateTag {
+		if err := checkDrawPlace(ctx, q.Repo, filepath.Join(q.Pools, "draw.json")); err != nil {
+			return nil, err
+		}
 		seed, err := tagCommit(ctx, q.Repo, q.Remote, firstCandidateTag)
 		if err != nil {
 			return nil, err
@@ -227,11 +282,15 @@ func proveList(ctx context.Context, q drawRequest, l drawnList, r rule) error {
 }
 
 // drawFromTag performs the one real draw. It refuses once any commit in the
-// repository has held the record, even if the file was deleted since.
+// repository has held the record, even if the file was deleted since, also on a
+// merged side branch, which git log leaves out without --full-history.
 func drawFromTag(ctx context.Context, q drawRequest) (draw, error) {
 	var d draw
 	if q.Tag != firstCandidateTag {
 		return d, refuse("seed-not-first-candidate", "%q is not %s, the first pushed candidate tag", q.Tag, firstCandidateTag)
+	}
+	if err := checkDrawPlace(ctx, q.Repo, filepath.Join(q.Pools, "draw.json"), q.Out); err != nil {
+		return d, err
 	}
 	out, err := repoPath(ctx, q.Repo, q.Out)
 	if err != nil {
@@ -245,7 +304,7 @@ func drawFromTag(ctx context.Context, q drawRequest) (draw, error) {
 	} else if shallow != "false" {
 		return d, refuse("history-incomplete", "a shallow clone cannot prove that no draw was committed")
 	}
-	if past, err := git(ctx, q.Repo, "log", "--all", "--max-count=1", "--format=%H", "--", ":(top,literal)"+out); err != nil {
+	if past, err := git(ctx, q.Repo, "log", "--all", "--full-history", "--max-count=1", "--format=%H", "--", ":(top,literal)"+out); err != nil {
 		return d, err
 	} else if past != "" {
 		return d, refuse("held-out-already-drawn", "commit %s holds or removes %s", past, out)

@@ -29,6 +29,7 @@ type subcommand struct {
 const (
 	dataDir      = "benchmarks/proof-repositories"
 	poolsDir     = dataDir + "/heldout"
+	drawFile     = poolsDir + "/draw.json"
 	manifestsDir = dataDir + "/named"
 	ruleFile     = dataDir + "/rule.json"
 )

@@ -129,6 +129,11 @@ the 50-PR replay). A drawn repository that proves unusable MUST be reported as u
 failed check; it MUST NOT be replaced, and no family MUST be redrawn. (G12; owner decision H3
 (2026-11-10))
 
+Proposed 2026-12-22, not accepted by the owner: a real draw MUST read the pools in
+`benchmarks/proof-repositories/heldout/` and record itself as `draw.json` there. If any commit in the
+clone holds or removes that record, also on a merged side branch, a real draw MUST be refused. The tag
+counts as pushed only if a repository other than the clone itself has it under its exact name.
+
 Earlier wording, superseded by H3: owner decision R21 (2026-11-09) named fastapi, solidus and
 payload as a fixed list, with a failing one going back to the owner with a replacement from its
 pool; A14 (decided 2026-11-09 under R42) added helm/helm with alternate go-task/task.
@@ -151,6 +156,18 @@ pool; A14 (decided 2026-11-09 under R42) added helm/helm with alternate go-task/
 - **GIVEN** a committed draw record for a seed
 - **WHEN** a second draw is requested for the same family
 - **THEN** it refuses with `held-out-already-drawn`
+
+#### Scenario: Record deleted on a merged branch (proposed 2026-12-22)
+
+- **GIVEN** a draw record committed and deleted on a side branch that was then merged
+- **WHEN** the seed tag is moved and a second draw is requested
+- **THEN** it refuses with `held-out-already-drawn`
+
+#### Scenario: Draw from copied pools (proposed 2026-12-22)
+
+- **GIVEN** a committed draw record and a copy of the sealed pools in another directory
+- **WHEN** the seed tag is moved and a draw from the copy is requested
+- **THEN** it refuses with `draw-invalid`
 
 ### Requirement: PRR-V1-005 Untouched means untouched
 
