@@ -44,7 +44,7 @@ func (graph *Graph) coverageGap(id string, seed Witness, reached map[string]Witn
 	pending := []string{id}
 	// AFP-V0-811: embedding source bytes does not model execution of that
 	// language. Keep its coverage uncertainty while retaining all Go readers.
-	if !strings.HasPrefix(id, "go:") && len(graph.embedded[seed.DirtyPath]) != 0 {
+	if !strings.HasPrefix(id, "go:") && slices.ContainsFunc(paths, func(file string) bool { return len(graph.embedded[file]) != 0 }) {
 		uncertain = true
 	}
 	// RUBY-AFFECTED-V0-761: a template without a route-dispatched spec has
@@ -83,8 +83,13 @@ func (graph *Graph) coverageGap(id string, seed Witness, reached map[string]Witn
 		}
 		for _, reasons := range [][]string{frontier, graph.frontierBy[language]} {
 			for _, reason := range reasons {
-				if !declared || direction.FrontierDirection(reason) != "OUTBOUND" {
+				if !declared || direction.FrontierDirection(reason) != FrontierOutbound {
 					uncertain = true
+				} else if reason == FrontierDriverComputedInvocation && !graph.driverSiteSelected(caller, reached) {
+					// A computed driver unit that the plan does not select (for
+					// example an unreferenced pattern rule or composite action)
+					// may still run a test, so do not claim a proven gap.
+					skipped = true
 				}
 			}
 		}
@@ -133,6 +138,19 @@ func (graph *Graph) coverageGap(id string, seed Witness, reached map[string]Witn
 			add(unit)
 		}
 	}
+	// A driver site that can hide any execution edge bears on every dirty path
+	// (or on every unbounded dirty path when unparsable, as in driverSites),
+	// whatever witness reached it.
+	unbounded := len(graph.unboundedDirty(paths)) > 0
+	for unit := range reached {
+		if !strings.HasPrefix(unit, DriverNamespace+":") {
+			continue
+		}
+		frontier := graph.units[unit].Frontier
+		if slices.Contains(frontier, FrontierDriverComputedInvocation) || unbounded && slices.Contains(frontier, FrontierDriverUnparsableFile) {
+			add(unit)
+		}
+	}
 	// This proof needs membership only, not sorted witness chains. Reuse the
 	// graph's reverse edges without building or ranking a second selection.
 	for len(pending) != 0 {
@@ -163,4 +181,25 @@ func (graph *Graph) coverageGap(id string, seed Witness, reached map[string]Witn
 		return false, true
 	}
 	return !observer, uncertain
+}
+
+// driverSiteSelected reports whether a driver unit or one of its reverse
+// dependents is selected by the plan (driverSelectable and reached).
+func (graph *Graph) driverSiteSelected(id string, reached map[string]Witness) bool {
+	seen := map[string]bool{id: true}
+	queue := []string{id}
+	for len(queue) > 0 {
+		current := queue[0]
+		queue = queue[1:]
+		if _, hit := reached[current]; hit && driverSelectable(current) {
+			return true
+		}
+		for _, dependent := range graph.dependents[current] {
+			if !seen[dependent] {
+				seen[dependent] = true
+				queue = append(queue, dependent)
+			}
+		}
+	}
+	return false
 }
