@@ -142,7 +142,7 @@ func jsTokenEdit(tokens []jsToken, i int) (after, family string) {
 			return "true", "constant-replacement"
 		}
 	case jsTokNumber:
-		if after, ok := jsNextIntLiteral(tok.text); ok {
+		if after, ok := jsNextIntLiteral(tok.text); ok && !jsValueIgnored(tokens, i, after) {
 			return after, "constant-replacement"
 		}
 	case jsTokPunct:
@@ -158,6 +158,9 @@ func jsTokenEdit(tokens []jsToken, i int) (after, family string) {
 		case "<=":
 			return ">", "relational-swap"
 		case ">=":
+			if tokens[i-min(i, 1)].inType {
+				return "", "" // `x as T < y` opens type arguments
+			}
 			return "<", "relational-swap"
 		case "<", ">":
 			// Without a space on both sides it may be a type argument list.
@@ -888,6 +891,10 @@ type jsMarker struct {
 	frames    []jsFrame
 	namespace int // index of the '{' of a namespace, or -1
 	angles    int // '>' characters already used of the current `>>` or `>>>`
+
+	// constraints holds the parsed constraints by start and angles, because
+	// `infer A extends B ? x : y` reads B twice, at every level of nesting.
+	constraints map[[2]int][2]int
 }
 
 // jsMarkContexts classifies every token in one forward pass. Where TypeScript
@@ -901,6 +908,8 @@ func jsMarkContexts(tokens []jsToken, dialect jsDialect) bool {
 		constants: true,
 		frames:    []jsFrame{{open: -1, fresh: true}},
 		namespace: -1,
+
+		constraints: map[[2]int][2]int{},
 	}
 	for i := 0; i < len(tokens); {
 		i = m.step(i)
@@ -1097,7 +1106,7 @@ func (m *jsMarker) statementEnd(i int) int {
 		if tok.match >= 0 && tok.match < j {
 			return j
 		}
-		if tok.newlineBefore && !jsContinues(tok) && !tok.is("{") && !m.word(j, "from", "as", "with") &&
+		if tok.newlineBefore && !jsContinues(tok) && !tok.is("{") && !m.word(j, "from", "as", "with", "extends", "implements") &&
 			(jsEndsOperand(m.tokens, j-1) || m.word(j-1, "void")) {
 			return j
 		}
@@ -1186,10 +1195,29 @@ func (m *jsMarker) punct(i int, f *jsFrame) int {
 	return i + 1
 }
 
+// isFunctionHead reports whether the '(' at i opens the parameters of a
+// function expression without type parameters.
+func (m *jsMarker) isFunctionHead(i int) bool {
+	i--
+	if i > 0 && m.tokens[i].kind == jsTokIdent && !m.tokens[i].isIdent("function") {
+		i--
+	}
+	if i > 0 && m.tokens[i].is("*") {
+		i--
+	}
+	return i >= 0 && m.tokens[i].isIdent("function") && !jsIsMemberName(m.tokens, i)
+}
+
 // colon tells the ':' of a value, key or label from that of a type.
 func (m *jsMarker) colon(i int, f *jsFrame) int {
 	afterParams := m.at(i-1, ")")
 	if f.ternaries > 0 {
+		// `c ? function (x): T {} : y`
+		if m.ts && afterParams && m.isFunctionHead(m.tokens[i-1].match) {
+			if end := m.typeWhole(i + 1); end > 0 && m.at(end, "{") {
+				return m.markType(i, end)
+			}
+		}
 		// `c ? (x): T => y : z`, unless the parentheses are a call.
 		if m.ts && afterParams && !jsEndsOperand(m.tokens, m.tokens[i-1].match-1) {
 			if end := m.typeWhole(i + 1); end > 0 && m.at(end, "=>") {
@@ -1318,7 +1346,7 @@ func (m *jsMarker) typeEnd(i int, mode jsTypeMode, depth int) int {
 	if mode == jsTypeCheck || !m.word(i, "extends") || m.lineStart(i) {
 		return i
 	}
-	i = m.typeEnd(i+1, jsTypeCheck, depth+1)
+	i = m.constraintEnd(i+1, depth+1)
 	if !m.at(i, "?") {
 		if mode == jsTypeParameter {
 			return i
@@ -1331,6 +1359,19 @@ func (m *jsMarker) typeEnd(i int, mode jsTypeMode, depth int) int {
 	return m.typeEnd(i+1, jsTypeFull, depth+1)
 }
 
+// constraintEnd returns the end of the type after `extends`, or -1.
+func (m *jsMarker) constraintEnd(i, depth int) int {
+	key := [2]int{i, m.angles}
+	got, ok := m.constraints[key]
+	if !ok {
+		end := m.typeEnd(i, jsTypeCheck, depth)
+		got = [2]int{end, m.angles}
+		m.constraints[key] = got
+	}
+	m.angles = got[1]
+	return got[0]
+}
+
 // typeOperand returns the end of one member of a union, or -1.
 func (m *jsMarker) typeOperand(i int, mode jsTypeMode, depth int) int {
 	for m.word(i, "keyof", "unique", "readonly", "typeof", "infer", "new", "abstract", "asserts") || m.at(i, "-", "?") {
@@ -1338,7 +1379,7 @@ func (m *jsMarker) typeOperand(i int, mode jsTypeMode, depth int) int {
 			break
 		}
 		if m.word(i, "infer") && m.word(i+2, "extends") {
-			end := m.typeEnd(i+3, jsTypeCheck, depth+1)
+			end := m.constraintEnd(i+3, depth+1)
 			if mode == jsTypeCheck || !m.at(end, "?") {
 				return end
 			}
@@ -1466,10 +1507,26 @@ var jsReserved = []string{
 // jsPrecedesOperand reports whether an operand follows this keyword.
 func jsPrecedesOperand(word string) bool {
 	switch word {
-	case "return", "throw", "case", "delete", "void", "typeof", "instanceof", "in", "of", "new", "yield", "await", "else", "do":
+	case "return", "throw", "case", "delete", "void", "typeof", "instanceof", "in", "of", "new", "yield", "await", "else", "do", "default":
 		return true
 	}
 	return false
+}
+
+// jsValueIgnored reports whether the number at i can become after without
+// effect: `void 0`, `typeof 1`, and `!1` or `while (1)`, where both are true.
+func jsValueIgnored(tokens []jsToken, i int, after string) bool {
+	if i == 0 {
+		return false
+	}
+	prev := tokens[i-1]
+	if (prev.isIdent("void") || prev.isIdent("typeof")) && !jsIsMemberName(tokens, i-1) {
+		return true
+	}
+	if value, err := strconv.ParseInt(after, 0, 64); err == nil && value == 1 {
+		return false
+	}
+	return prev.is("!") || prev.is("(") && prev.match == i+1 && jsClosesCondition(tokens, i+1)
 }
 
 func jsIsMemberName(tokens []jsToken, i int) bool {
@@ -1544,6 +1601,9 @@ func jsIsRemovableNot(tokens []jsToken, i int) bool {
 		return false
 	}
 	next := tokens[i+1]
+	if next.isIdent("async") && i+2 < len(tokens) && tokens[i+2].isIdent("function") {
+		return false
+	}
 	return jsStartsOperand(next) && !next.is("!") && !next.is("{") && !next.isIdent("function") && !next.isIdent("class")
 }
 

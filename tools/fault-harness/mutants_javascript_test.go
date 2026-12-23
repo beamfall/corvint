@@ -479,6 +479,46 @@ func TestJSSites_FIH_V1_003_LinearTime(t *testing.T) {
 	if d := time.Since(start); d > 5*time.Second {
 		t.Fatalf("240 KB object literal took %v", d)
 	}
+
+	// Each level doubled the time: depth 24 took 11 s.
+	const depth = 60
+	src = "type T = " + strings.Repeat("infer A extends X<", depth) + "B" + strings.Repeat("> ? 1 : 2", depth) + ";\n"
+	for _, file := range []string{"a.ts", "a.tsx", "a.js"} {
+		start = time.Now()
+		if _, err := jsSites(file, []byte(src), jsAllLines(src), operatorFamilies); err != nil {
+			t.Logf("%s refused: %v", file, err)
+		}
+		if d := time.Since(start); d > 5*time.Second {
+			t.Fatalf("%s: nested infer constraints took %v", file, d)
+		}
+	}
+}
+
+func TestJSSites_FIH_V1_003_IgnoredValues(t *testing.T) {
+	jsRunEditCases(t, []jsEditCase{
+		{"void", "a.js", "f(void 0, a.void - 2);\n", []string{"-=>+", "2=>3"}},
+		{"not", "a.js", "x = [!1, !0];\n", []string{"!=>", "!=>", "0=>1"}},
+		{"while", "a.js", "while (1) { a = 1 }\n", []string{"1=>2"}},
+	})
+}
+
+func TestJSSites_FIH_V1_003_ExportDefault(t *testing.T) {
+	jsRunEditCases(t, []jsEditCase{
+		{"regex", "a.js", "export default /[1-5] + 3/g;\n", nil},
+		{"jsx", "a.jsx", "export default <p>a && b</p>;\n", nil},
+		{"async-function", "a.js", "export default !async function () {}();\n", nil},
+		{"async-statement", "a.js", ";!async function () {}();\n", nil},
+	})
+}
+
+func TestJSSites_FIH_V1_003_TypesBesideValues(t *testing.T) {
+	jsRunEditCases(t, []jsEditCase{
+		{"cast-compare", "a.ts", "if (x as Foo >= y) {}\n", nil},
+		{"ternary-object", "a.ts", "v = c ? function (): { ok: true } { return a - b } : g;\n", []string{"-=>+"}},
+		{"ternary-literal", "a.ts", "v = c ? function n(x): 1 { return a - b } : 2;\n", []string{"-=>+", "2=>3"}},
+		{"ternary-async", "a.ts", "v = c ? async function (): Promise<1> { return a - b } : g;\n", []string{"-=>+"}},
+		{"declare-class", "a.ts", "declare class A\n  extends B\n  implements C {\n  x: 1;\n}\n", nil},
+	})
 }
 
 func FuzzJSSites(f *testing.F) {
