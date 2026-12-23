@@ -16,7 +16,7 @@ Authoritative inputs: change folder `docs/specs/openspec/changes/proof-repositor
 - Claim: One pinned public repository per blocking runner, and one held-out repository per family drawn once by seed from sealed pools, carry the 1.0 selection proof.
 - Status: proposed (2026-11-09; V1-5827; change `proof-repositories`) / partial
 - Exists: `tools/proof-repositories`, seven named manifests, an unhashed rule and four sealed pools under `benchmarks/proof-repositories/`.
-- Blocked on: the owner's acceptance of the suite-time definition in PRR-V1-001, then the rule hash (task 4); a new flow acceptance date from the owner (PRR-V1-003); the first qualification-candidate tag (tasks 6 and 7); the owner's mirrors and flow acceptances.
+- Blocked on: the owner's acceptance of the suite-time definition in PRR-V1-001, then the rule hash (task 4); a new flow acceptance date from the owner (PRR-V1-003); the first qualification-candidate tag (tasks 6 and 7); the owner's flow acceptances.
 - Read next: Requirements; Delivery and traceability; Rollback.
 
 ## User and boundary
@@ -122,8 +122,11 @@ named repositories each need a public mirror in the `beamfall` organisation, a p
 pinned commit and not a GitHub fork, named by runner so that a swap keeps the name:
 `beamfall/corvint-qual-go`, `-vitest`, `-jest`, `-playwright`, `-pytest`, `-rspec` and `-minitest`.
 They are needed by 2026-11-27 so that the 30 shadow PRs can start. Creating them is the owner's
-act. They do not exist at the time of writing; each named manifest records its mirror URL only
-after the mirror is created.
+act. They were created on 2026-12-22 with the
+owner's approval, with Actions and issues off. Each `main` is the pinned commit, then one commit
+that adds the README note, then, except in `-vitest`, one commit that removes the Dependabot
+configuration, so the pin is an ancestor of `main`. Each named manifest records its mirror URL
+only after the mirror is created.
 
 **Scenario: Lockfile drift**
 - GIVEN a manifest whose lockfile hash differs from the fetched lockfile
@@ -331,7 +334,7 @@ pool MUST NOT change; the draw (PRR-V1-004) reads it as sealed.
 |---|---|---|---|
 | PRR-V1-001 | 4 | `rule.go`, `suite.go`; seven repositories pass, rule not hashed | `TestGreenRate_PRR_V1_001`, `TestRuleHashMismatch_PRR_V1_001`, `TestRuleCriteria_PRR_V1_001`, `TestHashRule_PRR_V1_001_002`, `TestFreezeListNeedsHashedRule_PRR_V1_001_004`, `TestRuleStatesEveryField_PRR_V1_001`, `TestHashedRuleBinds_PRR_V1_001`, `TestEditedRuleRefusedEverywhere_PRR_V1_001`, `TestSuiteTimeIsTheMedian_PRR_V1_001`, `TestSuiteTimeLimitReadsTheMedian_PRR_V1_001`, `TestSuiteTimeRefusals_PRR_V1_001_002`, `TestSuiteTimeAccepts_PRR_V1_001_002`, `TestRuleBindsSuiteDefinition_PRR_V1_001` |
 | PRR-V1-002 | 4 | `manifest.go`, `rule.go`, `suite.go`; seven manifests, all pass | `TestObservationStates_PRR_V1_002`, `TestSwap_PRR_V1_002_010`, `TestCommittedRecords_PRR_V1_002_PRR_V1_011`, `TestHashRuleChecksSwaps_PRR_V1_002_010`, `TestSuiteTimeRefusals_PRR_V1_001_002`, `TestSuiteTimeAccepts_PRR_V1_001_002` |
-| PRR-V1-003 | 3 | `manifest.go`, `fetch.go`; image digests, six toolchain versions, mirrors and flow file open | `TestPinMismatch_PRR_V1_003`, `TestPinUnavailable_PRR_V1_003`, `TestFlowFileFrozen_PRR_V1_003`, `TestMirrorNotAssumed_PRR_V1_003`, `TestFetchAtPin_PRR_V1_003`, `TestVersionRangeIsOpen_PRR_V1_003` |
+| PRR-V1-003 | 3 | `manifest.go`, `fetch.go`; image digests, six toolchain versions and flow file open | `TestPinMismatch_PRR_V1_003`, `TestPinUnavailable_PRR_V1_003`, `TestFlowFileFrozen_PRR_V1_003`, `TestMirrorNotAssumed_PRR_V1_003`, `TestFetchAtPin_PRR_V1_003`, `TestVersionRangeIsOpen_PRR_V1_003` |
 | PRR-V1-004 | 6 | `draw.go`; real draw NOT_RUN | `TestDeterministicDraw_PRR_V1_004`, `TestNoRedraw_PRR_V1_004`, `TestVerifyDraw_PRR_V1_004`, `TestDrawnList_PRR_V1_004_005`, `TestDrawIsProvedFromTag_PRR_V1_004`, `TestFreezeListNeedsHashedRule_PRR_V1_001_004`, `TestDrawEvidenceIsStated_PRR_V1_004_005`, `TestFixtureListIsMarked_PRR_V1_004`; no real seed yet |
 | PRR-V1-005 | 5 | `pools.go`, `draw.go`; searches recorded per entry | `TestSealPools_PRR_V1_005_011`, `TestDrawnList_PRR_V1_004_005`, `TestDrawEvidenceIsStated_PRR_V1_004_005` |
 | PRR-V1-006 | 7 | not yet built | NOT_RUN |

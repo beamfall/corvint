@@ -18,7 +18,7 @@ Each task names its requirement IDs and its proof.
    mirror URL field, filled only after the owner creates each mirror (N4). Requirements:
    PRR-V1-003. Proof: pin-mismatch, pin-unavailable and flow-file-not-frozen tests.
    Open: the format, the tool and the three tests are delivered. PRR-V1-003 is not met: no runner
-   image digest, six toolchain versions that are ranges or moving names, no mirror, and no
+   image digest, six toolchain versions that are ranges or moving names, and no
    accepted JupyterLab flow file.
 - [ ] 4 Measure test count, suite time, 90-day green rate (Actions API formula) and merged PRs for
    each named repository; record owner swap notes where a check fails; then commit and hash the

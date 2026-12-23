@@ -94,8 +94,11 @@ named repositories each need a public mirror in the `beamfall` organisation, a p
 pinned commit and not a GitHub fork, named by runner so that a swap keeps the name:
 `beamfall/corvint-qual-go`, `-vitest`, `-jest`, `-playwright`, `-pytest`, `-rspec` and `-minitest`.
 They are needed by 2026-11-27 so that the 30 shadow PRs can start. Creating them is the owner's
-act. They do not exist at the time of writing; each named manifest records its mirror URL only
-after the mirror is created.
+act. They were created on 2026-12-22 with the
+owner's approval, with Actions and issues off. Each `main` is the pinned commit, then one commit
+that adds the README note, then, except in `-vitest`, one commit that removes the Dependabot
+configuration, so the pin is an ancestor of `main`. Each named manifest records its mirror URL
+only after the mirror is created.
 
 #### Scenario: Lockfile drift
 

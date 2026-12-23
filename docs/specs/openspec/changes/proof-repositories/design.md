@@ -34,8 +34,10 @@ Status: proposed (2026-11-09). Requirement text lives in `specs/proof-repositori
     `beamfall/corvint-qual-<runner>` (`go`, `vitest`, `jest`, `playwright`, `pytest`, `rspec`,
     `minitest`) are needed by 2026-11-27. Each is a pushed copy of the pinned commit, not a GitHub
     fork, with upstream workflows disabled, issues off, the licence kept and a README line saying
-    it is an unaffiliated test mirror. Creating them is the owner's act. None exists at the time of
-    writing; a manifest records its mirror URL only after the mirror is created (PRR-V1-003).
+    it is an unaffiliated test mirror. Creating them is the owner's act. All seven were
+    created on 2026-12-22 with the owner's approval. A second commit removes the Dependabot
+    configuration where the project has one, because Dependabot opened pull requests with Actions
+    off. A manifest records its mirror URL only after the mirror is created (PRR-V1-003).
 
 ## The draw (proposed algorithm)
 
@@ -188,8 +190,8 @@ V1-0019 single untouched repository. Requirement IDs are retired, not reused.
   (decided 2026-11-09 under R42, N7): N7 is closed by A12, and A14 added the Go repository on the
   same terms.
 - Open for the owner to act on, not to decide: the link acceptances on the JupyterLab pin
-  (A16; due 2026-12-29; the first date, 2026-12-04, was missed) and the creation of the seven
-  mirrors by 2026-11-27 (N4).
+  (A16; due 2026-12-29; the first date, 2026-12-04, was missed). The seven mirrors (N4)
+  were created on 2026-12-22.
 - Decided, R42 (panel pick) A9: held-out sets pass at up to 3 misses in 100, each published with
   its interval, filed P1 and fixed before the candidate; named sets allow zero known misses
   (PRR-V1-008).

@@ -31,7 +31,7 @@
     "status": "NOT_OBSERVED",
     "reason": "no runner image has been built for this pin"
   },
-  "mirror": "",
+  "mirror": "https://github.com/beamfall/corvint-qual-go",
   "measured": {
     "licence": {
       "status": "OBSERVED",
