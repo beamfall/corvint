@@ -228,20 +228,23 @@ func reachUnknownFlow(intent FlowIntent, hits []ImpactHit) ImpactFlow {
 	return flow
 }
 
-// changedUnits maps each unit owning a changed path to the first such path in sorted order.
+// changedUnits maps each unit owning a changed path, alone or with other units
+// (SATS-V0-790), to the first such path in sorted order.
 func changedUnits(graph *affected.Graph, changed []string) map[string]string {
 	units := map[string]string{}
 	for _, p := range changed {
-		if id, ok := graph.OwnerOf(p); ok && units[id] == "" {
-			units[id] = p
+		for _, id := range graph.OwnersOf(p) {
+			if units[id] == "" {
+				units[id] = p
+			}
 		}
 	}
 	return units
 }
 
 // reach returns the shortest path from a changed path to target, or nil. It walks imports forward
-// from the target's owning unit in sorted breadth-first order, so the first unit owning a changed
-// path is the nearest one.
+// from every unit owning the target in sorted breadth-first order, so the first unit owning a
+// changed path is the nearest one.
 func reach(graph *affected.Graph, changedBy map[string]string, changed []string, target string) []string {
 	if target == "" {
 		return nil
@@ -249,18 +252,18 @@ func reach(graph *affected.Graph, changedBy map[string]string, changed []string,
 	if slices.Contains(changed, target) {
 		return []string{target}
 	}
-	owner, ok := graph.OwnerOf(target)
-	if !ok {
-		return nil
+	owners := graph.OwnersOf(target)
+	parent := make(map[string]string, len(owners))
+	for _, owner := range owners {
+		parent[owner] = ""
 	}
-	parent := map[string]string{owner: ""}
-	for queue := []string{owner}; len(queue) != 0; queue = queue[1:] {
+	for queue := owners; len(queue) != 0; queue = queue[1:] {
 		id := queue[0]
 		if changedBy[id] != "" {
 			return append(append([]string{changedBy[id]}, unitChain(parent, id)...), target)
 		}
 		unit, _ := graph.Unit(id)
-		for _, next := range forward(unit, id == owner && slices.Contains(unit.Tests, target)) {
+		for _, next := range forward(unit, parent[id] == "" && slices.Contains(unit.Tests, target)) {
 			if _, seen := parent[next]; !seen {
 				parent[next] = id
 				queue = append(queue, next)

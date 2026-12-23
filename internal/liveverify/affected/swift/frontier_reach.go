@@ -33,10 +33,11 @@ func (Language) FixtureClosedFrontiers() []string {
 // the Appium manifests metadataFile admits, which map sources to targets and
 // name test frameworks, and the `Package.resolved` pins SATS-V0-013 attributes
 // to the Swift suite, which choose the dependency versions every target builds.
-// The unmapped-source declaration decides which entries bear (SATS-V0-773).
+// The unmapped-source and run-script declarations decide which entries bear
+// (SATS-V0-773, SATS-V0-776).
 func (Language) ResolutionInput(relative string) bool {
 	base := path.Base(relative)
-	return metadataFile(base) || base == "Package.resolved" || relative == UnmappedSourcesPath
+	return metadataFile(base) || base == "Package.resolved" || relative == UnmappedSourcesPath || relative == RunScriptPhasesPath
 }
 
 // SuiteInput reports whether a change to the unowned path relative can rebind
@@ -74,6 +75,10 @@ func xcodeSuiteInputBundle(relative string) (string, bool) {
 // on a dirty resolution input or unowned path as the plugin-wide entry would.
 func (Language) SiteScopedFrontiers() bool { return true }
 
+// SharedMemberships declares that Xcode and SwiftPM compile one file into
+// several targets, so several units may own one path (SATS-V0-790).
+func (Language) SharedMemberships() bool { return true }
+
 // PackageDirectory returns the package directory of a `swift:spm:` unit id.
 func PackageDirectory(id string) (string, bool) {
 	rest, ok := strings.CutPrefix(id, "swift:spm:")
@@ -87,9 +92,9 @@ func PackageDirectory(id string) (string, bool) {
 // PackageWideEntry reports whether a site entry of a SwiftPM unit is
 // heuristic-dependent evidence about its whole package (SATS-V0-765,
 // STR-V0-8709). Every entry is, including one added later, except the
-// generic overlapping membership, which also marks a SwiftPM target that
-// shares files with an Xcode target; overlap within a package raises
-// FrontierPackageOverlap as well.
+// overlapping membership, bare or naming its file, which also marks a SwiftPM
+// target that shares files with an Xcode target; overlap within a package
+// raises FrontierPackageOverlap as well.
 func PackageWideEntry(entry string) bool {
-	return entry != FrontierOverlappingMembership
+	return entry != FrontierOverlappingMembership && !strings.HasPrefix(entry, FrontierOverlappingMembership+":")
 }

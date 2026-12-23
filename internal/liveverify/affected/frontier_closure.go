@@ -71,8 +71,8 @@ func (graph *Graph) frontierEntrySites(name, entry string) []string {
 
 // frontierSiteUnits maps one plugin-wide entry to the units that own its
 // sites' files, sorted and unique. located is false when the entry stands for
-// no site or a site's file is owned by no unit of the graph: the entry then
-// stays unknown when it bears (AZU-V0-003).
+// no site or a site's file is owned by no unit, or by several (SATS-V0-790):
+// the entry then stays unknown when it bears (AZU-V0-003).
 func (graph *Graph) frontierSiteUnits(name, entry string) (units []string, located bool) {
 	sites := graph.frontierEntrySites(name, entry)
 	if len(sites) == 0 {
@@ -84,7 +84,7 @@ func (graph *Graph) frontierSiteUnits(name, entry string) (units []string, locat
 		if !owned {
 			id, owned = graph.owner[site]
 		}
-		if !owned || !strings.HasPrefix(id, name+":") {
+		if !owned || !strings.HasPrefix(id, name+":") || len(graph.coOwners[graph.siteFile(site)]) != 0 {
 			return nil, false
 		}
 		if !seen[id] {
@@ -130,8 +130,9 @@ type entryVerdict struct {
 // reached and the plan follows its dependents, a DISCOVERY site the same way
 // unless the site file is dirty or a dirty path of the plugin lies below the
 // site's directory, a PACKAGE_RUNNABLE site when its runnable unit is
-// reached. An INBOUND site, an unlocated site and a site the plugin cannot
-// run stay open, the last with NoRunnerHint. An entry with no site is open.
+// reached. An INBOUND site, an unlocated site, a site in a file several units
+// declare (SATS-V0-790) and a site the plugin cannot run stay open, the last
+// with NoRunnerHint. An entry with no site is open.
 // A steered plugin (steeredBy) has no fixture-closed site: a dirty resolution
 // input may rebind the fixture's sites, which are then live sites.
 func (graph *Graph) frontierEntryVerdict(name, entry string, hosted *hostedFixtureSites, reached map[string]Witness, followed map[string]bool, dirty []string, steered bool) entryVerdict {
@@ -157,7 +158,7 @@ func (graph *Graph) frontierEntryVerdict(name, entry string, hosted *hostedFixtu
 			continue
 		}
 		id, owned := graph.owner[file]
-		if direction == FrontierInbound || !owned || !strings.HasPrefix(id, name+":") {
+		if direction == FrontierInbound || !owned || !strings.HasPrefix(id, name+":") || len(graph.coOwners[file]) != 0 {
 			verdict.closed = false
 			continue
 		}

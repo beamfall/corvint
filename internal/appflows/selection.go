@@ -794,7 +794,7 @@ func (s *e2eSelector) reasons(t InventoryTest, links []EvaluatedLink) []string {
 	if record, ok := s.coverage[t.TestKey]; ok && s.touchesChange(record) {
 		reasons = append(reasons, "observed-coverage")
 	}
-	if owner, ok := s.in.Graph.OwnerOf(t.Path); ok && !s.qualified(t.Path) && s.mustRun[owner] {
+	if !s.qualified(t.Path) && slices.ContainsFunc(s.in.Graph.OwnersOf(t.Path), func(owner string) bool { return s.mustRun[owner] }) {
 		reasons = append(reasons, "declared-must-run")
 	}
 	return reasons
@@ -809,8 +809,7 @@ func (s *e2eSelector) inClosure(p string) bool {
 	// qualified path has no impact-graph node, so only its own change puts it in the closure.
 	in := s.dirty[p] || (!s.qualified(p) && reach(s.in.Graph, s.changedBy, nil, p) != nil)
 	if !in && !s.qualified(p) {
-		owner, ok := s.in.Graph.OwnerOf(p)
-		in = ok && s.selected[owner]
+		in = slices.ContainsFunc(s.in.Graph.OwnersOf(p), func(owner string) bool { return s.selected[owner] })
 	}
 	s.closure[p] = in
 	return in

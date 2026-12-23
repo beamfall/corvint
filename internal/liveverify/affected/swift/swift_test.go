@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -338,9 +339,9 @@ func TestXcodeTestShellPhaseMakesGeneratedDiscoveryUnknown(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// SATS-V0-764: a run-script phase has unmodelled inputs, so it stays
+	// SATS-V0-774: a run-script phase has unmodelled inputs, so it stays
 	// plugin-wide rather than bearing only when the test target is reached.
-	if !contains(result.Frontier, FrontierDynamicTestDiscovery) {
+	if !contains(result.Frontier, FrontierDynamicTestDiscovery+":CoreTests:Run Script") {
 		t.Fatalf("frontier=%v", result.Frontier)
 	}
 }
@@ -358,9 +359,9 @@ func TestXcodeTestDependencyShellPhaseMakesGeneratedDiscoveryUnknown(t *testing.
 	if err != nil {
 		t.Fatal(err)
 	}
-	// SATS-V0-764: a run-script phase has unmodelled inputs, so it stays
+	// SATS-V0-774: a run-script phase has unmodelled inputs, so it stays
 	// plugin-wide rather than bearing only when the test target is reached.
-	if !contains(result.Frontier, FrontierDynamicTestDiscovery) {
+	if !contains(result.Frontier, FrontierDynamicTestDiscovery+":Core:Run Script") {
 		t.Fatalf("frontier=%v", result.Frontier)
 	}
 }
@@ -388,7 +389,9 @@ let package = Package(name: "Fixture", targets: [.target(name: "Core")])
 	}
 }
 
-func TestOverlappingBuildMembershipIsUnknownNotDuplicateOwnership(t *testing.T) {
+// SATS-V0-792: a SwiftPM and an Xcode target that compile one file both own
+// it, and no overlap entry is raised.
+func TestOverlappingBuildMembershipIsSharedNotDuplicateOwnership(t *testing.T) {
 	root := t.TempDir()
 	write(t, root, "Package.swift", `
 import PackageDescription
@@ -400,23 +403,19 @@ let package = Package(name: "Fixture", targets: [.target(name: "Core", path: "Ap
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !contains(observedFrontier(result), FrontierOverlappingMembership) {
-		t.Fatalf("frontier=%v", result.Frontier)
+	if contains(observedFrontier(result), FrontierOverlappingMembership) {
+		t.Fatalf("frontier=%v", observedFrontier(result))
 	}
 	graph, err := affected.Build(context.Background(), root, New())
 	if err != nil {
-		t.Fatalf("overlap must widen, not fail graph admission: %v", err)
+		t.Fatalf("overlap must not fail graph admission: %v", err)
 	}
-	// SATS-V0-764: a change to the shared file reaches the keeper unit, so
-	// its overlapping-membership entry bears and the plan stays UNKNOWN.
-	bears := false
-	for _, unknown := range affected.Select(graph, []string{"App/Core.swift"}).Unknown {
-		if unknown.Reason == affected.UnknownLanguageFrontier && unknown.Detail == FrontierOverlappingMembership {
-			bears = true
-		}
+	want := []string{"swift:spm:./Core", "swift:xcode:Fixture.xcodeproj/Core"}
+	if got := graph.OwnersOf("App/Core.swift"); !slices.Equal(got, want) {
+		t.Fatalf("owners=%q, want %q", got, want)
 	}
-	if !bears {
-		t.Fatal("a change to the shared file must bear the overlapping-membership entry")
+	if bears(affected.Select(graph, []string{"App/Core.swift"}), FrontierOverlappingMembership) {
+		t.Fatal("a proven shared membership must not bear the overlapping-membership entry")
 	}
 }
 

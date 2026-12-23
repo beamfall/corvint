@@ -90,10 +90,11 @@ func TestPackageOverlapSurvivesAnEarlierOuterClaim_SATSV0765(t *testing.T) {
 		"Nested/Shared/X.swift": "public let x = 1\n",
 	})
 	units, _ := unitsByID(t, Language{}, root)
+	overlap := FrontierOverlappingMembership + ":3 targets compile Nested/Shared/X.swift (targets of one package): swift:spm:./Outer, swift:spm:Nested/A, swift:spm:Nested/B"
 	for id, want := range map[string][]string{
-		"swift:spm:./Outer":  {FrontierOverlappingMembership},
-		"swift:spm:Nested/A": {FrontierOverlappingMembership, FrontierPackageOverlap},
-		"swift:spm:Nested/B": {FrontierOverlappingMembership, FrontierPackageOverlap},
+		"swift:spm:./Outer":  {overlap},
+		"swift:spm:Nested/A": {overlap, FrontierPackageOverlap},
+		"swift:spm:Nested/B": {overlap, FrontierPackageOverlap},
 	} {
 		unit, ok := units[id]
 		if !ok {
@@ -127,9 +128,10 @@ let package = Package(name: "Overlap", targets: [
 		"Linked/Tests/KTests/K.swift":    "import XCTest\nfinal class KTests: XCTestCase {\n  func testRun() throws {\n    let process = Process()\n    process.executableURL = productsDirectory.appendingPathComponent(\"tool\")\n  }\n}\n",
 	})
 	units, _ := unitsByID(t, Language{}, root)
+	overlap := FrontierOverlappingMembership + ":2 targets compile Overlap/Shared/S.swift (targets of one package): swift:spm:Overlap/A, swift:spm:Overlap/B"
 	for id, want := range map[string][]string{
-		"swift:spm:Overlap/A":     {FrontierOverlappingMembership, FrontierPackageOverlap},
-		"swift:spm:Overlap/B":     {FrontierOverlappingMembership, FrontierPackageOverlap},
+		"swift:spm:Overlap/A":     {overlap, FrontierPackageOverlap},
+		"swift:spm:Overlap/B":     {overlap, FrontierPackageOverlap},
 		"swift:spm:Launch/LTests": {FrontierUnresolvedLaunch},
 		"swift:spm:Linked/KTests": nil,
 	} {
@@ -145,8 +147,10 @@ let package = Package(name: "Overlap", targets: [
 			t.Errorf("%s is not package-wide", entry)
 		}
 	}
-	if PackageWideEntry(FrontierOverlappingMembership) {
-		t.Error("generic overlap is package-wide")
+	for _, entry := range []string{FrontierOverlappingMembership, overlap} {
+		if PackageWideEntry(entry) {
+			t.Errorf("overlap entry %s is package-wide", entry)
+		}
 	}
 	if directory, ok := PackageDirectory("swift:spm:./A"); !ok || directory != "." {
 		t.Errorf("PackageDirectory = %q %v", directory, ok)

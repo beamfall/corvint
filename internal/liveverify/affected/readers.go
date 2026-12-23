@@ -251,7 +251,7 @@ func (graph *Graph) testlessReaderUsers(reached map[string]Witness, dirty []stri
 	}
 	paths := make([]string, 0, len(dirty))
 	for _, path := range dirty {
-		if owner, owned := graph.owner[path]; !owned || graph.unprovenTested(owner) || graph.goCommentOnly[path] || strings.HasPrefix(owner, "go:") && hiddenPackagePath(path) {
+		if owner, owned := graph.owner[path]; !owned || slices.ContainsFunc(graph.OwnersOf(path), graph.unprovenTested) || graph.goCommentOnly[path] || strings.HasPrefix(owner, "go:") && hiddenPackagePath(path) {
 			paths = append(paths, path)
 		}
 	}

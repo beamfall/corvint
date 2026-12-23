@@ -121,7 +121,8 @@ func WitnessResolves(graph *affected.Graph, selection affected.Selection) bool {
 	if witness.Kind == affected.WitnessEnclosingPackage {
 		return len(witness.Via) == 1 && enclosesDataPath(graph, origin, witness.DirtyPath, false)
 	}
-	owner, owned := graph.OwnerOf(witness.DirtyPath)
+	owners := graph.OwnersOf(witness.DirtyPath)
+	owned := len(owners) != 0
 	if witness.Kind == affected.WitnessDependency && len(witness.Via) > 1 && !owned {
 		unit, found := graph.Unit(origin)
 		if found && len(unit.Tests) == 0 && slices.Contains(graph.Namers(witness.DirtyPath), origin) {
@@ -129,7 +130,7 @@ func WitnessResolves(graph *affected.Graph, selection affected.Selection) bool {
 		}
 	}
 	switch {
-	case owned && owner == origin:
+	case slices.Contains(owners, origin):
 		return true
 	case golang.New().Owns(witness.DirtyPath):
 		if owned {
@@ -164,8 +165,8 @@ func importGraphWitnessResolves(graph *affected.Graph, selection affected.Select
 	if !unit.ImportGraphReadsAll && !slices.Contains(unit.ImportGraphReads, listed) || !viaEdges(graph, chain) {
 		return false
 	}
-	owner, owned := graph.OwnerOf(witness.DirtyPath)
-	return !owned || owner == chain[0]
+	owners := graph.OwnersOf(witness.DirtyPath)
+	return len(owners) == 0 || slices.Contains(owners, chain[0])
 }
 
 // viaEdges reports that every consecutive pair of a witness chain is a graph

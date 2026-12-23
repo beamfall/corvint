@@ -239,6 +239,10 @@ func mergeRepeated(candidates []candidate) []candidate {
 			first.executable = first.executable || candidate.executable
 			first.spawns = first.spawns || candidate.spawns
 			first.partial = first.partial && candidate.partial
+			first.modules = append(first.modules, candidate.modules...)
+			first.evidence = max(first.evidence, candidate.evidence)
+			first.aliased = first.aliased || candidate.aliased
+			first.native.merge(candidate.native)
 		}
 	}
 	return kept
@@ -251,22 +255,45 @@ func mergeRepeated(candidates []candidate) []candidate {
 // project under another name, so it reaches every other target of the project
 // and is a dependency on something not observed. A match may still be the wrong
 // target, so it also reaches those of the project that mayMake the product.
+//
+// The file name follows the build settings as the module name does, so a target
+// that may make a module of the product's name counts as a maker of the product,
+// and so does one whose name is open (SATS-V0-796).
 func linkProducts(candidates []candidate) {
 	producers := map[string][]int{}
+	var open []int
 	for index, candidate := range candidates {
-		if candidate.project != "" {
-			producers[candidate.product] = append(producers[candidate.product], index)
+		if candidate.project == "" {
+			continue
 		}
+		producers[candidate.product] = append(producers[candidate.product], index)
+		if candidate.evidence == moduleOpen {
+			open = append(open, index)
+		}
+	}
+	link := func(index int, product string) bool {
+		names, _ := moduleSettings{}.names("", product)
+		made := slices.Clone(producers[product])
+		for producer, candidate := range candidates {
+			if candidate.project != "" && slices.ContainsFunc(names, func(name string) bool { return name != "" && slices.Contains(candidate.modules, name) }) {
+				made = append(made, producer)
+			}
+		}
+		for _, producer := range open {
+			candidates[index].rawImports[candidates[producer].module] = true
+		}
+		linked := false
+		for _, producer := range made {
+			if producer != index {
+				candidates[index].rawImports[candidates[producer].module] = true
+				linked = true
+			}
+		}
+		return linked
 	}
 	for index := range candidates {
 		for _, product := range candidates[index].links {
-			linked := false
-			for _, producer := range producers[product] {
-				if product != "" && producer != index {
-					candidates[index].rawImports[candidates[producer].module] = true
-					linked = true
-				}
-			}
+			linked := product != "" && link(index, product)
 			for other := range candidates {
 				if other != index && candidates[other].project == candidates[index].project &&
 					(!linked || mayMake(candidates[other].product, product)) {
@@ -274,7 +301,9 @@ func linkProducts(candidates []candidate) {
 				}
 			}
 			if !linked {
-				// It may also be made by any other project, or by a package.
+				// It may also be made by a target whose product is not known,
+				// by any other project, or by a package.
+				link(index, "")
 				candidates[index].declared = append(candidates[index].declared, declaredDependency{}, declaredDependency{product: true})
 			}
 		}
@@ -455,7 +484,7 @@ func (observed *observedPackage) describedProducts(targets []packageTarget) {
 // binaryTargets returns a unit for each binary target with a path, with an edge
 // to every unit that owns a file below it: the C-family plugin owns the headers
 // of a framework. A binary target behind a URL is fixed content and has none.
-func (observed *observedPackage) binaryTargets(manifest string) []candidate {
+func (observed *observedPackage) binaryTargets(root *affected.Source, manifest string, everyFile []string, links linkedSources, frontier map[string]bool) []candidate {
 	text := swiftWithoutComments(manifest)
 	var candidates []candidate
 	eachCall(text, swiftCodeMask(text), func(_, body string) {
@@ -469,6 +498,9 @@ func (observed *observedPackage) binaryTargets(manifest string) []candidate {
 		case !literal || !affected.ValidRelativePath(directory) || directory == ".":
 			observed.unread[name] = true
 		default:
+			if links.leaveAny(root, everyFile, directory) {
+				frontier[FrontierSymlinkedSource] = true
+			}
 			observed.targets[name] = true
 			candidates = append(candidates, candidate{module: name, rawImports: map[string]bool{}, frontier: map[string]bool{},
 				unit: affected.Unit{ID: "swift:spm:" + observed.directory + "/" + name, PathImports: []string{directory + "/..."}}})
@@ -481,7 +513,7 @@ func (observed *observedPackage) binaryTargets(manifest string) []candidate {
 // change to a target it depends on still reaches the targets that use it. Its
 // own Swift files stay unmapped (SATS-V0-770). It reports false when a macro
 // declaration was not read.
-func (observed *observedPackage) macroTargets(root *affected.Source, manifest string, targets []packageTarget, everyFile []string) ([]candidate, bool) {
+func (observed *observedPackage) macroTargets(root *affected.Source, manifest string, targets []packageTarget, everyFile []string, links linkedSources, frontier map[string]bool) ([]candidate, bool) {
 	text := swiftWithoutComments(manifest)
 	var candidates []candidate
 	read := true
@@ -491,9 +523,12 @@ func (observed *observedPackage) macroTargets(root *affected.Source, manifest st
 		if target.name == "" {
 			return
 		}
-		targetRoot, found := packageTargetRoot(observed.directory, target, targets, everyFile)
+		targetRoot, found := packageTargetRoot(observed.directory, target, targets, links.below(everyFile))
 		read = read && found
-		macro := nonSwiftTarget(root, observed.directory, targetRoot, target, nil, everyFile, map[string]bool{})
+		macro := nonSwiftTarget(root, observed.directory, targetRoot, target, nil, everyFile, nil, map[string]bool{})
+		if targetRoot != "" && links.leaveAny(root, everyFile, targetRoot) {
+			frontier[FrontierSymlinkedSource] = true
+		}
 		macro.from, macro.partial = observed, true
 		candidates = append(candidates, macro)
 	}, "macro")

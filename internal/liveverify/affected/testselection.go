@@ -364,14 +364,13 @@ func (graph *Graph) resolveTestSelection(partial bool) error {
 func (graph *Graph) resolveTreeReaders(partial bool) error {
 	graph.treeReaderDrivers = nil
 	for _, entry := range graph.testSelection.TreeReaders {
-		owner, owned := graph.owner[entry.Runs]
-		if !owned {
+		if _, owned := graph.owner[entry.Runs]; !owned {
 			if partial {
 				continue
 			}
 			return fmt.Errorf("%s: treeReaders runs %q is no file a unit of the graph owns", DeclaredSelectionPath, entry.Runs)
 		}
-		drivers := graph.driversRunning(owner)
+		drivers := graph.DriversRunning(entry.Runs)
 		if len(drivers) == 0 && !partial {
 			return fmt.Errorf("%s: treeReaders runs %q is run by no driver unit the graph observes", DeclaredSelectionPath, entry.Runs)
 		}
@@ -449,7 +448,7 @@ func (graph *Graph) runsExplicitly(dependent, id string) bool {
 			wildcard = true
 			continue
 		}
-		if graph.owner[entry] == id {
+		if graph.ownedBy(entry, id) {
 			return true
 		}
 		for _, file := range slices.Concat(graph.units[id].Sources, graph.units[id].Tests) {
@@ -465,11 +464,16 @@ func (graph *Graph) runsExplicitly(dependent, id string) bool {
 // file path by the relation a declared whole-tree reader uses (AZU-V0-8922);
 // nil when no unit owns path.
 func (graph *Graph) DriversRunning(path string) []string {
-	owner, owned := graph.owner[path]
-	if !owned {
-		return nil
+	owners := graph.OwnersOf(path)
+	if len(owners) == 1 {
+		return graph.driversRunning(owners[0])
 	}
-	return graph.driversRunning(owner)
+	var drivers []string
+	for _, owner := range owners {
+		drivers = append(drivers, graph.driversRunning(owner)...)
+	}
+	slices.Sort(drivers)
+	return slices.Compact(drivers)
 }
 
 // DeclaredTreeReaders lists the declared whole-tree readers in the

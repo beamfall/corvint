@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"reflect"
 	"sort"
+	"strings"
 	"testing"
 
 	"github.com/Beamfall/corvint/internal/liveverify/affected"
@@ -320,7 +321,7 @@ let package = Package(name: "Fixture",
 		t.Fatal(err)
 	}
 	plan := affected.Select(graph, []string{"Sources/Core/Core.swift"})
-	// B lost Shared/ to A, so reaching B alone bears the overlap entry and
+	// B shares Shared/ with A, so reaching B alone bears the overlap entry and
 	// the full Swift command runs; within one package it also bears the
 	// package-wide overlap entry of SATS-V0-765; no other entry bears.
 	overlap := false
@@ -328,13 +329,13 @@ let package = Package(name: "Fixture",
 		if unknown.Reason != affected.UnknownLanguageFrontier {
 			continue
 		}
-		if unknown.Detail != FrontierOverlappingMembership && unknown.Detail != FrontierPackageOverlap {
+		if !strings.HasPrefix(unknown.Detail, FrontierOverlappingMembership+":2 targets compile Shared/Shared.swift (targets of one package): ") && unknown.Detail != FrontierPackageOverlap {
 			t.Fatalf("a change to Core bears %+v", unknown)
 		}
 		overlap = true
 	}
 	if !overlap {
-		t.Fatal("reaching the target that lost its paths must bear the overlapping-membership entry")
+		t.Fatal("reaching either target of one package that shares a path must bear the overlapping-membership entry")
 	}
 	selected := []string{}
 	for _, unit := range plan.Selected {
