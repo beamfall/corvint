@@ -418,6 +418,8 @@ func TestSTRV0011ReceiptsHaveNoOtherReader(t *testing.T) {
 		// read only sessiontest's command declarations (DeclarationPath,
 		// ParseDeclared, LanguageCommand, AdapterGo, MaxDocumentBytes).
 		"internal/testrunner/registry importer",
+		// The fault harness reads only sessiontest's Jest configuration (JestSetup).
+		"tools/fault-harness importer",
 		"tools/narrowing-measure importer",
 		// Tools that read sessiontest's command declarations, not receipts.
 		"tools/test-commands-check importer",

@@ -1040,6 +1040,12 @@
       ]
     },
     {
+      "paths": "internal/reviewcheck/*.go",
+      "tests": [
+        "cmd/corvint-docs/rcf_qualification_test.go"
+      ]
+    },
+    {
       "paths": "internal/rootalias/*.go",
       "tests": [
         "cmd/corvint-docs/rcf_qualification_test.go"

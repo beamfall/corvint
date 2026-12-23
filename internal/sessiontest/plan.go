@@ -2,10 +2,12 @@ package sessiontest
 
 import (
 	"bytes"
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
 	"maps"
+	"os"
 	"os/exec"
 	"slices"
 	"sort"
@@ -1170,4 +1172,20 @@ func RunnerEnv(root, profile string, declared Declared, environ []string) ([]str
 	}
 	flags := strings.TrimSpace(string(out))
 	return append(env, "GOFLAGS="+strings.TrimSpace(flags+" "+strings.Join(build, " "))), timeout, nil
+}
+
+// GoModuleMode reports whether the go command that would run the tests
+// says GO111MODULE is on or unset. Only the go command knows the value: it may
+// come from the environment, the declared environment or its own
+// configuration file (go env -w, GOENV). A failed query is no proof.
+func GoModuleMode(root string, goEnv []string) bool {
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	command := exec.CommandContext(ctx, "go", "env", "GO111MODULE")
+	command.Dir = root
+	// The answer needs no newer toolchain, so none is fetched for it.
+	command.Env = append(append(os.Environ(), goEnv...), "GOTOOLCHAIN=local")
+	output, err := command.Output()
+	value := strings.TrimSpace(string(output))
+	return err == nil && (value == "" || value == "on")
 }

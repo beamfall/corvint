@@ -172,8 +172,7 @@ func (a jestShapeAdapter) outcomes(run contract.Run, selected []string, skipped 
 }
 
 // checkComplete refuses a report that is not whole: no test files, or another
-// number of tests than it counts. The contract parser does not compare the
-// count. It returns the file-level IDs of files reported skipped with no test
+// number of tests than it counts. It returns the file-level IDs of files reported skipped with no test
 // listed, which Jest may write for a file it skipped whole. Only the pending
 // tests of such files, which the report counts too, may be missing.
 func (a jestShapeAdapter) checkComplete(data []byte, root string) (map[string]bool, error) {

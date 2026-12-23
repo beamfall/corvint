@@ -138,12 +138,14 @@ func (vitestRunner) Parse(request ParseRequest) ([]Result, error) {
 // result. A report whose `numTotalTests`, when present, disagrees with the
 // number of listed assertion results keeps only its failing results, because
 // no pass in it can be trusted, and returns a *ReportError with a run-level
-// failure. A report with `success: false` and no failing
+// failure, unless the pending tests of files it skipped whole explain the
+// difference. A report with `success: false` and no failing
 // result returns a *ReportError with a run-level failure.
 func jestShapeResults(runner string, request ParseRequest) ([]Result, error) {
 	var report struct {
 		Success       *bool `json:"success"`
 		NumTotalTests *int  `json:"numTotalTests"`
+		NumPending    int   `json:"numPendingTests"`
 		TestResults   []struct {
 			Name             string `json:"name"`
 			Status           string `json:"status"`
@@ -161,7 +163,7 @@ func jestShapeResults(runner string, request ParseRequest) ([]Result, error) {
 	}
 	var results []Result
 	failed := false
-	listed := 0
+	listed, listedPending, skippedWhole := 0, 0, false
 	for _, file := range report.TestResults {
 		rel, err := repositoryFile(request.Root, file.Name)
 		if err != nil {
@@ -169,7 +171,11 @@ func jestShapeResults(runner string, request ParseRequest) ([]Result, error) {
 		}
 		fileFailed := false
 		listed += len(file.AssertionResults)
+		skippedWhole = skippedWhole || file.Status == "skipped" && len(file.AssertionResults) == 0
 		for _, assertion := range file.AssertionResults {
+			if slices.Contains([]string{"pending", "skipped", "disabled"}, assertion.Status) {
+				listedPending++
+			}
 			id, err := testid.JestTest(runner, rel, assertion.AncestorTitles, assertion.Title)
 			if err != nil {
 				return nil, err
@@ -204,7 +210,12 @@ func jestShapeResults(runner string, request ParseRequest) ([]Result, error) {
 		}
 		failed = failed || fileFailed
 	}
-	if report.NumTotalTests != nil && *report.NumTotalTests != listed {
+	// Jest may list no test of a file it skipped whole and still count its
+	// tests as pending. Such a file has no result here, so it stays NOT_RUN.
+	explained := func(lost int) bool {
+		return lost > 0 && skippedWhole && lost == report.NumPending-listedPending
+	}
+	if report.NumTotalTests != nil && *report.NumTotalTests != listed && !explained(*report.NumTotalTests-listed) {
 		failures := slices.DeleteFunc(results, func(result Result) bool {
 			return result.Outcome != OutcomeFail && result.Outcome != OutcomeError
 		})

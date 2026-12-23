@@ -242,3 +242,49 @@ func TestJSTotalMatchingAndAbsentReportsParse(t *testing.T) {
 		})
 	}
 }
+
+// V1-5852: Jest may list no test of a file it skipped whole and still count its
+// tests as pending. Only a difference of exactly those tests is accepted, and
+// the skipped file's selected tests stay without a result.
+func TestJSTotalMismatchOfFilesSkippedWhole(t *testing.T) {
+	const passed = `{"name":"/r/a.test.js","status":"passed","assertionResults":[` +
+		`{"ancestorTitles":[],"title":"one","status":"passed","duration":1}]}`
+	const skipped = `{"name":"/r/b.test.js","status":"skipped","assertionResults":[]}`
+	const empty = `{"name":"/r/b.test.js","status":"passed","assertionResults":[]}`
+	cases := []struct {
+		name, counts, files string
+		explained           bool
+	}{
+		{"pending tests of the skipped file", `"numTotalTests":3,"numPendingTests":2`, passed + "," + skipped, true},
+		{"more lost than pending", `"numTotalTests":4,"numPendingTests":2`, passed + "," + skipped, false},
+		{"no file skipped whole", `"numTotalTests":3,"numPendingTests":2`, passed + "," + empty, false},
+		{"fewer counted than listed", `"numTotalTests":0,"numPendingTests":0`, passed + "," + skipped, false},
+	}
+	for _, name := range []string{testid.Jest, testid.Vitest} {
+		runner, ok := For(name)
+		if !ok {
+			t.Fatalf("For(%q) not found", name)
+		}
+		pass := name + ":a.test.js::one"
+		for _, test := range cases {
+			t.Run(name+"/"+test.name, func(t *testing.T) {
+				report := `{` + test.counts + `,"success":true,"testResults":[` + test.files + `]}`
+				results, err := runner.Parse(ParseRequest{Instance: Instance{Runner: name, Root: "."}, Root: "/r", Report: []byte(report)})
+				if !test.explained {
+					if run := ReconcileParsed([]string{pass}, results, err); err == nil || !run.Incomplete {
+						t.Fatalf("run = %+v, err = %v, want an incomplete run", run, err)
+					}
+					return
+				}
+				if err != nil || len(results) != 1 || results[0].ID != pass || results[0].Outcome != OutcomePass {
+					t.Fatalf("results = %+v, err = %v, want the pass", results, err)
+				}
+				lost := name + ":b.test.js::two"
+				run := ReconcileParsed([]string{pass, lost}, results, err)
+				if !run.Incomplete || !slices.Contains(run.NotRun, lost) {
+					t.Fatalf("run = %+v, want %s not run and the run incomplete", run, lost)
+				}
+			})
+		}
+	}
+}

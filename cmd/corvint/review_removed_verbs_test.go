@@ -17,7 +17,7 @@ func TestRemovedGuidanceVerbsKeepTheirBytes(t *testing.T) {
 	t.Parallel()
 	const choices = "(choose from 'init', 'adopt', 'impact', 'cem', 'context', 'instructions', 'affected', " +
 		"'index', 'docs', 'test-evidence', 'review', 'flows', 'test', 'tests', 'watch', 'inventory', " +
-		"'line-evidence', 'mcp', 'how', 'ci')"
+		"'line-evidence', 'mcp', 'agent', 'how', 'ci')"
 	refusal := func(message string) string {
 		return `{"code": "invalid-arguments", "error": "` + message + " " + choices + `", "ok": false}` + "\n"
 	}

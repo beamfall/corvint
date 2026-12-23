@@ -7,6 +7,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/Beamfall/corvint/internal/sessiontest"
 )
 
 // outsideModuleRepository is the shape of V1-5800: a TypeScript repository
@@ -141,7 +143,7 @@ func TestAFPV0901ModuleModeIsTheGoCommandsAnswer(t *testing.T) {
 			if test.path != "" {
 				t.Setenv("PATH", test.path)
 			}
-			if got := testGoModuleMode(t.TempDir(), test.declared); got != test.want {
+			if got := sessiontest.GoModuleMode(t.TempDir(), test.declared); got != test.want {
 				t.Fatalf("module mode proven = %v, want %v", got, test.want)
 			}
 		})

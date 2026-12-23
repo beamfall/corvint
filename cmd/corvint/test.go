@@ -1308,26 +1308,10 @@ func testKeepsOutsideModule(root string, plan affected.Plan, goEnv []string) fun
 		name := path.Base(dirty)
 		return name == "go.mod" || name == "go.work"
 	})
-	moduleMode := sync.OnceValue(func() bool { return testGoModuleMode(root, goEnv) })
+	moduleMode := sync.OnceValue(func() bool { return sessiontest.GoModuleMode(root, goEnv) })
 	return func(id string) bool {
 		return manifest || slices.ContainsFunc(plan.Selected, func(selection affected.Selection) bool { return selection.UnitID == id }) || !moduleMode()
 	}
-}
-
-// testGoModuleMode reports whether the go command that would run the tests
-// says GO111MODULE is on or unset. Only the go command knows the value: it may
-// come from the environment, the declared environment or its own
-// configuration file (go env -w, GOENV). A failed query is no proof.
-func testGoModuleMode(root string, goEnv []string) bool {
-	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-	defer cancel()
-	command := exec.CommandContext(ctx, "go", "env", "GO111MODULE")
-	command.Dir = root
-	// The answer needs no newer toolchain, so none is fetched for it.
-	command.Env = append(append(os.Environ(), goEnv...), "GOTOOLCHAIN=local")
-	output, err := command.Output()
-	value := strings.TrimSpace(string(output))
-	return err == nil && (value == "" || value == "on")
 }
 
 // testReadOptional reads at most MaxDocumentBytes through the opened
