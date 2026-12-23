@@ -105,7 +105,9 @@ FILE`, or `IMPORT_TARGET_UNOWNED: computed import in FILE` (owner ruling 2026-12
 seen, so not reported: a file the revision does not hold, such as a generated one, or holds only in
 another letter case or under another `rootDirs` root; a load by any other function or means, such as
 `new URL(PATH, import.meta.url)`, `import.meta.resolve`, `require.resolve`, `importScripts`, `eval`, a
-loader package (`proxyquire`, `jiti`) or a script tag; a platform file beside a module of the plain
+loader package (`proxyquire`, `jiti`) or a script tag; a loader renamed in a
+destructuring (`{ require: load } = module`) or read by a string key (`module["require"]`); a loading word
+or an `export * as "name"` hidden by a slash, an apostrophe or other code on its line; a platform file beside a module of the plain
 name; a globbed module in a directory the graph does not read; a workspace package in such a directory
 declared by version alone; a bundler alias that renames a package (a) proves external; JSX text that
 hides an import in a way no check here expects; and the imports of other languages.

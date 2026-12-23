@@ -85,8 +85,8 @@ delivery; they stand until the owner amends them.
   profile such as `corvint-test-run/9`, or oversized) is skipped and named under `run_evidence`,
   and the report exits 0; a bad `--evidence` file is still refused whole. A test the skipped record
   held reads NOT_OBSERVED `run-evidence-corrupt` when its stored result is a pass or absent, since
-  the skipped record may be newer; any other stored result stays visible (owner ruling 2026-12-23,
-  V1-5660, RVD-V1-013). A named file, read after the store, still gives its result. A held test is
+  the skipped record may be newer; any other stored result stays visible (V1-5660; RVD-V1-013, proposed
+  2026-12-23). A named file, read after the store, still gives its result. A held test is
   one the skipped record held by its key or by a file-level ID of its test file; when the
   store cannot name the record's tests (no readable log) every test is treated as held, so no
   stored pass is reported. `flows impact` marks its `last_results` the same way; `flows map`,
@@ -131,7 +131,9 @@ delivery; they stand until the owner amends them.
   Limits of case 3. Not seen, so the reach may read as resolved: a file the revision does not hold,
   such as a generated one; a load by another function or means (`new URL(PATH, import.meta.url)`,
   `import.meta.resolve`, `require.resolve`, `importScripts`, `eval`, `proxyquire`, `jiti` or
-  `tsImport` under their own names, a script tag); a bundler alias that renames a declared or
+  `tsImport` under their own names, a script tag); a loader renamed in a destructuring
+  (`{ require: load } = module`) or read by a string key (`module["require"]`); a loading word or an
+  `export * as "name"` hidden by a slash, an apostrophe or other code on its line; a bundler alias that renames a declared or
   installed package or a runtime builtin; a name that differs from the file in letter case; a
   `rootDirs` entry of `tsconfig.json`; a platform file (`Cart.ios.tsx`) beside a module of the plain
   name, because the import has an edge to that one; a globbed module in a directory the graph does not
