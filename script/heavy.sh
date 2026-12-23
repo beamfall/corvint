@@ -1890,11 +1890,15 @@ not_admitted() {
 # Anything but its word "stated" blocks, so a policy, commit or tool that fails never passes.
 confirmed_miss_block() {
   local manifest=$1 top base at listed found="" said source other='^\.corvint$'
+  local policy=.corvint/selection-policy.json directory
   [[ $manifest == /* ]] || manifest=$PWD/$manifest
   top=$(git rev-parse --show-toplevel 2> /dev/null) && [[ -n $top ]] || { printf 'git names no repository root\n'; return; }
   # The working tree is read from the root, also when heavy.sh runs in a nested module.
-  listed=$(ls -A "$top/.corvint" 2> /dev/null)
-  if [[ -L $top/.corvint ]] || grep -qix 'selection-policy\.json' <<< "$listed" || [[ -d $top/.corvint && ! -r $top/.corvint ]]; then found=1; fi
+  # Its directory is taken from the policy path: only that entry of the listing counts, so the planner
+  # must read the policy here and not every file beside it (AFP-V0-012).
+  directory=$top/${policy%/*}
+  listed=$(ls -A "$directory" 2> /dev/null)
+  if [[ -L $directory ]] || grep -qix 'selection-policy\.json' <<< "$listed" || [[ -d $directory && ! -r $directory ]]; then found=1; fi
   # A path is found under the asked spelling alone, so the root's names show a .corvint in another case.
   listed=$(ls -A "$top" 2> /dev/null) || found=1
   if grep -i "$other" <<< "$listed" | grep -qv "$other"; then found=1; fi
