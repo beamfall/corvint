@@ -2313,7 +2313,7 @@
         },
         {
           "name": "path",
-          "description": "Repository-relative path of the file whose subject to read; give id or path, not both."
+          "description": "Repository-relative path, at most 1024 bytes, of the file whose subject to read; give id or path, not both."
         },
         {
           "name": "repository",

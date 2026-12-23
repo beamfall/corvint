@@ -111,6 +111,8 @@ var getSelectorData = map[*Error]protocol.InvalidParamsData{
 		Message: "Invalid params: corvint.docs_get takes exactly one of id or path; neither was given", Next: "add arguments.id or arguments.path"},
 	errGetRepository: {Reason: "invalid-argument", Field: "arguments", Rule: "repository only with path",
 		Message: "Invalid params: corvint.docs_get takes repository only with path; an id already names its record", Next: "remove arguments.repository or give arguments.path in place of arguments.id"},
+	errGetPathBound: {Reason: "invalid-argument", Field: "arguments.path", Rule: "at most 1024 bytes",
+		Message: "Invalid params: corvint.docs_get takes a path of at most 1024 bytes of UTF-8; arguments.path is longer", Next: "give a shorter arguments.path, or arguments.id in its place"},
 }
 
 // includes reports whether a validated include argument names value.

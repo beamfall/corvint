@@ -423,6 +423,9 @@ func (r *Registry) CallTimed(ctx context.Context, name string, arguments []byte)
 		if refusal := getSelectorRefusal(members); refusal != nil {
 			return nil, "", nil, refusal, finish()
 		}
+		if len(input.Path) > maxGetPathBytes {
+			return nil, "", nil, errGetPathBound, finish()
+		}
 	}
 	_, batch := members["paths"]
 	// DCP-V1-313: docs_claims takes exactly one of path, paths or query;
@@ -594,7 +597,12 @@ var (
 	errGetBoth       = &Error{"invalid-arguments"}
 	errGetNeither    = &Error{"invalid-arguments"}
 	errGetRepository = &Error{"invalid-arguments"}
+	errGetPathBound  = &Error{"invalid-arguments"}
 )
+
+// maxGetPathBytes is the query's own path bound. It counts bytes where the schema's maxLength
+// counts characters, so a path can pass the schema and still be over it.
+const maxGetPathBytes = 1024
 
 // getSelectorRefusal requires exactly one of id or path, and repository only with path, by which
 // arguments are present: an empty one is refused later against the input schema.

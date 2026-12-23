@@ -77,9 +77,13 @@ input and authority boundary, failure codes and acceptance gates also govern the
   declared alias, only with `path`. The path form is that of `DCP-V1-853`, with the same matching,
   misses, refusals and `path_resolution`. A selection that breaks the rule is refused as
   `-32602 Invalid params`. Its `MCPV0-952` data names the rule and says whether both or neither were
-  given; an argument that is present but empty counts as given. The input schema lists `path` (1 to
-  1,024 characters) and `repository` (1 to 64) and no longer requires `id`. A call with an ID MUST
-  return the bytes it returned before the tool took a path.
+  given; an argument that is present but empty counts as given. A path of more than 1,024 bytes of
+  UTF-8 is refused the same way, naming that bound. The input schema lists `path` and `repository`
+  and no longer requires `id`; its `maxLength` counts characters (1,024 and 64), so a path within it
+  can still exceed the byte bound. Every call that was valid before the tool took a path stays valid
+  and MUST return the same bytes. The data of a refused call can differ: the arguments it allows now
+  include `path` and `repository`. The recorded calls prove this at the bridge, where the error data
+  of a refusal is still null; the wire test covers the data.
 - `DCP-V1-860`: (owner acceptance 2026-12-22; V1-5831) A native provider MUST record an `imports` relation for each
   import specifier the source index records in one of its TypeScript or JavaScript inputs (`.ts`,
   `.tsx`, `.js`, `.jsx`, `.mjs`, `.cjs`), when the index's import resolver names what the specifier
@@ -188,7 +192,7 @@ the text `output bound exceeded` and adds that the web imports were left out, an
 | Requirement | Implementation | Tests |
 |---|---|---|
 | DCP-V1-850..855 | `internal/doccorpus/repository_refusals.go`, `providers.go`, `compile.go`, `test_knowledge.go`, `flow_relations.go`, `claim_audit.go`, `behavior_v2.go`, `query.go`, `encoding.go`; `cmd/corvint-docs/docs_corpus.go` | `TestDCPV1850AnchorAtUndeclaredRevision`, `TestDCPV1851NativeInputsNameUnsupportedRepository`, `TestDCPV1851PrimaryOnlyAnchorsNameUnsupportedRepository`, `TestDCPV1852BehaviorRepositoryGapNamesAdditionalRepository`, `TestDCPV1853GetByPathInEitherRepository`, `TestDCPV1853GetByPathWithoutAlias`, `TestDCPV1850DeclaredRevisions`, `TestDCPV1853PathNeverAnswersWithAnotherFile`, `TestDCPV1853UncanonicalPathIsAMiss`, `TestDCPV1853PathSelection`, `TestDCPV1853DocsCorpusGetByPath`, `TestDCPV1854SingleRepositoryGetUnchanged`, `TestDCPV1855RepositoryDerivationGuard` |
-| DCP-V1-856 (proposed) | `internal/mcp/corpusbridge/corpusbridge.go`, `group.go`, `descriptions.go`; `internal/capcatalog/mcp.go` | `TestDCPV1856DocsGetByIDKeepsItsBytes`, `TestDCPV1856DocsGetByPath`, `TestDCPV1856DocsGetPathStaysInTheCorpus`, `TestDCPV1856DocsGetPathWithSeveralRecords`, `TestDCPV1856DocsGetTakesExactlyOneSelector`, `TestDCPV1856MCPGetByPathMatchesTheCLI`, `TestRCFV1011DocsToolSchemas` |
+| DCP-V1-856 (proposed) | `internal/mcp/corpusbridge/corpusbridge.go`, `group.go`, `descriptions.go`; `internal/capcatalog/mcp.go` | `TestDCPV1856DocsGetByIDKeepsItsBytes`, `TestDCPV1856DocsGetByPath`, `TestDCPV1856DocsGetPathStaysInTheCorpus`, `TestDCPV1856DocsGetPathWithSeveralRecords`, `TestDCPV1856DocsGetTakesExactlyOneSelector`, `TestDCPV1856MCPGetByPathMatchesTheCLI`, `TestDCPV1856MCPGetByIDOverTheWire`, `TestRCFV1011DocsToolSchemas` |
 | DCP-V1-860..867 | `internal/doccorpus/web_imports.go`, `compile.go`, `encoding.go`; `internal/contextindex/webimportevidence.go`, `webimports.go`, `webresolve.go` | `TestDCPV1860WebImportRelations`, `TestDCPV1861WebImportInAdditionalRepository`, `TestDCPV1862WebImportPackage`, `TestDCPV1863WebImportStatements`, `TestDCPV1863WebImportWithoutAnchor`, `TestDCPV1862WebImportPackageReadsEachManifestOnce`, `TestDCPV1864WebImportForms`, `TestDCPV1864WebRegexScanIsLinear`, `TestDCPV1864WebRegexMarksKeepEveryAnswer`, `TestDCPV1864WebImportFileTypes`, `TestDCPV1864WebImportComputed`, `TestDCPV1865WebImportIdentifierClash`, `TestDCPV1865WebImportRelationClash`, `TestDCPV1865WebImportGoRelationClash`, `TestDCPV1865WebImportInventoryClash`, `TestDCPV1866WebImportRecordBound`, `TestDCPV1866WebImportSubjectBound`, `TestDCPV1866WebImportRefusedCorpus`, `TestDCPV1866WebImportNoRoomForGap`, `TestDCPV1867WebImportDerivationGuard`, `TestDCXV1471DerivationVersionGuard`, `TestDCPV1855RepositoryDerivationGuard` |
 
 ## Rollback

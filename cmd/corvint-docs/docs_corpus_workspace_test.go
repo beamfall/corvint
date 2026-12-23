@@ -223,12 +223,9 @@ func TestDCPV1853DocsCorpusGetByPath(t *testing.T) {
 	}
 }
 
-// TestDCPV1856MCPGetByPathMatchesTheCLI: corvint.docs_get by path answers over the wire with the
-// receipt `docs corpus get --path` prints, and names the broken rule of a wrong selection in its
-// -32602 data.
-func TestDCPV1856MCPGetByPathMatchesTheCLI(t *testing.T) {
-	t.Parallel()
-	app, _ := corpusWorkspaceRepos(t)
+// docsGetWireCorpus writes app's corpus.json, which declares the additional repository e2e.
+func docsGetWireCorpus(t *testing.T, app string) {
+	t.Helper()
 	revision := cemGit(t, app, "rev-parse", "HEAD")
 	manifest, code := corpusCLICode(t, app, "manifest", "--revision", revision, "--scope", "docs", "--scope", "e2e:pages", "--timestamp", "2026-10-28T00:00:00Z")
 	if code != "" {
@@ -240,16 +237,27 @@ func TestDCPV1856MCPGetByPathMatchesTheCLI(t *testing.T) {
 		t.Fatal(code)
 	}
 	cemWrite(t, app, "corpus.json", artifact)
-	call := func(id, arguments string) string {
-		return `{"jsonrpc":"2.0","id":` + id + `,"method":"tools/call","params":{"name":"corvint.docs_get","arguments":` + arguments + `}}`
-	}
+}
+
+// docsGetWireCall is one tools/call request of corvint.docs_get.
+func docsGetWireCall(id, arguments string) string {
+	return `{"jsonrpc":"2.0","id":` + id + `,"method":"tools/call","params":{"name":"corvint.docs_get","arguments":` + arguments + `}}`
+}
+
+// TestDCPV1856MCPGetByPathMatchesTheCLI: corvint.docs_get by path answers over the wire with the
+// receipt `docs corpus get --path` prints, and names the broken rule of a wrong selection in its
+// -32602 data.
+func TestDCPV1856MCPGetByPathMatchesTheCLI(t *testing.T) {
+	t.Parallel()
+	app, _ := corpusWorkspaceRepos(t)
+	docsGetWireCorpus(t, app)
 	responses := docsMCPChild(t, []string{"--root", app, "--corpus-artifact", "corpus.json"},
-		call("1", `{"path":"docs/login.md"}`),
-		call("2", `{"path":"docs/absent.md"}`),
-		call("3", `{"id":"native:file:docs/login.md","path":"docs/login.md"}`),
-		call("4", `{}`),
-		call("5", `{"id":"native:file:docs/login.md","repository":"e2e"}`),
-		call("6", `{"path":"pages/login.md","repository":"e2e"}`),
+		docsGetWireCall("1", `{"path":"docs/login.md"}`),
+		docsGetWireCall("2", `{"path":"docs/absent.md"}`),
+		docsGetWireCall("3", `{"id":"native:file:docs/login.md","path":"docs/login.md"}`),
+		docsGetWireCall("4", `{}`),
+		docsGetWireCall("5", `{"id":"native:file:docs/login.md","repository":"e2e"}`),
+		docsGetWireCall("6", `{"path":"pages/login.md","repository":"e2e"}`),
 	)
 	for id, c := range map[string][]string{"1": {"docs/login.md"}, "2": {"docs/absent.md"}, "6": {"pages/login.md", "--repository", "e2e"}} {
 		path := c[0]
@@ -278,5 +286,37 @@ func TestDCPV1856MCPGetByPathMatchesTheCLI(t *testing.T) {
 		if failure["code"] != float64(-32602) || data["reason"] != want[0] || data["code"] != want[0] || data["field"] != want[1] || !strings.Contains(message, want[2]) || data["retryable"] != false {
 			t.Errorf("call %s: %v", id, responses[id])
 		}
+	}
+}
+
+// TestDCPV1856MCPGetByIDOverTheWire: over the wire a valid call by ID still answers with the receipt
+// of `docs corpus get --id`, and names no path. A refused one is not byte-identical to what it was:
+// the arguments its -32602 data allows now include path and repository.
+func TestDCPV1856MCPGetByIDOverTheWire(t *testing.T) {
+	t.Parallel()
+	app, _ := corpusWorkspaceRepos(t)
+	docsGetWireCorpus(t, app)
+	responses := docsMCPChild(t, []string{"--root", app, "--corpus-artifact", "corpus.json"},
+		docsGetWireCall("1", `{"id":"native:file:docs/login.md"}`),
+		docsGetWireCall("2", `{"id":"native:file:docs/login.md","bogus":1}`),
+	)
+	out, code := corpusCLICode(t, app, "get", "--artifact", "corpus.json", "--id", "native:file:docs/login.md")
+	if code != "" {
+		t.Fatal(code)
+	}
+	result, _ := responses["1"]["result"].(map[string]any)
+	raw, err := json.Marshal(result["structuredContent"])
+	var cli, mcp doccorpus.Receipt
+	if err != nil || json.Unmarshal(raw, &mcp) != nil || json.Unmarshal([]byte(out), &cli) != nil {
+		t.Fatalf("%v %v", err, responses["1"])
+	}
+	if !reflect.DeepEqual(cli, mcp) || mcp.State != "ready" || strings.Contains(string(raw), "path_resolution") {
+		t.Errorf("the tool differs from the CLI:\nmcp %s\ncli %s", raw, out)
+	}
+	failure, _ := responses["2"]["error"].(map[string]any)
+	data, _ := failure["data"].(map[string]any)
+	allowed := []any{"caller_revision", "id", "limit", "path", "repository", "retirement"}
+	if failure["code"] != float64(-32602) || data["reason"] != "unknown-argument" || data["field"] != "arguments.bogus" || !reflect.DeepEqual(data["allowed"], allowed) {
+		t.Errorf("unknown member: %v", responses["2"])
 	}
 }

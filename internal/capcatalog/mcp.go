@@ -296,7 +296,7 @@ func corpusValidateRow() MCPTool {
 func corpusGetRow() MCPTool {
 	row := corpusRow("corvint.docs_get", AvailabilityStable, "One subject and its links, by id, legacy case id or file path", "get",
 		in("id", "Subject id, or legacy case id, to read; give id or path, not both."),
-		in("path", "Repository-relative path of the file whose subject to read; give id or path, not both."),
+		in("path", "Repository-relative path, at most 1024 bytes, of the file whose subject to read; give id or path, not both."),
 		in("repository", "Root commit or alias of the declared repository that holds path; only with path."))
 	row.Errors = errorsOf("corpus-input-unavailable", "corpus-path-ambiguous", "corpus-refused", "corpus-unavailable", "deadline-exceeded", "internal-error", collision)
 	return row

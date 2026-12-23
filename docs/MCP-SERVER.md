@@ -443,7 +443,7 @@ One subject and its links, by id, legacy case id or file path.
 - Input `offset`: Records to skip before this page, for a schema /2 artifact.
 - Input `retirement`: Which retired records to include: the corpus retirement filter.
 - Input `id`: Subject id, or legacy case id, to read; give id or path, not both.
-- Input `path`: Repository-relative path of the file whose subject to read; give id or path, not both.
+- Input `path`: Repository-relative path, at most 1024 bytes, of the file whose subject to read; give id or path, not both.
 - Input `repository`: Root commit or alias of the declared repository that holds path; only with path.
 - Output profile: `corvint-corpus-receipt/2`
 - Tool errors: `cancelled`, `server-busy`, `corpus-input-unavailable`, `corpus-path-ambiguous`, `corpus-refused`, `corpus-unavailable`, `deadline-exceeded`, `internal-error`, `corvint-envelope-terminator-collision`

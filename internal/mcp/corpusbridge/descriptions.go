@@ -86,7 +86,7 @@ var propertyDescriptions = map[string]string{
 
 var operationPropertyDescriptions = map[string]map[string]string{
 	"search": {"include": `"claims" adds claim hits ranked with the subject hits; "capabilities" adds the corpus capabilities to a compact receipt.`, "kind": "One subject kind, or a list of kinds, to keep."},
-	"get": {"id": "Subject ID, or legacy case ID; give id or path, not both.", "path": "Repository-relative path of one file, compared exactly as given, in place of id; give id or path, not both.",
+	"get": {"id": "Subject ID, or legacy case ID; give id or path, not both.", "path": "Repository-relative path of one file, at most 1024 bytes of UTF-8, compared exactly as given, in place of id; give id or path, not both.",
 		"repository": "With path: the root commit or alias of the declared repository that holds it (default the primary repository)."},
 	"claims":     {"query": "Free-text query ranking claims by their text; give one of path, paths, query or state.", "kind": "One claim kind, or a list of kinds, to keep."},
 	"locate":     {"query": "Free-text query ranking module and symbol subjects; give path, paths or query.", "kind": "With query: module, symbol or both."},

@@ -102,7 +102,9 @@ var docsGetByIDCases = []string{
 
 // TestDCPV1856DocsGetByIDKeepsItsBytes: a call with an ID returns the whole result it returned
 // before docs_get took a path. The recording was made with the code of commit 303ad6304, which
-// had no path form; only the timing in _meta is left out.
+// had no path form; only the timing in _meta is left out. It was made at the bridge, where a
+// refusal's error data is still null: the server adds that data, and its list of allowed arguments
+// now holds path and repository (TestDCPV1856MCPGetByIDOverTheWire in cmd/corvint-docs).
 func TestDCPV1856DocsGetByIDKeepsItsBytes(t *testing.T) {
 	t.Parallel()
 	root, _ := docsGetFixture(t)
@@ -293,6 +295,8 @@ func TestDCPV1856DocsGetTakesExactlyOneSelector(t *testing.T) {
 		"neither":                   {`{}`, "missing-argument", "arguments.id", "exactly one of id or path; neither was given"},
 		"neither, repository":       {`{"repository":"e2e"}`, "missing-argument", "arguments.id", "exactly one of id or path; neither was given"},
 		"repository without a path": {`{` + id + `,"repository":"e2e"}`, "invalid-argument", "arguments", "repository only with path"},
+		"path over the bound":       {`{"path":"` + strings.Repeat("a", 1025) + `"}`, "invalid-argument", "arguments.path", "at most 1024 bytes"},
+		"path over it in bytes":     {`{"path":"` + strings.Repeat("\u00e9", 600) + `"}`, "invalid-argument", "arguments.path", "at most 1024 bytes"},
 		"empty path":                {`{"path":""}`, "", "", ""},
 		"path of another type":      {`{"path":7}`, "", "", ""},
 		"empty repository":          {`{` + path + `,"repository":""}`, "", "", ""},
@@ -315,9 +319,15 @@ func TestDCPV1856DocsGetTakesExactlyOneSelector(t *testing.T) {
 			t.Errorf("%s: %+v", name, rpcErr.Data)
 		}
 	}
-	// The same bounds and refusals as an over-long id and an undeclared CLI repository.
+	// The path bound counts bytes: 1,024 of them are an ordinary miss, in any number of characters.
+	for _, long := range []string{strings.Repeat("a", 1024), strings.Repeat("\u00e9", 512)} {
+		if receipt, _, refused := docsGet(t, registry, `{"path":"`+long+`"}`); refused != nil || receipt.Miss != "no-match" {
+			t.Errorf("path of 1,024 bytes: %s %+v", receipt.Miss, refused)
+		}
+	}
+	// An over-long id keeps the refusal it had, and an undeclared repository has the CLI's.
 	for name, arguments := range map[string]string{
-		"path over the bound":    `{"path":"` + strings.Repeat("a", 1025) + `"}`,
+		"id over the bound":      `{"id":"` + strings.Repeat("a", 1025) + `"}`,
 		"undeclared alias":       `{` + path + `,"repository":"web"}`,
 		"undeclared root commit": `{` + path + `,"repository":"` + strings.Repeat("9", 40) + `"}`,
 	} {
