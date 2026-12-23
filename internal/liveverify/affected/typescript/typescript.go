@@ -118,6 +118,8 @@ type observation struct {
 	// that a test's name no longer makes a test (TJAA-V0-1187).
 	lazyRefs     []string
 	carriesReads bool
+	// loads are the Vitest configs, beside configs, that decide what the test loads (TJAA-V0-1189).
+	loads []string
 }
 
 type config struct {
@@ -542,7 +544,13 @@ func (language Language) observe(root *affected.Source, resolveAliases bool) (af
 	sort.Slice(configs, func(left, right int) bool { return configs[left].path < configs[right].path })
 	sort.Slice(scopes, func(left, right int) bool { return scopes[left].directory < scopes[right].directory })
 	observations := make([]observation, 0, len(owned))
-	vitestTests := readVitestMembership(root, files, configs, bodies)
+	var started *runnerBlocker // TJAA-V0-1188
+	if !resolveAliases {
+		if started, err = vitestInvocationBlocker(root, files, configs, bodies); err != nil {
+			return affected.Result{}, nil, nil, err
+		}
+	}
+	vitestTests := readVitestMembership(root, files, configs, bodies, started)
 	scans := scanOwned(owned, bodies)
 	for offset, relative := range owned {
 		body, readable := bodies[relative]
@@ -623,8 +631,9 @@ func (language Language) observe(root *affected.Source, resolveAliases bool) (af
 	// nearest alias config does, is no other loader and does not block.
 	var keep func(string) bool
 	var vitest vitestAliasProof
+	playwrightMode := resolveAliases
 	if len(aliasConfigs) != 0 && !resolveAliases {
-		vitest = proveVitestAliases(configs, observations, bodies, readTypeScriptAliases(bodies, frontierSet{}))
+		vitest = proveVitestAliases(configs, observations, bodies, readTypeScriptAliases(bodies, frontierSet{}), started)
 		if blocker, only := playwrightOnlyRunners(configs, scopes, observations, aliasFreeTests(observations, bodies, scopes, opaque, root.HeldIgnored()), vitest); !only {
 			keep = func(ref string) bool { return localPackage(importedPackage(ref), scopes) }
 			for _, relative := range aliasConfigs {
@@ -638,6 +647,12 @@ func (language Language) observe(root *affected.Source, resolveAliases bool) (af
 			frontier.pin(FrontierPathAlias, blocker.site)
 		}
 		resolveAliases = true
+	}
+	if !playwrightMode {
+		if started != nil && slices.ContainsFunc(observations, func(test observation) bool { return test.test && test.runner == runnerVitest }) {
+			frontier.raiseToken(FrontierConfig, started.site, started.token)
+		}
+		vitestConfigsRead(configs, observations, bodies, vitest.proven, frontier)
 	}
 	var aliases []typeScriptAliases
 	if resolveAliases {
@@ -857,6 +872,9 @@ func buildResult(observations []observation, configs []config, scopes []packageS
 		dataTokens[id] = append(append([]string(nil), observation.dataTokens...), observation.aliasTargets...)
 		refs[id] = stringSet(observation.refs)
 		direct[id] = make(map[string]bool)
+		for _, load := range observation.loads {
+			direct[id][load] = true
+		}
 		for _, configPath := range observation.configs {
 			direct[id][configPath] = true
 			// SLF-V1-005: every test of an evaluated config loads its setup and mapped modules.
@@ -1456,7 +1474,7 @@ func withoutBundlerQuery(ref string) string {
 }
 
 // loadingWord matches a word that can begin module loading anywhere, literal text included.
-var loadingWord = regexp.MustCompile(`\b(?:import|require)\b`)
+var loadingWord = regexp.MustCompile(`\b(?:import|require|vi|vitest|jest|` + strings.Join(mockLoaderNames, "|") + `)\b`)
 
 // ambiguousSlash returns the offset of the first code `/` that regexStart keeps as an ambiguous
 // division although reading it as a regular-expression literal that closes on the same line would

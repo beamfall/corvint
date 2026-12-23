@@ -315,6 +315,13 @@ func TestVitestAliasFaultCheck_V1_5844(t *testing.T) {
 	t.Run("dynamic", func(t *testing.T) {
 		vitestAliasFaultCheck(t, append([]string{"await import('@/%s');\n"}, static...), false)
 	})
+	// The calls that load or replace a module by name.
+	t.Run("mocks", func(t *testing.T) {
+		vitestAliasFaultCheck(t, append([]string{
+			"await vi.importActual('@/%s');\n", "vi.mock('@/%s');\n", "await vi.importMock('@/%s');\n",
+			"await vi.importActual<typeof import('@/%s')>('@/%s');\n", "vi.doMock('@/%s');\n", "vi.unmock('@/%s');\n",
+		}, static...), true)
+	})
 }
 
 func vitestAliasFaultCheck(t *testing.T, forms []string, exact bool) {

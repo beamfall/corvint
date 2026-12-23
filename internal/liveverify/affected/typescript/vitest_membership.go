@@ -24,8 +24,6 @@ type vitestMembership struct {
 var (
 	// vitestIncludeGlob is the part of the glob grammar globRegexp reads as picomatch does.
 	vitestIncludeGlob = regexp.MustCompile(`^[\w@./*?{},\- ]+$`)
-	// vitestMembershipFlag matches a script flag that changes which files a Vitest run collects.
-	vitestMembershipFlag = regexp.MustCompile(`(?:^|\s)(?:--(?:config|root|dir|workspace|project|typecheck|browser|configLoader)|-c|-r)(?:[\s=.]|$)`)
 	// vitestOtherSuffix matches the names that Vitest's benchmark and type-check modes collect.
 	vitestOtherSuffix = regexp.MustCompile(`(?i)\.bench(?:mark)?\.|-d\.`)
 )
@@ -43,8 +41,9 @@ var (
 )
 
 // readVitestMembership reads every Vitest config of the repository, or returns nil when one of
-// them, or a file that could be one, is not a literal the adapter reads.
-func readVitestMembership(root *affected.Source, files []string, configs []config, bodies map[string]string) *vitestMembership {
+// them, or a file that could be one, is not a literal the adapter reads, or when started names a
+// run of Vitest that is not a plain one (TJAA-V0-1188).
+func readVitestMembership(root *affected.Source, files []string, configs []config, bodies map[string]string, started *runnerBlocker) *vitestMembership {
 	read := &vitestMembership{includes: map[string][]*regexp.Regexp{}}
 	dedicated := map[string]bool{}
 	for _, config := range configs {
@@ -52,7 +51,7 @@ func readVitestMembership(root *affected.Source, files []string, configs []confi
 			dedicated[config.directory] = true
 		}
 	}
-	if len(dedicated) == 0 {
+	if len(dedicated) == 0 || started != nil {
 		return nil
 	}
 	// A workspace file, JSON included, adds projects with patterns of their own.
@@ -86,7 +85,7 @@ func readVitestMembership(root *affected.Source, files []string, configs []confi
 			continue
 		}
 		body, readable := bodies[name]
-		if !readable || strings.Contains(body, `\u`) || vitestMembershipScript(body) {
+		if !readable {
 			return nil
 		}
 		if strings.Contains(body, "vitest") && !read.configured(path.Dir(name)) {
@@ -94,17 +93,6 @@ func readVitestMembership(root *affected.Source, files []string, configs []confi
 		}
 	}
 	return read
-}
-
-// vitestMembershipScript reports whether a string of a package.json that names Vitest also holds
-// a flag that changes the files it collects.
-func vitestMembershipScript(body string) bool {
-	for _, line := range strings.Split(body, "\n") {
-		if strings.Contains(line, "vitest") && vitestMembershipFlag.MatchString(line) {
-			return true
-		}
-	}
-	return false
 }
 
 // configured reports whether Vitest started in directory finds one of the read configs, as it

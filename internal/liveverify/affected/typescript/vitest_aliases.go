@@ -26,7 +26,8 @@ type vitestAliases struct {
 type vitestAliasProof struct {
 	proven   map[string]bool
 	blockers map[string]runnerBlocker
-	// general is a blocker no config of its own names: a script, or a config of another name.
+	// general is a blocker no config of its own names: another way to start Vitest
+	// (TJAA-V0-1188), or a config of another name.
 	general *runnerBlocker
 	// directories hold the folders of the proven configs, for tests no config names.
 	directories []string
@@ -57,8 +58,8 @@ func (proof vitestAliasProof) any() bool {
 // proveVitestAliases reads the config Vitest loads in each folder: a vitest.config, or a
 // vite.config that no vitest.config is beside. Every one is held against every bare import of the
 // repository, so two that disagree prove neither (TJAA-V0-1174).
-func proveVitestAliases(configs []config, observations []observation, bodies map[string]string, aliases []typeScriptAliases) vitestAliasProof {
-	proof := vitestAliasProof{proven: map[string]bool{}, blockers: map[string]runnerBlocker{}}
+func proveVitestAliases(configs []config, observations []observation, bodies map[string]string, aliases []typeScriptAliases, started *runnerBlocker) vitestAliasProof {
+	proof := vitestAliasProof{proven: map[string]bool{}, blockers: map[string]runnerBlocker{}, general: started}
 	dedicated := map[string]bool{}
 	names := map[string]bool{}
 	for _, config := range configs {
@@ -87,10 +88,6 @@ func proveVitestAliases(configs []config, observations []observation, bodies map
 		case prefixedConfig(base, "vitest.config"):
 		case strings.Contains(base, "vitest.") && (strings.Contains(base, "config") || strings.Contains(base, "workspace") || strings.Contains(base, "projects")):
 			proof.block(runnerBlocker{site: name, token: runnerVitest})
-		case base == "package.json":
-			if at, token := vitestConfigFlag(bodies[name]); at >= 0 {
-				proof.block(runnerBlocker{site: lineSite(name, bodies[name], at), token: token})
-			}
 		}
 	}
 	if len(names) == 0 {
@@ -115,29 +112,6 @@ func proveVitestAliases(configs []config, observations []observation, bodies map
 func (proof *vitestAliasProof) block(blocker runnerBlocker) {
 	if proof.general == nil {
 		proof.general = &blocker
-	}
-}
-
-var vitestScriptFlag = regexp.MustCompile(`(?:^|\s)(--config|-c|--root|-r|--alias|--workspace|--project)(?:[\s=.]|$)`)
-
-// vitestConfigFlag returns the offset and spelling of the first flag of a package script that runs
-// Vitest with a config, folder or alias other than the one it finds itself.
-func vitestConfigFlag(body string) (int, string) {
-	for start := 0; ; {
-		found := strings.Index(body[start:], "vitest")
-		if found < 0 {
-			return -1, ""
-		}
-		at := start + found
-		opened := strings.LastIndexByte(body[:at], '"')
-		end := strings.IndexByte(body[at:], '"')
-		if opened < 0 || end < 0 {
-			return -1, ""
-		}
-		if match := vitestScriptFlag.FindStringSubmatch(body[opened+1 : at+end]); match != nil {
-			return at, match[1]
-		}
-		start = at + end
 	}
 }
 
@@ -231,7 +205,7 @@ func readVitestAliases(name, body string) *vitestAliases {
 	for _, key := range sortedKeys(table) {
 		_, rooted := properties["root"]
 		target, ok := vitestAliasTarget(table[key], directory, clean, imports, rooted)
-		if key == "" || strings.HasPrefix(key, ".") || strings.HasPrefix(key, "/") || strings.HasSuffix(key, "/") || !ok {
+		if key == "" || strings.HasPrefix(key, ".") || strings.HasPrefix(key, "/") || strings.HasSuffix(key, "/") || strings.Contains(key, ":") || !ok {
 			return refuse(at("alias"), "alias")
 		}
 		for _, other := range read.keys {
@@ -397,10 +371,10 @@ func (read *vitestAliases) compare(observations []observation, bodies map[string
 		nearest := nearestTypeScriptAliases(observation.path, aliases)
 		typeScript := strings.HasSuffix(observation.path, ".ts") || strings.HasSuffix(observation.path, ".tsx")
 		for _, ref := range observation.refs {
-			if strings.HasPrefix(ref, ".") || externalScheme(ref) {
+			key, target, claimed := read.target(ref)
+			if !claimed && (strings.HasPrefix(ref, ".") || externalScheme(ref)) {
 				continue
 			}
-			key, target, claimed := read.target(ref)
 			if nearest == nil || !nearest.valid || !typeScript && !nearest.allowJS {
 				if claimed {
 					refuse(key)
