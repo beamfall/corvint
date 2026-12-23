@@ -4,6 +4,7 @@ package main
 import (
 	"context"
 	"crypto/sha256"
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -247,12 +248,143 @@ func TestUnpushedTagRefused_PRR_V1_004(t *testing.T) {
 	wantRefusal(t, err, "candidate-tag-not-pushed", `the remote has ""`)
 
 	repo.git("remote", "add", "self", repo.root)
-	worktree := filepath.Join(t.TempDir(), "worktree")
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	worktree := filepath.Join(home, "worktree.git")
 	repo.git("worktree", "add", "--quiet", "--detach", worktree)
-	for _, remote := range []string{".", "self", repo.root, "file://" + repo.root, filepath.Join(repo.root, ".git"), worktree} {
+	dir, base := filepath.Split(repo.root)
+	encoded := fmt.Sprintf("%s%%%02x%s", dir, base[0], base[1:])
+	for _, remote := range []string{".", "self", repo.root, "file://" + repo.root, filepath.Join(repo.root, ".git"), worktree,
+		// Git opens the clone under each of these addresses too.
+		"file://" + encoded, "file://localhost" + repo.root, repo.root + "/",
+		strings.TrimSuffix(worktree, ".git"), filepath.Join(worktree, ".git"), "~/worktree",
+	} {
+		repo.git("ls-remote", "--exit-code", "--", remote, "refs/tags/"+firstCandidateTag)
 		req.Remote = remote
 		_, err := drawFromTag(ctx, req)
 		wantRefusal(t, err, "candidate-tag-not-pushed", "is this repository")
+	}
+}
+
+// While a record with one seed is on disk or in the history, nothing made from
+// another seed is proved, even when the moved tag has that seed.
+func TestSecondDrawRecordRefused_PRR_V1_004(t *testing.T) {
+	remove := func(t *testing.T, r realDraw, record string) {
+		if err := os.Remove(record); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for name, first := range map[string]func(*testing.T, realDraw, string){
+		"committed": func(t *testing.T, r realDraw, record string) { r.repo.commit("record the draw") },
+		"deleted": func(t *testing.T, r realDraw, record string) {
+			r.repo.commit("record the draw")
+			remove(t, r, record)
+			r.repo.commit("delete the draw")
+		},
+		"unreadable in history": func(t *testing.T, r realDraw, record string) {
+			if err := os.WriteFile(record, []byte("{}{}\n"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			r.repo.commit("break the draw")
+			remove(t, r, record)
+			r.repo.commit("delete the draw")
+		},
+		"on disk": func(t *testing.T, r realDraw, record string) {
+			r.repo.git("commit", "--quiet", "--allow-empty", "-m", "main moves on")
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			ctx := context.Background()
+			r := newRealDraw(t, strings.Repeat("c", 40), nil)
+			record := filepath.Join(r.pools, "draw.json")
+			writeJSON(t, record, r.d)
+			if code, out := cli(append([]string{"verify-draw", "--draw", record}, r.flags()...)...); code != 0 {
+				t.Fatalf("the first draw: exit %d: %s", code, out)
+			}
+			first(t, r, record)
+			if name != "unreadable in history" {
+				if code, out := cli(append([]string{"verify-draw", "--draw", r.draw}, r.flags()...)...); code != 0 {
+					t.Fatalf("the first draw: exit %d: %s", code, out)
+				}
+			}
+			moveSeedTag(r.repo)
+			second, err := computeDraw(boundedRead, r.pools, r.repo.git("rev-parse", "HEAD"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			second.Tag = firstCandidateTag
+			dir := t.TempDir()
+			draw, checks, list := filepath.Join(dir, "draw.json"), filepath.Join(dir, "checks.json"), filepath.Join(dir, "list.json")
+			writeJSON(t, draw, second)
+			writeJSON(t, checks, listChecks(second))
+			for _, args := range [][]string{
+				{"verify-draw", "--draw", draw},
+				{"freeze-list", "--draw", draw, "--checks", checks, "--rule", r.rule, "--out", list},
+			} {
+				if code, out := cli(append(args, r.flags()...)...); code != 1 || !strings.Contains(out, "refused: held-out-already-drawn") {
+					t.Fatalf("%s: exit %d: %s", args[0], code, out)
+				}
+			}
+			if name == "on disk" {
+				return // the gate refuses the modified checkout first
+			}
+			l, err := freezeList(second, listChecks(second), testRule(), poolsIn(t, r.pools))
+			if err != nil {
+				t.Fatal(err)
+			}
+			writeHashed(t, list, l)
+			_, err = heldoutGate(ctx, gateRequest{Repo: r.repo.root, Remote: "origin", Tag: firstCandidateTag, List: list, Pools: r.pools,
+				Rule: r.rule, Family: "go", Checkout: r.repo.root, Box: "fixture-box", OS: "linux"})
+			wantRefusal(t, err, "held-out-already-drawn")
+		})
+	}
+}
+
+// A shallow clone cannot show every record, so no real draw is proved in it.
+func TestShallowCloneProvesNoDraw_PRR_V1_004(t *testing.T) {
+	r := newRealDraw(t, strings.Repeat("c", 40), nil)
+	clone := filepath.Join(t.TempDir(), "clone")
+	r.repo.git("clone", "--quiet", "--depth", "1", "--branch", firstCandidateTag, "file://"+r.repo.root, clone)
+	pools := filepath.Join(clone, filepath.FromSlash(poolsDir))
+	q := drawRequest{Repo: clone, Remote: "origin", Tag: firstCandidateTag, Pools: pools, Out: filepath.Join(pools, "draw.json")}
+	_, err := proveDraw(context.Background(), q, r.d)
+	wantRefusal(t, err, "history-incomplete")
+	_, err = drawFromTag(context.Background(), q)
+	wantRefusal(t, err, "history-incomplete")
+}
+
+// Neither a replace ref nor a graft hides a deleted record, and an inherited
+// variable does not bring them back.
+func TestReplacedHistoryRefused_PRR_V1_004(t *testing.T) {
+	for name, hide := range map[string]func(*testing.T, realDraw){
+		"replace ref": func(t *testing.T, r realDraw) { r.repo.git("replace", "--graft", "HEAD") },
+		"graft file": func(t *testing.T, r realDraw) {
+			r.repo.git("config", "advice.graftFileDeprecated", "false")
+			r.repo.write(".git/info/grafts", r.repo.git("rev-parse", "HEAD")+"\n")
+		},
+		"inherited graft file": func(t *testing.T, r realDraw) {
+			grafts := filepath.Join(t.TempDir(), "grafts")
+			if err := os.WriteFile(grafts, []byte(r.repo.git("rev-parse", "HEAD")+"\n"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			t.Setenv("GIT_GRAFT_FILE", grafts)
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Setenv("GIT_NO_REPLACE_OBJECTS", "")
+			r := newRealDraw(t, strings.Repeat("c", 40), nil)
+			record := filepath.Join(r.pools, "draw.json")
+			writeJSON(t, record, r.d)
+			r.repo.commit("record the draw")
+			if err := os.Remove(record); err != nil {
+				t.Fatal(err)
+			}
+			r.repo.commit("delete the draw")
+			moveSeedTag(r.repo)
+			hide(t, r)
+			_, err := drawFromTag(context.Background(), drawRequest{Repo: r.repo.root, Remote: "origin", Tag: firstCandidateTag, Pools: r.pools, Out: record})
+			wantRefusal(t, err, "held-out-already-drawn", "holds or removes")
+		})
 	}
 }
 

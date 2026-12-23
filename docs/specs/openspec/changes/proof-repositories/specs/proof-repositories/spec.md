@@ -130,9 +130,12 @@ failed check; it MUST NOT be replaced, and no family MUST be redrawn. (G12; owne
 (2026-11-10))
 
 Proposed 2026-12-22, not accepted by the owner: a real draw MUST read the pools in
-`benchmarks/proof-repositories/heldout/` and record itself as `draw.json` there. If any commit in the
-clone holds or removes that record, also on a merged side branch, a real draw MUST be refused. The tag
-counts as pushed only if a repository other than the clone itself has it under its exact name.
+`benchmarks/proof-repositories/heldout/` and record itself as `draw.json` there. If any commit that a
+ref of the clone reaches holds or removes that record, also on a merged side branch, a real draw MUST
+be refused. A real draw record or drawn list MUST be refused if the `draw.json` there, on disk or in
+any such commit, has another seed or cannot be read. The tag counts as pushed only if the remote has
+it under its exact name at the same commit, and the address of the remote is not a local path or a
+`file://` URL of the clone itself or of one of its worktrees.
 
 Earlier wording, superseded by H3: owner decision R21 (2026-11-09) named fastapi, solidus and
 payload as a fixed list, with a failing one going back to the owner with a replacement from its
@@ -168,6 +171,19 @@ pool; A14 (decided 2026-11-09 under R42) added helm/helm with alternate go-task/
 - **GIVEN** a committed draw record and a copy of the sealed pools in another directory
 - **WHEN** the seed tag is moved and a draw from the copy is requested
 - **THEN** it refuses with `draw-invalid`
+
+#### Scenario: Second record made by hand (proposed 2026-12-22)
+
+- **GIVEN** a committed draw record and a seed tag that was then moved
+- **WHEN** a record or a drawn list with the new seed is given to `verify-draw`, `freeze-list` or
+  `gate-heldout`
+- **THEN** it refuses with `held-out-already-drawn`
+
+#### Scenario: Clone as its own remote (proposed 2026-12-22)
+
+- **GIVEN** a seed tag that exists only in the clone
+- **WHEN** a draw is requested with the clone's own path or `file://` URL as the remote
+- **THEN** it refuses with `candidate-tag-not-pushed`
 
 ### Requirement: PRR-V1-005 Untouched means untouched
 

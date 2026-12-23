@@ -82,9 +82,11 @@ A review of the first version led to these decisions:
   and a candidate tag without sealed pools, are refused.
 - A real draw reads the pools in `benchmarks/proof-repositories/heldout/` and is recorded as
   `draw.json` there; any other place is refused with `draw-invalid`. The search for an earlier record
-  uses the full history, so a record deleted on a merged side branch counts. A tag counts as pushed
-  only under its exact name on a remote that is not the clone itself. This text is proposed in
-  PRR-V1-004.
+  uses the full history of every ref, without replace refs and grafts, so a record deleted on a
+  merged side branch counts. A commit that no ref reaches is not searched; that is a stated limit.
+  `verify-draw`, `freeze-list` and the gate refuse a seed that differs from any record found there.
+  A tag counts as pushed only under its exact name on a remote whose address is not a local path or
+  `file://` URL of the clone itself. This text is proposed in PRR-V1-004.
 - For a few commits this branch proposed `v1.0.0-rc.5` as the seed tag. The reason given was wrong:
   the commit of `v1.0.0-rc.4` holds the four pool files and their hash files. The proposal was
   reverted and the seed tag stays `v1.0.0-rc.4`.
