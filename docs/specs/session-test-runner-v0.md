@@ -109,7 +109,8 @@ of every requirement below and the binding gate until this spec is promoted.
   `typescript-javascript-affected-adapter-v0.md` requires), so the runner compiles only those
   targets' dependency closure. Corvint SHALL NOT run a separate whole-repository build first, and
   SHALL NOT claim build or isolation guarantees stronger than the runner supplies (LPCV-V0-025).
-- `STR-V0-006`: Adapter argv SHALL be typed with no shell. Environment, AFP-V0-023 `test-confine`
+- `STR-V0-006`: (rule (f) exception for `GO_TEST_P=$(GO_TEST_P)` accepted 2026-12-22 by the owner; V1-4803)
+  Adapter argv SHALL be typed with no shell. Environment, AFP-V0-023 `test-confine`
   wrapper and cache policy SHALL equal the repository's full-suite invocation; only the target set
   may differ between narrowed and `FULL` runs (as AFP-V0-028 requires in CI). Locally the Go
   environment and flags come from the declaration (STR-V0-003), and the Makefile SHALL delegate

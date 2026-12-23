@@ -7,7 +7,7 @@ Owning capability spec: `docs/specs/traceability-test-gate-v0.md` (existing, pre
 Requirement IDs this change adds: TTG-V0-960 to TTG-V0-963 (block TTG-V0-960 to TTG-V0-969 is
 reserved for this change)
 Requirement IDs this change modifies: none
-Intent status: proposed (written 2026-11-11; only the owner can accept it)
+Intent status: accepted (owner answer 2026-12-22, "approved"; written 2026-11-11)
 Delivery status: not-started
 Written before dispatch: yes. No lane has been started for this change.
 

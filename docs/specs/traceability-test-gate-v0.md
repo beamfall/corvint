@@ -130,7 +130,7 @@ arguments, and requires only `git` and `perl` on `PATH`.
   gate's output, and MUST fail, naming the row, while the name is declared. Failure mode: a row
   keeps the marker after its requirement gains a new test under another name; the row then names
   no live evidence, which the marker count keeps visible. Non-goal: proving the test once existed.
-- `TTG-V0-960`: (proposed 2026-11-11 in change `traceability-gate-upgrade`; V1-4803; delivery
+- `TTG-V0-960`: (accepted 2026-12-22 by the owner, change `traceability-gate-upgrade`; V1-4803; delivery
   experimental) In a traceability row, the gate MUST treat a checked test name that is followed at
   once by `/` and a requirement ID as a subtest citation `TestName/REQ-ID`. A requirement ID is the
   longest text at that position matching `[A-Z][A-Z0-9]*(-[A-Z0-9]+)*-[0-9]+`; text after it, such
@@ -143,7 +143,7 @@ arguments, and requires only `git` and `perl` on `PATH`.
   not recognised, because those markers are read only right after the name. Non-goal: requiring the
   ID in the body of a plain `TestName` citation. Rollback: remove the subtest branch and its
   fixtures.
-- `TTG-V0-961`: (proposed 2026-11-11 in change `traceability-gate-upgrade`; V1-4803; delivery
+- `TTG-V0-961`: (accepted 2026-12-22 by the owner, change `traceability-gate-upgrade`; V1-4803; delivery
   experimental) For a subtest citation `TestName/REQ-ID`, the gate MUST fail unless the body of at
   least one tracked declaration of `TestName` contains `REQ-ID`. The body is the declaration line of
   TTG-V0-001 alone when that line closes every brace it opens and its last brace is a closing one,
@@ -160,7 +160,7 @@ arguments, and requires only `git` and `perl` on `PATH`.
   raw string ends the body there, so an ID after it is not seen and the citation is refused, and the
   failure line says where the body was read to so the test can move the ID above that line or indent
   the string.
-- `TTG-V0-962`: (proposed 2026-11-11 in change `traceability-gate-upgrade`; V1-4803; delivery
+- `TTG-V0-962`: (accepted 2026-12-22 by the owner, change `traceability-gate-upgrade`; V1-4803; delivery
   experimental) With `--range BASE..HEAD` the gate MUST compare the tree of the merge base of BASE
   and HEAD (`git merge-base BASE HEAD`) with the tree of HEAD, so a BASE that has moved past the
   point HEAD branched from reports nothing HEAD did not change. When BASE and HEAD have no merge
@@ -182,7 +182,7 @@ arguments, and requires only `git` and `perl` on `PATH`.
   at the merge base by its 12-character commit prefix. Non-goal: expanding a written range of IDs;
   only IDs written in full count. Failure mode: until CI runs the range form, the rule holds only
   where someone runs it.
-- `TTG-V0-963`: (proposed 2026-11-11 in change `traceability-gate-upgrade`; V1-4803; delivery
+- `TTG-V0-963`: (accepted 2026-12-22 by the owner, change `traceability-gate-upgrade`; V1-4803; delivery
   experimental) A traceability row at HEAD that holds a requirement ID in its first cell and the
   text `(untested: REASON)`, where REASON has at least one non-space character, MUST exempt that
   requirement from TTG-V0-962. The gate MUST print one added line
