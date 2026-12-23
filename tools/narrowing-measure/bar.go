@@ -31,6 +31,20 @@ type thresholds struct {
 	MinimumPullRequests int `json:"minimumPullRequests"`
 }
 
+// problem says why the values are no bar, or nothing.
+func (t thresholds) problem() string {
+	for _, percent := range []int{t.NarrowedPercent, t.CostRatioPercent, t.ExcludedPercent} {
+		if percent < 1 || percent > 100 {
+			return "a percentage is outside 1 to 100"
+		}
+	}
+	// The spec fixes these floors; a bar may be stricter and never looser.
+	if t.NarrowedPercent < 60 || t.CostRatioPercent > 50 || t.ExcludedPercent > 5 || t.MinimumPullRequests < minimumWindow {
+		return "a threshold is looser than NMS-V1-001, 002, 005 or 006 allows"
+	}
+	return ""
+}
+
 // listPin names one frozen PR list, beside the bar file, by its SHA-256.
 type listPin struct {
 	Path   string `json:"path"`
@@ -123,15 +137,8 @@ func (b barFile) validate() error {
 	if b.Status != statusProposed && b.Status != statusFrozen {
 		return bad("status %q is neither %q nor %q", b.Status, statusProposed, statusFrozen)
 	}
-	t := b.Thresholds
-	for _, percent := range []int{t.NarrowedPercent, t.CostRatioPercent, t.ExcludedPercent} {
-		if percent < 1 || percent > 100 {
-			return bad("a percentage is outside 1 to 100")
-		}
-	}
-	// The spec fixes these floors; a bar may be stricter and never looser.
-	if t.NarrowedPercent < 60 || t.CostRatioPercent > 50 || t.ExcludedPercent > 5 || t.MinimumPullRequests < 100 {
-		return bad("a threshold is looser than NMS-V1-001, 002, 005 or 006 allows")
+	if problem := b.Thresholds.problem(); problem != "" {
+		return bad("%s", problem)
 	}
 	seen := []string{}
 	for _, entry := range b.Runners {

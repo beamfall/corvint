@@ -70,7 +70,7 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	case "measure":
 		return runMeasure(ctx, args[1:], stdout, stderr)
 	case "replay", "agreement":
-		return runReplay(args[0], args[1:], stdout, stderr)
+		return runReplay(ctx, args[0], args[1:], stdout, stderr)
 	case "release":
 		return runRelease(args[1:], stdout, stderr)
 	}

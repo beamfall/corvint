@@ -10,7 +10,9 @@ import (
 	"testing"
 
 	"github.com/Beamfall/corvint/internal/sessiontest"
+	"github.com/Beamfall/corvint/internal/testduration"
 	"github.com/Beamfall/corvint/internal/testid"
+	"github.com/Beamfall/corvint/internal/testrunner/contract"
 )
 
 func TestNMSV1010ReplayReportsSelectionSizeOnly(t *testing.T) {
@@ -68,13 +70,24 @@ func releaseOf(candidate, rc map[string]runnerReport, reasons map[string]string)
 func releaseReports(commit string, failing ...string) map[string]runnerReport {
 	reports := map[string]runnerReport{}
 	for _, name := range allRunners {
-		report := runnerReport{Profile: reportProfile, Runner: name, Commit: commit, BarSHA256: "bar", Status: statusPublishOnly, Reasons: []string{}, FaultProof: goodProof()}
+		whole := 1.0
+		report := runnerReport{Profile: reportProfile, Runner: name, Commit: commit, BarSHA256: fixtureBarHash, Thresholds: fixtureThresholds(), Status: statusPublishOnly,
+			Reasons: []string{}, FaultProof: goodProof(), ListedPullRequests: 100}
+		narrowed := 100
 		if slices.Contains(blocking, name) {
 			report.Status = statusPass
 		}
 		if slices.Contains(failing, name) {
-			report.Status, report.Reasons = statusFail, []string{reasonRateLow}
+			report.Status, report.Reasons, narrowed = statusFail, []string{reasonRateLow}, 59
 		}
+		for at, pull := range fixtureList(100).PullRequests {
+			result := pullResult{Number: pull.Number, HeadSHA: pull.HeadSHA, Tier: contract.TierLine, Narrowed: true, SelectedUnits: 1, SuiteUnits: 10, Cost: testduration.Cost([]*int64{ms(100)}, []*int64{ms(100), ms(900)})}
+			if at >= narrowed {
+				result.Tier, result.Narrowed, result.FullReason, result.Cost = contract.TierFull, false, "wide", testduration.Figure{Ratio: &whole}
+			}
+			report.PullRequests = append(report.PullRequests, result)
+		}
+		report.summarize()
 		reports[name] = report
 	}
 	return reports
@@ -203,7 +216,7 @@ func TestNMSV1007And010And011Commands(t *testing.T) {
 		store.add(t, pair(fixtureRun(t, testid.Go, pull, sessiontest.ScopeNarrowed, "", suiteUnits(testid.Go)[:1])))
 	}
 	for name, want := range map[string]string{"replay": `"selectionShareMedian": 0.1`, "agreement": `"agreeingPullRequests": 100`} {
-		code, stdout, stderr := tool(name, "--list", filepath.Join(dir, "list.json"), "--runner", "go", "--commit", measuredCommit, "--evidence", store.store.Dir, "--manifests", store.manifests)
+		code, stdout, stderr := tool(name, "--list", filepath.Join(dir, "list.json"), "--list-sha256", digest(data), "--runner", "go", "--commit", measuredCommit, "--evidence", store.store.Dir, "--manifests", store.manifests)
 		if code != 0 || !strings.Contains(stdout, want) {
 			t.Fatalf("%s: exit %d\n%s%s", name, code, stdout, stderr)
 		}
@@ -383,5 +396,131 @@ func TestNMSV1007ReleaseCommandNeedsBothCommits(t *testing.T) {
 	odd := writeJSON(t, filepath.Join(dir, "odd.json"), with(releaseReports(measuredCommit), testid.Go, func(r *runnerReport) { r.Status = "GREAT" })[testid.Go])
 	if code, _, stderr := tool("release", "--candidate-commit", measuredCommit, "--candidate", odd); code != 1 || !strings.Contains(stderr, "release-report-invalid") {
 		t.Fatalf("unknown status: exit %d %s", code, stderr)
+	}
+}
+
+// release reads files a person can edit. It takes only what measure writes.
+func TestNMSV1007ReportMustAgreeWithItself(t *testing.T) {
+	encodedReport := func(t *testing.T, runner string, change func(*runnerReport)) string {
+		return encoded(t, with(releaseReports(measuredCommit), runner, change)[runner])
+	}
+	release := func(t *testing.T, body string) (int, string) {
+		name := writeFile(t, filepath.Join(t.TempDir(), "report.json"), []byte(body))
+		code, stdout, stderr := tool("release", "--candidate-commit", measuredCommit, "--candidate", name)
+		return code, stdout + stderr
+	}
+	same := func(*runnerReport) {}
+	if _, out := release(t, encodedReport(t, testid.Go, same)); strings.Contains(out, "release-report-invalid") {
+		t.Fatalf("the unchanged report is refused: %s", out)
+	}
+	for name, change := range map[string]func(*runnerReport){
+		"no bar hash":                 func(r *runnerReport) { r.BarSHA256 = "" },
+		"a bar hash that is not one":  func(r *runnerReport) { r.BarSHA256 = "bar" },
+		"a fault set that is no hash": func(r *runnerReport) { r.FaultProof.FaultSetSHA256 = "faults" },
+		"no pre-registration":         func(r *runnerReport) { r.FaultProof.PreregistrationSHA256 = "" },
+		"PASS with a miss":            func(r *runnerReport) { r.FaultProof.Misses = []string{"c1 f1 go:p0::TestA"} },
+		"PASS with a reason":          func(r *runnerReport) { r.Reasons = []string{reasonRateLow} },
+		"PASS without a proof":        func(r *runnerReport) { r.FaultProof.Reason = reasonProofMissing },
+		"PASS with no suite":          func(r *runnerReport) { r.FaultProof.SuiteTests = 0; r.summarize() },
+		"PASS over the excluded cap":  func(r *runnerReport) { r.FaultProof.ExcludedTests = 6; r.summarize() },
+		"a negative test count":       func(r *runnerReport) { r.FaultProof.ExcludedTests = -1; r.summarize() },
+		"a negative PR count":         func(r *runnerReport) { r.MeasuredPullRequests = -1 },
+		"no measured PRs": func(r *runnerReport) {
+			r.PullRequests, r.ListedPullRequests = nil, 0
+			r.summarize()
+		},
+		"99 measured PRs": func(r *runnerReport) {
+			r.PullRequests, r.ListedPullRequests = r.PullRequests[:99], 99
+			r.summarize()
+		},
+		"a cost that is not its times": func(r *runnerReport) { r.PullRequests[0].Cost.SelectedMs = 999 },
+		"PASS over the cost bar": func(r *runnerReport) {
+			for at := range r.PullRequests {
+				r.PullRequests[at].Cost = testduration.Cost([]*int64{ms(600)}, []*int64{ms(600), ms(400)})
+			}
+			r.summarize()
+		},
+		"a looser bar":            func(r *runnerReport) { r.Thresholds.MinimumPullRequests = 10 },
+		"a PR measured twice":     func(r *runnerReport) { r.PullRequests[1].HeadSHA = r.PullRequests[0].HeadSHA },
+		"a listed PR unaccounted": func(r *runnerReport) { r.ListedPullRequests = 101 },
+		"PASS with a NOT_RUN PR": func(r *runnerReport) {
+			r.ListedPullRequests, r.NotRunPullRequests = 101, []pullReason{{101, reasonRunPartial}}
+		},
+		"another narrowed count": func(r *runnerReport) { r.PullRequests[0].Narrowed = false },
+		"another median":         func(r *runnerReport) { r.PullRequests[0].Cost.Ratio = nil },
+		"PASS under the rate": func(r *runnerReport) {
+			*r = releaseReports(measuredCommit, testid.Go)[testid.Go]
+			r.Status, r.Reasons = statusPass, []string{}
+		},
+		"FAIL that hides its miss": func(r *runnerReport) { r.Status, r.Reasons = statusFail, []string{reasonMiss} },
+		"PUBLISH-ONLY for Go":      func(r *runnerReport) { r.Status = statusPublishOnly },
+	} {
+		if code, out := release(t, encodedReport(t, testid.Go, change)); code != 1 || !strings.Contains(out, "release-report-invalid") {
+			t.Errorf("%s: exit %d %s", name, code, out)
+		}
+	}
+	whole := encodedReport(t, testid.Go, same)
+	for name, body := range map[string]string{
+		"an unknown member":     strings.Replace(whole, `{`, `{"extra":1,`, 1),
+		"a second status":       strings.TrimSuffix(encoded(t, releaseReports(measuredCommit, testid.Go)[testid.Go]), "}") + `,"status":"PASS"}`,
+		"a status in capitals":  strings.TrimSuffix(whole, "}") + `,"STATUS":"PASS"}`,
+		"a member left out":     strings.Replace(whole, `"costNotMeasured":0,`, ``, 1),
+		"a second document":     whole + whole,
+		"another status member": strings.Replace(whole, `"status":"PASS"`, `"Status":"PASS"`, 1),
+	} {
+		if code, out := release(t, body); code != 1 || !strings.Contains(out, "release-report-invalid") {
+			t.Errorf("%s: exit %d %s", name, code, out)
+		}
+	}
+}
+
+// Every status measure writes is a report release reads.
+func TestNMSV1007ReportsOfMeasureAreRead(t *testing.T) {
+	list := fixtureList(100)
+	good := func(narrowed int) evidence { return inMemory(t, testid.Go, list, narrowed, 3, nil) }
+	broken := func(status, reason string) faultProof {
+		return faultProof{Status: status, Reason: reason, Detail: "a & b < c", Misses: []string{}}
+	}
+	missed := goodProof()
+	missed.Status, missed.Reason, missed.Misses = proofMiss, reasonMiss, []string{"c1 f1 go:p0::TestA"}
+	stale := goodProof()
+	stale.Reason = reasonProofStale
+	damaged := good(100)
+	damaged.damaged, damaged.problems = true, []string{reasonStoreDamaged + ": x"}
+	unmeasured := inMemory(t, testid.Go, list, 100, 3, func(plan, _ []fixtureUnit) { plan[0].time = nil })
+	partial := good(100)
+	delete(partial.byHead, list.PullRequests[0].HeadSHA)
+	noTimes := inMemory(t, testid.Go, list, 100, 3, func(_, full []fixtureUnit) { full[0].time = nil })
+	for name, test := range map[string]struct {
+		runner string
+		list   replayList
+		found  evidence
+		proof  faultProof
+		want   string
+	}{
+		"PASS":           {testid.Go, list, good(100), goodProof(), statusPass},
+		"publish-only":   {testid.RSpec, list, inMemory(t, testid.RSpec, list, 10, 3, nil), goodProof(), statusPublishOnly},
+		"below the bar":  {testid.Go, list, good(10), goodProof(), statusFail},
+		"no times":       {testid.Go, list, noTimes, goodProof(), statusFail},
+		"plan times":     {testid.Go, list, unmeasured, goodProof(), statusPass},
+		"small list":     {testid.Go, fixtureList(3), good(100), goodProof(), statusInvalid},
+		"miss":           {testid.Go, list, good(100), missed, statusFail},
+		"stale proof":    {testid.Go, list, good(100), stale, statusNotRun},
+		"no proof":       {testid.Go, list, good(100), broken(statusNotRun, reasonProofMissing), statusFail},
+		"damaged store":  {testid.Go, list, damaged, goodProof(), statusNotRun},
+		"a PR not run":   {testid.Go, list, partial, goodProof(), statusNotRun},
+		"nothing at all": {testid.Go, list, evidence{}, broken(statusNotRun, reasonProofMissing), statusFail},
+	} {
+		report := measureFixture(test.runner, test.list, test.found, test.proof)
+		if report.Status != test.want {
+			t.Fatalf("%s: measure gives %s %v, want %s", name, report.Status, report.Reasons, test.want)
+		}
+		file := filepath.Join(t.TempDir(), "report.json")
+		if err := writeReport(nil, file, report); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := readReports([]string{file}); err != nil {
+			t.Errorf("%s: %v", name, err)
+		}
 	}
 }

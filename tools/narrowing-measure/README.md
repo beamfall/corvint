@@ -21,13 +21,20 @@ GOTOOLCHAIN=local go build -o /tmp/fault-harness ./tools/fault-harness
 `COMMAND --help` prints the flags and an example. Exit 0 is PASS, PUBLISH-ONLY, an OK list or a
 frozen bar; 1 is any other status or a refusal; 2 is an invocation error.
 
-`replay.sh` records the run evidence, several repositories or several clones of one repository side by
-side; `replay.sh --help` has its form. It checks out and cleans the clones it is given, so it refuses
-one that holds modified, untracked or ignored files, and it locks each clone and each job name. An
-output directory belongs to one clean Corvint build. `--timings-only` is a rehearsal: it keeps wall
-times and exit statuses, and deletes everything `measure` could read. It refuses a clone that already
-has run evidence. Pass each clone's store as `--evidence` and each job's directory as `--manifests`;
-both flags repeat. The same manifest given twice is refused.
+`replay.sh` records the run evidence, several repositories or several clones of one repository side
+by side; `replay.sh --help` has its form. It checks out and cleans the clones it is given, so it
+refuses one that holds modified, untracked or ignored files, and it locks each clone and each job
+name. An output directory belongs to one clean Corvint build, and each job name in it to one PR
+list: another list under the same name is refused. `--timings-only` is a rehearsal: it keeps wall
+times and exit statuses, and deletes everything `measure` could read and `corvint/test-run.json`,
+the last receipt of `corvint test`. It refuses a clone that already has either one. Pass each
+clone's store as `--evidence` and each job's directory as `--manifests`; both flags repeat. The same
+manifest given twice is refused.
+
+A run the host cut off leaves an `INCOMPLETE` receipt. Run the same manifest again to repair it: the
+complete receipt counts and the report states the other as `run-evidence-superseded`. Two cases stay
+refused as `run-evidence-partial` and need a new store: two complete runs of one manifest, and a
+failure or timeout before the cut that the complete run does not show.
 
 After the measurement:
 
@@ -38,12 +45,17 @@ After the measurement:
 - `agreement` compares the runner's own outcome in the plan run and in the forced full run of each PR
   (NMS-V1-011). A PR without a forced full run is excluded and counted. `narrowedPullRequests` says
   how many compared plans were narrowed; a plan that ran in full agrees by construction.
-- Both record the list's SHA-256 and mode. When fewer PRs were compared or replayed than NMS-V1-010
-  sets (200 for Corvint, 50 for a held-out repository, 100 for any other), `countStatus` is
-  `replay-source-too-small`, the message names the repository and both counts, and the exit is 1.
+  `agreeingByFailingPullRequests` and the message say how many PRs agree because both runs failed.
+- Both need the PR list as it was frozen: committed in its repository, or with its hash given as
+  `--list-sha256`. `listBinding` in the report says which. Both record the list's SHA-256 and mode.
+  When fewer PRs were compared or replayed than NMS-V1-010 sets (200 for Corvint, 50 for a held-out
+  repository, 100 for any other), `countStatus` is `replay-source-too-small`, the message names the
+  repository and both counts, and the exit is 1.
 - `release` takes the seven `measure` reports at `--candidate-commit`, the seven at `--rc-commit` and
   the owner's demotion reasons (`{"profile":"narrowing-demotions/0","reasons":{"go":"..."}}`). Every
-  report must be for its named commit, on one bar and on the same fault sets. `findings` names
+  report must be for its named commit, on one bar and on the same fault sets, and must agree with
+  itself: `release` computes the totals and the status again from the PRs and the proof in the report,
+  and refuses it as `release-report-invalid` when they differ. `findings` names
   everything that holds the release and `verdict` is the first of them:
   1. `blocking-miss`: a runner regressed at the RC. A demotion reason for it is refused.
   2. `release-slip`: fewer than four runners are selective.
@@ -64,11 +76,11 @@ After the measurement:
   The thresholds may be stricter than the requirement, never looser. `bar.json` here is a
   **proposal** with no repositories; every command refuses it with `bar-file-proposed` until the
   owner fills it in and sets `frozen`.
-- **PR list** (`narrowing-replay-source/0`): written by `list` from the pinned repository's own
-  first-parent history. It finds merge commits and squash commits that name their PR. A PR landed
-  as several rebased commits is not found; `unnumbered` counts the commits that name no PR.
-  `--held-out-draw` builds the 50 newest PRs instead, for a repository the committed draw names in
-  a `repositories` array of four.
+- **PR list** (`narrowing-replay-source/0`): no PR number and no head commit may repeat. Written by
+  `list` from the pinned repository's own first-parent history. It finds merge commits and squash
+  commits that name their PR. A PR landed as several rebased commits is not found; `unnumbered`
+  counts the commits that name no PR. `--held-out-draw` builds the 50 newest PRs instead, for a
+  repository the committed draw names in a `repositories` array of four.
 - **Run evidence**: per PR, one `corvint test` run of the plan and one full run at the same head,
   both by a clean build of the measured commit, on unmodified sources. The full run is one under
   `CORVINT_SELECTION=full` or `full:RUNNER`. Keep each run's manifest in the `--manifests`
@@ -97,7 +109,8 @@ The first line that applies decides:
   consistent forgery.
 - `release` reads that a carry-forward record names both commits and a diff. It does not check that
   the diff leaves the declared input paths alone, or the 14-day and two-rebuild limits of REL-V1-014.
-- `replay` and `agreement` record the list's hash. They do not compare it with the frozen bar.
+- `replay` and `agreement` do not read the frozen bar. A committed list can still be another list than
+  the one the bar names, so compare `listSha256` with the bar or pass the bar's hash.
 - A declared command that serves several runners has one result, which counts for each of them in
   `agreement`.
 - Go times are only right when the measured repository's test command uses `-count=1`. A cached

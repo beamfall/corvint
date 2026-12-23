@@ -10,14 +10,16 @@
 # JOB is NAME,CLONE,LIST[,I/N]. CLONE is a private clone of the listed repository that this script
 # checks out and cleans. It must start with no modified, untracked or ignored file, and it is left
 # clean. NAME starts with a letter or digit and names the job's results in OUT. No two jobs share a
-# NAME or a CLONE, in one call or in two. I/N takes every Nth PR from the Ith, so several clones can
-# split one list.
+# NAME or a CLONE, in one call or in two. OUT/.NAME.list holds the SHA-256 of NAME's list: another
+# list under the same NAME is refused, because runs are resumed by PR number. I/N takes every Nth PR
+# from the Ith, so several clones can split one list.
 #
 #   --limit N       replay only the newest N PRs of each list (default all)
 #   --timeout D     wall bound of one run, as `timeout` reads it (default 90m)
 #   --timings-only  a rehearsal: record wall time and exit status, delete every manifest, receipt
-#                   and log, and print no result. It leaves nothing that `measure` can read. It
-#                   needs clones without an evidence store and an OUT without real runs.
+#                   and log, and print no result. It leaves nothing that `measure` can read, and
+#                   no corvint/test-run.json (the last receipt of `corvint test`). It needs clones
+#                   without either one and an OUT without real runs.
 #   --sample K      with --timings-only, K evenly spaced PRs instead of all
 #
 # Receipts go to CLONE's Git directory, corvint/evidence: pass each clone's store to `measure` as
@@ -91,6 +93,8 @@ if source.get("status") != "OK":
 prs = source["pullRequests"]
 if len({int(pr["number"]) for pr in prs}) != len(prs):
     sys.exit(f"{path}: a PR is listed twice")
+if len({pr["headSha"] for pr in prs}) != len(prs):
+    sys.exit(f"{path}: two PRs name one head commit")
 if limit:
     prs = prs[:limit]
 if sample and sample < len(prs):
@@ -103,6 +107,11 @@ for pr in prs[index - 1 :: count]:
         sys.exit(f"{path}: PR {pr['number']} has no full commits")
     print(int(pr["number"]), pr["baseSha"], pr["headSha"])
 PY
+}
+
+# checksum FILE prints the file's SHA-256.
+checksum() {
+  python3 -I -c 'import hashlib, sys; print(hashlib.sha256(open(sys.argv[1], "rb").read()).hexdigest())' "$1"
 }
 
 # timed NAME PR HEAD KIND reports whether OUT/timings.tsv already holds the run.
@@ -118,6 +127,13 @@ store() {
   # Nothing is printed when Git fails: the path goes to rm.
   dir=$(git -C "$1" rev-parse --absolute-git-dir) || return
   printf '%s/corvint/evidence\n' "$dir"
+}
+
+# receipt CLONE prints the file `corvint test` writes its last receipt to.
+receipt() {
+  local dir
+  dir=$(git -C "$1" rev-parse --absolute-git-dir) || return
+  printf '%s/corvint/test-run.json\n' "$dir"
 }
 
 # replay NAME CLONE LIST PART runs one job.
@@ -168,7 +184,7 @@ replay() {
         mv "$log/$number.$kind.manifest" "$manifests/$number.$kind.json"
       fi
       if [[ -n $timings ]]; then
-        rm -rf "${log:?}/$number.$kind".* "$(store "$clone")"
+        rm -rf "${log:?}/$number.$kind".* "$(store "$clone")" "$(receipt "$clone")"
       fi
     done
   done <<<"$listed"
@@ -182,7 +198,7 @@ hold() {
 }
 
 # Everything below is checked for every job before the first run starts.
-names=$'\n' clones=() seen=$'\n' fd=20
+names=$'\n' clones=() sums=() seen=$'\n' fd=20
 for job in "${jobs[@]}"; do
   IFS=, read -r name clone list part rest <<<"$job"
   [[ $name =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ && -n $list && -z $rest ]] || die "JOB $job is not NAME,CLONE,LIST[,I/N]"
@@ -197,8 +213,17 @@ for job in "${jobs[@]}"; do
   fd=$((fd + 2))
   dirt=$(git -C "$clone" status --porcelain --ignored --untracked-files=all) || die "JOB $job: git status failed"
   [[ -z $dirt ]] || die "$clone holds files this script would delete: $(head -n 3 <<<"$dirt" | tr '\n' ' ')"
-  # A rehearsal deletes the store it makes, so it never starts with one.
-  [[ -z $timings || ! -e $(store "$clone") ]] || die "a rehearsal would delete $(store "$clone")"
+  # A rehearsal deletes the store and the receipt it makes, so it never starts with one.
+  for made in "$(store "$clone")" "$(receipt "$clone")"; do
+    [[ -z $timings || ! -e $made ]] || die "a rehearsal would delete $made"
+  done
+  sum=$(checksum "$list") || die "JOB $job: unreadable list"
+  sums+=("$sum")
+  if [[ -e $out/.$name.list ]]; then
+    [[ $(<"$out/.$name.list") == "$sum" ]] || die "$out holds runs of $name from another list (SHA-256 $(<"$out/.$name.list")), and $list has $sum"
+  elif compgen -G "$out/manifests/$name/*.json" >/dev/null || { [[ -e $out/timings.tsv ]] && awk -F'\t' -v n="$name" '$1 "" == n "" { found = 1 } END { exit !found }' "$out/timings.tsv"; }; then
+    die "$out holds runs of $name and no list is recorded for them"
+  fi
 done
 
 # One OUT holds the runs of one build, and never a rehearsal beside real runs.
@@ -212,6 +237,9 @@ elif [[ -e $out/timings.tsv ]] || compgen -G "$out/manifests/*/*.json" >/dev/nul
 else
   printf '%s\n' "$build" >"$out/corvint-commit"
 fi
+for at in "${!jobs[@]}"; do
+  printf '%s\n' "${sums[at]}" >"$out/.${jobs[at]%%,*}.list"
+done
 exec 9>&-
 
 # stop ends the running jobs and leaves each clone clean. Each job is its own process group, so
@@ -233,7 +261,7 @@ stop() {
   wait
   for clone in ${clones[@]+"${clones[@]}"}; do
     git -C "$clone" reset --quiet --hard && git -C "$clone" clean -ffdxq || true
-    [[ -z $timings ]] || rm -rf "$(store "$clone")"
+    [[ -z $timings ]] || rm -rf "$(store "$clone")" "$(receipt "$clone")"
   done
 }
 trap stop EXIT

@@ -24,6 +24,7 @@ const (
 	reasonSelfReported     = "run-evidence-self-reported"
 	reasonManifestMissing  = "manifest-missing"
 	reasonOrphan           = "receipt-without-manifest"
+	reasonSuperseded       = "run-evidence-superseded"
 	reasonManifestDamaged  = "manifest-unreadable"
 	reasonRunPartial       = "run-partial"
 	reasonBuildStale       = "build-not-the-measured-commit"
@@ -107,7 +108,12 @@ func loadEvidence(stores, manifests []string, commit string) (evidence, error) {
 	}
 	slices.Sort(digests)
 	for _, id := range digests {
-		run := recordedRun{manifest: plans[id], receipts: receipts[id]}
+		run := recordedRun{manifest: plans[id]}
+		var superseded int
+		run.receipts, superseded = dropSuperseded(receipts[id])
+		if superseded != 0 {
+			found.problem(reasonSuperseded, "%d INCOMPLETE receipts of manifest %s, which another run completed", superseded, id)
+		}
 		var reasons []string
 		run.result, reasons = sessiontest.Verify(run.manifest, id, run.receipts, nil)
 		producer := run.manifest.Producer
@@ -125,8 +131,48 @@ func loadEvidence(stores, manifests []string, commit string) (evidence, error) {
 	return found, nil
 }
 
+// dropSuperseded leaves out an INCOMPLETE receipt when another run of the same
+// shard ended with a result, so that a rerun can repair a run the host cut
+// off. A test or build that failed before the cut must fail in the other run
+// too: otherwise both receipts stay, and the run is refused as recorded twice.
+func dropSuperseded(receipts []sessiontest.Receipt) (kept []sessiontest.Receipt, superseded int) {
+	for _, receipt := range receipts {
+		repaired := receipt.Result == sessiontest.ResultIncomplete && slices.ContainsFunc(receipts, func(other sessiontest.Receipt) bool {
+			return other.ShardIndex == receipt.ShardIndex && other.Result != sessiontest.ResultIncomplete && containsAll(failures(other), failures(receipt))
+		})
+		if repaired {
+			superseded++
+			continue
+		}
+		kept = append(kept, receipt)
+	}
+	return kept, superseded
+}
+
+// failures are the units of the receipt with an observed failure.
+func failures(receipt sessiontest.Receipt) map[string]bool {
+	failed := map[string]bool{}
+	for _, invocation := range receipt.Invocations {
+		for _, outcome := range invocation.Outcomes {
+			if slices.Contains([]string{sessiontest.OutcomeFail, sessiontest.OutcomeBuildFailed, sessiontest.OutcomeTimedOut}, outcome.Outcome) {
+				failed[outcome.Unit+" "+outcome.Slice] = true
+			}
+		}
+	}
+	return failed
+}
+
+func containsAll(set, wanted map[string]bool) bool {
+	for name := range wanted {
+		if !set[name] {
+			return false
+		}
+	}
+	return true
+}
+
 func (e *evidence) problem(reason, format string, args ...any) {
-	if reason != reasonSelfReported && reason != reasonOrphan {
+	if !slices.Contains([]string{reasonSelfReported, reasonOrphan, reasonSuperseded}, reason) {
 		e.damaged = true
 	}
 	e.problems = append(e.problems, reason+": "+fmt.Sprintf(format, args...))

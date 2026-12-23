@@ -152,12 +152,16 @@ func decodeList(data []byte) (replayList, error) {
 	if list.Profile != listProfile || !slices.Contains([]string{modeWindow, modeHeldOut}, list.Mode) {
 		return list, refuse("replay-list-invalid", "profile %q, mode %q", list.Profile, list.Mode)
 	}
-	seen := map[int]bool{}
+	seen, heads := map[int]bool{}, map[string]int{}
 	for _, pull := range list.PullRequests {
 		if pull.Number <= 0 || seen[pull.Number] || !hexSHA1.MatchString(pull.BaseSHA) || !hexSHA1.MatchString(pull.HeadSHA) {
 			return list, refuse("replay-list-invalid", "PR %d is malformed or listed twice", pull.Number)
 		}
-		seen[pull.Number] = true
+		// The runs are found by head: two PRs with one head are one measurement.
+		if first, ok := heads[pull.HeadSHA]; ok {
+			return list, refuse("replay-list-invalid", "PR %d and PR %d name one head commit", first, pull.Number)
+		}
+		seen[pull.Number], heads[pull.HeadSHA] = true, pull.Number
 	}
 	return list, nil
 }

@@ -42,3 +42,20 @@ Tickets V1-5828 and V1-5829. Both stay open.
   would not have shown the owner what is about to go.
 - An output directory names its Corvint build in `corvint-commit`. Results without that file are
   refused, because nothing shows which build made them.
+
+## Repairs after the second review
+
+- `replay` and `agreement` take a PR list only when HEAD holds the same bytes or the caller names its
+  SHA-256. They do not read the bar, because the soak-window list is not in it.
+- No two PRs of a list may name one head commit. The runs are found by head, so one pair of runs would
+  otherwise count for each of them.
+- A complete receipt replaces an `INCOMPLETE` one of the same manifest shard, and the report states
+  it. A failure or timeout seen before the cut must show in the complete run too. Otherwise a rerun
+  could remove a result nobody liked. Two complete receipts stay refused for the same reason.
+- `release` computes each report's totals and status again with the functions `measure` uses, instead
+  of a second list of rules. A report does not say whether a store was damaged or its list was short,
+  so the statuses those two give are accepted as well. Neither one is a PASS.
+- A rehearsal refuses a clone that has a `corvint/test-run.json` and deletes the one it makes. Moving
+  the old file aside was the other choice; a stopped script could then lose it.
+- `replay.sh` records the list hash for each job name in `OUT/.NAME.list`. It resumes by PR number, so
+  another list with the same numbers did nothing and exited 0. Results without that record are refused.

@@ -8,6 +8,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strconv"
 	"strings"
 	"syscall"
@@ -84,6 +85,7 @@ if [ "${7-}" = --dry-run ]; then echo "$(git rev-parse HEAD) ${CORVINT_SELECTION
 echo built >built
 if [ -n "${STUB_PID-}" ]; then echo $$ >"$STUB_PID.new"; mv "$STUB_PID.new" "$STUB_PID"; exec sleep 300; fi
 mkdir -p "$(git rev-parse --absolute-git-dir)/corvint/evidence"
+echo receipt >"$(git rev-parse --absolute-git-dir)/corvint/test-run.json"
 echo SECRET-COUNT
 exit "${STUB_EXIT:-1}"
 `)
@@ -125,6 +127,11 @@ func timingLines(t *testing.T, out string) []string {
 
 func (f *scriptFixture) store(clone int) string {
 	return filepath.Join(f.clones[clone], ".git", "corvint", "evidence")
+}
+
+// receipt is the file corvint test writes its last receipt to.
+func (f *scriptFixture) receipt(clone int) string {
+	return filepath.Join(filepath.Dir(f.store(clone)), "test-run.json")
 }
 
 func eventually(t *testing.T, what string, done func() bool) {
@@ -201,6 +208,9 @@ func TestReplayScriptRecordsEachRun(t *testing.T) {
 	if _, err := os.Stat(f.store(2)); !os.IsNotExist(err) {
 		t.Fatalf("the rehearsal left an evidence store: %v", err)
 	}
+	if _, err := os.Stat(f.receipt(2)); !os.IsNotExist(err) {
+		t.Fatalf("the rehearsal left its last receipt: %v", err)
+	}
 	if code, _ := f.replay(t, "STUB_EXIT=0", "--out", full, "--sample", "2", jobs[0]); code != 2 {
 		t.Fatalf("a sample outside a rehearsal: exit %d", code)
 	}
@@ -239,6 +249,15 @@ func TestReplayScriptKeepsRealEvidence(t *testing.T) {
 	}
 	if code != 2 || !strings.Contains(out, f.store(0)) {
 		t.Fatalf("exit %d: %s", code, out)
+	}
+	// So is the last receipt, without a store beside it.
+	last := writeFile(t, f.receipt(1), []byte("real"))
+	code, out = f.replay(t, "STUB_EXIT=0", "--out", filepath.Join(f.dir, "second"), "--timings-only", f.job("one", 1, ""))
+	if data, err := os.ReadFile(last); err != nil || string(data) != "real" || code != 2 || !strings.Contains(out, last) {
+		t.Fatalf("a rehearsal over an earlier receipt: exit %d, %q, %v: %s", code, data, err, out)
+	}
+	if err := os.Remove(last); err != nil {
+		t.Fatal(err)
 	}
 	// The logs of a real pass are evidence too.
 	real := filepath.Join(f.dir, "real")
@@ -353,15 +372,53 @@ func TestReplayScriptRefusesAnUnusableList(t *testing.T) {
 	f := newScriptFixture(t)
 	for name, change := range map[string]func(*replayList){
 		"repeated":  func(l *replayList) { l.PullRequests = append(l.PullRequests, l.PullRequests[0]) },
+		"one head":  func(l *replayList) { l.PullRequests[1].HeadSHA = l.PullRequests[0].HeadSHA },
 		"hand-made": func(l *replayList) { l.Mode = "hand-made" },
 		"INVALID":   func(l *replayList) { l.Status = statusInvalid },
 	} {
 		list := f.list
+		list.PullRequests = slices.Clone(list.PullRequests)
 		change(&list)
 		f.listFile = writeJSON(t, filepath.Join(f.dir, name+".json"), list)
 		out := filepath.Join(f.dir, name)
 		if code, printed := f.replay(t, "STUB_EXIT=0", "--out", out, f.job("one", 0, "")); code != 2 || len(timingLines(t, out)) != 0 {
 			t.Fatalf("%s: exit %d: %s", name, code, printed)
+		}
+	}
+}
+
+// A NAME resumes by PR number, so another list under it would run nothing for
+// the PRs it shares and mix the rest.
+func TestReplayScriptResumesOnlyTheSameList(t *testing.T) {
+	for _, flags := range [][]string{nil, {"--timings-only"}} {
+		f := newScriptFixture(t)
+		out := filepath.Join(f.dir, "out")
+		replay := func(list string, extra ...string) (int, string) {
+			f.listFile = list
+			return f.replay(t, "STUB_EXIT=0", append(append(append([]string{"--out", out}, flags...), extra...), f.job("one", 0, ""))...)
+		}
+		first := f.listFile
+		if code, printed := replay(first, "--limit", "1"); code != 0 {
+			t.Fatalf("exit %d: %s", code, printed)
+		}
+		list := f.list
+		list.PullRequests = f.list.PullRequests[:1]
+		other := writeJSON(t, filepath.Join(f.dir, "other.json"), list)
+		if code, printed := replay(other); code != 2 || !strings.Contains(printed, "one") || !strings.Contains(printed, "another list") {
+			t.Fatalf("another list: exit %d: %s", code, printed)
+		}
+		if got := timingLines(t, out); len(got) != 2 {
+			t.Fatalf("another list added runs: %q", got)
+		}
+		// The refusal records nothing: the first list still resumes.
+		if code, printed := replay(first); code != 0 || len(timingLines(t, out)) != 8 {
+			t.Fatalf("the same list: exit %d, %d runs: %s", code, len(timingLines(t, out)), printed)
+		}
+		if err := os.Remove(filepath.Join(out, ".one.list")); err != nil {
+			t.Fatal(err)
+		}
+		if code, printed := replay(first); code != 2 || !strings.Contains(printed, "no list") {
+			t.Fatalf("results of an unnamed list: exit %d: %s", code, printed)
 		}
 	}
 }

@@ -3,12 +3,15 @@
 package main
 
 import (
+	"bytes"
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
 	"slices"
 	"strings"
 
+	"github.com/Beamfall/corvint/internal/sessiontest"
 	"github.com/Beamfall/corvint/internal/testid"
 )
 
@@ -38,15 +41,18 @@ const (
 // listFacts binds a report to the list it read and to the count that list needs.
 type listFacts struct {
 	ListSHA256 string `json:"listSha256"`
-	ListMode   string `json:"listMode"`
+	// ListBinding is how the list was shown to be the frozen one: `committed`
+	// in its repository, or by the `sha256` the caller named.
+	ListBinding string `json:"listBinding"`
+	ListMode    string `json:"listMode"`
 	// CountStatus is OK, or says that fewer than RequiredPRs were usable.
 	RequiredPRs int    `json:"requiredPullRequests"`
 	CountStatus string `json:"countStatus"`
 }
 
 // check records the list and returns why its count failed.
-func (f *listFacts) check(raw []byte, list replayList, usable int) string {
-	*f = listFacts{digest(raw), list.Mode, requiredPulls(list), "OK"}
+func (f *listFacts) check(raw []byte, binding string, list replayList, usable int) string {
+	*f = listFacts{digest(raw), binding, list.Mode, requiredPulls(list), "OK"}
 	if usable >= f.RequiredPRs {
 		return ""
 	}
@@ -136,11 +142,14 @@ type agreementReport struct {
 	Repository string `json:"repository"`
 	listFacts
 
-	ListedPullRequests int       `json:"listedPullRequests"`
-	ComparedPRs        int       `json:"comparedPullRequests"`
-	AgreeingPRs        int       `json:"agreeingPullRequests"`
-	Agreement          *float64  `json:"agreement"`
-	AgreementWilson95  []float64 `json:"agreementWilson95"`
+	ListedPullRequests int `json:"listedPullRequests"`
+	ComparedPRs        int `json:"comparedPullRequests"`
+	AgreeingPRs        int `json:"agreeingPullRequests"`
+	// AgreeingByFailing of the agreeing PRs failed in both runs. A host that
+	// cannot run the suite agrees on every PR this way.
+	AgreeingByFailing int       `json:"agreeingByFailingPullRequests"`
+	Agreement         *float64  `json:"agreement"`
+	AgreementWilson95 []float64 `json:"agreementWilson95"`
 	// NarrowedPRs of the compared PRs had a narrowed plan for the runner; a
 	// plan that ran in full agrees by construction. NoSelectionPRs had no unit
 	// for the runner, which counts as a pass: a full run that fails disagrees.
@@ -180,6 +189,9 @@ func buildAgreement(runner, commit string, list replayList, found evidence) agre
 		}
 		if planResult == fullResult {
 			report.AgreeingPRs++
+			if planResult == sessiontest.ResultFail {
+				report.AgreeingByFailing++
+			}
 			continue
 		}
 		report.Disagreeing = append(report.Disagreeing, pullReason{pull.Number, "narrowed " + planResult + ", full " + fullResult})
@@ -401,6 +413,91 @@ func oneMeasurement(reports map[string]runnerReport, commits ...string) (bar str
 
 var reportStatuses = []string{statusPass, statusPublishOnly, statusFail, statusInvalid, statusNotRun}
 
+// writtenByMeasure reports whether raw holds the report's members and nothing
+// else. A second member of one name, or one in other letters, would win over
+// the first when it is read.
+func writtenByMeasure(raw []byte, report runnerReport) bool {
+	again, err := json.Marshal(report)
+	var compact bytes.Buffer
+	if err != nil || json.Compact(&compact, raw) != nil {
+		return false
+	}
+	// The encoder writes the replacement character for a bad byte as an
+	// escape, and one it has read as itself.
+	plain := func(data []byte) []byte { return bytes.ReplaceAll(data, []byte(`\ufffd`), []byte("\uFFFD")) }
+	return bytes.Equal(plain(compact.Bytes()), plain(again))
+}
+
+// contradiction says where the report does not agree with itself, or nothing:
+// every figure and the outcome follow from the PRs and the proof it lists.
+func (r runnerReport) contradiction() string {
+	proof := r.FaultProof
+	if !hexSHA256.MatchString(r.BarSHA256) {
+		return "names no bar file by its SHA-256"
+	}
+	for _, hash := range []string{proof.FaultSetSHA256, proof.PreregistrationSHA256} {
+		if !hexSHA256.MatchString(hash) && (hash != "" || proof.stands()) {
+			return "has a fault proof that does not name its fault set and pre-registration by SHA-256"
+		}
+	}
+	if problem := r.Thresholds.problem(); problem != "" {
+		return "has no usable bar: " + problem
+	}
+	if proof.ExcludedTests < 0 || proof.SuiteTests < 0 {
+		return "has a negative test count"
+	}
+	if proof.stands() && len(proof.Misses) != 0 {
+		return "lists misses under a zero-miss proof"
+	}
+	numbers, heads := map[int]bool{}, map[string]bool{}
+	for _, pull := range r.PullRequests {
+		if !hexSHA1.MatchString(pull.HeadSHA) || heads[pull.HeadSHA] {
+			return fmt.Sprintf("measures the head of PR %d twice or names none", pull.Number)
+		}
+		heads[pull.HeadSHA], numbers[pull.Number] = true, true
+		if pull.Narrowed != narrowedTier(pull.Tier) || !pull.costAgrees() {
+			return fmt.Sprintf("has a tier or cost for PR %d that does not follow from its own figures", pull.Number)
+		}
+	}
+	for _, pull := range slices.Concat(r.ExcludedPullRequests, r.NotRunPullRequests) {
+		numbers[pull.Number] = true
+	}
+	if rows := len(r.PullRequests) + len(r.ExcludedPullRequests) + len(r.NotRunPullRequests); r.ListedPullRequests != rows || len(numbers) != rows {
+		return "does not account for each listed PR once"
+	}
+	again := r
+	again.summarize()
+	stated, _ := json.Marshal(r)
+	computed, err := json.Marshal(again)
+	if err != nil || !bytes.Equal(stated, computed) {
+		return "has totals that do not follow from its PRs"
+	}
+	// A report does not carry two of measure's inputs: whether a store was
+	// damaged and whether the list was full. Either one only blocks.
+	usable := replayList{Status: "OK"}
+	for _, input := range []struct {
+		list  replayList
+		found evidence
+	}{{usable, evidence{}}, {usable, evidence{damaged: true}}, {replayList{}, evidence{}}} {
+		if status, reasons := judge(r.Thresholds, input.list, input.found, r); status == r.Status && slices.Equal(reasons, r.Reasons) {
+			return ""
+		}
+	}
+	return fmt.Sprintf("states %s %v, which does not follow from its figures", r.Status, r.Reasons)
+}
+
+// costAgrees checks the PR's cost ratio against its own times.
+func (p pullResult) costAgrees() bool {
+	cost := p.Cost
+	switch {
+	case !p.Narrowed:
+		return cost.Ratio != nil && *cost.Ratio == 1
+	case cost.Ratio == nil:
+		return cost.Incomplete
+	}
+	return !cost.Incomplete && cost.SelectedMs >= 0 && cost.FullMs > 0 && *cost.Ratio == float64(cost.SelectedMs)/float64(cost.FullMs)
+}
+
 func readReports(names []string) (map[string]runnerReport, error) {
 	reports := map[string]runnerReport{}
 	for _, name := range names {
@@ -409,8 +506,14 @@ func readReports(names []string) (map[string]runnerReport, error) {
 			return nil, err
 		}
 		var report runnerReport
-		if err := json.Unmarshal(raw, &report); err != nil || report.Profile != reportProfile || !slices.Contains(allRunners, report.Runner) || !hexSHA1.MatchString(report.Commit) || !slices.Contains(reportStatuses, report.Status) {
+		if err := decodeStrict(raw, &report); err != nil || report.Profile != reportProfile || !slices.Contains(allRunners, report.Runner) || !hexSHA1.MatchString(report.Commit) || !slices.Contains(reportStatuses, report.Status) {
 			return nil, refuse("release-report-invalid", "%s is not a %s report of one runner with a known status", name, reportProfile)
+		}
+		if !writtenByMeasure(raw, report) {
+			return nil, refuse("release-report-invalid", "%s holds other members than the ones measure writes", name)
+		}
+		if problem := report.contradiction(); problem != "" {
+			return nil, refuse("release-report-invalid", "%s %s", name, problem)
 		}
 		if _, ok := reports[report.Runner]; ok {
 			return nil, refuse("release-report-repeated", "two reports are for %s", report.Runner)
@@ -495,10 +598,24 @@ func runRelease(args []string, stdout, stderr io.Writer) int {
 
 // runReplay writes the plain replay report or, for agreement, the agreement
 // figure. Both read one list and its run evidence, and neither needs a bar.
-func runReplay(name string, args []string, stdout, stderr io.Writer) int {
-	fs := flags(name, "--list FILE --runner NAME --commit FULL_SHA --evidence DIR... --manifests DIR... [--out FILE]",
+// bindList refuses a PR list that somebody may have edited after the runs. It
+// is the one HEAD holds, or the one with the hash the caller names, such as
+// the hash in the frozen bar.
+func bindList(ctx context.Context, name, hash string, raw []byte) (string, error) {
+	if hash == "" {
+		return "committed", committed(ctx, name, raw)
+	}
+	if got := digest(raw); got != hash {
+		return "", refuse("replay-list-hash-differs", "%s has SHA-256 %s, want %s", name, got, hash)
+	}
+	return "sha256", nil
+}
+
+func runReplay(ctx context.Context, name string, args []string, stdout, stderr io.Writer) int {
+	fs := flags(name, "--list FILE [--list-sha256 HASH] --runner NAME --commit FULL_SHA --evidence DIR... --manifests DIR... [--out FILE]",
 		"--list go.pulls.json --runner go --commit 0123456789012345678901234567890123456789 --evidence repo/.git/corvint/evidence --manifests manifests", stderr)
-	listName := fs.String("list", "", "PR list written by `narrowing-measure list`")
+	listName := fs.String("list", "", "PR list written by `narrowing-measure list`, committed as it is unless --list-sha256 is given")
+	listHash := fs.String("list-sha256", "", "SHA-256 the list must have, such as the one in the frozen bar")
 	runner := fs.String("runner", "", "runner to report")
 	commit := fs.String("commit", "", "Corvint commit that made the runs, a full SHA")
 	var stores, manifests repeated
@@ -508,7 +625,7 @@ func runReplay(name string, args []string, stdout, stderr io.Writer) int {
 	if code := parse(fs, args, stdout, listName, runner, commit); code >= 0 {
 		return code
 	}
-	if !hexSHA1.MatchString(*commit) || len(stores) == 0 || len(manifests) == 0 || !slices.Contains(allRunners, *runner) {
+	if !hexSHA1.MatchString(*commit) || *listHash != "" && !hexSHA256.MatchString(*listHash) || len(stores) == 0 || len(manifests) == 0 || !slices.Contains(allRunners, *runner) {
 		fs.Usage()
 		return 2
 	}
@@ -523,6 +640,10 @@ func runReplay(name string, args []string, stdout, stderr io.Writer) int {
 	if list.Status != "OK" || len(list.PullRequests) == 0 {
 		return failed(stderr, refuse("replay-list-invalid", "%s has status %q and %d PRs %s", *listName, list.Status, len(list.PullRequests), list.Reason))
 	}
+	binding, err := bindList(ctx, *listName, *listHash, raw)
+	if err != nil {
+		return failed(stderr, err)
+	}
 	found, err := loadEvidence(stores, manifests, *commit)
 	if err != nil {
 		return failed(stderr, err)
@@ -531,13 +652,13 @@ func runReplay(name string, args []string, stdout, stderr io.Writer) int {
 	incomplete, short := found.damaged, ""
 	if name == "agreement" {
 		figure := buildAgreement(*runner, *commit, list, found)
-		short = figure.check(raw, list, figure.ComparedPRs)
-		fmt.Fprintf(stderr, "narrowing-measure: %s %d of %d PRs agree, %d excluded; %d plans were narrowed, %d selected nothing for the runner\n",
-			*runner, figure.AgreeingPRs, figure.ComparedPRs, len(figure.Excluded), figure.NarrowedPRs, figure.NoSelectionPRs)
+		short = figure.check(raw, binding, list, figure.ComparedPRs)
+		fmt.Fprintf(stderr, "narrowing-measure: %s %d of %d PRs agree (%d by failing), %d excluded; %d plans were narrowed, %d selected nothing for the runner\n",
+			*runner, figure.AgreeingPRs, figure.ComparedPRs, figure.AgreeingByFailing, len(figure.Excluded), figure.NarrowedPRs, figure.NoSelectionPRs)
 		report = figure
 	} else {
 		replay := buildReplayReport(*runner, *commit, list, found)
-		short = replay.check(raw, list, replay.ListedPullRequests-len(replay.NotRunPullRequests))
+		short = replay.check(raw, binding, list, replay.ListedPullRequests-len(replay.NotRunPullRequests))
 		incomplete = incomplete || len(replay.NotRunPullRequests) != 0 || replay.SelectionStatus != costMeasured
 		fmt.Fprintf(stderr, "narrowing-measure: %s replayed %d of %d PRs, %d excluded, %d NOT_RUN. %s\n", *runner, replay.MeasuredPullRequests, replay.ListedPullRequests,
 			len(replay.ExcludedPullRequests), len(replay.NotRunPullRequests), replayRole)

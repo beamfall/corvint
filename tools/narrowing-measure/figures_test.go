@@ -18,11 +18,21 @@ import (
 type figureRun struct {
 	list   string
 	stores []evidenceDir
+	// bind replaces the flags that name the list's own hash.
+	bind []string
 }
 
 func (f figureRun) run(t *testing.T, command string) (int, map[string]any, string) {
 	t.Helper()
 	args := []string{command, "--list", f.list, "--runner", testid.Go, "--commit", measuredCommit}
+	if f.bind == nil {
+		raw, err := os.ReadFile(f.list)
+		if err != nil {
+			t.Fatal(err)
+		}
+		f.bind = []string{"--list-sha256", digest(raw)}
+	}
+	args = append(args, f.bind...)
 	for _, dir := range f.stores {
 		args = append(args, "--evidence", dir.store.Dir, "--manifests", dir.manifests)
 	}
@@ -104,6 +114,12 @@ func TestNMSV1010And011UnusableListsAreRefused(t *testing.T) {
 		"hand-made": func(l *replayList) { l.Mode = "hand-made" },
 		"repeated":  func(l *replayList) { l.PullRequests = append(l.PullRequests, l.PullRequests[0], l.PullRequests[0]) },
 		"empty":     func(l *replayList) { l.PullRequests = nil },
+		// One plan and one full run would count as 100 PRs.
+		"one head": func(l *replayList) {
+			for at := range l.PullRequests {
+				l.PullRequests[at].BaseSHA, l.PullRequests[at].HeadSHA = l.PullRequests[0].BaseSHA, l.PullRequests[0].HeadSHA
+			}
+		},
 	} {
 		list := fixtureList(100)
 		change(&list)
@@ -113,6 +129,78 @@ func TestNMSV1010And011UnusableListsAreRefused(t *testing.T) {
 				t.Fatalf("%s %s: exit %d: %s", name, command, code, stderr)
 			}
 		}
+	}
+}
+
+// A list the operator can edit after the runs can leave out a PR that
+// disagrees, so it is a committed file or one whose hash is stated.
+func TestNMSV1010And011ListIsBound(t *testing.T) {
+	list := fixtureList(101)
+	recorded := recordRuns(t, fixtureList(100), 1)
+	last, dir := list.PullRequests[100], recorded.stores[0]
+	m, receipt := fixtureRun(t, testid.Go, last, sessiontest.ScopeFull, "full", suiteUnits(testid.Go))
+	receipt.Invocations[0].Exit, receipt.Invocations[0].Outcomes[9].Outcome = 1, sessiontest.OutcomeFail
+	receipt.Result = ""
+	dir.add(t, pair(m, sessiontest.Finish(receipt, m)))
+	dir.add(t, pair(fixtureRun(t, testid.Go, last, sessiontest.ScopeNarrowed, "", suiteUnits(testid.Go)[:1])))
+
+	root := newRepository(t)
+	recorded.list = writeJSON(t, filepath.Join(root, "list.json"), list)
+	raw, err := os.ReadFile(recorded.list)
+	if err != nil {
+		t.Fatal(err)
+	}
+	unnamed, frozen := []string{}, []string{"--list-sha256", digest(raw)}
+	want := func(bind []string, command, refusal string) map[string]any {
+		t.Helper()
+		recorded.bind = bind
+		code, report, stderr := recorded.run(t, command)
+		if refusal == "" && code != 0 || refusal != "" && (code != 1 || len(report) != 0 || !strings.Contains(stderr, refusal)) {
+			t.Fatalf("%s %q: exit %d, want %q: %s", command, bind, code, refusal, stderr)
+		}
+		return report
+	}
+	for _, command := range []string{"replay", "agreement"} {
+		want(unnamed, command, "file-not-committed")
+	}
+	commitAll(t, root, "list", fixtureDate)
+	if report := want(unnamed, "agreement", ""); report["agreeingPullRequests"] != 100.0 || report["comparedPullRequests"] != 101.0 || report["listBinding"] != "committed" {
+		t.Fatalf("the committed list: %v of %v, %v", report["agreeingPullRequests"], report["comparedPullRequests"], report["listBinding"])
+	}
+	if report := want(frozen, "agreement", ""); report["listBinding"] != "sha256" {
+		t.Fatalf("the hashed list: %v", report["listBinding"])
+	}
+	list.PullRequests = list.PullRequests[:100]
+	writeJSON(t, recorded.list, list)
+	for _, command := range []string{"replay", "agreement"} {
+		want(unnamed, command, "file-not-committed")
+		want(frozen, command, "replay-list-hash-differs")
+	}
+	recorded.bind = []string{"--list-sha256", "abc"}
+	if code, _, _ := recorded.run(t, "agreement"); code != 2 {
+		t.Fatalf("a hash that is not one: exit %d", code)
+	}
+}
+
+// Two failing runs agree. A broken host does that on every PR, so the report
+// says how many.
+func TestNMSV1011AgreementByFailingIsStated(t *testing.T) {
+	list := fixtureList(100)
+	recorded := figureRun{list: writeJSON(t, filepath.Join(t.TempDir(), "list.json"), list), stores: []evidenceDir{newEvidenceDir(t)}}
+	for at, pull := range list.PullRequests {
+		for _, side := range []struct{ scope, kill string }{{sessiontest.ScopeFull, "full"}, {sessiontest.ScopeNarrowed, ""}} {
+			m, receipt := fixtureRun(t, testid.Go, pull, side.scope, side.kill, suiteUnits(testid.Go)[:3])
+			if at < 40 {
+				receipt.Invocations[0].Exit, receipt.Invocations[0].Outcomes[0].Outcome = 1, sessiontest.OutcomeFail
+				receipt.Result = ""
+				receipt = sessiontest.Finish(receipt, m)
+			}
+			recorded.stores[0].add(t, pair(m, receipt))
+		}
+	}
+	code, report, stderr := recorded.run(t, "agreement")
+	if code != 0 || report["agreeingPullRequests"] != 100.0 || report["agreeingByFailingPullRequests"] != 40.0 || !strings.Contains(stderr, "100 of 100 PRs agree (40 by failing)") {
+		t.Fatalf("exit %d, %v agree, %v by failing: %s", code, report["agreeingPullRequests"], report["agreeingByFailingPullRequests"], stderr)
 	}
 }
 
