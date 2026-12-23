@@ -720,7 +720,7 @@ classifier rejects platform filenames, build constraints and scripts from its ro
   allowed. The nightly release-gates macOS gate SHALL keep its full native campaign.
   This cap bounds one PR matrix, not all PRs combined; it leaves three of five slots unused by
   that matrix, but cannot guarantee a global reservation across concurrent PRs or other jobs.
-- `CIN-V0-5840`: (experimental; V1-5212) While `go-macos` is advisory, no shard outcome SHALL make
+- `CIN-V0-5840`: (accepted 2026-12-22 by the owner; experimental; V1-5212) While `go-macos` is advisory, no shard outcome SHALL make
   its aggregate job conclude as a failure; this replaces "require all four outcomes" in
   CIN-V0-5017. A verified CIN-V0-5017 skip SHALL be reported as `NOT_RUN`. Without such a skip, the
   job SHALL write a warning annotation and a step-summary line that name each shard whose retained
@@ -733,7 +733,7 @@ classifier rejects platform filenames, build constraints and scripts from its ro
   example in a post-job step, can still count as a pass. The content of a result file SHALL NOT be
   printed. A shard's own check run keeps its conclusion. If `go-macos` becomes a required check,
   this requirement SHALL be withdrawn in the same change.
-- `CIN-V0-5841`: (experimental; V1-5332) On a pull request and in the merge queue the `doc-gates`
+- `CIN-V0-5841`: (accepted 2026-12-22 by the owner; experimental; V1-5332) On a pull request and in the merge queue the `doc-gates`
   job SHALL, after the CIN-V0-006 step, run `make -s traceability-tests-check` with `TRACE_RANGE`
   set in the step environment, and SHALL fail with it, so TTG-V0-962 holds for every pull request
   and merge queue entry. On a pull request the range SHALL be `HEAD^1..HEAD` of the checked-out
