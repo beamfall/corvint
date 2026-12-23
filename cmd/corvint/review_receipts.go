@@ -400,7 +400,9 @@ func goTestNarrowing(invocation *sessiontest.Invocation, profile string) (run st
 			}
 			run = value
 		case "count":
-			narrowed = narrowed || value == "0"
+			// The go command reads the number as an integer literal, so 00 and 0x0 are zero too.
+			count, err := strconv.ParseInt(value, 0, 64)
+			narrowed = narrowed || err == nil && count == 0
 		case "short", "c", "n":
 			narrowed = narrowed || !equals || value != "false"
 		case "skip":

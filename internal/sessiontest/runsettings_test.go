@@ -5,6 +5,7 @@ package sessiontest
 import (
 	"bytes"
 	"context"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -63,6 +64,10 @@ func TestSTRV0010RunSettingsOfTheCaller(t *testing.T) {
 		{"java", []string{"mvn", "test"}, "mvn", []string{"JAVA_HOME=/x", "JAVA_OPTS=-Da", "JAVA_TOOL_OPTIONS=-Da", "JDK_JAVA_OPTIONS=-Da", "MAVEN_OPTS=-Da", "_JAVA_OPTIONS=-Da"}, nil,
 			[]string{"JAVA_OPTS", "JAVA_TOOL_OPTIONS", "JDK_JAVA_OPTIONS", "MAVEN_OPTS", "_JAVA_OPTIONS"}},
 		{"pytest", []string{"pytest"}, "pytest", []string{"PYTEST_PLUGINS=own"}, nil, []string{"PYTEST_PLUGINS"}},
+		{"rake", []string{"bundle", "exec", "rake", "test"}, "bundle", []string{"RAKEOPT=--dry-run", "TESTOPT=-n/a/", "TESTOPTS=-n/a/", "TEST_OPT=-n/a/", "TEST_OPTS=-n/a/"}, nil,
+			[]string{"RAKEOPT", "TESTOPT", "TESTOPTS", "TEST_OPT", "TEST_OPTS"}},
+		{"rake, declared or empty", []string{"env", "RAKEOPT=--trace", "rake", "test"}, "env", []string{"RAKEOPT=--dry-run", "TEST_OPTS="}, nil, []string{}},
+		{"a go command", goTest, goTool, []string{"MAKEFLAGS=-n", "RAKEOPT=--dry-run"}, nil, []string{}},
 		{"npm settings", npm, "npm", []string{"npm_config_if_present=true", "npm_config_ignore_scripts=true", "npm_config_include_workspace_root=true", "npm_config_node_options=-a", "npm_config_package=a",
 			"npm_config_script_shell=a", "npm_config_usage=true", "npm_config_workspace=a", "npm_config_workspaces=true"}, nil,
 			[]string{"npm_config_if_present", "npm_config_ignore_scripts", "npm_config_include_workspace_root", "npm_config_node_options", "npm_config_package",
@@ -93,26 +98,32 @@ func TestSTRV0010RunSettingsOfTheCaller(t *testing.T) {
 	}
 }
 
-// STR-V0-010: the requirement names exactly the variables the runner reads, so a review can rely on
-// its list.
+// STR-V0-010: the requirement names exactly the variables the runner reads and the go settings it
+// leaves out, so a review can rely on its lists.
 func TestSTRV0010NamesEveryRunnerVariable(t *testing.T) {
 	raw, err := os.ReadFile(filepath.Join("..", "..", "docs", "specs", "session-test-runner-v0.md"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, text, _ := strings.Cut(strings.Join(strings.Fields(string(raw)), " "), "each variable of this list that is set:")
-	text, _, found := strings.Cut(text, ". ")
-	if !found {
-		t.Fatal("STR-V0-010 has no list of variables")
-	}
-	named := []string{}
-	for i, part := range strings.Split(text, "`") {
-		if i%2 == 1 {
-			named = append(named, part)
+	list := func(introduction string) []string {
+		_, text, _ := strings.Cut(strings.Join(strings.Fields(string(raw)), " "), introduction)
+		text, _, found := strings.Cut(text, ". ")
+		if !found {
+			t.Fatalf("STR-V0-010 has no list after %q", introduction)
 		}
+		named := []string{}
+		for i, part := range strings.Split(text, "`") {
+			if i%2 == 1 {
+				named = append(named, part)
+			}
+		}
+		return named
 	}
-	if !slices.Equal(named, runnerArgumentVariables) || !slices.IsSorted(named) {
-		t.Fatalf("STR-V0-010 names %q, the runner reads %q", named, runnerArgumentVariables)
+	if named := list("each variable of this list whose value is not empty:"); !slices.Equal(named, runnerArgumentVariables) || !slices.IsSorted(named) {
+		t.Errorf("STR-V0-010 names %q, the runner reads %q", named, runnerArgumentVariables)
+	}
+	if named, neutral := list("pick the toolchain or control telemetry:"), slices.Sorted(maps.Keys(neutralGoSettings)); !slices.Equal(named, neutral) {
+		t.Errorf("STR-V0-010 leaves out %q, the runner %q", named, neutral)
 	}
 }
 

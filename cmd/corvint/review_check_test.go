@@ -227,6 +227,7 @@ func TestRVEV1002SelectedTestWithoutACountedPass(t *testing.T) {
 		"argv skip":       {func(r *sessiontest.Receipt) { first(r).Argv = []string{"go", "test", "-skip=."} }, reviewcheck.VerdictFindings, "narrower-run"},
 		"GOFLAGS short":   {func(r *sessiontest.Receipt) { first(r).Env = []string{"GOFLAGS=-short"} }, reviewcheck.VerdictFindings, "narrower-run"},
 		"count zero":      {func(r *sessiontest.Receipt) { first(r).Argv = []string{"go", "test", "-count=0"} }, reviewcheck.VerdictFindings, "narrower-run"},
+		"count 00":        {func(r *sessiontest.Receipt) { first(r).Argv = []string{"go", "test", "-count=00"} }, reviewcheck.VerdictFindings, "narrower-run"},
 		"slice only":      {func(r *sessiontest.Receipt) { first(r).Outcomes[0].Slice = "0/2" }, reviewcheck.VerdictFindings, "narrower-run"},
 		"incomplete": {func(r *sessiontest.Receipt) {
 			r.Incomplete, r.Result = []string{"runner killed"}, sessiontest.ResultIncomplete

@@ -218,7 +218,7 @@ an input means `NOT_OBSERVED` or, for the first two, `NOT_COUNTED`.
 | `selected-not-run` finding | `failed` | The test failed, timed out or did not build. Also a reason of `untested-variation`. |
 | `selected-not-run` finding | `exit-nonzero` | The test's command failed and no outcome says which unit did. |
 | `selected-not-run` finding | `settings-not-recorded` | The receipt does not record the settings of the run, as one of an earlier build. |
-| `selected-not-run` finding | `settings-not-declared` | A setting of the caller's environment, named without its value, may have narrowed the run. |
+| `selected-not-run` finding | `settings-not-declared` | A setting of the caller's environment, named without its value, may have narrowed the run. Unset the variable, or set it in the declared command, and run `corvint test` again. A variable of the STR-V0-010 list blocks with a harmless value too, and the list applies to every declared command that is not a plain `go` command, whichever tool reads the variable. |
 | `selected-not-run` finding | `narrower-run` | The run shows a flag, a pattern, a slice or test results narrower than the selection. |
 | `selected-not-run` finding | `no-tests-ran` | The run found no test in a unit that has test files. |
 | `selected-not-run` finding | `excluded` | The run excluded the unit. |
@@ -244,7 +244,9 @@ an input means `NOT_OBSERVED` or, for the first two, `NOT_COUNTED`.
   but a well-formed edit of a result is not detected, and it can make a review read `CLEAN`.
 - Test skipped inside a passing Go package or provider file: not visible in the receipt.
 - Caller settings: only Go's own settings and the variables STR-V0-010 lists are recorded. A
-  variable a test reads itself, or a runner's user configuration file, is not detected.
+  variable a test reads itself, or a runner's user configuration file, is not detected. `TEST`,
+  `N`, `X`, `A` and `FILTER`, with which Rake and minitest choose files and tests, are not recorded
+  either, because other programs use those common names: a run they narrowed can read `CLEAN`.
 - Inventory: it counts files, not single tests. Without a flow declaration only JavaScript and
   TypeScript Playwright is recognised.
 - Git-ignored file read by the run: not detected. The receipt counts and the `receipts` input says

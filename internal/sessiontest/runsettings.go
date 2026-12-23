@@ -37,13 +37,14 @@ var neutralGoSettings = map[string]bool{
 
 // runnerArgumentVariables are the variables through which a test runner, or the program that starts
 // it, takes arguments, plugins or files that can change which tests run or whether a failure is
-// reported. Their values are not recorded. STR-V0-010 names the same list, in byte order. An
+// reported. Their values are not recorded. STR-V0-010 names the same list, in byte order. Rake reads
+// RAKEOPT as its own arguments and the three TEST spellings beside TESTOPTS as other names of it. An
 // npm_config_ name is npm's setting of that name; npm hands its scripts only the settings somebody
 // changed, so none of these is set in an ordinary npm session.
 var runnerArgumentVariables = []string{
 	"GNUMAKEFLAGS", "GRADLE_OPTS", "JAVA_OPTS", "JAVA_TOOL_OPTIONS", "JDK_JAVA_OPTIONS", "MAKEFILES",
 	"MAKEFLAGS", "MAVEN_ARGS", "MAVEN_OPTS", "NODE_OPTIONS", "PYTEST_ADDOPTS", "PYTEST_PLUGINS",
-	"RUBYOPT", "SPEC_OPTS", "TESTOPTS", "_JAVA_OPTIONS",
+	"RAKEOPT", "RUBYOPT", "SPEC_OPTS", "TESTOPT", "TESTOPTS", "TEST_OPT", "TEST_OPTS", "_JAVA_OPTIONS",
 	"npm_config_if_present", "npm_config_ignore_scripts", "npm_config_include_workspace_root",
 	"npm_config_node_options", "npm_config_package", "npm_config_script_shell", "npm_config_usage",
 	"npm_config_workspace", "npm_config_workspaces",

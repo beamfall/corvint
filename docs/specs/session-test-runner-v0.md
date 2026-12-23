@@ -199,19 +199,27 @@ of every requirement below and the binding gate until this spec is promoted.
   `INCOMPLETE`), placement mode, partition digest, shard index and count, and per adapter the
   runner identity and version, exact argv, environment digest, exit, elapsed time and per
   execution unit terminal outcome. A narrowed run SHALL summarise as "selected units passed: N of M"
-  and name where the full suite runs, never "suite passed". An invocation that ran SHALL also carry
-  `settings`, whose sorted `changed` list names what of the caller's environment could change which
-  tests ran: each go setting that differs from Go's default as `NAME=value`, and by name alone each
-  variable of this list that is set: `GNUMAKEFLAGS`, `GRADLE_OPTS`, `JAVA_OPTS`,
-  `JAVA_TOOL_OPTIONS`, `JDK_JAVA_OPTIONS`, `MAKEFILES`, `MAKEFLAGS`, `MAVEN_ARGS`, `MAVEN_OPTS`,
-  `NODE_OPTIONS`, `PYTEST_ADDOPTS`, `PYTEST_PLUGINS`, `RUBYOPT`, `SPEC_OPTS`, `TESTOPTS`,
-  `_JAVA_OPTIONS`, `npm_config_if_present`, `npm_config_ignore_scripts`,
-  `npm_config_include_workspace_root`, `npm_config_node_options`, `npm_config_package`,
-  `npm_config_script_shell`, `npm_config_usage`, `npm_config_workspace`, `npm_config_workspaces`. An
-  `npm_config_` name matches in any case and with `-` for `_`, as npm reads it. A variable the
-  recorded command sets itself is left out. The member is absent when the settings could not be read
-  and in a receipt of an earlier build; a reader MUST NOT take its absence for defaults.
-  (`settings` proposed, V1-5837)
+  and name where the full suite runs, never "suite passed".
+  - Proposed addition (V1-5837): an invocation that ran SHALL also carry `settings`, whose sorted
+    `changed` list names what of the caller's environment could change which tests ran. For a `go`
+    command, and for any other command when a `go.mod` is at the root or in the directory it runs
+    from, the list holds each go setting that differs from Go's default as `NAME=value`, and
+    `GOWORK` when it names a file outside the repository. It leaves out the settings that only place
+    files, fetch and check modules, pick the toolchain or control telemetry: `GOAUTH`, `GOBIN`,
+    `GOCACHE`, `GOCACHEPROG`, `GOENV`, `GOINSECURE`, `GOMODCACHE`, `GONOPROXY`, `GONOSUMDB`,
+    `GOPATH`, `GOPRIVATE`, `GOPROXY`, `GOROOT`, `GOSUMDB`, `GOTELEMETRY`, `GOTELEMETRYDIR`,
+    `GOTMPDIR`, `GOTOOLCHAIN`, `GOTOOLDIR`, `GOVCS`. A command other than a plain `go` command, with
+    or without an `env` prefix, also lists by name alone each variable of this list whose value is
+    not empty: `GNUMAKEFLAGS`, `GRADLE_OPTS`, `JAVA_OPTS`, `JAVA_TOOL_OPTIONS`, `JDK_JAVA_OPTIONS`,
+    `MAKEFILES`, `MAKEFLAGS`, `MAVEN_ARGS`, `MAVEN_OPTS`, `NODE_OPTIONS`, `PYTEST_ADDOPTS`,
+    `PYTEST_PLUGINS`, `RAKEOPT`, `RUBYOPT`, `SPEC_OPTS`, `TESTOPT`, `TESTOPTS`, `TEST_OPT`,
+    `TEST_OPTS`, `_JAVA_OPTIONS`, `npm_config_if_present`, `npm_config_ignore_scripts`,
+    `npm_config_include_workspace_root`, `npm_config_node_options`, `npm_config_package`,
+    `npm_config_script_shell`, `npm_config_usage`, `npm_config_workspace`, `npm_config_workspaces`.
+    A plain `go` command does not consult that list. An `npm_config_` name matches in any case and
+    with `-` for `_`, as npm reads it. A listed variable the recorded command sets itself is left
+    out. The member is absent when the settings could not be read and in a receipt of an earlier
+    build; a reader MUST NOT take its absence for defaults.
 - `STR-V0-011`: Receipts are evidence only. They MUST NOT feed ranking, selection, learning or
   authority; a later CEM citation needs its own accepted requirement. The accepted readers
   besides `verify-shards` are AFP-V0-2487's advisory `--fail-fast-order`, which reorders the
@@ -219,10 +227,10 @@ of every requirement below and the binding gate until this spec is promoted.
   run evidence store (RVD-V1-006, RVD-V1-007), which reports stored receipts in `flows status`
   and `test-evidence` and never feeds selection (RVD-V1-011), and two report-only readers:
   `tools/narrowing-measure` (NMS-V1-001, NMS-V1-002, NMS-V1-004) and `corvint ci shadow-report`
-  (GHA-V1-020). Neither changes a plan, a selection or what runs. A third report-only reader is
-  `corvint review` (RVE-V1-001, RVE-V1-002), which compares a plan it recomputes with the
-  receipts of the head tree; it changes no plan, selection or run either.
-  (addition proposed, V1-5837: the `corvint review` reader)
+  (GHA-V1-020). Neither changes a plan, a selection or what runs.
+  - Proposed addition (V1-5837): a third report-only reader is `corvint review` (RVE-V1-001,
+    RVE-V1-002), which compares a plan it recomputes with the receipts of the head tree. It changes
+    no plan, selection or run either.
 - `STR-V0-012`: Local and CI SHALL run the same binary code path. The CI profile adds only
   admission: planner and runner built outside the PR checkout from the reviewed pinned source
   (AFP-V0-013/028), the merge-queue backstop and the forward-qualification trip and kill switch
