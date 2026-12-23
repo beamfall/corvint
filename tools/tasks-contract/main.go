@@ -27,8 +27,9 @@ commands:
                  Compare the corvint-tasks commands that tracked documentation, examples,
                  integrations, skills, scripts and code start with the vendored supported-command
                  list. Refuses a place where the command cannot be read. Does not see a command
-                 written as plain prose, split over two code spans, in a heading inside a Markdown
-                 code block, or behind a word such as "and" in a quoted string.
+                 written as plain prose, split over two code spans, with only the name in backticks,
+                 in a heading or comment inside a Markdown code block, in a code comment, or behind
+                 a word such as "and" in a quoted string.
   pin            --tasks-repo DIR
                  Compare the vendored contract files with the corvint-tasks commit that
                  contract/pin.json names, read from the local repository DIR.

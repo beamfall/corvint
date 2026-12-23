@@ -177,11 +177,12 @@ func codeCalls(lines []codeLine) []call {
 	return callsIn(lines, func(string, string) bool { return false })
 }
 
-// jsonSentence is the rest of a string value that ends as a sentence does.
-var jsonSentence = regexp.MustCompile(`^ [^"]*[A-Za-z0-9)]\."`)
+// jsonSentence is the rest of a string value that goes on with one of a few verbs and ends as a
+// sentence does. None of the verbs is a command, so any other sentence fails instead of hiding one.
+var jsonSentence = regexp.MustCompile(`^ (?:has|is|publishes|ships|widens) [^"]*[A-Za-z0-9)]\."`)
 
 // jsonCalls also passes over two mentions JSON text has: the name alone in backticks, and the name as
-// the subject that begins a sentence.
+// the subject of a sentence, before one of the verbs above.
 func jsonCalls(lines []codeLine) []call {
 	return callsIn(lines, func(before, after string) bool {
 		return strings.HasSuffix(before, "`") && strings.HasPrefix(after, "`") ||

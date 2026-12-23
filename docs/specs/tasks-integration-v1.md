@@ -136,36 +136,43 @@ text to add to TIN-V1-013:
 > NOT be on the list for an unlisted command.
 >
 > A place that only names the product starts nothing and needs no listed command. In Markdown code
-> that is the name followed by nothing but a version, `@VERSION`, `#NUMBER`, a version
-> bound such as `>= 1.0.0`, `--version`, `--help` or `-h`.
-> In every file it is the repository name `beamfall/corvint-tasks` with no argument after it, alone in
-> parentheses, or behind a word of prose such as "in" or "the". In Markdown code, and in other text
-> files outside a quoted string, it is also the name as the last argument of a command that starts
+> that is the name alone in a code span, or the name followed by nothing but a version, `@VERSION`,
+> `#NUMBER`, a version bound such as `>= 1.0.0`, `--version`, `--help` or `-h`. In every file it is
+> the repository name `beamfall/corvint-tasks` with no argument after it, alone in parentheses, or
+> behind a word of prose such as "in" or "the". In a JSON string it is the name that begins a
+> sentence, before one of five fixed verbs that are no commands, such as "publishes". In Markdown
+> code, and in other text files, it is also the name as the last argument of a command that starts
 > nothing: `brew install`, `brew upgrade`, `brew uninstall`, `go install`, `git clone`, `cd`,
 > `chmod +x`, and `command -v` or `which` outside a command substitution. A clone may also name its
-> directory. The same words in a string of a Go, JSON or Python file are refused. Where Markdown does
-> not show whether the name stands in code, the check MUST read it as code and fail if it finds no
-> listed command there.
+> directory. Such a command begins its line or follows a sign such as `;`, `&&` or `|`, even in a
+> quoted string. At the start of a quoted string, and anywhere in a Go string, the check refuses it.
+> Where Markdown does not show whether the name stands in code, the check MUST read it as code and
+> fail if it finds no listed command there.
 >
-> Records of past work are not callers: tickets, change folders, evidence, benchmark results, release
-> notes, release records and the directories `agent-memory`, `build-log`, `decisions`, `experiments`,
+> Records of past work are not callers: tickets, change folders, evidence, benchmark results, the
+> inputs and results in the folders under `benchmarks/untouched-repository-v1/`, release notes,
+> release records and the directories `agent-memory`, `build-log`, `decisions`, `experiments`,
 > `plans` and `specs` under `docs/`. Any other directory under `docs/` is read. The check also skips
 > tests outside `examples/`, `integrations/` and `.claude/skills/`, its own folder
-> `tools/tasks-contract/`, `.gitignore` files, and comments in scripts and code.
+> `tools/tasks-contract/`, `.gitignore` files, comments in scripts and code, and Markdown comments
+> that run over several lines.
 
 The list names one skill, `corvint-lane-flow`, which drives this repository's own lanes. It is not
 the agent tasks skill, which change `agent-packages` adds later.
 
 The check works this way except for a few text cases. It cannot see what a listed variable or
-wrapper runs later. It does not see these commands:
+wrapper runs later, or a program name put together at run time. It does not see these commands:
 
 - one written as plain prose, or split over two code spans;
-- one in a heading inside a Markdown code block;
-- one behind a word such as "and", "with" or "the" in a quoted string.
+- one in Markdown or a JSON string with only the product name in backticks;
+- one in a heading or comment inside a Markdown code block;
+- one behind a word such as "and", "with" or "the" in a quoted string;
+- one in a code comment that a tool runs, such as `//go:generate`.
 
-It also passes three mentions that the proposed text does not allow: the bare name behind such a
-word in a quoted string, the bare name in backticks in a JSON string, and an install or clone line
-that stands on its own line in a multi-line Python string. None of them starts anything.
+It also passes a few mentions that the proposed text does not allow, among them the bare name behind
+such a word in a quoted string, the bare name in backticks in a JSON string, and a bare name that Go
+code only compares with a value. None of them starts anything. It is stricter than the text in a few
+places: for example, it refuses an install line in a quoted string when a comma follows the string.
 
 If the owner refuses the amendment, those commands go on the corvint-tasks list or the files stop using
 them, and `outsideList` in `tools/tasks-contract/callers.go` becomes empty.
