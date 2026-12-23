@@ -33,9 +33,10 @@ The seed MUST be the commit SHA of the first pushed candidate tag. The draw MUST
 on a rebuild; REL-V1-014 says what a rebuild repeats. (decided 2026-11-09 under R42, D16)
 
 Exception (owner, 2026-12-22): `v1.0.0-rc.5` MAY be cut without a blocker ticket, to add the member
-tickets of release `v1-0-0-rc-5`, as RCF-V1-002 says. The exception covers that one candidate. It
-MUST NOT redraw the held-out repositories, and it does not change the
-demotion rule of REL-V1-004.
+tickets of release `v1-0-0-rc-5`, as RCF-V1-002 says. A second exception (owner, 2026-12-23): the
+one narrowing candidate of RCF-V1-002 MAY be cut without a blocker ticket, to add the member tickets
+of release `v1-0-0-rc-6`. The exceptions cover those two candidates only. They MUST NOT redraw the
+held-out repositories, and they do not change the demotion rule of REL-V1-004.
 
 The draw is the seeded draw of PRR-V1-004: one held-out repository for each family (Go, JS/TS,
 Python, Ruby), taken from that family's pool, which PRR-V1-011 seals and hashes before the first
@@ -57,17 +58,20 @@ candidate tag is pushed. No fixed list of held-out repositories applies. (owner 
 #### Scenario: A rebuild without a blocker
 
 - **GIVEN** a candidate tag already pushed
-- **WHEN** a new candidate other than `v1.0.0-rc.5` is proposed that names no open blocker ticket
+- **WHEN** a new candidate other than `v1.0.0-rc.5` or the narrowing candidate is proposed that
+  names no open blocker ticket
 - **THEN** the release record refuses it
 
 ### Requirement: REL-V1-003 Release calendar
 
-The freeze MUST be the day `v1.0.0-rc.5` is tagged (owner, 2026-12-22; it was 2026-12-15). The
-separate 2026-12-15 deadlines of REL-V1-009 and REL-V1-015 do not move. Stable MUST NOT be promoted
-before the latest of four dates:
-2027-01-05; the end of the 21-day Tasks RC trial; the Corvint RC publish date plus 21 days; and
-the end of the 7-day soak. (G10a; owner decision R2 (2026-11-09); review finding 1; owner decision
-H1 (2026-11-10))
+The freeze MUST be the day the owner records the demotion decisions from the verdicts measured on
+the freeze candidate (owner, 2026-12-23; it was the day `v1.0.0-rc.5` is tagged, and before that
+2026-12-15). The freeze candidate is the narrowing candidate of RCF-V1-002 or, if a blocker rebuild
+replaced it before the freeze, the last such rebuild. The decisions MUST cover all seven blocking
+runners and be recorded together. The separate 2026-12-15 deadlines of REL-V1-009 and REL-V1-015 do
+not move. Stable MUST NOT be promoted before the latest of four dates: 2027-01-05; the end of the
+21-day Tasks RC trial; the Corvint RC publish date plus 21 days; and the end of the 7-day soak.
+(G10a; owner decision R2 (2026-11-09); review finding 1; owner decision H1 (2026-11-10))
 
 The Tasks RC trial runs from 2026-12-08 to 2026-12-29 unless it restarts. It restarts as
 TCF-V1-009 in change `tasks-conformance` says, on a store format change, and its end is then 21

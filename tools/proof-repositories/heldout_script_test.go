@@ -47,7 +47,7 @@ func heldoutScript(t *testing.T, fail string, inputs map[string]string) (calls [
 			t.Fatal(err)
 		}
 	}
-	cmd := exec.Command("bash", "held-out-run.sh", "python", "v1.0.0-rc.5", "/checkout", in, work)
+	cmd := exec.Command("bash", "held-out-run.sh", "python", firstHeldOutTag, "/checkout", in, work)
 	cmd.Env = append(os.Environ(), "BOX=fixture", "LOG="+log, "FAIL="+fail, "HARNESS_ARGS=--unrunnable a",
 		"FAULT_HARNESS="+filepath.Join(dir, "harness"), "PROOF_REPOSITORIES="+filepath.Join(dir, "proof"))
 	out, err := cmd.CombinedOutput()

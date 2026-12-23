@@ -35,7 +35,7 @@ func heldoutPrereg(t *testing.T) (path, hash string, lp loadedPreregistration) {
 
 func heldoutGateFor(p loadedPreregistration) heldoutGateRecord {
 	return heldoutGateRecord{Profile: heldoutGateProfile, Family: "go", Slug: p.Repository.Name, Runner: p.Runner, SHA: p.Repository.SHA,
-		Tag: "v1.0.0-rc.5", TagCommit: strings.Repeat("d", 40), ListSHA256: strings.Repeat("e", 64), Box: "fixture", OS: "linux"}
+		Tag: "v1.0.0-rc.6", TagCommit: strings.Repeat("d", 40), ListSHA256: strings.Repeat("e", 64), Box: "fixture", OS: "linux"}
 }
 
 // TestHeldoutRunCases_FIH_V1_012 maps every case status to the outcome the

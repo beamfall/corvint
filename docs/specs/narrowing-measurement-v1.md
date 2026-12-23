@@ -160,29 +160,29 @@ largest one over the proof's baselines. A PR that did not build in its full run,
 selected nothing for the runner, is excluded and counted. The 2 percent cap stays in the fault
 harness. Missing, partial, stale or self-reported evidence is NOT_RUN and never a pass.
 
-- `NMS-V1-007`: (accepted by the owner, 2026-12-22; delivery not-started) Freeze and demote
+- `NMS-V1-007`: (accepted by the owner, 2026-12-22; amended 2026-12-23; delivery not-started) Freeze and demote
 
 A runner is selective when its FIH-V1 verdict is zero-miss and it is not DEMOTED (settled
-release-tasks S5, review release-tasks 22). Verdicts MUST be judged on the milestone M5a
-qualification candidate SHA (owner decision R2 (2026-11-09), around 2026-12-08); verdicts taken
-after the freeze confirm them on the RC SHA. At the freeze (REL-V1-003) every runner without PASS
-or PUBLISH-ONLY with a zero-miss verdict MUST be recorded as DEMOTED in the release decision file
-with an owner reason, and in 1.0 MUST run its full suite with a printed reason. Demotions MUST be
-recorded before the freeze. If fewer than four of the seven runners are selective, the report MUST
-state `release-slip` instead of a ship verdict. (G10, G10a)
+release-tasks S5, review release-tasks 22). Verdicts MUST be judged on the SHA of the freeze
+candidate (REL-V1-003; owner, 2026-12-23; it was the M5a qualification candidate); verdicts taken
+after the freeze confirm them on the RC SHA. At the freeze (REL-V1-003) every runner without PASS or
+PUBLISH-ONLY with a zero-miss verdict MUST be recorded as DEMOTED in the release decision file with
+an owner reason, and in 1.0 MUST run its full suite with a printed reason. Demotions MUST be
+recorded on the day of the freeze, and none after it. If fewer than four of the seven runners are
+selective, the report MUST state `release-slip` instead of a ship verdict. (G10, G10a)
 
-A verdict on the RC SHA that regresses from the M5a verdict MUST be reported as a blocking miss,
-for each of the seven blocking runners. The report MUST NOT record that runner as DEMOTED because
-of the regression; REL-V1-004 in change `release-process` holds the RC until it is fixed. (owner
-decision H2 (2026-11-10))
+A verdict on the RC SHA that regresses from the freeze-candidate verdict MUST be reported as a
+blocking miss, for each of the seven blocking runners. The report MUST NOT record that runner as
+DEMOTED because of the regression; REL-V1-004 in change `release-process` holds the RC until it is
+fixed. (owner decision H2 (2026-11-10))
 
 **Scenario: Three runners selective**
 - GIVEN three runners at PASS or PUBLISH-ONLY with zero misses and four demoted
 - WHEN the release report is written
 - THEN it states `release-slip` and names the four runners
 
-**Scenario: RC regresses from M5a**
-- GIVEN a runner at PASS on the M5a candidate SHA
+**Scenario: RC regresses from the freeze candidate**
+- GIVEN a runner at PASS on the freeze candidate SHA
 - WHEN its post-freeze verdict on the RC SHA records a miss
 - THEN the report states a blocking miss for that runner and names both SHAs
 - AND the runner is not recorded as DEMOTED

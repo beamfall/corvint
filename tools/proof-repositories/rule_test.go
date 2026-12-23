@@ -569,7 +569,7 @@ func TestEditedRuleRefusedEverywhere_PRR_V1_001(t *testing.T) {
 			return code, out
 		}},
 		"gate-heldout": {run: func(p string) (int, string) {
-			_, err := heldoutGate(context.Background(), gateRequest{Repo: drawn.repo.root, Remote: "origin", Tag: firstCandidateTag, List: drawn.list,
+			_, err := heldoutGate(context.Background(), gateRequest{Repo: drawn.repo.root, Remote: "origin", Tag: firstHeldOutTag, List: drawn.list,
 				Pools: drawn.pools, Rule: p, Family: "go", Checkout: held.root, Box: "fixture-box", OS: "linux"})
 			if err != nil {
 				return 1, "refused: " + err.Error()

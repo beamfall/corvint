@@ -6,7 +6,7 @@
   "slug": "fixture/repo",
   "runner": "go",
   "sha": "cccccccccccccccccccccccccccccccccccccccc",
-  "tag": "v1.0.0-rc.5",
+  "tag": "v1.0.0-rc.6",
   "tagCommit": "dddddddddddddddddddddddddddddddddddddddd",
   "faultSetSha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
   "suiteTests": 500,

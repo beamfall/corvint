@@ -11,9 +11,18 @@ import (
 	"testing"
 )
 
+// firstHeldOutTag is the narrowing candidate, the first tag a held-out run accepts.
+const firstHeldOutTag = "v1.0.0-rc.6"
+
+// pushHeldOutTag moves the tag of the narrowing candidate to HEAD and pushes it.
+func pushHeldOutTag(repo gitRepo) {
+	repo.git("tag", "--force", "-a", "-m", firstHeldOutTag, firstHeldOutTag)
+	repo.git("push", "--quiet", "--force", "origin", "refs/tags/"+firstHeldOutTag)
+}
+
 func heldoutFixture(runID string, counted, refused, missed int) heldoutRun {
 	r := heldoutRun{Profile: runProfile, Fixture: true, RunID: runID, Family: "go", Slug: "fixture/go-a", Runner: "go", SHA: strings.Repeat("c", 40),
-		Tag: firstCandidateTag, TagCommit: strings.Repeat("d", 40), FaultSetSHA256: strings.Repeat("e", 64),
+		Tag: firstHeldOutTag, TagCommit: strings.Repeat("d", 40), FaultSetSHA256: strings.Repeat("e", 64),
 		SuiteTests: 1000, ExcludedTests: []string{}, NoE2EReason: "a Go library", E2E: []e2eSelection{}}
 	for i := range counted {
 		c := heldoutCase{ID: fmt.Sprintf("c%03d", i), Outcome: outcomeCounted, MissedTests: []string{}, OverSelected: 2}
@@ -137,12 +146,14 @@ func TestRerunComparison_PRR_V1_008(t *testing.T) {
 
 func TestHeldoutRunIsBound_PRR_V1_009(t *testing.T) {
 	a, b := heldoutFixture("1", 100, 0, 0), heldoutFixture("2", 100, 0, 0)
-	a.Tag, b.Tag = "v1.0.0-rc.3", "v1.0.0-rc.3"
-	_, err := buildHeldoutVerdict(a, b)
-	wantRefusal(t, err, "held-out-before-rc")
+	for _, tag := range []string{"v1.0.0-rc.3", firstCandidateTag, "v1.0.0-rc.5"} {
+		a.Tag, b.Tag = tag, tag
+		_, err := buildHeldoutVerdict(a, b)
+		wantRefusal(t, err, "held-out-before-rc")
+	}
 	a = heldoutFixture("1", 100, 0, 0)
 	a.Cases[1].ID = a.Cases[0].ID
-	_, err = buildHeldoutVerdict(a, heldoutFixture("2", 100, 0, 0))
+	_, err := buildHeldoutVerdict(a, heldoutFixture("2", 100, 0, 0))
 	wantRefusal(t, err, "run-invalid", "c000")
 	a = heldoutFixture("1", 100, 0, 0)
 	a.Cases[0].Outcome = "skipped"
@@ -174,7 +185,7 @@ func TestHeldoutGate_PRR_V1_007_009(t *testing.T) {
 	sha := held.commit("pin")
 	drawn := newRealDraw(t, sha, func(c *drawnChecks) { c.Families[1].Unusable = &unusable{Check: "pin", Detail: "deleted"} })
 	repo, listPath, l := drawn.repo, drawn.list, drawn.l
-	req := gateRequest{Repo: repo.root, Remote: "origin", Tag: firstCandidateTag, List: listPath, Pools: drawn.pools, Rule: drawn.rule,
+	req := gateRequest{Repo: repo.root, Remote: "origin", Tag: firstHeldOutTag, List: listPath, Pools: drawn.pools, Rule: drawn.rule,
 		Family: "go", Checkout: held.root, Box: "fixture-box", OS: "linux"}
 	rec, err := heldoutGate(ctx, req)
 	if err != nil {
@@ -190,11 +201,11 @@ func TestHeldoutGate_PRR_V1_007_009(t *testing.T) {
 		_, err := heldoutGate(ctx, r)
 		wantRefusal(t, err, code, parts...)
 	}
-	for _, tag := range []string{"", "main", "v1.0.0-rc.3", "v1.0.0", "v1.0.0-rc.9"} {
+	for _, tag := range []string{"", "main", "v1.0.0-rc.3", firstCandidateTag, "v1.0.0-rc.5", "v1.0.0", "v1.0.0-rc.9"} {
 		refusedWith("held-out-before-rc", func(r *gateRequest) { r.Tag = tag })
 	}
-	repo.git("tag", "v1.0.0-rc.5")
-	refusedWith("held-out-before-rc", func(r *gateRequest) { r.Tag = "v1.0.0-rc.5" }, "not pushed")
+	repo.git("tag", "v1.0.0-rc.7")
+	refusedWith("held-out-before-rc", func(r *gateRequest) { r.Tag = "v1.0.0-rc.7" }, "not pushed")
 	refusedWith("held-out-wrong-host", func(r *gateRequest) { r.OS = "windows" })
 	refusedWith("held-out-wrong-host", func(r *gateRequest) { r.Box = "" })
 	refusedWith("held-out-unusable", func(r *gateRequest) { r.Family = "js-ts" }, "pin")
@@ -351,7 +362,7 @@ func TestGateRecordBindsRun_PRR_V1_009(t *testing.T) {
 		"slug":      func(g *gateRecord) { g.Slug = "fixture/go-b" },
 		"runner":    func(g *gateRecord) { g.Runner = "jest" },
 		"sha":       func(g *gateRecord) { g.SHA = strings.Repeat("9", 40) },
-		"tag":       func(g *gateRecord) { g.Tag = "v1.0.0-rc.5" },
+		"tag":       func(g *gateRecord) { g.Tag = "v1.0.0-rc.7" },
 		"tagCommit": func(g *gateRecord) { g.TagCommit = strings.Repeat("9", 40) },
 		"box":       func(g *gateRecord) { g.Box = "" },
 		"system":    func(g *gateRecord) { g.OS = "windows" },

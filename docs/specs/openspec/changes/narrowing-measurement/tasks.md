@@ -18,7 +18,7 @@ proof.
       Requirements: NMS-V1-005, 010. Proof: replay report.
 - [ ] 6 Freeze the bar file before the RC. Requirements: NMS-V1-005. Proof: committed bar file and
       hash.
-- [ ] 7 Verdicts on the M5a candidate SHA, confirmed on the RC SHA; demotion record. A regression
+- [ ] 7 Verdicts on the freeze candidate SHA, confirmed on the RC SHA; demotion record. A regression
       on the RC SHA is reported as a blocking miss and not as a demotion (owner decision H2
       (2026-11-10)). Requirements: NMS-V1-007. Proof: per-runner reports at both SHAs and a
       fixture RC regression reported as a blocking miss.
