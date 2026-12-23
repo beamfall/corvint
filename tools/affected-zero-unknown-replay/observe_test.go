@@ -757,6 +757,8 @@ func TestCompileErrorIsProven_AZU_V0_10043(t *testing.T) {
 		{"disk full in a message", header + "a/a.go:4:9: write x: no space left on device\n", false},
 		{"missing import", header + "a/a.go:3:8: could not import fmt (open /c/x-d: no such file or directory)\n", false},
 		{"killed", header + "a/a.go:4:9: undefined: x\n/go/compile: signal: killed\n", false},
+		{"device gone", header + "a/a.go:5:1: I/O error: read a/a.go: device not configured\n", false},
+		{"read timed out", header + "a/a.go:5:1: I/O error: read a/a.go: operation timed out\n", false},
 		{"package not in std", "a/a.go:3:8: package strings is not in std (/go/src/strings)\n", false},
 		{"module proxy down", "a/a.go:3:8: example.test/dep@v1.0.0: Get \"http://127.0.0.1:9/x.zip\": dial tcp 127.0.0.1:9: connect: connection refused\n", false},
 		{"module proxy off", "go: downloading example.test/dep v1.0.0\na/a.go:3:8: module lookup disabled by GOPROXY=off\n", false},

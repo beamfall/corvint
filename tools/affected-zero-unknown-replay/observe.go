@@ -659,7 +659,8 @@ func compileError(tree string, output []byte, changed string) string {
 			continue // the message above goes on
 		}
 		found := diagnostic.FindStringSubmatch(line)
-		if found == nil {
+		// The compiler reports a source file it cannot read as I/O error.
+		if found == nil || strings.HasPrefix(found[3], "I/O error: ") {
 			return ""
 		}
 		file := path.Clean(found[1])

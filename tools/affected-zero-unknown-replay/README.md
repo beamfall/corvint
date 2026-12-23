@@ -75,6 +75,11 @@ in every run. Any of the first three, an unresolved mutant or a failing test in 
 does not select, keeps the receipt incomplete. Its `missesSoFar` covers only units observed at both
 revisions. An empty list there is not a safety result.
 
+Do not replace Go or its module cache during a run. When a dependency still loads but some of its
+files are missing or cut short, the compiler reports a true `undefined` name in the mutated file.
+The command cannot tell that from a mutant that does not compile, so it drops the mutant and can
+hide a miss.
+
 A unit that fails has an outcome only when each of its tests has one. A binary that stops early,
 through `os.Exit`, a panic or the time limit, leaves its unit without one.
 
