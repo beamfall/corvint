@@ -277,7 +277,7 @@ func readDump(path string) (*dump, error) {
 			d.unobserved = append(d.unobserved, e)
 		case "launch":
 			d.launches = append(d.launches, e)
-		case "unobserved-child", "unobserved-read":
+		case "unobserved-child", "unobserved-read", "unobserved-load":
 			d.unobserved = append(d.unobserved, e)
 		case "start":
 			d.start = &e
@@ -453,11 +453,14 @@ func read(dir string) (*Run, error) {
 }
 
 // unobserved names why a test whose window held e has no record: it started
-// a process the collector is not loaded in, or read through a path no hook
-// sees.
+// a process the collector is not loaded in, or whose code ran before the
+// collector's, or read through a path no hook sees.
 func unobserved(e event) string {
-	if e.Kind == "unobserved-read" {
+	switch e.Kind {
+	case "unobserved-read":
 		return "unobserved-read"
+	case "unobserved-load":
+		return "unobserved-load: a file was loaded before the collector"
 	}
 	return "uninstrumented-child"
 }

@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -22,6 +23,18 @@ const whole = "whole"
 // selects: whole, a fallback, or the selected tests. breaks says that the
 // suite fails at that commit, so leaving the file out would be a miss.
 func tabHistory(t *testing.T, source string, argv []string, breaks bool, extra ...string) string {
+	t.Helper()
+	return history(t, source, argv, breaks, libEdit{"lib/a.rb", "x = 1", "x =\t1", true}, extra...)
+}
+
+// libEdit replaces from by to in path, a file that holds liveReadsLib. unhit
+// says that the index must show no test on the edited line.
+type libEdit struct {
+	path, from, to string
+	unhit          bool
+}
+
+func history(t *testing.T, source string, argv []string, breaks bool, change libEdit, extra ...string) string {
 	t.Helper()
 	ctx := context.Background()
 	root := laneProject(t, source, append([]string{"lib/a.rb", liveReadsLib}, extra...)...)
@@ -43,19 +56,19 @@ func tabHistory(t *testing.T, source string, argv []string, breaks bool, extra .
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := lineTests(ix, "lib/a.rb", 7); got != "" {
-		t.Fatalf("lib/a.rb:7 was hit by %q", got)
+	if got := lineTests(ix, change.path, 7); change.unhit && got != "" {
+		t.Fatalf("%s:7 was hit by %q", change.path, got)
 	}
-	if err := os.WriteFile(filepath.Join(root, "lib", "a.rb"), []byte(strings.Replace(liveReadsLib, "x = 1", "x =\t1", 1)), 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(root, change.path), []byte(strings.Replace(liveReadsLib, change.from, change.to, 1)), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	git(t, root, "commit", "-qam", "tab")
+	git(t, root, "commit", "-qam", "edit")
 	head := git(t, root, "rev-parse", "HEAD")
 	if breaks {
 		cmd := exec.Command(argv[0], argv[1:]...)
 		cmd.Dir = root
 		if out, err := cmd.CombinedOutput(); err == nil {
-			t.Fatalf("the suite passes with the tab:\n%s", out)
+			t.Fatalf("the suite passes with the edit:\n%s", out)
 		}
 	}
 	diffs, err := linecov.Diff(ctx, root, base, head)
@@ -103,7 +116,7 @@ func TestLiveMinitestTabHistories(t *testing.T) {
 		{name: "shell that becomes ruby", body: `assert system("grep -q '\t' lib/a.rb && exit 1; exec ruby -e 1")`, want: whole},
 		{name: "script that runs ruby", body: `assert system('sh', '-c', "! grep -q '\t' lib/a.rb && ruby -e 1")`, want: whole},
 		{name: "redirected in a hash", body: `assert system(*['ruby', '-e', 'exit !$stdin.read.include?("\t")', {in: 'lib/a.rb'}])`, want: whole},
-		{name: "ruby that reads its arguments", body: `assert system('ruby', '-ne', 'exit 1 if $_.include?("\t")', 'lib/a.rb')`, want: read},
+		{name: "ruby that reads its arguments", body: `assert system('ruby', '-ne', 'exit 1 if $_.include?("\t")', 'lib/a.rb')`, want: whole},
 		{name: "spawned program", body: `Process.wait(spawn('grep', '-q', "\t", 'lib/a.rb')); refute $?.success?`, want: whole},
 		{name: "process spawn", body: `Process.wait(Process.spawn('grep', '-q', "\t", 'lib/a.rb')); refute $?.success?`, want: whole},
 		{name: "spawned ruby", body: `Process.wait(spawn('ruby', '-e', 'exit !File.read("lib/a.rb").include?("\t")')); assert $?.success?`, want: read},
@@ -116,8 +129,18 @@ func TestLiveMinitestTabHistories(t *testing.T) {
 		{name: "open3", require: "open3", body: refute("Open3.capture2('ruby', '-e', 'print $stdin.read', stdin_data: `cat lib/a.rb`).first"), want: whole},
 		{name: "open3 ruby", require: "open3", body: refute("Open3.capture2e('ruby', '-e', 'print File.read(%q(lib/a.rb))').first"), want: whole},
 		{name: "launch past the hooks", require: "delegate", body: `refute SimpleDelegator.new(1).send(:system, 'grep', '-q', "\t", 'lib/a.rb')`, want: whole},
-		{name: "ARGF of its own", body: refute("ARGF.class.new('lib/a.rb').read"), want: read},
-		{name: "gets from ARGV", body: "ARGV.replace(['lib/a.rb']); " + refute("readlines.join"), want: read},
+		{name: "ARGF of its own", body: refute("ARGF.class.new('lib/a.rb').read"), want: whole},
+		{name: "gets from ARGV", body: "ARGV.replace(['lib/a.rb']); " + refute("readlines.join"), want: whole},
+		{name: "ARGF after its file name", body: "ARGV.replace(['lib/a.rb']); $FILENAME; " + refute("ARGF.read"), want: whole},
+		{name: "readlines after the file name", body: "ARGV.replace(['lib/a.rb']); $FILENAME; " + refute("readlines.join"), want: whole},
+		{name: "ruby that names its argument first", body: `assert system('ruby', '-ne', 'BEGIN { $FILENAME }; exit 1 if $_.include?("\t")', 'lib/a.rb')`, want: whole},
+		{name: "child that names its argument first", body: `assert system('ruby', '-e', '$FILENAME; exit !ARGF.read.include?("\t")', 'lib/a.rb')`, want: whole},
+		{name: "ARGV that grows as ARGF reads", body: "s = +''; more = ['lib/a.rb']; ARGV.replace(['test/case_test.rb']); ARGF.each_line { |l| s << l; ARGV.concat(more.shift(1)) }; " + refute("s"), want: whole},
+		{name: "directory renamed", body: "File.rename('lib', 'lob'); s = File.read('lob/a.rb'); File.rename('lob', 'lib'); " + refute("s"), want: whole},
+		{name: "ARGF in a trace", body: "ARGV.replace(['lib/a.rb']); s = nil; TracePoint.new(:call) { s ||= ARGF.read }.enable { A.used }; " + refute("s"), want: whole},
+		{name: "ARGF in a trace function", body: "ARGV.replace(['lib/a.rb']); s = nil; set_trace_func(proc { s ||= ARGF.read }); A.used; set_trace_func(nil); " + refute("s"), want: whole},
+		{name: "name that is not UTF-8", body: `assert_equal "x\n", File.read("odd/\xE9")`, want: whole, same: true},
+		{name: "loaded name that is not UTF-8", body: `load "./odd/\xE9.rb"; assert_equal 1, X`, want: whole, same: true},
 		{name: "hard link", require: "tmpdir", body: "Dir.mktmpdir('rc5-linecov-', '.') { |d| File.link('lib/a.rb', \"#{d}/b\"); " + refute("File.read(\"#{d}/b\")") + " }", want: read},
 		{name: "directory by descriptor", body: "d = Dir.new('lib'); assert_equal 1, Dir.for_fd(d.fileno).children.size", want: whole, same: true},
 		{name: "tree of a method", body: "assert RubyVM::AbstractSyntaxTree.of(A.method(:used))", want: read, same: true},
@@ -132,10 +155,159 @@ func TestLiveMinitestTabHistories(t *testing.T) {
 			}
 			source += "require_relative '../lib/a'\nclass LaneTest < Minitest::Test\n  " + c.class +
 				"\n  def test_used; assert_equal 1, A.used; end\n  def test_lib; " + c.body + "; end\nend\n"
-			if got := tabHistory(t, source, []string{"ruby", "test/case_test.rb"}, !c.same); got != c.want {
+			var odd []string
+			if strings.Contains(c.body, `\xE9`) {
+				if runtime.GOOS == "darwin" {
+					t.Skip("macOS refuses the name")
+				}
+				odd = []string{"odd/\xe9", "x\n", "odd/\xe9.rb", "X = 1\n"}
+			}
+			if got := tabHistory(t, source, []string{"ruby", "test/case_test.rb"}, !c.same, odd...); got != c.want {
 				t.Errorf("the tab selects %q, want %q", got, c.want)
 			}
 		})
+	}
+}
+
+// LPCV-V0-7643, LPCV-V0-952: a launched Ruby that loads a file before the
+// collector leaves its test unrecorded, however the option is spelled. The
+// control loads the same file from its code, and is recorded and selected.
+func TestLiveChildThatLoadsFirst(t *testing.T) {
+	requireRuby(t, "minitest")
+	const read = "LaneTest#test_lib"
+	value := libEdit{"lib/a.rb", "x = 1", "x = 2", false}
+	tab := libEdit{"lib/a.rb", "x = 1", "x =\t1", false}
+	for _, c := range []struct {
+		name, launch, want string
+		change             libEdit
+	}{
+		{"control", `system('ruby', '-e', 'require "./lib/a"; exit A.unused == 1')`, read, value},
+		{"control with a directory", `system('ruby', '-w', '-I', 'lib', '-Itest', '-e', 'require "a"; exit A.unused == 1', 'x')`, read, value},
+		{"control with a script", `system('ruby', '--', 'test/script.rb', '-ra')`, read, value},
+		{"joined", `system('ruby', '-r./lib/a.rb', '-e', 'exit A.unused == 1')`, whole, value},
+		{"after a directory", `system('ruby', '-Ilib', '-ra', '-e', 'exit A.unused == 1')`, whole, value},
+		{"separate", `system(RbConfig.ruby, '-I', 'lib', '-r', 'a', '-e', 'exit A.unused == 1')`, whole, value},
+		{"bundled", `system('ruby', '-Ilib', '-wra', '-e', 'exit A.unused == 1')`, whole, value},
+		{"after a warning level", `system('ruby', '-W0', '-r./lib/a.rb', '-e', 'exit A.unused == 1')`, whole, value},
+		{"after a change of directory", `system('ruby', '-C', 'lib', '-r./a.rb', '-e', 'exit A.unused == 1')`, whole, value},
+		{"spawned", `Process.wait2(spawn('ruby', '-r./lib/a.rb', '-e', 'exit A.unused == 1')).last.success?`, whole, value},
+		{"library path", `system({'RUBYLIB' => 'lib'}, 'ruby', '-ra', '-e', 'exit A.unused == 1')`, whole, value},
+		{"own library", `system('ruby', '-rset', '-e', 'require "./lib/a"; exit A.unused == 1')`, whole, value},
+		{"read by a helper", `system('ruby', '-Itest', '-rhelper', '-e', 'exit OK')`, whole, tab},
+		{"options of the child", `system({'RUBYOPT' => "-r./test/helper.rb #{ENV['RUBYOPT']}"}, 'ruby', '-e', 'exit OK')`, whole, tab},
+		{"options of the test", `(ENV['RUBYOPT'] = "-r./test/helper.rb #{old = ENV['RUBYOPT']}"; ok = system('ruby', '-e', 'exit OK'); ENV['RUBYOPT'] = old; ok)`, whole, tab},
+		{"library that hides Ruby's", `system('ruby', '-Itest/shadow', '-e', 'exit OK')`, whole, tab},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			source := "require 'minitest/autorun'\nrequire_relative '../lib/a'\nclass LaneTest < Minitest::Test\n" +
+				"  def test_used; assert_equal 1, A.used; end\n  def test_lib; assert(" + c.launch + "); end\nend\n"
+			const helper = "OK = !File.read('lib/a.rb').include?(\"\\t\")\n"
+			got := history(t, source, []string{"ruby", "test/case_test.rb"}, true, c.change, "test/helper.rb", helper,
+				"test/script.rb", "require './lib/a'; exit A.unused == 1\n",
+				"test/shadow/monitor.rb", helper+"load File.join(RbConfig::CONFIG['rubylibdir'], 'monitor.rb')\n")
+			if got != c.want {
+				t.Errorf("the edit selects %q, want %q", got, c.want)
+			}
+		})
+	}
+}
+
+// LPCV-V0-7643: a suite command that loads a file before the collector, or
+// that something replaces with one, is not collected. Under bundle exec
+// Bundler's setup loads after the collector, so the Gemfile is load-time code.
+func TestLiveSuiteThatLoadsFirst(t *testing.T) {
+	requireRuby(t, "minitest")
+	const source = "require 'minitest/autorun'\nrequire_relative '../lib/a'\nclass LaneTest < Minitest::Test\n  def test_used; assert_equal 1, A.used; assert $ok; end\nend\n"
+	const helper = "$ok = !File.read('lib/a.rb').include?(\"\\t\")\n"
+	for name, argv := range map[string][]string{
+		"command":       {"ruby", "-r./test/helper.rb", "test/case_test.rb"},
+		"ruby wrapper":  {"ruby", "-e", `exec('ruby', '-r./test/helper.rb', 'test/case_test.rb')`},
+		"options":       {"ruby", "-e", `exec({'RUBYOPT' => "-r./test/helper.rb #{ENV['RUBYOPT']}"}, 'ruby', 'test/case_test.rb')`},
+		"shell wrapper": {"sh", "-c", `exec ruby -r./test/helper.rb test/case_test.rb`},
+		"shell options": {"sh", "-c", `RUBYOPT="-r./test/helper.rb $RUBYOPT" exec ruby test/case_test.rb`},
+		"bundler":       {"ruby", "-rbundler/setup", "-r./test/helper.rb", "test/case_test.rb"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			root := laneProject(t, source, "lib/a.rb", liveReadsLib, "test/helper.rb", helper, "Gemfile", "gem 'minitest'\n")
+			run, err := Collect(context.Background(), Options{Root: root, Work: t.TempDir(), Argv: argv, Timeout: time.Minute})
+			if err == nil || !strings.Contains(err.Error(), "coverage outside every test is incomplete") {
+				t.Errorf("collected: %+v, %v", run, err)
+			}
+		})
+	}
+	t.Run("bundle exec", func(t *testing.T) {
+		if out, err := exec.Command("bundle", "--version").CombinedOutput(); err != nil {
+			t.Skipf("no Bundler: %s", out)
+		}
+		got := tabHistory(t, source, []string{"bundle", "exec", "ruby", "-Itest", "test/case_test.rb"}, true, "Gemfile", "source 'https://rubygems.org'\ngem 'minitest'\n"+helper)
+		if got != "fallback: load-time code reads lib/a.rb" {
+			t.Errorf("the tab selects %q", got)
+		}
+	})
+}
+
+// LPCV-V0-7643, LPCV-V0-952: a name is recorded by its bytes, whatever the
+// locale or the string calls them, so a file whose name is not ASCII still
+// selects its readers.
+func TestLiveNamesOutsideASCII(t *testing.T) {
+	requireRuby(t, "minitest")
+	for _, c := range []struct{ name, locale, body string }{
+		{"C locale", "C", `Dir.children('lib').each { |f| refute_includes File.binread("lib/#{f}"), "\t" }`},
+		{"binary name", "C.UTF-8", `refute_includes File.binread("lib/é.rb".b), "\t"`},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			source := "require 'minitest/autorun'\nrequire_relative '../lib/é'\nclass LaneTest < Minitest::Test\n" +
+				"  def test_used; assert_equal 1, A.used; end\n  def test_lib; " + c.body + "; end\nend\n"
+			got := history(t, source, []string{"env", "LC_ALL=" + c.locale, "ruby", "test/case_test.rb"}, true,
+				libEdit{"lib/é.rb", "x = 1", "x =\t1", true}, "lib/é.rb", liveReadsLib)
+			if got != "LaneTest#test_lib" {
+				t.Errorf("the tab selects %q", got)
+			}
+		})
+	}
+}
+
+// LPCV-V0-7643: Minitest's stub aliases a method and restores the alias. A
+// hooked method behaves as Ruby's own during the stub and after it. Prism's
+// are hooked before they exist: a test that uses one after its stub fails, and
+// is kept.
+func TestLiveStubbedHooks(t *testing.T) {
+	requireRuby(t, "minitest")
+	root := laneProject(t, `require 'minitest/autorun'
+require 'minitest/mock'
+require 'prism'
+class LaneTest < Minitest::Test
+  def answer(object, name, args)
+    got = object.public_send(name, *args)
+    got.is_a?(IO) ? got.read : got.class
+  rescue SystemCallError => e
+    e.class
+  end
+  {
+    rename: [File, 'nope', 'n2'], link: [File, 'nope', 'n2'], glob: [Dir, 'data/*'], children: [Dir, 'data'],
+    for_fd: [Dir, 99], open: [Dir, 'nope'], popen: [IO, 'echo x'], readlines: [IO, 'data/x'], read: [IO, 'nope'],
+    spawn: [Process, 'nope-7643'], system: [Kernel, 'true'], of: [RubyVM::AbstractSyntaxTree, proc {}],
+    parse_file: [Prism, 'nope']
+  }.each do |name, (object, *args)|
+    define_method("test_#{name}") do
+      before = answer(object, name, args)
+      object.stub(name, 7643) { assert_equal 7643, object.public_send(name, *args) }
+      assert_equal before, answer(object, name, args)
+    end
+  end
+end
+`, "data/x", "x\n")
+	run, err := Collect(context.Background(), Options{Root: root, Work: t.TempDir(), Argv: []string{"ruby", "test/case_test.rb"}, Timeout: time.Minute})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(run.Outcomes) != 13 {
+		t.Errorf("outcomes %+v", run.Outcomes)
+	}
+	for _, o := range run.Outcomes {
+		if prism := strings.HasSuffix(o.Name, "test_parse_file"); prism == (o.Status == "passed") || prism && o.Recorded {
+			t.Errorf("outcome %+v", o)
+		}
 	}
 }
 
@@ -166,8 +338,11 @@ require 'prism'
 class LaneTest < Minitest::Test
   def arity(object, name)
     own = object.method(name)
-    # An observer is an anonymous module in front of Ruby's own method.
+    # Prism's hook is in an anonymous module in front of the method, and any
+    # other hook calls the method by a second name.
     own = own.super_method until own.owner.name || own.owner.singleton_class?
+    kept = object.singleton_class.private_instance_methods.grep(/\Acorvint_linecov_/).map { |second| object.method(second) }
+    own = kept.find { |method| method.original_name == name } || own
     [own.arity, object.method(name).arity]
   end
   def test_arity
