@@ -2,6 +2,7 @@ package shell
 
 import (
 	"path"
+	"regexp"
 	"slices"
 	"strings"
 )
@@ -221,17 +222,24 @@ func ownDirectory(inner string) (string, bool) {
 // braced expands `${...}`: a plain name, or a name with a `-`, `:-`, `=` or
 // `:=` default, takes the name's values and the default's. A `+` or `:+`
 // alternative takes the empty value and its alternative's first field, the
-// word a command runs (AFP-V0-553). Any other operator transforms the value
-// in a way the model does not follow.
+// word a command runs (AFP-V0-553). A positional, special, indirect or
+// subscripted parameter takes an unknown value and the same default
+// (AFP-V0-784). Any other operator transforms the value in a way the model
+// does not follow.
 func braced(inner string, values map[string][]string, depth int, cut *bool) []string {
 	end := 0
 	for end < len(inner) && (inner[end] == '_' || inner[end] >= 'a' && inner[end] <= 'z' || inner[end] >= 'A' && inner[end] <= 'Z' || end > 0 && inner[end] >= '0' && inner[end] <= '9') {
 		end++
 	}
-	if end == 0 {
-		return []string{wildcard}
-	}
 	name, rest := inner[:end], inner[end:]
+	if end == 0 || strings.HasPrefix(rest, "[") {
+		// The file fixes no value of this parameter, and name is not set.
+		match := leadingParameter.FindString(inner)
+		if match == "" || match == inner {
+			return []string{wildcard}
+		}
+		name, rest = "", inner[len(match):]
+	}
 	if rest == "" {
 		return named(name, values, depth, cut)
 	}
@@ -256,11 +264,44 @@ func braced(inner string, values map[string][]string, depth int, cut *bool) []st
 			if depth >= maxValueDepth {
 				return truncated(cut)
 			}
-			return append([]string{""}, expand(unquote(fields[0]), values, depth+1, cut)...)
+			alternatives := []string{""}
+			if name == "" {
+				alternatives = []string{"", wildcard}
+			}
+			return append(alternatives, expand(unquote(fields[0]), values, depth+1, cut)...)
 		}
 	}
 	return []string{wildcard}
 }
+
+// leadingParameter matches the parameter at the start of a braced expansion.
+var leadingParameter = regexp.MustCompile(`^` + valueParameter)
+
+// readsUnfixedDefault reports a word whose expansion takes the default of a
+// parameter the file does not fix (AFP-V0-784), itself or through a variable
+// it names. The parameter may hold any other target, so a script the default
+// links does not account for the command.
+func readsUnfixedDefault(word string, values map[string][]string) bool {
+	seen := map[string]bool{}
+	texts := []string{word}
+	for len(texts) != 0 {
+		text := texts[len(texts)-1]
+		texts = texts[:len(texts)-1]
+		if unfixedOpener.MatchString(text) {
+			return true
+		}
+		for _, name := range referencedNames(text) {
+			if !seen[name] {
+				seen[name] = true
+				texts = append(texts, values[name]...)
+			}
+		}
+	}
+	return false
+}
+
+// unfixedOpener is a valueOpener whose parameter is no plain name.
+var unfixedOpener = regexp.MustCompile(`\$\{(?:(?:![A-Za-z0-9_]+|[0-9]+|[@*#?$!-])` + valueSubscript + `?|[A-Za-z_][A-Za-z0-9_]*` + valueSubscript + `):?[-=+]`)
 
 // named expands one variable: its in-file values, or wildcard for a name the
 // file never sets. A name it sets more often than maxNameValues, or one that

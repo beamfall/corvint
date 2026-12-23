@@ -3483,6 +3483,22 @@ in build-log entry `docs/build-log/2026-11-11-shellwalk.md`.
   counted at each level. Text past that bound, and a scanned here-document that itself holds one
   no delimiter line ends, SHALL hold the file as `shell:dynamic-source`.
 
+### Defaults of every parameter (lane rc5-missed, 2026-12-22; V1-5655)
+
+- **AFP-V0-783:** (proposed 2026-12-22; delivery experimental; V1-5655)
+  The shell plugin SHALL keep, as path tokens, the word of every value-supplying expansion that
+  AZU-V0-8920 leaves unread: one nested deeper than 8, and one of an indirect (`${!X:-P}`),
+  special (`${#:-P}`) or subscripted (`${arr[0]:-P}`) parameter. When the text joined under
+  AZU-V0-8920 still holds such a form, the text is read twice more, with every default joined in
+  place at any depth and with every opener through its operator blanked, which leaves each
+  default alone. Both reads only add tokens. The word of a `?` form stays an error message.
+- **AFP-V0-784:** (proposed 2026-12-22; delivery experimental; V1-5655)
+  In a computed run or source target (TSP-V0-960), the default or alternative of a positional,
+  special, indirect or subscripted parameter SHALL be a value the target may take, beside an
+  unknown one, as a plain name's default is. A target that reads such a default, itself or
+  through a variable, SHALL stay a computed command for the walk facts of AFP-V0-9990, since the
+  parameter may name any other script.
+
 ### Command-running environment names and interpreter preload options (lane selwalk1113, 2026-11-13; V1-5217)
 
 Lane selwalk1113 closes the two remaining V1-5217 forms. Both rules only add a hold.
@@ -4384,7 +4400,10 @@ AFP-V0-9974 (V1-5217): `TestWalkerOptionValues_AFPV09972`, `TestGitPathOutputWal
 and `TestAwkProgramFiles_AFPV09974`. AFP-V0-780 to AFP-V0-782 (V1-5013):
 `TestWrittenScriptSelectsItsJob_AFPV0780`, `TestWrittenScriptForms_AFPV0780`,
 `TestUnrunHereDocumentStaysData_AFPV0780`, `TestWrittenScriptHasItsOwnDirectory_AFPV0781` and
-`TestWrittenScriptBoundsHold_AFPV0782`. AFP-V0-9975 to AFP-V0-9977 (V1-5226):
+`TestWrittenScriptBoundsHold_AFPV0782`. AFP-V0-783 and AFP-V0-784 (V1-5655):
+`TestEveryDefaultIsAToken_AFPV0783`, `TestEveryDefaultSelectsItsReader_AFPV0783`,
+`TestUnfixedParameterDefaultIsARunTarget_AFPV0784` and
+`TestUnfixedParameterDefaultKeepsTheCommandComputed_AFPV0784`. AFP-V0-9975 to AFP-V0-9977 (V1-5226):
 `TestWrappedCommands_AFPV09975`, `TestInterpreterStartupNames_AFPV09976`,
 `TestWrappedStartupAssignments_AFPV09976` (a startup assignment after `timeout`, `nice`,
 `nohup`, `time`, `exec` or `command`, directly or through `env`),
@@ -4808,6 +4827,11 @@ For AFP-V0-9500 and AFP-V0-9501, restore the callers' legacy `Select` and
 and roll back both trusted CI pins together. No receipt migration is needed. Until corpus
 qualification and the separate CI pin/control-plane change land, this contract is experimental;
 no measured CI saving or qualified deployment is claimed.
+
+For AFP-V0-780 to AFP-V0-782, drop the `written.scan` call in `observe` and `written.go`: a
+here-document is then read as data only. For AFP-V0-783, drop the `unjoinedValueWords` call in
+`pathTokens`; for AFP-V0-784, drop the `leadingParameter` branch of `braced` and the
+`readsUnfixedDefault` term in `observe`. No state migrates.
 
 For AFP-V0-9970 to AFP-V0-9977, revert the lane shellwalk commits: restore the carriage return
 to the lexer's blanks and the delimiter trim, `strings.Fields` in `trapAllowed` and `\s` in

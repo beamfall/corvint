@@ -294,7 +294,7 @@ func observe(relative, text string, known map[string]bool) (affected.Unit, compu
 		unresolved, cut := constructed(target, in.resolve, in.values, known, edges, &names)
 		builds = builds || unresolved
 		dynamic = dynamic || cut
-		return len(edges) > before && !unresolved && !cut
+		return len(edges) > before && !unresolved && !cut && !readsUnfixedDefault(target, in.values)
 	}
 	walks := walkFacts{directories: map[string]bool{}}
 	// A here-document that no delimiter line ended is read differently by
@@ -1569,7 +1569,7 @@ var (
 )
 
 // maxValueWordDepth bounds how deep valueWords follows a value word inside a
-// value word. A deeper word keeps the tokens of the blanked text only.
+// value word. unjoinedValueWords reads a deeper word.
 const maxValueWordDepth = affected.MaxValueWordDepth
 
 // valueWords finds, by brace matching, the value-supplying parameter
@@ -1755,13 +1755,7 @@ func underTempRoot(value string, roots map[string]bool) bool {
 // place. The rule only adds tokens: no text it rewrites replaces the text it
 // was given.
 func lexValueWords(text string, depth int, add func(token string)) {
-	blanked := func(text string) {
-		for _, token := range pathToken.FindAllString(expansion.ReplaceAllString(text, " "), -1) {
-			if pathShaped(token) {
-				add(token)
-			}
-		}
-	}
+	blanked := func(text string) { addPathTokens(text, add) }
 	blanked(text)
 	if depth == 0 || !strings.Contains(text, "${") {
 		return
@@ -1774,6 +1768,42 @@ func lexValueWords(text string, depth int, add func(token string)) {
 		blanked(joined)
 	}
 }
+
+// addPathTokens calls add with every path-shaped token of the blanked text.
+func addPathTokens(text string, add func(token string)) {
+	for _, token := range pathToken.FindAllString(expansion.ReplaceAllString(text, " "), -1) {
+		if pathShaped(token) {
+			add(token)
+		}
+	}
+}
+
+// unjoinedValueWords calls add with the tokens of every default of text that
+// lexValueWords leaves unread: one nested deeper than its bound, and one of
+// an indirect, special or subscripted parameter (AFP-V0-783). The text is
+// read once with every default joined in place and once with every opener
+// blanked, which leaves each default alone; both are linear in the text.
+func unjoinedValueWords(text string, add func(token string)) {
+	if !strings.Contains(text, "${") {
+		return
+	}
+	_, joined := valueWords(text, maxValueWordDepth)
+	if !affected.HoldsValueWord(joined) && !valueOpener.MatchString(joined) {
+		return
+	}
+	addPathTokens(affected.JoinEveryValueWord(text), add)
+	addPathTokens(valueOpener.ReplaceAllString(text, " "), add)
+}
+
+// valueParameter is any parameter: a name, a positional or
+// special one, or an indirect or subscripted name.
+const valueParameter = `!?(?:[A-Za-z0-9_]+|[@*#?$!-])` + valueSubscript + `?`
+
+// valueSubscript is a subscript with at most two further levels of brackets.
+const valueSubscript = `(?:\[(?:[^][]|\[(?:[^][]|\[[^][]*\])*\])*\])`
+
+// valueOpener matches a value-supplying expansion through its operator.
+var valueOpener = regexp.MustCompile(`\$\{` + valueParameter + `:?[-=+]`)
 
 // pathTokens lists a file's AFP-V0-012 path tokens. A literal path that
 // follows the expansion of a temp root (tempRoots) names a file below a
@@ -1806,10 +1836,12 @@ func pathTokens(parsed script, temp map[string]bool, test, utilities, listings b
 				return " "
 			})
 		}
-		lexValueWords(text, maxValueWordDepth, func(token string) {
+		hold := func(token string) {
 			tokens[token] = true
 			held[token] = true
-		})
+		}
+		lexValueWords(text, maxValueWordDepth, hold)
+		unjoinedValueWords(text, hold)
 	}
 	for index, cmd := range parsed.commands {
 		// An admitted name-only command with no glob among its words holds

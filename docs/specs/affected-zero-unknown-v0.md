@@ -964,7 +964,8 @@ tree reader, a tested wrapper is followed, and the guard's marker is a tested li
   message) and every other operator supply no word. The word is found by brace matching, so a
   word may hold expansions of its own (`${1:-${ROOT:-.}/conformance/register.md}`): each level's
   word is read the same way, to a depth of 8, and the text with every closed default joined in
-  place (`./conformance/register.md`) is read as well. A word whose closing brace is missing
+  place (`./conformance/register.md`) is read as well. AFP-V0-783 reads a deeper default and
+  one of any other parameter. A word whose closing brace is missing
   runs to the end of the text. The rule SHALL only add tokens: the tokens of the text with every
   expansion blanked, as the lexicon gave them before the rule (a braced expansion ends at its
   first `}`), are always kept, so a form the scan misreads or does not follow loses no token and
