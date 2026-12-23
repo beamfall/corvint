@@ -10,6 +10,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"sync"
 )
 
 // refusals collects every refusal a reader finds, so that one run names them
@@ -111,11 +112,45 @@ var directoriesCall = regexp.MustCompile(`\b(?:directories|srcDirs)\s*\??\.\s*[A
 // vouches for one, since its directory is a module's.
 var projectUse = regexp.MustCompile(`\bproject\s*\(|\bprojects\s*\.`)
 
+// statementStart begins a statement that is no expression. An entry for one
+// would name a declaration instead of the read inside it.
+var statementStart = regexp.MustCompile(`^(?:val|var|fun|def|final|private|internal|public|protected|lateinit|const|return|throw|for|while|do|class|object|interface|import|package|typealias|@)`)
+
+// oneExpression reports whether entry is a single expression, or a value given
+// to a property that the reader takes for a path, such as srcDirs = f(p).
+func oneExpression(entry string) bool {
+	if word := statementStart.FindString(entry); word != "" && (len(word) == len(entry) || !wordByte(entry[len(word)]) || word == "@") {
+		return false
+	}
+	code := blankStrings(entry)
+	depth := 0
+	for i := range len(code) {
+		switch code[i] {
+		case '(', '[', '{':
+			depth++
+		case ')', ']', '}':
+			depth--
+		case ';':
+			if depth == 0 {
+				return false
+			}
+		case '=':
+			if depth > 0 || i > 0 && strings.IndexByte("=!<>", code[i-1]) >= 0 || strings.HasPrefix(code[i:], "==") {
+				continue
+			}
+			if assigned := assignSink.FindStringIndex(code); assigned == nil || assigned[1] != i+1 {
+				return false
+			}
+		}
+	}
+	return true
+}
+
 // wholeUse reports whether entry is the whole text of a use the reader checks:
-// balanced, and holding a path call, a file read, a lookup or a reference in
-// its code. f(x) is none, so it names no use (GMS-V0-020).
+// one balanced expression that holds a path call, a file read, a lookup or a
+// reference in its code. f(x) is none, so it names no use (GMS-V0-020).
 func wholeUse(entry string) bool {
-	if !strings.Contains(entry, "(") || textUse.MatchString(entry) || nestedProject.MatchString(entry) || closerOf(entry+")") != len(entry) {
+	if !oneExpression(entry) || !strings.Contains(entry, "(") || textUse.MatchString(entry) || nestedProject.MatchString(entry) || closerOf(entry+")") != len(entry) {
 		return false
 	}
 	code := codeOnly(entry)
@@ -124,24 +159,26 @@ func wholeUse(entry string) bool {
 }
 
 // coverage finds the whole uses a declaration names in one build text. The
-// text is compared with each line break outside a string, and the indent
-// around it, written as one space, since an entry is one line.
+// text is compared with each run of whitespace outside a string written as one
+// space, since an entry is one line.
 type coverage struct {
 	flat string
 	// offsets maps an offset of the build text to one of flat.
 	offsets []int
+	// found keeps where each entry occurs: every read asks again.
+	found map[string][][2]int
 }
 
 func newCoverage(text string) *coverage {
 	literals := scanLiterals(text)
-	c := &coverage{offsets: make([]int, len(text)+1)}
+	c := &coverage{offsets: make([]int, len(text)+1), found: map[string][][2]int{}}
 	flat := make([]byte, 0, len(text))
 	for i := 0; i < len(text); {
 		run := i
 		for run < len(text) && strings.IndexByte(" \t\r\n", text[run]) >= 0 {
 			run++
 		}
-		if run == i || !strings.Contains(text[i:run], "\n") || literalAt(literals, i) >= 0 {
+		if run == i || literalAt(literals, i) >= 0 {
 			run = max(run, i+1)
 			for ; i < run; i++ {
 				c.offsets[i] = len(flat)
@@ -174,26 +211,38 @@ func (c *coverage) text(start, end int) string {
 func (c *coverage) spans(vouched []string) [][2]int {
 	var out [][2]int
 	for _, entry := range vouched {
-		if !wholeUse(entry) || entry[0] == '.' || entry[0] == '?' {
-			continue
+		found, ok := c.found[entry]
+		if !ok {
+			found = c.occurrences(entry)
+			c.found[entry] = found
 		}
-		for from := 0; ; {
-			i := strings.Index(c.flat[from:], entry)
-			if i < 0 {
-				break
-			}
-			start, end := from+i, from+i+len(entry)
-			from = start + 1
-			if start > 0 && (wordByte(c.flat[start-1]) || strings.IndexByte("$`.:", c.flat[start-1]) >= 0) {
-				continue
-			}
-			if end < len(c.flat) && (wordByte(c.flat[end]) || c.flat[end] == '(' || c.flat[end] == '[') {
-				continue
-			}
-			out = append(out, [2]int{start, end})
-		}
+		out = append(out, found...)
 	}
 	return out
+}
+
+func (c *coverage) occurrences(entry string) [][2]int {
+	if !wholeUse(entry) || entry[0] == '.' || entry[0] == '?' {
+		return nil
+	}
+	var out [][2]int
+	entry = flatten(entry)
+	for from := 0; ; {
+		i := strings.Index(c.flat[from:], entry)
+		if i < 0 {
+			return out
+		}
+		start, end := from+i, from+i+len(entry)
+		from = start + 1
+		if start > 0 && (wordByte(c.flat[start-1]) || strings.IndexByte("$`.:", c.flat[start-1]) >= 0) {
+			continue
+		}
+		// file(p).path is no occurrence in file(p).pathSeparator.
+		if end < len(c.flat) && (wordByte(c.flat[end]) || c.flat[end] == '(' || c.flat[end] == '[') {
+			continue
+		}
+		out = append(out, [2]int{start, end})
+	}
 }
 
 // covers reports whether offset at of the build text is inside a whole use
@@ -222,16 +271,38 @@ func (r resolver) usesIn(value string, start int) [][2]int {
 	return out
 }
 
+// patterns keeps the patterns built from a build's own names. Every read of a
+// script asks for the same few again.
+var patterns sync.Map
+
+func compiled(pattern string) *regexp.Regexp {
+	if re, ok := patterns.Load(pattern); ok {
+		return re.(*regexp.Regexp)
+	}
+	re := regexp.MustCompile(pattern)
+	patterns.Store(pattern, re)
+	return re
+}
+
 func wordByte(b byte) bool {
 	return b == '_' || '0' <= b && b <= '9' || 'a' <= b && b <= 'z' || 'A' <= b && b <= 'Z' || b >= 0x80
 }
 
-// names reports whether vouched holds value, a line break in it written as
-// one space.
+// names reports whether vouched holds value, whatever whitespace either has
+// between its words.
 func names(vouched []string, value string) bool {
-	return slices.Contains(vouched, value) ||
-		strings.Contains(value, "\n") && slices.Contains(vouched, flatten(value))
+	if slices.Contains(vouched, value) {
+		return true
+	}
+	if !spaced.MatchString(value) && !slices.ContainsFunc(vouched, spaced.MatchString) {
+		return false
+	}
+	value = flatten(value)
+	return slices.ContainsFunc(vouched, func(entry string) bool { return flatten(entry) == value })
 }
+
+// spaced finds whitespace that is not one space.
+var spaced = regexp.MustCompile(`[\t\r\n]| \s`)
 
 // unnamedValue finds it and this, which name another value in every block,
 // and a reference, which names every use of a function: an entry of one alone

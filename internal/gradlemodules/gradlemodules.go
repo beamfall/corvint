@@ -1442,8 +1442,8 @@ func constructedPathRead(build string, call int, literals *literalScan, depth in
 		if isPathCall(name) {
 			return true
 		}
-		uses := regexp.MustCompile(`\b` + regexp.QuoteMeta(name) + `\b`)
-		for _, use := range uses.FindAllStringIndex(build, -1) {
+		uses := `\b` + regexp.QuoteMeta(name) + `\b`
+		for _, use := range literals.matches(build, uses) {
 			if literalAt(literals, use[0]) >= 0 {
 				continue
 			}
@@ -1491,9 +1491,9 @@ func changesPath(build string, loc []int, literals *literalScan) bool {
 			continue
 		}
 		seen[bound] = true
-		uses := regexp.MustCompile(`\b` + regexp.QuoteMeta(bound.name) + `\b`)
-		for _, use := range uses.FindAllStringIndex(build[:bound.body[1]], -1) {
-			if use[0] < bound.body[0] || literalAt(literals, use[0]) >= 0 {
+		uses := `\b` + regexp.QuoteMeta(bound.name) + `\b`
+		for _, use := range literals.matches(build, uses) {
+			if use[0] < bound.body[0] || use[1] > bound.body[1] || literalAt(literals, use[0]) >= 0 {
 				continue
 			}
 			// A helper parameter leaves its path only by a call that names
@@ -1743,7 +1743,7 @@ func flowsToPathCall(build string, start int, literals *literalScan) bool {
 				continue
 			}
 			followed[b.body] = true
-			params := regexp.MustCompile(`\b(?:` + strings.Join(b.params, "|") + `)\b`)
+			params := compiled(`\b(?:` + strings.Join(b.params, "|") + `)\b`)
 			for _, p := range params.FindAllStringIndex(build[b.body[0]:b.body[1]], -1) {
 				use := []int{b.body[0] + p[0], b.body[0] + p[1]}
 				if inLiteral(use[0]) {
@@ -1779,8 +1779,8 @@ func flowsToPathCall(build string, start int, literals *literalScan) bool {
 			return true
 		}
 		seen[name] = true
-		uses := regexp.MustCompile(`\b` + regexp.QuoteMeta(name) + `\b`)
-		for _, use := range uses.FindAllStringIndex(build, -1) {
+		uses := `\b` + regexp.QuoteMeta(name) + `\b`
+		for _, use := range literals.matches(build, uses) {
 			if inLiteral(use[0]) {
 				continue
 			}
@@ -1930,12 +1930,12 @@ func helpersOver(build string, at int, literals *literalScan) []valueBlock {
 			// The body is a { block } or, for fun f(x) = x.readText(), the
 			// rest of the line.
 			rest := d[1] + end + 1
-			if open := regexp.MustCompile(`^[^{=\n]*\{`).FindStringIndex(build[rest:]); open != nil {
+			if open := compiled(`^[^{=\n]*\{`).FindStringIndex(build[rest:]); open != nil {
 				body := rest + open[1]
 				if close := closerOf(build[body:]); close >= 0 {
 					blocks = append(blocks, valueBlock{params, [2]int{body, body + close}})
 				}
-			} else if eq := regexp.MustCompile(`^[^=\n]*=`).FindStringIndex(build[rest:]); eq != nil {
+			} else if eq := compiled(`^[^=\n]*=`).FindStringIndex(build[rest:]); eq != nil {
 				body := rest + eq[1]
 				line := strings.IndexByte(build[body:], '\n')
 				if line < 0 {
@@ -1971,8 +1971,12 @@ type literalScan struct {
 	// helpers holds helperDeclarations by name, and bound boundAnywhere.
 	helpers map[string][][]int
 	bound   map[string]bool
-	// functions and settingsHelpers are read on first use.
+	// found holds matches by pattern.
+	found map[string][][]int
+	// functions, settingsHelpers and words, where each word stands, are read
+	// on first use.
 	functions       func() []helper
+	words           func() map[string][]int
 	settingsHelpers func() [][]int
 }
 
@@ -1981,8 +1985,15 @@ type literalScan struct {
 type bracket struct{ at, open int }
 
 func scanLiterals(text string) *literalScan {
-	s := &literalScan{text: text, spans: stringLiteral.FindAllStringIndex(text, -1), helpers: map[string][][]int{}, bound: map[string]bool{}}
+	s := &literalScan{text: text, spans: stringLiteral.FindAllStringIndex(text, -1), helpers: map[string][][]int{}, bound: map[string]bool{}, found: map[string][][]int{}}
 	s.functions = sync.OnceValue(s.readFunctions)
+	s.words = sync.OnceValue(func() map[string][]int {
+		words := map[string][]int{}
+		for _, m := range wordPattern.FindAllStringIndex(text, -1) {
+			words[text[m[0]:m[1]]] = append(words[text[m[0]:m[1]]], m[0])
+		}
+		return words
+	})
 	s.settingsHelpers = sync.OnceValue(func() [][]int { return settingsHelper.FindAllStringSubmatchIndex(text, -1) })
 	var open []int
 	next := 0
@@ -2011,11 +2022,25 @@ func scanLiterals(text string) *literalScan {
 	return s
 }
 
+// matches returns where pattern matches build, which is s.text unless a caller
+// blanked a part of it. Every read of a script asks for the same few names.
+func (s *literalScan) matches(build, pattern string) [][]int {
+	if s == nil || build != s.text {
+		return compiled(pattern).FindAllStringIndex(build, -1)
+	}
+	found, ok := s.found[pattern]
+	if !ok {
+		found = compiled(pattern).FindAllStringIndex(build, -1)
+		s.found[pattern] = found
+	}
+	return found
+}
+
 // helperDeclarations finds the script's declarations of the function name.
 func (s *literalScan) helperDeclarations(name string) [][]int {
 	found, ok := s.helpers[name]
 	if !ok {
-		found = regexp.MustCompile(fmt.Sprintf(helperDeclaration, regexp.QuoteMeta(name))).FindAllStringIndex(s.text, -1)
+		found = compiled(fmt.Sprintf(helperDeclaration, regexp.QuoteMeta(name))).FindAllStringIndex(s.text, -1)
 		s.helpers[name] = found
 	}
 	return found
@@ -2472,7 +2497,7 @@ func templateEnd(text string, i int) int {
 
 // declaresFunction reports whether build itself declares a function name.
 func declaresFunction(build, name string) bool {
-	return regexp.MustCompile(`\bfun\s+` + regexp.QuoteMeta(name) + `\s*\(`).MatchString(build)
+	return compiled(`\bfun\s+` + regexp.QuoteMeta(name) + `\s*\(`).MatchString(build)
 }
 
 // read is a read the reader cannot place: its offset, the text to name it by
@@ -2531,7 +2556,14 @@ func unresolvedReads(build string, vouched []string, valid func(string) bool) []
 	// alias, without a call the sinks below find.
 	for _, m := range hiddenSink.FindAllStringIndex(build, -1) {
 		hidden := build[m[0]:m[1]]
-		if inLiteral(m[0]) || slices.Contains(vouched, hidden) || harmlessReference.MatchString(hidden) || uses.covers(m[0], vouched) {
+		if inLiteral(m[0]) || harmlessReference.MatchString(hidden) {
+			continue
+		}
+		cleared := func(vouched []string) bool {
+			return (slices.Contains(vouched, hidden) || uses.covers(m[0], vouched)) &&
+				!newChains(build, vouched, literals, uses).referenceLeaves(hidden, m[0])
+		}
+		if cleared(vouched) {
 			continue
 		}
 		if name, ok := strings.CutPrefix(hidden, "::"); ok && !pathReference.MatchString(hidden) && declaresFunction(build, strings.TrimSpace(name)) {
@@ -2539,7 +2571,7 @@ func unresolvedReads(build string, vouched []string, valid func(string) bool) []
 		}
 		whole := append(uses.referenceCall(build, m[0], m[1], literals), hidden)
 		refuse(m[0], hidden, advise("it", whole, valid, func(entry string) bool {
-			return entry == hidden || uses.covers(m[0], []string{entry})
+			return cleared(withEntry(vouched, entry))
 		}))
 	}
 	var sinks []sink
@@ -2639,6 +2671,26 @@ func unresolvedReads(build string, vouched []string, valid func(string) bool) []
 				}
 			}
 			return ""
+		}
+		// file(p).resolveSibling("x") is not the path that an entry for
+		// file(p) vouches for.
+		if placed := unplaced; s.call != "" && placed(nil) != "" {
+			unplaced = func(vouched []string) string {
+				if text := placed(vouched); text != "" {
+					return text
+				}
+				c := newChains(build, vouched, literals, uses)
+				if !c.readLeaves(s.call, s.start, s.at) {
+					return ""
+				}
+				if chain := c.chained(s.start, s.at); chain != "" {
+					return chain
+				}
+				return strings.TrimSpace(s.argument)
+			}
+			if chain := newChains(build, vouched, literals, uses).chained(s.start, s.at); chain != "" {
+				s.whole = append(s.whole, chain)
+			}
 		}
 		if text := unplaced(vouched); text != "" {
 			refuse(s.start, text, advise(s.argument, s.whole, valid, func(entry string) bool {
@@ -2752,13 +2804,13 @@ func (r resolver) nameOnly(arg string, seen map[string]bool) bool {
 			return false
 		}
 		seen[arg] = true
-		for _, m := range regexp.MustCompile(`\b(?:val|var|def)\s+`+regexp.QuoteMeta(arg)+`\b[^=\n]*=`).FindAllStringIndex(r.build, -1) {
+		for _, m := range r.literals.matches(r.build, `\b(?:val|var|def)\s+`+regexp.QuoteMeta(arg)+`\b[^=\n]*=`) {
 			if r.nameOnly(r.build[m[1]:expressionEnd(r.build, m[1])], seen) {
 				return true
 			}
 		}
 		// A later assignment, p = f.name or p += f.name, gives it a value too.
-		for _, m := range regexp.MustCompile(`(?:^|[^\w.])`+regexp.QuoteMeta(arg)+`\s*\+?=(?:[^=]|$)`).FindAllStringIndex(r.build, -1) {
+		for _, m := range r.literals.matches(r.build, `(?:^|[^\w.])`+regexp.QuoteMeta(arg)+`\s*\+?=(?:[^=]|$)`) {
 			at := m[0] + strings.IndexByte(r.build[m[0]:m[1]], '=') + 1
 			if r.nameOnly(r.build[at:expressionEnd(r.build, at)], seen) {
 				return true
@@ -2864,7 +2916,7 @@ func (r resolver) boundWholeDir(args []string, at int) bool {
 		}
 		// Any for loop over the name is checked, wherever it is, so a loop
 		// the sink sits in is never missed.
-		loop := regexp.MustCompile(`\bfor\s*\(\s*(?:va[lr]\s+|def\s+)?` + regexp.QuoteMeta(name) + `\s*(?::[^()]*?)?\s*(?:\bin\b|:)\s*`)
+		loop := compiled(`\bfor\s*\(\s*(?:va[lr]\s+|def\s+)?` + regexp.QuoteMeta(name) + `\s*(?::[^()]*?)?\s*(?:\bin\b|:)\s*`)
 		for _, m := range loop.FindAllStringIndex(r.build, -1) {
 			if literalAt(r.literals, m[0]) >= 0 {
 				continue
@@ -3151,7 +3203,7 @@ func (r resolver) wholeDir(value string, depth int) bool {
 	if !identifier.MatchString(value) {
 		return false
 	}
-	for _, m := range regexp.MustCompile(`\b`+regexp.QuoteMeta(value)+`\s*(?::[^=\n]*)?=`).FindAllStringIndex(r.build, -1) {
+	for _, m := range r.literals.matches(r.build, `\b`+regexp.QuoteMeta(value)+`\s*(?::[^=\n]*)?=`) {
 		if m[1] < len(r.build) && r.build[m[1]] == '=' {
 			continue // d == x compares
 		}
@@ -3341,7 +3393,7 @@ func savedSettingsChain(text string) error {
 			value := text[m[1]:expressionEnd(text, m[1])]
 			holds := settingsCall.MatchString(value) || settingsJavaRead.MatchString(value)
 			for other := range saved {
-				holds = holds || regexp.MustCompile(`\b`+regexp.QuoteMeta(other)+`\b`).MatchString(value)
+				holds = holds || compiled(`\b`+regexp.QuoteMeta(other)+`\b`).MatchString(value)
 			}
 			if holds {
 				saved[name] = true
@@ -3360,7 +3412,7 @@ func savedSettingsChain(text string) error {
 			if !slices.ContainsFunc(params, func(p string) bool { return !saved[p] }) {
 				continue
 			}
-			for _, call := range regexp.MustCompile(`\b`+regexp.QuoteMeta(helper)+`\s*\(`).FindAllStringIndex(text, -1) {
+			for _, call := range compiled(`\b`+regexp.QuoteMeta(helper)+`\s*\(`).FindAllStringIndex(text, -1) {
 				if call[0] == h[2] || inLiteral(call[0]) {
 					continue
 				}
@@ -3371,7 +3423,7 @@ func savedSettingsChain(text string) error {
 				arguments := text[call[1] : call[1]+end]
 				holds := settingsCall.MatchString(arguments) || settingsJavaRead.MatchString(arguments)
 				for other := range saved {
-					holds = holds || regexp.MustCompile(`\b`+regexp.QuoteMeta(other)+`\b`).MatchString(arguments)
+					holds = holds || compiled(`\b`+regexp.QuoteMeta(other)+`\b`).MatchString(arguments)
 				}
 				if holds {
 					for _, p := range params {
@@ -3386,7 +3438,7 @@ func savedSettingsChain(text string) error {
 	}
 	// In name order, so equal checkouts report one reason.
 	for _, name := range slices.Sorted(maps.Keys(saved)) {
-		for _, use := range regexp.MustCompile(`\b`+regexp.QuoteMeta(name)+`\b`).FindAllStringIndex(text, -1) {
+		for _, use := range compiled(`\b`+regexp.QuoteMeta(name)+`\b`).FindAllStringIndex(text, -1) {
 			if inLiteral(use[0]) || (use[0] > 0 && text[use[0]-1] == '.') {
 				continue
 			}
@@ -3508,7 +3560,7 @@ func (r resolver) relativeBase(value string, at, depth int) bool {
 		})
 	}
 	assigned := false
-	for _, m := range regexp.MustCompile(`\b`+regexp.QuoteMeta(value)+`\s*(?::[^=\n]*)?=`).FindAllStringIndex(r.build, -1) {
+	for _, m := range r.literals.matches(r.build, `\b`+regexp.QuoteMeta(value)+`\s*(?::[^=\n]*)?=`) {
 		if m[1] < len(r.build) && r.build[m[1]] == '=' {
 			continue
 		}
@@ -3528,7 +3580,7 @@ func (r resolver) loopBound(name string) bool {
 		return true
 	}
 	q := regexp.QuoteMeta(name)
-	return regexp.MustCompile(`\{\s*(?:[A-Za-z_]\w*\s*(?::[^,{}>]*)?,\s*)*` + q + `\s*(?::[^,{}>]*)?(?:,|->)|\bfor\s*\(\s*(?:va[lr]\s+|def\s+)?` + q + `\b`).MatchString(r.build)
+	return compiled(`\{\s*(?:[A-Za-z_]\w*\s*(?::[^,{}>]*)?,\s*)*` + q + `\s*(?::[^,{}>]*)?(?:,|->)|\bfor\s*\(\s*(?:va[lr]\s+|def\s+)?` + q + `\b`).MatchString(r.build)
 }
 
 // parameterArguments returns, when name is a parameter of the helper whose
@@ -3557,7 +3609,7 @@ func (r resolver) parameterArguments(name string, at int) (args [][]int, bound b
 	if eq := strings.IndexByte(param, '='); eq >= 0 {
 		fallback = []int{inner.params[index][0] + eq + 1, inner.params[index][1]}
 	}
-	for _, use := range regexp.MustCompile(`\b`+regexp.QuoteMeta(inner.name)+`\b`).FindAllStringIndex(build, -1) {
+	for _, use := range r.literals.matches(build, `\b`+regexp.QuoteMeta(inner.name)+`\b`) {
 		if use[0] == inner.at || literalAt(r.literals, use[0]) >= 0 {
 			continue
 		}
@@ -3687,8 +3739,8 @@ func splitArguments(list string, seps ...string) []string {
 // collection: val abis = listOf("arm64").
 func (r resolver) collection(name string) bool {
 	q := regexp.QuoteMeta(name)
-	all := regexp.MustCompile(`\b(?:val|var|def)\s+`+q+`\b[^=\n]*=`).FindAllStringIndex(r.build, -1)
-	lists := regexp.MustCompile(`\b(?:val|var|def)\s+`+q+`\b[^=\n]*=\s*(?:listOf|setOf|arrayOf|mutableListOf|mutableSetOf|arrayListOf|emptyList|\[)`).FindAllStringIndex(r.build, -1)
+	all := r.literals.matches(r.build, `\b(?:val|var|def)\s+`+q+`\b[^=\n]*=`)
+	lists := r.literals.matches(r.build, `\b(?:val|var|def)\s+`+q+`\b[^=\n]*=\s*(?:listOf|setOf|arrayOf|mutableListOf|mutableSetOf|arrayListOf|emptyList|\[)`)
 	return len(all) > 0 && len(all) == len(lists)
 }
 
@@ -3765,11 +3817,11 @@ func (s *literalScan) boundAnywhere(name string) bool {
 
 func (s *literalScan) findBound(name string) bool {
 	quoted := regexp.QuoteMeta(name)
-	if regexp.MustCompile(`\bfor\s*\(\s*(?:\w+\s*,\s*)?\(?\s*`+quoted+`\b`).MatchString(s.text) ||
-		regexp.MustCompile(`\bfun\s+(?:<[^>]*>\s*)?(?:[\w.]+\.)?`+quoted+`\s*\(`).MatchString(s.text) {
+	if compiled(`\bfor\s*\(\s*(?:\w+\s*,\s*)?\(?\s*`+quoted+`\b`).MatchString(s.text) ||
+		compiled(`\bfun\s+(?:<[^>]*>\s*)?(?:[\w.]+\.)?`+quoted+`\s*\(`).MatchString(s.text) {
 		return true
 	}
-	for _, use := range regexp.MustCompile(`\b`+quoted+`\b`).FindAllStringIndex(s.text, -1) {
+	for _, use := range compiled(`\b`+quoted+`\b`).FindAllStringIndex(s.text, -1) {
 		if literalAt(s, use[0]) >= 0 {
 			continue
 		}
@@ -3820,7 +3872,7 @@ var declaredFunction = regexp.MustCompile(`\b(?:fun\s+(?:<[^>]*>\s*)?(?:[\w.<>?*
 // A string or file passed to a helper cannot change.
 func (r resolver) passedToHelper(name string, use []int) bool {
 	build := r.build
-	if !regexp.MustCompile(`\b(?:val|var|def)\s+` + regexp.QuoteMeta(name) + `\b[^=\n]*=\s*(?:` + mutableCollection + `)`).MatchString(build) {
+	if !r.isMutable(name) {
 		return false
 	}
 	declaredNames := map[string]bool{}
@@ -3885,7 +3937,12 @@ func (r resolver) followedUse(use []int) bool {
 // isCollection reports whether name is a collection a later write can
 // change: one a collection call declares, or an alias of one.
 func (r resolver) isCollection(name string) bool {
-	return r.collections[name] || regexp.MustCompile(`\b(?:val|var|def)\s+`+regexp.QuoteMeta(name)+`\b[^=\n]*=\s*(?:`+mutableCollection+`)`).MatchString(r.build)
+	return r.collections[name] || r.isMutable(name)
+}
+
+// isMutable reports whether a collection call that can change declares name.
+func (r resolver) isMutable(name string) bool {
+	return len(r.literals.matches(r.build, `\b(?:val|var|def)\s+`+regexp.QuoteMeta(name)+`\b[^=\n]*=\s*(?:`+mutableCollection+`)`)) > 0
 }
 
 // nonPathProperties are Android DSL properties that hold names, never
@@ -3952,7 +4009,7 @@ func (r resolver) aliasOf(use []int) (string, bool) {
 	if m == nil {
 		return "", false
 	}
-	if m[1] == "" && !regexp.MustCompile(`\b(?:var|def)\s+`+regexp.QuoteMeta(m[2])+`\b`).MatchString(r.build) {
+	if m[1] == "" && !compiled(`\b(?:var|def)\s+`+regexp.QuoteMeta(m[2])+`\b`).MatchString(r.build) {
 		return "", false
 	}
 	return m[2], true
@@ -3978,7 +4035,13 @@ var indexAssign = regexp.MustCompile(`^\s*\[[^\]\n]*\]\s*=(?:[^=]|$)`)
 
 // withReceiver reports whether the name at at is the receiver of with(.
 func withReceiver(build string, at int) bool {
-	return regexp.MustCompile(`\bwith\s*\(\s*$`).MatchString(build[:at])
+	const space = " \t\n\f\r"
+	before, ok := strings.CutSuffix(strings.TrimRight(build[:at], space), "(")
+	if !ok {
+		return false
+	}
+	before, ok = strings.CutSuffix(strings.TrimRight(before, space), "with")
+	return ok && (before == "" || !isNameByte(before[len(before)-1]))
 }
 
 // reassigned is a later assignment to a declared name: p = x, p += x.
@@ -4022,8 +4085,8 @@ func (r resolver) name(name string, at int) bool {
 	r.seen[name] = true
 	found := false
 	collection := r.isCollection(name)
-	uses := regexp.MustCompile(`\b` + regexp.QuoteMeta(name) + `\b`)
-	for _, use := range uses.FindAllStringIndex(build, -1) {
+	uses := `\b` + regexp.QuoteMeta(name) + `\b`
+	for _, use := range literals.matches(build, uses) {
 		if literalAt(literals, use[0]) >= 0 {
 			continue
 		}
@@ -4224,7 +4287,7 @@ func (r resolver) parameter(name string, at int) (ok, bound bool) {
 		fallback = []int{inner.params[index][0] + eq + 1, inner.params[index][1]}
 	}
 	calls := 0
-	for _, use := range regexp.MustCompile(`\b`+regexp.QuoteMeta(inner.name)+`\b`).FindAllStringIndex(build, -1) {
+	for _, use := range r.literals.matches(build, `\b`+regexp.QuoteMeta(inner.name)+`\b`) {
 		if use[0] == inner.at || literalAt(literals, use[0]) >= 0 {
 			continue
 		}
@@ -4276,7 +4339,7 @@ func (r resolver) reachesParentStep(value string, seen map[string]bool) bool {
 				return true
 			}
 		}
-		for _, m := range regexp.MustCompile(`\b(?:val|var|def)\s+`+regexp.QuoteMeta(name)+`\b[^=\n]*=`).FindAllStringIndex(r.build, -1) {
+		for _, m := range r.literals.matches(r.build, `\b(?:val|var|def)\s+`+regexp.QuoteMeta(name)+`\b[^=\n]*=`) {
 			if r.reachesParentStep(r.build[m[1]:expressionEnd(r.build, m[1])], seen) {
 				return true
 			}

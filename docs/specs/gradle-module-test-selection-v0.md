@@ -52,8 +52,10 @@ All requirements are experimental under the owner's standing lane auto-accept (2
     (quotes included) of computed module-relative path-call arguments that the project vouches stay
     under their static prefix; the root project `":"` vouches for the exact keys of lookups whose
     paths the root build file reads (GMS-V0-004). A parser or repository use is vouched whole,
-    `parse(report)`, `url(p)` or `maven(p)`. Proposed (V1-5846): an entry with other parentheses is
-    one whole use, as GMS-V0-020 defines it.
+    `parse(report)`, `url(p)` or `maven(p)`; no other entry holds parentheses.
+    - **Proposed amendment (V1-5846), awaiting owner acceptance; not part of the sentence above.**
+      An entry may also be one whole use with other parentheses, such as `file(it)`, as proposed
+      GMS-V0-020 defines it. The code of V1-5846 already accepts such an entry.
   - optional `knownNames`: plain names of the project's own code (a buildSrc function, an extension or
     its properties) that the project vouches read no path; they join the names the reader knows
     (GMS-V0-004). An entry that is the simple name of a task type also vouches that the type has no
@@ -395,12 +397,20 @@ GMS-V0-020 to GMS-V0-023 are proposed (2026-12-22, V1-5846) and await owner acce
   - The entry is the read's own argument (`p`). It is the whole use instead (`file(it)`,
     `File(out, doc.name).relativeTo(rootDir)`) when the argument is, or uses, `it` or `this`, holds a
     callable reference, or cannot be an entry.
-  - A whole use is one complete expression on one line, with each run of whitespace as one space. In
-    `computedReads` it holds a call this reader checks for a path, or it is not accepted.
-  - A whole use vouches only where that same text stands as a complete expression: not for the same
-    value in another call, and not for a use that a longer name or chain contains.
-  - A path a chained call changes, and a use of a directory as a whole, stay refused whatever the
-    entry.
+  - In `computedReads`, a whole use is one complete expression that holds a call this reader checks
+    for a path. A declaration (`val b = file(p)`) or another statement is not accepted. One
+    assignment is: to a property whose value this reader takes for a path (`srcDirs = f(p)`).
+  - A whole use is written on one line. Each run of whitespace outside a string counts as one space,
+    in the entry and in the build file.
+  - A whole use vouches wherever that same text stands as a complete expression in the file: not for
+    the same value in another call, and not for a use that a longer name or chain contains.
+  - In a module, an entry vouches only for the path its own text names. When the build makes another
+    path from that one (`resolve`, `resolveSibling`, `parentFile`, `relativeTo`, `/`), the module
+    MUST stay unproven, unless the entry's text holds that chain too. This applies to an entry that
+    is an argument and to a whole use, and it follows the path through `?.`, a later line, another
+    call, a block, a name and a function of the build. A use the reader cannot follow MUST stay
+    unproven too.
+  - A use of a directory as a whole stays refused whatever the entry.
 - `GMS-V0-021`: One run MUST report every refusal it finds in the settings file, the root build file
   and the module build files, in that order, modules by path, and in text order inside a file. Each
   names the entry to add and the key it belongs under (`gradle.computedReads[":app"]`). An entry
@@ -481,7 +491,7 @@ Beamfall Android), never to a smaller set.
 | `GMS-V0-011` | `placeGradle` in `internal/sessiontest/plan.go`; `gradleTier` in `internal/sessiontest/effect.go`; the `declared:gradle:` case in `Invocations`; `testGradleSelection` in `cmd/corvint/test.go`, called from `testFillPlan` and `affectedDecideVerdict`; `creditGradle` in `internal/sessiontest/effect.go` | `TestGMSV0011NarrowedPlanRunsModuleTasks`, `TestGMSV0011EmptySelectionAndOtherLanguages`, `TestGMSV0011GradleTasksAloneAreNarrowed`, `TestGMSV0011VerdictTiers`, `TestGMSV0011GradleOwnedUnownedPath`, `TestGMSV0011GradleOwnedResourceVerdictParity` |
 | `GMS-V0-012` | `placeGradle` guards | `TestGMSV0012FullKeepsDeclaredSuite`, `TestGMSV0012ForcedFullCommandIsKept` |
 | `GMS-V0-013` | `observed` in `Select`; `gradleObserved` in `cmd/corvint/test.go` | `TestGMSV0013ObservedTestsKeepTheirModule` |
-| `GMS-V0-020` | `validReadsEntry`, `validSettingsEntry`, `advise`, `coverage` in `internal/gradlemodules/vouch.go` | `TestGMSV0020AdvisedEntryIsAcceptedAndClears`, `TestGMSV0020NoAdviceThatDoesNotHelp`, `TestGMSV0020WholeUseVouchesForItselfOnly`, `TestGMSV0020ReadsEntryForm` |
+| `GMS-V0-020` | `validReadsEntry`, `validSettingsEntry`, `advise`, `coverage` in `internal/gradlemodules/vouch.go`; `chains` in `internal/gradlemodules/chained.go` | `TestGMSV0020AdvisedEntryIsAcceptedAndClears`, `TestGMSV0020NoAdviceThatDoesNotHelp`, `TestGMSV0020WholeUseVouchesForItselfOnly`, `TestGMSV0020WholeUseEndsWhereItsTextEnds`, `TestGMSV0020WholeUseClearsOnlyTheBuildsOwnText`, `TestGMSV0020ReadsEntryForm`, `TestGMSV0020VouchedReadDoesNotVouchForAPathBuiltOnIt`, `TestGMSV0020VouchedReadStaysVouched` |
 | `GMS-V0-021` | `refusals` in `internal/gradlemodules/vouch.go`; `readProject` | `TestGMSV0021EveryRefusalInFileOrder`, `TestGMSV0021UnmodelledIncludeDoesNotCascade` |
 | `GMS-V0-022` | `testGradleSelection` in `cmd/corvint/test.go` | `TestGMSV0022FullNamesTheReplacingCommand` |
 | `GMS-V0-023` | `owners` in `internal/gradlemodules/gradlemodules.go`; `creditGradle` in `internal/sessiontest/effect.go` | `TestGMSV0023ModuleDirectoryOwnsEveryFile`, `TestGMSV0023GradleOwnedNewSource` |

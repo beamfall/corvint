@@ -74,7 +74,7 @@ func TestGMSV0020AdvisedEntryIsAcceptedAndClears(t *testing.T) {
 	cases := map[string]struct{ file, text, form, entry string }{
 		"settings computed name":       {settingsFile, `includeBuild(p)`, "reads a computed path", "p"},
 		"settings computed it":         {settingsFile, `val b = p.let { file(it) }`, "reads a computed path", "file(it)"},
-		"settings computed over lines": {settingsFile, "uri(p.listOf(\n    f,\n))", "", ""},
+		"settings computed over lines": {settingsFile, "uri(p.listOf(\n    f,\n))", "reads a computed path", "p.listOf( f, )"},
 		"settings unrooted":            {settingsFile, `require(p.resolve("settings.gradle.kts").isFile)`, "other than the root directory", `p.resolve("settings.gradle.kts")`},
 		"settings unrooted it":         {settingsFile, `val b = others.firstOrNull { it.resolve("settings.gradle.kts").isFile }`, "other than the root directory", `it.resolve("settings.gradle.kts")`},
 		"settings Java read":           {settingsFile, `val b = File(p)`, "through a Java file API", "p"},
@@ -84,7 +84,7 @@ func TestGMSV0020AdvisedEntryIsAcceptedAndClears(t *testing.T) {
 		"settings bare reference":      {settingsFile, `val b = ::file`, "reads a path from", "::file"},
 		"settings file read":           {settingsFile, `val b = p.readText()`, "reads a path from", "p"},
 		"settings name":                {settingsFile, `slurp()`, "does not know", "slurp"},
-		"root lookup":                  {rootFileName, `val b = file(System.getenv("SHARED_REPO"))`, "", ""},
+		"root lookup":                  {rootFileName, `val b = File(System.getenv("SHARED_REPO"))`, "property or variable", `"SHARED_REPO"`},
 		"root lookup by key":           {rootFileName, `val b = providers.gradleProperty("shared").map { layout.projectDirectory.asFile.resolve(it) }`, "property or variable", `"shared"`},
 		"root path from":               {rootFileName, `val b = others.map { layout.projectDirectory.asFile.resolve(it) }`, "reads a path from", "layout.projectDirectory.asFile.resolve(it)"},
 		"root url":                     {rootFileName, `repositories { maven { url = p } }`, "reads a path from", "url = p"},
@@ -122,14 +122,11 @@ func TestGMSV0020AdvisedEntryIsAcceptedAndClears(t *testing.T) {
 				t.Fatalf("got %+v, want Full about %q", got, tc.form)
 			}
 			advised, entries := withAdvice(t, c, got.Reason)
-			if tc.entry != "" && !slices.Contains(entries, tc.entry) {
+			if !slices.Contains(entries, tc.entry) {
 				t.Errorf("advised %q, want %q\n%s", entries, tc.entry, got.Reason)
 			}
 			if err := advised.Validate(); err != nil {
 				t.Fatalf("an advised entry is refused: %v", err)
-			}
-			if tc.entry == "" {
-				return
 			}
 			if after := Select(fsys, advised, []string{leafChange}, nil); after.Full || !slices.Equal(after.Modules, []string{":feature-x"}) {
 				t.Fatalf("with %q: %+v", entries, after)
@@ -181,9 +178,44 @@ func TestGMSV0020WholeUseVouchesForItselfOnly(t *testing.T) {
 		"longer name":     {`val b = others.map { File(out, it.names) }`, true},
 		"same value":      {`val b = others.map { file(it.name) }`, true},
 		"chained":         {`val b = others.map { File(out, it.name).resolveSibling(p) }`, true},
+		"chained literal": {`val b = others.map { File(out, it.name).resolveSibling("core/src/a.txt") }`, true},
+		"more spaces":     {"val b = others.map { File(out,  \t it.name) }", false},
+		"space in string": {`val b = others.map { File(out, "it.name") }`, true},
 		"in another call": {`val b = others.map { files(File(out, it.name), p) }`, true},
 	} {
 		t.Run(name, func(t *testing.T) {
+			got := Select(appended([2]string{moduleFile, tc.text}), c, []string{leafChange}, nil)
+			if got.Full != tc.full {
+				t.Errorf("Full = %v (%s), want %v", got.Full, got.Reason, tc.full)
+			}
+		})
+	}
+}
+
+// GMS-V0-020: an entry that ends in a name does not vouch for a longer name or
+// a call on it, and whitespace in an entry matches any other outside a string.
+func TestGMSV0020WholeUseEndsWhereItsTextEnds(t *testing.T) {
+	for name, tc := range map[string]struct {
+		text, entry string
+		full        bool
+	}{
+		"itself":            {`val b = File(p, doc.name).path`, `File(p, doc.name).path`, false},
+		"longer name":       {`val b = File(p, doc.name).pathString`, `File(p, doc.name).path`, true},
+		"called":            {`val b = File(p, doc.name).path("core/src/a.txt")`, `File(p, doc.name).path`, true},
+		"indexed":           {`val b = File(p, doc.name).path["core/src/a.txt"]`, `File(p, doc.name).path`, true},
+		"spaces in build":   {`val b = File(p,   doc.name)`, `File(p, doc.name)`, false},
+		"spaces in entry":   {`val b = File(p, doc.name)`, `File(p,  doc.name)`, false},
+		"argument spaces":   {`val b = file(p +  doc)`, `p + doc`, false},
+		"spaces in string":  {`val b = file("a  $p")`, `file("a $p")`, true},
+		"spaces in literal": {`val b = file("a  $p")`, `"a $p"`, true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			c := config()
+			c.KnownNames = append(slices.Clone(c.KnownNames), "path", "pathString")
+			c.ComputedReads = map[string][]string{":feature-x": {tc.entry}}
+			if err := c.Validate(); err != nil {
+				t.Fatal(err)
+			}
 			got := Select(appended([2]string{moduleFile, tc.text}), c, []string{leafChange}, nil)
 			if got.Full != tc.full {
 				t.Errorf("Full = %v (%s), want %v", got.Full, got.Reason, tc.full)
@@ -199,6 +231,8 @@ func TestGMSV0020ReadsEntryForm(t *testing.T) {
 		`file(p)`: true, `File(a, b.name).relativeTo(rootDir)`: true, `"data/${p.f()}"`: true, `parse(p)`: true,
 		`others.map(::file)`: true, `p`: true, `srcDirs = f(p)`: true,
 		`f(x)`: false, `file(p`: false, `file(p))`: false, `file(a) + ")"`: true, `file(project(":core").projectDir)`: false,
+		`val b = file(p)`: false, `b = file(p)`: false, `return file(p)`: false, `file(p); file(q)`: false, `fun f() = file(p)`: false,
+		`p.f(q = file(p))`: true, `file(p) == file(q)`: true, `values.map { file(it) }`: true,
 		"file(\n p)": false, ` file(p)`: false, `"file(p)" + f(x)`: false, ``: false,
 	} {
 		c := config()
@@ -266,5 +300,18 @@ func TestGMSV0023ModuleDirectoryOwnsEveryFile(t *testing.T) {
 	fsys := appended([2]string{moduleFile, `srcDir("../core/src/main/res")`})
 	if got := Select(fsys, config(), []string{"core/src/main/res/values-de/strings.xml"}, nil); got.Full || !slices.Contains(got.Modules, ":feature-x") {
 		t.Errorf("a reader of the directory: %+v", got)
+	}
+}
+
+// value resolves text by its offset in the build. Text that is not the
+// build's own there must not be cleared by an entry for what stands there.
+func TestGMSV0020WholeUseClearsOnlyTheBuildsOwnText(t *testing.T) {
+	build := "val b = file(p)"
+	r := resolver{build: build, vouched: []string{"file(p)"}, literals: scanLiterals(build), uses: newCoverage(build)}
+	if got := r.usesIn("file(p)", 8); len(got) != 1 {
+		t.Errorf("uses in the build's own text = %v, want one", got)
+	}
+	if got := r.usesIn("file(q)", 8); got != nil {
+		t.Errorf("uses in other text = %v, want none", got)
 	}
 }
