@@ -78,3 +78,5 @@ filtered run waits for a quiet host, so task 3.1 stays open.
 The plan's `selectionVerdict` names the tier `full` for Swift in every one of these cases, also
 where no entry bears. The planner gives that tier to every language outside Go and Gradle that no
 contract runner runs, so the entries and the selected tests show the difference, not the tier.
+
+2026-12-23: the owner accepted `SATS-V0-774` to `SATS-V0-778`, with the run-script sentence of `SATS-V0-764`.

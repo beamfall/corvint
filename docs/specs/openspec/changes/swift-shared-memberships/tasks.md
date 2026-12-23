@@ -48,5 +48,5 @@ Each task names the requirement IDs it delivers and its proof. Tick tasks in ord
 - [x] 4.11 Raise the entry of a run-script phase for a target that a test of another project
       reaches. Requirements: SATS-V0-774. Proof:
       `go test ./internal/liveverify/affected/swift/ -run ReachedFromAnotherProject`.
-- [ ] 3.2 Owner accepts or amends the requirements. Requirements: all. Proof: the owner's recorded
-      answer.
+- [x] 3.2 Owner accepts or amends the requirements. Requirements: all. Proof: the owner's recorded
+      answer of 2026-12-23, in `docs/specs/openspec/acceptance-log.tsv`.

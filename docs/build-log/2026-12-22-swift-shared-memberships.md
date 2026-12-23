@@ -234,3 +234,6 @@ that already declared the other five phases and the preview directory. They do n
 application's main branch, and declaring the one phase named in the last section is not enough.
 
 Not run: Xcode and SwiftPM themselves.
+
+2026-12-23: the owner accepted `SATS-V0-790` to `SATS-V0-797`, with the overlap sentences of `SATS-V0-764` and
+`SATS-V0-009`.

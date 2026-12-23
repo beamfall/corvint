@@ -119,6 +119,8 @@ the proposal header serves.
 | `selection-hardening` | Close Python and JavaScript selection misses and give one verdict per plan | PROD-TEST-001, 002, 009, 014, 015, 016 | accepted (G14 auto, 2026-11-11; V1-5401); in delivery |
 | `source-removal` | Removal of the code, commands and files cut from 1.0, in batches (R34, R36) | PROD-TEST-002; PROD-INT-009, 010 | accepted |
 | `spec-set-cleanup` | A verdict for every older spec and process document, archived, rewritten or removed with the removal batches; one workflow document; done by 2026-12-01 (R37, R41). Needs `openspec-check` and `source-removal` first | PROD-INT-010, 011 | waiting for owner |
+| `swift-run-script-phases` | A run-script build phase names its target and phase, and bears only on the reads that its project file proves or a declaration lists (V1-5841) | none named (ticket V1-5841) | accepted |
+| `swift-shared-memberships` | A file belongs to every Swift target that compiles it, and an overlap that is not proven keeps the whole Swift suite (V1-5845) | none named (ticket V1-5845) | accepted |
 | `tasks-conformance` | Conformance of the Tasks repository and the 21-day trial on `beamfall/core` (R17, R18); written in the Tasks repository | PROD-TASK-010 | accepted |
 | `tasks-hardening` | `corvint-tasks` lease, read and status corrections before 1.0; built in the Tasks repository | PROD-TASK-002, 003, 005, 007 | accepted |
 | `tasks-integration` | Integration between Corvint and Tasks by files and IDs | PROD-TASK-003, 004, 006 to 013; PROD-INT-004 | waiting for owner |

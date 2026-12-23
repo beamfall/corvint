@@ -6,10 +6,10 @@ selected, and the unknown does not name its target."
 Owning capability spec: `docs/specs/swift-affected-test-understanding-v0.md`, prefix `SATS-V0`
 Requirement IDs this change adds: SATS-V0-774, SATS-V0-775, SATS-V0-776, SATS-V0-777 and
 SATS-V0-778
-Requirement IDs this change modifies: none. SATS-V0-778 proposes to amend the run-script sentence
-of accepted SATS-V0-764; that text stands unchanged until the owner decides
-Owner answers this change implements: none yet; the ticket's acceptance criteria are the input
-Intent status: proposed (written 2026-12-22; only the owner can accept it)
+Requirement IDs this change modifies: SATS-V0-764, whose run-script sentence SATS-V0-778 amends
+Owner answers this change implements: owner answer 2026-12-23, which accepted SATS-V0-774 to
+SATS-V0-778; the ticket's acceptance criteria were the input
+Intent status: accepted 2026-12-23 by the owner (written 2026-12-22)
 Delivery status: experimental (tasks 1.1 to 2.3; the measurement of task 3.1 is open)
 Written before dispatch: no. The requirement text was written with the code and lands with it.
 

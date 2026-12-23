@@ -67,14 +67,13 @@ refused input.
 - **THEN** the phase's entry bears for the whole plugin
 - **AND** the refusal states the digest of the phase as it stands
 
-### Requirement: SATS-V0-778 Proposed amendment: a proven phase is not plugin-wide
+### Requirement: SATS-V0-778 Amendment: a proven phase is not plugin-wide
 
-This amends SATS-V0-764 and is not accepted. The entry of a run-script phase of a test target or its
+This amends SATS-V0-764. The entry of a run-script phase of a test target or its
 host MUST stay plugin-wide unless its reads are proven or declared.
 
-#### Scenario: The owner has not decided
+#### Scenario: A phase with proven reads
 
 - **GIVEN** a phase whose reads the project file proves
 - **WHEN** a source of an independent target changes
 - **THEN** the experimental code raises no run-script entry
-- **AND** the text of SATS-V0-764 still says that the entry stays plugin-wide

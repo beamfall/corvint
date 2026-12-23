@@ -8518,7 +8518,7 @@ SATS-V0-005	docs/specs/swift-affected-test-understanding-v0.md	Swift Testing det
 SATS-V0-006	docs/specs/swift-affected-test-understanding-v0.md	XCTest and Swift Testing files in one target MUST remain one mixed-framework tar	unrecorded	-
 SATS-V0-007	docs/specs/swift-affected-test-understanding-v0.md	XCUITest MUST be identified by the UI-testing bundle product type and MUST remai	unrecorded	-
 SATS-V0-008	docs/specs/swift-affected-test-understanding-v0.md	Literal target dependencies and static Swift imports, including attributed and	unrecorded	-
-SATS-V0-009	docs/specs/swift-affected-test-understanding-v0.md	Unreadable source, nonliteral manifest fields, unparsed manifest/project structu	unrecorded	-
+SATS-V0-009	docs/specs/swift-affected-test-understanding-v0.md	(amended 2026-12-23 by the owner (V1-5845)) Unreadable source, nonliteral manife	unrecorded	-
 SATS-V0-010	docs/specs/swift-affected-test-understanding-v0.md	Maestro and non-Swift Appium presence MAY be observed without owning their body	unrecorded	-
 SATS-V0-011	docs/specs/swift-affected-test-understanding-v0.md	Unit, path, import, framework, and frontier ordering MUST be deterministic for f	unrecorded	-
 SATS-V0-012	docs/specs/swift-affected-test-understanding-v0.md	The adapter MUST remain a static reader. It MUST NOT invoke SwiftPM, Xcode, pack	unrecorded	-
@@ -8526,26 +8526,26 @@ SATS-V0-013	docs/specs/swift-affected-test-understanding-v0.md	(experimental und
 SATS-V0-761	docs/specs/swift-affected-test-understanding-v0.md	(experimental under the owner's standing lane auto-accept (2026-10-11); V1-2055)	standing	2026-10-11; V1-2055
 SATS-V0-762	docs/specs/swift-affected-test-understanding-v0.md	(experimental under the owner's standing lane auto-accept (2026-10-11); V1-5790)	standing	2026-10-11; V1-5790
 SATS-V0-763	docs/specs/swift-affected-test-understanding-v0.md	(experimental under the owner's standing lane auto-accept (2026-10-11); V1-5790)	standing	2026-10-11; V1-5790
-SATS-V0-764	docs/specs/swift-affected-test-understanding-v0.md	(experimental under the owner's standing lane auto-accept (2026-10-11); V1-5790)	standing	2026-10-11; V1-5790
+SATS-V0-764	docs/specs/swift-affected-test-understanding-v0.md	(experimental under the owner's standing lane auto-accept (2026-10-11); V1-5790;	standing	2026-10-11; V1-5790
 SATS-V0-765	docs/specs/swift-affected-test-understanding-v0.md	(proposed 2026-12-20; V1-5809; delivery experimental) Every site entry of a	unrecorded	-
 SATS-V0-766	docs/specs/swift-affected-test-understanding-v0.md	(proposed 2026-12-20; V1-5809; delivery experimental) When a `swift` executable	unrecorded	-
 SATS-V0-770	docs/specs/swift-affected-test-understanding-v0.md	(proposed 2026-12-22; V1-5808; delivery experimental) A SwiftPM target that	unrecorded	-
 SATS-V0-771	docs/specs/swift-affected-test-understanding-v0.md	(accepted 2026-12-22 by the owner; V1-5826; delivery experimental) The permanent	owner	2026-12-22; V1-5826
 SATS-V0-772	docs/specs/swift-affected-test-understanding-v0.md	(accepted 2026-12-22 by the owner; V1-5804; delivery experimental) A repository	owner	2026-12-22; V1-5804
 SATS-V0-773	docs/specs/swift-affected-test-understanding-v0.md	(accepted 2026-12-22 by the owner; V1-5804; delivery experimental) Each entry of	owner	2026-12-22; V1-5804
-SATS-V0-774	docs/specs/swift-affected-test-understanding-v0.md	(proposed 2026-12-22; V1-5841; delivery experimental) The entry that a run-scrip	unrecorded	-
-SATS-V0-775	docs/specs/swift-affected-test-understanding-v0.md	(proposed 2026-12-22; V1-5841; delivery experimental) A phase whose project file	unrecorded	-
-SATS-V0-776	docs/specs/swift-affected-test-understanding-v0.md	(proposed 2026-12-22; V1-5841; delivery experimental) A repository MAY declare i	unrecorded	-
-SATS-V0-777	docs/specs/swift-affected-test-understanding-v0.md	(proposed 2026-12-22; V1-5841; delivery experimental) The plugin MUST check a	unrecorded	-
-SATS-V0-778	docs/specs/swift-affected-test-understanding-v0.md	(proposed 2026-12-23; V1-5841; delivery experimental) Proposed amendment to	unrecorded	-
-SATS-V0-790	docs/specs/swift-affected-test-understanding-v0.md	(proposed 2026-12-22; V1-5845; delivery experimental) A language plugin MAY decl	unrecorded	-
-SATS-V0-791	docs/specs/swift-affected-test-understanding-v0.md	(proposed 2026-12-22; V1-5845; delivery experimental) A change to a path with	unrecorded	-
-SATS-V0-792	docs/specs/swift-affected-test-understanding-v0.md	(proposed 2026-12-22; V1-5845; delivery experimental) Each Swift target that	unrecorded	-
-SATS-V0-793	docs/specs/swift-affected-test-understanding-v0.md	(proposed 2026-12-22; V1-5845; delivery experimental) A shared membership that i	unrecorded	-
-SATS-V0-794	docs/specs/swift-affected-test-understanding-v0.md	(proposed 2026-12-23; V1-5845; delivery experimental) A symbolic link MUST NOT	unrecorded	-
-SATS-V0-795	docs/specs/swift-affected-test-understanding-v0.md	(proposed 2026-12-23; V1-5845; delivery experimental) An Xcode target that lists	unrecorded	-
-SATS-V0-796	docs/specs/swift-affected-test-understanding-v0.md	(proposed 2026-12-23; V1-5845; delivery experimental) An import MUST reach each	unrecorded	-
-SATS-V0-797	docs/specs/swift-affected-test-understanding-v0.md	(proposed 2026-12-23; V1-5845; delivery experimental) Proposed amendment to	unrecorded	-
+SATS-V0-774	docs/specs/swift-affected-test-understanding-v0.md	(accepted 2026-12-23 by the owner; V1-5841; delivery experimental) The entry tha	owner	2026-12-23; V1-5841
+SATS-V0-775	docs/specs/swift-affected-test-understanding-v0.md	(accepted 2026-12-23 by the owner; V1-5841; delivery experimental) A phase whose	owner	2026-12-23; V1-5841
+SATS-V0-776	docs/specs/swift-affected-test-understanding-v0.md	(accepted 2026-12-23 by the owner; V1-5841; delivery experimental) A repository	owner	2026-12-23; V1-5841
+SATS-V0-777	docs/specs/swift-affected-test-understanding-v0.md	(accepted 2026-12-23 by the owner; V1-5841; delivery experimental) The plugin MU	owner	2026-12-23; V1-5841
+SATS-V0-778	docs/specs/swift-affected-test-understanding-v0.md	(accepted 2026-12-23 by the owner; V1-5841; delivery experimental) Amendment to	owner	2026-12-23; V1-5841
+SATS-V0-790	docs/specs/swift-affected-test-understanding-v0.md	(accepted 2026-12-23 by the owner; V1-5845; delivery experimental) A language pl	owner	2026-12-23; V1-5845
+SATS-V0-791	docs/specs/swift-affected-test-understanding-v0.md	(accepted 2026-12-23 by the owner; V1-5845; delivery experimental) A change to a	owner	2026-12-23; V1-5845
+SATS-V0-792	docs/specs/swift-affected-test-understanding-v0.md	(accepted 2026-12-23 by the owner; V1-5845; delivery experimental) Each Swift ta	owner	2026-12-23; V1-5845
+SATS-V0-793	docs/specs/swift-affected-test-understanding-v0.md	(accepted 2026-12-23 by the owner; V1-5845; delivery experimental) A shared memb	owner	2026-12-23; V1-5845
+SATS-V0-794	docs/specs/swift-affected-test-understanding-v0.md	(accepted 2026-12-23 by the owner; V1-5845; delivery experimental) A symbolic li	owner	2026-12-23; V1-5845
+SATS-V0-795	docs/specs/swift-affected-test-understanding-v0.md	(accepted 2026-12-23 by the owner; V1-5845; delivery experimental) An Xcode targ	owner	2026-12-23; V1-5845
+SATS-V0-796	docs/specs/swift-affected-test-understanding-v0.md	(accepted 2026-12-23 by the owner; V1-5845; delivery experimental) An import MUS	owner	2026-12-23; V1-5845
+SATS-V0-797	docs/specs/swift-affected-test-understanding-v0.md	(accepted 2026-12-23 by the owner; V1-5845; delivery experimental) Amendment to	owner	2026-12-23; V1-5845
 SAC-001	docs/specs/swift-apple-analyzer-candidate-v0.md	`internal/analyzerswift` and `cmd/corvint-analyzer-swift` remain isolated native	unrecorded	-
 SAC-002	docs/specs/swift-apple-analyzer-candidate-v0.md	The request is the frozen experimental envelope with family `swift-apple`, exact	unrecorded	-
 SAC-003	docs/specs/swift-apple-analyzer-candidate-v0.md	The closed coordinate descriptor binds Swift language `6.3`, SwiftPM tools `6.0`	unrecorded	-

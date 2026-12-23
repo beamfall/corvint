@@ -162,14 +162,13 @@ MUST bear the entry and get an edge to every Xcode target.
 - **WHEN** a source of a target that makes `Kit` changes
 - **THEN** the test is selected
 
-### Requirement: SATS-V0-797 Proposed amendment: a proven overlap is not a frontier
+### Requirement: SATS-V0-797 Amendment: a proven overlap is not a frontier
 
-This amends SATS-V0-764 and SATS-V0-009 and is not accepted. Only an overlapping membership that is
+This amends SATS-V0-764 and SATS-V0-009. Only an overlapping membership that is
 not proven MUST be a frontier, on each target that compiles the path.
 
-#### Scenario: The owner has not decided
+#### Scenario: A proven shared membership
 
 - **GIVEN** a file that two targets compile without a condition
 - **WHEN** the file changes
 - **THEN** the experimental code raises no overlap entry
-- **AND** the text of SATS-V0-764 and SATS-V0-009 still lists the overlap as a frontier
