@@ -4816,9 +4816,10 @@ DCG-V0-746	docs/specs/documentation-citation-gate-v0.md	(experimental under the 
 DCP-V1-850	docs/specs/documentation-corpus-additional-repositories-v1.md	(owner acceptance 2026-12-22; V1-1994) A provider anchor with a well-formed repo	unrecorded	-
 DCP-V1-851	docs/specs/documentation-corpus-additional-repositories-v1.md	(owner acceptance 2026-12-22; V1-1994) A read that does not span a declared addi	unrecorded	-
 DCP-V1-852	docs/specs/documentation-corpus-additional-repositories-v1.md	(owner acceptance 2026-12-22; V1-1994) A `/2` behavior repository that is a decl	unrecorded	-
-DCP-V1-853	docs/specs/documentation-corpus-additional-repositories-v1.md	(owner acceptance 2026-12-22; V1-1994) A corpus `get` query without an ID MAY gi	unrecorded	-
+DCP-V1-853	docs/specs/documentation-corpus-additional-repositories-v1.md	(owner acceptance 2026-12-22; V1-1994; amended 2026-12-23 by the owner (V1-1994)	unrecorded	-
 DCP-V1-854	docs/specs/documentation-corpus-additional-repositories-v1.md	(owner acceptance 2026-12-22; V1-1994) A manifest without additional repositorie	unrecorded	-
 DCP-V1-855	docs/specs/documentation-corpus-additional-repositories-v1.md	(owner acceptance 2026-12-22; V1-1994) Derivation `12` (`DCX-V1-471`) names the	unrecorded	-
+DCP-V1-856	docs/specs/documentation-corpus-additional-repositories-v1.md	(owner acceptance 2026-12-23; V1-1994) It replaces the last sentence of `DCP-V1-	unrecorded	-
 DCP-V1-860	docs/specs/documentation-corpus-additional-repositories-v1.md	(owner acceptance 2026-12-22; V1-5831) A native provider MUST record an `imports	unrecorded	-
 DCP-V1-861	docs/specs/documentation-corpus-additional-repositories-v1.md	(owner acceptance 2026-12-22; V1-5831) A specifier that resolves to a repository	unrecorded	-
 DCP-V1-862	docs/specs/documentation-corpus-additional-repositories-v1.md	(owner acceptance 2026-12-22; V1-5831) A specifier that resolves to a builtin, U	unrecorded	-
@@ -7886,7 +7887,7 @@ RCF-V1-007	docs/specs/release-candidate-4-v1.md	(accepted by the owner, 2026-11-
 RCF-V1-008	docs/specs/release-candidate-4-v1.md	(accepted by the owner, 2026-11-18) Verified, consistent and read-only	owner	2026-11-18
 RCF-V1-009	docs/specs/release-candidate-4-v1.md	(accepted by the owner, 2026-11-18) Ranking evaluation floor	owner	2026-11-18
 RCF-V1-010	docs/specs/release-candidate-4-v1.md	(accepted by the owner, 2026-11-18) Rerun on change	owner	2026-11-18
-RCF-V1-011	docs/specs/release-candidate-4-v1.md	(accepted by the owner, 2026-11-18) Status and stability updates in one commit	owner	2026-11-18
+RCF-V1-011	docs/specs/release-candidate-4-v1.md	(accepted by the owner, 2026-11-18; amended 2026-12-23 by the owner (V1-1994)) S	owner	2026-11-18; 2026-12-23; V1-1994
 RCF-V1-012	docs/specs/release-candidate-4-v1.md	(accepted by the owner, 2026-11-18) Rollback	owner	2026-11-18
 RCF-V1-013	docs/specs/release-candidate-4-v1.md	(accepted under the owner's standing auto-accept (2026-10-11); V1-5692)	standing	2026-10-11; V1-5692
 REL-V1-001	docs/specs/release-process-v1.md	Milestone M0 re-scopes the v1-0 release object. Before any removal lane starts,	unrecorded	-

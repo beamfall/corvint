@@ -291,6 +291,17 @@ func corpusValidateRow() MCPTool {
 	return row
 }
 
+// corpusGetRow is docs_get, the one corpus tool that selects its record by an id or by a path, so
+// the only one that can find several at a path (DCP-V1-853, DCP-V1-856).
+func corpusGetRow() MCPTool {
+	row := corpusRow("corvint.docs_get", AvailabilityStable, "One subject and its links, by id, legacy case id or file path", "get",
+		in("id", "Subject id, or legacy case id, to read; give id or path, not both."),
+		in("path", "Repository-relative path, at most 1024 bytes, of the file whose subject to read; give id or path, not both."),
+		in("repository", "Root commit or alias of the declared repository that holds path; only with path."))
+	row.Errors = errorsOf("corpus-input-unavailable", "corpus-path-ambiguous", "corpus-refused", "corpus-unavailable", "deadline-exceeded", "internal-error", collision)
+	return row
+}
+
 var (
 	corpusID    = in("id", "Subject id, or legacy case id, to read.")
 	corpusQuery = in("query", "Text to rank records against.")
@@ -450,7 +461,7 @@ func mcpToolRows() []MCPTool {
 			in("id", "Optional subject id whose gaps to return."),
 			in("kind", "Gap kind, or list of kinds, to keep."),
 		),
-		corpusRow("corvint.docs_get", AvailabilityStable, "One subject and its links, by id or legacy case id", "get", corpusID),
+		corpusGetRow(),
 		corpusRow("corvint.docs_get_journey", AvailabilityExperimental, "One user journey of a subject", "journey", corpusID),
 		corpusRow("corvint.docs_get_stability", AvailabilityExperimental, "Stability records of one subject", "stability", corpusID),
 		corpusRow("corvint.docs_info", AvailabilityStable, "The corpus header, revision and capabilities", "info"),

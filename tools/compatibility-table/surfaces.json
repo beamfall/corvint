@@ -307,7 +307,7 @@
           "name": "TestRCFV1011DocsToolOutputs"
         }
       ],
-      "notes": "The three tools on `corvint-docs mcp` (RCF-V1-006, RCF-V1-011). Every documented input and output member keeps its name, type and meaning within 1.x; the fixtures under `internal/mcp/corpusbridge/testdata/rcf-contract/` hold them. Result order is preview, and every other docs tool's schemas stay preview."
+      "notes": "The three tools on `corvint-docs mcp` (RCF-V1-006, RCF-V1-011). Every documented input and output member keeps its name, type and meaning within 1.x; `corvint.docs_get` takes exactly one of `id` or `path`, and `repository` only with `path`; the fixtures under `internal/mcp/corpusbridge/testdata/rcf-contract/` hold them. Result order is preview, and every other docs tool's schemas stay preview."
     },
     {
       "id": "evidence-corpus-format",

@@ -202,7 +202,7 @@ candidate tag. This includes changes to pagination and the construction of resul
 - WHEN a ranking change lands at commit B
 - THEN evidence from A does not count for B until both runs pass at B
 
-- `RCF-V1-011`: (accepted by the owner, 2026-11-18) Status and stability updates in one commit
+- `RCF-V1-011`: (accepted by the owner, 2026-11-18; amended 2026-12-23 by the owner (V1-1994)) Status and stability updates in one commit
 
 When RCF-V1-008 and RCF-V1-009 pass, one commit MUST set the promoted scope's delivery status to
 `validated` naming the qualification build-log entry; change the `README.md` row for the promoted
@@ -217,6 +217,12 @@ corpus format `stable` in `tools/compatibility-table/surfaces.json` with contrac
 - WHEN the promotion commit lands
 - THEN delivery status is `validated` and the three schemas and the format are `stable`
 - AND result order is still `preview` in `docs/COMPATIBILITY.md`
+
+Amendment to RCF-V1-011 (accepted 2026-12-23 by the owner; V1-1994): the stable input schema of
+`corvint.docs_get` MAY gain the optional members `path` and `repository` and stop listing `id` as
+required, because the tool then takes exactly one of `id` or `path` (`DCP-V1-856`). Every call valid
+before stays valid and returns the same bytes, except the timing in `_meta`, and the output schema
+does not change. The change stays subject to the rerun of RCF-V1-010 before the next candidate tag.
 
 - `RCF-V1-012`: (accepted by the owner, 2026-11-18) Rollback
 

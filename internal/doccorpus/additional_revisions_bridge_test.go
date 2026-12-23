@@ -13,7 +13,7 @@ import (
 )
 
 // DCP-V1-310: corvint.docs_locate admits an optional repository and carries it to the query; other
-// tools and an empty value are refused. corvint.docs_recommend_tests, which also took it, is removed
+// tools, except corvint.docs_get with a path (DCP-V1-856), and an empty value are refused. corvint.docs_recommend_tests, which also took it, is removed
 // (DMF-V1-009).
 func TestDCPV1310DocsLocateRepositoryArgument(t *testing.T) {
 	t.Parallel()
@@ -35,7 +35,7 @@ func TestDCPV1310DocsLocateRepositoryArgument(t *testing.T) {
 	}
 	for _, tool := range r.Tools() {
 		props := tool.InputSchema["properties"].(map[string]any)
-		if want := tool.Name == "corvint.docs_locate"; (props["repository"] != nil) != want {
+		if want := tool.Name == "corvint.docs_locate" || tool.Name == "corvint.docs_get"; (props["repository"] != nil) != want {
 			t.Fatalf("repository schema on %s", tool.Name)
 		}
 	}

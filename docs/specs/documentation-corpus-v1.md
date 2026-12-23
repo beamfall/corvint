@@ -1399,13 +1399,16 @@ intent. The frozen core MCP surface and CEM wire remain unchanged.
   additional repository's declared `revision` with its live checkout; inputs at its further
   pinned revisions are immutable Git content and are never reported stale because the checkout
   moved on.
-- `DCP-V1-310`: (accepted under the owner's standing auto-accept (2026-10-11); GitHub #1490; V1-2333) `locate` and
+- `DCP-V1-310`: (accepted under the owner's standing auto-accept (2026-10-11); GitHub #1490; V1-2333;
+  amended 2026-12-23 by the owner (V1-1994)) `locate` and
   `recommend-tests` (`corvint.docs_locate` and the `docs corpus recommend-tests` CLI read; the
   `corvint.docs_recommend_tests` MCP tool is removed by DMF-V1-009) accept an optional
   `repository`, the root-commit identity of the primary or a declared additional repository, and
   then return or select only records anchored at the path in that repository. A repository
   qualifier on any other operation, an undeclared repository (`corpus-refused`) or an empty MCP
   value (`invalid-arguments`) is refused.
+  A `get` by path is not such an other operation, and `corvint.docs_get` accepts `repository` with
+  `path` (`DCP-V1-853`, `DCP-V1-856`).
 - `DCP-V1-311`: (accepted under the owner's standing auto-accept (2026-10-11); GitHub #1490; V1-2333) When the artifact declares
   additional repositories, a `locate` or `recommend-tests` receipt carries `result_repositories`,
   naming for each visible result the repository of its anchor at the path (else of its first

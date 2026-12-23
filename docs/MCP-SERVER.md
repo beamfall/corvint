@@ -285,7 +285,7 @@ and consume tools run the `corvint-docs` executable's `docs-tool` verb. The depr
 | `corvint.docs_find_related` | experimental | `--corpus-artifact PATH` | Subjects related to one subject | `corvint-docs docs corpus related --artifact PATH` |
 | `corvint.docs_flow` | experimental | `--corpus-artifact PATH` | One documented flow, its sections and records | `corvint-docs docs corpus flow --artifact PATH` |
 | `corvint.docs_gaps` | experimental | `--corpus-artifact PATH` | Producer gap claims, optionally for one subject or gap kind | `corvint-docs docs corpus gaps --artifact PATH` |
-| `corvint.docs_get` | stable | `--corpus-artifact PATH` | One subject and its links, by id or legacy case id | `corvint-docs docs corpus get --artifact PATH` |
+| `corvint.docs_get` | stable | `--corpus-artifact PATH` | One subject and its links, by id, legacy case id or file path | `corvint-docs docs corpus get --artifact PATH` |
 | `corvint.docs_get_journey` | experimental | `--corpus-artifact PATH` | One user journey of a subject | `corvint-docs docs corpus journey --artifact PATH` |
 | `corvint.docs_get_stability` | experimental | `--corpus-artifact PATH` | Stability records of one subject | `corvint-docs docs corpus stability --artifact PATH` |
 | `corvint.docs_how` | planned | default | Answer a how-to question from the application map | `corvint-docs how --json` |
@@ -435,16 +435,18 @@ Producer gap claims, optionally for one subject or gap kind.
 
 ### `corvint.docs_get`
 
-One subject and its links, by id or legacy case id.
+One subject and its links, by id, legacy case id or file path.
 
 - Input schema: `internal/mcp/corpusbridge/corpusbridge.go`
 - Input `caller_revision`: Optional full commit id the caller works at; the receipt says whether the corpus was built at it.
 - Input `limit`: Most records to return in this page, 1 to the corpus result bound.
 - Input `offset`: Records to skip before this page, for a schema /2 artifact.
 - Input `retirement`: Which retired records to include: the corpus retirement filter.
-- Input `id`: Subject id, or legacy case id, to read.
+- Input `id`: Subject id, or legacy case id, to read; give id or path, not both.
+- Input `path`: Repository-relative path, at most 1024 bytes, of the file whose subject to read; give id or path, not both.
+- Input `repository`: Root commit or alias of the declared repository that holds path; only with path.
 - Output profile: `corvint-corpus-receipt/2`
-- Tool errors: `cancelled`, `server-busy`, `corpus-input-unavailable`, `corpus-refused`, `corpus-unavailable`, `deadline-exceeded`, `internal-error`, `corvint-envelope-terminator-collision`
+- Tool errors: `cancelled`, `server-busy`, `corpus-input-unavailable`, `corpus-path-ambiguous`, `corpus-refused`, `corpus-unavailable`, `deadline-exceeded`, `internal-error`, `corvint-envelope-terminator-collision`
 - Parity test: `corvint-docs TestCorpusTypedCLIMCPEndToEnd`
 
 ### `corvint.docs_get_journey`
