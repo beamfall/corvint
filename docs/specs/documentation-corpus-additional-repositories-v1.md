@@ -74,7 +74,7 @@ input and authority boundary, failure codes and acceptance gates also govern the
 - `DCP-V1-860`: (proposed; V1-5831) A native provider MUST record an `imports` relation for each
   import specifier the source index records in one of its TypeScript or JavaScript inputs (`.ts`,
   `.tsx`, `.js`, `.jsx`, `.mjs`, `.cjs`), when the index's import resolver names what the specifier
-  imports. The recorded forms are `import ... from`, a side-effect `import`, `import type`,
+  imports, except as `DCP-V1-861` to `DCP-V1-866` say. The recorded forms are `import ... from`, a side-effect `import`, `import type`,
   `export ... from` and `import()` with a literal, on one line or several, also after an `export`
   that ends without a semicolon or with the block around it, and with a quoted import or export
   name. A type-only import has the same relation, whose limitation says that runtime applicability
@@ -90,7 +90,7 @@ input and authority boundary, failure codes and acceptance gates also govern the
   package has a relation to `NATIVE:package:NAME`, with the identifier
   `NATIVE:imports:IMPORTER:SPECIFIER`. `NAME` is the package part of the specifier (`react` for
   `react/client`, `@scope/name` for `@scope/name/sub`), or the whole specifier when it has a URL
-  scheme, so `fs` and `node:fs` stay two names. A bare specifier that resolves to a repository file
+  scheme, so `fs` and `node:fs` stay two names and `fs/promises` is the package `fs`. A bare specifier that resolves to a repository file
   has this relation too, beside the file relation, only when the `package.json` nearest that file
   declares `NAME`: a workspace package mapped to its own source. A file that only shadows a package
   name has the file relation alone.
@@ -101,13 +101,14 @@ input and authority boundary, failure codes and acceptance gates also govern the
   line that is missing or over the span bound MUST each be a `not-collected` gap of the importer,
   never a guessed relation and never a refused build. One gap covers one reason in one file. It
   counts the specifiers and names at most 16 of them, each cut at 128 bytes.
-- `DCP-V1-864`: (proposed; V1-5831) A `require()` or `module.require()` call, an `import()` call
-  whose argument is not one whole literal, and every `require()` or `import()` call inside a
-  template substitution have no relation. One `not-collected` gap of the file counts them, and the
-  literal that starts a computed argument has no second gap. A method, accessor or private member
-  named `require` or `import` is not a call that imports. A file whose source ends inside a comment,
-  string or template keeps the gap the index already reports. A form that is neither read nor
-  counted is named in Failure modes.
+- `DCP-V1-864`: (proposed; V1-5831) In an input of the six file types of `DCP-V1-860`, a
+  `require()` or `module.require()` call, an `import()` call whose argument is not one whole
+  literal, and every `require()` or `import()` call inside a template substitution have no
+  relation. One `not-collected` gap of the file counts them, and the literal that starts a computed
+  argument has no second gap. A method, accessor or private member named `require` or `import` is not
+  counted, except in the shapes Failure modes names. A file whose source ends inside a block comment
+  or a template keeps the gap the index already reports. A form that is neither read nor counted is
+  named in Failure modes.
 - `DCP-V1-865`: (proposed; V1-5831) A package whose identifier already names another record, such as
   a manifest record of the repository inventory (`DCP-V1-700`) or one of its claims, has no package
   relation, and a gap names the specifier. A Go import and a web import of one name, such as
@@ -124,7 +125,7 @@ input and authority boundary, failure codes and acceptance gates also govern the
   Under `corvint-corpus-input/1` the gap names the `corvint-corpus-input/2` manifest, which raises
   the record and output bounds.
 - `DCP-V1-867`: (proposed; V1-5831) Derivation `13` (`DCX-V1-471`) adds the records of
-  `DCP-V1-860` to `DCP-V1-865`. The verified read refuses an artifact of derivation `12` or earlier
+  `DCP-V1-860` to `DCP-V1-866`. The verified read refuses an artifact of derivation `12` or earlier
   until it is rebuilt, and `docs/RELEASE-NOTES.md` lists the derivation.
 
 ## Non-goals
@@ -150,7 +151,15 @@ are the exception, neither a relation nor counted:
 - `require.resolve()`, `require?.()`, `module?.require()` and `require<T>()`;
 - `import.defer()` and `import.source()`;
 - an `import()` type in a JSDoc comment and a `/// <reference>` directive;
+- a side-effect import inside the braces of a `namespace` or `declare global` block that follows an
+  `export`;
+- every `require()` call and computed `import()` call in a `.mts`, `.cts`, `.vue` or `.svelte`
+  input; such an input has no gap at all when the index holds no import for it;
 - text the lexer misreads, as below.
+
+A class or interface member named `require` or `import` can be counted as a call when it follows a
+comma or a line without a semicolon, or when its body starts on the next line. The count is then too
+high; no import is hidden.
 
 The index's lexer does not know JSX text, and reads a `/` after `)`, `]`, `}` or a word such as
 `return` as a division. So the JSX text `import "react" first` can become a false relation, and so

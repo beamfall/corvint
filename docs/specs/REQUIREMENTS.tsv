@@ -4779,7 +4779,7 @@ DCP-V1-860	docs/specs/documentation-corpus-additional-repositories-v1.md	(propos
 DCP-V1-861	docs/specs/documentation-corpus-additional-repositories-v1.md	(proposed; V1-5831) A specifier that resolves to a repository file has a relatio	unrecorded	-
 DCP-V1-862	docs/specs/documentation-corpus-additional-repositories-v1.md	(proposed; V1-5831) A specifier that resolves to a builtin, URL-scheme or declar	unrecorded	-
 DCP-V1-863	docs/specs/documentation-corpus-additional-repositories-v1.md	(proposed; V1-5831) Each relation has one anchor, at the line that holds the	unrecorded	-
-DCP-V1-864	docs/specs/documentation-corpus-additional-repositories-v1.md	(proposed; V1-5831) A `require()` or `module.require()` call, an `import()` call	unrecorded	-
+DCP-V1-864	docs/specs/documentation-corpus-additional-repositories-v1.md	(proposed; V1-5831) In an input of the six file types of `DCP-V1-860`, a	unrecorded	-
 DCP-V1-865	docs/specs/documentation-corpus-additional-repositories-v1.md	(proposed; V1-5831) A package whose identifier already names another record, suc	unrecorded	-
 DCP-V1-866	docs/specs/documentation-corpus-additional-repositories-v1.md	(proposed; V1-5831) The records of Go inputs, their identifiers, labels, anchors	unrecorded	-
 DCP-V1-867	docs/specs/documentation-corpus-additional-repositories-v1.md	(proposed; V1-5831) Derivation `13` (`DCX-V1-471`) adds the records of	unrecorded	-

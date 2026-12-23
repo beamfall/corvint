@@ -231,7 +231,9 @@ corvint docs corpus build --artifact CORPUS.json > CORPUS.new.json && mv CORPUS.
   record or output bound are one gap with their number, and the corpus still builds. The one
   exception is a corpus so close to the output bound that this gap does not fit: it is refused, and
   the refusal names web imports. A `corvint-corpus-input/2` manifest raises both bounds
-  (DCP-V1-866). Rebuild with the command above.
+  (DCP-V1-866). `require()` and computed `import()` calls in `.mts`, `.cts`,
+  `.vue` and `.svelte` files are not counted. In the other file types a class or interface member
+  named `require` or `import` can be counted by mistake; no import is hidden by that. Rebuild with the command above.
 
 ### CEM 1.0 hunk-revert limits (V1-1266)
 
