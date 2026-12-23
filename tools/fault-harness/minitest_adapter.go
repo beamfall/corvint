@@ -55,6 +55,9 @@ func (a minitestAdapter) Run(ctx context.Context, root string, entries []planEnt
 		if err != nil {
 			return nil, err
 		}
+		if err := unlistedTests(root, testid.Minitest, files, a.scope); err != nil {
+			return nil, err
+		}
 		for file := range files {
 			if !inScope(a.scope, file) {
 				delete(files, file)
@@ -93,18 +96,28 @@ func (a minitestAdapter) Run(ctx context.Context, root string, entries []planEnt
 		}
 	}
 	result := RunResult{}
+	var broken error
 	for _, unit := range units {
 		id, err := unitFile(testid.Minitest, unit)
 		if err != nil {
 			return nil, err
 		}
 		got, err := a.runFile(ctx, root, unit, id.File, selected[unit])
-		if err != nil {
+		if stopped(ctx, err) {
 			return nil, fmt.Errorf("%s: %w", id.File, err)
+		}
+		if err != nil {
+			if broken == nil {
+				broken = fmt.Errorf("%s: %w", id.File, err)
+			}
+			continue
 		}
 		for test, o := range got {
 			result[test] = o
 		}
+	}
+	if broken != nil {
+		return nil, incomplete(result, broken)
 	}
 	return result, nil
 }
@@ -161,7 +174,7 @@ func (a minitestAdapter) runFile(ctx context.Context, root, unit, file string, n
 		}
 	}
 	if err := checkExit(testid.Minitest, exit, failing); err != nil {
-		return nil, err
+		return nil, incomplete(result, err)
 	}
 	return checkRan(testid.Minitest, []planEntry{{Unit: unit, Run: names}}, result)
 }

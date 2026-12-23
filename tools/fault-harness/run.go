@@ -39,6 +39,13 @@ const (
 	faultError  = "ERROR"   // a failed measurement after a confirmed kill
 )
 
+// Drop reasons of a fault without a confirmed kill, for the verdict's count.
+const (
+	dropNoFailure  = "no-confirmed-kill"       // no test failed in all faulted runs and passed every baseline run
+	dropTreeBroken = "tree-does-not-run"       // the faulted tree did not build, or no outcome came of it
+	dropNoEvidence = "fails-without-the-fault" // every failing test also fails on the clean head
+)
+
 type faultResult struct {
 	ID       string      `json:"id"`
 	Status   string      `json:"status"`
@@ -59,6 +66,8 @@ type faultResult struct {
 	NotEvidence []string `json:"notEvidence,omitempty"`
 	Misses      []string `json:"misses,omitempty"`
 	Detail      string   `json:"detail,omitempty"`
+	// Dropped is the drop reason of a NO_KILL fault.
+	Dropped string `json:"dropped,omitempty"`
 }
 
 // Case statuses.
@@ -293,6 +302,7 @@ type harness struct {
 	baselines map[string]baselineRuns
 	order     []string               // commits in the order their baselines ran
 	clean     map[string][]RunResult // runs without a fault, by head and entries
+	suites    map[string]RunResult   // one whole run without a fault, by head
 }
 
 // baselineRecords returns the evaluated baselines in the order they ran.
@@ -305,7 +315,7 @@ func (h *harness) baselineRecords() []baselineRecord {
 }
 
 func newHarness(cfg runConfig) *harness {
-	return &harness{cfg: cfg, baselines: map[string]baselineRuns{}, clean: map[string][]RunResult{}}
+	return &harness{cfg: cfg, baselines: map[string]baselineRuns{}, clean: map[string][]RunResult{}, suites: map[string]RunResult{}}
 }
 
 // measureBaseline runs the whole suite three times in root, checked out at
@@ -350,13 +360,65 @@ func (h *harness) baselineFor(ctx context.Context, root, head string) (base base
 	return base, nil
 }
 
-// failingEntries names the tests that failed in run and passed every baseline
-// run: the only tests a rerun can still confirm as kills.
-func failingEntries(baseline []RunResult, run RunResult) []planEntry {
-	clean := passedEveryRun(baseline)
+// unprovenFailures lists the tests that failed in every faulted run and did not
+// pass every run of a baseline measured at another commit than the case head.
+// That baseline cannot say whether the fault made them fail (FIH-V1-010). A
+// test the operator declared unrunnable is left out, as in every baseline.
+func (h *harness) unprovenFailures(base baselineRuns, head string, faulted []RunResult) []string {
+	if base.SHA == head || len(faulted) != confirmRuns {
+		return nil
+	}
+	clean := passedEveryRun(base.Runs)
+	var out []string
+	for id, o := range faulted[0] {
+		if o == Fail && faulted[1][id] == Fail && faulted[2][id] == Fail && !clean[id] && !slices.Contains(h.cfg.Unrunnable, id) {
+			out = append(out, id)
+		}
+	}
+	slices.Sort(out)
+	return out
+}
+
+// checkNothingLost refuses a whole faulted run that lacks a test the baseline
+// passed: a runner that stopped early reports the rest nowhere, and a kill among
+// them would be lost (FIH-V1-005). When the baseline ran another commit, a whole
+// run of the clean head tells a lost test from one the change itself removed.
+func (h *harness) checkNothingLost(ctx context.Context, root, head string, base baselineRuns, run RunResult) error {
+	absent := func(tests map[string]bool) []string {
+		var ids []string
+		for id := range tests {
+			if _, ok := run[id]; !ok {
+				ids = append(ids, id)
+			}
+		}
+		slices.Sort(ids)
+		return ids
+	}
+	ids := absent(passedEveryRun(base.Runs))
+	if len(ids) > 0 && base.SHA != head {
+		suite, err := h.cleanSuite(ctx, root, head)
+		if err != nil {
+			return err
+		}
+		ids = slices.DeleteFunc(ids, func(id string) bool { _, ok := suite[id]; return !ok })
+	}
+	if len(ids) == 0 {
+		return nil
+	}
+	return lostOutcomes("%d test(s) that pass without the fault have no result, first %s", len(ids), ids[0])
+}
+
+// failingEntries names the tests that failed in run and that a rerun can still
+// confirm as kills: those that passed every baseline run and, when the baseline
+// ran another commit than head, every other one too.
+func (h *harness) failingEntries(base baselineRuns, head string, run RunResult) []planEntry {
+	clean := passedEveryRun(base.Runs)
+	candidate := func(id string) bool {
+		return clean[id] || base.SHA != head && !slices.Contains(h.cfg.Unrunnable, id)
+	}
 	byUnit := map[string][]string{}
 	for id, o := range run {
-		if unit, name, ok := strings.Cut(id, "#"); ok && o == Fail && clean[id] {
+		if unit, name, ok := strings.Cut(id, "#"); ok && o == Fail && candidate(id) {
 			byUnit[unit] = append(byUnit[unit], name)
 		}
 	}
@@ -466,6 +528,9 @@ func (h *harness) runFault(ctx context.Context, root string, c harnessCase, f fa
 	var rerun []planEntry // nil runs the whole suite
 	for i := 0; i < confirmRuns; i++ {
 		run, err := h.cfg.Adapter.Run(ctx, root, rerun)
+		if err == nil && rerun != nil {
+			_, err = checkRan(h.cfg.Adapter.Runner(), rerun, run)
+		}
 		if err != nil && rerun != nil && !stopped(ctx, err) {
 			// The failing tests alone gave no clean outcomes. Only the
 			// whole suite can then say whether the fault is killed.
@@ -475,15 +540,20 @@ func (h *harness) runFault(ctx context.Context, root string, c harnessCase, f fa
 		if err != nil {
 			// Cancellation, the harness's own wall timeout or an unproved
 			// process cleanup says nothing about the fault: it is a failed measurement, so the verdict
-			// is INVALID (G3).
-			if stopped(ctx, err) {
+			// is INVALID (G3). So is a run that lost part of its outcomes.
+			if stopped(ctx, err) || errors.Is(err, errLostOutcomes) {
 				return fail(fmt.Errorf("faulted run %d: %w", i+1, err))
 			}
 			// A fault-induced build failure or crash, including the
 			// runner's own test timeout panic, is not counted (G3,
 			// AEO-V0-004): it joins the dropped count.
-			fr.Status, fr.Detail = faultNoKill, fmt.Sprintf("faulted run %d: %v", i+1, err)
+			fr.Status, fr.Dropped, fr.Detail = faultNoKill, dropTreeBroken, fmt.Sprintf("faulted run %d: %v", i+1, err)
 			return fr
+		}
+		if rerun == nil {
+			if err := h.checkNothingLost(ctx, root, c.HeadSHA, base, run); err != nil {
+				return fail(fmt.Errorf("faulted run %d: %w", i+1, err))
+			}
 		}
 		faulted = append(faulted, run)
 		if i > 0 {
@@ -498,33 +568,44 @@ func (h *harness) runFault(ctx context.Context, root string, c harnessCase, f fa
 			fr.PlanKind = planKind(p, fr.Plan, faulted)
 		}
 		if h.cfg.ConfirmFailingOnly {
-			if rerun = failingEntries(base.Runs, run); len(rerun) == 0 {
+			if rerun = h.failingEntries(base, c.HeadSHA, run); len(rerun) == 0 {
 				break
 			}
 		}
 	}
 	fr.Kills = confirmKills(base.Runs, faulted)
+	unproven := h.unprovenFailures(base, c.HeadSHA, faulted)
+	fr.Kills = append(fr.Kills, unproven...)
 	if len(fr.Kills) == 0 {
-		fr.Status, fr.Detail = faultNoKill, "no test failed in all faulted runs after passing every baseline run"
+		fr.Status, fr.Dropped, fr.Detail = faultNoKill, dropNoFailure, "no test failed in all faulted runs after passing every baseline run"
 		return fr
 	}
 	if base.SHA != c.HeadSHA || rerun != nil {
 		// The baseline ran another tree, or other tests together, than the
 		// faulted runs: only the same runs without the fault show that the
 		// fault made these tests fail.
-		clean, detail, err := h.cleanRuns(ctx, root, c.HeadSHA, rerun)
+		clean, err := h.cleanRuns(ctx, root, c.HeadSHA, rerun)
 		if err != nil {
 			return fail(err)
 		}
 		passed := passedEveryRun(clean)
+		if rerun == nil {
+			// These runs also show the tests the baseline's commit lacks.
+			for i, run := range faulted {
+				if err := h.checkNothingLost(ctx, root, c.HeadSHA, baselineRuns{SHA: c.HeadSHA, Runs: clean}, run); err != nil {
+					return fail(fmt.Errorf("faulted run %d: %w", i+1, err))
+				}
+			}
+		}
+		if at := slices.IndexFunc(unproven, func(id string) bool { return !passed[id] }); at >= 0 {
+			return fail(fmt.Errorf("test %s fails with the fault, but it did not pass every baseline run at %s nor three runs of the case head without the fault, so nothing says whether the fault is its cause", unproven[at], base.SHA))
+		}
 		fr.NotEvidence = slices.DeleteFunc(slices.Clone(fr.Kills), func(id string) bool { return passed[id] })
 		fr.Kills = slices.DeleteFunc(fr.Kills, func(id string) bool { return !passed[id] })
-		fr.Detail = detail
+		slices.Sort(fr.Kills)
 		if len(fr.Kills) == 0 {
-			fr.Status, fr.Kills = faultNoKill, nil
-			if detail == "" {
-				fr.Detail = "every failing test also fails without the fault"
-			}
+			fr.Status, fr.Dropped, fr.Kills = faultNoKill, dropNoEvidence, nil
+			fr.Detail = "every failing test also fails without the fault"
 			return fr
 		}
 	}
@@ -545,36 +626,56 @@ func (h *harness) runFault(ctx context.Context, root string, c harnessCase, f fa
 
 // cleanRuns runs entries (nil: the whole suite) three times on the case head
 // without a fault and puts the faulted commit back. The runs are kept per head
-// and entries. A run that fails by itself yields no runs and a detail: its
-// tests are then no evidence.
-func (h *harness) cleanRuns(ctx context.Context, root, head string, entries []planEntry) (runs []RunResult, detail string, err error) {
+// and entries. A run that gives no clean outcomes is an error: nothing then says
+// whether the failures seen with the fault are kills.
+func (h *harness) cleanRuns(ctx context.Context, root, head string, entries []planEntry) (runs []RunResult, err error) {
 	key, err := json.Marshal([]any{head, entries})
 	if err != nil {
-		return nil, "", err
+		return nil, err
 	}
 	if runs, ok := h.clean[string(key)]; ok {
-		return runs, "", nil
+		return runs, nil
 	}
+	if runs, err = h.runWithoutFault(ctx, root, head, entries, confirmRuns); err != nil {
+		return nil, err
+	}
+	h.clean[string(key)] = runs
+	if entries == nil {
+		h.suites[head] = runs[0]
+	}
+	return runs, nil
+}
+
+// cleanSuite is one whole run of the case head without a fault, kept per head.
+func (h *harness) cleanSuite(ctx context.Context, root, head string) (RunResult, error) {
+	if run, ok := h.suites[head]; ok {
+		return run, nil
+	}
+	runs, err := h.runWithoutFault(ctx, root, head, nil, 1)
+	if err != nil {
+		return nil, err
+	}
+	h.suites[head] = runs[0]
+	return runs[0], nil
+}
+
+func (h *harness) runWithoutFault(ctx context.Context, root, head string, entries []planEntry, n int) ([]RunResult, error) {
 	faulted, err := git(ctx, root, "rev-parse", "HEAD")
 	if err != nil {
-		return nil, "", err
+		return nil, err
 	}
 	if err := checkoutClean(ctx, root, head); err != nil {
-		return nil, "", err
+		return nil, err
 	}
-	for i := 0; i < confirmRuns; i++ {
+	var runs []RunResult
+	for i := range n {
 		run, err := h.cfg.Adapter.Run(ctx, root, entries)
 		if err != nil {
-			err = fmt.Errorf("run %d without the fault: %w", i+1, err)
-			if stopped(ctx, err) {
-				return nil, "", err
-			}
-			return nil, err.Error(), checkoutClean(ctx, root, faulted)
+			return nil, fmt.Errorf("run %d without the fault: %w", i+1, err)
 		}
 		runs = append(runs, run)
 	}
-	h.clean[string(key)] = runs
-	return runs, "", checkoutClean(ctx, root, faulted)
+	return runs, checkoutClean(ctx, root, faulted)
 }
 
 // checkoutClean puts root at commit and removes every other file.

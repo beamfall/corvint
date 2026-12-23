@@ -62,11 +62,15 @@ Files, each one strict JSON with a `profile`:
   and the sealed fault-set hash; `verdict` recomputes the digest and refuses a mismatch
   (`results-digest-mismatch`). The digest is unkeyed: it refuses results edited without the record
   being rewritten, not someone who rewrites both, so it is not tamper resistance.
-  Results also hold `costMeasures` and `pins` (what was observed, and case heads whose lockfile
-  differs from the pin's) when the run used them. A fault may hold `notEvidence` (tests that failed
-  with the fault but did not pass without it), `planOther` (planned units of other runners, driver
+  Results also hold `runnerArgv` (the argv prefix the suite ran with), `minitestScope`, and, when the
+  run used them, `costMeasures` and `pins` (each observed value with the command that printed it, and
+  case heads whose lockfile differs from the pin's). A fault may hold `notEvidence` (tests that failed
+  with the fault but did not pass without it), `dropped` (why a `NO_KILL` fault has no kill:
+  `no-confirmed-kill`, `tree-does-not-run` or `fails-without-the-fault`), `planOther` (planned units of other runners, driver
   targets and CI jobs, by kind) and `planNoTests` (planned units in which the runner found no test).
-- `fault-harness-verdict/1`.
+- `fault-harness-verdict/1`. `droppedReasons` splits the dropped cases by those reasons, joined with
+  `+` when a case's faults differ, and `not-recorded` for older results; the printed verdict has a
+  line for each.
 - `proof-repositories-held-out-run/1`: `held-out-run` writes it for `proof-repositories verdict` from
   results that pass the same checks as `verdict`. A killed case is `counted` under a `NARROWED` plan
   and `refused` under a `FULL` or `UNKNOWN` one; an excluded case is an `error`. `suiteTests` is the
@@ -74,18 +78,24 @@ Files, each one strict JSON with a `profile`:
   the planned units outside the adapter's dependent units; it is reported and never blocks.
 
 Fail-closed rules: a baseline needs three runs, and a test that does not pass in all three is
-quarantined; a kill needs three of three failures of a test that passed every baseline run; a
+quarantined; a kill needs three of three failures of a test that passed every baseline run (or, when
+the baseline ran at the pin, three runs of the PR head without the fault); a
 planned unit the harness does not recognise, or cannot tie to a tracked test file of its runner, is
 an error; a
 faulted tree that does not build or crashes (including the runner's own test timeout) kills
-nothing and is dropped; a faulted run or clone step stopped by cancellation, the harness's own wall
+nothing and is dropped; a faulted run that loses part of the outcomes (some tests report and a file
+does not load, a report counts tests it does not list, or a whole run lacks a test that passes without
+the fault), a run without the fault that breaks, a faulted run or clone step stopped by cancellation, the harness's own wall
 bound or an unproved process cleanup, and a selected-run failure after a confirmed kill, are failed
 measurements that make the verdict `INVALID`; an excluded case counts toward neither N nor the
 non-code minimum of 30 measured cases; a miss is never waived.
 The release sentence is printed only for a `ZERO_MISS` verdict.
 
-`run --manifest FILE --manifest-hash FILE` refuses with `pin-mismatch`, before any clone, when this
-host does not offer the manifest's pins or a pin is open. `--observe NAME=COMMAND` (repeatable)
+`run --manifest FILE --manifest-hash FILE` refuses with `pin-mismatch`, before any case is cloned or
+any test runs, when this host does not offer the manifest's pins, a pin is open or the manifest has no
+pin for the runner itself. Versions are asked in a clone of the pin under `--clones`, where the suite
+runs, not in the source checkout, and are read from stdout only: pytest before 7 prints its version on
+stderr and needs `--observe`. They are not asked again at each PR head. `--observe NAME=COMMAND` (repeatable)
 prints this host's value of a toolchain, `browserBuild` or `imageDigest`. Only the toolchain that
 runs the suite has a default, and only when asking cannot fetch anything: go, pytest, `vitest` and
 `jest` run directly or by `npx --no-install`, and minitest and ruby when `--minitest` starts with
@@ -94,7 +104,12 @@ runs the suite has a default, and only when asking cannot fetch anything: go, py
 `--cost-measures 1` takes one baseline at the repository pin; `2` also confirms a kill by rerunning
 only the failing tests (FIH-V1-010, in that order; default 0). With either, a kill counts only if the
 same test passes three of three runs, selected the same way, on the PR head without the fault. With
-`1` alone these are whole-suite runs, which cancel the saving; use `2`.
+`1` alone these are whole-suite runs, which cancel the saving; use `2`. A test that fails with the
+fault but is absent or not clean at the pin is decided by the same three runs; when it does not pass
+them, the case is an error, because nothing says whether the fault made it fail. A test that always
+fails therefore stops every case it fails in: declare it with `--unrunnable`, or use no measure. Under
+`2`, a test the PR adds that disappears with the fault is not noticed; under `1` it is, unless the
+fault has no other kill. With no measure every such test is an error.
 
 Every runner but Playwright has an adapter. `--go-test` sets the argv prefix that runs `go test` (Corvint runs use
 the repository's heavy wrapper, as the oracle's corpus does). `--pytest` sets the argv prefix that
@@ -122,9 +137,17 @@ Vitest, and Jest when the contract cannot prove a name pattern, run whole files;
 selection are dropped. Minitest runs one process per file. Its whole suite is every file the planner
 classes as a Minitest test, so name fixtures that are not tests with a repeatable
 `--minitest-scope !PATH` (or the suite's own files with `--minitest-scope PATH`). A planned file outside
-that scope is reported on stderr and not run. A crash, a missing or truncated report, a file that does
+that scope is reported on stderr and not run. Any other `.rb` file under a `test` directory, or named
+`*_test.rb`, that the planner does not list stops the whole run with its name, because a test in it could
+never show as a miss: leave out one that holds no tests, such as `--minitest-scope '!test/test_helper.rb'`.
+
+The harness turns off the settings that end a run early: `--bail=0` for Vitest and Jest, `--maxfail=0`
+and `--continue-on-collection-errors` for pytest, `--no-fail-fast` for RSpec. A crash, a missing or truncated report, a file that does
 not load, no tests, an exit status the outcomes do not explain, or a selected test with no result is an
-error, never an outcome. Dependent units are every test file, as for pytest.
+error of that run, never an outcome. In a faulted run it makes the case an error when other tests did
+report; when nothing reported, the tree does not run and the case is dropped. RSpec runs nothing when one
+file does not load, so there it is always an error. A Go package that does not build or panics still
+drops the case, whatever the other packages report. Dependent units are every test file, as for pytest.
 
 Runner commands are trusted operator
 input with process-group containment, not a sandbox. Clones are private, removed after each case,

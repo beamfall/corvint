@@ -108,7 +108,9 @@ func (a rspecAdapter) Run(ctx context.Context, root string, entries []planEntry)
 	}
 	tests, err := dynamic.RubySelectionReport(testid.RSpec, string(data))
 	if err != nil {
-		return nil, fmt.Errorf("rspec report: %w", err)
+		// RSpec runs no example when one file fails to load, so the report
+		// cannot say what the other files would have shown.
+		return nil, lostOutcomes("rspec report: %w", err)
 	}
 	result, failing := RunResult{}, false
 	for _, t := range tests {
@@ -131,7 +133,7 @@ func (a rspecAdapter) Run(ctx context.Context, root string, entries []planEntry)
 		}
 	}
 	if err := checkExit(testid.RSpec, exit, failing); err != nil {
-		return nil, err
+		return nil, incomplete(result, err)
 	}
 	return checkRan(testid.RSpec, entries, result)
 }

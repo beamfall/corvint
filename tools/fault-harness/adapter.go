@@ -42,6 +42,25 @@ func refusalCode(err error) string {
 	return ""
 }
 
+// errLostOutcomes marks a run in which some tests reported outcomes and others
+// were lost: one file did not load, or the report is not whole. The lost tests
+// may hold a kill the plan does not select, so in a faulted run it is a failed
+// measurement and never a dropped case (FIH-V1-005).
+var errLostOutcomes = errors.New("part of the suite's outcomes is lost")
+
+func lostOutcomes(format string, args ...any) error {
+	return fmt.Errorf("%w: %w", errLostOutcomes, fmt.Errorf(format, args...))
+}
+
+// incomplete is the error of a run whose first defect is err: lost outcomes
+// when other tests did report, else a tree in which nothing ran.
+func incomplete(reported RunResult, err error) error {
+	if len(reported) == 0 || errors.Is(err, errLostOutcomes) {
+		return err
+	}
+	return lostOutcomes("%w", err)
+}
+
 // Outcome is one test's result in one run.
 type Outcome string
 
@@ -123,6 +142,25 @@ func adapterFor(runner string, opt adapterOptions) (Adapter, error) {
 		return nil, refuse("runner-adapter-missing", "runner %q has no adapter in this build", runner)
 	}
 	return nil, refuse("runner-adapter-missing", "unknown runner %q", runner)
+}
+
+// runnerArgv is the argv prefix adapterFor's adapter runs the suite with.
+func runnerArgv(runner string, opt adapterOptions) []string {
+	switch runner {
+	case "go":
+		return argvOr(opt.GoTest, []string{"go", "test"})
+	case "pytest":
+		return argvOr(opt.Pytest, []string{"python", "-m", "pytest"})
+	case testid.Vitest:
+		return argvOr(opt.Vitest, defaultVitest)
+	case testid.Jest:
+		return argvOr(opt.Jest, defaultJest)
+	case testid.RSpec:
+		return argvOr(opt.RSpec, defaultRSpec)
+	case testid.Minitest:
+		return argvOr(opt.Minitest, defaultMinitest)
+	}
+	return nil
 }
 
 func argvOr(argv, fallback []string) []string {

@@ -10,6 +10,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/Beamfall/corvint/internal/testid"
 )
 
 // refused prints a refusal and returns exit 1.
@@ -197,6 +199,10 @@ type results struct {
 	CostMeasures int `json:"costMeasures,omitempty"`
 	// Pins is the FIH-V1-009 check; absent when the run was given no manifest.
 	Pins *pinReport `json:"pins,omitempty"`
+	// RunnerArgv is the argv prefix the suite ran with, and MinitestScope the
+	// --minitest-scope patterns, which change what the whole suite is.
+	RunnerArgv    []string `json:"runnerArgv,omitempty"`
+	MinitestScope []string `json:"minitestScope,omitempty"`
 }
 
 const runRecordProfile = "fault-harness-run/1"
@@ -273,7 +279,8 @@ func runRunCommand(ctx context.Context, args []string, w io.Writer) int {
 		fs.Usage()
 		return 2
 	}
-	// Every refusal below happens before any clone or test run.
+	// Every refusal below happens before any case is cloned or any test runs.
+	// The pin check clones the pin to ask the versions there.
 	p, err := loadPreregistration(*prereg, *hash)
 	if err != nil {
 		return refused(w, err)
@@ -296,7 +303,7 @@ func runRunCommand(ctx context.Context, args []string, w io.Writer) int {
 	if *out == "" {
 		notes = io.Discard // w holds the results JSON
 	}
-	pins, err := pinsForRun(ctx, notes, p, cfg.Source, set.Cases, opt, *manifest, *manifestHash, observe)
+	pins, err := pinsForRun(ctx, notes, p, cfg, set.Cases, opt, *manifest, *manifestHash, observe)
 	if err != nil {
 		return refused(w, err)
 	}
@@ -309,7 +316,10 @@ func runRunCommand(ctx context.Context, args []string, w io.Writer) int {
 	}
 	cfg.ConfirmFailingOnly = *measures >= 2
 	h := newHarness(cfg)
-	res := results{Profile: resultsProfile, Runner: p.Runner, PreregistrationSHA256: p.SHA256, FaultSetSHA256: setSHA, ExclusionBudget: p.ExclusionBudget, Cases: []caseResult{}, CostMeasures: *measures, Pins: pins}
+	res := results{Profile: resultsProfile, Runner: p.Runner, PreregistrationSHA256: p.SHA256, FaultSetSHA256: setSHA, ExclusionBudget: p.ExclusionBudget, Cases: []caseResult{}, CostMeasures: *measures, Pins: pins, RunnerArgv: runnerArgv(p.Runner, opt)}
+	if p.Runner == testid.Minitest {
+		res.MinitestScope = opt.MinitestScope
+	}
 	code := 0
 	for _, c := range set.Cases {
 		r := caseResult{ID: c.ID, Kind: c.Kind, PR: c.PR, HeadSHA: c.HeadSHA, Status: caseError, Error: "not run", Faults: []faultResult{}}

@@ -222,11 +222,11 @@ func TestHeldOutNeedsManifest_FIH_V1_009(t *testing.T) {
 	ctx := context.Background()
 	_, _, held := heldoutPrereg(t)
 	held.HeldOut = true
-	if _, err := pinsForRun(ctx, &bytes.Buffer{}, held, ".", nil, adapterOptions{}, "", "", nil); refusalCode(err) != "pin-mismatch" {
+	if _, err := pinsForRun(ctx, &bytes.Buffer{}, held, runConfig{}, nil, adapterOptions{}, "", "", nil); refusalCode(err) != "pin-mismatch" {
 		t.Errorf("held-out run without a manifest: %v", err)
 	}
 	held.HeldOut = false
-	if rep, err := pinsForRun(ctx, &bytes.Buffer{}, held, ".", nil, adapterOptions{}, "", "", nil); rep != nil || err != nil {
+	if rep, err := pinsForRun(ctx, &bytes.Buffer{}, held, runConfig{}, nil, adapterOptions{}, "", "", nil); rep != nil || err != nil {
 		t.Errorf("named run without a manifest: %v %v", rep, err)
 	}
 }

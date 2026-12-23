@@ -81,7 +81,10 @@ func (a jestShapeAdapter) Run(ctx context.Context, root string, entries []planEn
 	if !ok {
 		return nil, fmt.Errorf("no runner contract for %s", a.runner)
 	}
-	request := contract.Request{Instance: contract.Instance{Runner: a.runner, Root: "."}, Full: a.full, Report: filepath.Join(dir, "report.json")}
+	// A project's bail would end the run at the first failing file and leave
+	// the later tests out. On the command line it overrides the configuration.
+	full := append(slices.Clone(a.full), "--bail=0")
+	request := contract.Request{Instance: contract.Instance{Runner: a.runner, Root: "."}, Full: full, Report: filepath.Join(dir, "report.json")}
 	if entries != nil {
 		if request.Tests, err = a.selection(entries); err != nil {
 			return nil, err
@@ -113,10 +116,16 @@ func (a jestShapeAdapter) Run(ctx context.Context, root string, entries []planEn
 
 // outcomes maps a reconciled run to test outcomes, or says why it is not one.
 func (a jestShapeAdapter) outcomes(run contract.Run, selected []string, skipped map[string]bool, exit int) (RunResult, error) {
+	var broken error // the first defect; the rest says what else is lost with it
+	defect := func(format string, args ...any) {
+		if broken == nil {
+			broken = fmt.Errorf(format, args...)
+		}
+	}
 	for _, id := range run.NotRun {
 		wanted := selected == nil || slices.ContainsFunc(selected, func(s string) bool { return testid.Matches(s, id) })
 		if wanted && !skipped[id] {
-			return nil, fmt.Errorf("%s reported no result for %s", a.runner, id)
+			defect("%s reported no result for %s", a.runner, id)
 		}
 	}
 	result, failing := RunResult{}, false
@@ -130,7 +139,8 @@ func (a jestShapeAdapter) outcomes(run contract.Run, selected []string, skipped 
 			return nil, err
 		}
 		if id.IsFileLevel() {
-			return nil, fmt.Errorf("%s: test file %s failed outside its tests", a.runner, id.File)
+			defect("%s: test file %s failed outside its tests", a.runner, id.File)
+			continue
 		}
 		if strings.Contains(id.File, "#") {
 			return nil, fmt.Errorf("%s: test file %q holds `#`, which separates unit and test", a.runner, id.File)
@@ -144,12 +154,16 @@ func (a jestShapeAdapter) outcomes(run contract.Run, selected []string, skipped 
 		case contract.OutcomeSkip:
 			o = Skip
 		default:
-			return nil, fmt.Errorf("%s: test %s has outcome %q", a.runner, r.ID, r.Outcome)
+			defect("%s: test %s has outcome %q", a.runner, r.ID, r.Outcome)
+			continue
 		}
 		result[id.FileLevel().String()+"#"+strings.TrimPrefix(r.ID, id.FileLevel().String()+"::")] = o
 	}
+	if broken != nil {
+		return nil, incomplete(result, broken)
+	}
 	if err := checkExit(a.runner, exit, failing); err != nil {
-		return nil, err
+		return nil, incomplete(result, err)
 	}
 	if len(result) == 0 && len(skipped) == 0 {
 		return nil, fmt.Errorf("%s reported no test", a.runner)
@@ -157,17 +171,21 @@ func (a jestShapeAdapter) outcomes(run contract.Run, selected []string, skipped 
 	return result, nil
 }
 
-// checkComplete refuses a report that is not whole: no test files, or fewer
-// tests than it counts. The contract parser does not compare the count. It
-// returns the file-level IDs of files reported skipped with no test listed,
-// which Jest may write for a file it skipped whole.
+// checkComplete refuses a report that is not whole: no test files, or another
+// number of tests than it counts. The contract parser does not compare the
+// count. It returns the file-level IDs of files reported skipped with no test
+// listed, which Jest may write for a file it skipped whole. Only the pending
+// tests of such files, which the report counts too, may be missing.
 func (a jestShapeAdapter) checkComplete(data []byte, root string) (map[string]bool, error) {
 	var report struct {
-		Total *int `json:"numTotalTests"`
-		Files []struct {
-			Name   string            `json:"name"`
-			Status string            `json:"status"`
-			Tests  []json.RawMessage `json:"assertionResults"`
+		Total   *int `json:"numTotalTests"`
+		Pending int  `json:"numPendingTests"`
+		Files   []struct {
+			Name   string `json:"name"`
+			Status string `json:"status"`
+			Tests  []struct {
+				Status string `json:"status"`
+			} `json:"assertionResults"`
 		} `json:"testResults"`
 	}
 	if err := json.Unmarshal(data, &report); err != nil {
@@ -176,9 +194,14 @@ func (a jestShapeAdapter) checkComplete(data []byte, root string) (map[string]bo
 	if report.Total == nil || len(report.Files) == 0 {
 		return nil, errors.New(a.runner + " report names no test file or no test count")
 	}
-	skipped, listed := map[string]bool{}, 0
+	skipped, listed, pending := map[string]bool{}, 0, 0
 	for _, file := range report.Files {
 		listed += len(file.Tests)
+		for _, test := range file.Tests {
+			if slices.Contains([]string{"pending", "skipped", "disabled"}, test.Status) {
+				pending++
+			}
+		}
 		if file.Status != "skipped" || len(file.Tests) != 0 {
 			continue
 		}
@@ -192,8 +215,8 @@ func (a jestShapeAdapter) checkComplete(data []byte, root string) (map[string]bo
 		}
 		skipped[id.String()] = true
 	}
-	if listed != *report.Total && len(skipped) == 0 {
-		return nil, fmt.Errorf("%s report lists %d tests and counts %d", a.runner, listed, *report.Total)
+	if lost := *report.Total - listed; lost != 0 && (lost < 0 || len(skipped) == 0 || lost != report.Pending-pending) {
+		return nil, lostOutcomes("%s report lists %d tests and counts %d, and the files it skipped whole do not explain the difference", a.runner, listed, *report.Total)
 	}
 	return skipped, nil
 }

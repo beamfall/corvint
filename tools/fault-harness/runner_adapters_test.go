@@ -168,7 +168,7 @@ func TestJestShapeAdapters_FIH_V1_008(t *testing.T) {
 			if err != nil || len(whole) != 4 {
 				t.Fatalf("whole suite: %v, %v", whole, err)
 			}
-			if len(argv) != 2 { // the two report arguments
+			if len(argv) != 3 || argv[0] != "--bail=0" { // and the two report arguments
 				t.Fatalf("whole-suite argv: %q", argv)
 			}
 			if whole[b+"#b"] != Pass || whole[b+"#later"] != Skip {

@@ -57,7 +57,7 @@ func checkExit(runner string, exit int, failing bool) error {
 	case exit != 0 && !failing:
 		return fmt.Errorf("%s exited %d with no failing test", runner, exit)
 	case exit == 0 && failing:
-		return fmt.Errorf("%s exited 0 with a failing test", runner)
+		return lostOutcomes("%s exited 0 with a failing test", runner)
 	}
 	return nil
 }
@@ -199,6 +199,25 @@ func namedTestFiles(root, runner string) ([]string, error) {
 		return nil
 	})
 	return files, err
+}
+
+// unlistedTests refuses a whole run whose suite is the planner's own list when
+// the tree holds a file named like a test that the list leaves out: such a file
+// could never show as a miss (FIH-V1-006).
+func unlistedTests(root, runner string, listed map[string]string, scope []string) error {
+	files, err := namedTestFiles(root, runner)
+	if err != nil {
+		return err
+	}
+	files = slices.DeleteFunc(files, func(file string) bool {
+		_, known := listed[file]
+		return known || !inScope(scope, file)
+	})
+	if len(files) == 0 {
+		return nil
+	}
+	slices.Sort(files)
+	return lostOutcomes("%s: the planner lists no test in %s; leave out a file that holds none with --%s-scope '!PATH'", runner, strings.Join(files, ", "), runner)
 }
 
 // sortedUnits is the distinct values of units, sorted.

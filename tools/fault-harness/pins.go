@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"path"
 	"regexp"
 	"slices"
@@ -57,6 +58,8 @@ type pinReport struct {
 type hostValue struct {
 	Pin   string `json:"pin"`
 	Value string `json:"value"`
+	// Command is the argv that printed Value.
+	Command []string `json:"command,omitempty"`
 }
 
 // Names --observe uses for the two pins that are not toolchains.
@@ -107,7 +110,10 @@ func versionCommands(runner string, opt adapterOptions) map[string][]string {
 	case "go":
 		return ask("go", opt.GoTest, []string{"test"}, []string{"env", "GOVERSION"})
 	case "pytest":
-		return ask("python", opt.Pytest, []string{"-m", "pytest"}, []string{"--version"})
+		module := []string{"-m", "pytest"}
+		commands := ask("python", opt.Pytest, module, []string{"--version"})
+		maps.Copy(commands, ask("pytest", opt.Pytest, module, []string{"-m", "pytest", "--version"}))
+		return commands
 	}
 	return nil
 }
@@ -172,9 +178,12 @@ func loadPinManifest(path, hashPath string) (pinManifest, string, error) {
 // host offer what the manifest pins: runner, repository SHA, lockfiles,
 // toolchains, browser build and image digest (FIH-V1-009). A pin the manifest
 // leaves open, or the host cannot report, is refused too: nobody could say the
-// run was reproducible.
-func checkPins(ctx context.Context, p loadedPreregistration, m pinManifest, source string, cases []harnessCase, observe, defaults map[string][]string) (pinReport, error) {
-	rep := pinReport{Observed: []hostValue{}, LockfileDrift: []string{}}
+// run was reproducible. The versions are asked in a clone of the pin under
+// cfg.Clones, because a runner resolved from there can be another one than in
+// the source checkout; what the manifest alone decides is refused before that.
+func checkPins(ctx context.Context, p loadedPreregistration, m pinManifest, cfg runConfig, cases []harnessCase, observe, defaults map[string][]string) (rep pinReport, err error) {
+	source := cfg.Source
+	rep = pinReport{Observed: []hostValue{}, LockfileDrift: []string{}}
 	bad := func(format string, args ...any) (pinReport, error) {
 		return rep, refuse("pin-mismatch", format, args...)
 	}
@@ -218,35 +227,72 @@ func checkPins(ctx context.Context, p loadedPreregistration, m pinManifest, sour
 			}
 		}
 	}
-	ask := func(pin string) (string, error) {
-		argv := observe[pin]
-		if argv == nil {
-			argv = defaults[pin]
+	observer := func(pin string) ([]string, error) {
+		if argv := observe[pin]; argv != nil {
+			return argv, nil
 		}
-		if argv == nil {
-			why := ""
-			if reason := observeReasons[pin]; reason != "" {
-				why = ": " + reason
-			}
-			return "", refuse("pin-mismatch", "nothing observes %s; pass --observe %s=COMMAND%s", pin, pin, why)
+		if argv := defaults[pin]; argv != nil {
+			return argv, nil
 		}
-		out, err := command(ctx, source, 2*time.Minute, argv...)
-		if stopped(ctx, err) {
-			return "", err
+		why := ""
+		if reason := observeReasons[pin]; reason != "" {
+			why = ": " + reason
 		}
-		value := strings.TrimSpace(string(out))
-		if err != nil {
-			return "", refuse("pin-mismatch", "%s: %s: %v: %.200s", pin, strings.Join(argv, " "), err, value)
-		}
-		rep.Observed = append(rep.Observed, hostValue{pin, value})
-		return value, nil
+		return nil, refuse("pin-mismatch", "nothing observes %s; pass --observe %s=COMMAND%s", pin, pin, why)
 	}
-	known := []string{imageDigestPin}
+	var known []string
 	for _, t := range m.Toolchains {
 		known = append(known, t.Name)
 		if !exactPin.MatchString(t.Version) {
 			return bad("the manifest gives %s as %q, not an exact version", t.Name, t.Version)
 		}
+	}
+	runnerPinned := slices.Contains(known, p.Runner)
+	exact := map[string]pinObservation{imageDigestPin: m.ImageDigest}
+	if m.BrowserBuild != nil {
+		exact[browserBuildPin] = *m.BrowserBuild
+		known = append(known, browserBuildPin)
+	}
+	known = append(known, imageDigestPin)
+	for _, pin := range known {
+		if want, ok := exact[pin]; ok && (want.Status != "OBSERVED" || want.Text == "") {
+			return bad("the manifest leaves %s open: %s %s", pin, want.Status, want.Reason)
+		}
+		if _, err := observer(pin); err != nil {
+			return rep, err
+		}
+	}
+	for name := range observe {
+		if !slices.Contains(known, name) {
+			return rep, fmt.Errorf("--observe %s names no pin of the manifest", name)
+		}
+	}
+	if !runnerPinned {
+		return bad("the manifest pins no %s, the runner itself, only %s", p.Runner, strings.Join(known, ", "))
+	}
+	h := newHarness(cfg)
+	root, remove, err := h.clone(ctx, "pins-"+m.Repository.SHA, m.Repository.SHA)
+	if err != nil {
+		return rep, fmt.Errorf("clone of the pin for the version checks: %w", err)
+	}
+	defer func() { err = errors.Join(err, remove()) }()
+	ask := func(pin string) (string, error) {
+		argv, err := observer(pin)
+		if err != nil {
+			return "", err
+		}
+		out, diagnostics, err := commandStdout(ctx, root, 2*time.Minute, argv...)
+		if stopped(ctx, err) {
+			return "", err
+		}
+		value := strings.TrimSpace(string(out))
+		if err != nil {
+			return "", refuse("pin-mismatch", "%s: %s: %v: %.200s %.200s", pin, strings.Join(argv, " "), err, value, diagnostics)
+		}
+		rep.Observed = append(rep.Observed, hostValue{Pin: pin, Value: value, Command: argv})
+		return value, nil
+	}
+	for _, t := range m.Toolchains {
 		got, err := ask(t.Name)
 		if err != nil {
 			return rep, err
@@ -255,28 +301,17 @@ func checkPins(ctx context.Context, p loadedPreregistration, m pinManifest, sour
 			return bad("%s is %.200q on this host, the manifest pins %s", t.Name, got, t.Version)
 		}
 	}
-	exact := func(pin string, want pinObservation) error {
-		if want.Status != "OBSERVED" || want.Text == "" {
-			return refuse("pin-mismatch", "the manifest leaves %s open: %s %s", pin, want.Status, want.Reason)
+	for _, pin := range []string{browserBuildPin, imageDigestPin} {
+		want, ok := exact[pin]
+		if !ok {
+			continue
 		}
 		got, err := ask(pin)
-		if err == nil && got != want.Text {
-			err = refuse("pin-mismatch", "%s is %.200q on this host, the manifest pins %q", pin, got, want.Text)
-		}
-		return err
-	}
-	if m.BrowserBuild != nil {
-		known = append(known, browserBuildPin)
-		if err := exact(browserBuildPin, *m.BrowserBuild); err != nil {
+		if err != nil {
 			return rep, err
 		}
-	}
-	if err := exact(imageDigestPin, m.ImageDigest); err != nil {
-		return rep, err
-	}
-	for name := range observe {
-		if !slices.Contains(known, name) {
-			return rep, fmt.Errorf("--observe %s names no pin of the manifest", name)
+		if got != want.Text {
+			return bad("%s is %.200q on this host, the manifest pins %q", pin, got, want.Text)
 		}
 	}
 	return rep, nil
@@ -284,7 +319,7 @@ func checkPins(ctx context.Context, p loadedPreregistration, m pinManifest, sour
 
 // pinsForRun runs the pin check when a manifest is given. A held-out set must
 // give one; any other run without one says that its pins were not checked.
-func pinsForRun(ctx context.Context, w io.Writer, p loadedPreregistration, source string, cases []harnessCase, opt adapterOptions, manifest, hash string, observe []string) (*pinReport, error) {
+func pinsForRun(ctx context.Context, w io.Writer, p loadedPreregistration, cfg runConfig, cases []harnessCase, opt adapterOptions, manifest, hash string, observe []string) (*pinReport, error) {
 	if manifest == "" {
 		if hash != "" || len(observe) > 0 {
 			return nil, errors.New("--manifest-hash and --observe need --manifest")
@@ -305,7 +340,7 @@ func pinsForRun(ctx context.Context, w io.Writer, p loadedPreregistration, sourc
 	if err != nil {
 		return nil, err
 	}
-	rep, err := checkPins(ctx, p, m, source, cases, commands, versionCommands(p.Runner, opt))
+	rep, err := checkPins(ctx, p, m, cfg, cases, commands, versionCommands(p.Runner, opt))
 	if err != nil {
 		return nil, err
 	}
