@@ -856,6 +856,34 @@ two requirements make its version name its content and make each receipt carry i
   Rollback: stop filling `Input.SwiftWholePackages`; every package is filtered as under
   STR-V0-8708.
 
+- `STR-V0-8740`: (proposed 2026-12-22; V1-5548, V1-5598; delivery experimental) When a repository
+  other than Corvint's own holds `.github/cishards/test-commands.json` and no
+  `.corvint/test-commands.json`, `corvint test` SHALL print one `corvint-test: MIGRATE` line after
+  its `IGNORED` line, and the `test-commands` check of `corvint adopt --setup` SHALL carry the same
+  text as `migration:` evidence. The text SHALL be the exact command
+  `mkdir -p .corvint && git mv .github/cishards/test-commands.json .corvint/test-commands.json`,
+  then what the moved file means there: every member keeps its meaning, or, when the file is
+  malformed for the new path or cannot be read, why it would be refused or was not checked. The
+  old file SHALL NOT count: `.corvint/test-commands.json` stays the one supported location
+  (`RNC-V1-013`), and the plan stays as it is without a declaration.
+
+  A `languages` entry runs that one command whole. To run only the selected files, replace it by
+  an entry for its runner:
+
+  | `languages` member | `runners` member |
+  |---|---|
+  | `javascript`, `typescript` | `vitest`, `jest` or `playwright` |
+  | `python` | `pytest` |
+  | `ruby` | `rspec` or `minitest` |
+  | any other language | none; keep the `languages` entry |
+
+  Non-goals: reading the old file, writing or moving any file, choosing a runner. Failure mode: an
+  unreadable old file is named as unchecked, never as valid. Acceptance evidence:
+  `TestSTRV08740PrintedMigrationMakesTheOldDeclarationCount`, which runs the printed command and
+  sees the declared shell command planned in place of `INCOMPLETE`, and
+  `TestSTRV08740MigrationNamesWhyTheMovedFileWouldBeRefused`.
+  Rollback: remove the `MIGRATE` line and the `migration:` evidence.
+
 - `STR-V0-5802`: (proposed 2026-12-21; V1-5802; delivery experimental; amends STR-V0-009 and the
   universe check of STR-V0-004) `go list ./...` omits a package whose every Go file a build
   constraint excludes (`//go:build ignore`, an undeclared tag, another platform, cgo off), while
@@ -1202,6 +1230,7 @@ CI immediately (AFP-V0-030). Removing the command removes no other capability.
 | STR-V0-8707 | "Per-language run status" in this spec; `testHelp` in `cmd/corvint/test.go` | `cmd/corvint/test_provider_strv08701_unix_test.go` TestSTRV08707CLIDryRunListsProviderInvocation |
 | STR-V0-8708 | `swiftTargetsDeclaration` in `internal/sessiontest/declared.go`; `placeSwiftTargets` in `internal/sessiontest/plan.go`; `swiftFilter` in `internal/sessiontest/run.go` | `internal/sessiontest/swift_target_test.go` TestSwiftTargetSelection_SATSV0763, TestSwiftTargetEffectTier; `internal/sessiontest/swift_target_env_unix_test.go` TestSwiftTargetsEnvPrefixRuns_STRV08708, TestCommandNameSeparatesEnvPrefixes_STRV08708 |
 | STR-V0-8709 | `testSwiftWholePackages` in `cmd/corvint/test.go`; `placeSwiftTargets` in `internal/sessiontest/plan.go`; the `declared:swift-package:` case in `internal/sessiontest/run.go` | `internal/sessiontest/swift_target_test.go` TestSwiftWholePackage_STRV08709; `cmd/corvint` TestSwiftWholePackages_STRV08709 |
+| STR-V0-8740 | `oldDeclarationMigration` in `cmd/corvint/adopt_setup.go`; `testCommandNotices` in `cmd/corvint/test.go` | `cmd/corvint/old_declaration_strv08740_unix_test.go` TestSTRV08740PrintedMigrationMakesTheOldDeclarationCount, TestSTRV08740MigrationNamesWhyTheMovedFileWouldBeRefused |
 | STR-V0-5802 | `internal/sessiontest/gouniverse.go`; `Runner.confirmUniverse`, `Runner.Execute` and `Finish` in `internal/sessiontest/run.go`; `Verify` in `internal/sessiontest/verify.go`, both through `untestedGo`; `testWriteReceipt` and `runTestVerifyShards` in `cmd/corvint/test.go`; `receiptOutcomes` in `internal/runevidence/record.go` | `internal/sessiontest/excluded_packages_unix_test.go` TestSTRV05802ExcludedPackagesDoNotEndTheRun, TestSTRV05802OnlyExcludedUnits, TestSTRV05802OnlyExcludedUnitsPerShard, TestSTRV05802DeclaredGoSuite, TestSTRV05802DeclaredGoSuiteWithoutPackages, TestSTRV05802DeclaredTagsDecideTheExclusion, TestSTRV05802OtherDifferencesStillRefuse (real `go`); `cmd/corvint/test_excluded_packages_unix_test.go` TestSTRV05802CLIExcludedPackage (bound run, receipt, verify-shards), TestSTRV05802CLIFullRunTestsNothing, TestSTRV05802CLIVerifyListsReceiptExclusions; `internal/runevidence/store_test.go` TestRVDV1006RowsFromBothProfiles (never a pass) |
 
 ## Open decisions
