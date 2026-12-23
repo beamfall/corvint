@@ -27,8 +27,9 @@ import (
 // /2 added tree read-scope predicates; /3 carries both. /4 adds the
 // name-listing reads (AFP-V0-9964), so a /3 entry, which cannot hold them,
 // is rebuilt rather than read as holding none. /5 adds the walk facts
-// (AFP-V0-9995) for the same reason, and /7 the open imports (AFL-V1-007).
-const GraphCacheProfile = "corvint-affected-graph-cache/7"
+// (AFP-V0-9995) for the same reason, and /7 and /8 the
+// open imports (AFL-V1-007).
+const GraphCacheProfile = "corvint-affected-graph-cache/8"
 
 const (
 	// graphCacheMaxBytes bounds one entry read or written.

@@ -83,12 +83,17 @@ replaced by a notice naming `corvint flows impact`. The `corvint.flows.impact` t
 `corvint mcp` and return the same records as the command. The report MUST follow
 the imports of the TypeScript and JavaScript code under each link target: static, re-exported, literal
 `require` and `import()`, `import.meta.glob` and `require.context`, by relative, root-absolute, aliased,
-`#`, workspace or bare specifier, less a loader prefix, query or fragment. An import is open when the
-impact graph has no edge for it, unless (a) it names a runtime builtin, a URL, or a package that is
-declared with no repository path, declared through `@types`, or installed, and no alias of the nearest
+`#`, workspace or bare specifier, less a loader prefix, query or fragment. Every other use of `import`,
+`require`, `import.meta`, `createRequire`, `requireActual`, `requireMock`, `importActual` or
+`importMock` MUST count as an import of the literal it names, or else as one whose target is computed,
+unless it is a form on a closed list that loads no module (a member such as `import.meta.env` or
+`require.resolve`, a declaration, a key, a type query, prose). An import is open when the
+impact graph has no edge for it, a glob of modules that got no edges included, unless (a) it names a
+runtime builtin by its whole specifier, a URL, or a package that is declared with no repository path, declared through `@types`, or installed, and no alias of the nearest
 `tsconfig.json` or `jsconfig.json` gives it an existing repository file; (b) it names only file types
 that import no code (data, styles, images, fonts, media, shaders, WebAssembly); (c) it is relative, stays
-inside the repository, and the revision holds no file of that name; or (d) it names a workspace
+inside the repository, and the revision holds no file of that name or of that name with a platform part
+(`Cart.ios.tsx` for `./Cart`); or (d) it names a workspace
 package the graph links the importing file to, whose files all have an owning unit, are of a type in
 (b), or are documents, dotfiles, locks, logs, shell files or files with no extension. An import whose
 target is computed, or cannot be read because the file does not parse, is open, except a template that
@@ -97,9 +102,13 @@ one that names no known file, or one that leads to a unit owning a changed path,
 every changed path in `reach_unknown` and name every flow with reason `reach-unknown`, never an empty
 list, and the graph's `unknown` MUST name the import as `IMPORT_TARGET_UNOWNED: TARGET imported by
 FILE`, or `IMPORT_TARGET_UNOWNED: computed import in FILE` (owner ruling 2026-12-23, V1-5651). Not
-seen, so not reported: a file the revision does not hold, such as a generated one; a load that is no
-import, such as `new URL(PATH, import.meta.url)`, `require.resolve` or a script tag; a bundler alias
-that renames a package (a) proves external; and the imports of other languages.
+seen, so not reported: a file the revision does not hold, such as a generated one, or holds only in
+another letter case or under another `rootDirs` root; a load by any other function or means, such as
+`new URL(PATH, import.meta.url)`, `import.meta.resolve`, `require.resolve`, `importScripts`, `eval`, a
+loader package (`proxyquire`, `jiti`) or a script tag; a platform file beside a module of the plain
+name; a globbed module in a directory the graph does not read; a workspace package in such a directory
+declared by version alone; a bundler alias that renames a package (a) proves external; JSX text that
+hides an import in a way no check here expects; and the imports of other languages.
 
 #### Scenario: corvint installed alone
 

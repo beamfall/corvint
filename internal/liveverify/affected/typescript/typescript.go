@@ -584,7 +584,8 @@ func (language Language) observe(root *affected.Source, resolveAliases bool) (af
 			frontier.at(FrontierScanUnresolved, relative, body, scan.unresolved)
 		}
 		open.add(relative, scan, files, language.Owns)
-		observation := classify(relative, body, scan.refs, configs, scopes, sites, frontier)
+		runnerRefs := slices.DeleteFunc(slices.Clone(scan.refs), func(ref string) bool { return scan.spread[ref] })
+		observation := classify(relative, body, runnerRefs, configs, scopes, sites, frontier)
 		observation.refs = scan.refs
 		observation.body = body
 		observation.pathGlobs = pathGlobs
@@ -1190,6 +1191,9 @@ type importScan struct {
 	globs           []loaderCall
 	mocks           []loaderCall
 	open            openLoads
+	// spread holds the refs read only from a call directly after `...`. They add edges but name no
+	// test runner, so reading them only widens a selection.
+	spread map[string]bool
 }
 
 // scanWorkers bounds the modules scanned at once.
@@ -1257,8 +1261,18 @@ func scanImportSites(relative, body string) importScan {
 	// misplace string, comment and code boundaries after it, hiding an import, require or
 	// comment-stripped static import. Then any loading word keeps the module unresolved
 	// (TJAA-V0-034, TJAA-V0-038): the frontier stays rather than an edge being dropped.
-	if parseErr == nil && computedLoading < 0 && loadingWord.MatchString(body) {
-		scan.unresolved = ambiguousSlash(body, withoutComments, jsxSource(relative))
+	slash := -1
+	if parseErr == nil && loadingWord.MatchString(body) {
+		slash = ambiguousSlash(body, withoutComments, jsxSource(relative))
+	}
+	if !slices.ContainsFunc(computed, func(offset int) bool { return !spreadBefore(withoutComments, offset) }) {
+		scan.unresolved = slash
+	}
+	scan.spread = make(map[string]bool)
+	addCall := func(ref string, offset int, spread bool) {
+		_, seen := offsets[withoutBundlerQuery(ref)]
+		scan.spread[withoutBundlerQuery(ref)] = spread && (!seen || scan.spread[withoutBundlerQuery(ref)])
+		add(ref, offset)
 	}
 	for _, ref := range requires {
 		if call := ref.loader; call != nil {
@@ -1268,7 +1282,7 @@ func scanImportSites(relative, body string) importScan {
 					target, literal = stringLiteral(call.args[0])
 				}
 				if literal && target != "" {
-					add(target, call.offset)
+					addCall(target, call.offset, spreadBefore(withoutComments, call.offset))
 				} else {
 					scan.mocks = append(scan.mocks, *call)
 				}
@@ -1283,7 +1297,7 @@ func scanImportSites(relative, body string) importScan {
 		if ref.commonJS && strings.HasPrefix(ref.text, ".") && strings.ContainsAny(ref.text, "?#") {
 			scan.literalRequires = append(scan.literalRequires, ref.text)
 		}
-		add(ref.text, ref.offset)
+		addCall(ref.text, ref.offset, ref.spread)
 		scan.specifiers[ref.offset] = ref.text
 	}
 	if strings.Contains(body, "<reference") {
@@ -1293,6 +1307,9 @@ func scanImportSites(relative, body string) importScan {
 		}
 	}
 	scan.open = readOpenLoads(withoutComments, requires, computed)
+	if scan.open.computed = scan.open.computed || slash >= 0; parseErr == nil {
+		readLoadingWords(body, withoutComments, &scan.open)
+	}
 	scan.refs, scan.offsets, scan.err = sortedKeys(offsets), offsets, parseErr
 	return scan
 }
@@ -1547,6 +1564,8 @@ type importRef struct {
 	offset   int
 	loader   *loaderCall
 	commonJS bool
+	// spread marks a call directly after `...`.
+	spread bool
 }
 
 // markDynamic records the offset of a computed loading call.
@@ -1598,7 +1617,7 @@ func scanRequireCode(body string, index int, stopAtBrace bool, nesting int, type
 			index++
 			continue
 		}
-		if strings.HasPrefix(body[index:], "import") && !(index > 0 && (isIdentifier(body[index-1]) || body[index-1] == '.')) {
+		if strings.HasPrefix(body[index:], "import") && !(index > 0 && isIdentifier(body[index-1]) || memberAccess(body, index)) {
 			if end, glob := metaGlobAt(body, index); glob {
 				call := loaderCallAt(body, loaderGlob, index, end)
 				*refs = append(*refs, importRef{offset: index, loader: &call})
@@ -1618,7 +1637,7 @@ func scanRequireCode(body string, index int, stopAtBrace bool, nesting int, type
 			index = end
 			continue
 		}
-		if !strings.HasPrefix(body[index:], "require") || index > 0 && (isIdentifier(body[index-1]) || body[index-1] == '.') {
+		if !strings.HasPrefix(body[index:], "require") || index > 0 && isIdentifier(body[index-1]) || memberAccess(body, index) {
 			index++
 			continue
 		}
@@ -1642,7 +1661,7 @@ func scanRequireCode(body string, index int, stopAtBrace bool, nesting int, type
 		if end > len(body) {
 			return len(body), false
 		}
-		*refs = append(*refs, importRef{text: body[after+1 : end-1], offset: after + 1, commonJS: true})
+		*refs = append(*refs, importRef{text: body[after+1 : end-1], offset: after + 1, commonJS: true, spread: spreadBefore(body, index)})
 		index = end
 	}
 	return len(body), !stopAtBrace
@@ -1678,7 +1697,7 @@ func scanImportCall(body string, index int, typed bool, refs *[]importRef, dynam
 		return end, true
 	}
 	if importTypeQualified(body, closeParen+1) && !previousWordIs(body, index, "await") || previousWordIs(body, index, "typeof") {
-		*refs = append(*refs, importRef{text: body[literal+1 : end-1], offset: literal + 1})
+		*refs = append(*refs, importRef{text: body[literal+1 : end-1], offset: literal + 1, spread: spreadBefore(body, index)})
 	} else {
 		markDynamic(dynamic, index)
 	}

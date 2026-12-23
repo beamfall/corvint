@@ -48,6 +48,7 @@ func TestOpenImports_V15651(t *testing.T) {
 	}{
 		"@cart": {"src/Cart.vue", true}, "./absent": {"src/absent", false}, "./price": {"src/price.ts", false},
 		"unknown/x": {"", true}, "lib": {"", true}, "./w/${n}.json": {"", true}, "./*.vue": {"", true}, "": {"", true},
+		"./../src/linked.ts": {"src/linked.ts", false}, "./../src/price.ts": {"src/price.ts", false},
 	} {
 		one, found := got[specifier]
 		path := ""
@@ -58,7 +59,7 @@ func TestOpenImports_V15651(t *testing.T) {
 			t.Errorf("%q: got %+v (listed %t), want path %q unproved %t", specifier, one, found, want.path, want.unproved)
 		}
 	}
-	if len(got) != 8 {
-		t.Errorf("open.ts has open imports %+v, want 8", got)
+	if len(got) != 10 {
+		t.Errorf("open.ts has open imports %+v, want 10", got)
 	}
 }

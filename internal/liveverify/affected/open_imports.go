@@ -16,8 +16,8 @@ type OpenImport struct {
 	// Paths are the repository paths the specifier may name, as the import writes them: each a file,
 	// or one less its extension or its index file.
 	Paths []string `json:"paths,omitempty"`
-	// Directories are the repository directories the import loads files of. The unit has an edge to
-	// every module the plugin owns there that the import may load.
+	// Directories are the repository directories the import loads files of. A module there
+	// that the plugin owns and the import may load is linked, or is an open import of its own.
 	Directories []string `json:"directories,omitempty"`
 	// Unproved is set when nothing proves that the import names only Paths and Directories, so it may
 	// load any file when none of them exists. It is unset for a relative path and for a package known

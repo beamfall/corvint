@@ -293,7 +293,7 @@ func (r *RunEvidenceRead) present() bool {
 // FlowImpactResults is FlowImpactAt with each reached flow's last result per test key when evidence
 // holds a record or store skipped one (RVD-V1-007): the stored result, its tree and whether that
 // tree is HEAD's, or NOT_OBSERVED run-evidence-corrupt for a test a skipped record held whose
-// stored result is a pass or absent (RVD-V1-010), the test's declared file included, so a record
+// stored result is a pass or absent (RVD-V1-013), the test's declared file included, so a record
 // held by file name marks it too.
 // store is the read that gave evidence, nil with none. With neither the report is FlowImpactAt's,
 // byte for byte.

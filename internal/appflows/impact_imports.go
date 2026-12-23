@@ -51,6 +51,9 @@ type importGaps struct {
 	// suffixes holds the files that may import code by each trailing part of those names, for an
 	// import whose root is unknown.
 	suffixes map[string][]string
+	// platforms holds the files that may import code by their name less a platform or other middle
+	// part, as Cart for Cart.ios.tsx.
+	platforms map[string][]string
 }
 
 // revisionFiles lists the files of rev.
@@ -197,9 +200,17 @@ func (g *importGaps) read() {
 		return
 	}
 	g.listed = true
-	g.named, g.suffixes = map[string][]string{}, map[string][]string{}
+	g.named, g.suffixes, g.platforms = map[string][]string{}, map[string][]string{}, map[string][]string{}
 	g.files, g.err = g.list()
 	for _, file := range g.files {
+		stem := strings.TrimSuffix(file, path.Ext(file))
+		if middle := path.Ext(stem); middle != "" && path.Base(stem) != middle && !leafFile(file) && !slices.Contains(roleParts, middle) {
+			for _, name := range importNames(stem) {
+				if name != stem {
+					g.platforms[name] = append(g.platforms[name], file)
+				}
+			}
+		}
 		for _, name := range importNames(file) {
 			g.named[name] = append(g.named[name], file)
 			if leafFile(file) {
@@ -212,6 +223,9 @@ func (g *importGaps) read() {
 	}
 }
 
+// roleParts are the middle parts of a file name that say what the file is: no import leaves one out.
+var roleParts = strings.Fields(".d .test .spec .stories")
+
 // importNames lists the names an import may give file.
 func importNames(file string) []string {
 	stem := strings.TrimSuffix(file, path.Ext(file))
@@ -219,8 +233,8 @@ func importNames(file string) []string {
 }
 
 // at lists the files name may stand for: the file itself; else those it names less an extension or
-// index, or with the extension of the module they compile to; else a listed path it lies below,
-// which is a link or a submodule whose files are not listed.
+// index, or with the extension of the module they compile to; else those a build picks by platform;
+// else a listed path it lies below, which is a link or a submodule whose files are not listed.
 func (g *importGaps) at(name string) []string {
 	if slices.Contains(g.named[name], name) {
 		return []string{name}
@@ -230,6 +244,9 @@ func (g *importGaps) at(name string) []string {
 	}
 	if stem, found := strings.CutSuffix(name, path.Ext(name)); found && slices.Contains([]string{".js", ".jsx", ".mjs", ".cjs"}, path.Ext(name)) && len(g.named[stem]) != 0 {
 		return g.named[stem]
+	}
+	if files := g.platforms[name]; len(files) != 0 {
+		return files
 	}
 	for above := path.Dir(name); above != "." && above != "/"; above = path.Dir(above) {
 		if slices.Contains(g.named[above], above) {
