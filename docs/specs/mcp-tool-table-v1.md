@@ -121,16 +121,33 @@ stdio, and MUST work with only the documentation binaries installed. (owner deci
 - WHEN an MCP client starts `corvint-docs mcp` and lists tools
 - THEN the documentation tools are listed and answer on a fixture repository
 
-- `MTT-V1-005`: (accepted automatically under G14, decision 0596; V1-5447) `corvint mcp` keeps only testing and flow-report tools
+- `MTT-V1-005`: (accepted automatically under G14, decision 0596; V1-5447; amended 2026-12-23 by the owner (V1-5837)) `corvint mcp` keeps only testing and flow-report tools
 
 `corvint mcp` MUST serve only `impact`, `status`, `affected`, `test_evidence` (labelled preview),
-the flow report tools and `help`; `test_validity` is removed with the G24 batch and a call to it
+`review` (labelled preview), the flow report tools and `help`; `test_validity` is removed with the G24 batch and a call to it
 returns the unknown-tool error (decided 2026-11-09 under R42, M12). A request for the removed
 `docs` or `corpus` profile MUST return a typed refusal that names `corvint-docs mcp`. (owner
 decision R30 (2026-11-09))
 
 Earlier wording, superseded by M12: "MUST serve only `impact`, `status`, `affected`,
 `test_evidence`, `test_validity`, the flow report tools and `help`."
+
+The table row for `review` (added 2026-12-23 by the owner (V1-5837)):
+
+- Name `corvint.review`; Server `corvint mcp`; Availability `preview`; OptIn
+  `--tool-profile review`
+- Summary: "Whether recorded evidence covers a change: the corvint-review-check/0 body for a base,
+  read-only and advisory"
+- InputSchema `internal/mcp/toolgroup/review.go`. Inputs: `base` (required, the full commit the
+  review measures from), `ticket` (optional, the ticket whose criteria to check), `receipt`
+  (optional list of repository receipt files, in place of the default ones), `docs_check`
+  (optional saved docs check file)
+- OutputProfile `corvint-review-check/0`
+- Errors: `cancelled`, `corvint-envelope-terminator-collision`, `internal-error`,
+  `invalid-arguments`, `invalid-root`, `review-input-invalid`, `self-binary-stale`, `server-busy`
+- CLIEquivalent
+  `corvint review --base FULL_SHA [--ticket ID] [--receipt FILE ...] [--docs-check FILE]`
+- ParityTest `corvint TestMTTV1009ReviewToolMatchesCLI` (written together with the tool)
 
 **Scenario: A call to the removed tool**
 - GIVEN `corvint mcp` started after the G24 batch

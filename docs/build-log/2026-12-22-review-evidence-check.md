@@ -129,3 +129,6 @@ binary; run `corvint test` again to replace it.
 `CLEAN`; Playwright without a flow declaration never reaches `CLEAN`; `--ticket` never gives `CLEAN`
 in this version; a stale-docs finding is advice only; the end-of-turn agent report does not read this
 result; no MCP tool in RC5. The table row for a `review` tool (MTT-V1-005) stays proposed.
+
+2026-12-23: the owner accepted the amended RGV-V0-003 and MTT-V1-005 and the table row for a
+`corvint.review` tool on `corvint mcp`, preview, served with `--tool-profile review` (V1-5837).
