@@ -2,6 +2,7 @@
 package main
 
 import (
+	"bytes"
 	"fmt"
 	"slices"
 	"strconv"
@@ -61,27 +62,9 @@ func pythonSites(name string, src []byte, changed lineSet, families []string) ([
 		}
 	}
 
-	// Build logical tokens (comments stripped; newlines inside brackets stripped).
-	var toks []pythonToken
-	depth := 0
-	for _, t := range rawTokens {
-		if t.kind == pythonTokComment {
-			continue
-		}
-		if t.kind == pythonTokOp {
-			switch t.text {
-			case "(", "[", "{":
-				depth++
-			case ")", "]", "}":
-				if depth > 0 {
-					depth--
-				}
-			}
-		}
-		if t.kind == pythonTokNewline && depth > 0 {
-			continue
-		}
-		toks = append(toks, t)
+	toks, match, err := pythonLogicalTokens(rawTokens)
+	if err != nil {
+		return nil, err
 	}
 
 	var sites []fault
@@ -102,10 +85,10 @@ func pythonSites(name string, src []byte, changed lineSet, families []string) ([
 		})
 	}
 
-	noArith := pythonMarkNoArithTokens(toks)
-	pythonCollectTokenSites(src, toks, noArith, famSet, add)
+	marks := pythonMarkTokens(src, toks, match)
+	pythonCollectTokenSites(src, toks, marks, famSet, add)
 	if famSet[famStmt] {
-		pythonCollectStatementRemovalSites(src, rawTokens, toks, add)
+		pythonCollectStatementRemovalSites(src, toks, match, marks, add)
 	}
 
 	slices.SortFunc(sites, func(a, b fault) int {
@@ -120,144 +103,367 @@ func pythonSites(name string, src []byte, changed lineSet, families []string) ([
 	return sites, nil
 }
 
-// pythonMarkNoArithTokens marks token indices in toks where arithmetic-swap
-// sites must not be emitted: decorator lines, def parameter lists, lambda
-// parameter lists, and `->` return annotations.
-func pythonMarkNoArithTokens(toks []pythonToken) []bool {
-	noArith := make([]bool, len(toks))
-
-	// Decorator lines: logical lines whose first token is `@`.
-	lineStart := true
-	for i := 0; i < len(toks); i++ {
-		t := toks[i]
-		if t.kind == pythonTokNewline {
-			lineStart = true
+// pythonLogicalTokens drops comments and the newlines inside brackets. match
+// holds, for each bracket, the index of its partner, and -1 for other tokens.
+// Python rejects unbalanced brackets, so they refuse the file.
+func pythonLogicalTokens(raw []pythonToken) (toks []pythonToken, match []int, err error) {
+	var open []int
+	for _, t := range raw {
+		if t.kind == pythonTokComment || t.kind == pythonTokNewline && len(open) > 0 {
 			continue
 		}
-		if lineStart && t.kind == pythonTokOp && t.text == "@" {
-			for j := i; j < len(toks) && toks[j].kind != pythonTokNewline; j++ {
-				noArith[j] = true
-				i = j
+		i := len(toks)
+		toks = append(toks, t)
+		match = append(match, -1)
+		if t.kind != pythonTokOp {
+			continue
+		}
+		switch t.text {
+		case "(", "[", "{":
+			open = append(open, i)
+		case ")", "]", "}":
+			if len(open) == 0 {
+				return nil, nil, fmt.Errorf("unmatched %q in python source at line %d", t.text, t.line)
 			}
-		}
-		lineStart = false
-	}
-
-	// def parameter lists, `->` return annotations, and lambda parameter lists.
-	for i := 0; i < len(toks); i++ {
-		if toks[i].kind != pythonTokName || toks[i].text != "def" {
-			continue
-		}
-		j := i + 1
-		if j >= len(toks) || toks[j].kind != pythonTokName {
-			continue
-		}
-		j++
-		// Optional PEP 695 generic type parameters `[...]`.
-		if j < len(toks) && toks[j].kind == pythonTokOp && toks[j].text == "[" {
-			end := pythonMatchingClose(toks, j, "[", "]")
-			if end < 0 {
-				continue
+			o := open[len(open)-1]
+			if !strings.Contains("()[]{}", toks[o].text+t.text) {
+				return nil, nil, fmt.Errorf("mismatched bracket %q in python source at line %d", t.text, t.line)
 			}
-			j = end + 1
-		}
-		if j >= len(toks) || toks[j].kind != pythonTokOp || toks[j].text != "(" {
-			continue
-		}
-		closeParen := pythonMatchingClose(toks, j, "(", ")")
-		if closeParen < 0 {
-			for k := i; k < len(toks) && toks[k].kind != pythonTokNewline; k++ {
-				noArith[k] = true
-			}
-			continue
-		}
-		if !pythonBracketsBalanced(toks[j+1 : closeParen]) {
-			for k := i; k <= closeParen; k++ {
-				noArith[k] = true
-			}
-			continue
-		}
-		endNoArith := closeParen
-		// Optional `->` return annotation up to the suite `:` at depth 0.
-		if closeParen+1 < len(toks) && toks[closeParen+1].kind == pythonTokOp && toks[closeParen+1].text == "->" {
-			d := 0
-			for k := closeParen + 1; k < len(toks); k++ {
-				if toks[k].kind == pythonTokNewline && d == 0 {
-					endNoArith = k - 1
-					break
-				}
-				if toks[k].kind == pythonTokOp {
-					switch toks[k].text {
-					case "(", "[", "{":
-						d++
-					case ")", "]", "}":
-						if d > 0 {
-							d--
-						}
-					case ":":
-						if d == 0 {
-							endNoArith = k
-						}
-					}
-					if toks[k].text == ":" && d == 0 {
-						break
-					}
-				}
-				endNoArith = k
-			}
-		}
-		for k := i; k <= endNoArith; k++ {
-			noArith[k] = true
+			open = open[:len(open)-1]
+			match[o], match[i] = i, o
 		}
 	}
-
-	// lambda parameter lists: from `lambda` up to the matching `:` at depth 0.
-	for i := 0; i < len(toks); i++ {
-		if toks[i].kind != pythonTokName || toks[i].text != "lambda" {
-			continue
-		}
-		d := 0
-		for k := i; k < len(toks); k++ {
-			if toks[k].kind == pythonTokNewline && d == 0 {
-				break
-			}
-			noArith[k] = true
-			if toks[k].kind == pythonTokOp {
-				switch toks[k].text {
-				case "(", "[", "{":
-					d++
-				case ")", "]", "}":
-					if d > 0 {
-						d--
-					}
-				case ":":
-					if d == 0 {
-						k = len(toks)
-					}
-				}
-			}
-		}
+	if len(open) > 0 {
+		o := toks[open[len(open)-1]]
+		return nil, nil, fmt.Errorf("unclosed %q in python source at line %d", o.text, o.line)
 	}
-
-	return noArith
+	return toks, match, nil
 }
 
-func pythonMatchingClose(toks []pythonToken, openIdx int, openText, closeText string) int {
-	depth := 0
-	for k := openIdx; k < len(toks); k++ {
-		if toks[k].kind != pythonTokOp {
+func (t pythonToken) isOp(text string) bool   { return t.kind == pythonTokOp && t.text == text }
+func (t pythonToken) isName(text string) bool { return t.kind == pythonTokName && t.text == text }
+
+// pythonRanges is a set of token ranges. Adding one takes constant time, so
+// nested ranges stay linear.
+type pythonRanges []int
+
+func (r pythonRanges) add(from, to int) {
+	if from < to {
+		r[from]++
+		r[to]--
+	}
+}
+
+func (r pythonRanges) flags() []bool {
+	flags := make([]bool, len(r))
+	n := 0
+	for i, d := range r {
+		n += d
+		flags[i] = n > 0
+	}
+	return flags
+}
+
+type pythonMarks struct {
+	// noSite marks tokens that get no site of any kind: a change there does not
+	// compile (mapping pattern keys) or changes nothing a test could see.
+	noSite []bool
+	// noArith marks tokens where `+ - * /` may not be a binary operator.
+	noArith []bool
+}
+
+type pythonMarker struct {
+	src   []byte
+	toks  []pythonToken
+	match []int
+	// lambdaColon holds, for each `lambda` token, the index of the `:` that ends
+	// its parameters, and -1 for other tokens.
+	lambdaColon     []int
+	noSite, noArith pythonRanges
+}
+
+func pythonMarkTokens(src []byte, toks []pythonToken, match []int) pythonMarks {
+	m := pythonMarker{
+		src: src, toks: toks, match: match,
+		lambdaColon: make([]int, len(toks)),
+		noSite:      make(pythonRanges, len(toks)+1),
+		noArith:     make(pythonRanges, len(toks)+1),
+	}
+	m.markLambdas()
+
+	overload := false // a decorator of the coming definition is @overload
+	skipColumn := -1  // lines indented deeper than this belong to a skipped suite
+	for start := 0; start < len(toks); {
+		if toks[start].kind == pythonTokNewline {
+			start++
 			continue
 		}
-		if toks[k].text == openText {
-			depth++
-		} else if toks[k].text == closeText {
-			depth--
-			if depth == 0 {
-				return k
+		end := start
+		for end < len(toks) && toks[end].kind != pythonTokNewline {
+			end++
+		}
+		column := pythonColumn(src, toks[start].offset)
+		if skipColumn >= 0 && column > skipColumn {
+			m.noSite.add(start, end)
+			start = end + 1
+			continue
+		}
+		skipColumn = -1
+		m.markLine(start, end)
+
+		if toks[start].isOp("@") {
+			m.noArith.add(start, end)
+			overload = overload || pythonIsDottedName(toks[start+1:end], "overload")
+		} else {
+			skipFrom := -1
+			if overload && m.defAt(start, end) >= 0 {
+				skipFrom = start
+			} else if body := pythonDeadBody(toks[start:end]); body > 0 {
+				skipFrom = start + body
 			}
+			if skipFrom >= 0 {
+				m.noSite.add(skipFrom, end)
+				skipColumn = column
+			}
+			overload = false
+		}
+		start = end + 1
+	}
+	return pythonMarks{noSite: m.noSite.flags(), noArith: m.noArith.flags()}
+}
+
+// pythonColumn returns the indentation of the line that offset starts, with
+// tabs filling to the next multiple of eight as Python counts them.
+func pythonColumn(src []byte, offset int) int {
+	from := offset
+	for from > 0 && src[from-1] != '\n' && src[from-1] != '\r' {
+		from--
+	}
+	column := 0
+	for _, c := range src[from:offset] {
+		switch c {
+		case '\t':
+			column = column/8*8 + 8
+		case '\f':
+			column = 0
+		case ' ':
+			column++
 		}
 	}
+	return column
+}
+
+// pythonIsDottedName reports whether toks is exactly last or a.b.last.
+func pythonIsDottedName(toks []pythonToken, last string) bool {
+	if len(toks)%2 == 0 || !toks[len(toks)-1].isName(last) {
+		return false
+	}
+	for i, t := range toks {
+		if i%2 == 0 && t.kind != pythonTokName || i%2 == 1 && !t.isOp(".") {
+			return false
+		}
+	}
+	return true
+}
+
+// pythonDeadBody returns the index just after the `:` of a header whose suite
+// never runs, such as `if TYPE_CHECKING:` or `while 0:`, or 0 for other lines.
+func pythonDeadBody(line []pythonToken) int {
+	isWhile := line[0].isName("while")
+	if !isWhile && !line[0].isName("if") && !line[0].isName("elif") {
+		return 0
+	}
+	colon := 1
+	for colon < len(line) && !line[colon].isOp(":") {
+		colon++
+	}
+	if colon == len(line) {
+		return 0
+	}
+	cond := line[1:colon]
+	if len(cond) == 1 && (cond[0].isName("False") || cond[0].isName("None") || cond[0].kind == pythonTokInt && cond[0].text == "0") {
+		return colon + 1
+	}
+	if !isWhile && pythonIsDottedName(cond, "TYPE_CHECKING") {
+		return colon + 1
+	}
+	return 0
+}
+
+// markLambdas marks lambda parameter lists and pairs each lambda with its `:`.
+func (m *pythonMarker) markLambdas() {
+	type pending struct{ at, depth int }
+	var open []pending
+	depth := 0
+	drop := func(end, minDepth int) {
+		for len(open) > 0 && open[len(open)-1].depth >= minDepth {
+			m.noArith.add(open[len(open)-1].at, end)
+			open = open[:len(open)-1]
+		}
+	}
+	for i, t := range m.toks {
+		m.lambdaColon[i] = -1
+		switch {
+		case t.kind == pythonTokNewline:
+			drop(i, 0)
+		case t.isName("lambda"):
+			open = append(open, pending{i, depth})
+		case t.isOp(":"):
+			if n := len(open); n > 0 && open[n-1].depth == depth {
+				m.lambdaColon[open[n-1].at] = i
+				m.noArith.add(open[n-1].at, i+1)
+				open = open[:n-1]
+			}
+		case m.match[i] > i:
+			depth++
+		case m.match[i] >= 0:
+			drop(i, depth)
+			depth--
+		}
+	}
+	drop(len(m.toks), 0)
+}
+
+// next returns the index after i, jumping over a bracket pair and over the
+// parameters of a lambda, whose commas and `=` belong to them.
+func (m *pythonMarker) next(i int) int {
+	if m.match[i] > i {
+		return m.match[i] + 1
+	}
+	if m.lambdaColon[i] > i {
+		return m.lambdaColon[i] + 1
+	}
+	return i + 1
+}
+
+// find returns the first index in [from, end) outside inner brackets and lambda
+// parameters that holds one of ops, or end.
+func (m *pythonMarker) find(from, end int, ops ...string) int {
+	for i := from; i < end; i = m.next(i) {
+		if m.toks[i].kind == pythonTokOp && slices.Contains(ops, m.toks[i].text) {
+			return i
+		}
+	}
+	return end
+}
+
+// markLine marks one logical line, toks[start:end].
+func (m *pythonMarker) markLine(start, end int) {
+	first := m.toks[start]
+	if at := m.defAt(start, end); at >= 0 {
+		m.markDef(at, end)
+		return
+	}
+	switch {
+	case first.isName("class"):
+		if start+2 < end && m.toks[start+2].isOp("[") {
+			m.noSite.add(start+2, m.match[start+2])
+		}
+		return
+	case first.isName("match"), first.isName("case"):
+		// A sign or star here starts the subject or pattern. In the rare
+		// `match - 1` used as an expression it is binary, and gets no site.
+		m.noArith.add(start+1, min(start+2, end))
+		if first.text == "case" {
+			m.markPatternKeys(start, end)
+		}
+	}
+	for s := start; s < end; {
+		e := m.find(s, end, ";")
+		m.markStatement(s, e)
+		s = e + 1
+	}
+}
+
+// defAt returns the index of the `def` that starts the line, or -1.
+func (m *pythonMarker) defAt(start, end int) int {
+	if m.toks[start].isName("async") {
+		start++
+	}
+	if start < end && m.toks[start].isName("def") {
+		return start
+	}
 	return -1
+}
+
+// markDef marks the header that starts with the `def` at index def: signature
+// annotations and type parameters get no site, and `*` and `/` may be markers.
+func (m *pythonMarker) markDef(def, end int) {
+	i := def + 2
+	if i < end && m.toks[i].isOp("[") {
+		m.noSite.add(i, m.match[i])
+		i = m.match[i] + 1
+	}
+	if i >= end || !m.toks[i].isOp("(") {
+		m.noArith.add(def, end)
+		return
+	}
+	closing := m.match[i]
+	for p := i + 1; p < closing; {
+		comma := m.find(p, closing, ",")
+		if colon := m.find(p, comma, ":", "="); colon < comma && m.toks[colon].text == ":" {
+			m.noSite.add(colon+1, m.find(colon+1, comma, "="))
+		}
+		p = comma + 1
+	}
+	body := m.find(closing+1, end, ":")
+	m.noSite.add(closing+1, body)
+	m.noArith.add(def, body)
+}
+
+// markPatternKeys marks the keys of mapping patterns in a case header: two
+// equal keys do not compile, and a changed key could equal another one.
+func (m *pythonMarker) markPatternKeys(start, end int) {
+	stop := start + 1
+	for stop < end && !m.toks[stop].isOp(":") && !m.toks[stop].isName("if") {
+		stop = m.next(stop)
+	}
+	if stop == start+1 || m.find(stop, end, ":") == end {
+		return // case is an ordinary name here
+	}
+	for i := start + 1; i < stop; i++ {
+		if !m.toks[i].isOp("{") {
+			continue
+		}
+		for k := i + 1; k < m.match[i]; {
+			comma := m.find(k, m.match[i], ",")
+			m.noSite.add(k, m.find(k, comma, ":"))
+			k = comma + 1
+		}
+	}
+}
+
+// markStatement marks the annotation of a variable and a type alias.
+func (m *pythonMarker) markStatement(start, end int) {
+	if start >= end {
+		return
+	}
+	first := m.toks[start]
+	i := start + 1
+	switch {
+	case first.isOp("("):
+		i = m.match[start] + 1
+	case first.kind != pythonTokName || pythonIsHardKeyword(first.text):
+		return
+	case first.text == "type" && i < end && m.toks[i].kind == pythonTokName && !pythonIsHardKeyword(m.toks[i].text):
+		m.noSite.add(start, end)
+		return
+	case first.text == "match" || first.text == "case":
+		// `match (x):` and `case [x]:` are headers, not annotations.
+		if i >= end || !m.toks[i].isOp(":") && !m.toks[i].isOp(".") {
+			return
+		}
+	}
+	for i < end && (m.toks[i].isOp(".") || m.toks[i].isOp("[") || m.toks[i].isOp("(")) {
+		if m.toks[i].isOp(".") {
+			i += 2
+		} else {
+			i = m.match[i] + 1
+		}
+	}
+	if i < end && m.toks[i].isOp(":") {
+		m.noSite.add(i+1, m.find(i+1, end, "="))
+	}
 }
 
 // pythonIsHardKeyword reports Python hard keywords that cannot act as ordinary
@@ -362,7 +568,7 @@ func pythonParseInt64(raw string) (int64, bool) {
 	return v, true
 }
 
-func pythonCollectTokenSites(src []byte, toks []pythonToken, noArith []bool, famSet [5]bool, add func(line, offset int, before, after, family string)) {
+func pythonCollectTokenSites(src []byte, toks []pythonToken, marks pythonMarks, famSet [5]bool, add func(line, offset int, before, after, family string)) {
 	const (
 		famRel = iota
 		famArith
@@ -370,6 +576,9 @@ func pythonCollectTokenSites(src []byte, toks []pythonToken, noArith []bool, fam
 		famConst
 	)
 	for i, t := range toks {
+		if marks.noSite[i] {
+			continue
+		}
 		switch t.kind {
 		case pythonTokOp:
 			if famSet[famRel] {
@@ -380,7 +589,7 @@ func pythonCollectTokenSites(src []byte, toks []pythonToken, noArith []bool, fam
 					}
 				}
 			}
-			if famSet[famArith] && !noArith[i] {
+			if famSet[famArith] && !marks.noArith[i] {
 				if after, ok := pythonArithmeticSwap(t.text); ok {
 					if i > 0 && i+1 < len(toks) {
 						prev, next := toks[i-1], toks[i+1]
@@ -408,7 +617,14 @@ func pythonCollectTokenSites(src []byte, toks []pythonToken, noArith []bool, fam
 					isIsNot := i > 0 && toks[i-1].kind == pythonTokName && toks[i-1].text == "is"
 					isNotIn := i+1 < len(toks) && toks[i+1].kind == pythonTokName && toks[i+1].text == "in"
 					if !isIsNot && !isNotIn && i+1 < len(toks) && pythonStartsOperandForPlusMinus(toks[i+1]) {
-						if before, ok := pythonNotPrefixBefore(src, t); ok {
+						before, ok := pythonNotPrefixBefore(src, t)
+						// Without `not`, a line that starts with a joining backslash
+						// takes its indentation from the next line.
+						startsLine := i == 0 || toks[i-1].kind == pythonTokNewline
+						if after := t.offset + len(before); startsLine && after < len(src) && src[after] == '\\' {
+							ok = false
+						}
+						if ok {
 							add(t.line, t.offset, before, "", "boolean-negation")
 						}
 					}
@@ -516,10 +732,10 @@ func pythonNotPrefixBefore(src []byte, notTok pythonToken) (string, bool) {
 	return "", false
 }
 
-func pythonCollectStatementRemovalSites(src []byte, rawTokens, toks []pythonToken, add func(line, offset int, before, after, family string)) {
+func pythonCollectStatementRemovalSites(src []byte, toks []pythonToken, match []int, marks pythonMarks, add func(line, offset int, before, after, family string)) {
 	// Identify physical lines that contain `;` outside strings/comments or start/end inside brackets.
 	semiOnLine := map[int]bool{}
-	for _, t := range rawTokens {
+	for _, t := range toks {
 		if t.kind == pythonTokOp && t.text == ";" {
 			semiOnLine[t.line] = true
 		}
@@ -537,10 +753,11 @@ func pythonCollectStatementRemovalSites(src []byte, rawTokens, toks []pythonToke
 		for end < len(toks) && toks[end].kind != pythonTokNewline {
 			end++
 		}
+		from := start
 		stmt := toks[start:end]
 		start = end + 1
 
-		if len(stmt) == 0 {
+		if marks.noSite[from] {
 			continue
 		}
 		first := stmt[0]
@@ -557,7 +774,11 @@ func pythonCollectStatementRemovalSites(src []byte, rawTokens, toks []pythonToke
 		if !pythonIsFirstAfterIndent(src, first.offset) {
 			continue
 		}
-		if !pythonIsStandaloneCallChain(stmt) {
+		if !pythonIsStandaloneCallChain(toks[:end], match, from) {
+			continue
+		}
+		// An inner nonlocal may need the name that a walrus binds here.
+		if slices.ContainsFunc(stmt, func(t pythonToken) bool { return t.isOp(":=") }) {
 			continue
 		}
 		before := string(src[first.offset:last.end])
@@ -586,82 +807,38 @@ func pythonIsFirstAfterIndent(src []byte, offset int) bool {
 	return true
 }
 
-// pythonIsStandaloneCallChain reports whether stmt is a single call expression
+// pythonIsStandaloneCallChain reports whether the statement toks[from:] is a single call expression
 // `name(.name)*(...)` possibly chained with `.name` and `(...)`, ending in a call `(...)`.
 // Keywords such as `return`, `yield`, `await`, `raise`, `assert`, `del`, `if`, `while`
-// are rejected because stmt[0] cannot be a hard keyword.
-func pythonIsStandaloneCallChain(stmt []pythonToken) bool {
-	if len(stmt) < 3 {
+// are rejected because its first token cannot be a hard keyword.
+func pythonIsStandaloneCallChain(toks []pythonToken, match []int, from int) bool {
+	if toks[from].kind != pythonTokName || pythonIsHardKeyword(toks[from].text) {
 		return false
 	}
-	if stmt[0].kind != pythonTokName || pythonIsHardKeyword(stmt[0].text) {
-		return false
-	}
-	i := 1
-	for i < len(stmt) && stmt[i].kind == pythonTokOp && stmt[i].text == "." {
-		if i+1 >= len(stmt) || stmt[i+1].kind != pythonTokName {
-			return false
-		}
-		// Attribute names after `.` can be non-keywords (and in Python grammar only identifiers, not keywords).
-		if pythonIsHardKeyword(stmt[i+1].text) {
-			return false
-		}
-		i += 2
-	}
-	if i >= len(stmt) || stmt[i].kind != pythonTokOp || stmt[i].text != "(" {
-		return false
-	}
-	sawCall := false
-	for i < len(stmt) {
-		if stmt[i].kind == pythonTokOp && stmt[i].text == "(" {
-			closeIdx := pythonMatchingClose(stmt, i, "(", ")")
-			if closeIdx < 0 || !pythonBracketsBalanced(stmt[i+1:closeIdx]) {
-				return false
-			}
-			sawCall = true
-			i = closeIdx + 1
-			continue
-		}
-		if stmt[i].kind == pythonTokOp && stmt[i].text == "." {
-			if i+1 >= len(stmt) || stmt[i+1].kind != pythonTokName || pythonIsHardKeyword(stmt[i+1].text) {
-				return false
-			}
-			sawCall = false // trailing attribute access without final call is not a call expression
+	endsInCall := false
+	for i := from + 1; i < len(toks); {
+		switch {
+		case toks[i].isOp("("):
+			endsInCall = true
+			i = match[i] + 1
+		case toks[i].isOp(".") && i+1 < len(toks) && toks[i+1].kind == pythonTokName && !pythonIsHardKeyword(toks[i+1].text):
+			endsInCall = false
 			i += 2
-			continue
-		}
-		return false
-	}
-	return sawCall
-}
-
-func pythonBracketsBalanced(toks []pythonToken) bool {
-	var stack []string
-	for _, t := range toks {
-		if t.kind != pythonTokOp {
-			continue
-		}
-		switch t.text {
-		case "(":
-			stack = append(stack, ")")
-		case "[":
-			stack = append(stack, "]")
-		case "{":
-			stack = append(stack, "}")
-		case ")", "]", "}":
-			if len(stack) == 0 || stack[len(stack)-1] != t.text {
-				return false
-			}
-			stack = stack[:len(stack)-1]
+		default:
+			return false
 		}
 	}
-	return len(stack) == 0
+	return endsInCall
 }
 
 func pythonLex(src []byte) ([]pythonToken, error) {
 	var l pythonLexer
 	l.src = src
 	l.line = 1
+	// A byte order mark is not a token, so the first line starts after it.
+	if bytes.HasPrefix(src, []byte("\xef\xbb\xbf")) {
+		l.pos = 3
+	}
 	return l.lexAll()
 }
 
@@ -697,21 +874,10 @@ func (l *pythonLexer) step() error {
 	case ' ', '\t', '\f', '\v':
 		l.pos++
 		return nil
-	case '\r':
+	case '\r', '\n':
 		start := l.pos
 		line := l.line
-		l.pos++
-		if l.pos < len(l.src) && l.src[l.pos] == '\n' {
-			l.pos++
-		}
-		l.line++
-		l.emit(pythonTokNewline, start, line, l.pos)
-		return nil
-	case '\n':
-		start := l.pos
-		line := l.line
-		l.pos++
-		l.line++
+		l.consumeNewline()
 		l.emit(pythonTokNewline, start, line, l.pos)
 		return nil
 	case '#':
@@ -770,21 +936,25 @@ func pythonIsIdentContRune(r rune) bool {
 	return r == '_' || unicode.IsLetter(r) || unicode.IsDigit(r) || unicode.Is(unicode.Mn, r) || unicode.Is(unicode.Mc, r) || unicode.Is(unicode.Pc, r)
 }
 
-func (l *pythonLexer) lexBackslash() error {
-	start := l.pos
-	line := l.line
-	l.pos++
+// consumeNewline consumes one Python line end: \n, \r\n or a lone \r. Recorded
+// lines are Git's, and Git ends a line at \n only.
+func (l *pythonLexer) consumeNewline() bool {
+	at := l.pos
 	if l.pos < len(l.src) && l.src[l.pos] == '\r' {
 		l.pos++
-		if l.pos < len(l.src) && l.src[l.pos] == '\n' {
-			l.pos++
-		}
-		l.line++
-		return nil
 	}
 	if l.pos < len(l.src) && l.src[l.pos] == '\n' {
 		l.pos++
 		l.line++
+	}
+	return l.pos > at
+}
+
+func (l *pythonLexer) lexBackslash() error {
+	start := l.pos
+	line := l.line
+	l.pos++
+	if l.consumeNewline() {
 		return nil
 	}
 	// Allow trailing horizontal whitespace before newline only as unknown other token;
@@ -879,7 +1049,7 @@ var pythonTwoCharOps = []string{
 func (l *pythonLexer) lexOperator() {
 	start := l.pos
 	line := l.line
-	rem := string(l.src[l.pos:])
+	rem := string(l.src[l.pos:min(l.pos+3, len(l.src))])
 	for _, op := range pythonThreeCharOps {
 		if len(rem) >= 3 && rem[:3] == op {
 			l.pos += 3
@@ -1086,62 +1256,16 @@ func (l *pythonLexer) scanStringBody(isRaw, isFormatted bool, depth int) error {
 			return nil
 		}
 		if b == '\\' {
-			// Both normal and raw Python strings consume the byte after '\',
-			// so \" and \' do not close the string and \\\n joins physical lines.
-			l.pos++
-			if l.pos >= len(l.src) {
-				return fmt.Errorf("unterminated python string escape at line %d", l.line)
+			if err := l.consumeStringEscape(isRaw, isFormatted); err != nil {
+				return err
 			}
-			if l.src[l.pos] == '\r' {
-				l.pos++
-				if l.pos < len(l.src) && l.src[l.pos] == '\n' {
-					l.pos++
-				}
-				l.line++
-				continue
-			}
-			if l.src[l.pos] == '\n' {
-				l.pos++
-				l.line++
-				continue
-			}
-			// In non-raw formatted strings, \N{name} uses braces that are part of
-			// the character escape, not an interpolation field.
-			if !isRaw && isFormatted && l.src[l.pos] == 'N' && l.pos+1 < len(l.src) && l.src[l.pos+1] == '{' {
-				l.pos += 2
-				closed := false
-				for l.pos < len(l.src) {
-					c := l.src[l.pos]
-					if c == '\n' || c == '\r' {
-						break
-					}
-					l.pos++
-					if c == '}' {
-						closed = true
-						break
-					}
-				}
-				if !closed {
-					return fmt.Errorf("unterminated \\N escape in python f-string at line %d", l.line)
-				}
-				continue
-			}
-			l.pos++
 			continue
 		}
 		if b == '\r' || b == '\n' {
 			if !triple {
 				return fmt.Errorf("unterminated single-line python string at line %d", l.line)
 			}
-			if b == '\r' {
-				l.pos++
-				if l.pos < len(l.src) && l.src[l.pos] == '\n' {
-					l.pos++
-				}
-			} else {
-				l.pos++
-			}
-			l.line++
+			l.consumeNewline()
 			continue
 		}
 		if isFormatted && b == '{' {
@@ -1216,33 +1340,12 @@ func (l *pythonLexer) scanFStringField(outerRaw, outerTriple bool, outerQuote by
 			if l.pos >= len(l.src) {
 				return fmt.Errorf("unterminated backslash in python f-string at line %d", l.line)
 			}
-			if l.src[l.pos] == '\r' {
+			if !l.consumeNewline() {
 				l.pos++
-				if l.pos < len(l.src) && l.src[l.pos] == '\n' {
-					l.pos++
-				}
-				l.line++
-				continue
 			}
-			if l.src[l.pos] == '\n' {
-				l.pos++
-				l.line++
-				continue
-			}
-			l.pos++
 		case '\r', '\n':
-			if !outerTriple && len(stack) == 0 {
-				return fmt.Errorf("newline in single-line python f-string field at line %d", l.line)
-			}
-			if b == '\r' {
-				l.pos++
-				if l.pos < len(l.src) && l.src[l.pos] == '\n' {
-					l.pos++
-				}
-			} else {
-				l.pos++
-			}
-			l.line++
+			// Since Python 3.12 a field may span lines in any f-string.
+			l.consumeNewline()
 		default:
 			if !pythonIsIdentStartASCII(b) {
 				r, w := utf8.DecodeRune(l.src[l.pos:])
@@ -1324,61 +1427,57 @@ func (l *pythonLexer) scanFStringFormatSpec(outerRaw, outerTriple bool, outerQuo
 			continue
 		}
 		if b == '\\' {
-			l.pos++
-			if l.pos >= len(l.src) {
-				return fmt.Errorf("unterminated escape in python f-string format spec at line %d", l.line)
+			if err := l.consumeStringEscape(outerRaw, true); err != nil {
+				return err
 			}
-			if l.src[l.pos] == '\r' {
-				l.pos++
-				if l.pos < len(l.src) && l.src[l.pos] == '\n' {
-					l.pos++
-				}
-				l.line++
-				continue
-			}
-			if l.src[l.pos] == '\n' {
-				l.pos++
-				l.line++
-				continue
-			}
-			if !outerRaw && l.src[l.pos] == 'N' && l.pos+1 < len(l.src) && l.src[l.pos+1] == '{' {
-				l.pos += 2
-				closed := false
-				for l.pos < len(l.src) {
-					c := l.src[l.pos]
-					if c == '\n' || c == '\r' {
-						break
-					}
-					l.pos++
-					if c == '}' {
-						closed = true
-						break
-					}
-				}
-				if !closed {
-					return fmt.Errorf("unterminated \\N escape in python f-string format spec at line %d", l.line)
-				}
-				continue
-			}
-			l.pos++
 			continue
 		}
-		if b == '\r' || b == '\n' {
-			if !outerTriple {
-				return fmt.Errorf("newline in single-line python f-string format spec at line %d", l.line)
+		if l.consumeNewline() {
+			if outerTriple {
+				continue
 			}
-			if b == '\r' {
-				l.pos++
-				if l.pos < len(l.src) && l.src[l.pos] == '\n' {
+			// In a single-quoted f-string a newline ends the specification, and
+			// Python 3.12 and 3.13 then accept only the closing brace.
+			for l.pos < len(l.src) && strings.IndexByte(" \t\f\r\n", l.src[l.pos]) >= 0 {
+				if !l.consumeNewline() {
 					l.pos++
 				}
-			} else {
-				l.pos++
 			}
-			l.line++
-			continue
+			if l.pos < len(l.src) && l.src[l.pos] == '}' {
+				l.pos++
+				return nil
+			}
+			return fmt.Errorf("newline in single-line python f-string format spec at line %d", l.line)
 		}
 		l.pos++
 	}
 	return fmt.Errorf("unterminated python f-string format spec at line %d", l.line)
+}
+
+// consumeStringEscape consumes a backslash and what it escapes. Raw strings also
+// keep the byte after it, so a backslash and a quote do not close the string.
+func (l *pythonLexer) consumeStringEscape(isRaw, isFormatted bool) error {
+	l.pos++
+	if l.pos >= len(l.src) {
+		return fmt.Errorf("unterminated python string escape at line %d", l.line)
+	}
+	if l.consumeNewline() {
+		return nil
+	}
+	c := l.src[l.pos]
+	if isFormatted && (c == '{' || c == '}') {
+		return nil // a backslash does not escape a brace, raw string or not
+	}
+	l.pos++
+	// \N{name} uses braces that are part of the escape, not a field.
+	if isRaw || !isFormatted || c != 'N' || l.pos >= len(l.src) || l.src[l.pos] != '{' {
+		return nil
+	}
+	for l.pos++; l.pos < len(l.src) && l.src[l.pos] != '\n' && l.src[l.pos] != '\r'; {
+		l.pos++
+		if l.src[l.pos-1] == '}' {
+			return nil
+		}
+	}
+	return fmt.Errorf("unterminated \\N escape in python f-string at line %d", l.line)
 }

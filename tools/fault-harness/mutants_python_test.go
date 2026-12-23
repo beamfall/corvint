@@ -3,13 +3,18 @@ package main
 
 import (
 	"bytes"
+	"encoding/json"
+	"fmt"
+	"os/exec"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
+	"time"
 )
 
 func pythonAllLines(src []byte) lineSet {
-	n := 1 + bytes.Count(src, []byte("\n")) + bytes.Count(src, []byte("\r"))
+	n := 1 + bytes.Count(src, []byte("\n"))
 	ls := make(lineSet, n)
 	for i := 1; i <= n; i++ {
 		ls[i] = true
@@ -19,6 +24,7 @@ func pythonAllLines(src []byte) lineSet {
 
 func pythonAssertSitesValid(t *testing.T, name string, src []byte, sites []fault) {
 	t.Helper()
+	line, at := 1, 0
 	for i, s := range sites {
 		if s.Path != name {
 			t.Fatalf("site %d path = %q, want %q", i, s.Path, name)
@@ -28,6 +34,14 @@ func pythonAssertSitesValid(t *testing.T, name string, src []byte, sites []fault
 		}
 		if s.Offset < 0 || s.Offset+len(s.Before) > len(src) {
 			t.Fatalf("site %d offset out of bounds: %+v (len=%d)", i, s, len(src))
+		}
+		// Sites are sorted, so each newline is counted once. Git counts only \n.
+		if s.Offset > at {
+			line += bytes.Count(src[at:s.Offset], []byte("\n"))
+			at = s.Offset
+		}
+		if s.Line != line {
+			t.Fatalf("site %d is on line %d, recorded %d: %+v", i, line, s.Line, s)
 		}
 		if string(src[s.Offset:s.Offset+len(s.Before)]) != s.Before {
 			t.Fatalf("site %d Before mismatch: got %q at %d, src has %q", i, s.Before, s.Offset, string(src[s.Offset:s.Offset+len(s.Before)]))
@@ -534,6 +548,352 @@ func TestPythonSites_FIH_V1_003_LexErrors(t *testing.T) {
 	pythonAssertSitesValid(t, "utf.py", invalidUTF8, utfSites)
 }
 
+// pythonSiteStrings renders sites as "line:before>after" for compact tables.
+func pythonSiteStrings(sites []fault) []string {
+	out := []string{}
+	for _, s := range sites {
+		out = append(out, fmt.Sprintf("%d:%s>%s", s.Line, s.Before, s.After))
+	}
+	return out
+}
+
+type pythonSiteCase struct {
+	label    string
+	src      string
+	families []string
+	want     []string
+}
+
+func pythonRunSiteCases(t *testing.T, cases []pythonSiteCase) {
+	t.Helper()
+	for _, c := range cases {
+		t.Run(strings.ReplaceAll(c.label, " ", "_"), func(t *testing.T) {
+			src := []byte(c.src)
+			families := c.families
+			if families == nil {
+				families = operatorFamilies
+			}
+			sites, err := pythonSites("case.py", src, pythonAllLines(src), families)
+			if err != nil {
+				t.Fatal(err)
+			}
+			pythonAssertSitesValid(t, "case.py", src, sites)
+			if got := pythonSiteStrings(sites); !slices.Equal(got, c.want) {
+				t.Fatalf("got %q, want %q in:\n%s", got, c.want, c.src)
+			}
+		})
+	}
+}
+
+// A sign or star after the soft keywords match and case is never binary.
+func TestPythonSites_FIH_V1_003_SoftKeywordHeaders(t *testing.T) {
+	arith := []string{"arithmetic-swap"}
+	pythonRunSiteCases(t, []pythonSiteCase{
+		{"case sign", "match x:\n    case -1:\n        pass\n", arith, nil},
+		{"case sign alternatives", "match x:\n    case -1 | -2.5:\n        pass\n", arith, nil},
+		{"case star", "match x:\n    case *r, 1:\n        pass\n", arith, nil},
+		{"match star", "match *a, b:\n    case _:\n        pass\n", arith, nil},
+		{"match sign", "match -x:\n    case _:\n        pass\n", arith, nil},
+		{"case after a continuation", "match x:\n    case \\\n -1:\n        pass\n", arith, nil},
+		{"match star after a byte order mark", "\ufeffmatch *a, b:\n    case _:\n        pass\n", arith, nil},
+		{"binary in header and body", "match -x + y:\n    case 1 + 2j if a - b:\n        z = a * b\n", arith, []string{"1:+>-", "2:+>-", "2:->+", "3:*>/"}},
+		{"soft keywords as names", "y = match - 1 + case * 2\n", arith, []string{"1:->+", "1:+>-", "1:*>/"}},
+	})
+}
+
+// Two equal keys in one mapping pattern do not compile, so keys are left alone.
+func TestPythonSites_FIH_V1_003_MappingPatternKeys(t *testing.T) {
+	pythonRunSiteCases(t, []pythonSiteCase{
+		{"integer keys", "match x:\n    case {1: a, 2: b}:\n        pass\n", nil, nil},
+		{"boolean keys", "match x:\n    case {True: a, False: b}:\n        pass\n", nil, nil},
+		{"complex keys", "match x:\n    case {1 + 2j: a, 1 - 2j: b}:\n        pass\n", nil, nil},
+		{"values stay", "match x:\n    case {1: 5, 2: [6, {3: 7}], **r}:\n        pass\n", nil, []string{"2:5>6", "2:6>7", "2:7>8"}},
+		{"nested in a class pattern", "match x:\n    case P(a={1: 5, 2: 6}, b=3):\n        pass\n", nil, []string{"2:5>6", "2:6>7", "2:3>4"}},
+		{"guard and body stay", "match x:\n    case {1: a} if a in {8: 9}:\n        y = {1: 2}\n", nil, []string{"2:8>9", "2:9>10", "3:1>2", "3:2>3"}},
+		{"case as a name", "case = {1: 2}\n", nil, []string{"1:1>2", "1:2>3"}},
+	})
+}
+
+func TestPythonSites_FIH_V1_003_FormattedStrings(t *testing.T) {
+	pythonRunSiteCases(t, []pythonSiteCase{
+		{"raw backslash before field", "a = rf'\\{c}'\nx = 1\n", nil, []string{"2:1>2"}},
+		{"backslash before field", "a = f'\\{c}'\nx = 1\n", nil, []string{"2:1>2"}},
+		{"raw backslash before doubled braces", "a = rf\"\\{{{n}\\}}\"\nx = 1\n", nil, []string{"2:1>2"}},
+		{"raw backslash before one doubled brace", "a = rf\"\\{{\"\nx = 1\n", nil, []string{"2:1>2"}},
+		{"template string", "a = tr'\\{{'\nx = 1\n", nil, []string{"2:1>2"}},
+		{"escaped backslash before field", "a = f'\\\\{c}'\nx = 1\n", nil, []string{"2:1>2"}},
+		{"named character", "a = f'\\N{DIGIT ONE}{c}'\nx = 1\n", nil, []string{"2:1>2"}},
+		{"raw named character is a field", "a = rf'\\N{c}'\nx = 1\n", nil, []string{"2:1>2"}},
+		{"backslash before field in a format spec", "a = rf'{c:\\{w}}'\nx = 1\n", nil, []string{"2:1>2"}},
+		{"code between two raw strings", "x = rf'''\\{{'''\ny = 1\nz = '''} a < b '''\n", nil, []string{"2:1>2"}},
+		{"newline in a field", "a = f'{\nb < 2\n}'\nx = 1\n", nil, []string{"4:1>2"}},
+		{"newline after a conversion", "a = f'{b!r\n}'\nx = 1\n", nil, []string{"3:1>2"}},
+		{"newline and comment in a field", "a = f\"{b # }\n}\"\nx = 1\n", nil, []string{"3:1>2"}},
+	})
+	for _, bad := range []string{"a = f'{b\n", "a = f'{b:d\nc}'\n", "a = f'x\n'", "a = rf'\\}'\n"} {
+		if sites, err := pythonSites("bad.py", []byte(bad), lineSet{1: true}, operatorFamilies); err == nil || len(sites) != 0 {
+			t.Errorf("%q: got %+v, %v, want an error", bad, sites, err)
+		}
+	}
+}
+
+// Code that never runs, or whose value nothing reads, holds no useful fault.
+func TestPythonSites_FIH_V1_003_NoEffect(t *testing.T) {
+	pythonRunSiteCases(t, []pythonSiteCase{
+		{"signature annotations", "def f(a: L[2], *b: L[3], c: L[4] = 5, d=6) -> L[7]:\n    return 8\n", nil, []string{"1:5>6", "1:6>7", "2:8>9"}},
+		{"lambda default before an annotation", "def f(a=lambda x, y: 1, b: L[2] = 3): return 4\n", nil, []string{"1:1>2", "1:3>4", "1:4>5"}},
+		{"nested lambda default", "def f(a=lambda x=lambda: 1, y=2: 3, b: L[4] = 5): return 6\n", nil, []string{"1:1>2", "1:2>3", "1:3>4", "1:5>6", "1:6>7"}},
+		{"type parameters", "def f[T: L[1]](a=2): pass\nclass C[T: L[3]](B[4]): pass\n", nil, []string{"1:2>3", "2:4>5"}},
+		{"variable annotations", "b: L[4] = 5\nself.x[6].y: L[7]\n(z): L[8] = 9\n", nil, []string{"1:5>6", "2:6>7", "3:9>10"}},
+		{"soft keyword annotations", "match: L[1] = 2\ncase.x: L[3] = 4\n", nil, []string{"1:2>3", "2:4>5"}},
+		{"type alias", "type A[T] = L[1]\ntype = 2\n", nil, []string{"2:2>3"}},
+		{"not annotations", "x = a[1:2]\ny = {3: 4}\nif a[5]: z = 6\nelse: z = 7\nmatch (x): \n    case [a]: z = 8\n", nil,
+			[]string{"1:1>2", "1:2>3", "2:3>4", "2:4>5", "3:5>6", "3:6>7", "4:7>8", "6:8>9"}},
+		{"type checking block", "if TYPE_CHECKING:\n    foo()\n\n    if a:\n        x = 1\n# c\n    y = 2\nelse:\n    bar()\n", nil, []string{"9:bar()>pass"}},
+		{"qualified type checking block", "if typing.TYPE_CHECKING:\n    x = 1\ny = 2\n", nil, []string{"3:2>3"}},
+		{"type checking with a condition stays", "if not TYPE_CHECKING:\n    x = 1\n", nil, []string{"1:not >", "2:1>2"}},
+		{"one line type checking block", "if TYPE_CHECKING: x = 1\ny = 2\n", nil, []string{"2:2>3"}},
+		{"overload", "class C:\n    @overload\n    @deco(1)\n    def f(self, a=2) -> L[3]:\n        x = 4\n    @typing.overload\n    async def f(self, a=5): ...\n    def f(self, a=6):\n        return 7\n", nil,
+			[]string{"3:1>2", "8:6>7", "9:7>8"}},
+		{"overload with arguments stays", "@overload(1)\ndef f(): return 2\n", nil, []string{"1:1>2", "2:2>3"}},
+		{"constant false blocks", "if False:\n    x = 1\nelif 0:\n    x = 2\nelse:\n    x = 3\nwhile 0:\n    x = 4\n", nil,
+			[]string{"1:False>True", "3:0>1", "6:3>4", "7:0>1"}},
+		{"constant true block stays", "if 1:\n    x = 2\n", nil, []string{"1:1>2", "2:2>3"}},
+	})
+}
+
+// Git ends a line at \n only, although Python also ends one at a lone \r.
+func TestPythonSites_FIH_V1_003_LineEnds(t *testing.T) {
+	pythonRunSiteCases(t, []pythonSiteCase{
+		{"lone carriage return", "a = 1\rb = 2\nc = 3\n", nil, []string{"1:1>2", "1:2>3", "2:3>4"}},
+		{"carriage return and newline", "a = 1\r\nb = 2\r\n", nil, []string{"1:1>2", "2:2>3"}},
+		{"in strings and continuations", "a = '''\r''' + \\\r1\nb = f'''{\r1:\r}\\\r'''\nc = 'x\\\ry'\nd = 2\n", nil, []string{"1:1>2", "4:2>3"}},
+		{"calls between carriage returns", "# x\rfoo()\rbar()\n", nil, []string{"1:foo()>pass", "1:bar()>pass"}},
+	})
+}
+
+// Without its `not`, a line that starts with a joining backslash takes its
+// indentation from the next line, which is an error at the top level.
+func TestPythonSites_FIH_V1_003_NotBeforeContinuation(t *testing.T) {
+	pythonRunSiteCases(t, []pythonSiteCase{
+		{"at the line start", "not \\\n    x\n", nil, nil},
+		{"inside a line", "y = not \\\n    x\n", nil, []string{"1:not >"}},
+	})
+}
+
+func TestPythonSites_FIH_V1_003_StatementRemovalKeepsBindings(t *testing.T) {
+	// Without the walrus, nonlocal has no binding and the file does not compile.
+	pythonRunSiteCases(t, []pythonSiteCase{
+		{"walrus", "def f():\n    g(x := y)\n    def h():\n        nonlocal x\n", nil, nil},
+	})
+}
+
+func TestPythonSites_FIH_V1_003_UnbalancedBrackets(t *testing.T) {
+	for _, bad := range []string{"f(1\n", "x = 1)\n", "x = (1]\n"} {
+		if sites, err := pythonSites("bad.py", []byte(bad), lineSet{1: true}, operatorFamilies); err == nil || len(sites) != 0 {
+			t.Errorf("%q: got %+v, %v, want an error", bad, sites, err)
+		}
+	}
+}
+
+// Run time must grow with the file, not with its square. The bound is far above
+// a linear run (about a second) and far below a quadratic one (many minutes).
+func TestPythonSites_FIH_V1_003_LinearTime(t *testing.T) {
+	const size = 2 << 20
+	sources := map[string]string{
+		"operators":              strings.Repeat("x = (a+b-c*d/e, -a, a<b)\n", size/26),
+		"nested lambda defaults": "x = " + strings.Repeat("lambda a=", size/12) + "1" + strings.Repeat(": 1", size/12) + "\n",
+		"calls and definitions":  strings.Repeat("def f(a: b = 1):\n  g(a)\n", size/25),
+	}
+	for label, text := range sources {
+		src := []byte(text)
+		start := time.Now()
+		sites, err := pythonSites("big.py", src, pythonAllLines(src), operatorFamilies)
+		if err != nil || len(sites) == 0 {
+			t.Fatalf("%s: %d sites, %v", label, len(sites), err)
+		}
+		if took := time.Since(start); took > 30*time.Second {
+			t.Fatalf("%s: %d bytes took %s", label, len(src), took)
+		}
+	}
+}
+
+// pythonParseSources are sources whose every fault must still compile. minor is
+// the first Python 3 release that accepts the source.
+var pythonParseSources = []struct {
+	label string
+	minor int
+	src   string
+}{
+	{"expressions", 9, `import os
+@deco(1 + 2, flag=True)
+def calc(p, /, q=1 + 2, *args, k: int = 3, **kw) -> "list[int]":
+    """doc 1 + 2"""
+    u = (-p, +q, p * -q, ~k, p - -q, p+-q, not(p), not q)
+    u2 = [*args, *u, {**kw}, p if not q else k]
+    if p < q <= k and not kw or p is not q and p not in u:
+        log.info(p + 1)
+        builder().with_x(1).build()  # done
+    elif not \
+            q: pass
+    while True:
+        os.getcwd()
+        break
+    lam = lambda a, b=1 + 2, *r, **s: a - b * 0x1f / 0o17
+    calc(*args, 1_000, **kw)
+    x = u[1:2, ::3]; y = 1if p else 2
+    assert not (p == q), 'a' + "b"
+    return p*q/k-1+2 != 9223372036854775807
+async def co(a):
+    print(await a, 1 > 2 >= 3)
+    async with a as b, a: await b(1 - 2)
+    return [i async for i in a if not i and i > 1]
+def gen(x):
+    send((yield))
+    use(z := x)
+    y = yield x - 1
+    def inner():
+        nonlocal y, z
+        y += 1
+    return y
+class C(Base, metaclass=M):
+    n: int = 1
+    def f(self): super().f(1)
+try: f()
+except (A, B) as e: raise E(1) from e
+finally: g(0)
+match = case = type = 4
+type(match); print(match - 1 + case * 2 / type)
+match(1)
+case[0] = 1 .real
+del match, case
+print >> x, 1
+not \
+    x
+`},
+	{"match statements", 10, `match x:
+    case -1: pass
+    case -1 | -2.5 | 3: a = 1
+    case -1 + 2j | 1 - 2j: pass
+    case *r, 1: pass
+    case [1, *_] | (2, 3): f(1)
+    case {1: a, 2: b}: pass
+    case {True: a, False: b, None: c}: pass
+    case {-1: a, 0: b, 1 + 2j: c, 1 - 2j: d, 'k': 1, **rest}: pass
+    case P(1, a={1: 5, 2: 6}, b=True) if not a and b < 1: pass
+    case True | False: pass
+    case _: pass
+match *a, b:
+    case _: g()
+match -x:
+    case _: g()
+match not x:
+    case _: g()
+match not -x + 1:
+    case _: g()
+match (x) * 2, 1:
+    case _: g()
+match - 1 * 2
+match(x)
+case: int = 1
+`},
+	{"except star and type parameters", 12, `def f[T: L[1], *Ts, **P](a: T = 1, *b: *Ts) -> L[2]: return a + 1
+class C[T: (int, str)](B[1]): x: L[2] = 3
+type A[T] = L[1] | T
+try: f()
+except* E: g(1)
+x: tuple[*Ts] = a[*b, 1]
+`},
+	{"formatted strings", 12, `a = rf'\{c}' ; x = 1
+b = rf"\{{{n}\}}"
+c = f'{
+  a + 1 # note }
+}' + g(1 + 2)
+d = f"{f'{a:{1 + 2}d}'!r:>{w}} {'}'} {a['b']} \N{DIGIT ONE}"
+e = f'''{
+a:
+}''' ; y = 1 < 2
+f(1)
+`},
+	{"template strings", 14, `a = tr'\{{' ; x = 1
+b = t"{a + 1!r:>{w}}"
+f(1)
+`},
+}
+
+const pythonParseScript = `
+import ast, json, sys, warnings
+warnings.simplefilter("ignore")
+bad = []
+for i, source in enumerate(json.load(sys.stdin)):
+    try:
+        ast.parse(source)
+        # Duplicate mapping keys and a nonlocal without a binding fail only here.
+        compile(source, "fault.py", "exec", dont_inherit=True)
+    except (SyntaxError, ValueError) as e:
+        bad.append({"index": i, "error": "%s: %s" % (type(e).__name__, e)})
+json.dump({"minor": sys.version_info[1], "bad": bad}, sys.stdout)
+`
+
+// Every fault must leave a file Python accepts: one that no longer parses fails
+// every test that imports it and so says nothing about test selection.
+func TestPythonSites_FIH_V1_003_FaultsStillParse(t *testing.T) {
+	python, err := exec.LookPath("python3")
+	if err != nil {
+		t.Skip("SKIPPED, NOTHING PROVED: python3 is not on PATH, so no fault was checked to still parse")
+	}
+	for _, c := range pythonParseSources {
+		t.Run(strings.ReplaceAll(c.label, " ", "_"), func(t *testing.T) {
+			src := []byte(c.src)
+			sites, err := pythonSites("parse.py", src, pythonAllLines(src), operatorFamilies)
+			if err != nil {
+				t.Fatal(err)
+			}
+			pythonAssertSitesValid(t, "parse.py", src, sites)
+			if len(sites) == 0 {
+				t.Fatal("no sites, so nothing was checked")
+			}
+			sources := []string{c.src}
+			for _, s := range sites {
+				sources = append(sources, c.src[:s.Offset]+s.After+c.src[s.Offset+len(s.Before):])
+			}
+			in, err := json.Marshal(sources)
+			if err != nil {
+				t.Fatal(err)
+			}
+			cmd := exec.Command(python, "-I", "-c", pythonParseScript)
+			cmd.Stdin = bytes.NewReader(in)
+			var stderr bytes.Buffer
+			cmd.Stderr = &stderr
+			out, err := cmd.Output()
+			if err != nil {
+				t.Fatalf("python3: %v\n%s", err, stderr.String())
+			}
+			var got struct {
+				Minor int
+				Bad   []struct {
+					Index int
+					Error string
+				}
+			}
+			if err := json.Unmarshal(out, &got); err != nil {
+				t.Fatal(err)
+			}
+			if got.Minor < c.minor {
+				t.Skipf("SKIPPED, NOTHING PROVED: %s is Python 3.%d and this source needs 3.%d", python, got.Minor, c.minor)
+			}
+			for _, b := range got.Bad {
+				if b.Index == 0 {
+					t.Fatalf("the unchanged source does not compile: %s", b.Error)
+				}
+				s := sites[b.Index-1]
+				t.Errorf("line %d: %q to %q: %s", s.Line, s.Before, s.After, b.Error)
+			}
+			t.Logf("Python 3.%d checked %d faults", got.Minor, len(sites))
+		})
+	}
+}
+
 func FuzzPythonSites(f *testing.F) {
 	seeds := [][]byte{
 		[]byte(""),
@@ -543,6 +903,9 @@ func FuzzPythonSites(f *testing.F) {
 		[]byte("match = 1\ncase = 2\ntype = match + case\nprint(type)\n"),
 		[]byte("x = 'unterminated\n"),
 		[]byte{0xff, 0xfe, 'a', '+', 'b', '\n', 'f', '"', '{', '1'},
+	}
+	for _, c := range pythonParseSources {
+		seeds = append(seeds, []byte(c.src))
 	}
 	for _, s := range seeds {
 		f.Add(s)
