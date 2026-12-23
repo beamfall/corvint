@@ -10,7 +10,9 @@ import (
 
 // The options of a Vitest or Vite config that name no file Vitest loads for a test and choose no
 // test (TJAA-V0-1189). It is an allow-list: a key that is not here, a future one included, keeps
-// the suite. The value of a key in vitestCheckedOptions is read as well.
+// the suite. Every value has to be a plain literal (vitestLiteral), but for the named forms that
+// are read on their own: the alias table, the argument-free call of a listed plugin and the
+// membership keys. The value of a key in vitestCheckedOptions is read further.
 var (
 	vitestInertKeys = stringSet([]string{
 		"define", "server", "build", "base", "cacheDir", "publicDir", "optimizeDeps", "logLevel", "clearScreen", "preview", "mode", "appType", "envPrefix",
@@ -32,6 +34,12 @@ var (
 	vitestCoverageReporters = stringSet([]string{
 		"clover", "cobertura", "html-spa", "html", "json", "json-summary", "lcov", "lcovonly", "none", "teamcity", "text", "text-lcov", "text-summary",
 	})
+	// vitestCoverageKeys pass with any literal; provider and reporter only with a built-in name.
+	vitestCoverageKeys = stringSet([]string{
+		"enabled", "include", "exclude", "extension", "thresholds", "reportsDirectory", "all", "clean", "cleanOnRerun", "reportOnFailure",
+		"skipFull", "perFile", "allowExternal", "excludeAfterRemap", "watermarks", "processingConcurrency", "ignoreEmptyLines",
+		"ignoreClassMethods",
+	})
 	// vitestPlugins are the packages whose plugin, called without arguments, only transforms the
 	// module it is given.
 	vitestPlugins = stringSet([]string{"@vitejs/plugin-react", "@vitejs/plugin-react-swc", "@vitejs/plugin-vue", "@vitejs/plugin-vue-jsx"})
@@ -43,12 +51,62 @@ var (
 		"coverage":    vitestPlainCoverage,
 		"css":         func(value string) bool { return value == "false" },
 		"env":         func(value string) bool { return strings.HasPrefix(value, "{") && !strings.Contains(value, "NODE_") },
-		"sequence":    func(value string) bool { return vitestWithout(value, "sequencer") && !strings.ContainsAny(value, "`") },
+		"sequence":    func(value string) bool { return vitestWithout(value, "sequencer") },
 		"poolOptions": vitestNoText,
 		"deps":        vitestNoText,
 	}
 	vitestPluginCall = regexp.MustCompile(`^([\w$]+)\(\s*\)$`)
+	vitestScalar     = regexp.MustCompile("^(?:true|false|null|-?\\d[\\d_]*(?:\\.\\d+)?|\"[^\"\\\\\n]*\"|'[^'\\\\\n]*'|`[^`$\\\\]*`)$")
+	// vitestConfigModules are the modules a config may import: what the named forms are made of.
+	vitestConfigModules = stringSet([]string{"vitest/config", "vite", "url", "path"})
+	vitestConfigImport  = regexp.MustCompile(`^import\s+(type\s)?([^;"'(]*?)\s*from\s*["']([^"']+)["'][ \t]*(?:;|\n|$)`)
 )
+
+// vitestLiteral reports whether value is made of literals alone: numbers, booleans, null, strings
+// without an escape or an expression, and arrays and objects of these. A call, a name, a member
+// access, a spread or a regular expression is not one, whatever it stands for.
+func vitestLiteral(value string) bool {
+	if value = strings.TrimSpace(value); vitestScalar.MatchString(value) {
+		return true
+	}
+	if items, ok := playwrightArrayItems(value); ok {
+		for index, item := range items {
+			if !vitestLiteral(item) && (len(items) != 1 || index != 0 || strings.TrimSpace(item) != "") {
+				return false
+			}
+		}
+		return true
+	}
+	members, ok := playwrightObjectProperties(value)
+	if !ok || !vitestPlainKeys(members) {
+		return false
+	}
+	for _, member := range members {
+		if !vitestLiteral(member) {
+			return false
+		}
+	}
+	return true
+}
+
+// vitestPreamble returns the offset of the first statement before the export that is not an import of
+// vitestConfigModules, of a listed plugin or of types, or -1. Any other statement runs code.
+func vitestPreamble(source string) int {
+	for offset := 0; ; {
+		rest := strings.TrimLeft(source[offset:], " \t\r\n;")
+		if offset = len(source) - len(rest); rest == "" {
+			return -1
+		}
+		statement := vitestConfigImport.FindStringSubmatch(rest)
+		if statement == nil {
+			return offset
+		}
+		if module := strings.TrimPrefix(statement[3], "node:"); statement[1] == "" && !vitestConfigModules[module] && !vitestPlugins[module] {
+			return offset
+		}
+		offset += len(statement[0])
+	}
+}
 
 // vitestUnreadOption returns the offset and token of the first part of a Vitest or Vite config that
 // could load a file, or choose tests, in a way this reader does not follow (TJAA-V0-1189). evaluated
@@ -80,6 +138,9 @@ func vitestUnreadOption(body string, evaluated, aliased bool) (int, string, bool
 	if !ok || !vitestPlainKeys(properties) {
 		return start, "export", true
 	}
+	if at := vitestPreamble(clean[:start]); at >= 0 {
+		return at, "statement", true
+	}
 	unread := func(key string) (int, string, bool) {
 		if offsets := playwrightTokenOffsets(clean[start:], key); len(offsets) != 0 {
 			return start + offsets[0], key, true
@@ -89,7 +150,7 @@ func vitestUnreadOption(body string, evaluated, aliased bool) (int, string, bool
 	for _, key := range sortedKeys(properties) {
 		value := strings.TrimSpace(properties[key])
 		switch {
-		case vitestInertKeys[key] || evaluated && vitestEvaluatedKeys[key]:
+		case vitestInertKeys[key] && vitestLiteral(value) || evaluated && vitestEvaluatedKeys[key]:
 		case key == "test":
 			members, plain := playwrightObjectProperties(value)
 			if !plain || !vitestPlainKeys(members) {
@@ -97,9 +158,10 @@ func vitestUnreadOption(body string, evaluated, aliased bool) (int, string, bool
 			}
 			for _, option := range sortedKeys(members) {
 				check, checked := vitestCheckedOptions[option]
+				literal := vitestLiteral(members[option])
 				switch {
-				case vitestInertTestKeys[option] || evaluated && vitestEvaluatedKeys[option]:
-				case checked && check(strings.TrimSpace(members[option])):
+				case vitestInertTestKeys[option] && literal || evaluated && vitestEvaluatedKeys[option]:
+				case checked && literal && check(strings.TrimSpace(members[option])):
 				default:
 					return unread(option)
 				}
@@ -110,12 +172,12 @@ func vitestUnreadOption(body string, evaluated, aliased bool) (int, string, bool
 				return unread(key)
 			}
 			for _, option := range sortedKeys(members) {
-				if option != "dedupe" && option != "conditions" && (option != "alias" || !aliased) {
+				if (option != "dedupe" || !vitestLiteral(members[option])) && (option != "alias" || !aliased) {
 					return unread(option)
 				}
 			}
-		case key == "esbuild" && (value == "false" || vitestWithout(value, "jsxInject", "jsxImportSource", "plugins", "tsconfigRaw", "banner", "footer")):
-		case key == "css" && vitestNoText(value) && !strings.Contains(value, "postcss"):
+		case key == "esbuild" && vitestLiteral(value) && (value == "false" || vitestWithout(value, "jsxInject", "jsxImportSource", "plugins", "tsconfigRaw", "banner", "footer")):
+		case key == "css" && vitestLiteral(value) && vitestNoText(value) && !strings.Contains(value, "postcss"):
 		case key == "plugins" && vitestPlainPlugins(value, imports):
 		default:
 			return unread(key)
@@ -170,10 +232,10 @@ func vitestPlainCoverage(value string) bool {
 			if !vitestNamedList(member, vitestCoverageReporters) {
 				return false
 			}
-		case "enabled", "include", "exclude", "extension", "thresholds", "reportsDirectory", "all", "clean", "cleanOnRerun", "reportOnFailure",
-			"skipFull", "perFile", "allowExternal", "excludeAfterRemap", "watermarks", "processingConcurrency", "ignoreEmptyLines", "ignoreClassMethods":
 		default:
-			return false
+			if !vitestCoverageKeys[key] {
+				return false
+			}
 		}
 	}
 	return true
@@ -193,7 +255,7 @@ func vitestWithout(value string, names ...string) bool {
 	return true
 }
 
-// vitestNoText reports whether value is an object literal that holds no text, call or spread, so it names nothing.
+// vitestNoText reports whether value is an object literal that holds no text, so it names nothing.
 func vitestNoText(value string) bool {
 	return strings.HasPrefix(value, "{") && !strings.ContainsAny(value, "'\"`(") && !strings.Contains(value, "...") && !strings.Contains(value, "execArgv")
 }

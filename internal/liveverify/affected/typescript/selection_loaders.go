@@ -87,6 +87,10 @@ var (
 	// foreignVi matches a default import that gives the name `vi` to something else, such as the
 	// messages of a locale.
 	foreignVi = regexp.MustCompile(`\bimport\s+vi\b`)
+	// runnerObject matches what a declaration of the name could take the runner's own object from.
+	runnerObject = regexp.MustCompile(`\b(?:vi|vitest|jest|globalThis|global|import|require|await)\b`)
+	arrowBody    = regexp.MustCompile(`^\s*(?::[^=;{}()]*)?=>\s*`)
+	functionBody = regexp.MustCompile(`^\s*(?::[^=;{}()]*)?\{`)
 )
 
 // loaderCallee reports a `require.context` callee or a mock callee at index, its kind and the
@@ -144,7 +148,7 @@ func mockObjectUse(body string, index, end int) (int, string, bool) {
 	}
 	before := strings.TrimRight(body[:index], " \t\r\n")
 	property := strings.HasSuffix(before, ".") && !strings.HasSuffix(before, "..")
-	if property || body[index:end] == "vi" && foreignVi.MatchString(body) {
+	if property || body[index:end] == "vi" && foreignVi.MatchString(body) || foreignMock(body, index, end) {
 		return 0, "", false
 	}
 	opened := strings.LastIndexAny(before, "{};")
@@ -157,6 +161,68 @@ func mockObjectUse(body string, index, end int) (int, string, bool) {
 	}
 	return end, loaderMock, true
 }
+
+// foreignMock reports whether the mock name at index is bound to something other than the runner's
+// object: an import from a package that is not the runner, a parameter, or a declaration in an
+// enclosing block whose value cannot be that object. A name imported from a module of the
+// repository can be, and an unbound name is the runner's global.
+func foreignMock(body string, index, end int) bool {
+	name := body[index:end]
+	if origin, imported := vitestImports(body)[name]; imported {
+		module, _, _ := strings.Cut(origin, "#")
+		return module != runnerVitest && module != "@jest/globals" && packageName.MatchString(module)
+	}
+	lexed, ok := playwrightLex(body)
+	if !ok {
+		return false
+	}
+	encloses := func(open int) bool { // whether index is inside the bracket at open, or open is the module
+		for at := lexed.parent[index]; at != open; at = lexed.parentOf[at] {
+			if at < 0 {
+				return false
+			}
+		}
+		return true
+	}
+	for _, at := range playwrightTokenOffsets(body, name) {
+		if !lexed.code[at] {
+			continue
+		}
+		open, past := lexed.parent[at], at+len(name)
+		before := strings.TrimRight(body[:at], " \t\r\n")
+		for _, keyword := range []string{"const", "let", "var", "function", "class"} {
+			if !strings.HasSuffix(before, keyword) || len(before) > len(keyword) && isIdentifier(before[len(before)-len(keyword)-1]) {
+				continue
+			}
+			value, _, _ := strings.Cut(body[past:], ";")
+			if encloses(open) && !runnerObject.MatchString(value) {
+				return true
+			}
+		}
+		// A parameter is seen in its own list and in the body behind it.
+		start := -1
+		if arrow := arrowBody.FindString(body[past:]); arrow != "" {
+			start = past + len(arrow)
+		} else if open >= 0 && body[open] == '(' && (before[len(before)-1] == '(' || before[len(before)-1] == ',') {
+			closed := lexed.closes[open] + 1
+			if arrow := arrowBody.FindString(body[closed:]); arrow != "" {
+				start = closed + len(arrow)
+			} else if block := functionBody.FindString(body[closed:]); block != "" && !controlHead.MatchString(body[:open]) {
+				start = closed + len(block) - 1
+			}
+			if start >= 0 && lexed.parent[index] == open {
+				return true
+			}
+		}
+		if start >= 0 && (index == at || start < len(body) && body[start] == '{' && encloses(start)) {
+			return true
+		}
+	}
+	return false
+}
+
+// controlHead matches the text before the parenthesis of a statement that is not a function.
+var controlHead = regexp.MustCompile(`\b(?:if|for|while|switch|with|catch)\s*$`)
 
 // importClause matches the text before the brace of an import clause.
 var importClause = regexp.MustCompile(`\bimport(?:\s+type)?(?:\s+[\w$]+\s*,)?\s*$`)

@@ -10,7 +10,6 @@ import (
 	"path"
 	"regexp"
 	"slices"
-	"strconv"
 	"strings"
 	"unicode/utf8"
 
@@ -19,61 +18,72 @@ import (
 
 // Every way this repository starts Vitest has to be a plain run of the config Vitest finds itself
 // (TJAA-V0-1188). A run given another config, folder or project, or arguments from its own caller,
-// reads files the graph does not know. The reader is an allow-list over command words: a word it
-// does not know after `vitest` keeps the suite.
-
-const vitestStarterWord = `vitest(?:\.(?:mjs|js|cmd|ps1|exe))?`
+// reads files the graph does not know. This file finds the texts that name Vitest or a package
+// script that reaches it; vitest_commands.go holds the closed grammar each of them must match.
 
 var (
-	// vitestStarter matches a command word that is the Vitest binary.
-	vitestStarter = regexp.MustCompile(`^(?:.*/)?` + vitestStarterWord + `(?:@\S+)?$|/vitest/dist/`)
-	// vitestMention finds the binary's name in source text.
-	vitestMention = regexp.MustCompile(`(^|[^\w.$@-])` + vitestStarterWord + `(?:@[\w.^~-]+)?($|[^\w./@-]|[./-]($|\W)|/dist/)`)
-	// vitestStored matches a variable, an array or a shell alias that holds the binary.
-	vitestStored = regexp.MustCompile(`(?m)[\w.-]+\s*[:?+]?=\s*(?:"[^"]*|'[^']*|\$?\([^)]*|[^\s"'(]*)\b` + vitestStarterWord + `(?:["'\s)};&|]|$)` +
-		`|^[ \t]*[\w.-]+[ \t]*(?:[:?+]=|[ \t]=[ \t]).*\b` + vitestStarterWord + `(?:["'\s)]|$)` +
-		`|^[ \t]*(?:-[ \t]+)?[A-Z][A-Z0-9_]*:[ \t].*\b` + vitestStarterWord + `(?:["'\s)]|$)` +
-		`|^[ \t]*(?:ENV|ARG)[ \t].*\b` + vitestStarterWord + `(?:["'\s)]|$)`)
-	// vitestPreload matches a Node option that loads a module before the run.
-	vitestPreload = regexp.MustCompile(`NODE_OPTIONS.*(?:--import|--require|--loader|--experimental-loader|[\s"'=]-r[\s=])`)
+	// nodeOptions matches a setting that can load a module into every Node process, or run package
+	// scripts with another program; moduleNodeOptions is the same in source, where nodeOptions is
+	// an ordinary name.
+	nodeOptions       = regexp.MustCompile(`(?i)node[_-]?options|script[_-]?shell`)
+	moduleNodeOptions = regexp.MustCompile(`(?i)node[_-]options|script[_-]shell`)
 	// vitestOtherExecutor matches build tools that start Vitest from options of their own.
 	vitestOtherExecutor = regexp.MustCompile(`@(?:nx|nrwl)/vite|@angular/build|@analogjs/vitest|@vitest/browser`)
+	// passedOn matches what a document needs to give a run an argument: a flag, or an expansion.
+	passedOn = regexp.MustCompile("(?:^|[\\s\"'=,(\\[])--?[A-Za-z]|[$%`{\\\\]")
 
-	vitestSegments    = regexp.MustCompile(`[;|&\n]+`)
-	vitestPunctuation = strings.NewReplacer("'", " ", `"`, " ", "(", " ", ")", " ", "[", " ", "]", " ", "{", " ", "}", " ", ",", " ", `\`, " ")
-	// vitestQuotedManager, vitestChoice and vitestPassed find, in a program, a package manager
-	// started with a flag that chooses a config, or with the program's own arguments.
-	vitestQuotedManager = regexp.MustCompile("['\"`](?:\\S*/)?(?:npm|pnpm|yarn|bun|nx|turbo|lerna|npm-run-all|run-s|run-p|nr)(?:\\.cmd)?['\"`\\s]")
-	vitestChoice        = regexp.MustCompile("['\"`\\s](?:--(?:config|root|dir|workspace|project|configLoader|alias)|-c|-r)['\"`\\s=.]")
-	vitestPassed        = regexp.MustCompile("['\"`\\s]--['\"`\\s]|argv|ARGV|os\\.Args|\\$@")
-	// vitestArgumentKey matches a YAML key that holds arguments apart from their command.
-	vitestArgumentKey = regexp.MustCompile(`(?mi)^\s*(?:-\s+)?["']?[\w-]*(?:args|arguments|options|flags|parameters)["']?\s*:`)
-	// vitestPackageEntry is what stands before the name in a package's own entry, "@scope/package/vitest".
-	vitestPackageEntry = regexp.MustCompile("['\"`]@?[A-Za-z0-9_-][A-Za-z0-9._/-]*/$")
-	vitestTypeImport   = regexp.MustCompile(`(?m)^\s*(?:import|export)\s+type\s*\{[^{}]*\}\s*from\s*["'][^"'\n]*["']`)
-	vitestModulePlace  = regexp.MustCompile(`(?:\b(?:from|import|module)|\b(?:import|require|resolve|\w*[mM]ock|\w*Actual|\w*Mock\w*)\s*(?:<[^()]*(?:\([^()]*\))?[^()]*>)?\s*\(|\btypes\s*=)\s*$`)
-	vitestIdentifier   = regexp.MustCompile(`^\s*(?:(?:as|from|in|of|instanceof)\b|[.,})\]:;=?!&|)(\[]|$)`)
+	yamlKey   = regexp.MustCompile(`^(\s*(?:-\s+)*)["']?([\w./-]+)["']?\s*:(?:\s+(.*))?$`)
+	yamlItem  = regexp.MustCompile(`^(\s*)-\s+(.*)$`)
+	yamlBlock = regexp.MustCompile(`^\|[+-]?$`)
+	// yamlCommands are the keys whose text a CI service gives to a shell; the text of yamlLabels names things.
+	yamlCommands = stringSet([]string{"run", "script", "before_script", "after_script"})
+	yamlLabels   = stringSet([]string{"name", "description", "title", "needs", "stage", "stages", "group"})
+	// yamlArguments matches a key that holds arguments apart from their command.
+	yamlArguments = regexp.MustCompile(`(?mi)^\s*(?:-\s+)?["']?[\w-]*(?:args|arguments|options|flags|parameters)["']?\s*:`)
+	makeLabel     = regexp.MustCompile(`^[\w./ -]+:[\w./ -]*$`)
+	tomlHeader    = regexp.MustCompile(`^\s*\[+[\w.:" -]+\]+\s*$`)
+	shellBang     = regexp.MustCompile(`^#!\s*\S*(?:/|\s)(?:sh|bash|zsh|dash|ksh)\b`)
 
-	vitestManagers = stringSet([]string{"npm", "pnpm", "yarn", "bun", "nx", "turbo", "lerna", "npm-run-all", "run-s", "run-p", "nr"})
-	// vitestDashManagers pass on only what follows a `--`.
-	vitestDashManagers = stringSet([]string{"npm", "turbo", "lerna", "npm-run-all", "run-s", "run-p"})
-	vitestInstallVerbs = stringSet([]string{"install", "i", "add", "uninstall", "remove", "rm", "update", "up", "upgrade", "why", "ls", "list", "info", "view", "outdated"})
-	vitestPlainFlags   = stringSet([]string{
-		"--run", "-w", "--watch", "--coverage", "--coverage.enabled", "--no-coverage", "--passWithNoTests", "--silent", "--maxWorkers", "--minWorkers",
-		"--testTimeout", "--hookTimeout", "--bail", "--retry", "-t", "--testNamePattern", "--shard", "--changed", "--color", "--no-color", "--outputFile",
-		"--isolate", "--no-isolate", "--fileParallelism", "--no-file-parallelism", "--no-fileParallelism", "--logHeapUsage", "--globals", "--allowOnly",
-		"-u", "--update", "--hideSkippedTests", "--clearScreen", "--exclude", "--",
-	})
-	// vitestNamedFlags take a value that can be a file, so only the built-in names pass.
-	vitestNamedFlags = map[string]map[string]bool{
-		"--reporter": vitestReporters, "--coverage.reporter": vitestCoverageReporters, "--environment": vitestEnvironments, "--pool": vitestPools,
-	}
+	// programStarts and moduleStarts match what a program or module needs to start another one.
+	programStarts = regexp.MustCompile(`(?i)exec|subprocess|popen|system|spawn|process|command|shell|open3|%x|runtime`)
+	moduleStarts  = regexp.MustCompile("(?i)child_process|exec[af]|execsync|cross-spawn|tinyexec|nano-?(?:spawn|exec)|shelljs|\\bzx\\b|\\bDeno\\b|\\bBun\\b|spawn|concurrently|npm-run-all|run-script|foreground-child|['\"`](?:\\S*/)?(?:npm|pnpm|yarn|bun|npx|nx|turbo|lerna)(?:\\.cmd)?['\"`\\s]")
+	programText   = regexp.MustCompile("(?s)\"\"\".*?\"\"\"|'''.*?'''|\"(?:[^\"\\\\\n]|\\\\.)*\"|'(?:[^'\\\\\n]|\\\\.)*'|`[^`]*`")
+	builderCall   = regexp.MustCompile(`"(?:go|cargo)"\s*,\s*"(?:test|build|vet)"`)
+
+	importPlace     = regexp.MustCompile(`(?:\b(?:from|import|module)\s*|\b(?:import|require)\s*(?:<[^()]*(?:\([^()]*\))?[^()]*>)?\s*\(\s*)$`)
+	typeImportPlace = regexp.MustCompile(`(?:\b(?:import|export)\s+type\s[^;'"]*\bfrom\s*|\btypeof\s+import\s*\(\s*)$`)
+	packageName     = regexp.MustCompile(`^@?[A-Za-z0-9][\w.-]*(?:/[\w.-]+)*$`)
+	localModule     = regexp.MustCompile(`^(?:\.{1,2}|[@~#])/[\w./@-]+$`)
 
 	vitestScriptExtensions = stringSet([]string{
 		".sh", ".bash", ".zsh", ".fish", ".ps1", ".bat", ".cmd", ".yml", ".yaml", ".toml", ".mk", ".just",
 	})
 	vitestProgramExtensions = stringSet([]string{
 		".py", ".rb", ".pl", ".php", ".lua", ".go", ".rs", ".java", ".kt", ".kts", ".swift", ".cs", ".groovy", ".gradle", ".scala", ".ex", ".exs",
+	})
+	// vitestUnreadExtensions and vitestUnreadNames are prose, media, styles, markup, locks and data
+	// that no tool reads as a command. Every other file is read.
+	vitestUnreadExtensions = stringSet([]string{
+		".md", ".mdx", ".markdown", ".txt", ".rst", ".adoc", ".log", ".html", ".htm", ".css", ".scss", ".sass", ".less", ".svg", ".pdf",
+		".png", ".jpg", ".jpeg", ".gif", ".webp", ".avif", ".ico", ".bmp", ".tiff", ".mp3", ".mp4", ".m4a", ".m4v", ".mov", ".mkv", ".webm", ".wav",
+		".flac", ".ogg", ".opus", ".aac", ".vtt", ".srt", ".woff", ".woff2", ".ttf", ".otf", ".eot", ".wasm", ".zip", ".gz", ".tgz", ".bz2", ".xz",
+		".zst", ".tar", ".br", ".bin", ".so", ".dylib", ".dll", ".a", ".o", ".class", ".jar", ".db", ".sqlite", ".lock", ".sum", ".map", ".snap",
+		".patch", ".diff", ".csv", ".tsv", ".sql", ".graphql", ".proto", ".pem", ".crt", ".key", ".pub", ".vue", ".svelte", ".astro", ".c", ".h",
+		".cc", ".cpp", ".hpp", ".m", ".mm", ".tmLanguage", ".golden", ".jsonl", ".ndjson", ".parquet", ".strings", ".po", ".pot",
+	})
+	vitestUnreadNames = stringSet([]string{
+		"LICENSE", "LICENCE", "NOTICE", "COPYING", "AUTHORS", "CONTRIBUTORS", "MAINTAINERS", "CODEOWNERS", "README", "CHANGELOG", "VERSION",
+		".gitignore", ".gitattributes", ".gitmodules", ".gitkeep", ".dockerignore", ".npmignore", ".prettierignore", ".eslintignore",
+		".editorconfig", ".nvmrc", ".node-version", ".git-blame-ignore-revs", ".mailmap", ".DS_Store",
+		"package.json", "package-lock.json", "npm-shrinkwrap.json", "pnpm-lock.yaml",
+	})
+	// manifestData are the fields of a package.json that describe the package and start nothing.
+	manifestData = stringSet([]string{
+		"name", "version", "description", "keywords", "homepage", "bugs", "license", "author", "contributors", "funding", "files", "main",
+		"module", "browser", "types", "typings", "typesVersions", "exports", "imports", "man", "repository", "type", "sideEffects",
+		"dependencies", "devDependencies", "peerDependencies", "peerDependenciesMeta", "optionalDependencies", "bundledDependencies",
+		"bundleDependencies", "overrides", "resolutions", "engines", "os", "cpu", "private", "publishConfig", "workspaces", "packageManager",
+		"browserslist", "eslintConfig", "eslintIgnore", "prettier", "stylelint",
 	})
 )
 
@@ -118,7 +128,7 @@ func vitestInvocationBlocker(root *affected.Source, files []string, configs []co
 	for grown := true; grown; {
 		grown = false
 		for script, texts := range commands {
-			if !read.scripts[script] && slices.ContainsFunc(texts, read.runs) {
+			if !read.scripts[script] && slices.ContainsFunc(texts, read.reaches) {
 				read.scripts[script], grown = true, true
 			}
 		}
@@ -161,6 +171,9 @@ func vitestInvocationBlocker(root *affected.Source, files []string, configs []co
 			case err != nil:
 				return &runnerBlocker{site: name, token: runnerVitest}, nil
 			case !utf8.Valid(body) || bytes.IndexByte(body, 0) >= 0:
+				if vitestScriptExtensions[path.Ext(name)] {
+					return &runnerBlocker{site: name, token: runnerVitest}, nil
+				}
 				continue
 			}
 			text = string(body)
@@ -176,9 +189,9 @@ func vitestInvocationBlocker(root *affected.Source, files []string, configs []co
 				token = runnerVitest
 			}
 		case vitestProgramExtensions[extension]:
-			at, token = read.program(vitestWithoutLineComments(text), false)
+			at, token = read.program(text)
 		default:
-			at, token = read.commandFile(text)
+			at, token = read.commandFile(name, text)
 		}
 		if token != "" {
 			return &runnerBlocker{site: lineSite(name, text, at), token: token}, nil
@@ -197,9 +210,9 @@ var (
 	})
 )
 
-// vitestCommandFile reports whether a file can hold a command line that this reader reads and
-// the module walk does not. Prose, logs, assets, lock files, build output and the other hidden
-// directories are not read.
+// vitestCommandFile reports whether this reader reads a file that the module walk does not: every
+// one but the listed prose, media, data and lock files, build output and the other hidden
+// directories.
 func vitestCommandFile(relative, name string) bool {
 	hidden := false
 	for _, directory := range strings.Split(path.Dir(relative), "/") {
@@ -212,23 +225,14 @@ func vitestCommandFile(relative, name string) bool {
 			}
 		}
 	}
-	extension := path.Ext(name)
-	switch {
-	case relative == ".corvint/test-inventory.json":
+	switch extension := path.Ext(name); {
+	case relative == ".corvint/test-inventory.json" || vitestUnreadNames[name] || typeScriptConfigName(name) || javaScriptConfigName(name):
 		return false
 	case hasSourceExtension(name):
 		return hidden || strings.HasPrefix(relative, "build/") || strings.Contains(relative, "/build/")
-	case strings.HasPrefix(name, "vitest.workspace.") || strings.HasPrefix(name, "vitest.projects."):
-		return true
-	case name == "package.json" || name == "package-lock.json" || name == "npm-shrinkwrap.json" || typeScriptConfigName(name) || javaScriptConfigName(name),
-		name == "pnpm-lock.yaml":
-		return false
-	case extension == ".json" || extension == ".jsonc" || extension == ".code-workspace":
-		return true
-	case strings.HasPrefix(name, "Dockerfile") || strings.HasPrefix(name, "Makefile") || strings.HasPrefix(name, ".env"):
-		return true
+	default:
+		return name == "CMakeLists.txt" || !vitestUnreadExtensions[extension]
 	}
-	return extension == "" || extension == name || vitestScriptExtensions[extension] || vitestProgramExtensions[extension]
 }
 
 // nearestManifest is the package.json beside name or in the closest directory above it.
@@ -240,294 +244,340 @@ func nearestManifest(name string, bodies map[string]string) string {
 	}
 }
 
-// runs reports whether a script text starts Vitest, directly or through a script known to.
-func (read vitestInvocations) runs(text string) bool {
-	for _, segment := range vitestSegments.Split(text, -1) {
-		words := strings.Fields(vitestPunctuation.Replace(segment))
-		if slices.ContainsFunc(words, vitestStarter.MatchString) {
-			return true
-		}
-		if at, _ := read.forwarded(words); at >= 0 {
-			return true
-		}
-	}
-	return false
+// jsonText is one string of a JSON document: a key or a value, the top-level field it is under, the
+// array it is an item of, and where it ends.
+type jsonText struct {
+	text, field string
+	key         bool
+	list, at    int
 }
 
-// forwarded returns where a package manager's call of a script that runs Vitest names the script,
-// and whether that manager passes on only what follows `--`.
-func (read vitestInvocations) forwarded(words []string) (int, bool) {
-	manager := slices.IndexFunc(words, func(word string) bool { return vitestManagers[strings.TrimSuffix(path.Base(word), ".cmd")] })
-	if manager < 0 {
-		return -1, false
-	}
-	dashed := vitestDashManagers[strings.TrimSuffix(path.Base(words[manager]), ".cmd")]
-	for at := manager + 1; at < len(words); at++ {
-		word := words[at]
-		if word == "--" { // what follows the script's name is passed on already
-			dashed = false
-			continue
-		}
-		if word == "t" || word == "tst" {
-			word = "test"
-		}
-		// nx and turbo write project:target and package#task.
-		if cut := strings.LastIndexAny(word, "#"); cut >= 0 {
-			word = word[cut+1:]
-		}
-		_, target, _ := strings.Cut(word, ":")
-		var pattern *regexp.Regexp
-		if strings.Contains(word, "*") {
-			pattern = regexp.MustCompile(`^` + strings.ReplaceAll(regexp.QuoteMeta(word), `\*`, ".*") + `$`)
-		}
-		for script := range read.scripts {
-			if script == word || script == target || pattern != nil && pattern.MatchString(script) {
-				return at, dashed
-			}
-		}
-	}
-	return -1, false
-}
-
-// command returns the first word of a command line that keeps a Vitest run in it from being a plain
-// one, or "". directory is where a `--config` that names the found config may resolve, or "".
-func (read vitestInvocations) command(text, directory string) string {
-	if !strings.Contains(text, "vitest") && !read.mentions(text) {
-		return ""
-	}
-	if vitestStored.MatchString(text) {
-		return runnerVitest
-	}
-	for _, segment := range vitestSegments.Split(text, -1) {
-		words := strings.Fields(vitestPunctuation.Replace(segment))
-		start := slices.IndexFunc(words, vitestStarter.MatchString)
-		dashed := false
-		if start < 0 {
-			if start, dashed = read.forwarded(words); start < 0 {
-				continue
-			}
-		} else {
-			before := words[:start]
-			if words[0] == "for" || slices.Contains(before, "xargs") {
-				return runnerVitest
-			}
-			if slices.ContainsFunc(before, func(word string) bool { return vitestManagers[path.Base(word)] }) &&
-				slices.ContainsFunc(before, func(word string) bool { return vitestInstallVerbs[word] }) {
-				continue
-			}
-			for _, word := range before {
-				flag, _, _ := strings.Cut(word, "=")
-				if flag == "--import" || flag == "--require" || flag == "--loader" || flag == "--experimental-loader" || flag == "-r" && slices.Contains(before, "node") {
-					return flag
-				}
-			}
-		}
-		rest := words[start+1:]
-		if dashed {
-			from := slices.Index(rest, "--")
-			if from < 0 {
-				continue
-			}
-			rest = rest[from:]
-		}
-		if token := read.arguments(rest, directory); token != "" {
-			return token
-		}
-	}
-	return ""
-}
-
-// arguments returns the first word after `vitest` that is not a plain word or a flag known to change
-// neither the config nor what a test loads.
-func (read vitestInvocations) arguments(words []string, directory string) string {
-	for at := 0; at < len(words); at++ {
-		word := words[at]
-		if strings.ContainsAny(word, "$`%") || word == "bench" || word == "typecheck" {
-			return sourceToken(word)
-		}
-		if !strings.HasPrefix(word, "-") {
-			continue
-		}
-		flag, value, joined := strings.Cut(word, "=")
-		if !joined && at+1 < len(words) {
-			value = words[at+1]
-		}
-		names, named := vitestNamedFlags[flag]
-		switch {
-		case vitestPlainFlags[flag] || strings.HasPrefix(flag, "--outputFile."):
-		case named && names[value]:
-		case (flag == "--config" || flag == "-c") && directory != "" && !path.IsAbs(value) && read.configs[path.Join(directory, value)] && path.Dir(path.Join(directory, value)) == path.Clean(directory):
-		default:
-			return flag
-		}
-	}
-	return ""
-}
-
-// mentions is a cheap test for a text that could call a script that runs Vitest.
-func (read vitestInvocations) mentions(text string) bool {
-	if len(read.scripts) == 0 {
-		return false
-	}
-	for manager := range vitestManagers {
-		if strings.Contains(text, manager) {
-			return true
-		}
-	}
-	return false
-}
-
-// document reads the strings of a JSON document as command lines: each one alone, the words of an
-// array together, and an array with the strings beside it, as in {"command": "x", "args": []}.
-func (read vitestInvocations) document(name, body string) (int, string) {
-	if !strings.Contains(body, "vitest") && !strings.Contains(body, `\u`) && !vitestOtherExecutor.MatchString(body) && !read.mentions(body) {
-		return 0, ""
-	}
-	directory, manifest := "", path.Base(name) == "package.json"
-	if manifest {
-		directory = path.Dir(name)
-	}
-	fallback := max(strings.Index(body, "vitest"), 0)
-	found, foundAt := "", 0
-	check := func(at int, text string) {
-		if found == "" {
-			switch {
-			case vitestPreload.MatchString(text):
-				found, foundAt = "NODE_OPTIONS", at
-			case vitestOtherExecutor.MatchString(text):
-				found, foundAt = sourceToken(strconv.Quote(text)), at
-			default:
-				if token := read.command(text, directory); token != "" {
-					found, foundAt = token, at
-				}
-			}
-		}
-	}
+// jsonTexts returns every string of a JSON document in order.
+func jsonTexts(body string) ([]jsonText, error) {
 	decoder := json.NewDecoder(strings.NewReader(body))
-	var value func(key string) (text string, list []string, err error)
-	value = func(key string) (string, []string, error) {
+	var texts []jsonText
+	lists := 0
+	var value func(field string, depth, list int) error
+	value = func(field string, depth, list int) error {
 		token, err := decoder.Token()
 		if err != nil {
-			return "", nil, err
+			return err
 		}
-		// The offset is the end of the token just read, which is on the line it is named by.
-		at := max(int(decoder.InputOffset())-1, 0)
-		switch token := token.(type) {
-		case string:
-			check(at, key+token)
-			return token, nil, nil
-		case json.Delim:
-			if token == '[' {
-				var list []string
-				joined := false
-				for decoder.More() {
-					text, _, err := value("")
-					if err != nil {
-						return "", nil, err
-					}
-					if text != "" {
-						list = append(list, text)
-						joined = joined || len(list) > 1 && strings.HasPrefix(strings.TrimSpace(text), "-") || strings.HasPrefix(text, "$")
-					}
-				}
-				if joined {
-					check(at, strings.Join(list, " "))
-				}
-				_, err := decoder.Token()
-				return "", list, err
-			}
-			var texts []string
-			var lists [][]string
-			for decoder.More() {
-				key, err := decoder.Token()
-				if err != nil {
-					return "", nil, err
-				}
-				prefix := ""
-				if name, _ := key.(string); name == "NODE_OPTIONS" {
-					prefix = "NODE_OPTIONS="
-				}
-				text, list, err := value(prefix)
-				if err != nil {
-					return "", nil, err
-				}
-				if text != "" {
-					texts = append(texts, text)
-				}
-				if len(list) != 0 {
-					lists = append(lists, list)
-				}
-			}
-			for _, list := range lists {
-				for _, text := range texts {
-					check(at, text+" "+strings.Join(list, " "))
-				}
-			}
-			_, err := decoder.Token()
-			return "", nil, err
+		at := func() int { return max(int(decoder.InputOffset())-1, 0) }
+		if text, ok := token.(string); ok {
+			texts = append(texts, jsonText{text: text, field: field, list: list, at: at()})
+			return nil
 		}
-		return "", nil, nil
-	}
-	_, _, err := value("")
-	if err == nil {
+		delimiter, _ := token.(json.Delim)
+		if delimiter != '[' && delimiter != '{' {
+			return nil
+		}
+		inner := 0
+		if delimiter == '[' {
+			lists++
+			inner = lists
+		}
+		for decoder.More() {
+			if delimiter == '{' {
+				token, err := decoder.Token()
+				if err != nil {
+					return err
+				}
+				key, _ := token.(string)
+				if depth == 0 {
+					field = key
+				}
+				texts = append(texts, jsonText{text: key, field: field, key: true, at: at()})
+			}
+			if err := value(field, depth+1, inner); err != nil {
+				return err
+			}
+		}
 		_, err = decoder.Token()
+		return err
 	}
-	if found == "" && !errors.Is(err, io.EOF) && strings.Contains(body, "vitest") {
-		return fallback, runnerVitest // comments, or not JSON
+	if err := value("", 0, 0); err != nil {
+		return nil, err
 	}
-	return foundAt, found
+	if _, err := decoder.Token(); !errors.Is(err, io.EOF) {
+		return nil, errors.New("more than one JSON value")
+	}
+	return texts, nil
 }
 
-// commandFile reads a shell, YAML, Make, Docker or similar file line by line. A line that ends in a
-// backslash, and one followed by lines that start with `-` or hold one word, continues.
-func (read vitestInvocations) commandFile(body string) (int, string) {
-	if !strings.Contains(body, "vitest") && !read.mentions(body) {
+// document reads the strings of a JSON file. Package scripts, and the commands Corvint's own
+// .corvint/test-commands.json lists, match the grammar. Any other string that names Vitest is
+// refused, and one that names a script is when the document also holds something to give it: a flag
+// or an expansion.
+func (read vitestInvocations) document(name, body string) (int, string) {
+	unnamed := func(text string) bool { return len(read.scripts) != 0 && unnamedScript.MatchString(text) }
+	if !read.names(body) && !nodeOptions.MatchString(body) && !vitestOtherExecutor.MatchString(body) && !unnamed(body) && !strings.Contains(body, `\`) {
 		return 0, ""
 	}
-	if found := vitestPreload.FindStringIndex(body); found != nil {
-		return found[0], "NODE_OPTIONS"
-	}
-	var kept []string // the lines without comments, as long as the body's
-	for _, line := range strings.Split(body, "\n") {
-		if at := hashComment(line); at >= 0 {
-			line = line[:at]
+	texts, err := jsonTexts(body)
+	if err != nil { // comments, or not JSON
+		if read.names(body) || nodeOptions.MatchString(body) || strings.Contains(body, `\u`) {
+			return max(strings.Index(body, runnerVitest), 0), runnerVitest
 		}
-		kept = append(kept, strings.TrimSuffix(line, "\r"))
+		return 0, ""
 	}
-	clean := strings.Join(kept, "\n")
-	if found := vitestStored.FindStringIndex(clean); found != nil {
-		return max(strings.Index(body, "vitest"), 0), runnerVitest
-	}
-	if strings.Contains(clean, "vitest") && vitestArgumentKey.MatchString(clean) && vitestChoice.MatchString(clean+" ") {
-		return strings.Index(body, "vitest"), runnerVitest
-	}
-	offset := 0
-	offsets := make([]int, len(kept))
-	for index, line := range strings.Split(body, "\n") {
-		offsets[index] = offset
-		offset += len(line) + 1
-	}
-	for index := 0; index < len(kept); index++ {
-		first, text := index, kept[index]
-		for index+1 < len(kept) && strings.HasSuffix(strings.TrimSpace(text), `\`) {
-			index++
-			text = strings.TrimSuffix(strings.TrimSpace(text), `\`) + " " + strings.TrimSpace(kept[index])
-		}
-		if !strings.Contains(text, "vitest") && !read.mentions(text) {
+	manifest, listed := path.Base(name) == "package.json", name == ".corvint/test-commands.json"
+	var others []jsonText
+	for index, text := range texts {
+		if manifest && text.field == "scripts" && !text.key {
+			if nodeOptions.MatchString(text.text) {
+				return text.at, "NODE_OPTIONS"
+			}
+			if token := read.command(text.text, path.Dir(name)); token != "" {
+				return text.at, token
+			}
 			continue
 		}
-		for next := index + 1; next < len(kept); next++ {
-			bare := strings.Trim(strings.TrimPrefix(strings.TrimSpace(kept[next]), "- "), `"', `)
-			if bare != "" && !strings.HasPrefix(bare, "-") && (len(strings.Fields(bare)) != 1 || strings.HasSuffix(bare, ":")) {
-				break
-			}
-			text += " " + strings.TrimSuffix(bare, `\`)
+		if manifest && (text.field == "scripts" || manifestData[text.field]) {
+			continue
 		}
-		if token := read.command(text, ""); token != "" {
-			return offsets[first], token
+		switch {
+		case nodeOptions.MatchString(text.text):
+			return text.at, "NODE_OPTIONS"
+		case vitestOtherExecutor.MatchString(text.text):
+			return text.at, sourceToken(`"` + text.text)
+		case unnamed(text.text):
+			return text.at, "script"
+		case text.key && text.text == "$schema":
+		case listed && text.key:
+		case listed && text.list == 0:
+			if token := read.command(text.text, ""); token != "" {
+				return text.at, token
+			}
+		case listed:
+			if index > 0 && texts[index-1].list == text.list {
+				continue // read with the first item
+			}
+			if token := read.argumentList(texts[index:]); token != "" {
+				return text.at, token
+			}
+		default:
+			others = append(others, text)
+		}
+	}
+	given := slices.ContainsFunc(others, func(text jsonText) bool { return passedOn.MatchString(text.text) })
+	for _, text := range others {
+		if strings.Contains(text.text, runnerVitest) || given && read.names(text.text) {
+			return text.at, read.blame(text.text)
 		}
 	}
 	return 0, ""
+}
+
+// argumentList reads the array that starts texts as the words of one command.
+func (read vitestInvocations) argumentList(texts []jsonText) string {
+	var words []commandWord
+	var line []string
+	for _, text := range texts {
+		if text.key || text.list != texts[0].list {
+			break
+		}
+		words, line = append(words, quotedWord(text.text)), append(line, text.text)
+	}
+	joined := strings.Join(line, " ")
+	if !read.names(joined) || read.segment(words, "") {
+		return ""
+	}
+	return read.blame(joined)
+}
+
+// The kinds of command file, by how a line of one holds a command.
+type commandKind int
+
+const (
+	plainText commandKind = iota
+	shellText
+	batchText
+	yamlText
+	makeText
+	dockerText
+	tomlText
+)
+
+func commandFileKind(name, body string) commandKind {
+	base := path.Base(name)
+	switch extension := path.Ext(base); {
+	case strings.HasPrefix(base, "Dockerfile") || strings.HasPrefix(base, "Containerfile") || extension == ".dockerfile":
+		return dockerText
+	case base == "Makefile" || base == "makefile" || base == "GNUmakefile" || extension == ".mk" || extension == ".just" || strings.EqualFold(base, "justfile") || strings.EqualFold(base, ".justfile"):
+		return makeText
+	case extension == ".yml" || extension == ".yaml":
+		return yamlText
+	case extension == ".toml":
+		return tomlText
+	case extension == ".bat" || extension == ".cmd":
+		return batchText
+	case vitestScriptExtensions[extension] || extension == "" && (shellBang.MatchString(body) || strings.Contains("/"+name, "/.husky/")):
+		return shellText
+	}
+	return plainText
+}
+
+// commandFile reads a shell, YAML, Make, Docker, TOML or other file line by line. Each line that
+// names Vitest or a script has to be, by the rules of its kind, one whole line of the grammar.
+func (read vitestInvocations) commandFile(name, body string) (int, string) {
+	unnamed := func(text string) bool { return len(read.scripts) != 0 && unnamedScript.MatchString(text) }
+	if !read.names(body) && !nodeOptions.MatchString(body) && !unnamed(body) {
+		return 0, ""
+	}
+	kind := commandFileKind(name, body)
+	lines, offsets := strings.Split(body, "\n"), []int{}
+	offset := 0
+	for index, line := range lines {
+		offsets = append(offsets, offset)
+		offset += len(line) + 1
+		if at := hashComment(line); at >= 0 && kind != batchText {
+			line = line[:at]
+		}
+		lines[index] = strings.TrimRight(line, " \t\r")
+	}
+	clean := strings.Join(lines, "\n")
+	if found := nodeOptions.FindStringIndex(clean); found != nil {
+		return offsets[strings.Count(clean[:found[0]], "\n")], "NODE_OPTIONS"
+	}
+	given := kind == plainText && passedOn.MatchString(clean)
+	refused := kind == yamlText && yamlArguments.MatchString(clean) || kind != plainText && strings.Contains(clean, "<<")
+	for index, line := range lines {
+		if !read.names(line) && !unnamed(line) {
+			continue
+		}
+		text, command := line, true
+		switch kind {
+		case plainText:
+			if given || strings.Contains(line, runnerVitest) {
+				return offsets[index], read.blame(line)
+			}
+			continue
+		case yamlText:
+			text, command = yamlCommand(lines, index)
+		case makeText:
+			if recipe := strings.TrimLeft(line, " \t"); recipe != line {
+				text = strings.ReplaceAll(strings.TrimLeft(recipe, "@+-"), "$(MAKE)", "make")
+			} else {
+				command = !makeLabel.MatchString(line)
+			}
+		case dockerText:
+			text = strings.TrimPrefix(line, "RUN ")
+		case tomlText:
+			_, value, assigned := strings.Cut(line, "=")
+			command = strings.Contains(line, runnerVitest) || !tomlHeader.MatchString(line) && (!assigned || read.names(value))
+			text = "=" + line // no line of TOML is a command by itself
+		case shellText, batchText:
+			if openQuote(lines[:index]) {
+				return offsets[index], read.blame(line)
+			}
+		}
+		if !command {
+			continue
+		}
+		token := read.command(text, "")
+		if token == "" && (refused || index > 0 && continues(lines[index-1]) && (kind != yamlText || !yamlBlockKey(lines[index-1]))) {
+			token = read.blame(line)
+		}
+		if token != "" {
+			return offsets[index], token
+		}
+	}
+	return 0, ""
+}
+
+// continues reports a line that the next one belongs to.
+func continues(line string) bool {
+	return strings.HasSuffix(line, `\`) || strings.HasSuffix(line, "^") || strings.HasSuffix(line, "`") || strings.HasSuffix(line, "|") || strings.HasSuffix(line, "&")
+}
+
+// yamlBlockKey reports a key whose value is the `|` block below it, which is no pipe.
+func yamlBlockKey(line string) bool {
+	key := yamlKey.FindStringSubmatch(line)
+	return key != nil && yamlBlock.MatchString(key[3])
+}
+
+// openQuote reports whether a quote is still open after the lines.
+func openQuote(lines []string) bool {
+	quote := byte(0)
+	for _, line := range lines {
+		for index := 0; index < len(line); index++ {
+			switch character := line[index]; {
+			case character == '\\' && quote != '\'':
+				index++
+			case quote != 0:
+				if character == quote {
+					quote = 0
+				}
+			case character == '\'' || character == '"':
+				quote = character
+			}
+		}
+	}
+	return quote != 0
+}
+
+// yamlCommand returns the command one line of a YAML file holds, or false for a line that only names
+// something. Only the text of a key in yamlCommands is a command: on its own line, as a list item, or
+// in a `|` block. Any other line comes back as a text the grammar refuses.
+func yamlCommand(lines []string, index int) (string, bool) {
+	const unread = "="
+	line := lines[index]
+	indent := func(text string) int { return len(text) - len(strings.TrimLeft(text, " ")) }
+	// parent is the line above that holds this one: a key less indented, or level with a list item.
+	parent := func(column int, item bool) (int, string, string) {
+		for above := index - 1; above >= 0; above-- {
+			text := lines[above]
+			if text == "" || indent(text) > column || indent(text) == column && (!item || strings.HasPrefix(text[column:], "-")) {
+				continue
+			}
+			if key := yamlKey.FindStringSubmatch(text); key != nil {
+				return above, key[2], key[3]
+			}
+			return above, "", unread
+		}
+		return -1, "", unread
+	}
+	next := func(column int) bool { // whether the value goes on in the lines below
+		for _, text := range lines[index+1:] {
+			if text != "" {
+				return indent(text) > column
+			}
+		}
+		return false
+	}
+	unquoted := func(text string) string {
+		if len(text) > 1 && (text[0] == '"' || text[0] == '\'') && text[len(text)-1] == text[0] && !strings.ContainsAny(text[1:len(text)-1], `"'\`) {
+			return text[1 : len(text)-1]
+		}
+		return text
+	}
+	if above, key, value := parent(indent(line), false); yamlCommands[key] && yamlBlock.MatchString(value) {
+		if next(indent(line)) || openQuote(lines[above+1:index]) {
+			return unread + line, true
+		}
+		return line, true
+	}
+	if key := yamlKey.FindStringSubmatch(line); key != nil {
+		switch {
+		case key[3] == "" || yamlLabels[key[2]]:
+			return "", false
+		case yamlCommands[key[2]] && !next(len(key[1])):
+			return unquoted(key[3]), true
+		}
+		return unread + line, true
+	}
+	if item := yamlItem.FindStringSubmatch(line); item != nil {
+		_, key, value := parent(len(item[1]), true)
+		switch {
+		case value != "":
+		case yamlLabels[key]:
+			return "", false
+		case yamlCommands[key] && !next(len(item[1])):
+			return unquoted(item[2]), true
+		}
+	}
+	return unread + line, true
 }
 
 // hashComment returns where a `#` comment starts in line, or -1.
@@ -548,59 +598,118 @@ func hashComment(line string) int {
 	return -1
 }
 
-// module reports whether a TypeScript or JavaScript module starts Vitest. A config Vitest finds, and a declaration file, start nothing.
+// module reports whether a TypeScript or JavaScript module can start Vitest. Its name passes in
+// an ordinary import and as an identifier, never in another string; a string that names a script
+// passes when nothing in the module starts a program. A declaration file starts nothing.
 func (read vitestInvocations) module(name, body string) bool {
-	if !hasSourceExtension(name) || strings.HasSuffix(name, ".d.ts") || !strings.Contains(body, "vitest") && !read.mentions(body) {
+	if !hasSourceExtension(name) || strings.HasSuffix(name, ".d.ts") {
+		return false
+	}
+	if !read.names(body) && !moduleNodeOptions.MatchString(body) {
 		return false
 	}
 	clean, err := stripComments(body, false)
 	if err != nil || len(clean) != len(body) {
-		clean = body
+		return read.names(body) || moduleNodeOptions.MatchString(body)
+	}
+	if moduleNodeOptions.MatchString(clean) {
+		return true
 	}
 	base := path.Base(name)
-	if !prefixedConfig(base, "vitest.config") && !prefixedConfig(base, "vite.config") {
-		running := vitestTypeImport.ReplaceAllString(clean, "")
-		if strings.Contains(running, "vitest/config") || strings.Contains(running, "vitest/node") {
+	config := prefixedConfig(base, "vitest.config") || prefixedConfig(base, "vite.config")
+	starts := moduleStarts.MatchString(clean)
+	for _, span := range moduleStrings(clean) {
+		text := clean[span[0]:span[1]]
+		if strings.Contains(text, runnerVitest) && !ordinaryImport(clean[max(0, span[0]-401):max(0, span[0]-1)], text, config) {
+			return true
+		}
+		if starts && !strings.Contains(text, runnerVitest) && read.reaches(text) {
 			return true
 		}
 	}
-	_, token := read.program(clean, true)
-	return token != ""
+	return false
 }
 
-// program looks for text in a program that starts Vitest: the binary's name in a string that is not
-// a module specifier, or a package manager, a script that runs Vitest and a flag or arguments for it.
-func (read vitestInvocations) program(text string, modules bool) (int, string) {
-	for _, found := range vitestMention.FindAllStringSubmatchIndex(text, -1) {
-		start, end := found[3], found[4]
-		before, after := text[:start], text[end:]
-		if entry := vitestPackageEntry.FindStringIndex(before); modules && entry != nil && after != "" && after[0] == before[entry[0]] &&
-			!strings.Contains(before[entry[0]:], "node_modules") && vitestModulePlace.MatchString(before[max(0, entry[0]-160):entry[0]]) {
-			continue
-		}
-		quoted := before != "" && strings.ContainsRune("'\"`", rune(before[len(before)-1])) && after != "" && after[0] == before[len(before)-1]
-		if quoted && modules && vitestModulePlace.MatchString(before[max(0, len(before)-161):len(before)-1]) {
-			continue
-		}
-		if !quoted && !strings.HasSuffix(before, "/") && vitestIdentifier.MatchString(after) {
-			continue
-		}
-		return start, runnerVitest
+// ordinaryImport reports whether a string that names Vitest, after the source before, is the
+// specifier of an import that starts nothing: `vitest` itself, `vitest/config` in a config, any entry
+// of Vitest imported for its types, another package, or a module of this repository, which is read
+// in its own place.
+func ordinaryImport(before, specifier string, config bool) bool {
+	if !importPlace.MatchString(before) {
+		return false
 	}
-	if read.mentions(text) && vitestQuotedManager.MatchString(text) && (vitestChoice.MatchString(text) || vitestPassed.MatchString(text)) {
-		for script := range read.scripts {
-			if at := regexp.MustCompile("['\"`\\s:]" + regexp.QuoteMeta(script) + "['\"`\\s]").FindStringIndex(text); at != nil {
-				return at[0], script
+	segments := strings.Split(specifier, "/")
+	switch {
+	case specifier == runnerVitest || config && specifier == "vitest/config":
+		return true
+	case segments[0] == runnerVitest:
+		return typeImportPlace.MatchString(before) && packageName.MatchString(specifier)
+	case slices.Contains(segments, "node_modules") || slices.Contains(segments, ".bin"):
+		return false
+	case packageName.MatchString(specifier):
+		return true
+	}
+	return localModule.MatchString(specifier) && !slices.ContainsFunc(segments, func(segment string) bool {
+		return segment == runnerVitest || strings.HasPrefix(segment, "vitest.mjs") || strings.HasPrefix(segment, "vitest.js")
+	})
+}
+
+// moduleStrings returns where the strings, template chunks and regular expressions of comment-free
+// source are, without their delimiters. After a quote that may be JSX text, the rest of the line is
+// taken for a string.
+func moduleStrings(clean string) [][2]int {
+	var spans [][2]int
+	var braces []int // open `{` in each template substitution
+	source := []byte(clean)
+	for index := 0; index < len(clean); {
+		top := len(braces) - 1
+		switch character := clean[index]; {
+		case character == '`' || character == '}' && top >= 0 && braces[top] == 0:
+			if character == '}' {
+				braces = braces[:top]
+			}
+			end, opened := templateChunkEnd(clean, index+1)
+			end = min(end, len(clean))
+			if opened {
+				braces = append(braces, 0)
+			}
+			spans = append(spans, [2]int{index + 1, end})
+			index = end
+			continue
+		case character == '{' && top >= 0:
+			braces[top]++
+		case character == '}' && top >= 0:
+			braces[top]--
+		case character == '\'' || character == '"':
+			end := quotedEnd(clean, index)
+			if !jsxQuoteStartsLiteral(source, index) || end > len(clean) || strings.Contains(clean[index:end], "\n") {
+				line := strings.IndexByte(clean[index:], '\n')
+				if line < 0 {
+					line = len(clean) - index
+				}
+				spans = append(spans, [2]int{index + 1, max(index+1, index+line)})
+				break
+			}
+			spans = append(spans, [2]int{index + 1, end - 1})
+			index = end
+			continue
+		case character == '/':
+			if end, regex := regexEnd(clean, index); regex {
+				spans = append(spans, [2]int{index + 1, end})
+				index = end
+				continue
 			}
 		}
+		index++
 	}
-	return 0, ""
+	return spans
 }
 
-// vitestWithoutLineComments blanks the lines of a program that only hold a comment.
-func vitestWithoutLineComments(body string) string {
-	if !strings.Contains(body, "vitest") {
-		return body
+// program reports where a program in another language can start Vitest: its name anywhere but in a
+// comment line, or a string that names a script in a program that starts others.
+func (read vitestInvocations) program(body string) (int, string) {
+	if !read.names(body) && !nodeOptions.MatchString(body) {
+		return 0, ""
 	}
 	lines := strings.Split(body, "\n")
 	for index, line := range lines {
@@ -609,5 +718,21 @@ func vitestWithoutLineComments(body string) string {
 			lines[index] = strings.Repeat(" ", len(line))
 		}
 	}
-	return strings.Join(lines, "\n")
+	text := strings.Join(lines, "\n")
+	if found := moduleNodeOptions.FindStringIndex(text); found != nil {
+		return found[0], "NODE_OPTIONS"
+	}
+	if at := strings.Index(text, runnerVitest); at >= 0 {
+		return at, runnerVitest
+	}
+	if !programStarts.MatchString(text) {
+		return 0, ""
+	}
+	text = builderCall.ReplaceAllStringFunc(text, func(call string) string { return strings.Repeat(" ", len(call)) })
+	for _, span := range programText.FindAllStringIndex(text, -1) {
+		if content := strings.Trim(text[span[0]:span[1]], "\"'`"); read.reaches(content) {
+			return span[0], runnerVitest
+		}
+	}
+	return 0, ""
 }

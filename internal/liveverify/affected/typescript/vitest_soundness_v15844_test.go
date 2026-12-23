@@ -105,7 +105,7 @@ func TestVitestPlainRunsStayQuiet_V1_5844(t *testing.T) {
 	for name, files := range map[string]map[string]string{
 		"scripts":        {"package.json": vitestPackage(`"test":"vitest run","watch":"vitest","cov":"vitest run --coverage --reporter=dot","one":"X=1 vitest run src/a.test.ts -t \"a b\" && vite build --config vite.x.ts","ci":"npm test -- --run && npm run cov"`)},
 		"own config":     {"package.json": vitestPackage(`"test":"vitest run --config ./vitest.config.ts"`)},
-		"command list":   {"commands.json": `{"vitest":["npx","vitest","run"],"other":["tool","--config","x"]}`},
+		"command list":   {".corvint/test-commands.json": `{"vitest":["npx","vitest","run"],"other":["tool","--config","x"]}`},
 		"workflow":       {"ci.yml": "steps:\n  - run: npx vitest run # --config x\n  - run: npm test\n    with: { config: x }\n"},
 		"shell":          {"run.sh": "#!/bin/sh\nset -e\n# vitest --config x\nnpx vitest run --reporter=json --outputFile=out.json\nother --config \"$1\"\n"},
 		"documents":      {"README.md": "Run `vitest --config config/unit.ts`.\n", "notes.txt": "vitest --config x\n"},

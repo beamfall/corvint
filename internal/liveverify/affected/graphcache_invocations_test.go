@@ -11,7 +11,7 @@ import (
 // is rebuilt when one of them, in a hidden directory or not, starts to name another config.
 func TestGraphCacheReadsVitestInvocations_V1_5844(t *testing.T) {
 	pinnable(t)
-	for _, script := range []string{"tools/run.sh", ".github/workflows/ci.yml"} {
+	for script, command := range map[string]string{"tools/run.sh": "npx vitest run", ".github/workflows/ci.yml": "run: npx vitest run"} {
 		t.Run(script, func(t *testing.T) {
 			root, dir := t.TempDir(), privateCacheDir(t)
 			writeCacheFixture(t, root, map[string]string{
@@ -19,7 +19,7 @@ func TestGraphCacheReadsVitestInvocations_V1_5844(t *testing.T) {
 				"vitest.config.ts": "export default { test: { globals: true } };\n",
 				"src/a.ts":         "export const a = 1;\n",
 				"src/a.test.ts":    "import { test } from 'vitest';\nimport './a';\ntest('a', () => {});\n",
-				script:             "run: npx vitest run\n",
+				script:             command + "\n",
 			})
 			_, outcome := buildCached(t, root, dir, graphCacheIdentity)
 			if !outcome.Stored {
@@ -29,7 +29,7 @@ func TestGraphCacheReadsVitestInvocations_V1_5844(t *testing.T) {
 			if plan := affected.Select(graph, []string{"src/a.ts"}); !outcome.Hit || len(plan.Unknown) != 0 {
 				t.Fatalf("control: %+v, unknown %v", outcome, plan.Unknown)
 			}
-			writeCacheFixture(t, root, map[string]string{script: "run: npx vitest run --config other.ts\n"})
+			writeCacheFixture(t, root, map[string]string{script: command + " --config other.ts\n"})
 			graph, outcome = buildCached(t, root, dir, graphCacheIdentity)
 			if plan := affected.Select(graph, []string{"src/a.ts"}); outcome.Hit || len(plan.Unknown) == 0 {
 				t.Fatalf("after the edit: %+v, unknown %v", outcome, plan.Unknown)
