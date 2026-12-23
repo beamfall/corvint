@@ -20,9 +20,11 @@ const (
 	listProfile   = "proof-repositories-held-out-list/1"
 	drawAlgorithm = "sha256(seed || family), big-endian, modulo pool size, over slugs in byte order"
 
-	// firstCandidateTag is the first pushed candidate tag (REL-V1-002). Its
-	// commit is the only seed, whatever later candidates are tagged.
-	firstCandidateTag = "v1.0.0-rc.4"
+	// seedTag is the only tag that seeds the draw (PRR-V1-004), whatever other
+	// candidates are tagged. v1.0.0-rc.4 was tagged without the sealed pools,
+	// so its commit was public before they were and must never become a seed.
+	// seedTagIndex is this tag's number and moves with it.
+	seedTag = "v1.0.0-rc.5"
 
 	statusUsable   = "usable"
 	statusUnusable = "unusable"
@@ -71,14 +73,14 @@ func computeDraw(read reader, dir, seed string) (draw, error) {
 }
 
 // verifyDraw recomputes a record from its seed and the sealed pools that read
-// returns. It cannot tell whether the seed is the candidate's commit; proveDraw
+// returns. It cannot tell whether the seed is the tag's commit; proveDraw
 // does that for a real draw.
 func verifyDraw(read reader, d draw, dir string) error {
 	if d.Profile != drawProfile || d.Algorithm != drawAlgorithm {
 		return refuse("draw-invalid", "profile %q, algorithm %q", d.Profile, d.Algorithm)
 	}
-	if !d.Fixture && d.Tag != firstCandidateTag {
-		return refuse("seed-not-first-candidate", "%q is not %s", d.Tag, firstCandidateTag)
+	if !d.Fixture && d.Tag != seedTag {
+		return refuse("seed-not-first-candidate", "%q is not %s", d.Tag, seedTag)
 	}
 	pools, err := loadPools(read, dir)
 	if err != nil {
@@ -171,18 +173,18 @@ func atCommit(ctx context.Context, repo, commit string) reader {
 }
 
 // proveDraw checks a draw record and returns the pools it was drawn from. For
-// a real draw the seed must be the first candidate tag's commit, and the pools
+// a real draw the seed must be the seed tag's commit, and the pools
 // are the ones that commit holds, whatever the record or the disk says. A
 // fixture is checked against the pools on disk and stays a fixture.
 func proveDraw(ctx context.Context, q drawRequest, d draw) ([]pool, error) {
 	read := reader(boundedRead)
-	if !d.Fixture && d.Tag == firstCandidateTag {
-		seed, err := tagCommit(ctx, q.Repo, q.Remote, firstCandidateTag)
+	if !d.Fixture && d.Tag == seedTag {
+		seed, err := tagCommit(ctx, q.Repo, q.Remote, seedTag)
 		if err != nil {
 			return nil, err
 		}
 		if d.Seed != seed {
-			return nil, refuse("seed-not-first-candidate", "the seed %s is not %s, the commit of %s", d.Seed, seed, firstCandidateTag)
+			return nil, refuse("seed-not-first-candidate", "the seed %s is not %s, the commit of %s", d.Seed, seed, seedTag)
 		}
 		read = atCommit(ctx, q.Repo, seed)
 	}
@@ -196,18 +198,18 @@ func proveDraw(ctx context.Context, q drawRequest, d draw) ([]pool, error) {
 // its own check results, so neither a changed slug nor a changed status passes
 // because the file was hashed again.
 func proveList(ctx context.Context, q drawRequest, l drawnList, r rule) error {
-	seed, err := tagCommit(ctx, q.Repo, q.Remote, firstCandidateTag)
+	seed, err := tagCommit(ctx, q.Repo, q.Remote, seedTag)
 	if err != nil {
 		return err
 	}
 	if l.Seed != seed {
-		return refuse("seed-not-first-candidate", "the list's seed %s is not %s, the commit of %s", l.Seed, seed, firstCandidateTag)
+		return refuse("seed-not-first-candidate", "the list's seed %s is not %s, the commit of %s", l.Seed, seed, seedTag)
 	}
 	d, err := computeDraw(atCommit(ctx, q.Repo, seed), q.Pools, seed)
 	if err != nil {
 		return err
 	}
-	d.Tag = firstCandidateTag
+	d.Tag = seedTag
 	pools, err := proveDraw(ctx, q, d)
 	if err != nil {
 		return err
@@ -230,8 +232,8 @@ func proveList(ctx context.Context, q drawRequest, l drawnList, r rule) error {
 // repository has held the record, even if the file was deleted since.
 func drawFromTag(ctx context.Context, q drawRequest) (draw, error) {
 	var d draw
-	if q.Tag != firstCandidateTag {
-		return d, refuse("seed-not-first-candidate", "%q is not %s, the first pushed candidate tag", q.Tag, firstCandidateTag)
+	if q.Tag != seedTag {
+		return d, refuse("seed-not-first-candidate", "%q is not %s, the seed tag", q.Tag, seedTag)
 	}
 	out, err := repoPath(ctx, q.Repo, q.Out)
 	if err != nil {

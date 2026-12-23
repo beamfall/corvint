@@ -15,8 +15,8 @@ Authoritative inputs: change folder `docs/specs/openspec/changes/proof-repositor
 ## Agent digest
 - Claim: One pinned public repository per blocking runner, and one held-out repository per family drawn once by seed from sealed pools, carry the 1.0 selection proof.
 - Status: proposed (2026-11-09; V1-5827; change `proof-repositories`) / partial
-- Exists: `tools/proof-repositories`, seven named manifests, an unhashed rule and four sealed pools under `benchmarks/proof-repositories/`.
-- Blocked on: the owner's acceptance of the suite-time definition in PRR-V1-001, then the rule hash (task 4); a new flow acceptance date from the owner (PRR-V1-003); the first qualification-candidate tag (tasks 6 and 7); the owner's mirrors and flow acceptances.
+- Exists: `tools/proof-repositories`, seven named manifests, a hashed rule and four sealed pools under `benchmarks/proof-repositories/`.
+- Blocked on: the owner's acceptance of `v1.0.0-rc.5` as the seed tag (PRR-V1-004), then that tag (tasks 6 and 7); the owner's mirrors and the flow acceptances due 2026-12-29 (PRR-V1-003).
 - Read next: Requirements; Delivery and traceability; Rollback.
 
 ## User and boundary
@@ -144,9 +144,10 @@ after the mirror is created.
   sealed pools
 
 Owner decision H3 (2026-11-10). One held-out repository per family (Go, JS/TS, Python, Ruby) MUST
-be drawn from that family's sealed pool (PRR-V1-011), once, after the first candidate tag
-(REL-V1-002) is pushed. The seed is the commit SHA of that tag. The draw MUST be deterministic from
-the seed and the sealed pool and reproducible by anyone who holds both. The draw record (seed, pool
+be drawn from that family's sealed pool (PRR-V1-011), once, after the seed tag is pushed. The seed
+tag is `v1.0.0-rc.5` and the seed is the commit SHA of that tag. No other tag seeds the draw:
+`v1.0.0-rc.4` MUST be refused, and there is no fallback to it. The seed tag MUST NOT be deleted or
+moved once it is pushed. The draw MUST be deterministic from the seed and the sealed pool and reproducible by anyone who holds both. The draw record (seed, pool
 hashes, indexes, drawn slugs) MUST be committed before any fault is generated for a drawn
 repository. The drawn list, with each repository's runner, pinned SHA and check results against
 the rule's licence and activity criteria and the untouched rule (PRR-V1-005), and its hash MUST be
@@ -158,6 +159,13 @@ failed check; it MUST NOT be replaced, and no family MUST be redrawn. (G12; owne
 Earlier wording, superseded by H3: owner decision R21 (2026-11-09) named fastapi, solidus and
 payload as a fixed list, with a failing one going back to the owner with a replacement from its
 pool; A14 (decided 2026-11-09 under R42) added helm/helm with alternate go-task/task.
+
+Seed tag, proposed 2026-12-22 and not accepted by the owner: until then this requirement read "once,
+after the first candidate tag (REL-V1-002) is pushed. The seed is the commit SHA of that tag", and
+RCF-V1-001 names that tag as `v1.0.0-rc.4`. That tag was pushed on 2026-12-22 at
+`dadab72333dbd287715a6088f9f3aa0734e8779b`, a commit without the sealed pools. Its SHA was public
+before any published commit held them, so nothing shows that they were not chosen to suit it. The
+proposal changes only which tag seeds the draw.
 
 **Scenario: Same seed, same four**
 - GIVEN four sealed pool files and a candidate tag commit SHA
@@ -174,6 +182,18 @@ pool; A14 (decided 2026-11-09 under R42) added helm/helm with alternate go-task/
 - GIVEN a committed draw record for a seed
 - WHEN a second draw is requested for the same family
 - THEN it refuses with `held-out-already-drawn`
+
+**Scenario: Earlier candidate offered as the seed**
+- GIVEN `v1.0.0-rc.4` pushed, with or without the sealed pools in its commit
+- WHEN a draw, a draw record or a held-out run names that tag
+- THEN the draw and the record are refused with `seed-not-first-candidate` and the run with
+  `held-out-before-rc`, also while `v1.0.0-rc.5` does not exist
+
+**Scenario: Seed tag moved after the draw**
+- GIVEN a committed draw record and `v1.0.0-rc.5` deleted and pushed again on another commit
+- WHEN the record or its list is verified, frozen or used for a held-out run
+- THEN it refuses with `seed-not-first-candidate`, and a second draw to the same record
+  refuses with `held-out-already-drawn`
 
 - `PRR-V1-005`: (proposed 2026-11-09; delivery experimental) Untouched means untouched
 
@@ -199,7 +219,7 @@ as void and MUST NOT be replaced. (G12; owner decision H3 (2026-11-10))
 
 Each drawn held-out repository MUST carry 100 injected faults frozen and hashed before execution,
 produced by the FIH-V1 method (FIH-V1-012). The sets can only be built after the draw, between the
-first candidate tag and the freeze. (G12, G3, owner decision R19 (2026-11-09), owner decision H3
+seed tag (PRR-V1-004) and the freeze. (G12, G3, owner decision R19 (2026-11-09), owner decision H3
 (2026-11-10))
 
 **Scenario: Fault set frozen**
@@ -238,13 +258,14 @@ the seven named repositories' fault sets allow zero known misses. (G12, owner de
 
 - `PRR-V1-009`: (proposed 2026-11-09; delivery partial) Where and when held-out runs happen
 
-Held-out runs MUST run on the benchmark box, on Linux or macOS, only against the M5a
-qualification-candidate tag or an RC tag. The run on the M5a tag gives the results the owner
-uses for demotions before the freeze; the run on the RC tag confirms them. (G12, G1; decided
-2026-11-09 under R42, A18)
+Held-out runs MUST run on the benchmark box, on Linux or macOS, only against the seed tag
+(PRR-V1-004) or a later RC tag. The seed tag takes the place of the M5a qualification-candidate
+tag: the run on it gives the results the owner uses for demotions before the freeze; the run on the
+RC tag confirms them. `v1.0.0-rc.4` does not count. (G12, G1; decided 2026-11-09 under R42, A18;
+seed tag proposed 2026-12-22)
 
 **Scenario: Early run attempt**
-- GIVEN neither a qualification-candidate tag nor an RC tag
+- GIVEN neither the seed tag nor a later RC tag
 - WHEN a held-out run is started
 - THEN it refuses with `held-out-before-rc`
 
@@ -278,7 +299,7 @@ Review release-tasks 16; owner decision H3 (2026-11-10). For each family (Go, JS
 a pool file MUST list at least 5 candidates, each entry stating its runner and the search showing
 it is untouched (the query, its date and the result), and each candidate MUST be checked against the
 held-out rule (licence and activity criteria) and the untouched search. The four pool files MUST be
-hashed and sealed, with their hashes committed, before the first candidate tag is pushed. A sealed
+hashed and sealed, with their hashes committed, before the seed tag (PRR-V1-004) is pushed. A sealed
 pool MUST NOT change; the draw (PRR-V1-004) reads it as sealed.
 
 **Scenario: Short pool**
@@ -321,24 +342,28 @@ pool MUST NOT change; the draw (PRR-V1-004) reads it as sealed.
 - PRR-V1-010, a primary that fails on suite time: the evidence of a swap is one value and not a list
   of runs, so the tool does not apply the definition to it. No recorded swap uses that criterion.
 - PRR-V1-001, an edited rule: every command that reads the rule compares it with each hash
-  committed for that path on main and in the first candidate tag. A copy of the rule at another
-  path, or outside a repository, has no such history; the tool does not detect that.
+  committed for that path on main and in the first candidate tag from the seed tag on. A copy of the
+  rule at another path, or outside a repository, has no such history; the tool does not detect that.
+- PRR-V1-004, the seed tag: the tool compares the record with the tag as it stands now. A draw that
+  was never committed leaves no trace, so a tag moved before the record is committed is not
+  detected. Whoever pushes the tag could also try several commits first and push the one whose draw
+  suits them; H3 has that property for any tag, and the tool cannot see it.
 
 ## Delivery and traceability
 
 | Requirement | Task | Implementation | Evidence |
 |---|---|---|---|
-| PRR-V1-001 | 4 | `rule.go`, `suite.go`; seven repositories pass, rule not hashed | `TestGreenRate_PRR_V1_001`, `TestRuleHashMismatch_PRR_V1_001`, `TestRuleCriteria_PRR_V1_001`, `TestHashRule_PRR_V1_001_002`, `TestFreezeListNeedsHashedRule_PRR_V1_001_004`, `TestRuleStatesEveryField_PRR_V1_001`, `TestHashedRuleBinds_PRR_V1_001`, `TestEditedRuleRefusedEverywhere_PRR_V1_001`, `TestSuiteTimeIsTheMedian_PRR_V1_001`, `TestSuiteTimeLimitReadsTheMedian_PRR_V1_001`, `TestSuiteTimeRefusals_PRR_V1_001_002`, `TestSuiteTimeAccepts_PRR_V1_001_002`, `TestRuleBindsSuiteDefinition_PRR_V1_001` |
+| PRR-V1-001 | 4 | `rule.go`, `suite.go`; seven repositories pass, rule hashed 2026-12-22 | `TestGreenRate_PRR_V1_001`, `TestRuleHashMismatch_PRR_V1_001`, `TestRuleCriteria_PRR_V1_001`, `TestHashRule_PRR_V1_001_002`, `TestFreezeListNeedsHashedRule_PRR_V1_001_004`, `TestRuleStatesEveryField_PRR_V1_001`, `TestHashedRuleBinds_PRR_V1_001`, `TestEditedRuleRefusedEverywhere_PRR_V1_001`, `TestSuiteTimeIsTheMedian_PRR_V1_001`, `TestSuiteTimeLimitReadsTheMedian_PRR_V1_001`, `TestSuiteTimeRefusals_PRR_V1_001_002`, `TestSuiteTimeAccepts_PRR_V1_001_002`, `TestRuleBindsSuiteDefinition_PRR_V1_001` |
 | PRR-V1-002 | 4 | `manifest.go`, `rule.go`, `suite.go`; seven manifests, all pass | `TestObservationStates_PRR_V1_002`, `TestSwap_PRR_V1_002_010`, `TestCommittedRecords_PRR_V1_002_PRR_V1_011`, `TestHashRuleChecksSwaps_PRR_V1_002_010`, `TestSuiteTimeRefusals_PRR_V1_001_002`, `TestSuiteTimeAccepts_PRR_V1_001_002` |
 | PRR-V1-003 | 3 | `manifest.go`, `fetch.go`; image digests, six toolchain versions, mirrors and flow file open | `TestPinMismatch_PRR_V1_003`, `TestPinUnavailable_PRR_V1_003`, `TestFlowFileFrozen_PRR_V1_003`, `TestMirrorNotAssumed_PRR_V1_003`, `TestFetchAtPin_PRR_V1_003`, `TestVersionRangeIsOpen_PRR_V1_003` |
-| PRR-V1-004 | 6 | `draw.go`; real draw NOT_RUN | `TestDeterministicDraw_PRR_V1_004`, `TestNoRedraw_PRR_V1_004`, `TestVerifyDraw_PRR_V1_004`, `TestDrawnList_PRR_V1_004_005`, `TestDrawIsProvedFromTag_PRR_V1_004`, `TestFreezeListNeedsHashedRule_PRR_V1_001_004`, `TestDrawEvidenceIsStated_PRR_V1_004_005`, `TestFixtureListIsMarked_PRR_V1_004`; no real seed yet |
+| PRR-V1-004 | 6 | `draw.go`; real draw NOT_RUN | `TestDeterministicDraw_PRR_V1_004`, `TestNoRedraw_PRR_V1_004`, `TestVerifyDraw_PRR_V1_004`, `TestDrawnList_PRR_V1_004_005`, `TestDrawIsProvedFromTag_PRR_V1_004`, `TestFreezeListNeedsHashedRule_PRR_V1_001_004`, `TestDrawEvidenceIsStated_PRR_V1_004_005`, `TestFixtureListIsMarked_PRR_V1_004`, `TestEarlierCandidateNeverSeeds_PRR_V1_004`, `TestMovedSeedTagRefused_PRR_V1_004`; no real seed yet |
 | PRR-V1-005 | 5 | `pools.go`, `draw.go`; searches recorded per entry | `TestSealPools_PRR_V1_005_011`, `TestDrawnList_PRR_V1_004_005`, `TestDrawEvidenceIsStated_PRR_V1_004_005` |
 | PRR-V1-006 | 7 | not yet built | NOT_RUN |
 | PRR-V1-007 | 8 | `heldout.go`; no held-out run yet | `TestE2EUnnarrowed_PRR_V1_007`, `TestHeldoutGate_PRR_V1_007_009`, `TestE2EInventoryIsCovered_PRR_V1_007_008` |
 | PRR-V1-008 | 8 | `heldout.go`; no verdict yet | `TestMissBound_PRR_V1_008`, `TestRefusalCeiling_PRR_V1_008`, `TestRerunComparison_PRR_V1_008`, `TestOtherBlocks_PRR_V1_007_008`, `TestRunEvidenceIsStated_PRR_V1_008`, `TestE2EInventoryIsCovered_PRR_V1_007_008`, `TestFixtureVerdictIsNoPass_PRR_V1_008`, `TestRealVerdictNeedsGate_PRR_V1_008_009` |
 | PRR-V1-009 | 8 | `heldout.go`; no held-out run yet | `TestHeldoutRunIsBound_PRR_V1_009`, `TestHeldoutGate_PRR_V1_007_009`, `TestGateRecordBindsRun_PRR_V1_009`, `TestRealVerdictNeedsGate_PRR_V1_008_009` |
 | PRR-V1-010 | 4 | `rule.go`; five swaps recorded, Playwright by the owner's answer | `TestSwap_PRR_V1_002_010`, `TestSwapEvidenceFails_PRR_V1_010`, `TestSwapUnmeasurable_PRR_V1_010`, `TestHashRuleChecksSwaps_PRR_V1_002_010` |
-| PRR-V1-011 | 5 | `pools.go`; four pools sealed 2026-12-22 | `TestSealedPoolUnchanged_PRR_V1_011`, `TestSealCommand_PRR_V1_011`, `TestCommittedRecords_PRR_V1_002_PRR_V1_011`, `TestSupersededDraftIsNoSeal_PRR_V1_011`, `TestCommittedSealBinds_PRR_V1_011`, `TestUnreadableSealRefused_PRR_V1_011` |
+| PRR-V1-011 | 5 | `pools.go`; four pools sealed 2026-12-22 | `TestSealedPoolUnchanged_PRR_V1_011`, `TestSealCommand_PRR_V1_011`, `TestCommittedRecords_PRR_V1_002_PRR_V1_011`, `TestSupersededDraftIsNoSeal_PRR_V1_011`, `TestCommittedSealBinds_PRR_V1_011`, `TestUnreadableSealRefused_PRR_V1_011`, `TestEarlierCandidateIsNoSeal_PRR_V1_011` |
 
 Implementation files are in `tools/proof-repositories/`. The delivery record is
 `docs/build-log/2026-12-22-proof-repositories.md`.

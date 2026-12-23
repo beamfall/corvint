@@ -13,14 +13,15 @@ Status: proposed (2026-11-09). Requirement text lives in `specs/proof-repositori
    (2026-11-10)): one repository per family (Go, JS/TS, Python, Ruby), drawn from a sealed, hashed
    pool per family. This replaces the fixed list of owner decision R21 (2026-11-09) (fastapi,
    solidus, payload) and the Go choice of A14 (helm, alternate go-task), and returns to the
-   draw that the plan's earlier text described, with a new seed: the commit SHA of the first
-   pushed candidate tag (REL-V1-002) instead of the RC SHA. A drawn repository gets the treatment
-   decided earlier for the fixed list (100 faults, the 50-PR replay).
+   draw that the plan's earlier text described, with a new seed: the commit SHA of the seed tag
+   instead of the RC SHA. H3 names the first pushed candidate tag (REL-V1-002); `v1.0.0-rc.5` is
+   proposed in its place (see "The seed tag"). A drawn repository gets the treatment decided
+   earlier for the fixed list (100 faults, the 50-PR replay).
 5. fastapi, solidus, payload, helm and go-task are pool candidates, not a fixed list. They stay
    out of the named set and out of its alternates while they are in a pool (PRR-V1-002).
 6. Candidate pools of at least 5 candidates per family, runner stated per entry, untouched search
    recorded (review release-tasks 16), each candidate checked against the held-out rule, the pool
-   file hashed and sealed before the first candidate tag is pushed (PRR-V1-011).
+   file hashed and sealed before the seed tag is pushed (PRR-V1-011).
 7. Held-out sets carry N = 100 faults, block above 3 misses, and cap excluded tests at 5 percent
    (owner decision R19 (2026-11-09)).
 8. Cypress is dropped from 1.0 and listed as post-1.0 (owner decision R6 (2026-11-09)).
@@ -42,8 +43,8 @@ Status: proposed (2026-11-09). Requirement text lives in `specs/proof-repositori
 PRR-V1-004 requires only that the draw is deterministic from the seed and the sealed pool and that
 anyone can reproduce it. The exact algorithm below is proposed and not yet accepted:
 
-1. Seed: the 40-character lowercase hexadecimal commit SHA of the first pushed candidate tag
-   (REL-V1-002), taken as its ASCII text.
+1. Seed: the 40-character lowercase hexadecimal commit SHA of the seed tag, `v1.0.0-rc.5`, taken as
+   its ASCII text.
 2. Pool: the sealed pool file of one family, entries sorted by slug (`owner/repo`, lowercase,
    byte order).
 3. Index: SHA-256 of the seed text followed directly by the family name (`go`, `js-ts`, `python`,
@@ -56,11 +57,36 @@ The draw is run once. A rebuild or a later candidate tag does not change the see
 (REL-V1-014). A reader who has the seed and the sealed pool files reproduces the four results with
 `sha256sum` and one modulo.
 
+## The seed tag (proposed 2026-12-22, pending the owner)
+
+H3 seeds the draw with the first pushed candidate tag, and RCF-V1-001 makes that `v1.0.0-rc.4`. The
+draw is fair only if the pools are fixed in a commit that exists before the seed can be known.
+`v1.0.0-rc.4` was pushed on 2026-12-22 at `dadab72333dbd287715a6088f9f3aa0734e8779b` without the
+pools, so every draw from it refuses with `pool-not-sealed-before-tag`. Dropping that check is no
+remedy: the SHA is public, and anyone could compute the draw for a pool before sealing it.
+
+Proposal: the seed tag is `v1.0.0-rc.5`, by name and with no fallback. The pools must be in the commit
+it tags. "The first candidate tag that holds the pools" was rejected, because whoever tags could then
+pass over a candidate whose draw does not suit them. If `v1.0.0-rc.5` is also tagged without the
+pools, the draw refuses again and the owner has to decide again.
+
+A respin takes a new number (RCF-V1-002), so it leaves the seed alone. If `v1.0.0-rc.5` itself is
+deleted and pushed on another commit after the draw, the committed record and list are refused with
+`seed-not-first-candidate` and a second draw to the same file with `held-out-already-drawn`. The draw
+is then void until the original tag is restored.
+
+The error code `seed-not-first-candidate` keeps its name, because error codes are frozen.
+
+If the owner accepts, these texts outside this change still name the old tag and need the owner's
+amendment: REL-V1-002 (seed of the draw), RCF-V1-001 and RCF-V1-002 (`v1.0.0-rc.4` as the seed),
+PROD-INT-008 and decision H3 in the product plan, and the "first candidate tag" wording in FIH-V1.
+They are not edited here.
+
 ## Schedule risk (stated, not decided)
 
-The seed does not exist until the first candidate tag is pushed, so the drawn repositories are
+The seed does not exist until the seed tag is pushed, so the drawn repositories are
 unknown before then. Their pins, check results, 100-fault sets and 50-PR replay lists can only be
-built after that tag, between the candidate tag and the freeze. `fault-injection-harness` carries
+built after that tag, between it and the freeze. `fault-injection-harness` carries
 the matching cost (FIH-V1-010, FIH-V1-012). The pool seal before the tag is the work that can be
 done early: candidate checks and untouched searches. Whether the time between tag and freeze fits
 the M7 window and the 96 host-hour budget is NOT_OBSERVED.
@@ -156,7 +182,7 @@ is no longer untouched under G12 and must not enter any held-out pool.
 - Measured rule values for each named repository, then the committed `rule.json` with hash; seven
   named manifests with measured values and sources.
 - Four sealed pool files of at least 5 candidates each, with their hashes committed before the
-  first candidate tag; the draw record (seed, indexes, drawn slugs); and the drawn list with
+  seed tag; the draw record (seed, indexes, drawn slugs); and the drawn list with
   each repository's pin, check results and hash.
 - The JupyterLab flow file hash in its manifest, with 10 flows and at least 40 accepted links
   (A16), and the seven mirror URLs once the owner has created the mirrors (N4).

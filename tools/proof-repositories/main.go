@@ -55,7 +55,7 @@ func commands() []subcommand {
 		{"seal-pools", "check and hash the four held-out pools (PRR-V1-005, 011)",
 			"[--rule FILE] [--named DIR] [--pools DIR]", "--named " + manifestsDir, setupSealPools},
 		{"draw", "draw one repository per family, once (PRR-V1-004)",
-			"(--tag TAG | --fixture-seed SHA) [--pools DIR] --out FILE", "--tag " + firstCandidateTag + " --out " + poolsDir + "/draw.json", setupDraw},
+			"(--tag TAG | --fixture-seed SHA) [--pools DIR] --out FILE", "--tag " + seedTag + " --out " + poolsDir + "/draw.json", setupDraw},
 		{"verify-draw", "recompute a draw from its seed and the sealed pools (PRR-V1-004)",
 			"--draw FILE [--pools DIR] [--repo DIR] [--remote NAME]", "--draw " + poolsDir + "/draw.json", setupVerifyDraw},
 		{"freeze-list", "write and hash the drawn list with its check results (PRR-V1-004, 005)",
@@ -63,7 +63,7 @@ func commands() []subcommand {
 			"--draw " + poolsDir + "/draw.json --checks checks.json --out " + poolsDir + "/list.json", setupFreezeList},
 		{"gate-heldout", "allow or refuse one held-out run (PRR-V1-007, 009)",
 			"--tag TAG --list FILE [--rule FILE] [--pools DIR] --family FAMILY --checkout DIR --box NAME [--out FILE]",
-			"--tag " + firstCandidateTag + " --list " + poolsDir + "/list.json --family go --checkout /tmp/held --box windows-wsl2", setupGateHeldout},
+			"--tag " + seedTag + " --list " + poolsDir + "/list.json --family go --checkout /tmp/held --box windows-wsl2", setupGateHeldout},
 		{"plan-e2e", "select every E2E test of a held-out repository (PRR-V1-007)",
 			"--tests FILE [--out FILE]", "--tests e2e-tests.txt", setupPlanE2E},
 		{"verdict", "apply the held-out blocking conditions to two runs (PRR-V1-008)",
@@ -148,7 +148,7 @@ func poolsFlag(fs *flag.FlagSet) *string {
 // fixtureNotice marks the output of every command that ran on a fixture.
 const fixtureNotice = "FIXTURE %s; not release evidence\n"
 
-// candidateFlags name where the first candidate tag is read.
+// candidateFlags name where the seed tag is read.
 func candidateFlags(fs *flag.FlagSet, q *drawRequest) {
 	fs.StringVar(&q.Repo, "repo", ".", "Corvint repository that holds the tag and the pools")
 	fs.StringVar(&q.Remote, "remote", "origin", "remote that must have the tag")
@@ -365,7 +365,7 @@ func reportDraw(w io.Writer, d draw) {
 func setupDraw(fs *flag.FlagSet) ([]*string, func(context.Context, io.Writer) error) {
 	var q drawRequest
 	candidateFlags(fs, &q)
-	fs.StringVar(&q.Tag, "tag", "", "first pushed candidate tag, whose commit is the seed")
+	fs.StringVar(&q.Tag, "tag", "", "seed tag "+seedTag+", whose commit is the seed")
 	seed := fs.String("fixture-seed", "", "rehearse with this 40-digit seed; the record is marked as a fixture")
 	fs.StringVar(&q.Out, "out", "", "draw record to create")
 	return []*string{&q.Pools, &q.Out}, func(ctx context.Context, w io.Writer) error {
@@ -460,7 +460,7 @@ func setupGateHeldout(fs *flag.FlagSet) ([]*string, func(context.Context, io.Wri
 	fs.StringVar(&q.Remote, "remote", "origin", "remote that must have the tag")
 	fs.StringVar(&q.Tag, "tag", "", "candidate tag that is checked out")
 	fs.StringVar(&q.List, "list", "", "frozen drawn list")
-	fs.StringVar(&q.Pools, "pools", poolsDir, "directory of the four pool files, read at "+firstCandidateTag)
+	fs.StringVar(&q.Pools, "pools", poolsDir, "directory of the four pool files, read at "+seedTag)
 	fs.StringVar(&q.Rule, "rule", ruleFile, "hashed selection rule")
 	fs.StringVar(&q.Family, "family", "", "go, js-ts, python or ruby")
 	fs.StringVar(&q.Checkout, "checkout", "", "held-out repository checkout")
