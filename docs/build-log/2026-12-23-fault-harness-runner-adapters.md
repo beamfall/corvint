@@ -8,9 +8,19 @@ held-out repository of another family could give no evidence. Four more adapters
 
 ## Decisions
 
-- **The unit is the string the plan prints.** `typescript:<runner>:<file>`, `ruby:rspec:<stem>`,
-  `ruby:minitest:<stem>` and `ruby:rails-test:<stem>`. `testid.FromUnit` maps a unit to its file.
-  A unit of another runner, and a path holding `#`, are refused.
+- **The unit is the canonical file ID, `<runner>:<file>`.** `planEntries` turns the plan's own units
+  (`typescript:<runner>:<file>`, `ruby:rspec:<stem>`, `ruby:minitest:<stem>`, `ruby:rails-test:<stem>`)
+  into these, so an adapter must report the same string or every kill reads as a miss. The adapters
+  first used the plan's own strings; one test now follows a unit from the planner plugin through
+  `planEntries` to the adapter. Any other unit, and a path holding `#`, are refused.
+- **A file whose runner the planner does not know stops the case.** `typescript:unknown:<file>` in a
+  bounded plan was already an error; it now names every such file. A plan can also omit the file, or
+  be unbounded, so the harness compares the planner's own listing of the tree with the tests that ran.
+  An unknown file the measured runner did not run belongs to another runner and is no error.
+- **A runner's version is asked only by a command that cannot fetch it.** `bundle exec` can install
+  gems and plain `npx` can download, so neither has a default. `rspec --version` prints the versions
+  of its parts, so a match could come from the wrong part. These need `--observe`, and the refusal
+  says so.
 - **No new report parser.** Vitest and Jest use the runner contract's parser, RSpec and Minitest the
   strict `dynamic.RubySelectionReport`. The contract's RSpec parser gives file outcomes only and its
   Minitest parser is not implemented.
@@ -37,8 +47,12 @@ held-out repository of another family could give no evidence. Four more adapters
 
 ## Not covered
 
-- `run.go` keeps only plan units that start with `<runner>:`. Plans print `typescript:vitest:` and
-  the like, so a plan's units reach none of these adapters until that filter changes.
-- The JavaScript planner names a unit `typescript:unknown:<file>` when it cannot tell the runner. The
-  adapters refuse such a unit.
-- Minitest 6 was not run.
+- Jest and RSpec were run only as fake runners with hand-written reports; neither is on the test host.
+- Minitest 6 and a real Rails application were not run.
+
+## End-to-end check
+
+`fault-harness run` on two throwaway repositories, each with two source files and a test file for
+each, one changed-line fault (`+` to `-`), real `corvint affected` plans. Vitest 2.1.9 and
+Minitest 5.20.0 (Ruby 3.3.14) both gave a `NARROWED` plan of one unit out of two, one confirmed kill
+and no miss.

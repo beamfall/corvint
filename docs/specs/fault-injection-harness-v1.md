@@ -248,11 +248,15 @@ release block itself is the verdict of FIH-V1-007. Planned units become canonica
 `testid.UnitRunner` and `testid.FromUnit`, and `python:<module>` units through `python.TestFiles`,
 the planner's own naming. A unit of an unknown kind or namespace, a unit of the measured runner that
 names no tracked test file, and in a bounded vitest, jest or Playwright plan a test file whose
-runner Corvint could not name, are errors, not skips. Units of other runners, driver targets and CI
+runner Corvint could not name, are errors, not skips. The last is a planner defect: the error names
+every such file. A vitest or jest case also stops with that error, whatever the plan's scope, when
+the runner ran tests of a file the planner lists as `typescript:unknown:<file>`, planned or not, so
+such a file is never dropped and never counted as a miss. Units of other runners, driver targets and CI
 jobs are not run and are counted in the fault's `planOther`. A planned unit in which the runner found
 no test (a `conftest.py`, for example) stays in `plan`, is listed in `planNoTests` and is not run.
 Tests: `TestKillConfirmationAndMiss_FIH_V1_005_006`, `TestPlanEntriesOfRealUnits_FIH_V1_006_008`,
-`TestPlanEntriesRefuse_FIH_V1_006`, `TestUnitWithoutTests_FIH_V1_006`.
+`TestPlanEntriesRefuse_FIH_V1_006`, `TestUnknownRunnerFiles_FIH_V1_006`,
+`TestUnitWithoutTests_FIH_V1_006`.
 
 - `FIH-V1-007`: (accepted automatically under G14, decision 0596; V1-5405) PRs are counted and the wording is fixed
 
@@ -306,10 +310,12 @@ compiled-in runner contract that runs a named test set at a commit and returns a
 Delivery: partly delivered: the compiled-in contract (`Adapter`: run a named test set in a tree,
 return per-test outcomes) and the `runner-adapter-missing` refusal for any runner without an
 adapter. The Go, pytest (PYR-V1-010, V1-5456), Vitest, Jest, RSpec and Minitest (V1-5827) adapters
-exist; the Playwright adapter is task 6 and not yet built. Tests: `TestAdapterContract_FIH_V1_008`,
+exist; the Playwright adapter is task 6 and not yet built. The last four report tests under the
+canonical unit the plan is read into, `<runner>:<file>`, and refuse any other unit. Tests: `TestAdapterContract_FIH_V1_008`,
 `TestPYRV1010PytestHarnessAdapter`, `TestJestShapeAdapters_FIH_V1_008`,
 `TestJestAdapterNamePattern_FIH_V1_008`, `TestRSpecAdapter_FIH_V1_008`,
-`TestMinitestAdapter_FIH_V1_008`, `TestMinitestAdapterRealRuby_FIH_V1_008`.
+`TestMinitestAdapter_FIH_V1_008`, `TestMinitestAdapterRealRuby_FIH_V1_008`,
+`TestAdapterUnitsMatchPlan_FIH_V1_006_008`.
 
 - `FIH-V1-009`: (accepted automatically under G14, decision 0596; V1-5405) Pinned and reproducible
 
@@ -326,13 +332,16 @@ with the pre-registration's repository SHA, the lockfile bytes at the pin and th
 versions, browser build and image digest, and refuses with `pin-mismatch` before any clone or run.
 It refuses in the same way a pin the manifest leaves open (`NOT_OBSERVED` or a version range) and a
 pin nobody observed on this host. The version of the toolchain that runs the suite is asked of the
-same command; every other pin needs `--observe NAME=COMMAND`. A held-out set is refused without a
+same command for go, pytest, vitest, jest and minitest, the last three only when the command cannot
+fetch anything (`vitest`, `jest` or `npx --no-install` of either; `ruby` for minitest); every other
+pin, rspec's included, needs `--observe NAME=COMMAND`, and the refusal says why. A held-out set is refused without a
 manifest; another run without one prints `pins: NOT_CHECKED`. Case heads whose lockfile differs from
 the pin's are listed in the results (`lockfileDrift`) and not refused. No committed manifest has all
 its pins yet, so no real manifest passes. The harness checks out each case at its full commit SHA
 and excludes a case whose pin cannot be checked out as `pin-unavailable`, recording the refusal as
 the case's `excludedEvidence`. Tests: `TestPinMismatch_FIH_V1_009`, `TestReportsVersion_FIH_V1_009`,
-`TestHeldOutNeedsManifest_FIH_V1_009`, `TestCloneStopped_FIH_V1_005_008_014`.
+`TestRunnerVersionCommands_FIH_V1_009`, `TestHeldOutNeedsManifest_FIH_V1_009`,
+`TestCloneStopped_FIH_V1_005_008_014`.
 
 - `FIH-V1-010`: (accepted automatically under G14, decision 0596; V1-5405) Cost check in two steps, then one PR per runner first
 
@@ -508,10 +517,10 @@ proven` until it does. Test: `TestVerdictGranularity_FIH_V1_015`.
 | FIH-V1-003 | 3 | `tools/fault-harness/faults.go` | `TestChangedLineSites_FIH_V1_003`, `TestFaultsOnChangedLinesInGit_FIH_V1_003` |
 | FIH-V1-004 | 5 | `tools/fault-harness/baseline.go`, `run.go`, `verdict.go` | `TestBaselineQuarantine_FIH_V1_004`, `TestRunSealedSet_FIH_V1_004_005_006`, `TestVerdictFailClosed_FIH_V1_004_014` |
 | FIH-V1-005 | 3 | `tools/fault-harness/run.go`, `adapter.go`, `exec.go` | `TestKillConfirmationAndMiss_FIH_V1_005_006`, `TestGoOutcomesFailClosed_FIH_V1_005`, `TestFaultedRunStopped_FIH_V1_005_014`, `TestStopError_FIH_V1_005`, `TestCloneStopped_FIH_V1_005_008_014`, `TestInventedKill_FIH_V1_005_010` |
-| FIH-V1-006 | 3 | `tools/fault-harness/run.go`, `internal/testid/legacy.go`, `internal/liveverify/affected/python/python.go` | `TestKillConfirmationAndMiss_FIH_V1_005_006`, `TestGoParityWithOracle_FIH_V1_011`, `TestPlanEntriesOfRealUnits_FIH_V1_006_008`, `TestPlanEntriesRefuse_FIH_V1_006`, `TestUnitWithoutTests_FIH_V1_006` |
+| FIH-V1-006 | 3 | `tools/fault-harness/run.go`, `internal/testid/legacy.go`, `internal/liveverify/affected/python/python.go` | `TestKillConfirmationAndMiss_FIH_V1_005_006`, `TestGoParityWithOracle_FIH_V1_011`, `TestPlanEntriesOfRealUnits_FIH_V1_006_008`, `TestPlanEntriesRefuse_FIH_V1_006`, `TestUnknownRunnerFiles_FIH_V1_006`, `TestUnitWithoutTests_FIH_V1_006` |
 | FIH-V1-007 | 7 | `tools/fault-harness/verdict.go`, `cmds.go`, `seal.go` | `TestVerdictCountsAndSentence_FIH_V1_007_014`, `TestVerdictCommand_FIH_V1_007`, `TestVerdictBoundToSeal_FIH_V1_002_007_014`, `TestRunSealedSet_FIH_V1_004_005_006` |
-| FIH-V1-008 | 6 | `tools/fault-harness/adapter.go` (Go), `tools/fault-harness/pytest_adapter.go` (pytest, PYR-V1-010), `jest_shape_adapter.go`, `rspec_adapter.go`, `minitest_adapter.go`, `runner_report.go` | `TestAdapterContract_FIH_V1_008`, `TestCloneStopped_FIH_V1_005_008_014`, `TestPYRV1010PytestHarnessAdapter`, `TestPlanEntriesOfRealUnits_FIH_V1_006_008`, `TestJestShapeAdapters_FIH_V1_008`, `TestRSpecAdapter_FIH_V1_008`, `TestMinitestAdapter_FIH_V1_008`; Playwright not yet built |
-| FIH-V1-009 | 6 | `tools/fault-harness/pins.go`, `cmds.go` | `TestPinMismatch_FIH_V1_009`, `TestReportsVersion_FIH_V1_009`, `TestHeldOutNeedsManifest_FIH_V1_009`, `TestCostMeasures_FIH_V1_009_010` |
+| FIH-V1-008 | 6 | `tools/fault-harness/adapter.go` (Go), `tools/fault-harness/pytest_adapter.go` (pytest, PYR-V1-010), `jest_shape_adapter.go`, `rspec_adapter.go`, `minitest_adapter.go`, `runner_report.go` | `TestAdapterContract_FIH_V1_008`, `TestCloneStopped_FIH_V1_005_008_014`, `TestPYRV1010PytestHarnessAdapter`, `TestPlanEntriesOfRealUnits_FIH_V1_006_008`, `TestJestShapeAdapters_FIH_V1_008`, `TestRSpecAdapter_FIH_V1_008`, `TestMinitestAdapter_FIH_V1_008`, `TestAdapterUnitsMatchPlan_FIH_V1_006_008`; Playwright not yet built |
+| FIH-V1-009 | 6 | `tools/fault-harness/pins.go`, `cmds.go` | `TestPinMismatch_FIH_V1_009`, `TestReportsVersion_FIH_V1_009`, `TestRunnerVersionCommands_FIH_V1_009`, `TestHeldOutNeedsManifest_FIH_V1_009`, `TestCostMeasures_FIH_V1_009_010` |
 | FIH-V1-010 | 6 | `tools/fault-harness/run.go`, `baseline.go`, `cmds.go`; the cost check has not run | `TestCostMeasures_FIH_V1_009_010`, `TestOneBaselinePerPin_FIH_V1_010`, `TestInventedKill_FIH_V1_005_010` |
 | FIH-V1-011 | 3 | `tools/fault-harness/aeo.go`, `main.go` | `TestGoParityWithOracle_FIH_V1_011` |
 | FIH-V1-012 | 9 | `tools/fault-harness/heldout.go`; no held-out set yet | `TestHeldoutRunCases_FIH_V1_012`, `TestHeldoutRunRefusals_FIH_V1_012`, `TestHeldoutRunCommand_FIH_V1_012`, `TestHeldoutRunMatchesReader_FIH_V1_012` |

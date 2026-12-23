@@ -23,11 +23,9 @@ import (
 
 var defaultRSpec = []string{"bundle", "exec", "rspec"}
 
-const rspecUnit = "ruby:rspec:"
-
 // rspecAdapter drives RSpec with the contract's report arguments and the
-// strict reader of its JSON report (FIH-V1-008). The unit is the plan's,
-// `ruby:rspec:<file without .rb>`. The name is the example's position in
+// strict reader of its JSON report (FIH-V1-008). The unit is the
+// canonical ID of the file, `rspec:<file>`. The name is the example's position in
 // RSpec's own rerun ID, `[1:2]`: it selects one example whatever its
 // description holds, and two examples may share a description.
 type rspecAdapter struct {
@@ -119,7 +117,8 @@ func (a rspecAdapter) Run(ctx context.Context, root string, entries []planEntry)
 			return nil, fmt.Errorf("rspec example ID %q has no position", t.ID)
 		}
 		file := path.Clean(t.ID[:at])
-		if !testid.CleanFile(file) || path.Ext(file) != ".rb" || strings.Contains(file, "#") {
+		unit, err := testid.New(testid.RSpec, file)
+		if err != nil || path.Ext(file) != ".rb" || strings.Contains(file, "#") {
 			return nil, fmt.Errorf("rspec example file %q names no unit of this tree", t.ID[:at])
 		}
 		o, err := rubyOutcome(t)
@@ -127,7 +126,7 @@ func (a rspecAdapter) Run(ctx context.Context, root string, entries []planEntry)
 			return nil, err
 		}
 		failing = failing || o == Fail
-		if id := rspecUnit + strings.TrimSuffix(file, ".rb") + "#" + t.ID[at:]; entries == nil || selects(entries, id) {
+		if id := unit.String() + "#" + t.ID[at:]; entries == nil || selects(entries, id) {
 			result[id] = o
 		}
 	}
@@ -152,7 +151,7 @@ func rubyOutcome(t testrunner.Test) (Outcome, error) {
 // DependentUnits returns every spec file of the tree, the conservative
 // superset.
 func (a rspecAdapter) DependentUnits(ctx context.Context, root string, _ []string) ([]string, error) {
-	units, err := unitsOf(ctx, ruby.New(), root, rspecUnit)
+	units, err := unitsOf(ctx, ruby.New(), root, testid.RSpec)
 	if err != nil {
 		return nil, err
 	}

@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"path"
 	"regexp"
 	"slices"
 	"strings"
@@ -76,13 +77,49 @@ func versionCommands(runner string, opt adapterOptions) map[string][]string {
 		}
 		return map[string][]string{name: slices.Concat(argv[:at], version)}
 	}
+	// program is argv up to the runner's own program, or nil when argv does
+	// not name it directly: a package manager can fetch what it is asked for.
+	program := func(argv []string) []string {
+		switch {
+		case len(argv) > 0 && path.Base(argv[0]) == runner:
+			return argv[:1]
+		case len(argv) > 2 && slices.Equal(argv[:3], []string{"npx", "--no-install", runner}):
+			return argv[:3]
+		}
+		return nil
+	}
 	switch runner {
+	case "vitest", "jest":
+		argv := opt.Vitest
+		if runner == "jest" {
+			argv = opt.Jest
+		}
+		if at := program(argv); at != nil {
+			return map[string][]string{runner: slices.Concat(at, []string{"--version"})}
+		}
+	case "minitest":
+		if len(opt.Minitest) > 0 && path.Base(opt.Minitest[0]) == "ruby" {
+			return map[string][]string{
+				"ruby":     {opt.Minitest[0], "--version"},
+				"minitest": slices.Concat(opt.Minitest, []string{"-e", "require 'minitest'; puts Minitest::VERSION"}),
+			}
+		}
 	case "go":
 		return ask("go", opt.GoTest, []string{"test"}, []string{"env", "GOVERSION"})
 	case "pytest":
 		return ask("python", opt.Pytest, []string{"-m", "pytest"}, []string{"--version"})
 	}
 	return nil
+}
+
+// observeReasons say why a pin has no default observer.
+var observeReasons = map[string]string{
+	"vitest":     "it is asked only of `vitest` itself or `npx --no-install vitest`, because another command may fetch it",
+	"jest":       "it is asked only of `jest` itself or `npx --no-install jest`, because another command may fetch it",
+	"rspec":      "`rspec --version` prints the versions of its parts, which cannot be told from its own",
+	"minitest":   "it is asked only of a --minitest command that starts with ruby, because `bundle exec` may install gems",
+	"ruby":       "it is asked only of a --minitest command that starts with ruby, because `bundle exec` may install gems",
+	"playwright": "the harness has no playwright adapter, so it knows no command that runs the suite",
 }
 
 var exactPin = regexp.MustCompile(`^v?[0-9]+(\.[0-9]+){2,}([-+][0-9A-Za-z.+-]+)?$`)
@@ -187,7 +224,11 @@ func checkPins(ctx context.Context, p loadedPreregistration, m pinManifest, sour
 			argv = defaults[pin]
 		}
 		if argv == nil {
-			return "", refuse("pin-mismatch", "nothing observes %s; pass --observe %s=COMMAND", pin, pin)
+			why := ""
+			if reason := observeReasons[pin]; reason != "" {
+				why = ": " + reason
+			}
+			return "", refuse("pin-mismatch", "nothing observes %s; pass --observe %s=COMMAND%s", pin, pin, why)
 		}
 		out, err := command(ctx, source, 2*time.Minute, argv...)
 		if stopped(ctx, err) {

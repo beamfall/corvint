@@ -19,16 +19,11 @@ import (
 
 var defaultMinitest = []string{"bundle", "exec", "ruby", "-Itest", "-Ilib"}
 
-const (
-	minitestUnit  = "ruby:minitest:"
-	railsTestUnit = "ruby:rails-test:"
-)
-
 // minitestAdapter runs each Minitest file in its own process with the
 // repository's own Minitest reporter (FIH-V1-008). The report names a class
 // and a method but no file, so one file per process is what ties a test to
-// its unit, `ruby:minitest:<file without .rb>` or `ruby:rails-test:<...>` as
-// the plan names it. The name is `Class#method`.
+// its unit, the canonical ID `minitest:<file>`, which is also that of a file
+// the plan prints as `ruby:rails-test:`. The name is `Class#method`.
 type minitestAdapter struct {
 	ruby    []string
 	scope   []string // whole-suite files or directories; see inScope
@@ -56,7 +51,7 @@ func (a minitestAdapter) Run(ctx context.Context, root string, entries []planEnt
 	selected := map[string][]string{} // unit to names, nil for the whole file
 	var units []string
 	if entries == nil {
-		files, err := unitsOf(ctx, ruby.New(), root, minitestUnit, railsTestUnit)
+		files, err := unitsOf(ctx, ruby.New(), root, testid.Minitest)
 		if err != nil {
 			return nil, err
 		}
@@ -174,7 +169,7 @@ func (a minitestAdapter) runFile(ctx context.Context, root, unit, file string, n
 // DependentUnits returns every Minitest file of the tree, the conservative
 // superset.
 func (a minitestAdapter) DependentUnits(ctx context.Context, root string, _ []string) ([]string, error) {
-	units, err := unitsOf(ctx, ruby.New(), root, minitestUnit, railsTestUnit)
+	units, err := unitsOf(ctx, ruby.New(), root, testid.Minitest)
 	if err != nil {
 		return nil, err
 	}

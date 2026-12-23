@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/Beamfall/corvint/internal/liveverify/affected"
+	"github.com/Beamfall/corvint/internal/liveverify/affected/typescript"
 	"github.com/Beamfall/corvint/internal/testid"
 )
 
@@ -85,31 +86,93 @@ func checkRan(runner string, entries []planEntry, result RunResult) (RunResult, 
 	return result, nil
 }
 
-// unitFile is the test file of a plan unit of runner. A path holding `#`
-// cannot be told from the test name in `UNIT#NAME`, so it is refused.
+// unitFile is the test file of a unit of runner: the canonical file-level ID
+// `<runner>:<file>` planEntries writes. A path holding `#` cannot be told from
+// the test name in `UNIT#NAME`, so it is refused.
 func unitFile(runner, unit string) (testid.ID, error) {
-	id, ok := testid.FromUnit(unit, nil)
-	if !ok || id.Runner != runner || strings.Contains(unit, "#") {
+	id, err := testid.Parse(unit)
+	if err != nil || id.Runner != runner || !id.IsFileLevel() || strings.Contains(unit, "#") ||
+		(runner == testid.RSpec || runner == testid.Minitest) && path.Ext(id.File) != ".rb" {
 		return testid.ID{}, fmt.Errorf("%s adapter cannot run unit %q", runner, unit)
 	}
 	return id, nil
 }
 
-// unitsOf returns the plan units of root's test files under prefixes, keyed by
-// file: the units the language plugin of `corvint affected` gives them, so an
-// ID here is the ID a plan prints.
-func unitsOf(ctx context.Context, language affected.Language, root string, prefixes ...string) (map[string]string, error) {
+// unitsOf returns the units of runner's test files in root, keyed by file. The
+// language plugin of `corvint affected` names the files; the unit is the
+// canonical ID planEntries makes of the plugin's own.
+func unitsOf(ctx context.Context, language affected.Language, root, runner string) (map[string]string, error) {
 	observed, err := language.Units(ctx, root)
 	if err != nil {
 		return nil, fmt.Errorf("list %s test files: %w", language.Name(), err)
 	}
 	units := map[string]string{}
 	for _, unit := range observed.Units {
-		if len(unit.Tests) == 1 && slices.ContainsFunc(prefixes, func(p string) bool { return strings.HasPrefix(unit.ID, p) }) {
-			units[unit.Tests[0]] = unit.ID
+		if owner, ok := testid.UnitRunner(unit.ID); !ok || owner != runner || len(unit.Tests) == 0 {
+			continue
 		}
+		id, ok := testid.FromUnit(unit.ID, nil)
+		if !ok {
+			return nil, fmt.Errorf("the planner's %s unit %q names no test file", runner, unit.ID)
+		}
+		units[id.File] = id.String()
 	}
 	return units, nil
+}
+
+// unattributed refuses a measurement in which runner ran tests of a file whose
+// runner Corvint could not name (`typescript:unknown:<file>`). The plan cannot
+// select such a file for this runner, so its tests would be lost or read as
+// misses, when the defect is the planner's attribution (FIH-V1-006). The files
+// come from the plan and from the planner's own listing of root.
+func unattributed(ctx context.Context, root, runner string, r receipt, runs []RunResult) error {
+	if runner != testid.Vitest && runner != testid.Jest && runner != testid.Playwright {
+		return nil
+	}
+	observed, err := typescript.New().Units(ctx, root)
+	if err != nil {
+		return fmt.Errorf("list typescript test files: %w", err)
+	}
+	var units []string
+	for _, unit := range observed.Units {
+		units = append(units, unit.ID)
+	}
+	for _, s := range r.Plan.Selected {
+		units = append(units, s.UnitID)
+	}
+	ran := map[string]bool{}
+	for _, run := range runs {
+		for id := range run {
+			ran[testUnit(id)] = true
+		}
+	}
+	var unnamed []string
+	for _, unit := range units {
+		file, ok := strings.CutPrefix(unit, unknownRunnerUnit)
+		if !ok {
+			continue
+		}
+		id, err := testid.New(runner, file)
+		if err != nil {
+			return fmt.Errorf("unit %q: %w", unit, err)
+		}
+		if ran[id.String()] {
+			unnamed = append(unnamed, unit)
+		}
+	}
+	return unknownRunnerError(runner, unnamed)
+}
+
+const unknownRunnerUnit = "typescript:" + testid.UnknownRunner + ":"
+
+// unknownRunnerError names every one of units, or is nil when there are none.
+func unknownRunnerError(runner string, units []string) error {
+	if len(units) == 0 {
+		return nil
+	}
+	slices.Sort(units)
+	return fmt.Errorf("planner defect: Corvint does not know which runner runs these test files, in a %s measurement: %s",
+		runner, strings.Join(slices.Compact(units), ", "))
 }
 
 // namedTestFiles returns the files of root whose path names them test files of

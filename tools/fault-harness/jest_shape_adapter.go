@@ -26,7 +26,7 @@ var (
 
 // jestShapeAdapter drives Vitest or Jest, whose JSON reports have one shape,
 // through the compiled-in runner contract (FIH-V1-008). The unit is the
-// plan's, `typescript:<runner>:<file>`. The name is the canonical test ID
+// canonical ID of the file, `<runner>:<file>`. The name is the canonical test ID
 // after the file: the describe titles and the test title, escaped and joined
 // by `::`, so it parses back to exactly one title path.
 //
@@ -40,8 +40,6 @@ type jestShapeAdapter struct {
 }
 
 func (a jestShapeAdapter) Runner() string { return a.runner }
-
-func (a jestShapeAdapter) unitPrefix() string { return "typescript:" + a.runner + ":" }
 
 // selection is the canonical IDs entries name.
 func (a jestShapeAdapter) selection(entries []planEntry) ([]string, error) {
@@ -148,7 +146,7 @@ func (a jestShapeAdapter) outcomes(run contract.Run, selected []string, skipped 
 		default:
 			return nil, fmt.Errorf("%s: test %s has outcome %q", a.runner, r.ID, r.Outcome)
 		}
-		result[a.unitPrefix()+id.File+"#"+strings.TrimPrefix(r.ID, id.FileLevel().String()+"::")] = o
+		result[id.FileLevel().String()+"#"+strings.TrimPrefix(r.ID, id.FileLevel().String()+"::")] = o
 	}
 	if err := checkExit(a.runner, exit, failing); err != nil {
 		return nil, err
@@ -205,7 +203,7 @@ func (a jestShapeAdapter) checkComplete(data []byte, root string) (map[string]bo
 // dependency graph of its own, so this is the conservative superset, as for
 // pytest.
 func (a jestShapeAdapter) DependentUnits(ctx context.Context, root string, _ []string) ([]string, error) {
-	units, err := unitsOf(ctx, typescript.New(), root, a.unitPrefix())
+	units, err := unitsOf(ctx, typescript.New(), root, a.runner)
 	if err != nil {
 		return nil, err
 	}
@@ -214,7 +212,11 @@ func (a jestShapeAdapter) DependentUnits(ctx context.Context, root string, _ []s
 		return nil, err
 	}
 	for _, file := range files {
-		units[file] = a.unitPrefix() + file
+		id, err := testid.New(a.runner, file)
+		if err != nil {
+			return nil, err
+		}
+		units[file] = id.String()
 	}
 	return sortedUnits(units), nil
 }

@@ -161,6 +161,7 @@ func planEntries(runner string, r receipt, files []string) (out []planEntry, oth
 		tracked[f] = true
 	}
 	var pythonFiles map[string][]string
+	var unnamed []string
 	for _, s := range r.Plan.Selected {
 		switch s.Kind {
 		case "":
@@ -179,7 +180,7 @@ func planEntries(runner string, r receipt, files []string) (out []planEntry, oth
 			// runner's. A plan with unknowns runs the whole suite anyway.
 			if owner == testid.UnknownRunner && slices.Contains([]string{testid.Vitest, testid.Jest, testid.Playwright}, runner) &&
 				r.Plan.Scope != "UNKNOWN" && len(r.Plan.Unknown) == 0 {
-				return nil, nil, fmt.Errorf("plan selects unit %q, whose runner is not known, in a %s measurement", s.UnitID, runner)
+				unnamed = append(unnamed, s.UnitID)
 			}
 			other[owner]++
 			continue
@@ -216,6 +217,9 @@ func planEntries(runner string, r receipt, files []string) (out []planEntry, oth
 		for _, u := range units {
 			out = append(out, planEntry{Unit: u, Run: slices.Clone(s.Run)})
 		}
+	}
+	if err := unknownRunnerError(runner, unnamed); err != nil {
+		return nil, nil, err
 	}
 	slices.SortFunc(out, func(a, b planEntry) int { return strings.Compare(a.Unit, b.Unit) })
 	return out, other, nil
@@ -444,6 +448,9 @@ func (h *harness) runFault(ctx context.Context, root string, c harnessCase, f fa
 	if fr.Plan, fr.PlanOther, err = planEntries(h.cfg.Adapter.Runner(), p, strings.Split(files, "\x00")); err != nil {
 		return fail(err)
 	}
+	if err := unattributed(ctx, root, h.cfg.Adapter.Runner(), p, base.Runs); err != nil {
+		return fail(err)
+	}
 	fr.PlanKind = planKind(p, fr.Plan, base.Runs)
 	diff, err := git(ctx, root, "diff", "--name-only", "--no-renames", c.BaseSHA, "HEAD")
 	if err != nil {
@@ -481,6 +488,9 @@ func (h *harness) runFault(ctx context.Context, root string, c harnessCase, f fa
 		faulted = append(faulted, run)
 		if i > 0 {
 			continue
+		}
+		if err := unattributed(ctx, root, h.cfg.Adapter.Runner(), p, faulted); err != nil {
+			return fail(err)
 		}
 		if h.cfg.PinSHA != "" {
 			// The pin's suite is not the head's, so whether the plan is

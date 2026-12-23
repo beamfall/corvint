@@ -176,6 +176,46 @@ func TestReportsVersion_FIH_V1_009(t *testing.T) {
 	}
 }
 
+// TestRunnerVersionCommands_FIH_V1_009: a JavaScript or Ruby runner has a
+// default observer only when its argv names the program itself, so asking for a
+// version fetches nothing. Every other pin is refused with the reason.
+func TestRunnerVersionCommands_FIH_V1_009(t *testing.T) {
+	minitest := "require 'minitest'; puts Minitest::VERSION"
+	for _, tc := range []struct {
+		runner string
+		argv   []string
+		want   map[string][]string
+	}{
+		{"vitest", defaultVitest, map[string][]string{"vitest": {"npx", "--no-install", "vitest", "--version"}}},
+		{"vitest", []string{"/bin/vitest", "run", "--globals"}, map[string][]string{"vitest": {"/bin/vitest", "--version"}}},
+		{"vitest", []string{"npx", "vitest", "run"}, nil},
+		{"vitest", []string{"pnpm", "vitest", "run"}, nil},
+		{"jest", defaultJest, map[string][]string{"jest": {"npx", "--no-install", "jest", "--version"}}},
+		{"jest", []string{"node_modules/.bin/jest", "--ci"}, map[string][]string{"jest": {"node_modules/.bin/jest", "--version"}}},
+		{"jest", []string{"yarn", "jest"}, nil},
+		{"minitest", []string{"/bin/ruby", "-Itest"}, map[string][]string{"ruby": {"/bin/ruby", "--version"}, "minitest": {"/bin/ruby", "-Itest", "-e", minitest}}},
+		{"minitest", defaultMinitest, nil},
+		{"rspec", defaultRSpec, nil},
+		{"rspec", []string{"rspec"}, nil},
+		{"playwright", nil, nil},
+	} {
+		opt := adapterOptions{Vitest: tc.argv, Jest: tc.argv, RSpec: tc.argv, Minitest: tc.argv}
+		if got := versionCommands(tc.runner, opt); !reflect.DeepEqual(got, tc.want) {
+			t.Errorf("%s %q: %q", tc.runner, tc.argv, got)
+		}
+	}
+
+	f := newPinnedFixture(t)
+	for name, why := range map[string]string{"vitest": "npx --no-install vitest", "jest": "npx --no-install jest", "rspec": "rspec --version", "minitest": "bundle exec", "ruby": "bundle exec", "playwright": "no playwright adapter"} {
+		manifest := maps.Clone(f.manifest)
+		manifest["toolchains"] = []any{map[string]any{"name": name, "version": "1.2.3"}}
+		code, out, res := f.run(t, manifest, "--observe", "imageDigest=cat "+f.digest)
+		if code == 0 || len(res.Cases) != 0 || !strings.Contains(out, "pin-mismatch") || !strings.Contains(out, "--observe "+name+"=COMMAND") || !strings.Contains(out, why) {
+			t.Errorf("%s: exit %d, %d cases, %s", name, code, len(res.Cases), out)
+		}
+	}
+}
+
 // TestHeldOutNeedsManifest_FIH_V1_009 refuses a held-out run that names no
 // manifest; another run without one says its pins were not checked.
 func TestHeldOutNeedsManifest_FIH_V1_009(t *testing.T) {

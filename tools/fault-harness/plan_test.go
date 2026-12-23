@@ -13,6 +13,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/Beamfall/corvint/internal/execfile"
 	"github.com/Beamfall/corvint/internal/liveverify/affected"
 	"github.com/Beamfall/corvint/internal/liveverify/affected/languages"
 )
@@ -236,6 +237,79 @@ func TestInventedKill_FIH_V1_005_010(t *testing.T) {
 		// The selected run sees the faulted tree again, not the clean head.
 		if fr.Status == faultKilled && trees[len(trees)-1] != "faulted" {
 			t.Errorf("%s: the selected run saw %v", tc.name, trees)
+		}
+	}
+}
+
+// runnerAdapter is a scripted adapter of another runner.
+type runnerAdapter struct {
+	*scriptedAdapter
+	runner string
+}
+
+func (a runnerAdapter) Runner() string { return a.runner }
+
+// TestUnknownRunnerFiles_FIH_V1_006: a test file whose runner Corvint could not
+// name, in a measurement of a runner that may run it, stops the case with an
+// error that names the files. It is never dropped and never a miss.
+func TestUnknownRunnerFiles_FIH_V1_006(t *testing.T) {
+	own := func(id string) any { return selection{UnitID: id, Witness: witness{Kind: "OWN"}} }
+	files := []string{"web/x.test.ts", "web/y.test.ts", "web/z.test.ts"}
+	r := receiptOf(t, own("typescript:unknown:web/x.test.ts"), own("typescript:jest:web/y.test.ts"), own("typescript:unknown:web/z.test.ts"))
+	if entries, _, err := planEntries("jest", r, files); err == nil || !strings.Contains(err.Error(), "web/x.test.ts") || !strings.Contains(err.Error(), "web/z.test.ts") {
+		t.Errorf("narrowed plan: %v, %v", entries, err)
+	}
+
+	repo := newFixtureRepo(t)
+	repo.writeGoModule()
+	repo.write("web/x.test.ts", "test('x', () => {});\n")
+	repo.write("web/y.test.ts", "import { test } from '@jest/globals';\ntest('y', () => {});\n")
+	head := repo.commit("head")
+	const x, y = "jest:web/x.test.ts#x", "jest:web/y.test.ts#y"
+	planned := func(scope string, units ...string) string {
+		var sel []any
+		for _, u := range units {
+			sel = append(sel, own(u))
+		}
+		body, err := json.Marshal(map[string]any{"ok": true, "plan": map[string]any{"scope": scope, "selected": sel, "unknown": []any{}}, "summary": map[string]any{"line": "fixture"}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		dir := t.TempDir()
+		if err := os.WriteFile(filepath.Join(dir, "plan.json"), body, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		bin := filepath.Join(dir, "planner")
+		if err := execfile.WriteFile(bin, []byte("#!/bin/sh\ncat '"+filepath.Join(dir, "plan.json")+"'\n"), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		return bin
+	}
+	for _, tc := range []struct {
+		name, runner, planner string
+		suite                 []string // the first test fails with the fault
+		status, names         string
+	}{
+		{"unknown plan", "jest", planned("UNKNOWN", "typescript:unknown:web/x.test.ts"), []string{x, y}, caseError, "web/x.test.ts"},
+		{"file left out of the plan", "jest", planned("BOUNDED", "typescript:jest:web/y.test.ts"), []string{x, y}, caseError, "web/x.test.ts"},
+		{"file the runner does not run", "jest", planned("BOUNDED", "typescript:jest:web/y.test.ts"), []string{y}, caseCounted, ""},
+		{"another runner", "minitest", planned("UNKNOWN", "typescript:unknown:web/x.test.ts"), []string{"minitest:test/a_test.rb#A#test_a"}, caseCounted, ""},
+	} {
+		a := &scriptedAdapter{answer: func(root string, _ []planEntry) (RunResult, error) {
+			res := RunResult{}
+			for _, id := range tc.suite {
+				res[id] = Pass
+			}
+			if body, _ := os.ReadFile(filepath.Join(root, "leaf.go")); bytes.Contains(body, []byte("return 2")) {
+				res[tc.suite[0]] = Fail
+			}
+			return res, nil
+		}}
+		h := newHarness(runConfig{Source: repo.root, Clones: t.TempDir(), Binary: tc.planner, Adapter: runnerAdapter{a, tc.runner}})
+		f := fault{ID: "m1", Path: "leaf.go", Line: 3, Offset: len("package leaf\n\nfunc Value() int { return "), Before: "1", After: "2", Operator: "constant-replacement"}
+		c := h.runCase(context.Background(), harnessCase{ID: "a", Kind: "mutants", BaseSHA: head, HeadSHA: head, Faults: []fault{f}})
+		if c.Status != tc.status || !strings.Contains(c.Error, tc.names) || len(c.Faults) != 1 || len(c.Faults[0].Misses) != 0 {
+			t.Errorf("%s: %+v", tc.name, c)
 		}
 	}
 }

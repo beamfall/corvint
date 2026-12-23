@@ -86,8 +86,10 @@ The release sentence is printed only for a `ZERO_MISS` verdict.
 
 `run --manifest FILE --manifest-hash FILE` refuses with `pin-mismatch`, before any clone, when this
 host does not offer the manifest's pins or a pin is open. `--observe NAME=COMMAND` (repeatable)
-prints this host's value of a toolchain, `browserBuild` or `imageDigest`; only the toolchain that
-runs the suite has a default. A held-out set needs a manifest.
+prints this host's value of a toolchain, `browserBuild` or `imageDigest`. Only the toolchain that
+runs the suite has a default, and only when asking cannot fetch anything: go, pytest, `vitest` and
+`jest` run directly or by `npx --no-install`, and minitest and ruby when `--minitest` starts with
+`ruby`. RSpec always needs `--observe`; the refusal says why. A held-out set needs a manifest.
 
 `--cost-measures 1` takes one baseline at the repository pin; `2` also confirms a kill by rerunning
 only the failing tests (FIH-V1-010, in that order; default 0). With either, a kill counts only if the
@@ -102,13 +104,19 @@ every collected test file, a conservative superset.
 
 `--vitest`, `--jest`, `--rspec` and `--minitest` set the argv prefixes of the other adapters
 (defaults `npx --no-install vitest run`, `npx --no-install jest`, `bundle exec rspec`,
-`bundle exec ruby -Itest -Ilib`). A test is `UNIT#NAME`, with the unit as `corvint affected` prints it:
+`bundle exec ruby -Itest -Ilib`). A test is `UNIT#NAME`, with the unit as the results list the plan
+(`corvint affected` prints it as `typescript:<runner>:<file>`, or `ruby:<runner>:<file without .rb>`):
 
 | Runner | Unit | Name |
 |---|---|---|
-| vitest, jest | `typescript:<runner>:<file>` | escaped describe and test titles joined by `::` |
-| rspec | `ruby:rspec:<file without .rb>` | example position, `[1:2]` |
-| minitest | `ruby:minitest:<file without .rb>` or `ruby:rails-test:<file without .rb>` | `Class#method` |
+| vitest, jest | `<runner>:<file>` | escaped describe and test titles joined by `::` |
+| rspec | `rspec:<file>` | example position, `[1:2]` |
+| minitest, Rails tests included | `minitest:<file>` | `Class#method` |
+
+A case stops with an error naming the files when Vitest or Jest ran a test file that `corvint affected`
+prints as `typescript:unknown:<file>`: the planner could not tell its runner, which is a planner defect
+and not a miss. A clone holds no `node_modules`; put or link one in the `--clones` directory, where
+Node also looks.
 
 Vitest, and Jest when the contract cannot prove a name pattern, run whole files; results outside the
 selection are dropped. Minitest runs one process per file. Its whole suite is every file the planner
