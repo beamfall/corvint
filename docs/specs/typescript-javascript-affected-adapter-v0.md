@@ -1891,6 +1891,60 @@ with its reason.
   `TestTIVV1004PlaywrightListerSpreadBase`. Rollback: call `PlaywrightDiscoveryFromList` from the
   Playwright lister and drop `playwright_own_list.go` (`1164`); read the exported object with
   `playwrightExportDefault` alone (`1162`, `1163`).
+- `TJAA-V0-1170`: (proposed; V1-5844) A `tsconfig.json` whose `files` is an empty list, that has
+  `references` and no `include`, is a solution config. The adapter MUST answer for it with the
+  configs it references, directly or through another reference, and not with the empty file set it
+  has itself. A reference names an observed config inside the repository, or a folder whose
+  `tsconfig.json` it is. `extends` is followed in each referenced config as in `TJAA-V0-114`.
+  Aliases the solution config declares itself still apply. Any other config that has `references`
+  is read as before.
+- `TJAA-V0-1171`: (proposed; V1-5844) An alias of a solution config MUST resolve through a
+  referenced config whose `files`, `include` and `exclude` hold the importing module. These lists
+  follow TypeScript: the nearest config of an `extends` chain that sets a list wins, its paths are
+  relative to that config, a config with neither `files` nor `include` holds its whole folder, and a
+  wildcard opens no dot folder and no `node_modules`. A JavaScript module is held only with
+  `allowJs`. A module that a program holds only because another module imports it is not held.
+- `TJAA-V0-1172`: (proposed; V1-5844) The adapter MUST keep `typescript:path-alias-unresolved` and
+  MUST name the cause when a reference is absent or refused, when a file list cannot be read as
+  repository paths, when two referenced configs map one specifier to different paths, and when no
+  referenced config that maps the specifier holds the importer. The first three are named at the
+  `references` line of the solution config, the last at the import.
+- `TJAA-V0-1173`: (proposed; V1-5844) The adapter reads the alias table of a Vitest or Vite config
+  that default-exports one object literal, directly or through `defineConfig` of `vitest/config` or
+  `vite`. `resolve.alias` MUST be an object literal with plain keys. Each value MUST be
+  `fileURLToPath(new URL("./DIR", import.meta.url))`, a `node:path` `resolve` or `join` of
+  `__dirname` and string literals, or a string literal that starts with `/` in a config without
+  `root`. The functions MUST be bound by static imports of the `node:` modules. The config is not run.
+- `TJAA-V0-1174`: (proposed; V1-5844; amending `TJAA-V0-037` and `TJAA-V0-050`) Vitest does not read
+  tsconfig aliases, so a Vitest identity MUST NOT block alias resolution only when every Vitest
+  config of the repository is proven. A config is proven when its literal table (`TJAA-V0-1173`) and
+  the nearest alias config map every bare import of every observed module to the same path, and
+  neither claims an import that the other does not. A runner other than Playwright Test and proven
+  Vitest still blocks.
+- `TJAA-V0-1175`: (proposed; V1-5844) The config of a folder is its `vitest.config.*`, or its
+  `vite.config.*` when no `vitest.config.*` is beside it and a Vitest test is below it. With proven
+  configs, an aliased import of a file that is not a source module, such as a style sheet, MUST take
+  the reason and site its relative spelling has.
+- `TJAA-V0-1176`: (proposed; V1-5844) A Vitest config is not proven when it has a computed, array or
+  overlapping alias, a spread, a merged or computed export, an escaped name, a non-empty `plugins`
+  list, or one of the names `environments`, `extends`, `projects`, `workspace`, `tsconfigPaths`,
+  `tsconfig`, `customResolver` and `resolveId`. The same holds when a package script passes Vitest a
+  config, root, alias, workspace or project flag, and when a config or workspace file has another
+  name.
+- `TJAA-V0-1177`: (proposed; V1-5844) When a Vitest config is not proven the adapter MUST keep
+  `typescript:path-alias-unresolved`, and its blocking site MUST name the config line and the key,
+  specifier or flag that stopped the proof. The TypeScript suite then stays selected.
+- `TJAA-V0-1178`: (proposed; V1-5844) A change to an alias config, a config it references or
+  extends, a Vitest or Vite config, or a file named by `setupFiles` or `globalSetup` MUST keep every
+  test it governs: they are selected, or the plan has an unknown that keeps the suite.
+- `TJAA-V0-1179`: (proposed; V1-5844) A fault check MUST hold the narrowed selection against an
+  import closure computed without the adapter, for static, re-exported, type-only and dynamic
+  aliased imports. A test whose closure holds the changed module and that is not selected fails it.
+  Limits: the file lists do not leave out a config's own `outDir`; a Vitest config with `include` or
+  `setupFiles` still raises `typescript:executable-config-unresolved`, which keeps the suite.
+  Evidence: `vitest_aliases_v15844_test.go`. Rollback: drop the Vitest proof from
+  `playwrightOnlyRunners` (`1173` to `1179`); call `parseTypeScriptAliasesIn` alone for a config
+  with `references` (`1170` to `1172`). No persisted format changes.
 
 ## Opt-in Playwright project profile
 
@@ -2271,6 +2325,9 @@ persisted; run-identity documents carrying `corvint-test-closure/0` digests are 
 | `TJAA-V0-1162` (V1-5843) | `TestPlaywrightModuleExports_TJAA_V0_1162`, `TestPlaywrightModuleExportsRefusals_TJAA_V0_1162` in `playwright_config_export_test.go`; `playwrightConfigExport` in `playwright_config_export.go` | proposed |
 | `TJAA-V0-1163` (V1-5843) | `TestPlaywrightSpreadResolved_TJAA_V0_1163`, `TestPlaywrightSpreadUnresolved_TJAA_V0_1163`, `TestPlaywrightGlobalHookThroughSpread_TJAA_V0_1163` in `playwright_config_export_test.go`; `readPlaywrightExport`, `playwrightSpreadContent` in `playwright_config_export.go` | proposed |
 | `TJAA-V0-1164` (V1-5843) | `TestPlaywrightOwnListMembership_TJAA_V0_1164`, `TestPlaywrightOwnListKeepsStaticMembership_TJAA_V0_1164`, `TestPlaywrightOwnListRefusals_TJAA_V0_1164` in `playwright_own_list_test.go`; `TestTIVV1004PlaywrightListerSpreadBase` (`internal/testinventory`); `PlaywrightDiscoveryFromOwnList` in `playwright_own_list.go` | proposed |
+| `TJAA-V0-1170`, `TJAA-V0-1171`, `TJAA-V0-1172` (V1-5844) | `TestSolutionConfigAliasNarrowsVitest_V1_5844`, `TestSolutionConfigReferences_V1_5844` in `vitest_aliases_v15844_test.go`; `typeScriptSolution`, `solutionAliases`, `typeScriptChainProgram`, `resolveMembers` in `solution_aliases.go` | proposed |
+| `TJAA-V0-1173`, `TJAA-V0-1174`, `TJAA-V0-1175`, `TJAA-V0-1176`, `TJAA-V0-1177` (V1-5844) | `TestVitestAliasRefusalsAreNamed_V1_5844`, `TestVitestAliasFallbacks_V1_5844` in `vitest_aliases_v15844_test.go`; `proveVitestAliases`, `readVitestAliases`, `compare` in `vitest_aliases.go` | proposed |
+| `TJAA-V0-1178`, `TJAA-V0-1179` (V1-5844) | `TestAliasConfigChangeKeepsSuite_V1_5844`, `TestVitestAliasFaultCheck_V1_5844` in `vitest_aliases_v15844_test.go` | proposed |
 | `TJAA-V0-871` (V1-3612) | `TestJSXQuoteAfterLessThanIsALiteral_V13612` in `jsx_less_than_v13612_test.go` (a quoted type argument and a comparison after `<` build the edge; a quote after `>` in JSX text still raises `typescript:unparsed-source`) | experimental |
 | `TJAA-V0-622` (V1-5183) | `TestJSONModulePathsAreCandidateReads_TJAA_V0_622` in `json_module_tokens_test.go` (valid, invalid and escaped-slash config modules select the importing test for the fixture they name and not for a sibling); `jsonModuleTokens`, `mergeDataTokens`; the beamfall-web-data oracle case is recorded in `docs/build-log/2026-11-09-affprec2.md` as NOT_RUN on this host | experimental |
 | independent real-repository recall | 2026-08-29 build-log evidence | observed |

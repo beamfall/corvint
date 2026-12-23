@@ -29,6 +29,18 @@ type typeScriptAliases struct {
 	// refusalKey is the JSON key that locates refusal's site when refusal is not itself one, such
 	// as "extends" for a named extends depth bound (TJAA-V0-114).
 	refusalKey string
+	// name is the config's own path.
+	name string
+	// members are the configs a solution config references, and the solution itself when it
+	// declares aliases. When set they answer for it (TJAA-V0-1170).
+	members []typeScriptAliases
+	// program is the file set of a member; a solution has none.
+	program typeScriptProgram
+	// owner is the importer whose view of a solution this is (nearestTypeScriptAliases).
+	owner string
+	// vitest is set when a Vitest config is proven to map every import as this config does, so an
+	// aliased asset takes the reason of its relative spelling (TJAA-V0-1175).
+	vitest bool
 }
 
 // aliasConfigFile reports whether name is the alias config of its folder that Playwright reads:
@@ -52,25 +64,29 @@ func readTypeScriptAliases(bodies map[string]string, frontier frontierSet) []typ
 		}
 		config := parseTypeScriptAliasesIn(name, bodies)
 		if !config.valid {
-			body := bodies[name]
-			offset := -1
 			key := config.refusal
 			if config.refusalKey != "" {
 				key = config.refusalKey
 			}
-			if key != "" {
-				if found := regexp.MustCompile(regexp.QuoteMeta(strconv.Quote(key)) + `\s*:`).FindStringIndex(body); found != nil {
-					offset = found[0]
-				}
-			}
 			// TJAA-V0-058: a refused tsconfig explains every import it leaves unresolved.
-			site := lineSite(name, body, offset)
+			site := typeScriptConfigKeySite(name, key, bodies)
 			frontier.raiseToken(FrontierPathAlias, site, config.refusal)
 			frontier.pin(FrontierPathAlias, site)
 		}
 		configs = append(configs, config)
 	}
 	return configs
+}
+
+// typeScriptConfigKeySite is the line of the first `"key":` of the config at name, or name alone.
+func typeScriptConfigKeySite(name, key string, bodies map[string]string) string {
+	offset := -1
+	if key != "" {
+		if found := regexp.MustCompile(regexp.QuoteMeta(strconv.Quote(key)) + `\s*:`).FindStringIndex(bodies[name]); found != nil {
+			offset = found[0]
+		}
+	}
+	return lineSite(name, bodies[name], offset)
 }
 
 // typeScriptExtendsBound caps the `extends` hops one config chain may follow; a longer chain is
@@ -85,6 +101,9 @@ type typeScriptConfigLayer struct {
 	paths   map[string][]string
 	allowJS string
 	refusal string
+	// references, files, include and exclude decide which referenced config includes a file
+	// (TJAA-V0-1170).
+	references, files, include, exclude json.RawMessage
 }
 
 func parseTypeScriptConfigLayer(name, body string) (typeScriptConfigLayer, bool) {
@@ -96,6 +115,10 @@ func parseTypeScriptConfigLayer(name, body string) (typeScriptConfigLayer, bool)
 	clean = typeScriptJSONTrailingCommas(clean)
 	var raw struct {
 		Extends         json.RawMessage `json:"extends"`
+		References      json.RawMessage `json:"references"`
+		Files           json.RawMessage `json:"files"`
+		Include         json.RawMessage `json:"include"`
+		Exclude         json.RawMessage `json:"exclude"`
 		CompilerOptions struct {
 			BaseURL        *string             `json:"baseUrl"`
 			Paths          map[string][]string `json:"paths"`
@@ -114,6 +137,7 @@ func parseTypeScriptConfigLayer(name, body string) (typeScriptConfigLayer, bool)
 		}
 	}
 	layer.extends = raw.Extends
+	layer.references, layer.files, layer.include, layer.exclude = raw.References, raw.Files, raw.Include, raw.Exclude
 	layer.baseURL = raw.CompilerOptions.BaseURL
 	layer.paths = raw.CompilerOptions.Paths
 	layer.allowJS = strings.TrimSpace(string(raw.CompilerOptions.AllowJS))
@@ -147,8 +171,29 @@ func typeScriptExtendsTarget(name string, raw json.RawMessage, bodies map[string
 // typeScriptAliasDeclaringConfig returns the first config in the observed relative `extends`
 // chain of name, name included, whose body holds a paths or baseUrl key, or "" when none does.
 // A chain longer than typeScriptExtendsBound returns name, so an alias it may inherit is never
-// assumed absent (TJAA-V0-114).
+// assumed absent (TJAA-V0-114). The configs a solution references are searched after its own
+// chain, in the order it names them (TJAA-V0-1170).
 func typeScriptAliasDeclaringConfig(name string, bodies map[string]string) string {
+	visited := map[string]bool{name: true}
+	for queue := []string{name}; len(queue) != 0; queue = queue[1:] {
+		if declaring := typeScriptChainDeclaringConfig(queue[0], bodies); declaring != "" {
+			return declaring
+		}
+		if !typeScriptSolution(name, bodies) {
+			return ""
+		}
+		references, _ := typeScriptReferences(queue[0], bodies)
+		for _, reference := range references {
+			if !visited[reference] {
+				visited[reference] = true
+				queue = append(queue, reference)
+			}
+		}
+	}
+	return ""
+}
+
+func typeScriptChainDeclaringConfig(name string, bodies map[string]string) string {
 	seen := map[string]bool{}
 	for current := name; !seen[current]; {
 		if len(seen) > typeScriptExtendsBound {
@@ -184,9 +229,19 @@ func parseTypeScriptAliases(name, body string) typeScriptAliases {
 // against the config that declares it, and paths resolve against the effective baseUrl or, with
 // none, against the config that declares them. Every directory and target must stay inside the
 // repository root; a `../` that does is accepted (TJAA-V0-113, TJAA-V0-114). A refusal that an
-// inherited config causes is named "extends", at the child's extends key.
+// inherited config causes is named "extends", at the child's extends key. A solution config is
+// answered by the configs it references (TJAA-V0-1170).
 func parseTypeScriptAliasesIn(name string, bodies map[string]string) typeScriptAliases {
-	config := typeScriptAliases{directory: path.Dir(name)}
+	config := parseTypeScriptConfigAliases(name, bodies)
+	if config.valid && typeScriptSolution(name, bodies) {
+		return solutionAliases(config, bodies)
+	}
+	return config
+}
+
+// parseTypeScriptConfigAliases is parseTypeScriptAliasesIn without the referenced configs.
+func parseTypeScriptConfigAliases(name string, bodies map[string]string) typeScriptAliases {
+	config := typeScriptAliases{directory: path.Dir(name), name: name}
 	var chain []typeScriptConfigLayer
 	seen := map[string]bool{}
 	for current := name; ; {
@@ -268,6 +323,7 @@ func parseTypeScriptAliasesIn(name string, bodies map[string]string) typeScriptA
 		}
 	}
 	config.refusal = ""
+	config.program = typeScriptChainProgram(chain, config.allowJS)
 	config.valid = true
 	return config
 }
@@ -296,8 +352,19 @@ func resolveTypeScriptAliases(owner string, refs []string, configs []typeScriptA
 		// type or whether a source fallback resolved (AZU-V1-960).
 		// baseUrl's resolve boolean describes source ambiguity, not whether
 		// the config contributes read candidates. Enumerate independently.
-		targets = append(targets, nearest.candidates(ref)...)
+		candidates := nearest.candidates(ref)
+		targets = append(targets, candidates...)
+		refusal := nearest.memberRefusal(ref, bodies)
+		if target == "" && refusal == "" && nearest.vitest && claimed {
+			target = aliasedAsset(candidates)
+		}
 		if target == "" {
+			if refusal != "" {
+				// The solution config explains the import it leaves unresolved.
+				site := typeScriptConfigKeySite(nearest.name, "references", bodies)
+				frontier.raiseToken(FrontierPathAlias, site, refusal)
+				frontier.pin(FrontierPathAlias, site)
+			}
 			if claimed {
 				sites.raiseRef(frontier, FrontierPathAlias, owner, ref)
 			}
@@ -324,6 +391,12 @@ func resolveTypeScriptAliases(owner string, refs []string, configs []typeScriptA
 // it, without probing for a module: the files any alias alternative could load.
 func (config typeScriptAliases) candidates(ref string) []string {
 	var paths []string
+	if len(config.members) != 0 {
+		for _, member := range config.members {
+			paths = append(paths, member.candidates(ref)...)
+		}
+		return paths
+	}
 	claimed := false
 	for _, pattern := range sortedKeys(config.paths) {
 		capture, matches := typeScriptAliasMatch(pattern, ref)
@@ -342,6 +415,13 @@ func (config typeScriptAliases) candidates(ref string) []string {
 }
 
 func (config typeScriptAliases) resolve(ref string, bodies map[string]string) (string, bool) {
+	if len(config.members) != 0 {
+		target, claimed, refusal := config.resolveMembers(ref, bodies)
+		if refusal != "" {
+			return "", true
+		}
+		return target, claimed
+	}
 	patterns := sortedKeys(config.paths)
 	// Exact keys win; wildcard keys use the longest matching prefix.
 	sort.SliceStable(patterns, func(i, j int) bool {

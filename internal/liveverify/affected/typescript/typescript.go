@@ -612,9 +612,13 @@ func (language Language) observe(root *affected.Source, resolveAliases bool) (af
 	// Under the blocked gate the tsconfig edges are speculative: a bare reference that names a
 	// workspace package keeps its workspace link beside the tsconfig edge, so the selection is a
 	// superset of the gate's own (TJAA-V0-059).
+	// TJAA-V0-1174: a Vitest config whose own alias table is read, and maps every import as the
+	// nearest alias config does, is no other loader and does not block.
 	var keep func(string) bool
+	var vitest vitestAliasProof
 	if len(aliasConfigs) != 0 && !resolveAliases {
-		if blocker, only := playwrightOnlyRunners(configs, scopes, observations, aliasFreeTests(observations, bodies, scopes, opaque, root.HeldIgnored())); !only {
+		vitest = proveVitestAliases(configs, observations, bodies, readTypeScriptAliases(bodies, frontierSet{}))
+		if blocker, only := playwrightOnlyRunners(configs, scopes, observations, aliasFreeTests(observations, bodies, scopes, opaque, root.HeldIgnored()), vitest); !only {
 			keep = func(ref string) bool { return localPackage(importedPackage(ref), scopes) }
 			for _, relative := range aliasConfigs {
 				body := bodies[relative]
@@ -631,6 +635,9 @@ func (language Language) observe(root *affected.Source, resolveAliases bool) (af
 	var aliases []typeScriptAliases
 	if resolveAliases {
 		aliases = readTypeScriptAliases(bodies, frontier)
+		for index := range aliases {
+			aliases[index].vitest = keep == nil && vitest.any()
+		}
 	}
 	// declared is every alias config, read once for the reason of an unresolved bare import, so an
 	// alias-shaped specifier no config claims is classified the same way wherever it is raised.
@@ -709,10 +716,20 @@ type runnerBlocker struct{ site, token string }
 // that names a tsconfig outside comments is excluded because it can select a module-resolution
 // config other than the nearest tsconfig.json. A test of another runner in aliasFree, whose
 // import closure meets no tsconfig alias, does not block once a Playwright identity is seen
-// (AFP-V0-389). Otherwise it returns the first blocking identity.
-func playwrightOnlyRunners(configs []config, scopes []packageScope, observations []observation, aliasFree map[string]bool) (runnerBlocker, bool) {
+// (AFP-V0-389). A Vitest config proven to map every import as the alias config does counts as
+// Playwright's does, and so does a Vitest test it covers. While every Vitest config is proven, a
+// test of an unknown runner does not block either: its own frontier entry keeps the suite
+// (TJAA-V0-1174). Otherwise it returns the first blocking identity.
+func playwrightOnlyRunners(configs []config, scopes []packageScope, observations []observation, aliasFree map[string]bool, vitest vitestAliasProof) (runnerBlocker, bool) {
 	seen := false
 	for _, config := range configs {
+		if config.runner == runnerVitest && vitest.general == nil && vitest.proven[config.path] {
+			seen = true
+			continue
+		}
+		if blocker, named := vitest.blocker(); named && config.runner == runnerVitest {
+			return blocker, false
+		}
 		if config.runner != runnerPlaywright {
 			return runnerBlocker{site: config.path, token: config.runner}, false
 		}
@@ -735,12 +752,22 @@ func playwrightOnlyRunners(configs []config, scopes []packageScope, observations
 		if !observation.test {
 			continue
 		}
+		if observation.runner == runnerVitest && vitest.covers(observation.path) {
+			seen = true
+			continue
+		}
+		if observation.runner == runnerUnknown && vitest.any() {
+			continue
+		}
 		if observation.runner != runnerPlaywright {
 			if aliasFree[observation.path] {
 				if exempt.site == "" {
 					exempt = runnerBlocker{site: observation.path, token: observation.runner}
 				}
 				continue
+			}
+			if blocker, named := vitest.blocker(); named && observation.runner == runnerVitest {
+				return blocker, false
 			}
 			return runnerBlocker{site: observation.path, token: observation.runner}, false
 		}

@@ -82,7 +82,8 @@ func aliasFreeClosure(start string, byPath map[string]*observation, paths map[st
 	return true
 }
 
-// nearestTypeScriptAliases returns the tsconfig.json alias config nearest to owner, or nil.
+// nearestTypeScriptAliases returns the tsconfig.json alias config nearest to owner, or nil. A
+// solution config is returned as owner sees it (TJAA-V0-1171).
 func nearestTypeScriptAliases(owner string, configs []typeScriptAliases) *typeScriptAliases {
 	var nearest *typeScriptAliases
 	for index := range configs {
@@ -90,6 +91,9 @@ func nearestTypeScriptAliases(owner string, configs []typeScriptAliases) *typeSc
 		if inside(owner, config.directory) && (nearest == nil || nearest.directory == "." || len(config.directory) > len(nearest.directory)) {
 			nearest = config
 		}
+	}
+	if nearest != nil && len(nearest.members) != 0 {
+		return nearest.viewFrom(owner)
 	}
 	return nearest
 }
