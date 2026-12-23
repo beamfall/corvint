@@ -140,7 +140,7 @@ func FlowImpact(ctx context.Context, root string, set IntentSet, base string, gr
 	}
 	changedBy := changedUnits(graph, plan.Dirty)
 	var unowned, imported []string
-	report.ReachUnknown, unowned, imported = unresolvedReach(graph, plan.Dirty, set, links, newImportGaps(graph, revisionFiles(ctx, root, at.commit)))
+	report.ReachUnknown, unowned, imported = unresolvedReach(graph, changedBy, plan.Dirty, set, links, newImportGaps(graph, revisionFiles(ctx, root, at.commit)))
 	if len(report.ReachUnknown) != 0 {
 		report.Graph.Scope = affected.ScopeUnknown
 	}
@@ -178,12 +178,13 @@ func FlowImpact(ctx context.Context, root string, set IntentSet, base string, gr
 //   - A link target with no owning unit (its language has no adapter, or it no longer exists):
 //     what it imports is unknown, so no changed path's reach to it can be resolved, and every
 //     changed path is listed with the targets named.
-//   - A file with no owning unit that the code under a link target imports (importGaps): a changed
-//     path may reach the target through it, so again every changed path is listed.
+//   - An import in the code under a link target that may load a file the graph has no edge to
+//     (importGaps): a changed path may reach the target through it, so again every changed path is
+//     listed.
 //
 // The flow inputs (flowInput) are not application code and are left out; with only those changed
 // nothing is listed.
-func unresolvedReach(graph *affected.Graph, changed []string, set IntentSet, links []EvaluatedLink, gaps *importGaps) (paths, targets, imported []string) {
+func unresolvedReach(graph *affected.Graph, changedBy map[string]string, changed []string, set IntentSet, links []EvaluatedLink, gaps *importGaps) (paths, targets, imported []string) {
 	var code, unowned []string
 	for _, p := range changed {
 		if flowInput(set, p) {
@@ -207,7 +208,7 @@ func unresolvedReach(graph *affected.Graph, changed []string, set IntentSet, lin
 		}
 		linked = append(linked, l.Target.Path)
 	}
-	imported = gaps.below(linked...)
+	imported = gaps.below(changedBy, linked...)
 	if len(targets)+len(imported) != 0 {
 		return sortedSet(code), sortedSet(targets), imported
 	}

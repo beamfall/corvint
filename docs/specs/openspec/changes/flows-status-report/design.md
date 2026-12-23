@@ -100,11 +100,16 @@ delivery; they stand until the owner amends them.
   B1). (2) A link target with no owning unit, because its language has no adapter or the file no
   longer exists: what it imports is unknown, so every changed path's reach is unknown and the
   graph's `unknown` names each such target as `LINK_TARGET_UNOWNED: PATH` (second review, B2).
-  (3) A file with no owning unit that the code under a link target imports, for example a linked
-  `src/search.ts` importing `Cart.vue`: the graph holds no edge through it, so every changed path's
-  reach is unknown and `unknown` names it as `IMPORT_TARGET_UNOWNED: FILE imported by IMPORTER`
-  (owner ruling 2026-12-23, V1-5651). The unresolved imports come from the graph's untruncated
-  frontier (`Graph.UntruncatedFrontier`), which no serialized output carries.
+  (3) An open import in the code under a link target, one the graph holds no edge for: it names a
+  file with no owning unit (a linked `src/search.ts` importing `Cart.vue`), names no known file, or
+  leads to a unit that owns a changed path (a literal `import()`, which gets no edge). Every changed
+  path's reach is then unknown, and `unknown` names the import as `IMPORT_TARGET_UNOWNED: TARGET
+  imported by FILE` or `computed import in FILE` (owner ruling 2026-12-23, V1-5651). The adapter
+  records every import it neither gave an edge nor proved external (`Result.OpenImports`,
+  `Graph.OpenImports`), so a new import form is open until something proves otherwise. The record is
+  in the stored graph (`corvint-affected-graph-cache/7`) but in no digest, plan or selection. An
+  owned module behind an open import makes the reach unknown and is no hit, because every hit is a
+  test the affected plan selects (APK-V0-007) and that plan has the same missing edge.
   `flows impact` then lists the paths in `reach_unknown`, sets the graph scope `UNKNOWN`, and names
   every flow with all its variations and their test keys and `reason: reach-unknown` (keeping any
   resolved hits); `flows status --base` keeps every flow and variation with the same reason and the
@@ -114,9 +119,14 @@ delivery; they stand until the owner amends them.
   Both members are omitted when every path resolved, so earlier reports keep their bytes.
   A dirty worktree or a planner unknown (AFU-V1-163) sets the scope `UNKNOWN` and leaves the list as
   resolved.
-  Limits of case 3: computed imports and `import.meta.glob` name no file, a file whose adapter
-  records no import site is not seen, and an alias is matched by the end of the path, which can only
-  add unknown reach.
+  Limits of case 3. Not seen, so the reach may read as resolved: a file the revision does not hold,
+  such as a generated one; a load that is no import (`new URL(PATH, import.meta.url)`,
+  `require.resolve`, a script tag); a bundler alias that renames a declared or installed package or a
+  runtime builtin; a name that differs from the file in letter case; and the imports of languages
+  other than TypeScript and JavaScript. Reported although the reach may be narrower: an alias no
+  `tsconfig.json` or `jsconfig.json` declares, whose files are guessed by the end of their path only
+  to name them, and any computed import. The reach is unknown whether or not a file matches the
+  guess.
 
 ## Docs command group names (AFL-V1-008)
 

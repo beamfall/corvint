@@ -168,9 +168,13 @@ has unknown reach (APK-V0-010), whether or not a link targets it: `flows impact`
 `reach_unknown` and names every flow, with every variation and `reason: reach-unknown`, so `--base`
 never narrows to nothing. A link target with no owning unit (a language with no adapter, or a file
 that no longer exists) leaves every changed path's reach unknown in the same way, and the graph's
-`unknown` names it as `LINK_TARGET_UNOWNED: PATH`. So does a file with no owning unit that the code
-under a link target imports, such as a `Cart.vue`: a change may reach the flow through it, and
-`unknown` names it as `IMPORT_TARGET_UNOWNED: FILE imported by IMPORTER`. Only the flow declaration and the `.json` files
+`unknown` names it as `LINK_TARGET_UNOWNED: PATH`. So does an import in the TypeScript or
+JavaScript code under a link target that the graph has no edge for, unless it is proven to name an
+external package or a file that imports no code: a `Cart.vue`, an alias that no `tsconfig.json` or
+`jsconfig.json` declares, or a computed `import()`. `unknown` names it as `IMPORT_TARGET_UNOWNED:
+TARGET imported by FILE` or `computed import in FILE`. A generated file outside the revision, a load
+that is no import (`new URL`, `require.resolve`), a bundler alias that renames a declared package, and
+imports in other languages are not seen. Only the flow declaration and the `.json` files
 directly in the intents directory are left out, as flow inputs. The report holds at most 8192 test rows; past that, rows
 are dropped with `truncated` true and the full counts in `totals`. The MCP tool
 `corvint.flows_status` takes the same `flows`, `evidence`, `provider` and `base`
