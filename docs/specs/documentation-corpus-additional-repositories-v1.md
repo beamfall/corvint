@@ -2,7 +2,7 @@
 
 Owner: Russell Lewis
 Date: 2026-12-22
-Intent status: proposed
+Intent status: accepted
 Delivery status: experimental
 Health: KEEP
 
@@ -11,9 +11,9 @@ Authoritative inputs: V1-1994; V1-5831; the [documentation corpus contract](docu
 
 ## Agent digest
 - Claim: Refusals name the additional repository, `get` selects a path in a named repository, and TypeScript and JavaScript imports are relations.
-- Status: proposed; experimental.
+- Status: accepted by the owner 2026-12-22; experimental.
 - Exists: the typed refusals, get by path in the query API and `docs corpus get`, and TypeScript and JavaScript import relations, with tests.
-- Blocked on: owner acceptance; get by path in `corvint.docs_get`, whose stable schema needs `id`.
+- Blocked on: get by path in `corvint.docs_get` (approved by the owner 2026-12-22, not built).
 - Read next: Requirements; Failure modes; Evidence.
 
 ## User and current state
@@ -32,23 +32,23 @@ input and authority boundary, failure codes and acceptance gates also govern the
 
 ## Requirements
 
-- `DCP-V1-850`: (proposed; V1-1994) A provider anchor with a well-formed repository, revision and
+- `DCP-V1-850`: (owner acceptance 2026-12-22; V1-1994) A provider anchor with a well-formed repository, revision and
   path whose revision is not the primary revision, a pinned revision of an additional repository,
   or the revision of any scope or input MUST refuse the build with the code
   `corpus-revision-undeclared` and a message naming the path, repository and revision. An anchor at
   a declared revision that names another repository, a malformed identity, and an undeclared path
   at a declared revision keep their `corpus-refused` texts. The rule holds for every manifest.
   Test-knowledge, flow-relation and claim-audit anchors keep their own pin checks and joins.
-- `DCP-V1-851`: (proposed; V1-1994) A read that does not span a declared additional repository
+- `DCP-V1-851`: (owner acceptance 2026-12-22; V1-1994) A read that does not span a declared additional repository
   MUST refuse it with `corpus-refused` and a message that opens with `repository-unsupported: ` and
   names the family, the repository, the revision and the reason. It covers a native provider
   pinned at an additional revision, a native input at an unaliased additional repository or at
   one of its further `revisions`, and any test-knowledge (`test`, `sources`, `receipt`),
   flow-relation or claim-audit anchor that names an additional repository.
-- `DCP-V1-852`: (proposed; V1-1994) A `/2` behavior repository that is a declared additional
+- `DCP-V1-852`: (owner acceptance 2026-12-22; V1-1994) A `/2` behavior repository that is a declared additional
   repository keeps its nonfatal `repository-evidence-unavailable` gap. The gap's reason uses the
   `DCP-V1-851` form. An undeclared member keeps its existing reason.
-- `DCP-V1-853`: (proposed; V1-1994) A corpus `get` query without an ID MAY give a path, with an
+- `DCP-V1-853`: (owner acceptance 2026-12-22; V1-1994) A corpus `get` query without an ID MAY give a path, with an
   optional `repository` (a root commit or a declared alias; the primary when omitted). It selects
   the native file subject of that path when that subject has an anchor at exactly that path and
   repository, else the one subject that has such an anchor, and answers with `path_resolution`.
@@ -63,15 +63,15 @@ input and authority boundary, failure codes and acceptance gates also govern the
   (`corpus-refused`), and a query with an ID ignores a path. `docs corpus get` takes exactly one of
   `--id` or `--path`, and `--repository` only with `--path`; anything else is `invalid-arguments`.
   `corvint.docs_get` takes only an ID, as its stable input schema (`RCF-V1-011`) says.
-- `DCP-V1-854`: (proposed; V1-1994) A manifest without additional repositories and its `get` by ID
+- `DCP-V1-854`: (owner acceptance 2026-12-22; V1-1994) A manifest without additional repositories and its `get` by ID
   receipts, and the artifact built from it, are byte-identical to those built before
   `DCP-V1-850`, except for the builder's engine label, which names the derivation (`DCP-V1-855`),
   and the digests that cover it. The records of `DCP-V1-860` to `DCP-V1-866` are outside this
   comparison.
-- `DCP-V1-855`: (proposed; V1-1994) Derivation `12` (`DCX-V1-471`) names the gap reason of
+- `DCP-V1-855`: (owner acceptance 2026-12-22; V1-1994) Derivation `12` (`DCX-V1-471`) names the gap reason of
   `DCP-V1-852`. The verified read refuses an artifact of derivation `11` or earlier until it is
   rebuilt, and `docs/RELEASE-NOTES.md` lists the derivation.
-- `DCP-V1-860`: (proposed; V1-5831) A native provider MUST record an `imports` relation for each
+- `DCP-V1-860`: (owner acceptance 2026-12-22; V1-5831) A native provider MUST record an `imports` relation for each
   import specifier the source index records in one of its TypeScript or JavaScript inputs (`.ts`,
   `.tsx`, `.js`, `.jsx`, `.mjs`, `.cjs`), when the index's import resolver names what the specifier
   imports, except as `DCP-V1-861` to `DCP-V1-866` say. The recorded forms are `import ... from`, a side-effect `import`, `import type`,
@@ -82,11 +82,11 @@ input and authority boundary, failure codes and acceptance gates also govern the
   `.svelte` inputs have no relation, because the index reads those files as unstructured text; a
   `not-collected` gap of the file counts and names the ones the index holds. A form that is neither
   read nor counted is named in Failure modes.
-- `DCP-V1-861`: (proposed; V1-5831) A specifier that resolves to a repository file has a relation
+- `DCP-V1-861`: (owner acceptance 2026-12-22; V1-5831) A specifier that resolves to a repository file has a relation
   to the subject `NATIVE:file:PATH` of exactly that file in the importer's own repository, with the
   identifier `NATIVE:imports-file:IMPORTER:SPECIFIER`. When that file is not among the provider's
   collected inputs, the import has no file relation and a gap says so.
-- `DCP-V1-862`: (proposed; V1-5831) A specifier that resolves to a builtin, URL-scheme or declared
+- `DCP-V1-862`: (owner acceptance 2026-12-22; V1-5831) A specifier that resolves to a builtin, URL-scheme or declared
   package has a relation to `NATIVE:package:NAME`, with the identifier
   `NATIVE:imports:IMPORTER:SPECIFIER`. `NAME` is the package part of the specifier (`react` for
   `react/client`, `@scope/name` for `@scope/name/sub`), or the whole specifier when it has a URL
@@ -94,14 +94,14 @@ input and authority boundary, failure codes and acceptance gates also govern the
   has this relation too, beside the file relation, only when the `package.json` nearest that file
   declares `NAME`: a workspace package mapped to its own source. A file that only shadows a package
   name has the file relation alone.
-- `DCP-V1-863`: (proposed; V1-5831) Each relation has one anchor, at the line that holds the
+- `DCP-V1-863`: (owner acceptance 2026-12-22; V1-5831) Each relation has one anchor, at the line that holds the
   specifier's quoted text in the first statement that carries it. A comment, a string or a longer
   specifier that contains the same text is never the anchor. An unresolved or ambiguous specifier,
   a file outside the collected inputs, an unusable or taken package identifier (`DCP-V1-865`), and a
   line that is missing or over the span bound MUST each be a `not-collected` gap of the importer,
   never a guessed relation and never a refused build. One gap covers one reason in one file. It
   counts the specifiers and names at most 16 of them, each cut at 128 bytes.
-- `DCP-V1-864`: (proposed; V1-5831) In an input of the six file types of `DCP-V1-860`, a
+- `DCP-V1-864`: (owner acceptance 2026-12-22; V1-5831) In an input of the six file types of `DCP-V1-860`, a
   `require()` or `module.require()` call, an `import()` call whose argument is not one whole
   literal, and every `require()` or `import()` call inside a template substitution have no
   relation. One `not-collected` gap of the file counts them, and the literal that starts a computed
@@ -109,12 +109,12 @@ input and authority boundary, failure codes and acceptance gates also govern the
   counted, except in the shapes Failure modes names. A file whose source ends inside a block comment
   or a template keeps the gap the index already reports. A form that is neither read nor counted is
   named in Failure modes.
-- `DCP-V1-865`: (proposed; V1-5831) A package whose identifier already names another record, such as
+- `DCP-V1-865`: (owner acceptance 2026-12-22; V1-5831) A package whose identifier already names another record, such as
   a manifest record of the repository inventory (`DCP-V1-700`) or one of its claims, has no package
   relation, and a gap names the specifier. A Go import and a web import of one name, such as
   `path`, are therefore never one package. When the identifier of a relation is already taken, also
   by another web import, the later import has no relation and a gap.
-- `DCP-V1-866`: (proposed; V1-5831) The records of Go inputs, their identifiers, labels, anchors
+- `DCP-V1-866`: (owner acceptance 2026-12-22; V1-5831) The records of Go inputs, their identifiers, labels, anchors
   and gap texts are unchanged, and every existing size and record bound holds. Web imports are
   added after every other record and MUST NOT refuse a corpus that builds without them; the one
   exception, a corpus with no room for the gap below, is in Failure modes. At the record bound, each import, in manifest input order and then specifier order, is recorded only if
@@ -124,7 +124,7 @@ input and authority boundary, failure codes and acceptance gates also govern the
   again without them, and that gap gives the refusal and the number of imports without a relation.
   Under `corvint-corpus-input/1` the gap names the `corvint-corpus-input/2` manifest, which raises
   the record and output bounds.
-- `DCP-V1-867`: (proposed; V1-5831) Derivation `13` (`DCX-V1-471`) adds the records of
+- `DCP-V1-867`: (owner acceptance 2026-12-22; V1-5831) Derivation `13` (`DCX-V1-471`) adds the records of
   `DCP-V1-860` to `DCP-V1-866`. The verified read refuses an artifact of derivation `12` or earlier
   until it is rebuilt, and `docs/RELEASE-NOTES.md` lists the derivation.
 

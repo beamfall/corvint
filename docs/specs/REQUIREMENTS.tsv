@@ -4769,20 +4769,20 @@ DCG-V0-743	docs/specs/documentation-citation-gate-v0.md	(experimental under the 
 DCG-V0-744	docs/specs/documentation-citation-gate-v0.md	(experimental under the standing lane auto-accept (2026-11-01); V1-3746) A table	standing	2026-11-01; V1-3746
 DCG-V0-745	docs/specs/documentation-citation-gate-v0.md	(experimental under the standing lane auto-accept (2026-11-01); V1-3746)	standing	2026-11-01; V1-3746
 DCG-V0-746	docs/specs/documentation-citation-gate-v0.md	(experimental under the standing lane auto-accept (2026-11-01); V1-3388) The	standing	2026-11-01; V1-3388
-DCP-V1-850	docs/specs/documentation-corpus-additional-repositories-v1.md	(proposed; V1-1994) A provider anchor with a well-formed repository, revision an	unrecorded	-
-DCP-V1-851	docs/specs/documentation-corpus-additional-repositories-v1.md	(proposed; V1-1994) A read that does not span a declared additional repository	unrecorded	-
-DCP-V1-852	docs/specs/documentation-corpus-additional-repositories-v1.md	(proposed; V1-1994) A `/2` behavior repository that is a declared additional	unrecorded	-
-DCP-V1-853	docs/specs/documentation-corpus-additional-repositories-v1.md	(proposed; V1-1994) A corpus `get` query without an ID MAY give a path, with an	unrecorded	-
-DCP-V1-854	docs/specs/documentation-corpus-additional-repositories-v1.md	(proposed; V1-1994) A manifest without additional repositories and its `get` by	unrecorded	-
-DCP-V1-855	docs/specs/documentation-corpus-additional-repositories-v1.md	(proposed; V1-1994) Derivation `12` (`DCX-V1-471`) names the gap reason of	unrecorded	-
-DCP-V1-860	docs/specs/documentation-corpus-additional-repositories-v1.md	(proposed; V1-5831) A native provider MUST record an `imports` relation for each	unrecorded	-
-DCP-V1-861	docs/specs/documentation-corpus-additional-repositories-v1.md	(proposed; V1-5831) A specifier that resolves to a repository file has a relatio	unrecorded	-
-DCP-V1-862	docs/specs/documentation-corpus-additional-repositories-v1.md	(proposed; V1-5831) A specifier that resolves to a builtin, URL-scheme or declar	unrecorded	-
-DCP-V1-863	docs/specs/documentation-corpus-additional-repositories-v1.md	(proposed; V1-5831) Each relation has one anchor, at the line that holds the	unrecorded	-
-DCP-V1-864	docs/specs/documentation-corpus-additional-repositories-v1.md	(proposed; V1-5831) In an input of the six file types of `DCP-V1-860`, a	unrecorded	-
-DCP-V1-865	docs/specs/documentation-corpus-additional-repositories-v1.md	(proposed; V1-5831) A package whose identifier already names another record, suc	unrecorded	-
-DCP-V1-866	docs/specs/documentation-corpus-additional-repositories-v1.md	(proposed; V1-5831) The records of Go inputs, their identifiers, labels, anchors	unrecorded	-
-DCP-V1-867	docs/specs/documentation-corpus-additional-repositories-v1.md	(proposed; V1-5831) Derivation `13` (`DCX-V1-471`) adds the records of	unrecorded	-
+DCP-V1-850	docs/specs/documentation-corpus-additional-repositories-v1.md	(owner acceptance 2026-12-22; V1-1994) A provider anchor with a well-formed repo	unrecorded	-
+DCP-V1-851	docs/specs/documentation-corpus-additional-repositories-v1.md	(owner acceptance 2026-12-22; V1-1994) A read that does not span a declared addi	unrecorded	-
+DCP-V1-852	docs/specs/documentation-corpus-additional-repositories-v1.md	(owner acceptance 2026-12-22; V1-1994) A `/2` behavior repository that is a decl	unrecorded	-
+DCP-V1-853	docs/specs/documentation-corpus-additional-repositories-v1.md	(owner acceptance 2026-12-22; V1-1994) A corpus `get` query without an ID MAY gi	unrecorded	-
+DCP-V1-854	docs/specs/documentation-corpus-additional-repositories-v1.md	(owner acceptance 2026-12-22; V1-1994) A manifest without additional repositorie	unrecorded	-
+DCP-V1-855	docs/specs/documentation-corpus-additional-repositories-v1.md	(owner acceptance 2026-12-22; V1-1994) Derivation `12` (`DCX-V1-471`) names the	unrecorded	-
+DCP-V1-860	docs/specs/documentation-corpus-additional-repositories-v1.md	(owner acceptance 2026-12-22; V1-5831) A native provider MUST record an `imports	unrecorded	-
+DCP-V1-861	docs/specs/documentation-corpus-additional-repositories-v1.md	(owner acceptance 2026-12-22; V1-5831) A specifier that resolves to a repository	unrecorded	-
+DCP-V1-862	docs/specs/documentation-corpus-additional-repositories-v1.md	(owner acceptance 2026-12-22; V1-5831) A specifier that resolves to a builtin, U	unrecorded	-
+DCP-V1-863	docs/specs/documentation-corpus-additional-repositories-v1.md	(owner acceptance 2026-12-22; V1-5831) Each relation has one anchor, at the line	unrecorded	-
+DCP-V1-864	docs/specs/documentation-corpus-additional-repositories-v1.md	(owner acceptance 2026-12-22; V1-5831) In an input of the six file types of `DCP	unrecorded	-
+DCP-V1-865	docs/specs/documentation-corpus-additional-repositories-v1.md	(owner acceptance 2026-12-22; V1-5831) A package whose identifier already names	unrecorded	-
+DCP-V1-866	docs/specs/documentation-corpus-additional-repositories-v1.md	(owner acceptance 2026-12-22; V1-5831) The records of Go inputs, their identifie	unrecorded	-
+DCP-V1-867	docs/specs/documentation-corpus-additional-repositories-v1.md	(owner acceptance 2026-12-22; V1-5831) Derivation `13` (`DCX-V1-471`) adds the r	unrecorded	-
 DCX-V1-370	docs/specs/documentation-corpus-extraction-delta-v1.md	(accepted under the owner's standing auto-accept (2026-10-11); GitHub #1582) The	standing	2026-10-11; #1582
 DCX-V1-371	docs/specs/documentation-corpus-extraction-delta-v1.md	(accepted under the owner's standing auto-accept (2026-10-11); GitHub #1582) Eac	standing	2026-10-11; #1582
 DCX-V1-372	docs/specs/documentation-corpus-extraction-delta-v1.md	(accepted under the owner's standing auto-accept (2026-10-11); GitHub #1582) Eac	standing	2026-10-11; #1582

@@ -3863,7 +3863,7 @@
     "path": "docs/specs/documentation-corpus-additional-repositories-v1.md",
     "title": "Documentation corpus additional repositories V1",
     "reqPrefix": "DCP-V1",
-    "intent": "proposed",
+    "intent": "accepted",
     "delivery": "experimental",
     "claim": "Refusals name the additional repository, `get` selects a path in a named repository, and TypeScript and JavaScript imports are relations.",
     "dependsOn": [
