@@ -216,91 +216,487 @@ type finding struct {
 	tree, reason string
 }
 
-// rootLocator names the first test-file literal of a package that locates the
-// repository root, as file:line and the quoted literal (V1-3234). A token the
-// AFP-V0-021 lexicon read outside a string literal is named by the line of its
-// first occurrence.
-func rootLocator(files []string, bodies [][]byte, tokens [][]string) string {
-	scan := tempRootScan{tokens: map[string][]string{}}
-	for index, name := range files {
-		fileSet, file, err := parseFile(name, bodies[index])
-		if err != nil {
-			continue
-		}
-		found := ""
-		ast.Inspect(file, func(node ast.Node) bool {
-			literal, ok := node.(*ast.BasicLit)
-			if !ok || literal.Kind != token.STRING || found != "" {
-				return found == ""
-			}
-			values, err := scan.literalTokens(literal.Value)
-			if err != nil {
-				return true
-			}
-			if locatesRoot([][]string{values}) {
-				found = fmt.Sprintf("%s:%d holds %s", name, fileSet.Position(literal.Pos()).Line, literal.Value)
-			}
-			return found == ""
-		})
-		if found != "" {
-			return found
-		}
-	}
-	for index, name := range files {
-		for _, value := range tokens[index] {
-			if locatesRoot([][]string{{value}}) {
-				line := 1 + bytes.Count(bodies[index][:max(0, bytes.Index(bodies[index], []byte(value)))], []byte("\n"))
-				return fmt.Sprintf("%s:%d holds %q", name, line, value)
-			}
-		}
-	}
-	return ""
+// rootDecl records one top-level test-file declaration's direct root evidence,
+// referenced names and non-local variable mutations, for per-file root
+// propagation (V1-4451, V1-5287).
+type rootDecl struct {
+	fileIndex      int
+	names          []string
+	isAuto         bool
+	direct         string
+	refs           []string
+	mutates        []string
+	mutatesUnknown bool
 }
 
-// rootClimb names, as file:line and the form, the first test-file function of
-// the package in directory that finds the repository root without a literal
-// rootLocator sees (ASD-V0-610): a loop that climbs with filepath.Dir or
-// path.Dir until a "go.mod" exists, or a runtime.Caller file path that nested
-// Dir calls climb from the package directory to the root. Either makes the
-// package's tokens root-relative, as a parent-only literal does.
-func rootClimb(files []string, bodies [][]byte, directory string) string {
-	depth := len(strings.Split(directory, "/")) + 1
-	for index, name := range files {
-		fileSet := token.NewFileSet()
-		file, err := parser.ParseFile(fileSet, name, bodies[index], parser.SkipObjectResolution)
-		if err != nil {
-			continue
+// directLiteralEvidence returns the first unmarked string literal inside node
+// that locates the repository root (V1-3234, V1-5287), or "".
+func directLiteralEvidence(scan *tempRootScan, name string, fileSet *token.FileSet, lines map[int]bool, node ast.Node) string {
+	found := ""
+	ast.Inspect(node, func(child ast.Node) bool {
+		if found != "" {
+			return false
 		}
-		caller := false
-		ast.Inspect(file, func(node ast.Node) bool {
-			if call, ok := node.(*ast.CallExpr); ok && selectorCall(call, "runtime", "Caller") {
-				caller = true
+		literal, ok := child.(*ast.BasicLit)
+		if !ok || literal.Kind != token.STRING || isFixtureMarked(fileSet, lines, literal) {
+			return true
+		}
+		values, err := scan.literalTokens(literal.Value)
+		if err != nil || locatesRoot([][]string{values}) {
+			found = fmt.Sprintf("%s:%d holds %s", name, fileSet.Position(literal.Pos()).Line, literal.Value)
+			return false
+		}
+		return true
+	})
+	return found
+}
+
+// directClimbEvidence returns the first root-climbing loop or nested Dir call
+// inside node (ASD-V0-610), or "".
+func directClimbEvidence(name string, fileSet *token.FileSet, node ast.Node, caller bool, depth int) string {
+	found := ""
+	ast.Inspect(node, func(child ast.Node) bool {
+		if found != "" {
+			return false
+		}
+		switch child := child.(type) {
+		case *ast.ForStmt:
+			if climbsTo(child.Body) {
+				found = fmt.Sprintf("%s:%d walks up with Dir until go.mod exists", name, fileSet.Position(child.Pos()).Line)
 			}
-			return !caller
-		})
-		found := ""
-		ast.Inspect(file, func(node ast.Node) bool {
-			if found != "" {
+		case *ast.CallExpr:
+			if caller && dirNesting(child) == depth {
+				found = fmt.Sprintf("%s:%d climbs %d directories from a runtime.Caller path", name, fileSet.Position(child.Pos()).Line, depth-1)
 				return false
 			}
-			switch node := node.(type) {
-			case *ast.ForStmt:
-				if climbsTo(node.Body) {
-					found = fmt.Sprintf("%s:%d walks up with Dir until go.mod exists", name, fileSet.Position(node.Pos()).Line)
+		}
+		return found == ""
+	})
+	return found
+}
+
+// assignedBaseIdent returns the base identifier an assignment LHS writes into.
+func assignedBaseIdent(expr ast.Expr) (string, bool) {
+	for {
+		switch node := expr.(type) {
+		case *ast.Ident:
+			if node.Name == "_" {
+				return "", false
+			}
+			return node.Name, true
+		case *ast.SelectorExpr:
+			expr = node.X
+		case *ast.IndexExpr:
+			expr = node.X
+		case *ast.StarExpr:
+			expr = node.X
+		case *ast.ParenExpr:
+			expr = node.X
+		default:
+			return "", false
+		}
+	}
+}
+
+func hasCallExpr(node ast.Node) bool {
+	found := false
+	ast.Inspect(node, func(child ast.Node) bool {
+		if _, ok := child.(*ast.CallExpr); ok {
+			found = true
+		}
+		return !found
+	})
+	return found
+}
+
+// inspectDeclRefs returns the non-stdlib names node references (in AST order),
+// the package-level test variables it assigns to, and whether it assigns to a
+// non-local variable outside the package's test files.
+func inspectDeclRefs(node ast.Node, imports map[string]string, declared, pkgVars map[string]bool) (refs, mutates []string, mutatesUnknown bool) {
+	locals := localNames(node)
+	seenRef, seenMut := map[string]bool{}, map[string]bool{}
+	addRef := func(name string) {
+		if name != "_" && !seenRef[name] {
+			seenRef[name] = true
+			refs = append(refs, name)
+		}
+	}
+	ast.Inspect(node, func(child ast.Node) bool {
+		switch child := child.(type) {
+		case *ast.AssignStmt:
+			if child.Tok != token.DEFINE {
+				for _, lhs := range child.Lhs {
+					name, ok := assignedBaseIdent(lhs)
+					if !ok {
+						continue
+					}
+					if pkgVars[name] {
+						if !seenMut[name] {
+							seenMut[name] = true
+							mutates = append(mutates, name)
+						}
+						continue
+					}
+					if locals[name] {
+						continue
+					}
+					if importPath, imported := imports[name]; imported && standardImport(importPath) && !declared[name] {
+						continue
+					}
+					mutatesUnknown = true
 				}
-			case *ast.CallExpr:
-				if caller && dirNesting(node) == depth {
-					found = fmt.Sprintf("%s:%d climbs %d directories from a runtime.Caller path", name, fileSet.Position(node.Pos()).Line, depth-1)
+			}
+		case *ast.SelectorExpr:
+			if pkg, ok := child.X.(*ast.Ident); ok {
+				if importPath, imported := imports[pkg.Name]; imported && standardImport(importPath) && !locals[pkg.Name] && !declared[pkg.Name] {
 					return false
 				}
 			}
-			return found == ""
-		})
-		if found != "" {
-			return found
+			addRef(child.Sel.Name)
+		case *ast.Ident:
+			addRef(child.Name)
+		}
+		return true
+	})
+	return refs, mutates, mutatesUnknown
+}
+
+func packageRootSymbols(parsed []*ast.File) (pkgVars, callable map[string]bool) {
+	pkgVars, callable = map[string]bool{}, map[string]bool{}
+	for _, file := range parsed {
+		for _, decl := range file.Decls {
+			switch decl := decl.(type) {
+			case *ast.FuncDecl:
+				if decl.Name.Name != "_" && !(decl.Recv == nil && (decl.Name.Name == "init" || decl.Name.Name == "TestMain")) {
+					callable[decl.Name.Name] = true
+				}
+			case *ast.GenDecl:
+				if decl.Tok != token.VAR {
+					continue
+				}
+				for _, spec := range decl.Specs {
+					value, ok := spec.(*ast.ValueSpec)
+					if !ok {
+						continue
+					}
+					funcVar := false
+					if _, ok := value.Type.(*ast.FuncType); ok {
+						funcVar = true
+					}
+					for _, expr := range value.Values {
+						if _, ok := expr.(*ast.FuncLit); ok {
+							funcVar = true
+						}
+					}
+					for _, id := range value.Names {
+						if id.Name == "_" {
+							continue
+						}
+						pkgVars[id.Name] = true
+						if funcVar {
+							callable[id.Name] = true
+						}
+					}
+				}
+			}
 		}
 	}
-	return ""
+	return pkgVars, callable
+}
+
+// fileRootLocators returns, for each test file of a package in directory, the
+// root-locating evidence (as "file:line ...") that makes that file's tokens
+// root-relative, or "" when no root evidence reaches the file (V1-4451,
+// V1-5287, ASD-V0-610).
+//
+// Root evidence counts per file, not per package, except that:
+//   - a same-package test declaration that directly or transitively locates
+//     the root makes any file that references it root-relative, and any
+//     package-level test variable it mutates also reaches the root;
+//   - a test-file function or method called (directly or transitively) by a
+//     root-reaching declaration makes its declaring file root-relative without
+//     widening unrelated callers of that helper;
+//   - any Chdir call in the package, any root-reaching init, TestMain or
+//     package-level blank-var initializer with a call, or any root-reaching
+//     assignment to a variable outside the package's test files widens the
+//     whole package.
+//
+// A string literal starting or ending on a line carrying //corvint:fixture-path
+// is not root evidence (V1-5287); only that literal is exempt.
+func fileRootLocators(files []string, bodies [][]byte, directory string) ([]string, error) {
+	fileSets := make([]*token.FileSet, len(files))
+	parsed := make([]*ast.File, len(files))
+	markerLines := make([]map[int]bool, len(files))
+	importsByFile := make([]map[string]string, len(files))
+	hasCaller := make([]bool, len(files))
+	changesDir := false
+	for index, name := range files {
+		fileSet, file, err := parseFile(name, bodies[index])
+		if err != nil {
+			return nil, err
+		}
+		fileSets[index], parsed[index] = fileSet, file
+		markerLines[index] = fixtureMarkerLines(fileSet, file)
+		importsByFile[index] = importAliases(file)
+		_, dotImport := importsByFile[index]["."]
+		ast.Inspect(file, func(node ast.Node) bool {
+			call, ok := node.(*ast.CallExpr)
+			if !ok {
+				return true
+			}
+			if selectorCall(call, "runtime", "Caller") {
+				hasCaller[index] = true
+			}
+			switch fun := call.Fun.(type) {
+			case *ast.SelectorExpr:
+				if fun.Sel.Name == "Chdir" {
+					changesDir = true
+				}
+			case *ast.Ident:
+				if dotImport && fun.Name == "Chdir" {
+					changesDir = true
+				}
+			}
+			return true
+		})
+	}
+	declared := packageNames(parsed)
+	pkgVars, callable := packageRootSymbols(parsed)
+	depth := len(strings.Split(directory, "/")) + 1
+	scan := tempRootScan{tokens: map[string][]string{}}
+	fileLitEv, fileClimbEv := make([]string, len(files)), make([]string, len(files))
+	firstPkgLit, firstPkgClimb := "", ""
+	recordEvidence := func(index int, litEv, climbEv string) {
+		if litEv != "" {
+			if fileLitEv[index] == "" {
+				fileLitEv[index] = litEv
+			}
+			if firstPkgLit == "" {
+				firstPkgLit = litEv
+			}
+		}
+		if climbEv != "" {
+			if fileClimbEv[index] == "" {
+				fileClimbEv[index] = climbEv
+			}
+			if firstPkgClimb == "" {
+				firstPkgClimb = climbEv
+			}
+		}
+	}
+	decls := collectRootDecls(files, fileSets, parsed, markerLines, importsByFile, hasCaller, declared, pkgVars, &scan, depth, recordEvidence)
+	return propagateRootLocators(len(files), decls, fileLitEv, fileClimbEv, firstPkgLit, firstPkgClimb, callable, changesDir), nil
+}
+
+func collectRootDecls(files []string, fileSets []*token.FileSet, parsed []*ast.File, markerLines []map[int]bool, importsByFile []map[string]string, hasCaller []bool, declared, pkgVars map[string]bool, scan *tempRootScan, depth int, recordEvidence func(int, string, string)) []rootDecl {
+	var decls []rootDecl
+	for index, file := range parsed {
+		fileName, fileSet, lines, imports, caller := files[index], fileSets[index], markerLines[index], importsByFile[index], hasCaller[index]
+		for _, decl := range file.Decls {
+			switch decl := decl.(type) {
+			case *ast.FuncDecl:
+				isAuto := decl.Recv == nil && (decl.Name.Name == "init" || decl.Name.Name == "TestMain")
+				var names []string
+				if !isAuto && decl.Name.Name != "_" {
+					names = []string{decl.Name.Name}
+				}
+				litEv := directLiteralEvidence(scan, fileName, fileSet, lines, decl)
+				climbEv := directClimbEvidence(fileName, fileSet, decl, caller, depth)
+				recordEvidence(index, litEv, climbEv)
+				ev := litEv
+				if ev == "" {
+					ev = climbEv
+				}
+				refs, mutates, mutatesUnknown := inspectDeclRefs(decl, imports, declared, pkgVars)
+				decls = append(decls, rootDecl{
+					fileIndex: index, names: names, isAuto: isAuto, direct: ev,
+					refs: refs, mutates: mutates, mutatesUnknown: mutatesUnknown,
+				})
+			case *ast.GenDecl:
+				if decl.Tok == token.IMPORT {
+					continue
+				}
+				var prevValues []ast.Expr
+				for _, spec := range decl.Specs {
+					switch spec := spec.(type) {
+					case *ast.ValueSpec:
+						if decl.Tok == token.CONST && len(spec.Values) > 0 {
+							prevValues = spec.Values
+						}
+						var names []string
+						hasBlank := false
+						for _, id := range spec.Names {
+							if id.Name == "_" {
+								hasBlank = true
+							} else {
+								names = append(names, id.Name)
+							}
+						}
+						litEv := directLiteralEvidence(scan, fileName, fileSet, lines, spec)
+						climbEv := directClimbEvidence(fileName, fileSet, spec, caller, depth)
+						refs, mutates, mutatesUnknown := inspectDeclRefs(spec, imports, declared, pkgVars)
+						if decl.Tok == token.CONST && len(spec.Values) == 0 {
+							for _, value := range prevValues {
+								if litEv == "" {
+									litEv = directLiteralEvidence(scan, fileName, fileSet, lines, value)
+								}
+								if climbEv == "" {
+									climbEv = directClimbEvidence(fileName, fileSet, value, caller, depth)
+								}
+								r, _, _ := inspectDeclRefs(value, imports, declared, pkgVars)
+								refs = append(refs, r...)
+							}
+						}
+						recordEvidence(index, litEv, climbEv)
+						ev := litEv
+						if ev == "" {
+							ev = climbEv
+						}
+						decls = append(decls, rootDecl{
+							fileIndex: index, names: names, isAuto: decl.Tok == token.VAR && hasBlank && hasCallExpr(spec),
+							direct: ev, refs: refs, mutates: mutates, mutatesUnknown: mutatesUnknown,
+						})
+					case *ast.TypeSpec:
+						var names []string
+						if spec.Name.Name != "_" {
+							names = []string{spec.Name.Name}
+						}
+						litEv := directLiteralEvidence(scan, fileName, fileSet, lines, spec)
+						recordEvidence(index, litEv, "")
+						refs, _, _ := inspectDeclRefs(spec, imports, declared, pkgVars)
+						decls = append(decls, rootDecl{
+							fileIndex: index, names: names, direct: litEv, refs: refs,
+						})
+					}
+				}
+			}
+		}
+	}
+	return decls
+}
+
+func propagateRootLocators(fileCount int, decls []rootDecl, fileLitEv, fileClimbEv []string, firstPkgLit, firstPkgClimb string, callable map[string]bool, changesDir bool) []string {
+	producesRoot := map[string]string{}
+	receivesRoot := map[string]string{}
+	declProduces := make([]string, len(decls))
+	setProduces := func(name, evidence string) bool {
+		if name == "" || evidence == "" || producesRoot[name] != "" {
+			return false
+		}
+		producesRoot[name] = evidence
+		return true
+	}
+	setReceives := func(name, evidence string) bool {
+		if name == "" || evidence == "" || !callable[name] || receivesRoot[name] != "" {
+			return false
+		}
+		receivesRoot[name] = evidence
+		return true
+	}
+	for i, d := range decls {
+		if d.direct == "" {
+			continue
+		}
+		declProduces[i] = d.direct
+		for _, name := range d.names {
+			setProduces(name, d.direct)
+		}
+	}
+	for changed := true; changed; {
+		changed = false
+		for i, d := range decls {
+			if declProduces[i] == "" {
+				for _, ref := range d.refs {
+					if hit := producesRoot[ref]; hit != "" {
+						declProduces[i] = hit
+						changed = true
+						break
+					}
+				}
+			}
+			if ev := declProduces[i]; ev != "" {
+				for _, name := range d.names {
+					if setProduces(name, ev) {
+						changed = true
+					}
+				}
+			}
+			ev := declProduces[i]
+			if ev == "" {
+				for _, name := range d.names {
+					if hit := receivesRoot[name]; hit != "" {
+						ev = hit
+						break
+					}
+				}
+			}
+			if ev == "" {
+				continue
+			}
+			for _, target := range d.mutates {
+				if setProduces(target, ev) {
+					changed = true
+				}
+			}
+			for _, ref := range d.refs {
+				if setReceives(ref, ev) {
+					changed = true
+				}
+			}
+		}
+	}
+	firstPkgEvidence := firstPkgLit
+	if firstPkgEvidence == "" {
+		firstPkgEvidence = firstPkgClimb
+	}
+	packageWideEvidence := ""
+	if changesDir && firstPkgEvidence != "" {
+		packageWideEvidence = firstPkgEvidence
+	}
+	if packageWideEvidence == "" {
+		for i, d := range decls {
+			ev := declProduces[i]
+			if ev == "" {
+				for _, name := range d.names {
+					if hit := receivesRoot[name]; hit != "" {
+						ev = hit
+						break
+					}
+				}
+			}
+			if ev != "" && (d.isAuto || d.mutatesUnknown) {
+				packageWideEvidence = ev
+				break
+			}
+		}
+	}
+	out := make([]string, fileCount)
+	for i := range fileCount {
+		switch {
+		case fileLitEv[i] != "":
+			out[i] = fileLitEv[i]
+		case fileClimbEv[i] != "":
+			out[i] = fileClimbEv[i]
+		case packageWideEvidence != "":
+			out[i] = packageWideEvidence
+		}
+	}
+	for i, d := range decls {
+		if out[d.fileIndex] != "" {
+			continue
+		}
+		if declProduces[i] != "" {
+			out[d.fileIndex] = declProduces[i]
+			continue
+		}
+		for _, name := range d.names {
+			if hit := receivesRoot[name]; hit != "" {
+				out[d.fileIndex] = hit
+				break
+			}
+		}
+	}
+	return out
 }
 
 // selectorCall reports a call of pkg.name, such as filepath.Dir.
@@ -1298,12 +1694,9 @@ func checkUnit(root string, unit affected.Unit, paths map[string]bool, recorded 
 		result.findings = append(result.findings, part.findings...)
 		result.used = append(result.used, part.used...)
 	}
-	fromRoot := locatesRoot(tokens)
-	rootedBy := ""
-	if fromRoot {
-		rootedBy = rootLocator(unit.Tests, bodies, tokens)
-	} else if climb := rootClimb(unit.Tests, bodies, directory); climb != "" {
-		fromRoot, rootedBy = true, climb
+	rootedBy, err := fileRootLocators(unit.Tests, bodies, directory)
+	if err != nil {
+		return unitResult{err: err}
 	}
 	exempt, err := tempRootOnly(unit.Tests, bodies)
 	if err != nil {
@@ -1325,7 +1718,7 @@ func checkUnit(root string, unit affected.Unit, paths map[string]bool, recorded 
 			// repositories join the same segments onto temporary roots, so a
 			// run is no evidence of a repository-root read (V1-2117). Nor is a
 			// token used only by temp-root-only functions (AFP-V0-828).
-			rooted := fromRoot && position < len(tokens[index]) && !exempt[index][value]
+			rooted := rootedBy[index] != "" && position < len(tokens[index]) && !exempt[index][value]
 			for _, target := range named(paths, directory, value, rooted) {
 				if seen[target] || covered(directory, target, unit.ReadScope) {
 					continue
@@ -1337,7 +1730,7 @@ func checkUnit(root string, unit affected.Unit, paths map[string]bool, recorded 
 				}
 				found := finding{pkg: directory, file: file, path: target}
 				if target != path.Join(directory, value) {
-					found.rootedBy = rootedBy
+					found.rootedBy = rootedBy[index]
 				}
 				result.findings = append(result.findings, found)
 			}
