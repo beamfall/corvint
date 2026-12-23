@@ -1136,7 +1136,7 @@ AFU-V1-144	docs/specs/application-flow-understanding-v1.md	(proposed 2026-11-09;
 AFU-V1-145	docs/specs/application-flow-understanding-v1.md	(proposed 2026-11-09; V1-5252; delivery experimental) A hand-written provider st	unrecorded	-
 AFU-V1-043	docs/specs/application-flow-understanding-v1.md	`docs flows generate --revision FULL_SHA --scope PATH --output-dir FRESH_DIR`	unrecorded	-
 AFU-V1-044	docs/specs/application-flow-understanding-v1.md	Logical flow and paragraph IDs depend on provider namespace, repository-relative	unrecorded	-
-AFU-V1-045	docs/specs/application-flow-understanding-v1.md	`docs flows check --revision FULL_SHA --previous GENERATION_JSON	unrecorded	-
+AFU-V1-045	docs/specs/application-flow-understanding-v1.md	(gap comparison and record-only revision: owner acceptance 2026-12-22) `docs flo	unrecorded	-
 AFU-V1-046	docs/specs/application-flow-understanding-v1.md	Materialization requires a new directory under existing nonsymlink parents and	unrecorded	-
 AFU-V1-047	docs/specs/application-flow-understanding-v1.md	Optional `--corpus FILE` is revalidated with corpus Open and must retain the exa	unrecorded	-
 AFU-V1-048	docs/specs/application-flow-understanding-v1.md	`docs flows finalize --previous GENERATION_JSON --provider-revision FULL_SHA	unrecorded	-
@@ -2591,7 +2591,7 @@ CRK-V0-011	docs/specs/context-ranking-v0.md	(amended under the owner's standing 
 CRK-V0-012	docs/specs/context-ranking-v0.md	(amended under the owner's standing auto-accept (2026-10-11); TCP-V0-2220; TCP-V	standing	2026-10-11; V0-2220; V0-2221; V0-2222; V1-0114; V1-0116; V1-0219
 CRK-V0-7900	docs/specs/context-ranking-v0.md	(owner-requested lane repair, 2026-11-04; V1-3710) Amending	unrecorded	-
 CMS-V0-001	docs/specs/core-bundled-apps-v0.md	Each bundled app MUST build and test from its own module, importing only:	unrecorded	-
-CMS-V0-002	docs/specs/core-bundled-apps-v0.md	A release MUST have one version and one checksummed manifest, and every entry MU	unrecorded	-
+CMS-V0-002	docs/specs/core-bundled-apps-v0.md	(`corvint-docs` version check: owner acceptance 2026-12-22) A release MUST have	unrecorded	-
 CMS-V0-003	docs/specs/core-bundled-apps-v0.md	No Core verb in `core-compatibility-freeze-v1` may forward to a bundled app. A t	unrecorded	-
 CMS-V0-004	docs/specs/core-bundled-apps-v0.md	Each extraction MUST be one PR or stack. It MUST keep CLI names, flags and wire	unrecorded	-
 CMS-V0-005	docs/specs/core-bundled-apps-v0.md	`corvint affected` MUST treat an edit to a kernel or protocol package as affecti	unrecorded	-
@@ -4799,12 +4799,12 @@ DCG-V0-743	docs/specs/documentation-citation-gate-v0.md	(experimental under the 
 DCG-V0-744	docs/specs/documentation-citation-gate-v0.md	(experimental under the standing lane auto-accept (2026-11-01); V1-3746) A table	standing	2026-11-01; V1-3746
 DCG-V0-745	docs/specs/documentation-citation-gate-v0.md	(experimental under the standing lane auto-accept (2026-11-01); V1-3746)	standing	2026-11-01; V1-3746
 DCG-V0-746	docs/specs/documentation-citation-gate-v0.md	(experimental under the standing lane auto-accept (2026-11-01); V1-3388) The	standing	2026-11-01; V1-3388
-DCP-V1-850	docs/specs/documentation-corpus-additional-repositories-v1.md	(proposed; V1-1994) A provider anchor with a well-formed repository, revision an	unrecorded	-
-DCP-V1-851	docs/specs/documentation-corpus-additional-repositories-v1.md	(proposed; V1-1994) A read that does not span a declared additional repository	unrecorded	-
-DCP-V1-852	docs/specs/documentation-corpus-additional-repositories-v1.md	(proposed; V1-1994) A `/2` behavior repository that is a declared additional	unrecorded	-
-DCP-V1-853	docs/specs/documentation-corpus-additional-repositories-v1.md	(proposed; V1-1994) A corpus `get` query without an ID MAY give a path, with an	unrecorded	-
-DCP-V1-854	docs/specs/documentation-corpus-additional-repositories-v1.md	(proposed; V1-1994) A manifest without additional repositories and its `get` by	unrecorded	-
-DCP-V1-855	docs/specs/documentation-corpus-additional-repositories-v1.md	(proposed; V1-1994) Derivation `12` (`DCX-V1-471`) names the gap reason of	unrecorded	-
+DCP-V1-850	docs/specs/documentation-corpus-additional-repositories-v1.md	(owner acceptance 2026-12-22; V1-1994) A provider anchor with a well-formed repo	unrecorded	-
+DCP-V1-851	docs/specs/documentation-corpus-additional-repositories-v1.md	(owner acceptance 2026-12-22; V1-1994) A read that does not span a declared addi	unrecorded	-
+DCP-V1-852	docs/specs/documentation-corpus-additional-repositories-v1.md	(owner acceptance 2026-12-22; V1-1994) A `/2` behavior repository that is a decl	unrecorded	-
+DCP-V1-853	docs/specs/documentation-corpus-additional-repositories-v1.md	(owner acceptance 2026-12-22; V1-1994) A corpus `get` query without an ID MAY gi	unrecorded	-
+DCP-V1-854	docs/specs/documentation-corpus-additional-repositories-v1.md	(owner acceptance 2026-12-22; V1-1994) A manifest without additional repositorie	unrecorded	-
+DCP-V1-855	docs/specs/documentation-corpus-additional-repositories-v1.md	(owner acceptance 2026-12-22; V1-1994) Derivation `12` (`DCX-V1-471`) names the	unrecorded	-
 DCX-V1-370	docs/specs/documentation-corpus-extraction-delta-v1.md	(accepted under the owner's standing auto-accept (2026-10-11); GitHub #1582) The	standing	2026-10-11; #1582
 DCX-V1-371	docs/specs/documentation-corpus-extraction-delta-v1.md	(accepted under the owner's standing auto-accept (2026-10-11); GitHub #1582) Eac	standing	2026-10-11; #1582
 DCX-V1-372	docs/specs/documentation-corpus-extraction-delta-v1.md	(accepted under the owner's standing auto-accept (2026-10-11); GitHub #1582) Eac	standing	2026-10-11; #1582
@@ -5197,7 +5197,7 @@ DCP-V1-578	docs/specs/documentation-corpus-v1.md	(proposed; GitHub #1836; V1-273
 DCP-V1-579	docs/specs/documentation-corpus-v1.md	(proposed; V1-2865; experimental under the standing lane auto-accept) The CLI	standing	V1-2865
 DCP-V1-600	docs/specs/documentation-corpus-v1.md	(proposed; GitHub #1956; V1-2975; experimental under the standing lane auto-acce	standing	#1956; V1-2975
 DCP-V1-601	docs/specs/documentation-corpus-v1.md	(proposed; GitHub #1956; V1-2975; experimental under the standing lane auto-acce	standing	#1956; V1-2975
-DCP-V1-602	docs/specs/documentation-corpus-v1.md	(proposed; GitHub #1956; V1-2975; experimental under the standing lane auto-acce	standing	#1956; V1-2975
+DCP-V1-602	docs/specs/documentation-corpus-v1.md	(owner acceptance 2026-12-22; GitHub #1956; V1-2975; experimental)	unrecorded	-
 DCP-V1-603	docs/specs/documentation-corpus-v1.md	(proposed; GitHub #1956; V1-2975; experimental under the standing lane auto-acce	standing	#1956; V1-2975
 DCP-V1-604	docs/specs/documentation-corpus-v1.md	(proposed; GitHub #1956; V1-2975; experimental under the standing lane auto-acce	standing	#1956; V1-2975
 DCP-V1-605	docs/specs/documentation-corpus-v1.md	(proposed; GitHub #1956; V1-2975; experimental under the standing lane auto-acce	standing	#1956; V1-2975
@@ -7831,7 +7831,7 @@ ARTIFACT-BIN-V0-508	docs/specs/release-artifact-integrity-v0.md	(proposed; V1-52
 ARTIFACT-BIN-V0-509	docs/specs/release-artifact-integrity-v0.md	(proposed; V1-5237; restored definition of behaviour already on main (V1-5324))	unrecorded	-
 ARTIFACT-BIN-V0-510	docs/specs/release-artifact-integrity-v0.md	(proposed; V1-5237; restored definition of behaviour already on main (V1-5324))	unrecorded	-
 ARTIFACT-BIN-V0-511	docs/specs/release-artifact-integrity-v0.md	(proposed; V1-5237; restored definition of behaviour already on main (V1-5324))	unrecorded	-
-ARTIFACT-BIN-V0-512	docs/specs/release-artifact-integrity-v0.md	(proposed; V1-5237; restored definition of behaviour already on main (V1-5324))	unrecorded	-
+ARTIFACT-BIN-V0-512	docs/specs/release-artifact-integrity-v0.md	(owner acceptance 2026-12-22; V1-5237; restored definition of behaviour already	unrecorded	-
 ARTIFACT-GO-V0-008	docs/specs/release-artifact-integrity-v0.md	Archive checksums prove integrity only. This profile creates no signature,	unrecorded	-
 ARTIFACT-GO-V0-009	docs/specs/release-artifact-integrity-v0.md	The untracked-path allowance of decision 0142 MUST NOT apply to the loose	unrecorded	-
 ARTIFACT-RDY-V0-001	docs/specs/release-artifact-integrity-v0.md	`script/release-checklist` MUST be deterministic and read-only. It prints	unrecorded	-

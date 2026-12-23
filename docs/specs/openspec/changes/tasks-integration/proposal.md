@@ -17,7 +17,7 @@ and owner decision R18 (2026-11-09)
 Related changes, referred to by name: `tasks-conformance` (conformance record format and criteria),
 `tasks-policy-v15` (the queue policy that carries the I1 gate), `review-evidence-check` (owner of
 the `corvint review` JSON)
-Intent status: proposed (written 2026-11-09; only the owner can accept it)
+Intent status: accepted (owner, 2026-12-22; written 2026-11-09)
 Delivery status: not-started
 Written before dispatch: yes. No lane has been started for this change.
 

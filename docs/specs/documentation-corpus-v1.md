@@ -1252,7 +1252,7 @@ intent. The frozen core MCP surface and CEM wire remain unchanged.
   declared revision are inventoried and pinned in that checkout; any other revision is resolved
   only in the primary repository. Nothing is fetched, discovered or inferred from the locator.
 - `DCP-V1-177`: (accepted under the owner's standing auto-accept (2026-10-11) (GitHub #1243;
-  V1-1986)) An anchor names the repository that owns its
+  V1-1986); amended by owner acceptance 2026-12-22, V1-1994) An anchor names the repository that owns its
   revision: the primary repository, or the declared additional repository whose pinned revision
   it is. An anchor whose repository differs, including one naming an undeclared repository, is
   refused; one at a revision declared nowhere is refused as `DCP-V1-850` says. Provider records
@@ -1266,7 +1266,7 @@ intent. The frozen core MCP surface and CEM wire remain unchanged.
   observation no longer identifies the state, such an overlay carries no reusable observation
   key, and the MCP bridge verifies each memoized pin in the checkout that owns it.
 - `DCP-V1-179`: (accepted under the owner's standing auto-accept (2026-10-11) (GitHub #1243;
-  V1-1986)) A manifest without additional repositories, and
+  V1-1986); amended by owner acceptance 2026-12-22, V1-1994) A manifest without additional repositories, and
   the artifact built from it, are byte-identical to those built before this contract. The
   primary-only reads that do not yet span repositories (the native provider, test-knowledge
   anchors, `/2` behavior repositories, symbol re-resolution and the receipt's top-level
@@ -2074,7 +2074,7 @@ declaration (`docs/specs/workspace-declaration-v0.md`, `workspace.Load`) rather 
   `native:file:e2e:pages/login.md`. Anchors name that repository and revision. An additional
   repository without an alias still admits no native input. This amends the primary-only native
   provider of `DCP-V1-177` and `DCP-V1-179` for aliased repositories only.
-- `DCP-V1-602`: (proposed; GitHub #1956; V1-2975; experimental under the standing lane auto-accept)
+- `DCP-V1-602`: (owner acceptance 2026-12-22; GitHub #1956; V1-2975; experimental)
   `trace` takes exactly one of `--id` or `--path`, and `gaps` takes at most one. A path resolves to
   the native file subject ID of that path in `--repository`, else in the primary repository. The
   receipt records `path_resolution` `{repository, path, id}` and otherwise answers as for the ID.

@@ -920,13 +920,15 @@ protocol, changing digest bytes, and broadening the session unknown allowlist.
   profiles are unchanged (AFU-V1-024).
 - **AFP-V0-2487:** (experimental under the owner's standing lane auto-accept (2026-10-11);
   V1-1189; amended under the owner's standing auto-accept, 2026-11-04, V1-4472,
-  TSP-V0-7305; amended under the owner's standing auto-accept, 2026-11-05, self-review repair) `corvint affected --fail-fast-order` MUST add an `order` member to the compact plan.
+  TSP-V0-7305; amended under the owner's standing auto-accept, 2026-11-05, self-review repair;
+  receipt names amended by owner acceptance 2026-12-22) `corvint affected --fail-fast-order` MUST add an `order` member to the compact plan.
   `order.key` is `["recent-local-failure", "plan-order"]`. `order.units` lists every
   `plan.selected` unit once, as `{unitId, recentFailure, planIndex}`: units with a recent local
   failure first, each group in `plan.selected` order. That order is already AFP-V0-007's: via
   length, then proximity, then unit id. `order.failures` names the evidence. Its `receipts` list
-  holds each `corvint test` receipt read from `<git-dir>/corvint/test-run.json` and
-  `test-run.<n>.json`, at most 64: probe the newest 64 mtime-ordered candidates (ties by name),
+  holds each `corvint test` receipt read from `<git-dir>/corvint/test-run.json`,
+  `test-run.<n>.json`, `test-run.<runner>.json` and `test-run.<runner>.<n>.json` (GHA-V1-005; a
+  word that is no known runner or language is not a receipt name), at most 64: probe the newest 64 mtime-ordered candidates (ties by name),
   plus the unsharded `test-run.json` when outside that prefix. Retain the newest 64 of that pool
   by valid RFC3339Nano `completedAt` from bounded 64 KiB headers, with mtime fallback and name
   as tie breaker. List retained receipts in name order. At most 65 headers are probed; no

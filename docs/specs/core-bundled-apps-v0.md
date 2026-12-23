@@ -61,7 +61,7 @@ At base `1a401eb5ee68ff4a0541534b33a5d6538793e9ea`:
 
   An import ratchet MUST fail on any new cross-unit edge. A write ratchet MUST fail any app package
   that opens a path under `.corvint/` evidence, the index or trace stores for writing.
-- `CMS-V0-002`: A release MUST have one version and one checksummed manifest, and every entry MUST
+- `CMS-V0-002`: (`corvint-docs` version check: owner acceptance 2026-12-22) A release MUST have one version and one checksummed manifest, and every entry MUST
   cite its accepted decision. The release check MUST refuse an entry that cites none.
   `corvint-update` MUST install and roll back the whole set. Every executable MUST refuse to run
   beside a mismatched version, with a named error. `corvint` MUST check the `corvint-docs` it is
