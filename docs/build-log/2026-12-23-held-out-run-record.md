@@ -28,3 +28,8 @@ order.
 - The run names are the operator's. The same results given twice under two names would read as two
   identical runs. The script measures twice.
 - The 2 percent quarantine cap of FIH-V1-004 disqualifies in the harness verdict only.
+- **Python plans may put every case above the refusal ceiling.** `affected` built at `785122f9f`
+  returned scope `UNKNOWN` for all ten sampled merged PRs of more-itertools, each with
+  `python:conditional-import` and `python:dynamic-import`. The harness counts such a plan as refused,
+  so N would be 0 and PRR-V1-008 would block. Whether a drawn Python repository behaves the same is
+  not known before the draw.
