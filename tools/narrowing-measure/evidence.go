@@ -45,6 +45,8 @@ type recordedRun struct {
 	receipts []sessiontest.Receipt
 	// result is Verify's own answer over the receipts, never a receipt's word.
 	result string
+	// reportDir is where replay.sh keeps what the run's command reported.
+	reportDir string
 	// unusable says why the run cannot be read as evidence; empty when it can.
 	unusable string
 }
@@ -63,7 +65,7 @@ type evidence struct {
 // the Corvint commit under measurement: a run another build produced is stale.
 func loadEvidence(stores, manifests []string, commit string) (evidence, error) {
 	found := evidence{byHead: map[string][]recordedRun{}}
-	plans, err := found.loadManifests(manifests)
+	plans, names, err := found.loadManifests(manifests)
 	if err != nil {
 		return found, err
 	}
@@ -108,7 +110,7 @@ func loadEvidence(stores, manifests []string, commit string) (evidence, error) {
 	}
 	slices.Sort(digests)
 	for _, id := range digests {
-		run := recordedRun{manifest: plans[id]}
+		run := recordedRun{manifest: plans[id], reportDir: strings.TrimSuffix(names[id], ".json") + ".report"}
 		var superseded int
 		run.receipts, superseded = dropSuperseded(receipts[id])
 		if superseded != 0 {
@@ -178,10 +180,11 @@ func (e *evidence) problem(reason, format string, args ...any) {
 	e.problems = append(e.problems, reason+": "+fmt.Sprintf(format, args...))
 }
 
-// loadManifests reads the plans of every clone. One plan under two names is
+// loadManifests reads the plans of every clone and the file each came from. One plan under two names is
 // refused: its run would be counted twice or paired with itself.
-func (e *evidence) loadManifests(dirs []string) (map[string]sessiontest.Manifest, error) {
-	plans, names, held := map[string]sessiontest.Manifest{}, map[string]string{}, 0
+func (e *evidence) loadManifests(dirs []string) (plans map[string]sessiontest.Manifest, names map[string]string, err error) {
+	plans, names = map[string]sessiontest.Manifest{}, map[string]string{}
+	held := 0
 	for _, dir := range dirs {
 		entries, err := os.ReadDir(dir)
 		if err != nil {
@@ -189,7 +192,7 @@ func (e *evidence) loadManifests(dirs []string) (map[string]sessiontest.Manifest
 			continue
 		}
 		if held += len(entries); held > maxManifests {
-			return nil, refuse("too-many-manifests", "%s brings the entries to %d, the limit is %d", dir, held, maxManifests)
+			return nil, nil, refuse("too-many-manifests", "%s brings the entries to %d, the limit is %d", dir, held, maxManifests)
 		}
 		for _, entry := range entries {
 			if filepath.Ext(entry.Name()) != ".json" {
@@ -202,12 +205,12 @@ func (e *evidence) loadManifests(dirs []string) (map[string]sessiontest.Manifest
 				continue
 			}
 			if first, ok := names[id]; ok {
-				return nil, refuse("manifest-repeated", "%s and %s are the same manifest %s", first, name, id)
+				return nil, nil, refuse("manifest-repeated", "%s and %s are the same manifest %s", first, name, id)
 			}
 			plans[id], names[id] = manifest, name
 		}
 	}
-	return plans, nil
+	return plans, names, nil
 }
 
 // planRun is the one usable run of the PR's own plan. A run under the kill

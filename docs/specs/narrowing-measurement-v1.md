@@ -92,9 +92,11 @@ the report MUST state this. (G4, review release-tasks 13)
 
 Delivery: experimental, V1-5838. The ratio uses the full run's recorded times for both sides. A Go
 package narrowed to some tests is charged whole. One missing time makes the PR and the median
-`NOT_MEASURED`. Not delivered: per-test times for a full run of a runner other than Go, which uses
-the declared command, and everything the 2026-12-23 amendment adds (the baseline form in the bar,
-`command-report`, the suite list and the report checks).
+`NOT_MEASURED`. The 2026-12-23 amendment, V1-5828: the bar names one baseline form per runner, and
+`command-report` reads a Vitest JSON, Jest JSON or pytest JUnit XML report. The suite list is the
+runner's test files in the test inventory that `corvint inventory refresh` writes at the run's
+commit. A suite file the report does not name is `NOT_MEASURED` too. Not delivered: a report format
+for Playwright, RSpec and Minitest, and a run on a drawn repository.
 
 - `NMS-V1-003`: (accepted by the owner, 2026-12-22; V1-5838; delivery experimental) Publish-only runners
 
@@ -295,9 +297,9 @@ Delivery: experimental, V1-5838. `list --held-out-draw` builds the 50-PR list fo
 committed draw names and none for another. PRR-V1-004 defines no record format in this tree, so the
 tool reads a `repositories` array of four. `replay` writes the selection size of each PR, the median
 share, the list's hash and mode, whether the PR count is reached, and the statement about misses.
-The share is `NOT_MEASURED` when a plan and its full run name different units. Not delivered: the
-draw, and the 2026-12-23 amendment: no report gives over-selection from the fault set, and `replay`
-still has an over-selection field, which says `NOT_MEASURED`.
+The share is `NOT_MEASURED` when a plan and its full run name different units. The replay report has
+no over-selection field and names the fault-injection set as the source of over-selection and misses.
+Not delivered: the draw, and the over-selection figure from the fault set, which no report gives yet.
 
 - `NMS-V1-011`: (accepted by the owner, 2026-12-22; V1-5828; delivery experimental) Agreement figure
 
@@ -324,12 +326,12 @@ Requirements without a row have no delivered part.
 | Requirement | Evidence |
 |---|---|
 | `NMS-V1-001` | `tools/narrowing-measure`: `TestNMSV1001NarrowingRate`, `TestNMSV1001FlowAndFullTiersAreNotNarrowed` |
-| `NMS-V1-002` | `tools/narrowing-measure`: `TestNMSV1002CostRatio`, `TestNMSV1002MissingDurationsNeverPass`, `TestNMSV1002SlicesAreChargedAtTheWholePackage`, `TestNMSV1002MeasureEndToEnd` |
+| `NMS-V1-002` | `tools/narrowing-measure`: `TestNMSV1002CostRatio`, `TestNMSV1002MissingDurationsNeverPass`, `TestNMSV1002SlicesAreChargedAtTheWholePackage`, `TestNMSV1002MeasureEndToEnd`, `TestNMSV1002CommandReportGivesBothSums`, `TestNMSV1002UnusableReportGivesNoRatio`, `TestNMSV1002FullPlanNeedsNoReport`, `TestNMSV1002OneMissingReportNeverPasses`, `TestNMSV1002RealReportsAreRead`, `TestReplayScriptKeepsTheCommandReport`, `TestReplayScriptKeepsNoReportOfABrokenRun` |
 | `NMS-V1-003` | `tools/narrowing-measure`: `TestNMSV1003PublishOnlyRunners` |
 | `NMS-V1-004` | `tools/narrowing-measure`: `TestNMSV1004MissesAreJudgedFirst`, `TestNMSV1004ProofIsRecomputedAndBound`, `TestNMSV1004ProofThatCannotBeRecomputedIsRefused` |
-| `NMS-V1-005` | `tools/narrowing-measure`: `TestNMSV1005FrozenBarIsAccepted`, `TestNMSV1005ProposedBarIsRefused`, `TestNMSV1005EditedBarIsRefused`, `TestNMSV1005RenamedBarIsRefused`, `TestNMSV1005BarNameIsNotAPattern`, `TestNMSV1005GitOutputIsBounded`, `TestNMSV1005EditedListIsRefused`, `TestNMSV1005UnusableBarsAreRefused`, `TestNMSV1005ReplayListIsTheTwelveMonthWindow`, `TestNMSV1005TooFewMergedPRsIsInvalid`, `TestNMSV1005ShallowHistoryIsRefused` |
+| `NMS-V1-005` | `tools/narrowing-measure`: `TestNMSV1005FrozenBarIsAccepted`, `TestNMSV1005ProposedBarIsRefused`, `TestNMSV1005EditedBarIsRefused`, `TestNMSV1005RenamedBarIsRefused`, `TestNMSV1005BarNameIsNotAPattern`, `TestNMSV1005GitOutputIsBounded`, `TestNMSV1005EditedListIsRefused`, `TestNMSV1005UnusableBarsAreRefused`, `TestNMSV1005ReplayListIsTheTwelveMonthWindow`, `TestNMSV1005TooFewMergedPRsIsInvalid`, `TestNMSV1005ShallowHistoryIsRefused`, `TestNMSV1005BaselineFormIsRequired`, `TestReplayScriptRefusesAnUnusableBar` |
 | `NMS-V1-006` | `tools/narrowing-measure`: `TestNMSV1006SampleAndUncertainty`, `TestNMSV1006ExcludedPRsAreCountedAndShrinkTheSample`, `TestNMSV1006UnusableEvidenceIsNotRun`, `TestNMSV1006SelfReportedEvidenceIsNotAccepted`, `TestNMSV1006DamagedInputIsNotRun`, `TestNMSV1006RepeatedManifestIsRefused`, `TestNMSV1006RerunRepairsAnIncompleteRun` |
-| `NMS-V1-007` | `tools/narrowing-measure`: `TestNMSV1007ReleaseVerdict`, `TestNMSV1007RegressionIsNeverADemotion`, `TestNMSV1007ReleaseRefusesMixedInputs`, `TestNMSV1007MissingReportNeverShips`, `TestNMSV1007ReportsAreBoundToTheNamedCommits`, `TestNMSV1007FaultSetIsTheSameAtBothCommits`, `TestNMSV1007LostFaultProofIsARegression`, `TestNMSV1007PublishOnlyIsForThePublishOnlyRunners`, `TestNMSV1007SlipIsStatedBesideABlockingMiss`, `TestNMSV1007ReleaseCommandNeedsBothCommits`, `TestNMSV1007ReportMustAgreeWithItself`, `TestNMSV1007ReportsOfMeasureAreRead`, `TestNMSV1007And010And011Commands` |
+| `NMS-V1-007` | `tools/narrowing-measure`: `TestNMSV1007ReleaseVerdict`, `TestNMSV1007RegressionIsNeverADemotion`, `TestNMSV1007ReleaseRefusesMixedInputs`, `TestNMSV1007MissingReportNeverShips`, `TestNMSV1007ReportsAreBoundToTheNamedCommits`, `TestNMSV1007FaultSetIsTheSameAtBothCommits`, `TestNMSV1007LostFaultProofIsARegression`, `TestNMSV1007PublishOnlyIsForThePublishOnlyRunners`, `TestNMSV1007SlipIsStatedBesideABlockingMiss`, `TestNMSV1007ReleaseCommandNeedsBothCommits`, `TestNMSV1007ReportMustAgreeWithItself`, `TestNMSV1007CostReasonIsOneOfMeasure`, `TestNMSV1007ReportsOfMeasureAreRead`, `TestNMSV1007And010And011Commands` |
 | `NMS-V1-008` | `internal/testrunner/killswitch`: `TestNMSV1008HookReadingNeverNarrowsOnAnUnknownValue`; `cmd/corvint`: `TestNMSV1008OneParserForEverySurface`, `TestNMSV1008AffectedRefusesUnknownKillSwitch`, `TestNMSV1008AffectedAppliesTheKillSwitch`, `TestNMSV1008AffectedNamesEveryGoPackage`, `TestNMSV1008SwitchDropsEachRunnersNarrowing`, `TestNMSV1008SwitchDropsThePlaywrightSelection`, `TestNMSV1008SwitchedGoProjectionStates`, `TestNMSV1008AffectedJobsRunUnderTheKillSwitch`, `TestNMSV1008ReviewAndPathBriefFollowTheKillSwitch`, `TestNMSV1008TestEntryPoint`, `TestNMSV1008WatchEntryPoint`; `internal/mcp/toolgroup`: `TestNMSV1008AffectedToolNeverNarrowsOnAnUnknownValue` |
 | `NMS-V1-009` | `tools/narrowing-measure`: `TestNMSV1009FallbacksAreListedWithTheirReason` |
 | `NMS-V1-010` | `tools/narrowing-measure`: `TestNMSV1010HeldOutListFollowsTheDraw`, `TestNMSV1010ReplayReportsSelectionSizeOnly`, `TestNMSV1010ShareNeedsTheSelectedUnitsInTheSuite`, `TestNMSV1010And011CountsAreChecked`, `TestNMSV1010And011UnusableListsAreRefused`, `TestNMSV1010And011ListIsBound`, `TestNMSV1010And011ShardedEvidenceIsReadTogether`, `TestNMSV1007And010And011Commands` |

@@ -29,8 +29,17 @@ func TestNMSV1010ReplayReportsSelectionSizeOnly(t *testing.T) {
 	if len(report.NotRunPullRequests) != 1 || report.NotRunPullRequests[0].Number != 5 {
 		t.Fatalf("NOT_RUN %+v", report.NotRunPullRequests)
 	}
-	if report.OverSelection != costNotMeasured || !strings.Contains(report.Statement, "not miss evidence") {
-		t.Fatalf("over-selection %q, statement %q", report.OverSelection, report.Statement)
+	if !strings.Contains(report.Statement, "not miss evidence") || !strings.Contains(report.Statement, "over-selection and misses are measured for each runner by its fault-injection set") {
+		t.Fatalf("statement %q", report.Statement)
+	}
+	members := map[string]any{}
+	if err := json.Unmarshal([]byte(encoded(t, report)), &members); err != nil {
+		t.Fatal(err)
+	}
+	for member := range members {
+		if strings.Contains(strings.ToLower(member), "overselection") {
+			t.Fatalf("the replay report has a member %q", member)
+		}
 	}
 }
 
@@ -446,8 +455,10 @@ func TestNMSV1007ReportMustAgreeWithItself(t *testing.T) {
 		"PASS with a NOT_RUN PR": func(r *runnerReport) {
 			r.ListedPullRequests, r.NotRunPullRequests = 101, []pullReason{{101, reasonRunPartial}}
 		},
-		"another narrowed count": func(r *runnerReport) { r.PullRequests[0].Narrowed = false },
-		"another median":         func(r *runnerReport) { r.PullRequests[0].Cost.Ratio = nil },
+		"a cost reason beside a ratio":  func(r *runnerReport) { r.PullRequests[0].CostReason = reasonReportMissing },
+		"a report hash that is not one": func(r *runnerReport) { r.PullRequests[0].ReportSHA256 = "report" },
+		"another narrowed count":        func(r *runnerReport) { r.PullRequests[0].Narrowed = false },
+		"another median":                func(r *runnerReport) { r.PullRequests[0].Cost.Ratio = nil },
 		"PASS under the rate": func(r *runnerReport) {
 			*r = releaseReports(measuredCommit, testid.Go)[testid.Go]
 			r.Status, r.Reasons = statusPass, []string{}

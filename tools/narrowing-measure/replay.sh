@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: Apache-2.0
 # usage: tools/narrowing-measure/replay.sh --corvint BIN --out DIR [--limit N] [--timeout D]
-#          [--timings-only [--sample K]] JOB...
+#          [--bar FILE --runner NAME | --timings-only [--sample K]] JOB...
 #
 # Records the run evidence that `narrowing-measure measure` reads (NMS-V1-001, 002, 006): for each
 # PR of a `narrowing-measure list` file, one `corvint test` run of the plan and one full run
@@ -16,6 +16,12 @@
 #
 #   --limit N       replay only the newest N PRs of each list (default all)
 #   --timeout D     wall bound of one run, as `timeout` reads it (default 90m)
+#   --bar FILE --runner NAME
+#                   every JOB is for this runner of the bar file. When its baselineForm is
+#                   command-report, each full run also keeps, in OUT/manifests/NAME/PR.full.report,
+#                   the report its command wrote and the suite list of `corvint inventory refresh`
+#                   at that head. A report path that exists before the run is left alone and its
+#                   report refused. A resumed run is not repeated: without --bar it has no report.
 #   --timings-only  a rehearsal: record wall time and exit status, delete every manifest, receipt
 #                   and log, and print no result. It leaves nothing that `measure` can read, and
 #                   no corvint/test-run.json (the last receipt of `corvint test`). It needs clones
@@ -30,7 +36,7 @@
 # seconds leave out the wait for a slot. A run whose manifest is already in OUT/manifests/NAME is
 # not repeated (a rehearsal goes by OUT/timings.tsv instead). OUT/corvint-commit names the build of
 # the runs in OUT: another build, or one with uncommitted changes, is refused. Exit 0: every run
-# ended with a result (exit 0 or 1); 1: some run did not; 2: usage, or a refusal before any run;
+# ended with a result (exit 0 or 1); 1: some run did not, or gave no report or suite list; 2: usage, or a refusal before any run;
 # 129, 130, 143: stopped by HUP, INT or TERM, with its runs. After a kill -9 the clone may hold
 # files of the run; clean it by hand.
 set -euo pipefail
@@ -41,10 +47,10 @@ die() {
 }
 
 heavy=${REPLAY_HEAVY:-$(cd "$(dirname "$0")/../.." && pwd)/script/heavy.sh}
-corvint='' out='' limit=0 timeout=90m timings='' sample=0 jobs=()
+corvint='' out='' limit=0 timeout=90m timings='' sample=0 bar='' runner='' report='' format='' jobs=()
 while (($#)); do
   case $1 in
-    --corvint | --out | --limit | --timeout | --sample)
+    --corvint | --out | --limit | --timeout | --sample | --bar | --runner)
       (($# > 1)) || die "$1 needs a value"
       case $1 in
         --corvint) corvint=$2 ;;
@@ -52,6 +58,8 @@ while (($#)); do
         --limit) limit=$2 ;;
         --timeout) timeout=$2 ;;
         --sample) sample=$2 ;;
+        --bar) bar=$2 ;;
+        --runner) runner=$2 ;;
       esac
       shift
       ;;
@@ -68,6 +76,28 @@ done
 [[ -n $corvint && -n $out && ${#jobs[@]} -gt 0 ]] || die 'needs --corvint BIN, --out DIR and a JOB (see --help)'
 [[ $limit =~ ^[0-9]+$ && $sample =~ ^[0-9]+$ ]] || die '--limit and --sample take a whole number'
 [[ $sample == 0 || -n $timings ]] || die '--sample is a rehearsal and needs --timings-only'
+[[ -n $bar && -n $runner || -z $bar$runner ]] || die '--bar and --runner go together'
+[[ -z $bar || -z $timings ]] || die '--timings-only keeps no report, so it takes no --bar'
+if [[ -n $bar ]]; then
+  # Prints nothing for test-durations, else the report's format and path.
+  report=$(python3 -I - "$bar" "$runner" <<'PY'
+import json, posixpath, sys
+bar = json.load(open(sys.argv[1]))
+entry = [e for e in bar.get("runners", []) if e.get("runner") == sys.argv[2]]
+if bar.get("profile") != "narrowing-bar/0" or len(entry) != 1:
+    sys.exit(f"{sys.argv[1]}: no bar file with one entry for {sys.argv[2]}")
+form = entry[0].get("baselineForm")
+if form == "command-report":
+    path, kind = entry[0]["report"]["path"], entry[0]["report"]["format"]
+    if not path.isprintable() or posixpath.normpath(path) != path or path in (".", "..") or path.startswith(("/", "../")):
+        sys.exit(f"report path {path!r} is not a clean path inside the repository")
+    print(kind, path)
+elif form != "test-durations":
+    sys.exit(f"baselineForm is {form!r}")
+PY
+  ) || die 'the bar file does not say how this runner is timed (see narrowing-measure bar-check)'
+  format=${report%% *} report=${report#* }
+fi
 corvint=$(command -v "$corvint") || die 'the corvint binary was not found'
 corvint=$(cd "$(dirname "$corvint")" && pwd)/$(basename "$corvint")
 command -v flock >/dev/null || die 'needs flock'
@@ -136,9 +166,38 @@ receipt() {
   printf '%s/corvint/test-run.json\n' "$dir"
 }
 
+# record DIR MANIFEST HEAD CLONE writes DIR/run.json, which binds what the full run reported to that
+# run (reportRun in report.go), and fails when there is no report or no suite list.
+record() {
+  python3 -I - "$1" "$2" "$3" "$4" "$runner" "$report" "$format" <<'PY'
+import hashlib, json, os, sys
+directory, manifest, head, clone, runner, path, form = sys.argv[1:]
+def checksum(name):
+    if not os.path.exists(name):
+        return ""
+    with open(name, "rb") as file:
+        return hashlib.sha256(file.read()).hexdigest()
+state = open(os.path.join(directory, "state")).read().strip()
+os.remove(os.path.join(directory, "state"))
+run = {
+    "profile": "narrowing-command-report/0", "runner": runner, "report": {"path": path, "format": form},
+    "headSha": head, "root": os.path.realpath(clone), "manifestSha256": checksum(manifest), "state": state,
+    "reportSha256": checksum(os.path.join(directory, "report")),
+    "inventorySha256": checksum(os.path.join(directory, "inventory.json")),
+}
+with open(os.path.join(directory, "run.json"), "w") as file:
+    json.dump(run, file, indent=2)
+    file.write("\n")
+if state != "recorded":
+    sys.exit("the report at %s is %s" % (path, {"missing": "missing", "preexisting": "refused: it existed before the run"}[state]))
+if not run["inventorySha256"]:
+    sys.exit("corvint inventory refresh gave no suite list")
+PY
+}
+
 # replay NAME CLONE LIST PART runs one job.
 replay() {
-  local name=$1 clone=$2 list=$3 part=$4 bad=0 number base head kind manifests log status listed
+  local name=$1 clone=$2 list=$3 part=$4 bad=0 number base head kind manifests log status listed kept
   manifests=$out/manifests/$name
   log=$out/logs/$name
   mkdir -p "$manifests" "$log"
@@ -150,24 +209,45 @@ replay() {
       git -C "$clone" checkout --quiet --force --detach "$head" && git -C "$clone" clean -ffdxq || return 2
       # What an earlier attempt left must not stand for this one.
       rm -f "$log/$number.$kind.time" "$log/$number.$kind.manifest"
-      status=0
+      rm -rf "${log:?}/$number.$kind.report"
+      status=0 kept=''
+      [[ $kind == plan || -z $report ]] || kept=$log/$number.$kind.report
       # The inner shell times the plan and the run, after heavy.sh gave it the slot. The run saves
       # its receipts in the clone's own evidence store. timeout leads its own process group, so the
-      # inner shell passes a stop on to it.
+      # inner shell passes a stop on to it. The suite list comes after the timing: a lister may need
+      # what the run installed. Arguments 8 to 10 are the report path, the runner and the directory
+      # for both, or empty.
       "$heavy" --admit-only bash -c '
         cd "$1" && if [[ $2 == plan ]]; then unset CORVINT_SELECTION; else export CORVINT_SELECTION=full; fi
         pid=
         trap "[[ -z \$pid ]] || kill -TERM \$pid 2>/dev/null; wait; exit 143" TERM
-        run() {
-          timeout "$3" "$4" test --base "$5" --accept-stale-binary --manifest "$6" "${@:8}" >>"$7.log" 2>&1 &
+        bounded() {
+          timeout "$@" >>"$log" 2>&1 &
           pid=$!
           wait "$pid"
         }
+        run() { bounded "$3" "$4" test --base "$5" --accept-stale-binary --manifest "$6" "${@:11}"; }
+        log=$7.log state=missing
         start=$(date +%s.%N) status=0
-        run "$@" --dry-run && run "$@" || status=$?
+        run "$@" --dry-run && {
+          [[ -z ${10} || ! -e $8 && ! -L $8 ]] || state=preexisting
+          run "$@"
+        } || status=$?
         awk -v a="$start" -v b="$(date +%s.%N)" -v s="$status" "BEGIN{printf \"%.1f\t%d\n\", b-a, s}" >"$7.time"
+        [[ -n ${10} && $status == [01] ]] || exit 0
+        mkdir -p "${10}"
+        if [[ $state == missing && -f $8 && ! -L $8 ]]; then
+          # One byte over the limit of report.go is enough to be refused there.
+          head -c 67108865 "$8" >"${10}/report" && state=recorded
+        fi
+        printf "%s\n" "$state" >"${10}/state"
+        unset CORVINT_SELECTION
+        listed=0
+        bounded "$3" "$4" inventory refresh --runner "$9" || listed=$?
+        # Exit 1 is a lister that failed: the file then names the failure.
+        [[ $listed != [01] || ! -f .corvint/test-inventory.json ]] || cat .corvint/test-inventory.json >"${10}/inventory.json"
         exit 0' replay "$clone" "$kind" "$timeout" "$corvint" "$base" "$log/$number.$kind.manifest" \
-        "$log/$number.$kind" </dev/null >"$log/$number.$kind.heavy" 2>&1 || status=$?
+        "$log/$number.$kind" "${kept:+$report}" "$runner" "$kept" </dev/null >"$log/$number.$kind.heavy" 2>&1 || status=$?
       if [[ $status != 0 || ! -s $log/$number.$kind.time ]]; then
         printf 'replay.sh: %s PR %s %s did not start: %s\n' "$name" "$number" "$kind" "$(tail -n 1 "$log/$number.$kind.heavy")" >&2
         bad=1
@@ -181,6 +261,15 @@ replay() {
           "${timings:-: $(tail -n 1 "$log/$number.$kind.log" | cut -c1-300)}" >&2
         bad=1
       elif [[ -z $timings ]]; then
+        if [[ -n $kept ]]; then
+          record "$kept" "$log/$number.$kind.manifest" "$head" "$clone" 2>"$log/$number.$kind.record" || {
+            printf 'replay.sh: %s PR %s %s report: %s\n' "$name" "$number" "$kind" "$(tail -n 1 "$log/$number.$kind.record")" >&2
+            bad=1
+          }
+          # Before the manifest, which marks the run as done.
+          rm -rf "${manifests:?}/$number.$kind.report"
+          mv "$kept" "$manifests/$number.$kind.report"
+        fi
         mv "$log/$number.$kind.manifest" "$manifests/$number.$kind.json"
       fi
       if [[ -n $timings ]]; then

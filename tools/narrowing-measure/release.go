@@ -21,7 +21,7 @@ const (
 	releaseProfile      = "narrowing-release/0"
 
 	// replayRole is the statement NMS-V1-010 requires in every replay report.
-	replayRole = "This replay reports how much was selected. It is not miss evidence: misses are measured by the fault-injection set."
+	replayRole = "This replay reports how much was selected. It is not miss evidence: over-selection and misses are measured for each runner by its fault-injection set."
 
 	releaseShip       = "SHIP"
 	releaseSlip       = "release-slip"
@@ -81,9 +81,6 @@ type replayReport struct {
 	SelectionNotMeasured int    `json:"selectionNotMeasured"`
 	// SelectionShareMedian is the median of selected units over suite units.
 	SelectionShareMedian *float64 `json:"selectionShareMedian"`
-	// OverSelection stays NOT_MEASURED: NMS-V1-010 asks for it and no
-	// requirement says which selected unit was not needed.
-	OverSelection string `json:"overSelection"`
 
 	ExcludedPullRequests []pullReason   `json:"excludedPullRequests"`
 	NotRunPullRequests   []pullReason   `json:"notRunPullRequests"`
@@ -103,7 +100,7 @@ type replayedPull struct {
 func buildReplayReport(runner, commit string, list replayList, found evidence) replayReport {
 	report := replayReport{
 		Profile: replayReportProfile, Runner: runner, Commit: commit, Repository: list.Repository, PinSHA: list.PinSHA, Statement: replayRole,
-		ListedPullRequests: len(list.PullRequests), OverSelection: costNotMeasured, SelectionStatus: costNotMeasured, ExcludedPullRequests: []pullReason{},
+		ListedPullRequests: len(list.PullRequests), SelectionStatus: costNotMeasured, ExcludedPullRequests: []pullReason{},
 		NotRunPullRequests: []pullReason{}, InputProblems: append([]string{}, found.problems...), PullRequests: []replayedPull{},
 	}
 	shares := []float64{}
@@ -489,6 +486,12 @@ func (r runnerReport) contradiction() string {
 // costAgrees checks the PR's cost ratio against its own times.
 func (p pullResult) costAgrees() bool {
 	cost := p.Cost
+	if p.CostReason != "" && (!slices.Contains(costReasons, p.CostReason) || !p.Narrowed || cost.Ratio != nil || p.ReportSHA256 != "") {
+		return false
+	}
+	if p.ReportSHA256 != "" && (!hexSHA256.MatchString(p.ReportSHA256) || !p.Narrowed || cost.Ratio == nil) {
+		return false
+	}
 	switch {
 	case !p.Narrowed:
 		return cost.Ratio != nil && *cost.Ratio == 1

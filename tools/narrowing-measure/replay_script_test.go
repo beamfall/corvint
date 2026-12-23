@@ -14,6 +14,8 @@ import (
 	"syscall"
 	"testing"
 	"time"
+
+	"github.com/Beamfall/corvint/internal/testid"
 )
 
 // scriptFixture drives replay.sh with a stub corvint and a stub heavy.sh.
@@ -79,10 +81,16 @@ func newScriptFixture(t *testing.T) *scriptFixture {
 	f.corvint = f.script(t, "corvint", `if [ "$1" = --version ]; then
   printf '{"commit":"%s","commitState":"%s"}\n' "${STUB_COMMIT:-`+measuredCommit+`}" "${STUB_STATE:-clean}"; exit 0
 fi
+if [ "$1 $2 $3" = "inventory refresh --runner" ]; then
+  [ -z "${CORVINT_SELECTION-}" ]
+  if [ "${STUB_LIST:-0}" != 2 ]; then mkdir -p .corvint; echo "$4 $(git rev-parse HEAD)" >.corvint/test-inventory.json; fi
+  exit "${STUB_LIST:-0}"
+fi
 [ "$1 $2 $4 $5" = "test --base --accept-stale-binary --manifest" ]
 if [ "${7-}" = --dry-run ]; then echo "$(git rev-parse HEAD) ${CORVINT_SELECTION-plan}" >"$6"; exit 0; fi
 [ -s "$6" ]
 echo built >built
+if [ -n "${STUB_REPORT-}" ] && [ "${CORVINT_SELECTION-}" = full ]; then mkdir -p out; echo "$STUB_REPORT" >out/report; fi
 if [ -n "${STUB_PID-}" ]; then echo $$ >"$STUB_PID.new"; mv "$STUB_PID.new" "$STUB_PID"; exec sleep 300; fi
 mkdir -p "$(git rev-parse --absolute-git-dir)/corvint/evidence"
 echo receipt >"$(git rev-parse --absolute-git-dir)/corvint/test-run.json"
@@ -419,6 +427,129 @@ func TestReplayScriptResumesOnlyTheSameList(t *testing.T) {
 		}
 		if code, printed := replay(first); code != 2 || !strings.Contains(printed, "no list") {
 			t.Fatalf("results of an unnamed list: exit %d: %s", code, printed)
+		}
+	}
+}
+
+// commandReportBar is a bar file whose Vitest entry takes its baseline from out/report.
+func (f *scriptFixture) commandReportBar(t *testing.T) string {
+	t.Helper()
+	data, err := json.Marshal(barFile{Profile: barProfile, Status: statusProposed, Runners: []barRunner{
+		{Runner: testid.Go, BaselineForm: formTestDurations},
+		{Runner: testid.Vitest, BaselineForm: formCommandReport, Report: &reportPin{Path: "out/report", Format: "vitest-json"}},
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return writeFile(t, filepath.Join(f.dir, "bar.json"), data)
+}
+
+func TestReplayScriptKeepsTheCommandReport(t *testing.T) {
+	for _, test := range []struct {
+		name, state, report string
+		env                 []string
+		tracked             bool
+		code                int
+		inventory           bool
+	}{
+		{name: "recorded", state: reportRecorded, report: "new\n", env: []string{"STUB_REPORT=new"}, inventory: true},
+		{name: "a lister that failed", state: reportRecorded, report: "new\n", env: []string{"STUB_REPORT=new", "STUB_LIST=1"}, inventory: true},
+		{name: "a refused suite list", state: reportRecorded, report: "new\n", env: []string{"STUB_REPORT=new", "STUB_LIST=2"}, code: 1},
+		{name: "no report", state: reportAbsent, inventory: true, code: 1},
+		{name: "a report that existed", state: reportPreexisting, env: []string{"STUB_REPORT=new"}, tracked: true, inventory: true, code: 1},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			f := newScriptFixture(t)
+			if test.tracked {
+				writeFile(t, filepath.Join(f.clones[0], "out", "report"), []byte("old\n"))
+				f.git(t, f.clones[0], "add", "out/report")
+				f.git(t, f.clones[0], "commit", "--quiet", "-m", "report")
+				pull := pullRequest{Number: 1, BaseSHA: f.list.PullRequests[3].HeadSHA, HeadSHA: f.git(t, f.clones[0], "rev-parse", "HEAD")}
+				data, err := json.Marshal(replayList{Profile: listProfile, Mode: modeWindow, Status: "OK", PullRequests: []pullRequest{pull}})
+				if err != nil {
+					t.Fatal(err)
+				}
+				writeFile(t, f.listFile, data)
+			}
+			out := filepath.Join(f.dir, "evidence")
+			cmd := f.command(test.env, "--out", out, "--limit", "1", "--bar", f.commandReportBar(t), "--runner", testid.Vitest, f.job("one", 0, ""))
+			output, _ := cmd.CombinedOutput()
+			if code := cmd.ProcessState.ExitCode(); code != test.code {
+				t.Fatalf("exit %d, want %d: %s", code, test.code, output)
+			}
+			manifests, err := filepath.Glob(filepath.Join(out, "manifests", "one", "*.full.json"))
+			if err != nil || len(manifests) != 1 {
+				t.Fatalf("manifests %q, %v", manifests, err)
+			}
+			manifest, err := os.ReadFile(manifests[0])
+			if err != nil {
+				t.Fatal(err)
+			}
+			head, _, _ := strings.Cut(string(manifest), " ")
+			dir := strings.TrimSuffix(manifests[0], ".json") + ".report"
+			data, err := os.ReadFile(filepath.Join(dir, "run.json"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			var run reportRun
+			if err := json.Unmarshal(data, &run); err != nil {
+				t.Fatal(err)
+			}
+			root, err := filepath.EvalSymlinks(f.clones[0])
+			if err != nil {
+				t.Fatal(err)
+			}
+			want := reportRun{Profile: reportRunProfile, Runner: testid.Vitest, Report: reportPin{Path: "out/report", Format: "vitest-json"}, HeadSHA: head,
+				Root: root, ManifestSHA256: digest(manifest), State: test.state}
+			if test.report != "" {
+				want.ReportSHA256 = digest([]byte(test.report))
+			}
+			if test.inventory {
+				want.InventorySHA256 = digest([]byte(testid.Vitest + " " + head + "\n"))
+			}
+			if run != want {
+				t.Fatalf("record %+v, want %+v", run, want)
+			}
+			if kept, _ := os.ReadFile(filepath.Join(dir, "report")); string(kept) != test.report {
+				t.Fatalf("report %q, want %q", kept, test.report)
+			}
+			if _, err := os.Stat(strings.TrimSuffix(dir, ".full.report") + ".plan.report"); !os.IsNotExist(err) {
+				t.Fatalf("the plan run has a report: %v", err)
+			}
+		})
+	}
+}
+
+// A run that failed for another reason than a test gives no evidence at all.
+func TestReplayScriptKeepsNoReportOfABrokenRun(t *testing.T) {
+	f := newScriptFixture(t)
+	out := filepath.Join(f.dir, "evidence")
+	cmd := f.command([]string{"STUB_REPORT=new", "STUB_EXIT=3"}, "--out", out, "--limit", "1", "--bar", f.commandReportBar(t), "--runner", testid.Vitest, f.job("one", 0, ""))
+	output, _ := cmd.CombinedOutput()
+	left, err := os.ReadDir(filepath.Join(out, "manifests", "one"))
+	if cmd.ProcessState.ExitCode() != 1 || err != nil || len(left) != 0 {
+		t.Fatalf("exit %d, left %v, %v: %s", cmd.ProcessState.ExitCode(), left, err, output)
+	}
+}
+
+func TestReplayScriptRefusesAnUnusableBar(t *testing.T) {
+	f := newScriptFixture(t)
+	bar := f.commandReportBar(t)
+	noForm := writeFile(t, filepath.Join(f.dir, "old.json"), []byte(`{"runners":[{"runner":"vitest"}]}`))
+	for name, args := range map[string][]string{
+		"no runner":            {"--bar", bar},
+		"no bar":               {"--runner", testid.Vitest},
+		"a rehearsal":          {"--bar", bar, "--runner", testid.Vitest, "--timings-only"},
+		"an unknown runner":    {"--bar", bar, "--runner", testid.Jest},
+		"a bar without a form": {"--bar", noForm, "--runner", testid.Vitest},
+		"a bar that is absent": {"--bar", bar + ".gone", "--runner", testid.Vitest},
+	} {
+		out := filepath.Join(t.TempDir(), "evidence")
+		if code, output := f.replay(t, "STUB_REPORT=new", append(append([]string{"--out", out}, args...), f.job("one", 0, ""))...); code != 2 {
+			t.Errorf("%s: exit %d: %s", name, code, output)
+		}
+		if lines := timingLines(t, out); len(lines) != 0 {
+			t.Errorf("%s: ran %q", name, lines)
 		}
 	}
 }

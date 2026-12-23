@@ -153,6 +153,10 @@ func fixtureRun(t *testing.T, runner string, pull pullRequest, scope, kill strin
 				invocation.Tier = unit.tier
 			}
 		}
+		if strings.HasPrefix(unit.id, "declared:") {
+			entry.Adapter, entry.Slice = sessiontest.AdapterDeclared, sessiontest.SliceWhole
+			invocation.Instance, invocation.Tier = "", ""
+		}
 		invocation.Adapter = entry.Adapter
 		m.Units = append(m.Units, entry)
 		outcome := sessiontest.Outcome{Unit: entry.Unit, Slice: entry.Slice, Outcome: sessiontest.OutcomePass, DurationMs: unit.time}

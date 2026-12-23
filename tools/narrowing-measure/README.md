@@ -31,6 +31,16 @@ the last receipt of `corvint test`. It refuses a clone that already has either o
 clone's store as `--evidence` and each job's directory as `--manifests`; both flags repeat. The same
 manifest given twice is refused.
 
+Pass `--bar FILE --runner NAME` when the bar says the runner's `baselineForm` is `command-report`.
+Every job of that call is then for that runner. The full run runs once, as before. Afterwards the
+script keeps `PR.full.report/` beside the run's manifest: the report the command wrote, the suite
+list, and `run.json`, which holds the SHA-256 of both and of the manifest, the head commit and the
+clone's path. The suite list is the file `corvint inventory refresh --runner NAME` writes in the
+clone at that head. A report path that exists before the full run is left alone and its report is
+refused. A missing report or suite list is named and the exit is 1, and the PR keeps its other
+evidence. A run that ended with anything but 0 or 1 gives no evidence, as before. A run is not
+repeated for its report, so evidence recorded without `--bar` needs a new `--out`.
+
 A run the host cut off leaves an `INCOMPLETE` receipt. Run the same manifest again to repair it: the
 complete receipt counts and the report states the other as `run-evidence-superseded`. Two cases stay
 refused as `run-evidence-partial` and need a new store: two complete runs of one manifest, and a
@@ -43,10 +53,11 @@ you rerun a budget stop.
 
 After the measurement:
 
-- `replay` writes the selection size of each PR (NMS-V1-010). It is not miss evidence. It reports
-  over-selection as `NOT_MEASURED`: the requirement asks for it and does not define it. The selection
-  share is `NOT_MEASURED` too when a plan names a unit that the full run does not, as file units
-  beside one declared command do.
+- `replay` writes the selection size of each PR (NMS-V1-010). It is not miss evidence and gives no
+  over-selection figure: over-selection and misses are measured for each runner by its
+  fault-injection set. No command computes the over-selection figure from that set yet. The selection
+  share is `NOT_MEASURED` when a plan names a unit that the full run does not, as file units beside
+  one declared command do. `replay` reads no bar file and so no command report.
 - `agreement` compares the runner's own outcome in the plan run and in the forced full run of each PR
   (NMS-V1-011). A PR without a forced full run is excluded and counted. `narrowedPullRequests` says
   how many compared plans were narrowed; a plan that ran in full agrees by construction.
@@ -78,6 +89,11 @@ After the measurement:
   commit and its PR list with the list's SHA-256. A bar counts as frozen only with status
   `frozen`, a matching hash file, both committed, and no earlier commit that froze other bytes
   under this or another name in the same directory. A bar frozen in another directory is not found.
+  Each runner also names its `baselineForm`, the source of its full-suite times (NMS-V1-002).
+  `test-durations` takes them from the full run's receipt. `command-report` takes them from the
+  report the declared full command writes, and needs `report` with the repository-relative `path` and
+  the `format`: `vitest-json`, `jest-json` or `pytest-junit`. No format is read for the other
+  runners. A missing or unknown form is refused.
   The thresholds may be stricter than the requirement, never looser. `bar.json` here is a
   **proposal** with no repositories; every command refuses it with `bar-file-proposed` until the
   owner fills it in and sets `frozen`.
@@ -90,6 +106,27 @@ After the measurement:
   both by a clean build of the measured commit, on unmodified sources. The full run is one under
   `CORVINT_SELECTION=full` or `full:RUNNER`. Keep each run's manifest in the `--manifests`
   directory. The tool recomputes each run's result from its manifest and receipts.
+- **Command report**: the `PR.full.report/` directory `replay.sh` writes beside the full run's
+  manifest. One time per test file, the sum of its tests' times, gives both sides of the ratio, and a
+  file with any selected test is charged whole, once. The cost of the PR is `NOT_MEASURED`, with
+  `costReason` in the report, in each of these cases:
+
+  | `costReason` | Case |
+  |---|---|
+  | `report-missing` | no record or no report file |
+  | `report-existed-before-run` | the report path existed before the full run |
+  | `report-file-outside-suite` | the report names a file that is not in the suite list |
+  | `report-lacks-selected-file` | the report does not name a file the plan selected |
+  | `report-lacks-suite-file` | the report does not name another file of the suite |
+  | `suite-list-not-usable` | no list, a failed lister, another commit or no test of the runner |
+  | `report-not-of-this-run` | the record is for another manifest, head, runner, path or format |
+  | `report-hash-mismatch` | the report or the suite list is not the recorded one |
+  | `report-over-limit` | over 64 MiB, 256 levels, 20,000 files or 200,000 tests |
+  | `report-unreadable` | not the named format, or a run its own report calls broken |
+  | `report-path-outside-repository` | an absolute path outside the clone, or one with `..` |
+  | `report-file-repeated` | one file (Vitest, Jest) or one test (pytest) given twice |
+  | `report-time-missing` | a test or a file without a time, or only times of 0 ms |
+  | `report-time-invalid` | a negative time or one that is not a number |
 - **Fault proof**: the six files of `fault-harness verdict`. The tool runs that command itself; it
   does not accept a verdict file.
 
@@ -122,5 +159,12 @@ The first line that applies decides:
   package reports the time of an earlier run. The tool does not check this.
 - A Go package narrowed to some of its tests is charged at the whole package's time, so its cost is
   overstated; `slicesChargedWhole` counts them.
-- A full run of a runner other than Go uses the declared command, which records no per-test times,
-  so its cost ratio is NOT_MEASURED and it cannot pass.
+- A full run of a runner other than Go uses the declared command, whose receipt holds no per-test
+  times. Its cost ratio is `NOT_MEASURED` and it cannot pass unless its bar entry says
+  `command-report`.
+- Vitest writes no time for a skipped test, so a suite with one gives `report-time-missing`. A file
+  whose tests are all skipped is not in Corvint's list, so a report that names it gives
+  `report-file-outside-suite`.
+- pytest names the file of a test only with `junit_family=xunit1`. Several pytest instances with
+  different roots are read as if the report's paths were relative to the repository.
+- Report times are rounded to a millisecond for each test before they are added up.

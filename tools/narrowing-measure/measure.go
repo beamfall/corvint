@@ -53,6 +53,10 @@ type pullResult struct {
 	// and charged at the whole package's time, which overstates their cost.
 	SlicesChargedWhole int                 `json:"slicesChargedWhole"`
 	Cost               testduration.Figure `json:"cost"`
+	// CostReason is why a command-report gave no ratio; ReportSHA256 names the
+	// report a ratio came from (NMS-V1-002).
+	CostReason   string `json:"costReason,omitempty"`
+	ReportSHA256 string `json:"reportSha256,omitempty"`
 	// unitsOutsideSuite counts selected units the full run does not name.
 	unitsOutsideSuite int
 }
@@ -118,7 +122,7 @@ func measureRunner(bar loadedBar, entry barRunner, list replayList, found eviden
 		ExcludedPullRequests: []pullReason{}, NotRunPullRequests: []pullReason{}, InputProblems: append([]string{}, found.problems...), PullRequests: []pullResult{},
 	}
 	for _, pull := range list.PullRequests {
-		result, excluded, missing := measurePull(entry.Runner, pull, found)
+		result, excluded, missing := measureEntry(entry, pull, found)
 		switch {
 		case missing != "":
 			report.NotRunPullRequests = append(report.NotRunPullRequests, pullReason{pull.Number, missing})
@@ -209,8 +213,15 @@ func judge(bar thresholds, list replayList, found evidence, report runnerReport)
 	return statusPass, reasons
 }
 
-// measurePull compares the PR's plan run with the full run at the same head.
+// measurePull compares the PR's plan run with the full run at the same head by
+// the times in the run evidence.
 func measurePull(runner string, pull pullRequest, found evidence) (result pullResult, excluded, missing string) {
+	return measureEntry(barRunner{Runner: runner, BaselineForm: formTestDurations}, pull, found)
+}
+
+// measureEntry is measurePull with the times the bar's baseline form names.
+func measureEntry(entry barRunner, pull pullRequest, found evidence) (result pullResult, excluded, missing string) {
+	runner := entry.Runner
 	full, missing := found.baselineRun(runner, pull)
 	if missing != "" {
 		return result, "", missing
@@ -267,6 +278,10 @@ func measurePull(runner string, pull pullRequest, found evidence) (result pullRe
 	result.Narrowed = narrowedTier(result.Tier)
 	if result.Narrowed {
 		result.FullReason = ""
+		if entry.BaselineForm == formCommandReport {
+			result.chargeReport(entry, pull, full, units)
+			return result, "", ""
+		}
 		durations := make([]*int64, 0, len(suite))
 		for _, duration := range suite {
 			durations = append(durations, duration)
