@@ -126,6 +126,9 @@ type Invocation struct {
 	Environment *RunnerEnvironment `json:"environment,omitempty"`
 	// Untested is set on every go invocation that was launched (STR-V0-010).
 	Untested Untested `json:"untested,omitzero"`
+	// Settings is what of the caller's environment could change which tests
+	// ran. Nil says it was not read, as in a receipt of an earlier build.
+	Settings *RunSettings `json:"settings,omitempty"`
 }
 
 // Untested lists the units of a go invocation that did not fail although none of their tests ran:
@@ -1050,6 +1053,7 @@ func (r *Runner) launch(ctx context.Context, planned Planned, identity [2]string
 		recorded.Argv, recorded.Env = argv, nonNil(plannedEnv)
 		recorded.EnvDigest, _ = Digest(env)
 	}
+	recorded.Settings = r.runSettings(runCtx, deadline, argv, planned.Dir, identity[0], plannedEnv)
 	cmd := exec.CommandContext(runCtx, identity[0], argv[1:]...)
 	cmd.Dir, cmd.Env, cmd.Stderr, cmd.WaitDelay = r.workDir(planned.Dir), env, r.Errors, 10*time.Second
 	ownGroup(cmd)

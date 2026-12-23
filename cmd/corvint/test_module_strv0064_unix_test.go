@@ -73,7 +73,7 @@ func TestSTRV0064CLINestedModuleRuns(t *testing.T) {
 	if code != 0 {
 		t.Fatalf("run code %d stderr %q", code, stderr)
 	}
-	if got := sessionRunnerLog(t, log); got != "go env GOVERSION\ngo list ./...\ngo test -json -p 1 -count=1 ./...\n" {
+	if got := sessionRunnerLog(t, log); got != "go env GOVERSION\ngo list ./...\n"+settingsProbes+"go test -json -p 1 -count=1 ./...\n" {
 		t.Fatalf("runner calls:\n%s", got)
 	}
 	receipt := readSessionReceipt(t, filepath.Join(root, ".git", "corvint", "test-run.json"))

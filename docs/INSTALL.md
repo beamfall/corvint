@@ -144,14 +144,12 @@ root option before the verb: `corvint --root /absolute/path/to/repo impact path/
 An unsupported profile or abstention is an explicit boundary, not a successful answer to the
 underlying question. Preserve the error and use the repository's own documentation or tests.
 
-On a clean repository, experimental `corvint overview` summarizes detected languages,
-entrypoints, manifests, test conventions, inferred features and index freshness.
-`corvint features` narrows that to inferred feature candidates. Both expose source receipts
-and omissions; candidates do not become accepted requirements. For an immutable committed range,
-`corvint review --base FULL_BASE_SHA --max-refs 8` adds affected-test advice and bounded local
-branch overlap hints. Replace `FULL_BASE_SHA` with the full ancestor commit immediately before
-the changes. These commands refuse dirty trees, do not execute suggested next calls, and do not
-close review or test obligations. See the [guidance contract](specs/repository-guidance-v0.md).
+For an immutable committed range, experimental `corvint review --base FULL_BASE_SHA` recomputes the
+affected-test plan and reports whether recorded evidence covers it. Replace `FULL_BASE_SHA` with the
+full ancestor commit immediately before the changes. It exits 0 for `CLEAN`, 1 for `FINDINGS` and 3
+for `INCOMPLETE`: evidence that is missing, stale or from another tree is never clean. It refuses a
+dirty tree, runs no test and closes no review or test obligation. See the
+[review evidence check](specs/review-evidence-check-v1.md).
 
 Read commands do not change repository or trace state, with two bounded private exceptions under
 `.corvint/`: `self-observations.jsonl` (an `unsupported-*` refusal may append one row) and

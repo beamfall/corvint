@@ -199,8 +199,7 @@ func compactAffectedReceipt(receipt any) (any, error) {
 	return compactAffected(full)
 }
 
-// compactAffected is the typed affected-plan/1 projection, also embedded by
-// review (RGV-V0-015).
+// compactAffected is the typed affected-plan/1 projection.
 func compactAffected(full affectedReceipt) (affectedCompactReceipt, error) {
 	excluded, err := summarizeAffectedExclusions(full.Plan.Excluded)
 	if err != nil {

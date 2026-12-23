@@ -15,6 +15,7 @@ import (
 	"testing"
 
 	"github.com/Beamfall/corvint/internal/plansnapshot"
+	"github.com/Beamfall/corvint/internal/reviewcheck"
 	"github.com/Beamfall/corvint/internal/selectionpolicy"
 	"github.com/Beamfall/corvint/internal/sessiontest"
 	"github.com/Beamfall/corvint/internal/testid"
@@ -163,7 +164,7 @@ func TestRSPV0037AChangeCannotClearItsOwnMiss(t *testing.T) {
 	}
 }
 
-// RSP-V0-038: every form of `corvint affected`, the review packet and the path
+// RSP-V0-038: every form of `corvint affected`, the review check and the path
 // brief state the block, so no local reader is narrower than the plan CI runs.
 func TestRSPV0038ConfirmedMissReachesEveryPlan(t *testing.T) {
 	root, base, _ := missFixture(t, missPolicy(testid.Go))
@@ -171,13 +172,18 @@ func TestRSPV0038ConfirmedMissReachesEveryPlan(t *testing.T) {
 	for name, args := range map[string][]string{
 		"compact": {"affected", "--base", base}, "full": {"affected", "--base", base, "--full"},
 		"summary": {"affected", "--base", base, "--summary"}, "head": {"affected", "--base", base, "--head", head, "--full"},
-		"by-path": {"affected", "--by-path", "--path", "a/a.go"}, "review": {"review", "--base", base},
+		"by-path":    {"affected", "--by-path", "--path", "a/a.go"},
 		"path brief": {"context", "--path", "a/a.go"},
 	} {
 		code, stdout, stderr := runCLI(t, append([]string{"--root", root}, args...)...)
 		if code != 0 || !strings.Contains(stdout, killswitch.Reason) {
 			t.Errorf("%s: exit %d, no block stated: %s\n%s", name, code, stdout, stderr)
 		}
+	}
+	// No receipt covers the full set, so the review is INCOMPLETE and selects both packages.
+	if code, body, stderr := review(t, root, base); code != 3 || body.Totals.Selected != 2 ||
+		!strings.Contains(reviewInput(body, reviewcheck.InputPlan), "full-set-not-covered") || !strings.Contains(reviewInput(body, reviewcheck.InputPlan), killswitch.Reason) {
+		t.Errorf("review: exit %d, no block stated: %+v\n%s", code, body, stderr)
 	}
 	code, stdout, stderr := runCLI(t, "--root", root, "affected", "--base", base, "--full")
 	if code != 0 || !strings.Contains(stdout, `"scope":"UNKNOWN"`) || !strings.Contains(stdout, "example.test/m/b") ||

@@ -69,7 +69,7 @@ that needs one writes `name/1` and still serves `name/0` for one minor release.
 | Feature map `corvint-feature-map/0` | `--json` format | preview | none | nothing | Preview by name (CMP-V1-005). The format is not in the code yet. |
 | Data map `corvint-data-map/0` | `--json` format | preview | none | nothing | Preview by name (CMP-V1-005). The format is not in the code yet. |
 | Change report `corvint-change-report/0` | `--json` format | preview | none | nothing | Preview by name (CMP-V1-005). The format is not in the code yet. |
-| Review check `corvint-review-check/0` | `--json` format | preview | none | nothing | Preview by name (CMP-V1-005). The format is not in the code yet. |
+| Review check `corvint-review-check/0` | `--json` format | preview | none | nothing | Preview by name (CMP-V1-005). |
 | Flow link proposals `corvint-flow-link-proposals/0` | `--json` format | preview | none | nothing | Preview by name (CMP-V1-005). The format is not in the code yet. |
 | Harness event (label `corvint-harness-event/0`) | `--json` format | preview | none | nothing | Preview by name (CMP-V1-005). |
 | MCP input and output schemas | MCP | preview | none | nothing | Preview by name (CMP-V1-005); the tool names are a separate row. The schemas of `corvint.docs_search`, `corvint.docs_get` and `corvint.docs_info` are stable in their own row, except result order, which stays preview (RCF-V1-011). |

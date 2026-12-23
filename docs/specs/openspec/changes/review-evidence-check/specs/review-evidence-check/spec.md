@@ -3,8 +3,8 @@
 ## ADDED Requirements
 
 The lane copies each statement below into `review-evidence-check-v1.md`, inside its
-`## Requirements` section, as a numbered definition line that begins `(proposed 2026-11-09;
-delivery not-started; preview)`.
+`## Requirements` section, as a numbered definition line that begins `(accepted 2026-12-23
+by the owner; delivery experimental; preview)`.
 
 ### Requirement: RVE-V1-001 The plan is recomputed, not trusted
 
@@ -19,12 +19,26 @@ take the selection from a receipt.
 ### Requirement: RVE-V1-002 Selected tests must have passed on the head tree
 
 Source: G25 item 2. A test selected for a changed line MUST be reported as `selected-not-run` unless
-a receipt bound to the head tree records it as passed.
+a receipt bound to the head tree records it as passed. A pass counts only when the receipt records
+the run settings of STR-V0-010 and each one recorded as changed is set by the recorded command
+itself or cannot change which tests run. A failure recorded for the head tree MUST win over a pass.
+When receipts are counted, the body MUST say that files Git ignores were not checked.
 
 #### Scenario: Test failed
 
 - **WHEN** the receipt records a selected test as failed
 - **THEN** the finding is `selected-not-run` with reason `failed`
+
+#### Scenario: Run narrowed by the caller
+
+- **WHEN** a selected test passed in a run whose `GOFLAGS` came from the shell and held `-short`
+- **THEN** the finding is `selected-not-run` with reason `settings-not-declared: GOFLAGS`
+
+#### Scenario: Failed run beside a pass
+
+- **WHEN** one receipt records a selected test as passed and another of the head tree records it as
+  failed
+- **THEN** the finding is `selected-not-run`
 
 ### Requirement: RVE-V1-003 Untested variations of changed flows
 
@@ -39,12 +53,19 @@ linked test or whose linked tests have no passing outcome.
 ### Requirement: RVE-V1-004 Unassigned E2E tests
 
 Source: G25 item 2, G11. Each inventory E2E test without an accepted, non-stale link MUST be
-reported as `unassigned-e2e`.
+reported as `unassigned-e2e`. This holds with or without a flow declaration: without one no test has
+a link. When the head uses Playwright and its tests cannot be listed, the inventory MUST be
+`NOT_OBSERVED`.
 
 #### Scenario: New Playwright test
 
 - **WHEN** the range adds a Playwright test with no link
 - **THEN** it is reported as `unassigned-e2e`
+
+#### Scenario: No flow declaration
+
+- **WHEN** the head has a Playwright test and no flow declaration
+- **THEN** the test is reported as `unassigned-e2e`
 
 ### Requirement: RVE-V1-005 Stale docs through a file
 
@@ -65,7 +86,9 @@ Earlier scenario outcome, superseded by R4 and F3: "the verdict is not `CLEAN`".
 ### Requirement: RVE-V1-006 Ticket criteria without evidence
 
 Source: G25 item 2, G9. With `--ticket ID`, each acceptance criterion with no recorded evidence MUST
-be reported as `criterion-without-evidence`.
+be reported as `criterion-without-evidence`. Recorded evidence counts for a criterion only when it
+names that criterion by number, as in `criterion 2`. The `criteria` input is always `NOT_OBSERVED`
+in this version, so a review with `--ticket` is never `CLEAN`.
 
 #### Scenario: One criterion has a receipt
 
@@ -74,14 +97,26 @@ be reported as `criterion-without-evidence`.
 
 ### Requirement: RVE-V1-007 Verdict and exit code
 
-Source: G25 item 2, invariant 2. The verdict MUST be `CLEAN` only when every input other than the
-docs input is observed and no non-advisory finding exists (the docs input follows RVE-V1-005), `INCOMPLETE` when any input is missing or the plan is not bounded, and
-`FINDINGS` otherwise, with exit codes 0, 3 and 1.
+Source: G25 item 2, invariant 2. The verdict MUST be `CLEAN` only when no input other than the docs
+input is `NOT_OBSERVED` and no non-advisory finding exists (the docs input follows RVE-V1-005). A
+receipt listed as `NOT_COUNTED` gives no pass and does not block `CLEAN`. The verdict MUST be
+`INCOMPLETE` when any other input is `NOT_OBSERVED`, which includes a `FULL` or `UNKNOWN` plan of
+which not every unit passed, and `FINDINGS` otherwise, with exit codes 0, 3 and 1. The body MUST
+name each changed language declared to have no test suite and state each changed unit the plan has
+no test for; neither changes the verdict. A default receipt of the head tree that `--receipt` leaves
+out MUST be named when it failed, cannot be read or is newer than the named receipts; one that
+failed or cannot be read is a missing input.
 
 #### Scenario: All inputs, no findings
 
 - **WHEN** all inputs are present and every check passes
 - **THEN** the verdict is `CLEAN` and the exit code is 0
+
+#### Scenario: Failing receipt left out
+
+- **WHEN** `--receipt` names a passing receipt and a default receipt of the head tree failed
+- **THEN** the body names the default receipt with reason `left-out-failing` and the verdict is not
+  `CLEAN`
 
 ### Requirement: RVE-V1-008 One body for all consumers
 

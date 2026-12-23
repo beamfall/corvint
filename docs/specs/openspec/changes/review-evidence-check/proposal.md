@@ -16,8 +16,8 @@ Prefix: `RVE-V1` replaces the first draft's `REC-V1` (settled without the owner,
 family stem up to `-V<n>`, so `REC-V1` would share the retired `REC` family. `RVE-` has no entry
 (checked 2026-11-09 on `claude/layers-integ` at `9ec3a29d0`), and no `REC-V1` ID was ever committed,
 so the rename costs nothing.
-Intent status: proposed (written 2026-11-09; only the owner can accept it)
-Delivery status: not-started. Release label: preview for 1.0; it never blocks the release (G25).
+Intent status: accepted 2026-12-23 by the owner
+Delivery status: experimental. Release label: preview for 1.0; it never blocks the release (G25).
 Written before dispatch: yes. G25 requires a committed proposal before any build.
 
 This change follows the G14 layout: `proposal.md` (this file), `design.md`, `tasks.md` and

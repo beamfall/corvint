@@ -19,6 +19,10 @@ import (
 	"github.com/Beamfall/corvint/internal/testduration"
 )
 
+// settingsProbes are the two reads before each launch that tell the receipt
+// which go settings the caller's environment changed (STR-V0-010).
+const settingsProbes = "go env -json -changed\ngo env -json GOWORK\n"
+
 func sessionRunnerLog(t *testing.T, log string) string {
 	t.Helper()
 	data, err := os.ReadFile(log)
@@ -86,7 +90,7 @@ func TestSTRV0010CLIRunWritesReceipt(t *testing.T) {
 	if code != 0 || !strings.Contains(stderr, "corvint-test: PASS selected units passed: 1 of 1; the full suite runs under make gate and the required CI checks; receipt ") {
 		t.Fatalf("code %d stderr %q", code, stderr)
 	}
-	if got := sessionRunnerLog(t, log); got != "go env GOVERSION\ngo list ./...\ngo test -json -p 1 -count=1 example.test/m/a\n" {
+	if got := sessionRunnerLog(t, log); got != "go env GOVERSION\ngo list ./...\n"+settingsProbes+"go test -json -p 1 -count=1 example.test/m/a\n" {
 		t.Fatalf("runner calls:\n%s", got)
 	}
 	receipt := readSessionReceipt(t, receiptPath)
@@ -113,7 +117,7 @@ func TestSTRV0003CLINoPlanRunsDeclaredScope(t *testing.T) {
 	if code != 0 || !strings.Contains(stderr, "corvint-test: FALLBACK no plan: ") {
 		t.Fatalf("code %d stderr %q", code, stderr)
 	}
-	if got := sessionRunnerLog(t, log); got != "go env GOVERSION\ngo test -p 1 -count=1 ./...\n" {
+	if got := sessionRunnerLog(t, log); got != "go env GOVERSION\n"+settingsProbes+"go test -p 1 -count=1 ./...\n" {
 		t.Fatalf("runner calls:\n%s", got)
 	}
 	receipt := readSessionReceipt(t, receiptPath)
@@ -180,7 +184,7 @@ func TestSTRV0003CLINoPlanRunsDeclaredLanguageCommand(t *testing.T) {
 	if code != 1 {
 		t.Fatalf("code %d stderr %q", code, stderr)
 	}
-	if got := sessionRunnerLog(t, log); got != "go env GOVERSION\nmake --version\ngo test -p 1 -count=1 ./...\nmake rust-test\n" {
+	if got := sessionRunnerLog(t, log); got != "go env GOVERSION\nmake --version\n"+settingsProbes+"go test -p 1 -count=1 ./...\n"+settingsProbes+"make rust-test\n" {
 		t.Fatalf("runner calls:\n%s", got)
 	}
 	if receipt := readSessionReceipt(t, receiptPath); receipt.Result != sessiontest.ResultFail || receipt.Summary != "FULL units passed: 1 of 2" {

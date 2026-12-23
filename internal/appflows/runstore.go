@@ -417,6 +417,18 @@ func ReadResults(ctx context.Context, root string, in ResultInputs) (Results, er
 	return out, nil
 }
 
+// ReceiptRecords converts one corvint-test-run/0 document into the records FlowStatus joins, by the
+// store's own row reader and Go package resolution (RVD-V1-006). Every row carries the record id,
+// so a failing row wins over a passing one of the same document. It opens no file: the caller,
+// `corvint review`, hands it the outcomes it already validated and counted (RVE-V1-003).
+func ReceiptRecords(ctx context.Context, root, id string, document []byte) ([]TestRunEvidence, error) {
+	parsed, err := runevidence.ParseWith(document, newGoPackages(ctx, root).resolveUnit)
+	if err != nil {
+		return nil, err
+	}
+	return rowRecords(id, parsed.Rows), nil
+}
+
 // rowRecords converts normalised receipt rows into LOCALLY_OBSERVED result records that keep each
 // row's granularity; they never carry the run header a verified record needs.
 func rowRecords(id string, rows []runevidence.Row) []TestRunEvidence {

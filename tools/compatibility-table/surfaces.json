@@ -351,7 +351,7 @@
       "surface": "Review check `corvint-review-check/0`",
       "kind": "`--json` format",
       "stability": "preview",
-      "notes": "Preview by name (CMP-V1-005). The format is not in the code yet."
+      "notes": "Preview by name (CMP-V1-005)."
     },
     {
       "id": "flow-link-proposals",

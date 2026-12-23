@@ -544,6 +544,7 @@
       "internal/repoenvelope/",
       "internal/repopath/",
       "internal/requestpath/",
+      "internal/reviewcheck/",
       "internal/rootalias/",
       "internal/rubyautoload/",
       "internal/rubydialect/",
@@ -807,6 +808,7 @@
       "internal/repoenvelope/",
       "internal/repopath/",
       "internal/requestpath/",
+      "internal/reviewcheck/",
       "internal/rootalias/",
       "internal/rubyautoload/",
       "internal/rubydialect/",
@@ -1373,6 +1375,7 @@
       "internal/repoenvelope/",
       "internal/repopath/",
       "internal/requestpath/",
+      "internal/reviewcheck/",
       "internal/rootalias/",
       "internal/rubyautoload/",
       "internal/rubydialect/",
@@ -1626,6 +1629,7 @@
       "internal/repoenvelope/",
       "internal/repopath/",
       "internal/requestpath/",
+      "internal/reviewcheck/",
       "internal/rootalias/",
       "internal/rubyautoload/",
       "internal/rubydialect/",
@@ -1682,6 +1686,7 @@
     "internal/pythongrammar": [],
     "internal/releasecandidate": [],
     "internal/requestpath": [],
+    "internal/reviewcheck": [],
     "internal/rubydialect": [],
     "internal/rubylinecov": [],
     "internal/rubyprofile": [
@@ -1694,7 +1699,8 @@
     "internal/secretscreen": [],
     "internal/sessiontest": [
       ".github/cishards/",
-      ".github/workflows/ci.yml"
+      ".github/workflows/ci.yml",
+      "docs/specs/session-test-runner-v0.md"
     ],
     "internal/specindex": [
       ".corvint/test-read-scopes.json",

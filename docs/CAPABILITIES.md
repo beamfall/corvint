@@ -78,7 +78,7 @@ and `impact` are qualified on Darwin and Linux only.
 | See what applies to a path before editing it | `corvint context --path PATH` (experimental): instructions, tests and requirements |
 | Check what a change reaches | `corvint impact PATH...` for paths, or `corvint impact --base FULL_SHA` for the committed range to `HEAD` |
 | Choose the tests for a change | `corvint affected --base FULL_SHA` for the plan; `corvint test --base FULL_SHA --dry-run` to see the experimental Go run without running it |
-| Get advice on a branch | `corvint review --base FULL_SHA`: compact affected advice and overlap with local branches (experimental) |
+| Check that evidence covers a branch | `corvint review --base FULL_SHA`: selected tests, flows and documents whose recorded evidence is missing (experimental) |
 | Look up documentation | `corvint docs corpus build --manifest M > corpus.json`, then `corvint docs corpus search --artifact corpus.json --query TERM`, or serve it with `corvint-docs mcp --corpus-artifact corpus.json` ([guide](DOCUMENTATION-CORPUS.md)) |
 | Map an application for E2E selection | `corvint flows appmap ...` ([application map](APPLICATION-MAP.md)) |
 | Inspect application flows | `corvint flows --manifest FILE`, then `flows coverage`, `flows gaps` (`--provider FILE` adds the E2E tests no variation links) and `flows status` (each flow, variation, attached tests and last result from `corvint test` receipts and ingested runs; gaps, status and impact run in `corvint` alone) ([flow coverage](FLOW-COVERAGE.md)) |
@@ -127,7 +127,7 @@ Columns: Q = the question it answers; Use / not = when to use it and when not; M
 | Command | Q | Use / not | Min | Out | Maturity | Abstains or refuses on | Spec |
 |---|---|---|---|---|---|---|---|
 | `corvint cem` | Which evidence covers each hunk of this patch, and does the map verify? | Producing or checking a Change Evidence Map for a patch: `begin`, `prepare`, `cite`, `mark`, `cover`, `status`, `verify`, `report` and `verify-stable`. Not a test selector and not a merge verdict. | `corvint cem begin --patch PATCH --output MAP` | A CEM 1.0 map, its status, verification result and Markdown report | core | Uncited hunks stay unknown; `--path-policy base` data rows report `data-reader-not-produced` | [CEM-V1](specs/cem-stable-v1.md) |
-| `corvint review` | What does a branch change, and which local branches overlap it? | Advice before review or merge. Not a verdict. | `corvint review --base FULL_SHA` | Compact affected advice (`affected-plan/1`) and local overlap hints | experimental | Missing sources and bounded branch paths stay unknown; clean `HEAD` only | [RGV-V0](specs/repository-guidance-v0.md) |
+| `corvint review` | Does recorded evidence cover what a change selects? | Advice before review or merge. Never a required check. | `corvint review --base FULL_SHA` | A `corvint-review-check/0` body: verdict, inputs and findings; exit 0, 1 or 3 | experimental | Missing, stale or foreign-tree evidence is `INCOMPLETE`; clean `HEAD` only | [RVE-V1](specs/review-evidence-check-v1.md) |
 <!-- /capability-gate:commands -->
 
 ### Documentation and flows
@@ -359,7 +359,7 @@ native streams and status are retained in `details`. Protocol traffic uses the n
 | `corvint line-evidence` | Collect private, tree-bound line evidence (experimental, LEV-V1) | `corvint line-evidence refresh` | `corvint line-evidence --help`; [corvint](../internal/capcatalog/trees/corvint.json) |
 | `corvint line-evidence refresh` |  | `corvint line-evidence refresh` | `corvint line-evidence refresh --help`; [corvint](../internal/capcatalog/trees/corvint.json) |
 | `corvint mcp` | Serve the local read-only stdio MCP server (AHI-373, experimental) | `corvint mcp --root ABSOLUTE_ROOT` | `corvint mcp --help`; [corvint](../internal/capcatalog/trees/corvint.json) |
-| `corvint review` | Experimental change review: affected plan and local branch overlap | `corvint review --base FULL_COMMIT_ID` | `corvint review --help`; [corvint](../internal/capcatalog/trees/corvint.json) |
+| `corvint review` | Check that recorded evidence covers a change (preview, advisory) | `corvint review --base FULL_COMMIT_ID` | `corvint review --help`; [corvint](../internal/capcatalog/trees/corvint.json) |
 | `corvint test` | Run the affected test set (experimental, STR-V0) | `corvint test --base FULL_COMMIT_ID` | `corvint test --help`; [corvint](../internal/capcatalog/trees/corvint.json) |
 | `corvint test reuse` |  | `corvint test reuse decide --argv WORDS` | `corvint test reuse --help`; [corvint](../internal/capcatalog/trees/corvint.json) |
 | `corvint test reuse decide` |  | `corvint test reuse decide --argv WORDS` | `corvint test reuse decide --help`; [corvint](../internal/capcatalog/trees/corvint.json) |

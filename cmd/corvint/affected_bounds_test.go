@@ -3,13 +3,13 @@ package main
 import (
 	"bytes"
 	"context"
-	"errors"
+	"fmt"
 	"runtime"
 	"strings"
 	"sync/atomic"
 	"testing"
 
-	"github.com/Beamfall/corvint/internal/gokernel"
+	"github.com/Beamfall/corvint/internal/reviewcheck"
 )
 
 // affectedWalkCancelContext cancels once the affected source walker has
@@ -86,21 +86,18 @@ func TestAFPV0151StandaloneAffectedCancellationRefuses(t *testing.T) {
 	assertAffectedWalkStopped(t, injected.Load())
 }
 
-// AFP-V0-151 (V1-0875): `review --base` over a capped guidance inventory plans
-// through the standalone affected path (RGV-V0-013) under the review's own
-// deadline; cancelling that fallback refuses with the same typed code and
-// yields no review receipt.
-func TestAFPV0151ReviewFallbackCancellationRefuses(t *testing.T) {
+// AFP-V0-151 (V1-0875): `review --base` plans under its own deadline; a cancelled graph walk
+// refuses and yields no body, never one that reads as covered (RVE-V1-007).
+func TestAFPV0151ReviewCancellationRefuses(t *testing.T) {
 	root, base := guidanceOverCapFixture(t)
 	injected := cancelAffectedGraphWalk(t)
-	raw, err := compileGuidance(context.Background(), guidanceInvocation{Root: root, Command: "review", Base: base, MaxRefs: 32}, nil)
-	var kernelError *gokernel.Error
-	if err == nil || raw != nil || !errors.As(err, &kernelError) || kernelError.Code != "unsupported-affected-graph" || !strings.Contains(err.Error(), context.Canceled.Error()) {
-		t.Fatalf("cancelled review fallback did not refuse: err=%v receipt=%s", err, raw)
+	body, _, err := checkReview(context.Background(), reviewInvocation{Root: root, Base: base}, nil)
+	if err == nil && (body.Verdict != reviewcheck.VerdictIncomplete || !strings.Contains(fmt.Sprint(body.Inputs), context.Canceled.Error())) {
+		t.Fatalf("cancelled review plan was accepted: %+v", body)
 	}
 	assertAffectedWalkStopped(t, injected.Load())
 	if !injected.Load().deadline {
-		t.Fatal("the review fallback did not hand its deadline to the graph build")
+		t.Fatal("the review did not hand its deadline to the graph build")
 	}
 }
 

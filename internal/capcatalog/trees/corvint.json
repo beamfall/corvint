@@ -1139,14 +1139,16 @@
         "review"
       ],
       "command": "corvint review",
-      "summary": "Experimental change review: affected plan and local branch overlap",
+      "summary": "Check that recorded evidence covers a change (preview, advisory)",
       "usage": [
-        "corvint [--root PATH] review --base FULL_COMMIT_ID [--max-refs N]"
+        "corvint [--root PATH] review --base FULL_COMMIT_ID [--ticket ID] [--receipt FILE ...] [--docs-check FILE]"
       ],
       "flags": [
         "--base",
-        "--max-refs",
-        "--root"
+        "--docs-check",
+        "--receipt",
+        "--root",
+        "--ticket"
       ],
       "required": [
         "--base FULL_COMMIT_ID"

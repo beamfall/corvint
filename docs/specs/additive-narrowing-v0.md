@@ -95,10 +95,10 @@ not bound, although the planner had already resolved their readers with witnesse
   The plan SHALL report the records as `plan.goAdditive` (full and compact receipts; omitted when
   there are none), a `FALLBACK` record without `referencing` or `unreferenced`.
 - **ADN-V0-009:** (experimental, amending AFP-V0-094, under the owner's standing lane auto-accept,
-  2026-10-11; V1-3123) `corvint affected` SHALL measure from the `--base` commit, else `HEAD`; an
-  unresolvable base SHALL record every candidate `FALLBACK` `BASE_UNREADABLE`. A review's
-  materialized snapshot SHALL measure its tree from the review base in the repository, so
-  `review.affected` stays the `corvint affected --base` projection. `--path` mode, which has no
+  2026-10-11; V1-3123; amended 2026-12-23 by the owner (V1-5837)) `corvint affected` SHALL measure
+  from the `--base` commit, else `HEAD`; an unresolvable base SHALL record every candidate
+  `FALLBACK` `BASE_UNREADABLE`. `corvint review` recomputes its plan from its `--base` in the
+  repository (RVE-V1-001) and SHALL measure from that commit. `--path` mode, which has no
   measured-from tree, SHALL record nothing and select as before; AFP-V0-094's equality with the
   `--base` plan of the same committed change therefore holds except for `plan.goAdditive` and the
   narrowing it applies.
@@ -207,7 +207,7 @@ negative replay editing an existing exported function selects every importer aga
 | ADN-V0-006 | `additiveNarrowing` and `attributeNarrowed` in `internal/gateselect/select.go`; the `withUnresolved` guard in `selectPackages` | `TestSelectStructuralHonorsAdditiveNarrowing_ADNV0006` (Select keeps the whole attribution) |
 | ADN-V0-007 | `additiveReferences` in `golang/additive.go` | `TestADNV0006AddedFunctionSelectsOnlyReferencingImporters` (an aliased import references; an existing-name user does not); the dot-importer case of `TestADNV0004AdditiveFallbacks`; `TestADNV0006ImporterSpellingsAndRetainedImporters` (raw and escaped spellings, a test-only reference, a blank import, `//go:linkname` and assembly retain the importer) |
 | ADN-V0-008 | `Plan.GoAdditive`, `additiveSummary`; `affectedCompactPlan.GoAdditive` in `cmd/corvint/affected_compact.go` | `TestADNV0003AdditiveRecordPrunesUnreferencedImporters`; `TestADNV0004GraphRefusesARecordItCannotCheck` (a FALLBACK record carries no importer lists); the compact member is a pass-through, observed in the replays of build log 2026-10-29-v1-3123-additive-narrowing |
-| ADN-V0-009 | `affectedGoAdditive` and the `PathList` guard of `compileAffectedGraph` in `cmd/corvint/affected.go`; `AdditiveChangesAt` in `internal/liveverify/affected/golang/additive.go` and `snapshotReviewAffected` in `cmd/corvint/repository_guidance.go` | `TestADNV0009UnreadableBaseFallsBack`, `TestAFPV0094PathListSelectsTwoHopImportersAtHead`, `TestRepositoryGuidanceReviewBranches`; the `--base` replays of build log 2026-10-29-v1-3123-additive-narrowing |
+| ADN-V0-009 | `affectedGoAdditive` and the `PathList` guard of `compileAffectedGraph` in `cmd/corvint/affected.go`; `AdditiveChangesAt` in `internal/liveverify/affected/golang/additive.go` | `TestADNV0009UnreadableBaseFallsBack`, `TestAFPV0094PathListSelectsTwoHopImportersAtHead`, the `--base` replays of build log 2026-10-29-v1-3123-additive-narrowing |
 | ADN-V0-010 | the `documentation` branch of `planReaders`, `documentationDeclaration` in `internal/gateselect/select.go`; `holderReaders` in `internal/gateselect/readers.go` | `TestSelectStructuralTakesDocumentationReadersFromThePlan_ADNV0010` (a plan without the resolving reader and an undeclared path keep rule (c)); `TestADNV0010And0011ProducerToConsumer` in `internal/liveverify/affected/golang` (a real planner run through the JSON plan; a dropped reader and a removed declaration keep rule (c)) |
 | ADN-V0-660 | `symbolRecord`, `symbolChanged`, `symbolFileKeys`, `symbolKey` and `GoSymbolMode` in `internal/liveverify/affected/golang/symbol.go`; the `edited` branch of `additiveRecord`; `GoAdditive.Mode` and `Exposed` | `TestADNV0660BodyEditSelectsOnlyReachingImporters` (four body edits: unexported func, unexported method, exported func, constant; each selection has a witness); `TestADNV0004ModifiedExportedFunctionSelectsEveryImporter` (every importer references); `TestADNV0660DeletedDeclaration`; the reorder-only case of `TestADNV0662SymbolFallbacks`; the live V1-3282 replay of build log 2026-11-01-afs-w27 |
 | ADN-V0-661 | `symbolPackage` and `symbolClosure` in `golang/symbol.go` | `TestADNV0660ReceiverRule`; `TestADNV0660BodyEditSelectsOnlyReachingImporters` |

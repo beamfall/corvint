@@ -397,3 +397,14 @@ func TestDTPV1007DocsToolStatusAgrees(t *testing.T) {
 		docsCompatibility: replaceOnce(t, tables[docsCompatibility], "| Input and output schemas of `corvint.docs_search`,", "| Input and output schemas of `corvint.docs_claims`, `corvint.docs_search`,")}
 	requireProblem(t, docsLabelProblems(rows, promised), "corvint.docs_claims", "says schemas stable", "catalog says experimental")
 }
+
+// RVE-V1-010: `review` may be offered over MCP only as a row of the MCP tool table. The table has
+// none, so neither server lists a review tool; TestMTTV1003CoreServerRegistersExactlyTheTable holds
+// the core server to these rows.
+func TestRVEV1010NoServerOffersReview(t *testing.T) {
+	for _, row := range MCPTools() {
+		if strings.Contains(row.Name, "review") {
+			t.Errorf("tool %s on %s has no accepted row in the MCP tool table", row.Name, row.Server)
+		}
+	}
+}
