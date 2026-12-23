@@ -173,6 +173,18 @@ type readScopeInputs struct {
 // WithReadScopeSources observes each required file or listing once. No
 // revision data enters the reusable graph cache (AFP-V0-3303).
 func (graph *Graph) WithReadScopeSources(base, head *Source, dirty []string) *Graph {
+	return graph.withReadScopeSources(base, head, dirty, false)
+}
+
+// WithReadScopeProbeSources observes the endpoints of probed paths. A probe
+// names a path, not a change, so equal endpoints of a listing or of the trees
+// declaration are no evidence that the probed change would leave them equal:
+// both stay unknown, and only file content is compared.
+func (graph *Graph) WithReadScopeProbeSources(base, head *Source, probed []string) *Graph {
+	return graph.withReadScopeSources(base, head, probed, true)
+}
+
+func (graph *Graph) withReadScopeSources(base, head *Source, dirty []string, probe bool) *Graph {
 	copied := *graph
 	inputs := &readScopeInputs{content: map[string]DriverRevision{}, attempted: map[string]bool{}, listing: map[string]bool{}}
 	copied.readScopeInputs = inputs
@@ -185,7 +197,7 @@ func (graph *Graph) WithReadScopeSources(base, head *Source, dirty []string) *Gr
 	if slices.Contains(dirty, ReadScopeTreesPath) {
 		before, _ := readScopeTrees(base)
 		after, _ := readScopeTrees(head)
-		if before != nil && after != nil {
+		if before != nil && after != nil && !(probe && reflect.DeepEqual(before, after)) {
 			inputs.priorTrees, inputs.trees = before, after
 		}
 	}
@@ -197,7 +209,7 @@ func (graph *Graph) WithReadScopeSources(base, head *Source, dirty []string) *Gr
 					continue
 				}
 				if rule.ListingOnly {
-					if !listed[rule.Tree] {
+					if !probe && !listed[rule.Tree] {
 						listed[rule.Tree] = true
 						directory := strings.TrimSuffix(rule.Tree, "/")
 						before, errBefore := base.ReadDir(directory)
@@ -389,35 +401,29 @@ func (graph *Graph) treeScopeContentVerdict(rule ReadScopeTree, name string) (be
 }
 
 // ReadScopePredicateNote records one selected unit whose content-predicate
-// read scope selected a path without evaluating the predicate, keeping the
-// reader conservatively selected.
+// read scope holds a dirty path the predicate was not evaluated on, so that
+// path alone keeps the reader selected.
 type ReadScopePredicateNote struct {
 	UnitID string
 	Tree   string
 	Path   string
 	Reason string
+	More   int // further dirty paths with the same tree and reason
 }
 
 // UnevaluatedReadScopePredicates reports, in plan selection order, every
-// selection in plan that entered through a content-predicate read scope whose
-// predicate was not evaluated for the witness's dirty path.
+// selected reader a dirty path keeps because its content predicate could not
+// be evaluated on that path, whatever path the reader's witness names. Paths
+// that share a reader, tree and reason share one note, which names the first
+// and counts the rest.
 func (graph *Graph) UnevaluatedReadScopePredicates(plan Plan) []ReadScopePredicateNote {
 	if graph == nil {
 		return nil
 	}
 	var notes []ReadScopePredicateNote
 	for _, selection := range plan.Selected {
-		switch selection.Witness.Kind {
-		case WitnessDeclaredReadScope, WitnessPathLiteralReader, WitnessPathGlobReader, WitnessDeletedScriptObserver:
-		default:
-			continue
-		}
 		unit, ok := graph.units[selection.UnitID]
 		if !ok || !unit.ReadScoped || len(unit.ReadScopeTrees) == 0 {
-			continue
-		}
-		name := selection.Witness.DirtyPath
-		if name == "" || name == ReadScopesPath || name == ReadScopeTreesPath || name == ShellReadScopesPath {
 			continue
 		}
 		files := append(append([]string(nil), unit.Sources...), unit.Tests...)
@@ -428,11 +434,26 @@ func (graph *Graph) UnevaluatedReadScopePredicates(plan Plan) []ReadScopePredica
 		if strings.HasPrefix(unit.ID, "shell:") && directory != "." {
 			directory = ""
 		}
-		if directory == "." || name == directory || strings.HasPrefix(name, directory+"/") {
+		if directory == "." {
 			continue
 		}
-		if note, ok := graph.unevaluatedTreeScopeNote(unit, name); ok {
-			notes = append(notes, note)
+		first := len(notes)
+		for _, name := range plan.Dirty {
+			if name == ReadScopesPath || name == ReadScopeTreesPath || name == ShellReadScopesPath || name == directory || strings.HasPrefix(name, directory+"/") {
+				continue
+			}
+			note, ok := graph.unevaluatedTreeScopeNote(unit, name)
+			if !ok {
+				continue
+			}
+			same := slices.IndexFunc(notes[first:], func(other ReadScopePredicateNote) bool {
+				return other.Tree == note.Tree && other.Reason == note.Reason
+			})
+			if same < 0 {
+				notes = append(notes, note)
+			} else {
+				notes[first+same].More++
+			}
 		}
 	}
 	return notes

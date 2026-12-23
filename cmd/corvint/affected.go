@@ -293,7 +293,7 @@ const (
 	adviceAgentsLineReason   = "the repository AGENTS.md Verify line declares this command, so it stays mandatory at the project terminal boundary, not as the default next step"
 )
 
-const adviceReadScopePredicateNotEvaluated = "READ_SCOPE_PREDICATE_NOT_EVALUATED: %s (%s on %s): content predicate was not evaluated (%s), so the reader stayed selected"
+const adviceReadScopePredicateNotEvaluated = "READ_SCOPE_PREDICATE_NOT_EVALUATED: %s%s (%s on %s): content predicate was not evaluated (%s), so the reader stayed selected"
 
 const (
 	providerStateRunnable      = "RUNNABLE"
@@ -1992,7 +1992,11 @@ func compileAffectedAdvice(root string, graph *affected.Graph, plan affected.Pla
 		unknown = append(unknown, entry.Reason+": "+entry.Detail)
 	}
 	for _, note := range graph.UnevaluatedReadScopePredicates(plan) {
-		unknown = append(unknown, fmt.Sprintf(adviceReadScopePredicateNotEvaluated, note.Path, note.UnitID, note.Tree, note.Reason))
+		more := ""
+		if note.More > 0 {
+			more = fmt.Sprintf(" and %d more", note.More)
+		}
+		unknown = append(unknown, fmt.Sprintf(adviceReadScopePredicateNotEvaluated, note.Path, more, note.UnitID, note.Tree, note.Reason))
 	}
 	return affectedAdvice{Checks: checks, Note: adviceNote, Status: adviceStatus, Unknown: sortedUniqueStrings(unknown)}
 }

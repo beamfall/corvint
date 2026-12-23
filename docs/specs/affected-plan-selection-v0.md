@@ -1287,6 +1287,19 @@ outside every other read of `main_test.go`. The two requirements below replace t
   bearing entry or edited declaration. `declaration-compat-check` SHALL accept the trees file's
   string/object value alternatives, reject unknown object members and preserve top-level checks.
 
+- **AFP-V0-3306:** (experimental; proposed, not yet approved by the owner; V1-5528; amends
+  AFP-V0-3300) `corvint affected --worktree --path PATH` SHALL judge the content predicate of a
+  tree on PATH's content at HEAD and in the worktree, also when PATH has no uncommitted change.
+  PATH names a path and not a change, so equal listings (AFP-V0-3301) and an equal trees
+  declaration (AFP-V0-3304) SHALL NOT exclude a reader: those readers stay selected as before.
+  When a content predicate cannot be judged on a dirty path, the reader SHALL stay selected and
+  the plan SHALL print `READ_SCOPE_PREDICATE_NOT_EVALUATED` with the path, the reader, the tree
+  and the reason. Paths that share a reader, a tree and a reason share one line, which names the
+  first path and counts the others.
+  Known limit: the comparison starts at HEAD. A change that is already committed is judged on its
+  new content only, so a reader that only the old content matched is not selected. Use
+  `--base REVISION` to compare with the content before the commit.
+
 - **AFP-V0-3304:** (experimental; owner-requested V1-5174) When the trees declaration
   is dirty, selection SHALL compare each Go unit's parsed package/tree entries at the immutable
   comparison commit (explicit base, otherwise HEAD) with the planned tree. Added, removed or
@@ -4700,6 +4713,7 @@ review before promotion. See `docs/build-log/2026-11-08-avdrv.md` for check resu
 | AFP-V0-3302 | `ReadScopeTree.Validate`, `ParseReadScopeTrees` and `readTrees` | `TestTreeScopeSamplesAndReasons_AFP_V0_3302` in `tools/test-read-scopes-check` |
 | AFP-V0-3303 | graph/digest/cache, trees-file inputs and string-only declaration compatibility | `TestTreeScopeCacheAndDeclarationIdentity_AFP_V0_3303`, `TestTreeMetadataValuesKeepStringScopes_AFP_V0_3303`; focused vet and before/after planner measurements in `../build-log/2026-11-08-tree-scope-predicates.md` |
 | AFP-V0-3304 | per-plan parsed trees comparison in `readscope_tree.go`, `scopedReadersOf`, CLI base admission | `TestTreeDeclarationChanges_AFPV03304`, `TestAffectedTreeDeclarationBase_AFPV03304`; declaration-edit measurements in `../build-log/2026-11-08-tree-scope-predicates.md` |
+| AFP-V0-3306 | `WithReadScopeProbeSources` and `UnevaluatedReadScopePredicates` in `readscope_tree.go`, called from `cmd/corvint/affected_readscopes.go` and `affected.go` | `TestUnevaluatedReadScopePredicates_V15528` (`internal/liveverify/affected`), `TestAffectedWorktreePathProbeKeepsUnprovedReaders_V15528` (`cmd/corvint`) |
 | AFP-V0-3305 | conservative declaration endpoint admission | `TestTreeDeclarationChanges_AFPV03304`, `TestTreeDeclarationUnreadable_AFPV03305`, `TestAffectedTreeDeclarationBase_AFPV03304` |
 | AFP-V0-9012 | bounded hidden-directory discovery reused from `claude/selbatch` in `golang/golang.go`; FULL argv, universe and receipt check in `tools/corvint-pr-tests/universe.go`, `main.go`, `run_result.go`; the shard-0 hidden run in `.github/workflows/ci.yml` is pending the separate follow-up `.github` PR (the github-split-check gate refuses a mixed `.github`+code range) | `TestHiddenGoSelection_AFPV09012`, `TestHiddenGoExecution_AFPV09012`, `TestHiddenUnrepresentableNames_AZU_V0_005`, `TestHiddenPackageDirs_AFPV09012`, `TestWriteSortedPackages_AFPV09012` (`--mode packages` output order), `TestFullExecutionHiddenAndSymlinked_AFPV09012`, `TestFullSourceDriftHidden_AFPV09012`, `TestFullShardedRaceOnly_AFPV09012`, `TestShardedSourceDrift_AFPV0022`, `TestContainerRunResult`; the workflow-placement evidence (the `TestAFPV0098SupersetGuardSidecar` subtest "AFP-V0-9012 shard 0 runs hidden packages outside placement", with a race-only package and a discovery-failure case) is pending and lands with that follow-up PR's `ci.yml` change |
 | AFP-V0-9013 | `seed` guards `goReadData` with `unownedUnknown`; existing `fixtureOnlyClaim`, Go selector and session unknown allowlist | `TestUnindexedFixtureSession_AFPV09013` |
