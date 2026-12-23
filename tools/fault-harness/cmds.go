@@ -207,6 +207,25 @@ type runRecord struct {
 	PreregistrationSHA256 string `json:"preregistrationSha256"`
 	FaultSetSHA256        string `json:"faultSetSha256"`
 	ResultsSHA256         string `json:"resultsSha256"`
+	// CorvintCommit is the clean commit the planner binary was built from, by
+	// its own report. It is left out when the binary names none, and the digest
+	// does not cover it.
+	CorvintCommit string `json:"corvintCommit,omitempty"`
+}
+
+// plannerCommit asks the planner binary which commit built it. The answer is
+// empty unless the binary reports a clean build of a full commit ID: a proof
+// that names no commit is never taken for one about a release candidate.
+func plannerCommit(ctx context.Context, cfg runConfig) string {
+	raw, err := command(ctx, cfg.Clones, time.Minute, cfg.Binary, "--version", "--json")
+	var build struct {
+		Commit      string `json:"commit"`
+		CommitState string `json:"commitState"`
+	}
+	if err != nil || json.Unmarshal(raw, &build) != nil || build.CommitState != "clean" || !hexSHA1.MatchString(build.Commit) {
+		return ""
+	}
+	return build.Commit
 }
 
 // resultsDigest is the SHA-256 of the compact JSON encoding of res. Results
@@ -277,6 +296,7 @@ func runRunCommand(ctx context.Context, args []string, w io.Writer) int {
 	}
 	cfg.Adapter, cfg.Unrunnable = adapter, unrunnable
 	h := newHarness(cfg)
+	planner := plannerCommit(ctx, cfg)
 	res := results{Profile: resultsProfile, Runner: p.Runner, PreregistrationSHA256: p.SHA256, FaultSetSHA256: setSHA, ExclusionBudget: p.ExclusionBudget, Cases: []caseResult{}}
 	code := 0
 	for _, c := range set.Cases {
@@ -303,6 +323,12 @@ func runRunCommand(ctx context.Context, args []string, w io.Writer) int {
 		return 2
 	}
 	record := runRecord{Profile: runRecordProfile, Runner: p.Runner, PreregistrationSHA256: p.SHA256, FaultSetSHA256: setSHA, ResultsSHA256: digest}
+	// A binary replaced during the run did not compute every plan.
+	if planner != "" && planner == plannerCommit(ctx, cfg) {
+		record.CorvintCommit = planner
+	} else if *out != "" {
+		fmt.Fprintln(w, "the planner names no single clean commit for this run, so the run record has no corvintCommit")
+	}
 	if err := report(w, *recordPath, record); err != nil {
 		fmt.Fprintln(w, err)
 		return 2

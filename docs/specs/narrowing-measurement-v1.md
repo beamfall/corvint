@@ -109,7 +109,7 @@ and its narrowing numbers MUST NOT change that status. (G3, G4)
 
 Delivery: experimental, V1-5838. The tool recomputes the verdict with `fault-harness verdict` and
 judges it before any number. A zero-miss proof that does not name the measured Corvint commit is
-NOT_RUN. The fault harness does not record that commit yet, so no runner can pass today.
+NOT_RUN. `fault-harness run` records that commit when its `--corvint` binary is a clean build.
 
 - `NMS-V1-005`: (accepted by the owner, 2026-12-22; V1-5838; delivery experimental) Replay source, Go feasibility check and freeze before the RC
 
@@ -160,7 +160,7 @@ largest one over the proof's baselines. A PR that did not build in its full run,
 selected nothing for the runner, is excluded and counted. The 2 percent cap stays in the fault
 harness. Missing, partial, stale or self-reported evidence is NOT_RUN and never a pass.
 
-- `NMS-V1-007`: (accepted by the owner, 2026-12-22; delivery not-started) Freeze and demote
+- `NMS-V1-007`: (accepted by the owner, 2026-12-22; V1-5828; delivery experimental) Freeze and demote
 
 A runner is selective when its FIH-V1 verdict is zero-miss and it is not DEMOTED (settled
 release-tasks S5, review release-tasks 22). Verdicts MUST be judged on the milestone M5a
@@ -186,6 +186,12 @@ decision H2 (2026-11-10))
 - WHEN its post-freeze verdict on the RC SHA records a miss
 - THEN the report states a blocking miss for that runner and names both SHAs
 - AND the runner is not recorded as DEMOTED
+
+Delivery: experimental, V1-5828. `release` compares the reports at the two commits and writes
+`SHIP`, `release-slip`, `blocking-miss` or `NOT_RUN`. The owner's reasons come from a
+`narrowing-demotions/0` file, and a reason for a runner that regressed at the RC is refused. Not
+delivered: the verdicts themselves, the release decision file and the listing in the release
+manifest. The command does not check when a demotion was recorded.
 
 - `NMS-V1-008`: (accepted by the owner, 2026-12-22; V1-5838; delivery experimental) Kill switch
 
@@ -266,9 +272,11 @@ NMS-V1-005 (at least 100 PRs, owner decision R19 (2026-11-09)). (G3, G12)
 
 Delivery: experimental, V1-5838. `list --held-out-draw` builds the 50-PR list for a repository the
 committed draw names and none for another. PRR-V1-004 defines no record format in this tree, so
-the tool reads a `repositories` array of four. Not delivered: the draw and the replay report.
+the tool reads a `repositories` array of four. `replay` writes the selection size of each PR, the
+median share and the statement about misses. Not delivered: the draw, and over-selection, which the
+report gives as `NOT_MEASURED` because no requirement defines it.
 
-- `NMS-V1-011`: (accepted by the owner, 2026-12-22; delivery not-started) Agreement figure
+- `NMS-V1-011`: (accepted by the owner, 2026-12-22; V1-5828; delivery experimental) Agreement figure
 
 Owner decision R20 (2026-11-09). The release report MUST state the agreement figure: the share of
 PRs in the soak window whose narrowed-run pass/fail outcome equals the full-run pass/fail outcome
@@ -279,6 +287,9 @@ the same commit is excluded and counted.
 - GIVEN 120 soak-window PRs with both runs, 119 with equal outcomes
 - WHEN the release report is written
 - THEN it states 119 of 120 agree, with the interval, and lists the disagreeing PR
+
+Delivery: experimental, V1-5828. `agreement` writes the figure for the PRs of the list it is given.
+Not delivered: the soak-window list and the release report that states the figure.
 
 ## Delivery and traceability
 
@@ -292,9 +303,11 @@ Requirements without a row have no delivered part.
 | `NMS-V1-004` | `tools/narrowing-measure`: `TestNMSV1004MissesAreJudgedFirst`, `TestNMSV1004ProofIsRecomputedAndBound`, `TestNMSV1004ProofThatCannotBeRecomputedIsRefused` |
 | `NMS-V1-005` | `tools/narrowing-measure`: `TestNMSV1005FrozenBarIsAccepted`, `TestNMSV1005ProposedBarIsRefused`, `TestNMSV1005EditedBarIsRefused`, `TestNMSV1005RenamedBarIsRefused`, `TestNMSV1005BarNameIsNotAPattern`, `TestNMSV1005GitOutputIsBounded`, `TestNMSV1005EditedListIsRefused`, `TestNMSV1005UnusableBarsAreRefused`, `TestNMSV1005ReplayListIsTheTwelveMonthWindow`, `TestNMSV1005TooFewMergedPRsIsInvalid`, `TestNMSV1005ShallowHistoryIsRefused` |
 | `NMS-V1-006` | `tools/narrowing-measure`: `TestNMSV1006SampleAndUncertainty`, `TestNMSV1006ExcludedPRsAreCountedAndShrinkTheSample`, `TestNMSV1006UnusableEvidenceIsNotRun`, `TestNMSV1006SelfReportedEvidenceIsNotAccepted`, `TestNMSV1006DamagedInputIsNotRun` |
+| `NMS-V1-007` | `tools/narrowing-measure`: `TestNMSV1007ReleaseVerdict`, `TestNMSV1007RegressionIsNeverADemotion`, `TestNMSV1007ReleaseRefusesMixedInputs`, `TestNMSV1007And010And011Commands` |
 | `NMS-V1-008` | `internal/testrunner/killswitch`: `TestNMSV1008HookReadingNeverNarrowsOnAnUnknownValue`; `cmd/corvint`: `TestNMSV1008OneParserForEverySurface`, `TestNMSV1008AffectedRefusesUnknownKillSwitch`, `TestNMSV1008AffectedAppliesTheKillSwitch`, `TestNMSV1008AffectedNamesEveryGoPackage`, `TestNMSV1008SwitchDropsEachRunnersNarrowing`, `TestNMSV1008SwitchDropsThePlaywrightSelection`, `TestNMSV1008SwitchedGoProjectionStates`, `TestNMSV1008AffectedJobsRunUnderTheKillSwitch`, `TestNMSV1008ReviewAndPathBriefFollowTheKillSwitch`, `TestNMSV1008TestEntryPoint`, `TestNMSV1008WatchEntryPoint`; `internal/mcp/toolgroup`: `TestNMSV1008AffectedToolNeverNarrowsOnAnUnknownValue` |
 | `NMS-V1-009` | `tools/narrowing-measure`: `TestNMSV1009FallbacksAreListedWithTheirReason` |
-| `NMS-V1-010` | `tools/narrowing-measure`: `TestNMSV1010HeldOutListFollowsTheDraw` |
+| `NMS-V1-010` | `tools/narrowing-measure`: `TestNMSV1010HeldOutListFollowsTheDraw`, `TestNMSV1010ReplayReportsSelectionSizeOnly`, `TestNMSV1007And010And011Commands` |
+| `NMS-V1-011` | `tools/narrowing-measure`: `TestNMSV1011OneDisagreement`, `TestNMSV1007And010And011Commands` |
 
 ## Rollback
 

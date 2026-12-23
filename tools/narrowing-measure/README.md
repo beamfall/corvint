@@ -21,6 +21,21 @@ GOTOOLCHAIN=local go build -o /tmp/fault-harness ./tools/fault-harness
 `COMMAND --help` prints the flags and an example. Exit 0 is PASS, PUBLISH-ONLY, an OK list or a
 frozen bar; 1 is any other status or a refusal; 2 is an invocation error.
 
+`replay.sh` records the run evidence, several repositories or several clones of one repository side by
+side; `replay.sh --help` has its form. `--timings-only` is a rehearsal: it keeps wall times and exit
+statuses, and deletes everything `measure` could read.
+
+After the measurement:
+
+- `replay` writes the selection size of each PR (NMS-V1-010). It is not miss evidence. It reports
+  over-selection as `NOT_MEASURED`: the requirement asks for it and does not define it.
+- `agreement` compares the narrowed and the full outcome of each PR (NMS-V1-011).
+- `release` takes the `measure` reports at the candidate commit, those at the RC commit and the
+  owner's demotion reasons (`{"profile":"narrowing-demotions/0","reasons":{"go":"..."}}`). `SHIP`
+  needs at least four selective runners and an owner reason for each other one. A runner that
+  regressed at the RC gives `blocking-miss`, and a demotion reason for it is refused (NMS-V1-007).
+  Without RC reports the verdict is never `SHIP`.
+
 ## Inputs
 
 - **Bar file** (`narrowing-bar/0`): status, thresholds, and per runner the repository, its pinned
@@ -49,8 +64,7 @@ The first line that applies decides:
 1. FAIL `confirmed-miss`.
 2. INVALID `excluded-share-over-cap`: more than 5 percent of a baseline's tests were excluded.
 3. NOT_RUN `fault-proof-build-unbound` or `fault-proof-build-stale`: a zero-miss proof that does
-   not name the measured commit. The fault harness records no Corvint commit today, so no runner
-   can pass until it does.
+   not name the measured commit. `fault-harness run` names it when `--corvint` is a clean build.
 4. FAIL: the proof is missing, refused, for another repository, or not zero-miss.
 5. NOT_RUN `evidence-incomplete`: an input is damaged, or a listed PR has a missing, partial, stale
    or self-reported run. Every such PR is listed with its reason.

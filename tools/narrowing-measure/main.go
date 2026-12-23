@@ -27,9 +27,13 @@ Commands:
   bar-check  check that a bar file is the frozen one (NMS-V1-005)
   measure    measure one runner at one Corvint commit against the frozen bar
              (NMS-V1-001 to 004, 006, 009)
+  replay     report the selection size of a replayed list (NMS-V1-010)
+  agreement  compare narrowed and full outcomes over a list (NMS-V1-011)
+  release    judge the seven runners at the candidate and RC commits (NMS-V1-007)
 
 Run "narrowing-measure COMMAND --help" for a command's flags and an example.
-Exit 0: the list is OK, the bar is frozen, or the runner is PASS or PUBLISH-ONLY.
+Exit 0: the list is OK, the bar is frozen, or the runner is PASS or PUBLISH-ONLY,
+the replay or agreement report is complete, or the release verdict is SHIP.
 Exit 1: any other status, or a refusal. Exit 2: an invocation error.
 `
 
@@ -65,6 +69,10 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		return runBarCheck(ctx, args[1:], stdout, stderr)
 	case "measure":
 		return runMeasure(ctx, args[1:], stdout, stderr)
+	case "replay", "agreement":
+		return runReplay(args[0], args[1:], stdout, stderr)
+	case "release":
+		return runRelease(args[1:], stdout, stderr)
 	}
 	fmt.Fprintf(stderr, "narrowing-measure: unknown command %q\n%s", args[0], usage)
 	return 2

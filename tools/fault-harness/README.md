@@ -52,7 +52,11 @@ Files, each one strict JSON with a `profile`:
   results with the SHA-256 of the results' compact JSON encoding, the runner, the pre-registration
   and the sealed fault-set hash; `verdict` recomputes the digest and refuses a mismatch
   (`results-digest-mismatch`). The digest is unkeyed: it refuses results edited without the record
-  being rewritten, not someone who rewrites both, so it is not tamper resistance.
+  being rewritten, not someone who rewrites both, so it is not tamper resistance. The record also
+  holds `corvintCommit`, the commit the planner binary reports for itself (`--version --json`), when
+  that is a clean build of one full commit and is the same before and after the run. Otherwise the
+  member is left out and `narrowing-measure` refuses the proof as unbound. The digest does not
+  cover it.
 - `fault-harness-verdict/1`.
 
 Fail-closed rules: a baseline needs three runs, and a test that does not pass in all three is

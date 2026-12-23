@@ -6958,11 +6958,11 @@ NMS-V1-003	docs/specs/narrowing-measurement-v1.md	(accepted by the owner, 2026-1
 NMS-V1-004	docs/specs/narrowing-measurement-v1.md	(accepted by the owner, 2026-12-22; V1-5838; delivery experimental) Zero misses	owner	2026-12-22; V1-5838
 NMS-V1-005	docs/specs/narrowing-measurement-v1.md	(accepted by the owner, 2026-12-22; V1-5838; delivery experimental) Replay sourc	owner	2026-12-22; V1-5838
 NMS-V1-006	docs/specs/narrowing-measurement-v1.md	(accepted by the owner, 2026-12-22; V1-5838; delivery experimental) The report s	owner	2026-12-22; V1-5838
-NMS-V1-007	docs/specs/narrowing-measurement-v1.md	(accepted by the owner, 2026-12-22; delivery not-started) Freeze and demote	owner	2026-12-22
+NMS-V1-007	docs/specs/narrowing-measurement-v1.md	(accepted by the owner, 2026-12-22; V1-5828; delivery experimental) Freeze and d	owner	2026-12-22; V1-5828
 NMS-V1-008	docs/specs/narrowing-measurement-v1.md	(accepted by the owner, 2026-12-22; V1-5838; delivery experimental) Kill switch	owner	2026-12-22; V1-5838
 NMS-V1-009	docs/specs/narrowing-measurement-v1.md	(accepted by the owner, 2026-12-22; V1-5838; delivery experimental) Every fallba	owner	2026-12-22; V1-5838
 NMS-V1-010	docs/specs/narrowing-measurement-v1.md	(accepted by the owner, 2026-12-22; V1-5838; delivery experimental) Replay corpo	owner	2026-12-22; V1-5838
-NMS-V1-011	docs/specs/narrowing-measurement-v1.md	(accepted by the owner, 2026-12-22; delivery not-started) Agreement figure	owner	2026-12-22
+NMS-V1-011	docs/specs/narrowing-measurement-v1.md	(accepted by the owner, 2026-12-22; V1-5828; delivery experimental) Agreement fi	owner	2026-12-22; V1-5828
 NJB-001	docs/specs/native-jvm-bridge-analyzer-candidates-v0.md	each family is one exact profile/target tuple and a standalone CLI package; no	unrecorded	-
 NJB-002	docs/specs/native-jvm-bridge-analyzer-candidates-v0.md	canonical one-LF JSON input/output is bounded before decode, base64 decode, fact	unrecorded	-
 NJB-003	docs/specs/native-jvm-bridge-analyzer-candidates-v0.md	facts are typed, ordered, and digest-bound by the bridge-owned 14-field evidence	unrecorded	-

@@ -264,8 +264,10 @@ encoding with the runner, pre-registration and sealed fault-set hashes; `verdict
 (`--record`), recomputes the digest after a strict decode and refuses any mismatch
 (`results-digest-mismatch`), which covers self-consistent edits the structural checks cannot see,
 such as an emptied miss list. The digest is unkeyed: it binds the results to the run record, not
-against someone who rewrites both files, so it is not tamper resistance. Tests:
-`TestVerdictCountsAndSentence_FIH_V1_007_014`, `TestVerdictCommand_FIH_V1_007`,
+against someone who rewrites both files, so it is not tamper resistance. The record also names the
+clean commit the planner binary reports for itself as `corvintCommit`, or leaves it out
+(V1-5828). Tests: `TestVerdictCountsAndSentence_FIH_V1_007_014`, `TestVerdictCommand_FIH_V1_007`,
+`TestPlannerCommit_FIH_V1_007`,
 `TestVerdictBoundToSeal_FIH_V1_002_007_014`, `TestRunSealedSet_FIH_V1_004_005_006`.
 
 - `FIH-V1-008`: (accepted automatically under G14, decision 0596; V1-5405) One adapter per runner on the compiled-in contract
