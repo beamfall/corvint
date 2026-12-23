@@ -40,8 +40,9 @@ application-flow-gaps/1; any gap makes a flow incomplete; --provider FILE also
 lists the unlinked E2E inventory tests and the inventory's state (AFU-V1-150).
 A malformed, oversized or other-profile --evidence file refuses the whole report
 (invalid-arguments, exit 2); a stored record that is damaged, malformed or of another profile is
-skipped and named under run_evidence, and the tests it held (every test, if the store cannot name
-them) show NOT_OBSERVED with reason run-evidence-corrupt. The store and the named files are
+skipped and named under run_evidence. The tests it held (every test, if the store cannot name them)
+show NOT_OBSERVED with reason run-evidence-corrupt when their stored result is a pass or absent;
+any other stored result, such as failed or flaky, stays visible. The store and the named files are
 bounded separately, 8192 records each. The reports write nothing. corvint.flows_status,
 corvint.flows_impact and corvint.flows_gaps on corvint mcp --tool-profile flows return the same
 reports.

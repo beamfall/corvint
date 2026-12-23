@@ -8024,6 +8024,7 @@ RVD-V1-009	docs/specs/run-evidence-v1.md	(accepted under the owner's standing au
 RVD-V1-010	docs/specs/run-evidence-v1.md	(accepted under the owner's standing auto-accept (2026-10-11); V1-5448; amended	standing	2026-10-11; V1-5448; 2026-11-16; V1-5658
 RVD-V1-011	docs/specs/run-evidence-v1.md	(accepted under the owner's standing auto-accept (2026-10-11); V1-5448) Run resu	standing	2026-10-11; V1-5448
 RVD-V1-012	docs/specs/run-evidence-v1.md	(accepted under the owner's standing auto-accept (2026-10-11); V1-5448) Only wri	standing	2026-10-11; V1-5448
+RVD-V1-013	docs/specs/run-evidence-v1.md	(proposed 2026-12-23; V1-5660) A skipped record masks only a pass	unrecorded	-
 RVN-V0-001	docs/specs/run-verified-navigation-v0.md	`corvint flows appmap screen` and `flow` MUST accept repeatable	unrecorded	-
 RVN-V0-002	docs/specs/run-verified-navigation-v0.md	A step's bound keys MUST be the union of `Step.tests` (compiled into the map fro	unrecorded	-
 RVN-V0-003	docs/specs/run-verified-navigation-v0.md	An outcome MUST count as a pass only when `QualifiedReceiptBindingReady` holds a	unrecorded	-

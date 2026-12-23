@@ -267,16 +267,20 @@ func (r *RunEvidenceRead) corruptTarget(target testTarget, project string) bool 
 }
 
 // settle applies RVD-V1-010 to result, the lastResultFor of the target over evidence, whose first
-// records are the ones this read gave: a target a skipped record held reads NOT_OBSERVED with
-// reason run-evidence-corrupt unless a named file, read after every stored record, gives its
-// result. The skipped record may be newer than any stored result and hold a failure, so a stored
-// result never stands for it, a pass included.
+// records are the ones this read gave. For a target a skipped record held, a named file, read after
+// every stored record, gives the result when it names the target. Else a stored passed result, or
+// none, reads NOT_OBSERVED with reason run-evidence-corrupt: the skipped record may be newer and
+// hold a failure. Any other stored result stands, since it already reads as not passing (owner
+// ruling 2026-12-23, V1-5660).
 func (r *RunEvidenceRead) settle(result StatusTest, evidence []TestRunEvidence, target testTarget, project string, multi bool, at head) StatusTest {
 	if !r.corruptTarget(target, project) {
 		return result
 	}
 	if named := lastResultFor(evidence[r.stored:], target, project, multi, at); named.Result != ResultNotObserved {
 		return named
+	}
+	if result.Result != ResultNotObserved && result.Result != "passed" {
+		return result
 	}
 	return StatusTest{TestKey: result.TestKey, Project: result.Project, Result: ResultNotObserved, Reason: runevidence.ReasonCorrupt}
 }
@@ -288,8 +292,9 @@ func (r *RunEvidenceRead) present() bool {
 
 // FlowImpactResults is FlowImpactAt with each reached flow's last result per test key when evidence
 // holds a record or store skipped one (RVD-V1-007): the stored result, its tree and whether that
-// tree is HEAD's, or NOT_OBSERVED run-evidence-corrupt for a test a skipped record held
-// (RVD-V1-010), the test's declared file included, so a record held by file name marks it too.
+// tree is HEAD's, or NOT_OBSERVED run-evidence-corrupt for a test a skipped record held whose
+// stored result is a pass or absent (RVD-V1-010), the test's declared file included, so a record
+// held by file name marks it too.
 // store is the read that gave evidence, nil with none. With neither the report is FlowImpactAt's,
 // byte for byte.
 func FlowImpactResults(ctx context.Context, root string, set IntentSet, base string, evidence []TestRunEvidence, store *RunEvidenceRead) ([]byte, error) {

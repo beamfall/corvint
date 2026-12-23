@@ -25,7 +25,7 @@ and every report read run results only from files named with `--evidence`, so th
 a hand-made file.
 
 This spec is the canonical home of requirements RVD-V1-001 to RVD-V1-012, copied from the change's
-`specs/run-evidence/spec.md`. Design decisions, failure modes and rollback stay in the change's
+`specs/run-evidence/spec.md`, and of RVD-V1-013, a proposed amendment to RVD-V1-010. Design decisions, failure modes and rollback stay in the change's
 `design.md`, which owns them; this file adds only the delivery record (Surfaces, Traceability).
 
 ## Requirements
@@ -177,6 +177,27 @@ store. Every reader in RVD-V1-007 MUST leave it unchanged.
 - WHEN `corvint test-evidence` runs
 - THEN no file under `<git-dir>/corvint/evidence/` changes
 
+- `RVD-V1-013`: (proposed 2026-12-23; V1-5660) A skipped record masks only a pass
+
+Amends RVD-V1-010, whose accepted text stays as written until this one is accepted. It replaces the
+sentence that shows every held test as `NOT_OBSERVED` whatever an older stored record says. For a
+test a skipped stored record held, or is treated as having held, `flows status` and `flows impact`
+MUST show `NOT_OBSERVED` with reason `run-evidence-corrupt` when the test's last stored result is
+`passed` or the store holds none, because the skipped record may be newer and hold a failure. Any
+other last stored result, `failed` and `flaky` included, MUST stay visible as stored. A named
+`--evidence` file, read after the store, still gives the result.
+
+**Scenario: stored failure beside a skipped record**
+- GIVEN an intact stored record in which a test failed or was flaky, and a corrupt record that held
+  the same test
+- WHEN `corvint flows status` or `corvint flows impact` runs
+- THEN the test shows its stored result, and `run_evidence` names the corrupt record
+
+**Scenario: stored pass beside a skipped record**
+- GIVEN an intact stored record in which a test passed, and a corrupt record that held the same test
+- WHEN `corvint flows status` or `corvint flows impact` runs
+- THEN the test shows `NOT_OBSERVED` with reason `run-evidence-corrupt`
+
 ## Surfaces
 
 Delivered by ticket V1-5448 (build-log `docs/build-log/2026-11-11-run-evidence.md`):
@@ -227,7 +248,7 @@ Delivered by ticket V1-5448 (build-log `docs/build-log/2026-11-11-run-evidence.m
   of them that names it (a failing row before the other rows of its record), stale unless bound to HEAD from a clean worktree; `--no-store` reads only the files
   (the MCP tools take no such argument). A receipt row becomes a LOCALLY_OBSERVED record that never
   carries a verified run header. `flows status` adds `source_tree` to each test, `reason`
-  `run-evidence-corrupt` to a NOT_OBSERVED test a skipped record held (RVD-V1-010), and a
+  `run-evidence-corrupt` to a NOT_OBSERVED test a skipped record held (RVD-V1-010, RVD-V1-013), and a
   `run_evidence` member when the store gave anything; `flows impact` adds `last_results` per flow
   when the store holds or skipped a record, marking a held test the same way, so a report with no
   stored run keeps its bytes. `corvint
@@ -259,6 +280,7 @@ Delivered by ticket V1-5448 (build-log `docs/build-log/2026-11-11-run-evidence.m
 | RVD-V1-010 | `TestRVDV1010CorruptRecordSkipped`, `TestRVDV1010UnreadableLogRebuilt`, `TestRVDV1010LockWaitIsBounded`, `TestRVDV1010ReadIsBounded`, `TestRVDV1010OversizedCorruptRecordsStayWithinTheReadBudget`, `TestRVDV1010FailedReadReportsWhatItConsumed` (`internal/runevidence`), `TestRVDV1010StatusNamesCorruptRecord` (`internal/command/flows`), `TestRVDV1010UnparsableStoreRecordSkippedAndMarked_V15658` (unparseable, unknown-profile and damaged records, with and without a log, through status, impact and the MCP tools; `RunEvidenceRead.settle` in `internal/appflows/runstore.go`) (`internal/flowreports`), `TestRVDV1010CLIWriteFailureKeepsExitCode` (`cmd/corvint`), `TestRVDV1010ResolvedReadLeavesStoreAndNamesCorruptCommit` (`internal/runevidence`), `TestRVDV1010CorruptLegacyRecordBlanksItsPackage` (`internal/appflows`), `TestRVDV1010TestEvidenceNamesCorruptLegacyRecord` (`internal/testevidencedoc`) |
 | RVD-V1-011 | `TestRVDV1011NoSelectionPackageReadsTheStore`, `TestRVDV1011StoredResultsDoNotChangePlan` (`tools/import-ratchet`) |
 | RVD-V1-012 | `TestRVDV1012ReadMissingStoreWritesNothing`, `TestRVDV1010CorruptRecordSkipped` (`internal/runevidence`), `TestRVDV1007FlowsReadersUseStore`, `TestRVDV1007FlowsToolsReadStore` (`internal/command/flows`), `TestRVDV1007ProdTest020TestThenFlowsStatus` (`cmd/corvint`), `TestRVDV1012TestEvidenceReadsStoreWithoutWriting` (`internal/testevidencedoc`) |
+| RVD-V1-013 | `TestRVDV1010SkippedRecordMasksOnlyAPass_V15660` (each stored result, with and without a log, through status and impact; `RunEvidenceRead.settle` in `internal/appflows/runstore.go`) (`internal/flowreports`) |
 
 ## Non-goals
 
@@ -270,5 +292,5 @@ from a plan; no change to the Tasks witness-receipt format.
 
 Revert the change's commits. `corvint test` then writes only its receipt, readers use `--evidence`
 again, and `<git-dir>/corvint/evidence/` can be deleted by hand with no effect on any committed
-state. RVD-V1-001 to RVD-V1-012 stay listed as retired if the change is withdrawn and are never
+state. RVD-V1-001 to RVD-V1-013 stay listed as retired if the change is withdrawn and are never
 reused.

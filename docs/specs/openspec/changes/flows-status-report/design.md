@@ -84,9 +84,10 @@ delivery; they stand until the owner amends them.
   input the command names: any stored record the report cannot read (edited, malformed, of a
   profile such as `corvint-test-run/9`, or oversized) is skipped and named under `run_evidence`,
   and the report exits 0; a bad `--evidence` file is still refused whole. A test the skipped record
-  held reads NOT_OBSERVED `run-evidence-corrupt` even over an older stored result, since the
-  skipped record may be newer; only a named file, read after the store, gives its result. A marked
-  test is one the skipped record held by its key or by a file-level ID of its test file; when the
+  held reads NOT_OBSERVED `run-evidence-corrupt` when its stored result is a pass or absent, since
+  the skipped record may be newer; any other stored result stays visible (owner ruling 2026-12-23,
+  V1-5660, RVD-V1-013). A named file, read after the store, still gives its result. A held test is
+  one the skipped record held by its key or by a file-level ID of its test file; when the
   store cannot name the record's tests (no readable log) every test is treated as held, so no
   stored pass is reported. `flows impact` marks its `last_results` the same way; `flows map`,
   `flows gaps` and `corvint test-evidence` keep their own RVD-V1-010 reading.
