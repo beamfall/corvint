@@ -1439,7 +1439,7 @@ func scanImportSites(relative, body string) importScan {
 		for _, match := range pattern.FindAllStringSubmatchIndex(staticImportText(withoutComments, staticImportWords[index]), -1) {
 			add(withoutComments[match[2]:match[3]], match[2])
 			scan.specifiers[match[2]] = withoutComments[match[2]:match[3]]
-			called[withoutComments[match[2]:match[3]]] = false
+			called[withoutBundlerQuery(withoutComments[match[2]:match[3]])] = false
 		}
 	}
 	requires, computed, requiresParsed := scanLoading(withoutComments, typedSource(relative))
@@ -1493,8 +1493,9 @@ func scanImportSites(relative, body string) importScan {
 		}
 		addCall(ref.text, ref.offset, ref.spread)
 		scan.specifiers[ref.offset] = ref.text
-		if lazy, seen := called[ref.text]; !seen || lazy {
-			called[ref.text] = ref.called
+		name := withoutBundlerQuery(ref.text)
+		if lazy, seen := called[name]; !seen || lazy {
+			called[name] = ref.called
 		}
 	}
 	if strings.Contains(body, "<reference") {
@@ -1899,15 +1900,13 @@ func scanImportCall(body string, index int, typed bool, refs *[]importRef, dynam
 		markDynamic(dynamic, index)
 		return end, true
 	}
-	ref := importRef{text: body[literal+1 : end-1], offset: literal + 1}
+	ref := importRef{text: body[literal+1 : end-1], offset: literal + 1, spread: spreadBefore(body, index)}
 	if !typed || !(importTypeQualified(body, closeParen+1) && !previousWordIs(body, index, "await")) && !previousWordIs(body, index, "typeof") {
 		if !exactImportCall(ref.text) {
 			markDynamic(dynamic, index)
 			return closeParen + 1, true
 		}
 		ref.called = true
-	} else {
-		ref.spread = spreadBefore(body, index)
 	}
 	*refs = append(*refs, ref)
 	return closeParen + 1, true

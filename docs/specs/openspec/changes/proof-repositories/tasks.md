@@ -12,7 +12,7 @@ Each task names its requirement IDs and its proof.
    committed before the tag; pool-too-small, touched-candidate and missing-untouched-search
    refusal tests.
    Done 2026-12-22: Go 5, JS/TS 5, Python 6, Ruby 5 entries. fastapi is excluded as touched.
-- [ ] 1 File the ticket, reserve prefix `PRR-V1` and set `requirementRefs` to the eleven IDs. Proof:
+- [ ] 1 File the ticket, reserve prefix `PRR-V1` and set `requirementRefs` to the twelve IDs. Proof:
    `ticket show` read back.
 - [ ] 3 Manifest format and the fetch-at-pin tool, with the Playwright flow file hash (A16) and the
    mirror URL field, filled only after the owner creates each mirror (N4). Requirements:

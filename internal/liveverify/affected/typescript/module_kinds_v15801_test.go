@@ -284,7 +284,9 @@ func TestReadsThroughNamingModuleStaySelected_TJAAV01187(t *testing.T) {
 	const called = "export const load = () => import('./page')\n"
 	aliased := lazy("export const load = () => import('@/page')\n")
 	aliased["tsconfig.json"] = `{"compilerOptions":{"paths":{"@/*":["./src/*"]}}}`
-	for name, files := range map[string]map[string]string{"relative": lazy(called), "alias": aliased} {
+	for name, files := range map[string]map[string]string{
+		"relative": lazy(called), "alias": aliased, "bundler query": lazy("export const load = () => import('./page?raw')\n"),
+	} {
 		root := garden(t, files)
 		for _, dirty := range []string{"src/page.ts", "src/bed.ts"} {
 			if got := buildPlan(t, root, dirty).SelectedTests(); !slices.Contains(got, "src/names.test.ts") || !slices.Contains(got, "src/route.test.ts") {

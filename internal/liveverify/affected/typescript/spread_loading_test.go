@@ -90,3 +90,16 @@ func TestSpreadLoadingOnlyWidensSelection_V15651(t *testing.T) {
 		})
 	}
 }
+
+// A spread import() of a test runner does not make its module a test, so a test that reads a file
+// through that module stays selected (V1-5651, TJAA-V0-1187).
+func TestSpreadRunnerImportKeepsModuleASource_V15651(t *testing.T) {
+	root := garden(t, map[string]string{
+		"data/config.txt":    "v1\n",
+		"src/helper.ts":      "export const cfg = 'data/config.txt'\nexport const h = { ...import('vitest') }\n",
+		"src/helper.test.ts": "import { test } from 'vitest'\nimport { h } from './helper'\ntest('h', () => h)\n",
+	})
+	if got := buildPlan(t, root, "data/config.txt").SelectedTests(); !slices.Contains(got, "src/helper.test.ts") {
+		t.Errorf("selected=%v", got)
+	}
+}

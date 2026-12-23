@@ -6,7 +6,7 @@ Product requirement served: PROD-TEST-002, PROD-TEST-011 and PROD-INT-008 in
 `docs/specs/PRODUCT-PLAN-1.0.md`
 Owning capability spec: `docs/specs/proof-repositories-v1.md`, a new spec with its own prefix
 `PRR-V1`
-Requirement IDs this change adds: PRR-V1-001 to PRR-V1-011
+Requirement IDs this change adds: PRR-V1-001 to PRR-V1-012
 Owner answers this change implements: G1, G2, G3, G12, G12a, answer 17
 (`owner-answers-2026-11-09.md`), owner decisions R6, R19 and R21 (2026-11-09), and owner
 decision H3 (2026-11-10)
