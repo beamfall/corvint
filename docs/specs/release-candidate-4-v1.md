@@ -4,7 +4,7 @@ Owner: Russell Lewis
 Date: 2026-11-18
 Requirement prefix: `RCF-V1`
 Intent status: accepted by the owner on 2026-11-18
-Delivery status: partial
+Delivery status: implemented
 Health: KEEP
 Authoritative inputs: change folder `docs/specs/openspec/changes/archive/2026-12-22-rc4-candidate/` (`proposal.md`,
 `design.md`, `tasks.md` and `specs/release-candidate-4/spec.md`), `docs/specs/PRODUCT-PLAN-1.0.md`
@@ -14,9 +14,9 @@ Authoritative inputs: change folder `docs/specs/openspec/changes/archive/2026-12
 
 ## Agent digest
 - Claim: rc.4 is the M5a candidate; docs corpus search leaves experimental after a frozen run.
-- Status: accepted by the owner on 2026-11-18 / partial
+- Status: accepted by the owner on 2026-11-18 / implemented
 - Exists: the frozen query set and its digest, the qualification runner, its rerun trigger.
-- Blocked on: the tag and publication (tasks 4.3 and 4.4).
+- Blocked on: nothing for rc.4, published on 2026-12-22; V1-0019 stays `NOT_RUN` and blocks stable 1.0.
 - Read next: Requirements; Delivery and traceability; Rollback.
 
 ## User and boundary
