@@ -4,6 +4,7 @@ package agenthook
 
 import (
 	"fmt"
+	"maps"
 	"slices"
 	"strconv"
 	"strings"
@@ -145,14 +146,33 @@ const fullRunText = "a full run of corvint test passed for this tree\n" +
 // (AGT-V1-014, RVD-V1-010).
 const damagedText = "a stored run record for this tree cannot be read, so the tests it may hold count as open (reason: " + ReasonRunEvidenceCorrupt + ")"
 
+// foreignText says why tests are open although a run on this tree passed them (AGT-V1-014).
+const foreignText = "a passing run for this tree names another corvint build or command, or none, so it does not count (reason: " + ReasonReceiptOtherTool + ")"
+
+// builtMark stands behind a selected package that only had to build (AGT-V1-013). It does not hold
+// the turn, and no report with one says that every selected test passed.
+const builtMark = " (built only, no test reaches the change)"
+
+// causes are the lines that say why records of this tree do not count.
+func causes(damaged, foreign bool) string {
+	text := ""
+	if damaged {
+		text += damagedText + "\n"
+	}
+	if foreign {
+		text += foreignText + "\n"
+	}
+	return text
+}
+
 // openNames returns the open tests by name and whether `corvint test` runs none of a name's open
 // units.
-func openNames(plan Plan, pending, unrun map[string]bool) map[string]bool {
+func openNames(plan Plan, found standing) map[string]bool {
 	open := map[string]bool{}
 	for _, test := range plan.Tests {
-		if pending[test.Unit] {
+		if found.pending[test.Unit] {
 			before, seen := open[test.Name]
-			open[test.Name] = unrun[test.Unit] && (before || !seen)
+			open[test.Name] = found.unrun[test.Unit] && (before || !seen)
 		}
 	}
 	return open
@@ -160,9 +180,8 @@ func openNames(plan Plan, pending, unrun map[string]bool) map[string]bool {
 
 // reportText is the end-of-turn report of a trusted plan: every selected test,
 // those without a receipt marked, the changed paths they leave open, and one
-// command (AGT-V1-013, AGT-V1-014). uncounted is the reason when no receipt can count, and damaged
-// says that a damaged record holds a test open.
-func reportText(plan Plan, changed int, pending, unrun map[string]bool, flagged []string, uncounted string, damaged bool) string {
+// command (AGT-V1-013, AGT-V1-014). uncounted is the reason when no receipt can count.
+func reportText(plan Plan, changed int, found standing, flagged []string, uncounted string) string {
 	mark, heading := " (no receipt)", "no receipt for this tree"
 	if uncounted != "" {
 		mark, heading = " (no receipt counts)", uncountedText(uncounted)
@@ -175,25 +194,29 @@ func reportText(plan Plan, changed int, pending, unrun map[string]bool, flagged 
 			names = append(names, test.Name)
 		}
 	}
-	open := openNames(plan, pending, unrun)
-	// The open tests come first, so truncation hides the finished ones.
-	slices.SortStableFunc(names, func(a, b string) int {
-		_, openA := open[a]
-		_, openB := open[b]
-		switch {
-		case openA == openB:
+	open, built := openNames(plan, found), map[string]bool{}
+	for _, test := range plan.Tests {
+		built[test.Name] = built[test.Name] || found.built[test.Unit]
+	}
+	// The open tests come first and the tested ones last, so truncation hides those.
+	rank := func(name string) int {
+		if _, isOpen := open[name]; isOpen {
 			return 0
-		case openA:
-			return -1
 		}
-		return 1
-	})
+		if built[name] {
+			return 1
+		}
+		return 2
+	}
+	slices.SortStableFunc(names, func(a, b string) int { return rank(a) - rank(b) })
 	list(&text, names, func(name string) string {
 		switch never, isOpen := open[name]; {
 		case never:
 			return item(name) + unrunMark
 		case isOpen:
 			return item(name) + mark
+		case built[name]:
+			return item(name) + builtMark
 		}
 		return item(name)
 	})
@@ -204,17 +227,15 @@ func reportText(plan Plan, changed int, pending, unrun map[string]bool, flagged 
 		fmt.Fprintf(&text, "%s:\n", heading)
 		list(&text, flagged, item)
 		text.WriteString(rerunText(uncounted))
-	} else if len(plan.Tests) != 0 {
+	} else if len(plan.Tests) != 0 && !slices.Contains(slices.Collect(maps.Values(found.built)), true) {
 		text.WriteString("every selected test has a passing receipt for this tree")
 		if len(plan.Unknown) != 0 {
 			text.WriteString(", but the selection is partly unknown")
 		}
 		text.WriteString("\n")
 	}
-	if damaged {
-		text.WriteString(damagedText + "\n")
-	}
-	if anyPassed(pending) {
+	text.WriteString(causes(found.damaged, found.foreign))
+	if anyPassed(found.pending) {
 		text.WriteString(ignoredText + "\n")
 	}
 	fmt.Fprintf(&text, "run: corvint test --base %s", plan.Base)
@@ -222,11 +243,11 @@ func reportText(plan Plan, changed int, pending, unrun map[string]bool, flagged 
 }
 
 // pendingText restates only the tests without a receipt, and that a plan is partly unknown
-// (AGT-V1-018). uncounted and damaged are those of reportText.
-func pendingText(plan Plan, pending, unrun map[string]bool, uncounted string, damaged bool) string {
+// (AGT-V1-018). uncounted is that of reportText.
+func pendingText(plan Plan, found standing, uncounted string) string {
 	var names []string
 	for _, test := range plan.Tests {
-		if pending[test.Unit] && !slices.Contains(names, test.Name) {
+		if found.pending[test.Unit] && !slices.Contains(names, test.Name) {
 			names = append(names, test.Name)
 		}
 	}
@@ -243,7 +264,7 @@ func pendingText(plan Plan, pending, unrun map[string]bool, uncounted string, da
 	} else {
 		fmt.Fprintf(&text, "corvint: %s pending, %s\n", plural(len(names), "selected test"), heading)
 	}
-	open := openNames(plan, pending, unrun)
+	open := openNames(plan, found)
 	list(&text, names, func(name string) string {
 		if open[name] {
 			return item(name) + unrunMark
@@ -253,10 +274,8 @@ func pendingText(plan Plan, pending, unrun map[string]bool, uncounted string, da
 	if len(plan.Unknown) != 0 {
 		fmt.Fprintf(&text, "partly unknown: %s\n", codes(plan.Unknown))
 	}
-	if damaged {
-		text.WriteString(damagedText + "\n")
-	}
-	if anyPassed(pending) {
+	text.WriteString(causes(found.damaged, found.foreign))
+	if anyPassed(found.pending) {
 		text.WriteString(ignoredText + "\n")
 	}
 	if len(names) != 0 {

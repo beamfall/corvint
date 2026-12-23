@@ -534,11 +534,11 @@ func (e *event) endOfTurn(ctx context.Context, payload Payload) reply {
 	if uncounted != "" {
 		receipts = nil
 	}
-	pending, unrun, damaged := pendingUnits(units(plan), plan.Base, receipts, changes.Source)
-	flagged := e.flagged(ctx, repository, plan, changes, pending)
-	text := reportText(plan, len(changes.Paths)+len(changes.Outside), pending, unrun, flagged, uncounted, damaged)
+	found := pendingUnits(units(plan), plan.Base, receipts, changes.Source)
+	flagged := e.flagged(ctx, repository, plan, changes, found.pending)
+	text := reportText(plan, len(changes.Paths)+len(changes.Outside), found, flagged, uncounted)
 	// A part the plan could not judge may hide a test, so it holds the turn too.
-	if !allPassed(pending) || len(plan.Unknown) != 0 {
+	if !allPassed(found.pending) || len(plan.Unknown) != 0 {
 		return e.hold(text)
 	}
 	passed := changes.Digest + passedSuffix
@@ -560,16 +560,14 @@ func (e *event) unknownReport(ctx context.Context, repository Repository, change
 	text := unknownText(reason, detail, base)
 	receipts, err := repository.Receipts(ctx)
 	uncounted := changes.uncountedReason(ctx, err)
-	damaged := false
+	damaged, foreign := false, false
 	if uncounted == "" {
 		var passed bool
-		if passed, damaged = passedFull(receipts, *changes.Source); passed {
+		if passed, damaged, foreign = passedFull(receipts, *changes.Source); passed {
 			return text + "\n" + fullRunText
 		}
 	}
-	if damaged {
-		text += "\n" + damagedText
-	}
+	text += strings.TrimSuffix("\n"+causes(damaged, foreign), "\n")
 	paths := slices.Concat(changes.Paths, changes.Outside)
 	if len(paths) == 0 {
 		return text
@@ -697,15 +695,14 @@ func (e *event) afterCompaction(ctx context.Context, payload Payload) reply {
 		text := unknownText(reason, detail, state.Start)
 		if uncounted != "" {
 			text += strings.TrimSuffix("\n"+uncountedText(uncounted)+"\n"+rerunText(uncounted), "\n")
-		} else if passed, damaged := passedFull(receipts, *changes.Source); passed {
+		} else if passed, damaged, foreign := passedFull(receipts, *changes.Source); passed {
 			text += "\n" + fullRunText
-		} else if damaged {
-			text += "\n" + damagedText
+		} else {
+			text += strings.TrimSuffix("\n"+causes(damaged, foreign), "\n")
 		}
 		return reply{text: text}
 	}
-	pending, unrun, damaged := pendingUnits(units(plan), plan.Base, receipts, changes.Source)
-	return reply{text: pendingText(plan, pending, unrun, uncounted, damaged)}
+	return reply{text: pendingText(plan, pendingUnits(units(plan), plan.Base, receipts, changes.Source), uncounted)}
 }
 
 // reasonOf is the code of err: its own when it carries one, timeout when the budget

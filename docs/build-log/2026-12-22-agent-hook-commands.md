@@ -74,7 +74,7 @@ Tasks 4 and 5 of change `agent-packages`: `corvint agent hook`, `corvint agent m
   test` does not run are marked "not run by corvint test". An outcome that may or may not include the
   test (a Gradle task, a pytest file beside a Python module) never passes it, and its failure withdraws
   an older pass. A failed nested Go module beside a pass of the package's own unit does not. A `corvint
-  watch` receipt covers the units it ran, not the plan.
+  watch` receipt names no version, so its passes do not count; its failures do.
 - **No child outlives the hook.** Each Git read runs in a process group of its own and ends with the
   hook's budget or signal. The planner gets SIGTERM, then after a grace period it is stopped, its
   children are killed with the groups they lead, and it is killed. Four Git probes that the planner
@@ -99,6 +99,15 @@ Tasks 4 and 5 of change `agent-packages`: `corvint agent hook`, `corvint agent m
   next `corvint test` rebuilds the log, so it does not hold later turns for good.
 - **The receipt says what the line index left out.** `lineNarrowed` is new and absent when empty. The
   argument `^$` alone does not tell a line index from the typed test selection (TSP-V0-006).
+- **A pass counts only from the running binary (final V1-5840 check, proposed).** The hook compares the
+  receipt's `tool` with the text `corvint test` writes, version and build. Another build may have selected
+  or recorded less. A failure or a lost outcome in such a receipt still withdraws an older pass, and an
+  older pass of the running binary still counts beside it.
+- **A package that only had to build does not hold the turn (final V1-5840 check, proposed).** Its receipt
+  has the pattern `^$` and it is not in `lineNarrowed`. The report marks it "built only, no test reaches the
+  change" and leaves out the sentence that every selected test passed. An older run of its tests on the same
+  tree still counts as a pass. An edit of comments only is such a case. The alternative for the owner is to
+  hold the turn once per tree state.
 - **Receipts count for the same tree only.** A receipt written before the same content was
   committed reads as "no receipt". The text never says that a test did not run.
 
@@ -125,10 +134,10 @@ Tasks 4 and 5 of change `agent-packages`: `corvint agent hook`, `corvint agent m
 - The next writer rebuilds a damaged log and drops what it cannot place. A damaged record that is gone
   no longer holds a test. That is the store's behaviour (RVD-V1-010), not changed here.
 - A run that was killed leaves no receipt, so an older pass on the same tree still counts.
-- A receipt from an older binary has no `lineNarrowed` and no drift check of `corvint watch`.
-- A package with no test (`NO_TESTS`) counts as passed, as in `corvint test`. So does a package in which
-  the typed test selection found no test that reaches the change: that is the accepted selection, not
-  `--line-index`.
+- After an update of the binary, tests that passed on the same tree have to run once more. Builds without a
+  stamped build number all report build 0, so two of them with one version look the same.
+- A package with no test (`NO_TESTS`) counts as passed, as in `corvint test`. It is not
+  marked "built only", because its receipt has no pattern `^$`.
 - After a block, a later pass on the same tree is not reported.
 - The budgets are the accepted ones. End-of-turn latency is not measured here (task 9).
 

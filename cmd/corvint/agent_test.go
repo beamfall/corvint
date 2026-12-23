@@ -426,7 +426,8 @@ func TestAGTV1014IgnoredFiles(t *testing.T) {
 			agentWrite(t, root, "node_modules/dep/index.js", "x\n")
 			start := strings.TrimSpace(affectedGit(t, root, "rev-parse", "HEAD"))
 			agentHook(t, root, "SessionStart", agentStartup)
-			agentAppend(t, root, "a/a.go", "\n// x\n")
+			// A test reaches the edit, so the package is not only built.
+			agentWrite(t, root, "b/b.go", "package b\n\nimport \"example.test/agent/a\"\n\nfunc B() int { return a.A() + 1 }\n")
 			run := candidateCommand("--root", root, "test", "--base", start)
 			run.Dir = root
 			if result := execute(t, run); result.exit != 0 {
@@ -496,7 +497,8 @@ func TestAGTV1013UnitsNotRunHoldTheTurn(t *testing.T) {
 			commitAll(t, root, "more tests")
 			start := strings.TrimSpace(affectedGit(t, root, "rev-parse", "HEAD"))
 			agentHook(t, root, "SessionStart", agentStartup)
-			agentAppend(t, root, "a/a.go", "\n// x\n")
+			// A test reaches the edit, so the package is not only built.
+			agentWrite(t, root, "a/a.go", "package a\n\nfunc A() int { return 2 }\n")
 			if _, found := test.files["web/w.ts"]; found {
 				agentAppend(t, root, "web/w.ts", "\n// x\n")
 			}
@@ -558,7 +560,8 @@ func agentSuite(t *testing.T, body string) (root string, test func(want int)) {
 	commitAll(t, root, "web tests")
 	start := strings.TrimSpace(affectedGit(t, root, "rev-parse", "HEAD"))
 	agentHook(t, root, "SessionStart", agentStartup)
-	agentAppend(t, root, "a/a.go", "\n// x\n")
+	// A test reaches the edit, so the package is not only built.
+	agentWrite(t, root, "a/a.go", "package a\n\nfunc A() int { return 2 }\n")
 	agentAppend(t, root, "web/w.ts", "\n// x\n")
 	return root, func(want int) {
 		t.Helper()
@@ -702,6 +705,41 @@ func TestAGTV1013LineIndexUnitsHoldTheTurn(t *testing.T) {
 	}
 	if blocked, reply := agentStop(t, root); !blocked || !strings.Contains(reply, "example.com/lc/calc (not run by corvint test)") {
 		t.Errorf("reply %s", reply)
+	}
+}
+
+// TestAGTV1014AnotherBuildIsNoPass ends the turn with another build than the one that ran the tests
+// (V1-5840).
+func TestAGTV1014AnotherBuildIsNoPass(t *testing.T) {
+	root, test := agentSuite(t, "true\n")
+	test(0)
+	own := build
+	t.Cleanup(func() { build = own })
+	build = "another"
+	if blocked, reply := agentStop(t, root); !blocked || !strings.Contains(reply, "web/w.test.ts (no receipt)") || !strings.Contains(reply, "(reason: receipt-other-tool)") {
+		t.Errorf("reply %s", reply)
+	}
+}
+
+// TestAGTV1013BuiltOnlyDoesNotHoldTheTurn changes a function that no test reaches, so corvint test
+// only builds its package (TSP-V0-006, V1-5840).
+func TestAGTV1013BuiltOnlyDoesNotHoldTheTurn(t *testing.T) {
+	agentMachine(t)
+	root, base, _ := lineFixtureRepository(t, map[string]string{
+		"calc/calc.go": lineFixture["calc/calc.go"] + "\nfunc Idle(n int) int {\n\treturn n + 1\n}\n",
+	})
+	agentHook(t, root, "SessionStart", agentStartup)
+	lineCommit(t, root, "calc/calc.go", "return n + 1", "return n + 2")
+	var stdout, stderr bytes.Buffer
+	if code := runContext(t.Context(), []string{"--root", root, "test", "--base", base}, strings.NewReader(""), &stdout, &stderr); code != 0 || !strings.Contains(stdout.String()+stderr.String(), "[no tests to run]") {
+		t.Fatalf("test exit %d\n%s\n%s", code, stdout.String(), stderr.String())
+	}
+	blocked, reply := agentStop(t, root)
+	if blocked || !strings.Contains(reply, "example.com/lc/calc (built only, no test reaches the change)") || strings.Contains(reply, "every selected test") {
+		t.Errorf("reply %s", reply)
+	}
+	if _, reply := agentStop(t, root); reply != "" {
+		t.Errorf("the same tree is reported again: %s", reply)
 	}
 }
 

@@ -479,7 +479,7 @@ func (r agentRepository) Receipts(ctx context.Context) ([]agenthook.Record, erro
 	if err := r.accountable(ctx); err != nil {
 		return nil, err
 	}
-	return agenthook.DecodeRecords(log, snapshot, sessiontest.GoUnitDir(r.root)), nil
+	return agenthook.DecodeRecords(log, snapshot, sessiontest.GoUnitDir(r.root), testTool()), nil
 }
 
 // accountable refuses a working tree that holds a submodule, an ignored nested repository or a

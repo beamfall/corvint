@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -206,7 +207,8 @@ func TestAGTV1014RunsThatProveNoPass(t *testing.T) {
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
-			pending, unrun, damaged := pendingUnits([]string{test.unit}, startCommit, intact(test.receipts...), &sessiontest.SourceIdentity{Tree: "t1"})
+			found := pendingUnits([]string{test.unit}, startCommit, intact(test.receipts...), &sessiontest.SourceIdentity{Tree: "t1"})
+			pending, unrun, damaged := found.pending, found.unrun, found.damaged
 			if pending[test.unit] != test.pending || unrun[test.unit] != test.unrun || damaged {
 				t.Errorf("pending %v, not run %v, damaged %v, want %v, %v, false", pending[test.unit], unrun[test.unit], damaged, test.pending, test.unrun)
 			}
@@ -222,7 +224,7 @@ func sessiontestDropped() string {
 // TestAGTV1014DamagedRecords puts a record that cannot be read beside a pass (RVD-V1-010, V1-5840).
 func TestAGTV1014DamagedRecords(t *testing.T) {
 	const unit = "go:m/a"
-	pass := Record{Receipt: ran(unit, sessiontest.OutcomePass)}
+	pass := intact(ran(unit, sessiontest.OutcomePass))[0]
 	damaged := func(tree string, held ...string) Record {
 		return Record{Damaged: true, Tree: tree, Holds: holder(held, nil)}
 	}
@@ -238,15 +240,16 @@ func TestAGTV1014DamagedRecords(t *testing.T) {
 		{"of an unknown tree", []Record{pass, damaged("")}, true, true},
 		{"of another tree", []Record{pass, damaged("t2")}, false, false},
 		{"before a pass", []Record{damaged("t1"), pass}, false, false},
-		{"before a failure", []Record{damaged("t1"), {Receipt: ran(unit, sessiontest.OutcomeFail)}}, true, false},
+		{"before a failure", []Record{damaged("t1"), intact(ran(unit, sessiontest.OutcomeFail))[0]}, true, false},
 		{"of this unit", []Record{pass, contract("go:a")}, true, true},
 		{"of another unit", []Record{pass, contract("go:b", "vitest:web/w.test.ts")}, false, false},
-		{"before a pass with source drift", []Record{damaged("t1"), {Receipt: incomplete(unit, "source drift")}}, true, true},
+		{"before a pass with source drift", []Record{damaged("t1"), intact(incomplete(unit, "source drift"))[0]}, true, true},
 		{"without any other record", []Record{damaged("t1")}, true, true},
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
-			pending, unrun, damaged := pendingUnits([]string{unit, "driver:make:Makefile#check"}, startCommit, test.records, &sessiontest.SourceIdentity{Tree: "t1"})
+			found := pendingUnits([]string{unit, "driver:make:Makefile#check"}, startCommit, test.records, &sessiontest.SourceIdentity{Tree: "t1"})
+			pending, unrun, damaged := found.pending, found.unrun, found.damaged
 			if pending[unit] != test.pending || damaged != test.damaged || unrun[unit] {
 				t.Errorf("pending %v, damaged %v, not run %v, want %v, %v, false", pending[unit], damaged, unrun[unit], test.pending, test.damaged)
 			}
@@ -332,7 +335,7 @@ func TestAGTV1014DecodeRecords(t *testing.T) {
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
 			var got []string
-			for _, record := range DecodeRecords([]byte(test.log), test.snapshot, goDir) {
+			for _, record := range DecodeRecords([]byte(test.log), test.snapshot, goDir, runningTool) {
 				if !record.Damaged {
 					got = append(got, record.Receipt.Tool)
 					continue
@@ -345,4 +348,124 @@ func TestAGTV1014DecodeRecords(t *testing.T) {
 			}
 		})
 	}
+}
+
+// TestAGTV1014OtherToolIsNoPass reads stored passes that the running binary did not write.
+func TestAGTV1014OtherToolIsNoPass(t *testing.T) {
+	const unit = "go:m/a"
+	made := func(tool, outcome string) sessiontest.Receipt {
+		return changed(ran(unit, outcome), func(r *sessiontest.Receipt) { r.Tool, r.Scope = tool, sessiontest.ScopeFull })
+	}
+	const pass, fail = sessiontest.OutcomePass, sessiontest.OutcomeFail
+	own := made(runningTool, pass)
+	tests := []struct {
+		name     string
+		receipts []sessiontest.Receipt
+		pending  bool
+		// named says that the report gives the reason.
+		named bool
+	}{
+		{"the running binary", []sessiontest.Receipt{own}, false, false},
+		{"another build", []sessiontest.Receipt{made("corvint 0.0.1 (build 1)", pass)}, true, true},
+		{"no tool", []sessiontest.Receipt{made("", pass)}, true, true},
+		{"corvint watch", []sessiontest.Receipt{made(sessiontest.ToolWatch, pass)}, true, true},
+		{"another build after a pass", []sessiontest.Receipt{own, made("old", pass)}, false, false},
+		{"another build before a pass", []sessiontest.Receipt{made("old", pass), own}, false, false},
+		{"another build after a failure", []sessiontest.Receipt{made(runningTool, fail), made("old", pass)}, true, true},
+		{"another build before a failure", []sessiontest.Receipt{made("old", pass), made(runningTool, fail)}, true, false},
+		{"a failure of another build after a pass", []sessiontest.Receipt{own, made("old", fail)}, true, false},
+	}
+	const reason = "(reason: " + ReasonReceiptOtherTool + ")"
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			var snapshot runevidence.Snapshot
+			for index, receipt := range test.receipts {
+				data, err := json.Marshal(receipt)
+				if err != nil {
+					t.Fatal(err)
+				}
+				snapshot.Records = append(snapshot.Records, runevidence.Record{Entry: runevidence.Entry{ID: fmt.Sprint(index), Profile: runevidence.ProfileReceipt}, Data: data})
+			}
+			records := DecodeRecords(nil, snapshot, nil, runningTool)
+			found := pendingUnits([]string{unit, "driver:make:Makefile#check"}, startCommit, records, &sessiontest.SourceIdentity{Tree: "t1"})
+			if found.pending[unit] != test.pending || found.unrun[unit] || found.foreign != test.named {
+				t.Errorf("pending %v, not run %v, foreign %v, want %v, false, %v", found.pending[unit], found.unrun[unit], found.foreign, test.pending, test.named)
+			}
+			for _, full := range []string{"", "unowned-path"} {
+				b := newBench(t)
+				b.store().Begin("s", startCommit, false)
+				b.repository.plan.Full, b.repository.records = full, records
+				compaction := b.run(HostClaudeCode, "SessionStart", claudeCompact)
+				block, text := decision(t, b.run(HostClaudeCode, "Stop", claudeStop))
+				want := 0
+				if test.named {
+					want = 1
+				}
+				if strings.Count(text, reason) != want || strings.Count(compaction, reason) != want {
+					t.Errorf("selection %q: text %q, after compaction %q, want the reason %d times", full, text, compaction, want)
+				}
+				if full == "" && block != test.pending || full != "" && strings.Contains(text, fullRunText) == test.pending {
+					t.Errorf("selection %q: block %v, text %q", full, block, text)
+				}
+			}
+		})
+	}
+	t.Run("a running binary without a name", func(t *testing.T) {
+		snapshot := runevidence.Snapshot{Records: []runevidence.Record{{Entry: runevidence.Entry{ID: "a", Profile: runevidence.ProfileReceipt}, Data: []byte(`{}`)}}}
+		if records := DecodeRecords(nil, snapshot, nil, ""); len(records) != 1 || records[0].SameTool {
+			t.Errorf("records %+v", records)
+		}
+	})
+}
+
+// TestAGTV1013BuiltOnlyPackages passes a package whose run matched no test.
+func TestAGTV1013BuiltOnlyPackages(t *testing.T) {
+	const a, b, every = "go:m/a", "go:m/b", "every selected test has a passing receipt"
+	run := func(unit string, argv ...string) sessiontest.Receipt {
+		return changed(ran(unit, sessiontest.OutcomePass), func(r *sessiontest.Receipt) { r.Invocations[0].Argv = argv })
+	}
+	built := run(a, "go", "test", "-json", "-run", "^$", "m/a")
+	tested := run(a, "go", "test", "-json", "-run", "^(TestA)$", "m/a")
+	tests := []struct {
+		name     string
+		receipts []sessiontest.Receipt
+		mark     bool
+	}{
+		{"built only", []sessiontest.Receipt{built}, true},
+		{"tested", []sessiontest.Receipt{tested}, false},
+		{"tested whole", []sessiontest.Receipt{run(a, "go", "test", "-json", "m/a")}, false},
+		{"built, then tested", []sessiontest.Receipt{built, tested}, false},
+		{"tested, then built", []sessiontest.Receipt{tested, built}, false},
+		{"built twice", []sessiontest.Receipt{built, built}, true},
+		{"the last pattern decides", []sessiontest.Receipt{run(a, "go", "test", "-run", "^$", "-run", "^(TestA)$", "m/a")}, false},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			for _, unknown := range [][]string{nil, {"planted-code"}} {
+				bench := newBench(t)
+				bench.store().Begin("s", startCommit, false)
+				bench.repository.plan.Tests = append(bench.repository.plan.Tests, Test{Unit: b, Name: "m/b", Path: "a/a.go"})
+				bench.repository.plan.Unknown = unknown
+				bench.repository.receipts = append(slices.Clone(test.receipts), ran(b, sessiontest.OutcomePass))
+				block, text := decision(t, bench.run(HostClaudeCode, "Stop", claudeStop))
+				if block != (unknown != nil) || strings.Contains(text, "\n- m/a (built only, no test reaches the change)\n") != test.mark || strings.Contains(text, every) == test.mark {
+					t.Errorf("partly unknown %v: block %v, text %q", unknown != nil, block, text)
+				}
+				if strings.Contains(text, "- m/b (") || strings.Contains(text, "no receipt") {
+					t.Errorf("a passed test is marked: %q", text)
+				}
+			}
+		})
+	}
+	t.Run("beside an open test", func(t *testing.T) {
+		bench := newBench(t)
+		bench.store().Begin("s", startCommit, false)
+		bench.repository.plan.Tests = append(bench.repository.plan.Tests, Test{Unit: b, Name: "m/b", Path: "a/a.go"})
+		// One shard of two, so the run says nothing about m/b.
+		bench.repository.receipts = []sessiontest.Receipt{changed(built, func(r *sessiontest.Receipt) { r.ShardCount = 2 })}
+		block, text := decision(t, bench.run(HostClaudeCode, "Stop", claudeStop))
+		if !block || !strings.Contains(text, "\n- m/b (no receipt)\n- m/a (built only, no test reaches the change)\n") {
+			t.Errorf("block %v, text %q", block, text)
+		}
+	})
 }

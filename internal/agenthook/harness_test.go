@@ -19,6 +19,8 @@ import (
 const (
 	startCommit = "1111111111111111111111111111111111111111"
 	nextCommit  = "2222222222222222222222222222222222222222"
+	// runningTool is the tool of the running binary.
+	runningTool = "corvint test"
 )
 
 // fakeRepository answers a hook with fixed values. wait and explode run before a plan.
@@ -197,7 +199,7 @@ const (
 func intact(receipts ...sessiontest.Receipt) []Record {
 	records := make([]Record, len(receipts))
 	for index := range receipts {
-		records[index].Receipt = receipts[index]
+		records[index] = Record{Receipt: receipts[index], SameTool: receipts[index].Tool == runningTool}
 	}
 	return records
 }

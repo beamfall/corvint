@@ -240,6 +240,9 @@ the plan is not trustworthy.
   - A package whose tests `--line-index` leaves out or cuts down is a test that `corvint test` does not
     run, also when the package was built and its outcome is PASS. The receipt lists it in
     `lineNarrowed` (STR-V0-010).
+- Clarification (final V1-5840 check, proposed, not accepted by the owner): a selected package whose run
+  matched no test, because no test reaches the change (`-run ^$`), MUST NOT hold the turn, and the report
+  MUST name it as "built only, no test reaches the change" and MUST NOT say that every selected test passed.
 - An unknown `CORVINT_SELECTION` value MUST give "UNKNOWN, run all" with a reason naming the value;
   the hook does not exit 2 (R13).
 - The report uses `corvint affected` and test receipts only, not `review` (contradiction 9 below).
@@ -326,6 +329,9 @@ Clarification (second V1-5840 review, not accepted by the owner), receipts that 
   A record known to be of another HEAD tree holds nothing.
 - A receipt that lost its outcomes, or a failed invocation without an outcome, withdraws an older pass.
 - When an invocation failed and none of its outcomes explains it, none of its units passed.
+- (Final V1-5840 check, proposed, not accepted by the owner.) A receipt MUST count as a pass only when the
+  tool it records is the running binary's; the pass of a receipt with another tool or none does not count,
+  and when a test is open for that the report MUST name the reason `receipt-other-tool`.
 
 Implementation note (V1-5830): a receipt records a commit and the changed paths Git reports, so it
 can count only when those account for the working tree apart from its ignored files. No receipt counts

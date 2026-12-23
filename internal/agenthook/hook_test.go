@@ -504,7 +504,7 @@ func TestAGTV1016TruncationAndScreen(t *testing.T) {
 // passing is a receipt of one passing whole unit on tree.
 func passing(tree, unit string) sessiontest.Receipt {
 	return sessiontest.Receipt{
-		Base: startCommit, Result: sessiontest.ResultPass, Scope: sessiontest.ScopeNarrowed, ShardCount: 2,
+		Base: startCommit, Result: sessiontest.ResultPass, Scope: sessiontest.ScopeNarrowed, ShardCount: 2, Tool: runningTool,
 		Source:      sessiontest.SourceIdentity{Tree: tree},
 		Invocations: []sessiontest.Invocation{{Outcomes: []sessiontest.Outcome{{Unit: unit, Outcome: sessiontest.OutcomePass, Slice: sessiontest.SliceWhole}}}},
 	}

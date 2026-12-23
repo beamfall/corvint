@@ -29,6 +29,7 @@ const (
 
 	ReasonReceiptsNotAccountable = "receipts-not-accountable"
 	ReasonReceiptsUnreadable     = "receipts-unreadable"
+	ReasonReceiptOtherTool       = "receipt-other-tool"
 	ReasonRunEvidenceCorrupt     = runevidence.ReasonCorrupt
 )
 
@@ -45,6 +46,7 @@ var reasons = []struct{ Code, Meaning string }{
 	{ReasonPlanInvalid, "corvint affected returned a plan this build cannot read"},
 	{ReasonPathOutsideDiff, "a recorded edit is outside what the Git diff shows, so the plan may miss it"},
 	{ReasonPathsIncomplete, "not every edited path could be recorded"},
+	{ReasonReceiptOtherTool, "a run names another corvint build or command, or none, so its passes do not count"},
 	{ReasonReceiptsNotAccountable, "the working tree has files no receipt covers: a submodule, a nested repository or hidden index entries"},
 	{ReasonReceiptsUnreadable, "the stored receipts could not be read or checked"},
 	{ReasonRepository, "the repository could not be read"},
