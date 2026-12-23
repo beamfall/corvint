@@ -25,6 +25,14 @@ type command struct {
 	lead, trail string
 }
 
+// document is one here-document body and the index of the command that reads
+// it, or -1. expands marks an unquoted delimiter (AFP-V0-780).
+type document struct {
+	text    string
+	expands bool
+	owner   int
+}
+
 // script is what one lexing pass over a file yields: its commands in source
 // order, its heredoc bodies, which are data rather than commands, and the
 // functions it defines, each mapped to the number of commands before its
@@ -37,6 +45,7 @@ type command struct {
 type script struct {
 	commands    []command
 	data        []string
+	documents   []document
 	functions   map[string]int
 	definitions map[string]int
 	bodies      map[string]body
@@ -229,6 +238,8 @@ type heredoc struct {
 	// expands reports an unquoted delimiter, whose body's command
 	// substitutions run.
 	expands bool
+	// owner is the index of the command that holds the operator, or -1.
+	owner int
 }
 
 // frame is one open construct: a function body or brace group, a subshell
@@ -363,6 +374,9 @@ func (l *lexer) parse(closer byte, inherited, substituted bool) {
 				arm()
 			}
 			l.out.commands = append(l.out.commands, command{words: words, inFunction: inFunction(), substituted: substituted, block: block(), lead: lead, trail: trail})
+			for index := len(pending) - 1; index >= 0 && pending[index].owner < 0; index-- {
+				pending[index].owner = len(l.out.commands) - 1
+			}
 			lead = trail
 			switch words[0] {
 			case "if", "while", "until", "for", "select":
@@ -1147,7 +1161,7 @@ func openSubscript(word string) bool {
 
 // heredocOperator reads the delimiter after `<<`.
 func (l *lexer) heredocOperator() (heredoc, bool) {
-	var body heredoc
+	body := heredoc{owner: -1}
 	if l.peek(0) == '-' {
 		body.dash = true
 		l.pos++
@@ -1246,6 +1260,7 @@ func (l *lexer) heredoc(body heredoc, inFunction, substitution bool) bool {
 	}
 	text := strings.Join(lines, "\n")
 	l.out.data = append(l.out.data, text)
+	l.out.documents = append(l.out.documents, document{text: text, expands: body.expands, owner: body.owner})
 	if body.expands {
 		l.substitutions(text, inFunction)
 	}

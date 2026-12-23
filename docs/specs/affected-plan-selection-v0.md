@@ -3369,7 +3369,8 @@ in build-log entry `docs/build-log/2026-11-11-shellwalk.md`.
   `let 'a[$(. ./x.sh)]=1'`, `declare 'a[$(. ./x.sh)]=1'`, or a variable with such text that
   arithmetic expands); `coproc`; `-c` joined to other options (`bash -ec`); a command string built
   by an array, `printf -v`, `read`, `+=` or `$1`; and a script that a shell reads from standard
-  input, a device or a process substitution (`. /dev/stdin <./x.sh`, `source <(cat ./x.sh)`).
+  input, a device or a process substitution (`. /dev/stdin <./x.sh`, `source <(cat ./x.sh)`),
+  except a here-document that AFP-V0-780 scans.
   Forms of one shell are excluded too: in dash an alias of `.` (`alias z=.`), a `[[` that holds
   `&` (`[[ a & . "$X" ]]`) and a `$'` string with an escaped quote, which dash ends there; in
   bash 3.2 a file that ends in a backslash with no newline (`. ./x.sh\`).
@@ -3453,6 +3454,34 @@ in build-log entry `docs/build-log/2026-11-11-shellwalk.md`.
   `mkdir`, `command`, `builtin` or `exec`, runs any `alias`, `hash` or `enable` command, or
   assigns `PATH`, every operand of those commands SHALL stay a read word. A `>` or `>|` target is
   still dropped, since the shell truncates it before the command runs.
+
+### Scripts a file writes from a here-document (lane rc5-missed, 2026-12-22; V1-5013)
+
+- **AFP-V0-780:** (proposed 2026-12-22; delivery experimental; V1-5013)
+  When a shell file may run a script that it writes from a here-document
+  (`cat >run.sh <<EOF`, then `bash run.sh`), the plugin SHALL scan every here-document of that
+  file as commands, in addition to reading it as data, so the body's commands add the edges,
+  holds and frontiers that the file's own commands would. The file may run one when a name it
+  writes may be a name it runs or sources, or when a shell reads its standard input
+  (`bash <<EOF`, `cat <<EOF | bash`) or a command string whose first text is not fixed. Written
+  names are the targets of every redirection, the operands of the command that reads the
+  here-document, and the operands of `tee`, `cp`, `mv`, `ln`, `install`, `dd` and `rsync`. Names
+  are compared by last component only. A computed or globbed part matches any text, so a wholly
+  computed name meets every name. Devices and descriptor numbers are no names. A bare command
+  word counts only when a written name equals it. A here-document that a `python`, `node`,
+  `ruby` or `perl` command reads as its program, or whose `#!` line names no shell, is not
+  scanned.
+- **AFP-V0-781:** (proposed 2026-12-22; delivery experimental; V1-5013)
+  The commands of a here-document whose delimiter is quoted, or whose text escapes a `$` or a
+  backquote, SHALL be resolved against the assignments of the here-document and the values the
+  file gives the same names, a name that only the file assigns taking an unknown value too. No
+  directory form (`$0`, `$BASH_SOURCE`) SHALL resolve there, because the written script runs
+  from another place, so a source through one holds the file as `shell:dynamic-source`. The
+  commands of any other here-document resolve as the file's own.
+- **AFP-V0-782:** (proposed 2026-12-22; delivery experimental; V1-5013)
+  The here-documents scanned for one file SHALL total at most 8 times its size, nested ones
+  counted at each level. Text past that bound, and a scanned here-document that itself holds one
+  no delimiter line ends, SHALL hold the file as `shell:dynamic-source`.
 
 ### Command-running environment names and interpreter preload options (lane selwalk1113, 2026-11-13; V1-5217)
 
@@ -4200,6 +4229,11 @@ the base. The startup-name list (AFP-V0-9976) is closed and does not include `PA
 assignment that makes a repository program run under a bare name stays unmodelled, as on the
 base. AFP-V0-9977 does not model a utility's dependence on its written operand's prior existence
 (`mkdir` of an existing path fails), as NSA-V0-016 does not.
+AFP-V0-780 relates names within one file. It does not see a script that another file runs, one
+that a program other than a shell command writes (`printf ... >run.sh`), one that a written stub
+on `PATH` reaches through another program, a body that `eval`, a `trap`, `ssh` or a container
+runs, or a body that is no shell script. The relation covers the whole file, so an unrelated
+here-document of a file that runs any script it writes is scanned too, which only adds.
 The command-running list (AFP-V0-9710) is closed: a program that runs a command from another
 environment name, or from a configuration file such as `GIT_CONFIG_GLOBAL` (left out because the
 repository's tests point it at temporary roots), stays unmodelled, as on the base. A bare command
@@ -4347,7 +4381,10 @@ runs each row under bash, `TestBracketOutsideAssignmentResolves_AFPV09971` and
 command string names, and `TestArithmeticShiftDoesNotHold_AFPV09971` keeps plain arithmetic
 expansions narrow. AFP-V0-9972 to
 AFP-V0-9974 (V1-5217): `TestWalkerOptionValues_AFPV09972`, `TestGitPathOutputWalks_AFPV09973`
-and `TestAwkProgramFiles_AFPV09974`. AFP-V0-9975 to AFP-V0-9977 (V1-5226):
+and `TestAwkProgramFiles_AFPV09974`. AFP-V0-780 to AFP-V0-782 (V1-5013):
+`TestWrittenScriptSelectsItsJob_AFPV0780`, `TestWrittenScriptForms_AFPV0780`,
+`TestUnrunHereDocumentStaysData_AFPV0780`, `TestWrittenScriptHasItsOwnDirectory_AFPV0781` and
+`TestWrittenScriptBoundsHold_AFPV0782`. AFP-V0-9975 to AFP-V0-9977 (V1-5226):
 `TestWrappedCommands_AFPV09975`, `TestInterpreterStartupNames_AFPV09976`,
 `TestWrappedStartupAssignments_AFPV09976` (a startup assignment after `timeout`, `nice`,
 `nohup`, `time`, `exec` or `command`, directly or through `env`),

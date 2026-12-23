@@ -286,12 +286,12 @@ func observe(relative, text string, known map[string]bool) (affected.Unit, compu
 	// source.
 	// It reports whether the target linked a repository script and left
 	// no value unresolved, which walk facts read (AFP-V0-9990).
-	computed := func(target string) bool {
-		if resolve.link(target, nil, known, edges) {
+	computed := func(target string, in *scope) bool {
+		if in.resolve.link(target, nil, known, edges) {
 			return true
 		}
 		before := len(edges)
-		unresolved, cut := constructed(target, resolve, values, known, edges, &names)
+		unresolved, cut := constructed(target, in.resolve, in.values, known, edges, &names)
 		builds = builds || unresolved
 		dynamic = dynamic || cut
 		return len(edges) > before && !unresolved && !cut
@@ -306,7 +306,31 @@ func observe(relative, text string, known map[string]bool) (affected.Unit, compu
 	temp := tempRoots(resolve, parsed, text)
 	privateRoots := rootsWith(resolve, parsed, text, exitGuardedAssignment)
 	commands := parsed.commands
-	for index := 0; index < len(commands); index++ {
+	// scopes holds, for each command, what its names are resolved against.
+	own := &scope{resolve: resolve, values: values, temp: temp, privateRoots: privateRoots, strings: true}
+	scopes := make([]*scope, len(commands))
+	for index := range scopes {
+		scopes[index] = own
+	}
+	scan := func(more []command, in *scope) {
+		commands = append(commands, more...)
+		for range more {
+			scopes = append(scopes, in)
+		}
+	}
+	written := writtenScripts{budget: maxWrittenText * len(text)}
+	written.collect(parsed, own)
+	for index := 0; ; index++ {
+		if index == len(commands) {
+			// A script the file writes from a here-document and runs is
+			// scanned as the file's own commands (AFP-V0-780).
+			held := written.scan(relative, commands, scopes, loads, scan)
+			dynamic = dynamic || held
+			if index == len(commands) {
+				break
+			}
+		}
+		in := scopes[index]
 		plain := plainWords(commands[index].words)
 		word, args := commandWord(plain)
 		// A wrapper's own option values can hide the command it runs
@@ -320,15 +344,15 @@ func observe(relative, text string, known map[string]bool) (affected.Unit, compu
 			runs = append(runs, invocation{inner, rest})
 		}
 		for _, operand := range wrapperOperands(plain) {
-			resolve.link(operand, nil, known, edges)
+			in.resolve.link(operand, nil, known, edges)
 		}
 		// An interpreter startup name makes the next interpreter read a
 		// file no word names, like a computed source (AFP-V0-9976).
 		if setsStartupName(commands[index].words) {
 			dynamic = true
 		}
-		private := privateDirectory(commands, len(parsed.commands), index, privateRoots)
-		walks.words(commands[index].words, temp)
+		private := privateDirectory(commands, len(parsed.commands), index, in.privateRoots)
+		walks.words(commands[index].words, in.temp)
 		for _, run := range runs {
 			word, args := run.word, run.args
 			linked := false
@@ -338,7 +362,7 @@ func observe(relative, text string, known map[string]bool) (affected.Unit, compu
 			if programFile(word, args) {
 				toolchain = true
 			}
-			if gitWalksTree(plain, word, args, privateRoots, private) {
+			if gitWalksTree(plain, word, args, in.privateRoots, private) {
 				// A git walk is no name-listing read (AFP-V0-9961).
 				treeWalk = true
 				contentWalk = true
@@ -348,40 +372,44 @@ func observe(relative, text string, known map[string]bool) (affected.Unit, compu
 				// A source no literal, fresh directory or checked host guard resolves is dynamic,
 				// an environment-named one (`. "$ENVFILE"`) included: nothing in
 				// the file bounds what the caller's value names (AFP-V0-2953).
-				if len(args) == 0 || !resolve.link(unquote(args[0]), nil, known, edges) && !freshDirectorySource(resolve, parsed, text, index, unquote(args[0])) && !hostEnvironmentSource(resolve, parsed, text, index) {
+				if len(args) == 0 || !in.resolve.link(unquote(args[0]), nil, known, edges) && !freshDirectorySource(resolve, parsed, text, index, unquote(args[0])) && !hostEnvironmentSource(resolve, parsed, text, index) {
 					dynamic = true
 				}
 			case word == "load" && loads:
-				if len(args) == 0 || !resolve.link(unquote(args[0]), []string{"", ".bash"}, known, edges) {
+				if len(args) == 0 || !in.resolve.link(unquote(args[0]), []string{"", ".bash"}, known, edges) {
 					dynamic = true
 				}
 			case shells[word]:
 				// A command string's commands are scanned as the file's own.
 				if script, certain, ok := commandString(args); ok {
 					dynamic = dynamic || !certain
-					inner := parse(script)
-					commands = append(commands, inner.commands...)
+					inner, nested := parse(script), in.inString()
+					scan(inner.commands, nested)
+					written.collect(inner, nested)
 					// A here-document no delimiter ends holds the file as
 					// in its own text (AFP-V0-9971).
 					dynamic = dynamic || inner.incomplete
-					if index < len(parsed.commands) && strings.ContainsAny(script, "$`") {
+					if in.strings && strings.ContainsAny(script, "$`") {
 						// A command string held in a variable is scanned for each
 						// value the file gives it (AFP-V0-553).
 						// A value bound that cut the list may have dropped a
 						// command string that runs a script, so the unit is then
 						// a dynamic source (AFP-V0-3147).
-						scanned, cut := commandStrings(script, values)
-						commands = append(commands, scanned...)
+						scanned, cut := commandStrings(script, in.values)
+						for _, inner := range scanned {
+							scan(inner.commands, nested)
+							written.collect(inner, nested)
+						}
 						dynamic = dynamic || cut
 					}
 				}
 				for _, target := range invokedScripts(word, args) {
-					computed(unquote(target))
+					computed(unquote(target), in)
 				}
 			case strings.Contains(word, "/") || strings.HasPrefix(word, "$"):
-				linked = computed(word)
+				linked = computed(word, in)
 			}
-			walks.observe(word, args, temp, linked)
+			walks.observe(word, args, in.temp, linked)
 			if isToolchain(word) && !test {
 				walks.hold(OpaqueToolchain)
 			}
@@ -870,18 +898,18 @@ func commandString(args []string) (script string, certain, ok bool) {
 // replaces a command substitution or a dollar quote inside a value by a
 // computed name, although the inner shell runs or reads that text, so a value
 // holding one is also parsed as written (AFP-V0-9971).
-func commandStrings(script string, values map[string][]string) ([]command, bool) {
+func commandStrings(text string, values map[string][]string) ([]script, bool) {
 	var cut bool
-	var out []command
-	for _, value := range expand(script, values, 0, &cut) {
+	var out []script
+	for _, value := range expand(text, values, 0, &cut) {
 		parsed := parse(strings.ReplaceAll(value, wildcard, "$_"))
-		out = append(out, parsed.commands...)
+		out = append(out, parsed)
 		// An incomplete here-document in a value holds the file as a cut
 		// bound does (AFP-V0-9971).
 		cut = cut || parsed.incomplete
 	}
 	seen := map[string]bool{}
-	for names := referencedNames(script); len(names) != 0; names = names[1:] {
+	for names := referencedNames(text); len(names) != 0; names = names[1:] {
 		if seen[names[0]] {
 			continue
 		}
@@ -893,7 +921,7 @@ func commandStrings(script string, values map[string][]string) ([]command, bool)
 			}
 			if innerSyntax.MatchString(value) {
 				parsed := parse(value)
-				out = append(out, parsed.commands...)
+				out = append(out, parsed)
 				cut = cut || parsed.incomplete
 			}
 		}
@@ -1059,6 +1087,9 @@ type resolver struct {
 	// noZero refuses `$0` forms, which name the running script rather than
 	// this file when it is sourced or run by bats.
 	noZero bool
+	// written refuses every form that names the running script: the text is
+	// a script this file writes elsewhere (AFP-V0-781).
+	written bool
 }
 
 func newResolver(relative string, commands []command) *resolver {
@@ -1201,7 +1232,7 @@ func (r *resolver) base(target string, depth int) (string, string, bool) {
 	}
 	for _, form := range directoryForms {
 		if strings.HasPrefix(target, form) && !nameContinues(target[len(form):], form) {
-			if r.noZero && strings.HasPrefix(form, "${0") {
+			if r.written || r.noZero && strings.HasPrefix(form, "${0") {
 				return "", "", false
 			}
 			return r.directory, target[len(form):], true
@@ -1312,7 +1343,7 @@ func (r *resolver) substituted(inner string, depth int) (string, bool) {
 // or through realpath or readlink.
 func (r *resolver) scriptPath(text string, depth int) bool {
 	if scriptPaths[text] {
-		return !r.noZero || (text != "$0" && text != "${0}")
+		return !r.written && (!r.noZero || text != "$0" && text != "${0}")
 	}
 	inner, rest, ok := substitution(text)
 	if !ok || rest != "" || depth > 8 {
