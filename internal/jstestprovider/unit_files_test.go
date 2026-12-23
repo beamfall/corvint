@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -16,13 +17,15 @@ import (
 
 // selectedRunNpx stands in for npx: it logs the words after the report flags and
 // writes filtered.json when it was given a file filter, full.json when not. A
-// missing document leaves no report, and a <kind>.exit file sets the exit status.
+// missing document leaves no report, and a <kind>.exit file sets the exit status. With a
+// thresholds file, a filtered run that measures coverage fails as Vitest does below a threshold.
 const selectedRunNpx = `#!/bin/sh
-out=; words=; kind=full
+out=; words=; kind=full; nocov=
 for word; do
   case $word in
     --outputFile=*) out=${word#--outputFile=} ;;
     vitest|run|--reporter=json) ;;
+    --coverage.enabled=false) nocov=1 ;;
     *) words="$words $word"; kind=filtered ;;
   esac
 done
@@ -30,6 +33,7 @@ echo "$kind$words" >> "$SELECTED_FAKE/log"
 [ -f "$SELECTED_FAKE/$kind.sleep" ] && exec /bin/sleep 30
 [ -f "$SELECTED_FAKE/$kind.json" ] && /bin/cat "$SELECTED_FAKE/$kind.json" > "$out"
 [ -f "$SELECTED_FAKE/$kind.exit" ] && exit 1
+[ -f "$SELECTED_FAKE/thresholds" ] && [ "$kind$nocov" = filtered ] && exit 1
 exit 0
 `
 
@@ -133,6 +137,27 @@ func TestSTRV08760SymlinkedProjectIsTheSameFile(t *testing.T) {
 	}
 	if receipt.Selection == nil || !receipt.Selection.Exact || !reflect.DeepEqual(receipt.Selection.Ran, []string{"src/a.test.ts"}) {
 		t.Fatalf("selection %+v", receipt.Selection)
+	}
+}
+
+// STR-V0-8762: the repository's coverage thresholds are for the whole suite, so the filtered run
+// measures no coverage and the full command still does.
+func TestSTRV08762FilteredRunMeasuresNoCoverage(t *testing.T) {
+	dir, fake := selectedRunFixture(t)
+	writeFile(t, filepath.Join(fake, "thresholds"), "")
+	writeFile(t, filepath.Join(fake, "filtered.json"), selectedReport(dir, "src/a.test.ts"))
+	receipt, err := RunUnit(context.Background(), selectedConfig(dir, "src/a.test.ts"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if receipt.Infrastructure != nil || receipt.Selection == nil || !receipt.Selection.Exact {
+		t.Fatalf("infrastructure %+v, selection %+v; want none and exact", receipt.Infrastructure, receipt.Selection)
+	}
+	if !slices.Contains(receipt.Identity.Argv, "--coverage.enabled=false") {
+		t.Errorf("identity argv %q does not turn coverage off", receipt.Identity.Argv)
+	}
+	if full := vitestArgv("out.json", nil); slices.ContainsFunc(full, func(word string) bool { return strings.Contains(word, "coverage") }) {
+		t.Errorf("full argv %q changes coverage", full)
 	}
 }
 

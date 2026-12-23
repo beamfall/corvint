@@ -166,9 +166,15 @@ func RunUnit(ctx context.Context, cfg UnitConfig) (Receipt, error) {
 	return receipt, err
 }
 
-// vitestArgv is the Vitest command; without a filter it runs the whole suite.
+// vitestArgv is the Vitest command; without a filter it runs the whole suite. A filtered run
+// measures no coverage: a part of the suite cannot meet thresholds set for the whole of it, and
+// would fail with every test passing (STR-V0-8762).
 func vitestArgv(outputFile string, filters []string) []string {
-	return append([]string{"npx", "vitest", "run", "--reporter=json", "--outputFile=" + outputFile}, filters...)
+	argv := []string{"npx", "vitest", "run", "--reporter=json", "--outputFile=" + outputFile}
+	if len(filters) != 0 {
+		argv = append(argv, "--coverage.enabled=false")
+	}
+	return append(argv, filters...)
 }
 
 // runVitest is one Vitest process: its receipt, and the files its report says ran.
