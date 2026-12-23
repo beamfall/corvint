@@ -43,8 +43,9 @@ var textKinds = map[string]syntax{
 const tasksBinary = `corvint-tasks(?:\.exe)?`
 
 var (
-	// A shell default, ${NAME:-corvint-tasks} or ${NAME-corvint-tasks}, puts a dash before the name.
-	tasksName = regexp.MustCompile(`(?:^|[^A-Za-z0-9_-]|\$\{\w+:?-)(` + tasksBinary + `)(?:$|[^A-Za-z0-9_-])`)
+	// A shell default, ${NAME:-corvint-tasks} or ${NAME-corvint-tasks}, puts a dash before the name, and
+	// an escaped line break or tab in a string puts a letter there.
+	tasksName = regexp.MustCompile(`(?:^|[^A-Za-z0-9_-]|\\[nrt]|\$\{\w+:?-)(` + tasksBinary + `)(?:$|[^A-Za-z0-9_-])`)
 	// otherName is what follows the name when it is part of a file name or a directory.
 	otherName = regexp.MustCompile(`^(?:\.[A-Za-z0-9]|/)`)
 	// commandWord is a word of a command name; anything else ends the command.
@@ -192,9 +193,10 @@ func jsonCalls(lines []codeLine) []call {
 
 func callsIn(lines []codeLine, mention func(before, after string) bool) []call {
 	var calls []call
+	open := ""
 	for _, l := range lines {
 		eachName(l.text, func(before, after string) {
-			if repository(before, after) || argumentOnly(before, after) || mention(before, after) {
+			if repository(before, after) || argumentOnly(openSigns(open, before), before, after) || mention(before, after) {
 				return
 			}
 			if (l.quoted || inQuotes(before)) && afterProse(before) {
@@ -202,8 +204,26 @@ func callsIn(lines []codeLine, mention func(before, after string) bool) []call {
 			}
 			calls = append(calls, call{l.number, commandName(after)})
 		})
+		open = openSigns(open, l.text)
 	}
 	return calls
+}
+
+// openSigns adds to open the substitutions and parentheses that text opens, "$" for "$(", and removes
+// those it closes.
+func openSigns(open, text string) string {
+	for i, r := range text {
+		last := open[max(0, len(open)-1):]
+		switch {
+		case r == '(' && strings.HasSuffix(text[:i], "$"):
+			open += "$"
+		case r == '(' || r == '`' && last != "`":
+			open += string(r)
+		case r == '`' || r == ')' && last != "" && last != "`":
+			open = open[:len(open)-1]
+		}
+	}
+	return open
 }
 
 // eachName visits every place in text that holds the name corvint-tasks: not a longer name, a file or a
@@ -237,11 +257,12 @@ func repository(before, after string) bool {
 
 // argumentOnly reports whether the name is the last argument of a command that installs, removes, clones,
 // enters or looks for it, which starts nothing. A clone may name its directory. A command substitution
-// that looks for the program hands its path on, so it is no such place.
-func argumentOnly(before, after string) bool {
+// that looks for the program hands its path on, so it is no such place. open holds the signs still open
+// before the name.
+func argumentOnly(open, before, after string) bool {
 	start := strings.LastIndexAny(before, "|;&<>(`\n") + 1
 	command, after := before[start:], ownArguments(after)
-	substituted := start > 0 && strings.ContainsRune("(`", rune(before[start-1]))
+	substituted := strings.ContainsAny(open, "$`") || start > 0 && strings.ContainsRune("(`", rune(before[start-1]))
 	return (fetchCommand.MatchString(command) || !substituted && findCommand.MatchString(command)) && fetched.MatchString(after) ||
 		cloneCommand.MatchString(command) && cloned.MatchString(after)
 }

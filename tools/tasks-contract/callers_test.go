@@ -136,6 +136,7 @@ func TestTINV1013UnreadableFileIsRefused(t *testing.T) {
 		detail string
 	}{
 		"unknown kind":  {trackedFile{"script/run.fish", true}, "corvint-tasks claim", "cannot read this kind of file"},
+		"escaped break": {trackedFile{"a.json", true}, `{"run": "set -e\ncorvint-tasks $X"}`, "no command can be read"},
 		"broken Go":     {trackedFile{"internal/a.go", true}, "corvint-tasks claim", "cannot read this kind of file"},
 		"link":          {trackedFile{"script/run.sh", false}, "corvint-tasks claim", "is a link"},
 		"unknown clean": {trackedFile{"script/run.fish", true}, "echo hello", ""},
@@ -272,6 +273,24 @@ func TestTINV1013CommandsAreRead(t *testing.T) {
 		{"a.sh", "${CORVINT_TASKS-corvint-tasks} widen", "1 widen"},
 		{"a.sh", "`corvint-tasks` widen", "1 widen"},
 
+		// A line break or a tab in a string is written with a letter.
+		{"a.json", `{"run": "set -e\ncorvint-tasks widen foo"}`, "1 widen foo"},
+		{"a.json", `{"run": "set -e\r\n\tcorvint-tasks widen foo"}`, "1 widen foo"},
+		{"a.yaml", `run: "set -e\ncorvint-tasks widen foo"`, "1 widen foo"},
+		{"a.py", `x = "set -e\ncorvint-tasks widen foo"`, "1 widen foo"},
+		{"a.ts", `x = "set -e\ncorvint-tasks widen foo"`, "1 widen foo"},
+		{"a.sh", `printf 'set -e\ncorvint-tasks widen foo'`, "1 widen foo"},
+		{"a.md", "```json\n{\"run\": \"set -e\\ncorvint-tasks widen foo\"}\n```", "2 widen foo"},
+
+		// The YAML header of a Markdown file is read as code, except for its description.
+		{"a.md", "---\nhooks:\n  Stop:\n    - hooks:\n        - command: corvint-tasks widen\n---\ntext", "5 widen"},
+		{"a.md", "---\nhooks:\n- command: \"corvint-tasks widen\"\n---\ntext", "3 widen"},
+		{"a.md", "---\ndescription: x\nallowed-tools: Bash(corvint-tasks widen *)\n---\ntext", "3 widen"},
+		{"a.md", "---\ndescription: >\n  Use for corvint-tasks\n  lanes.\nname: x\n---\nof corvint-tasks widen", ""},
+		{"a.md", "---\ndescription: Use `corvint-tasks widen`\n---\ntext", "2 widen"},
+		{"a.md", "---\n# Use `corvint-tasks widen`\n---\ntext", "2 widen"},
+		{"a.md", "---\n\nprose of corvint-tasks widen", ""},
+
 		// The name is a command, but no command word can be read after it.
 		{"a.sh", "T=corvint-tasks\n$T widen", "1 " + none},
 		{"a.json", "{\"command\": \"corvint-tasks\",\n\"args\": [\"widen\"]}", "1 " + none},
@@ -326,6 +345,12 @@ func TestTINV1013CommandsAreRead(t *testing.T) {
 		{"a.sh", "corvint-tasks 1.0.0", "1 " + none},
 		{"a.sh", "corvint-tasks --version", "1 " + none},
 		{"a.sh", "T=$(command -v corvint-tasks)", "1 " + none},
+		{"a.sh", "T=$(command -v tasks-dev || command -v corvint-tasks)\n\"$T\" widen", "1 " + none},
+		{"a.sh", "T=$(cd x && which corvint-tasks)", "1 " + none},
+		{"a.sh", "T=`cd x; which corvint-tasks`", "1 " + none},
+		{"a.sh", "T=$(\n  (cd x)\n  command -v corvint-tasks\n)", "3 " + none},
+		{"a.md", "`T=$(cd x && which corvint-tasks)`", "1 " + none},
+		{"a.sh", "T=$(cd x) && V=`cd y` && which corvint-tasks", ""},
 		{"a.sh", "\"$(command -v corvint-tasks)\" widen", "1 widen"},
 		{"a.sh", "which corvint-tasks widen", "1 widen"},
 		{"a.md", "`corvint-tasks -h widen`", "1 widen"},

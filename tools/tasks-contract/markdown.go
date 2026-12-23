@@ -36,9 +36,10 @@ func namesProduct(after string) bool {
 	return productOnly.MatchString(ownArguments(after)) || versionBound.MatchString(after)
 }
 
-// markdownCalls reads fenced blocks, indented blocks, code spans and the HTML code elements. Prose about
-// corvint-tasks is no call, and neither is a span that holds only the name or a path to it. Where the
-// text does not show whether the name stands in code, it is read as code, so it can only fail.
+// markdownCalls reads a YAML header, fenced blocks, indented blocks, code spans and the HTML code
+// elements. Prose about corvint-tasks is no call, and neither is a span that holds only the name or a
+// path to it. Where the text does not show whether the name stands in code, it is read as code, so it
+// can only fail.
 func markdownCalls(text string) []call {
 	lines := markdownLines(strings.Split(strings.ReplaceAll(text, "\r\n", "\n"), "\n"))
 	code, prose := make([]string, len(lines)), make([]string, len(lines))
@@ -90,6 +91,8 @@ func markdownLines(raw []string) []markdownLine {
 		fence     string // the mark that opened the fenced block
 		broken    bool   // the quote or item around a fenced block ended before the block did
 		comment   bool   // an HTML comment is open
+
+		description bool // the line belongs to the description in the YAML header, which is prose
 	)
 	column := func() int {
 		if len(items) == 0 {
@@ -184,7 +187,26 @@ func markdownLines(raw []string) []markdownLine {
 			paragraph = !alone && !strings.HasPrefix(text, "<")
 		}
 	}
+	for i := range headerEnd(raw) {
+		if strings.TrimLeft(raw[i], " \t") == raw[i] && raw[i] != "" { // a key that is not indented
+			description = strings.HasPrefix(raw[i], "description:")
+		}
+		if !description {
+			lines[i].code, lines[i].prose = commentMark.ReplaceAllString(raw[i], "$1 "), ""
+		}
+	}
 	return lines
+}
+
+// headerEnd returns the line that closes a YAML header, or 0 if there is none.
+func headerEnd(raw []string) int {
+	if strings.TrimRight(raw[0], " \t") != "---" {
+		return 0
+	}
+	return 1 + slices.IndexFunc(raw[1:], func(s string) bool {
+		s = strings.TrimRight(s, " \t")
+		return s == "---" || s == "..."
+	})
 }
 
 // interrupts reports whether a line begins a block that ends the paragraph before it, and with it each
@@ -305,7 +327,7 @@ func codeText(text string, line int) []call {
 	var calls []call
 	eachName(strings.Join(strings.Fields(text), " "), func(before, after string) {
 		if (after != "" || strings.ContainsAny(before, " =$")) && !repository(before, after) &&
-			!argumentOnly(before, after) && !namesProduct(after) {
+			!argumentOnly(openSigns("", before), before, after) && !namesProduct(after) {
 			calls = append(calls, call{line, commandName(after)})
 		}
 	})
