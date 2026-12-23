@@ -138,12 +138,18 @@ func (language Language) UnitsSource(root *affected.Source) (affected.Result, er
 		}
 	}
 	projectPaths := filterPaths(metadata, func(value string) bool { return path.Base(value) == "project.pbxproj" })
+	var phases []runScriptPhase
 	for _, project := range projectPaths {
-		observed, observeErr := observeProject(root, project, files, metadata, frontier)
+		observed, scripts, observeErr := observeProject(root, project, files, metadata, frontier)
 		if observeErr != nil {
 			return affected.Result{}, observeErr
 		}
 		candidates = append(candidates, observed...)
+		phases = append(phases, scripts...)
+	}
+	candidates, err = linkRunScriptPhases(root, candidates, phases, frontier)
+	if err != nil {
+		return affected.Result{}, err
 	}
 	detectExternalHarnesses(root, metadata, frontier)
 	linkDeclared(candidates, packages)
@@ -195,8 +201,10 @@ type candidate struct {
 	// no plugin fully reads: a macro target, or an Xcode target without Swift
 	// files. Nothing is placed or declared by its name (SATS-V0-770).
 	partial bool
-	// project is the bundle of an Xcode target, empty for a SwiftPM one.
+	// project is the bundle of an Xcode target, empty for a SwiftPM one, and
+	// target its object id there.
 	project string
+	target  string
 	// locates reports whether the target's code uses XCTest's
 	// productsDirectory to find a built product (SATS-V0-765).
 	locates bool
@@ -1126,12 +1134,14 @@ var xcodeTargetKinds = []string{"PBXNativeTarget", "PBXAggregateTarget", "PBXLeg
 
 // observeProject returns a unit for each target of an Xcode project. A target
 // with no Swift file keeps its dependency edges and its C-family sources'
-// (SATS-V0-770); without the unit a change would stop at it silently.
-func observeProject(root *affected.Source, project string, swiftFiles, metadata []string, frontier map[string]bool) ([]candidate, error) {
+// (SATS-V0-770); without the unit a change would stop at it silently. It also
+// returns the run-script phases of the test targets and of every target one
+// depends on (SATS-V0-774).
+func observeProject(root *affected.Source, project string, swiftFiles, metadata []string, frontier map[string]bool) ([]candidate, []runScriptPhase, error) {
 	body, err := root.Read(project)
 	if err != nil {
 		frontier[FrontierXcodeProjectUnresolved] = true
-		return nil, nil
+		return nil, nil, nil
 	}
 	objects, complete := parsePBXObjects(string(body))
 	if !complete {
@@ -1141,7 +1151,7 @@ func observeProject(root *affected.Source, project string, swiftFiles, metadata 
 	projectRoot := path.Dir(projectBundle)
 	everyFile, err := root.Files(func(_, _ string) bool { return true })
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	schemes := projectSchemes(root, projectBundle, metadata, objects, frontier)
 	fileRefs := map[string]pbxObject{}
@@ -1182,6 +1192,10 @@ func observeProject(root *affected.Source, project string, swiftFiles, metadata 
 		}
 	}
 	candidates := make([]candidate, 0, 32)
+	// A run-script phase of a target in scripted is a build step whose inputs
+	// may be unknown, not test registration inside one target: a change it
+	// reads may reach no unit the plan selects (SATS-V0-774).
+	scripted := map[string]bool{}
 	for id, object := range objects {
 		if !slices.Contains(xcodeTargetKinds, object.field("isa")) {
 			continue
@@ -1193,11 +1207,7 @@ func observeProject(root *affected.Source, project string, swiftFiles, metadata 
 		}
 		paths := make([]string, 0, 32)
 		var nativeFiles []string
-		hasShellPhase := false
 		for _, phase := range object.listIDs("buildPhases") {
-			if objects[phase].field("isa") == "PBXShellScriptBuildPhase" {
-				hasShellPhase = true
-			}
 			for _, build := range sourcePhases[phase] {
 				fileRef := buildRefs[build]
 				declared := fileRefs[fileRef].field("path")
@@ -1231,11 +1241,8 @@ func observeProject(root *affected.Source, project string, swiftFiles, metadata 
 		isUI := strings.HasSuffix(productType, ".bundle.ui-testing")
 		isTest := isUI || strings.HasSuffix(productType, ".bundle.unit-test") || strings.HasSuffix(productType, ".bundle.ocunit-test")
 		local := map[string]bool{}
-		if isTest && hasShellPhase {
-			// SATS-V0-764: a run-script phase is a build step with unmodelled
-			// inputs, not test registration inside this target, so a change it
-			// reads may reach no unit the plan selects: it stays a plugin entry.
-			frontier[FrontierDynamicTestDiscovery] = true
+		if isTest {
+			scripted[id] = true
 		}
 		scheme := ""
 		if values := schemes[id]; len(values) != 0 {
@@ -1281,15 +1288,7 @@ func observeProject(root *affected.Source, project string, swiftFiles, metadata 
 			if targetID := dependencies[dependency]; targetID != "" {
 				if target, known := objects[targetID]; known {
 					rawImports[target.field("name")] = true
-					if target.field("isa") == "PBXLegacyTarget" {
-						// Its tool is a build step like a run-script phase.
-						frontier[FrontierDynamicTestDiscovery] = true
-					}
-					for _, phase := range target.listIDs("buildPhases") {
-						if objects[phase].field("isa") == "PBXShellScriptBuildPhase" {
-							frontier[FrontierDynamicTestDiscovery] = true
-						}
-					}
+					scripted[targetID] = true
 					if strings.HasSuffix(strings.Trim(target.field("productType"), `"`), ".application") {
 						uiHostResolved = true
 					}
@@ -1313,10 +1312,10 @@ func observeProject(root *affected.Source, project string, swiftFiles, metadata 
 		}
 		inspectSwiftFiles(root, paths, rawImports, frontier, local)
 		launches, spawns, _ := launchedText(root, paths)
-		candidates = append(candidates, candidate{unit: unit, module: name, rawImports: rawImports, priority: 1, frontier: local, declared: declared, partial: partial, project: projectBundle,
+		candidates = append(candidates, candidate{unit: unit, module: name, rawImports: rawImports, priority: 1, frontier: local, declared: declared, partial: partial, project: projectBundle, target: id,
 			launches: launches, spawns: spawns})
 	}
-	return candidates, nil
+	return candidates, runScriptPhases(root, projectBundle, scripted, objects, everyFile, frontier), nil
 }
 
 // projectDependencies returns what an Xcode target declares it depends on: its

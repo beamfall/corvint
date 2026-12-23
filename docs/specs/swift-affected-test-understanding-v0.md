@@ -179,7 +179,8 @@ a complete executable plan. An absent shared scheme or XCUITest app-host edge is
   not a literal name and a literal target list makes the manifest unresolved. Known unknowns:
   a tool name computed at run time, and a process started through a shell script or another
   repository. A run-script build phase on a test target or its host is a
-  build step with unmodelled inputs, not registration inside the target, so it stays plugin-wide.
+  build step with unmodelled inputs, not registration inside the target, so it stays plugin-wide
+  (`SATS-V0-774`) unless its reads are proven or declared (`SATS-V0-775`, `SATS-V0-776`).
   Edge-closed facts raise nothing: a source `#if`, a condition inside one target declaration and
   an ambiguous import, since `SATS-V0-008` already keeps every edge they could add, and a remote
   package revision pin, which is fixed content like a version requirement; changing the pin
@@ -383,6 +384,71 @@ a complete executable plan. An absent shared scheme or XCUITest app-host edge is
   the directory; the declaration says what the directory reads, not who reads the directory.
   Rollback: drop the call to the reader in `UnitsSource`, which makes every unmapped file
   plugin-wide again.
+- `SATS-V0-774`: (proposed 2026-12-22; V1-5841; delivery experimental) The entry that a run-script
+  build phase of an Xcode test target, or of a target another one depends on, raises MUST be
+  `swift:dynamic-test-discovery:<target>:<phase>`, one per phase. A phase without a name is
+  `Run Script`, as Xcode shows it, and an external build system target is
+  `swift:dynamic-test-discovery:<target>:external build tool`. A `/`, `:`, backslash, backquote or
+  unprintable character of a name, and a leading `+`, become `_`, so a name adds no field to the
+  entry and does not look like a path. The entry MUST stay plugin-wide, so that every Swift plan is
+  `UNKNOWN`, unless `SATS-V0-775` or an accepted declaration of `SATS-V0-776` covers the phase. A
+  pattern in a test source that registers tests keeps the bare `swift:dynamic-test-discovery` as an
+  entry of its target. Failure mode: two phases with one name in one target share an entry. Known
+  unknowns: a script in a build rule or a scheme action raises no entry. Non-goals: reading what a
+  script does. Rollback: raise the bare entry in `runScriptPhases`.
+- `SATS-V0-775`: (proposed 2026-12-22; V1-5841; delivery experimental) A phase whose project file
+  proves its reads MUST bear only on them: its entry moves to a unit `swift:phase:<project>/<target
+  object id>/<phase object id>` that names the reads and that the phase's target imports, so the
+  entry bears, and the target is selected, when a change touches a read, and under the other rules
+  of `SATS-V0-764`. The proof MUST hold all of this. (1) `ENABLE_USER_SCRIPT_SANDBOXING` is
+  literally `YES` in every configuration of the target, set there or in the project's configuration
+  of the same name, with no conditional form of it, no `.xcconfig` file and no override of a source
+  or build directory setting. (2) The project stands in the repository root and moves its directory
+  nowhere else. (3) The phase has no `dependencyFile`, no `alwaysOutOfDate` other than `0`, and a
+  shell outside the repository. (4) It has at least one input and one output, in its paths or file
+  lists. Each input and each list is a regular file of the tree, named through `SRCROOT`,
+  `PROJECT_DIR` or a relative path, and is a read. Each output is a plain path below a build
+  directory variable. (5) Neither the script nor an input names another file of the tree, by its
+  path, by the end of its path or by its file name. The phase, target, project and configuration
+  objects MUST parse whole, with no repeated key. Anything else leaves the entry plugin-wide. A
+  file that is added to, deleted from or changes its kind in a directory above a read bears as well.
+  Why the setting is needed: without it a declared input list is a promise nothing checks. Why
+  (5) is needed: the sandbox denies the content of an undeclared file, but not running an
+  undeclared program or reading a file's existence and size. Failure mode: a word that happens to
+  be a file name keeps the entry plugin-wide, which only widens. Known unknowns: an undeclared
+  program or file whose name the script computes, a new entry in the repository root that a script
+  lists, and a build that overrides the setting on its command line. Non-goals: build variables
+  other than the two source ones, and projects below the root. Rollback: drop the `declaredInputs`
+  call, which makes every phase unproven.
+- `SATS-V0-776`: (proposed 2026-12-22; V1-5841; delivery experimental) A repository MAY declare in
+  `.corvint/swift-run-script-phases.json` which of its files a run-script phase reads. The file is
+  one object of at most 256 KiB with exactly two members: `profile`, equal to
+  `corvint-swift-run-script-phases/0`, and `phases`, a list of 1 to 256 entries. An entry has
+  exactly six members. `project` is the `.xcodeproj` directory, `target` the target and `phase` the
+  phase name. `sha256` is the hexadecimal digest of the phase object's text in the project file,
+  between its braces. `reads` is a strictly ascending list, which may be empty, of repository files
+  and of directories with a trailing `/`. `reason` says why the list is complete, in printable text
+  of at most 512 bytes without backquotes. Entries MUST be strictly ascending by project, target and
+  phase. Each entry of an accepted declaration MUST give its phase the unit of `SATS-V0-775` with
+  the declared reads, whether or not the project file proves the phase, and needs no sandbox. The
+  declaration is a resolution input, so changing it makes every Swift entry bear. A build product
+  the phase reads is no repository file: a change that reaches the phase's target already selects
+  it, and the sources of any other product belong in `reads`. Known unknowns: a read the project
+  left out and the phase does not name; `reason` puts that claim before a reviewer. Non-goals:
+  external build system targets, and deriving `reads`. Rollback: delete the declaration.
+- `SATS-V0-777`: (proposed 2026-12-22; V1-5841; delivery experimental) The plugin MUST check a
+  `SATS-V0-776` declaration against the tree. Each entry names exactly one phase that raises an
+  entry, `sha256` is the digest of that phase as it stands, each read covers at least one file, and
+  every file that the phase itself names is covered: its input paths, its input file lists, the
+  paths in them, and each word of its script that is the path of a file, or a written path of a
+  directory, from the project directory. Any defect MUST refuse the whole declaration: every phase
+  keeps the entry it has without one, and `swift:run-script-declaration-refused:<defect>` joins
+  them for the whole plugin. The defect is a fixed text with the entry's position and never repeats
+  the refused input; for a changed phase it states the present digest, which is what a reader who
+  checked the phase again writes. Failure mode: any edit of the phase, even of white space, refuses
+  the declaration until the digest is renewed. Known unknowns: an edit of a script the phase runs
+  changes no digest, but that script is a read and bears. Non-goals: accepting the sound entries of
+  a file with a defect. Rollback: delete the declaration.
 
 ## Detection and known unknowns
 
@@ -477,3 +543,7 @@ Go/Python behavior remain unchanged.
 | `SATS-V0-771` | `possibleReaders` in `internal/liveverify/affected/cfamily/cfamily.go`; `frontierUnknowns` in `internal/liveverify/affected/select.go` | `TestLinkGraphFrontierNamesItsPossibleReader_SATSV0771`, `TestNoTextRemovesTheLinkGraphFrontier_SATSV0771`, `TestPossibleReadersAreBounded_SATSV0771`, `TestPossibleReadersSurviveTheGraphCache_SATSV0771` |
 | `SATS-V0-772` | `readUnmappedDeclaration` and `importDefect` in `internal/liveverify/affected/swift/unmapped_sources.go`; `ReadBounded` in `internal/liveverify/affected/source.go` | `TestDefectiveDeclarationKeepsThePluginWideEntry_SATSV0772`, `TestUndeclaredImportFormsRefuse_SATSV0772`, `TestEveryImportSpellingIsReadOrRefused_SATSV0772`, `TestImportedModulesReadQuotedNamesAndEveryKind_SATSV0772`, `TestSourceReadBoundedRefusesALinkedParent_SATSV0772`, `TestSharedModuleNameReadsEveryTarget_SATSV0772`, `TestUnreadableAndIdleDeclarations_SATSV0772` |
 | `SATS-V0-773` | `declaredDirectories` in `internal/liveverify/affected/swift/unmapped_sources.go`; `ResolutionInput` in `frontier_reach.go` | `TestDeclaredDirectoryBearsOnlyWhenItsReadsAreReached_SATSV0773`, `TestChangeInsideDeclaredDirectoryKeepsItsUnknown_SATSV0773`, `TestUncoveredUnmappedSourceStaysPluginWide_SATSV0773` |
+| `SATS-V0-774` | `runScriptPhases` and `discoveryEntry` in `internal/liveverify/affected/swift/run_script_phases.go` | `TestRunScriptPhaseEntryNamesItsTargetAndPhase_SATSV0774`, `TestUnprovenRunScriptPhaseKeepsTheWholeSuite_SATSV0774`, `TestRunScriptPhaseInputBehindASymlinkIsUnproven_SATSV0774` |
+| `SATS-V0-775` | `sandboxed`, `declaredInputs`, `undeclaredNames` and `linkRunScriptPhases` in `internal/liveverify/affected/swift/run_script_phases.go`; `dictionary` in `project_plist.go` | `TestProvenRunScriptPhaseBearsOnlyOnItsInputs_SATSV0775`, `TestProvenRunScriptPhaseDoesNotCoverAnother_SATSV0775`, `TestProvenRunScriptPhaseBearsOnAListingAboveAnInput_SATSV0775`, `TestPlistReader_SATSV0775` |
+| `SATS-V0-776` | `linkRunScriptPhases` in `internal/liveverify/affected/swift/run_script_phases.go`; `ResolutionInput` in `frontier_reach.go` | `TestDeclaredRunScriptPhaseBearsOnlyOnItsReads_SATSV0776` |
+| `SATS-V0-777` | `readPhaseDeclaration` in `internal/liveverify/affected/swift/run_script_phases.go` | `TestDefectiveRunScriptDeclarationNarrowsNothing_SATSV0777`, `TestDeclaredRunScriptPhaseOfANestedProject_SATSV0777` |

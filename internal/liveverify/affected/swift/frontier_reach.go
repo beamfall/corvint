@@ -33,10 +33,11 @@ func (Language) FixtureClosedFrontiers() []string {
 // the Appium manifests metadataFile admits, which map sources to targets and
 // name test frameworks, and the `Package.resolved` pins SATS-V0-013 attributes
 // to the Swift suite, which choose the dependency versions every target builds.
-// The unmapped-source declaration decides which entries bear (SATS-V0-773).
+// The unmapped-source and run-script declarations decide which entries bear
+// (SATS-V0-773, SATS-V0-776).
 func (Language) ResolutionInput(relative string) bool {
 	base := path.Base(relative)
-	return metadataFile(base) || base == "Package.resolved" || relative == UnmappedSourcesPath
+	return metadataFile(base) || base == "Package.resolved" || relative == UnmappedSourcesPath || relative == RunScriptPhasesPath
 }
 
 // SuiteInput reports whether a change to the unowned path relative can rebind

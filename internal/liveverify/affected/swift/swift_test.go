@@ -338,9 +338,9 @@ func TestXcodeTestShellPhaseMakesGeneratedDiscoveryUnknown(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// SATS-V0-764: a run-script phase has unmodelled inputs, so it stays
+	// SATS-V0-774: a run-script phase has unmodelled inputs, so it stays
 	// plugin-wide rather than bearing only when the test target is reached.
-	if !contains(result.Frontier, FrontierDynamicTestDiscovery) {
+	if !contains(result.Frontier, FrontierDynamicTestDiscovery+":CoreTests:Run Script") {
 		t.Fatalf("frontier=%v", result.Frontier)
 	}
 }
@@ -358,9 +358,9 @@ func TestXcodeTestDependencyShellPhaseMakesGeneratedDiscoveryUnknown(t *testing.
 	if err != nil {
 		t.Fatal(err)
 	}
-	// SATS-V0-764: a run-script phase has unmodelled inputs, so it stays
+	// SATS-V0-774: a run-script phase has unmodelled inputs, so it stays
 	// plugin-wide rather than bearing only when the test target is reached.
-	if !contains(result.Frontier, FrontierDynamicTestDiscovery) {
+	if !contains(result.Frontier, FrontierDynamicTestDiscovery+":Core:Run Script") {
 		t.Fatalf("frontier=%v", result.Frontier)
 	}
 }

@@ -283,7 +283,8 @@ func TestXcodeTargetWithoutSwiftKeepsTheChain_SATSV0770(t *testing.T) {
 	} {
 		root := xcodeChain(t, fixture.middle, "")
 		reaches(t, name, root, fixture.dirty, appTests, false)
-		if _, plan := selectedSwift(t, root, "Alone.swift"); bears(plan, FrontierDynamicTestDiscovery) != (name == "legacy target") {
+		if _, plan := selectedSwift(t, root, "Alone.swift"); bears(plan, FrontierDynamicTestDiscovery) != (name == "legacy target") ||
+			name == "legacy target" && !bears(plan, FrontierDynamicTestDiscovery+":Tool:external build tool") {
 			t.Errorf("%s: unknown %+v", name, plan.Unknown)
 		}
 		if got, _ := selectedSwift(t, root, "Alone.swift"); !slices.Equal(got, []string{"swift:xcode:App.xcodeproj/AloneTests"}) {
