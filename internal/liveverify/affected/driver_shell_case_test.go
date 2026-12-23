@@ -3,8 +3,11 @@
 package affected
 
 import (
+	"context"
 	"slices"
+	"strings"
 	"testing"
+	"testing/fstest"
 )
 
 // V1-5814: case patterns in shell text are data patterns, not executed
@@ -240,6 +243,254 @@ func TestDriverShellCasePatterns_V1_5814(t *testing.T) {
 				if !scan.runOpen {
 					t.Errorf("runOpen = false; want case statement to remain unfollowed")
 				}
+			}
+		})
+	}
+}
+
+type casePlanShellLanguage struct {
+	units []Unit
+}
+
+func (casePlanShellLanguage) Name() string       { return "shell" }
+func (casePlanShellLanguage) Owns(p string) bool { return strings.HasSuffix(p, ".sh") }
+func (l casePlanShellLanguage) Units(context.Context, string) (Result, error) {
+	return Result{Units: l.units}, nil
+}
+func (l casePlanShellLanguage) UnitsSource(*Source) (Result, error) {
+	return Result{Units: l.units}, nil
+}
+
+func casePlanWorkflow(script string) string {
+	var out strings.Builder
+	out.WriteString("name: ci\non: [push]\njobs:\n  check:\n    runs-on: ubuntu-latest\n    steps:\n      - run: |\n")
+	for _, line := range strings.Split(script, "\n") {
+		out.WriteString("          ")
+		out.WriteString(line)
+		out.WriteByte('\n')
+	}
+	return out.String()
+}
+
+// V1-5814 repair: verify plan-level selection for both workflow steps and make
+// recipes when only the transitive dependency sub/lib/dep.sh is dirty.
+func TestDriverShellCasePlanSelection_V1_5814(t *testing.T) {
+	const (
+		makeUnit = "driver:make:Makefile#check"
+		jobUnit  = "driver:ci:.github/workflows/ci.yml#check"
+	)
+	shellLang := casePlanShellLanguage{
+		units: []Unit{
+			{ID: "shell:sub/lib/dep.sh", Sources: []string{"sub/lib/dep.sh"}},
+			{ID: "shell:sub/tools/run.sh", Sources: []string{"sub/tools/run.sh"}, Imports: []string{"shell:sub/lib/dep.sh"}},
+		},
+	}
+	for _, tc := range []struct {
+		name           string
+		workflowScript string
+		makeRecipe     string
+		wantSelected   bool
+		wantDependency bool
+		wantComputed   bool
+	}{
+		{
+			name:           "p1-script1-arm-chdir",
+			workflowScript: "case \"$1\" in (a|b) cd sub ;; esac\ntools/run.sh",
+			makeRecipe:     "case \"$$1\" in (a|b) cd sub ;; esac; \\\n\ttools/run.sh",
+			wantSelected:   true,
+			wantComputed:   true,
+		},
+		{
+			name:           "p1-script2-subshell-case",
+			workflowScript: "cd sub\n(case \"$1\" in a) tools/run.sh ;; esac)",
+			makeRecipe:     "cd sub; \\\n\t(case \"$$1\" in a) tools/run.sh ;; esac)",
+			wantSelected:   true,
+			wantDependency: true,
+		},
+		{
+			name:           "p1-script3-subshell-after-esac",
+			workflowScript: "cd sub\n(case \"$1\" in a) : ;; esac; tools/run.sh)",
+			makeRecipe:     "cd sub; \\\n\t(case \"$$1\" in a) : ;; esac; tools/run.sh)",
+			wantSelected:   true,
+			wantDependency: true,
+		},
+		{
+			name:           "p1-script4-no-subshell-case",
+			workflowScript: "cd sub\ncase \"$1\" in a) tools/run.sh ;; esac",
+			makeRecipe:     "cd sub; \\\n\tcase \"$$1\" in a) tools/run.sh ;; esac",
+			wantSelected:   true,
+			wantDependency: true,
+		},
+		{
+			name:           "p1-nested-case-chdir",
+			workflowScript: "case \"$1\" in\n  a)\n    case \"$2\" in\n      x) cd sub ;;\n    esac\n    tools/run.sh\n    ;;\nesac",
+			makeRecipe:     "case \"$$1\" in a) case \"$$2\" in x) cd sub ;; esac; tools/run.sh ;; esac",
+			wantSelected:   true,
+			wantComputed:   true,
+		},
+		{
+			name:           "p1-nested-case-same-cwd",
+			workflowScript: "cd sub\ncase \"$1\" in\n  a)\n    case \"$2\" in\n      x) : ;;\n    esac\n    tools/run.sh\n    ;;\nesac",
+			makeRecipe:     "cd sub; \\\n\tcase \"$$1\" in a) case \"$$2\" in x) : ;; esac; tools/run.sh ;; esac",
+			wantSelected:   true,
+			wantDependency: true,
+		},
+		{
+			name:           "p1-nested-subshell-inside-arm",
+			workflowScript: "cd sub\ncase \"$1\" in\n  a)\n    (cd other; :)\n    tools/run.sh\n    ;;\nesac",
+			makeRecipe:     "cd sub; \\\n\tcase \"$$1\" in a) (cd other; :); tools/run.sh ;; esac",
+			wantSelected:   true,
+			wantDependency: true,
+		},
+		{
+			name:           "p1-fallthrough-semi-amp-chdir",
+			workflowScript: "case \"$1\" in\n  a) cd sub ;&\n  b) tools/run.sh ;;\nesac",
+			makeRecipe:     "case \"$$1\" in a) cd sub ;& b) tools/run.sh ;; esac",
+			wantSelected:   true,
+			wantComputed:   true,
+		},
+		{
+			name:           "p1-fallthrough-double-semi-amp-chdir",
+			workflowScript: "case \"$1\" in\n  a) cd sub ;;&\n  b) : ;;\n  c) tools/run.sh ;;\nesac",
+			makeRecipe:     "case \"$$1\" in a) cd sub ;;& b) : ;; c) tools/run.sh ;; esac",
+			wantSelected:   true,
+			wantComputed:   true,
+		},
+		{
+			name:           "p1-last-arm-chdir-without-double-semi",
+			workflowScript: "case \"$1\" in\n  a) cd sub\nesac\ntools/run.sh",
+			makeRecipe:     "case \"$$1\" in a) cd sub; esac; tools/run.sh",
+			wantSelected:   true,
+			wantComputed:   true,
+		},
+		{
+			name:           "p2-sudo-expansion",
+			workflowScript: "case $1 in sub/tools/run.sh) sudo -n \"$1\" ;; esac",
+			makeRecipe:     "case $$1 in sub/tools/run.sh) sudo -n \"$$1\" ;; esac",
+			wantSelected:   true,
+			wantComputed:   true,
+		},
+		{
+			name:           "p2-docker-expansion",
+			workflowScript: "case $1 in sub/tools/run.sh) docker run --rm img \"$1\" ;; esac",
+			makeRecipe:     "case $$1 in sub/tools/run.sh) docker run --rm img \"$$1\" ;; esac",
+			wantSelected:   true,
+			wantComputed:   true,
+		},
+		{
+			name:           "p2-make-expansion",
+			workflowScript: "case $1 in sub/tools/run.sh) make \"$1\" ;; esac",
+			makeRecipe:     "case $$1 in sub/tools/run.sh) make \"$$1\" ;; esac",
+			wantSelected:   true,
+			wantComputed:   true,
+		},
+		{
+			name:           "p2-var-and-at-expansion",
+			workflowScript: "case $x in sub/tools/run.sh) docker run --rm img $x ;; *) sudo -n \"$@\" ;; esac",
+			makeRecipe:     "case $$x in sub/tools/run.sh) docker run --rm img $$x ;; *) sudo -n \"$$@\" ;; esac",
+			wantSelected:   true,
+			wantComputed:   true,
+		},
+		{
+			name:           "p3-pattern-cmd-subst",
+			workflowScript: "case \"$1\" in $(echo a)) echo hit ;; esac",
+			makeRecipe:     "case \"$$1\" in $$(echo a)) echo hit ;; esac",
+			wantSelected:   true,
+			wantComputed:   true,
+		},
+		{
+			name:           "p3-pattern-backtick",
+			workflowScript: "case \"$1\" in `echo a`) echo hit ;; esac",
+			makeRecipe:     "case \"$$1\" in `echo a`) echo hit ;; esac",
+			wantSelected:   true,
+			wantComputed:   true,
+		},
+		{
+			name:           "p3-pattern-quoted-backtick",
+			workflowScript: "case \"$1\" in \"`echo a`\") echo hit ;; esac",
+			makeRecipe:     "case \"$$1\" in \"`echo a`\") echo hit ;; esac",
+			wantSelected:   true,
+			wantComputed:   true,
+		},
+		{
+			name:           "gate-helper-pattern-not-selected",
+			workflowScript: "case \"$1\" in\n  sub/tools/run.sh|sub/tools/*)\n    echo \"$1\"\n    ;;\nesac",
+			makeRecipe:     "case \"$$1\" in sub/tools/run.sh|sub/tools/*) echo \"$$1\" ;; esac",
+			wantSelected:   false,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			files := fstest.MapFS{
+				"sub/lib/dep.sh":           {Data: []byte("#!/bin/sh\necho dep\n")},
+				"sub/tools/run.sh":         {Data: []byte("#!/bin/sh\nsub/lib/dep.sh\n")},
+				"Makefile":                 {Data: []byte("check:\n\t" + tc.makeRecipe + "\n")},
+				".github/workflows/ci.yml": {Data: []byte(casePlanWorkflow(tc.workflowScript))},
+			}
+			graph, err := BuildFS(files, shellLang, Driver{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			selected := witnesses(Select(graph, []string{"sub/lib/dep.sh"}))
+			for _, id := range []string{makeUnit, jobUnit} {
+				unit, found := graph.Unit(id)
+				if !found {
+					t.Fatalf("%s missing from graph", id)
+				}
+				witness, ok := selected[id]
+				if ok != tc.wantSelected {
+					t.Fatalf("%s selected=%v (witness=%+v, paths=%v, frontier=%v); want %v", id, ok, witness, unit.PathImports, unit.Frontier, tc.wantSelected)
+				}
+				if tc.wantDependency && witness.Kind != WitnessDependency {
+					t.Errorf("%s witness kind = %s; want %s (paths=%v, frontier=%v)", id, witness.Kind, WitnessDependency, unit.PathImports, unit.Frontier)
+				}
+				if tc.wantComputed && !slices.Contains(unit.Frontier, FrontierDriverComputedInvocation) {
+					t.Errorf("%s frontier = %v; want %s", id, unit.Frontier, FrontierDriverComputedInvocation)
+				}
+				if !tc.wantSelected && len(unit.Frontier) != 0 {
+					t.Errorf("%s frontier = %v; want empty", id, unit.Frontier)
+				}
+			}
+		})
+	}
+}
+
+// V1-5814 P3-1: command substitutions and backquotes in case patterns keep
+// scan.computed true while still scanning the embedded command.
+func TestDriverShellCasePatternSubstComputed_V1_5814(t *testing.T) {
+	for _, tc := range []struct {
+		name      string
+		script    string
+		wantPaths []string
+	}{
+		{
+			name:      "cmd-subst",
+			script:    "case \"$path\" in\n  $(tools/pat.sh))\n    echo hit\n    ;;\nesac\n",
+			wantPaths: []string{"tools/pat.sh"},
+		},
+		{
+			name:      "quoted-cmd-subst",
+			script:    "case \"$path\" in\n  \"$(tools/pat.sh)\")\n    echo hit\n    ;;\nesac\n",
+			wantPaths: []string{"tools/pat.sh"},
+		},
+		{
+			name:      "backtick",
+			script:    "case \"$path\" in\n  `tools/bt.sh`)\n    echo hit\n    ;;\nesac\n",
+			wantPaths: []string{"tools/bt.sh"},
+		},
+		{
+			name:      "quoted-backtick",
+			script:    "case \"$path\" in\n  \"`tools/bt.sh`\")\n    echo hit\n    ;;\nesac\n",
+			wantPaths: []string{"tools/bt.sh"},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			scan := narrowableScan(tc.script)
+			if !scan.computed {
+				t.Fatalf("computed = false; want true (reasons=%v)", scan.reasons)
+			}
+			got := driverSorted(scan.paths)
+			if !slices.Equal(got, tc.wantPaths) {
+				t.Fatalf("paths = %v; want %v", got, tc.wantPaths)
 			}
 		})
 	}
