@@ -17,6 +17,14 @@ func (Language) SourceBoundFrontiers() []string {
 	return []string{FrontierRelativeLoad, FrontierRailsAutoload, FrontierDynamicLoad, FrontierConditionalLoad, FrontierAmbiguousLoad}
 }
 
+// LabelledFrontier reports the one Rails autoload entry that carries a token
+// (railsHelper): its site only tells the reader where to look, since the
+// constants the test loads by name may be defined anywhere, so a plan decides
+// as for the bare reason (AFP-V0-120).
+func (Language) LabelledFrontier(entry string) bool {
+	return strings.HasPrefix(entry, FrontierRailsAutoload+":") && strings.HasSuffix(entry, "`")
+}
+
 // FixtureClosedFrontiers names the path-open reason whose hidden edge is a
 // test runner (AFP-V0-511): an ambiguous framework binds the runner that
 // executes a test file, resolved from its own and ancestor directories, never a

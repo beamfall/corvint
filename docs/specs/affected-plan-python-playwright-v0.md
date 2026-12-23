@@ -83,7 +83,7 @@ accepted before promotion.
   names an observed module SHALL keep its edge, because a spurious edge can only widen a plan.
   Evidence: `TestAFPV0115CommentsAndStringsRaiseNoReason`, `TestAFPV0115ImportInAStringKeepsItsEdge`
   and `TestAFPV0115CodeKeepsItsPlace`. Rollback: read `text` instead of `readCode(text)` in
-  `scanImports`.
+  `scanModule`.
 - **AFP-V0-116:** (proposed 2026-12-23; delivery experimental; V1-5851) Text that Python can
   run SHALL keep its reason. The code in an f-string field, a doctest and a literal that is exactly
   a loader name stay code. A file whose code mentions `exec`, `eval`, `compile` or another way to
@@ -93,6 +93,17 @@ accepted before promotion.
   `python:conditional-import` (AFP-V0-680). The rule matches the word `importlib` in code, so a
   variable named `importlib_resources` still raises the reason. Evidence:
   `TestAFPV0116LoadsStayFlagged`. Rollback: as AFP-V0-115.
+- **AFP-V0-120:** (proposed 2026-12-23; delivery experimental; V1-5851) Every plugin-wide Python
+  reason SHALL name where it was raised: `reason:file:line`, or `reason:file` for an unreadable
+  file. Sites are ordered by file and then line; sixteen are named for each reason and one
+  `reason:+N` entry counts the rest, as `python:absolute-import-unresolved` does. The Ruby reason
+  `ruby:rails-autoload` that a helper load raises in a repository with no Rails application SHALL
+  name that load and its target. These sites only tell the reader where to look
+  (`LabelledFrontiers`): every decision SHALL treat such an entry as its bare reason, so direction,
+  selection and refusal do not change. Evidence: `TestAFPV0120ReasonsNameTheirSite`,
+  `TestAFPV0120SitesAreBounded`, `TestAFPV0120SiteChangesNoDecision` and
+  `TestAFPV0120RailsHelperSiteChangesNoDecision`. Rollback: raise the bare reasons again and drop
+  `LabelledFrontiers`.
 - **AFP-V0-186:** (accepted under the owner's standing auto-accept (2026-10-11; V1-2050)) On the
   tracked layered Python corpus `internal/liveverify/affected/testdata/python-corpus` (10 modules, 21
   test files), a one-file edit MUST narrow the full test set to exactly the tests whose imports reach
@@ -779,7 +790,8 @@ hold or an unevaluable pattern keeps the omission unverified with its units name
 | AFP-V0-183 | the imported-name loop in `parseImportLine` | `TestAFPV0183FromImportNamesReachSubmodules` |
 | AFP-V0-184 | `resolveRef`, `resolve`, `FrontierRelativeImport` | `TestResolveRefAnchorsRelativeImportsAtTheImportingPackage`, `TestAFPV0184UnresolvedRelativeImportRaisesItsFrontier` |
 | AFP-V0-185 | `scanImports`, `FrontierDynamicImport`, `FrontierConditionalImport`, `FrontierUnreadableSource` | `TestScanImportsFlagsWhatSourceTextCannotSettle`, `TestAFPV0185UnreadableSourceRaisesItsFrontier` |
-| AFP-V0-115, AFP-V0-116 | `readCode` in `internal/liveverify/affected/python/code_text.go`; `scanImports`, `resolve` | `TestAFPV0115CommentsAndStringsRaiseNoReason`, `TestAFPV0116LoadsStayFlagged`, `TestAFPV0115ImportInAStringKeepsItsEdge`, `TestAFPV0115CodeKeepsItsPlace` |
+| AFP-V0-115, AFP-V0-116 | `readCode` in `internal/liveverify/affected/python/code_text.go`; `scanModule`, `resolve` | `TestAFPV0115CommentsAndStringsRaiseNoReason`, `TestAFPV0116LoadsStayFlagged`, `TestAFPV0115ImportInAStringKeepsItsEdge`, `TestAFPV0115CodeKeepsItsPlace` |
+| AFP-V0-120 | `reasonSites`, `LabelledFrontier` in `internal/liveverify/affected/python/reason_sites.go`; `railsHelper` in `internal/liveverify/affected/ruby/ruby.go`; `LabelledFrontiers` in `internal/liveverify/affected/unit.go` | `TestAFPV0120ReasonsNameTheirSite`, `TestAFPV0120SitesAreBounded`, `TestAFPV0120SiteChangesNoDecision`, `TestAFPV0120RailsHelperSiteChangesNoDecision` |
 | AFP-V0-186 | `languages.All()` registration; `python.New` | `TestPythonSelectionNarrowsARealCorpus` |
 | AFP-V0-187 | `scanImports`, `joinContinuation` in `internal/liveverify/affected/python/python.go` | `TestAFPV0187MultiLineFromImportReadsEveryName`; `TestAFPV0187ContinuationLinesAreNotStatements` |
 | AFP-V0-188 | `scanImports`, `pluginsAssignment`, `pluginModules`, `FrontierPytestPlugins` | `TestAFPV0188PytestPluginsAreImports` |

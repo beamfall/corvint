@@ -26,7 +26,7 @@ func TestFrontierReachHoldsForUnownedPaths_AFPV0511(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if fmt.Sprint(before.Frontier) != fmt.Sprint([]string{FrontierDynamicImport}) {
+	if fmt.Sprint(before.Frontier) != fmt.Sprint([]string{FrontierDynamicImport + ":app/loader.py:1"}) {
 		t.Fatalf("plugin frontier = %v", before.Frontier)
 	}
 	write(t, root, "Makefile", "all:\n\tpytest\n")
@@ -55,7 +55,7 @@ func TestFrontierReachHoldsForUnownedPaths_AFPV0511(t *testing.T) {
 		{"Makefile", []string{}},
 		{"pyproject.toml", []string{}},
 		{"pkg/testdata/cases.json", []string{}},
-		{"app/loader.py", []string{FrontierDynamicImport}},
+		{"app/loader.py", []string{FrontierDynamicImport + ":app/loader.py:1"}},
 	} {
 		plan := affected.Select(graph, []string{tc.dirty})
 		if got := languageFrontier(plan); fmt.Sprint(got) != fmt.Sprint(tc.want) {

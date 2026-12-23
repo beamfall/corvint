@@ -1305,6 +1305,9 @@ func (graph *Graph) bearsOnUnowned(name, entry string, fixtures []string, unowne
 		return true
 	}
 	reason := fields[0] + ":" + fields[1]
+	if graph.labelledFrontier(name, entry) {
+		entry, fields = reason, fields[:2]
+	}
 	if graph.sourceBound[name][reason] {
 		if len(fields) == 2 {
 			// Source-only resolution proves a bare reason cannot bind a

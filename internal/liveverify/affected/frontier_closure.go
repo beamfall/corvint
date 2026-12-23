@@ -57,16 +57,24 @@ func frontierSiteFile(site string) string {
 // frontierEntrySites lists the located sites one plugin-wide entry stands for: the
 // entry's own site, or for a `reason:+N` entry every site the plugin recorded
 // for the reason (Result.FrontierSites, AZU-V0-212). A bare entry, and a `+N`
-// entry of a plugin that recorded no sites, stands for none.
+// entry of a plugin that recorded no sites, stands for none. So does an entry
+// whose site is only a label (LabelledFrontiers, AFP-V0-120).
 func (graph *Graph) frontierEntrySites(name, entry string) []string {
 	fields := strings.SplitN(entry, ":", 3)
-	if len(fields) < 3 || fields[2] == "" {
+	if len(fields) < 3 || fields[2] == "" || graph.labelledFrontier(name, entry) {
 		return nil
 	}
 	if strings.HasPrefix(fields[2], "+") {
 		return graph.frontierSitesBy[name][fields[0]+":"+fields[1]]
 	}
 	return []string{fields[2]}
+}
+
+// labelledFrontier reports an entry whose site its plugin declares a label
+// (LabelledFrontiers, AFP-V0-120).
+func (graph *Graph) labelledFrontier(name, entry string) bool {
+	labels, ok := graph.claimants[name].(LabelledFrontiers)
+	return ok && labels.LabelledFrontier(entry)
 }
 
 // frontierSiteUnits maps one plugin-wide entry to the units that own its

@@ -5,6 +5,7 @@ package languages
 import (
 	"context"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/Beamfall/corvint/internal/liveverify/affected"
@@ -84,7 +85,7 @@ func TestAFPV0884IdleLaunchAddsNothing(t *testing.T) {
 			if !slices.Contains(plan.SelectedTests(), "ci/x_test.sh") || reached != test.want {
 				t.Fatalf("launching module on a selected chain: %v, want %v; plan %+v", reached, test.want, plan)
 			}
-			python := slices.ContainsFunc(plan.Unknown, func(unknown affected.Unknown) bool { return unknown.Detail == "python:dynamic-import" })
+			python := slices.ContainsFunc(plan.Unknown, func(unknown affected.Unknown) bool { return strings.HasPrefix(unknown.Detail, "python:dynamic-import") })
 			if !test.want && python {
 				t.Fatalf("an idle launch made Python take part: %+v", plan.Unknown)
 			}

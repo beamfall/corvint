@@ -38,7 +38,7 @@ func TestAFPV0184UnresolvedRelativeImportRaisesItsFrontier(t *testing.T) {
 	write(t, root, "pkg/sibling.py", "VALUE = 1\n")
 	write(t, root, "pkg/resolved.py", "from .sibling import VALUE\n")
 	clean := pythonUnits(t, root)
-	if slices.Contains(clean.Frontier, FrontierRelativeImport) {
+	if len(clean.Frontier) != 0 {
 		t.Fatalf("a resolved relative import raised %s: %v", FrontierRelativeImport, clean.Frontier)
 	}
 	if imports, _ := unitImports(clean, "python:pkg.resolved"); !slices.Contains(imports, "python:pkg.sibling") {
@@ -55,8 +55,8 @@ func TestAFPV0184UnresolvedRelativeImportRaisesItsFrontier(t *testing.T) {
 			write(t, root, "pkg/__init__.py", "")
 			write(t, root, test.file, test.body)
 			result := pythonUnits(t, root)
-			if !slices.Contains(result.Frontier, FrontierRelativeImport) {
-				t.Fatalf("frontier = %v, want %s", result.Frontier, FrontierRelativeImport)
+			if want := FrontierRelativeImport + ":" + test.file + ":1"; !slices.Contains(result.Frontier, want) {
+				t.Fatalf("frontier = %v, want %s", result.Frontier, want)
 			}
 			imports, ok := unitImports(result, test.unit)
 			if !ok || len(imports) != 0 {
@@ -78,8 +78,8 @@ func TestAFPV0185UnreadableSourceRaisesItsFrontier(t *testing.T) {
 		t.Fatal(err)
 	}
 	result := pythonUnits(t, root)
-	if !slices.Contains(result.Frontier, FrontierUnreadableSource) {
-		t.Fatalf("frontier = %v, want %s", result.Frontier, FrontierUnreadableSource)
+	if want := FrontierUnreadableSource + ":huge.py"; !slices.Contains(result.Frontier, want) {
+		t.Fatalf("frontier = %v, want %s", result.Frontier, want)
 	}
 	if _, ok := unitImports(result, "python:ok"); !ok {
 		t.Fatalf("the readable module lost its unit: %+v", result.Units)

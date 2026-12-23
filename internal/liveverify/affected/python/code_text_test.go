@@ -13,12 +13,17 @@ func raisedReasons(t *testing.T, body string) []string {
 	write(t, root, "ns/m.py", body)
 	var reasons []string
 	for _, entry := range pythonUnits(t, root).Frontier {
-		reason := strings.Join(strings.SplitN(entry, ":", 3)[:2], ":")
+		reason := reasonOf(entry)
 		if !slices.Contains(reasons, reason) {
 			reasons = append(reasons, reason)
 		}
 	}
 	return reasons
+}
+
+// reasonOf is entry without its site.
+func reasonOf(entry string) string {
+	return strings.Join(strings.SplitN(entry, ":", 3)[:2], ":")
 }
 
 // TestAFPV0115CommentsAndStringsRaiseNoReason: text Python cannot run raises

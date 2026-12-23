@@ -180,6 +180,7 @@ func (language Language) UnitsSource(root *affected.Source) (affected.Result, er
 	}
 	rails := hasRailsLayout(files)
 	railsObserved := rails
+	railsHelperSite := ""
 	fileSet := make(map[string]bool, len(files))
 	for _, relative := range files {
 		fileSet[relative] = true
@@ -207,6 +208,9 @@ func (language Language) UnitsSource(root *affected.Source) (affected.Result, er
 		}
 		kind := classify(relative, code, rails)
 		hint, hintConflict, helperRails := helperFramework(root, scans, relative, loads, fileSet, loadRoots)
+		if helperRails && railsHelperSite == "" {
+			railsHelperSite = railsHelper(root, scans, relative, loads, fileSet, loadRoots)
+		}
 		railsObserved = railsObserved || helperRails
 		if hintConflict {
 			local[located(FrontierAmbiguousFramework, relative, 0)] = true
@@ -267,7 +271,7 @@ func (language Language) UnitsSource(root *affected.Source) (affected.Result, er
 			frontier[located(FrontierRailsAutoload, relative, 0)] = true
 		}
 		if len(railsTests) == 0 {
-			frontier[FrontierRailsAutoload] = true
+			frontier[railsHelperSite] = true
 		}
 	}
 	if tests && autoload != nil {
@@ -485,6 +489,18 @@ func (scanned *helperScan) frameworkHints() map[framework]bool {
 		scanned.hints, scanned.hinted = frameworkHints(codeForDetection(scanned.text)), true
 	}
 	return scanned.hints
+}
+
+// railsHelper names the helper load that makes the file a Rails test: the
+// site of the coarse FrontierRailsAutoload of a repository with no Rails
+// application, with the load's target as its token (AFP-V0-120).
+func railsHelper(root *affected.Source, scans helperScans, owner string, loads []loadRef, files map[string]bool, loadRoots []string) string {
+	for _, ref := range loads {
+		if _, _, rails := helperFramework(root, scans, owner, []loadRef{ref}, files, loadRoots); rails {
+			return located(FrontierRailsAutoload, owner, ref.line) + " `" + ref.target + "`"
+		}
+	}
+	return FrontierRailsAutoload
 }
 
 func helperFramework(root *affected.Source, scans helperScans, owner string, loads []loadRef, files map[string]bool, loadRoots []string) (framework, bool, bool) {
