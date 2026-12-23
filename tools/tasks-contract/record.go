@@ -360,8 +360,12 @@ func (c *recordCheck) runs(r conformanceRecord) {
 		}
 		if r.Recovery.RedoPending == nil {
 			c.refuse(reasonRecordPartial, "the recovery run does not say which writes stayed pending")
-		} else if pending := slices.Sorted(maps.Keys(*r.Recovery.RedoPending)); len(pending) > 0 {
-			c.refuse(reasonCheckFailed, "after the kill these writes stayed pending until the next write: %s", strings.Join(pending, ", "))
+		} else {
+			for _, write := range slices.Sorted(maps.Keys(*r.Recovery.RedoPending)) {
+				if points := pendingNotAllowed(r.Recovery.KilledBefore, write, (*r.Recovery.RedoPending)[write]); len(points) > 0 {
+					c.refuse(reasonCheckFailed, "after a kill these writes stayed pending until the next write: %s before %s", write, strings.Join(points, ", "))
+				}
+			}
 		}
 		for _, write := range recoveryWrites {
 			if !slices.Contains(r.Recovery.KilledBefore[write], "RECEIPT") {
@@ -380,6 +384,28 @@ func (c *recordCheck) runs(r conformanceRecord) {
 		}
 		c.empty("receipt audit failures", r.Audit.Codes)
 	}
+}
+
+// pendingNotAllowed returns the points at which write may not stay pending after a kill. TCF-V1-007
+// lets the four interrupted writes report REDO_PENDING once their receipt is committed: before each
+// file published after RECEIPT, up to HEAD, as often as the run killed there. A rebuilt cache
+// (DERIVED) is no such file.
+func pendingNotAllowed(killed map[string][]string, write string, pending []string) (bad []string) {
+	left := map[string]int{}
+	if points := killed[write]; slices.Contains(recoveryWrites, write) {
+		after := points[slices.Index(points, "RECEIPT")+1:]
+		for _, point := range after[:slices.Index(after, "HEAD")+1] {
+			if point == "POST" || point == "HEAD" {
+				left[point]++
+			}
+		}
+	}
+	for _, point := range pending {
+		if left[point]--; left[point] < 0 {
+			bad = append(bad, point)
+		}
+	}
+	return bad
 }
 
 // files compares the digests in the record with the vendored pins (TCF-V1-008). A file this

@@ -46,7 +46,7 @@ func newRelease(t *testing.T) *release {
 	commit := r.commit("v1.0.0")
 	r.pinCommit(commit)
 
-	// The record fixture is the producer's own, corvint-tasks e0ab788, internal/tasks/conformance/testdata/.
+	// The record fixture is the producer's own, from internal/tasks/conformance/testdata/ of corvint-tasks.
 	// It is marked "fixture": true with made-up values; the tests clear the mark in memory only.
 	raw, err := os.ReadFile("testdata/taskman-conformance-v1.fixture.json")
 	if err != nil {
@@ -65,6 +65,11 @@ func newRelease(t *testing.T) *release {
 func (r *release) recordOf(version, commit string) {
 	at(r.record, "tasks")["version"], at(r.record, "tasks")["commit"] = version, commit
 	at(r.record, "binary")["version"] = version + ".dev+build.7"
+}
+
+// pending makes the record report that write stayed pending after a kill before each of points.
+func (r *release) pending(write string, points ...string) {
+	at(r.record, "recovery", "redoPendingUntilNextWrite")[write] = points
 }
 
 // pinCommit makes commit the one the contract pin names.
@@ -184,6 +189,15 @@ func TestTINV1001PassingReleaseIsAccepted(t *testing.T) {
 	rc.recordOf("1.0.1-rc.2", commit)
 	if found := rc.check(); len(found) != 0 {
 		t.Fatalf("a candidate paired with the newest candidate is refused: %v", found)
+	}
+	// Each interrupted write may stay pending before every file after its receipt, up to the head.
+	pending := newRelease(t)
+	pending.pending("ticket create", "POST", "POST", "POST", "HEAD")
+	pending.pending("claim", "HEAD", "POST", "POST", "POST")
+	pending.pending("gate run", "POST", "POST", "HEAD")
+	pending.pending("complete", "POST", "POST", "POST", "POST", "HEAD")
+	if found := pending.check(); len(found) != 0 {
+		t.Fatalf("a record with allowed pending writes is refused: %v", found)
 	}
 }
 
@@ -326,10 +340,32 @@ func TestTINV1001ReleaseCheckFailsClosed(t *testing.T) {
 		}, `"claim" is unknown or repeated`, []string{reasonRecordInvalid}},
 		"no recovery writer": {func(r *release) { delete(at(r.record, "recovery"), "writer") },
 			"does not name its writer", []string{reasonRecordPartial}},
-		"pending write": {func(r *release) {
-			at(r.record, "recovery")["redoPendingUntilNextWrite"] = object{"claim": []string{"x"}}
-		},
+		"pending write": {func(r *release) { r.pending("claim", "x") },
 			"until the next write: claim", []string{reasonCheckFailed}},
+		"pending before the receipt": {func(r *release) { r.pending("claim", "POST", "RECEIPT") },
+			"claim before RECEIPT", []string{reasonCheckFailed}},
+		"pending at a cache after the head": {func(r *release) { r.pending("ticket create", "HEAD", "DERIVED .checkpoint.json") },
+			"ticket create before DERIVED .checkpoint.json", []string{reasonCheckFailed}},
+		"pending at a cache before the head": {func(r *release) {
+			at(r.record, "recovery", "killedBefore")["claim"] = []string{"RECEIPT", "DERIVED .checkpoint.json", "HEAD"}
+			r.pending("claim", "DERIVED .checkpoint.json")
+		}, "claim before DERIVED .checkpoint.json", []string{reasonCheckFailed}},
+		"pending at a file before the receipt": {func(r *release) { r.pending("gate run", "POST", "POST", "POST") },
+			"gate run before POST", []string{reasonCheckFailed}},
+		"pending at the head twice": {func(r *release) { r.pending("complete", "HEAD", "HEAD") },
+			"complete before HEAD", []string{reasonCheckFailed}},
+		"pending past the head": {func(r *release) {
+			at(r.record, "recovery", "killedBefore")["claim"] = []string{"RECEIPT", "HEAD", "POST"}
+			r.pending("claim", "POST")
+		}, "claim before POST", []string{reasonCheckFailed}},
+		"pending with no head": {func(r *release) {
+			at(r.record, "recovery", "killedBefore")["claim"] = []string{"RECEIPT", "POST"}
+			r.pending("claim", "POST")
+		}, "claim before POST", []string{reasonCheckFailed}},
+		"pending write that was not killed": {func(r *release) {
+			at(r.record, "recovery", "killedBefore")["release"] = []string{"RECEIPT", "POST", "HEAD"}
+			r.pending("release", "POST")
+		}, "release before POST", []string{reasonCheckFailed}},
 		"pending writes unreported": {func(r *release) { delete(at(r.record, "recovery"), "redoPendingUntilNextWrite") },
 			"which writes stayed pending", []string{reasonRecordPartial}},
 

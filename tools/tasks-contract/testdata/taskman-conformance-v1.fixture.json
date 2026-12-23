@@ -558,7 +558,7 @@
     },
     {
       "path": "internal/tasks/conformance/protocol/tasks-command-output-v1.schema.json",
-      "sha256": "68dc134441aaa9df92b1712d9b0ff1694502954eaf796305cc9ba0087af383ac"
+      "sha256": "3f1cbb375848a506609a6ee50f5e1442b4a76bb2b78c16f554c34f329c02bead"
     },
     {
       "path": "internal/tasks/conformance/protocol/tasks-supported-commands-v1.json",
