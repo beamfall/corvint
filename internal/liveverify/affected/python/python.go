@@ -72,7 +72,13 @@ func (language Language) Units(ctx context.Context, root string) (affected.Resul
 
 // UnitsSource reads only the explicitly supplied source universe.
 func (language Language) UnitsSource(root *affected.Source) (affected.Result, error) {
-	files, err := root.Files(func(_, name string) bool {
+	// listed holds every file the walks saw and fileNames their base names:
+	// what a string literal can name (AFP-V0-880, AFP-V0-881).
+	var listed []string
+	fileNames := make(map[string]bool)
+	files, err := root.Files(func(relative, name string) bool {
+		listed = append(listed, relative)
+		fileNames[name] = true
 		return strings.HasSuffix(name, ".py")
 	})
 	if err != nil {
@@ -81,6 +87,7 @@ func (language Language) UnitsSource(root *affected.Source) (affected.Result, er
 	// CI helper tests live below the hidden .github root. Use the explicit
 	// cache-stamped reader rather than widening the shared walk (AZU-V0-9920).
 	helpers, err := root.FilesUnder(".github", func(name string) bool {
+		fileNames[name] = true
 		return strings.HasSuffix(name, ".py")
 	})
 	if err != nil {
@@ -112,6 +119,9 @@ func (language Language) UnitsSource(root *affected.Source) (affected.Result, er
 	// the earlier one's unit and an edit to either has that owner (ACX-V0-855).
 	seenUnit := make(map[string]int, len(files))
 	units := make([]affected.Unit, 0, len(files))
+	// pathTokens holds, by index in units, the tokens of each unit's string
+	// literals.
+	pathTokens := make([]map[string]bool, 0, len(files))
 	rawImports := make(map[string][]importRef, len(files))
 	for _, relative := range files {
 		id := "python:" + primaryModuleName(relative)
@@ -130,7 +140,9 @@ func (language Language) UnitsSource(root *affected.Source) (affected.Result, er
 			index = len(units)
 			seenUnit[id] = index
 			units = append(units, affected.Unit{ID: id})
+			pathTokens = append(pathTokens, make(map[string]bool))
 		}
+		literalTokens(text, fileNames, pathTokens[index])
 		if isTestFile(relative) {
 			units[index].Tests = append(units[index].Tests, relative)
 		} else {
@@ -146,6 +158,7 @@ func (language Language) UnitsSource(root *affected.Source) (affected.Result, er
 	absolute := map[string]bool{}
 	resolve(units, rawImports, moduleNames, frontier, tree, absolute)
 	linkConftests(units)
+	setPathTokens(units, pathTokens, listed)
 	sort.Slice(units, func(left, right int) bool { return units[left].ID < units[right].ID })
 	result := affected.Result{Units: units}
 	if len(absolute) != 0 {

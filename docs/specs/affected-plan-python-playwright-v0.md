@@ -147,6 +147,31 @@ accepted before promotion.
   `TestAFPV0682SourceRootAliasReachesEveryOwner` (fails without the change: only `python:lib.core`
   was an import, so a `src/core.py` change selected nothing). Rollback: register only the first
   owner of each name in `UnitsSource`.
+- **AFP-V0-880:** (experimental under the standing lane auto-accept, 2026-12-22; V1-5627) A
+  Python unit SHALL list as path tokens (AFP-V0-012) the path-shaped tokens of every string
+  literal of its files, and each token that is the base name of a listed file: a slash or a dot
+  makes a token path-shaped, and a name without either (`Makefile`) counts only when a listed file
+  has it. Escapes of a non-raw literal are decoded first, adjacent literals are read apart and as
+  the one string Python joins them into, and the literals inside an f-string's replacement field
+  belong to that f-string's text. A docstring is a literal like any other; comments and code add
+  nothing. A module whose literals do not tokenize SHALL be read whole. Before the rule a test that
+  opened `.github/cishards/package-costs.json` was not selected for a change to that file. A token
+  only adds selections: an unowned path keeps its `UNOWNED_DIRTY_PATH` unknown whoever reads it
+  (`readers.go`), so no plan narrows. A unit with more distinct tokens than `MaxPathsPerUnit`
+  (AFP-V0-021) keeps none and is `PathTokensBounded`, which selects it for any change. Evidence:
+  `TestAFPV0880StringLiteralSelectsItsReader` (the reported file, joined and escaped
+  literals, f-string fields, a bare name, a deleted file),
+  `TestAFPV0880BothFilesOfOneUnitGiveTokens`,
+  `TestAFPV0880TokenBoundWidens`, `TestAFPV0880LiteralsAgreeWithAst` (against the `ast` module of
+  the host's `python3`), `TestAFPV0880LiteralScanTerminates`. Rollback: drop the `literalTokens`
+  and `setPathTokens` calls in `UnitsSource`.
+- **AFP-V0-881:** (experimental under the standing lane auto-accept, 2026-12-22; V1-5627) A token
+  of AFP-V0-880 SHALL NOT be a read when it ends with `/`, or when its components after the last
+  `..` end the path of a listed directory and of no listed file: `"docs"` or `"scripts/ci"` names
+  a directory, and counting it would select the unit for every file below. A token that names
+  nothing listed is kept, since the change may delete its file or the file may lie in a directory
+  the walk skips. Evidence: `TestAFPV0881OnlyAFileNameIsARead`,
+  `TestAFPV0881DirectoryAndFileOfOneName`. Rollback: keep every token in `setPathTokens`.
 
 Python non-goals: no interpreter, import hook, `sys.path` or `.pth` evaluation, packaging metadata
 (`pyproject.toml`, `setup.cfg`) or virtual-environment discovery; no pytest collection.
@@ -154,9 +179,12 @@ Python non-goals: no interpreter, import hook, `sys.path` or `.pth` evaluation, 
 Python failure modes and gaps (each widens unknowns or under-selects; none is promoted):
 A plugin registered outside a `.py` file (`-p` on the command line, `pytest.ini`, `pyproject.toml`
 or a `pytest11` entry point) is not read: a change to that file is already an unowned unknown, but
-a change to the plugin module it names selects only the tests that import it. A test that reads a non-Python data file records no path token, so that file stays an
-unowned unknown. `sys.path` changes and source roots other than `src/`, `lib/` and `python/` are not
-modelled.
+a change to the plugin module it names selects only the tests that import it. A test that names a
+data file in a string literal is selected for it (AFP-V0-880), but the file stays an unowned
+unknown. A name built at run time (`ROOT / "docs" / name`, a glob, a `\N{...}` escape) records no
+token, and neither does a directory (AFP-V0-881): a change below it does not select the reader, and
+is reported as an unknown only when no unit owns the file. `sys.path` changes and source roots
+other than `src/`, `lib/` and `python/` are not modelled.
 
 ### Playwright environment inputs and TypeScript alias and config frontiers (GH #1640, #1604)
 
@@ -700,6 +728,8 @@ hold or an unevaluable pattern keeps the omission unverified with its units name
 | AFP-V0-680 | `scanImports`, `hasImportStatement`, `splitStatements`, `stringEnd`, `isImportStatement`, `importStatement`, `compoundBody` in `internal/liveverify/affected/python/python.go` | `TestAFPV0680EverySemicolonStatementIsAnImport`, `TestAFPV0680CompoundStatementBodyIsAnImport` |
 | AFP-V0-681 | `resolveRef`, `resolve` | `TestAFPV0681SubmoduleImportReachesEveryAncestorPackage`; `TestResolveRefPrefersTheLongestObservedModule` |
 | AFP-V0-682 | the `moduleNames` owner lists in `UnitsSource`, `resolveRef`, `resolve` | `TestAFPV0682SourceRootAliasReachesEveryOwner` |
+| AFP-V0-880 | `literalTokens`, `literalEnd`, `replacementEnd`, `decodeEscapes`, `setPathTokens` in `internal/liveverify/affected/python/path_tokens.go`, called from `UnitsSource` | `TestAFPV0880StringLiteralSelectsItsReader`, `TestAFPV0880BothFilesOfOneUnitGiveTokens`, `TestAFPV0880TokenBoundWidens`, `TestAFPV0880LiteralsAgreeWithAst`, `TestAFPV0880LiteralScanTerminates` |
+| AFP-V0-881 | `directoryTokens`, `trailingComponents` in `internal/liveverify/affected/python/path_tokens.go` | `TestAFPV0881OnlyAFileNameIsARead`, `TestAFPV0881DirectoryAndFileOfOneName` |
 
 ## Rollback
 
