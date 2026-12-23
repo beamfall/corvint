@@ -89,10 +89,30 @@ runs the suite has a default. A held-out set needs a manifest.
 only the failing tests (FIH-V1-010, in that order; default 0). With one baseline, a test that passes
 at the pin but fails without a fault at a PR head counts as killing every fault of that PR.
 
-The Go and pytest adapters exist. `--go-test` sets the argv prefix that runs `go test` (Corvint runs use
+Every runner but Playwright has an adapter. `--go-test` sets the argv prefix that runs `go test` (Corvint runs use
 the repository's heavy wrapper, as the oracle's corpus does). `--pytest` sets the argv prefix that
 runs pytest (default `python -m pytest`); the pytest adapter selects node IDs and reads pytest's
 JUnit XML report through the compiled-in runner contract (PYR-V1-010), and its dependent units are
-every collected test file, a conservative superset. Runner commands are trusted operator
+every collected test file, a conservative superset.
+
+`--vitest`, `--jest`, `--rspec` and `--minitest` set the argv prefixes of the other adapters
+(defaults `npx --no-install vitest run`, `npx --no-install jest`, `bundle exec rspec`,
+`bundle exec ruby -Itest -Ilib`). A test is `UNIT#NAME`, with the unit as `corvint affected` prints it:
+
+| Runner | Unit | Name |
+|---|---|---|
+| vitest, jest | `typescript:<runner>:<file>` | escaped describe and test titles joined by `::` |
+| rspec | `ruby:rspec:<file without .rb>` | example position, `[1:2]` |
+| minitest | `ruby:minitest:<file without .rb>` or `ruby:rails-test:<file without .rb>` | `Class#method` |
+
+Vitest, and Jest when the contract cannot prove a name pattern, run whole files; results outside the
+selection are dropped. Minitest runs one process per file. Its whole suite is every file the planner
+classes as a Minitest test, so name fixtures that are not tests with a repeatable
+`--minitest-scope !PATH` (or the suite's own files with `--minitest-scope PATH`). A planned file outside
+that scope is reported on stderr and not run. A crash, a missing or truncated report, a file that does
+not load, no tests, an exit status the outcomes do not explain, or a selected test with no result is an
+error, never an outcome. Dependent units are every test file, as for pytest.
+
+Runner commands are trusted operator
 input with process-group containment, not a sandbox. Clones are private, removed after each case,
 and refused when the destination exists.

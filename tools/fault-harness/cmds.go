@@ -244,7 +244,7 @@ func checkRunRecord(p loadedPreregistration, seal sealRecord, rec runRecord, res
 }
 
 func runRunCommand(ctx context.Context, args []string, w io.Writer) int {
-	fs := flags("run", "--preregistration FILE --hash FILE --set FILE --seal FILE --root DIR --clones DIR --record FILE [--corvint BIN] [--go-test ARGV] [--unrunnable ID]... [--manifest FILE --manifest-hash FILE [--observe NAME=COMMAND]...] [--cost-measures N] [--out FILE]",
+	fs := flags("run", "--preregistration FILE --hash FILE --set FILE --seal FILE --root DIR --clones DIR --record FILE [--corvint BIN] [--RUNNER ARGV] [--unrunnable ID]... [--manifest FILE --manifest-hash FILE [--observe NAME=COMMAND]...] [--cost-measures N] [--out FILE]",
 		"--preregistration go.prereg.json --hash go.prereg.json.sha256 --set go.faults.json --seal go.seal.json --root REPO_DIR --clones /tmp/fh-clones --record go.run.json --out go.results.json", w)
 	prereg := fs.String("preregistration", "", "pre-registration file")
 	hash := fs.String("hash", "", "committed SHA-256 file of the pre-registration")
@@ -255,6 +255,7 @@ func runRunCommand(ctx context.Context, args []string, w io.Writer) int {
 	binary := fs.String("corvint", "corvint", "planner binary path or PATH name")
 	goTest := fs.String("go-test", "go test", "space-separated argv prefix that runs `go test`")
 	pytest := fs.String("pytest", "python -m pytest", "space-separated argv prefix that runs pytest (the pytest adapter, PYR-V1-010)")
+	moreRunners := addRunnerFlags(fs)
 	timeout := fs.Duration("timeout", 30*time.Minute, "wall bound per adapter command")
 	out := fs.String("out", "", "write the results JSON (default stdout)")
 	manifest := fs.String("manifest", "", "PRR-V1 manifest whose pins this host must offer (FIH-V1-009); required for a held-out set")
@@ -281,7 +282,7 @@ func runRunCommand(ctx context.Context, args []string, w io.Writer) int {
 	if err != nil {
 		return refused(w, err)
 	}
-	opt := adapterOptions{GoTest: strings.Fields(*goTest), Pytest: strings.Fields(*pytest), Timeout: *timeout}
+	opt := moreRunners.apply(adapterOptions{GoTest: strings.Fields(*goTest), Pytest: strings.Fields(*pytest), Timeout: *timeout})
 	adapter, err := adapterFor(p.Runner, opt)
 	if err != nil {
 		return refused(w, err)

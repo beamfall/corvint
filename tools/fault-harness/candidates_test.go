@@ -17,7 +17,11 @@ func TestOwnedByRunner_FIH_V1_002(t *testing.T) {
 	}{
 		{"go", "a/b.go", true, false}, {"go", "a/b_test.go", false, true}, {"go", "a/testdata/x.go", false, false}, {"go", "vendor/a/b.go", false, false}, {"go", "go.mod", false, false},
 		{"pytest", "src/a.py", true, false}, {"pytest", "src/test_a.py", false, true}, {"pytest", "a_test.py", false, true}, {"pytest", "conftest.py", false, true}, {"pytest", "tests/helpers.py", false, true}, {"pytest", "docs/a.md", false, false},
-		{"jest", "a.ts", false, false},
+		{"vitest", "src/a.ts", true, false}, {"vitest", "src/a.vue", true, false}, {"vitest", "src/a.spec.ts", false, true}, {"vitest", "src/a.d.ts", false, false}, {"vitest", "a.css", false, false},
+		{"jest", "a.ts", true, false}, {"jest", "a.test.jsx", false, true}, {"jest", "p/__tests__/a-test.js", false, true}, {"jest", "package.json", false, false},
+		{"rspec", "lib/a.rb", true, false}, {"rspec", "spec/a_spec.rb", false, true}, {"rspec", "spec/support/h.rb", false, true}, {"rspec", "Gemfile", false, false},
+		{"minitest", "lib/a.rb", true, false}, {"minitest", "test/a_test.rb", false, true}, {"minitest", "test/helper.rb", false, true}, {"minitest", "a.gemspec", false, false},
+		{"playwright", "a.ts", false, false},
 	} {
 		if s, x := ownedByRunner(tc.runner, tc.name); s != tc.source || x != tc.test {
 			t.Errorf("%s %s: source %t test %t", tc.runner, tc.name, s, x)

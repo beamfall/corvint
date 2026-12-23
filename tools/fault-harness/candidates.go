@@ -49,6 +49,22 @@ func ownedByRunner(runner, name string) (source, test bool) {
 		}
 		test = strings.HasPrefix(base, "test_") || strings.HasSuffix(base, "_test.py") || base == "conftest.py" ||
 			slices.Contains(dirs, "tests") || slices.Contains(dirs, "test")
+	case "vitest", "jest":
+		if !slices.Contains([]string{".js", ".jsx", ".ts", ".tsx", ".mjs", ".cjs", ".mts", ".cts", ".vue"}, path.Ext(base)) || strings.HasSuffix(base, ".d.ts") {
+			return false, false
+		}
+		stem := strings.TrimSuffix(base, path.Ext(base))
+		test = strings.HasSuffix(stem, ".test") || strings.HasSuffix(stem, ".spec") || slices.Contains(dirs, "__tests__")
+	case "rspec":
+		if path.Ext(base) != ".rb" {
+			return false, false
+		}
+		test = strings.HasSuffix(base, "_spec.rb") || slices.Contains(dirs, "spec")
+	case "minitest":
+		if path.Ext(base) != ".rb" {
+			return false, false
+		}
+		test = strings.HasSuffix(base, "_test.rb") || slices.Contains(dirs, "test")
 	default:
 		return false, false
 	}
@@ -198,7 +214,7 @@ func observeReverts(ctx context.Context, h *harness, p loadedPreregistration, ru
 }
 
 func runObserveRevertsCommand(ctx context.Context, args []string, w io.Writer) int {
-	fs := flags("observe-reverts", "--preregistration FILE --hash FILE --rule FILE --facts FILE --root DIR --clones DIR --out FILE [--go-test ARGV] [--pytest ARGV] [--timeout D]",
+	fs := flags("observe-reverts", "--preregistration FILE --hash FILE --rule FILE --facts FILE --root DIR --clones DIR --out FILE [--RUNNER ARGV] [--timeout D]",
 		"--preregistration go.prereg.json --hash go.prereg.json.sha256 --rule revert-rule.json --facts go.pr-facts.json --root REPO_DIR --clones /tmp/fh-clones --out go.candidates.json", w)
 	prereg := fs.String("preregistration", "", "pre-registration file")
 	hash := fs.String("hash", "", "committed SHA-256 file of the pre-registration")
@@ -208,6 +224,7 @@ func runObserveRevertsCommand(ctx context.Context, args []string, w io.Writer) i
 	clones := fs.String("clones", "", "existing private clone parent; the clone is removed at the end")
 	goTest := fs.String("go-test", "go test", "space-separated argv prefix that runs `go test`")
 	pytest := fs.String("pytest", "python -m pytest", "space-separated argv prefix that runs pytest")
+	moreRunners := addRunnerFlags(fs)
 	timeout := fs.Duration("timeout", 30*time.Minute, "wall bound per adapter command")
 	out := fs.String("out", "", "write the observed facts ("+candidatesProfile+") for select-reverts and seal")
 	if code := parse(fs, args, prereg, rulePath, factsPath, root, clones, out); code >= 0 {
@@ -232,7 +249,7 @@ func runObserveRevertsCommand(ctx context.Context, args []string, w io.Writer) i
 	if facts.Profile != prFactsProfile {
 		return refused(w, fmt.Errorf("PR facts profile %q, want %s", facts.Profile, prFactsProfile))
 	}
-	adapter, err := adapterFor(p.Runner, adapterOptions{GoTest: strings.Fields(*goTest), Pytest: strings.Fields(*pytest), Timeout: *timeout})
+	adapter, err := adapterFor(p.Runner, moreRunners.apply(adapterOptions{GoTest: strings.Fields(*goTest), Pytest: strings.Fields(*pytest), Timeout: *timeout}))
 	if err != nil {
 		return refused(w, err)
 	}

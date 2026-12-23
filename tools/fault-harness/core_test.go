@@ -40,7 +40,12 @@ func TestAdapterContract_FIH_V1_008(t *testing.T) {
 	if a, err := adapterFor("pytest", adapterOptions{}); err != nil || a.Runner() != "pytest" {
 		t.Fatalf("pytest adapter: %v", err)
 	}
-	for _, r := range []string{"vitest", "cypress"} {
+	for _, r := range []string{"vitest", "jest", "rspec", "minitest"} {
+		if a, err := adapterFor(r, adapterOptions{}); err != nil || a.Runner() != r {
+			t.Fatalf("%s adapter: %v", r, err)
+		}
+	}
+	for _, r := range []string{"playwright", "cypress"} {
 		if _, err := adapterFor(r, adapterOptions{}); refusalCode(err) != "runner-adapter-missing" {
 			t.Fatalf("%s: %v", r, err)
 		}

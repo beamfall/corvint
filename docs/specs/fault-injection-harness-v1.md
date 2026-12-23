@@ -15,8 +15,8 @@ Authoritative inputs: change folder `docs/specs/openspec/changes/fault-injection
 ## Agent digest
 - Claim: Pre-registered, hashed fault sets per runner prove that a selected run executes every test that kills a fault on a changed line, with a fixed miss verdict.
 - Status: accepted automatically under G14 (decision 0596, 2026-11-10; V1-5405) / experimental; partially delivered
-- Exists: `tools/fault-harness` with its README: the harness core, the Go adapter, the AEO parity command, the pre-registration, the reverted-fix rule file, the seal, the baseline with quarantine, the `run` command and the verdict writer (tasks 3, 4, 5 and 7).
-- Blocked on: the five other adapters and the two cost-check runs (task 6); sealed sets and verdicts at the RC SHA (task 8); the held-out sets after the draw (task 9).
+- Exists: `tools/fault-harness` with its README: the harness core, the adapters for every runner but Playwright, the AEO parity command, the pre-registration, the reverted-fix rule file, the seal, the baseline with quarantine, the `run` command and the verdict writer (tasks 3, 4, 5 and 7).
+- Blocked on: the Playwright adapter and the two cost-check runs (task 6); sealed sets and verdicts at the RC SHA (task 8); the held-out sets after the draw (task 9).
 - Read next: Requirements; Delivery and traceability; Rollback.
 
 ## User and boundary
@@ -292,9 +292,11 @@ compiled-in runner contract that runs a named test set at a commit and returns a
 
 Delivery: partly delivered: the compiled-in contract (`Adapter`: run a named test set in a tree,
 return per-test outcomes) and the `runner-adapter-missing` refusal for any runner without an
-adapter. The Go adapter and the pytest adapter (PYR-V1-010, V1-5456) exist; the other five adapters
-are task 6 and not yet built. Tests: `TestAdapterContract_FIH_V1_008`,
-`TestPYRV1010PytestHarnessAdapter`.
+adapter. The Go, pytest (PYR-V1-010, V1-5456), Vitest, Jest, RSpec and Minitest (V1-5827) adapters
+exist; the Playwright adapter is task 6 and not yet built. Tests: `TestAdapterContract_FIH_V1_008`,
+`TestPYRV1010PytestHarnessAdapter`, `TestJestShapeAdapters_FIH_V1_008`,
+`TestJestAdapterNamePattern_FIH_V1_008`, `TestRSpecAdapter_FIH_V1_008`,
+`TestMinitestAdapter_FIH_V1_008`, `TestMinitestAdapterRealRuby_FIH_V1_008`.
 
 - `FIH-V1-009`: (accepted automatically under G14, decision 0596; V1-5405) Pinned and reproducible
 
@@ -492,7 +494,7 @@ proven` until it does. Test: `TestVerdictGranularity_FIH_V1_015`.
 | FIH-V1-005 | 3 | `tools/fault-harness/run.go`, `adapter.go`, `exec.go` | `TestKillConfirmationAndMiss_FIH_V1_005_006`, `TestGoOutcomesFailClosed_FIH_V1_005`, `TestFaultedRunStopped_FIH_V1_005_014`, `TestStopError_FIH_V1_005`, `TestCloneStopped_FIH_V1_005_008_014` |
 | FIH-V1-006 | 3 | `tools/fault-harness/run.go` | `TestKillConfirmationAndMiss_FIH_V1_005_006`, `TestGoParityWithOracle_FIH_V1_011` |
 | FIH-V1-007 | 7 | `tools/fault-harness/verdict.go`, `cmds.go`, `seal.go` | `TestVerdictCountsAndSentence_FIH_V1_007_014`, `TestVerdictCommand_FIH_V1_007`, `TestVerdictBoundToSeal_FIH_V1_002_007_014`, `TestRunSealedSet_FIH_V1_004_005_006` |
-| FIH-V1-008 | 6 | `tools/fault-harness/adapter.go` (Go), `tools/fault-harness/pytest_adapter.go` (pytest, PYR-V1-010) | `TestAdapterContract_FIH_V1_008`, `TestCloneStopped_FIH_V1_005_008_014`, `TestPYRV1010PytestHarnessAdapter`; five adapters not yet built |
+| FIH-V1-008 | 6 | `tools/fault-harness/adapter.go` (Go), `tools/fault-harness/pytest_adapter.go` (pytest, PYR-V1-010), `jest_shape_adapter.go`, `rspec_adapter.go`, `minitest_adapter.go`, `runner_report.go` | `TestAdapterContract_FIH_V1_008`, `TestCloneStopped_FIH_V1_005_008_014`, `TestPYRV1010PytestHarnessAdapter`, `TestJestShapeAdapters_FIH_V1_008`, `TestRSpecAdapter_FIH_V1_008`, `TestMinitestAdapter_FIH_V1_008`; Playwright not yet built |
 | FIH-V1-009 | 6 | `tools/fault-harness/pins.go`, `cmds.go` | `TestPinMismatch_FIH_V1_009`, `TestReportsVersion_FIH_V1_009`, `TestHeldOutNeedsManifest_FIH_V1_009`, `TestCostMeasures_FIH_V1_009_010` |
 | FIH-V1-010 | 6 | `tools/fault-harness/run.go`, `baseline.go`, `cmds.go`; the cost check has not run | `TestCostMeasures_FIH_V1_009_010`, `TestOneBaselinePerPin_FIH_V1_010` |
 | FIH-V1-011 | 3 | `tools/fault-harness/aeo.go`, `main.go` | `TestGoParityWithOracle_FIH_V1_011` |
