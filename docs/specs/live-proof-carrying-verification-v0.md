@@ -900,26 +900,56 @@ record that can justify skipping a test without weakening `LPCV-V0-008`, `LPCV-V
   in either, because the bound decides which mutants are `invalid`. Witness:
   `TestSummarizeKeepsOneMemoryLimit`.
 - `LPCV-V0-7643`: (proposed 2026-12-22; V1-5674; amends `LPCV-V0-7605`) The Ruby collector MUST
-  record, per test, the tracked files the test opens (`File` and `IO` reads and opens,
-  `IO#reopen` of a path, `Kernel#open`, the `RubyVM` and Prism file parsers) and the directories
-  it lists (`Dir.glob`, `Dir[]`, `Dir.new`, `open`, `children`, `entries`, `each_child`,
-  `foreach`, `empty?`), under their lexical and resolved names. A name is converted as Ruby
-  converts it, `to_path` first and then `to_str`. The index holds one observation entry per file
-  read (`PATH/`) and per directory listed (`DIR/`, `./` for the root), bound to the file's blob or
-  to a digest of the tracked listing. Before any narrowing, both analyses select the readers of a
-  modified or deleted file and the listers of every directory above an added or deleted file; a
-  load-time read keeps the static plan (`load-time code reads PATH`). A pipe open
-  (`open("|cmd")`, `IO.read("|cmd")`) is an uninstrumented child. An observation that fails, an
-  argument whose name the collector cannot convert, or a parser first loaded inside a test
-  (`unobserved-read`) leaves that test unrecorded, so its file is kept whole. The runner identity
-  ends in `coverage=lines,methods,reads`. An index whose runner lacks `reads` is no evidence: both
-  analyses MUST return a fallback naming the runner, never read it as "no test read a file". Not
-  observed: metadata-only calls (`File.exist?`, `File.stat`), listings made at load time or
-  between tests, reads after the last test, reads inside C extensions, reads of paths untracked at
-  collection, and files named in `ARGV` that `ARGF` or the `Kernel#gets` family reads. Failure
+  record, per test, the tracked files the test opens and the directories it lists, under their
+  lexical and resolved names. A read the collector can see but not name, and a launch it cannot
+  observe, leaves that test unrecorded, so its file is kept whole; at load time either one fails
+  the collection.
+  - Files: `File` and `IO` opens and reads, `IO.copy_stream`, `IO#reopen` of a path,
+    `Kernel#open`, `File.link` and `File.rename` (the source), the files `ARGF` and the
+    `Kernel#gets` family read, `RubyVM::AbstractSyntaxTree.parse_file` and `of`,
+    `RubyVM::InstructionSequence.compile_file`, `compile_file_prism` and `compile_file_parsey`,
+    and Prism's file methods, hooked when the module `Prism` first opens.
+  - Directories: `Dir.glob`, `Dir[]`, `Dir.new`, `open`, `children`, `entries`, `each_child`,
+    `foreach` and `empty?`.
+  - Names: converted as Ruby converts them, `to_path` first and then `to_str`. A leading `|` is
+    looked for in the converted name.
+  - `unobserved-read`: an observation that fails, a name the collector cannot convert, a Prism file
+    method it did not know when the module opened, `Dir.for_fd` and `Dir.fchdir`, a call that
+    reaches `Kernel`'s own `open` around its hook, and a `Ractor`: the test that starts one, and
+    each later test that begins while one runs.
+  - Launches: one is observed only when it is a `fork`, or a `spawn` or `system` that names the
+    collecting Ruby as its program with at least one argument (or as a `[program, name]` pair),
+    uses no option except `chdir`, `close_others`, `exception`, `new_pgroup`, `pgroup`, `umask` and
+    `unsetenv_others`, and leaves `PATH` alone, and only when the completed dump of the process it
+    started itself arrives. Every other launch is an uninstrumented child, whatever Ruby processes
+    run below it: a command line in one string, another program, a wrapper script for Ruby, a
+    redirection, `IO.popen`, a backtick, `Open3`, `PTY`, a pipe open, and a successful `exec`
+    inside a test. `PTY`, and a launch method of `Kernel`, `Process` or `IO` reached around its
+    hook, are seen by a call trace instead of a hook. Outside every test the suite process may
+    replace itself, by an `exec` that meets the same rule; what it read before that is load-time
+    code.
+
+  The index holds one observation entry per file read (`PATH/`) and per directory listed (`DIR/`,
+  `./` for the root), bound to the file's blob or to a digest of the tracked listing. Before any
+  narrowing, both analyses select the readers of a modified or deleted file and the listers of
+  every directory above an added or deleted file; a load-time read keeps the static plan
+  (`load-time code reads PATH`). The runner identity ends in
+  `coverage=lines,methods,reads,launches`. An index with any other runner is no evidence: both
+  analyses MUST return a fallback naming the runner, never read it as "no test read a file".
+
+  Not observed, and not reported: metadata-only calls (`File.exist?`, `File.stat`); listings made
+  at load time or between tests; reads after the last test; reads of paths untracked at collection;
+  opens and launches made by native code itself (a C extension, `Fiddle`, `Kernel#syscall`) or by a
+  process the suite did not start; and the source text Ruby keeps of a loaded file
+  (`SCRIPT_LINES__`, `script_lines`). A read counts for the test running when it happens, and a
+  launched process for the test that started it: a later test that reuses the value or the process
+  is a reader only when its own isolated run reads the file. One effect on the suite remains:
+  inside a block given to `IO.foreach` or `File.foreach`, `$_` is not set for the caller. Failure
   mode: a test that reads repository sources at run time is excluded when a line no test hit
   changes, a miss against `LPCV-V0-952`. Witness: `TestLPCVV0952RubyFileReaders`,
-  `TestReadDumpObservations`, `TestLiveMinitestFileReads`, `TestLiveMinitestConvertedReads`,
+  `TestReadDumpObservations`, `TestReadForkedTests`, `TestLiveMinitestFileReads`,
+  `TestLiveMinitestConvertedReads`, `TestLiveMinitestTabHistories`, `TestLiveSuiteWrapper`,
+  `TestLiveRactorOutlivesItsTest`, `TestLiveHooksKeepBehaviour`,
   `TestLPCVV7643RefusesAnIndexWithoutReads`, `TestLanguageDecideRubyAdmission`.
 - `LPCV-V0-7644`: (proposed 2026-12-22; V1-5607; amends `GLS-V0-034`) The non-test Go files of
   `internal/groupreap` decide whether a run left a process behind, so the Go and the Ruby
