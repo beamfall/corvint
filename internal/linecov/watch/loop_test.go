@@ -232,3 +232,25 @@ func TestPackagesStopsOnCancel(t *testing.T) {
 		t.Fatalf("Packages under a cancelled context: %v", err)
 	}
 }
+
+// RSP-V0-037: Blocked is asked before each plan; its error ends the loop and no
+// later plan is given.
+func TestRunStopsWhenBlockedBetweenPlans(t *testing.T) {
+	root, ix := indexedModule(t)
+	saves := make(chan struct{}, 2)
+	saves <- struct{}{}
+	saves <- struct{}{}
+	close(saves) // a loop that is not stopped ends here with a nil error
+	stop, asked := errors.New("blocked"), 0
+	var stream bytes.Buffer
+	err := Run(context.Background(), Options{Root: root, Index: ix, Static: []string{"p"}, Saves: saves, Out: &stream, Blocked: func(context.Context) error {
+		if asked++; asked == 2 {
+			return stop
+		}
+		return nil
+	}})
+	got := events(t, stream.String())
+	if !errors.Is(err, stop) || len(got) != 2 || got[0].Kind != "plan" || got[1].Kind != "error" || got[1].Message != "blocked" {
+		t.Errorf("err %v, asked %d, events %+v", err, asked, got)
+	}
+}

@@ -304,6 +304,7 @@ func runCIPlan(ctx context.Context, root string, args []string, stdout, stderr i
 		}
 		history = append(history, entry)
 	}
+	selectionSwitch = withConfirmedMisses(ctx, tree.root, selectionSwitch, true, tree.base, "HEAD")
 	plan, err := tree.plan(ctx, selectionSwitch, *goShards, history)
 	if err != nil {
 		return err
@@ -648,15 +649,18 @@ func runTestPlanned(ctx context.Context, root string, options testOptions, selec
 		return refuse(err)
 	}
 	runner, ok := plan.Find(options.runner)
+	// GHA-V1-009: a switch turned on after the plan was made refuses the
+	// plan, which may be narrower than the switch allows.
+	switchMismatch := func() error {
+		return &gokernel.Error{Code: ciCodeKillSwitchMismatch, Message: selectionSwitch.Describe() + ", but the plan was made without it; run the plan job again"}
+	}
 	switch {
 	case !ok:
 		return refuse(argumentError(fmt.Sprintf("--runner %q is not in the plan", options.runner)))
 	case options.shardCount != runner.Manifest.ShardCount:
 		return refuse(argumentError(fmt.Sprintf("--shard names %d shards; the plan gives runner %s %d", options.shardCount, options.runner, runner.Manifest.ShardCount)))
-	case selectionSwitch.Active() && selectionSwitch.Describe() != plan.KillSwitch:
-		// GHA-V1-009: the switch was turned on after the plan was made, so
-		// the plan may be narrower than the switch allows.
-		return refuse(&gokernel.Error{Code: ciCodeKillSwitchMismatch, Message: selectionSwitch.Describe() + ", but the plan was made without it; run the plan job again"})
+	case selectionSwitch.Active() && selectionSwitch.Describe() != plan.KillSwitch && !strings.HasPrefix(plan.KillSwitch, selectionSwitch.Describe()+"; "):
+		return refuse(switchMismatch())
 	}
 	tree, err := openCITree(ctx, root, options.base, options.acceptStaleBinary, "test", stderr)
 	if err != nil {
@@ -668,6 +672,12 @@ func runTestPlanned(ctx context.Context, root string, options testOptions, selec
 	}
 	if tree.base != plan.Base || sourceDigest != plan.SourceDigest {
 		return refuse(&gokernel.Error{Code: ciCodeSourceMismatch, Message: fmt.Sprintf("the plan is for %s..%s, tree %s; this checkout is %s..%s, tree %s", plan.Base, plan.Head, plan.SourceDigest, tree.base, tree.source.Head, sourceDigest)})
+	}
+	// RSP-V0-037: the plan must also state every confirmed miss this checkout
+	// holds, which a planner that does not read the policy leaves out.
+	selectionSwitch = withConfirmedMisses(ctx, tree.root, selectionSwitch, true, tree.base, "HEAD")
+	if selectionSwitch.Active() && selectionSwitch.Describe() != plan.KillSwitch {
+		return refuse(switchMismatch())
 	}
 	declared := sessiontest.ReadDeclared(tree.root)
 	if len(plan.Consumers) != 0 {

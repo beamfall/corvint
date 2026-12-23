@@ -34,6 +34,7 @@ var closed = map[string][]string{
 	".corvint/record-entry-read-scopes.json":    {"", "/units/*"},
 	".corvint/runtime-edges.json":               {"", "/edges/*"},
 	".corvint/runtime-readers.json":             {"", "/entries/*"},
+	".corvint/selection-policy.json":            {"", "/misses/*"},
 	".corvint/shell-foreign-callers.json":       {"", "/scripts/*"},
 	".corvint/shell-read-scopes.json":           {"", "/tests/*"},
 	".corvint/shell-test-inputs.json":           {"", "/tests/*"},

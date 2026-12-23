@@ -276,6 +276,7 @@ func reviewGuidance(ctx context.Context, s *genesis.GuidanceSnapshot, in guidanc
 	}
 	// NMS-V1-008: the embedded plan carries the kill switch as the standalone
 	// command's does.
+	selectionSwitch = withConfirmedMisses(ctx, in.Root, selectionSwitch, true, in.Base, "HEAD")
 	planned := applyAffectedSwitch(degradeGuidanceAffected(full, freshness, out), selectionSwitch).(affectedReceipt)
 	if err := review.setAffected(planned); err != nil {
 		return nil, err

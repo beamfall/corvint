@@ -76,6 +76,7 @@ func runAffectedByPath(ctx context.Context, invocation affectedInvocation, selec
 		emitError(stderr, err)
 		return 2
 	}
+	writeAffectedMiss(stderr, selectionSwitch)
 	receipt = applyAffectedSwitch(degraded, selectionSwitch).(affectedReceipt)
 	result := affectedByPath(receipt, graph, invocation.PathList)
 	result.Degradations = receipt.Degradations

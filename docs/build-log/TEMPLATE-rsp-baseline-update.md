@@ -17,10 +17,14 @@ soundness assertion to preserve an old narrowing count.
 - Validation: <commands, exit codes, immutable evidence bindings; NOT_RUN reasons>
 - Review: <independent review reference or NOT_PRODUCED reason>
 - Rollback: <restore FULL/shadow; never restore the unsound exclusion>
-- Owner sampling probability and CI cost: <owner-set value and source revision,
+- Confirmed miss: <record `id` added or removed, or none>
+- Owner sampling probability and CI cost: <`samplingRate` and source revision,
   or UNSET; measured cost and evidence, or NOT_OBSERVED>
 
-`internal/runnerpolicy.CheckBaselineUpdate` checks that the baseline includes
-the fixed run set and that the entry names the fix and newly selected tests.
-A FULL baseline remains acceptable when the inventory is unavailable. Record
-actual replay and review evidence above; this template is not passing evidence.
+Use the same entry to remove a confirmed miss from
+`.corvint/selection-policy.json` (AZU-V0-10040). Name the record's `id`, the
+fix that closes it and the tests the fix selects again. The removal takes
+effect for changes based on the commit that holds it. No program checks this
+entry, so its reviewer does. A FULL baseline remains acceptable when the
+inventory is unavailable. Record actual replay and review evidence above; this
+template is not passing evidence.

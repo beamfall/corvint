@@ -81,3 +81,25 @@ func TestNMSV1008HookReadingNeverNarrowsOnAnUnknownValue(t *testing.T) {
 		}
 	}
 }
+
+// RSP-V0-037: Force only widens, keeps the variable's own words first and
+// unchanged, and leaves the switch it was called on as it was.
+func TestRSPV0037ForceWidensTheSwitch(t *testing.T) {
+	jest, _ := Parse("full:jest")
+	both := jest.Force("miss one", "go").Force("miss one", "go").Force("miss two", "go")
+	if both.All || !slices.Equal(both.Runners, []string{"go", "jest"}) ||
+		both.Describe() != jest.Describe()+"; miss one; miss two" {
+		t.Fatalf("both %+v %q", both, both.Describe())
+	}
+	if jest.Full("go") || len(jest.Causes) != 0 {
+		t.Fatalf("Force edited its receiver: %+v", jest)
+	}
+	off := Switch{}.Force("unreadable")
+	if !off.Active() || !off.Full("minitest") || off.Describe() != "kill-switch: unreadable" {
+		t.Fatalf("every runner %+v %q", off, off.Describe())
+	}
+	all, _ := Parse("full")
+	if forced := all.Force("miss one", "go"); !forced.All || forced.Describe() != all.Describe()+"; miss one" {
+		t.Fatalf("full %+v %q", forced, forced.Describe())
+	}
+}

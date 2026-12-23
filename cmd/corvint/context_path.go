@@ -175,7 +175,7 @@ func pathContextGraph(ctx context.Context, root, revision string, groups [][]str
 	// it lists none and names why.
 	if selectionSwitch, err := affectedSelectionSwitch(); err != nil {
 		return nil, pathContextRefusalCode(err)
-	} else if selectionSwitch.Active() {
+	} else if withConfirmedMisses(ctx, root, selectionSwitch, true, revision).Active() {
 		return nil, killswitch.Reason
 	}
 	switch {

@@ -516,6 +516,7 @@ func runTestWithEvidence(ctx context.Context, root string, args []string, stdout
 			return 2
 		}
 	}
+	selectionSwitch = withConfirmedMisses(ctx, root, selectionSwitch, true, options.base, "HEAD")
 	identify := func(ctx context.Context) (sessiontest.SourceIdentity, error) {
 		return testSourceIdentity(ctx, gitExecutable, root)
 	}

@@ -424,7 +424,7 @@ chmod +x "$heavy" || exit 1
 export heavy
 if [[ " $selected_groups " == *' all '* || " $selected_groups " == *' policy '* || " $selected_groups " == *' admission '* ]]; then
 pol=$tmp/policy
-mkdir -p "$pol/bin" && printf '#!/bin/sh\nexit 0\n' > "$pol/bin/go" &&
+mkdir -p "$pol/bin" && printf '#!/bin/sh\n[ "$1" = run ] && [ -z "$STUB_GO_SILENT" ] && exec %s "$@"\nexit 0\n' "$(command -v go)" > "$pol/bin/go" &&
   printf '#!/bin/sh\nl=$STUB_LOAD\n[ -n "$STUB_LOAD_HELD" ] && [ -s "$STUB_LOAD_SLOT" ] && l=$STUB_LOAD_HELD\n[ "$2" = vm.loadavg ] && printf "{ %%s 1.00 1.00 }\\n" "$l"\n' > "$pol/bin/sysctl" &&
   printf '#!/bin/sh\n[ -n "$STUB_CPUS" ] && { echo "$STUB_CPUS"; exit 0; }\nexec %s "$@"\n' "$(command -v getconf)" > "$pol/bin/getconf" &&
   chmod +x "$pol/bin/go" "$pol/bin/sysctl" "$pol/bin/getconf" || fail "policy fixture setup failed"
@@ -1803,6 +1803,76 @@ for c in "stale|manifest-producer-stale|built from ${selhead:0:12}, and 1 Go sou
   [[ $? == 2 && $(grep -c 'not admitted' "$sel/err") == 1 ]] && grep -qF "not admitted: " "$sel/err" && grep -qF "$cw" "$sel/err" && grep -q '^fix: ' "$sel/err" ||
     fail "heavy.sh admitted $cm.json or did not name $cc with a fix: line: $(cat "$sel/err")"
 done
+# RSP-V0-037/038 (V1-5109): a confirmed Go miss in the selection policy, in the working tree, at HEAD
+# or at the manifest's base, makes --plan and admission refuse a manifest that does not state it. A
+# manifest that states it or has scope FULL, a miss of another runner and a rate alone all pass. The
+# verdict comes from tools/selection-miss; the policy texts are the rows its Go decoder is tested with.
+policy=$sel/.corvint/selection-policy.json
+seed() { printf '{"profile":"corvint-selection-policy/0"%s}\n' "$1"; }
+missof() { printf ',"misses":[{"id":"seeded","runner":"%s","test":"t","base":"%s","head":"%s","evidence":"e","reason":"r"}]' "$1" "$selnow" "$selnow"; }
+stated='"scope":"NARROWED","killSwitch":"kill-switch: confirmed miss seeded in .corvint/selection-policy.json makes go run the full command on every instance",'
+missrefused() { # missrefused MANIFEST WHAT TEXT
+  sv --plan "$1" > "$sel/plan" 2> "$sel/err"
+  [[ $? == 2 && $(cat "$sel/plan") == 'heavy.sh: REFUSED manifest-confirmed-miss (exit 2)' ]] && grep -qF "$3" "$sel/err" && grep -q '^fix: .*--dry-run --manifest' "$sel/err" ||
+    fail "RSP-V0-037: --plan did not refuse $2: $(cat "$sel/plan" "$sel/err")"
+  HEAVY_SELECTION="$1" sv go test -count=1 ./x > /dev/null 2> "$sel/err"
+  [[ $? == 2 ]] && grep -qF "not admitted: manifest-confirmed-miss: " "$sel/err" || fail "RSP-V0-037: heavy.sh admitted $2: $(cat "$sel/err")"
+}
+misspasses() { # misspasses MANIFEST WHAT
+  sv --plan "$1" > "$sel/plan" 2> "$sel/err" && HEAVY_SELECTION="$1" sv go test -count=1 ./x > /dev/null 2>> "$sel/err" ||
+    fail "RSP-V0-037: heavy.sh refused $2: $(cat "$sel/plan" "$sel/err")"
+}
+mkdir -p "$sel/.corvint" && manifest "$selnow" "" "$stated" > "$sel/stated.json" && manifest "$selnow" "" '"scope":"FULL",' > "$sel/missfull.json"
+seed "$(missof go)" > "$policy"
+missrefused "$sel/fresh.json" "a manifest planned before the miss" 'in the working tree records confirmed miss seeded, which runs every Go package'
+misspasses "$sel/stated.json" "a manifest that states the miss"
+misspasses "$sel/missfull.json" "a FULL manifest"
+seed "$(missof jest)" > "$policy" && misspasses "$sel/fresh.json" "a Go selection under a Jest miss"
+seed ',"samplingRate":"0.1"' > "$policy" && misspasses "$sel/fresh.json" "a policy that sets only a rate"
+missspaces=$(printf '%65536s' '') missmany=
+for ((i = 0; i < 65; i++)); do missmany+="{\"id\":\"m$i\",\"runner\":\"jest\",\"test\":\"t\",\"base\":\"$selnow\",\"head\":\"$selnow\",\"evidence\":\"e\",\"reason\":\"r\"},"; done
+missrows=0
+while IFS=$'\t' read -r name verdict body; do
+  body=${body/@EMPTY@/} body=${body/@SPACES@/$missspaces} body=${body/@MISSES@/${missmany%,}} missrows=$((missrows + 1))
+  printf '%s' "$body" > "$policy"
+  case $verdict in
+    allows) misspasses "$sel/fresh.json" "a Go selection under the policy $name" ;;
+    blocks) missrefused "$sel/fresh.json" "a manifest under the policy $name" 'in the working tree records confirmed miss m1' ;;
+    unreadable) missrefused "$sel/fresh.json" "a manifest under the policy $name" 'in the working tree cannot be read here' ;;
+    *) fail "unknown verdict $verdict of $name" ;;
+  esac
+done < "$script/../internal/selectionpolicy/testdata/policies.tsv"
+((missrows > 20)) || fail "RSP-V0-037: only $missrows shared policy rows ran"
+# The policy is found from the repository root, also in a nested module; a link in the directory's
+# place and a go command that gives no answer refuse.
+seed "$(missof go)" > "$policy" && mkdir -p "$sel/sub" && printf 'module example.com/sub\n\ngo 1.27\n' > "$sel/sub/go.mod" || fail "nested module setup failed"
+(cd "$sel/sub" && env PATH="$pol/bin:$PATH" HEAVY_LOCK_DIR="$pol/slots" "$heavy" --plan ../fresh.json) > "$sel/plan" 2> "$sel/err"
+[[ $? == 2 ]] && grep -qF 'in the working tree records confirmed miss seeded' "$sel/err" ||
+  fail "RSP-V0-037: --plan in a nested module did not see the policy: $(cat "$sel/plan" "$sel/err")"
+STUB_GO_SILENT=1 missrefused "$sel/fresh.json" "a manifest when go answers nothing" 'could not be checked'
+rm -rf "$sel/sub" && mv "$sel/.corvint" "$sel/linked" && ln -s linked "$sel/.corvint" || fail "linked policy setup failed"
+seed '' > "$sel/linked/selection-policy.json" && missrefused "$sel/fresh.json" "a manifest under a linked .corvint" 'cannot be read here'
+rm "$sel/.corvint" && mv "$sel/linked" "$sel/.Corvint" || fail "linked policy cleanup failed"
+seed "$(missof go)" > "$sel/.Corvint/selection-policy.json"
+missrefused "$sel/fresh.json" "a manifest under a .Corvint directory" 'cannot be read here'
+selg add -f .Corvint && selg commit -q -m "record the miss in .Corvint" && misscase=$(selg rev-parse HEAD) &&
+  selg rm -r -q --cached .Corvint && mv "$sel/.Corvint" "$sel/.corvint" && rm "$policy" || fail "RSP-V0-037 .Corvint commit failed"
+manifest "$misscase" > "$sel/misscase.json"
+missrefused "$sel/misscase.json" "a manifest at a commit that holds .Corvint" 'cannot be read'
+selg reset -q --soft HEAD^ || fail "RSP-V0-037 .Corvint cleanup failed"
+seed "$(missof go)" > "$policy" && selg add -f .corvint && selg commit -q -m "record the miss" || fail "RSP-V0-037 policy commit failed"
+missbase=$(selg rev-parse HEAD)
+rm "$policy" && manifest "$missbase" > "$sel/misshead.json"
+missrefused "$sel/misshead.json" "a manifest at the commit that records the miss" 'at HEAD records confirmed miss seeded'
+selg rm -q --cached .corvint/selection-policy.json && selg commit -q -m "remove the record" || fail "RSP-V0-037 policy removal failed"
+missnext=$(selg rev-parse HEAD)
+manifest "$missnext" "" "\"scope\":\"NARROWED\",\"base\":\"$missbase\"," > "$sel/missremoved.json"
+manifest "$missnext" "" "\"scope\":\"NARROWED\",\"base\":\"$missnext\"," > "$sel/misslater.json"
+manifest "$missnext" "" '"scope":"NARROWED","base":"2222222222222222222222222222222222222222",' > "$sel/missnobase.json"
+missrefused "$sel/missremoved.json" "the change that removes the record" "at base ${missbase:0:12} records confirmed miss seeded"
+missrefused "$sel/missnobase.json" "a manifest whose base is absent here" 'cannot be read here'
+misspasses "$sel/misslater.json" "a change after the removal"
+selg reset -q --soft "$selnow" && selg reset -q || fail "RSP-V0-037 fixture reset failed"
 # ASD-V0-5190..5192 (V1-5019): a FULL manifest is disclosed on every go test and --plan with its
 # recorded reason and incomplete entries, every log line and plan command records the scope (a
 # manifest without one is UNKNOWN, never NARROWED), and a recorded scope that no longer matches the
