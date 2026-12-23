@@ -9,6 +9,7 @@ import (
 	"github.com/Beamfall/corvint/internal/testrunner/killswitch"
 	"io"
 	"io/fs"
+	"maps"
 	"os"
 	"os/exec"
 	"path"
@@ -20,6 +21,7 @@ import (
 	"time"
 
 	"github.com/Beamfall/corvint/internal/appflows"
+	"github.com/Beamfall/corvint/internal/cemcode"
 	"github.com/Beamfall/corvint/internal/extevidence"
 	"github.com/Beamfall/corvint/internal/gateselect"
 	"github.com/Beamfall/corvint/internal/gitstatus"
@@ -1068,7 +1070,12 @@ func degradeStaleAffected(ctx context.Context, root string, receipt any, accept 
 	}
 	if ok {
 		full.Degradations = append(full.Degradations, freshness.Code)
-		full.DegradationDetails = map[string]string{freshness.Code: notice}
+		details := maps.Clone(full.DegradationDetails)
+		if details == nil {
+			details = map[string]string{}
+		}
+		details[freshness.Code] = notice
+		full.DegradationDetails = details
 		return full, nil
 	}
 	return receipt, nil
@@ -1443,10 +1450,12 @@ func compileAffectedGraph(ctx context.Context, invocation affectedInvocation) (a
 			return affectedReceipt{}, nil, err
 		}
 	}
+	var additiveBaseErr error
 	ownership := &affectedOwnershipObservation{}
 	inputs := affectedPlanInputs{
 		gitExecutable: gitExecutable, repository: root, tree: root, base: invocation.Base, revision: revision,
 		additive: len(invocation.PathList) == 0, shared: invocation.sharedVia, ownership: ownership,
+		additiveBaseErr:   &additiveBaseErr,
 		lineEvidence:      invocation.LineIndex == "",
 		lineEvidenceIndex: invocation.lineEvidenceIndex, lineEvidenceFamily: invocation.lineEvidenceFamily, lineEvidenceConfig: invocation.lineEvidenceConfig,
 	}
@@ -1525,6 +1534,13 @@ func compileAffectedGraph(ctx context.Context, invocation affectedInvocation) (a
 	if invocation.Worktree {
 		receipt.Warning = affectedWorktreeWarning(revision, dirty)
 		receipt.Degradations = append(receipt.Degradations, affectedWorktreeDegradation)
+	}
+	if cemcode.CodeOf(additiveBaseErr) == cemcode.UnsupportedObjectAlternates {
+		receipt.Degradations = append(receipt.Degradations, cemcode.UnsupportedObjectAlternates)
+		if receipt.DegradationDetails == nil {
+			receipt.DegradationDetails = map[string]string{}
+		}
+		receipt.DegradationDetails[cemcode.UnsupportedObjectAlternates] = "Go symbol-level narrowing disabled: " + cemcode.MessageOf(additiveBaseErr)
 	}
 	if invocation.SelectionProfile == e2eLineExperimental {
 		receipt.Warning = strings.TrimSpace(receipt.Warning + " e2e-line-experimental: experimental; line evidence only adds or ranks, with no FIH promotion.")
@@ -1646,6 +1662,7 @@ type affectedPlanInputs struct {
 	lineEvidence                                              bool
 	lineEvidenceIndex, lineEvidenceFamily, lineEvidenceConfig string
 	ownership                                                 *affectedOwnershipObservation
+	additiveBaseErr                                           *error
 }
 
 // planAffectedGraph is the one planning tail of `corvint affected` and of the
@@ -1662,7 +1679,11 @@ func planAffectedGraph(ctx context.Context, in affectedPlanInputs, graph *affect
 		if in.tree == in.repository {
 			graph = graph.WithRecordEntryBase(ctx, in.gitExecutable, in.repository, affectedMeasuredCommit(ctx, in.gitExecutable, in.repository, in.base, in.revision), changed)
 		}
-		graph = graph.WithGoAdditive(affectedGoAdditiveAt(ctx, in.gitExecutable, in.repository, in.tree, in.base, in.revision, graph, changed))
+		additive, additiveErr := affectedGoAdditiveAt(ctx, in.gitExecutable, in.repository, in.tree, in.base, in.revision, graph, changed)
+		if in.additiveBaseErr != nil {
+			*in.additiveBaseErr = additiveErr
+		}
+		graph = graph.WithGoAdditive(additive)
 		graph = graph.WithImportSetChanges(golang.ImportSetChangesAt(ctx, in.repository, in.tree, affectedMeasuredCommit(ctx, in.gitExecutable, in.repository, in.base, in.revision), graph, changed))
 		graph = graph.WithGoChanges(golang.GoChangesAt(ctx, in.repository, in.tree, affectedMeasuredCommit(ctx, in.gitExecutable, in.repository, in.base, in.revision), changed))
 		// The driver claimant diffs each dirty make file or workflow against
@@ -1746,14 +1767,15 @@ func affectedAncestorNotDirectory(tree, relative string) bool {
 // HEAD (ADN-V0-001). A base that cannot be resolved records every candidate
 // as a fallback, which selects as before.
 func affectedGoAdditive(ctx context.Context, gitExecutable, root, base, revision string, graph *affected.Graph, changed []string) []affected.GoAdditive {
-	return affectedGoAdditiveAt(ctx, gitExecutable, root, root, base, revision, graph, changed)
+	records, _ := affectedGoAdditiveAt(ctx, gitExecutable, root, root, base, revision, graph, changed)
+	return records
 }
 
 // affectedGoAdditiveAt is affectedGoAdditive for a graph built over tree,
 // which is root itself or a review's snapshot of HEAD materialized elsewhere;
 // the commit is always read from root's Git objects.
-func affectedGoAdditiveAt(ctx context.Context, gitExecutable, root, tree, base, revision string, graph *affected.Graph, changed []string) []affected.GoAdditive {
-	return golang.AdditiveChangesAt(ctx, root, tree, affectedMeasuredCommit(ctx, gitExecutable, root, base, revision), graph, changed)
+func affectedGoAdditiveAt(ctx context.Context, gitExecutable, root, tree, base, revision string, graph *affected.Graph, changed []string) ([]affected.GoAdditive, error) {
+	return golang.AdditiveChangesAtWithError(ctx, root, tree, affectedMeasuredCommit(ctx, gitExecutable, root, base, revision), graph, changed)
 }
 
 // affectedMeasuredCommit is the commit a change is measured from: the

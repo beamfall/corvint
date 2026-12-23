@@ -261,6 +261,10 @@ func (e *reviewEvidence) add(receipt sessiontest.Receipt, shown string, head ses
 				row.failed, row.reason = true, "exit-nonzero"
 			case outcome.Outcome == sessiontest.OutcomePass:
 				if row.reason = undeclaredSetting(invocation); row.reason != "" {
+				} else if slices.Contains(invocation.Untested, outcome.Unit) {
+					if row.pass = e.hasNoTests(outcome); !row.pass {
+						row.reason = "no-tests-ran"
+					}
 				} else if row.pass = e.ranItsSlice(row); !row.pass {
 					row.reason = "narrower-run"
 				}
