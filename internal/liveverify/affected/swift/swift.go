@@ -152,6 +152,8 @@ func (language Language) UnitsSource(root *affected.Source) (affected.Result, er
 		return affected.Result{}, err
 	}
 	detectExternalHarnesses(root, metadata, frontier)
+	candidates = mergeRepeated(candidates)
+	linkProducts(candidates)
 	linkDeclared(candidates, packages)
 	linkExecutables(candidates)
 	// SATS-V0-762: unselected test targets are module-level exclusions of
@@ -205,6 +207,12 @@ type candidate struct {
 	// target its object id there.
 	project string
 	target  string
+	// product is the file name of an Xcode target's product, empty when the
+	// project does not say it, and links the file names of the built products
+	// it uses that no target of its project is recorded to make: see
+	// linkProducts.
+	product string
+	links   []string
 	// locates reports whether the target's code uses XCTest's
 	// productsDirectory to find a built product (SATS-V0-765).
 	locates bool
@@ -1276,6 +1284,8 @@ func observeProject(root *affected.Source, project string, swiftFiles, metadata 
 					unit.PathImports = append(unit.PathImports, resolved)
 				}
 			}
+			// Object ids follow no path order, and two may mean one file.
+			unit.PathImports = uniqueSorted(unit.PathImports)
 		case isTest:
 			unit.Tests, unit.Sources = splitTestFiles(root, paths, isUI, frontier)
 		default:
@@ -1295,12 +1305,17 @@ func observeProject(root *affected.Source, project string, swiftFiles, metadata 
 				}
 			}
 		}
+		var links []string
 		for _, phase := range object.listIDs("buildPhases") {
 			// Xcode finds a dependency from a linked or copied product too.
 			for _, build := range objects[phase].listIDs("files") {
 				product := buildRefs[build]
-				if target := productTargets[product]; target != "" && target != name {
-					rawImports[target] = true
+				if target := productTargets[product]; target != "" {
+					if target != name {
+						rawImports[target] = true
+					}
+				} else if fileRefs[product].field("sourceTree") == "BUILT_PRODUCTS_DIR" {
+					links = append(links, productFile(fileRefs[product]))
 				}
 				if objects[product].field("isa") == "PBXReferenceProxy" {
 					declared = append(declared, declaredDependency{})
@@ -1313,9 +1328,19 @@ func observeProject(root *affected.Source, project string, swiftFiles, metadata 
 		inspectSwiftFiles(root, paths, rawImports, frontier, local)
 		launches, spawns, _ := launchedText(root, paths)
 		candidates = append(candidates, candidate{unit: unit, module: name, rawImports: rawImports, priority: 1, frontier: local, declared: declared, partial: partial, project: projectBundle, target: id,
+			product: productFile(fileRefs[object.fieldID("productReference")]), links: links,
 			launches: launches, spawns: spawns})
 	}
 	return candidates, runScriptPhases(root, projectBundle, scripted, objects, everyFile, frontier), nil
+}
+
+// productFile returns the file name of a product reference, or empty.
+func productFile(reference pbxObject) string {
+	declared := reference.field("path")
+	if declared == "" {
+		declared = reference.field("name")
+	}
+	return declared[strings.LastIndexByte(declared, '/')+1:]
 }
 
 // projectDependencies returns what an Xcode target declares it depends on: its

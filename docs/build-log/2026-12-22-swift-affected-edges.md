@@ -57,6 +57,18 @@ that target. Decisions after it:
 - A binary target with a computed name or path gets no plugin entry. A change to its headers is
   unknown by the C-family plugin's permanent entry, and its other files belong to no unit.
 
+A third cold review found two faults, repaired here:
+
+- The C-family sources of an Xcode target were listed in object id order, and twice when two
+  references name one file. The graph refuses such a unit, so no language had a plan. The list is
+  now sorted and unique. The search for the same fault found one more: a package that declares a
+  name twice, in two `#if` branches, repeated the unit id since targets without Swift files became
+  units. Those declarations now join one unit. Two that both hold Swift files are still refused, as
+  they were at the base commit.
+- A product linked by a plain file reference is matched by its file name across all projects, and an
+  unmatched one is an unplaced dependency, as a reference proxy is. A reference that takes
+  `BUILT_PRODUCTS_DIR` from its group is not matched.
+
 ## xcrun's cache file in the describe sandbox (V1-5824, `SATS-V0-766`)
 
 The ticket's compile error does not reproduce at the base commit: the CPU-limit fixture already
