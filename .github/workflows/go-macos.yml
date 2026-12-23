@@ -346,16 +346,38 @@ jobs:
         run: echo 'go-macos shards NOT_RUN; trusted docs-plan verified DOCS (CIN-V0-5017).' >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
         if: (needs.cadence-plan.result != 'success' || needs.cadence-plan.outputs.cadence != 'DEFER') && (needs.docs-plan.result != 'success' || needs.docs-plan.outputs.mode != 'DOCS')
+        # CIN-V0-5840: the next step reports a shard outcome that this download could not deliver.
+        continue-on-error: true
         with:
           pattern: macos-selection-shard-*
           path: ${{ runner.temp }}/macos-shards
       - name: Check all four advisory shard outcomes
         if: (needs.cadence-plan.result != 'success' || needs.cadence-plan.outputs.cadence != 'DEFER') && (needs.docs-plan.result != 'success' || needs.docs-plan.outputs.mode != 'DOCS')
+        # CIN-V0-5840 (V1-5212): advisory, so a shard outcome never fails this job. Each shard that did
+        # not pass gets a warning and a summary line; an outcome that cannot be read is NOT_OBSERVED.
+        # File content is compared, never printed.
         env:
           SHARD_RESULT: ${{ needs.go-macos-shard.result }}
         run: |
           set -euo pipefail
-          test "$SHARD_RESULT" = success
+          passed=0
+          report() {
+            echo "::warning title=Advisory macOS::$1"
+            echo "- $1" >> "$GITHUB_STEP_SUMMARY"
+          }
           for shard in 0 1 2 3; do
-            test "$(cat "$RUNNER_TEMP/macos-shards/macos-selection-shard-$shard/result.txt")" = success
+            file="$RUNNER_TEMP/macos-shards/macos-selection-shard-$shard/result.txt"
+            if printf 'success\n' | cmp -s - "$file"; then
+              passed=$((passed + 1))
+            elif printf 'failure\n' | cmp -s - "$file"; then
+              report "go-macos-shard ($shard) FAILED; read that job's log. Advisory: this check does not fail for it."
+            else
+              report "go-macos-shard ($shard) NOT_OBSERVED: its result is missing or unreadable. It is not a pass."
+            fi
           done
+          if [ "$SHARD_RESULT" != success ]; then
+            report "go-macos-shard matrix result NOT_OBSERVED: the matrix concluded '${SHARD_RESULT:-nothing}'. It is not a pass."
+          elif [ "$passed" = 4 ]; then
+            echo 'All four advisory macOS shards passed.' >> "$GITHUB_STEP_SUMMARY"
+          fi
+          echo "Advisory macOS shards passed: $passed of 4 (CIN-V0-5840)." >> "$GITHUB_STEP_SUMMARY"
