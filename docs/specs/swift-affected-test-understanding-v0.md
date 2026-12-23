@@ -337,7 +337,7 @@ a complete executable plan. An absent shared scheme or XCUITest app-host edge is
   Swift files passes changes on and no more), and which tests an Objective-C test target holds.
   Rollback: skip targets with no Swift file in `observePackage` again and drop the call to
   `linkDeclared`.
-- `SATS-V0-771`: (proposed 2026-12-22; V1-5826; delivery experimental) The permanent
+- `SATS-V0-771`: (accepted 2026-12-22 by the owner; V1-5826; delivery experimental) The permanent
   `cfamily:link-graph-unmodelled` entry MUST bear on every plan with a changed path no plugin owns,
   as before, and its hint MUST name the files whose code may read that path. Those are all files the
   C-family plugin owns and all files it owns nothing about but a C-family build can compile in:
@@ -350,7 +350,7 @@ a complete executable plan. An absent shared scheme or XCUITest app-host edge is
   is noise and not a missed read. Known unknowns: a program the C-family code starts, and a document
   a build step turns into a header. Non-goals: leaving the entry out, and the link graph itself.
   Rollback: drop `FrontierReaders` from the plugin's result, which removes the hint text.
-- `SATS-V0-772`: (proposed 2026-12-22; V1-5804; delivery experimental) A repository MAY declare in
+- `SATS-V0-772`: (accepted 2026-12-22 by the owner; V1-5804; delivery experimental) A repository MAY declare in
   `.corvint/swift-unmapped-sources.json` what its `.swift` files outside every target read. The file
   is one object of at most 64 KiB with exactly two members: `profile`, equal to
   `corvint-swift-unmapped-sources/0`, and `directories`, a list of 1 to 256 entries. An entry has
@@ -377,7 +377,7 @@ a complete executable plan. An absent shared scheme or XCUITest app-host edge is
   so a read the project left out of `reads` is not detected; `reason` puts that claim before a
   reviewer. Non-goals: entries for single files or patterns, and deriving `reads` from imports.
   Rollback: delete the declaration.
-- `SATS-V0-773`: (proposed 2026-12-22; V1-5804; delivery experimental) Each entry of an accepted
+- `SATS-V0-773`: (accepted 2026-12-22 by the owner; V1-5804; delivery experimental) Each entry of an accepted
   `SATS-V0-772` declaration MUST replace `swift:unmapped-source`, for the files it covers only, by
   the site entry `swift:unmapped-source:<directory>:check=<command>` of a unit
   `swift:unmapped:<directory>` that depends on every unit of the modules in `reads`. The entry bears
