@@ -49,8 +49,8 @@ divided by completed runs of the repository's named test workflow on default-bra
 named repository's values MUST be measured before the rule is hashed. The Playwright repository MUST
 additionally run browser E2E against a running application. (G12, review release-tasks 15)
 
-Suite time (proposed 2026-12-22, this whole paragraph; the owner approved only that the 30-minute
-limit is measured as elapsed CI time, in the answer quoted in PRR-V1-010). The suite time MUST be
+Suite time (accepted by the owner 2026-12-22, this whole paragraph: "accepted, go with your
+recommendations"). The suite time MUST be
 measured in the same way for all seven runners: it is the median elapsed time of the latest 20
 successful runs with a single attempt of the workflow that the green rate names, on the default
 branch, started by a push or a schedule. The latest runs are the latest ones created on or before
