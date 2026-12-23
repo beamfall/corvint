@@ -167,6 +167,7 @@ AFP-V0-880	docs/specs/affected-plan-python-playwright-v0.md	(experimental under 
 AFP-V0-881	docs/specs/affected-plan-python-playwright-v0.md	(experimental under the standing lane auto-accept, 2026-12-22; V1-5627) A token	standing	2026-12-22; V1-5627
 AFP-V0-882	docs/specs/affected-plan-python-playwright-v0.md	(experimental under the standing lane auto-accept, 2026-12-22; V1-5627) A	standing	2026-12-22; V1-5627
 AFP-V0-883	docs/specs/affected-plan-python-playwright-v0.md	(experimental under the standing lane auto-accept, 2026-12-22; V1-5627) A	standing	2026-12-22; V1-5627
+AFP-V0-884	docs/specs/affected-plan-python-playwright-v0.md	(proposed 2026-12-23; delivery experimental; V1-5627) A Python unit SHALL have	unrecorded	-
 AFP-V0-382	docs/specs/affected-plan-python-playwright-v0.md	(accepted under the owner's standing auto-accept (2026-10-11; GH #1640))	standing	2026-10-11; #1640
 AFP-V0-383	docs/specs/affected-plan-python-playwright-v0.md	(accepted under the owner's standing auto-accept (2026-10-11; GH #1640))	standing	2026-10-11; #1640
 AFP-V0-384	docs/specs/affected-plan-python-playwright-v0.md	(accepted under the owner's standing auto-accept (2026-10-11; GH #1640))	standing	2026-10-11; #1640
@@ -432,6 +433,8 @@ AFP-V0-780	docs/specs/affected-plan-selection-v0.md	(proposed 2026-12-22; delive
 AFP-V0-781	docs/specs/affected-plan-selection-v0.md	(proposed 2026-12-22; delivery experimental; V1-5013)	unrecorded	-
 AFP-V0-782	docs/specs/affected-plan-selection-v0.md	(proposed 2026-12-22; delivery experimental; V1-5013)	unrecorded	-
 AFP-V0-785	docs/specs/affected-plan-selection-v0.md	(proposed 2026-12-22; delivery experimental; V1-5013)	unrecorded	-
+AFP-V0-786	docs/specs/affected-plan-selection-v0.md	(proposed 2026-12-22; delivery experimental; V1-5013)	unrecorded	-
+AFP-V0-787	docs/specs/affected-plan-selection-v0.md	(proposed 2026-12-22; delivery experimental; V1-5013)	unrecorded	-
 AFP-V0-783	docs/specs/affected-plan-selection-v0.md	(proposed 2026-12-22; delivery experimental; V1-5655)	unrecorded	-
 AFP-V0-784	docs/specs/affected-plan-selection-v0.md	(proposed 2026-12-22; delivery experimental; V1-5655)	unrecorded	-
 AFP-V0-9710	docs/specs/affected-plan-selection-v0.md	(proposed 2026-11-13; delivery experimental; V1-5217)	unrecorded	-

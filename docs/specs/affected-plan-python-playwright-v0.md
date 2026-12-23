@@ -155,7 +155,9 @@ accepted before promotion.
   the one string Python joins them into, and the literals inside an f-string's replacement field
   belong to that f-string's text. A `%` conversion (`%s`, `%(name)d`) is computed text and its
   letter no part of a token: `'%s/a'` gives `/a`. Before anything but a slash the `%` may be plain
-  text, so the token is read both with the conversion and without it. A docstring is a literal
+  text, so the token is read both with the conversion and without it. A path-shaped
+  run that also holds `[`, `]`, `(`, `)` or `$` (`web/[id].tsx`) is a token as well; a name with a
+  blank is read as its parts. A docstring is a literal
   like any other; comments and code add
   nothing. A module whose literals do not tokenize SHALL be read whole. Before the rule a test that
   opened `.github/cishards/package-costs.json` was not selected for a change to that file. A token
@@ -199,6 +201,34 @@ accepted before promotion.
   repository. A token with a directory, a unit with tests, and one that another unit imports or
   runs keep the plain relation. Evidence: `TestAFPV0883LoneNameIsPlaced`,
   `TestIntegrationReadmesAreDocumentation_AFP_V0_830`. Rollback: drop that branch of `resolves`.
+- **AFP-V0-884:** (proposed 2026-12-23; delivery experimental; V1-5627) A Python unit SHALL have
+  an edge to the owner of every program file that a token of AFP-V0-880 names and to every module
+  that its literals launch, so a change to a program reached through any number of launches
+  selects the test that starts the first one. Program files end in `.py`, `.sh`, `.bash`,
+  `.bats`, `.zsh`, `.ksh`, `.js`, `.mjs`, `.cjs`, `.ts`, `.mts`, `.cts`, `.go`, `.rb`, `.swift`,
+  `.java` or `.kts`; a token with a slash and no extension names an owned script or a directory
+  with a `__main__.py`. The token names a file by its trailing components, at least two of them
+  unless it has one only or starts with `/` (`/work/gen.py`). A `_test.go` name without a
+  directory names no program, since `go run` refuses it. Any other `.go` name without a directory
+  names one only in a module that names a `go` command, or for a file beside the module. A
+  comment, and a string literal that is a statement of its own, launches nothing unless it holds
+  a doctest example (`>>>`); a module that does not tokenize is read whole. A module is launched by
+  an option that ends in `m`, by `run_module`, `import_module`, `find_spec` or `__import__`, or by
+  an import in the text after `-c`, and a dotted token counts as one. No launching call is required,
+  since the literal may go through a helper: an edge only adds selections. The graph visits each
+  unit once, so a cycle ends and a chain has no bound. A unit linked to more than `MaxPathsPerUnit`
+  files SHALL be linked to every owned file. A Python test that so reaches an unbounded reader is
+  named by its file in `.corvint/unbounded-readers.json` (AFP-V0-033), as a shell test is.
+  A name is no proof of a launch, so a file that tests reach only over such an edge SHALL count
+  as untested where AZU-V0-006 carries its readers to their callers. An edge adds nothing when
+  every test, make target and workflow job that reaches the module also reaches the launched unit
+  without a launch edge, both with and without the build-only edges of AFP-V0-2951; it SHALL then
+  be dropped, since it would only make Python take part in the plan.
+  Evidence: `TestAFPV0884LaunchesAreFollowed`, `TestAFPV0884PythonTestsAreRecordedByTheirFile`,
+  `TestAFPV0884DeletedProgramSelects`, `TestAFPV0884LaunchBoundFailsClosed`,
+  `TestAFPV0884NamesThatLaunchNothing`, `TestAFPV0884WhatNamesAProgram`,
+  `TestAFPV0884LaunchEdgeProvesNoCoverage`, `TestAFPV0884IdleLaunchAddsNothing`. Rollback: drop the
+  `linkLaunches` call in `UnitsSource`.
 
 Python non-goals: no interpreter, import hook, `sys.path` or `.pth` evaluation, packaging metadata
 (`pyproject.toml`, `setup.cfg`) or virtual-environment discovery; no pytest collection.
@@ -210,7 +240,12 @@ a change to the plugin module it names selects only the tests that import it. A 
 data file in a string literal is selected for it (AFP-V0-880), but the file stays an unowned
 unknown. A name built at run time (`ROOT / "docs" / name`, a glob, a `\N{...}` escape) records no
 token, and neither does a directory (AFP-V0-881): a change below it does not select the reader, and
-is reported as an unknown only when no unit owns the file. A module without tests that builds the
+is reported as an unknown only when no unit owns the file. The same names start no program under
+AFP-V0-884, nor does a one-word module name passed to a helper of another file, a script named
+by a directory alone, a Go file named without its directory where another file holds the `go`
+command, a Go test file so named (`go test x_test.go` in another working directory), a Go
+package run by its directory (`go run ./cmd/x`), or a program that text taken from `__doc__`
+starts. A module without tests that builds the
 repository root in code and reads the CEM sidecar there is not selected for it (AFP-V0-882), as
 before AFP-V0-880. A script that nothing imports and that joins a file name to directories named
 one by one (`ROOT / "docs" / "INDEX.json"`) names no Python frontier for that file (AFP-V0-883), as
@@ -763,6 +798,7 @@ hold or an unevaluable pattern keeps the omission unverified with its units name
 | AFP-V0-881 | `directoryTokens`, `trailingComponents` in `internal/liveverify/affected/python/path_tokens.go` | `TestAFPV0881OnlyAFileNameIsARead`, `TestAFPV0881DirectoryAndFileOfOneName` |
 | AFP-V0-882 | `placesEvidence` in `internal/liveverify/affected/readers.go`; `climbs` in `internal/liveverify/affected/python/path_tokens.go` | `TestAFPV0882ChangeEvidenceIsPlaced`, `TestSealCommitPlanIsBounded_V13898`, `TestSealOnlyCEMDeltaStaysBounded_V13571` |
 | AFP-V0-883 | `Graph.resolves` in `internal/liveverify/affected/readers.go` | `TestAFPV0883LoneNameIsPlaced`, `TestIntegrationReadmesAreDocumentation_AFP_V0_830` |
+| AFP-V0-884 | `launchedNames`, `linkLaunches`, `programNames` in `internal/liveverify/affected/python/launches.go`, called from `UnitsSource`; `dropIdleLaunches` and `provenReach` in `internal/liveverify/affected/graph.go` | `TestAFPV0884WhatNamesAProgram`, `TestAFPV0884LaunchEdgeProvesNoCoverage`, `TestAFPV0884IdleLaunchAddsNothing`, `TestAFPV0884LaunchesAreFollowed`, `TestAFPV0884DeletedProgramSelects`, `TestAFPV0884LaunchBoundFailsClosed`, `TestAFPV0884NamesThatLaunchNothing`, `TestAFPV0884PythonTestsAreRecordedByTheirFile` |
 
 ## Rollback
 

@@ -22,9 +22,10 @@ found nothing to refuse in any `*.gradle.kts` file of either repository.
 
 A string literal that names a listed directory is no read. One that names nothing listed is kept,
 because the change may delete its file. Docstrings are kept too, since a program may read one
-(`__doc__`). A scratch estimate over this repository (119 Python files, 10,755 tracked files)
-found that counting directories would give 7,831 files a new reader, 12,174 pairs of file and
-reader. The rule as built gives about 2,400 pairs, and at most 12 readers for one file.
+(`__doc__`); they launch nothing, though (AFP-V0-884). A scratch estimate over this repository (119
+Python files, 10,755 tracked files) found that counting directories would give 7,831 files a new
+reader, 12,174 pairs of file and reader. The rule as built gives about 2,400 pairs, and at most 12
+readers for one file.
 
 The repository's own plans showed one cost worth a rule. Four harnesses under `benchmarks/` name
 `.corvint/change.cem.json`, the sidecar of repositories they create. Every seal commit changes
@@ -54,7 +55,8 @@ file which runs any script it writes has all its here-documents scanned.
 
 A here-document with a quoted delimiter expands nothing when written, so its commands resolve
 against its own assignments first and the values the file gives, which it may inherit. `$0` there
-is the written script, so no directory form resolves.
+is the written script. Its own directory forms resolve beside the place it is written to, while a
+value the writing file computed keeps the writing file's directory (AFP-V0-787).
 
 `script/heavy.sh` runs scripts it writes, and it also keeps Perl programs in variables
 (`read -r -d '' slot_perl <<'PERL'`, then `perl -e "$slot_perl"`). Read as shell, those programs
@@ -82,8 +84,63 @@ now read rather than reported unknown, because an unknown would hold every scrip
 array default. `${#:-P}` is read too, which only adds. A quoted `}` and a `$(...)` inside a
 default end the word early, but the rest is then read as plain text, so no token is lost.
 
-A run target of the form `${F:?message}`, where the file sets `F`, still links nothing. No ticket
-of this lane covers it.
+The same silent miss existed for every other expansion form. One table test now holds each form,
+quoted and unquoted, as `bash X`, `source X`, `. X`, a direct run and a plain file operand. Each is
+read or holds the unit. The table was checked once against GNU bash 5.3.9: every row does yield
+the file name.
+
+## Repairs after the first review
+
+The first review found three silent misses and two slow scans.
+
+- The options of `bash`, `sh`, `dash`, `zsh` and `ksh` are parsed as each shell does, clustered and
+  separate, so the argument of `-o` or `--rcfile` is no script (AFP-V0-786).
+- A launch from a Python test is followed through the files it launches, with a cycle guard. Past
+  the bound the unit is linked to every owned file (AFP-V0-884). A name in a file is taken for a
+  launch, because telling the two apart needs the program's data flow. Four rules keep that cheap:
+  comments and docstrings launch nothing unless they hold a doctest example; a `.go` name without
+  a directory counts only in a module that names a `go` command, or for a file beside it; an edge
+  proves no coverage, so a file reached only over one still counts as untested where that widens;
+  and an edge that adds no test, make target or workflow job is dropped. Without the last rule the
+  harnesses under `benchmarks/` brought the Python frontiers into every plan.
+- A written script keeps the directory its writer computed, also when the body escapes `$` or the
+  writer exports the name (AFP-V0-787).
+- Holds of AFP-V0-783 are kept to changed text that may be a file name where it is opened.
+  A first version held any word whose values a bound cut, which added 629,436 selected pairs here.
+  Now each expansion of such a word is judged alone, and one that ends where a name ends
+  (`${dir%/}`, `${line%% *}`) reads as the plain value. A function's local name is its own.
+- `web/[id].tsx` is read as a path. A name with a space stays a declared limit.
+- The search for program variables is one pass over the text. On the reviewer's input:
+
+| Input | Base | Before the repair | Now |
+|---|---|---|---|
+| 28 KB | 16 ms | not measured | 23 ms |
+| 56 KB | 27 ms | not measured | 46 ms |
+| 115 KB | 64 ms | not measured | 92 ms |
+| 137 KB | 68 ms | 59.1 s | not measured |
+
+A chain of changed values (`V2=${V1%/}`) was slow too. The texts one file's words may visit are
+now bounded at 65,536, and a file past the bound is held. 55 KB take 494 ms (base 433 ms, before
+the bound 9.7 s). Cycles of copies are found in one pass: 32 KB take 40 ms (base 32 ms, before
+3.2 s). No script of the nine repositories compared reaches the bound.
+
+`internal/gradlemodules/taskblocks.go` still matches on all text before each block and stays
+quadratic: 12.5, 25 and 50 KB take 0.37, 1.4 and 5.6 s. Another lane owns that package now.
+
+### Requirement text edited in place
+
+This lane changed the text of AZU-V0-8920, AFP-V0-9971, GMS-V0-002 and GMS-V0-004. None is
+accepted. At the base `docs/specs/REQUIREMENTS.tsv` gives each the acceptance `unrecorded` with no
+decision, `docs/specs/INTENT-STATUS-FROZEN.tsv` names none, and no file under `docs/decisions/`
+does. The definition of AFP-V0-9971 says "proposed 2026-11-11". They stay edited in place.
+
+### Tests that now run on every change
+
+A held script is an unbounded reader, so its tests join every plan. The new holds come from paths
+cut with `%`, `#` or `/` and then opened. `.corvint/unbounded-readers.json` records each such test
+with its reason. Python tests are recorded by file: `.github/macos` holds two, and an entry by
+directory admits one. That needed one more case in `tools/unbounded-readers`, which already
+recorded shell tests by file.
 
 ## Measured precision
 
@@ -91,19 +148,25 @@ One plan per tracked file, base 56a2c602e against this lane, on the Linux host:
 
 | Repository | Files | Selected tests, base | Added | Removed | Unknowns added |
 |---|---|---|---|---|---|
-| this repository | 10,754 | 10,692,576 | 33,642 | 0 | 128 |
-| beamfall-android (6f110602) | 1,000 | 21,182 | 36 | 0 | 13 |
+| this repository | 10,754 | 10,692,576 | 28,028 | 0 | 130 |
+| beamfall-android (6f110602) | 1,000 | 21,182 | 1,982 | 0 | 991 |
 
-The counts are pairs of changed file and selected test. Python adds about 100 selections of its
-own tests here and all 36 in beamfall-android. Eight files, such as `.github/forward-rows/flaky.sh`,
-gain the tests of `internal/command/flows`. Every added unknown is a `LANGUAGE_FRONTIER`.
+The counts are pairs of changed file and selected test. Every added unknown is a
+`LANGUAGE_FRONTIER`.
 
-Shell adds 32,960 of the 33,642, all from four tests that join most plans:
-`script/proof-tour-test.sh`, `script/agent-preflight_test.sh`, `script/merge-drivers_test.sh` and
-`script/no-python-runtime-dependency_test.sh`. A plan here selects about 1,000 tests, so four more
-is 0.4%. `script/agent-preflight_test.sh` writes a fake `git` it then runs. `script/proof-tour.sh`
-writes Go and Markdown files below a computed directory and also runs programs named by variables;
-the plugin cannot tell the two names apart, so it scans those files as commands and holds the
-script as `shell:dynamic-source`. The other three tests inherit a hold over edges the base has. A
-rule that a written file needs `chmod` before a direct run could remove that hold, but a
-redirection onto an existing executable keeps its mode, so I did not add one.
+Here three shell tests make 24,262 of the 28,028: `script/proof-tour-test.sh`,
+`script/merge-drivers_test.sh` and `script/no-python-runtime-dependency_test.sh`. They join most
+plans, which hold about 1,000 tests. `script/proof-tour.sh` writes Go and Markdown files below a
+computed directory and also runs programs named by variables; the plugin cannot tell the two names
+apart, so it scans those files as commands and holds the script as `shell:dynamic-source`. A rule
+that a written file needs `chmod` before a direct run could remove that hold, but a redirection
+onto an existing executable keeps its mode, so I did not add one. Most of the rest are Python
+tests that launch programs.
+
+In beamfall-android two tests make 1,946 of the 1,982, and join nearly every plan:
+`script/test/gate_entrypoint_lifecycle_test.py`, which launches scripts that read computed paths,
+and `script/test/tv_quality_gate_test.sh`, whose script opens a path cut from a variable. The
+first is a Python test, so the Python frontier joins those plans too. That is the 991 unknowns.
+
+On nine repositories no unit lost a path, an import or a hold. Reading this repository's shell
+scripts takes 3.5 s (base 1.5 s) and its Python files 0.1 s (base 0.03 s).
