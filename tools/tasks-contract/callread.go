@@ -55,10 +55,16 @@ var (
 	// whose value is the name begins none.
 	openArgv = regexp.MustCompile(`(?:^|[^:\s])\s*["'` + "`" + `][^"'` + "`" + `\s]*` + tasksBinary + `["'` + "`" + `]\s*(?:,\s*[^,]+)*,\s*$`)
 
-	fenceLine = regexp.MustCompile("^\\s*(`{3,}|~{3,})(.*)$")
-	quoteMark = regexp.MustCompile(`^\s*(?:>\s?)+`)
-	listItem  = regexp.MustCompile(`^(\s*(?:[-*+]|\d+[.)])\s+)\S`)
-	codeSpan  = regexp.MustCompile("`([^`]+)`|<(?:code|pre|kbd|samp)>([^<]+)<")
+	// repositoryPath is what stands before the name in the repository's own name, not in a path to a file.
+	repositoryPath = regexp.MustCompile("(?i)(?:^|[\\s\"'`(\\[<=,:]|github\\.com[/:]|/repos/)beamfall/$")
+	repositoryRef  = regexp.MustCompile(`^[#@][\w.-]+`)
+
+	// shellPrefix is what may stand before the first word of a simple command.
+	shellPrefix  = `^\s*(?:[$%]\s+)?(?:\w+=\S*\s+)*(?:sudo\s+)?`
+	fetchCommand = regexp.MustCompile(shellPrefix + `(?:brew\s+(?:install|upgrade)|go\s+install|cd)\s`)
+	cloneCommand = regexp.MustCompile(shellPrefix + `git\s+clone\s`)
+	fetched      = regexp.MustCompile("^(?:@[\\w.+-]+)?[\\s)\"'`]*$")
+	cloned       = regexp.MustCompile("^[\"']?(?:\\s+[^\\s$]+)?[\\s)\"'`]*$")
 )
 
 // proseLeads are the words before a name that make it a mention inside a quoted sentence. Any other
@@ -120,8 +126,9 @@ func codeLines(text string, comments syntax, docstrings bool) []codeLine {
 	return lines
 }
 
-// withoutComment removes a comment line, or a comment after code. A "#!" line starts a program. A mark inside a quoted string is no
-// comment, and neither is one in a line whose quotes do not balance: that line is read whole.
+// withoutComment removes a comment line, or a comment after code. A "#!" line starts a program. A mark
+// inside a quoted string is no comment, and neither is one in a line whose quotes do not balance: that
+// line is read whole.
 func withoutComment(line string, comments syntax) string {
 	mark := map[syntax]string{hashComments: "#", slashComments: "//"}[comments]
 	if mark == "" || strings.HasPrefix(line, "#!") {
@@ -185,7 +192,7 @@ func callsIn(lines []codeLine, mention func(before, after string) bool) []call {
 	var calls []call
 	for _, l := range lines {
 		eachName(l.text, func(before, after string) {
-			if mention(before, after) {
+			if repository(before, after) || argumentOnly(before, after) || mention(before, after) {
 				return
 			}
 			if (l.quoted || inQuotes(before)) && afterProse(before) {
@@ -197,8 +204,8 @@ func callsIn(lines []codeLine, mention func(before, after string) bool) []call {
 	return calls
 }
 
-// eachName visits every place in text where the name corvint-tasks stands for the program: not a longer
-// name, a file, a directory or the repository beamfall/corvint-tasks.
+// eachName visits every place in text that holds the name corvint-tasks: not a longer name, a file or a
+// directory.
 func eachName(text string, visit func(before, after string)) {
 	for at := 0; ; {
 		m := tasksName.FindStringSubmatchIndex(text[at:])
@@ -207,10 +214,39 @@ func eachName(text string, visit func(before, after string)) {
 		}
 		before, after := text[:at+m[2]], text[at+m[3]:]
 		at += m[3]
-		if !otherName.MatchString(after) && !strings.HasSuffix(strings.ToLower(before), "beamfall/") {
+		if !otherName.MatchString(after) {
 			visit(before, after)
 		}
 	}
+}
+
+// repository reports whether the name is the repository beamfall/corvint-tasks: with nothing after it that
+// a program could take as an argument, alone in parentheses, or behind a word of prose. A path to a
+// file, such as ~/beamfall/corvint-tasks, is no repository.
+func repository(before, after string) bool {
+	if !repositoryPath.MatchString(before) {
+		return false
+	}
+	after = repositoryRef.ReplaceAllString(after, "")
+	lead := before[:len(before)-len("beamfall/")]
+	return len(strings.Fields(argvMarks.Replace(ownArguments(after)))) == 0 || afterProse(lead) ||
+		strings.HasSuffix(lead, " (") && strings.HasPrefix(after, ")")
+}
+
+// argumentOnly reports whether the name is the last argument of a command that installs, clones or
+// enters it, which starts nothing. A clone may name its directory.
+func argumentOnly(before, after string) bool {
+	command, after := before[strings.LastIndexAny(before, "|;&<>(`\n")+1:], ownArguments(after)
+	return fetchCommand.MatchString(command) && fetched.MatchString(after) ||
+		cloneCommand.MatchString(command) && cloned.MatchString(after)
+}
+
+// ownArguments cuts after where the simple command ends.
+func ownArguments(after string) string {
+	if end := callEnd.FindStringIndex(after); end != nil {
+		return after[:end[0]]
+	}
+	return after
 }
 
 func afterProse(before string) bool {
@@ -222,10 +258,7 @@ func afterProse(before string) bool {
 // commandName reads the one or two command words after the name, past the global flags and their
 // values. It returns "" when something else, such as a variable, stands where the command belongs.
 func commandName(after string) string {
-	if end := callEnd.FindStringIndex(after); end != nil {
-		after = after[:end[0]]
-	}
-	words := strings.Fields(argvMarks.Replace(after))
+	words := strings.Fields(argvMarks.Replace(ownArguments(after)))
 	for len(words) > 0 && strings.HasPrefix(words[0], "-") {
 		flag := words[0]
 		words = words[1:]
@@ -238,62 +271,6 @@ func commandName(after string) string {
 		n++
 	}
 	return strings.Join(words[:n], " ")
-}
-
-// markdownCalls reads code spans, fenced blocks and indented blocks. Prose about corvint-tasks is no
-// call, and neither is a span that holds only the name or a path to it.
-func markdownCalls(text string) []call {
-	var prose, code []string
-	fence, listIndent := "", 0
-	blank, indented := true, false
-	for line := range strings.SplitSeq(strings.ReplaceAll(text, "\r\n", "\n"), "\n") {
-		line = quoteMark.ReplaceAllString(line, "")
-		proseLine, codeLine := line, ""
-		mark := fenceLine.FindStringSubmatch(line)
-		width := len(line) - len(strings.TrimLeft(line, " \t"))
-		if strings.HasPrefix(line, "\t") {
-			width += 3
-		}
-		empty := strings.TrimSpace(line) == ""
-		switch {
-		case fence != "":
-			proseLine = ""
-			if mark != nil && strings.HasPrefix(mark[1], fence) && strings.TrimSpace(mark[2]) == "" {
-				fence = ""
-			} else {
-				codeLine = line
-			}
-		case empty:
-		case mark != nil:
-			fence, proseLine = mark[1], ""
-		case (blank || indented) && width >= listIndent+4:
-			proseLine, codeLine, indented = "", line, true
-		default:
-			indented = false
-			if item := listItem.FindStringSubmatch(line); item != nil {
-				listIndent = len(item[1])
-			} else if blank && width == 0 {
-				listIndent = 0
-			}
-		}
-		blank = empty
-		prose, code = append(prose, proseLine), append(code, codeLine)
-	}
-	calls := codeCalls(codeLines(strings.Join(code, "\n"), hashComments, false))
-	all := strings.Join(prose, "\n")
-	for _, m := range codeSpan.FindAllStringSubmatchIndex(all, -1) {
-		start, end := m[2], m[3]
-		if start < 0 {
-			start, end = m[4], m[5]
-		}
-		span := strings.Join(strings.Fields(all[start:end]), " ")
-		eachName(span, func(before, after string) {
-			if after != "" || strings.ContainsAny(before, " =$") {
-				calls = append(calls, call{1 + strings.Count(all[:start], "\n"), commandName(after)})
-			}
-		})
-	}
-	return calls
 }
 
 // goCalls reads the string literals of a Go file. A literal that is the name itself starts the program
@@ -348,6 +325,9 @@ func goCalls(text string) ([]call, bool) {
 					}
 					if after == "" {
 						after = argv.String()
+					}
+					if repository(before, after) {
+						return
 					}
 					calls = append(calls, call{line + i, commandName(after)})
 				})

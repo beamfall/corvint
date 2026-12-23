@@ -36,10 +36,12 @@ func TestTINV1013CallersUseListedCommands(t *testing.T) {
 		t.Error(failure)
 	}
 	// What ships to users calls listed commands only. The one entry is a wrapper that passes its
-	// caller's arguments on, so no command stands in it to be read.
-	shipped := map[string][]string{"examples/parity/sync.py": {unread}}
+	// caller's arguments on, so no command stands in it to be read. The one skill on the list,
+	// corvint-lane-flow, drives this repository's own lanes and is not the agent tasks skill.
+	const laneSkill = ".claude/skills/corvint-lane-flow/SKILL.md"
+	shipped := map[string][]string{"examples/parity/sync.py": {"line d0ea22ee62c6"}}
 	for file, commands := range outsideList {
-		if inTree(file, []string{"examples/", "integrations/"}) && !slices.Equal(slices.Sorted(maps.Keys(commands)), shipped[file]) {
+		if inTree(file, shippedTrees) && file != laneSkill && !slices.Equal(slices.Sorted(maps.Keys(commands)), shipped[file]) {
 			t.Errorf("%s ships to users, so it cannot be exempt", file)
 		}
 	}
@@ -89,6 +91,9 @@ func TestTINV1013UnlistedCommandIsNamed(t *testing.T) {
 		"examples/test_a.py":               {`run(["corvint-tasks", "queue", "snapshot"])`, true},
 		".github/workflows/a.yml":          {"  - run: " + shell, true},
 		"docs/specs/s.md":                  {markdown, false},
+		"docs/decisions/a.md":              {markdown, false},
+		"docs/guides/a.md":                 {markdown, true},
+		"docs/specs-new/a.md":              {markdown, true},
 		"docs/RELEASE-NOTES.md":            {markdown, false},
 		".agent-evidence/a.md":             {markdown, false},
 		".taskman/policy.json":             {`{"argv":["corvint-tasks","queue","snapshot"]}`, true},
@@ -162,15 +167,18 @@ func TestTINV1013UnreadableFileIsRefused(t *testing.T) {
 
 func TestTINV1013ExemptionsOnlyShrink(t *testing.T) {
 	commands := vendoredContract(t).commands
-	snapshot, unreadable := use{file: "docs/A.md", call: call{1, "queue snapshot"}}, use{file: "docs/A.md", call: call{2, unread}}
-	exempt := exemptions{"docs/A.md": {"queue snapshot": 1, unread: 1}}
+	snapshot, unreadable := use{file: "docs/A.md", call: call{1, "queue snapshot"}}, use{file: "docs/A.md", call: call{2, unread}, text: "T=corvint-tasks"}
+	exempt := exemptions{"docs/A.md": {"queue snapshot": 1, unreadable.key(): 1}}
 	for name, test := range map[string]struct {
 		uses []use
 		want []string
 	}{
-		"exact":              {[]use{snapshot, unreadable}, nil},
-		"one use more":       {[]use{snapshot, unreadable, snapshot}, []string{reasonCommandUnlisted + ": docs/A.md:1"}},
-		"one unread more":    {[]use{snapshot, unreadable, unreadable}, []string{reasonCommandUnread + ": docs/A.md:2"}},
+		"exact":           {[]use{snapshot, unreadable}, nil},
+		"one use more":    {[]use{snapshot, unreadable, snapshot}, []string{reasonCommandUnlisted + ": docs/A.md:1"}},
+		"one unread more": {[]use{snapshot, unreadable, unreadable}, []string{reasonCommandUnread + ": docs/A.md:2"}},
+		"swapped unread": {[]use{snapshot, {file: "docs/A.md", call: call{2, unread}, text: "corvint-tasks $X"}},
+			[]string{"stale-exemption: docs/A.md", reasonCommandUnread + ": docs/A.md:2"}},
+		"moved unread":       {[]use{snapshot, {file: "docs/A.md", call: call{9, unread}, text: "\tT=corvint-tasks\r"}}, nil},
 		"another file":       {[]use{snapshot, unreadable, {file: "docs/B.md", call: call{3, "queue snapshot"}}}, []string{reasonCommandUnlisted + ": docs/B.md:3"}},
 		"one use fewer":      {[]use{unreadable}, []string{"stale-exemption: docs/A.md"}},
 		"no use of anything": {nil, []string{"stale-exemption: docs/A.md", "stale-exemption: docs/A.md"}},
@@ -275,6 +283,123 @@ func TestTINV1013CommandsAreRead(t *testing.T) {
 		{"a.js", "const tool = 'corvint-tasks'", "1 " + none},
 		{"a.go", "package a\n\nvar c = exec.Command(\"corvint-tasks\", args...)", "3 " + none},
 		{"a.go", "package a\n\nconst tool = \"corvint-tasks\"", "3 " + none},
+
+		// A version, an issue number, an installer or a clone names the product (Markdown).
+		{"a.md", "pairs with `corvint-tasks 1.0.0`, `corvint-tasks 1.0.x` and `corvint-tasks v1.0.0-rc.1`", ""},
+		{"a.md", "`corvint-tasks#4`, `corvint-tasks@latest` and `corvint-tasks@v1.0.0`", ""},
+		{"a.md", "`corvint-tasks --version` or `corvint-tasks --help`", ""},
+		{"a.md", "```sh\nV=\"$(corvint-tasks --version)\"\ncorvint-tasks --help | less\n```", ""},
+		{"a.md", "```sh\nbrew install corvint-tasks\n$ sudo brew install --cask corvint corvint-tasks\n```", ""},
+		{"a.md", "```sh\ngo install github.com/Beamfall/corvint-tasks/cmd/corvint-tasks@latest\n```", ""},
+		{"a.md", "`GOBIN=/x go install example.com/corvint-tasks@v1.0.0`", ""},
+		{"a.md", "```sh\ngit clone https://github.com/beamfall/corvint-tasks dir && cd \"$HOME/corvint-tasks\"\n```", ""},
+		{"a.sh", "brew install corvint-tasks", ""},
+		{"a.md", "`brew install corvint-tasks`", ""},
+		{"a.md", "```\nx && brew install corvint-tasks; go install x/corvint-tasks\n```", ""},
+
+		// One word more makes it a call.
+		{"a.md", "`corvint-tasks 1.0.0 widen`", "1 " + none},
+		{"a.md", "`corvint-tasks 1.0.0-rc.1 $X`", "1 " + none},
+		{"a.md", "`corvint-tasks 7`", "1 " + none},
+		{"a.md", "`corvint-tasks @widen`", "1 " + none},
+		{"a.md", "`corvint-tasks --version widen`", "1 widen"},
+		{"a.md", "`corvint-tasks --help $X`", "1 " + none},
+		{"a.md", "`corvint-tasks 1.0.0 && corvint-tasks widen`", "1 widen"},
+		{"a.md", "```\nbrew install corvint-tasks widen\n```", "2 widen"},
+		{"a.md", "```\nbrew install corvint-tasks && corvint-tasks widen\n```", "2 widen"},
+		{"a.md", "```\nbrew install \"$(corvint-tasks widen)\"\n```", "2 widen"},
+		{"a.md", "```\necho brew install corvint-tasks\n```", "2 " + none},
+		{"a.md", "```\ngo run example.com/corvint-tasks@latest widen\n```", "2 " + none},
+		{"a.md", "```\ngit clone x/corvint-tasks dir widen\n```", "2 dir widen"},
+		{"a.md", "```\ncd x; corvint-tasks widen\n```", "2 widen"},
+		{"a.sh", "corvint-tasks 1.0.0", "1 " + none},
+		{"a.sh", "corvint-tasks --version", "1 " + none},
+
+		// The repository's name is a mention, unless a command follows or it is a path to a file.
+		{"a.md", "`beamfall/corvint-tasks#4` and `github.com/beamfall/corvint-tasks@v1`", ""},
+		{"a.sh", "gh pr list -R beamfall/corvint-tasks | cat", ""},
+		{"a.sh", "gh issue view beamfall/corvint-tasks#4", ""},
+		{"a.md", "`see beamfall/corvint-tasks`", ""},
+		{"a.md", "an open ` before beamfall/corvint-tasks", ""},
+		{"a.go", "package a\n\nconst repo = \"github.com/Beamfall/corvint-tasks\"", ""},
+		{"a.sh", `echo "run it (beamfall/corvint-tasks) before the spec in beamfall/corvint-tasks but not after"`, ""},
+		{"a.sh", "x=$(beamfall/corvint-tasks) widen", "1 widen"},
+		{"a.sh", "x (beamfall/corvint-tasks widen)", "1 widen"},
+		{"a.md", "```\n~/beamfall/corvint-tasks widen\n```", "2 widen"},
+		{"a.md", "`beamfall/corvint-tasks widen`", "1 widen"},
+		{"a.md", "```\nbeamfall/corvint-tasks $X\n```", "2 " + none},
+		{"a.sh", "T=~/beamfall/corvint-tasks", "1 " + none},
+		{"a.json", `{"argv":["/x/beamfall/corvint-tasks","widen"]}`, "1 widen"},
+		{"a.go", "package a\n\nvar c = exec.Command(\"beamfall/corvint-tasks\", \"widen\")", "3 widen"},
+
+		// Code by the rules of CommonMark.
+		{"a.md", "# Title\n    corvint-tasks widen", "2 widen"},
+		{"a.md", "# Title\n    sudo corvint-tasks widen", "2 widen"},
+		{"a.md", "***\n    sudo corvint-tasks widen", "2 widen"},
+		{"a.md", "Title\n===\n    corvint-tasks widen", "3 widen"},
+		{"a.md", "text\n\n---\n    corvint-tasks widen", "4 widen"},
+		{"a.md", "```\nx\n```\n    corvint-tasks widen", "4 widen"},
+		{"a.md", "<b>x</b>\n    sudo corvint-tasks widen", "2 widen"},
+		{"a.md", "| a |\n    sudo corvint-tasks widen", "2 widen"},
+		{"a.md", "-     corvint-tasks widen", "1 widen"},
+		{"a.md", "-\n      corvint-tasks widen", "2 widen"},
+		{"a.md", "- a\n  - b\n\n  text\n\n      sudo corvint-tasks widen", "6 widen"},
+		{"a.md", "- a\n\ntext\n\n    sudo corvint-tasks widen", "5 widen"},
+		{"a.md", ">     corvint-tasks widen", "1 widen"},
+		{"a.md", "text\n\n    > corvint-tasks widen", "3 widen"},
+		{"a.md", "- ```sh\n  corvint-tasks widen\n  ```", "2 widen"},
+		{"a.md", "1. > ```\n   > corvint-tasks widen\n   > ```", "2 widen"},
+		{"a.md", "```\n> ```\ncorvint-tasks widen\n```", "3 widen"},
+		{"a.md", "> ```\n> a\n\n```\ncorvint-tasks widen\n```", "5 widen"},
+		{"a.md", "- ```\n  a\n\n```\ncorvint-tasks widen\n```", "5 widen"},
+		{"a.md", "text\n\n    ```\n\n```\ncorvint-tasks widen\n```", "6 widen"},
+		{"a.md", "```\n    ```\ncorvint-tasks widen\n```", "3 widen"},
+		{"a.md", "<!--\n```\n-->\n```\ncorvint-tasks widen\n```", "5 widen"},
+		{"a.md", "<!--\n-->\n`corvint-tasks widen`", "3 widen"},
+		{"a.md", "<!-- note\ncorvint-tasks widen\n-->", ""},
+		{"a.md", "<!-- note\n\n`corvint-tasks widen`\n-->", ""},
+		{"a.md", "<!--\n\n    corvint-tasks widen", "3 widen"},
+
+		// Spans.
+		{"a.md", "```corvint-tasks widen``` is a span\nand prose of corvint-tasks follows", "1 widen"},
+		{"a.md", "```a``` first\n\n```\ncorvint-tasks widen\n```", "4 widen"},
+		{"a.md", "``corvint-tasks widen ` 1``", "1 widen"},
+		{"a.md", "a stray ` here\n\n`corvint-tasks widen`", "3 widen"},
+		{"a.md", "| a ` b |\n| `corvint-tasks widen` |", "2 widen"},
+		{"a.md", "- a stray `\n- `corvint-tasks widen`", "2 widen"},
+		{"a.md", "# a stray ` here\n`corvint-tasks widen`", "2 widen"},
+		{"a.md", "> a stray ` here\n`corvint-tasks widen`", "2 widen"},
+		{"a.md", "``corvint-tasks ` widen``", "1 widen"},
+		{"a.md", "an escaped \\` and `corvint-tasks widen`", "1 widen"},
+
+		// HTML code elements.
+		{"a.md", "<code class=\"x\">corvint-tasks widen</code>", "1 widen"},
+		{"a.md", "a <CODE>corvint-tasks widen</CODE> and <tt>corvint-tasks claim</tt>", "1 widen,1 claim"},
+		{"a.md", "<code>corvint-tasks <b>widen</b></code>", "1 widen"},
+		{"a.md", "<code>corvint-tasks</code>", ""},
+		{"a.md", "<code\n  class=\"x\">corvint-tasks\nwiden</code>", "2 widen"},
+		{"a.md", "text\n<pre class=\"x\"><code>\ncorvint-tasks claim\ncorvint-tasks widen\n</code></pre>", "3 claim,4 widen"},
+		{"a.md", "the `<code>` tag, then prose of corvint-tasks widen", ""},
+
+		// Where the text does not show whether the name stands in code, it is read.
+		{"a.md", "an open ` before corvint-tasks widen", "1 " + none},
+		{"a.md", "a `corvint-tasks widen", "1 " + none},
+		{"a.md", "a ` b `corvint-tasks widen`", "1 " + none},
+		{"a.md", "text\n    ```\nsudo corvint-tasks widen", "3 " + none},
+		{"a.md", "an <code>open corvint-tasks widen", "1 widen"},
+		{"a.md", "``` corvint-tasks widen\n```", "1 widen"},
+		{"a.md", "1. Run:\n\n    corvint-tasks widen", "3 widen"},
+		{"a.md", "Run:\n    $ corvint-tasks widen", "2 widen"},
+		{"a.md", "- ```\ncorvint-tasks widen\n  ```", "2 widen"},
+		{"a.md", "```\n# corvint-tasks widen\n```", "2 widen"},
+
+		// Prose stays prose.
+		{"a.md", "- a\n  - b\n    corvint-tasks widens in b", ""},
+		{"a.md", "- a\n  - corvint-tasks widens in b", ""},
+		{"a.md", "-\n     prose of corvint-tasks widen", ""},
+		{"a.md", "text wraps\n    and prose of corvint-tasks widen", ""},
+		{"a.md", "```\ntrue # corvint-tasks widen\n```", ""},
+		{"a.md", "> - a\n>   - b\n>\n>     prose of corvint-tasks widen", ""},
 	} {
 		calls, ok := readCalls(test.name, test.text)
 		if !ok {

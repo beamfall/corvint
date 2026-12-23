@@ -163,8 +163,9 @@ func checkManifest(name string) (stable bool, source string, refusals []refusal)
 	return ok && v.pre == "", source, refusals
 }
 
-// checkCheckout refuses a checkout other than the commit the candidate was built from: the callers and
-// the pins are read from it.
+// checkCheckout refuses a checkout other than the commit the candidate was built from: the callers are
+// read from it. The pins are those this program was built with, so build it from the same checkout, as
+// "make tasks-release-check" does.
 func checkCheckout(ctx context.Context, root, source string) []refusal {
 	head, err := git(ctx, root, "rev-parse", "HEAD")
 	if err != nil {

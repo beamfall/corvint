@@ -21,13 +21,18 @@ var shippedTrees = []string{"examples/", "integrations/", ".claude/skills/"}
 // recordTrees hold tickets, evidence, benchmark data, decisions, plans, specs and build-log entries,
 // which record what was run at the time and call nothing. This tool names the program it looks for.
 var recordTrees = []string{".agent-evidence/", ".corvint/changes/", ".taskman/releases/", ".taskman/tickets/",
-	"benchmarks/results/", "benchmarks/untouched-repository-v1/*/", "docs/*/", "docs/RELEASE-NOTES", "tools/tasks-contract/"}
+	"benchmarks/results/", "benchmarks/untouched-repository-v1/*/", "docs/agent-memory/", "docs/build-log/",
+	"docs/decisions/", "docs/experiments/", "docs/plans/", "docs/specs/", "docs/RELEASE-NOTES", "tools/tasks-contract/"}
 
 // testFile matches tests, which run a stub in place of corvint-tasks.
 var testFile = regexp.MustCompile(`(?:_test\.[a-z]+|\.test\.[a-z]+|(?:^|/)test_[^/]*\.py)$|(?:^|/)testdata/`)
 
-// unread is how outsideList names a place where no command can be read.
-const unread = ""
+// unread is the command of a place where no command can be read. outsideList names such a place by
+// unreadLine and the digest of its line, so that another use cannot take its entry.
+const (
+	unread     = ""
+	unreadLine = "line "
+)
 
 // exemptions counts, for each file, the uses of each command the Tasks list does not contain.
 type exemptions map[string]map[string]int
@@ -37,24 +42,24 @@ type exemptions map[string]map[string]int
 // place where the name stands alone: a variable that holds it, a wrapper that passes its arguments on,
 // or a value that names the product and starts nothing. The check cannot see what such a variable or
 // wrapper runs later. The list only shrinks: one use more is refused, and so is an entry that counts
-// more uses than there are.
+// more uses than there are. An edited line needs its new digest, which the refusal prints.
 var outsideList = exemptions{
 	".claude/skills/corvint-lane-flow/SKILL.md": {"ticket delivery-screen": 1},
 	"ROADMAP.md": {"release list": 1},
 	"docs/LANE-ORCHESTRATION.md": {"dispatch": 1, "queue parity": 1, "queue snapshot": 2, "ticket delivery-screen": 2,
 		"ticket digest": 2, "ticket orphan-lanes": 1, "ticket recur": 1, "ticket similar": 1, "widen": 1,
-		"work deliver": 1, "work start": 1, unread: 1},
+		"work deliver": 1, "work start": 1, "line 541ca6ba1ae4": 1},
 	"docs/SELF-DEVELOPMENT.md":          {"criterion-binding capture": 1},
-	"examples/parity/sync.py":           {unread: 1},
-	"internal/capcatalog/catalog.json":  {unread: 2},
-	"internal/capcatalog/mcp.go":        {unread: 2},
-	"internal/update/update.go":         {unread: 1},
-	"script/agent-preflight.sh":         {unread: 1},
+	"examples/parity/sync.py":           {"line d0ea22ee62c6": 1},
+	"internal/capcatalog/catalog.json":  {"line 52865fa2576d": 1, "line b8361e439c78": 1},
+	"internal/capcatalog/mcp.go":        {"line 2859b204230a": 1, "line 5ba9818d62a5": 1},
+	"internal/update/update.go":         {"line 5f8ea8f4fbc9": 1},
+	"script/agent-preflight.sh":         {"line 40c1bfcdfe2c": 1},
 	"script/lane-dispatch-check.sh":     {"ticket orphan-lanes": 2},
 	"script/lane-dispatch.sh":           {"queue snapshot": 2, "ticket delivery-screen": 2},
-	"script/lane-host-tt-verify.sh":     {unread: 1},
-	"script/lane-stage-inputs.sh":       {"queue snapshot": 1, unread: 1},
-	"script/lane-transcript-metrics.py": {unread: 1},
+	"script/lane-host-tt-verify.sh":     {"line 965229ec9cf0": 1},
+	"script/lane-stage-inputs.sh":       {"queue snapshot": 1, "line ff4813a72e26": 1},
+	"script/lane-transcript-metrics.py": {"line 830ddec92080": 1},
 	"script/pr-landing-watch.sh":        {"ticket closeout-debt": 1},
 	"script/ticket-gate.sh":             {"ticket recur": 1, "ticket reopen": 1},
 }
@@ -64,6 +69,15 @@ type use struct {
 	file string
 	call
 	fault string
+	text  string // the line the use begins on
+}
+
+// key is how outsideList names the use in its file.
+func (u use) key() string {
+	if u.command != unread {
+		return u.command
+	}
+	return unreadLine + digest([]byte(strings.TrimSpace(u.text)))[:12]
 }
 
 // trackedFile is one entry of the Git index.
@@ -136,8 +150,9 @@ func callerUses(files fs.FS, list []trackedFile) ([]use, error) {
 		if !ok {
 			uses = append(uses, use{file: f.name, fault: "names corvint-tasks, but the check cannot read this kind of file"})
 		}
+		lines := strings.Split(text, "\n")
 		for _, c := range calls {
-			uses = append(uses, use{file: f.name, call: c})
+			uses = append(uses, use{file: f.name, call: c, text: lines[c.line-1]})
 		}
 	}
 	return uses, nil
@@ -160,11 +175,12 @@ func checkCallers(commands []supportedCommand, exempt exemptions, uses []use) []
 		if counted[u.file] == nil {
 			counted[u.file] = map[string]int{}
 		}
-		counted[u.file][u.command]++
+		key := u.key()
+		counted[u.file][key]++
 		switch {
-		case counted[u.file][u.command] <= exempt[u.file][u.command]:
+		case counted[u.file][key] <= exempt[u.file][key]:
 		case u.command == unread:
-			failures = append(failures, fmt.Sprintf("%s: %s starts corvint-tasks, but no command can be read there", reasonCommandUnread, at))
+			failures = append(failures, fmt.Sprintf("%s: %s starts corvint-tasks, but no command can be read there (%s)", reasonCommandUnread, at, key))
 		default:
 			failures = append(failures, fmt.Sprintf("%s: %s calls %q, which %s does not list", reasonCommandUnlisted, at, "corvint-tasks "+u.command, commandsFile))
 		}
@@ -181,8 +197,8 @@ func checkCallers(commands []supportedCommand, exempt exemptions, uses []use) []
 }
 
 func shown(command string) string {
-	if command == unread {
-		return "corvint-tasks without a readable command"
+	if strings.HasPrefix(command, unreadLine) {
+		return "corvint-tasks without a readable command, " + command
 	}
 	return strconv.Quote("corvint-tasks " + command)
 }

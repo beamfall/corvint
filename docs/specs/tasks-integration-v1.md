@@ -116,7 +116,8 @@ The release check trusts the conformance record as input. It reads the record's 
 compares them with the paired tag, the pin and the official origin of the local corvint-tasks clone.
 It does not prove who made the record. A person who can run the check can also write a false record,
 or point a local clone at the official address and add a false tag. TIN-V1-001 asks that a record
-exists for the paired tag and reports every check passed. It asks for no signature.
+exists for the paired tag and reports every check passed. It asks for no signature. The check also
+does not prove that the paired tag is on the Tasks `main` branch, which TIN-V1-002 names.
 
 ### Proposed amendment to TIN-V1-013
 
@@ -129,10 +130,25 @@ text to add to TIN-V1-013:
 > Files that only drive this repository's own development MAY use an unlisted command when the
 > check names the file, the command and the number of uses in one list. The check MUST print that
 > list on every pass. It MUST fail when a file has more uses than listed or fewer. A use whose
-> command cannot be read is listed the same way: a variable that holds the program's name, a
-> wrapper that passes its arguments on, or a value that only names the product. The I1
-> gate example, the integrations and the agent tasks skill MUST NOT be on the list for an unlisted
-> command.
+> command cannot be read is listed with a digest of its line, so that no other use can take its
+> place: a variable that holds the program's name, a wrapper that passes its arguments on, or a value
+> that only names the product. The I1 gate example, the integrations and the agent tasks skill MUST
+> NOT be on the list for an unlisted command.
+>
+> A place that only names the product starts nothing and needs no listed command. In Markdown code
+> that is the name followed by nothing but a version, `@VERSION`, `#NUMBER`, `--version` or `--help`.
+> In every file it is the repository name `beamfall/corvint-tasks` with no argument after it, alone in
+> parentheses, or behind a word of prose such as "in" or "the". It is also the name as the last
+> argument of `brew install`, `brew upgrade`, `go install`, `git clone` or `cd`; a clone may also name
+> its directory. Where Markdown does not show whether the name stands in code,
+> the check MUST read it as code and fail if it finds no listed command there.
+>
+> Records of past work are not callers: tickets, change folders, evidence, benchmark results, release
+> notes and the directories `agent-memory`, `build-log`, `decisions`, `experiments`, `plans` and
+> `specs` under `docs/`. Any other directory under `docs/` is read.
+
+The list names one skill, `corvint-lane-flow`, which drives this repository's own lanes. It is not
+the agent tasks skill, which change `agent-packages` adds later.
 
 The check already works this way. It cannot see what a listed variable or wrapper runs later. If the
 owner refuses the amendment, those commands go on the corvint-tasks list or the files stop using
