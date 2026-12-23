@@ -59,7 +59,7 @@ One added line in `Sources/BeamfallWatchCore/WatchApprovalsModel.swift`, planned
 So the phases no longer keep the whole Swift suite, but this change still runs it. The same probe in
 one file of each target of the package, with both declarations, gave:
 
-- Each of the 23 source targets still bears an entry that adds the whole Swift suite.
+- Each of the 23 source targets probed still bears an entry that adds the whole Swift suite.
   `swift:overlapping-target-membership` bears for 21, because the Xcode project compiles the same
   files. The other two, `BeamfallListenerCore` and `BeamfallListener`, bear the preview directory,
   which copies them.
@@ -71,6 +71,10 @@ one file of each target of the package, with both declarations, gave:
 | Before: `swift test`, warm build after the probe edit | 283.1 s | 3,808 XCTest, 1 failure |
 | After: `swift test --filter` for the selected target | not run | |
 
-The host was busy, with a load average of 62 to 68, so the time is an upper bound. The failure is
+The host was busy, with a load average of 62 to 68, so a quiet host should need less. The failure is
 `ManagerCapabilityParityTests`, which the entry of 2026-12-20 already lists as environmental. The
 filtered run waits for a quiet host, so task 3.1 stays open.
+
+The plan's `selectionVerdict` names the tier `full` for Swift in every one of these cases, also where
+no entry bears. The planner gives that tier to every language outside Go and Gradle that no contract
+runner runs, so the entries and the selected tests show the difference, not the tier.
