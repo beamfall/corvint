@@ -18,7 +18,7 @@ import (
 func replayFixture() (safetyReceipt, plan, plan, map[string]map[int]bool) {
 	old := plan{Selected: []selection{{UnitID: "go:a", Tests: []string{"a_test.go"}}}, Excluded: []selection{{UnitID: "go:b"}}, Unknown: []unknown{}}
 	now := old
-	r := safetyReceipt{Merge: strings.Repeat("a", 40), Parent: strings.Repeat("b", 40), MutationComplete: true,
+	r := safetyReceipt{Format: recordFormat, Merge: strings.Repeat("a", 40), Parent: strings.Repeat("b", 40), MutationComplete: true,
 		ParentSuite: suite{Revision: strings.Repeat("b", 40), Complete: true, Inventory: []string{"go:a", "go:b"}, Results: []observation{{"go:a", "TestA", "pass"}, {"go:b", "TestB", "pass"}}},
 		MergeSuite:  suite{Revision: strings.Repeat("a", 40), Complete: true, Inventory: []string{"go:a", "go:b"}, Results: []observation{{"go:a", "TestA", "pass"}, {"go:b", "TestB", "pass"}}},
 		Mutants:     []mutant{{ID: "mutant-1", Side: "merge", Path: "a.go", Line: 2, KilledBy: []observation{{Unit: "go:a", Test: "TestA"}}}},
@@ -211,7 +211,7 @@ func TestSafetyHonorsSelectionTestFilter_AZU_V0_009(t *testing.T) {
 // AZU-V0-8903: missing, incomplete, wrong-revision, unbound mutation and
 // unknown test evidence cannot turn an unobserved safety run into acceptance.
 func TestSafetyRefusesIncompleteEvidence_AZU_V0_8903(t *testing.T) {
-	for _, kind := range []string{"missing-suite", "wrong-revision", "missing-mutation", "unchanged-line", "unknown-killer", "duplicate-result", "missing-result", "dropped-test-in-unit", "wrong-inventory"} {
+	for _, kind := range []string{"missing-suite", "wrong-revision", "missing-mutation", "unchanged-line", "unknown-killer", "duplicate-result", "missing-result", "dropped-test-in-unit", "wrong-inventory", "no-format", "older-format"} {
 		t.Run(kind, func(t *testing.T) {
 			r, old, now, lines := replayFixture()
 			switch kind {
@@ -219,6 +219,10 @@ func TestSafetyRefusesIncompleteEvidence_AZU_V0_8903(t *testing.T) {
 				r.MergeSuite.Complete = false
 			case "wrong-revision":
 				r.Parent = "other"
+			case "no-format":
+				r.Format = 0
+			case "older-format":
+				r.Format = recordFormat - 1
 			case "missing-mutation":
 				r.MutationComplete = false
 			case "unchanged-line":

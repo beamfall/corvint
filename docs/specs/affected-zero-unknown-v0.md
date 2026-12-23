@@ -1000,14 +1000,18 @@ lanes and external full-suite/mutation observations at every historical revision
   test skipped at the merge cannot kill either: it SHALL be counted, and does not keep the receipt
   incomplete. `--budget` SHALL stop new units only; finished units SHALL be kept and reused for
   the same merge, corvint binary, replay tool, Go settings and host. A mutant SHALL count as not
-  compiling only when its build ended by itself and printed nothing but compiler messages, one of
-  them about the mutated file. A build that failed in another way SHALL leave the mutant
-  unresolved: it is listed with the reason, is still counted, keeps the receipt incomplete and is
-  built again by the next run. A unit that did not end by itself, whose test binary was not built
-  or whose failure names an operating-system error SHALL have no outcome in any phase, SHALL name
-  no killer and SHALL run again. Under a mutant that itself builds, compiler messages about a
-  package that uses it are an outcome, and so is Go's own test timeout. Retained records SHALL
-  name their format, and a record of another format or of none SHALL be ignored. An interrupt
+  compiling only when its build ended by itself and its output proves that the compiler refused
+  the mutated package: every message stands under the header that Go prints for that package, and
+  one of them is about the mutated file, below its imports. A message at an import declaration
+  SHALL never be that proof, because no mutant changes one and Go reports a package it cannot load
+  there. A build that failed in another way SHALL leave the mutant unresolved: it is listed with
+  the reason, is still counted, keeps the receipt incomplete and is built again by the next run. A
+  unit that did not end by itself, whose test binary was not built or whose failure names an
+  operating-system error SHALL have no outcome in any phase, SHALL name no killer and SHALL run
+  again. The one exception is a mutant that itself builds and breaks a package that uses it: the
+  same proof, for a package of the module, is an outcome. Go's own test timeout under a mutant is
+  one too. Retained records and receipts SHALL name their format. A record of another format or of
+  none SHALL be ignored, and such a receipt SHALL be refused. An interrupt
   SHALL end the build and test processes and record nothing for them, and a second run SHALL
   refuse an output directory in use. The command SHALL print the projected time for the merge and
   for the list. The list time is scaled from the merges whose mutants are counted, and the output
@@ -1538,7 +1542,7 @@ beside source alternatives, ESM parity and the unsupported-form frontier.
 | AZU-V0-10040 | V1-5109 | `internal/selectionpolicy`, `internal/testrunner/killswitch`; `TestRSPV0037SamplingRateHasNoDefault`, `TestRSPV0015PolicyIsDecodedStrictly`, `TestRSPV0037ConfirmedMissForcesItsRunner`, `TestRSPV0015UnreadablePolicyForcesEveryRunner`, `TestRSPV0015SharedPolicyTable`, `TestRSPV0037ConfirmedMissEndsARunningWatch`, `TestRunStopsWhenBlockedBetweenPlans`, `TestRSPV0037ForceWidensTheSwitch`, `TestRSPV0037ConfirmedMissRunsEveryTestOfItsRunner`, `TestRSPV0037AChangeCannotClearItsOwnMiss`, `TestRSPV0037AbsentBaseKeepsThePlannersAnswer`, `TestRSPV0037SnapshotReadsThePolicyAtItsBase` |
 | AZU-V0-10041 | V1-5109 | `internal/gateselect/qualified.go`, `script/heavy.sh`, `tools/selection-miss`; `TestRSPV0037StatedNamesTheFirstUnstatedBlock`, `TestRSPV0038LocalSelectionIsNeverNarrowerThanCI`, `TestRSPV0037ConfirmedMissFallsBack`, `TestRSPV0038OnlyTheExactOtherRunnerMissIsDropped`, `TestRSPV0038ConfirmedMissReachesEveryPlan`, `TestRSPV0038CIPlanAndShardHonourTheMiss`; `script/lane-scripts_test.sh` policy group, over `internal/selectionpolicy/testdata/policies.tsv` |
 | AZU-V0-10042 | V1-5109 | `tools/selection-miss`; `TestRSPV0037SamplingNeedsTheOwnersRate`, `TestRSPV0057OnlyAConfirmedMissIsRecorded` |
-| AZU-V0-10043 | V1-4692 | `tools/affected-zero-unknown-replay`; `TestReplayFollowsRewrittenHistory_AZU_V0_10043`, `TestReplayRemovesEarlierReport_AZU_V0_10043`, `TestReplayPartsCoverTheList_AZU_V0_10043`, `TestReplayIncompleteRemainsUnaccepted_AZU_V0_8903` (a part with complete evidence), `TestObserveProducesReceipt_AZU_V0_10043`, `TestKillersIncludeCutOffTests_AZU_V0_10043`, `TestCountMutantsContinues_AZU_V0_10043`, `TestCandidatesNameUnmutatedFiles_AZU_V0_10043`, `TestObserveStoppedBinary_AZU_V0_10043`, `TestObserveListsFailingTests_AZU_V0_10043`, `TestObserveInterrupt_AZU_V0_10043`, `TestObserveRefusesSharedOut_AZU_V0_10043`, `TestHostKeySeparatesRecords_AZU_V0_10043`, `TestObserveInterruptedBuild_AZU_V0_10043`, `TestObserveBuildEndedByHost_AZU_V0_10043`, `TestObserveUnitEndedByHost_AZU_V0_10043`, `TestObserveIgnoresOldVerdicts_AZU_V0_10043`, `TestCompileErrorIsProven_AZU_V0_10043`, `TestObserveCompilerNotices_AZU_V0_10043`; the full historical observation remains NOT_RUN |
+| AZU-V0-10043 | V1-4692 | `tools/affected-zero-unknown-replay`; `TestReplayFollowsRewrittenHistory_AZU_V0_10043`, `TestReplayRemovesEarlierReport_AZU_V0_10043`, `TestReplayPartsCoverTheList_AZU_V0_10043`, `TestReplayIncompleteRemainsUnaccepted_AZU_V0_8903` (a part with complete evidence), `TestObserveProducesReceipt_AZU_V0_10043`, `TestKillersIncludeCutOffTests_AZU_V0_10043`, `TestCountMutantsContinues_AZU_V0_10043`, `TestCandidatesNameUnmutatedFiles_AZU_V0_10043`, `TestObserveStoppedBinary_AZU_V0_10043`, `TestObserveListsFailingTests_AZU_V0_10043`, `TestObserveInterrupt_AZU_V0_10043`, `TestObserveRefusesSharedOut_AZU_V0_10043`, `TestHostKeySeparatesRecords_AZU_V0_10043`, `TestObserveInterruptedBuild_AZU_V0_10043`, `TestObserveBuildEndedByHost_AZU_V0_10043`, `TestObserveUnitEndedByHost_AZU_V0_10043`, `TestObserveIgnoresOldVerdicts_AZU_V0_10043`, `TestCompileErrorIsProven_AZU_V0_10043`, `TestCompileErrorReadsGo_AZU_V0_10043`, `TestObserveRealCompileError_AZU_V0_10043`, `TestObserveCompilerNotices_AZU_V0_10043`, `TestSafetyRefusesIncompleteEvidence_AZU_V0_8903` (receipt format); the full historical observation remains NOT_RUN |
 
 The comparison proof's failure mode is an escaped path mistaken for a pure guard. The binding
 and scanner regressions retain real reads, aliases, closures, shadowing and parse failures.

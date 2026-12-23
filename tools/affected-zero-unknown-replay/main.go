@@ -64,7 +64,11 @@ type mutant struct {
 	Line     int           `json:"line"`
 	KilledBy []observation `json:"killedBy"`
 }
+
+// safetyReceipt is refused unless its Format is recordFormat: the meaning of an
+// older one is not the current one.
 type safetyReceipt struct {
+	Format           int      `json:"format"`
 	Merge            string   `json:"merge"`
 	Parent           string   `json:"parent"`
 	ParentSuite      suite    `json:"parentSuite"`
@@ -375,6 +379,9 @@ func safety(body []byte, merge, parent string, before, after plan, lines map[str
 		return fail(errors.New("trailing safety receipt data"))
 	}
 	result.Digest = digest(body)
+	if receipt.Format != recordFormat {
+		return fail(fmt.Errorf("safety receipt has format %d, not %d", receipt.Format, recordFormat))
+	}
 	if receipt.Merge != merge || receipt.Parent != parent {
 		return fail(errors.New("safety receipt revision mismatch"))
 	}

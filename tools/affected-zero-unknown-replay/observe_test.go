@@ -87,9 +87,20 @@ func writeFixture(t *testing.T, file, body string, mode os.FileMode) {
 	}
 }
 
+// fixtureA is a/a.go with the results of its two functions.
+func fixtureA(small, loud string) string {
+	return "package a\n\nimport \"strings\"\n\nfunc Small(n int) bool {\n\treturn " + small + "\n}\n\nfunc Loud(s string) string {\n\ts = strings.ToUpper(s)\n\treturn " + loud + "\n}\n"
+}
+
 // newObserveFixture gives package b the imports "testing", a and imports, and
 // the tests in tests.
 func newObserveFixture(t *testing.T, imports, tests string) observeFixture {
+	t.Helper()
+	return newChangedFixture(t, imports, tests, `s + "!"`)
+}
+
+// newChangedFixture also lets the merge change what Loud returns.
+func newChangedFixture(t *testing.T, imports, tests, loud string) observeFixture {
 	t.Helper()
 	if runtime.GOOS == "windows" {
 		t.Skip("fixture planner is a POSIX shell executable")
@@ -107,13 +118,13 @@ func newObserveFixture(t *testing.T, imports, tests string) observeFixture {
 	gitOK("config", "user.name", "Replay")
 	gitOK("config", "user.email", "replay@example.test")
 	writeFixture(t, filepath.Join(root, "go.mod"), "module example.test/m\n\ngo 1.22\n", 0600)
-	writeFixture(t, filepath.Join(root, "a/a.go"), "package a\n\nfunc Small(n int) bool {\n\treturn true\n}\n", 0600)
+	writeFixture(t, filepath.Join(root, "a/a.go"), fixtureA("true", `s + "!"`), 0600)
 	writeFixture(t, filepath.Join(root, "a/a_test.go"), "package a\n\nimport \"testing\"\n\nfunc TestSmall(t *testing.T) {\n\tif !Small(1) {\n\t\tt.Fatal()\n\t}\n}\n", 0600)
 	writeFixture(t, filepath.Join(root, "b/b_test.go"), "package b\n\nimport (\n\t\"testing\"\n\n\t\"example.test/m/a\"\n"+imports+")\n\n"+tests, 0600)
 	gitOK("add", ".")
 	gitOK("commit", "-m", "root")
 	gitOK("checkout", "-b", "change")
-	writeFixture(t, filepath.Join(root, "a/a.go"), "package a\n\nfunc Small(n int) bool {\n\treturn n < 3\n}\n", 0600)
+	writeFixture(t, filepath.Join(root, "a/a.go"), fixtureA("n < 3", loud), 0600)
 	gitOK("commit", "-am", "change")
 	gitOK("checkout", "main")
 	gitOK("merge", "--no-ff", "-m", "merge", "change")
@@ -532,6 +543,34 @@ func goWrapper(t *testing.T, script string) {
 	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
 }
 
+// withoutStrings is a GOROOT that lacks the package strings, as one does while
+// it is being replaced.
+func withoutStrings(t *testing.T) string {
+	t.Helper()
+	printed, err := exec.Command("go", "env", "GOROOT").Output()
+	if err != nil {
+		t.Fatal(err)
+	}
+	whole, partial := strings.TrimSpace(string(printed)), t.TempDir()
+	for _, dir := range []string{"", "src"} {
+		if err := os.MkdirAll(filepath.Join(partial, dir), 0700); err != nil {
+			t.Fatal(err)
+		}
+		entries, err := os.ReadDir(filepath.Join(whole, dir))
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, entry := range entries {
+			if name := entry.Name(); name != "src" && name != "strings" {
+				if err := os.Symlink(filepath.Join(whole, dir, name), filepath.Join(partial, dir, name)); err != nil {
+					t.Fatal(err)
+				}
+			}
+		}
+	}
+	return partial
+}
+
 // once is a shell condition that holds the first time only.
 func once(t *testing.T) string {
 	return "mkdir '" + filepath.Join(t.TempDir(), "once") + "' 2>/dev/null"
@@ -605,6 +644,7 @@ func TestObserveBuildEndedByHost_AZU_V0_10043(t *testing.T) {
 		{"killed-compiler", "printf '# example.test/m/a\\n/go/tool/compile: signal: killed\\n' >&2; exit 1"},
 		{"killed", "kill -9 $$"},
 		{"silent", "exit 1"},
+		{"missing-package", "export GOROOT='" + withoutStrings(t) + "'"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			f := newObserveFixture(t, "", limitTest)
@@ -668,6 +708,7 @@ func TestObserveUnitEndedByHost_AZU_V0_10043(t *testing.T) {
 		{"killed-binary", events(`{"Action":"run","Test":"TestZLimit"}`, `{"Action":"output","Test":"TestZLimit","Output":"signal: killed\\n"}`, failed)},
 		{"killed", "kill -9 $$"},
 		{"build-failed", events(`{"ImportPath":"example.test/m/b","Action":"build-output","Output":"link: mapping output file failed\\n"}`, `{"ImportPath":"example.test/m/b","Action":"build-fail"}`, `{"Action":"fail","Package":"example.test/m/b","FailedBuild":"example.test/m/b"}`)},
+		{"missing-package", "export GOROOT='" + withoutStrings(t) + "'"},
 	}
 	// The nth test command of b is the parent's, the merge's or a mutant's.
 	for nth, phase := range []string{"parent", "merge", "mutant"} {
@@ -694,6 +735,11 @@ func TestObserveUnitEndedByHost_AZU_V0_10043(t *testing.T) {
 // prove that a mutant does not build.
 func TestCompileErrorIsProven_AZU_V0_10043(t *testing.T) {
 	const header = "# example.test/m/a\n"
+	tree := t.TempDir()
+	writeFixture(t, filepath.Join(tree, "go.mod"), "module example.test/m\n", 0600)
+	writeFixture(t, filepath.Join(tree, "a/a.go"), "package a\n\nimport \"strings\"\n", 0600)
+	writeFixture(t, filepath.Join(tree, "a/b.go"), "package a\n", 0600)
+	writeFixture(t, filepath.Join(tree, "a/c.go"), "package a\n\n// #include <x.h>\nimport \"C\"\n", 0600)
 	for _, c := range []struct {
 		name, output string
 		proven       bool
@@ -711,8 +757,24 @@ func TestCompileErrorIsProven_AZU_V0_10043(t *testing.T) {
 		{"disk full in a message", header + "a/a.go:4:9: write x: no space left on device\n", false},
 		{"missing import", header + "a/a.go:3:8: could not import fmt (open /c/x-d: no such file or directory)\n", false},
 		{"killed", header + "a/a.go:4:9: undefined: x\n/go/compile: signal: killed\n", false},
+		{"package not in std", "a/a.go:3:8: package strings is not in std (/go/src/strings)\n", false},
+		{"module proxy down", "a/a.go:3:8: example.test/dep@v1.0.0: Get \"http://127.0.0.1:9/x.zip\": dial tcp 127.0.0.1:9: connect: connection refused\n", false},
+		{"module proxy off", "go: downloading example.test/dep v1.0.0\na/a.go:3:8: module lookup disabled by GOPROXY=off\n", false},
+		{"module unreadable", "a/a.go:3:8: open /cache/go.mod: permission denied\n", false},
+		{"load error under a header", header + "a/a.go:3:8: package strings is not in std (/go/src/strings)\n", false},
+		{"load error before a header", "a/a.go:3:8: package strings is not in std (/go/src/strings)\n" + header + "a/a.go:4:9: undefined: x\n", false},
+		{"load error after a message", header + "a/a.go:4:9: undefined: x\na/a.go:3:8: package strings is not in std (/go/src/strings)\n", false},
+		{"load error below the imports", "a/a.go:7:12: pattern x.txt: no matching files found\n", false},
+		{"header of another package", "# example.test/m/b\na/a.go:4:9: undefined: x\n", false},
+		{"header of another module", "# example.org/a\na/a.go:4:9: undefined: x\n", false},
+		{"vet header", "# [example.test/m/a]\na/a.go:4:9: undefined: x\n", false},
+		{"linker", header + "main.main: relocation target main.x not defined\n", false},
+		{"C compiler", header + "a/a.go:4:9: undefined: x\na/c.go:9:9: could not determine what C.x refers to\n", false},
+		{"unused import only", header + "a/a.go:3:8: \"strings\" imported and not used\n", false},
+		{"unused import too", header + "a/a.go:3:8: \"strings\" imported and not used\na/a.go:4:9: undefined: x\n", true},
+		{"file is gone", header + "a/a.go:4:9: undefined: x\na/z.go:4:9: undefined: x\n", false},
 	} {
-		if got := compileError([]byte(c.output), "a/a.go"); (got != "") != c.proven {
+		if got := compileError(tree, []byte(c.output), "a/a.go"); (got != "") != c.proven {
 			t.Errorf("%s: %q", c.name, got)
 		}
 	}
@@ -729,7 +791,7 @@ func TestObserveCompilerNotices_AZU_V0_10043(t *testing.T) {
 		killed    bool
 	}{
 		{"mutant", "if [ \"$1\" = build ]; then printf '# example.test/m/a\\na/a.go:4:9: undefined: x\\n' >&2; exit 1; fi", false},
-		{"user", `case "$*" in 'test -json'*m/b) if ! git diff --quiet; then echo '{"ImportPath":"example.test/m/b","Action":"build-output","Output":"b/b_test.go:9:1: undefined: x\\n"}'; echo '{"Action":"fail","FailedBuild":"example.test/m/b"}'; exit 1; fi;; esac`, true},
+		{"user", `case "$*" in 'test -json'*m/b) if ! git diff --quiet; then echo '{"ImportPath":"example.test/m/b","Action":"build-output","Output":"# example.test/m/b [example.test/m/b.test]\\n"}'; echo '{"ImportPath":"example.test/m/b","Action":"build-output","Output":"b/b_test.go:9:1: undefined: x\\n"}'; echo '{"Action":"fail","FailedBuild":"example.test/m/b"}'; exit 1; fi;; esac`, true},
 		{"early-exit", `case "$*" in 'test -json'*m/b) if ! git diff --quiet; then echo '{"Action":"pass","Test":"TestOther"}'; echo '{"Action":"pass"}'; exit 0; fi;; esac`, true},
 	} {
 		t.Run(c.name, func(t *testing.T) {
@@ -742,5 +804,72 @@ func TestObserveCompilerNotices_AZU_V0_10043(t *testing.T) {
 				t.Fatalf("%v %+v", err, seen)
 			}
 		})
+	}
+}
+
+// AZU-V0-10043: the proof reads what the installed Go prints. A type error is
+// one in every form, and a package it cannot load is none.
+func TestCompileErrorReadsGo_AZU_V0_10043(t *testing.T) {
+	const good = "package a\n\nimport \"strings\"\n\nfunc F(s string) string { return strings.ToUpper(s) }\n"
+	partial := withoutStrings(t)
+	for _, c := range []struct {
+		name, file, body, goroot string
+		run                      []string
+		proven                   bool
+	}{
+		{"type error", "a/a.go", strings.Replace(good, "(s) }", "(s) - s }", 1), "", []string{"build", "./a"}, true},
+		{"type error in the root", "m.go", "package m\n\nvar X int = \"s\"\n", "", []string{"build", "./."}, true},
+		{"unused import", "a/a.go", strings.Replace(good, "strings.ToUpper(s)", "s", 1), "", []string{"build", "./a"}, false},
+		{"package missing", "a/a.go", good, partial, []string{"build", "./a"}, false},
+		{"embedded file missing", "a/a.go", "package a\n\nimport _ \"embed\"\n\n//go:embed x.txt\nvar X string\n", "", []string{"build", "./a"}, false},
+		{"test in the package", "a/a.go", strings.Replace(good, "F(s string)", "F()", 1), "", []string{"test", "example.test/m/a"}, true},
+		{"test beside the package", "a/a.go", strings.Replace(good, "func F(", "func G(", 1), "", []string{"test", "example.test/m/a"}, true},
+		{"user", "a/a.go", strings.Replace(good, "func F(", "func G(", 1), "", []string{"test", "example.test/m/b"}, true},
+		{"user, package missing", "a/a.go", good, partial, []string{"test", "example.test/m/b"}, false},
+		{"test, package missing", "a/a.go", good, partial, []string{"test", "example.test/m/a"}, false},
+		{"test, embedded file missing", "a/a.go", "package a\n\nimport _ \"embed\"\n\n//go:embed x.txt\nvar X string\n", "", []string{"test", "example.test/m/a"}, false},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			tree := t.TempDir()
+			writeFixture(t, filepath.Join(tree, "go.mod"), "module example.test/m\n\ngo 1.22\n", 0600)
+			writeFixture(t, filepath.Join(tree, "a/a.go"), good, 0600)
+			internal := "package a\n\nimport \"testing\"\n\nfunc TestF(t *testing.T) { _ = F(\"x\") }\n"
+			external := "package a_test\n\nimport (\n\t\"testing\"\n\n\t\"example.test/m/a\"\n)\n\nfunc TestF(t *testing.T) { _ = a.F(\"x\") }\n"
+			if c.name == "test beside the package" {
+				internal = "package a\n"
+				writeFixture(t, filepath.Join(tree, "a/x_test.go"), external, 0600)
+			}
+			writeFixture(t, filepath.Join(tree, "a/a_test.go"), internal, 0600)
+			writeFixture(t, filepath.Join(tree, "b/b_test.go"), strings.Replace(external, "package a_test", "package b", 1), 0600)
+			writeFixture(t, filepath.Join(tree, filepath.FromSlash(c.file)), c.body, 0600)
+			if c.goroot != "" {
+				t.Setenv("GOROOT", c.goroot)
+			}
+			o := observer{interrupt: t.Context(), tree: tree}
+			if c.run[0] == "build" {
+				seen := o.goCommand("build", "-o", os.DevNull, c.run[1])
+				if got := compileError(tree, seen.Stderr, c.file); seen.ExitStatus == 0 || (got != "") != c.proven {
+					t.Fatalf("status %d, %q from:\n%s", seen.ExitStatus, got, seen.Stderr)
+				}
+				return
+			}
+			if record := o.runUnit("go:"+c.run[1], false); !record.Failed || record.unsettled == c.proven {
+				t.Fatalf("%+v", record)
+			}
+		})
+	}
+}
+
+// AZU-V0-10043: a mutant the real compiler refuses still counts as one that
+// does not compile, and the receipt is complete without it.
+func TestObserveRealCompileError_AZU_V0_10043(t *testing.T) {
+	f := newChangedFixture(t, "", limitTest, `s + "?"`)
+	usePlan(t, planOnlyA)
+	out := t.TempDir()
+	_, err := f.observe(out, 0)
+	_, seen := f.verdict(t, out)
+	if err == nil || !strings.Contains(err.Error(), "UNSAFE_DROP") || !seen.ReceiptComplete || len(seen.Unresolved) != 0 ||
+		len(seen.NotCompiling) != 1 || !strings.Contains(seen.NotCompiling[0], "swap-binary") {
+		t.Fatalf("%v %+v", err, seen)
 	}
 }

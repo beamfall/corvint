@@ -62,6 +62,9 @@ func repository(policies map[string]string) Git {
 				return []byte("120000 blob x 4\t" + Path + "\x00"), nil
 			case text == "other case":
 				return []byte("100644 blob x 4\t.corvint/Selection-Policy.json\x00"), nil
+			case text == "other-case directory", text == "both directories":
+				// Git compares names with their case, so nothing is listed here.
+				return nil, nil
 			case text == "large":
 				return []byte("100644 blob x 70000\t" + Path + "\x00"), nil
 			}

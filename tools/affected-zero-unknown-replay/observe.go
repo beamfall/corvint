@@ -10,6 +10,8 @@ import (
 	"errors"
 	"fmt"
 	"go/build"
+	"go/parser"
+	"go/token"
 	"io"
 	"maps"
 	"os"
@@ -20,11 +22,13 @@ import (
 	"regexp"
 	"slices"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"syscall"
 	"time"
 
+	"github.com/Beamfall/corvint/internal/linecov"
 	"github.com/Beamfall/corvint/internal/liveverify/mutate"
 	"github.com/Beamfall/corvint/internal/procgroup"
 )
@@ -39,10 +43,11 @@ const (
 	// refuses a larger one whole.
 	mutantCap = 4096
 	// recordFormat is raised when the meaning of a retained record changes. A
-	// record of another format, or of none, is ignored and its work repeated:
-	// format 1, which was not written down, also kept builds and units that the
-	// host had cut off.
-	recordFormat = 2
+	// record of another format, or of none, is ignored and its work repeated,
+	// and a receipt of one is refused. Format 1, which was not written down,
+	// also kept builds and units that the host had cut off. Format 2 also took
+	// a package the go command could not load for a compiler message.
+	recordFormat = 3
 )
 
 // unitRecord is the result of one test unit in one phase. Uncovered says why
@@ -266,7 +271,7 @@ func (o observer) runUnit(unit string, list bool) unitRecord {
 	switch {
 	case record.Failed && ran.host != "":
 		return cut("the host ended it: " + ran.host)
-	case ran.unbuilt && (list || compileError(ran.build, "") == ""):
+	case ran.unbuilt && (list || ran.unloaded || compileError(o.tree, ran.build, "") == ""):
 		// A mutant that builds can still break a package that uses it, and the
 		// compiler then notices it.
 		return cut("package failed without a test outcome: its test binary was not built")
@@ -324,8 +329,9 @@ type goRun struct {
 	results []observation
 	open    []string
 	// ended reports a terminal package event, and unbuilt that the package's
-	// test binary was not built.
-	ended, unbuilt bool
+	// test binary was not built. It is unloaded when the go command never came
+	// to compile it.
+	ended, unbuilt, unloaded bool
 	// build is the output of the package's build.
 	build []byte
 	// host is the sign that the host ended the package or a test that did not
@@ -352,8 +358,9 @@ func goResults(unit string, output []byte) goRun {
 		if event.Action == "build-output" {
 			ran.build = append(ran.build, event.Output...)
 		}
-		ran.unbuilt = ran.unbuilt || event.FailedBuild != "" || event.Action == "build-fail" ||
-			event.Test == "" && (strings.HasSuffix(event.Output, " [build failed]\n") || strings.HasSuffix(event.Output, " [setup failed]\n"))
+		ran.unloaded = ran.unloaded || event.Test == "" && strings.HasSuffix(event.Output, " [setup failed]\n")
+		ran.unbuilt = ran.unbuilt || ran.unloaded || event.FailedBuild != "" || event.Action == "build-fail" ||
+			event.Test == "" && strings.HasSuffix(event.Output, " [build failed]\n")
 		if sign := hostFailure.FindString(event.Output); sign != "" {
 			hosts[event.Test] = sign
 		}
@@ -614,35 +621,105 @@ func (o observer) countMutants(root, dir, first string, refs []string) (map[stri
 	return counts, failure
 }
 
-// diagnostic is a compiler message at a position of a source file.
-var diagnostic = regexp.MustCompile(`^(?:\./)?([^:\s][^:]*\.go):[0-9]+(?::[0-9]+)?: (.+)$`)
+// diagnostic is a message at a position of a source file.
+var diagnostic = regexp.MustCompile(`^(?:\./)?([^:\s][^:]*\.go):([0-9]+)(?::[0-9]+)?: (.+)$`)
+
+// unusedImport is the one message at an import declaration that only the
+// compiler prints.
+var unusedImport = regexp.MustCompile(`^"[^"]+" imported (as \S+ )?and not used$`)
 
 // compileError returns the compiler's first message for the file changed, when
-// output is nothing but compiler messages for that file's package. Without
-// changed it takes the messages of any file. Any other text can come from the
-// host, so it proves nothing about the source.
-func compileError(output []byte, changed string) string {
-	first := ""
+// output proves that the compiler refused that file's package. Without changed
+// it takes the refusal of any package of the module in tree.
+//
+// The go command prints its own errors in the same form: a package it cannot
+// load is reported at a file's import declaration. So a message counts only
+// under the header of its file's package and below the file's imports, which
+// no mutant touches. Any other text proves nothing about the source.
+func compileError(tree string, output []byte, changed string) string {
+	module, err := linecov.ModulePath(tree)
+	if err != nil {
+		return ""
+	}
+	first, refused, open := "", "", false
+	imports := map[string]int{}
 	for _, line := range strings.Split(strings.TrimSpace(string(output)), "\n") {
 		line = strings.TrimSuffix(line, "\r")
-		if strings.HasPrefix(line, "# ") || strings.HasPrefix(line, "go: downloading ") || line == "too many errors" {
+		if header, found := strings.CutPrefix(line, "# "); found {
+			refused, open = header, false
+			continue
+		}
+		if strings.HasPrefix(line, "go: downloading ") || line == "too many errors" {
 			continue
 		}
 		if hostFailure.MatchString(line) || strings.Contains(line, "could not import") || strings.Contains(line, "internal compiler error") {
 			return ""
 		}
-		if first != "" && strings.HasPrefix(line, "\t") {
+		if open && strings.HasPrefix(line, "\t") {
 			continue // the message above goes on
 		}
 		found := diagnostic.FindStringSubmatch(line)
-		if found == nil || changed != "" && path.Dir(path.Clean(found[1])) != path.Dir(changed) {
+		if found == nil {
 			return ""
 		}
-		if first == "" && (changed == "" || path.Clean(found[1]) == changed) {
-			first = found[2]
+		file := path.Clean(found[1])
+		if !heads(refused, module, path.Dir(file)) || changed != "" && path.Dir(file) != path.Dir(changed) {
+			return ""
+		}
+		if _, known := imports[file]; !known {
+			if imports[file], err = importsEnd(filepath.Join(tree, filepath.FromSlash(file))); err != nil {
+				return ""
+			}
+		}
+		at, err := strconv.Atoi(found[2])
+		if err != nil {
+			return ""
+		}
+		open = true
+		if at <= imports[file] {
+			if !unusedImport.MatchString(found[3]) {
+				return ""
+			}
+			continue // it proves nothing by itself
+		}
+		if first == "" && (changed == "" || file == changed) {
+			first = found[3]
 		}
 	}
 	return first
+}
+
+// heads reports whether header is the one the go command prints above compiler
+// messages for the package in dir, a slash path below the root of module. A
+// package built for a test names that test's binary too.
+func heads(header, module, dir string) bool {
+	name, binary, tested := strings.Cut(header, " ")
+	if tested && !(strings.HasPrefix(binary, "[") && strings.HasSuffix(binary, ".test]")) {
+		return false
+	}
+	want := path.Join(module, dir)
+	return name == want || tested && name == want+"_test"
+}
+
+// importsEnd is the last line of a Go file's import declarations, or of its
+// package clause. A file that uses cgo has none: cgo reports what the C
+// compiler lacks at any line.
+func importsEnd(file string) (int, error) {
+	set := token.NewFileSet()
+	parsed, err := parser.ParseFile(set, file, nil, parser.ImportsOnly)
+	if err != nil {
+		return 0, err
+	}
+	end := parsed.Name.End()
+	for _, declared := range parsed.Decls {
+		end = declared.End()
+	}
+	for _, imported := range parsed.Imports {
+		if imported.Path.Value == `"C"` {
+			return 0, errors.New("the file uses cgo")
+		}
+	}
+	return set.PositionFor(end, false).Line, nil
 }
 
 // compiled is what is known of the mutants of one merge.
@@ -731,14 +808,14 @@ func (o observer) buildMutant(ref string, m candidate) (verdict, why string, err
 	if seen.ExitStatus == 0 {
 		return verdictBuilds, "", nil
 	}
-	if compileError(seen.Stderr, m.path) != "" {
+	if compileError(o.tree, seen.Stderr, m.path) != "" {
 		return verdictBroken, "", nil
 	}
 	said := strings.Join(strings.Fields(string(seen.Stderr)), " ")
 	if len(said) > 300 {
 		said = strings.ToValidUTF8(said[:300], "")
 	}
-	return "", fmt.Sprintf("build failed with status %d and no compile error: %s", seen.ExitStatus, said), nil
+	return "", fmt.Sprintf("build failed with status %d and no proven compile error: %s", seen.ExitStatus, said), nil
 }
 
 var errBudget = errors.New("budget ended")
@@ -950,7 +1027,7 @@ func observeMerge(root, binary, implementation, ref, out string, refs []string, 
 	unmutated = append(unmutated, built.excluded...)
 	total := len(mutants) + len(built.unresolved)
 
-	receipt := safetyReceipt{Merge: ref, Parent: parent, Mutants: []mutant{}}
+	receipt := safetyReceipt{Format: recordFormat, Merge: ref, Parent: parent, Mutants: []mutant{}}
 	result := observationReport{Merge: ref, Parent: parent, ImplementationSHA256: implementation, GoUnits: len(mergeGo), ParentUnitsRun: settled(parentRecords), MergeUnitsRun: settled(mergeRecords), Mutants: total, Unmutated: unmutated, NotCompiling: append([]string{}, built.broken...), Unresolved: append([]reasoned{}, built.unresolved...), ListMerges: len(refs), FailingAtMerge: []observation{}, Host: host}
 	receipt.ParentSuite, result.UncoveredParent = assembleSuite(parent, units(before), parentRecords)
 	receipt.MergeSuite, result.UncoveredMerge = assembleSuite(ref, units(after), mergeRecords)

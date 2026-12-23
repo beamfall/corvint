@@ -51,19 +51,31 @@ compile". The next run then dropped the mutant and could call the receipt comple
 miss. The same reading of an exit status was in the test runs. The rule is now one: only a command
 that ended by itself gives an answer.
 
-- "Does not compile" needs compiler messages, one of them about the mutated file, and nothing else
-  in the output. An unknown message leaves the mutant unresolved. That can keep a receipt
-  incomplete when the compiler changes its wording. The other choice, a list of known host
-  failures, would hide a miss when a failure is not on the list.
+- "Does not compile" needs proof that the compiler refused the mutated package. The shape
+  `file.go:line:col: text` is no proof: Go prints a package it cannot load in the same shape, at the
+  import line. The first version of this rule accepted that, so a Go installation that lacked a
+  package for one build hid a miss. Now every message must stand under Go's header for that
+  package, and one must be about the mutated file, below its imports. `go build` prints load errors
+  without a header. `go test` prints them under one, so the header alone is not enough. Anything
+  else leaves the mutant unresolved. That can keep a receipt incomplete when Go changes its output.
+  The other choice, a list of known host failures, would hide a miss when a failure is not on the
+  list.
+- The cost: a mutant that deletes the only use of an import is refused with one message, `imported
+  and not used`, at the import. It stays unresolved in every run, and the receipt of that merge
+  stays incomplete.
+- The limit: a dependency whose directory is there but whose files are cut short gives a true
+  compiler message, `undefined`, in the mutated file. The output cannot tell this from a mutant
+  that does not compile. Do not replace Go or its module cache during a run.
 - A test unit is different, because a failing test prints anything. A full disk or a kill is found
   by its message there. A host failure with another wording still counts as a kill, as any failed
   test does.
 - A mutant can build and break a package that uses it. The compiler then notices the mutant, so
-  that is a result and not a host failure.
+  that is a result and not a host failure. It needs the same proof as a build. A unit whose
+  packages Go could not load never has a result.
 - Go's own test timeout under a mutant stays a result, because a mutant can cause an endless loop.
   All tests it cut off are named as killers, which can report a false miss but cannot hide one.
-- Records name their format. Records without one are ignored and not converted, because they do not
-  say why a build failed.
+- Records and receipts name their format, now 3. Records of format 2 or of none are ignored and not
+  converted, because they do not say why a build failed. A receipt of another format is refused.
 
 In the retained run of merge `4a9a49b0c` all four mutants built, so the old rule changed nothing
 there. Its result stays: one of four mutants run, receipt incomplete.

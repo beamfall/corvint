@@ -16,6 +16,7 @@ cut off. A run first removes the `report.json` an earlier run left in `--out`. E
 
 ```json
 {
+  "format": 3,
   "merge": "FULL_MERGE_SHA",
   "parent": "FULL_FIRST_PARENT_SHA",
   "parentSuite": {
@@ -35,6 +36,8 @@ cut off. A run first removes the `report.json` an earlier run left in `--out`. E
     "killedBy":[{"unit":"go:example.test/pkg","test":"TestExample"}]}]
 }
 ```
+
+A receipt of another `format`, or without one, is refused: run the merge again.
 
 Inventories are sorted unit IDs and must match all eligible units (selected plus excluded) at
 that exact revision. Every inventory unit needs results. Outcomes are `pass`, `fail` or `skip`;
@@ -57,17 +60,20 @@ that is the whole list.
 Records are reused only for the same merge, corvint binary, replay tool, Go version and settings,
 and host. After a change to any of them the command starts again beside the old records. One run
 at a time may use an `--out` directory; a second one refuses. Ctrl-C and SIGTERM end the running
-builds and test binaries, and nothing is recorded for them. Records written before the record format
-had a number are ignored: they do not say why a build failed.
+builds and test binaries, and nothing is recorded for them. Records of another format, or
+without one, are ignored: they do not say why a build failed.
 
-`FULL_SHA.observation.json` beside the receipt lists what the receipt does not cover: units
-without a test outcome, units of other languages, changed files without mutation operators and
-mutants that do not compile. It also lists the tests that fail or are skipped at the merge without
-a mutant, because no mutant can be judged by them. A mutant whose build failed for any reason
-other than compiler messages about the mutated file is listed under `unresolvedMutants` and built
-again by the next run. Any of the first three, an unresolved mutant or a failing test in a package
-the plan does not select, keeps the receipt incomplete. Its `missesSoFar` covers only units
-observed at both revisions. An empty list there is not a safety result.
+`FULL_SHA.observation.json` beside the receipt lists what the receipt does not cover: units without
+a test outcome, units of other languages, changed files without mutation operators and mutants that
+do not compile. It also lists the tests that fail or are skipped at the merge without a mutant,
+because no mutant can be judged by them. A mutant counts as one that does not compile only when the
+compiler provably refused its package: every message stands under Go's `# import/path` header for
+that package, and one is about the mutated file, below its imports. Any other failed build lists the
+mutant under `unresolvedMutants`, and the next run builds it again. A package that Go could not load
+is one such failure. So is a mutant that only leaves an import unused, and that one stays unresolved
+in every run. Any of the first three, an unresolved mutant or a failing test in a package the plan
+does not select, keeps the receipt incomplete. Its `missesSoFar` covers only units observed at both
+revisions. An empty list there is not a safety result.
 
 A unit that fails has an outcome only when each of its tests has one. A binary that stops early,
 through `os.Exit`, a panic or the time limit, leaves its unit without one.
