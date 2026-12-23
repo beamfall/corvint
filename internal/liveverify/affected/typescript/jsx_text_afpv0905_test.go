@@ -82,6 +82,32 @@ func TestJSXTextDelimiterHidingALoadKeepsTheEntry_AFPV0905(t *testing.T) {
 	}
 }
 
+// AFP-V0-905: a delimiter directly before the last closing tag of its element's name lies in that
+// element too. No other tag of the name encloses or follows it here, as that would hide the case.
+func TestJSXTextDelimiterBeforeTheClosingTag_AFPV0905(t *testing.T) {
+	const head = "import { load } from './load'\n"
+	for name, test := range map[string]struct{ file, body, changed string }{
+		"dynamic import":               {"S.tsx", "const a = <b>/*</b>\nimport('./late')\nexport const S = <i>*/</i>\n", "src/late.ts"},
+		"require":                      {"S.tsx", "const a = <b>/*</b>\nrequire('./late')\nexport const S = <i>*/</i>\n", "src/late.ts"},
+		"path literal, line comment":   {"S.tsx", head + "export const S = () => <i>//</i>, B = () => load('gen/g.go')\n", "gen/g.go"},
+		"path literal, block comment":  {"S.tsx", head + "const a = <b>/*</b>\nload('gen/g.go')\nexport const S = <i>*/</i>\n", "gen/g.go"},
+		"mock in .tsx":                 {"S.tsx", "export const S = <span>//</span>; vi.mock('./late')\n", "src/late.ts"},
+		"mock in .jsx":                 {"S.jsx", "export const S = <span>//</span>; vi.mock('./late')\n", "src/late.ts"},
+		"mock in .js":                  {"S.js", "export const S = <span>//</span>; vi.mock('./late')\n", "src/late.ts"},
+		"dynamic import, template":     {"S.tsx", "const a = <b>`</b>\nimport('./late')\nexport const S = <i>`</i>\n", "src/late.ts"},
+		"dynamic import, double quote": {"S.js", "const a = <b>\"</b>; import('./late'); export const S = <i>\"</i>\n", "src/late.ts"},
+	} {
+		root := jsxTextProject(t, test.file, test.body)
+		if !frontierAt(unitsOf(t, root), FrontierUnparsedSource, "src/"+test.file) {
+			t.Errorf("%s: the unparsed-source entry is dropped", name)
+		}
+		plan := buildPlan(t, root, test.changed)
+		if found := slices.Contains(plan.SelectedTests(), "src/S.test.tsx"); !found && (test.changed == "gen/g.go" || len(plan.Unknown) == 0) {
+			t.Errorf("%s: selected=%s unknown=%v", name, selected(plan), plan.Unknown)
+		}
+	}
+}
+
 // AFP-V0-905: a build may compile JSX in a `.js` source as well.
 func TestJSXTextDelimiterInAScript_AFPV0905(t *testing.T) {
 	for _, name := range []string{"S.js", "S.jsx", "S.mjs", "S.cjs"} {

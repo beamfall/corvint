@@ -29,14 +29,16 @@ type jsxTextRun struct {
 	read     bool
 }
 
-// inElement reports whether offset lies between an opening tag and a closing tag of its name.
+// inElement reports whether the token whose content starts at offset lies between an opening tag
+// and a closing tag of its name. Its delimiter is before offset, so the content may start at the
+// closing tag itself (`<i>//</i>`).
 func (run *jsxTextRun) inElement(offset int) bool {
 	if !run.read {
 		run.read = true
 		run.elements = jsxElements(run.body)
 	}
 	for _, element := range run.elements {
-		if element[0] < offset && offset < element[1] {
+		if element[0] < offset && offset <= element[1] {
 			return true
 		}
 	}
