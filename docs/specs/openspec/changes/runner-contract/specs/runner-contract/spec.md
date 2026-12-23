@@ -216,6 +216,7 @@ instance root.
 - **GIVEN** an adopter repository that has only `.github/cishards/test-commands.json`
 - **WHEN** the plan is FULL
 - **THEN** the built-in default runs and the old file is not read
+- **AND** `corvint test` names the ignored file and the exact migration (`STR-V0-8740`)
 
 Failure mode: the file is malformed or names an unknown profile: exit 2 with a typed error, no
 test runs (never a silent default).

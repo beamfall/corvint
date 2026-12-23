@@ -217,7 +217,7 @@
         },
         "implementation": {
           "path": "conformance/use-cases-v0/receipts/UC-CHANGE-CONSEQUENCE/implementation.json",
-          "sha256": "9136eb5a8519475215956022766925bc95a1f5509f312253b322dcf90f171d44"
+          "sha256": "0be00a5a3d51ab48b72d1f950d9a9365c83288b29c41643760fcefd54f2b63ee"
         },
         "sealed-benchmark": {
           "path": "benchmarks/daily-loop-v0/receipts/run-002/UC-CHANGE-CONSEQUENCE.json",

@@ -538,6 +538,40 @@ func (s *Source) Links() (linksOut []string, errOut error) {
 	return slices.Clone(s.walks[""].links), nil
 }
 
+// AbsentAbove reports whether no directory above the root holds an entry with one of the names, by
+// the root's path as given and by its real path, because a tool started there may climb either.
+// Each lookup is recorded, so an entry that appears later invalidates a graph cache entry. A failed
+// lookup and a tree source, which has nothing above it to ask, are no proof and answer false.
+func (s *Source) AbsentAbove(names ...string) bool {
+	if s == nil || s.fsys != nil || s.stopped() != nil {
+		return false
+	}
+	root, err := filepath.Abs(s.root)
+	if err != nil {
+		return false
+	}
+	resolved, err := filepath.EvalSymlinks(root)
+	if err != nil {
+		return false
+	}
+	for _, start := range []string{root, resolved} {
+		for directory := start; filepath.Dir(directory) != directory; {
+			directory = filepath.Dir(directory)
+			for _, name := range names {
+				relative, err := filepath.Rel(root, filepath.Join(directory, name))
+				if err != nil {
+					return false
+				}
+				s.record.path(root, filepath.ToSlash(relative), false)
+				if _, err := os.Lstat(filepath.Join(directory, name)); !errors.Is(err, fs.ErrNotExist) {
+					return false
+				}
+			}
+		}
+	}
+	return true
+}
+
 // LinkTarget resolves the symbolic link relative, following every link, to the
 // repository-relative slash path of the regular file it names (TSP-V0-721). The
 // link is recorded followed, so a retargeted link or an edited target

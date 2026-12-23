@@ -116,7 +116,7 @@ ADS-V0-006	docs/specs/adoption-setup-report-v0.md	the `ignored-paths` check MUST
 ADS-V0-007	docs/specs/adoption-setup-report-v0.md	the command MUST write nothing (invariant 4): files are read through the reposit	unrecorded	-
 ADS-V0-800	docs/specs/adoption-setup-report-v0.md	(experimental under the standing lane auto-accept (2026-11-01); V1-3725; amends	standing	2026-11-01; V1-3725
 ADS-V0-801	docs/specs/adoption-setup-report-v0.md	(experimental under the standing lane auto-accept (2026-11-01); V1-3725; amends	standing	2026-11-01; V1-3725
-ADS-V0-802	docs/specs/adoption-setup-report-v0.md	(experimental under the standing lane auto-accept (2026-11-01); V1-3725) a fifth	standing	2026-11-01; V1-3725
+ADS-V0-802	docs/specs/adoption-setup-report-v0.md	(experimental under the standing lane auto-accept (2026-11-01); V1-3725;	standing	2026-11-01; V1-3725
 ADS-V0-650	docs/specs/adoption-setup-report-v0.md	(accepted under the owner's standing auto-accept (2026-10-11); V1-3732,	standing	2026-10-11; V1-3732
 ACX-V0-9301	docs/specs/affected-cli-consistency-v0.md	(accepted by the owner's 2026-11-05 clicontract repair charter; V1-3736; amended	owner	2026-11-05; V1-3736; 2026-11-09
 ACX-V0-7707	docs/specs/affected-cli-consistency-v0.md	(narrowed by the owner's 2026-11-04 compatibility decision; V1-3736)	unrecorded	-
@@ -307,6 +307,15 @@ AFP-V0-2244	docs/specs/affected-plan-selection-v0.md	(disabled for 1.0 in round 
 AFP-V0-2245	docs/specs/affected-plan-selection-v0.md	(withdrawn 2026-11-03, rejected by the orchestrator under owner delegation:	unrecorded	-
 AFP-V0-2246	docs/specs/affected-plan-selection-v0.md	(withdrawn and superseded by the pre-canonicalization `AFP-V0-2204` rule:	unrecorded	-
 AFP-V0-2247	docs/specs/affected-plan-selection-v0.md	(experimental: an orchestrator-made, owner-delegated decision, 2026-11-03;	unrecorded	-
+AFP-V0-900	docs/specs/affected-plan-selection-v0.md	(accepted 2026-12-23 by the owner; V1-5800; delivery experimental; amends AFP-V0	owner	2026-12-23; V1-5800
+AFP-V0-901	docs/specs/affected-plan-selection-v0.md	(accepted 2026-12-23 by the owner; V1-5800; delivery experimental; amends AFP-V0	owner	2026-12-23; V1-5800
+AFP-V0-902	docs/specs/affected-plan-selection-v0.md	(accepted 2026-12-23 by the owner; V1-5801; delivery experimental; amends TJAA-V	owner	2026-12-23; V1-5801
+AFP-V0-903	docs/specs/affected-plan-selection-v0.md	(accepted 2026-12-23 by the owner; V1-5801; delivery experimental; amends TJAA-V	owner	2026-12-23; V1-5801
+AFP-V0-904	docs/specs/affected-plan-selection-v0.md	(accepted 2026-12-23 by the owner; V1-5801; delivery experimental; amends TJAA-V	owner	2026-12-23; V1-5801
+AFP-V0-905	docs/specs/affected-plan-selection-v0.md	(accepted 2026-12-23 by the owner; V1-5801; delivery experimental; amends TJAA-V	owner	2026-12-23; V1-5801
+AFP-V0-906	docs/specs/affected-plan-selection-v0.md	(accepted 2026-12-23 by the owner; V1-5800; delivery experimental; amends AFP-V0	owner	2026-12-23; V1-5800
+AFP-V0-907	docs/specs/affected-plan-selection-v0.md	(accepted 2026-12-23 by the owner; V1-5801; delivery experimental; amends TJAA-V	owner	2026-12-23; V1-5801
+AFP-V0-908	docs/specs/affected-plan-selection-v0.md	(accepted 2026-12-23 by the owner; V1-5801; delivery experimental; amends TJAA-V	owner	2026-12-23; V1-5801
 AFP-V0-920	docs/specs/affected-plan-selection-v0.md	(experimental under the owner's standing lane auto-accept, 2026-10-11; V1-3912)	standing	2026-10-11; V1-3912
 AFP-V0-2610	docs/specs/affected-plan-selection-v0.md	(experimental under the owner's standing lane auto-accept (2026-11-06); lane	standing	2026-11-06
 AFP-V0-2740	docs/specs/affected-plan-selection-v0.md	(experimental under the owner's standing lane auto-accept (2026-11-06); V1-4931;	standing	2026-11-06; V1-4931
@@ -472,7 +481,7 @@ AFP-V0-004	docs/specs/affected-plan-v0.md	The plan is not authority. `plan.scope
 AFP-V0-005	docs/specs/affected-plan-v0.md	For a fixed tree, HEAD, and dirty set the document MUST be byte-identical across	unrecorded	-
 AFP-V0-006	docs/specs/affected-plan-v0.md	Failures MUST exit 2 with a typed code on stderr and no partial document:	unrecorded	-
 AFP-V0-007	docs/specs/affected-plan-v0.md	`plan.selected` MUST be ordered by exactly three keys: (1) reverse-dependency	unrecorded	-
-AFP-V0-008	docs/specs/affected-plan-v0.md	The Go plugin's unit universe is the root module, or, when the root holds a	unrecorded	-
+AFP-V0-008	docs/specs/affected-plan-v0.md	(amended 2026-12-23 by the owner (V1-5800)) The Go plugin's unit universe is the	unrecorded	-
 AFP-V0-009	docs/specs/affected-plan-v0.md	(accepted 2026-09-04 by decision 0052) The receipt MUST carry an `advice` member	owner	2026-09-04; decision 0052
 AFP-V0-010	docs/specs/affected-plan-v0.md	`corvint affected --base FULL_COMMIT_ID` (or `--base=`) MUST join the committed	unrecorded	-
 AFP-V0-011	docs/specs/affected-plan-v0.md	`make gate-affected` (`script/gate-affected.sh [BASE]`; the Makefile's `BASE`	unrecorded	-
@@ -8054,7 +8063,7 @@ RNC-V1-009	docs/specs/runner-contract-v1.md	(accepted under the owner's standing
 RNC-V1-010	docs/specs/runner-contract-v1.md	(accepted under the owner's standing auto-accept (2026-10-11); V1-5416) Jest pro	standing	2026-10-11; V1-5416
 RNC-V1-011	docs/specs/runner-contract-v1.md	(accepted under the owner's standing auto-accept (2026-10-11); V1-5416) Tier and	standing	2026-10-11; V1-5416
 RNC-V1-012	docs/specs/runner-contract-v1.md	(accepted under the owner's standing auto-accept (2026-10-11); V1-5416) Canonica	standing	2026-10-11; V1-5416
-RNC-V1-013	docs/specs/runner-contract-v1.md	(accepted under the owner's standing auto-accept (2026-10-11); V1-5416) Full com	standing	2026-10-11; V1-5416
+RNC-V1-013	docs/specs/runner-contract-v1.md	(accepted under the owner's standing auto-accept (2026-10-11); V1-5416; amended	standing	2026-10-11; V1-5416; 2026-12-23; V1-5598
 RNC-V1-014	docs/specs/runner-contract-v1.md	(accepted under the owner's standing auto-accept (2026-10-11); V1-5416) Runner i	standing	2026-10-11; V1-5416
 RNC-V1-015	docs/specs/runner-contract-v1.md	(accepted under the owner's standing auto-accept (2026-10-11); V1-5416) Determin	standing	2026-10-11; V1-5416
 RNC-V1-016	docs/specs/runner-contract-v1.md	(accepted under the owner's standing auto-accept (2026-10-11); V1-5416) Argument	standing	2026-10-11; V1-5416
@@ -8293,6 +8302,9 @@ STR-V0-8706	docs/specs/session-test-runner-v0.md	(proposed 2026-11-09; V1-5256; 
 STR-V0-8707	docs/specs/session-test-runner-v0.md	(proposed 2026-11-09; V1-5256; delivery experimental) The "Per-language run	unrecorded	-
 STR-V0-8708	docs/specs/session-test-runner-v0.md	(proposed 2026-12-20; V1-5790; delivery experimental) The test-command	unrecorded	-
 STR-V0-8709	docs/specs/session-test-runner-v0.md	(proposed 2026-12-20; V1-5809; delivery experimental) A SwiftPM package whose	unrecorded	-
+STR-V0-8740	docs/specs/session-test-runner-v0.md	(accepted 2026-12-23 by the owner; V1-5548, V1-5598; delivery experimental) When	owner	2026-12-23; V1-5548; V1-5598
+STR-V0-8741	docs/specs/session-test-runner-v0.md	(accepted 2026-12-23 by the owner; V1-5598; delivery experimental; amends `RNC-V	owner	2026-12-23; V1-5598
+STR-V0-8742	docs/specs/session-test-runner-v0.md	(accepted 2026-12-23 by the owner; V1-5598; delivery experimental; amends `ADS-V	owner	2026-12-23; V1-5598
 STR-V0-5802	docs/specs/session-test-runner-v0.md	(proposed 2026-12-21; V1-5802; delivery experimental; amends STR-V0-009 and the	unrecorded	-
 SHA-V0-001	docs/specs/shader-glsl-metal-analyzer-candidate-v0.md	accept only exact finite language/version/toolchain/stage tuples, never a neares	unrecorded	-
 SHA-V0-002	docs/specs/shader-glsl-metal-analyzer-candidate-v0.md	use the experimental `shader` family extension: a request has the fixed transpor	unrecorded	-
@@ -9458,11 +9470,11 @@ TPN-V0-003	docs/specs/trusted-project-navigation-v0.md	Before loading third-part
 TPN-V0-004	docs/specs/trusted-project-navigation-v0.md	Bind source, environment, fixed probe, snapshot, span, replacement, candidate co	unrecorded	-
 TPN-V0-005	docs/specs/trusted-project-navigation-v0.md	Return a deterministic bounded canonical artifact on stdout: `NAVIGATION_VALIDAT	unrecorded	-
 TPN-V0-006	docs/specs/trusted-project-navigation-v0.md	Use one 120-second deadline, bounded input/output and process groups on Darwin/L	unrecorded	-
-TJAA-V0-001	docs/specs/typescript-javascript-affected-adapter-v0.md	`Owns` MUST claim exactly `.ts`, `.tsx`, `.js`, `.jsx`, `.mjs`, and `.cjs`; it M	unrecorded	-
+TJAA-V0-001	docs/specs/typescript-javascript-affected-adapter-v0.md	(amended 2026-12-23 by the owner (V1-5801)) `Owns` MUST claim exactly `.ts`, `.t	unrecorded	-
 TJAA-V0-002	docs/specs/typescript-javascript-affected-adapter-v0.md	A normally file-addressable test MUST be one file unit. Its stable identity MUST	unrecorded	-
 TJAA-V0-003	docs/specs/typescript-javascript-affected-adapter-v0.md	Runner detection MUST use direct runner imports/registrations, recognized config	unrecorded	-
 TJAA-V0-004	docs/specs/typescript-javascript-affected-adapter-v0.md	Vitest, Jest, AVA, Mocha, `node:test`, Playwright Test, Bun test, Deno test, Cyp	unrecorded	-
-TJAA-V0-005	docs/specs/typescript-javascript-affected-adapter-v0.md	Static relative `import`, re-export, and `require` edges MUST resolve extensionl	unrecorded	-
+TJAA-V0-005	docs/specs/typescript-javascript-affected-adapter-v0.md	(amended 2026-12-23 by the owner (V1-5801)) Static relative `import`, re-export,	unrecorded	-
 TJAA-V0-006	docs/specs/typescript-javascript-affected-adapter-v0.md	Owned framework config MUST be an affecting source unit for every governed test.	unrecorded	-
 TJAA-V0-007	docs/specs/typescript-javascript-affected-adapter-v0.md	Multiple runners/configs that can own one physical test path MUST produce one	unrecorded	-
 TJAA-V0-008	docs/specs/typescript-javascript-affected-adapter-v0.md	Playwright/Cypress/WebdriverIO/TestCafe/Nightwatch/Detox/Puppeteer tests without	unrecorded	-

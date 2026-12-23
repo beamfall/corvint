@@ -284,7 +284,7 @@ func setupTestCommandsCheck(root string) setupCheck {
 	if !ok {
 		check.Evidence, check.Fix = []string{sessiontest.CommandsPath + ": absent, not a regular file, or over 1 MiB"}, fix
 		if oldDeclarationIgnored(root) {
-			check.Evidence = append(check.Evidence, oldDeclarationNote)
+			check.Evidence = append(check.Evidence, oldDeclarationNote, "migration: "+oldDeclarationMigration(root))
 		}
 		return check
 	}
@@ -323,6 +323,26 @@ func setupTestCommandsCheck(root string) setupCheck {
 
 // oldDeclarationNote names the ignored old declaration and its migration.
 const oldDeclarationNote = sessiontest.DeclarationPath + ": found but not read in this repository; move it to " + sessiontest.CommandsPath
+
+// oldDeclarationMove is the command that keeps every member of an old declaration in force. It is a
+// plain mv because git mv refuses a file Git does not track. It is printed only when nothing is at
+// the new path, so it overwrites nothing.
+const oldDeclarationMove = "mkdir -p .corvint && mv " + sessiontest.DeclarationPath + " " + sessiontest.CommandsPath
+
+// oldDeclarationMigration states how to migrate root's ignored old declaration (STR-V0-8740): the
+// move, what the moved file means at the new path, and why it would be refused there when it would
+// be, so the move alone is never advised for a file that then exits 2. It reads the file only to
+// parse it; nothing it declares is used.
+func oldDeclarationMigration(root string) string {
+	content, ok := setupRead(root, sessiontest.DeclarationPath)
+	if !ok {
+		return oldDeclarationMove + "; the file could not be read (over 1 MiB, or behind a link), so it was not checked"
+	}
+	if moved := sessiontest.ParseCommands(content); moved.Unreadable != "" {
+		return oldDeclarationMove + "; then correct it, because as it stands it would be refused there: " + moved.Unreadable
+	}
+	return oldDeclarationMove + "; its members keep their meaning there. A \"languages\" entry always runs that one command; to run only the selected files, replace it by an entry for its runner in \"runners\", as in {\"runners\": {\"vitest\": [\"npx\", \"vitest\", \"run\"]}}; a \"languages\" entry left in place overrides the \"runners\" entry"
+}
 
 // oldDeclarationIgnored reports whether root has a declaration only at the old path, which
 // corvint test reads in Corvint's own repository and nowhere else (RNC-V1-013).

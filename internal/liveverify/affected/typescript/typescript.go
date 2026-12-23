@@ -458,6 +458,9 @@ func (language Language) observe(root *affected.Source, resolveAliases bool) (af
 	opaque := map[string]bool{}
 	for _, relative := range files {
 		if unreadModuleSource(relative) {
+			if importFreeDeclaration(root, relative) {
+				continue
+			}
 			frontier.raise(FrontierUnparsedSource, relative)
 			continue
 		}
@@ -541,6 +544,11 @@ func (language Language) observe(root *affected.Source, resolveAliases bool) (af
 			continue
 		}
 		scan := scans[offset]
+		if scan.err != nil {
+			if text := withoutJSXTextApostrophes(relative, body); text != body {
+				body, scan = text, scanImportSites(relative, text)
+			}
+		}
 		sites[relative] = &sourceIndex{
 			body: body, offsets: scan.offsets, specifiers: scan.specifiers,
 			literalRequires: scan.literalRequires,
@@ -781,7 +789,7 @@ func buildResult(observations []observation, configs []config, scopes []packageS
 				storybookTokens[groupID] = make(map[string]bool)
 			}
 			unit.Tests = append(unit.Tests, observation.path)
-			tokens, bounded := pathTokens(observation.body)
+			tokens, bounded := sourcePathTokens(observation.path, observation.body, nil)
 			unit.PathTokensBounded = unit.PathTokensBounded || bounded || observation.aliasBounded
 			for _, token := range tokens {
 				storybookTokens[groupID][token] = true
@@ -796,7 +804,7 @@ func buildResult(observations []observation, configs []config, scopes []packageS
 		}
 		id := unitID(observation.runner, observation.path)
 		unit := affected.Unit{ID: id}
-		unit.PathTokens, unit.PathTokensBounded = pathTokens(observation.body)
+		unit.PathTokens, unit.PathTokensBounded = sourcePathTokens(observation.path, observation.body, nil)
 		unit.PathTokensBounded = unit.PathTokensBounded || observation.aliasBounded
 		if unit.PathTokensBounded {
 			unit.PathTokens = nil
@@ -842,6 +850,7 @@ func buildResult(observations []observation, configs []config, scopes []packageS
 
 	packages := newWorkspace(scopes, units)
 	mocks := manualMocks(pathToID)
+	jsonFiles := &jsonModuleFiles{root: root}
 	for index := range units {
 		unit := &units[index]
 		edges := make(map[string]bool)
@@ -872,7 +881,7 @@ func buildResult(observations []observation, configs []config, scopes []packageS
 					unit.PathTokensBounded = unit.PathTokensBounded || bounded
 				}
 			}
-			if local && unresolved {
+			if local && unresolved && !jsonFiles.resolves(owner, ref) {
 				site, token := unitRefSite(*unit, sites, ref)
 				frontier.raiseToken(FrontierUnresolvedImport, site, token)
 			}
@@ -920,7 +929,7 @@ func unresolvedSpecifierTokens(unit *affected.Unit, sites sourceSites, resolved 
 		}
 	}
 	if len(skip) != 0 {
-		unit.PathTokens, unit.PathTokensBounded = pathTokensSkipping(index.body, skip)
+		unit.PathTokens, unit.PathTokensBounded = sourcePathTokens(firstPath(*unit), index.body, skip)
 	}
 }
 
@@ -1223,7 +1232,10 @@ func scanOwned(owned []string, bodies map[string]string) []importScan {
 
 func scanImportSites(relative, body string) importScan {
 	scan := importScan{dynamic: -1, unresolved: -1, syntax: -1}
-	withoutComments, parseErr := stripComments(body, jsxSource(relative))
+	withoutComments, parseErr := stripSource(body, jsxSource(relative), mayHoldJSX(relative))
+	if at := jsxAttributeBackslash(relative, body); at >= 0 && parseErr == nil {
+		parseErr = sourceSyntaxError{at}
+	}
 	var located sourceSyntaxError
 	if errors.As(parseErr, &located) {
 		scan.syntax = located.offset
@@ -1840,9 +1852,19 @@ func substitutionCodeEnd(body string, index int, depth *int) (int, bool) {
 // Template content is never rewritten: substitutions holds the brace depth of each open `${`, so a
 // backtick inside one opens a nested template and its closing `}` resumes the enclosing template.
 func stripComments(body string, rejectAmbiguousJSXQuotes bool) (string, error) {
+	return stripSource(body, rejectAmbiguousJSXQuotes, rejectAmbiguousJSXQuotes)
+}
+
+// stripSource is stripComments with a second choice: rejectJSXText also refuses a comment, string,
+// template chunk or regular expression that may be JSX text holding code (AFP-V0-905).
+func stripSource(body string, rejectAmbiguousJSXQuotes, rejectJSXText bool) (string, error) {
 	clean := []byte(body)
 	substitutions := []int{}
 	openedAt := []int{}
+	text := jsxTextRun{body: body}
+	hides := func(start, end int, delimited bool) bool {
+		return rejectJSXText && text.hidesCode(start, end, delimited)
+	}
 	for index := 0; index < len(clean); {
 		if unicodeLineTerminatorAt(clean, index) {
 			copy(clean[index:], "\n  ")
@@ -1856,6 +1878,13 @@ func stripComments(body string, rejectAmbiguousJSXQuotes bool) (string, error) {
 			}
 			end, opened := templateChunkEnd(clean, index+1)
 			if end > len(clean) {
+				return string(clean), sourceSyntaxError{index}
+			}
+			content := end - len("`")
+			if opened {
+				content = end - len("${")
+			}
+			if hides(index+1, content, true) {
 				return string(clean), sourceSyntaxError{index}
 			}
 			if opened {
@@ -1880,11 +1909,17 @@ func stripComments(body string, rejectAmbiguousJSXQuotes bool) (string, error) {
 			if rejectAmbiguousJSXQuotes && (!jsxQuoteStartsLiteral(clean, index) || jsxQuotedTokenCouldHideRequire(clean[index:end]) || strings.ContainsAny(string(clean[index:end]), "\r\n\u2028\u2029")) {
 				return string(clean), sourceSyntaxError{index}
 			}
+			if hides(index+1, end-1, true) {
+				return string(clean), sourceSyntaxError{index}
+			}
 			index = end
 			continue
 		}
 		if index+1 == len(clean) || clean[index] != '/' || clean[index+1] != '/' && clean[index+1] != '*' {
 			if end, regex := regexEnd(clean, index); regex {
+				if hides(index+1, bytes.LastIndexByte(clean[:end], '/'), true) {
+					return string(clean), sourceSyntaxError{index}
+				}
 				index = end
 				continue
 			}
@@ -1917,6 +1952,13 @@ func stripComments(body string, rejectAmbiguousJSXQuotes bool) (string, error) {
 			index++
 		}
 		if !line && index == len(clean) {
+			return string(clean), sourceSyntaxError{opener}
+		}
+		content := index
+		if !line {
+			content -= len("*/")
+		}
+		if hides(opener+len("//"), content, !line) {
 			return string(clean), sourceSyntaxError{opener}
 		}
 	}
