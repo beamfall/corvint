@@ -31,11 +31,11 @@ const (
 	statusPass  = "PASS"
 	statusBlock = "BLOCK"
 
-	countedFaults      = 100
-	maxMisses          = 3
-	maxExcludedPercent = 5
-	maxRefusedPercent  = 25
-	seedTagIndex       = 5
+	countedFaults       = 100
+	maxMisses           = 3
+	maxExcludedPercent  = 5
+	maxRefusedPercent   = 25
+	firstCandidateIndex = 4
 )
 
 var (
@@ -44,22 +44,22 @@ var (
 	flowDeclarations = []string{".corvint/flows.json", ".corvint/e2e-flows.json"}
 )
 
-// candidateNumber is N of a v1.0.0-rc.N tag from seedTag on, else 0.
+// candidateNumber is N of a v1.0.0-rc.N tag from firstCandidateTag on, else 0.
 func candidateNumber(tag string) int {
 	if m := candidateTag.FindStringSubmatch(tag); m != nil {
-		if n, err := strconv.Atoi(m[1]); err == nil && n >= seedTagIndex {
+		if n, err := strconv.Atoi(m[1]); err == nil && n >= firstCandidateIndex {
 			return n
 		}
 	}
 	return 0
 }
 
-// checkCandidateTag accepts the seed tag and every later candidate.
+// checkCandidateTag accepts the M5a candidate tag and every later candidate.
 func checkCandidateTag(tag string) error {
 	if candidateNumber(tag) > 0 {
 		return nil
 	}
-	return refuse("held-out-before-rc", "%q is not a candidate tag from %s on", tag, seedTag)
+	return refuse("held-out-before-rc", "%q is not a candidate tag from %s on", tag, firstCandidateTag)
 }
 
 type gateRequest struct {

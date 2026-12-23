@@ -125,7 +125,7 @@ func TestSupersededDraftIsNoSeal_PRR_V1_011(t *testing.T) {
 		t.Fatalf("sealing unchanged pools again: %v", err)
 	}
 	// Tagged, the final pools bind, and the draft still does not.
-	repo.git("tag", seedTag)
+	repo.git("tag", firstCandidateTag)
 	if _, err := sealPools(context.Background(), pools, testRule(), nil); err != nil {
 		t.Fatalf("sealing the tagged pools again: %v", err)
 	}
@@ -137,13 +137,12 @@ func TestCommittedSealBinds_PRR_V1_011(t *testing.T) {
 	repo, pools := candidateRepo(t, "")
 	wantRefusal(t, resealed(t, pools, "f"), "pool-hash-mismatch", "ruby", "refs/heads/main")
 
-	repo, pools = candidateRepo(t, seedTag)
-	wantRefusal(t, resealed(t, pools, "f"), "pool-hash-mismatch", "ruby", "refs/tags/"+seedTag)
+	repo, pools = candidateRepo(t, firstCandidateTag)
+	wantRefusal(t, resealed(t, pools, "f"), "pool-hash-mismatch", "ruby", "refs/tags/"+firstCandidateTag)
 	repo.commit("delete the hash and change the pool")
-	repo.git("tag", "v1.0.0-rc.6")
+	repo.git("tag", "v1.0.0-rc.5")
 	repo.git("tag", "v1.0.0-rc.3")
-	repo.git("tag", "v1.0.0-rc.4")
-	wantRefusal(t, resealed(t, pools, "g"), "pool-hash-mismatch", "refs/tags/"+seedTag)
+	wantRefusal(t, resealed(t, pools, "g"), "pool-hash-mismatch", "refs/tags/"+firstCandidateTag)
 
 	// Published main counts before a local one that has moved on.
 	repo, pools = candidateRepo(t, "")
@@ -155,43 +154,30 @@ func TestCommittedSealBinds_PRR_V1_011(t *testing.T) {
 	wantRefusal(t, resealed(t, pools, "f"), "pool-hash-mismatch", "refs/remotes/origin/main")
 }
 
-// v1.0.0-rc.4 was pushed without the pools. It is no seal: they are still
-// sealed after it, in time for v1.0.0-rc.5.
-func TestEarlierCandidateIsNoSeal_PRR_V1_011(t *testing.T) {
-	repo, pools := candidateRepo(t, "")
-	repo.git("tag", "v1.0.0-rc.4", "HEAD~1")
-	if _, err := sealPools(context.Background(), pools, testRule(), nil); err != nil {
-		t.Fatal(err)
-	}
-	wantRefusal(t, resealed(t, pools, "f"), "pool-hash-mismatch", "refs/heads/main")
-	repo.git("tag", "v1.0.0-rc.5", "HEAD~1")
-	wantRefusal(t, resealed(t, pools, "g"), "pool-not-sealed-before-tag", "v1.0.0-rc.5")
-}
-
 // A seal that cannot be compared is refused.
 func TestUnreadableSealRefused_PRR_V1_011(t *testing.T) {
 	repo, pools := candidateRepo(t, "")
 	repo.git("branch", "--move", "main", "trunk")
 	wantRefusal(t, resealed(t, pools, "f"), "seal-ref-unreadable", "no main branch")
 
-	repo, pools = candidateRepo(t, seedTag)
+	repo, pools = candidateRepo(t, firstCandidateTag)
 	// Main is readable; it must not stand in for the broken tag.
 	repo.git("push", "--quiet", "origin", "main")
-	broken := filepath.Join(repo.root, ".git", "refs", "tags", seedTag)
+	broken := filepath.Join(repo.root, ".git", "refs", "tags", firstCandidateTag)
 	if err := os.WriteFile(broken, []byte("no commit\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	wantRefusal(t, resealed(t, pools, "f"), "seal-ref-unreadable", seedTag)
+	wantRefusal(t, resealed(t, pools, "f"), "seal-ref-unreadable", firstCandidateTag)
 
-	repo, pools = candidateRepo(t, seedTag)
+	repo, pools = candidateRepo(t, firstCandidateTag)
 	object := repo.git("rev-parse", "HEAD:heldout/pool-ruby.json")
 	if err := os.Remove(filepath.Join(repo.root, ".git", "objects", object[:2], object[2:])); err != nil {
 		t.Fatal(err)
 	}
-	wantRefusal(t, resealed(t, pools, "f"), "seal-ref-unreadable", seedTag)
+	wantRefusal(t, resealed(t, pools, "f"), "seal-ref-unreadable", firstCandidateTag)
 
 	// A candidate tagged without sealed pools leaves nothing to seal.
 	repo, pools = candidateRepo(t, "")
-	repo.git("tag", seedTag, "HEAD~1")
+	repo.git("tag", firstCandidateTag, "HEAD~1")
 	wantRefusal(t, resealed(t, pools, "f"), "pool-not-sealed-before-tag", "pool-go.json")
 }

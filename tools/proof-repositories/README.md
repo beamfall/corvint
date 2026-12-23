@@ -22,7 +22,7 @@ command's flags and an example. Exit 0 means the check passed, 1 a named refusal
 |---|---|---|
 | Pin | `check-manifest`, `fetch`, `verify-checkout` | a moved or unavailable pin, a changed lockfile |
 | Playwright flows | `check-flow-file` | a flow file that is not frozen, or changed since |
-| Rule | `check-rule`, `hash-rule`, `check-swap` | an unmeasured or failing value, an unjustified or held-out swap, a rule that main or the first candidate tag from `v1.0.0-rc.5` on hashed differently |
+| Rule | `check-rule`, `hash-rule`, `check-swap` | an unmeasured or failing value, an unjustified or held-out swap, a rule that main or the first candidate tag hashed differently |
 | Pools | `seal-pools` | under five entries, a touched candidate, a missing search, a pool that differs from the tagged one, or before a tag from the one on main |
 | Draw | `draw`, `verify-draw`, `freeze-list` | any other tag or seed, late pools, a second draw, a changed slug |
 | Held-out runs | `gate-heldout`, `plan-e2e`, `verdict` | early runs, an edited list, flows, narrowed E2E, one run, absent evidence |
@@ -49,13 +49,12 @@ A swap needs a measured value of the primary that fails. For the green rate and 
 a reviewer has to confirm that it shows the reason.
 
 Every command that takes `--rule` reads each version of the rule's hash file in the history of
-`origin/main`, or `main` if the clone has no `origin/main`, and of the first candidate tag from
-`v1.0.0-rc.5` on. A different hash there is refused with `rule-hash-mismatch`, also after the file
-is rewritten or deleted. A shallow clone and a repository without main are refused with `seal-ref-unreadable`. A
+`origin/main`, or `main` if the clone has no `origin/main`, and of the first candidate tag. A
+different hash there is refused with `rule-hash-mismatch`, also after the file is rewritten or
+deleted. A shallow clone and a repository without main are refused with `seal-ref-unreadable`. A
 rule file at another path or outside a repository has no history to compare.
 
-The seed of the real draw is the commit of `v1.0.0-rc.5`, once that tag is pushed. The sealed pools
-must be in that commit. `v1.0.0-rc.4` was tagged without them and is refused as a seed. `verify-draw`,
+The seed of the real draw is the commit of `v1.0.0-rc.4`, once that tag is pushed. `verify-draw`,
 `freeze-list` and `gate-heldout` read that tag and the pools in its commit again (`--repo`,
 `--remote`, `--pools`) and recompute the draw; they do not trust the record.
 

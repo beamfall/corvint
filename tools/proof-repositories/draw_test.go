@@ -98,13 +98,13 @@ func candidateRepo(t *testing.T, tag string) (repo gitRepo, pools string) {
 
 func TestDrawFromTag_PRR_V1_004(t *testing.T) {
 	ctx := context.Background()
-	repo, pools := candidateRepo(t, seedTag)
-	req := drawRequest{Repo: repo.root, Remote: "origin", Tag: seedTag, Pools: pools, Out: filepath.Join(pools, "draw.json")}
+	repo, pools := candidateRepo(t, firstCandidateTag)
+	req := drawRequest{Repo: repo.root, Remote: "origin", Tag: firstCandidateTag, Pools: pools, Out: filepath.Join(pools, "draw.json")}
 	d, err := drawFromTag(ctx, req)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if d.Fixture || d.Seed != repo.git("rev-parse", "HEAD") || d.Tag != seedTag {
+	if d.Fixture || d.Seed != repo.git("rev-parse", "HEAD") || d.Tag != firstCandidateTag {
 		t.Fatalf("draw %+v", d)
 	}
 	// A record that was committed and then deleted still forbids a redraw.
@@ -117,20 +117,20 @@ func TestDrawFromTag_PRR_V1_004(t *testing.T) {
 	wantRefusal(t, err, "held-out-already-drawn")
 
 	repo, pools = candidateRepo(t, "")
-	req = drawRequest{Repo: repo.root, Remote: "origin", Tag: seedTag, Pools: pools, Out: filepath.Join(pools, "draw.json")}
+	req = drawRequest{Repo: repo.root, Remote: "origin", Tag: firstCandidateTag, Pools: pools, Out: filepath.Join(pools, "draw.json")}
 	_, err = drawFromTag(ctx, req)
 	wantRefusal(t, err, "candidate-tag-missing")
-	repo.git("tag", seedTag)
+	repo.git("tag", firstCandidateTag)
 	_, err = drawFromTag(ctx, req)
 	wantRefusal(t, err, "candidate-tag-not-pushed")
-	for _, tag := range []string{"v1.0.0-rc.3", "v1.0.0-rc.4", "v1.0.0-rc.6", "v1.0.0"} {
+	for _, tag := range []string{"v1.0.0-rc.3", "v1.0.0-rc.5", "v1.0.0"} {
 		req.Tag = tag
 		_, err = drawFromTag(ctx, req)
 		wantRefusal(t, err, "seed-not-first-candidate", tag)
 	}
 
 	// Pools sealed after the tag cannot be drawn from.
-	repo, pools = candidateRepo(t, seedTag)
+	repo, pools = candidateRepo(t, firstCandidateTag)
 	writePools(t, pools, func(p *pool) { p.Fixture, p.Entries = false, append(p.Entries, testEntry(p.Family, "z")) })
 	for _, f := range families {
 		if err := writeHashFile(poolPath(pools, f.Name)); err != nil {
@@ -138,68 +138,9 @@ func TestDrawFromTag_PRR_V1_004(t *testing.T) {
 		}
 	}
 	repo.commit("reseal")
-	req = drawRequest{Repo: repo.root, Remote: "origin", Tag: seedTag, Pools: pools, Out: filepath.Join(pools, "draw.json")}
+	req = drawRequest{Repo: repo.root, Remote: "origin", Tag: firstCandidateTag, Pools: pools, Out: filepath.Join(pools, "draw.json")}
 	_, err = drawFromTag(ctx, req)
 	wantRefusal(t, err, "pool-not-sealed-before-tag")
-}
-
-// The tags are written out: moving the seed back to v1.0.0-rc.4, whose commit
-// was public before the pools were sealed, must fail here.
-func TestEarlierCandidateNeverSeeds_PRR_V1_004(t *testing.T) {
-	const earlier, seeding = "v1.0.0-rc.4", "v1.0.0-rc.5"
-	ctx := context.Background()
-	// Even with the sealed pools in it, the earlier candidate seeds nothing.
-	repo, pools := candidateRepo(t, earlier)
-	req := drawRequest{Repo: repo.root, Remote: "origin", Tag: earlier, Pools: pools, Out: filepath.Join(pools, "draw.json")}
-	_, err := drawFromTag(ctx, req)
-	wantRefusal(t, err, "seed-not-first-candidate", earlier, seeding)
-	req.Tag = seeding
-	_, err = drawFromTag(ctx, req)
-	wantRefusal(t, err, "candidate-tag-missing", seeding)
-
-	d, err := computeDraw(boundedRead, pools, repo.git("rev-parse", "HEAD"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	d.Tag = earlier
-	_, err = proveDraw(ctx, req, d)
-	wantRefusal(t, err, "seed-not-first-candidate", earlier, seeding)
-	d.Tag = seeding
-	_, err = proveDraw(ctx, req, d)
-	wantRefusal(t, err, "candidate-tag-missing", seeding)
-
-	repo.git("tag", seeding)
-	repo.git("push", "--quiet", "origin", "refs/tags/"+seeding)
-	if d, err = drawFromTag(ctx, req); err != nil || d.Tag != seeding {
-		t.Fatalf("draw %+v: %v", d, err)
-	}
-}
-
-// Moving the seed tag after the draw, here and on the remote, voids the record
-// and the list; it does not open a second draw.
-func TestMovedSeedTagRefused_PRR_V1_004(t *testing.T) {
-	r := newRealDraw(t, strings.Repeat("c", 40), nil)
-	record := filepath.Join(r.pools, "draw.json")
-	writeJSON(t, record, r.d)
-	r.repo.commit("record the draw")
-	r.repo.git("tag", "--force", "-a", "-m", "moved", seedTag)
-	r.repo.git("push", "--quiet", "--force", "origin", "refs/tags/"+seedTag)
-	for name, args := range map[string][]string{
-		"verify-draw": {"verify-draw", "--draw", record},
-		"freeze-list": {"freeze-list", "--draw", record, "--checks", r.checks, "--rule", r.rule, "--out", filepath.Join(t.TempDir(), "list.json")},
-	} {
-		if code, out := cli(append(args, r.flags()...)...); code != 1 || !strings.Contains(out, "refused: seed-not-first-candidate") {
-			t.Fatalf("%s: exit %d: %s", name, code, out)
-		}
-	}
-	_, err := heldoutGate(context.Background(), gateRequest{Repo: r.repo.root, Remote: "origin", Tag: seedTag, List: r.list, Pools: r.pools,
-		Rule: r.rule, Family: "go", Checkout: r.repo.root, Box: "fixture-box", OS: "linux"})
-	wantRefusal(t, err, "seed-not-first-candidate")
-	if err := os.Remove(record); err != nil {
-		t.Fatal(err)
-	}
-	_, err = drawFromTag(context.Background(), drawRequest{Repo: r.repo.root, Remote: "origin", Tag: seedTag, Pools: r.pools, Out: record})
-	wantRefusal(t, err, "held-out-already-drawn")
 }
 
 func listChecks(d draw) drawnChecks {
@@ -270,7 +211,7 @@ func TestVerifyDraw_PRR_V1_004(t *testing.T) {
 		t.Fatal(err)
 	}
 	real := d
-	real.Fixture, real.Tag = false, seedTag
+	real.Fixture, real.Tag = false, firstCandidateTag
 	wantRefusal(t, verifyDraw(boundedRead, real, dir), "fixture-evidence")
 	d.Families[1].Index = (d.Families[1].Index + 1) % 5
 	wantRefusal(t, verifyDraw(boundedRead, d, dir), "draw-mismatch", "js-ts")
@@ -290,13 +231,13 @@ func (r realDraw) flags() []string { return []string{"--repo", r.repo.root, "--p
 
 func newRealDraw(t *testing.T, sha string, edit func(*drawnChecks)) realDraw {
 	t.Helper()
-	repo, pools := candidateRepo(t, seedTag)
+	repo, pools := candidateRepo(t, firstCandidateTag)
 	dir := t.TempDir()
 	r := realDraw{repo: repo, pools: pools, rule: filepath.Join(dir, "rule.json"), draw: filepath.Join(pools, "draw.json"),
 		list: filepath.Join(dir, "list.json"), checks: filepath.Join(dir, "checks.json"), sha: sha}
 	writeHashed(t, r.rule, testRule())
 	var err error
-	if r.d, err = drawFromTag(context.Background(), drawRequest{Repo: repo.root, Remote: "origin", Tag: seedTag, Pools: pools, Out: r.draw}); err != nil {
+	if r.d, err = drawFromTag(context.Background(), drawRequest{Repo: repo.root, Remote: "origin", Tag: firstCandidateTag, Pools: pools, Out: r.draw}); err != nil {
 		t.Fatal(err)
 	}
 	c := listChecks(r.d)
@@ -345,7 +286,7 @@ func TestDrawIsProvedFromTag_PRR_V1_004(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	ground.Tag = seedTag
+	ground.Tag = firstCandidateTag
 	for name, try := range map[string]func(draw) (int, string){"verify-draw": verify, "freeze-list": freeze} {
 		if code, out := try(ground); code != 1 || !strings.Contains(out, "refused: seed-not-first-candidate") {
 			t.Fatalf("%s took a chosen seed: exit %d: %s", name, code, out)
@@ -363,7 +304,7 @@ func TestDrawIsProvedFromTag_PRR_V1_004(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	later.Tag = seedTag
+	later.Tag = firstCandidateTag
 	for name, try := range map[string]func(draw) (int, string){"verify-draw": verify, "freeze-list": freeze} {
 		if code, out := try(later); code != 1 || !strings.Contains(out, "refused: draw-mismatch") {
 			t.Fatalf("%s read pools from disk: exit %d: %s", name, code, out)

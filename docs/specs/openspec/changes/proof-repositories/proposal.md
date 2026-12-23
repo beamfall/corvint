@@ -37,11 +37,10 @@ exclusion are in `design.md`.
 - A manifest per repository (named or held-out) with every pin.
 - The seven named repositories, verified against the rule, with swaps where a check failed.
 - Four sealed, hashed pool files, one per family, each with at least 5 candidates checked against
-  the held-out rule and the untouched search, sealed before the seed tag is pushed.
-- A deterministic draw of one held-out repository per family, seeded by the commit SHA of the seed
-  tag and never redrawn (owner decision H3 (2026-11-10)). H3 names the first pushed candidate tag;
-  `v1.0.0-rc.5` is proposed in its place, because `v1.0.0-rc.4` was tagged without the pools. Then
-  a drawn list with each repository's pin and check results.
+  the held-out rule and the untouched search, sealed before the first candidate tag is pushed.
+- A deterministic draw of one held-out repository per family, seeded by the commit SHA of the first
+  pushed candidate tag and never redrawn (owner decision H3 (2026-11-10)), then a drawn list with
+  each repository's pin and check results.
 - On the pinned Playwright repository, 10 flows with at least 40 owner-accepted links, frozen and
   hashed into its manifest (decided 2026-11-09 under R42, A16).
 - Seven public qualification mirrors `beamfall/corvint-qual-<runner>`, needed by 2026-11-27 and
@@ -75,8 +74,8 @@ exclusion are in `design.md`.
 
 ## Schedule risk
 
-The fault sets for the drawn repositories can only be built after the seed tag exists,
-because the seed is that tag's commit SHA. They are built between that tag and the freeze,
+The fault sets for the drawn repositories can only be built after the first candidate tag exists,
+because the seed is that tag's commit SHA. They are built between the candidate tag and the freeze,
 inside the M7 window of `fault-injection-harness` (FIH-V1-010, FIH-V1-012). This is a risk to the
 schedule and the compute budget, not a decision. It also applies to the 50-PR replay on the drawn
 repositories (A12).
@@ -84,6 +83,6 @@ repositories (A12).
 ## Impact
 
 - New files under `benchmarks/proof-repositories/` (proposed path): `rule.json`, `named/*.json`,
-  `heldout/pool-*.json` (sealed before the seed tag), `heldout/draw.json` and
+  `heldout/pool-*.json` (sealed before the first candidate tag), `heldout/draw.json` and
   `heldout/list.json` (after the draw). Source is fetched, never vendored.
 - Used by `narrowing-measurement` (NMS-V1) and `fault-injection-harness` (FIH-V1).

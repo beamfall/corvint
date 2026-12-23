@@ -482,16 +482,16 @@ func TestHashedRuleBinds_PRR_V1_001(t *testing.T) {
 	})
 	t.Run("hashed after the candidate tag", func(t *testing.T) {
 		repo, path, hashRule := hashedRuleRepo(t)
-		repo.git("tag", seedTag, "HEAD~1")
+		repo.git("tag", firstCandidateTag, "HEAD~1")
 		changeRule(t, path)
 		refused(t, hashRule, path, "rule-hash-mismatch", "refs/heads/main")
 	})
 	t.Run("hashed at the candidate tag only", func(t *testing.T) {
 		repo, path, hashRule := hashedRuleRepo(t)
-		repo.git("tag", seedTag)
+		repo.git("tag", firstCandidateTag)
 		repo.git("update-ref", "refs/remotes/origin/main", "HEAD~1")
 		changeRule(t, path)
-		refused(t, hashRule, path, "rule-hash-mismatch", "refs/tags/"+seedTag)
+		refused(t, hashRule, path, "rule-hash-mismatch", "refs/tags/"+firstCandidateTag)
 	})
 	t.Run("draft on another branch", func(t *testing.T) {
 		repo, path, hashRule := hashedRuleRepo(t)
@@ -522,7 +522,7 @@ func TestHashedRuleBinds_PRR_V1_001(t *testing.T) {
 	})
 	t.Run("no main branch", func(t *testing.T) {
 		repo, path, hashRule := hashedRuleRepo(t)
-		repo.git("tag", seedTag, "HEAD~1")
+		repo.git("tag", firstCandidateTag, "HEAD~1")
 		repo.git("branch", "--move", "main", "trunk")
 		changeRule(t, path)
 		refused(t, hashRule, path, "seal-ref-unreadable", "main")
@@ -569,7 +569,7 @@ func TestEditedRuleRefusedEverywhere_PRR_V1_001(t *testing.T) {
 			return code, out
 		}},
 		"gate-heldout": {run: func(p string) (int, string) {
-			_, err := heldoutGate(context.Background(), gateRequest{Repo: drawn.repo.root, Remote: "origin", Tag: seedTag, List: drawn.list,
+			_, err := heldoutGate(context.Background(), gateRequest{Repo: drawn.repo.root, Remote: "origin", Tag: firstCandidateTag, List: drawn.list,
 				Pools: drawn.pools, Rule: p, Family: "go", Checkout: held.root, Box: "fixture-box", OS: "linux"})
 			if err != nil {
 				return 1, "refused: " + err.Error()

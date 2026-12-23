@@ -118,10 +118,9 @@ after the mirror is created.
 ### Requirement: PRR-V1-004 Four held-out repositories, drawn from sealed pools
 
 Owner decision H3 (2026-11-10). One held-out repository per family (Go, JS/TS, Python, Ruby) MUST
-be drawn from that family's sealed pool (PRR-V1-011), once, after the seed tag is pushed. The seed
-tag is `v1.0.0-rc.5` and the seed is the commit SHA of that tag. No other tag seeds the draw:
-`v1.0.0-rc.4` MUST be refused, and there is no fallback to it. The seed tag MUST NOT be deleted or
-moved once it is pushed. The draw MUST be deterministic from the seed and the sealed pool and reproducible by anyone who holds both. The draw record (seed, pool
+be drawn from that family's sealed pool (PRR-V1-011), once, after the first candidate tag
+(REL-V1-002) is pushed. The seed is the commit SHA of that tag. The draw MUST be deterministic from
+the seed and the sealed pool and reproducible by anyone who holds both. The draw record (seed, pool
 hashes, indexes, drawn slugs) MUST be committed before any fault is generated for a drawn
 repository. The drawn list, with each repository's runner, pinned SHA and check results against
 the rule's licence and activity criteria and the untouched rule (PRR-V1-005), and its hash MUST be
@@ -133,13 +132,6 @@ failed check; it MUST NOT be replaced, and no family MUST be redrawn. (G12; owne
 Earlier wording, superseded by H3: owner decision R21 (2026-11-09) named fastapi, solidus and
 payload as a fixed list, with a failing one going back to the owner with a replacement from its
 pool; A14 (decided 2026-11-09 under R42) added helm/helm with alternate go-task/task.
-
-Seed tag, proposed 2026-12-22 and not accepted by the owner: until then this requirement read "once,
-after the first candidate tag (REL-V1-002) is pushed. The seed is the commit SHA of that tag", and
-RCF-V1-001 names that tag as `v1.0.0-rc.4`. That tag was pushed on 2026-12-22 at
-`dadab72333dbd287715a6088f9f3aa0734e8779b`, a commit without the sealed pools. Its SHA was public
-before any published commit held them, so nothing shows that they were not chosen to suit it. The
-proposal changes only which tag seeds the draw.
 
 #### Scenario: Same seed, same four
 
@@ -159,20 +151,6 @@ proposal changes only which tag seeds the draw.
 - **GIVEN** a committed draw record for a seed
 - **WHEN** a second draw is requested for the same family
 - **THEN** it refuses with `held-out-already-drawn`
-
-#### Scenario: Earlier candidate offered as the seed
-
-- **GIVEN** `v1.0.0-rc.4` pushed, with or without the sealed pools in its commit
-- **WHEN** a draw, a draw record or a held-out run names that tag
-- **THEN** the draw and the record are refused with `seed-not-first-candidate` and the run with
-  `held-out-before-rc`, also while `v1.0.0-rc.5` does not exist
-
-#### Scenario: Seed tag moved after the draw
-
-- **GIVEN** a committed draw record and `v1.0.0-rc.5` deleted and pushed again on another commit
-- **WHEN** the record or its list is verified, frozen or used for a held-out run
-- **THEN** it refuses with `seed-not-first-candidate`, and a second draw to the same record
-  refuses with `held-out-already-drawn`
 
 ### Requirement: PRR-V1-005 Untouched means untouched
 
@@ -199,7 +177,7 @@ as void and MUST NOT be replaced. (G12; owner decision H3 (2026-11-10))
 
 Each drawn held-out repository MUST carry 100 injected faults frozen and hashed before execution,
 produced by the FIH-V1 method (FIH-V1-012). The sets can only be built after the draw, between the
-seed tag (PRR-V1-004) and the freeze. (G12, G3, owner decision R19 (2026-11-09), owner decision H3
+first candidate tag and the freeze. (G12, G3, owner decision R19 (2026-11-09), owner decision H3
 (2026-11-10))
 
 #### Scenario: Fault set frozen
@@ -242,15 +220,14 @@ seven named repositories' fault sets allow zero known misses. (G12, owner decisi
 
 ### Requirement: PRR-V1-009 Where and when held-out runs happen
 
-Held-out runs MUST run on the benchmark box, on Linux or macOS, only against the seed tag
-(PRR-V1-004) or a later RC tag. The seed tag takes the place of the M5a qualification-candidate
-tag: the run on it gives the results the owner uses for demotions before the freeze; the run on the
-RC tag confirms them. `v1.0.0-rc.4` does not count. (G12, G1; decided 2026-11-09 under R42, A18;
-seed tag proposed 2026-12-22)
+Held-out runs MUST run on the benchmark box, on Linux or macOS, only against the M5a
+qualification-candidate tag or an RC tag. The run on the M5a tag gives the results the owner
+uses for demotions before the freeze; the run on the RC tag confirms them. (G12, G1; decided
+2026-11-09 under R42, A18)
 
 #### Scenario: Early run attempt
 
-- **GIVEN** neither the seed tag nor a later RC tag
+- **GIVEN** neither a qualification-candidate tag nor an RC tag
 - **WHEN** a held-out run is started
 - **THEN** it refuses with `held-out-before-rc`
 
@@ -285,7 +262,7 @@ Review release-tasks 16; owner decision H3 (2026-11-10). For each family (Go, JS
 a pool file MUST list at least 5 candidates, each entry stating its runner and the search showing
 it is untouched (the query, its date and the result), and each candidate MUST be checked against the
 held-out rule (licence and activity criteria) and the untouched search. The four pool files MUST be
-hashed and sealed, with their hashes committed, before the seed tag (PRR-V1-004) is pushed. A sealed
+hashed and sealed, with their hashes committed, before the first candidate tag is pushed. A sealed
 pool MUST NOT change; the draw (PRR-V1-004) reads it as sealed.
 
 #### Scenario: Short pool

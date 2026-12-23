@@ -7,7 +7,7 @@ Each task names its requirement IDs and its proof.
 - [x] 5 Assemble the four family pools: check each candidate against the licence, activity and
    untouched rules (candidates include fastapi, solidus, payload, helm with its test count, and
    go-task; pool membership is NOT_DECIDED); write the four pool files with at least 5
-   candidates each and their untouched searches; seal and hash them before the seed
+   candidates each and their untouched searches; seal and hash them before the first candidate
    tag is pushed. Requirements: PRR-V1-005, 011. Proof: four pool hashes
    committed before the tag; pool-too-small, touched-candidate and missing-untouched-search
    refusal tests.
@@ -28,18 +28,17 @@ Each task names its requirement IDs and its proof.
    jupyterlab/jupyterlab for freeCodeCamp (owner's answer, 2026-12-22) included. The owner
    accepted the suite-time definition in PRR-V1-001 on 2026-12-22 and the rule is hashed
    (`rule.json.sha256`); the hash cannot change once it is on main. A reviewer confirmed the Rails source on 2026-12-22.
-- [ ] 6 Run the draw once after the seed tag `v1.0.0-rc.5` (PRR-V1-004): seed is that tag's commit SHA;
+- [ ] 6 Run the draw once after the first candidate tag (REL-V1-002): seed is that tag's commit SHA;
    commit the draw record, then the drawn list with each repository's pin and check results. A
    drawn repository that proves unusable is reported, not replaced or redrawn (H3). Requirements:
    PRR-V1-004. Proof: draw record reproduced independently from the seed and pool hashes;
    deterministic-draw and no-redraw tests.
    Open: the draw code is tested on fixture seeds; the real draw is NOT_RUN without the tag.
-   `v1.0.0-rc.4` was tagged without the pools; the owner has not yet accepted `v1.0.0-rc.5` instead.
-- [ ] 7 Build the drawn repositories' fault sets between the seed tag and the freeze: generate
+- [ ] 7 Build the drawn repositories' fault sets between the candidate tag and the freeze: generate
    and freeze 100 faults per drawn repository through FIH-V1, and freeze the 50-PR replay lists
    (A12). Schedule risk: none of this can start before the tag. Requirements: PRR-V1-006. Proof:
    four committed fault-set hashes.
-- [ ] 8 Held-out run gate and verdict: no flows, seed tag or later RC tag only, blocking conditions.
+- [ ] 8 Held-out run gate and verdict: no flows, candidate or RC tag only, blocking conditions.
    Requirements: PRR-V1-007, 008, 009. Proof: refusal-ceiling, miss-bound, rerun-comparison and
    early-run tests; four held-out verdicts at the RC SHA.
    Open: the gate code and its tests are delivered; the four verdicts are NOT_RUN.

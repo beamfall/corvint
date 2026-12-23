@@ -180,8 +180,8 @@ type sealRef struct {
 }
 
 // findSealRef names the commit that binds the pools in dir: the first
-// candidate tag from seedTag on (PRR-V1-011) or, before any exists, the main
-// branch, as published if the clone knows origin's. Commits on other
+// candidate tag from firstCandidateTag on (PRR-V1-011) or, before any exists,
+// the main branch, as published if the clone knows origin's. Commits on other
 // refs are drafts. Outside a repository there is none; a repository in which
 // the ref cannot be read is refused.
 func findSealRef(ctx context.Context, dir string) (*sealRef, error) {
@@ -199,8 +199,8 @@ func findSealRef(ctx context.Context, dir string) (*sealRef, error) {
 	return ref, ref.resolve(ctx)
 }
 
-// sealRefs finds the first candidate tag from seedTag on and the main branch,
-// unresolved. The tag is nil before the seed tag; both are nil outside a repository. A
+// sealRefs finds the first candidate tag and the main branch, unresolved. The
+// tag is nil before the first candidate; both are nil outside a repository. A
 // repository with neither is refused.
 func sealRefs(ctx context.Context, dir string) (tag, main *sealRef, err error) {
 	if _, err := os.Stat(dir); err != nil {
@@ -235,7 +235,7 @@ func sealRefs(ctx context.Context, dir string) (tag, main *sealRef, err error) {
 		}
 	}
 	if tag == nil && main == nil {
-		return nil, nil, refRefusal("there is no candidate tag from %s on and no main branch to compare with", seedTag)
+		return nil, nil, refRefusal("there is no candidate tag from %s on and no main branch to compare with", firstCandidateTag)
 	}
 	return tag, main, nil
 }
@@ -250,7 +250,7 @@ func (s *sealRef) resolve(ctx context.Context) (err error) {
 }
 
 // checkCommittedHashes refuses a file once a different hash of it was
-// committed to main or tagged with the seed tag, even if that hash file
+// committed to main or tagged with the first candidate, even if that hash file
 // has been replaced or deleted since. The history is read, so a shallow clone
 // or a repository without a main branch is refused; a hash that only an
 // unmerged branch holds is a draft and is not seen.

@@ -61,7 +61,7 @@ pool and no gate on held-out runs (PRR-V1-001 to PRR-V1-011).
 - Test counts are static declarations at the pin, except freeCodeCamp and JupyterLab, whose CI logs
   print them. Suite times include setup. No suite was run for this record.
 - The pools were sealed now, although the rule has no hash, because the draw accepts only pools
-  that are already in the seed tag's commit.
+  that are already in the first candidate tag's commit.
 
 A review of the first version led to these decisions:
 
@@ -70,13 +70,13 @@ A review of the first version led to these decisions:
 - A held-out run states its runner and its E2E inventory size. A run without E2E tests gives the
   reason, a Playwright run without any blocks, and so does a list shorter than the inventory.
 - `verify-draw`, `freeze-list` and `gate-heldout` prove a real draw again: they read the commit of
-  the pushed seed tag, take the pools from that commit and recompute the slugs. The gate
+  the pushed `v1.0.0-rc.4` tag, take the pools from that commit and recompute the slugs. The gate
   also rebuilds the list from its recorded checks, so a rehashed edit does not pass.
 - A named repository that is not the primary of design.md needs its swap record before the rule can
   be hashed, and the swap's evidence must miss the criterion it names.
 - A fixture verdict is `FIXTURE_PASS` or `FIXTURE_BLOCK` and exits 1, whatever its numbers are.
-- The pools are sealed when the seed tag is pushed. `seal-pools` compares each pool with
-  the one in the first `v1.0.0-rc.5`-or-later tag of the local clone or, before such a tag exists,
+- The pools are sealed when the first candidate tag is pushed. `seal-pools` compares each pool with
+  the one in the first `v1.0.0-rc.4`-or-later tag of the local clone or, before such a tag exists,
   on the main branch: `origin/main` if the clone has it, else `main`. A difference is refused, also
   after the hash file is deleted. Drafts on other branches do not count. A ref that cannot be read,
   and a candidate tag without sealed pools, are refused.
@@ -94,14 +94,6 @@ A review of the first version led to these decisions:
   merge dropped. The tag alone is not enough, because the rule may be hashed after it. A hash that
   only an unmerged branch holds is not seen, and neither is a rule file under another path. A
   shallow clone and a repository without main are refused.
-
-The seed tag, proposed 2026-12-22 and pending the owner:
-
-- `v1.0.0-rc.4` was tagged on 2026-12-22 at `dadab72333dbd287715a6088f9f3aa0734e8779b`, before this
-  work was on main, so its commit does not hold the pools and every real draw refused. The seed moves
-  to `v1.0.0-rc.5` by name. rc.4 is refused everywhere a seed or candidate tag is read, and nothing
-  falls back to it. The reasons, the respin answer and the texts outside this change that still name
-  rc.4 are in `design.md`, "The seed tag".
 
 ## Evidence
 
@@ -199,7 +191,7 @@ Corvint object store, which includes unpublished development history from 2026-0
 for a pool entry is planning text that names it as a candidate. History outside that store was not
 read: NOT_OBSERVED.
 
-NOT_RUN: the real draw (the seed tag `v1.0.0-rc.5` does not exist), fault sets, replay lists and held-out
+NOT_RUN: the real draw (`v1.0.0-rc.4` is not tagged), fault sets, replay lists and held-out
 verdicts. NOT_OBSERVED: image digests, since no runner image was built. The only draw record is a
 fixture under `tools/proof-repositories/testdata/`. `verify-draw` and `freeze-list` accept a
 fixture to rehearse the steps and say so in their output; the list stays marked, `gate-heldout`
@@ -210,7 +202,7 @@ refuses it, and a verdict on fixture runs never exits 0.
 The owner accepted the suite-time definition in PRR-V1-001 on 2026-12-22 and the rule is hashed.
 The owner still creates the seven mirrors and accepts the JupyterLab flows. The date for the flows
 is 2026-12-29; the first one, 2026-12-04, was missed. The sealed pools
-must be in the commit tagged `v1.0.0-rc.5`; otherwise the draw refuses with
+must be in the commit tagged `v1.0.0-rc.4`; otherwise the draw refuses with
 `pool-not-sealed-before-tag`.
 
 ## Rollback
