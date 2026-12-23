@@ -328,8 +328,9 @@ func Build(ctx context.Context, root string, m Manifest) (*Artifact, error) {
 // most three times. Each retry restores the incremental reuse state the refused compile
 // recorded, and reads the inputs that compile pinned instead of pinning them again; the
 // retry's closing pin still re-reads every input (DCS-V1-572). A refused compile that recorded web
-// imports is first compiled again without them, so they refuse no manifest either; that adds at
-// most one compile (DCP-V1-866).
+// imports is first compiled again without them, so they refuse a manifest only when it has no room
+// for the gap that says so, and that refusal names them; this adds at most one compile
+// (DCP-V1-866).
 func build(ctx context.Context, root string, m Manifest, reuse *incrementalBuild) (*Artifact, error) {
 	var stats IncrementalStats
 	shards := 0
@@ -343,6 +344,9 @@ func build(ctx context.Context, root string, m Manifest, reuse *incrementalBuild
 		a, result, err := compileOnce(ctx, root, m, reuse, plan, pinned)
 		withoutWeb := result.web && corpusRefusal(err)
 		if !withoutWeb && (plan.none || !retryWithoutDerived(result.derived, err)) {
+			if plan.webRefusal != "" && result.outputBytes > 0 && corpusRefusal(err) {
+				err = fail("output bound exceeded, also with the web imports left out and one gap in their place" + m.webImportRemedy())
+			}
 			return a, err
 		}
 		if reuse != nil {

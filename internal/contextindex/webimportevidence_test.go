@@ -106,6 +106,23 @@ func TestDCPV1864WebImportForms(t *testing.T) {
 		{"export { default as import } from './x'", read, 0},
 		{"export { default as import, export as b } from './x'", read, 0},
 		{"import(import('./x'))", read, 1},
+		// So does one that ends with the block around it, whose brace is no clause brace.
+		{"declare global {\n  export {}\n}\nimport './x'", map[string]int{"./x": 4}, 0},
+		{"declare module '*.css' {\n  const c: string\n  export default c\n}\nimport './x'", map[string]int{"./x": 5}, 0},
+		{"namespace N { export interface A {} }\nimport './x'", map[string]int{"./x": 2}, 0},
+		{"namespace N { namespace M { export {} } }\nexport { 'a' as b } from './x'", map[string]int{"./x": 2}, 0},
+		{"namespace N { export {} }\nimport('./x')", map[string]int{"./x": 2}, 0},
+		{"namespace N { export {} }\nclass A { static { import('./x') } }", map[string]int{"./x": 2}, 0},
+		{"namespace N { export {} }\nnamespace M { namespace O { import './x' } }", map[string]int{"./x": 2}, 0},
+		{"{ export { a as 'from' } }\nimport './x'", map[string]int{"./x": 2}, 0},
+		{"{ export let from }\nimport './x'", map[string]int{"./x": 2}, 0},
+		// A call inside the braces an export opens is a call, not a clause name.
+		{"export class A { static { import('./x') } }", read, 0},
+		{"export {}\n{ import('./x') }", map[string]int{"./x": 2}, 0},
+		{"export class A { static { import(name) } }", nil, 1},
+		// as renames only in braces and after a star.
+		{"export default as\nimport './x'", map[string]int{"./x": 2}, 0},
+		{"export * as import from './x'", read, 0},
 		// A quoted export name is a clause word, not a specifier.
 		{"import { \"a-b\" as x } from './x'", read, 0},
 		{"export { x as \"a-b\" } from './x'", read, 0},
@@ -126,6 +143,8 @@ func TestDCPV1864WebImportForms(t *testing.T) {
 		{"new require('./x')", nil, 1},
 		{"if (require('./x')) { a }", nil, 1},
 		{"const a = b ? require('./x') : c", nil, 1},
+		{"class A extends require(name) {}", nil, 1},
+		{"class A extends module.require(name) {}", nil, 1},
 		{"require('./x'", nil, 1},
 		{"import('./x'", nil, 1},
 		{"import('./x' + a, b)", nil, 1},
@@ -138,6 +157,7 @@ func TestDCPV1864WebImportForms(t *testing.T) {
 		{"interface A { require(y: string): string }", nil, 0},
 		{"interface A { static import(y: string): string }", nil, 0},
 		{"this.#require('./x')", nil, 0},
+		{"this.#import('./x')", nil, 0},
 		{"this.import('./x')", nil, 0},
 		{"class A { #import(a) {} }", nil, 0},
 	} {
@@ -151,11 +171,19 @@ func TestDCPV1864WebImportForms(t *testing.T) {
 				t.Errorf("%s\nthe index does not record %s", c.source, specifier)
 			}
 		}
+		// With no call to count, a specifier without a line would be an import no one can explain.
+		if c.unread == 0 && len(recorded) != len(c.lines) {
+			t.Errorf("%s\nthe index records %v, want only %v", c.source, recorded, c.lines)
+		}
 	}
-	// A type-only export no longer lends its type to the import that follows it.
+	// A type-only export no longer lends its type to the import that follows it, and a statement
+	// word that is only a name keeps the type of its own statement.
 	for source, want := range map[string]bool{
-		"export type { A }\nimport x from './x'":     false,
-		"export { A }\nimport type { X } from './x'": true,
+		"export type { A }\nimport x from './x'":              false,
+		"export { A }\nimport type { X } from './x'":          true,
+		"namespace N { export {} }\nimport type X from './x'": true,
+		"export type * as import from './x'":                  true,
+		"import type { import as a } from './x'":              true,
 	} {
 		if kinds, _ := WebImportKinds(source); kinds["./x"] != want {
 			t.Errorf("%s: type-only %v, want %v", source, kinds["./x"], want)

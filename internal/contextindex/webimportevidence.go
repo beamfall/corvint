@@ -78,6 +78,8 @@ type webCall struct {
 	imports bool
 	// member is whether the keyword stands where a class or interface member may be declared.
 	member bool
+	// heritage is whether the call is a class's `extends` value, which the class body follows.
+	heritage bool
 	// quoted is the offset of a quoted first argument, or -1; whole is whether it is all of it.
 	quoted   int
 	whole    bool
@@ -157,7 +159,7 @@ func (reader *webCallReader) settle(token webToken, offset int) {
 		return
 	}
 	reader.frame.closed = nil
-	body := webIsPunct(token, "{") && !strings.Contains(reader.text[reader.frame.closedAt:offset], "\n")
+	body := !call.heritage && webIsPunct(token, "{") && !strings.Contains(reader.text[reader.frame.closedAt:offset], "\n")
 	if call.quoted < 0 && (body || call.member && webIsPunct(token, ":")) {
 		return
 	}
@@ -187,7 +189,9 @@ func (frame *webCallFrame) opened() webCall {
 		spread := webIsPunct(frame.window[2], ".") && webIsPunct(frame.window[1], ".")
 		module := name.text == "require" && webIsWord(frame.window[2], "module") && !webIsPunct(frame.window[1], ".") && !webIsPunct(frame.window[1], "#")
 		call.imports = spread || module
+		before = frame.window[1]
 	}
+	call.heritage = webIsWord(before, "extends")
 	return call
 }
 

@@ -83,13 +83,18 @@ func (c *compiler) webImports() {
 	c.webRecorded = c.derivation.webRefusal == "" && (len(c.artifact.Gaps) > gaps || len(c.artifact.Relations) > relations)
 }
 
-// webImportBoundGap states that a bound kept web imports out, with the manifest schema that raises
-// the record and output bounds when this one has the lower ones.
-func (c *compiler) webImportBoundGap(provider Provider, reason string) {
-	if c.manifest.Schema == ManifestSchema {
-		reason += "; a " + ManifestSchemaV2 + " manifest raises the record and output bounds"
+// webImportRemedy names the manifest schema that raises the record and output bounds, when m has the
+// lower ones.
+func (m Manifest) webImportRemedy() string {
+	if m.Schema != ManifestSchema {
+		return ""
 	}
-	c.artifact.Gaps = append(c.artifact.Gaps, Gap{provider.ID + ":web-imports", "not-collected", "web import bound: " + reason})
+	return "; a " + ManifestSchemaV2 + " manifest raises the record and output bounds"
+}
+
+// webImportBoundGap states that a bound kept web imports out.
+func (c *compiler) webImportBoundGap(provider Provider, reason string) {
+	c.artifact.Gaps = append(c.artifact.Gaps, Gap{provider.ID + ":web-imports", "not-collected", "web import bound: " + reason + c.manifest.webImportRemedy()})
 }
 
 // refusedWebImports counts the web imports of a corpus that was refused with them.

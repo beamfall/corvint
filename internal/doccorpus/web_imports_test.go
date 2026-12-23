@@ -209,6 +209,26 @@ func TestDCPV1865WebImportRelationClash(t *testing.T) {
 	}
 }
 
+// TestDCPV1865WebImportGoRelationClash: an import whose relation would take the identifier of a Go
+// import's relation is a gap, and the Go relation stays (DCP-V1-865, proposed).
+func TestDCPV1865WebImportGoRelationClash(t *testing.T) {
+	t.Parallel()
+	a := webImportCorpus(t, map[string]string{
+		"src/a.ts":      "import 'm.go:x'\n",
+		"src/a.ts:m.go": "package m\n\nimport \"x\"\n",
+	}, "src")
+	if got, want := importsOf(a, "src/a.ts:m.go"), map[string]int{"native:package:x": 3}; !maps.Equal(got, want) {
+		t.Errorf("Go relations = %v, want %v", got, want)
+	}
+	reasons := webGapReasons(a, "src/a.ts")
+	if len(importsOf(a, "src/a.ts")) != 0 || len(reasons) != 1 || !strings.HasSuffix(reasons[0], `the relation has no usable identifier: "m.go:x"`) {
+		t.Errorf("relations %v, gaps %q", importsOf(a, "src/a.ts"), reasons)
+	}
+	if got := webBoundGaps(a); len(got) != 0 {
+		t.Errorf("the clash refused the first compile: %q", got)
+	}
+}
+
 // TestDCPV1865WebImportInventoryClash: a package import spelled like the subject or claim the
 // repository inventory derives from a package.json, go.mod or gemspec is a gap, and the inventory
 // record is the one a corpus without the import has (DCP-V1-865, proposed).
@@ -440,6 +460,46 @@ func TestDCPV1866WebImportRefusedCorpus(t *testing.T) {
 	})
 	if _, err := Build(context.Background(), root, m); err == nil || err.Error() != "corpus-refused: relationship target missing" {
 		t.Errorf("err = %v, want the refusal of the supplied relation", err)
+	}
+}
+
+// TestDCPV1866WebImportNoRoomForGap: a corpus that fits under the output bound by less than the web
+// import gap takes is refused once a file imports something, and the refusal names web imports and
+// the schema 2 manifest. Without an import the refusal keeps its text (DCP-V1-866, proposed).
+func TestDCPV1866WebImportNoRoomForGap(t *testing.T) {
+	t.Parallel()
+	build := func(main string, padding int) (*Artifact, error) {
+		texts := []string{}
+		for ; padding > 0; padding -= 60000 {
+			texts = append(texts, strings.Repeat("a", min(padding, 60000)))
+		}
+		files := map[string]string{"src/notes.md": "# Notes\n", "src/x.ts": "export {}\n", "src/main.ts": main}
+		root, m := ownedSourceCorpus(t, files, []string{"src/notes.md"}, false, texts...)
+		return Build(context.Background(), root, m)
+	}
+	const plain, rough = "export {}\n", 4080001 // 68 whole claims and one of a byte
+	a, err := build(plain, rough)
+	if err != nil {
+		t.Fatal(err)
+	}
+	encoded, err := Encode(a)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The padding that leaves 100 bytes, which must not open another claim.
+	full := rough + MaxBytes - 100 - len(encoded)
+	if full/60000 != rough/60000 {
+		t.Fatalf("the corpus has %d bytes, too far from the bound", len(encoded))
+	}
+	if _, err := build(plain, full); err != nil {
+		t.Fatalf("the corpus without imports: %v", err)
+	}
+	const refused = "corpus-refused: output bound exceeded"
+	if _, err := build("import './x'\n", full); err == nil || err.Error() != refused+", also with the web imports left out and one gap in their place; a corvint-corpus-input/2 manifest raises the record and output bounds" {
+		t.Errorf("err = %v, want the bound, web imports and the schema 2 manifest", err)
+	}
+	if _, err := build(plain, full+200); err == nil || err.Error() != refused {
+		t.Errorf("err = %v, want %s", err, refused)
 	}
 }
 

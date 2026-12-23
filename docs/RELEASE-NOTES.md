@@ -227,9 +227,11 @@ corvint docs corpus build --artifact CORPUS.json > CORPUS.new.json && mv CORPUS.
   `docs_find_related` answers for those files and packages (DCP-V1-860 to DCP-V1-862). An import
   that cannot be resolved, is outside the corpus or has no line to anchor is a gap (DCP-V1-863), as
   are `require()` and computed `import()` calls (DCP-V1-864) and the imports of `.mts`, `.cts`,
-  `.vue` and `.svelte` files (DCP-V1-860). Records of Go inputs are unchanged. Web imports never
-  refuse a corpus: those over a record or output bound are one gap with their number, and a
-  `corvint-corpus-input/2` manifest raises both bounds (DCP-V1-866). Rebuild with the command above.
+  `.vue` and `.svelte` files (DCP-V1-860). Records of Go inputs are unchanged. Web imports over a
+  record or output bound are one gap with their number, and the corpus still builds. The one
+  exception is a corpus so close to the output bound that this gap does not fit: it is refused, and
+  the refusal names web imports. A `corvint-corpus-input/2` manifest raises both bounds
+  (DCP-V1-866). Rebuild with the command above.
 
 ### CEM 1.0 hunk-revert limits (V1-1266)
 

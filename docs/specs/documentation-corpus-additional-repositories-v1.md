@@ -76,9 +76,9 @@ input and authority boundary, failure codes and acceptance gates also govern the
   `.tsx`, `.js`, `.jsx`, `.mjs`, `.cjs`), when the index's import resolver names what the specifier
   imports. The recorded forms are `import ... from`, a side-effect `import`, `import type`,
   `export ... from` and `import()` with a literal, on one line or several, also after an `export`
-  that ends without a semicolon and with a quoted import or export name. A type-only import has
-  the same relation, whose limitation says that runtime applicability is unknown. No other
-  resolver, project name or path rule decides a target. The imports of `.mts`, `.cts`, `.vue` and
+  that ends without a semicolon or with the block around it, and with a quoted import or export
+  name. A type-only import has the same relation, whose limitation says that runtime applicability
+  is unknown. No other resolver, project name or path rule decides a target. The imports of `.mts`, `.cts`, `.vue` and
   `.svelte` inputs have no relation, because the index reads those files as unstructured text; a
   `not-collected` gap of the file counts and names the ones the index holds. A form that is neither
   read nor counted is named in Failure modes.
@@ -152,23 +152,25 @@ are the exception, neither a relation nor counted:
 - an `import()` type in a JSDoc comment and a `/// <reference>` directive;
 - text the lexer misreads, as below.
 
-The index's lexer does not know JSX text and reads a `/` after `)` as a division. So the JSX text
-`import "react" first` can become a false relation, and so can the inside of a regular expression
-that follows `if (x)`. A quote or backtick in such text can also hide the import after it. This is
-older index behavior; the relation shows the line, so a reader can see it.
+The index's lexer does not know JSX text, and reads a `/` after `)`, `]`, `}` or a word such as
+`return` as a division. So the JSX text `import "react" first` can become a false relation, and so
+can the inside of a regular expression that follows `if (x)` or `return`. A quote or backtick in
+such text can also hide the import after it. This is older index behavior; the relation shows the line, so a reader can see it.
 
 A corpus over a bound keeps every other record and loses web imports (`DCP-V1-866`). Under
 `corvint-corpus-input/1` the output byte bound is usually reached before the record bound, and then
 no web import has a relation. Go imports over the relation bound still refuse the corpus with
 `native relation bound exceeded`. The gap itself takes a few hundred bytes, so a corpus that is
-already that close to the output bound derives fewer declarations or is refused.
+already that close to the output bound derives fewer declarations or is refused. That refusal keeps
+the text `output bound exceeded` and adds that the web imports were left out, and under
+`corvint-corpus-input/1` it names the `corvint-corpus-input/2` manifest.
 
 ## Evidence
 
 | Requirement | Implementation | Tests |
 |---|---|---|
 | DCP-V1-850..855 | `internal/doccorpus/repository_refusals.go`, `providers.go`, `compile.go`, `test_knowledge.go`, `flow_relations.go`, `claim_audit.go`, `behavior_v2.go`, `query.go`, `encoding.go`; `cmd/corvint-docs/docs_corpus.go` | `TestDCPV1850AnchorAtUndeclaredRevision`, `TestDCPV1851NativeInputsNameUnsupportedRepository`, `TestDCPV1851PrimaryOnlyAnchorsNameUnsupportedRepository`, `TestDCPV1852BehaviorRepositoryGapNamesAdditionalRepository`, `TestDCPV1853GetByPathInEitherRepository`, `TestDCPV1853GetByPathWithoutAlias`, `TestDCPV1850DeclaredRevisions`, `TestDCPV1853PathNeverAnswersWithAnotherFile`, `TestDCPV1853UncanonicalPathIsAMiss`, `TestDCPV1853PathSelection`, `TestDCPV1853DocsCorpusGetByPath`, `TestDCPV1854SingleRepositoryGetUnchanged`, `TestDCPV1855RepositoryDerivationGuard` |
-| DCP-V1-860..867 | `internal/doccorpus/web_imports.go`, `compile.go`, `encoding.go`; `internal/contextindex/webimportevidence.go`, `webimports.go`, `webresolve.go` | `TestDCPV1860WebImportRelations`, `TestDCPV1861WebImportInAdditionalRepository`, `TestDCPV1862WebImportPackage`, `TestDCPV1863WebImportStatements`, `TestDCPV1863WebImportWithoutAnchor`, `TestDCPV1862WebImportPackageReadsEachManifestOnce`, `TestDCPV1864WebImportForms`, `TestDCPV1864WebRegexScanIsLinear`, `TestDCPV1864WebRegexMarksKeepEveryAnswer`, `TestDCPV1864WebImportFileTypes`, `TestDCPV1864WebImportComputed`, `TestDCPV1865WebImportIdentifierClash`, `TestDCPV1865WebImportRelationClash`, `TestDCPV1865WebImportInventoryClash`, `TestDCPV1866WebImportRecordBound`, `TestDCPV1866WebImportSubjectBound`, `TestDCPV1866WebImportRefusedCorpus`, `TestDCPV1867WebImportDerivationGuard`, `TestDCXV1471DerivationVersionGuard`, `TestDCPV1855RepositoryDerivationGuard` |
+| DCP-V1-860..867 | `internal/doccorpus/web_imports.go`, `compile.go`, `encoding.go`; `internal/contextindex/webimportevidence.go`, `webimports.go`, `webresolve.go` | `TestDCPV1860WebImportRelations`, `TestDCPV1861WebImportInAdditionalRepository`, `TestDCPV1862WebImportPackage`, `TestDCPV1863WebImportStatements`, `TestDCPV1863WebImportWithoutAnchor`, `TestDCPV1862WebImportPackageReadsEachManifestOnce`, `TestDCPV1864WebImportForms`, `TestDCPV1864WebRegexScanIsLinear`, `TestDCPV1864WebRegexMarksKeepEveryAnswer`, `TestDCPV1864WebImportFileTypes`, `TestDCPV1864WebImportComputed`, `TestDCPV1865WebImportIdentifierClash`, `TestDCPV1865WebImportRelationClash`, `TestDCPV1865WebImportGoRelationClash`, `TestDCPV1865WebImportInventoryClash`, `TestDCPV1866WebImportRecordBound`, `TestDCPV1866WebImportSubjectBound`, `TestDCPV1866WebImportRefusedCorpus`, `TestDCPV1866WebImportNoRoomForGap`, `TestDCPV1867WebImportDerivationGuard`, `TestDCXV1471DerivationVersionGuard`, `TestDCPV1855RepositoryDerivationGuard` |
 
 ## Rollback
 

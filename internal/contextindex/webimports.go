@@ -1013,7 +1013,8 @@ func walkWebStatements(lexer *webLexer, visit func(specifier string, typeOnly bo
 	previous := webToken{}
 	token, ok := lexer.next()
 	for ok {
-		if !webStatementWord(token) || webIsPunct(previous, ".") {
+		// this.import() and this.#import() are members.
+		if !webStatementWord(token) || webIsPunct(previous, ".") || webIsPunct(previous, "#") {
 			previous = token
 			token, ok = lexer.next()
 			continue
@@ -1051,32 +1052,35 @@ func webStatementWord(token webToken) bool {
 // "x"` bind a value named type. Inline `import { type X }` stays a value edge,
 // which can only overstate a dependency, never hide one.
 //
-// A statement need not end in a semicolon, so `import` or `export` outside
-// braces and not after `as` ends it: that word is the last token, and opens the
-// next statement (DCP-V1-860, proposed).
+// A statement need not end in a semicolon, so outside its braces `import` or
+// `export` ends it unless `* as` makes the word a name: that word is the last
+// token, and opens the next statement. The `}` of a block the statement stands
+// in, `declare global { export {} }`, ends it too (DCP-V1-860, proposed).
 func webSpecifier(lexer *webLexer, keyword string) (string, bool, webToken) {
 	token, ok := lexer.next()
 	if !ok {
 		return "", false, webToken{}
 	}
 	if keyword == "import" {
-		// `import "x"` is the side-effect form; `import("x")` the dynamic one.
-		// A dynamic import whose argument is not a literal names no module the
-		// index can record, and contributes nothing rather than guessing.
+		// `import "x"` is the side-effect form.
 		if token.kind == webString {
 			return quotedSpecifier(token), false, token
 		}
-		if token.kind == webPunct && token.text == "(" {
+	}
+	typeOnly, first := false, true
+	depth, before, previous := 0, webToken{}, webToken{kind: webWord, text: keyword}
+	for {
+		// `import("x")` is the dynamic form, also in the braces an export opens:
+		// `export class A { static { import("x") } }`. One whose argument is not a
+		// literal names no module the index can record, and contributes nothing
+		// rather than guessing.
+		if webIsPunct(token, "(") && webIsWord(previous, "import") {
 			argument, present := lexer.next()
 			if !present {
 				return "", false, webToken{}
 			}
 			return quotedSpecifier(argument), false, argument
 		}
-	}
-	typeOnly, first := false, true
-	depth, previous := 0, webToken{}
-	for {
 		if webIsWord(token, "from") {
 			specifier, present := lexer.next()
 			if !present {
@@ -1086,15 +1090,16 @@ func webSpecifier(lexer *webLexer, keyword string) (string, bool, webToken) {
 				return quotedSpecifier(specifier), typeOnly, specifier
 			}
 			// `import { from }`: a binding spelled from is a clause word.
-			previous, token = token, specifier
+			before, previous, token = previous, token, specifier
 			continue
 		}
-		if depth == 0 && webStatementWord(token) && !webIsWord(previous, "as") {
+		// In braces, and after `* as`, a statement word or a quoted token is a
+		// name: `{ "a-b" as x }`, `* as "a-b"`.
+		name := depth > 0 || webIsPunct(before, "*") && webIsWord(previous, "as")
+		if !name && (webStatementWord(token) || webIsPunct(token, "}")) {
 			return "", false, token
 		}
-		// A quoted name is a clause word too: `{ "a-b" as x }`, `* as "a-b"`.
-		quotedName := token.quoted && (depth > 0 || webIsWord(previous, "as"))
-		if !quotedName && !webClauseToken(token) {
+		if !(name && token.quoted) && !webClauseToken(token) {
 			return "", false, token
 		}
 		if webIsPunct(token, "{") {
@@ -1110,7 +1115,7 @@ func webSpecifier(lexer *webLexer, keyword string) (string, bool, webToken) {
 			typeOnly = !(next.kind == webWord && next.text == "from") && !(next.kind == webPunct && (next.text == "," || next.text == "="))
 		}
 		first = false
-		previous, token = token, next
+		before, previous, token = previous, token, next
 	}
 }
 
