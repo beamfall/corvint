@@ -246,6 +246,12 @@ type Result struct {
 	// no part of the graph digest: a plugin that omits it leaves its `+N`
 	// entries unlocated, so they stay unknown when they bear.
 	FrontierSites map[string][]string
+	// FrontierReaders names, for a plugin-wide reason that bears on a path no
+	// plugin owns, the files that may read such a path. The text is appended
+	// to the entry's Hint there (SATS-V0-771), so like FrontierSites it is
+	// optional and no part of the graph digest, and it changes neither
+	// selection nor whether the entry bears.
+	FrontierReaders map[string]string
 }
 
 // Language is the seam a second language plugs into.

@@ -341,6 +341,14 @@ func (s *Source) ReadBounded(relative string, limit int) (bodyOut []byte, errOut
 	} else {
 		s.record.path(s.root, relative, false)
 		defer func() { s.record.failed(relative, errOut) }()
+		// A directory link below the root leads to text that is not the
+		// repository's under this path, like a link at the file itself.
+		for parent := path.Dir(relative); parent != "."; parent = path.Dir(parent) {
+			linked, linkErr := os.Lstat(filepath.Join(s.root, filepath.FromSlash(parent)))
+			if linkErr == nil && linked.Mode()&fs.ModeSymlink != 0 {
+				return nil, ErrInvalidUnit
+			}
+		}
 		name := filepath.Join(s.root, filepath.FromSlash(relative))
 		info, statErr := os.Lstat(name)
 		if statErr != nil {

@@ -926,6 +926,9 @@ func (graph *Graph) frontierUnknowns(reached map[string]Witness, narrowed, reads
 					if !reasons[entry] {
 						reasons[entry] = true
 						hints[entry] = hint
+						if readers := graph.frontierReadersBy[name][entry]; readers != "" {
+							hints[entry] += "; " + readers
+						}
 					}
 				}
 			}
