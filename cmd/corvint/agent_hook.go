@@ -136,32 +136,6 @@ func runAgentHook(ctx context.Context, root string, args []string, stdin io.Read
 	return 0
 }
 
-// agentTopLevel is the working tree holding directory, or empty when no directory above it
-// holds a .git entry.
-func agentTopLevel(ctx context.Context, directory string) (string, error) {
-	directory, err := normalizeRoot(directory)
-	if err != nil {
-		return "", err
-	}
-	for parent := directory; ; parent = filepath.Dir(parent) {
-		if _, err := os.Lstat(filepath.Join(parent, ".git")); err == nil {
-			break
-		}
-		if parent == filepath.Dir(parent) {
-			return "", nil
-		}
-	}
-	git, err := exec.LookPath("git")
-	if err != nil {
-		return "", err
-	}
-	output, err := agentGit(ctx, git, directory, "rev-parse", "--show-toplevel")
-	if err != nil {
-		return "", err
-	}
-	return normalizeRoot(strings.TrimSuffix(string(output), "\n"))
-}
-
 func openAgentRepository(ctx context.Context, root, directory string) (agenthook.Repository, error) {
 	var top string
 	var err error
