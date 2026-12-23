@@ -16,13 +16,25 @@ import (
 // top level and -1 a substitution's own commands, so two commands with one
 // block id >= 0 run in that order in one straight-line list. lead and trail
 // are the operators before and after it ("" at a list's start or end, "\n",
-// ";", ";;", "&&", "||", "|", "&", "(" or ")").
+// ";", ";;", "&&", "||", "|", "&", "(" or ")"). appends reports that a kept
+// redirect marker may be an output operator (`>>`, `>&`), and errors that an
+// output operator names descriptor 2.
 type command struct {
 	words       []string
 	inFunction  bool
 	substituted bool
 	block       int
 	lead, trail string
+	appends     bool
+	errors      bool
+}
+
+// document is one here-document body and the index of the command that reads
+// it, or -1. expands marks an unquoted delimiter (AFP-V0-780).
+type document struct {
+	text    string
+	expands bool
+	owner   int
 }
 
 // script is what one lexing pass over a file yields: its commands in source
@@ -37,6 +49,7 @@ type command struct {
 type script struct {
 	commands    []command
 	data        []string
+	documents   []document
 	functions   map[string]int
 	definitions map[string]int
 	bodies      map[string]body
@@ -229,6 +242,8 @@ type heredoc struct {
 	// expands reports an unquoted delimiter, whose body's command
 	// substitutions run.
 	expands bool
+	// owner is the index of the command that holds the operator, or -1.
+	owner int
 }
 
 // frame is one open construct: a function body or brace group, a subshell
@@ -297,6 +312,7 @@ func (l *lexer) parse(closer byte, inherited, substituted bool) {
 		}
 	}
 	var lead, trail string
+	appends, errors := false, false
 	inFunction := func() bool {
 		return inherited || len(stack) > 0 && stack[len(stack)-1].function
 	}
@@ -362,7 +378,11 @@ func (l *lexer) parse(closer byte, inherited, substituted bool) {
 			case "then", "else", "elif", "do":
 				arm()
 			}
-			l.out.commands = append(l.out.commands, command{words: words, inFunction: inFunction(), substituted: substituted, block: block(), lead: lead, trail: trail})
+			l.out.commands = append(l.out.commands, command{words: words, inFunction: inFunction(), substituted: substituted, block: block(), lead: lead, trail: trail, appends: appends, errors: errors})
+			appends, errors = false, false
+			for index := len(pending) - 1; index >= 0 && pending[index].owner < 0; index-- {
+				pending[index].owner = len(l.out.commands) - 1
+			}
 			lead = trail
 			switch words[0] {
 			case "if", "while", "until", "for", "select":
@@ -533,6 +553,7 @@ func (l *lexer) parse(closer byte, inherited, substituted bool) {
 				pending = append(pending, body)
 			}
 		case c == '<' || c == '>':
+			errors = errors || c == '>' && start >= 0 && l.text(start) == "2"
 			if start >= 0 && strings.Trim(l.text(start), "0123456789") == "" {
 				start = -1
 			}
@@ -545,6 +566,7 @@ func (l *lexer) parse(closer byte, inherited, substituted bool) {
 				words = append(words, writeRedirect)
 			} else {
 				words = append(words, redirect)
+				appends = appends || strings.Contains(op, ">")
 			}
 		case c == '[' && start >= 0 && !pattern && l.nameSince(start) && l.assignmentPosition(words):
 			// bash reads a subscript whole, its blanks and operators included.
@@ -1147,7 +1169,7 @@ func openSubscript(word string) bool {
 
 // heredocOperator reads the delimiter after `<<`.
 func (l *lexer) heredocOperator() (heredoc, bool) {
-	var body heredoc
+	body := heredoc{owner: -1}
 	if l.peek(0) == '-' {
 		body.dash = true
 		l.pos++
@@ -1246,6 +1268,7 @@ func (l *lexer) heredoc(body heredoc, inFunction, substitution bool) bool {
 	}
 	text := strings.Join(lines, "\n")
 	l.out.data = append(l.out.data, text)
+	l.out.documents = append(l.out.documents, document{text: text, expands: body.expands, owner: body.owner})
 	if body.expands {
 		l.substitutions(text, inFunction)
 	}

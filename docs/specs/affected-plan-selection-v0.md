@@ -3367,9 +3367,10 @@ in build-log entry `docs/build-log/2026-11-11-shellwalk.md`.
   `$e bash ./x.sh` with `$e` empty); a script name joined to such an expansion
   (`bash sourced.sh$x`); text that a builtin reads again (`eval`, a `trap` handler,
   `let 'a[$(. ./x.sh)]=1'`, `declare 'a[$(. ./x.sh)]=1'`, or a variable with such text that
-  arithmetic expands); `coproc`; `-c` joined to other options (`bash -ec`); a command string built
+  arithmetic expands); `coproc`; a command string built
   by an array, `printf -v`, `read`, `+=` or `$1`; and a script that a shell reads from standard
-  input, a device or a process substitution (`. /dev/stdin <./x.sh`, `source <(cat ./x.sh)`).
+  input, a device or a process substitution (`. /dev/stdin <./x.sh`, `source <(cat ./x.sh)`),
+  except a here-document that AFP-V0-780 scans.
   Forms of one shell are excluded too: in dash an alias of `.` (`alias z=.`), a `[[` that holds
   `&` (`[[ a & . "$X" ]]`) and a `$'` string with an escaped quote, which dash ends there; in
   bash 3.2 a file that ends in a backslash with no newline (`. ./x.sh\`).
@@ -3453,6 +3454,125 @@ in build-log entry `docs/build-log/2026-11-11-shellwalk.md`.
   `mkdir`, `command`, `builtin` or `exec`, runs any `alias`, `hash` or `enable` command, or
   assigns `PATH`, every operand of those commands SHALL stay a read word. A `>` or `>|` target is
   still dropped, since the shell truncates it before the command runs.
+
+### Scripts a file writes from a here-document (lane rc5-missed, 2026-12-22; V1-5013)
+
+- **AFP-V0-780:** (accepted 2026-12-23 by the owner; delivery experimental; V1-5013)
+  When a shell file may run a script that it writes from a here-document
+  (`cat >run.sh <<EOF`, then `bash run.sh`), the plugin SHALL scan every here-document of that
+  file as commands, in addition to reading it as data, so the body's commands add the edges,
+  holds and frontiers that the file's own commands would. The file may run one when a name it
+  writes may be a name it runs or sources, or when a shell reads its standard input
+  (`bash <<EOF`, `cat <<EOF | bash`) or a command string whose first text is not fixed. Written
+  names are the targets of every redirection, the operands of the command that reads the
+  here-document, and the operands of `tee`, `cp`, `mv`, `ln`, `install`, `dd` and `rsync`. Names
+  are compared by last component only. A computed or globbed part matches any text, so a wholly
+  computed name meets every name. Devices and descriptor numbers are no names. A bare command
+  word counts only when a written name equals it. A here-document that a `python`, `node`,
+  `ruby` or `perl` command reads as its program, or whose `#!` line names no shell, is not
+  scanned.
+- **AFP-V0-781:** (accepted 2026-12-23 by the owner; delivery experimental; V1-5013)
+  The commands of a here-document whose delimiter is quoted, or whose text escapes a `$` or a
+  backquote, SHALL be resolved against the assignments of the here-document and the values the
+  file gives the same names, a name that only the file assigns taking an unknown value too. No
+  directory form (`$0`, `$BASH_SOURCE`) in the here-document's own text SHALL resolve there,
+  because the written script runs from another place, so a source through one holds the file as
+  `shell:dynamic-source`. A value the file gives a name keeps the directory it has in the file
+  (AFP-V0-787). The commands of any other here-document resolve as the file's own.
+- **AFP-V0-782:** (accepted 2026-12-23 by the owner; delivery experimental; V1-5013)
+  The here-documents scanned for one file SHALL total at most 8 times its size, nested ones
+  counted at each level. Text past that bound, and a scanned here-document that itself holds one
+  no delimiter line ends, SHALL hold the file as `shell:dynamic-source`.
+- **AFP-V0-785:** (accepted 2026-12-23 by the owner; delivery experimental; V1-5013)
+  A here-document that `read -r -d '' NAME` puts in a variable SHALL NOT be scanned under
+  AFP-V0-780 when the file uses the variable only as a program of another language: every use is
+  the quoted operand of `perl -e`, `ruby -e`, `node -e` or `python -c`, in command position, and
+  there is at least one. Any other mention of the name outside a comment, a comment that expands
+  it otherwise, a second operand or another option of `read`, and a `read` inside a command
+  string or a scanned here-document SHALL leave the here-document scanned. The uses of all names
+  SHALL be read in one pass over the file.
+- **AFP-V0-786:** (accepted 2026-12-23 by the owner; delivery experimental; V1-5013)
+  The script a shell runs SHALL be its first operand after its options, where these options take
+  the next word: `-o` and `+o` (an option name), `-O` and `+O`, `--rcfile`, `--init-file` and
+  `--emulate`, and in ksh `-R`. In a cluster (`bash -euo pipefail run.sh`) each `o` and `O` takes
+  one word, in order. ksh and zsh also read the name attached (`-opipefail`), so there the
+  attached and the separate reading both count. The file of `--rcfile`, `--init-file` and `-R` is
+  a run target as well. `-c` in any cluster (`-xc`) makes the first operand a command string, and
+  a shell without an operand, or with `-s`, runs its standard input, so the file of an input
+  redirection is then a run target. A word that starts with an expansion and may hold options or
+  nothing (`bash $flags run.sh`, `bash "${opts[@]}" run.sh`) is both an option and an operand, so
+  the next word stays a target. The rule covers `bash`, `sh`, `dash`, `ash`, `zsh`, `ksh`,
+  `ksh93`, `mksh`, `yash` and `rbash`, also below a directory and through `busybox` and `toybox`.
+- **AFP-V0-787:** (accepted 2026-12-23 by the owner; delivery experimental; V1-5013)
+  In a computed run target and in the values it reads, each directory form of the file (`$0`,
+  `$BASH_SOURCE`, `$(cd "$(dirname "$0")/.." && pwd)`), wherever it stands in the text, SHALL be
+  read as the repository directory it names, and `$PWD` and `$(pwd)` as the repository root. A
+  script written from a here-document inherits these places from the file that writes it, so
+  `"$ROOT/script/x.sh"` in the body links the script whether the body expands `$ROOT` when it is
+  written or when it runs. A directory form of the written script itself (AFP-V0-781) is an
+  unknown part: a target that joins it to the name of an owned script SHALL hold the file as
+  `shell:dynamic-source`.
+- **AFP-V0-788:** (accepted 2026-12-23 by the owner; delivery experimental; V1-5013)
+  An edge from a shell file to a file it runs or sources SHALL select as before, and SHALL be no
+  proof of coverage where AZU-V0-006 carries readers to their callers, since the caller need not
+  check what the other file says. A file that tests reach only over such an edge, or over one of
+  AFP-V0-884, SHALL count as untested there. The list of uncovered files still counts it as
+  reached. The rule covers each run and source the plugin links, whatever its form. The graph
+  cache stores the attribute, so its profile SHALL advance to `corvint-affected-graph-cache/6`.
+
+### Defaults of every parameter (lane rc5-missed, 2026-12-22; V1-5655)
+
+- **AFP-V0-783:** (accepted 2026-12-23 by the owner; delivery experimental; V1-5655)
+  The shell plugin SHALL keep, as path tokens, the word of every value-supplying expansion that
+  AZU-V0-8920 leaves unread: one nested deeper than 8, and one of an indirect (`${!X:-P}`),
+  special (`${#:-P}`) or subscripted (`${arr[0]:-P}`) parameter. When the text joined under
+  AZU-V0-8920 still holds such a form, the text is read twice more, with every default joined in
+  place at any depth and with every opener through its operator blanked, which leaves each
+  default alone. Both reads only add tokens. The word of a `?` form stays an error message.
+  When an expansion changes the text of a variable the file sets, so that no literal spells the
+  result, the plugin SHALL keep the results as path tokens. It works out a removal (`${F#P}`,
+  `##`, `%`, `%%`), for every result it may have where part of the value is unknown, a
+  replacement of text without glob syntax, and `${!F}` for the names the file gives `F`. A result
+  it does not work out (a substring, a replacement by pattern, a case change, an `@` operator, an
+  unknown `${!F}`) SHALL hold the file as `shell:dynamic-source` when a word that may open a file
+  takes it and the variable holds a path outside `/dev` and the temporary directory. In a word
+  whose values a bound cut, each expansion that changes text is judged alone. There, and only
+  there, one that ends where a name ends (an array slice, `${L%% *}`, `${A#*=}`, `${D%/}`, a removed
+  quote or blank, a replaced `@NAME@` mark) reads as the plain value, whose names are tokens
+  already. A variable has at most 256 values, and one with more counts as unknown. The words of a
+  file visit at most 65,536 values while its expansions are read alone, and a word past that counts
+  as unknown. A name that every function using it declares local is a variable of each function. A
+  word opens no file when it is an operand of `echo`, `printf`, `exit`, `return`, `true`, `false`,
+  `:`, `mkdir` or `rmdir`, a text comparison of `test` or `[[`, an operand of a function that only
+  passes it to those, or an assignment or `for` list, whose uses of the name count instead. That
+  exception ends when the text goes to a file, a pipe or a substitution, itself or with a block or
+  `exec`, and, for a name, when the file exports it, sources a file or uses `eval`. It also ends
+  in each function whose output goes there, and in each function that one runs. A function named in
+  an argument, in an assigned value or by a word computed in part (`check_$kind`) counts as such a
+  one. In these functions a command sent to `>&2` keeps the exception and passes it to the function
+  it runs, unless the file sends the errors of a function, a block, `exec` or a computed command to
+  a file, a pipe or a descriptor. The functions are told apart only where the text shows each call.
+  The exception ends in every command of a file that defines a function when one that counts is
+  defined twice or has no brace body. It ends in every command, `>&2` or not, when the file sources
+  a file, uses `eval` or `set -a`, is sourced by another shell file, or runs nothing outside its
+  functions but declarations, shell settings, `trap` and sourcing. When a command word is wholly
+  computed (`"$f"`, `"${1:-emit}"`, `"$@"`, `"$(b)"`) or has quotes or a pattern left in it, the
+  exception ends in every function, and in every command if one function is defined twice or has no
+  brace body.
+- **AFP-V0-784:** (accepted 2026-12-23 by the owner; delivery experimental; V1-5655)
+  In a computed run target (TSP-V0-960), the default or alternative of a positional,
+  special, indirect or subscripted parameter SHALL be a value the target may take, beside an
+  unknown one, as a plain name's default is. A target that reads such a default, itself or
+  through a variable, SHALL stay a computed command for the walk facts of AFP-V0-9990, since the
+  parameter may name any other script. A source through such a default keeps the
+  `shell:dynamic-source` hold. Every other expansion form of a name the file sets SHALL be read
+  too: `${F?W}` and `${F:?W}` as the value of `F`, `${F+W}` and `${F=W}` as `W` or that value, a
+  removal and `${!F}` as in AFP-V0-783, an array member or slice as every member, an unquoted
+  value as each of its words, and `$(echo X)`, `$(printf ... X)`, `$(realpath X)`,
+  `$(readlink X)` as `X` or an unknown value. `${F:=W}` also gives `F` the value `W` for later
+  commands, and an assignment after a reserved word (`then F=X`) counts as any other. When the
+  file name of a target stays unknown and comes from text of the file, the file SHALL be held as
+  `shell:dynamic-source`. A name that the file never sets stays outside the model (TSP-V0-960).
 
 ### Command-running environment names and interpreter preload options (lane selwalk1113, 2026-11-13; V1-5217)
 
@@ -4200,6 +4320,34 @@ the base. The startup-name list (AFP-V0-9976) is closed and does not include `PA
 assignment that makes a repository program run under a bare name stays unmodelled, as on the
 base. AFP-V0-9977 does not model a utility's dependence on its written operand's prior existence
 (`mkdir` of an existing path fails), as NSA-V0-016 does not.
+AFP-V0-780 relates names within one file. It does not see a script that another file runs, one
+that a command writes from its operands (`printf ... >run.sh`), one that a written stub
+on `PATH` reaches through another program, a body that `eval`, a `trap`, `ssh` or a container
+runs, or a body that is no shell script. Nor does it see a script written by `echo` or `printf`,
+one that `run-parts`, `parallel bash :::`, `setarch x86_64 bash` or `env -S 'bash -eu'` runs, or
+what `x.sh` uses when `cp script/x.sh y.sh` comes before `bash y.sh`.
+A script that a file names but whose run is not linked still selects the file, and what that script
+uses does not. No run is linked for a script passed to a command string as an operand
+(`bash -c 'bash "$@"' _ script/x.sh`, `bash -c '"$0"' ./script/x.sh`,
+`bash -c 'exec "$1"' _ script/x.sh`), for the command strings of `su -c`, `script -c` and
+`flock l -c`, or for `coproc bash x.sh`. Nor is one linked below a root or directory given by
+`$(git rev-parse --show-toplevel || pwd)`, `$(git -C "$(dirname "$0")" rev-parse --show-toplevel)`,
+`ROOT=${HERE%/*}`, `S=$0; $(dirname "$S")` or `S=$(readlink -f "$0")`, or, where `script/` is not
+the directory of the file itself, by `(cd script && ./a.sh)`.
+AFP-V0-783 and AFP-V0-784 do not see the value a command prints other than `echo`, `printf`,
+`realpath` and `readlink` (`$(sed ... <<<"$F")`, `$(basename ...)`, `$(... | tr ...)`), nor a name
+in a variable the file never sets, which includes `$1` and `${1%.txt}`. A file name that only
+several texts together spell is no path token: `data/$F.json`, `data/${!F}.json`, a brace list
+(`data/{a,b}.json`), and a part given by `declare -n`, `printf -v`, `mapfile`, `set --` or
+`while read ... <<EOF`. The key of an array member is read as a name only where the file expands
+the keys (`${!A[@]}`). The relation covers the whole file, so an unrelated here-document of a file
+that runs any script it writes is scanned too, which only adds. An argument of a message function
+that a captured function calls counts as opened under AFP-V0-783, which only adds too. A file with
+commands outside its functions that only a program of another language, a make recipe or a workflow
+sources is not seen as sourced, so a message its functions print there opens no file.
+No path token names a file whose last component starts with `{`, `%` or a letter outside ASCII
+(`{id}.tsx`, `%5Bid%5D.tsx`), or, in a shell file, with `[`, `(` or `$`. Nor does one name a file
+without a directory whose name holds one of `, = # ! ' & : ;`.
 The command-running list (AFP-V0-9710) is closed: a program that runs a command from another
 environment name, or from a configuration file such as `GIT_CONFIG_GLOBAL` (left out because the
 repository's tests point it at temporary roots), stays unmodelled, as on the base. A bare command
@@ -4347,12 +4495,36 @@ runs each row under bash, `TestBracketOutsideAssignmentResolves_AFPV09971` and
 command string names, and `TestArithmeticShiftDoesNotHold_AFPV09971` keeps plain arithmetic
 expansions narrow. AFP-V0-9972 to
 AFP-V0-9974 (V1-5217): `TestWalkerOptionValues_AFPV09972`, `TestGitPathOutputWalks_AFPV09973`
-and `TestAwkProgramFiles_AFPV09974`. AFP-V0-9975 to AFP-V0-9977 (V1-5226):
-`TestWrappedCommands_AFPV09975`, `TestInterpreterStartupNames_AFPV09976`,
-`TestWrappedStartupAssignments_AFPV09976` (a startup assignment after `timeout`, `nice`,
-`nohup`, `time`, `exec` or `command`, directly or through `env`),
-`TestMoreInterpreterStartupNames_AFPV09976` and
-`TestRedefinedUtilitiesKeepOperands_AFPV09977`, each in `internal/liveverify/affected/shell`
+and `TestAwkProgramFiles_AFPV09974`. AFP-V0-780 to AFP-V0-782 (V1-5013):
+`TestWrittenScriptSelectsItsJob_AFPV0780`, `TestWrittenScriptForms_AFPV0780`,
+`TestUnrunHereDocumentStaysData_AFPV0780`, `TestWrittenScriptHasItsOwnDirectory_AFPV0781` and
+`TestWrittenScriptBoundsHold_AFPV0782`. AFP-V0-786 and AFP-V0-787 (V1-5013):
+`TestShellOptionsKeepTheScript_AFPV0786`, `TestComputedShellOptions_AFPV0786`,
+`TestShellOptionArgumentIsNoScript_AFPV0786`, `TestWrittenScriptKeepsItsWritersRoot_AFPV0787`,
+`TestDirectoryFormInsideAValue_AFPV0787` and `TestWrittenScriptRunsBesideItself_AFPV0787`.
+AFP-V0-788 (V1-5013): `TestAFPV0788ShellEdgeProvesNoCoverage` in
+`internal/liveverify/affected/languages` (a shell, a TypeScript and a Go reader, each with seven
+forms of run and source).
+AFP-V0-785 (V1-5013): `TestProgramVariablesInOnePass_AFPV0785`,
+`TestProgramVariableStaysData_AFPV0785`, `TestHeavyShEditKeepsShellReaders_V14170` and
+`TestRepositoryScriptsAreBoundedSources_V14283`. AFP-V0-783 and AFP-V0-784 (V1-5655):
+`TestEveryDefaultIsAToken_AFPV0783`, `TestEveryDefaultSelectsItsReader_AFPV0783`,
+`TestUnfixedParameterDefaultIsARunTarget_AFPV0784`,
+`TestSourcedParameterDefaultStaysDynamic_AFPV0784` and
+`TestUnfixedParameterDefaultKeepsTheCommandComputed_AFPV0784`,
+`TestEveryExpansionFormIsReadOrHeld_AFPV0784` (every form, quoted and unquoted, as a program and
+as a file), `TestExpansionFormsHoldNoMore_AFPV0784`, `TestSplitValuesLinkTheirScript_AFPV0784`,
+`TestAssignmentAfterReservedWord_AFPV0784`, `TestArrayCommandReadsItsFunction_AFPV0784`,
+`TestChangedPathIsHeldWhereItIsOpened_AFPV0783`, `TestCutValuesHoldTheirChangedPaths_AFPV0783`,
+`TestCutValueNamesItsFile_AFPV0783`, `TestLongChainOfChangesIsHeld_AFPV0783`,
+`TestCopyCycles_AFPV0784`, `TestManyValuesHideNoChangedPath_AFPV0783`,
+`TestPointersAndKeys_AFPV0783`, `TestLocalNamesAreTheirFunctions_AFPV0783`,
+`TestMessageIsHeldByItsFunction_AFPV0783`, `TestCapturedOutputNamesItsFile_AFPV0783` and
+`TestSpelledCommandsKeepMessages_AFPV0783`. AFP-V0-9975 to
+AFP-V0-9977 (V1-5226): `TestWrappedCommands_AFPV09975`, `TestInterpreterStartupNames_AFPV09976`,
+`TestWrappedStartupAssignments_AFPV09976` (a startup assignment after `timeout`, `nice`, `nohup`,
+`time`, `exec` or `command`, directly or through `env`), `TestMoreInterpreterStartupNames_AFPV09976`
+and `TestRedefinedUtilitiesKeepOperands_AFPV09977`, each in `internal/liveverify/affected/shell`
 with bounded controls. AFP-V0-9710 and AFP-V0-9711 (V1-5217, lane selwalk1113):
 `TestCommandRunningNamesBehindWrappers_AFPV09710` (pager, ssh, editor, askpass and external diff
 commands behind `command env`, `nohup env`, `timeout 5 env` and `sudo -E`, exported and
@@ -4771,6 +4943,15 @@ For AFP-V0-9500 and AFP-V0-9501, restore the callers' legacy `Select` and
 and roll back both trusted CI pins together. No receipt migration is needed. Until corpus
 qualification and the separate CI pin/control-plane change land, this contract is experimental;
 no measured CI saving or qualified deployment is claimed.
+
+For AFP-V0-780 to AFP-V0-782, drop the `written.scan` call in `observe` and `written.go`: a
+here-document is then read as data only. For AFP-V0-785, drop the `programVariables` call in
+`collect`, which scans more. For AFP-V0-786, restore the first-operand read of a shell call in
+place of `readShell`; for AFP-V0-787, drop the `located` branches of `constructed` and `observe`.
+For AFP-V0-788, stop setting `UnprovenImports` in `observe`.
+For AFP-V0-783, drop the `unjoinedValueWords` and `changedReads` uses in `pathTokens`; for
+AFP-V0-784, drop the `leadingParameter` branch of `braced` and the `readsUnfixedDefault` term in
+`observe`. No state migrates.
 
 For AFP-V0-9970 to AFP-V0-9977, revert the lane shellwalk commits: restore the carriage return
 to the lexer's blanks and the delimiter trim, `strings.Fields` in `trapAllowed` and `\s` in

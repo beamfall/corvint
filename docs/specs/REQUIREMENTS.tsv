@@ -163,6 +163,11 @@ AFP-V0-189	docs/specs/affected-plan-python-playwright-v0.md	(accepted under the 
 AFP-V0-680	docs/specs/affected-plan-python-playwright-v0.md	(experimental under the standing lane auto-accept, 2026-10-28; V1-3001) Every	standing	2026-10-28; V1-3001
 AFP-V0-681	docs/specs/affected-plan-python-playwright-v0.md	(experimental under the standing lane auto-accept, 2026-10-28; V1-3002) An	standing	2026-10-28; V1-3002
 AFP-V0-682	docs/specs/affected-plan-python-playwright-v0.md	(experimental under the standing lane auto-accept, 2026-10-28; V1-3003) A	standing	2026-10-28; V1-3003
+AFP-V0-880	docs/specs/affected-plan-python-playwright-v0.md	(accepted 2026-12-23 by the owner; delivery experimental; V1-5627) A	owner	2026-12-23; V1-5627
+AFP-V0-881	docs/specs/affected-plan-python-playwright-v0.md	(accepted 2026-12-23 by the owner; delivery experimental; V1-5627) A token	owner	2026-12-23; V1-5627
+AFP-V0-882	docs/specs/affected-plan-python-playwright-v0.md	(accepted 2026-12-23 by the owner; delivery experimental; V1-5627) A	owner	2026-12-23; V1-5627
+AFP-V0-883	docs/specs/affected-plan-python-playwright-v0.md	(accepted 2026-12-23 by the owner; delivery experimental; V1-5627) A	owner	2026-12-23; V1-5627
+AFP-V0-884	docs/specs/affected-plan-python-playwright-v0.md	(accepted 2026-12-23 by the owner; delivery experimental; V1-5627) A Python unit	owner	2026-12-23; V1-5627
 AFP-V0-382	docs/specs/affected-plan-python-playwright-v0.md	(accepted under the owner's standing auto-accept (2026-10-11; GH #1640))	standing	2026-10-11; #1640
 AFP-V0-383	docs/specs/affected-plan-python-playwright-v0.md	(accepted under the owner's standing auto-accept (2026-10-11; GH #1640))	standing	2026-10-11; #1640
 AFP-V0-384	docs/specs/affected-plan-python-playwright-v0.md	(accepted under the owner's standing auto-accept (2026-10-11; GH #1640))	standing	2026-10-11; #1640
@@ -424,6 +429,15 @@ AFP-V0-9974	docs/specs/affected-plan-selection-v0.md	(proposed 2026-11-11; deliv
 AFP-V0-9975	docs/specs/affected-plan-selection-v0.md	(proposed 2026-11-11; delivery experimental; V1-5226)	unrecorded	-
 AFP-V0-9976	docs/specs/affected-plan-selection-v0.md	(proposed 2026-11-11; delivery experimental; V1-5226)	unrecorded	-
 AFP-V0-9977	docs/specs/affected-plan-selection-v0.md	(proposed 2026-11-11; delivery experimental; V1-5226)	unrecorded	-
+AFP-V0-780	docs/specs/affected-plan-selection-v0.md	(accepted 2026-12-23 by the owner; delivery experimental; V1-5013)	owner	2026-12-23; V1-5013
+AFP-V0-781	docs/specs/affected-plan-selection-v0.md	(accepted 2026-12-23 by the owner; delivery experimental; V1-5013)	owner	2026-12-23; V1-5013
+AFP-V0-782	docs/specs/affected-plan-selection-v0.md	(accepted 2026-12-23 by the owner; delivery experimental; V1-5013)	owner	2026-12-23; V1-5013
+AFP-V0-785	docs/specs/affected-plan-selection-v0.md	(accepted 2026-12-23 by the owner; delivery experimental; V1-5013)	owner	2026-12-23; V1-5013
+AFP-V0-786	docs/specs/affected-plan-selection-v0.md	(accepted 2026-12-23 by the owner; delivery experimental; V1-5013)	owner	2026-12-23; V1-5013
+AFP-V0-787	docs/specs/affected-plan-selection-v0.md	(accepted 2026-12-23 by the owner; delivery experimental; V1-5013)	owner	2026-12-23; V1-5013
+AFP-V0-788	docs/specs/affected-plan-selection-v0.md	(accepted 2026-12-23 by the owner; delivery experimental; V1-5013)	owner	2026-12-23; V1-5013
+AFP-V0-783	docs/specs/affected-plan-selection-v0.md	(accepted 2026-12-23 by the owner; delivery experimental; V1-5655)	owner	2026-12-23; V1-5655
+AFP-V0-784	docs/specs/affected-plan-selection-v0.md	(accepted 2026-12-23 by the owner; delivery experimental; V1-5655)	owner	2026-12-23; V1-5655
 AFP-V0-9710	docs/specs/affected-plan-selection-v0.md	(proposed 2026-11-13; delivery experimental; V1-5217)	unrecorded	-
 AFP-V0-9711	docs/specs/affected-plan-selection-v0.md	(proposed 2026-11-13; delivery experimental; V1-5217)	unrecorded	-
 AFP-V0-9712	docs/specs/affected-plan-selection-v0.md	(proposed 2026-11-13; delivery experimental; V1-5465)	unrecorded	-

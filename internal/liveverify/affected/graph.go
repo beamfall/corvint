@@ -60,7 +60,12 @@ type Graph struct {
 	// does not take that edge.
 	buildOnly map[string]map[string]bool
 	testReach map[string]bool
-	unbounded []string
+	// launchOnly maps a unit to the Python modules whose only edge to it is a
+	// path import (AFP-V0-884), and provenReach is testReach without those
+	// edges and without the imports of a shell file (AFP-V0-788).
+	launchOnly  map[string]map[string]bool
+	provenReach map[string]bool
+	unbounded   []string
 	// causes names, for each unbounded reader, the unit whose own reason
 	// makes it one (AFP-V0-192).
 	causes map[string]string
@@ -270,7 +275,7 @@ type digestBody struct {
 // RUBY-AFFECTED-V0-049), the literal globs
 // (AFP-V0-401), the exact embed targets (AFP-V0-600), the file-name
 // placement certificate (AFP-V0-400), the declared binary consumers
-// (AFP-V0-762) and the
+// (AFP-V0-762), whether its imports prove coverage (AFP-V0-788) and the
 // frontier's bearing condition (AFP-V0-581), so that graphs
 // without them keep their digest.
 type digestUnit struct {
@@ -278,6 +283,7 @@ type digestUnit struct {
 	Sources              []string `json:"sources"`
 	Tests                []string `json:"tests"`
 	Imports              []string `json:"imports"`
+	UnprovenImports      bool     `json:"unprovenImports,omitempty"`
 	TestImports          []string `json:"testImports"`
 	Execs                []string `json:"execs,omitempty"`
 	TestOnlyExecs        []string `json:"testOnlyExecs,omitempty"`
@@ -806,6 +812,7 @@ func (graph *Graph) admit(ctx context.Context, namespace string, result Result, 
 func (graph *Graph) resolvePathImports() {
 	graph.driverFiles = graph.driverIndex()
 	graph.buildOnly = map[string]map[string]bool{}
+	graph.launchOnly = map[string]map[string]bool{}
 	var owned []string
 	for _, id := range graph.order {
 		unit := graph.units[id]
@@ -855,6 +862,16 @@ func (graph *Graph) resolvePathImports() {
 			}
 			targets[target] = true
 		}
+		if strings.HasPrefix(id, "python:") {
+			for target := range targets {
+				if !slices.Contains(unit.Imports, target) {
+					if graph.launchOnly[target] == nil {
+						graph.launchOnly[target] = map[string]bool{}
+					}
+					graph.launchOnly[target][id] = true
+				}
+			}
+		}
 		if len(targets) == 0 {
 			continue
 		}
@@ -871,6 +888,7 @@ func (graph *Graph) resolvePathImports() {
 // dependency, and an external dependency cannot be a dirty repository path.
 func (graph *Graph) finish() {
 	sort.Strings(graph.order)
+	graph.dropIdleLaunches()
 	graph.tokens = graph.splitPathTokens()
 	graph.contentTokens = graph.splitContentTokens()
 	graph.dependents = graph.reverse(func(unit Unit) []string { return unit.Imports })
@@ -883,8 +901,112 @@ func (graph *Graph) finish() {
 	})
 	graph.testRunners = graph.reverse(func(unit Unit) []string { return unit.TestOnlyExecs })
 	called := graph.callerEdges()
-	graph.testReach = graph.unitsReachingTests(called)
+	graph.testReach = graph.unitsReachingTests(called, nil)
+	graph.provenReach = graph.testReach
+	if unproven := graph.unprovenEdges(); len(unproven) != 0 {
+		graph.provenReach = graph.unitsReachingTests(called, unproven)
+	}
 	graph.unbounded, graph.causes, graph.chains, graph.locatorReach, graph.runnerOnly, graph.namesOnly = graph.unboundedReaders()
+}
+
+// dropIdleLaunches removes each launch edge that can add no selection: every
+// test, make target and workflow job that reaches the launching module, over
+// any edge a selection follows, reaches the launched unit over imports without
+// a launch edge as well. Such an edge would only make Python take part in a
+// plan (AFP-V0-884). A traversal follows a build-only edge and the chain of an
+// unbounded reader does not (AFP-V0-2951), so the rule must hold with those
+// edges and without them.
+func (graph *Graph) dropIdleLaunches() {
+	if len(graph.launchOnly) == 0 {
+		return
+	}
+	users, importers := make(map[string][]string), make(map[string][]string)
+	for _, id := range graph.order {
+		unit := graph.units[id]
+		for _, target := range slices.Concat(unit.Imports, unit.AdvisoryImports, unit.RouteDispatchImports, unit.TestImports, unit.Execs, unit.TestOnlyExecs) {
+			users[target] = append(users[target], id)
+		}
+		for _, path := range unit.Callers {
+			if owner, owned := graph.owner[path]; owned {
+				users[id] = append(users[id], owner)
+			}
+		}
+		for _, target := range unit.Imports {
+			if !graph.launchOnly[target][id] {
+				importers[target] = append(importers[target], id)
+			}
+		}
+	}
+	// selectable names the units with a selection of their own that reach id
+	// over edges.
+	selectable := func(id string, edges map[string][]string, builds bool) map[string]bool {
+		seen, found := map[string]bool{id: true}, make(map[string]bool)
+		for queue := []string{id}; len(queue) != 0; {
+			current := queue[len(queue)-1]
+			queue = queue[:len(queue)-1]
+			if len(graph.units[current].Tests) != 0 || driverSelectable(current) {
+				found[current] = true
+			}
+			for _, user := range edges[current] {
+				if !seen[user] && (builds || !graph.buildOnly[current][user]) {
+					seen[user] = true
+					queue = append(queue, user)
+				}
+			}
+		}
+		return found
+	}
+	idle := make(map[string]map[string]bool)
+	for target, launchers := range graph.launchOnly {
+		idle[target] = maps.Clone(launchers)
+	}
+	for _, builds := range []bool{true, false} {
+		reaching := make(map[string]map[string]bool)
+		for target, launchers := range idle {
+			proven := selectable(target, importers, builds)
+			for id := range launchers {
+				if reaching[id] == nil {
+					reaching[id] = selectable(id, users, builds)
+				}
+				for user := range reaching[id] {
+					if !proven[user] {
+						delete(launchers, id)
+						break
+					}
+				}
+			}
+		}
+	}
+	for target, launchers := range idle {
+		for id := range launchers {
+			unit := graph.units[id]
+			unit.Imports = slices.DeleteFunc(slices.Clone(unit.Imports), func(imported string) bool { return imported == target })
+			graph.units[id] = unit
+			delete(graph.launchOnly[target], id)
+		}
+	}
+}
+
+// unprovenEdges maps each unit to the dependents whose use of it proves no
+// coverage: a Python launch edge (AFP-V0-884), or an import of a shell file
+// (AFP-V0-788).
+func (graph *Graph) unprovenEdges() map[string]map[string]bool {
+	edges := make(map[string]map[string]bool)
+	for target, launchers := range graph.launchOnly {
+		edges[target] = maps.Clone(launchers)
+	}
+	for _, id := range graph.order {
+		if !graph.units[id].UnprovenImports {
+			continue
+		}
+		for _, target := range graph.units[id].Imports {
+			if edges[target] == nil {
+				edges[target] = make(map[string]bool)
+			}
+			edges[target][id] = true
+		}
+	}
+	return edges
 }
 
 // callerEdges adds the TSP-V0-005 edges of every unit's declared Callers to
@@ -1015,8 +1137,9 @@ func (graph *Graph) reverse(edges func(Unit) []string) map[string][]string {
 
 // unitsReachingTests names every unit that reaches, itself included, a unit
 // declaring a test along reverse dependency edges: one walk over forward
-// imports from every unit that declares a test.
-func (graph *Graph) unitsReachingTests(called map[string][]string) map[string]bool {
+// imports from every unit that declares a test. It follows no edge of without,
+// which maps a unit to dependents.
+func (graph *Graph) unitsReachingTests(called map[string][]string, without map[string]map[string]bool) map[string]bool {
 	reach := make(map[string]bool)
 	frontier := make([]string, 0, len(graph.order))
 	for _, id := range graph.order {
@@ -1030,7 +1153,7 @@ func (graph *Graph) unitsReachingTests(called map[string][]string) map[string]bo
 		frontier = frontier[:len(frontier)-1]
 		unit := graph.units[id]
 		for _, target := range slices.Concat(unit.Imports, unit.AdvisoryImports, unit.RouteDispatchImports, called[id]) {
-			if _, known := graph.units[target]; !known || reach[target] {
+			if _, known := graph.units[target]; !known || reach[target] || without[target][id] {
 				continue
 			}
 			reach[target] = true
@@ -1140,6 +1263,7 @@ func projectUnit(unit Unit) digestUnit {
 		Sources:              unit.Sources,
 		Tests:                unit.Tests,
 		Imports:              unit.Imports,
+		UnprovenImports:      unit.UnprovenImports,
 		TestImports:          unit.TestImports,
 		Execs:                unit.Execs,
 		TestOnlyExecs:        unit.TestOnlyExecs,

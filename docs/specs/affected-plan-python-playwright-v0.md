@@ -147,6 +147,90 @@ accepted before promotion.
   `TestAFPV0682SourceRootAliasReachesEveryOwner` (fails without the change: only `python:lib.core`
   was an import, so a `src/core.py` change selected nothing). Rollback: register only the first
   owner of each name in `UnitsSource`.
+- **AFP-V0-880:** (accepted 2026-12-23 by the owner; delivery experimental; V1-5627) A
+  Python unit SHALL list as path tokens (AFP-V0-012) the path-shaped tokens of every string
+  literal of its files, and each token that is the base name of a listed file: a slash or a dot
+  makes a token path-shaped, and a name without either (`Makefile`) counts only when a listed file
+  has it. Escapes of a non-raw literal are decoded first, adjacent literals are read apart and as
+  the one string Python joins them into, and the literals inside an f-string's replacement field
+  belong to that f-string's text. A `%` conversion (`%s`, `%(name)d`) is computed text and its
+  letter no part of a token: `'%s/a'` gives `/a`. Before anything but a slash the `%` may be plain
+  text, so the token is read both with the conversion and without it. A path-shaped
+  run that also holds `[`, `]`, `(`, `)` or `$` (`web/[id].tsx`) is a token as well; a name with a
+  blank is read as its parts. A docstring is a literal
+  like any other; comments and code add
+  nothing. A module whose literals do not tokenize SHALL be read whole. Before the rule a test that
+  opened `.github/cishards/package-costs.json` was not selected for a change to that file. A token
+  only adds selections: an unowned path keeps its `UNOWNED_DIRTY_PATH` unknown whoever reads it
+  (`readers.go`), so no plan narrows. A unit with more distinct tokens than `MaxPathsPerUnit`
+  (AFP-V0-021) keeps none and is `PathTokensBounded`: a plan that does not reach it reports
+  `LANGUAGE_FRONTIER` `python:path-token-bound:<unit id>`. Evidence:
+  `TestAFPV0880StringLiteralSelectsItsReader` (the reported file, joined and escaped
+  literals, f-string fields, a bare name, a deleted file),
+  `TestAFPV0880BothFilesOfOneUnitGiveTokens`,
+  `TestAFPV0880TokenBoundWidens`, `TestAFPV0880LiteralsAgreeWithAst` (against the `ast` module of
+  the host's `python3`), `TestAFPV0880LiteralScanTerminates`. Rollback: drop the `literalTokens`
+  and `setPathTokens` calls in `UnitsSource`.
+- **AFP-V0-881:** (accepted 2026-12-23 by the owner; delivery experimental; V1-5627) A token
+  of AFP-V0-880 SHALL NOT be a read when it ends with `/`, or when its components after the last
+  `..` end the path of a listed directory and of no listed file: `"docs"` or `"scripts/ci"` names
+  a directory, and counting it would select the unit for every file below. A token that names
+  nothing listed is kept, since the change may delete its file or the file may lie in a directory
+  the walk skips. Evidence: `TestAFPV0881OnlyAFileNameIsARead`,
+  `TestAFPV0881DirectoryAndFileOfOneName`. Rollback: keep every token in `setPathTokens`.
+- **AFP-V0-882:** (accepted 2026-12-23 by the owner; delivery experimental; V1-5627) A
+  Python unit without tests SHALL read the CEM sidecar `.corvint/change.cem.json` through a
+  token of AFP-V0-880 only when the token places it in this repository: it starts with `/`, it
+  resolves against the unit's directory, or it resolves against the root while another token of
+  the unit is made of parent components only (`..`, `../..`), which is therefore kept. The `..`
+  of `{base}..{head}` is a revision range and no such token. Every seal commit changes the
+  sidecar, and the harnesses under `benchmarks/` name the sidecar of the repositories they
+  create, so without the rule each sealed change named Python's frontiers. A unit with tests,
+  and every other path, keep the plain relation. Evidence:
+  `TestAFPV0882ChangeEvidenceIsPlaced`, `TestSealCommitPlanIsBounded_V13898`,
+  `TestSealOnlyCEMDeltaStaysBounded_V13571`. Rollback: drop the `placesEvidence` branch of
+  `resolves`.
+- **AFP-V0-883:** (accepted 2026-12-23 by the owner; delivery experimental; V1-5627) A
+  Python unit without tests that no unit imports or runs SHALL read a path that its tokens name
+  only by file name (`README.md`) when the path is below the unit's directory or the tokens can
+  place it (AFP-V0-072), and not otherwise. An unbounded reader, such as a CI job of unmodelled
+  steps, does not count as a user, since every change selects it already; nor does a driver whose
+  only edge is a Go build of the tree (`go vet ./...`), which runs no Python. No test is selected
+  through such a unit: the read only names Python's frontiers, and
+  `benchmarks/untouched-repository-v1/harness.py` would name them for every README of the
+  repository. A token with a directory, a unit with tests, and one that another unit imports or
+  runs keep the plain relation. Evidence: `TestAFPV0883LoneNameIsPlaced`,
+  `TestIntegrationReadmesAreDocumentation_AFP_V0_830`. Rollback: drop that branch of `resolves`.
+- **AFP-V0-884:** (accepted 2026-12-23 by the owner; delivery experimental; V1-5627) A Python unit SHALL have
+  an edge to the owner of every program file that a token of AFP-V0-880 names and to every module
+  that its literals launch, so a change to a program reached through any number of launches
+  selects the test that starts the first one. Program files end in `.py`, `.sh`, `.bash`,
+  `.bats`, `.zsh`, `.ksh`, `.js`, `.mjs`, `.cjs`, `.ts`, `.mts`, `.cts`, `.go`, `.rb`, `.swift`,
+  `.java` or `.kts`; a token with a slash and no extension names an owned script or a directory
+  with a `__main__.py`. The token names a file by its trailing components, at least two of them
+  unless it has one only or starts with `/` (`/work/gen.py`). A `_test.go` name without a
+  directory names no program, since `go run` refuses it. Any other `.go` name without a directory
+  names one only in a module that names a `go` command, or for a file beside the module. A
+  comment, and a string literal that is a statement of its own, launches nothing unless it holds
+  a doctest example (`>>>`); a module that does not tokenize is read whole. A module is launched by
+  an option that ends in `m`, by `run_module`, `import_module`, `find_spec` or `__import__`, or by
+  an import in the text after `-c`, where every name of `import a, b` counts, PKG of `from PKG`
+  whatever follows it, and PKG.MOD for each MOD that `from PKG import MOD` lists as a plain name. A dotted token counts as one too. No launching call is
+  required, since the literal may go through a helper: an edge only adds selections. The graph
+  visits each unit once, so a cycle ends and a chain has no bound. A unit linked to more than
+  `MaxPathsPerUnit` files SHALL be linked to every owned file. A Python test that so reaches an
+  unbounded reader is named by its file in `.corvint/unbounded-readers.json` (AFP-V0-033), as a
+  shell test is. A name is no proof of a launch, so a file that tests reach only over such an edge,
+  or over one of AFP-V0-788, SHALL count as untested where AZU-V0-006 carries its readers to their
+  callers. An edge adds nothing when every test, make target and workflow job that reaches the
+  module also reaches the launched unit without a launch edge, both with and without the build-only
+  edges of AFP-V0-2951; it SHALL then be dropped, since it would only make Python take part in the
+  plan.
+  Evidence: `TestAFPV0884LaunchesAreFollowed`, `TestAFPV0884PythonTestsAreRecordedByTheirFile`,
+  `TestAFPV0884DeletedProgramSelects`, `TestAFPV0884LaunchBoundFailsClosed`,
+  `TestAFPV0884NamesThatLaunchNothing`, `TestAFPV0884WhatNamesAProgram`,
+  `TestAFPV0884LaunchEdgeProvesNoCoverage`, `TestAFPV0884IdleLaunchAddsNothing`. Rollback: drop the
+  `linkLaunches` call in `UnitsSource`.
 
 Python non-goals: no interpreter, import hook, `sys.path` or `.pth` evaluation, packaging metadata
 (`pyproject.toml`, `setup.cfg`) or virtual-environment discovery; no pytest collection.
@@ -154,9 +238,24 @@ Python non-goals: no interpreter, import hook, `sys.path` or `.pth` evaluation, 
 Python failure modes and gaps (each widens unknowns or under-selects; none is promoted):
 A plugin registered outside a `.py` file (`-p` on the command line, `pytest.ini`, `pyproject.toml`
 or a `pytest11` entry point) is not read: a change to that file is already an unowned unknown, but
-a change to the plugin module it names selects only the tests that import it. A test that reads a non-Python data file records no path token, so that file stays an
-unowned unknown. `sys.path` changes and source roots other than `src/`, `lib/` and `python/` are not
-modelled.
+a change to the plugin module it names selects only the tests that import it. A test that names a
+data file in a string literal is selected for it (AFP-V0-880), but the file stays an unowned
+unknown. A name built at run time (`ROOT / "docs" / name`, a glob, a `\N{...}` escape) records no
+token, and neither does a directory (AFP-V0-881): a change below it does not select the reader, and
+is reported as an unknown only when no unit owns the file. The same names start no program under
+AFP-V0-884, nor does a one-word module name passed to a helper of another file, a script named
+by a directory alone, a Go file named without its directory where another file holds the `go`
+command, a Go test file so named (`go test x_test.go` in another working directory), a Go
+package run by its directory (`go run ./cmd/x`), a program that text taken from `__doc__`
+starts, or what a make target runs (`["make", "gen"]`). A chain of launches stops at a program
+without an extension (`tool/run`), at a `.tsx`, `.jsx` or `.pyw` file, and at a Python program that
+a shell file runs: when a test starts `tool/r.sh`, which runs `python3 tool/gen.py`, a change to
+either selects the test, and a change to what `tool/gen.py` launches does not. A module without
+tests that builds the repository root in code and reads the CEM sidecar there is not selected for it
+(AFP-V0-882), as before AFP-V0-880. A script that nothing imports and that joins a file name to
+directories named one by one (`ROOT / "docs" / "INDEX.json"`) names no Python frontier for that file
+(AFP-V0-883), as before AFP-V0-880. `sys.path` changes and source roots other than `src/`, `lib/`
+and `python/` are not modelled.
 
 ### Playwright environment inputs and TypeScript alias and config frontiers (GH #1640, #1604)
 
@@ -700,6 +799,11 @@ hold or an unevaluable pattern keeps the omission unverified with its units name
 | AFP-V0-680 | `scanImports`, `hasImportStatement`, `splitStatements`, `stringEnd`, `isImportStatement`, `importStatement`, `compoundBody` in `internal/liveverify/affected/python/python.go` | `TestAFPV0680EverySemicolonStatementIsAnImport`, `TestAFPV0680CompoundStatementBodyIsAnImport` |
 | AFP-V0-681 | `resolveRef`, `resolve` | `TestAFPV0681SubmoduleImportReachesEveryAncestorPackage`; `TestResolveRefPrefersTheLongestObservedModule` |
 | AFP-V0-682 | the `moduleNames` owner lists in `UnitsSource`, `resolveRef`, `resolve` | `TestAFPV0682SourceRootAliasReachesEveryOwner` |
+| AFP-V0-880 | `literalTokens`, `literalEnd`, `replacementEnd`, `decodeEscapes`, `setPathTokens` in `internal/liveverify/affected/python/path_tokens.go`, called from `UnitsSource` | `TestAFPV0880StringLiteralSelectsItsReader`, `TestAFPV0880BothFilesOfOneUnitGiveTokens`, `TestAFPV0880TokenBoundWidens`, `TestAFPV0880LiteralsAgreeWithAst`, `TestAFPV0880LiteralScanTerminates` |
+| AFP-V0-881 | `directoryTokens`, `trailingComponents` in `internal/liveverify/affected/python/path_tokens.go` | `TestAFPV0881OnlyAFileNameIsARead`, `TestAFPV0881DirectoryAndFileOfOneName` |
+| AFP-V0-882 | `placesEvidence` in `internal/liveverify/affected/readers.go`; `climbs` in `internal/liveverify/affected/python/path_tokens.go` | `TestAFPV0882ChangeEvidenceIsPlaced`, `TestSealCommitPlanIsBounded_V13898`, `TestSealOnlyCEMDeltaStaysBounded_V13571` |
+| AFP-V0-883 | `Graph.resolves` in `internal/liveverify/affected/readers.go` | `TestAFPV0883LoneNameIsPlaced`, `TestIntegrationReadmesAreDocumentation_AFP_V0_830` |
+| AFP-V0-884 | `launchedNames`, `linkLaunches`, `programNames` in `internal/liveverify/affected/python/launches.go`, called from `UnitsSource`; `dropIdleLaunches` and `provenReach` in `internal/liveverify/affected/graph.go` | `TestAFPV0884WhatNamesAProgram`, `TestAFPV0884LaunchEdgeProvesNoCoverage`, `TestAFPV0884IdleLaunchAddsNothing`, `TestAFPV0884LaunchesAreFollowed`, `TestAFPV0884DeletedProgramSelects`, `TestAFPV0884LaunchBoundFailsClosed`, `TestAFPV0884NamesThatLaunchNothing`, `TestAFPV0884PythonTestsAreRecordedByTheirFile` |
 
 ## Rollback
 
