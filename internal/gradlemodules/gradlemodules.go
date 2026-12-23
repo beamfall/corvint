@@ -431,6 +431,8 @@ var (
 	// would read a module's files unrecorded (GMS-V0-004).
 	rootMember    = regexp.MustCompile(`\brootProject\s*\.\s*([A-Za-z_]\w*)`)
 	projectLookup = regexp.MustCompile(`\b(?:findProject|getChildProjects|childProjects|getAllprojects|getSubprojects)\b|\brootProject\s*\.\s*(?:project|subprojects|allprojects|findProject)\b`)
+	// projectByName looks up any project by a name: map(::project).
+	projectByName = regexp.MustCompile("::\\s*`?project\\b")
 	crossProject  = regexp.MustCompile(`\bproject\s*\([^()]*\)\s*[{.]|\bproject\s*\(\s*(?:path\s*[=:]\s*)?["'][^"']*["']\s*,|\bconfigure\s*\(\s*(?:(?:listOf|setOf|arrayOf)\s*\(\s*)?project\b`)
 )
 
@@ -766,7 +768,7 @@ func readProject(fsys fs.FS, vouched map[string][]string, vouchedSettings []stri
 		root = ""
 	}
 	rootCode := codeOnly(root)
-	if at, ok := firstOf(rootCode, projectCall, accessor, quotedAccessor, projectLookup); ok {
+	if at, ok := firstOf(rootCode, projectCall, accessor, quotedAccessor, projectLookup, projectByName); ok {
 		found.add(at, "%s references a project, which is not modelled", rootName)
 	}
 	if appliedScript.MatchString(root) {
@@ -914,8 +916,12 @@ func readProject(fsys fs.FS, vouched map[string][]string, vouchedSettings []stri
 		found.add(len(root), "%s names a project or task in a block that configures other projects, which is not modelled", rootName)
 	}
 	refuseMembers(found, rootName, visibleCode(root))
+	refuseRootNames(found, rootName, root)
 	if use := givesRoot(root, blocks); use != "" {
 		found.add(len(root), "%s gives other projects %s, a computed root path that is not modelled", rootName, use)
+	}
+	if step := stepInBlock(root, blocks); step != "" {
+		found.add(len(root), "%s uses the path %s in a block that configures other projects, which is not modelled", rootName, step)
 	}
 	knownNames = refuseNames(found, rootName, root, knownNames)
 	moved := movedFolder.MatchString(rootCode) || movedFolder.MatchString(codeOnly(text))
@@ -953,6 +959,11 @@ func readProject(fsys fs.FS, vouched map[string][]string, vouchedSettings []stri
 			default:
 				found.add(at[0], "%s uses rootProject.%s, which is not modelled", name, member)
 			}
+		}
+		// An entry may accept a project looked up by a name, not hide which one
+		// the module reads or changes: then each module goes with the others.
+		if projectByName.MatchString(codeOnly(build)) {
+			p.dependOnEachOther()
 		}
 		if appliedScript.MatchString(build) {
 			found.add(offset(appliedScript, build), "%s applies another script, which is not modelled", name)
@@ -1248,15 +1259,17 @@ func firstOf(text string, patterns ...*regexp.Regexp) (int, bool) {
 // only in the first file that uses it.
 func refuseNames(found *refusals, file, build string, knownNames []string) []string {
 	const key = "gradle.knownNames"
+	values, block := newHiddenValues(build), 0
 	for {
-		hidden, taskType := hiddenValue(build, knownNames)
+		hidden, taskType, at := values.next(block, knownNames)
+		block = at
 		if hidden == "" {
 			break
 		}
 		entry := taskType[strings.LastIndexByte(taskType, '.')+1:]
 		if !plainName.MatchString(entry) {
 			entry = ""
-		} else if h, t := hiddenValue(build, withEntry(knownNames, entry)); h == hidden && t == taskType {
+		} else if h, t, _ := values.next(block, withEntry(knownNames, entry)); h == hidden && t == taskType {
 			entry = ""
 		}
 		found.add(max(0, strings.Index(build, hidden)), "%s uses %q in the block of a task (%s) that can have a member of that name%s", file, hidden, taskType, canVouch(entry, key, key, "a task type"))

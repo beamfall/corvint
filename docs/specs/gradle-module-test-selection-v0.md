@@ -456,7 +456,10 @@ GMS-V0-020 to GMS-V0-025 are proposed (2026-12-22, V1-5846) and await owner acce
     after the separator (`"$p/core"`) is enough.
   - The value may stand anywhere in the text. What is before it changes nothing: a flag (`"-I$p/core"`),
     `@`, `=`, a comma, a colon, a directory (`"data/$p/core"`) or the module's own directory
-    (`"$projectDir/$p/core"`). The one exception is a value inside a URL whose scheme is not `file`.
+    (`"$projectDir/$p/core"`). The one exception is a value in the host or the path of an `http` or
+    `https` URL that starts the text or follows whitespace, `=`, `(` or a quote. Whitespace, a quote
+    and each of `, ; | < > [ ] ( ) & ? = @ #` end that URL, and so does `:` unless a port in digits
+    follows it. A value after the end is judged as any other. No other scheme is excused.
   - So MUST a text function that can make another path from such a value: `replace` and its
     variants, `replaceAfterLast` and its variants, `replaceRange`, `prependIndent`,
     `replaceIndent`, the padding functions, `center`, `concat`, `String.join`, `MessageFormat`,
@@ -470,12 +473,18 @@ GMS-V0-020 to GMS-V0-025 are proposed (2026-12-22, V1-5846) and await owner acce
     `apply` or `with`, which can write to a file.
   - A `computedReads` entry that is the whole call, or the whole string, vouches for it. One for the
     receiver does not.
-  - A module's build file that names the root directory in any other way MUST select Full, and no
-    entry is advised or vouches for it: `settingsDirectory`, `settingsDir`, `rootDirectory` and their
-    getters, `getLayout()`, `getGradle()`, `getStartParameter()`, `getIsolated()`, a property looked up
-    as `"rootDir"`, `"rootProject"`, `"settingsDir"`, `"parent"`, `"layout"`, `"gradle"`, `"project"` or
-    `"isolated"` (`property("rootDir")`), `"user.dir"`, and `parentFile` or `toPath().parent` or
-    `.root` unless `mkdirs`, `mkdir` or `exists` follows.
+  - A module's build file that uses one of these names of the root directory, or of a way to it, MUST
+    select Full, and no entry is advised or vouches for it:
+    - `settingsDirectory`, `settingsDir`, `rootDirectory` and their getters, `getRootDir()`,
+      `getRootProject()`, `getLayout()`, `getGradle()`, `getStartParameter()` and `getIsolated()`
+    - a property looked up as `"rootDir"`, `"rootProject"`, `"settingsDir"`, `"projectDir"`,
+      `"parent"`, `"layout"`, `"gradle"`, `"project"` or `"isolated"` (`property("rootDir")`), and one
+      whose name is a string joined to something else (`property("root" + "Dir")`), with
+      `System.getProperty` and `System.getenv` too
+    - the strings `"user.dir"` and `"PWD"`
+    - `parent`, `parentFile`, `getParent`, `getParentFile`, `toPath().root` and `toPath().getRoot()`, on any
+      receiver or on none (`run { parent }`, `let(File::getParent)`), unless `mkdirs`, `mkdir` or
+      `exists` follows or the name is assigned a value (a publication's `parent = "x"`)
   - `layout`, `gradle`, `gradle.startParameter` and `gradle.lifecycle` are known by a list of members,
     in the settings, the root build file and the modules. Any other member, and the object itself as
     a value, MUST select Full with no entry. The settings' own `layout.settingsDirectory` and
@@ -489,12 +498,29 @@ GMS-V0-020 to GMS-V0-025 are proposed (2026-12-22, V1-5846) and await owner acce
       `isRefreshDependencies`, `isContinueOnFailure`, `isBuildCacheEnabled` and
       `isParallelProjectExecutionEnabled`.
     - `gradle.lifecycle`: `beforeProject` and `afterProject`.
-  - A settings or root build file that gives another project the root directory under any of these
-    names MUST select Full: in a block that configures other projects, an extra property, a
-    `taskGraph` statement, or a value one of them uses. A path below that directory may be given
-    (`layout.projectDirectory.asFile.resolve("docs/a.txt")`), and is read as GMS-V0-004 and GMS-V0-008
-    say. It may be followed only by `asFile`, `path`, `absolutePath`, `absoluteFile`,
-    `invariantSeparatorsPath` or `toString()`, and its argument may hold no `..`.
+  - The settings file and the root build file MUST select Full, with no entry, wherever they use the
+    looked-up names above, `"user.dir"`, `"PWD"`, or `parent`, `getParent` or `toPath().root` as above.
+    `parentFile`, which many tasks use to make a directory, counts there only in what is handed on.
+  - A settings or root build file that hands another project the root directory under any name in this
+    requirement or in GMS-V0-004 MUST select Full, with no entry. It hands on what these use:
+    - a block that configures other projects
+    - a statement that uses an extra property other than to compare it, `extraProperties`, `extensions`, `version`, the
+      `description` or `group` of a project, or the properties of `System`, or that uses `taskGraph`
+    - any other statement, unless it is a declaration (`val`, `var`, `fun`), an `import`, a task of the
+      root project (`tasks`, `task`), a message or a check (`println`, `logger`, `require`, `check`), or one of
+      `plugins`, `buildscript`, `repositories`, `pluginManagement`, `dependencyResolutionManagement`,
+      `include`, `includeBuild` and `enableFeaturePreview`
+    - a value that one of these uses, directly or through another value
+  - What is handed on MUST NOT hold the project, `rootProject`, the settings or `this` as a value.
+    `this as Test` is a task and is left alone. Of `rootProject` it may use only `file`,
+    `projectDir`, `rootDir`, `layout`, `extra`, `ext`, `name`, `version`, `group`, `description`,
+    `findProperty`, `property`, `hasProperty` and `libs`. It MUST NOT hold a path with a `..` in it,
+    also when the path is held in a value. The one exception is a whole `file("../x")`, which names a
+    directory beside the checkout.
+  - It may hold a path below the root directory (`layout.projectDirectory.asFile.resolve("docs/a.txt")`),
+    which is read as GMS-V0-004 and GMS-V0-008 say. Such a path may be followed only by `asFile`,
+    `path`, `absolutePath`, `absoluteFile`, `invariantSeparatorsPath` or `toString()`, and its argument
+    may hold no `..` and no `parent`.
 - `GMS-V0-025`: A module whose build file, `reads` entry or root build file read (GMS-V0-008) names
   another module's `build/` directory, a path in it or a directory that holds it MUST depend on that
   module as GMS-V0-007 says. No change lands there, so ownership of the path alone would leave the
@@ -513,8 +539,17 @@ GMS-V0-020 to GMS-V0-025 are proposed (2026-12-22, V1-5846) and await owner acce
     `subprojects` and `allprojects` do. `getTasksByName` and `getAllTasks` MUST select Full unless
     their recursion is the literal `false`. So MUST `getByPath`, `findByPath`, `beforeTask`,
     `afterTask`, the `addTask…Listener` calls, and `allTasks` other than to ask about it (`any`, `none`,
-    `all`, `count`, `size`, `isEmpty`, `isNotEmpty`, `contains`). A module's build file that uses one of
+    `all`, `count`, `size`, `isEmpty`, `isNotEmpty`, `contains`). The block of such a question may use only
+    the members `name`, `path`, `project`, `group`, `enabled`, `didWork`, `getDependencies`, `startsWith`,
+    `endsWith`, `contains`, `equals`, `matches` and `lowercase`. A module's build file that uses one of
     these hooks or the list of other projects MUST select Full. None of these has an entry.
+  - A string that holds `..` in a block of the root build file that configures other projects, or in a
+    value such a block uses, MUST select Full whatever call takes it. Each project reads the path from
+    its own directory, where it leads to the other modules. No entry, a `knownNames` one included,
+    hides it. `...` is no step up.
+  - `::project` looks up any project by a name. In the settings file or the root build file it MUST
+    select Full with no entry. In a module's build file GMS-V0-004 lets an entry vouch for it. Every
+    module MUST then depend on every other one, since the reader cannot tell which is meant.
 
 ## Detection and known unknowns
 
@@ -539,9 +574,16 @@ These are not modelled. Each one either selects Full or stays a named unknown:
   (`"$rootDir/x"`, `"${rootProject.projectDir}/x"`), `File(rootDir, "x")`, a root directory held in
   a variable or joined to text, a `resolve` on a root directory that a path call takes
   (`rootProject.projectDir.resolve("x")`, on one line or several), and a string held in a variable
-  that `rootProject.file` takes. Other names of the directory (`layout.settingsDirectory`,
-  `gradle.rootProject`, `isolated`) are refused by GMS-V0-024. A name that a plugin or build logic adds
-  is not known to this reader.
+  that `rootProject.file` takes. The other names of the directory that GMS-V0-024 lists
+  are refused by it.
+- **Names this reader cannot see.** Build files are read as text, and no Gradle or Kotlin code runs. The
+  names of the root directory in GMS-V0-024 are a list. A root directory reached by a computed name
+  (`property(key)`), by reflection, through the output of a command (`pwd`,
+  `git rev-parse --show-toplevel`), through the parts of a path (`toPath().subpath(0, 3)`), or by
+  code outside the build files (a plugin, build logic, a script a task runs) is not seen, and the
+  plan can then leave out a module. The same holds for a path that leaves the checkout and enters it
+  again by the checkout's own directory name (`file("../corvint/core")`). A repository that does
+  this declares the read in `reads`.
 - **What an entry leaves open.** An entry for a value with no literal part (`p`) promises that it is no
   other module's file. The reader cannot check a value that an environment variable or a property
   gives.
@@ -586,7 +628,7 @@ Beamfall Android), never to a smaller set.
 | `GMS-V0-001` | `Select` over `fs.FS` in `internal/gradlemodules/gradlemodules.go` | `TestGMSV0006LeafChangeSelectsOnlyItself`, `TestGMSV0007CoreChangeSelectsDependents` (both read an in-memory `fstest.MapFS`) |
 | `GMS-V0-002` | `Config.Validate`; `gradleDeclaration` in `internal/sessiontest/declared.go` | `TestGMSV0002InvalidConfigIsFull`, `TestGMSV0002KnownNames`, `TestGMSV0002GradleDeclaration` |
 | `GMS-V0-003` | `MaxFileBytes`, `readFirst` | `TestGMSV0004UnmodelledSettingsFailClosed` (oversized case) |
-| `GMS-V0-004` | `readProject`; `os.OpenRoot` in `cmd/corvint/test.go` | `TestGMSV0004RelativeTaskPathInARootBlock`, `TestGMSV0004TaskTypeMemberHidesValue`, `TestGMSV0004PathGivenAsText`, `TestGMSV0004UnmodelledSettingsFailClosed`, `TestGMSV0004InlineIncludes`, `TestGMSV0004SymlinkOutsideCheckout`, `TestGMSV0004VouchedComputedRead`, `TestGMSV0004CommentsInStrings`, `TestGMSV0004JoinedRelativePath`, `TestGMSV0004ComputedRootBuildPath`, `TestGMSV0004ComputedSettingsPath`, `TestGMSV0004MultilineInclude`, `TestGMSV0004RootValueAndLinkedRead`, `TestGMSV0004GroovyScriptFailsClosed`, `TestGMSV0004ProjectComparisonIsNotACall`, `TestGMSV0004RootBuildChainedPath`, `TestGMSV0004OwnReadThroughLink`, `TestGMSV0004SettingsAppliesScript`, `TestGMSV0004RootValueSourceAndLinkedSettingsPath`, `TestGMSV0004PlainLocalReadLinkAndChain`, `TestGMSV0004SettingsFilesRead`, `TestGMSV0004QuotedAccessorAndSettingsChain`, `TestGMSV0004ComputedModuleReadFailsClosed`, `TestGMSV0004RenameAndTwoBuildFilesFailClosed`, `TestGMSV0004UnmodelledPathArgumentsFailClosed`, `TestGMSV0004UnplacedReadFailsClosed`, `TestGMSV0004UnplacedSettingsReadFailsClosed`, `TestGMSV0004RenamedReadFailsClosed`, `TestGMSV0004TemplateAndProjectHandlesFailClosed`, `TestGMSV0004UnknownNameFailsClosed`, `TestGMSV0004OwnDirectoryReachesNestedModules`, `TestGMSV0004NamedTaskPathIsADependency`, `TestGMSV0004TaskPathIsADependency`, `TestGMSV0008RootRelativeForms` |
+| `GMS-V0-004` | `readProject`; `hiddenValues` in `internal/gradlemodules/taskblocks.go`; `os.OpenRoot` in `cmd/corvint/test.go` | `TestGMSV0004RelativeTaskPathInARootBlock`, `TestGMSV0004TaskTypeMemberHidesValue`, `TestGMSV0004TaskBlockScanGrowth`, `TestGMSV0004PathGivenAsText`, `TestGMSV0004UnmodelledSettingsFailClosed`, `TestGMSV0004InlineIncludes`, `TestGMSV0004SymlinkOutsideCheckout`, `TestGMSV0004VouchedComputedRead`, `TestGMSV0004CommentsInStrings`, `TestGMSV0004JoinedRelativePath`, `TestGMSV0004ComputedRootBuildPath`, `TestGMSV0004ComputedSettingsPath`, `TestGMSV0004MultilineInclude`, `TestGMSV0004RootValueAndLinkedRead`, `TestGMSV0004GroovyScriptFailsClosed`, `TestGMSV0004ProjectComparisonIsNotACall`, `TestGMSV0004RootBuildChainedPath`, `TestGMSV0004OwnReadThroughLink`, `TestGMSV0004SettingsAppliesScript`, `TestGMSV0004RootValueSourceAndLinkedSettingsPath`, `TestGMSV0004PlainLocalReadLinkAndChain`, `TestGMSV0004SettingsFilesRead`, `TestGMSV0004QuotedAccessorAndSettingsChain`, `TestGMSV0004ComputedModuleReadFailsClosed`, `TestGMSV0004RenameAndTwoBuildFilesFailClosed`, `TestGMSV0004UnmodelledPathArgumentsFailClosed`, `TestGMSV0004UnplacedReadFailsClosed`, `TestGMSV0004UnplacedSettingsReadFailsClosed`, `TestGMSV0004RenamedReadFailsClosed`, `TestGMSV0004TemplateAndProjectHandlesFailClosed`, `TestGMSV0004UnknownNameFailsClosed`, `TestGMSV0004OwnDirectoryReachesNestedModules`, `TestGMSV0004NamedTaskPathIsADependency`, `TestGMSV0004TaskPathIsADependency`, `TestGMSV0008RootRelativeForms` |
 | `GMS-V0-005` | `rootConfig`, `configDirs` | `TestGMSV0005BuildConfigurationIsFull` |
 | `GMS-V0-006` | `Select` ownership | `TestGMSV0006LeafChangeSelectsOnlyItself` |
 | `GMS-V0-007` | `Select` reverse-dependency walk | `TestGMSV0007CoreChangeSelectsDependents` |
@@ -600,5 +642,5 @@ Beamfall Android), never to a smaller set.
 | `GMS-V0-021` | `refusals` in `internal/gradlemodules/vouch.go`; `readProject` | `TestGMSV0021EveryRefusalInFileOrder`, `TestGMSV0021UnmodelledIncludeDoesNotCascade` |
 | `GMS-V0-022` | `testGradleSelection` in `cmd/corvint/test.go` | `TestGMSV0022FullNamesTheReplacingCommand` |
 | `GMS-V0-023` | `owners` in `internal/gradlemodules/gradlemodules.go`; `creditGradle` in `internal/sessiontest/effect.go` | `TestGMSV0023ModuleDirectoryOwnsEveryFile`, `TestGMSV0023GradleOwnedNewSource` |
-| `GMS-V0-024` | `builtPaths` in `internal/gradlemodules/pathbuilders.go`; `textCalls` in `internal/gradlemodules/textfunctions.go`; `messageText` in `internal/gradlemodules/messagetext.go`; `refuseMembers`, `refuseOtherProjects`, `givesRoot` in `internal/gradlemodules/rootvalues.go` | `TestGMSV0024PathOnAnUnplacedReceiverIsNotUnderTheModule`, `TestGMSV0024PathUnderAPlacedDirectoryNarrows`, `TestGMSV0024OneNameAfterAValueIsAPathUnlessItIsAMessage`, `TestGMSV0024TextFunctionThatMakesAPathSelectsFull`, `TestGMSV0024PathAfterOtherTextInAString`, `TestGMSV0024EveryNameOfTheRootDirectory`, `TestGMSV0024MessageThatIsKept` |
-| `GMS-V0-025` | `addBuildReaders` in `internal/gradlemodules/gradlemodules.go`; `rootCommands` in `internal/gradlemodules/rootcommands.go`; `readBelow`, `dependOnBuilt` in `internal/gradlemodules/rootvalues.go` | `TestGMSV0025ReaderOfABuildDirectory`, `TestGMSV0025RootCommandOverBuiltFiles`, `TestGMSV0025RootCallThatReachesOtherProjects`, `TestGMSV0025VouchedPathBelowABuildDirectory` |
+| `GMS-V0-024` | `builtPaths` in `internal/gradlemodules/pathbuilders.go`; `textCalls` in `internal/gradlemodules/textfunctions.go`; `messageText` in `internal/gradlemodules/messagetext.go`; `refuseMembers`, `refuseOtherProjects`, `refuseRootNames`, `namedRoot`, `stepsUp`, `handedOn`, `givesRoot` in `internal/gradlemodules/rootvalues.go` | `TestGMSV0024PathOnAnUnplacedReceiverIsNotUnderTheModule`, `TestGMSV0024PathUnderAPlacedDirectoryNarrows`, `TestGMSV0024OneNameAfterAValueIsAPathUnlessItIsAMessage`, `TestGMSV0024TextFunctionThatMakesAPathSelectsFull`, `TestGMSV0024PathAfterOtherTextInAString`, `TestGMSV0024EveryNameOfTheRootDirectory`, `TestGMSV0024MessageThatIsKept`, `TestGMSV0024RootDirectoryHandedOnByTheRootFile`, `TestGMSV0024ParentAndRootProjectMembers`, `TestGMSV0024OnlyWebAddressesNameNoPath` |
+| `GMS-V0-025` | `addBuildReaders` in `internal/gradlemodules/gradlemodules.go`; `rootCommands` in `internal/gradlemodules/rootcommands.go`; `stepInBlock`, `asksOnly`, `dependOnEachOther`, `readBelow`, `dependOnBuilt` in `internal/gradlemodules/rootvalues.go` | `TestGMSV0025ReaderOfABuildDirectory`, `TestGMSV0025RootCommandOverBuiltFiles`, `TestGMSV0025RootCallThatReachesOtherProjects`, `TestGMSV0025VouchedPathBelowABuildDirectory`, `TestGMSV0025StepUpInABlockForOtherProjects`, `TestGMSV0025ProjectLookedUpByAName` |

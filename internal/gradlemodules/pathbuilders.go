@@ -24,8 +24,11 @@ var (
 	// a format string. Text before either makes no difference.
 	joinedTemplate = regexp.MustCompile(`(\$(?:\{|([A-Za-z_]\w*)))`)
 	joinedFormat   = regexp.MustCompile(`(%(?:\d+(?:\$|\$\{'\$'\}))?[-#+ 0,(]*\d*(?:\.\d+)?[sS])`)
-	// inURL is text up to a place in a URL; group 1 is the scheme.
-	inURL = regexp.MustCompile(`(?:^|[^\w+.-])([A-Za-z][\w+.-]*)://[^\s"',;]*$`)
+	// inURL is text up to a place in the host or the path of an http or https
+	// URL. Any other scheme can name a file, and after a character that ends
+	// the path, such as "?", "|" or ":", the text can be another argument. A
+	// port has digits.
+	inURL = regexp.MustCompile(`(?:^|[\s=("'])https?://[^\s"',;|<>\[\]()&?=@:#]*(?::\d+(?:/[^\s"',;|<>\[\]()&?=@:#]*)?)?$`)
 	// joinedPath is the rest of a word that goes on as a path: a separator, or
 	// a name and one. A scheme's "://" makes a URL.
 	joinedPath = regexp.MustCompile(`^(?:(?:[^\s"':;,/\\]|:[^/])+/[^\s"'/]|/|\\\\)`)
@@ -94,12 +97,11 @@ func builtPaths(build string, vouched []string, valid func(string) bool, literal
 		return m != nil && (m[1] == "" || separators[m[1]])
 	}
 	// endsURL reports whether the value at i, in the string that starts at
-	// start, is a later part of a URL. Any other text before the value, "-I",
+	// start, is a later part of a web address. Any other text before the value, "-I",
 	// "@", "lib" or a directory, leaves the value to say what the path is: an
 	// absolute one or one with .. in it leaves the text behind.
 	endsURL := func(start, i int) bool {
-		m := inURL.FindStringSubmatch(build[start:i])
-		return m != nil && m[1] != "file"
+		return inURL.MatchString(build[start:i])
 	}
 
 	for _, m := range siblingPath.FindAllStringIndex(build, -1) {
