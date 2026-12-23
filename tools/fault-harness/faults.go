@@ -12,6 +12,7 @@ import (
 	"go/parser"
 	"go/token"
 	"os"
+	"path"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -199,27 +200,87 @@ func pickMutants(sites []fault, seed int64, pr, lo, hi int) ([]fault, error) {
 	return picked, nil
 }
 
-// generateGoMutants builds the mutants of one PR: operator sites on its
-// changed lines in non-test Go files at head, then a seeded pick of 3 to 5.
-func generateGoMutants(ctx context.Context, root, base, head string, pr int, seed int64, families []string) ([]fault, error) {
+type siteFunc func(name string, src []byte, changed lineSet, families []string) ([]fault, error)
+
+// mutantGenerator returns the site function for a language and runner pair, or
+// a runner-adapter-missing refusal when the language is unknown, the runner has
+// no source classification in ownedByRunner, or the two do not belong together.
+func mutantGenerator(language, runner string) (siteFunc, error) {
+	switch language {
+	case "go":
+		if runner == "go" {
+			return goSites, nil
+		}
+	case "python":
+		if runner == "pytest" {
+			return pythonSites, nil
+		}
+	case "javascript", "typescript":
+		if runner == "vitest" || runner == "jest" {
+			return jsSites, nil
+		}
+	case "ruby":
+		if runner == "rspec" || runner == "minitest" {
+			return rubySites, nil
+		}
+	default:
+		return nil, refuse("runner-adapter-missing", "no mutant generator for language %q", language)
+	}
+	return nil, refuse("runner-adapter-missing", "no mutant generator for language %q with runner %q", language, runner)
+}
+
+func jsSupportedExt(name string) bool {
+	switch strings.ToLower(path.Ext(name)) {
+	case ".js", ".jsx", ".mjs", ".cjs", ".ts", ".mts", ".cts", ".tsx":
+		return true
+	default:
+		return false
+	}
+}
+
+// generateMutants builds the mutants of one PR for language and runner:
+// operator sites on its changed lines in source files at head, then a seeded
+// pick of 3 to 5.
+func generateMutants(ctx context.Context, root, language, runner, base, head string, pr int, seed int64, families []string) ([]fault, error) {
+	siteFn, err := mutantGenerator(language, runner)
+	if err != nil {
+		return nil, err
+	}
 	changed, err := prChangedLines(ctx, root, base, head)
+	if err != nil {
+		return nil, err
+	}
+	regular, err := regularFiles(ctx, root, head)
 	if err != nil {
 		return nil, err
 	}
 	var names []string
 	for name := range changed {
-		if strings.HasSuffix(name, ".go") && !strings.HasSuffix(name, "_test.go") {
+		// A file with only deleted lines has nowhere to place a mutant.
+		if len(changed[name]) == 0 || !regular[name] || validPath(name) != nil {
+			continue
+		}
+		if language == "go" {
+			if strings.HasSuffix(name, ".go") && !strings.HasSuffix(name, "_test.go") {
+				names = append(names, name)
+			}
+			continue
+		}
+		if source, test := ownedByRunner(runner, name); source && !test {
 			names = append(names, name)
 		}
 	}
 	slices.Sort(names)
 	var sites []fault
 	for _, name := range names {
+		if (language == "javascript" || language == "typescript") && !jsSupportedExt(name) {
+			return nil, fmt.Errorf("%s: JavaScript/TypeScript mutant generator has no dialect for %q files", name, path.Ext(name))
+		}
 		src, err := gitRaw(ctx, root, "show", head+":"+name)
 		if err != nil {
 			return nil, err
 		}
-		got, err := goSites(name, src, changed[name], families)
+		got, err := siteFn(name, src, changed[name], families)
 		if err != nil {
 			return nil, fmt.Errorf("%s: %w", name, err)
 		}
@@ -233,6 +294,12 @@ func generateGoMutants(ctx context.Context, root, base, head string, pr int, see
 		picked[i].ID = fmt.Sprintf("pr%d-m%d", pr, i+1)
 	}
 	return picked, nil
+}
+
+// generateGoMutants builds the mutants of one PR: operator sites on its
+// changed lines in non-test Go files at head, then a seeded pick of 3 to 5.
+func generateGoMutants(ctx context.Context, root, base, head string, pr int, seed int64, families []string) ([]fault, error) {
+	return generateMutants(ctx, root, "go", "go", base, head, pr, seed, families)
 }
 
 // applyFault writes f into the checked-out tree at root. A byte fault must find
