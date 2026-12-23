@@ -283,8 +283,9 @@ func TestOneBaselinePerPin_FIH_V1_010(t *testing.T) {
 		runs, whole, pin int
 	}{
 		{runConfig{}, 12, 12, 0},
-		{runConfig{PinSHA: pin}, 9, 9, 1},
-		{runConfig{PinSHA: pin, ConfirmFailingOnly: true}, 9, 5, 1},
+		// Each head other than the pin adds three runs without the fault.
+		{runConfig{PinSHA: pin}, 15, 15, 1},
+		{runConfig{PinSHA: pin, ConfirmFailingOnly: true}, 15, 5, 1},
 	} {
 		a, h, cases := run(tc.cfg, killed)
 		whole := 0

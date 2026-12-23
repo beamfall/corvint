@@ -224,7 +224,9 @@ Delivered by ticket V1-5398 (build-log `docs/build-log/2026-11-11-canonical-test
 - `internal/testid` (layer 0, no Corvint imports) formats, parses, escapes and matches IDs
   (CTI-V1-001, CTI-V1-002, CTI-V1-008), maps each runner's machine report to IDs (CTI-V1-003 to
   CTI-V1-007), disambiguates duplicates and resolves a requested ID with its widening reason
-  (CTI-V1-010, CTI-V1-011), and reads legacy unit keys (CTI-V1-012).
+  (CTI-V1-010, CTI-V1-011), and reads legacy unit keys (CTI-V1-012). `UnitRunner` names the runner
+  of a planned unit key, and `python.TestFiles` (`internal/liveverify/affected/python`) maps
+  `python:<module>` units to test files; the fault harness uses both.
 - The `corvint-test-run/0` receipt: each outcome carries `testId`, the ID its unit names, an added
   omitempty field (settled D25). The unit of `corvint test` is a Go package or a test file, so the
   ID is the package-level or file-level one; a selected Go slice keeps its package ID and its
@@ -283,7 +285,7 @@ group chain (`RSpecExample` implements the rule).
 | CTI-V1-009 | `TestCTIV1009GoPlanReceiptAndWatchAgree`, `TestCTIV1009PlanAndReceiptAgreePerRunner` (`cmd/corvint`); `TestCTIV1009GoUnitDirFromRootModule`, `TestRVDV1004WatchReceipt` (watch receipt outcomes stamped like `corvint test`'s) (`internal/sessiontest`); `TestRVDV1004CLITestAppendsOneRecordPerRun`, `TestRVDV1004WatchAppendsOneRecordPerSave`, `TestRVDV1007ProdTest020TestThenFlowsStatus` (run evidence rows and a flow link join on the canonical ID); `TestSTRV0010CLIRunWritesReceipt`, `TestSTRV08704CLIMixedGoAndPlaywrightRun` read `testId` back from written receipts |
 | CTI-V1-010 | `TestCTIV1010DuplicateJestTitlesWidenToFile` (`internal/testid`) |
 | CTI-V1-011 | `TestCTIV1011UnknownAndMalformedWidenWithReason`, `TestCTIV1007RSpecAndMinitest` (`internal/testid`) |
-| CTI-V1-012 | `TestCTIV1012LegacyUnitKeys` (`internal/testid`), `TestCTIV1012ReceiptWithAndWithoutTestID` (`internal/sessiontest`), `TestCTIV1012LegacyReceiptUnitReadsAsPackageID` (`internal/runevidence`), `TestCTIV1012LegacyGoLinkJoinsOnlyItsPackage`, `TestCTIV1012SymlinkedNestedModuleIsNotJoined`, `TestCTIV1012ChecksReportLegacyGoLinkKeys`, `TestCTIV1012GapsWithholdPassBesideUnresolvedFailure`, `TestAFLV1002UnresolvedNewerRunIsNotHidden`, `TestCTIV1012NewerNestedOrVendoredFailureWithdrawsOlderPass`, `TestCTIV1012OversizedGoModIsNotRead`, `TestCTIV1012UnresolvedRunKeepsAFailure`, `TestCTIV1012UnresolvedRowOutranksPassOfItsRun`, `TestCTIV1012LegacyFileUnitIsNotHidden` (`internal/appflows`), `TestCTIV1012TestEvidenceJoinsLegacyGoUnits` (`internal/testevidencedoc`) |
+| CTI-V1-012 | `TestCTIV1012LegacyUnitKeys`, `TestCTIV1012UnitRunner`, `TestCTIV1012EveryLanguageHasARunner` (`internal/testid`), `TestCTIV1012TestFilesMatchPlannedUnits` (`internal/liveverify/affected/python`), `TestCTIV1012EveryRunnerIsNamed` (`internal/liveverify/affected/typescript`), `TestCTIV1012ReceiptWithAndWithoutTestID` (`internal/sessiontest`), `TestCTIV1012LegacyReceiptUnitReadsAsPackageID` (`internal/runevidence`), `TestCTIV1012LegacyGoLinkJoinsOnlyItsPackage`, `TestCTIV1012SymlinkedNestedModuleIsNotJoined`, `TestCTIV1012ChecksReportLegacyGoLinkKeys`, `TestCTIV1012GapsWithholdPassBesideUnresolvedFailure`, `TestAFLV1002UnresolvedNewerRunIsNotHidden`, `TestCTIV1012NewerNestedOrVendoredFailureWithdrawsOlderPass`, `TestCTIV1012OversizedGoModIsNotRead`, `TestCTIV1012UnresolvedRunKeepsAFailure`, `TestCTIV1012UnresolvedRowOutranksPassOfItsRun`, `TestCTIV1012LegacyFileUnitIsNotHidden` (`internal/appflows`), `TestCTIV1012TestEvidenceJoinsLegacyGoUnits` (`internal/testevidencedoc`) |
 
 ## Non-goals
 

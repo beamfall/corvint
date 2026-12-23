@@ -32,13 +32,34 @@ the revert observer and the non-code fault generator (FIH-V1-002).
   more likely to come from the value than from a parse error.
 - **PR facts come in as a file.** The harness stays without a network step.
 - **A crash counts as a revert that does not build.** The adapters report both the same way.
+- **The planner's own code names a planned unit's runner and file.** The harness compared the unit's
+  prefix with the runner's name, but `affected` prints `python:`, `typescript:<runner>:` and
+  `ruby:<runner>:`. It kept Go units only, so any earlier selected run of another runner was empty
+  and is void. On 360 stored plans of nine repositories it now keeps every unit of the measured
+  runner (poetry: 7,239 of 7,390, the other 151 are CI jobs) with no error.
+- **A planned unit nobody recognises is an error.** So is a unit of the measured runner without a
+  tracked test file. What another runner owns is counted in the result, not dropped silently.
+- **A planned unit without tests is recorded, not run.** `affected` plans `conftest.py`, and pytest
+  fails when it is given a file with no test. Which units have none comes from the first faulted run.
+- **A kill under a cost measure needs a clean run of the same tests on the same head.** One baseline
+  per pin counted a test that already failed without a fault at an older head. Such tests are now
+  `notEvidence`. The check also covers measure 2, where a test may fail only when it runs alone.
+- **Measure 1 alone no longer saves time.** The check then needs three whole-suite runs per head
+  with a kill, the three that the shared baseline saved. More-itertools, one older head, two killed
+  mutants, shared host at load 23 to 36:
+
+  | Cost measures | Whole-suite runs | Runs of the failing tests | Time |
+  |---|---|---|---|
+  | none | 9 | 0 | 229.9 s |
+  | 1 | 12 | 0 | 272.5 s |
+  | 1 and 2 | 5 | 10 (6 of them the check) | 161.9 s, 10.7 s of it in the 10 runs |
+
+  With both, the check adds no whole-suite run.
 
 ## Open
 
-- **One baseline per pin can invent kills.** A test that passes at the pin but fails without any
-  fault at an older PR head counts as killing that PR's faults, which can make a false miss or a
-  false kill. A test that exists only at the head cannot count at all. Measure 1 is what the spec
-  asks for when the budget is exceeded; its results need a check of this before they are evidence.
+- **With one baseline per pin, a test that exists only at the PR head cannot count as a kill.** That
+  can lower N, and a miss by such a test is not seen.
 - **No held-out run passes the pin check yet.** Image digests are `NOT_OBSERVED` and some toolchain
   versions are ranges in the named manifests. A drawn repository needs a manifest with every pin.
 - An older PR head often has another lockfile than the pin. It is reported and not refused, because
