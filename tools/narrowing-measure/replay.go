@@ -14,6 +14,8 @@ import (
 
 const (
 	listProfile = "narrowing-replay-source/0"
+	// drawProfile is the held-out draw record of tools/proof-repositories.
+	drawProfile = "proof-repositories-draw/1"
 
 	// modeWindow is the 12 months before the pinned commit (NMS-V1-005);
 	// modeHeldOut the 50 most recent merged PRs of a drawn repository
@@ -161,7 +163,9 @@ func decodeList(data []byte) (replayList, error) {
 }
 
 // checkDrawn refuses a repository the committed held-out draw did not name
-// (NMS-V1-010). Only the drawn names are read; PRR-V1-004 owns the record.
+// (NMS-V1-010). It reads the record `proof-repositories draw` writes
+// (PRR-V1-004) and only the drawn names of it: `proof-repositories verify-draw`
+// owns the proof that the draw is right.
 func checkDrawn(ctx context.Context, name, repository string) error {
 	data, err := readInput(name)
 	if err != nil {
@@ -171,12 +175,23 @@ func checkDrawn(ctx context.Context, name, repository string) error {
 		return refuse("held-out-not-drawn", "%v", err)
 	}
 	var draw struct {
-		Repositories []string `json:"repositories"`
+		Profile  string `json:"profile"`
+		Fixture  bool   `json:"fixture"`
+		Families []struct {
+			Slug string `json:"slug"`
+		} `json:"families"`
 	}
 	if err := json.Unmarshal(data, &draw); err != nil {
 		return refuse("held-out-not-drawn", "%s: %v", name, err)
 	}
-	if len(draw.Repositories) != 4 || !slices.Contains(draw.Repositories, repository) {
+	if draw.Profile != drawProfile || draw.Fixture {
+		return refuse("held-out-not-drawn", "%s is not a real draw record: profile %q, fixture %t", name, draw.Profile, draw.Fixture)
+	}
+	named := false
+	for _, f := range draw.Families {
+		named = named || f.Slug == repository
+	}
+	if len(draw.Families) != 4 || !named {
 		return refuse("held-out-not-drawn", "%s is not one of the four repositories %s names", repository, name)
 	}
 	return nil

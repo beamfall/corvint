@@ -15,8 +15,8 @@ Authoritative inputs: change folder `docs/specs/openspec/changes/fault-injection
 ## Agent digest
 - Claim: Pre-registered, hashed fault sets per runner prove that a selected run executes every test that kills a fault on a changed line, with a fixed miss verdict.
 - Status: accepted automatically under G14 (decision 0596, 2026-11-10; V1-5405) / experimental; partially delivered
-- Exists: `tools/fault-harness` with its README: the harness core, the Go adapter, the AEO parity command, the pre-registration, the reverted-fix rule file, the seal, the baseline with quarantine, the `run` command and the verdict writer (tasks 3, 4, 5 and 7).
-- Blocked on: the six other adapters, the manifest pins and the cost check (task 6); sealed sets and verdicts at the RC SHA (task 8); the held-out sets after the draw (task 9).
+- Exists: `tools/fault-harness` with its README: the harness core, the adapters for every runner but Playwright, the AEO parity command, the pre-registration, the reverted-fix rule file, the seal, the baseline with quarantine, the `run` command and the verdict writer (tasks 3, 4, 5 and 7).
+- Blocked on: the Playwright adapter and the two cost-check runs (task 6); sealed sets and verdicts at the RC SHA (task 8); the held-out sets after the draw (task 9).
 - Read next: Requirements; Delivery and traceability; Rollback.
 
 ## User and boundary
@@ -139,9 +139,20 @@ applies the non-code minimum again: it refuses a set sealed with fewer than 30 n
 (`non-code-faults-below-minimum`). This requirement does not say whether a case excluded with
 `pin-unavailable` counts toward the non-code minimum; the verdict fails closed: an excluded case is
 not measured, so it counts toward neither N nor the minimum, and fewer than 30 measured non-code
-cases (sealed minus excluded) make the verdict `INVALID`. Observing the PR
-facts on a pinned repository, the Playwright flow manifest and the non-code fault generators are
-tasks 6 and 8 and not yet built. Tests: `TestRevertRule_FIH_V1_002`, `TestSeal_FIH_V1_002_014`,
+cases (sealed minus excluded) make the verdict `INVALID`.
+`observe-reverts` measures the facts `select-reverts` reads: it takes a file of merged PRs
+(`fault-harness-pr-facts/1`; the harness fetches nothing) and, in one clone at the pin, checks for
+each fix that its source-only revert applies, that the suite then builds, and which tests fail in
+three of three full runs after passing three baseline runs. A suite that crashes counts as one that
+does not build. The 24-month frame is observed only when fewer than 30 PRs qualify in 12 months.
+`generate-non-code` makes the one non-code fault of a PR's case: the pre-registered `non-code` seed
+picks one changed line in a configuration, fixture, snapshot, lock or generated file, and the edit
+flips a boolean, else raises a whole number by one, else appends a letter to the last word. Both
+know the files of the Go and pytest runners only, and `observe-reverts` refuses another runner with
+`runner-adapter-missing`. The Playwright flow manifest is not yet built (task 8). Tests:
+`TestOwnedByRunner_FIH_V1_002`, `TestObserveReverts_FIH_V1_002`, `TestNonCodeCategories_FIH_V1_002`,
+`TestNonCodeEdits_FIH_V1_002`, `TestGenerateNonCode_FIH_V1_002`,
+`TestRevertRule_FIH_V1_002`, `TestSeal_FIH_V1_002_014`,
 `TestVerdictCountsAndSentence_FIH_V1_007_014`, `TestVerdictBoundToSeal_FIH_V1_002_007_014`,
 `TestVerdictFailClosed_FIH_V1_004_014`.
 
@@ -205,14 +216,29 @@ at least one confirmed kill. (G3)
 
 Delivery: delivered. `confirmKills` counts a test only when it fails in three of three faulted runs
 and passed in all three baseline runs; a faulted tree that does not build or crashes (including the
-runner's own test-timeout panic) is no kill and joins the dropped count. A faulted run stopped by
+runner's own test-timeout panic) is no kill and joins the dropped count. A whole faulted run in which
+some tests report and others are lost is a failed measurement instead: a file that does not load beside
+files that report, a report that counts tests it does not list, or no result for a test that passes
+without the fault (a runner that stops at the first failure, for example; a test the PR itself removed
+is not lost). A Go package that does not build or panics keeps the first rule, whatever other packages
+report. A faulted run stopped by
 cancellation, by the harness's own wall bound or with its process cleanup unproved is not
 fault-induced: the fault is `ERROR`, the case a failed measurement and the verdict `INVALID`. A
 command whose cleanup is unproved after its wall bound fired keeps both marks. A clone checkout or
 rev-parse stopped the same way is a failed measurement, not `pin-unavailable`, and returns an
-error even when the stopped step reported none. Tests: `TestKillConfirmationAndMiss_FIH_V1_005_006`,
+error even when the stopped step reported none. When the baseline was measured at another commit
+than the case head, or only the failing tests were rerun (FIH-V1-010 measures 1 and 2), a confirmed
+kill counts only if the same test also passes three of three runs, selected the same way, on the
+unfaulted head. The others are listed in the fault's `notEvidence`, never in `kills`; a fault left
+without a kill is `NO_KILL`. When the baseline ran at the pin, a test that is absent or not clean there
+and fails in all three faulted runs is decided by those runs of the head alone: it is a kill when it
+passes all three, and otherwise the case is an error, unless the test is declared unrunnable. Runs of
+the unfaulted head that break are an error too. Tests: `TestKillConfirmationAndMiss_FIH_V1_005_006`,
 `TestGoOutcomesFailClosed_FIH_V1_005`, `TestFaultedRunStopped_FIH_V1_005_014`,
-`TestStopError_FIH_V1_005`, `TestCloneStopped_FIH_V1_005_008_014`.
+`TestStopError_FIH_V1_005`, `TestCloneStopped_FIH_V1_005_008_014`,
+`TestInventedKill_FIH_V1_005_010`, `TestLostAndUnprovenTests_FIH_V1_005_006_010`,
+`TestCleanRunBreaks_FIH_V1_005_010`, `TestOneFileDoesNotLoad_FIH_V1_005_008`,
+`TestNoEarlyStop_FIH_V1_005_008`, `TestRealNodeRunners_FIH_V1_005_008` (needs Vitest or Jest on the host).
 
 - `FIH-V1-006`: (accepted automatically under G14, decision 0596; V1-5405) A miss blocks
 
@@ -228,8 +254,22 @@ verdict is not zero-miss, and the miss MUST NOT be waived as a flake. (G3)
 Delivery: delivered in the harness core. For a NARROWED plan the selected run executes the plan's
 own units with their test filters, and every confirmed kill it does not execute and see fail is a
 miss; a selected-run failure after a confirmed kill is a failed measurement (case `ERROR`). The
-release block itself is the verdict of FIH-V1-007. Test:
-`TestKillConfirmationAndMiss_FIH_V1_005_006`.
+release block itself is the verdict of FIH-V1-007. Planned units become canonical test IDs through
+`testid.UnitRunner` and `testid.FromUnit`, and `python:<module>` units through `python.TestFiles`,
+the planner's own naming. A unit of an unknown kind or namespace, a unit of the measured runner that
+names no tracked test file, and in a bounded vitest, jest or Playwright plan a test file whose
+runner Corvint could not name, are errors, not skips. The last is a planner defect: the error names
+every such file. A vitest or jest case also stops with that error, whatever the plan's scope, when
+the runner ran tests of a file the planner lists as `typescript:unknown:<file>`, planned or not, so
+such a file is never dropped and never counted as a miss. Units of other runners, driver targets and CI
+jobs are not run and are counted in the fault's `planOther`. A planned unit in which the runner found
+no test (a `conftest.py`, for example) stays in `plan`, is listed in `planNoTests` and is not run.
+Minitest's whole suite is the planner's own list, so a file named like a Minitest test that the list
+leaves out, and `--minitest-scope` does not, stops the whole run.
+Tests: `TestKillConfirmationAndMiss_FIH_V1_005_006`, `TestPlanEntriesOfRealUnits_FIH_V1_006_008`,
+`TestPlanEntriesRefuse_FIH_V1_006`, `TestUnknownRunnerFiles_FIH_V1_006`,
+`TestUnitWithoutTests_FIH_V1_006`, `TestLostAndUnprovenTests_FIH_V1_005_006_010`,
+`TestMinitestUnlistedFile_FIH_V1_006_008`.
 
 - `FIH-V1-007`: (accepted automatically under G14, decision 0596; V1-5405) PRs are counted and the wording is fixed
 
@@ -258,7 +298,8 @@ an `EXCLUDED` case only with reason `pin-unavailable`, no fault results and the 
 `excludedEvidence` (the refusal naming its head and the failed checkout or rev-parse); an `ERROR`
 case with its recorded error; a `KILLED` fault naming at least one killing test and its plan kind,
 with misses only among its kills and only under a `NARROWED` plan; a `NO_KILL` fault with no kills
-and no misses; and no exclusion reason on any other case (`results-not-sealed`). `run` also writes
+and no misses; no test both a kill and `notEvidence`; `planNoTests` units only from the plan and
+none holding a kill; and no exclusion reason on any other case (`results-not-sealed`). `run` also writes
 a run record, `fault-harness-run/1` (`--record`), holding the SHA-256 of the results' compact JSON
 encoding with the runner, pre-registration and sealed fault-set hashes; `verdict` requires it
 (`--record`), recomputes the digest after a strict decode and refuses any mismatch
@@ -281,9 +322,17 @@ compiled-in runner contract that runs a named test set at a commit and returns a
 
 Delivery: partly delivered: the compiled-in contract (`Adapter`: run a named test set in a tree,
 return per-test outcomes) and the `runner-adapter-missing` refusal for any runner without an
-adapter. The Go adapter and the pytest adapter (PYR-V1-010, V1-5456) exist; the other five adapters
-are task 6 and not yet built. Tests: `TestAdapterContract_FIH_V1_008`,
-`TestPYRV1010PytestHarnessAdapter`.
+adapter. The Go, pytest (PYR-V1-010, V1-5456), Vitest, Jest, RSpec and Minitest (V1-5827) adapters
+exist; the Playwright adapter is task 6 and not yet built. The last four report tests under the
+canonical unit the plan is read into, `<runner>:<file>`, and refuse any other unit. Vitest and Jest
+run with `--bail=0`, pytest with `--maxfail=0` and `--continue-on-collection-errors`, RSpec with
+`--no-fail-fast`, so a project setting does not end a run early. Tests: `TestAdapterContract_FIH_V1_008`,
+`TestPYRV1010PytestHarnessAdapter`, `TestJestShapeAdapters_FIH_V1_008`,
+`TestJestAdapterNamePattern_FIH_V1_008`, `TestRSpecAdapter_FIH_V1_008`,
+`TestMinitestAdapter_FIH_V1_008`, `TestMinitestAdapterRealRuby_FIH_V1_008`,
+`TestAdapterUnitsMatchPlan_FIH_V1_006_008`, `TestOneFileDoesNotLoad_FIH_V1_005_008`,
+`TestNoEarlyStop_FIH_V1_005_008`, `TestUnexplainedLostTests_FIH_V1_008`,
+`TestMinitestUnlistedFile_FIH_V1_006_008`, `TestRealNodeRunners_FIH_V1_005_008`.
 
 - `FIH-V1-009`: (accepted automatically under G14, decision 0596; V1-5405) Pinned and reproducible
 
@@ -295,9 +344,24 @@ SHA, image digest) on Linux or macOS. (G1)
 - WHEN the host offers another
 - THEN the case refuses with `pin-mismatch`
 
-Delivery: not yet built (task 6): the PRR-V1 manifest pins and the `pin-mismatch` refusal. The
-harness checks out each case at its full commit SHA and excludes a case whose pin cannot be checked
-out as `pin-unavailable`, recording the refusal as the case's `excludedEvidence`. Test:
+Delivery: partly delivered. `run --manifest FILE --manifest-hash FILE` compares the PRR-V1 manifest
+with the pre-registration's repository SHA, the lockfile bytes at the pin and this host's toolchain
+versions, browser build and image digest, and refuses with `pin-mismatch` before any case is cloned or
+any test runs. The versions are asked in a clone of the pin beside the case clones, where the suite
+runs, and only stdout answers; they are not asked again at each case head.
+It refuses in the same way a pin the manifest leaves open (`NOT_OBSERVED` or a version range), a
+pin nobody observed on this host and a manifest without a pin for the runner itself. The version of the toolchain that runs the suite is asked of the
+same command for go, pytest, vitest, jest and minitest, the last three only when the command cannot
+fetch anything (`vitest`, `jest` or `npx --no-install` of either; `ruby` for minitest); every other
+pin, rspec's included, needs `--observe NAME=COMMAND`, and the refusal says why. A held-out set is refused without a
+manifest; another run without one prints `pins: NOT_CHECKED`. Case heads whose lockfile differs from
+the pin's are listed in the results (`lockfileDrift`) and not refused. The results also name the
+command that answered for each pin, the runner's argv prefix and the Minitest scope. No committed manifest has all
+its pins yet, so no real manifest passes. The harness checks out each case at its full commit SHA
+and excludes a case whose pin cannot be checked out as `pin-unavailable`, recording the refusal as
+the case's `excludedEvidence`. Tests: `TestPinMismatch_FIH_V1_009`, `TestReportsVersion_FIH_V1_009`,
+`TestRunnerVersionCommands_FIH_V1_009`, `TestHeldOutNeedsManifest_FIH_V1_009`,
+`TestVersionsAskedWhereTheSuiteRuns_FIH_V1_009`, `TestResultsNameMinitestScope_FIH_V1_009`,
 `TestCloneStopped_FIH_V1_005_008_014`.
 
 - `FIH-V1-010`: (accepted automatically under G14, decision 0596; V1-5405) Cost check in two steps, then one PR per runner first
@@ -340,8 +404,19 @@ budget." (G3)
 - THEN it states the excess and that the choice between a smaller N and a later freeze is the
   owner's, and the harness changes neither
 
-Delivery: not yet built (task 6): neither cost-check step has run, and the held-out part of the
-projection is NOT_OBSERVED until the draw.
+Delivery: partly delivered. `run --cost-measures N` applies the first N of the three measures: 1
+takes one baseline at the repository pin instead of one per PR head; 2 also confirms a kill by
+rerunning only the tests that failed in the first faulted run. The default is 0, and the results
+record N. Both need the clean-head check of FIH-V1-005. With measure 1 alone that check is three
+whole-suite runs per head with a kill, so it saves nothing on a head that is not the pin; with both
+measures it is three runs of the failing tests per fault with a kill. A test that is absent or not
+clean at the pin is a kill only by those runs (FIH-V1-005). Not noticed with a measure: a test the PR
+adds that disappears with the fault, under measure 2 always, under measure 1 when the fault has no
+other kill. The third measure is a matter of scheduling, not of the harness. Neither cost-check step
+has run (task 6), and the held-out part of the projection is NOT_OBSERVED until the draw. Tests:
+`TestCostMeasures_FIH_V1_009_010`, `TestOneBaselinePerPin_FIH_V1_010`,
+`TestInventedKill_FIH_V1_005_010`, `TestLostAndUnprovenTests_FIH_V1_005_006_010`,
+`TestCleanRunBreaks_FIH_V1_005_010`.
 
 - `FIH-V1-011`: (accepted automatically under G14, decision 0596; V1-5405) Go first, built once
 
@@ -391,8 +466,12 @@ pick) A9)
 - THEN the verdict passes, publishes the miss with its interval, and names the P1 ticket that
   must be fixed by widening before the release candidate
 
-Delivery: not yet built (task 9): it needs the PRR-V1-004 draw, which needs the first candidate tag.
-Only the `held-out-not-drawn` refusal of FIH-V1-001 exists.
+Delivery: partial (task 9). `held-out-run` restates the checked results of a held-out set as the run
+record that `proof-repositories verdict` reads, and that command applies the bound of 3 misses, the
+Wilson interval and the 5 percent ceiling. It refuses a pre-registration that is not held out and a
+gate record of another repository, pin or runner. The sets need the PRR-V1-004 draw; none exists.
+Tests: `TestHeldoutRunCases_FIH_V1_012`, `TestHeldoutRunRefusals_FIH_V1_012`,
+`TestHeldoutRunCommand_FIH_V1_012`, `TestHeldoutRunMatchesReader_FIH_V1_012`.
 
 - `FIH-V1-013`: (accepted automatically under G14, decision 0596; V1-5405) No dependency on removed packages
 
@@ -459,19 +538,19 @@ proven` until it does. Test: `TestVerdictGranularity_FIH_V1_015`.
 | Requirement | Task | Implementation | Evidence |
 |---|---|---|---|
 | FIH-V1-001 | 4 | `tools/fault-harness/prereg.go`, `cmds.go` | `TestPreregistrationHash_FIH_V1_001` |
-| FIH-V1-002 | 4, 7 | `tools/fault-harness/prereg.go`, `seal.go`, `verdict.go`, `revert-rule.json` | `TestRevertRule_FIH_V1_002`, `TestSeal_FIH_V1_002_014`, `TestVerdictCountsAndSentence_FIH_V1_007_014`, `TestVerdictBoundToSeal_FIH_V1_002_007_014`, `TestVerdictFailClosed_FIH_V1_004_014` |
+| FIH-V1-002 | 4, 7 | `tools/fault-harness/prereg.go`, `seal.go`, `verdict.go`, `candidates.go`, `noncode.go`, `revert-rule.json` | `TestOwnedByRunner_FIH_V1_002`, `TestObserveReverts_FIH_V1_002`, `TestNonCodeCategories_FIH_V1_002`, `TestNonCodeEdits_FIH_V1_002`, `TestGenerateNonCode_FIH_V1_002`, `TestRevertRule_FIH_V1_002`, `TestSeal_FIH_V1_002_014`, `TestVerdictCountsAndSentence_FIH_V1_007_014`, `TestVerdictBoundToSeal_FIH_V1_002_007_014`, `TestVerdictFailClosed_FIH_V1_004_014` |
 | FIH-V1-003 | 3 | `tools/fault-harness/faults.go` | `TestChangedLineSites_FIH_V1_003`, `TestFaultsOnChangedLinesInGit_FIH_V1_003` |
 | FIH-V1-004 | 5 | `tools/fault-harness/baseline.go`, `run.go`, `verdict.go` | `TestBaselineQuarantine_FIH_V1_004`, `TestRunSealedSet_FIH_V1_004_005_006`, `TestVerdictFailClosed_FIH_V1_004_014` |
-| FIH-V1-005 | 3 | `tools/fault-harness/run.go`, `adapter.go`, `exec.go` | `TestKillConfirmationAndMiss_FIH_V1_005_006`, `TestGoOutcomesFailClosed_FIH_V1_005`, `TestFaultedRunStopped_FIH_V1_005_014`, `TestStopError_FIH_V1_005`, `TestCloneStopped_FIH_V1_005_008_014` |
-| FIH-V1-006 | 3 | `tools/fault-harness/run.go` | `TestKillConfirmationAndMiss_FIH_V1_005_006`, `TestGoParityWithOracle_FIH_V1_011` |
+| FIH-V1-005 | 3 | `tools/fault-harness/run.go`, `adapter.go`, `exec.go` | `TestKillConfirmationAndMiss_FIH_V1_005_006`, `TestGoOutcomesFailClosed_FIH_V1_005`, `TestFaultedRunStopped_FIH_V1_005_014`, `TestStopError_FIH_V1_005`, `TestCloneStopped_FIH_V1_005_008_014`, `TestInventedKill_FIH_V1_005_010`, `TestLostAndUnprovenTests_FIH_V1_005_006_010`, `TestCleanRunBreaks_FIH_V1_005_010`, `TestOneFileDoesNotLoad_FIH_V1_005_008`, `TestNoEarlyStop_FIH_V1_005_008`, `TestRealNodeRunners_FIH_V1_005_008` |
+| FIH-V1-006 | 3 | `tools/fault-harness/run.go`, `internal/testid/legacy.go`, `internal/liveverify/affected/python/python.go` | `TestKillConfirmationAndMiss_FIH_V1_005_006`, `TestGoParityWithOracle_FIH_V1_011`, `TestPlanEntriesOfRealUnits_FIH_V1_006_008`, `TestPlanEntriesRefuse_FIH_V1_006`, `TestUnknownRunnerFiles_FIH_V1_006`, `TestUnitWithoutTests_FIH_V1_006`, `TestLostAndUnprovenTests_FIH_V1_005_006_010`, `TestMinitestUnlistedFile_FIH_V1_006_008` |
 | FIH-V1-007 | 7 | `tools/fault-harness/verdict.go`, `cmds.go`, `seal.go` | `TestVerdictCountsAndSentence_FIH_V1_007_014`, `TestVerdictCommand_FIH_V1_007`, `TestVerdictBoundToSeal_FIH_V1_002_007_014`, `TestRunSealedSet_FIH_V1_004_005_006` |
-| FIH-V1-008 | 6 | `tools/fault-harness/adapter.go` (Go), `tools/fault-harness/pytest_adapter.go` (pytest, PYR-V1-010) | `TestAdapterContract_FIH_V1_008`, `TestCloneStopped_FIH_V1_005_008_014`, `TestPYRV1010PytestHarnessAdapter`; five adapters not yet built |
-| FIH-V1-009 | 6 | not yet built | not yet built |
-| FIH-V1-010 | 6 | not yet built | not yet built |
+| FIH-V1-008 | 6 | `tools/fault-harness/adapter.go` (Go), `tools/fault-harness/pytest_adapter.go` (pytest, PYR-V1-010), `jest_shape_adapter.go`, `rspec_adapter.go`, `minitest_adapter.go`, `runner_report.go` | `TestAdapterContract_FIH_V1_008`, `TestCloneStopped_FIH_V1_005_008_014`, `TestPYRV1010PytestHarnessAdapter`, `TestPlanEntriesOfRealUnits_FIH_V1_006_008`, `TestJestShapeAdapters_FIH_V1_008`, `TestRSpecAdapter_FIH_V1_008`, `TestMinitestAdapter_FIH_V1_008`, `TestAdapterUnitsMatchPlan_FIH_V1_006_008`, `TestOneFileDoesNotLoad_FIH_V1_005_008`, `TestNoEarlyStop_FIH_V1_005_008`, `TestUnexplainedLostTests_FIH_V1_008`, `TestMinitestUnlistedFile_FIH_V1_006_008`, `TestRealNodeRunners_FIH_V1_005_008`; Playwright not yet built |
+| FIH-V1-009 | 6 | `tools/fault-harness/pins.go`, `cmds.go` | `TestPinMismatch_FIH_V1_009`, `TestReportsVersion_FIH_V1_009`, `TestRunnerVersionCommands_FIH_V1_009`, `TestHeldOutNeedsManifest_FIH_V1_009`, `TestCostMeasures_FIH_V1_009_010`, `TestVersionsAskedWhereTheSuiteRuns_FIH_V1_009`, `TestResultsNameMinitestScope_FIH_V1_009` |
+| FIH-V1-010 | 6 | `tools/fault-harness/run.go`, `baseline.go`, `cmds.go`; the cost check has not run | `TestCostMeasures_FIH_V1_009_010`, `TestOneBaselinePerPin_FIH_V1_010`, `TestInventedKill_FIH_V1_005_010`, `TestLostAndUnprovenTests_FIH_V1_005_006_010`, `TestCleanRunBreaks_FIH_V1_005_010` |
 | FIH-V1-011 | 3 | `tools/fault-harness/aeo.go`, `main.go` | `TestGoParityWithOracle_FIH_V1_011` |
-| FIH-V1-012 | 9 | not yet built | not yet built |
+| FIH-V1-012 | 9 | `tools/fault-harness/heldout.go`; no held-out set yet | `TestHeldoutRunCases_FIH_V1_012`, `TestHeldoutRunRefusals_FIH_V1_012`, `TestHeldoutRunCommand_FIH_V1_012`, `TestHeldoutRunMatchesReader_FIH_V1_012` |
 | FIH-V1-013 | 3 | `tools/fault-harness` | `TestImports_FIH_V1_013` |
-| FIH-V1-014 | 4, 7 | `tools/fault-harness/seal.go`, `verdict.go`, `run.go` | `TestSeal_FIH_V1_002_014`, `TestVerdictCountsAndSentence_FIH_V1_007_014`, `TestVerdictFailClosed_FIH_V1_004_014`, `TestVerdictBoundToSeal_FIH_V1_002_007_014`, `TestFaultedRunStopped_FIH_V1_005_014`, `TestCloneStopped_FIH_V1_005_008_014` |
+| FIH-V1-014 | 4, 7 | `tools/fault-harness/seal.go`, `verdict.go`, `run.go` | `TestSeal_FIH_V1_002_014`, `TestVerdictCountsAndSentence_FIH_V1_007_014`, `TestVerdictFailClosed_FIH_V1_004_014`, `TestVerdictBoundToSeal_FIH_V1_002_007_014`, `TestFaultedRunStopped_FIH_V1_005_014`, `TestCloneStopped_FIH_V1_005_008_014`, `TestDroppedByReason_FIH_V1_014` |
 | FIH-V1-015 | 7 | `tools/fault-harness/verdict.go` | `TestVerdictGranularity_FIH_V1_015` |
 
 Release evidence (seven sealed pre-registrations, the cost-check reports, seven verdicts at the RC

@@ -69,5 +69,9 @@ with `draw-invalid`. A record that any commit reached by a ref of the clone held
 refuses it. A verdict on fixture runs is `FIXTURE_PASS` or `FIXTURE_BLOCK` and always exits 1.
 `testdata/fixture-draw` holds such a record, computed outside this tool.
 
+`held-out-run.sh` does one drawn repository after its fault set is sealed: the gate, the E2E plan,
+two runs of `fault-harness run`, their `held-out-run` records and the verdict. Its header lists the
+inputs.
+
 `gate-heldout` records the benchmark box as the operator states it. The tool checks the operating
 system, the tag, the pin and the flow files; it cannot prove which machine it runs on.

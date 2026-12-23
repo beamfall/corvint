@@ -73,7 +73,10 @@ func (a pytestAdapter) Run(ctx context.Context, root string, entries []planEntry
 	}
 	defer os.RemoveAll(dir)
 	report := filepath.Join(dir, "report.xml")
-	argv := append(slices.Clone(a.pytest), contract.PytestReportArgs(report)...)
+	// A project's -x or --maxfail would end the run early, and one file that
+	// does not collect would end it before any test: the other tests must still
+	// report. The last value on the command line wins over addopts.
+	argv := slices.Concat(a.pytest, []string{"--maxfail=0", "--continue-on-collection-errors"}, contract.PytestReportArgs(report))
 	var selected []string
 	if entries != nil {
 		if selected, err = pytestSelection(entries); err != nil {
@@ -116,13 +119,17 @@ func (a pytestAdapter) Run(ctx context.Context, root string, entries []planEntry
 	}
 	result := RunResult{}
 	failing := false
+	var broken error
 	for _, r := range results {
 		id, err := testid.Parse(r.ID)
 		if err != nil {
 			return nil, err
 		}
 		if r.Granularity != testid.GranularityTest {
-			return nil, fmt.Errorf("pytest file %s did not collect", id.File)
+			if broken == nil {
+				broken = fmt.Errorf("pytest file %s did not collect", id.File)
+			}
+			continue
 		}
 		var o Outcome
 		switch r.Outcome {
@@ -135,12 +142,15 @@ func (a pytestAdapter) Run(ctx context.Context, root string, entries []planEntry
 		}
 		key := id.FileLevel().String() + "#" + strings.Join(id.Segments, "::")
 		if prev, ok := result[key]; ok && prev != o {
-			return nil, fmt.Errorf("test %s reported twice with different outcomes", key)
+			return nil, lostOutcomes("test %s reported twice with different outcomes", key)
 		}
 		result[key] = o
 	}
+	if broken != nil {
+		return nil, incomplete(result, broken)
+	}
 	if exit == 1 && !failing {
-		return nil, errors.New("pytest exited 1 with no failing test")
+		return nil, incomplete(result, errors.New("pytest exited 1 with no failing test"))
 	}
 	return result, nil
 }

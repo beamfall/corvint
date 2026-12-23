@@ -130,7 +130,7 @@ func (language Language) UnitsSource(root *affected.Source) (affected.Result, er
 	runsGo := make([]bool, 0, len(files))
 	rawImports := make(map[string][]importRef, len(files))
 	for _, relative := range files {
-		id := "python:" + primaryModuleName(relative)
+		id := unitID(relative)
 		body, readErr := root.Read(relative)
 		if readErr != nil {
 			frontier[FrontierUnreadableSource] = true
@@ -657,6 +657,22 @@ func primaryModuleName(relative string) string {
 	trimmed := strings.TrimSuffix(relative, ".py")
 	trimmed = strings.TrimSuffix(trimmed, "/__init__")
 	return strings.ReplaceAll(trimmed, "/", ".")
+}
+
+func unitID(relative string) string { return "python:" + primaryModuleName(relative) }
+
+// TestFiles maps each unit ID to the test files among files, repository-relative
+// slash paths, that the unit holds. A unit ID names a module, so only the
+// tree's files say which file it is; a reader of a plan resolves it here rather
+// than by a second naming rule (CTI-V1-012).
+func TestFiles(files []string) map[string][]string {
+	out := map[string][]string{}
+	for _, relative := range files {
+		if strings.HasSuffix(relative, ".py") && isTestFile(relative) {
+			out[unitID(relative)] = append(out[unitID(relative)], relative)
+		}
+	}
+	return out
 }
 
 // moduleAliases lists every dotted name this file is importable under: the

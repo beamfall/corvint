@@ -244,7 +244,7 @@ func contractInvocations(m Manifest, declared Declared, shard int, root string) 
 		if runner == testid.Jest {
 			// JST-V1-008: a Jest selection narrows only in a setup the
 			// contract read and supports; any other runs the full command.
-			plan.request.Jest = jestSetup(root, plan.request.Instance, full)
+			plan.request.Jest = JestSetup(root, plan.request.Instance, full)
 		}
 		command, err := implementation.Command(plan.request)
 		if err != nil {
@@ -645,17 +645,17 @@ func lockfileRecord(repository, root string) (string, string) {
 // (https://jestjs.io/docs/configuration), then package.json's jest member.
 var jestConfigNames = []string{"jest.config.js", "jest.config.ts", "jest.config.mjs", "jest.config.cjs", "jest.config.cts", "jest.config.mts", "jest.config.json", "package.json"}
 
-// jestSetupLimit bounds each file jestSetup reads.
+// jestSetupLimit bounds each file JestSetup reads.
 const jestSetupLimit = 1 << 20
 
-// jestSetup reads the setup of one Jest instance for the contract
+// JestSetup reads the setup of one Jest instance for the contract
 // (JST-V1-008): the installed jest version and the config the full command
 // runs with, the file its --config or -c names (relative to the instance
 // root) or else the first of Jest's own config files in the instance root.
 // Every read is bounded and refuses a symbolic link or a non-regular file;
 // what cannot be read leaves the setup unsupported, so the full command
 // runs.
-func jestSetup(root string, instance contract.Instance, full []string) *contract.JestSetup {
+func JestSetup(root string, instance contract.Instance, full []string) *contract.JestSetup {
 	read := func(rel string) ([]byte, error) {
 		if !filepath.IsLocal(filepath.FromSlash(rel)) {
 			return nil, errors.New("outside the repository")

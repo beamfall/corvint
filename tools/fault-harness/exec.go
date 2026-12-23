@@ -27,7 +27,8 @@ import (
 
 const outputLimit = 32 << 20
 
-// capture is a bounded synchronized sink shared by stdout and stderr.
+// capture is a bounded synchronized sink for one stream, or for stdout and
+// stderr together.
 type capture struct {
 	mu       sync.Mutex
 	body     []byte
@@ -56,8 +57,25 @@ var errWallTimeout = errors.New("harness wall timeout")
 // A timeout, an unproved cleanup or an output overflow is an error, never a
 // result (FIH-V1-005: a timed-out run is a failed measurement).
 func command(ctx context.Context, root string, timeout time.Duration, argv ...string) ([]byte, error) {
-	if err := ctx.Err(); err != nil {
+	var out capture
+	err := execute(ctx, root, timeout, &out, &out, argv...)
+	if errors.Is(err, errOutputOverflow) {
 		return nil, err
+	}
+	return out.body, err
+}
+
+// commandStdout is command with stderr kept apart: a warning there is no
+// answer to what was asked.
+func commandStdout(ctx context.Context, root string, timeout time.Duration, argv ...string) (stdout, stderr []byte, err error) {
+	var out, diagnostics capture
+	err = execute(ctx, root, timeout, &out, &diagnostics, argv...)
+	return out.body, diagnostics.body, err
+}
+
+func execute(ctx context.Context, root string, timeout time.Duration, stdout, stderr *capture, argv ...string) error {
+	if err := ctx.Err(); err != nil {
+		return err
 	}
 	parent := ctx
 	ctx, cancel := context.WithTimeout(ctx, timeout)
@@ -73,13 +91,12 @@ func command(ctx context.Context, root string, timeout time.Duration, argv ...st
 		c.Env = append(c.Env, v)
 	}
 	c.Env = append(c.Env, "GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_GLOBAL=/dev/null", "GIT_TERMINAL_PROMPT=0", "GIT_AUTHOR_DATE=2026-11-08T00:00:00Z", "GIT_COMMITTER_DATE=2026-11-08T00:00:00Z", "LC_ALL=C", "GOTOOLCHAIN=local", "GOWORK=off", "GOPROXY=off", "HEAVY_REMOTE=0", "HEAVY_LOCAL_REASON=owner forbids network writes; local fault-injection measurement", "HEAVY_REMOTE_HOST=", "HEAVY_REMOTE_HOSTS=", "HEAVY_NICE=0", "HEAVY_SELECTION=manual", "HEAVY_SELECTION_REASON=fault-injection harness runs a pre-registered test set")
-	var out capture
-	c.Stdout = &out
-	c.Stderr = &out
+	c.Stdout = stdout
+	c.Stderr = stderr
 	c.WaitDelay = 5 * time.Second
 	owner, err := groupreap.Start(c)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	select {
 	case <-owner.Exited():
@@ -90,12 +107,12 @@ func command(ctx context.Context, root string, timeout time.Duration, argv ...st
 	defer done()
 	result := owner.Finish(retirement.Done())
 	if err := stopError(parent, ctx, result, argv[0], timeout); err != nil {
-		return out.body, err
+		return err
 	}
-	if out.overflow {
-		return nil, errOutputOverflow
+	if stdout.overflow || stderr.overflow {
+		return errOutputOverflow
 	}
-	return out.body, result.WaitErr
+	return result.WaitErr
 }
 
 // errCleanupUnproved marks a command whose process group was not proved

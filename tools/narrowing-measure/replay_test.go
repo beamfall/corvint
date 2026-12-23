@@ -89,7 +89,15 @@ func TestNMSV1005ShallowHistoryIsRefused(t *testing.T) {
 func TestNMSV1010HeldOutListFollowsTheDraw(t *testing.T) {
 	root, pin := history(t, 60)
 	records := newRepository(t)
-	draw := writeJSON(t, filepath.Join(records, "draw.json"), map[string]any{"repositories": []string{"a/go", "example/repo", "c/py", "d/rb"}})
+	record := func(fixture bool) map[string]any {
+		var drawn []map[string]any
+		for _, slug := range []string{"a/go", "example/repo", "c/py", "d/rb"} {
+			drawn = append(drawn, map[string]any{"slug": slug})
+		}
+		return map[string]any{"profile": drawProfile, "fixture": fixture, "families": drawn}
+	}
+	draw := writeJSON(t, filepath.Join(records, "draw.json"), record(false))
+	rehearsal := writeJSON(t, filepath.Join(records, "rehearsal.json"), record(true))
 	code, _, stderr := buildFixtureList(t, "--root", root, "--pin", pin, "--held-out-draw", draw)
 	if code != 1 || !strings.Contains(stderr, "held-out-not-drawn") {
 		t.Fatalf("an uncommitted draw exits %d: %s", code, stderr)
@@ -103,5 +111,9 @@ func TestNMSV1010HeldOutListFollowsTheDraw(t *testing.T) {
 	code, _, stderr = tool("list", "--root", root, "--repository", "other/repo", "--pin", pin, "--held-out-draw", draw, "--out", out)
 	if _, err := os.Stat(out); code != 1 || !strings.Contains(stderr, "held-out-not-drawn") || !os.IsNotExist(err) {
 		t.Fatalf("a repository the draw did not name: exit %d: %s", code, stderr)
+	}
+	code, _, stderr = buildFixtureList(t, "--root", root, "--pin", pin, "--held-out-draw", rehearsal)
+	if code != 1 || !strings.Contains(stderr, "held-out-not-drawn") {
+		t.Fatalf("a fixture draw: exit %d: %s", code, stderr)
 	}
 }

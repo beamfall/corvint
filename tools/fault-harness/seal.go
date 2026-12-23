@@ -250,6 +250,16 @@ func checkCaseFaults(c harnessCase, r caseResult) error {
 		if f.ID != c.Faults[i].ID {
 			return bad("fault result %q where %q was sealed", f.ID, c.Faults[i].ID)
 		}
+		for _, id := range f.NotEvidence {
+			if slices.Contains(f.Kills, id) {
+				return bad("fault %q lists %q both as a kill and as not evidence", f.ID, id)
+			}
+		}
+		for _, unit := range f.PlanNoTests {
+			if !unitSelected(f.Plan, unit) || slices.ContainsFunc(f.Kills, func(id string) bool { return testUnit(id) == unit }) {
+				return bad("fault %q lists %q as a planned unit without tests; its plan or kills say otherwise", f.ID, unit)
+			}
+		}
 		switch f.Status {
 		case faultKilled:
 			killed = true

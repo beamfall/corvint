@@ -4,11 +4,14 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"flag"
 	"fmt"
 	"io"
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/Beamfall/corvint/internal/testid"
 )
 
 // refused prints a refusal and returns exit 1.
@@ -191,6 +194,15 @@ type results struct {
 	ExclusionBudget       int              `json:"exclusionBudget"`
 	Baselines             []baselineRecord `json:"baselines"`
 	Cases                 []caseResult     `json:"cases"`
+	// CostMeasures is how many FIH-V1-010 measures the run applied, in their
+	// order; absent when none.
+	CostMeasures int `json:"costMeasures,omitempty"`
+	// Pins is the FIH-V1-009 check; absent when the run was given no manifest.
+	Pins *pinReport `json:"pins,omitempty"`
+	// RunnerArgv is the argv prefix the suite ran with, and MinitestScope the
+	// --minitest-scope patterns, which change what the whole suite is.
+	RunnerArgv    []string `json:"runnerArgv,omitempty"`
+	MinitestScope []string `json:"minitestScope,omitempty"`
 }
 
 const runRecordProfile = "fault-harness-run/1"
@@ -238,7 +250,7 @@ func checkRunRecord(p loadedPreregistration, seal sealRecord, rec runRecord, res
 }
 
 func runRunCommand(ctx context.Context, args []string, w io.Writer) int {
-	fs := flags("run", "--preregistration FILE --hash FILE --set FILE --seal FILE --root DIR --clones DIR --record FILE [--corvint BIN] [--go-test ARGV] [--unrunnable ID]... [--out FILE]",
+	fs := flags("run", "--preregistration FILE --hash FILE --set FILE --seal FILE --root DIR --clones DIR --record FILE [--corvint BIN] [--RUNNER ARGV] [--unrunnable ID]... [--manifest FILE --manifest-hash FILE [--observe NAME=COMMAND]...] [--cost-measures N] [--out FILE]",
 		"--preregistration go.prereg.json --hash go.prereg.json.sha256 --set go.faults.json --seal go.seal.json --root REPO_DIR --clones /tmp/fh-clones --record go.run.json --out go.results.json", w)
 	prereg := fs.String("preregistration", "", "pre-registration file")
 	hash := fs.String("hash", "", "committed SHA-256 file of the pre-registration")
@@ -249,15 +261,26 @@ func runRunCommand(ctx context.Context, args []string, w io.Writer) int {
 	binary := fs.String("corvint", "corvint", "planner binary path or PATH name")
 	goTest := fs.String("go-test", "go test", "space-separated argv prefix that runs `go test`")
 	pytest := fs.String("pytest", "python -m pytest", "space-separated argv prefix that runs pytest (the pytest adapter, PYR-V1-010)")
+	moreRunners := addRunnerFlags(fs)
 	timeout := fs.Duration("timeout", 30*time.Minute, "wall bound per adapter command")
 	out := fs.String("out", "", "write the results JSON (default stdout)")
+	manifest := fs.String("manifest", "", "PRR-V1 manifest whose pins this host must offer (FIH-V1-009); required for a held-out set")
+	manifestHash := fs.String("manifest-hash", "", "committed SHA-256 file of the manifest")
+	measures := fs.Int("cost-measures", 0, "FIH-V1-010 measures to apply, in order: 1 one baseline per repository pin; 2 also confirms kills by rerunning only the failing tests")
 	recordPath := fs.String("record", "", "write the run record ("+runRecordProfile+") holding the results' SHA-256")
 	var unrunnable multiFlag
 	fs.Var(&unrunnable, "unrunnable", "test ID declared unrunnable in the pinned image (repeatable)")
+	var observe multiFlag
+	fs.Var(&observe, "observe", "NAME=COMMAND that prints this host's value of a manifest pin: a toolchain name, "+browserBuildPin+" or "+imageDigestPin+" (repeatable; the toolchain that runs the suite has a default)")
 	if code := parse(fs, args, prereg, setPath, sealPath, root, clones, recordPath); code >= 0 {
 		return code
 	}
-	// Every refusal below happens before any clone or test run.
+	if *measures < 0 || *measures > maxCostMeasures {
+		fs.Usage()
+		return 2
+	}
+	// Every refusal below happens before any case is cloned or any test runs.
+	// The pin check clones the pin to ask the versions there.
 	p, err := loadPreregistration(*prereg, *hash)
 	if err != nil {
 		return refused(w, err)
@@ -266,7 +289,8 @@ func runRunCommand(ctx context.Context, args []string, w io.Writer) int {
 	if err != nil {
 		return refused(w, err)
 	}
-	adapter, err := adapterFor(p.Runner, adapterOptions{GoTest: strings.Fields(*goTest), Pytest: strings.Fields(*pytest), Timeout: *timeout})
+	opt := moreRunners.apply(adapterOptions{GoTest: strings.Fields(*goTest), Pytest: strings.Fields(*pytest), Timeout: *timeout})
+	adapter, err := adapterFor(p.Runner, opt)
 	if err != nil {
 		return refused(w, err)
 	}
@@ -275,9 +299,27 @@ func runRunCommand(ctx context.Context, args []string, w io.Writer) int {
 		fmt.Fprintln(w, err)
 		return 2
 	}
+	notes := w
+	if *out == "" {
+		notes = io.Discard // w holds the results JSON
+	}
+	pins, err := pinsForRun(ctx, notes, p, cfg, set.Cases, opt, *manifest, *manifestHash, observe)
+	if err != nil {
+		return refused(w, err)
+	}
+	if pins == nil {
+		fmt.Fprintln(notes, "pins: NOT_CHECKED, no --manifest given")
+	}
 	cfg.Adapter, cfg.Unrunnable = adapter, unrunnable
+	if *measures >= 1 {
+		cfg.PinSHA = p.Repository.SHA
+	}
+	cfg.ConfirmFailingOnly = *measures >= 2
 	h := newHarness(cfg)
-	res := results{Profile: resultsProfile, Runner: p.Runner, PreregistrationSHA256: p.SHA256, FaultSetSHA256: setSHA, ExclusionBudget: p.ExclusionBudget, Cases: []caseResult{}}
+	res := results{Profile: resultsProfile, Runner: p.Runner, PreregistrationSHA256: p.SHA256, FaultSetSHA256: setSHA, ExclusionBudget: p.ExclusionBudget, Cases: []caseResult{}, CostMeasures: *measures, Pins: pins, RunnerArgv: runnerArgv(p.Runner, opt)}
+	if p.Runner == testid.Minitest {
+		res.MinitestScope = opt.MinitestScope
+	}
 	code := 0
 	for _, c := range set.Cases {
 		r := caseResult{ID: c.ID, Kind: c.Kind, PR: c.PR, HeadSHA: c.HeadSHA, Status: caseError, Error: "not run", Faults: []faultResult{}}
@@ -310,51 +352,68 @@ func runRunCommand(ctx context.Context, args []string, w io.Writer) int {
 	return code
 }
 
-func runVerdictCommand(_ context.Context, args []string, w io.Writer) int {
-	fs := flags("verdict", "--preregistration FILE --hash FILE --set FILE --seal FILE --results FILE --record FILE [--out FILE]",
-		"--preregistration go.prereg.json --hash go.prereg.json.sha256 --set go.faults.json --seal go.seal.json --results go.results.json --record go.run.json --out go.verdict.json", w)
-	prereg := fs.String("preregistration", "", "pre-registration file")
-	hash := fs.String("hash", "", "committed SHA-256 file of the pre-registration")
-	setPath := fs.String("set", "", "sealed fault set the results were measured on")
-	sealPath := fs.String("seal", "", "seal record written by `fault-harness seal`")
-	resultsPath := fs.String("results", "", "results written by `fault-harness run`")
-	recordPath := fs.String("record", "", "run record written by `fault-harness run` beside the results")
-	out := fs.String("out", "", "also write the verdict JSON to this file")
-	if code := parse(fs, args, prereg, setPath, sealPath, resultsPath, recordPath); code >= 0 {
-		return code
+// resultFiles are the six inputs that bind results to a sealed set.
+type resultFiles struct {
+	prereg, hash, set, seal, results, record *string
+}
+
+func resultFlags(fs *flag.FlagSet) resultFiles {
+	return resultFiles{
+		prereg:  fs.String("preregistration", "", "pre-registration file"),
+		hash:    fs.String("hash", "", "committed SHA-256 file of the pre-registration"),
+		set:     fs.String("set", "", "sealed fault set the results were measured on"),
+		seal:    fs.String("seal", "", "seal record written by `fault-harness seal`"),
+		results: fs.String("results", "", "results written by `fault-harness run`"),
+		record:  fs.String("record", "", "run record written by `fault-harness run` beside the results"),
 	}
-	p, err := loadPreregistration(*prereg, *hash)
-	if err != nil {
-		return refused(w, err)
-	}
-	set, setSHA, rec, err := loadSealed(p, *setPath, *sealPath)
-	if err != nil {
-		return refused(w, err)
-	}
-	body, err := boundedRead(*resultsPath, 256<<20)
-	if err != nil {
-		return refused(w, err)
-	}
+}
+
+// load reads results and refuses any that are not the recorded measurement of
+// exactly the sealed set.
+func (f resultFiles) load() (loadedPreregistration, results, error) {
 	var res results
+	p, err := loadPreregistration(*f.prereg, *f.hash)
+	if err != nil {
+		return p, res, err
+	}
+	set, setSHA, rec, err := loadSealed(p, *f.set, *f.seal)
+	if err != nil {
+		return p, res, err
+	}
+	body, err := boundedRead(*f.results, 256<<20)
+	if err != nil {
+		return p, res, err
+	}
 	if err := decodeStrict(body, &res); err != nil || res.Profile != resultsProfile {
-		fmt.Fprintf(w, "results: want %s: %v\n", resultsProfile, err)
-		return 2
+		return p, res, fmt.Errorf("results: want %s: %v", resultsProfile, err)
 	}
 	if res.PreregistrationSHA256 != p.SHA256 || res.Runner != p.Runner || res.ExclusionBudget != p.ExclusionBudget {
-		return refused(w, refuse("preregistration-changed", "the results were measured under pre-registration %s, not %s", res.PreregistrationSHA256, p.SHA256))
+		return p, res, refuse("preregistration-changed", "the results were measured under pre-registration %s, not %s", res.PreregistrationSHA256, p.SHA256)
 	}
-	recBody, err := boundedRead(*recordPath, 1<<20)
+	recBody, err := boundedRead(*f.record, 1<<20)
 	if err != nil {
-		return refused(w, err)
+		return p, res, err
 	}
 	var runRec runRecord
 	if err := decodeStrict(recBody, &runRec); err != nil {
-		return refused(w, refuse("results-digest-mismatch", "run record: %v", err))
+		return p, res, refuse("results-digest-mismatch", "run record: %v", err)
 	}
 	if err := checkResultsSealed(set, setSHA, rec, res); err != nil {
-		return refused(w, err)
+		return p, res, err
 	}
-	if err := checkRunRecord(p, rec, runRec, res); err != nil {
+	return p, res, checkRunRecord(p, rec, runRec, res)
+}
+
+func runVerdictCommand(_ context.Context, args []string, w io.Writer) int {
+	fs := flags("verdict", "--preregistration FILE --hash FILE --set FILE --seal FILE --results FILE --record FILE [--out FILE]",
+		"--preregistration go.prereg.json --hash go.prereg.json.sha256 --set go.faults.json --seal go.seal.json --results go.results.json --record go.run.json --out go.verdict.json", w)
+	files := resultFlags(fs)
+	out := fs.String("out", "", "also write the verdict JSON to this file")
+	if code := parse(fs, args, files.prereg, files.set, files.seal, files.results, files.record); code >= 0 {
+		return code
+	}
+	_, res, err := files.load()
+	if err != nil {
 		return refused(w, err)
 	}
 	v := buildVerdict(res)

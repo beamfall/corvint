@@ -41,6 +41,7 @@ Each task names its requirement IDs and its proof.
 - [ ] 8 Held-out run gate and verdict: no flows, candidate or RC tag only, blocking conditions.
    Requirements: PRR-V1-007, 008, 009. Proof: refusal-ceiling, miss-bound, rerun-comparison and
    early-run tests; four held-out verdicts at the RC SHA.
-   Open: the gate code and its tests are delivered; the four verdicts are NOT_RUN.
+   Open: the gate code, `held-out-run.sh` and their tests are delivered; the four verdicts are
+   NOT_RUN.
 - [ ] 9 Build-log entry; complete the ticket through the Tasks gate. Proof: `receipt audit`.
    Open: the entry is `docs/build-log/2026-12-22-proof-repositories.md`; the ticket stays open.
