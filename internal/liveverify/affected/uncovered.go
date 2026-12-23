@@ -44,7 +44,7 @@ func (graph *Graph) coverageGap(id string, seed Witness, reached map[string]Witn
 	pending := []string{id}
 	// AFP-V0-811: embedding source bytes does not model execution of that
 	// language. Keep its coverage uncertainty while retaining all Go readers.
-	if !strings.HasPrefix(id, "go:") && len(graph.embedded[seed.DirtyPath]) != 0 {
+	if !strings.HasPrefix(id, "go:") && slices.ContainsFunc(paths, func(file string) bool { return len(graph.embedded[file]) != 0 }) {
 		uncertain = true
 	}
 	// RUBY-AFFECTED-V0-761: a template without a route-dispatched spec has
@@ -138,10 +138,16 @@ func (graph *Graph) coverageGap(id string, seed Witness, reached map[string]Witn
 			add(unit)
 		}
 	}
-	// A driver site that can hide any execution edge bears on every dirty path,
-	// but its witness names only the first one.
-	for unit, witness := range reached {
-		if witness.Kind == WitnessFrontierSite && strings.HasPrefix(unit, DriverNamespace+":") {
+	// A driver site that can hide any execution edge bears on every dirty path
+	// (or on every unbounded dirty path when unparsable, as in driverSites),
+	// whatever witness reached it.
+	unbounded := len(graph.unboundedDirty(paths)) > 0
+	for unit := range reached {
+		if !strings.HasPrefix(unit, DriverNamespace+":") {
+			continue
+		}
+		frontier := graph.units[unit].Frontier
+		if slices.Contains(frontier, FrontierDriverComputedInvocation) || unbounded && slices.Contains(frontier, FrontierDriverUnparsableFile) {
 			add(unit)
 		}
 	}
