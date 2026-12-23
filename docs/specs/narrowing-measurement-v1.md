@@ -265,8 +265,8 @@ NMS-V1-005 (at least 100 PRs, owner decision R19 (2026-11-09)). (G3, G12)
   fault-injection set
 
 Delivery: experimental, V1-5838. `list --held-out-draw` builds the 50-PR list for a repository the
-committed draw names and none for another. PRR-V1-004 defines no record format in this tree, so
-the tool reads a `repositories` array of four. Not delivered: the draw and the replay report.
+committed draw names and none for another. It reads the `proof-repositories-draw/1` record of
+PRR-V1-004 and refuses one marked `fixture`. Not delivered: the draw and the replay report.
 
 - `NMS-V1-011`: (accepted by the owner, 2026-12-22; delivery not-started) Agreement figure
 

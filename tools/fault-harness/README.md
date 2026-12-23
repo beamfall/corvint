@@ -54,6 +54,11 @@ Files, each one strict JSON with a `profile`:
   (`results-digest-mismatch`). The digest is unkeyed: it refuses results edited without the record
   being rewritten, not someone who rewrites both, so it is not tamper resistance.
 - `fault-harness-verdict/1`.
+- `proof-repositories-held-out-run/1`: `held-out-run` writes it for `proof-repositories verdict` from
+  results that pass the same checks as `verdict`. A killed case is `counted` under a `NARROWED` plan
+  and `refused` under a `FULL` or `UNKNOWN` one; an excluded case is an `error`. `suiteTests` is the
+  smallest baseline suite and `excludedTests` the union over the baselines. `overSelected` counts
+  the planned units outside the adapter's dependent units; it is reported and never blocks.
 
 Fail-closed rules: a baseline needs three runs, and a test that does not pass in all three is
 quarantined; a kill needs three of three failures of a test that passed every baseline run; a

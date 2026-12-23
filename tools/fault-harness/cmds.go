@@ -4,6 +4,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"flag"
 	"fmt"
 	"io"
 	"strconv"
@@ -310,51 +311,68 @@ func runRunCommand(ctx context.Context, args []string, w io.Writer) int {
 	return code
 }
 
-func runVerdictCommand(_ context.Context, args []string, w io.Writer) int {
-	fs := flags("verdict", "--preregistration FILE --hash FILE --set FILE --seal FILE --results FILE --record FILE [--out FILE]",
-		"--preregistration go.prereg.json --hash go.prereg.json.sha256 --set go.faults.json --seal go.seal.json --results go.results.json --record go.run.json --out go.verdict.json", w)
-	prereg := fs.String("preregistration", "", "pre-registration file")
-	hash := fs.String("hash", "", "committed SHA-256 file of the pre-registration")
-	setPath := fs.String("set", "", "sealed fault set the results were measured on")
-	sealPath := fs.String("seal", "", "seal record written by `fault-harness seal`")
-	resultsPath := fs.String("results", "", "results written by `fault-harness run`")
-	recordPath := fs.String("record", "", "run record written by `fault-harness run` beside the results")
-	out := fs.String("out", "", "also write the verdict JSON to this file")
-	if code := parse(fs, args, prereg, setPath, sealPath, resultsPath, recordPath); code >= 0 {
-		return code
+// resultFiles are the six inputs that bind results to a sealed set.
+type resultFiles struct {
+	prereg, hash, set, seal, results, record *string
+}
+
+func resultFlags(fs *flag.FlagSet) resultFiles {
+	return resultFiles{
+		prereg:  fs.String("preregistration", "", "pre-registration file"),
+		hash:    fs.String("hash", "", "committed SHA-256 file of the pre-registration"),
+		set:     fs.String("set", "", "sealed fault set the results were measured on"),
+		seal:    fs.String("seal", "", "seal record written by `fault-harness seal`"),
+		results: fs.String("results", "", "results written by `fault-harness run`"),
+		record:  fs.String("record", "", "run record written by `fault-harness run` beside the results"),
 	}
-	p, err := loadPreregistration(*prereg, *hash)
-	if err != nil {
-		return refused(w, err)
-	}
-	set, setSHA, rec, err := loadSealed(p, *setPath, *sealPath)
-	if err != nil {
-		return refused(w, err)
-	}
-	body, err := boundedRead(*resultsPath, 256<<20)
-	if err != nil {
-		return refused(w, err)
-	}
+}
+
+// load reads results and refuses any that are not the recorded measurement of
+// exactly the sealed set.
+func (f resultFiles) load() (loadedPreregistration, results, error) {
 	var res results
+	p, err := loadPreregistration(*f.prereg, *f.hash)
+	if err != nil {
+		return p, res, err
+	}
+	set, setSHA, rec, err := loadSealed(p, *f.set, *f.seal)
+	if err != nil {
+		return p, res, err
+	}
+	body, err := boundedRead(*f.results, 256<<20)
+	if err != nil {
+		return p, res, err
+	}
 	if err := decodeStrict(body, &res); err != nil || res.Profile != resultsProfile {
-		fmt.Fprintf(w, "results: want %s: %v\n", resultsProfile, err)
-		return 2
+		return p, res, fmt.Errorf("results: want %s: %v", resultsProfile, err)
 	}
 	if res.PreregistrationSHA256 != p.SHA256 || res.Runner != p.Runner || res.ExclusionBudget != p.ExclusionBudget {
-		return refused(w, refuse("preregistration-changed", "the results were measured under pre-registration %s, not %s", res.PreregistrationSHA256, p.SHA256))
+		return p, res, refuse("preregistration-changed", "the results were measured under pre-registration %s, not %s", res.PreregistrationSHA256, p.SHA256)
 	}
-	recBody, err := boundedRead(*recordPath, 1<<20)
+	recBody, err := boundedRead(*f.record, 1<<20)
 	if err != nil {
-		return refused(w, err)
+		return p, res, err
 	}
 	var runRec runRecord
 	if err := decodeStrict(recBody, &runRec); err != nil {
-		return refused(w, refuse("results-digest-mismatch", "run record: %v", err))
+		return p, res, refuse("results-digest-mismatch", "run record: %v", err)
 	}
 	if err := checkResultsSealed(set, setSHA, rec, res); err != nil {
-		return refused(w, err)
+		return p, res, err
 	}
-	if err := checkRunRecord(p, rec, runRec, res); err != nil {
+	return p, res, checkRunRecord(p, rec, runRec, res)
+}
+
+func runVerdictCommand(_ context.Context, args []string, w io.Writer) int {
+	fs := flags("verdict", "--preregistration FILE --hash FILE --set FILE --seal FILE --results FILE --record FILE [--out FILE]",
+		"--preregistration go.prereg.json --hash go.prereg.json.sha256 --set go.faults.json --seal go.seal.json --results go.results.json --record go.run.json --out go.verdict.json", w)
+	files := resultFlags(fs)
+	out := fs.String("out", "", "also write the verdict JSON to this file")
+	if code := parse(fs, args, files.prereg, files.set, files.seal, files.results, files.record); code >= 0 {
+		return code
+	}
+	_, res, err := files.load()
+	if err != nil {
 		return refused(w, err)
 	}
 	v := buildVerdict(res)

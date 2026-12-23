@@ -33,8 +33,9 @@ frozen bar; 1 is any other status or a refusal; 2 is an invocation error.
 - **PR list** (`narrowing-replay-source/0`): written by `list` from the pinned repository's own
   first-parent history. It finds merge commits and squash commits that name their PR. A PR landed
   as several rebased commits is not found; `unnumbered` counts the commits that name no PR.
-  `--held-out-draw` builds the 50 newest PRs instead, for a repository the committed draw names in
-  a `repositories` array of four.
+  `--held-out-draw` builds the 50 newest PRs instead, for a repository the committed draw record
+  names. The record is the `proof-repositories-draw/1` file of `proof-repositories draw`; one marked
+  `fixture` is refused.
 - **Run evidence**: per PR, one `corvint test` run of the plan and one full run at the same head,
   both by a clean build of the measured commit, on unmodified sources. The full run is one under
   `CORVINT_SELECTION=full` or `full:RUNNER`. Keep each run's manifest in the `--manifests`

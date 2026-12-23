@@ -391,8 +391,12 @@ pick) A9)
 - THEN the verdict passes, publishes the miss with its interval, and names the P1 ticket that
   must be fixed by widening before the release candidate
 
-Delivery: not yet built (task 9): it needs the PRR-V1-004 draw, which needs the first candidate tag.
-Only the `held-out-not-drawn` refusal of FIH-V1-001 exists.
+Delivery: partial (task 9). `held-out-run` restates the checked results of a held-out set as the run
+record that `proof-repositories verdict` reads, and that command applies the bound of 3 misses, the
+Wilson interval and the 5 percent ceiling. It refuses a pre-registration that is not held out and a
+gate record of another repository, pin or runner. The sets need the PRR-V1-004 draw; none exists.
+Tests: `TestHeldoutRunCases_FIH_V1_012`, `TestHeldoutRunRefusals_FIH_V1_012`,
+`TestHeldoutRunCommand_FIH_V1_012`, `TestHeldoutRunMatchesReader_FIH_V1_012`.
 
 - `FIH-V1-013`: (accepted automatically under G14, decision 0596; V1-5405) No dependency on removed packages
 
@@ -469,7 +473,7 @@ proven` until it does. Test: `TestVerdictGranularity_FIH_V1_015`.
 | FIH-V1-009 | 6 | not yet built | not yet built |
 | FIH-V1-010 | 6 | not yet built | not yet built |
 | FIH-V1-011 | 3 | `tools/fault-harness/aeo.go`, `main.go` | `TestGoParityWithOracle_FIH_V1_011` |
-| FIH-V1-012 | 9 | not yet built | not yet built |
+| FIH-V1-012 | 9 | `tools/fault-harness/heldout.go`; no held-out set yet | `TestHeldoutRunCases_FIH_V1_012`, `TestHeldoutRunRefusals_FIH_V1_012`, `TestHeldoutRunCommand_FIH_V1_012`, `TestHeldoutRunMatchesReader_FIH_V1_012` |
 | FIH-V1-013 | 3 | `tools/fault-harness` | `TestImports_FIH_V1_013` |
 | FIH-V1-014 | 4, 7 | `tools/fault-harness/seal.go`, `verdict.go`, `run.go` | `TestSeal_FIH_V1_002_014`, `TestVerdictCountsAndSentence_FIH_V1_007_014`, `TestVerdictFailClosed_FIH_V1_004_014`, `TestVerdictBoundToSeal_FIH_V1_002_007_014`, `TestFaultedRunStopped_FIH_V1_005_014`, `TestCloneStopped_FIH_V1_005_008_014` |
 | FIH-V1-015 | 7 | `tools/fault-harness/verdict.go` | `TestVerdictGranularity_FIH_V1_015` |

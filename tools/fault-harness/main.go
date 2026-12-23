@@ -32,6 +32,7 @@ Commands:
   seal            check a fault set against its pre-registration and seal it (FIH-V1-002, 014)
   run             run a sealed set: baseline, faults, kills, plans and misses (FIH-V1-004..006)
   verdict         write the runner verdict: four counts, G3 sentence, Wilson bound (FIH-V1-007, 014, 015)
+  held-out-run    restate a held-out set's results for proof-repositories verdict (FIH-V1-012)
   parity          run affected-edit-oracle mutation cases through the Go adapter (FIH-V1-011)
 
 Run "fault-harness COMMAND --help" for a command's flags and an example.
@@ -51,6 +52,7 @@ func commands() []subcommand {
 		{"seal", runSealCommand},
 		{"run", runRunCommand},
 		{"verdict", runVerdictCommand},
+		{"held-out-run", runHeldoutRunCommand},
 		{"parity", runParityCommand},
 	}
 }
