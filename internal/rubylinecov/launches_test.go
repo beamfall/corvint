@@ -24,20 +24,25 @@ const whole = "whole"
 // suite fails at that commit, so leaving the file out would be a miss.
 func tabHistory(t *testing.T, source string, argv []string, breaks bool, extra ...string) string {
 	t.Helper()
-	return history(t, source, argv, breaks, libEdit{"lib/a.rb", "x = 1", "x =\t1", true}, extra...)
+	return history(t, source, argv, breaks, libEdit{path: "lib/a.rb", from: "x = 1", to: "x =\t1", unhit: true}, extra...)
 }
 
-// libEdit replaces from by to in path, a file that holds liveReadsLib. unhit
-// says that the index must show no test on the edited line.
+// libEdit replaces from by to in path, a file that holds text, or liveReadsLib
+// when there is none. unhit says that the index must show no test on the
+// edited line of liveReadsLib.
 type libEdit struct {
 	path, from, to string
 	unhit          bool
+	text           string
 }
 
 func history(t *testing.T, source string, argv []string, breaks bool, change libEdit, extra ...string) string {
 	t.Helper()
 	ctx := context.Background()
-	root := laneProject(t, source, append([]string{"lib/a.rb", liveReadsLib}, extra...)...)
+	if change.text == "" {
+		change.text = liveReadsLib
+	}
+	root := laneProject(t, source, append([]string{"lib/a.rb", liveReadsLib, change.path, change.text}, extra...)...)
 	run, err := Collect(ctx, Options{Root: root, Work: t.TempDir(), Argv: argv, Timeout: time.Minute})
 	if err != nil {
 		t.Fatal(err)
@@ -59,7 +64,7 @@ func history(t *testing.T, source string, argv []string, breaks bool, change lib
 	if got := lineTests(ix, change.path, 7); change.unhit && got != "" {
 		t.Fatalf("%s:7 was hit by %q", change.path, got)
 	}
-	if err := os.WriteFile(filepath.Join(root, change.path), []byte(strings.Replace(liveReadsLib, change.from, change.to, 1)), 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(root, change.path), []byte(strings.Replace(change.text, change.from, change.to, 1)), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	git(t, root, "commit", "-qam", "edit")
@@ -175,8 +180,8 @@ func TestLiveMinitestTabHistories(t *testing.T) {
 func TestLiveChildThatLoadsFirst(t *testing.T) {
 	requireRuby(t, "minitest")
 	const read = "LaneTest#test_lib"
-	value := libEdit{"lib/a.rb", "x = 1", "x = 2", false}
-	tab := libEdit{"lib/a.rb", "x = 1", "x =\t1", false}
+	value := libEdit{path: "lib/a.rb", from: "x = 1", to: "x = 2"}
+	tab := libEdit{path: "lib/a.rb", from: "x = 1", to: "x =\t1"}
 	for _, c := range []struct {
 		name, launch, want string
 		change             libEdit
@@ -259,7 +264,7 @@ func TestLiveNamesOutsideASCII(t *testing.T) {
 			source := "require 'minitest/autorun'\nrequire_relative '../lib/é'\nclass LaneTest < Minitest::Test\n" +
 				"  def test_used; assert_equal 1, A.used; end\n  def test_lib; " + c.body + "; end\nend\n"
 			got := history(t, source, []string{"env", "LC_ALL=" + c.locale, "ruby", "test/case_test.rb"}, true,
-				libEdit{"lib/é.rb", "x = 1", "x =\t1", true}, "lib/é.rb", liveReadsLib)
+				libEdit{path: "lib/é.rb", from: "x = 1", to: "x =\t1", unhit: true})
 			if got != "LaneTest#test_lib" {
 				t.Errorf("the tab selects %q", got)
 			}
@@ -308,6 +313,120 @@ end
 		if prism := strings.HasSuffix(o.Name, "test_parse_file"); prism == (o.Status == "passed") || prism && o.Recorded {
 			t.Errorf("outcome %+v", o)
 		}
+	}
+}
+
+// LPCV-V0-7643: a suite's own version of a launch method or of open, on Kernel
+// or in front of it, is still the one called. The test that calls it never
+// drops out when that version changes.
+func TestLiveOverridesOfHooks(t *testing.T) {
+	requireRuby(t, "minitest")
+	const (
+		opens  = `assert_equal "x\n", open('data/x', &:read)`
+		runs   = `assert system('ruby', '-e', 'exit true')`
+		forks  = `Process.wait(fork { exit $code }); assert $?.success?`
+		open   = "  def open(name, *rest, &block)\n    super(name, *rest, &block)\n  end\n"
+		system = "  def system(*args)\n    super(*args)\n  end\n"
+		fork   = "  def fork(&block)\n    $code = true\n    super(&block)\n  end\n"
+		read   = "LaneTest#test_lib"
+	)
+	for _, c := range []struct{ name, text, from, to, body, want string }{
+		// The call trace reports a method that the suite defines on Kernel itself.
+		{"open in Kernel", "module Kernel\n  alias_method :old_open, :open\n" + strings.Replace(open, "super", "old_open", 1) + "end\n", "(name, *rest, &block)\n  end", "(name + 'z', *rest, &block)\n  end", opens, whole},
+		{"system in Kernel", "module Kernel\n  alias_method :old_system, :system\n" + strings.Replace(system, "super", "old_system", 1) + "end\n", "old_system(*args)", "old_system('false')", runs, whole},
+		{"system in front of Kernel", "module Loud\n" + system + "end\nKernel.prepend(Loud)\n", "super(*args)", "super('false')", runs, read},
+		{"open included", "module Loud\n" + open + "end\ninclude Loud\n", "super(name", "super(name + 'z'", opens, read},
+		{"fork included", "module Loud\n" + fork + "end\ninclude Loud\n", "$code = true", "$code = false", forks, read},
+		{"system in Object", "class Object\n" + system + "end\n", "super(*args)", "super('false')", runs, read},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			source := "require 'minitest/autorun'\nrequire_relative '../lib/k'\nclass LaneTest < Minitest::Test\n  def test_other; end\n  def test_lib; " + c.body + "; end\nend\n"
+			got := history(t, source, []string{"ruby", "test/case_test.rb"}, true,
+				libEdit{path: "lib/k.rb", from: c.from, to: c.to, text: c.text}, "data/x", "x\n")
+			if got != c.want {
+				t.Errorf("the edit selects %q, want %q", got, c.want)
+			}
+		})
+	}
+}
+
+// LPCV-V0-7643: a command or a file that the suite fakes is not run or opened,
+// and a method that a test removes and defines again behaves as in plain Ruby.
+func TestLiveFakedLaunches(t *testing.T) {
+	requireRuby(t, "minitest")
+	const (
+		fakes = `
+  def system(*) = 'fake system'
+  def spawn(*) = 'fake spawn'
+  def fork(*) = 'fake fork'
+  def exec(*) = 'fake exec'
+  def open(*) = 'fake open'
+  define_method(:` + "`" + `) { |_| 'fake backtick' }
+`
+		calls = `
+  def test_system; assert_equal 'fake system', system('touch ran'); end
+  def test_spawn; assert_equal 'fake spawn', spawn('touch ran'); end
+  def test_fork; assert_equal 'fake fork', fork { File.write('ran', '') }; end
+  def test_exec; assert_equal 'fake exec', exec('touch ran'); end
+  def test_open; assert_equal 'fake open', open('mem:x'); end
+  def test_backtick; assert_equal 'fake backtick', ` + "`touch ran`" + `; end
+`
+		again = `
+  def self.again(name, fake)
+    own = Kernel.instance_method(name)
+    Kernel.send(:remove_method, name)
+    Kernel.send(:define_method, name) { |*| fake }
+    yield
+  ensure
+    Kernel.send(:remove_method, name)
+    Kernel.send(:define_method, name, own)
+    Kernel.send(:private, name)
+  end
+  %i[open system].each { |name| again(name, 'fake') {} }
+  def again(...) = self.class.again(...)
+  def test_restored; assert_equal "x\n", open('data/x', &:read); end
+  def test_open
+    again(:open, 'fake') { assert_equal 'fake', open('mem:x') }
+    assert_equal "x\n", open('data/x', &:read)
+  end
+  def test_system
+    again(:system, 'fake') { assert_equal 'fake', system('touch ran') }
+    assert_equal true, system('ruby', '-e', '1')
+  end
+`
+	)
+	for _, c := range []struct {
+		name, setup, tests string
+		// recorded ends the names of the tests that have a record. The call
+		// trace reports a fake defined on Kernel itself.
+		recorded string
+		count    int
+	}{
+		{"included", "module Fakes" + fakes + "end\ninclude Fakes\n", calls, "", 6},
+		{"in Kernel", "module Kernel" + fakes + "end\n", calls, "none", 6},
+		{"in front of Kernel", "module Fakes" + fakes + "end\nKernel.prepend(Fakes)\n", calls, "", 6},
+		{"in Object", "class Object" + fakes + "end\n", calls, "", 6},
+		{"refined", "module Fakes\nrefine(Kernel) do" + fakes + "end\nend\nusing Fakes\n", calls, "", 6},
+		{"defined again", "", again, "test_restored", 3},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			root := laneProject(t, "require 'minitest/autorun'\n"+c.setup+"class LaneTest < Minitest::Test"+c.tests+"end\n", "data/x", "x\n")
+			run, err := Collect(context.Background(), Options{Root: root, Work: t.TempDir(), Argv: []string{"ruby", "test/case_test.rb"}, Timeout: time.Minute})
+			if _, missing := os.Stat(filepath.Join(root, "ran")); !os.IsNotExist(missing) {
+				t.Errorf("the faked command ran: %v", missing)
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(run.Outcomes) != c.count {
+				t.Errorf("outcomes %+v", run.Outcomes)
+			}
+			for _, o := range run.Outcomes {
+				if o.Status != "passed" || o.Recorded != strings.HasSuffix(o.Name, c.recorded) {
+					t.Errorf("outcome %+v", o)
+				}
+			}
+		})
 	}
 }
 

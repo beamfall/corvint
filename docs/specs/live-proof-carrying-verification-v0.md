@@ -920,26 +920,28 @@ record that can justify skipping a test without weakening `LPCV-V0-008`, `LPCV-V
     `Kernel#gets` family; a Prism file method it did not know when the module opened; `Dir.for_fd`
     and `Dir.fchdir`; `File.rename` of a directory that lies in the repository or holds it; a call
     that reaches `Kernel`'s own `open` around its hook; a call of `TracePoint.new`,
-    `TracePoint.trace` or `set_trace_func` outside load time; and a `Ractor`: the test that starts
-    one, and each later test that begins while one runs.
+    `TracePoint.trace` or `Kernel#set_trace_func` outside load time; and a `Ractor`: the test that
+    starts one, and each later test that begins while one runs.
   - Launches: one is observed only when it is a `fork`, or a `spawn` or `system` that names the
     collecting Ruby as its program and gives it a script or code to run, uses no option except
-    `chdir`, `close_others`, `exception`, `new_pgroup`, `pgroup`, `umask` and `unsetenv_others`,
-    and leaves `PATH`, `RUBYOPT` and `RUBYLIB` alone, and only when the completed dump of the
-    process it started itself arrives. Up to the script, the only arguments allowed are `-e` and
-    its code as two arguments, `-I` with its directory joined or as the next argument, `-w`, `-W`,
-    `-W0`, `-W1`, `-W2`, `-W:` with a category, and `--`. When the launch happens, `RUBYOPT` and
-    `RUBYLIB` must still have the values with which the launching process started. Every other
-    launch is an uninstrumented child, whatever Ruby processes run below it: any other argument
-    (`-r`, `-n`, `-p`, `-C`, `-S` and options bundled in one argument among them), a command line in
-    one string, another program, a wrapper script for Ruby, a redirection, `IO.popen`, a backtick,
-    `Open3`, `PTY`, a pipe open, and a successful `exec` inside a test. `PTY`, and a launch method
-    of `Kernel`, `Process` or `IO` reached around its hook, are seen by a call trace instead of a
-    hook. Outside every test the suite process may replace itself, by an `exec` that meets the same
-    rule, except that `RUBYOPT` and `RUBYLIB` may have changed since it started; what it read
-    before that is load-time code. For that `exec` the collector puts its own option first in
-    `RUBYOPT` and removes a `BUNDLER_SETUP` that repeats the setup named in `RUBYOPT`, so the
-    Gemfile that `bundle exec ruby` evaluates is load-time code too.
+    `chdir`, `close_others`, `exception`, `new_pgroup`, `pgroup`, `umask` and `unsetenv_others`, and
+    leaves `PATH`, `RUBYOPT` and `RUBYLIB` alone, and only when the completed dump of the process it
+    started itself arrives. Up to the script, the only arguments allowed are `-e` and its code as
+    two arguments, `-I` with its directory joined or as the next argument, `-w`, `-W`, `-W0`, `-W1`,
+    `-W2`, `-W:` with a category, and `--`. When the launch happens, `RUBYOPT` and `RUBYLIB` must
+    still have the values with which the launching process started. Every other launch is an
+    uninstrumented child, whatever Ruby processes run below it: any other argument (`-r`, `-n`,
+    `-p`, `-C`, `-S` and options bundled in one argument among them), a command line in one string,
+    another program, a wrapper script for Ruby, a redirection, `IO.popen`, a backtick, `Open3`,
+    `PTY`, a pipe open, and a successful `exec` inside a test. `PTY`, and a launch method of
+    `Kernel`, `Process` or `IO` reached around its hook, are seen by a call trace instead of a hook.
+    The trace also reports a version of such a method, or of `open`, that the suite defines on
+    `Kernel` itself, whether or not it starts anything. Outside every test the suite process may
+    replace itself, by an `exec` that meets the same rule, except that `RUBYOPT` and `RUBYLIB` may
+    have changed since it started; what it read before that is load-time code. For that `exec` the
+    collector puts its own option first in `RUBYOPT` and removes a `BUNDLER_SETUP` that repeats the
+    setup named in `RUBYOPT`, so the Gemfile that `bundle exec ruby` evaluates is load-time code
+    too.
   - `unobserved-load`: as a second check, each process looks at `$LOADED_FEATURES` when the
     collector starts. An entry with a directory in its name counts as loaded before the collector
     when it is part of Bundler, or when it lies outside the library directories of that Ruby and is
@@ -960,27 +962,37 @@ record that can justify skipping a test without weakening `LPCV-V0-008`, `LPCV-V
   last test; reads of paths untracked at collection; opens and launches made by native code itself
   (a C extension, `Fiddle`, `Kernel#syscall`) or by a process the suite did not start; the source
   text Ruby keeps of a loaded file (`SCRIPT_LINES__`, `script_lines`); and `ARGF`, `PTY` and a
-  `Ractor` used inside the handler of a trace made at load time, where the collector's own trace is
-  silent. A read counts for the test running when it happens, and a launched process for the test
-  that started it: a later test that reuses the value or the process is a reader only when its own
-  isolated run reads the file.
+  `Ractor` used inside the handler of a trace made at load time, or of one that a test sets with
+  `Thread#set_trace_func` or `Thread#add_trace_func`, where the collector's own trace is silent. A
+  read counts for the test running when it happens, and a launched process for the test that started
+  it: a later test that reuses the value or the process is a reader only when its own isolated run
+  reads the file.
 
-  Effects on the suite. A hooked method keeps its behaviour when a library aliases it, replaces it
-  and restores the alias, as Minitest's `stub` does, except Prism's, which are hooked before they
-  exist: `Prism.parse_file`, `parse_lex_file`, `lex_file`, `dump_file`, `parse_file_comments`,
+  Effects on the suite. A hook takes the place of Ruby's method in the module that owns it. The
+  suite's own version, defined on `Kernel` or `Object`, prepended to `Kernel`, included at the top
+  level or added by a refinement of `Kernel`, is therefore the one called: a command that the suite
+  fakes does not run. A hooked method keeps its behaviour when a library aliases it, replaces it and
+  restores the alias, as Minitest's `stub` does, except Prism's, which are hooked before they exist:
+  `Prism.parse_file`, `parse_lex_file`, `lex_file`, `dump_file`, `parse_file_comments`,
   `parse_file_success?`, `parse_file_failure?`, `profile_file` and any other of its methods with
   `_file` in the name. A call of one of these after its stub ends raises `SystemStackError`; a test
   that fails so is unrecorded, and its file is kept whole. Inside a block given to `IO.foreach` or
   `File.foreach`, `$_` is not set for the caller. The backtrace of an error raised by a hooked
   method begins in the collector. A hooked method called with too few arguments may report a
-  different expected count, and `fork` reports arity -1. Failure mode: a test that reads repository
-  sources at run time is excluded when a line no test hit changes, a miss against `LPCV-V0-952`.
+  different expected count, and `fork` reports arity -1. `source_location` of a hooked method names
+  the collector, and `parameters` names the hook's. Its owner stays the same, except for Prism's
+  methods, whose owner is an unnamed module. Ruby's own methods stay reachable as private methods
+  named `corvint_linecov_*`: every object that has the methods of `Kernel` shows six of them, and
+  the classes with hooks show theirs. `Kernel`'s own `open` or launch method, bound to an object
+  without the methods of `Kernel` (a bare `BasicObject`), raises `NoMethodError`. Failure mode: a
+  test that reads repository sources at run time is excluded when a line no test hit changes, a miss
+  against `LPCV-V0-952`.
   Witness: `TestLPCVV0952RubyFileReaders`, `TestReadDumpObservations`, `TestReadForkedTests`,
   `TestLiveMinitestFileReads`, `TestLiveMinitestConvertedReads`, `TestLiveMinitestTabHistories`,
   `TestLiveSuiteWrapper`, `TestLiveChildThatLoadsFirst`, `TestLiveSuiteThatLoadsFirst`,
-  `TestLiveNamesOutsideASCII`, `TestLiveStubbedHooks`, `TestLiveRactorOutlivesItsTest`,
-  `TestLiveHooksKeepBehaviour`, `TestLPCVV7643RefusesAnIndexWithoutReads`,
-  `TestLanguageDecideRubyAdmission`.
+  `TestLiveNamesOutsideASCII`, `TestLiveStubbedHooks`, `TestLiveOverridesOfHooks`,
+  `TestLiveFakedLaunches`, `TestLiveRactorOutlivesItsTest`, `TestLiveHooksKeepBehaviour`,
+  `TestLPCVV7643RefusesAnIndexWithoutReads`, `TestLanguageDecideRubyAdmission`.
 - `LPCV-V0-7644`: (proposed 2026-12-22; V1-5607; amends `GLS-V0-034`) The non-test Go files of
   `internal/groupreap` decide whether a run left a process behind, so the Go and the Ruby
   qualification record MUST bind their blobs with the other implementation sources. Witness:

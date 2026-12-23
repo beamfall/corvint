@@ -162,7 +162,7 @@ module CorvintLinecov
     # use of ARGF, whose current file has no name that can be asked for without
     # opening it, a new Ractor, a trace a test starts, in whose handler this
     # one is silent, or a launch or open that no hook announced through expect
-    # (Kernel's own method bound to an object that is no Object). PTY has no
+    # (a version of Kernel's method that the suite defines on Kernel itself). PTY has no
     # hook: each of its launches is unobserved.
     def traced(kind, call)
       owner = call.defined_class
@@ -307,11 +307,13 @@ module CorvintLinecov
       emit(event)
     end
 
-    # observe_launches puts the launch hooks where Ruby defines the methods,
-    # private on Object as Kernel's are.
+    # observe_launches puts the launch hooks on the modules that own Ruby's
+    # methods. In front of Kernel, on Object say, a hook would hide the version
+    # that a suite defines on Kernel or includes into Object: a fake would not
+    # be called, and the real command would run.
     def observe_launches
       [Kernel, Process, IO].each { |m| hook_launches(m.singleton_class, m.public_methods) }
-      hook_launches(Object, Object.private_instance_methods)
+      hook_launches(Kernel, Kernel.private_instance_methods(false))
     end
 
     def hook_launches(target, names)
@@ -359,7 +361,7 @@ module CorvintLinecov
       observe(Dir.singleton_class, %i[for_fd fchdir], ->(_) { unobserved('read') })
       observe(Dir, %i[initialize], list)
       observe(Kernel.singleton_class, %i[open], pipe)
-      observe(Object, %i[open], pipe)
+      observe(Kernel, %i[open], pipe)
       if defined?(RubyVM::AbstractSyntaxTree)
         observe(RubyVM::AbstractSyntaxTree.singleton_class, %i[parse_file], read)
         observe(RubyVM::AbstractSyntaxTree.singleton_class, %i[of], ->(args) { note_source(args.first) })
