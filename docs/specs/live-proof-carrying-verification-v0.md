@@ -892,6 +892,20 @@ record that can justify skipping a test without weakening `LPCV-V0-008`, `LPCV-V
   `TestIsolatedParallelResume`, `TestIsolatedRetention`, `TestResumeBindsEnvironment`,
   `TestLiveCollectResume`, `TestCollectorSkipsOutsideFiles`, `TestObservedFork`,
   `TestIsolationAndChildren`.
+- `LPCV-V0-7640`: (accepted under standing implementation authority, V1-5607) On a system where a
+  child's exit can be observed without reaping it (Linux and macOS), a run of the Go, Ruby or
+  JavaScript collector or of `linecov qualify` MUST NOT sample or signal its process group once
+  the group's leader is reaped, since the kernel may then give the leader's process id, which is
+  the group id, to another process. The order is fixed: the leader's exit is observed while it
+  stays unreaped, its output is drained for at most the run's wait delay, the memory watchdog
+  (`GLS-V0-058`) is stopped and joined, the group's remaining members are killed, and only then
+  is the leader reaped. Cancellation signals the leader through its process handle, which refuses
+  a reaped process. When the exit cannot be observed the group is not signalled, except by the
+  watchdog while the leader is unreaped, and the run fails.
+  Elsewhere on Unix no watchdog runs and the group is still signalled after the reap. Failure
+  mode: a watchdog tick between the reap and its stop signals an unrelated group that reused the
+  id. Witness: `TestRunIsolatedRSSNeverTouchesAReapedLeader`, `TestRunIsolatedDrainsBeforeTheReap`,
+  `TestRunIsolatedCancelWhileDraining`, `TestCollectorProcessGroup`.
 - `LPCV-V0-7606`: (accepted under standing implementation authority, V1-4421) The explicit
   `linecov js-collect` and `js-select` commands collect JavaScript/TypeScript indexes through
   the shared builder and validated `linecov.Decode` (`Load` is Open + Decode), apply `jslinecov.Analyze`, and report recorded

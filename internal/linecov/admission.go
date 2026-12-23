@@ -43,6 +43,28 @@ var QualifiedSources = []string{
 	"internal/linecov/redundancy.go",
 	"internal/linecov/shadow.go",
 	"internal/linecov/worktree.go",
+	"internal/groupreap/argv.go",
+	"internal/groupreap/argv_darwin.go",
+	"internal/groupreap/argv_linux.go",
+	"internal/groupreap/drain_unix.go",
+	"internal/groupreap/escape.go",
+	"internal/groupreap/groupreap.go",
+	"internal/groupreap/groupreap_other.go",
+	"internal/groupreap/groupreap_unix.go",
+	"internal/groupreap/live.go",
+	"internal/groupreap/owner.go",
+	"internal/groupreap/owner_other.go",
+	"internal/groupreap/owner_proc.go",
+	"internal/groupreap/owner_waitid.go",
+	"internal/groupreap/proctable_darwin.go",
+	"internal/groupreap/proctable_linux.go",
+	"internal/groupreap/proctable_proc.go",
+	"internal/groupreap/retire.go",
+	"internal/groupreap/retire_darwin.go",
+	"internal/groupreap/retire_other.go",
+	"internal/groupreap/table.go",
+	"internal/groupreap/waitid.go",
+	"internal/groupreap/waitid_other.go",
 	"internal/liveverify/affected/readers.go",
 	"tools/linecov/main.go",
 	"tools/linecov/qualify.go",
@@ -55,7 +77,7 @@ const RubyQualificationRecord = ".github/linecov/ruby-qualification.json"
 
 // RubyQualifiedSources are the Ruby selector and collector sources a Ruby
 // record binds: every source of this package (the index, diff and narrowing
-// code the Ruby path shares), the Ruby collector and analysis, the lexer the
+// code the Ruby path shares) and of the process-group owner its runs use, the Ruby collector and analysis, the lexer the
 // structure guard uses, and the commands (LPCV-V0-7608).
 var RubyQualifiedSources = append(rubyOwnSources(), []string{
 	"internal/rubydialect/rubydialect.go",
@@ -75,7 +97,7 @@ var RubyQualifiedSources = append(rubyOwnSources(), []string{
 func rubyOwnSources() []string {
 	var own []string
 	for _, p := range QualifiedSources {
-		if strings.HasPrefix(p, "internal/linecov/") {
+		if strings.HasPrefix(p, "internal/linecov/") || strings.HasPrefix(p, "internal/groupreap/") {
 			own = append(own, p)
 		}
 	}

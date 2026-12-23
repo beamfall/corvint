@@ -23,11 +23,16 @@ func TestQualifiedSourcesBindEveryPackageSource(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, f := range files {
+	// The process-group owner decides whether a run left a process behind.
+	owner, err := filepath.Glob("../groupreap/*.go")
+	if err != nil || len(owner) == 0 {
+		t.Fatalf("no process-group owner sources: %v", err)
+	}
+	for _, f := range append(files, owner...) {
 		if strings.HasSuffix(f, "_test.go") {
 			continue
 		}
-		if p := "internal/linecov/" + f; !bound[p] {
+		if p := filepath.ToSlash(filepath.Join("internal/linecov", f)); !bound[p] {
 			t.Errorf("%s is not a qualified source", p)
 		}
 	}

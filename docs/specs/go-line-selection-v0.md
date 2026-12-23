@@ -389,7 +389,8 @@ misses under fault injection, and the selection adds at most 100 ms p95 for a 50
   Go files of `internal/linecov` that index, select and collect, the qualification and CI helpers
   in `tools/linecov`,
   `cmd/corvint/affected_linecov.go`, `internal/cem/gomodpath/gomodpath.go`, which reads the module
-  path, and `internal/liveverify/affected/readers.go`, whose reader
+  path, the non-test files of `internal/groupreap`, which decide whether a run left a process
+  behind, and `internal/liveverify/affected/readers.go`, whose reader
   rules decide which units an exclusion may drop; amended 2026-11-08 and 2026-12-22). `linecov qualify -summarize -record FILE` writes it only for
   zero misses, at least one killed mutant and passing controls. Reports bind the implementation
   source blobs at the clean VCS revision recorded in the running executable; an executable without
@@ -427,7 +428,8 @@ misses under fault injection, and the selection adds at most 100 ms p95 for a 50
   `syscall.Kill(0, syscall.SIGTERM)` or `kill(-0, ...)`) reaches only that run's `go` process and
   test binaries, never `linecov` or the shell or orchestrator that started it. Only that group is
   signalled: a cancelled run kills the group, and the group's remaining members are killed once
-  the run returns. A run its own group signalled leaves its package without a result, so the
+  the run's `go` process has exited and before it is reaped (`LPCV-V0-7640`).
+  A run its own group signalled leaves its package without a result, so the
   mutant is `invalid` and a baseline package fails (`GLS-V0-031`): nothing a run whose `go` process
   a signal ended printed is read, since `go` can report the package of a test binary the same
   signal killed before that signal ends `go` (V1-5696). On Windows, where no Unix
@@ -450,7 +452,8 @@ misses under fault injection, and the selection adds at most 100 ms p95 for a 50
   defaults to `8GiB`; zero or a negative value is refused. Outside Linux no portable, unprivileged
   group measurement exists, so the watchdog is off and the run's `go test -timeout` deadline is
   the only bound. qualify then prints that the limit is unenforced. Each report records the bound
-  as `maxRSSBytes` and whether it was enforced as `maxRSSEnforced`. Failure mode: a mutant that
+  as `maxRSSBytes` and whether it was enforced as `maxRSSEnforced`. The watchdog is stopped before the
+  `go` process is reaped (`LPCV-V0-7640`). Failure mode: a mutant that
   allocates without bound, such as a loop mutant that never advances a lexer, grows a test binary
   until the kernel OOM-kills it. V1-5336 observed 22 GB of anonymous RSS, after which systemd
   stopped every process in the lane's scope (rc=143). Rollback: revert `failingTests` to
