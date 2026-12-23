@@ -8267,7 +8267,7 @@ STR-V0-8709	docs/specs/session-test-runner-v0.md	(proposed 2026-12-20; V1-5809; 
 STR-V0-8740	docs/specs/session-test-runner-v0.md	(proposed 2026-12-22; V1-5548, V1-5598; delivery experimental) When a repository	unrecorded	-
 STR-V0-8760	docs/specs/session-test-runner-v0.md	(proposed 2026-12-22; V1-5270; delivery experimental; amends STR-V0-8703) The	unrecorded	-
 STR-V0-8761	docs/specs/session-test-runner-v0.md	(proposed 2026-12-22; V1-5270; delivery experimental) Vitest matches a file	unrecorded	-
-STR-V0-8762	docs/specs/session-test-runner-v0.md	(proposed 2026-12-22; V1-5270; delivery experimental) The provider SHALL run	unrecorded	-
+STR-V0-8762	docs/specs/session-test-runner-v0.md	(proposed 2026-12-22; V1-5270; delivery experimental) The provider SHALL run the	unrecorded	-
 STR-V0-8763	docs/specs/session-test-runner-v0.md	(proposed 2026-12-22; V1-5270; delivery experimental) A provider receipt of a	unrecorded	-
 STR-V0-8764	docs/specs/session-test-runner-v0.md	(proposed 2026-12-22; V1-5270; delivery experimental; amends STR-V0-8704) The	unrecorded	-
 STR-V0-8765	docs/specs/session-test-runner-v0.md	(proposed 2026-12-22; V1-5270; delivery experimental) A complete TypeScript	unrecorded	-
@@ -9553,6 +9553,8 @@ TJAA-V0-1184	docs/specs/typescript-javascript-affected-adapter-v0.md	(proposed; 
 TJAA-V0-1185	docs/specs/typescript-javascript-affected-adapter-v0.md	(proposed; V1-5801) A `.stories.` module that imports no test runner and that	unrecorded	-
 TJAA-V0-1186	docs/specs/typescript-javascript-affected-adapter-v0.md	(proposed; V1-5801) Below the `testDir` of the one nearest Playwright config, a	unrecorded	-
 TJAA-V0-1187	docs/specs/typescript-javascript-affected-adapter-v0.md	(proposed; V1-5801; amending `AFP-V0-495`) A test-less module that names a	unrecorded	-
+TJAA-V0-1188	docs/specs/typescript-javascript-affected-adapter-v0.md	(proposed; V1-5844) In a repository with a Vitest config or a `package.json` tha	unrecorded	-
+TJAA-V0-1189	docs/specs/typescript-javascript-affected-adapter-v0.md	(proposed; V1-5844) Every Vitest config, and every Vite config Vitest falls back	unrecorded	-
 URE-V0-001	docs/specs/unplanned-read-events-v0.md	`Classify(packetPaths, toolName, toolInput, root)` MUST return an `Event` for a	unrecorded	-
 URE-V0-002	docs/specs/unplanned-read-events-v0.md	The recognized tools are `Read` (`file_path`), `Grep` and `Glob` (`path`), and	unrecorded	-
 URE-V0-003	docs/specs/unplanned-read-events-v0.md	`Append(root, event)` MUST be a no-op returning `nil` unless the opt-in marker	unrecorded	-
