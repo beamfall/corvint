@@ -2,6 +2,7 @@ package shell
 
 import (
 	"path"
+	"regexp"
 	"slices"
 	"strings"
 )
@@ -63,19 +64,50 @@ func matchesPattern(pattern, base string) bool {
 
 func (names computedNames) empty() bool { return len(names) == 0 }
 
+// maxNameTexts bounds the values recorded for one name. A name of more than
+// maxNameValues has values a bound cuts, but their text still tells whether the
+// name may be a path (namesPath) and which expansions change it.
+const maxNameTexts = 256
+
+// droppedName names the path droppedText changes.
+const droppedName = "__dropped"
+
+// droppedText is what variableValues records of a value past maxNameTexts:
+// nothing for a plain word, one path for a path, and a path no rule works out
+// for one that an expansion or a marker may change, which holds its readers.
+func droppedText(value string) string {
+	if strings.ContainsAny(value, "$`@") {
+		return "${" + droppedName + "/?/}"
+	}
+	if holdsPath(value) {
+		return "./x"
+	}
+	return ""
+}
+
 // variableValues returns every distinct value the file gives each name: each
-// assignment's value, as written, and each word of a `for NAME in` list. A
-// value repeated verbatim (the same word list in several loops) expands to
-// the same values, so it counts once toward maxNameValues (AFP-V0-3148).
+// assignment's value, as written, each element of an array assignment
+// (AFP-V0-784), and each word of a `for NAME in` list. A value repeated
+// verbatim (the same word list in several loops) expands to the same values,
+// so it counts once toward maxNameValues (AFP-V0-3148).
 func variableValues(commands []command) map[string][]string {
-	values := map[string][]string{}
+	values, seen := map[string][]string{}, map[[2]string]bool{}
 	add := func(name, value string) {
-		if len(values[name]) < maxNameValues+1 && !slices.Contains(values[name], value) {
+		if len(values[name]) >= maxNameTexts {
+			value = droppedText(value)
+			values[droppedName] = []string{"./x"}
+		}
+		if key := [2]string{name, value}; value != "" && !seen[key] || len(values[name]) == 0 {
+			seen[key] = true
 			values[name] = append(values[name], value)
 		}
 	}
 	for _, cmd := range commands {
 		words := plainWords(cmd.words)
+		// `then F=script/x.sh` assigns as `F=script/x.sh` does.
+		for len(words) != 0 && testLeaders[words[0]] {
+			words = words[1:]
+		}
 		if len(words) >= 3 && words[0] == "for" && words[2] == "in" {
 			for _, word := range words[3:] {
 				add(words[1], unquote(word))
@@ -93,13 +125,24 @@ func variableValues(commands []command) map[string][]string {
 				}
 				break
 			}
-			value, _, _, certain := quoteRemoved(raw[len(match[0]):], false)
+			raw := raw[len(match[0]):]
+			if len(raw) > 1 && raw[0] == '(' && raw[len(raw)-1] == ')' {
+				for _, element := range arrayElements(raw) {
+					if !ownElements(match[1], element) {
+						add(match[1], element)
+					}
+				}
+				continue
+			}
+			value, _, _, certain := quoteRemoved(raw, false)
 			if !certain {
 				value += wildcard
 			}
 			add(match[1], value)
 		}
 	}
+	addAssignedDefaults(commands, values, add)
+	copiedNames(values)
 	return values
 }
 
@@ -107,13 +150,34 @@ func variableValues(commands []command) map[string][]string {
 // file does not fix, at most maxValueCount of them. It sets *cut when the
 // bound drops a value, so the caller can record that the list is incomplete.
 func expand(word string, values map[string][]string, depth int, cut *bool) []string {
+	out := expandMarked(word, values, depth, cut)
+	for index, value := range out {
+		out[index] = unmarked.Replace(value)
+	}
+	return out
+}
+
+// unmarked writes every unknown part as wildcard.
+var unmarked = strings.NewReplacer(opaque, wildcard, changedPath, wildcard)
+
+// expandMarked is expand with opaque, not wildcard, for each unknown part
+// that comes from text the file gives.
+func expandMarked(word string, values map[string][]string, depth int, cut *bool) []string {
 	out := []string{""}
+	// dropped stands for the values the bound drops, which keep whatever text
+	// follows them.
+	dropped := ""
 	appendAll := func(alternatives []string) {
+		if dropped != "" && len(alternatives) == 1 {
+			dropped += alternatives[0]
+		} else if dropped != "" {
+			dropped = opaque
+		}
 		next := make([]string, 0, len(out)*len(alternatives))
 		for _, prefix := range out {
 			for _, alternative := range alternatives {
 				if len(next) == maxValueCount {
-					*cut = true
+					dropped, *cut = opaque, true
 					break
 				}
 				next = append(next, prefix+alternative)
@@ -128,7 +192,7 @@ func expand(word string, values map[string][]string, depth int, cut *bool) []str
 			if end < 0 {
 				return []string{wildcard}
 			}
-			appendAll([]string{wildcard})
+			appendAll(printedNames(word[index+1:index+1+end], values, depth))
 			index += end + 2
 		case word[index] == '$' && index+1 < len(word) && (word[index+1] == '{' || word[index+1] == '('):
 			end := closing(word, index+1)
@@ -148,7 +212,11 @@ func expand(word string, values map[string][]string, depth int, cut *bool) []str
 				if !own || index != 0 || end+1 >= len(word) || word[end+1] != '/' {
 					form = wildcard
 				}
-				appendAll([]string{form})
+				if form == wildcard {
+					appendAll(printedNames(inner, values, depth))
+				} else {
+					appendAll([]string{form})
+				}
 			} else {
 				appendAll(braced(inner, values, depth, cut))
 			}
@@ -176,6 +244,9 @@ func expand(word string, values map[string][]string, depth int, cut *bool) []str
 			appendAll([]string{word[index:end]})
 			index = end
 		}
+	}
+	if dropped != "" {
+		out = append([]string{dropped}, out...)
 	}
 	return out
 }
@@ -221,30 +292,47 @@ func ownDirectory(inner string) (string, bool) {
 // braced expands `${...}`: a plain name, or a name with a `-`, `:-`, `=` or
 // `:=` default, takes the name's values and the default's. A `+` or `:+`
 // alternative takes the empty value and its alternative's first field, the
-// word a command runs (AFP-V0-553). Any other operator transforms the value
-// in a way the model does not follow.
+// word a command runs (AFP-V0-553). A `?` or `:?` form takes the name's
+// values: its word is a message. An array member takes every element the file
+// gives, and an indirect parameter the values of the names its pointer takes
+// (AFP-V0-784). A positional, special, indirect or subscripted parameter
+// takes an unknown value beside a default. Any other operator changes the
+// value (transformed).
 func braced(inner string, values map[string][]string, depth int, cut *bool) []string {
-	end := 0
-	for end < len(inner) && (inner[end] == '_' || inner[end] >= 'a' && inner[end] <= 'z' || inner[end] >= 'A' && inner[end] <= 'Z' || end > 0 && inner[end] >= '0' && inner[end] <= '9') {
-		end++
-	}
-	if end == 0 {
+	parameter := leadingParameter.FindString(inner)
+	if parameter == "" {
 		return []string{wildcard}
 	}
-	name, rest := inner[:end], inner[end:]
-	if rest == "" {
-		return named(name, values, depth, cut)
+	rest := inner[len(parameter):]
+	pointer := strings.HasPrefix(parameter, "!") && len(parameter) > 1
+	name, subscript := parameter, ""
+	if at := strings.IndexByte(parameter, '['); at >= 0 {
+		name, subscript = parameter[:at], parameter[at:]
+	}
+	fixed := !pointer && subscript == "" && identifierEnd(name) == len(name)
+	var base []string
+	switch {
+	case !pointer || name == "!#":
+		// `${!#}` is the last argument.
+		base = named(name, values, depth, cut)
+	case subscript == "" && rest != "*" && rest != "@":
+		base = indirect(name[1:], values, depth, cut)
+	default:
+		// `${!arr[@]}` lists the keys of an array, `${!X*}` variable names.
+		base = []string{opaque}
+	}
+	if rest == "" || pointer && (rest == "*" || rest == "@") {
+		return base
 	}
 	for _, operator := range []string{":-", ":=", "-", "="} {
 		if strings.HasPrefix(rest, operator) {
 			if depth >= maxValueDepth {
 				return truncated(cut)
 			}
-			alternatives := append(named(name, values, depth, cut), expand(unquote(rest[len(operator):]), values, depth+1, cut)...)
-			if len(alternatives) > maxValueCount {
-				alternatives, *cut = alternatives[:maxValueCount], true
+			if !fixed && !slices.Contains(base, wildcard) {
+				base = append(base, wildcard)
 			}
-			return alternatives
+			return bounded(append(base, expandMarked(unquote(rest[len(operator):]), values, depth+1, cut)...), cut)
 		}
 	}
 	for _, operator := range []string{":+", "+"} {
@@ -256,11 +344,65 @@ func braced(inner string, values map[string][]string, depth int, cut *bool) []st
 			if depth >= maxValueDepth {
 				return truncated(cut)
 			}
-			return append([]string{""}, expand(unquote(fields[0]), values, depth+1, cut)...)
+			alternatives := []string{""}
+			if !fixed {
+				alternatives = []string{"", wildcard}
+			}
+			return append(alternatives, expandMarked(unquote(fields[0]), values, depth+1, cut)...)
 		}
 	}
-	return []string{wildcard}
+	switch {
+	case strings.HasPrefix(rest, "?") || strings.HasPrefix(rest, ":?"):
+		return base
+	case (subscript == "[@]" || subscript == "[*]") && rest[0] == ':':
+		// A slice of an array names some of its elements.
+		return base
+	}
+	if fixed {
+		if out, ok := removedAsWritten(name, rest, values, depth, cut); ok {
+			return out
+		}
+	}
+	return transformed(base, rest, values, depth, cut)
 }
+
+// leadingParameter matches the parameter at the start of a braced expansion.
+var leadingParameter = regexp.MustCompile(`^` + valueParameter)
+
+// readsUnfixedDefault reports a word whose expansion takes the default of a
+// parameter the file does not fix, an array member or an indirect parameter
+// the file gives a value (AFP-V0-784), itself or through a variable it names.
+// The parameter may hold any other target, so a script it links does not
+// account for the command.
+func readsUnfixedDefault(word string, values map[string][]string) bool {
+	seen := map[string]bool{}
+	texts := []string{word}
+	for len(texts) != 0 {
+		text := texts[len(texts)-1]
+		texts = texts[:len(texts)-1]
+		if unfixedOpener.MatchString(text) {
+			return true
+		}
+		for _, member := range memberOpener.FindAllStringSubmatch(text, -1) {
+			if len(values[member[1]+member[2]]) != 0 {
+				return true
+			}
+		}
+		for _, name := range referencedNames(text) {
+			if !seen[name] {
+				seen[name] = true
+				texts = append(texts, values[name]...)
+			}
+		}
+	}
+	return false
+}
+
+// unfixedOpener is a valueOpener whose parameter is no plain name.
+var unfixedOpener = regexp.MustCompile(`\$\{(?:(?:![A-Za-z0-9_]+|[0-9]+|[@*#?$!-])` + valueSubscript + `?|[A-Za-z_][A-Za-z0-9_]*` + valueSubscript + `):?[-=+]`)
+
+// memberOpener opens an indirect parameter or an array member.
+var memberOpener = regexp.MustCompile(`\$\{(?:!([A-Za-z_][A-Za-z0-9_]*)|([A-Za-z_][A-Za-z0-9_]*)\[)`)
 
 // named expands one variable: its in-file values, or wildcard for a name the
 // file never sets. A name it sets more often than maxNameValues, or one that
@@ -288,12 +430,9 @@ func named(name string, values map[string][]string, depth int, cut *bool) []stri
 			// supplies even if braced cannot follow it to a depth bound.
 			*cut = true
 		}
-		out = append(out, expand(value, expanded, next, cut)...)
+		out = append(out, expandMarked(value, expanded, next, cut)...)
 	}
-	if len(out) > maxValueCount {
-		out, *cut = out[:maxValueCount], true
-	}
-	return out
+	return bounded(out, cut)
 }
 
 // unrolled substitutes a closed set of seeds only when every assignment to
@@ -436,42 +575,77 @@ func identifierByte(text string, index int) bool {
 	return c == '_' || c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9'
 }
 
-// truncated is the wildcard a value bound stands in for values the file
+// truncated is the opaque part a value bound puts in place of values the file
 // gives: it records the cut, so the caller keeps the unbounded-reader
-// protection instead of reading the wildcard as an environment input that
-// names no owned script (AFP-V0-3147). A wildcard for a part no text fixes
+// protection instead of reading an environment input that names no owned
+// script (AFP-V0-3147). A wildcard for a part no text fixes
 // (an unset name, `$1`, a command substitution, an operator the model does
-// not follow) is no cut unless it discards a self-referential assignment
-// rejected by the closed allowlist in unrolled (AFP-V0-3149).
+// not follow, which opaque marks) is no cut unless it discards a
+// self-referential assignment rejected by the closed allowlist in unrolled
+// (AFP-V0-3149).
 func truncated(cut *bool) []string {
 	*cut = true
-	return []string{wildcard}
+	return []string{opaque}
 }
 
 // constructed links each fully literal value of a computed target and
 // collects the script names among its other values. It reports whether some
-// value is a script name the resolver could not link, and whether the value
-// bound dropped values, which may be scripts it links to no edge.
-func constructed(target string, resolve *resolver, values map[string][]string, known, edges map[string]bool, names *computedNames) (unresolved, cut bool) {
-	if !strings.ContainsAny(target, "$`") {
-		return false, false
-	}
+// value is a script name the resolver could not link, and whether a value it
+// does not have may be a script: one the value bound dropped, or one in text
+// the file gives that the model does not work out.
+func (s *scope) constructed(target string, known, edges map[string]bool, names *computedNames) (unresolved, cut bool) {
 	// A target whose file name is literal, carries no shell suffix and is the
 	// name of no owned extensionless script (`"$sdk/go"`, a binary in a
 	// computed directory) names no script this plugin owns under any
 	// expansion, so no dropped value could be one: it stays outside the model
 	// without expanding (TSP-V0-960, AFP-V0-3144). A name such a script has
 	// (`"$dir/check"` beside script/check) is expanded, so its values link.
+	if !strings.ContainsAny(target, "$`") {
+		return false, false
+	}
 	if base := path.Base(target); !strings.ContainsAny(base, "$`{}") && !hasAnySuffix(base, Suffixes) && !ownedExtensionless(known, base) {
 		return false, false
 	}
-	for _, value := range expand(target, values, 0, &cut) {
+	values, placed := s.values, s.placedValues()
+	if memberOpener.MatchString(target) {
+		// `g=(git -C "$dir")` names no script by its options, so a removal in
+		// one is worked out. A name's own value keeps the hold (AFP-V0-3149).
+		values, placed = settledValues(values), settledValues(placed)
+	}
+	expanded := expandMarked(target, values, 0, &cut)
+	if located := s.resolve.located(target); s.placed != nil || located != target {
+		// The located values have the shape of the plain ones, so a bound cuts
+		// both. Only a self-reference reads otherwise (`x=./$x`), and the plain
+		// values have decided it (AFP-V0-3149), so a cut here marks nothing. In
+		// a written script the mark may stand for its own place, so it stays.
+		var decided bool
+		for _, value := range expandMarked(located, placed, 0, &decided) {
+			if decided && !s.resolve.written {
+				value = unmarked.Replace(value)
+			}
+			expanded = append(expanded, value)
+		}
+	}
+	for _, value := range expanded {
+		// An unquoted expansion splits into words, and one of them may be the
+		// script (`F="-x script/x.sh"; bash $F`).
+		if fields := strings.Fields(value); len(fields) > 1 {
+			expanded = append(expanded, fields...)
+		}
+	}
+	for _, value := range expanded {
+		value = strings.ReplaceAll(value, changedPath, opaque)
+		base := path.Base(strings.ReplaceAll(value, opaque, wildcard))
+		// A file name from text the file gives that the model does not work
+		// out may be a script, so it is reported as a dropped value is
+		// (AFP-V0-784). So is a script's name in such a directory (AFP-V0-787).
+		cut = cut || strings.Contains(path.Base(value), opaque) || strings.Contains(value, opaque) && namesOwned(known, base)
+		value = strings.ReplaceAll(value, opaque, wildcard)
 		if !strings.Contains(value, wildcard) {
-			if resolve.link(value, nil, known, edges) {
+			if s.resolve.link(value, nil, known, edges) {
 				continue
 			}
 		}
-		base := path.Base(value)
 		if !hasAnySuffix(base[strings.LastIndex(base, wildcard)+1:], Suffixes) {
 			continue
 		}
@@ -482,6 +656,16 @@ func constructed(target string, resolve *resolver, values map[string][]string, k
 		}
 	}
 	return unresolved, cut
+}
+
+// namesOwned reports whether the file-name pattern base matches an owned file.
+func namesOwned(known map[string]bool, base string) bool {
+	for relative := range known {
+		if matchesPattern(base, path.Base(relative)) {
+			return true
+		}
+	}
+	return false
 }
 
 // ownedExtensionless reports whether an owned file in known has the file name

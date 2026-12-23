@@ -11,6 +11,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -300,6 +301,27 @@ func TestRVDV1004WatchAppendsOneRecordPerSave(t *testing.T) {
 	if row.TestID != "go:p" || row.Outcome != "passed" || row.Slice != sessiontest.SliceSelected || row.Clean ||
 		row.DurationSource != "go-test2json" || row.DurationMs == nil || record.Entry.Profile != runevidence.ProfileReceipt {
 		t.Fatalf("watch row %+v entry %+v", row, record.Entry)
+	}
+}
+
+// AGT-V1-014 (V1-5840): a file that changes while a watch run is under way makes its receipt
+// incomplete, because the tests may have run on other bytes than the receipt names.
+func TestAGTV1014WatchRecordsSourceDrift(t *testing.T) {
+	root, index := watchModule(t)
+	writer := "package p\n\nimport \"os\"\n\nfunc init() { _ = os.WriteFile(\"../during.txt\", []byte(\"x\"), 0o600) }\n"
+	for name, body := range map[string]string{"writer_test.go": writer, "p.go": "package p\nfunc F() int {\n return 2\n}\n"} {
+		if err := os.WriteFile(filepath.Join(root, "p", name), []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	_, stdout, stderr := watchCLI(t, "save\n", "--root", root, "watch", "--index", index, "--events-stdin", "--packages", "p")
+	snapshot, err := rvdStore(root).Read()
+	if err != nil || len(snapshot.Records) != 1 {
+		t.Fatalf("%d records, %v\n%s\n%s", len(snapshot.Records), err, stdout, stderr)
+	}
+	receipt, err := sessiontest.ReadReceipt(filepath.Join(rvdStore(root).Dir, "records", snapshot.Records[0].Entry.ID+".json"))
+	if err != nil || !slices.Equal(receipt.Incomplete, []string{"source drift after the last run"}) {
+		t.Errorf("incomplete %q, %v", receipt.Incomplete, err)
 	}
 }
 

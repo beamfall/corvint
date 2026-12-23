@@ -150,6 +150,11 @@ const MaxPathsPerUnit = 20_000
 // value resolves (TSP-V0-960). The planner reads these three facts only to
 // admit a deleted script (AFP-V0-9992) and to select the units that may
 // have observed it.
+// UnprovenImports reports that a use of an imported unit by this one does not
+// show that a test covers it, as for a shell file, which runs or sources another
+// without checking what it says (AFP-V0-788). The imports select as every import
+// does. Only the planner's question whether a test proves a changed file leaves
+// them out.
 // RouteDispatchImports name units a test reaches only because the framework
 // dispatches a request to them, with no constant naming them, such as every
 // Rails controller for a request spec (RUBY-AFFECTED-V0-049). A change there
@@ -159,6 +164,7 @@ type Unit struct {
 	Sources              []string `json:"sources"`
 	Tests                []string `json:"tests"`
 	Imports              []string `json:"imports"`
+	UnprovenImports      bool     `json:"unprovenImports,omitempty"`
 	TestImports          []string `json:"testImports,omitempty"`
 	Execs                []string `json:"execs,omitempty"`
 	TestOnlyExecs        []string `json:"testOnlyExecs,omitempty"`
@@ -246,6 +252,12 @@ type Result struct {
 	// no part of the graph digest: a plugin that omits it leaves its `+N`
 	// entries unlocated, so they stay unknown when they bear.
 	FrontierSites map[string][]string
+	// FrontierReaders names, for a plugin-wide reason that bears on a path no
+	// plugin owns, the files that may read such a path. The text is appended
+	// to the entry's Hint there (SATS-V0-771), so like FrontierSites it is
+	// optional and no part of the graph digest, and it changes neither
+	// selection nor whether the entry bears.
+	FrontierReaders map[string]string
 }
 
 // Language is the seam a second language plugs into.

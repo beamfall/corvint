@@ -270,3 +270,30 @@ func TestDTLV0013ImplicitDirectoryIsNotOptionalAbsence(t *testing.T) {
 		}
 	})
 }
+
+// DLT-V0-002, SATS-V0-772: a bounded read refuses a path that a directory link
+// below the root leads elsewhere, as it refuses a linked file. The root itself
+// may lie behind a link, and an absent directory still reads as absent.
+func TestSourceReadBoundedRefusesALinkedParent_SATSV0772(t *testing.T) {
+	real, outside := t.TempDir(), t.TempDir()
+	for _, name := range []string{filepath.Join(outside, "sub", "f"), filepath.Join(real, "kept", "sub", "f")} {
+		if err := os.MkdirAll(filepath.Dir(name), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(name, []byte("x"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	root := filepath.Join(t.TempDir(), "root")
+	if err := os.Symlink(real, root); err != nil {
+		t.Skipf("no symbolic links here: %v", err)
+	}
+	if err := os.Symlink(outside, filepath.Join(real, "linked")); err != nil {
+		t.Fatal(err)
+	}
+	for name, want := range map[string]error{"kept/sub/f": nil, "linked/sub/f": ErrInvalidUnit, "gone/sub/f": fs.ErrNotExist} {
+		if body, err := DiskSource(root).ReadBounded(name, 8); !errors.Is(err, want) || want == nil && string(body) != "x" {
+			t.Errorf("%s: read %q, %v, want error %v", name, body, err, want)
+		}
+	}
+}

@@ -125,10 +125,79 @@ func rerunText(uncounted string) string {
 	return "a passing run of the tests does not clear this\n"
 }
 
+// ignoredText stands in every report that counts a receipt. A receipt records what Git reports, so
+// an ignored file can appear, change or go after the run unseen, and neither the receipt nor the
+// tree at the end of the turn tells whether there was one (AGT-V1-014).
+const ignoredText = "Git-ignored files were not checked for changes since the run"
+
+// unrunMark stands behind a selected test that a run of `corvint test` leaves out: a make target, a
+// CI job, a language declared without a command, or an excluded unit. No receipt can show that it
+// passed (AGT-V1-013).
+const unrunMark = " (not run by corvint test)"
+
+// fullRunText is what a passing full run proves when there is no plan to compare it with. It does
+// not say that every test passed, because `corvint test` does not run every one (AGT-V1-013).
+const fullRunText = "a full run of corvint test passed for this tree\n" +
+	"not run by corvint test: make targets, CI jobs, excluded tests, languages declared without a command, and the checks a run names as still required\n" +
+	ignoredText
+
+// damagedText says why tests are open although an older receipt may show that they passed
+// (AGT-V1-014, RVD-V1-010).
+const damagedText = "a stored run record for this tree cannot be read, so the tests it may hold count as open (reason: " + ReasonRunEvidenceCorrupt + ")"
+
+// foreignText says why tests are open although a run on this tree passed them (AGT-V1-014).
+const foreignText = "a passing run for this tree names another corvint build or command, or none, so it does not count (reason: " + ReasonReceiptOtherTool + ")"
+
+// builtMark stands behind a selected package that passed without running a test, and unrecordedMark
+// behind one whose receipt does not say whether a test ran (AGT-V1-013). Neither holds the turn, and
+// no report with one says that every selected test passed.
+const (
+	builtMark      = " (built only, no test ran)"
+	unrecordedMark = " (passed, the receipt does not say whether a test ran)"
+)
+
+// onlyBuiltText says why tests are open although the newest run passed them (AGT-V1-014).
+const onlyBuiltText = "a later run ran no test of an open package, so it does not clear the earlier failure or unreadable result"
+
+// runText is the one command of a report. The narrowed run would only build again where it already
+// did not clear a test, so there the command is a full run.
+func runText(plan Plan, found standing) string {
+	command := "corvint test --base "
+	if found.onlyBuilt {
+		command = selectionswitch.Variable + "=full " + command
+	}
+	return fmt.Sprintf("run: %s%s", command, plan.Base)
+}
+
+// causes are the lines that say why records of this tree do not count.
+func causes(damaged, foreign bool) string {
+	text := ""
+	if damaged {
+		text += damagedText + "\n"
+	}
+	if foreign {
+		text += foreignText + "\n"
+	}
+	return text
+}
+
+// openNames returns the open tests by name and whether `corvint test` runs none of a name's open
+// units.
+func openNames(plan Plan, found standing) map[string]bool {
+	open := map[string]bool{}
+	for _, test := range plan.Tests {
+		if found.pending[test.Unit] {
+			before, seen := open[test.Name]
+			open[test.Name] = found.unrun[test.Unit] && (before || !seen)
+		}
+	}
+	return open
+}
+
 // reportText is the end-of-turn report of a trusted plan: every selected test,
 // those without a receipt marked, the changed paths they leave open, and one
 // command (AGT-V1-013, AGT-V1-014). uncounted is the reason when no receipt can count.
-func reportText(plan Plan, changed int, pending map[string]bool, flagged []string, uncounted string) string {
+func reportText(plan Plan, changed int, found standing, flagged []string, uncounted string) string {
 	mark, heading := " (no receipt)", "no receipt for this tree"
 	if uncounted != "" {
 		mark, heading = " (no receipt counts)", uncountedText(uncounted)
@@ -136,28 +205,37 @@ func reportText(plan Plan, changed int, pending map[string]bool, flagged []strin
 	var text strings.Builder
 	fmt.Fprintf(&text, "corvint: %s selected for %s since %.12s\n", plural(len(plan.Tests), "test"), plural(changed, "changed path"), plan.Base)
 	names := make([]string, 0, len(plan.Tests))
-	open := map[string]bool{}
 	for _, test := range plan.Tests {
 		if !slices.Contains(names, test.Name) {
 			names = append(names, test.Name)
 		}
-		if pending[test.Unit] {
-			open[test.Name] = true
-		}
 	}
-	// The open tests come first, so truncation hides the finished ones.
-	slices.SortStableFunc(names, func(a, b string) int {
-		switch {
-		case open[a] == open[b]:
-			return 0
-		case open[a]:
+	open, shown, everyRan := openNames(plan, found), map[string]proof{}, len(plan.Tests) != 0
+	for _, test := range plan.Tests {
+		before, seen := shown[test.Name]
+		if level := found.proof[test.Unit]; !seen || level < before {
+			shown[test.Name] = level
+		}
+		everyRan = everyRan && !found.pending[test.Unit] && found.proof[test.Unit] == proofRan
+	}
+	// The open tests come first and the tested ones last, so truncation hides those.
+	rank := func(name string) int {
+		if _, isOpen := open[name]; isOpen {
 			return -1
 		}
-		return 1
-	})
+		return int(shown[name])
+	}
+	slices.SortStableFunc(names, func(a, b string) int { return rank(a) - rank(b) })
 	list(&text, names, func(name string) string {
-		if open[name] {
+		switch never, isOpen := open[name]; {
+		case never:
+			return item(name) + unrunMark
+		case isOpen:
 			return item(name) + mark
+		case shown[name] == proofBuilt:
+			return item(name) + builtMark
+		case shown[name] == proofUnrecorded:
+			return item(name) + unrecordedMark
 		}
 		return item(name)
 	})
@@ -168,23 +246,34 @@ func reportText(plan Plan, changed int, pending map[string]bool, flagged []strin
 		fmt.Fprintf(&text, "%s:\n", heading)
 		list(&text, flagged, item)
 		text.WriteString(rerunText(uncounted))
-	} else if len(plan.Tests) != 0 {
-		text.WriteString("every selected test has a passing receipt for this tree\n")
+	} else if everyRan {
+		text.WriteString("every selected test has a passing receipt for this tree")
+		if len(plan.Unknown) != 0 {
+			text.WriteString(", but the selection is partly unknown")
+		}
+		text.WriteString("\n")
 	}
-	fmt.Fprintf(&text, "run: corvint test --base %s", plan.Base)
+	text.WriteString(causes(found.damaged, found.foreign))
+	if found.onlyBuilt {
+		text.WriteString(onlyBuiltText + "\n")
+	}
+	if anyPassed(found.pending) {
+		text.WriteString(ignoredText + "\n")
+	}
+	text.WriteString(runText(plan, found))
 	return text.String()
 }
 
-// pendingText restates only the tests without a receipt (AGT-V1-018). uncounted is the reason
-// when no receipt can count.
-func pendingText(plan Plan, pending map[string]bool, uncounted string) string {
+// pendingText restates only the tests without a receipt, and that a plan is partly unknown
+// (AGT-V1-018). uncounted is that of reportText.
+func pendingText(plan Plan, found standing, uncounted string) string {
 	var names []string
 	for _, test := range plan.Tests {
-		if pending[test.Unit] && !slices.Contains(names, test.Name) {
+		if found.pending[test.Unit] && !slices.Contains(names, test.Name) {
 			names = append(names, test.Name)
 		}
 	}
-	if len(names) == 0 {
+	if len(names) == 0 && len(plan.Unknown) == 0 {
 		return ""
 	}
 	var text strings.Builder
@@ -192,11 +281,33 @@ func pendingText(plan Plan, pending map[string]bool, uncounted string) string {
 	if uncounted != "" {
 		heading = uncountedText(uncounted)
 	}
-	fmt.Fprintf(&text, "corvint: %s pending, %s\n", plural(len(names), "selected test"), heading)
-	list(&text, names, item)
-	text.WriteString(rerunText(uncounted))
-	fmt.Fprintf(&text, "run: corvint test --base %s", plan.Base)
-	return text.String()
+	if len(names) == 0 {
+		text.WriteString("corvint: no selected test pending, but the selection is partly unknown\n")
+	} else {
+		fmt.Fprintf(&text, "corvint: %s pending, %s\n", plural(len(names), "selected test"), heading)
+	}
+	open := openNames(plan, found)
+	list(&text, names, func(name string) string {
+		if open[name] {
+			return item(name) + unrunMark
+		}
+		return item(name)
+	})
+	if len(plan.Unknown) != 0 {
+		fmt.Fprintf(&text, "partly unknown: %s\n", codes(plan.Unknown))
+	}
+	text.WriteString(causes(found.damaged, found.foreign))
+	if found.onlyBuilt {
+		text.WriteString(onlyBuiltText + "\n")
+	}
+	if anyPassed(found.pending) {
+		text.WriteString(ignoredText + "\n")
+	}
+	if len(names) != 0 {
+		text.WriteString(rerunText(uncounted))
+		text.WriteString(runText(plan, found))
+	}
+	return strings.TrimSuffix(text.String(), "\n")
 }
 
 // screened is the last check on a whole reply (AGT-V1-016). Items are screened one by

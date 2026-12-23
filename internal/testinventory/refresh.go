@@ -174,6 +174,9 @@ type Result struct {
 	Inventory Inventory
 	Bytes     int
 	Changed   bool
+	// Failed counts the instances this refresh selected and could not list
+	// (TIV-V1-011); a failure kept from an earlier refresh is not one.
+	Failed int
 }
 
 // Refresh builds the inventory and replaces Path with it by writing a
@@ -197,6 +200,11 @@ func Refresh(ctx context.Context, options Options) (Result, error) {
 	target := filepath.Join(options.Git.Root, filepath.FromSlash(Path))
 	previous, _ := os.ReadFile(target)
 	result := Result{Commit: head, Inventory: inventory, Bytes: len(data), Changed: !bytes.Equal(previous, data)}
+	for _, failure := range inventory.Failures {
+		if options.selected(Declared{Runner: failure.Runner, Root: failure.Root}) {
+			result.Failed++
+		}
+	}
 	if !result.Changed {
 		return result, nil
 	}

@@ -170,7 +170,7 @@ func TestUnreadableSealRefused_PRR_V1_011(t *testing.T) {
 	wantRefusal(t, resealed(t, pools, "f"), "seal-ref-unreadable", firstCandidateTag)
 
 	repo, pools = candidateRepo(t, firstCandidateTag)
-	object := repo.git("rev-parse", "HEAD:heldout/pool-ruby.json")
+	object := repo.git("rev-parse", "HEAD:"+poolsDir+"/pool-ruby.json")
 	if err := os.Remove(filepath.Join(repo.root, ".git", "objects", object[:2], object[2:])); err != nil {
 		t.Fatal(err)
 	}

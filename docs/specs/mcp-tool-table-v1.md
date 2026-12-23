@@ -215,7 +215,7 @@ value (MTT-V1-008) and a stale binary (MTT-V1-011; decided 2026-11-09 under R42,
 
 - `MTT-V1-010`: (accepted automatically under G14, decision 0596; V1-5447) (superseded by owner decision RCF-D1, 2026-11-18; V1-5473) Retired MCP binaries leave the release list
 
-Superseded: owner decision RCF-D1 (2026-11-18, `docs/specs/openspec/changes/rc4-candidate`) keeps
+Superseded: owner decision RCF-D1 (2026-11-18, `docs/specs/openspec/changes/archive/2026-12-22-rc4-candidate`) keeps
 `corvint-mcp` a product binary in the `core` version set, so it stays in
 `tools/release-binary/binaries.json` and every release publishes its archives beside corvint's
 (V1-5473). The text below is history; the ID is not reused.

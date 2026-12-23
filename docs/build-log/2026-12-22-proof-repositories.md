@@ -80,6 +80,16 @@ A review of the first version led to these decisions:
   on the main branch: `origin/main` if the clone has it, else `main`. A difference is refused, also
   after the hash file is deleted. Drafts on other branches do not count. A ref that cannot be read,
   and a candidate tag without sealed pools, are refused.
+- A real draw reads the pools in `benchmarks/proof-repositories/heldout/` and is recorded as
+  `draw.json` there; any other place is refused with `draw-invalid`. The search for an earlier record
+  uses the full history of every ref, without replace refs and grafts, so a record deleted on a
+  merged side branch counts. A commit that no ref reaches is not searched; that is a stated limit.
+  `verify-draw`, `freeze-list` and the gate refuse a seed that differs from any record found there.
+  A tag counts as pushed only under its exact name on a remote whose address is not a local path or
+  `file://` URL of the clone itself. This text is proposed in PRR-V1-004.
+- For a few commits this branch proposed `v1.0.0-rc.5` as the seed tag. The reason given was wrong:
+  the commit of `v1.0.0-rc.4` holds the four pool files and their hash files. The proposal was
+  reverted and the seed tag stays `v1.0.0-rc.4`.
 - carbon-design-system/carbon replaced backstage/backstage in the JS/TS pool before the first
   candidate tag. Backstage has no root Jest configuration that covers its suite: its test script
   runs `backstage-cli repo test`. All four pool hashes changed, because the note on what the
@@ -191,7 +201,7 @@ Corvint object store, which includes unpublished development history from 2026-0
 for a pool entry is planning text that names it as a candidate. History outside that store was not
 read: NOT_OBSERVED.
 
-NOT_RUN: the real draw (`v1.0.0-rc.4` is not tagged), fault sets, replay lists and held-out
+NOT_RUN: the real draw from `v1.0.0-rc.4`, fault sets, replay lists and held-out
 verdicts. NOT_OBSERVED: image digests, since no runner image was built. The only draw record is a
 fixture under `tools/proof-repositories/testdata/`. `verify-draw` and `freeze-list` accept a
 fixture to rehearse the steps and say so in their output; the list stays marked, `gate-heldout`
@@ -209,3 +219,6 @@ must be in the commit tagged `v1.0.0-rc.4`; otherwise the draw refuses with
 
 Revert the commits. Nothing outside `tools/proof-repositories`, `benchmarks/proof-repositories`, the
 specs and two `.corvint` lists changed.
+
+2026-12-23: the owner accepted the text of `PRR-V1-004` that refuses a second draw, with its four
+scenarios (V1-5827). The rest of `PRR-V1-004` keeps its status.

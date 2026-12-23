@@ -51,6 +51,11 @@ on beamfall-apple only after V1-5804 lands. The single full-run failure,
 `ManagerCapabilityParityTests`, needs `BEAMFALL_SERVER_REPO` set and is
 environmental.
 
+Note of 2026-12-22: V1-5804 alone does not produce that command. Application
+targets with run-script phases keep `swift:dynamic-test-discovery` plugin-wide
+on beamfall-apple, so `corvint test` keeps the whole Swift suite until V1-5841
+is settled too.
+
 ## Review round 2
 
 A cold review found two ways a target filter could drop tests that a change

@@ -132,6 +132,15 @@ the 50-PR replay). A drawn repository that proves unusable MUST be reported as u
 failed check; it MUST NOT be replaced, and no family MUST be redrawn. (G12; owner decision H3
 (2026-11-10))
 
+Accepted 2026-12-23 by the owner (V1-5827): a real draw MUST read the pools in
+`benchmarks/proof-repositories/heldout/` and record itself as `draw.json` there. If any commit that a
+ref of the clone reaches holds or removes that record, also on a merged side branch, a real draw MUST
+be refused. A real draw record or drawn list MUST be refused if the `draw.json` there, on disk or in
+any such commit, has another seed or cannot be read. The tag counts as pushed only if the remote has
+it under its exact name at the same commit, and the address of the remote is not a local path or a
+`file://` URL of the clone itself or of one of its worktrees. A shallow clone MUST be refused for a
+real draw and for its proof.
+
 Earlier wording, superseded by H3: owner decision R21 (2026-11-09) named fastapi, solidus and
 payload as a fixed list, with a failing one going back to the owner with a replacement from its
 pool; A14 (decided 2026-11-09 under R42) added helm/helm with alternate go-task/task.
@@ -154,6 +163,31 @@ pool; A14 (decided 2026-11-09 under R42) added helm/helm with alternate go-task/
 - **GIVEN** a committed draw record for a seed
 - **WHEN** a second draw is requested for the same family
 - **THEN** it refuses with `held-out-already-drawn`
+
+#### Scenario: Record deleted on a merged branch (accepted 2026-12-23 by the owner)
+
+- **GIVEN** a draw record committed and deleted on a side branch that was then merged
+- **WHEN** the seed tag is moved and a second draw is requested
+- **THEN** it refuses with `held-out-already-drawn`
+
+#### Scenario: Draw from copied pools (accepted 2026-12-23 by the owner)
+
+- **GIVEN** a committed draw record and a copy of the sealed pools in another directory
+- **WHEN** the seed tag is moved and a draw from the copy is requested
+- **THEN** it refuses with `draw-invalid`
+
+#### Scenario: Second record made by hand (accepted 2026-12-23 by the owner)
+
+- **GIVEN** a committed draw record and a seed tag that was then moved
+- **WHEN** a record or a drawn list with the new seed is given to `verify-draw`, `freeze-list` or
+  `gate-heldout`
+- **THEN** it refuses with `held-out-already-drawn`
+
+#### Scenario: Clone as its own remote (accepted 2026-12-23 by the owner)
+
+- **GIVEN** a seed tag that exists only in the clone
+- **WHEN** a draw is requested with the clone's own path or `file://` URL as the remote
+- **THEN** it refuses with `candidate-tag-not-pushed`
 
 ### Requirement: PRR-V1-005 Untouched means untouched
 

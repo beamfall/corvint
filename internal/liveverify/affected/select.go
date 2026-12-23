@@ -926,6 +926,9 @@ func (graph *Graph) frontierUnknowns(reached map[string]Witness, narrowed, reads
 					if !reasons[entry] {
 						reasons[entry] = true
 						hints[entry] = hint
+						if readers := graph.frontierReadersBy[name][entry]; readers != "" {
+							hints[entry] += "; " + readers
+						}
 					}
 				}
 			}
@@ -1882,6 +1885,14 @@ func (graph *Graph) untested(id string) bool {
 		return rule(graph, id)
 	}
 	return !graph.testReach[id]
+}
+
+// unprovenTested reports a unit that is untested, or that a test reaches only
+// over an edge that proves no coverage: a launch edge, which rests on a name in
+// a string literal (AFP-V0-884), or an import of a shell file, which need not
+// check what the other file says (AFP-V0-788).
+func (graph *Graph) unprovenTested(id string) bool {
+	return graph.untested(id) || graph.testReach[id] && !graph.provenReach[id]
 }
 
 // traverse walks reverse dependency edges breadth-first from the seeds. Each

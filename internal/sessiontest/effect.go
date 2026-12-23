@@ -4,6 +4,7 @@ package sessiontest
 
 import (
 	"maps"
+	"path"
 	"slices"
 	"strconv"
 	"strings"
@@ -280,17 +281,24 @@ func decideEntries(unknown []Unknown, attribution, profile string) []unknownActi
 	return actions
 }
 
+// gradleSource is the language of each source file a Gradle module compiles.
+var gradleSource = map[string]string{".java": "java", ".kt": "kotlin", ".kts": "kotlin"}
+
 // creditGradle ignores the UNOWNED_DIRTY_PATH entry of a changed path that a
 // narrowed Gradle module selection owns (an Android resource no language
 // runner claims): the owning module's tasks, and its dependents', run for it
-// (GMS-V0-011). An ignored path, or a Full selection, keeps the entry's
-// action.
+// (GMS-V0-011). So it does the UNINDEXED_SOURCE_PATH entry of a source file
+// in a declared Gradle language, such as one the change adds (GMS-V0-023).
+// An ignored path, a source of another language, or a Full selection, keeps
+// the entry's action.
 func creditGradle(input Input, actions []unknownAction) {
 	if input.Declared.Gradle == nil || input.Gradle == nil || input.Gradle.Full {
 		return
 	}
 	for i, entry := range input.Unknown {
-		if entry.Reason == "UNOWNED_DIRTY_PATH" && actions[i].full != "" && slices.Contains(input.Gradle.Owned, entry.Detail) {
+		credited := entry.Reason == "UNOWNED_DIRTY_PATH" ||
+			entry.Reason == "UNINDEXED_SOURCE_PATH" && slices.Contains(input.Declared.Gradle.Languages, gradleSource[path.Ext(entry.Detail)])
+		if credited && actions[i].full != "" && slices.Contains(input.Gradle.Owned, entry.Detail) {
 			actions[i] = unknownAction{effect: EffectIgnored,
 				hint: "a Gradle module owns this path, so its tasks and its dependents' run (GMS-V0-011)"}
 		}

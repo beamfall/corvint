@@ -928,6 +928,10 @@ func testGradleSelection(input *sessiontest.Input, root string, dirty []string) 
 		selection = gradlemodules.Select(checkout.FS(), *input.Declared.Gradle, dirty, gradleObserved(*input, checkout.FS()))
 		_ = checkout.Close()
 	}
+	if selection.Full {
+		// GMS-V0-022: the reason says what runs, not only what was refused.
+		selection.Reason += "; the declared full command for " + strings.Join(input.Declared.Gradle.Languages, " and ") + " runs instead of a module selection"
+	}
 	input.Gradle = &selection
 }
 
@@ -1449,11 +1453,14 @@ func testDryRun(m sessiontest.Manifest, digest string, declared sessiontest.Decl
 	return 0
 }
 
+// testTool is the tool a receipt of this binary names.
+func testTool() string { return "corvint " + version + " (build " + build + ")" }
+
 // testExecute runs one shard. A supplied --manifest must equal the one this
 // shard recomputed (STR-V0-018); a signal kills the running group and ends
 // the shard INCOMPLETE without any fallback (STR-V0-014).
 func testExecute(ctx context.Context, root string, options testOptions, m sessiontest.Manifest, digest string, input sessiontest.Input, identify func(context.Context) (sessiontest.SourceIdentity, error), stdout, stderr io.Writer) (sessiontest.Receipt, int) {
-	tool := "corvint " + version + " (build " + build + ")"
+	tool := testTool()
 	if options.manifest != "" {
 		_, suppliedDigest, err := sessiontest.ReadManifest(options.manifest)
 		if err == nil && suppliedDigest != digest {

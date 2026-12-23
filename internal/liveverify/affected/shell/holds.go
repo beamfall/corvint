@@ -24,7 +24,7 @@ var wrapperRunners = map[string]bool{
 	"systemd-run": true, "firejail": true, "bwrap": true, "unshare": true, "nsenter": true,
 	"faketime": true, "fakeroot": true, "proot": true, "catchsegv": true, "runuser": true,
 	"setpriv": true, "prlimit": true, "numactl": true, "cgexec": true, "eatmydata": true,
-	"script": true, "su": true, "sg": true,
+	"script": true, "su": true, "sg": true, "busybox": true, "toybox": true,
 }
 
 // invocation is one command word and its operands that observe classifies.

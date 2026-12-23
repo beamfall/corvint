@@ -213,24 +213,26 @@ func globMatches(glob string, parts []string) bool {
 	return false
 }
 
-// testlessReaderUsers carries each path-literal or path-glob reader that has
-// no test of its own, and that names an unowned dirty path or one whose owner
-// is untested, or a comment-only path omitted from compilation seeds
-// (AFP-V0-3322), to the units that can exercise it (AFP-V0-495, AZU-V0-006): its
-// reverse dependents, the units whose code runs a reached command's binary and
-// theirs (AFP-V0-2992), and their test-only users and test-only runners, less a
-// unit whose declared read scope excludes the path, witnessed by the chain from
-// the reader through the smallest such path. Hidden Go paths also retain their
-// callers (AZU-V0-005). A testless unit whose declared read scope holds such a
-// path, other than through the declaration itself, is carried the same way
-// (AZU-V0-006). A reader with its own tests stays untraversed (AFP-V0-021), as
-// does one that names only other owned paths, whose change already reaches its
-// importers through their edges (a runner config's test-match literal, say). An
-// untested owner's importers need not include a reader's callers: walk those
-// callers before claiming a coverage gap. A test-less reader would otherwise drop it
-// with no selection and no unknown, so this only adds; witnesses already in
-// reached are kept. It returns every unit it traversed, which therefore is no
-// terminal selection whatever witness it keeps (AFP-V0-560), and every unit the
+// testlessReaderUsers carries each path-literal or path-glob reader that has no
+// test of its own, and that names an unowned dirty path or one whose owner is
+// untested or tested only through a launch a Python string literal names
+// (AFP-V0-884) or an import of a shell file (AFP-V0-788), or a comment-only
+// path omitted from compilation seeds (AFP-V0-3322), to the units that can
+// exercise it (AFP-V0-495, AZU-V0-006): its reverse dependents, the units whose
+// code runs a reached command's binary and theirs (AFP-V0-2992), and their
+// test-only users and test-only runners, less a unit whose declared read scope
+// excludes the path, witnessed by the chain from the reader through the
+// smallest such path. Hidden Go paths also retain their callers (AZU-V0-005). A
+// testless unit whose declared read scope holds such a path, other than through
+// the declaration itself, is carried the same way (AZU-V0-006). A reader with
+// its own tests stays untraversed (AFP-V0-021), as does one that names only
+// other owned paths, whose change already reaches its importers through their
+// edges (a runner config's test-match literal, say). An untested owner's
+// importers need not include a reader's callers: walk those callers before
+// claiming a coverage gap. A test-less reader would otherwise drop it with no
+// selection and no unknown, so this only adds; witnesses already in reached are
+// kept. It returns every unit it traversed, which therefore is no terminal
+// selection whatever witness it keeps (AFP-V0-560), and every unit the
 // traversal expands joins followed (AFP-V0-581).
 func (graph *Graph) testlessReaderUsers(reached map[string]Witness, dirty []string, followed map[string]bool) map[string]bool {
 	testless := func(id string) bool {
@@ -249,7 +251,7 @@ func (graph *Graph) testlessReaderUsers(reached map[string]Witness, dirty []stri
 	}
 	paths := make([]string, 0, len(dirty))
 	for _, path := range dirty {
-		if owner, owned := graph.owner[path]; !owned || graph.untested(owner) || graph.goCommentOnly[path] || strings.HasPrefix(owner, "go:") && hiddenPackagePath(path) {
+		if owner, owned := graph.owner[path]; !owned || graph.unprovenTested(owner) || graph.goCommentOnly[path] || strings.HasPrefix(owner, "go:") && hiddenPackagePath(path) {
 			paths = append(paths, path)
 		}
 	}
@@ -649,6 +651,12 @@ func (graph *Graph) resolves(id, dirtyPath string) bool {
 	if unit.PlacesFileNames && !strings.HasPrefix(id, "go:") && len(files) != 0 {
 		return namesFileOnlyWithin(relativeDirectory(files[0]), unit.PathTokens, dirtyPath)
 	}
+	if strings.HasPrefix(id, "python:") && dirtyPath == ChangeEvidencePath && len(unit.Tests) == 0 && len(files) != 0 {
+		return placesEvidence(relativeDirectory(files[0]), unit.PathTokens)
+	}
+	if strings.HasPrefix(id, "python:") && len(unit.Tests) == 0 && len(files) != 0 && !graph.selectsUser(id) {
+		return namesFileOnlyWithin(relativeDirectory(files[0]), unit.PathTokens, dirtyPath)
+	}
 	if !strings.HasPrefix(id, "go:") || len(files) == 0 {
 		// A unit with no files, such as a dependent nested module
 		// (AFP-V0-582), has no directory to narrow a token against.
@@ -689,6 +697,37 @@ func (graph *Graph) resolves(id, dirtyPath string) bool {
 		}
 	}
 	return false
+}
+
+// selectsUser reports whether a read by unit id can select a unit that uses it
+// (AFP-V0-883): one that imports or runs it, not a build of the whole tree
+// (`go vet ./...`), and that is not already selected for every change as an
+// unbounded reader, such as a CI job of unmodelled steps.
+func (graph *Graph) selectsUser(id string) bool {
+	for _, users := range [][]string{graph.dependents[id], graph.testUsers[id], graph.execUsers[id]} {
+		if slices.ContainsFunc(users, func(user string) bool {
+			_, unbounded := graph.causes[user]
+			return (!unbounded || graph.namesOnly[user]) && !graph.buildOnly[id][user]
+		}) {
+			return true
+		}
+	}
+	return false
+}
+
+// placesEvidence reports whether a token of a Python unit without tests, in
+// directory, places the CEM sidecar in this repository (AFP-V0-882): joined to
+// the directory, or to the root when another token climbs. A `/`-anchored
+// token is a file system path or a suffix there, not a module's root as in Go,
+// so it anchors no other token. A harness that names the sidecar of the
+// repositories it creates places none.
+func placesEvidence(directory string, tokens []string) bool {
+	climbs := slices.ContainsFunc(tokens, parentOnly)
+	parts := strings.Split(ChangeEvidencePath, "/")
+	return slices.ContainsFunc(tokens, func(value string) bool {
+		return namesPath(value, parts) && (strings.HasPrefix(value, "/") ||
+			resolvesWithin(directory, value, ChangeEvidencePath) || climbs && resolvesWithin("", value, ChangeEvidencePath))
+	})
 }
 
 // BuildLogDirectory holds the build log, one `docs/build-log/<date>-<slug>.md`

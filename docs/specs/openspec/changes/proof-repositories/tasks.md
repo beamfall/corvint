@@ -33,7 +33,7 @@ Each task names its requirement IDs and its proof.
    drawn repository that proves unusable is reported, not replaced or redrawn (H3). Requirements:
    PRR-V1-004. Proof: draw record reproduced independently from the seed and pool hashes;
    deterministic-draw and no-redraw tests.
-   Open: the draw code is tested on fixture seeds; the real draw is NOT_RUN without the tag.
+   Open: the draw code is tested on fixture seeds; the real draw from `v1.0.0-rc.4` is NOT_RUN.
 - [ ] 7 Build the drawn repositories' fault sets between the candidate tag and the freeze: generate
    and freeze 100 faults per drawn repository through FIH-V1, and freeze the 50-PR replay lists
    (A12). Schedule risk: none of this can start before the tag. Requirements: PRR-V1-006. Proof:

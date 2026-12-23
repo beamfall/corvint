@@ -75,6 +75,8 @@ func gitRaw(ctx context.Context, root string, args ...string) ([]byte, error) {
 	argv := append([]string{
 		"-c", "core.hooksPath=/dev/null", "-c", "core.fsmonitor=false", "-c", "commit.gpgsign=false", "-c", "tag.gpgsign=false",
 		"-c", "user.name=Proof Repositories", "-c", "user.email=proof-repositories@invalid",
+		// Git prints this hint for any graft file, also for the empty one below.
+		"-c", "advice.graftFileDeprecated=false",
 	}, args...)
 	c := exec.Command("git", argv...) //nolint:gosec // G204: a fixed git program without a shell, hooks, prompts or ambient GIT_ variables
 	c.Dir = root
@@ -84,7 +86,9 @@ func gitRaw(ctx context.Context, root string, args ...string) ([]byte, error) {
 			c.Env = append(c.Env, v)
 		}
 	}
-	c.Env = append(c.Env, "GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_GLOBAL="+os.DevNull, "GIT_TERMINAL_PROMPT=0", "LC_ALL=C")
+	c.Env = append(c.Env, "GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_GLOBAL="+os.DevNull, "GIT_TERMINAL_PROMPT=0", "LC_ALL=C",
+		// A local replace ref or graft must not change the history that is read.
+		"GIT_NO_REPLACE_OBJECTS=1", "GIT_GRAFT_FILE="+os.DevNull)
 	var out capture
 	c.Stdout, c.Stderr = &out, &out
 	c.WaitDelay = 5 * time.Second

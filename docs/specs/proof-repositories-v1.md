@@ -15,8 +15,8 @@ Authoritative inputs: change folder `docs/specs/openspec/changes/proof-repositor
 ## Agent digest
 - Claim: One pinned public repository per blocking runner, and one held-out repository per family drawn once by seed from sealed pools, carry the 1.0 selection proof.
 - Status: proposed (2026-11-09; V1-5827; change `proof-repositories`) / partial
-- Exists: `tools/proof-repositories`, seven named manifests, an unhashed rule and four sealed pools under `benchmarks/proof-repositories/`.
-- Blocked on: the owner's acceptance of the suite-time definition in PRR-V1-001, then the rule hash (task 4); a new flow acceptance date from the owner (PRR-V1-003); the first qualification-candidate tag (tasks 6 and 7); the owner's flow acceptances.
+- Exists: `tools/proof-repositories`, seven named manifests, a hashed rule and four sealed pools under `benchmarks/proof-repositories/`.
+- Blocked on: the real draw from `v1.0.0-rc.4` (task 6), then the fault sets (task 7); the owner's flow acceptances (PRR-V1-003).
 - Read next: Requirements; Delivery and traceability; Rollback.
 
 ## User and boundary
@@ -158,6 +158,15 @@ the 50-PR replay). A drawn repository that proves unusable MUST be reported as u
 failed check; it MUST NOT be replaced, and no family MUST be redrawn. (G12; owner decision H3
 (2026-11-10))
 
+Accepted 2026-12-23 by the owner (V1-5827): a real draw MUST read the pools in
+`benchmarks/proof-repositories/heldout/` and record itself as `draw.json` there. If any commit that a
+ref of the clone reaches holds or removes that record, also on a merged side branch, a real draw MUST
+be refused. A real draw record or drawn list MUST be refused if the `draw.json` there, on disk or in
+any such commit, has another seed or cannot be read. The tag counts as pushed only if the remote has
+it under its exact name at the same commit, and the address of the remote is not a local path or a
+`file://` URL of the clone itself or of one of its worktrees. A shallow clone MUST be refused for a
+real draw and for its proof.
+
 Earlier wording, superseded by H3: owner decision R21 (2026-11-09) named fastapi, solidus and
 payload as a fixed list, with a failing one going back to the owner with a replacement from its
 pool; A14 (decided 2026-11-09 under R42) added helm/helm with alternate go-task/task.
@@ -177,6 +186,27 @@ pool; A14 (decided 2026-11-09 under R42) added helm/helm with alternate go-task/
 - GIVEN a committed draw record for a seed
 - WHEN a second draw is requested for the same family
 - THEN it refuses with `held-out-already-drawn`
+
+**Scenario: Record deleted on a merged branch (accepted 2026-12-23 by the owner)**
+- GIVEN a draw record committed and deleted on a side branch that was then merged
+- WHEN the seed tag is moved and a second draw is requested
+- THEN it refuses with `held-out-already-drawn`
+
+**Scenario: Draw from copied pools (accepted 2026-12-23 by the owner)**
+- GIVEN a committed draw record and a copy of the sealed pools in another directory
+- WHEN the seed tag is moved and a draw from the copy is requested
+- THEN it refuses with `draw-invalid`
+
+**Scenario: Second record made by hand (accepted 2026-12-23 by the owner)**
+- GIVEN a committed draw record and a seed tag that was then moved
+- WHEN a record or a drawn list with the new seed is given to `verify-draw`, `freeze-list` or
+  `gate-heldout`
+- THEN it refuses with `held-out-already-drawn`
+
+**Scenario: Clone as its own remote (accepted 2026-12-23 by the owner)**
+- GIVEN a seed tag that exists only in the clone
+- WHEN a draw is requested with the clone's own path or `file://` URL as the remote
+- THEN it refuses with `candidate-tag-not-pushed`
 
 - `PRR-V1-005`: (proposed 2026-11-09; delivery experimental) Untouched means untouched
 
@@ -327,15 +357,22 @@ pool MUST NOT change; the draw (PRR-V1-004) reads it as sealed.
 - PRR-V1-001, an edited rule: every command that reads the rule compares it with each hash
   committed for that path on main and in the first candidate tag. A copy of the rule at another
   path, or outside a repository, has no such history; the tool does not detect that.
+- PRR-V1-004, a second draw: the tool sees only the draw record on disk and the history that the refs
+  of the clone reach. It does not see a draw that was never committed and is no longer on disk, or a
+  record that exists only in another clone or on a branch that was not fetched. It also does not see a
+  record whose commit no ref reaches any more, for example after `git reset --hard HEAD~1` or on a
+  deleted branch that was not merged. A seed tag that was moved before the record was committed is not
+  detected. The check that the remote is not the clone itself reads local paths and `file://` URLs
+  only, so the clone behind an SSH or network address passes, and so does another local clone.
 
 ## Delivery and traceability
 
 | Requirement | Task | Implementation | Evidence |
 |---|---|---|---|
-| PRR-V1-001 | 4 | `rule.go`, `suite.go`; seven repositories pass, rule not hashed | `TestGreenRate_PRR_V1_001`, `TestRuleHashMismatch_PRR_V1_001`, `TestRuleCriteria_PRR_V1_001`, `TestHashRule_PRR_V1_001_002`, `TestFreezeListNeedsHashedRule_PRR_V1_001_004`, `TestRuleStatesEveryField_PRR_V1_001`, `TestHashedRuleBinds_PRR_V1_001`, `TestEditedRuleRefusedEverywhere_PRR_V1_001`, `TestSuiteTimeIsTheMedian_PRR_V1_001`, `TestSuiteTimeLimitReadsTheMedian_PRR_V1_001`, `TestSuiteTimeRefusals_PRR_V1_001_002`, `TestSuiteTimeAccepts_PRR_V1_001_002`, `TestRuleBindsSuiteDefinition_PRR_V1_001` |
+| PRR-V1-001 | 4 | `rule.go`, `suite.go`; seven repositories pass, rule hashed 2026-12-22 | `TestGreenRate_PRR_V1_001`, `TestRuleHashMismatch_PRR_V1_001`, `TestRuleCriteria_PRR_V1_001`, `TestHashRule_PRR_V1_001_002`, `TestFreezeListNeedsHashedRule_PRR_V1_001_004`, `TestRuleStatesEveryField_PRR_V1_001`, `TestHashedRuleBinds_PRR_V1_001`, `TestEditedRuleRefusedEverywhere_PRR_V1_001`, `TestSuiteTimeIsTheMedian_PRR_V1_001`, `TestSuiteTimeLimitReadsTheMedian_PRR_V1_001`, `TestSuiteTimeRefusals_PRR_V1_001_002`, `TestSuiteTimeAccepts_PRR_V1_001_002`, `TestRuleBindsSuiteDefinition_PRR_V1_001` |
 | PRR-V1-002 | 4 | `manifest.go`, `rule.go`, `suite.go`; seven manifests, all pass | `TestObservationStates_PRR_V1_002`, `TestSwap_PRR_V1_002_010`, `TestCommittedRecords_PRR_V1_002_PRR_V1_011`, `TestHashRuleChecksSwaps_PRR_V1_002_010`, `TestSuiteTimeRefusals_PRR_V1_001_002`, `TestSuiteTimeAccepts_PRR_V1_001_002` |
 | PRR-V1-003 | 3 | `manifest.go`, `fetch.go`; image digests, six toolchain versions and flow file open | `TestPinMismatch_PRR_V1_003`, `TestPinUnavailable_PRR_V1_003`, `TestFlowFileFrozen_PRR_V1_003`, `TestMirrorNotAssumed_PRR_V1_003`, `TestFetchAtPin_PRR_V1_003`, `TestVersionRangeIsOpen_PRR_V1_003` |
-| PRR-V1-004 | 6 | `draw.go`; real draw NOT_RUN | `TestDeterministicDraw_PRR_V1_004`, `TestNoRedraw_PRR_V1_004`, `TestVerifyDraw_PRR_V1_004`, `TestDrawnList_PRR_V1_004_005`, `TestDrawIsProvedFromTag_PRR_V1_004`, `TestFreezeListNeedsHashedRule_PRR_V1_001_004`, `TestDrawEvidenceIsStated_PRR_V1_004_005`, `TestFixtureListIsMarked_PRR_V1_004`; no real seed yet |
+| PRR-V1-004 | 6 | `draw.go`; real draw NOT_RUN | `TestDeterministicDraw_PRR_V1_004`, `TestNoRedraw_PRR_V1_004`, `TestVerifyDraw_PRR_V1_004`, `TestDrawnList_PRR_V1_004_005`, `TestDrawIsProvedFromTag_PRR_V1_004`, `TestFreezeListNeedsHashedRule_PRR_V1_001_004`, `TestDrawEvidenceIsStated_PRR_V1_004_005`, `TestFixtureListIsMarked_PRR_V1_004`, `TestDrawFromTag_PRR_V1_004`, `TestMovedTagRefused_PRR_V1_004`, `TestDrawDeletedOnMergedBranch_PRR_V1_004`, `TestDrawHasOnePlace_PRR_V1_004`, `TestUnpushedTagRefused_PRR_V1_004`, `TestSecondDrawRecordRefused_PRR_V1_004`, `TestReplacedHistoryRefused_PRR_V1_004`, `TestShallowCloneProvesNoDraw_PRR_V1_004` |
 | PRR-V1-005 | 5 | `pools.go`, `draw.go`; searches recorded per entry | `TestSealPools_PRR_V1_005_011`, `TestDrawnList_PRR_V1_004_005`, `TestDrawEvidenceIsStated_PRR_V1_004_005` |
 | PRR-V1-006 | 7 | not yet built | NOT_RUN |
 | PRR-V1-007 | 8 | `heldout.go`; no held-out run yet | `TestE2EUnnarrowed_PRR_V1_007`, `TestHeldoutGate_PRR_V1_007_009`, `TestE2EInventoryIsCovered_PRR_V1_007_008` |

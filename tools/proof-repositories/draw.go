@@ -5,11 +5,13 @@ import (
 	"bytes"
 	"context"
 	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"math/big"
 	"os"
 	"path/filepath"
 	"reflect"
+	"regexp"
 	"slices"
 	"strings"
 )
@@ -115,14 +117,21 @@ func tagCommit(ctx context.Context, repo, remote, tag string) (string, error) {
 	if err != nil {
 		return "", refuse("candidate-tag-missing", "%s is not in this repository", tag)
 	}
+	if self, err := isOwnRepository(ctx, repo, remote); err != nil {
+		return "", err
+	} else if self {
+		return "", refuse("candidate-tag-not-pushed", "the remote %q is this repository", remote)
+	}
 	out, err := git(ctx, repo, "ls-remote", "--", remote, ref, ref+"^{}")
 	if err != nil {
 		return "", err
 	}
 	pushed := ""
 	for line := range strings.Lines(out) {
-		// An annotated tag also lists the commit it peels to; that one counts.
-		if fields := strings.Fields(line); len(fields) == 2 && (pushed == "" || strings.HasSuffix(fields[1], "^{}")) {
+		// Git also lists longer names that end in ref, such as a branch
+		// refs/heads/refs/tags/NAME. An annotated tag also lists the commit it
+		// peels to; that one counts.
+		if fields := strings.Fields(line); len(fields) == 2 && (fields[1] == ref && pushed == "" || fields[1] == ref+"^{}") {
 			pushed = fields[0]
 		}
 	}
@@ -130,6 +139,69 @@ func tagCommit(ctx context.Context, repo, remote, tag string) (string, error) {
 		return "", refuse("candidate-tag-not-pushed", "%s is not pushed at %s; the remote has %q", tag, local, pushed)
 	}
 	return local, nil
+}
+
+// isOwnRepository reports whether the remote is a local address of the
+// repository itself or of one of its worktrees, where every local tag looks
+// pushed. An address that is not local names no directory here.
+func isOwnRepository(ctx context.Context, repo, remote string) (bool, error) {
+	url, err := git(ctx, repo, "ls-remote", "--get-url", "--", remote)
+	if err != nil {
+		return false, err
+	}
+	top, err := git(ctx, repo, "rev-parse", "--show-toplevel")
+	if err != nil {
+		return false, err
+	}
+	dir, err := remoteDir(ctx, top, url)
+	if err != nil {
+		return false, err
+	}
+	common := func(args ...string) (os.FileInfo, error) {
+		path, err := git(ctx, top, append(args, "rev-parse", "--path-format=absolute", "--git-common-dir")...)
+		if err != nil {
+			return nil, err
+		}
+		return os.Stat(path)
+	}
+	own, err := common()
+	if err != nil {
+		return false, err
+	}
+	// Git tries these names in this order and opens the first repository.
+	for _, suffix := range []string{"/.git", "", ".git/.git", ".git"} {
+		if other, err := common("--git-dir=" + dir + suffix); err == nil {
+			return os.SameFile(own, other), nil
+		}
+	}
+	return false, nil // ls-remote decides
+}
+
+var percentByte = regexp.MustCompile(`%[0-9A-Fa-f]{2}`)
+
+// remoteDir returns the path that Git opens for a local remote address. In a
+// file URL Git decodes percent escapes, keeps invalid ones and ignores the
+// host; in a plain path it expands a leading ~.
+func remoteDir(ctx context.Context, top, address string) (string, error) {
+	dir, isURL := strings.CutPrefix(address, "file://")
+	if isURL {
+		dir = percentByte.ReplaceAllStringFunc(dir, func(escape string) string {
+			b, _ := hex.DecodeString(escape[1:])
+			return string(b)
+		})
+		if slash := strings.IndexByte(dir, '/'); slash > 0 && !filepath.IsAbs(dir) {
+			dir = dir[slash:]
+		}
+	} else if strings.HasPrefix(dir, "~") {
+		var err error
+		if dir, err = git(ctx, top, "-c", "proof.remote="+dir, "config", "--type=path", "--get", "proof.remote"); err != nil {
+			return "", err
+		}
+	}
+	if !filepath.IsAbs(dir) {
+		dir = top + "/" + dir
+	}
+	return strings.TrimRight(dir, "/"), nil
 }
 
 // repoPath returns path relative to the repository's top level, with slashes.
@@ -170,19 +242,96 @@ func atCommit(ctx context.Context, repo, commit string) reader {
 	}
 }
 
+// checkDrawPlace refuses a real draw from pools, or into a record, at another
+// place in the repository. A copy of the pools has no record beside it, so it
+// would open a second draw once the tag has moved.
+func checkDrawPlace(ctx context.Context, repo string, records ...string) error {
+	for _, path := range records {
+		if rel, err := repoPath(ctx, repo, path); err != nil {
+			return err
+		} else if rel != drawFile {
+			return refuse("draw-invalid", "a real draw reads the pools in %s and its record is %s, not %s", poolsDir, drawFile, rel)
+		}
+	}
+	return nil
+}
+
+// drawCommits lists the commits that hold or remove the draw record, from every
+// ref of the clone. --full-history also walks a merged side branch that added
+// and deleted the record, which plain git log leaves out.
+func drawCommits(ctx context.Context, repo string) ([]string, error) {
+	if shallow, err := git(ctx, repo, "rev-parse", "--is-shallow-repository"); err != nil {
+		return nil, err
+	} else if shallow != "false" {
+		return nil, refuse("history-incomplete", "a shallow clone cannot prove that no draw was committed")
+	}
+	out, err := git(ctx, repo, "log", "--all", "--full-history", "--format=%H", "--", ":(top,literal)"+drawFile)
+	return strings.Fields(out), err
+}
+
+// checkOneSeed refuses a seed when the record in its one place, on disk or in
+// any commit that drawCommits lists, has another seed or cannot be read. The
+// caller has checked that q.Pools is that place.
+func checkOneSeed(ctx context.Context, q drawRequest, seed string) error {
+	record := filepath.Join(q.Pools, "draw.json")
+	check := func(read reader, where string) error {
+		var d draw
+		if body, err := read(record); err != nil {
+			return refuse("held-out-already-drawn", "%s %s cannot be read: %v", drawFile, where, err)
+		} else if err := decodeStrict(body, &d); err != nil {
+			return refuse("held-out-already-drawn", "%s %s cannot be read: %v", drawFile, where, err)
+		}
+		if d.Seed != seed {
+			return refuse("held-out-already-drawn", "%s %s has the seed %q, not %s", drawFile, where, d.Seed, seed)
+		}
+		return nil
+	}
+	if _, err := os.Lstat(record); err == nil {
+		if err := check(boundedRead, "on disk"); err != nil {
+			return err
+		}
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	commits, err := drawCommits(ctx, q.Repo)
+	if err != nil {
+		return err
+	}
+	for _, commit := range commits {
+		held, err := git(ctx, q.Repo, "ls-tree", "--full-tree", "--name-only", commit, "--", drawFile)
+		if err != nil {
+			return err
+		}
+		if held == "" {
+			continue // the commit that deleted it
+		}
+		if err := check(atCommit(ctx, q.Repo, commit), "in commit "+commit); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 // proveDraw checks a draw record and returns the pools it was drawn from. For
-// a real draw the seed must be the first candidate tag's commit, and the pools
-// are the ones that commit holds, whatever the record or the disk says. A
+// a real draw the seed must be the first candidate tag's commit, no other seed
+// may be recorded, and the pools are the ones that commit holds, whatever the
+// record or the disk says. A
 // fixture is checked against the pools on disk and stays a fixture.
 func proveDraw(ctx context.Context, q drawRequest, d draw) ([]pool, error) {
 	read := reader(boundedRead)
 	if !d.Fixture && d.Tag == firstCandidateTag {
+		if err := checkDrawPlace(ctx, q.Repo, filepath.Join(q.Pools, "draw.json")); err != nil {
+			return nil, err
+		}
 		seed, err := tagCommit(ctx, q.Repo, q.Remote, firstCandidateTag)
 		if err != nil {
 			return nil, err
 		}
 		if d.Seed != seed {
 			return nil, refuse("seed-not-first-candidate", "the seed %s is not %s, the commit of %s", d.Seed, seed, firstCandidateTag)
+		}
+		if err := checkOneSeed(ctx, q, seed); err != nil {
+			return nil, err
 		}
 		read = atCommit(ctx, q.Repo, seed)
 	}
@@ -226,12 +375,15 @@ func proveList(ctx context.Context, q drawRequest, l drawnList, r rule) error {
 	return nil
 }
 
-// drawFromTag performs the one real draw. It refuses once any commit in the
-// repository has held the record, even if the file was deleted since.
+// drawFromTag performs the one real draw. It refuses once any commit that a ref
+// of the clone reaches has held the record, even if the file was deleted since.
 func drawFromTag(ctx context.Context, q drawRequest) (draw, error) {
 	var d draw
 	if q.Tag != firstCandidateTag {
 		return d, refuse("seed-not-first-candidate", "%q is not %s, the first pushed candidate tag", q.Tag, firstCandidateTag)
+	}
+	if err := checkDrawPlace(ctx, q.Repo, filepath.Join(q.Pools, "draw.json"), q.Out); err != nil {
+		return d, err
 	}
 	out, err := repoPath(ctx, q.Repo, q.Out)
 	if err != nil {
@@ -240,15 +392,10 @@ func drawFromTag(ctx context.Context, q drawRequest) (draw, error) {
 	if _, err := os.Lstat(q.Out); !errors.Is(err, os.ErrNotExist) {
 		return d, refuse("held-out-already-drawn", "%s exists", out)
 	}
-	if shallow, err := git(ctx, q.Repo, "rev-parse", "--is-shallow-repository"); err != nil {
+	if past, err := drawCommits(ctx, q.Repo); err != nil {
 		return d, err
-	} else if shallow != "false" {
-		return d, refuse("history-incomplete", "a shallow clone cannot prove that no draw was committed")
-	}
-	if past, err := git(ctx, q.Repo, "log", "--all", "--max-count=1", "--format=%H", "--", ":(top,literal)"+out); err != nil {
-		return d, err
-	} else if past != "" {
-		return d, refuse("held-out-already-drawn", "commit %s holds or removes %s", past, out)
+	} else if len(past) > 0 {
+		return d, refuse("held-out-already-drawn", "commit %s holds or removes %s", past[0], out)
 	}
 	seed, err := tagCommit(ctx, q.Repo, q.Remote, q.Tag)
 	if err != nil {

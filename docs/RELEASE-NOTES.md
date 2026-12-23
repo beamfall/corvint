@@ -1,10 +1,32 @@
 # Release notes
 
-## 1.0.0-rc.4 release candidate (draft; not tagged)
+## 1.0.0-rc.4 release candidate
 
-Status: draft. `v1.0.0-rc.4` is not tagged. The readiness record
-(`docs/build-log/2026-12-22-rc4-readiness.md`, RCF-V1-003) holds the tag while any row is
-`NOT_RUN` or `FAIL`. rc.4 is the M5a qualification candidate (owner decision RCF-D3).
+`v1.0.0-rc.4` is the fourth 1.0 release candidate and the M5a qualification candidate (owner
+decision RCF-D3). It makes test selection faster and narrower, stops several incomplete runs from
+being reported as passed, and promotes documentation search. It does not qualify for 1.0 final.
+
+The candidate is `FULL_COMMIT` `3e70c063821b7330383d78112eceeae6dd875fee`, Corvint 1.0.0-rc.4
+(build 274), the merge of [pull request 303](https://github.com/beamfall/corvint/pull/303), which
+corrects a release check and changes no shipped code. The tag
+points at the release-notes commit whose only parent is that commit, and the published binaries are
+built there, so they report build 275 and the notes commit. The two commits differ only in Markdown
+under `docs/`. The [readiness record](build-log/2026-12-22-rc4-readiness.md) (RCF-V1-003) holds the
+result of every readiness item and lists the checks that remained before publication. The
+[publication record](build-log/2026-12-22-rc4-publication.md) gives their results.
+
+The owner waived three readiness items for rc.4 only (chat, 2026-12-22: "do it"). Each stays
+required for 1.0:
+
+- the milestone M4 layering and release merge;
+- the remaining `source-removal` batches;
+- the recorded acceptance of Corvint's own flow links.
+
+Like rc.3, rc.4 is unsigned: `SHA256SUMS` only, publisher identity `NOT_VERIFIED`. The owner
+selected the policy of
+[decision 0433](decisions/0433-rc2-stable-signing-and-support-policy-2026-09-29.md) for rc.4 in the
+readiness record. darwin/amd64 and windows/amd64 are not release artifacts. The linux/arm64 archive
+is published, but its install lifecycle is `NOT_RUN`.
 
 ### Promoted (RCF-V1-006, RCF-V1-011)
 
@@ -72,14 +94,19 @@ with every passage verified, and the DCS-V1-404 ranking evaluation was identical
 
 ### Removed since rc.3
 
+The owner narrowed 1.0 to three products on 2026-11-09: testing, documentation and task management
+([PRODUCT-PLAN-1.0](specs/PRODUCT-PLAN-1.0.md), G22 to G27). These commands and tools fell outside
+that scope and cost build time, test time and review attention, so they were removed.
+
 The commands were `experimental`. The MCP tool name `corvint.test_validity` was `stable` in rc.3 and
 is removed all the same. Nothing replaces any of them.
 
 - `corvint test-validity` (with its `--corpus` join), `corvint test-plan` and `corvint runs`.
 - `corvint tests lint`, `corvint tests duplicates` and `corvint tests validity`. The other
   `corvint tests` subcommands stay.
-- The `corvint-test-validity-mcp` program, its `corvint.test_validity` tool, and the
-  `test-validity` tool group of `corvint mcp`, which now exits 2.
+- The `corvint-test-validity-mcp` program and its `corvint.test_validity` tool. rc.3 had already
+  removed the `test-validity` tool group of `corvint mcp`; the refusal still names
+  `corvint test-validity`, which no longer exists.
 - The runner-plugin source tools `corvint-runner-plugin`, `corvint-runner-reference` and
   `runner-qualification`. No release archive contained them.
 
@@ -294,6 +321,19 @@ corvint docs corpus build --artifact CORPUS.json > CORPUS.new.json && mv CORPUS.
   now says that behavior evidence there is not supported, with the repository and revision
   (DCP-V1-852). Every other artifact differs only in the derivation its builder engine names
   (DCP-V1-855). Rebuild with the command above.
+
+- Derivation 13: #0000 (V1-5831; the batch merge number replaces #0000). A TypeScript or JavaScript
+  input now has an `imports` relation to each repository file or package its imports resolve to, so
+  `docs_find_related` answers for those files and packages (DCP-V1-860 to DCP-V1-862). An import
+  that cannot be resolved, is outside the corpus or has no line to anchor is a gap (DCP-V1-863), as
+  are `require()` and computed `import()` calls (DCP-V1-864) and the imports of `.mts`, `.cts`,
+  `.vue` and `.svelte` files (DCP-V1-860). Records of Go inputs are unchanged. Web imports over a
+  record or output bound are one gap with their number, and the corpus still builds. The one
+  exception is a corpus so close to the output bound that this gap does not fit: it is refused, and
+  the refusal names web imports. A `corvint-corpus-input/2` manifest raises both bounds
+  (DCP-V1-866). `require()` and computed `import()` calls in `.mts`, `.cts`,
+  `.vue` and `.svelte` files are not counted. In the other file types a class or interface member
+  named `require` or `import` can be counted by mistake; no import is hidden by that. Rebuild with the command above.
 
 ### CEM 1.0 hunk-revert limits (V1-1266)
 

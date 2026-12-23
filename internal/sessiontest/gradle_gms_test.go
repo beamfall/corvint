@@ -302,3 +302,26 @@ func TestGMSV0011GradleOwnedUnownedPath(t *testing.T) {
 		t.Fatalf("full selection: scope %s err %v", m.Scope, err)
 	}
 }
+
+// GMS-V0-023: a new source file a narrowed Gradle selection owns by directory
+// runs its module's tasks; one of another language, or one outside every
+// module, still forces FULL.
+func TestGMSV0023GradleOwnedNewSource(t *testing.T) {
+	for name, want := range map[string]string{
+		"app/src/main/kotlin/New.kt": ScopeNarrowed,
+		"app/src/main/java/New.java": ScopeNarrowed,
+		"app/tool/new.py":            ScopeFull,
+		"other/New.kt":               ScopeFull,
+	} {
+		selection := &gradlemodules.Selection{Modules: []string{":app"}, Tasks: []string{":app:testDebugUnitTest"}, Why: map[string]string{":app": "changed"}, Owned: []string{"app/src/main/kotlin/New.kt", "app/src/main/java/New.java", "app/tool/new.py"}}
+		input := gradleInput(t, selection)
+		input.Unknown = []Unknown{{Reason: "UNINDEXED_SOURCE_PATH", Detail: name}}
+		if m, err := Build(input); err != nil || m.Scope != want {
+			t.Errorf("%s: scope %s err %v, want %s", name, m.Scope, err, want)
+		}
+		selection.Full = true
+		if m, err := Build(input); err != nil || m.Scope != ScopeFull {
+			t.Errorf("%s, full selection: scope %s err %v", name, m.Scope, err)
+		}
+	}
+}

@@ -54,9 +54,15 @@ different hash there is refused with `rule-hash-mismatch`, also after the file i
 deleted. A shallow clone and a repository without main are refused with `seal-ref-unreadable`. A
 rule file at another path or outside a repository has no history to compare.
 
-The seed of the real draw is the commit of `v1.0.0-rc.4`, once that tag is pushed. `verify-draw`,
-`freeze-list` and `gate-heldout` read that tag and the pools in its commit again (`--repo`,
-`--remote`, `--pools`) and recompute the draw; they do not trust the record.
+The seed of the real draw is the commit of `v1.0.0-rc.4`, once that tag is pushed. The tag
+has to be on a remote whose address is not the clone's own path or `file://` URL. The pools are read in
+`benchmarks/proof-repositories/heldout/` and the record is `draw.json` there; another place is refused
+with `draw-invalid`. A record that any commit reached by a ref of the clone held forbids another draw.
+`verify-draw`, `freeze-list` and `gate-heldout` read that tag and the pools in its commit again
+(`--repo`, `--remote`, `--pools`) and recompute the draw; they do not trust the record. If the
+`draw.json` in its place, on disk or in that history, has another seed, they refuse with
+`held-out-already-drawn`. For a real draw all four commands refuse a shallow clone with
+`history-incomplete`.
 
 `draw --fixture-seed` rehearses the draw and marks its record as a fixture. `verify-draw` and
 `freeze-list` accept it for the rehearsal, print `FIXTURE` and keep the mark; `gate-heldout`

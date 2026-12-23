@@ -229,7 +229,7 @@ nothing to the model.
 - WHEN the agent edits two files in one turn
 - THEN both paths are in session state and no text was added to the conversation
 
-- `AGT-V1-013`: (accepted 2026-12-22, decision 0603; V1-5830; delivery experimental) End-of-turn report
+- `AGT-V1-013`: (accepted 2026-12-22, decision 0603; amended 2026-12-23 by the owner (V1-5840); V1-5830; delivery experimental) End-of-turn report
 
 Source: G19, G25 item 2, owner decisions R4, R5 and R13 (2026-11-09), review fixes F1 and F19. At
 end of turn, when files changed, the hook MUST report the exact tests `corvint affected` selects for
@@ -245,6 +245,39 @@ the plan is not trustworthy.
   tree state (the same working-tree digest gets no second nudge). On Codex the same decision is
   used; that its reason reaches the model is NOT_VERIFIED. On OpenCode and Pi the report is
   printed by the host's own mechanism.
+- Every selected test passed (accepted by the owner 2026-12-22, V1-5840): when at least one test was
+  selected and every selected test has a passing receipt that counts for the current tree
+  (AGT-V1-014), the hook MUST NOT return a block decision. Nothing else changes: with no
+  test selected, with "UNKNOWN, run all" or with a selected test without a receipt that counts, the
+  block decision above stands, and changes made before the session began are still session changes.
+- Delivery of the report that does not block (V1-5840, accepted 2026-12-23 by the owner):
+  Claude Code and Codex get it as `systemMessage`, which both hosts show to the user.
+- Clarification (V1-5840 review, accepted 2026-12-23 by the owner), the strict reading of "every selected test
+  passed":
+  - A selected test has passed only when an outcome that covers it passed: its own outcome, or the
+    `declared:<language>` run that stands for it. The newest receipt that says anything about the
+    test decides, so a later FAIL of that language withdraws an earlier PASS. That a run of the whole
+    plan passed proves nothing about a test the run has no outcome for.
+  - `corvint test` does not run make targets, CI jobs, tests of a language declared without a command
+    or tests that `--line-index` leaves out. These have not passed. They hold the turn as any other
+    selected test does, and the report MUST name them as "not run by corvint test".
+  - A plan with a part it could not judge does not count as "every selected test passed", so it holds
+    the turn and the report names that part.
+  - After a full run the "UNKNOWN, run all" report MUST say that a full run of `corvint test` passed and
+    what such a run leaves out, not that every test passed.
+- Clarification (second V1-5840 review, accepted 2026-12-23 by the owner), the one block per tree state:
+  - A report that does not hold the turn MUST NOT use up the block of its tree state. A failure on the
+    same tree after such a report still gets the block, also when two hooks run at once. The same
+    passing report is printed once per tree state. After a block, nothing more is reported for that tree.
+  - A package whose tests `--line-index` leaves out or cuts down is a test that `corvint test` does not
+    run, also when the package was built and its outcome is PASS. The receipt lists it in
+    `lineNarrowed` (STR-V0-010).
+- Clarification (final V1-5840 check, accepted 2026-12-23 by the owner): a selected package that passed
+  although none of its tests ran MUST NOT hold the turn, and the report MUST name it as "built only, no test
+  ran" and MUST NOT say that every selected test passed. The receipt lists such packages in `untested`
+  (STR-V0-010). Where a receipt does not have that field or it cannot be read, a run with the pattern `^$`
+  counts as one without a test. For any other go run of such a receipt the report MUST say that the receipt
+  does not say whether a test ran, and MUST NOT say that every selected test passed.
 - An unknown `CORVINT_SELECTION` value MUST give "UNKNOWN, run all" with a reason naming the value;
   the hook does not exit 2 (R13).
 - The report uses `corvint affected` and test receipts only, not `review` (contradiction 9 below).
@@ -262,6 +295,25 @@ Claude Code (F1); that delivery is superseded.
   `stop_hook_active` true, or the working tree is unchanged since the last nudge
 - THEN the hook returns no block decision and the turn ends
 
+**Scenario: Selected test that corvint test does not run**
+- WHEN every selected package passed and a make target or a CI job is selected too
+- THEN the hook returns the block decision once for this tree, and the report names the target as "not run by
+  corvint test"
+
+**Scenario: Language suite passed, then failed**
+- WHEN a selected test file is covered by its declared language suite, which passed and then failed on the same tree
+- THEN the hook returns the block decision and the report names the file
+
+**Scenario: Every selected test passed**
+- WHEN files changed, at least one test is selected and every selected test has a passing receipt that
+  counts for the current tree
+- THEN the hook returns no block decision, and the report says that every selected test has a passing
+  receipt
+
+**Scenario: Failure after a passing report**
+- WHEN the selected tests passed, the turn ended without a block, and a test then failed on the same tree
+- THEN the next end of turn returns the block decision
+
 **Scenario: Edit missed by the after-edit hook**
 - WHEN a file is changed by a shell command that no after-edit hook saw
 - THEN the path is in the report, because the session-start commit is diffed against the working
@@ -271,7 +323,7 @@ Claude Code (F1); that delivery is superseded.
 - WHEN `CORVINT_SELECTION=go=full` is set and the turn ends with changes
 - THEN the report says "UNKNOWN, run all" with a reason naming the value, and the hook exits 0
 
-- `AGT-V1-014`: (accepted 2026-12-22, decision 0603; V1-5830; delivery experimental) Edits with no passing receipt
+- `AGT-V1-014`: (accepted 2026-12-22, decision 0603; amended 2026-12-23 by the owner (V1-5840); V1-5830; delivery experimental) Edits with no passing receipt
 
 Source: G19, G25 item 2, review fix F20, owner decision R7 (2026-11-09). The end-of-turn report MUST
 flag every changed path whose selected tests have no passing receipt covering the current tree,
@@ -279,19 +331,69 @@ read from the append-only run result record of PROD-TEST-020. The report MUST sa
 not "never ran": a run outside `corvint test` leaves no receipt. Until PROD-TEST-020 is delivered
 this requirement cannot be qualified. (The earlier title was "Edits whose tests never ran".)
 
+Ignored files (owner choice b, accepted 2026-12-22, V1-5840). A Git-ignored file outside Corvint's
+own files does not stop a receipt from counting. A receipt does not record such a file, so a change to
+it after the run is not detected. A report that counts a receipt MUST say in one
+short sentence that Git-ignored files were not checked, and MUST NOT say or imply that everything was
+checked. This covers ignored files only. An edited path in session state that is itself ignored is an
+edit Git does not show, and the strict rule below applies to it. Earlier rule, superseded: no
+receipt counted while the tree had an ignored file, so a repository with `node_modules` never had
+one that counted.
+
+Clarification (V1-5840 review, accepted 2026-12-23 by the owner). The sentence is said whenever a receipt counts,
+also when the tree has no ignored file at the end of the turn: the run may have had one that was removed
+since, and a receipt does not record that. An edited path in session state that Git ignores stays under
+the strict rule when its file is gone.
+
+Clarification (second V1-5840 review, accepted 2026-12-23 by the owner), receipts that prove no pass:
+- A receipt that names source drift, or a source identity that could not be read again, gives no pass:
+  its tests may have run on other bytes than those it names. Other reasons for INCOMPLETE leave the
+  passes of its other units. `corvint watch` MUST check for drift after its last run and record it.
+- A stored record that cannot be read (RVD-V1-010) MUST count as a run that may have failed. It holds
+  open the tests it may hold, every test when that is not known, and the report MUST name the reason
+  `run-evidence-corrupt`. A newer receipt that says something about a test clears it for that test. A
+  record whose place in the order is not known counts as the newest until the next run rebuilds the log.
+  A record known to be of another HEAD tree holds nothing.
+- A receipt that lost its outcomes, or a failed invocation without an outcome, withdraws an older pass.
+- When an invocation failed and none of its outcomes explains it, none of its units passed.
+- (Final V1-5840 check, accepted 2026-12-23 by the owner.) A receipt MUST count as a pass only when the
+  tool it records is the running binary's; the pass of a receipt with another tool or none does not count,
+  and when a test is open for that the report MUST name the reason `receipt-other-tool`.
+- (Final V1-5840 check, accepted 2026-12-23 by the owner.) A run in which no test of a package ran MUST
+  NOT clear an earlier failure, lost outcome or unreadable record of that package on the same tree. The
+  report MUST then name the full run as the command, because the narrowed run only builds the package again.
+
 Implementation note (V1-5830): a receipt records a commit and the changed paths Git reports, so it
-can count only when those account for the whole working tree. No receipt counts while the tree has a
-Git-ignored file outside Corvint's own files, a submodule, a nested repository or an index entry
-marked assume-unchanged or skip-worktree; while the session has an edit Git does not show; or when
-the session's start commit or edited paths are not fully recorded. A repository with
-`node_modules`, for example, never has a receipt that counts. The report then says "no receipt
-counts for this tree" with the reason and its code, and that a passing run does not clear the flag.
+can count only when those account for the working tree apart from its ignored files. No receipt counts
+while the tree has a submodule, a nested repository or an index entry marked assume-unchanged or
+skip-worktree; while the session has an edit Git does not show; or when the session's start commit or
+edited paths are not fully recorded. A repository nested inside an ignored directory is part of the
+ignored files. The report then says "no receipt counts for this tree" with the reason and its code,
+and that a passing run does not clear the flag.
 Receipts that could not be read give `receipts-unreadable` or `timeout` instead. An "UNKNOWN, run
 all" report counts only a full run and says "no receipt of a full run for this tree".
 
 **Scenario: Agent did not run the tests**
 - WHEN the agent edited a file and ended the turn without running its tests
 - THEN the report flags the path and repeats the command
+
+**Scenario: File saved during the run**
+- WHEN a source file changed while its tests ran and was restored afterwards
+- THEN the receipt gives no pass and the report says "no receipt"
+
+**Scenario: Damaged record**
+- WHEN a run failed after a pass on the same tree and its stored record cannot be read
+- THEN the tests it may hold are open and the report names `run-evidence-corrupt`, until a newer run passes
+
+**Scenario: Repository with ignored files**
+- WHEN the selected tests passed in a repository with `node_modules`, whether or not a file in it changed
+  after the run or all of them were removed
+- THEN the receipt counts and the report says that Git-ignored files were not checked
+
+**Scenario: Hidden change beside ignored files**
+- WHEN the tree also has a submodule, a nested repository or a hidden index entry, or the session has an
+  edit Git does not show
+- THEN the report says that no receipt counts and names the reason
 
 - `AGT-V1-015`: (accepted 2026-12-22, decision 0603; V1-5830; delivery experimental) Never runs tests, never blocks
 
@@ -325,13 +427,17 @@ kill switch state and any range notice.
 - WHEN the index is older than HEAD
 - THEN the readiness line says so and names `corvint index --if-stale`
 
-- `AGT-V1-018`: (accepted 2026-12-22, decision 0603; V1-5830; delivery experimental) Compaction restates pending tests
+- `AGT-V1-018`: (accepted 2026-12-22, decision 0603; amended 2026-12-23 by the owner (V1-5840); V1-5830; delivery experimental) Compaction restates pending tests
 
 Source: G19, owner decision R5 (2026-11-09), review fix F18. After compaction the hook MUST restate
 only the selected tests with no passing receipt for the session's changes, or nothing when none are
 pending. On Claude Code and Codex it MUST run on `SessionStart` with source `compact`, whose output
 reaches the model, not on `PostCompact` (earlier wording, superseded). The Codex source value is
 NOT_VERIFIED.
+
+Clarification (V1-5840 review, accepted 2026-12-23 by the owner). "Pending" is read as in AGT-V1-013: a selected
+test that `corvint test` does not run is pending and marked so, and a part of the change that the plan
+could not judge is restated even when no selected test is pending.
 
 **Scenario: Pending tests survive compaction**
 - WHEN compaction happens with three selected tests not yet run
@@ -366,7 +472,7 @@ calling the binary, and doctor MUST report the switch. MCP and skills are unaffe
 - WHEN `CORVINT_HOOKS=off` is exported and the agent edits a file
 - THEN no hook output appears and the binary is not called
 
-- `AGT-V1-022`: (accepted 2026-12-22, decision 0603; V1-5830; delivery experimental) Session state outside the repository
+- `AGT-V1-022`: (accepted 2026-12-22, decision 0603; amended 2026-12-23 by the owner (V1-5840); V1-5830; delivery experimental) Session state outside the repository
 
 Source: G19, product invariant 4; decided 2026-11-09 under R42, D17 and N5. Session state MUST
 live outside the repository and outside
@@ -376,19 +482,20 @@ authority or learning.
 
 Invariant 4 permits this (D17). `corvint agent hook` is a session command, not a read command,
 and the amended invariant 4 says that agent hook session state kept in the user cache directory
-is not repository or trace state. The state MUST hold only paths, commit SHAs and timestamps; it
-MUST NOT hold file content, command output or secrets. State files MUST be created readable and
+is not repository or trace state. The state MUST hold only paths, commit SHAs, timestamps, the kind
+of each record and the three values below; it MUST NOT hold file content, command output or
+secrets. State files MUST be created readable and
 writable by their owner only. `affected`, `query`, `status` and every other read verb MUST NOT
 write session state, with or without a session. Earlier wording, superseded by D17: "Whether
 invariant 4 permits this as written is an owner question."
 
-Proposed amendment (2026-12-22, awaiting the owner; not accepted): replace "The state MUST hold
-only paths, commit SHAs and timestamps" with "The state MUST hold only paths, commit SHAs,
-timestamps, the kind of each record and the three values below".
+The three values (amendment accepted by the owner 2026-12-22). Earlier wording, superseded: "The
+state MUST hold only paths, commit SHAs and timestamps".
 
 - One SHA-256 for each working tree that was reported. It covers the start commit and the names
   and bytes of the changed paths. AGT-V1-013 gives the same working-tree digest no second nudge,
-  so the digest has to be kept.
+  so the digest has to be kept. The mark `/passed` after the digest says that the reported tests had all
+  passed (second V1-5840 review, accepted 2026-12-23 by the owner).
 - A random ID beside that digest. Two hooks of one session can record the same digest at the same
   moment; the ID tells each hook whether its own record came first, so only one reports.
 - An `incomplete` marker, which holds no value. It says that an edited path was not kept, because
@@ -412,7 +519,7 @@ upstream behaviour is checked under G21).
 **Scenario: State holds no content**
 - GIVEN a session that edited a file containing a secret and ran a command that printed it
 - WHEN the session state files are read
-- THEN they contain only paths, commit SHAs and timestamps
+- THEN they contain only paths, commit SHAs, timestamps, the kind of each record and the three values above
 - AND each file is readable and writable by its owner only
 
 **Scenario: Read verb writes no state**
@@ -637,8 +744,8 @@ vocabulary no longer applies.
 
 | Requirement | Task | Implementation | Evidence |
 |---|---|---|---|
-| AGT-V1-003, AGT-V1-009, AGT-V1-012, AGT-V1-013, AGT-V1-015 to AGT-V1-022 | 4 | `internal/agenthook/`, `cmd/corvint/agent.go`, `cmd/corvint/agent_hook.go`, `cmd/corvint/repository_top_level.go`, `cmd/corvint/agent_planner_unix.go`, `cmd/corvint/agent_planner_other.go`, `cmd/corvint/agent_doctor.go` | `TestAGTV1003ArgumentRefusals`, `TestAGTV1003HookExitCode`, `TestAGTV1009DoctorChecks`, `TestAGTV1012AfterEditRecordsOnlyPathsInside`, `TestAGTV1013ReportMatchesAffected`, `TestAGTV1015NoProcessSurvives`, `TestAGTV1016TruncationAndScreen`, `TestAGTV1017ReadinessLine`, `TestAGTV1018Compaction`, `TestAGTV1020Instructions`, `TestAGTV1021KillSwitch`, `TestAGTV1022HooksLeaveTheRepositoryAlone`; no real agent run |
-| AGT-V1-014 | 5 | `internal/agenthook/receipts.go` | `TestAGTV1014Receipts`, `TestAGTV1014UnprovenTree`, `TestAGTV1014ReportNamesOpenPaths`, `TestAGTV1014UnknownCountsFullRuns`, `TestAGTV1014ReceiptFlag` |
+| AGT-V1-003, AGT-V1-009, AGT-V1-012, AGT-V1-013, AGT-V1-015 to AGT-V1-022 | 4 | `internal/agenthook/`, `cmd/corvint/agent.go`, `cmd/corvint/agent_hook.go`, `cmd/corvint/repository_top_level.go`, `cmd/corvint/agent_planner_unix.go`, `cmd/corvint/agent_planner_other.go`, `cmd/corvint/agent_doctor.go` | `TestAGTV1003ArgumentRefusals`, `TestAGTV1003HookExitCode`, `TestAGTV1009DoctorChecks`, `TestAGTV1012AfterEditRecordsOnlyPathsInside`, `TestAGTV1013ReportMatchesAffected`, `TestAGTV1013PassedTestsDoNotHoldTheTurn`, `TestAGTV1013TestsNotRunAreNamed`, `TestAGTV1013FullRunIsNotEveryTest`, `TestAGTV1013UnitsNotRunHoldTheTurn`, `TestAGTV1013QuietReportKeepsTheBlock`, `TestAGTV1013ConcurrentMixedStops`, `TestAGTV1013FailureAfterAQuietPass`, `TestAGTV1013LineNarrowedUnits`, `TestAGTV1013LineIndexUnitsHoldTheTurn`, `TestAGTV1013BuiltOnlyPackages`, `TestAGTV1013BuiltOnlyDoesNotHoldTheTurn`, `TestAGTV1013UnrecordedProof`, `TestAGTV1013ExampleWithoutOutput`, `TestAGTV1013TaggedTestIsBuiltOnly`, `TestAGTV1015NoProcessSurvives`, `TestAGTV1016TruncationAndScreen`, `TestAGTV1017ReadinessLine`, `TestAGTV1018Compaction`, `TestAGTV1018PartlyUnknownAfterCompaction`, `TestAGTV1020Instructions`, `TestAGTV1021KillSwitch`, `TestAGTV1022HooksLeaveTheRepositoryAlone`; no real agent run |
+| AGT-V1-014 | 5 | `internal/agenthook/receipts.go`, `internal/sessiontest/covers.go` | `TestAGTV1014Receipts`, `TestAGTV1014OnlyACoveringOutcomePasses`, `TestAGTV1014OutcomeCovers`, `TestAGTV1014UnprovenTree`, `TestAGTV1014ReportNamesOpenPaths`, `TestAGTV1014UnknownCountsFullRuns`, `TestAGTV1014IgnoredFilesAreNamed`, `TestAGTV1014IgnoredFiles`, `TestAGTV1014ReceiptFlag`, `TestAGTV1014RunsThatProveNoPass`, `TestAGTV1014IncompleteReasons`, `TestAGTV1014SourceDriftIsNoPass`, `TestAGTV1014WatchRecordsSourceDrift`, `TestAGTV1014DecodeRecords`, `TestAGTV1014DamagedRecords`, `TestAGTV1014DamagedRecordHoldsTheTurn`, `TestAGTV1014LostOutcomesAreNoPass`, `TestAGTV1014OtherToolIsNoPass`, `TestAGTV1014AnotherBuildIsNoPass`, `TestAGTV1014BuiltOnlyRunClearsNothing`, `TestAGTV1014BuiltOnlyRunKeepsTheFailure` |
 | AGT-V1-002, AGT-V1-004, AGT-V1-005, AGT-V1-007, AGT-V1-008, AGT-V1-010, AGT-V1-011 | 6 | binary side only: the manifest and doctor's trust step; packages not started | `TestAGTV1004Manifest`, `TestAGTV1008DoctorNamesTheCodexTrustStep`, `TestAGTV1010ManifestServers`; packages `NOT_RUN` |
 | AGT-V1-029 | 7 | not started | `NOT_RUN` |
 | AGT-V1-001, AGT-V1-006, AGT-V1-023 to AGT-V1-026 | 8 | the range notice of AGT-V1-006 in the binary; the rest not started | `TestAGTV1006VersionOutOfRange`, `TestAGTV1006Range`; qualification `NOT_RUN` |

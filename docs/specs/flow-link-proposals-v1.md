@@ -12,7 +12,7 @@ owner G14 acceptance of the change on 2026-11-18, recorded in PR #235.
 
 ## Agent digest
 - Claim: Propose flow links for human acceptance; only accepted, fresh links may narrow E2E tests.
-- Status: proposed / experimental
+- Status: proposed / experimental; both V1-5842 clarifications are accepted by the owner (2026-12-22, "approved")
 - Exists: Private proposals, terminal acceptance and the canonical-inventory plan join.
 - Blocked on: Owner self-use acceptance and external outcome qualification.
 - Read next: Requirements; Delivery and traceability; Compatibility and rollback.
@@ -204,16 +204,16 @@ obligations run the declared language command when one exists.
 
 | Requirement | Implementation | Evidence |
 | --- | --- | --- |
-| FLP-V1-001 | Unassigned, bulk and per-flow proposals | `TestFLPV1001PrivateBulkProposals`, `TestFLPV1001MixedLinksAndVariationGaps` |
+| FLP-V1-001 | Unassigned, bulk and per-flow proposals | `TestFLPV1001PrivateBulkProposals`, `TestFLPV1001MixedLinksAndVariationGaps`, `TestFLPV1001UncommittedDeclaration`, `TestFLPV1001DeclarationNotARegularFile` |
 | FLP-V1-002 | Private replacement, isolated from selection | `TestFLPV1001PrivateBulkProposals`, `TestFLPV1007AcceptedOnly` |
-| FLP-V1-003 | Versioned weights, pinned citations and absent inputs | `TestFLPV1003ConfidenceInputs`, `TestFLPV1001PrivateBulkProposals` |
+| FLP-V1-003 | Versioned weights, pinned citations and absent inputs | `TestFLPV1003ConfidenceInputs`, `TestFLPV1001PrivateBulkProposals`, `TestFLPV1003GraphBudgetScalesWithCommit`, `TestFLPV1003GraphBudgetIsBounded`, `TestFLPV1003UnbuiltGraphIsCited`, `TestFLPV1003ReachCitationStates`, `TestFLPV1003SharedImportsAreReadOnce`, `TestFLPV1003KeptBodyHonoursLimit`, `TestFLPV1003BareAbsentAllowsUnresolvedImports` |
 | FLP-V1-004 | Per-flow acceptance, absent and stale refusals | `TestFLPV1004AcceptanceCLI`, `TestFLPV1005NoAutomationAccepts` |
 | FLP-V1-005 | Terminal check before acceptance | `TestFLPV1004AcceptanceCLI`, `TestFLPV1005NoAutomationAccepts` |
 | FLP-V1-006 | Closed record and acceptance fields | `TestFLPV1006LinkRecordRoundTrip`, `TestFLPV1006MissingAcceptance`, `TestFLPV1006ClosedRecord` |
 | FLP-V1-007 | Mixed-file selection and flow tier, full fallback without inventory | `TestFLPV1007AcceptedOnly`, `TestFLPV1007PendingIntegrationNeverNarrows`, `TestFLPV1007DeclaredDiscoverySurvivesOtherInventories`, `TestFLPV1007PlaywrightConfigIdentityAtExecution`, `TestFLPV1007IntentOnlySuiteSurvivesOtherInventory`, `TestFLPV1001MixedLinksAndVariationGaps`, `TestFLPV1007StatusKeepsReviewedIntentResults` |
 | FLP-V1-008 | Tags affect proposal order only | `TestFLPV1007AcceptedOnly`, `TestFLPV1003ConfidenceInputs` |
 | FLP-V1-009 | Test blob and canonical variation bindings | `TestFLPV1009DoubtfulLinksRun`, `TestFLPV1009CanonicalVariationDigest` |
-| FLP-V1-010 | Disagreement, unknown reach, missing test or variation | `TestFLPV1009DoubtfulLinksRun`, `TestFLPV1010DanglingTest`, `TestFLPV1010UnresolvedRuntimeRetainsAcceptedTest`, `TestFLPV1010BrowserLoadedApplicationFile`, `TestFLPV1010ProjectTestDirBounds` |
+| FLP-V1-010 | Disagreement, unknown reach, missing test or variation | `TestFLPV1009DoubtfulLinksRun`, `TestFLPV1010DanglingTest`, `TestFLPV1010UnresolvedRuntimeRetainsAcceptedTest`, `TestFLPV1010BrowserLoadedApplicationFile`, `TestFLPV1010ProjectTestDirBounds`, `TestFLPV1010NoGraphNeverNarrows` |
 | FLP-V1-011 | Browser pytest instance keeps its whole-group execution obligation | `TestFLPV1007AcceptedOnly`, `TestFLPV1011DeclaredCommandRunsForBrowserGroup`, `TestFLPV1011CIBrowserGroupCheckForGoChange` |
 
 ## Storage, trust boundary and limits
@@ -234,11 +234,36 @@ Proposal generation reads immutable Git objects. It keeps the highest scores for
 test within the requested flow scope, including ties. It limits comparisons to 16,384 and output
 to 5 MiB. Equal scores sort by canonical test ID and then variation ID.
 
+Clarification (V1-5842, accepted by the owner 2026-12-22): how FLP-V1-003 cites static reach that was not
+measured, and what bounds the measurement.
+
+- The import graph of the commit is built within 1,024 Git operations plus 4 for each file and
+  directory of the commit, counting at most 400,000 of them. The bound never exceeds 1,601,024.
+  Four for each is an allowance, not a guarantee that every commit fits. The 30-minute total
+  limit, the time limit of each operation and the blob byte limits still apply.
+- `static-reach:absent` alone means the graph build finished and found no path from a declared
+  flow source to the test among the imports it could resolve. Imports it could not resolve, such
+  as a computed `import()` or an undeclared path alias, are not reported in the citation, so a
+  path through one of them can exist.
+- `static-reach:absent: import graph not built, reach not measured: CAUSE` means there was no
+  graph. CAUSE is the build's own error on one line, at most 512 bytes before an ellipsis.
+- `static-reach:absent: import graph partial, reach not fully measured: CAUSE` is kept for a build
+  that reports a problem and still returns a graph. No build does so today: it returns an error or
+  a graph, and the graph can hold unresolved imports.
+- The score, weights and formula version are the same in all three cases. Accept compares the
+  citation like any other and copies it into the link record. A cause that depends on load, such as
+  a timeout, can change between the two commands. Accept then refuses with `flow-proposals-stale`.
+- Selection takes its graph from the working tree, without a Git operation bound. A link without
+  a graph keeps its test with `link-reachability-unknown` (FLP-V1-010).
+
 The private profile is `corvint-flow-link-proposals/0`. The writer replaces the worktree's
 `<git-dir>/corvint/flow-link-proposals.json` atomically. The terminal-only command rechecks the
 reviewed records at HEAD, writes the selected records together and preserves other links.
-A missing declaration has zero eligible flow variations. A declaration without readable inventory
-cannot produce a verified candidate set.
+A missing declaration has zero eligible flow variations. Clarification (V1-5842,
+accepted by the owner 2026-12-22): that holds when neither the commit nor the working tree has the file. When only
+the working tree has it, or the commit has it as anything but a regular file, propose and accept
+fail, with or without `--flow`, and say which of the two it is. The private proposal file is left as
+it was. A declaration without readable inventory cannot produce a verified candidate set.
 
 ## Compatibility and rollback
 

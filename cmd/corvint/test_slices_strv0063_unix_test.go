@@ -25,7 +25,7 @@ func sliceFixture(t *testing.T) (root, base string) {
 		"a/helpers_test.go":      "package a\n\nimport \"testing\"\n\nfunc TestHelped(t *testing.T) { _ = fixtureValue() }\n",
 		"b/b.go":                 "package b\n\nimport \"example.test/m/a\"\n\nfunc B() int { return a.A() + 1 }\n",
 		"b/b_test.go":            "package b\n\nimport \"testing\"\n\nfunc TestB(t *testing.T) { _ = B() }\n",
-		"b/b_more_test.go":       "package b\n\nimport \"testing\"\n\nfunc TestBMore(t *testing.T) { _ = B() }\n\nfunc ExampleB() { _ = B() }\n",
+		"b/b_more_test.go":       "package b\n\nimport \"testing\"\n\nfunc TestBMore(t *testing.T) { _ = B() }\n\nfunc ExampleB() {\n\t_ = B()\n\t// Output:\n}\n",
 		sessiontest.CommandsPath: sessionDeclaration(""),
 	}
 	for name, body := range files {
@@ -95,7 +95,7 @@ func TestSTRV0063DryRunSlicesTestOnlyChanges(t *testing.T) {
 		t.Fatalf("%s is not planned: %+v", id, invocations)
 		return sessiontest.Unit{}
 	}
-	more := "package b\n\nimport \"testing\"\n\nfunc TestBMore(t *testing.T) { _ = B() + 1 }\n\nfunc ExampleB() { _ = B() }\n"
+	more := "package b\n\nimport \"testing\"\n\nfunc TestBMore(t *testing.T) { _ = B() + 1 }\n\nfunc ExampleB() {\n\t_ = B()\n\t// Output:\n}\n"
 
 	stderr, invocations := plan(map[string]string{"b/b_more_test.go": more})
 	if stderr != "corvint-test: NARROWED 1 execution units\ncorvint-test: SLICED 1 of them to the test functions of their changed test files\n"+
@@ -129,6 +129,8 @@ func TestSTRV0063DryRunSlicesTestOnlyChanges(t *testing.T) {
 		{"a package variable initialized by a call", map[string]string{"b/b_more_test.go": "package b\n\nimport \"testing\"\n\nvar shared = B()\n\nfunc TestBMore(t *testing.T) { _ = shared }\n"},
 			"go:example.test/m/b", "whole: b/b_more_test.go initializes shared with a call"},
 		{"no test function", map[string]string{"b/b_more_test.go": "package b\n\nfunc unused() {}\n"},
+			"go:example.test/m/b", "whole: the changed test files declare no test function"},
+		{"only an example that go test does not run", map[string]string{"b/b_more_test.go": "package b\n\nfunc ExampleB() { _ = B() }\n"},
 			"go:example.test/m/b", "whole: the changed test files declare no test function"},
 		{"a file that does not parse", map[string]string{"b/b_more_test.go": "package b\n\nfunc TestBMore(\n"},
 			"go:example.test/m/b", "whole: b/b_more_test.go does not parse"},
