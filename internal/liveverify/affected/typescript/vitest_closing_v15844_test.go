@@ -228,11 +228,20 @@ func TestVitestHashInText_V1_5844(t *testing.T) {
 		{"a.sh", "x=\"$(echo \"a\n # b\")\"" + run},
 		{"a.sh", "echo `echo # b`" + run},
 		{"Makefile", "x:\n\techo a\\\n\t# b" + run},
+		{"a.sh", "echo $$'a\\' 'x # y'" + run},
+		{"a.sh", "echo \\$'a\\' 'x # y'" + run},
+		{"a.sh", "echo $\\\n$'a\\' 'x # y'" + run},
+		{"ci.yml", step + "|\n        echo $$'a\\' 'x # y'" + run},
 		{"a.ps1", "echo \"a`\" # b\"" + run},
 		{"a.ps1", "echo \"C:\\\" ; echo \"x # y\"" + run},
 		{"a.ps1", "<# a\n#> npx vitest run --config config/unit.ts\n"},
 		{"a.fish", "echo 'a\\' # b'" + run},
 		{"ci.yml", "a:\n  - runs-on: windows-latest\n    run: |\n        echo \"C:\\\" ; echo \"x # y\"" + run},
+		{"ci.yml", "a:\n  - shell: pwsh\n    run: |\n        cd C:\\'x # y'" + run},
+		{"ci.yml", "a:\n  - run: |\n        cd C:\\'x # y'" + run + "    shell: pwsh\n"},
+		{"ci.yml", "a:\n  - shell: cmd\n    run: |\n        echo a # b" + run},
+		{"ci.yml", "a:\n  - run: |\n        echo a # b" + run + "    shell: \"cmd\"\n"},
+		{"ci.yml", "vmImage: windows-latest\nsteps:\n  - script: |\n        echo a # b" + run},
 		{"ci.yml", step + "|\n        <# a\n        #> npx vitest run --config config/unit.ts\n"},
 		// Where a value of YAML ends.
 		{"ci.yml", "a:\n  - run: |\n      echo b\n    name: Dog's\n  - run: 'echo \"x # y\" && npx vitest run --config config/unit.ts'\n"},
@@ -296,6 +305,10 @@ func TestVitestHashInText_V1_5844(t *testing.T) {
 		{"Dockerfile", "RUN a \\\n  # it's vitest --config x\n  && b\n# vitest --config x\n"},
 		{"ci.yml", "a:\n  b:\n    # vitest --config x\n    c: \"d\"\n"},
 		{"a.toml", "# vitest --config x\na = \"b\" # vitest --config x\n"},
+		{"a.sh", "$'a\\'b' # vitest --config x\nx $'a' # vitest --config x\n"},
+		{"ci.yml", "a:\n  - shell: pwsh\n    run: |\n        echo 'x' # vitest --config x\n"},
+		{"ci.yml", "runs-on: windows-latest\na:\n  - run: |\n        # vitest --config x\n        npx vitest run\n"},
+		{"ci.yml", "a:\n  script: |\n    # vitest --config x\n    npx vitest run\n"},
 	} {
 		if at, token := read.commandFile(row.name, row.body); token != "" {
 			t.Errorf("%s %q is refused at %d, %q", row.name, row.body, at, token)

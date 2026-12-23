@@ -348,3 +348,28 @@ test.
 
 The twelve merges and 29 one-line edits measured above were planned again with the code before and
 after this repair. Every plan has the same tests, unknowns and scope.
+
+## Review 4 repair
+
+- **Only a config that the runner finds by itself ends the outward search** (`TJAA-V0-1190`). The
+  deepest folder with any config used to win, so `packages/web/vitest.config.e2e.ts` hid the root
+  `vitest.config.ts` that a plain run loads there, and a change to the root file dropped the test.
+  Jest and every other runner had the same fault. Now a config with another name is kept, the
+  search goes on, and the two together raise `typescript:test-runner-ambiguous`, as two configs in
+  one folder already did.
+- **One table of names per runner**, `defaultConfigNames`, from the documentation of each.
+  `foundVitestConfig` reads it too. WebdriverIO and the Storybook test-runner are not in it, because
+  no name was found that is stated for certain. Leaving a name out keeps more tests.
+- **A text laid out over lines is one text** when it is checked for a script pattern or for a script
+  it does not spell out. That covers a line with a mark at its end and every value of YAML but a
+  `|` block. Refusing any line that ends in `run` was the other choice. It would refuse a plain
+  `pnpm run \` with a known script below it, and miss a `pnpm` with the pattern alone.
+- **`$'` is a quote of its own only at the start of a word or after `=`.** In `$$'a\'` and `\$'a\'`
+  the dollar belongs to what stands before it. The reader keeps the text there.
+- **A backslash in a block of a Windows workflow keeps the text**, since PowerShell takes it as a
+  letter. A step for `cmd` keeps all of it: `#` starts no comment there.
+
+The root and a folder directly below it count as equally near. That is how the folders were compared
+before, and it can only add an unknown, so it stays and the requirement now says it.
+
+43 small changes to the new guards each fail a test.

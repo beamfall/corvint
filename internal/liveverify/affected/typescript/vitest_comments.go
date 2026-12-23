@@ -17,8 +17,12 @@ var (
 	yamlScalar = regexp.MustCompile(`(?:^|\s)[|>][0-9+-]*$`)
 	// plainComment matches where a comment starts in a value without quotes.
 	plainComment = regexp.MustCompile(`(?:^|\s)#`)
-	// windowsShells matches what a YAML file needs to give a step to a shell whose `\` is a letter.
+	// windowsShells matches what a YAML file needs to give a step to a shell whose `\` is a letter
+	// and whose escape is another one.
 	windowsShells = regexp.MustCompile(`(?i)windows|pwsh|powershell|\bcmd\b`)
+	// batchSteps matches a step that cmd runs, where `#` starts no comment. A `script` item is one on
+	// a Windows host.
+	batchSteps = regexp.MustCompile(`(?mi)^\s*(?:-\s+)?["']?(?:shell["']?\s*:.*\bcmd\b|script["']?\s*:)`)
 )
 
 // commentReader follows the quotes of a text from line to line, by the rules of a POSIX shell.
@@ -62,6 +66,8 @@ func (read *commentReader) cut(line string) string {
 			read.quote, read.opened = character, index
 			if character == '\'' && index > 0 && line[index-1] == '$' {
 				read.quote = '$'
+				// After another character the `$` may belong to that one, as in `$$'` and `\$'`.
+				read.doubt = read.doubt || index == 1 && read.joined || index > 1 && !strings.ContainsRune(" \t=", rune(line[index-2]))
 			}
 		case character == '#' && starts:
 			read.doubt = read.doubt || unclosed(line[:index]) || strings.Contains(line[index:], "#>")
@@ -86,7 +92,8 @@ func withoutComments(kind commandKind, name string, lines []string) []string {
 		return lines // quotes and comments of their own
 	}
 	if kind == yamlText {
-		return yamlWithoutComments(lines, windowsShells.MatchString(body))
+		windows := windowsShells.MatchString(body)
+		return yamlWithoutComments(lines, windows, windows && batchSteps.MatchString(body))
 	}
 	read := commentReader{apart: kind != shellText}
 	clean := make([]string, 0, len(lines))
@@ -100,9 +107,22 @@ func withoutComments(kind commandKind, name string, lines []string) []string {
 	return clean
 }
 
+// yamlValue returns the value of a key or list item that starts in the line and the column of that
+// key or item. Any other line is its own value.
+func yamlValue(line string) (at int, value string, known bool) {
+	if key := yamlKey.FindStringSubmatch(line); key != nil && strings.Count(line[:len(line)-len(key[3])], `"`)%2 == 0 && strings.Count(line[:len(line)-len(key[3])], "'")%2 == 0 {
+		return len(key[1]), key[3], !strings.HasPrefix(key[3], "- ")
+	}
+	if item := yamlItem.FindStringSubmatch(line); item != nil {
+		return len(item[1]), item[2], !strings.HasPrefix(item[2], "- ")
+	}
+	text := strings.TrimLeft(line, " ")
+	return len(line) - len(text), text, false
+}
+
 // yamlWithoutComments follows the values of a YAML file. A block of text is a script of its own; a
 // quoted value can go on in the lines below; the first ` #` ends any other value.
-func yamlWithoutComments(lines []string, windows bool) []string {
+func yamlWithoutComments(lines []string, windows, batch bool) []string {
 	clean := make([]string, 0, len(lines))
 	column := -1    // of the key or item whose block of text this is
 	unsure := false // whether a quoted value above may go on
@@ -111,7 +131,7 @@ func yamlWithoutComments(lines []string, windows bool) []string {
 		line = strings.TrimSuffix(line, "\r")
 		text := strings.TrimLeft(line, " ")
 		if column >= 0 && (text == "" || len(line)-len(text) > column) {
-			read.doubt = read.doubt || windows && (strings.Contains(line, `\"`) || strings.Contains(line, "`"))
+			read.doubt = read.doubt || batch || windows && strings.ContainsAny(line, "\\`")
 			clean = append(clean, read.cut(line))
 			continue
 		}
@@ -122,16 +142,7 @@ func yamlWithoutComments(lines []string, windows bool) []string {
 			clean = append(clean, read.cut(line))
 			continue
 		}
-		at, value := len(line)-len(text), text
-		known := true
-		if key := yamlKey.FindStringSubmatch(line); key != nil && strings.Count(line[:len(line)-len(key[3])], `"`)%2 == 0 && strings.Count(line[:len(line)-len(key[3])], "'")%2 == 0 {
-			at, value = len(key[1]), key[3]
-		} else if item := yamlItem.FindStringSubmatch(line); item != nil {
-			at, value = len(item[1]), item[2]
-		} else {
-			known = false
-		}
-		known = known && !strings.HasPrefix(value, "- ")
+		at, value, known := yamlValue(line)
 		start := len(line) - len(value)
 		plain := known && value != "" && !strings.ContainsRune("\"'[{&!*?-", rune(value[0]))
 		read = commentReader{doubt: unsure, strict: true}

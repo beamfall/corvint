@@ -1924,9 +1924,10 @@ with its reason.
 - `TJAA-V0-1175`: (proposed; V1-5844) The config of a folder is its file named exactly
   `vitest.config.` and `ts`, `mts`, `cts`, `js`, `mjs` or `cjs`, or its `vite.config.*` when no such
   file is beside it and a Vitest test is below it. A `vitest.config.*` with another name, such as
-  `vitest.config.e2e.ts`, MUST be read as a config and MUST NOT stand in for one of those. With
-  proven configs, an aliased import of a file that is not a source module, such as a style sheet,
-  MUST take the reason and site its relative spelling has.
+  `vitest.config.e2e.ts`, MUST be read as a config. It MUST NOT stand in for one of those, neither
+  beside it nor in a folder above it (`TJAA-V0-1190`). With proven configs, an aliased import of a
+  file that is not a source module, such as a style sheet, MUST take the reason and site its
+  relative spelling has.
 - `TJAA-V0-1176`: (proposed; V1-5844) A Vitest config is not proven when it has a computed, array or
   overlapping alias, an alias key that holds `:`, a spread, a merged or computed export, an escaped
   name, a non-empty `plugins` list, or one of the names `environments`, `extends`, `projects`,
@@ -1937,10 +1938,12 @@ with its reason.
   specifier or flag that stopped the proof. The TypeScript suite then stays selected.
 - `TJAA-V0-1178`: (proposed; V1-5844) A change to an alias config, a config it references or
   extends, or a Vitest or Vite config MUST keep every test it governs: they are selected, or the
-  plan has an unknown that keeps the suite. A Vitest or Vite config that `TJAA-V0-1189` refuses
+  plan has an unknown that keeps the suite. `TJAA-V0-1190` says which configs govern a test when
+  folders above it hold more than one. A Vitest or Vite config that `TJAA-V0-1189` refuses
   raises its unknown for every change, so a file that such a config names keeps the suite as well.
-  Limit: a file that a literal value of an accepted option names, such as one below `publicDir`, is
-  not followed.
+  Limits: a file that a literal value of an accepted option names, such as one below `publicDir`, is
+  not followed; a config that only a run in a folder further down names, by `--config`, does not
+  govern the tests of a folder with a config of its own.
 - `TJAA-V0-1179`: (proposed; V1-5844) A fault check MUST hold the narrowed selection against an
   import closure computed without the adapter, for static, re-exported, type-only and dynamic
   aliased imports, and for the mock loaders of `vi` and `jest` with an aliased and a relative name.
@@ -2017,6 +2020,30 @@ with its reason.
   against the code, `vitest_soundness_v15844_test.go` and
   `TestGraphCacheReadsVitestInvocations_V1_5844`. Rollback: they go with `1173` to `1179` and
   `1184`, which are unsound without them.
+- `TJAA-V0-1190`: (proposed; V1-5844) A test is governed by the configs of its runner in the nearest
+  folder that has one with a name on the list below, which is a name that the runner finds by
+  itself, and by every other config of that runner in that folder or between it and the test. When
+  no folder above the test has a config with such a name, every config of the runner above it
+  governs it. Such another config, for example `vitest.config.e2e.ts` or `jest.config.e2e.js`, is
+  read only when a run names it, so it MUST NOT end the search. The root and a folder directly below
+  it count as equally near, so configs in both govern. More than one governing config MUST
+  raise `typescript:test-runner-ambiguous` at the test, as two in one folder do.
+  Evidence: `nearest_configs_v15844_test.go`, which also holds the list below against the code.
+  Rollback: `nearestConfigs` takes the deepest folder again, which drops tests.
+
+### Closed list of TJAA-V0-1190 (V1-5844)
+
+Proposed, and part of that requirement. The names are those that the documentation of each runner
+states. A runner that is not listed has no such name here, so none of its configs hides another.
+
+- Vitest: `vitest.config.` or `vite.config.`, and then `ts`, `mts`, `cts`, `js`, `mjs` or `cjs`.
+- Jest: `jest.config.` and `js`, `ts`, `mjs`, `mts`, `cjs`, `cts` or `json`.
+- Playwright Test: `playwright.config.` and `ts`, `js`, `mts`, `mjs`, `cts` or `cjs`.
+- Cypress: `cypress.config.` and `js`, `ts`, `mjs` or `cjs`.
+- Nightwatch: `nightwatch.conf.js` and `nightwatch.json`.
+- Detox: `.detoxrc`, `.detoxrc.js`, `.detoxrc.json`, `detox.config.js` and `detox.config.json`.
+- Mocha: `.mocharc.` and `cjs`, `js`, `mjs`, `yaml`, `yml`, `jsonc` or `json`.
+- TestCafe: `.testcaferc.` and `js`, `cjs` or `json`.
 
 ### Closed lists of TJAA-V0-1188 (V1-5844)
 
@@ -2052,7 +2079,8 @@ the first `:`, or by a `*` pattern. A script reaches Vitest when its text names 
 that does, in a segment that is neither `install` nor `deaf`. A package manager that is told to run
 a name starting with `$`, `%`, `{` or a backtick is refused where any script reaches Vitest. So is
 one that is told to run a `/pattern/`, quoted or not, or that is `pnpm` with such a word anywhere
-after it: pnpm runs every script that the pattern matches.
+after it: pnpm runs every script that the pattern matches. These two rules read a line that ends in
+`\`, `^` or a backtick as one with the next, and any value of YAML but a `|` block as one line.
 
 - Binaries: `vitest`, `node_modules/.bin/vitest`, `./node_modules/.bin/vitest`.
 - Runners: `npx --no-install`, `npx --no`, `npx --yes`, `npx -y`, `npx`, `npm exec --`, `npm
@@ -2136,8 +2164,11 @@ listed, or it is a TypeScript or JavaScript project config or `.corvint/test-inv
   where it surely starts a comment: at the start of a word, outside every quote, those opened on
   earlier lines included, with a backslash taken as an escape. In YAML a block of text is a script
   of its own, and in another value the comment starts after the value. Where the reader cannot tell,
-  the `#` and all after it, in the lines below too, stay text. In `.bat`, `.cmd`, `.ps1` and `.fish`
-  files no line is cut.
+  the `#` and all after it, in the lines below too, stay text. That is so after a `$'` that does not
+  start a word or follow a `=`. It is so too in a block of text of a YAML file that names Windows,
+  PowerShell or `cmd`, after a backslash or a backtick, and in all of the block when the file has a
+  step for `cmd` or a `script` key. In `.bat`, `.cmd`, `.ps1` and `.fish` files no line is cut. In a
+  program file a line that starts with `//`, `#`, or `*` and a blank is taken as a comment.
 - TOML: a table header or a key may name a script; any other line that names one is refused.
 - Any other file: a line that names `vitest` is refused, and one that names a script is when the
   file holds a flag, `$`, `%`, a backtick, `{` or a backslash.
@@ -2160,7 +2191,8 @@ variables; a program that starts a script by a call this reader does not know; t
 runs in; a shell alias, function or replaced binary; a setting that an accepted SETTING changes in a
 program that is not Vitest; a comment line of a program file that is text there, such as one inside
 a string of several lines; the `escape` directive of a Dockerfile; a `/pattern/` that stands apart
-from `run` in a list of words.
+from `run` in a list of words; a text that fish or JavaScript reads inside another file, whose
+quotes are taken as those of a shell; a Rust attribute, which starts with `#`, before a start.
 
 The cost: a script or CI step that starts Vitest through a wrapper is refused, however harmless.
 `cross-env`, `turbo run test`, `pnpm -r test`, `pnpm --filter web test`, `run-s`, `concurrently`,
@@ -2639,8 +2671,9 @@ persisted; run-identity documents carrying `corvint-test-closure/0` digests are 
 | `TJAA-V0-1170`, `TJAA-V0-1171`, `TJAA-V0-1172` (V1-5844) | `TestSolutionConfigAliasNarrowsVitest_V1_5844`, `TestSolutionConfigReferences_V1_5844` in `vitest_aliases_v15844_test.go`; `typeScriptSolution`, `solutionAliases`, `typeScriptChainProgram`, `resolveMembers` in `solution_aliases.go` | proposed |
 | `TJAA-V0-1173`, `TJAA-V0-1174`, `TJAA-V0-1175`, `TJAA-V0-1176`, `TJAA-V0-1177` (V1-5844) | `TestVitestAliasRefusalsAreNamed_V1_5844`, `TestVitestAliasFallbacks_V1_5844` in `vitest_aliases_v15844_test.go`; `TestVitestConfigNames_V1_5844` in `vitest_closing_v15844_test.go`; `foundVitestConfig` in `vitest_options.go`; `proveVitestAliases`, `readVitestAliases`, `compare` in `vitest_aliases.go` | proposed |
 | `TJAA-V0-1178`, `TJAA-V0-1179` (V1-5844) | `TestAliasConfigChangeKeepsSuite_V1_5844`, `TestVitestAliasFaultCheck_V1_5844` in `vitest_aliases_v15844_test.go` | proposed |
-| `TJAA-V0-1188` (V1-5844) | `TestVitestStartsOutsideTheGrammar_V1_5844`, `TestVitestCommandGrammar_V1_5844`, `TestVitestCommandFiles_V1_5844`, `TestVitestClosedListsMatchTheSpec_V1_5844` in `vitest_closed_v15844_test.go`; `TestVitestWorkspaceFiles_V1_5844`, `TestVitestTypeImportIsOneClause_V1_5844`, `TestVitestHashInText_V1_5844`, `TestVitestScriptPattern_V1_5844` in `vitest_closing_v15844_test.go`; `commandSegments`, `segment`, `arguments` in `vitest_commands.go`; `withoutComments` in `vitest_comments.go`; `vitestInvocationBlocker` in `vitest_invocations.go` | proposed |
+| `TJAA-V0-1188` (V1-5844) | `TestVitestStartsOutsideTheGrammar_V1_5844`, `TestVitestCommandGrammar_V1_5844`, `TestVitestCommandFiles_V1_5844`, `TestVitestClosedListsMatchTheSpec_V1_5844` in `vitest_closed_v15844_test.go`; `TestVitestWorkspaceFiles_V1_5844`, `TestVitestTypeImportIsOneClause_V1_5844`, `TestVitestHashInText_V1_5844`, `TestVitestScriptPattern_V1_5844` in `vitest_closing_v15844_test.go`; `TestVitestScriptPatternOverLines_V1_5844` in `vitest_wrapped_v15844_test.go`; `commandSegments`, `segment`, `arguments` in `vitest_commands.go`; `withoutComments` in `vitest_comments.go`; `vitestInvocationBlocker`, `wrappedLines` in `vitest_invocations.go` | proposed |
 | `TJAA-V0-1189` (V1-5844) | `TestVitestOptionValuesAreLiterals_V1_5844`, `TestVitestClosedListsMatchTheSpec_V1_5844` in `vitest_closed_v15844_test.go`; `TestVitestOptionFilesAreNotSilent_V1_5844` in `vitest_soundness_v15844_test.go`; `vitestUnreadOption`, `vitestLiteral`, `vitestPreamble` in `vitest_options.go` | proposed |
+| `TJAA-V0-1190` (V1-5844) | `TestNamedConfigDoesNotHideTheFoundOne_V1_5844`, `TestFoundConfigHidesThoseAbove_V1_5844`, `TestNearestConfigs_V1_5844`, `TestNamedBrowserConfigDoesNotHideTheFoundOne_V1_5844` in `nearest_configs_v15844_test.go`; `nearestConfigs`, `defaultConfigNames` in `typescript.go` | proposed |
 | `TJAA-V0-1180`, `TJAA-V0-1181` (V1-5801) | `TestLiteralImportCallIsAnEdge_TJAAV01180` in `module_kinds_v15801_test.go`; `TestScanImportsSeparatesImportTypesAndLiteralTextFromDynamicImports`, `TestDynamicImportWithCommentBeforeParenthesisRaisesFrontier` in `typescript_test.go`; `scanImportCall`, `exactImportCall` in `typescript.go` | proposed |
 | `TJAA-V0-1182`, `TJAA-V0-1183` (V1-5801) | `TestAssetImportIsAnEdge_TJAAV01182` in `module_kinds_v15801_test.go`; `leafModules`, `leafStylesheet` in `source_proofs.go` | proposed |
 | `TJAA-V0-1184`, `TJAA-V0-1185` (V1-5801) | `TestStoryLeftOutByVitestIsAModule_TJAAV01185` in `module_kinds_v15801_test.go`; `readVitestMembership`, `leavesOut`, `storyOnly` in `vitest_membership.go` | proposed |

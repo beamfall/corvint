@@ -1284,22 +1284,50 @@ func possibleRunners(relative string, configs []config, scopes []packageScope) m
 	return runners
 }
 
+// defaultConfigNames are, by runner, the names of the configs it finds by itself, from its own
+// documentation (TJAA-V0-1190). A runner that is not here has none that its documentation states
+// for certain, so no config of it hides another.
+var defaultConfigNames = map[string]map[string]bool{
+	runnerVitest: stringSet([]string{ // vitest.dev/config
+		"vitest.config.ts", "vitest.config.mts", "vitest.config.cts", "vitest.config.js", "vitest.config.mjs", "vitest.config.cjs",
+		"vite.config.ts", "vite.config.mts", "vite.config.cts", "vite.config.js", "vite.config.mjs", "vite.config.cjs",
+	}),
+	runnerJest: stringSet([]string{ // jestjs.io/docs/configuration
+		"jest.config.js", "jest.config.ts", "jest.config.mjs", "jest.config.mts", "jest.config.cjs", "jest.config.cts", "jest.config.json",
+	}),
+	runnerPlaywright: stringSet([]string{ // playwright.dev/docs/test-cli
+		"playwright.config.ts", "playwright.config.js", "playwright.config.mts", "playwright.config.mjs", "playwright.config.cts", "playwright.config.cjs",
+	}),
+	runnerCypress: stringSet([]string{ // docs.cypress.io/app/references/configuration
+		"cypress.config.js", "cypress.config.ts", "cypress.config.mjs", "cypress.config.cjs",
+	}),
+	runnerNightwatch: stringSet([]string{"nightwatch.conf.js", "nightwatch.json"}), // nightwatchjs.org/guide/configuration/overview.html
+	runnerDetox: stringSet([]string{ // wix.github.io/Detox/docs/config/overview
+		".detoxrc.js", ".detoxrc.json", ".detoxrc", "detox.config.js", "detox.config.json",
+	}),
+	runnerMocha: stringSet([]string{ // mochajs.org/running/configuring
+		".mocharc.cjs", ".mocharc.js", ".mocharc.mjs", ".mocharc.yaml", ".mocharc.yml", ".mocharc.jsonc", ".mocharc.json",
+	}),
+	runnerTestCafe: stringSet([]string{".testcaferc.js", ".testcaferc.cjs", ".testcaferc.json"}), // testcafe.io, configuration file
+}
+
+// nearestConfigs returns the configs that may govern a file: those of the nearest folder with one
+// that the runner finds by itself, and any other config from there down to the file, which a run may
+// name (TJAA-V0-1190).
 func nearestConfigs(relative, runner string, configs []config) []string {
-	best := -1
+	governs := func(config config) bool { return config.runner == runner && inside(relative, config.directory) }
+	depth := func(config config) int { return len(strings.Split(config.directory, "/")) }
+	found := 0
+	for _, config := range configs {
+		if governs(config) && defaultConfigNames[runner][path.Base(config.path)] {
+			found = max(found, depth(config))
+		}
+	}
 	paths := make([]string, 0, 2)
 	for _, config := range configs {
-		if config.runner != runner || !inside(relative, config.directory) {
-			continue
+		if governs(config) && depth(config) >= found {
+			paths = append(paths, config.path)
 		}
-		depth := len(strings.Split(config.directory, "/"))
-		if depth < best {
-			continue
-		}
-		if depth > best {
-			best = depth
-			paths = paths[:0]
-		}
-		paths = append(paths, config.path)
 	}
 	sort.Strings(paths)
 	return paths

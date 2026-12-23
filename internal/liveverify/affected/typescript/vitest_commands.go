@@ -36,6 +36,8 @@ var (
 
 	// scriptPattern matches a '/pattern/', which pnpm takes for every script whose name it matches.
 	scriptPattern = regexp.MustCompile("\\b(?:pnpm\\b|(?:npm|yarn|bun)\\b[^;&|\n]*\\s(?:run|run-script)\\b)[^;&|\n]*\\s(?:/[^\\s\"';&|]*/|\"/[^\"\n]*/\"|'/[^'\n]*/')(?:[\\s\"'`;&|)]|$)")
+	// lineContinued matches the end of a line that goes on in the next one, in any of the shells.
+	lineContinued = regexp.MustCompile("[\\\\^`]\r?\n")
 	// listedPattern matches the same in a list of words.
 	listedPattern = regexp.MustCompile(`"run(?:-script)?"\s*,\s*"/[^"\n]*/"`)
 
@@ -197,13 +199,18 @@ func (read vitestInvocations) names(text string) bool {
 }
 
 // matches reports a text that runs scripts by a pattern. unnamed reports one that runs a script it
-// does not spell out in any way.
+// does not spell out in any way. A line that a mark at its end continues is one with the next, with
+// a blank in between or without one, as the shells differ in that.
 func (read vitestInvocations) matches(text string) bool {
-	return len(read.scripts) != 0 && scriptPattern.MatchString(text)
+	return len(read.scripts) != 0 && continued(scriptPattern, text)
 }
 
 func (read vitestInvocations) unnamed(text string) bool {
-	return read.matches(text) || len(read.scripts) != 0 && unnamedScript.MatchString(text)
+	return read.matches(text) || len(read.scripts) != 0 && continued(unnamedScript, text)
+}
+
+func continued(pattern *regexp.Regexp, text string) bool {
+	return pattern.MatchString(lineContinued.ReplaceAllString(text, " ")) || pattern.MatchString(lineContinued.ReplaceAllString(text, ""))
 }
 
 func globMatches(pattern, name string) bool {

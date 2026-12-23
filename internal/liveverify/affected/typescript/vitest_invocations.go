@@ -35,6 +35,10 @@ var (
 	yamlKey   = regexp.MustCompile(`^(\s*(?:-\s+)*)["']?([\w./-]+)["']?\s*:(?:\s+(.*))?$`)
 	yamlItem  = regexp.MustCompile(`^(\s*)-\s+(.*)$`)
 	yamlBlock = regexp.MustCompile(`^\|[+-]?$`)
+	// yamlEmpty matches a value that is in the lines below: none, or an anchor or a tag alone.
+	yamlEmpty = regexp.MustCompile(`^(?:[&!]\S*\s*)*$`)
+	// managerNamed matches a file that may tell a program to run a package script.
+	managerNamed = regexp.MustCompile(`\b(?:npm|pnpm|yarn|bun|npx|bunx)\b|--run\b`)
 	// yamlCommands are the keys whose text a CI service gives to a shell; the text of yamlLabels names things.
 	yamlCommands = stringSet([]string{"run", "script", "before_script", "after_script"})
 	yamlLabels   = stringSet([]string{"name", "description", "title", "needs", "stage", "stages", "group"})
@@ -432,7 +436,7 @@ func commandFileKind(name, body string) commandKind {
 // commandFile reads a shell, YAML, Make, Docker, TOML or other file line by line. Each line that
 // names Vitest or a script has to be, by the rules of its kind, one whole line of the grammar.
 func (read vitestInvocations) commandFile(name, body string) (int, string) {
-	if !read.names(body) && !nodeOptions.MatchString(body) && !read.unnamed(body) {
+	if !read.names(body) && !nodeOptions.MatchString(body) && !(len(read.scripts) != 0 && managerNamed.MatchString(body)) {
 		return 0, ""
 	}
 	kind := commandFileKind(name, body)
@@ -452,6 +456,11 @@ func (read vitestInvocations) commandFile(name, body string) (int, string) {
 	}
 	given := kind == plainText && passedOn.MatchString(clean)
 	refused := kind == yamlText && yamlArguments.MatchString(clean) || kind != plainText && strings.Contains(clean, "<<")
+	for _, wrapped := range wrappedLines(kind, lines) {
+		if read.unnamed(wrapped.text) {
+			return offsets[wrapped.line], "script"
+		}
+	}
 	for index, line := range lines {
 		if !read.names(line) && !read.unnamed(line) {
 			continue
@@ -496,9 +505,77 @@ func (read vitestInvocations) commandFile(name, body string) (int, string) {
 	return 0, ""
 }
 
+// wrappedLine is a text that goes on over more than one line, as one, and the first of its lines.
+type wrappedLine struct {
+	line int
+	text string
+}
+
+// wrappedLines returns every text of a command file that may go on over more than one line: one with
+// a mark at the end of a line, and in YAML any value but a `|` block, where a line break is a space.
+func wrappedLines(kind commandKind, lines []string) []wrappedLine {
+	var found []wrappedLine
+	indent := func(text string) int { return len(text) - len(strings.TrimLeft(text, " ")) }
+	column, literal := -1, false // of the key or item whose block of text this is, and whether it is a `|`
+	for start, end := 0, 0; start < len(lines); start = end {
+		line := lines[start]
+		end = start + 1
+		within := func(column int) {
+			for end < len(lines) && (lines[end] == "" || indent(lines[end]) > column) {
+				end++
+			}
+		}
+		block := column >= 0 && (line == "" || indent(line) > column)
+		if !block {
+			column = -1
+		}
+		switch at, value, known := yamlValue(line); {
+		case kind != yamlText || block && literal:
+			for end < len(lines) && (lineMark(lines[end-1]) || kind == dockerText && lines[end-1] == "" && end-1 > start) {
+				end++
+			}
+		case line == "":
+		case block:
+			within(column)
+		case yamlScalar.MatchString(line):
+			column, literal = at, strings.Contains(yamlScalar.FindString(line), "|")
+		case yamlEmpty.MatchString(value) || !known && (strings.HasSuffix(line, ":") || line == "---"):
+		case !known: // the rest of a value, or a key of another form
+			within(at - 1)
+		default:
+			within(at)
+			if value[0] == '"' || value[0] == '\'' {
+				read := commentReader{}
+				read.cut(strings.Join(lines[start:end], "\n"))
+				for ; end < len(lines) && read.quote != 0; end++ {
+					read.cut(lines[end])
+				}
+			}
+		}
+		if end > start+1 {
+			text := strings.Builder{}
+			for _, line := range lines[start:end] {
+				text.WriteString(line)
+				if lineMark(line) {
+					text.WriteString("\n")
+				} else {
+					text.WriteString(" ")
+				}
+			}
+			found = append(found, wrappedLine{line: start, text: text.String()})
+		}
+	}
+	return found
+}
+
+// lineMark reports a line that a mark at its end joins to the next one.
+func lineMark(line string) bool {
+	return strings.HasSuffix(line, `\`) || strings.HasSuffix(line, "^") || strings.HasSuffix(line, "`")
+}
+
 // continues reports a line that the next one belongs to.
 func continues(line string) bool {
-	return strings.HasSuffix(line, `\`) || strings.HasSuffix(line, "^") || strings.HasSuffix(line, "`") || strings.HasSuffix(line, "|") || strings.HasSuffix(line, "&")
+	return lineMark(line) || strings.HasSuffix(line, "|") || strings.HasSuffix(line, "&")
 }
 
 // yamlBlockKey reports a key whose value is the `|` block below it, which is no pipe.

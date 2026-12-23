@@ -285,11 +285,7 @@ func vitestPlainPlugins(value string, imports map[string]string) bool {
 // foundVitestConfig reports the name of a config that Vitest finds by itself, so that it reads no
 // vite.config beside it. A longer one, `vitest.config.e2e.ts`, is read only when a run names it.
 func foundVitestConfig(base string) bool {
-	switch base {
-	case "vitest.config.ts", "vitest.config.mts", "vitest.config.cts", "vitest.config.js", "vitest.config.mjs", "vitest.config.cjs":
-		return true
-	}
-	return false
+	return strings.HasPrefix(base, "vitest.") && defaultConfigNames[runnerVitest][base]
 }
 
 // vitestConfigsRead raises the config frontier for every option Vitest would read that
