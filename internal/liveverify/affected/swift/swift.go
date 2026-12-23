@@ -159,7 +159,9 @@ func (language Language) UnitsSource(root *affected.Source) (affected.Result, er
 	unmapped := filterPaths(files, func(file string) bool { return !claimed[file] && !manifestSet[file] })
 	modules := make(map[string][]string, len(candidates))
 	for _, candidate := range candidates {
-		modules[candidate.module] = append(modules[candidate.module], candidate.unit.ID)
+		if !candidate.partial {
+			modules[candidate.module] = append(modules[candidate.module], candidate.unit.ID)
+		}
 	}
 	units = append(units, declaredDirectories(root, unmapped, modules, frontier)...)
 	sort.Slice(units, func(left, right int) bool { return units[left].ID < units[right].ID })
@@ -189,6 +191,12 @@ type candidate struct {
 	// that declares them, nil for an Xcode target: see linkDeclared.
 	declared []declaredDependency
 	from     *observedPackage
+	// partial marks a unit that carries edges only, for a target whose files
+	// no plugin fully reads: a macro target, or an Xcode target without Swift
+	// files. Nothing is placed or declared by its name (SATS-V0-770).
+	partial bool
+	// project is the bundle of an Xcode target, empty for a SwiftPM one.
+	project string
 	// locates reports whether the target's code uses XCTest's
 	// productsDirectory to find a built product (SATS-V0-765).
 	locates bool
@@ -293,6 +301,11 @@ func linkExecutables(candidates []candidate) {
 				candidates[index].frontier = map[string]bool{}
 			}
 			candidates[index].frontier[FrontierUnresolvedLaunch] = true
+			// The entry bears only on a plan that reaches the launcher, so a
+			// change to any executable must reach it (SATS-V0-770).
+			for _, executable := range executables {
+				candidate.rawImports[executable.module] = true
+			}
 		}
 	}
 }
@@ -422,6 +435,23 @@ func (language Language) observePackage(root *affected.Source, manifest string, 
 		from.describedProducts(targets)
 	}
 	candidates := from.binaryTargets(string(body))
+	macrosRead := true
+	if !describedOK {
+		var macros []candidate
+		macros, macrosRead = from.macroTargets(root, string(body), targets, everyFile)
+		candidates = append(candidates, macros...)
+	}
+	if !macrosRead || !from.packagesRead {
+		// SATS-V0-770: no target can bear this, because the edge a change
+		// would reach that target by is the one that was not read.
+		frontier[FrontierManifestUnresolved] = true
+	}
+	for _, local := range from.locals {
+		// The raw text above misses a clause with a comment in it.
+		if local.outside() {
+			frontier[FrontierCrossRepositoryPackage+":"+local.written] = true
+		}
+	}
 	for _, target := range targets {
 		from.targets[target.name] = true
 		targetRoot, found := packageTargetRoot(packageDirectory, target, targets, everyFile)
@@ -430,7 +460,7 @@ func (language Language) observePackage(root *affected.Source, manifest string, 
 			targetFiles = packageTargetFiles(targetRoot, target, swiftFiles)
 		}
 		if len(targetFiles) == 0 {
-			observed := nonSwiftTarget(root, packageDirectory, targetRoot, target, productNames[target.name], everyFile)
+			observed := nonSwiftTarget(root, packageDirectory, targetRoot, target, productNames[target.name], everyFile, frontier)
 			observed.from = from
 			if !found {
 				// The target's files are unknown, so a change to one of
@@ -486,7 +516,7 @@ var cLaunchPattern = regexp.MustCompile(`\b(?:posix_spawnp?|exec(?:l|lp|le|v|vp|
 // `publicHeadersPath` say: too much there only widens a selection.
 //
 // A target whose directory was not found keeps its dependencies and no files.
-func nonSwiftTarget(root *affected.Source, packageDirectory, targetRoot string, target packageTarget, launchNames, everyFile []string) candidate {
+func nonSwiftTarget(root *affected.Source, packageDirectory, targetRoot string, target packageTarget, launchNames, everyFile []string, frontier map[string]bool) candidate {
 	observed := candidate{module: target.name, rawImports: make(map[string]bool, len(target.dependencies)), declared: target.declared,
 		executable: target.kind == "executableTarget" || len(launchNames) != 0, launchNames: launchNames,
 		frontier: map[string]bool{},
@@ -521,6 +551,9 @@ func nonSwiftTarget(root *affected.Source, packageDirectory, targetRoot string, 
 		}
 		body, err := root.Read(file)
 		if err != nil {
+			// It may start a process, and a change to the executable reaches
+			// this target only by that name, so every plan bears the entry.
+			frontier[FrontierUnreadableSource] = true
 			observed.frontier[FrontierUnreadableSource] = true
 			continue
 		}
@@ -1087,6 +1120,13 @@ func packageTargetFiles(targetRoot string, target packageTarget, swiftFiles []st
 	return matched
 }
 
+// xcodeTargetKinds are the kinds of Xcode target. An aggregate or legacy
+// target compiles nothing itself but passes a dependency on.
+var xcodeTargetKinds = []string{"PBXNativeTarget", "PBXAggregateTarget", "PBXLegacyTarget"}
+
+// observeProject returns a unit for each target of an Xcode project. A target
+// with no Swift file keeps its dependency edges and its C-family sources'
+// (SATS-V0-770); without the unit a change would stop at it silently.
 func observeProject(root *affected.Source, project string, swiftFiles, metadata []string, frontier map[string]bool) ([]candidate, error) {
 	body, err := root.Read(project)
 	if err != nil {
@@ -1099,6 +1139,10 @@ func observeProject(root *affected.Source, project string, swiftFiles, metadata 
 	}
 	projectBundle := path.Dir(project)
 	projectRoot := path.Dir(projectBundle)
+	everyFile, err := root.Files(func(_, _ string) bool { return true })
+	if err != nil {
+		return nil, err
+	}
 	schemes := projectSchemes(root, projectBundle, metadata, objects, frontier)
 	fileRefs := map[string]pbxObject{}
 	buildRefs := map[string]string{}
@@ -1106,6 +1150,8 @@ func observeProject(root *affected.Source, project string, swiftFiles, metadata 
 	dependencies := map[string]string{}
 	groupParents := map[string]string{}
 	mainGroups := map[string]bool{}
+	productTargets := map[string]string{}
+	targetNames := map[string]int{}
 	for id, object := range objects {
 		switch object.field("isa") {
 		case "PBXFileReference":
@@ -1124,6 +1170,11 @@ func observeProject(root *affected.Source, project string, swiftFiles, metadata 
 				}
 				groupParents[child] = id
 			}
+		case "PBXNativeTarget", "PBXAggregateTarget", "PBXLegacyTarget":
+			targetNames[object.field("name")]++
+			if product := object.fieldID("productReference"); product != "" {
+				productTargets[product] = object.field("name")
+			}
 		case "PBXProject":
 			if mainGroup := object.fieldID("mainGroup"); mainGroup != "" {
 				mainGroups[mainGroup] = true
@@ -1132,7 +1183,7 @@ func observeProject(root *affected.Source, project string, swiftFiles, metadata 
 	}
 	candidates := make([]candidate, 0, 32)
 	for id, object := range objects {
-		if object.field("isa") != "PBXNativeTarget" {
+		if !slices.Contains(xcodeTargetKinds, object.field("isa")) {
 			continue
 		}
 		name := object.field("name")
@@ -1141,6 +1192,7 @@ func observeProject(root *affected.Source, project string, swiftFiles, metadata 
 			continue
 		}
 		paths := make([]string, 0, 32)
+		var nativeFiles []string
 		hasShellPhase := false
 		for _, phase := range object.listIDs("buildPhases") {
 			if objects[phase].field("isa") == "PBXShellScriptBuildPhase" {
@@ -1157,6 +1209,9 @@ func observeProject(root *affected.Source, project string, swiftFiles, metadata 
 					continue
 				}
 				if !strings.HasSuffix(strings.Trim(declared, `"`), ".swift") {
+					if slices.Contains(cFamilySources, strings.ToLower(path.Ext(declared))) {
+						nativeFiles = append(nativeFiles, fileRef)
+					}
 					continue
 				}
 				resolved, ok := resolveProjectFile(projectRoot, fileRef, fileRefs, groupParents, mainGroups, objects, swiftFiles)
@@ -1171,9 +1226,7 @@ func observeProject(root *affected.Source, project string, swiftFiles, metadata 
 		if len(object.listIDs("fileSystemSynchronizedGroups")) != 0 {
 			frontier[FrontierXcodeProjectUnresolved] = true
 		}
-		if len(paths) == 0 {
-			continue
-		}
+		partial := len(paths) == 0
 		productType := strings.Trim(object.field("productType"), `"`)
 		isUI := strings.HasSuffix(productType, ".bundle.ui-testing")
 		isTest := isUI || strings.HasSuffix(productType, ".bundle.unit-test") || strings.HasSuffix(productType, ".bundle.ocunit-test")
@@ -1198,9 +1251,27 @@ func observeProject(root *affected.Source, project string, swiftFiles, metadata 
 		}
 		identity += name
 		unit := affected.Unit{ID: identity}
-		if isTest {
+		switch {
+		case partial:
+			if targetNames[name] > 1 {
+				// Two targets may share a name, and a unit id may not.
+				unit.ID += "/" + id
+			}
+			if isTest {
+				// Its tests are no Swift unit's, so a plan that reaches it
+				// cannot select them and must say so.
+				local[FrontierFrameworkUnresolved] = true
+			}
+			for _, fileRef := range uniqueSorted(nativeFiles) {
+				// A change to a source that is not found is UNKNOWN by the
+				// C-family plugin's permanent entry, or as an unowned path.
+				if resolved, ok := resolveProjectFile(projectRoot, fileRef, fileRefs, groupParents, mainGroups, objects, everyFile); ok {
+					unit.PathImports = append(unit.PathImports, resolved)
+				}
+			}
+		case isTest:
 			unit.Tests, unit.Sources = splitTestFiles(root, paths, isUI, frontier)
-		} else {
+		default:
 			unit.Sources = paths
 		}
 		rawImports := make(map[string]bool, 8)
@@ -1210,6 +1281,10 @@ func observeProject(root *affected.Source, project string, swiftFiles, metadata 
 			if targetID := dependencies[dependency]; targetID != "" {
 				if target, known := objects[targetID]; known {
 					rawImports[target.field("name")] = true
+					if target.field("isa") == "PBXLegacyTarget" {
+						// Its tool is a build step like a run-script phase.
+						frontier[FrontierDynamicTestDiscovery] = true
+					}
 					for _, phase := range target.listIDs("buildPhases") {
 						if objects[phase].field("isa") == "PBXShellScriptBuildPhase" {
 							frontier[FrontierDynamicTestDiscovery] = true
@@ -1221,12 +1296,24 @@ func observeProject(root *affected.Source, project string, swiftFiles, metadata 
 				}
 			}
 		}
-		if isUI && !uiHostResolved {
+		for _, phase := range object.listIDs("buildPhases") {
+			// Xcode finds a dependency from a linked or copied product too.
+			for _, build := range objects[phase].listIDs("files") {
+				product := buildRefs[build]
+				if target := productTargets[product]; target != "" && target != name {
+					rawImports[target] = true
+				}
+				if objects[product].field("isa") == "PBXReferenceProxy" {
+					declared = append(declared, declaredDependency{})
+				}
+			}
+		}
+		if isUI && !uiHostResolved && !partial {
 			frontier[FrontierXcodeUIHostUnresolved] = true
 		}
 		inspectSwiftFiles(root, paths, rawImports, frontier, local)
 		launches, spawns, _ := launchedText(root, paths)
-		candidates = append(candidates, candidate{unit: unit, module: name, rawImports: rawImports, priority: 1, frontier: local, declared: declared,
+		candidates = append(candidates, candidate{unit: unit, module: name, rawImports: rawImports, priority: 1, frontier: local, declared: declared, partial: partial, project: projectBundle,
 			launches: launches, spawns: spawns})
 	}
 	return candidates, nil
@@ -1408,7 +1495,7 @@ func testableBlueprints(text string) []string {
 	return uniqueSorted(values)
 }
 
-func resolveProjectFile(projectRoot, fileRef string, fileRefs map[string]pbxObject, groupParents map[string]string, mainGroups map[string]bool, objects map[string]pbxObject, swiftFiles []string) (string, bool) {
+func resolveProjectFile(projectRoot, fileRef string, fileRefs map[string]pbxObject, groupParents map[string]string, mainGroups map[string]bool, objects map[string]pbxObject, files []string) (string, bool) {
 	file, known := fileRefs[fileRef]
 	if !known {
 		return "", false
@@ -1417,7 +1504,7 @@ func resolveProjectFile(projectRoot, fileRef string, fileRefs map[string]pbxObje
 	if declared == "" {
 		declared = file.field("name")
 	}
-	if declared == "" || !strings.HasSuffix(declared, ".swift") {
+	if declared == "" {
 		return "", false
 	}
 	components := []string{declared}
@@ -1447,7 +1534,7 @@ func resolveProjectFile(projectRoot, fileRef string, fileRefs map[string]pbxObje
 		return "", false
 	}
 	resolved := joinRelative(projectRoot, path.Join(components...))
-	for _, observed := range swiftFiles {
+	for _, observed := range files {
 		if observed == resolved {
 			return observed, true
 		}

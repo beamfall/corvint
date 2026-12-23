@@ -39,6 +39,24 @@ A cold review showed that the first form still lost edges silently. Decisions af
 - C-family text is searched for process launches, so an Objective-C helper that starts a built
   executable has the launch edge a Swift helper has.
 
+A second cold review showed that the entry of the last round is silent where it matters. It is a
+site entry on the declaring target, and the edge that is missing is the only way a change reaches
+that target. Decisions after it:
+
+- An unplaced dependency gets an edge to every target it may mean, and keeps its entry. The other
+  form, making every plan of that package unknown, would drop the selection the edges give. The
+  edges widen only: nothing that was selected before is left out.
+- The same fault was looked for in every other entry that sits on one target. A launcher with a
+  computed product name now has an edge to every executable. A C-family file that cannot be read is
+  a plugin entry as well, because no list of candidates exists for it. A macro target became a unit,
+  since a change to its dependencies stopped at it. A package clause that was not read is a plugin
+  entry.
+- An Xcode target without Swift files is a unit that carries edges and no paths. Raising an unknown
+  for it instead would need the same walk over its dependencies and would select nothing. Reading
+  its Objective-C stays a non-goal, and a dependency on it keeps the entry it had.
+- A binary target with a computed name or path gets no plugin entry. A change to its headers is
+  unknown by the C-family plugin's permanent entry, and its other files belong to no unit.
+
 ## xcrun's cache file in the describe sandbox (V1-5824, `SATS-V0-766`)
 
 The ticket's compile error does not reproduce at the base commit: the CPU-limit fixture already

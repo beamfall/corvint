@@ -7,6 +7,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"syscall"
@@ -14,6 +15,8 @@ import (
 	"time"
 
 	"github.com/Beamfall/corvint/internal/execfile"
+	"github.com/Beamfall/corvint/internal/liveverify/affected"
+	"github.com/Beamfall/corvint/internal/liveverify/affected/cfamily"
 )
 
 // SATS-V0-766: SwiftPM runs a manifest in a process group of its own, so the
@@ -240,5 +243,46 @@ func TestDescribeReadsOnlyMobileDeviceBelowLibraryApple_SATSV0766(t *testing.T) 
 	}
 	if siblings == 0 {
 		t.Skip("no other framework beside MobileDevice.framework on this host")
+	}
+}
+
+// SATS-V0-770: with the real toolchain, one C target makes describe hand the
+// local package back to the scanner, which cannot read its product list. The
+// change still reaches the test behind the product, as it does without it.
+func TestDescribeFallbackReachesUnreadProducts_SATSV0770(t *testing.T) {
+	language := Described()
+	if language.swift == "" {
+		t.Skip("no Swift toolchain")
+	}
+	for name, extra := range map[string]string{"all Swift": "", "with a C target": ".target(name: \"CPart\"), "} {
+		root := productFixture(t, `.product(name: "P", package: "Local")`, localPath, "")
+		writeTree(t, root, map[string]string{
+			"Sources/ObjC/O.swift": "public let o = 1\n",
+			"Local/Package.swift": "// swift-tools-version:5.9\nimport PackageDescription\nlet names = [\"Inner\"]\nlet package = Package(name: \"LocalName\", products: [.library(name: \"P\", targets: names)], targets: [" +
+				extra + ".target(name: \"Inner\"), .testTarget(name: \"InnerTests\", dependencies: [\"Inner\"])])\n",
+			"Package.swift": "// swift-tools-version:5.9\n" + readFixture(t, root, "Package.swift"),
+		})
+		if err := os.RemoveAll(filepath.Join(root, "Sources/ObjC/include")); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Remove(filepath.Join(root, "Sources/ObjC/O.m")); err != nil {
+			t.Fatal(err)
+		}
+		if extra != "" {
+			writeTree(t, root, map[string]string{"Local/Sources/CPart/include/C.h": "int c(void);\n", "Local/Sources/CPart/C.c": "int c(void) { return 1; }\n"})
+		}
+		graph, err := affected.Build(context.Background(), root, language, cfamily.New())
+		if err != nil {
+			t.Fatal(err)
+		}
+		plan := affected.Select(graph, []string{"Local/Sources/Inner/I.swift"})
+		selected := slices.ContainsFunc(plan.Selected, func(selection affected.Selection) bool { return selection.UnitID == "swift:spm:./KitTests" })
+		if !selected {
+			t.Errorf("%s: KitTests is missing from %+v, unknown %+v", name, plan.Selected, plan.Unknown)
+		}
+		// The scanner's entry shows which of the two read the package.
+		if scanned := bears(plan, FrontierUnresolvedDependency); scanned != (extra != "") {
+			t.Errorf("%s: unknown %+v", name, plan.Unknown)
+		}
 	}
 }

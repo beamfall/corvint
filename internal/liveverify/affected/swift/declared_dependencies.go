@@ -4,6 +4,7 @@ package swift
 import (
 	"path"
 	"regexp"
+	"slices"
 	"strings"
 
 	"github.com/Beamfall/corvint/internal/liveverify/affected"
@@ -32,7 +33,8 @@ type observedPackage struct {
 	// targets are the names of the package's targets the graph has a unit for,
 	// or that hold no source here: binary targets behind a URL.
 	targets map[string]bool
-	// unread are the names of own targets the graph has no unit for (macros).
+	// unread are the names of own targets the graph knows only in part: macros
+	// and binary targets outside the root.
 	unread map[string]bool
 	// products maps each library and executable product to its targets.
 	// productsRead is false when a product clause was not read.
@@ -43,7 +45,8 @@ type observedPackage struct {
 	// registry; hasRemote also counts one whose identity was not read.
 	remotes   map[string]bool
 	hasRemote bool
-	// packagesRead is false when a package clause was not read.
+	// packagesRead is false when a package clause was not read. It may be a
+	// local package anywhere, so the manifest is then unresolved as well.
 	packagesRead bool
 }
 
@@ -205,16 +208,17 @@ func declaredProducts(text, mask string) (map[string][]string, bool) {
 }
 
 // linkDeclared gives each target an edge to every target of a product it
-// declares a dependency on, whatever the product is called, and raises
-// FrontierUnresolvedDependency on a target with a dependency that names
-// nothing observed (SATS-V0-770). A product name two packages share reaches
-// the targets of both.
+// declares a dependency on, whatever the product is called (SATS-V0-770). A
+// product name two packages share reaches the targets of both.
+//
+// A dependency that names nothing observed raises FrontierUnresolvedDependency
+// on its target. That entry bears only on a plan that reaches the target, and
+// the edge a change would reach it by is the one that is missing, so the target
+// also gets an edge to everything the dependency may mean.
 func linkDeclared(candidates []candidate, packages []*observedPackage) {
 	products := map[string][]string{}
-	byDirectory := make(map[string]*observedPackage, len(packages))
 	everyProductRead := true
 	for _, observed := range packages {
-		byDirectory[observed.directory] = observed
 		everyProductRead = everyProductRead && observed.productsRead
 		for name, targets := range observed.products {
 			products[name] = append(products[name], targets...)
@@ -222,7 +226,9 @@ func linkDeclared(candidates []candidate, packages []*observedPackage) {
 	}
 	known := make(map[string]bool, len(candidates))
 	for _, candidate := range candidates {
-		known[candidate.module] = true
+		if !candidate.partial {
+			known[candidate.module] = true
+		}
 	}
 	for _, observed := range packages {
 		for name := range observed.targets {
@@ -235,29 +241,59 @@ func linkDeclared(candidates []candidate, packages []*observedPackage) {
 				continue
 			}
 			targets, isProduct := products[dependency.name]
-			found := isProduct || known[dependency.name]
+			found, unseen := isProduct || known[dependency.name], false
 			for _, target := range targets {
 				candidate.rawImports[target] = true
-				found = found && known[target]
+				unseen = unseen || !known[target]
 			}
-			placed := false
+			found = found && !unseen
+			placed, sources := false, packages
 			if candidate.from != nil {
-				placed = candidate.from.places(dependency, found, byDirectory)
+				placed, sources = candidate.from.places(dependency, found, unseen, packages)
 			} else {
 				placed = dependency.remote || found && (!dependency.product || everyProductRead)
 			}
-			if !placed {
-				candidate.frontier[FrontierUnresolvedDependency] = true
+			if placed {
+				continue
 			}
+			candidate.frontier[FrontierUnresolvedDependency] = true
+			if candidate.project != "" && !dependency.product {
+				candidate.importOtherProjects(dependency, candidates)
+				continue
+			}
+			for _, source := range sources {
+				for _, names := range []map[string]bool{source.targets, source.unread} {
+					for name := range names {
+						candidate.rawImports[name] = true
+					}
+				}
+			}
+		}
+	}
+}
+
+// importOtherProjects gives an Xcode target that depends on a target of a
+// project it does not name an edge to every target of every other project. A
+// name means a target of its own project, whose edge it already has.
+func (dependent candidate) importOtherProjects(dependency declaredDependency, candidates []candidate) {
+	if dependency.name != "" {
+		return
+	}
+	for _, other := range candidates {
+		if other.project != "" && other.project != dependent.project {
+			dependent.rawImports[other.module] = true
 		}
 	}
 }
 
 // places reports whether a dependency that is no target of its own package is
 // accounted for: observed in this repository, or content of a remote package.
-func (observed *observedPackage) places(dependency declaredDependency, found bool, byDirectory map[string]*observedPackage) bool {
+// unseen says a product of that name holds a target the graph has no unit for.
+// For a dependency that is not, it returns the packages it may come from.
+func (observed *observedPackage) places(dependency declaredDependency, found, unseen bool, packages []*observedPackage) (bool, []*observedPackage) {
 	if observed.unread[dependency.name] && !dependency.product {
-		return false
+		// An own target: its edges are the ones of its name.
+		return false, nil
 	}
 	named := strings.ToLower(dependency.packageName)
 	remote := observed.hasRemote
@@ -269,26 +305,47 @@ func (observed *observedPackage) places(dependency declaredDependency, found boo
 		// the same name.
 		remote = observed.remotes[strings.ToLower(dependency.name)]
 	}
-	inLocal := false
+	var sources []*observedPackage
+	inLocal, outside, unread := false, false, false
 	for _, local := range observed.locals {
-		target := byDirectory[local.directory]
+		target := packageAt(local.directory, packages)
 		if named != "" && !local.identifies(named, target, remote) {
 			continue
 		}
 		inLocal = true
-		if local.outside() {
-			return true
-		}
-		// The name may be a product this package did not say plainly, so no
-		// other match proves the edge complete.
-		if target == nil || !target.productsRead {
-			return false
+		switch {
+		case local.outside():
+			outside = true
+		case target == nil:
+			unread = true
+		default:
+			// The name may be a product this package did not say plainly,
+			// so no other match proves the edge complete.
+			unread = unread || !target.productsRead
+			sources = append(sources, target)
 		}
 	}
-	if !observed.packagesRead {
-		return false
+	if !observed.packagesRead || len(sources) == 0 {
+		sources = slices.DeleteFunc(slices.Clone(packages), func(other *observedPackage) bool { return other == observed })
 	}
-	return found || remote && (named == "" || !inLocal)
+	if unread || !observed.packagesRead {
+		return false, sources
+	}
+	if named != "" && !inLocal && !remote {
+		// SwiftPM would reject the name, so a package's name was not read.
+		return false, sources
+	}
+	return outside || found || !unseen && remote && (named == "" || !inLocal), sources
+}
+
+// packageAt returns the observed package whose manifest is in directory.
+func packageAt(directory string, packages []*observedPackage) *observedPackage {
+	for _, observed := range packages {
+		if observed.directory == directory {
+			return observed
+		}
+	}
+	return nil
 }
 
 // identifies reports whether a `package:` name means this local package:
@@ -336,4 +393,27 @@ func (observed *observedPackage) binaryTargets(manifest string) []candidate {
 		}
 	}, "binaryTarget")
 	return candidates
+}
+
+// macroTargets returns a unit for each macro target the scanner sees, so a
+// change to a target it depends on still reaches the targets that use it. Its
+// own Swift files stay unmapped (SATS-V0-770). It reports false when a macro
+// declaration was not read.
+func (observed *observedPackage) macroTargets(root *affected.Source, manifest string, targets []packageTarget, everyFile []string) ([]candidate, bool) {
+	text := swiftWithoutComments(manifest)
+	var candidates []candidate
+	read := true
+	eachCall(text, swiftCodeMask(text), func(kind, body string) {
+		target, parsed := parsePackageTarget(kind, body)
+		read = read && parsed
+		if target.name == "" {
+			return
+		}
+		targetRoot, found := packageTargetRoot(observed.directory, target, targets, everyFile)
+		read = read && found
+		macro := nonSwiftTarget(root, observed.directory, targetRoot, target, nil, everyFile, map[string]bool{})
+		macro.from, macro.partial = observed, true
+		candidates = append(candidates, macro)
+	}, "macro")
+	return candidates, read
 }
