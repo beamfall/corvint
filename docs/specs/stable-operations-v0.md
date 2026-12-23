@@ -213,7 +213,7 @@ Hostile-regression matrix (`script/check-hostile-regressions.sh --list` prints t
 | interruption-cleanup | `internal/releasecandidate` | `internal/releasecandidate/operations_posix_test.go:18@d8182271`, `internal/releasecandidate/operations_test.go:253@eab69ef3` |
 | interruption-cleanup | `internal/contextindex` | `internal/contextindex/fifo_unix_test.go:20@5098dd43` |
 | secret-screening | `internal/secretscreen` | `internal/secretscreen/secretscreen_test.go:35@ac274de5`, `internal/secretscreen/secretscreen_test.go:200@c325b643` |
-| corrupted-derived-state | `internal/contextindex` | `internal/contextindex/pack_test.go:175@b2b8420d`, `internal/contextindex/blob_shards_test.go:84@b82cb217`, `internal/contextindex/termtable_test.go:98@263288af`, `internal/contextindex/analyzer_schema_test.go:274@f88f0dea` |
+| corrupted-derived-state | `internal/contextindex` | `internal/contextindex/pack_test.go:175@b2b8420d`, `internal/contextindex/blob_shards_test.go:84@b82cb217`, `internal/contextindex/termtable_test.go:98@263288af`, `internal/contextindex/analyzer_schema_test.go:275@f88f0dea` |
 | memory | `internal/contextindex` | `internal/contextindex/hostile_operations_test.go:15@e9500863` |
 | case-folds-context-index | `internal/contextindex` | `internal/contextindex/hostile_operations_test.go:43@4e6c4427` (skips, so NOT_RUN, on a case-sensitive filesystem) |
 | memory-resident | — | NOT_COVERED: no regression bounds whole-process resident memory or git child memory; the memory row bounds the Go heap one index build allocates |

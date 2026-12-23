@@ -1,7 +1,9 @@
 package contextindex
 
 import (
+	"fmt"
 	"maps"
+	"strings"
 	"testing"
 )
 
@@ -78,5 +80,169 @@ func TestDCPV1862WebImportPackage(t *testing.T) {
 		if resolution.Target != want.target || ok != (want.name != "") || ok && name != want.name {
 			t.Errorf("%s: target %q package %q %v, want target %q package %q", specifier, resolution.Target, name, ok, want.target, want.name)
 		}
+	}
+}
+
+// TestDCPV1864WebImportForms: every form is either read, by the index and with a line, or counted
+// as unread, so none is dropped without a trace; a declaration or a member that is only spelled
+// like a call is neither (DCP-V1-860, DCP-V1-864, proposed).
+func TestDCPV1864WebImportForms(t *testing.T) {
+	t.Parallel()
+	read := map[string]int{"./x": 1}
+	for _, c := range []struct {
+		source string
+		lines  map[string]int
+		unread int
+	}{
+		// A statement that ends without a semicolon hands the next one its keyword.
+		{"export { a }\nimport './x'", map[string]int{"./x": 2}, 0},
+		{"export {}\nimport './x'", map[string]int{"./x": 2}, 0},
+		{"export default class A {}\nimport './x'", map[string]int{"./x": 2}, 0},
+		{"export default foo\nimport './x'", map[string]int{"./x": 2}, 0},
+		{"export default a\nimport('./x').then(f)", map[string]int{"./x": 2}, 0},
+		{"export default import('./x')", read, 0},
+		{"export { a }\nexport { b }\nexport * from './x'", map[string]int{"./x": 3}, 0},
+		{"import { import as a } from './x'", read, 0},
+		{"export { default as import } from './x'", read, 0},
+		{"export { default as import, export as b } from './x'", read, 0},
+		{"import(import('./x'))", read, 1},
+		// A quoted export name is a clause word, not a specifier.
+		{"import { \"a-b\" as x } from './x'", read, 0},
+		{"export { x as \"a-b\" } from './x'", read, 0},
+		{"export * as \"a-b\" from './x'", read, 0},
+		{"export { 'a' as 'from' } from './x'", read, 0},
+		// Calls in a template substitution, at any depth, are counted, never read.
+		{"`${await import('./x')} ${require('./x')}`", nil, 2},
+		{"`${`${import('./x')}`}`", nil, 1},
+		{"`${import('./x')", nil, 1},
+		{"f(`${a}`, import('./x'), `${b}`)", read, 0},
+		{"import(`${require('./y')}`)", nil, 2},
+		// Reached through module, or spread, a call still imports.
+		{"module.require('./x')", nil, 1},
+		{"a.module.require('./x')", nil, 0},
+		{"[...require('./x')]", nil, 1},
+		{"f(...import('./x'))", nil, 1},
+		{"import a = require('./x')", nil, 1},
+		{"new require('./x')", nil, 1},
+		{"if (require('./x')) { a }", nil, 1},
+		{"const a = b ? require('./x') : c", nil, 1},
+		{"require('./x'", nil, 1},
+		{"import('./x'", nil, 1},
+		{"import('./x' + a, b)", nil, 1},
+		// Declarations and members are no calls.
+		{"function require(id) { return id }", nil, 0},
+		{"function require(id)\n{ return id }", nil, 0},
+		{"declare function require(id: string): string", nil, 0},
+		{"class A { require(y) {} import(z) {} }", nil, 0},
+		{"class A { a = 1; static async require(y) {} }", nil, 0},
+		{"interface A { require(y: string): string }", nil, 0},
+		{"interface A { static import(y: string): string }", nil, 0},
+		{"this.#require('./x')", nil, 0},
+		{"this.import('./x')", nil, 0},
+		{"class A { #import(a) {} }", nil, 0},
+	} {
+		lines, unread := WebImportStatements(c.source)
+		if !maps.Equal(lines, c.lines) || unread != c.unread {
+			t.Errorf("%s\nlines %v unread %d, want %v and %d", c.source, lines, unread, c.lines, c.unread)
+		}
+		recorded, _ := webImports(c.source)
+		for specifier := range c.lines {
+			if _, ok := recorded[specifier]; !ok {
+				t.Errorf("%s\nthe index does not record %s", c.source, specifier)
+			}
+		}
+	}
+	// A type-only export no longer lends its type to the import that follows it.
+	for source, want := range map[string]bool{
+		"export type { A }\nimport x from './x'":     false,
+		"export { A }\nimport type { X } from './x'": true,
+	} {
+		if kinds, _ := WebImportKinds(source); kinds["./x"] != want {
+			t.Errorf("%s: type-only %v, want %v", source, kinds["./x"], want)
+		}
+	}
+}
+
+// TestDCPV1864WebRegexScanIsLinear counts the characters failed regex scans read: a line of `(/[`
+// opens a regex at every third character and none closes, so scanning each to the line's end grew
+// with the square of the line (DCP-V1-864, proposed).
+func TestDCPV1864WebRegexScanIsLinear(t *testing.T) {
+	t.Parallel()
+	for _, unit := range []string{"(/[", "(/", "(/\\", "(/[]", "(/[\\]", "`${(/[", "(/é"} {
+		text := strings.Repeat(unit, 20000)
+		lexer := &webLexer{text: text}
+		for _, ok := lexer.next(); ok; _, ok = lexer.next() {
+		}
+		if limit := 8 * len(text); lexer.regexWork > limit {
+			t.Errorf("%q repeated: %d characters read for %d bytes, want at most %d", unit, lexer.regexWork, len(text), limit)
+		}
+	}
+}
+
+// TestDCPV1864WebRegexMarksKeepEveryAnswer compares the marked scan with a fresh scan of the same
+// offset over every short text of the characters that matter (DCP-V1-864, proposed).
+func TestDCPV1864WebRegexMarksKeepEveryAnswer(t *testing.T) {
+	t.Parallel()
+	const alphabet = "/[]\\a\n"
+	const length = 6
+	total := 1
+	for range length {
+		total *= len(alphabet)
+	}
+	for n := range total {
+		body := make([]byte, length)
+		for i := range body {
+			body[i] = alphabet[n%len(alphabet)]
+			n /= len(alphabet)
+		}
+		lexer := &webLexer{text: string(body)}
+		for position := range body {
+			end, ok := lexer.regexBodyEnd(position)
+			fresh := &webLexer{text: string(body)}
+			if wantEnd, want := fresh.regexBodyEnd(position); ok != want || end != wantEnd {
+				t.Fatalf("%q at %d: %d %v, a fresh scan gives %d %v", body, position, end, ok, wantEnd, want)
+			}
+		}
+	}
+}
+
+// TestDCPV1862WebImportPackageReadsEachManifestOnce: every import of a workspace package asks for
+// the name of the same package.json, which is parsed once (DCP-V1-862, proposed).
+func TestDCPV1862WebImportPackageReadsEachManifestOnce(t *testing.T) {
+	files := map[string]string{
+		"package.json":          `{"name":"root"}`,
+		"tsconfig.json":         `{"compilerOptions":{"paths":{"@app/*":["./app/*.ts"]}}}`,
+		"app/package.json":      `{"name":"@app/core"}`,
+		"other/package.json":    `{"name":"other"}`,
+		"src/main.ts":           "export const main = 1\n",
+		"unnamed/package.json":  `[]`,
+		"unnamed/lib/index.ts":  "export const unnamed = 1\n",
+		"app/more/package.json": `{"name":"@app/more"}`,
+		"app/more/index.ts":     "export const more = 1\n",
+	}
+	for i := range 5 {
+		files[fmt.Sprintf("app/m%d.ts", i)] = "export const m = 1\n"
+	}
+	_, resolver := webResolverFor(t, files)
+	for range 2 {
+		for i := range 5 {
+			specifier := fmt.Sprintf("@app/m%d", i)
+			resolution := resolver.Resolve("src/main.ts", specifier)
+			if resolution.State != WebImportRepository {
+				t.Fatalf("%s does not resolve: %+v", specifier, resolution)
+			}
+			if name, ok := resolver.Package("src/main.ts", specifier, resolution); ok {
+				t.Fatalf("%s names package %q", specifier, name)
+			}
+		}
+		for _, target := range []string{"unnamed/lib/index.ts", "app/more/index.ts"} {
+			_, ok := resolver.Package("src/main.ts", "@app/more", WebImportResolution{State: WebImportRepository, Target: target})
+			if want := target == "app/more/index.ts"; ok != want {
+				t.Fatalf("%s: package %v, want %v", target, ok, want)
+			}
+		}
+	}
+	if len(resolver.packages) != 3 || resolver.packageReads != 3 {
+		t.Errorf("%d manifests read %d times, want 3 read once each", len(resolver.packages), resolver.packageReads)
 	}
 }

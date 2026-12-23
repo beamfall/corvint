@@ -63,6 +63,9 @@ type WebImportResolver struct {
 	declared map[string]map[string]bool // package.json directory -> declared names with ancestors'
 	names    map[string]bool            // nested workspace package names
 	ownNames map[string]map[string]bool // package.json path -> own declared names, nil when unreadable
+	packages map[string]string          // package.json path -> its name, empty when it has none
+	// packageReads counts the manifests parsed for packages.
+	packageReads int
 }
 
 // NewWebImportResolver prepares a resolver; all work is lazy and memoized.
@@ -77,6 +80,7 @@ func NewWebImportResolver(index *Index) *WebImportResolver {
 		manifest: map[string]string{},
 		declared: map[string]map[string]bool{},
 		ownNames: map[string]map[string]bool{},
+		packages: map[string]string{},
 	}
 }
 
@@ -943,15 +947,24 @@ func (resolver *WebImportResolver) Package(importer, specifier string, resolutio
 		if webRelativeSpecifier(specifier) {
 			return "", false
 		}
-		manifest := resolver.nearestManifest(path.Dir(resolution.Target))
-		source, ok := resolver.index.Sources[path.Join(manifest, "package.json")]
-		if !ok {
-			return "", false
-		}
-		name, ok := packageManifestName(source)
-		return name, ok && name != "" && name == webPackageName(specifier)
+		name := resolver.packageName(path.Join(resolver.nearestManifest(path.Dir(resolution.Target)), "package.json"))
+		return name, name != "" && name == webPackageName(specifier)
 	}
 	return "", false
+}
+
+// packageName is the name a package.json declares, empty when it declares none or is unreadable.
+func (resolver *WebImportResolver) packageName(manifest string) string {
+	name, ok := resolver.packages[manifest]
+	if ok {
+		return name
+	}
+	if source, tracked := resolver.index.Sources[manifest]; tracked {
+		resolver.packageReads++
+		name, _ = packageManifestName(source)
+	}
+	resolver.packages[manifest] = name
+	return name
 }
 
 func (resolver *WebImportResolver) nearestManifest(directory string) string {

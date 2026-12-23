@@ -2,8 +2,9 @@ package doccorpus
 
 import (
 	"fmt"
+	"maps"
 	"path"
-	"sort"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -32,96 +33,231 @@ const (
 	webImportNoAnchor
 )
 
-// nativeWebImports records what each native TypeScript or JavaScript input imports (DCP-V1-860 to
-// DCP-V1-864, proposed). The specifiers are the ones the index records, and contextindex's import
+// webImportsUnread are the file types whose imports the index records from a text scan, which no
+// relation reads: their importers get one gap instead (DCP-V1-860, DCP-V1-864).
+var webImportsUnread = []string{".mts", ".cts", ".vue", ".svelte"}
+
+const webImportFileType = "no relation, because the imports of this file type are not read as evidence"
+
+// webImporter is a native provider with the identifiers of its file subjects.
+type webImporter struct {
+	provider Provider
+	files    map[string]bool
+}
+
+// webImportState is what the web imports of one compile share: the import resolver of each
+// revision, the identifiers taken so far, the package subjects they created and, for one provider
+// at a time, how many imports had a relation to record and how many the record bound dropped.
+type webImportState struct {
+	resolvers          map[string]*contextindex.WebImportResolver
+	taken, packages    map[string]bool
+	relatable, dropped int
+	firstDropped       string
+}
+
+// webImports records what each native TypeScript or JavaScript input imports (DCP-V1-860 to
+// DCP-V1-866, proposed). The specifiers are the ones the index records, and contextindex's import
 // resolver alone decides what each one names: a repository file, a package, both for a workspace
-// package mapped to its own source, or nothing. It runs after every Go import of the provider, so
-// a Go package identifier is always known first and no Go record depends on a web input.
-func (c *compiler) nativeWebImports(provider Provider, files map[string]bool) error {
-	resolvers := map[string]*contextindex.WebImportResolver{}
-	var used *webImportIDs
-	packages := map[string]bool{}
-	for _, in := range c.manifest.Inputs {
-		if in.Provider != provider.ID || !contextindex.WebSource(in.Path) {
+// package mapped to its own source, or nothing. It runs after every other subject, claim and
+// relation of the compile is known, and only adds what fits beside them and takes no identifier
+// of theirs, so none of them depends on a web input.
+func (c *compiler) webImports() {
+	state := &webImportState{resolvers: map[string]*contextindex.WebImportResolver{}, packages: map[string]bool{}}
+	gaps, relations := len(c.artifact.Gaps), len(c.artifact.Relations)
+	for _, importer := range c.webImporters {
+		if c.derivation.webRefusal != "" {
+			c.refusedWebImports(importer)
 			continue
 		}
-		index, q := c.indexes[in.Revision], c.manifest.nativeQualifier(in.Revision)
-		from := provider.ID + ":file:" + q + in.Path
-		if !files[from] {
-			continue
-		}
-		text, valid, loaded := index.Sources[in.Path].Text()
-		if !valid || !loaded {
-			continue
-		}
-		if used == nil {
-			used = c.webImportIDs(provider)
-		}
-		resolver := resolvers[in.Revision]
-		if resolver == nil {
-			resolver = contextindex.NewWebImportResolver(index)
-			resolvers[in.Revision] = resolver
-		}
-		specifiers := []string{}
-		for specifier := range index.Imports[in.Path] {
-			specifiers = append(specifiers, specifier)
-		}
-		sort.Strings(specifiers)
-		lines, unrecorded := contextindex.WebImportStatements(text)
-		gaps := make([][]string, len(webImportGaps))
-		for _, specifier := range specifiers {
-			gap := func(reason int) { gaps[reason] = append(gaps[reason], specifier) }
-			resolution := resolver.Resolve(in.Path, specifier)
-			name, isPackage := resolver.Package(in.Path, specifier, resolution)
-			target := ""
-			if resolution.State == contextindex.WebImportRepository {
-				if target = provider.ID + ":file:" + q + resolution.Target; !files[target] {
-					gap(webImportOutside)
-					target = ""
-				}
-			} else if !isPackage {
-				gap(webImportUnresolved)
-				continue
-			}
-			to := provider.ID + ":package:" + name
-			if isPackage && (!identifier(to) || !textOK(name) || used.names(to)) {
-				gap(webImportNameTaken)
-				isPackage = false
-			}
-			if target == "" && !isPackage {
-				continue
-			}
-			evidence, ok := c.webImportEvidence(in, lines[specifier])
-			packageRelation := provider.ID + ":imports:" + q + in.Path + ":" + specifier
-			fileRelation := provider.ID + ":imports-file:" + q + in.Path + ":" + specifier
-			if !ok || !identifier(fileRelation) || used.records[packageRelation] || used.records[fileRelation] {
-				gap(webImportNoAnchor)
-				continue
-			}
-			if isPackage {
-				if !packages[to] {
-					c.artifact.Subjects = append(c.artifact.Subjects, Subject{to, "package", name, provider.ID, evidence, nil})
-					packages[to] = true
-				}
-				c.artifact.Relations = append(c.artifact.Relations, Relation{packageRelation, from, to, "imports", provider.ID, evidence})
-			}
-			if target != "" {
-				c.artifact.Relations = append(c.artifact.Relations, Relation{fileRelation, from, target, "imports", provider.ID, evidence})
-			}
-			if len(c.artifact.Subjects) > c.manifest.recordLimit() || len(c.artifact.Relations) > c.manifest.recordLimit() {
-				return fail("native relation bound exceeded")
+		state.relatable, state.dropped, state.firstDropped = 0, 0, ""
+		for _, in := range c.manifest.Inputs {
+			if from, ok := c.webImportSource(importer, in); ok {
+				c.webImportsOf(importer, in, from, state)
 			}
 		}
-		for reason, names := range gaps {
-			if len(names) > 0 {
-				c.artifact.Gaps = append(c.artifact.Gaps, Gap{from, "not-collected", webImportGap(webImportGaps[reason], names)})
-			}
-		}
-		if unrecorded > 0 {
-			c.artifact.Gaps = append(c.artifact.Gaps, Gap{from, "not-collected", fmt.Sprintf("%d require() or computed import() calls are not read as imports", unrecorded)})
+		if state.dropped > 0 {
+			c.webImportBoundGap(importer.provider, fmt.Sprintf("record bound %d records (%s) reached; related %d of %d imports that name a file or a package, %d dropped, the first %s", c.manifest.recordLimit(), c.manifest.Schema, state.relatable-state.dropped, state.relatable, state.dropped, state.firstDropped))
 		}
 	}
-	return nil
+	// A compile already without them has no smaller retry left.
+	c.webRecorded = c.derivation.webRefusal == "" && (len(c.artifact.Gaps) > gaps || len(c.artifact.Relations) > relations)
+}
+
+// webImportBoundGap states that a bound kept web imports out, with the manifest schema that raises
+// the record and output bounds when this one has the lower ones.
+func (c *compiler) webImportBoundGap(provider Provider, reason string) {
+	if c.manifest.Schema == ManifestSchema {
+		reason += "; a " + ManifestSchemaV2 + " manifest raises the record and output bounds"
+	}
+	c.artifact.Gaps = append(c.artifact.Gaps, Gap{provider.ID + ":web-imports", "not-collected", "web import bound: " + reason})
+}
+
+// refusedWebImports counts the web imports of a corpus that was refused with them.
+func (c *compiler) refusedWebImports(importer webImporter) {
+	files, specifiers, unread := 0, 0, 0
+	for _, in := range c.manifest.Inputs {
+		if _, ok := c.webImportSource(importer, in); !ok {
+			continue
+		}
+		index := c.indexes[in.Revision]
+		if n := len(index.Imports[in.Path]); n > 0 {
+			files++
+			specifiers += n
+		}
+		if text, valid, loaded := index.Sources[in.Path].Text(); valid && loaded && contextindex.WebSource(in.Path) {
+			_, calls := contextindex.WebImportStatements(text)
+			unread += calls
+		}
+	}
+	if files == 0 && unread == 0 {
+		return
+	}
+	reason := fmt.Sprintf("the compile with web imports was refused (%s); none of the %s of %s has a relation", c.derivation.webRefusal, plural(specifiers, "imported specifier"), plural(files, "file"))
+	if unread > 0 {
+		reason += "; " + unreadWebImports(unread)
+	}
+	c.webImportBoundGap(importer.provider, reason)
+}
+
+// unreadWebImports counts the calls that may import a module no one can read off the text.
+func unreadWebImports(calls int) string {
+	if calls == 1 {
+		return "1 require() or computed import() call is not read as an import"
+	}
+	return fmt.Sprintf("%d require() or computed import() calls are not read as imports", calls)
+}
+
+// webImportSource is the subject of an input whose imports are read or counted: a file of the
+// provider with a TypeScript or JavaScript suffix, or with one of webImportsUnread and an import.
+func (c *compiler) webImportSource(importer webImporter, in Input) (string, bool) {
+	unread := slices.Contains(webImportsUnread, path.Ext(in.Path)) && len(c.indexes[in.Revision].Imports[in.Path]) > 0
+	if in.Provider != importer.provider.ID || !unread && !contextindex.WebSource(in.Path) {
+		return "", false
+	}
+	from := importer.provider.ID + ":file:" + c.manifest.nativeQualifier(in.Revision) + in.Path
+	return from, importer.files[from]
+}
+
+// webImportsOf records the imports of one input as relations of the subject from.
+func (c *compiler) webImportsOf(importer webImporter, in Input, from string, state *webImportState) {
+	provider, index, q := importer.provider, c.indexes[in.Revision], c.manifest.nativeQualifier(in.Revision)
+	gap := func(reason string) {
+		c.artifact.Gaps = append(c.artifact.Gaps, Gap{from, "not-collected", reason})
+	}
+	specifiers := slices.Sorted(maps.Keys(index.Imports[in.Path]))
+	if !contextindex.WebSource(in.Path) {
+		gap(webImportGap(webImportFileType, specifiers))
+		return
+	}
+	text, valid, loaded := index.Sources[in.Path].Text()
+	if !valid || !loaded {
+		return
+	}
+	resolver := state.resolvers[in.Revision]
+	if resolver == nil {
+		resolver = contextindex.NewWebImportResolver(index)
+		state.resolvers[in.Revision] = resolver
+	}
+	if state.taken == nil {
+		state.taken = c.takenIDs()
+	}
+	lines, unread := contextindex.WebImportStatements(text)
+	missed := make([][]string, len(webImportGaps))
+	for _, specifier := range specifiers {
+		line, stated := lines[specifier]
+		if !stated && unread > 0 {
+			// Only a computed import() holds it, and the unread gap counts that call.
+			continue
+		}
+		miss := func(reason int) { missed[reason] = append(missed[reason], specifier) }
+		resolution := resolver.Resolve(in.Path, specifier)
+		name, isPackage := resolver.Package(in.Path, specifier, resolution)
+		target := ""
+		if resolution.State == contextindex.WebImportRepository {
+			if target = provider.ID + ":file:" + q + resolution.Target; !importer.files[target] {
+				miss(webImportOutside)
+				target = ""
+			}
+		} else if !isPackage {
+			miss(webImportUnresolved)
+			continue
+		}
+		to := provider.ID + ":package:" + name
+		if isPackage && (!identifier(to) || !textOK(name) || state.taken[to] && !state.packages[to]) {
+			miss(webImportNameTaken)
+			isPackage = false
+		}
+		if target == "" && !isPackage {
+			continue
+		}
+		evidence, ok := c.webImportEvidence(in, line)
+		var relations []Relation
+		var subjects []Subject
+		if isPackage {
+			relations = append(relations, Relation{provider.ID + ":imports:" + q + in.Path + ":" + specifier, from, to, "imports", provider.ID, evidence})
+			if !state.packages[to] {
+				subjects = append(subjects, Subject{to, "package", name, provider.ID, evidence, nil})
+			}
+		}
+		if target != "" {
+			relations = append(relations, Relation{provider.ID + ":imports-file:" + q + in.Path + ":" + specifier, from, target, "imports", provider.ID, evidence})
+		}
+		if !ok || slices.ContainsFunc(relations, func(r Relation) bool { return !identifier(r.ID) || state.taken[r.ID] }) {
+			miss(webImportNoAnchor)
+			continue
+		}
+		state.relatable++
+		if limit := c.manifest.recordLimit(); len(c.artifact.Subjects)+len(subjects) > limit || len(c.artifact.Relations)+len(relations) > limit {
+			if state.dropped++; state.dropped == 1 {
+				state.firstDropped = shownSpecifier(specifier) + " of " + q + in.Path
+			}
+			continue
+		}
+		for _, s := range subjects {
+			state.taken[s.ID], state.packages[s.ID] = true, true
+		}
+		for _, r := range relations {
+			state.taken[r.ID] = true
+		}
+		c.artifact.Subjects = append(c.artifact.Subjects, subjects...)
+		c.artifact.Relations = append(c.artifact.Relations, relations...)
+	}
+	for reason, names := range missed {
+		if len(names) > 0 {
+			gap(webImportGap(webImportGaps[reason], names))
+		}
+	}
+	if unread > 0 {
+		gap(unreadWebImports(unread))
+	}
+}
+
+// takenIDs are the identifiers of every record of the artifact so far, which no web import may take
+// (DCP-V1-865).
+func (c *compiler) takenIDs() map[string]bool {
+	taken := map[string]bool{}
+	for _, s := range c.artifact.Subjects {
+		taken[s.ID] = true
+		for _, id := range s.AlternateIDs {
+			taken[id] = true
+		}
+	}
+	for _, claim := range c.artifact.Claims {
+		taken[claim.ID] = true
+	}
+	for _, r := range c.artifact.Relations {
+		taken[r.ID] = true
+	}
+	for _, o := range c.artifact.Observations {
+		taken[o.Link.ID] = true
+	}
+	for _, g := range c.artifact.SuppliedGaps {
+		taken[g.ID] = true
+	}
+	for _, j := range c.artifact.Journeys {
+		taken[j.ID] = true
+	}
+	return taken
 }
 
 // webImportEvidence is the evidence rule of a Go import at the line that holds the specifier. ok is
@@ -138,57 +274,33 @@ func (c *compiler) webImportEvidence(in Input, line int) (Evidence, bool) {
 	return Evidence{Derivation: "source-derived", Trust: "generated", State: "supported", Freshness: "fresh", Anchors: []Anchor{anchor}, Limitations: []string{"syntactic import only; runtime applicability and dependency contents unknown"}}, true
 }
 
-// webImportIDs are the identifiers a web import must not take: records holds every record so far,
-// manifests the package identifiers the repository inventory derives from manifest paths later,
-// each of which also prefixes the identifiers of its claims.
-type webImportIDs struct {
-	records, manifests map[string]bool
-}
-
-func (c *compiler) webImportIDs(provider Provider) *webImportIDs {
-	used := &webImportIDs{records: map[string]bool{}, manifests: map[string]bool{}}
-	for _, s := range c.artifact.Subjects {
-		used.records[s.ID] = true
-	}
-	for _, claim := range c.artifact.Claims {
-		used.records[claim.ID] = true
-	}
-	for _, r := range c.artifact.Relations {
-		used.records[r.ID] = true
-	}
-	for _, in := range c.manifest.Inputs {
-		if base := path.Base(in.Path); base == "package.json" || base == "go.mod" || strings.HasSuffix(base, ".gemspec") {
-			used.manifests[provider.ID+":package:"+c.manifest.nativeQualifier(in.Revision)+in.Path] = true
-		}
-	}
-	return used
-}
-
-// names reports whether a package identifier already names another record.
-func (used *webImportIDs) names(id string) bool {
-	if used.records[id] || used.manifests[id] {
-		return true
-	}
-	for i, character := range id {
-		if character == ':' && used.manifests[id[:i]] {
-			return true
-		}
-	}
-	return false
-}
-
 // webImportGap is one gap for every specifier of a file that lacks a relation for one reason.
 func webImportGap(reason string, specifiers []string) string {
 	shown := make([]string, 0, webImportGapNames)
 	for _, specifier := range specifiers[:min(len(specifiers), webImportGapNames)] {
-		if len(specifier) > webImportGapNameBytes {
-			specifier = strings.ToValidUTF8(specifier[:webImportGapNameBytes], "") + "..."
-		}
-		shown = append(shown, strconv.Quote(specifier))
+		shown = append(shown, shownSpecifier(specifier))
 	}
 	more := ""
 	if hidden := len(specifiers) - len(shown); hidden > 0 {
 		more = fmt.Sprintf(" and %d more", hidden)
 	}
-	return fmt.Sprintf("%d imported specifiers have %s: %s%s", len(specifiers), reason, strings.Join(shown, ", "), more)
+	have := "have"
+	if len(specifiers) == 1 {
+		have = "has"
+	}
+	return fmt.Sprintf("%s %s %s: %s%s", plural(len(specifiers), "imported specifier"), have, reason, strings.Join(shown, ", "), more)
+}
+
+func plural(n int, noun string) string {
+	if n == 1 {
+		return "1 " + noun
+	}
+	return fmt.Sprintf("%d %ss", n, noun)
+}
+
+func shownSpecifier(specifier string) string {
+	if len(specifier) > webImportGapNameBytes {
+		specifier = strings.ToValidUTF8(specifier[:webImportGapNameBytes], "") + "..."
+	}
+	return strconv.Quote(specifier)
 }

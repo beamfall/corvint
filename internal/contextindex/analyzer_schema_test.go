@@ -62,9 +62,9 @@ func TestAnalyzerSchemaInputs(t *testing.T) {
 // (IDX-SNAP-V0-107, IDX-SNAP-V0-890, IDX-SNAP-V0-892, V1-2289).
 func TestAnalyzerSchemaOutput(t *testing.T) {
 	t.Run("IDX-SNAP-V0-107", func(t *testing.T) {
-		const auditedSchema = "corvint-analyzer/150"
-		const auditedOutputSHA256 = "edd4d3a241552c95c49e65dff4ef2ffea3355f5b8d4ea32984c165711fe77261"
-		const auditedShardSHA256 = "d7e6c60b732d28b544c25b1d3bffea24ee374bb3bd87051e432eb6f6b30f5554"
+		const auditedSchema = "corvint-analyzer/151"
+		const auditedOutputSHA256 = "c2cdb8495a66dae554a30a4ce5cd7c934cacd3114159e5066ee7a9436c01f90d"
+		const auditedShardSHA256 = "d987588e174dcea978eef977aac3e41199f611bafc10cda790f8f0e5d3566113"
 		got, shards := analyzerGoldenOutput(t, nil)
 		t.Logf("analyzer output SHA256=%s", got)
 		t.Logf("analyzer shard SHA256=%s", shards)
@@ -157,6 +157,7 @@ var analyzerGoldenCorpus = map[string]string{
 	"web/styles/site.css":          ".report { color: #333; }\n",
 	"docs/guide.adoc":              "= Cache guide\n\nThe cache demuxes keys before splitting them.\n",
 	"web/src/main.ts":              "import { render } from './view';\nexport function start(): string { return render('x'); }\n",
+	"web/src/entry.ts":             "export { start }\nimport { start } from './main'\n",
 	"web/src/view.js":              "export function render(value) { return `<p>${value}</p>`; }\n",
 	"testing/features.yaml":        "features:\n  - id: F-CACHE\n    title: \"Cache demux\"\n    tags: ['cache', \"split\", True, None]\n    paths: [cache/cache.go, cache/split.go]\n    owner: core\n  - id: F-REPORT\n    title: Report rendering\n    enabled: true\n",
 	"testing/scenarios.yaml":       "scenarios:\n  - id: S-DEMUX\n    feature: F-CACHE\n    steps: ['demux a key', 'split it']\n",

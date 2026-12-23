@@ -75,9 +75,13 @@ input and authority boundary, failure codes and acceptance gates also govern the
   import specifier the source index records in one of its TypeScript or JavaScript inputs (`.ts`,
   `.tsx`, `.js`, `.jsx`, `.mjs`, `.cjs`), when the index's import resolver names what the specifier
   imports. The recorded forms are `import ... from`, a side-effect `import`, `import type`,
-  `export ... from` and `import()` with a literal, on one line or several. A type-only import has
+  `export ... from` and `import()` with a literal, on one line or several, also after an `export`
+  that ends without a semicolon and with a quoted import or export name. A type-only import has
   the same relation, whose limitation says that runtime applicability is unknown. No other
-  resolver, project name or path rule decides a target.
+  resolver, project name or path rule decides a target. The imports of `.mts`, `.cts`, `.vue` and
+  `.svelte` inputs have no relation, because the index reads those files as unstructured text; a
+  `not-collected` gap of the file counts and names the ones the index holds. A form that is neither
+  read nor counted is named in Failure modes.
 - `DCP-V1-861`: (proposed; V1-5831) A specifier that resolves to a repository file has a relation
   to the subject `NATIVE:file:PATH` of exactly that file in the importer's own repository, with the
   identifier `NATIVE:imports-file:IMPORTER:SPECIFIER`. When that file is not among the provider's
@@ -97,15 +101,28 @@ input and authority boundary, failure codes and acceptance gates also govern the
   line that is missing or over the span bound MUST each be a `not-collected` gap of the importer,
   never a guessed relation and never a refused build. One gap covers one reason in one file. It
   counts the specifiers and names at most 16 of them, each cut at 128 bytes.
-- `DCP-V1-864`: (proposed; V1-5831) A `require()` call and an `import()` call whose argument is not
-  one whole literal have no relation. A `not-collected` gap of the file counts them. A file whose
-  source ends inside a comment, string or template keeps the gap the index already reports.
-- `DCP-V1-865`: (proposed; V1-5831) A package whose identifier already names another record, or
-  names a manifest record of the repository inventory (`DCP-V1-700`) or one of its claims, has no
-  package relation, and a gap names the specifier. A Go import and a web import of one name, such
-  as `path`, are therefore never one package.
+- `DCP-V1-864`: (proposed; V1-5831) A `require()` or `module.require()` call, an `import()` call
+  whose argument is not one whole literal, and every `require()` or `import()` call inside a
+  template substitution have no relation. One `not-collected` gap of the file counts them, and the
+  literal that starts a computed argument has no second gap. A method, accessor or private member
+  named `require` or `import` is not a call that imports. A file whose source ends inside a comment,
+  string or template keeps the gap the index already reports. A form that is neither read nor
+  counted is named in Failure modes.
+- `DCP-V1-865`: (proposed; V1-5831) A package whose identifier already names another record, such as
+  a manifest record of the repository inventory (`DCP-V1-700`) or one of its claims, has no package
+  relation, and a gap names the specifier. A Go import and a web import of one name, such as
+  `path`, are therefore never one package. When the identifier of a relation is already taken, also
+  by another web import, the later import has no relation and a gap.
 - `DCP-V1-866`: (proposed; V1-5831) The records of Go inputs, their identifiers, labels, anchors
-  and gap texts are unchanged, and every existing size and record bound holds.
+  and gap texts are unchanged, and every existing size and record bound holds. Web imports are
+  added after every other record and MUST NOT refuse a corpus that builds without them; the one
+  exception, a corpus with no room for the gap below, is in Failure modes. At the record bound, each import, in manifest input order and then specifier order, is recorded only if
+  its relations and any new package subject still fit. Otherwise one `not-collected` gap of
+  `NATIVE:web-imports` gives the bound, the number related, the number dropped and the first one
+  dropped. When a corpus with web imports is refused by any corpus bound or check, it is compiled
+  again without them, and that gap gives the refusal and the number of imports without a relation.
+  Under `corvint-corpus-input/1` the gap names the `corvint-corpus-input/2` manifest, which raises
+  the record and output bounds.
 - `DCP-V1-867`: (proposed; V1-5831) Derivation `13` (`DCX-V1-471`) adds the records of
   `DCP-V1-860` to `DCP-V1-865`. The verified read refuses an artifact of derivation `12` or earlier
   until it is rebuilt, and `docs/RELEASE-NOTES.md` lists the derivation.
@@ -113,7 +130,8 @@ input and authority boundary, failure codes and acceptance gates also govern the
 ## Non-goals
 
 Reading additional repositories in the primary-only families, and exposing the path form of `get`
-in the MCP tool. Reading `require()`, inferring a target the import resolver leaves unresolved,
+in the MCP tool. Reading `require()`, relations for `.mts`, `.cts`, `.vue` and `.svelte` importers,
+teaching the lexer JSX text, inferring a target the import resolver leaves unresolved,
 joining `fs` and `node:fs`, and import relations for languages other than Go, TypeScript and
 JavaScript.
 
@@ -123,16 +141,34 @@ JavaScript.
 (`DCP-V1-850`), and `corpus-path-ambiguous` a `get` path several subjects are anchored at
 (`DCP-V1-853`). Every other refusal here keeps `corpus-refused`.
 
-An import without a relation is a gap (`DCP-V1-863`, `DCP-V1-864`), so an empty `related` answer is
-read together with the file's gaps. A corpus whose imports exceed the relation or subject bound is
-refused with `native relation bound exceeded`, as for Go.
+An import without a relation is a gap (`DCP-V1-863`, `DCP-V1-864`, `DCP-V1-866`), so an empty
+`related` answer is read together with the gaps of the file and of `NATIVE:web-imports`. These forms
+are the exception, neither a relation nor counted:
+
+- `require` under another name, such as the result of `createRequire` or an alias, and `require`
+  reached through any object other than `module`;
+- `require.resolve()`, `require?.()`, `module?.require()` and `require<T>()`;
+- `import.defer()` and `import.source()`;
+- an `import()` type in a JSDoc comment and a `/// <reference>` directive;
+- text the lexer misreads, as below.
+
+The index's lexer does not know JSX text and reads a `/` after `)` as a division. So the JSX text
+`import "react" first` can become a false relation, and so can the inside of a regular expression
+that follows `if (x)`. A quote or backtick in such text can also hide the import after it. This is
+older index behavior; the relation shows the line, so a reader can see it.
+
+A corpus over a bound keeps every other record and loses web imports (`DCP-V1-866`). Under
+`corvint-corpus-input/1` the output byte bound is usually reached before the record bound, and then
+no web import has a relation. Go imports over the relation bound still refuse the corpus with
+`native relation bound exceeded`. The gap itself takes a few hundred bytes, so a corpus that is
+already that close to the output bound derives fewer declarations or is refused.
 
 ## Evidence
 
 | Requirement | Implementation | Tests |
 |---|---|---|
 | DCP-V1-850..855 | `internal/doccorpus/repository_refusals.go`, `providers.go`, `compile.go`, `test_knowledge.go`, `flow_relations.go`, `claim_audit.go`, `behavior_v2.go`, `query.go`, `encoding.go`; `cmd/corvint-docs/docs_corpus.go` | `TestDCPV1850AnchorAtUndeclaredRevision`, `TestDCPV1851NativeInputsNameUnsupportedRepository`, `TestDCPV1851PrimaryOnlyAnchorsNameUnsupportedRepository`, `TestDCPV1852BehaviorRepositoryGapNamesAdditionalRepository`, `TestDCPV1853GetByPathInEitherRepository`, `TestDCPV1853GetByPathWithoutAlias`, `TestDCPV1850DeclaredRevisions`, `TestDCPV1853PathNeverAnswersWithAnotherFile`, `TestDCPV1853UncanonicalPathIsAMiss`, `TestDCPV1853PathSelection`, `TestDCPV1853DocsCorpusGetByPath`, `TestDCPV1854SingleRepositoryGetUnchanged`, `TestDCPV1855RepositoryDerivationGuard` |
-| DCP-V1-860..867 | `internal/doccorpus/web_imports.go`, `compile.go`, `encoding.go`; `internal/contextindex/webimportevidence.go`, `webimports.go`, `webresolve.go` | `TestDCPV1860WebImportRelations`, `TestDCPV1861WebImportInAdditionalRepository`, `TestDCPV1862WebImportPackage`, `TestDCPV1863WebImportStatements`, `TestDCPV1863WebImportWithoutAnchor`, `TestDCPV1865WebImportIdentifierClash`, `TestDCPV1867WebImportDerivationGuard`, `TestDCXV1471DerivationVersionGuard`, `TestDCPV1855RepositoryDerivationGuard` |
+| DCP-V1-860..867 | `internal/doccorpus/web_imports.go`, `compile.go`, `encoding.go`; `internal/contextindex/webimportevidence.go`, `webimports.go`, `webresolve.go` | `TestDCPV1860WebImportRelations`, `TestDCPV1861WebImportInAdditionalRepository`, `TestDCPV1862WebImportPackage`, `TestDCPV1863WebImportStatements`, `TestDCPV1863WebImportWithoutAnchor`, `TestDCPV1862WebImportPackageReadsEachManifestOnce`, `TestDCPV1864WebImportForms`, `TestDCPV1864WebRegexScanIsLinear`, `TestDCPV1864WebRegexMarksKeepEveryAnswer`, `TestDCPV1864WebImportFileTypes`, `TestDCPV1864WebImportComputed`, `TestDCPV1865WebImportIdentifierClash`, `TestDCPV1865WebImportRelationClash`, `TestDCPV1865WebImportInventoryClash`, `TestDCPV1866WebImportRecordBound`, `TestDCPV1866WebImportSubjectBound`, `TestDCPV1866WebImportRefusedCorpus`, `TestDCPV1867WebImportDerivationGuard`, `TestDCXV1471DerivationVersionGuard`, `TestDCPV1855RepositoryDerivationGuard` |
 
 ## Rollback
 
@@ -140,5 +176,5 @@ Revert `internal/doccorpus/repository_refusals.go`, its callers and the `get` pa
 artifact built at derivation 12 must then be rebuilt, because the restored build expects
 derivation 11: raise the derivation again instead of reusing 11 if such artifacts were shared.
 
-For `DCP-V1-860` to `DCP-V1-867`, revert `internal/doccorpus/web_imports.go` and its call. The same
-rule applies: raise the derivation again if artifacts of derivation 13 were shared.
+For `DCP-V1-860` to `DCP-V1-867`, revert `internal/doccorpus/web_imports.go`, its call and the
+retry without web imports in `compile.go`. The same rule applies: raise the derivation again if artifacts of derivation 13 were shared.

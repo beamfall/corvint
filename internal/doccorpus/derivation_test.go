@@ -74,7 +74,7 @@ var derivationRepositoryFixtureDigests = map[string]string{
 // (DCX-V1-471, DCP-V1-867).
 var derivationWebImportFixtureDigests = map[string]string{
 	"12": "0284bd260b4867dd3649f95ec13866d4b856546c1b7d71ee64e5d874fd15f42a",
-	"13": "04df9b89651065b077d21d2ef0578ec020ca64e0feec2e90ff99ed554588559b",
+	"13": "e85dbcd23ecacab1e97bba7f0bac38d12cfd302e3f7412a35bd531632f446011",
 }
 
 // TestDCXV1471VerifiedReadAcrossBuilderRevisions: the verified read admits an artifact recorded
