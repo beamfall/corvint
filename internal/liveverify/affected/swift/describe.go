@@ -12,6 +12,7 @@ import (
 	"path"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -33,15 +34,6 @@ var describeStderr io.Writer
 
 // describeOutputLimit bounds the JSON describe may print.
 const describeOutputLimit = 64 << 20
-
-// describeXcrunCache matches the two names xcrun gives its lookup cache in
-// the user's Darwin temporary directory: `xcrun_db`, and the `xcrun_db-` file
-// with eight random characters it writes first and renames to it. The macOS
-// describe sandbox allows exactly these files there, so the pattern is anchored and
-// spells the eight characters out in the subset of regular expressions both
-// the sandbox and Go read (SATS-V0-766).
-const describeXcrunCache = `^/private/var/folders/[^/]+/[^/]+/T/xcrun_db(-` +
-	`[A-Za-z0-9][A-Za-z0-9][A-Za-z0-9][A-Za-z0-9][A-Za-z0-9][A-Za-z0-9][A-Za-z0-9][A-Za-z0-9])?$`
 
 // toolchainSwift returns the `swift` executable on PATH, or "" when none is.
 func toolchainSwift() string {
@@ -286,11 +278,24 @@ func parseDescribed(output []byte, packageDirectory string, known map[string]boo
 			return nil, nil, nil, false
 		}
 		dependencies := append(append([]string{}, target.TargetDependencies...), target.ProductDependencies...)
-		targets = append(targets, packageTarget{kind: kind, name: target.Name, path: target.Path, dependencies: dependencies})
+		var declared []declaredDependency
+		for _, name := range target.TargetDependencies {
+			declared = append(declared, declaredDependency{name: name})
+		}
+		for _, name := range target.ProductDependencies {
+			// describe names no package.
+			declared = append(declared, declaredDependency{name: name, product: true})
+		}
+		targets = append(targets, packageTarget{kind: kind, name: target.Name, path: target.Path, dependencies: dependencies, declared: declared})
 		files[target.Name] = uniqueSorted(targetFiles)
 	}
 	products := map[string][]string{}
 	for _, product := range described.Products {
+		for index := range targets {
+			if slices.Contains(product.Targets, targets[index].name) {
+				targets[index].products = append(targets[index].products, product.Name)
+			}
+		}
 		if _, executable := product.Type["executable"]; !executable {
 			continue
 		}

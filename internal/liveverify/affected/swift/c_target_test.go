@@ -110,9 +110,13 @@ func TestCFamilyTargetsKeepDependencyEdges_SATSV0770(t *testing.T) {
 // selection, and an unparsed dependency of one stays UNKNOWN.
 func TestCFamilyTargetUncertaintyStaysUnknown_SATSV0770(t *testing.T) {
 	root := cTargetFixture(t)
-	for _, dirty := range []string{"Sources/CLib/include/Deleted.h", "Sources/CSys/module.modulemap"} {
-		if got, plan := selectedSwift(t, root, dirty); len(got) == 0 && len(plan.Unknown) == 0 {
-			t.Errorf("%s: silent empty selection", dirty)
+	for dirty, want := range map[string]string{
+		"Sources/CLib/include/Deleted.h": affected.UnknownUnindexedSourcePath,
+		"Sources/CSys/module.modulemap":  affected.UnknownUnownedDirtyPath,
+	} {
+		_, plan := selectedSwift(t, root, dirty)
+		if !slices.ContainsFunc(plan.Unknown, func(unknown affected.Unknown) bool { return unknown.Reason == want && unknown.Detail == dirty }) {
+			t.Errorf("%s: unknown %+v lacks %s", dirty, plan.Unknown, want)
 		}
 	}
 	outside := t.TempDir()
