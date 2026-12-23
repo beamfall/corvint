@@ -18,15 +18,18 @@ import (
 const batchedJobCondition = "    if: ${{ !contains(github.event.pull_request.labels.*.name, 'ci:batched') }}"
 
 // stepEnv returns the inherited environment plus ENV without the variables through which the
-// calling shell can change what a bash step runs (V1-5806): a startup file (BASH_ENV, ENV),
-// exported shell options (SHELLOPTS, BASHOPTS), CDPATH and exported functions (BASH_FUNC_*),
-// any of which can shadow a PATH spy with the host's real command.
+// calling shell can change what a bash step runs (V1-5806, V1-5823): a startup file
+// (BASH_ENV, ENV), exported shell options (SHELLOPTS, BASHOPTS), CDPATH, exported functions
+// (BASH_FUNC_*), and SSH session variables (SSH_CLIENT, SSH_CONNECTION, SSH2_CLIENT) that make
+// Debian/Ubuntu bash source ~/.bashrc at low SHLVL, any of which can shadow a PATH spy with
+// the host's real command.
 func stepEnv(env ...string) []string {
 	var kept []string
 	for _, kv := range os.Environ() {
 		name, _, _ := strings.Cut(kv, "=")
 		switch {
 		case name == "BASH_ENV", name == "ENV", name == "SHELLOPTS", name == "BASHOPTS", name == "CDPATH",
+			name == "SSH_CLIENT", name == "SSH_CONNECTION", name == "SSH2_CLIENT",
 			strings.HasPrefix(name, "BASH_FUNC_"):
 			continue
 		}
@@ -476,5 +479,37 @@ func TestV15806StepSpiesSurviveInheritedShellState(t *testing.T) {
 	shEnv := []string{"PATH=" + shadowed + string(os.PathListSeparator) + os.Getenv("PATH")}
 	if err := spyResolution(dir, shadowed, shEnv, "sh"); err == nil || !strings.Contains(err.Error(), "not the spy") {
 		t.Errorf("an unexecutable spy shadowing a host command must be reported, got %v", err)
+	}
+}
+
+// V1-5823: Debian/Ubuntu bash treats a non-interactive top-level shell with an SSH session
+// variable and a low SHLVL as started by sshd and sources ~/.bashrc. stepEnv drops those
+// variables so a user ~/.bashrc prepending a real go binary cannot shadow a step's PATH spy.
+func TestV15823StepSpiesSurviveSSHSessionEnv(t *testing.T) {
+	testplatform.SkipPOSIXShell(t, "the step and its spies run under bash")
+	dir := t.TempDir()
+	bin := filepath.Join(dir, "bin")
+	writeExecutable(t, filepath.Join(bin, "go"), "echo spy\n")
+	shadow := filepath.Join(dir, "shadow")
+	writeExecutable(t, filepath.Join(shadow, "go"), "echo shadow-bashrc\n")
+	home := filepath.Join(dir, "home")
+	if err := os.MkdirAll(home, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	bashrc := fmt.Sprintf("export PATH='%s':\"$PATH\"\n", strings.ReplaceAll(shadow, "'", "'\\''"))
+	if err := os.WriteFile(filepath.Join(home, ".bashrc"), []byte(bashrc), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("HOME", home)
+	t.Setenv("SHLVL", "0")
+	t.Setenv("SSH_CLIENT", "127.0.0.1 12345 22")
+	t.Setenv("SSH_CONNECTION", "127.0.0.1 12345 127.0.0.1 22")
+	t.Setenv("SSH2_CLIENT", "127.0.0.1 12345 22")
+	env := []string{"PATH=" + bin + string(os.PathListSeparator) + os.Getenv("PATH")}
+	if err := spyResolution(dir, bin, env, "go"); err != nil {
+		t.Errorf("SSH session env shadows the spy: %v", err)
+	}
+	if code, out := runBash(t, dir, "go", env...); code != 0 || out != "spy\n" {
+		t.Errorf("step ran %q (exit %d), want the spy", out, code)
 	}
 }
