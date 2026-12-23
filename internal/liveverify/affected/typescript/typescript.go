@@ -458,6 +458,9 @@ func (language Language) observe(root *affected.Source, resolveAliases bool) (af
 	opaque := map[string]bool{}
 	for _, relative := range files {
 		if unreadModuleSource(relative) {
+			if importFreeDeclaration(root, relative) {
+				continue
+			}
 			frontier.raise(FrontierUnparsedSource, relative)
 			continue
 		}
@@ -541,6 +544,11 @@ func (language Language) observe(root *affected.Source, resolveAliases bool) (af
 			continue
 		}
 		scan := scans[offset]
+		if scan.err != nil {
+			if text := withoutJSXTextApostrophes(relative, body); text != body {
+				body, scan = text, scanImportSites(relative, text)
+			}
+		}
 		sites[relative] = &sourceIndex{
 			body: body, offsets: scan.offsets, specifiers: scan.specifiers,
 			literalRequires: scan.literalRequires,
@@ -842,6 +850,7 @@ func buildResult(observations []observation, configs []config, scopes []packageS
 
 	packages := newWorkspace(scopes, units)
 	mocks := manualMocks(pathToID)
+	jsonFiles := &jsonModuleFiles{root: root}
 	for index := range units {
 		unit := &units[index]
 		edges := make(map[string]bool)
@@ -872,7 +881,7 @@ func buildResult(observations []observation, configs []config, scopes []packageS
 					unit.PathTokensBounded = unit.PathTokensBounded || bounded
 				}
 			}
-			if local && unresolved {
+			if local && unresolved && !jsonFiles.resolves(owner, ref) {
 				site, token := unitRefSite(*unit, sites, ref)
 				frontier.raiseToken(FrontierUnresolvedImport, site, token)
 			}

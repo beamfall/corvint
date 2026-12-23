@@ -54,7 +54,7 @@ V1-4281) adds AFP-V0-2400 to AFP-V0-2406 here for the same reason; see build-log
 `2026-11-03-selbugs-selection-correctness`.
 Lane
 fr-scripts (2026-11-04; V1-4532, V1-4512) adds AFP-V0-2540 to AFP-V0-2542 here for the same reason.
-Lane rc5-adopt (2026-12-22; V1-5800) adds AFP-V0-900 and AFP-V0-901 here
+Lane rc5-adopt (2026-12-22; V1-5800, V1-5801) adds AFP-V0-900 to AFP-V0-904 here
 for the same reason; see build-log entry `2026-12-22-rc5-adopt`.
 Lane gcr-w20 (2026-11-01; V1-3912) adds AFP-V0-920
 here for the same reason; see build-log entry `2026-11-01-gcr-w20`.
@@ -1463,6 +1463,33 @@ Non-goals: running the package's tests. Failure mode: the exclusion is stated, n
 Acceptance: `TestAFPV0901ForeignChangeLeavesAModulelessGoTestOut`,
 `TestAFPV0901ReachedModulelessGoTestStaysFull`. Rollback: return every graph package from
 `testGoUniverse`.
+
+- **AFP-V0-902:** (proposed 2026-12-22; V1-5801; delivery experimental; amends TJAA-V0-001) The
+  TypeScript plugin SHALL read a `.d.mts` or `.d.cts` file and SHALL NOT raise
+  `typescript:unparsed-source` for it when the file is valid UTF-8 and its import scan completes
+  with no import, re-export, reference directive, module augmentation, computed load, glob or module
+  mock. Such a file can hide no edge to an owned module. Every other `.mts` or `.cts` file SHALL
+  keep the entry. The file stays unowned, so a change to it is still `UNOWNED_DIRTY_PATH`.
+- **AFP-V0-903:** (proposed 2026-12-22; V1-5801; delivery experimental; amends TJAA-V0-005) In a
+  `.jsx` or `.tsx` source the TypeScript plugin SHALL read an apostrophe as JSX text, and not as the
+  start of a string, only when all of these hold: it directly follows a word that is no keyword a
+  string may follow; the nearest of `<`, `>`, `{` and `}` before it is `>` or `}`, and after it `<`
+  or `{`; and no loading, glob or mocking word (`import`, `require`, `createRequire`, `glob`, a word
+  that holds `mock`, `requireActual` and its kin) follows it anywhere in the source. Every scan of
+  the source SHALL then read the literals after it in place, so a path literal there stays a path
+  token. One quote that fails a condition SHALL keep `typescript:unparsed-source` for the source.
+- **AFP-V0-904:** (proposed 2026-12-22; V1-5801; delivery experimental; amends TJAA-V0-005) A
+  relative import whose specifier ends in `.json`, with no query or fragment, SHALL resolve when the
+  repository walk lists a file of exactly that name, no ignored-path hold excludes it and its
+  candidate paths are certified. The importer's path token for that file (TJAA-V0-126) is the edge,
+  so a change to the file selects every test that reaches the importer; the file itself stays
+  unowned and its change `UNOWNED_DIRTY_PATH`. A missing file, a name that differs in case, a path
+  outside the repository and any other data file SHALL keep `typescript:relative-import-unresolved`.
+
+Non-goals: a JSX parser, an edge to a data file, and turning `SLF-V1-006` on. Failure mode: an
+unproven source keeps its entry and the plan stays `UNKNOWN`. Acceptance: the tests in
+`source_proofs_afpv0902_test.go` and `TestAFPV0902WebProjectPlan`. Rollback: remove the three calls
+in `typescript.go`.
 
 - **AFP-V0-920:** (experimental under the owner's standing lane auto-accept, 2026-10-11; V1-3912)
   When `corvint affected` cannot create a scratch directory under the temporary directory (a full
@@ -4516,6 +4543,9 @@ review before promotion. See `docs/build-log/2026-11-08-avdrv.md` for check resu
 | AFP-V0-3151 | the closure entries of the twelve packages in `.corvint/test-read-scopes.json`, the `procgroup.Spec` build in `cmd/corvint-corpus-mcp/binary_unix_test.go`, and the remaining reasons of `.corvint/test-read-scope-trees.json` | `TestClosureReaderIsNotSelectedOutsideItsClosure_AFP_V0_3151` in `tools/test-read-scopes-check/main_test.go`; confined runs and the before/after plans for the `guards.go` and `internal/tasks/journal/` edits in `../build-log/2026-11-07-rscope.md` |
 | AFP-V0-900 | `observeModules`, `moduleAbsent` and the `absent` entry of `observeDirectory` in `internal/liveverify/affected/golang/golang.go`; `OutsideModuleUnit` in `nested.go` | `internal/liveverify/affected/golang/outside_module_afpv0900_test.go` TestAFPV0900GoFileOutsideEveryModuleGapsOnlyItsOwnPlans, TestAFPV0900TestdataGoFileIsNoGapWithoutAModule |
 | AFP-V0-901 | `testGoUniverse` and `testKeepsOutsideModule` in `cmd/corvint/test.go`; `providerGoProjection`, `providerGoTested` and `graphHasGoUnit` in `cmd/corvint/affected.go` | `cmd/corvint/outside_module_afpv0901_unix_test.go` TestAFPV0901ForeignChangeLeavesAModulelessGoTestOut, TestAFPV0901ReachedModulelessGoTestStaysFull |
+| AFP-V0-902 | `importFreeDeclaration` in `internal/liveverify/affected/typescript/source_proofs.go` | `internal/liveverify/affected/typescript/source_proofs_afpv0902_test.go` TestImportFreeDeclarationFile_AFPV0902, TestWebProjectShapeNarrows_AFPV0902; `cmd/corvint/web_project_afpv0902_unix_test.go` TestAFPV0902WebProjectPlan |
+| AFP-V0-903 | `withoutJSXTextApostrophes` and `jsxTextApostrophe` in `internal/liveverify/affected/typescript/source_proofs.go`; `observe` in `typescript.go` | `internal/liveverify/affected/typescript/source_proofs_afpv0902_test.go` TestJSXTextApostrophe_AFPV0903, TestJSXTextApostropheKeepsLaterPathLiterals_AFPV0903 |
+| AFP-V0-904 | `jsonModuleFiles` in `internal/liveverify/affected/typescript/source_proofs.go`; `buildResult` in `typescript.go` | `internal/liveverify/affected/typescript/source_proofs_afpv0902_test.go` TestJSONImportResolves_AFPV0904, TestUnprovenJSONImportKeepsTheFrontier_AFPV0904 |
 | AFP-V0-920 | `affectedTempUnavailable` and `auditAffectedChange` in `cmd/corvint/affected_audit.go` | `TestAffectedAuditTempUnavailableNamesTMPDIR_AFPV0920` (a missing `TMPDIR` exits 2 with `temp-unavailable`, the path and the `TMPDIR` advice) |
 | AFP-V0-832 | `affectedDocumentationOnly` and its two checks in `compileAffectedGraph` (`cmd/corvint/affected.go`, `cmd/corvint/affected_freshness.go`); the `--path` paragraph of `corvint help affected` | `TestPathListToleratesDirtyDocumentation_AFP_V0_832` in `cmd/corvint/affected_path_test.go` |
 | AFP-V0-2440 | `unownedUnknown` and `fixtureOnlyClaim` in `internal/liveverify/affected/select.go` | `TestFixtureOnlyClaimIsNoUnindexedSource_AFPV2440` in `internal/liveverify/affected/fixtures_test.go` (two reclassified shapes; five kept: unhosted, indexed below, outside testdata, a Go claim, a second indexing claimant); `TestRubyFixturesOfANewGoPackageAreNoUnindexedSource_V14446` in `internal/liveverify/affected/replay_v14446_test.go` (real plugins; a no-`go.mod` negative control); both fail with the rule disabled; live replay of PR 85 in build log `2026-11-03-mqfix` |
