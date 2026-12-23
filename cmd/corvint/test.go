@@ -928,6 +928,10 @@ func testGradleSelection(input *sessiontest.Input, root string, dirty []string) 
 		selection = gradlemodules.Select(checkout.FS(), *input.Declared.Gradle, dirty, gradleObserved(*input, checkout.FS()))
 		_ = checkout.Close()
 	}
+	if selection.Full {
+		// GMS-V0-022: the reason says what runs, not only what was refused.
+		selection.Reason += "; the declared full command for " + strings.Join(input.Declared.Gradle.Languages, " and ") + " runs instead of a module selection"
+	}
 	input.Gradle = &selection
 }
 

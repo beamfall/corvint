@@ -38,11 +38,23 @@ var (
 	urlLabel = regexp.MustCompile(`^url\s*=\s*`)
 )
 
-// textPath returns the first parser or repository url in build whose
-// argument may be text that names a path, or "". Text inside a string is a
-// message and not a use; the code of its templates is. A vouch names the
-// whole use, parse(report), so it covers no other read of the same value.
-func textPath(build string, vouched []string) string {
+// textPaths returns each parser or repository url in build whose argument may
+// be text that names a path. Text inside a string is a message and not a use;
+// the code of its templates is. A vouch names the whole use, parse(report), so
+// it covers no other read of the same value.
+func textPaths(build string, vouched []string, valid func(string) bool) []read {
+	var found []read
+	refuse := func(at int, use string) {
+		if names(vouched, use) {
+			return
+		}
+		entry := ""
+		if flat := flatten(use); valid(flat) {
+			entry = flat
+		}
+		found = append(found, read{at, use, entry})
+		vouched = withEntry(vouched, entry)
+	}
 	code := blankStrings(build)
 	for _, m := range parserUse.FindAllStringIndex(code, -1) {
 		if declares.MatchString(code[:m[0]]) {
@@ -52,15 +64,17 @@ func textPath(build string, vouched []string) string {
 		rest = strings.TrimLeft(rest[len(leadingTypes.FindString(rest)):], " \t\r\n")
 		open := len(code) - len(rest)
 		if !strings.HasPrefix(rest, "(") {
-			return lineFrom(build, m[0])
+			found = append(found, read{m[0], lineFrom(build, m[0]), ""})
+			continue
 		}
 		end := closerOf(build[open+1:])
 		if end < 0 {
-			return lineFrom(build, m[0])
+			found = append(found, read{m[0], lineFrom(build, m[0]), ""})
+			continue
 		}
 		use := build[m[0] : open+1+end+1]
-		if !slices.Contains(vouched, use) && !fileArgument(build, code, strings.TrimSpace(build[open+1:open+1+end]), m[0]) {
-			return use
+		if !fileArgument(build, code, strings.TrimSpace(build[open+1:open+1+end]), m[0]) {
+			refuse(m[0], use)
 		}
 	}
 	for _, m := range urlUse.FindAllStringIndex(code, -1) {
@@ -72,7 +86,8 @@ func textPath(build string, vouched []string) string {
 		case '(':
 			start, end = m[1], closerOf(build[m[1]:])
 			if end < 0 {
-				return lineFrom(build, m[0])
+				found = append(found, read{m[0], lineFrom(build, m[0]), ""})
+				continue
 			}
 			end += start
 		case '=':
@@ -91,33 +106,36 @@ func textPath(build string, vouched []string) string {
 		if code[m[1]-1] == '(' {
 			use = build[m[0] : end+1]
 		}
-		if !slices.Contains(vouched, use) && !urlArgument(build[start:end]) {
-			return use
+		if !urlArgument(build[start:end]) {
+			refuse(m[0], use)
 		}
 	}
 	for _, m := range mavenUse.FindAllStringIndex(code, -1) {
 		end := closerOf(build[m[1]:])
 		if end < 0 {
-			return lineFrom(build, m[0])
+			found = append(found, read{m[0], lineFrom(build, m[0]), ""})
+			continue
 		}
 		if strings.TrimSpace(build[m[1]:m[1]+end]) == "" {
 			// maven() { url = p } takes its url in the block, checked above.
 			continue
 		}
 		argument := urlLabel.ReplaceAllString(strings.TrimSpace(splitArguments(build[m[1] : m[1]+end])[0]), "")
-		if use := build[m[0] : m[1]+end+1]; !slices.Contains(vouched, use) && !urlArgument(argument) {
-			return use
+		if use := build[m[0] : m[1]+end+1]; !urlArgument(argument) {
+			refuse(m[0], use)
 		}
 	}
 	for _, expression := range templateCode(build) {
-		if slices.Contains(vouched, expression) {
+		if names(vouched, expression) {
 			continue
 		}
-		if found := textPath(expression, vouched); found != "" {
-			return found
+		at := max(0, strings.Index(build, expression))
+		for _, use := range textPaths(expression, vouched, valid) {
+			found = append(found, read{at + use.at, use.text, use.entry})
+			vouched = withEntry(vouched, use.entry)
 		}
 	}
-	return ""
+	return found
 }
 
 // lineFrom returns the rest of the line at i, to name a use by.

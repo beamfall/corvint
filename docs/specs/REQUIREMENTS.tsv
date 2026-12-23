@@ -5982,6 +5982,10 @@ GMS-V0-010	docs/specs/gradle-module-test-selection-v0.md	A selected module's tas
 GMS-V0-011	docs/specs/gradle-module-test-selection-v0.md	When a narrowed `corvint test` plan has a selection that is not Full, the plan	unrecorded	-
 GMS-V0-012	docs/specs/gradle-module-test-selection-v0.md	Each of these MUST keep the declared full commands of the Gradle languages. A	unrecorded	-
 GMS-V0-013	docs/specs/gradle-module-test-selection-v0.md	Each test file the plan's language selectors chose for a Gradle language MUST	unrecorded	-
+GMS-V0-020	docs/specs/gradle-module-test-selection-v0.md	Each `computedSettings`, `computedReads` or `knownNames` entry a refusal advises	unrecorded	-
+GMS-V0-021	docs/specs/gradle-module-test-selection-v0.md	One run MUST report every refusal it finds in the settings file, the root build	unrecorded	-
+GMS-V0-022	docs/specs/gradle-module-test-selection-v0.md	The reason of a Full selection MUST say that the declared full command runs inst	unrecorded	-
+GMS-V0-023	docs/specs/gradle-module-test-selection-v0.md	A changed file in an included module's directory MUST belong to that module by i	unrecorded	-
 GRG-V0-001	docs/specs/greptile-gate-v0.md	`.github/workflows/greptile-gate.yml` SHALL post the `greptile-gate` commit stat	unrecorded	-
 GRG-V0-002	docs/specs/greptile-gate-v0.md	When the newest Greptile summary scores its last reviewed commit R exactly	unrecorded	-
 HAR-V0-001	docs/specs/harness-authority-relation-v0.md	the relation string is exactly `harness-execution-attested-v0`. It is a **new**	unrecorded	-
