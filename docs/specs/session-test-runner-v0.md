@@ -211,8 +211,9 @@ of every requirement below and the binding gate until this spec is promoted.
   run evidence store (RVD-V1-006, RVD-V1-007), which reports stored receipts in `flows status`
   and `test-evidence` and never feeds selection (RVD-V1-011), and the agent hook (AGT-V1-014
   and AGT-V1-018, decision 0603), which names changed paths and selected tests with no passing
-  receipt, decides from receipts whether the end of a turn is held open (AGT-V1-013), and never
-  changes the plan, the tests selected or a run.
+  receipt and never changes the plan.
+  Proposed amendment (V1-5840, not accepted by the owner): the agent hook also decides from receipts
+  whether the end of a turn is held open (AGT-V1-013); it never changes the tests selected or a run.
 - `STR-V0-012`: Local and CI SHALL run the same binary code path. The CI profile adds only
   admission: planner and runner built outside the PR checkout from the reviewed pinned source
   (AFP-V0-013/028), the merge-queue backstop and the forward-qualification trip and kill switch
@@ -429,9 +430,7 @@ two requirements make its version name its content and make each receipt carry i
   or receipt is written. Rollback: restore the usage-only message.
 - `STR-V0-063`: (accepted under the owner's standing lane auto-accept (2026-10-11); V1-2806) A
   selected Go package SHALL be placed as one `selected` execution unit, `-run` with the anchored
-  alternation of every Test, Example and Fuzz function its changed test files declare (an Example
-  only with an output comment, because `go test` compiles any other without running it; V1-5840, not
-  accepted by the owner), only when
+  alternation of every Test, Example and Fuzz function its changed test files declare, only when
   every proof below holds, and otherwise whole with the first missing proof as the unit's
   `reason`; a `selected` unit records its reason too. The proofs are: the plan selects the
   package by `DIRECT_TEST_CHANGE` alone, and the same graph planned without the package's own
@@ -448,6 +447,8 @@ two requirements make its version name its content and make each receipt carry i
   places every package whole; AFP-V0-041 split slices are unchanged. Which assertion inside a
   test function changed is not modelled: every test function of a changed file runs. Rollback:
   leave `Input.GoSlices` empty, which places every package whole as before.
+  Proposed amendment (V1-5840, not accepted by the owner): an Example counts as declared only with
+  an output comment, because `go test` compiles any other without running it.
 - `STR-V0-069`: (accepted under the owner's standing lane auto-accept (2026-10-11); V1-2988; amended under the owner's standing auto-accept (2026-11-05), fullplan Verifier repair 1) The
   root Go universe SHALL hold only graph Go units the root module's `go list ./...` can list,
   augmented by explicit child-directory patterns below `.github/` when the universe contains
