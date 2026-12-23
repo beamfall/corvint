@@ -132,6 +132,33 @@ func TestBuildFileFlagsAndRules_SATSV0796(t *testing.T) {
 	narrows(t, root, "Other.swift", testTarget("OtherTests"))
 }
 
+// SATS-V0-774: a test depends on a target by an import too, so the run-script
+// phases of such a target count, and those of a target no test reaches do not.
+func TestRunScriptPhaseOfAnImportedTarget_SATSV0774(t *testing.T) {
+	phase := strings.Repeat("D", 24)
+	script := phase + ` = { isa = PBXShellScriptBuildPhase; name = Generate; shellPath = /bin/sh; shellScript = "cat Other.swift > out"; };` + "\n"
+	for importer, want := range map[string]bool{"import Kit": true, "import Wrap": true, "": false} {
+		root := sharedProject(t, []sharedTarget{
+			{name: "KitiOS", files: []string{"Shared.swift", "Phone.swift"}, product: "Kit.framework"},
+			{name: "KitmacOS", files: []string{"Shared.swift", "Desk.swift"}, product: "Kit.framework"},
+			{name: "Wrap", files: []string{"Wrap.m"}, product: "Wrap.framework"},
+			{name: "Other", files: []string{"Other.swift"}, product: "Other.framework"},
+			{name: "MacTests", files: []string{"MacTests.swift"}, product: "MacTests.xctest"},
+		}, script, map[string]string{"Wrap.m": "@import Kit;\n", "MacTests.swift": importer + "\nimport Testing\n@Test func value() {}\n"})
+		body, err := os.ReadFile(filepath.Join(root, "App.xcodeproj", "project.pbxproj"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		before, _, _ := strings.Cut(string(body), "name = KitmacOS;")
+		start := strings.LastIndex(before, "buildPhases = (")
+		old := before[start:]
+		edit(t, root, old, strings.Replace(old, "buildPhases = (", "buildPhases = ("+phase+", ", 1))
+		if _, plan := selectedSwift(t, root, "Other.swift"); bears(plan, FrontierDynamicTestDiscovery+":KitmacOS:Generate") != want {
+			t.Errorf("%q: unknown %+v", importer, plan.Unknown)
+		}
+	}
+}
+
 // SATS-V0-794: a listed C-family source may be a link the walk skips.
 func TestNativeSourceIsALinkTheWalkSkips_SATSV0794(t *testing.T) {
 	targets := append(sharedTargets(), sharedTarget{name: "Old", files: []string{"vendor/Old.m"}})

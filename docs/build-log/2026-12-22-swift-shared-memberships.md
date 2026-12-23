@@ -184,4 +184,12 @@ On the application checkout these rules change no plan's scope: 5 of 23 source t
 the watch application and all 12 test directories, and the independent reader found no missed test
 target.
 
+**Script phases of a target that an import reaches.** The entry of a run-script phase stood only for
+a declared dependency, so a target reached by an import alone lost it. It now counts, in a commit of
+its own. This one has a price: two test targets of the application compile a file with
+`#if canImport(BeamfallViewer)` and an import below it, and that application has an undeclared
+script phase. The plugin does not evaluate conditions, so the entry bears on every plan and none of
+the 23 source targets narrows. A declaration of that phase in the application's repository, as
+`SATS-V0-776` describes, would answer the entry. Reading conditions was not taken here.
+
 Not run: Xcode and SwiftPM themselves.

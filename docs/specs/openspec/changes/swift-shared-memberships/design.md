@@ -95,6 +95,11 @@ name raised nothing before this change either.
 SwiftPM and Xcode read a `vendor` or `build` directory that the walk skips. The plugin reads the
 names and links there, for the places that a target reads as a whole, and no file content.
 
+### D13: a run-script phase counts for a target that an import reaches (SATS-V0-774)
+
+The entry stood only for declared dependencies. A target that a test reaches by an import runs its
+scripts too, so the phases are chosen after every edge is known.
+
 ## Failure modes
 
 - A condition the plugin does not know about, such as a setting on a command line, is not detected.

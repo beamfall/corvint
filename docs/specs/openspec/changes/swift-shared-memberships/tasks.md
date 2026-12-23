@@ -39,5 +39,8 @@ Each task names the requirement IDs it delivers and its proof. Tick tasks in ord
       `go test ./internal/liveverify/affected/swift/ -run SATSV0796`.
 - [x] 4.8 Read links in the directories that the source walk skips. Requirements: SATS-V0-794.
       Proof: `go test ./internal/liveverify/affected/swift/ -run SATSV0794`.
+- [x] 4.9 Raise the entry of a run-script phase for a target that a test reaches by an import.
+      Requirements: SATS-V0-774. Proof:
+      `go test ./internal/liveverify/affected/swift/ -run RunScriptPhaseOfAnImportedTarget`.
 - [ ] 3.2 Owner accepts or amends the requirements. Requirements: all. Proof: the owner's recorded
       answer.

@@ -166,7 +166,8 @@ func (language Language) UnitsSource(root *affected.Source) (affected.Result, er
 	linkExecutables(candidates)
 	var phases []runScriptPhase
 	for _, project := range projects {
-		phases = append(phases, runScriptPhases(root, project.bundle, project.depended, project.objects, everyFile, links, frontier)...)
+		scripted := project.scripted(candidates)
+		phases = append(phases, runScriptPhases(root, project.bundle, scripted, project.objects, everyFile, links, frontier)...)
 	}
 	candidates, err = linkRunScriptPhases(root, candidates, phases, links, frontier)
 	if err != nil {

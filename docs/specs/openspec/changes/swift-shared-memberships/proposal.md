@@ -7,7 +7,7 @@ Owning capability spec: `docs/specs/swift-affected-test-understanding-v0.md`, pr
 Requirement IDs this change adds: SATS-V0-790, SATS-V0-791, SATS-V0-792, SATS-V0-793, SATS-V0-794,
 SATS-V0-795, SATS-V0-796 and SATS-V0-797
 Requirement IDs this change modifies: SATS-V0-765 (proposed), whose sentence on overlapping
-membership points to them.
+membership points to them, and SATS-V0-774 (proposed), which now says what a dependency is.
 SATS-V0-797 proposes to amend the sentences of SATS-V0-764 and
 SATS-V0-009; their text stands unchanged until the owner decides
 Owner answers this change implements: none yet; the ticket's acceptance criteria are the input

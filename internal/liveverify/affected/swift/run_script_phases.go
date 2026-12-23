@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"maps"
 	"path"
 	"slices"
 	"strings"
@@ -88,6 +89,35 @@ type observedProject struct {
 	bundle   string
 	depended map[string]bool
 	objects  map[string]pbxObject
+}
+
+// scripted returns the targets whose run-script phases count (SATS-V0-774):
+// depended, and the targets that one of those, or a test, in any project
+// reaches by an import, a product or a mention.
+func (project observedProject) scripted(candidates []candidate) map[string]bool {
+	reached := map[string]bool{}
+	follows := func(candidate candidate) bool {
+		return reached[candidate.module] || len(candidate.unit.Tests) != 0 || candidate.project == project.bundle && project.depended[candidate.target]
+	}
+	for grew := true; grew; {
+		grew = false
+		for _, candidate := range candidates {
+			if !follows(candidate) {
+				continue
+			}
+			for name := range candidate.rawImports {
+				grew = grew || !reached[name]
+				reached[name] = true
+			}
+		}
+	}
+	targets := maps.Clone(project.depended)
+	for _, candidate := range candidates {
+		if candidate.project == project.bundle && reached[candidate.module] {
+			targets[candidate.target] = true
+		}
+	}
+	return targets
 }
 
 // runScriptPhases returns the run-script phases of targets, ids of an Xcode

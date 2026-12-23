@@ -395,14 +395,17 @@ a complete executable plan. An absent shared scheme or XCUITest app-host edge is
   plugin-wide again.
 - `SATS-V0-774`: (proposed 2026-12-22; V1-5841; delivery experimental) The entry that a run-script
   build phase of an Xcode test target, or of a target another one depends on, raises MUST be
-  `swift:dynamic-test-discovery:<target>:<phase>`, one per phase. A phase without a name is
+  `swift:dynamic-test-discovery:<target>:<phase>`, one per phase. A target depends on another by a
+  declared dependency of the project, and also when a test reaches it by the imports, products and
+  names of `SATS-V0-770` and `SATS-V0-796`, over any number of targets. A phase without a name is
   `Run Script`, as Xcode shows it, and an external build system target is
   `swift:dynamic-test-discovery:<target>:external build tool`. A `/`, `:`, backslash, backquote or
   unprintable character of a name, and a leading `+`, become `_`, so a name adds no field to the
   entry and does not look like a path. The entry MUST stay plugin-wide, so that every Swift plan is
   `UNKNOWN`, unless `SATS-V0-775` or an accepted declaration of `SATS-V0-776` covers the phase. A
   pattern in a test source that registers tests keeps the bare `swift:dynamic-test-discovery` as an
-  entry of its target. Failure mode: two phases with one name in one target share an entry. Known
+  entry of its target. Failure modes: two phases with one name in one target share an entry, and an
+  import below a condition that never holds for the target counts too. Known
   unknowns: a script in a build rule or a scheme action raises no entry here; `SATS-V0-796` says
   what a build rule does. Non-goals: reading what a script does. Rollback: raise the bare entry in
   `runScriptPhases`.
@@ -758,7 +761,7 @@ Go/Python behavior remain unchanged.
 | `SATS-V0-771` | `possibleReaders` in `internal/liveverify/affected/cfamily/cfamily.go`; `frontierUnknowns` in `internal/liveverify/affected/select.go` | `TestLinkGraphFrontierNamesItsPossibleReader_SATSV0771`, `TestNoTextRemovesTheLinkGraphFrontier_SATSV0771`, `TestPossibleReadersAreBounded_SATSV0771`, `TestPossibleReadersSurviveTheGraphCache_SATSV0771` |
 | `SATS-V0-772` | `readUnmappedDeclaration` and `importDefect` in `internal/liveverify/affected/swift/unmapped_sources.go`; `ReadBounded` in `internal/liveverify/affected/source.go` | `TestDefectiveDeclarationKeepsThePluginWideEntry_SATSV0772`, `TestUndeclaredImportFormsRefuse_SATSV0772`, `TestEveryImportSpellingIsReadOrRefused_SATSV0772`, `TestImportedModulesReadQuotedNamesAndEveryKind_SATSV0772`, `TestSourceReadBoundedRefusesALinkedParent_SATSV0772`, `TestSharedModuleNameReadsEveryTarget_SATSV0772`, `TestUnreadableAndIdleDeclarations_SATSV0772` |
 | `SATS-V0-773` | `declaredDirectories` in `internal/liveverify/affected/swift/unmapped_sources.go`; `ResolutionInput` in `frontier_reach.go` | `TestDeclaredDirectoryBearsOnlyWhenItsReadsAreReached_SATSV0773`, `TestChangeInsideDeclaredDirectoryKeepsItsUnknown_SATSV0773`, `TestUncoveredUnmappedSourceStaysPluginWide_SATSV0773` |
-| `SATS-V0-774` | `runScriptPhases` and `discoveryEntry` in `internal/liveverify/affected/swift/run_script_phases.go` | `TestRunScriptPhaseEntryNamesItsTargetAndPhase_SATSV0774`, `TestUnprovenRunScriptPhaseKeepsTheWholeSuite_SATSV0774`, `TestRunScriptPhaseInputBehindASymlinkIsUnproven_SATSV0774` |
+| `SATS-V0-774` | `runScriptPhases`, `scripted` and `discoveryEntry` in `internal/liveverify/affected/swift/run_script_phases.go` | `TestRunScriptPhaseEntryNamesItsTargetAndPhase_SATSV0774`, `TestUnprovenRunScriptPhaseKeepsTheWholeSuite_SATSV0774`, `TestRunScriptPhaseInputBehindASymlinkIsUnproven_SATSV0774`, `TestRunScriptPhaseOfAnImportedTarget_SATSV0774` |
 | `SATS-V0-775` | `sandboxed`, `declaredInputs`, `undeclaredNames` and `linkRunScriptPhases` in `internal/liveverify/affected/swift/run_script_phases.go`; `dictionary` in `project_plist.go` | `TestProvenRunScriptPhaseBearsOnlyOnItsInputs_SATSV0775`, `TestProvenRunScriptPhaseDoesNotCoverAnother_SATSV0775`, `TestProvenRunScriptPhaseBearsOnAListingAboveAnInput_SATSV0775`, `TestPlistReader_SATSV0775` |
 | `SATS-V0-776` | `linkRunScriptPhases` in `internal/liveverify/affected/swift/run_script_phases.go`; `ResolutionInput` in `frontier_reach.go` | `TestDeclaredRunScriptPhaseBearsOnlyOnItsReads_SATSV0776` |
 | `SATS-V0-777` | `readPhaseDeclaration` in `internal/liveverify/affected/swift/run_script_phases.go` | `TestDefectiveRunScriptDeclarationNarrowsNothing_SATSV0777`, `TestDeclaredRunScriptPhaseOfANestedProject_SATSV0777` |
