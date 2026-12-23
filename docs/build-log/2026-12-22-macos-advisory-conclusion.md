@@ -19,6 +19,13 @@ and a summary line with its number. A result it cannot read, and a matrix that d
 success, are reported as `NOT_OBSERVED` and never as a pass. The artifact download may fail without
 failing the job, because the next step then reports the missing results.
 
+A shard now records and uploads its result last. Before, shard 0 uploaded `macos-selection` after its
+result, so a failure of that upload left a retained `success`. The aggregate cannot see such a failure
+in any other way: the matrix result is `success` when a shard fails under `continue-on-error`, and
+reading each job's conclusion needs `actions: read`. The `macos-selection` artifact therefore no
+longer holds a copy of `shard-0/result.txt`; the file stays in `macos-selection-shard-0`, which is
+the only copy that anything in this repository reads.
+
 GitHub Actions gives a job no neutral conclusion. A neutral check run needs the
 `checks: write` permission, which this pull-request workflow does not have, so the check
 concludes `success` with warnings.
@@ -27,10 +34,14 @@ concludes `success` with warnings.
 
 - A failed shard's own check run, `go-macos-shard (N)`, still concludes `failure`. A monitor that
   reacts to any failed check run can still react to that one.
+- A shard that fails after its last step, for example in a post-job step, can still count as passed.
 - The steps can fail for a reason that is not a shard outcome, for example a lost runner.
 - The required checks and branch protection are unchanged.
 - If the proposed `macos-required-shards` change makes `go-macos` required, CIN-V0-5840 must be
-  withdrawn in that change, or a failed shard would pass a required check.
+  withdrawn in that change, or a failed shard would pass a required check. MRS-V1-002 of that
+  change also forbids `continue-on-error` in the aggregate and asks for 20 consecutive `main` runs.
+  That count must use the four shard results, because the aggregate now concludes `success` when a
+  shard fails.
 
 ## Trust and rollback
 

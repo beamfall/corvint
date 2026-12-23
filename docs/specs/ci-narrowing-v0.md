@@ -726,6 +726,8 @@ classifier rejects platform filenames, build constraints and scripts from its ro
   that is missing, unreadable or holds any other content, and a shard matrix that did not conclude
   as success, SHALL be reported the same way as `NOT_OBSERVED`, and SHALL NOT be reported as a
   pass. Only four successful results under a successful matrix SHALL be reported as a full pass.
+  A shard SHALL record its result after every other step except the upload of that result, and that
+  upload SHALL be its last step, so a step that fails before the record makes the result a failure.
   The content of a result file SHALL NOT be printed. A shard's own check run keeps its conclusion.
   If `go-macos` becomes a required check, this requirement SHALL be withdrawn in the same change.
 - `CIN-V0-5841`: (experimental; V1-5332) On a pull request and in the merge queue the `doc-gates`
@@ -1280,7 +1282,7 @@ the tests in the traceability rows; the V1-3091 request counts in build log
 | CIN-V0-4755 | the `selection-baseline` entry of `release-gates.yml` | `TestCINV04753CadenceWorkflowWiring` |
 | CIN-V0-4756 | the `cadence-plan` fallback step and the `CI_CADENCE_FORCE` variable | `TestCINV04752CadenceRefusals`, `TestCINV04753CadenceWorkflowWiring` |
 | CIN-V0-5017 | `go-macos.yml` matrix and cadence/docs conditions | `TestCINV05017MacOSSlotCap`, `TestCINV05017DarwinGatingFailsClosed`, `TestCINV04750CadenceClassifier`, `TestCINV04752CadenceRunWrapper`, `TestCINV04753CadenceWorkflowWiring` |
-| CIN-V0-5840 | the shard download and "Check all four advisory shard outcomes" steps of `go-macos` in `go-macos.yml` | `TestCINV05840AdvisoryAggregateNeverFailsForAShard`, `TestCINV05840ShardDownloadFailureReachesTheReport` in `tools/ci-reuse-plan/macos_advisory_test.go`; the hosted conclusion is NOT_OBSERVED until a shard fails on a run of the landed workflow |
+| CIN-V0-5840 | the shard download and "Check all four advisory shard outcomes" steps of `go-macos`, and the last two steps of `go-macos-shard`, in `go-macos.yml` | `TestCINV05840AdvisoryAggregateNeverFailsForAShard`, `TestCINV05840ShardDownloadFailureReachesTheReport`, `TestCINV05840ShardOutcomeIsRetainedLast` in `tools/ci-reuse-plan/macos_advisory_test.go`; the hosted conclusion is NOT_OBSERVED until a shard fails on a run of the landed workflow |
 | CIN-V0-5841 | the "Refuse a requirement whose last test citation the change removes" step of `doc-gates` in `ci.yml`; `traceability-tests-check` in `Makefile` | `TestCINV05841RangeStepWiring`, `TestCINV05841RangeStepRefusesALostLastCitation`; hosted run `NOT_OBSERVED` |
 | CIN-V0-5018 | `merge-queue-cleanup.yml` | `TestCINV05018StaleQueueCleanup`; hosted cancellation NOT_OBSERVED locally |
 | CIN-V0-5019 | unchanged required jobs/status publishers and nightly workflow; `2026-11-08-macos-slot-cap` build log | base diff/readback; after-measurement pending a day of PRs |
@@ -1299,7 +1301,8 @@ CIN-V0-4750..4756: set the repository variable `CI_CADENCE_FORCE=FULL`, or rever
 the `CORVINT_CI_CADENCE` guard in `selection-baseline-check` and the nightly `selection-baseline` entry. No state migrates.
 
 CIN-V0-5840: revert the V1-5212 change to the last two steps of `go-macos` in `go-macos.yml`; a
-shard failure then fails the aggregate check again. No state migrates.
+shard failure then fails the aggregate check again. The step order of `go-macos-shard` can stay. No
+state migrates.
 
 CIN-V0-5841: delete the V1-5332 step from `doc-gates` in `ci.yml`; the range form then holds only
 where a person or a lane runs it. No state migrates.

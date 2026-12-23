@@ -103,3 +103,28 @@ func TestCINV05840ShardDownloadFailureReachesTheReport(t *testing.T) {
 	download, _, _ = strings.Cut(download, "\n      - ")
 	wantLine(t, "the shard download", download+"\n", "        continue-on-error: true")
 }
+
+// CIN-V0-5840: the matrix result hides a failed shard, so the retained result is the only evidence.
+// The outcome is recorded after every other step and its upload is the last step: a step that fails
+// earlier turns the outcome into a failure, and a failed upload leaves it missing.
+func TestCINV05840ShardOutcomeIsRetainedLast(t *testing.T) {
+	job := jobBlock(t, readWorkflow(t, "go-macos.yml"), "go-macos-shard")
+	steps := strings.Split(job, "\n      - ")
+	if len(steps) < 3 {
+		t.Fatalf("go-macos-shard has %d steps", len(steps)-1)
+	}
+	record, upload := steps[len(steps)-2], steps[len(steps)-1]
+	if !strings.HasPrefix(record, "name: Record the shard outcome\n") {
+		t.Errorf("the step before the last must record the shard outcome:\n%s", record)
+	}
+	wantLine(t, "the outcome step", record, "          JOB_RESULT: ${{ job.status }}")
+	if !strings.HasPrefix(upload, "name: Retain each shard's execution evidence\n") {
+		t.Errorf("the last step must upload the shard outcome:\n%s", upload)
+	}
+	for _, step := range []string{record, upload} {
+		wantLine(t, "the outcome or its upload", step, "        if: always()")
+		if strings.Contains(step, "continue-on-error") {
+			t.Errorf("a failure of the outcome or its upload must stay visible:\n%s", step)
+		}
+	}
+}

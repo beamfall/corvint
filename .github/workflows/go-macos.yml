@@ -296,6 +296,17 @@ jobs:
             .github/cishards/package-costs.json "$MACOS_SHARD" "$out/shard-$MACOS_SHARD"
           python3 -c 'import json,sys; r=json.load(open(sys.argv[1])); print("go-macos: %s, %d/%d Darwin packages" % (r["mode"], len(r["selected"]), len(r["inventory"])))' \
             "$out/selection.json" >> "$GITHUB_STEP_SUMMARY"
+      - name: Retain native selection, reasons and narrowing evidence
+        if: always() && matrix.shard == 0
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          # One record writer preserves the V1-4636 artifact and its unchanged schema.
+          # Never ci-narrowing-* or ci-coverage-*: Linux keeps its own denominator.
+          name: macos-selection
+          path: |
+            ${{ runner.temp }}/macos-selection
+            ${{ runner.temp }}/corvint-narrowing
+          if-no-files-found: ignore
       - name: Record the shard outcome
         if: always()
         env:
@@ -312,23 +323,14 @@ jobs:
           fi
           printf '%s\n' "$result" > "$out/result.txt"
       - name: Retain each shard's execution evidence
+        # CIN-V0-5840: keep the outcome and this upload last. A step that failed after them would leave
+        # a `success` result for a failed shard, because the matrix result hides a failed job.
         if: always()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: macos-selection-shard-${{ matrix.shard }}
           path: ${{ runner.temp }}/macos-selection/shard-${{ matrix.shard }}
           if-no-files-found: error
-      - name: Retain native selection, reasons and narrowing evidence
-        if: always() && matrix.shard == 0
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
-        with:
-          # One record writer preserves the V1-4636 artifact and its unchanged schema.
-          # Never ci-narrowing-* or ci-coverage-*: Linux keeps its own denominator.
-          name: macos-selection
-          path: |
-            ${{ runner.temp }}/macos-selection
-            ${{ runner.temp }}/corvint-narrowing
-          if-no-files-found: ignore
 
   go-macos:
     # Stable advisory check name; no required CI job waits for this workflow.
