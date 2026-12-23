@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"syscall"
 	"testing"
@@ -31,6 +32,35 @@ func leaderState(pid int) string {
 		return ""
 	}
 	return f[0]
+}
+
+// leaderProbe is a run's stdout. Its command first writes its leader's pid;
+// the probe then holds that write until the leader has exited, records its
+// state well after a run that reaped first would have reaped it, and calls
+// then.
+type leaderProbe struct {
+	state string
+	then  func()
+	once  sync.Once
+}
+
+func (p *leaderProbe) Write(b []byte) (int, error) {
+	p.once.Do(func() {
+		pid, err := strconv.Atoi(strings.TrimSpace(string(b)))
+		if err != nil {
+			p.state = err.Error()
+			return
+		}
+		for end := time.Now().Add(10 * time.Second); leaderState(pid) != "Z" && leaderState(pid) != "" && time.Now().Before(end); {
+			time.Sleep(time.Millisecond)
+		}
+		time.Sleep(200 * time.Millisecond)
+		p.state = leaderState(pid)
+		if p.then != nil {
+			p.then()
+		}
+	})
+	return len(b), nil
 }
 
 // LPCV-V0-7640: a watchdog caught mid-sample when the leader exits keeps the
@@ -137,17 +167,28 @@ func TestRunIsolatedDrainsBeforeTheReap(t *testing.T) {
 	if !errors.As(err, &exit) || exit.ExitCode() != 3 || out.String() != "late\n" || stderr.String() != "err\n" {
 		t.Errorf("a drained run returned %v, stdout %q, stderr %q", err, out.String(), stderr.String())
 	}
+
+	probe := &leaderProbe{}
+	cmd = exec.CommandContext(context.Background(), "sh", "-c", "echo $$; exit 0")
+	cmd.Stdout = probe
+	cmd.WaitDelay = 20 * time.Second
+	if err := RunIsolated(cmd); err != nil {
+		t.Errorf("a run drained by a slow writer returned %v", err)
+	}
+	if probe.state != "Z" {
+		t.Errorf("the leader's state was %q while its output drained, want an unreaped Z", probe.state)
+	}
 }
 
 // LPCV-V0-7640: cancelling after the leader's exit, while a descendant still
 // holds the output, ends the group at once and signals only an unreaped
 // leader's group.
 func TestRunIsolatedCancelWhileDraining(t *testing.T) {
-	ctx, cancel := context.WithTimeout(context.Background(), 300*time.Millisecond)
+	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	var out bytes.Buffer
-	cmd := exec.CommandContext(ctx, "sh", "-c", "sleep 60 & exit 0")
-	cmd.Stdout = &out
+	probe := &leaderProbe{then: cancel}
+	cmd := exec.CommandContext(ctx, "sh", "-c", "sleep 60 & echo $$; exit 0")
+	cmd.Stdout = probe
 	cmd.WaitDelay = 20 * time.Second
 	start := time.Now()
 	unfinished, err := runIsolated(cmd, 0)
@@ -156,6 +197,9 @@ func TestRunIsolatedCancelWhileDraining(t *testing.T) {
 	}
 	if elapsed := time.Since(start); elapsed > 10*time.Second {
 		t.Errorf("the cancelled run took %s", elapsed)
+	}
+	if probe.state != "Z" {
+		t.Errorf("the leader's state was %q when the run was cancelled, want an unreaped Z", probe.state)
 	}
 	if err := cmd.Process.Signal(syscall.Signal(0)); !errors.Is(err, os.ErrProcessDone) {
 		t.Errorf("the leader was not reaped: %v", err)

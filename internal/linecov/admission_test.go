@@ -23,7 +23,7 @@ func TestQualifiedSourcesBindEveryPackageSource(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// The process-group owner decides whether a run left a process behind.
+	// LPCV-V0-7644: the process-group owner decides whether a run left a process behind.
 	owner, err := filepath.Glob("../groupreap/*.go")
 	if err != nil || len(owner) == 0 {
 		t.Fatalf("no process-group owner sources: %v", err)
@@ -199,7 +199,7 @@ func TestRubyQualificationAdmission(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	const mini, rspec = "ruby 3.3.8 minitest 5.27.0 coverage=lines,methods", "ruby 3.3.8 rspec 3.13.7 coverage=lines,methods"
+	const mini, rspec = "ruby 3.3.8 minitest 5.27.0 coverage=lines,methods,reads", "ruby 3.3.8 rspec 3.13.7 coverage=lines,methods,reads"
 	run := func(runner string) QualifiedRun {
 		return QualifiedRun{Runner: runner, IndexDigest: "sha256:ix", Tests: 23, Faults: 7, Killed: 5, Narrowed: 5, Selected: []int{1, 2, 3, 4, 5, 6, 7}, Controls: 1, ControlsKept: []int{0}}
 	}
@@ -237,7 +237,7 @@ func TestRubyQualificationAdmission(t *testing.T) {
 	}{
 		{"match minitest", func(*Qualified) {}, mini, false, root, true},
 		{"match rspec", func(*Qualified) {}, rspec, false, root, true},
-		{"unnamed runner", func(*Qualified) {}, "ruby 3.4.0 minitest 5.27.0 coverage=lines,methods", false, root, false},
+		{"unnamed runner", func(*Qualified) {}, "ruby 3.4.0 minitest 5.27.0 coverage=lines,methods,reads", false, root, false},
 		{"miss", func(q *Qualified) { q.Report.Misses = 1 }, mini, false, root, false},
 		{"run miss", func(q *Qualified) { q.Report.Runs[1].Misses = 1 }, mini, false, root, false},
 		{"failed control", func(q *Qualified) { q.Report.Runs[0].ControlsFailed = 1 }, mini, false, root, false},
@@ -368,7 +368,7 @@ func rubyRecordRepo(t *testing.T, runners ...string) (string, Qualified, func(*t
 // LPCV-V0-7608: a record whose every fault kept the whole suite proves
 // nothing about narrowing, so it admits no runner.
 func TestRubyQualificationRefusesWithoutNarrowing(t *testing.T) {
-	const mini = "ruby 3.3.8 minitest 5.27.0 coverage=lines,methods"
+	const mini = "ruby 3.3.8 minitest 5.27.0 coverage=lines,methods,reads"
 	root, q, commit := rubyRecordRepo(t, mini)
 	q.Report.Runs[0].Selected = []int{23, 23, 23}
 	err := CheckRubyQualification(context.Background(), root, mini, commit(t, q))
@@ -381,7 +381,7 @@ func TestRubyQualificationRefusesWithoutNarrowing(t *testing.T) {
 // when every kept test is one the index keeps whatever the change: such an
 // index yields no control (GLS-V0-032).
 func TestRubyQualificationRefusesKeptControl(t *testing.T) {
-	const rspec = "ruby 3.3.8 rspec 3.13.7 coverage=lines,methods"
+	const rspec = "ruby 3.3.8 rspec 3.13.7 coverage=lines,methods,reads"
 	root, q, commit := rubyRecordRepo(t, rspec)
 	q.Report.Runs[0].ControlsKept = []int{3}
 	q.Report.Runs[0].KeptRegardless = 3
