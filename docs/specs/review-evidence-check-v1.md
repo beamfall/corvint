@@ -241,7 +241,7 @@ an input means `NOT_OBSERVED` or, for the first two, `NOT_COUNTED`.
 - Receipt without recorded run settings, as every one of an earlier build: each of its passes is
   `settings-not-recorded`, so the answer is not `CLEAN` until `corvint test` runs again.
 - Edited receipt: receipts are unsigned local files. Truncated or non-canonical bytes are refused,
-  but a well-formed edit of a result is not detected.
+  but a well-formed edit of a result is not detected, and it can make a review read `CLEAN`.
 - Test skipped inside a passing Go package or provider file: not visible in the receipt.
 - Caller settings: only Go's own settings and the variables STR-V0-010 lists are recorded. A
   variable a test reads itself, or a runner's user configuration file, is not detected.
