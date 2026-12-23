@@ -23,6 +23,7 @@ const (
 	rubyTokFloat
 	rubyTokString
 	rubyTokSymbol
+	rubyTokLabel // `a:` of a hash entry, keyword argument or keyword parameter
 	rubyTokRegexp
 	rubyTokOp
 	rubyTokPunct
@@ -105,7 +106,10 @@ func rubySites(name string, src []byte, changed lineSet, families []string) ([]f
 }
 
 func rubyLex(src []byte) ([]rubyToken, error) {
-	l := &rubyLexer{src: src, line: 1, lineStart: true}
+	l := &rubyLexer{src: src, line: 1, lineStart: true, vars: map[string]bool{}}
+	if bytes.HasPrefix(src, rubyBOM) {
+		l.pos = len(rubyBOM)
+	}
 	if err := l.run(); err != nil {
 		return nil, err
 	}
@@ -119,6 +123,18 @@ func rubyLex(src []byte) ([]rubyToken, error) {
 	return l.tokens, nil
 }
 
+var rubyBOM = []byte("\ufeff")
+
+// rubyMaxNesting bounds string interpolations inside each other. Each level
+// takes stack, and a stack overflow ends the process.
+const rubyMaxNesting = 100
+
+type rubyBracket struct {
+	close       string
+	ternaryOpen int  // open ternaries around the bracket
+	defParams   bool // the parameter list of a def
+}
+
 type rubyLexer struct {
 	src         []byte
 	pos         int
@@ -127,14 +143,24 @@ type rubyLexer struct {
 	space       bool
 	tokens      []rubyToken
 	heredocs    []rubyHeredoc
+	brackets    []rubyBracket
 	ternaryOpen int
 	afterDot    bool
 	afterDef    bool
 	afterClass  bool
+	afterParams bool            // the parameter list of a def has just closed
+	methodNames int             // names an alias or undef still expects
+	undefList   bool            // a comma adds another name to an undef
+	vars        map[string]bool // names that may be local variables
+	nesting     int
+	// outerHeredoc is set in an interpolation when the line around it has
+	// opened a heredoc, whose body would start at the next line break.
+	outerHeredoc bool
 }
 
 func (l *rubyLexer) emit(kind rubyTokenKind, start, startLine int) {
 	text := string(l.src[start:l.pos])
+	l.noteVariable(kind, text)
 	l.tokens = append(l.tokens, rubyToken{
 		Kind:        kind,
 		Text:        text,
@@ -149,6 +175,50 @@ func (l *rubyLexer) emit(kind rubyTokenKind, start, startLine int) {
 	})
 	l.space = false
 	l.lineStart = kind == rubyTokNewline
+	l.afterParams = false
+}
+
+// noteVariable records the last identifier as a possible local variable when
+// the token after it is one that follows a name being assigned or bound. A
+// method called in such a place is recorded too, which costs only a refusal.
+func (l *rubyLexer) noteVariable(kind rubyTokenKind, text string) {
+	n := len(l.tokens)
+	if n == 0 || l.tokens[n-1].Kind != rubyTokIdent || l.tokens[n-1].AfterDot || l.tokens[n-1].AfterDef {
+		return
+	}
+	bound := false
+	switch kind {
+	case rubyTokOp:
+		bound = text == "|" || rubyIsAssignment(text)
+	case rubyTokPunct:
+		bound = text == "," || text == ")" || text == "]" || text == "}"
+	case rubyTokKeyword:
+		bound = text == "in" || text == "then"
+	case rubyTokNewline, rubyTokSemi:
+		// A name alone on its line is a call, such as `private`.
+		if n > 1 {
+			before := l.tokens[n-2]
+			bound = before.AfterDef || before.Kind == rubyTokOp || before.Kind == rubyTokPunct
+		}
+	}
+	if bound {
+		l.vars[l.tokens[n-1].Text] = true
+	}
+}
+
+func rubyIsAssignment(op string) bool {
+	switch op {
+	case "==", "!=", "<=", ">=", "===":
+		return false
+	}
+	return strings.HasSuffix(op, "=")
+}
+
+// afterVariable reports whether the last token may name a local variable, so
+// that `x %w(1)` and `x <<"A"` can be operators.
+func (l *rubyLexer) afterVariable() bool {
+	prev, ok := l.prevSignificant()
+	return ok && prev.Kind == rubyTokIdent && !prev.AfterDot && l.vars[prev.Text]
 }
 
 func (l *rubyLexer) prevSignificant() (rubyToken, bool) {
@@ -165,7 +235,7 @@ func (l *rubyLexer) prevSignificant() (rubyToken, bool) {
 // 1 = definitely ends an operand (value), -1 = definitely expects an expression,
 // 0 = ambiguous (bare method identifier that could take command arguments).
 func (l *rubyLexer) exprEndState() int {
-	if l.afterDot || l.afterDef {
+	if l.afterDot || l.afterDef || l.afterParams {
 		return -1
 	}
 	prev, ok := l.prevSignificant()
@@ -193,7 +263,8 @@ func (l *rubyLexer) exprEndState() int {
 		}
 		return -1
 	case rubyTokIdent:
-		if len(prev.Text) > 0 && (prev.Text[0] == '@' || prev.Text[0] == '$' || (prev.Text[0] >= 'A' && prev.Text[0] <= 'Z')) {
+		// A constant can also be a method that takes an argument (`Array %w[a]`).
+		if prev.Text[0] == '@' || prev.Text[0] == '$' {
 			return 1
 		}
 		return 0
@@ -245,12 +316,24 @@ func (l *rubyLexer) skipEscape() error {
 		return errors.New("unterminated escape")
 	}
 	if l.src[l.pos] == '\r' && l.pos+1 < len(l.src) && l.src[l.pos+1] == '\n' {
-		l.pos += 2
-		l.line++
-		return nil
+		l.pos++
+		return l.newline()
+	}
+	if l.src[l.pos] == '\n' {
+		return l.newline()
 	}
 	l.advanceChar()
 	return nil
+}
+
+// newline consumes a line break and the heredoc bodies that start after it.
+func (l *rubyLexer) newline() error {
+	l.pos++
+	l.line++
+	if l.outerHeredoc {
+		return errors.New("line break in an interpolation before a heredoc body")
+	}
+	return l.consumeHeredocs()
 }
 
 func rubyMatchingClose(open byte) (byte, bool) {
@@ -267,6 +350,31 @@ func rubyMatchingClose(open byte) (byte, bool) {
 	return open, false
 }
 
+// rubyInterpolatedVarLen returns the length of the variable that follows `#` in
+// a string. It is 0 when Ruby reads the sigil as text, as in `%r{a#$}`.
+func rubyInterpolatedVarLen(s []byte) int {
+	n := 1
+	if s[0] == '@' {
+		if len(s) > 1 && s[1] == '@' {
+			n = 2
+		}
+	} else if len(s) > 1 && (s[1] >= '0' && s[1] <= '9' || strings.IndexByte("~*$?!@/\\;,.=:<>\"&`'+", s[1]) >= 0) {
+		return 2
+	} else if len(s) > 1 && s[1] == '-' {
+		n = 2
+	}
+	if n >= len(s) || !rubyIsIdentStart(s[n]) {
+		return 0
+	}
+	if s[0] == '$' && n == 2 {
+		return 3
+	}
+	for n < len(s) && rubyIsIdentCont(s[n]) {
+		n++
+	}
+	return n
+}
+
 // skipInterpolation scans #{...}, #@var, or #$var inside a double-quoted
 // string, regexp, backtick, or percent literal. l.pos sits right after '#'.
 func (l *rubyLexer) skipInterpolation() error {
@@ -274,33 +382,21 @@ func (l *rubyLexer) skipInterpolation() error {
 		return nil
 	}
 	b := l.src[l.pos]
-	if b == '@' {
-		l.pos++
-		if l.pos < len(l.src) && l.src[l.pos] == '@' {
-			l.pos++
-		}
-		if l.pos < len(l.src) && rubyIsIdentStart(l.src[l.pos]) {
-			for l.pos < len(l.src) && rubyIsIdentCont(l.src[l.pos]) {
-				l.advanceChar()
-			}
-		}
-		return nil
-	}
-	if b == '$' {
-		l.pos++
-		if l.pos < len(l.src) {
-			l.advanceChar()
-			for l.pos < len(l.src) && rubyIsIdentCont(l.src[l.pos]) {
-				l.advanceChar()
-			}
-		}
+	if b == '@' || b == '$' {
+		l.pos += rubyInterpolatedVarLen(l.src[l.pos:])
 		return nil
 	}
 	if b != '{' {
 		return nil
 	}
 	l.pos++ // consume '{'
-	sub := &rubyLexer{src: l.src, pos: l.pos, line: l.line, lineStart: false}
+	if l.nesting >= rubyMaxNesting {
+		return errors.New("string interpolation nested too deeply")
+	}
+	sub := &rubyLexer{
+		src: l.src, pos: l.pos, line: l.line, vars: l.vars, nesting: l.nesting + 1,
+		outerHeredoc: l.outerHeredoc || len(l.heredocs) > 0,
+	}
 	if err := sub.runUntilBrace(); err != nil {
 		return err
 	}
@@ -326,7 +422,11 @@ func (l *rubyLexer) scanDelimited(open, close byte, nested, interp, fullEscape b
 				if l.pos >= len(l.src) {
 					return errors.New("unterminated delimited literal")
 				}
-				l.advanceChar()
+				if l.src[l.pos] != '\n' {
+					l.advanceChar()
+				} else if err := l.newline(); err != nil {
+					return err
+				}
 			}
 			continue
 		}
@@ -353,10 +453,8 @@ func (l *rubyLexer) scanDelimited(open, close byte, nested, interp, fullEscape b
 			}
 			continue
 		}
-		if b == '\n' && len(l.heredocs) > 0 {
-			l.pos++
-			l.line++
-			if err := l.consumeHeredocs(); err != nil {
+		if b == '\n' {
+			if err := l.newline(); err != nil {
 				return err
 			}
 			continue
@@ -494,12 +592,6 @@ func (l *rubyLexer) consumeHeredocs() error {
 		if err := l.scanOneHeredoc(hd); err != nil {
 			return err
 		}
-		// Any heredoc opened inside an interpolation of this heredoc body was
-		// appended to l.heredocs and already consumed on its newline, or remains:
-		if len(l.heredocs) > 0 {
-			queue = append(l.heredocs, queue...)
-			l.heredocs = nil
-		}
 	}
 	return nil
 }
@@ -550,6 +642,9 @@ func (l *rubyLexer) scanOneHeredoc(hd rubyHeredoc) error {
 					l.pos++
 					if err := l.skipInterpolation(); err != nil {
 						return err
+					}
+					if len(l.heredocs) > 0 {
+						return errors.New("heredoc opened inside a heredoc")
 					}
 					continue
 				}
@@ -704,7 +799,7 @@ func (l *rubyLexer) scanCharLiteral() error {
 }
 
 func rubyOperatorMethodLen(s []byte) int {
-	for _, op := range []string{"<=>", "===", "[]=", "!=", "!~", "==", "=~", "<=", ">=", "<<", ">>", "**", "+@", "-@", "!@", "~@", "[]", "+", "-", "*", "/", "%", "&", "|", "^", "~", "<", ">", "`"} {
+	for _, op := range []string{"<=>", "===", "[]=", "!=", "!~", "==", "=~", "<=", ">=", "<<", ">>", "**", "+@", "-@", "!@", "~@", "[]", "+", "-", "*", "/", "%", "&", "|", "^", "~", "<", ">", "`", "!"} {
 		if bytes.HasPrefix(s, []byte(op)) {
 			return len(op)
 		}
@@ -790,8 +885,10 @@ func (l *rubyLexer) scanSymbolAfterColon(start, startLine int) error {
 			l.advanceChar()
 		}
 		if l.pos < len(l.src) && (l.src[l.pos] == '?' || l.src[l.pos] == '!') {
-			l.pos++
-		} else if l.pos < len(l.src) && l.src[l.pos] == '=' && (l.pos+1 >= len(l.src) || l.src[l.pos+1] != '>') {
+			if l.pos+1 >= len(l.src) || l.src[l.pos+1] != '=' {
+				l.pos++
+			}
+		} else if l.pos < len(l.src) && l.src[l.pos] == '=' && (l.pos+1 >= len(l.src) || (l.src[l.pos+1] != '>' && l.src[l.pos+1] != '=' && l.src[l.pos+1] != '~')) {
 			l.pos++
 		}
 		l.emit(rubyTokSymbol, start, startLine)
@@ -830,7 +927,6 @@ func (l *rubyLexer) runUntilBrace() error {
 }
 
 func (l *rubyLexer) loop(stopAtBrace bool) error {
-	braceDepth := 0
 	for l.pos < len(l.src) {
 		if l.lineStart && !stopAtBrace {
 			if rubyAtExactLine(l.src, l.pos, "__END__") {
@@ -866,12 +962,8 @@ func (l *rubyLexer) loop(stopAtBrace bool) error {
 		b := l.src[l.pos]
 		if b == '\n' {
 			start, startLine := l.pos, l.line
-			l.pos++
-			l.line++
-			if len(l.heredocs) > 0 {
-				if err := l.consumeHeredocs(); err != nil {
-					return err
-				}
+			if err := l.newline(); err != nil {
+				return err
 			}
 			l.emit(rubyTokNewline, start, startLine)
 			// Preserve afterDot across a newline so multi-line chains (`a.\ntrue` or `a\n.foo`) stay method calls.
@@ -887,14 +979,18 @@ func (l *rubyLexer) loop(stopAtBrace bool) error {
 		if b == '\\' && l.pos+1 < len(l.src) {
 			if l.src[l.pos+1] == '\n' {
 				l.space = true
-				l.pos += 2
-				l.line++
+				l.pos++
+				if err := l.newline(); err != nil {
+					return err
+				}
 				continue
 			}
 			if l.src[l.pos+1] == '\r' && l.pos+2 < len(l.src) && l.src[l.pos+2] == '\n' {
 				l.space = true
-				l.pos += 3
-				l.line++
+				l.pos += 2
+				if err := l.newline(); err != nil {
+					return err
+				}
 				continue
 			}
 		}
@@ -908,14 +1004,9 @@ func (l *rubyLexer) loop(stopAtBrace bool) error {
 			continue
 		}
 
-		if stopAtBrace && b == '{' {
-			braceDepth++
-		} else if stopAtBrace && b == '}' {
-			if braceDepth == 0 {
-				l.pos++
-				return nil
-			}
-			braceDepth--
+		if stopAtBrace && b == '}' && len(l.brackets) == 0 {
+			l.pos++
+			return nil
 		}
 
 		if err := l.stepToken(); err != nil {
@@ -928,12 +1019,24 @@ func (l *rubyLexer) loop(stopAtBrace bool) error {
 	if stopAtBrace {
 		return errors.New("unterminated string interpolation")
 	}
+	if len(l.brackets) > 0 {
+		return errors.New("unclosed bracket")
+	}
 	return nil
 }
 
 func (l *rubyLexer) stepToken() error {
 	start, startLine := l.pos, l.line
 	b := l.src[l.pos]
+
+	if l.methodNames > 0 && b != ';' {
+		return l.stepMethodName(start, startLine)
+	}
+	if b == ',' && l.undefList {
+		l.methodNames = 1
+	} else {
+		l.undefList = false
+	}
 
 	// In `def` or `.` method-name position, consume operator method names (`def ==`, `def self.==`, `obj.==(x)`).
 	if l.afterDef || l.afterDot {
@@ -955,7 +1058,35 @@ func (l *rubyLexer) stepToken() error {
 		l.afterDot, l.afterDef, l.afterClass = false, false, false
 		return nil
 
-	case '(', ')', '[', ']', '{', '}', ',':
+	case '(', '[', '{':
+		prev, ok := l.prevSignificant()
+		closer, _ := rubyMatchingClose(b)
+		l.brackets = append(l.brackets, rubyBracket{
+			close:       string(closer),
+			ternaryOpen: l.ternaryOpen,
+			defParams:   b == '(' && ok && prev.AfterDef && !l.afterDef,
+		})
+		l.ternaryOpen = 0
+		l.pos++
+		l.emit(rubyTokPunct, start, startLine)
+		l.afterDot, l.afterDef, l.afterClass = false, false, false
+		return nil
+
+	case ')', ']', '}':
+		n := len(l.brackets) - 1
+		if n < 0 || l.brackets[n].close != string(b) {
+			return errors.New("unbalanced bracket")
+		}
+		opened := l.brackets[n]
+		l.brackets = l.brackets[:n]
+		l.ternaryOpen = opened.ternaryOpen
+		l.pos++
+		l.emit(rubyTokPunct, start, startLine)
+		l.afterDot, l.afterDef, l.afterClass = false, false, false
+		l.afterParams = opened.defParams
+		return nil
+
+	case ',':
 		l.pos++
 		l.emit(rubyTokPunct, start, startLine)
 		l.afterDot, l.afterDef, l.afterClass = false, false, false
@@ -1030,6 +1161,34 @@ func (l *rubyLexer) stepToken() error {
 	return l.stepOperator(start, startLine)
 }
 
+// stepMethodName scans one name after `alias` or `undef`. It is marked like the
+// name after `def`, because `==` or `true` is not an operator or a value there.
+func (l *rubyLexer) stepMethodName(start, startLine int) error {
+	l.methodNames--
+	l.afterDef = true
+	before := len(l.tokens)
+	var err error
+	switch b := l.src[l.pos]; {
+	case b == '$':
+		l.scanGlobalVar(start, startLine)
+	case b == ':' && l.pos+1 < len(l.src):
+		l.pos++
+		err = l.scanSymbolAfterColon(start, startLine)
+	case rubyIsIdentStart(b) && rubyIsValidUTF8At(l.src, l.pos):
+		err = l.stepIdent(start, startLine)
+	default:
+		if n := rubyOperatorMethodLen(l.src[l.pos:]); n > 0 {
+			l.pos += n
+			l.emit(rubyTokIdent, start, startLine)
+		}
+	}
+	l.afterDef = false
+	if err == nil && len(l.tokens) == before {
+		return errors.New("unexpected method name after alias or undef")
+	}
+	return err
+}
+
 func (l *rubyLexer) stepColon(start, startLine int) error {
 	state := l.exprEndState()
 	l.pos++ // consume ':'
@@ -1057,6 +1216,16 @@ func (l *rubyLexer) stepColon(start, startLine int) error {
 	return nil
 }
 
+// canBeLabel reports whether a word with a colon right after it is a label. In
+// `x ? a:b` and `x ? a.b:c` the colon belongs to the ternary.
+func (l *rubyLexer) canBeLabel() bool {
+	if l.afterDef || l.afterDot {
+		return false
+	}
+	prev, ok := l.prevSignificant()
+	return l.ternaryOpen == 0 || !ok || prev.Kind != rubyTokOp || prev.Text == "|" || prev.Text == "=>"
+}
+
 func (l *rubyLexer) stepIdent(start, startLine int) error {
 	for l.pos < len(l.src) && rubyIsIdentCont(l.src[l.pos]) && rubyIsValidUTF8At(l.src, l.pos) {
 		l.advanceChar()
@@ -1074,10 +1243,11 @@ func (l *rubyLexer) stepIdent(start, startLine int) error {
 	word := string(l.src[start:l.pos])
 
 	// Hash label `foo:` or `true:` (not `foo::`).
-	if !l.afterDef && l.pos < len(l.src) && l.src[l.pos] == ':' && (l.pos+1 >= len(l.src) || l.src[l.pos+1] != ':') {
+	if l.canBeLabel() && l.pos < len(l.src) && l.src[l.pos] == ':' && (l.pos+1 >= len(l.src) || l.src[l.pos+1] != ':') {
 		l.pos++
-		l.emit(rubyTokSymbol, start, startLine)
-		l.afterDot, l.afterClass = false, false
+		l.vars[word] = true
+		l.emit(rubyTokLabel, start, startLine)
+		l.afterClass = false
 		return nil
 	}
 
@@ -1121,6 +1291,12 @@ func (l *rubyLexer) stepIdent(start, startLine int) error {
 		}
 		if word == "end" {
 			l.ternaryOpen = 0
+		}
+		if word == "alias" {
+			l.methodNames = 2
+		}
+		if word == "undef" {
+			l.methodNames, l.undefList = 1, true
 		}
 		return nil
 	}
@@ -1306,7 +1482,7 @@ func (l *rubyLexer) stepPercent(start, startLine, state int) error {
 			t := l.src[l.pos+1]
 			d := l.src[l.pos+2]
 			isTyped := (t == 'q' || t == 'Q' || t == 'w' || t == 'W' || t == 'i' || t == 'I' || t == 'r' || t == 'x' || t == 's') && d >= 0x21 && d < 0x7f && !rubyIsIdentCont(d)
-			if !isTyped {
+			if !isTyped || l.afterVariable() {
 				return errors.New("ambiguous '%' after identifier")
 			}
 		} else {
@@ -1415,7 +1591,7 @@ func (l *rubyLexer) stepHeredocOrShift(start, startLine, state int) error {
 		// `foo <<~A` or `foo <<'A'` / `foo <<"A"` / `foo <<`A`` is unambiguously a heredoc;
 		// `foo <<A` and `foo <<-A` could be command argument with heredoc or shift/unary minus.
 		c2 := l.src[l.pos+2]
-		if c2 != '~' && c2 != '\'' && c2 != '"' && c2 != '`' {
+		if (c2 != '~' && c2 != '\'' && c2 != '"' && c2 != '`') || l.afterVariable() {
 			return errors.New("ambiguous '<<' after identifier")
 		}
 	}
@@ -1636,102 +1812,71 @@ func rubyTrackBlockParams(tokens []rubyToken) (blockPipe []bool, inParamHead []b
 	return blockPipe, inParamHead
 }
 
-// rubyTrackDefParamStar marks unary splat `*` tokens inside `def ...` parameter lists
-// so `def f(a = 1, *b)` never treats `*` as binary multiplication.
-func rubyTrackDefParamStar(tokens []rubyToken) []bool {
-	skip := make([]bool, len(tokens))
-	for i := 0; i < len(tokens); i++ {
-		if tokens[i].Kind != rubyTokKeyword || tokens[i].Text != "def" || tokens[i].AfterDot || tokens[i].AfterDef {
+// rubyTrackSigs marks the tokens of Sorbet signatures (`sig { ... }`), which
+// say nothing about what the program does.
+func rubyTrackSigs(tokens []rubyToken) []bool {
+	closer := make([]int, len(tokens))
+	var open []int
+	for i, tok := range tokens {
+		if tok.Kind != rubyTokPunct {
 			continue
 		}
-		// Advance past method name (`def foo`, `def self.foo`, `def a.b`).
-		k := i + 1
-		for k < len(tokens) {
-			tk := tokens[k]
-			if tk.Kind == rubyTokComment {
-				k++
-				continue
-			}
-			if tk.AfterDef || tk.AfterDot || (tk.Kind == rubyTokPunct && tk.Text == ".") || (tk.Kind == rubyTokOp && tk.Text == "::") {
-				k++
-				continue
-			}
-			break
-		}
-		if k >= len(tokens) {
-			continue
-		}
-		if tokens[k].Kind == rubyTokPunct && tokens[k].Text == "(" {
-			depth := 0
-			afterCommaOrOpen := true
-			for ; k < len(tokens); k++ {
-				tk := tokens[k]
-				if tk.Kind == rubyTokComment || tk.Kind == rubyTokNewline {
-					continue
-				}
-				if tk.Kind == rubyTokPunct {
-					switch tk.Text {
-					case "(", "[", "{":
-						depth++
-						if depth == 1 {
-							afterCommaOrOpen = true
-							continue
-						}
-					case ")", "]", "}":
-						depth--
-						if depth == 0 {
-							break
-						}
-					case ",":
-						if depth == 1 {
-							afterCommaOrOpen = true
-							continue
-						}
-					}
-				}
-				if depth == 0 {
-					break
-				}
-				if depth == 1 && afterCommaOrOpen && tk.Kind == rubyTokOp && tk.Text == "*" {
-					skip[k] = true
-				}
-				afterCommaOrOpen = false
-			}
-		} else if tokens[k].Kind != rubyTokNewline && tokens[k].Kind != rubyTokSemi {
-			// Unparenthesized parameter list up to newline or ';'.
-			depth := 0
-			afterCommaOrOpen := true
-			for ; k < len(tokens); k++ {
-				tk := tokens[k]
-				if tk.Kind == rubyTokComment {
-					continue
-				}
-				if depth == 0 && (tk.Kind == rubyTokNewline || tk.Kind == rubyTokSemi) {
-					break
-				}
-				if tk.Kind == rubyTokPunct {
-					switch tk.Text {
-					case "(", "[", "{":
-						depth++
-					case ")", "]", "}":
-						if depth > 0 {
-							depth--
-						}
-					case ",":
-						if depth == 0 {
-							afterCommaOrOpen = true
-							continue
-						}
-					}
-				}
-				if depth == 0 && afterCommaOrOpen && tk.Kind == rubyTokOp && tk.Text == "*" {
-					skip[k] = true
-				}
-				afterCommaOrOpen = false
+		switch tok.Text {
+		case "(", "[", "{":
+			open = append(open, i)
+		case ")", "]", "}":
+			if n := len(open) - 1; n >= 0 {
+				closer[open[n]] = i
+				open = open[:n]
 			}
 		}
 	}
-	return skip
+	marks := make([]bool, len(tokens))
+	for i := 0; i < len(tokens); i++ {
+		if tokens[i].Kind != rubyTokIdent || tokens[i].Text != "sig" || tokens[i].AfterDef {
+			continue
+		}
+		next, j, ok := rubyNextNonComment(tokens, i)
+		if ok && next.Kind == rubyTokPunct && next.Text == "(" {
+			next, j, ok = rubyNextNonComment(tokens, closer[j])
+		}
+		if !ok {
+			continue
+		}
+		end := -1
+		if next.Kind == rubyTokPunct && next.Text == "{" {
+			end = closer[j]
+		} else if next.Kind == rubyTokKeyword && next.Text == "do" {
+			end = rubyMatchingEnd(tokens, j)
+		}
+		for ; i <= end; i++ {
+			marks[i] = true
+		}
+		if end >= 0 {
+			i = end
+		}
+	}
+	return marks
+}
+
+// rubyMatchingEnd returns the `end` of the `do` at idx, or the last token when
+// there is none.
+func rubyMatchingEnd(tokens []rubyToken, idx int) int {
+	depth := 0
+	for i := idx; i < len(tokens); i++ {
+		if tokens[i].Kind != rubyTokKeyword {
+			continue
+		}
+		switch tokens[i].Text {
+		case "do", "begin", "case":
+			depth++
+		case "end":
+			if depth--; depth == 0 {
+				return i
+			}
+		}
+	}
+	return len(tokens) - 1
 }
 
 func rubyTrackSuperclassLessThan(tokens []rubyToken) []bool {
@@ -1828,9 +1973,9 @@ func rubyParseIntLiteral(raw string) (int64, bool) {
 func rubyCollectTokenSites(src []byte, tokens []rubyToken, add func(line, offset int, before, after, family string)) {
 	blockPipe, inParamHead := rubyTrackBlockParams(tokens)
 	superLT := rubyTrackSuperclassLessThan(tokens)
-	defParamStar := rubyTrackDefParamStar(tokens)
+	sigs := rubyTrackSigs(tokens)
 	for i, tok := range tokens {
-		if inParamHead[i] || superLT[i] || defParamStar[i] {
+		if inParamHead[i] || superLT[i] || sigs[i] {
 			continue
 		}
 		switch tok.Kind {
@@ -1881,7 +2026,7 @@ func rubyCollectTokenSites(src []byte, tokens []rubyToken, add func(line, offset
 					if next.Kind == rubyTokOp && next.Text == "!" {
 						continue
 					}
-					if rubyCanStartOperand(next) {
+					if rubyCanStartOperand(next) && !rubyIsOpenBrace(next) && rubyCanDropBang(tokens, i) {
 						add(tok.Line, tok.Offset, "!", "", "boolean-negation")
 					}
 				}
@@ -1906,22 +2051,70 @@ func rubyCollectTokenSites(src []byte, tokens []rubyToken, add func(line, offset
 			case "not":
 				// `not X` removes "not ". `not(x)` without a space after `not` is skipped.
 				if tok.End < len(src) && src[tok.End] == ' ' {
-					if next, _, ok := rubyNextNonComment(tokens, i); ok && next.Line == tok.Line && rubyCanStartOperand(next) {
+					if next, _, ok := rubyNextNonComment(tokens, i); ok && next.Line == tok.Line && rubyCanStartOperand(next) && !rubyIsOpenBrace(next) {
 						add(tok.Line, tok.Offset, "not ", "", "boolean-negation")
 					}
 				}
-			case "true":
-				add(tok.Line, tok.Offset, "true", "false", "constant-replacement")
-			case "false":
-				add(tok.Line, tok.Offset, "false", "true", "constant-replacement")
+			case "true", "false":
+				if rubyIsEmptyLoopBody(tokens, i, blockPipe) {
+					continue
+				}
+				after := "true"
+				if tok.Text == "true" {
+					after = "false"
+				}
+				add(tok.Line, tok.Offset, tok.Text, after, "constant-replacement")
 			}
 
 		case rubyTokInt:
-			if v, ok := rubyParseIntLiteral(tok.Text); ok {
+			if v, ok := rubyParseIntLiteral(tok.Text); ok && !rubyIsEmptyLoopBody(tokens, i, blockPipe) {
 				add(tok.Line, tok.Offset, tok.Text, strconv.FormatInt(v+1, 10), "constant-replacement")
 			}
 		}
 	}
+}
+
+func rubyIsOpenBrace(tok rubyToken) bool {
+	return tok.Kind == rubyTokPunct && tok.Text == "{"
+}
+
+// rubyCanDropBang reports whether the tokens around the `!` at idx stay apart
+// without it. In `x ?!y : z` and `a:!:b` they would join into other tokens.
+func rubyCanDropBang(tokens []rubyToken, idx int) bool {
+	prev, _, ok := rubyPrevNonComment(tokens, idx)
+	if !ok || prev.End < tokens[idx].Offset || prev.Kind == rubyTokNewline || prev.Kind == rubyTokSemi {
+		return true
+	}
+	switch prev.Text {
+	case "(", "[", "{", ",", "&&", "||", "=", "|":
+		return true
+	}
+	return false
+}
+
+// rubyIsEmptyLoopBody reports whether the literal at idx is the whole body of a
+// modifier loop (`1 while x.sub!(a, b)`), where its value is never used.
+func rubyIsEmptyLoopBody(tokens []rubyToken, idx int, blockPipe []bool) bool {
+	next, _, ok := rubyNextNonComment(tokens, idx)
+	if !ok || next.Kind != rubyTokKeyword || (next.Text != "while" && next.Text != "until") {
+		return false
+	}
+	prev, prevIdx, ok := rubyPrevNonComment(tokens, idx)
+	if !ok || blockPipe[prevIdx] {
+		return true
+	}
+	switch prev.Kind {
+	case rubyTokNewline, rubyTokSemi:
+		return true
+	case rubyTokPunct:
+		return prev.Text == "(" || prev.Text == "{"
+	case rubyTokKeyword:
+		switch prev.Text {
+		case "do", "then", "else", "begin", "ensure":
+			return true
+		}
+	}
+	return false
 }
 
 var rubySkippedCallHeads = map[string]bool{
@@ -1954,7 +2147,7 @@ func rubyPrevLineContinuesInto(src []byte, stmtOffset int) bool {
 	for p > 0 && (src[p-1] == ' ' || src[p-1] == '\t' || src[p-1] == '\f' || src[p-1] == '\v') {
 		p--
 	}
-	if p == 0 {
+	if p == 0 || (p == len(rubyBOM) && bytes.HasPrefix(src, rubyBOM)) {
 		return false
 	}
 	if src[p-1] != '\n' {
@@ -1965,6 +2158,7 @@ func rubyPrevLineContinuesInto(src []byte, stmtOffset int) bool {
 
 func rubyCollectStatementSites(src []byte, tokens []rubyToken, add func(line, offset int, before, after, family string)) {
 	defParamHead := rubyTrackDefParamLines(tokens)
+	sigs := rubyTrackSigs(tokens)
 	// Track bracket depth across the entire token stream and examine physical lines.
 	depth := 0
 	i := 0
@@ -1997,7 +2191,7 @@ func rubyCollectStatementSites(src []byte, tokens []rubyToken, add func(line, of
 			i++
 		}
 		endIdx := i // points to rubyTokNewline or len(tokens)
-		if lineStartDepth != 0 || depth != 0 || defParamHead[startIdx] {
+		if lineStartDepth != 0 || depth != 0 || defParamHead[startIdx] || sigs[startIdx] {
 			continue
 		}
 		rubyCheckSingleLineCall(src, tokens, startIdx, endIdx, add)
@@ -2006,12 +2200,14 @@ func rubyCollectStatementSites(src []byte, tokens []rubyToken, add func(line, of
 
 func rubyTrackDefParamLines(tokens []rubyToken) []bool {
 	marks := make([]bool, len(tokens))
-	for i := 0; i < len(tokens); i++ {
-		if tokens[i].Kind == rubyTokKeyword && tokens[i].Text == "def" && !tokens[i].AfterDot && !tokens[i].AfterDef {
-			for k := i; k < len(tokens) && tokens[k].Kind != rubyTokNewline && tokens[k].Kind != rubyTokSemi; k++ {
-				marks[k] = true
-			}
+	inDef := false
+	for i, tok := range tokens {
+		if tok.Kind == rubyTokNewline || tok.Kind == rubyTokSemi {
+			inDef = false
+		} else if tok.Kind == rubyTokKeyword && tok.Text == "def" && !tok.AfterDot && !tok.AfterDef {
+			inDef = true
 		}
+		marks[i] = inDef
 	}
 	return marks
 }
@@ -2043,6 +2239,11 @@ func rubyCheckSingleLineCall(src []byte, tokens []rubyToken, startIdx, endIdx in
 	}
 	lineEnd := len(src)
 	if endIdx < len(tokens) && tokens[endIdx].Kind == rubyTokNewline {
+		// The line break also covers the bodies of the heredocs the line opens,
+		// which would be left behind as code.
+		if tokens[endIdx].End > tokens[endIdx].Offset+1 {
+			return
+		}
 		lineEnd = tokens[endIdx].Offset
 	} else {
 		for p := last.End; p < len(src); p++ {
@@ -2061,7 +2262,7 @@ func rubyCheckSingleLineCall(src []byte, tokens []rubyToken, startIdx, endIdx in
 		if pk == rubyTokNewline || pk == rubyTokComment {
 			continue
 		}
-		if (pk == rubyTokPunct && (tokens[p].Text == "." || tokens[p].Text == "&." || tokens[p].Text == "," || tokens[p].Text == ":")) || pk == rubyTokOp {
+		if (pk == rubyTokPunct && (tokens[p].Text == "." || tokens[p].Text == "&." || tokens[p].Text == "," || tokens[p].Text == ":")) || pk == rubyTokOp || pk == rubyTokLabel {
 			return
 		}
 		if pk == rubyTokKeyword {
@@ -2072,13 +2273,17 @@ func rubyCheckSingleLineCall(src []byte, tokens []rubyToken, startIdx, endIdx in
 		}
 		break
 	}
-	// Check next non-blank line does not start with `.` or `&.`.
+	// Check the next non-blank line does not start with `.` or `&.`, or with a
+	// logical operator, which continues the line above from Ruby 4.0 on.
 	for n := endIdx; n < len(tokens); n++ {
 		nk := tokens[n].Kind
 		if nk == rubyTokNewline || nk == rubyTokComment {
 			continue
 		}
 		if nk == rubyTokPunct && (tokens[n].Text == "." || tokens[n].Text == "&.") {
+			return
+		}
+		if (nk == rubyTokOp || nk == rubyTokKeyword) && slices.Contains([]string{"&&", "||", "and", "or"}, tokens[n].Text) {
 			return
 		}
 		break
@@ -2094,6 +2299,17 @@ func rubyCheckSingleLineCall(src []byte, tokens []rubyToken, startIdx, endIdx in
 	}
 	if rubySkippedCallHeads[first.Text] && lineToks[1].Kind == rubyTokPunct && lineToks[1].Text == "(" {
 		return
+	}
+
+	// Sorbet assertions (`T.let(x, A)`) are for the type checker.
+	if first.Text == "T" && lineToks[1].Text == "." {
+		return
+	}
+	// Without its assignment a name later in the method can read as a call.
+	for _, tk := range lineToks {
+		if tk.Kind == rubyTokOp && rubyIsAssignment(tk.Text) {
+			return
+		}
 	}
 
 	pos := 1
