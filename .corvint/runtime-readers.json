@@ -170,6 +170,10 @@
       "reason": "runner-selection goldens read by its package tests through path literals or computed golden names (RSP lanes, AZU-V0-002); enclosing-package and literal reader rules keep that selection; never executed by the product"
     },
     {
+      "path": "internal/selectionpolicy/testdata/policies.tsv",
+      "reason": "selection policy texts and their expected readings, read by internal/selectionpolicy/selectionpolicy_test.go and script/lane-scripts_test.sh through path literals (RSP-V0-015, RSP-V0-037, AZU-V0-002); the enclosing-package and literal reader rules keep that selection; never executed by the product"
+    },
+    {
       "path": "internal/testevidence/testdata/",
       "reason": "test-evidence fixtures read by its package tests through path literals or computed golden names (RSP lanes, AZU-V0-002); enclosing-package and literal reader rules keep that selection; never executed by the product"
     },
