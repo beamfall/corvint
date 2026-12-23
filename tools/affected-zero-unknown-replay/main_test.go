@@ -4,6 +4,7 @@ package main
 
 import (
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -70,13 +71,69 @@ func TestReplayGrowingFrozenList_AZU_V0_8903(t *testing.T) {
 	}
 	anchor, newest := merge("first"), merge("second")
 	for _, refs := range [][]string{{anchor}, {anchor, newest}} {
-		got, tip, err := replayMerges(root, refs, newest)
-		if err != nil || tip != newest || !slices.Equal(got, []string{anchor, newest}) {
+		got, tip, used, err := replayMerges(root, refs, newest)
+		if err != nil || tip != newest || used != anchor || !slices.Equal(got, []string{anchor, newest}) {
 			t.Fatalf("growing list %v: got %v through %s: %v", refs, got, tip, err)
 		}
 	}
-	if _, _, err := replayMerges(root, []string{anchor, newest, newest}, newest); err == nil || err.Error() != "duplicate frozen merge "+newest {
+	if _, _, _, err := replayMerges(root, []string{anchor, newest, newest}, newest); err == nil || err.Error() != "duplicate frozen merge "+newest {
 		t.Fatalf("supplied duplicate accepted: %v", err)
+	}
+}
+
+// AZU-V0-10043: rewriting history changes every commit ID. The later merges
+// then follow the one merge with the anchor's tree and first-parent tree; no
+// such merge, or two, is refused.
+func TestReplayFollowsRewrittenHistory_AZU_V0_10043(t *testing.T) {
+	root := t.TempDir()
+	gitOK := func(args ...string) string {
+		t.Helper()
+		out, err := git(root, args...)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return out
+	}
+	gitOK("init", "--initial-branch=main")
+	gitOK("config", "user.name", "Replay")
+	gitOK("config", "user.email", "replay@example.test")
+	trees := map[string]string{}
+	for _, name := range []string{"zero", "one", "two"} {
+		if err := os.WriteFile(filepath.Join(root, "file"), []byte(name), 0600); err != nil {
+			t.Fatal(err)
+		}
+		gitOK("add", "file")
+		trees[name] = gitOK("write-tree")
+	}
+	commit := func(tree, message string, parents ...string) string {
+		t.Helper()
+		args := []string{"commit-tree", trees[tree], "-m", message}
+		for _, parent := range parents {
+			args = append(args, "-p", parent)
+		}
+		return gitOK(args...)
+	}
+	history := func(message string) (string, string) {
+		base := commit("zero", message)
+		anchor := commit("one", "anchor", base, commit("one", "side", base))
+		return anchor, commit("two", "later", anchor, commit("two", "side", anchor))
+	}
+	frozen, _ := history("original")
+	copied, later := history("rewritten")
+	if frozen == copied {
+		t.Fatal("fixture histories are not distinct")
+	}
+	got, _, used, err := replayMerges(root, []string{frozen}, later)
+	if err != nil || used != copied || !slices.Equal(got, []string{frozen, later}) {
+		t.Fatalf("rewritten history: merges %v after %s: %v", got, used, err)
+	}
+	unrelated := commit("two", "same tree, other parent", commit("two", "base"), commit("one", "side"))
+	undone := commit("zero", "undo", later)
+	twice := commit("one", "again", undone, commit("one", "side", undone))
+	for name, tip := range map[string]string{"no copy": unrelated, "two copies": twice} {
+		if got, _, used, err := replayMerges(root, []string{frozen}, tip); err == nil {
+			t.Errorf("%s: accepted %v after %s", name, got, used)
+		}
 	}
 }
 
@@ -476,7 +533,7 @@ printf '%s\n' '{"ok":true,"plan":{"selected":[{"unitId":"go:a","tests":["a_test.
 		write(filepath.Join(safetyDir, ref+".json"), body, 0600)
 	}
 	writeReceipt(refs[0])
-	for _, kind := range []string{"missing-receipt", "planning-error", "complete"} {
+	for _, kind := range []string{"missing-receipt", "planning-error", "complete", "complete-part"} {
 		t.Run(kind, func(t *testing.T) {
 			t.Setenv("REPLAY_FAIL_REV", "")
 			if kind == "planning-error" {
@@ -485,8 +542,12 @@ printf '%s\n' '{"ok":true,"plan":{"selected":[{"unitId":"go:a","tests":["a_test.
 			if kind == "complete" {
 				writeReceipt(refs[1])
 			}
+			part := ""
+			if kind == "complete-part" {
+				part = "1/2" // AZU-V0-10043: the same evidence as "complete".
+			}
 			out := t.TempDir()
-			err := replayRevisions(root, scratch, binary, "", out, safetyDir, refs, report{Through: refs[1], Merges: []row{}})
+			err := replayRevisions(root, scratch, binary, "", out, safetyDir, refs, report{Through: refs[1], Part: part, Merges: []row{}})
 			body, readErr := os.ReadFile(filepath.Join(out, "report.json"))
 			if readErr != nil {
 				t.Fatal(readErr)
@@ -495,8 +556,14 @@ printf '%s\n' '{"ok":true,"plan":{"selected":[{"unitId":"go:a","tests":["a_test.
 			if decodeErr := json.Unmarshal(body, &got); decodeErr != nil {
 				t.Fatal(decodeErr)
 			}
-			if len(got.Merges) != 2 || got.Merges[0].Safety.Status != "OBSERVED_NO_MISS" {
+			if len(got.Merges) != 2 || got.Planned != 2 || got.Merges[0].Safety.Status != "OBSERVED_NO_MISS" {
 				t.Fatalf("missing qualifying first merge or incomplete second row: %s", body)
+			}
+			if kind == "complete-part" {
+				if err == nil || got.Accepted || got.Part != part || got.Merges[1].Safety.Status != "OBSERVED_NO_MISS" {
+					t.Fatalf("part of the list accepted: %v\n%s", err, body)
+				}
+				return
 			}
 			if kind == "complete" {
 				if err != nil || !got.Accepted || got.Merges[1].Safety.Status != "OBSERVED_NO_MISS" {
@@ -508,6 +575,22 @@ printf '%s\n' '{"ok":true,"plan":{"selected":[{"unitId":"go:a","tests":["a_test.
 				t.Fatalf("incomplete replay accepted or error lost: %v\n%s", err, body)
 			}
 		})
+	}
+}
+
+// A run that ends before its first report must not leave the report of an
+// earlier run in the same directory: that one can say accepted.
+func TestReplayRemovesEarlierReport_AZU_V0_10043(t *testing.T) {
+	root, out := t.TempDir(), t.TempDir()
+	stale := filepath.Join(out, "report.json")
+	if err := os.WriteFile(stale, []byte(`{"accepted":true}`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := run(root, filepath.Join(root, "no-such-binary"), "", "", "", "", out, ""); err == nil {
+		t.Fatal("a run without a candidate binary succeeded")
+	}
+	if _, err := os.Stat(stale); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("the earlier report is still there: %v", err)
 	}
 }
 

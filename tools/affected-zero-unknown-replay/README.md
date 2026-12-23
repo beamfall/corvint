@@ -5,7 +5,12 @@ baseline binaries through `script/heavy.sh`, then pass their absolute paths with
 `--baseline`. `--out` must name a private directory outside the repository. The report retains
 binary/list digests, exact historical revisions, plans and before/after deltas. It adds later
 first-parent merges through `--through` (default `origin/main`); it never changes a historical
-snapshot's declarations. Exit 1 and `accepted: false` mean qualification is incomplete or unsafe.
+snapshot's declarations. When that history was rewritten, the later merges follow the one merge
+with the same tree and first-parent tree as the first frozen merge; the report names it as
+`anchor`. `--part I/N` replays one slice of the list for hosts with a time limit. A part is never
+accepted. `planned` is the number of merges a run set out to replay, so a report with fewer rows was
+cut off. A run first removes the `report.json` an earlier run left in `--out`. Exit 1 and
+`accepted: false` mean qualification is incomplete or unsafe.
 
 `--safety DIR` reads `DIR/<full-merge-sha>.json`. Each document uses this shape:
 
@@ -38,6 +43,28 @@ unit/test pairs are unique. A parent test absent from the merge outcomes keeps s
 belong to a zero-context diff hunk on that side. Killers must occur in the merge suite inventory
 and results. Every differing/new outcome and every killer must be selected. The tool's mutation
 fixture deliberately removes such a selection and requires `UNSAFE_DROP` from this same checker.
+
+## Producing a receipt
+
+`--observe FULL_SHA` runs the suites and mutants of one listed merge and writes
+`OUT/safety/FULL_SHA.json`, which `--safety OUT/safety` reads. `--budget 5m` starts no further test
+unit after five minutes. Repeat the same command to continue; finished units are kept under
+`OUT/observe`. Units already running are allowed to end, so allow for the longest one. The last line
+prints the projected time for this merge and for the whole list. It counts the mutants of the other
+merges first, within the budget, and names how many merges it has counted; repeat the command until
+that is the whole list. Those counts are kept in `OUT/observe/mutant-counts`; remove that directory
+after a change to the mutation operators.
+
+`FULL_SHA.observation.json` beside the receipt lists what the receipt does not cover: units without
+a test outcome, units of other languages, changed files without mutation operators and mutants that
+do not compile. Any of the first three keeps the receipt incomplete. Its `missesSoFar` covers only
+units observed at both revisions. An empty list there is not a safety result.
+
+Each unit runs as `go test -json -count=1 -vet=off PACKAGE`, four at a time, in one clone. A mutant
+is an uncommitted edit in that clone, so a test that requires a clean checkout counts as a killer.
+That can report a miss that is none; it cannot hide one.
+
+## Who owns completeness
 
 The external runner owns the completeness statements. This comparator checks bindings and
 selection inclusion; it cannot authenticate full-suite execution or establish mutation adequacy.

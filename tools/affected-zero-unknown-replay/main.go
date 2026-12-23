@@ -105,8 +105,17 @@ type report struct {
 	BaselineSHA256       string `json:"baselineSha256,omitempty"`
 	FrozenListSHA256     string `json:"frozenListSha256"`
 	Through              string `json:"through"`
-	Accepted             bool   `json:"accepted"`
-	Merges               []row  `json:"merges"`
+	// Anchor is the merge after which later merges were listed: the first
+	// frozen merge, or its copy in a rewritten history (AZU-V0-10043).
+	Anchor string `json:"anchor,omitempty"`
+	// Part is "I/N" for a replay of one contiguous slice of the merge list.
+	// A slice is never accepted (AZU-V0-10043).
+	Part string `json:"part,omitempty"`
+	// Planned is how many merges this run set out to replay. A run that was
+	// cut off holds fewer rows.
+	Planned  int   `json:"planned"`
+	Accepted bool  `json:"accepted"`
+	Merges   []row `json:"merges"`
 }
 
 func digest(body []byte) string { sum := sha256.Sum256(body); return hex.EncodeToString(sum[:]) }
@@ -395,12 +404,6 @@ func safety(body []byte, merge, parent string, before, after plan, lines map[str
 	if err != nil {
 		return fail(err)
 	}
-	// A newly discovered test also differs from the parent's absent outcome.
-	for _, r := range receipt.MergeSuite.Results {
-		if old[r.Unit+"\x00"+r.Test] != r.Outcome && !runs(chosen, r.Unit, r.Test) {
-			result.Misses = append(result.Misses, "outcome:"+r.Unit+":"+r.Test)
-		}
-	}
 	coordinates := map[string]bool{}
 	for _, m := range receipt.Mutants {
 		coordinate := fmt.Sprintf("%s:%s:%d", m.Side, m.Path, m.Line)
@@ -413,19 +416,37 @@ func safety(body []byte, merge, parent string, before, after plan, lines map[str
 			if killer.Test == "" || !knownKiller || !slices.Contains(units(after), killer.Unit) {
 				return fail(errors.New("unknown mutant killer"))
 			}
-			if !runs(chosen, killer.Unit, killer.Test) {
-				result.Misses = append(result.Misses, "mutant:"+coordinate+":"+killer.Unit+":"+killer.Test)
-			}
 		}
 	}
-	sort.Strings(result.Misses)
-	result.Misses = slices.Compact(result.Misses)
+	result.Misses = misses(old, receipt, chosen)
 	result.Status = "OBSERVED_NO_MISS"
 	if len(result.Misses) > 0 {
 		result.Status = "UNSAFE_DROP"
 	}
 	return result
 }
+
+// misses lists the changed or new outcomes and the mutant killers that the
+// selection does not run. A newly discovered test also differs from the
+// parent's absent outcome.
+func misses(old map[string]string, receipt safetyReceipt, chosen map[string][]*regexp.Regexp) []string {
+	out := []string{}
+	for _, r := range receipt.MergeSuite.Results {
+		if old[r.Unit+"\x00"+r.Test] != r.Outcome && !runs(chosen, r.Unit, r.Test) {
+			out = append(out, "outcome:"+r.Unit+":"+r.Test)
+		}
+	}
+	for _, m := range receipt.Mutants {
+		for _, killer := range m.KilledBy {
+			if !runs(chosen, killer.Unit, killer.Test) {
+				out = append(out, fmt.Sprintf("mutant:%s:%s:%d:%s:%s", m.Side, m.Path, m.Line, killer.Unit, killer.Test))
+			}
+		}
+	}
+	sort.Strings(out)
+	return slices.Compact(out)
+}
+
 func compare(r *row, before, after plan) {
 	n := len(before.Selected)
 	r.BaselineSelected = &n
@@ -497,24 +518,30 @@ func validFrozenPrefix(refs []string) bool {
 	return len(refs) >= len(frozenMergePrefix) && slices.Equal(refs[:len(frozenMergePrefix)], frozenMergePrefix)
 }
 
-func replayMerges(root string, refs []string, through string) ([]string, string, error) {
+// replayMerges appends the first-parent merges after the frozen anchor through
+// the tip. It returns the list, the tip and the anchor used in that history.
+func replayMerges(root string, refs []string, through string) ([]string, string, string, error) {
 	seen := map[string]bool{}
 	for _, ref := range refs {
 		if seen[ref] {
-			return nil, "", fmt.Errorf("duplicate frozen merge %s", ref)
+			return nil, "", "", fmt.Errorf("duplicate frozen merge %s", ref)
 		}
 		seen[ref] = true
 	}
 	tip, err := git(root, "rev-parse", through+"^{commit}")
 	if err != nil {
-		return nil, "", err
+		return nil, "", "", err
 	}
-	if _, err := git(root, "merge-base", "--is-ancestor", refs[0], tip); err != nil {
-		return nil, "", errors.New("through revision is not a descendant of the frozen anchor")
+	anchor := refs[0]
+	if _, err := git(root, "merge-base", "--is-ancestor", anchor, tip); err != nil {
+		anchor, err = rewrittenAnchor(root, anchor, tip)
+		if err != nil {
+			return nil, "", "", err
+		}
 	}
-	later, err := git(root, "rev-list", "--first-parent", "--merges", "--reverse", refs[0]+".."+tip)
+	later, err := git(root, "rev-list", "--first-parent", "--merges", "--reverse", anchor+".."+tip)
 	if err != nil {
-		return nil, "", err
+		return nil, "", "", err
 	}
 	merged := slices.Clone(refs)
 	for _, ref := range strings.Fields(later) {
@@ -523,7 +550,49 @@ func replayMerges(root string, refs []string, through string) ([]string, string,
 			seen[ref] = true
 		}
 	}
-	return merged, tip, nil
+	return merged, tip, anchor, nil
+}
+
+// rewrittenAnchor finds the frozen anchor in a history whose commit IDs were
+// rewritten: the one first-parent merge through tip with the anchor's tree
+// and the anchor's first-parent tree. Anything else is refused, so a list
+// never silently starts at a different change (AZU-V0-10043).
+func rewrittenAnchor(root, anchor, tip string) (string, error) {
+	refused := errors.New("through revision is not a descendant of the frozen anchor, and does not hold exactly one merge with its tree and first-parent tree")
+	trees := func(rev string) (string, error) {
+		return git(root, "rev-parse", rev+"^{tree}", rev+"^1^{tree}")
+	}
+	want, err := trees(anchor)
+	if err != nil {
+		return "", err
+	}
+	tree, _, _ := strings.Cut(want, "\n")
+	history, err := git(root, "log", "--first-parent", "--merges", "--format=%H %T", tip)
+	if err != nil {
+		return "", err
+	}
+	found := ""
+	for _, line := range strings.Split(history, "\n") {
+		commit, same, _ := strings.Cut(line, " ")
+		if same != tree {
+			continue
+		}
+		got, err := trees(commit)
+		if err != nil {
+			return "", err
+		}
+		if got != want {
+			continue
+		}
+		if found != "" {
+			return "", refused
+		}
+		found = commit
+	}
+	if found == "" {
+		return "", refused
+	}
+	return found, nil
 }
 
 func sourceDiff(root, parent, ref string) (string, error) {
@@ -532,7 +601,55 @@ func sourceDiff(root, parent, ref string) (string, error) {
 	return git(root, "diff", "--no-ext-diff", "--no-textconv", "--no-renames", "--src-prefix=a/", "--dst-prefix=b/", "--unified=0", "--inter-hunk-context=0", parent, ref)
 }
 
-func run(root, binary, baseline, list, through, out, safetyDir string) error {
+// prepareOut creates out, keeping every clone and raw artifact outside the
+// repository, and returns the absolute repository root.
+func prepareOut(root, out string) (string, error) {
+	rootAbs, _ := filepath.Abs(root)
+	outAbs, _ := filepath.Abs(out)
+	if outAbs == rootAbs || strings.HasPrefix(outAbs, rootAbs+string(os.PathSeparator)) {
+		return "", errors.New("replay output must be outside repository")
+	}
+	if err := os.MkdirAll(out, 0700); err != nil {
+		return "", err
+	}
+	resolvedOut, err := filepath.EvalSymlinks(outAbs)
+	if err != nil {
+		return "", err
+	}
+	resolvedRoot, err := filepath.EvalSymlinks(rootAbs)
+	if err != nil {
+		return "", err
+	}
+	if resolvedOut == resolvedRoot || strings.HasPrefix(resolvedOut, resolvedRoot+string(os.PathSeparator)) {
+		return "", errors.New("replay output resolves inside repository")
+	}
+	return rootAbs, nil
+}
+
+// slicePart returns part "I/N" of refs: N contiguous slices that together
+// hold every merge exactly once, in order. An empty part is the whole list.
+func slicePart(refs []string, part string) ([]string, error) {
+	if part == "" {
+		return refs, nil
+	}
+	left, right, found := strings.Cut(part, "/")
+	index, indexErr := strconv.Atoi(left)
+	count, countErr := strconv.Atoi(right)
+	if !found || indexErr != nil || countErr != nil || index < 1 || index > count || count > len(refs) {
+		return nil, fmt.Errorf("invalid part %q: want I/N with 1 <= I <= N <= %d merges", part, len(refs))
+	}
+	return refs[(index-1)*len(refs)/count : index*len(refs)/count], nil
+}
+
+func run(root, binary, baseline, list, through, part, out, safetyDir string) error {
+	rootAbs, err := prepareOut(root, out)
+	if err != nil {
+		return err
+	}
+	// A run that ends before its first report must not leave an earlier one.
+	if err := os.Remove(filepath.Join(out, "report.json")); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
 	absolute, err := filepath.Abs(binary)
 	if err != nil {
 		return err
@@ -550,29 +667,13 @@ func run(root, binary, baseline, list, through, out, safetyDir string) error {
 	if !validFrozenPrefix(refs) {
 		return errors.New("frozen merge list must start with the contractual eight full SHAs")
 	}
-	refs, tip, err := replayMerges(root, refs, through)
+	refs, tip, anchor, err := replayMerges(root, refs, through)
 	if err != nil {
 		return err
 	}
-	// Keep every clone and raw artifact outside the repository.
-	rootAbs, _ := filepath.Abs(root)
-	outAbs, _ := filepath.Abs(out)
-	if outAbs == rootAbs || strings.HasPrefix(outAbs, rootAbs+string(os.PathSeparator)) {
-		return errors.New("replay output must be outside repository")
-	}
-	if err := os.MkdirAll(out, 0700); err != nil {
-		return err
-	}
-	resolvedOut, err := filepath.EvalSymlinks(outAbs)
+	refs, err = slicePart(refs, part)
 	if err != nil {
 		return err
-	}
-	resolvedRoot, err := filepath.EvalSymlinks(rootAbs)
-	if err != nil {
-		return err
-	}
-	if resolvedOut == resolvedRoot || strings.HasPrefix(resolvedOut, resolvedRoot+string(os.PathSeparator)) {
-		return errors.New("replay output resolves inside repository")
 	}
 	scratch, err := os.MkdirTemp(out, "snapshots-")
 	if err != nil {
@@ -582,7 +683,7 @@ func run(root, binary, baseline, list, through, out, safetyDir string) error {
 	if err := cloneSnapshot(root, rootAbs, scratch); err != nil {
 		return err
 	}
-	output := report{Profile: "affected-zero-unknown-replay/0", ImplementationSHA256: digest(implementation), FrozenListSHA256: digest(frozen), Through: tip, Merges: []row{}}
+	output := report{Profile: "affected-zero-unknown-replay/0", ImplementationSHA256: digest(implementation), FrozenListSHA256: digest(frozen), Through: tip, Anchor: anchor, Part: part, Merges: []row{}}
 	if baseline != "" {
 		baseline, err = filepath.Abs(baseline)
 		if err != nil {
@@ -615,7 +716,7 @@ func replayRevisions(root, scratch, binary, baseline, out, safetyDir string, ref
 		}
 		return os.WriteFile(filepath.Join(out, "report.json"), append(encoded, '\n'), 0600)
 	}
-	output.Accepted = false
+	output.Accepted, output.Planned = false, len(refs)
 	if err := writeReport(); err != nil {
 		return err
 	}
@@ -713,9 +814,12 @@ func replayRevisions(root, scratch, binary, baseline, out, safetyDir string, ref
 		}
 		fmt.Printf("merge=%s unknown=%d selected=%d tests=%d wallMs=%d safety=%s%s\n", ref, len(r.Unknown), r.Selected, r.Tests, r.WallMillis, r.Safety.Status, categorySummary(r.UnknownByCategory))
 	}
-	output.Accepted = qualified
+	output.Accepted = qualified && output.Part == ""
 	if err := writeReport(); err != nil {
 		return err
+	}
+	if output.Part != "" && qualified {
+		return fmt.Errorf("AZU-V0-009 NOT_ACCEPTED: part %s of the merge list only; see report.json", output.Part)
 	}
 	if !output.Accepted {
 		return errors.New("AZU-V0-009 NOT_ACCEPTED: unknowns or missing/failed safety evidence; see report.json")
@@ -729,20 +833,30 @@ func main() {
 	list := flag.String("merges", "", "frozen full-SHA merge list (default script/affected-zero-unknown-merges.txt)")
 	through := flag.String("through", "origin/main", "include all later first-parent merges through this revision")
 	out := flag.String("out", "", "private evidence directory outside repository (required)")
+	part := flag.String("part", "", "replay only slice I of N of the merge list, as I/N; a part is never accepted")
+	observed := flag.String("observe", "", "instead of replaying, run the Go suites and changed-line mutants of this one full merge SHA and write its safety receipt")
+	budget := flag.Duration("budget", 0, "with --observe, start no further test unit after this long; repeat the command to continue (default no limit)")
 	receipts := flag.String("safety", "", "external full-suite/mutation receipt directory; absent stays NOT_PRODUCED")
 	flag.Usage = func() {
-		fmt.Fprintln(os.Stderr, "Usage: script/affected-zero-unknown-replay.sh --corvint /abs/corvint --out /abs/evidence [--baseline /abs/base] [--safety /abs/receipts]\nReplays each exact frozen merge tree and subsequent first-parent merges. No safety receipt means NOT_ACCEPTED.")
+		fmt.Fprintln(os.Stderr, "Usage: script/affected-zero-unknown-replay.sh --corvint /abs/corvint --out /abs/evidence [--baseline /abs/base] [--safety /abs/receipts] [--part I/N]\n       script/affected-zero-unknown-replay.sh --corvint /abs/corvint --out /abs/evidence --observe FULL_SHA [--budget 5m]\nReplays each exact frozen merge tree and subsequent first-parent merges. No safety receipt means NOT_ACCEPTED.")
 		flag.PrintDefaults()
 	}
 	flag.Parse()
-	if *binary == "" || *out == "" || flag.NArg() != 0 {
+	observing := *observed != ""
+	if *binary == "" || *out == "" || flag.NArg() != 0 || *budget < 0 || (!observing && *budget != 0) || (observing && (*baseline != "" || *receipts != "" || *part != "")) {
 		flag.Usage()
 		os.Exit(2)
 	}
 	if *list == "" {
 		*list = filepath.Join(*root, "script/affected-zero-unknown-merges.txt")
 	}
-	if err := run(*root, *binary, *baseline, *list, *through, *out, *receipts); err != nil {
+	var err error
+	if observing {
+		err = observe(*root, *binary, *list, *through, *observed, *out, *budget, os.Stdout)
+	} else {
+		err = run(*root, *binary, *baseline, *list, *through, *part, *out, *receipts)
+	}
+	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}

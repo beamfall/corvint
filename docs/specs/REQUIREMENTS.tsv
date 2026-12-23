@@ -796,6 +796,7 @@ AZU-V0-10031	docs/specs/affected-zero-unknown-v0.md	Replay accepts a stale candi
 AZU-V0-10040	docs/specs/affected-zero-unknown-v0.md	Committed selection policy.** (proposed, needs owner acceptance; V1-5109;	unrecorded	-
 AZU-V0-10041	docs/specs/affected-zero-unknown-v0.md	One set for CI and local runs.** (proposed, needs owner acceptance; V1-5109;	unrecorded	-
 AZU-V0-10042	docs/specs/affected-zero-unknown-v0.md	Sampling and recording a miss.** (proposed, needs owner acceptance; V1-5109;	unrecorded	-
+AZU-V0-10043	docs/specs/affected-zero-unknown-v0.md	Producing replay evidence.** (proposed, needs owner acceptance; V1-4692;	unrecorded	-
 AZU-V0-8920	docs/specs/affected-zero-unknown-v0.md	Parameter-default paths are shell reads.** The shell plugin SHALL keep, as path	unrecorded	-
 AZU-V0-8921	docs/specs/affected-zero-unknown-v0.md	Declared whole-tree readers.** `.corvint/test-selection.json` MAY carry	unrecorded	-
 AZU-V0-8922	docs/specs/affected-zero-unknown-v0.md	Whole-tree reader drivers.** Every driver unit that runs a declared file, direct	unrecorded	-

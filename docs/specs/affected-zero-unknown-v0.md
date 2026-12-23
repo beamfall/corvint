@@ -971,6 +971,22 @@ lanes and external full-suite/mutation observations at every historical revision
   `sampling-rate-unset` when the owner set none. `tools/selection-miss record` SHALL turn only the
   `confirmed` packages of a `corvint-main-miss-check/0` document into miss records and print the
   resulting policy. It SHALL NOT write a file. A flake or an unconfirmed result adds nothing.
+- **AZU-V0-10043: Producing replay evidence.** (proposed, needs owner acceptance; V1-4692;
+  implements AZU-V0-009 and AZU-V0-8903) When the `--through` history does not contain the first
+  frozen merge, the replay SHALL list later merges after the one first-parent merge that has its
+  tree and its first-parent tree, SHALL name that commit as `anchor`, and SHALL refuse when there
+  is none or more than one. `--part I/N` SHALL replay one contiguous slice of the list and SHALL
+  never be accepted. `planned` SHALL count the merges a run set out to replay, and a run SHALL
+  first remove the report an earlier run left in the same directory. `--observe MERGE`
+  SHALL run each Go unit at the parent and at the merge, then each compiling mutant of an added Go
+  line against every Go unit, and write the receipt that `--safety` reads. A test that did not
+  fail at the merge and fails or gives no outcome in a failed unit under a mutant SHALL count as
+  its killer. The receipt SHALL stay incomplete while any inventory unit has no outcome, any
+  mutant has not run against every Go unit, or any changed file other than a Go test has no
+  mutation operator. `--budget` SHALL stop new units only; finished units SHALL be kept and reused
+  by the same command with the same binary. The command SHALL print the projected time for the
+  merge and for the list. The list time is scaled from the merges whose mutants are counted, and
+  the output SHALL name how many those are.
 
 ### Ownership-rule readers (lane r1replay, V1-4685)
 
@@ -1497,6 +1513,7 @@ beside source alternatives, ESM parity and the unsupported-form frontier.
 | AZU-V0-10040 | V1-5109 | `internal/selectionpolicy`, `internal/testrunner/killswitch`; `TestRSPV0037SamplingRateHasNoDefault`, `TestRSPV0015PolicyIsDecodedStrictly`, `TestRSPV0037ConfirmedMissForcesItsRunner`, `TestRSPV0015UnreadablePolicyForcesEveryRunner`, `TestRSPV0037ForceWidensTheSwitch`, `TestRSPV0037ConfirmedMissRunsEveryTestOfItsRunner`, `TestRSPV0037AChangeCannotClearItsOwnMiss` |
 | AZU-V0-10041 | V1-5109 | `internal/gateselect/qualified.go`, `script/heavy.sh`; `TestRSPV0038LocalSelectionIsNeverNarrowerThanCI`, `TestRSPV0037ConfirmedMissFallsBack`, `TestRSPV0038OnlyTheExactOtherRunnerMissIsDropped`, `TestRSPV0038ConfirmedMissReachesEveryPlan`, `TestRSPV0038CIPlanAndShardHonourTheMiss`; `script/lane-scripts_test.sh` policy group |
 | AZU-V0-10042 | V1-5109 | `tools/selection-miss`; `TestRSPV0037SamplingNeedsTheOwnersRate`, `TestRSPV0057OnlyAConfirmedMissIsRecorded` |
+| AZU-V0-10043 | V1-4692 | `tools/affected-zero-unknown-replay`; `TestReplayFollowsRewrittenHistory_AZU_V0_10043`, `TestReplayRemovesEarlierReport_AZU_V0_10043`, `TestReplayPartsCoverTheList_AZU_V0_10043`, `TestReplayIncompleteRemainsUnaccepted_AZU_V0_8903` (a part with complete evidence), `TestObserveProducesReceipt_AZU_V0_10043`, `TestKillersIncludeCutOffTests_AZU_V0_10043`, `TestCountMutantsContinues_AZU_V0_10043`, `TestCandidatesNameUnmutatedFiles_AZU_V0_10043`; the full historical observation remains NOT_RUN |
 
 The comparison proof's failure mode is an escaped path mistaken for a pure guard. The binding
 and scanner regressions retain real reads, aliases, closures, shadowing and parse failures.
