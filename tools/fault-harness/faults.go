@@ -256,7 +256,8 @@ func generateMutants(ctx context.Context, root, language, runner, base, head str
 	}
 	var names []string
 	for name := range changed {
-		if !regular[name] || validPath(name) != nil {
+		// A file with only deleted lines has nowhere to place a mutant.
+		if len(changed[name]) == 0 || !regular[name] || validPath(name) != nil {
 			continue
 		}
 		if language == "go" {

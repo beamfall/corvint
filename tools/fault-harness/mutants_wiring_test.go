@@ -311,11 +311,18 @@ func TestGenerateMutantsRefusals_FIH_V1_002_003(t *testing.T) {
 			if code := run(ctx, []string{"generate-mutants", "--preregistration", prePath, "--hash", preHash, "--root", vr.root, "--pr", "9", "--base", vBase, "--head", vHead}, &w); code != 2 || !strings.Contains(w.String(), "src/z.vue") {
 				t.Fatalf("CLI .vue: exit %d out=%q", code, w.String())
 			}
+			// Only deleting lines from it leaves nowhere to place a mutant.
+			vr.write(tc.good, "export function f(a, b) {\n  return a > b && a + 3 === 4 && !true;\n}\n")
+			vr.write("src/z.vue", "<template><div>{{ a < b }}</div></template>\n")
+			vCut := vr.commit("cut vue")
+			if faults, err := generateMutants(ctx, vr.root, tc.language, tc.runner, vHead, vCut, 11, 1, operatorFamilies); err != nil || len(faults) < 3 {
+				t.Fatalf("a .vue file with only deleted lines should not error: faults=%v err=%v", faults, err)
+			}
 			// Deleting the .vue file in a later PR causes no error.
 			removeFixtureFile(t, vr, "src/z.vue")
 			vr.write(tc.good, "export function f(a, b) {\n  return a > b && a + 2 === 3 && !true;\n}\n")
 			vDel := vr.commit("delete vue")
-			if faults, err := generateMutants(ctx, vr.root, tc.language, tc.runner, vHead, vDel, 10, 1, operatorFamilies); err != nil || len(faults) < 3 {
+			if faults, err := generateMutants(ctx, vr.root, tc.language, tc.runner, vCut, vDel, 10, 1, operatorFamilies); err != nil || len(faults) < 3 {
 				t.Fatalf("deleted .vue should not error: faults=%v err=%v", faults, err)
 			}
 		})
