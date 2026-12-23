@@ -15,7 +15,7 @@ func selectionFixture(source string) (*Run, map[string]SelectionSource) {
 	b := []byte(source)
 	oid := fmt.Sprintf("%x", sha1.Sum(append([]byte(fmt.Sprintf("blob %d\x00", len(b))), b...)))
 	return &Run{
-		Runner: "ruby 3.3 minitest 5 coverage=lines,methods", isolated: true,
+		Runner: "ruby 3.3 minitest 5 coverage=lines,methods,reads", isolated: true,
 		Outcomes: []Outcome{{Package: "test/calc_test.rb", Name: "CalcTest#test_add", Status: "passed", Recorded: true}},
 		records:  []record{{pkg: "test/calc_test.rb", name: "CalcTest#test_add", lines: map[string][]int32{"lib/calc.rb": {2}}}, {pkg: Load, name: Load, lines: map[string][]int32{"lib/calc.rb": {1}}}},
 		files:    map[string]fileShape{"lib/calc.rb": {Lines: []int32{1, 2, 3}}},

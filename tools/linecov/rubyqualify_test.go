@@ -23,7 +23,7 @@ import (
 func twoRunnerFixture() RubyQualReport {
 	rep := rubyReportFixture()
 	rspec := rubyReportFixture().Runners[0]
-	rspec.Family, rspec.Runner = "rspec", "ruby 3.3.8 rspec 3.13.7 coverage=lines,methods"
+	rspec.Family, rspec.Runner = "rspec", "ruby 3.3.8 rspec 3.13.7 coverage=lines,methods,reads"
 	rspec.Unordered = []string{"test/a_test.rb"}
 	both := [][2]string{{"test/a_test.rb", "A#t1"}, {"test/a_test.rb", "A#t2"}}
 	for i := range rspec.Faults {
@@ -41,7 +41,7 @@ func rubyReportFixture() RubyQualReport {
 		Profile: RubyQualificationProfile, Seed: 20261116,
 		Corpus: linecov.QualifiedCorpus{URL: "https://example.invalid/corpus", Commit: "c0", License: "MIT", LicenseSHA256: "x"},
 		Runners: []RubyQualRunner{{
-			Family: "minitest", Runner: "ruby 3.3.8 minitest 5.27.0 coverage=lines,methods", IndexDigest: "sha256:ix", Baseline: base,
+			Family: "minitest", Runner: "ruby 3.3.8 minitest 5.27.0 coverage=lines,methods,reads", IndexDigest: "sha256:ix", Baseline: base,
 			Faults: []RubyQualFault{
 				{Kind: "statement-delete", Path: "lib/a.rb", Line: 3, Head: "h1", Suite: killed, Selected: [][2]string{t1}},
 				{Kind: "constant-change", Path: "lib/a.rb", Line: 5, Head: "h2", Suite: base, Selected: [][2]string{t1, t2}, Fallback: "the change reaches load-time code"},
@@ -313,7 +313,7 @@ func TestRubyQualifyRefusesWhatAdmissionRefuses(t *testing.T) {
 	}
 	noFault := rubyReportFixture()
 	second := rubyReportFixture().Runners[0]
-	second.Family, second.Runner = "rspec", "ruby 3.3.8 rspec 3.13.7 coverage=lines,methods"
+	second.Family, second.Runner = "rspec", "ruby 3.3.8 rspec 3.13.7 coverage=lines,methods,reads"
 	second.Faults = second.Faults[2:]
 	noFault.Runners = append(noFault.Runners, second)
 	if _, _, err := foldRubyReport(noFault); err == nil || !strings.Contains(err.Error(), "no fault") {
@@ -357,7 +357,7 @@ func TestRubyQualifyRefusesWhatAdmissionRefuses(t *testing.T) {
 	}
 	mixed := rubyReportFixture()
 	other := rubyReportFixture().Runners[0]
-	other.Family, other.Runner = "rspec", "ruby 3.3.8 rspec 3.13.7 coverage=lines,methods"
+	other.Family, other.Runner = "rspec", "ruby 3.3.8 rspec 3.13.7 coverage=lines,methods,reads"
 	other.Unordered = []string{"test/other_test.rb"}
 	mixed.Runners = append(mixed.Runners, other)
 	if err := qualify(mixed); err != nil {

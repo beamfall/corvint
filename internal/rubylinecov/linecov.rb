@@ -186,13 +186,16 @@ module CorvintLinecov
     def observe_reads
       read = ->(args) { note_read(args.first) }
       list = ->(args) { note_listing(args.first) }
-      source = ->(args) { piped(args.first) || note_read(args.first) }
-      pipe = ->(args) { piped(args.first) }
-      IO.singleton_class.prepend(observer(%i[read binread readlines foreach sysopen copy_stream], source))
+      source = ->(args) { name = path_name(args.first) and (piped(name) || note_read(name)) }
+      pipe = ->(args) { path_name(args.first) and piped(args.first) }
+      # Any other source is a reader whose own methods copy_stream calls.
+      copy = ->(args) { source.call(args) if args.first.is_a?(String) || args.first.respond_to?(:to_path) }
+      IO.singleton_class.prepend(observer(%i[read binread readlines foreach sysopen], source))
+      IO.singleton_class.prepend(observer(%i[copy_stream], copy))
       File.prepend(observer(%i[initialize], read))
       IO.prepend(observer(%i[reopen], read))
       Dir.singleton_class.prepend(observer(%i[glob []], ->(args) { note_glob(args) }))
-      Dir.singleton_class.prepend(observer(%i[open children entries each_child foreach], list))
+      Dir.singleton_class.prepend(observer(%i[open children entries each_child foreach empty?], list))
       Dir.prepend(observer(%i[initialize], list))
       Kernel.singleton_class.prepend(observer(%i[open], pipe))
       # Private as Kernel#open is, so no object starts to respond to open.
@@ -241,6 +244,7 @@ module CorvintLinecov
     # piped reports a command opened as a pipe ("|command"), which Ruby
     # starts without calling popen.
     def piped(name)
+      name = name.to_str if !name.is_a?(String) && name.respond_to?(:to_str)
       return false unless name.is_a?(String) && name.start_with?('|')
 
       emit('kind' => 'unobserved-child', 'test' => ENV['CORVINT_LINECOV_TEST'])
@@ -267,27 +271,43 @@ module CorvintLinecov
     def note_glob(args)
       base = args.last.is_a?(Hash) ? args.last[:base] : nil
       args.flatten.each do |pattern|
-        pattern = pattern.to_path if pattern.respond_to?(:to_path)
-        next unless pattern.is_a?(String)
+        next if pattern.is_a?(Hash)
 
+        pattern = path_name(pattern) or next
         pattern.split("\0").each do |one|
           parts = one.split('/', -1)
           fixed = parts.take_while { |part| part !~ /[*?\[{\\]/ }
           fixed.pop if fixed.size == parts.size
           dir = File.join(*fixed, *parts.drop(fixed.size).select { |part| part == '..' })
           dir = one.start_with?('/') ? '/' : '.' if dir.empty?
-          note_listing(base ? File.expand_path(dir, base) : dir)
+          note_listing(base ? File.expand_path(literal(dir), literal(path_name(base).to_s)) : dir)
         end
       end
+    end
+
+    # path_name converts a path argument as Ruby's own calls do (to_path, then
+    # to_str). A descriptor, an open stream and nil name no file; any other
+    # object raises, since Ruby may still find a name in it that this cannot.
+    def path_name(path)
+      name = path.respond_to?(:to_path) ? path.to_path : path
+      return name if name.is_a?(String)
+      return name.to_str if name.respond_to?(:to_str)
+      return if path.nil? || path.respond_to?(:to_int) || path.respond_to?(:to_io)
+
+      raise TypeError, 'no path name'
+    end
+
+    # literal keeps a leading "~" a name, as opening it does; File.expand_path
+    # alone would read a home directory.
+    def literal(path)
+      path.start_with?('~') ? "./#{path}" : path
     end
 
     # resolutions returns a path as written and as resolved, so a read
     # through a symlink is recorded under both names.
     def resolutions(path)
-      path = path.to_path if path.respond_to?(:to_path)
-      return [] unless path.is_a?(String)
-
-      full = File.expand_path(path)
+      path = path_name(path) or return []
+      full = File.expand_path(literal(path))
       real = begin
         File.realpath(full)
       rescue SystemCallError

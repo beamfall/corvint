@@ -300,6 +300,20 @@ func readDump(path string) (*dump, error) {
 	return d, sc.Err()
 }
 
+// runnerCoverage ends the runner identity of an index whose collector recorded
+// the files each test read. An older index ends in "coverage=lines,methods":
+// its missing reads mean unrecorded, never that no test read a file
+// (LPCV-V0-7643).
+const runnerCoverage = "coverage=lines,methods,reads"
+
+// unrecordedReads is the reason ix is no evidence for a selection, or "".
+func unrecordedReads(ix *linecov.Index) string {
+	if strings.HasSuffix(ix.Runner, " "+runnerCoverage) {
+		return ""
+	}
+	return fmt.Sprintf("the index does not record the files its tests read (runner %q)", ix.Runner)
+}
+
 // read joins the suite dump and every subprocess dump of one run.
 func read(dir string) (*Run, error) {
 	suite, err := readDump(filepath.Join(dir, "suite.jsonl"))
@@ -316,7 +330,7 @@ func read(dir string) (*Run, error) {
 		return nil, errors.New("rubylinecov: the suite ran as an RSpec dry run, which reports examples as passed without running them")
 	}
 	run := &Run{
-		Runner: fmt.Sprintf("ruby %s %s %s coverage=lines,methods", suite.start.Ruby, suite.framework.Name, suite.framework.Version),
+		Runner: fmt.Sprintf("ruby %s %s %s %s", suite.start.Ruby, suite.framework.Name, suite.framework.Version, runnerCoverage),
 		files:  map[string]fileShape{},
 	}
 	mergeShapes(run.files, suite.files)

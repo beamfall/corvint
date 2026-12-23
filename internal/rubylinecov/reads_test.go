@@ -32,7 +32,7 @@ func readsIndex(t *testing.T, observed bool) *linecov.Index {
 		load.observe([]string{"lib/boot.rb"}, []string{"."})
 	}
 	run := &Run{
-		Runner:   "ruby 3.3.8 minitest 5.27.0 coverage=lines,methods",
+		Runner:   "ruby 3.3.8 minitest 5.27.0 coverage=lines,methods,reads",
 		isolated: true,
 		files:    map[string]fileShape{"lib/a.rb": {Lines: []int32{1, 2, 3, 5, 7, 11, 12}, Methods: []span{x, unused}}},
 		Outcomes: []Outcome{
@@ -126,6 +126,33 @@ func TestLPCVV0952RubyFileReaders(t *testing.T) {
 	p, _ := Plan(ix, []string{"test/a_test.rb", "test/quality_test.rb"}, linecov.Effect{}, AnalyzeLines(ix, []linecov.FileDiff{uncalled}, linesSources(source)))
 	if p["test/a_test.rb"].Mode != linecov.Exclude || p["test/quality_test.rb"].Mode == linecov.Exclude {
 		t.Fatalf("plan %+v", p)
+	}
+}
+
+// LPCV-V0-7643: an index whose collector did not record reads says nothing
+// about which tests read a file, so no diff selects from it. The same index
+// under the reading runner answers.
+func TestLPCVV7643RefusesAnIndexWithoutReads(t *testing.T) {
+	ix := readsIndex(t, false)
+	called, calledSource := linesEdit(3, false, "    :other")
+	uncalled, uncalledSource := linesEdit(12, false, "    :other")
+	recorded := ix.Runner
+	for _, runner := range []string{"ruby 3.3.8 minitest 5.27.0 coverage=lines,methods", "ruby 3.3.8", ""} {
+		ix.Runner = runner
+		for i, e := range []linecov.Effect{
+			Analyze(ix, []linecov.FileDiff{called}),
+			AnalyzeLines(ix, []linecov.FileDiff{called}, linesSources(calledSource)),
+			AnalyzeLines(ix, []linecov.FileDiff{uncalled}, linesSources(uncalledSource)),
+			AnalyzeLines(ix, nil, linesSources("")),
+		} {
+			if !strings.Contains(e.Fallback, "does not record the files its tests read") {
+				t.Errorf("runner %q case %d selects %q", runner, i, selected(ix, e))
+			}
+		}
+	}
+	ix.Runner = recorded
+	if e := AnalyzeLines(ix, []linecov.FileDiff{uncalled}, linesSources(uncalledSource)); selected(ix, e) != "" {
+		t.Errorf("the reading runner selects %q", selected(ix, e))
 	}
 }
 
@@ -269,5 +296,101 @@ end
 	}
 	if p, _ := Plan(ix, []string{"test/case_test.rb"}, linecov.Effect{}, e); p["test/case_test.rb"].Mode == linecov.Exclude {
 		t.Fatalf("plan %+v excludes the reader's file", p)
+	}
+}
+
+// LPCV-V0-7643: a name reaches the collector as Ruby converts it. to_str
+// objects, a literal leading "~" and Dir.empty? are recorded, a conversion the
+// collector cannot make leaves the test without a record, and a stream that
+// names no file costs its test nothing.
+func TestLiveMinitestConvertedReads(t *testing.T) {
+	requireRuby(t, "minitest")
+	root := laneProject(t, `require 'minitest/autorun'
+require 'stringio'
+class Named
+  def initialize(name); @name = name; end
+  def to_str; @name; end
+end
+class Hidden
+  def initialize(name); @name = name; end
+  def method_missing(name, *args); name == :to_str ? @name : super; end
+end
+class LaneTest < Minitest::Test
+  def test_kernel_open; assert_equal "k\n", open('data/kernel.txt') { |f| f.read }; end
+  def test_to_str
+    assert_equal "s\n", File.read(Named.new('data/str.txt'))
+    assert_equal "s\n", File.open(Named.new('data/str.txt'), &:read)
+  end
+  def test_to_str_listing; assert_equal %w[one.txt], Dir.children(Named.new('data/listed')); end
+  def test_to_str_glob; assert_equal %w[data/globbed/one.txt], Dir.glob(Named.new('data/globbed/*')); end
+  def test_glob_base; assert_equal %w[one.txt], Dir.glob('*', base: Named.new('data/globbed')); end
+  def test_empty; refute Dir.empty?('data/listed'); end
+  def test_tilde
+    assert_equal "t\n", File.read('~corvint/one.txt')
+    assert_equal %w[~corvint/one.txt], Dir.glob('~corvint/*')
+  end
+  def test_copy
+    out = StringIO.new
+    IO.copy_stream('data/copied.txt', out)
+    assert_equal "c\n", out.string
+  end
+  def test_streams
+    out = StringIO.new
+    IO.copy_stream(StringIO.new('x'), out)
+    assert_equal 'x', out.string
+    r, w = IO.pipe
+    w.write('y')
+    w.close
+    File.open(File::NULL) do |f|
+      File.open(f.fileno, autoclose: false) { |g| assert_equal '', g.read }
+      f.reopen(r)
+      assert_equal 'y', f.read
+    end
+  ensure
+    r&.close
+  end
+  def test_pipe_to_str; assert_equal "x\n", open(Named.new('|echo x'), &:read); end
+  def test_unseen_read; assert_equal "h\n", File.read(Hidden.new('data/hidden.txt')); end
+  def test_unseen_list; assert_equal %w[one.txt], Dir.children(Hidden.new('data/listed')); end
+  def test_unseen_pipe; assert_equal "x\n", open(Hidden.new('|echo x'), &:read); end
+end
+`, "lib/a.rb", liveReadsLib, "data/kernel.txt", "k\n", "data/str.txt", "s\n", "data/copied.txt", "c\n",
+		"data/hidden.txt", "h\n", "data/listed/one.txt", "l\n", "data/globbed/one.txt", "g\n", "~corvint/one.txt", "t\n")
+	run, err := Collect(context.Background(), Options{Root: root, Work: t.TempDir(), Argv: []string{"ruby", "test/case_test.rb"}, Timeout: time.Minute})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, o := range run.Outcomes {
+		reason := ""
+		if strings.Contains(o.Name, "test_pipe_") {
+			reason = "uninstrumented-child"
+		} else if strings.Contains(o.Name, "test_unseen_") {
+			reason = "unobserved-read"
+		}
+		if o.Status != "passed" || o.Recorded != (reason == "") || !strings.Contains(o.Reason, reason) {
+			t.Errorf("outcome %+v, want reason %q", o, reason)
+		}
+	}
+	head := git(t, root, "rev-parse", "HEAD")
+	oids, err := linecov.OIDs(context.Background(), root, head)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ix, err := Index(".", head, run, oids)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for entry, want := range map[string]string{
+		"data/kernel.txt/":  "LaneTest#test_kernel_open",
+		"data/str.txt/":     "LaneTest#test_to_str",
+		"data/copied.txt/":  "LaneTest#test_copy",
+		"data/listed/":      "LaneTest#test_empty LaneTest#test_to_str_listing",
+		"data/globbed/":     "LaneTest#test_glob_base LaneTest#test_to_str_glob",
+		"~corvint/one.txt/": "LaneTest#test_tilde",
+		"~corvint/":         "LaneTest#test_tilde",
+	} {
+		if got := lineTests(ix, entry, 1); got != want {
+			t.Errorf("%s observed by %q, want %q", entry, got, want)
+		}
 	}
 }

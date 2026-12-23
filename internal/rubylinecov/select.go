@@ -34,6 +34,9 @@ func Analyze(ix *linecov.Index, diffs []linecov.FileDiff) linecov.Effect {
 	fail := func(format string, args ...any) linecov.Effect {
 		return linecov.Effect{Fallback: fmt.Sprintf(format, args...)}
 	}
+	if reason := unrecordedReads(ix); reason != "" {
+		return fail("%s", reason)
+	}
 	testFiles := map[string]bool{}
 	load := int32(-1)
 	for i, t := range ix.Tests {
