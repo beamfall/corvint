@@ -45,6 +45,29 @@ func TestTINV1007CitationsResolveAtTheRecordedCommit(t *testing.T) {
 	}
 }
 
+func TestTINV1007RetiredIDIsUnknown(t *testing.T) {
+	root, commit := citedRepo(t)
+	if err := os.Remove(filepath.Join(root, "flows/checkout.json")); err != nil {
+		t.Fatal(err)
+	}
+	flow := sampleIntent("payment")
+	flow.Variations[0].VariationID, flow.Links[0].From = "payment.happy", "payment.happy"
+	writeIntent(t, root, "flows/payment.json", flow)
+	writeRaw(t, root, "flows/retired.json", []byte(`{"schema":"application-flow-retired/1","flow_ids":["checkout"],"variation_ids":["checkout.happy"]}`))
+	retired := commitAll(t, root, "retire the flow")
+	if err := ResolveCitations(t.Context(), root, "T-1", retired, []string{"payment/payment.happy"}); err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range []string{"checkout", "checkout/checkout.happy", "payment/checkout.happy"} {
+		refusedCitation(t, ResolveCitations(t.Context(), root, "T-1", retired, []string{id}), CitationUnknown, id)
+		if id != "payment/checkout.happy" {
+			if err := ResolveCitations(t.Context(), root, "T-1", commit, []string{id}); err != nil {
+				t.Fatalf("%s was live at the recorded commit: %v", id, err)
+			}
+		}
+	}
+}
+
 func TestTINV1007BadDeclarationRefusesEveryCitation(t *testing.T) {
 	root, _ := citedRepo(t)
 	cited := []string{"checkout"}

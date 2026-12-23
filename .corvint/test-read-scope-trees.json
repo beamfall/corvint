@@ -124,11 +124,6 @@
         ]
       }
     },
-    "tools/tasks-contract": {
-      "docs/": "tools/tasks-contract/callers.go globs docs/*.md for corvint-tasks commands, and the repository test runs the check (TIN-V1-013, AFP-V0-3011 (1))",
-      "examples/": "tools/tasks-contract/callers.go walks examples/ for corvint-tasks commands, and the repository test runs the check (TIN-V1-013, AFP-V0-3011 (1))",
-      "integrations/": "tools/tasks-contract/callers.go walks integrations/ for corvint-tasks commands, and the repository test runs the check (TIN-V1-013, AFP-V0-3011 (1))"
-    },
     "tools/test-commands-check": {
       "script/": "tools/test-commands-check/main_test.go globs script/*_test.sh and runs script/*.sh helpers that source their siblings (AFP-V0-3011 (1), (4))"
     }

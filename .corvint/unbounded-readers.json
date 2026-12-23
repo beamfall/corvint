@@ -56,6 +56,7 @@
     "tools/ci-shard-costs",
     "tools/ci-test-slices",
     "tools/release-binary",
+    "tools/tasks-contract",
     "tools/test-exec-writes-check",
     "tools/test-read-scopes-check",
     "tools/web-flows/test/fixture/flows.spec.ts"
@@ -116,6 +117,7 @@
     "tools/ci-shard-costs": "V1-3999 (2026-11-11): AFP-V0-3663 rule (d) follows the import of internal/gitstatus, whose executable.go keys the git executable on os.Getenv(\"PATH\") and os.Getenv(\"DEVELOPER_DIR\"). No AFP-V0-023 read scope is declared: a declaration needs a passing confined run of the package (AFP-V0-108), which lane nomiss did not produce.",
     "tools/ci-test-slices": "V1-3999 (2026-11-11): AFP-V0-3660 location source; main_test.go re-executes the test binary with arguments split out of CI_TEST_SLICES_ARGS, and procgroup_unix_test.go builds PATH from os.Getenv(\"PATH\"). No AFP-V0-023 read scope is declared: a declaration needs a passing confined run of the package (AFP-V0-108), which lane nomiss did not produce.",
     "tools/release-binary": "V1-5237 (2026-11-09): TestInstalledCoreSetRunsCorvintDocs builds cmd/corvint and cmd/corvint-docs from the repository root through go build, archives them with the release assembler and runs the installed set (ARTIFACT-BIN-V0-509), and TestProductBinariesDeclareTheVersionStamp parses every product binary's main package for the main.build and main.sourceCommit declarations (ARTIFACT-BIN-V0-508); a go build of the whole command closure and a read of every cmd/ directory cannot be granted by declared read scopes (the same floor cmd/corvint-docs keeps for its sibling build). The package is a main package with no importing dependents, so the floor costs only its own tests.",
+    "tools/tasks-contract": "V1-5832 (2026-12-22): callers.go runs git ls-files over the whole tree and reads every tracked text file for corvint-tasks commands, and the repository test runs that check (TIN-V1-013); any tracked file can gain such a command, and AFP-V0-023 never grants .git",
     "tools/test-exec-writes-check": "main_test.go walks the repository root (\"../..\") and runs git ls-files over the whole tree; Landlock confinement forbids the git read of .git, so .corvint/test-read-scopes.json cannot declare it (observed in batch-1101d CI, 2026-11-01)",
     "tools/test-read-scopes-check": "main.go runs go list -deps over each declared package's test import roots (V1-2037) and main_test.go exercises it on fixture modules, so its reads include GOROOT and the toolchain's module resolution; a declaration cannot name the toolchain's reads narrowly (AFP-V0-023 residuals)",
     "tools/web-flows/test/fixture/flows.spec.ts": "AFP-V0-2991 (V1-4983, 2026-11-07): rule (d) follows execution edges; chain internal/jstestprovider > internal/appflows > cmd/corvint-web-flows > tools/web-flows/test/fixture/flows.spec.ts; cause: internal/jstestprovider/application_attestation.go carries the literal \"--show-toplevel\". The spec runs the command's binary through a declared runtime edge (.corvint/runtime-edges.json, AFP-V0-819); a TypeScript test unit cannot declare an AFP-V0-023 read scope."

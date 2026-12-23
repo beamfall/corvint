@@ -43,7 +43,7 @@ it as `sha256`, with the stored file as `path`. The stored file is named by its 
 tool can check it later, with or without Corvint installed:
 
 ```sh
-shasum -a 256 .git/taskman/witness-receipts/*
+shasum -a 256 "$(git rev-parse --git-common-dir)"/taskman/witness-receipts/*
 corvint-tasks receipt audit --witness-receipts
 ```
 

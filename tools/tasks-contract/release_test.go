@@ -4,7 +4,6 @@ package main
 import (
 	"bytes"
 	"encoding/json"
-	"io/fs"
 	"maps"
 	"os"
 	"os/exec"
@@ -19,28 +18,35 @@ import (
 // object is a JSON object a test changes.
 type object = map[string]any
 
-// release is one Corvint release candidate that passes: a manifest, a corvint-tasks repository with
-// the v1.0.0 tag and the record made at that tag.
+// release is one Corvint release candidate that passes: a manifest, the Corvint checkout it was built
+// from, a corvint-tasks repository with the v1.0.0 tag and the record made at that tag.
 type release struct {
 	t                *testing.T
 	manifest, record object
 	contract         contractCopy
-	corvint          fs.FS
-	repo             string
+	corvint, repo    string
+	exempt           exemptions
 	absent           string
 }
 
 func newRelease(t *testing.T) *release {
 	t.Helper()
-	r := &release{t: t, contract: copyContract(t), corvint: callerTree(), repo: t.TempDir()}
+	r := &release{t: t, contract: copyContract(t), corvint: t.TempDir(), repo: t.TempDir()}
 	r.manifest = object{"schema": manifestSchema, "binaries": object{"corvint": object{"version": "1.0.0-rc.5"}}, "compatibleTasks": "1.0.x"}
+	r.gitIn(r.corvint, "init", "-q")
+	for name, file := range callerTree() {
+		r.writeIn(r.corvint, name, file.Data)
+	}
+	r.commitCorvint()
 	r.git("init", "-q")
+	r.git("config", "remote.origin.url", "git@github.com:Beamfall/corvint-tasks.git")
 	for _, f := range vendoredContract(t).pin.Files {
 		r.write(f.Source, r.contract.MapFS[f.File].Data)
 	}
 	commit := r.commit("v1.0.0")
+	r.pinCommit(commit)
 
-	// The record fixture is the producer's own, corvint-tasks e0a57f1, internal/tasks/conformance/testdata/.
+	// The record fixture is the producer's own, corvint-tasks e0ab788, internal/tasks/conformance/testdata/.
 	// It is marked "fixture": true with made-up values; the tests clear the mark in memory only.
 	raw, err := os.ReadFile("testdata/taskman-conformance-v1.fixture.json")
 	if err != nil {
@@ -50,14 +56,44 @@ func newRelease(t *testing.T) *release {
 		t.Fatal(err)
 	}
 	r.record["fixture"] = false
-	r.record["tasks"].(object)["version"] = "1.0.0"
-	r.record["tasks"].(object)["commit"] = commit
+	r.recordOf("1.0.0", commit)
+	at(r.record, "binary")["sha256"] = strings.Repeat("a", 64)
 	return r
 }
 
-func (r *release) write(name string, raw []byte) {
+// recordOf makes the record one of a version and its commit.
+func (r *release) recordOf(version, commit string) {
+	at(r.record, "tasks")["version"], at(r.record, "tasks")["commit"] = version, commit
+	at(r.record, "binary")["version"] = version + ".dev+build.7"
+}
+
+// pinCommit makes commit the one the contract pin names.
+func (r *release) pinCommit(commit string) {
+	r.contract.replace(pinFile, r.pinned().Commit, commit)
+}
+
+func (r *release) pinned() pinDocument {
 	r.t.Helper()
-	name = filepath.Join(r.repo, filepath.FromSlash(name))
+	c, err := loadContract(r.contract)
+	if err != nil {
+		r.t.Fatal(err)
+	}
+	return c.pin
+}
+
+// commitCorvint commits the Corvint checkout and makes that commit the candidate's.
+func (r *release) commitCorvint() {
+	r.t.Helper()
+	r.gitIn(r.corvint, "add", "-A")
+	r.gitIn(r.corvint, "commit", "-q", "-m", "c")
+	at(r.manifest, "binaries", "corvint")["sourceCommit"] = r.gitIn(r.corvint, "rev-parse", "HEAD")
+}
+
+func (r *release) write(name string, raw []byte) { r.t.Helper(); r.writeIn(r.repo, name, raw) }
+
+func (r *release) writeIn(root, name string, raw []byte) {
+	r.t.Helper()
+	name = filepath.Join(root, filepath.FromSlash(name))
 	if err := os.MkdirAll(filepath.Dir(name), 0o700); err != nil {
 		r.t.Fatal(err)
 	}
@@ -66,9 +102,11 @@ func (r *release) write(name string, raw []byte) {
 	}
 }
 
-func (r *release) git(args ...string) string {
+func (r *release) git(args ...string) string { r.t.Helper(); return r.gitIn(r.repo, args...) }
+
+func (r *release) gitIn(root string, args ...string) string {
 	r.t.Helper()
-	cmd := exec.Command("git", append([]string{"-C", r.repo, "-c", "user.name=t", "-c", "user.email=t@example.invalid"}, args...)...)
+	cmd := exec.Command("git", append([]string{"-C", root, "-c", "user.name=t", "-c", "user.email=t@example.invalid"}, args...)...)
 	cmd.Env = gokernel.SanitizedGitEnvironment()
 	out, err := cmd.CombinedOutput()
 	if err != nil {
@@ -91,7 +129,7 @@ func (r *release) commit(tag string) string {
 // inputs writes the manifest and the record and returns what the release check reads.
 func (r *release) inputs() releaseInputs {
 	r.t.Helper()
-	in := releaseInputs{contract: r.contract, corvint: r.corvint, tasksRepo: r.repo}
+	in := releaseInputs{contract: r.contract, corvint: r.corvint, exempt: r.exempt, tasksRepo: r.repo}
 	directory := r.t.TempDir()
 	for name, document := range map[string]object{"manifest": r.manifest, "record": r.record} {
 		raw, err := json.Marshal(document)
@@ -143,7 +181,7 @@ func TestTINV1001PassingReleaseIsAccepted(t *testing.T) {
 	commit := rc.commit("v1.0.1-rc.2")
 	rc.git("tag", "v1.0.1-rc.1")
 	rc.git("tag", "v1.0.x-junk")
-	at(rc.record, "tasks")["version"], at(rc.record, "tasks")["commit"] = "1.0.1-rc.2", commit
+	rc.recordOf("1.0.1-rc.2", commit)
 	if found := rc.check(); len(found) != 0 {
 		t.Fatalf("a candidate paired with the newest candidate is refused: %v", found)
 	}
@@ -152,13 +190,11 @@ func TestTINV1001PassingReleaseIsAccepted(t *testing.T) {
 // TestTINV1013ReleaseCheckNamesExemptions: a passing release check names each exempted use.
 func TestTINV1013ReleaseCheckNamesExemptions(t *testing.T) {
 	r := newRelease(t)
-	tree := callerTree()
-	tree["docs/A.md"].Data = []byte("`corvint-tasks queue snapshot`")
-	r.corvint = tree
-	in := r.inputs()
-	in.exempt = map[string][]string{"docs/A.md": {"queue snapshot"}}
+	r.writeIn(r.corvint, "docs/A.md", []byte("`corvint-tasks queue snapshot`"))
+	r.commitCorvint()
+	r.exempt = exemptions{"docs/A.md": {"queue snapshot": 1}}
 	var stdout, stderr bytes.Buffer
-	if code := runReleaseCheck(t.Context(), in, &stdout, &stderr); code != exitOK || !strings.Contains(stdout.String(), `EXEMPT docs/A.md calls the unlisted "corvint-tasks queue snapshot"`) {
+	if code := runReleaseCheck(t.Context(), r.inputs(), &stdout, &stderr); code != exitOK || !strings.Contains(stdout.String(), `EXEMPT docs/A.md: 1 use(s) of "corvint-tasks queue snapshot"`) {
 		t.Fatalf("exit %d, stdout %q, stderr %q", code, &stdout, &stderr)
 	}
 }
@@ -227,14 +263,87 @@ func TestTINV1001ReleaseCheckFailsClosed(t *testing.T) {
 		"seven agents": {func(r *release) { at(r.record, "concurrency")["processes"] = 7 },
 			"used 7 agents, want at least 8", []string{reasonConcurrency}},
 
+		"no rounds":   {func(r *release) { at(r.record, "concurrency")["rounds"] = 0 }, "0 rounds", []string{reasonRecordPartial}},
+		"no claim":    {func(r *release) { at(r.record, "concurrency")["admitted"] = 0 }, "0 admitted claims", []string{reasonRecordPartial}},
+		"no receipts": {func(r *release) { at(r.record, "concurrency")["receipts"] = 0 }, "0 receipts", []string{reasonRecordPartial}},
+		"no refused claim": {func(r *release) { at(r.record, "concurrency")["refused"] = object{} },
+			"refused no claim", []string{reasonRecordPartial}},
+		"no refusals member": {func(r *release) { delete(at(r.record, "concurrency"), "refused") },
+			"refused no claim", []string{reasonRecordPartial}},
+		"refusal code without a refusal": {func(r *release) { at(r.record, "concurrency", "refused")["RESOURCE_COLLISION"] = 0 },
+			`0 refusals with the code "RESOURCE_COLLISION"`, []string{reasonRecordInvalid}},
+		"refusal without a code": {func(r *release) { at(r.record, "concurrency", "refused")[""] = 1 },
+			`1 refusals with the code ""`, []string{reasonRecordInvalid}},
+		"audit of no receipt": {func(r *release) { at(r.record, "receiptAudit")["headSeq"] = "0" },
+			"so it read no receipt", []string{reasonRecordPartial}},
+		"audit without a sequence": {func(r *release) { at(r.record, "receiptAudit")["headSeq"] = "" },
+			"so it read no receipt", []string{reasonRecordPartial}},
+		"no read-time budget": {func(r *release) { at(r.record, "readTimes")["budgetMicros"] = nil }, "no budget", []string{reasonRecordPartial}},
+		"empty budget":        {func(r *release) { at(r.record, "readTimes")["budgetMicros"] = 0 }, "no budget", []string{reasonRecordPartial}},
+		"over the budget": {func(r *release) { at(r.record, "readTimes")["budgetMicros"] = 8999 },
+			"over the budget of 8999", []string{reasonCheckFailed}},
+		"median over the most": {func(r *release) { first(at(r.record, "readTimes"), "commands")["maxMicros"] = 1 },
+			"is not a measurement", []string{reasonRecordInvalid}},
+		"zero median": {func(r *release) { first(at(r.record, "readTimes"), "commands")["medianMicros"] = 0 },
+			"is not a measurement", []string{reasonRecordInvalid}},
+
+		"no binary": {func(r *release) { r.record["binary"] = nil }, "does not identify", []string{reasonRecordPartial}},
+		"binary without a digest": {func(r *release) { at(r.record, "binary")["sha256"] = "" },
+			"needs a SHA-256", []string{reasonRecordInvalid}},
+		"binary without a Go version": {func(r *release) { at(r.record, "binary")["goVersion"] = "" },
+			"needs a SHA-256", []string{reasonRecordInvalid}},
+		"binary without an OS": {func(r *release) { at(r.record, "binary")["os"] = "" }, "needs a SHA-256", []string{reasonRecordInvalid}},
+		"binary without an architecture": {func(r *release) { at(r.record, "binary")["arch"] = "" },
+			"needs a SHA-256", []string{reasonRecordInvalid}},
+		"fixture binary": {func(r *release) { at(r.record, "binary")["sha256"] = strings.Repeat("0", 64) },
+			"value of the fixture", []string{reasonRecordFixture}},
+		"binary of another version": {func(r *release) { at(r.record, "binary")["version"] = "1.0.1.dev+build.7" },
+			`version "1.0.1.dev+build.7"`, []string{reasonRecordStale}},
+		"unknown binary member": {func(r *release) { at(r.record, "binary")["note"] = 1 }, "note", []string{reasonRecordInvalid}},
+
+		"arguments not reported": {func(r *release) { delete(first(r.record, "commands"), "argumentsNotRun") },
+			"command init does not say which arguments did not run", []string{reasonRecordPartial}},
+		"unknown argument not run": {func(r *release) { first(r.record, "commands")["argumentsNotRun"] = []string{"--nope"} },
+			`argument "--nope"`, []string{reasonRecordInvalid}},
+		"repeated argument not run": {func(r *release) {
+			for _, c := range r.record["commands"].([]any) {
+				if c := c.(object); c["command"] == "gate run" {
+					c["argumentsNotRun"] = []string{"--ci-run", "--ci-run"}
+				}
+			}
+		}, `argument "--ci-run"`, []string{reasonRecordInvalid}},
+		"read time of an unknown command": {func(r *release) { first(at(r.record, "readTimes"), "commands")["command"] = "widen" },
+			`"widen" is unknown or repeated`, []string{reasonRecordInvalid, reasonRecordPartial}},
+		"writes not interrupted unreported": {func(r *release) { delete(r.record, "writesNotInterrupted") },
+			"were not interrupted are not reported", []string{reasonRecordPartial}},
+		"write dropped": {func(r *release) { dropFirst(r.record, "writesNotInterrupted") },
+			"write not interrupted", []string{reasonRecordPartial}},
+		"unknown write not interrupted": {func(r *release) {
+			r.record["writesNotInterrupted"] = append(r.record["writesNotInterrupted"].([]any), "widen")
+		}, `"widen" is unknown or repeated`, []string{reasonRecordInvalid}},
+		"killed write not interrupted": {func(r *release) {
+			r.record["writesNotInterrupted"] = append(r.record["writesNotInterrupted"].([]any), "claim")
+		}, `"claim" is unknown or repeated`, []string{reasonRecordInvalid}},
+		"no recovery writer": {func(r *release) { delete(at(r.record, "recovery"), "writer") },
+			"does not name its writer", []string{reasonRecordPartial}},
+		"pending write": {func(r *release) {
+			at(r.record, "recovery")["redoPendingUntilNextWrite"] = object{"claim": []string{"x"}}
+		},
+			"until the next write: claim", []string{reasonCheckFailed}},
+		"pending writes unreported": {func(r *release) { delete(at(r.record, "recovery"), "redoPendingUntilNextWrite") },
+			"which writes stayed pending", []string{reasonRecordPartial}},
+
 		"record of another commit": {func(r *release) { at(r.record, "tasks")["commit"] = strings.Repeat("0", 40) },
 			"the paired tag is v1.0.0", []string{reasonRecordStale}},
 		"record of an older tag": {func(r *release) { r.commit("v1.0.1") }, "the paired tag is v1.0.1", []string{reasonRecordStale}},
 
-		"record of another line": {func(r *release) { at(r.record, "tasks")["version"] = "1.1.0" }, `"1.1.0"`, []string{reasonVersionPair}},
-		"another corvint line":   {func(r *release) { at(r.manifest, "binaries", "corvint")["version"] = "1.1.0" }, "corvint 1.1.0", []string{reasonVersionPair}},
-		"another tasks line":     {func(r *release) { r.manifest["compatibleTasks"] = "1.1.x" }, `"1.1.x"`, []string{reasonVersionPair}},
-		"unpaired manifest":      {func(r *release) { delete(r.manifest, "compatibleTasks") }, `corvint-tasks ""`, []string{reasonVersionPair}},
+		"record of another line": {func(r *release) {
+			at(r.record, "tasks")["version"] = "1.1.0"
+			at(r.record, "binary")["version"] = "1.1.0.dev+build.7"
+		}, `"1.1.0"`, []string{reasonVersionPair}},
+		"another corvint line": {func(r *release) { at(r.manifest, "binaries", "corvint")["version"] = "1.1.0" }, "corvint 1.1.0", []string{reasonVersionPair}},
+		"another tasks line":   {func(r *release) { r.manifest["compatibleTasks"] = "1.1.x" }, `"1.1.x"`, []string{reasonVersionPair}},
+		"unpaired manifest":    {func(r *release) { delete(r.manifest, "compatibleTasks") }, `corvint-tasks ""`, []string{reasonVersionPair}},
 
 		"no tag": {func(r *release) { r.git("tag", "-d", "v1.0.0") }, "tag corvint-tasks before", []string{reasonTagMissing}},
 		"stable corvint, candidate tag": {func(r *release) {
@@ -242,29 +351,62 @@ func TestTINV1001ReleaseCheckFailsClosed(t *testing.T) {
 			r.git("tag", "-d", "v1.0.0")
 			r.git("tag", "v1.0.0-rc.1")
 		}, "tag corvint-tasks before", []string{reasonTagMissing}},
-		"no repository": {func(r *release) { r.repo = filepath.Join(r.repo, "absent") }, "git tag", []string{reasonRepository}},
+		"no repository": {func(r *release) { r.repo = filepath.Join(r.repo, "absent") }, "names no origin", []string{reasonOrigin, reasonRepository}},
+		"no origin":     {func(r *release) { r.git("config", "--unset", "remote.origin.url") }, "names no origin", []string{reasonOrigin}},
+		"another origin": {func(r *release) { r.git("config", "remote.origin.url", "https://github.com/someone/corvint-tasks") },
+			"is not beamfall/corvint-tasks", []string{reasonOrigin}},
+
+		"unknown pinned commit": {func(r *release) { r.pinCommit(strings.Repeat("1", 40)) },
+			"does not hold the pinned commit", []string{reasonPinCommit}},
+		"pinned commit outside the tag": {func(r *release) {
+			r.git("checkout", "-q", "--orphan", "other")
+			r.write("other.md", []byte("other"))
+			r.pinCommit(r.commit(""))
+		}, "is not part of v1.0.0", []string{reasonPinCommit}},
+		"pinned commit with other schemas": {func(r *release) {
+			source := r.pinned().Files[0].Source
+			raw, err := os.ReadFile(filepath.Join(r.repo, filepath.FromSlash(source)))
+			if err != nil {
+				r.t.Fatal(err)
+			}
+			r.write(source, []byte("{}"))
+			r.pinCommit(r.commit(""))
+			r.write(source, raw)
+			r.recordOf("1.0.1", r.commit("v1.0.1"))
+		}, "at the pinned commit", []string{reasonSchemaMismatch}},
 
 		"no manifest":      {func(r *release) { r.absent = "manifest" }, "manifest", []string{reasonManifestInvalid}},
 		"another manifest": {func(r *release) { r.manifest["schema"] = "other/1" }, "want schema", []string{reasonManifestInvalid}},
+		"manifest without a commit": {func(r *release) { delete(at(r.manifest, "binaries", "corvint"), "sourceCommit") },
+			"source commit", []string{reasonManifestInvalid}},
+		"checkout of another commit": {func(r *release) {
+			r.writeIn(r.corvint, "docs/A.md", []byte("later"))
+			r.gitIn(r.corvint, "commit", "-q", "-a", "-m", "later")
+		}, "check out the candidate's commit", []string{reasonCheckout}},
+		"changed checkout": {func(r *release) { r.writeIn(r.corvint, "docs/A.md", []byte("changed")) },
+			"changed tracked files", []string{reasonCheckout}},
 
 		"record of other schemas": {func(r *release) { first(r.record, "contract")["sha256"] = strings.Repeat("0", 64) },
 			"taskman-ticket-v1.schema.json is", []string{reasonSchemaMismatch}},
 		"tag with other schemas": {func(r *release) {
 			r.write(vendoredContract(r.t).pin.Files[0].Source, []byte("{}"))
-			at(r.record, "tasks")["version"], at(r.record, "tasks")["commit"] = "1.0.1", r.commit("v1.0.1")
+			r.recordOf("1.0.1", r.commit("v1.0.1"))
 		}, "in corvint-tasks v1.0.1", []string{reasonSchemaMismatch}},
 		"tag without a schema": {func(r *release) {
 			r.git("rm", "-q", vendoredContract(r.t).pin.Files[0].Source)
-			at(r.record, "tasks")["version"], at(r.record, "tasks")["commit"] = "1.0.1", r.commit("v1.0.1")
+			r.recordOf("1.0.1", r.commit("v1.0.1"))
 		}, "is not in corvint-tasks v1.0.1", []string{reasonSchemaMismatch}},
 		"changed vendored copy": {func(r *release) { r.contract.replace(commandsFile, "{", "{ ") },
 			"does not verify", []string{reasonSchemaMismatch}},
 
 		"unlisted command": {func(r *release) {
-			tree := callerTree()
-			tree["README.md"].Data = []byte("`corvint-tasks queue snapshot`")
-			r.corvint = tree
+			r.writeIn(r.corvint, "README.md", []byte("`corvint-tasks queue snapshot`"))
+			r.commitCorvint()
 		}, "queue snapshot", []string{reasonCommandUnlisted}},
+		"unreadable command": {func(r *release) {
+			r.writeIn(r.corvint, "examples/run.sh", []byte("corvint-tasks $X"))
+			r.commitCorvint()
+		}, "examples/run.sh:1", []string{reasonCommandUnread}},
 		"no command list": {func(r *release) { r.contract.drop(commandsFile) }, "did not run", []string{reasonCommandListMissing, reasonRecordInvalid}},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -278,6 +420,18 @@ func TestTINV1001ReleaseCheckFailsClosed(t *testing.T) {
 				t.Errorf("want a detail with %q, got %v", test.detail, found)
 			}
 		})
+	}
+}
+
+func TestTINV1002ArgumentOfAnotherFormIsKnown(t *testing.T) {
+	r := newRelease(t)
+	for _, c := range r.record["commands"].([]any) {
+		if c := c.(object); c["command"] == "plan preview" {
+			c["argumentsNotRun"] = []string{"--limit", "--selected-only", "--with-expiry"}
+		}
+	}
+	if found := r.check(); len(found) > 0 {
+		t.Fatal(found)
 	}
 }
 
@@ -320,6 +474,59 @@ func TestTINV1001CommandLine(t *testing.T) {
 		var stdout, stderr bytes.Buffer
 		if code := run(t.Context(), test.arguments, &stdout, &stderr); code != test.exit || !strings.Contains(stderr.String(), test.stderr) {
 			t.Errorf("%v: exit %d, stderr %q", test.arguments, code, &stderr)
+		}
+	}
+}
+
+func TestTINV1004PinnedCommitIsCompared(t *testing.T) {
+	for name, test := range map[string]struct {
+		change func(*release)
+		exit   int
+		output string
+	}{
+		"match":     {func(*release) {}, exitOK, "PASS"},
+		"no commit": {func(r *release) { r.pinCommit(strings.Repeat("1", 40)) }, exitNotRun, "NOT_RUN " + reasonPinCommit},
+		"no checkout": {func(r *release) { r.repo = filepath.Join(r.repo, "absent") },
+			exitNotRun, "NOT_RUN " + reasonPinCommit},
+		"another origin": {func(r *release) { r.git("config", "remote.origin.url", "../corvint-tasks") },
+			exitRefused, "REFUSE " + reasonOrigin},
+		"other bytes": {func(r *release) {
+			r.write(r.pinned().Files[0].Source, []byte("{}"))
+			r.pinCommit(r.commit(""))
+		}, exitRefused, "REFUSE " + reasonSchemaMismatch},
+		"broken pin": {func(r *release) { r.contract.replace(pinFile, tasksRepository, "someone/corvint-tasks") },
+			exitRefused, "REFUSE " + pinFile},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := newRelease(t)
+			test.change(r)
+			var stdout, stderr bytes.Buffer
+			code := runPin(t.Context(), r.contract, r.repo, &stdout, &stderr)
+			if code != test.exit || !strings.Contains(stdout.String()+stderr.String(), test.output) || (stdout.Len() > 0) != (code == exitOK) {
+				t.Fatalf("exit %d, stdout %q, stderr %q", code, &stdout, &stderr)
+			}
+		})
+	}
+}
+
+func TestTINV1001OfficialOrigin(t *testing.T) {
+	for origin, want := range map[string]bool{
+		"git@github.com:Beamfall/corvint-tasks.git":               true,
+		"ssh://git@github.com/beamfall/corvint-tasks.git":         true,
+		"https://github.com/Beamfall/corvint-tasks":               true,
+		"https://user@github.com/beamfall/corvint-tasks.git/":     true,
+		"https://github.com/beamfall/corvint-tasks-fork":          false,
+		"https://github.com/other/beamfall/corvint-tasks":         false,
+		"https://github.com.example.test/beamfall/corvint-tasks":  false,
+		"https://example.test/github.com/beamfall/corvint-tasks":  false,
+		"https://example.test/@github.com/beamfall/corvint-tasks": false,
+		"https://gist.github.com/beamfall/corvint-tasks":          false,
+		"http://github.com/beamfall/corvint-tasks":                false,
+		"/srv/beamfall/corvint-tasks":                             false,
+		"":                                                        false,
+	} {
+		if officialOrigin.MatchString(origin) != want {
+			t.Errorf("%q: official is not %v", origin, want)
 		}
 	}
 }

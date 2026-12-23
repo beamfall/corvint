@@ -6,7 +6,9 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"maps"
 	"slices"
+	"strconv"
 	"strings"
 )
 
@@ -40,6 +42,14 @@ type conformanceRecord struct {
 		Commit  string  `json:"commit"`
 		Tree    string  `json:"tree"`
 	} `json:"tasks"`
+	// Binary is null when the tested binary was not identified.
+	Binary *struct {
+		SHA256    string `json:"sha256"`
+		Version   string `json:"version"`
+		GoVersion string `json:"goVersion"`
+		OS        string `json:"os"`
+		Arch      string `json:"arch"`
+	} `json:"binary"`
 	Outcome string `json:"outcome"`
 	Checks  []struct {
 		Check       string   `json:"check"`
@@ -55,9 +65,11 @@ type conformanceRecord struct {
 	Commands []struct {
 		Command string `json:"command"`
 		Output  string `json:"output"`
-		Package string `json:"package"`
-		Name    string `json:"name"`
-		Status  string `json:"status"`
+		// NotRun names the listed flags no successful run of the command gave.
+		NotRun  *[]string `json:"argumentsNotRun"`
+		Package string    `json:"package"`
+		Name    string    `json:"name"`
+		Status  string    `json:"status"`
 	} `json:"commands"`
 	Concurrency *struct {
 		Processes    int            `json:"processes"`
@@ -68,11 +80,14 @@ type conformanceRecord struct {
 		DoubleClaims *[]string      `json:"doubleClaims"`
 	} `json:"concurrency"`
 	Recovery *struct {
-		Signal       string              `json:"signal"`
-		KilledBefore map[string][]string `json:"killedBefore"`
-		RedoPending  map[string][]string `json:"redoPendingUntilNextWrite"`
+		Signal       string               `json:"signal"`
+		Writer       string               `json:"writer"`
+		KilledBefore map[string][]string  `json:"killedBefore"`
+		RedoPending  *map[string][]string `json:"redoPendingUntilNextWrite"`
 	} `json:"recovery"`
-	Audit *struct {
+	// NotInterrupted names the listed writes the recovery run did not interrupt.
+	NotInterrupted *[]string `json:"writesNotInterrupted"`
+	Audit          *struct {
 		HeadSeq               string    `json:"headSeq"`
 		StructuralConsistency string    `json:"structuralConsistency"`
 		ProjectionAgreement   string    `json:"projectionAgreement"`
@@ -179,6 +194,7 @@ func checkRecord(r conformanceRecord, contract contract, tag tasksTag) []refusal
 		c.refuse(reasonRecordFixture, "the record says it is a fixture")
 	}
 	c.source(r, tag)
+	c.binary(r)
 	c.status("the record's outcome", r.Outcome)
 	var names []string
 	for _, x := range r.Checks {
@@ -207,6 +223,24 @@ func (c *recordCheck) source(r conformanceRecord, tag tasksTag) {
 		c.refuse(reasonVersionPair, "the record is for corvint-tasks %q, want %s", text, compatibleTasks)
 	} else if tag.name != "" && (text != tag.version || r.Tasks.Commit != tag.commit) {
 		c.refuse(reasonRecordStale, "the record is for corvint-tasks %s at %q, but the paired tag is %s at %s", text, r.Tasks.Commit, tag.name, tag.commit)
+	}
+}
+
+// binary checks that the record identifies the binary it tested, built as the version it names.
+func (c *recordCheck) binary(r conformanceRecord) {
+	b := r.Binary
+	if b == nil {
+		c.refuse(reasonRecordPartial, "the record does not identify the tested binary")
+		return
+	}
+	if !fullDigest.MatchString(b.SHA256) || b.GoVersion == "" || b.OS == "" || b.Arch == "" {
+		c.refuse(reasonRecordInvalid, "the tested binary needs a SHA-256, a Go version, an OS and an architecture")
+	} else if strings.Trim(b.SHA256, "0") == "" {
+		c.refuse(reasonRecordFixture, "the tested binary's SHA-256 is the all-zero value of the fixture")
+	}
+	line, _, _ := strings.Cut(b.Version, "+build.")
+	if r.Tasks.Version != nil && strings.TrimSuffix(line, ".dev") != *r.Tasks.Version {
+		c.refuse(reasonRecordStale, "the tested binary is version %q, but the record is for corvint-tasks %s", b.Version, *r.Tasks.Version)
 	}
 }
 
@@ -239,20 +273,57 @@ func (c *recordCheck) test(owner string, t testResult) {
 
 func (c *recordCheck) commands(r conformanceRecord, list []supportedCommand) {
 	var want, got []string
+	flags := map[string][]string{}
 	for _, l := range list {
 		want = append(want, l.Command)
+		flags[l.Command] = l.flags()
 	}
 	for _, x := range r.Commands {
 		got = append(got, x.Command)
 		c.test("command "+x.Command, testResult{x.Package, x.Name, x.Status})
+		if x.NotRun == nil {
+			c.refuse(reasonRecordPartial, "command %s does not say which arguments did not run", x.Command)
+			continue
+		}
+		for i, flag := range *x.NotRun {
+			if !slices.Contains(flags[x.Command], flag) || slices.Contains((*x.NotRun)[:i], flag) {
+				c.refuse(reasonRecordInvalid, "argument %q that did not run is not a listed flag of %q, or is repeated", flag, x.Command)
+			}
+		}
 	}
 	c.each("listed command", want, got)
+	c.readTimes(r)
+	c.accounted(r, want)
+}
+
+// accounted checks that each listed command is a timed read, an interrupted write or a write the
+// record says was not interrupted, so that no command drops out of the record unnamed.
+func (c *recordCheck) accounted(r conformanceRecord, want []string) {
+	if r.NotInterrupted == nil {
+		c.refuse(reasonRecordPartial, "the writes that were not interrupted are not reported")
+		return
+	}
+	got := slices.Clone(*r.NotInterrupted)
+	got = append(got, recoveryWrites...)
+	for _, t := range r.ReadTimes.Commands {
+		got = append(got, t.Command)
+	}
+	c.each("timed read, interrupted write or write not interrupted", want, got)
+}
+
+func (c *recordCheck) readTimes(r conformanceRecord) {
+	budget := r.ReadTimes.Budget
+	if budget == nil || *budget <= 0 {
+		c.refuse(reasonRecordPartial, "the read times have no budget")
+	}
 	if len(r.ReadTimes.Commands) == 0 {
 		c.refuse(reasonRecordPartial, "no read-command time is reported")
 	}
 	for _, t := range r.ReadTimes.Commands {
-		if !slices.Contains(want, t.Command) || t.Runs <= 0 || t.MedianMicros <= 0 {
-			c.refuse(reasonRecordInvalid, "the read time of %q (%d runs, median %d microseconds) is not a measurement of a listed command", t.Command, t.Runs, t.MedianMicros)
+		if t.Runs <= 0 || t.MedianMicros <= 0 || t.MaxMicros < t.MedianMicros {
+			c.refuse(reasonRecordInvalid, "the read time of %q (%d runs, median %d, most %d microseconds) is not a measurement", t.Command, t.Runs, t.MedianMicros, t.MaxMicros)
+		} else if budget != nil && *budget > 0 && t.MedianMicros > *budget {
+			c.refuse(reasonCheckFailed, "the median read time of %q is %d microseconds, over the budget of %d", t.Command, t.MedianMicros, *budget)
 		}
 	}
 }
@@ -265,6 +336,17 @@ func (c *recordCheck) runs(r conformanceRecord) {
 		if r.Concurrency.Processes < minimumProcesses {
 			c.refuse(reasonConcurrency, "the concurrency run used %d agents, want at least %d", r.Concurrency.Processes, minimumProcesses)
 		}
+		if x := r.Concurrency; x.Rounds < 1 || x.Admitted < 1 || x.Receipts < 1 {
+			c.refuse(reasonRecordPartial, "the concurrency run reports %d rounds, %d admitted claims and %d receipts, want at least 1 of each", x.Rounds, x.Admitted, x.Receipts)
+		}
+		if len(r.Concurrency.Refused) == 0 {
+			c.refuse(reasonRecordPartial, "the concurrency run refused no claim, so its agents never competed")
+		}
+		for _, code := range slices.Sorted(maps.Keys(r.Concurrency.Refused)) {
+			if n := r.Concurrency.Refused[code]; code == "" || n < 1 {
+				c.refuse(reasonRecordInvalid, "the concurrency run reports %d refusals with the code %q", n, code)
+			}
+		}
 		c.empty("double claims", r.Concurrency.DoubleClaims)
 	}
 	if r.Recovery == nil {
@@ -272,6 +354,14 @@ func (c *recordCheck) runs(r conformanceRecord) {
 	} else {
 		if r.Recovery.Signal != "SIGKILL" {
 			c.refuse(reasonCheckFailed, "the recovery run stopped its writers with %q, not SIGKILL", r.Recovery.Signal)
+		}
+		if r.Recovery.Writer == "" {
+			c.refuse(reasonRecordPartial, "the recovery run does not name its writer")
+		}
+		if r.Recovery.RedoPending == nil {
+			c.refuse(reasonRecordPartial, "the recovery run does not say which writes stayed pending")
+		} else if pending := slices.Sorted(maps.Keys(*r.Recovery.RedoPending)); len(pending) > 0 {
+			c.refuse(reasonCheckFailed, "after the kill these writes stayed pending until the next write: %s", strings.Join(pending, ", "))
 		}
 		for _, write := range recoveryWrites {
 			if !slices.Contains(r.Recovery.KilledBefore[write], "RECEIPT") {
@@ -284,6 +374,9 @@ func (c *recordCheck) runs(r conformanceRecord) {
 	} else {
 		if r.Audit.StructuralConsistency != "CONSISTENT" || r.Audit.ProjectionAgreement != "AGREES" {
 			c.refuse(reasonCheckFailed, "the receipt audit reports %q, %q", r.Audit.StructuralConsistency, r.Audit.ProjectionAgreement)
+		}
+		if n, err := strconv.ParseUint(r.Audit.HeadSeq, 10, 64); err != nil || n < 1 {
+			c.refuse(reasonRecordPartial, "the receipt audit read up to sequence %q, so it read no receipt", r.Audit.HeadSeq)
 		}
 		c.empty("receipt audit failures", r.Audit.Codes)
 	}

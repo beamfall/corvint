@@ -29,10 +29,14 @@ const (
 	reasonSchemaMismatch     = "tasks-schema-mismatch"
 	reasonTagMissing         = "tasks-tag-missing"
 	reasonRepository         = "tasks-repository-unreadable"
+	reasonOrigin             = "tasks-repository-unofficial"
+	reasonPinCommit          = "tasks-pin-unverified"
+	reasonCheckout           = "release-checkout-mismatch"
 	reasonVersionPair        = "version-pair-mismatch"
 	reasonManifestInvalid    = "release-manifest-invalid"
 	reasonCommandListMissing = "supported-command-list-missing"
 	reasonCommandUnlisted    = "tasks-command-unlisted"
+	reasonCommandUnread      = "tasks-command-unreadable"
 )
 
 const (
@@ -52,8 +56,8 @@ func (r refusal) String() string { return r.code + ": " + r.detail }
 // network connection and signs nothing.
 type releaseInputs struct {
 	contract  fs.FS
-	corvint   fs.FS
-	exempt    map[string][]string
+	corvint   string
+	exempt    exemptions
 	manifest  string
 	record    string
 	tasksRepo string
@@ -66,16 +70,30 @@ func checkRelease(ctx context.Context, in releaseInputs) ([]refusal, error) {
 	if err != nil {
 		return []refusal{{reasonSchemaMismatch, "the vendored contract does not verify: " + err.Error()}}, nil
 	}
-	refusals, err := callerRefusals(c, in.corvint, in.exempt)
+	refusals, err := callerRefusals(ctx, c, in.corvint, in.exempt)
 	if err != nil {
 		return nil, err
 	}
-	stable, more := checkManifest(in.manifest)
+	stable, source, more := checkManifest(in.manifest)
 	refusals = append(refusals, more...)
+	if source != "" {
+		refusals = append(refusals, checkCheckout(ctx, in.corvint, source)...)
+	}
+	refusals = append(refusals, checkOrigin(ctx, in.tasksRepo)...)
 	tag, more := pairedTag(ctx, in.tasksRepo, stable)
 	refusals = append(refusals, more...)
 	if tag.name != "" {
-		refusals = append(refusals, checkPinAtTag(ctx, in.tasksRepo, tag, c.pin)...)
+		refusals = append(refusals, checkPinAt(ctx, in.tasksRepo, tag.commit, tag.name, c.pin)...)
+		unverified, more := checkPinCommit(ctx, in.tasksRepo, c.pin)
+		refusals = append(refusals, more...)
+		if unverified == "" {
+			if _, err := git(ctx, in.tasksRepo, "merge-base", "--is-ancestor", c.pin.Commit, tag.commit); err != nil {
+				unverified = fmt.Sprintf("the pinned commit %s is not part of %s", c.pin.Commit, tag.name)
+			}
+		}
+		if unverified != "" {
+			refusals = append(refusals, refusal{reasonPinCommit, unverified})
+		}
 	}
 	r, bad := readRecord(in.record)
 	if bad != nil {
@@ -84,11 +102,15 @@ func checkRelease(ctx context.Context, in releaseInputs) ([]refusal, error) {
 	return append(refusals, checkRecord(r, c, tag)...), nil
 }
 
-func callerRefusals(c contract, corvint fs.FS, exempt map[string][]string) ([]refusal, error) {
+func callerRefusals(ctx context.Context, c contract, root string, exempt exemptions) ([]refusal, error) {
 	if len(c.commands) == 0 {
 		return []refusal{{reasonCommandListMissing, "no " + commandsFile + " is vendored, so the caller check did not run"}}, nil
 	}
-	uses, err := callerUses(corvint)
+	list, err := trackedFiles(ctx, root)
+	if err != nil {
+		return nil, err
+	}
+	uses, err := callerUses(os.DirFS(root), list)
 	if err != nil {
 		return nil, err
 	}
@@ -112,32 +134,53 @@ func readInput(name string) ([]byte, error) {
 }
 
 // checkManifest checks the version pair the release manifest names. stable reports a Corvint version
-// without a prerelease part.
-func checkManifest(name string) (stable bool, refusals []refusal) {
+// without a prerelease part, and source is the commit corvint was built from.
+func checkManifest(name string) (stable bool, source string, refusals []refusal) {
 	raw, err := readInput(name)
 	if err != nil {
-		return false, []refusal{{reasonManifestInvalid, err.Error()}}
+		return false, "", []refusal{{reasonManifestInvalid, err.Error()}}
 	}
-	// tools/release-binary owns and verifies the manifest; only the version pair is read here.
+	// tools/release-binary owns and verifies the manifest; only the pair and its commit are read here.
 	var m struct {
 		Schema   string `json:"schema"`
 		Binaries map[string]struct {
-			Version string `json:"version"`
+			Version      string `json:"version"`
+			SourceCommit string `json:"sourceCommit"`
 		} `json:"binaries"`
 		CompatibleTasks string `json:"compatibleTasks"`
 	}
 	if err := json.Unmarshal(raw, &m); err != nil {
-		return false, []refusal{{reasonManifestInvalid, err.Error()}}
+		return false, "", []refusal{{reasonManifestInvalid, err.Error()}}
 	}
-	text := m.Binaries["corvint"].Version
-	if m.Schema != manifestSchema || text == "" {
-		return false, []refusal{{reasonManifestInvalid, fmt.Sprintf("want schema %s with a corvint version", manifestSchema)}}
+	text, source := m.Binaries["corvint"].Version, m.Binaries["corvint"].SourceCommit
+	if m.Schema != manifestSchema || text == "" || !fullCommit.MatchString(source) {
+		return false, "", []refusal{{reasonManifestInvalid, fmt.Sprintf("want schema %s with a corvint version and source commit", manifestSchema)}}
 	}
 	v, ok := parseVersion(text)
 	if !ok || v.minor != 0 || m.CompatibleTasks != compatibleTasks {
 		refusals = append(refusals, refusal{reasonVersionPair, fmt.Sprintf("the manifest pairs corvint %s with corvint-tasks %q; only corvint 1.0.z with corvint-tasks %s is paired", text, m.CompatibleTasks, compatibleTasks)})
 	}
-	return ok && v.pre == "", refusals
+	return ok && v.pre == "", source, refusals
+}
+
+// checkCheckout refuses a checkout other than the commit the candidate was built from: the callers and
+// the pins are read from it.
+func checkCheckout(ctx context.Context, root, source string) []refusal {
+	head, err := git(ctx, root, "rev-parse", "HEAD")
+	if err != nil {
+		return []refusal{{reasonCheckout, err.Error()}}
+	}
+	if got := strings.TrimSpace(string(head)); got != source {
+		return []refusal{{reasonCheckout, fmt.Sprintf("the candidate was built from %s, but this checkout is at %s; check out the candidate's commit", source, got)}}
+	}
+	changed, err := git(ctx, root, "status", "--porcelain", "--untracked-files=no")
+	if err != nil {
+		return []refusal{{reasonCheckout, err.Error()}}
+	}
+	if len(changed) > 0 {
+		return []refusal{{reasonCheckout, "this checkout has changed tracked files"}}
+	}
+	return nil
 }
 
 // version is a 1.MINOR.PATCH version with an optional -rc.N part.
@@ -214,15 +257,40 @@ func pairedTag(ctx context.Context, repo string, stable bool) (tasksTag, []refus
 	return tag, nil
 }
 
-// checkPinAtTag compares each pinned file with the same file at the paired tag (TIN-V1-004).
-func checkPinAtTag(ctx context.Context, repo string, tag tasksTag, pin pinDocument) []refusal {
+// officialOrigin matches the ways to write the address of tasksRepository on GitHub.
+var officialOrigin = regexp.MustCompile(`(?i)^(?:https://|ssh://)?(?:[^@/\s]+@)?github\.com[:/]` + tasksRepository + `(?:\.git)?/?$`)
+
+// checkOrigin refuses a corvint-tasks repository whose origin is not the official one. The setting is
+// local, so this catches a wrong checkout and no forged one.
+func checkOrigin(ctx context.Context, repo string) []refusal {
+	out, err := git(ctx, repo, "config", "--local", "--get", "remote.origin.url")
+	if err != nil {
+		return []refusal{{reasonOrigin, "the corvint-tasks repository names no origin; want " + tasksRepository}}
+	}
+	if !officialOrigin.MatchString(strings.TrimSpace(string(out))) {
+		return []refusal{{reasonOrigin, "the corvint-tasks repository's origin is not " + tasksRepository + " on github.com"}}
+	}
+	return nil
+}
+
+// checkPinCommit compares each pinned file with the commit the pin names (TIN-V1-004). unverified says
+// why the comparison could not run.
+func checkPinCommit(ctx context.Context, repo string, pin pinDocument) (unverified string, refusals []refusal) {
+	if _, err := git(ctx, repo, "cat-file", "-e", pin.Commit+"^{commit}"); err != nil {
+		return fmt.Sprintf("the corvint-tasks repository does not hold the pinned commit %s", pin.Commit), nil
+	}
+	return "", checkPinAt(ctx, repo, pin.Commit, "at the pinned commit "+pin.Commit, pin)
+}
+
+// checkPinAt compares each pinned file with the same file at one commit.
+func checkPinAt(ctx context.Context, repo, commit, where string, pin pinDocument) []refusal {
 	var refusals []refusal
 	for _, f := range pin.Files {
-		raw, err := git(ctx, repo, "show", tag.commit+":"+f.Source)
+		raw, err := git(ctx, repo, "show", commit+":"+f.Source)
 		if err != nil {
-			refusals = append(refusals, refusal{reasonSchemaMismatch, fmt.Sprintf("%s is not in corvint-tasks %s: %v", f.Source, tag.name, err)})
+			refusals = append(refusals, refusal{reasonSchemaMismatch, fmt.Sprintf("%s is not in corvint-tasks %s: %v", f.Source, where, err)})
 		} else if got := digest(raw); got != f.SHA256 {
-			refusals = append(refusals, refusal{reasonSchemaMismatch, fmt.Sprintf("%s is %s in corvint-tasks %s, but this repository pins %s", f.File, got, tag.name, f.SHA256)})
+			refusals = append(refusals, refusal{reasonSchemaMismatch, fmt.Sprintf("%s is %s in corvint-tasks %s, but this repository pins %s", f.File, got, where, f.SHA256)})
 		}
 	}
 	return refusals

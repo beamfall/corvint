@@ -15,7 +15,7 @@ Authoritative inputs: change folder `docs/specs/openspec/changes/tasks-integrati
 - Claim: Corvint 1.0 and corvint-tasks 1.0 meet through pinned files, a stored receipt and a conformance record that the RC waits for.
 - Status: accepted by the owner on 2026-12-22 / partial
 - Exists: the pinned files, caller check, citation resolver, I1 gate example and release check (`tools/tasks-contract`, `examples/tasks-gate`).
-- Blocked on: the corvint-tasks 1.0.x tag and its conformance record (TIN-V1-001 to 003), change `review-evidence-check` (TIN-V1-008), and the owner's trial steps (TIN-V1-009, 014).
+- Blocked on: the corvint-tasks 1.0.x tag and its conformance record (TIN-V1-001 to 003), a corvint-tasks audit that checks stored `corvint test` receipts (TIN-V1-012), change `review-evidence-check` (TIN-V1-008), the owner's decision on the proposed amendment to TIN-V1-013, and the owner's trial steps (TIN-V1-009, 014).
 - Read next: Requirements; Failure modes; Acceptance and rollback.
 
 ## User and boundary
@@ -103,6 +103,41 @@ Non-goals:
   written by a build older than the tagged Tasks RC does not start the trial. (R42, C23;
   PROD-TASK-009)
 
+### Audit gap in TIN-V1-012
+
+At the pinned corvint-tasks commit, `receipt audit --witness-receipts` hashes only the Playwright
+reports that tickets cite. It counts a stored `corvint test` receipt and stays `OK` after the stored
+bytes change. The requirement stands and is unmet until corvint-tasks checks these files. Until then
+the receipt's name, which is its SHA-256, lets any hash tool check it by hand.
+
+### Limit of TIN-V1-001
+
+The release check trusts the conformance record as input. It reads the record's values again and
+compares them with the paired tag, the pin and the official origin of the local corvint-tasks clone.
+It does not prove who made the record. A person who can run the check can also write a false record,
+or point a local clone at the official address and add a false tag. TIN-V1-001 asks that a record
+exists for the paired tag and reports every check passed. It asks for no signature.
+
+### Proposed amendment to TIN-V1-013
+
+Status: proposed, not accepted. The sentence above stays in force until the owner decides.
+
+This repository's own lane tools and contributor documents use development commands of corvint-tasks
+that are not on the 1.0 list. The caller check scans them, so it needs a rule for them. Proposed
+text to add to TIN-V1-013:
+
+> Files that only drive this repository's own development MAY use an unlisted command when the
+> check names the file, the command and the number of uses in one list. The check MUST print that
+> list on every pass. It MUST fail when a file has more uses than listed or fewer. A use whose
+> command cannot be read is listed the same way: a variable that holds the program's name, a
+> wrapper that passes its arguments on, or a value that only names the product. The I1
+> gate example, the integrations and the agent tasks skill MUST NOT be on the list for an unlisted
+> command.
+
+The check already works this way. It cannot see what a listed variable or wrapper runs later. If the
+owner refuses the amendment, those commands go on the corvint-tasks list or the files stop using
+them, and `outsideList` in `tools/tasks-contract/callers.go` becomes empty.
+
 ## Failure modes
 
 | Condition | Result |
@@ -116,6 +151,9 @@ Non-goals:
 | The record is for another version or commit than the paired tag | `tasks-record-stale` (TIN-V1-001) |
 | A check, test, recovery run or receipt audit failed | `tasks-check-failed` (TIN-V1-002) |
 | The record or the paired tag has other schema bytes than the pin | `tasks-schema-mismatch` (TIN-V1-001, 004) |
+| The corvint-tasks clone's origin is not `beamfall/corvint-tasks` on GitHub | `tasks-repository-unofficial` (TIN-V1-001) |
+| The clone lacks the pinned commit, or the commit is not part of the paired tag | `tasks-pin-unverified`; `tasks-pin-check` alone reports NOT_RUN when the clone lacks it (TIN-V1-004) |
+| The checkout is not the clean commit the release manifest names | `release-checkout-mismatch` (TIN-V1-001) |
 | The versions are not a 1.0.x pair, or the release manifest names no pair | `version-pair-mismatch` (TIN-V1-003) |
 | The release manifest cannot be read | `release-manifest-invalid` (TIN-V1-003) |
 | The local corvint-tasks repository cannot be read | `tasks-repository-unreadable` (TIN-V1-003) |
@@ -126,6 +164,7 @@ Non-goals:
 | A cited flow or variation ID is unknown | The citation check fails and names the ticket and the ID (TIN-V1-007) |
 | Both `.corvint/flows.json` and `.corvint/e2e-flows.json` exist | `E2E_FLOWS_INVALID` (TIN-V1-007) |
 | A Corvint-side caller uses an unlisted command | `tasks-command-unlisted`, naming the command (TIN-V1-013) |
+| A caller starts `corvint-tasks` and no command can be read after it | `tasks-command-unreadable`, naming the file and line (TIN-V1-013) |
 | No supported-command list is vendored | The caller check reports NOT_RUN, and the RC is refused with `supported-command-list-missing` (TIN-V1-013) |
 
 ## Acceptance and rollback
@@ -136,4 +175,6 @@ uninstalled, one resolved and one refused citation, and the 21-day trial record.
 
 Rollback: revert the Corvint-side commits. The release check, the citation resolver, the caller
 check and the vendored files go, and the IDs are retired. Receipts already stored stay in the Tasks
-store and still audit. Reversing the coupling itself needs a new owner decision.
+store, and any hash tool can still check them against their names. Whether `receipt audit` checks
+them depends on corvint-tasks (see the audit gap in TIN-V1-012). Reversing
+the coupling itself needs a new owner decision.

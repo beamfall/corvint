@@ -17,6 +17,7 @@ import (
 
 const (
 	pinProfile      = "corvint-tasks-contract-pin/1"
+	tasksRepository = "beamfall/corvint-tasks"
 	fixtureProfile  = "taskman-contract-fixture/1"
 	commandsProfile = "taskman-supported-commands/1"
 
@@ -76,6 +77,18 @@ type fixtureDocument struct {
 type supportedCommand struct {
 	Command   string `json:"command"`
 	Arguments string `json:"arguments"`
+	Forms     []struct {
+		Arguments string `json:"arguments"`
+	} `json:"forms"`
+}
+
+// flags are the flags the list gives the command.
+func (c supportedCommand) flags() []string {
+	text := c.Arguments
+	for _, form := range c.Forms {
+		text += " " + form.Arguments
+	}
+	return flagName.FindAllString(text, -1)
 }
 
 // contract is the verified vendored copy. commands is empty when no list is vendored.
@@ -87,6 +100,7 @@ type contract struct {
 var (
 	fullCommit = regexp.MustCompile(`^[0-9a-f]{40}$`)
 	fullDigest = regexp.MustCompile(`^[0-9a-f]{64}$`)
+	flagName   = regexp.MustCompile(`--[a-z][a-z-]*`)
 )
 
 func digest(raw []byte) string {
@@ -105,8 +119,8 @@ func loadContract(files fs.FS) (contract, error) {
 	if err := json.Unmarshal(raw, &c.pin, json.RejectUnknownMembers(true)); err != nil {
 		return c, fmt.Errorf("%s: %w", pinFile, err)
 	}
-	if c.pin.Profile != pinProfile || c.pin.Repository == "" || !fullCommit.MatchString(c.pin.Commit) {
-		return c, fmt.Errorf("%s: want profile %s, a repository and a full commit ID", pinFile, pinProfile)
+	if c.pin.Profile != pinProfile || c.pin.Repository != tasksRepository || !fullCommit.MatchString(c.pin.Commit) {
+		return c, fmt.Errorf("%s: want profile %s, repository %s and a full commit ID", pinFile, pinProfile, tasksRepository)
 	}
 	bytesOf, err := pinnedBytes(files, c.pin.Files)
 	if err != nil {

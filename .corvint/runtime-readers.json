@@ -251,7 +251,7 @@
     },
     {
       "path": "tools/tasks-contract/contract/",
-      "reason": "the vendored corvint-tasks contract files and their SHA-256 pin (V1-5832, TIN-V1-004), embedded by tools/tasks-contract (go:embed) and checked by its package tests; enclosing-package and embed reader rules keep that selection (AZU-V0-002)"
+      "reason": "the vendored contract files of corvint-tasks and their SHA-256 pin (V1-5832, TIN-V1-004), embedded by tools/tasks-contract (go:embed) and checked by its package tests; enclosing-package and embed reader rules keep that selection (AZU-V0-002)"
     },
     {
       "path": "tools/tasks-contract/testdata/",

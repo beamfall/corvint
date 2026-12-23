@@ -3,7 +3,8 @@
     ".corvint/changes/": {
       "internal/contextindex": "the indexer recognises sealed CEMs under .corvint/changes/ of the repository it indexes, and its tests index fixture repositories; an unbounded reader, so no read scope is declared (V1-4933 baseline)",
       "internal/liveverify/affected/golang": "additive_consumer_test.go writes sealed CEMs into a fixture repository; an unbounded reader, so no read scope is declared (V1-4933 baseline)",
-      "internal/liveverify/affected/liverepo": "the whole-repository tests moved from internal/liveverify/affected (V1-5201) plan this checkout, whose sealed CEMs under .corvint/changes/ they read; an unbounded reader, so no read scope is declared"
+      "internal/liveverify/affected/liverepo": "the whole-repository tests moved from internal/liveverify/affected (V1-5201) plan this checkout, whose sealed CEMs under .corvint/changes/ they read; an unbounded reader, so no read scope is declared",
+      "tools/tasks-contract": "callers.go names the directory only to leave it out of the caller check; the package lists the tracked tree through git, an unbounded reader, so no read scope is declared (V1-5832)"
     },
     "docs/build-log/": {
       "cmd/corvint": "its affected record-class tests name build-log entries of fixture repositories; an unbounded reader, so no read scope is declared (V1-4933 baseline)",

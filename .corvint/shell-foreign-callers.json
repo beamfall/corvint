@@ -698,6 +698,7 @@
         "script/spec-acceptance-audit.sh",
         "script/test-run-pattern.sh",
         "tools/flow-guide-check/main.go",
+        "tools/tasks-contract/callers.go",
         "tools/test-read-scopes-check/temp_root_test.go"
       ]
     },
@@ -845,6 +846,7 @@
         "script/spec-acceptance-audit.sh",
         "script/test-run-pattern.sh",
         "tools/flow-guide-check/main.go",
+        "tools/tasks-contract/callers.go",
         "tools/test-read-scopes-check/temp_root_test.go"
       ]
     },

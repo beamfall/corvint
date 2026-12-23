@@ -222,9 +222,11 @@ output directories outside the checkout; the reproducibility script refuses one 
     ```
 
     For a 1.0 release candidate, tag corvint-tasks first. Then, before signing or tagging Corvint,
-    check the pair. `RECORD` is the conformance record made at that corvint-tasks tag, and
-    `TASKS_REPO` a local checkout that holds the tag. Any `REFUSE` line stops the release
-    (`TIN-V1-001` to `TIN-V1-003`).
+    check the pair from a clean checkout of the commit the candidate was built from. `RECORD` is the
+    conformance record made at that corvint-tasks tag. `TASKS_REPO` is a local clone of
+    `beamfall/corvint-tasks` that holds the tag. Any `REFUSE` line stops the release (`TIN-V1-001`
+    to `TIN-V1-004`). The check trusts the record's contents and the clone's tag, so take both
+    straight from the official repository.
 
     ```sh
     make tasks-release-check RELEASE_OUT=DIR TASKS_REPO=TASKS_REPO TASKS_RECORD=RECORD

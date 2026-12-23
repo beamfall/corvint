@@ -8,6 +8,13 @@
     "commit": "0000000000000000000000000000000000000000",
     "tree": "CLEAN"
   },
+  "binary": {
+    "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+    "version": "0.0.0-fixture.dev+build.0",
+    "goVersion": "go0.0",
+    "os": "none",
+    "arch": "none"
+  },
   "outcome": "PASSED",
   "checks": [
     {
@@ -106,6 +113,11 @@
           "package": "internal/tasks/conformance/lab",
           "name": "TestTCFV1004_PRODTASK005_StatusAndRoadmapReadOnly",
           "status": "PASSED"
+        },
+        {
+          "package": "internal/tasks/conformance/lab",
+          "name": "TestTCFV1004_PRODTASK005_ListedReadsWriteNothing",
+          "status": "PASSED"
         }
       ]
     },
@@ -158,6 +170,7 @@
     {
       "command": "init",
       "output": "#/$defs/initOutput",
+      "argumentsNotRun": [],
       "package": "internal/tasks/conformance/lab",
       "name": "TestTCFV1005_EveryListedCommandPassesItsOutputSchema/init",
       "status": "PASSED"
@@ -165,6 +178,7 @@
     {
       "command": "version",
       "output": "#/$defs/versionOutput",
+      "argumentsNotRun": [],
       "package": "internal/tasks/conformance/lab",
       "name": "TestTCFV1005_EveryListedCommandPassesItsOutputSchema/version",
       "status": "PASSED"
@@ -172,6 +186,7 @@
     {
       "command": "help",
       "output": "#/$defs/helpOutput",
+      "argumentsNotRun": [],
       "package": "internal/tasks/conformance/lab",
       "name": "TestTCFV1005_EveryListedCommandPassesItsOutputSchema/help",
       "status": "PASSED"
@@ -179,6 +194,7 @@
     {
       "command": "policy show",
       "output": "#/$defs/policyShowOutput",
+      "argumentsNotRun": [],
       "package": "internal/tasks/conformance/lab",
       "name": "TestTCFV1005_EveryListedCommandPassesItsOutputSchema/policy_show",
       "status": "PASSED"
@@ -186,6 +202,7 @@
     {
       "command": "ticket create",
       "output": "#/$defs/ticketCreateOutput",
+      "argumentsNotRun": [],
       "package": "internal/tasks/conformance/lab",
       "name": "TestTCFV1005_EveryListedCommandPassesItsOutputSchema/ticket_create",
       "status": "PASSED"
@@ -193,6 +210,7 @@
     {
       "command": "ticket refine",
       "output": "#/$defs/ticketRefineOutput",
+      "argumentsNotRun": [],
       "package": "internal/tasks/conformance/lab",
       "name": "TestTCFV1005_EveryListedCommandPassesItsOutputSchema/ticket_refine",
       "status": "PASSED"
@@ -200,6 +218,7 @@
     {
       "command": "ticket attach-evidence",
       "output": "#/$defs/ticketAttachEvidenceOutput",
+      "argumentsNotRun": [],
       "package": "internal/tasks/conformance/lab",
       "name": "TestTCFV1005_EveryListedCommandPassesItsOutputSchema/ticket_attach-evidence",
       "status": "PASSED"
@@ -207,6 +226,7 @@
     {
       "command": "ticket complete-manual",
       "output": "#/$defs/ticketCompleteManualOutput",
+      "argumentsNotRun": [],
       "package": "internal/tasks/conformance/lab",
       "name": "TestTCFV1005_EveryListedCommandPassesItsOutputSchema/ticket_complete-manual",
       "status": "PASSED"
@@ -214,6 +234,7 @@
     {
       "command": "ticket show",
       "output": "#/$defs/ticketShowOutput",
+      "argumentsNotRun": [],
       "package": "internal/tasks/conformance/lab",
       "name": "TestTCFV1005_EveryListedCommandPassesItsOutputSchema/ticket_show",
       "status": "PASSED"
@@ -221,6 +242,7 @@
     {
       "command": "ticket blockers",
       "output": "#/$defs/ticketBlockersOutput",
+      "argumentsNotRun": [],
       "package": "internal/tasks/conformance/lab",
       "name": "TestTCFV1005_EveryListedCommandPassesItsOutputSchema/ticket_blockers",
       "status": "PASSED"
@@ -228,6 +250,7 @@
     {
       "command": "ticket list",
       "output": "#/$defs/ticketListOutput",
+      "argumentsNotRun": [],
       "package": "internal/tasks/conformance/lab",
       "name": "TestTCFV1005_EveryListedCommandPassesItsOutputSchema/ticket_list",
       "status": "PASSED"
@@ -235,6 +258,7 @@
     {
       "command": "ticket search",
       "output": "#/$defs/ticketSearchOutput",
+      "argumentsNotRun": [],
       "package": "internal/tasks/conformance/lab",
       "name": "TestTCFV1005_EveryListedCommandPassesItsOutputSchema/ticket_search",
       "status": "PASSED"
@@ -242,6 +266,7 @@
     {
       "command": "ticket export",
       "output": "#/$defs/ticketExportOutput",
+      "argumentsNotRun": [],
       "package": "internal/tasks/conformance/lab",
       "name": "TestTCFV1005_EveryListedCommandPassesItsOutputSchema/ticket_export",
       "status": "PASSED"
@@ -249,6 +274,7 @@
     {
       "command": "claim",
       "output": "#/$defs/claimOutput",
+      "argumentsNotRun": [],
       "package": "internal/tasks/conformance/lab",
       "name": "TestTCFV1005_EveryListedCommandPassesItsOutputSchema/claim",
       "status": "PASSED"
@@ -256,6 +282,7 @@
     {
       "command": "renew",
       "output": "#/$defs/renewOutput",
+      "argumentsNotRun": [],
       "package": "internal/tasks/conformance/lab",
       "name": "TestTCFV1005_EveryListedCommandPassesItsOutputSchema/renew",
       "status": "PASSED"
@@ -263,6 +290,7 @@
     {
       "command": "release",
       "output": "#/$defs/releaseOutput",
+      "argumentsNotRun": [],
       "package": "internal/tasks/conformance/lab",
       "name": "TestTCFV1005_EveryListedCommandPassesItsOutputSchema/release",
       "status": "PASSED"
@@ -270,6 +298,7 @@
     {
       "command": "reap",
       "output": "#/$defs/reapOutput",
+      "argumentsNotRun": [],
       "package": "internal/tasks/conformance/lab",
       "name": "TestTCFV1005_EveryListedCommandPassesItsOutputSchema/reap",
       "status": "PASSED"
@@ -277,6 +306,7 @@
     {
       "command": "submit",
       "output": "#/$defs/submitOutput",
+      "argumentsNotRun": [],
       "package": "internal/tasks/conformance/lab",
       "name": "TestTCFV1005_EveryListedCommandPassesItsOutputSchema/submit",
       "status": "PASSED"
@@ -284,6 +314,9 @@
     {
       "command": "gate run",
       "output": "#/$defs/gateRunOutput",
+      "argumentsNotRun": [
+        "--ci-run"
+      ],
       "package": "internal/tasks/conformance/lab",
       "name": "TestTCFV1005_EveryListedCommandPassesItsOutputSchema/gate_run",
       "status": "PASSED"
@@ -291,6 +324,7 @@
     {
       "command": "complete",
       "output": "#/$defs/completeOutput",
+      "argumentsNotRun": [],
       "package": "internal/tasks/conformance/lab",
       "name": "TestTCFV1005_EveryListedCommandPassesItsOutputSchema/complete",
       "status": "PASSED"
@@ -298,6 +332,7 @@
     {
       "command": "finish",
       "output": "#/$defs/finishOutput",
+      "argumentsNotRun": [],
       "package": "internal/tasks/conformance/lab",
       "name": "TestTCFV1005_EveryListedCommandPassesItsOutputSchema/finish",
       "status": "PASSED"
@@ -305,6 +340,7 @@
     {
       "command": "next",
       "output": "#/$defs/nextOutput",
+      "argumentsNotRun": [],
       "package": "internal/tasks/conformance/lab",
       "name": "TestTCFV1005_EveryListedCommandPassesItsOutputSchema/next",
       "status": "PASSED"
@@ -312,6 +348,7 @@
     {
       "command": "queue status",
       "output": "#/$defs/queueStatusOutput",
+      "argumentsNotRun": [],
       "package": "internal/tasks/conformance/lab",
       "name": "TestTCFV1005_EveryListedCommandPassesItsOutputSchema/queue_status",
       "status": "PASSED"
@@ -319,6 +356,7 @@
     {
       "command": "roadmap",
       "output": "#/$defs/roadmapOutput",
+      "argumentsNotRun": [],
       "package": "internal/tasks/conformance/lab",
       "name": "TestTCFV1005_EveryListedCommandPassesItsOutputSchema/roadmap",
       "status": "PASSED"
@@ -326,6 +364,7 @@
     {
       "command": "plan preview",
       "output": "#/$defs/planPreviewOutput",
+      "argumentsNotRun": [],
       "package": "internal/tasks/conformance/lab",
       "name": "TestTCFV1005_EveryListedCommandPassesItsOutputSchema/plan_preview",
       "status": "PASSED"
@@ -333,6 +372,7 @@
     {
       "command": "receipt audit",
       "output": "#/$defs/receiptAuditOutput",
+      "argumentsNotRun": [],
       "package": "internal/tasks/conformance/lab",
       "name": "TestTCFV1005_EveryListedCommandPassesItsOutputSchema/receipt_audit",
       "status": "PASSED"
@@ -340,6 +380,7 @@
     {
       "command": "receipt put",
       "output": "#/$defs/receiptPutOutput",
+      "argumentsNotRun": [],
       "package": "internal/tasks/conformance/lab",
       "name": "TestTCFV1005_EveryListedCommandPassesItsOutputSchema/receipt_put",
       "status": "PASSED"
@@ -359,37 +400,64 @@
     "signal": "SIGKILL",
     "killedBefore": {
       "claim": [
+        "DERIVED .checkpoint.json",
+        "DERIVED .writer-checkpoint.base",
+        "DERIVED .writer-checkpoint",
         "RECEIPT",
+        "POST",
+        "POST",
+        "POST",
         "HEAD"
       ],
       "complete": [
+        "DERIVED .checkpoint.json",
+        "DERIVED .writer-checkpoint.base",
+        "DERIVED .writer-checkpoint",
+        "POST",
         "RECEIPT",
+        "POST",
+        "POST",
+        "POST",
+        "POST",
         "HEAD"
       ],
       "gate run": [
+        "DERIVED .checkpoint.json",
+        "DERIVED .writer-checkpoint.base",
+        "DERIVED .writer-checkpoint",
+        "POST",
+        "POST",
         "RECEIPT",
+        "POST",
+        "POST",
         "HEAD"
       ],
       "ticket create": [
         "RECEIPT",
-        "HEAD"
+        "POST",
+        "POST",
+        "POST",
+        "HEAD",
+        "DERIVED .checkpoint.json",
+        "DERIVED .writer-checkpoint.base",
+        "DERIVED .writer-checkpoint"
       ]
     },
-    "redoPendingUntilNextWrite": {
-      "claim": [
-        "HEAD"
-      ],
-      "complete": [
-        "HEAD"
-      ],
-      "gate run": [
-        "HEAD"
-      ],
-      "ticket create": [
-        "HEAD"
-      ]
-    }
+    "redoPendingUntilNextWrite": {},
+    "writer": "a made-up writer"
   },
+  "writesNotInterrupted": [
+    "init",
+    "ticket refine",
+    "ticket attach-evidence",
+    "ticket complete-manual",
+    "renew",
+    "release",
+    "reap",
+    "submit",
+    "finish",
+    "receipt put"
+  ],
   "receiptAudit": {
     "headSeq": "40",
     "structuralConsistency": "CONSISTENT",
@@ -397,7 +465,7 @@
     "codes": []
   },
   "readTimes": {
-    "budgetMicros": null,
+    "budgetMicros": 500000,
     "commands": [
       {
         "command": "version",
@@ -490,7 +558,7 @@
     },
     {
       "path": "internal/tasks/conformance/protocol/tasks-command-output-v1.schema.json",
-      "sha256": "50be543cda56b291f1fe1bc2d20473f1d94d1935280fe15a9748db82473f80a1"
+      "sha256": "68dc134441aaa9df92b1712d9b0ff1694502954eaf796305cc9ba0087af383ac"
     },
     {
       "path": "internal/tasks/conformance/protocol/tasks-supported-commands-v1.json",

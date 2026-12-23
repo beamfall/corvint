@@ -2151,16 +2151,6 @@
       "Makefile"
     ],
     "tools/str-parity": [],
-    "tools/tasks-contract": [
-      ".claude/skills/",
-      "AGENTS.md",
-      "CONTRIBUTING.md",
-      "README.md",
-      "ROADMAP.md",
-      "docs/",
-      "examples/",
-      "integrations/"
-    ],
     "tools/test-commands-check": [
       ".github/cishards/test-commands.json",
       "Makefile",
