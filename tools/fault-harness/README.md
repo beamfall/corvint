@@ -16,6 +16,8 @@ GOTOOLCHAIN=local go build -o /tmp/fault-harness ./tools/fault-harness
   --rule tools/fault-harness/revert-rule.json --candidates go.candidates.json
 /tmp/fault-harness generate-go --preregistration go.prereg.json --hash go.prereg.json.sha256 \
   --root REPO_DIR --pr 1234 --base BASE_SHA --head HEAD_SHA
+/tmp/fault-harness generate-mutants --preregistration py.prereg.json --hash py.prereg.json.sha256 \
+  --root REPO_DIR --pr 1234 --base BASE_SHA --head HEAD_SHA
 /tmp/fault-harness generate-non-code --preregistration go.prereg.json \
   --hash go.prereg.json.sha256 --root REPO_DIR --pr 1234 --base BASE_SHA --head HEAD_SHA
 /tmp/fault-harness seal --preregistration go.prereg.json --hash go.prereg.json.sha256 \

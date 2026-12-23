@@ -77,7 +77,15 @@ func selectFromFiles(p loadedPreregistration, rulePath, candidatesPath string) (
 }
 
 func runGenerateGoCommand(ctx context.Context, args []string, w io.Writer) int {
-	fs := flags("generate-go", "--preregistration FILE --hash FILE --root DIR --pr N --base SHA --head SHA [--fills-shortfall]",
+	return runGenerateMutants(ctx, "generate-go", true, args, w)
+}
+
+func runGenerateMutantsCommand(ctx context.Context, args []string, w io.Writer) int {
+	return runGenerateMutants(ctx, "generate-mutants", false, args, w)
+}
+
+func runGenerateMutants(ctx context.Context, name string, goOnly bool, args []string, w io.Writer) int {
+	fs := flags(name, "--preregistration FILE --hash FILE --root DIR --pr N --base SHA --head SHA [--fills-shortfall]",
 		"--preregistration go.prereg.json --hash go.prereg.json.sha256 --root REPO_DIR --pr 1234 --base BASE_SHA --head HEAD_SHA", w)
 	prereg := fs.String("preregistration", "", "pre-registration file")
 	hash := fs.String("hash", "", "committed SHA-256 file of the pre-registration")
@@ -93,7 +101,7 @@ func runGenerateGoCommand(ctx context.Context, args []string, w io.Writer) int {
 	if err != nil {
 		return refused(w, err)
 	}
-	if p.Language != "go" {
+	if goOnly && p.Language != "go" {
 		return refused(w, refuse("runner-adapter-missing", "generate-go cannot generate %s mutants", p.Language))
 	}
 	n, err := strconv.Atoi(*pr)
@@ -101,7 +109,12 @@ func runGenerateGoCommand(ctx context.Context, args []string, w io.Writer) int {
 		fs.Usage()
 		return 2
 	}
-	faults, err := generateGoMutants(ctx, *root, *base, *head, n, p.Seeds["mutants"], p.Operators["go"])
+	var faults []fault
+	if goOnly {
+		faults, err = generateGoMutants(ctx, *root, *base, *head, n, p.Seeds["mutants"], p.Operators["go"])
+	} else {
+		faults, err = generateMutants(ctx, *root, p.Language, p.Runner, *base, *head, n, p.Seeds["mutants"], p.Operators[p.Language])
+	}
 	if err != nil {
 		return refused(w, err)
 	}

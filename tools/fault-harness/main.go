@@ -29,6 +29,7 @@ Commands:
   check           verify a pre-registration against its committed hash (FIH-V1-001)
   select-reverts  apply the reverted-fix rule to observed PR facts (FIH-V1-002)
   generate-go     generate 3 to 5 Go mutants on one PR's changed lines (FIH-V1-002, 003)
+  generate-mutants  generate 3 to 5 mutants on one PR's changed lines (FIH-V1-002, 003)
   generate-non-code  generate the one non-code fault of a PR's case (FIH-V1-002)
   observe-reverts  observe the PR facts select-reverts reads, at the pin (FIH-V1-002)
   seal            check a fault set against its pre-registration and seal it (FIH-V1-002, 014)
@@ -51,6 +52,7 @@ func commands() []subcommand {
 		{"check", runCheckCommand},
 		{"select-reverts", runSelectRevertsCommand},
 		{"generate-go", runGenerateGoCommand},
+		{"generate-mutants", runGenerateMutantsCommand},
 		{"generate-non-code", runGenerateNonCodeCommand},
 		{"observe-reverts", runObserveRevertsCommand},
 		{"seal", runSealCommand},
