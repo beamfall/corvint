@@ -10,6 +10,7 @@ import (
 	"encoding/json/jsontext"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"maps"
 	"os"
@@ -173,7 +174,7 @@ func ProposeLinks(ctx context.Context, root, flow string, all bool) (LinkProposa
 		if err = collectProposals(ctx, root, tree, d, flow, all, &result); err != nil {
 			return result, err
 		}
-	} else if err = uncommittedDeclaration(root, err); !errors.Is(err, fs.ErrNotExist) || flow != "" {
+	} else if err = uncommittedDeclaration(ctx, tree, err); !errors.Is(err, fs.ErrNotExist) || flow != "" {
 		return result, err
 	}
 	data, err := json.Marshal(result)
@@ -206,24 +207,33 @@ func ProposeLinks(ctx context.Context, root, flow string, all bool) (LinkProposa
 	return result, os.Rename(tmp.Name(), filepath.Join(dir, proposalFile))
 }
 
-// uncommittedDeclaration names the usual cause of a commit without a flow declaration when
-// the working tree has one. missing is the commit's own read error.
-func uncommittedDeclaration(root string, missing error) error {
+// uncommittedDeclaration names the usual causes of a commit without a readable flow declaration:
+// the commit holds the path as something other than a regular file, or only the working tree has
+// it. missing is the commit's own read error, returned when neither applies.
+func uncommittedDeclaration(ctx context.Context, tree *testinventory.CommitTree, missing error) error {
 	if !errors.Is(missing, fs.ErrNotExist) {
 		return missing
 	}
-	info, err := os.Lstat(filepath.Join(root, filepath.FromSlash(FlowsDeclarationPath)))
+	// CommitTree lists regular files only, so ask Git for an entry of any kind.
+	entry, err := tree.Git.Output(ctx, "ls-tree", "--full-tree", "--end-of-options", tree.Revision, FlowsDeclarationPath)
+	if err != nil {
+		return err
+	}
+	if len(entry) != 0 {
+		return fmt.Errorf("%s is not a regular file in the HEAD commit; flows are read from the commit, so commit it as a regular file and retry", FlowsDeclarationPath)
+	}
+	info, err := os.Lstat(filepath.Join(tree.Git.Root, filepath.FromSlash(FlowsDeclarationPath)))
 	if err != nil || info.IsDir() {
 		return missing
 	}
 	return fmt.Errorf("%s exists in the working tree but not in the HEAD commit; flows are read from the commit, so commit it and retry", FlowsDeclarationPath)
 }
 
-// proposalGraphOperations bounds the Git operations of one import graph build. Every logical
-// read charges one, whether or not the object session already holds the object. The language
-// plugins share the directory listings, but each may read the same manifest or source. Every
-// file and directory of the commit is therefore one record, at four operations a record. The
-// count stops at the walk limit, so the bound never exceeds 1,601,024.
+// proposalGraphOperations bounds the Git operations of one import graph build. A directory is
+// listed once and a file's body is read once (see proposalSource), so the need grows with the
+// files and directories of the commit. Four operations for each is an allowance above that, not
+// a proven need; a build that still runs out is cited with its cause. The count stops at the
+// walk limit, so the bound never exceeds 1,601,024.
 // Tests replace it to exhaust the budget on a small repository.
 var proposalGraphOperations = func(files map[string]string) int {
 	directories := map[string]bool{".": true}
@@ -241,19 +251,65 @@ type revisionSource interface {
 	OpenBounded(name string, limit int) (fs.File, error)
 }
 
-// listedSource keeps the first failed directory listing. The source walk reports only the path
-// it could not list, which would hide an exhausted budget or a Git timeout.
-type listedSource struct {
+// proposalSource is the commit as the graph build reads it. It keeps two things.
+//
+// The first failed directory listing: the source walk reports only the path it could not list,
+// which would hide an exhausted budget or a Git timeout.
+//
+// Every file body read: resolvers open a shared manifest or JSON file again for each importer,
+// and each open would charge one Git operation for bytes that cannot change. The distinct-blob
+// byte bound of the repository also bounds what is kept.
+type proposalSource struct {
 	revisionSource
 	failed error
+	bodies map[string]readBody
 }
 
-func (s *listedSource) ReadDir(name string) ([]fs.DirEntry, error) {
+type readBody struct {
+	data []byte
+	info fs.FileInfo
+}
+
+type bodyFile struct {
+	*bytes.Reader
+	info fs.FileInfo
+}
+
+func (f bodyFile) Stat() (fs.FileInfo, error) { return f.info, nil }
+func (f bodyFile) Close() error               { return nil }
+
+func (s *proposalSource) ReadDir(name string) ([]fs.DirEntry, error) {
 	entries, err := s.revisionSource.ReadDir(name)
 	if err != nil && s.failed == nil && !errors.Is(err, fs.ErrNotExist) {
 		s.failed = err
 	}
 	return entries, err
+}
+
+func (s *proposalSource) Open(name string) (fs.File, error) {
+	return s.OpenBounded(name, affected.MaxSourceBytes)
+}
+
+// OpenBounded leaves a body over limit to the commit, which refuses it with its own error.
+func (s *proposalSource) OpenBounded(name string, limit int) (fs.File, error) {
+	if body, ok := s.bodies[name]; ok && len(body.data) <= limit {
+		return bodyFile{bytes.NewReader(body.data), body.info}, nil
+	}
+	file, err := s.revisionSource.OpenBounded(name, limit)
+	if err != nil {
+		return nil, err
+	}
+	info, err := file.Stat()
+	if err != nil || info.IsDir() {
+		return file, err
+	}
+	defer file.Close()
+	data, err := io.ReadAll(file)
+	if err != nil {
+		return nil, err
+	}
+	s.bodies[name] = readBody{data, info}
+	return bodyFile{bytes.NewReader(data), info}, nil
 }
 
 // proposalGraph builds the commit's import graph. A nil graph always comes with its cause.
@@ -271,7 +327,7 @@ func proposalGraph(ctx context.Context, root, commit string, files map[string]st
 	if !ok {
 		return nil, errors.New("commit source cannot list directories")
 	}
-	source := &listedSource{revisionSource: reader}
+	source := &proposalSource{revisionSource: reader, bodies: map[string]readBody{}}
 	graph, err := affected.BuildFS(source, languages.All()...)
 	if errors.Is(err, affected.ErrWalkUnreadable) && source.failed != nil {
 		err = fmt.Errorf("%w: %w", err, source.failed)
@@ -283,8 +339,11 @@ const absentReach = "static-reach:absent"
 const maxReachCause = 512
 
 // absentReachCitation is the evidence for a test without static reach. A bare "absent" means
-// a complete graph found none. A graph problem adds what was not measured and why, so that it
-// never reads as a finding. The text is stable for one commit: accept compares it.
+// that the build finished and found no path among the imports it could resolve. It does not mean
+// that every import was resolved: a dynamic import or an undeclared alias stays in the graph's
+// frontier, which is not cited here. A graph problem adds what was not measured and why, so that
+// it never reads as a finding. Accept compares this text. A cause that depends on load, such as
+// a timeout, can differ on the next run; accept then refuses the proposals as stale.
 func absentReachCitation(root string, graph *affected.Graph, problem error) string {
 	if problem == nil {
 		return absentReach
@@ -431,7 +490,7 @@ func AcceptLinks(ctx context.Context, root, flow, by, variation string, only []s
 	}
 	pinned, err := tree.Read(FlowsDeclarationPath, maxFlowsDeclarationBytes)
 	if err != nil {
-		return 0, uncommittedDeclaration(root, err)
+		return 0, uncommittedDeclaration(ctx, tree, err)
 	}
 	declared, err := decodeFlowsDeclaration(pinned)
 	if err != nil {

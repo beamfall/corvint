@@ -5,12 +5,14 @@ package appflows
 import (
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
 
+	"github.com/Beamfall/corvint/internal/cem/gitauth"
 	"github.com/Beamfall/corvint/internal/gitrun"
 	"github.com/Beamfall/corvint/internal/liveverify/affected"
 	"github.com/Beamfall/corvint/internal/liveverify/affected/languages"
@@ -66,6 +68,76 @@ func TestFLPV1003GraphBudgetScalesWithCommit(t *testing.T) {
 	proposalGraphOperations = func(map[string]string) int { return gitrun.DefaultOperations }
 	if graph, err := proposalGraph(t.Context(), f.root, f.head, nil); graph != nil || err == nil {
 		t.Fatal("the fixture fits the frozen bound")
+	}
+}
+
+// Many importers of the same few files read each file once, so the bound still suffices.
+func TestFLPV1003SharedImportsAreReadOnce(t *testing.T) {
+	f := linkFixture(t)
+	var imports strings.Builder
+	for i := range 16 {
+		writeRaw(t, f.root, fmt.Sprintf("shared/j%d.json", i), []byte("{}\n"))
+		fmt.Fprintf(&imports, "import j%d from '../shared/j%d.json';\n", i, i)
+	}
+	for i := range 300 {
+		writeRaw(t, f.root, fmt.Sprintf("importers/m%d.ts", i), []byte(imports.String()))
+	}
+	f.head = commitAll(t, f.root, "shared imports")
+	result, err := ProposeLinks(t.Context(), f.root, "checkout", true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range reachCitations(t, result) {
+		if strings.HasPrefix(c, absentReach+":") {
+			t.Fatalf("graph not built: %q", c)
+		}
+	}
+}
+
+// A kept body answers only a limit that admits it; a smaller limit is still refused.
+func TestFLPV1003KeptBodyHonoursLimit(t *testing.T) {
+	f := linkFixture(t)
+	repo, err := gitauth.Open(f.root, gitrun.NewBudget(gitrun.DefaultOperations, gitrun.DefaultTotalBudget))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer repo.BeginObjectSession()()
+	revision, err := repo.RevisionFS(t.Context(), f.head, affected.MaxSourceBytes)
+	if err != nil {
+		t.Fatal(err)
+	}
+	source := &proposalSource{revisionSource: revision.(revisionSource), bodies: map[string]readBody{}}
+	want := readFile(t, f.root, cartFile)
+	for range 2 {
+		if got, err := fs.ReadFile(source, cartFile); err != nil || string(got) != want {
+			t.Fatalf("read %q, %v", got, err)
+		}
+	}
+	if _, err := source.OpenBounded(cartFile, len(want)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := source.OpenBounded(cartFile, len(want)-1); err == nil {
+		t.Fatal("a kept body passed a smaller limit")
+	}
+}
+
+// A bare citation is not a claim that every import was resolved: the test's own import can be
+// one the build recorded as unresolved.
+func TestFLPV1003BareAbsentAllowsUnresolvedImports(t *testing.T) {
+	f := linkFixtureWithSource(t, "import { go } from '@app/middle';\ntest('checkout',()=>go());\ntest('guest',()=>{});\n")
+	graph, err := proposalGraph(t.Context(), f.root, f.head, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.ContainsFunc(graph.Frontier(), func(e string) bool { return strings.Contains(e, "@app/middle") }) {
+		t.Fatalf("no unresolved import in the frontier: %v", graph.Frontier())
+	}
+	result, err := ProposeLinks(t.Context(), f.root, "checkout", true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if citations := reachCitations(t, result); !slices.Contains(citations, absentReach) {
+		t.Fatalf("citations %q", citations)
 	}
 }
 
@@ -181,6 +253,26 @@ func TestFLPV1001UncommittedDeclaration(t *testing.T) {
 	}
 }
 
+// A committed symlink is in the commit, so the refusal must not ask for it to be committed.
+func TestFLPV1001DeclarationNotARegularFile(t *testing.T) {
+	f := linkFixture(t)
+	path := filepath.Join(f.root, filepath.FromSlash(FlowsDeclarationPath))
+	writeRaw(t, f.root, ".corvint/real.json", []byte(readFile(t, f.root, FlowsDeclarationPath)))
+	if err := os.Remove(path); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink("real.json", path); err != nil {
+		t.Skipf("no symlinks here: %v", err)
+	}
+	commitAll(t, f.root, "symlinked declaration")
+	for _, flow := range []string{"", "checkout"} {
+		_, err := ProposeLinks(t.Context(), f.root, flow, false)
+		if err == nil || !strings.Contains(err.Error(), "is not a regular file in the HEAD commit") {
+			t.Fatalf("flow %q: %v", flow, err)
+		}
+	}
+}
+
 // A link narrows only on a built graph: without one its test keeps running (FLP-V1-010).
 func TestFLPV1010NoGraphNeverNarrows(t *testing.T) {
 	f := linkFixture(t)
@@ -194,6 +286,11 @@ func TestFLPV1010NoGraphNeverNarrows(t *testing.T) {
 	if slices.Contains(built.TestKeys, linkedCart) {
 		t.Fatalf("the built graph does not narrow, so this test shows nothing: %+v", built)
 	}
+	defer func() {
+		if r := recover(); r != nil {
+			t.Fatalf("a missing graph was used: %v", r)
+		}
+	}()
 	plan := JoinFlowPlan(t.Context(), f.root, nil, selection, "")
 	if !slices.ContainsFunc(plan.E2E.Selected, func(s affected.E2ESelection) bool {
 		return slices.Contains(s.TestKeys, linkedCart) && slices.Contains(s.Reasons, linkUnknown)
