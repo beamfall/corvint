@@ -718,7 +718,7 @@ func readProject(fsys fs.FS, vouched map[string][]string, vouchedSettings []stri
 	p.fullPrefixes = append(p.fullPrefixes, settingsLiterals(text, scan)...)
 	rooted, original := rootReads(text)
 	for _, read := range unresolvedReads(rooted, vouchedSettings, validSettingsEntry) {
-		found.add(original(read.at), "settings reads a path from %q, which is not modelled%s", read.text, canVouch(read.entry, settingsKey, settingsKey, "it"))
+		found.add(original(read.at), "settings reads a path from %q, which is not modelled%s%s", read.text, read.lostIn(), canVouch(read.entry, settingsKey, settingsKey, "it"))
 	}
 	knownNames = refuseNames(found, "settings", text, knownNames)
 	// include(":a:b") also creates :a; a build file of its own there can
@@ -884,7 +884,7 @@ func readProject(fsys fs.FS, vouched map[string][]string, vouchedSettings []stri
 		}
 	}
 	for _, read := range unresolvedReads(root, rootVouched, validReadsEntry) {
-		found.add(read.at, "%s reads a path from %q, which is not modelled%s", rootName, read.text, canVouch(read.entry, rootKey, rootKey, "it"))
+		found.add(read.at, "%s reads a path from %q, which is not modelled%s%s", rootName, read.text, read.lostIn(), canVouch(read.entry, rootKey, rootKey, "it"))
 	}
 	// subprojects { tasks.named("test") { dependsOn(":core:jar") } } gives a
 	// module a dependency its own build file does not show.
@@ -1188,7 +1188,7 @@ func readProject(fsys fs.FS, vouched map[string][]string, vouchedSettings []stri
 			}
 		}
 		for _, read := range unresolvedReads(build, moduleVouched, validReadsEntry) {
-			found.add(read.at, "%s reads a path from %q, which is not modelled%s", name, read.text, canVouch(read.entry, "gradle.computedReads", key, "it"))
+			found.add(read.at, "%s reads a path from %q, which is not modelled%s%s", name, read.text, read.lostIn(), canVouch(read.entry, "gradle.computedReads", key, "it"))
 		}
 		knownNames = refuseNames(found, name, build, knownNames)
 	}
@@ -1978,6 +1978,11 @@ type literalScan struct {
 	functions       func() []helper
 	words           func() map[string][]int
 	settingsHelpers func() [][]int
+	// code is the text with what its strings hold blanked, offsets kept.
+	code func() string
+	// quoted is the text's strings. A span ends at the first quote inside a
+	// template, and these do not.
+	quoted func() quotedText
 }
 
 // bracket is a bracket's index and the innermost opener still unclosed just
@@ -1994,6 +1999,18 @@ func scanLiterals(text string) *literalScan {
 		}
 		return words
 	})
+	s.code = sync.OnceValue(func() string {
+		code := []byte(text)
+		for _, span := range s.spans {
+			for i := span[0] + 1; i < span[1]-1; i++ {
+				if code[i] != '\n' {
+					code[i] = ' '
+				}
+			}
+		}
+		return string(code)
+	})
+	s.quoted = sync.OnceValue(func() quotedText { return quotedIn(text) })
 	s.settingsHelpers = sync.OnceValue(func() [][]int { return settingsHelper.FindAllStringSubmatchIndex(text, -1) })
 	var open []int
 	next := 0
@@ -2495,6 +2512,70 @@ func templateEnd(text string, i int) int {
 	return len(text)
 }
 
+// quotedText is where a script's strings are: the outermost ones, and the
+// parts of any string that are text and not the code of a template. Both are
+// in order and do not overlap.
+type quotedText struct{ outer, words [][2]int }
+
+func quotedIn(text string) quotedText {
+	var q quotedText
+	var scan func(from, to int)
+	scan = func(from, to int) {
+		for i := from; i < to; {
+			if text[i] != '"' && text[i] != '\'' {
+				i++
+				continue
+			}
+			end, _ := skipString(text, i)
+			end = min(end, to)
+			plain, raw := text[i] == '\'', strings.HasPrefix(text[i:], `"""`)
+			for i < end {
+				code := strings.Index(text[i:end], "${")
+				if plain || code < 0 {
+					q.words = append(q.words, [2]int{i, end})
+					i = end
+					break
+				}
+				code += i + 2
+				q.words = append(q.words, [2]int{i, code})
+				if !raw && escapedAt(text, code-2) {
+					i = code
+					continue
+				}
+				i = min(templateEnd(text, code), end)
+				scan(code, i)
+			}
+		}
+	}
+	for i := 0; i < len(text); i++ {
+		if text[i] == '"' || text[i] == '\'' {
+			end, _ := skipString(text, i)
+			q.outer = append(q.outer, [2]int{i, end})
+			i = end - 1
+		}
+	}
+	for _, o := range q.outer {
+		scan(o[0], o[1])
+	}
+	return q
+}
+
+// escapedAt reports whether the character at i follows an odd number of
+// backslashes.
+func escapedAt(text string, i int) bool {
+	before := strings.TrimRight(text[:i], "\\")
+	return (i-len(before))%2 == 1
+}
+
+// spanAt returns the span that holds i.
+func spanAt(spans [][2]int, i int) ([2]int, bool) {
+	j := sort.Search(len(spans), func(k int) bool { return spans[k][1] > i })
+	if j < len(spans) && spans[j][0] <= i {
+		return spans[j], true
+	}
+	return [2]int{}, false
+}
+
 // declaresFunction reports whether build itself declares a function name.
 func declaresFunction(build, name string) bool {
 	return compiled(`\bfun\s+` + regexp.QuoteMeta(name) + `\s*\(`).MatchString(build)
@@ -2505,6 +2586,16 @@ func declaresFunction(build, name string) bool {
 type read struct {
 	at          int
 	text, entry string
+	// place is the statement where the value of a vouched read is lost.
+	place string
+}
+
+// lostIn names the place in a refusal, when the read has one.
+func (r read) lostIn() string {
+	if r.place == "" {
+		return ""
+	}
+	return fmt.Sprintf(" (its value is not followed in %q)", r.place)
 }
 
 // unresolvedReads returns the reads in build whose path this reader cannot
@@ -2523,7 +2614,7 @@ func unresolvedReads(build string, vouched []string, valid func(string) bool) []
 	}
 	var reads []read
 	refuse := func(at int, text, entry string) {
-		reads = append(reads, read{at, text, entry})
+		reads = append(reads, read{at: at, text: text, entry: entry})
 		vouched = withEntry(vouched, entry)
 	}
 	type sink struct {
@@ -2543,6 +2634,28 @@ func unresolvedReads(build string, vouched []string, valid func(string) bool) []
 			continue
 		}
 		if names(vouched, expression) {
+			// "${file(p)}/core/x" is not the path that file(p) names.
+			for from := 0; ; {
+				i := strings.Index(build[from:], "${"+expression+"}")
+				if i < 0 {
+					break
+				}
+				i += from
+				from = i + 1
+				whole, ok := spanAt(literals.quoted().outer, i)
+				if !ok {
+					continue
+				}
+				span := whole[:]
+				if l := literalAt(literals, i); l < 0 || !slices.Equal(literals.spans[l], span) {
+					refuse(i, expression, "") // a string inside a template
+					continue
+				}
+				if c := newChains(build, vouched, literals, uses); !slices.Contains(vouched, build[span[0]:span[1]]) && c.partEscapes(i, i+len(expression)+3, span) {
+					refuse(i, expression, "")
+					reads[len(reads)-1].place = c.lost()
+				}
+			}
 			continue
 		}
 		code := codeOnly(expression)
@@ -2559,9 +2672,15 @@ func unresolvedReads(build string, vouched []string, valid func(string) bool) []
 		if inLiteral(m[0]) || harmlessReference.MatchString(hidden) {
 			continue
 		}
+		place := ""
 		cleared := func(vouched []string) bool {
-			return (slices.Contains(vouched, hidden) || uses.covers(m[0], vouched)) &&
-				!newChains(build, vouched, literals, uses).referenceLeaves(hidden, m[0])
+			if !slices.Contains(vouched, hidden) && !uses.covers(m[0], vouched) {
+				return false
+			}
+			c := newChains(build, vouched, literals, uses)
+			leaves := c.referenceLeaves(hidden, m[0])
+			place = c.lost()
+			return !leaves
 		}
 		if cleared(vouched) {
 			continue
@@ -2569,10 +2688,12 @@ func unresolvedReads(build string, vouched []string, valid func(string) bool) []
 		if name, ok := strings.CutPrefix(hidden, "::"); ok && !pathReference.MatchString(hidden) && declaresFunction(build, strings.TrimSpace(name)) {
 			continue
 		}
+		lost := place
 		whole := append(uses.referenceCall(build, m[0], m[1], literals), hidden)
 		refuse(m[0], hidden, advise("it", whole, valid, func(entry string) bool {
 			return cleared(withEntry(vouched, entry))
 		}))
+		reads[len(reads)-1].place = lost
 	}
 	var sinks []sink
 	for _, m := range sinkCall.FindAllStringIndex(build, -1) {
@@ -2672,6 +2793,7 @@ func unresolvedReads(build string, vouched []string, valid func(string) bool) []
 			}
 			return ""
 		}
+		place := ""
 		// file(p).resolveSibling("x") is not the path that an entry for
 		// file(p) vouches for.
 		if placed := unplaced; s.call != "" && placed(nil) != "" {
@@ -2680,9 +2802,10 @@ func unresolvedReads(build string, vouched []string, valid func(string) bool) []
 					return text
 				}
 				c := newChains(build, vouched, literals, uses)
-				if !c.readLeaves(s.call, s.start, s.at) {
+				if !c.readLeaves(s.start, s.at) {
 					return ""
 				}
+				place = c.lost()
 				if chain := c.chained(s.start, s.at); chain != "" {
 					return chain
 				}
@@ -2693,11 +2816,14 @@ func unresolvedReads(build string, vouched []string, valid func(string) bool) []
 			}
 		}
 		if text := unplaced(vouched); text != "" {
+			lost := place
 			refuse(s.start, text, advise(s.argument, s.whole, valid, func(entry string) bool {
 				return unplaced(withEntry(vouched, entry)) == ""
 			}))
+			reads[len(reads)-1].place = lost
 		}
 	}
+	reads = append(reads, builtPaths(build, vouched, valid, literals, uses)...)
 	return append(reads, textPaths(build, vouched, valid)...)
 }
 

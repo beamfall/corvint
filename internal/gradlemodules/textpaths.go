@@ -52,7 +52,7 @@ func textPaths(build string, vouched []string, valid func(string) bool) []read {
 		if flat := flatten(use); valid(flat) {
 			entry = flat
 		}
-		found = append(found, read{at, use, entry})
+		found = append(found, read{at: at, text: use, entry: entry})
 		vouched = withEntry(vouched, entry)
 	}
 	code := blankStrings(build)
@@ -64,12 +64,12 @@ func textPaths(build string, vouched []string, valid func(string) bool) []read {
 		rest = strings.TrimLeft(rest[len(leadingTypes.FindString(rest)):], " \t\r\n")
 		open := len(code) - len(rest)
 		if !strings.HasPrefix(rest, "(") {
-			found = append(found, read{m[0], lineFrom(build, m[0]), ""})
+			found = append(found, read{at: m[0], text: lineFrom(build, m[0])})
 			continue
 		}
 		end := closerOf(build[open+1:])
 		if end < 0 {
-			found = append(found, read{m[0], lineFrom(build, m[0]), ""})
+			found = append(found, read{at: m[0], text: lineFrom(build, m[0])})
 			continue
 		}
 		use := build[m[0] : open+1+end+1]
@@ -86,7 +86,7 @@ func textPaths(build string, vouched []string, valid func(string) bool) []read {
 		case '(':
 			start, end = m[1], closerOf(build[m[1]:])
 			if end < 0 {
-				found = append(found, read{m[0], lineFrom(build, m[0]), ""})
+				found = append(found, read{at: m[0], text: lineFrom(build, m[0])})
 				continue
 			}
 			end += start
@@ -113,7 +113,7 @@ func textPaths(build string, vouched []string, valid func(string) bool) []read {
 	for _, m := range mavenUse.FindAllStringIndex(code, -1) {
 		end := closerOf(build[m[1]:])
 		if end < 0 {
-			found = append(found, read{m[0], lineFrom(build, m[0]), ""})
+			found = append(found, read{at: m[0], text: lineFrom(build, m[0])})
 			continue
 		}
 		if strings.TrimSpace(build[m[1]:m[1]+end]) == "" {
@@ -131,7 +131,7 @@ func textPaths(build string, vouched []string, valid func(string) bool) []read {
 		}
 		at := max(0, strings.Index(build, expression))
 		for _, use := range textPaths(expression, vouched, valid) {
-			found = append(found, read{at + use.at, use.text, use.entry})
+			found = append(found, read{at: at + use.at, text: use.text, entry: use.entry})
 			vouched = withEntry(vouched, use.entry)
 		}
 	}
