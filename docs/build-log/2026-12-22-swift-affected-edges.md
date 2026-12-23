@@ -21,6 +21,23 @@ Decisions:
   Swift unit holds its tests, so selecting nothing there would be silent.
 - A target directory outside the repository root makes the manifest unresolved.
 
+A cold review showed that the first form still lost edges silently. Decisions after it:
+
+- A dependency is matched to targets through the products of each local package. The first form
+  compared the declared name with target names only, so a product with another name gave no edge and
+  no unknown. The same comparison served Swift targets and Xcode targets, so all three now go
+  through one step.
+- What that step cannot place raises `swift:unresolved-dependency` on the declaring target. A product
+  without a `package:` is taken as remote when the manifest declares any remote package, because the
+  manifest does not say what a remote package offers. A plain name is not, since it reaches a remote
+  package only under that package's own name.
+- A macro target raises the entry: the plugin has no unit for it. A binary target behind a URL does
+  not, since no file here holds it.
+- Default directories follow SwiftPM's list, the single-target fallback included. A directory that is
+  missing raises the manifest entry; before, the target was read as one without files.
+- C-family text is searched for process launches, so an Objective-C helper that starts a built
+  executable has the launch edge a Swift helper has.
+
 ## xcrun's cache file in the describe sandbox (V1-5824, `SATS-V0-766`)
 
 The ticket's compile error does not reproduce at the base commit: the CPU-limit fixture already
@@ -37,44 +54,41 @@ prints no compile error. That run fails four describe tests for sandbox reasons,
 
 Decisions:
 
-- The profile now lets describe read and write exactly `xcrun_db` and `xcrun_db-` with eight letters
-  or digits, anchored in the Darwin temporary directory. The pattern is one constant, so a test on
-  any host checks which names it accepts.
-- The write has a cost: `xcrun_db` tells later xcrun calls of the same user where a tool lives, so
-  manifest code can now change it. Setting `xcrun_nocache=1` for describe would avoid the write and
-  the exposure, at the price of a rescan on each lookup. That choice is left to the owner.
-- The SDKSettings message is read as a consequence of step 2, not of the cache write: a cache file
-  that cannot be created is a warning to xcrun. Two local probes with `sandbox-exec` on macOS
-  support this. With only the cache write denied, `xcrun --no-cache --find swift` (with and without
-  `--sdk macosx`) prints the same cache warning and still finds swift. With only reads of the
-  MobileDevice framework denied, it fails as the hosted log does: the library is not loaded,
-  `xcodebuild` fails, and xcrun is `unable to find utility "swift"`. No hosted run has tested it. So this repair alone may leave the four hosted tests failing. The read
-  they would then need is
-  `(subpath "/Library/Apple/System/Library/PrivateFrameworks/MobileDevice.framework")`, which this
-  change does not add because it was scoped to the cache file.
+- The write rules stay as they were: describe reads `xcrun_db` and writes neither name. The first form of
+  this change let it write both. That is removed, with its tests. `xcrun_db` tells later xcrun calls
+  of the same user where a tool lives, so manifest code could have changed what `git` or `clang` run
+  outside the sandbox. The owner has not accepted that cost, and it brings no proven gain. A test on
+  macOS now holds that the sandbox refuses the write.
+- The refused cache write is a warning, not the cause. In a local probe with `sandbox-exec`, xcrun
+  still found swift with only the cache write denied. With only reads of `MobileDevice.framework`
+  denied, it failed as the hosted log does (`unable to find utility "swift"`).
+- The profile may therefore read that one framework, by the owner's decision of 2026-12-22. Its links
+  all stay inside it, so one path is enough. The frameworks beside it stay unreadable, and a test on
+  macOS holds both.
+- `xcrun_nocache=1` is not set in describe's environment. It widens nothing, but it gains nothing: in
+  the same probe xcrun still tried the write and printed the error eight times instead of not at all,
+  and it no longer used the cache it may read.
+- No hosted run has tested any of this, so the effect there is unproven. V1-5824 stays partial
+  until the four tests pass in a hosted macOS run.
 
-## Prose no C-family file reads (V1-5826, `SATS-V0-771`)
+## The C-family entry names its possible readers (V1-5826, `SATS-V0-771`)
 
 A fixture with a Swift change, an OpenSpec proposal and an unrelated C program reproduced the
-report: `cfamily:link-graph-unmodelled` bore on the plan only because the proposal has no owner.
+report: `cfamily:link-graph-unmodelled` bore on the plan because the proposal has no owner, and it
+named no file.
 
 Decisions:
 
-- The C-family plugin now declares its frontier reach, as the Python and Swift plugins do. The
-  link-graph reason joins sources the plugin owns, so an unowned path bears on it only through a
-  build input or a file that reads the path.
-- Only prose is known to be no build input. The plugin reads no build description, so data, `.txt`
-  (`CMakeLists.txt`) and names without an extension keep the entry.
-- "Can read" is a lexical over-approximation. A call or constructor whose name suggests a path is a
-  read, and only a plain literal with a file extension bounds it. The first form also accepted an
-  empty argument list; that was wrong, because `QFile f(path); f.open()` holds its path already.
-- Files with an unbounded read are recorded as the reason's `FrontierSites`, which the graph cache
-  already keeps. A source-only reason with recorded sites bears on every unowned path. No other
-  plugin combines the two for a bare reason except Python's absolute import, whose bare form is
-  never an entry.
-- The hint names the reader: the unit and the path, or up to three files whose path is not shown.
-- `execv` and its family are not reads: the started program is no C-family file. The spec lists this
-  with the other known unknowns, which `UNOWNED_DIRTY_PATH` keeps visible.
+- The entry stays, and its hint names the files that may read the path. The ticket allows either
+  that or leaving the entry out.
+- The first form left it out for prose when no C-family text looked able to read the path. A review
+  found readers it missed. The proof would need a complete list of the functions that open a file, and
+  there is none; assembler, included tables and macros add more. A rule simple enough to trust, "no
+  C-family file exists", never applies where the entry does. That code is removed.
+- Every C-family file counts as a possible reader, and so do assembler sources and included tables the
+  plugin gives no unit. The hint names three and counts the rest, so it stays one line.
+- The readers travel in a field of their own, `FrontierReaders`, through the graph cache. Recorded
+  sites would have changed how the entry bears.
 
 The whole-package run for this change also showed that `SATS-V0-770` named an Objective-C test target
 where a Swift test target had only lost its sources. The entry now needs a C-family source.
@@ -96,6 +110,12 @@ Decisions:
   omits count as defects, so a declaration cannot quietly drift from its files.
 - A read without an import cannot be proven or refuted: sources compiled into one module need none.
   The project asserts it, and the spec lists it as a known unknown.
+- An import the check cannot read whole refuses the declaration. The first form skipped such a line,
+  so a backquoted name or a comment after `import` hid a module. The raw text is checked as well as
+  the masked text, so prose in a block comment that starts with `import` refuses too.
+- The bounded reader refuses a path behind a directory link, as it refused a linked file. The fix is in
+  the shared reader; its other callers read the same bytes as before on a tree without such links,
+  and treat a linked directory like a linked file.
 - A version-specific package manifest is never covered, because the plugin does not parse it.
 - `corvint affected --help` does not describe the declaration yet. The spec and the design hold the
   format.
@@ -112,7 +132,7 @@ preview directory and showed:
   `BeamfallListenerCore`, which the preview copies, so it bears the entry with the check command.
 - `swift:dynamic-test-discovery` is plugin-wide there, before and after this change, and keeps the
   whole Swift suite by itself. Test targets of the Xcode project depend on applications with
-  run-script phases, and `SATS-V0-764` keeps that case plugin-wide. The rule was completed after the
+  run-script phases, and `SATS-V0-764` keeps that case plugin-wide. V1-5841 tracks it. The rule was completed after the
   measurement of 2026-12-20, which is why that entry does not list it.
 - The `BeamfallWatchCore` change also bears `swift:overlapping-target-membership`.
 

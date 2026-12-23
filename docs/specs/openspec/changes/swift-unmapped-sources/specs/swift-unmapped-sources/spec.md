@@ -9,7 +9,8 @@ target, with the modules they read, a check command and a reason. The Swift plug
 whole file. Any defect MUST refuse all of it, keep the plugin-wide `swift:unmapped-source`, and add
 `swift:unmapped-declaration-refused:<defect>`, which never repeats the refused input. An entry that
 names an unknown module, covers no unmapped file, or omits a repository module a covered file imports
-is a defect. Corvint MUST NOT run the command.
+is a defect. So is an import statement the plugin cannot read whole, and a declaration that is a
+symbolic link or lies behind one below the root. Corvint MUST NOT run the command.
 
 #### Scenario: The declaration is malformed
 
@@ -20,6 +21,12 @@ is a defect. Corvint MUST NOT run the command.
 #### Scenario: A file imports a module its entry omits
 
 - **GIVEN** an entry that reads only `A` and a covered file with `import C`
+- **WHEN** a plan reaches a Swift target
+- **THEN** it bears `swift:unmapped-source` and the refusal entry
+
+#### Scenario: A covered file has an import the plugin cannot read
+
+- **GIVEN** an entry that reads only `A` and a covered file with a comment between `import` and `C`
 - **WHEN** a plan reaches a Swift target
 - **THEN** it bears `swift:unmapped-source` and the refusal entry
 

@@ -223,14 +223,16 @@ a complete executable plan. An absent shared scheme or XCUITest app-host edge is
   `XDG_CACHE_HOME`, `CLANG_MODULE_CACHE_PATH` and `TMPDIR`. On macOS, where SwiftPM recreates its
   `~/.swiftpm` links from the account's home directory whatever `HOME` says and the `xcrun` shim
   writes its own caches, describe SHALL run under `/usr/bin/sandbox-exec` with a profile that denies
-  the network, signals to any process outside its own sandbox and every file write outside that directory
-  except xcrun's lookup cache (V1-5824): exactly the files `xcrun_db` and `xcrun_db-` followed by
-  eight letters or digits in the user's Darwin temporary directory, where xcrun writes them whatever
-  `TMPDIR` says. SwiftPM's own manifest sandbox is
+  the network, signals to any process outside its own sandbox and every file write outside that directory, with SwiftPM's own manifest sandbox
   turned off (`--disable-sandbox`) because the two cannot nest. The same profile SHALL deny
   reading file contents anywhere but that directory, the toolchain, the developer directory xcrun
   uses (`DEVELOPER_DIR`, else `xcode-select -p`, widened to its `.app` bundle) and the system (`/System`, `/usr`, `/bin`, `/sbin`, `/dev`, `/Library/Developer`,
-  `/Library/Preferences`, `/private/var/db` and xcrun's lookup cache), because a manifest's reads
+  `/Library/Preferences`, `/private/var/db`,
+  `/Library/Apple/System/Library/PrivateFrameworks/MobileDevice.framework`, which `xcodebuild` loads
+  (this one addition accepted by the owner 2026-12-22; nothing else below `/Library/Apple`, and no
+  write), and xcrun's lookup cache, which is the file `xcrun_db` in
+  any per-user directory `/private/var/folders/<x>/<y>/T`: only file permissions limit that read to
+  the user's own, and describe never writes it), because a manifest's reads
   can return in target names and so in the plan; without `sandbox-exec` it does not run
   and no temporary copy is made. Describe runs the repository's manifest code, so off macOS, where no such confinement is
   available, it does not run and the scanner with `SATS-V0-765` applies. Describe inherits only
@@ -240,12 +242,9 @@ a complete executable plan. An absent shared scheme or XCUITest app-host edge is
   terminal outside the captured output; its process group is
   killed whole when describe exits, succeeds, times out or is cancelled. SwiftPM runs a manifest in a
   process group of its own and a manifest child can start a new session, so on macOS every process
-  under describe also inherits a CPU limit equal to the timeout; a survivor stays in the sandbox. Residual (accepted 2026-12-21, V1-5818): a manifest child that leaves describe's process group is not killed when describe ends. It keeps running until it exits or reaches the CPU limit. It stays in the sandbox, which allows it no network, no reads outside the allowed files, no writes outside the temporary directory and no signals out of the sandbox. `sandbox-exec` cannot refuse a fork to the manifest alone, and cannot reach into the sandbox from outside it. `swift build` and `swift test` run the same manifest with weaker containment.
-  Residual (V1-5824, not yet accepted): that text predates the lookup cache. A manifest can now also
-  write `xcrun_db`, which later `xcrun` calls of the same user outside the sandbox read to find a
-  tool, as any process of the user can. The temporary
-  directory is removed afterwards; the repository, its `.build`, the user's home and caches
-  other than xcrun's lookup cache stay unmodified (invariant 4), and describe resolves no package and makes no network request. A
+  under describe also inherits a CPU limit equal to the timeout; a survivor stays in the sandbox. Residual (accepted 2026-12-21, V1-5818): a manifest child that leaves describe's process group is not killed when describe ends. It keeps running until it exits or reaches the CPU limit. It stays in the sandbox, which allows it no network, no reads outside the allowed files, no writes outside the temporary directory and no signals out of the sandbox. `sandbox-exec` cannot refuse a fork to the manifest alone, and cannot reach into the sandbox from outside it. `swift build` and `swift test` run the same manifest with weaker containment. The temporary
+  directory is removed afterwards; the repository, its `.build`, the user's home and caches stay
+  unmodified (invariant 4), and describe resolves no package and makes no network request. A
   described package needs no literal manifest, so the scanner's incomplete, mutated or
   unreadable-product causes of `swift:manifest-unresolved` do not apply to it; a package plugin, a
   manifest `#if` or out-of-target condition, a local package outside the root, and any manifest
@@ -259,7 +258,8 @@ a complete executable plan. An absent shared scheme or XCUITest app-host edge is
   so a graph one toolchain described is not served under another. Failure modes: no `swift` on
   `PATH`, no sandbox (any host but macOS, or macOS without `sandbox-exec`), a non-zero exit, a timeout (60 s), output that is not the expected
   JSON, or a target with no `.swift` source the copy kept all fall back to the static scanner of
-  `SATS-V0-002` with `SATS-V0-765`, never fewer units or entries than the scanner. Non-goals:
+  `SATS-V0-002` with `SATS-V0-765`, never fewer units or entries than the scanner. Known
+  unknown: that describe succeeds on a hosted macOS runner is unproven (V1-5824). Non-goals:
   resolving dependencies, reading `Package.resolved`, describing Xcode projects. The planning
   plugin serves every caller of `affectedLanguages`: `affected`, the planning step of `test`, the
   review-guidance affected section and the ownership audit. Path impact, indexing and every other
@@ -269,41 +269,56 @@ a complete executable plan. An absent shared scheme or XCUITest app-host edge is
   compiles no Swift file (a C, C++ or Objective-C `target`, `executableTarget` or `testTarget`, or a
   `systemLibrary`) MUST stay a `swift:spm:` unit. It keeps no path, because the C-family plugin
   owns its files. It MUST keep every declared dependency as an edge, and an edge to every unit that
-  owns a file below the target directory (the declared `path`, else SwiftPM's default), so a change
+  owns a file below the target directory, so a change
   to its headers or sources, or to a target it depends on, reaches the Swift targets that depend on
   it and their tests. The whole directory counts, whatever `sources`, `exclude` or
-  `publicHeadersPath` say; that only widens. A target with a C-family main file is an executable
-  for the launch edges of `SATS-V0-764`. A `testTarget` of this kind with a C-family source below its directory MUST
-  bear the site entry `swift:test-framework-unresolved`, because no Swift unit holds its tests. Failure modes: a
+  `publicHeadersPath` say; that only widens. A `.binaryTarget(path:)` is such a unit for its path. A
+  target with a C-family main file is an executable, and one whose C-family text starts a process is
+  a launcher, for the launch edges of `SATS-V0-764`. A `testTarget` of this kind with a C-family
+  source below its directory MUST
+  bear the site entry `swift:test-framework-unresolved`, because no Swift unit holds its tests.
+  Declared dependencies, for every Swift target, SwiftPM or Xcode: a name MUST give an edge to the
+  target of that name and, when it is a product of an observed package, to every target of the
+  product, whatever the product is called. A dependency the graph cannot place MUST raise the site
+  entry `swift:unresolved-dependency` on the target that declares it. A dependency is placed when it
+  names a target of its own package that has a unit, or an observed target or product and no local
+  package it may come from has a product list the plugin could not read. It is also placed in a
+  package outside the root, which `swift:cross-repository-package` reports, and in a remote
+  package: with `package:`, when that names a remote package the manifest declares; as a product
+  without `package:`, when the manifest declares any remote package; as a plain name, only when a
+  remote package has that name. A binary target behind a URL is placed; a macro target is not. An
+  Xcode dependency is placed when its product reference names a remote package or when it is
+  observed.
+  Target directory: the declared `path`, else SwiftPM's default. For sources that is the first of
+  `Sources`, `Source`, `src` and `srcs` that exists, and for tests `Tests` before those four; in it, the
+  directory named after the target, or the default directory itself when the package has only one
+  target of that kind. A target directory that is missing, holds no file or lies outside the
+  repository root MUST raise `swift:package-manifest-unresolved` for the plugin, and a test target
+  also bears `swift:test-framework-unresolved`; it is never taken as empty. Failure modes: a
   dependency list the scanner cannot read keeps `swift:package-manifest-unresolved`
-  (`SATS-V0-009`), and so does a target directory outside the repository root. A deleted header or
+  (`SATS-V0-009`). A C-family file that cannot be read puts `swift:unreadable-source` on the target.
+  A deleted header or
   a changed `module.modulemap` belongs to no unit and keeps its own unknown. Before this rule such a
   target and its edges were dropped, so a change to a Swift target behind an Objective-C target
   selected nothing and reported no unknown. Known unknowns: a header search path outside the target
-  directory is covered only by the C-family include edges. Non-goals: a target that mixes Swift and
-  C-family files, Xcode targets, and which tests an Objective-C test target holds. Rollback: skip
-  targets with no Swift file in `observePackage` again.
+  directory is covered only by the C-family include edges. Whether a remote package really holds a
+  product is not checked. Non-goals: a target that mixes Swift and
+  C-family files, Xcode targets without Swift files, and which tests an Objective-C test target
+  holds. Rollback: skip
+  targets with no Swift file in `observePackage` again and drop the call to `linkDeclared`.
 - `SATS-V0-771`: (proposed 2026-12-22; V1-5826; delivery experimental) The permanent
-  `cfamily:link-graph-unmodelled` entry of a plan whose changed paths no C-family file owns MUST be
-  left out only when the analysis proves that no C-family file can read an unowned changed path.
-  That needs all of the following. (1) The path is prose: its name ends in `.md`, `.markdown`,
-  `.rst`, `.adoc` or `.asciidoc`. Any other path, `.txt` included, may be a build input and keeps the
-  entry (`AFP-V0-511`). (2) No C-family file names the path. The plugin MUST record as path tokens
-  the unowned targets of its includes, the targets of `#embed`, and every whole string literal passed
-  first to a call or constructor whose name suggests a path. A match makes that unit a reader: it and
-  its dependents are reached, the entry stays, and its hint names the unit and the path. (3) No
-  C-family file may read a path its text does not show. Such a file is one with a path-shaped call
-  whose first argument is anything but one plain literal with a file extension (a `/dev/` literal
-  needs none), a file stream without a literal, `openat`, a shell command, a file function used as a
-  value or macro, `incbin`, a `_binary_` symbol, a path-shaped Objective-C selector, or a file that
-  could not be read. While one exists the entry stays and its hint names up to three such files.
-  Every other `cfamily:` reason, such as a macro include, still bears on every unowned path, and
-  `UNOWNED_DIRTY_PATH` MUST stay for every unowned path, so the plan stays `UNKNOWN`. Failure mode: a
-  name that only resembles a file operation keeps the entry, which is noise and not a missed read.
-  Known unknowns: a program the C-family code starts, a reader behind a library function with a
-  neutral name, and a document a build step turns into a header. `UNOWNED_DIRTY_PATH` covers each.
-  Non-goal: the link graph itself. Rollback: delete `frontier_reach.go` in the C-family plugin, which
-  makes every unowned path bear again.
+  `cfamily:link-graph-unmodelled` entry MUST bear on every plan with a changed path no plugin owns, as
+  before, and its hint MUST name the files whose code may read that path. Those are all files the
+  C-family plugin owns and all files it owns nothing about but a C-family build can compile in: names
+  ending in `.S`, `.s`, `.asm`, `.inc`, `.def` or `.tcc`. The hint gives the first three in ascending
+  order and counts the rest: `possible readers: a.c, b.h, c.S (and 4 more)`. The graph cache MUST carry
+  it. The entry is kept because no simple reading of C-family text proves that it does not name or
+  build a path: the functions that open a file have no closed list, and the preprocessor and the
+  assembler (`.incbin`) read files too. Selection, scope and `UNOWNED_DIRTY_PATH` do not change.
+  Failure mode: the hint lists a file that reads nothing, which is noise and not a missed read. Known
+  unknowns: a program the C-family code starts, and a document a build step turns into a header.
+  Non-goals: leaving the entry out, and the link graph itself. Rollback: drop `FrontierReaders` from
+  the plugin's result, which removes the hint text.
 - `SATS-V0-772`: (proposed 2026-12-22; V1-5804; delivery experimental) A repository MAY declare in
   `.corvint/swift-unmapped-sources.json` what its `.swift` files outside every target read. The file
   is one object of at most 64 KiB with exactly two members: `profile`, equal to
@@ -315,7 +330,13 @@ a complete executable plan. An absent shared scheme or XCUITest app-host edge is
   backquotes. Entries MUST be strictly ascending by `directory`, and none may lie below another. The
   plugin MUST check the file against the tree: every module in `reads` names at least one observed
   target (a name several targets share reads all of them), every entry covers at least one unmapped
-  file, and every covered file is readable and imports no repository module its entry omits. A
+  file, and every covered file is readable and imports no repository module its entry omits. An
+  import counts in every spelling: each import kind, attributes, access levels, a backquoted name, and
+  a name that differs from the target's only in characters an identifier cannot hold. A line that
+  holds the `import` keyword in code, or starts with it anywhere, and is not one whole import
+  declaration is a defect (`unreadable import`), a line of a block comment included. The declaration
+  itself is refused when it is a symbolic link or lies behind one below the root, as is every file
+  Corvint reads by its bounded reader. A
   package manifest, version-specific ones included, is never covered. Failure modes: any defect MUST
   refuse the whole declaration, so `swift:unmapped-source` stays plugin-wide and
   `swift:unmapped-declaration-refused:<defect>` joins it. The defect is a fixed text with the entry's
@@ -427,8 +448,8 @@ Go/Python behavior remain unchanged.
 | `SATS-V0-763` | `placeSwiftTargets` in `internal/sessiontest/plan.go`; `swiftFilter` in `internal/sessiontest/run.go` | `TestSwiftTargetSelection_SATSV0763` |
 | `SATS-V0-764` | `SiteScopedFrontiers` in `internal/liveverify/affected/swift/frontier_reach.go`; `frontierUnknowns` in `internal/liveverify/affected/select.go`; `observePackage`/`materialize` in `internal/liveverify/affected/swift/swift.go` | `TestSiteScopedFrontiersBearOnlyWhenReached_SATSV0764`, `TestCrossRepositoryPackageIsANamedFrontier_SATSV0761`, `TestFrontierReachHoldsForUnownedPaths_AFPV0511` |
 | `SATS-V0-765` | `claimPaths` and `linkExecutables` in `internal/liveverify/affected/swift/swift.go`; `testSwiftWholePackages` in `cmd/corvint/test.go` | `TestPackageWideEntries_SATSV0765`, `TestCrossPackageOverlapIsNotPackageWide_SATSV0765`, `TestPackageOverlapSurvivesAnEarlierOuterClaim_SATSV0765` |
-| `SATS-V0-766` | `describePackage`, `runDescribe` and `ToolchainIdentity` in `internal/liveverify/affected/swift/describe.go`; `describeSandbox` in `describe_darwin.go` and `describe_other.go` | `TestDescribeEnvironmentAndCancellation_SATSV0766`, `TestDescribeRefusedWithoutSandbox_SATSV0766`, `TestDescribeXcrunCacheNames_SATSV0766`, `TestDescribeSandboxAllowsOnlyTheXcrunCache_SATSV0766` (macOS), `TestDescribedPackage_SATSV0766`, `TestDescribeLeavesRepositoryUnmodified_SATSV0766`, `TestDescribeFailureFallsBack_SATSV0766`, `TestDescribedManifestReadsStayUnresolved_SATSV0766`, `TestDescribeTimeoutKillsTheProcessGroup_SATSV0766`, `TestDescribeKillsTheProcessGroupOnSuccess_SATSV0766`, `TestProcessRunningSeesZombiesAsStopped_SATSV0766`, `TestDescribeRunsWithoutTheCallersTerminal_SATSV0766`, `TestDescribeManifestChildrenStopAtTheCPULimit_SATSV0766`, `TestToolchainIdentityKeysTheCompilerBehindTheShim_SATSV0766` |
-| `SATS-V0-770` | `nonSwiftTarget` and `packageTargetRoot` in `internal/liveverify/affected/swift/swift.go` | `TestCFamilyTargetsKeepDependencyEdges_SATSV0770`, `TestCFamilyTargetUncertaintyStaysUnknown_SATSV0770`, `TestObjectiveCTestTargetIsANamedFrontier_SATSV0770` |
-| `SATS-V0-771` | `frontier_reach.go` and `foreign_reads.go` in `internal/liveverify/affected/cfamily/`; `bearsOnUnowned`, `unownedReaderHint` and `unboundedReadHint` in `internal/liveverify/affected/select.go` | `TestUnreadProseRaisesNoLinkGraphFrontier_SATSV0771`, `TestPossibleForeignReadKeepsTheLinkGraphFrontier_SATSV0771`, `TestBoundedReadsCloseTheLinkGraphFrontier_SATSV0771`, `TestUnboundedReadersAreRecordedAndBounded_SATSV0771` |
-| `SATS-V0-772` | `readUnmappedDeclaration` in `internal/liveverify/affected/swift/unmapped_sources.go` | `TestDefectiveDeclarationKeepsThePluginWideEntry_SATSV0772`, `TestUndeclaredImportFormsRefuse_SATSV0772`, `TestSharedModuleNameReadsEveryTarget_SATSV0772`, `TestUnreadableAndIdleDeclarations_SATSV0772` |
+| `SATS-V0-766` | `describePackage`, `runDescribe` and `ToolchainIdentity` in `internal/liveverify/affected/swift/describe.go`; `describeSandbox` in `describe_darwin.go` and `describe_other.go` | `TestDescribeEnvironmentAndCancellation_SATSV0766`, `TestDescribeRefusedWithoutSandbox_SATSV0766`, `TestDescribedPackage_SATSV0766`, `TestDescribeLeavesRepositoryUnmodified_SATSV0766`, `TestDescribeFailureFallsBack_SATSV0766`, `TestDescribedManifestReadsStayUnresolved_SATSV0766`, `TestDescribeTimeoutKillsTheProcessGroup_SATSV0766`, `TestDescribeKillsTheProcessGroupOnSuccess_SATSV0766`, `TestProcessRunningSeesZombiesAsStopped_SATSV0766`, `TestDescribeRunsWithoutTheCallersTerminal_SATSV0766`, `TestDescribeManifestChildrenStopAtTheCPULimit_SATSV0766`, `TestToolchainIdentityKeysTheCompilerBehindTheShim_SATSV0766`, `TestDescribeCannotWriteTheXcrunCache_SATSV0766`, `TestDescribeReadsOnlyMobileDeviceBelowLibraryApple_SATSV0766` (both macOS) |
+| `SATS-V0-770` | `nonSwiftTarget` and `packageTargetRoot` in `internal/liveverify/affected/swift/swift.go`; `linkDeclared` and `places` in `declared_dependencies.go` | `TestCFamilyTargetsKeepDependencyEdges_SATSV0770`, `TestCFamilyTargetUncertaintyStaysUnknown_SATSV0770`, `TestObjectiveCTestTargetIsANamedFrontier_SATSV0770`, `TestLocalPackageProductsReachTheirTargets_SATSV0770`, `TestUnplacedDependencyIsANamedFrontier_SATSV0770`, `TestSwiftTargetDependenciesArePlaced_SATSV0770`, `TestDescribedProductsPlaceDependencies_SATSV0770`, `TestXcodeDependenciesArePlaced_SATSV0770`, `TestTargetsUseSwiftPMDefaultDirectories_SATSV0770`, `TestAMissingTargetDirectoryIsNotEmpty_SATSV0770`, `TestCFamilyLaunchersReachTheExecutable_SATSV0770` |
+| `SATS-V0-771` | `possibleReaders` in `internal/liveverify/affected/cfamily/cfamily.go`; `frontierUnknowns` in `internal/liveverify/affected/select.go` | `TestLinkGraphFrontierNamesItsPossibleReader_SATSV0771`, `TestNoTextRemovesTheLinkGraphFrontier_SATSV0771`, `TestPossibleReadersAreBounded_SATSV0771`, `TestPossibleReadersSurviveTheGraphCache_SATSV0771` |
+| `SATS-V0-772` | `readUnmappedDeclaration` and `importDefect` in `internal/liveverify/affected/swift/unmapped_sources.go`; `ReadBounded` in `internal/liveverify/affected/source.go` | `TestDefectiveDeclarationKeepsThePluginWideEntry_SATSV0772`, `TestUndeclaredImportFormsRefuse_SATSV0772`, `TestEveryImportSpellingIsReadOrRefused_SATSV0772`, `TestImportedModulesReadQuotedNamesAndEveryKind_SATSV0772`, `TestSourceReadBoundedRefusesALinkedParent_SATSV0772`, `TestSharedModuleNameReadsEveryTarget_SATSV0772`, `TestUnreadableAndIdleDeclarations_SATSV0772` |
 | `SATS-V0-773` | `declaredDirectories` in `internal/liveverify/affected/swift/unmapped_sources.go`; `ResolutionInput` in `frontier_reach.go` | `TestDeclaredDirectoryBearsOnlyWhenItsReadsAreReached_SATSV0773`, `TestChangeInsideDeclaredDirectoryKeepsItsUnknown_SATSV0773`, `TestUncoveredUnmappedSourceStaysPluginWide_SATSV0773` |
