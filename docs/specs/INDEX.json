@@ -5010,7 +5010,7 @@
     "title": "Release candidate 4 V1",
     "reqPrefix": "RCF-V1",
     "intent": "accepted by the owner on 2026-11-18",
-    "delivery": "partial",
+    "delivery": "implemented",
     "claim": "rc.4 is the M5a candidate; docs corpus search leaves experimental after a frozen run.",
     "dependsOn": [],
     "supersededBy": null,

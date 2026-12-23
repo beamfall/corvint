@@ -4,9 +4,9 @@ Owner: Russell Lewis
 Date: 2026-11-18
 Requirement prefix: `RCF-V1`
 Intent status: accepted by the owner on 2026-11-18
-Delivery status: partial
+Delivery status: implemented
 Health: KEEP
-Authoritative inputs: change folder `docs/specs/openspec/changes/rc4-candidate/` (`proposal.md`,
+Authoritative inputs: change folder `docs/specs/openspec/changes/archive/2026-12-22-rc4-candidate/` (`proposal.md`,
 `design.md`, `tasks.md` and `specs/release-candidate-4/spec.md`), `docs/specs/PRODUCT-PLAN-1.0.md`
 (PROD-DOCS-001, PROD-DOCS-009, PROD-DOCS-010, PROD-INT-012 to PROD-INT-014),
 `docs/specs/release-process-v1.md` (REL-V1) and the change folder
@@ -14,9 +14,9 @@ Authoritative inputs: change folder `docs/specs/openspec/changes/rc4-candidate/`
 
 ## Agent digest
 - Claim: rc.4 is the M5a candidate; docs corpus search leaves experimental after a frozen run.
-- Status: accepted by the owner on 2026-11-18 / partial
+- Status: accepted by the owner on 2026-11-18 / implemented
 - Exists: the frozen query set and its digest, the qualification runner, its rerun trigger.
-- Blocked on: the tag and publication (tasks 4.3 and 4.4).
+- Blocked on: nothing for rc.4, published on 2026-12-22; V1-0019 stays `NOT_RUN` and blocks stable 1.0.
 - Read next: Requirements; Delivery and traceability; Rollback.
 
 ## User and boundary
@@ -274,7 +274,8 @@ readiness row 13 cites it.
 
 Each entry names the task in `tasks.md`, then the requirements, implementation and evidence.
 
-- Tasks 4.3 and 4.4 (RCF-V1-001, RCF-V1-002): NOT_PRODUCED until the owner tags rc.4.
+- Task 4.3 (RCF-V1-001, RCF-V1-002): done. `v1.0.0-rc.4` is published as a prerelease and its tag
+  commit seeds the draw. Record: `docs/build-log/2026-12-22-rc4-publication.md`.
 - Task 4.1 (RCF-V1-003): done (RCF-D1 applied, V1-5545 COMPLETED).
 - Task 4.2 (RCF-V1-003): done. Record `docs/build-log/2026-12-22-rc4-readiness.md` holds every row
   as `PASS` or `WAIVED` on the candidate commit.
@@ -284,7 +285,7 @@ Each entry names the task in `tasks.md`, then the requirements, implementation a
   stayed open after two rounds and was rescoped to V1-5692 under the lane convergence cap. V1-5692
   is COMPLETED (`tools/rcf-currency`). Record: `docs/build-log/2026-11-18-rc4-qualification-review-repair.md`.
 - Task 4.4 (RCF-V1-004, RCF-V1-005): section "1.0.0-rc.4 release candidate" in
-  `docs/RELEASE-NOTES.md`, with V1-0019 `NOT_RUN`. It is final once the tag is published.
+  `docs/RELEASE-NOTES.md`, with V1-0019 `NOT_RUN`.
 - Task 3.2 (RCF-V1-006): delivery `validated` for exactly the promoted scope: the four CLI verbs,
   the three MCP tools and `corvint-evidence-corpus/2`. Every other docs verb, tool and format keeps
   its label (`docs/CAPABILITIES.md`, `docs/COMPATIBILITY.md`). The corpus spec headers are frozen

@@ -43,13 +43,13 @@ Task numbers remain stable; these prerequisites do not depend on running qualifi
 
 - [x] 4.2 Write the readiness record for the candidate commit.
   Requirements: RCF-V1-003. Proof: every row `PASS` or `WAIVED`.
-- [ ] 4.3 Owner tags `v1.0.0-rc.4` and approves publish; record the draw seed.
-  Requirements: RCF-V1-001, RCF-V1-002. Proof: release URL and seed record.
-- [ ] 4.4 Release notes with promotions, previews and the V1-0019 result.
+- [x] 4.3 Owner tags `v1.0.0-rc.4` and approves publish; record the draw seed.
+  Requirements: RCF-V1-001, RCF-V1-002. Proof: `docs/build-log/2026-12-22-rc4-publication.md`.
+- [x] 4.4 Release notes with promotions, previews and the V1-0019 result.
   Requirements: RCF-V1-004, RCF-V1-005. Proof: `docs/RELEASE-NOTES.md` section.
 
 ## 5. Review
 
-- [ ] 5.1 One independent review of the runner and promotion commit; fix P0/P1 findings.
+- [x] 5.1 One independent review of the runner and promotion commit; fix P0/P1 findings.
   Requirements: all. Proof: review record `docs/build-log/2026-11-18-rc4-qualification-review-repair.md`;
-  Review done; P1-3 (rerun enforcement) was rescoped to V1-5692, now COMPLETED. Tick after 4.4.
+  Review done; P1-3 (rerun enforcement) was rescoped to V1-5692, now COMPLETED.

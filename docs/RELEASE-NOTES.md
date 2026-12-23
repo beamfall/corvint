@@ -12,7 +12,8 @@ corrects a release check and changes no shipped code. The tag
 points at the release-notes commit whose only parent is that commit, and the published binaries are
 built there, so they report build 275 and the notes commit. The two commits differ only in Markdown
 under `docs/`. The [readiness record](build-log/2026-12-22-rc4-readiness.md) (RCF-V1-003) holds the
-result of every readiness item and lists the checks that remain before publication.
+result of every readiness item and lists the checks that remained before publication. The
+[publication record](build-log/2026-12-22-rc4-publication.md) gives their results.
 
 The owner waived three readiness items for rc.4 only (chat, 2026-12-22: "do it"). Each stays
 required for 1.0:
@@ -92,6 +93,10 @@ with every passage verified, and the DCS-V1-404 ranking evaluation was identical
 - **Toolchain.** Built with go1.27.5 ([decision 0602](decisions/0602-go-1-27-5-revision-admitted-2026-12-20.md)).
 
 ### Removed since rc.3
+
+The owner narrowed 1.0 to three products on 2026-11-09: testing, documentation and task management
+([PRODUCT-PLAN-1.0](specs/PRODUCT-PLAN-1.0.md), G22 to G27). These commands and tools fell outside
+that scope and cost build time, test time and review attention, so they were removed.
 
 The commands were `experimental`. The MCP tool name `corvint.test_validity` was `stable` in rc.3 and
 is removed all the same. Nothing replaces any of them.
