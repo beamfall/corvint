@@ -183,3 +183,7 @@ Narrowing those two entries is separate work; this change leaves both rules alon
 2026-12-23: the owner accepted `SATS-V0-770` and a second readable framework in `SATS-V0-766`,
 `Mercury.framework`, which `xcodebuild` also loads. The profile now reads those two and nothing else
 below `/Library/Apple`.
+
+2026-12-23: the owner approved new wording for one sentence of `SATS-V0-770`, the one on the two kinds
+of target that are still missed when another target records the linked file name. It now excepts the
+targets that `SATS-V0-796` reaches. The code already did this and did not change.

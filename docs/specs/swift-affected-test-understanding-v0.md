@@ -270,7 +270,8 @@ a complete executable plan. An absent shared scheme or XCUITest app-host edge is
   review-guidance affected section and the ownership audit. Path impact, indexing and every other
   reader build the scanner-only plugin (`New`), so no read pays a manifest compile. Rollback: build
   the planning plugin with `New` instead of `Described`, which restores the scanner alone.
-- `SATS-V0-770`: (accepted 2026-12-23 by the owner; V1-5808; delivery experimental) A SwiftPM target that
+- `SATS-V0-770`: (accepted 2026-12-23 by the owner; amended 2026-12-23 by the owner; V1-5808; delivery
+  experimental) A SwiftPM target that
   compiles no Swift file (a C, C++ or Objective-C `target`, `executableTarget` or `testTarget`, or a
   `systemLibrary`) MUST stay a `swift:spm:` unit. It keeps no path, because the C-family plugin
   owns its files. It MUST keep every declared dependency as an edge, and an edge to every unit that
@@ -341,7 +342,8 @@ a complete executable plan. An absent shared scheme or XCUITest app-host edge is
   selected nothing and reported no unknown. Known unknowns: a header search path outside the target
   directory is covered only by the C-family include edges. A framework named only in `OTHER_LDFLAGS`
   is not seen. Whether a remote package really holds a product is not checked. When another target
-  records the linked file name, two kinds of target that make the same product are still missed: one
+  records the linked file name, two kinds of target that make the same product are still missed,
+  unless `SATS-V0-796` reaches them by one of their names or because their names are open: one
   of the same project whose recorded name differs in more than case or extension and holds no build
   setting, and one of another project that records any other file name or none. A linked product is
   also missed when its reference reaches the products directory another way: through its group,

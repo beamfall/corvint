@@ -457,18 +457,32 @@ func TestAMatchKeepsTheProjectsOwnProducts_SATSV0770(t *testing.T) {
 `
 	)
 	for _, own := range []bool{false, true} {
-		for recorded, reached := range map[string]bool{
-			"":                            true,
-			`"$(PRODUCT_NAME).framework"`: true,
-			`"${PRODUCT_NAME}.framework"`: true,
-			"lib.framework":               true,
-			"Lib.a":                       true,
-			"Other.framework":             true, // SATS-V0-796: by the target's name
+		for _, row := range []struct {
+			maker, recorded string
+			reached         bool
+		}{
+			{"Lib", "", true},
+			{"Lib", `"$(PRODUCT_NAME).framework"`, true},
+			{"Lib", `"${PRODUCT_NAME}.framework"`, true},
+			{"Lib", "lib.framework", true},
+			{"Lib", "Lib.a", true},
+			{"Lib", "Other.framework", true}, // SATS-V0-796: by the target's name
+			// Kit is not named after the linked file, so its name adds no edge.
+			// The two build settings also leave its names open (SATS-V0-796);
+			// only mayMake reaches the other three.
+			{"Kit", "", true},
+			{"Kit", `"$(PRODUCT_NAME).framework"`, true},
+			{"Kit", `"${PRODUCT_NAME}.framework"`, true},
+			{"Kit", "lib.framework", true},
+			{"Kit", "LIB.a", true},
+			{"Kit", "Other.framework", false},
 		} {
-			name := fmt.Sprintf("Lib records %q, own project matches %v", recorded, own)
+			recorded, reached := row.recorded, row.reached
+			name := fmt.Sprintf("%s records %q, own project matches %v", row.maker, recorded, own)
 			root := xcodeChain(t, "", link)
 			app, far := readFixture(t, root, "App.xcodeproj/project.pbxproj"), readFixture(t, root, "Far.xcodeproj/project.pbxproj")
 			app = strings.Replace(app, "31, ); dependencies = ("+xcodeID+"51, );", "31, "+xcodeID+"38, ); dependencies = ();", 1)
+			app = strings.Replace(app, "name = Lib;", "name = "+row.maker+";", 1)
 			if recorded == "" {
 				app = strings.Replace(app, "productReference = "+xcodeID+"16; ", "", 1)
 			} else {
@@ -493,7 +507,7 @@ func TestAMatchKeepsTheProjectsOwnProducts_SATSV0770(t *testing.T) {
 			reaches(t, name, root, matching, appTests, false)
 			got, plan := selectedSwift(t, root, "Lib.swift")
 			if slices.Contains(got, appTests) != reached || bears(plan, FrontierUnresolvedDependency) {
-				t.Errorf("%s: a change to Lib selected %q, unknown %+v, want AppTests %v", name, got, plan.Unknown, reached)
+				t.Errorf("%s: a change to Lib.swift selected %q, unknown %+v, want AppTests %v", name, got, plan.Unknown, reached)
 			}
 			// A target that records an unrelated name stays unreached.
 			if got, _ := selectedSwift(t, root, "Alone.swift"); slices.Contains(got, appTests) != own {
