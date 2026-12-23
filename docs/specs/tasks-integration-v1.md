@@ -167,6 +167,10 @@ wrapper runs later, or a program name put together at run time. It does not see 
 - one in Markdown or a JSON string with only the product name in backticks;
 - one in a heading or comment inside a Markdown code block;
 - one behind a word such as "and", "with" or "the" in a quoted string;
+- a lookup with `command -v` or `which` in a command substitution, after an unpaired `)` there, such
+  as one in quotes or in a `case` branch;
+- one straight after an escape that ends in a letter or digit, other than `\n`, `\r` and `\t`, such
+  as `\u000a` or a colour code;
 - one in a code comment that a tool runs, such as `//go:generate`.
 
 It also passes a few mentions that the proposed text does not allow, among them the bare name behind
