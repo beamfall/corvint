@@ -292,7 +292,8 @@ or Cucumber scenarios.
   or path, a path from `.` or `/`, a receiver, a modifier, a line with `;`, a line that the line
   before or after it may continue, a line that also holds a quoted `require`, `require_relative` or
   `load`, or a line below a heredoc, an unclosed string or percent literal, `=begin` or `__END__`)
-  SHALL raise the located `ruby:dynamic-load`. Evidence: `TestAFPV0119AutoloadOfAProjectFileIsAnEdge`. Rollback:
+  SHALL raise the located `ruby:dynamic-load`, within the stated limit on finding an unclosed string
+  (see "Autoload edge failure modes"). Evidence: `TestAFPV0119AutoloadOfAProjectFileIsAnEdge`. Rollback:
   drop the `literalAutoload` branch of `scanLoads`.
 
 ### Autoload edge failure modes
@@ -303,6 +304,11 @@ or Cucumber scenarios.
   unterminated heredoc stays unmasked: both can add false advisory edges, which only widen
   selection (RUBY-AFFECTED-V0-043). A quote inside a `/.../` regex literal that is not in an operand
   position (`x.split /'/`) still opens a string in the literal mask (RUBY-AFFECTED-V0-044).
+- An unclosed string is found by pairing quotes (AFP-V0-119). A quote inside a regex, a `?"`
+  character, a closed percent literal such as `%q(it's)` or an interpolation can be paired wrongly.
+  A line of an evaluated string below it that reads as a whole `autoload` statement is then an edge
+  with no reason. If the code changes that string before it runs, the file it really loads is not
+  reported and its tests can be missed.
 - A constant defined outside an observed `.rb` file (gem, engine, generated code) has no edge; the
   referencing test still selects on its own file and on boot/support edges, and an unmapped
   association raises the frontier.
