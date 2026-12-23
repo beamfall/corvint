@@ -414,3 +414,98 @@ func TestTreeDeclarationUnreadable_AFPV03305(t *testing.T) {
 		t.Fatal("unknown base reused the prior plan's comparison")
 	}
 }
+
+func TestUnevaluatedReadScopePredicates_V15528(t *testing.T) {
+	const valid = `{"reason":"guard/guard_test.go reads cmd/","contentPredicate":"forbidden","samples":["forbidden"]}`
+	graph := treeGuardGraph(t, valid)
+
+	// Evaluated non-match: not selected, no note.
+	clean := fstest.MapFS{"cmd/a.txt": {Data: []byte("ordinary")}}
+	nonMatch := graph.WithReadScopeSources(affected.FSSource(clean), affected.FSSource(clean), []string{"cmd/a.txt"})
+	plan := affected.Select(nonMatch, []string{"cmd/a.txt"})
+	if slices.ContainsFunc(plan.Selected, func(s affected.Selection) bool { return s.UnitID == treeGuardID }) {
+		t.Fatal("non-matching clean file selected guard")
+	}
+	if notes := nonMatch.UnevaluatedReadScopePredicates(plan); len(notes) != 0 {
+		t.Fatalf("non-matching file emitted notes: %+v", notes)
+	}
+
+	// Evaluated match: selected, no note.
+	matching := fstest.MapFS{"cmd/a.txt": {Data: []byte("forbidden")}}
+	matched := graph.WithReadScopeSources(affected.FSSource(matching), affected.FSSource(matching), []string{"cmd/a.txt"})
+	plan = affected.Select(matched, []string{"cmd/a.txt"})
+	if !slices.ContainsFunc(plan.Selected, func(s affected.Selection) bool { return s.UnitID == treeGuardID }) {
+		t.Fatal("matching clean file omitted guard")
+	}
+	if notes := matched.UnevaluatedReadScopePredicates(plan); len(notes) != 0 {
+		t.Fatalf("evaluated match emitted notes: %+v", notes)
+	}
+
+	// Unloaded sources, nil sources, binary content, and unreadable endpoints:
+	// reader stays selected and emits one explicit note naming path and scope.
+	cases := []struct {
+		name  string
+		graph *affected.Graph
+	}{
+		{name: "sources not loaded", graph: graph},
+		{name: "nil sources", graph: graph.WithReadScopeSources(nil, nil, []string{"cmd/a.txt"})},
+		{name: "binary content", graph: graph.WithReadScopeSources(
+			affected.FSSource(fstest.MapFS{"cmd/a.txt": {Data: []byte("\x00ordinary")}}),
+			affected.FSSource(fstest.MapFS{"cmd/a.txt": {Data: []byte("\x00ordinary")}}),
+			[]string{"cmd/a.txt"},
+		)},
+		{name: "missing endpoint", graph: graph.WithReadScopeSources(
+			affected.FSSource(fstest.MapFS{}),
+			affected.FSSource(clean),
+			[]string{"cmd/a.txt"},
+		)},
+	}
+	for _, side := range []string{"base", "head"} {
+		reached := false
+		base, head := fs.FS(clean), fs.FS(clean)
+		failure := deniedScopeFS{clean, &reached, "cmd/a.txt"}
+		if side == "base" {
+			base = failure
+		} else {
+			head = failure
+		}
+		injected := graph.WithReadScopeSources(affected.FSSource(base), affected.FSSource(head), []string{"cmd/a.txt"})
+		if !reached {
+			t.Fatalf("%s permission failure was not reached", side)
+		}
+		cases = append(cases, struct {
+			name  string
+			graph *affected.Graph
+		}{name: "unreadable " + side, graph: injected})
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			p := affected.Select(tc.graph, []string{"cmd/a.txt"})
+			if !slices.ContainsFunc(p.Selected, func(s affected.Selection) bool { return s.UnitID == treeGuardID }) {
+				t.Fatal("guard was dropped when predicate could not be evaluated")
+			}
+			notes := tc.graph.UnevaluatedReadScopePredicates(p)
+			if len(notes) != 1 || notes[0].UnitID != treeGuardID || notes[0].Tree != "cmd/" || notes[0].Path != "cmd/a.txt" || notes[0].Reason == "" {
+				t.Fatalf("notes = %+v, want one note for %s on cmd/ for cmd/a.txt", notes, treeGuardID)
+			}
+		})
+	}
+
+	// Plain overlapping read scope already selects the path unconditionally,
+	// so no unevaluated-predicate note is emitted.
+	overlap := treeGuardFiles(valid)
+	overlap[affected.ReadScopesPath].Data = []byte(`{"profile":"corvint-test-read-scopes/0","packages":{"guard":["cmd/","cmd/special/"]}}`)
+	overlap["guard/guard_test.go"].Data = []byte("package guard\nimport \"testing\"\nfunc TestGuard(t *testing.T) {}\n")
+	overlapGraph, err := affected.BuildFS(overlap, golang.New())
+	if err != nil {
+		t.Fatal(err)
+	}
+	overlapGraph = overlapGraph.WithReadScopeSources(nil, nil, []string{"cmd/special/a.txt"})
+	overlapPlan := affected.Select(overlapGraph, []string{"cmd/special/a.txt"})
+	if !slices.ContainsFunc(overlapPlan.Selected, func(s affected.Selection) bool { return s.UnitID == treeGuardID }) {
+		t.Fatal("plain overlapping scope excluded guard")
+	}
+	if notes := overlapGraph.UnevaluatedReadScopePredicates(overlapPlan); len(notes) != 0 {
+		t.Fatalf("plain overlapping scope emitted predicate-not-evaluated notes: %+v", notes)
+	}
+}

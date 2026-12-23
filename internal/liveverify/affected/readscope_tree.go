@@ -173,6 +173,18 @@ type readScopeInputs struct {
 // WithReadScopeSources observes each required file or listing once. No
 // revision data enters the reusable graph cache (AFP-V0-3303).
 func (graph *Graph) WithReadScopeSources(base, head *Source, dirty []string) *Graph {
+	return graph.withReadScopeSources(base, head, dirty, false)
+}
+
+// WithReadScopeProbeSources observes the endpoints of probed paths. A probe
+// names a path, not a change, so equal endpoints of a listing or of the trees
+// declaration are no evidence that the probed change would leave them equal:
+// both stay unknown, and only file content is compared.
+func (graph *Graph) WithReadScopeProbeSources(base, head *Source, probed []string) *Graph {
+	return graph.withReadScopeSources(base, head, probed, true)
+}
+
+func (graph *Graph) withReadScopeSources(base, head *Source, dirty []string, probe bool) *Graph {
 	copied := *graph
 	inputs := &readScopeInputs{content: map[string]DriverRevision{}, attempted: map[string]bool{}, listing: map[string]bool{}}
 	copied.readScopeInputs = inputs
@@ -185,7 +197,7 @@ func (graph *Graph) WithReadScopeSources(base, head *Source, dirty []string) *Gr
 	if slices.Contains(dirty, ReadScopeTreesPath) {
 		before, _ := readScopeTrees(base)
 		after, _ := readScopeTrees(head)
-		if before != nil && after != nil {
+		if before != nil && after != nil && !(probe && reflect.DeepEqual(before, after)) {
 			inputs.priorTrees, inputs.trees = before, after
 		}
 	}
@@ -197,7 +209,7 @@ func (graph *Graph) WithReadScopeSources(base, head *Source, dirty []string) *Gr
 					continue
 				}
 				if rule.ListingOnly {
-					if !listed[rule.Tree] {
+					if !probe && !listed[rule.Tree] {
 						listed[rule.Tree] = true
 						directory := strings.TrimSuffix(rule.Tree, "/")
 						before, errBefore := base.ReadDir(directory)
@@ -335,33 +347,155 @@ func (graph *Graph) treeReadScopeCause(id, directory string, unit Unit, name str
 }
 
 func (graph *Graph) treeScopeBears(rule ReadScopeTree, name string) bool {
-	// A record for the tree itself or an ancestor has no ordinary child
-	// change kind. In particular, never exclude a directory/symlink swap.
-	if name == strings.TrimSuffix(rule.Tree, "/") || strings.HasPrefix(rule.Tree, name+"/") {
-		return true
-	}
-	if rule.Validate() != nil || graph.readScopeInputs == nil {
-		return true
-	}
 	if rule.ListingOnly {
+		// A record for the tree itself or an ancestor has no ordinary child
+		// change kind. In particular, never exclude a directory/symlink swap.
+		if name == strings.TrimSuffix(rule.Tree, "/") || strings.HasPrefix(rule.Tree, name+"/") {
+			return true
+		}
+		if rule.Validate() != nil || graph.readScopeInputs == nil {
+			return true
+		}
 		changed, known := graph.readScopeInputs.listing[rule.Tree]
 		return !known || changed
 	}
+	bears, _ := graph.treeScopeContentVerdict(rule, name)
+	return bears
+}
+
+func (graph *Graph) treeScopeContentVerdict(rule ReadScopeTree, name string) (bears bool, notEvaluated string) {
+	// A record for the tree itself or an ancestor has no ordinary child
+	// change kind. In particular, never exclude a directory/symlink swap.
+	if name == strings.TrimSuffix(rule.Tree, "/") || strings.HasPrefix(rule.Tree, name+"/") {
+		return true, "path names the scope directory or an ancestor"
+	}
+	if rule.Validate() != nil {
+		return true, "contentPredicate rule is invalid"
+	}
 	inputs := graph.readScopeInputs
+	if inputs == nil {
+		return true, "base and working-tree content sources were not loaded"
+	}
+	if graph.sparse || inputs.base == nil || inputs.head == nil {
+		return true, "base or working-tree content source is unavailable"
+	}
 	inputs.mu.Lock()
 	revision, known := inputs.content[name]
 	inputs.mu.Unlock()
 	if !known || !revision.BaseExists || !revision.HeadExists {
-		return true
+		return true, "base or working-tree content could not be read"
 	}
 	predicate, err := regexp.Compile(rule.ContentPredicate)
 	if err != nil {
-		return true
+		return true, "contentPredicate failed to compile"
 	}
 	for _, body := range [][]byte{revision.Base, revision.Head} {
-		if !utf8.Valid(body) || bytes.IndexByte(body, 0) >= 0 || predicate.Match(body) {
-			return true
+		if !utf8.Valid(body) || bytes.IndexByte(body, 0) >= 0 {
+			return true, "content is binary or not valid UTF-8"
+		}
+		if predicate.Match(body) {
+			return true, ""
 		}
 	}
-	return false
+	return false, ""
+}
+
+// ReadScopePredicateNote records one selected unit whose content-predicate
+// read scope holds a dirty path the predicate was not evaluated on, so that
+// path alone keeps the reader selected.
+type ReadScopePredicateNote struct {
+	UnitID string
+	Tree   string
+	Path   string
+	Reason string
+	More   int // further dirty paths with the same tree and reason
+}
+
+// UnevaluatedReadScopePredicates reports, in plan selection order, every
+// selected reader a dirty path keeps because its content predicate could not
+// be evaluated on that path, whatever path the reader's witness names. Paths
+// that share a reader, tree and reason share one note, which names the first
+// and counts the rest.
+func (graph *Graph) UnevaluatedReadScopePredicates(plan Plan) []ReadScopePredicateNote {
+	if graph == nil {
+		return nil
+	}
+	var notes []ReadScopePredicateNote
+	for _, selection := range plan.Selected {
+		unit, ok := graph.units[selection.UnitID]
+		if !ok || !unit.ReadScoped || len(unit.ReadScopeTrees) == 0 {
+			continue
+		}
+		files := append(append([]string(nil), unit.Sources...), unit.Tests...)
+		if len(files) == 0 {
+			continue
+		}
+		directory := relativeDirectory(files[0])
+		if strings.HasPrefix(unit.ID, "shell:") && directory != "." {
+			directory = ""
+		}
+		if directory == "." {
+			continue
+		}
+		first := len(notes)
+		for _, name := range plan.Dirty {
+			if name == ReadScopesPath || name == ReadScopeTreesPath || name == ShellReadScopesPath || name == directory || strings.HasPrefix(name, directory+"/") {
+				continue
+			}
+			note, ok := graph.unevaluatedTreeScopeNote(unit, name)
+			if !ok {
+				continue
+			}
+			same := slices.IndexFunc(notes[first:], func(other ReadScopePredicateNote) bool {
+				return other.Tree == note.Tree && other.Reason == note.Reason
+			})
+			if same < 0 {
+				notes = append(notes, note)
+			} else {
+				notes[first+same].More++
+			}
+		}
+	}
+	return notes
+}
+
+func (graph *Graph) unevaluatedTreeScopeNote(unit Unit, name string) (ReadScopePredicateNote, bool) {
+	var first ReadScopePredicateNote
+	var hasUnevaluated bool
+	for _, entry := range unit.ReadScope {
+		if !scopeEntryHolds(entry, name) {
+			continue
+		}
+		rule, hasRule := readScopeTreeRule(unit.ReadScopeTrees, entry)
+		if !hasRule {
+			return ReadScopePredicateNote{}, false
+		}
+		if rule.ListingOnly {
+			if graph.treeScopeBears(rule, name) {
+				return ReadScopePredicateNote{}, false
+			}
+			continue
+		}
+		bears, notEvaluated := graph.treeScopeContentVerdict(rule, name)
+		if !bears {
+			continue
+		}
+		if notEvaluated == "" {
+			return ReadScopePredicateNote{}, false
+		}
+		if !hasUnevaluated {
+			first = ReadScopePredicateNote{UnitID: unit.ID, Tree: rule.Tree, Path: name, Reason: notEvaluated}
+			hasUnevaluated = true
+		}
+	}
+	return first, hasUnevaluated
+}
+
+func readScopeTreeRule(rules []ReadScopeTree, entry string) (ReadScopeTree, bool) {
+	for _, rule := range rules {
+		if rule.Tree == entry {
+			return rule, true
+		}
+	}
+	return ReadScopeTree{}, false
 }
