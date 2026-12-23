@@ -43,5 +43,8 @@ Each task names its requirement IDs and its proof.
    early-run tests; four held-out verdicts at the RC SHA.
    Open: the gate code, `held-out-run.sh` and their tests are delivered; the four verdicts are
    NOT_RUN.
+- [ ] 8a Corvint setups: write one procedure and commit it with its SHA-256 before the first setup;
+   write the setup record; make the fault runs, the replay and the reports use the recorded setup.
+   Requirements: PRR-V1-012. Proof: the committed hash and a test that a changed setup is refused.
 - [ ] 9 Build-log entry; complete the ticket through the Tasks gate. Proof: `receipt audit`.
    Open: the entry is `docs/build-log/2026-12-22-proof-repositories.md`; the ticket stays open.

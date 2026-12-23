@@ -13,7 +13,7 @@ PROD-TEST-011	docs/specs/PRODUCT-PLAN-1.0.md	(accepted, decision 0596; V1-5272) 
 PROD-TEST-012	docs/specs/PRODUCT-PLAN-1.0.md	(accepted, decision 0596; V1-5272) Continuous integration MUST run the same plan	owner	decision 0596; V1-5272
 PROD-TEST-013	docs/specs/PRODUCT-PLAN-1.0.md	(accepted, decision 0596; V1-5272) `CORVINT_SELECTION=full`, set globally or for	owner	decision 0596; V1-5272
 PROD-TEST-014	docs/specs/PRODUCT-PLAN-1.0.md	(accepted, decision 0596; V1-5272) Before the RC, each blocking runner MUST pass	owner	decision 0596; V1-5272
-PROD-TEST-015	docs/specs/PRODUCT-PLAN-1.0.md	(accepted, decision 0596; V1-5272) Corvint MUST report selection size and	owner	decision 0596; V1-5272
+PROD-TEST-015	docs/specs/PRODUCT-PLAN-1.0.md	(accepted, decision 0596; amended by the owner, 2026-12-23; V1-5272) Corvint	owner	decision 0596; 2026-12-23; V1-5272
 PROD-TEST-016	docs/specs/PRODUCT-PLAN-1.0.md	(accepted, decision 0596; V1-5272) Go, Vitest, Jest and pytest MUST each narrow	owner	decision 0596; V1-5272
 PROD-TEST-017	docs/specs/PRODUCT-PLAN-1.0.md	(accepted, decision 0596; V1-5272) An explicit `corvint inventory refresh` step	owner	decision 0596; V1-5272
 PROD-TEST-018	docs/specs/PRODUCT-PLAN-1.0.md	(accepted, decision 0596; V1-5272) An E2E test linked to no flow MUST always run	owner	decision 0596; V1-5272
@@ -7714,13 +7714,14 @@ PRR-V1-001	docs/specs/proof-repositories-v1.md	(proposed 2026-11-09; delivery pa
 PRR-V1-002	docs/specs/proof-repositories-v1.md	(proposed 2026-11-09; delivery partial) Seven named repositories	unrecorded	-
 PRR-V1-003	docs/specs/proof-repositories-v1.md	(proposed 2026-11-09; delivery partial) Manifest pins everything	unrecorded	-
 PRR-V1-004	docs/specs/proof-repositories-v1.md	(proposed 2026-11-09; delivery partial) Four held-out repositories, drawn from	unrecorded	-
-PRR-V1-005	docs/specs/proof-repositories-v1.md	(proposed 2026-11-09; delivery experimental) Untouched means untouched	unrecorded	-
+PRR-V1-005	docs/specs/proof-repositories-v1.md	(proposed 2026-11-09; amended 2026-12-23; delivery experimental) Untouched means	unrecorded	-
 PRR-V1-006	docs/specs/proof-repositories-v1.md	(proposed 2026-11-09; delivery not-started) One hundred frozen faults per held-o	unrecorded	-
 PRR-V1-007	docs/specs/proof-repositories-v1.md	(proposed 2026-11-09; delivery partial) No flows on held-out repositories	unrecorded	-
-PRR-V1-008	docs/specs/proof-repositories-v1.md	(proposed 2026-11-09; delivery partial) Held-out blocking conditions	unrecorded	-
+PRR-V1-008	docs/specs/proof-repositories-v1.md	(proposed 2026-11-09; amended 2026-12-23; delivery partial) Held-out blocking co	unrecorded	-
 PRR-V1-009	docs/specs/proof-repositories-v1.md	(proposed 2026-11-09; delivery partial) Where and when held-out runs happen	unrecorded	-
 PRR-V1-010	docs/specs/proof-repositories-v1.md	(proposed 2026-11-09; delivery partial) Swaps are made by rule and reported	unrecorded	-
 PRR-V1-011	docs/specs/proof-repositories-v1.md	(proposed 2026-11-09; delivery experimental) Held-out candidate pools	unrecorded	-
+PRR-V1-012	docs/specs/proof-repositories-v1.md	(accepted by the owner, 2026-12-23; V1-5827; delivery not-started) A proof repos	owner	2026-12-23; V1-5827
 PT-V0-001	docs/specs/proof-tour-v0.md	The fresh tour MUST create a labelled disposable synthetic Git fixture in a new	unrecorded	-
 PT-V0-002	docs/specs/proof-tour-v0.md	The tour MUST execute actual installed Corvint query/context/impact/affected and	unrecorded	-
 PT-V0-003	docs/specs/proof-tour-v0.md	The producer MUST derive the exact documented canonical diff profile, use	unrecorded	-

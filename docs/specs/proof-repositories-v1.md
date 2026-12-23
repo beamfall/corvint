@@ -23,7 +23,7 @@ Authoritative inputs: change folder `docs/specs/openspec/changes/proof-repositor
 
 The release owner needs the 1.0 selection claims measured on public repositories that Corvint does
 not control: seven named ones used for tuning and published numbers, and four held-out ones that
-nobody chose by hand. This spec is the canonical home of PRR-V1-001 to PRR-V1-011, copied from the
+nobody chose by hand. This spec is the canonical home of PRR-V1-001 to PRR-V1-012, copied from the
 change's spec delta. Decisions, failure modes and open questions stay in the change's `design.md`,
 which owns them. Each delivery is recorded in one `docs/build-log/YYYY-MM-DD-<slug>.md` entry.
 
@@ -208,14 +208,15 @@ pool; A14 (decided 2026-11-09 under R42) added helm/helm with alternate go-task/
 - WHEN a draw is requested with the clone's own path or `file://` URL as the remote
 - THEN it refuses with `candidate-tag-not-pushed`
 
-- `PRR-V1-005`: (proposed 2026-11-09; delivery experimental) Untouched means untouched
+- `PRR-V1-005`: (proposed 2026-11-09; amended 2026-12-23; delivery experimental) Untouched means untouched
 
 A held-out repository or pool entry MUST have had no Corvint run, configuration, flow or fix keyed
 to it before its pool is sealed. go-chi/chi MUST be excluded because run-001 used it. Every pool
 entry MUST then stay untouched from the seal until the draw, and a drawn repository until its first
-qualification run; the planned qualification work on a drawn repository (its pin, checks, fault set
-and replay list) is the only exception. A drawn repository touched in that period MUST be recorded
-as void and MUST NOT be replaced. (G12; owner decision H3 (2026-11-10))
+qualification run; the planned qualification work on a drawn repository (its pin, checks,
+Corvint setup under PRR-V1-012, fault set and replay list) is the only exception. A drawn repository
+touched in that period MUST be recorded as void and MUST NOT be replaced. (G12; owner decision H3
+(2026-11-10); the setup accepted by the owner, 2026-12-23)
 
 **Scenario: Previously used repository**
 - GIVEN go-chi/chi in a proposed Go pool
@@ -249,7 +250,7 @@ Held-out runs MUST use no flow declarations and MUST run E2E tests unnarrowed. (
 - WHEN the plan is computed
 - THEN every E2E test is selected with reason `held-out-unnarrowed`
 
-- `PRR-V1-008`: (proposed 2026-11-09; delivery partial) Held-out blocking conditions
+- `PRR-V1-008`: (proposed 2026-11-09; amended 2026-12-23; delivery partial) Held-out blocking conditions
 
 A held-out result MUST block the release on more than 3 confirmed misses in N = 100 (reported with
 the 95 percent Wilson interval), on excluded tests above 5 percent of the suite, on refusals above
@@ -258,6 +259,10 @@ be reported and MUST NOT block. Each confirmed held-out miss within the bound MU
 with its Wilson interval, filed as a P1 ticket and fixed by widening before the release candidate;
 the seven named repositories' fault sets allow zero known misses. (G12, owner decision R19
 (2026-11-09), settled release-tasks S6, R42 (panel pick) A9)
+
+A refusal is a case with a confirmed kill and no narrowed plan: the plan is UNKNOWN or selects the
+whole suite. The share is refusals over refusals plus counted cases. A whole-suite plan is not
+over-selection. (accepted by the owner, 2026-12-23)
 
 **Scenario: Refusal ceiling**
 - GIVEN 26 of 100 cases refused on a held-out repository
@@ -336,6 +341,50 @@ pool MUST NOT change; the draw (PRR-V1-004) reads it as sealed.
 - WHEN the pool file differs from its hash
 - THEN the draw refuses with `pool-hash-mismatch`
 
+- `PRR-V1-012`: (accepted by the owner, 2026-12-23; V1-5827; delivery not-started) A proof repository
+  may carry a Corvint setup
+
+A named or held-out repository MAY be measured with a Corvint setup: the declaration files under
+`.corvint/` that a project adopting Corvint would commit, and the repository's own locked
+dependencies, installed.
+
+The setup MUST be written by one written procedure, the same for all repositories, committed with
+its SHA-256 before the first setup is written. The procedure MUST read only the repository at its
+pinned commit and Corvint's documentation at the candidate tag. It MUST NOT name a pool entry, MUST
+NOT be tried on one before the first held-out setup is written, and MUST NOT change from then on.
+
+Every declaration MUST be true of the repository, with its evidence recorded. A declaration made
+only to remove a refusal MUST NOT be used. When a declaration is false at a measured commit, a miss
+in that case stays a miss; a case without a miss counts as a refusal.
+
+Flow declarations follow PRR-V1-003. The setup of a held-out repository MUST NOT contain flow
+declarations (PRR-V1-007), and MUST be written without sight of any Corvint result on that
+repository.
+
+The setup MUST be committed, and its SHA-256 recorded in a setup record committed beside the
+repository's pre-registration (FIH-V1-001), before the fault set is generated or the replay list is
+built. A changed setup of a named repository MUST be added to that record as a new version before
+anything is rerun; the pre-registration does not change. The same files MUST be laid unchanged over
+every measured commit and MUST NOT count as changed paths.
+
+A change to the setup of a named repository after a result voids every result of that repository.
+The fault set and replay list stay, and the report MUST list each setup version and why it changed.
+A held-out setup MUST NOT be changed after its first result. If it is, the first result stands and
+counts, and no later result replaces it.
+
+A held-out repository rerun after a fix prompted by its result MUST be labelled `refit`. The report
+MUST publish the setup and state that the results hold for a repository with it.
+
+**Scenario: Setup changed after the held-out result**
+- GIVEN a held-out repository with a first result
+- WHEN its setup is changed and it is run again
+- THEN the first result stands and counts, and the later run does not replace it
+
+**Scenario: Declaration false at a measured commit**
+- GIVEN a setup declaration that is false at a measured commit, and a case there without a miss
+- WHEN the case is counted
+- THEN it counts as a refusal
+
 ## Limits
 
 - PRR-V1-010, a primary that cannot be measured: the tool checks that the source URL is a GitHub
@@ -381,6 +430,7 @@ pool MUST NOT change; the draw (PRR-V1-004) reads it as sealed.
 | PRR-V1-009 | 8 | `heldout.go`, `held-out-run.sh`; no held-out run yet | `TestHeldOutScript_PRR_V1_007_008_009`, `TestHeldoutRunIsBound_PRR_V1_009`, `TestHeldoutGate_PRR_V1_007_009`, `TestGateRecordBindsRun_PRR_V1_009`, `TestRealVerdictNeedsGate_PRR_V1_008_009` |
 | PRR-V1-010 | 4 | `rule.go`; five swaps recorded, Playwright by the owner's answer | `TestSwap_PRR_V1_002_010`, `TestSwapEvidenceFails_PRR_V1_010`, `TestSwapUnmeasurable_PRR_V1_010`, `TestHashRuleChecksSwaps_PRR_V1_002_010` |
 | PRR-V1-011 | 5 | `pools.go`; four pools sealed 2026-12-22 | `TestSealedPoolUnchanged_PRR_V1_011`, `TestSealCommand_PRR_V1_011`, `TestCommittedRecords_PRR_V1_002_PRR_V1_011`, `TestSupersededDraftIsNoSeal_PRR_V1_011`, `TestCommittedSealBinds_PRR_V1_011`, `TestUnreadableSealRefused_PRR_V1_011` |
+| PRR-V1-012 | 8a | none; the setup procedure and the tool work are open | NOT_RUN |
 
 Implementation files are in `tools/proof-repositories/`. The delivery record is
 `docs/build-log/2026-12-22-proof-repositories.md`.

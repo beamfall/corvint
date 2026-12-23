@@ -723,11 +723,13 @@ Also part of the bar (owner decisions of 2026-11-09).
   - Acceptance evidence at 1.0: per runner, the frozen hashed case manifest and the result record,
     with the release wording of "The 1.0 bar".
 
-- `PROD-TEST-015`: (accepted, decision 0596; V1-5272) Corvint MUST report selection size and
-  over-selection on a plain replay of merged PRs: 200 on Corvint, 100 on Beamfall and 50 on each of
-  the four drawn held-out repositories (owner decision H3 (2026-11-10)): the 50 most recent merged
-  PRs before each pin, the list frozen with the manifest (R42 (panel pick) A12; review completeness
-  F16). The replay does not count as miss proof.
+- `PROD-TEST-015`: (accepted, decision 0596; amended by the owner, 2026-12-23; V1-5272) Corvint
+  MUST report selection size on a plain replay of merged PRs: 200 on Corvint, 100 on Beamfall and
+  50 on each of the four drawn held-out repositories (owner decision H3 (2026-11-10)): the 50 most
+  recent merged PRs before each pin, the list frozen with the manifest (R42 (panel pick) A12;
+  review completeness F16); over-selection MUST be reported for each runner from its
+  fault-injection set, never from the replay (NMS-V1-010). The replay does not count as miss
+  proof.
   - Source: G3 (supersedes answer 5's N as a miss proof).
   - Intent: proposed. Delivery: not-started. State: MISSING.
   - Scenario: replay report.

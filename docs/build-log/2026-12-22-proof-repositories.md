@@ -222,3 +222,7 @@ specs and two `.corvint` lists changed.
 
 2026-12-23: the owner accepted the text of `PRR-V1-004` that refuses a second draw, with its four
 scenarios (V1-5827). The rest of `PRR-V1-004` keeps its status.
+
+2026-12-23: the owner accepted `PRR-V1-012`, the setup exception in `PRR-V1-005`, the definition of a
+refusal in `PRR-V1-008` and the replay wording of `PROD-TEST-015` (decision 0606). No setup and no
+procedure exists yet, and the tools do not read a setup.
