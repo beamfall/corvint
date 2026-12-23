@@ -283,3 +283,51 @@ func TestTIVV1004VitestDeclaredByPackageScript(t *testing.T) {
 	}
 	requireBinding(t, root, vitest, "src/a.test.ts")
 }
+
+// TJAA-V0-1164, TIV-V1-004: a Playwright config whose membership a spread of a package this tree
+// does not hold hides is listed from the listing's own projects, and the receipt says so.
+func TestTIVV1004PlaywrightListerSpreadBase(t *testing.T) {
+	root, git := gitRepo(t, map[string]string{
+		".gitignore":               "node_modules/\n",
+		"package-lock.json":        "{}\n",
+		"ui/playwright.config.js":  "var base = require('@example/base/lib/config');\nmodule.exports = { ...base, projects: [{ name: 'docs', testMatch: 'test/docs/**' }, { name: 'app', testMatch: 'test/app/**' }] };\n",
+		"ui/test/docs/a.test.ts":   "test('a', async () => {});\n",
+		"ui/test/app/b.test.ts":    "test('b', async () => {});\n",
+		"ui/test/app/unrelated.ts": "\n",
+	})
+	project := func(name string) map[string]any {
+		return map[string]any{"name": name, "testDir": filepath.Join(root, "ui"), "testMatch": []any{"test/" + name + "/**/*.test.ts"}, "testIgnore": []any{}}
+	}
+	suite := func(project, file, title string) map[string]any {
+		return map[string]any{"title": file, "file": file, "suites": []any{},
+			"specs": []any{map[string]any{"title": title, "file": file, "tests": []any{map[string]any{"projectName": project}}}}}
+	}
+	listing, err := json.Marshal(map[string]any{
+		"config": map[string]any{"configFile": filepath.Join(root, "ui", "playwright.config.js"), "rootDir": filepath.Join(root, "ui"), "shard": nil,
+			"argv":     []any{"node", "playwright", "test", "--list", "--reporter=json", "--config=playwright.config.js"},
+			"projects": []any{project("docs"), project("app")}},
+		"suites": []any{suite("docs", "test/docs/a.test.ts", "a"), suite("app", "test/app/b.test.ts", "b")},
+		"errors": []any{},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	listingFile := filepath.Join(t.TempDir(), "listing.json")
+	if err := os.WriteFile(listingFile, listing, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	stub(t, root, "ui/node_modules/.bin/playwright", "test --list --reporter=json --config=playwright.config.js", "cat '"+listingFile+"'")
+	inventory := refreshTwice(t, git, nil)
+	playwright := instanceByKey(t, inventory, "playwright@ui")
+	want := []Test{
+		{ID: "playwright:ui/test/app/b.test.ts::app::b", File: "ui/test/app/b.test.ts"},
+		{ID: "playwright:ui/test/docs/a.test.ts::docs::a", File: "ui/test/docs/a.test.ts"},
+	}
+	if got := testsOf(playwright); !reflect.DeepEqual(got, want) {
+		t.Fatalf("playwright tests %+v", got)
+	}
+	receipt := playwright.Lister.Receipt
+	if receipt == nil || !strings.Contains(receipt.Membership, "top-level spread ...base ") || !strings.Contains(receipt.Membership, "were read from the listing") {
+		t.Fatalf("receipt %+v", receipt)
+	}
+}

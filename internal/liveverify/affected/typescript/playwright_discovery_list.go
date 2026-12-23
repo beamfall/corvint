@@ -32,6 +32,7 @@ type playwrightListing struct {
 		RootDir    string         `json:"rootDir"`
 		Argv       []string       `json:"argv"`
 		Shard      jsontext.Value `json:"shard"`
+		Projects   jsontext.Value `json:"projects"`
 	} `json:"config"`
 	Suites []playwrightListSuite `json:"suites"`
 	Errors []jsontext.Value      `json:"errors"`
@@ -89,6 +90,12 @@ func PlaywrightDiscoveryFromLists(root, configPath, revision string, listing, un
 // grepped listing must still name configPath, and the receipt still binds configPath's bytes.
 // A wrapper without an ungrepped listing is refused (TJAA-V0-125).
 func PlaywrightDiscoveryFromWrappedLists(root, configPath, revision string, listing, ungrepped []byte, wrapper string) ([]byte, error) {
+	return playwrightDiscoveryFromLists(root, configPath, revision, listing, ungrepped, wrapper, nil)
+}
+
+// playwrightDiscoveryFromLists is PlaywrightDiscoveryFromWrappedLists that, when own is not nil,
+// lets own.projects decide the membership of a config the static profile cannot.
+func playwrightDiscoveryFromLists(root, configPath, revision string, listing, ungrepped []byte, wrapper string, own *playwrightOwnList) ([]byte, error) {
 	ungreppedConfig := configPath
 	if wrapper != "" {
 		if ungrepped == nil {
@@ -126,7 +133,12 @@ func PlaywrightDiscoveryFromWrappedLists(root, configPath, revision string, list
 		}
 	}
 	seen := grepped.pairs
-	configBytes, sourceDigest, omissions, err := observePlaywrightListMembership(root, configPath, seen, nil, cases, check)
+	membership := staticPlaywrightProjects
+	if own != nil {
+		own.root, own.realRoot, own.listed = root, realRoot, report.Config.Projects
+		membership = own.projects
+	}
+	configBytes, sourceDigest, omissions, err := observePlaywrightListMembership(root, configPath, membership, seen, nil, cases, check)
 	if err != nil {
 		return nil, err
 	}
@@ -207,8 +219,9 @@ func validatePlaywrightListing(root, configPath string, listing []byte) (playwri
 // source digest it observed. When cases is not nil, it holds each listed file's cases and an
 // omitted pair is classified against the project's grep/grepInvert instead of refused
 // outright (TJAA-V0-021); when cases is nil every omission is refused. A non-nil ungrepped check
-// is applied as checkPlaywrightListMembership describes (TJAA-V0-118..120).
-func observePlaywrightListMembership(root, configPath string, listed map[PlaywrightDiscoveryUnit]bool, revisionPaths []string, cases map[string][]playwrightListCase, ungrepped *playwrightUngreppedCheck) ([]byte, string, playwrightGrepOmissions, error) {
+// is applied as checkPlaywrightListMembership describes (TJAA-V0-118..120). membership reads the
+// config's projects.
+func observePlaywrightListMembership(root, configPath string, membership playwrightMembership, listed map[PlaywrightDiscoveryUnit]bool, revisionPaths []string, cases map[string][]playwrightListCase, ungrepped *playwrightUngreppedCheck) ([]byte, string, playwrightGrepOmissions, error) {
 	none := playwrightGrepOmissions{}
 	sourceDigest, err := ObservePlaywrightSources(root, configPath)
 	if err != nil {
@@ -218,7 +231,7 @@ func observePlaywrightListMembership(root, configPath string, listed map[Playwri
 	if err != nil || !utf8.Valid(configBytes) {
 		return nil, "", none, errors.New("playwright config is unreadable")
 	}
-	omissions, err := checkPlaywrightListMembership(root, configPath, configBytes, listed, cases, ungrepped)
+	omissions, err := checkPlaywrightListMembership(root, configPath, configBytes, membership, listed, cases, ungrepped)
 	if err != nil {
 		return nil, "", none, err
 	}
@@ -233,6 +246,10 @@ func observePlaywrightListMembership(root, configPath string, listed map[Playwri
 	return configBytes, sourceDigest, omissions, nil
 }
 
+// playwrightMembership reads the projects that decide a config's test membership and its global
+// testDir. dynamicGrep is as staticPlaywrightProjects takes it.
+type playwrightMembership func(configPath string, configBytes []byte, dynamicGrep bool) ([]PlaywrightProject, string, error)
+
 // staticPlaywrightProjects returns the projects whose test membership the static profile decides.
 // Only an unresolved browser identity or an unverified non-identity use value (TJAA-V0-054), which
 // do not decide file membership, are tolerated, and a
@@ -241,6 +258,11 @@ func observePlaywrightListMembership(root, configPath string, listed map[Playwri
 // tolerated as well (TJAA-V0-021).
 func staticPlaywrightProjects(configPath string, configBytes []byte, dynamicGrep bool) ([]PlaywrightProject, string, error) {
 	projects, globalTestDir, unknown := parsePlaywrightConfig(configPath, string(configBytes))
+	return staticPlaywrightMembership(projects, globalTestDir, unknown, dynamicGrep)
+}
+
+// staticPlaywrightMembership is staticPlaywrightProjects for a parsed config.
+func staticPlaywrightMembership(projects []PlaywrightProject, globalTestDir string, unknown []PlaywrightUnknown, dynamicGrep bool) ([]PlaywrightProject, string, error) {
 	grepDetails := map[string]bool{}
 	if dynamicGrep {
 		for _, project := range projects {
@@ -306,9 +328,9 @@ func checkPlaywrightRevisionMembership(root, configPath string, configBytes []by
 // classified by classifyPlaywrightGrepOmission (TJAA-V0-021) instead of refused. When ungrepped is
 // not nil it must name only selected pairs, and an omitted pair it verifies is explained before
 // that classification (TJAA-V0-118..120).
-func checkPlaywrightListMembership(root, configPath string, configBytes []byte, listed map[PlaywrightDiscoveryUnit]bool, cases map[string][]playwrightListCase, ungrepped *playwrightUngreppedCheck) (playwrightGrepOmissions, error) {
+func checkPlaywrightListMembership(root, configPath string, configBytes []byte, membership playwrightMembership, listed map[PlaywrightDiscoveryUnit]bool, cases map[string][]playwrightListCase, ungrepped *playwrightUngreppedCheck) (playwrightGrepOmissions, error) {
 	omissions := playwrightGrepOmissions{}
-	projects, globalTestDir, err := staticPlaywrightProjects(configPath, configBytes, cases != nil)
+	projects, globalTestDir, err := membership(configPath, configBytes, cases != nil)
 	if err != nil {
 		return omissions, err
 	}

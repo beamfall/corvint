@@ -1157,7 +1157,8 @@ func playwrightKeyValue(raw string, lexed playwrightLexed, index int, key string
 }
 
 // playwrightExportedConfig reports whether the object literal opening at index is the module's
-// `export default` value, directly or as the sole argument of `defineConfig(`.
+// `export default` or `module.exports =` value (TJAA-V0-1162), directly or as the sole argument of
+// `defineConfig(`.
 func playwrightExportedConfig(raw string, lexed playwrightLexed, index int) bool {
 	before := index
 	if open := lexed.parent[index]; open >= 0 {
@@ -1168,5 +1169,8 @@ func playwrightExportedConfig(raw string, lexed playwrightLexed, index int) bool
 		before = len(call) - len("defineConfig")
 	}
 	prefix := strings.TrimRight(raw[:before], " \t\r\n")
+	if _, end, commonJS, ok := playwrightConfigExport(raw); ok && commonJS {
+		return len(prefix) == end
+	}
 	return strings.HasSuffix(prefix, "export default") && (len(prefix) == len("export default") || !isIdentifier(prefix[len(prefix)-len("export default")-1]))
 }

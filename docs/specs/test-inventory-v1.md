@@ -186,7 +186,9 @@ Delivered by ticket V1-5406 (build-log `docs/build-log/2026-11-11-test-inventory
   `Minitest::Test`, otherwise file level); Vitest `vitest list --json`, Jest `jest --listTests` for
   files and Jest's collection run for test names (version 2, JST-V1-002; a file it names no test
   of stays at file level), Playwright `playwright test --list --reporter=json` converted through
-  `playwright-discovery/0` (its source digest is recorded), pytest `--collect-only -q -p
+  `playwright-discovery/0` (its source digest is recorded; when only a top-level spread hides the
+  config's test membership, the listing's own projects decide it and the receipt's `membership` says
+  so, TJAA-V0-1164), pytest `--collect-only -q -p
   no:cacheprovider` (all executing, from the project's own `node_modules/.bin` or `.venv`). Each
   record binds the commit, config and lockfile blobs, the lister identity and the blob of every
   listed test file and, for a static or proven instance, every candidate file.
@@ -270,7 +272,9 @@ Delivered by ticket V1-5406 (build-log `docs/build-log/2026-11-11-test-inventory
   directory, refuses `inventory-refresh-drift` when the working tree's source digest or HEAD moved
   after any lister or at one final check just before the write (made also when the filters select
   no instance), refuses `inventory-too-large` over 8 MiB, and records a failed lister in `failures`
-  with the instance left out. The source digest leaves out the inventory file and its temporary
+  with the instance left out. When an instance the filters select failed, the file is still written,
+  the output reports `ok` false and the command exits 1; a failure kept for an instance outside the
+  filters does not change either. The source digest leaves out the inventory file and its temporary
   files (`.corvint/.test-inventory-*.tmp`). The working-tree reader refuses a `--root` that is not
   the Git top level, and refresh then fails `inventory-unavailable`. A missing or unknown
   subcommand, an unknown flag or extra argument, a `--runner` outside the seven runners, or a
@@ -303,14 +307,14 @@ Delivered by ticket V1-5406 (build-log `docs/build-log/2026-11-11-test-inventory
 | TIV-V1-001 | `TestTIVV1001RoundTripCanonicalBytes` (`internal/testinventory`); `TestTIVV1001InventoryRefreshCLI` (`cmd/corvint`, one Go module and one Vitest project) |
 | TIV-V1-002 | `TestTIVV1002ReadersPrintReasonsAndWriteNothing` (affected, watch and test read only), `TestTIVV1002InventoryHelpAndRefusals` (`cmd/corvint`); the GitHub Action part is NOT_PRODUCED (task 7) |
 | TIV-V1-003 | `TestTIVV1003SeveralInstancesOfOneRunner`, `TestTIVV1003DetectInstances`, `TestTIVV1003PytestConfigPrecedence`, `TestTIVV1003ForceFullCoversEveryInstance`, `TestTIVV1004JestListerTwoRoots`, `TestTIVV1004VitestDeclaredByPackageScript` (`internal/testinventory`) |
-| TIV-V1-004 | `TestTIVV1004GoStaticLister`, `TestTIVV1004GoUnmappedFilesCollapse`, `TestTIVV1004RSpecStaticLister`, `TestTIVV1004MinitestStaticLister`, `TestTIVV1004VitestLister`, `TestTIVV1004JestListerTwoRoots`, `TestTIVV1004PlaywrightLister`, `TestTIVV1004PytestLister` (`internal/testinventory`; each refreshes twice to identical bytes) |
+| TIV-V1-004 | `TestTIVV1004GoStaticLister`, `TestTIVV1004GoUnmappedFilesCollapse`, `TestTIVV1004RSpecStaticLister`, `TestTIVV1004MinitestStaticLister`, `TestTIVV1004VitestLister`, `TestTIVV1004JestListerTwoRoots`, `TestTIVV1004PlaywrightLister`, `TestTIVV1004PlaywrightListerSpreadBase`, `TestTIVV1004PytestLister` (`internal/testinventory`; each refreshes twice to identical bytes) |
 | TIV-V1-005 | `requireBinding` in every TIV-V1-004 lister test; `TestTIVV1005TreesNameFilesByBlobID`, `TestTIVV1005UnprovenRefreshBindsOnlyListedFiles`, `TestTIVV1005UnprovenRecordHoldsOnlyListedFiles` (a 150,000-file root stays under MaxBytes), `TestTIVV1005WorkTreeRefusesSubdirectoryRoot` (`internal/testinventory`) |
 | TIV-V1-006 | `TestTIVV1006To009ReaderRules` rows `absent file`, `absent record`, `absent after lister failure`; `TestTIVV1002ReadersPrintReasonsAndWriteNothing` (`absent`) |
 | TIV-V1-007 | `TestTIVV1006To009ReaderRules` rows `stale config`, `stale lockfile`, `stale lockfile appeared`, `stale lister version`, `stale config moved`; `TestTIVV1002ReadersPrintReasonsAndWriteNothing` (`stale`) |
 | TIV-V1-008 | `TestTIVV1006To009ReaderRules` rows `unassigned changed file`, `unassigned new file`; `TestTIVV1008UnprovenConfigFailsClosed` (custom patterns, a Vitest workspace file, `mergeConfig` from a package, `includeSource`, a Jest preset, `package.json` jest and vitest declarations, pytest doctest options and a conftest hook, a skipped-directory include, a computed key, an escape; V1-5425: indented, quoted, dotted and native pytest TOML keys and headers, `pytest.toml`, `.pytest.toml` and `.pytest.ini` precedence, INI header comments and indented headers, and `package.json` script flags), `TestTIVV1008ScriptRunsFailClosed` (V1-5427: flags forwarded through npm, yarn, pnpm, concurrently `npm:` and `npm-run-all`, `sh -c`, `bash -c`, `concurrently`, `nodemon --exec`, an unmodelled wrapper, an escaped word, `--runTestsByPath`), `TestTIVV1008ScriptEscapesFailClosed` (V1-5435: concurrently `{@}`, `{*}` and `{1}` placeholders and flags after the outer `--`, `bash -c` flags after `--`, backslash and brace runner arguments, a backslash or expansion forwarded through npm, a backslash-escaped runner name, Vitest `bench` and `typecheck` forwarded through npm, yarn and pnpm, a byte order mark before an escaped pytest table name), `TestTIVV1008PytestConfigEdgesFailClosed` (V1-5427: byte order mark, CRLF, literal keys, comments in multi-line values, tables below `ini_options`, an escaped table name), `TestTIVV1008ProvenDefaultControl` (V1-5435 adds forwarded positionals and a wrapper that do not reach the runner), `TestTIVV1005UnprovenRefreshBindsOnlyListedFiles` (`internal/testinventory`); `TestTIVV1002ReadersPrintReasonsAndWriteNothing` (`unassigned`) |
 | TIV-V1-009 | `TestTIVV1006To009ReaderRules` rows `invalid truncated`, `invalid profile`, `invalid oversize`; `TestTIVV1009DecodeRefusesInvalid`; `TestTIVV1002ReadersPrintReasonsAndWriteNothing` (`invalid`) |
 | TIV-V1-010 | `TestTIVV1010RefreshRefusesDrift` (`internal/testinventory`, source and HEAD drift), `TestTIVV1010FinalDriftCheckBeforeWrite`, `TestTIVV1010TemporaryInventoryFileIsNotDrift`; `TestTIVV1010InventoryRefreshDriftCLI` (`cmd/corvint`) |
-| TIV-V1-011 | `TestTIVV1011ListerFailureRecorded`, `TestTIVV1011EncodeRefusesOversize` (`internal/testinventory`); `TestTIVV1011InventoryRefreshTooLargeCLI` (`cmd/corvint`) |
+| TIV-V1-011 | `TestTIVV1011ListerFailureRecorded`, `TestTIVV1011EncodeRefusesOversize` (`internal/testinventory`); `TestTIVV1011InventoryRefreshTooLargeCLI`, `TestTIVV1011InventoryRefreshReportsFailureCLI` (`cmd/corvint`) |
 | TIV-V1-012 | `TestTIVV1012UnknownAddedFieldPreserved` (`internal/testinventory`) |
 
 ## Non-goals
