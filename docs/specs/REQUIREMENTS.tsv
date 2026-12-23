@@ -955,16 +955,16 @@ AGT-V1-009	docs/specs/agent-packages-v1.md	(accepted 2026-12-22, decision 0603; 
 AGT-V1-010	docs/specs/agent-packages-v1.md	(accepted 2026-12-22, decision 0603; V1-5830; delivery experimental) MCP registr	owner	2026-12-22; decision 0603; V1-5830
 AGT-V1-011	docs/specs/agent-packages-v1.md	(accepted 2026-12-22, decision 0603; V1-5830; delivery experimental) Three skill	owner	2026-12-22; decision 0603; V1-5830
 AGT-V1-012	docs/specs/agent-packages-v1.md	(accepted 2026-12-22, decision 0603; V1-5830; delivery experimental) After-edit	owner	2026-12-22; decision 0603; V1-5830
-AGT-V1-013	docs/specs/agent-packages-v1.md	(accepted 2026-12-22, decision 0603; V1-5830; delivery experimental) End-of-turn	owner	2026-12-22; decision 0603; V1-5830
-AGT-V1-014	docs/specs/agent-packages-v1.md	(accepted 2026-12-22, decision 0603; V1-5830; delivery experimental) Edits with	owner	2026-12-22; decision 0603; V1-5830
+AGT-V1-013	docs/specs/agent-packages-v1.md	(accepted 2026-12-22, decision 0603; amended 2026-12-23 by the owner (V1-5840);	owner	2026-12-22; decision 0603; 2026-12-23; V1-5840; V1-5830
+AGT-V1-014	docs/specs/agent-packages-v1.md	(accepted 2026-12-22, decision 0603; amended 2026-12-23 by the owner (V1-5840);	owner	2026-12-22; decision 0603; 2026-12-23; V1-5840; V1-5830
 AGT-V1-015	docs/specs/agent-packages-v1.md	(accepted 2026-12-22, decision 0603; V1-5830; delivery experimental) Never runs	owner	2026-12-22; decision 0603; V1-5830
 AGT-V1-016	docs/specs/agent-packages-v1.md	(accepted 2026-12-22, decision 0603; V1-5830; delivery experimental) Output limi	owner	2026-12-22; decision 0603; V1-5830
 AGT-V1-017	docs/specs/agent-packages-v1.md	(accepted 2026-12-22, decision 0603; V1-5830; delivery experimental) Session-sta	owner	2026-12-22; decision 0603; V1-5830
-AGT-V1-018	docs/specs/agent-packages-v1.md	(accepted 2026-12-22, decision 0603; V1-5830; delivery experimental) Compaction	owner	2026-12-22; decision 0603; V1-5830
+AGT-V1-018	docs/specs/agent-packages-v1.md	(accepted 2026-12-22, decision 0603; amended 2026-12-23 by the owner (V1-5840);	owner	2026-12-22; decision 0603; 2026-12-23; V1-5840; V1-5830
 AGT-V1-019	docs/specs/agent-packages-v1.md	(accepted 2026-12-22, decision 0603; V1-5830; delivery experimental) No context	owner	2026-12-22; decision 0603; V1-5830
 AGT-V1-020	docs/specs/agent-packages-v1.md	(accepted 2026-12-22, decision 0603; V1-5830; delivery experimental) Instruction	owner	2026-12-22; decision 0603; V1-5830
 AGT-V1-021	docs/specs/agent-packages-v1.md	(accepted 2026-12-22, decision 0603; V1-5830; delivery experimental) Kill switch	owner	2026-12-22; decision 0603; V1-5830
-AGT-V1-022	docs/specs/agent-packages-v1.md	(accepted 2026-12-22, decision 0603; V1-5830; delivery experimental) Session sta	owner	2026-12-22; decision 0603; V1-5830
+AGT-V1-022	docs/specs/agent-packages-v1.md	(accepted 2026-12-22, decision 0603; amended 2026-12-23 by the owner (V1-5840);	owner	2026-12-22; decision 0603; 2026-12-23; V1-5840; V1-5830
 AGT-V1-023	docs/specs/agent-packages-v1.md	(accepted 2026-12-22, decision 0603; V1-5830; delivery experimental) Meaning of	owner	2026-12-22; decision 0603; V1-5830
 AGT-V1-024	docs/specs/agent-packages-v1.md	(accepted 2026-12-22, decision 0603; V1-5830; delivery experimental) Gate on pin	owner	2026-12-22; decision 0603; V1-5830
 AGT-V1-025	docs/specs/agent-packages-v1.md	(accepted 2026-12-22, decision 0603; V1-5830; delivery experimental) Weekly chec	owner	2026-12-22; decision 0603; V1-5830
@@ -8237,7 +8237,7 @@ STR-V0-059	docs/specs/session-test-runner-v0.md	(accepted under the owner's stan
 STR-V0-060	docs/specs/session-test-runner-v0.md	(accepted under the owner's standing auto-accept (2026-10-11); V1-2129) The	standing	2026-10-11; V1-2129
 STR-V0-061	docs/specs/session-test-runner-v0.md	(accepted under the owner's standing lane auto-accept (2026-10-11); V1-2708)	standing	2026-10-11; V1-2708
 STR-V0-062	docs/specs/session-test-runner-v0.md	(accepted under the owner's standing lane auto-accept (2026-10-11); V1-2808) An	standing	2026-10-11; V1-2808
-STR-V0-063	docs/specs/session-test-runner-v0.md	(accepted under the owner's standing lane auto-accept (2026-10-11); V1-2806) A	standing	2026-10-11; V1-2806
+STR-V0-063	docs/specs/session-test-runner-v0.md	(accepted under the owner's standing lane auto-accept (2026-10-11); V1-2806; ame	standing	2026-10-11; V1-2806; 2026-12-23; V1-5840
 STR-V0-069	docs/specs/session-test-runner-v0.md	(accepted under the owner's standing lane auto-accept (2026-10-11); V1-2988; ame	standing	2026-10-11; V1-2988; 2026-11-05
 STR-V0-064	docs/specs/session-test-runner-v0.md	(experimental under the owner's standing lane auto-accept (2026-10-11); V1-2980)	standing	2026-10-11; V1-2980
 STR-V0-750	docs/specs/session-test-runner-v0.md	(experimental under the owner's standing lane auto-accept (2026-10-11); V1-4008;	standing	2026-10-11; V1-4008

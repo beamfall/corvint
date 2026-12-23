@@ -176,3 +176,7 @@ signal, and finds every planted process gone. `TestAGTV1022ConcurrentFirstStops`
 `TestAGTV1022ConcurrentFirstEdits` pass 50 runs with the race detector.
 
 Rollback: revert the commits, or set `CORVINT_HOOKS=off`. No existing format changed.
+
+2026-12-23: the owner accepted the V1-5840 texts of `AGT-V1-013`, `AGT-V1-014`, `AGT-V1-018`,
+`AGT-V1-022`, `STR-V0-010`, `STR-V0-011` and `STR-V0-063`. A package that was only built does not
+hold the turn.

@@ -203,9 +203,9 @@ of every requirement below and the binding gate until this spec is promoted.
   execution unit terminal outcome. A narrowed run SHALL summarise as "selected units passed: N of M"
   and name where the full suite runs, never "suite passed". Manifest and receipt list in
   `lineNarrowed` each Go unit whose tests a line selection left out or cut down (GLS-V0-020), and omit
-  the field when there is none (V1-5840, not accepted by the owner). Each launched Go invocation lists in
+  the field when there is none (V1-5840, accepted 2026-12-23 by the owner). Each launched Go invocation lists in
   `untested` its units that did not fail although none of their tests ran, read from the run's own events;
-  an empty list says that every such unit ran a test (V1-5840, not accepted by the owner).
+  an empty list says that every such unit ran a test (V1-5840, accepted 2026-12-23 by the owner).
 - `STR-V0-011`: Receipts are evidence only. They MUST NOT feed ranking, selection, learning or
   authority; a later CEM citation needs its own accepted requirement. The accepted readers
   besides `verify-shards` are AFP-V0-2487's advisory `--fail-fast-order`, which reorders the
@@ -216,7 +216,7 @@ of every requirement below and the binding gate until this spec is promoted.
   receipt and never changes the plan, and two report-only readers:
   `tools/narrowing-measure` (NMS-V1-001, NMS-V1-002, NMS-V1-004) and `corvint ci shadow-report`
   (GHA-V1-020). Neither changes a plan, a selection or what runs.
-  Proposed amendment (V1-5840, not accepted by the owner): the agent hook also decides from receipts
+  Amended 2026-12-23 by the owner (V1-5840): the agent hook also decides from receipts
   whether the end of a turn is held open (AGT-V1-013); it never changes the tests selected or a run.
 - `STR-V0-012`: Local and CI SHALL run the same binary code path. The CI profile adds only
   admission: planner and runner built outside the PR checkout from the reviewed pinned source
@@ -432,7 +432,7 @@ two requirements make its version name its content and make each receipt carry i
   --confine ABSOLUTE_PATH ...`, `--confine applies only to --profile ci`, `--placement measured
   needs --shard-plan PATH ...`). Exit code 2 and the usage text are unchanged; no plan, manifest
   or receipt is written. Rollback: restore the usage-only message.
-- `STR-V0-063`: (accepted under the owner's standing lane auto-accept (2026-10-11); V1-2806) A
+- `STR-V0-063`: (accepted under the owner's standing lane auto-accept (2026-10-11); V1-2806; amended 2026-12-23 by the owner (V1-5840)) A
   selected Go package SHALL be placed as one `selected` execution unit, `-run` with the anchored
   alternation of every Test, Example and Fuzz function its changed test files declare, only when
   every proof below holds, and otherwise whole with the first missing proof as the unit's
@@ -451,7 +451,7 @@ two requirements make its version name its content and make each receipt carry i
   places every package whole; AFP-V0-041 split slices are unchanged. Which assertion inside a
   test function changed is not modelled: every test function of a changed file runs. Rollback:
   leave `Input.GoSlices` empty, which places every package whole as before.
-  Proposed amendment (V1-5840, not accepted by the owner): an Example counts as declared only with
+  Amended 2026-12-23 by the owner (V1-5840): an Example counts as declared only with
   an output comment, because `go test` compiles any other without running it.
 - `STR-V0-069`: (accepted under the owner's standing lane auto-accept (2026-10-11); V1-2988; amended under the owner's standing auto-accept (2026-11-05), fullplan Verifier repair 1) The
   root Go universe SHALL hold only graph Go units the root module's `go list ./...` can list,
