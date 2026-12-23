@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"maps"
 	"runtime"
 	"slices"
 	"sort"
@@ -88,6 +89,9 @@ type Graph struct {
 	// site per plugin-wide reason, so a `+N` entry can be located
 	// (AZU-V0-212). It is no part of the digest.
 	frontierSitesBy map[string]map[string][]string
+	// frontierReadersBy holds each plugin's Result.FrontierReaders
+	// (SATS-V0-771).
+	frontierReadersBy map[string]map[string]string
 	// sourceBound and fixtureClosed hold each plugin's FrontierReach
 	// declaration by reason (AFP-V0-511); a plugin absent from both is
 	// path-open throughout. They classify plugin code, not the observed
@@ -758,6 +762,12 @@ func (graph *Graph) admit(ctx context.Context, namespace string, result Result, 
 			graph.frontierSitesBy = make(map[string]map[string][]string)
 		}
 		graph.frontierSitesBy[namespace] = sites
+	}
+	if len(result.FrontierReaders) != 0 {
+		if graph.frontierReadersBy == nil {
+			graph.frontierReadersBy = make(map[string]map[string]string)
+		}
+		graph.frontierReadersBy[namespace] = maps.Clone(result.FrontierReaders)
 	}
 	for _, unit := range result.Units {
 		if err := ctx.Err(); err != nil {

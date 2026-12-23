@@ -795,7 +795,6 @@ func (graph *Graph) frontierUnknowns(reached map[string]Witness, narrowed, reads
 	involved, unowned, terminal := graph.participants(reached, carried, followed, dirty, nonSource)
 	dirtyPaths, unownedPaths := splitPaths(dirty), splitPaths(unowned)
 	siteScopedHints := make(map[string]string)
-	readerHints := make(map[string]string)
 	participating := make(map[string]bool, len(involved))
 	// A participating plugin's entry whose every site lies in a hosted
 	// `testdata` directory the change neither touches nor reaches, and whose
@@ -822,9 +821,6 @@ func (graph *Graph) frontierUnknowns(reached map[string]Witness, narrowed, reads
 				}
 			}
 			reasons[reason] = true
-			if graph.sourceOnlyBare(name, reason) {
-				readerHints[reason] = graph.unownedReaderHint(name, reached, dirty, unownedPaths)
-			}
 			bear(FrontierBearer{Detail: reason, Via: FrontierBearerParticipating, Language: name})
 		}
 	}
@@ -899,9 +895,6 @@ func (graph *Graph) frontierUnknowns(reached map[string]Witness, narrowed, reads
 	for reason, hint := range siteScopedHints {
 		hints[reason] = hint
 	}
-	for reason, hint := range readerHints {
-		hints[reason] = hint
-	}
 	if len(unowned) > 0 {
 		fixtures := graph.hostedFixtureDirectories(unowned)
 		hint := unownedFrontierHint(unowned)
@@ -933,8 +926,8 @@ func (graph *Graph) frontierUnknowns(reached map[string]Witness, narrowed, reads
 					if !reasons[entry] {
 						reasons[entry] = true
 						hints[entry] = hint
-						if graph.sourceOnlyBare(name, entry) {
-							hints[entry] += unboundedReadHint(graph.frontierSitesBy[name][entry])
+						if readers := graph.frontierReadersBy[name][entry]; readers != "" {
+							hints[entry] += "; " + readers
 						}
 					}
 				}
@@ -1315,11 +1308,9 @@ func (graph *Graph) bearsOnUnowned(name, entry string, fixtures []string, unowne
 		if len(fields) == 2 {
 			// Source-only resolution proves a bare reason cannot bind a
 			// foreign path, independently of site records (AFP-V0-511).
-			// The sites a plugin records for such a reason are the files
-			// whose own reads it cannot bound, and any of them may open the
-			// path (SATS-V0-771).
-			if graph.sourceOnlyBare(name, reason) {
-				return len(graph.frontierSitesBy[name][reason]) != 0
+			if only, ok := graph.claimants[name].(SourceOnlyFrontiers); ok &&
+				slices.Contains(only.SourceOnlyFrontiers(), reason) {
+				return false
 			}
 		}
 		return graph.entryNamesAny(name, entry, unowned)
@@ -1340,58 +1331,6 @@ func (graph *Graph) bearsOnUnowned(name, entry string, fixtures []string, unowne
 		}
 	}
 	return false
-}
-
-// sourceOnlyBare reports a bare entry whose reason the plugin declares both
-// source-bound and source-only (AFP-V0-511).
-func (graph *Graph) sourceOnlyBare(name, entry string) bool {
-	only, declares := graph.claimants[name].(SourceOnlyFrontiers)
-	return declares && graph.sourceBound[name][entry] && slices.Contains(only.SourceOnlyFrontiers(), entry)
-}
-
-// hintedReaders bounds the reader files or units one Hint names.
-const hintedReaders = 3
-
-// unownedReaderHint names the units of a plugin that owns no dirty path whose
-// own literal names a dirty path no plugin owns, so an entry that bears because
-// of them says which unit reads what (SATS-V0-771). It is empty otherwise.
-func (graph *Graph) unownedReaderHint(name string, reached map[string]Witness, dirty []string, unowned []splitPath) string {
-	for _, path := range dirty {
-		if slices.Contains(graph.claimantsOf(path), name) {
-			return ""
-		}
-	}
-	var readers []string
-	for _, id := range graph.unitIDs(name) {
-		witness, selected := reached[id]
-		if !selected || witness.Kind != WitnessPathLiteralReader {
-			continue
-		}
-		if slices.ContainsFunc(unowned, func(path splitPath) bool { return path.path == witness.DirtyPath }) {
-			readers = append(readers, id+" names "+strconv.Quote(witness.DirtyPath))
-		}
-	}
-	if len(readers) == 0 {
-		return ""
-	}
-	return "this plugin owns no dirty path, but a unit names one that no plugin owns: " + boundedList(readers)
-}
-
-// unboundedReadHint names the files that may open a path their text does not
-// show, which keep a source-only entry on every unowned path (SATS-V0-771).
-func unboundedReadHint(sites []string) string {
-	if len(sites) == 0 {
-		return ""
-	}
-	return "; it may be read by a file that opens a path its text does not show: " + boundedList(sites)
-}
-
-// boundedList joins the first hintedReaders items and counts the rest.
-func boundedList(items []string) string {
-	if len(items) <= hintedReaders {
-		return strings.Join(items, ", ")
-	}
-	return fmt.Sprintf("%s (and %d more)", strings.Join(items[:hintedReaders], ", "), len(items)-hintedReaders)
 }
 
 // entryNamesAny preserves a source-bound site's explicit reads before applying

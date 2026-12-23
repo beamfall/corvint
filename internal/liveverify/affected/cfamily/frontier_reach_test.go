@@ -3,6 +3,7 @@ package cfamily
 
 import (
 	"context"
+	"os"
 	"slices"
 	"strings"
 	"testing"
@@ -73,13 +74,14 @@ func unownedPaths(plan affected.Plan) []string {
 	return paths
 }
 
-// SATS-V0-771 (V1-5826): a Swift and prose change that no C-family unit can
-// read names no C-family frontier, while the prose stays an unowned unknown and
+// SATS-V0-771 (V1-5826): beside a Swift and prose change, the entry an unrelated
+// C program raises names that program, the prose stays an unowned unknown and
 // the Swift tests stay selected.
-func TestUnreadProseRaisesNoLinkGraphFrontier_SATSV0771(t *testing.T) {
+func TestLinkGraphFrontierNamesItsPossibleReader_SATSV0771(t *testing.T) {
 	plan := frontierPlan(t, map[string]string{"Preview/Supervisor.c": supervisor}, "Sources/App/App.swift", proposal)
-	if entry, bears := linkGraph(plan); bears {
-		t.Fatalf("unrelated C-family frontier reported: %+v", entry)
+	entry, bears := linkGraph(plan)
+	if !bears || !strings.HasSuffix(entry.Hint, "; possible readers: Preview/Supervisor.c") {
+		t.Fatalf("bears=%v hint=%q", bears, entry.Hint)
 	}
 	if paths := unownedPaths(plan); !slices.Equal(paths, []string{proposal}) || plan.Scope != affected.ScopeUnknown {
 		t.Fatalf("unowned=%v scope=%s", paths, plan.Scope)
@@ -87,111 +89,76 @@ func TestUnreadProseRaisesNoLinkGraphFrontier_SATSV0771(t *testing.T) {
 	if !slices.ContainsFunc(plan.Selected, func(selection affected.Selection) bool { return selection.UnitID == "swift:spm:./AppTests" }) {
 		t.Fatalf("the Swift tests are not selected: %+v", plan.Selected)
 	}
+	if owned := frontierPlan(t, map[string]string{"Preview/Supervisor.c": supervisor}, "Sources/App/App.swift"); len(owned.Unknown) != 0 {
+		t.Fatalf("a Swift change alone bears a C-family entry: %+v", owned.Unknown)
+	}
 }
 
-// SATS-V0-771: whatever the plugin cannot prove unread keeps the frontier.
-func TestPossibleForeignReadKeepsTheLinkGraphFrontier_SATSV0771(t *testing.T) {
-	inC := func(body string) map[string]string { return map[string]string{"src/a.c": body} }
-	call := func(statement string) map[string]string { return inC("void f(const char *p) { " + statement + "; }\n") }
-	for name, tc := range map[string]struct {
-		files map[string]string
-		dirty string
-		hint  string
-	}{
-		"build description": {files: inC("int a;\n"), dirty: "CMakeLists.txt"},
-		"unknown file":      {files: inC("int a;\n"), dirty: "data/table.bin"},
-		"changed C file":    {files: inC("int a;\n"), dirty: "src/a.c"},
-
-		"literal open":    {files: call(`fopen("docs/guide.md", "r")`), hint: `cfamily:src/a.c names "docs/guide.md"`},
-		"literal below":   {files: call(`fopen("../docs/guide.md", "r")`), hint: `cfamily:src/a.c names`},
-		"literal name":    {files: call(`fopen("guide.md", "r")`), hint: `cfamily:src/a.c names`},
-		"literal stream":  {files: map[string]string{"src/a.cc": "#include <fstream>\nvoid f() { std::ifstream in(\"docs/guide.md\"); }\n"}, hint: `cfamily:src/a.cc names`},
-		"spaced literal":  {files: call(`fopen("docs/My Notes.md", "r")`), dirty: "docs/My Notes.md", hint: `cfamily:src/a.c names`},
-		"include":         {files: inC("#include \"../docs/guide.md\"\n"), hint: `cfamily:src/a.c names`},
-		"angle include":   {files: inC("#include <docs/guide.md>\n"), hint: `cfamily:src/a.c names`},
-		"embed":           {files: inC("const char d[] = {\n#embed \"docs/guide.md\"\n};\n"), hint: `cfamily:src/a.c names`},
-		"through include": {files: map[string]string{"src/a.h": "#include \"../docs/guide.md\"\n", "src/a_test.c": "#include \"a.h\"\nint main(void) { return 0; }\n"}, hint: `cfamily:src/a.h names`},
-
-		"computed open":       {files: call(`fopen(p, "r")`), hint: "its text does not show: src/a.c"},
-		"concatenated":        {files: call(`fopen("docs/a.b" NAME, "r")`), hint: "does not show: src/a.c"},
-		"escaped":             {files: call(`fopen("docs/\x67uide.md", "r")`), hint: "does not show: src/a.c"},
-		"no extension":        {files: call(`load_document("guide")`), hint: "does not show: src/a.c"},
-		"directory":           {files: call(`opendir("docs")`), hint: "does not show: src/a.c"},
-		"descriptor relative": {files: call(`openat(root, "docs/guide.md", 0)`), hint: "does not show: src/a.c"},
-		"shell":               {files: call(`system("cat docs/guide.md")`), hint: "does not show: src/a.c"},
-		"function pointer":    {files: call(`void *g = fopen`), hint: "does not show: src/a.c"},
-		"aliased by macro":    {files: inC("#define READ fopen\nvoid f(const char *p) { READ(p, 0); }\n"), hint: "does not show: src/a.c"},
-		"aliased open":        {files: inC("#define READ open\nvoid f(const char *p) { READ(p, 0); }\n"), hint: "does not show: src/a.c"},
-		"held path":           {files: map[string]string{"src/a.cc": "void f(Source &s) { s.open(); }\n"}, hint: "does not show: src/a.cc"},
-		"built object":        {files: map[string]string{"src/a.cc": "void f(const char *p) { QFile source(p); }\n"}, hint: "does not show: src/a.cc"},
-		"template call":       {files: map[string]string{"src/a.cc": "void f(const char *p) { load<Table>(p); }\n"}, hint: "does not show: src/a.cc"},
-		"incbin":              {files: call(`__asm__(".incbin \"docs/guide.md\"")`), hint: "does not show: src/a.c"},
-		"linked data":         {files: inC("extern const char _binary_docs_guide_md_start[];\n"), hint: "does not show: src/a.c"},
-		"embed macro":         {files: inC("const char d[] = {\n#embed GUIDE\n};\n"), hint: "does not show: src/a.c"},
-		"stream object":       {files: map[string]string{"src/a.cc": "#include <fstream>\nstd::ifstream in;\n"}, hint: "does not show: src/a.cc"},
-		"brace stream":        {files: map[string]string{"src/a.cc": "#include <fstream>\nvoid f(const char *p) { std::ifstream in{p}; }\n"}, hint: "does not show: src/a.cc"},
-		"selector":            {files: map[string]string{"src/a.m": "void f(void) { [Loader pathForResource:@\"guide\" ofType:@\"md\"]; }\n"}, hint: "does not show: src/a.m"},
-		"macro include keeps": {files: inC("#include GUIDE\n")},
+// SATS-V0-771: no text of a C-family file, or of a file it compiles in, removes
+// the entry, because reads the text does not show cannot be told from none.
+func TestNoTextRemovesTheLinkGraphFrontier_SATSV0771(t *testing.T) {
+	call := func(statement string) string { return "void f(const char *p) { " + statement + "; }\n" }
+	for name, files := range map[string]map[string]string{
+		"no read":            {"src/a.c": "int a;\n"},
+		"glob pattern":       {"src/a.c": call(`glob("docs/*.md", 0, 0, &g)`)},
+		"format literal":     {"src/a.c": call(`snprintf(b, 9, "docs/%s.md", p); fopen(b, "r")`)},
+		"directory listing":  {"src/a.cc": call(`for (auto &e : list_directory("docs")) use(e)`)},
+		"directory entry":    {"src/a.cc": call(`std::filesystem::directory_entry e("docs")`)},
+		"directory object":   {"src/a.cc": call(`Directory d("docs")`)},
+		"named like atomics": {"src/a.c": call(`atomic_open(p)`)},
+		"parsed literal":     {"src/a.cc": call(`toml::parse("docs/config")`)},
+		"literal in a table": {"src/a.c": "static const char *paths[] = {\"docs/guide\"};\n"},
+		"system call":        {"src/a.c": call(`syscall(257, -100, p, 0)`)},
+		"include probe":      {"src/a.c": "#if __has_include(\"../docs/guide.md\")\nint a;\n#endif\n"},
+		"other letter case":  {"src/a.c": call(`fopen("DOCS/GUIDE.MD", "r")`)},
+		"assembler":          {"src/a.c": "int a;\n", "src/b.S": ".incbin \"docs/guide.md\"\n"},
+		"included table":     {"src/a.c": "#include \"b.inc\"\n", "src/b.inc": "int b;\n"},
+		"x-macro table":      {"src/a.c": "#include \"b.def\"\n", "src/b.def": "X(b)\n"},
 	} {
 		t.Run(name, func(t *testing.T) {
-			dirty := tc.dirty
-			if dirty == "" {
-				dirty = "docs/guide.md"
+			entry, bears := linkGraph(frontierPlan(t, files, "docs/guide.md"))
+			if !bears {
+				t.Fatal("the link-graph entry does not bear")
 			}
-			files := map[string]string{"CMakeLists.txt": "project(a)\n", "data/table.bin": "1\n"}
-			for path, body := range tc.files {
-				files[path] = body
-			}
-			plan := frontierPlan(t, files, dirty)
-			entry, bears := linkGraph(plan)
-			if name == "macro include keeps" {
-				if !slices.ContainsFunc(plan.Unknown, func(unknown affected.Unknown) bool { return unknown.Detail == FrontierMacroInclude }) {
-					t.Fatalf("the macro include was dropped: %+v", plan.Unknown)
+			for file := range files {
+				if !strings.Contains(entry.Hint, file) {
+					t.Errorf("hint=%q does not name %s", entry.Hint, file)
 				}
-				return
-			}
-			if !bears || !strings.Contains(entry.Hint, tc.hint) {
-				t.Fatalf("bears=%v hint=%q, want %q", bears, entry.Hint, tc.hint)
-			}
-			if name == "through include" && !slices.ContainsFunc(plan.Selected, func(selection affected.Selection) bool { return selection.UnitID == "cfamily:src/a_test.c" }) {
-				t.Fatalf("the test including the reader is not selected: %+v", plan.Selected)
 			}
 		})
 	}
 }
 
-// SATS-V0-771: names that only resemble a file operation, and a literal read of
-// another file, do not keep the frontier.
-func TestBoundedReadsCloseTheLinkGraphFrontier_SATSV0771(t *testing.T) {
-	for name, statement := range map[string]string{
-		"other literal":  `fopen("docs/other.md", "r")`,
-		"device":         `open("/dev/null", 0)`,
-		"redirect":       `redirect(p)`,
-		"static assert":  `static_assert(1)`,
-		"comment":        `/* fopen(p) */ g()`,
-		"string text":    `puts("fopen(p)")`,
-		"descriptor":     `read(0, p, 1)`,
-		"atomic":         `atomic_load(p)`,
-		"program launch": `execv(p, 0)`,
-	} {
-		t.Run(name, func(t *testing.T) {
-			plan := frontierPlan(t, map[string]string{"src/a.c": "void f(char *p) { " + statement + "; }\n"}, "docs/guide.md")
-			if entry, bears := linkGraph(plan); bears {
-				t.Fatalf("frontier bears: %+v", entry)
-			}
-		})
-	}
-}
-
-// SATS-V0-771: a file whose reads are unbounded is named, and the list of them
-// is bounded in the hint.
-func TestUnboundedReadersAreRecordedAndBounded_SATSV0771(t *testing.T) {
+// SATS-V0-771: the hint names three files and counts the rest.
+func TestPossibleReadersAreBounded_SATSV0771(t *testing.T) {
 	files := map[string]string{}
 	for _, name := range []string{"a", "b", "c", "d", "e"} {
-		files["src/"+name+".c"] = "void f(char *p) { open(p, 0); }\n"
+		files["src/"+name+".c"] = "int " + name + ";\n"
 	}
 	entry, bears := linkGraph(frontierPlan(t, files, "docs/guide.md"))
-	if !bears || !strings.HasSuffix(entry.Hint, "src/a.c, src/b.c, src/c.c (and 2 more)") {
+	if !bears || !strings.HasSuffix(entry.Hint, "; possible readers: src/a.c, src/b.c, src/c.c (and 2 more)") {
 		t.Fatalf("bears=%v hint=%q", bears, entry.Hint)
+	}
+}
+
+// SATS-V0-771: a graph restored from the cache names the same readers.
+func TestPossibleReadersSurviveTheGraphCache_SATSV0771(t *testing.T) {
+	saved := affected.GraphCacheRacyWindow
+	affected.GraphCacheRacyWindow = 0
+	t.Cleanup(func() { affected.GraphCacheRacyWindow = saved })
+	root, dir := t.TempDir(), t.TempDir()
+	if err := os.Chmod(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	write(t, root, "src/a.c", "int a;\n")
+	write(t, root, "docs/guide.md", "# Guide\n")
+	for _, hit := range []bool{false, true} {
+		graph, outcome, err := affected.BuildCached(context.Background(), root, dir, "test", New())
+		if err != nil || outcome.Hit != hit {
+			t.Fatalf("outcome=%+v err=%v, want hit=%v", outcome, err, hit)
+		}
+		if entry, _ := linkGraph(affected.Select(graph, []string{"docs/guide.md"})); !strings.HasSuffix(entry.Hint, "; possible readers: src/a.c") {
+			t.Fatalf("hit=%v hint=%q", hit, entry.Hint)
+		}
 	}
 }

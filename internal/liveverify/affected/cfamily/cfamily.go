@@ -15,6 +15,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"path"
 	"regexp"
 	"sort"
@@ -63,6 +64,9 @@ var testStemSuffixes = []string{"_test", "_tests", "_unittest", "Test", "Tests"}
 // maxFallbackCandidates bounds the suffix matches kept for a quoted include the
 // specified search could not resolve; past it only the frontier is raised.
 const maxFallbackCandidates = 64
+
+// maxNamedReaders bounds the files a link-graph hint names.
+const maxNamedReaders = 3
 
 var (
 	directivePattern = regexp.MustCompile(`(?m)^[ \t]*#[ \t]*(?:include_next|include|import)\b`)
@@ -126,10 +130,6 @@ type observation struct {
 	jni      bool
 	quoted   []string
 	angled   []string
-	// literals are the paths the file opens or embeds by a string literal, and
-	// unbounded reports that it may open another one (SATS-V0-771).
-	literals  []string
-	unbounded bool
 }
 
 // Units observes every C-family file in the repository rooted at root.
@@ -162,7 +162,7 @@ func (language Language) UnitsSource(root *affected.Source) (affected.Result, er
 		}
 		if readErr != nil {
 			frontier[FrontierUnreadableSource] = true
-			observed = append(observed, observation{relative: relative, unbounded: true})
+			observed = append(observed, observation{relative: relative})
 			continue
 		}
 		if !utf8.Valid(body) {
@@ -177,7 +177,6 @@ func (language Language) UnitsSource(root *affected.Source) (affected.Result, er
 	}
 	index := newPathIndex(files, everything)
 	units := make([]affected.Unit, 0, len(observed))
-	var unbounded []string
 	for _, item := range observed {
 		unit := affected.Unit{ID: unitID(item.relative)}
 		if item.test {
@@ -194,18 +193,32 @@ func (language Language) UnitsSource(root *affected.Source) (affected.Result, er
 		for _, target := range sortedKeys(edges) {
 			unit.Imports = append(unit.Imports, unitID(target))
 		}
-		unit.PathTokens = index.foreignTokens(item)
-		if item.unbounded {
-			unbounded = append(unbounded, item.relative)
-		}
 		units = append(units, unit)
 	}
 	sort.Slice(units, func(left, right int) bool { return units[left].ID < units[right].ID })
-	result := affected.Result{Units: units, Frontier: sortedKeys(frontier)}
-	if len(unbounded) != 0 {
-		result.FrontierSites = map[string][]string{FrontierLinkGraph: unbounded}
+	return affected.Result{Units: units, Frontier: sortedKeys(frontier), FrontierReaders: map[string]string{FrontierLinkGraph: possibleReaders(everything)}}, nil
+}
+
+// compiledInSuffixes name files a C-family build can compile or include that
+// this plugin gives no unit: assembler, whose .incbin names a file, and included
+// tables.
+var compiledInSuffixes = []string{".S", ".s", ".asm", ".inc", ".def", ".tcc"}
+
+// possibleReaders names the files whose code may read a path no plugin owns. No
+// text proves a C-family file reads nothing, so every one is counted, and the
+// first maxNamedReaders are named (SATS-V0-771).
+func possibleReaders(files []string) string {
+	var readers []string
+	for _, file := range files {
+		if owned(file) || hasAnySuffix(file, compiledInSuffixes) {
+			readers = append(readers, file)
+		}
 	}
-	return result, nil
+	more := ""
+	if extra := len(readers) - maxNamedReaders; extra > 0 {
+		readers, more = readers[:maxNamedReaders], fmt.Sprintf(" (and %d more)", extra)
+	}
+	return "possible readers: " + strings.Join(readers, ", ") + more
 }
 
 func unitID(relative string) string { return "cfamily:" + relative }
@@ -218,7 +231,6 @@ func observe(relative string, body []byte) (observation, map[string]bool) {
 	code, masked := scrub(body)
 	item := observation{relative: relative, jni: jniExport.Match(masked)}
 	item.test = !isHeader(relative) && testPath(relative) && hasTestSignal(relative, masked)
-	item.literals, item.unbounded = foreignReads(relative, code, masked)
 	flags := map[string]bool{}
 	for _, match := range directivePattern.FindAllIndex(masked, -1) {
 		end := match[1]
@@ -283,8 +295,6 @@ type pathIndex struct {
 	all   map[string]bool
 	// byBase lists the unit files under each base name, for suffix matching.
 	byBase map[string][]string
-	// foreignByBase lists the files no unit owns the same way.
-	foreignByBase map[string][]string
 }
 
 func newPathIndex(files, everything []string) pathIndex {
@@ -292,8 +302,6 @@ func newPathIndex(files, everything []string) pathIndex {
 		units:  make(map[string]bool, len(files)),
 		all:    make(map[string]bool, len(everything)),
 		byBase: make(map[string][]string, len(files)),
-
-		foreignByBase: make(map[string][]string),
 	}
 	for _, file := range files {
 		index.units[file] = true
@@ -301,9 +309,6 @@ func newPathIndex(files, everything []string) pathIndex {
 	}
 	for _, file := range everything {
 		index.all[file] = true
-		if !index.units[file] {
-			index.foreignByBase[path.Base(file)] = append(index.foreignByBase[path.Base(file)], file)
-		}
 	}
 	return index
 }
@@ -385,16 +390,12 @@ func (index pathIndex) quoted(owner, target string, frontier map[string]bool) []
 
 // suffixMatches lists the unit files equal to target or ending in "/"+target.
 func (index pathIndex) suffixMatches(target string) []string {
-	return suffixMatches(index.byBase, target)
-}
-
-func suffixMatches(byBase map[string][]string, target string) []string {
 	cleaned := path.Clean(strings.ReplaceAll(target, `\`, "/"))
 	if !affected.ValidRelativePath(cleaned) {
 		return nil
 	}
 	matches := make([]string, 0, 1)
-	for _, file := range byBase[path.Base(cleaned)] {
+	for _, file := range index.byBase[path.Base(cleaned)] {
 		if file == cleaned || strings.HasSuffix(file, "/"+cleaned) {
 			matches = append(matches, file)
 		}
