@@ -809,22 +809,7 @@ record that can justify skipping a test without weakening `LPCV-V0-008`, `LPCV-V
   sequence of the edited lines, or the code outside them, differs), a new side that does not
   parse under the index's Ruby (`ruby -c` on a staged file, so the source reads as UTF-8 in any locale; V1-5789) or cannot be checked, a side Ruby reads differently
   from the lexer or cannot be asked about, missing blobs, and every earlier fallback keep the
-  static plan with the reason reported. Amended 2026-11-17 (V1-5674; the collector recorded no
-  file read, so a test that read repository sources at run time was excluded when a line no test
-  hit changed, a confirmed miss against `LPCV-V0-952`): the collector records, per test, the
-  tracked files it opens (`File` and `IO` reads and opens, `Kernel#open`, the `RubyVM` and Prism
-  file parsers) and the directories it lists (`Dir.glob`, `Dir[]`, `Dir.open`, `children`,
-  `entries`, `each_child`, `foreach`), under their lexical and resolved names. The index holds
-  one observation entry per file read (`PATH/`) and per directory listed (`DIR/`, `./` for the
-  root), bound to the file's blob or to a digest of the tracked listing. Before any narrowing,
-  both analyses select the readers of a modified or deleted file and the listers of every
-  directory above an added or deleted file; a load-time read keeps the static plan (`load-time
-  code reads PATH`). `IO#reopen` of a path counts as an open (added 2026-12-22).
-  A pipe open (`open("|cmd")`, `IO.read("|cmd")`) is an uninstrumented child,
-  and an observation that fails, or a parser first loaded inside a test (`unobserved-read`),
-  leaves that test unrecorded, so its file is kept whole. Not observed: metadata-only calls
-  (`File.exist?`, `File.stat`), listings made at load time, reads after the last test, reads
-  inside C extensions, and reads of paths untracked at collection. Data-driven test-unit cases
+  static plan with the reason reported. Data-driven test-unit cases
   retain distinct identities. Witness: `TestIsolationAndChildren`, `TestUncalledMethodFallback`,
   `TestDataDrivenTestUnit`, `TestLoadedEvalAndNewTestFallback`, `TestLiveRSpecIsolation`,
   `TestAnalyzeLines`, `TestAnalyzeLinesStructureAndSyntax`, `TestAnalyzeLinesUnboundedReach`,
@@ -833,8 +818,7 @@ record that can justify skipping a test without weakening `LPCV-V0-008`, `LPCV-V
   `TestBlankDelimitedFileBoundsNoHunk`, `TestAnalyzeLinesBlankDelimitedFileHunkKinds`,
   `TestLiveBlankRunInStringBody`, `TestLiveEditBeyondTheLexer`, `TestRubySyntaxReadsUTF8WithoutLocale`,
   `TestEditBeyondTheLexerNeedsRuby`, `TestLiveRubyLexerAgainstTheLexer`,
-  `TestLanguageDecideRubyAdmission`, `TestLPCVV0952RubyFileReaders`,
-  `TestReadDumpObservations`, `TestLiveMinitestFileReads`.
+  `TestLanguageDecideRubyAdmission`.
 - `LPCV-V0-7608`: (accepted, decision 0601 (owner 2026-11-16); V1-4365) The Ruby family is
   admitted only by `.github/linecov/ruby-qualification.json` (`linecov-qualified/1`, family
   `ruby`) read at the selector executable's clean VCS revision in `ruby-select -selector-root`.
@@ -892,29 +876,55 @@ record that can justify skipping a test without weakening `LPCV-V0-008`, `LPCV-V
   `TestIsolatedParallelResume`, `TestIsolatedRetention`, `TestResumeBindsEnvironment`,
   `TestLiveCollectResume`, `TestCollectorSkipsOutsideFiles`, `TestObservedFork`,
   `TestIsolationAndChildren`.
-- `LPCV-V0-7640`: (accepted under standing implementation authority, V1-5607) On a system where a
-  child's exit can be observed without reaping it (Linux and macOS), a run of the Go, Ruby or
-  JavaScript collector or of `linecov qualify` MUST NOT sample or signal its process group once
+- `LPCV-V0-7640`: (proposed 2026-12-22; V1-5607; amends `GLS-V0-056` and `GLS-V0-058`) On a system
+  where a child's exit can be observed without reaping it (Linux and macOS), a run of the Go, Ruby
+  or JavaScript collector or of `linecov qualify` MUST NOT sample or signal its process group once
   the group's leader is reaped, since the kernel may then give the leader's process id, which is
   the group id, to another process. The order is fixed: the leader's exit is observed while it
   stays unreaped, its output is drained for at most the run's wait delay, the memory watchdog
   (`GLS-V0-058`) is stopped and joined, the group's remaining members are killed, and only then
-  is the leader reaped. Cancellation signals the leader through its process handle, which refuses
-  a reaped process. When the exit cannot be observed the group is not signalled, except by the
-  watchdog while the leader is unreaped, and the run fails.
-  Elsewhere on Unix no watchdog runs and the group is still signalled after the reap. Failure
-  mode: a watchdog tick between the reap and its stop signals an unrelated group that reused the
-  id. Witness: `TestRunIsolatedRSSNeverTouchesAReapedLeader`, `TestRunIsolatedDrainsBeforeTheReap`,
-  `TestRunIsolatedCancelWhileDraining`, `TestCollectorProcessGroup`.
-- `LPCV-V0-7641`: (accepted under standing implementation authority, V1-5164) A suite package that
-  crashes under a mutant or a control and declares no test (only a `TestMain`, for example) has no
-  failing test to compare with the selection, so `linecov qualify` MUST fail naming the package
-  and the site, and never records the mutant as survived. Witness:
+  is the leader reaped; `GLS-V0-056` puts that kill after the run returns. Cancellation signals
+  the leader through its process handle, which refuses a reaped process. When the exit cannot be
+  observed the group is not signalled, except by the watchdog while the leader is unreaped, and
+  the run fails. Elsewhere on Unix no watchdog runs and the group is still signalled after the
+  reap. Failure mode: a watchdog tick between the reap and its stop signals an unrelated group
+  that reused the id. Witness: `TestRunIsolatedRSSNeverTouchesAReapedLeader`,
+  `TestRunIsolatedDrainsBeforeTheReap`, `TestRunIsolatedCancelWhileDraining`.
+- `LPCV-V0-7641`: (proposed 2026-12-22; V1-5164; amends `GLS-V0-054`) A suite package that crashes
+  under a mutant or a control and declares no test (only a `TestMain`, for example) has no failing
+  test to compare with the selection, so `linecov qualify` MUST fail naming the package and the
+  site, and never records the mutant as survived. Witness:
   `TestQualifyFailsOnACrashWithoutDeclaredTests`.
-- `LPCV-V0-7642`: (accepted under standing implementation authority, V1-5608) `linecov qualify
-  -summarize` MUST keep `maxRSSBytes` and `maxRSSEnforced` and refuse reports that differ in
-  either, because the bound decides which mutants are `invalid`. Witness:
+- `LPCV-V0-7642`: (proposed 2026-12-22; V1-5608; amends `GLS-V0-033` and `GLS-V0-058`) `linecov
+  qualify -summarize` MUST keep `maxRSSBytes` and `maxRSSEnforced` and refuse reports that differ
+  in either, because the bound decides which mutants are `invalid`. Witness:
   `TestSummarizeKeepsOneMemoryLimit`.
+- `LPCV-V0-7643`: (proposed 2026-12-22; V1-5674; amends `LPCV-V0-7605`) The Ruby collector MUST
+  record, per test, the tracked files the test opens (`File` and `IO` reads and opens,
+  `IO#reopen` of a path, `Kernel#open`, the `RubyVM` and Prism file parsers) and the directories
+  it lists (`Dir.glob`, `Dir[]`, `Dir.new`, `open`, `children`, `entries`, `each_child`,
+  `foreach`, `empty?`), under their lexical and resolved names. A name is converted as Ruby
+  converts it, `to_path` first and then `to_str`. The index holds one observation entry per file
+  read (`PATH/`) and per directory listed (`DIR/`, `./` for the root), bound to the file's blob or
+  to a digest of the tracked listing. Before any narrowing, both analyses select the readers of a
+  modified or deleted file and the listers of every directory above an added or deleted file; a
+  load-time read keeps the static plan (`load-time code reads PATH`). A pipe open
+  (`open("|cmd")`, `IO.read("|cmd")`) is an uninstrumented child. An observation that fails, an
+  argument whose name the collector cannot convert, or a parser first loaded inside a test
+  (`unobserved-read`) leaves that test unrecorded, so its file is kept whole. The runner identity
+  ends in `coverage=lines,methods,reads`. An index whose runner lacks `reads` is no evidence: both
+  analyses MUST return a fallback naming the runner, never read it as "no test read a file". Not
+  observed: metadata-only calls (`File.exist?`, `File.stat`), listings made at load time or
+  between tests, reads after the last test, reads inside C extensions, reads of paths untracked at
+  collection, and files named in `ARGV` that `ARGF` or the `Kernel#gets` family reads. Failure
+  mode: a test that reads repository sources at run time is excluded when a line no test hit
+  changes, a miss against `LPCV-V0-952`. Witness: `TestLPCVV0952RubyFileReaders`,
+  `TestReadDumpObservations`, `TestLiveMinitestFileReads`, `TestLiveMinitestConvertedReads`,
+  `TestLPCVV7643RefusesAnIndexWithoutReads`, `TestLanguageDecideRubyAdmission`.
+- `LPCV-V0-7644`: (proposed 2026-12-22; V1-5607; amends `GLS-V0-034`) The non-test Go files of
+  `internal/groupreap` decide whether a run left a process behind, so the Go and the Ruby
+  qualification record MUST bind their blobs with the other implementation sources. Witness:
+  `TestQualifiedSourcesBindEveryPackageSource`.
 - `LPCV-V0-7606`: (accepted under standing implementation authority, V1-4421) The explicit
   `linecov js-collect` and `js-select` commands collect JavaScript/TypeScript indexes through
   the shared builder and validated `linecov.Decode` (`Load` is Open + Decode), apply `jslinecov.Analyze`, and report recorded

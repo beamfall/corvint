@@ -380,9 +380,8 @@ misses under fault injection, and the selection adds at most 100 ms p95 for a 50
   the mutated and suite packages, every mutant's site, kind, operator, kept and failing tests, misses
   and selection time, the counts of mutants, kills, invalid mutants and misses, kept-set sizes, and
   every control's result. `-start K -count N` runs the K-th to K+N-1-th sites of the one seeded
-  order, and `linecov qualify -summarize REPORT...` refuses reports of another index, seed or
-  suite, of another memory limit (`LPCV-V0-7642`) or of overlapping ranges and folds the rest.
-  Any miss or failed control exits 1.
+  order, and `linecov qualify -summarize REPORT...` refuses reports of another index, seed or suite or
+  overlapping ranges and folds the rest. Any miss or failed control exits 1.
 - `GLS-V0-034`: (accepted under the owner's standing auto-accept (2026-10-11); V1-4365) The
   qualification record `.github/linecov/qualification.json` (`linecov-qualified/1`) names the family
   `go`, the summarized report's digest, mutant, kill, control and miss counts, the runner identity it
@@ -390,8 +389,7 @@ misses under fault injection, and the selection adds at most 100 ms p95 for a 50
   Go files of `internal/linecov` that index, select and collect, the qualification and CI helpers
   in `tools/linecov`,
   `cmd/corvint/affected_linecov.go`, `internal/cem/gomodpath/gomodpath.go`, which reads the module
-  path, the non-test files of `internal/groupreap`, which decide whether a run left a process
-  behind, and `internal/liveverify/affected/readers.go`, whose reader
+  path, and `internal/liveverify/affected/readers.go`, whose reader
   rules decide which units an exclusion may drop; amended 2026-11-08 and 2026-12-22). `linecov qualify -summarize -record FILE` writes it only for
   zero misses, at least one killed mutant and passing controls. Reports bind the implementation
   source blobs at the clean VCS revision recorded in the running executable; an executable without
@@ -429,8 +427,7 @@ misses under fault injection, and the selection adds at most 100 ms p95 for a 50
   `syscall.Kill(0, syscall.SIGTERM)` or `kill(-0, ...)`) reaches only that run's `go` process and
   test binaries, never `linecov` or the shell or orchestrator that started it. Only that group is
   signalled: a cancelled run kills the group, and the group's remaining members are killed once
-  the run's `go` process has exited and before it is reaped (`LPCV-V0-7640`).
-  A run its own group signalled leaves its package without a result, so the
+  the run returns. A run its own group signalled leaves its package without a result, so the
   mutant is `invalid` and a baseline package fails (`GLS-V0-031`): nothing a run whose `go` process
   a signal ended printed is read, since `go` can report the package of a test binary the same
   signal killed before that signal ends `go` (V1-5696). On Windows, where no Unix
@@ -453,9 +450,7 @@ misses under fault injection, and the selection adds at most 100 ms p95 for a 50
   defaults to `8GiB`; zero or a negative value is refused. Outside Linux no portable, unprivileged
   group measurement exists, so the watchdog is off and the run's `go test -timeout` deadline is
   the only bound. qualify then prints that the limit is unenforced. Each report records the bound
-  as `maxRSSBytes` and whether it was enforced as `maxRSSEnforced`; a summary keeps both and
-  refuses reports that disagree on either (`LPCV-V0-7642`). The watchdog is stopped before the
-  `go` process is reaped (`LPCV-V0-7640`). Failure mode: a mutant that
+  as `maxRSSBytes` and whether it was enforced as `maxRSSEnforced`. Failure mode: a mutant that
   allocates without bound, such as a loop mutant that never advances a lexer, grows a test binary
   until the kernel OOM-kills it. V1-5336 observed 22 GB of anonymous RSS, after which systemd
   stopped every process in the lane's scope (rc=143). Rollback: revert `failingTests` to
@@ -688,7 +683,6 @@ objects and the head test files; it writes nothing.
 | GOTRACEBACK, GOROOT, an `LD_*` or `DYLD_*` variable or GLIBC_TUNABLES differs between collection and selection | FALLBACK `runner-mismatch`, static plan (`GLS-V0-052`); only a GOROOT spelling exactly the go command's default root keeps the identity, and a symbolic-link or trailing-separator alias is bound because `runtime.GOROOT` returns that spelling; a `GOTOOLCHAIN` switch changes `GOVERSION`, and a GOROOT naming another toolchain is bound, so either is a mismatch |
 | A test binary, or a child a test starts, links non-standard C, C++ or SWIG code | its records bind the whole environment: always kept, the package whole as `environment` (`GLS-V0-053`) |
 | A qualification suite run times out | the package counts as a crash: every declared test failing; any left out is a miss (`GLS-V0-054`) |
-| A qualification suite package crashes and declares no test | the qualification fails naming the package (`LPCV-V0-7641`) |
 | A test read GOFLAGS, GOCOVERDIR, a `CORVINT_LINECOV_*` variable or the whole environment | binds `collector-modified`: always kept, its package whole when the in-order record holds it (`GLS-V0-017`) |
 | A `TestMain`-only package without a complete suite record | the package runs whole as `suite-unrecorded` (`GLS-V0-008`) |
 | A suspected miss whose recorded runner is absent or not reproducible, or out of time | stays suspected, never confirmed (`GLS-V0-046`) |
