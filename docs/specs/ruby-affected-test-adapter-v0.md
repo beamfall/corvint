@@ -286,7 +286,7 @@ or Cucumber scenarios.
   Non-goals: no render-call or partial resolution, so a view change over-selects every
   route-dispatched test. Rollback: drop `isView` from `Owns` and the view units and edges.
 
-- `AFP-V0-119`: (proposed 2026-12-23; delivery experimental; V1-5851) A whole statement
+- `AFP-V0-119`: (accepted 2026-12-23 by the owner; delivery experimental; V1-5851) A whole statement
   `autoload :Name, "path"` whose path is one constant that names repository units SHALL be an edge
   to each of them and raise no reason. Every other `autoload` (no unit for the path, a computed name
   or path, a path from `.` or `/`, a receiver, a modifier, a line with `;`, a line that the line

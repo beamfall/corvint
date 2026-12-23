@@ -870,7 +870,7 @@ lanes and external full-suite/mutation observations at every historical revision
   Evidence: `TestDriverWorkflowAnchorsAndAliases_AZU_V0_214`,
   `TestReleaseGatesWorkflowParses_AZU_V0_214`. Rollback: reject `&` and `*` again.
 
-- **AFP-V0-121: Workflow values on their own line.** (proposed 2026-12-23; delivery experimental;
+- **AFP-V0-121: Workflow values on their own line.** (accepted 2026-12-23 by the owner; delivery experimental;
   V1-5851) The driver claimant's YAML subset SHALL include two forms that valid workflows use: a
   mapping value written as one plain scalar on its own deeper line (`issues:` above `write`), and
   the `]` of a flow list of plain values alone on a line at the column of its key. Every entry of

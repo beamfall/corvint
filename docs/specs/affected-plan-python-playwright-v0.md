@@ -70,7 +70,7 @@ accepted before promotion.
   and keeps its edge; an unreadable file raises `python:unreadable-source`. Evidence:
   `TestScanImportsFlagsWhatSourceTextCannotSettle` (dynamic and conditional) and
   `TestAFPV0185UnreadableSourceRaisesItsFrontier` (a file over the source read bound; V1-2298).
-- **AFP-V0-120:** (proposed 2026-12-23; delivery experimental; V1-5851) Every plugin-wide Python
+- **AFP-V0-120:** (accepted 2026-12-23 by the owner; delivery experimental; V1-5851) Every plugin-wide Python
   reason SHALL name where it was raised: `reason:file:line`, or `reason:file` for an unreadable
   file. Sites are ordered by file and then line; sixteen are named for each reason and one
   `reason:+N` entry counts the rest, as `python:absolute-import-unresolved` does. The Ruby reason
