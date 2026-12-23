@@ -69,6 +69,12 @@ A third cold review found two faults, repaired here:
   unmatched one is an unplaced dependency, as a reference proxy is. A reference that takes
   `BUILT_PRODUCTS_DIR` from its group is not matched.
 
+A fourth cold review found that an unmatched product was not looked for in its own project, where a
+build setting in either name hides the match (`$(LIB).framework` against `Lib.framework`). Such a
+target now also has an edge to every other target of its project. Comparing expanded build settings
+would be narrower, but the plugin does not read them. The review's four other gaps are known
+unknowns of `SATS-V0-770`.
+
 ## xcrun's cache file in the describe sandbox (V1-5824, `SATS-V0-766`)
 
 The ticket's compile error does not reproduce at the base commit: the CPU-limit fixture already

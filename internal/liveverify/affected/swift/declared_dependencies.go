@@ -247,7 +247,9 @@ func mergeRepeated(candidates []candidate) []candidate {
 // linkProducts gives an Xcode target an edge to each target, in any project,
 // that makes a product of the file name it links or copies (SATS-V0-770): a
 // workspace names a sibling project's framework by a plain file reference. A
-// name no other target makes is a dependency on something not observed.
+// name no other target makes may hold a build setting, or be a product of this
+// project under another name, so it reaches every other target of the project
+// and is a dependency on something not observed.
 func linkProducts(candidates []candidate) {
 	producers := map[string][]int{}
 	for index, candidate := range candidates {
@@ -255,24 +257,24 @@ func linkProducts(candidates []candidate) {
 			producers[candidate.product] = append(producers[candidate.product], index)
 		}
 	}
-	link := func(index int, product string) bool {
-		linked := false
-		for _, producer := range producers[product] {
-			if producer != index {
-				candidates[index].rawImports[candidates[producer].module] = true
-				linked = true
-			}
-		}
-		return linked
-	}
 	for index := range candidates {
 		for _, product := range candidates[index].links {
-			if product != "" && link(index, product) {
+			linked := false
+			for _, producer := range producers[product] {
+				if product != "" && producer != index {
+					candidates[index].rawImports[candidates[producer].module] = true
+					linked = true
+				}
+			}
+			if linked {
 				continue
 			}
-			// It may be made by a target whose product is not known, by any
-			// other project, or by a package.
-			link(index, "")
+			for other := range candidates {
+				if other != index && candidates[other].project == candidates[index].project {
+					candidates[index].rawImports[candidates[other].module] = true
+				}
+			}
+			// It may also be made by any other project, or by a package.
 			candidates[index].declared = append(candidates[index].declared, declaredDependency{}, declaredDependency{product: true})
 		}
 	}

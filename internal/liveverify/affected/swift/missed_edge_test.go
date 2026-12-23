@@ -390,20 +390,27 @@ func TestXcodeProductsAreMatchedByFileName_SATSV0770(t *testing.T) {
 	for name, fixture := range map[string]struct {
 		middle, reference, dirty string
 		placed                   bool
+		lib                      string // what Lib records, when not Lib.framework
 	}{
-		"other project's product":   {linking, "Far.framework; sourceTree = BUILT_PRODUCTS_DIR", "Far.swift", true},
-		"in a directory":            {linking, "PackageFrameworks/Far.framework; sourceTree = BUILT_PRODUCTS_DIR", "Far.swift", true},
-		"second reference":          {linking, "Lib.framework; sourceTree = BUILT_PRODUCTS_DIR", "Lib.swift", true},
-		"Swift tests, no import":    {"", "Far.framework; sourceTree = BUILT_PRODUCTS_DIR", "Far.swift", true},
-		"no such product":           {linking, "Gone.framework; sourceTree = BUILT_PRODUCTS_DIR", "Far.swift", false},
-		"Swift tests, no product":   {"", "Gone.framework; sourceTree = BUILT_PRODUCTS_DIR", "Far.swift", false},
-		"perhaps an unrecorded one": {linking + tool, "libgone.a; sourceTree = BUILT_PRODUCTS_DIR", "Lib.swift", false},
-		"only its own":              {"", "AppTests.xctest; sourceTree = BUILT_PRODUCTS_DIR", "Far.swift", false},
-		"a system framework":        {"", "System/Library/Frameworks/UIKit.framework; sourceTree = SDKROOT", "AppTests.swift", true},
-		"a developer framework":     {"", "Library/Frameworks/XCTest.framework; sourceTree = DEVELOPER_DIR", "AppTests.swift", true},
+		"other project's product":   {linking, "Far.framework; sourceTree = BUILT_PRODUCTS_DIR", "Far.swift", true, ""},
+		"in a directory":            {linking, "PackageFrameworks/Far.framework; sourceTree = BUILT_PRODUCTS_DIR", "Far.swift", true, ""},
+		"second reference":          {linking, "Lib.framework; sourceTree = BUILT_PRODUCTS_DIR", "Lib.swift", true, ""},
+		"Swift tests, no import":    {"", "Far.framework; sourceTree = BUILT_PRODUCTS_DIR", "Far.swift", true, ""},
+		"no such product":           {linking, "Gone.framework; sourceTree = BUILT_PRODUCTS_DIR", "Far.swift", false, ""},
+		"Swift tests, no product":   {"", "Gone.framework; sourceTree = BUILT_PRODUCTS_DIR", "Far.swift", false, ""},
+		"perhaps an unrecorded one": {linking + tool, "libgone.a; sourceTree = BUILT_PRODUCTS_DIR", "Lib.swift", false, ""},
+		"only its own":              {"", "AppTests.xctest; sourceTree = BUILT_PRODUCTS_DIR", "Far.swift", false, ""},
+		"a setting in the link":     {"", `"$(LIB).framework"; sourceTree = BUILT_PRODUCTS_DIR`, "Lib.swift", false, ""},
+		"a setting in the record":   {"", "Lib.framework; sourceTree = BUILT_PRODUCTS_DIR", "Lib.swift", false, `"$(TARGET_NAME).framework"`},
+		"another name for Lib":      {"", "Lib-Debug.framework; sourceTree = BUILT_PRODUCTS_DIR", "Lib.swift", false, ""},
+		"a system framework":        {"", "System/Library/Frameworks/UIKit.framework; sourceTree = SDKROOT", "AppTests.swift", true, ""},
+		"a developer framework":     {"", "Library/Frameworks/XCTest.framework; sourceTree = DEVELOPER_DIR", "AppTests.swift", true, ""},
 	} {
 		root := xcodeChain(t, fixture.middle, strings.Replace(link, "%", fixture.reference, 1))
 		app, far := readFixture(t, root, "App.xcodeproj/project.pbxproj"), readFixture(t, root, "Far.xcodeproj/project.pbxproj")
+		if fixture.lib != "" {
+			app = strings.Replace(app, "16 = { isa = PBXFileReference; path = Lib.framework;", "16 = { isa = PBXFileReference; path = "+fixture.lib+";", 1)
+		}
 		// Every target but Tool records its product.
 		for index, target := range []string{"ObjC", "AppTests", "Alone", "AloneTests"} {
 			id := fmt.Sprintf("%s7%d", xcodeID, index)
@@ -426,8 +433,13 @@ func TestXcodeProductsAreMatchedByFileName_SATSV0770(t *testing.T) {
 		if got, _ := selectedSwift(t, root, "Local/Sources/Inner/I.swift"); slices.Contains(got, appTests) == fixture.placed {
 			t.Errorf("%s: placed %v, a package's change selected %q", name, fixture.placed, got)
 		}
-		if got, plan := selectedSwift(t, root, "Alone.swift"); !slices.Equal(got, []string{"swift:xcode:App.xcodeproj/AloneTests"}) || bears(plan, FrontierUnresolvedDependency) {
-			t.Errorf("%s: an unrelated change selected %q, unknown %+v", name, got, plan.Unknown)
+		// Only an unplaced product may be Alone's under another name.
+		want := []string{"swift:xcode:App.xcodeproj/AloneTests"}
+		if !fixture.placed {
+			want = append(want, appTests)
+		}
+		if got, plan := selectedSwift(t, root, "Alone.swift"); !slices.Equal(got, want) || bears(plan, FrontierUnresolvedDependency) == fixture.placed {
+			t.Errorf("%s: placed %v, a change to Alone selected %q, unknown %+v", name, fixture.placed, got, plan.Unknown)
 		}
 	}
 }
