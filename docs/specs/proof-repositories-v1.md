@@ -161,7 +161,8 @@ ref of the clone reaches holds or removes that record, also on a merged side bra
 be refused. A real draw record or drawn list MUST be refused if the `draw.json` there, on disk or in
 any such commit, has another seed or cannot be read. The tag counts as pushed only if the remote has
 it under its exact name at the same commit, and the address of the remote is not a local path or a
-`file://` URL of the clone itself or of one of its worktrees.
+`file://` URL of the clone itself or of one of its worktrees. A shallow clone MUST be refused for a
+real draw and for its proof.
 
 Earlier wording, superseded by H3: owner decision R21 (2026-11-09) named fastapi, solidus and
 payload as a fixed list, with a failing one going back to the owner with a replacement from its
