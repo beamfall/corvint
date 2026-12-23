@@ -906,6 +906,11 @@ record that can justify skipping a test without weakening `LPCV-V0-008`, `LPCV-V
   mode: a watchdog tick between the reap and its stop signals an unrelated group that reused the
   id. Witness: `TestRunIsolatedRSSNeverTouchesAReapedLeader`, `TestRunIsolatedDrainsBeforeTheReap`,
   `TestRunIsolatedCancelWhileDraining`, `TestCollectorProcessGroup`.
+- `LPCV-V0-7641`: (accepted under standing implementation authority, V1-5164) A suite package that
+  crashes under a mutant or a control and declares no test (only a `TestMain`, for example) has no
+  failing test to compare with the selection, so `linecov qualify` MUST fail naming the package
+  and the site, and never records the mutant as survived. Witness:
+  `TestQualifyFailsOnACrashWithoutDeclaredTests`.
 - `LPCV-V0-7606`: (accepted under standing implementation authority, V1-4421) The explicit
   `linecov js-collect` and `js-select` commands collect JavaScript/TypeScript indexes through
   the shared builder and validated `linecov.Decode` (`Load` is Open + Decode), apply `jslinecov.Analyze`, and report recorded

@@ -431,8 +431,13 @@ func (q qualifier) mutant(s Site) (MutantResult, error) {
 		return res, nil
 	}
 	// A package that failed outside every test may have failed in any of
-	// them: every test of it counts as failing.
-	for pkg := range broken.crash {
+	// them: every test of it counts as failing. One that declares no test has
+	// nothing to compare with the selection, so whether the mutant was missed
+	// is unknown and the qualification fails (LPCV-V0-7641).
+	for _, pkg := range sortedKeys(broken.crash) {
+		if len(heads[pkg]) == 0 {
+			return res, fmt.Errorf("qualify: %s crashed and declares no test, so its failure cannot be compared with the selection (%s:%d %s/%s)", pkg, s.Path, s.Line, s.Kind, s.Operator)
+		}
 		for _, n := range heads[pkg] {
 			failed[pkg+"."+n] = true
 		}

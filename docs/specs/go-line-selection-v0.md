@@ -686,6 +686,7 @@ objects and the head test files; it writes nothing.
 | GOTRACEBACK, GOROOT, an `LD_*` or `DYLD_*` variable or GLIBC_TUNABLES differs between collection and selection | FALLBACK `runner-mismatch`, static plan (`GLS-V0-052`); only a GOROOT spelling exactly the go command's default root keeps the identity, and a symbolic-link or trailing-separator alias is bound because `runtime.GOROOT` returns that spelling; a `GOTOOLCHAIN` switch changes `GOVERSION`, and a GOROOT naming another toolchain is bound, so either is a mismatch |
 | A test binary, or a child a test starts, links non-standard C, C++ or SWIG code | its records bind the whole environment: always kept, the package whole as `environment` (`GLS-V0-053`) |
 | A qualification suite run times out | the package counts as a crash: every declared test failing; any left out is a miss (`GLS-V0-054`) |
+| A qualification suite package crashes and declares no test | the qualification fails naming the package (`LPCV-V0-7641`) |
 | A test read GOFLAGS, GOCOVERDIR, a `CORVINT_LINECOV_*` variable or the whole environment | binds `collector-modified`: always kept, its package whole when the in-order record holds it (`GLS-V0-017`) |
 | A `TestMain`-only package without a complete suite record | the package runs whole as `suite-unrecorded` (`GLS-V0-008`) |
 | A suspected miss whose recorded runner is absent or not reproducible, or out of time | stays suspected, never confirmed (`GLS-V0-046`) |
