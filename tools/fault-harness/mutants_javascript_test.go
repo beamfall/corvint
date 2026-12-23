@@ -2,9 +2,12 @@
 package main
 
 import (
+	"os"
+	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 )
 
 func jsAllLines(src string) lineSet {
@@ -301,6 +304,183 @@ func TestJSSites_FIH_V1_003_AmbiguousSafeSlash(t *testing.T) {
 	}
 }
 
+// jsEdits returns every site of src as "before=>after", in source order.
+func jsEdits(t *testing.T, file, src string) []string {
+	t.Helper()
+	sites, err := jsSites(file, []byte(src), jsAllLines(src), operatorFamilies)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	jsCheckInvariants(t, []byte(src), sites)
+	var edits []string
+	for _, s := range sites {
+		edits = append(edits, s.Before+"=>"+s.After)
+	}
+	return edits
+}
+
+type jsEditCase struct {
+	name string
+	file string
+	src  string
+	want []string
+}
+
+func jsRunEditCases(t *testing.T, cases []jsEditCase) {
+	t.Helper()
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := jsEdits(t, tc.file, tc.src); !reflect.DeepEqual(got, tc.want) {
+				t.Fatalf("got %q, want %q", got, tc.want)
+			}
+		})
+	}
+}
+
+func TestJSSites_FIH_V1_003_PostfixNonNull(t *testing.T) {
+	jsRunEditCases(t, []jsEditCase{
+		{"keyword-member", "a.ts", "const v = slots.default!()\n", nil},
+		{"optional-keyword-member", "a.ts", "const v = slots?.default!.x\n", nil},
+		{"keyword-member-operand", "a.ts", "const v = slots.default + 1\n", []string{"+=>-", "1=>2"}},
+		{"keyword-member-compare", "a.ts", "const v = o.in < o.of\n", []string{"<=>>="}},
+	})
+}
+
+func TestJSSites_FIH_V1_003_LiteralTypes(t *testing.T) {
+	jsRunEditCases(t, []jsEditCase{
+		{"no-semicolon-after-ternary", "a.ts", "const a = c ? d : e\nfunction f(): true {\n  return true\n}\n", []string{"true=>false"}},
+		{"optional-parameter", "a.ts", "function f(a?: X, b: 1 | 2) {}\n", nil},
+		{"double-as", "a.ts", "const v = x as unknown as { k: true }\n", nil},
+		{"object-method-return", "a.ts", "const o = { m(): 1 {} };\n", nil},
+		{"arrow-return-in-array", "a.ts", "const a = [(x: 1): 2 => z];\n", nil},
+		{"arrow-return-in-ternary", "a.ts", "const a = c ? (x: 1): 2 => z : 3;\n", []string{"3=>4"}},
+		{"instantiation-without-call", "a.ts", "const a = new Foo<1>;\n", nil},
+		{"nested-generic-close", "a.ts", "const m = new Map<string, Set<Array<1>>>([[k, 2]]);\n", []string{"2=>3"}},
+		{"class-field-types", "a.ts", "class A {\n  a?: 1 | 2\n  b!: true\n  c = 3\n  d: { e: 4 } = f\n}\n", []string{"3=>4"}},
+		{"function-type", "a.ts", "let f: (a: 1) => 2 | 3\nlet g = 4\n", []string{"4=>5"}},
+		{"conditional-type", "a.ts", "let f: T extends 1 ? 2 : 3 = 4\n", []string{"4=>5"}},
+		{"predicate", "a.ts", "function f(x): x is 1 { return x }\nfunction g(x): asserts x is 1 { return x }\n", nil},
+		{"generic-default", "a.ts", "function f<T extends 1 = 1>(x: T) { return 2 }\nclass C<T = 1> { m<U = 2>(): 3 { return 4 } }\n", []string{"2=>3", "4=>5"}},
+		{"type-alias-without-semicolon", "a.ts", "type A =\n  | 1\n  | { a: 2 }\nconst b = 3\n", []string{"3=>4"}},
+		{"ambient", "a.ts", "declare module 'x' {\n  const a: 1\n  foo();\n}\ndeclare const b = 1;\nconst c = 2\n", []string{"2=>3"}},
+		{"ambient-file", "a.d.ts", "export const a = 1;\n", nil},
+		{"values-next-to-types", "a.ts", "const o = { a: 1, b: c ? 2 : 3 };\nswitch (x) { case 4: y(5) }\nz(a ? 6 : 7, 8);\n",
+			[]string{"1=>2", "2=>3", "3=>4", "4=>5", "5=>6", "z(a ? 6 : 7, 8);=>;", "6=>7", "7=>8", "8=>9"}},
+	})
+}
+
+func TestJSSites_FIH_V1_003_Flow(t *testing.T) {
+	jsRunEditCases(t, []jsEditCase{
+		{"pragma", "a.js", "/**\n * @flow strict\n */\nfunction f(a: 1): false { return a + 1; }\n", []string{"+=>-"}},
+		{"annotation-without-pragma", "a.js", "function f(): false { return a + 1; }\n", []string{"+=>-"}},
+		{"alias-without-pragma", "a.js", "type A = 1 | 2;\nf(a - 3);\n", []string{"f(a - 3);=>;", "-=>+"}},
+		{"flow-typed-dir", "flow-typed/npm/x.js", "const a = b + 1;\n", nil},
+		{"nested-flow-typed-dir", "scripts/flow-typed/x.js", "const a = b + 1;\n", nil},
+	})
+}
+
+func TestJSSites_FIH_V1_003_ClassHeritage(t *testing.T) {
+	jsRunEditCases(t, []jsEditCase{
+		{"call", "a.ts", "class B extends mixin(C) {\n  foo();\n  foo() {\n    bar();\n    baz();\n  }\n}\n", []string{"bar();=>;", "baz();=>;"}},
+		{"object-type-constraint", "a.ts", "class A<T extends { a: string }> {\n  foo();\n}\n", nil},
+		{"anonymous-implements", "a.ts", "const a = class extends B implements C<X> {\n  foo();\n}\n", nil},
+		{"class-in-heritage", "a.ts", "class A extends class { x = 1 } {\n  foo();\n}\n", []string{"1=>2"}},
+		{"long-implements", "a.ts", "class A extends B implements C, D, E, F, G, H, I, J, K<{ a: 1 }> {\n  foo();\n}\n", nil},
+	})
+}
+
+func TestJSSites_FIH_V1_003_NoTokenJoins(t *testing.T) {
+	jsRunEditCases(t, []jsEditCase{
+		{"return-not", "a.js", "function f() { return!x }\n", nil},
+		{"plus-minus", "a.js", "const v = a+-b;\n", nil},
+		{"minus-plus", "a.js", "const v = a-+b;\n", nil},
+		{"star-comment", "a.js", "const v = a*/* n */b;\n", nil},
+		{"star-regex", "a.js", "const v = a*/n/;\n", nil},
+		{"spaced", "a.js", "const v = a + -b;\n", []string{"+=>-"}},
+		{"tight-not", "a.js", "const v = a&&!b;\n", []string{"&&=>||", "!=>"}},
+		{"html-comment", "a.js", "const v = a>=!--b;\n", []string{"!=>"}},
+	})
+}
+
+func TestJSSites_FIH_V1_003_StatementStartNot(t *testing.T) {
+	jsRunEditCases(t, []jsEditCase{
+		{"short-circuit", "a.js", "function f() {\n  !a && b();\n  !c && d();\n}\n", []string{"!=>", "&&=>||", "!=>", "&&=>||"}},
+		{"iife", "a.js", "!function () { f(x) }()\n", nil},
+		{"iife-after-semicolon", "a.js", "g(x);\n!function () { f(x) }();\n", nil},
+		{"after-line-without-semicolon", "a.js", "const a = b\n!(c) && d(x)\n", []string{"&&=>||"}},
+		{"before-class", "a.js", "const a = !class {};\n", nil},
+		{"before-object", "a.js", "const a = !{};\n", nil},
+		{"condition", "a.js", "if (!(c)) d(x)\n", []string{"!=>"}},
+	})
+}
+
+func TestJSSites_FIH_V1_003_GitLines(t *testing.T) {
+	for name, brk := range map[string]string{"cr": "\r", "ls": "\u2028", "ps": "\u2029"} {
+		t.Run(name, func(t *testing.T) {
+			src := "// c" + brk + "/*" + brk + "*/ const s = 'a\\" + brk + "b', t = `" + brk + "`;\nconst v = a < b;\n"
+			sites, err := jsSites("a.js", []byte(src), lineSet{2: true}, operatorFamilies)
+			if err != nil {
+				t.Fatal(err)
+			}
+			jsCheckInvariants(t, []byte(src), sites)
+			if len(sites) != 1 || sites[0].Line != 2 || sites[0].Before != "<" {
+				t.Fatalf("got %+v, want the comparison on line 2", sites)
+			}
+			root := t.TempDir()
+			if err := os.WriteFile(filepath.Join(root, "a.js"), []byte(src), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			if err := applyFault(t.Context(), root, sites[0]); err != nil {
+				t.Fatalf("applyFault refused the site: %v", err)
+			}
+		})
+	}
+}
+
+func TestJSSites_FIH_V1_003_NoEqualValues(t *testing.T) {
+	jsRunEditCases(t, []jsEditCase{
+		{"two-to-53", "a.js", "const a = 9007199254740991, b = 9007199254740992, c = 0x20000000000000;\n", []string{"9007199254740991=>9007199254740992"}},
+		{"times-minus-one", "a.js", "const a = x * -1, b = x / -1;\n", []string{"1=>2", "1=>2"}},
+		{"times-one", "a.js", "const a = x * 1;\n", []string{"1=>2"}},
+		{"times-ten", "a.js", "const a = x * 10;\n", []string{"*=>/", "10=>11"}},
+	})
+}
+
+func TestJSSites_FIH_V1_003_StringChains(t *testing.T) {
+	jsRunEditCases(t, []jsEditCase{
+		{"repeat", "a.js", "const s = prefix + '..'.repeat(n) + name;\n", nil},
+		{"string-first", "a.js", "const s = 'a' + b + c;\n", nil},
+		{"other-operand", "a.js", "const s = f('a', b + c);\n", []string{"+=>-"}},
+	})
+}
+
+func TestJSSites_FIH_V1_003_DivisionAfterParen(t *testing.T) {
+	jsRunEditCases(t, []jsEditCase{
+		{"quote-later", "a.js", "const r = (a + b) / c + f('x');\n", []string{"+=>-", "+=>-"}},
+		{"two-divisions", "a.js", "const r = f(a) / 2 / (b < c);\n", []string{"2=>3", "/=>*", "<=>>="}},
+		{"regex-after-condition", "a.js", "if (a) /'/.test(b < c);\n", []string{"<=>>="}},
+	})
+}
+
+func TestJSSites_FIH_V1_003_KeysAreNotValues(t *testing.T) {
+	jsRunEditCases(t, []jsEditCase{
+		{"numeric-keys", "a.js", "const o = { 1: a, 2() {}, get 3() { return 4 } };\n", []string{"4=>5"}},
+		{"class-members", "a.js", "class A {\n  1 = 2\n  3() {}\n}\n", []string{"2=>3"}},
+	})
+}
+
+func TestJSSites_FIH_V1_003_LinearTime(t *testing.T) {
+	src := "const o = {" + strings.Repeat("a:b,", 60000) + "};\n"
+	start := time.Now()
+	if got := jsEdits(t, "a.ts", src); got != nil {
+		t.Fatalf("got %d edits, want none", len(got))
+	}
+	// The backward scans took 41 s for this input; one pass takes milliseconds.
+	if d := time.Since(start); d > 5*time.Second {
+		t.Fatalf("240 KB object literal took %v", d)
+	}
+}
+
 func FuzzJSSites(f *testing.F) {
 	seeds := []string{
 		"",
@@ -311,6 +491,8 @@ func FuzzJSSites(f *testing.F) {
 		"const el = <Box a=\"1 < 2\" b={x + 1}><span>{!y}</span></Box>;\n",
 		"if (a) { b() } /re/g;\n",
 		"#!/usr/bin/env node\nconst n = 0x10_ff + 0b101 - 0o77;\n",
+		"@{}0",
+		"@a.{}0",
 	}
 	for _, s := range seeds {
 		f.Add("sample.tsx", []byte(s))

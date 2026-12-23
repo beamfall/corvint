@@ -2,6 +2,7 @@
 package main
 
 import (
+	"bytes"
 	"errors"
 	"path/filepath"
 	"slices"
@@ -30,6 +31,16 @@ func jsDialectFor(name string) jsDialect {
 	}
 }
 
+// jsDeclarationsOnly reports whether the path names type declarations, which
+// have no runtime code: TypeScript .d.ts files and Flow's flow-typed directory.
+func jsDeclarationsOnly(name string, dialect jsDialect) bool {
+	parts := strings.Split(filepath.ToSlash(name), "/")
+	if slices.Contains(parts[:len(parts)-1], "flow-typed") {
+		return true
+	}
+	return dialect == jsDialectTS && strings.Contains(strings.ToLower(parts[len(parts)-1]), ".d.")
+}
+
 type jsTokKind int
 
 const (
@@ -45,601 +56,399 @@ const (
 )
 
 type jsToken struct {
-	kind           jsTokKind
-	text           string
-	offset         int
-	end            int
-	line           int
-	endLine        int
-	newlineBefore  bool
-	spaceBefore    bool
-	spaceAfter     bool
-	parenCloseFor  int // index of matching '(' for a ')' token, or -1
-	braceIsBlock   bool
-	braceIsObjType bool
-	braceIsClass   bool
-	inType         bool
+	kind          jsTokKind
+	text          string
+	offset        int
+	end           int
+	line          int
+	newlineBefore bool
+	spaceBefore   bool
+	spaceAfter    bool
+	postfix       bool // '!', '++' or '--' after its operand
+	match         int  // index of the partner bracket, or -1
+
+	// Set by jsMarkContexts.
+	inType    bool // a type, a declaration without runtime code, or doubtful
+	noValue   bool // in an object literal or class body, before the ':' or '=' of the member
+	stmtStart bool // first token of a statement
+	bodyEnd   bool // '}' of a block or class body, not of an object literal
+	castEnd   bool // '>' of a type assertion `<T>x`: an operand follows
+	concat    bool // a string literal comes earlier in the same chain of operands
 }
 
-type jsParenKind int
-
-const (
-	jsParenExpr jsParenKind = iota
-	jsParenCond             // if (...), while (...), for (...), switch (...), catch (...), with (...)
-	jsParenParams
-)
-
-type jsBraceKind int
-
-const (
-	jsBraceBlock jsBraceKind = iota
-	jsBraceObjectOrPattern
-	jsBraceClass
-	jsBraceEnum
-	jsBraceType
-	jsBraceImportExport
-)
-
-type jsParenFrame struct {
-	openIdx int
-	kind    jsParenKind
+func (t jsToken) is(text string) bool {
+	return t.kind == jsTokPunct && t.text == text
 }
 
-type jsBraceFrame struct {
-	openIdx int
-	kind    jsBraceKind
+func (t jsToken) isIdent(text string) bool {
+	return t.kind == jsTokIdent && t.text == text
 }
 
 // jsSites lists every operator site of the named families in one JavaScript or
 // TypeScript file whose line is in changed (FIH-V1-003).
 func jsSites(name string, src []byte, changed lineSet, families []string) ([]fault, error) {
 	dialect := jsDialectFor(name)
+	if jsDeclarationsOnly(name, dialect) {
+		return nil, nil
+	}
 	tokens, err := jsLex(src, dialect)
 	if err != nil {
 		return nil, err
 	}
-	if len(changed) == 0 || len(families) == 0 || len(tokens) == 0 {
-		return nil, nil
-	}
+	// Flow types are not parsed, so a literal in such a file may be a type.
+	constants := jsMarkContexts(tokens, dialect) && (dialect != jsDialectJS || !bytes.Contains(src, []byte("@flow")))
 
-	jsMarkContexts(tokens, dialect)
-
-	wantFam := make(map[string]bool, len(families))
-	for _, f := range families {
-		wantFam[f] = true
-	}
-
-	type siteKey struct {
-		offset int
-		op     string
-	}
-	seen := make(map[siteKey]bool)
 	var sites []fault
-
-	add := func(line, offset int, before, after, family string) {
-		if !wantFam[family] || !changed[line] {
-			return
+	add := func(tok jsToken, before, after, family string) {
+		if changed[tok.line] && slices.Contains(families, family) {
+			sites = append(sites, fault{
+				Path:     name,
+				Line:     tok.line,
+				Offset:   tok.offset,
+				Before:   before,
+				After:    after,
+				Operator: family,
+			})
 		}
-		if before == "" || before == after || offset < 0 || offset+len(before) > len(src) {
-			return
-		}
-		if string(src[offset:offset+len(before)]) != before {
-			return
-		}
-		k := siteKey{offset: offset, op: family}
-		if seen[k] {
-			return
-		}
-		seen[k] = true
-		sites = append(sites, fault{
-			Path:     name,
-			Line:     line,
-			Offset:   offset,
-			Before:   before,
-			After:    after,
-			Operator: family,
-		})
 	}
-
-	for i := range tokens {
-		tok := tokens[i]
-		if tok.inType || tok.kind == jsTokUnknown {
+	for i, tok := range tokens {
+		if tok.inType || tok.noValue {
 			continue
 		}
-
-		switch tok.kind {
-		case jsTokPunct:
-			switch tok.text {
-			case "===":
-				add(tok.line, tok.offset, "===", "!==", "relational-swap")
-			case "!==":
-				add(tok.line, tok.offset, "!==", "===", "relational-swap")
-			case "==":
-				add(tok.line, tok.offset, "==", "!=", "relational-swap")
-			case "!=":
-				add(tok.line, tok.offset, "!=", "==", "relational-swap")
-			case "<=":
-				add(tok.line, tok.offset, "<=", ">", "relational-swap")
-			case ">=":
-				add(tok.line, tok.offset, ">=", "<", "relational-swap")
-			case "<", ">":
-				if jsIsRelationalAngle(tokens, i) {
-					after := ">="
-					if tok.text == ">" {
-						after = "<="
-					}
-					add(tok.line, tok.offset, tok.text, after, "relational-swap")
-				}
-			case "&&":
-				add(tok.line, tok.offset, "&&", "||", "boolean-negation")
-			case "||":
-				add(tok.line, tok.offset, "||", "&&", "boolean-negation")
-			case "!":
-				if jsIsPrefixNot(tokens, i) {
-					add(tok.line, tok.offset, "!", "", "boolean-negation")
-				}
-			case "+", "-", "*", "/":
-				if after, ok := jsBinaryArithSwap(tokens, i); ok {
-					add(tok.line, tok.offset, tok.text, after, "arithmetic-swap")
-				}
-			}
-
-		case jsTokIdent:
-			if (tok.text == "true" || tok.text == "false") && jsIsBooleanLiteralValue(tokens, i) {
-				after := "false"
-				if tok.text == "false" {
-					after = "true"
-				}
-				add(tok.line, tok.offset, tok.text, after, "constant-replacement")
-			}
-
-		case jsTokNumber:
-			if jsIsNumericLiteralValue(tokens, i) {
-				if after, ok := jsNextIntLiteral(tok.text); ok {
-					add(tok.line, tok.offset, tok.text, after, "constant-replacement")
-				}
-			}
+		if end, ok := jsCallStmtEnd(tokens, i); ok {
+			add(tok, string(src[tok.offset:tokens[end].end]), ";", "statement-removal")
+		}
+		if after, family := jsTokenEdit(tokens, i); family != "" &&
+			(constants || family != "constant-replacement") && !jsEditJoins(src, tokens, i, after) {
+			add(tok, tok.text, after, family)
 		}
 	}
-
-	if wantFam["statement-removal"] {
-		for i := range tokens {
-			if endIdx, ok := jsCallStmtEnd(tokens, i); ok {
-				startTok := tokens[i]
-				endTok := tokens[endIdx]
-				if startTok.line == endTok.endLine {
-					before := string(src[startTok.offset:endTok.end])
-					add(startTok.line, startTok.offset, before, ";", "statement-removal")
-				}
-			}
-		}
-	}
-
-	slices.SortFunc(sites, func(a, b fault) int {
-		if a.Offset != b.Offset {
-			return a.Offset - b.Offset
-		}
-		return strings.Compare(a.Operator, b.Operator)
-	})
 	return sites, nil
 }
+
+// jsTokenEdit returns the replacement for one token and its operator family,
+// or an empty family when the token is not a site.
+func jsTokenEdit(tokens []jsToken, i int) (after, family string) {
+	tok := tokens[i]
+	switch tok.kind {
+	case jsTokIdent:
+		if jsIsMemberName(tokens, i) {
+			return "", ""
+		}
+		switch tok.text {
+		case "true":
+			return "false", "constant-replacement"
+		case "false":
+			return "true", "constant-replacement"
+		}
+	case jsTokNumber:
+		if after, ok := jsNextIntLiteral(tok.text); ok {
+			return after, "constant-replacement"
+		}
+	case jsTokPunct:
+		switch tok.text {
+		case "===":
+			return "!==", "relational-swap"
+		case "!==":
+			return "===", "relational-swap"
+		case "==":
+			return "!=", "relational-swap"
+		case "!=":
+			return "==", "relational-swap"
+		case "<=":
+			return ">", "relational-swap"
+		case ">=":
+			return "<", "relational-swap"
+		case "<", ">":
+			// Without a space on both sides it may be a type argument list.
+			if tok.spaceBefore && tok.spaceAfter && jsIsBinary(tokens, i) {
+				if tok.text == "<" {
+					return ">=", "relational-swap"
+				}
+				return "<=", "relational-swap"
+			}
+		case "&&":
+			return "||", "boolean-negation"
+		case "||":
+			return "&&", "boolean-negation"
+		case "!":
+			if jsIsRemovableNot(tokens, i) {
+				return "", "boolean-negation"
+			}
+		case "+", "-", "*", "/":
+			if jsIsArithmetic(tokens, i) {
+				return map[string]string{"+": "-", "-": "+", "*": "/", "/": "*"}[tok.text], "arithmetic-swap"
+			}
+		}
+	}
+	return "", ""
+}
+
+// jsEditJoins reports whether replacing token i with after would merge it with
+// the neighbouring bytes into another token or a comment.
+func jsEditJoins(src []byte, tokens []jsToken, i int, after string) bool {
+	tok := tokens[i]
+	left := ""
+	if i > 0 && tokens[i-1].end == tok.offset {
+		left = tokens[i-1].text
+	}
+	right := string(src[tok.end:min(tok.end+4, len(src))])
+	if after == "" {
+		return jsJoins(left, right)
+	}
+	return jsJoins(left, after) || jsJoins(after, right)
+}
+
+func jsJoins(a, b string) bool {
+	if a == "" || b == "" {
+		return false
+	}
+	last, _ := utf8.DecodeLastRuneInString(a)
+	first, _ := utf8.DecodeRuneInString(b)
+	if jsIsIdentPart(last) && jsIsIdentPart(first) {
+		return true
+	}
+	if last == '/' && (first == '/' || first == '*') {
+		return true
+	}
+	// `<!--` starts a comment in scripts, and `</` a JSX closing tag.
+	if a == "<" && (first == '!' || first == '/') {
+		return true
+	}
+	return len(a) <= 3 && len(jsPunctAt([]byte(a+b))) > len(a)
+}
+
+// jsMaxDepth bounds the nesting of template and JSX expressions and of types,
+// so hostile input cannot exhaust the stack.
+const jsMaxDepth = 500
 
 type jsLexer struct {
 	src     []byte
 	pos     int
 	line    int
 	dialect jsDialect
+	depth   int
 	tokens  []jsToken
-	parens  []jsParenFrame
-	braces  []jsBraceFrame
+	open    []int // unclosed brackets
 }
 
+var errJSUTF8 = errors.New("invalid UTF-8")
+
 func jsLex(src []byte, dialect jsDialect) ([]jsToken, error) {
-	l := &jsLexer{
-		src:     src,
-		pos:     0,
-		line:    1,
-		dialect: dialect,
-	}
-	if len(src) >= 2 && src[0] == '#' && src[1] == '!' {
-		for l.pos < len(src) && src[l.pos] != '\n' && src[l.pos] != '\r' {
-			r, w := utf8.DecodeRune(src[l.pos:])
-			if r == utf8.RuneError && w == 1 {
-				return nil, errors.New("invalid UTF-8")
-			}
-			if r == '\u2028' || r == '\u2029' {
-				break
-			}
-			l.pos += w
+	l := &jsLexer{src: src, line: 1, dialect: dialect}
+	if bytes.HasPrefix(src, []byte("#!")) {
+		if err := l.skipLine(); err != nil {
+			return nil, err
 		}
 	}
 	if err := l.lexUntil(false); err != nil {
 		return nil, err
 	}
-	l.markTrailingSpaces()
+	for i := range l.tokens {
+		if r, w := utf8.DecodeRune(src[l.tokens[i].end:]); w > 0 {
+			l.tokens[i].spaceAfter = unicode.IsSpace(r) || jsIsLineEnd(r) || r == '\ufeff'
+		}
+	}
 	return l.tokens, nil
 }
 
-func (l *jsLexer) markTrailingSpaces() {
-	for i := range l.tokens {
-		end := l.tokens[i].end
-		if end < len(l.src) {
-			r, _ := utf8.DecodeRune(l.src[end:])
-			if jsIsSpaceOrLineTerm(r) {
-				l.tokens[i].spaceAfter = true
-			}
-		}
+func (l *jsLexer) emit(kind jsTokKind, start jsToken) {
+	start.kind = kind
+	start.text = string(l.src[start.offset:l.pos])
+	start.end = l.pos
+	if n := len(l.tokens); n > 0 && (start.is("!") || start.is("++") || start.is("--")) {
+		start.postfix = !start.newlineBefore && jsEndsOperand(l.tokens, n-1)
 	}
+	l.tokens = append(l.tokens, start)
 }
 
-func (l *jsLexer) emit(kind jsTokKind, start, startLine int, nlBefore, spBefore bool) int {
-	idx := len(l.tokens)
-	l.tokens = append(l.tokens, jsToken{
-		kind:          kind,
-		text:          string(l.src[start:l.pos]),
-		offset:        start,
-		end:           l.pos,
-		line:          startLine,
-		endLine:       l.line,
-		newlineBefore: nlBefore,
-		spaceBefore:   spBefore,
-		parenCloseFor: -1,
-	})
-	return idx
+// next consumes one character, a CR LF pair counting as one, and reports
+// whether it ends a line. Only LF counts in line, as in git and applyFault.
+func (l *jsLexer) next() (bool, error) {
+	r, w := utf8.DecodeRune(l.src[l.pos:])
+	if r == utf8.RuneError && w <= 1 {
+		return false, errJSUTF8
+	}
+	l.pos += w
+	if r == '\r' && l.pos < len(l.src) && l.src[l.pos] == '\n' {
+		r = '\n'
+		l.pos++
+	}
+	if r == '\n' {
+		l.line++
+	}
+	return jsIsLineEnd(r), nil
+}
+
+// skipLine stops before the character that ends the line.
+func (l *jsLexer) skipLine() error {
+	for l.pos < len(l.src) {
+		if r, _ := utf8.DecodeRune(l.src[l.pos:]); jsIsLineEnd(r) {
+			return nil
+		}
+		if _, err := l.next(); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func (l *jsLexer) skipTrivia() (nl, sp bool, err error) {
 	for l.pos < len(l.src) {
-		b := l.src[l.pos]
-		if b == ' ' || b == '\t' || b == '\v' || b == '\f' {
+		if bytes.HasPrefix(l.src[l.pos:], []byte("//")) {
 			sp = true
-			l.pos++
-			continue
-		}
-		if b == '\n' {
-			nl = true
-			sp = true
-			l.line++
-			l.pos++
-			continue
-		}
-		if b == '\r' {
-			nl = true
-			sp = true
-			l.line++
-			l.pos++
-			if l.pos < len(l.src) && l.src[l.pos] == '\n' {
-				l.pos++
+			if err := l.skipLine(); err != nil {
+				return nl, sp, err
 			}
 			continue
 		}
-		if b == '/' && l.pos+1 < len(l.src) {
-			if l.src[l.pos+1] == '/' {
-				sp = true
-				l.pos += 2
-				for l.pos < len(l.src) {
-					r, w := utf8.DecodeRune(l.src[l.pos:])
-					if r == utf8.RuneError && w == 1 {
-						return nl, sp, errors.New("invalid UTF-8")
-					}
-					if r == '\n' || r == '\r' || r == '\u2028' || r == '\u2029' {
-						break
-					}
-					l.pos += w
-				}
-				continue
-			}
-			if l.src[l.pos+1] == '*' {
-				sp = true
-				l.pos += 2
-				closed := false
-				for l.pos < len(l.src) {
-					if l.src[l.pos] == '*' && l.pos+1 < len(l.src) && l.src[l.pos+1] == '/' {
-						l.pos += 2
-						closed = true
-						break
-					}
-					nlHere, errHere := l.consumeLineOrRune()
-					if errHere != nil {
-						return nl, sp, errHere
-					}
-					if nlHere {
-						nl = true
-					}
-				}
-				if !closed {
+		if bytes.HasPrefix(l.src[l.pos:], []byte("/*")) {
+			sp = true
+			l.pos += 2
+			for !bytes.HasPrefix(l.src[l.pos:], []byte("*/")) {
+				if l.pos >= len(l.src) {
 					return nl, sp, errors.New("unterminated block comment")
 				}
-				continue
+				end, err := l.next()
+				if err != nil {
+					return nl, sp, err
+				}
+				nl = nl || end
 			}
+			l.pos += 2
+			continue
 		}
-		if b >= 0x80 {
-			r, w := utf8.DecodeRune(l.src[l.pos:])
-			if r == utf8.RuneError && w == 1 {
-				return nl, sp, errors.New("invalid UTF-8")
-			}
-			if r == '\u2028' || r == '\u2029' {
-				nl = true
-				sp = true
-				l.line++
-				l.pos += w
-				continue
-			}
-			if r == '\ufeff' || unicode.IsSpace(r) {
-				sp = true
-				l.pos += w
-				continue
-			}
+		r, _ := utf8.DecodeRune(l.src[l.pos:])
+		if !unicode.IsSpace(r) && !jsIsLineEnd(r) && r != '\ufeff' {
+			break
 		}
-		break
+		end, err := l.next()
+		if err != nil {
+			return nl, sp, err
+		}
+		sp = true
+		nl = nl || end
 	}
 	return nl, sp, nil
 }
 
-func (l *jsLexer) consumeLineOrRune() (bool, error) {
-	b := l.src[l.pos]
-	if b == '\n' {
-		l.line++
-		l.pos++
-		return true, nil
-	}
-	if b == '\r' {
-		l.line++
-		l.pos++
-		if l.pos < len(l.src) && l.src[l.pos] == '\n' {
-			l.pos++
-		}
-		return true, nil
-	}
-	r, w := utf8.DecodeRune(l.src[l.pos:])
-	if r == utf8.RuneError && w == 1 {
-		return false, errors.New("invalid UTF-8")
-	}
-	if r == '\u2028' || r == '\u2029' {
-		l.line++
-		l.pos += w
-		return true, nil
-	}
-	l.pos += w
-	return false, nil
-}
-
-func (l *jsLexer) lexUntil(stopAtTemplateBrace bool) error {
-	baseBraceDepth := len(l.braces)
+// lexUntil reads tokens to the end of the source or, with stopAtBrace, to the
+// '}' that closes the enclosing template or JSX expression.
+func (l *jsLexer) lexUntil(stopAtBrace bool) error {
 	for {
 		nl, sp, err := l.skipTrivia()
 		if err != nil {
 			return err
 		}
 		if l.pos >= len(l.src) {
-			if stopAtTemplateBrace {
-				return errors.New("unterminated template expression")
+			if stopAtBrace || len(l.open) > 0 {
+				return errors.New("unclosed bracket")
 			}
 			return nil
 		}
-
-		start := l.pos
-		startLine := l.line
+		start := jsToken{offset: l.pos, line: l.line, newlineBefore: nl, spaceBefore: sp, match: -1}
 		b := l.src[l.pos]
-
-		if stopAtTemplateBrace && b == '}' && len(l.braces) == baseBraceDepth {
+		kind := jsTokPunct
+		switch {
+		case b == '}' && stopAtBrace && len(l.open) == 0:
 			return nil
-		}
-
-		if b == '\'' || b == '"' {
-			if err := l.scanString(b); err != nil {
-				return err
-			}
-			l.emit(jsTokString, start, startLine, nl, sp)
-			continue
-		}
-
-		if b == '`' {
-			if err := l.scanTemplate(); err != nil {
-				return err
-			}
-			l.emit(jsTokTemplate, start, startLine, nl, sp)
-			continue
-		}
-
-		if b == '#' {
+		case b == '\'' || b == '"':
+			kind, err = jsTokString, l.scanString(b)
+		case b == '`':
+			kind, err = jsTokTemplate, l.scanTemplate()
+		case b == '#' && l.isIdentStartAt(l.pos+1):
 			l.pos++
-			if l.pos < len(l.src) && l.isIdentStartAt(l.pos) {
-				if err := l.scanIdent(); err != nil {
-					return err
-				}
-				l.emit(jsTokPrivate, start, startLine, nl, sp)
-			} else {
-				l.emit(jsTokUnknown, start, startLine, nl, sp)
-			}
-			continue
-		}
-
-		if (b >= '0' && b <= '9') || (b == '.' && l.pos+1 < len(l.src) && l.src[l.pos+1] >= '0' && l.src[l.pos+1] <= '9') {
+			kind, err = jsTokPrivate, l.scanIdent()
+		case jsIsDigit(b) || b == '.' && l.pos+1 < len(l.src) && jsIsDigit(l.src[l.pos+1]):
+			kind = jsTokNumber
 			l.scanNumber()
-			l.emit(jsTokNumber, start, startLine, nl, sp)
-			continue
-		}
-
-		if l.isIdentStartAt(l.pos) {
-			if err := l.scanIdent(); err != nil {
-				return err
-			}
-			l.emit(jsTokIdent, start, startLine, nl, sp)
-			continue
-		}
-
-		if b == '/' {
-			if l.pos+1 < len(l.src) && l.src[l.pos+1] == '=' {
-				if l.slashMode() == jsSlashAmbiguous && l.ambiguousSlashRisky(l.pos) {
-					return errors.New("ambiguous /= after closing delimiter")
-				}
-				if l.slashMode() == jsSlashRegex {
-					if err := l.scanRegex(); err != nil {
-						return err
-					}
-					l.emit(jsTokRegex, start, startLine, nl, sp)
-					continue
-				}
-				l.pos += 2
-				l.emit(jsTokPunct, start, startLine, nl, sp)
-				continue
-			}
-			switch l.slashMode() {
-			case jsSlashRegex:
-				if err := l.scanRegex(); err != nil {
-					return err
-				}
-				l.emit(jsTokRegex, start, startLine, nl, sp)
-			case jsSlashDiv:
-				l.pos++
-				l.emit(jsTokPunct, start, startLine, nl, sp)
-			case jsSlashAmbiguous:
-				if l.ambiguousSlashRisky(l.pos) {
-					return errors.New("ambiguous slash after closing delimiter")
-				}
-				l.pos++
-				l.emit(jsTokUnknown, start, startLine, nl, sp)
-			}
-			continue
-		}
-
-		if b == '<' && l.dialect != jsDialectTS && l.inOperandPosition() && l.looksLikeJSXStart() {
-			if err := l.scanJSX(); err != nil {
-				return err
-			}
-			l.emit(jsTokJSX, start, startLine, nl, sp)
-			continue
-		}
-
-		if b == '(' {
-			pKind := l.classifyOpenParen()
+		case l.isIdentStartAt(l.pos):
+			kind, err = jsTokIdent, l.scanIdent()
+		case b == '/':
+			kind, err = l.scanSlash()
+		case b == '<' && l.dialect != jsDialectTS && l.operandNext(nl) && l.looksLikeJSXStart():
+			kind, err = jsTokJSX, l.scanJSX()
+		case strings.IndexByte("([{", b) >= 0:
 			l.pos++
-			idx := l.emit(jsTokPunct, start, startLine, nl, sp)
-			l.parens = append(l.parens, jsParenFrame{openIdx: idx, kind: pKind})
-			continue
-		}
-
-		if b == ')' {
+			l.open = append(l.open, len(l.tokens))
+		case strings.IndexByte(")]}", b) >= 0:
 			l.pos++
-			idx := l.emit(jsTokPunct, start, startLine, nl, sp)
-			if len(l.parens) > 0 {
-				top := l.parens[len(l.parens)-1]
-				l.parens = l.parens[:len(l.parens)-1]
-				l.tokens[idx].parenCloseFor = top.openIdx
+			if len(l.open) == 0 {
+				return errors.New("unbalanced bracket")
 			}
-			continue
-		}
-
-		if b == '{' {
-			bKind := l.classifyOpenBrace()
-			l.pos++
-			idx := l.emit(jsTokPunct, start, startLine, nl, sp)
-			l.braces = append(l.braces, jsBraceFrame{openIdx: idx, kind: bKind})
-			l.tokens[idx].braceIsBlock = bKind == jsBraceBlock
-			l.tokens[idx].braceIsObjType = bKind == jsBraceType
-			l.tokens[idx].braceIsClass = bKind == jsBraceClass
-			continue
-		}
-
-		if b == '}' {
-			l.pos++
-			idx := l.emit(jsTokPunct, start, startLine, nl, sp)
-			if len(l.braces) > 0 {
-				top := l.braces[len(l.braces)-1]
-				l.braces = l.braces[:len(l.braces)-1]
-				l.tokens[idx].braceIsBlock = top.kind == jsBraceBlock
-				l.tokens[idx].braceIsObjType = top.kind == jsBraceType
-				l.tokens[idx].braceIsClass = top.kind == jsBraceClass
+			start.match = l.open[len(l.open)-1]
+			l.open = l.open[:len(l.open)-1]
+			if strings.IndexByte("([{", l.src[l.tokens[start.match].offset]) != strings.IndexByte(")]}", b) {
+				return errors.New("unbalanced bracket")
 			}
-			continue
+			l.tokens[start.match].match = len(l.tokens)
+		default:
+			if punct := jsPunctAt(l.src[l.pos:]); punct != "" {
+				l.pos += len(punct)
+			} else {
+				kind = jsTokUnknown
+				_, err = l.next()
+			}
 		}
-
-		if punct := l.matchPunct(); punct != "" {
-			l.pos += len(punct)
-			l.emit(jsTokPunct, start, startLine, nl, sp)
-			continue
+		if err != nil {
+			return err
 		}
-
-		r, w := utf8.DecodeRune(l.src[l.pos:])
-		if r == utf8.RuneError && w == 1 {
-			return errors.New("invalid UTF-8")
-		}
-		l.pos += w
-		l.emit(jsTokUnknown, start, startLine, nl, sp)
+		l.emit(kind, start)
 	}
 }
 
+// scanBraced skips a `{...}` expression inside a template or JSX element, from
+// just after its '{' to just after its '}'.
+func (l *jsLexer) scanBraced() error {
+	if l.depth >= jsMaxDepth {
+		return errors.New("expressions nested too deeply")
+	}
+	sub := &jsLexer{src: l.src, pos: l.pos, line: l.line, dialect: l.dialect, depth: l.depth + 1}
+	if err := sub.lexUntil(true); err != nil {
+		return err
+	}
+	l.pos = sub.pos + 1
+	l.line = sub.line
+	return nil
+}
+
 func (l *jsLexer) scanString(quote byte) error {
-	l.pos++ // opening quote
+	l.pos++
 	for l.pos < len(l.src) {
-		b := l.src[l.pos]
-		if b == quote {
+		switch b := l.src[l.pos]; b {
+		case quote:
 			l.pos++
 			return nil
-		}
-		if b == '\\' {
-			l.pos++
-			if l.pos >= len(l.src) {
-				return errors.New("unterminated string escape")
-			}
-			if _, err := l.consumeLineOrRune(); err != nil {
-				return err
-			}
-			continue
-		}
-		if b == '\n' || b == '\r' {
+		case '\n', '\r':
 			return errors.New("unterminated string literal")
+		case '\\':
+			l.pos++
 		}
-		r, w := utf8.DecodeRune(l.src[l.pos:])
-		if r == utf8.RuneError && w == 1 {
-			return errors.New("invalid UTF-8")
+		if _, err := l.next(); err != nil {
+			return err
 		}
-		if r == '\u2028' || r == '\u2029' {
-			l.line++
-		}
-		l.pos += w
 	}
 	return errors.New("unterminated string literal")
 }
 
 func (l *jsLexer) scanTemplate() error {
-	l.pos++ // opening `
+	l.pos++
 	for l.pos < len(l.src) {
-		b := l.src[l.pos]
-		if b == '`' {
+		if l.src[l.pos] == '`' {
 			l.pos++
 			return nil
 		}
-		if b == '\\' {
-			l.pos++
-			if l.pos >= len(l.src) {
-				return errors.New("unterminated template escape")
-			}
-			if _, err := l.consumeLineOrRune(); err != nil {
-				return err
-			}
-			continue
-		}
-		if b == '$' && l.pos+1 < len(l.src) && l.src[l.pos+1] == '{' {
+		if bytes.HasPrefix(l.src[l.pos:], []byte("${")) {
 			l.pos += 2
-			sub := &jsLexer{
-				src:     l.src,
-				pos:     l.pos,
-				line:    l.line,
-				dialect: l.dialect,
-			}
-			if err := sub.lexUntil(true); err != nil {
+			if err := l.scanBraced(); err != nil {
 				return err
 			}
-			if sub.pos >= len(l.src) || l.src[sub.pos] != '}' {
-				return errors.New("unterminated template substitution")
-			}
-			l.pos = sub.pos + 1
-			l.line = sub.line
 			continue
 		}
-		if _, err := l.consumeLineOrRune(); err != nil {
+		if l.src[l.pos] == '\\' {
+			l.pos++
+		}
+		if _, err := l.next(); err != nil {
 			return err
 		}
 	}
@@ -647,123 +456,60 @@ func (l *jsLexer) scanTemplate() error {
 }
 
 func (l *jsLexer) scanRegex() error {
-	l.pos++ // opening /
+	l.pos++
 	inClass := false
-	if l.pos >= len(l.src) {
-		return errors.New("unterminated regex literal")
-	}
 	for l.pos < len(l.src) {
-		b := l.src[l.pos]
-		if b == '\n' || b == '\r' {
-			return errors.New("unterminated regex literal")
-		}
-		if b == '\\' {
+		switch b := l.src[l.pos]; {
+		case b == '/' && !inClass:
 			l.pos++
-			if l.pos >= len(l.src) {
-				return errors.New("unterminated regex escape")
-			}
-			r, w := utf8.DecodeRune(l.src[l.pos:])
-			if r == utf8.RuneError && w == 1 {
-				return errors.New("invalid UTF-8")
-			}
-			if r == '\n' || r == '\r' || r == '\u2028' || r == '\u2029' {
-				return errors.New("unterminated regex escape")
-			}
-			l.pos += w
-			continue
-		}
-		if b == '[' {
-			inClass = true
-			l.pos++
-			continue
-		}
-		if b == ']' && inClass {
-			inClass = false
-			l.pos++
-			continue
-		}
-		if b == '/' && !inClass {
-			l.pos++
-			for l.pos < len(l.src) {
-				r, w := utf8.DecodeRune(l.src[l.pos:])
-				if jsIsIdentPart(r) {
-					l.pos += w
-				} else {
-					break
-				}
-			}
+			l.scanIdentPart()
 			return nil
+		case b == '[':
+			inClass = true
+		case b == ']':
+			inClass = false
+		case b == '\\':
+			l.pos++
 		}
-		r, w := utf8.DecodeRune(l.src[l.pos:])
-		if r == utf8.RuneError && w == 1 {
-			return errors.New("invalid UTF-8")
+		if end, err := l.next(); err != nil {
+			return err
+		} else if end {
+			break
 		}
-		if r == '\u2028' || r == '\u2029' {
-			return errors.New("unterminated regex literal")
-		}
-		l.pos += w
 	}
 	return errors.New("unterminated regex literal")
 }
 
 func (l *jsLexer) scanNumber() {
-	n := len(l.src)
-	if l.src[l.pos] == '0' && l.pos+1 < n {
-		c := l.src[l.pos+1]
-		if c == 'x' || c == 'X' {
-			l.pos += 2
-			for l.pos < n && (jsIsHexDigit(l.src[l.pos]) || l.src[l.pos] == '_') {
-				l.pos++
-			}
-			l.scanNumberSuffix()
-			return
-		}
-		if c == 'o' || c == 'O' {
-			l.pos += 2
-			for l.pos < n && ((l.src[l.pos] >= '0' && l.src[l.pos] <= '7') || l.src[l.pos] == '_') {
-				l.pos++
-			}
-			l.scanNumberSuffix()
-			return
-		}
-		if c == 'b' || c == 'B' {
-			l.pos += 2
-			for l.pos < n && (l.src[l.pos] == '0' || l.src[l.pos] == '1' || l.src[l.pos] == '_') {
-				l.pos++
-			}
-			l.scanNumberSuffix()
-			return
-		}
-	}
-	for l.pos < n && ((l.src[l.pos] >= '0' && l.src[l.pos] <= '9') || l.src[l.pos] == '_') {
-		l.pos++
-	}
-	if l.pos < n && l.src[l.pos] == '.' {
-		l.pos++
-		for l.pos < n && ((l.src[l.pos] >= '0' && l.src[l.pos] <= '9') || l.src[l.pos] == '_') {
+	digits := func() {
+		for l.pos < len(l.src) && (jsIsDigit(l.src[l.pos]) || l.src[l.pos] == '_') {
 			l.pos++
 		}
 	}
-	if l.pos < n && (l.src[l.pos] == 'e' || l.src[l.pos] == 'E') {
-		l.pos++
-		if l.pos < n && (l.src[l.pos] == '+' || l.src[l.pos] == '-') {
+	if !(l.src[l.pos] == '0' && l.pos+1 < len(l.src) && strings.IndexByte("xXoObB", l.src[l.pos+1]) >= 0) {
+		digits()
+		if l.pos < len(l.src) && l.src[l.pos] == '.' {
 			l.pos++
+			digits()
 		}
-		for l.pos < n && ((l.src[l.pos] >= '0' && l.src[l.pos] <= '9') || l.src[l.pos] == '_') {
+		if l.pos < len(l.src) && (l.src[l.pos] == 'e' || l.src[l.pos] == 'E') {
 			l.pos++
+			if l.pos < len(l.src) && (l.src[l.pos] == '+' || l.src[l.pos] == '-') {
+				l.pos++
+			}
 		}
 	}
-	l.scanNumberSuffix()
+	// The rest of an exponent or of a prefixed number, and any suffix.
+	l.scanIdentPart()
 }
 
-func (l *jsLexer) scanNumberSuffix() {
+func (l *jsLexer) scanIdentPart() {
 	for l.pos < len(l.src) {
 		r, w := utf8.DecodeRune(l.src[l.pos:])
-		if jsIsIdentPart(r) {
-			l.pos += w
-		} else {
-			break
+		if !jsIsIdentPart(r) {
+			return
 		}
+		l.pos += w
 	}
 }
 
@@ -771,43 +517,23 @@ func (l *jsLexer) isIdentStartAt(pos int) bool {
 	if pos >= len(l.src) {
 		return false
 	}
-	b := l.src[pos]
-	if (b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z') || b == '_' || b == '$' {
-		return true
+	if l.src[pos] == '\\' {
+		return pos+1 < len(l.src) && l.src[pos+1] == 'u'
 	}
-	if b == '\\' && pos+1 < len(l.src) && l.src[pos+1] == 'u' {
-		return true
-	}
-	if b >= 0x80 {
-		r, _ := utf8.DecodeRune(l.src[pos:])
-		return unicode.IsLetter(r)
-	}
-	return false
+	r, _ := utf8.DecodeRune(l.src[pos:])
+	return r == '_' || r == '$' || unicode.IsLetter(r)
 }
 
 func (l *jsLexer) scanIdent() error {
-	for l.pos < len(l.src) {
-		b := l.src[l.pos]
-		if (b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z') || (b >= '0' && b <= '9') || b == '_' || b == '$' {
-			l.pos++
-			continue
+	for {
+		l.scanIdentPart()
+		if l.pos >= len(l.src) || l.src[l.pos] != '\\' {
+			return nil
 		}
-		if b == '\\' {
-			if err := l.scanUnicodeEscape(); err != nil {
-				return err
-			}
-			continue
+		if err := l.scanUnicodeEscape(); err != nil {
+			return err
 		}
-		if b >= 0x80 {
-			r, w := utf8.DecodeRune(l.src[l.pos:])
-			if jsIsIdentPart(r) {
-				l.pos += w
-				continue
-			}
-		}
-		break
 	}
-	return nil
 }
 
 func (l *jsLexer) scanUnicodeEscape() error {
@@ -843,8 +569,8 @@ func (l *jsLexer) scanUnicodeEscape() error {
 	return nil
 }
 
-func (l *jsLexer) matchPunct() string {
-	rem := l.src[l.pos:]
+// jsPunctAt returns the operator or separator at the start of rem, brackets excepted.
+func jsPunctAt(rem []byte) string {
 	if len(rem) >= 4 && string(rem[:4]) == ">>>=" {
 		return ">>>="
 	}
@@ -870,303 +596,99 @@ func (l *jsLexer) matchPunct() string {
 	}
 	switch rem[0] {
 	case '<', '>', '+', '-', '*', '/', '%', '&', '|', '^', '~', '!', '?', ':', '=',
-		';', ',', '.', '[', ']', '@':
+		';', ',', '.', '@':
 		return string(rem[:1])
 	}
 	return ""
 }
 
-type jsSlashKind int
-
-const (
-	jsSlashRegex jsSlashKind = iota
-	jsSlashDiv
-	jsSlashAmbiguous
-)
-
-func (l *jsLexer) slashMode() jsSlashKind {
+// scanSlash reads a division, `/=` or a regular expression. After ')' the slash
+// divides, unless the parentheses belong to a condition, but it stays unknown
+// and so gives no site. After '}', '++' and '--' it can be either, so the file
+// is refused when the wrong guess could change how the line is read.
+func (l *jsLexer) scanSlash() (jsTokKind, error) {
 	n := len(l.tokens)
-	if n == 0 {
-		return jsSlashRegex
-	}
-	prev := l.tokens[n-1]
-	switch prev.kind {
-	case jsTokNumber, jsTokString, jsTokTemplate, jsTokRegex, jsTokJSX, jsTokPrivate:
-		return jsSlashDiv
-	case jsTokIdent:
-		if n >= 2 && l.tokens[n-2].kind == jsTokPunct && (l.tokens[n-2].text == "." || l.tokens[n-2].text == "?.") {
-			return jsSlashDiv
-		}
-		switch prev.text {
-		case "return", "throw", "case", "delete", "void", "typeof", "instanceof", "in", "of", "new", "yield", "await", "else", "do":
-			return jsSlashRegex
-		}
-		return jsSlashDiv
-	case jsTokPunct:
-		switch prev.text {
-		case "]":
-			return jsSlashDiv
-		case "++", "--":
-			return jsSlashAmbiguous
+	kind := jsTokPunct
+	if n > 0 && l.tokens[n-1].kind == jsTokPunct {
+		switch prev := l.tokens[n-1]; prev.text {
 		case ")":
-			return l.slashAfterCloseParen(prev)
-		case "}":
-			return l.slashAfterCloseBrace(prev)
-		case "!":
-			if l.dialect != jsDialectJS && n >= 2 && !prev.newlineBefore && jsTokenEndsPrimary(l.tokens[n-2]) {
-				return jsSlashDiv
+			if !jsClosesCondition(l.tokens, n-1) {
+				kind = jsTokUnknown
 			}
-			return jsSlashRegex
-		default:
-			return jsSlashRegex
-		}
-	}
-	return jsSlashAmbiguous
-}
-
-func (l *jsLexer) slashAfterCloseParen(closeTok jsToken) jsSlashKind {
-	openIdx := closeTok.parenCloseFor
-	if openIdx < 0 || openIdx >= len(l.tokens) {
-		return jsSlashAmbiguous
-	}
-	if openIdx == 0 {
-		return jsSlashDiv
-	}
-	before := l.tokens[openIdx-1]
-	if before.kind == jsTokIdent && (openIdx < 2 || l.tokens[openIdx-2].text != ".") {
-		switch before.text {
-		case "if", "while", "for", "with", "switch":
-			return jsSlashRegex
-		case "catch":
-			return jsSlashRegex
-		}
-	}
-	return jsSlashAmbiguous
-}
-
-func (l *jsLexer) slashAfterCloseBrace(closeTok jsToken) jsSlashKind {
-	if closeTok.braceIsBlock {
-		return jsSlashAmbiguous
-	}
-	return jsSlashAmbiguous
-}
-
-// ambiguousSlashRisky reports whether treating the slash at slashPos as
-// division versus a regex start could alter how subsequent lines or delimiters
-// are lexed (for example if the same line has another unescaped slash, a quote,
-// a template backtick or a comment starter).
-func (l *jsLexer) ambiguousSlashRisky(slashPos int) bool {
-	p := slashPos + 1
-	if p < len(l.src) && l.src[p] == '=' {
-		p++
-	}
-	for p < len(l.src) {
-		b := l.src[p]
-		if b == '\n' || b == '\r' {
-			return false
-		}
-		if b == '/' || b == '\'' || b == '"' || b == '`' || b == '\\' || b == '[' {
-			return true
-		}
-		r, w := utf8.DecodeRune(l.src[p:])
-		if r == '\u2028' || r == '\u2029' {
-			return false
-		}
-		p += w
-	}
-	return false
-}
-
-func (l *jsLexer) classifyOpenParen() jsParenKind {
-	n := len(l.tokens)
-	if n == 0 {
-		return jsParenExpr
-	}
-	prev := l.tokens[n-1]
-	if prev.kind == jsTokIdent && (n < 2 || l.tokens[n-2].text != ".") {
-		switch prev.text {
-		case "if", "while", "for", "switch", "with", "catch":
-			return jsParenCond
-		case "function":
-			return jsParenParams
-		}
-	}
-	if prev.kind == jsTokPunct && prev.text == "*" && n >= 2 && l.tokens[n-2].kind == jsTokIdent && l.tokens[n-2].text == "function" {
-		return jsParenParams
-	}
-	if prev.kind == jsTokIdent && n >= 2 {
-		prev2 := l.tokens[n-2]
-		if prev2.kind == jsTokIdent && prev2.text == "function" {
-			return jsParenParams
-		}
-		if prev2.kind == jsTokPunct && prev2.text == "*" && n >= 3 && l.tokens[n-3].kind == jsTokIdent && l.tokens[n-3].text == "function" {
-			return jsParenParams
-		}
-	}
-	return jsParenExpr
-}
-
-func (l *jsLexer) classifyOpenBrace() jsBraceKind {
-	n := len(l.tokens)
-	if n == 0 {
-		return jsBraceBlock
-	}
-	prev := l.tokens[n-1]
-	if prev.kind == jsTokIdent {
-		switch prev.text {
-		case "import", "export", "type":
-			return jsBraceImportExport
-		case "interface", "namespace", "module":
-			return jsBraceType
-		case "enum":
-			return jsBraceEnum
-		case "class":
-			return jsBraceClass
-		case "try", "finally", "else", "do":
-			return jsBraceBlock
-		case "return", "throw", "yield", "await", "case", "of", "in":
-			return jsBraceObjectOrPattern
-		}
-		for k := n - 1; k >= 0 && n-k <= 12; k-- {
-			tk := l.tokens[k]
-			if tk.kind == jsTokPunct && (tk.text == ";" || tk.text == "{" || tk.text == "}") {
-				break
+		case "}", "++", "--":
+			if l.slashRisky() {
+				return kind, errors.New("ambiguous slash after " + prev.text)
 			}
-			if tk.kind == jsTokIdent {
-				switch tk.text {
-				case "interface":
-					return jsBraceType
-				case "enum":
-					return jsBraceEnum
-				case "class":
-					return jsBraceClass
-				case "import", "export":
-					return jsBraceImportExport
-				}
-			}
+			kind = jsTokUnknown
 		}
 	}
-	if prev.kind == jsTokPunct {
-		switch prev.text {
-		case "=>", ";", "{", "}", ")":
-			return jsBraceBlock
-		case ":":
-			for k := n - 2; k >= 0 && n-k <= 24; k-- {
-				tk := l.tokens[k]
-				if tk.kind == jsTokPunct && (tk.text == ";" || tk.text == "{" || tk.text == "}") {
-					break
-				}
-				if tk.kind == jsTokPunct && tk.text == ")" {
-					// Return type annotation `function f(): { a: number } {`
-					return jsBraceType
-				}
-				if tk.kind == jsTokIdent && (tk.text == "type" || tk.text == "const" || tk.text == "let" || tk.text == "var" || tk.text == "public" || tk.text == "private" || tk.text == "protected" || tk.text == "readonly") {
-					return jsBraceType
-				}
-			}
-			return jsBraceObjectOrPattern
-		case "=":
-			for k := n - 2; k >= 0 && n-k <= 16; k-- {
-				tk := l.tokens[k]
-				if tk.kind == jsTokPunct && (tk.text == ";" || tk.text == "{" || tk.text == "}") {
-					break
-				}
-				if tk.kind == jsTokIdent && tk.text == "type" {
-					return jsBraceType
-				}
-			}
-			return jsBraceObjectOrPattern
-		case ",", "(", "[", "?", "&&", "||", "??":
-			return jsBraceObjectOrPattern
-		}
+	if kind == jsTokPunct && l.operandNext(false) {
+		return jsTokRegex, l.scanRegex()
 	}
-	return jsBraceBlock
+	l.pos++
+	if l.pos < len(l.src) && l.src[l.pos] == '=' {
+		l.pos++
+	}
+	return kind, nil
 }
 
-func (l *jsLexer) inOperandPosition() bool {
+// slashRisky reports whether the rest of the line holds a character that means
+// something else inside a regular expression.
+func (l *jsLexer) slashRisky() bool {
+	rest := l.src[l.pos+1:]
+	if end := bytes.IndexAny(rest, "\n\r\u2028\u2029"); end >= 0 {
+		rest = rest[:end]
+	}
+	return bytes.ContainsAny(rest, "/'\"`\\[")
+}
+
+// operandNext reports whether the next token starts an operand rather than
+// following one. newline tells whether it is on a new line.
+func (l *jsLexer) operandNext(newline bool) bool {
 	n := len(l.tokens)
 	if n == 0 {
 		return true
 	}
 	prev := l.tokens[n-1]
-	if prev.kind == jsTokIdent {
-		if n >= 2 && l.tokens[n-2].kind == jsTokPunct && (l.tokens[n-2].text == "." || l.tokens[n-2].text == "?.") {
-			return false
-		}
+	switch prev.kind {
+	case jsTokIdent:
+		return !jsIsMemberName(l.tokens, n-1) && jsPrecedesOperand(prev.text)
+	case jsTokPunct:
 		switch prev.text {
-		case "return", "throw", "case", "delete", "void", "typeof", "instanceof", "in", "of", "new", "yield", "await", "else", "do":
-			return true
-		}
-		return false
-	}
-	if prev.kind == jsTokPunct {
-		switch prev.text {
-		case ")", "]", "++", "--":
+		case ")":
+			return jsClosesCondition(l.tokens, n-1)
+		case "]", "++", "--":
 			return false
 		case "}":
-			return prev.braceIsBlock
-		default:
-			return true
+			return newline
+		case "!":
+			return !prev.postfix
 		}
+		return true
 	}
 	return false
 }
 
 func (l *jsLexer) looksLikeJSXStart() bool {
-	if l.pos+1 >= len(l.src) {
+	rest := l.src[l.pos+1:]
+	if len(rest) == 0 {
 		return false
 	}
-	if len(l.tokens) > 0 {
-		prev := l.tokens[len(l.tokens)-1]
-		if prev.kind == jsTokIdent {
-			switch prev.text {
-			case "function", "class", "interface", "type", "async":
-				return false
-			}
-		}
-	}
-	next := l.src[l.pos+1]
-	if next == '>' {
-		return true
-	}
-	if !((next >= 'a' && next <= 'z') || (next >= 'A' && next <= 'Z') || next == '_' || next == '$') {
+	if rest[0] != '>' && !jsIsTagStart(rest[0]) {
 		return false
 	}
 	if l.dialect == jsDialectTSX {
-		// In TSX, `<T,>(x) =>` or `<T extends U>(x) =>` is a generic arrow;
-		// `<Tag>` or `<Tag attr=...>` or `<Tag/>` is JSX.
-		p := l.pos + 1
-		for p < len(l.src) {
-			b := l.src[p]
-			if (b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z') || (b >= '0' && b <= '9') || b == '_' || b == '$' || b == '.' || b == '-' || b == ':' {
-				p++
-				continue
-			}
-			break
-		}
-		if p < len(l.src) && l.src[p] == ',' {
-			return false
-		}
-		for p < len(l.src) && (l.src[p] == ' ' || l.src[p] == '\t') {
+		// `<T,>(x) =>` and `<T extends U>(x) =>` are generic arrow functions.
+		p := 0
+		for p < len(rest) && jsIsTagPart(rest[p]) {
 			p++
 		}
-		if p+7 <= len(l.src) && string(l.src[p:p+7]) == "extends" {
-			afterExt := p + 7
-			if afterExt < len(l.src) && (l.src[afterExt] == ' ' || l.src[afterExt] == '\t' || l.src[afterExt] == '\n' || l.src[afterExt] == '\r') {
-				// In JSX an attribute `extends=...` has `=` after whitespace/nothing; a constraint `extends T` does not start with `=`.
-				q := afterExt
-				for q < len(l.src) && (l.src[q] == ' ' || l.src[q] == '\t') {
-					q++
-				}
-				if q >= len(l.src) || l.src[q] != '=' {
-					return false
-				}
-			}
+		rest = bytes.TrimLeft(rest[p:], " \t\r\n")
+		if bytes.HasPrefix(rest, []byte(",")) {
+			return false
 		}
-		if p < len(l.src) && l.src[p] == '>' {
-			// `<T>(x) =>` in TSX is invalid syntax anyway unless `<T,>`, except `<T>(x)` type assertion is forbidden in TSX!
-			// TypeScript forbids `<Type>expr` assertions in .tsx files.
-			return true
+		if after, ok := bytes.CutPrefix(rest, []byte("extends")); ok && len(after) > 0 && strings.IndexByte(" \t\r\n", after[0]) >= 0 {
+			return bytes.HasPrefix(bytes.TrimLeft(after, " \t\r\n"), []byte("="))
 		}
 	}
 	return true
@@ -1187,7 +709,7 @@ func (l *jsLexer) scanJSX() error {
 			closing = true
 			l.pos++
 		}
-		if err := l.skipJSXSpace(); err != nil {
+		if _, _, err := l.skipTrivia(); err != nil {
 			return err
 		}
 		if l.pos < len(l.src) && l.src[l.pos] == '>' {
@@ -1231,7 +753,8 @@ func (l *jsLexer) scanJSX() error {
 				break
 			}
 			if b == '{' {
-				if err := l.scanJSXExpr(); err != nil {
+				l.pos++
+				if err := l.scanBraced(); err != nil {
 					return err
 				}
 				continue
@@ -1239,46 +762,27 @@ func (l *jsLexer) scanJSX() error {
 			if b == '>' || b == '}' {
 				return errors.New("unexpected JSX delimiter in text")
 			}
-			if _, err := l.consumeLineOrRune(); err != nil {
+			if _, err := l.next(); err != nil {
 				return err
 			}
 		}
 	}
 }
 
-func (l *jsLexer) skipJSXSpace() error {
-	for l.pos < len(l.src) {
-		b := l.src[l.pos]
-		if b == ' ' || b == '\t' || b == '\v' || b == '\f' {
-			l.pos++
-			continue
-		}
-		if b == '\n' || b == '\r' {
-			if _, err := l.consumeLineOrRune(); err != nil {
-				return err
-			}
-			continue
-		}
-		break
-	}
-	return nil
+func jsIsTagStart(b byte) bool {
+	return b >= 'a' && b <= 'z' || b >= 'A' && b <= 'Z' || b == '_' || b == '$'
+}
+
+func jsIsTagPart(b byte) bool {
+	return jsIsTagStart(b) || jsIsDigit(b) || b == '-' || b == '.' || b == ':'
 }
 
 func (l *jsLexer) scanJSXTagName() bool {
-	if l.pos >= len(l.src) {
+	if l.pos >= len(l.src) || !jsIsTagStart(l.src[l.pos]) {
 		return false
 	}
-	b := l.src[l.pos]
-	if !((b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z') || b == '_' || b == '$') {
-		return false
-	}
-	for l.pos < len(l.src) {
-		c := l.src[l.pos]
-		if (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_' || c == '$' || c == '-' || c == '.' || c == ':' {
-			l.pos++
-			continue
-		}
-		break
+	for l.pos < len(l.src) && jsIsTagPart(l.src[l.pos]) {
+		l.pos++
 	}
 	return true
 }
@@ -1318,7 +822,8 @@ func (l *jsLexer) scanJSXTagRest(closing bool) (bool, error) {
 			return false, errors.New("unexpected attribute in JSX closing tag")
 		}
 		if b == '{' {
-			if err := l.scanJSXExpr(); err != nil {
+			l.pos++
+			if err := l.scanBraced(); err != nil {
 				return false, err
 			}
 			continue
@@ -1348,1215 +853,790 @@ func (l *jsLexer) scanJSXAttrString(quote byte) error {
 			l.pos++
 			return nil
 		}
-		if _, err := l.consumeLineOrRune(); err != nil {
+		if _, err := l.next(); err != nil {
 			return err
 		}
 	}
 	return errors.New("unterminated JSX attribute string")
 }
 
-func (l *jsLexer) scanJSXExpr() error {
-	l.pos++ // consume '{'
-	sub := &jsLexer{
-		src:     l.src,
-		pos:     l.pos,
-		line:    l.line,
-		dialect: l.dialect,
-	}
-	if err := sub.lexUntil(true); err != nil {
-		return err
-	}
-	if sub.pos >= len(l.src) || l.src[sub.pos] != '}' {
-		return errors.New("unterminated JSX expression")
-	}
-	l.pos = sub.pos + 1
-	l.line = sub.line
-	return nil
+type jsFrameKind int
+
+const (
+	jsFrameBlock jsFrameKind = iota
+	jsFrameClass
+	jsFrameObject // object literal or destructuring pattern
+	jsFrameGroup  // (...) or [...]
+)
+
+// jsFrame is what jsMarkContexts knows about one unclosed bracket.
+type jsFrame struct {
+	kind      jsFrameKind
+	open      int  // index of the bracket, or -1 for the whole file
+	fresh     bool // the next token starts a statement or class member
+	value     bool // after the ':' or '=' of an object or class member
+	caseLabel bool // between `case` or `default` and its ':'
+	concat    bool // after a string literal in the current chain of operands
+	ternaries int  // '?' still waiting for their ':'
+	classes   int  // `class` heads still waiting for their '{'
 }
 
-// jsMarkContexts sets inType=true on tokens that belong to TypeScript type
-// declarations, type annotations, type assertions (`as T`, `satisfies T`,
-// `<T>x` in .ts), type parameter lists, heritage clauses (`extends`/`implements`),
-// decorators, and `import`/`export ... from` declarations.
-func jsMarkContexts(tokens []jsToken, dialect jsDialect) {
-	n := len(tokens)
-	i := 0
-	for i < n {
-		tok := tokens[i]
+type jsMarker struct {
+	tokens    []jsToken
+	ts        bool
+	constants bool // no Flow type seen
+	frames    []jsFrame
+	namespace int // index of the '{' of a namespace, or -1
+	angles    int // '>' characters already used of the current `>>` or `>>>`
+}
 
-		// Decorator `@expr`.
-		if tok.kind == jsTokPunct && tok.text == "@" {
-			end := jsDecoratorEnd(tokens, i)
-			jsMarkRange(tokens, i, end)
-			i = end
-			continue
+// jsMarkContexts classifies every token in one forward pass. Where TypeScript
+// source cannot be proven to be a value, the rest of the enclosing bracket is
+// marked as a type, so no site comes from it. It returns false when JavaScript
+// source holds type annotations, whose literals are not all recognized.
+func jsMarkContexts(tokens []jsToken, dialect jsDialect) bool {
+	m := &jsMarker{
+		tokens:    tokens,
+		ts:        dialect != jsDialectJS,
+		constants: true,
+		frames:    []jsFrame{{open: -1, fresh: true}},
+		namespace: -1,
+	}
+	for i := 0; i < len(tokens); {
+		i = m.step(i)
+	}
+	return m.constants
+}
+
+func (m *jsMarker) at(i int, texts ...string) bool {
+	return i >= 0 && i < len(m.tokens) && m.tokens[i].kind == jsTokPunct && slices.Contains(texts, m.tokens[i].text)
+}
+
+func (m *jsMarker) word(i int, texts ...string) bool {
+	return i >= 0 && i < len(m.tokens) && m.tokens[i].kind == jsTokIdent && slices.Contains(texts, m.tokens[i].text)
+}
+
+// wordOnLine reports whether token i is a name on the same line as token i-1.
+func (m *jsMarker) wordOnLine(i int) bool {
+	return i < len(m.tokens) && m.tokens[i].kind == jsTokIdent && !m.tokens[i].newlineBefore
+}
+
+func (m *jsMarker) lineStart(i int) bool {
+	return i >= len(m.tokens) || m.tokens[i].newlineBefore
+}
+
+// markType marks tokens from start to end as a type. With an end below zero the
+// type was not understood, and everything up to the enclosing bracket is marked.
+func (m *jsMarker) markType(start, end int) int {
+	if !m.ts {
+		m.constants = false
+		if end < 0 {
+			return start + 1
 		}
-
-		// `import` statement (not `import(...)` dynamic call or `import.meta`).
-		if tok.kind == jsTokIdent && tok.text == "import" && !jsIsMemberName(tokens, i) {
-			if i+1 < n && tokens[i+1].kind == jsTokPunct && (tokens[i+1].text == "(" || tokens[i+1].text == ".") {
-				i++
-				continue
-			}
-			end := jsImportExportStmtEnd(tokens, i, true)
-			jsMarkRange(tokens, i, end)
-			i = end
-			continue
+	}
+	if end < 0 {
+		end = len(m.tokens)
+		if open := m.frames[len(m.frames)-1].open; open >= 0 {
+			end = m.tokens[open].match
 		}
+	}
+	for i := start; i < end; i++ {
+		m.tokens[i].inType = true
+	}
+	return max(end, start+1)
+}
 
-		// `export ... from '...'`, `export type ...`, `export * ...`, `export { ... }`.
-		if tok.kind == jsTokIdent && tok.text == "export" && !jsIsMemberName(tokens, i) {
-			if end, ok := jsExportSpecEnd(tokens, i); ok {
-				jsMarkRange(tokens, i, end)
-				i = end
-				continue
+// step classifies token i and returns the index of the next one to classify.
+func (m *jsMarker) step(i int) int {
+	tok := &m.tokens[i]
+	f := &m.frames[len(m.frames)-1]
+	if tok.match >= 0 && tok.match < i {
+		tok.bodyEnd = f.open == tok.match && (f.kind == jsFrameBlock || f.kind == jsFrameClass)
+		// In malformed source a skip can pass one bracket of a pair, so the
+		// innermost frame need not be the one this token closes.
+		for len(m.frames) > 1 && m.frames[len(m.frames)-1].open >= tok.match {
+			m.frames = m.frames[:len(m.frames)-1]
+		}
+		return i + 1
+	}
+	if m.startsStatement(i, f) {
+		*f = jsFrame{kind: f.kind, open: f.open}
+		tok.stmtStart = f.kind == jsFrameBlock
+	}
+	tok.noValue = !f.value && (f.kind == jsFrameObject || f.kind == jsFrameClass)
+	tok.concat = f.concat
+	if tok.stmtStart {
+		if next := m.declaration(i, f); next > i {
+			return next
+		}
+	}
+	switch tok.kind {
+	case jsTokString, jsTokTemplate:
+		f.concat = true
+	case jsTokIdent:
+		if !tok.noValue && !jsIsMemberName(m.tokens, i) {
+			return m.keyword(i, f)
+		}
+	case jsTokPunct:
+		return m.punct(i, f)
+	}
+	return i + 1
+}
+
+// startsStatement reports whether token i starts a statement or class member.
+func (m *jsMarker) startsStatement(i int, f *jsFrame) bool {
+	if f.kind != jsFrameBlock && f.kind != jsFrameClass || f.classes > 0 {
+		return false
+	}
+	if f.fresh {
+		return true
+	}
+	tok, prev := m.tokens[i], m.tokens[i-1]
+	if jsContinues(tok) {
+		return false
+	}
+	if !tok.newlineBefore {
+		return prev.bodyEnd
+	}
+	return prev.inType && !prev.castEnd || prev.match >= 0 || jsEndsOperand(m.tokens, i-1) ||
+		m.word(i-1, "break", "continue", "return", "debugger")
+}
+
+// jsContinues reports whether a token after a complete operand belongs to the
+// same expression, even on a new line.
+func jsContinues(tok jsToken) bool {
+	switch tok.kind {
+	case jsTokTemplate, jsTokUnknown:
+		return true
+	case jsTokIdent:
+		return tok.text == "in" || tok.text == "instanceof" ||
+			!tok.newlineBefore && (tok.text == "as" || tok.text == "satisfies")
+	case jsTokPunct:
+		return !slices.Contains([]string{"{", "@", "!", "~", "++", "--"}, tok.text)
+	}
+	return false
+}
+
+// declaration handles statements that hold no runtime code, or whose code is
+// not mutated. It returns i when token i starts no such statement.
+func (m *jsMarker) declaration(i int, f *jsFrame) int {
+	switch {
+	case m.word(i, "import"):
+		if !m.at(i+1, "(", ".") {
+			return m.skip(i, m.statementEnd(i))
+		}
+	case m.word(i, "export"):
+		if m.at(i+1, "*", "{", "=") || m.word(i+1, "as", "import") || m.word(i+1, "type") && m.at(i+2, "*", "{") {
+			return m.skip(i, m.statementEnd(i))
+		}
+		f.fresh = !m.word(i+1, "default") || m.word(i+2, "interface")
+		if m.word(i+1, "default") && f.fresh {
+			return i + 2
+		}
+	case !m.wordOnLine(i+1) && !(m.word(i, "module", "declare") && i+1 < len(m.tokens) && m.tokens[i+1].kind == jsTokString):
+	case m.word(i, "declare", "opaque"):
+		return m.markType(i, m.statementEnd(i))
+	case m.word(i, "enum"), m.word(i, "const") && m.word(i+1, "enum"):
+		return m.markType(i, m.statementEnd(i))
+	case m.word(i, "type"):
+		end := i + 2
+		if m.at(end, "<") {
+			end = m.typeArgs(end, 0)
+		}
+		if !m.at(end, "=") {
+			if end < 0 {
+				return m.markType(i, -1)
+			}
+			break
+		}
+		end = m.typeEnd(end+1, jsTypeFull, 0)
+		if end >= 0 && !m.lineStart(end) && !m.at(end, ";", "}") {
+			end = -1
+		}
+		return m.markType(i, end)
+	case m.word(i, "interface"):
+		end := i + 2
+		if m.at(end, "<") {
+			end = m.typeArgs(end, 0)
+		}
+		if m.word(end, "extends") {
+			end = m.typeList(end + 1)
+		}
+		if !m.at(end, "{") {
+			return m.markType(i, -1)
+		}
+		return m.markType(i, m.tokens[end].match+1)
+	case m.word(i, "namespace", "module"):
+		open := i + 2
+		for m.at(open, ".") {
+			open += 2
+		}
+		if m.at(open, "{") {
+			m.namespace = open
+		}
+	}
+	return i
+}
+
+// skip marks a statement that is not mutated though it is no type.
+func (m *jsMarker) skip(start, end int) int {
+	for i := start; i < end; i++ {
+		m.tokens[i].inType = true
+	}
+	return end
+}
+
+// statementEnd returns the end of a declaration that may hold no further
+// statement on its last line.
+func (m *jsMarker) statementEnd(i int) int {
+	for j := i + 1; j < len(m.tokens); j++ {
+		tok := m.tokens[j]
+		if tok.is(";") {
+			return j + 1
+		}
+		if tok.match >= 0 && tok.match < j {
+			return j
+		}
+		if tok.newlineBefore && !jsContinues(tok) && !tok.is("{") && !m.word(j, "from", "as", "with") &&
+			(jsEndsOperand(m.tokens, j-1) || m.word(j-1, "void")) {
+			return j
+		}
+		if tok.match > j {
+			j = tok.match
+		}
+	}
+	return len(m.tokens)
+}
+
+// keyword classifies a name that is neither a member name nor a key.
+func (m *jsMarker) keyword(i int, f *jsFrame) int {
+	tok := m.tokens[i]
+	switch tok.text {
+	case "class":
+		if !m.at(i+1, ":", "(", ")", ",", "}", "=", ";") {
+			f.classes++
+		}
+	case "implements":
+		if f.classes > 0 {
+			return m.markType(i, m.typeList(i+1))
+		}
+	case "case", "default":
+		f.caseLabel = f.caseLabel || tok.stmtStart
+	case "as", "satisfies":
+		prev := m.tokens[i-min(i, 1)]
+		if !m.ts || tok.newlineBefore || !jsEndsOperand(m.tokens, i-1) && (!prev.inType || prev.castEnd) {
+			break
+		}
+		if m.word(i+1, "const") {
+			return m.markType(i, i+2)
+		}
+		return m.markType(i, m.typeWhole(i+1))
+	}
+	return i + 1
+}
+
+func (m *jsMarker) punct(i int, f *jsFrame) int {
+	tok := &m.tokens[i]
+	switch tok.text {
+	case "(", "[":
+		m.frames = append(m.frames, jsFrame{kind: jsFrameGroup, open: i})
+		return i + 1
+	case "{":
+		return m.brace(i, f)
+	case "<":
+		return m.angle(i, f)
+	case "@":
+		end := i + 1
+		if !m.at(end, "(") {
+			for end++; m.at(end, "."); {
+				end += 2
+			}
+			if m.at(end, "<") {
+				end = m.typeArgs(end, 0)
 			}
 		}
+		if m.at(end, "(") {
+			end = m.tokens[end].match + 1
+		}
+		if end < 0 || end > len(m.tokens) {
+			return m.markType(i, -1)
+		}
+		f.fresh = tok.stmtStart || f.kind == jsFrameClass
+		return m.skip(i, end)
+	case "+", "-", "*", "/", "%", "**", ".", "?.", "!":
+		return i + 1
+	case ";":
+		*f = jsFrame{kind: f.kind, open: f.open, fresh: true}
+	case ",":
+		f.ternaries = 0
+		if f.kind == jsFrameObject {
+			f.value = false
+		}
+	case "=", "...":
+		f.value = true
+	case "?":
+		if !m.at(i+1, ":", ")", ",", ";", "=", "}") && !tok.noValue {
+			f.ternaries++
+		}
+	case ":":
+		f.concat = false
+		return m.colon(i, f)
+	}
+	f.concat = false
+	return i + 1
+}
 
-		// `declare ...` ambient declaration.
-		if dialect != jsDialectJS && tok.kind == jsTokIdent && tok.text == "declare" && !jsIsMemberName(tokens, i) && jsStartsStmtOrDecl(tokens, i) {
-			if i+1 < n && !tokens[i+1].newlineBefore && tokens[i+1].kind == jsTokIdent {
-				end := jsAmbientDeclEnd(tokens, i)
-				jsMarkRange(tokens, i, end)
-				i = end
-				continue
+// colon tells the ':' of a value, key or label from that of a type.
+func (m *jsMarker) colon(i int, f *jsFrame) int {
+	afterParams := m.at(i-1, ")")
+	if f.ternaries > 0 {
+		// `c ? (x): T => y : z`, unless the parentheses are a call.
+		if m.ts && afterParams && !jsEndsOperand(m.tokens, m.tokens[i-1].match-1) {
+			if end := m.typeWhole(i + 1); end > 0 && m.at(end, "=>") {
+				return m.markType(i, end)
 			}
 		}
+		f.ternaries--
+		return i + 1
+	}
+	switch {
+	case f.kind == jsFrameObject && !f.value && !afterParams:
+		f.value = true
+		return i + 1
+	case f.kind == jsFrameBlock && (f.caseLabel || i > 0 && m.tokens[i-1].stmtStart):
+		f.caseLabel = false
+		f.fresh = true
+		return i + 1
+	}
+	end := m.typeWhole(i + 1)
+	if end >= 0 && !m.lineStart(end) && !m.at(end, "=", ",", ")", ";", "{", "}", "=>") && !m.word(end, "of", "in") {
+		end = -1
+	}
+	return m.markType(i, end)
+}
 
-		// `interface Name ... { ... }`
-		if dialect != jsDialectJS && tok.kind == jsTokIdent && tok.text == "interface" && !jsIsMemberName(tokens, i) && jsStartsStmtOrDecl(tokens, i) {
-			if i+1 < n && !tokens[i+1].newlineBefore && tokens[i+1].kind == jsTokIdent {
-				end := jsInterfaceEnd(tokens, i)
-				jsMarkRange(tokens, i, end)
-				i = end
-				continue
-			}
+func (m *jsMarker) brace(i int, f *jsFrame) int {
+	kind := jsFrameObject
+	switch prev := i - 1; {
+	case f.classes > 0:
+		f.classes--
+		kind = jsFrameClass
+	case m.tokens[i].stmtStart, i == m.namespace, m.at(prev, ")", "=>"),
+		m.tokens[prev].inType && !m.tokens[prev].castEnd,
+		m.word(prev, "else", "do", "try", "finally", "catch", "static") && !jsIsMemberName(m.tokens, prev):
+		kind = jsFrameBlock
+	case m.at(prev, "]", "}") || m.tokens[prev].kind != jsTokPunct && !m.word(prev, "const", "let", "var", "default", "extends") &&
+		(!jsPrecedesOperand(m.tokens[prev].text) || jsIsMemberName(m.tokens, prev)):
+		// Not a brace of any known statement or expression.
+		return m.markType(i, m.tokens[i].match+1)
+	}
+	m.frames = append(m.frames, jsFrame{kind: kind, open: i, fresh: true})
+	return i + 1
+}
+
+// angle tells type parameters and arguments from a comparison.
+func (m *jsMarker) angle(i int, f *jsFrame) int {
+	declares := f.classes > 0 || m.tokens[i].noValue || m.word(i-2, "function") || m.at(i-2, "*") && m.word(i-3, "function")
+	operand := i > 0 && jsEndsOperand(m.tokens, i-1)
+	if !declares && !m.ts && (!operand || m.tokens[i].spaceBefore) {
+		f.concat = false
+		return i + 1
+	}
+	end := m.typeArgs(i, 0)
+	if m.angles != 0 {
+		end = -1
+	}
+	if !declares && operand && (end < 0 || !m.followsTypeArgs(end)) {
+		f.concat = false
+		return i + 1
+	}
+	next := m.markType(i, end)
+	m.tokens[next-1].castEnd = !declares && !operand
+	return next
+}
+
+// followsTypeArgs is TypeScript's rule for `f<T>` in an expression: the next
+// token must not be able to continue a comparison.
+func (m *jsMarker) followsTypeArgs(i int) bool {
+	if m.lineStart(i) {
+		return !m.at(i, "<", ">", "+", "-")
+	}
+	switch tok := m.tokens[i]; tok.kind {
+	case jsTokTemplate:
+		return true
+	case jsTokPunct:
+		return !slices.Contains([]string{"<", ">", "+", "-", "{", "[", "!", "~", "++", "--", "@"}, tok.text)
+	case jsTokIdent:
+		return slices.Contains([]string{"in", "instanceof", "as", "satisfies"}, tok.text)
+	}
+	return false
+}
+
+type jsTypeMode int
+
+const (
+	jsTypeFull      jsTypeMode = iota
+	jsTypeCheck                // operand of `extends`: no conditional type
+	jsTypeParameter            // `T extends U` may be a constraint
+)
+
+// typeWhole returns the end of the type at token i, or -1.
+func (m *jsMarker) typeWhole(i int) int {
+	end := m.typeEnd(i, jsTypeFull, 0)
+	if m.angles != 0 {
+		m.angles = 0
+		return -1
+	}
+	return end
+}
+
+// typeList returns the end of a comma-separated list of types, or -1.
+func (m *jsMarker) typeList(i int) int {
+	for {
+		i = m.typeEnd(i, jsTypeCheck, 0)
+		if !m.at(i, ",") {
+			return i
 		}
-
-		// `type Name<...> = ...`
-		if dialect != jsDialectJS && tok.kind == jsTokIdent && tok.text == "type" && !jsIsMemberName(tokens, i) && jsStartsStmtOrDecl(tokens, i) {
-			if i+1 < n && !tokens[i+1].newlineBefore && tokens[i+1].kind == jsTokIdent {
-				end := jsTypeAliasEnd(tokens, i)
-				jsMarkRange(tokens, i, end)
-				i = end
-				continue
-			}
-		}
-
-		// `enum Name { ... }` or `const enum Name { ... }`
-		if dialect != jsDialectJS && tok.kind == jsTokIdent && tok.text == "enum" && !jsIsMemberName(tokens, i) {
-			if i+1 < n && tokens[i+1].kind == jsTokIdent {
-				end := jsInterfaceEnd(tokens, i)
-				jsMarkRange(tokens, i, end)
-				i = end
-				continue
-			}
-		}
-
-		// Class `extends` / `implements` heritage clause up to `{`.
-		if tok.kind == jsTokIdent && (tok.text == "extends" || (dialect != jsDialectJS && tok.text == "implements")) && !jsIsMemberName(tokens, i) {
-			end := jsHeritageEnd(tokens, i)
-			jsMarkRange(tokens, i, end)
-			i = end
-			continue
-		}
-
-		if dialect != jsDialectJS {
-			// Generic parameter or type argument list `<...>` when clearly attached to a declaration, call or type assertion.
-			if tok.kind == jsTokPunct && tok.text == "<" {
-				if end, ok := jsTypeAngleSpan(tokens, i, dialect); ok {
-					jsMarkRange(tokens, i, end)
-					i = end
-					continue
-				}
-			}
-
-			// `as Type` or `satisfies Type`.
-			if tok.kind == jsTokIdent && (tok.text == "as" || tok.text == "satisfies") && !tok.newlineBefore && i > 0 && jsTokenCanEndOperand(tokens[i-1]) {
-				end := jsScanTypeExpr(tokens, i+1, false)
-				jsMarkRange(tokens, i, end)
-				i = end
-				continue
-			}
-
-			// Type annotation `: Type` (excluding ternary `? expr : expr`, object literal `{ key: val }`, `case x:`, and labels).
-			if tok.kind == jsTokPunct && tok.text == ":" && jsIsTypeAnnotationColon(tokens, i) {
-				allowArrow := jsColonAllowsFunctionTypeArrow(tokens, i)
-				end := jsScanTypeExpr(tokens, i+1, allowArrow)
-				jsMarkRange(tokens, i, end)
-				i = end
-				continue
-			}
-		}
-
 		i++
 	}
 }
 
-func jsMarkRange(tokens []jsToken, start, end int) {
-	if start < 0 {
-		start = 0
+func (m *jsMarker) typeEnd(i int, mode jsTypeMode, depth int) int {
+	if depth == 0 {
+		m.angles = 0
 	}
-	if end > len(tokens) {
-		end = len(tokens)
+	if depth > jsMaxDepth {
+		return -1
 	}
-	for k := start; k < end; k++ {
-		tokens[k].inType = true
+	if m.at(i, "|", "&") {
+		i++
 	}
+	i = m.typeOperand(i, mode, depth+1)
+	for m.at(i, "|", "&") {
+		i = m.typeOperand(i+1, mode, depth+1)
+	}
+	if mode == jsTypeCheck || !m.word(i, "extends") || m.lineStart(i) {
+		return i
+	}
+	i = m.typeEnd(i+1, jsTypeCheck, depth+1)
+	if !m.at(i, "?") {
+		if mode == jsTypeParameter {
+			return i
+		}
+		return -1
+	}
+	if i = m.typeEnd(i+1, jsTypeFull, depth+1); !m.at(i, ":") {
+		return -1
+	}
+	return m.typeEnd(i+1, jsTypeFull, depth+1)
 }
 
-func jsStartsStmtOrDecl(tokens []jsToken, i int) bool {
-	if i == 0 {
-		return true
+// typeOperand returns the end of one member of a union, or -1.
+func (m *jsMarker) typeOperand(i int, mode jsTypeMode, depth int) int {
+	for m.word(i, "keyof", "unique", "readonly", "typeof", "infer", "new", "abstract", "asserts") || m.at(i, "-", "?") {
+		if !m.startsType(i+1) || m.word(i, "asserts", "abstract") && !m.wordOnLine(i+1) {
+			break
+		}
+		if m.word(i, "infer") && m.word(i+2, "extends") {
+			end := m.typeEnd(i+3, jsTypeCheck, depth+1)
+			if mode == jsTypeCheck || !m.at(end, "?") {
+				return end
+			}
+		}
+		i++
 	}
-	prev := tokens[i-1]
-	if prev.kind == jsTokIdent && (prev.text == "export" || prev.text == "declare" || prev.text == "const" || prev.text == "abstract") {
-		return true
+	if i < 0 || i >= len(m.tokens) {
+		return -1
 	}
-	if prev.kind == jsTokPunct {
-		switch prev.text {
-		case ";", "{", "}":
-			return true
+	name := false
+	switch tok := m.tokens[i]; {
+	case tok.is("<"):
+		if i = m.typeArgs(i, depth+1); !m.at(i, "(") || !m.at(m.tokens[i].match+1, "=>") {
+			return -1
+		}
+		return m.typeEnd(m.tokens[i].match+2, min(mode, jsTypeCheck), depth+1)
+	case tok.is("("):
+		if m.at(tok.match+1, "=>") && m.isFunctionType(i) {
+			return m.typeEnd(tok.match+2, min(mode, jsTypeCheck), depth+1)
+		}
+		i = tok.match + 1
+	case tok.is("{"), tok.is("["):
+		i = tok.match + 1
+	case tok.is("*"), tok.kind == jsTokString, tok.kind == jsTokTemplate, tok.kind == jsTokNumber:
+		i++
+	case m.word(i, "import") && m.at(i+1, "("):
+		i = m.tokens[i+1].match + 1
+		name = true
+	case m.startsType(i) && tok.kind == jsTokIdent:
+		i++
+		name = true
+	default:
+		return -1
+	}
+	if name {
+		for m.at(i, ".") && i+1 < len(m.tokens) && m.tokens[i+1].kind == jsTokIdent {
+			i += 2
+		}
+		if m.at(i, "<") && !m.lineStart(i) {
+			i = m.typeArgs(i, depth+1)
+		} else if m.word(i, "is") && !m.lineStart(i) {
+			return m.typeEnd(i+1, min(mode, jsTypeCheck), depth+1)
 		}
 	}
-	return tokens[i].newlineBefore && !jsPrevContinuesExpr(prev)
+	for m.angles == 0 && m.at(i, "[") && !m.lineStart(i) {
+		i = m.tokens[i].match + 1
+	}
+	return i
 }
 
-func jsPrevContinuesExpr(prev jsToken) bool {
-	if prev.kind == jsTokPunct {
-		switch prev.text {
-		case ".", "?.", "(", "[", ",", "=", "+", "-", "*", "/", "%", "&&", "||", "??", "?", ":":
-			return true
+func (m *jsMarker) startsType(i int) bool {
+	if i >= len(m.tokens) {
+		return false
+	}
+	switch tok := m.tokens[i]; tok.kind {
+	case jsTokIdent:
+		return !slices.Contains(jsReserved, tok.text) || slices.Contains([]string{"void", "typeof", "new", "import"}, tok.text)
+	case jsTokString, jsTokTemplate, jsTokNumber:
+		return true
+	case jsTokPunct:
+		return slices.Contains([]string{"(", "[", "{", "<", "-", "*", "?"}, tok.text)
+	}
+	return false
+}
+
+// isFunctionType tells `(a: T) => U` from the parenthesized type in
+// `(x): (A | B) => body`, by TypeScript's rule.
+func (m *jsMarker) isFunctionType(open int) bool {
+	i := open + 1
+	if m.at(i, ")", "...") {
+		return true
+	}
+	if m.at(i, "{", "[") {
+		i = m.tokens[i].match
+	} else if m.tokens[i].kind != jsTokIdent {
+		return false
+	}
+	return m.at(i+1, ":", ",", "?", "=", ")")
+}
+
+// typeArgs returns the end of the `<...>` list at token i, or -1. When the list
+// ends inside a `>>`, the index stays on that token and angles counts the used part.
+func (m *jsMarker) typeArgs(i, depth int) int {
+	if depth == 0 {
+		m.angles = 0
+	}
+	i++
+	for i < len(m.tokens) && !strings.HasPrefix(m.tokens[i].text, ">") {
+		for m.word(i, "const", "in", "out") && i+1 < len(m.tokens) && m.tokens[i+1].kind == jsTokIdent && !m.word(i+1, "extends") || m.at(i, "+", "-") && m.tokens[i].match < 0 && i+1 < len(m.tokens) && m.tokens[i+1].kind == jsTokIdent {
+			i++
 		}
+		i = m.typeEnd(i, jsTypeParameter, depth+1)
+		if !m.ts && m.at(i, ":") {
+			i = m.typeEnd(i+1, jsTypeCheck, depth+1)
+		}
+		if m.at(i, "=") {
+			i = m.typeEnd(i+1, jsTypeFull, depth+1)
+		}
+		if i < 0 {
+			return -1
+		}
+		if !m.at(i, ",") {
+			break
+		}
+		i++
+	}
+	if !m.at(i, ">", ">>", ">>>") {
+		return -1
+	}
+	if m.angles++; m.angles < len(m.tokens[i].text) {
+		return i
+	}
+	m.angles = 0
+	return i + 1
+}
+
+// jsReserved lists the words that are never a variable. `of`, `await` and
+// `yield` can be one in old scripts, but then their sites are only missed.
+var jsReserved = []string{
+	"await", "break", "case", "catch", "class", "const", "continue", "debugger", "default", "delete", "do", "else",
+	"enum", "export", "extends", "finally", "for", "function", "if", "import", "in", "instanceof", "let", "new", "of",
+	"return", "switch", "throw", "try", "typeof", "var", "void", "while", "with", "yield",
+}
+
+// jsPrecedesOperand reports whether an operand follows this keyword.
+func jsPrecedesOperand(word string) bool {
+	switch word {
+	case "return", "throw", "case", "delete", "void", "typeof", "instanceof", "in", "of", "new", "yield", "await", "else", "do":
+		return true
 	}
 	return false
 }
 
 func jsIsMemberName(tokens []jsToken, i int) bool {
-	return i > 0 && tokens[i-1].kind == jsTokPunct && (tokens[i-1].text == "." || tokens[i-1].text == "?.")
+	return i > 0 && (tokens[i-1].is(".") || tokens[i-1].is("?."))
 }
 
-func jsDecoratorEnd(tokens []jsToken, start int) int {
-	n := len(tokens)
-	i := start + 1
-	if i < n && tokens[i].kind == jsTokPunct && tokens[i].text == "(" {
-		return jsSkipBalanced(tokens, i, "(", ")")
-	}
-	for i < n {
-		if tokens[i].kind == jsTokIdent {
-			i++
-			if i < n && tokens[i].kind == jsTokPunct && tokens[i].text == "." {
-				i++
-				continue
-			}
-			if i < n && tokens[i].kind == jsTokPunct && tokens[i].text == "<" {
-				if end, ok := jsTryMatchTypeAngle(tokens, i); ok {
-					i = end
-				}
-			}
-			if i < n && tokens[i].kind == jsTokPunct && tokens[i].text == "(" {
-				i = jsSkipBalanced(tokens, i, "(", ")")
-			}
-			break
-		}
-		break
-	}
-	return i
-}
-
-func jsImportExportStmtEnd(tokens []jsToken, start int, isImport bool) int {
-	n := len(tokens)
-	i := start + 1
-	braceDepth := 0
-	parenDepth := 0
-	for i < n {
-		tok := tokens[i]
-		if braceDepth == 0 && parenDepth == 0 {
-			if tok.kind == jsTokPunct && tok.text == ";" {
-				return i + 1
-			}
-			if tok.kind == jsTokString && i > start {
-				// `import 'x'` or `... from 'x'`, optionally followed by `with { ... }` / `assert { ... }` and `;`.
-				j := i + 1
-				if j < n && !tokens[j].newlineBefore && tokens[j].kind == jsTokIdent && (tokens[j].text == "with" || tokens[j].text == "assert") {
-					j++
-					if j < n && tokens[j].kind == jsTokPunct && tokens[j].text == "{" {
-						j = jsSkipBalanced(tokens, j, "{", "}")
-					}
-				}
-				if j < n && tokens[j].kind == jsTokPunct && tokens[j].text == ";" {
-					return j + 1
-				}
-				return j
-			}
-			if !isImport && tok.newlineBefore && i > start+1 {
-				prev := tokens[i-1]
-				if prev.kind == jsTokPunct && prev.text == "}" {
-					if tok.kind != jsTokIdent || tok.text != "from" {
-						return i
-					}
-				}
-			}
-		}
-		if tok.kind == jsTokPunct {
-			switch tok.text {
-			case "{":
-				braceDepth++
-			case "}":
-				if braceDepth > 0 {
-					braceDepth--
-				}
-			case "(":
-				parenDepth++
-			case ")":
-				if parenDepth > 0 {
-					parenDepth--
-				}
-			}
-		}
-		i++
-	}
-	return n
-}
-
-func jsExportSpecEnd(tokens []jsToken, start int) (int, bool) {
-	n := len(tokens)
-	if start+1 >= n {
-		return start + 1, false
-	}
-	next := tokens[start+1]
-	if next.kind == jsTokIdent && next.text == "type" {
-		// `export type { ... } [from '...']` or `export type Foo = ...`
-		if start+2 < n && tokens[start+2].kind == jsTokPunct && (tokens[start+2].text == "{" || tokens[start+2].text == "*") {
-			return jsImportExportStmtEnd(tokens, start, false), true
-		}
-		if start+2 < n && tokens[start+2].kind == jsTokIdent {
-			return jsTypeAliasEnd(tokens, start+1), true
-		}
-	}
-	if next.kind == jsTokIdent && next.text == "interface" {
-		return jsInterfaceEnd(tokens, start+1), true
-	}
-	if next.kind == jsTokIdent && next.text == "enum" {
-		return jsInterfaceEnd(tokens, start+1), true
-	}
-	if next.kind == jsTokPunct && (next.text == "*" || next.text == "{") {
-		return jsImportExportStmtEnd(tokens, start, false), true
-	}
-	return 0, false
-}
-
-func jsAmbientDeclEnd(tokens []jsToken, start int) int {
-	n := len(tokens)
-	i := start + 1
-	for i < n {
-		tok := tokens[i]
-		if tok.kind == jsTokPunct && tok.text == ";" {
-			return i + 1
-		}
-		if tok.kind == jsTokPunct && tok.text == "{" {
-			end := jsSkipBalanced(tokens, i, "{", "}")
-			if end < n && tokens[end].kind == jsTokPunct && tokens[end].text == ";" {
-				return end + 1
-			}
-			return end
-		}
-		if tok.newlineBefore && i > start+2 && !jsPrevContinuesExpr(tokens[i-1]) && tokens[i-1].kind != jsTokIdent {
-			return i
-		}
-		i++
-	}
-	return n
-}
-
-func jsInterfaceEnd(tokens []jsToken, start int) int {
-	n := len(tokens)
-	i := start + 1
-	angleDepth := 0
-	for i < n {
-		tok := tokens[i]
-		if tok.kind == jsTokPunct {
-			if tok.text == "<" {
-				angleDepth++
-			} else if tok.text == ">" && angleDepth > 0 {
-				angleDepth--
-			} else if tok.text == "{" && angleDepth == 0 {
-				return jsSkipBalanced(tokens, i, "{", "}")
-			} else if tok.text == ";" && angleDepth == 0 {
-				return i + 1
-			}
-		}
-		i++
-	}
-	return n
-}
-
-func jsTypeAliasEnd(tokens []jsToken, start int) int {
-	n := len(tokens)
-	i := start + 1 // identifier after `type`
-	if i < n && tokens[i].kind == jsTokIdent {
-		i++
-	}
-	if i < n && tokens[i].kind == jsTokPunct && tokens[i].text == "<" {
-		if end, ok := jsTryMatchTypeAngle(tokens, i); ok {
-			i = end
-		}
-	}
-	if i < n && tokens[i].kind == jsTokPunct && tokens[i].text == "=" {
-		i++
-	}
-	end := jsScanTypeExpr(tokens, i, true)
-	if end < n && tokens[end].kind == jsTokPunct && tokens[end].text == ";" {
-		end++
-	}
-	return end
-}
-
-func jsHeritageEnd(tokens []jsToken, start int) int {
-	n := len(tokens)
-	i := start + 1
-	angleDepth := 0
-	parenDepth := 0
-	bracketDepth := 0
-	for i < n {
-		tok := tokens[i]
-		if tok.kind == jsTokPunct {
-			switch tok.text {
-			case "<":
-				angleDepth++
-			case ">":
-				if angleDepth > 0 {
-					angleDepth--
-				}
-			case ">>":
-				angleDepth = max(0, angleDepth-2)
-			case ">>>":
-				angleDepth = max(0, angleDepth-3)
-			case "(":
-				parenDepth++
-			case ")":
-				if parenDepth > 0 {
-					parenDepth--
-				}
-			case "[":
-				bracketDepth++
-			case "]":
-				if bracketDepth > 0 {
-					bracketDepth--
-				}
-			case "{":
-				if angleDepth == 0 && parenDepth == 0 && bracketDepth == 0 {
-					return i
-				}
-			case ";":
-				if angleDepth == 0 && parenDepth == 0 && bracketDepth == 0 {
-					return i
-				}
-			}
-		}
-		i++
-	}
-	return n
-}
-
-func jsSkipBalanced(tokens []jsToken, start int, open, close string) int {
-	depth := 0
-	for i := start; i < len(tokens); i++ {
-		if tokens[i].kind == jsTokPunct {
-			if tokens[i].text == open {
-				depth++
-			} else if tokens[i].text == close {
-				depth--
-				if depth == 0 {
-					return i + 1
-				}
-			}
-		}
-	}
-	return len(tokens)
-}
-
-func jsTypeAngleSpan(tokens []jsToken, start int, dialect jsDialect) (int, bool) {
-	// 1. In .ts/.mts/.cts (not .tsx), a `<` in operand position is a type assertion `<Type>expr` or generic arrow `<T>(x) =>`.
-	if dialect == jsDialectTS && jsAtOperandPosition(tokens, start) {
-		if end, ok := jsTryMatchTypeAngle(tokens, start); ok {
-			return end, true
-		}
-	}
-	// 2. Generic arrow in TSX `<T,>(...) =>` or `<T extends U>(...) =>` or generic function `function foo<T>(...)` / `function<T>(...)` / `class C<T>`.
-	if end, ok := jsTryMatchTypeAngle(tokens, start); ok {
-		if end < len(tokens) && tokens[end].kind == jsTokPunct && tokens[end].text == "(" {
-			// Generic call `fn<T>(x)`, generic function `function f<T>(x)`, or generic arrow `<T>(x) =>`.
-			if start > 0 && (tokens[start-1].kind == jsTokIdent || (tokens[start-1].kind == jsTokPunct && (tokens[start-1].text == "]" || tokens[start-1].text == ")"))) {
-				return end, true
-			}
-			afterParen := jsSkipBalanced(tokens, end, "(", ")")
-			if afterParen < len(tokens) && tokens[afterParen].kind == jsTokPunct && (tokens[afterParen].text == "=>" || tokens[afterParen].text == ":") {
-				return end, true
-			}
-		}
-		if end < len(tokens) && tokens[end].kind == jsTokTemplate && start > 0 && tokens[start-1].kind == jsTokIdent {
-			// Tagged template with type args: `tag<T>`...``
-			return end, true
-		}
-		if start > 0 && tokens[start-1].kind == jsTokIdent {
-			if start >= 2 && tokens[start-2].kind == jsTokIdent {
-				switch tokens[start-2].text {
-				case "class", "interface", "type", "function":
-					return end, true
-				}
-			}
-			if tokens[start-1].text == "function" {
-				return end, true
-			}
-		}
-	}
-	return 0, false
-}
-
-func jsTryMatchTypeAngle(tokens []jsToken, start int) (int, bool) {
-	n := len(tokens)
-	if start >= n || tokens[start].kind != jsTokPunct || tokens[start].text != "<" {
-		return 0, false
-	}
-	angleDepth := 1
-	parenDepth := 0
-	braceDepth := 0
-	bracketDepth := 0
-	for i := start + 1; i < n; i++ {
-		tok := tokens[i]
-		if tok.kind == jsTokPunct {
-			switch tok.text {
-			case "<":
-				angleDepth++
-			case ">":
-				if parenDepth == 0 && braceDepth == 0 && bracketDepth == 0 {
-					angleDepth--
-					if angleDepth == 0 {
-						return i + 1, true
-					}
-				}
-			case ">>":
-				if parenDepth == 0 && braceDepth == 0 && bracketDepth == 0 && angleDepth == 1 {
-					return 0, false
-				}
-				if parenDepth == 0 && braceDepth == 0 && bracketDepth == 0 && angleDepth >= 2 {
-					angleDepth -= 2
-					if angleDepth == 0 {
-						return i + 1, true
-					}
-				}
-			case "(":
-				parenDepth++
-			case ")":
-				if parenDepth == 0 {
-					return 0, false
-				}
-				parenDepth--
-			case "{":
-				braceDepth++
-			case "}":
-				if braceDepth == 0 {
-					return 0, false
-				}
-				braceDepth--
-			case "[":
-				bracketDepth++
-			case "]":
-				if bracketDepth == 0 {
-					return 0, false
-				}
-				bracketDepth--
-			case ";":
-				if braceDepth == 0 {
-					return 0, false
-				}
-			case "&&", "||", "==", "===", "!=", "!==", "+=", "-=", "*=", "/=":
-				if parenDepth == 0 && braceDepth == 0 && bracketDepth == 0 {
-					return 0, false
-				}
-			}
-		}
-	}
-	return 0, false
-}
-
-func jsAtOperandPosition(tokens []jsToken, idx int) bool {
-	if idx == 0 {
+// jsClosesCondition reports whether the ')' at i ends the head of an if, while,
+// for or with statement, after which a statement and not an operator follows.
+func jsClosesCondition(tokens []jsToken, i int) bool {
+	head := tokens[i].match - 1
+	if head > 0 && tokens[head].isIdent("await") && tokens[head-1].isIdent("for") {
 		return true
 	}
-	prev := tokens[idx-1]
-	if prev.kind == jsTokIdent {
-		if jsIsMemberName(tokens, idx-1) {
-			return false
-		}
-		switch prev.text {
-		case "return", "throw", "case", "delete", "void", "typeof", "instanceof", "in", "of", "new", "yield", "await", "else", "do":
-			return true
-		}
+	if head < 0 || tokens[head].kind != jsTokIdent || jsIsMemberName(tokens, head) {
 		return false
 	}
-	if prev.kind == jsTokPunct {
-		switch prev.text {
-		case ")", "]", "++", "--":
-			return false
-		case "}":
-			return prev.braceIsBlock
-		default:
-			return true
-		}
-	}
-	return false
+	return slices.Contains([]string{"if", "while", "for", "with"}, tokens[head].text)
 }
 
-func jsIsTypeAnnotationColon(tokens []jsToken, idx int) bool {
-	if idx == 0 {
+// jsEndsOperand reports whether an operator may follow token i.
+func jsEndsOperand(tokens []jsToken, i int) bool {
+	if i < 0 || tokens[i].inType {
 		return false
 	}
-	// Find enclosing delimiter `(`, `{`, `[`, or statement boundary, while tracking `?` at depth 0 for ternaries.
-	parenDepth := 0
-	braceDepth := 0
-	bracketDepth := 0
-	for k := idx - 1; k >= 0; k-- {
-		tk := tokens[k]
-		if tk.kind == jsTokPunct {
-			switch tk.text {
-			case ")":
-				parenDepth++
-			case "(":
-				if parenDepth > 0 {
-					parenDepth--
-					continue
-				}
-				// Inside `(...)`: parameter list or grouped expression.
-				// We already had no unmatched `?`, so inside `(...)` a `:` is a parameter type annotation `(x: T)`!
-				return true
-			case "}":
-				braceDepth++
-			case "{":
-				if braceDepth > 0 {
-					braceDepth--
-					continue
-				}
-				// Directly inside `{ ... }`.
-				if tk.braceIsObjType {
-					return true
-				}
-				if tk.braceIsClass {
-					return true
-				}
-				if !tk.braceIsBlock {
-					// Object literal or destructuring pattern `{ a: 1 }`: `:` is property value / binding rename, NOT a type!
-					return false
-				}
-				// Inside a block `{ ... }`: check statement start after `{`.
-				return jsColonInBlockOrStmt(tokens, k+1, idx, false)
-			case "]":
-				bracketDepth++
-			case "[":
-				if bracketDepth > 0 {
-					bracketDepth--
-					continue
-				}
-				return false
-			case ";":
-				if parenDepth == 0 && braceDepth == 0 && bracketDepth == 0 {
-					return jsColonInBlockOrStmt(tokens, k+1, idx, jsEnclosedInClass(tokens, k))
-				}
-			case "?":
-				if parenDepth == 0 && braceDepth == 0 && bracketDepth == 0 {
-					// Optional param/property `x?: T` has `?` immediately before `:`, whereas ternary `c ? a : b` has an expression between `?` and `:`.
-					return k == idx-1
-				}
-			}
-		}
-	}
-	return jsColonInBlockOrStmt(tokens, 0, idx, false)
-}
-
-func jsEnclosedInClass(tokens []jsToken, idx int) bool {
-	braceDepth := 0
-	for k := idx; k >= 0; k-- {
-		tk := tokens[k]
-		if tk.kind == jsTokPunct {
-			if tk.text == "}" {
-				braceDepth++
-			} else if tk.text == "{" {
-				if braceDepth > 0 {
-					braceDepth--
-					continue
-				}
-				return tk.braceIsClass
-			}
-		}
-	}
-	return false
-}
-
-func jsColonInBlockOrStmt(tokens []jsToken, stmtStart, colonIdx int, inClass bool) bool {
-	if stmtStart >= colonIdx {
-		return false
-	}
-	first := tokens[stmtStart]
-	// `case expr:` or `default:`
-	if first.kind == jsTokIdent && (first.text == "case" || first.text == "default") {
-		return false
-	}
-	if inClass {
-		return true
-	}
-	// Label `label: stmt` at statement start: single identifier followed immediately by `:`.
-	if colonIdx == stmtStart+1 && first.kind == jsTokIdent {
-		return false
-	}
-	// Return type annotation `function f(): T` or `): T =>` or method `m(): T {`.
-	prev := tokens[colonIdx-1]
-	if prev.kind == jsTokPunct && prev.text == ")" {
-		return true
-	}
-	// Variable or class field declaration `const x: T`, `let {a}: T`, `public x: T`, `readonly x?: T`.
-	for k := stmtStart; k < colonIdx; k++ {
-		tk := tokens[k]
-		if tk.kind == jsTokPunct && tk.text == "=" {
-			return prev.kind == jsTokPunct && prev.text == ")"
-		}
-		if tk.kind == jsTokIdent {
-			switch tk.text {
-			case "const", "let", "var", "public", "private", "protected", "readonly", "static", "abstract", "override", "accessor":
-				return true
-			}
-		}
-	}
-	return false
-}
-
-func jsColonAllowsFunctionTypeArrow(tokens []jsToken, colonIdx int) bool {
-	// `: (a: number) => boolean` uses `=>` inside the type unless `:` is itself the return-type colon of an arrow function `(x): T => body`.
-	if colonIdx > 0 && tokens[colonIdx-1].kind == jsTokPunct && tokens[colonIdx-1].text == ")" {
-		return false
-	}
-	return true
-}
-
-func jsScanTypeExpr(tokens []jsToken, start int, allowTopArrow bool) int {
-	n := len(tokens)
-	i := start
-	parenDepth := 0
-	braceDepth := 0
-	bracketDepth := 0
-	angleDepth := 0
-
-	for i < n {
-		tok := tokens[i]
-		atTop := parenDepth == 0 && braceDepth == 0 && bracketDepth == 0 && angleDepth == 0
-
-		if atTop {
-			if tok.kind == jsTokPunct {
-				switch tok.text {
-				case ";", ",", ")", "]", "}":
-					return i
-				case "=":
-					return i
-				case "=>":
-					if !allowTopArrow {
-						return i
-					}
-				case "{":
-					// If we already consumed a return type (e.g. `function f(): T {`), `{` starts the function body, not an object type!
-					if i > start {
-						prev := tokens[i-1]
-						if !(prev.kind == jsTokPunct && (prev.text == "|" || prev.text == "&" || prev.text == "=>" || prev.text == ":")) &&
-							!(prev.kind == jsTokIdent && (prev.text == "extends" || prev.text == "is")) {
-							return i
-						}
-					}
-				}
-			}
-			// Automatic semicolon insertion boundary after a complete type token.
-			if i > start && tok.newlineBefore {
-				prev := tokens[i-1]
-				prevContinuesType := (prev.kind == jsTokPunct && (prev.text == "|" || prev.text == "&" || prev.text == "?" || prev.text == ":" || prev.text == "=>")) ||
-					(prev.kind == jsTokIdent && (prev.text == "keyof" || prev.text == "typeof" || prev.text == "readonly" || prev.text == "infer" || prev.text == "extends" || prev.text == "unique" || prev.text == "asserts" || prev.text == "is"))
-				nextContinuesType := (tok.kind == jsTokPunct && (tok.text == "|" || tok.text == "&" || tok.text == "?" || tok.text == ":" || tok.text == "[")) ||
-					(tok.kind == jsTokIdent && (tok.text == "extends" || tok.text == "is"))
-				if !prevContinuesType && !nextContinuesType {
-					return i
-				}
-			}
-			// Binary runtime operators after `as T` / `satisfies T` terminate the type expression (`x as number + 1`, `x as number < 2`, `a as boolean && b`).
-			if i > start && tok.kind == jsTokPunct {
-				switch tok.text {
-				case "+", "-", "/", "%", "**", "&&", "||", "??", "==", "===", "!=", "!==", "<=", ">=",
-					"+=", "-=", "*=", "/=", "%=", "&&=", "||=", "??=", "instanceof":
-					return i
-				case "*":
-					return i
-				case "<", ">":
-					if tok.text == "<" {
-						// `<` immediately after a type identifier starts type arguments `Foo<Bar>`, whereas `x as number < y` has space before `<` or follows a non-generic type.
-						prev := tokens[i-1]
-						if prev.kind == jsTokIdent && !tok.spaceBefore {
-							angleDepth++
-							i++
-							continue
-						}
-						if prev.kind == jsTokIdent {
-							if _, ok := jsTryMatchTypeAngle(tokens, i); ok && !jsPrimitiveTypeName(prev.text) {
-								angleDepth++
-								i++
-								continue
-							}
-						}
-					}
-					return i
-				}
-			}
-			if i > start && tok.kind == jsTokIdent && (tok.text == "instanceof" || tok.text == "in" || tok.text == "as" || tok.text == "satisfies") {
-				return i
-			}
-		}
-
-		if tok.kind == jsTokPunct {
-			switch tok.text {
-			case "(":
-				parenDepth++
-			case ")":
-				if parenDepth > 0 {
-					parenDepth--
-				}
-			case "{":
-				braceDepth++
-			case "}":
-				if braceDepth > 0 {
-					braceDepth--
-				}
-			case "[":
-				bracketDepth++
-			case "]":
-				if bracketDepth > 0 {
-					bracketDepth--
-				}
-			case "<":
-				angleDepth++
-			case ">":
-				if angleDepth > 0 && parenDepth == 0 && braceDepth == 0 && bracketDepth == 0 {
-					angleDepth--
-				}
-			case ">>":
-				if angleDepth > 0 && parenDepth == 0 && braceDepth == 0 && bracketDepth == 0 {
-					angleDepth = max(0, angleDepth-2)
-				}
-			case ">>>":
-				if angleDepth > 0 && parenDepth == 0 && braceDepth == 0 && bracketDepth == 0 {
-					angleDepth = max(0, angleDepth-3)
-				}
-			}
-		}
-		i++
-	}
-	return n
-}
-
-func jsPrimitiveTypeName(s string) bool {
-	switch s {
-	case "number", "string", "boolean", "bigint", "symbol", "void", "undefined", "null", "never", "unknown", "any", "object":
-		return true
-	}
-	return false
-}
-
-func jsTokenEndsPrimary(tok jsToken) bool {
-	switch tok.kind {
+	switch tok := tokens[i]; tok.kind {
 	case jsTokIdent:
-		return !jsIsKeywordNotValue(tok.text)
-	case jsTokNumber, jsTokString, jsTokTemplate, jsTokRegex, jsTokJSX, jsTokPrivate:
-		return true
-	case jsTokPunct:
-		return tok.text == ")" || tok.text == "]" || (tok.text == "}" && !tok.braceIsBlock)
-	}
-	return false
-}
-
-func jsTokenCanEndOperand(tok jsToken) bool {
-	if tok.inType || tok.kind == jsTokUnknown {
+		return jsIsMemberName(tokens, i) || !slices.Contains(jsReserved, tok.text)
+	case jsTokUnknown:
 		return false
-	}
-	switch tok.kind {
-	case jsTokIdent:
-		return !jsIsKeywordNotValue(tok.text)
-	case jsTokNumber, jsTokString, jsTokTemplate, jsTokRegex, jsTokJSX, jsTokPrivate:
-		return true
 	case jsTokPunct:
 		switch tok.text {
-		case ")", "]", "++", "--":
-			return true
-		case "!":
+		case ")":
+			return !jsClosesCondition(tokens, i)
+		case "]":
 			return true
 		case "}":
-			return !tok.braceIsBlock
+			return !tok.bodyEnd
 		}
+		return tok.postfix
 	}
-	return false
+	return true
 }
 
-func jsTokenCanStartOperand(tok jsToken) bool {
-	if tok.inType || tok.kind == jsTokUnknown {
+func jsStartsOperand(tok jsToken) bool {
+	if tok.inType {
 		return false
 	}
 	switch tok.kind {
 	case jsTokIdent:
-		switch tok.text {
-		case "true", "false", "null", "undefined", "this", "super", "new", "typeof", "void", "delete", "await", "yield", "function", "class", "async":
-			return true
-		}
-		return !jsIsKeywordNotValue(tok.text)
-	case jsTokNumber, jsTokString, jsTokTemplate, jsTokRegex, jsTokJSX:
-		return true
+		return !slices.Contains(jsReserved, tok.text) ||
+			slices.Contains([]string{"await", "class", "delete", "function", "new", "typeof", "void", "yield"}, tok.text)
+	case jsTokPrivate, jsTokUnknown:
+		return false
 	case jsTokPunct:
-		switch tok.text {
-		case "(", "[", "{", "+", "-", "!", "~", "++", "--":
-			return true
-		}
+		return slices.Contains([]string{"(", "[", "{", "+", "-", "!", "~", "++", "--"}, tok.text)
 	}
-	return false
+	return true
 }
 
-func jsIsKeywordNotValue(s string) bool {
-	switch s {
-	case "break", "case", "catch", "class", "const", "continue", "debugger", "default",
-		"delete", "do", "else", "enum", "export", "extends", "finally", "for", "function",
-		"if", "import", "in", "instanceof", "let", "new", "return", "switch", "throw",
-		"try", "typeof", "var", "void", "while", "with", "yield", "await", "interface",
-		"implements", "package", "private", "protected", "public", "static", "as", "of":
+func jsIsBinary(tokens []jsToken, i int) bool {
+	return i+1 < len(tokens) && jsEndsOperand(tokens, i-1) && jsStartsOperand(tokens[i+1])
+}
+
+// jsIsRemovableNot reports whether the '!' at i negates an operand and can go.
+// Without the '!' a statement could join the line before, or become a
+// declaration or block.
+func jsIsRemovableNot(tokens []jsToken, i int) bool {
+	if i == 0 || i+1 >= len(tokens) || tokens[i].postfix || tokens[i-1].is("!") {
+		return false
+	}
+	if tokens[i].stmtStart && !tokens[i-1].is(";") && !tokens[i-1].is("{") && !tokens[i-1].is(":") {
+		return false
+	}
+	next := tokens[i+1]
+	return jsStartsOperand(next) && !next.is("!") && !next.is("{") && !next.isIdent("function") && !next.isIdent("class")
+}
+
+// jsIsArithmetic reports whether swapping the operator at i can change a
+// number: not for string concatenation, `x * 1` or `x + 0`.
+func jsIsArithmetic(tokens []jsToken, i int) bool {
+	if !jsIsBinary(tokens, i) || tokens[i].text == "+" && tokens[i].concat {
+		return false
+	}
+	for _, tok := range []jsToken{tokens[i-1], tokens[i+1]} {
+		if tok.kind == jsTokString || tok.kind == jsTokTemplate {
+			return false
+		}
+	}
+	right := tokens[i+1]
+	if (right.is("-") || right.is("+")) && i+2 < len(tokens) {
+		right = tokens[i+2]
+	}
+	if right.kind != jsTokNumber {
 		return true
 	}
-	return false
+	same := "0"
+	if tokens[i].text == "*" || tokens[i].text == "/" {
+		same = "1"
+	}
+	return strings.TrimSuffix(right.text, "n") != same
 }
 
-func jsIsRelationalAngle(tokens []jsToken, idx int) bool {
-	if idx <= 0 || idx+1 >= len(tokens) {
-		return false
-	}
-	tok := tokens[idx]
-	if !tok.spaceBefore || !tok.spaceAfter {
-		return false
-	}
-	prev := tokens[idx-1]
-	next := tokens[idx+1]
-	if !jsTokenCanEndOperand(prev) || !jsTokenCanStartOperand(next) {
-		return false
-	}
-	// Extra guard against `f < T > (x)` spaced generic call when `>` has `(` or `=>` right after.
-	if tok.text == "<" {
-		if end, ok := jsTryMatchTypeAngle(tokens, idx); ok && end < len(tokens) {
-			after := tokens[end]
-			if after.kind == jsTokPunct && (after.text == "(" || after.text == "=>") {
-				return false
-			}
-		}
-	}
-	if tok.text == ">" {
-		if next.kind == jsTokPunct && (next.text == "=>" || next.text == "{" || next.text == ":") {
-			return false
-		}
-	}
-	return true
-}
-
-func jsIsPrefixNot(tokens []jsToken, idx int) bool {
-	// Skip `!!` (both bangs).
-	if idx > 0 && tokens[idx-1].kind == jsTokPunct && tokens[idx-1].text == "!" {
-		return false
-	}
-	if idx+1 < len(tokens) && tokens[idx+1].kind == jsTokPunct && tokens[idx+1].text == "!" {
-		return false
-	}
-	// Must have an operand after `!`.
-	if idx+1 >= len(tokens) || !jsTokenCanStartOperand(tokens[idx+1]) {
-		return false
-	}
-	// Distinguish prefix `!expr` from TypeScript postfix non-null `expr!` and definite assignment `let x!: T`.
-	if idx > 0 && !tokens[idx].newlineBefore && jsTokenEndsPrimary(tokens[idx-1]) {
-		return false
-	}
-	return true
-}
-
-func jsBinaryArithSwap(tokens []jsToken, idx int) (string, bool) {
-	if idx <= 0 || idx+1 >= len(tokens) {
-		return "", false
-	}
-	tok := tokens[idx]
-	prev := tokens[idx-1]
-	next := tokens[idx+1]
-
-	// Generator `*` (`function*`, `*method()`, `yield*`) and `import * as` / `export * from`.
-	if tok.text == "*" {
-		if prev.kind == jsTokIdent && (prev.text == "function" || prev.text == "yield" || prev.text == "import" || prev.text == "export") {
-			return "", false
-		}
-		if prev.kind == jsTokIdent && (prev.text == "async" || prev.text == "static" || prev.text == "public" || prev.text == "private" || prev.text == "protected") {
-			return "", false
-		}
-		if prev.kind == jsTokPunct && (prev.text == "{" || prev.text == "}" || prev.text == ";") {
-			return "", false
-		}
-	}
-
-	// Unary `+` or `-`: if `prev` cannot end an operand, this is unary!
-	// Also beware `a\n+b` where `prev` is `)` after `if (c) +b`!
-	if prev.kind == jsTokPunct && prev.text == ")" && prev.parenCloseFor >= 0 && prev.parenCloseFor > 0 {
-		beforeParen := tokens[prev.parenCloseFor-1]
-		if beforeParen.kind == jsTokIdent && (beforeParen.openCondKeyword()) {
-			return "", false
-		}
-	}
-
-	if !jsTokenCanEndOperand(prev) || !jsTokenCanStartOperand(next) {
-		return "", false
-	}
-
-	// Skip when either neighbouring token is a string or template literal, or ends a string concatenation.
-	if prev.kind == jsTokString || prev.kind == jsTokTemplate || next.kind == jsTokString || next.kind == jsTokTemplate {
-		return "", false
-	}
-	if tok.text == "+" && idx >= 3 && tokens[idx-2].kind == jsTokPunct && tokens[idx-2].text == "+" &&
-		(tokens[idx-3].kind == jsTokString || tokens[idx-3].kind == jsTokTemplate) {
-		return "", false
-	}
-
-	switch tok.text {
-	case "+":
-		return "-", true
-	case "-":
-		return "+", true
-	case "*":
-		return "/", true
-	case "/":
-		return "*", true
-	}
-	return "", false
-}
-
-func (t jsToken) openCondKeyword() bool {
-	switch t.text {
-	case "if", "while", "for", "with", "switch", "catch":
-		return true
-	}
-	return false
-}
-
-func jsIsBooleanLiteralValue(tokens []jsToken, idx int) bool {
-	// Not a member access `obj.true` or `obj?.true`.
-	if jsIsMemberName(tokens, idx) {
-		return false
-	}
-	// Not an object property key `{ true: 1 }` or method `{ true() {} }`.
-	if idx+1 < len(tokens) && tokens[idx+1].kind == jsTokPunct && (tokens[idx+1].text == ":" || tokens[idx+1].text == "(") {
-		if jsIsPropertyKeyPosition(tokens, idx) {
-			return false
-		}
-	}
-	return true
-}
-
-func jsIsNumericLiteralValue(tokens []jsToken, idx int) bool {
-	if idx+1 < len(tokens) && tokens[idx+1].kind == jsTokPunct && tokens[idx+1].text == ":" {
-		if jsIsPropertyKeyPosition(tokens, idx) {
-			return false
-		}
-	}
-	return true
-}
-
-func jsIsPropertyKeyPosition(tokens []jsToken, idx int) bool {
-	if idx == 0 {
-		return false
-	}
-	prev := tokens[idx-1]
-	if prev.kind == jsTokPunct {
-		if prev.text == "{" && !prev.braceIsBlock {
-			return true
-		}
-		if prev.text == "," {
-			// Walk back to see if enclosed in an object literal `{ ... }` rather than `? a : b` inside args.
-			parenDepth := 0
-			braceDepth := 0
-			bracketDepth := 0
-			for k := idx - 1; k >= 0; k-- {
-				tk := tokens[k]
-				if tk.kind == jsTokPunct {
-					switch tk.text {
-					case ")":
-						parenDepth++
-					case "(":
-						if parenDepth > 0 {
-							parenDepth--
-						} else {
-							return false
-						}
-					case "]":
-						bracketDepth++
-					case "[":
-						if bracketDepth > 0 {
-							bracketDepth--
-						} else {
-							return false
-						}
-					case "}":
-						braceDepth++
-					case "{":
-						if braceDepth > 0 {
-							braceDepth--
-						} else {
-							return !tk.braceIsBlock
-						}
-					}
-				}
-			}
-		}
-	}
-	return false
-}
-
+// jsNextIntLiteral returns the literal for N+1 in base 10. From 2^53 on, N+1
+// can be the same number as N.
 func jsNextIntLiteral(raw string) (string, bool) {
-	if raw == "" {
-		return "", false
-	}
-	// Reject floats, exponents, BigInt (`1n`), or any trailing identifier suffix.
-	if strings.ContainsAny(raw, ".eEnN") {
-		return "", false
-	}
-	clean := strings.ReplaceAll(raw, "_", "")
-	if clean == "" {
-		return "", false
-	}
-
+	digits := strings.ReplaceAll(raw, "_", "")
 	base := 10
-	digits := clean
-	if len(clean) >= 2 && clean[0] == '0' {
-		switch clean[1] {
+	if len(digits) > 1 && digits[0] == '0' {
+		switch digits[1] {
 		case 'x', 'X':
 			base = 16
-			digits = clean[2:]
 		case 'o', 'O':
 			base = 8
-			digits = clean[2:]
 		case 'b', 'B':
 			base = 2
-			digits = clean[2:]
 		default:
-			// Legacy octal or leading-zero decimal such as `07` or `08`: skip.
-			return "", false
+			return "", false // legacy octal, or a fraction
 		}
+		digits = digits[2:]
 	}
-	if digits == "" {
-		return "", false
-	}
-	v, err := strconv.ParseInt(digits, base, 64)
+	// Fractions, exponents and BigInt fail to parse.
+	v, err := strconv.ParseUint(digits, base, 53)
 	if err != nil {
 		return "", false
 	}
-	const maxInt64 = 1<<63 - 1
-	if v == maxInt64 {
-		return "", false
-	}
-	return strconv.FormatInt(v+1, 10), true
+	return strconv.FormatUint(v+1, 10), true
 }
 
+// jsCallStmtEnd returns the index of the ';' that ends the call statement at
+// start, when the call is `name(...)` or `a.b(...)` alone on its line.
 func jsCallStmtEnd(tokens []jsToken, start int) (int, bool) {
-	n := len(tokens)
 	tok := tokens[start]
-	if tok.inType {
+	if start == 0 || !tok.stmtStart || !tok.newlineBefore || tok.kind != jsTokIdent ||
+		tok.text == "super" || slices.Contains(jsReserved, tok.text) {
 		return 0, false
 	}
-	// Must start a line and follow `;`, `{` or `}`.
-	if start == 0 || !tok.newlineBefore {
-		return 0, false
-	}
-	prev := tokens[start-1]
-	if prev.kind != jsTokPunct || (prev.text != ";" && prev.text != "{" && prev.text != "}") {
-		return 0, false
-	}
-	if prev.text == "}" && !prev.braceIsBlock {
-		return 0, false
-	}
-	if jsInClassOrObjectBody(tokens, start) {
-		return 0, false
-	}
-	// Callee must be `name(.name)*`, skipping `super`, `import`, `await`, `return`, `throw`, `new`, `yield`.
-	if tok.kind != jsTokIdent || jsForbiddenCallHead(tok.text) {
+	if prev := tokens[start-1]; !prev.is(";") && !prev.is("{") && !prev.is("}") {
 		return 0, false
 	}
 	i := start + 1
-	for i+1 < n && tokens[i].kind == jsTokPunct && tokens[i].text == "." && tokens[i+1].kind == jsTokIdent {
+	for i+1 < len(tokens) && tokens[i].is(".") && tokens[i+1].kind == jsTokIdent {
 		i += 2
 	}
-	if i >= n || tokens[i].kind != jsTokPunct || tokens[i].text != "(" {
+	if i >= len(tokens) || !tokens[i].is("(") {
 		return 0, false
 	}
-	afterCall := jsSkipBalanced(tokens, i, "(", ")")
-	if afterCall < i+2 || afterCall >= n {
+	end := tokens[i].match + 1
+	if end >= len(tokens) || !tokens[end].is(";") || tokens[end].line != tok.line ||
+		end+1 < len(tokens) && tokens[end+1].line == tok.line {
 		return 0, false
 	}
-	semi := tokens[afterCall]
-	if semi.kind != jsTokPunct || semi.text != ";" {
-		return 0, false
-	}
-	// Must end with `;` on the same line, with nothing after it on that line except comments.
-	if semi.endLine != tok.line {
-		return 0, false
-	}
-	if afterCall+1 < n && tokens[afterCall+1].line == semi.endLine {
-		return 0, false
-	}
-	return afterCall, true
+	return end, true
 }
 
-func jsForbiddenCallHead(s string) bool {
-	switch s {
-	case "super", "import", "await", "return", "throw", "new", "yield",
-		"if", "while", "for", "switch", "catch", "with", "function", "class",
-		"delete", "typeof", "void":
-		return true
-	}
-	return false
-}
-
-func jsInClassOrObjectBody(tokens []jsToken, idx int) bool {
-	braceDepth := 0
-	for k := idx - 1; k >= 0; k-- {
-		tk := tokens[k]
-		if tk.kind == jsTokPunct {
-			if tk.text == "}" {
-				braceDepth++
-			} else if tk.text == "{" {
-				if braceDepth > 0 {
-					braceDepth--
-					continue
-				}
-				return !tk.braceIsBlock
-			}
-		}
-	}
-	return false
+func jsIsDigit(b byte) bool {
+	return b >= '0' && b <= '9'
 }
 
 func jsIsHexDigit(b byte) bool {
-	return (b >= '0' && b <= '9') || (b >= 'a' && b <= 'f') || (b >= 'A' && b <= 'F')
+	return jsIsDigit(b) || b >= 'a' && b <= 'f' || b >= 'A' && b <= 'F'
 }
 
 func jsIsIdentPart(r rune) bool {
-	if (r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z') || (r >= '0' && r <= '9') || r == '_' || r == '$' {
-		return true
-	}
-	return unicode.IsLetter(r) || unicode.IsDigit(r) || unicode.In(r, unicode.Mn, unicode.Mc, unicode.Pc) || r == '\u200c' || r == '\u200d'
+	return r == '_' || r == '$' || unicode.IsLetter(r) || unicode.IsDigit(r) ||
+		unicode.In(r, unicode.Mn, unicode.Mc, unicode.Pc) || r == '\u200c' || r == '\u200d'
 }
 
-func jsIsSpaceOrLineTerm(r rune) bool {
-	switch r {
-	case ' ', '\t', '\v', '\f', '\n', '\r', '\u2028', '\u2029', '\ufeff':
-		return true
-	}
-	return unicode.IsSpace(r)
+func jsIsLineEnd(r rune) bool {
+	return r == '\n' || r == '\r' || r == '\u2028' || r == '\u2029'
 }
