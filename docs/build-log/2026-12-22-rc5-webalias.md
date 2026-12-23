@@ -141,15 +141,21 @@ unknown, in an importer and in a Vitest config.
 A throwaway build could drop chosen kinds of unknown from a plan. Each measured merge was planned
 with all kinds dropped, with each kind dropped alone and with each kind left alone.
 
-- **Core, four merges:** one Vitest kind left over is enough to keep the suite, and all eight kinds
-  occur in the repository. Two of the merges also select files with no known runner. A fifth merge
-  has no web change at all and a sixth is whole because it changes a file no graph owns.
+- **Core 7ac935a8e and 89deab6c8:** any one of eight kinds left alone keeps the suite, so all eight
+  must go. The ninth, `path-alias-unresolved`, has no site there and decides nothing.
+- **Core b80fac448 and 252fafca4:** whole even with every kind dropped, because they also select
+  files with no known runner (18 and 46). So no kind can be tested alone there. That the same eight
+  must go as well is inferred from the two merges above.
+- **Core, the other two:** one has no web change at all and one changes a file no graph owns.
 - **Web, one merge of six:** only the Go test outside a module decides it. Four others are whole
   because they change a file no graph owns, and the last for that and for its Go test.
-- **Web, the one-file change of criterion 4:** all TypeScript kinds decide together. Without them
-  it selects 18 units, ten of them Vitest files.
+- **Web, the one-file change of criterion 4:** any one of the six kinds it has keeps the suite, and
+  so does the Go test. Without them it selects 18 units, ten of them Vitest files.
 - **Every merge** also needs a committed test inventory (`TIV-V1-006`), which neither repository
   has. Core also needs a Vitest provider declaration.
+
+The first run of the "left alone" cases was void: the kind names lacked their `typescript:` prefix,
+so nothing was dropped. The results above are from the corrected run.
 
 ### Decisions
 
@@ -197,12 +203,16 @@ also a Vitest provider. Counts are selected test files.
 
 What still decides, after this ticket:
 
-- core 7ac935a8e, b80fac448, 89deab6c8 and 252fafca4: seven kinds; `test-runner-ambiguous` is gone.
+- core 7ac935a8e and 89deab6c8: seven kinds, each enough alone; `test-runner-ambiguous` is gone.
+- core b80fac448 and 252fafca4: one script test with no known runner, enough alone, and the kinds.
 - core 7be0e4f78 and web a6ed2d0, f36c1f7, 18f81c2 and a5b5b83: a changed file no graph owns, which
   runs every test by an owner decision (RNC-V1-004). For the web ones the Go test decided too.
 - web 3500c8c: its Go package is reached by more than its own reads, and it changes unowned files.
-- the one-line edit: `executable-config-unresolved`, `path-alias-unresolved` and `unparsed-source`.
-  152 Vitest files are selected because the open unknowns reach them, not because they import it.
+- the one-line edit: `executable-config-unresolved`, `path-alias-unresolved`, `unparsed-source`,
+  `relative-import-unresolved` and `bare-import-undeclared`, each enough alone; `dynamic-import` no
+  longer is. 152 Vitest files are selected because open unknowns reach them. The unresolved relative
+  imports alone select all 152. All 22 remain. 19 of them name tracked files
+  in folders called `vendor` or `build`, which the repository walk skips by name.
 
 One of twelve merges narrows, and only once its repository commits an inventory. No merge lost a
 test: the units that left the core plans are stories and Playwright helpers, which hold no test.
