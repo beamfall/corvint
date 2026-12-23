@@ -77,6 +77,16 @@ accepted before promotion.
     raises `python:conditional-import`; a comment or the text of a string literal raises neither,
     within the bounds of AFP-V0-115 and AFP-V0-116; an indented import keeps its edge wherever it
     stands".
+  - Second proposed amendment (AFP-V0-122, 2026-12-23, V1-5851), for the owner to decide; nothing
+    of it is built. Old wording: "`importlib` or `__import__` on a line raises
+    `python:dynamic-import`". New wording: "code that can load a module by name
+    (`importlib.import_module`, `importlib.reload`, `importlib.util`, `importlib.machinery`,
+    `__import__`, `runpy`, `pkgutil`, an entry point's `load`, or an alias of one of them) raises
+    `python:dynamic-import`, unless the call has one constant absolute module name, which is an edge;
+    `importlib.metadata` and `importlib.resources` raise nothing unless an entry point is read".
+    `runpy`, `pkgutil` and entry points raise no reason today, so they MUST get one before the
+    exemption is built. It would also drop the reason of a line such as
+    `from importlib.metadata import version`, which today stays flagged.
 - **AFP-V0-115:** (proposed 2026-12-23; delivery experimental; V1-5851) A comment, a docstring
   and the text of any other string literal of a Python file are not code: a loader name, an import
   or a `pytest_plugins` assignment written there SHALL raise no reason. An import written there that
