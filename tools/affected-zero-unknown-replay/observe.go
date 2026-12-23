@@ -11,8 +11,10 @@ import (
 	"fmt"
 	"go/build"
 	"io"
+	"maps"
 	"os"
 	"os/exec"
+	"os/signal"
 	"path"
 	"path/filepath"
 	"regexp"
@@ -20,6 +22,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 
 	"github.com/Beamfall/corvint/internal/liveverify/mutate"
@@ -37,8 +40,8 @@ const (
 	mutantCap = 4096
 )
 
-// unitRecord is the retained result of one test unit in one phase. A unit
-// without any test outcome carries the reason in Uncovered.
+// unitRecord is the retained result of one test unit in one phase. Uncovered
+// says why the results may not be those of every test of the unit.
 type unitRecord struct {
 	Unit       string        `json:"unit"`
 	Results    []observation `json:"results"`
@@ -73,6 +76,13 @@ type observationReport struct {
 	UncoveredMerge       []reasoned `json:"uncoveredMergeUnits"`
 	Unmutated            []reasoned `json:"unmutatedFiles"`
 	NotCompiling         []string   `json:"notCompilingMutants"`
+	// FailingAtMerge cannot show a mutant that breaks them. One the selection
+	// does not run keeps the receipt incomplete.
+	FailingAtMerge []observation `json:"failingAtMerge"`
+	// SkippedAtMerge counts the tests this host skips.
+	SkippedAtMerge int `json:"skippedAtMerge"`
+	// Host is what the retained records depend on beside the revisions.
+	Host hostKey `json:"host"`
 	// MissesSoFar covers only units observed at both revisions. An empty list
 	// is no safety result while the receipt is incomplete.
 	MissesSoFar           []string `json:"missesSoFar"`
@@ -87,15 +97,73 @@ type observationReport struct {
 	ProjectedListSeconds int64 `json:"projectedListSeconds"`
 }
 
+// hostKey names what changes the result of a unit or a mutant beside the
+// merge. Its digest is part of the state directory's name, so records of
+// another tool, toolchain or host are never reused.
+type hostKey struct {
+	Implementation string `json:"implementationSha256"`
+	Tool           string `json:"replayToolSha256"`
+	Go             string `json:"go"`
+	Host           string `json:"host"`
+}
+
+// goSettings are the go env values that decide what a unit builds and runs.
+var goSettings = []string{"GOVERSION", "GOOS", "GOARCH", "GOFLAGS", "GOEXPERIMENT", "GOTOOLCHAIN", "GOWORK", "CGO_ENABLED"}
+
+func newHostKey(root, implementation string) (hostKey, error) {
+	name, err := os.Executable()
+	if err != nil {
+		return hostKey{}, err
+	}
+	tool, err := os.ReadFile(name)
+	if err != nil {
+		return hostKey{}, err
+	}
+	host, err := os.Hostname()
+	if err != nil {
+		return hostKey{}, err
+	}
+	command := exec.Command("go", append([]string{"env"}, goSettings...)...)
+	command.Dir = root
+	settings, err := command.Output()
+	if err != nil {
+		return hostKey{}, fmt.Errorf("go env: %w", err)
+	}
+	values := strings.Split(strings.TrimSuffix(string(settings), "\n"), "\n")
+	if len(values) != len(goSettings) {
+		return hostKey{}, fmt.Errorf("go env printed %d values, want %d", len(values), len(goSettings))
+	}
+	for i := range values {
+		values[i] = goSettings[i] + "=" + values[i]
+	}
+	return hostKey{Implementation: implementation, Tool: digest(tool), Go: strings.Join(values, " "), Host: host}, nil
+}
+
+func (k hostKey) digest() string {
+	return digest([]byte(strings.Join([]string{k.Implementation, k.Tool, k.Go, k.Host}, "\x00")))
+}
+
 // observer runs the phases of one merge in one stable tree, so the Go build
 // cache is reused, and retains one file per finished unit, so a later call
 // continues where the budget ended (AZU-V0-10043).
 type observer struct {
+	// interrupt ends when the user stops the run.
+	interrupt   context.Context
 	tree, state string
 	deadline    time.Time
 }
 
-func (o observer) expired() bool { return !o.deadline.IsZero() && !time.Now().Before(o.deadline) }
+func (o observer) context() context.Context {
+	if o.interrupt == nil {
+		return context.Background()
+	}
+	return o.interrupt
+}
+
+// expired reports whether nothing more may start.
+func (o observer) expired() bool {
+	return o.context().Err() != nil || !o.deadline.IsZero() && !time.Now().Before(o.deadline)
+}
 
 func (o observer) goCommand(args ...string) procgroup.Observation {
 	tool, err := exec.LookPath("go")
@@ -105,32 +173,77 @@ func (o observer) goCommand(args ...string) procgroup.Observation {
 	if err != nil {
 		return procgroup.Observation{Err: err}
 	}
-	// The process group is owned, so a unit that times out leaves no child.
-	return procgroup.Run(context.Background(), procgroup.Spec{Argv: append([]string{tool}, args...), Dir: o.tree, Env: os.Environ(), Timeout: observeUnitTimeout, OutputLimit: 256 << 20})
+	// The process group is owned, so a unit that times out or is interrupted
+	// leaves no child.
+	return procgroup.Run(o.context(), procgroup.Spec{Argv: append([]string{tool}, args...), Dir: o.tree, Env: os.Environ(), Timeout: observeUnitTimeout, OutputLimit: 256 << 20})
 }
 
+// testName is a line of go test -list that names a test go test runs.
+// Benchmarks are listed too and do not run.
+var testName = regexp.MustCompile(`^(Test|Example|Fuzz)\S*$`)
+
 // runUnit runs every test of one Go package. The test cache is off: it does
-// not see files that a child process of the test reads.
-func (o observer) runUnit(unit string) unitRecord {
+// not see files that a child process of the test reads. With list set the
+// outcomes are compared with the tests the package holds, because a binary
+// that stops early leaves the rest without one.
+func (o observer) runUnit(unit string, list bool) unitRecord {
 	start := time.Now()
-	seen := o.goCommand("test", "-json", "-count=1", "-vet=off", strings.TrimPrefix(unit, "go:"))
-	record := unitRecord{Unit: unit, Results: goResults(unit, seen.Stdout), Failed: seen.ExitStatus != 0 || seen.Err != nil, WallMillis: time.Since(start).Milliseconds()}
+	name := strings.TrimPrefix(unit, "go:")
+	seen := o.goCommand("test", "-json", "-count=1", "-vet=off", name)
+	results, open := goResults(unit, seen.Stdout)
+	record := unitRecord{Unit: unit, Results: results, WallMillis: time.Since(start).Milliseconds()}
+	// A binary can also stop early with status 0.
+	record.Failed = seen.ExitStatus != 0 || seen.Err != nil || len(open) != 0 || len(results) == 0
 	switch {
 	case seen.Err != nil && !seen.ExitObserved, seen.TimedOut, seen.OutputOverflow:
 		record.Results = []observation{}
 		record.Uncovered = fmt.Sprintf("test command did not finish: %v", seen.Err)
-	case len(record.Results) == 0 && record.Failed:
+	case len(results) == 0 && seen.ExitStatus != 0:
 		record.Uncovered = "package failed without a test outcome"
-	case len(record.Results) == 0:
+	case len(results) == 0:
 		record.Uncovered = "package has no test outcome on this host"
+	case list:
+		record.Uncovered = o.incomplete(name, results, open, seen.ExitStatus)
 	}
 	return record
 }
 
+// incomplete says why results are not the outcomes of every test the package
+// holds, or nothing when they are.
+func (o observer) incomplete(name string, results []observation, open []string, status int) string {
+	listed := o.goCommand("test", "-list", ".", "-vet=off", name)
+	if listed.Err != nil || listed.ExitStatus != 0 || listed.OutputOverflow {
+		return fmt.Sprintf("its tests cannot be listed: %v", listed.Err)
+	}
+	ended, failed := map[string]bool{}, false
+	for _, r := range results {
+		ended[r.Test] = true
+		failed = failed || r.Outcome == "fail"
+	}
+	missing := slices.Clone(open)
+	for _, line := range strings.Split(string(listed.Stdout), "\n") {
+		if line = strings.TrimSuffix(line, "\r"); testName.MatchString(line) && !ended[line] {
+			missing = append(missing, line)
+		}
+	}
+	slices.Sort(missing)
+	missing = slices.Compact(missing)
+	switch {
+	case len(missing) > 5:
+		return fmt.Sprintf("%d tests have no outcome: %s and more", len(missing), strings.Join(missing[:5], ", "))
+	case len(missing) != 0:
+		return "tests without an outcome: " + strings.Join(missing, ", ")
+	case status != 0 && !failed:
+		return "package failed although no test did"
+	}
+	return ""
+}
+
 // goResults reads the terminal outcome of each top-level test from go test
-// -json output. Lines that are not events are build output.
-func goResults(unit string, output []byte) []observation {
-	results := []observation{}
+// -json output, and names the tests that started and have none. Lines that
+// are not events are build output.
+func goResults(unit string, output []byte) ([]observation, []string) {
+	results, started := []observation{}, map[string]bool{}
 	lines := bufio.NewScanner(bytes.NewReader(output))
 	lines.Buffer(nil, len(output)+1)
 	for lines.Scan() {
@@ -138,12 +251,16 @@ func goResults(unit string, output []byte) []observation {
 		if json.Unmarshal(lines.Bytes(), &event) != nil || event.Test == "" || strings.Contains(event.Test, "/") {
 			continue
 		}
-		if event.Action == "pass" || event.Action == "fail" || event.Action == "skip" {
+		switch event.Action {
+		case "run":
+			started[event.Test] = true
+		case "pass", "fail", "skip":
+			delete(started, event.Test)
 			results = append(results, observation{Unit: unit, Test: event.Test, Outcome: event.Action})
 		}
 	}
 	sort.Slice(results, func(i, j int) bool { return results[i].Test < results[j].Test })
-	return results
+	return results, slices.Sorted(maps.Keys(started))
 }
 
 func (o observer) recordPath(phase, unit string) string {
@@ -223,7 +340,10 @@ func (o observer) phase(name, rev string, units []string, change *candidate) (ma
 		go func() {
 			defer workers.Done()
 			for unit := range work {
-				record := o.runUnit(unit)
+				record := o.runUnit(unit, change == nil)
+				if o.context().Err() != nil {
+					continue // cut off, so it is no result
+				}
 				writeErr := writeJSON(o.recordPath(name, unit), record)
 				mu.Lock()
 				done[unit] = record
@@ -246,7 +366,7 @@ func (o observer) phase(name, rev string, units []string, change *candidate) (ma
 	}
 	close(work)
 	workers.Wait()
-	return done, err
+	return done, errors.Join(err, o.context().Err())
 }
 
 // candidates derives the mutants of a merge's added Go lines, and names each
@@ -512,16 +632,33 @@ func observe(root, binary, list, through, ref, out string, budget time.Duration,
 	return observeMerge(rootAbs, binary, digest(implementation), ref, outAbs, refs, started, budget, w)
 }
 
-func observeMerge(root, binary, implementation, ref, out string, refs []string, started time.Time, budget time.Duration, w io.Writer) error {
-	// Records of another implementation or merge are never reused.
-	state := filepath.Join(out, "observe", ref+"-"+implementation[:12])
-	o := observer{tree: filepath.Join(state, "tree"), state: state}
+func observeMerge(root, binary, implementation, ref, out string, refs []string, started time.Time, budget time.Duration, w io.Writer) (err error) {
+	interrupt, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	defer func() {
+		if interrupt.Err() != nil {
+			err = errors.New("interrupted; repeat the command to continue")
+		}
+	}()
+	host, err := newHostKey(root, implementation)
+	if err != nil {
+		return err
+	}
+	// Records of another merge or host key are never reused.
+	state := filepath.Join(out, "observe", ref+"-"+host.digest()[:12])
+	o := observer{interrupt: interrupt, tree: filepath.Join(state, "tree"), state: state}
 	if budget > 0 {
 		o.deadline = started.Add(budget)
 	}
 	if err := os.MkdirAll(state, 0700); err != nil {
 		return err
 	}
+	// The receipts and the mutant counts are shared by every merge of out.
+	release, err := lockObserve(filepath.Join(out, "observe", "lock"))
+	if err != nil {
+		return err
+	}
+	defer release()
 	if _, err := os.Stat(filepath.Join(state, "cloned")); err != nil {
 		// Without the marker an earlier clone was cut off.
 		if err := os.RemoveAll(o.tree); err != nil {
@@ -557,7 +694,7 @@ func observeMerge(root, binary, implementation, ref, out string, refs []string, 
 	if err != nil {
 		return err
 	}
-	counts, err := o.countMutants(root, filepath.Join(out, "observe", "mutant-counts"), ref, refs)
+	counts, err := o.countMutants(root, filepath.Join(out, "observe", "mutant-counts", host.Tool[:12]), ref, refs)
 	if err != nil {
 		return err
 	}
@@ -585,7 +722,7 @@ func observeMerge(root, binary, implementation, ref, out string, refs []string, 
 	unmutated = append(unmutated, excluded...)
 
 	receipt := safetyReceipt{Merge: ref, Parent: parent, Mutants: []mutant{}}
-	result := observationReport{Merge: ref, Parent: parent, ImplementationSHA256: implementation, GoUnits: len(mergeGo), ParentUnitsRun: len(parentRecords), MergeUnitsRun: len(mergeRecords), Mutants: len(mutants), Unmutated: unmutated, NotCompiling: append([]string{}, broken...), ListMerges: len(refs)}
+	result := observationReport{Merge: ref, Parent: parent, ImplementationSHA256: implementation, GoUnits: len(mergeGo), ParentUnitsRun: len(parentRecords), MergeUnitsRun: len(mergeRecords), Mutants: len(mutants), Unmutated: unmutated, NotCompiling: append([]string{}, broken...), ListMerges: len(refs), FailingAtMerge: []observation{}, Host: host}
 	receipt.ParentSuite, result.UncoveredParent = assembleSuite(parent, units(before), parentRecords)
 	receipt.MergeSuite, result.UncoveredMerge = assembleSuite(ref, units(after), mergeRecords)
 
@@ -612,7 +749,17 @@ func observeMerge(root, binary, implementation, ref, out string, refs []string, 
 			}
 		}
 	}
-	receipt.MutationComplete = populated && len(mutants) > 0 && result.MutantsRun == len(mutants) && len(unmutated) == 0
+	hidden := false
+	for _, r := range receipt.MergeSuite.Results {
+		switch r.Outcome {
+		case "fail":
+			result.FailingAtMerge = append(result.FailingAtMerge, r)
+			hidden = hidden || !runs(chosen, r.Unit, r.Test)
+		case "skip":
+			result.SkippedAtMerge++
+		}
+	}
+	receipt.MutationComplete = populated && len(mutants) > 0 && result.MutantsRun == len(mutants) && len(unmutated) == 0 && !hidden
 	result.ReceiptComplete = receipt.ParentSuite.Complete && receipt.MergeSuite.Complete && receipt.MutationComplete
 	result.MissesSoFar = observedMisses(receipt, units(before), parentRecords, chosen)
 
@@ -630,6 +777,9 @@ func observeMerge(root, binary, implementation, ref, out string, refs []string, 
 	result.ListMutants = result.ListMutants * len(refs) / len(counts)
 	result.ProjectedListSeconds = pass * int64(2*len(refs)+result.ListMutants) / 1000
 
+	if err := interrupt.Err(); err != nil {
+		return err
+	}
 	receipts := filepath.Join(out, "safety")
 	if err := writeJSON(filepath.Join(receipts, ref+".json"), receipt); err != nil {
 		return err

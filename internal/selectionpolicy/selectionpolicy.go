@@ -27,6 +27,7 @@ import (
 	"io"
 	"io/fs"
 	"os"
+	"path"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -165,9 +166,8 @@ type Blocks struct {
 }
 
 // Read collects the blocks at each commit in revisions and, when worktree is
-// set, in root's working tree. A revision that names no commit is skipped:
-// the planner refuses it with its own message. Empty and repeated revisions
-// are ignored.
+// set, in root's working tree. A revision that names no commit here counts as
+// an unreadable policy. Empty and repeated revisions are ignored.
 func Read(git Git, root string, worktree bool, revisions ...string) Blocks {
 	var blocks Blocks
 	seen := map[string]bool{"": true}
@@ -178,7 +178,7 @@ func Read(git Git, root string, worktree bool, revisions ...string) Blocks {
 		}
 	}
 	if worktree {
-		blocks.add(readWorktree(root))
+		blocks.add(Worktree(root))
 	}
 	slices.SortFunc(blocks.Misses, func(a, b Miss) int { return strings.Compare(a.ID+"\x00"+a.Runner, b.ID+"\x00"+b.Runner) })
 	blocks.Misses = slices.CompactFunc(blocks.Misses, func(a, b Miss) bool { return a.ID == b.ID && a.Runner == b.Runner })
@@ -192,56 +192,114 @@ func (b *Blocks) add(policy Policy, err error) {
 	b.Misses = append(b.Misses, policy.Misses...)
 }
 
+// directory and file are Path's two names.
+var directory, file = path.Split(Path)
+
 // At is the policy a commit holds, the zero Policy when it holds none. The
-// error is one line saying why a policy that exists cannot be read.
+// error is one line saying why a policy that exists, or may exist, cannot be
+// read: a commit this repository lacks is not one without a policy.
 func At(git Git, revision string) (Policy, error) {
-	listed, err := git("ls-tree", "-l", "-z", revision, "--", Path)
+	// Both names are asked for, because the second alone is silent about a
+	// link in the directory's place.
+	listed, err := git("ls-tree", "-l", "-z", revision, "--", strings.TrimSuffix(directory, "/"), Path)
 	if err != nil {
-		if _, unknown := git("rev-parse", "--verify", "--quiet", "--end-of-options", revision+"^{commit}"); unknown != nil {
-			return Policy{}, nil
+		// A HEAD that names nothing belongs to a repository without a commit.
+		if revision == "HEAD" {
+			if _, unborn := git("rev-parse", "--verify", "--quiet", "--end-of-options", revision); unborn != nil {
+				return Policy{}, nil
+			}
 		}
 		return Policy{}, errors.New("git cannot list it in a compared commit")
 	}
-	if len(listed) == 0 {
+	var found []string
+	for _, entry := range strings.Split(string(listed), "\x00") {
+		attributes, name, _ := strings.Cut(entry, "\t")
+		fields := strings.Fields(attributes)
+		switch {
+		case name+"/" == directory && len(fields) == 4 && fields[1] == "blob" && fields[0] != "120000":
+			// A plain file in the directory's place holds no policy.
+		case name+"/" == directory:
+			return Policy{}, errors.New("a compared commit holds " + name + " as a link")
+		case name == Path:
+			found = fields
+		case strings.EqualFold(name, Path):
+			return Policy{}, errors.New("a compared commit spells its name in another case")
+		}
+	}
+	if found == nil {
 		return Policy{}, nil
 	}
-	entry, _, _ := strings.Cut(string(listed), "\t")
-	fields := strings.Fields(entry)
-	if len(fields) != 4 || fields[0] != "100644" && fields[0] != "100755" {
+	if len(found) != 4 || found[0] != "100644" && found[0] != "100755" {
 		return Policy{}, errors.New("a compared commit does not hold it as a regular file")
 	}
-	if size, err := strconv.Atoi(fields[3]); err != nil || size > MaxBytes {
+	if size, err := strconv.Atoi(found[3]); err != nil || size > MaxBytes {
 		return Policy{}, fmt.Errorf("it is larger than %d bytes in a compared commit or its size is unknown", MaxBytes)
 	}
-	raw, err := git("cat-file", "blob", fields[2])
+	raw, err := git("cat-file", "blob", found[2])
 	if err != nil {
 		return Policy{}, errors.New("git cannot read it in a compared commit")
 	}
 	return Decode(raw)
 }
 
-func readWorktree(root string) (Policy, error) {
-	name := filepath.Join(root, filepath.FromSlash(Path))
-	info, err := os.Lstat(name)
+// Worktree is the policy root's working tree holds, the zero Policy when it
+// holds none, with the same error as At.
+func Worktree(root string) (Policy, error) {
+	parent := filepath.Join(root, filepath.FromSlash(directory))
+	info, err := os.Lstat(parent)
 	switch {
-	case errors.Is(err, fs.ErrNotExist):
+	case errors.Is(err, fs.ErrNotExist), err == nil && info.Mode().IsRegular():
 		return Policy{}, nil
 	case err != nil:
 		return Policy{}, errors.New("the working tree's file cannot be inspected")
-	case !info.Mode().IsRegular():
-		return Policy{}, errors.New("the working tree does not hold it as a regular file")
+	case !info.IsDir():
+		return Policy{}, errors.New("the working tree holds " + strings.TrimSuffix(directory, "/") + " as a link")
 	}
-	file, err := os.Open(name)
+	entries, err := os.ReadDir(parent)
+	if err != nil {
+		return Policy{}, errors.New("the working tree's file cannot be inspected")
+	}
+	held := false
+	for _, entry := range entries {
+		switch {
+		case entry.Name() == file && !entry.Type().IsRegular():
+			return Policy{}, errors.New("the working tree does not hold it as a regular file")
+		case entry.Name() == file:
+			held = true
+		case strings.EqualFold(entry.Name(), file):
+			return Policy{}, errors.New("the working tree spells its name in another case")
+		}
+	}
+	if !held {
+		return Policy{}, nil
+	}
+	opened, err := os.Open(filepath.Join(parent, file))
 	if err != nil {
 		return Policy{}, errors.New("the working tree's file cannot be opened")
 	}
-	defer file.Close()
-	raw, err := io.ReadAll(io.LimitReader(file, MaxBytes+1))
+	defer opened.Close()
+	raw, err := io.ReadAll(io.LimitReader(opened, MaxBytes+1))
 	if err != nil {
 		return Policy{}, errors.New("the working tree's file cannot be read")
 	}
 	return Decode(raw)
 }
+
+// unreadable starts the cause Apply names for a policy that cannot be read.
+const unreadable = Path + " cannot be read ("
+
+// cause is what Apply names for m.
+func (m Miss) cause() string {
+	return "confirmed miss " + m.ID + " in " + Path + " makes " + m.Runner + " run the full command on every instance"
+}
+
+// StatesMiss reports whether text, a plan's recorded kill-switch causes, says
+// that m turns its runner off. The runner counts: a miss recorded for another
+// runner under the same id is another statement.
+func StatesMiss(text string, m Miss) bool { return strings.Contains(text, m.cause()) }
+
+// StatesUnreadable reports whether text says that the policy cannot be read.
+func StatesUnreadable(text string) bool { return strings.Contains(text, unreadable) }
 
 // Apply is selectionSwitch with each blocked runner also sent to its full
 // command, every runner when a policy could not be read. The text names no
@@ -249,10 +307,10 @@ func readWorktree(root string) (Policy, error) {
 // commits describe the switch in the same words.
 func (b Blocks) Apply(selectionSwitch killswitch.Switch) killswitch.Switch {
 	if b.Unreadable != "" {
-		selectionSwitch = selectionSwitch.Force(Path + " cannot be read (" + b.Unreadable + "), which makes every runner run its full command")
+		selectionSwitch = selectionSwitch.Force(unreadable + b.Unreadable + "), which makes every runner run its full command")
 	}
 	for _, miss := range b.Misses {
-		selectionSwitch = selectionSwitch.Force("confirmed miss "+miss.ID+" in "+Path+" makes "+miss.Runner+" run the full command on every instance", miss.Runner)
+		selectionSwitch = selectionSwitch.Force(miss.cause(), miss.Runner)
 	}
 	return selectionSwitch
 }

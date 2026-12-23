@@ -3,12 +3,14 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"os/exec"
 
 	"github.com/Beamfall/corvint/internal/linecov"
 	"github.com/Beamfall/corvint/internal/linecov/watch"
+	"github.com/Beamfall/corvint/internal/testrunner/killswitch"
 )
 
 // runLineEvidenceWatch uses the same default planner as affected, test and MCP.
@@ -17,7 +19,7 @@ func runLineEvidenceWatch(ctx context.Context, root, index string, ix *linecov.I
 	observed := *ix
 	observed.Language = "line-evidence"
 	failed := false
-	o := watch.Options{Root: root, Index: &observed, Saves: source.C, Stopped: source.Err, Out: out,
+	o := watch.Options{Root: root, Index: &observed, Saves: source.C, Stopped: source.Err, Out: out, Blocked: watchBlocked(root, ix.RunnerFamily),
 		Inventory: func(ctx context.Context) any { return readInventoryVerdict(ctx, root, true) },
 		WorkingTree: func(ctx context.Context) (any, error) {
 			invocation := affectedInvocation{Root: root, lineEvidenceIndex: index, lineEvidenceFamily: ix.RunnerFamily, lineEvidenceConfig: ix.Config}
@@ -43,7 +45,11 @@ func runLineEvidenceWatch(ctx context.Context, root, index string, ix *linecov.I
 		}
 	}
 	if err := watch.Run(ctx, o); err != nil {
-		return watchRefuse(diagnostic, "watch-failed", err.Error())
+		code := "watch-failed"
+		if errors.Is(err, errWatchMiss) {
+			code = killswitch.CodeActive
+		}
+		return watchRefuse(diagnostic, code, err.Error())
 	}
 	if once && failed {
 		return 1

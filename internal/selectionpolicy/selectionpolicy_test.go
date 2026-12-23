@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -31,6 +32,9 @@ func repository(policies map[string]string) Git {
 	return func(arguments ...string) ([]byte, error) {
 		switch arguments[0] {
 		case "ls-tree":
+			if !slices.Equal(arguments[4:], []string{"--", ".corvint", Path}) {
+				return nil, errors.New("another listing")
+			}
 			text, known := policies[arguments[3]]
 			switch {
 			case !known:
@@ -39,10 +43,18 @@ func repository(policies map[string]string) Git {
 				return nil, nil
 			case text == "link":
 				return []byte("120000 blob x 4\t" + Path + "\x00"), nil
+			case text == "linked directory":
+				return []byte("120000 blob x 4\t.corvint\x00"), nil
+			case text == "submodule":
+				return []byte("160000 commit x -\t.corvint\x00"), nil
+			case text == "plain file":
+				return []byte("100644 blob x 4\t.corvint\x00"), nil
+			case text == "other case":
+				return []byte("100644 blob x 4\t.corvint/Selection-Policy.json\x00"), nil
 			case text == "large":
 				return []byte("100644 blob x 70000\t" + Path + "\x00"), nil
 			}
-			return []byte("100644 blob " + arguments[3] + "    12\t" + Path + "\x00"), nil
+			return []byte("100644 blob " + arguments[3] + "    12\t" + Path + "\x00100644 blob x 4\t.corvint/other.json\x00"), nil
 		case "rev-parse":
 			if _, known := policies[strings.TrimSuffix(arguments[4], "^{commit}")]; !known {
 				return nil, errors.New("unknown revision")
@@ -157,9 +169,12 @@ func TestRSPV0037ConfirmedMissForcesItsRunner(t *testing.T) {
 }
 
 // RSP-V0-015: a policy that exists and cannot be read turns every runner off;
-// one that does not exist, or a revision that names no commit, changes nothing.
+// one that does not exist changes nothing. A commit this repository lacks may
+// hold a policy, so it counts as unreadable; a repository without any commit
+// has none.
 func TestRSPV0015UnreadablePolicyForcesEveryRunner(t *testing.T) {
-	for name, commit := range map[string]string{"malformed": "{", "symlink": "link", "oversize": "large", "lost blob": "lost"} {
+	for name, commit := range map[string]string{"malformed": "{", "symlink": "link", "oversize": "large", "lost blob": "lost",
+		"linked directory": "linked directory", "submodule": "submodule", "other case": "other case"} {
 		got := Read(repository(map[string]string{baseID: commit, "HEAD": ""}), worktree(t, ""), true, baseID, "HEAD").Apply(killswitch.Switch{})
 		if !got.All || !strings.Contains(got.Describe(), Path+" cannot be read (") || strings.Contains(got.Describe(), "\n") {
 			t.Errorf("%s: %+v %q", name, got, got.Describe())
@@ -172,7 +187,61 @@ func TestRSPV0015UnreadablePolicyForcesEveryRunner(t *testing.T) {
 	if got := Read(repository(nil), root, true).Apply(killswitch.Switch{}); !got.All {
 		t.Errorf("directory in place of the policy: %+v", got)
 	}
-	if got := Read(repository(map[string]string{baseID: ""}), worktree(t, "{"), false, baseID, "", "unknown").Apply(killswitch.Switch{}); got.Active() {
+	if got := Read(repository(map[string]string{baseID: ""}), worktree(t, "{"), false, baseID, "").Apply(killswitch.Switch{}); got.Active() {
 		t.Errorf("no policy at the compared commits: %+v", got)
+	}
+	if got := Read(repository(map[string]string{baseID: "plain file"}), worktree(t, ""), true, baseID, "HEAD").Apply(killswitch.Switch{}); got.Active() {
+		t.Errorf("a plain .corvint file and no commit: %+v", got)
+	}
+	for _, absent := range []string{headID, "unknown"} {
+		if got := Read(repository(map[string]string{baseID: "", "HEAD": ""}), worktree(t, ""), true, baseID, absent).Apply(killswitch.Switch{}); !got.All {
+			t.Errorf("absent commit %s: %+v", absent, got)
+		}
+	}
+	linked, spelled := t.TempDir(), t.TempDir()
+	if err := os.Symlink(filepath.Join(worktree(t, policyJSON()), ".corvint"), filepath.Join(linked, ".corvint")); err != nil {
+		t.Skip("no symbolic links here")
+	}
+	if err := os.Mkdir(filepath.Join(spelled, ".corvint"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(spelled, ".corvint", "Selection-Policy.json"), []byte(policyJSON()), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	for _, root := range []string{linked, spelled} {
+		if got := Read(repository(nil), root, true).Apply(killswitch.Switch{}); !got.All {
+			t.Errorf("%s: %+v", root, got)
+		}
+	}
+}
+
+// RSP-V0-015, RSP-V0-037: testdata/policies.tsv says what one policy text does
+// to a Go selection. script/lane-scripts_test.sh runs the same rows through
+// script/heavy.sh.
+func TestRSPV0015SharedPolicyTable(t *testing.T) {
+	raw, err := os.ReadFile(filepath.Join("testdata", "policies.tsv"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	many := make([]string, MaxMisses+1)
+	for index := range many {
+		many[index] = missJSON("m"+strconv.Itoa(index), "jest")
+	}
+	expand := strings.NewReplacer("@EMPTY@", "", "@MISSES@", strings.Join(many, ","), "@SPACES@", strings.Repeat(" ", MaxBytes))
+	for _, row := range strings.Split(strings.TrimSuffix(string(raw), "\n"), "\n") {
+		columns := strings.Split(row, "\t")
+		if len(columns) != 3 {
+			t.Fatalf("row %q", row)
+		}
+		policy, err := Decode([]byte(expand.Replace(columns[2])))
+		got := "allows"
+		if err != nil {
+			got = "unreadable"
+		} else if slices.ContainsFunc(policy.Misses, func(m Miss) bool { return m.Runner == "go" }) {
+			got = "blocks"
+		}
+		if got != columns[1] {
+			t.Errorf("%s: %s (%v), want %s", columns[0], got, err, columns[1])
+		}
 	}
 }

@@ -666,10 +666,11 @@ holes: a test the selection should run goes unrun without a refusal or a finding
   --dry-run --manifest PATH`), then the stdout marker `heavy.sh: REFUSED CODE (exit 2)`; an
   admission prints `heavy.sh: HEAVY_SELECTION=PATH not admitted: CODE: WHY` and the same `fix:`
   line before the ASD-V0-030 refusal. A manifest written at HEAD, or by a binary built from an
-  ancestor of HEAD with no such difference, is accepted as before. Only git reads run; a manifest
-  Perl cannot parse keeps the ASD-V0-891 refusal. Non-goals: judging uncommitted edits made after
-  the manifest (as ASD-V0-891). Evidence: `make lane-scripts-test` group `policy` (TSP-V0-8131
-  cases): a manifest without a producer, one from an unknown commit, one from an ancestor whose Go
+  ancestor of HEAD with no such difference, is accepted as before. Only git reads run, and
+  `tools/selection-miss stated` when the working tree, HEAD or the base may hold a selection
+  policy; a manifest Perl cannot parse keeps the ASD-V0-891 refusal. Non-goals: judging
+  uncommitted edits made after the manifest (as ASD-V0-891). Evidence: `make lane-scripts-test`
+  group `policy` (TSP-V0-8131 cases): a manifest without a producer, one from an unknown commit, one from an ancestor whose Go
   source differs and one planned for another HEAD each refuse `--plan` and admission with the code
   and the `fix:` line; one from HEAD and one from an ancestor that only changed a test file run.
 - **TSP-V0-8132:** (experimental under the owner's standing lane auto-accept (2026-10-11); V1-5028;

@@ -5,7 +5,9 @@
 package main
 
 import (
+	"bytes"
 	"encoding/json"
+	"io"
 	"os"
 	"path/filepath"
 	"slices"
@@ -216,5 +218,59 @@ func TestRSPV0038CIPlanAndShardHonourTheMiss(t *testing.T) {
 	job = ciJob(root, base, output, output.Matrix.Include[0], filepath.Join(t.TempDir(), "receipt.json"))
 	if code, _, stderr := runCLI(t, job...); code != 2 {
 		t.Fatalf("shard with an unplanned record: exit %d %s", code, stderr)
+	}
+}
+
+// savesAfterPlan is a watch's input of two saves; the second comes only after
+// the first plan was printed and between has run.
+type savesAfterPlan struct {
+	planned chan struct{}
+	between func()
+	reads   int
+}
+
+func (s *savesAfterPlan) Read(into []byte) (int, error) {
+	switch s.reads++; s.reads {
+	case 1:
+		return copy(into, "save\n"), nil
+	case 2:
+		<-s.planned
+		s.between()
+		return copy(into, "save\n"), nil
+	}
+	return 0, io.EOF
+}
+
+type planNotice struct {
+	bytes.Buffer
+	planned chan struct{}
+}
+
+func (p *planNotice) Write(raw []byte) (int, error) {
+	if p.Len() == 0 {
+		close(p.planned)
+	}
+	return p.Buffer.Write(raw)
+}
+
+// RSP-V0-037: a miss recorded while watch runs ends the session at the next
+// save, before another narrowed plan.
+func TestRSPV0037ConfirmedMissEndsARunningWatch(t *testing.T) {
+	root, index := watchModule(t)
+	planned := make(chan struct{})
+	path := filepath.Join(root, filepath.FromSlash(selectionpolicy.Path))
+	saves := &savesAfterPlan{planned: planned, between: func() {
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			t.Error(err)
+		}
+		if err := os.WriteFile(path, []byte(missPolicy(testid.Go)), 0o644); err != nil {
+			t.Error(err)
+		}
+	}}
+	stdout, stderr := &planNotice{planned: planned}, bytes.Buffer{}
+	code := runContext(t.Context(), []string{"--root", root, "watch", "--index", index, "--events-stdin", "--dry-run", "--packages", "p"}, saves, stdout, &stderr)
+	got := watchEvents(t, stdout.String())
+	if code != 2 || len(got) != 2 || got[0].Kind != "plan" || got[1].Kind != "error" || !strings.Contains(stderr.String(), killswitch.CodeActive) || !strings.Contains(stderr.String(), "confirmed miss seeded-go") {
+		t.Fatalf("exit %d events %+v stderr %s", code, got, stderr.String())
 	}
 }

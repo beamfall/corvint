@@ -4,6 +4,7 @@ package main
 
 import (
 	"bytes"
+	"encoding/json"
 	"fmt"
 	"os"
 	"os/exec"
@@ -156,5 +157,76 @@ func TestRSPV0057OnlyAConfirmedMissIsRecorded(t *testing.T) {
 	write(confirmedCheck)
 	if code, _, stderr := tool("record", "--root", root, "--check", check); code != 2 || !strings.Contains(stderr, "policy-unreadable") {
 		t.Errorf("unreadable policy: exit %d %s", code, stderr)
+	}
+	writePolicy(t, root, stdout+strings.Repeat(" ", selectionpolicy.MaxBytes))
+	if code, _, stderr := tool("record", "--root", root, "--check", check); code != 2 || !strings.Contains(stderr, "policy-unreadable") {
+		t.Errorf("oversize policy: exit %d %s", code, stderr)
+	}
+}
+
+// RSP-V0-037, RSP-V0-038: a manifest is usable only when it states every Go
+// block found in the working tree, at HEAD and at its base. A miss is stated by
+// its id together with its runner.
+func TestRSPV0037StatedNamesTheFirstUnstatedBlock(t *testing.T) {
+	record := func(id, runner string) string {
+		return `{"profile":"corvint-selection-policy/0","misses":[{"id":"` + id + `","runner":"` + runner + `","test":"t","base":"` + base + `","head":"` + sha + `","evidence":"e","reason":"r"}]}`
+	}
+	cause := func(id, runner string) string {
+		return "kill-switch: confirmed miss " + id + " in " + selectionpolicy.Path + " makes " + runner + " run the full command on every instance"
+	}
+	unreadable := "kill-switch: " + selectionpolicy.Path + " cannot be read (x), which makes every runner run its full command"
+	for name, c := range map[string]struct {
+		committed, tree, base, scope, causes, want string
+	}{
+		"no policy":                      {"", "", "HEAD", "NARROWED", "", "stated"},
+		"unstated at HEAD":               {record("m1", "go"), "", "", "NARROWED", "", "at HEAD records confirmed miss m1"},
+		"unstated in the tree":           {"", record("m1", "go"), "", "NARROWED", "", "in the working tree records confirmed miss m1"},
+		"stated":                         {record("m1", "go"), "", "HEAD", "NARROWED", cause("m1", "go"), "stated"},
+		"stated for another runner":      {record("m1", "go"), "", "", "NARROWED", cause("m1", "jest"), "records confirmed miss m1"},
+		"stated for a longer id":         {record("m1", "go"), "", "", "NARROWED", cause("am1", "go"), "records confirmed miss m1"},
+		"jest miss":                      {record("m1", "jest"), "", "", "NARROWED", "", "stated"},
+		"FULL":                           {record("m1", "go"), "{", "", "FULL", "", "stated"},
+		"unreadable":                     {"", "{", "", "NARROWED", "", "in the working tree cannot be read here"},
+		"unreadable, a miss is stated":   {"", "{", "", "NARROWED", cause("m1", "go"), "in the working tree cannot be read here"},
+		"unreadable, stated":             {"", "{", "", "NARROWED", unreadable, "stated"},
+		"a miss under a stated bad file": {record("m1", "go"), "{", "", "NARROWED", unreadable, "at HEAD records confirmed miss m1"},
+		"absent base":                    {"", "", strings.Repeat("c", 40), "NARROWED", "", "at base cccccccccccc cannot be read here"},
+		"malformed base":                 {"", "", "main", "NARROWED", "", "at base main cannot be read here"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			root, head := policyAt(t, c.committed)
+			if c.committed != "" {
+				if err := os.Remove(filepath.Join(root, filepath.FromSlash(selectionpolicy.Path))); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if c.tree != "" {
+				writePolicy(t, root, c.tree)
+			}
+			manifest := map[string]any{"scope": c.scope, "killSwitch": c.causes}
+			switch c.base {
+			case "":
+			case "HEAD":
+				manifest["base"] = head
+			default:
+				manifest["base"] = c.base
+			}
+			raw, err := json.Marshal(manifest)
+			if err != nil {
+				t.Fatal(err)
+			}
+			name := filepath.Join(t.TempDir(), "m.json")
+			if err := os.WriteFile(name, raw, 0o644); err != nil {
+				t.Fatal(err)
+			}
+			code, stdout, stderr := tool("stated", "--root", root, "--manifest", name)
+			passes := c.want == "stated"
+			if (code == 0) != passes || (stdout == "stated\n") != passes || !strings.Contains(stdout, c.want) || strings.Count(stdout, "\n") != 1 || stderr != "" {
+				t.Errorf("exit %d stdout %q stderr %q, want %q", code, stdout, stderr, c.want)
+			}
+		})
+	}
+	if code, stdout, _ := tool("stated", "--root", t.TempDir(), "--manifest", filepath.Join(t.TempDir(), "absent")); code != 2 || stdout != "" {
+		t.Errorf("absent manifest: exit %d %q", code, stdout)
 	}
 }

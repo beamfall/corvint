@@ -52,6 +52,10 @@ func parityHeavySet(t *testing.T, root, manifest string) []string {
 	}
 	command := exec.Command("bash", script, "--plan", manifest)
 	command.Dir = root
+	// heavy.sh runs tools/selection-miss, so it needs the Go tool that the
+	// session fixture's fake, first on PATH, hides.
+	_, path, _ := strings.Cut(os.Getenv("PATH"), string(os.PathListSeparator))
+	command.Env = append(os.Environ(), "PATH="+path)
 	var stderr strings.Builder
 	command.Stderr = &stderr
 	out, err := command.Output()

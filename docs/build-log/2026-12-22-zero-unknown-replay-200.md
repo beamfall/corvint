@@ -57,7 +57,7 @@ caller declaration.
 ## Safety receipts
 
 The command was proved on one merge, `4a9a49b0c`, which has no unknown and changes two Go files.
-Its parent and merge suites have 277 Go units each and it has four mutants.Both
+Its parent and merge suites have 277 Go units each and it has four mutants. Both
 suites and the first mutant ran against all 277 units. That mutant has 22 killing tests, all in
 the selected package `tools/release-binary`, so no miss was seen. This is not a safety result: the
 other three mutants did not finish, and the receipt says so. The run was made in budgeted calls,
@@ -79,8 +79,7 @@ either, or whether a uniform sample of mutants is enough. These are owner decisi
 - Units run one package at a time in one clone, so a run can stop and continue, and a time limit
   leaves no child process.
 - The Go test cache is off. It does not see files that a child process of a test reads.
-- A test that gives no outcome under a mutant counts as a killer. That can report a false miss; it
-  cannot hide one.
+- A test that gives no outcome under a mutant counts as a killer. That can report a false miss.
 - A deleted line has no mutant. The parent's tests are compared instead.
 
 Rollback: revert this change. The replay then lists the frozen merges only when `--through` holds

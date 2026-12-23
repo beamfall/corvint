@@ -100,6 +100,24 @@ func watchRefuse(diagnostic io.Writer, code, message string) int {
 	return 2
 }
 
+const watchFullOnly = "; watch answers only narrowed Go selections, so run corvint test for the full command"
+
+// errWatchMiss is a confirmed miss found while watch runs.
+var errWatchMiss = errors.New("the selection policy stops watch")
+
+// watchBlocked reads the selection policy before every plan, so a miss
+// recorded during a session stops the session's narrowed plans too
+// (RSP-V0-037). runner is the one the index was collected with.
+func watchBlocked(root, runner string) func(context.Context) error {
+	return func(ctx context.Context) error {
+		misses := withConfirmedMisses(ctx, root, killswitch.Switch{}, true, "HEAD")
+		if !misses.Full(testid.Go) && !misses.Full(runner) {
+			return nil
+		}
+		return fmt.Errorf("%w: %s%s", errWatchMiss, misses.Describe(), watchFullOnly)
+	}
+}
+
 // runWatch is `corvint watch` (LPCV-V0-1085): the shared loop over a native,
 // stdin or one-shot event source.
 func runWatch(ctx context.Context, root string, args []string, stdin io.Reader, out, diagnostic io.Writer) int {
@@ -136,7 +154,7 @@ func runWatch(ctx context.Context, root string, args []string, stdin io.Reader, 
 		return watchRefuse(diagnostic, killswitch.CodeUnknown, err.Error())
 	}
 	refuseFull := func() int {
-		return watchRefuse(diagnostic, killswitch.CodeActive, selectionSwitch.Describe()+"; watch answers only narrowed Go selections, so run corvint test for the full command")
+		return watchRefuse(diagnostic, killswitch.CodeActive, selectionSwitch.Describe()+watchFullOnly)
 	}
 	if selectionSwitch.Full(testid.Go) {
 		return refuseFull()
@@ -149,7 +167,8 @@ func runWatch(ctx context.Context, root string, args []string, stdin io.Reader, 
 		emitError(diagnostic, err)
 		return 2
 	}
-	// RSP-V0-037: so is a confirmed Go miss the checkout records.
+	// RSP-V0-037: so is a confirmed Go miss the checkout records, and one
+	// recorded while watch runs ends it at the next save (watchBlocked).
 	if selectionSwitch = withConfirmedMisses(ctx, resolved, selectionSwitch, true, "HEAD"); selectionSwitch.Full(testid.Go) {
 		return refuseFull()
 	}
@@ -181,7 +200,7 @@ func runWatch(ctx context.Context, root string, args []string, stdin io.Reader, 
 		static = strings.Split(*packages, ",")
 	}
 	failed := false
-	o := watch.Options{Root: resolved, Index: ix, Static: static, Saves: source.C, Stopped: source.Err, Out: out,
+	o := watch.Options{Root: resolved, Index: ix, Static: static, Saves: source.C, Stopped: source.Err, Out: out, Blocked: watchBlocked(resolved, testid.Go),
 		// Each save reads the committed test inventory against the working
 		// tree and reports its reasons; watch never refreshes it (TIV-V1-002).
 		Inventory: func(ctx context.Context) any { return readInventoryVerdict(ctx, resolved, true) }}
@@ -198,6 +217,8 @@ func runWatch(ctx context.Context, root string, args []string, stdin io.Reader, 
 		code := "watch-failed"
 		if errors.Is(err, watch.ErrSourceStopped) {
 			code = "watch-events-stopped"
+		} else if errors.Is(err, errWatchMiss) {
+			code = killswitch.CodeActive
 		}
 		return watchRefuse(diagnostic, code, err.Error())
 	}

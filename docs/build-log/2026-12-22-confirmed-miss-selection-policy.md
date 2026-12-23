@@ -8,7 +8,8 @@ place held the owner's sampling rate.
 command through the `CORVINT_SELECTION` switch, so every surface that honours the variable honours
 the miss: `corvint affected`, `corvint test`, `corvint ci plan`, the MCP tool and the watcher.
 `tools/gate-affected-select` and `script/heavy.sh` also read the file themselves, because CI pins
-an older planner and a lane may hold a manifest written before the miss was recorded.
+an older planner and a lane may hold a manifest written before the miss was recorded. Until the
+planners CI pins contain this change, CI honours a miss for Go only.
 
 ## Decisions
 

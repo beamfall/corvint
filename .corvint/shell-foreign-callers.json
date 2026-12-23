@@ -519,6 +519,7 @@
         "internal/liveverify/affected/liverepo/unbounded_readers_v14283_repo_test.go",
         "internal/liveverify/affected/shell/callers_constructed_test.go",
         "internal/releasecandidate/version_test.go",
+        "internal/selectionpolicy/selectionpolicy_test.go",
         "internal/sessiontest/declared.go",
         "internal/sessiontest/manifest.go",
         "script/analyzer-schema_test.sh",
@@ -545,6 +546,7 @@
         "tools/flow-guide-check/main_test.go",
         "tools/linecov/watch.go",
         "tools/selection-baseline/main.go",
+        "tools/selection-miss/main.go",
         "tools/test-commands-check/dogtools_test.go",
         "tools/test-read-scopes-check/temp_root_test.go",
         "tools/test-shards/main.go"

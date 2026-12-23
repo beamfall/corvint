@@ -950,11 +950,15 @@ lanes and external full-suite/mutation observations at every historical revision
   `evidence` and `reason`. While a miss is recorded, its runner SHALL run every test, through the
   `CORVINT_SELECTION` switch of NMS-V1-008 and no second one. A plan SHALL honour the union of the
   policy at its compared base, at its head and in the working tree it reads, so a change can add a
-  block at once and can lift one only for later changes. A policy that is not a regular file of at
-  most 64 KiB in the exact form SHALL block every runner. Without the file every plan is unchanged.
+  block at once and can lift one only for later changes. A running `corvint watch` SHALL read the
+  policy before each plan and end when Go is blocked. A policy that is not a regular file of at
+  most 64 KiB in the exact form, one behind a linked `.corvint`, one whose name differs only in
+  case, and a compared commit that is absent here SHALL block every runner. Without the file every
+  plan is unchanged.
   The block covers the whole runner, which is wider than its class. A block is lifted by a reviewed
   deletion of its record with a baseline-update entry (RSP-V0-039); no code requalifies a runner.
-  An unset or zero rate does not widen existing static plans, which RSP-V0-046 leaves in force.
+  An unset or zero rate does not widen existing static plans, which RSP-V0-046 leaves in force
+  until RSP-V0-040 enables its first runner.
   Rollback: remove the file.
 - **AZU-V0-10041: One set for CI and local runs.** (proposed, needs owner acceptance; V1-5109;
   implements RSP-V0-038) For the same base, head and policy, `corvint test` SHALL run every Go
@@ -964,7 +968,10 @@ lanes and external full-suite/mutation observations at every historical revision
   miss. The selector ignores a plan's `kill-switch` entry only when the entry equals the text the
   policy it just read gives for other runners alone. `script/heavy.sh` SHALL refuse, for `--plan`
   and for an admission, a manifest that neither has scope `FULL` nor states the block, with the
-  TSP-V0-8131 code `manifest-confirmed-miss`.
+  TSP-V0-8131 code `manifest-confirmed-miss`. A manifest states a miss by its id together with its
+  runner. The script SHALL take the decision from `tools/selection-miss stated`, which uses the
+  planners' own decoder, SHALL look from the repository root, and SHALL refuse when that tool gives
+  no answer.
 - **AZU-V0-10042: Sampling and recording a miss.** (proposed, needs owner acceptance; V1-5109;
   implements RSP-V0-037 and RSP-V0-057) `tools/selection-miss sampled` SHALL decide from the base
   and head commits and the rate at the base alone whether a run is sampled, and SHALL refuse with
@@ -983,8 +990,13 @@ lanes and external full-suite/mutation observations at every historical revision
   fail at the merge and fails or gives no outcome in a failed unit under a mutant SHALL count as
   its killer. The receipt SHALL stay incomplete while any inventory unit has no outcome, any
   mutant has not run against every Go unit, or any changed file other than a Go test has no
-  mutation operator. `--budget` SHALL stop new units only; finished units SHALL be kept and reused
-  by the same command with the same binary. The command SHALL print the projected time for the
+  mutation operator. A failed unit SHALL have an outcome only when every test its binary lists has
+  one, so a binary that stops early leaves its unit uncovered. A test that already fails at the
+  merge cannot kill: it SHALL be listed, and SHALL keep the receipt incomplete unless the plan
+  selects its unit. `--budget` SHALL stop new units only; finished units SHALL be kept and reused
+  for the same merge, corvint binary, replay tool, Go settings and host. An interrupt SHALL end the
+  test processes and record nothing for their units, and a second run SHALL refuse an output
+  directory in use. The command SHALL print the projected time for the
   merge and for the list. The list time is scaled from the merges whose mutants are counted, and
   the output SHALL name how many those are.
 
@@ -1510,10 +1522,10 @@ beside source alternatives, ESM parity and the unsupported-form frontier.
 | AZU-V0-213 | V1-4691 | `TestPackageRunnableSites_AZU_V0_008`, `TestRunnableUnits_TJAA_V0_1161` |
 | AZU-V0-214 | V1-4999, V1-5184 | `TestDriverWorkflowAnchorsAndAliases_AZU_V0_214`, `TestReleaseGatesWorkflowParses_AZU_V0_214`; the repository workflow `release-gates.yml` parses |
 | AZU-V0-10031 | V1-5124 | `TestReadPlanAcceptsStaleCandidate_AZU_V0_10031` (`tools/affected-zero-unknown-replay`); eight-merge replay in `docs/build-log/2026-11-15-azu-replay-stale-candidate.md` |
-| AZU-V0-10040 | V1-5109 | `internal/selectionpolicy`, `internal/testrunner/killswitch`; `TestRSPV0037SamplingRateHasNoDefault`, `TestRSPV0015PolicyIsDecodedStrictly`, `TestRSPV0037ConfirmedMissForcesItsRunner`, `TestRSPV0015UnreadablePolicyForcesEveryRunner`, `TestRSPV0037ForceWidensTheSwitch`, `TestRSPV0037ConfirmedMissRunsEveryTestOfItsRunner`, `TestRSPV0037AChangeCannotClearItsOwnMiss` |
-| AZU-V0-10041 | V1-5109 | `internal/gateselect/qualified.go`, `script/heavy.sh`; `TestRSPV0038LocalSelectionIsNeverNarrowerThanCI`, `TestRSPV0037ConfirmedMissFallsBack`, `TestRSPV0038OnlyTheExactOtherRunnerMissIsDropped`, `TestRSPV0038ConfirmedMissReachesEveryPlan`, `TestRSPV0038CIPlanAndShardHonourTheMiss`; `script/lane-scripts_test.sh` policy group |
+| AZU-V0-10040 | V1-5109 | `internal/selectionpolicy`, `internal/testrunner/killswitch`; `TestRSPV0037SamplingRateHasNoDefault`, `TestRSPV0015PolicyIsDecodedStrictly`, `TestRSPV0037ConfirmedMissForcesItsRunner`, `TestRSPV0015UnreadablePolicyForcesEveryRunner`, `TestRSPV0015SharedPolicyTable`, `TestRSPV0037ConfirmedMissEndsARunningWatch`, `TestRunStopsWhenBlockedBetweenPlans`, `TestRSPV0037ForceWidensTheSwitch`, `TestRSPV0037ConfirmedMissRunsEveryTestOfItsRunner`, `TestRSPV0037AChangeCannotClearItsOwnMiss` |
+| AZU-V0-10041 | V1-5109 | `internal/gateselect/qualified.go`, `script/heavy.sh`, `tools/selection-miss`; `TestRSPV0037StatedNamesTheFirstUnstatedBlock`, `TestRSPV0038LocalSelectionIsNeverNarrowerThanCI`, `TestRSPV0037ConfirmedMissFallsBack`, `TestRSPV0038OnlyTheExactOtherRunnerMissIsDropped`, `TestRSPV0038ConfirmedMissReachesEveryPlan`, `TestRSPV0038CIPlanAndShardHonourTheMiss`; `script/lane-scripts_test.sh` policy group, over `internal/selectionpolicy/testdata/policies.tsv` |
 | AZU-V0-10042 | V1-5109 | `tools/selection-miss`; `TestRSPV0037SamplingNeedsTheOwnersRate`, `TestRSPV0057OnlyAConfirmedMissIsRecorded` |
-| AZU-V0-10043 | V1-4692 | `tools/affected-zero-unknown-replay`; `TestReplayFollowsRewrittenHistory_AZU_V0_10043`, `TestReplayRemovesEarlierReport_AZU_V0_10043`, `TestReplayPartsCoverTheList_AZU_V0_10043`, `TestReplayIncompleteRemainsUnaccepted_AZU_V0_8903` (a part with complete evidence), `TestObserveProducesReceipt_AZU_V0_10043`, `TestKillersIncludeCutOffTests_AZU_V0_10043`, `TestCountMutantsContinues_AZU_V0_10043`, `TestCandidatesNameUnmutatedFiles_AZU_V0_10043`; the full historical observation remains NOT_RUN |
+| AZU-V0-10043 | V1-4692 | `tools/affected-zero-unknown-replay`; `TestReplayFollowsRewrittenHistory_AZU_V0_10043`, `TestReplayRemovesEarlierReport_AZU_V0_10043`, `TestReplayPartsCoverTheList_AZU_V0_10043`, `TestReplayIncompleteRemainsUnaccepted_AZU_V0_8903` (a part with complete evidence), `TestObserveProducesReceipt_AZU_V0_10043`, `TestKillersIncludeCutOffTests_AZU_V0_10043`, `TestCountMutantsContinues_AZU_V0_10043`, `TestCandidatesNameUnmutatedFiles_AZU_V0_10043`, `TestObserveStoppedBinary_AZU_V0_10043`, `TestObserveListsFailingTests_AZU_V0_10043`, `TestObserveInterrupt_AZU_V0_10043`, `TestObserveRefusesSharedOut_AZU_V0_10043`, `TestHostKeySeparatesRecords_AZU_V0_10043`; the full historical observation remains NOT_RUN |
 
 The comparison proof's failure mode is an escaped path mistaken for a pure guard. The binding
 and scanner regressions retain real reads, aliases, closures, shadowing and parse failures.

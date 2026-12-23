@@ -52,17 +52,26 @@ unit after five minutes. Repeat the same command to continue; finished units are
 `OUT/observe`. Units already running are allowed to end, so allow for the longest one. The last line
 prints the projected time for this merge and for the whole list. It counts the mutants of the other
 merges first, within the budget, and names how many merges it has counted; repeat the command until
-that is the whole list. Those counts are kept in `OUT/observe/mutant-counts`; remove that directory
-after a change to the mutation operators.
+that is the whole list.
+
+Records are reused only for the same merge, corvint binary, replay tool, Go version and settings,
+and host. After a change to any of them the command starts again beside the old records. One run
+at a time may use an `--out` directory; a second one refuses. Ctrl-C and SIGTERM end the running
+test binaries, and the interrupted unit is not recorded.
 
 `FULL_SHA.observation.json` beside the receipt lists what the receipt does not cover: units without
 a test outcome, units of other languages, changed files without mutation operators and mutants that
-do not compile. Any of the first three keeps the receipt incomplete. Its `missesSoFar` covers only
-units observed at both revisions. An empty list there is not a safety result.
+do not compile. It also lists the tests that fail or are skipped at the merge without a mutant,
+because no mutant can be judged by them. Any of the first three, or a failing test in a package the
+plan does not select, keeps the receipt incomplete. Its `missesSoFar` covers only units observed at
+both revisions. An empty list there is not a safety result.
+
+A unit that fails has an outcome only when each of its tests has one. A binary that stops early,
+through `os.Exit`, a panic or the time limit, leaves its unit without one.
 
 Each unit runs as `go test -json -count=1 -vet=off PACKAGE`, four at a time, in one clone. A mutant
 is an uncommitted edit in that clone, so a test that requires a clean checkout counts as a killer.
-That can report a miss that is none; it cannot hide one.
+That can report a miss that is none.
 
 ## Who owns completeness
 
