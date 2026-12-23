@@ -135,12 +135,16 @@ func (vitestRunner) Parse(request ParseRequest) ([]Result, error) {
 // status and duration under the ID testid.JestTest gives it (CTI-V1-004).
 // A test file whose entry has status "failed" while none of its assertions
 // fails (a file that did not load, or a failing hook) is one file-level fail
-// result. A report with `success: false` and no failing result returns a
-// *ReportError with a run-level failure.
+// result. A report whose `numTotalTests`, when present, disagrees with the
+// number of listed assertion results keeps only its failing results, because
+// no pass in it can be trusted, and returns a *ReportError with a run-level
+// failure. A report with `success: false` and no failing
+// result returns a *ReportError with a run-level failure.
 func jestShapeResults(runner string, request ParseRequest) ([]Result, error) {
 	var report struct {
-		Success     *bool `json:"success"`
-		TestResults []struct {
+		Success       *bool `json:"success"`
+		NumTotalTests *int  `json:"numTotalTests"`
+		TestResults   []struct {
 			Name             string `json:"name"`
 			Status           string `json:"status"`
 			Message          string `json:"message"`
@@ -157,12 +161,14 @@ func jestShapeResults(runner string, request ParseRequest) ([]Result, error) {
 	}
 	var results []Result
 	failed := false
+	listed := 0
 	for _, file := range report.TestResults {
 		rel, err := repositoryFile(request.Root, file.Name)
 		if err != nil {
 			return nil, err
 		}
 		fileFailed := false
+		listed += len(file.AssertionResults)
 		for _, assertion := range file.AssertionResults {
 			id, err := testid.JestTest(runner, rel, assertion.AncestorTitles, assertion.Title)
 			if err != nil {
@@ -197,6 +203,12 @@ func jestShapeResults(runner string, request ParseRequest) ([]Result, error) {
 			results = append(results, Result{ID: id.String(), Outcome: OutcomeFail, Granularity: testid.GranularityFile}.timed(testduration.Missing()))
 		}
 		failed = failed || fileFailed
+	}
+	if report.NumTotalTests != nil && *report.NumTotalTests != listed {
+		failures := slices.DeleteFunc(results, func(result Result) bool {
+			return result.Outcome != OutcomeFail && result.Outcome != OutcomeError
+		})
+		return failures, &ReportError{Incomplete: true, Failures: []string{fmt.Sprintf("%s report: numTotalTests is %d but %d assertion result(s) were listed", runner, *report.NumTotalTests, listed)}}
 	}
 	if report.Success != nil && !*report.Success && !failed {
 		return results, &ReportError{Failures: []string{runner + " report: success is false but no test or file failed"}}
