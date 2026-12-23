@@ -237,3 +237,6 @@ Not run: Xcode and SwiftPM themselves.
 
 2026-12-23: the owner accepted `SATS-V0-790` to `SATS-V0-797`, with the overlap sentences of `SATS-V0-764` and
 `SATS-V0-009`.
+
+The owner accepted the whole of `SATS-V0-765` on 2026-12-23, with the sentence that points to
+`SATS-V0-793`.

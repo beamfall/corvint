@@ -197,7 +197,7 @@ a complete executable plan. An absent shared scheme or XCUITest app-host edge is
   Non-goals: per-file Swift selection, import-scoped unmapped source. Rollback: drop
   `SiteScopedFrontiers` from the Swift plugin, which makes unit entries bear only when reached as
   before, and restore the removed conditional, ambiguous and revision-pin entries in `swift.go`.
-- `SATS-V0-765`: (proposed 2026-12-20; V1-5809; delivery experimental) Every site entry of a
+- `SATS-V0-765`: (accepted 2026-12-23 by the owner; V1-5809, V1-5845; delivery experimental) Every site entry of a
   `swift:spm:` unit is heuristic-dependent evidence about its whole package, and `STR-V0-8709`
   runs that package unfiltered for it. Two entries join the `SATS-V0-764` site entries for it:
   `swift:package-overlapping-membership`, on both SwiftPM targets of one package that compile one

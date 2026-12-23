@@ -6,7 +6,7 @@ suite selected."
 Owning capability spec: `docs/specs/swift-affected-test-understanding-v0.md`, prefix `SATS-V0`
 Requirement IDs this change adds: SATS-V0-790, SATS-V0-791, SATS-V0-792, SATS-V0-793, SATS-V0-794,
 SATS-V0-795, SATS-V0-796 and SATS-V0-797
-Requirement IDs this change modifies: SATS-V0-765 (proposed), whose sentence on overlapping
+Requirement IDs this change modifies: SATS-V0-765, whose sentence on overlapping
 membership points to them, SATS-V0-774, which now says what a dependency is, and SATS-V0-764 and
 SATS-V0-009, whose sentences SATS-V0-797 amends
 Owner answers this change implements: owner answer 2026-12-23, which accepted SATS-V0-790 to
