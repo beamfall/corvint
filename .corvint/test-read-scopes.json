@@ -1282,7 +1282,9 @@
     "internal/liveverify/affected/rust": [],
     "internal/liveverify/affected/shell": [],
     "internal/liveverify/affected/swift": [],
-    "internal/liveverify/affected/typescript": [],
+    "internal/liveverify/affected/typescript": [
+      "docs/specs/typescript-javascript-affected-adapter-v0.md"
+    ],
     "internal/liveverify/godiscovery": [],
     "internal/liveverify/gorunner": [],
     "internal/liveverify/parentverify": [],
