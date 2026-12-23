@@ -166,7 +166,8 @@ func TestMovedTagRefused_PRR_V1_004(t *testing.T) {
 			t.Fatalf("%s: exit %d: %s", name, code, out)
 		}
 	}
-	_, err := heldoutGate(context.Background(), gateRequest{Repo: r.repo.root, Remote: "origin", Tag: firstCandidateTag, List: r.list, Pools: r.pools,
+	pushHeldOutTag(r.repo) // the gate wants the candidate itself checked out
+	_, err := heldoutGate(context.Background(), gateRequest{Repo: r.repo.root, Remote: "origin", Tag: firstHeldOutTag, List: r.list, Pools: r.pools,
 		Rule: r.rule, Family: "go", Checkout: r.repo.root, Box: "fixture-box", OS: "linux"})
 	wantRefusal(t, err, "seed-not-first-candidate")
 	if err := os.Remove(record); err != nil {
@@ -333,7 +334,8 @@ func TestSecondDrawRecordRefused_PRR_V1_004(t *testing.T) {
 				t.Fatal(err)
 			}
 			writeHashed(t, list, l)
-			_, err = heldoutGate(ctx, gateRequest{Repo: r.repo.root, Remote: "origin", Tag: firstCandidateTag, List: list, Pools: r.pools,
+			pushHeldOutTag(r.repo) // the gate wants the candidate itself checked out
+			_, err = heldoutGate(ctx, gateRequest{Repo: r.repo.root, Remote: "origin", Tag: firstHeldOutTag, List: list, Pools: r.pools,
 				Rule: r.rule, Family: "go", Checkout: r.repo.root, Box: "fixture-box", OS: "linux"})
 			wantRefusal(t, err, "held-out-already-drawn")
 		})
@@ -477,6 +479,7 @@ func (r realDraw) flags() []string { return []string{"--repo", r.repo.root, "--p
 func newRealDraw(t *testing.T, sha string, edit func(*drawnChecks)) realDraw {
 	t.Helper()
 	repo, pools := candidateRepo(t, firstCandidateTag)
+	pushHeldOutTag(repo)
 	dir := t.TempDir()
 	r := realDraw{repo: repo, pools: pools, rule: filepath.Join(dir, "rule.json"), draw: filepath.Join(pools, "draw.json"),
 		list: filepath.Join(dir, "list.json"), checks: filepath.Join(dir, "checks.json"), sha: sha}

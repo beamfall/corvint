@@ -18,15 +18,15 @@ Layout: this folder follows G14 (`proposal.md`, `design.md`, `tasks.md`,
 
 ## Why
 
-The owner set a numeric narrowing bar for 1.0 (G4): Go, Vitest, Jest and pytest must each narrow
-at least 60 percent of replayed PRs, and the median selected test time must be at most 50 percent
-of the full suite. Playwright, RSpec and Minitest publish their numbers with no bar. Zero misses are
+The owner set a numeric narrowing bar for 1.0 (G4): Go, Vitest, Jest and pytest must each narrow at
+least 60 percent of replayed PRs, and the median selected test time must be at most 50 percent of
+the full suite. Playwright, RSpec and Minitest publish their numbers with no bar. Zero misses are
 evaluated first (G3); a runner that fails the miss proof cannot pass on narrowing. The thresholds
 are checked for feasibility on a 200-PR Go replay and frozen before the release candidate (RC) is
-measured; runner verdicts are judged on the milestone M5a candidate SHA (owner decision R2
-(2026-11-09)) and confirmed on the RC SHA. At the freeze (G10a; REL-V1-003), a runner without a
-pass ships running its full suite with a printed reason (G10), and a global or per-runner kill
-switch `CORVINT_SELECTION=full` must exist and be tested in the RC.
+measured; runner verdicts are judged on the freeze candidate SHA (REL-V1-003; owner, 2026-12-23) and
+confirmed on the RC SHA. At the freeze (G10a; REL-V1-003), a runner without a pass ships running its
+full suite with a printed reason (G10), and a global or per-runner kill switch
+`CORVINT_SELECTION=full` must exist and be tested in the RC.
 
 What exists today, verified in `integ` at 9ec3a29d0:
 

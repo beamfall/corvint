@@ -17,7 +17,7 @@ Status: proposed (2026-11-09). Requirement text lives in `specs/narrowing-measur
 6. Wilson interval for every rate (settled release-tasks S6).
 7. Selective means zero-miss FIH and not DEMOTED (settled release-tasks S5, review release-tasks
    22).
-8. Verdicts are judged on the milestone M5a candidate SHA (owner decision R2 (2026-11-09)) and
+8. Verdicts are judged on the freeze candidate SHA (REL-V1-003; owner, 2026-12-23) and
    confirmed on the RC SHA after the freeze (review release-tasks blocker 2). A regression on the
    RC SHA is a blocking miss for each of the seven blocking runners and is never recorded as a
    demotion of that runner (owner decision H2 (2026-11-10); NMS-V1-007, REL-V1-004).
@@ -45,15 +45,15 @@ Status: proposed (2026-11-09). Requirement text lives in `specs/narrowing-measur
   (2026-11-09)).
 - The miss proof for a runner is absent or failed: the runner's status is FAIL whatever its
   narrowing numbers.
-- A post-freeze RC verdict regresses from the M5a verdict: the report states a blocking miss for
-  that runner; the runner is not recorded as DEMOTED (owner decision H2 (2026-11-10)).
+- A post-freeze RC verdict regresses from the freeze-candidate verdict: the report states a blocking
+  miss for that runner; the runner is not recorded as DEMOTED (owner decision H2 (2026-11-10)).
 
 ## Acceptance evidence
 
 - The 200-PR Go feasibility replay report on Corvint, with the frozen bar file and its hash
   committed.
-- One report per runner (seven) on its pinned repository at the M5a candidate SHA, confirmed at the
-  RC SHA.
+- One report per runner (seven) on its pinned repository at the freeze candidate SHA, confirmed at
+  the RC SHA.
 - Go tests for each requirement on a fixture corpus: below-bar, flow-not-narrowed, missing
   durations, publish-only, miss-first, edited bar, too few PRs, excluded share over cap,
   three-of-seven slip, RC regression as a blocking miss, kill switch global, per-runner, CLI typo

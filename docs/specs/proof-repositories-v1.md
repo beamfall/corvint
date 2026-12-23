@@ -271,13 +271,14 @@ the seven named repositories' fault sets allow zero known misses. (G12, owner de
 
 - `PRR-V1-009`: (proposed 2026-11-09; delivery partial) Where and when held-out runs happen
 
-Held-out runs MUST run on the benchmark box, on Linux or macOS, only against the M5a
-qualification-candidate tag or an RC tag. The run on the M5a tag gives the results the owner
-uses for demotions before the freeze; the run on the RC tag confirms them. (G12, G1; decided
-2026-11-09 under R42, A18)
+Held-out runs MUST run on the benchmark box, on Linux or macOS, only against the pushed tag of the
+narrowing candidate (RCF-V1-002) or of a later candidate. No held-out repository may be measured
+before that tag is pushed. The run on the freeze candidate's tag gives the results the owner uses
+for demotions at the freeze; the run on the RC tag confirms them. (G12, G1; decided 2026-11-09 under
+R42, A18)
 
 **Scenario: Early run attempt**
-- GIVEN neither a qualification-candidate tag nor an RC tag
+- GIVEN the narrowing candidate's tag has not been pushed
 - WHEN a held-out run is started
 - THEN it refuses with `held-out-before-rc`
 

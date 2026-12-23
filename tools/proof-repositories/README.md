@@ -73,5 +73,9 @@ refuses it. A verdict on fixture runs is `FIXTURE_PASS` or `FIXTURE_BLOCK` and a
 two runs of `fault-harness run`, their `held-out-run` records and the verdict. Its header lists the
 inputs.
 
+A held-out run is accepted only on the pushed tag `v1.0.0-rc.6` or a later candidate
+(`held-out-before-rc`). That is the narrowing candidate of `RCF-V1-002`. If a blocker rebuild takes
+rc.6, raise `firstHeldOutIndex` in `heldout.go` to the number of the narrowing candidate first.
+
 `gate-heldout` records the benchmark box as the operator states it. The tool checks the operating
 system, the tag, the pin and the flow files; it cannot prove which machine it runs on.

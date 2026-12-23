@@ -36,6 +36,7 @@ const (
 	maxExcludedPercent  = 5
 	maxRefusedPercent   = 25
 	firstCandidateIndex = 4
+	firstHeldOutIndex   = 6
 )
 
 var (
@@ -54,12 +55,15 @@ func candidateNumber(tag string) int {
 	return 0
 }
 
-// checkCandidateTag accepts the M5a candidate tag and every later candidate.
-func checkCandidateTag(tag string) error {
-	if candidateNumber(tag) > 0 {
+// checkHeldOutTag accepts the narrowing candidate (RCF-V1-002) and every later
+// candidate. The draw is still seeded by firstCandidateTag. If a blocker rebuild
+// took rc.6, the narrowing candidate has a later number and firstHeldOutIndex
+// must follow it: a tag name does not say what the candidate was cut for.
+func checkHeldOutTag(tag string) error {
+	if candidateNumber(tag) >= firstHeldOutIndex {
 		return nil
 	}
-	return refuse("held-out-before-rc", "%q is not a candidate tag from %s on", tag, firstCandidateTag)
+	return refuse("held-out-before-rc", "%q is not a candidate tag from v1.0.0-rc.%d on", tag, firstHeldOutIndex)
 }
 
 type gateRequest struct {
@@ -91,7 +95,7 @@ func heldoutGate(ctx context.Context, q gateRequest) (gateRecord, error) {
 	if q.Box == "" {
 		return rec, refuse("held-out-wrong-host", "no benchmark box is named")
 	}
-	if err := checkCandidateTag(q.Tag); err != nil {
+	if err := checkHeldOutTag(q.Tag); err != nil {
 		return rec, err
 	}
 	var l drawnList
@@ -210,7 +214,7 @@ type heldoutRun struct {
 }
 
 func (r heldoutRun) validate() error {
-	if err := checkCandidateTag(r.Tag); err != nil {
+	if err := checkHeldOutTag(r.Tag); err != nil {
 		return err
 	}
 	if r.Profile != runProfile || r.RunID == "" || r.Slug == "" || familyIndex(r.Family) < 0 || !hexSHA1.MatchString(r.SHA) ||

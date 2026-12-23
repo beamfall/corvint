@@ -57,7 +57,7 @@ PROD-INT-009	docs/specs/PRODUCT-PLAN-1.0.md	(accepted, decision 0596; V1-5272) C
 PROD-INT-010	docs/specs/PRODUCT-PLAN-1.0.md	(accepted, decision 0596; V1-5272) Every surviving spec MUST name the product	owner	decision 0596; V1-5272
 PROD-INT-011	docs/specs/PRODUCT-PLAN-1.0.md	(accepted, decision 0596; V1-5272) Every change MUST be documented before it is	owner	decision 0596; V1-5272
 PROD-INT-012	docs/specs/PRODUCT-PLAN-1.0.md	(accepted, decision 0596; V1-5272) 1.0 is done only when every `PROD` requiremen	owner	decision 0596; V1-5272
-PROD-INT-013	docs/specs/PRODUCT-PLAN-1.0.md	(accepted, decision 0596; V1-5272; amended 2026-12-22) The freeze MUST be the da	owner	decision 0596; V1-5272; 2026-12-22
+PROD-INT-013	docs/specs/PRODUCT-PLAN-1.0.md	(accepted, decision 0596; V1-5272; amended 2026-12-22 and 2026-12-23) The freeze	owner	decision 0596; V1-5272; 2026-12-22; 2026-12-23
 PROD-INT-014	docs/specs/PRODUCT-PLAN-1.0.md	(accepted, decision 0596; V1-5272) A pushed version tag MUST start a workflow th	owner	decision 0596; V1-5272
 PROD-INT-015	docs/specs/PRODUCT-PLAN-1.0.md	(accepted, decision 0596; V1-5272) Supported platforms MUST be Linux and macOS.	owner	decision 0596; V1-5272
 PROD-INT-016	docs/specs/PRODUCT-PLAN-1.0.md	(accepted, decision 0596; V1-5272) The flow file MUST carry a schema version and	owner	decision 0596; V1-5272
@@ -6977,7 +6977,7 @@ NMS-V1-003	docs/specs/narrowing-measurement-v1.md	(accepted by the owner, 2026-1
 NMS-V1-004	docs/specs/narrowing-measurement-v1.md	(accepted by the owner, 2026-12-22; V1-5838; delivery experimental) Zero misses	owner	2026-12-22; V1-5838
 NMS-V1-005	docs/specs/narrowing-measurement-v1.md	(accepted by the owner, 2026-12-22; V1-5838; delivery experimental) Replay sourc	owner	2026-12-22; V1-5838
 NMS-V1-006	docs/specs/narrowing-measurement-v1.md	(accepted by the owner, 2026-12-22; V1-5838; delivery experimental) The report s	owner	2026-12-22; V1-5838
-NMS-V1-007	docs/specs/narrowing-measurement-v1.md	(accepted by the owner, 2026-12-22; delivery not-started) Freeze and demote	owner	2026-12-22
+NMS-V1-007	docs/specs/narrowing-measurement-v1.md	(accepted by the owner, 2026-12-22; amended 2026-12-23; delivery not-started) Fr	owner	2026-12-22; 2026-12-23
 NMS-V1-008	docs/specs/narrowing-measurement-v1.md	(accepted by the owner, 2026-12-22; V1-5838; delivery experimental) Kill switch	owner	2026-12-22; V1-5838
 NMS-V1-009	docs/specs/narrowing-measurement-v1.md	(accepted by the owner, 2026-12-22; V1-5838; delivery experimental) Every fallba	owner	2026-12-22; V1-5838
 NMS-V1-010	docs/specs/narrowing-measurement-v1.md	(accepted by the owner, 2026-12-22; V1-5838; delivery experimental) Replay corpo	owner	2026-12-22; V1-5838
@@ -7891,7 +7891,7 @@ ARTIFACT-RDY-V0-007	docs/specs/release-artifact-integrity-v0.md	the release revi
 ARTIFACT-RDY-V0-008	docs/specs/release-artifact-integrity-v0.md	every attached digest MUST be witnessed locally by the private archive	unrecorded	-
 ARTIFACT-RDY-V0-009	docs/specs/release-artifact-integrity-v0.md	the reader is read-only and offline. It invokes only local `git`, with the	unrecorded	-
 RCF-V1-001	docs/specs/release-candidate-4-v1.md	(accepted by the owner, 2026-11-18) rc.4 is the M5a qualification candidate	owner	2026-11-18
-RCF-V1-002	docs/specs/release-candidate-4-v1.md	(accepted by the owner, 2026-11-18; amended 2026-12-22) Candidate numbering afte	owner	2026-11-18; 2026-12-22
+RCF-V1-002	docs/specs/release-candidate-4-v1.md	(accepted by the owner, 2026-11-18; amended 2026-12-22 and 2026-12-23) Candidate	owner	2026-11-18; 2026-12-22; 2026-12-23
 RCF-V1-003	docs/specs/release-candidate-4-v1.md	(accepted by the owner, 2026-11-18) Readiness record before the tag	owner	2026-11-18
 RCF-V1-004	docs/specs/release-candidate-4-v1.md	(accepted by the owner, 2026-11-18) Untouched-repository validation on published	owner	2026-11-18
 RCF-V1-005	docs/specs/release-candidate-4-v1.md	(accepted by the owner, 2026-11-18) Release notes name promotions and previews	owner	2026-11-18
@@ -7905,7 +7905,7 @@ RCF-V1-012	docs/specs/release-candidate-4-v1.md	(accepted by the owner, 2026-11-
 RCF-V1-013	docs/specs/release-candidate-4-v1.md	(accepted under the owner's standing auto-accept (2026-10-11); V1-5692)	standing	2026-10-11; V1-5692
 REL-V1-001	docs/specs/release-process-v1.md	Milestone M0 re-scopes the v1-0 release object. Before any removal lane starts,	unrecorded	-
 REL-V1-002	docs/specs/release-process-v1.md	Milestone M5a qualification candidate. A qualification candidate tag MUST be pus	unrecorded	-
-REL-V1-003	docs/specs/release-process-v1.md	Release calendar. The freeze MUST be the day `v1.0.0-rc.5` is tagged (owner,	unrecorded	-
+REL-V1-003	docs/specs/release-process-v1.md	Release calendar. The freeze MUST be the day the owner records the demotion	unrecorded	-
 REL-V1-004	docs/specs/release-process-v1.md	Demotion verdicts at the freeze. The owner's demotion notes MUST rest on the	unrecorded	-
 REL-V1-005	docs/specs/release-process-v1.md	Tag-started build that stops before publishing. A pushed `v*` tag MUST start a	unrecorded	-
 REL-V1-006	docs/specs/release-process-v1.md	Attestation supersedes decision 0433 for attestation only. The release MUST carr	unrecorded	-
