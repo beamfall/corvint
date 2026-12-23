@@ -41,7 +41,7 @@ Task numbers remain stable; these prerequisites do not depend on running qualifi
 
 ## 4. Candidate
 
-- [ ] 4.2 Write the readiness record for the candidate commit.
+- [x] 4.2 Write the readiness record for the candidate commit.
   Requirements: RCF-V1-003. Proof: every row `PASS` or `WAIVED`.
 - [ ] 4.3 Owner tags `v1.0.0-rc.4` and approves publish; record the draw seed.
   Requirements: RCF-V1-001, RCF-V1-002. Proof: release URL and seed record.
