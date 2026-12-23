@@ -75,6 +75,6 @@ The host was busy, with a load average of 62 to 68, so a quiet host should need 
 `ManagerCapabilityParityTests`, which the entry of 2026-12-20 already lists as environmental. The
 filtered run waits for a quiet host, so task 3.1 stays open.
 
-The plan's `selectionVerdict` names the tier `full` for Swift in every one of these cases, also where
-no entry bears. The planner gives that tier to every language outside Go and Gradle that no contract
-runner runs, so the entries and the selected tests show the difference, not the tier.
+The plan's `selectionVerdict` names the tier `full` for Swift in every one of these cases, also
+where no entry bears. The planner gives that tier to every language outside Go and Gradle that no
+contract runner runs, so the entries and the selected tests show the difference, not the tier.
