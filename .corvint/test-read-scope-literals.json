@@ -279,6 +279,11 @@
       "tools/web-flows/test/e2e.mjs": "maintenance_test.go names it inside a fixture selection document's check text; the file is never read",
       "tools/web-flows/test/navigation-e2e.mjs": "maintenance_test.go names it inside a fixture selection document's check text; the file is never read"
     },
+    "tools/fault-harness": {
+      "internal/liveverify/mutate": "core_test.go banned import path of TestImports_FIH_V1_013, not a read",
+      "internal/liveverify/pymutate": "core_test.go banned import path of TestImports_FIH_V1_013, not a read",
+      "internal/liveverify/rbmutate": "core_test.go banned import path of TestImports_FIH_V1_013, not a read"
+    },
     "tools/gate-ledger": {
       ".corvint/test-read-scopes.json": "a read-scope declaration written into a temporary fixture repository; the repository's own declaration is not read",
       "tools/gate-affected-select/main_test.go": "a file written into a temporary fixture repository"

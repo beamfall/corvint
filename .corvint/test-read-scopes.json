@@ -1858,6 +1858,7 @@
     ],
     "internal/testevidence": [],
     "internal/testevidencedoc": [],
+    "internal/testid": [],
     "internal/testplatform": [
       ".corvint/test-read-scopes.json",
       "internal/cem/cli/stable_other.go",
@@ -1985,7 +1986,8 @@
       "go.mod",
       "go.sum",
       "internal/groupreap/",
-      "tools/affected-edit-oracle/"
+      "tools/affected-edit-oracle/",
+      "tools/proof-repositories/testdata/harness-run.json"
     ],
     "tools/flow-guide-check": [
       ".claude/skills/corvint-lane-flow/SKILL.md",
