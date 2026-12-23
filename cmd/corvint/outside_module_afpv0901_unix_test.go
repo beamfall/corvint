@@ -47,7 +47,7 @@ func temporaryOutsideEveryModule(t *testing.T) string {
 	if governing(directory) == "" {
 		return directory
 	}
-	own, err := os.MkdirTemp("/tmp", "corvint-outside-module-")
+	own, err := os.MkdirTemp("/tmp", "corvint-outside-module-") // fixed-tmp: the usual temporary folder can lie inside a checkout
 	if err != nil {
 		t.Fatal(err)
 	}
