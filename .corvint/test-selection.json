@@ -432,12 +432,6 @@
       ]
     },
     {
-      "paths": "conformance/pulse-snapshot-v0/**",
-      "tests": [
-        "internal/liveverify/affected/liverepo/ownership_completeness_test.go"
-      ]
-    },
-    {
       "paths": "conformance/release-artifact-v0/**",
       "tests": [
         "conformance/release-artifact-v0/"
