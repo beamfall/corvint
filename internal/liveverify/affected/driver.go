@@ -655,29 +655,42 @@ func (registry *driverRegistry) makeUnits(parsed *driverMakeFile, body []byte) [
 	uncertified = uncertified || !exportsCertified || !recipeShellCertified
 	shared.readPaths(fileExpander.readPaths)
 	shared.readPaths(parse.readPaths)
-	for index, include := range parsed.includes {
-		// AFP-V0-3121/3122: importing targets does not evaluate included
-		// assignments or other statements in this file's environment. No
-		// include form is certified until those ordered effects are modeled,
-		// including files with no targets and optional/computed includes.
-		shared.markComputed("make:include")
-		driverMergeReasons(&uncertifiedBy, map[string]bool{"make:include": true})
-		uncertified = true
-		expander := parsed.expanderAt(parsed.includeAt[index])
-		for _, expanded := range expander.expandAll(include) {
-			shared.addTokens(expanded)
-			for _, word := range strings.Fields(expanded) {
-				if driverDynamic(word) || strings.ContainsAny(word, "*?[") {
-					shared.importAll(registry.allMake)
-					continue
+	var included []*driverMakeFile
+	seenInclude := map[string]bool{parsed.path: true}
+	var collectIncludes func(file *driverMakeFile)
+	collectIncludes = func(file *driverMakeFile) {
+		for index, include := range file.includes {
+			expander := file.expanderAt(file.includeAt[index])
+			for _, expanded := range expander.expandAll(include) {
+				if file == parsed {
+					shared.addTokens(expanded)
 				}
-				for _, candidate := range driverVariants(parsed.dir, word) {
-					if _, present := registry.makes[candidate]; present {
-						shared.importAll(registry.fileUnits[candidate])
+				for _, word := range strings.Fields(expanded) {
+					if driverDynamic(word) || strings.ContainsAny(word, "*?[") {
+						continue
+					}
+					for _, candidate := range driverVariants(parsed.dir, word) {
+						if inc, present := registry.makes[candidate]; present && !seenInclude[candidate] {
+							seenInclude[candidate] = true
+							included = append(included, inc)
+							collectIncludes(inc)
+						}
 					}
 				}
 			}
 		}
+	}
+	if len(parsed.includes) != 0 {
+		// AFP-V0-3121/3122: importing targets does not evaluate included
+		// assignments or other statements in this file's environment. No
+		// include form is certified until those ordered effects are modeled,
+		// including files with no targets and optional/computed includes.
+		// Retain make:include so every target stays a frontier site, without
+		// importing every target of an included file into unrelated targets.
+		shared.markComputed("make:include")
+		driverMergeReasons(&uncertifiedBy, map[string]bool{"make:include": true})
+		uncertified = true
+		collectIncludes(parsed)
 	}
 	if ambiguous {
 		shared.markComputed("make:file-ambiguous")
@@ -776,11 +789,21 @@ func (registry *driverRegistry) makeUnits(parsed *driverMakeFile, body []byte) [
 		}
 		builder.addTokens(strings.Join(prerequisites, " "))
 		for _, word := range prerequisites {
-			registry.prerequisite(builder, parsed, word, all)
+			registry.prerequisite(builder, parsed, included, word, all)
 		}
 		for _, other := range parsed.order {
 			if parsed.rules[other].pattern && other != target && other != instance && driverPatternMatches(other, target) {
 				builder.imports[driverMakeUnitID(parsed.path, other)] = true
+			}
+		}
+		for _, inc := range included {
+			if inc.unparsable {
+				continue
+			}
+			for _, other := range inc.order {
+				if inc.rules[other].pattern && driverPatternMatches(other, target) {
+					builder.imports[driverMakeUnitID(inc.path, other)] = true
+				}
 			}
 		}
 		// AFP-V0-3121: every complete expansion of a recipe line is scanned,
@@ -872,23 +895,36 @@ func (parsed *driverMakeFile) instance(target string) (string, string, bool) {
 }
 
 // prerequisite adds the edge one prerequisite word names: a computed word
-// every unit of the file, a target or a pattern rule matching it that unit,
-// and any other word the owner of the file it names.
-func (registry *driverRegistry) prerequisite(builder *driverUnitBuilder, parsed *driverMakeFile, word string, all []string) {
+// every unit of the file and its statically included make files, a target or a
+// pattern rule matching it that unit, and any other word the owner of the file
+// it names.
+func (registry *driverRegistry) prerequisite(builder *driverUnitBuilder, parsed *driverMakeFile, included []*driverMakeFile, word string, all []string) {
 	if driverDynamic(word) {
 		builder.importAll(all)
+		for _, inc := range included {
+			builder.importAll(registry.fileUnits[inc.path])
+		}
 		return
 	}
 	matched := false
-	if _, known := parsed.rules[word]; known {
-		builder.imports[driverMakeUnitID(parsed.path, word)] = true
-		matched = true
-	}
-	for _, pattern := range parsed.order {
-		if parsed.rules[pattern].pattern && driverPatternMatches(pattern, word) {
-			builder.imports[driverMakeUnitID(parsed.path, pattern)] = true
+	matchFile := func(file *driverMakeFile) {
+		if file.unparsable {
+			return
+		}
+		if _, known := file.rules[word]; known {
+			builder.imports[driverMakeUnitID(file.path, word)] = true
 			matched = true
 		}
+		for _, pattern := range file.order {
+			if file.rules[pattern].pattern && driverPatternMatches(pattern, word) {
+				builder.imports[driverMakeUnitID(file.path, pattern)] = true
+				matched = true
+			}
+		}
+	}
+	matchFile(parsed)
+	for _, inc := range included {
+		matchFile(inc)
 	}
 	if matched || strings.ContainsAny(word, "%*?[") {
 		return
