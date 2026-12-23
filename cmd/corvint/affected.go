@@ -293,6 +293,8 @@ const (
 	adviceAgentsLineReason   = "the repository AGENTS.md Verify line declares this command, so it stays mandatory at the project terminal boundary, not as the default next step"
 )
 
+const adviceReadScopePredicateNotEvaluated = "READ_SCOPE_PREDICATE_NOT_EVALUATED: %s (%s on %s): content predicate was not evaluated (%s), so the reader stayed selected"
+
 const (
 	providerStateRunnable      = "RUNNABLE"
 	providerStateEmpty         = "EMPTY_SELECTION"
@@ -1446,7 +1448,7 @@ func compileAffectedGraph(ctx context.Context, invocation affectedInvocation) (a
 	ownership := &affectedOwnershipObservation{}
 	inputs := affectedPlanInputs{
 		gitExecutable: gitExecutable, repository: root, tree: root, base: invocation.Base, revision: revision,
-		additive: len(invocation.PathList) == 0, shared: invocation.sharedVia, ownership: ownership,
+		additive: len(invocation.PathList) == 0, worktree: invocation.Worktree, shared: invocation.sharedVia, ownership: ownership,
 		lineEvidence:      invocation.LineIndex == "",
 		lineEvidenceIndex: invocation.lineEvidenceIndex, lineEvidenceFamily: invocation.lineEvidenceFamily, lineEvidenceConfig: invocation.lineEvidenceConfig,
 	}
@@ -1642,7 +1644,7 @@ func affectedSparseCheckout(ctx context.Context, gitExecutable, root string) boo
 // plan records ADN-V0-001 additive changes (not in --path mode, ADN-V0-009).
 type affectedPlanInputs struct {
 	gitExecutable, repository, tree, base, revision           string
-	additive, shared                                          bool
+	additive, worktree, shared                                bool
 	lineEvidence                                              bool
 	lineEvidenceIndex, lineEvidenceFamily, lineEvidenceConfig string
 	ownership                                                 *affectedOwnershipObservation
@@ -1673,7 +1675,6 @@ func planAffectedGraph(ctx context.Context, in affectedPlanInputs, graph *affect
 		// bounded to the packages whose entries differ from the measured
 		// commit's; --path mode has no measured commit and keeps UNKNOWN.
 		graph = graph.WithGatedLocatorChanges(golang.GatedLocatorChangesAt(ctx, in.repository, in.tree, affectedMeasuredCommit(ctx, in.gitExecutable, in.repository, in.base, in.revision), changed))
-		graph = affectedReadScopeChanges(ctx, in, graph, changed)
 		graph = affectedOwnershipInputs(ctx, in, graph, changed)
 		// AFP-V0-9960: with --base, each changed path's status against the
 		// base commit narrows name-listing reads (AFP-V0-9962, AFP-V0-9963).
@@ -1682,6 +1683,9 @@ func planAffectedGraph(ctx context.Context, in affectedPlanInputs, graph *affect
 		if in.base != "" {
 			graph = graph.WithChangeStatus(affected.ChangeStatuses(ctx, in.gitExecutable, in.repository, in.tree, affectedMeasuredCommit(ctx, in.gitExecutable, in.repository, in.base, in.revision), changed))
 		}
+	}
+	if in.additive || in.worktree {
+		graph = affectedReadScopeChanges(ctx, in, graph, changed)
 	}
 	// AFP-V0-9965: a shell unit names a path it reads through a symbolic
 	// link by the link's path, so a dirty path at or below a link's target
@@ -1986,6 +1990,9 @@ func compileAffectedAdvice(root string, graph *affected.Graph, plan affected.Pla
 	// coverage warning: a compile-only check still does not test this unit.
 	for _, entry := range plan.Uncovered {
 		unknown = append(unknown, entry.Reason+": "+entry.Detail)
+	}
+	for _, note := range graph.UnevaluatedReadScopePredicates(plan) {
+		unknown = append(unknown, fmt.Sprintf(adviceReadScopePredicateNotEvaluated, note.Path, note.UnitID, note.Tree, note.Reason))
 	}
 	return affectedAdvice{Checks: checks, Note: adviceNote, Status: adviceStatus, Unknown: sortedUniqueStrings(unknown)}
 }

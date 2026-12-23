@@ -113,3 +113,111 @@ func TestAffectedTreeDeclarationBase_AFPV03304(t *testing.T) {
 		}
 	}
 }
+
+// V1-5528: --worktree --path evaluates content predicates on clean paths when
+// base and working-tree content can be read, and keeps the reader selected
+// with an explicit predicate-not-evaluated advice.unknown line when content
+// cannot be read.
+func TestAffectedWorktreePathEvaluatesReadScopePredicates_V15528(t *testing.T) {
+	t.Parallel()
+	root := affectedFixtureRepository(t)
+	writeAffectedFiles(t, root, map[string]string{
+		affected.ReadScopesPath:     `{"profile":"corvint-test-read-scopes/0","packages":{"solo":["docs/"]}}`,
+		affected.ReadScopeTreesPath: `{"profile":"corvint-test-read-scope-trees/0","trees":{"solo":{"docs/":{"reason":"solo reads docs/","contentPredicate":"forbidden","samples":["forbidden"]}}}}`,
+		"docs/clean.txt":            "ordinary text\n",
+		"docs/match.txt":            "contains forbidden token\n",
+		"docs/oversize.txt":         strings.Repeat("a", affected.MaxSourceBytes+1),
+	})
+	affectedGit(t, root, "add", ".")
+	affectedGit(t, root, "commit", "-qm", "declare predicate scope and clean probes")
+
+	const soloID = "go:example.com/fixture/solo"
+	selectedIDs := func(receipt map[string]any) []string {
+		var ids []string
+		for _, item := range receipt["plan"].(map[string]any)["selected"].([]any) {
+			ids = append(ids, item.(map[string]any)["unitId"].(string))
+		}
+		return ids
+	}
+	predicateNotes := func(receipt map[string]any) []string {
+		var notes []string
+		advice := receipt["advice"].(map[string]any)
+		for _, line := range anyStrings(advice["unknown"]) {
+			if strings.Contains(line, "READ_SCOPE_PREDICATE_NOT_EVALUATED") {
+				notes = append(notes, line)
+			}
+		}
+		return notes
+	}
+
+	checkAll := func(label string) {
+		t.Helper()
+		// Clean path not matching the predicate: reader must not be selected.
+		for _, options := range [][]string{
+			{"--worktree", "--path", "docs/clean.txt", "--format", "json"},
+			{"--full", "--worktree", "--path", "docs/clean.txt"},
+		} {
+			receipt, raw, stderr, code := runAffectedCLI(t, root, options...)
+			if code != 0 {
+				t.Fatalf("%s %v: exit %d: %s", label, options, code, stderr)
+			}
+			if slices.Contains(selectedIDs(receipt), soloID) {
+				t.Fatalf("%s %v: non-matching clean path selected %s: %s", label, options, soloID, raw)
+			}
+			if notes := predicateNotes(receipt); len(notes) != 0 {
+				t.Fatalf("%s %v: unexpected predicate-not-evaluated notes %v", label, options, notes)
+			}
+		}
+
+		// Clean path matching the predicate: reader must be selected with no
+		// predicate-not-evaluated note.
+		for _, options := range [][]string{
+			{"--worktree", "--path", "docs/match.txt", "--format", "json"},
+			{"--full", "--worktree", "--path", "docs/match.txt"},
+		} {
+			receipt, raw, stderr, code := runAffectedCLI(t, root, options...)
+			if code != 0 {
+				t.Fatalf("%s %v: exit %d: %s", label, options, code, stderr)
+			}
+			if !slices.Contains(selectedIDs(receipt), soloID) {
+				t.Fatalf("%s %v: matching clean path omitted %s: %s", label, options, soloID, raw)
+			}
+			if notes := predicateNotes(receipt); len(notes) != 0 {
+				t.Fatalf("%s %v: evaluated match emitted predicate-not-evaluated notes %v", label, options, notes)
+			}
+		}
+
+		// Clean oversize path and absent path whose content cannot be read:
+		// reader stays selected and explicit predicate-not-evaluated witness
+		// is printed in both JSON and text forms.
+		for _, unreadablePath := range []string{"docs/oversize.txt", "docs/missing.txt"} {
+			for _, options := range [][]string{
+				{"--worktree", "--path", unreadablePath, "--format", "json"},
+				{"--full", "--worktree", "--path", unreadablePath},
+			} {
+				receipt, raw, stderr, code := runAffectedCLI(t, root, options...)
+				if code != 0 {
+					t.Fatalf("%s %v: exit %d: %s", label, options, code, stderr)
+				}
+				if !slices.Contains(selectedIDs(receipt), soloID) {
+					t.Fatalf("%s %v: unreadable path dropped %s: %s", label, options, soloID, raw)
+				}
+				notes := predicateNotes(receipt)
+				if len(notes) != 1 || !strings.Contains(notes[0], unreadablePath) || !strings.Contains(notes[0], soloID) || !strings.Contains(notes[0], "predicate was not evaluated") {
+					t.Fatalf("%s %v: want explicit predicate-not-evaluated note for %s, got %v", label, options, unreadablePath, notes)
+				}
+			}
+			code, text, stderr := runCLI(t, "--root", root, "affected", "--worktree", "--path", unreadablePath, "--format", "text")
+			if code != 0 {
+				t.Fatalf("%s --format text %s: exit %d: %s", label, unreadablePath, code, stderr)
+			}
+			if !strings.Contains(text, "selected "+soloID) || !strings.Contains(text, "advice-unknown READ_SCOPE_PREDICATE_NOT_EVALUATED: "+unreadablePath) {
+				t.Fatalf("%s --format text %s missing selection or predicate-not-evaluated line:\n%s", label, unreadablePath, text)
+			}
+		}
+	}
+
+	checkAll("clean worktree")
+	appendAffectedLine(t, root, "README.md", "local unrelated edit")
+	checkAll("dirty unrelated worktree")
+}
