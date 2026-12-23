@@ -182,7 +182,7 @@ module CorvintLinecov
     # observe_reads hooks the calls that open a file or list a directory by
     # name. File#initialize serves File.new, File.open, Kernel#open and every
     # library that opens through them (Pathname, YAML, CSV, FileUtils); the
-    # IO class methods and the parsers open in C without it.
+    # IO class methods, IO#reopen and the parsers open in C without it.
     def observe_reads
       read = ->(args) { note_read(args.first) }
       list = ->(args) { note_listing(args.first) }
@@ -190,6 +190,7 @@ module CorvintLinecov
       pipe = ->(args) { piped(args.first) }
       IO.singleton_class.prepend(observer(%i[read binread readlines foreach sysopen copy_stream], source))
       File.prepend(observer(%i[initialize], read))
+      IO.prepend(observer(%i[reopen], read))
       Dir.singleton_class.prepend(observer(%i[glob []], ->(args) { note_glob(args) }))
       Dir.singleton_class.prepend(observer(%i[open children entries each_child foreach], list))
       Dir.prepend(observer(%i[initialize], list))

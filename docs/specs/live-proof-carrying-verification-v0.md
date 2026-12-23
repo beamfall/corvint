@@ -819,7 +819,8 @@ record that can justify skipping a test without weakening `LPCV-V0-008`, `LPCV-V
   root), bound to the file's blob or to a digest of the tracked listing. Before any narrowing,
   both analyses select the readers of a modified or deleted file and the listers of every
   directory above an added or deleted file; a load-time read keeps the static plan (`load-time
-  code reads PATH`). A pipe open (`open("|cmd")`, `IO.read("|cmd")`) is an uninstrumented child,
+  code reads PATH`). `IO#reopen` of a path counts as an open (added 2026-12-22).
+  A pipe open (`open("|cmd")`, `IO.read("|cmd")`) is an uninstrumented child,
   and an observation that fails, or a parser first loaded inside a test (`unobserved-read`),
   leaves that test unrecorded, so its file is kept whole. Not observed: metadata-only calls
   (`File.exist?`, `File.stat`), listings made at load time, reads after the last test, reads

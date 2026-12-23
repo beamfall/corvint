@@ -197,6 +197,12 @@ class LaneTest < Minitest::Test
     assert_equal "# c\n", open('lib/c.rb') { |f| f.read }
   end
   def test_pathname; assert_equal "# d\n", Pathname.new('lib/d.rb').read; end
+  def test_reopen
+    f = File.open(File::NULL)
+    assert_equal "# d\n", f.reopen('lib/d.rb').read
+  ensure
+    f.close
+  end
   def test_children; assert_equal 4, Dir.children('lib').size; end
   def test_pipe_open; assert_equal "x\n", open('|echo x', &:read); end
   def test_pipe_read; assert_equal "x\n", IO.read('|echo x'); end
@@ -234,7 +240,7 @@ end
 		"lib/a.rb/": names("no_tabs"),
 		"lib/b.rb/": names("no_tabs", "keywords"),
 		"lib/c.rb/": names("no_tabs", "open"),
-		"lib/d.rb/": names("no_tabs", "pathname"),
+		"lib/d.rb/": names("no_tabs", "pathname", "reopen"),
 		"lib/":      names("no_tabs", "keywords", "children"),
 	} {
 		if got := lineTests(ix, entry, 1); got != want {
