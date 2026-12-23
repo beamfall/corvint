@@ -199,9 +199,9 @@ refuses it, and a verdict on fixture runs never exits 0.
 
 ## Consequence
 
-Before the rule is hashed, the owner accepts the wording of the suite-time definition in PRR-V1-001.
-The owner also creates the seven mirrors and accepts the JupyterLab flows. The date set for the
-flows, 2026-12-04, was missed, and a new date is needed from the owner. The sealed pools
+The owner accepted the suite-time definition in PRR-V1-001 on 2026-12-22 and the rule is hashed.
+The owner still creates the seven mirrors and accepts the JupyterLab flows. The date for the flows
+is 2026-12-29; the first one, 2026-12-04, was missed. The sealed pools
 must be in the commit tagged `v1.0.0-rc.4`; otherwise the draw refuses with
 `pool-not-sealed-before-tag`.
 
