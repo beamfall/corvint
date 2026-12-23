@@ -12,21 +12,21 @@ TypeScript suite.
   documents. A `tsconfig.json` with `references` and its own files keeps its own aliases
   (TJAA-V0-1170).
 - **The referenced config must hold the importer by its own lists.** TypeScript also puts imported
-  files in a program. Following that needs the aliases being resolved, so such an importer is refused
-  and named, not guessed (TJAA-V0-1171).
+  files in a program. Following that needs the aliases being resolved, so such an importer is
+  refused and named, not guessed (TJAA-V0-1171).
 - **The Vitest proof is over the whole repository, import by import.** Comparing the two tables as
   text would need a rule for every spelling. Comparing the path each import gets needs none, and one
   import that differs keeps the suite (TJAA-V0-1174).
 - **Any plugin blocks the proof.** A plugin can add aliases and Corvint does not run the config. No
   list of trusted plugins is kept (TJAA-V0-1176).
 - **An unproven Vitest config now blocks at the alias.** For a solution config the reason was
-  `bare-import-undeclared`; it is now `path-alias-unresolved` with the config line. The suite is kept
-  in both cases.
+  `bare-import-undeclared`; it is now `path-alias-unresolved` with the config line. The suite is
+  kept in both cases.
 
 ### Measurement
 
-Planner only, no web test run. Six recent merges of each repository, `corvint affected --base` with a
-build of the base and of this change. "TS" counts selected TypeScript units.
+Planner only, no web test run. Six recent merges of each repository, `corvint affected --base` with
+a build of the base and of this change. "TS" counts selected TypeScript units.
 
 | Merge | Selected before | Selected after | TS before | TS after | Verdict after |
 |---|---|---|---|---|---|
@@ -90,3 +90,46 @@ The planner is unchanged by this ticket, so the counts above hold after it. In e
 a frontier is still open and the declared suite still runs, so the filter saves no time there yet.
 Core also has to declare `providers.vitest`: its declaration names only the TypeScript command.
 No web test run was made and no time saving is claimed.
+
+## After merging the JSX text rule (AFP-V0-905)
+
+The repaired adoption work was merged with both sides kept; only two generated spec files
+conflicted. Its rule keeps `unparsed-source` for JSX text that may hide code. The same twelve
+merges were planned again with a build of the merged tree. No selection, count or verdict changed.
+One reason did:
+
+| Repository | `unparsed-source` before the merge | After |
+|---|---|---|
+| core (7ac935a8e) | 3 | 20 |
+| web (a6ed2d0) | 0 | 2 |
+
+Paths under `internal/web/app/src/` are shortened to `src/`. The files that raise it:
+
+- web: one test and one component (a private repository, so they are not named here).
+- core, before and after: `src/areas/viewer/components/LibraryLetterRail.tsx:14`,
+  `src/components/assign/AssignDialog.test.tsx:474`, `src/storybook/Workspace.stories.tsx:68`.
+- core, new, under `src/areas/`: `console/PairingPrompt.test.tsx:140`,
+  `console/sections/Plugins.test.tsx:1933`, `console/sections/Plugins.tsx:1611`,
+  `manage/pages/BulkOpsPage.tsx:373`, `manage/pages/NavOverridePage.tsx:673`,
+  `slideshow/SlideshowPage.test.tsx:454`, `viewer/components/MediaItemCard.test.tsx:664`,
+  `viewer/components/feeds/FeedFollowPanel.tsx:126`, `viewer/pages/MyDataPage.tsx:149`,
+  `viewer/pages/PlayerPage.test.tsx:1957`, `viewer/player/useChromeAutoHide.test.tsx:78`,
+  `viewer/player/usePlayerShortcuts.test.tsx:133`,
+  `viewer/player/visualizer/visualChoice.test.tsx:259`.
+- core, new, elsewhere: `internal/web/app/scripts/generate-graphql-map.mjs:73`,
+  `src/components/beamfall/surface/index.tsx:92`, `src/components/layout/DetailHeroLayout.tsx:28`,
+  `script/web-responsive-sheet.mjs:45`.
+
+The other counts of the table above are unchanged. What keeps each repository wide:
+
+- **web runs every test because of one Go test.** `go:module-path-unresolved` is now an entry of
+  that test's package alone (AFP-V0-900), but the package reads paths Corvint cannot bound, so
+  every change reaches it. The one-file merge 1b8b76d has no other unknown. Without it, the
+  TypeScript reasons still add the whole Vitest suite to a change that reaches them.
+- **core adds its TypeScript suite for every reason in the table.** Removing `unparsed-source` alone
+  would drop no suite. Most sites are style sheet imports (47 of the 57
+  `relative-import-unresolved`), Playwright files that Vitest might also claim (44) and Storybook
+  files with no known runner (27 of the 29 `test-runner-unknown`).
+
+`TestProvenAliasKeepsJSXTextUnknown_V1_5844` checks that a proven alias does not clear the new
+unknown, in an importer and in a Vitest config.

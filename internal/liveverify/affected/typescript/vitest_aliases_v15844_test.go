@@ -239,6 +239,26 @@ func TestVitestAliasRefusalsAreNamed_V1_5844(t *testing.T) {
 	}
 }
 
+// AFP-V0-905 beside TJAA-V0-1174 (V1-5844): JSX text that may hide code keeps its unknown in an
+// importer whose alias is proven and in a config whose alias is read.
+func TestProvenAliasKeepsJSXTextUnknown_V1_5844(t *testing.T) {
+	hidden := "const page = <p>https://x.example/y {load('@/lib/sum')}</p>;\n"
+	for name, override := range map[string]map[string]string{
+		"src/page.tsx":     {"src/page.tsx": "import { word } from '@/lib/word';\n" + hidden + "export default word;\n"},
+		"vitest.config.js": {"vitest.config.ts": "", "vitest.config.js": strings.Replace(vitestURLAlias, "\nexport", hidden+"export", 1)},
+	} {
+		t.Run(name, func(t *testing.T) {
+			root := solutionRepository(t, override)
+			if raised := joinSites(aliasSites(t, root), FrontierUnparsedSource); !strings.HasPrefix(raised, name) {
+				t.Errorf("unparsed source sites %q, want %s", raised, name)
+			}
+			if plan := aliasPlan(t, root, "src/lib/sum.ts"); plan.FrontierSites[FrontierUnparsedSource] == 0 {
+				t.Errorf("plan frontier %v, want %s", plan.FrontierSites, FrontierUnparsedSource)
+			}
+		})
+	}
+}
+
 // TJAA-V0-1178: a config that decides an alias keeps the whole affected suite when it changes.
 func TestAliasConfigChangeKeepsSuite_V1_5844(t *testing.T) {
 	keeps := func(t *testing.T, root, changed string) {
