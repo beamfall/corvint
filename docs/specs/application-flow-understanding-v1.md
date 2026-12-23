@@ -1120,7 +1120,7 @@ accepted variation, or a replacement for independent application/browser qualifi
   rename. Every claim has an operation-span anchor and, when available, a separate declaration
   symbol anchor. Source-derived corpus subjects, claims and structural/same-file lexical dependency
   relations retain generated trust and explicit unresolved dispatch limits.
-- **AFU-V1-045**: `docs flows check --revision FULL_SHA --previous GENERATION_JSON
+- **AFU-V1-045**: (gap comparison and record-only revision: owner acceptance 2026-12-22) `docs flows check --revision FULL_SHA --previous GENERATION_JSON
   [--output-dir DIR]` strictly rederives the closed predecessor from original immutable source before
   reporting each flow, paragraph and claim fresh/stale/unresolved. Same identity plus same span hash
   remains fresh after relocation; changed spans are stale; absent/ambiguous identities are unresolved

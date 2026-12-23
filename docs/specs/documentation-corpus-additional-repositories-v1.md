@@ -2,7 +2,7 @@
 
 Owner: Russell Lewis
 Date: 2026-12-22
-Intent status: proposed
+Intent status: accepted
 Delivery status: experimental
 Health: KEEP
 
@@ -11,9 +11,9 @@ Authoritative inputs: V1-1994; the [documentation corpus contract](documentation
 
 ## Agent digest
 - Claim: Refusals name the additional repository, and `get` selects a path in a named repository.
-- Status: proposed; experimental.
+- Status: accepted by the owner 2026-12-22; experimental.
 - Exists: the typed refusals, and get by path in the query API and `docs corpus get`, with tests.
-- Blocked on: owner acceptance; get by path in `corvint.docs_get`, whose stable schema needs `id`.
+- Blocked on: get by path in `corvint.docs_get` (approved by the owner 2026-12-22, not built).
 - Read next: Requirements; Failure modes; Evidence.
 
 ## User and current state
@@ -29,23 +29,23 @@ input and authority boundary, failure codes and acceptance gates also govern the
 
 ## Requirements
 
-- `DCP-V1-850`: (proposed; V1-1994) A provider anchor with a well-formed repository, revision and
+- `DCP-V1-850`: (owner acceptance 2026-12-22; V1-1994) A provider anchor with a well-formed repository, revision and
   path whose revision is not the primary revision, a pinned revision of an additional repository,
   or the revision of any scope or input MUST refuse the build with the code
   `corpus-revision-undeclared` and a message naming the path, repository and revision. An anchor at
   a declared revision that names another repository, a malformed identity, and an undeclared path
   at a declared revision keep their `corpus-refused` texts. The rule holds for every manifest.
   Test-knowledge, flow-relation and claim-audit anchors keep their own pin checks and joins.
-- `DCP-V1-851`: (proposed; V1-1994) A read that does not span a declared additional repository
+- `DCP-V1-851`: (owner acceptance 2026-12-22; V1-1994) A read that does not span a declared additional repository
   MUST refuse it with `corpus-refused` and a message that opens with `repository-unsupported: ` and
   names the family, the repository, the revision and the reason. It covers a native provider
   pinned at an additional revision, a native input at an unaliased additional repository or at
   one of its further `revisions`, and any test-knowledge (`test`, `sources`, `receipt`),
   flow-relation or claim-audit anchor that names an additional repository.
-- `DCP-V1-852`: (proposed; V1-1994) A `/2` behavior repository that is a declared additional
+- `DCP-V1-852`: (owner acceptance 2026-12-22; V1-1994) A `/2` behavior repository that is a declared additional
   repository keeps its nonfatal `repository-evidence-unavailable` gap. The gap's reason uses the
   `DCP-V1-851` form. An undeclared member keeps its existing reason.
-- `DCP-V1-853`: (proposed; V1-1994) A corpus `get` query without an ID MAY give a path, with an
+- `DCP-V1-853`: (owner acceptance 2026-12-22; V1-1994) A corpus `get` query without an ID MAY give a path, with an
   optional `repository` (a root commit or a declared alias; the primary when omitted). It selects
   the native file subject of that path when that subject has an anchor at exactly that path and
   repository, else the one subject that has such an anchor, and answers with `path_resolution`.
@@ -60,11 +60,11 @@ input and authority boundary, failure codes and acceptance gates also govern the
   (`corpus-refused`), and a query with an ID ignores a path. `docs corpus get` takes exactly one of
   `--id` or `--path`, and `--repository` only with `--path`; anything else is `invalid-arguments`.
   `corvint.docs_get` takes only an ID, as its stable input schema (`RCF-V1-011`) says.
-- `DCP-V1-854`: (proposed; V1-1994) A manifest without additional repositories and its `get` by ID
+- `DCP-V1-854`: (owner acceptance 2026-12-22; V1-1994) A manifest without additional repositories and its `get` by ID
   receipts, and the artifact built from it, are byte-identical to those built before
   `DCP-V1-850`, except for the builder's engine label, which names the derivation (`DCP-V1-855`),
   and the digests that cover it.
-- `DCP-V1-855`: (proposed; V1-1994) Derivation `12` (`DCX-V1-471`) names the gap reason of
+- `DCP-V1-855`: (owner acceptance 2026-12-22; V1-1994) Derivation `12` (`DCX-V1-471`) names the gap reason of
   `DCP-V1-852`. The verified read refuses an artifact of derivation `11` or earlier until it is
   rebuilt, and `docs/RELEASE-NOTES.md` lists the derivation.
 

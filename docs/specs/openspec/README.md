@@ -122,7 +122,7 @@ the proposal header serves.
 | `spec-set-cleanup` | A verdict for every older spec and process document, archived, rewritten or removed with the removal batches; one workflow document; done by 2026-12-01 (R37, R41). Needs `openspec-check` and `source-removal` first | PROD-INT-010, 011 | waiting for owner |
 | `tasks-conformance` | Conformance of the Tasks repository and the 21-day trial on `beamfall/core` (R17, R18); written in the Tasks repository | PROD-TASK-010 | accepted |
 | `tasks-hardening` | `corvint-tasks` lease, read and status corrections before 1.0; built in the Tasks repository | PROD-TASK-002, 003, 005, 007 | accepted |
-| `tasks-integration` | Integration between Corvint and Tasks by files and IDs | PROD-TASK-003, 004, 006 to 013; PROD-INT-004 | waiting for owner |
+| `tasks-integration` | Integration between Corvint and Tasks by files and IDs | PROD-TASK-003, 004, 006 to 013; PROD-INT-004 | accepted |
 | `tasks-policy-v15` | Tasks queue policy v15 without `cemRequired`, `ocmRequired`, `cem-verdict` and `context-focused` (R3) | milestone M0 | accepted |
 | `tasks-store-cutover` | Cut the Corvint task store over to a fresh store of 1.0 tickets (R42, C11 to C17) | milestone M0 | accepted |
 | `test-inventory` | One committed inventory under `.corvint/` for all seven runners, written by `corvint inventory refresh` (R10) | PROD-TEST-017 | waiting for owner |
