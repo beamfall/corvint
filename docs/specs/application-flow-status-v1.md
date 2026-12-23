@@ -104,7 +104,7 @@ ruling 2026-11-16).
 - WHEN `.corvint/flows.json` declares profile `corvint-flows/9`
 - THEN the command exits 2 with a typed refusal naming the profile
 
-- `AFL-V1-007`: (proposed 2026-11-09; V1-5623; delivery experimental) `flows impact` is native
+- `AFL-V1-007`: (proposed 2026-11-09; V1-5623; amended 2026-12-23 by the owner (V1-5651); delivery experimental) `flows impact` is native
 
 Source: G5 (docs F2). `corvint flows impact --base FULL_SHA` MUST run with `corvint` installed
 alone, computing the touched flows and variations and their linked tests on the shared flow model

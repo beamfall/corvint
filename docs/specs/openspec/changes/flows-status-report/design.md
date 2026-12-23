@@ -85,7 +85,7 @@ delivery; they stand until the owner amends them.
   profile such as `corvint-test-run/9`, or oversized) is skipped and named under `run_evidence`,
   and the report exits 0; a bad `--evidence` file is still refused whole. A test the skipped record
   held reads NOT_OBSERVED `run-evidence-corrupt` when its stored result is a pass or absent, since
-  the skipped record may be newer; any other stored result stays visible (V1-5660; RVD-V1-013, proposed
+  the skipped record may be newer; any other stored result stays visible (V1-5660; RVD-V1-013, accepted
   2026-12-23). A named file, read after the store, still gives its result. A held test is
   one the skipped record held by its key or by a file-level ID of its test file; when the
   store cannot name the record's tests (no readable log) every test is treated as held, so no

@@ -25,7 +25,7 @@ and every report read run results only from files named with `--evidence`, so th
 a hand-made file.
 
 This spec is the canonical home of requirements RVD-V1-001 to RVD-V1-012, copied from the change's
-`specs/run-evidence/spec.md`, and of RVD-V1-013, a proposed amendment to RVD-V1-010. Design decisions, failure modes and rollback stay in the change's
+`specs/run-evidence/spec.md`, and of RVD-V1-013, which amends RVD-V1-010. Design decisions, failure modes and rollback stay in the change's
 `design.md`, which owns them; this file adds only the delivery record (Surfaces, Traceability).
 
 ## Requirements
@@ -132,14 +132,12 @@ remove records no test still needs. When the store would exceed its size cap, or
 - WHEN a 21st run of T is appended
 - THEN the oldest of those records is removed
 
-- `RVD-V1-010`: (accepted under the owner's standing auto-accept (2026-10-11); V1-5448; amended by owner ruling 2026-11-16, V1-5658) Corrupt store and failed writes are named
+- `RVD-V1-010`: (accepted under the owner's standing auto-accept (2026-10-11); V1-5448; amended by owner ruling 2026-11-16, V1-5658; amended 2026-12-23 by the owner, V1-5660) Corrupt store and failed writes are named
 
 A stored record whose bytes do not match its name, that does not parse (malformed, or of a profile
 this build does not read), or that is larger than any record the writer keeps MUST be skipped and
 named under `run_evidence`, never refused: the report exits 0. Every test it held MUST be shown as
-`NOT_OBSERVED` with reason `run-evidence-corrupt`, whatever an older stored record says, because the
-skipped record may be newer and hold a failure; only a named `--evidence` file, read after the
-store, may still give the result. When the store cannot name a skipped record's tests (`log.jsonl`
+RVD-V1-013 says. When the store cannot name a skipped record's tests (`log.jsonl`
 is missing or unreadable), the record may have held any test, so every test is treated as held. An
 unreadable `log.jsonl` MUST be rebuilt by the next writer. A failed append MUST print
 `run-evidence-write-failed` and MUST NOT change the exit code of the test run.
@@ -177,10 +175,10 @@ store. Every reader in RVD-V1-007 MUST leave it unchanged.
 - WHEN `corvint test-evidence` runs
 - THEN no file under `<git-dir>/corvint/evidence/` changes
 
-- `RVD-V1-013`: (proposed 2026-12-23; V1-5660) A skipped record masks only a pass
+- `RVD-V1-013`: (accepted 2026-12-23 by the owner; V1-5660; delivery experimental) A skipped record masks only a pass
 
-Amends RVD-V1-010, whose accepted text stays as written until this one is accepted. It replaces the
-sentence that shows every held test as `NOT_OBSERVED` whatever an older stored record says. For a
+Amends RVD-V1-010. It replaces the sentence that showed every held test as `NOT_OBSERVED` whatever an
+older stored record said. For a
 test a skipped stored record held, or is treated as having held, `flows status` and `flows impact`
 MUST show `NOT_OBSERVED` with reason `run-evidence-corrupt` when the test's last stored result is
 `passed` or the store holds none, because the skipped record may be newer and hold a failure. Any
