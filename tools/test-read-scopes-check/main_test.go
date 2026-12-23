@@ -449,7 +449,7 @@ func TestFixtureMarkedLiteralNamesNoRead_V1_3391(t *testing.T) {
 			"docs/specs/a.md":                "# a\n",
 			"p/p.go":                         "package p\n",
 			"p/root_test.go":                 "package p\n\nvar top = \"" + strings.Repeat(up, 1) + "\"\n",
-			"p/p_test.go":                    test + "var _ = top\n",
+			"p/p_test.go":                    test,
 			".corvint/test-read-scopes.json": `{"profile":"corvint-test-read-scopes/0","packages":{"p":[]}}`,
 		}
 	}
@@ -684,7 +684,7 @@ func TestAssertionLiteralNamesNoRead_ASD_V0_613(t *testing.T) {
 			".corvint/test-read-scopes.json": `{"profile":"corvint-test-read-scopes/0","packages":{"p":[]}}`,
 		}
 	}
-	head := "package p\n\nimport (\n\t\"os\"\n\t\"strings\"\n\t\"testing\"\n)\n\nfunc TestT(t *testing.T) {\n\tout := \"\"\n\t_ = os.Args\n\t_ = top\n"
+	head := "package p\n\nimport (\n\t\"os\"\n\t\"strings\"\n\t\"testing\"\n)\n\nfunc TestT(t *testing.T) {\n\tout := \"\"\n\t_ = os.Args\n"
 	for name, c := range map[string]struct {
 		body string
 		code int
@@ -812,136 +812,80 @@ func TestWholeTreeEntryNeedsAReason_AFP_V0_3010(t *testing.T) {
 	}
 }
 
-// V1-4451: a parent-only literal counts per test file, not per package, so
-// lexer_difference_test.go holding a parent literal does not widen
-// naming_test.go's fixture literals. A real root-relative read in the same
-// file, a read in file B through a root helper in file A (direct or
-// transitive), a helper in file B receiving a root from file A, and
-// package-wide TestMain/Chdir root locators are still flagged.
-func TestParentLiteralCountsPerFileNotPerPackage_V1_4451(t *testing.T) {
-	parent := strings.TrimSuffix(up, "/")
-	const lib = "internal/jslinecov/testdata/repo/lib.js"
-	const naming = "package gateselect\n\nvar fixture = \"" + lib + "\"\n"
-	lexer := "package gateselect\n\nimport \"testing\"\n\n" +
-		"func TestLexer(t *testing.T) {\n\t_ = map[string][]string{\"" + parent + "\\\\fixture\": {\"" + parent + "\", \"fixture\"}}\n}\n"
-	for name, c := range map[string]struct {
-		tests       map[string]string
-		code        int
-		want, never string
-	}{
-		"repro sibling file holds parent literal": {
-			tests: map[string]string{
-				"internal/gateselect/lexer_difference_test.go": lexer,
-				"internal/gateselect/naming_test.go":           naming,
-			},
-			code: 0, want: "test-read-scopes-check: ok", never: "naming_test.go",
-		},
-		"real root-relative read in same file": {
-			tests: map[string]string{
-				"internal/gateselect/lexer_difference_test.go": "package gateselect\n\nimport (\n\t\"os\"\n\t\"path/filepath\"\n\t\"testing\"\n)\n\n" +
-					"func TestRead(t *testing.T) {\n\troot := filepath.Join(\"" + parent + "\", \"" + parent + "\")\n\t_, _ = os.ReadFile(filepath.Join(root, \"" + lib + "\"))\n}\n",
-				"internal/gateselect/naming_test.go": naming,
-			},
-			code: 1, want: "internal/gateselect/lexer_difference_test.go names " + lib + ", outside its entries", never: "naming_test.go",
-		},
-		"read in file B through root helper in file A": {
-			tests: map[string]string{
-				"internal/gateselect/root_helper_test.go": "package gateselect\n\nimport \"path/filepath\"\n\nfunc repoRoot() string { return filepath.Join(\"" + parent + "\", \"" + parent + "\") }\n",
-				"internal/gateselect/caller_test.go": "package gateselect\n\nimport (\n\t\"os\"\n\t\"path/filepath\"\n\t\"testing\"\n)\n\n" +
-					"func TestCaller(t *testing.T) {\n\t_, _ = os.ReadFile(filepath.Join(repoRoot(), \"" + lib + "\"))\n}\n",
-				"internal/gateselect/naming_test.go": naming,
-			},
-			code: 1, want: "internal/gateselect/caller_test.go names " + lib + ", outside its entries", never: "naming_test.go",
-		},
-		"read in file C through transitive helper chain": {
-			tests: map[string]string{
-				"internal/gateselect/a_test.go": "package gateselect\n\nimport \"path/filepath\"\n\nfunc rawRoot() string { return filepath.Join(\"" + parent + "\", \"" + parent + "\") }\n",
-				"internal/gateselect/b_test.go": "package gateselect\n\nimport \"path/filepath\"\n\nfunc repoPath(rel string) string { return filepath.Join(rawRoot(), rel) }\n",
-				"internal/gateselect/c_test.go": "package gateselect\n\nimport (\n\t\"os\"\n\t\"testing\"\n)\n\nfunc TestC(t *testing.T) {\n\t_, _ = os.ReadFile(repoPath(\"" + lib + "\"))\n}\n",
-			},
-			code: 1, want: "internal/gateselect/c_test.go names " + lib + ", outside its entries",
-		},
-		"helper in file B receives root from file A": {
-			tests: map[string]string{
-				"internal/gateselect/a_test.go": "package gateselect\n\nimport (\n\t\"path/filepath\"\n\t\"testing\"\n)\n\nfunc TestA(t *testing.T) {\n\treadFrom(filepath.Join(\"" + parent + "\", \"" + parent + "\"))\n}\n",
-				"internal/gateselect/b_test.go": "package gateselect\n\nimport (\n\t\"os\"\n\t\"path/filepath\"\n)\n\nfunc readFrom(root string) {\n\t_, _ = os.ReadFile(filepath.Join(root, \"" + lib + "\"))\n}\n",
-			},
-			code: 1, want: "internal/gateselect/b_test.go names " + lib + ", outside its entries",
-		},
-		"clean helper in file with parent literal does not widen unrelated caller": {
-			tests: map[string]string{
-				"internal/gateselect/a_test.go":      "package gateselect\n\nimport \"testing\"\n\nfunc cleanHelper(s string) string { return s }\n\nfunc TestOther(t *testing.T) { _ = \"" + parent + "\" }\n",
-				"internal/gateselect/naming_test.go": "package gateselect\n\nimport \"testing\"\n\nfunc TestNaming(t *testing.T) { _ = cleanHelper(\"" + lib + "\") }\n",
-			},
-			code: 0, want: "test-read-scopes-check: ok", never: "naming_test.go",
-		},
-		"TestMain reaching root widens the package": {
-			tests: map[string]string{
-				"internal/gateselect/a_test.go":      "package gateselect\n\nimport (\n\t\"os\"\n\t\"testing\"\n)\n\nfunc TestMain(m *testing.M) {\n\t_ = \"" + parent + "\"\n\tos.Exit(m.Run())\n}\n",
-				"internal/gateselect/naming_test.go": naming,
-			},
-			code: 1, want: "internal/gateselect/naming_test.go names " + lib + ", outside its entries",
-		},
-		"Chdir widens the package": {
-			tests: map[string]string{
-				"internal/gateselect/a_test.go":      "package gateselect\n\nimport (\n\t\"os\"\n\t\"testing\"\n)\n\nfunc TestChdir(t *testing.T) {\n\t_ = os.Chdir(\"" + parent + "\")\n}\n",
-				"internal/gateselect/naming_test.go": naming,
-			},
-			code: 1, want: "internal/gateselect/naming_test.go names " + lib + ", outside its entries",
-		},
-	} {
-		files := map[string]string{
-			"go.mod":                         "module example.test/m\n\ngo 1.27\n",
-			lib:                              "export const x = 1\n",
-			"internal/gateselect/g.go":       "package gateselect\n",
-			".corvint/test-read-scopes.json": `{"profile":"corvint-test-read-scopes/0","packages":{"internal/gateselect":[]}}`,
-		}
-		for file, body := range c.tests {
-			files[file] = body
-		}
-		var stdout, stderr bytes.Buffer
-		code := run(writeRepository(t, files), &stdout, &stderr)
-		output := stdout.String() + stderr.String()
-		if code != c.code || !strings.Contains(output, c.want) || c.never != "" && strings.Contains(output, c.never) {
-			t.Errorf("%s: code=%d want %d; output %q lacks %q or reports %q", name, code, c.code, output, c.want, c.never)
-		}
-	}
-}
-
 // V1-5287: a string literal starting or ending on a line carrying
-// //corvint:fixture-path is not root evidence even when it contains a ".."
-// climb, so other literals in the file are not resolved from the repository
-// root. Only the marked literal is exempt: an unmarked climb, a marker on
-// another line, or a second unmarked climb in the same file still counts.
+// //corvint:fixture-path is not a root locator even when it contains a ".."
+// climb, so the package's literals are not resolved from the repository root.
+// Only the marked literal is exempt: an unmarked climb, a marker on another
+// line, an unmarked literal in the same statement, or a second unmarked climb
+// in the same file or another test file of the package still makes all test
+// files of the package root-relative.
 func TestFixtureMarkedParentClimbIsNoRootLocator_V1_5287(t *testing.T) {
 	parent := strings.TrimSuffix(up, "/")
 	marker := "//" + "corvint:fixture-path"
+	const sibling = "package p\n\nvar sibling = \"docs/specs/a.md\"\n"
 	for name, c := range map[string]struct {
-		test        string
-		code        int
-		want, never string
+		test  string
+		extra map[string]string
+		code  int
+		want  []string
+		never string
 	}{
 		"marked single-line climb yields no finding": {
-			test: "package p\n\nvar src = \"package x\\nvar _ = filepath.Join(\\\"" + parent + "\\\", \\\"a\\\")\\n\" " + marker + "\nvar other = \"docs/specs/a.md\"\n",
-			code: 0, want: "test-read-scopes-check: ok",
+			test:  "package p\n\nvar src = \"package x\\nvar _ = filepath.Join(\\\"" + parent + "\\\", \\\"a\\\")\\n\" " + marker + "\nvar other = \"docs/specs/a.md\"\n",
+			extra: map[string]string{"p/sibling_test.go": sibling},
+			code:  0, want: []string{"test-read-scopes-check: ok"},
 		},
 		"marked multiline raw climb yields no finding": {
-			test: "package p\n\nvar src = `package x\nvar _ = filepath.Join(\"" + parent + "\", \"a\")\n` " + marker + "\nvar other = \"docs/specs/a.md\"\n",
-			code: 0, want: "test-read-scopes-check: ok",
+			test:  "package p\n\nvar src = `package x\nvar _ = filepath.Join(\"" + parent + "\", \"a\")\n` " + marker + "\nvar other = \"docs/specs/a.md\"\n",
+			extra: map[string]string{"p/sibling_test.go": sibling},
+			code:  0, want: []string{"test-read-scopes-check: ok"},
 		},
-		"unmarked climb still counts": {
-			test: "package p\n\nvar src = `package x\nvar _ = filepath.Join(\"" + parent + "\", \"a\")\n`\nvar other = \"docs/specs/a.md\"\n",
-			code: 1, want: "p/workflow_edit_oracle_test.go names docs/specs/a.md, outside its entries",
+		"unmarked climb still counts across package": {
+			test:  "package p\n\nvar src = `package x\nvar _ = filepath.Join(\"" + parent + "\", \"a\")\n`\nvar other = \"docs/specs/a.md\"\n",
+			extra: map[string]string{"p/sibling_test.go": sibling},
+			code:  1,
+			want: []string{
+				"p/workflow_edit_oracle_test.go names docs/specs/a.md, outside its entries",
+				"p/sibling_test.go names docs/specs/a.md, outside its entries",
+			},
 		},
 		"marked climb does not exempt unmarked climb in same file": {
 			test:  "package p\n\nvar src = \"" + parent + "\" " + marker + "\nvar realTop = \"" + parent + "\"\nvar other = \"docs/specs/a.md\"\n",
+			extra: map[string]string{"p/sibling_test.go": sibling},
 			code:  1,
-			want:  "p/workflow_edit_oracle_test.go:4 holds \"" + parent + "\"",
+			want: []string{
+				"p/workflow_edit_oracle_test.go:4 holds \"" + parent + "\"",
+				"p/workflow_edit_oracle_test.go names docs/specs/a.md, outside its entries",
+				"p/sibling_test.go names docs/specs/a.md, outside its entries",
+			},
+			never: "p/workflow_edit_oracle_test.go:3",
+		},
+		"marked climb does not exempt unmarked climb in another file": {
+			test:  "package p\n\nvar src = \"" + parent + "\" " + marker + "\nvar other = \"docs/specs/a.md\"\n",
+			extra: map[string]string{"p/z_other_test.go": "package p\n\nvar realTop = \"" + parent + "\"\n"},
+			code:  1,
+			want: []string{
+				"p/z_other_test.go:3 holds \"" + parent + "\"",
+				"p/workflow_edit_oracle_test.go names docs/specs/a.md, outside its entries",
+			},
 			never: "p/workflow_edit_oracle_test.go:3",
 		},
 		"marker on another line does not exempt climb": {
 			test: "package p\n\n" + marker + "\nvar src = \"" + parent + "\"\nvar other = \"docs/specs/a.md\"\n",
-			code: 1, want: "p/workflow_edit_oracle_test.go names docs/specs/a.md, outside its entries",
+			code: 1,
+			want: []string{
+				"p/workflow_edit_oracle_test.go:4 holds \"" + parent + "\"",
+				"p/workflow_edit_oracle_test.go names docs/specs/a.md, outside its entries",
+			},
+		},
+		"marked literal in same statement does not exempt unmarked climb literal": {
+			test: "package p\n\nvar climbs = []string{\n\t\"" + parent + "\", " + marker + "\n\t\"" + parent + "\",\n}\nvar other = \"docs/specs/a.md\"\n",
+			code: 1,
+			want: []string{
+				"p/workflow_edit_oracle_test.go:5 holds \"" + parent + "\"",
+				"p/workflow_edit_oracle_test.go names docs/specs/a.md, outside its entries",
+			},
+			never: "p/workflow_edit_oracle_test.go:4",
 		},
 		"marked climb inside temp-root-only function keeps exemption": {
 			test: "package p\n\nimport (\n\t\"os\"\n\t\"path/filepath\"\n\t\"testing\"\n)\n\n" +
@@ -950,7 +894,7 @@ func TestFixtureMarkedParentClimbIsNoRootLocator_V1_5287(t *testing.T) {
 				"\tdir := t.TempDir()\n" +
 				"\t_ = \"package x\\nvar _ = \\\"" + parent + "\\\"\\n\" " + marker + "\n" +
 				"\t_ = os.WriteFile(filepath.Join(dir, \"docs/specs/a.md\"), nil, 0o600)\n}\n",
-			code: 0, want: "test-read-scopes-check: ok",
+			code: 0, want: []string{"test-read-scopes-check: ok"},
 		},
 	} {
 		files := map[string]string{
@@ -960,11 +904,19 @@ func TestFixtureMarkedParentClimbIsNoRootLocator_V1_5287(t *testing.T) {
 			"p/workflow_edit_oracle_test.go": c.test,
 			".corvint/test-read-scopes.json": `{"profile":"corvint-test-read-scopes/0","packages":{"p":[]}}`,
 		}
+		for file, body := range c.extra {
+			files[file] = body
+		}
 		var stdout, stderr bytes.Buffer
 		code := run(writeRepository(t, files), &stdout, &stderr)
 		output := stdout.String() + stderr.String()
-		if code != c.code || !strings.Contains(output, c.want) || c.never != "" && strings.Contains(output, c.never) {
-			t.Errorf("%s: code=%d want %d; output %q lacks %q or reports %q", name, code, c.code, output, c.want, c.never)
+		if code != c.code || c.never != "" && strings.Contains(output, c.never) {
+			t.Errorf("%s: code=%d want %d; output %q reports %q", name, code, c.code, output, c.never)
+		}
+		for _, want := range c.want {
+			if !strings.Contains(output, want) {
+				t.Errorf("%s: output %q lacks %q", name, output, want)
+			}
 		}
 	}
 }
