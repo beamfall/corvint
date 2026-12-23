@@ -296,9 +296,10 @@ a complete executable plan. An absent shared scheme or XCUITest app-host edge is
   binary target behind a URL is placed; a macro target is not. A macro target the scanner sees MUST
   be a unit without paths that keeps its declared dependencies, so a change to one of them reaches
   the targets that use the macro; its own files stay `swift:unmapped-source`, and a macro
-  declaration that was not read raises `swift:package-manifest-unresolved`. An
-  Xcode dependency is placed when its product reference names a remote package or when it is
-  observed.
+  declaration that was not read raises `swift:package-manifest-unresolved`. A manifest may declare
+  one name twice, as in two `#if` branches: declarations that hold no Swift file MUST join the unit
+  of that name instead of repeating it. An Xcode dependency is placed when its product reference
+  names a remote package or when it is observed.
   Xcode targets without a Swift file: a native, aggregate or legacy target that compiles none MUST
   be a `swift:xcode:` unit without paths. It keeps an edge to each target it depends on, to each
   target whose product it links or copies, and to the unit of each C-family source it compiles, so a
@@ -308,6 +309,12 @@ a complete executable plan. An absent shared scheme or XCUITest app-host edge is
   Nothing is placed by the name of such a target or of a macro, so a dependency on one still bears
   `swift:unresolved-dependency`. A legacy target that another target depends on raises
   `swift:dynamic-test-discovery`, as a run-script phase does.
+  Linked products, for every Xcode target: a linked or copied file reference in
+  `BUILT_PRODUCTS_DIR` that is not itself the recorded product of a target MUST give an edge to each
+  other target, in any project, whose product has that file name. When there is none, it is a
+  dependency the graph cannot place, on a target of another project or a package product, and also
+  gives an edge to each target whose product is not recorded. A reference below another source tree,
+  such as `SDKROOT`, raises nothing.
   A launcher that bears `swift:unresolved-process-launch` MUST have an edge to every executable
   target, because the entry alone would never be reached from one. A package clause that leads
   outside the root raises `swift:cross-repository-package` even with a comment inside it.
@@ -324,11 +331,12 @@ a complete executable plan. An absent shared scheme or XCUITest app-host edge is
   a changed `module.modulemap` belongs to no unit and keeps its own unknown. Before this rule such a
   target and its edges were dropped, so a change to a Swift target behind an Objective-C target
   selected nothing and reported no unknown. Known unknowns: a header search path outside the target
-  directory is covered only by the C-family include edges. Whether a remote package really holds a
-  product is not checked. Non-goals: a target that mixes Swift and
-  C-family files, Objective-C analysis of any kind (an Xcode target without Swift files passes
-  changes on and no more), and which tests an Objective-C test target holds. Rollback: skip
-  targets with no Swift file in `observePackage` again and drop the call to `linkDeclared`.
+  directory is covered only by the C-family include edges. A framework named only in `OTHER_LDFLAGS`
+  is not seen. Whether a remote package really holds a product is not checked. Non-goals: a target
+  that mixes Swift and C-family files, Objective-C analysis of any kind (an Xcode target without
+  Swift files passes changes on and no more), and which tests an Objective-C test target holds.
+  Rollback: skip targets with no Swift file in `observePackage` again and drop the call to
+  `linkDeclared`.
 - `SATS-V0-771`: (proposed 2026-12-22; V1-5826; delivery experimental) The permanent
   `cfamily:link-graph-unmodelled` entry MUST bear on every plan with a changed path no plugin owns,
   as before, and its hint MUST name the files whose code may read that path. Those are all files the
@@ -473,7 +481,7 @@ Go/Python behavior remain unchanged.
 | `SATS-V0-764` | `SiteScopedFrontiers` in `internal/liveverify/affected/swift/frontier_reach.go`; `frontierUnknowns` in `internal/liveverify/affected/select.go`; `observePackage`/`materialize` in `internal/liveverify/affected/swift/swift.go` | `TestSiteScopedFrontiersBearOnlyWhenReached_SATSV0764`, `TestCrossRepositoryPackageIsANamedFrontier_SATSV0761`, `TestFrontierReachHoldsForUnownedPaths_AFPV0511` |
 | `SATS-V0-765` | `claimPaths` and `linkExecutables` in `internal/liveverify/affected/swift/swift.go`; `testSwiftWholePackages` in `cmd/corvint/test.go` | `TestPackageWideEntries_SATSV0765`, `TestCrossPackageOverlapIsNotPackageWide_SATSV0765`, `TestPackageOverlapSurvivesAnEarlierOuterClaim_SATSV0765` |
 | `SATS-V0-766` | `describePackage`, `runDescribe` and `ToolchainIdentity` in `internal/liveverify/affected/swift/describe.go`; `describeSandbox` in `describe_darwin.go` and `describe_other.go` | `TestDescribeEnvironmentAndCancellation_SATSV0766`, `TestDescribeRefusedWithoutSandbox_SATSV0766`, `TestDescribedPackage_SATSV0766`, `TestDescribeLeavesRepositoryUnmodified_SATSV0766`, `TestDescribeFailureFallsBack_SATSV0766`, `TestDescribedManifestReadsStayUnresolved_SATSV0766`, `TestDescribeTimeoutKillsTheProcessGroup_SATSV0766`, `TestDescribeKillsTheProcessGroupOnSuccess_SATSV0766`, `TestProcessRunningSeesZombiesAsStopped_SATSV0766`, `TestDescribeRunsWithoutTheCallersTerminal_SATSV0766`, `TestDescribeManifestChildrenStopAtTheCPULimit_SATSV0766`, `TestToolchainIdentityKeysTheCompilerBehindTheShim_SATSV0766`, `TestDescribeCannotWriteTheXcrunCache_SATSV0766`, `TestDescribeReadsOnlyMobileDeviceBelowLibraryApple_SATSV0766` (both macOS) |
-| `SATS-V0-770` | `nonSwiftTarget` and `packageTargetRoot` in `internal/liveverify/affected/swift/swift.go`; `observeProject` there; `linkDeclared`, `places` and `macroTargets` in `declared_dependencies.go` | `TestCFamilyTargetsKeepDependencyEdges_SATSV0770`, `TestCFamilyTargetUncertaintyStaysUnknown_SATSV0770`, `TestObjectiveCTestTargetIsANamedFrontier_SATSV0770`, `TestLocalPackageProductsReachTheirTargets_SATSV0770`, `TestUnplacedDependencyIsANamedFrontier_SATSV0770`, `TestSwiftTargetDependenciesArePlaced_SATSV0770`, `TestDescribedProductsPlaceDependencies_SATSV0770`, `TestXcodeDependenciesArePlaced_SATSV0770`, `TestTargetsUseSwiftPMDefaultDirectories_SATSV0770`, `TestAMissingTargetDirectoryIsNotEmpty_SATSV0770`, `TestCFamilyLaunchersReachTheExecutable_SATSV0770`, `TestUnreadableCFamilySourceIsANamedFrontier_SATSV0770`, `TestUnreadProductsReachTheirDependents_SATSV0770`, `TestDescribedDependencyOnUnreadProducts_SATSV0770`, `TestDescribeFallbackReachesUnreadProducts_SATSV0770`, `TestMacroTargetsPassDependenciesOn_SATSV0770`, `TestUnresolvedLauncherIsReachedByExecutables_SATSV0770`, `TestUnreadableLauncherIsPluginWide_SATSV0770`, `TestCommentedOutsidePackageIsNamed_SATSV0770`, `TestXcodeTargetWithoutSwiftKeepsTheChain_SATSV0770`, `TestXcodeObjectiveCUncertaintyIsNamed_SATSV0770` |
+| `SATS-V0-770` | `nonSwiftTarget` and `packageTargetRoot` in `internal/liveverify/affected/swift/swift.go`; `observeProject` there; `linkDeclared`, `linkProducts`, `mergeRepeated`, `places` and `macroTargets` in `declared_dependencies.go` | `TestCFamilyTargetsKeepDependencyEdges_SATSV0770`, `TestCFamilyTargetUncertaintyStaysUnknown_SATSV0770`, `TestObjectiveCTestTargetIsANamedFrontier_SATSV0770`, `TestLocalPackageProductsReachTheirTargets_SATSV0770`, `TestUnplacedDependencyIsANamedFrontier_SATSV0770`, `TestSwiftTargetDependenciesArePlaced_SATSV0770`, `TestDescribedProductsPlaceDependencies_SATSV0770`, `TestXcodeDependenciesArePlaced_SATSV0770`, `TestTargetsUseSwiftPMDefaultDirectories_SATSV0770`, `TestAMissingTargetDirectoryIsNotEmpty_SATSV0770`, `TestCFamilyLaunchersReachTheExecutable_SATSV0770`, `TestUnreadableCFamilySourceIsANamedFrontier_SATSV0770`, `TestUnreadProductsReachTheirDependents_SATSV0770`, `TestDescribedDependencyOnUnreadProducts_SATSV0770`, `TestDescribeFallbackReachesUnreadProducts_SATSV0770`, `TestMacroTargetsPassDependenciesOn_SATSV0770`, `TestUnresolvedLauncherIsReachedByExecutables_SATSV0770`, `TestUnreadableLauncherIsPluginWide_SATSV0770`, `TestCommentedOutsidePackageIsNamed_SATSV0770`, `TestXcodeTargetWithoutSwiftKeepsTheChain_SATSV0770`, `TestXcodeObjectiveCUncertaintyIsNamed_SATSV0770`, `TestXcodeCFamilySourcesAreCanonical_SATSV0770`, `TestRepeatedPackageTargetsAreOneUnit_SATSV0770`, `TestXcodeProductsAreMatchedByFileName_SATSV0770` |
 | `SATS-V0-771` | `possibleReaders` in `internal/liveverify/affected/cfamily/cfamily.go`; `frontierUnknowns` in `internal/liveverify/affected/select.go` | `TestLinkGraphFrontierNamesItsPossibleReader_SATSV0771`, `TestNoTextRemovesTheLinkGraphFrontier_SATSV0771`, `TestPossibleReadersAreBounded_SATSV0771`, `TestPossibleReadersSurviveTheGraphCache_SATSV0771` |
 | `SATS-V0-772` | `readUnmappedDeclaration` and `importDefect` in `internal/liveverify/affected/swift/unmapped_sources.go`; `ReadBounded` in `internal/liveverify/affected/source.go` | `TestDefectiveDeclarationKeepsThePluginWideEntry_SATSV0772`, `TestUndeclaredImportFormsRefuse_SATSV0772`, `TestEveryImportSpellingIsReadOrRefused_SATSV0772`, `TestImportedModulesReadQuotedNamesAndEveryKind_SATSV0772`, `TestSourceReadBoundedRefusesALinkedParent_SATSV0772`, `TestSharedModuleNameReadsEveryTarget_SATSV0772`, `TestUnreadableAndIdleDeclarations_SATSV0772` |
 | `SATS-V0-773` | `declaredDirectories` in `internal/liveverify/affected/swift/unmapped_sources.go`; `ResolutionInput` in `frontier_reach.go` | `TestDeclaredDirectoryBearsOnlyWhenItsReadsAreReached_SATSV0773`, `TestChangeInsideDeclaredDirectoryKeepsItsUnknown_SATSV0773`, `TestUncoveredUnmappedSourceStaysPluginWide_SATSV0773` |

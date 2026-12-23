@@ -2,6 +2,7 @@
 package swift
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -307,6 +308,127 @@ func TestXcodeObjectiveCUncertaintyIsNamed_SATSV0770(t *testing.T) {
 	gone := xcodeChain(t, strings.Replace(objcFramework, "#32", "#35", 1), "")
 	if _, plan := selectedSwift(t, gone, "O.m"); len(plan.Unknown) == 0 {
 		t.Error("a change to a source outside the target is silent")
+	}
+}
+
+// SATS-V0-770: the C-family sources of an Xcode target give one canonical
+// list, whatever the order of their object ids and however often a file is
+// referenced. Otherwise the whole graph is refused.
+func TestXcodeCFamilySourcesAreCanonical_SATSV0770(t *testing.T) {
+	const framework = `#41 = { isa = PBXNativeTarget; name = ObjC; buildPhases = (#38, ); dependencies = (#50, ); productType = "com.apple.product-type.framework"; };
+#60 = { isa = PBXBuildFile; fileRef = #61; };
+#62 = { isa = PBXBuildFile; fileRef = #63; };
+#38 = { isa = PBXSourcesBuildPhase; files = (#60, #62, ); };
+`
+	for name, second := range map[string]string{"ids out of path order": "A.m", "two references to one file": "B.m"} {
+		root := xcodeChain(t, framework+`#61 = { isa = PBXFileReference; path = B.m; sourceTree = SOURCE_ROOT; };
+#63 = { isa = PBXFileReference; path = `+second+`; sourceTree = SOURCE_ROOT; };`, "")
+		writeTree(t, root, map[string]string{"A.m": "int a;\n", "B.m": "int b;\n"})
+		for _, dirty := range []string{"Lib.swift", second} {
+			reaches(t, name, root, dirty, "swift:xcode:App.xcodeproj/AppTests", false)
+		}
+	}
+}
+
+// SATS-V0-770: a manifest may declare a name twice, in two #if branches. The
+// graph is still built, and a change behind either declaration reaches the
+// target that uses the name.
+func TestRepeatedPackageTargetsAreOneUnit_SATSV0770(t *testing.T) {
+	const (
+		library = `.target(name: "Part", dependencies: ["Inner"], path: "Part")`
+		binary  = `.binaryTarget(name: "Part", path: "Part.xcframework")`
+		macro   = `.macro(name: "Part", dependencies: ["Inner"])`
+		swift   = `.target(name: "Part", path: "SwiftPart")`
+	)
+	for name, pair := range map[string][2]string{
+		"binary and C":    {binary, library},
+		"C and binary":    {library, binary},
+		"C twice":         {library, `.target(name: "Part", dependencies: [.product(name: "Gone", package: "Gone")], path: "Other")`},
+		"Swift and C":     {swift, library},
+		"macro twice":     {macro, `.macro(name: "Part")`},
+		"macro and C":     {macro, `.target(name: "Part", path: "Other")`},
+		"binary, plain":   {library, `.binaryTarget(name: "Part", url: "https://example.invalid/p.zip", checksum: "0")`},
+		"macro and Swift": {macro, swift},
+	} {
+		root := t.TempDir()
+		writeTree(t, root, map[string]string{
+			"Package.swift": "import PackageDescription\nvar targets: [Target] = []\n#if os(Linux)\ntargets = [" + pair[0] + "]\n#else\ntargets = [" + pair[1] + "]\n#endif\n" +
+				`let package = Package(name: "Kit", targets: targets + [.target(name: "Inner"), .testTarget(name: "KitTests", dependencies: ["Part"])])` + "\n",
+			"Sources/Inner/I.swift":  "public let inner = 1\n",
+			"Part/p.c":               "int p;\n",
+			"Other/o.c":              "int o;\n",
+			"Part.xcframework/p.h":   "int p;\n",
+			"SwiftPart/P.swift":      "public let part = 1\n",
+			"Tests/KitTests/K.swift": "import XCTest\nfinal class KitTests: XCTestCase { func testKit() {} }\n",
+		})
+		reaches(t, name, root, "Sources/Inner/I.swift", "swift:spm:./KitTests", false)
+		if name != "C twice" {
+			continue
+		}
+		reaches(t, name, root, "Part/p.c", "swift:spm:./KitTests", false)
+		reaches(t, name, root, "Other/o.c", "swift:spm:./KitTests", false)
+		if _, plan := selectedSwift(t, root, "Other/o.c"); !bears(plan, FrontierUnresolvedDependency) {
+			t.Errorf("%s: unknown %+v, want the second declaration's unplaced product", name, plan.Unknown)
+		}
+	}
+}
+
+// SATS-V0-770: a built product named by a plain file reference reaches the
+// targets that make a product of that file name, in every project. One that no
+// target makes is an unknown, and still reaches what it may mean.
+func TestXcodeProductsAreMatchedByFileName_SATSV0770(t *testing.T) {
+	const (
+		appTests = "swift:xcode:App.xcodeproj/AppTests"
+		linking  = `#41 = { isa = PBXNativeTarget; name = ObjC; buildPhases = (#32, #38, ); dependencies = (); productType = "com.apple.product-type.framework"; };
+`
+		tool = `#47 = { isa = PBXLegacyTarget; name = Tool; buildPhases = (); dependencies = (#50, ); };`
+		link = `#38 = { isa = PBXFrameworksBuildPhase; files = (#60, ); };
+#60 = { isa = PBXBuildFile; fileRef = #61; };
+#61 = { isa = PBXFileReference; path = %; };
+`
+	)
+	for name, fixture := range map[string]struct {
+		middle, reference, dirty string
+		placed                   bool
+	}{
+		"other project's product":   {linking, "Far.framework; sourceTree = BUILT_PRODUCTS_DIR", "Far.swift", true},
+		"in a directory":            {linking, "PackageFrameworks/Far.framework; sourceTree = BUILT_PRODUCTS_DIR", "Far.swift", true},
+		"second reference":          {linking, "Lib.framework; sourceTree = BUILT_PRODUCTS_DIR", "Lib.swift", true},
+		"Swift tests, no import":    {"", "Far.framework; sourceTree = BUILT_PRODUCTS_DIR", "Far.swift", true},
+		"no such product":           {linking, "Gone.framework; sourceTree = BUILT_PRODUCTS_DIR", "Far.swift", false},
+		"Swift tests, no product":   {"", "Gone.framework; sourceTree = BUILT_PRODUCTS_DIR", "Far.swift", false},
+		"perhaps an unrecorded one": {linking + tool, "libgone.a; sourceTree = BUILT_PRODUCTS_DIR", "Lib.swift", false},
+		"only its own":              {"", "AppTests.xctest; sourceTree = BUILT_PRODUCTS_DIR", "Far.swift", false},
+		"a system framework":        {"", "System/Library/Frameworks/UIKit.framework; sourceTree = SDKROOT", "AppTests.swift", true},
+		"a developer framework":     {"", "Library/Frameworks/XCTest.framework; sourceTree = DEVELOPER_DIR", "AppTests.swift", true},
+	} {
+		root := xcodeChain(t, fixture.middle, strings.Replace(link, "%", fixture.reference, 1))
+		app, far := readFixture(t, root, "App.xcodeproj/project.pbxproj"), readFixture(t, root, "Far.xcodeproj/project.pbxproj")
+		// Every target but Tool records its product.
+		for index, target := range []string{"ObjC", "AppTests", "Alone", "AloneTests"} {
+			id := fmt.Sprintf("%s7%d", xcodeID, index)
+			app = strings.Replace(app, "name = "+target+";", "name = "+target+"; productReference = "+id+";", 1) +
+				"\n" + id + " = { isa = PBXFileReference; path = " + target + ".xctest; sourceTree = BUILT_PRODUCTS_DIR; };\n"
+		}
+		if fixture.middle == "" {
+			app = strings.Replace(app, "31, ); dependencies = ("+xcodeID+"51, );", "31, "+xcodeID+"38, ); dependencies = ();", 1)
+		}
+		const farID = "BBBBBBBBBBBBBBBBBBBBBB"
+		far = strings.Replace(far, "name = Far;", "name = Far; productReference = "+farID+"16;", 1) +
+			farID + "16 = { isa = PBXFileReference; path = Far.framework; sourceTree = BUILT_PRODUCTS_DIR; };\n"
+		writeTree(t, root, map[string]string{"App.xcodeproj/project.pbxproj": app, "Far.xcodeproj/project.pbxproj": far})
+		reaches(t, name, root, fixture.dirty, appTests, false)
+		// AppTests always bears the entry for ObjC, a target without Swift.
+		if _, plan := selectedSwift(t, root, fixture.dirty); fixture.middle == "" && bears(plan, FrontierUnresolvedDependency) == fixture.placed {
+			t.Errorf("%s: placed %v, unknown %+v", name, fixture.placed, plan.Unknown)
+		}
+		// Only an unplaced product may be a package's.
+		if got, _ := selectedSwift(t, root, "Local/Sources/Inner/I.swift"); slices.Contains(got, appTests) == fixture.placed {
+			t.Errorf("%s: placed %v, a package's change selected %q", name, fixture.placed, got)
+		}
+		if got, plan := selectedSwift(t, root, "Alone.swift"); !slices.Equal(got, []string{"swift:xcode:App.xcodeproj/AloneTests"}) || bears(plan, FrontierUnresolvedDependency) {
+			t.Errorf("%s: an unrelated change selected %q, unknown %+v", name, got, plan.Unknown)
+		}
 	}
 }
 

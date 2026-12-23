@@ -2,6 +2,7 @@
 package swift
 
 import (
+	"maps"
 	"path"
 	"regexp"
 	"slices"
@@ -205,6 +206,76 @@ func declaredProducts(text, mask string) (map[string][]string, bool) {
 		}
 	}
 	return products, true
+}
+
+// mergeRepeated joins a SwiftPM unit without files to the one with its id. A
+// manifest may declare a name twice, in two #if branches, and a graph with a
+// repeated id is refused for every language (SATS-V0-770). Two targets that
+// both hold Swift files are still refused.
+func mergeRepeated(candidates []candidate) []candidate {
+	kept := make([]candidate, 0, len(candidates))
+	byID := make(map[string]int, len(candidates))
+	for _, pathless := range []bool{false, true} {
+		for _, candidate := range candidates {
+			if (len(candidate.unit.Sources)+len(candidate.unit.Tests) == 0) != pathless {
+				continue
+			}
+			index, repeated := byID[candidate.unit.ID]
+			if !pathless || !repeated {
+				byID[candidate.unit.ID] = len(kept)
+				kept = append(kept, candidate)
+				continue
+			}
+			first := &kept[index]
+			if first.from == nil {
+				first.from = candidate.from
+			}
+			first.unit.PathImports = uniqueSorted(slices.Concat(first.unit.PathImports, candidate.unit.PathImports))
+			maps.Copy(first.rawImports, candidate.rawImports)
+			maps.Copy(first.frontier, candidate.frontier)
+			first.declared = append(first.declared, candidate.declared...)
+			first.launchNames = append(first.launchNames, candidate.launchNames...)
+			first.launches += candidate.launches
+			first.executable = first.executable || candidate.executable
+			first.spawns = first.spawns || candidate.spawns
+			first.partial = first.partial && candidate.partial
+		}
+	}
+	return kept
+}
+
+// linkProducts gives an Xcode target an edge to each target, in any project,
+// that makes a product of the file name it links or copies (SATS-V0-770): a
+// workspace names a sibling project's framework by a plain file reference. A
+// name no other target makes is a dependency on something not observed.
+func linkProducts(candidates []candidate) {
+	producers := map[string][]int{}
+	for index, candidate := range candidates {
+		if candidate.project != "" {
+			producers[candidate.product] = append(producers[candidate.product], index)
+		}
+	}
+	link := func(index int, product string) bool {
+		linked := false
+		for _, producer := range producers[product] {
+			if producer != index {
+				candidates[index].rawImports[candidates[producer].module] = true
+				linked = true
+			}
+		}
+		return linked
+	}
+	for index := range candidates {
+		for _, product := range candidates[index].links {
+			if product != "" && link(index, product) {
+				continue
+			}
+			// It may be made by a target whose product is not known, by any
+			// other project, or by a package.
+			link(index, "")
+			candidates[index].declared = append(candidates[index].declared, declaredDependency{}, declaredDependency{product: true})
+		}
+	}
 }
 
 // linkDeclared gives each target an edge to every target of a product it
