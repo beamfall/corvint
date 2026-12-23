@@ -75,6 +75,11 @@ target now also has an edge to every other target of its project. Comparing expa
 would be narrower, but the plugin does not read them. The review's four other gaps are known
 unknowns of `SATS-V0-770`.
 
+A fifth review found that a match elsewhere still hid the project's own target. On a match, the
+linking target now also has an edge to each target of its project that records no product, a name
+with a build setting, or a name that differs only in case or extension. The match stays placed, so
+these edges bring no entry. What a match can still hide is stated in `SATS-V0-770`.
+
 ## xcrun's cache file in the describe sandbox (V1-5824, `SATS-V0-766`)
 
 The ticket's compile error does not reproduce at the base commit: the CPU-limit fixture already

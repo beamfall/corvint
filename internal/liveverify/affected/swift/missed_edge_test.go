@@ -444,6 +444,64 @@ func TestXcodeProductsAreMatchedByFileName_SATSV0770(t *testing.T) {
 	}
 }
 
+// SATS-V0-770: another target that records the linked file name does not hide a
+// target of the same project that may make the product too.
+func TestAMatchKeepsTheProjectsOwnProducts_SATSV0770(t *testing.T) {
+	const (
+		appTests = "swift:xcode:App.xcodeproj/AppTests"
+		farID    = "BBBBBBBBBBBBBBBBBBBBBB"
+		link     = `#38 = { isa = PBXFrameworksBuildPhase; files = (#60, ); };
+#60 = { isa = PBXBuildFile; fileRef = #61; };
+#61 = { isa = PBXFileReference; path = Lib.framework; sourceTree = BUILT_PRODUCTS_DIR; };
+`
+	)
+	for _, own := range []bool{false, true} {
+		for recorded, reached := range map[string]bool{
+			"":                            true,
+			`"$(PRODUCT_NAME).framework"`: true,
+			`"${PRODUCT_NAME}.framework"`: true,
+			"lib.framework":               true,
+			"Lib.a":                       true,
+			"Other.framework":             false, // a known unknown
+		} {
+			name := fmt.Sprintf("Lib records %q, own project matches %v", recorded, own)
+			root := xcodeChain(t, "", link)
+			app, far := readFixture(t, root, "App.xcodeproj/project.pbxproj"), readFixture(t, root, "Far.xcodeproj/project.pbxproj")
+			app = strings.Replace(app, "31, ); dependencies = ("+xcodeID+"51, );", "31, "+xcodeID+"38, ); dependencies = ();", 1)
+			if recorded == "" {
+				app = strings.Replace(app, "productReference = "+xcodeID+"16; ", "", 1)
+			} else {
+				app = strings.Replace(app, "16 = { isa = PBXFileReference; path = Lib.framework;", "16 = { isa = PBXFileReference; path = "+recorded+";", 1)
+			}
+			alone, matching := "Alone.framework", "Far.swift"
+			if own {
+				alone, matching = "Lib.framework", "Alone.swift"
+			} else {
+				far = strings.Replace(far, "name = Far;", "name = Far; productReference = "+farID+"16;", 1) +
+					farID + "16 = { isa = PBXFileReference; path = Lib.framework; sourceTree = BUILT_PRODUCTS_DIR; };\n"
+			}
+			for id, target := range map[string]string{"70": "Alone", "71": "AloneTests"} {
+				product := alone
+				if target == "AloneTests" {
+					product = "AloneTests.xctest"
+				}
+				app = strings.Replace(app, "name = "+target+";", "name = "+target+"; productReference = "+xcodeID+id+";", 1) +
+					"\n" + xcodeID + id + " = { isa = PBXFileReference; path = " + product + "; sourceTree = BUILT_PRODUCTS_DIR; };\n"
+			}
+			writeTree(t, root, map[string]string{"App.xcodeproj/project.pbxproj": app, "Far.xcodeproj/project.pbxproj": far})
+			reaches(t, name, root, matching, appTests, false)
+			got, plan := selectedSwift(t, root, "Lib.swift")
+			if slices.Contains(got, appTests) != reached || bears(plan, FrontierUnresolvedDependency) {
+				t.Errorf("%s: a change to Lib selected %q, unknown %+v, want AppTests %v", name, got, plan.Unknown, reached)
+			}
+			// A target that records an unrelated name stays unreached.
+			if got, _ := selectedSwift(t, root, "Alone.swift"); slices.Contains(got, appTests) != own {
+				t.Errorf("%s: a change to Alone selected %q", name, got)
+			}
+		}
+	}
+}
+
 func readFixture(t *testing.T, root, relative string) string {
 	t.Helper()
 	body, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(relative)))

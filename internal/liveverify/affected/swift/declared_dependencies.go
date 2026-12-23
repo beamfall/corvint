@@ -249,7 +249,8 @@ func mergeRepeated(candidates []candidate) []candidate {
 // workspace names a sibling project's framework by a plain file reference. A
 // name no other target makes may hold a build setting, or be a product of this
 // project under another name, so it reaches every other target of the project
-// and is a dependency on something not observed.
+// and is a dependency on something not observed. A match may still be the wrong
+// target, so it also reaches those of the project that mayMake the product.
 func linkProducts(candidates []candidate) {
 	producers := map[string][]int{}
 	for index, candidate := range candidates {
@@ -266,18 +267,26 @@ func linkProducts(candidates []candidate) {
 					linked = true
 				}
 			}
-			if linked {
-				continue
-			}
 			for other := range candidates {
-				if other != index && candidates[other].project == candidates[index].project {
+				if other != index && candidates[other].project == candidates[index].project &&
+					(!linked || mayMake(candidates[other].product, product)) {
 					candidates[index].rawImports[candidates[other].module] = true
 				}
 			}
-			// It may also be made by any other project, or by a package.
-			candidates[index].declared = append(candidates[index].declared, declaredDependency{}, declaredDependency{product: true})
+			if !linked {
+				// It may also be made by any other project, or by a package.
+				candidates[index].declared = append(candidates[index].declared, declaredDependency{}, declaredDependency{product: true})
+			}
 		}
 	}
+}
+
+// mayMake reports whether a target that records the first file name may make
+// the product of the second: it records none, its name holds a build setting,
+// or the two differ only in case or extension.
+func mayMake(recorded, product string) bool {
+	return recorded == "" || strings.Contains(recorded, "$") ||
+		strings.EqualFold(strings.TrimSuffix(recorded, path.Ext(recorded)), strings.TrimSuffix(product, path.Ext(product)))
 }
 
 // linkDeclared gives each target an edge to every target of a product it
