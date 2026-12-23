@@ -14,7 +14,8 @@ import (
 
 const (
 	recordProfile = "taskman-conformance/1"
-	// minimumProcesses is the least number of concurrent agents (TIN-V1-002, TCF-V1-006).
+	// minimumProcesses is the least number of concurrent agents (TIN-V1-002, and requirement 6 of
+	// change tasks-conformance).
 	minimumProcesses = 8
 
 	passed = "PASSED"
@@ -22,12 +23,14 @@ const (
 	notRun = "NOT_RUN"
 )
 
-// recordChecks are the checks a record holds, one each (TCF-V1-004 to 008).
+// recordChecks are the checks a record holds, one each (requirements 4 to 8 of change
+// tasks-conformance).
 var recordChecks = []string{"release-commit", "trace", "command-output", "concurrency", "recovery", "receipt-audit", "read-times"}
 
-// recoveryPoints are the writes the recovery run interrupts (TCF-V1-007), each with every file it
-// publishes, in order: the run kills the write before each one. The list equals the producer's own. It is
-// fixed here, so that a record cannot choose what it is measured against.
+// recoveryPoints are the writes the recovery run interrupts (requirement 7 of change
+// tasks-conformance), each with every file it publishes, in order: the run kills the write before
+// each one. The list equals the producer's own. It is fixed here, so that a record cannot choose what
+// it is measured against.
 var recoveryPoints = map[string][]string{
 	"ticket create": {"RECEIPT", "POST", "POST", "POST", "HEAD", cacheRead, cacheBase, cacheWriter},
 	"claim":         {cacheRead, cacheBase, cacheWriter, "RECEIPT", "POST", "POST", "POST", "HEAD"},
@@ -43,7 +46,7 @@ const (
 )
 
 // conformanceRecord is the taskman-conformance/1 record that the corvint-tasks development command
-// tasks-conformance writes (TCF-V1-008). A member this check does not know is refused, so a record of
+// tasks-conformance writes (requirement 8 of the change of that name). A member this check does not know is refused, so a record of
 // another shape never passes.
 type conformanceRecord struct {
 	Profile     string `json:"profile"`
@@ -121,7 +124,8 @@ type conformanceRecord struct {
 		Path   string `json:"path"`
 		SHA256 string `json:"sha256"`
 	} `json:"contract"`
-	// Separate names evidence other records carry, such as the trial (TCF-V1-009).
+	// Separate names evidence other records carry, such as the trial (requirement 9 of change
+	// tasks-conformance).
 	Separate []struct {
 		Requirement string `json:"requirement"`
 		Status      string `json:"status"`
@@ -409,8 +413,8 @@ func (c *recordCheck) runs(r conformanceRecord) {
 	}
 }
 
-// pendingNotAllowed returns the points at which write may not stay pending after a kill. TCF-V1-007
-// lets an interrupted write report REDO_PENDING once its receipt is committed: before each file
+// pendingNotAllowed returns the points at which write may not stay pending after a kill.
+// Requirement 7 of change tasks-conformance lets an interrupted write report REDO_PENDING once its receipt is committed: before each file
 // published after RECEIPT, up to HEAD. A point is only the role of a file, so a write left pending
 // before a POST ahead of its receipt looks like an allowed one until there are too many of them.
 func pendingNotAllowed(write string, pending []string) []string {
@@ -432,8 +436,8 @@ func without(list, remove []string) (rest []string) {
 	return rest
 }
 
-// files compares the digests in the record with the vendored pins (TCF-V1-008). A file this
-// repository does not pin is not compared.
+// files compares the digests in the record with the vendored pins (requirement 8 of change
+// tasks-conformance). A file this repository does not pin is not compared.
 func (c *recordCheck) files(r conformanceRecord, pin pinDocument) {
 	reported := map[string]string{}
 	for _, f := range r.Contract {
