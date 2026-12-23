@@ -39,8 +39,8 @@ var (
 	// separatorValue declares a name as text with a separator in it.
 	separatorValue = regexp.MustCompile(`\b(?:val|var|def|String|char)\s+([A-Za-z_]\w*)\s*(?::\s*\w+\s*)?=\s*`)
 	// templateName is a template at the start of the rest of a string: File's
-	// separator, or a name.
-	templateName = regexp.MustCompile(`^\$\{?\s*(?:(?:java\.io\.)?File\.separator|([A-Za-z_]\w*))`)
+	// separator, text with a separator in it, or a name.
+	templateName = regexp.MustCompile(`^\$\{?\s*(?:["'][^"'\n]*[/\\]|(?:java\.io\.)?File\.separator|([A-Za-z_]\w*))`)
 	versionText  = regexp.MustCompile(`^(?:project\s*\.\s*|rootProject\s*\.\s*)?(?:version|group)(?:\s*\.\s*toString\(\s*\))?$`)
 )
 
@@ -132,7 +132,8 @@ func textCalls(build string, literals *literalScan, separators map[string]bool, 
 		if versionText.MatchString(receiver) && !literals.boundAnywhere("version") && !literals.boundAnywhere("group") {
 			return false
 		}
-		if len(quotedIn(block).outer) > 0 {
+		// replace(regex) { other } inserts what the block gives.
+		if len(quotedIn(block).outer) > 0 || block != "" && keptArgument.MatchString(name) && len(arguments) < 2 {
 			return true
 		}
 		inserted := arguments

@@ -49,7 +49,7 @@ func messageText(build string, start, end int, literals *literalScan) bool {
 		}
 		head := strings.TrimRight(build[:opener], " \t")
 		if m := messageCall.FindStringSubmatch(head[max(0, len(head)-256):]); m != nil {
-			return !declared(m[1:]...)
+			return !declared(m[1:]...) && !(m[1] != "" && !strings.Contains(m[0], "System") && ownPrinter(literals, opener))
 		}
 		if head == "" || strings.IndexByte("(,+", head[len(head)-1]) >= 0 {
 			size := closerOf(build[opener+1:])
@@ -71,7 +71,7 @@ func messageText(build string, start, end int, literals *literalScan) bool {
 	if m == nil && opener >= 0 {
 		m = messageSetting.FindStringSubmatch(literals.code()[opener:start])
 	}
-	if m == nil || declared(m[2]) {
+	if m == nil || declared(m[2]) || strings.HasPrefix(m[2], "print") && ownPrinter(literals, start) {
 		return false
 	}
 	// description = "$p/core" is a message until the build reads it back.
@@ -85,8 +85,23 @@ func messageText(build string, start, end int, literals *literalScan) bool {
 	uses := compiled(`\b`+name+`\b`).FindAllStringIndex(literals.code(), -1)
 	set := compiled(`\b`+name+`\s*(?:=(?:[^=]|$)|\(|\.\s*set\s*\(|[ \t]+["'])`).FindAllStringIndex(literals.code(), -1)
 	bound := compiled(`\b(?:val|var|def|fun)\s+` + name + `\b`).MatchString(literals.code())
-	return !bound && len(uses) == len(set)
+	asked := compiled(`["']` + name + `["']|\bget` + strings.ToUpper(name[:1]) + name[1:] + `\b`).MatchString(build)
+	return !bound && !asked && len(uses) == len(set)
 }
+
+// ownPrinter reports whether at lies in a block whose receiver can have a
+// println of its own, which writes to a file: file.printWriter().run { ... }.
+func ownPrinter(literals *literalScan, at int) bool {
+	for at = enclosingOpener(literals, at); at >= 0; at = enclosingOpener(literals, at) {
+		if literals.text[at] == '{' && receiverBlock.MatchString(emptied(strings.TrimRight(literals.code()[:at], " \t"))) {
+			return true
+		}
+	}
+	return false
+}
+
+// receiverBlock ends before a block that takes any value as its receiver.
+var receiverBlock = regexp.MustCompile(`\b(?:run|apply|with\s*\(\s*\))$`)
 
 // formatted widens a format string from start to end to the call that fills
 // it in.
@@ -123,6 +138,16 @@ func boundText(expression string, literals *literalScan) string {
 				continue
 			}
 			seen[name] = true
+			// ui = rootDir gives a var its value later, and a call gives what
+			// its function returns.
+			for _, m := range compiled(`(?:^|[\n;{}]|->)\s*`+regexp.QuoteMeta(name)+`\s*=`).FindAllStringIndex(code, -1) {
+				if m[1] < len(code) && code[m[1]] != '=' {
+					queue = append(queue, build[m[1]:expressionEnd(build, m[1])])
+				}
+			}
+			for _, m := range compiled(`\bfun\s+(?:<[^>\n]*>\s*)?(?:[\w<>?]+\.)*`+regexp.QuoteMeta(name)+`\s*\(`).FindAllStringIndex(code, -1) {
+				queue = append(queue, build[m[0]:expressionEnd(build, m[0])])
+			}
 			declared := compiled(`\b(?:val|var|def|String)\s+` + regexp.QuoteMeta(name) + `\s*(?::\s*[\w.<>?, ]+?)?\s*(?:=|\bby\b)`)
 			for _, m := range declared.FindAllStringIndex(code, -1) {
 				queue = append(queue, build[m[1]:expressionEnd(build, m[1])])

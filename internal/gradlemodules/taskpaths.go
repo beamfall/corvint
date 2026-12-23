@@ -138,8 +138,8 @@ var (
 	valueless = regexp.MustCompile(`^\s*(?:tasks|subprojects|allprojects)\b`)
 	// ownBlock is a statement that is itself a block on other projects, and
 	// otherProjects is any use of them.
-	ownBlock      = regexp.MustCompile(`^\s*(?:subprojects|allprojects)\b`)
-	otherProjects = regexp.MustCompile(`\b(?:subprojects|allprojects|getSubprojects|getAllprojects|childProjects|project|configure)\b`)
+	ownBlock      = regexp.MustCompile(`^\s*(?:subprojects|allprojects|gradle\s*\.\s*(?:lifecycle\s*\.\s*)?(?:beforeProject|afterProject|projectsLoaded|projectsEvaluated))\b`)
+	otherProjects = regexp.MustCompile(`\b(?:subprojects|allprojects|getSubprojects|getAllprojects|childProjects|project|configure|beforeProject|afterProject|projectsLoaded|projectsEvaluated)\b`)
 	// valueWrite puts something into the value group 1 names.
 	valueWrite = regexp.MustCompile(`\b([A-Za-z_]\w*)\s*(?:\??\.\s*(?:add|addAll|put|putAll|set|plusAssign|addLast|addFirst|append|getOrPut|computeIfAbsent)\b|\[[^\]\n]*\]\s*\+?=[^=]|\+?=[^=])`)
 	// anyTask is a use of a project's tasks.

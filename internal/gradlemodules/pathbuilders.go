@@ -20,10 +20,12 @@ var (
 	projectReceiver = regexp.MustCompile(`^(?:(?:\w+\s*\??\.\s*)*(?:inputs|outputs|layout|buildDirectory|buildDir)(?:\s*\.\s*(?:asFile|get\(\s*\)))*|project|rootProject)$`)
 	// scopeChild is resolve on the receiver of the block around it.
 	scopeChild = regexp.MustCompile("(?:^|[^\\w.`\\s]|\\bthis\\s*\\.|[^\\w.`\\s]\\s+|\\n\\s*)\\s*(`?resolve`?\\s*)\\(")
-	// joinedTemplate starts a word of a string with a template.
-	joinedTemplate = regexp.MustCompile(`[\s="'(\[:,;](\$(?:\{|([A-Za-z_]\w*)))`)
-	// joinedFormat starts a word of a format string with an argument.
-	joinedFormat = regexp.MustCompile(`[\s="'(\[:,;](%(?:\d+\$)?s)`)
+	// joinedTemplate is a template in a string, and joinedFormat an argument in
+	// a format string. Text before either makes no difference.
+	joinedTemplate = regexp.MustCompile(`(\$(?:\{|([A-Za-z_]\w*)))`)
+	joinedFormat   = regexp.MustCompile(`(%(?:\d+(?:\$|\$\{'\$'\}))?[-#+ 0,(]*\d*(?:\.\d+)?[sS])`)
+	// inURL is text up to a place in a URL; group 1 is the scheme.
+	inURL = regexp.MustCompile(`(?:^|[^\w+.-])([A-Za-z][\w+.-]*)://[^\s"',;]*$`)
 	// joinedPath is the rest of a word that goes on as a path: a separator, or
 	// a name and one. A scheme's "://" makes a URL.
 	joinedPath = regexp.MustCompile(`^(?:(?:[^\s"':;,/\\]|:[^/])+/[^\s"'/]|/|\\\\)`)
@@ -88,9 +90,18 @@ func builtPaths(build string, vouched []string, valid func(string) bool, literal
 		if joinedPath.MatchString(rest) {
 			return true
 		}
-		m := templateName.FindStringSubmatch(rest)
+		m := templateName.FindStringSubmatch(strings.TrimLeft(rest, nameCharacters))
 		return m != nil && (m[1] == "" || separators[m[1]])
 	}
+	// endsURL reports whether the value at i, in the string that starts at
+	// start, is a later part of a URL. Any other text before the value, "-I",
+	// "@", "lib" or a directory, leaves the value to say what the path is: an
+	// absolute one or one with .. in it leaves the text behind.
+	endsURL := func(start, i int) bool {
+		m := inURL.FindStringSubmatch(build[start:i])
+		return m != nil && m[1] != "file"
+	}
+
 	for _, m := range siblingPath.FindAllStringIndex(build, -1) {
 		if inText(m[0]) {
 			continue
@@ -126,7 +137,8 @@ func builtPaths(build string, vouched []string, valid func(string) bool, literal
 	// "$p/core/a.txt" is under the directory that p names, not the module.
 	for _, m := range joinedTemplate.FindAllStringSubmatchIndex(build, -1) {
 		span, ok := spanAt(literals.quoted().outer, m[2])
-		if !ok || !inText(m[2]) || build[span[0]] == '\'' {
+		if !ok || !inText(m[2]) || build[span[0]] == '\'' || endsURL(span[0], m[2]) ||
+			escapedAt(build, m[2]) && !strings.HasPrefix(build[span[0]:], `"""`) {
 			continue
 		}
 		from, end := m[2]+1, m[3]
@@ -142,7 +154,7 @@ func builtPaths(build string, vouched []string, valid func(string) bool, literal
 		refuse(m[2], span[0], span[1])
 	}
 	for _, m := range joinedFormat.FindAllStringSubmatchIndex(build, -1) {
-		if span, ok := spanAt(literals.quoted().outer, m[2]); ok && inText(m[2]) && goesOn(build[m[3]:span[1]]) {
+		if span, ok := spanAt(literals.quoted().outer, m[2]); ok && inText(m[2]) && goesOn(build[m[3]:span[1]]) && !endsURL(span[0], m[2]) {
 			if start, end := formatted(build, span[0], span[1], literals); !messageText(build, start, end, literals) {
 				refuse(m[2], span[0], span[1])
 			}
@@ -213,6 +225,9 @@ func builtPaths(build string, vouched []string, valid func(string) bool, literal
 	slices.SortStableFunc(found, func(a, b read) int { return a.at - b.at })
 	return found
 }
+
+// nameCharacters can stand in a name before a separator held in a template.
+const nameCharacters = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-."
 
 // endsWord reports whether a string literal ends in a space or a line end, so
 // that text joined to it starts a word of its own.

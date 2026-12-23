@@ -373,7 +373,7 @@ var (
 	// escapes or templates.
 	plainPath       = regexp.MustCompile(`^[A-Za-z0-9_.\-/ ]+$`)
 	rootSourceValue = regexp.MustCompile(`(?m)\bsrcDirs?\b[^\n;]*\b(?:rootDir|projectDir|layout\s*\.\s*projectDirectory)\s*(?:\.\s*(?:asFile|path)\s*)?(?:[\]),]|$)`)
-	rootReference   = regexp.MustCompile(`\b(?:rootDir|rootProject\.(?:projectDir|rootDir)|rootProject\.layout\.projectDirectory)\b`)
+	rootReference   = regexp.MustCompile(`\b(?:rootDir|rootProject\s*\.\s*(?:projectDir|rootDir)|rootProject\s*\.\s*layout\s*\.\s*projectDirectory)\b`)
 	modelledRoot    = regexp.MustCompile(`^(?:\s*\.\s*resolve\b|\s*\.\s*(?:dir|file)\s*\()`)
 	// chainedPath is a call after a root read that names another path.
 	// It may follow any run of property reads and no-argument calls, as
@@ -729,6 +729,7 @@ func readProject(fsys fs.FS, vouched map[string][]string, vouchedSettings []stri
 	for _, read := range unresolvedReads(rooted, vouchedSettings, validSettingsEntry, coverage{settings: true}) {
 		found.add(original(read.at), "settings reads a path from %q, which is not modelled%s%s", read.text, read.lostIn(), canVouch(read.entry, settingsKey, settingsKey, "it"))
 	}
+	refuseSettingsMembers(found, text)
 	knownNames = refuseNames(found, "settings", text, knownNames)
 	// include(":a:b") also creates :a; a build file of its own there can
 	// configure :a:b from outside it, which is not modelled (GMS-V0-004).
@@ -912,6 +913,10 @@ func readProject(fsys fs.FS, vouched map[string][]string, vouchedSettings []stri
 	if targets, unknown := taskPaths(reached, "", p.dirs); unknown != "" || len(targets) > 0 || unplacedTask(root, reached) || rootTask.MatchString(blocks) || sharesTaskPath(root, p.dirs) {
 		found.add(len(root), "%s names a project or task in a block that configures other projects, which is not modelled", rootName)
 	}
+	refuseMembers(found, rootName, visibleCode(root))
+	if use := givesRoot(root, blocks); use != "" {
+		found.add(len(root), "%s gives other projects %s, a computed root path that is not modelled", rootName, use)
+	}
 	knownNames = refuseNames(found, rootName, root, knownNames)
 	moved := movedFolder.MatchString(rootCode) || movedFolder.MatchString(codeOnly(text))
 	for _, module := range slices.Sorted(maps.Keys(p.dirs)) {
@@ -1030,7 +1035,14 @@ func readProject(fsys fs.FS, vouched map[string][]string, vouchedSettings []stri
 				found.add(loc[0], "%s uses %s as a value, a computed root path that is not modelled", name, build[loc[0]:loc[1]])
 			}
 		}
+		refuseOtherProjects(found, name, build)
 		uses, literals := newCoverage(build), scanLiterals(build)
+		// What another module builds is read under any name the path has
+		// (GMS-V0-025).
+		for _, loc := range literals.spans {
+			read := build[loc[0]+1 : loc[1]-1]
+			p.dependOnBuilt(staticPart(read, joined(build[:loc[0]], build[loc[1]:])), module, false)
+		}
 		key := "gradle.computedReads[" + jsonString(module) + "]"
 		moduleVouched := vouched[module]
 		for _, loc := range rootFile.FindAllStringSubmatchIndex(build, -1) {
@@ -1050,6 +1062,7 @@ func readProject(fsys fs.FS, vouched map[string][]string, vouchedSettings []stri
 					argument = build[open : open+end]
 				}
 				argument = strings.TrimSpace(argument)
+				p.readBelow(build, argument, module)
 				if names(moduleVouched, argument) || uses.covers(loc[0], moduleVouched) {
 					continue
 				}
@@ -1625,11 +1638,11 @@ func refuseLookups(found *refusals, name, build string, vouched []string, key, u
 var (
 	// storedProjects keeps the list of other projects in a value.
 	storedProjects = regexp.MustCompile(`(?:=|\breturn|\()\s*(?:(?:rootProject|project|this)\s*\??\.\s*)?(?:subprojects|allprojects|getSubprojects|getAllprojects|childProjects)\b\s*(?:\n|;|\)\s*(?:\n|;|\.)|$)`)
-	projectList    = regexp.MustCompile(`\b(?:subprojects|allprojects)\b\s*[^\s{]`)
+	projectList    = regexp.MustCompile(`\b(?:subprojects|allprojects)\b\s*[^\s{]|` + projectHook.String())
 	// projectBlock opens a block that configures other projects:
-	// subprojects {, allprojects {, project(":app") { and
-	// configure(subprojects.filter { ... }) {.
-	projectBlock = regexp.MustCompile(`\b(?:subprojects|allprojects|project\s*\(\s*["'][^"'\n]*["']\s*\)|configure\s*\([^{}\n]*\))\s*\{`)
+	// subprojects {, allprojects {, project(":app") {,
+	// configure(subprojects.filter { ... }) { and gradle.beforeProject {.
+	projectBlock = regexp.MustCompile(`\b(?:subprojects|allprojects|(?:beforeProject|afterProject|projectsLoaded|projectsEvaluated)\s*(?:\([^{}\n]*\))?|project\s*\(\s*["'][^"'\n]*["']\s*\)|configure\s*\([^{}\n]*\))\s*\{`)
 	// rootAnchored ends a call that resolves its first argument against
 	// the root project: rootProject.file( or rootDir.resolve(.
 	rootAnchored = regexp.MustCompile(`(?:\brootProject\s*\??\.\s*(?:file|files|fileTree|layout\s*\.\s*projectDirectory\s*\.\s*(?:dir|file))|\brootDir\s*\??\.\s*resolve|\brootProject\s*\??\.\s*(?:projectDir|rootDir)\s*\??\.\s*resolve)\s*\(\s*$`)
