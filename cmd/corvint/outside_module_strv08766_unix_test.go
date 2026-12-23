@@ -32,6 +32,7 @@ func outsideModuleUnboundedRepository(t *testing.T, body string, files map[strin
 // makes a TypeScript change run everything; `corvint test` names it.
 func TestSTRV08766UnboundedModulelessGoTestIsLeftOut(t *testing.T) {
 	t.Setenv("GO111MODULE", "")
+	t.Setenv("GOENV", filepath.Join(t.TempDir(), "env"))
 	root := outsideModuleUnboundedRepository(t, `t.Log(os.Getenv("ADDRESS"), replies)`, nil)
 	base := gitOutput(t, root, "rev-parse", "HEAD")
 	writeInventoryFiles(t, root, map[string]string{"src/step.ts": "export const step = 2\n"})

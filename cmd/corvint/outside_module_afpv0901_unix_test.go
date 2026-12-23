@@ -13,7 +13,7 @@ import (
 // with a Vitest runner and one Go test that belongs to no module.
 func outsideModuleRepository(t *testing.T) (root, base string) {
 	t.Helper()
-	root = inventoryRepository(t, map[string]string{
+	root = inventoryRepositoryAt(t, temporaryOutsideEveryModule(t), map[string]string{
 		".corvint/test-commands.json": `{"profile": "corvint-test-commands/0", "languages": {}, "runners": {"vitest": ["npx", "vitest", "run"]}}`,
 		"package.json":                `{"name": "web", "private": true, "devDependencies": {"vitest": "3.0.0"}, "scripts": {"test": "vitest run"}}`,
 		"src/step.ts":                 "export const step = 1\n",
@@ -24,6 +24,41 @@ func outsideModuleRepository(t *testing.T) (root, base string) {
 		"test/sample-fixture/interactions.json":      "{}\n",
 	})
 	return root, gitOutput(t, root, "rev-parse", "HEAD")
+}
+
+// temporaryOutsideEveryModule returns an empty folder with no go.mod or go.work above it. Such a
+// file governs every fixture below it, so none would be outside every module. The usual
+// temporary folder can lie inside a checkout; then the folder is made below /tmp.
+func temporaryOutsideEveryModule(t *testing.T) string {
+	t.Helper()
+	governing := func(directory string) string {
+		for current := directory; ; current = filepath.Dir(current) {
+			for _, name := range []string{"go.mod", "go.work"} {
+				if _, err := os.Lstat(filepath.Join(current, name)); err == nil {
+					return filepath.Join(current, name)
+				}
+			}
+			if current == filepath.Dir(current) {
+				return ""
+			}
+		}
+	}
+	directory := t.TempDir()
+	if governing(directory) == "" {
+		return directory
+	}
+	own, err := os.MkdirTemp("/tmp", "corvint-outside-module-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.RemoveAll(own) })
+	if directory = filepath.Join(own, "root"); governing(own) != "" {
+		t.Fatalf("%s is above both temporary folders; set TMPDIR outside every module", governing(own))
+	}
+	if err := os.Mkdir(directory, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	return directory
 }
 
 func outsideModuleDryRun(t *testing.T, root, base string) (string, string) {
@@ -40,6 +75,7 @@ func outsideModuleDryRun(t *testing.T, root, base string) (string, string) {
 // named with its reason.
 func TestAFPV0901ForeignChangeLeavesAModulelessGoTestOut(t *testing.T) {
 	t.Setenv("GO111MODULE", "")
+	t.Setenv("GOENV", filepath.Join(t.TempDir(), "env"))
 	root, base := outsideModuleRepository(t)
 	writeInventoryFiles(t, root, map[string]string{"src/step.ts": "export const step = 2\n"})
 	commitAll(t, root, "change")
@@ -152,6 +188,7 @@ func TestAFPV0901ModuleModeIsTheGoCommandsAnswer(t *testing.T) {
 // command lists, so the full Go plan stays and none is excluded.
 func TestAFPV0901ManifestAboveTheRepositoryStaysFull(t *testing.T) {
 	t.Setenv("GO111MODULE", "")
+	t.Setenv("GOENV", filepath.Join(t.TempDir(), "env"))
 	root, base := outsideModuleRepository(t)
 	writeInventoryFiles(t, root, map[string]string{"src/step.ts": "export const step = 2\n"})
 	commitAll(t, root, "change")
