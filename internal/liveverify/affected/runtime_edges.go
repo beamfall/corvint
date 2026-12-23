@@ -167,6 +167,9 @@ func (graph *Graph) crossLanguageEntries(name string) []string {
 		if !slices.Contains(reasons, namespace+":"+category) {
 			continue
 		}
+		if graph.labelledFrontier(name, entry) {
+			site = ""
+		}
 		file, _, _ := strings.Cut(site, ":")
 		if file != "" && slices.ContainsFunc(graph.runtimeEdges, func(edge RuntimeEdge) bool { return runtimeEdgeHolds(edge.Tests, file) }) {
 			continue

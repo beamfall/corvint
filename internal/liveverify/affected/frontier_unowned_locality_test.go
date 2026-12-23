@@ -169,3 +169,30 @@ func TestRunnerLocalityNeedsExplicitValidatedDeclaration_AFPV02600(t *testing.T)
 		t.Fatalf("invalid locality accepted: %v", err)
 	}
 }
+
+type labelledLocalRunner struct{ localRunner }
+
+func (labelledLocalRunner) LabelledFrontier(entry string) bool {
+	return entry == "y:runner-unknown:app/app_test.y"
+}
+
+// AFP-V0-120: a labelled frontier's site is a label rather than a file path,
+// so unownedOutsideRunnerSite must treat it as its bare reason and never drop
+// it.
+func TestLabelledFrontierNotDroppedByRunnerSite_AFP_V0_120(t *testing.T) {
+	const runner = "y:runner-unknown:app/app_test.y"
+	language := reaching{
+		fake: fake{name: "y", frontier: []string{runner}, units: []Unit{
+			{ID: "y:app", Sources: []string{"app/app.y"}, Tests: []string{"app/app_test.y"}},
+		}},
+		fixtureClosed: []string{"y:runner-unknown"},
+	}
+	graph, err := Build(context.Background(), t.TempDir(), labelledLocalRunner{localRunner{language}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	plan := Select(graph, []string{"data/payload.json"})
+	if !slices.Contains(languageFrontier(plan), runner) {
+		t.Fatalf("labelled frontier was dropped by runner site locality: %+v", plan.Unknown)
+	}
+}

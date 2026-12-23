@@ -70,6 +70,17 @@ accepted before promotion.
   and keeps its edge; an unreadable file raises `python:unreadable-source`. Evidence:
   `TestScanImportsFlagsWhatSourceTextCannotSettle` (dynamic and conditional) and
   `TestAFPV0185UnreadableSourceRaisesItsFrontier` (a file over the source read bound; V1-2298).
+- **AFP-V0-120:** (accepted 2026-12-23 by the owner; delivery experimental; V1-5851) Every plugin-wide Python
+  reason SHALL name where it was raised: `reason:file:line`, or `reason:file` for an unreadable
+  file. Sites are ordered by file and then line; sixteen are named for each reason and one
+  `reason:+N` entry counts the rest, as `python:absolute-import-unresolved` does. The Ruby reason
+  `ruby:rails-autoload` that a helper load raises in a repository with no Rails application SHALL
+  name that load and its target. These sites only tell the reader where to look
+  (`LabelledFrontiers`): every decision SHALL treat such an entry as its bare reason, so direction,
+  selection and refusal do not change. Evidence: `TestAFPV0120ReasonsNameTheirSite`,
+  `TestAFPV0120SitesAreBounded`, `TestAFPV0120SiteChangesNoDecision` and
+  `TestAFPV0120RailsHelperSiteChangesNoDecision`. Rollback: raise the bare reasons again and drop
+  `LabelledFrontiers`.
 - **AFP-V0-186:** (accepted under the owner's standing auto-accept (2026-10-11; V1-2050)) On the
   tracked layered Python corpus `internal/liveverify/affected/testdata/python-corpus` (10 modules, 21
   test files), a one-file edit MUST narrow the full test set to exactly the tests whose imports reach
@@ -752,13 +763,14 @@ hold or an unevaluable pattern keeps the omission unverified with its units name
 | Requirement | Implementation | Evidence |
 |---|---|---|
 | AFP-V0-181 | `Language.Owns`, `primaryModuleName`, `isTestFile` in `internal/liveverify/affected/python/python.go` | `TestUnitsGivesEachFileOneIdentity`; `TestIsTestFileMatchesDiscoveryConventions` |
-| AFP-V0-182 | `scanImports`, `parseImportLine`, `resolveRef`, `moduleAliases`, `SourceRoots` | `TestParseImportLineReadsEveryStatementForm`; `TestResolveRefPrefersTheLongestObservedModule`; `TestModuleAliasesExposeSourceRootLayouts` |
+| AFP-V0-182 | `scanModule`, `parseImportLine`, `resolveRef`, `moduleAliases`, `SourceRoots` | `TestParseImportLineReadsEveryStatementForm`; `TestResolveRefPrefersTheLongestObservedModule`; `TestModuleAliasesExposeSourceRootLayouts` |
 | AFP-V0-183 | the imported-name loop in `parseImportLine` | `TestAFPV0183FromImportNamesReachSubmodules` |
 | AFP-V0-184 | `resolveRef`, `resolve`, `FrontierRelativeImport` | `TestResolveRefAnchorsRelativeImportsAtTheImportingPackage`, `TestAFPV0184UnresolvedRelativeImportRaisesItsFrontier` |
-| AFP-V0-185 | `scanImports`, `FrontierDynamicImport`, `FrontierConditionalImport`, `FrontierUnreadableSource` | `TestScanImportsFlagsWhatSourceTextCannotSettle`, `TestAFPV0185UnreadableSourceRaisesItsFrontier` |
+| AFP-V0-185 | `scanModule`, `FrontierDynamicImport`, `FrontierConditionalImport`, `FrontierUnreadableSource` | `TestScanImportsFlagsWhatSourceTextCannotSettle`, `TestAFPV0185UnreadableSourceRaisesItsFrontier` |
+| AFP-V0-120 | `reasonSites`, `LabelledFrontier` in `internal/liveverify/affected/python/reason_sites.go`; `railsHelper` in `internal/liveverify/affected/ruby/ruby.go`; `LabelledFrontiers` in `internal/liveverify/affected/unit.go` | `TestAFPV0120ReasonsNameTheirSite`, `TestAFPV0120SitesAreBounded`, `TestAFPV0120SiteChangesNoDecision`, `TestAFPV0120RailsHelperSiteChangesNoDecision` |
 | AFP-V0-186 | `languages.All()` registration; `python.New` | `TestPythonSelectionNarrowsARealCorpus` |
-| AFP-V0-187 | `scanImports`, `joinContinuation` in `internal/liveverify/affected/python/python.go` | `TestAFPV0187MultiLineFromImportReadsEveryName`; `TestAFPV0187ContinuationLinesAreNotStatements` |
-| AFP-V0-188 | `scanImports`, `pluginsAssignment`, `pluginModules`, `FrontierPytestPlugins` | `TestAFPV0188PytestPluginsAreImports` |
+| AFP-V0-187 | `scanModule`, `joinContinuation` in `internal/liveverify/affected/python/python.go` | `TestAFPV0187MultiLineFromImportReadsEveryName`; `TestAFPV0187ContinuationLinesAreNotStatements` |
+| AFP-V0-188 | `scanModule`, `pluginsAssignment`, `pluginModules`, `FrontierPytestPlugins` | `TestAFPV0188PytestPluginsAreImports` |
 | AFP-V0-189 | `linkConftests` | `TestAFPV0189ConftestSelectsEveryTestBelowIt` |
 | AFP-V0-382 | `--playwright-env` in `parseAffectedOptions`, `addAffectedPlaywrightEnv`, `affectedPlaywrightEnvironment` in `cmd/corvint/affected.go` | `TestAffectedPlaywrightEnvFlag_GH1640`, `TestAffectedPlaywrightEnvResolvesExecutableEndToEnd_GH1640` |
 | AFP-V0-383 | `PlaywrightEnvironmentInput`, `NewPlaywrightEnvironmentInput`, `canonicalPlaywrightEnvironment` in `internal/liveverify/affected/typescript/playwright_env.go`; `PlaywrightPlan.Environment` | `TestPlaywrightEnvironmentInputRecord_GH1640`, `TestPlaywrightStaticPlanRecordsEnvironment_GH1640`, `TestAffectedPlaywrightEnvResolvesExecutableEndToEnd_GH1640` |
@@ -796,7 +808,7 @@ hold or an unevaluable pattern keeps the omission unverified with its units name
 | AFP-V0-475 | `pytestSourceRoots`, `advicePathListSeparator` in `cmd/corvint/affected_pytest.go` | `TestAFPV0475SrcLayoutPytestCommand` (`PYTHONPATH='src'` from the graph's import edges; a declared `pythonpath` drops it); `TestAFPV0475TestsUnderASourceRootGetThePrefix` (`src/tests/test_core.py` importing `calc.core` gets the prefix, which pytest 8.4.2 needs; two roots joined by the platform separator; a commented TOML `pythonpath` declares nothing) |
 | AFP-V0-476 | the `NO_ADVISORY_PYTEST_COMMAND` lines and `adviceMaxPytestFiles` in `cmd/corvint/affected_pytest.go` | `TestAFPV0476PytestBoundAndQuoting` (1025 modules are the bound line; sorted, deduplicated, `./`-prefixed, quoted operands); the unknown cases of `TestAFPV0473PytestNeedsADeclaration`, `TestAFPV0473PytestDependencyDiscoveryBound`, `TestAFPV0474PytestConfigurationDiscovery` and `TestAFPV0474PytestValueParsing` |
 | AFP-V0-477 | the Python-unit guard at the top of `advisoryPytestCheck` | `TestAFPV0477NonPythonPlanAdviceUnchanged` (no `.py` test file adds nothing; the pytest entry follows unchanged Go and RSpec entries); the existing AFP-V0-009 and AFP-V0-066 advice tests unchanged |
-| AFP-V0-680 | `scanImports`, `hasImportStatement`, `splitStatements`, `stringEnd`, `isImportStatement`, `importStatement`, `compoundBody` in `internal/liveverify/affected/python/python.go` | `TestAFPV0680EverySemicolonStatementIsAnImport`, `TestAFPV0680CompoundStatementBodyIsAnImport` |
+| AFP-V0-680 | `scanModule`, `hasImportStatement`, `splitStatements`, `stringEnd`, `isImportStatement`, `importStatement`, `compoundBody` in `internal/liveverify/affected/python/python.go` | `TestAFPV0680EverySemicolonStatementIsAnImport`, `TestAFPV0680CompoundStatementBodyIsAnImport` |
 | AFP-V0-681 | `resolveRef`, `resolve` | `TestAFPV0681SubmoduleImportReachesEveryAncestorPackage`; `TestResolveRefPrefersTheLongestObservedModule` |
 | AFP-V0-682 | the `moduleNames` owner lists in `UnitsSource`, `resolveRef`, `resolve` | `TestAFPV0682SourceRootAliasReachesEveryOwner` |
 | AFP-V0-880 | `literalTokens`, `literalEnd`, `replacementEnd`, `decodeEscapes`, `setPathTokens` in `internal/liveverify/affected/python/path_tokens.go`, called from `UnitsSource` | `TestAFPV0880StringLiteralSelectsItsReader`, `TestAFPV0880BothFilesOfOneUnitGiveTokens`, `TestAFPV0880TokenBoundWidens`, `TestAFPV0880LiteralsAgreeWithAst`, `TestAFPV0880LiteralScanTerminates` |

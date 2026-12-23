@@ -870,6 +870,21 @@ lanes and external full-suite/mutation observations at every historical revision
   Evidence: `TestDriverWorkflowAnchorsAndAliases_AZU_V0_214`,
   `TestReleaseGatesWorkflowParses_AZU_V0_214`. Rollback: reject `&` and `*` again.
 
+- **AFP-V0-121: Workflow values on their own line.** (accepted 2026-12-23 by the owner; delivery experimental;
+  V1-5851) The driver claimant's YAML subset SHALL include two forms that valid workflows use: a
+  mapping value written as one plain scalar on its own deeper line (`issues:` above `write`), and
+  the `]` of a flow list of plain values alone on a line at the column of its key. Every entry of
+  such a list SHALL be a plain or quoted scalar, and a mapping entry stays `driver:unparsable-file`.
+  So does a list in which a quoted entry holds a comma, parenthesis, brace or bracket, and either
+  form where the plain line or the list holds a tab or the line starts with a YAML indicator.
+  A plain value over several lines, a value or other flow text at or left of the key's column, an
+  unclosed list, and a bracket at the key's column that closes a flow mapping or a list holding a
+  list or mapping stay outside the subset, so such a file remains `driver:unparsable-file`
+  (AZU-V0-214). Evidence: `TestDriverWorkflowPlainLineAndClosingBracket_AFP_V0_121` and
+  `TestDriverWorkflowFlowListScalars_AFP_V0_121`, whose cases are the constructs of react's
+  `runtime_build_and_test.yml` and jupyterlab's `codeql-analysis.yml` and `lock.yml`. Rollback:
+  drop `plainLine` and the closing-bracket line of `flow`.
+
 - **AZU-V0-211: Hosted fixture sites close through their Go host.** (experimental under the owner's
   standing lane auto-accept, 2026-11-09; V1-4999, V1-4679) A plugin-wide frontier entry of a
   participating plugin whose every site lies below a `testdata` directory a Go unit hosts
@@ -1539,6 +1554,7 @@ beside source alternatives, ESM parity and the unsupported-form frontier.
 | AZU-V0-212 | V1-4686, V1-4999 | `TestOutboundSiteClosure_AZU_V0_003`, `TestOverflowSitesClose_AZU_V0_212`, `TestDiscoverySiteKeepsEntryOnDirtyConfiguration_AZU_V0_212`, `TestUnownedPathDisablesSiteClosure_AZU_V0_212`, `TestFrontierSitesSurviveTheGraphCache_AZU_V0_212`, `TestPathAliasResolvesUnderALiteralGlobalTestIgnore_TJAA_V0_770`, `TestRepositoryShellDataReaders_AFPV03330` (sibling data selects no closure) |
 | AZU-V0-213 | V1-4691 | `TestPackageRunnableSites_AZU_V0_008`, `TestRunnableUnits_TJAA_V0_1161` |
 | AZU-V0-214 | V1-4999, V1-5184 | `TestDriverWorkflowAnchorsAndAliases_AZU_V0_214`, `TestReleaseGatesWorkflowParses_AZU_V0_214`; the repository workflow `release-gates.yml` parses |
+| AFP-V0-121 | V1-5851 | `TestDriverWorkflowPlainLineAndClosingBracket_AFP_V0_121`, `TestDriverWorkflowFlowListScalars_AFP_V0_121` |
 | AZU-V0-10031 | V1-5124 | `TestReadPlanAcceptsStaleCandidate_AZU_V0_10031` (`tools/affected-zero-unknown-replay`); eight-merge replay in `docs/build-log/2026-11-15-azu-replay-stale-candidate.md` |
 | AZU-V0-10040 | V1-5109 | `internal/selectionpolicy`, `internal/testrunner/killswitch`; `TestRSPV0037SamplingRateHasNoDefault`, `TestRSPV0015PolicyIsDecodedStrictly`, `TestRSPV0037ConfirmedMissForcesItsRunner`, `TestRSPV0015UnreadablePolicyForcesEveryRunner`, `TestRSPV0015SharedPolicyTable`, `TestRSPV0037ConfirmedMissEndsARunningWatch`, `TestRunStopsWhenBlockedBetweenPlans`, `TestRSPV0037ForceWidensTheSwitch`, `TestRSPV0037ConfirmedMissRunsEveryTestOfItsRunner`, `TestRSPV0037AChangeCannotClearItsOwnMiss`, `TestRSPV0037AbsentBaseKeepsThePlannersAnswer`, `TestRSPV0037SnapshotReadsThePolicyAtItsBase` |
 | AZU-V0-10041 | V1-5109 | `internal/gateselect/qualified.go`, `script/heavy.sh`, `tools/selection-miss`; `TestRSPV0037StatedNamesTheFirstUnstatedBlock`, `TestRSPV0038LocalSelectionIsNeverNarrowerThanCI`, `TestRSPV0037ConfirmedMissFallsBack`, `TestRSPV0038OnlyTheExactOtherRunnerMissIsDropped`, `TestRSPV0038ConfirmedMissReachesEveryPlan`, `TestRSPV0038CIPlanAndShardHonourTheMiss`; `script/lane-scripts_test.sh` policy group, over `internal/selectionpolicy/testdata/policies.tsv` |

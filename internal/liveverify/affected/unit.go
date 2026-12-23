@@ -332,6 +332,14 @@ type SourceOnlyFrontiers interface {
 	SourceOnlyFrontiers() []string
 }
 
+// LabelledFrontiers is implemented by a plugin that names a site in some
+// frontier entries only to tell the reader where to look (AFP-V0-120). Every
+// decision treats such an entry as its bare reason, so naming the site never
+// changes what a plan selects or refuses.
+type LabelledFrontiers interface {
+	LabelledFrontier(entry string) bool
+}
+
 // SiteScopedFrontiers marks a plugin whose unit frontier entries are plugin
 // entries scoped to the unit that is their site (SATS-V0-764). Such an entry
 // bears when a plan reaches its unit, and also wherever the same entry raised
