@@ -2005,13 +2005,13 @@ with its reason.
   project. The adapter MUST NOT take a run as plain when it passes on arguments of its caller, when
   a package manager gives arguments to a script that runs Vitest, when the binary is held in a
   variable or built by a program, when `NODE_OPTIONS` loads a module, or when a module other than a
-  known config imports `vitest/config` or `vitest/node`. Otherwise, with a Vitest test in the
-  repository, it MUST raise `typescript:executable-config-unresolved` at the file and line of the
-  first such start, and no alias table (`TJAA-V0-1174`) or membership (`TJAA-V0-1184`) is proven.
-  Hidden folders are read when they are known to hold commands, such as `.github`, `.husky` and
-  `.vscode`. Limits: documents, logs, lock files, build output and other hidden folders are not
-  read, nor a program longer than the file bound; a command typed by hand or held outside the
-  repository is not seen.
+  known config imports `vitest/config` or `vitest/node` for more than its types. Otherwise, with a
+  Vitest test in the repository, it MUST raise `typescript:executable-config-unresolved` at the file
+  and line of the first such start, and no alias table (`TJAA-V0-1174`) or membership
+  (`TJAA-V0-1184`) is proven. Hidden folders are read when they are known to hold commands, such as
+  `.github`, `.husky` and `.vscode`. Limits: documents, logs, lock files, build output and other
+  hidden folders are not read, nor a program longer than the file bound; a command typed by hand or
+  held outside the repository is not seen.
 - `TJAA-V0-1189`: (proposed; V1-5844) Every Vitest config, and every Vite config Vitest falls back
   to, MUST be read against a list of options that load no repository file into a test and choose no
   test. Environments, reporters, pools and coverage providers pass only by a built-in name, and

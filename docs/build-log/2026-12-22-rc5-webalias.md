@@ -254,3 +254,22 @@ the reader cannot prove keeps the suite.
 
 Left alone: a config file that is itself listed as a selected test is older than this lane. So are
 Jest options that name a module, which this lane never read.
+
+### Measurement
+
+The twelve web merges were planned again with the code of this round. One of twelve still narrows,
+the same one as before: 5 Vitest files, and only with a committed inventory. It changes one shell
+script, and no TypeScript edge can carry that change further. The other eleven keep the suite whole
+as before. No merge selects fewer Vitest files.
+
+The round costs two Core merges part of what the last step gained. One script there holds the
+Vitest binary in a variable, which `TJAA-V0-1188` refuses, so `TJAA-V0-1184` to `TJAA-V0-1186` do
+not apply. Those plans select 5 Playwright files and 18 or 46 files with no known runner, where the
+last step had 20 or 22 and 1. The suite was whole in both cases.
+
+Two harmless shapes had been refused at first and are now read: a type-only import of `vitest/node`
+and a package's own entry that ends in `/vitest`.
+
+`--coverage.enabled=false` was tried with Vitest 3.2.4, 4.1.12 and 5.1.0 and a line threshold of
+100. The whole suite passed. One file of two failed on the threshold with coverage on, although its
+test passed, and passed with coverage off.
