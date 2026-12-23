@@ -20,26 +20,26 @@ import (
 // cancellation closes descendant-held pipes without waiting for WaitDelay.
 func TestCollectorProcessGroup(t *testing.T) {
 	cmd := exec.CommandContext(context.Background(), "sh", "-c", "kill -TERM 0")
-	isolate(cmd)
-	if err := cmd.Run(); err == nil {
+	if err := RunIsolated(cmd); err == nil {
 		t.Fatal("group signal did not terminate the test process")
 	}
 	// A successful parent leaving a descendant is still incomplete.
 	cmd = exec.CommandContext(context.Background(), "sh", "-c", "sleep 60 </dev/null >/dev/null 2>&1 &")
-	isolate(cmd)
-	if err := cmd.Run(); err != nil {
+	unfinished, err := runIsolated(cmd, 0)
+	if err != nil {
 		t.Fatal(err)
 	}
-	if !cleanup(cmd) {
+	if !unfinished {
 		t.Fatal("unfinished process tree was accepted as complete")
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
 	defer cancel()
 	cmd = exec.CommandContext(ctx, "sh", "-c", "sleep 60 & wait")
-	isolate(cmd)
+	var out bytes.Buffer
+	cmd.Stdout, cmd.Stderr = &out, &out
 	cmd.WaitDelay = 5 * time.Second
 	start := time.Now()
-	if _, err := cmd.CombinedOutput(); err == nil {
+	if err := RunIsolated(cmd); err == nil {
 		t.Fatal("cancelled test passed")
 	}
 	if elapsed := time.Since(start); elapsed > 3*time.Second {

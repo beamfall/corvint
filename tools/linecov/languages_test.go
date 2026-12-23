@@ -212,6 +212,19 @@ func TestLanguageDecideRubyAdmission(t *testing.T) {
 			}
 		})
 	}
+	// LPCV-V0-7643: an index collected before reads, or launches, were recorded
+	// is refused.
+	for name, suffix := range map[string]string{"reads": ",reads,launches", "launches": ",launches"} {
+		t.Run("index without "+name+" admitted", func(t *testing.T) {
+			runner := ix.Runner
+			defer func() { ix.Runner = runner }()
+			ix.Runner = strings.TrimSuffix(runner, suffix)
+			p := decide(strings.Replace(body, ":never", ":other", 1), nil)
+			if e := p.Effective[file]; ix.Runner == runner || e.Mode != linecov.Whole || !strings.Contains(p.Fallback, "does not record the files its tests read") {
+				t.Fatalf("runner %q effective %+v fallback %q", ix.Runner, e, p.Fallback)
+			}
+		})
+	}
 	// A line Ruby reads as a blank-delimited percent literal, which the lexer
 	// reads as code: the interpreter's own reading keeps the static plan.
 	t.Run("line the lexer misreads admitted", func(t *testing.T) {

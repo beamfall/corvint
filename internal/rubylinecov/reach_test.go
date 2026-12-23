@@ -87,6 +87,7 @@ var percentGuarded = []struct{ name, old, returns string }{
 	{"tabpercent", "[%\t\t,x=1\t]", "nil"},
 	{"qpercent", "[%q  ,x=1 ]", "nil"},
 	{"tabqpercent", "%Q\t\t=>x\t", "nil"},
+	{"argpercent", "p 1, %  ,x=1 ", "nil"},
 }
 
 // percentStart is the line of the first percentGuarded method's def in
@@ -239,6 +240,7 @@ var reachEdits = []struct {
 	{"tab-delimited percent literal swallows an assignment", "      [%\t,x=1\t]", "RTest#test_tabpercent", percentLine("tabpercent"), false, "lib/q.rb"},
 	{"space-delimited %q literal swallows an assignment", "      [%q ,x=1 ]", "RTest#test_qpercent", percentLine("qpercent"), false, "lib/q.rb"},
 	{"tab-delimited %Q literal swallows a rightward pattern", "      %Q\t=>x\t", "RTest#test_tabqpercent", percentLine("tabqpercent"), false, "lib/q.rb"},
+	{"space-delimited percent literal swallows an assigned argument", "      p 1, % ,x=1 ", "RTest#test_argpercent", percentLine("argpercent"), false, "lib/q.rb"},
 	// The blank that closes a space-delimited literal sits after the line's
 	// last operator, or on a line with none: without it the literal runs onto
 	// the next line and swallows that line's assignment.
@@ -299,7 +301,7 @@ func reachIndex(t *testing.T) *linecov.Index {
 		records = append(records, test("RTest#test_"+c.name, "lib/q.rb", []int32{def + 1, def + 5}, method))
 	}
 	run := &Run{
-		Runner:   "ruby 3.3.8 minitest 5.27.0 coverage=lines,methods",
+		Runner:   "ruby 3.3.8 minitest 5.27.0 coverage=lines,methods,reads,launches",
 		isolated: true,
 		files:    map[string]fileShape{"lib/r.rb": shape, "lib/q.rb": percent},
 		records:  records,
@@ -730,7 +732,7 @@ func beyondIndex(t *testing.T, path string) *linecov.Index {
 	t.Helper()
 	a := span{3, 2, 6, 5}
 	run := &Run{
-		Runner:   "ruby 3.3.8 minitest 5.27.0 coverage=lines,methods",
+		Runner:   "ruby 3.3.8 minitest 5.27.0 coverage=lines,methods,reads,launches",
 		isolated: true,
 		files:    map[string]fileShape{path: {Lines: []int32{1, 2, 3, 4}, Methods: []span{a}}},
 		records: []record{
@@ -1016,6 +1018,16 @@ func TestBlankDelimitedFileBoundsNoHunk(t *testing.T) {
 	for _, call := range []string{"p 1, % a", "z = % a"} {
 		if why := reach(method(call+" ", "\t\ty=1 ; x = 2"), method(call, "\t\ty=1 ; x = 2"), 3); why != matching {
 			t.Errorf("removing the blank that closes the literal of %q is bounded: %q", call, why)
+		}
+	}
+	// The length of the blank run that opens the literal decides what it holds
+	// (V1-5665). After a bare name Ruby reads the percent sign by what the name
+	// is, a method or a local, which the line does not say.
+	for _, c := range [][2]string{{"%  =>x ", "% =>x "}, {"foo %  ,x=1 ", "foo % ,x=1 "}, {"p 1, %  ,x=1 ", "p 1, % ,x=1 "}} {
+		for _, e := range [][2]string{c, {c[1], c[0]}} {
+			if why := reach(method(e[0], "    w = 1"), method(e[1], "    w = 1"), 3); why != matching {
+				t.Errorf("the blank run of a percent literal, %q to %q, is bounded: %q", e[0], e[1], why)
+			}
 		}
 	}
 	// An edit that keeps every byte of the line through its last operator, and

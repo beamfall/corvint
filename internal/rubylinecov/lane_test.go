@@ -86,7 +86,7 @@ func TestIsolationAndChildren(t *testing.T) {
 
 // LPCV-V0-7605: a syntax edit within a never-called method is conservative.
 func TestUncalledMethodFallback(t *testing.T) {
-	ix := &linecov.Index{Format: linecov.Format, Module: ".", Commit: "c", Runner: "ruby", Files: []linecov.File{{Path: "lib/a.rb", OID: "oid", Blocks: []linecov.Block{{Start: 1, StartCol: 1, End: 5, EndCol: 4}}}}}
+	ix := &linecov.Index{Format: linecov.Format, Module: ".", Commit: "c", Runner: "ruby 3.3.8 minitest 5.27.0 coverage=lines,methods,reads,launches", Files: []linecov.File{{Path: "lib/a.rb", OID: "oid", Blocks: []linecov.Block{{Start: 1, StartCol: 1, End: 5, EndCol: 4}}}}}
 	ix, err := linecov.Merge(ix)
 	if err != nil {
 		t.Fatal(err)
