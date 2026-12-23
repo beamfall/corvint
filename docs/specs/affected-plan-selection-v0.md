@@ -3457,7 +3457,7 @@ in build-log entry `docs/build-log/2026-11-11-shellwalk.md`.
 
 ### Scripts a file writes from a here-document (lane rc5-missed, 2026-12-22; V1-5013)
 
-- **AFP-V0-780:** (proposed 2026-12-22; delivery experimental; V1-5013)
+- **AFP-V0-780:** (accepted 2026-12-23 by the owner; delivery experimental; V1-5013)
   When a shell file may run a script that it writes from a here-document
   (`cat >run.sh <<EOF`, then `bash run.sh`), the plugin SHALL scan every here-document of that
   file as commands, in addition to reading it as data, so the body's commands add the edges,
@@ -3471,7 +3471,7 @@ in build-log entry `docs/build-log/2026-11-11-shellwalk.md`.
   word counts only when a written name equals it. A here-document that a `python`, `node`,
   `ruby` or `perl` command reads as its program, or whose `#!` line names no shell, is not
   scanned.
-- **AFP-V0-781:** (proposed 2026-12-22; delivery experimental; V1-5013)
+- **AFP-V0-781:** (accepted 2026-12-23 by the owner; delivery experimental; V1-5013)
   The commands of a here-document whose delimiter is quoted, or whose text escapes a `$` or a
   backquote, SHALL be resolved against the assignments of the here-document and the values the
   file gives the same names, a name that only the file assigns taking an unknown value too. No
@@ -3479,11 +3479,11 @@ in build-log entry `docs/build-log/2026-11-11-shellwalk.md`.
   because the written script runs from another place, so a source through one holds the file as
   `shell:dynamic-source`. A value the file gives a name keeps the directory it has in the file
   (AFP-V0-787). The commands of any other here-document resolve as the file's own.
-- **AFP-V0-782:** (proposed 2026-12-22; delivery experimental; V1-5013)
+- **AFP-V0-782:** (accepted 2026-12-23 by the owner; delivery experimental; V1-5013)
   The here-documents scanned for one file SHALL total at most 8 times its size, nested ones
   counted at each level. Text past that bound, and a scanned here-document that itself holds one
   no delimiter line ends, SHALL hold the file as `shell:dynamic-source`.
-- **AFP-V0-785:** (proposed 2026-12-22; delivery experimental; V1-5013)
+- **AFP-V0-785:** (accepted 2026-12-23 by the owner; delivery experimental; V1-5013)
   A here-document that `read -r -d '' NAME` puts in a variable SHALL NOT be scanned under
   AFP-V0-780 when the file uses the variable only as a program of another language: every use is
   the quoted operand of `perl -e`, `ruby -e`, `node -e` or `python -c`, in command position, and
@@ -3491,7 +3491,7 @@ in build-log entry `docs/build-log/2026-11-11-shellwalk.md`.
   it otherwise, a second operand or another option of `read`, and a `read` inside a command
   string or a scanned here-document SHALL leave the here-document scanned. The uses of all names
   SHALL be read in one pass over the file.
-- **AFP-V0-786:** (proposed 2026-12-22; delivery experimental; V1-5013)
+- **AFP-V0-786:** (accepted 2026-12-23 by the owner; delivery experimental; V1-5013)
   The script a shell runs SHALL be its first operand after its options, where these options take
   the next word: `-o` and `+o` (an option name), `-O` and `+O`, `--rcfile`, `--init-file` and
   `--emulate`, and in ksh `-R`. In a cluster (`bash -euo pipefail run.sh`) each `o` and `O` takes
@@ -3503,7 +3503,7 @@ in build-log entry `docs/build-log/2026-11-11-shellwalk.md`.
   nothing (`bash $flags run.sh`, `bash "${opts[@]}" run.sh`) is both an option and an operand, so
   the next word stays a target. The rule covers `bash`, `sh`, `dash`, `ash`, `zsh`, `ksh`,
   `ksh93`, `mksh`, `yash` and `rbash`, also below a directory and through `busybox` and `toybox`.
-- **AFP-V0-787:** (proposed 2026-12-22; delivery experimental; V1-5013)
+- **AFP-V0-787:** (accepted 2026-12-23 by the owner; delivery experimental; V1-5013)
   In a computed run target and in the values it reads, each directory form of the file (`$0`,
   `$BASH_SOURCE`, `$(cd "$(dirname "$0")/.." && pwd)`), wherever it stands in the text, SHALL be
   read as the repository directory it names, and `$PWD` and `$(pwd)` as the repository root. A
@@ -3512,7 +3512,7 @@ in build-log entry `docs/build-log/2026-11-11-shellwalk.md`.
   written or when it runs. A directory form of the written script itself (AFP-V0-781) is an
   unknown part: a target that joins it to the name of an owned script SHALL hold the file as
   `shell:dynamic-source`.
-- **AFP-V0-788:** (proposed 2026-12-23; delivery experimental; V1-5013)
+- **AFP-V0-788:** (accepted 2026-12-23 by the owner; delivery experimental; V1-5013)
   An edge from a shell file to a file it runs or sources SHALL select as before, and SHALL be no
   proof of coverage where AZU-V0-006 carries readers to their callers, since the caller need not
   check what the other file says. A file that tests reach only over such an edge, or over one of
@@ -3522,7 +3522,7 @@ in build-log entry `docs/build-log/2026-11-11-shellwalk.md`.
 
 ### Defaults of every parameter (lane rc5-missed, 2026-12-22; V1-5655)
 
-- **AFP-V0-783:** (proposed 2026-12-22; delivery experimental; V1-5655)
+- **AFP-V0-783:** (accepted 2026-12-23 by the owner; delivery experimental; V1-5655)
   The shell plugin SHALL keep, as path tokens, the word of every value-supplying expansion that
   AZU-V0-8920 leaves unread: one nested deeper than 8, and one of an indirect (`${!X:-P}`),
   special (`${#:-P}`) or subscripted (`${arr[0]:-P}`) parameter. When the text joined under
@@ -3559,7 +3559,7 @@ in build-log entry `docs/build-log/2026-11-11-shellwalk.md`.
   computed (`"$f"`, `"${1:-emit}"`, `"$@"`, `"$(b)"`) or has quotes or a pattern left in it, the
   exception ends in every function, and in every command if one function is defined twice or has no
   brace body.
-- **AFP-V0-784:** (proposed 2026-12-22; delivery experimental; V1-5655)
+- **AFP-V0-784:** (accepted 2026-12-23 by the owner; delivery experimental; V1-5655)
   In a computed run target (TSP-V0-960), the default or alternative of a positional,
   special, indirect or subscripted parameter SHALL be a value the target may take, beside an
   unknown one, as a plain name's default is. A target that reads such a default, itself or

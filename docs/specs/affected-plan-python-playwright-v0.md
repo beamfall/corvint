@@ -147,7 +147,7 @@ accepted before promotion.
   `TestAFPV0682SourceRootAliasReachesEveryOwner` (fails without the change: only `python:lib.core`
   was an import, so a `src/core.py` change selected nothing). Rollback: register only the first
   owner of each name in `UnitsSource`.
-- **AFP-V0-880:** (experimental under the standing lane auto-accept, 2026-12-22; V1-5627) A
+- **AFP-V0-880:** (accepted 2026-12-23 by the owner; delivery experimental; V1-5627) A
   Python unit SHALL list as path tokens (AFP-V0-012) the path-shaped tokens of every string
   literal of its files, and each token that is the base name of a listed file: a slash or a dot
   makes a token path-shaped, and a name without either (`Makefile`) counts only when a listed file
@@ -171,14 +171,14 @@ accepted before promotion.
   `TestAFPV0880TokenBoundWidens`, `TestAFPV0880LiteralsAgreeWithAst` (against the `ast` module of
   the host's `python3`), `TestAFPV0880LiteralScanTerminates`. Rollback: drop the `literalTokens`
   and `setPathTokens` calls in `UnitsSource`.
-- **AFP-V0-881:** (experimental under the standing lane auto-accept, 2026-12-22; V1-5627) A token
+- **AFP-V0-881:** (accepted 2026-12-23 by the owner; delivery experimental; V1-5627) A token
   of AFP-V0-880 SHALL NOT be a read when it ends with `/`, or when its components after the last
   `..` end the path of a listed directory and of no listed file: `"docs"` or `"scripts/ci"` names
   a directory, and counting it would select the unit for every file below. A token that names
   nothing listed is kept, since the change may delete its file or the file may lie in a directory
   the walk skips. Evidence: `TestAFPV0881OnlyAFileNameIsARead`,
   `TestAFPV0881DirectoryAndFileOfOneName`. Rollback: keep every token in `setPathTokens`.
-- **AFP-V0-882:** (experimental under the standing lane auto-accept, 2026-12-22; V1-5627) A
+- **AFP-V0-882:** (accepted 2026-12-23 by the owner; delivery experimental; V1-5627) A
   Python unit without tests SHALL read the CEM sidecar `.corvint/change.cem.json` through a
   token of AFP-V0-880 only when the token places it in this repository: it starts with `/`, it
   resolves against the unit's directory, or it resolves against the root while another token of
@@ -190,7 +190,7 @@ accepted before promotion.
   `TestAFPV0882ChangeEvidenceIsPlaced`, `TestSealCommitPlanIsBounded_V13898`,
   `TestSealOnlyCEMDeltaStaysBounded_V13571`. Rollback: drop the `placesEvidence` branch of
   `resolves`.
-- **AFP-V0-883:** (experimental under the standing lane auto-accept, 2026-12-22; V1-5627) A
+- **AFP-V0-883:** (accepted 2026-12-23 by the owner; delivery experimental; V1-5627) A
   Python unit without tests that no unit imports or runs SHALL read a path that its tokens name
   only by file name (`README.md`) when the path is below the unit's directory or the tokens can
   place it (AFP-V0-072), and not otherwise. An unbounded reader, such as a CI job of unmodelled
@@ -201,7 +201,7 @@ accepted before promotion.
   repository. A token with a directory, a unit with tests, and one that another unit imports or
   runs keep the plain relation. Evidence: `TestAFPV0883LoneNameIsPlaced`,
   `TestIntegrationReadmesAreDocumentation_AFP_V0_830`. Rollback: drop that branch of `resolves`.
-- **AFP-V0-884:** (proposed 2026-12-23; delivery experimental; V1-5627) A Python unit SHALL have
+- **AFP-V0-884:** (accepted 2026-12-23 by the owner; delivery experimental; V1-5627) A Python unit SHALL have
   an edge to the owner of every program file that a token of AFP-V0-880 names and to every module
   that its literals launch, so a change to a program reached through any number of launches
   selects the test that starts the first one. Program files end in `.py`, `.sh`, `.bash`,
