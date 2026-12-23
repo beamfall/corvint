@@ -55,7 +55,8 @@ All requirements are experimental under the owner's standing lane auto-accept (2
     `parse(report)`, `url(p)` or `maven(p)`; no other entry holds parentheses.
   - optional `knownNames`: plain names of the project's own code (a buildSrc function, an extension or
     its properties) that the project vouches read no path; they join the names the reader knows
-    (GMS-V0-004).
+    (GMS-V0-004). An entry that is the simple name of a task type also vouches that the type has no
+    member with the name of a script value used in its block.
 
   Unknown members, an invalid module path or task, a `knownNames` entry that is not one plain name, or an escaping glob or `reads` path MUST make the declaration
   Invalid. So MUST a language the `languages` member does not declare with a full command. An
@@ -315,6 +316,14 @@ All requirements are experimental under the owner's standing lane auto-accept (2
     under a path any other settings literal holds, alone or as a word of a command line
     (`commandLine("cat", "core/x")`, `"cat core/x"`): the reader does not know what the call does with it
   - a configured `modules`, `reads` or `computedReads` module that settings does not include
+  - a `val`, `var` or function of a build file used in the block of a task whose
+    type can have a member of that name, because Kotlin reads the member there and this reader the
+    script's value. The listed types are `Task`, `DefaultTask`, `Exec`, `JavaExec`, `Copy`, `Sync`,
+    `Delete`, `Zip`, `Jar`, `Test`, `JavaCompile` and the `maven-publish` upload tasks, each with
+    the properties Gradle gives it: a value with another name stays readable in their blocks. Any
+    other type selects Full for such a use unless `knownNames` vouches for the type. So does a
+    simple name that the file imports from another package, declares itself, or could take from
+    another star import (V1-5825)
 - `GMS-V0-005`: A change to any of the following MUST select Full:
   - root `settings.gradle(.kts)` or `build.gradle(.kts)`
   - `gradle.properties` or `local.properties`
@@ -401,6 +410,10 @@ These are not modelled. Each one either selects Full or stays a named unknown:
   a variable or joined to text, a `resolve` on a root directory that a path call takes
   (`rootProject.projectDir.resolve("x")`, on one line or several), and a string held in a variable
   that `rootProject.file` takes.
+- **Task blocks this reader does not see as one.** A same-named member can still hide a script value
+  in the body of an extension function on a task type (`fun Report.wire() { … }`), in a lambda typed
+  with one (`Action<Report>`), and in the block of a build-logic class that has a listed type's
+  simple name and no package. A task name `dependsOn` takes in the first two selects Full already.
 - **Static checks are not unit tests.** Lint, coverage floors, release smoke tests and device
   suites stay in the repository's full gate. A narrowed PASS is not a merge signal.
 
@@ -428,7 +441,7 @@ Beamfall Android), never to a smaller set.
 | `GMS-V0-001` | `Select` over `fs.FS` in `internal/gradlemodules/gradlemodules.go` | `TestGMSV0006LeafChangeSelectsOnlyItself`, `TestGMSV0007CoreChangeSelectsDependents` (both read an in-memory `fstest.MapFS`) |
 | `GMS-V0-002` | `Config.Validate`; `gradleDeclaration` in `internal/sessiontest/declared.go` | `TestGMSV0002InvalidConfigIsFull`, `TestGMSV0002KnownNames`, `TestGMSV0002GradleDeclaration` |
 | `GMS-V0-003` | `MaxFileBytes`, `readFirst` | `TestGMSV0004UnmodelledSettingsFailClosed` (oversized case) |
-| `GMS-V0-004` | `readProject`; `os.OpenRoot` in `cmd/corvint/test.go` | `TestGMSV0004RelativeTaskPathInARootBlock`, `TestGMSV0004PathGivenAsText`, `TestGMSV0004UnmodelledSettingsFailClosed`, `TestGMSV0004InlineIncludes`, `TestGMSV0004SymlinkOutsideCheckout`, `TestGMSV0004VouchedComputedRead`, `TestGMSV0004CommentsInStrings`, `TestGMSV0004JoinedRelativePath`, `TestGMSV0004ComputedRootBuildPath`, `TestGMSV0004ComputedSettingsPath`, `TestGMSV0004MultilineInclude`, `TestGMSV0004RootValueAndLinkedRead`, `TestGMSV0004GroovyScriptFailsClosed`, `TestGMSV0004ProjectComparisonIsNotACall`, `TestGMSV0004RootBuildChainedPath`, `TestGMSV0004OwnReadThroughLink`, `TestGMSV0004SettingsAppliesScript`, `TestGMSV0004RootValueSourceAndLinkedSettingsPath`, `TestGMSV0004PlainLocalReadLinkAndChain`, `TestGMSV0004SettingsFilesRead`, `TestGMSV0004QuotedAccessorAndSettingsChain`, `TestGMSV0004ComputedModuleReadFailsClosed`, `TestGMSV0004RenameAndTwoBuildFilesFailClosed`, `TestGMSV0004UnmodelledPathArgumentsFailClosed`, `TestGMSV0004UnplacedReadFailsClosed`, `TestGMSV0004UnplacedSettingsReadFailsClosed`, `TestGMSV0004RenamedReadFailsClosed`, `TestGMSV0004TemplateAndProjectHandlesFailClosed`, `TestGMSV0004UnknownNameFailsClosed`, `TestGMSV0004OwnDirectoryReachesNestedModules`, `TestGMSV0004NamedTaskPathIsADependency`, `TestGMSV0004TaskPathIsADependency`, `TestGMSV0008RootRelativeForms` |
+| `GMS-V0-004` | `readProject`; `os.OpenRoot` in `cmd/corvint/test.go` | `TestGMSV0004RelativeTaskPathInARootBlock`, `TestGMSV0004TaskTypeMemberHidesValue`, `TestGMSV0004PathGivenAsText`, `TestGMSV0004UnmodelledSettingsFailClosed`, `TestGMSV0004InlineIncludes`, `TestGMSV0004SymlinkOutsideCheckout`, `TestGMSV0004VouchedComputedRead`, `TestGMSV0004CommentsInStrings`, `TestGMSV0004JoinedRelativePath`, `TestGMSV0004ComputedRootBuildPath`, `TestGMSV0004ComputedSettingsPath`, `TestGMSV0004MultilineInclude`, `TestGMSV0004RootValueAndLinkedRead`, `TestGMSV0004GroovyScriptFailsClosed`, `TestGMSV0004ProjectComparisonIsNotACall`, `TestGMSV0004RootBuildChainedPath`, `TestGMSV0004OwnReadThroughLink`, `TestGMSV0004SettingsAppliesScript`, `TestGMSV0004RootValueSourceAndLinkedSettingsPath`, `TestGMSV0004PlainLocalReadLinkAndChain`, `TestGMSV0004SettingsFilesRead`, `TestGMSV0004QuotedAccessorAndSettingsChain`, `TestGMSV0004ComputedModuleReadFailsClosed`, `TestGMSV0004RenameAndTwoBuildFilesFailClosed`, `TestGMSV0004UnmodelledPathArgumentsFailClosed`, `TestGMSV0004UnplacedReadFailsClosed`, `TestGMSV0004UnplacedSettingsReadFailsClosed`, `TestGMSV0004RenamedReadFailsClosed`, `TestGMSV0004TemplateAndProjectHandlesFailClosed`, `TestGMSV0004UnknownNameFailsClosed`, `TestGMSV0004OwnDirectoryReachesNestedModules`, `TestGMSV0004NamedTaskPathIsADependency`, `TestGMSV0004TaskPathIsADependency`, `TestGMSV0008RootRelativeForms` |
 | `GMS-V0-005` | `rootConfig`, `configDirs` | `TestGMSV0005BuildConfigurationIsFull` |
 | `GMS-V0-006` | `Select` ownership | `TestGMSV0006LeafChangeSelectsOnlyItself` |
 | `GMS-V0-007` | `Select` reverse-dependency walk | `TestGMSV0007CoreChangeSelectsDependents` |

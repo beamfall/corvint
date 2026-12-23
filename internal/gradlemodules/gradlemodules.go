@@ -846,6 +846,9 @@ func readProject(fsys fs.FS, vouched map[string][]string, vouchedSettings []stri
 	if targets, unknown := taskPaths(reached, "", p.dirs); unknown != "" || len(targets) > 0 || unplacedTask(root, reached) || rootTask.MatchString(blocks) || sharesTaskPath(root, p.dirs) {
 		return project{}, fmt.Errorf("%s names a project or task in a block that configures other projects, which is not modelled", rootName)
 	}
+	if hidden, taskType := hiddenValue(root, knownNames); hidden != "" {
+		return project{}, fmt.Errorf("%s uses %q in the block of a task (%s) that can have a member of that name; gradle.knownNames can vouch for a task type", rootName, hidden, taskType)
+	}
 	if name := unknownName(root, knownNames); name != "" {
 		return project{}, fmt.Errorf("%s uses %q, which this reader does not know; gradle.knownNames can vouch for a name", rootName, name)
 	}
@@ -913,6 +916,9 @@ func readProject(fsys fs.FS, vouched map[string][]string, vouchedSettings []stri
 		}
 		if unplacedTask(build, build) {
 			return project{}, fmt.Errorf("%s gives a dependsOn or similar call a value this reader cannot place", name)
+		}
+		if hidden, taskType := hiddenValue(build, knownNames); hidden != "" {
+			return project{}, fmt.Errorf("%s uses %q in the block of a task (%s) that can have a member of that name; gradle.knownNames can vouch for a task type", name, hidden, taskType)
 		}
 		for _, target := range targets {
 			p.addDependent(target, module)
