@@ -221,6 +221,17 @@ output directories outside the checkout; the reproducibility script refuses one 
     bash -o pipefail -c 'git rev-list --first-parent origin/main | grep -x FULL_COMMIT'
     ```
 
+    For a 1.0 release candidate, tag corvint-tasks first. Then, before signing or tagging Corvint,
+    check the pair from a clean checkout of the commit the candidate was built from. `RECORD` is the
+    conformance record made at that corvint-tasks tag. `TASKS_REPO` is a local clone of
+    `beamfall/corvint-tasks` that holds the tag. Any `REFUSE` line stops the release (`TIN-V1-001`
+    to `TIN-V1-004`). The check trusts the record's contents and the clone's tag, so take both
+    straight from the official repository.
+
+    ```sh
+    make tasks-release-check RELEASE_OUT=DIR TASKS_REPO=TASKS_REPO TASKS_RECORD=RECORD
+    ```
+
     The tag points at the notes commit. `script/release-checklist --pre-promotion`, run from
     `FULL_COMMIT`, passes its tag row only for that shape (`ARTIFACT-RDY-V0-003`). The archives, `SHA256SUMS`,
     `verification-report.json`, the reproducibility `report.json`, the lifecycle reports and the

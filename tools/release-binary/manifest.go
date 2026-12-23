@@ -59,6 +59,18 @@ type Manifest struct {
 	Schema       string            `json:"schema"`
 	Binaries     map[string]Record `json:"binaries"`
 	DeclaredSkew []SkewDeclaration `json:"declaredSkew"`
+	// CompatibleTasks is the corvint-tasks line the recorded corvint is paired with (TIN-V1-003).
+	// A manifest written before the pair existed has none.
+	CompatibleTasks string `json:"compatibleTasks,omitempty"`
+}
+
+// compatibleTasks is the corvint-tasks line paired with the recorded corvint: 1.0.x for 1.0.z and
+// its candidates, else empty. The two products keep separate version lines (TIN-V1-003).
+func (m Manifest) compatibleTasks() string {
+	if strings.HasPrefix(m.Binaries["corvint"].Version, "1.0.") {
+		return "1.0.x"
+	}
+	return ""
 }
 
 type Record struct {
@@ -190,6 +202,9 @@ func (m Manifest) validate(catalog Catalog) error {
 	if m.Binaries == nil || m.DeclaredSkew == nil {
 		return errors.New("manifest must carry binaries and declaredSkew, empty objects allowed")
 	}
+	if want := m.compatibleTasks(); m.CompatibleTasks != "" && m.CompatibleTasks != want {
+		return fmt.Errorf("compatible-tasks-mismatch: the manifest names corvint-tasks %q for corvint %q; want %q", m.CompatibleTasks, m.Binaries["corvint"].Version, want)
+	}
 	for name, record := range m.Binaries {
 		binary, known := catalog.find(name)
 		if !known || binary.Role != "product" {
@@ -257,6 +272,7 @@ func mergeManifest(catalog Catalog, base Manifest, entries []Entry, declarations
 	for _, entry := range entries {
 		merged.Binaries[entry.Name] = Record{Version: entry.Version, SourceCommit: entry.SourceCommit, Build: entry.Build, GoVersion: entry.GoVersion, VersionSet: entry.VersionSet, Archives: entry.Archives}
 	}
+	merged.CompatibleTasks = merged.compatibleTasks()
 	bySet := map[string]SkewDeclaration{}
 	for _, declaration := range base.DeclaredSkew {
 		if declaration.covers(merged) && merged.skewed(declaration.VersionSet) {
