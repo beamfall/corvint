@@ -1281,7 +1281,8 @@
       ],
       "schemaIds": [
         "affected-select-all/1",
-        "affected-summary/1"
+        "affected-summary/1",
+        "corvint-review-check/0"
       ],
       "inputs": null,
       "outputs": null,
@@ -3092,6 +3093,45 @@
       ],
       "cliEquivalent": "corvint impact --language-profile non-go-syntax-v0 --limit N PATH...",
       "parityTest": "corvint TestMTTV1009ImpactToolMatchesCLI"
+    },
+    {
+      "name": "corvint.review",
+      "server": "corvint mcp",
+      "availability": "preview",
+      "summary": "Whether recorded evidence covers a change: the corvint-review-check/0 body for a base, read-only and advisory",
+      "optIn": "--tool-profile review",
+      "inputSchema": "internal/mcp/toolgroup/review.go",
+      "inputs": [
+        {
+          "name": "base",
+          "description": "The full commit the review measures from."
+        },
+        {
+          "name": "docs_check",
+          "description": "Optional saved docs check file."
+        },
+        {
+          "name": "receipt",
+          "description": "Optional list of repository receipt files, in place of the default ones."
+        },
+        {
+          "name": "ticket",
+          "description": "Optional ticket whose criteria to check."
+        }
+      ],
+      "outputProfile": "corvint-review-check/0",
+      "errors": [
+        "cancelled",
+        "server-busy",
+        "corvint-envelope-terminator-collision",
+        "internal-error",
+        "invalid-arguments",
+        "invalid-root",
+        "review-input-invalid",
+        "self-binary-stale"
+      ],
+      "cliEquivalent": "corvint review --base FULL_SHA [--ticket ID] [--receipt FILE ...] [--docs-check FILE]",
+      "parityTest": "corvint TestMTTV1009ReviewToolMatchesCLI"
     },
     {
       "name": "corvint.status",

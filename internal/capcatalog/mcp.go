@@ -367,6 +367,22 @@ func mcpToolRows() []MCPTool {
 			Note:          "a planner refusal listed here carries the CLI's own error code and any other is affected-failed, its message led by the planner's code; an unknown CORVINT_SELECTION value and a stale binary select all tests where the CLI exits 2 (MTT-V1-008, MTT-V1-011)",
 		},
 		{
+			Name: "corvint.review", Server: ServerCore, Availability: AvailabilityPreview,
+			Summary:     "Whether recorded evidence covers a change: the corvint-review-check/0 body for a base, read-only and advisory",
+			OptIn:       "--tool-profile review",
+			InputSchema: "internal/mcp/toolgroup/review.go",
+			Inputs: []MCPInput{
+				in("base", "The full commit the review measures from."),
+				in("docs_check", "Optional saved docs check file."),
+				in("receipt", "Optional list of repository receipt files, in place of the default ones."),
+				in("ticket", "Optional ticket whose criteria to check."),
+			},
+			OutputProfile: "corvint-review-check/0",
+			Errors:        errorsOf(collision, "internal-error", "invalid-arguments", "invalid-root", "review-input-invalid", "self-binary-stale"),
+			CLIEquivalent: "corvint review --base FULL_SHA [--ticket ID] [--receipt FILE ...] [--docs-check FILE]",
+			ParityTest:    "corvint TestMTTV1009ReviewToolMatchesCLI",
+		},
+		{
 			Name: "corvint.test_evidence", Server: ServerCore, Availability: AvailabilityPreview,
 			Summary:     "Retained test evidence for a path, a test, or a test's explanation against a base, read-only",
 			OptIn:       "--tool-profile test-evidence",

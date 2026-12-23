@@ -62,7 +62,7 @@ func removedGroupReason(arguments []string) string {
 
 // toolGroups are the per-root and workspace-level groups a --tool-profile list
 // may add beside at most one code profile (MMR-V0-012).
-var toolGroups = []string{toolProfileTestEvidence, toolProfileAffected}
+var toolGroups = []string{toolProfileTestEvidence, toolProfileAffected, toolProfileReview}
 
 // splitToolProfile reads one --tool-profile value: a single code profile, as
 // MCPV0-026 has always admitted, or a comma list of at most one code profile
@@ -151,6 +151,12 @@ func (handler *toolHandler) openGroups(groups []string) string {
 					return "repository unavailable"
 				}
 				group = toolgroup.NewAffected(root, binding, handler.affected)
+			case toolProfileReview:
+				binding, ok := rootbind.Bind(root)
+				if !ok {
+					return "repository unavailable"
+				}
+				group = toolgroup.NewReview(root, binding, handler.review)
 			default:
 				continue
 			}

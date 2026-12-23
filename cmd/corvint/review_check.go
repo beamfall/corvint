@@ -52,6 +52,17 @@ type reviewInvocation struct {
 	Ticket    string
 	DocsCheck string
 	Receipts  []string
+	// Files maps a receipt or docs check name to the file to open for it, for a caller whose names
+	// are not relative to this process's directory; a name it does not hold is opened as given.
+	Files map[string]string
+}
+
+// file is the file to open for a name of this invocation.
+func (in reviewInvocation) file(name string) string {
+	if location, mapped := in.Files[name]; mapped {
+		return location
+	}
+	return name
 }
 
 // parseReviewInvocation reads [--root PATH] review --base FULL_COMMIT_ID [--ticket ID]
@@ -403,7 +414,7 @@ func (s *reviewState) checkDocs() error {
 		return nil
 	}
 	name := s.in.DocsCheck
-	raw, err := flowdocs.ReadFile(name)
+	raw, err := flowdocs.ReadFile(s.in.file(name))
 	if errors.Is(err, fs.ErrNotExist) {
 		return reviewInputError("--docs-check", name, "does not exist")
 	}

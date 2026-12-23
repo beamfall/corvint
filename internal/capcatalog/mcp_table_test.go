@@ -149,13 +149,43 @@ func TestMTTV1007OneNamingConvention(t *testing.T) {
 	}
 }
 
-// RVE-V1-010: `review` may be offered over MCP only as a row of the MCP tool table. The table has
-// none, so neither server lists a review tool; TestMTTV1003CoreServerRegistersExactlyTheTable holds
-// the core server to these rows.
-func TestRVEV1010NoServerOffersReview(t *testing.T) {
+// RVE-V1-010, MTT-V1-005: `review` is offered over MCP only as the one row the owner accepted on
+// 2026-12-23, word for word. TestMTTV1003CoreServerRegistersExactlyTheTable and
+// TestRVEV1010ReviewToolMatchesItsRow hold the server to it.
+func TestRVEV1010ReviewRowIsTheAcceptedOne(t *testing.T) {
+	names := []string{}
 	for _, row := range MCPTools() {
 		if strings.Contains(row.Name, "review") {
-			t.Errorf("tool %s on %s has no accepted row in the MCP tool table", row.Name, row.Server)
+			names = append(names, row.Name)
 		}
+	}
+	if !slices.Equal(names, []string{"corvint.review"}) {
+		t.Fatalf("review tools %q", names)
+	}
+	row := rowNamed(MCPTools(), "corvint.review")
+	inputs := []string{}
+	for _, input := range row.Inputs {
+		inputs = append(inputs, input.Name)
+	}
+	slices.Sort(inputs)
+	for column, pair := range map[string][2]string{
+		"server":       {row.Server, ServerCore},
+		"availability": {row.Availability, "preview"},
+		"opt-in":       {row.OptIn, "--tool-profile review"},
+		"summary":      {row.Summary, "Whether recorded evidence covers a change: the corvint-review-check/0 body for a base, read-only and advisory"},
+		"schema":       {row.InputSchema, "internal/mcp/toolgroup/review.go"},
+		"inputs":       {strings.Join(inputs, " "), "base docs_check receipt ticket"},
+		"profile":      {row.OutputProfile, "corvint-review-check/0"},
+		"errors": {strings.Join(slices.Sorted(slices.Values(row.Errors)), " "), "cancelled corvint-envelope-terminator-collision internal-error " +
+			"invalid-arguments invalid-root review-input-invalid self-binary-stale server-busy"},
+		"command":     {row.CLIEquivalent, "corvint review --base FULL_SHA [--ticket ID] [--receipt FILE ...] [--docs-check FILE]"},
+		"parity test": {row.ParityTest, "corvint TestMTTV1009ReviewToolMatchesCLI"},
+	} {
+		if pair[0] != pair[1] {
+			t.Errorf("%s: %q, want %q", column, pair[0], pair[1])
+		}
+	}
+	if row.Note != "" || len(row.Replaces) != 0 {
+		t.Errorf("the row adds %q %q", row.Note, row.Replaces)
 	}
 }

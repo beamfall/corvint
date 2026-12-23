@@ -11,13 +11,13 @@ import (
 
 // coreDriftProfile selects every opt-in profile and group `corvint mcp`
 // keeps, so the listing is the server's whole registered surface.
-const coreDriftProfile = "flows,test-evidence,affected"
+const coreDriftProfile = "flows,test-evidence,affected,review"
 
 // listedWith lists `corvint mcp` tools for arguments with the embedding
-// binary's affected hook, as `corvint mcp` serves them.
+// binary's hooks, as `corvint mcp` serves them.
 func listedWith(t *testing.T, arguments []string) []map[string]any {
 	t.Helper()
-	exit, responses, stderr := hookedSession(t, Hooks{Affected: stubAffectedRunner}, arguments, map[string]any{"method": "tools/list"})
+	exit, responses, stderr := hookedSession(t, stubHooks, arguments, map[string]any{"method": "tools/list"})
 	if exit != 0 || stderr != "" {
 		t.Fatalf("exit %d stderr %q", exit, stderr)
 	}

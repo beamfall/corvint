@@ -55,6 +55,8 @@ func (handler *toolHandler) startUnavailable(profile string, groups []string, re
 			group = unavailableGroup{toolgroup.TestEvidence{}.Tools, toolgroup.TestEvidenceErrorProfile, reason}
 		case toolProfileAffected:
 			group = unavailableGroup{toolgroup.Affected{}.Tools, toolgroup.AffectedErrorProfile, reason}
+		case toolProfileReview:
+			group = unavailableGroup{toolgroup.Review{}.Tools, toolgroup.ReviewErrorProfile, reason}
 		default:
 			continue
 		}

@@ -11,7 +11,7 @@ Authoritative inputs: change folder `docs/specs/openspec/changes/review-evidence
 ## Agent digest
 - Claim: `corvint review` recomputes the affected plan and reports whether recorded evidence covers it; missing or stale evidence is never clean.
 - Status: accepted by the owner on 2026-12-23 (change `review-evidence-check`; V1-5837) / experimental; partial
-- Exists: the command, its `corvint-review-check/0` body and the consumer contract; no MCP row and no Tasks gate consumer yet.
+- Exists: the command, its `corvint-review-check/0` body, the consumer contract and the preview tool `corvint.review` on `corvint mcp`; no Tasks gate consumer yet.
 - Blocked on: the Tasks gate and GitHub Action consumers (changes `tasks-integration` and `github-action`).
 - Read next: Requirements; Failure modes; Delivery record.
 
@@ -275,7 +275,7 @@ The owner accepted the change on 2026-12-23. Its delivery is experimental and pa
 | RVE-V1-006 | `checkTicket` in `cmd/corvint/review_check.go` | `TestRVEV1006TicketCriteria`, `TestRVEV1006EvidenceForOneCriterion`, `TestRVEV1006TicketOfALinkedWorktree` |
 | RVE-V1-007 | `verdict` in `internal/reviewcheck/body.go`, `untested` in `cmd/corvint/review_check.go`, `leftOutReceipts` in `cmd/corvint/review_receipts.go` | `TestRVEV1007Verdict`, `TestRVEV1007ReviewIsCleanAfterACompleteRun`, `TestRVEV1007UnboundedPlanIsIncomplete`, `TestRVEV1007PlanThatDoesNotBoundTheAnswer`, `TestRVEV1007ReviewRefusals`, `TestRVEV1007UntestedChangeIsNamed`, `TestRVEV1002LeftOutReceiptsAreNamed` |
 | RVE-V1-008, RVE-V1-009 | `Consume` in `internal/reviewcheck/body.go` | `TestRVEV1008Consumer`, `TestRVEV1008ConsumerRefusesOtherBytes` (a fixture consumer) |
-| RVE-V1-010 | no `review` tool is served, because the table has no row for it | `TestRVEV1010NoServerOffersReview` |
+| RVE-V1-010 | row `corvint.review` in `internal/capcatalog/mcp.go`; `Review` in `internal/mcp/toolgroup/review.go`; `mcpReviewRunner` in `cmd/corvint/mcp.go` | `TestMTTV1009ReviewToolMatchesCLI`, `TestRVEV1010ReviewToolRefusesWhereTheCommandDoes`, `TestRVEV1010ReviewToolRefusesAPathEscape` (cmd/corvint); `TestRVEV1010ReviewRowIsTheAcceptedOne`; `TestRVEV1010ReviewToolMatchesItsRow`, `TestRVEV1010ReviewGroupNeedsTheCheck`, `TestRVEV1010ReviewGroupRoots`; `TestRVEV1010ReviewVerdictIsNotAnError`, `TestRVEV1010ReviewPathsStayInsideTheRepository`, `TestRVEV1010ReviewArgumentsAreClosed` |
 
 Open, each named in the build log
 ([`2026-12-22-review-evidence-check.md`](../build-log/2026-12-22-review-evidence-check.md)):
@@ -284,7 +284,8 @@ Open, each named in the build log
   `tasks-integration` and `github-action`;
 - whether a statement of evidence shows the criterion it names is not read, so with `--ticket` the
   `criteria` input is always `NOT_OBSERVED` and the verdict is at best `INCOMPLETE`;
-- the RVE-V1-010 scenario holds because no server offers the tool.
+- a refusal of the command whose code the `corvint.review` row does not list is answered as
+  `internal-error`, with the command's code at the start of the message.
 
 ## Rollback
 
