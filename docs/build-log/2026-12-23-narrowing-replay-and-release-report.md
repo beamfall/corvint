@@ -20,3 +20,25 @@ Tickets V1-5828 and V1-5829. Both stay open.
   the refusal covers both.
 - Per-test times for full runs of runners other than Go are still missing. The full run uses the
   declared command, and its output is not read. An amendment or a contract full run is needed.
+
+## Repairs after the first review
+
+- A missing or NOT_RUN report is NOT_RUN in the release report, also when the owner gave a demotion
+  reason. NMS-V1-007 says to record every runner without PASS as DEMOTED, but an absent report could
+  hide a regression, which the same requirement never lets be demoted.
+- `findings` lists everything that holds the release, and the verdict is the first of them. A blocking
+  miss would otherwise hide the `release-slip` that NMS-V1-007 also asks for.
+- Only Playwright, RSpec and Minitest count as selective with PUBLISH-ONLY (NMS-V1-003).
+- A carry-forward record is read for its two commits and a named diff. The check of the declared input
+  paths and of the age needs data that no report holds yet.
+- `agreement` takes the forced full run as the other side, never a plan that happened to run in full.
+  It compares the runner's own tests. A plan that selected nothing for the runner counts as a pass, so
+  a failing full run disagrees.
+- NMS-V1-011 sets no minimum. `agreement` applies the counts of NMS-V1-010, and still writes the
+  figure when it falls short.
+- The refusal of a manifest given twice also applies to `measure`, which reads the same evidence.
+- `replay.sh` refuses a clone with any file it would delete, ignored files included, and cleans up
+  after its own runs so that the next call accepts the clone. A marker file was the other choice; it
+  would not have shown the owner what is about to go.
+- An output directory names its Corvint build in `corvint-commit`. Results without that file are
+  refused, because nothing shows which build made them.

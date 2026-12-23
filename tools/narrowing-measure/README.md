@@ -22,19 +22,38 @@ GOTOOLCHAIN=local go build -o /tmp/fault-harness ./tools/fault-harness
 frozen bar; 1 is any other status or a refusal; 2 is an invocation error.
 
 `replay.sh` records the run evidence, several repositories or several clones of one repository side by
-side; `replay.sh --help` has its form. `--timings-only` is a rehearsal: it keeps wall times and exit
-statuses, and deletes everything `measure` could read.
+side; `replay.sh --help` has its form. It checks out and cleans the clones it is given, so it refuses
+one that holds modified, untracked or ignored files, and it locks each clone and each job name. An
+output directory belongs to one clean Corvint build. `--timings-only` is a rehearsal: it keeps wall
+times and exit statuses, and deletes everything `measure` could read. It refuses a clone that already
+has run evidence. Pass each clone's store as `--evidence` and each job's directory as `--manifests`;
+both flags repeat. The same manifest given twice is refused.
 
 After the measurement:
 
 - `replay` writes the selection size of each PR (NMS-V1-010). It is not miss evidence. It reports
-  over-selection as `NOT_MEASURED`: the requirement asks for it and does not define it.
-- `agreement` compares the narrowed and the full outcome of each PR (NMS-V1-011).
-- `release` takes the `measure` reports at the candidate commit, those at the RC commit and the
-  owner's demotion reasons (`{"profile":"narrowing-demotions/0","reasons":{"go":"..."}}`). `SHIP`
-  needs at least four selective runners and an owner reason for each other one. A runner that
-  regressed at the RC gives `blocking-miss`, and a demotion reason for it is refused (NMS-V1-007).
-  Without RC reports the verdict is never `SHIP`.
+  over-selection as `NOT_MEASURED`: the requirement asks for it and does not define it. The selection
+  share is `NOT_MEASURED` too when a plan names a unit that the full run does not, as file units
+  beside one declared command do.
+- `agreement` compares the runner's own outcome in the plan run and in the forced full run of each PR
+  (NMS-V1-011). A PR without a forced full run is excluded and counted. `narrowedPullRequests` says
+  how many compared plans were narrowed; a plan that ran in full agrees by construction.
+- Both record the list's SHA-256 and mode. When fewer PRs were compared or replayed than NMS-V1-010
+  sets (200 for Corvint, 50 for a held-out repository, 100 for any other), `countStatus` is
+  `replay-source-too-small`, the message names the repository and both counts, and the exit is 1.
+- `release` takes the seven `measure` reports at `--candidate-commit`, the seven at `--rc-commit` and
+  the owner's demotion reasons (`{"profile":"narrowing-demotions/0","reasons":{"go":"..."}}`). Every
+  report must be for its named commit, on one bar and on the same fault sets. `findings` names
+  everything that holds the release and `verdict` is the first of them:
+  1. `blocking-miss`: a runner regressed at the RC. A demotion reason for it is refused.
+  2. `release-slip`: fewer than four runners are selective.
+  3. `NOT_RUN`: a report is missing or NOT_RUN, a runner that is not selective has no owner reason,
+     or no RC reports were given.
+  4. `SHIP`: none of these.
+
+  Equal commits are refused. Results measured at the candidate stand for the RC only with a
+  `--carry-forward` record (REL-V1-014):
+  `{"profile":"narrowing-carry-forward/0","measuredCommit":"...","rcCommit":"...","diff":"..."}`.
 
 ## Inputs
 
@@ -76,6 +95,13 @@ The first line that applies decides:
 
 - Run evidence is unkeyed. The checks refuse mistakes and stale files, not someone who writes a
   consistent forgery.
+- `release` reads that a carry-forward record names both commits and a diff. It does not check that
+  the diff leaves the declared input paths alone, or the 14-day and two-rebuild limits of REL-V1-014.
+- `replay` and `agreement` record the list's hash. They do not compare it with the frozen bar.
+- A declared command that serves several runners has one result, which counts for each of them in
+  `agreement`.
+- Go times are only right when the measured repository's test command uses `-count=1`. A cached
+  package reports the time of an earlier run. The tool does not check this.
 - A Go package narrowed to some of its tests is charged at the whole package's time, so its cost is
   overstated; `slicesChargedWhole` counts them.
 - A full run of a runner other than Go uses the declared command, which records no per-test times,

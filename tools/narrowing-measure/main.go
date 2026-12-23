@@ -175,7 +175,7 @@ func runBarCheck(ctx context.Context, args []string, stdout, stderr io.Writer) i
 }
 
 func runMeasure(ctx context.Context, args []string, stdout, stderr io.Writer) int {
-	fs := flags("measure", "--bar FILE --hash FILE --runner NAME --commit FULL_SHA --evidence DIR... --manifests DIR"+
+	fs := flags("measure", "--bar FILE --hash FILE --runner NAME --commit FULL_SHA --evidence DIR... --manifests DIR..."+
 		" --preregistration FILE --preregistration-hash FILE --set FILE --seal FILE --results FILE --record FILE [--fault-harness BIN] [--out FILE]",
 		"--bar bar.json --hash bar.json.sha256 --runner go --commit 0123456789012345678901234567890123456789 --evidence repo/.git/corvint/evidence"+
 			" --manifests manifests --preregistration go.prereg.json --preregistration-hash go.prereg.json.sha256 --set go.faults.json"+
@@ -184,8 +184,8 @@ func runMeasure(ctx context.Context, args []string, stdout, stderr io.Writer) in
 	hash := fs.String("hash", "", "file holding the bar file's SHA-256")
 	runner := fs.String("runner", "", "runner to measure")
 	commit := fs.String("commit", "", "Corvint commit under measurement, a full SHA")
-	manifests := fs.String("manifests", "", "directory of the runs' corvint test --manifest files")
-	var stores repeated
+	var stores, manifests repeated
+	fs.Var(&manifests, "manifests", "directory of the runs' corvint test --manifest files (repeatable)")
 	fs.Var(&stores, "evidence", "run evidence store, <git-dir>/corvint/evidence (repeatable)")
 	files := proofFiles{}
 	fs.StringVar(&files.Binary, "fault-harness", "fault-harness", "fault-harness binary that recomputes the verdict")
@@ -196,10 +196,10 @@ func runMeasure(ctx context.Context, args []string, stdout, stderr io.Writer) in
 	fs.StringVar(&files.Results, "results", "", "fault-harness run results")
 	fs.StringVar(&files.Record, "record", "", "fault-harness run record")
 	out := fs.String("out", "", "write the report to this file (default stdout)")
-	if code := parse(fs, args, stdout, name, hash, runner, commit, manifests); code >= 0 {
+	if code := parse(fs, args, stdout, name, hash, runner, commit); code >= 0 {
 		return code
 	}
-	if !hexSHA1.MatchString(*commit) || len(stores) == 0 {
+	if !hexSHA1.MatchString(*commit) || len(stores) == 0 || len(manifests) == 0 {
 		fs.Usage()
 		return 2
 	}
@@ -211,7 +211,7 @@ func runMeasure(ctx context.Context, args []string, stdout, stderr io.Writer) in
 	if err != nil {
 		return failed(stderr, err)
 	}
-	found, err := loadEvidence(stores, *manifests, *commit)
+	found, err := loadEvidence(stores, manifests, *commit)
 	if err != nil {
 		return failed(stderr, err)
 	}

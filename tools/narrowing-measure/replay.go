@@ -5,6 +5,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"path"
 	"regexp"
 	"slices"
 	"strconv"
@@ -22,6 +23,7 @@ const (
 	modeHeldOut = "held-out"
 
 	minimumWindow  = 100
+	corvintCount   = 200
 	heldOutCount   = 50
 	reasonTooSmall = "replay-source-too-small"
 )
@@ -158,6 +160,17 @@ func decodeList(data []byte) (replayList, error) {
 		seen[pull.Number] = true
 	}
 	return list, nil
+}
+
+// requiredPulls is the number of PRs NMS-V1-005 and NMS-V1-010 ask of a list.
+func requiredPulls(list replayList) int {
+	switch {
+	case list.Mode == modeHeldOut:
+		return heldOutCount
+	case path.Base(list.Repository) == "corvint":
+		return corvintCount
+	}
+	return minimumWindow
 }
 
 // checkDrawn refuses a repository the committed held-out draw did not name

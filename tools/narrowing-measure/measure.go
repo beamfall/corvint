@@ -53,6 +53,8 @@ type pullResult struct {
 	// and charged at the whole package's time, which overstates their cost.
 	SlicesChargedWhole int                 `json:"slicesChargedWhole"`
 	Cost               testduration.Figure `json:"cost"`
+	// unitsOutsideSuite counts selected units the full run does not name.
+	unitsOutsideSuite int
 }
 
 // pullReason names a PR that was not measured.
@@ -235,23 +237,25 @@ func measurePull(runner string, pull pullRequest, found evidence) (result pullRe
 	if len(units) == 0 {
 		return result, excludedNoSelection, ""
 	}
-	result = pullResult{Number: pull.Number, HeadSHA: pull.HeadSHA, Tier: contract.TierLine, Narrowed: true, SuiteUnits: len(suite)}
+	result = pullResult{Number: pull.Number, HeadSHA: pull.HeadSHA, SuiteUnits: len(suite)}
+	result.Tier, result.FullReason = widest(units)
 	selected, seen := []*int64{}, map[string]bool{}
 	for _, unit := range units {
-		if tierRank(unit.tier) > tierRank(result.Tier) {
-			result.Tier, result.FullReason = unit.tier, unit.reason
-		}
 		if unit.slice {
 			result.SlicesChargedWhole++
 		}
 		if !seen[unit.id] {
 			seen[unit.id] = true
 			// A unit the baseline does not hold has no baseline time.
-			selected = append(selected, suite[unit.id])
+			duration, held := suite[unit.id]
+			if !held {
+				result.unitsOutsideSuite++
+			}
+			selected = append(selected, duration)
 		}
 	}
 	result.SelectedUnits = len(selected)
-	result.Narrowed = result.Tier == contract.TierLine || result.Tier == contract.TierFile
+	result.Narrowed = narrowedTier(result.Tier)
 	if result.Narrowed {
 		result.FullReason = ""
 		durations := make([]*int64, 0, len(suite))
@@ -267,6 +271,21 @@ func measurePull(runner string, pull pullRequest, found evidence) (result pullRe
 	one := 1.0
 	result.Cost = testduration.Figure{Ratio: &one, Label: "not narrowed: counted as 100 percent"}
 	return result, "", ""
+}
+
+// widest is the tier a run counts at, with the reason of the unit that set it.
+func widest(units []runnerUnit) (tier, reason string) {
+	tier = contract.TierLine
+	for _, unit := range units {
+		if tierRank(unit.tier) > tierRank(tier) {
+			tier, reason = unit.tier, unit.reason
+		}
+	}
+	return tier, reason
+}
+
+func narrowedTier(tier string) bool {
+	return tier == contract.TierLine || tier == contract.TierFile
 }
 
 // tierRank orders the tiers from narrowest to widest; an unknown one is full.

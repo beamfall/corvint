@@ -110,7 +110,7 @@ func fixtureList(count int) replayList {
 }
 
 func goodProof() faultProof {
-	return faultProof{Status: proofZeroMiss, Misses: []string{}, SuiteTests: 100, ExcludedTests: 1}
+	return faultProof{Status: proofZeroMiss, Misses: []string{}, SuiteTests: 100, ExcludedTests: 1, PreregistrationSHA256: "prereg", FaultSetSHA256: "faults"}
 }
 
 // fixtureUnit is one unit a fixture run executes.
@@ -219,7 +219,7 @@ func (d evidenceDir) add(t *testing.T, stored runPair) {
 
 func (d evidenceDir) load(t *testing.T) evidence {
 	t.Helper()
-	found, err := loadEvidence([]string{d.store.Dir}, d.manifests, measuredCommit)
+	found, err := loadEvidence([]string{d.store.Dir}, []string{d.manifests}, measuredCommit)
 	if err != nil {
 		t.Fatal(err)
 	}

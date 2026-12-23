@@ -8,13 +8,16 @@
 # (CORVINT_SELECTION=full) at the PR's head. Jobs run side by side; the PRs of one job run in order.
 #
 # JOB is NAME,CLONE,LIST[,I/N]. CLONE is a private clone of the listed repository that this script
-# may check out and clean; two jobs never share one. I/N takes every Nth PR from the Ith, so
-# several clones can split one list.
+# checks out and cleans. It must start with no modified, untracked or ignored file, and it is left
+# clean. NAME starts with a letter or digit and names the job's results in OUT. No two jobs share a
+# NAME or a CLONE, in one call or in two. I/N takes every Nth PR from the Ith, so several clones can
+# split one list.
 #
 #   --limit N       replay only the newest N PRs of each list (default all)
 #   --timeout D     wall bound of one run, as `timeout` reads it (default 90m)
 #   --timings-only  a rehearsal: record wall time and exit status, delete every manifest, receipt
-#                   and log, and print no result. It leaves nothing that `measure` can read.
+#                   and log, and print no result. It leaves nothing that `measure` can read. It
+#                   needs clones without an evidence store and an OUT without real runs.
 #   --sample K      with --timings-only, K evenly spaced PRs instead of all
 #
 # Receipts go to CLONE's Git directory, corvint/evidence: pass each clone's store to `measure` as
@@ -23,9 +26,11 @@
 # Each run takes a script/heavy.sh slot, so the host's HEAVY_SLOTS bounds how many run at once.
 # OUT/timings.tsv holds one line per run: job, PR, head, plan|full, seconds, exit status. The
 # seconds leave out the wait for a slot. A run whose manifest is already in OUT/manifests/NAME is
-# not repeated (a rehearsal goes by
-# OUT/timings.tsv instead). Exit 0: every run ended with a result (exit 0 or 1); 1: some run did
-# not; 2: usage.
+# not repeated (a rehearsal goes by OUT/timings.tsv instead). OUT/corvint-commit names the build of
+# the runs in OUT: another build, or one with uncommitted changes, is refused. Exit 0: every run
+# ended with a result (exit 0 or 1); 1: some run did not; 2: usage, or a refusal before any run;
+# 129, 130, 143: stopped by HUP, INT or TERM, with its runs. After a kill -9 the clone may hold
+# files of the run; clean it by hand.
 set -euo pipefail
 
 die() {
@@ -63,6 +68,13 @@ done
 [[ $sample == 0 || -n $timings ]] || die '--sample is a rehearsal and needs --timings-only'
 corvint=$(command -v "$corvint") || die 'the corvint binary was not found'
 corvint=$(cd "$(dirname "$corvint")" && pwd)/$(basename "$corvint")
+command -v flock >/dev/null || die 'needs flock'
+build=$("$corvint" --version --json </dev/null | python3 -I -c '
+import json, re, sys
+v = json.load(sys.stdin)
+if v.get("commitState") != "clean" or not re.fullmatch("[0-9a-f]{40}", v.get("commit") or ""):
+    sys.exit("commit %s, state %s" % (v.get("commit"), v.get("commitState")))
+print(v["commit"])') || die 'the corvint binary does not name a clean commit'
 mkdir -p "$out"
 out=$(cd "$out" && pwd)
 
@@ -72,9 +84,13 @@ pulls() {
 import json, re, sys
 path, part, limit, sample = sys.argv[1], sys.argv[2], int(sys.argv[3]), int(sys.argv[4])
 source = json.load(open(path))
+if source.get("profile") != "narrowing-replay-source/0" or source.get("mode") not in ("window", "held-out"):
+    sys.exit(f"{path}: not a list of narrowing-measure list")
 if source.get("status") != "OK":
     sys.exit(f"{path}: status {source.get('status')}, not OK")
 prs = source["pullRequests"]
+if len({int(pr["number"]) for pr in prs}) != len(prs):
+    sys.exit(f"{path}: a PR is listed twice")
 if limit:
     prs = prs[:limit]
 if sample and sample < len(prs):
@@ -89,6 +105,21 @@ for pr in prs[index - 1 :: count]:
 PY
 }
 
+# timed NAME PR HEAD KIND reports whether OUT/timings.tsv already holds the run.
+timed() {
+  [[ -e $out/timings.tsv ]] &&
+    awk -F'\t' -v n="$1" -v p="$2" -v h="$3" -v k="$4" \
+      '$1 "" == n "" && $2 "" == p "" && $3 "" == h "" && $4 "" == k "" { found = 1 } END { exit !found }' "$out/timings.tsv"
+}
+
+# store CLONE prints the clone's run evidence store.
+store() {
+  local dir
+  # Nothing is printed when Git fails: the path goes to rm.
+  dir=$(git -C "$1" rev-parse --absolute-git-dir) || return
+  printf '%s/corvint/evidence\n' "$dir"
+}
+
 # replay NAME CLONE LIST PART runs one job.
 replay() {
   local name=$1 clone=$2 list=$3 part=$4 bad=0 number base head kind manifests log status listed
@@ -99,8 +130,10 @@ replay() {
   while read -r number base head; do
     for kind in plan full; do
       [[ ! -s $manifests/$number.$kind.json ]] || continue
-      [[ -z $timings ]] || ! grep -qs "^$name	$number	$head	$kind	" "$out/timings.tsv" || continue
+      [[ -z $timings ]] || ! timed "$name" "$number" "$head" "$kind" || continue
       git -C "$clone" checkout --quiet --force --detach "$head" && git -C "$clone" clean -ffdxq || return 2
+      # What an earlier attempt left must not stand for this one.
+      rm -f "$log/$number.$kind.time" "$log/$number.$kind.manifest"
       status=0
       # The inner shell times the plan and the run, after heavy.sh gave it the slot. The run saves
       # its receipts in the clone's own evidence store. timeout leads its own process group, so the
@@ -118,7 +151,7 @@ replay() {
         run "$@" --dry-run && run "$@" || status=$?
         awk -v a="$start" -v b="$(date +%s.%N)" -v s="$status" "BEGIN{printf \"%.1f\t%d\n\", b-a, s}" >"$7.time"
         exit 0' replay "$clone" "$kind" "$timeout" "$corvint" "$base" "$log/$number.$kind.manifest" \
-        "$log/$number.$kind" >"$log/$number.$kind.heavy" 2>&1 || status=$?
+        "$log/$number.$kind" </dev/null >"$log/$number.$kind.heavy" 2>&1 || status=$?
       if [[ $status != 0 || ! -s $log/$number.$kind.time ]]; then
         printf 'replay.sh: %s PR %s %s did not start: %s\n' "$name" "$number" "$kind" "$(tail -n 1 "$log/$number.$kind.heavy")" >&2
         bad=1
@@ -135,43 +168,87 @@ replay() {
         mv "$log/$number.$kind.manifest" "$manifests/$number.$kind.json"
       fi
       if [[ -n $timings ]]; then
-        rm -rf "${log:?}/$number.$kind".* "$(git -C "$clone" rev-parse --absolute-git-dir)/corvint/evidence"
+        rm -rf "${log:?}/$number.$kind".* "$(store "$clone")"
       fi
     done
   done <<<"$listed"
   return "$bad"
 }
 
-clones=$'\n'
+# hold FD FILE keeps an exclusive lock until this script and its runs end.
+hold() {
+  eval "exec $1>\"\$2\""
+  flock -n "$1" || die "another replay.sh holds $2"
+}
+
+# Everything below is checked for every job before the first run starts.
+names=$'\n' clones=() seen=$'\n' fd=20
 for job in "${jobs[@]}"; do
   IFS=, read -r name clone list part rest <<<"$job"
-  [[ $name =~ ^[A-Za-z0-9._-]+$ && -n $list && -z $rest ]] || die "JOB $job is not NAME,CLONE,LIST[,I/N]"
+  [[ $name =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ && -n $list && -z $rest ]] || die "JOB $job is not NAME,CLONE,LIST[,I/N]"
   [[ ${part:-1/1} =~ ^[1-9][0-9]*/[1-9][0-9]*$ ]] || die "JOB $job: $part is not I/N"
   clone=$(git -C "$clone" rev-parse --show-toplevel) || die "JOB $job: no clone"
-  [[ $clones != *$'\n'"$clone"$'\n'* ]] || die "two jobs share $clone"
-  clones+=$clone$'\n'
+  [[ $names != *$'\n'"$name"$'\n'* ]] || die "two jobs are named $name"
+  [[ $seen != *$'\n'"$clone"$'\n'* ]] || die "two jobs share $clone"
+  names+=$name$'\n' seen+=$clone$'\n' clones+=("$clone")
+  pulls "$list" "${part:-1/1}" >/dev/null || die "JOB $job: unusable list"
+  hold "$fd" "$out/.$name.lock"
+  hold "$((fd + 1))" "$(git -C "$clone" rev-parse --absolute-git-dir)/corvint-replay.lock"
+  fd=$((fd + 2))
+  dirt=$(git -C "$clone" status --porcelain --ignored --untracked-files=all) || die "JOB $job: git status failed"
+  [[ -z $dirt ]] || die "$clone holds files this script would delete: $(head -n 3 <<<"$dirt" | tr '\n' ' ')"
+  # A rehearsal deletes the store it makes, so it never starts with one.
+  [[ -z $timings || ! -e $(store "$clone") ]] || die "a rehearsal would delete $(store "$clone")"
 done
 
-# Each job is its own process group, so stopping the script stops the runs too.
-pids=()
+# One OUT holds the runs of one build, and never a rehearsal beside real runs.
+build+=$timings
+exec 9>"$out/.lock"
+flock 9
+if [[ -e $out/corvint-commit ]]; then
+  [[ $(<"$out/corvint-commit") == "$build" ]] || die "$out holds runs of corvint $(<"$out/corvint-commit"), and this is $build"
+elif [[ -e $out/timings.tsv ]] || compgen -G "$out/manifests/*/*.json" >/dev/null; then
+  die "$out holds runs and no corvint-commit names their build"
+else
+  printf '%s\n' "$build" >"$out/corvint-commit"
+fi
+exec 9>&-
+
+# stop ends the running jobs and leaves each clone clean. Each job is its own process group, so
+# stopping the script stops the runs too. The clones were clean at the start and are locked, so what
+# is deleted came from the runs.
 stop() {
-  local pid
-  for pid in ${pids[@]+"${pids[@]}"}; do kill -TERM -- "-$pid" 2>/dev/null || true; done
+  local pid clone try
+  for pid in $(jobs -pr); do
+    kill -TERM -- "-$pid" 2>/dev/null || true
+    for ((try = 0; try < 300; try++)); do
+      kill -0 -- "-$pid" 2>/dev/null || break
+      sleep 0.1
+    done
+    if ((try == 300)); then
+      printf 'replay.sh: process group %s did not stop; the clones are left as they are\n' "$pid" >&2
+      return
+    fi
+  done
   wait
+  for clone in ${clones[@]+"${clones[@]}"}; do
+    git -C "$clone" reset --quiet --hard && git -C "$clone" clean -ffdxq || true
+    [[ -z $timings ]] || rm -rf "$(store "$clone")"
+  done
 }
 trap stop EXIT
+trap 'exit 129' HUP
 trap 'exit 130' INT
 trap 'exit 143' TERM
 set -m
-for job in "${jobs[@]}"; do
-  IFS=, read -r name clone list part <<<"$job"
-  clone=$(git -C "$clone" rev-parse --show-toplevel)
-  replay "$name" "$clone" "$list" "${part:-1/1}" &
+pids=()
+for at in "${!jobs[@]}"; do
+  IFS=, read -r name _ list part <<<"${jobs[at]}"
+  replay "$name" "${clones[at]}" "$list" "${part:-1/1}" &
   pids+=($!)
 done
 failed=0
 for pid in ${pids[@]+"${pids[@]}"}; do
   wait "$pid" || failed=1
 done
-pids=()
 exit "$failed"
