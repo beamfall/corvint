@@ -70,53 +70,6 @@ accepted before promotion.
   and keeps its edge; an unreadable file raises `python:unreadable-source`. Evidence:
   `TestScanImportsFlagsWhatSourceTextCannotSettle` (dynamic and conditional) and
   `TestAFPV0185UnreadableSourceRaisesItsFrontier` (a file over the source read bound; V1-2298).
-  - Proposed amendment (2026-12-23, V1-5851), for the owner to decide; the accepted text above is
-    unchanged. Old wording: "`importlib` or `__import__` on a line raises `python:dynamic-import`; an
-    indented import raises `python:conditional-import` and keeps its edge". New wording: "`importlib`
-    or `__import__` on a line raises `python:dynamic-import`; an indented import raises
-    `python:conditional-import` and keeps its edge; a comment or a docstring raises neither, within
-    the bounds of AFP-V0-115 and AFP-V0-116". AFP-V0-115 can be accepted only together with this
-    amendment, because the accepted text admits no exception.
-  - Second proposed amendment (AFP-V0-122, 2026-12-23, V1-5851), for the owner to decide; nothing
-    of it is built. Old wording: "`importlib` or `__import__` on a line raises
-    `python:dynamic-import`". New wording: "code that can load a module by name
-    (`importlib.import_module`, `importlib.reload`, `importlib.util`, `importlib.machinery`,
-    `__import__`, `runpy`, `pkgutil`, an entry point's `load`, or an alias of one of them) raises
-    `python:dynamic-import`, unless the call has one constant absolute module name, which is an edge;
-    `importlib.metadata` and `importlib.resources` raise nothing unless an entry point is read".
-    `runpy`, `pkgutil` and entry points raise no reason today, so they MUST get one before the
-    exemption is built. It would also drop the reason of a line such as
-    `from importlib.metadata import version`, which today stays flagged.
-- **AFP-V0-115:** (proposed 2026-12-23; delivery experimental; V1-5851) A loader name, an import
-  or a `pytest_plugins` assignment that stands only in a `#` comment or in a docstring of a Python
-  file SHALL raise no reason, except in the cases of AFP-V0-116. A docstring here is a string
-  literal without an `f` or `t` prefix that is a whole statement on lines of its own, outside every
-  bracket, with nothing but a comment after it. An import written in a docstring that names an
-  observed module SHALL keep its edge, because a spurious edge can only widen a plan. Evidence:
-  `TestAFPV0115CommentsAndDocstringsRaiseNoReason`, `TestAFPV0115ImportInADocstringKeepsItsEdge`
-  and `TestAFPV0115CodeKeepsItsPlace`. Rollback: read `text` instead of `readCode(text)` in
-  `scanModule`.
-- **AFP-V0-116:** (proposed 2026-12-23; delivery experimental; V1-5851) Text that Python may run or
-  resolve SHALL be scanned as code:
-  - Every string literal that is not a docstring: a value, an argument, an f-string or a t-string.
-  - A docstring that holds a doctest prompt (`>>>`), and every docstring of a file whose code,
-    string values included, contains `doc`, `exec`, `eval`, `compile`, `builtins`, `co_consts` or
-    `source` in any case, also as part of a longer word.
-  - The whole file, comments included, when it holds a byte order mark after its start, a NUL, a
-    lone carriage return, invalid UTF-8, a declared encoding other than UTF-8 or ASCII, a backslash
-    inside a line of code, unbalanced brackets, an unterminated string, a formatted string with a
-    quote, a brace or a comment in a field, or a word that is no string prefix before a quote.
-
-  A docstring SHALL hide no line that follows it, and the time to read a file SHALL grow linearly
-  with its size. Known limits: a program that reads its own source file and runs a comment or a
-  docstring from it, code in another file that runs this file's docstring, and a docstring reached
-  through a computed attribute name with none of the listed words in the file raise no reason. A
-  docstring whose first line mentions `import` still raises `python:conditional-import`
-  (AFP-V0-680). A string value that only names `importlib`, and a variable such as
-  `importlib_resources`, still raise `python:dynamic-import`. Evidence:
-  `TestAFPV0116LoadsStayFlagged`, `TestAFPV0116OnlyListedTextLosesItsReason`,
-  `TestAFPV0116DocstringHidesNoLaterLine` and `TestAFPV0116ReadingIsLinear`. Rollback: as
-  AFP-V0-115.
 - **AFP-V0-120:** (proposed 2026-12-23; delivery experimental; V1-5851) Every plugin-wide Python
   reason SHALL name where it was raised: `reason:file:line`, or `reason:file` for an unreadable
   file. Sites are ordered by file and then line; sixteen are named for each reason and one
@@ -814,7 +767,6 @@ hold or an unevaluable pattern keeps the omission unverified with its units name
 | AFP-V0-183 | the imported-name loop in `parseImportLine` | `TestAFPV0183FromImportNamesReachSubmodules` |
 | AFP-V0-184 | `resolveRef`, `resolve`, `FrontierRelativeImport` | `TestResolveRefAnchorsRelativeImportsAtTheImportingPackage`, `TestAFPV0184UnresolvedRelativeImportRaisesItsFrontier` |
 | AFP-V0-185 | `scanModule`, `FrontierDynamicImport`, `FrontierConditionalImport`, `FrontierUnreadableSource` | `TestScanImportsFlagsWhatSourceTextCannotSettle`, `TestAFPV0185UnreadableSourceRaisesItsFrontier` |
-| AFP-V0-115, AFP-V0-116 | `readCode` in `internal/liveverify/affected/python/code_text.go`; `scanModule`, `scanModuleLines`, `resolve` | `TestAFPV0115CommentsAndDocstringsRaiseNoReason`, `TestAFPV0115ImportInADocstringKeepsItsEdge`, `TestAFPV0115CodeKeepsItsPlace`, `TestAFPV0116LoadsStayFlagged`, `TestAFPV0116OnlyListedTextLosesItsReason`, `TestAFPV0116DocstringHidesNoLaterLine`, `TestAFPV0116ReadingIsLinear` |
 | AFP-V0-120 | `reasonSites`, `LabelledFrontier` in `internal/liveverify/affected/python/reason_sites.go`; `railsHelper` in `internal/liveverify/affected/ruby/ruby.go`; `LabelledFrontiers` in `internal/liveverify/affected/unit.go` | `TestAFPV0120ReasonsNameTheirSite`, `TestAFPV0120SitesAreBounded`, `TestAFPV0120SiteChangesNoDecision`, `TestAFPV0120RailsHelperSiteChangesNoDecision` |
 | AFP-V0-186 | `languages.All()` registration; `python.New` | `TestPythonSelectionNarrowsARealCorpus` |
 | AFP-V0-187 | `scanModule`, `joinContinuation` in `internal/liveverify/affected/python/python.go` | `TestAFPV0187MultiLineFromImportReadsEveryName`; `TestAFPV0187ContinuationLinesAreNotStatements` |

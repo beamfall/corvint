@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/Beamfall/corvint/internal/liveverify/affected"
@@ -86,5 +87,32 @@ func TestAFPV0185UnreadableSourceRaisesItsFrontier(t *testing.T) {
 	}
 	if _, ok := unitImports(result, "python:huge"); ok {
 		t.Fatal("the unreadable file became a unit")
+	}
+}
+
+// reasonOf is entry without its site.
+func reasonOf(entry string) string {
+	return strings.Join(strings.SplitN(entry, ":", 3)[:2], ":")
+}
+
+// TestCommentAndDocstringLoadsKeepReasons pins that scanModule reads raw source
+// text, so a loader, indented import or pytest_plugins assignment in a comment
+// or docstring still raises its labelled reason.
+func TestCommentAndDocstringLoadsKeepReasons(t *testing.T) {
+	for name, test := range map[string]struct {
+		body string
+		want string
+	}{
+		"loader in comment":            {"x = 1  # importlib\n", FrontierDynamicImport + ":ns/m.py:1"},
+		"indented import in docstring": {"\"\"\"\n    import heavy\n\"\"\"\n", FrontierConditionalImport + ":ns/m.py:2"},
+		"pytest_plugins in docstring":  {"\"\"\"\npytest_plugins = names()\n\"\"\"\n", FrontierPytestPlugins + ":ns/m.py:2"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			root := t.TempDir()
+			write(t, root, "ns/m.py", test.body)
+			if got := pythonUnits(t, root).Frontier; !slices.Contains(got, test.want) {
+				t.Fatalf("frontier = %v, want %s", got, test.want)
+			}
+		})
 	}
 }

@@ -49,3 +49,48 @@ func TestDriverWorkflowPlainLineAndClosingBracket_AFP_V0_121(t *testing.T) {
 		}
 	}
 }
+
+// TestDriverWorkflowFlowListScalars_AFP_V0_121: a closing `]` in the key's
+// column is accepted only when every entry is a plain or quoted scalar; an
+// implicit single-pair mapping, explicit key or indicator stays errDriverYAML.
+func TestDriverWorkflowFlowListScalars_AFP_V0_121(t *testing.T) {
+	for name, body := range map[string]string{
+		"colon inside plain scalars": "a:\n  b: [\n    go:test,\n    a:b,\n  ]\n",
+		"quoted scalars with colon":  "a:\n  b: [\n    \"a: b\",\n    'c: d'\n  ]\n",
+		"quoted brackets":            "a:\n  b: [\n    \"a [b] {c}\",\n    x\n  ]\n",
+		"empty list":                 "a:\n  b: [\n  ]\n",
+		"indicators inside plain":    "a:\n  b: [\n    a&b,\n    src/*.go,\n    a!=b\n  ]\n",
+	} {
+		t.Run("accept/"+name, func(t *testing.T) {
+			if _, _, err := parseDriverYAML(body); err != nil {
+				t.Fatalf("unexpected error: %v", err)
+			}
+		})
+	}
+	for name, body := range map[string]string{
+		"implicit step mapping":      "jobs:\n  t:\n    steps: [\n      run: go test ./...\n    ]\n",
+		"pair split over two lines":  "jobs:\n  t:\n    steps: [\n      run:\n        go test ./...\n    ]\n",
+		"entry ending with colon":    "a:\n  b: [\n    run:\n  ]\n",
+		"colon before comma":         "a:\n  b: [\n    run:, x\n  ]\n",
+		"explicit key indicator":     "a:\n  b: [\n    ? run\n  ]\n",
+		"bare explicit key":          "a:\n  b: [\n    ?\n      run\n  ]\n",
+		"double-quoted key space":    "a:\n  b: [\n    \"run\": x\n  ]\n",
+		"double-quoted key tight":    "a:\n  b: [\n    \"run\":x\n  ]\n",
+		"single-quoted key space":    "a:\n  b: [\n    'run': x\n  ]\n",
+		"single-quoted key tight":    "a:\n  b: [\n    'run':x\n  ]\n",
+		"quoted key split lines":     "a:\n  b: [\n    \"run\":\n      x\n  ]\n",
+		"anchor entry":               "a:\n  b: [\n    &a x\n  ]\n",
+		"alias entry":                "a:\n  b: [\n    *a\n  ]\n",
+		"tag entry":                  "a:\n  b: [\n    !t x\n  ]\n",
+		"inline nested list":         "a:\n  b: [\n    x, [y]\n  ]\n",
+		"inline nested map":          "a:\n  b: [\n    x, {y: 1}\n  ]\n",
+		"second entry is mapping":    "a:\n  b: [\n    ok,\n    run: go test\n  ]\n",
+		"empty entry between commas": "a:\n  b: [\n    x, , y\n  ]\n",
+	} {
+		t.Run("refuse/"+name, func(t *testing.T) {
+			if _, _, err := parseDriverYAML(body); err != errDriverYAML {
+				t.Fatalf("err = %v, want errDriverYAML", err)
+			}
+		})
+	}
+}

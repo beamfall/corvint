@@ -286,39 +286,12 @@ or Cucumber scenarios.
   Non-goals: no render-call or partial resolution, so a view change over-selects every
   route-dispatched test. Rollback: drop `isView` from `Owns` and the view units and edges.
 
-- `AFP-V0-117`: (proposed 2026-12-23; delivery experimental; V1-5851) A load, an `autoload` or a
-  load-path name that stands only in a `#` comment of a Ruby file SHALL raise no reason, except in
-  the cases of `AFP-V0-118`. A literal load written in a comment that names a repository unit SHALL
-  keep its edge. Evidence: `TestAFPV0117CommentsRaiseNoReason`,
-  `TestAFPV0117LoadInACommentKeepsItsEdge` and `TestAFPV0117LoadTextKeepsItsPlace`. Rollback: scan
-  the raw line in `scanLoads`.
-- `AFP-V0-118`: (proposed 2026-12-23; delivery experimental; V1-5851) Everything but a comment SHALL
-  be scanned as code: the text of every string, symbol, regex, percent literal and heredoc
-  included. A file SHALL be scanned whole, comments included, when the place where a literal or a
-  comment starts or ends is not certain. These constructs make it so:
-  - a NUL, a byte order mark after the start, invalid UTF-8, a lone carriage return, a declared
-    encoding other than UTF-8 or ASCII, or a `#!` line with interpreter options;
-  - a line that starts with `=begin`, `__END__` anywhere, or a backquote;
-  - a `/`, `%`, `?` or `<<` that is not in an unmistakable position, an operator name after `alias`
-    or `undef`, a `%w` or `%i` list with a bracket or backslash in it, or a `$` that names no
-    variable;
-  - a literal that does not end or runs over a line end, a heredoc whose identifier is not a plain
-    ASCII name, whose end line has extra spaces or whose lines join, a control or meta escape, or `#$` before a special variable in a
-    literal;
-  - a comment inside an interpolation, a deeply nested interpolation, or a comment that starts with
-    `#{`, `#$` or `#@`.
-
-  The time to read a file SHALL grow linearly with its size. Known limit: a program that reads its
-  own source file and runs a comment from it raises no reason. Evidence:
-  `TestAFPV0118LoadsStayFlagged`, `TestAFPV0118OnlyCommentsLoseTheirReason`,
-  `TestAFPV0118OtherEncodingStaysComplete` and `TestAFPV0118ReadingIsLinear`. Rollback: as
-  `AFP-V0-117`.
 - `AFP-V0-119`: (proposed 2026-12-23; delivery experimental; V1-5851) A whole statement
   `autoload :Name, "path"` whose path is one constant that names repository units SHALL be an edge
   to each of them and raise no reason. Every other `autoload` (no unit for the path, a computed name
   or path, a path from `.` or `/`, a receiver, a modifier or a statement over several lines) SHALL
   raise the located `ruby:dynamic-load`. Evidence: `TestAFPV0119AutoloadOfAProjectFileIsAnEdge`.
-  Rollback: drop the `literalAutoload` branch of `scanLoadLines`.
+  Rollback: drop the `literalAutoload` branch of `scanLoads`.
 
 ### Autoload edge failure modes
 
@@ -445,7 +418,7 @@ affected tuple.
 | `RUBY-AFFECTED-V0-043` | `maskHeredocBodies`, `scanLexicalScopes` in `internal/liveverify/affected/ruby/nesting.go` | `TestHeredocAndLexicalNestingBoundConstantEdges_RUBYAFFECTEDV0043`, `TestHeredocMaskKeepsEvaluatedAndUnterminatedBodies_RUBYAFFECTEDV0043`, `TestLexicalScopesBalanceModifiersAndFallBack_RUBYAFFECTEDV0043`, `TestHeredocMaskRejectsShiftsAndKeepsInterpolation_RUBYAFFECTEDV0043`, `TestRegexKeywordFallsBack_RUBYAFFECTEDV0043` |
 | `RUBY-AFFECTED-V0-044` | `maskQuotedLiteralsAndInlineComments`, `rubySlashRegex` in `internal/liveverify/affected/ruby/ruby.go` | `TestRegexLiteralMaskHidesQuotesNotDivision_RUBYAFFECTEDV0044` |
 | `RUBY-AFFECTED-V0-046..048` | `UnitsSource`, `scanLoads`, `resolveLoads` in `internal/liveverify/affected/ruby/ruby.go`; `internal/liveverify/affected/ruby/frontier.go`; `edges`, `mapAutoload` in `autoload.go`; `UnresolvedConfigSites` in `internal/rubyautoload/rubyautoload.go` | `TestLocatedFrontierCountsOnlyCrossedSites_RUBYAFFECTEDV0047`, `TestRepositoryWideLoadSitesStayPluginWideAndLocated_RUBYAFFECTEDV0046`, `TestFrontierDeclarationResolvesNamedSites_RUBYAFFECTEDV0048`, `TestLoadsResolveOnlyUniqueRepositoryTargets`, `TestRubyProfileAffectedRows_RUBYAFFECTEDV0014` |
-| `AFP-V0-117`, `AFP-V0-118`, `AFP-V0-119` | `readLoadText` in `internal/liveverify/affected/ruby/code_text.go`; `scanLoads`, `scanLoadLines`, `resolveLoads` | `TestAFPV0117CommentsRaiseNoReason`, `TestAFPV0118LoadsStayFlagged`, `TestAFPV0118OnlyCommentsLoseTheirReason`, `TestAFPV0118OtherEncodingStaysComplete`, `TestAFPV0118ReadingIsLinear`, `TestAFPV0119AutoloadOfAProjectFileIsAnEdge`, `TestAFPV0117LoadInACommentKeepsItsEdge`, `TestAFPV0117LoadTextKeepsItsPlace` |
+| `AFP-V0-119` | `literalAutoload`, `scanLoads`, `resolveLoads` in `internal/liveverify/affected/ruby/ruby.go` | `TestAFPV0119AutoloadOfAProjectFileIsAnEdge` |
 | `AFP-V0-120` (stated in `affected-plan-python-playwright-v0.md`) | `railsHelper`, `LabelledFrontier` in `internal/liveverify/affected/ruby/` | `TestAFPV0120RailsHelperSiteChangesNoDecision` |
 | `RUBY-AFFECTED-V0-960` | `staleDeclarations` in `internal/liveverify/affected/ruby/frontier.go`, its call in `ruby.go` | `TestFrontierDeclarationStaleEntryIsReported_V12369` |
 | `RUBY-AFFECTED-V0-049` | `bootEdges` in `internal/liveverify/affected/ruby/autoload.go`; `UnitsSource` in `internal/liveverify/affected/ruby/ruby.go`; `Unit.RouteDispatchImports` and `traverse` in `internal/liveverify/affected/`; `tierAffectedSelections` in `cmd/corvint/affected_tiers.go`; `request-spec` and `controller-spec` rows in `conformance/ruby-profile-v0/rows.json` | `TestRouteDispatchEdgesCarryTheirOwnWitness_RUBYAFFECTEDV0049`, `TestRubyRouteDispatchSpecsAreTierTwo_RUBYAFFECTEDV0049`, `TestRubyProfileAffectedRows_RUBYAFFECTEDV0014` |

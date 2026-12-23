@@ -256,9 +256,6 @@ type importRef struct {
 	// owner is the repository-relative path of the importing file, needed to
 	// anchor a relative import.
 	owner string
-	// quoted marks a reference read from the text of a string literal. It can
-	// be an edge, but raises no reason when it resolves to nothing.
-	quoted bool
 }
 
 // resolve rewrites raw import references into unit identities.
@@ -292,9 +289,6 @@ func resolve(units []affected.Unit, rawImports map[string][]importRef, moduleNam
 		for _, ref := range rawImports[unit.ID] {
 			targets, ok := resolveRef(ref, moduleNames)
 			if !ok {
-				if ref.quoted {
-					continue
-				}
 				first, _, _ := strings.Cut(ref.module, ".")
 				switch {
 				case ref.dots > 0:
@@ -376,19 +370,10 @@ func resolveRef(ref importRef, moduleNames map[string][]string) ([]string, bool)
 //
 // A name that appears inside a string or comment can produce an edge that does
 // not exist. That is conservative in the safe direction: a spurious edge widens
-// selection, never narrows it. A flag is raised only outside comments and
-// docstrings (readCode, AFP-V0-115): a line inside a docstring whose code
-// imports nothing raises none, its references are marked quoted, and it hides
-// no later line.
+// selection, never narrows it.
 func scanModule(owner, text string) moduleScan {
-	return scanModuleLines(owner, text, readCode(text))
-}
-
-// scanModuleLines is scanModule with the text that raises flags given.
-func scanModuleLines(owner, text string, read codeText) moduleScan {
 	scan := moduleScan{refs: make([]importRef, 0, 16), reasons: make(map[string][]int, 2), lines: make(map[importRef]int, 16)}
 	lines := strings.Split(text, "\n")
-	code, startsQuoted := read.lines()
 	// continued is the last line an import statement already read spans; a
 	// line up to it is scanned again but raises no conditional-import flag.
 	continued := -1
@@ -396,26 +381,23 @@ func scanModuleLines(owner, text string, read codeText) moduleScan {
 		number := index + 1
 		line := lines[index]
 		trimmed := strings.TrimSpace(line)
-		quoted := startsQuoted[index] && !strings.Contains(code[index], "import") && !strings.Contains(code[index], "pytest_plugins")
-		if strings.Contains(code[index], "importlib") || strings.Contains(code[index], "__import__") {
+		if strings.Contains(trimmed, "importlib") || strings.Contains(trimmed, "__import__") {
 			scan.raise(FrontierDynamicImport, number)
 		}
 		if plugins, ok := strings.CutPrefix(line, "pytest_plugins"); ok && pluginsAssignment(plugins) {
-			statement := line
-			if !quoted {
-				statement, index = joinContinuation(lines, index)
-			}
+			statement, next := joinContinuation(lines, index)
+			index = next
 			names, literal := pluginModules(statement)
-			if !literal && !quoted {
+			if !literal {
 				scan.raise(FrontierPytestPlugins, number)
 			}
 			for _, name := range names {
-				scan.refs = append(scan.refs, importRef{module: name, owner: owner, quoted: quoted})
+				scan.refs = append(scan.refs, importRef{module: name, owner: owner})
 			}
 			continue
 		}
 		has, compound, ambiguous := hasImportStatement(trimmed)
-		if ambiguous && strings.Contains(trimmed, "import") && index > continued && !quoted {
+		if ambiguous && strings.Contains(trimmed, "import") && index > continued {
 			// A string literal still open at the end of the line hides where
 			// its statements end, so an import it may hide is a frontier.
 			scan.raise(FrontierConditionalImport, number)
@@ -423,13 +405,11 @@ func scanModuleLines(owner, text string, read codeText) moduleScan {
 		if !has {
 			continue
 		}
-		if (len(line) != len(trimmed) || compound) && index > continued && !quoted {
+		if (len(line) != len(trimmed) || compound) && index > continued {
 			scan.raise(FrontierConditionalImport, number)
 		}
 		statement, next := joinContinuation(lines, index)
-		if !quoted {
-			continued = max(continued, next)
-		}
+		continued = max(continued, next)
 		for _, text := range []string{statement, trimmed} {
 			pieces, _ := splitStatements(text)
 			for _, piece := range pieces {
@@ -438,7 +418,7 @@ func scanModuleLines(owner, text string, read codeText) moduleScan {
 					continue
 				}
 				for _, ref := range parseImportLine(piece) {
-					ref.owner, ref.quoted = owner, quoted
+					ref.owner = owner
 					if _, seen := scan.lines[ref]; !seen {
 						scan.lines[ref] = number
 						scan.refs = append(scan.refs, ref)

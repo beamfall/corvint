@@ -467,10 +467,10 @@ func (p *driverYAMLParser) plainLine(parent int) bool {
 }
 
 // flow reads a flow collection that may span lines until its brackets close.
-// The `]` that closes a list of plain values may stand alone in the column of
-// the key that opens it (AFP-V0-121); every other line is deeper. A mapping is
-// kept as text, so one refused before stays refused: a job or step read that
-// way would have no steps.
+// The `]` that closes a list of plain or quoted scalars may stand alone in the
+// column of the key that opens it (AFP-V0-121); every other line is deeper. A
+// mapping or nested collection stays refused: a job or step read that way
+// would have no steps.
 func (p *driverYAMLParser) flow(text string, parent int, open, close byte) (string, error) {
 	collected := text
 	for {
@@ -483,13 +483,107 @@ func (p *driverYAMLParser) flow(text string, parent int, open, close byte) (stri
 			return "", errDriverYAML
 		}
 		line := p.lines[p.at]
-		closesList := close == ']' && line.text == "]" && line.indent == parent && !strings.ContainsAny(collected[1:], "[{")
+		closesList := close == ']' && line.text == "]" && line.indent == parent && driverYAMLScalarList(collected[1:])
 		if line.text != "" && line.indent <= parent && !closesList {
 			return "", errDriverYAML
 		}
 		collected += " " + line.text
 		p.at++
 	}
+}
+
+// driverYAMLScalarList reports whether inner (the text inside `[` ... `]`)
+// holds only plain or quoted scalars, with no nested collection, mapping entry,
+// anchor, alias or tag (AFP-V0-121).
+func driverYAMLScalarList(inner string) bool {
+	index := 0
+	for index < len(inner) {
+		for index < len(inner) && (inner[index] == ' ' || inner[index] == '\t') {
+			index++
+		}
+		if index == len(inner) {
+			return true
+		}
+		switch inner[index] {
+		case '\'', '"':
+			quote := inner[index]
+			index++
+			closed := false
+			for index < len(inner) {
+				if quote == '"' && inner[index] == '\\' {
+					if index+1 >= len(inner) {
+						return false
+					}
+					index += 2
+					continue
+				}
+				if inner[index] == quote {
+					if quote == '\'' && index+1 < len(inner) && inner[index+1] == '\'' {
+						index += 2
+						continue
+					}
+					index++
+					closed = true
+					break
+				}
+				index++
+			}
+			if !closed {
+				return false
+			}
+			for index < len(inner) && (inner[index] == ' ' || inner[index] == '\t') {
+				index++
+			}
+			if index == len(inner) {
+				return true
+			}
+			if inner[index] != ',' {
+				return false
+			}
+			index++
+		case ',':
+			return false
+		default:
+			start := index
+			for index < len(inner) && inner[index] != ',' {
+				index++
+			}
+			entry := strings.TrimRight(inner[start:index], " \t")
+			if !driverYAMLPlainFlowScalar(entry) {
+				return false
+			}
+			if index < len(inner) {
+				index++
+			}
+		}
+	}
+	return true
+}
+
+func driverYAMLPlainFlowScalar(entry string) bool {
+	if entry == "" {
+		return false
+	}
+	switch entry[0] {
+	case '[', ']', '{', '}', '&', '*', '!':
+		return false
+	case '?':
+		if len(entry) == 1 || entry[1] == ' ' || entry[1] == '\t' {
+			return false
+		}
+	}
+	if strings.ContainsAny(entry, "[]{}") {
+		return false
+	}
+	if entry[len(entry)-1] == ':' {
+		return false
+	}
+	for index := 0; index < len(entry)-1; index++ {
+		if entry[index] == ':' && (entry[index+1] == ' ' || entry[index+1] == '\t') {
+			return false
+		}
+	}
+	return true
 }
 
 func driverYAMLDepth(text string, open, close byte) int {

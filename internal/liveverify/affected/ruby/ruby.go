@@ -15,7 +15,6 @@ import (
 	"sort"
 	"strconv"
 	"strings"
-	"unicode"
 	"unicode/utf8"
 
 	"github.com/Beamfall/corvint/internal/liveverify/affected"
@@ -61,7 +60,7 @@ var (
 	literalLoadPattern = regexp.MustCompile(`^(require_relative|require|load)\s*(?:\(\s*)?["']([^"']+)["']\s*\)?`)
 	embeddedLoad       = regexp.MustCompile(`\b(require_relative|require|load)\s*(?:\(\s*)?["']([^"']+)["']\s*\)?`)
 	anyLoadCall        = regexp.MustCompile(`\b(?:require_relative|require|load)\s*(?:\(|\s)`)
-	literalAutoload    = regexp.MustCompile(`^autoload(?:\s*\(\s*|\s+):[A-Z][A-Za-z0-9_]*\s*,\s*(?:'([^'"\\]+)'|"([^'"\\]+)")\s*\)?$`)
+	literalAutoload    = regexp.MustCompile(`^autoload(?:\s*\(\s*|\s+):[A-Z][A-Za-z0-9_]*\s*,\s*(?:'([^'"\\]+)'|"([^'"\\]+)")\s*\)?(?:\s*(#.*))?$`)
 	anyAutoload        = regexp.MustCompile(`\bautoload\s*(?:\(|\s)`)
 	loadStartPattern   = regexp.MustCompile(`^(?:Kernel\.)?(?:require_relative|require|load)\b`)
 	rspecDescribe      = regexp.MustCompile(`(?m)^\s*(?:RSpec\.)?(?:describe|context)\b`)
@@ -124,9 +123,6 @@ type loadRef struct {
 	// autoload reports an `autoload :Name, "path"` statement: an edge when
 	// the path names a unit, a dynamic load otherwise (AFP-V0-119).
 	autoload bool
-	// quoted marks a load read from a comment. It can be an edge, but raises
-	// no reason (AFP-V0-117).
-	quoted bool
 }
 
 // Units observes every Ruby file in the repository rooted at root.
@@ -637,78 +633,56 @@ type loadSite struct {
 	scope  siteScope
 }
 
-// scanLoads reads the loads of one file line by line. A load written in a
-// comment can still be an edge but raises no reason, and other comment text
-// raises none either (readLoadText, AFP-V0-117).
 func scanLoads(owner, body string) ([]loadRef, []loadSite) {
-	return scanLoadLines(owner, body, readLoadText(body))
-}
-
-// scanLoadLines is scanLoads with the text that raises reasons given: body
-// itself where nothing is blanked.
-func scanLoadLines(owner, body, code string) ([]loadRef, []loadSite) {
 	refs := make([]loadRef, 0, 8)
 	sites := make([]loadSite, 0, 2)
-	codeLines := strings.Split(code, "\n")
 	for index, line := range strings.Split(body, "\n") {
 		number := index + 1
 		if coveredSupportGlob(owner, line) || stockGemGroupLoad(owner, line) {
 			continue
 		}
-		code := codeLines[index]
 		switch {
-		case strings.Contains(code, "$LOAD_PATH") || strings.Contains(code, "$:"):
+		case strings.Contains(line, "$LOAD_PATH") || strings.Contains(line, "$:"):
 			sites = append(sites, loadSite{FrontierDynamicLoad, number, siteGlobal})
-		case strings.Contains(code, "autoload_paths"):
+		case strings.Contains(line, "autoload_paths"):
 			sites = append(sites, loadSite{FrontierDynamicLoad, number, siteAutoload})
 		}
 		statements := strings.Split(line, ";")
 		first := strings.TrimSpace(statements[0])
 		conditionalLine := strings.HasPrefix(first, "if ") || strings.HasPrefix(first, "unless ")
-		start := 0
 		for statementIndex, statement := range statements {
-			end := start + len(statement)
-			statementCode := code[start:end]
-			start = end + 1
 			trimmed := strings.TrimSpace(statement)
-			indent := len(statement) - len(strings.TrimLeftFunc(statement, unicode.IsSpace))
-			var embedded [][]int
-			for _, match := range embeddedLoad.FindAllStringSubmatchIndex(trimmed, -1) {
-				if statementCode[indent+match[0]] != ' ' {
-					embedded = append(embedded, match)
-					continue
-				}
-				if target := trimmed[match[4]:match[5]]; !strings.Contains(target, "#{") {
-					ref := newLoadRef(owner, trimmed[match[2]:match[3]], target, number)
-					ref.quoted = true
-					refs = append(refs, ref)
-				}
-			}
+			embedded := embeddedLoad.FindAllStringSubmatch(trimmed, -1)
 			if len(embedded) == 0 {
-				running := strings.TrimSpace(statementCode)
-				if match := literalAutoload.FindStringSubmatch(running); match != nil {
+				if match := literalAutoload.FindStringSubmatch(trimmed); match != nil {
 					if target := match[1] + match[2]; target[0] != '.' && target[0] != '/' && !strings.Contains(target, "#") {
 						ref := newLoadRef(owner, "autoload", target, number)
 						ref.autoload = true
 						refs = append(refs, ref)
+						if comment := match[3]; comment != "" && (anyLoadCall.MatchString(comment) || anyAutoload.MatchString(comment) || strings.Contains(comment, ".require(") || strings.Contains(comment, "send(:require")) {
+							sites = append(sites, loadSite{FrontierDynamicLoad, number, siteGlobal})
+						}
 						continue
 					}
 				}
-				if loadStartPattern.MatchString(running) || anyLoadCall.MatchString(running) || anyAutoload.MatchString(running) || strings.Contains(running, ".require(") || strings.Contains(running, "send(:require") {
+				if loadStartPattern.MatchString(trimmed) || anyLoadCall.MatchString(trimmed) || anyAutoload.MatchString(trimmed) || strings.Contains(trimmed, ".require(") || strings.Contains(trimmed, "send(:require") {
 					sites = append(sites, loadSite{FrontierDynamicLoad, number, siteGlobal})
 				}
 				continue
 			}
-			literal := literalLoadPattern.MatchString(trimmed)
-			suffix := strings.TrimSpace(trimmed[embedded[0][1]:])
-			conditional := len(embedded) > 1 || !literal || embedded[0][0] != 0 || suffix != "" && !strings.HasPrefix(suffix, "#") || statementIndex > 0 && conditionalLine || len(line) != len(strings.TrimLeft(line, " \t"))
+			firstMatch := embeddedLoad.FindStringIndex(trimmed)
+			literal := literalLoadPattern.FindStringIndex(trimmed)
+			suffix := ""
+			if firstMatch != nil {
+				suffix = strings.TrimSpace(trimmed[firstMatch[1]:])
+			}
+			conditional := len(embedded) > 1 || literal == nil || firstMatch[0] != 0 || suffix != "" && !strings.HasPrefix(suffix, "#") || statementIndex > 0 && conditionalLine || len(line) != len(strings.TrimLeft(line, " \t"))
 			for _, match := range embedded {
-				target := trimmed[match[4]:match[5]]
-				if strings.Contains(target, "#{") {
+				if strings.Contains(match[2], "#{") {
 					sites = append(sites, loadSite{FrontierDynamicLoad, number, siteGlobal})
 					continue
 				}
-				ref := newLoadRef(owner, trimmed[match[2]:match[3]], target, number)
+				ref := newLoadRef(owner, match[1], match[2], number)
 				ref.conditional = conditional
 				refs = append(refs, ref)
 			}
@@ -761,7 +735,6 @@ func resolveLoads(item observation, aliases map[string][]string, local, frontier
 			matches = aliases[target]
 		}
 		switch {
-		case ref.quoted:
 		case len(matches) == 0 && ref.relative:
 			local[located(FrontierRelativeLoad, item.relative, ref.line)] = true
 		case len(matches) == 0 && ref.autoload:
