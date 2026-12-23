@@ -724,7 +724,8 @@ two requirements make its version name its content and make each receipt carry i
   whose runner the declaration no longer names has no argv and is refused before discovery. A
   declared argv that ends the provider's flags with a positional word is not detected at read
   time (only a bare `--` is, STR-V0-8701); the provider then ignores the appended flags, and a
-  selected file is `PASS` only when the receipt names its tests (STR-V0-8704).
+  selected file is `PASS` only as STR-V0-8704 says: a Playwright file when the receipt names its
+  tests, a Vitest file when the receipt lists it among those that ran.
   Acceptance evidence: `TestSTRV08703ProviderInvocations` in `internal/sessiontest`;
   `TestSTRV08707CLIDryRunListsProviderInvocation` in `cmd/corvint`.
   Rollback: as STR-V0-8701.
@@ -948,7 +949,8 @@ two requirements make its version name its content and make each receipt carry i
   so SHALL every unit of a receipt without the record; a `FAIL` stands. After a full command the
   output SHALL state the reason, and no unit takes that run's time as its duration.
   Non-goals: a new result or exit code. Failure modes: a missing or contradictory record only
-  removes a `PASS` or `exact`, never adds one.
+  removes a `PASS` or `exact`, never adds one; a listed file whose tests were all skipped is `PASS`,
+  unlike a Playwright file, because the receipt does not name it.
   Acceptance evidence: `TestSTRV08764SelectionOutcomes` and
   `TestSTRV08764FullRunTimeIsNotTheFilesTime` in `internal/sessiontest`.
   Rollback: as STR-V0-8760.
@@ -969,8 +971,10 @@ two requirements make its version name its content and make each receipt carry i
   name it on an `EXCLUDED` line, when its own unbounded read is the only thing that selects it, no
   changed path is at or below its directory, the change touches no `go.mod` or `go.work`, and the
   go command is in module mode. `go list ./...` lists no such package, so no Go run could include
-  it. `go:module-path-unresolved` SHALL leave the test plan only when every selected package
-  outside a module is left out this way and the language has no such entry of its own.
+  it. For such a package alone this replaces the words "when the plan selects it" in AFP-V0-901; its
+  other conditions stand. `go:module-path-unresolved` SHALL leave the test plan only when every
+  selected package outside a module is left out this way and the language has no such entry of its
+  own.
   Non-goals: running that package; bounding what it reads; the plan of `corvint affected`, which
   still names it. Failure modes: a test that only another command runs is stated as excluded, not
   as passed; a declared Go run keeps the package and the full plan.

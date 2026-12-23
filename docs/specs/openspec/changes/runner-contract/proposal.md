@@ -41,7 +41,8 @@ runners are selected and run by `corvint test`.
   refused (`declared.go:270-275`), and so are watch flags and a bare `--` (`declared.go:283-291`).
   - Provider unit IDs are `typescript:<runner>:<path>` (`internal/sessiontest/provider.go:19-21`,
     `:32-39`); other units stay with the declared full command (`provider.go:41-60`).
-  - Vitest runs the whole `--dir` as a superset (`provider.go:96-97`).
+  - Vitest runs the whole `--dir` as a superset (`provider.go:96-97`). Proposed STR-V0-8760 to
+    STR-V0-8765 (V1-5270) replace this with a run of the selected files.
   - Playwright filters by a file regex (`provider.go:132-137`); a selected file with no test in the
     receipt is `NOT_RUN` (`provider.go:285-290`).
   - Provider unavailable or receipt unreadable: `NOT_RUN` and the run is `INCOMPLETE`

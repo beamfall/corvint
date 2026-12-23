@@ -1920,7 +1920,9 @@ with its reason.
   config of the repository is proven. A config is proven when its literal table (`TJAA-V0-1173`) and
   the nearest alias config map every import of every observed module to the same path, and neither
   claims an import that the other does not. An import that starts with `node:` or a URL scheme is
-  held to the same test. A runner other than Playwright Test and proven Vitest still blocks.
+  held to the same test. A runner other than Playwright Test and proven Vitest still blocks. For
+  proven Vitest alone this replaces the words "every runner identity observed is Playwright Test" of
+  `TJAA-V0-037` and "a test observation of another runner still block" of `TJAA-V0-050`.
 - `TJAA-V0-1175`: (proposed; V1-5844) The config of a folder is its file named exactly
   `vitest.config.` and `ts`, `mts`, `cts`, `js`, `mjs` or `cjs`, or its `vite.config.*` when no such
   file is beside it and a Vitest test is below it. A `vitest.config.*` with another name, such as
@@ -1932,15 +1934,18 @@ with its reason.
   overlapping alias, an alias key that holds `:`, a spread, a merged or computed export, an escaped
   name, a non-empty `plugins` list, or one of the names `environments`, `extends`, `projects`,
   `workspace`, `tsconfigPaths`, `tsconfig`, `customResolver` and `resolveId`. The same holds when
-  the repository starts Vitest in a way that `TJAA-V0-1188` does not accept.
+  the repository starts Vitest in a way that `TJAA-V0-1188` does not accept. `TJAA-V0-1189` accepts
+  some of these, such as a listed plugin and `projects`, for another question: whether the config
+  may hide a test. An accepted config can still have no alias proof.
 - `TJAA-V0-1177`: (proposed; V1-5844) When a Vitest config is not proven the adapter MUST keep
   `typescript:path-alias-unresolved`, and its blocking site MUST name the config line and the key,
   specifier or flag that stopped the proof. The TypeScript suite then stays selected.
 - `TJAA-V0-1178`: (proposed; V1-5844) A change to an alias config, a config it references or
-  extends, or a Vitest or Vite config MUST keep every test it governs: they are selected, or the
-  plan has an unknown that keeps the suite. `TJAA-V0-1190` says which configs govern a test when
-  folders above it hold more than one. A Vitest or Vite config that `TJAA-V0-1189` refuses
-  raises its unknown for every change, so a file that such a config names keeps the suite as well.
+  extends, or a Vitest or Vite config MUST keep every test it governs, but for the limits below:
+  they are selected, or the plan has an unknown that keeps the suite. `TJAA-V0-1190` says which
+  configs govern a test when folders above it hold more than one. A Vitest or Vite config that
+  `TJAA-V0-1189` refuses raises its unknown for every change, so a file that such a config names
+  keeps the suite as well.
   Limits: a file that a literal value of an accepted option names, such as one below `publicDir`, is
   not followed; a config above a folder with a found config of its own does not govern the tests
   there, whichever run uses it, unless `TJAA-V0-1190` sees that run start above the folder.
@@ -1948,8 +1953,10 @@ with its reason.
   import closure computed without the adapter, for static, re-exported, type-only and dynamic
   aliased imports, and for the mock loaders of `vi` and `jest` with an aliased and a relative name.
   A test whose closure holds the changed module and that is not selected fails it.
-  Limits: the file lists do not leave out a config's own `outDir`; a Vitest config with `include` or
-  `setupFiles` still raises `typescript:executable-config-unresolved`, which keeps the suite.
+  Limits: the file lists do not leave out a config's own `outDir`. While `SLF-V1-006` keeps
+  `SLF-V1-005` off, a Vitest config with `include`, `setupFiles` or another evaluated key raises
+  `typescript:executable-config-unresolved`, also when `TJAA-V0-1189` accepts it, which keeps the
+  suite.
   Evidence: `vitest_aliases_v15844_test.go`. Rollback: drop the Vitest proof from
   `playwrightOnlyRunners` (`1173` to `1179`); call `parseTypeScriptAliasesIn` alone for a config
   with `references` (`1170` to `1172`). No persisted format changes.
@@ -1966,7 +1973,9 @@ with its reason.
   audio, video or PDF file MUST resolve when the repository walk lists a file of exactly that name
   and no ignored-path hold covers it. The edge is the importer's path token for the file
   (`TJAA-V0-126`). A missing file, another letter case, a preprocessor source, WebAssembly and every
-  other data file keep `typescript:relative-import-unresolved`. The file itself stays unowned.
+  other data file keep `typescript:relative-import-unresolved`. The file itself stays unowned. For
+  the files of this rule and of `TJAA-V0-1183` this replaces the words "any other data file" in the
+  last sentence of `AFP-V0-904` and widens the exception for a walked `.json` file in `TJAA-V0-005`.
 - `TJAA-V0-1183`: (proposed; V1-5801; amending `AFP-V0-904`) A relative import of a `.css` file MUST
   resolve in the same way only when the stylesheet names no other file: its comments close, its
   at-rules only group or describe its own rules, and it holds no `url(`, `src(`, `image(`,
@@ -1975,10 +1984,10 @@ with its reason.
   config that spells `postcss` or a backslash.
 - `TJAA-V0-1184`: (proposed; V1-5801) The adapter MAY conclude that Vitest collects no test from a
   path, and only when all of these hold. Every `vitest.config.*` exports one object literal whose
-  `test.include` is a list of string literals and whose other keys cannot change which files are
-  tests. Nothing in the repository starts Vitest, or defines a config for it, in a way that
-  `TJAA-V0-1188` does not accept. A config is above the path, and no pattern matches the path or any
-  run of its segments, letter case ignored. The conclusion MUST NOT remove the config's own
+  `test.include` is a list of string literals and whose other keys are all on the list below.
+  Nothing in the repository starts Vitest, or defines a config for it, in a way that `TJAA-V0-1188`
+  does not accept. A config is above the path, and no pattern matches the path or any run of its
+  segments, letter case ignored. The conclusion MUST NOT remove the config's own
   `typescript:executable-config-unresolved` entry (`SLF-V1-006`).
 - `TJAA-V0-1185`: (proposed; V1-5801) A `.stories.` module that imports no test runner and that
   Vitest leaves out (`TJAA-V0-1184`) MUST be a source module and no test, when no `package.json`
@@ -1998,8 +2007,9 @@ with its reason.
   edge (`TJAA-V0-1180`) made it tested. (2) The naming module is one that `TJAA-V0-1185` or
   `TJAA-V0-1186` made a source module. Without this rule those edges and classes would drop a test
   that was selected before them. The unit states it as `carriesReads`; every other tested file keeps
-  the `AFP-V0-495` rule. A module that is itself loaded only by `import()` is carried too, which can
-  only add tests.
+  the `AFP-V0-495` rule. For these two cases alone this replaces part (2) of `AFP-V0-495` and its
+  non-goal "traversing readers of owned paths". A module that is itself loaded only by `import()` is
+  carried too, which can only add tests.
   Evidence: `module_kinds_v15801_test.go`. Rollback: mark every `import(` call computed
   (`1180`, `1181`); resolve only `.json` in `leafModules` (`1182`, `1183`); drop
   `vitest_membership.go` (`1184` to `1186`). `1187` goes with the last of the others. A cached unit
@@ -2035,10 +2045,28 @@ with its reason.
   `runner_starts_v15844_test.go` and `TestGraphCacheReadsRunnerStarts_V1_5844`. Rollback:
   `nearestConfigs` takes the deepest folder again, which drops tests.
 
+### Closed list of TJAA-V0-1184 (V1-5801)
+
+Proposed, and part of that requirement. These keys cannot change which files are tests.
+
+- Beside `test`: `resolve`, `define`, `css`, `esbuild`, `server`, `build`, `base`, `cacheDir`,
+  `publicDir` and `optimizeDeps`.
+- In `test`: `include`, `exclude`, `environment`, `environmentOptions`, `globals`,
+  `passWithNoTests`, `setupFiles`, `maxWorkers`, `minWorkers`, `testTimeout`, `hookTimeout`,
+  `teardownTimeout`, `reporters`, `outputFile`, `coverage`, `css`, `env`, `retry`, `pool`,
+  `isolate`, `fileParallelism`, `maxConcurrency`, `sequence`, `silent`, `restoreMocks`,
+  `clearMocks`, `mockReset`, `unstubEnvs` and `unstubGlobals`.
+
+`exclude` can only take files away, so the adapter does not read it.
+
 ### Closed list of TJAA-V0-1190 (V1-5844)
 
-Proposed, and part of that requirement. The names are those that the documentation of each runner
-states. A runner that is not listed has no such name here, so none of its configs hides another.
+Proposed, and part of that requirement. The names are taken from the documentation of each runner
+and are not checked against a version of it. A name that is missing here only keeps more tests; a
+name here that the runner does not find by itself could hide a config. A runner that is not listed
+has no such name here, so none of its configs hides another. The list also decides which configs
+govern a test of Playwright, Cypress, Nightwatch, Detox, Mocha and TestCafe. No start rule reads
+their runs, so a run of one of these from a folder above is a limit of the same kind as those below.
 
 - Vitest: `vitest.config.` or `vite.config.`, and then `ts`, `mts`, `cts`, `js`, `mjs` or `cjs`.
 - Jest: `jest.config.` and `js`, `ts`, `mjs`, `mts`, `cjs`, `cts` or `json`.
@@ -2079,9 +2107,10 @@ Limits, none of them proven: a run typed by hand or held outside the repository;
 under another name, such as by a framework's own command or a wrapper; a name built from parts or
 variables, or split over two lines by a `\`; a file that `TJAA-V0-1188` does not read; a program
 that starts others in a way outside the closed list; a module that only holds a command for another
-tool, such as `lint-staged.config.js`, `.lintstagedrc.js` or `package-scripts.js`. A `cd` on a line
-of its own and a `working-directory` are not followed. Such a run counts as one at the root, which
-keeps more tests.
+tool, such as `lint-staged.config.js`, `.lintstagedrc.js` or `package-scripts.js`. These runs are
+not seen, and a test they govern can be left out. A `cd` on a line of its own and a
+`working-directory` are not followed either, but a run after one is seen and counts as one at the
+root, which keeps more tests.
 
 ### Closed lists of TJAA-V0-1188 (V1-5844)
 
@@ -2198,27 +2227,28 @@ listed, or it is a TypeScript or JavaScript project config or `.corvint/test-inv
 - Shell and batch files, Make and just recipes, and Docker `RUN`: each line is one line of the
   grammar. A heredoc, a line that continues another and, in a shell or batch file, a quote opened
   on an earlier line are refused.
-- Comments: in shell, YAML, TOML, Make and just files and Dockerfiles, a `#` ends the line only
-  where it surely starts a comment: at the start of a word, outside every quote, those opened on
-  earlier lines included, with a backslash taken as an escape. In YAML a block of text is a script
-  of its own, and in another value the comment starts after the value. Where the reader cannot tell,
-  the `#` and all after it, in the lines below too, stay text. That is so after a `$'` that does not
-  start a word or follow a `=`. It is so too in a block of text of a YAML file that names Windows,
-  PowerShell or `cmd`, after a backslash or a backtick, and in all of the block when the file has a
-  step for `cmd` or a `script` key. In `.bat`, `.cmd`, `.ps1` and `.fish` files no line is cut. In a
-  program file a line that starts with `//`, `#`, or `*` and a blank is taken as a comment.
+- Comments: in shell, YAML, TOML, Make and just files and Dockerfiles, a `#` ends the line only at
+  the start of a word, outside every quote, those opened on earlier lines included, with a backslash
+  taken as an escape. In YAML a block of text is a script of its own, and in another value the
+  comment starts after the value. Where the reader cannot tell, the `#` and all after it, in the
+  lines below too, stay text. That is so after a `$'` that does not start a word or follow a `=`. It
+  is so too in a block of text of a YAML file that names Windows, PowerShell or `cmd`, after a
+  backslash or a backtick, and in all of the block when the file has a step for `cmd` or a `script`
+  key. In `.bat`, `.cmd`, `.ps1` and `.fish` files no line is cut. In a program file a line that
+  starts with `//`, `#`, or `*` and a blank is taken as a comment.
 - TOML: a table header or a key may name a script; any other line that names one is refused.
 - Any other file: a line that names `vitest` is refused, and one that names a script is when the
   file holds a flag, `$`, `%`, a backtick, `{` or a backslash.
 - Program files: `vitest` outside a comment line is refused, and a string that reaches a script is
-  when the program holds a word that can start another, such as `exec`, `spawn` or `process`.
+  when the program holds, in any letter case and also inside a longer word, `exec`, `subprocess`,
+  `popen`, `system`, `spawn`, `process`, `command`, `shell`, `open3`, `%x` or `runtime`.
 - TypeScript and JavaScript modules: `vitest` in a string is refused unless the string is the
   specifier of an import and names `vitest`, `vitest/config` in a Vitest or Vite config, another
   entry of `vitest` for its types alone, another package, or a module of the repository. For its
   types alone means `import type` with one name, one list of names in braces or `* as` a name, or
   `export type` with one list in braces or one `*`, and then `from` with nothing else between. It
-  also means `typeof import(`. A string that reaches a script is refused when the module holds a
-  known way to start a program.
+  also means `typeof import(`. A string that reaches a script is refused when the module holds one
+  of the names that `moduleStarts` lists in `vitest_invocations.go`.
 - `NODE_OPTIONS`, `node-options` or `script-shell` in any file read is refused, whatever its value.
   So are in JSON the executors `@nx/vite`, `@nrwl/vite`, `@angular/build`, `@analogjs/vitest` and
   `@vitest/browser`, and a list with `"run"` and then a `"/pattern/"` where a script reaches Vitest.
