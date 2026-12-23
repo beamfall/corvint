@@ -81,6 +81,15 @@ func entryName(name string) string {
 	return name
 }
 
+// observedProject is what the run-script phases of a project are found from.
+// depended holds the ids of its test targets and of each target that another
+// one declares as a dependency.
+type observedProject struct {
+	bundle   string
+	depended map[string]bool
+	objects  map[string]pbxObject
+}
+
 // runScriptPhases returns the run-script phases of targets, ids of an Xcode
 // project's targets, and raises the entry of an external build tool: its
 // command has no declared inputs, so it is never proven.
@@ -245,20 +254,17 @@ func declaredInputs(root *affected.Source, fields map[string]any, everyFile []st
 		reads, texts = append(reads, file), append(texts, string(body))
 	}
 	reads = uniqueSorted(reads)
-	return reads, len(undeclaredNames(texts, ".", reads, everyFile, true)) == 0 && !links.named(texts, ".", reads, true)
+	return reads, len(undeclaredNames(texts, ".", reads, everyFile, true)) == 0 && !links.named(root, everyFile, texts, ".", reads, true)
 }
 
 func every(values []string, holds func(string) bool) bool {
 	return !slices.ContainsFunc(values, func(value string) bool { return !holds(value) })
 }
 
-// undeclaredNames returns the files that texts name and reads do not cover. A
-// word names the file at that path from directory, and every file below it
-// when it is written as a path. Anywhere also takes a word for the file name,
-// or the last components, of a file in any directory, as a script that first
-// changes its directory would write it. A name a text computes is not found.
-func undeclaredNames(texts []string, directory string, reads, everyFile []string, anywhere bool) []string {
-	names, paths := map[string]bool{}, map[string]bool{}
+// textPaths returns the words of texts as paths from directory, and those of
+// them that are written as a path. Anywhere adds each word without directory.
+func textPaths(texts []string, directory string, anywhere bool) (names, paths map[string]bool) {
+	names, paths = map[string]bool{}, map[string]bool{}
 	for _, text := range texts {
 		for _, word := range strings.FieldsFunc(text, func(char rune) bool { return !isPathRune(char) }) {
 			rooted := word
@@ -278,6 +284,16 @@ func undeclaredNames(texts []string, directory string, reads, everyFile []string
 			}
 		}
 	}
+	return names, paths
+}
+
+// undeclaredNames returns the files that texts name and reads do not cover. A
+// word names the file at that path from directory, and every file below it
+// when it is written as a path. Anywhere also takes a word for the file name,
+// or the last components, of a file in any directory, as a script that first
+// changes its directory would write it. A name a text computes is not found.
+func undeclaredNames(texts []string, directory string, reads, everyFile []string, anywhere bool) []string {
+	names, paths := textPaths(texts, directory, anywhere)
 	return slices.DeleteFunc(slices.Clone(everyFile), func(file string) bool {
 		if slices.ContainsFunc(reads, func(read string) bool { return covers(read, file) }) {
 			return true
@@ -526,7 +542,7 @@ func (entry declaredPhase) defect(root *affected.Source, phase runScriptPhase, e
 		return "unreadable phase"
 	}
 	texts := phase.texts(root, fields, everyFile)
-	if len(undeclaredNames(texts, phase.directory, entry.Reads, everyFile, false)) != 0 || links.named(texts, phase.directory, entry.Reads, false) {
+	if len(undeclaredNames(texts, phase.directory, entry.Reads, everyFile, false)) != 0 || links.named(root, everyFile, texts, phase.directory, entry.Reads, false) {
 		return "undeclared path that the phase names"
 	}
 	return ""

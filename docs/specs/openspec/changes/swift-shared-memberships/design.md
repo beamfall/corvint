@@ -80,6 +80,21 @@ name. It counts only for an import that no known target answers. Four module nam
 toolchain's, so a test that imports only `Testing` keeps a narrow plan. The list is short because
 each name on it is an assumption.
 
+### D11: C-family code is searched for names, not parsed (SATS-V0-796)
+
+Such a file names a Swift module through a directive, a generated header, a macro or a flag. A
+parser for each spelling would miss the next one. The plugin looks for the words of each known
+module name in all that the target reads, so a comment adds an edge and no spelling loses one. Which
+header a compiler finds depends on search paths, so every file with the base name counts, and every
+header of the tree once there is an import. What cannot be read raises an entry with edges to the
+targets that share a file or a module name. Other targets are left out: a sole owner under a plain
+name raised nothing before this change either.
+
+### D12: links are read where the source walk does not go (SATS-V0-794)
+
+SwiftPM and Xcode read a `vendor` or `build` directory that the walk skips. The plugin reads the
+names and links there, for the places that a target reads as a whole, and no file content.
+
 ## Failure modes
 
 - A condition the plugin does not know about, such as a setting on a command line, is not detected.

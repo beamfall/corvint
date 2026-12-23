@@ -34,5 +34,10 @@ Each task names the requirement IDs it delivers and its proof. Tick tasks in ord
       Requirements: SATS-V0-794, SATS-V0-795. Proof:
       `go test ./internal/liveverify/affected/swift/ -run 'SATSV079[45]'`, which compares each link
       shape with what the file system resolves.
+- [x] 4.7 Count every mention of a module by C-family code, headers, flags and settings, and every
+      spelling of a Swift import, or keep the plan unknown. Requirements: SATS-V0-796. Proof:
+      `go test ./internal/liveverify/affected/swift/ -run SATSV0796`.
+- [x] 4.8 Read links in the directories that the source walk skips. Requirements: SATS-V0-794.
+      Proof: `go test ./internal/liveverify/affected/swift/ -run SATSV0794`.
 - [ ] 3.2 Owner accepts or amends the requirements. Requirements: all. Proof: the owner's recorded
       answer.

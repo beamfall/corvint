@@ -242,6 +242,7 @@ func mergeRepeated(candidates []candidate) []candidate {
 			first.modules = append(first.modules, candidate.modules...)
 			first.evidence = max(first.evidence, candidate.evidence)
 			first.aliased = first.aliased || candidate.aliased
+			first.native.merge(candidate.native)
 		}
 	}
 	return kept
@@ -466,7 +467,7 @@ func (observed *observedPackage) describedProducts(targets []packageTarget) {
 // binaryTargets returns a unit for each binary target with a path, with an edge
 // to every unit that owns a file below it: the C-family plugin owns the headers
 // of a framework. A binary target behind a URL is fixed content and has none.
-func (observed *observedPackage) binaryTargets(manifest string, links linkedSources, frontier map[string]bool) []candidate {
+func (observed *observedPackage) binaryTargets(root *affected.Source, manifest string, everyFile []string, links linkedSources, frontier map[string]bool) []candidate {
 	text := swiftWithoutComments(manifest)
 	var candidates []candidate
 	eachCall(text, swiftCodeMask(text), func(_, body string) {
@@ -480,7 +481,7 @@ func (observed *observedPackage) binaryTargets(manifest string, links linkedSour
 		case !literal || !affected.ValidRelativePath(directory) || directory == ".":
 			observed.unread[name] = true
 		default:
-			if links.leave(directory) {
+			if links.leaveAny(root, everyFile, directory) {
 				frontier[FrontierSymlinkedSource] = true
 			}
 			observed.targets[name] = true
@@ -508,7 +509,7 @@ func (observed *observedPackage) macroTargets(root *affected.Source, manifest st
 		targetRoot, found := packageTargetRoot(observed.directory, target, targets, links.below(everyFile))
 		read = read && found
 		macro := nonSwiftTarget(root, observed.directory, targetRoot, target, nil, everyFile, nil, map[string]bool{})
-		if targetRoot != "" && links.leave(targetRoot) {
+		if targetRoot != "" && links.leaveAny(root, everyFile, targetRoot) {
 			frontier[FrontierSymlinkedSource] = true
 		}
 		macro.from, macro.partial = observed, true

@@ -2,9 +2,12 @@
 package swift
 
 import (
+	"errors"
+	"io/fs"
 	"path"
 	"slices"
 	"strings"
+	"syscall"
 
 	"github.com/Beamfall/corvint/internal/liveverify/affected"
 )
@@ -84,6 +87,12 @@ func (links linkedSources) leave(location string) bool {
 	return slices.ContainsFunc(links, func(link *linkedSource) bool { return link.leaves(location) })
 }
 
+// leaveAny is leave for every link below location, listed or not.
+func (links linkedSources) leaveAny(root *affected.Source, everyFile []string, location string) bool {
+	found, ok := links.all(root, everyFile, location)
+	return !ok || found.leave(location)
+}
+
 // hideSwift reports whether a link that leaves location leads to a Swift file,
 // or to files that are not known.
 func (links linkedSources) hideSwift(location string) bool {
@@ -91,6 +100,80 @@ func (links linkedSources) hideSwift(location string) bool {
 		return link.leaves(location) && (!link.resolved ||
 			slices.ContainsFunc(link.files, func(file string) bool { return strings.HasSuffix(file, ".swift") }))
 	})
+}
+
+// all adds to links those below location that the source walk did not list,
+// because they stand in a directory it does not descend: `vendor`, `build`, one
+// with a dot, one git ignores. SwiftPM and Xcode read those too. Only the names
+// and the links are read. A link that stays below location and leads to no
+// listed file is left out: a change to what it leads to is UNKNOWN by its own
+// path. The result is false when some directory was not read.
+func (links linkedSources) all(root *affected.Source, everyFile []string, location string) (linkedSources, bool) {
+	if slices.Contains(everyFile, location) {
+		return links, true
+	}
+	listed := make(map[string]*linkedSource, len(links))
+	for _, link := range links {
+		listed[link.path] = link
+	}
+	found := slices.Clone(links)
+	follow := func(name string) (*linkedSource, bool) {
+		if link := listed[name]; link != nil {
+			return link, true
+		}
+		link := &linkedSource{path: name}
+		link.target, link.directory, link.resolved = root.LinkedPath(name)
+		if link.resolved {
+			link.files = filterPaths(everyFile, func(file string) bool {
+				return file == link.target || link.directory && within(file, link.target)
+			})
+		}
+		if len(link.files) == 0 && link.resolved && within(link.target, location) {
+			return link, false
+		}
+		if len(link.files) == 0 || len(link.files) > affected.MaxPathsPerUnit {
+			link.resolved, link.files = false, nil
+		}
+		found = append(found, link)
+		return link, true
+	}
+	for parent := location; parent != "."; parent = path.Dir(parent) {
+		if info, err := root.Lstat(parent); err == nil && info.Mode()&fs.ModeSymlink != 0 {
+			follow(parent)
+		}
+	}
+	info, err := root.Stat(location)
+	if err != nil || !info.IsDir() {
+		// What is not there is a gap of the declaration, not of the links.
+		return found, err == nil || errors.Is(err, fs.ErrNotExist) || errors.Is(err, syscall.ENOTDIR)
+	}
+	entries := 0
+	seen := map[string]bool{}
+	for pending := []string{location}; len(pending) != 0; {
+		directory := pending[len(pending)-1]
+		pending = pending[:len(pending)-1]
+		children, err := root.ReadDir(directory)
+		if err != nil {
+			return found, false
+		}
+		if entries += len(children); entries > affected.MaxWalkEntries {
+			return found, false
+		}
+		for _, child := range children {
+			name := path.Join(directory, child.Name())
+			switch {
+			case child.IsDir() && child.Name() != ".git":
+				pending = append(pending, name)
+			case child.Type()&fs.ModeSymlink != 0:
+				link, reads := follow(name)
+				if reads && link.directory && link.resolved && !within(link.target, location) && !seen[link.target] {
+					seen[link.target] = true
+					pending = append(pending, name)
+				}
+			}
+		}
+	}
+	return found, true
 }
 
 // climbs reports whether a declared path goes up with `..` from below what may
@@ -198,7 +281,41 @@ func (links linkedSources) report(manifests []string, frontier map[string]bool) 
 
 // named reports whether texts, read from directory, name a link or a path below
 // one, or reads covers a link: neither says which file is read there.
-func (links linkedSources) named(texts []string, directory string, reads []string, anywhere bool) bool {
+//
+// A link the source walk did not list counts when it stands below a directory
+// that reads covers or a path that a text names.
+func (links linkedSources) named(root *affected.Source, everyFile, texts []string, directory string, reads []string, anywhere bool) bool {
+	if links.declared(texts, directory, reads, anywhere) {
+		return true
+	}
+	top := map[string]bool{}
+	if entries, err := root.ReadDir("."); err == nil {
+		for _, entry := range entries {
+			top[entry.Name()] = true
+		}
+	}
+	locations := map[string]bool{}
+	for _, read := range reads {
+		if strings.HasSuffix(read, "/") {
+			locations[strings.TrimSuffix(read, "/")] = true
+		}
+	}
+	_, paths := textPaths(texts, directory, anywhere)
+	for location, written := range paths {
+		if !written {
+			continue
+		}
+		if first, _, _ := strings.Cut(location, "/"); top[first] {
+			locations[location] = true
+		}
+	}
+	return slices.ContainsFunc(sortedKeys(locations), func(location string) bool {
+		found, ok := links.all(root, everyFile, location)
+		return !ok || len(found) != len(links)
+	})
+}
+
+func (links linkedSources) declared(texts []string, directory string, reads []string, anywhere bool) bool {
 	paths := links.below(nil)
 	return slices.ContainsFunc(paths, func(link string) bool {
 		return slices.ContainsFunc(reads, func(read string) bool { return covers(read, link) }) ||

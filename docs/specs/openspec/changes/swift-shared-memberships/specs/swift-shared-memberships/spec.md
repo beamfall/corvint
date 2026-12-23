@@ -81,6 +81,12 @@ resource and is no source, MUST raise `swift:symlinked-source-unattributed` for 
 - **WHEN** that source changes
 - **THEN** the plan is `UNKNOWN`
 
+#### Scenario: A link in a directory that the source walk skips
+
+- **GIVEN** `Sources/Two/vendor/Shared.swift`, a link to a source of `One`
+- **WHEN** that source changes
+- **THEN** the tests of `Two` are selected, or the plan is `UNKNOWN`
+
 ### Requirement: SATS-V0-795 A copied Swift file reaches its target
 
 An Xcode target that lists a Swift file outside its compile phase, or a folder that holds one, MUST
@@ -126,6 +132,26 @@ files do not settle, unless the import is one of the toolchain's.
   target answers
 - **WHEN** a source of the target changes
 - **THEN** the plan is `UNKNOWN`
+
+#### Scenario: An Objective-C framework in between
+
+- **GIVEN** two targets that both make `Kit.framework`, a target `Wrap` of one Objective-C file with
+  `@import Kit;`, and a test with `import Wrap`, with no declared dependency
+- **WHEN** a source of either target changes
+- **THEN** the test is selected
+
+#### Scenario: An include that no file answers
+
+- **GIVEN** a test target with an Objective-C file that has `#import "Gone.h"`, no such file in the
+  tree, and two targets that share a source file
+- **WHEN** a source of either target changes
+- **THEN** the plan is `UNKNOWN`
+
+#### Scenario: An import behind another statement
+
+- **GIVEN** a test with `import Foundation; import Kit` on one line
+- **WHEN** a source of a target that makes `Kit` changes
+- **THEN** the test is selected
 
 ### Requirement: SATS-V0-797 Proposed amendment: a proven overlap is not a frontier
 

@@ -403,8 +403,9 @@ a complete executable plan. An absent shared scheme or XCUITest app-host edge is
   `UNKNOWN`, unless `SATS-V0-775` or an accepted declaration of `SATS-V0-776` covers the phase. A
   pattern in a test source that registers tests keeps the bare `swift:dynamic-test-discovery` as an
   entry of its target. Failure mode: two phases with one name in one target share an entry. Known
-  unknowns: a script in a build rule or a scheme action raises no entry. Non-goals: reading what a
-  script does. Rollback: raise the bare entry in `runScriptPhases`.
+  unknowns: a script in a build rule or a scheme action raises no entry here; `SATS-V0-796` says
+  what a build rule does. Non-goals: reading what a script does. Rollback: raise the bare entry in
+  `runScriptPhases`.
 - `SATS-V0-775`: (proposed 2026-12-22; V1-5841; delivery experimental) A phase whose project file
   proves its reads MUST bear only on them: its entry moves to a unit `swift:phase:<project>/<target
   object id>/<phase object id>` that names the reads and that the phase's target imports, so the
@@ -541,6 +542,16 @@ a complete executable plan. An absent shared scheme or XCUITest app-host edge is
     its path, or when the project does not place it and the tree holds any link;
   - a manifest with a string that goes up with `..` after a component that has the name of a link.
 
+  The source walk does not descend `vendor`, `dist`, `build`, `target`, `node_modules`, a directory
+  whose name starts with a dot or one that Git ignores, while SwiftPM and Xcode do. So the plugin
+  MUST also read the names and the links in every directory below a SwiftPM target, a binary target,
+  a C-family file reference, a folder that an Xcode target copies, and a path that a run-script
+  phase declares or its text names; and in each directory that a link there leads to. Only `.git` is
+  left out. A link found that way counts like a listed one. One that stays in the place and leads to
+  no listed file adds nothing, since a change there is outside the source walk and leaves the plan
+  `UNKNOWN` by its own path. A directory that cannot be read, or more entries than the walk limit,
+  MUST raise the entry.
+
   An Xcode reference with such a `..` counts as one that the project does not place. A linked
   manifest or project keeps the unresolved entry of its kind. A link named as a Swift file outside
   every target that leads to no Swift file is `swift:unmapped-source`; any other link outside the
@@ -548,7 +559,9 @@ a complete executable plan. An absent shared scheme or XCUITest app-host edge is
   run-script phase that names a link proves nothing under `SATS-V0-775`, and `SATS-V0-777` refuses a
   declaration for it. A link that may lead to a Maestro or Appium file raises the entry of
   `SATS-V0-010`. Failure mode: one dangling link in a target, or one resource link that leads out of
-  its folder, keeps the whole Swift suite. Known unknowns: how SwiftPM treats each kind of link was
+  its folder, keeps the whole Swift suite. Known unknowns: a link in a skipped directory outside all
+  of those places, such as a dependency's checkout, is not looked for; a path that the text of a
+  script computes is not known; how SwiftPM treats each kind of link was
   not checked by running it, and two targets of one package that share a file through a link keep
   the entries of `SATS-V0-765`. A resource path with no link on it that another target owns raises
   nothing, as before. Non-goals: hard links. Rollback: raise the entry for every link of the tree.
@@ -580,12 +593,17 @@ a complete executable plan. An absent shared scheme or XCUITest app-host edge is
     configuration names. `$(TARGET_NAME)` stands for the target's name, and `$(PRODUCT_NAME)` in a
     module name for each product name. An empty value and `$(inherited)` add nothing.
 
-  Names compare as Xcode makes identifiers of them. The names are open when a value holds any other
-  variable; when the product reference holds one and no setting gives a name; when a configuration
-  list or a configuration is missing; when an `.xcconfig` file is not read or includes another; or
-  when a setting changes `TARGET_NAME`, `TARGETNAME` or `MODULEMAP_FILE` or passes `-module-name`.
-  Otherwise they are settled when the product reference, a product name, or a module name without
-  `$(PRODUCT_NAME)` gives one. With none of these they are unstated.
+  A Swift import is the name after any word `import` of a Swift file, behind blanks, line ends,
+  comments, a backquote and one declaration keyword such as `struct`. What stands before the word
+  does not matter, and a comment or a string counts, which only adds an edge. Names compare as Xcode
+  makes identifiers of them, and the import `my_kit` also means a SwiftPM target `my-kit`. A
+  settings file is read with any line end, with or without a byte order mark, and with blanks before
+  a condition. The names are open when a value holds any other variable; when the product reference
+  holds one and no setting gives a name; when a configuration list or a configuration is missing;
+  when an `.xcconfig` file is not read or includes another; or when a setting changes `TARGET_NAME`,
+  `TARGETNAME` or `MODULEMAP_FILE` or passes `-module-name`. Otherwise they are settled when the
+  product reference, a product name, or a module name without `$(PRODUCT_NAME)` gives one. With none
+  of these they are unstated.
 
   An Xcode target with an import that some known target answers MUST get an edge to each target with
   open names. One with an import that no known target answers MUST get an edge to each target with
@@ -597,11 +615,44 @@ a complete executable plan. An absent shared scheme or XCUITest app-host edge is
   refused when it imports any of these names of a target its reads do not cover, and it depends on
   every target with open or unstated names.
 
+  A file that is not Swift names a module in ways the plugin does not follow. So an Xcode target
+  MUST get an edge to each target one of whose names stands anywhere in what the target reads: its
+  C-family and assembler sources and headers; each file of the tree with the base name of a file
+  that one of these includes, over any number of includes; its bridging and prefix headers; the
+  `COMPILER_FLAGS` of its build files; and the values of the build settings of the target and the
+  project. Case does not matter, and any character but a letter or a digit ends a word. The settings
+  that name the target itself, its files, its signing or a warning do not count. Every header and
+  module map of the tree counts as read when one of those files has an import or an include, when a
+  setting names a header, a module map or a search path, or when a Swift import has a word of a
+  module map. A target without Swift, such as an Objective-C framework, passes the edges on. A
+  C-family target of SwiftPM gets an edge to each target that one of its own imports or includes
+  names; what else it sees is a declared dependency.
+
+  Where the plugin does not know what an Xcode target reads, the target MUST bear
+  `swift:xcode-module-unresolved` and get an edge to each Xcode target with open or unstated names
+  and to every target that shares a source file or a module name with another. That is so when:
+  - one of those files cannot be read, or an include in it takes its file from a macro;
+  - no file of the tree has the name of a quoted include, or of a header that a setting or a flag
+    names, unless it is the `-Swift.h` header that Xcode writes;
+  - an include names a directory that the source walk skips, or, once every header counts, a setting
+    does or has a `**`, or the tree holds a link that is not placed;
+  - a source of its compile phase is generated or not placed, a configuration file or one that it
+    includes is not found, or the target has a build rule, which may write any source.
+
+  A target whose files have an import or an include, or for which every header counts, gets an edge
+  to each Xcode target with open or unstated names. If there is one, it also bears the entry for an
+  import that no known target answers and that is not one of the toolchain's four.
+
   Failure modes: two unrelated products of one name get edges from every import of it, and one open
   name makes each target that imports a system framework bear the entry, both of which only widen.
-  Known unknowns: a name set outside the project files, by a command line, the environment or a
-  script. Non-goals: choosing the configuration that a build uses. Rollback: raise the entry for
-  each import that names no target.
+  A target name that is also a common word, such as `Core`, gets an edge from each C-family file
+  that has the word. Known unknowns: a name set outside the project files, by a command line, the
+  environment or a script; a module name that a C-family file puts together from parts; an include
+  in angle brackets that no file of the tree has, which counts as one of the SDK, also where Git
+  ignores the file or a search path leads out of the tree; a class that a nib, a storyboard or a
+  string names at run time; and a C-family target of SwiftPM that reaches a module through a header
+  of another package without a declared dependency. Non-goals: choosing the configuration that a
+  build uses. Rollback: raise the entry for each import that names no target.
 - `SATS-V0-797`: (proposed 2026-12-23; V1-5845; delivery experimental) Proposed amendment to
   `SATS-V0-764` and `SATS-V0-009`, not accepted. The text of both stands unchanged above, and only
   the owner can change it. `SATS-V0-009` lists "overlapping target membership" as a frontier, and
@@ -716,7 +767,7 @@ Go/Python behavior remain unchanged.
 | `SATS-V0-791` | `seed` in `internal/liveverify/affected/select.go`; `resolvePathImports` and `callerEdges` in `graph.go`; `DriversRunning` in `testselection.go`; `coverageGap` in `uncovered.go`; `WitnessResolves` in `affectedcheck/witness.go`; `changedUnits` and `reach` in `internal/appflows/impact.go` | `TestDriversRunEveryOwnerOfASharedPath_SATSV0791`, `TestEveryOwnerKeepsATest_SATSV0791`, `TestReachFollowsEveryOwner_SATSV0791`, `TestReaderOfASharedPathIsFollowed_SATSV0791`, `TestSharedPathIsCoveredByATestOfAnyOwner_SATSV0791`, `TestSharedPathKeepsEdgesOfEveryUnit_SATSV0791`, `TestSharedPathSelectsTheTestsOfEveryUnit_SATSV0791`, `TestSharedTestFileSelectsEveryTestUnit_SATSV0791`, `TestWitnessResolvesThroughEveryOwner_SATSV0791` |
 | `SATS-V0-792` | `shareMemberships` in `internal/liveverify/affected/swift/shared_membership.go`; `SharedMemberships` in `frontier_reach.go` | `TestImportOfASharedFileResolvesToTheNamedModule_SATSV0792`, `TestSharedFileAcrossBuildSystems_SATSV0792`, `TestSharedFileSelectsTheTestsOfBothTargets_SATSV0792`, `TestSharedTestFileSelectsBothTargets_SATSV0792` |
 | `SATS-V0-793` | `membershipConditions`, `overlapEntry`, `platformCondition` and `sourceSettingsCondition` in `internal/liveverify/affected/swift/shared_membership.go` | `TestNamedOverlapsAreBounded_SATSV0793`, `TestOverlapEntryIsPlainText_SATSV0793`, `TestReadConfigurationFileIsNoCondition_SATSV0793`, `TestSynchronizedFolderKeepsTheWholeSuite_SATSV0793`, `TestSynchronizedFolderWithoutAListingTarget_SATSV0793`, `TestTooManyFilesKeepTheFirstOwner_SATSV0793`, `TestTooManySharedTargetsKeepTheWholeSuite_SATSV0793`, `TestUnprovenSharedMembershipKeepsTheWholeSuite_SATSV0793` |
-| `SATS-V0-794` | `readLinks`, `packageFiles`, `leave`, `climbs`, `report`, `named` and `harnesses` in `internal/liveverify/affected/swift/linked_sources.go`; `Links` and `LinkedPath` in `internal/liveverify/affected/source.go` | `TestLinkBetweenTargetsOfOnePackage_SATSV0794`, `TestLinkInATargetWithoutSwift_SATSV0794`, `TestLinkOutsideEveryTarget_SATSV0794`, `TestLinkOutsideTheTargetSources_SATSV0794`, `TestLinkedDirectoryBelongsToTheTarget_SATSV0794`, `TestLinkedHarness_SATSV0794`, `TestLinkedMainFileMakesAnExecutable_SATSV0794`, `TestLinkedManifestKeepsTheWholeSuite_SATSV0794`, `TestLinkedSourceBelongsToTheTarget_SATSV0794`, `TestPackageBehindALink_SATSV0794`, `TestRunScriptPhaseNamingALink_SATSV0794`, `TestSourceNamesItsLinks_SATSV0794`, `TestEveryResourceLinkIsReachedOrUnknown_SATSV0794`, `TestUnplacedLinkKeepsTheWholeSuite_SATSV0794`, `TestXcodeReferenceThroughALink_SATSV0794` |
+| `SATS-V0-794` | `readLinks`, `all`, `packageFiles`, `leave`, `leaveAny`, `climbs`, `report`, `named` and `harnesses` in `internal/liveverify/affected/swift/linked_sources.go`; `Links` and `LinkedPath` in `internal/liveverify/affected/source.go` | `TestLinkBetweenTargetsOfOnePackage_SATSV0794`, `TestLinkInATargetWithoutSwift_SATSV0794`, `TestLinkOutsideEveryTarget_SATSV0794`, `TestLinkOutsideTheTargetSources_SATSV0794`, `TestLinkedDirectoryBelongsToTheTarget_SATSV0794`, `TestLinkedHarness_SATSV0794`, `TestLinkedMainFileMakesAnExecutable_SATSV0794`, `TestLinkedManifestKeepsTheWholeSuite_SATSV0794`, `TestLinkedSourceBelongsToTheTarget_SATSV0794`, `TestPackageBehindALink_SATSV0794`, `TestRunScriptPhaseNamingALink_SATSV0794`, `TestSourceNamesItsLinks_SATSV0794`, `TestEveryResourceLinkIsReachedOrUnknown_SATSV0794`, `TestUnplacedLinkKeepsTheWholeSuite_SATSV0794`, `TestXcodeReferenceThroughALink_SATSV0794`, `TestCopiedFolderWithALinkTheWalkSkips_SATSV0794`, `TestCopiedFolderOfASkippedName_SATSV0794`, `TestPackageLinkTheWalkSkips_SATSV0794`, `TestNativePackageLinkTheWalkSkips_SATSV0794`, `TestNativeSourceIsALinkTheWalkSkips_SATSV0794`, `TestRunScriptReadsALinkTheWalkSkips_SATSV0794` |
 | `SATS-V0-795` | `observeProject` and `locateProjectFile` in `internal/liveverify/affected/swift/swift.go`; `hideSwift` in `linked_sources.go` | `TestCopiedSwiftFileReachesTheTarget_SATSV0795`, `TestEveryCopiedLinkIsReachedOrUnknown_SATSV0795`, `TestProjectDirectoryElsewhereIsUnknown_SATSV0795`, `TestUnplacedCopyIsUnknown_SATSV0795` |
-| `SATS-V0-796` | `readModuleSettings`, `names` and `linkModules` in `internal/liveverify/affected/swift/module_names.go`; `linkProducts` in `declared_dependencies.go`; `importDefect` in `unmapped_sources.go` | `TestImportByProductNameReachesEachMaker_SATSV0796`, `TestEveryModuleNameIsReachedOrUnknown_SATSV0796`, `TestUnmatchedImportRaisesTheEntry_SATSV0796`, `TestOpenNameBesideAMatch_SATSV0796`, `TestLinkedProductByItsSetting_SATSV0796`, `TestDeclaredDirectoryImportsAProduct_SATSV0796` |
+| `SATS-V0-796` | `readModuleSettings`, `names` and `linkModules` in `internal/liveverify/affected/swift/module_names.go`; `linkProducts` in `declared_dependencies.go`; `importDefect` in `unmapped_sources.go`; `linkNative`, `doubtful`, `reached`, `headers`, `importedNames` and `settingValues` in `native_imports.go` | `TestImportByProductNameReachesEachMaker_SATSV0796`, `TestEveryModuleNameIsReachedOrUnknown_SATSV0796`, `TestUnmatchedImportRaisesTheEntry_SATSV0796`, `TestOpenNameBesideAMatch_SATSV0796`, `TestLinkedProductByItsSetting_SATSV0796`, `TestDeclaredDirectoryImportsAProduct_SATSV0796`, `TestNativeCodeReachesTheModulesItNames_SATSV0796`, `TestNativeCodeWithoutAModule_SATSV0796`, `TestNativeFrameworkBetweenModules_SATSV0796`, `TestBuildFileFlagsAndRules_SATSV0796`, `TestNativeIncludeOfALink_SATSV0796`, `TestSettingsNotFound_SATSV0796`, `TestSettingsFileIncludesAnother_SATSV0796`, `TestNativePackageTargetImports_SATSV0796`, `TestNativeImportOfAnOpenName_SATSV0796`, `TestSwiftImportSpellings_SATSV0796`, `TestPackageModuleWithAHyphen_SATSV0796`, `TestSettingSpellings_SATSV0796` |
 | `SATS-V0-797` | `shareMemberships` in `internal/liveverify/affected/swift/shared_membership.go` | the tests of `SATS-V0-792` and `SATS-V0-793`; the owner's decision is open |

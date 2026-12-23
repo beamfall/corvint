@@ -19,12 +19,16 @@ import (
 const FrontierXcodeModuleUnresolved = "swift:xcode-module-unresolved"
 
 var (
-	moduleSettingPattern = regexp.MustCompile(`(?m)(?:^|[\s;{"])(PRODUCT_NAME|PRODUCT_MODULE_NAME|SWIFT_MODULE_NAME)(?:\[[^\]\n]*\])*"?[ \t]*=[ \t]*("(?:\\.|[^"\\])*"|[^;\n]*)`)
+	moduleSettingPattern = regexp.MustCompile(`(?m)(?:^|[\s;{"])(PRODUCT_NAME|PRODUCT_MODULE_NAME|SWIFT_MODULE_NAME)(?:[ \t]*\[[^\]\n]*\])*"?[ \t]*=[ \t]*("(?:\\.|[^"\\])*"|[^;\n]*)`)
 	// moduleRenamePattern matches a setting that names the module, or a name
 	// the other settings use, in a way this does not follow.
-	moduleRenamePattern = regexp.MustCompile(`(?m)(?:^|[\s;{"])(?:TARGET_NAME|TARGETNAME|MODULEMAP_FILE)(?:\[[^\]\n]*\])*"?[ \t]*=|-module-name\b`)
-	moduleAliasPattern  = regexp.MustCompile(`SWIFT_MODULE_ALIASES|-module-alias\b`)
-	nameVariablePattern = regexp.MustCompile(`\$[({](?:TARGET_NAME|TARGETNAME|(PRODUCT_NAME))(?::(?:c99extidentifier|rfc1034identifier|identifier))*[)}]`)
+	moduleRenamePattern    = regexp.MustCompile(`(?m)(?:^|[\s;{"])(?:TARGET_NAME|TARGETNAME|MODULEMAP_FILE)(?:[ \t]*\[[^\]\n]*\])*"?[ \t]*=|-module-name\b`)
+	moduleMentionPattern   = regexp.MustCompile(`\b(?:PRODUCT_NAME|PRODUCT_MODULE_NAME|SWIFT_MODULE_NAME)\b`)
+	variableUsePattern     = regexp.MustCompile(`\$[({]\w+`)
+	settingVariablePattern = regexp.MustCompile(`\$(?:\([^)]*\)|\{[^}]*\})`)
+	headerNamePattern      = regexp.MustCompile(`SWIFT_OBJC_INTERFACE_HEADER_NAME(?:[ \t]*\[[^\]\n]*\])*"?[ \t]*=[ \t]*"?([^";\n]+)`)
+	moduleAliasPattern     = regexp.MustCompile(`SWIFT_MODULE_ALIASES|-module-alias\b`)
+	nameVariablePattern    = regexp.MustCompile(`\$[({](?:TARGET_NAME|TARGETNAME|(PRODUCT_NAME))(?::(?:c99extidentifier|rfc1034identifier|identifier))*[)}]`)
 )
 
 // moduleSettings are the values that name a module in the build configurations
@@ -35,6 +39,13 @@ type moduleSettings struct {
 	// open is set when a configuration was not read, or renames the module in
 	// a way this does not follow.
 	open bool
+	// headers are the names, folded like a module's, that a generated header
+	// has instead of the module's.
+	headers []string
+	// texts are the configurations as written, and missing is set when one
+	// was not read.
+	texts   []string
+	missing bool
 	// aliased is set when an import may mean a module of another name.
 	aliased bool
 }
@@ -48,31 +59,43 @@ func readModuleSettings(root *affected.Source, objects map[string]pbxObject, lis
 			continue
 		}
 		configurations := objects[list].listIDs("buildConfigurations")
-		settings.open = settings.open || len(configurations) == 0
+		settings.missing = settings.missing || len(configurations) == 0
 		for _, id := range configurations {
 			configuration := objects[id]
-			settings.open = settings.open || configuration.field("isa") != "XCBuildConfiguration"
+			settings.missing = settings.missing || configuration.field("isa") != "XCBuildConfiguration"
 			settings.read(string(configuration))
 			if !strings.Contains(string(configuration), "baseConfigurationReference") {
 				continue
 			}
 			file, ok := resolve(configuration.fieldID("baseConfigurationReference"))
 			text, err := root.Read(file)
-			if !ok || err != nil || strings.Contains(string(text), "#include") {
-				settings.open = true
+			if !ok || err != nil {
+				settings.missing = true
 				continue
 			}
 			settings.read(string(text))
 		}
 	}
+	settings.open = settings.open || settings.missing
 	return settings
 }
 
 // read adds the settings of a configuration object or a configuration file.
 func (settings *moduleSettings) read(text string) {
-	settings.open = settings.open || moduleRenamePattern.MatchString(text)
+	text = strings.NewReplacer("\ufeff", "", "\r\n", "\n", "\r", "\n").Replace(text)
+	settings.texts = append(settings.texts, text)
+	// A zero byte says the file is in an encoding this does not read.
+	settings.open = settings.open || moduleRenamePattern.MatchString(text) || strings.Contains(text, "#include") || strings.Contains(text, "\x00")
+	for _, match := range headerNamePattern.FindAllStringSubmatch(text, -1) {
+		if stem := strings.TrimSuffix(settingVariablePattern.ReplaceAllString(match[1], ""), "-Swift.h"); stem != "" {
+			settings.headers = append(settings.headers, moduleIdentifier(stem))
+		}
+	}
 	settings.aliased = settings.aliased || moduleAliasPattern.MatchString(text)
-	for _, match := range moduleSettingPattern.FindAllStringSubmatch(text, -1) {
+	matches := moduleSettingPattern.FindAllStringSubmatch(text, -1)
+	// A spelling of the setting that the pattern does not know leaves it open.
+	settings.open = settings.open || len(matches) != len(moduleMentionPattern.FindAllString(variableUsePattern.ReplaceAllString(text, ""), -1))
+	for _, match := range matches {
 		value, _, _ := strings.Cut(match[2], "//")
 		value = strings.TrimSpace(value)
 		if decoded, err := strconv.Unquote(value); err == nil {
@@ -112,7 +135,7 @@ var toolchainModules = []string{"Foundation", "Swift", "Testing", "XCTest"}
 // whichever configuration wins, and so does the target's name.
 func (settings moduleSettings) names(target, reference string) ([]string, moduleEvidence) {
 	products := []string{target}
-	literal := reference != "" && !strings.Contains(reference, "$")
+	literal := reference != "" && !strings.ContainsAny(reference, `$\`)
 	if literal {
 		stem := strings.TrimSuffix(reference, path.Ext(reference))
 		// Xcode puts `lib` in front of a library's file name, not its module's.
@@ -128,7 +151,7 @@ func (settings moduleSettings) names(target, reference string) ([]string, module
 				}
 				return target
 			})
-			if strings.Contains(result, "$") {
+			if strings.ContainsAny(result, `$\`) {
 				known = false
 				continue
 			}
@@ -161,7 +184,7 @@ func (settings moduleSettings) names(target, reference string) ([]string, module
 	}
 	evidence := moduleNamed
 	switch {
-	case !known || strings.Contains(reference, "$") && !literal:
+	case !known || strings.Contains(reference, `\`) || strings.Contains(reference, "$") && !literal:
 		evidence = moduleOpen
 	case !literal:
 		evidence = moduleUnstated
@@ -182,6 +205,9 @@ func linkModules(candidates []candidate, packages []*observedPackage) {
 	for _, candidate := range candidates {
 		known[moduleIdentifier(candidate.module)] = true
 		if candidate.project == "" {
+			// An import spells `my-kit` as `my_kit`.
+			name := moduleIdentifier(candidate.module)
+			makers[name] = append(makers[name], candidate.module)
 			continue
 		}
 		every = append(every, candidate.module)

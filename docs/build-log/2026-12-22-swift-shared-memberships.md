@@ -157,3 +157,31 @@ independent reader found no missed test target.
 
 Not run: Xcode and SwiftPM themselves. How Xcode names a module, and how both treat a link, are
 assumptions that no build has checked.
+
+## Importers that are not plain Swift lines (2026-12-23)
+
+A third review found three more silent losses. The rule had read Swift import lines, and only files
+that the source walk lists.
+
+- **C-family code.** `@import Kit;`, a generated header, a bridging header or a linker flag named a
+  module and got no edge, also with an Objective-C framework in between. The plugin now looks for
+  the words of each module name in all that a target reads, and raises the entry where it cannot
+  read something. A parser of directives was not taken: each spelling it lacks is a silent loss.
+- **Spellings of a Swift import.** A line pattern missed `import A; import B`, a comment before the
+  word or after it, and a modifier in front. Any word `import` now counts, in comments and strings
+  too.
+- **Links in directories that the walk skips.** SwiftPM and Xcode read `vendor` or `build` below a
+  target. The plugin now reads the names and links there.
+- **Smaller ones.** Blanks before a condition in a setting, a byte order mark, other line ends, and
+  `my-kit` imported as `my_kit` are read. Flags of one build file count, and a build rule leaves the
+  target's names open.
+
+Each new test fails on the code before this round, apart from the controls that narrow on both and
+eight spellings that the line pattern already read. Each of 32 rules was broken once. Seven breaks
+went unseen at first, and a case was added for each.
+
+On the application checkout these rules change no plan's scope: 5 of 23 source targets narrow, with
+the watch application and all 12 test directories, and the independent reader found no missed test
+target.
+
+Not run: Xcode and SwiftPM themselves.

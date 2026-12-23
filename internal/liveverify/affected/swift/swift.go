@@ -124,6 +124,10 @@ func (language Language) UnitsSource(root *affected.Source) (affected.Result, er
 	if err != nil {
 		return affected.Result{}, err
 	}
+	everyFile, err := root.Files(func(_, _ string) bool { return true })
+	if err != nil {
+		return affected.Result{}, err
+	}
 	links, err := readLinks(root)
 	if err != nil {
 		return affected.Result{}, err
@@ -143,26 +147,31 @@ func (language Language) UnitsSource(root *affected.Source) (affected.Result, er
 		}
 	}
 	projectPaths := filterPaths(metadata, func(value string) bool { return path.Base(value) == "project.pbxproj" })
-	var phases []runScriptPhase
+	var projects []observedProject
 	for _, project := range projectPaths {
-		observed, scripts, observeErr := observeProject(root, project, files, metadata, links, frontier)
+		observed, from, observeErr := observeProject(root, project, files, metadata, links, frontier)
 		if observeErr != nil {
 			return affected.Result{}, observeErr
 		}
 		candidates = append(candidates, observed...)
-		phases = append(phases, scripts...)
-	}
-	candidates, err = linkRunScriptPhases(root, candidates, phases, links, frontier)
-	if err != nil {
-		return affected.Result{}, err
+		projects = append(projects, from)
 	}
 	detectExternalHarnesses(root, metadata, frontier)
 	links.harnesses(root, frontier)
 	candidates = mergeRepeated(candidates)
 	linkModules(candidates, packages)
+	linkNative(candidates, &nativeScan{root: root, links: links, everyFile: everyFile})
 	linkProducts(candidates)
 	linkDeclared(candidates, packages)
 	linkExecutables(candidates)
+	var phases []runScriptPhase
+	for _, project := range projects {
+		phases = append(phases, runScriptPhases(root, project.bundle, project.depended, project.objects, everyFile, links, frontier)...)
+	}
+	candidates, err = linkRunScriptPhases(root, candidates, phases, links, frontier)
+	if err != nil {
+		return affected.Result{}, err
+	}
 	// SATS-V0-762: unselected test targets are module-level exclusions of
 	// the parsed target graph, so no permanent exclusion frontier is raised;
 	// every unparsed structure above still adds its own frontier.
@@ -243,6 +252,9 @@ type candidate struct {
 	evidence moduleEvidence
 	imports  map[string]bool
 	aliased  bool
+	// native is what the target compiles or reads besides Swift: see
+	// linkNative.
+	native nativeCode
 	// locates reports whether the target's code uses XCTest's
 	// productsDirectory to find a built product (SATS-V0-765).
 	locates bool
@@ -486,7 +498,7 @@ func (language Language) observePackage(root *affected.Source, manifest string, 
 	if describedOK {
 		from.describedProducts(targets)
 	}
-	candidates := from.binaryTargets(string(body), links, frontier)
+	candidates := from.binaryTargets(root, string(body), everyFile, links, frontier)
 	macrosRead := true
 	if !describedOK {
 		var macros []candidate
@@ -510,6 +522,13 @@ func (language Language) observePackage(root *affected.Source, manifest string, 
 		targetFiles := describedFiles[target.name]
 		if !describedOK {
 			targetFiles = packageTargetFiles(targetRoot, target, swiftFiles)
+		}
+		links, followed := links, true
+		if targetRoot != "" {
+			links, followed = links.all(root, everyFile, targetRoot)
+		}
+		if !followed {
+			frontier[FrontierSymlinkedSource] = true
 		}
 		linked, linkedOthers, linkedMain, placed := links.packageFiles(targetRoot, target)
 		targetFiles = uniqueSorted(slices.Concat(targetFiles, linked))
@@ -624,6 +643,7 @@ func nonSwiftTarget(root *affected.Source, packageDirectory, targetRoot string, 
 		}
 		// Comments stay in the text: too many names only add an edge.
 		observed.spawns = observed.spawns || cLaunchPattern.Match(body)
+		observed.native.files = append(observed.native.files, file)
 		text.Write(body)
 		text.WriteByte('\n')
 	}
@@ -1219,14 +1239,12 @@ var xcodeTargetKinds = []string{"PBXNativeTarget", "PBXAggregateTarget", "PBXLeg
 
 // observeProject returns a unit for each target of an Xcode project. A target
 // with no Swift file keeps its dependency edges and its C-family sources'
-// (SATS-V0-770); without the unit a change would stop at it silently. It also
-// returns the run-script phases of the test targets and of every target one
-// depends on (SATS-V0-774).
-func observeProject(root *affected.Source, project string, swiftFiles, metadata []string, links linkedSources, frontier map[string]bool) ([]candidate, []runScriptPhase, error) {
+// (SATS-V0-770); without the unit a change would stop at it silently.
+func observeProject(root *affected.Source, project string, swiftFiles, metadata []string, links linkedSources, frontier map[string]bool) ([]candidate, observedProject, error) {
 	body, err := root.Read(project)
 	if err != nil {
 		frontier[FrontierXcodeProjectUnresolved] = true
-		return nil, nil, nil
+		return nil, observedProject{}, nil
 	}
 	objects, complete := parsePBXObjects(string(body))
 	if !complete {
@@ -1236,7 +1254,7 @@ func observeProject(root *affected.Source, project string, swiftFiles, metadata 
 	projectRoot := path.Dir(projectBundle)
 	everyFile, err := root.Files(func(_, _ string) bool { return true })
 	if err != nil {
-		return nil, nil, err
+		return nil, observedProject{}, err
 	}
 	schemes := projectSchemes(root, projectBundle, metadata, objects, frontier)
 	fileRefs := map[string]pbxObject{}
@@ -1320,9 +1338,14 @@ func observeProject(root *affected.Source, project string, swiftFiles, metadata 
 		paths := make([]string, 0, 32)
 		conditional := map[string]string{}
 		var nativeFiles []string
+		// A rule may write any source.
+		native := nativeCode{unread: len(object.listIDs("buildRules")) != 0}
 		for _, phase := range object.listIDs("buildPhases") {
 			for _, build := range sourcePhases[phase] {
 				fileRef := buildRefs[build]
+				if flags := objects[build]; strings.Contains(string(flags), "COMPILER_FLAGS") {
+					native.settings += settingValues(string(flags))
+				}
 				declared := fileRefs[fileRef].field("path")
 				if declared == "" {
 					declared = fileRefs[fileRef].field("name")
@@ -1335,6 +1358,15 @@ func observeProject(root *affected.Source, project string, swiftFiles, metadata 
 					if slices.Contains(cFamilySources, strings.ToLower(path.Ext(declared))) {
 						nativeFiles = append(nativeFiles, fileRef)
 					}
+					location, located := locate(fileRef)
+					listed := filterPaths(everyFile, func(file string) bool { return within(file, location) })
+					for _, link := range links {
+						if within(link.path, location) {
+							listed = append(listed, link.files...)
+						}
+					}
+					native.files = append(native.files, listed...)
+					native.unread = native.unread || !located || len(listed) == 0
 					continue
 				}
 				resolved, ok := locate(fileRef)
@@ -1392,7 +1424,7 @@ func observeProject(root *affected.Source, project string, swiftFiles, metadata 
 				// C-family plugin's permanent entry, or as an unowned path.
 				if resolved, ok := resolveFile(fileRef); ok {
 					unit.PathImports = append(unit.PathImports, resolved)
-				} else if location, located := locate(fileRef); len(links) != 0 && (!located || links.leave(location)) {
+				} else if location, located := locate(fileRef); located && links.leaveAny(root, everyFile, location) || !located && len(links) != 0 {
 					frontier[FrontierSymlinkedSource] = true
 				}
 			}
@@ -1438,8 +1470,11 @@ func observeProject(root *affected.Source, project string, swiftFiles, metadata 
 					case slices.Contains(swiftTree, location):
 						unit.PathImports = append(unit.PathImports, location+"/...")
 					}
-					if located && links.hideSwift(location) {
-						frontier[FrontierSymlinkedSource] = true
+					if located {
+						found, followed := links.all(root, everyFile, location)
+						if !followed || found.hideSwift(location) {
+							frontier[FrontierSymlinkedSource] = true
+						}
 					}
 				}
 				if target := productTargets[product]; target != "" {
@@ -1469,13 +1504,18 @@ func observeProject(root *affected.Source, project string, swiftFiles, metadata 
 			// Only a native target makes a module.
 			modules, evidence = nil, moduleNamed
 		}
+		modules = uniqueSorted(append(modules, naming.headers...))
+		for _, phase := range object.listIDs("buildPhases") {
+			native.headers = native.headers || objects[phase].field("isa") == "PBXHeadersBuildPhase" && len(objects[phase].listIDs("files")) != 0
+		}
+		native.configure(root, everyFile, naming)
 		launches, spawns, _ := launchedText(root, paths)
 		candidates = append(candidates, candidate{unit: unit, module: name, rawImports: rawImports, priority: 1, frontier: local, declared: declared, partial: partial, project: projectBundle, target: id, conditional: conditional,
 			product: product, links: linkedProducts,
-			modules: modules, evidence: evidence, imports: imports, aliased: naming.aliased,
+			modules: modules, evidence: evidence, imports: imports, aliased: naming.aliased, native: native,
 			launches: launches, spawns: spawns})
 	}
-	return candidates, runScriptPhases(root, projectBundle, scripted, objects, everyFile, links, frontier), nil
+	return candidates, observedProject{bundle: projectBundle, depended: scripted, objects: objects}, nil
 }
 
 // productFile returns the file name of a product reference, or empty.
@@ -1724,9 +1764,9 @@ func inspectSwiftFiles(root *affected.Source, files []string, imports map[string
 		}
 		text := string(body)
 		code := swiftCodeMask(text)
-		for _, match := range importPattern.FindAllStringSubmatch(text, -1) {
-			imports[match[1]] = true
-			if strings.Contains(strings.ToLower(match[1]), "appium") {
+		for _, name := range importedNames(text) {
+			imports[name] = true
+			if strings.Contains(strings.ToLower(name), "appium") {
 				frontier[FrontierAppiumExternal] = true
 			}
 		}
@@ -1820,8 +1860,8 @@ func declaresTests(root *affected.Source, files []string) bool {
 		}
 		code := swiftCodeMask(string(body))
 		imported := map[string]bool{}
-		for _, match := range importPattern.FindAllStringSubmatch(code, -1) {
-			imported[match[1]] = true
+		for _, name := range importedNames(code) {
+			imported[name] = true
 		}
 		if testingPattern.MatchString(code) || xctestCasePattern.MatchString(code) {
 			return true
