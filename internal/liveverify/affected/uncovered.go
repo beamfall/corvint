@@ -138,6 +138,13 @@ func (graph *Graph) coverageGap(id string, seed Witness, reached map[string]Witn
 			add(unit)
 		}
 	}
+	// A driver site that can hide any execution edge bears on every dirty path,
+	// but its witness names only the first one.
+	for unit, witness := range reached {
+		if witness.Kind == WitnessFrontierSite && strings.HasPrefix(unit, DriverNamespace+":") {
+			add(unit)
+		}
+	}
 	// This proof needs membership only, not sorted witness chains. Reuse the
 	// graph's reverse edges without building or ranking a second selection.
 	for len(pending) != 0 {

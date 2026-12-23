@@ -135,17 +135,25 @@ func TestDriverUncoveredAndSafety_V15853(t *testing.T) {
 		graph := driverGraph(t, map[string]string{
 			"Makefile":                 "%.out:\n\t$(TOOL) $<\n",
 			".github/workflows/ci.yml": v15853PlainWorkflow,
+			"a/a.go":                   "package a\n\nfunc A() int { return 1 }\n",
+			"a/a_test.go":              "package a\n\nimport \"testing\"\n\nfunc TestA(t *testing.T) { A() }\n",
+			"z/z.go":                   "package z\n\nfunc Z() int { return 1 }\n",
+			"z/z_test.go":              "package z\n\nimport \"testing\"\n\nfunc TestZ(t *testing.T) { Z() }\n",
 			"lonely/lonely.go":         "package lonely\n\nfunc Alone() int { return 1 }\n",
 		}, nil)
 		if !computedSite(t, graph, "driver:make:Makefile#%.out") {
 			t.Fatalf("pattern rule is not a computed invocation site")
 		}
-		plan := affected.Select(graph, []string{"lonely/lonely.go"})
-		if len(driverSelections(plan)) != 0 {
-			t.Fatalf("unselectable pattern rule selected: %+v", driverSelections(plan))
-		}
-		if plan.Scope != affected.ScopeUnknown || len(plan.Uncovered) != 0 || !reflect.DeepEqual(plan.Unknown, wantGap) {
-			t.Fatalf("scope = %s, unknown = %+v, uncovered = %+v; want UNKNOWN with %+v", plan.Scope, plan.Unknown, plan.Uncovered, wantGap)
+		// The site's witness names the first dirty path; the claim must not
+		// depend on whether that is the untested one.
+		for _, dirty := range [][]string{{"lonely/lonely.go"}, {"a/a.go", "lonely/lonely.go"}, {"lonely/lonely.go", "z/z.go"}} {
+			plan := affected.Select(graph, dirty)
+			if len(driverSelections(plan)) != 0 {
+				t.Fatalf("%v: unselectable pattern rule selected: %+v", dirty, driverSelections(plan))
+			}
+			if plan.Scope != affected.ScopeUnknown || len(plan.Uncovered) != 0 || !reflect.DeepEqual(plan.Unknown, wantGap) {
+				t.Fatalf("%v: scope = %s, unknown = %+v, uncovered = %+v; want UNKNOWN with %+v", dirty, plan.Scope, plan.Unknown, plan.Uncovered, wantGap)
+			}
 		}
 	})
 }
