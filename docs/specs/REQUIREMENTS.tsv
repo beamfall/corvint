@@ -6953,7 +6953,7 @@ MER-V0-018	docs/specs/migration-evidence-ratchet-v0.md	A record MAY carry `sourc
 MER-V0-098	docs/specs/migration-evidence-ratchet-v0.md	(standing lane auto-accept, 2026-10-28; V1-2915) `migration-ratchet seal` MUST a	standing	2026-10-28; V1-2915
 MER-V0-099	docs/specs/migration-evidence-ratchet-v0.md	(standing lane auto-accept, 2026-10-28; V1-2915) A profile with record `source`	standing	2026-10-28; V1-2915
 NMS-V1-001	docs/specs/narrowing-measurement-v1.md	(accepted by the owner, 2026-12-22; V1-5838; delivery experimental) Narrowing ra	owner	2026-12-22; V1-5838
-NMS-V1-002	docs/specs/narrowing-measurement-v1.md	(accepted by the owner, 2026-12-22; V1-5838; delivery experimental) Cost ratio f	owner	2026-12-22; V1-5838
+NMS-V1-002	docs/specs/narrowing-measurement-v1.md	(accepted by the owner, 2026-12-22; V1-5838; amended 2026-12-23 by the owner (V1	owner	2026-12-22; V1-5838; 2026-12-23; V1-5828; V1-5829
 NMS-V1-003	docs/specs/narrowing-measurement-v1.md	(accepted by the owner, 2026-12-22; V1-5838; delivery experimental) Publish-only	owner	2026-12-22; V1-5838
 NMS-V1-004	docs/specs/narrowing-measurement-v1.md	(accepted by the owner, 2026-12-22; V1-5838; delivery experimental) Zero misses	owner	2026-12-22; V1-5838
 NMS-V1-005	docs/specs/narrowing-measurement-v1.md	(accepted by the owner, 2026-12-22; V1-5838; delivery experimental) Replay sourc	owner	2026-12-22; V1-5838
@@ -6961,7 +6961,7 @@ NMS-V1-006	docs/specs/narrowing-measurement-v1.md	(accepted by the owner, 2026-1
 NMS-V1-007	docs/specs/narrowing-measurement-v1.md	(accepted by the owner, 2026-12-22; V1-5828; delivery experimental) Freeze and d	owner	2026-12-22; V1-5828
 NMS-V1-008	docs/specs/narrowing-measurement-v1.md	(accepted by the owner, 2026-12-22; V1-5838; delivery experimental) Kill switch	owner	2026-12-22; V1-5838
 NMS-V1-009	docs/specs/narrowing-measurement-v1.md	(accepted by the owner, 2026-12-22; V1-5838; delivery experimental) Every fallba	owner	2026-12-22; V1-5838
-NMS-V1-010	docs/specs/narrowing-measurement-v1.md	(accepted by the owner, 2026-12-22; V1-5838; delivery experimental) Replay corpo	owner	2026-12-22; V1-5838
+NMS-V1-010	docs/specs/narrowing-measurement-v1.md	(accepted by the owner, 2026-12-22; V1-5838; amended 2026-12-23 by the owner (V1	owner	2026-12-22; V1-5838; 2026-12-23; V1-5828; V1-5829
 NMS-V1-011	docs/specs/narrowing-measurement-v1.md	(accepted by the owner, 2026-12-22; V1-5828; delivery experimental) Agreement fi	owner	2026-12-22; V1-5828
 NJB-001	docs/specs/native-jvm-bridge-analyzer-candidates-v0.md	each family is one exact profile/target tuple and a standalone CLI package; no	unrecorded	-
 NJB-002	docs/specs/native-jvm-bridge-analyzer-candidates-v0.md	canonical one-LF JSON input/output is bounded before decode, base64 decode, fact	unrecorded	-

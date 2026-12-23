@@ -59,3 +59,10 @@ Tickets V1-5828 and V1-5829. Both stay open.
   the old file aside was the other choice; a stopped script could then lose it.
 - `replay.sh` records the list hash for each job name in `OUT/.NAME.list`. It resumes by PR number, so
   another list with the same numbers did nothing and exited 0. Results without that record are refused.
+
+## Owner decisions
+
+- 2026-12-23: the owner accepted the amendments of NMS-V1-002 (a baseline form for each runner) and
+  NMS-V1-010 (over-selection comes from the fault set, not from the replay). Neither is built yet.
+- 2026-12-23: the owner confirmed that `agreement` applies the counts 200 for Corvint, 100 for
+  Beamfall and 50 for each proof repository. The text of NMS-V1-011 does not change.

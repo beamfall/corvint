@@ -59,15 +59,26 @@ Delivery: experimental, V1-5838. `tools/narrowing-measure` counts a PR as narrow
 unit its plan ran for the runner has tier `line` or `file`; an unknown tier counts as full. No
 runner has been measured.
 
-- `NMS-V1-002`: (accepted by the owner, 2026-12-22; V1-5838; delivery experimental) Cost ratio from recorded per-test durations
+- `NMS-V1-002`: (accepted by the owner, 2026-12-22; V1-5838; amended 2026-12-23 by the owner (V1-5828, V1-5829); delivery experimental) Cost ratio from recorded per-test durations
 
 For each narrowed PR the measurement MUST compute the selected tests' summed duration divided by the
-full suite's summed duration, using per-test durations recorded from a full baseline run at the
-same commit (change `per-test-durations`, owner decision R19 (2026-11-09)) and excluding build and
-setup time. The median over replayed PRs MUST be at most 50 percent for Go, Vitest, Jest and pytest
-to pass. A PR whose plan is not narrowed counts as 100 percent. The two bars are linked: at exactly
-60 percent narrowed, a median of 50 percent or less needs more than 83 percent of the narrowed PRs
-at 50 percent or less; the report MUST state this. (G4, review release-tasks 13)
+full suite's summed duration, using per-test durations recorded from a full baseline run at the same
+commit (change `per-test-durations`, owner decision R19 (2026-11-09)) and excluding build and setup
+time. The frozen bar MUST name one baseline form for each runner, and the form MUST NOT change after
+the bar is frozen. `test-durations`: the full run records a duration for each test.
+`command-report`: the full run is the repository's declared full command, and that same run writes
+the runner's own machine report, which names each test file it ran and the time of its tests. With
+`command-report` the unit is the test file: a file with any selected test is charged whole, both
+sums use the times of that one report, and the report's SHA-256 is recorded with the run. The report
+MUST cover that runner's suite and nothing else: the suite is the test files Corvint assigns to the
+runner at that commit, and the run MUST record that list. The report file MUST NOT exist before the
+full run starts. Until a full run has written a report there are no baseline times. A missing
+report, one that existed before the run, one that names a file outside the suite, or one that does
+not name a selected file makes the cost ratio NOT_MEASURED, which never passes. The median over
+replayed PRs MUST be at most 50 percent for Go, Vitest, Jest and pytest to pass. A PR whose plan is
+not narrowed counts as 100 percent. The two bars are linked: at exactly 60 percent narrowed, a
+median of 50 percent or less needs more than 83 percent of the narrowed PRs at 50 percent or less;
+the report MUST state this. (G4, review release-tasks 13)
 
 **Scenario: Durations recorded**
 - GIVEN a baseline run with per-test durations and a plan selecting 30 percent of that time
@@ -82,7 +93,8 @@ at 50 percent or less; the report MUST state this. (G4, review release-tasks 13)
 Delivery: experimental, V1-5838. The ratio uses the full run's recorded times for both sides. A Go
 package narrowed to some tests is charged whole. One missing time makes the PR and the median
 `NOT_MEASURED`. Not delivered: per-test times for a full run of a runner other than Go, which uses
-the declared command.
+the declared command, and everything the 2026-12-23 amendment adds (the baseline form in the bar,
+`command-report`, the suite list and the report checks).
 
 - `NMS-V1-003`: (accepted by the owner, 2026-12-22; V1-5838; delivery experimental) Publish-only runners
 
@@ -249,16 +261,23 @@ Delivery: experimental, V1-5838. The measurement prints each fallback reason and
 PRs. The plan and run outputs already print theirs. Not delivered: the release manifest and
 demotion, which need NMS-V1-007.
 
-- `NMS-V1-010`: (accepted by the owner, 2026-12-22; V1-5838; delivery experimental) Replay corpora and their role
+- `NMS-V1-010`: (accepted by the owner, 2026-12-22; V1-5838; amended 2026-12-23 by the owner (V1-5828, V1-5829); delivery experimental) Replay corpora and their role
 
 Plain replay over 200 Corvint, 100 Beamfall and 50 PRs on each held-out repository MUST report
-selection size and over-selection only; it MUST NOT be presented as miss evidence. The held-out
-repositories are the four drawn under PRR-V1-004, one for each family (Go, JS/TS, Python, Ruby),
-by a seeded draw that is never redrawn; no fixed list names them (owner decision H3
-(2026-11-10)). For each, the replay uses the 50 most recent merged PRs before its pinned commit,
-the list frozen with the manifest (R42 (panel pick) A12). Non-Go runners MUST be replayed on
-their pinned repository from `proof-repositories` (PRR-V1) with a frozen PR list built under
-NMS-V1-005 (at least 100 PRs, owner decision R19 (2026-11-09)). (G3, G12)
+selection size only; it MUST NOT be presented as miss evidence. Over-selection MUST be reported for
+each runner from its FIH-V1 fault set. The unit is the plan unit, the package or test file that a
+plan entry names. For one fault, over-selection is the share of the selected units that hold no
+confirmed kill. Only a fault with a narrowed plan of at least one unit and at least one confirmed
+kill counts; the report MUST state the median over those faults, their number, and the number of
+faults left out by reason. A quarantined test is never a confirmed kill (FIH-V1-004), so a unit with
+no other failing test counts as over-selected; the report MUST state how many selected units hold a
+quarantined test. The figure has no bar. The held-out repositories are the four drawn under
+PRR-V1-004, one for each family (Go, JS/TS, Python, Ruby), by a seeded draw that is never redrawn;
+no fixed list names them (owner decision H3 (2026-11-10)). For each, the replay uses the 50 most
+recent merged PRs before its pinned commit, the list frozen with the manifest (R42 (panel pick)
+A12). Non-Go runners MUST be replayed on their pinned repository from `proof-repositories` (PRR-V1)
+with a frozen PR list built under NMS-V1-005 (at least 100 PRs, owner decision R19 (2026-11-09)).
+(G3, G12)
 
 **Scenario: Held-out replay follows the draw**
 - GIVEN a held-out draw that names one repository for each of the four families
@@ -269,16 +288,16 @@ NMS-V1-005 (at least 100 PRs, owner decision R19 (2026-11-09)). (G3, G12)
 **Scenario: Replay report wording**
 - GIVEN a completed plain replay
 - WHEN the report is written
-- THEN it reports selection size and over-selection and states that misses are measured by the
-  fault-injection set
+- THEN it reports selection size, gives no over-selection figure, and states that over-selection and
+  misses are measured by the fault-injection set
 
 Delivery: experimental, V1-5838. `list --held-out-draw` builds the 50-PR list for a repository the
-committed draw names and none for another. PRR-V1-004 defines no record format in this tree, so
-the tool reads a `repositories` array of four. `replay` writes the selection size of each PR, the
-median share, the list's hash and mode, whether the PR count is reached, and the statement about
-misses. The share is `NOT_MEASURED` when a plan and its full run name different units. Not delivered:
-the draw, and over-selection, which the report gives as `NOT_MEASURED` because no requirement
-defines it.
+committed draw names and none for another. PRR-V1-004 defines no record format in this tree, so the
+tool reads a `repositories` array of four. `replay` writes the selection size of each PR, the median
+share, the list's hash and mode, whether the PR count is reached, and the statement about misses.
+The share is `NOT_MEASURED` when a plan and its full run name different units. Not delivered: the
+draw, and the 2026-12-23 amendment: no report gives over-selection from the fault set, and `replay`
+still has an over-selection field, which says `NOT_MEASURED`.
 
 - `NMS-V1-011`: (accepted by the owner, 2026-12-22; V1-5828; delivery experimental) Agreement figure
 
