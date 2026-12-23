@@ -942,7 +942,7 @@ lanes and external full-suite/mutation observations at every historical revision
   the eight frozen merges stopped at its second merge with `self-binary-stale`, and with this rule
   it replayed all eight. Rollback: drop the retry; the replay then needs a binary that predates
   AFP-V0-9730.
-- **AZU-V0-10040: Committed selection policy.** (proposed, needs owner acceptance; V1-5109;
+- **AZU-V0-10040: Committed selection policy.** (accepted 2026-12-23 by the owner; V1-5109;
   implements RSP-V0-015 and RSP-V0-037) `.corvint/selection-policy.json`, profile
   `corvint-selection-policy/0`, holds the owner's `samplingRate` and the confirmed `misses`.
   `samplingRate` SHALL be a decimal string from 0 to 1 and SHALL have no default: a reader that
@@ -964,7 +964,7 @@ lanes and external full-suite/mutation observations at every historical revision
   An unset or zero rate does not widen existing static plans, which RSP-V0-046 leaves in force
   until RSP-V0-040 enables its first runner.
   Rollback: remove the file.
-- **AZU-V0-10041: One set for CI and local runs.** (proposed, needs owner acceptance; V1-5109;
+- **AZU-V0-10041: One set for CI and local runs.** (accepted 2026-12-23 by the owner; V1-5109;
   implements RSP-V0-038) For the same base, head and policy, `corvint test` SHALL run every Go
   package that CI's selector `tools/gate-affected-select` runs, and `script/heavy.sh --plan` SHALL
   print every package `corvint test` runs. The selector and `script/heavy.sh` SHALL read the policy
@@ -976,13 +976,13 @@ lanes and external full-suite/mutation observations at every historical revision
   runner. The script SHALL take the decision from `tools/selection-miss stated`, which uses the
   planners' own decoder, SHALL look from the repository root, and SHALL refuse when that tool gives
   no answer.
-- **AZU-V0-10042: Sampling and recording a miss.** (proposed, needs owner acceptance; V1-5109;
+- **AZU-V0-10042: Sampling and recording a miss.** (accepted 2026-12-23 by the owner; V1-5109;
   implements RSP-V0-037 and RSP-V0-057) `tools/selection-miss sampled` SHALL decide from the base
   and head commits and the rate at the base alone whether a run is sampled, and SHALL refuse with
   `sampling-rate-unset` when the owner set none. `tools/selection-miss record` SHALL turn only the
   `confirmed` packages of a `corvint-main-miss-check/0` document into miss records and print the
   resulting policy. It SHALL NOT write a file. A flake or an unconfirmed result adds nothing.
-- **AZU-V0-10043: Producing replay evidence.** (proposed, needs owner acceptance; V1-4692;
+- **AZU-V0-10043: Producing replay evidence.** (accepted 2026-12-23 by the owner; V1-4692;
   implements AZU-V0-009 and AZU-V0-8903) When the `--through` history does not contain the first
   frozen merge, the replay SHALL list later merges after the one first-parent merge that has its
   tree and its first-parent tree, SHALL name that commit as `anchor`, and SHALL refuse when there

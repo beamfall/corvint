@@ -35,3 +35,6 @@ had a part in still runs everything, so `CORVINT_SELECTION=full:jest` keeps its 
 Making `corvint affected`, the selector and the script ignore the policy, one at a time, fails the
 tests of each. Reverting this change restores the earlier selection; removing the policy file does
 the same without a revert.
+
+2026-12-23: the owner accepted AZU-V0-10040 to AZU-V0-10042 and the amendments of RSP-V0-037, RSP-V0-038,
+the RSP failure table and open question, and TSP-V0-8131. With no spot-check rate set, plans stay narrow.

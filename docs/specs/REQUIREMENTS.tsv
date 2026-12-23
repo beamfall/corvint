@@ -793,10 +793,10 @@ AZU-V0-211	docs/specs/affected-zero-unknown-v0.md	Hosted fixture sites close thr
 AZU-V0-212	docs/specs/affected-zero-unknown-v0.md	Outbound site closure.** (experimental under the owner's standing lane auto-acce	unrecorded	-
 AZU-V0-213	docs/specs/affected-zero-unknown-v0.md	Package-runnable sites.** (experimental under the owner's standing lane auto-acc	unrecorded	-
 AZU-V0-10031	docs/specs/affected-zero-unknown-v0.md	Replay accepts a stale candidate.** (experimental under the owner's standing lan	unrecorded	-
-AZU-V0-10040	docs/specs/affected-zero-unknown-v0.md	Committed selection policy.** (proposed, needs owner acceptance; V1-5109;	unrecorded	-
-AZU-V0-10041	docs/specs/affected-zero-unknown-v0.md	One set for CI and local runs.** (proposed, needs owner acceptance; V1-5109;	unrecorded	-
-AZU-V0-10042	docs/specs/affected-zero-unknown-v0.md	Sampling and recording a miss.** (proposed, needs owner acceptance; V1-5109;	unrecorded	-
-AZU-V0-10043	docs/specs/affected-zero-unknown-v0.md	Producing replay evidence.** (proposed, needs owner acceptance; V1-4692;	unrecorded	-
+AZU-V0-10040	docs/specs/affected-zero-unknown-v0.md	Committed selection policy.** (accepted 2026-12-23 by the owner; V1-5109;	unrecorded	-
+AZU-V0-10041	docs/specs/affected-zero-unknown-v0.md	One set for CI and local runs.** (accepted 2026-12-23 by the owner; V1-5109;	unrecorded	-
+AZU-V0-10042	docs/specs/affected-zero-unknown-v0.md	Sampling and recording a miss.** (accepted 2026-12-23 by the owner; V1-5109;	unrecorded	-
+AZU-V0-10043	docs/specs/affected-zero-unknown-v0.md	Producing replay evidence.** (accepted 2026-12-23 by the owner; V1-4692;	unrecorded	-
 AZU-V0-8920	docs/specs/affected-zero-unknown-v0.md	Parameter-default paths are shell reads.** The shell plugin SHALL keep, as path	unrecorded	-
 AZU-V0-8921	docs/specs/affected-zero-unknown-v0.md	Declared whole-tree readers.** `.corvint/test-selection.json` MAY carry	unrecorded	-
 AZU-V0-8922	docs/specs/affected-zero-unknown-v0.md	Whole-tree reader drivers.** Every driver unit that runs a declared file, direct	unrecorded	-
@@ -8014,7 +8014,7 @@ RSP-V0-033	docs/specs/runner-selection-plugins-v0.md	(accepted under the owner's
 RSP-V0-034	docs/specs/runner-selection-plugins-v0.md	(accepted under the owner's standing auto-accept (2026-10-11); decision 0592) Th	standing	2026-10-11; decision 0592
 RSP-V0-035	docs/specs/runner-selection-plugins-v0.md	(accepted under the owner's standing auto-accept (2026-10-11); decision 0592) Th	standing	2026-10-11; decision 0592
 RSP-V0-036	docs/specs/runner-selection-plugins-v0.md	(accepted under the owner's standing auto-accept (2026-10-11); decision 0592) A	standing	2026-10-11; decision 0592
-RSP-V0-037	docs/specs/runner-selection-plugins-v0.md	(accepted under the owner's standing auto-accept (2026-10-11); decision 0592) Sa	standing	2026-10-11; decision 0592
+RSP-V0-037	docs/specs/runner-selection-plugins-v0.md	(accepted under the owner's standing auto-accept (2026-10-11); decision 0592;	standing	2026-10-11; decision 0592
 RSP-V0-059	docs/specs/runner-selection-plugins-v0.md	(accepted under the owner's standing auto-accept (2026-10-11); decision 0592; ow	standing	2026-10-11; decision 0592
 RSP-V0-060	docs/specs/runner-selection-plugins-v0.md	(accepted under the owner's standing auto-accept (2026-10-11); decision 0592; ow	standing	2026-10-11; decision 0592
 RSP-V0-061	docs/specs/runner-selection-plugins-v0.md	(accepted under the owner's standing auto-accept (2026-10-11); decision 0592; ow	standing	2026-10-11; decision 0592
@@ -8030,7 +8030,7 @@ RSP-V0-055	docs/specs/runner-selection-plugins-v0.md	(accepted under the owner's
 RSP-V0-056	docs/specs/runner-selection-plugins-v0.md	(accepted under the owner's standing auto-accept (2026-10-11); decision 0592) Re	standing	2026-10-11; decision 0592
 RSP-V0-057	docs/specs/runner-selection-plugins-v0.md	(accepted under the owner's standing auto-accept (2026-10-11); decision 0592) A	standing	2026-10-11; decision 0592
 RSP-V0-058	docs/specs/runner-selection-plugins-v0.md	(accepted under the owner's standing auto-accept (2026-10-11); decision 0592) Th	standing	2026-10-11; decision 0592
-RSP-V0-038	docs/specs/runner-selection-plugins-v0.md	(accepted under the owner's standing auto-accept (2026-10-11); decision 0592) CI	standing	2026-10-11; decision 0592
+RSP-V0-038	docs/specs/runner-selection-plugins-v0.md	(accepted under the owner's standing auto-accept (2026-10-11); decision 0592;	standing	2026-10-11; decision 0592
 RSP-V0-039	docs/specs/runner-selection-plugins-v0.md	(accepted under the owner's standing auto-accept (2026-10-11); decision 0592)	standing	2026-10-11; decision 0592
 RSP-V0-040	docs/specs/runner-selection-plugins-v0.md	(accepted under the owner's standing auto-accept (2026-10-11); decision 0592) Ro	standing	2026-10-11; decision 0592
 RSP-V0-041	docs/specs/runner-selection-plugins-v0.md	(accepted under the owner's standing auto-accept (2026-10-11); decision 0592) A	standing	2026-10-11; decision 0592

@@ -84,3 +84,5 @@ either, or whether a uniform sample of mutants is enough. These are owner decisi
 
 Rollback: revert this change. The replay then lists the frozen merges only when `--through` holds
 them.
+
+2026-12-23: the owner accepted AZU-V0-10043.

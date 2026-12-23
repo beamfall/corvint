@@ -649,7 +649,8 @@ helper parameter, so a narrowed declaration could drift unseen. Both are selecti
 holes: a test the selection should run goes unrun without a refusal or a finding.
 
 - **TSP-V0-8131:** (experimental under the owner's standing lane auto-accept (2026-10-11); V1-5011;
-  refines ASD-V0-891 and ASD-V0-722, extends AFP-V0-846 to a manifest consumer) `script/heavy.sh
+  refines ASD-V0-891 and ASD-V0-722, extends AFP-V0-846 to a manifest consumer; amended 2026-12-23 by
+  the owner (V1-5109)) `script/heavy.sh
   --plan PATH` and a `HEAVY_SELECTION=PATH` admission SHALL refuse a manifest the current checkout
   cannot trust, before any unit is printed or admitted: `manifest-head` when `source.head` is not
   `git rev-parse HEAD` (the ASD-V0-722 wording `source.head H is not HEAD H2 (regenerate the
@@ -670,7 +671,7 @@ holes: a test the selection should run goes unrun without a refusal or a finding
   cases): a manifest without a producer, one from an unknown commit, one from an ancestor whose Go
   source differs and one planned for another HEAD each refuse `--plan` and admission with the code
   and the `fix:` line; one from HEAD and one from an ancestor that only changed a test file run.
-  Proposed amendment (V1-5109, not accepted by the owner): a manifest is also refused,
+  A manifest is also refused,
   with the code `manifest-confirmed-miss`, when the committed selection policy records a confirmed Go
   miss the manifest does not state (`AZU-V0-10041`); besides Git reads, `tools/selection-miss stated`
   then runs when the working tree, HEAD or the base may hold a selection policy.

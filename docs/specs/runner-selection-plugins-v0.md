@@ -492,7 +492,8 @@ Status: RSP-V0-047 REMOVED by source-removal B3 (RMV-V1-010).
   hand-set flag. An invalidated record is restored only by full requalification or by the
   carry-forward of `RSP-V0-061` or `RSP-V0-062`; qualification is triggered by an identity change,
   never by a schedule.
-- `RSP-V0-037`: (accepted under the owner's standing auto-accept (2026-10-11); decision 0592) Sampled
+- `RSP-V0-037`: (accepted under the owner's standing auto-accept (2026-10-11); decision 0592;
+  amended 2026-12-23 by the owner (V1-5109)) Sampled
   FULL runs on the default branch extend the `LPCV-V0-957` miss detector to every class. No runner's
   narrowing is enabled until the trusted configuration sets a nonzero sampling rate; a zero or unset
   rate keeps every runner FULL. Each sampled run compares against the plan that actually ran, as
@@ -501,8 +502,8 @@ Status: RSP-V0-047 REMOVED by source-removal B3 (RMV-V1-010).
   miss; one rerun of it at the same base and head confirms it. A confirmed miss disables that
   runner's class until repaired and requalified, and is retained with the plan. The rate's value and
   its CI cost bound are open numbers in decision 0592.
-  Proposed amendment (V1-5109, not accepted by the owner): the rate and the confirmed
-  misses live in the committed `.corvint/selection-policy.json` (`AZU-V0-10040`, `AZU-V0-10042`).
+  The rate and the confirmed misses live in the committed `.corvint/selection-policy.json`
+  (`AZU-V0-10040`, `AZU-V0-10042`).
 - `RSP-V0-059`: (accepted under the owner's standing auto-accept (2026-10-11); decision 0592; owner
   ask 2026-11-07: prove each runner in isolation, then trust it until its contract changes) For a
   compiled-in runner, the plugin digest of `RSP-V0-036` is a SHA-256 over the in-process SPI version
@@ -660,12 +661,12 @@ Status: RSP-V0-047 REMOVED by source-removal B3 (RMV-V1-010).
 
 ### Policy and rollout
 
-- `RSP-V0-038`: (accepted under the owner's standing auto-accept (2026-10-11); decision 0592) CI and
+- `RSP-V0-038`: (accepted under the owner's standing auto-accept (2026-10-11); decision 0592;
+  amended 2026-12-23 by the owner (V1-5109)) CI and
   local selection use the same records and rule (`LPCV-V0-959`, `LPCV-V0-960`). Local selection may
   stay broader than CI until a runner's runtime evidence qualifies on the local OS, and is never
   narrower than CI for the same inputs.
-  Proposed amendment (V1-5109, not accepted by the owner): `AZU-V0-10041` states this
-  for the Go package set.
+  `AZU-V0-10041` states this for the Go package set.
 - `RSP-V0-039`: (accepted under the owner's standing auto-accept (2026-10-11); decision 0592)
   Soundness beats frozen narrowing expectations: a selection-baseline or narrowing assertion that
   conflicts with a soundness fix is updated in the same change, with a build-log entry naming the
@@ -804,7 +805,7 @@ selects; none narrows.
 | Selector names a language | ratchet, `RSP-V0-011` | test fails naming the literal |
 | Narrowing baseline conflicts with a soundness fix | review, `RSP-V0-039` | baseline updated, build log names it |
 
-Proposed amendment (V1-5109, not accepted by the owner): while `RSP-V0-040` has enabled no
+Amended 2026-12-23 by the owner (V1-5109): while `RSP-V0-040` has enabled no
 runner, a zero or unset sampling rate leaves existing plans unchanged (`RSP-V0-046`). A confirmed
 miss makes its whole runner, not only its class, run every test until the record is removed, and an
 unreadable selection policy makes every runner FULL (`AZU-V0-10040`).
@@ -1006,7 +1007,7 @@ Maintenance: adding a runner adds its three pieces or their absence reasons in t
 - The value of the default-branch FULL sampling rate (nonzero is required, `RSP-V0-037`) and its CI
   cost bound (decision 0592 §4 keeps them open); whether the orchestrator-made floor of 300 trials
   per class should change.
-  Proposed amendment (V1-5109, not accepted by the owner): the owner sets the rate as
+  Amended 2026-12-23 by the owner (V1-5109): the owner sets the rate as
   `samplingRate` in `.corvint/selection-policy.json` (`AZU-V0-10040`).
 - The CI cost of forcing unqualified runners FULL once enforcement begins (`RSP-V0-046`), measured at
   rollout step 3.
