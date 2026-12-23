@@ -373,3 +373,23 @@ The root and a folder directly below it count as equally near. That is how the f
 before, and it can only add an unknown, so it stays and the requirement now says it.
 
 43 small changes to the new guards each fail a test.
+
+## Review 5 repair
+
+- **A run that starts above a found config is loud** (`TJAA-V0-1190`). A root `vitest run` or `jest`
+  uses the root config for the tests of `packages/web` too, though that folder has a config of its
+  own. A change to the root config dropped those tests without a word. Now a Vitest or Jest config
+  hides those above it only when nothing in the repository is seen to start its runner above it
+  (`runner_starts.go`). Otherwise both govern, and that raises `typescript:test-runner-ambiguous`.
+  The change only adds governing configs, so no plan can lose a test by it.
+- **Vitest and Jest only.** Every other runner with a config keeps the suite already.
+- **What cannot be placed counts as the root.** The reader follows a package script, which starts in
+  the folder of its `package.json`, and `cd FOLDER && COMMAND`. Any way up, variable or flag of a
+  package manager before the runner goes to the root. The cost is a wider plan, never a missed test.
+- **Nothing is read without a config that hides another**, so most repositories pay nothing.
+- **The search for the folders of a run is a reader of its own**, not a use of the closed grammar of
+  `TJAA-V0-1188`. That grammar covers Vitest only and says whether a line is safe, not where it
+  runs. The list of files and the reading of one are shared.
+- **Two odd line breaks are stated as limits** of `TJAA-V0-1188`: a `\` that splits a script name in
+  a quoted YAML value, and one that splits the name `vitest` in a shell file. Nobody writes these by
+  habit, and joining lines before every rule would change what each rule reads.

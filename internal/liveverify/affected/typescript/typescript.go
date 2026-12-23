@@ -140,6 +140,9 @@ type config struct {
 	// literal is a Vitest or Jest config's SLF-V1-005 evaluation, set only while
 	// literalConfigNarrowing is on and every recognised marker in it is literal.
 	literal *literalEvaluation
+	// startedAbove says that a run of the runner starts above directory, so this config, found or
+	// not, does not hide those above it (TJAA-V0-1190).
+	startedAbove bool
 }
 
 type packageScope struct {
@@ -549,6 +552,7 @@ func (language Language) observe(root *affected.Source, resolveAliases bool) (af
 		if started, err = vitestInvocationBlocker(root, files, configs, bodies); err != nil {
 			return affected.Result{}, nil, nil, err
 		}
+		markRunnerStarts(root, files, configs, bodies)
 	}
 	vitestTests := readVitestMembership(root, files, configs, bodies, started)
 	scans := scanOwned(owned, bodies)
@@ -1312,14 +1316,14 @@ var defaultConfigNames = map[string]map[string]bool{
 }
 
 // nearestConfigs returns the configs that may govern a file: those of the nearest folder with one
-// that the runner finds by itself, and any other config from there down to the file, which a run may
-// name (TJAA-V0-1190).
+// that the runner finds by itself and no run is seen to start above, and any other config from there
+// down to the file, which a run may name (TJAA-V0-1190).
 func nearestConfigs(relative, runner string, configs []config) []string {
 	governs := func(config config) bool { return config.runner == runner && inside(relative, config.directory) }
 	depth := func(config config) int { return len(strings.Split(config.directory, "/")) }
 	found := 0
 	for _, config := range configs {
-		if governs(config) && defaultConfigNames[runner][path.Base(config.path)] {
+		if governs(config) && defaultConfigNames[runner][path.Base(config.path)] && !config.startedAbove {
 			found = max(found, depth(config))
 		}
 	}

@@ -151,41 +151,23 @@ func vitestInvocationBlocker(root *affected.Source, files []string, configs []co
 			return &runnerBlocker{site: nearestManifest(name, bodies), token: name}, nil
 		}
 	}
-	others, bounded, err := root.FilesIncluding(vitestCommandFile, vitestCommandDirectories...)
+	others, complete, err := commandFiles(root)
 	if err != nil {
 		return nil, err
 	}
-	if bounded {
-		named := func(name string) bool { return vitestCommandFile(name, name) || hasSourceExtension(name) }
-		complete, err := root.IncludedNamesComplete(named, vitestCommandFile, others, vitestCommandDirectories...)
-		if err != nil {
-			return nil, err
-		}
-		if !complete {
-			return &runnerBlocker{site: "package.json", token: "directory over the walk bound"}, nil
-		}
+	if !complete {
+		return &runnerBlocker{site: "package.json", token: "directory over the walk bound"}, nil
 	}
 	for _, name := range others {
 		if vitestWorkspaceName(path.Base(name)) {
 			return &runnerBlocker{site: nearestManifest(name, bodies), token: name}, nil
 		}
-		text, readable := bodies[name]
+		text, readable, blocked := commandText(root, name, bodies)
+		if blocked {
+			return &runnerBlocker{site: name, token: runnerVitest}, nil
+		}
 		if !readable {
-			body, err := root.Read(name)
-			switch {
-			case errors.Is(err, affected.ErrWalkLimit) && vitestScriptExtensions[path.Ext(name)]:
-				return &runnerBlocker{site: name, token: runnerVitest}, nil
-			case errors.Is(err, affected.ErrWalkLimit):
-				continue // data or a binary; a program this long is a stated limit
-			case err != nil:
-				return &runnerBlocker{site: name, token: runnerVitest}, nil
-			case !utf8.Valid(body) || bytes.IndexByte(body, 0) >= 0:
-				if vitestScriptExtensions[path.Ext(name)] {
-					return &runnerBlocker{site: name, token: runnerVitest}, nil
-				}
-				continue
-			}
-			text = string(body)
+			continue
 		}
 		at, token := 0, ""
 		switch extension := path.Ext(name); {
@@ -205,6 +187,35 @@ func vitestInvocationBlocker(root *affected.Source, files []string, configs []co
 		}
 	}
 	return nil, nil
+}
+
+// commandFiles returns the files that vitestCommandFile accepts, and whether the walk saw them all.
+func commandFiles(root *affected.Source) (names []string, complete bool, err error) {
+	names, bounded, err := root.FilesIncluding(vitestCommandFile, vitestCommandDirectories...)
+	if err != nil || !bounded {
+		return names, err == nil, err
+	}
+	named := func(name string) bool { return vitestCommandFile(name, name) || hasSourceExtension(name) }
+	complete, err = root.IncludedNamesComplete(named, vitestCommandFile, names, vitestCommandDirectories...)
+	return names, complete, err
+}
+
+// commandText returns the text of a command file. A file that is not text, or data over the bound,
+// is not readable. One that may hold a command all the same is blocked.
+func commandText(root *affected.Source, name string, bodies map[string]string) (text string, readable, blocked bool) {
+	if text, readable = bodies[name]; readable {
+		return text, true, false
+	}
+	body, err := root.Read(name)
+	switch script := vitestScriptExtensions[path.Ext(name)]; {
+	case errors.Is(err, affected.ErrWalkLimit): // a program this long is a stated limit
+		return "", false, script
+	case err != nil:
+		return "", false, true
+	case !utf8.Valid(body) || bytes.IndexByte(body, 0) >= 0:
+		return "", false, script
+	}
+	return string(body), true, false
 }
 
 // vitestWorkspaceName reports a file that lists Vitest projects, whatever kind of file it is and
@@ -774,12 +785,8 @@ func moduleStrings(clean string) [][2]int {
 	return spans
 }
 
-// program reports where a program in another language can start Vitest: its name anywhere but in a
-// comment line, or a string that names a script in a program that starts others.
-func (read vitestInvocations) program(body string) (int, string) {
-	if !read.names(body) && !read.matches(body) && !nodeOptions.MatchString(body) {
-		return 0, ""
-	}
+// programCode is a program in another language with its comment lines blank.
+func programCode(body string) string {
 	lines := strings.Split(body, "\n")
 	for index, line := range lines {
 		trimmed := strings.TrimSpace(line)
@@ -787,7 +794,16 @@ func (read vitestInvocations) program(body string) (int, string) {
 			lines[index] = strings.Repeat(" ", len(line))
 		}
 	}
-	text := strings.Join(lines, "\n")
+	return strings.Join(lines, "\n")
+}
+
+// program reports where a program in another language can start Vitest: its name anywhere but in a
+// comment line, or a string that names a script in a program that starts others.
+func (read vitestInvocations) program(body string) (int, string) {
+	if !read.names(body) && !read.matches(body) && !nodeOptions.MatchString(body) {
+		return 0, ""
+	}
+	text := programCode(body)
 	if found := moduleNodeOptions.FindStringIndex(text); found != nil {
 		return found[0], "NODE_OPTIONS"
 	}

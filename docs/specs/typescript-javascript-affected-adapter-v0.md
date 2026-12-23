@@ -1942,8 +1942,8 @@ with its reason.
   folders above it hold more than one. A Vitest or Vite config that `TJAA-V0-1189` refuses
   raises its unknown for every change, so a file that such a config names keeps the suite as well.
   Limits: a file that a literal value of an accepted option names, such as one below `publicDir`, is
-  not followed; a config that only a run in a folder further down names, by `--config`, does not
-  govern the tests of a folder with a config of its own.
+  not followed; a config above a folder with a found config of its own does not govern the tests
+  there, whichever run uses it, unless `TJAA-V0-1190` sees that run start above the folder.
 - `TJAA-V0-1179`: (proposed; V1-5844) A fault check MUST hold the narrowed selection against an
   import closure computed without the adapter, for static, re-exported, type-only and dynamic
   aliased imports, and for the mock loaders of `vi` and `jest` with an aliased and a relative name.
@@ -2025,11 +2025,15 @@ with its reason.
   itself, and by every other config of that runner in that folder or between it and the test. When
   no folder above the test has a config with such a name, every config of the runner above it
   governs it. Such another config, for example `vitest.config.e2e.ts` or `jest.config.e2e.js`, is
-  read only when a run names it, so it MUST NOT end the search. The root and a folder directly below
-  it count as equally near, so configs in both govern. More than one governing config MUST
-  raise `typescript:test-runner-ambiguous` at the test, as two in one folder do.
-  Evidence: `nearest_configs_v15844_test.go`, which also holds the list below against the code.
-  Rollback: `nearestConfigs` takes the deepest folder again, which drops tests.
+  read only when a run names it, so it MUST NOT end the search. A run uses the config of the folder
+  it starts in for the tests of every folder below. So a Vitest or Jest config with a name on the
+  list MUST NOT end the search either when a text of the repository starts that runner in a folder
+  above it, as the start rules below say. The root and a folder directly below it count as equally
+  near, so configs in both govern. More than one governing config MUST raise
+  `typescript:test-runner-ambiguous` at the test, as two in one folder do.
+  Evidence: `nearest_configs_v15844_test.go`, which also holds the list below against the code,
+  `runner_starts_v15844_test.go` and `TestGraphCacheReadsRunnerStarts_V1_5844`. Rollback:
+  `nearestConfigs` takes the deepest folder again, which drops tests.
 
 ### Closed list of TJAA-V0-1190 (V1-5844)
 
@@ -2044,6 +2048,37 @@ states. A runner that is not listed has no such name here, so none of its config
 - Detox: `.detoxrc`, `.detoxrc.js`, `.detoxrc.json`, `detox.config.js` and `detox.config.json`.
 - Mocha: `.mocharc.` and `cjs`, `js`, `mjs`, `yaml`, `yml`, `jsonc` or `json`.
 - TestCafe: `.testcaferc.` and `js`, `cjs` or `json`.
+
+### Start rules of TJAA-V0-1190 (V1-5844)
+
+Proposed, and part of that requirement. They are read only for a runner, Vitest or Jest, that has a
+config above a config with a name on the list. A text starts the runner when it holds, as a word of
+its own, `vitest`, `jest`, `jest-cli`, `@jest/core` or the name of a config of the runner. A word
+beside a `:` or joined by `-` is another name. `vite.config` counts for Vitest in a text without the
+command `vite`.
+
+- The files are those that `TJAA-V0-1188` reads, without their comments. A file that may hold a
+  command and cannot be read, or a folder that cannot be listed whole, counts as a start at the
+  root.
+- A script of a `package.json`, and a string of a field that is not on its manifest data list,
+  starts in the folder of that file. A text in any other file starts at the root.
+- `cd FOLDER && COMMAND`, with a plain path down and one command, starts in that folder.
+- A text starts at the root when it holds `..`, `$`, `%`, `~`, a backtick or an absolute path, but
+  for the path of a program in `node_modules` and the value of `--coverageDirectory`,
+  `--coverage.reportsDirectory`, `--outputFile` or `--cacheDirectory`. It does so too when a package
+  manager has a flag, `workspace`, `workspaces` or `foreach` before the runner, but for
+  `--no-install`, `--no`, `--yes`, `-y`, `--silent`, `-s` and `--`.
+- A program that names the runner and can start another, a module that does so in a string, and a
+  module that imports `jest`, `jest-cli` or `@jest/core` for more than its types, start at the root.
+- A YAML line that is no command, a Make target, a runner's own config, and `.eslintrc`, `.babelrc`
+  (both also as `.json`, the first as `.yml` and `.yaml`), `renovate.json`, `dependabot.yml` and
+  `pnpm-workspace.yaml` start nothing.
+
+Limits, none of them proven: a run typed by hand or held outside the repository; a runner started
+under another name, such as by a framework's own command or a wrapper; a name built from parts or
+variables, or split over two lines by a `\`; a file that `TJAA-V0-1188` does not read. A `cd` on a
+line of its own and a `working-directory` are not followed. Such a run counts as one at the root,
+which keeps more tests.
 
 ### Closed lists of TJAA-V0-1188 (V1-5844)
 
@@ -2192,7 +2227,9 @@ runs in; a shell alias, function or replaced binary; a setting that an accepted 
 program that is not Vitest; a comment line of a program file that is text there, such as one inside
 a string of several lines; the `escape` directive of a Dockerfile; a `/pattern/` that stands apart
 from `run` in a list of words; a text that fish or JavaScript reads inside another file, whose
-quotes are taken as those of a shell; a Rust attribute, which starts with `#`, before a start.
+quotes are taken as those of a shell; a Rust attribute, which starts with `#`, before a start; a
+double-quoted YAML value that a `\` at the end of a line splits inside the name of a script; the
+name `vitest` split by a `\` at the end of a line, as `npx vit\` and then `est run` in a shell file.
 
 The cost: a script or CI step that starts Vitest through a wrapper is refused, however harmless.
 `cross-env`, `turbo run test`, `pnpm -r test`, `pnpm --filter web test`, `run-s`, `concurrently`,
@@ -2673,7 +2710,7 @@ persisted; run-identity documents carrying `corvint-test-closure/0` digests are 
 | `TJAA-V0-1178`, `TJAA-V0-1179` (V1-5844) | `TestAliasConfigChangeKeepsSuite_V1_5844`, `TestVitestAliasFaultCheck_V1_5844` in `vitest_aliases_v15844_test.go` | proposed |
 | `TJAA-V0-1188` (V1-5844) | `TestVitestStartsOutsideTheGrammar_V1_5844`, `TestVitestCommandGrammar_V1_5844`, `TestVitestCommandFiles_V1_5844`, `TestVitestClosedListsMatchTheSpec_V1_5844` in `vitest_closed_v15844_test.go`; `TestVitestWorkspaceFiles_V1_5844`, `TestVitestTypeImportIsOneClause_V1_5844`, `TestVitestHashInText_V1_5844`, `TestVitestScriptPattern_V1_5844` in `vitest_closing_v15844_test.go`; `TestVitestScriptPatternOverLines_V1_5844` in `vitest_wrapped_v15844_test.go`; `commandSegments`, `segment`, `arguments` in `vitest_commands.go`; `withoutComments` in `vitest_comments.go`; `vitestInvocationBlocker`, `wrappedLines` in `vitest_invocations.go` | proposed |
 | `TJAA-V0-1189` (V1-5844) | `TestVitestOptionValuesAreLiterals_V1_5844`, `TestVitestClosedListsMatchTheSpec_V1_5844` in `vitest_closed_v15844_test.go`; `TestVitestOptionFilesAreNotSilent_V1_5844` in `vitest_soundness_v15844_test.go`; `vitestUnreadOption`, `vitestLiteral`, `vitestPreamble` in `vitest_options.go` | proposed |
-| `TJAA-V0-1190` (V1-5844) | `TestNamedConfigDoesNotHideTheFoundOne_V1_5844`, `TestFoundConfigHidesThoseAbove_V1_5844`, `TestNearestConfigs_V1_5844`, `TestNamedBrowserConfigDoesNotHideTheFoundOne_V1_5844` in `nearest_configs_v15844_test.go`; `nearestConfigs`, `defaultConfigNames` in `typescript.go` | proposed |
+| `TJAA-V0-1190` (V1-5844) | `TestNamedConfigDoesNotHideTheFoundOne_V1_5844`, `TestFoundConfigHidesThoseAbove_V1_5844`, `TestNearestConfigs_V1_5844`, `TestNamedBrowserConfigDoesNotHideTheFoundOne_V1_5844` in `nearest_configs_v15844_test.go`; `TestRunStartedAboveAFoundConfig_V1_5844`, `TestNoRunAboveAFoundConfig_V1_5844`, `TestRunBehindTheWalkBound_V1_5844`, `TestStartFolder_V1_5844` in `runner_starts_v15844_test.go`; `TestGraphCacheReadsRunnerStarts_V1_5844`; `nearestConfigs`, `defaultConfigNames` in `typescript.go`; `markRunnerStarts` in `runner_starts.go` | proposed |
 | `TJAA-V0-1180`, `TJAA-V0-1181` (V1-5801) | `TestLiteralImportCallIsAnEdge_TJAAV01180` in `module_kinds_v15801_test.go`; `TestScanImportsSeparatesImportTypesAndLiteralTextFromDynamicImports`, `TestDynamicImportWithCommentBeforeParenthesisRaisesFrontier` in `typescript_test.go`; `scanImportCall`, `exactImportCall` in `typescript.go` | proposed |
 | `TJAA-V0-1182`, `TJAA-V0-1183` (V1-5801) | `TestAssetImportIsAnEdge_TJAAV01182` in `module_kinds_v15801_test.go`; `leafModules`, `leafStylesheet` in `source_proofs.go` | proposed |
 | `TJAA-V0-1184`, `TJAA-V0-1185` (V1-5801) | `TestStoryLeftOutByVitestIsAModule_TJAAV01185` in `module_kinds_v15801_test.go`; `readVitestMembership`, `leavesOut`, `storyOnly` in `vitest_membership.go` | proposed |
