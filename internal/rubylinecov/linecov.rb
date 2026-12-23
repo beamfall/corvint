@@ -20,6 +20,13 @@
 # writes its dump first, since exec skips at_exit. An exec that fails (a
 # missing command) drops the dump's closing lines and keeps collecting.
 #
+# Coverage proves execution, not filesystem reads (LPCV-V0-952), so each
+# window also reports the repository files it opened ("reads") and the
+# directories it listed ("listings"): File and IO opens and reads, Dir
+# listings and globs, and the parsers that read a path themselves. A read no
+# hook can see keeps its test whole instead: a command opened as a pipe is an
+# unobserved child, and Prism loaded inside a test is an unobserved read.
+#
 # It writes JSON lines by hand rather than requiring json, so it never
 # activates a gem version the project's bundle pins differently.
 require 'coverage'
@@ -41,6 +48,9 @@ module CorvintLinecov
   @framework = nil
   @hook = nil
   @forked = false
+  @reads = {}
+  @listings = {}
+  @prism = false
 
   class << self
     attr_reader :framework
@@ -57,6 +67,7 @@ module CorvintLinecov
       Coverage.start(lines: true, methods: true)
       at_exit { finish }
       [Object, Kernel.singleton_class, Process.singleton_class, IO.singleton_class].each { |m| m.prepend(ExecHook) }
+      observe_reads
       @loads = TracePoint.new(:call, :c_call) do |tp|
         if [:load, :eval, :class_eval, :module_eval, :instance_eval].include?(tp.method_id) && @current
           @dynamic_load = true
@@ -135,6 +146,7 @@ module CorvintLinecov
     end
 
     def begin_test
+      observe_prism
       take('load') if @current.nil?
       @dynamic_load = false
       @seq += 1
@@ -151,6 +163,7 @@ module CorvintLinecov
       seq, features, began = @current
       @current = nil
       ENV['CORVINT_LINECOV_TEST'] = 'load'
+      emit('kind' => 'unobserved-read', 'test' => seq.to_s) if observe_prism
       take('test', 'seq' => seq, 'package' => relative(package.to_s) || package.to_s, 'name' => name.to_s,
                    'status' => status, 'loaded' => @dynamic_load || ($LOADED_FEATURES[features..] || []).any? { |f| relative(f) },
                    'elapsed_ns' => Process.clock_gettime(Process::CLOCK_MONOTONIC, :nanosecond) - began)
@@ -158,7 +171,143 @@ module CorvintLinecov
 
     def take(kind, fields = {})
       lines, methods = executed(Coverage.result(stop: false, clear: true))
-      emit({ 'kind' => kind }.merge(fields).merge('lines' => lines, 'methods' => methods))
+      event = { 'kind' => kind }.merge(fields).merge('lines' => lines, 'methods' => methods)
+      event['reads'] = @reads.keys unless @reads.empty?
+      event['listings'] = @listings.keys unless @listings.empty?
+      @reads = {}
+      @listings = {}
+      emit(event)
+    end
+
+    # observe_reads hooks the calls that open a file or list a directory by
+    # name. File#initialize serves File.new, File.open, Kernel#open and every
+    # library that opens through them (Pathname, YAML, CSV, FileUtils); the
+    # IO class methods and the parsers open in C without it.
+    def observe_reads
+      read = ->(args) { note_read(args.first) }
+      list = ->(args) { note_listing(args.first) }
+      source = ->(args) { piped(args.first) || note_read(args.first) }
+      pipe = ->(args) { piped(args.first) }
+      IO.singleton_class.prepend(observer(%i[read binread readlines foreach sysopen copy_stream], source))
+      File.prepend(observer(%i[initialize], read))
+      Dir.singleton_class.prepend(observer(%i[glob []], ->(args) { note_glob(args) }))
+      Dir.singleton_class.prepend(observer(%i[open children entries each_child foreach], list))
+      Dir.prepend(observer(%i[initialize], list))
+      Kernel.singleton_class.prepend(observer(%i[open], pipe))
+      # Private as Kernel#open is, so no object starts to respond to open.
+      Object.prepend(observer(%i[open], pipe).tap { |m| m.send(:private, :open) })
+      if defined?(RubyVM::AbstractSyntaxTree)
+        RubyVM::AbstractSyntaxTree.singleton_class.prepend(observer(%i[parse_file], read))
+      end
+      if defined?(RubyVM::InstructionSequence)
+        RubyVM::InstructionSequence.singleton_class.prepend(observer(%i[compile_file], read))
+      end
+    end
+
+    # observe_prism hooks Prism's file entry points, which read in C, once
+    # Prism is loaded, and reports whether this call hooked them: a test
+    # during which Prism loaded may have read through it unseen.
+    def observe_prism
+      return false if @prism || !defined?(::Prism) || !::Prism.respond_to?(:parse_file)
+
+      @prism = true
+      ::Prism.singleton_class.prepend(observer(::Prism.singleton_methods.grep(/_file/), ->(args) { note_read(args.first) }))
+      true
+    end
+
+    # observer returns a module whose methods note their arguments and pass
+    # the call on unchanged.
+    def observer(names, note)
+      Module.new do
+        names.each do |name|
+          define_method(name) do |*args, &block|
+            CorvintLinecov.noting { note.call(args) }
+            super(*args, &block)
+          end
+          ruby2_keywords(name) if respond_to?(:ruby2_keywords, true)
+        end
+      end
+    end
+
+    # noting never lets a note fail the call it observes: a name it cannot
+    # resolve is an unobserved read of the running window.
+    def noting
+      yield
+    rescue StandardError
+      emit('kind' => 'unobserved-read', 'test' => ENV['CORVINT_LINECOV_TEST'])
+    end
+
+    # piped reports a command opened as a pipe ("|command"), which Ruby
+    # starts without calling popen.
+    def piped(name)
+      return false unless name.is_a?(String) && name.start_with?('|')
+
+      emit('kind' => 'unobserved-child', 'test' => ENV['CORVINT_LINECOV_TEST'])
+      true
+    end
+
+    # Every open counts as a read, whatever its mode.
+    def note_read(path)
+      resolutions(path).each do |full|
+        rel = relative(full)
+        @reads[rel] = true if rel
+      end
+    end
+
+    def note_listing(path)
+      resolutions(path).each do |full|
+        rel = directory(full)
+        @listings[rel] = true if rel
+      end
+    end
+
+    # note_glob records the directory above each pattern's first wildcard;
+    # the index treats a listing as covering everything beneath it.
+    def note_glob(args)
+      base = args.last.is_a?(Hash) ? args.last[:base] : nil
+      args.flatten.each do |pattern|
+        pattern = pattern.to_path if pattern.respond_to?(:to_path)
+        next unless pattern.is_a?(String)
+
+        pattern.split("\0").each do |one|
+          parts = one.split('/', -1)
+          fixed = parts.take_while { |part| part !~ /[*?\[{\\]/ }
+          fixed.pop if fixed.size == parts.size
+          dir = File.join(*fixed, *parts.drop(fixed.size).select { |part| part == '..' })
+          dir = one.start_with?('/') ? '/' : '.' if dir.empty?
+          note_listing(base ? File.expand_path(dir, base) : dir)
+        end
+      end
+    end
+
+    # resolutions returns a path as written and as resolved, so a read
+    # through a symlink is recorded under both names.
+    def resolutions(path)
+      path = path.to_path if path.respond_to?(:to_path)
+      return [] unless path.is_a?(String)
+
+      full = File.expand_path(path)
+      real = begin
+        File.realpath(full)
+      rescue SystemCallError
+        full
+      end
+      [full, real].uniq
+    rescue ArgumentError
+      []
+    end
+
+    # directory names a directory relative to the root: "." for the root
+    # itself and for a directory the root lies in.
+    def directory(full)
+      full = File.join(full, '')
+      root = ROOTS.find { |r| full.start_with?(r) }
+      if root
+        rel = full[root.size..].chomp('/')
+        rel.empty? ? '.' : rel
+      elsif ROOTS.any? { |r| r.start_with?(full) }
+        '.'
+      end
     end
 
     # executed keeps the repository files of one result, notes each file's
@@ -204,6 +353,10 @@ module CorvintLinecov
 
       own_dump
       if SUITE && !@forked
+        # What the suite process reads after its last test changes no test's
+        # result (a coverage report reads every source at exit).
+        @reads = {}
+        @listings = {}
         take('load')
         dry = @framework&.first == 'rspec' && ::RSpec.configuration.dry_run?
         emit('kind' => 'framework', 'name' => @framework&.first, 'version' => @framework && version, 'dry_run' => dry)

@@ -11,13 +11,21 @@
 // Coverage.result(stop: false, clear: true) around each test, so the counters
 // each test sees are its own, and every Ruby subprocess the test starts dumps
 // its coverage under that test.
+//
+// Coverage proves execution, not filesystem reads. The collector therefore
+// also reports the repository files each window opened and the directories it
+// listed, Index keeps them as observation entries, and Analyze and
+// AnalyzeLines select a changed file's readers (LPCV-V0-952). A read the
+// collector cannot see leaves its test without a record (LPCV-V0-962).
 package rubylinecov
 
 import (
 	"bufio"
 	"bytes"
 	"context"
+	"crypto/sha256"
 	_ "embed"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -110,6 +118,9 @@ type record struct {
 	elapsed   time.Duration
 	lines     map[string][]int32
 	methods   map[string][]span
+	// reads are the repository files the test's windows opened and listings
+	// the directories they listed, both relative to the root.
+	reads, listings map[string]bool
 }
 
 type event struct {
@@ -127,6 +138,8 @@ type event struct {
 	ElapsedNS int64                `json:"elapsed_ns"`
 	Lines     map[string][]int32   `json:"lines"`
 	Methods   map[string][]span    `json:"methods"`
+	Reads     []string             `json:"reads"`
+	Listings  []string             `json:"listings"`
 	Files     map[string]fileShape `json:"files"`
 }
 
@@ -264,7 +277,7 @@ func readDump(path string) (*dump, error) {
 			d.unobserved = append(d.unobserved, e)
 		case "launch":
 			d.launches = append(d.launches, e)
-		case "unobserved-child":
+		case "unobserved-child", "unobserved-read":
 			d.unobserved = append(d.unobserved, e)
 		case "start":
 			d.start = &e
@@ -319,7 +332,7 @@ func read(dir string) (*Run, error) {
 		if e.Kind == "launch-cancel" {
 			completed[e.Launch] = true
 		} else {
-			incomplete[e.Test] = "uninstrumented-child"
+			incomplete[e.Test] = unobserved(e)
 		}
 	}
 	var seqs []string
@@ -352,7 +365,7 @@ func read(dir string) (*Run, error) {
 			if e.Kind == "launch-cancel" {
 				completed[e.Launch] = true
 			} else {
-				incomplete[e.Test] = "uninstrumented-child"
+				incomplete[e.Test] = unobserved(e)
 			}
 		}
 		test := ""
@@ -411,6 +424,16 @@ func read(dir string) (*Run, error) {
 	return run, nil
 }
 
+// unobserved names why a test whose window held e has no record: it started
+// a process the collector is not loaded in, or read through a path no hook
+// sees.
+func unobserved(e event) string {
+	if e.Kind == "unobserved-read" {
+		return "unobserved-read"
+	}
+	return "uninstrumented-child"
+}
+
 func (r *record) add(e event) {
 	for p, lines := range e.Lines {
 		r.lines[p] = append(r.lines[p], lines...)
@@ -418,6 +441,31 @@ func (r *record) add(e event) {
 	for p, ms := range e.Methods {
 		r.methods[p] = append(r.methods[p], ms...)
 	}
+	r.observe(e.Reads, e.Listings)
+}
+
+func (r *record) observe(reads, listings []string) {
+	if len(reads) > 0 && r.reads == nil {
+		r.reads = map[string]bool{}
+	}
+	for _, p := range reads {
+		r.reads[p] = true
+	}
+	if len(listings) > 0 && r.listings == nil {
+		r.listings = map[string]bool{}
+	}
+	for _, p := range listings {
+		r.listings[p] = true
+	}
+}
+
+func sortedKeys(m map[string]bool) []string {
+	out := make([]string, 0, len(m))
+	for k := range m {
+		out = append(out, k)
+	}
+	sort.Strings(out)
+	return out
 }
 
 // mergeShapes unions file shapes, keeping each line and method once in
@@ -455,10 +503,20 @@ func appendNew[T comparable](cur, add []T) []T {
 // executable line is one block spanning its line with zero columns; each
 // method is one block from its def to its end with 1-based columns, executed
 // by the tests that called it.
+//
+// What a record observed without executing is kept beside the coverage as
+// observation entries, which no blob path can collide with because each ends
+// in a slash: "lib/a.rb/" holds one block run by the records that opened
+// lib/a.rb, load-time code included, and "lib/" (the root is "./") one block
+// run by the tests that listed that directory or globbed beneath it. An
+// entry's OID is the file's blob, or for a directory a digest of the tracked
+// paths and blobs beneath it. A listing made at load time is not kept: runners
+// list their test directories to load them.
 func Index(module, commit string, run *Run, oids map[string]string) (*linecov.Index, error) {
 	if module == "" {
 		module = "."
 	}
+	entries := map[string]string{}
 	var records []linecov.Record
 	for _, r := range run.records {
 		var profile strings.Builder
@@ -495,7 +553,38 @@ func Index(module, commit string, run *Run, oids map[string]string) (*linecov.In
 				fmt.Fprintf(&profile, "%s/%s:%d.%d,%d.%d 1 %d\n", module, p, m[0], m[1]+1, m[2], m[3]+1, n)
 			}
 		}
+		observed := []string{}
+		for _, p := range sortedKeys(r.reads) {
+			if oids[p] != "" {
+				entries[p+"/"] = oids[p]
+				observed = append(observed, p)
+			}
+		}
+		if r.pkg != Load {
+			for _, d := range sortedKeys(r.listings) {
+				if oids[d] != "" { // a file named as a directory lists nothing
+					continue
+				}
+				if entries[d+"/"] == "" {
+					entries[d+"/"] = listingOID(d, oids)
+				}
+				observed = append(observed, d)
+			}
+		}
+		for _, p := range observed {
+			fmt.Fprintf(&profile, "%s/%s/:1.0,1.0 1 1\n", module, p)
+		}
 		records = append(records, linecov.Record{Package: r.pkg, Name: r.name, Elapsed: r.elapsed, Profile: []byte(profile.String())})
+	}
+	if len(entries) > 0 {
+		all := make(map[string]string, len(oids)+len(entries))
+		for p, oid := range oids {
+			all[p] = oid
+		}
+		for p, oid := range entries {
+			all[p] = oid
+		}
+		oids = all
 	}
 	ix, err := linecov.Build(module, commit, run.Runner, oids, records)
 	if err != nil {
@@ -552,4 +641,25 @@ func RubySyntax(ctx context.Context, ruby string, env []string) func(path string
 		}
 		return fmt.Errorf("%s", message)
 	}
+}
+
+// listingOID digests the tracked paths beneath dir with their blobs: what a
+// listing of dir at the indexed commit could have seen.
+func listingOID(dir string, oids map[string]string) string {
+	prefix := dir + "/"
+	if dir == "." {
+		prefix = ""
+	}
+	var under []string
+	for p := range oids {
+		if strings.HasPrefix(p, prefix) {
+			under = append(under, p)
+		}
+	}
+	sort.Strings(under)
+	h := sha256.New()
+	for _, p := range under {
+		fmt.Fprintf(h, "%s\x00%s\n", p, oids[p])
+	}
+	return hex.EncodeToString(h.Sum(nil))
 }

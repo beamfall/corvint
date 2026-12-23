@@ -45,7 +45,9 @@ type Sources struct {
 // both of its sides as the lexer does, line by line (see misread). Load-time
 // reach, a block-structure change, a side Ruby reads differently, a new side
 // that does not parse or cannot be checked, and every fallback of Analyze
-// keep the static plan with the reason reported. Callers apply it only to a
+// keep the static plan with the reason reported. A changed file's readers
+// and an added or deleted file's listers are selected as Analyze selects
+// them, whatever the hunks say (see observers). Callers apply it only to a
 // qualified family's effective plan.
 func AnalyzeLines(ix *linecov.Index, diffs []linecov.FileDiff, src Sources) linecov.Effect {
 	e := linecov.Effect{Tests: map[int32]bool{}, Whole: map[string]bool{}, Touched: map[string]bool{}}
@@ -64,6 +66,9 @@ func AnalyzeLines(ix *linecov.Index, diffs []linecov.FileDiff, src Sources) line
 	for _, d := range diffs {
 		if !strings.HasSuffix(d.Path, ".rb") {
 			return fail("non-Ruby input %s", d.Path)
+		}
+		if observers(ix, d, load, e.Tests) {
+			return fail("load-time code reads %s", d.Path)
 		}
 		if testFiles[d.Path] || IsTestFile(d.Path) {
 			e.Whole[d.Path] = true
