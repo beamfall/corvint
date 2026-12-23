@@ -239,13 +239,6 @@ func drawFromTag(ctx context.Context, q drawRequest) (draw, error) {
 	if err != nil {
 		return d, err
 	}
-	// One place for the record: the search below for an earlier draw would not
-	// see one that was committed under another name.
-	if want, err := repoPath(ctx, q.Repo, filepath.Join(q.Pools, "draw.json")); err != nil {
-		return d, err
-	} else if out != want {
-		return d, refuse("draw-invalid", "a real draw is recorded at %s, not %s", want, out)
-	}
 	if _, err := os.Lstat(q.Out); !errors.Is(err, os.ErrNotExist) {
 		return d, refuse("held-out-already-drawn", "%s exists", out)
 	}

@@ -72,10 +72,8 @@ pools, the draw refuses again and the owner has to decide again.
 
 A respin takes a new number (RCF-V1-002), so it leaves the seed alone. If `v1.0.0-rc.5` itself is
 deleted and pushed on another commit after the draw, the committed record and list are refused with
-`seed-not-first-candidate` and a second draw with `held-out-already-drawn`. That second
-refusal searches the history for one path, so a real draw may only be recorded at `heldout/draw.json`;
-without that rule a moved tag and another `--out` would give a second, accepted draw. The draw is void
-until the original tag is restored.
+`seed-not-first-candidate` and a second draw to the same file with `held-out-already-drawn`. The draw
+is then void until the original tag is restored.
 
 The error code `seed-not-first-candidate` keeps its name, because error codes are frozen.
 

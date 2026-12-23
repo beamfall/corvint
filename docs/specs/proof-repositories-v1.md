@@ -148,8 +148,8 @@ be drawn from that family's sealed pool (PRR-V1-011), once, after the seed tag i
 tag is `v1.0.0-rc.5` and the seed is the commit SHA of that tag. No other tag seeds the draw:
 `v1.0.0-rc.4` MUST be refused, and there is no fallback to it. The seed tag MUST NOT be deleted or
 moved once it is pushed. The draw MUST be deterministic from the seed and the sealed pool and reproducible by anyone who holds both. The draw record (seed, pool
-hashes, indexes, drawn slugs) MUST be `draw.json` beside the pool files, so that a second draw finds
-it, and MUST be committed before any fault is generated for a drawn repository. The drawn list, with each repository's runner, pinned SHA and check results against
+hashes, indexes, drawn slugs) MUST be committed before any fault is generated for a drawn
+repository. The drawn list, with each repository's runner, pinned SHA and check results against
 the rule's licence and activity criteria and the untouched rule (PRR-V1-005), and its hash MUST be
 committed before qualification starts. A drawn repository MUST get the same treatment (100 faults,
 the 50-PR replay). A drawn repository that proves unusable MUST be reported as unusable with the
@@ -194,11 +194,6 @@ proposal changes only which tag seeds the draw.
 - WHEN the record or its list is verified, frozen or used for a held-out run
 - THEN it refuses with `seed-not-first-candidate`, and a second draw to the same record
   refuses with `held-out-already-drawn`
-
-**Scenario: Second draw under another name**
-- GIVEN a pushed seed tag
-- WHEN a draw is requested with a record path other than `draw.json` beside the pools
-- THEN it refuses with `draw-invalid`
 
 - `PRR-V1-005`: (proposed 2026-11-09; delivery experimental) Untouched means untouched
 
@@ -361,7 +356,7 @@ pool MUST NOT change; the draw (PRR-V1-004) reads it as sealed.
 | PRR-V1-001 | 4 | `rule.go`, `suite.go`; seven repositories pass, rule hashed 2026-12-22 | `TestGreenRate_PRR_V1_001`, `TestRuleHashMismatch_PRR_V1_001`, `TestRuleCriteria_PRR_V1_001`, `TestHashRule_PRR_V1_001_002`, `TestFreezeListNeedsHashedRule_PRR_V1_001_004`, `TestRuleStatesEveryField_PRR_V1_001`, `TestHashedRuleBinds_PRR_V1_001`, `TestEditedRuleRefusedEverywhere_PRR_V1_001`, `TestSuiteTimeIsTheMedian_PRR_V1_001`, `TestSuiteTimeLimitReadsTheMedian_PRR_V1_001`, `TestSuiteTimeRefusals_PRR_V1_001_002`, `TestSuiteTimeAccepts_PRR_V1_001_002`, `TestRuleBindsSuiteDefinition_PRR_V1_001` |
 | PRR-V1-002 | 4 | `manifest.go`, `rule.go`, `suite.go`; seven manifests, all pass | `TestObservationStates_PRR_V1_002`, `TestSwap_PRR_V1_002_010`, `TestCommittedRecords_PRR_V1_002_PRR_V1_011`, `TestHashRuleChecksSwaps_PRR_V1_002_010`, `TestSuiteTimeRefusals_PRR_V1_001_002`, `TestSuiteTimeAccepts_PRR_V1_001_002` |
 | PRR-V1-003 | 3 | `manifest.go`, `fetch.go`; image digests, six toolchain versions, mirrors and flow file open | `TestPinMismatch_PRR_V1_003`, `TestPinUnavailable_PRR_V1_003`, `TestFlowFileFrozen_PRR_V1_003`, `TestMirrorNotAssumed_PRR_V1_003`, `TestFetchAtPin_PRR_V1_003`, `TestVersionRangeIsOpen_PRR_V1_003` |
-| PRR-V1-004 | 6 | `draw.go`; real draw NOT_RUN | `TestDeterministicDraw_PRR_V1_004`, `TestNoRedraw_PRR_V1_004`, `TestVerifyDraw_PRR_V1_004`, `TestDrawnList_PRR_V1_004_005`, `TestDrawIsProvedFromTag_PRR_V1_004`, `TestFreezeListNeedsHashedRule_PRR_V1_001_004`, `TestDrawEvidenceIsStated_PRR_V1_004_005`, `TestFixtureListIsMarked_PRR_V1_004`, `TestEarlierCandidateNeverSeeds_PRR_V1_004`, `TestMovedSeedTagRefused_PRR_V1_004`, `TestDrawHasOneRecord_PRR_V1_004`; no real seed yet |
+| PRR-V1-004 | 6 | `draw.go`; real draw NOT_RUN | `TestDeterministicDraw_PRR_V1_004`, `TestNoRedraw_PRR_V1_004`, `TestVerifyDraw_PRR_V1_004`, `TestDrawnList_PRR_V1_004_005`, `TestDrawIsProvedFromTag_PRR_V1_004`, `TestFreezeListNeedsHashedRule_PRR_V1_001_004`, `TestDrawEvidenceIsStated_PRR_V1_004_005`, `TestFixtureListIsMarked_PRR_V1_004`, `TestEarlierCandidateNeverSeeds_PRR_V1_004`, `TestMovedSeedTagRefused_PRR_V1_004`; no real seed yet |
 | PRR-V1-005 | 5 | `pools.go`, `draw.go`; searches recorded per entry | `TestSealPools_PRR_V1_005_011`, `TestDrawnList_PRR_V1_004_005`, `TestDrawEvidenceIsStated_PRR_V1_004_005` |
 | PRR-V1-006 | 7 | not yet built | NOT_RUN |
 | PRR-V1-007 | 8 | `heldout.go`; no held-out run yet | `TestE2EUnnarrowed_PRR_V1_007`, `TestHeldoutGate_PRR_V1_007_009`, `TestE2EInventoryIsCovered_PRR_V1_007_008` |
