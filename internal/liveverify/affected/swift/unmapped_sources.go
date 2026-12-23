@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io/fs"
 	"path"
+	"regexp"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -135,8 +136,8 @@ func readUnmappedDeclaration(root *affected.Source, unmapped []string, modules m
 			if err != nil {
 				return refuse("unreadable source")
 			}
-			if importsUndeclared(string(text), reads, modules) {
-				return refuse("undeclared import")
+			if defect := importDefect(string(text), reads, modules); defect != "" {
+				return refuse(defect)
 			}
 		}
 		units = append(units, affected.Unit{
@@ -172,29 +173,66 @@ func packageManifestName(name string) bool {
 	return name == "Package.swift" || strings.HasPrefix(name, "Package@swift-")
 }
 
-// importsUndeclared reports whether text imports a module of the repository
-// that reads omits. It reads the raw and the masked text, each statement of a
-// `;` line on its own, so neither a quote the mask misreads nor a leading
-// comment hides an import.
-func importsUndeclared(text string, reads map[string]bool, modules map[string][]string) bool {
-	split := strings.ReplaceAll(text+"\n"+swiftCodeMask(text), ";", "\n")
-	for _, match := range importPattern.FindAllStringSubmatch(split, -1) {
+var (
+	// importStatement matches a line that is one whole import declaration and
+	// captures its module. A backquoted name keeps its quotes.
+	importStatement = regexp.MustCompile(`^(?:.*\*/)?\s*(?:@[A-Za-z_][A-Za-z0-9_]*(?:\(.*?\))?[ \t]+)*` +
+		`(?:(?:private|fileprivate|internal|package|public|open)[ \t]+)?import[ \t]+` +
+		`(?:(?:typealias|struct|class|enum|protocol|let|var|func|actor|macro)[ \t]+)?` +
+		`(` + importName + `)(?:\.` + importName + `)*[ \t]*(?://.*|/\*.*)?$`)
+	// importOpening matches a line that starts as an import declaration, after
+	// a comment, attributes or modifiers.
+	importOpening = regexp.MustCompile(`^(?:.*\*/)?\s*(?:@.*\s)?(?:[a-z]+(?:\([a-z]+\))?\s+)*import(?:[^\p{L}\p{N}_]|$)`)
+	// importKeyword matches the word in code where it is no member name and no
+	// quoted identifier, wherever it stands on the line.
+	importKeyword = regexp.MustCompile(`(?:^|[^\p{L}\p{N}_.\x60])import(?:[^\p{L}\p{N}_\x60:]|$)`)
+)
+
+// importName is a Swift identifier, backquoted or not.
+const importName = `(?:[\p{L}_][\p{L}\p{N}_]*|\x60[^\x60]+\x60)`
+
+// importDefect returns why text cannot stand under reads: it imports a module
+// of the repository that reads omits, or holds an import this cannot read
+// whole. It reads the raw and the masked text, each statement of a `;` line on
+// its own, so neither a quote the mask misreads nor a comment hides an import.
+func importDefect(text string, reads map[string]bool, modules map[string][]string) string {
+	lines := func(text string) []string {
+		return strings.FieldsFunc(text, func(char rune) bool { return char == ';' || char == '\n' || char == '\r' })
+	}
+	defect := ""
+	check := func(line string) {
+		match := importStatement.FindStringSubmatch(line)
+		if match == nil {
+			defect = "unreadable import"
+			return
+		}
 		for module := range modules {
-			if !reads[module] && moduleIdentifier(module) == match[1] {
-				return true
+			if !reads[module] && moduleIdentifier(module) == moduleIdentifier(strings.Trim(match[1], "`")) {
+				defect = "undeclared import"
 			}
 		}
 	}
-	return false
+	for _, line := range lines(text) {
+		if defect == "" && importOpening.MatchString(line) {
+			check(line)
+		}
+	}
+	for _, line := range lines(swiftCodeMask(text)) {
+		if defect == "" && importKeyword.MatchString(line) {
+			check(line)
+		}
+	}
+	return defect
 }
 
-// moduleIdentifier is the name an import uses for a target name: SwiftPM
-// replaces each character an identifier cannot hold with an underscore.
+// moduleIdentifier folds a target name and the name an import uses for it to
+// one spelling: SwiftPM replaces each character an identifier cannot hold with
+// an underscore and may put one in front.
 func moduleIdentifier(name string) string {
-	return strings.Map(func(char rune) rune {
-		if char < utf8.RuneSelf && !identifierByte(byte(char)) {
-			return '_'
+	return strings.TrimLeft(strings.Map(func(char rune) rune {
+		if unicode.IsLetter(char) || unicode.IsDigit(char) {
+			return char
 		}
-		return char
-	}, name)
+		return '_'
+	}, name), "_")
 }

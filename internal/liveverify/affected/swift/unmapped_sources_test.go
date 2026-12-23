@@ -257,6 +257,69 @@ func TestUndeclaredImportFormsRefuse_SATSV0772(t *testing.T) {
 	}
 }
 
+// SATS-V0-772: an import the check cannot read whole refuses the declaration,
+// so no spelling hides a module, and text that is no import does not.
+func TestEveryImportSpellingIsReadOrRefused_SATSV0772(t *testing.T) {
+	const undeclared, unreadable = "undeclared import", "unreadable import"
+	for source, defect := range map[string]string{
+		"import `C`\n":                                       undeclared,
+		"import struct `C`.Thing\n":                          undeclared,
+		"import `my_kit`\n":                                  undeclared,
+		"import `my-kit`\n":                                  undeclared,
+		"import actor C.Worker\n":                            undeclared,
+		"import macro C.Stringify\n":                         undeclared,
+		"import C.Sub\n":                                     undeclared,
+		"import C // why\n":                                  undeclared,
+		"import C /* why */\n":                               undeclared,
+		"import A\rimport C\r":                               undeclared,
+		"@_spi(X) @preconcurrency public import C\n":         undeclared,
+		"/*\n*/ import C\n":                                  undeclared,
+		"let quote = /\"/\n/* x */ import C\nlet o = \"\"\n": undeclared,
+		"import /* x */ C\n":                                 unreadable,
+		"import\nC\n":                                        unreadable,
+		"import\vC\n":                                        unreadable,
+		"import /*\n*/ C\n":                                  unreadable,
+		"import C /**/ .Sub\n":                               undeclared,
+		"import distributed C.Thing\n":                       unreadable,
+		"import A import C\n":                                unreadable,
+		"let a = 1 /*\n*/ import C\n":                        undeclared,
+		"@_spi(\nX) import C\n":                              unreadable,
+		"import func C.+\n":                                  unreadable,
+		"import Foundation // import C\n":                    "",
+		"import struct Foundation.URL\n":                     "",
+		"import Foundation.NSURL /* why */\n":                "",
+		"// import C\n":                                      "",
+		"let note = \"import C\"\n":                          "",
+		"let mode = Mode.import\nlet importC = `import`\n":   "",
+		"#if canImport(C)\n#endif\n":                         "",
+		"use(import: 1)\n":                                   "",
+	} {
+		root := unmappedFixture(t, previewReadsA)
+		writeTree(t, root, map[string]string{"Preview/Mac/Extra.swift": source})
+		want := []string{}
+		if defect != "" {
+			want = []string{FrontierUnmappedDeclaration + ":directories[0]: " + defect, FrontierUnmappedSource}
+		}
+		if _, frontier := unitsByID(t, New(), root); !slices.Equal(frontier, want) {
+			t.Errorf("%q: plugin frontier = %q, want %q", source, frontier, want)
+		}
+	}
+}
+
+// NGI-V0-980: the shared import reader takes a quoted name and every kind.
+func TestImportedModulesReadQuotedNamesAndEveryKind_SATSV0772(t *testing.T) {
+	var got []string
+	for _, imported := range ImportedModules("import `Kit`\nimport actor Work.Worker\nimport macro Mac.M\nimport Café\nimport actor\n") {
+		got = append(got, imported.Module)
+	}
+	if want := []string{"Kit", "Work", "Mac", "Café", "actor"}; !slices.Equal(got, want) {
+		t.Errorf("modules %q, want %q", got, want)
+	}
+	if name := moduleIdentifier("3d-kit"); name != moduleIdentifier("_3d_kit") || name == moduleIdentifier("d_kit") {
+		t.Errorf("a target name that is no identifier folds to %q", name)
+	}
+}
+
 // SATS-V0-772: a covered file the plugin cannot read refuses the
 // declaration, and a repository without unmapped files raises nothing.
 func TestUnreadableAndIdleDeclarations_SATSV0772(t *testing.T) {
@@ -268,6 +331,17 @@ func TestUnreadableAndIdleDeclarations_SATSV0772(t *testing.T) {
 	_, frontier := unitsByID(t, New(), root)
 	if want := []string{FrontierUnmappedDeclaration + ":directories[0]: unreadable source", FrontierUnmappedSource}; !slices.Equal(frontier, want) {
 		t.Errorf("unreadable source: plugin frontier = %q, want %q", frontier, want)
+	}
+	linked := unmappedFixture(t, previewReadsA)
+	outside := filepath.Join(t.TempDir(), "elsewhere")
+	if err := os.Rename(filepath.Join(linked, ".corvint"), outside); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(outside, filepath.Join(linked, ".corvint")); err != nil {
+		t.Skipf("no symbolic links here: %v", err)
+	}
+	if _, frontier := unitsByID(t, New(), linked); !slices.Equal(frontier, []string{FrontierUnmappedDeclaration + ":unreadable file", FrontierUnmappedSource}) {
+		t.Errorf("a declaration behind a linked directory: plugin frontier = %q", frontier)
 	}
 	idle := unmappedFixture(t, "not even json")
 	if err := os.RemoveAll(filepath.Join(idle, "Preview")); err != nil {
