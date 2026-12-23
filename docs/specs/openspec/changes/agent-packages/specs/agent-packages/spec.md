@@ -213,6 +213,12 @@ the plan is not trustworthy.
   tree state (the same working-tree digest gets no second nudge). On Codex the same decision is
   used; that its reason reaches the model is NOT_VERIFIED. On OpenCode and Pi the report is
   printed by the host's own mechanism.
+- Every selected test passed (accepted by the owner 2026-12-22, V1-5840): when at least one test was
+  selected and every selected test has a passing receipt that counts for the current tree
+  (AGT-V1-014), the hook MUST NOT return a block decision. On Claude Code and Codex the report is then
+  returned as `systemMessage`, which both hosts show to the user. Nothing else changes: with no
+  test selected, with "UNKNOWN, run all" or with a selected test without a receipt that counts, the
+  block decision above stands, and changes made before the session began are still session changes.
 - An unknown `CORVINT_SELECTION` value MUST give "UNKNOWN, run all" with a reason naming the value;
   the hook does not exit 2 (R13).
 - The report uses `corvint affected` and test receipts only, not `review` (contradiction 9 below).
@@ -231,6 +237,13 @@ Claude Code (F1); that delivery is superseded.
 - **WHEN** the end-of-turn hook already returned a block decision and the next `Stop` payload has
   `stop_hook_active` true, or the working tree is unchanged since the last nudge
 - **THEN** the hook returns no block decision and the turn ends
+
+#### Scenario: Every selected test passed
+
+- **WHEN** files changed, at least one test is selected and every selected test has a passing receipt that
+  counts for the current tree
+- **THEN** the hook returns no block decision, and the report says that every selected test has a passing
+  receipt
 
 #### Scenario: Edit missed by the after-edit hook
 
@@ -251,13 +264,22 @@ read from the append-only run result record of PROD-TEST-020. The report MUST sa
 not "never ran": a run outside `corvint test` leaves no receipt. Until PROD-TEST-020 is delivered
 this requirement cannot be qualified. (The earlier title was "Edits whose tests never ran".)
 
+Ignored files (owner choice b, accepted 2026-12-22, V1-5840). A Git-ignored file outside Corvint's
+own files does not stop a receipt from counting. A receipt does not record such a file, so a change to
+it after the run is not detected. A report that counts a receipt while the tree has one MUST say in one
+short sentence that Git-ignored files were not checked, and MUST NOT say or imply that everything was
+checked. This covers ignored files only. An edited path in session state that is itself ignored is an
+edit Git does not show, and the strict rule below applies to it. Earlier rule, superseded: no
+receipt counted while the tree had an ignored file, so a repository with `node_modules` never had
+one that counted.
+
 Implementation note (V1-5830): a receipt records a commit and the changed paths Git reports, so it
-can count only when those account for the whole working tree. No receipt counts while the tree has a
-Git-ignored file outside Corvint's own files, a submodule, a nested repository or an index entry
-marked assume-unchanged or skip-worktree; while the session has an edit Git does not show; or when
-the session's start commit or edited paths are not fully recorded. A repository with
-`node_modules`, for example, never has a receipt that counts. The report then says "no receipt
-counts for this tree" with the reason and its code, and that a passing run does not clear the flag.
+can count only when those account for the working tree apart from its ignored files. No receipt counts
+while the tree has a submodule, a nested repository or an index entry marked assume-unchanged or
+skip-worktree; while the session has an edit Git does not show; or when the session's start commit or
+edited paths are not fully recorded. A repository nested inside an ignored directory is part of the
+ignored files. The report then says "no receipt counts for this tree" with the reason and its code,
+and that a passing run does not clear the flag.
 Receipts that could not be read give `receipts-unreadable` or `timeout` instead. An "UNKNOWN, run
 all" report counts only a full run and says "no receipt of a full run for this tree".
 
@@ -265,6 +287,18 @@ all" report counts only a full run and says "no receipt of a full run for this t
 
 - **WHEN** the agent edited a file and ended the turn without running its tests
 - **THEN** the report flags the path and repeats the command
+
+#### Scenario: Repository with ignored files
+
+- **WHEN** the selected tests passed in a repository with `node_modules`, whether or not a file in it changed
+  after the run
+- **THEN** the receipt counts and the report says that Git-ignored files were not checked
+
+#### Scenario: Hidden change beside ignored files
+
+- **WHEN** the tree also has a submodule, a nested repository or a hidden index entry, or the session has an
+  edit Git does not show
+- **THEN** the report says that no receipt counts and names the reason
 
 ### Requirement: AGT-V1-015 Never runs tests, never blocks
 
@@ -356,15 +390,15 @@ authority or learning.
 
 Invariant 4 permits this (D17). `corvint agent hook` is a session command, not a read command,
 and the amended invariant 4 says that agent hook session state kept in the user cache directory
-is not repository or trace state. The state MUST hold only paths, commit SHAs and timestamps; it
-MUST NOT hold file content, command output or secrets. State files MUST be created readable and
+is not repository or trace state. The state MUST hold only paths, commit SHAs, timestamps, the kind
+of each record and the three values below; it MUST NOT hold file content, command output or
+secrets. State files MUST be created readable and
 writable by their owner only. `affected`, `query`, `status` and every other read verb MUST NOT
 write session state, with or without a session. Earlier wording, superseded by D17: "Whether
 invariant 4 permits this as written is an owner question."
 
-Proposed amendment (2026-12-22, awaiting the owner; not accepted): replace "The state MUST hold
-only paths, commit SHAs and timestamps" with "The state MUST hold only paths, commit SHAs,
-timestamps, the kind of each record and the three values below".
+The three values (amendment accepted by the owner 2026-12-22). Earlier wording, superseded: "The
+state MUST hold only paths, commit SHAs and timestamps".
 
 - One SHA-256 for each working tree that was reported. It covers the start commit and the names
   and bytes of the changed paths. AGT-V1-013 gives the same working-tree digest no second nudge,
@@ -394,7 +428,7 @@ upstream behaviour is checked under G21).
 
 - **GIVEN** a session that edited a file containing a secret and ran a command that printed it
 - **WHEN** the session state files are read
-- **THEN** they contain only paths, commit SHAs and timestamps
+- **THEN** they contain only paths, commit SHAs, timestamps, the kind of each record and the three values above
 - **AND** each file is readable and writable by its owner only
 
 #### Scenario: Read verb writes no state

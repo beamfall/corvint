@@ -14,6 +14,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -306,7 +307,7 @@ func TestAGTV1014ReceiptFlag(t *testing.T) {
 	}
 	// The run passed and left a receipt, so the text gives the reason it does not count and does
 	// not offer another run as the remedy.
-	const reason = "no receipt counts for this tree: the working tree has files no receipt covers: Git-ignored files, a submodule, a nested repository or hidden index entries (reason: receipts-not-accountable)"
+	const reason = "no receipt counts for this tree: the working tree has files no receipt covers: a submodule, a nested repository or hidden index entries (reason: receipts-not-accountable)"
 	const remedy = "\na passing run of the tests does not clear this\nrun: corvint test --base "
 	unproven := func(name string) {
 		t.Helper()
@@ -315,17 +316,20 @@ func TestAGTV1014ReceiptFlag(t *testing.T) {
 			t.Errorf("%s: printed %q", name, pending)
 		}
 	}
-	// A shell edit to a file Git does not report leaves the tree of the receipt unchanged.
+	// An ignored file does not stop the receipt from counting.
 	exclude := filepath.Join(root, ".git", "info", "exclude")
-	agentWrite(t, root, ".git/info/exclude", "local.env\n")
+	agentWrite(t, root, ".git/info/exclude", "local.env\nnested/\n")
 	agentWrite(t, root, "a/local.env", "x")
-	unproven("an ignored file")
-	if err := os.Remove(filepath.Join(root, "a", "local.env")); err != nil {
-		t.Fatal(err)
-	}
 	agentWrite(t, root, ".corvint/local.env", "x")
-	unproven("an ignored file beside Corvint's own")
-	if err := errors.Join(os.Remove(filepath.Join(root, ".corvint", "local.env")), os.Remove(exclude)); err != nil {
+	if pending = agentHook(t, root, "SessionStart", `,"source":"compact"`); pending != "" {
+		t.Errorf("an ignored file dropped the receipt, printed %q", pending)
+	}
+	// Every other file Git does not vouch for does, also beside an ignored file.
+	affectedGit(t, root, "init", "-q", "nested")
+	agentWrite(t, root, "nested/n.txt", "x")
+	unproven("an ignored nested repository")
+	if err := errors.Join(os.RemoveAll(filepath.Join(root, "nested")), os.Remove(filepath.Join(root, "a", "local.env")),
+		os.Remove(filepath.Join(root, ".corvint", "local.env")), os.Remove(exclude)); err != nil {
 		t.Fatal(err)
 	}
 	for _, flag := range []string{"assume-unchanged", "skip-worktree"} {
@@ -340,12 +344,89 @@ func TestAGTV1014ReceiptFlag(t *testing.T) {
 	if report = agentHook(t, root, "Stop", ""); !strings.Contains(report, "example.test/agent/a (no receipt)") {
 		t.Errorf("a receipt of another tree counted: %q", report)
 	}
-	agentWrite(t, root, ".git/info/exclude", "local.env\n")
-	agentWrite(t, root, "a/local.env", "x")
+	affectedGit(t, root, "update-index", "--skip-worktree", "c/c.go")
 	agentAppend(t, root, "a/a.go", "\n// z\n")
 	report = agentHook(t, root, "Stop", "")
 	if !strings.Contains(report, "example.test/agent/a (no receipt counts)\n") || !strings.Contains(report, reason+":\n- a/a.go"+remedy) || strings.Contains(report, "no receipt for this tree") {
-		t.Errorf("end of turn with an ignored file: %q", report)
+		t.Errorf("end of turn with a hidden index entry: %q", report)
+	}
+}
+
+// TestAGTV1014IgnoredFiles ends a turn in a repository with node_modules after a passing run of
+// the selected tests. The receipt counts and the turn ends, and the report says that ignored files
+// were not checked, which is all it says of the one that changed after the run (V1-5840).
+func TestAGTV1014IgnoredFiles(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("corvint test runs through POSIX tools")
+	}
+	const checked = "every selected test has a passing receipt for this tree\nGit-ignored files were not checked for changes since the run\n"
+	const refused = "no receipt counts for this tree: "
+	tests := []struct {
+		name string
+		// change runs after the passing run and before the end of the turn.
+		change func(t *testing.T, root string)
+		// reason is the code when the receipt no longer counts.
+		reason string
+	}{
+		{"unchanged", func(*testing.T, string) {}, ""},
+		{"an ignored file changed after the run", func(t *testing.T, root string) {
+			agentWrite(t, root, "node_modules/dep/index.js", "changed\n")
+		}, ""},
+		{"a new ignored file beside Corvint's own", func(t *testing.T, root string) {
+			agentWrite(t, root, ".corvint/local.env", "x")
+		}, ""},
+		{"a submodule", func(t *testing.T, root string) {
+			affectedGit(t, root, "update-index", "--add", "--cacheinfo", "160000,"+strings.TrimSpace(affectedGit(t, root, "rev-parse", "HEAD"))+",sub")
+		}, agenthook.ReasonReceiptsNotAccountable},
+		{"a nested repository", func(t *testing.T, root string) {
+			affectedGit(t, root, "init", "-q", "nested")
+			agentWrite(t, root, "nested/n.txt", "x")
+		}, agenthook.ReasonReceiptsNotAccountable},
+		{"an ignored nested repository", func(t *testing.T, root string) {
+			affectedGit(t, root, "init", "-q", "clone.tmp")
+			agentWrite(t, root, "clone.tmp/x", "x")
+		}, agenthook.ReasonReceiptsNotAccountable},
+		{"assume-unchanged", func(t *testing.T, root string) {
+			affectedGit(t, root, "update-index", "--assume-unchanged", "c/c.go")
+		}, agenthook.ReasonReceiptsNotAccountable},
+		{"skip-worktree", func(t *testing.T, root string) {
+			affectedGit(t, root, "update-index", "--skip-worktree", "c/c.go")
+		}, agenthook.ReasonReceiptsNotAccountable},
+		{"a recorded edit of an ignored file", func(t *testing.T, root string) {
+			agentHook(t, root, "PostToolUse", `,"tool_name":"Write","tool_input":{"file_path":"node_modules/dep/index.js","content":"x"}`)
+		}, agenthook.ReasonPathOutsideDiff},
+		{"an edit that could not be recorded", func(t *testing.T, root string) {
+			agentHook(t, root, "PostToolUse", `,"tool_name":"Write","tool_input":{"file_path":"`+strings.Repeat("x", 1<<16)+`","content":"x"}`)
+		}, agenthook.ReasonPathsIncomplete},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			agentMachine(t)
+			root := agentGoRepository(t)
+			agentWrite(t, root, ".gitignore", "node_modules/\n*.tmp/\nlocal.env\n")
+			commitAll(t, root, "ignore")
+			agentWrite(t, root, "node_modules/dep/index.js", "x\n")
+			start := strings.TrimSpace(affectedGit(t, root, "rev-parse", "HEAD"))
+			agentHook(t, root, "SessionStart", agentStartup)
+			agentAppend(t, root, "a/a.go", "\n// x\n")
+			run := candidateCommand("--root", root, "test", "--base", start)
+			run.Dir = root
+			if result := execute(t, run); result.exit != 0 {
+				t.Fatalf("corvint test: exit %d\n%s\n%s", result.exit, result.stdout, result.stderr)
+			}
+			test.change(t, root)
+			stdout, _, _ := agentRun(strings.NewReader(`{"session_id":"s","cwd":`+strconv.Quote(root)+`,"hook_event_name":"Stop"}`), "agent", "hook", "Stop", "--host", "claude-code")
+			blocked := strings.HasPrefix(stdout, `{"decision":"block"`)
+			if test.reason == "" {
+				if blocked || !strings.HasPrefix(stdout, `{"systemMessage":"corvint: 1 test selected`) || !strings.Contains(stdout, strings.ReplaceAll(checked, "\n", `\n`)) {
+					t.Errorf("reply %s", stdout)
+				}
+				return
+			}
+			if !blocked || !strings.Contains(stdout, refused) || !strings.Contains(stdout, "(reason: "+test.reason+")") || strings.Contains(stdout, "passing receipt") {
+				t.Errorf("reply %s", stdout)
+			}
+		})
 	}
 }
 

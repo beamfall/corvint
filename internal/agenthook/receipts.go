@@ -4,6 +4,7 @@ package agenthook
 
 import (
 	"encoding/json"
+	"maps"
 	"slices"
 	"strconv"
 	"strings"
@@ -90,6 +91,17 @@ func pendingUnits(units []string, base string, receipts []sessiontest.Receipt, c
 		}
 	}
 	return pending
+}
+
+// allPassed reports whether pending holds at least one unit and none is open. Only then does
+// the end of a turn not hold the turn open (AGT-V1-013).
+func allPassed(pending map[string]bool) bool {
+	return anyPassed(pending) && !slices.Contains(slices.Collect(maps.Values(pending)), true)
+}
+
+// anyPassed reports whether a receipt counted for some unit of pending.
+func anyPassed(pending map[string]bool) bool {
+	return slices.Contains(slices.Collect(maps.Values(pending)), false)
 }
 
 // unitVerdict reads the outcomes one receipt holds for one unit. A partial run

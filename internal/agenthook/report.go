@@ -125,10 +125,16 @@ func rerunText(uncounted string) string {
 	return "a passing run of the tests does not clear this\n"
 }
 
+// ignoredText stands in every report that counts a receipt while the tree has ignored files.
+// A receipt records what Git reports, so such a file can change after the run unseen
+// (AGT-V1-014).
+const ignoredText = "Git-ignored files were not checked for changes since the run"
+
 // reportText is the end-of-turn report of a trusted plan: every selected test,
 // those without a receipt marked, the changed paths they leave open, and one
-// command (AGT-V1-013, AGT-V1-014). uncounted is the reason when no receipt can count.
-func reportText(plan Plan, changed int, pending map[string]bool, flagged []string, uncounted string) string {
+// command (AGT-V1-013, AGT-V1-014). uncounted is the reason when no receipt can count, and
+// ignored says that the tree has ignored files.
+func reportText(plan Plan, changed int, pending map[string]bool, flagged []string, uncounted string, ignored bool) string {
 	mark, heading := " (no receipt)", "no receipt for this tree"
 	if uncounted != "" {
 		mark, heading = " (no receipt counts)", uncountedText(uncounted)
@@ -171,13 +177,16 @@ func reportText(plan Plan, changed int, pending map[string]bool, flagged []strin
 	} else if len(plan.Tests) != 0 {
 		text.WriteString("every selected test has a passing receipt for this tree\n")
 	}
+	if ignored && anyPassed(pending) {
+		text.WriteString(ignoredText + "\n")
+	}
 	fmt.Fprintf(&text, "run: corvint test --base %s", plan.Base)
 	return text.String()
 }
 
 // pendingText restates only the tests without a receipt (AGT-V1-018). uncounted is the reason
-// when no receipt can count.
-func pendingText(plan Plan, pending map[string]bool, uncounted string) string {
+// when no receipt can count, and ignored says that the tree has ignored files.
+func pendingText(plan Plan, pending map[string]bool, uncounted string, ignored bool) string {
 	var names []string
 	for _, test := range plan.Tests {
 		if pending[test.Unit] && !slices.Contains(names, test.Name) {
@@ -195,6 +204,9 @@ func pendingText(plan Plan, pending map[string]bool, uncounted string) string {
 	fmt.Fprintf(&text, "corvint: %s pending, %s\n", plural(len(names), "selected test"), heading)
 	list(&text, names, item)
 	text.WriteString(rerunText(uncounted))
+	if ignored && anyPassed(pending) {
+		text.WriteString(ignoredText + "\n")
+	}
 	fmt.Fprintf(&text, "run: corvint test --base %s", plan.Base)
 	return text.String()
 }

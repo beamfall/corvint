@@ -1,4 +1,4 @@
-# Agent hook commands (V1-5830, 2026-12-22)
+# Agent hook commands (V1-5830 and V1-5840, 2026-12-22)
 
 Tasks 4 and 5 of change `agent-packages`: `corvint agent hook`, `corvint agent manifest` and
 `corvint agent doctor`. The upstream facts behind each payload are in
@@ -15,9 +15,9 @@ Tasks 4 and 5 of change `agent-packages`: `corvint agent hook`, `corvint agent m
   end-of-turn hook prints nothing. With one that Git cannot read it prints "UNKNOWN, run all"
   (`repository-unavailable`).
 - **Loop guard by tree digest.** Session state holds a SHA-256 of each working tree that was
-  reported. AGT-V1-022 lists paths, commit SHAs and timestamps only, and AGT-V1-013 needs to know
-  whether the tree changed. The digest holds no content and is the least that serves both. The
-  amendment that names it, its random ID and the `incomplete` marker awaits the owner.
+  reported. AGT-V1-022 listed paths, commit SHAs and timestamps only, and AGT-V1-013 needs to know
+  whether the tree changed. The digest holds no content and is the least that serves both. The owner
+  accepted the amendment that names it, its random ID and the `incomplete` marker on 2026-12-22.
 - **The report is recorded before it is printed.** Two end-of-turn hooks that run at the same time
   print one report. When it cannot be recorded, the loop guard cannot hold either, so the hook
   prints "UNKNOWN, run all" (`session-state-unavailable`) without a block.
@@ -37,18 +37,33 @@ Tasks 4 and 5 of change `agent-packages`: `corvint agent hook`, `corvint agent m
   option on every command (CMP-V1-003).
 - **`doctor` exits 1 only when a check is FAIL.** A warning, such as a host that is not installed,
   exits 0.
-- **A receipt counts only when it can account for the whole tree.** A receipt records a commit and
-  the changed paths Git reports. A file outside both can change without the receipt showing it, so
-  the hook says of no test that it passed when the tree has an ignored file, a submodule, or a
-  tracked file with the assume-unchanged or skip-worktree bit; when the session state is
-  incomplete or has no start commit; or when an edit was recorded that Git does not show. Files
-  that Corvint itself writes below `.corvint/` are the exception. A repository with ignored files,
-  such as `node_modules`, therefore never has a receipt that counts. The report says so with the
-  reason (`receipts-not-accountable` for the files, the reason code of the session state
-  otherwise), and says that a passing run does not clear the flag; "no receipt" alone sent the
-  agent back to tests that had passed. An UNKNOWN report counts only a full run and says that.
+- **A receipt counts only when it can account for the tree, ignored files aside.** A receipt
+  records a commit and the changed paths Git reports. A file outside both can change without the
+  receipt showing it, so the hook says of no test that it passed when the tree has a submodule, a
+  nested repository, or a tracked file with the assume-unchanged or skip-worktree bit; when the
+  session state is incomplete or has no start commit; or when an edit was recorded that Git does not
+  show. The report says so with the reason (`receipts-not-accountable` for the files, the reason
+  code of the session state otherwise), and says that a passing run does not clear the flag; "no
+  receipt" alone sent the agent back to tests that had passed. An UNKNOWN report counts only a full run and says that.
   Rejected: comparing file times with the receipt, because a receipt has no start time and a tool
-  can set a file time. Counting ignored files needs their digests in the receipt, a format change.
+  can set a file time.
+- **Ignored files do not stop a receipt (owner, 2026-12-22, V1-5840 choice b).** Under the first rule a
+  repository with `node_modules` never had a receipt that counted. Now the receipt counts, and every
+  report that counts one adds "Git-ignored files were not checked for changes since the run". The
+  sentence is about ignored files only. Files that Corvint itself writes below `.corvint/` do not cause
+  it. An ignored directory that is itself a repository stays strict. One deeper inside an ignored
+  directory is not looked for, because that means walking all of `node_modules` in the budget of the
+  hook; the sentence covers it. After a compaction with nothing pending the hook prints nothing, as
+  AGT-V1-018 says, so it makes no claim that needs the sentence. Detecting such a change needs the
+  digests of ignored files in the receipt, a format change.
+- **A turn whose selected tests all passed is not held open (owner, 2026-12-22, V1-5840).** Claude Code
+  and Codex document `systemMessage` as a common hook output field that is shown to the user, and
+  hold a turn open only for `"decision": "block"`, so the report goes there. Sources, read
+  2026-12-22: `https://code.claude.com/docs/en/hooks.md` ("Stop decision control": omit `decision` to
+  let the agent stop) and `https://learn.chatgpt.com/docs/hooks.md`. That a Codex turn ends after a
+  reply with `systemMessage` only follows from that page and is not stated there; neither host was
+  run. A plan that is partly unknown and whose selected tests all passed does not hold the turn
+  either; its report still names the unknown part.
 - **No child outlives the hook.** Each Git read runs in a process group of its own and ends with the
   hook's budget or signal. The planner gets SIGTERM, then after a grace period it is stopped, its
   children are killed with the groups they lead, and it is killed. Four Git probes that the planner
@@ -72,9 +87,13 @@ Tasks 4 and 5 of change `agent-packages`: `corvint agent hook`, `corvint agent m
   on, so an OpenCode edit records nothing. The end-of-turn diff still finds it. The mapping covers
   OpenCode's V1 plugin API; V2 removed `file.edited` and `session.compacted`.
 - Pi's `tool_execution_end` carries no input, so only `tool_result` records an edit.
-- `Stop` returns a block whenever the diff is not empty and this tree was not reported, as
-  AGT-V1-013 says. That includes a turn whose tests all have a passing receipt, a selection of no
-  test and a tree that was dirty before the session began.
+- Apart from a turn whose selected tests all passed, `Stop` returns a block whenever the diff is not
+  empty and this tree was not reported, as AGT-V1-013 says. That includes a selection of no test, a
+  tree that was dirty before the session began and "UNKNOWN, run all". The owner has not decided
+  those cases.
+- A change to an ignored file after a run is not detected. The report says that ignored files were
+  not checked, not that one changed. It also does not make a new tree state, so it alone gives no second
+  report.
 - The budgets are the accepted ones. End-of-turn latency is not measured here (task 9).
 
 - SIGKILL of the hook itself cannot be handled: the children end on their own limits then. On

@@ -445,60 +445,66 @@ func (r agentRepository) affected(ctx context.Context, answer any, args ...strin
 	return nil
 }
 
-func (r agentRepository) Receipts(ctx context.Context) ([]sessiontest.Receipt, error) {
+func (r agentRepository) Receipts(ctx context.Context) (receipts []sessiontest.Receipt, ignored bool, err error) {
 	store, err := appflows.RunEvidenceStore(ctx, r.root)
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
 	snapshot, err := store.Read()
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
-	if err := r.accountable(ctx); err != nil {
-		return nil, err
+	if ignored, err = r.accountable(ctx); err != nil {
+		return nil, false, err
 	}
-	return agenthook.DecodeReceipts(snapshot), nil
+	return agenthook.DecodeReceipts(snapshot), ignored, nil
 }
 
 // agentOwnIgnored are the ignored files Corvint itself writes below .corvint. No test reads
 // them.
 var agentOwnIgnored = regexp.MustCompile(`^\.corvint/(\.gitignore|index/.*|self-observations\.jsonl|\.self-observations\..*)$`)
 
-// accountable refuses a working tree that holds a file whose bytes no receipt binds: an ignored
-// file, a submodule, or a tracked file Git was told not to look at. A receipt records the
-// commit and the changed paths Git reports, so such a file may have changed since the run and
-// the receipt would still look current (AGT-V1-014).
-func (r agentRepository) accountable(ctx context.Context) error {
+// accountable refuses a working tree that holds a submodule, an ignored nested repository or a
+// tracked file Git was told not to look at. A receipt records the commit and the changed paths
+// Git reports, so such a file may have changed since the run and the receipt would still look
+// current. The same is true of an ignored file, but there the owner chose to count the receipt
+// and to say that ignored files were not checked (AGT-V1-014, V1-5840): ignored reports that
+// there is one outside Corvint's own files.
+func (r agentRepository) accountable(ctx context.Context) (ignored bool, err error) {
 	unbound := &agenthook.CodedError{Code: agenthook.ReasonReceiptsNotAccountable}
-	ignored := []string{"ls-files", "--others", "--ignored", "--exclude-standard", "-z"}
-	// --directory keeps Git out of large ignored trees.
-	outside, err := r.output(ctx, append(slices.Clone(ignored), "--directory", "--no-empty-directory", "--", ":(top)", ":(top,exclude).corvint")...)
+	list := []string{"ls-files", "--others", "--ignored", "--exclude-standard", "-z"}
+	// --directory keeps Git out of large ignored trees, so a repository nested deeper in an
+	// ignored directory is part of the ignored files that were not checked.
+	outside, err := r.output(ctx, append(slices.Clone(list), "--directory", "--no-empty-directory", "--", ":(top)", ":(top,exclude).corvint")...)
 	if err != nil {
-		return err
+		return false, err
 	}
-	if len(outside) != 0 {
-		return unbound
-	}
-	own, err := r.output(ctx, append(slices.Clone(ignored), "--", ":(top).corvint")...)
+	own, err := r.output(ctx, append(slices.Clone(list), "--", ":(top).corvint")...)
 	if err != nil {
-		return err
+		return false, err
 	}
-	for path := range strings.SplitSeq(strings.TrimSuffix(string(own), "\x00"), "\x00") {
-		if path != "" && !agentOwnIgnored.MatchString(path) {
-			return unbound
+	for path := range strings.SplitSeq(string(outside)+string(own), "\x00") {
+		if path == "" || agentOwnIgnored.MatchString(path) {
+			continue
+		}
+		ignored = true
+		if strings.HasSuffix(path, "/") {
+			if _, err := os.Lstat(filepath.Join(r.root, filepath.FromSlash(path), ".git")); err == nil {
+				return false, unbound
+			}
 		}
 	}
 	tracked, err := r.output(ctx, "ls-files", "--stage", "-v", "-z")
 	if err != nil {
-		return err
+		return false, err
 	}
 	for entry := range strings.SplitSeq(strings.TrimSuffix(string(tracked), "\x00"), "\x00") {
 		// H is a file Git compares with the index. 100 and 120 are a file and a symlink.
 		if entry != "" && !strings.HasPrefix(entry, "H 100") && !strings.HasPrefix(entry, "H 120") {
-			return unbound
+			return false, unbound
 		}
 	}
-	return nil
+	return ignored, nil
 }
 
 // agentBuffer keeps a child's output and fails the write that passes limit.

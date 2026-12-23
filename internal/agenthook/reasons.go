@@ -42,7 +42,7 @@ var reasons = []struct{ Code, Meaning string }{
 	{ReasonPlanInvalid, "corvint affected returned a plan this build cannot read"},
 	{ReasonPathOutsideDiff, "a recorded edit is outside what the Git diff shows, so the plan may miss it"},
 	{ReasonPathsIncomplete, "not every edited path could be recorded"},
-	{ReasonReceiptsNotAccountable, "the working tree has files no receipt covers: Git-ignored files, a submodule, a nested repository or hidden index entries"},
+	{ReasonReceiptsNotAccountable, "the working tree has files no receipt covers: a submodule, a nested repository or hidden index entries"},
 	{ReasonReceiptsUnreadable, "the stored receipts could not be read or checked"},
 	{ReasonRepository, "the repository could not be read"},
 	{ReasonStateUnavailable, "the session state could not be read or written"},
