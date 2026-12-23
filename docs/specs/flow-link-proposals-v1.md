@@ -12,7 +12,7 @@ owner G14 acceptance of the change on 2026-11-18, recorded in PR #235.
 
 ## Agent digest
 - Claim: Propose flow links for human acceptance; only accepted, fresh links may narrow E2E tests.
-- Status: proposed / experimental
+- Status: proposed / experimental; both V1-5842 clarifications are accepted by the owner (2026-12-22, "approved")
 - Exists: Private proposals, terminal acceptance and the canonical-inventory plan join.
 - Blocked on: Owner self-use acceptance and external outcome qualification.
 - Read next: Requirements; Delivery and traceability; Compatibility and rollback.
@@ -234,7 +234,7 @@ Proposal generation reads immutable Git objects. It keeps the highest scores for
 test within the requested flow scope, including ties. It limits comparisons to 16,384 and output
 to 5 MiB. Equal scores sort by canonical test ID and then variation ID.
 
-Clarification (V1-5842, not owner-accepted): how FLP-V1-003 cites static reach that was not
+Clarification (V1-5842, accepted by the owner 2026-12-22): how FLP-V1-003 cites static reach that was not
 measured, and what bounds the measurement.
 
 - The import graph of the commit is built within 1,024 Git operations plus 4 for each file and
@@ -259,8 +259,8 @@ measured, and what bounds the measurement.
 The private profile is `corvint-flow-link-proposals/0`. The writer replaces the worktree's
 `<git-dir>/corvint/flow-link-proposals.json` atomically. The terminal-only command rechecks the
 reviewed records at HEAD, writes the selected records together and preserves other links.
-A missing declaration has zero eligible flow variations. Clarification (V1-5842, not
-owner-accepted): that holds when neither the commit nor the working tree has the file. When only
+A missing declaration has zero eligible flow variations. Clarification (V1-5842,
+accepted by the owner 2026-12-22): that holds when neither the commit nor the working tree has the file. When only
 the working tree has it, or the commit has it as anything but a regular file, propose and accept
 fail, with or without `--flow`, and say which of the two it is. The private proposal file is left as
 it was. A declaration without readable inventory cannot produce a verified candidate set.
