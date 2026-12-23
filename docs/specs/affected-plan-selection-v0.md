@@ -1287,7 +1287,7 @@ outside every other read of `main_test.go`. The two requirements below replace t
   bearing entry or edited declaration. `declaration-compat-check` SHALL accept the trees file's
   string/object value alternatives, reject unknown object members and preserve top-level checks.
 
-- **AFP-V0-3306:** (experimental; proposed, not yet approved by the owner; V1-5528; amends
+- **AFP-V0-3306:** (accepted 2026-12-23 by the owner; V1-5528; delivery experimental; amends
   AFP-V0-3300) `corvint affected --worktree --path PATH` SHALL judge the content predicate of a
   tree on PATH's content at HEAD and in the worktree, also when PATH has no uncommitted change.
   PATH names a path and not a change, so equal listings (AFP-V0-3301) and an equal trees
