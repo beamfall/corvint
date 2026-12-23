@@ -79,7 +79,12 @@ func checkWorkspace(verb, root, file string, named, disabled, discover bool) err
 	}
 	how := "named by --workspace"
 	if !named {
-		how = "discovered at " + workspace.DiscoveryPath + "; --no-workspace runs " + verb + " on --root alone"
+		how = "discovered at " + workspace.DiscoveryPath + noWorkspaceHint(verb)
 	}
 	return &gokernel.Error{Code: "workspace-unsupported", Message: fmt.Sprintf("%s reads only --root and would ignore workspace aliases %s (%s); %s", verb, strings.Join(w.Aliases(), ", "), how, workspaceRemedies[verb])}
+}
+
+// noWorkspaceHint is the part of a discovered workspace's refusal that names the flag to pass.
+func noWorkspaceHint(verb string) string {
+	return "; --no-workspace runs " + verb + " on --root alone"
 }

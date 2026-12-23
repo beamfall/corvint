@@ -23,6 +23,8 @@ const (
 	reviewNextSelection       = "correct or unset " + killswitch.Env + " in the server's environment, then restart corvint mcp"
 	reviewNextTestCommands    = "correct the test command declaration the message names and commit it, then call again"
 	reviewNextOwnership       = "run corvint mcp as the user that owns the repository"
+	reviewNextWorkspace       = "run corvint review --base FULL_SHA --no-workspace in the repository"
+	reviewNextWorkspaceFile   = "correct or remove the workspace declaration the message names, commit the change if the file is tracked, then call again"
 )
 
 // reviewNext is the step that settles err, the refusal a review wrote, or "" when the same call may
@@ -40,6 +42,10 @@ func reviewNext(ctx context.Context, in reviewInvocation, err error) string {
 		return reviewNextTestCommands
 	case "repository-ownership-refused":
 		return reviewNextOwnership
+	case "workspace-unsupported":
+		return reviewNextWorkspace
+	case "workspace-invalid":
+		return reviewNextWorkspaceFile
 	case reviewUnsupported:
 	default:
 		return ""
@@ -84,4 +90,16 @@ func reviewBaseNext(ctx context.Context, in reviewInvocation) string {
 		return reviewNextBaseNotAncestor
 	}
 	return ""
+}
+
+// reviewToolRefusal is err as the tool reports it: the command's refusal, without the advice to pass
+// --no-workspace, which a tool call cannot carry. reviewNext names the command that takes it.
+func reviewToolRefusal(err error) error {
+	var refusal *gokernel.Error
+	if !errors.As(err, &refusal) || refusal.Code != "workspace-unsupported" {
+		return err
+	}
+	reported := *refusal
+	reported.Message = strings.Replace(reported.Message, noWorkspaceHint("review"), "", 1)
+	return &reported
 }

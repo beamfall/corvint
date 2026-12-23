@@ -149,9 +149,13 @@ second implementation. Choices made while building it:
 - `internal-error` is retryable by default, which is wrong for a refusal that repeating the call
   cannot change. For those the tool answers `retryable: false` and names the step in `next`: a dirty
   worktree, an unusable base, a shallow or grafted history, an unknown `CORVINT_SELECTION` value, an
-  invalid test-command file, another owner, and a result over the message limit. Every other refusal
-  stays retryable, an unrecognised one included. Git reports an unknown base as `git-read-failed`,
-  the code of any failed read, so the server asks Git about the base before it calls it final.
+  invalid test-command file, another owner, a workspace declaration, and a result over the message
+  limit. Every other refusal stays retryable, an unrecognised one included. Git reports an unknown
+  base as `git-read-failed`, the code of any failed read, so the server asks Git about the base
+  before it calls it final.
+- A repository with `.corvint/workspace.json` is refused on every call. The tool takes no
+  `--no-workspace` argument, so its message leaves out the advice to pass it, and `next` names
+  `corvint review --no-workspace`. The command's own text is unchanged.
 - `receipt` and `docs_check` come from a client that is not trusted, so the tool is stricter than
   the command: the file must be below the repository root, with no `..`, no symbolic link and no
   special file on the way. Files under `.git/corvint` are allowed. The body shows the name the

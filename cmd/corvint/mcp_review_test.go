@@ -328,3 +328,40 @@ func TestRVEV1010ReviewToolReadsNamesBelowTheRoot(t *testing.T) {
 		t.Errorf("a receipt only below the root: %#v", got)
 	}
 }
+
+// RVE-V1-010, DMF-V1-010, WSD-V0-146: a repository with a workspace declaration is refused on every
+// call, so the refusal is settled. Its message leaves out --no-workspace, which the tool cannot be
+// given; the next step names the command that takes it, and that command answers.
+func TestRVEV1010ReviewToolInAWorkspace(t *testing.T) {
+	root, base := reviewGoRepo(t, nil)
+	refusal := func() (string, map[string]any) {
+		t.Helper()
+		var emitted struct{ Code, Error string }
+		_, _, stderr := review(t, root, base)
+		if err := json.Unmarshal([]byte(stderr), &emitted); err != nil {
+			t.Fatalf("CLI: %v %s", err, stderr)
+		}
+		structured, _ := mcpReview(t, root, nil, map[string]any{"base": base})[0]["structuredContent"].(map[string]any)
+		if structured["code"] != "internal-error" || structured["retryable"] != false || structured["verdict"] != nil {
+			t.Errorf("%s: %#v", emitted.Code, structured)
+		}
+		return emitted.Code + ": " + emitted.Error, structured
+	}
+	shopWrite(t, root, map[string]string{".corvint/workspace.json": "{}\n"})
+	command, value := refusal()
+	if !strings.HasPrefix(command, "workspace-invalid: ") || value["error"] != command ||
+		value["next"] != "correct or remove the workspace declaration the message names, commit the change if the file is tracked, then call again" {
+		t.Errorf("invalid: MCP %#v\nCLI %s", value, command)
+	}
+	shopWrite(t, root, map[string]string{".corvint/workspace.json": `{"profile":"corvint-workspace/0","repos":{"tests":{"root":"/tests"}}}`})
+	shopCommit(t, root, "workspace")
+	command, value = refusal()
+	const flag = "; --no-workspace runs review on --root alone"
+	if !strings.HasPrefix(command, "workspace-unsupported: ") || !strings.Contains(command, flag) || value["error"] != strings.Replace(command, flag, "", 1) ||
+		value["message"] != value["error"] || value["next"] != "run corvint review --base FULL_SHA --no-workspace in the repository" {
+		t.Errorf("unsupported: MCP %#v\nCLI %s", value, command)
+	}
+	if code, body, stderr := review(t, root, base, "--no-workspace"); code == 2 || body.Verdict == "" {
+		t.Errorf("the named command: exit %d %s", code, stderr)
+	}
+}

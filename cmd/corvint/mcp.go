@@ -85,8 +85,9 @@ func mcpAffectedRunner(ctx context.Context, root, base string, stdout, stderr io
 var _ toolgroup.AffectedRunner = mcpAffectedRunner
 
 // mcpReviewRunner answers corvint.review (RVE-V1-010, MTT-V1-005) through the parser and the check
-// of `corvint review` itself, so the body and every refusal are the command's. Each value is joined
-// to its flag, so none can be read as another flag. next is the step that settles a refusal.
+// of `corvint review` itself, so the body and every refusal are the command's (reviewToolRefusal
+// has the one exception). Each value is joined to its flag, so none can be read as another flag.
+// next is the step that settles a refusal.
 func mcpReviewRunner(ctx context.Context, root string, request toolgroup.ReviewRequest, stdout, stderr io.Writer) (exit int, next string) {
 	arguments := []string{"--root", root, "review", "--base=" + request.Base}
 	if request.Ticket != "" {
@@ -100,7 +101,7 @@ func mcpReviewRunner(ctx context.Context, root string, request toolgroup.ReviewR
 	}
 	in, _, err := parseReviewInvocation(arguments)
 	if err != nil {
-		emitError(stderr, err)
+		emitError(stderr, reviewToolRefusal(err))
 		return 2, reviewNext(ctx, in, err)
 	}
 	in.Files = request.Files
