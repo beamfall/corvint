@@ -84,7 +84,7 @@ func entryName(name string) string {
 // runScriptPhases returns the run-script phases of targets, ids of an Xcode
 // project's targets, and raises the entry of an external build tool: its
 // command has no declared inputs, so it is never proven.
-func runScriptPhases(root *affected.Source, bundle string, targets map[string]bool, objects map[string]pbxObject, everyFile []string, frontier map[string]bool) []runScriptPhase {
+func runScriptPhases(root *affected.Source, bundle string, targets map[string]bool, objects map[string]pbxObject, everyFile []string, links linkedSources, frontier map[string]bool) []runScriptPhase {
 	var phases []runScriptPhase
 	for _, owner := range sortedKeys(targets) {
 		target := objects[owner]
@@ -106,7 +106,7 @@ func runScriptPhases(root *affected.Source, bundle string, targets map[string]bo
 				phase.name = label
 			}
 			if readable && phase.directory == "." && sandboxed(target, objects) {
-				phase.reads, phase.proven = declaredInputs(root, fields, everyFile)
+				phase.reads, phase.proven = declaredInputs(root, fields, everyFile, links)
 			}
 			phases = append(phases, phase)
 		}
@@ -210,7 +210,7 @@ func sandboxSettings(list string, objects map[string]pbxObject) (map[string]stri
 // read names another file. The last one stands for what the sandbox lets
 // through: a script may run an undeclared program of the repository and see
 // that an undeclared file exists.
-func declaredInputs(root *affected.Source, fields map[string]any, everyFile []string) ([]string, bool) {
+func declaredInputs(root *affected.Source, fields map[string]any, everyFile []string, links linkedSources) ([]string, bool) {
 	if value, present := fields["alwaysOutOfDate"]; present && value != "0" {
 		return nil, false
 	}
@@ -245,7 +245,7 @@ func declaredInputs(root *affected.Source, fields map[string]any, everyFile []st
 		reads, texts = append(reads, file), append(texts, string(body))
 	}
 	reads = uniqueSorted(reads)
-	return reads, len(undeclaredNames(texts, ".", reads, everyFile, true)) == 0
+	return reads, len(undeclaredNames(texts, ".", reads, everyFile, true)) == 0 && !links.named(texts, ".", reads, true)
 }
 
 func every(values []string, holds func(string) bool) bool {
@@ -378,7 +378,7 @@ func inBuildDirectory(value string) bool {
 // entry then bears, and the target is selected, only when a change touches a
 // read (SATS-V0-775, SATS-V0-776). Every other phase raises the plugin-wide
 // entry.
-func linkRunScriptPhases(root *affected.Source, candidates []candidate, phases []runScriptPhase, frontier map[string]bool) ([]candidate, error) {
+func linkRunScriptPhases(root *affected.Source, candidates []candidate, phases []runScriptPhase, links linkedSources, frontier map[string]bool) ([]candidate, error) {
 	if len(phases) == 0 {
 		return candidates, nil
 	}
@@ -386,7 +386,7 @@ func linkRunScriptPhases(root *affected.Source, candidates []candidate, phases [
 	if err != nil {
 		return nil, err
 	}
-	declared, defect := readPhaseDeclaration(root, phases, everyFile)
+	declared, defect := readPhaseDeclaration(root, phases, everyFile, links)
 	if defect != "" {
 		frontier[FrontierRunScriptDeclaration+":"+defect] = true
 	}
@@ -444,7 +444,7 @@ type declaredPhase struct {
 // defect is a fixed text with an entry's position: the refused input is never
 // repeated. Only the digest of the phase as it stands is added, which is what
 // a reader who checked the phase again has to write.
-func readPhaseDeclaration(root *affected.Source, phases []runScriptPhase, everyFile []string) (map[int][]string, string) {
+func readPhaseDeclaration(root *affected.Source, phases []runScriptPhase, everyFile []string, links linkedSources) (map[int][]string, string) {
 	body, err := root.ReadBounded(RunScriptPhasesPath, maxPhaseDeclarationBytes)
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil, ""
@@ -472,7 +472,7 @@ func readPhaseDeclaration(root *affected.Source, phases []runScriptPhase, everyF
 		previous = key
 		index, defect := entry.match(phases)
 		if defect == "" {
-			defect = entry.defect(root, phases[index], everyFile)
+			defect = entry.defect(root, phases[index], everyFile, links)
 		}
 		if defect != "" {
 			return nil, fmt.Sprintf("phases[%d]: %s", position, defect)
@@ -501,7 +501,7 @@ func (entry declaredPhase) match(phases []runScriptPhase) (int, string) {
 }
 
 // defect returns why the entry cannot vouch for phase.
-func (entry declaredPhase) defect(root *affected.Source, phase runScriptPhase, everyFile []string) string {
+func (entry declaredPhase) defect(root *affected.Source, phase runScriptPhase, everyFile []string, links linkedSources) string {
 	if !validDeclarationText(entry.Reason) {
 		return "invalid reason"
 	}
@@ -525,7 +525,8 @@ func (entry declaredPhase) defect(root *affected.Source, phase runScriptPhase, e
 	if !ok {
 		return "unreadable phase"
 	}
-	if len(undeclaredNames(phase.texts(root, fields, everyFile), phase.directory, entry.Reads, everyFile, false)) != 0 {
+	texts := phase.texts(root, fields, everyFile)
+	if len(undeclaredNames(texts, phase.directory, entry.Reads, everyFile, false)) != 0 || links.named(texts, phase.directory, entry.Reads, false) {
 		return "undeclared path that the phase names"
 	}
 	return ""

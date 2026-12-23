@@ -4,9 +4,11 @@ Change name: `swift-shared-memberships`
 Ticket: V1-5845 (P1): "affected (Swift): a source file in several targets keeps the whole Swift
 suite selected."
 Owning capability spec: `docs/specs/swift-affected-test-understanding-v0.md`, prefix `SATS-V0`
-Requirement IDs this change adds: SATS-V0-790, SATS-V0-791, SATS-V0-792 and SATS-V0-793
-Requirement IDs this change modifies: SATS-V0-009, SATS-V0-764 and SATS-V0-765, whose sentences on
-overlapping membership point to them
+Requirement IDs this change adds: SATS-V0-790, SATS-V0-791, SATS-V0-792, SATS-V0-793, SATS-V0-794,
+SATS-V0-795, SATS-V0-796 and SATS-V0-797
+Requirement IDs this change modifies: SATS-V0-765 (proposed), whose sentence on overlapping
+membership points to them. SATS-V0-797 proposes to amend the sentences of SATS-V0-764 and
+SATS-V0-009; their text stands unchanged until the owner decides
 Owner answers this change implements: none yet; the ticket's acceptance criteria are the input
 Intent status: proposed (written 2026-12-22; only the owner can accept it)
 Delivery status: experimental
@@ -34,6 +36,12 @@ raised `swift:overlapping-target-membership`. Every change to such a file ran th
    (SATS-V0-792).
 4. A membership that is not proven keeps the whole suite, and its entry names the file, the reason
    and the targets (SATS-V0-793).
+5. A symbolic link gives its target the files it leads to, or keeps the whole suite (SATS-V0-794).
+6. A Swift file that an Xcode target copies reaches the target (SATS-V0-795).
+7. An import by the name of a product reaches each target that makes it (SATS-V0-796).
+
+Items 5 to 7 are part of this change because the old overlap entry hid each loss: it kept the whole
+suite selected for files that the plugin never attributed.
 
 ## Impact
 
@@ -52,6 +60,7 @@ raised `swift:overlapping-target-membership`. Every change to such a file ran th
 
 - One source setting on a single target makes every shared file of that project unproven.
 - A count over a limit keeps the whole suite.
+- A link that the plugin cannot place keeps the whole suite.
 
 ## Acceptance evidence
 

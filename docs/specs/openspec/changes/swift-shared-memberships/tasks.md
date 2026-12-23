@@ -17,5 +17,14 @@ Each task names the requirement IDs it delivers and its proof. Tick tasks in ord
       SATS-V0-793. Proof: `go test ./internal/liveverify/affected/swift/ -run SATSV0793`.
 - [x] 3.1 Repeat the probes of the ticket on the application checkout. Requirements: SATS-V0-792.
       Proof: the counts in `docs/build-log/2026-12-22-swift-shared-memberships.md`.
+- [x] 4.1 Follow symbolic links, and keep the whole suite for one that is not placed. Requirements:
+      SATS-V0-794. Proof: `go test ./internal/liveverify/affected/... -run SATSV0794`.
+- [x] 4.2 Reach a target through the Swift files it copies, and keep the whole suite for every
+      synchronized folder. Requirements: SATS-V0-793, SATS-V0-795. Proof:
+      `go test ./internal/liveverify/affected/swift/ -run 'SATSV0795|SynchronizedFolder'`.
+- [x] 4.3 Reach every target that makes an imported product. Requirements: SATS-V0-796. Proof:
+      `go test ./internal/liveverify/affected/swift/ -run SATSV0796`.
+- [x] 4.4 Restore the text of SATS-V0-764 and SATS-V0-009 and propose the change to them apart.
+      Requirements: SATS-V0-797. Proof: the two blocks equal those of the commit before the change.
 - [ ] 3.2 Owner accepts or amends the requirements. Requirements: all. Proof: the owner's recorded
       answer.

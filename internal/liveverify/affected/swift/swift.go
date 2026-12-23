@@ -123,12 +123,16 @@ func (language Language) UnitsSource(root *affected.Source) (affected.Result, er
 	if err != nil {
 		return affected.Result{}, err
 	}
+	links, err := readLinks(root)
+	if err != nil {
+		return affected.Result{}, err
+	}
 	frontier := map[string]bool{}
 	candidates := make([]candidate, 0, 64)
 	var packages []*observedPackage
 	manifestPaths := filterPaths(metadata, func(value string) bool { return path.Base(value) == "Package.swift" })
 	for _, manifest := range manifestPaths {
-		observed, from, observeErr := language.observePackage(root, manifest, files, frontier)
+		observed, from, observeErr := language.observePackage(root, manifest, files, links, frontier)
 		if observeErr != nil {
 			return affected.Result{}, observeErr
 		}
@@ -140,18 +144,19 @@ func (language Language) UnitsSource(root *affected.Source) (affected.Result, er
 	projectPaths := filterPaths(metadata, func(value string) bool { return path.Base(value) == "project.pbxproj" })
 	var phases []runScriptPhase
 	for _, project := range projectPaths {
-		observed, scripts, observeErr := observeProject(root, project, files, metadata, frontier)
+		observed, scripts, observeErr := observeProject(root, project, files, metadata, links, frontier)
 		if observeErr != nil {
 			return affected.Result{}, observeErr
 		}
 		candidates = append(candidates, observed...)
 		phases = append(phases, scripts...)
 	}
-	candidates, err = linkRunScriptPhases(root, candidates, phases, frontier)
+	candidates, err = linkRunScriptPhases(root, candidates, phases, links, frontier)
 	if err != nil {
 		return affected.Result{}, err
 	}
 	detectExternalHarnesses(root, metadata, frontier)
+	links.harnesses(root, frontier)
 	candidates = mergeRepeated(candidates)
 	linkProducts(candidates)
 	linkDeclared(candidates, packages)
@@ -165,6 +170,7 @@ func (language Language) UnitsSource(root *affected.Source) (affected.Result, er
 		manifestSet[manifest] = true
 	}
 	unmapped := filterPaths(files, func(file string) bool { return !claimed[file] && !manifestSet[file] })
+	unmapped = append(unmapped, links.report(manifestPaths, frontier)...)
 	modules := make(map[string][]string, len(candidates))
 	for _, candidate := range candidates {
 		if !candidate.partial {
@@ -390,7 +396,7 @@ type packageTarget struct {
 	exclude  []string
 }
 
-func (language Language) observePackage(root *affected.Source, manifest string, swiftFiles []string, frontier map[string]bool) ([]candidate, *observedPackage, error) {
+func (language Language) observePackage(root *affected.Source, manifest string, swiftFiles []string, links linkedSources, frontier map[string]bool) ([]candidate, *observedPackage, error) {
 	body, err := root.Read(manifest)
 	if err != nil {
 		frontier[FrontierManifestUnresolved] = true
@@ -453,11 +459,11 @@ func (language Language) observePackage(root *affected.Source, manifest string, 
 	if describedOK {
 		from.describedProducts(targets)
 	}
-	candidates := from.binaryTargets(string(body))
+	candidates := from.binaryTargets(string(body), links, frontier)
 	macrosRead := true
 	if !describedOK {
 		var macros []candidate
-		macros, macrosRead = from.macroTargets(root, string(body), targets, everyFile)
+		macros, macrosRead = from.macroTargets(root, string(body), targets, everyFile, links, frontier)
 		candidates = append(candidates, macros...)
 	}
 	if !macrosRead || !from.packagesRead {
@@ -473,13 +479,15 @@ func (language Language) observePackage(root *affected.Source, manifest string, 
 	}
 	for _, target := range targets {
 		from.targets[target.name] = true
-		targetRoot, found := packageTargetRoot(packageDirectory, target, targets, everyFile)
+		targetRoot, found := packageTargetRoot(packageDirectory, target, targets, links.below(everyFile))
 		targetFiles := describedFiles[target.name]
 		if !describedOK {
 			targetFiles = packageTargetFiles(targetRoot, target, swiftFiles)
 		}
+		linked, linkedOthers, linkedMain, placed := links.packageFiles(targetRoot, target)
+		targetFiles = uniqueSorted(slices.Concat(targetFiles, linked))
 		if len(targetFiles) == 0 {
-			observed := nonSwiftTarget(root, packageDirectory, targetRoot, target, productNames[target.name], everyFile, frontier)
+			observed := nonSwiftTarget(root, packageDirectory, targetRoot, target, productNames[target.name], everyFile, links, frontier)
 			observed.from = from
 			if !found {
 				// The target's files are unknown, so a change to one of
@@ -492,9 +500,12 @@ func (language Language) observePackage(root *affected.Source, manifest string, 
 			candidates = append(candidates, observed)
 			continue
 		}
+		if !placed {
+			frontier[FrontierSymlinkedSource] = true
+		}
 		local := map[string]bool{}
 		id := "swift:spm:" + packageDirectory + "/" + target.name
-		unit := affected.Unit{ID: id}
+		unit := affected.Unit{ID: id, PathImports: linkedOthers}
 		if target.kind == "testTarget" {
 			unit.Tests, unit.Sources = splitTestFiles(root, targetFiles, false, frontier)
 		} else {
@@ -510,7 +521,7 @@ func (language Language) observePackage(root *affected.Source, manifest string, 
 		inspectSwiftFiles(root, targetFiles, rawImports, frontier, local)
 		launches, spawns, locates := launchedText(root, targetFiles)
 		candidates = append(candidates, candidate{unit: unit, module: target.name, rawImports: rawImports, priority: 0, frontier: local, declared: target.declared, from: from,
-			executable:  target.kind == "executableTarget" || len(productNames[target.name]) != 0 || (target.kind == "target" && hasMainFile(targetFiles)),
+			executable:  target.kind == "executableTarget" || len(productNames[target.name]) != 0 || (target.kind == "target" && (linkedMain || hasMainFile(targetFiles))),
 			launchNames: productNames[target.name], launches: launches, spawns: spawns, locates: locates})
 	}
 	return candidates, from, nil
@@ -535,7 +546,7 @@ var cLaunchPattern = regexp.MustCompile(`\b(?:posix_spawnp?|exec(?:l|lp|le|v|vp|
 // `publicHeadersPath` say: too much there only widens a selection.
 //
 // A target whose directory was not found keeps its dependencies and no files.
-func nonSwiftTarget(root *affected.Source, packageDirectory, targetRoot string, target packageTarget, launchNames, everyFile []string, frontier map[string]bool) candidate {
+func nonSwiftTarget(root *affected.Source, packageDirectory, targetRoot string, target packageTarget, launchNames, everyFile []string, links linkedSources, frontier map[string]bool) candidate {
 	observed := candidate{module: target.name, rawImports: make(map[string]bool, len(target.dependencies)), declared: target.declared,
 		executable: target.kind == "executableTarget" || len(launchNames) != 0, launchNames: launchNames,
 		frontier: map[string]bool{},
@@ -551,6 +562,16 @@ func nonSwiftTarget(root *affected.Source, packageDirectory, targetRoot string, 
 		below = targetRoot + "/"
 	}
 	observed.unit.PathImports = []string{below + "..."}
+	if links.leave(targetRoot) {
+		frontier[FrontierSymlinkedSource] = true
+	}
+	isMain := func(file string) bool {
+		stem, _, _ := strings.Cut(path.Base(file), ".")
+		return target.kind == "target" && stem == "main"
+	}
+	for _, link := range links {
+		observed.executable = observed.executable || within(link.path, targetRoot) && isMain(link.path)
+	}
 	compiles := false
 	var text strings.Builder
 	for _, file := range everyFile {
@@ -562,9 +583,7 @@ func nonSwiftTarget(root *affected.Source, packageDirectory, targetRoot string, 
 		compiles = compiles || source
 		// SwiftPM builds a regular target with a C-family main file as an
 		// executable, as it does for main.swift.
-		if stem, _, _ := strings.Cut(path.Base(file), "."); target.kind == "target" && stem == "main" {
-			observed.executable = true
-		}
+		observed.executable = observed.executable || isMain(file)
 		if !source && !slices.Contains(cFamilyHeaders, extension) {
 			continue
 		}
@@ -1148,7 +1167,7 @@ var xcodeTargetKinds = []string{"PBXNativeTarget", "PBXAggregateTarget", "PBXLeg
 // (SATS-V0-770); without the unit a change would stop at it silently. It also
 // returns the run-script phases of the test targets and of every target one
 // depends on (SATS-V0-774).
-func observeProject(root *affected.Source, project string, swiftFiles, metadata []string, frontier map[string]bool) ([]candidate, []runScriptPhase, error) {
+func observeProject(root *affected.Source, project string, swiftFiles, metadata []string, links linkedSources, frontier map[string]bool) ([]candidate, []runScriptPhase, error) {
 	body, err := root.Read(project)
 	if err != nil {
 		frontier[FrontierXcodeProjectUnresolved] = true
@@ -1174,6 +1193,11 @@ func observeProject(root *affected.Source, project string, swiftFiles, metadata 
 	productTargets := map[string]string{}
 	targetNames := map[string]int{}
 	for id, object := range objects {
+		if strings.HasPrefix(object.field("isa"), "PBXFileSystemSynchronized") {
+			// Xcode decides what such a folder gives a target, and the folder's
+			// exception set may name a target that does not list the folder.
+			frontier[FrontierXcodeProjectUnresolved] = true
+		}
 		switch object.field("isa") {
 		case "PBXFileReference":
 			fileRefs[id] = object
@@ -1205,6 +1229,14 @@ func observeProject(root *affected.Source, project string, swiftFiles, metadata 
 	settings := sourceSettingsCondition(root, string(body), objects, func(fileRef string) (string, bool) {
 		return resolveProjectFile(projectRoot, fileRef, fileRefs, groupParents, mainGroups, objects, everyFile)
 	})
+	// swiftTree holds the Swift files and the directories above them.
+	swiftTree := slices.Clone(swiftFiles)
+	for _, file := range swiftFiles {
+		for parent := path.Dir(file); parent != "."; parent = path.Dir(parent) {
+			swiftTree = append(swiftTree, parent)
+		}
+	}
+	swiftTree = uniqueSorted(swiftTree)
 	candidates := make([]candidate, 0, 32)
 	// A run-script phase of a target in scripted is a build step whose inputs
 	// may be unknown, not test registration inside one target: a change it
@@ -1294,10 +1326,10 @@ func observeProject(root *affected.Source, project string, swiftFiles, metadata 
 				// C-family plugin's permanent entry, or as an unowned path.
 				if resolved, ok := resolveProjectFile(projectRoot, fileRef, fileRefs, groupParents, mainGroups, objects, everyFile); ok {
 					unit.PathImports = append(unit.PathImports, resolved)
+				} else if links.mayHold(fileRefs[fileRef].field("path")) {
+					frontier[FrontierSymlinkedSource] = true
 				}
 			}
-			// Object ids follow no path order, and two may mean one file.
-			unit.PathImports = uniqueSorted(unit.PathImports)
 		case isTest:
 			unit.Tests, unit.Sources = splitTestFiles(root, paths, isUI, frontier)
 		default:
@@ -1317,33 +1349,56 @@ func observeProject(root *affected.Source, project string, swiftFiles, metadata 
 				}
 			}
 		}
-		var links []string
+		var linkedProducts []string
 		for _, phase := range object.listIDs("buildPhases") {
 			// Xcode finds a dependency from a linked or copied product too.
+			copies := objects[phase].field("isa") != "PBXSourcesBuildPhase"
 			for _, build := range objects[phase].listIDs("files") {
 				product := buildRefs[build]
+				if file, known := fileRefs[product]; known && copies {
+					// The target reads a Swift file it only copies (SATS-V0-795).
+					resolved, ok := resolveProjectFile(projectRoot, product, fileRefs, groupParents, mainGroups, objects, swiftTree)
+					declared := file.field("path")
+					if declared == "" {
+						declared = file.field("name")
+					}
+					folder := strings.HasPrefix(strings.Trim(file.field("lastKnownFileType"), `"`), "folder") ||
+						path.Ext(declared) == "" && file.field("sourceTree") != "BUILT_PRODUCTS_DIR"
+					switch {
+					case ok && strings.HasSuffix(resolved, ".swift"):
+						unit.PathImports = append(unit.PathImports, resolved)
+					case ok:
+						unit.PathImports = append(unit.PathImports, resolved+"/...")
+					case strings.HasSuffix(strings.Trim(declared, `"`), ".swift"):
+						frontier[FrontierXcodeProjectUnresolved] = true
+					case folder && links.mayHold(declared):
+						frontier[FrontierSymlinkedSource] = true
+					}
+				}
 				if target := productTargets[product]; target != "" {
 					if target != name {
 						rawImports[target] = true
 					}
 				} else if fileRefs[product].field("sourceTree") == "BUILT_PRODUCTS_DIR" {
-					links = append(links, productFile(fileRefs[product]))
+					linkedProducts = append(linkedProducts, productFile(fileRefs[product]))
 				}
 				if objects[product].field("isa") == "PBXReferenceProxy" {
 					declared = append(declared, declaredDependency{})
 				}
 			}
 		}
+		// Object ids follow no path order, and two may mean one file.
+		unit.PathImports = uniqueSorted(unit.PathImports)
 		if isUI && !uiHostResolved && !partial {
 			frontier[FrontierXcodeUIHostUnresolved] = true
 		}
 		inspectSwiftFiles(root, paths, rawImports, frontier, local)
 		launches, spawns, _ := launchedText(root, paths)
 		candidates = append(candidates, candidate{unit: unit, module: name, rawImports: rawImports, priority: 1, frontier: local, declared: declared, partial: partial, project: projectBundle, target: id, conditional: conditional,
-			product: productFile(fileRefs[object.fieldID("productReference")]), links: links,
+			product: productFile(fileRefs[object.fieldID("productReference")]), links: linkedProducts,
 			launches: launches, spawns: spawns})
 	}
-	return candidates, runScriptPhases(root, projectBundle, scripted, objects, everyFile, frontier), nil
+	return candidates, runScriptPhases(root, projectBundle, scripted, objects, everyFile, links, frontier), nil
 }
 
 // productFile returns the file name of a product reference, or empty.
@@ -1792,7 +1847,7 @@ func detectExternalHarnesses(root *affected.Source, metadata []string, frontier 
 			frontier[FrontierMaestroExternal] = true
 			return fs.SkipAll
 		}
-		if entry.Type().IsRegular() && (strings.HasSuffix(entry.Name(), ".yaml") || strings.HasSuffix(entry.Name(), ".yml")) {
+		if entry.Type()&fs.ModeSymlink != 0 || entry.Type().IsRegular() && (strings.HasSuffix(entry.Name(), ".yaml") || strings.HasSuffix(entry.Name(), ".yml")) {
 			frontier[FrontierMaestroExternal] = true
 		}
 		return nil

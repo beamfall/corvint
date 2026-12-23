@@ -150,7 +150,7 @@ func (s *Source) FilesIncluding(accept func(relative, name string) bool, include
 			if s.record != nil {
 				visit = func(relative string) { s.record.path(s.root, relative, false) }
 			}
-			shared.files, shared.bounded, shared.err = walkSourceFilesContext(s.ctx, s.root, acceptEveryName, included, visit, s, IncludedDirectoryBound, false)
+			shared.files, shared.bounded, shared.err = walkSourceFilesContext(s.ctx, s.root, acceptEveryName, included, visit, s, IncludedDirectoryBound, false, &shared.links)
 		} else {
 			shared.files, shared.bounded, shared.err = walkSourceFS(s.fsys, acceptEveryName, included, IncludedDirectoryBound, false)
 		}
@@ -221,7 +221,7 @@ func (s *Source) IncludedNamesComplete(named func(name string) bool, claim func(
 		if s.record != nil {
 			visit = func(relative string) { s.record.path(s.root, relative, false) }
 		}
-		found, _, err = walkSourceFilesContext(ctx, s.root, named, included, visit, checkouts, MaxWalkEntries, true)
+		found, _, err = walkSourceFilesContext(ctx, s.root, named, included, visit, checkouts, MaxWalkEntries, true, nil)
 	}
 	if cancelled := s.cancelled(); cancelled != nil {
 		return false, cancelled
@@ -512,6 +512,32 @@ func (s *Source) LinkedEntries(directory string, accept func(name string) bool) 
 	return linksOut, nil
 }
 
+// Links names every symbolic link of the tree that Files drops, whatever its
+// name, in walk order (SATS-V0-794). A listed directory is recorded with the
+// walk, so an added or removed link invalidates a graph cache entry. An
+// immutable tree source answers nil: its walk refuses every non-regular entry.
+func (s *Source) Links() (linksOut []string, errOut error) {
+	if err := s.stopped(); err != nil {
+		return nil, err
+	}
+	if s == nil {
+		return nil, ErrInvalidLanguage
+	}
+	if s.fsys != nil {
+		return nil, nil
+	}
+	if s.ctx == nil {
+		_, _, err := walkSourceFilesContext(context.Background(), s.root, acceptEveryName, nil, nil, nil, IncludedDirectoryBound, false, &linksOut)
+		return linksOut, err
+	}
+	if _, err := s.Files(func(_, _ string) bool { return false }); err != nil {
+		return nil, err
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return slices.Clone(s.walks[""].links), nil
+}
+
 // LinkTarget resolves the symbolic link relative, following every link, to the
 // repository-relative slash path of the regular file it names (TSP-V0-721). The
 // link is recorded followed, so a retargeted link or an edited target
@@ -519,30 +545,42 @@ func (s *Source) LinkedEntries(directory string, accept func(name string) bool) 
 // that is not a regular file and any resolution failure answer ok false, as does
 // an immutable tree source, which has no on-disk links.
 func (s *Source) LinkTarget(relative string) (target string, ok bool) {
-	if s == nil || s.fsys != nil || s.stopped() != nil || !fs.ValidPath(relative) || relative == "." {
+	target, directory, ok := s.LinkedPath(relative)
+	if !ok || directory {
 		return "", false
+	}
+	return target, true
+}
+
+// LinkedPath is LinkTarget for a link that may also name a directory, which
+// can be the root, "." (SATS-V0-794). A target that is neither a regular file
+// nor a directory answers ok false.
+func (s *Source) LinkedPath(relative string) (target string, directory, ok bool) {
+	if s == nil || s.fsys != nil || s.stopped() != nil || !fs.ValidPath(relative) || relative == "." {
+		return "", false, false
 	}
 	s.record.path(s.root, relative, true)
 	realRoot, err := filepath.EvalSymlinks(s.root)
 	if err != nil {
-		return "", false
+		return "", false, false
 	}
 	resolved, err := filepath.EvalSymlinks(filepath.Join(s.root, filepath.FromSlash(relative)))
 	if err != nil {
-		return "", false
+		return "", false, false
 	}
-	if info, err := os.Stat(resolved); err != nil || !info.Mode().IsRegular() {
-		return "", false
+	info, err := os.Stat(resolved)
+	if err != nil || !info.Mode().IsRegular() && !info.IsDir() {
+		return "", false, false
 	}
 	inside, err := filepath.Rel(realRoot, resolved)
 	if err != nil {
-		return "", false
+		return "", false, false
 	}
 	inside = filepath.ToSlash(inside)
-	if inside == "." || inside == ".." || strings.HasPrefix(inside, "../") || !fs.ValidPath(inside) {
-		return "", false
+	if inside == ".." || strings.HasPrefix(inside, "../") || !fs.ValidPath(inside) {
+		return "", false, false
 	}
-	return inside, true
+	return inside, info.IsDir(), true
 }
 
 // ResolvesToDependency reports whether the existing path relative resolves on disk, following

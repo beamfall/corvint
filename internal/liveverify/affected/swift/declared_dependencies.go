@@ -248,11 +248,27 @@ func mergeRepeated(candidates []candidate) []candidate {
 // that makes a product of the file name it links or copies (SATS-V0-770): a
 // workspace names a sibling project's framework by a plain file reference. A
 // name no other target makes is a dependency on something not observed.
+//
+// The product also names the module by default, so an import of that name gives
+// an edge to each target that makes it: two platform targets of one framework
+// share a product and no target name (SATS-V0-796).
 func linkProducts(candidates []candidate) {
 	producers := map[string][]int{}
+	makers := map[string][]string{}
 	for index, candidate := range candidates {
 		if candidate.project != "" {
 			producers[candidate.product] = append(producers[candidate.product], index)
+			if name := path.Base(candidate.product); candidate.product != "" {
+				module := moduleIdentifier(strings.TrimSuffix(name, path.Ext(name)))
+				makers[module] = append(makers[module], candidate.module)
+			}
+		}
+	}
+	for _, candidate := range candidates {
+		for _, name := range sortedKeys(candidate.rawImports) {
+			for _, maker := range makers[moduleIdentifier(name)] {
+				candidate.rawImports[maker] = true
+			}
 		}
 	}
 	link := func(index int, product string) bool {
@@ -444,7 +460,7 @@ func (observed *observedPackage) describedProducts(targets []packageTarget) {
 // binaryTargets returns a unit for each binary target with a path, with an edge
 // to every unit that owns a file below it: the C-family plugin owns the headers
 // of a framework. A binary target behind a URL is fixed content and has none.
-func (observed *observedPackage) binaryTargets(manifest string) []candidate {
+func (observed *observedPackage) binaryTargets(manifest string, links linkedSources, frontier map[string]bool) []candidate {
 	text := swiftWithoutComments(manifest)
 	var candidates []candidate
 	eachCall(text, swiftCodeMask(text), func(_, body string) {
@@ -458,6 +474,9 @@ func (observed *observedPackage) binaryTargets(manifest string) []candidate {
 		case !literal || !affected.ValidRelativePath(directory) || directory == ".":
 			observed.unread[name] = true
 		default:
+			if links.leave(directory) {
+				frontier[FrontierSymlinkedSource] = true
+			}
 			observed.targets[name] = true
 			candidates = append(candidates, candidate{module: name, rawImports: map[string]bool{}, frontier: map[string]bool{},
 				unit: affected.Unit{ID: "swift:spm:" + observed.directory + "/" + name, PathImports: []string{directory + "/..."}}})
@@ -470,7 +489,7 @@ func (observed *observedPackage) binaryTargets(manifest string) []candidate {
 // change to a target it depends on still reaches the targets that use it. Its
 // own Swift files stay unmapped (SATS-V0-770). It reports false when a macro
 // declaration was not read.
-func (observed *observedPackage) macroTargets(root *affected.Source, manifest string, targets []packageTarget, everyFile []string) ([]candidate, bool) {
+func (observed *observedPackage) macroTargets(root *affected.Source, manifest string, targets []packageTarget, everyFile []string, links linkedSources, frontier map[string]bool) ([]candidate, bool) {
 	text := swiftWithoutComments(manifest)
 	var candidates []candidate
 	read := true
@@ -480,9 +499,12 @@ func (observed *observedPackage) macroTargets(root *affected.Source, manifest st
 		if target.name == "" {
 			return
 		}
-		targetRoot, found := packageTargetRoot(observed.directory, target, targets, everyFile)
+		targetRoot, found := packageTargetRoot(observed.directory, target, targets, links.below(everyFile))
 		read = read && found
-		macro := nonSwiftTarget(root, observed.directory, targetRoot, target, nil, everyFile, map[string]bool{})
+		macro := nonSwiftTarget(root, observed.directory, targetRoot, target, nil, everyFile, nil, map[string]bool{})
+		if targetRoot != "" && links.leave(targetRoot) {
+			frontier[FrontierSymlinkedSource] = true
+		}
 		macro.from, macro.partial = observed, true
 		candidates = append(candidates, macro)
 	}, "macro")

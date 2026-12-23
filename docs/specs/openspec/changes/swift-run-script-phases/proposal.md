@@ -4,8 +4,10 @@ Change name: `swift-run-script-phases`
 Ticket: V1-5841 (P1): "Swift: a run-script build phase on a test host keeps the whole Swift suite
 selected, and the unknown does not name its target."
 Owning capability spec: `docs/specs/swift-affected-test-understanding-v0.md`, prefix `SATS-V0`
-Requirement IDs this change adds: SATS-V0-774, SATS-V0-775, SATS-V0-776 and SATS-V0-777
-Requirement IDs this change modifies: SATS-V0-764, whose run-script sentence points to them
+Requirement IDs this change adds: SATS-V0-774, SATS-V0-775, SATS-V0-776, SATS-V0-777 and
+SATS-V0-778
+Requirement IDs this change modifies: none. SATS-V0-778 proposes to amend the run-script sentence
+of accepted SATS-V0-764; that text stands unchanged until the owner decides
 Owner answers this change implements: none yet; the ticket's acceptance criteria are the input
 Intent status: proposed (written 2026-12-22; only the owner can accept it)
 Delivery status: experimental (tasks 1.1 to 2.3; the measurement of task 3.1 is open)
@@ -47,6 +49,7 @@ and runs the whole Swift suite, and the entry does not say which phase to look a
 - Reading what a script does, and running it.
 - External build system targets, build rules and scheme actions.
 - Proofs through `.xcconfig` files or for a project below the repository root.
+- Comparing the names in a script without regard to case (a known limit of SATS-V0-775).
 
 ## Failure modes
 

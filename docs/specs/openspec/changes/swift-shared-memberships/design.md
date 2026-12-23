@@ -42,6 +42,24 @@ site file, which could close it.
 plan. The application checkout has at most six targets for one file. Past the target limit the
 first target keeps the file, which is the rule before this change, and the entry widens the plan.
 
+### D7: a link is followed, not only reported (SATS-V0-794)
+
+An entry for every link would be simpler. It would also keep the whole suite for each project that
+links one file. The target owns what the link leads to, since the change stands at that path. The
+entry stays for a link that the plugin cannot follow to files it knows. It is plugin-wide, because a
+plan for the other path reaches no target that could bear it.
+
+### D8: a copied file is read, not compiled (SATS-V0-795)
+
+Ownership would claim that the target compiles the file and could raise the overlap entry for it.
+A path import gives the same selection and claims less.
+
+### D9: an import may name a product (SATS-V0-796)
+
+Two platform targets often make one framework under one product name. An edge to both is the rule
+the plugin already has for an ambiguous import. An entry instead would keep the whole suite for
+every project of that shape.
+
 ## Failure modes
 
 - A condition the plugin does not know about, such as a setting on a command line, is not detected.

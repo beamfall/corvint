@@ -3,6 +3,9 @@ package swift
 
 import (
 	"fmt"
+	"os"
+	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -11,12 +14,15 @@ import (
 )
 
 // sharedTarget is one target of sharedProject: its files, the targets it
-// depends on, and extra fields of the build file of a source.
+// depends on, extra fields of the build file of a source, the files of its
+// resources phase, and the file name of its product.
 type sharedTarget struct {
-	name   string
-	files  []string
-	needs  []string
-	fields map[string]string
+	name    string
+	files   []string
+	needs   []string
+	fields  map[string]string
+	copies  []string
+	product string
 }
 
 // sharedTargets are three frameworks, two of which compile Shared.swift, and
@@ -68,6 +74,21 @@ func sharedProject(t *testing.T, targets []sharedTarget, extra string, files map
 			needs += dependency + ", "
 			fmt.Fprintf(&objects, "%s = { isa = PBXTargetDependency; target = %s; };\n", dependency, id("target", need))
 		}
+		var copies, product string
+		for _, file := range target.copies {
+			if !seen[file] {
+				seen[file] = true
+				references.WriteString(id("file", file) + ", ")
+				fmt.Fprintf(&objects, "%s = { isa = PBXFileReference; path = %s; sourceTree = \"<group>\"; };\n", id("file", file), file)
+			}
+			copies += id("copy "+target.name, file) + ", "
+			fmt.Fprintf(&objects, "%s = { isa = PBXBuildFile; fileRef = %s; };\n", id("copy "+target.name, file), id("file", file))
+		}
+		fmt.Fprintf(&objects, "%s = { isa = PBXResourcesBuildPhase; files = (%s); };\n", id("resources", target.name), copies)
+		if target.product != "" {
+			product = "productReference = " + id("product", target.name) + "; "
+			fmt.Fprintf(&objects, "%s = { isa = PBXFileReference; path = %s; sourceTree = BUILT_PRODUCTS_DIR; };\n", id("product", target.name), target.product)
+		}
 		kind := "framework"
 		if strings.HasSuffix(target.name, "Tests") {
 			kind = "bundle.unit-test"
@@ -75,8 +96,8 @@ func sharedProject(t *testing.T, targets []sharedTarget, extra string, files map
 				strings.ReplaceAll(schemeFixture(id("target", target.name)), "Fixture.xcodeproj", "App.xcodeproj")
 		}
 		fmt.Fprintf(&objects, "%s = { isa = PBXSourcesBuildPhase; files = (%s); };\n", id("phase", target.name), builds)
-		fmt.Fprintf(&objects, "%s = { isa = PBXNativeTarget; buildPhases = (%s, ); dependencies = (%s); name = %s; productType = \"com.apple.product-type.%s\"; };\n",
-			id("target", target.name), id("phase", target.name), needs, target.name, kind)
+		fmt.Fprintf(&objects, "%s = { isa = PBXNativeTarget; buildPhases = (%s, %s, ); dependencies = (%s); %sname = %s; productType = \"com.apple.product-type.%s\"; };\n",
+			id("target", target.name), id("phase", target.name), id("resources", target.name), needs, product, target.name, kind)
 	}
 	fmt.Fprintf(&objects, "%s = { isa = PBXProject; mainGroup = %s; };\n", id("project", ""), id("group", ""))
 	fmt.Fprintf(&objects, "%s = { isa = PBXGroup; children = (%s); sourceTree = \"<group>\"; };\n", id("group", ""), references.String()+strings.Repeat("F", 24)+", ")
@@ -317,4 +338,74 @@ func TestOverlapEntryIsPlainText_SATSV0793(t *testing.T) {
 	if want := FrontierOverlappingMembership + ":2 targets compile a_b_c_d__.swift (platform filter): swift:spm:./A, swift:spm:Kit/B"; got != want {
 		t.Errorf("entry %q, want %q", got, want)
 	}
+}
+
+// SATS-V0-793: the exception set of a synchronized folder may give its files to
+// a target that does not list the folder, so the folder's objects keep the
+// whole suite whether or not a target lists it.
+func TestSynchronizedFolderWithoutAListingTarget_SATSV0793(t *testing.T) {
+	third := regexp.MustCompile(`([0-9A-F]{24}) = \{ isa = PBXNativeTarget;[^}]*name = Third;`)
+	for name, object := range map[string]string{
+		"exception set": "isa = PBXFileSystemSynchronizedBuildFileExceptionSet; membershipExceptions = (Shared.swift, ); target = THIRD;",
+		"folder":        "isa = PBXFileSystemSynchronizedRootGroup; path = Folder; sourceTree = \"<group>\";",
+	} {
+		t.Run(name, func(t *testing.T) {
+			root := sharedProject(t, sharedTargets(), strings.Repeat("E", 24)+" = { "+object+" };\n", nil)
+			project := filepath.Join(root, "App.xcodeproj", "project.pbxproj")
+			body, err := os.ReadFile(project)
+			if err != nil {
+				t.Fatal(err)
+			}
+			id := third.FindSubmatch(body)
+			if id == nil {
+				t.Fatal("the project has no target Third")
+			}
+			writeTree(t, root, map[string]string{"App.xcodeproj/project.pbxproj": strings.Replace(string(body), "THIRD", string(id[1]), 1)})
+			if _, plan := selectedSwift(t, root, "Shared.swift"); !bears(plan, FrontierXcodeProjectUnresolved) {
+				t.Errorf("unknown %+v", plan.Unknown)
+			}
+		})
+	}
+}
+
+// SATS-V0-795: a target that copies a Swift file as a resource reads it, so a
+// change to the file selects its tests beside those of the targets that
+// compile it. One that is not found keeps the whole suite.
+func TestCopiedSwiftFileReachesTheTarget_SATSV0795(t *testing.T) {
+	first, second, third := testTarget("FirstTests"), testTarget("SecondTests"), testTarget("ThirdTests")
+	targets := sharedTargets()
+	targets[5].copies = []string{"Shared.swift"}
+	root := sharedProject(t, targets, "", nil)
+	narrows(t, root, "Shared.swift", first, second, third)
+	narrows(t, root, "Third.swift", third)
+
+	// A folder reference copies every file below it.
+	targets = sharedTargets()
+	targets[0].files = append(targets[0].files, "Shapes/Round/Circle.swift")
+	targets[5].copies = []string{"Shapes"}
+	narrows(t, sharedProject(t, targets, "", nil), "Shapes/Round/Circle.swift", first, third)
+
+	targets = sharedTargets()
+	targets[5].copies = []string{"Missing.swift"}
+	if _, plan := selectedSwift(t, sharedProject(t, targets, "", nil), "Shared.swift"); !bears(plan, FrontierXcodeProjectUnresolved) {
+		t.Errorf("unknown %+v", plan.Unknown)
+	}
+}
+
+// SATS-V0-796: two platform targets make one framework, and a test imports it
+// by the name of the product, which is the name of neither target. The project
+// declares no dependency, so the import is the only edge.
+func TestImportByProductNameReachesEachMaker_SATSV0796(t *testing.T) {
+	targets := []sharedTarget{
+		{name: "KitiOS", files: []string{"Shared.swift", "Phone.swift"}, product: "Kit.framework"},
+		{name: "KitmacOS", files: []string{"Shared.swift", "Desk.swift"}, product: "Kit.framework"},
+		{name: "Other", files: []string{"Other.swift"}, product: "Other.framework"},
+		{name: "MacTests", files: []string{"MacTests.swift"}, product: "MacTests.xctest"},
+		{name: "OtherTests", files: []string{"OtherTests.swift"}, needs: []string{"Other"}, product: "OtherTests.xctest"},
+	}
+	root := sharedProject(t, targets, "", map[string]string{"MacTests.swift": "import Testing\nimport Kit\n@Test func value() {}\n"})
+	for _, dirty := range []string{"Shared.swift", "Desk.swift", "Phone.swift"} {
+		narrows(t, root, dirty, testTarget("MacTests"))
+	}
+	narrows(t, root, "Other.swift", testTarget("OtherTests"))
 }

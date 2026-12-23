@@ -48,3 +48,62 @@ nothing, a second target of one package or a count over a limit MUST raise
 - **WHEN** `Shared.swift` changes
 - **THEN** the plan is `UNKNOWN`
 - **AND** its entry names `Shared.swift`, `platform filter`, `First` and `Second`
+
+#### Scenario: A synchronized folder that no target lists
+
+- **GIVEN** a project with a synchronized folder whose exception set names a target, and no target
+  that lists the folder
+- **WHEN** a Swift file of the project changes
+- **THEN** the plan is `UNKNOWN`
+
+### Requirement: SATS-V0-794 A symbolic link does not hide a source
+
+A SwiftPM target MUST own each Swift file that it reads through a link below its directory, by the
+path the file really has. A link there that the plugin cannot place MUST raise
+`swift:symlinked-source-unattributed` for the whole plugin.
+
+#### Scenario: A file of another target
+
+- **GIVEN** `Sources/Second/Shared.swift`, a link to `Sources/First/Shared.swift`
+- **WHEN** `Sources/First/Shared.swift` changes
+- **THEN** the tests of `First` and of `Second` are selected
+
+#### Scenario: A link that dangles
+
+- **GIVEN** a link in `Sources/Second` that leads to no file
+- **WHEN** a source of `First` changes
+- **THEN** the plan is `UNKNOWN`
+
+### Requirement: SATS-V0-795 A copied Swift file reaches its target
+
+An Xcode target that lists a Swift file outside its compile phase MUST be reached by a change to
+that file, and MUST NOT own it.
+
+#### Scenario: A Swift file in the resources phase
+
+- **GIVEN** `Third`, which copies `Shared.swift` as a resource
+- **WHEN** `Shared.swift` changes
+- **THEN** the tests of `Third` are selected
+
+### Requirement: SATS-V0-796 An import may name a product
+
+An import MUST add an edge to each Xcode target whose product file makes a module of that name.
+
+#### Scenario: One framework for two platforms
+
+- **GIVEN** two targets that both make `Kit.framework`, and a test with `import Kit` and no declared
+  dependency
+- **WHEN** a source of either target changes
+- **THEN** the test is selected
+
+### Requirement: SATS-V0-797 Proposed amendment: a proven overlap is not a frontier
+
+This amends SATS-V0-764 and SATS-V0-009 and is not accepted. Only an overlapping membership that is
+not proven MUST be a frontier, on each target that compiles the path.
+
+#### Scenario: The owner has not decided
+
+- **GIVEN** a file that two targets compile without a condition
+- **WHEN** the file changes
+- **THEN** the experimental code raises no overlap entry
+- **AND** the text of SATS-V0-764 and SATS-V0-009 still lists the overlap as a frontier

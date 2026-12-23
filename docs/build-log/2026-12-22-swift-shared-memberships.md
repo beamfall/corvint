@@ -1,6 +1,6 @@
 # 2026-12-22: A file belongs to every Swift target that compiles it
 
-Ticket V1-5845, `SATS-V0-790` to `SATS-V0-793`. The change is
+Ticket V1-5845, `SATS-V0-790` to `SATS-V0-797`. The change is
 `docs/specs/openspec/changes/swift-shared-memberships`.
 
 A fixture with one file in two targets reproduced the report. The plugin kept the first target,
@@ -91,3 +91,32 @@ report of uncovered units.
 
 After that repair the 36 probe plans were made again and did not change. The 20 further plans of the
 fault check were not made again.
+
+## Files that the old entry had hidden (2026-12-23)
+
+A review found tests that the new plan missed. The overlap entry of each shared file had kept the
+whole suite selected, and so covered files that the plugin never attributed to a target.
+
+- **Symbolic links.** The source walk drops them, while SwiftPM compiles what they lead to. A target
+  now owns the Swift files behind a link below its directory. A link the plugin cannot place raises
+  `swift:symlinked-source-unattributed` for the whole plugin. An entry for every link was the
+  simpler choice. It was not taken, because one linked file would then keep the whole suite.
+- **Other readers of the file list.** C-family, macro and binary targets, default target
+  directories, manifests and projects, Xcode references, run-script phases and the Maestro and
+  Appium search all read the same list. Each now follows a link or keeps an unknown.
+- **Synchronized folders.** The entry was raised only for a target that lists the folder. A folder's
+  exception set can name another target, so any such object in a project now raises it.
+- **Copied Swift files.** A target whose resources phase lists a Swift file now has an edge to it.
+- **Imports by product name.** Two platform targets of one framework share a product name. An import
+  of that name now reaches both without a declared dependency.
+
+The accepted text of `SATS-V0-764`, and `SATS-V0-009`, are back as they were. The changes to them
+are the proposed amendments `SATS-V0-778` and `SATS-V0-797`. The experimental code follows the
+amendments before the owner has decided on them.
+
+Checks on this round. Each of 48 rules was broken once, and each break failed a test. A first run
+left 11 breaks unseen. New tests closed them, and two pieces of code that no input could reach were
+removed. The 36 application probes were made again with the final code. The result is the same: 5 of
+23 source targets narrow, and so do the watch application and all 12 test directories. An
+independent reader of the manifest and the project file found no missed test target in the 36 plans.
+SwiftPM's own treatment of links was not run.
