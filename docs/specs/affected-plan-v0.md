@@ -4020,10 +4020,11 @@ selected as a reader with no check, while the tests that import it were not sele
   Non-goals: rewriting the repository's ignore file; a hint for a graph built from a file system
   with no disk root. Failure modes: a failed `Lstat`, an invalid path or no disk root gives no
   hint, never a changed plan. Rollback: drop `symlinkHints`, the `Hint` field and `Graph.root`.
-- **AFP-V0-495:** (experimental under the owner's standing lane auto-accept (2026-10-11); V1-2666, GitHub #1751)
-  Amending `AFP-V0-021`'s rule that a path-literal or path-glob reader is not traversed to its
-  dependents, a selected reader that holds no test MUST be traversed when the dirty path it names
-  is owned by no unit. There are three parts.
+- **AFP-V0-495:** (experimental under the owner's standing lane auto-accept (2026-10-11); V1-2666,
+  GitHub #1751; amended 2026-12-23 by the owner (V1-5801; see `TJAA-V0-1187`)) Amending
+  `AFP-V0-021`'s rule that a path-literal or path-glob reader is not traversed to its dependents, a
+  selected reader that holds no test MUST be traversed when the dirty path it names is owned by no
+  unit. There are three parts.
   - (1) The reach step runs the reader rule once more over only the unowned dirty paths, starts
     from the test-less readers it finds, and adds the units that depend on them and the tests
     that use those, as for a changed unit, each with a `DEPENDENCY_PATH` witness whose chain

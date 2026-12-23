@@ -393,3 +393,5 @@ before, and it can only add an unknown, so it stays and the requirement now says
 - **Two odd line breaks are stated as limits** of `TJAA-V0-1188`: a `\` that splits a script name in
   a quoted YAML value, and one that splits the name `vitest` in a shell file. Nobody writes these by
   habit, and joining lines before every rule would change what each rule reads.
+
+2026-12-23: the owner accepted all six parts of the web test selection wording (V1-5844, V1-5270, V1-5801).

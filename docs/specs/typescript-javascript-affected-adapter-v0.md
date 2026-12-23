@@ -49,37 +49,38 @@ exact command execution, config interpretation, cancellation, and full-CI recall
   WebdriverIO, TestCafe, Nightwatch, Detox, legacy Storybook test-runner, and Storybook's Vitest
   addon MUST remain distinct runner identities. A Puppeteer import MUST identify browser automation,
   not invent a runner; its host runner remains authoritative.
-- `TJAA-V0-005`: Static relative `import`, re-export, and `require` edges MUST resolve extensionless,
+- `TJAA-V0-005`: (amended 2026-12-23 by the owner (V1-5801)) Static relative `import`, re-export, and `require` edges MUST resolve extensionless,
   explicit-extension, and directory-index forms to observed file units. Missing relative edges,
   computed loading, path aliases, executable discovery configuration, and unparsed source MUST add a
-  deterministic language frontier. A dynamic `import` call MUST count as computed loading whatever
-  whitespace or comments separate `import` from its parenthesis, except as `TJAA-V0-034` scopes
-  type-position import types and literal text. When scanning for comments and
-  `require`, each `${...}` substitution in a template literal MUST be scanned as code while the
-  template's literal text stays opaque. A plain `'`- or `"`-quoted token that crosses a line in a
-  `.jsx` or `.tsx` source, or whose delimiter does not follow a statically recognized JavaScript or
-  TypeScript literal-opening context there, MUST raise `typescript:unparsed-source`, because V0
-  cannot distinguish it safely from apostrophes or quotes in JSX text. Recognized contexts are the
-  start of a line; the punctuators `( [ = { , : ; ! ? & | + - * % ^ ~`; `=>`; and the keywords
-  `as`, `await`, `case`, `default`, `delete`, `do`, `else`, `export`, `from`, `import`, `in`,
-  `instanceof`, `new`, `of`, `return`, `throw`, `typeof`, `void`, and `yield`. Even after one of
-  those contexts, a quoted token spanning an identifier-token `require` MUST raise the same
-  frontier rather than hide a possible JSX-text delimiter. A `/` that is not a comment start MUST
-  read as one regular-expression literal, whose
-  quotes and backticks open nothing, only when it closes on its line and follows nothing or one of
-  `( , = : [ & | ? { ; ~ ^ % *` (whitespace ignored); every other `/` reads as division.
-  A line-leading `/// <reference path="...">` directive MUST resolve as a relative edge, its path
-  read relative to the file whether or not it starts with `./`.
-  (proposed, decision 0398; V1-0283) A bare import whose package (`@scope/name` or `name`, the
-  first one or two path segments) is the `name` of a `package.json` in the repository MUST NOT be
-  a frontier by that fact alone: it resolves to one unit `typescript:workspace:<directory>` per
-  such `package.json` directory, built only when something imports it, which imports every source
-  unit inside that directory. The importer gets an edge to that unit, so a change to any source of
-  the package reaches a test in another workspace package that imports it by name. The edge set is
-  a superset of what the package entry (`main`, `exports`, subpath imports) can reach, because V0
-  does not resolve entries. A named package with no source unit inside its directory, or with more
-  than 20,000, MUST keep `typescript:path-alias-unresolved`, so a test that imports it is never
-  claimed covered. Rollback restores the frontier for every workspace-package import.
+  deterministic language frontier. A dynamic `import` call whose only argument is one quoted string
+  literal MUST be an edge to the module it names (`TJAA-V0-1180`). Every other dynamic `import` call
+  MUST count as computed loading, except as `TJAA-V0-034` scopes type-position import types and
+  literal text. Whitespace or comments between `import` and its parenthesis change neither answer.
+  When scanning for comments and `require`, each `${...}` substitution in a template literal MUST be
+  scanned as code while the template's literal text stays opaque. A plain `'`- or `"`-quoted token
+  that crosses a line in a `.jsx` or `.tsx` source, or whose delimiter does not follow a statically
+  recognized JavaScript or TypeScript literal-opening context there, MUST raise
+  `typescript:unparsed-source`, because V0 cannot distinguish it safely from apostrophes or quotes
+  in JSX text. Recognized contexts are the start of a line; the punctuators `( [ = { , : ; ! ? & | +
+  - * % ^ ~`; `=>`; and the keywords `as`, `await`, `case`, `default`, `delete`, `do`, `else`,
+  `export`, `from`, `import`, `in`, `instanceof`, `new`, `of`, `return`, `throw`, `typeof`, `void`,
+  and `yield`. Even after one of those contexts, a quoted token spanning an identifier-token
+  `require` MUST raise the same frontier rather than hide a possible JSX-text delimiter. A `/` that
+  is not a comment start MUST read as one regular-expression literal, whose quotes and backticks
+  open nothing, only when it closes on its line and follows nothing or one of `( , = : [ & | ? { ; ~
+  ^ % *` (whitespace ignored); every other `/` reads as division. A line-leading `/// <reference
+  path="...">` directive MUST resolve as a relative edge, its path read relative to the file whether
+  or not it starts with `./`. (proposed, decision 0398; V1-0283) A bare import whose package
+  (`@scope/name` or `name`, the first one or two path segments) is the `name` of a `package.json` in
+  the repository MUST NOT be a frontier by that fact alone: it resolves to one unit
+  `typescript:workspace:<directory>` per such `package.json` directory, built only when something
+  imports it, which imports every source unit inside that directory. The importer gets an edge to
+  that unit, so a change to any source of the package reaches a test in another workspace package
+  that imports it by name. The edge set is a superset of what the package entry (`main`, `exports`,
+  subpath imports) can reach, because V0 does not resolve entries. A named package with no source
+  unit inside its directory, or with more than 20,000, MUST keep `typescript:path-alias-unresolved`,
+  so a test that imports it is never claimed covered. Rollback restores the frontier for every
+  workspace-package import.
 - `TJAA-V0-006`: Owned framework config MUST be an affecting source unit for every governed test.
   Non-owned manifests/config and project, environment, loader, permission, browser, device, tag, or
   setup values that this observer cannot reconstruct MUST remain unknown. Recognized Mocha
@@ -432,21 +433,23 @@ exact command execution, config interpretation, cancellation, and full-CI recall
     because an added export can still run code at load time.
 
 - `TJAA-V0-034`: (accepted under the owner's standing auto-accept (2026-10-11); V1-2455; GitHub
-  #1575) The `import(` scan MUST skip string, template-literal and regular-expression text and the
-  member name `x.import(`. In a `.ts`, `.tsx`, `.mts` or `.cts` source, `import('<literal>')` with
-  exactly one quoted-literal argument is a type-position import type, not computed loading, when it
-  directly follows `typeof`, or when it is followed by a `.Name` member chain that is not followed by
-  `(`, a backtick, `!` or `?.`, contains no `then`, `catch` or `finally` member and does not follow
-  `await`. Such an import type records the literal as a static reference. Every other `import(`
-  call, including any call in a `.js`/`.jsx`/`.mjs`/`.cjs` source and any computed or template
-  argument, MUST stay computed loading and raise `typescript:dynamic-import`. A `/` opens a
-  regular expression after an expression-opening punctuator, `=>`, or one of the keywords `return`,
+  #1575; amended 2026-12-23 by the owner (V1-5801)) The `import(` scan MUST skip string,
+  template-literal and regular-expression text and the member name `x.import(`. In a `.ts`, `.tsx`,
+  `.mts` or `.cts` source, `import('<literal>')` with exactly one quoted-literal argument is a
+  type-position import type, not computed loading, when it directly follows `typeof`, or when it is
+  followed by a `.Name` member chain that is not followed by `(`, a backtick, `!` or `?.`, contains
+  no `then`, `catch` or `finally` member and does not follow `await`. Such an import type records
+  the literal as a static reference. Every other `import(` call, in any source, is an edge when
+  `TJAA-V0-1180` reads its one literal argument, and otherwise, any computed or template argument
+  included, MUST stay computed loading and raise `typescript:dynamic-import`. A `/` opens a regular
+  expression after an expression-opening punctuator, `=>`, or one of the keywords `return`,
   `typeof`, `instanceof`, `in`, `new`, `delete`, `void`, `throw`, `case`, `do` or `else` that is not
-  a member name; `TJAA-V0-038` settles `!`. After `)`, `}`, `+`, `-`, `<`, another `>`, `of`, `yield`
-  or `await` the slash is ambiguous: when reading it as a same-line regular expression would change a literal,
-  substitution or comment boundary and the source contains the word `import` or `require`, the file
-  MUST keep a frontier rather than drop an edge (`typescript:scan-unresolved` under `TJAA-V0-039`). A comment opener, and in a JSX source the
-  slash of a `</` or `/>` tag, is not ambiguous; an unparsed file keeps `typescript:unparsed-source`.
+  a member name; `TJAA-V0-038` settles `!`. After `)`, `}`, `+`, `-`, `<`, another `>`, `of`,
+  `yield` or `await` the slash is ambiguous: when reading it as a same-line regular expression would
+  change a literal, substitution or comment boundary and the source contains the word `import` or
+  `require`, the file MUST keep a frontier rather than drop an edge (`typescript:scan-unresolved`
+  under `TJAA-V0-039`). A comment opener, and in a JSX source the slash of a `</` or `/>` tag, is
+  not ambiguous; an unparsed file keeps `typescript:unparsed-source`.
 - `TJAA-V0-035`: (accepted under the owner's standing auto-accept (2026-10-11); V1-2456; GitHub
   #1576) For `TJAA-V0-018`, `process.env.NAME` (a dotted name that is not an `Object.prototype`
   name and does not start with `__`) MUST be admitted and proven primitive, and `Number(...)`,
@@ -475,10 +478,11 @@ exact command execution, config interpretation, cancellation, and full-CI recall
   property value, a second declaration) or a non-literal element MUST keep
   `playwright:project-dependency-unresolved`.
 - `TJAA-V0-037`: (accepted under the owner's standing auto-accept (2026-10-11); V1-2458; GitHub
-  #1578) In the general `affected-plan/0` adapter, an owned file whose runner resolves to
-  Playwright Test MUST be a source, not a test unit, unless its name matches Playwright's default
-  `testMatch` (`.spec.` or `.test.` with a loadable extension) or a recognized Playwright config
-  governing it names membership markers the adapter does not model (which already raises
+  #1578; amended 2026-12-23 by the owner (V1-5844; see `TJAA-V0-1174`)) In the general
+  `affected-plan/0` adapter, an owned file whose runner resolves to Playwright Test MUST be a
+  source, not a test unit, unless its name matches Playwright's default `testMatch` (`.spec.` or
+  `.test.` with a loadable extension) or a recognized Playwright config governing it names
+  membership markers the adapter does not model (which already raises
   `typescript:executable-config-unresolved`) and the path is a conventional test candidate. When a
   `tsconfig.json` declares `baseUrl` or `paths` and every runner identity observed (each recognized
   runner config, each manifest-declared or configured runner, each test observation) is Playwright
@@ -624,14 +628,15 @@ unresolved without bisecting files, and every Playwright selection widened to th
   (`(process.pid)++`, `++(...)`), or followed by a member chain that is an assignment or update
   target (`(process).x = 1`, `(process.pid).x++`), or by a member chain that does not parse, MUST
   refuse the root.
-- `TJAA-V0-050`: (accepted under the owner's standing auto-accept (2026-10-11); GitHub #1604)
-  Amending `TJAA-V0-037`, a runner that only a package dependency names MUST NOT block tsconfig alias
-  resolution in the general adapter: a dependency alone assigns no runner (`TJAA-V0-003`) and loads
-  no module. A recognized runner config, a configured runner (`package.json` `mocha`, `jest` or
-  `detox` member, a Deno or Bun manifest) and a test observation of another runner still block. A
-  Playwright config blocks only when `tsconfig` occurs outside its comments, or anywhere when the
-  config does not tokenize or has an ambiguous slash that could move a comment boundary. When resolution is
-  blocked, the first blocking identity in config, manifest and test-path order MUST be a
+- `TJAA-V0-050`: (accepted under the owner's standing auto-accept (2026-10-11); GitHub #1604;
+  amended 2026-12-23 by the owner (V1-5844; see `TJAA-V0-1174`)) Amending `TJAA-V0-037`, a runner
+  that only a package dependency names MUST NOT block tsconfig alias resolution in the general
+  adapter: a dependency alone assigns no runner (`TJAA-V0-003`) and loads no module. A recognized
+  runner config, a configured runner (`package.json` `mocha`, `jest` or `detox` member, a Deno or
+  Bun manifest) and a test observation of another runner still block. A Playwright config blocks
+  only when `tsconfig` occurs outside its comments, or anywhere when the config does not tokenize or
+  has an ambiguous slash that could move a comment boundary. When resolution is blocked, the first
+  blocking identity in config, manifest and test-path order MUST be a
   `typescript:path-alias-unresolved` site: the config or manifest path, or the test path, with the
   runner as its token, or the config line of the `tsconfig` token.
 - `TJAA-V0-051`: (accepted under the owner's standing auto-accept (2026-10-11); GitHub #1604) When
@@ -1891,158 +1896,167 @@ with its reason.
   `TestTIVV1004PlaywrightListerSpreadBase`. Rollback: call `PlaywrightDiscoveryFromList` from the
   Playwright lister and drop `playwright_own_list.go` (`1164`); read the exported object with
   `playwrightExportDefault` alone (`1162`, `1163`).
-- `TJAA-V0-1170`: (proposed; V1-5844) A `tsconfig.json` whose `files` is an empty list, that has
-  `references` and no `include`, is a solution config. The adapter MUST answer for it with the
-  configs it references, directly or through another reference, and not with the empty file set it
-  has itself. A reference names an observed config inside the repository, or a folder whose
-  `tsconfig.json` it is. `extends` is followed in each referenced config as in `TJAA-V0-114`.
-  Aliases the solution config declares itself still apply. Any other config that has `references`
-  is read as before.
-- `TJAA-V0-1171`: (proposed; V1-5844) An alias of a solution config MUST resolve through a
-  referenced config whose `files`, `include` and `exclude` hold the importing module. These lists
-  follow TypeScript: the nearest config of an `extends` chain that sets a list wins, its paths are
-  relative to that config, a config with neither `files` nor `include` holds its whole folder, and a
-  wildcard opens no dot folder and no `node_modules`. A JavaScript module is held only with
-  `allowJs`. A module that a program holds only because another module imports it is not held.
-- `TJAA-V0-1172`: (proposed; V1-5844) The adapter MUST keep `typescript:path-alias-unresolved` and
-  MUST name the cause when a reference is absent or refused, when a file list cannot be read as
-  repository paths, when two referenced configs map one specifier to different paths, and when no
-  referenced config that maps the specifier holds the importer. The first three are named at the
-  `references` line of the solution config, the last at the import.
-- `TJAA-V0-1173`: (proposed; V1-5844) The adapter reads the alias table of a Vitest or Vite config
-  that default-exports one object literal, directly or through `defineConfig` of `vitest/config` or
-  `vite`. `resolve.alias` MUST be an object literal with plain keys. Each value MUST be
-  `fileURLToPath(new URL("./DIR", import.meta.url))`, a `node:path` `resolve` or `join` of
-  `__dirname` and string literals, or a string literal that starts with `/` in a config without
-  `root`. The functions MUST be bound by static imports of the `node:` modules. The config is not run.
-- `TJAA-V0-1174`: (proposed; V1-5844; amending `TJAA-V0-037` and `TJAA-V0-050`) Vitest does not read
-  tsconfig aliases, so a Vitest identity MUST NOT block alias resolution only when every Vitest
-  config of the repository is proven. A config is proven when its literal table (`TJAA-V0-1173`) and
-  the nearest alias config map every import of every observed module to the same path, and neither
-  claims an import that the other does not. An import that starts with `node:` or a URL scheme is
-  held to the same test. A runner other than Playwright Test and proven Vitest still blocks. For
-  proven Vitest alone this replaces the words "every runner identity observed (...) is Playwright
-  Test" of `TJAA-V0-037` and "a test observation of another runner still block" of `TJAA-V0-050`.
-- `TJAA-V0-1175`: (proposed; V1-5844) The config of a folder is its file named exactly
-  `vitest.config.` and `ts`, `mts`, `cts`, `js`, `mjs` or `cjs`, or its `vite.config.*` when no such
-  file is beside it and a Vitest test is below it. A `vitest.config.*` with another name, such as
-  `vitest.config.e2e.ts`, MUST be read as a config. It MUST NOT stand in for one of those, neither
-  beside it nor in a folder above it (`TJAA-V0-1190`). With proven configs, an aliased import of a
-  file that is not a source module, such as a style sheet, MUST take the reason and site its
-  relative spelling has.
-- `TJAA-V0-1176`: (proposed; V1-5844) A Vitest config is not proven when it has a computed, array or
-  overlapping alias, an alias key that holds `:`, a spread, a merged or computed export, an escaped
-  name, a non-empty `plugins` list, or one of the names `environments`, `extends`, `projects`,
-  `workspace`, `tsconfigPaths`, `tsconfig`, `customResolver` and `resolveId`. The same holds when
-  the repository starts Vitest in a way that `TJAA-V0-1188` does not accept. `TJAA-V0-1189` accepts
-  some of these, such as a listed plugin and `projects`, for another question: whether the config
-  may hide a test. An accepted config can still have no alias proof.
-- `TJAA-V0-1177`: (proposed; V1-5844) When a Vitest config is not proven the adapter MUST keep
-  `typescript:path-alias-unresolved`, and its blocking site MUST name the config line and the key,
-  specifier or flag that stopped the proof. The TypeScript suite then stays selected.
-- `TJAA-V0-1178`: (proposed; V1-5844) A change to an alias config, a config it references or
-  extends, or a Vitest or Vite config MUST keep every test it governs, but for the limits below:
-  they are selected, or the plan has an unknown that keeps the suite. `TJAA-V0-1190` says which
-  configs govern a test when folders above it hold more than one. A Vitest or Vite config that
-  `TJAA-V0-1189` refuses raises its unknown for every change, so a file that such a config names
-  keeps the suite as well.
-  Limits: a file that a literal value of an accepted option names, such as one below `publicDir`, is
-  not followed; a config above a folder with a found config of its own does not govern the tests
-  there, whichever run uses it, unless `TJAA-V0-1190` sees that run start above the folder.
-- `TJAA-V0-1179`: (proposed; V1-5844) A fault check MUST hold the narrowed selection against an
-  import closure computed without the adapter, for static, re-exported, type-only and dynamic
-  aliased imports, and for the mock loaders of `vi` and `jest` with an aliased and a relative name.
-  A test whose closure holds the changed module and that is not selected fails it.
-  Limits: the file lists do not leave out a config's own `outDir`. While `SLF-V1-006` keeps
-  `SLF-V1-005` off, a Vitest config with `include`, `setupFiles` or another evaluated key raises
-  `typescript:executable-config-unresolved`, also when `TJAA-V0-1189` accepts it, which keeps the
-  suite.
-  Evidence: `vitest_aliases_v15844_test.go`. Rollback: drop the Vitest proof from
-  `playwrightOnlyRunners` (`1173` to `1179`); call `parseTypeScriptAliasesIn` alone for a config
-  with `references` (`1170` to `1172`). No persisted format changes.
-- `TJAA-V0-1180`: (proposed; V1-5801) `import('./x')` whose only argument is one quoted string
-  literal MUST be an edge to the module that literal names, resolved as a static import of it is.
-  A change to that module, or to anything it reaches, then selects every test that reaches the
-  importer. A literal that names no observed file raises `typescript:relative-import-unresolved`.
-- `TJAA-V0-1181`: (proposed; V1-5801) Every other `import(` call MUST stay computed loading: a
-  template with or without a substitution, a variable, a concatenation, a cast, a second argument
-  or trailing comma, an empty text, an escape, a rooted path and a URL scheme other than `node:`.
-  `import.meta.glob` is unchanged. A runner config or fixture that must be read without running it
-  MUST be refused for a literal call as for a computed one.
-- `TJAA-V0-1182`: (proposed; V1-5801; amending `AFP-V0-904`) A relative import of an image, font,
-  audio, video or PDF file MUST resolve when the repository walk lists a file of exactly that name
-  and no ignored-path hold covers it. The edge is the importer's path token for the file
-  (`TJAA-V0-126`). A missing file, another letter case, a preprocessor source, WebAssembly and every
-  other data file keep `typescript:relative-import-unresolved`. The file itself stays unowned. For
-  the files of this rule and of `TJAA-V0-1183` this replaces the words "any other data file" in the
-  last sentence of `AFP-V0-904` and widens the exception for a walked `.json` file in `TJAA-V0-005`.
-- `TJAA-V0-1183`: (proposed; V1-5801; amending `AFP-V0-904`) A relative import of a `.css` file MUST
-  resolve in the same way only when the stylesheet names no other file: its comments close, its
-  at-rules only group or describe its own rules, and it holds no `url(`, `src(`, `image(`,
-  `image-set(`, `theme(`, `composes`, `:import` or backslash. No stylesheet resolves while the
-  repository holds a PostCSS config, a `postcss` key in a `package.json`, or a Vite or Vitest
-  config that spells `postcss` or a backslash.
-- `TJAA-V0-1184`: (proposed; V1-5801) The adapter MAY conclude that Vitest collects no test from a
-  path, and only when all of these hold. Every `vitest.config.*` exports one object literal whose
-  `test.include` is a list of string literals and whose other keys are all on the list below.
-  Nothing in the repository starts Vitest, or defines a config for it, in a way that `TJAA-V0-1188`
-  does not accept. A config is above the path, and no pattern matches the path or any run of its
-  segments, letter case ignored. The conclusion MUST NOT remove the config's own
-  `typescript:executable-config-unresolved` entry (`SLF-V1-006`).
-- `TJAA-V0-1185`: (proposed; V1-5801) A `.stories.` module that imports no test runner and that
-  Vitest leaves out (`TJAA-V0-1184`) MUST be a source module and no test, when no `package.json`
-  installs a Storybook test runner, no other runner owns it and it lies outside the literal
-  `testDir` of every Playwright config above it. A test that imports the story keeps its edge.
-  Otherwise the story stays `typescript:test-runner-unknown`.
-- `TJAA-V0-1186`: (proposed; V1-5801) Below the `testDir` of the one nearest Playwright config, a
-  file that imports no runner and that Vitest leaves out MUST belong to Playwright when it has a
-  Playwright test name, and MUST be a source module when it has no test name and no `testMatch` of
-  the config matches it. `testDir` MUST be written once, as a string literal in the exported object
-  or in the one const that is exported, with no spread after it. A config that imports a repository
-  module, or passes the const on, replaces it or assigns its `testDir`, proves nothing, and the
-  file stays `typescript:test-runner-ambiguous`.
-- `TJAA-V0-1187`: (proposed; V1-5801; amending `AFP-V0-495`) A test-less module that names a
-  changed file as a path or glob literal MUST still be carried to the tests that use it when either
-  holds. (1) No test reaches the changed file by static imports alone, so only a literal `import()`
-  edge (`TJAA-V0-1180`) made it tested. (2) The naming module is one that `TJAA-V0-1185` or
-  `TJAA-V0-1186` made a source module. Without this rule those edges and classes would drop a test
-  that was selected before them. The unit states it as `carriesReads`; every other tested file keeps
-  the `AFP-V0-495` rule. For these two cases alone this replaces part (2) of `AFP-V0-495` and its
-  non-goal "traversing readers of owned paths". A module that is itself loaded only by `import()` is
-  carried too, which can only add tests.
-  Evidence: `module_kinds_v15801_test.go`. Rollback: mark every `import(` call computed
-  (`1180`, `1181`); resolve only `.json` in `leafModules` (`1182`, `1183`); drop
-  `vitest_membership.go` (`1184` to `1186`). `1187` goes with the last of the others. A cached unit
-  gains the optional field `carriesReads`, so the graph cache profile is `/6`; no other persisted
-  format changes.
-- `TJAA-V0-1188`: (proposed; V1-5844) In a repository with a Vitest config or a `package.json` that
-  names Vitest, the adapter MUST read each text that names `vitest`, or names a package script that
-  reaches it, against the closed grammar and the file rules below. A text passes only when all of it
-  is a form written there. Any other text, one that cannot be split into words included, MUST raise
-  `typescript:executable-config-unresolved` at its file and line when the repository has a Vitest
-  test, and then no alias table (`TJAA-V0-1174`) or membership (`TJAA-V0-1184`) is proven.
-- `TJAA-V0-1189`: (proposed; V1-5844) Every Vitest config, and every Vite config Vitest falls back
-  to (`TJAA-V0-1175`), MUST be one exported object whose every option is on the closed list below by
-  name and holds a value of the form the list gives it. Any other option or value, and any other
-  statement in the file, MUST raise `typescript:executable-config-unresolved` at its line and MUST
-  keep every test the config governs, with or without aliases.
-  Evidence for `1188` and `1189`: `vitest_closed_v15844_test.go`, which also holds the lists below
-  against the code, `vitest_soundness_v15844_test.go` and
+- `TJAA-V0-1170`: (accepted 2026-12-23 by the owner; V1-5844; delivery experimental) A
+  `tsconfig.json` whose `files` is an empty list, that has `references` and no `include`, is a
+  solution config. The adapter MUST answer for it with the configs it references, directly or
+  through another reference, and not with the empty file set it has itself. A reference names an
+  observed config inside the repository, or a folder whose `tsconfig.json` it is. `extends` is
+  followed in each referenced config as in `TJAA-V0-114`. Aliases the solution config declares
+  itself still apply. Any other config that has `references` is read as before.
+- `TJAA-V0-1171`: (accepted 2026-12-23 by the owner; V1-5844; delivery experimental) An alias of a
+  solution config MUST resolve through a referenced config whose `files`, `include` and `exclude`
+  hold the importing module. These lists follow TypeScript: the nearest config of an `extends` chain
+  that sets a list wins, its paths are relative to that config, a config with neither `files` nor
+  `include` holds its whole folder, and a wildcard opens no dot folder and no `node_modules`. A
+  JavaScript module is held only with `allowJs`. A module that a program holds only because another
+  module imports it is not held.
+- `TJAA-V0-1172`: (accepted 2026-12-23 by the owner; V1-5844; delivery experimental) The adapter
+  MUST keep `typescript:path-alias-unresolved` and MUST name the cause when a reference is absent or
+  refused, when a file list cannot be read as repository paths, when two referenced configs map one
+  specifier to different paths, and when no referenced config that maps the specifier holds the
+  importer. The first three are named at the `references` line of the solution config, the last at
+  the import.
+- `TJAA-V0-1173`: (accepted 2026-12-23 by the owner; V1-5844; delivery experimental) The adapter
+  reads the alias table of a Vitest or Vite config that default-exports one object literal, directly
+  or through `defineConfig` of `vitest/config` or `vite`. `resolve.alias` MUST be an object literal
+  with plain keys. Each value MUST be `fileURLToPath(new URL("./DIR", import.meta.url))`, a
+  `node:path` `resolve` or `join` of `__dirname` and string literals, or a string literal that
+  starts with `/` in a config without `root`. The functions MUST be bound by static imports of the
+  `node:` modules. The config is not run.
+- `TJAA-V0-1174`: (accepted 2026-12-23 by the owner; V1-5844; delivery experimental; amending
+  `TJAA-V0-037` and `TJAA-V0-050`) Vitest does not read tsconfig aliases, so a Vitest identity MUST
+  NOT block alias resolution only when every Vitest config of the repository is proven. A config is
+  proven when its literal table (`TJAA-V0-1173`) and the nearest alias config map every import of
+  every observed module to the same path, and neither claims an import that the other does not. An
+  import that starts with `node:` or a URL scheme is held to the same test. A runner other than
+  Playwright Test and proven Vitest still blocks. For proven Vitest alone this replaces the words
+  "every runner identity observed (...) is Playwright Test" of `TJAA-V0-037` and "a test observation
+  of another runner still block" of `TJAA-V0-050`.
+- `TJAA-V0-1175`: (accepted 2026-12-23 by the owner; V1-5844; delivery experimental) The config of a
+  folder is its file named exactly `vitest.config.` and `ts`, `mts`, `cts`, `js`, `mjs` or `cjs`, or
+  its `vite.config.*` when no such file is beside it and a Vitest test is below it. A
+  `vitest.config.*` with another name, such as `vitest.config.e2e.ts`, MUST be read as a config. It
+  MUST NOT stand in for one of those, neither beside it nor in a folder above it (`TJAA-V0-1190`).
+  With proven configs, an aliased import of a file that is not a source module, such as a style
+  sheet, MUST take the reason and site its relative spelling has.
+- `TJAA-V0-1176`: (accepted 2026-12-23 by the owner; V1-5844; delivery experimental) A Vitest config
+  is not proven when it has a computed, array or overlapping alias, an alias key that holds `:`, a
+  spread, a merged or computed export, an escaped name, a non-empty `plugins` list, or one of the
+  names `environments`, `extends`, `projects`, `workspace`, `tsconfigPaths`, `tsconfig`,
+  `customResolver` and `resolveId`. The same holds when the repository starts Vitest in a way that
+  `TJAA-V0-1188` does not accept. `TJAA-V0-1189` accepts some of these, such as a listed plugin and
+  `projects`, for another question: whether the config may hide a test. An accepted config can still
+  have no alias proof.
+- `TJAA-V0-1177`: (accepted 2026-12-23 by the owner; V1-5844; delivery experimental) When a Vitest
+  config is not proven the adapter MUST keep `typescript:path-alias-unresolved`, and its blocking
+  site MUST name the config line and the key, specifier or flag that stopped the proof. The
+  TypeScript suite then stays selected.
+- `TJAA-V0-1178`: (accepted 2026-12-23 by the owner; V1-5844; delivery experimental) A change to an
+  alias config, a config it references or extends, or a Vitest or Vite config MUST keep every test
+  it governs, but for the limits below: they are selected, or the plan has an unknown that keeps the
+  suite. `TJAA-V0-1190` says which configs govern a test when folders above it hold more than one. A
+  Vitest or Vite config that `TJAA-V0-1189` refuses raises its unknown for every change, so a file
+  that such a config names keeps the suite as well. Limits: a file that a literal value of an
+  accepted option names, such as one below `publicDir`, is not followed; a config above a folder
+  with a found config of its own does not govern the tests there, whichever run uses it, unless
+  `TJAA-V0-1190` sees that run start above the folder.
+- `TJAA-V0-1179`: (accepted 2026-12-23 by the owner; V1-5844; delivery experimental) A fault check
+  MUST hold the narrowed selection against an import closure computed without the adapter, for
+  static, re-exported, type-only and dynamic aliased imports, and for the mock loaders of `vi` and
+  `jest` with an aliased and a relative name. A test whose closure holds the changed module and that
+  is not selected fails it. Limits: the file lists do not leave out a config's own `outDir`. While
+  `SLF-V1-006` keeps `SLF-V1-005` off, a Vitest config with `include`, `setupFiles` or another
+  evaluated key raises `typescript:executable-config-unresolved`, also when `TJAA-V0-1189` accepts
+  it, which keeps the suite. Evidence: `vitest_aliases_v15844_test.go`. Rollback: drop the Vitest
+  proof from `playwrightOnlyRunners` (`1173` to `1179`); call `parseTypeScriptAliasesIn` alone for a
+  config with `references` (`1170` to `1172`). No persisted format changes.
+- `TJAA-V0-1180`: (accepted 2026-12-23 by the owner; V1-5801; delivery experimental) `import('./x')`
+  whose only argument is one quoted string literal MUST be an edge to the module that literal names,
+  resolved as a static import of it is. A change to that module, or to anything it reaches, then
+  selects every test that reaches the importer. A literal that names no observed file raises
+  `typescript:relative-import-unresolved`.
+- `TJAA-V0-1181`: (accepted 2026-12-23 by the owner; V1-5801; delivery experimental) Every other
+  `import(` call MUST stay computed loading: a template with or without a substitution, a variable,
+  a concatenation, a cast, a second argument or trailing comma, an empty text, an escape, a rooted
+  path and a URL scheme other than `node:`. `import.meta.glob` is unchanged. A runner config or
+  fixture that must be read without running it MUST be refused for a literal call as for a computed
+  one.
+- `TJAA-V0-1182`: (accepted 2026-12-23 by the owner; V1-5801; delivery experimental; amending
+  `AFP-V0-904`) A relative import of an image, font, audio, video or PDF file MUST resolve when the
+  repository walk lists a file of exactly that name and no ignored-path hold covers it. The edge is
+  the importer's path token for the file (`TJAA-V0-126`). A missing file, another letter case, a
+  preprocessor source, WebAssembly and every other data file keep
+  `typescript:relative-import-unresolved`. The file itself stays unowned. For the files of this rule
+  and of `TJAA-V0-1183` this replaces the words "any other data file" in the last sentence of
+  `AFP-V0-904` and widens the exception for a walked `.json` file in `TJAA-V0-005`.
+- `TJAA-V0-1183`: (accepted 2026-12-23 by the owner; V1-5801; delivery experimental; amending
+  `AFP-V0-904`) A relative import of a `.css` file MUST resolve in the same way only when the
+  stylesheet names no other file: its comments close, its at-rules only group or describe its own
+  rules, and it holds no `url(`, `src(`, `image(`, `image-set(`, `theme(`, `composes`, `:import` or
+  backslash. No stylesheet resolves while the repository holds a PostCSS config, a `postcss` key in
+  a `package.json`, or a Vite or Vitest config that spells `postcss` or a backslash.
+- `TJAA-V0-1184`: (accepted 2026-12-23 by the owner; V1-5801; delivery experimental) The adapter MAY
+  conclude that Vitest collects no test from a path, and only when all of these hold. Every
+  `vitest.config.*` exports one object literal whose `test.include` is a list of string literals and
+  whose other keys are all on the list below. Nothing in the repository starts Vitest, or defines a
+  config for it, in a way that `TJAA-V0-1188` does not accept. A config is above the path, and no
+  pattern matches the path or any run of its segments, letter case ignored. The conclusion MUST NOT
+  remove the config's own `typescript:executable-config-unresolved` entry (`SLF-V1-006`).
+- `TJAA-V0-1185`: (accepted 2026-12-23 by the owner; V1-5801; delivery experimental) A `.stories.`
+  module that imports no test runner and that Vitest leaves out (`TJAA-V0-1184`) MUST be a source
+  module and no test, when no `package.json` installs a Storybook test runner, no other runner owns
+  it and it lies outside the literal `testDir` of every Playwright config above it. A test that
+  imports the story keeps its edge. Otherwise the story stays `typescript:test-runner-unknown`.
+- `TJAA-V0-1186`: (accepted 2026-12-23 by the owner; V1-5801; delivery experimental) Below the
+  `testDir` of the one nearest Playwright config, a file that imports no runner and that Vitest
+  leaves out MUST belong to Playwright when it has a Playwright test name, and MUST be a source
+  module when it has no test name and no `testMatch` of the config matches it. `testDir` MUST be
+  written once, as a string literal in the exported object or in the one const that is exported,
+  with no spread after it. A config that imports a repository module, or passes the const on,
+  replaces it or assigns its `testDir`, proves nothing, and the file stays
+  `typescript:test-runner-ambiguous`.
+- `TJAA-V0-1187`: (accepted 2026-12-23 by the owner; V1-5801; delivery experimental; amending
+  `AFP-V0-495`) A test-less module that names a changed file as a path or glob literal MUST still be
+  carried to the tests that use it when either holds. (1) No test reaches the changed file by static
+  imports alone, so only a literal `import()` edge (`TJAA-V0-1180`) made it tested. (2) The naming
+  module is one that `TJAA-V0-1185` or `TJAA-V0-1186` made a source module. Without this rule those
+  edges and classes would drop a test that was selected before them. The unit states it as
+  `carriesReads`; every other tested file keeps the `AFP-V0-495` rule. For these two cases alone
+  this replaces part (2) of `AFP-V0-495` and its non-goal "traversing readers of owned paths". A
+  module that is itself loaded only by `import()` is carried too, which can only add tests.
+  Evidence: `module_kinds_v15801_test.go`. Rollback: mark every `import(` call computed (`1180`,
+  `1181`); resolve only `.json` in `leafModules` (`1182`, `1183`); drop `vitest_membership.go`
+  (`1184` to `1186`). `1187` goes with the last of the others. A cached unit gains the optional
+  field `carriesReads`, so the graph cache profile is `/6`; no other persisted format changes.
+- `TJAA-V0-1188`: (accepted 2026-12-23 by the owner; V1-5844; delivery experimental) In a repository
+  with a Vitest config or a `package.json` that names Vitest, the adapter MUST read each text that
+  names `vitest`, or names a package script that reaches it, against the closed grammar and the file
+  rules below. A text passes only when all of it is a form written there. Any other text, one that
+  cannot be split into words included, MUST raise `typescript:executable-config-unresolved` at its
+  file and line when the repository has a Vitest test, and then no alias table (`TJAA-V0-1174`) or
+  membership (`TJAA-V0-1184`) is proven.
+- `TJAA-V0-1189`: (accepted 2026-12-23 by the owner; V1-5844; delivery experimental) Every Vitest
+  config, and every Vite config Vitest falls back to (`TJAA-V0-1175`), MUST be one exported object
+  whose every option is on the closed list below by name and holds a value of the form the list
+  gives it. Any other option or value, and any other statement in the file, MUST raise
+  `typescript:executable-config-unresolved` at its line and MUST keep every test the config governs,
+  with or without aliases. Evidence for `1188` and `1189`: `vitest_closed_v15844_test.go`, which
+  also holds the lists below against the code, `vitest_soundness_v15844_test.go` and
   `TestGraphCacheReadsVitestInvocations_V1_5844`. Rollback: they go with `1173` to `1179` and
   `1184`, which are unsound without them.
-- `TJAA-V0-1190`: (proposed; V1-5844) A test is governed by the configs of its runner in the nearest
-  folder that has one with a name on the list below, which is a name that the runner finds by
-  itself, and by every other config of that runner in that folder or between it and the test. When
-  no folder above the test has a config with such a name, every config of the runner above it
-  governs it. Such another config, for example `vitest.config.e2e.ts` or `jest.config.e2e.js`, is
-  read only when a run names it, so it MUST NOT end the search. A run uses the config of the folder
-  it starts in for the tests of every folder below. So a Vitest or Jest config with a name on the
-  list MUST NOT end the search either when a text of the repository starts that runner in a folder
-  above it, as the start rules below say. The root and a folder directly below it count as equally
-  near, so configs in both govern. More than one governing config MUST raise
-  `typescript:test-runner-ambiguous` at the test, as two in one folder do.
-  Evidence: `nearest_configs_v15844_test.go`, which also holds the list below against the code,
-  `runner_starts_v15844_test.go` and `TestGraphCacheReadsRunnerStarts_V1_5844`. Rollback:
+- `TJAA-V0-1190`: (accepted 2026-12-23 by the owner; V1-5844; delivery experimental) A test is
+  governed by the configs of its runner in the nearest folder that has one with a name on the list
+  below, which is a name that the runner finds by itself, and by every other config of that runner
+  in that folder or between it and the test. When no folder above the test has a config with such a
+  name, every config of the runner above it governs it. Such another config, for example
+  `vitest.config.e2e.ts` or `jest.config.e2e.js`, is read only when a run names it, so it MUST NOT
+  end the search. A run uses the config of the folder it starts in for the tests of every folder
+  below. So a Vitest or Jest config with a name on the list MUST NOT end the search either when a
+  text of the repository starts that runner in a folder above it, as the start rules below say. The
+  root and a folder directly below it count as equally near, so configs in both govern. More than
+  one governing config MUST raise `typescript:test-runner-ambiguous` at the test, as two in one
+  folder do. Evidence: `nearest_configs_v15844_test.go`, which also holds the list below against the
+  code, `runner_starts_v15844_test.go` and `TestGraphCacheReadsRunnerStarts_V1_5844`. Rollback:
   `nearestConfigs` takes the deepest folder again, which drops tests.
 
 ### Closed list of TJAA-V0-1184 (V1-5801)
@@ -2321,48 +2335,6 @@ The form of each value:
 
 Limits: a file that a literal names is not followed, and a `.env` file that `mode` or `envPrefix`
 picks is not read.
-
-### Proposed amendment to SLF-V1-004 (V1-5844)
-
-The accepted text stays as it is until the owner decides. It lists the mock calls that are read as
-`jest.mock` is. `importActual` and other siblings are not on it, and a plan could leave out a test
-that loads a module through them. Acceptance would replace one sentence there:
-
-- Old: "`jest.doMock`, `jest.setMock`, `jest.unstable_mockModule`, `jest.requireMock`, `vi.doMock`
-  and `vi.importMock` name their module as `jest.mock` does and are read the same way: a literal
-  target is an edge, a computed one raises `typescript:mock-target-unresolved`."
-- New: "The members `doMock`, `setMock`, `unstable_mockModule`, `unstable_unmockModule`,
-  `requireMock`, `importMock`, `requireActual`, `importActual`, `createMockFromModule`,
-  `genMockFromModule`, `unmock`, `doUnmock`, `dontMock` and `deepUnmock` of `jest` and `vi` name
-  their module as `jest.mock` does and are read the same way: a literal target, aliased or relative,
-  is an edge, a computed one raises `typescript:mock-target-unresolved`. So does a use of `jest` or
-  `vi` that hides which member is called, such as passing the object on or renaming it, when the
-  name is imported from `vitest`, `@jest/globals` or a module of the repository, or is not bound in
-  the file. A name imported from another package, declared in the file or bound as a parameter is
-  not the runner's."
-
-### Proposed amendment to TJAA-V0-005 and TJAA-V0-034 (V1-5801)
-
-Both accepted texts above stay as they are until the owner decides. `TJAA-V0-1180` and
-`TJAA-V0-1181` contradict one sentence of each, so acceptance would replace these sentences.
-
-In `TJAA-V0-005`, replace one sentence:
-
-- Old: "A dynamic `import` call MUST count as computed loading whatever whitespace or comments
-  separate `import` from its parenthesis, except as `TJAA-V0-034` scopes type-position import types
-  and literal text."
-- New: "A dynamic `import` call whose only argument is one quoted string literal MUST be an edge to
-  the module it names (`TJAA-V0-1180`). Every other dynamic `import` call MUST count as computed
-  loading, except as `TJAA-V0-034` scopes type-position import types and literal text. Whitespace
-  or comments between `import` and its parenthesis change neither answer."
-
-In `TJAA-V0-034`, replace one sentence:
-
-- Old: "Every other `import(` call, including any call in a `.js`/`.jsx`/`.mjs`/`.cjs` source and any
-  computed or template argument, MUST stay computed loading and raise `typescript:dynamic-import`."
-- New: "Every other `import(` call, in any source, is an edge when `TJAA-V0-1180` reads its one
-  literal argument, and otherwise, any computed or template argument included, MUST stay computed
-  loading and raise `typescript:dynamic-import`."
 
 ## Opt-in Playwright project profile
 

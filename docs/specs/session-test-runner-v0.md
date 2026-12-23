@@ -706,55 +706,49 @@ two requirements make its version name its content and make each receipt carry i
   Acceptance evidence: `TestSTRV08702BuildProviderUnits` in `internal/sessiontest`.
   Rollback: as STR-V0-8701.
 
-- `STR-V0-8703`: (proposed 2026-11-09; V1-5256; delivery experimental) A shard's provider units
-  SHALL run as one invocation per runner, after the shard's Go and declared invocations and in
-  runner-name order: the declared argv, then `--test-file <path>` for each unit, and for
-  Playwright then `--test-arg <filter>` for each unit, where the filter is the path with its
-  regular-expression metacharacters escaped, because Playwright reads a file filter as a regular
-  expression. The invocation runs from the repository root with the run's environment and adds
-  no variable. The Vitest argv then ends with `--only-test-files`, which limits the run to the
-  selected files (STR-V0-8760). Runner discovery (STR-V0-004) finds the executable and reads its
-  `--version`.
-  `--dry-run` SHALL list the invocation with its argv and units and launch nothing.
-  Non-goals: starting an application server other than as the declared argv states; splitting one
-  runner's files over several invocations.
-  Failure modes: with `--external-server` the provider refuses a result for a file no
-  `--test-file` names (`test-file-unbound`), for example a setup file of a project dependency;
-  the declared argv must name such files, and the refusal is `NOT_RUN` under STR-V0-8705. A unit
-  whose runner the declaration no longer names has no argv and is refused before discovery. A
-  declared argv that ends the provider's flags with a positional word is not detected at read
-  time (only a bare `--` is, STR-V0-8701); the provider then ignores the appended flags, and a
-  selected file is `PASS` only as STR-V0-8704 says: a Playwright file when the receipt names its
-  tests, a Vitest file when the receipt lists it among those that ran.
-  Acceptance evidence: `TestSTRV08703ProviderInvocations` in `internal/sessiontest`;
-  `TestSTRV08707CLIDryRunListsProviderInvocation` in `cmd/corvint`.
-  Rollback: as STR-V0-8701.
+- `STR-V0-8703`: (proposed 2026-11-09; V1-5256; amended 2026-12-23 by the owner (V1-5270); delivery
+  experimental) A shard's provider units SHALL run as one invocation per runner, after the shard's
+  Go and declared invocations and in runner-name order: the declared argv, then `--test-file <path>`
+  for each unit, and for Playwright then `--test-arg <filter>` for each unit, where the filter is
+  the path with its regular-expression metacharacters escaped, because Playwright reads a file
+  filter as a regular expression. The invocation runs from the repository root with the run's
+  environment and adds no variable. The Vitest argv then ends with `--only-test-files`, which limits
+  the run to the selected files (STR-V0-8760). Runner discovery (STR-V0-004) finds the executable
+  and reads its `--version`. `--dry-run` SHALL list the invocation with its argv and units and
+  launch nothing. Non-goals: starting an application server other than as the declared argv states;
+  splitting one runner's files over several invocations. Failure modes: with `--external-server` the
+  provider refuses a result for a file no `--test-file` names (`test-file-unbound`), for example a
+  setup file of a project dependency; the declared argv must name such files, and the refusal is
+  `NOT_RUN` under STR-V0-8705. A unit whose runner the declaration no longer names has no argv and
+  is refused before discovery. A declared argv that ends the provider's flags with a positional word
+  is not detected at read time (only a bare `--` is, STR-V0-8701); the provider then ignores the
+  appended flags, and a selected file is `PASS` only as STR-V0-8704 says: a Playwright file when the
+  receipt names its tests, a Vitest file when the receipt lists it among those that ran. Acceptance
+  evidence: `TestSTRV08703ProviderInvocations` in `internal/sessiontest`;
+  `TestSTRV08707CLIDryRunListsProviderInvocation` in `cmd/corvint`. Rollback: as STR-V0-8701.
 
-- `STR-V0-8704`: (proposed 2026-11-09; V1-5256; delivery experimental) The provider invocation
-  SHALL be recorded in the same `corvint-test-run/0` receipt as the Go invocations, with adapter
-  `provider`, its argv, runner, version, exit and one outcome per unit, and SHALL count toward the
-  same result, summary and exit code (STR-V0-009, STR-V0-010). The adapter reads the document the
-  provider prints on stdout, at most 8 MiB, and does not copy it to the output. A run counts only
-  when the provider exits 0 with a receipt of the runner's kind (`unit` or `e2e`) that reports at
-  least one test and no run-level failure. In a counted run a unit SHALL be `FAIL` when a test in
-  any state other than `passed`, `flaky` or `skipped` is in its file or in no selected file; a
-  failing test that cannot be attributed therefore fails every unit of the invocation. Otherwise
-  a Playwright unit SHALL be `PASS` when a passed or flaky test names its file alone, `NO_TESTS`
-  when only skipped tests do, and `NOT_RUN` with a reason when the receipt names no test of that
-  file alone. A Vitest receipt names no file for a passing test, so a Vitest unit without a
-  failure SHALL be `PASS` when the receipt lists its file among those that ran (STR-V0-8764).
-  A reported file names a
-  selected path when the two are equal or one is the other's trailing path segments. The output
-  SHALL name each failing test, at most 50, and one line with the counts of passed, failed and
-  skipped tests.
-  Non-goals: per-test outcomes in the receipt; retaining the provider's document; a retry or
-  flake policy (a `flaky` test passed on a retry, as the provider reports it).
-  Failure modes: a test state the adapter does not know is failing; a passed test that two
-  selected paths could own counts for neither.
-  Acceptance evidence: `TestSTRV08704ProviderOutcomes` and
-  `TestSTRV08704RunnerReportsProviderWithGo` in `internal/sessiontest`;
-  `TestSTRV08704CLIMixedGoAndPlaywrightRun` in `cmd/corvint`.
-  Rollback: as STR-V0-8701.
+- `STR-V0-8704`: (proposed 2026-11-09; V1-5256; amended 2026-12-23 by the owner (V1-5270); delivery
+  experimental) The provider invocation SHALL be recorded in the same `corvint-test-run/0` receipt
+  as the Go invocations, with adapter `provider`, its argv, runner, version, exit and one outcome
+  per unit, and SHALL count toward the same result, summary and exit code (STR-V0-009, STR-V0-010).
+  The adapter reads the document the provider prints on stdout, at most 8 MiB, and does not copy it
+  to the output. A run counts only when the provider exits 0 with a receipt of the runner's kind
+  (`unit` or `e2e`) that reports at least one test and no run-level failure. In a counted run a unit
+  SHALL be `FAIL` when a test in any state other than `passed`, `flaky` or `skipped` is in its file
+  or in no selected file; a failing test that cannot be attributed therefore fails every unit of the
+  invocation. Otherwise a Playwright unit SHALL be `PASS` when a passed or flaky test names its file
+  alone, `NO_TESTS` when only skipped tests do, and `NOT_RUN` with a reason when the receipt names
+  no test of that file alone. A Vitest receipt names no file for a passing test, so a Vitest unit
+  without a failure SHALL be `PASS` when the receipt lists its file among those that ran
+  (STR-V0-8764). A reported file names a selected path when the two are equal or one is the other's
+  trailing path segments. The output SHALL name each failing test, at most 50, and one line with the
+  counts of passed, failed and skipped tests. Non-goals: per-test outcomes in the receipt; retaining
+  the provider's document; a retry or flake policy (a `flaky` test passed on a retry, as the
+  provider reports it). Failure modes: a test state the adapter does not know is failing; a passed
+  test that two selected paths could own counts for neither. Acceptance evidence:
+  `TestSTRV08704ProviderOutcomes` and `TestSTRV08704RunnerReportsProviderWithGo` in
+  `internal/sessiontest`; `TestSTRV08704CLIMixedGoAndPlaywrightRun` in `cmd/corvint`. Rollback: as
+  STR-V0-8701.
 
 - `STR-V0-8705`: (proposed 2026-11-09; V1-5256; delivery experimental) A selected provider unit
   SHALL never be reported as passed without an observed result. (a) Runner unavailable: when the
@@ -890,107 +884,96 @@ two requirements make its version name its content and make each receipt carry i
   `TestSTRV08740MigrationNamesWhyTheMovedFileWouldBeRefused`.
   Rollback: remove the `MIGRATE` line and the `migration:` evidence.
 
-- `STR-V0-8760`: (proposed 2026-12-22; V1-5270; delivery experimental; amends STR-V0-8703) The
-  Vitest provider invocation SHALL end with `--only-test-files`, and with that flag
-  `corvint-js-test-provider unit` SHALL run Vitest with only its `--test-file` files as
-  positional file filters, relative to `--dir`, sorted and without repeats. Without the flag the
-  command and the receipt stay as they were: the whole suite of `--dir`.
-  Non-goals: selecting tests inside a file; the declared command; a Vitest configured by a file
-  outside `--dir`; an opt-out.
-  Failure modes: a provider older than the flag refuses it as a usage error, so its units are
-  `NOT_RUN` under STR-V0-8705.
-  Acceptance evidence: `TestSTRV08760RunsOnlyTheNamedFiles`,
+- `STR-V0-8760`: (accepted 2026-12-23 by the owner; V1-5270; delivery experimental; amends
+  STR-V0-8703) The Vitest provider invocation SHALL end with `--only-test-files`, and with that flag
+  `corvint-js-test-provider unit` SHALL run Vitest with only its `--test-file` files as positional
+  file filters, relative to `--dir`, sorted and without repeats. Without the flag the command and
+  the receipt stay as they were: the whole suite of `--dir`. Non-goals: selecting tests inside a
+  file; the declared command; a Vitest configured by a file outside `--dir`; an opt-out. Failure
+  modes: a provider older than the flag refuses it as a usage error, so its units are `NOT_RUN`
+  under STR-V0-8705. Acceptance evidence: `TestSTRV08760RunsOnlyTheNamedFiles`,
   `TestSTRV08760SymlinkedProjectIsTheSameFile` and `TestSTRV08760WithoutTheFlagRunsTheSuite` in
   `internal/jstestprovider`; `TestSTRV08703ProviderInvocations` and
-  `TestSTRV08760ProviderDirReadsPastTheFlag` in `internal/sessiontest`.
-  Rollback: stop appending the flag in `providerInvocations`; every Vitest run is whole again.
+  `TestSTRV08760ProviderDirReadsPastTheFlag` in `internal/sessiontest`. Rollback: stop appending the
+  flag in `providerInvocations`; every Vitest run is whole again.
 
-- `STR-V0-8761`: (proposed 2026-12-22; V1-5270; delivery experimental) Vitest matches a file
-  filter as a substring of each path, so a filtered run SHALL count as the selected files only
-  when the files its JSON report lists, compared by real path, equal the named files. A file
-  that ran with every test skipped is listed and counts as run.
-  Non-goals: predicting what a filter matches without running it.
-  Failure modes: any difference is STR-V0-8762's full command, never a narrower claim.
-  Acceptance evidence: `TestSTRV08760RunsOnlyTheNamedFiles` and
-  `TestSTRV08762UnprovenSelectionRunsTheFullCommand` in `internal/jstestprovider`.
-  Rollback: as STR-V0-8760.
+- `STR-V0-8761`: (accepted 2026-12-23 by the owner; V1-5270; delivery experimental) Vitest matches a
+  file filter as a substring of each path, so a filtered run SHALL count as the selected files only
+  when the files its JSON report lists, compared by real path, equal the named files. A file that
+  ran with every test skipped is listed and counts as run. Non-goals: predicting what a filter
+  matches without running it. Failure modes: any difference is STR-V0-8762's full command, never a
+  narrower claim. Acceptance evidence: `TestSTRV08760RunsOnlyTheNamedFiles` and
+  `TestSTRV08762UnprovenSelectionRunsTheFullCommand` in `internal/jstestprovider`. Rollback: as
+  STR-V0-8760.
 
-- `STR-V0-8762`: (proposed 2026-12-22; V1-5270; delivery experimental) The provider SHALL run the
-  full command, without a filter, and record why, when no file is named, a file is outside `--dir`,
-  a name starts with `-` or holds `:` (Vitest reads these as an option and a line), the names do not
-  fit one command line, the filtered run left no report, an unreadable one or one with no test, or
-  the files that ran differ from the named ones. Both runs SHALL share one `--timeout`. The filtered
-  run SHALL be started with `--coverage.enabled=false`: part of a suite cannot meet coverage
-  thresholds set for all of it, so only the full command measures coverage. A failure of the
-  filtered run that the full run does not repeat SHALL stay in the receipt. A filtered run that
-  failed in any other way, such as a timeout or `exit-status-unexplained`, SHALL be reported as that
-  failure and not run again.
-  Non-goals: a retry; keeping the filtered result when it ran more files than named.
-  Failure modes: a name that is part of another test file's path costs a filtered and a full run.
-  Acceptance evidence: `TestSTRV08762UnprovenSelectionRunsTheFullCommand`,
+- `STR-V0-8762`: (accepted 2026-12-23 by the owner; V1-5270; delivery experimental) The provider
+  SHALL run the full command, without a filter, and record why, when no file is named, a file is
+  outside `--dir`, a name starts with `-` or holds `:` (Vitest reads these as an option and a line),
+  the names do not fit one command line, the filtered run left no report, an unreadable one or one
+  with no test, or the files that ran differ from the named ones. Both runs SHALL share one
+  `--timeout`. The filtered run SHALL be started with `--coverage.enabled=false`: part of a suite
+  cannot meet coverage thresholds set for all of it, so only the full command measures coverage. A
+  failure of the filtered run that the full run does not repeat SHALL stay in the receipt. A
+  filtered run that failed in any other way, such as a timeout or `exit-status-unexplained`, SHALL
+  be reported as that failure and not run again. Non-goals: a retry; keeping the filtered result
+  when it ran more files than named. Failure modes: a name that is part of another test file's path
+  costs a filtered and a full run. Acceptance evidence:
+  `TestSTRV08762UnprovenSelectionRunsTheFullCommand`,
   `TestSTRV08762OversizedSelectionRunsTheFullCommand`, `TestSTRV08762FullRunKeepsFilteredFailures`,
   `TestSTRV08762RunFailureIsNotRerun` and `TestSTRV08762FilteredRunMeasuresNoCoverage` in
-  `internal/jstestprovider`.
-  Rollback: as STR-V0-8760.
+  `internal/jstestprovider`. Rollback: as STR-V0-8760.
 
-- `STR-V0-8763`: (proposed 2026-12-22; V1-5270; delivery experimental) A provider receipt of a
-  run with `--only-test-files` SHALL carry `selection`: `requested` and `ran`, the files relative
-  to `--dir`, `exact`, true only when the two are equal, and otherwise `reason`. The member is
-  absent from every other receipt, whose bytes do not change.
-  Non-goals: the file of each test. Failure modes: none beyond STR-V0-8762.
-  Acceptance evidence: the tests of STR-V0-8760 and STR-V0-8762.
-  Rollback: as STR-V0-8760.
+- `STR-V0-8763`: (accepted 2026-12-23 by the owner; V1-5270; delivery experimental) A provider
+  receipt of a run with `--only-test-files` SHALL carry `selection`: `requested` and `ran`, the
+  files relative to `--dir`, `exact`, true only when the two are equal, and otherwise `reason`. The
+  member is absent from every other receipt, whose bytes do not change. Non-goals: the file of each
+  test. Failure modes: none beyond STR-V0-8762. Acceptance evidence: the tests of STR-V0-8760 and
+  STR-V0-8762. Rollback: as STR-V0-8760.
 
-- `STR-V0-8764`: (proposed 2026-12-22; V1-5270; delivery experimental; amends STR-V0-8704) The
-  `corvint test` receipt SHALL record `selection` on a Vitest provider invocation that ran:
-  `files`, the selected repository-relative files, `exact`, and `reason` when it is false.
-  `exact` SHALL be true only when the provider says so and the files it lists are the selected
-  ones. A unit whose file is not listed SHALL be `NOT_RUN` with a reason instead of `PASS`, and
-  so SHALL every unit of a receipt without the record; a `FAIL` stands. After a full command the
-  output SHALL state the reason, and no unit takes that run's time as its duration.
-  Non-goals: a new result or exit code. Failure modes: a missing or contradictory record only
-  removes a `PASS` or `exact`, never adds one; a listed file whose tests were all skipped is `PASS`,
-  unlike a Playwright file, because the receipt does not name it.
-  Acceptance evidence: `TestSTRV08764SelectionOutcomes` and
-  `TestSTRV08764FullRunTimeIsNotTheFilesTime` in `internal/sessiontest`.
-  Rollback: as STR-V0-8760.
+- `STR-V0-8764`: (accepted 2026-12-23 by the owner; V1-5270; delivery experimental; amends
+  STR-V0-8704) The `corvint test` receipt SHALL record `selection` on a Vitest provider invocation
+  that ran: `files`, the selected repository-relative files, `exact`, and `reason` when it is false.
+  `exact` SHALL be true only when the provider says so and the files it lists are the selected ones.
+  A unit whose file is not listed SHALL be `NOT_RUN` with a reason instead of `PASS`, and so SHALL
+  every unit of a receipt without the record; a `FAIL` stands. After a full command the output SHALL
+  state the reason, and no unit takes that run's time as its duration. Non-goals: a new result or
+  exit code. Failure modes: a missing or contradictory record only removes a `PASS` or `exact`,
+  never adds one; a listed file whose tests were all skipped is `PASS`, unlike a Playwright file,
+  because the receipt does not name it. Acceptance evidence: `TestSTRV08764SelectionOutcomes` and
+  `TestSTRV08764FullRunTimeIsNotTheFilesTime` in `internal/sessiontest`. Rollback: as STR-V0-8760.
 
-- `STR-V0-8765`: (proposed 2026-12-22; V1-5270; delivery experimental) A complete TypeScript
-  selection SHALL run its Vitest files alone, at tier `file`. While a TypeScript frontier is
-  open the selection is incomplete: the declared full command SHALL run beside the provider and
+- `STR-V0-8765`: (accepted 2026-12-23 by the owner; V1-5270; delivery experimental) A complete
+  TypeScript selection SHALL run its Vitest files alone, at tier `file`. While a TypeScript frontier
+  is open the selection is incomplete: the declared full command SHALL run beside the provider and
   the plan SHALL name the cause (AFP-V0-2750, SLF-V1-007). A plan that is `FULL` or `INCOMPLETE`
-  keeps STR-V0-8702.
-  Non-goals: closing any frontier. Failure modes: as AFP-V0-2750.
-  Acceptance evidence: `TestSTRV08765IncompleteSelectionRunsTheDeclaredCommand` in
-  `internal/sessiontest`.
+  keeps STR-V0-8702. Non-goals: closing any frontier. Failure modes: as AFP-V0-2750. Acceptance
+  evidence: `TestSTRV08765IncompleteSelectionRunsTheDeclaredCommand` in `internal/sessiontest`.
   Rollback: as STR-V0-8760; the tier returns to `full`.
 
-- `STR-V0-8766`: (proposed 2026-12-22; V1-5801; delivery experimental; amends AFP-V0-901) When the
-  repository declares no Go run, `corvint test` SHALL leave a package outside every module
-  (AFP-V0-900) out of the plan and the full Go universe although the plan selects it, and SHALL
-  name it on an `EXCLUDED` line, when its own unbounded read is the only thing that selects it, no
-  changed path is at or below its directory, the change touches no `go.mod` or `go.work`, and the
-  go command is in module mode. `go list ./...` lists no such package, so no Go run could include
-  it. For such a package alone this replaces the words "when the plan selects it" in AFP-V0-901; its
-  other conditions stand. `go:module-path-unresolved` SHALL leave the test plan only when every
-  selected package outside a module is left out this way and the language has no such entry of its
-  own.
-  Non-goals: running that package; bounding what it reads; the plan of `corvint affected`, which
-  still names it. Failure modes: a test that only another command runs is stated as excluded, not
-  as passed; a declared Go run keeps the package and the full plan.
+- `STR-V0-8766`: (accepted 2026-12-23 by the owner; V1-5801; delivery experimental; amends
+  AFP-V0-901) When the repository declares no Go run, `corvint test` SHALL leave a package outside
+  every module (AFP-V0-900) out of the plan and the full Go universe although the plan selects it,
+  and SHALL name it on an `EXCLUDED` line, when its own unbounded read is the only thing that
+  selects it, no changed path is at or below its directory, the change touches no `go.mod` or
+  `go.work`, and the go command is in module mode. `go list ./...` lists no such package, so no Go
+  run could include it. For such a package alone this replaces the words "when the plan selects it"
+  in AFP-V0-901; its other conditions stand. `go:module-path-unresolved` SHALL leave the test plan
+  only when every selected package outside a module is left out this way and the language has no
+  such entry of its own. Non-goals: running that package; bounding what it reads; the plan of
+  `corvint affected`, which still names it. Failure modes: a test that only another command runs is
+  stated as excluded, not as passed; a declared Go run keeps the package and the full plan.
   Acceptance evidence: `TestSTRV08766UnboundedModulelessGoTestIsLeftOut` and
-  `TestSTRV08766ReachedModulelessGoTestStaysFull` in `cmd/corvint`.
-  Rollback: drop `testReleasesUnboundedOutsideModule`.
+  `TestSTRV08766ReachedModulelessGoTestStaysFull` in `cmd/corvint`. Rollback: drop
+  `testReleasesUnboundedOutsideModule`.
 
-- `STR-V0-8767`: (proposed 2026-12-23; V1-5270; delivery experimental; amends STR-V0-8763) The
-  `selection` of a filtered Vitest run SHALL carry `coverage`: `NOT_MEASURED`, because
-  STR-V0-8762 turns coverage off. `corvint test` SHALL copy it to the `selection` of the
-  invocation and print one line that says coverage and its thresholds were not measured. The
-  member is absent when the full command gave the result.
-  Non-goals: measuring coverage of a part of the suite; a new outcome or exit code.
-  Failure modes: a provider that does not report the member prints no line.
-  Acceptance evidence: `TestSTRV08762FilteredRunMeasuresNoCoverage` in `internal/jstestprovider`
-  and `TestSTRV08764SelectionOutcomes` in `internal/sessiontest`.
+- `STR-V0-8767`: (accepted 2026-12-23 by the owner; V1-5270; delivery experimental; amends
+  STR-V0-8763) The `selection` of a filtered Vitest run SHALL carry `coverage`: `NOT_MEASURED`,
+  because STR-V0-8762 turns coverage off. `corvint test` SHALL copy it to the `selection` of the
+  invocation and print one line that says coverage and its thresholds were not measured. The member
+  is absent when the full command gave the result. Non-goals: measuring coverage of a part of the
+  suite; a new outcome or exit code. Failure modes: a provider that does not report the member
+  prints no line. Acceptance evidence: `TestSTRV08762FilteredRunMeasuresNoCoverage` in
+  `internal/jstestprovider` and `TestSTRV08764SelectionOutcomes` in `internal/sessiontest`.
   Rollback: as STR-V0-8760.
 
 - `STR-V0-8741`: (proposed 2026-12-22; V1-5598; delivery experimental; amends `RNC-V1-013`) The

@@ -41,7 +41,7 @@ runners are selected and run by `corvint test`.
   refused (`declared.go:270-275`), and so are watch flags and a bare `--` (`declared.go:283-291`).
   - Provider unit IDs are `typescript:<runner>:<path>` (`internal/sessiontest/provider.go:19-21`,
     `:32-39`); other units stay with the declared full command (`provider.go:41-60`).
-  - Vitest runs the whole `--dir` as a superset (`provider.go:96-97`). Proposed STR-V0-8760 to
+  - Vitest runs the whole `--dir` as a superset (`provider.go:96-97`). STR-V0-8760 to
     STR-V0-8765 (V1-5270) replace this with a run of the selected files.
   - Playwright filters by a file regex (`provider.go:132-137`); a selected file with no test in the
     receipt is `NOT_RUN` (`provider.go:285-290`).
@@ -128,7 +128,7 @@ The discovery column is the runner's lister for `corvint inventory refresh` (cha
 | Runner | Discovery (lister kind) | Selection | Result source | Today |
 | --- | --- | --- | --- | --- |
 | Go | `go list` and `go test -list` (executing) | package plus `-run` regex | `go test -json` | selected and run (`run.go:144-163`) |
-| Vitest | `vitest list --json` (executing) | file paths; title filter | JSON reporter | provider, whole `--dir` superset (`provider.go:96-97`) |
+| Vitest | `vitest list --json` (executing) | file paths; title filter | JSON reporter | provider, the selected files, or the whole `--dir` when they did not run exactly (STR-V0-8760 to STR-V0-8763) |
 | Jest | `jest --listTests`; titles from the JSON report (executing) | `--runTestsByPath` plus `-t` | `--json --outputFile` | full declared command only |
 | Playwright | `playwright test --list --reporter=json` (executing; change `e2e-inventory-discovery`) | file regex, then `--grep` by title | JSON reporter | provider, file regex (`provider.go:132-137`) |
 | pytest | `pytest --collect-only -q` node IDs (executing) | node IDs; file level in 1.0 (owner decision R8 (2026-11-09)) | JUnit XML (`--junitxml`) | full declared command only |
