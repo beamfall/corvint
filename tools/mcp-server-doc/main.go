@@ -227,7 +227,7 @@ Configure an MCP client to own the server as a child process, with absolute path
 ` + "```json" + `
 {
   "command": "/absolute/path/to/corvint",
-  "args": ["mcp", "--root", "/absolute/path/to/repository", "--tool-profile", "flows,test-evidence,affected"],
+  "args": ["mcp", "--root", "/absolute/path/to/repository", "--tool-profile", "flows,test-evidence,affected,review"],
   "transport": "stdio"
 }
 ` + "```" + `
@@ -287,12 +287,12 @@ sanitized stderr.
 
 const coreIntro = `Start it with ` + "`corvint mcp --root ABSOLUTE_ROOT`" + `. Without ` + "`--tool-profile`" + ` it lists
 ` + "`corvint.help`" + `, ` + "`corvint.impact`" + ` and ` + "`corvint.status`" + `; ` + "`--tool-profile LIST`" + ` adds the
-comma list of the profile ` + "`flows`" + ` and the groups ` + "`test-evidence`" + ` and ` + "`affected`" + `. The
-` + "`docs`" + ` and ` + "`corpus`" + ` groups moved to ` + "`corvint-docs mcp`" + `: asking ` + "`corvint mcp`" + ` for either
-exits 2 before any MCP byte with a typed ` + "`profile-moved`" + ` reason naming ` + "`corvint-docs mcp`" + `,
+comma list of the profile ` + "`flows`" + ` and the groups ` + "`test-evidence`" + `, ` + "`affected`" + ` and
+` + "`review`" + `. The ` + "`docs`" + ` and ` + "`corpus`" + ` groups moved to ` + "`corvint-docs mcp`" + `: asking ` + "`corvint mcp`" + `
+for one exits 2 before any MCP byte with a typed ` + "`profile-moved`" + ` reason naming ` + "`corvint-docs mcp`" + `,
 and the removed ` + "`test-validity`" + ` group exits 2 the same way. The deprecated ` + "`corvint-mcp`" + `
-binary serves the same tools except ` + "`corvint.affected`" + `, whose planner only the ` + "`corvint`" + `
-binary holds.
+binary serves the same tools except ` + "`corvint.affected`" + ` and ` + "`corvint.review`" + `, whose planner
+only the ` + "`corvint`" + ` binary holds.
 
 The command enum for ` + "`corvint.help`" + ` omits the retired commands ` + "`test-validity`" + `,
 ` + "`test-plan`" + ` and ` + "`runs`" + `. Help calls for these commands return ` + "`invalid-arguments`" + `.
@@ -300,7 +300,14 @@ The command enum for ` + "`corvint.help`" + ` omits the retired commands ` + "`t
 ` + "`corvint.affected`" + ` answers with the exact ` + "`affected-summary/1`" + ` bytes ` + "`corvint affected --summary`" + `
 prints, or, where the command line would exit 2, a successful select-all answer naming its reason:
 a ` + "`CORVINT_SELECTION`" + ` kill switch (MTT-V1-008) or a stale binary (MTT-V1-011). One planner runs
-at a time per root; a verdict too large for one message is the tool error ` + "`verdict-oversized`" + `.`
+at a time per root; a verdict too large for one message is the tool error ` + "`verdict-oversized`" + `.
+
+` + "`corvint.review`" + ` (preview) answers with the ` + "`corvint-review-check/0`" + ` body ` + "`corvint review`" + ` prints
+and refuses where the command refuses. ` + "`FINDINGS`" + ` and ` + "`INCOMPLETE`" + ` are successful results: read
+` + "`verdict`" + `. It is advice, runs no test and writes nothing. A ` + "`receipt`" + ` or ` + "`docs_check`" + ` file must
+lie inside the repository and no part of its path below the root may be a symbolic link. A refusal
+of the command without a code of its own in the table is ` + "`internal-error`" + `, with the command's code
+first in the message. The message of a refused file names the file as the client gave it.`
 
 const docsIntro = `Start it with ` + "`corvint-docs mcp --root ABSOLUTE_ROOT [--corpus-artifact PATH]`" + `. It always lists
 ` + "`corvint.help`" + `, ` + "`corvint.docs_draft`" + `, ` + "`corvint.docs_consume`" + ` and every corpus tool.

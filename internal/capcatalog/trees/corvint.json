@@ -1120,6 +1120,7 @@
         "corvint mcp --root ALIAS=ABSOLUTE_ROOT [--root ALIAS=ABSOLUTE_ROOT ...]",
         "corvint mcp --root ABSOLUTE_ROOT --tool-profile LIST",
         "corvint mcp --root ABSOLUTE_ROOT --tool-profile affected",
+        "corvint mcp --root ABSOLUTE_ROOT --tool-profile review",
         "corvint mcp --root ABSOLUTE_ROOT --follow-ref REF",
         "corvint mcp --workspace FILE [--follow-ref ALIAS=REF ...]"
       ],

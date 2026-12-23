@@ -82,7 +82,7 @@ and `impact` are qualified on Darwin and Linux only.
 | Look up documentation | `corvint docs corpus build --manifest M > corpus.json`, then `corvint docs corpus search --artifact corpus.json --query TERM`, or serve it with `corvint-docs mcp --corpus-artifact corpus.json` ([guide](DOCUMENTATION-CORPUS.md)) |
 | Map an application for E2E selection | `corvint flows appmap ...` ([application map](APPLICATION-MAP.md)) |
 | Inspect application flows | `corvint flows --manifest FILE`, then `flows coverage`, `flows gaps` (`--provider FILE` adds the E2E tests no variation links) and `flows status` (each flow, variation, attached tests and last result from `corvint test` receipts and ingested runs; gaps, status and impact run in `corvint` alone) ([flow coverage](FLOW-COVERAGE.md)) |
-| Give an agent host Corvint tools | `corvint mcp --root /abs/repo` over stdio; add `--tool-profile flows` or the groups `test-evidence` and `affected` (`corvint.affected`, `corvint mcp` only) ([MCP](MCP-SERVER.md)) |
+| Give an agent host Corvint tools | `corvint mcp --root /abs/repo` over stdio; add `--tool-profile flows` or the groups `test-evidence`, `affected` (`corvint.affected`) and `review` (`corvint.review`, preview), the last two on `corvint mcp` only ([MCP](MCP-SERVER.md)) |
 
 ## Commands
 
@@ -227,8 +227,9 @@ names are the `corvint.*` names in `tools/list`, one convention `corvint.<area>_
 `corvint mcp` serves the testing and flow-report tools (MTT-V1-005): the default lists
 `corvint.help`, `corvint.impact` and `corvint.status`; `--tool-profile flows` adds the six
 `corvint.flows_*` tools, and the comma list may also name the groups `test-evidence`
-(`corvint.test_evidence`, preview) and `affected` (`corvint.affected`, served only by
-`corvint mcp`, which holds the planner; the deprecated `corvint-mcp` refuses the group by name).
+(`corvint.test_evidence`, preview), `affected` (`corvint.affected`) and `review`
+(`corvint.review`, preview). The last two are served only by `corvint mcp`, which holds the
+planner; the deprecated `corvint-mcp` refuses these groups by name.
 Asking it for the `docs` or `corpus` group exits 2 with `profile-moved` naming `corvint-docs mcp`.
 `corvint-docs mcp` serves the documentation tools (MTT-V1-004): `corvint.help`,
 `corvint.docs_draft`, `corvint.docs_consume` and the `corvint.docs_*` corpus tools, which
@@ -251,6 +252,7 @@ standalone server was removed by source-removal B2. No server serves a Tasks too
 | `corvint.docs_consume` | `corvint-docs mcp`; also the deprecated `corvint-docs-mcp` | Recheck a draft's exact bytes against source | experimental | Drafts that no longer match | [MCP guide](MCP-SERVER.md) |
 | `corvint.test_evidence` | `corvint mcp --tool-profile test-evidence` | Preview: the same read-only path, range, test and explanation projection as `corvint test-evidence` | experimental | UNKNOWN inventory/context/freshness; FULL unqualified; no collection | [RSP-V0-051](specs/runner-selection-plugins-v0.md) |
 | `corvint.affected` | `corvint mcp --tool-profile affected` | Which tests does a change require: the same `affected-summary/1` verdict bytes as `corvint affected --summary`, for a base (`base`) or the dirty worktree (no `base`), with the plan's E2E flow and variation selections when the repository declares its flows (APK-V0-9970) | experimental | Missing evidence widens scope or stays UNKNOWN, never fewer tests; the planner's own refusals; one planner at a time per root; an oversized verdict is `verdict-oversized`; `corvint-mcp` refuses the group; option-like `base` is `-32602` | [MMR-V0-1118](specs/mcp-multi-root-v0.md) |
+| `corvint.review` | `corvint mcp --tool-profile review` | Preview: whether recorded evidence covers a change: the same `corvint-review-check/0` body as `corvint review`, read-only and advisory | experimental | `FINDINGS` and `INCOMPLETE` are answers, not errors; `receipt` and `docs_check` must be files inside the repository with no symbolic link on the way; one review at a time per root; `corvint-mcp` refuses the group | [RVE-V1](specs/review-evidence-check-v1.md) |
 | `corvint.docs_inventory` | `corvint-docs mcp --corpus-artifact PATH` (`/2` artifacts) | Page through the corpus inventory | experimental | Capability absent from the artifact | [DCP-V1](specs/documentation-corpus-v1.md) |
 | `corvint.docs_info` | `corvint-docs mcp --corpus-artifact PATH` | Corpus header, revision and capabilities | stable (schemas; result order preview) | Capability absent | [DCP-V1](specs/documentation-corpus-v1.md), [RCF-V1-011](specs/release-candidate-4-v1.md) |
 | `corvint.docs_validate` | `corvint-docs mcp --corpus-artifact PATH` | Validate the corpus artifact | experimental | Capability absent | [DCP-V1](specs/documentation-corpus-v1.md) |

@@ -50,6 +50,12 @@ const (
 	// affectedReasonUnserved is the exit-2 reason corvint-mcp names for the
 	// affected group (MMR-V0-1118).
 	affectedReasonUnserved = "the affected group is served only by corvint mcp: corvint-mcp does not hold the affected planner"
+	// toolProfileReview adds corvint.review, which only `corvint mcp` can serve
+	// because the planner lives in the corvint binary (MTT-V1-005, RVE-V1-010).
+	toolProfileReview = "review"
+	// reviewReasonUnserved is the exit-2 reason corvint-mcp names for the review
+	// group.
+	reviewReasonUnserved = "the review group is served only by corvint mcp: corvint-mcp does not hold the review check"
 
 	// untrustedDataPrefix and untrustedDataSuffix are the internal/repoenvelope
 	// envelope the host adapters apply to repository-authored free text.
@@ -73,9 +79,10 @@ const usage = "usage: corvint-mcp --root ABSOLUTE_ROOT [--protocol-version 2026-
 	"--follow-ref keeps a detached linked worktree on the commit REF names, moving it before each call;\n" +
 	"with aliased roots, ALIAS=REF selects the root that follows and the others serve their checkout.\n" +
 	"--workspace reads the corvint-workspace/0 declaration FILE and serves each alias as --root ALIAS=ROOT.\n" +
-	"--tool-profile LIST is a comma list of the profile flows and the groups test-evidence and affected;\n" +
-	"affected (corvint.affected) is served only by corvint mcp. The docs and corpus groups moved to\n" +
-	"corvint-docs mcp and test-validity was removed (MTT-V1-005): asking for one exits 2 naming that.\n" +
+	"--tool-profile LIST is a comma list of the profile flows and the groups test-evidence, affected and\n" +
+	"review; affected (corvint.affected) and review (corvint.review, preview) are served only by\n" +
+	"corvint mcp. The docs and corpus groups moved to corvint-docs mcp and test-validity was removed\n" +
+	"(MTT-V1-005): asking for one exits 2 naming that.\n" +
 	"Without --tool-profile the default tools are listed.\n" +
 	"Example: corvint-mcp --root /absolute/repo --tool-profile flows"
 
@@ -90,10 +97,12 @@ func Serve(ctx context.Context, version string, arguments []string, stdin io.Rea
 
 // Hooks are the services only the corvint binary can supply to the server it
 // embeds (MMR-V0-1118): Affected runs `corvint affected --summary` in-process
-// for the `affected` tool group. corvint-mcp serves with no hooks and refuses
-// that group by name before any MCP byte.
+// for the `affected` tool group, and Review runs `corvint review` for the
+// `review` group. corvint-mcp serves with no hooks and refuses those groups by
+// name before any MCP byte.
 type Hooks struct {
 	Affected toolgroup.AffectedRunner
+	Review   toolgroup.ReviewRunner
 }
 
 // ServeWithHooks is Serve with the embedding binary's hooks.
@@ -147,7 +156,11 @@ func runVersioned(ctx context.Context, version string, arguments []string, stdin
 	if slices.Contains(groups, toolProfileAffected) && hooks.Affected == nil { // MMR-V0-1118: only corvint mcp holds the planner.
 		affectedReason = affectedReasonUnserved
 	}
-	if reason := cmp.Or(followReason, workspaceReason, bindReason, affectedReason); reason != "" { // MMR-V0-011: name the reason.
+	reviewReason := ""
+	if slices.Contains(groups, toolProfileReview) && hooks.Review == nil {
+		reviewReason = reviewReasonUnserved
+	}
+	if reason := cmp.Or(followReason, workspaceReason, bindReason, affectedReason, reviewReason); reason != "" { // MMR-V0-011: name the reason.
 		_, _ = fmt.Fprintln(stderr, "corvint-mcp: invalid arguments: "+reason)
 		return 2
 	}
@@ -184,7 +197,7 @@ func runVersioned(ctx context.Context, version string, arguments []string, stdin
 	}
 	// The CEM seams spawn Git through their own runner; pin it to the same path.
 	gitrun.PinBinary(git)
-	handler := &toolHandler{reasonClass: reasonClass, version: version, plugin: declaredPlugin(os.LookupEnv), affected: hooks.Affected}
+	handler := &toolHandler{reasonClass: reasonClass, version: version, plugin: declaredPlugin(os.LookupEnv), affected: hooks.Affected, review: hooks.Review}
 	bindings := map[*bridge.Registry]string{}
 	if single && unavailable == "" {
 		registry, registryErr := profileRegistries[profile](roots[0].root)
@@ -389,6 +402,9 @@ type toolHandler struct {
 	// affected runs the planner for the affected group; nil in corvint-mcp,
 	// which refuses the group at startup (MMR-V0-1118).
 	affected toolgroup.AffectedRunner
+	// review runs the review check for the review group; nil in corvint-mcp,
+	// which refuses that group at startup.
+	review toolgroup.ReviewRunner
 }
 
 func (handler *toolHandler) Handle(ctx context.Context, request protocol.Request, _ server.Notifier) (map[string]any, *protocol.RPCError) {

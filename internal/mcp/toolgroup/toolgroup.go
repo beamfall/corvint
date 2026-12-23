@@ -107,6 +107,18 @@ func Failure(profile, name, code, message string) (map[string]any, *protocol.RPC
 // FailureNext is Failure with a next step the caller knows, which replaces the
 // code's default (DMF-V1-010).
 func FailureNext(profile, name, code, message, next string) (map[string]any, *protocol.RPCError) {
+	return FailureResult(failureValue(profile, name, code, message, next))
+}
+
+// FailureSettled is FailureNext for a refusal that repeating the same call cannot change: it is not
+// retryable, whatever its code's default is (DMF-V1-010).
+func FailureSettled(profile, name, code, message, next string) (map[string]any, *protocol.RPCError) {
+	value := failureValue(profile, name, code, message, next)
+	value["retryable"] = false
+	return FailureResult(value)
+}
+
+func failureValue(profile, name, code, message, next string) map[string]any {
 	value := map[string]any{
 		"abstention": map[string]any{"active": true, "reason": "OPERATION_FAILED"},
 		"code":       code, "error": message, "mutates": false, "profile": profile, "tool": name,
@@ -114,7 +126,7 @@ func FailureNext(profile, name, code, message, next string) (map[string]any, *pr
 	if next != "" {
 		value["next"] = next
 	}
-	return FailureResult(value)
+	return value
 }
 
 // FailureResult is the isError result carrying value as both the text block

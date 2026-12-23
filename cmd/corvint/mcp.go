@@ -19,6 +19,7 @@ Usage:
   corvint mcp --root ALIAS=ABSOLUTE_ROOT [--root ALIAS=ABSOLUTE_ROOT ...]
   corvint mcp --root ABSOLUTE_ROOT --tool-profile LIST
   corvint mcp --root ABSOLUTE_ROOT --tool-profile affected
+  corvint mcp --root ABSOLUTE_ROOT --tool-profile review
   corvint mcp --root ABSOLUTE_ROOT --follow-ref REF
   corvint mcp --workspace FILE [--follow-ref ALIAS=REF ...]
 
@@ -33,8 +34,12 @@ option. The affected group (--tool-profile affected) adds corvint.affected, whic
 answers which tests a change requires with the affected-summary/1 verdict that the
 summary form of the affected verb prints, for a base or for the dirty worktree;
 only this verb serves it, because the planner lives in this binary (MMR-V0-1118).
-LIST is a comma list of the profile flows and the groups test-evidence and
-affected. The documentation tools moved to corvint-docs mcp: asking for the
+The review group (--tool-profile review, preview) adds corvint.review, which
+answers whether recorded evidence covers a change with the corvint-review-check/0
+body that corvint review prints; its receipt and docs_check files must lie inside
+the repository, and it refuses where the command refuses (RVE-V1-010).
+LIST is a comma list of the profile flows and the groups test-evidence, affected
+and review. The documentation tools moved to corvint-docs mcp: asking for the
 docs or corpus group, or passing --corpus-artifact, exits 2 with a
 profile-moved reason naming it, and the removed test-validity group exits 2
 with group-removed (MTT-V1-005). docs/MCP-SERVER.md lists every tool.
@@ -62,7 +67,7 @@ func runMCP(ctx context.Context, arguments []string, stdin io.Reader, stdout, st
 		emitError(stderr, argumentError("argument --require-clean: corvint mcp serves read-only tools and takes no --require-clean"))
 		return 2
 	}
-	return cli.ServeWithHooks(ctx, mcpServerVersion(), arguments, stdin, stdout, stderr, cli.Hooks{Affected: mcpAffectedRunner})
+	return cli.ServeWithHooks(ctx, mcpServerVersion(), arguments, stdin, stdout, stderr, cli.Hooks{Affected: mcpAffectedRunner, Review: mcpReviewRunner})
 }
 
 // mcpAffectedRunner answers corvint.affected (MMR-V0-1118, V1-5254) by running
@@ -78,6 +83,33 @@ func mcpAffectedRunner(ctx context.Context, root, base string, stdout, stderr io
 }
 
 var _ toolgroup.AffectedRunner = mcpAffectedRunner
+
+// mcpReviewRunner answers corvint.review (RVE-V1-010, MTT-V1-005) through the parser and the check
+// of `corvint review` itself, so the body and every refusal are the command's (reviewToolRefusal
+// has the one exception). Each value is joined to its flag, so none can be read as another flag.
+// next is the step that settles a refusal.
+func mcpReviewRunner(ctx context.Context, root string, request toolgroup.ReviewRequest, stdout, stderr io.Writer) (exit int, next string) {
+	arguments := []string{"--root", root, "review", "--base=" + request.Base}
+	if request.Ticket != "" {
+		arguments = append(arguments, "--ticket="+request.Ticket)
+	}
+	for _, file := range request.Receipts {
+		arguments = append(arguments, "--receipt="+file)
+	}
+	if request.DocsCheck != "" {
+		arguments = append(arguments, "--docs-check="+request.DocsCheck)
+	}
+	in, _, err := parseReviewInvocation(arguments)
+	if err != nil {
+		emitError(stderr, reviewToolRefusal(err))
+		return 2, reviewNext(ctx, in, err)
+	}
+	in.Files = request.Files
+	exit, err = answerReview(ctx, in, stdout, stderr)
+	return exit, reviewNext(ctx, in, err)
+}
+
+var _ toolgroup.ReviewRunner = mcpReviewRunner
 
 // mcpServerVersion is this binary's --version line without its name, the
 // serverInfo.version `corvint mcp` reports (MCPV0-951), so a plugin and the

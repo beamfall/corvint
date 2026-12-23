@@ -26,7 +26,7 @@ Configure an MCP client to own the server as a child process, with absolute path
 ```json
 {
   "command": "/absolute/path/to/corvint",
-  "args": ["mcp", "--root", "/absolute/path/to/repository", "--tool-profile", "flows,test-evidence,affected"],
+  "args": ["mcp", "--root", "/absolute/path/to/repository", "--tool-profile", "flows,test-evidence,affected,review"],
   "transport": "stdio"
 }
 ```
@@ -87,12 +87,12 @@ sanitized stderr.
 
 Start it with `corvint mcp --root ABSOLUTE_ROOT`. Without `--tool-profile` it lists
 `corvint.help`, `corvint.impact` and `corvint.status`; `--tool-profile LIST` adds the
-comma list of the profile `flows` and the groups `test-evidence` and `affected`. The
-`docs` and `corpus` groups moved to `corvint-docs mcp`: asking `corvint mcp` for either
-exits 2 before any MCP byte with a typed `profile-moved` reason naming `corvint-docs mcp`,
+comma list of the profile `flows` and the groups `test-evidence`, `affected` and
+`review`. The `docs` and `corpus` groups moved to `corvint-docs mcp`: asking `corvint mcp`
+for one exits 2 before any MCP byte with a typed `profile-moved` reason naming `corvint-docs mcp`,
 and the removed `test-validity` group exits 2 the same way. The deprecated `corvint-mcp`
-binary serves the same tools except `corvint.affected`, whose planner only the `corvint`
-binary holds.
+binary serves the same tools except `corvint.affected` and `corvint.review`, whose planner
+only the `corvint` binary holds.
 
 The command enum for `corvint.help` omits the retired commands `test-validity`,
 `test-plan` and `runs`. Help calls for these commands return `invalid-arguments`.
@@ -101,6 +101,13 @@ The command enum for `corvint.help` omits the retired commands `test-validity`,
 prints, or, where the command line would exit 2, a successful select-all answer naming its reason:
 a `CORVINT_SELECTION` kill switch (MTT-V1-008) or a stale binary (MTT-V1-011). One planner runs
 at a time per root; a verdict too large for one message is the tool error `verdict-oversized`.
+
+`corvint.review` (preview) answers with the `corvint-review-check/0` body `corvint review` prints
+and refuses where the command refuses. `FINDINGS` and `INCOMPLETE` are successful results: read
+`verdict`. It is advice, runs no test and writes nothing. A `receipt` or `docs_check` file must
+lie inside the repository and no part of its path below the root may be a symbolic link. A refusal
+of the command without a code of its own in the table is `internal-error`, with the command's code
+first in the message. The message of a refused file names the file as the client gave it.
 
 | Tool | Availability | Opt-in | Description | Same answer on the command line |
 |---|---|---|---|---|
@@ -113,6 +120,7 @@ at a time per root; a verdict too large for one message is the tool error `verdi
 | `corvint.flows_status` | experimental | `--tool-profile flows` | Each flow at HEAD, its variations, attached tests and the last recorded result of each, optionally only the flows a change reaches | `corvint flows status` |
 | `corvint.help` | experimental | default | Corvint's agent guide, one command's catalog entry, or the full command catalog, read from the binary; listed on every server | `corvint help guide \| corvint help --json COMMAND \| corvint help --json` |
 | `corvint.impact` | experimental | default | Revision-bound impact evidence for Go, Ruby, JavaScript and TypeScript paths, without source bodies | `corvint impact --language-profile non-go-syntax-v0 --limit N PATH...` |
+| `corvint.review` | preview | `--tool-profile review` | Whether recorded evidence covers a change: the corvint-review-check/0 body for a base, read-only and advisory | `corvint review --base FULL_SHA [--ticket ID] [--receipt FILE ...] [--docs-check FILE]` |
 | `corvint.status` | experimental | default | Exact commit, tree, worktree state and a privacy-preserving dirty-path digest of the served root | none |
 | `corvint.test_evidence` | preview | `--tool-profile test-evidence` | Retained test evidence for a path, a test, or a test's explanation against a base, read-only | `corvint test-evidence` |
 
@@ -236,6 +244,19 @@ Revision-bound impact evidence for Go, Ruby, JavaScript and TypeScript paths, wi
 - Output profile: `corvint-mcp-bridge-result/0`
 - Tool errors: `cancelled`, `server-busy`, `internal-error`, `repository-unavailable`, `corvint-envelope-terminator-collision`
 - Parity test: `corvint TestMTTV1009ImpactToolMatchesCLI`
+
+### `corvint.review`
+
+Whether recorded evidence covers a change: the corvint-review-check/0 body for a base, read-only and advisory.
+
+- Input schema: `internal/mcp/toolgroup/review.go`
+- Input `base`: The full commit the review measures from.
+- Input `docs_check`: Optional saved docs check file.
+- Input `receipt`: Optional list of repository receipt files, in place of the default ones.
+- Input `ticket`: Optional ticket whose criteria to check.
+- Output profile: `corvint-review-check/0`
+- Tool errors: `cancelled`, `server-busy`, `corvint-envelope-terminator-collision`, `internal-error`, `invalid-arguments`, `invalid-root`, `review-input-invalid`, `self-binary-stale`
+- Parity test: `corvint TestMTTV1009ReviewToolMatchesCLI`
 
 ### `corvint.status`
 

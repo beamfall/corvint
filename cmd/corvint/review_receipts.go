@@ -62,7 +62,7 @@ func (s *reviewState) readReceipts() error {
 	if named {
 		files = []reviewReceiptFile{}
 		for _, name := range s.in.Receipts {
-			files = append(files, reviewReceiptFile{name, name})
+			files = append(files, reviewReceiptFile{s.in.file(name), name})
 		}
 	}
 	counted, latest := 0, time.Time{}
@@ -71,7 +71,8 @@ func (s *reviewState) readReceipts() error {
 		receipt, err := sessiontest.ReadReceipt(f.name)
 		if err != nil {
 			if named {
-				return reviewInputError("--receipt", f.name, err.Error())
+				// The name the caller gave, in place of the file opened for it.
+				return reviewInputError("--receipt", f.shown, strings.ReplaceAll(err.Error(), f.name, f.shown))
 			}
 		} else {
 			state, reason = s.evidence.add(receipt, f.shown, s.source)
@@ -169,7 +170,7 @@ func (s *reviewState) namesReceipt(name string) bool {
 		return false
 	}
 	return slices.ContainsFunc(s.in.Receipts, func(named string) bool {
-		other, err := os.Stat(named)
+		other, err := os.Stat(s.in.file(named))
 		return err == nil && os.SameFile(info, other)
 	})
 }

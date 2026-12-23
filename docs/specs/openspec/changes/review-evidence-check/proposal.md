@@ -1,7 +1,7 @@
 # Change proposal: `corvint review` as the deterministic pre-merge evidence check (preview)
 
 Change name: `review-evidence-check`
-Ticket: none filed yet (to be filed in `.taskman/` before dispatch).
+Ticket: V1-5837
 Product requirement served: PROD-INT-029, PROD-TEST-010, PROD-TEST-012 and PROD-INT-001 in
 `docs/specs/PRODUCT-PLAN-1.0.md`
 Owner decisions this change implements: owner decision R4 (2026-11-09) and owner decision R30

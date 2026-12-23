@@ -46,3 +46,40 @@ func TestDMFV1010CancelledAndChildFailure(t *testing.T) {
 		t.Fatalf("unknown code %q %v %q", text, retryable, next)
 	}
 }
+
+// DMF-V1-010: Describe keeps a retryable the caller set, as it keeps a next, and changes no answer
+// of a tool that sets neither: every code, an unknown one included, still has its own defaults.
+func TestDMFV1010DescribeKeepsOnlyWhatTheCallerSet(t *testing.T) {
+	codes := []string{"never-seen"}
+	for code := range errorDetails {
+		codes = append(codes, code)
+	}
+	for _, code := range codes {
+		text, retryable, next := Detail(code, "what failed")
+		plain, _ := Failure(DocsErrorProfile, "corvint.docs_draft", code, "what failed")
+		value := errorObject(t, plain)
+		if value["message"] != text || value["retryable"] != retryable || value["next"] != next {
+			t.Errorf("%s: %#v, want %q %v %q", code, value, text, retryable, next)
+		}
+		if len(value) != 9 {
+			t.Errorf("%s: members changed: %#v", code, value)
+		}
+		// Only a bool is a caller's answer; the other shapes are described as if nothing was set.
+		for _, unset := range []any{nil, "false", 0} {
+			value := Describe(map[string]any{"code": code, "error": "what failed", "retryable": unset})
+			if value["retryable"] != retryable || value["next"] != next {
+				t.Errorf("%s with retryable %#v: %#v", code, unset, value)
+			}
+		}
+		for _, set := range []bool{true, false} {
+			value := Describe(map[string]any{"code": code, "error": "what failed", "retryable": set})
+			if value["retryable"] != set || value["message"] != text || value["next"] != next {
+				t.Errorf("%s with retryable %v: %#v", code, set, value)
+			}
+		}
+		settled, _ := FailureSettled(DocsErrorProfile, "corvint.docs_draft", code, "what failed", "do this")
+		if value := errorObject(t, settled); value["retryable"] != false || value["next"] != "do this" || value["code"] != code {
+			t.Errorf("%s settled: %#v", code, value)
+		}
+	}
+}

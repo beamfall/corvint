@@ -129,3 +129,46 @@ binary; run `corvint test` again to replace it.
 `CLEAN`; Playwright without a flow declaration never reaches `CLEAN`; `--ticket` never gives `CLEAN`
 in this version; a stale-docs finding is advice only; the end-of-turn agent report does not read this
 result; no MCP tool in RC5. The table row for a `review` tool (MTT-V1-005) stays proposed.
+
+2026-12-23: the owner accepted the amended RGV-V0-003 and MTT-V1-005 and the table row for a
+`corvint.review` tool on `corvint mcp`, preview, served with `--tool-profile review` (V1-5837).
+
+## Review tool (2026-12-23)
+
+`corvint mcp --tool-profile review` serves `corvint.review`. The owner's row replaces the earlier
+choice of no MCP tool in RC5. The tool calls `runReview` in the server process, so there is no
+second implementation. Choices made while building it:
+
+- The answer is accepted only when `reviewcheck.Consume` reads the printed bytes and the exit code
+  is the one of the verdict. Anything else is `internal-error` and carries no verdict.
+- `FINDINGS` and `INCOMPLETE` are successful tool results. A client reads `verdict`.
+- The row's error list is closed. `corvint review` has refusals outside it: an unknown base or an
+  unclean worktree (`unsupported-repository-guidance`), an unreadable test-command file, an unknown
+  `CORVINT_SELECTION` value and a repository owned by another user. They are answered as
+  `internal-error` with the command's code first in the message. The row was not changed.
+- `internal-error` is retryable by default, which is wrong for a refusal that repeating the call
+  cannot change. For those the tool answers `retryable: false` and names the step in `next`: a dirty
+  worktree, an unusable base, a shallow or grafted history, an unknown `CORVINT_SELECTION` value, an
+  invalid test-command file, another owner, a workspace declaration, and a result over the message
+  limit. Every other refusal stays retryable, an unrecognised one included. Git reports an unknown
+  base as `git-read-failed`, the code of any failed read, so the server asks Git about the base
+  before it calls it final.
+- A repository with `.corvint/workspace.json` is refused on every call. The tool takes no
+  `--no-workspace` argument, so its message leaves out the advice to pass it, and `next` names
+  `corvint review --no-workspace`. The command's own text is unchanged.
+- `receipt` and `docs_check` come from a client that is not trusted, so the tool is stricter than
+  the command: the file must be below the repository root, with no `..`, no symbolic link and no
+  special file on the way. Files under `.git/corvint` are allowed. The body shows the name the
+  client gave, so it equals the command run from the repository root.
+- An empty `receipt` list is refused, because it could be read as "no receipts" or as "the default
+  ones".
+- A result over the MCP message limit is refused whole. A cut list could hide a finding.
+- One review runs at a time per root, as for `corvint.affected`.
+- `corvint-mcp` has no planner and refuses the group by name before it serves a byte.
+
+Limits of the tool:
+
+- In a linked worktree the Git directory is outside the root, so a receipt there cannot be named.
+  The default receipts are still read.
+- A local program that can write the repository can replace a named file between the check and the
+  read.

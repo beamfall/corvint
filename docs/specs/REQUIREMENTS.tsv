@@ -6944,7 +6944,7 @@ MTT-V1-001	docs/specs/mcp-tool-table-v1.md	(accepted automatically under G14, de
 MTT-V1-002	docs/specs/mcp-tool-table-v1.md	(accepted automatically under G14, decision 0596; V1-5447) `docs/MCP-SERVER.md`	owner	decision 0596; V1-5447
 MTT-V1-003	docs/specs/mcp-tool-table-v1.md	(accepted automatically under G14, decision 0596; V1-5447) The servers register	owner	decision 0596; V1-5447
 MTT-V1-004	docs/specs/mcp-tool-table-v1.md	(accepted automatically under G14, decision 0596; V1-5447) `corvint-docs mcp` se	owner	decision 0596; V1-5447
-MTT-V1-005	docs/specs/mcp-tool-table-v1.md	(accepted automatically under G14, decision 0596; V1-5447) `corvint mcp` keeps o	owner	decision 0596; V1-5447
+MTT-V1-005	docs/specs/mcp-tool-table-v1.md	(accepted automatically under G14, decision 0596; V1-5447; amended 2026-12-23 by	owner	decision 0596; V1-5447; 2026-12-23; V1-5837
 MTT-V1-006	docs/specs/mcp-tool-table-v1.md	(accepted automatically under G14, decision 0596; V1-5447) No Tasks MCP tools	owner	decision 0596; V1-5447
 MTT-V1-007	docs/specs/mcp-tool-table-v1.md	(accepted automatically under G14, decision 0596; V1-5447) One naming convention	owner	decision 0596; V1-5447
 MTT-V1-008	docs/specs/mcp-tool-table-v1.md	(accepted automatically under G14, decision 0596; V1-5447) `CORVINT_SELECTION` i	owner	decision 0596; V1-5447
@@ -7920,7 +7920,7 @@ REL-V1-014	docs/specs/release-process-v1.md	Rebuild evidence rules. When a candi
 REL-V1-015	docs/specs/release-process-v1.md	macOS release gate and advisory merge check. The exhaustive macOS `go test` and	unrecorded	-
 RGV-V0-001	docs/specs/repository-guidance-v0.md	`corvint review` is the evidence check of [`review-evidence-check-v1.md`](review	unrecorded	-
 RGV-V0-002	docs/specs/repository-guidance-v0.md	`corvint review` MUST capture a clean HEAD, take its answer from that immutable	unrecorded	-
-RGV-V0-003	docs/specs/repository-guidance-v0.md	Retired 2026-11-11 (decision 0597): the inferred feature list is cut; review sti	unrecorded	-
+RGV-V0-003	docs/specs/repository-guidance-v0.md	(amended 2026-12-23 by the owner (V1-5837)) Retired 2026-11-11 (decision 0597):	unrecorded	-
 RGV-V0-004	docs/specs/repository-guidance-v0.md	Retired 2026-11-11 (decision 0597): regex feature discovery is cut. The ID stays	unrecorded	-
 RGV-V0-005	docs/specs/repository-guidance-v0.md	Retired 2026-11-11 (decision 0597): `overview` is cut; `corvint affected` and `c	unrecorded	-
 RGV-V0-006	docs/specs/repository-guidance-v0.md	Retired 2026-11-11 (decision 0597): only `features` and `overview` emitted `next	unrecorded	-
