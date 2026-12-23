@@ -5,7 +5,9 @@ package main
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -16,6 +18,7 @@ import (
 	"github.com/Beamfall/corvint/internal/runevidence"
 	"github.com/Beamfall/corvint/internal/sessiontest"
 	"github.com/Beamfall/corvint/internal/testid"
+	"github.com/Beamfall/corvint/internal/testsource"
 )
 
 // checkFlows lists the changed flow variations without a passing linked test (RVE-V1-003) and the
@@ -39,8 +42,7 @@ func (s *reviewState) checkFlows(plan *affected.E2EPlan, passed int) error {
 		missing("flows-declaration-removed")
 		return nil
 	case declaration == nil:
-		both(reviewcheck.StateObserved, "not-declared")
-		return nil
+		return s.checkUndeclaredE2E()
 	case plan == nil:
 		missing("e2e-not-planned")
 		return nil
@@ -120,6 +122,59 @@ func (s *reviewState) checkFlows(plan *affected.E2EPlan, passed int) error {
 	s.checkInventory(plan, settled, whole, links)
 	s.checkSelectedFiles(plan)
 	return nil
+}
+
+// checkUndeclaredE2E answers for a repository with no flow declaration. It has no variation to test
+// and no link, so each Playwright test file of the head is unassigned. The inventory is observed only
+// when the head shows no sign of Playwright: a configuration, or a source that names the module, with
+// no test file found may keep its tests where the reading does not look.
+func (s *reviewState) checkUndeclaredE2E() error {
+	s.input(reviewcheck.InputFlows, reviewcheck.StateObserved, "not-declared")
+	report, err := testsource.UnselectedFiles(testsource.OpenRepo(s.ctx, s.in.Root), testsource.UnselectedOptions{Revision: s.source.Head})
+	if err != nil {
+		s.input(reviewcheck.InputInventory, reviewcheck.StateNotObserved, "inventory-not-derived: "+err.Error())
+		return nil
+	}
+	uses := slices.ContainsFunc(report.Runners, func(runner testsource.SelectionRunner) bool { return runner.Runner == testsource.RunnerPlaywright })
+	if !uses {
+		if uses, err = s.namesPlaywright(); err != nil {
+			return err
+		}
+	}
+	found, open := 0, ""
+	for _, file := range report.Files {
+		switch {
+		case file.Framework == testsource.RunnerPlaywright || (file.Runner == testsource.RunnerPlaywright && file.Selection == testsource.SelectionSelected):
+			found++
+			s.finding(reviewcheck.FindingUnassignedE2E, file.Path, "no-link", "")
+		case uses && file.Selection == testsource.SelectionUncertain && open == "":
+			open = file.Path + ": " + file.Reason
+		}
+	}
+	switch {
+	case open != "":
+		s.input(reviewcheck.InputInventory, reviewcheck.StateNotObserved, "inventory-not-derived: "+open)
+	case uses && found == 0:
+		s.input(reviewcheck.InputInventory, reviewcheck.StateNotObserved, "inventory-not-derived: the head uses Playwright and no test file of it was found")
+	default:
+		s.input(reviewcheck.InputInventory, reviewcheck.StateObserved, "not-declared")
+	}
+	return nil
+}
+
+// namesPlaywright reports a JavaScript or TypeScript source of the head that names the Playwright
+// test module.
+func (s *reviewState) namesPlaywright() (bool, error) {
+	arguments := []string{"grep", "-q", "-F", "-e", "playwright/test", s.source.Head, "--"}
+	for _, extension := range []string{"js", "jsx", "mjs", "cjs", "ts", "tsx", "mts", "cts"} {
+		arguments = append(arguments, "*."+extension)
+	}
+	err := hermeticGitCommand(s.ctx, s.git, s.in.Root, arguments...).Run()
+	var exit *exec.ExitError
+	if errors.As(err, &exit) && exit.ExitCode() == 1 {
+		return false, nil
+	}
+	return err == nil, err
 }
 
 // flowsInput records whether the flow findings cover every changed variation: not with test rows
@@ -313,9 +368,11 @@ func (e *reviewEvidence) flowDocument(source sessiontest.SourceIdentity) ([]byte
 	for _, unit := range units {
 		failed, passes, whole := false, []reviewRow{}, -1
 		for _, row := range e.rows[unit] {
-			if failedOutcome(row.outcome.Outcome) {
+			if row.failed {
 				failed = true
-				add(row, sessiontest.SliceWhole)
+				if failedOutcome(row.outcome.Outcome) {
+					add(row, sessiontest.SliceWhole)
+				}
 			}
 			if row.pass && row.outcome.Outcome == sessiontest.OutcomePass {
 				if row.outcome.Slice == sessiontest.SliceWhole || row.invocation.Adapter == sessiontest.AdapterContract {

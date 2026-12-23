@@ -96,9 +96,9 @@ not bound, although the planner had already resolved their readers with witnesse
   there are none), a `FALLBACK` record without `referencing` or `unreferenced`.
 - **ADN-V0-009:** (experimental, amending AFP-V0-094, under the owner's standing lane auto-accept,
   2026-10-11; V1-3123) `corvint affected` SHALL measure from the `--base` commit, else `HEAD`; an
-  unresolvable base SHALL record every candidate `FALLBACK` `BASE_UNREADABLE`. A review's
-  materialized snapshot SHALL measure its tree from the review base in the repository, so
-  `review.affected` stays the `corvint affected --base` projection. `--path` mode, which has no
+  unresolvable base SHALL record every candidate `FALLBACK` `BASE_UNREADABLE`. `corvint review`
+  recomputes its plan from its `--base` in the repository (RVE-V1-001) and SHALL measure from that
+  commit (sentence proposed, V1-5837). `--path` mode, which has no
   measured-from tree, SHALL record nothing and select as before; AFP-V0-094's equality with the
   `--base` plan of the same committed change therefore holds except for `plan.goAdditive` and the
   narrowing it applies.

@@ -251,7 +251,7 @@ func checkReview(ctx context.Context, in reviewInvocation, beforeCheck func()) (
 		return none, "", err
 	}
 	passed := state.checkUnits()
-	if err := state.checkPlan(planInput.PlanError, freshness, passed); err != nil {
+	if err := state.checkPlan(planInput.PlanError, freshness, passed, untested(manifest.NoSuite, details.uncovered, planInput.Declared)); err != nil {
 		return none, "", err
 	}
 	if len(manifest.Checks) != 0 {
@@ -317,14 +317,44 @@ func (s *reviewState) checkUnits() int {
 	return passed
 }
 
+// untested names what of the change the plan runs no test for: each language the repository declares
+// to have no suite, and each other changed unit without a test. That is what the plan says and does
+// not block the verdict; the body states it, so that CLEAN is not silent about it (RVE-V1-007).
+func untested(noSuite []string, uncovered []affected.Unknown, declared sessiontest.Declared) string {
+	languages, units := []string{}, []string{}
+	for _, entry := range noSuite {
+		language, _, _ := strings.Cut(entry, ":")
+		languages = append(languages, language)
+	}
+	for _, gap := range uncovered {
+		language, _, _ := strings.Cut(gap.Detail, ":")
+		if entry, ok := declared.Command(language); ok && entry.None != "" {
+			languages = append(languages, language)
+		} else {
+			units = append(units, gap.Detail)
+		}
+	}
+	text := ""
+	if len(languages) != 0 {
+		slices.Sort(languages)
+		text = "; no-suite: " + strings.Join(slices.Compact(languages), ", ")
+	}
+	if len(units) != 0 {
+		text += "; no-test: " + firstReason(units)
+	}
+	return text
+}
+
 // checkPlan states whether the recomputed plan bounds the answer (RVE-V1-007). A plan of the full
-// set does so only when every unit of that set passed.
-func (s *reviewState) checkPlan(planError string, freshness binaryFreshness, passed int) error {
+// set does so only when every unit of that set passed. untested is said with either answer.
+func (s *reviewState) checkPlan(planError string, freshness binaryFreshness, passed int, untested string) error {
 	hidden, err := reviewHiddenPaths(s.ctx, s.git, s.in.Root)
 	if err != nil {
 		return err
 	}
-	missing := func(reason string) { s.input(reviewcheck.InputPlan, reviewcheck.StateNotObserved, reason) }
+	missing := func(reason string) {
+		s.input(reviewcheck.InputPlan, reviewcheck.StateNotObserved, reason+untested)
+	}
 	switch m := s.manifest; {
 	case planError != "":
 		missing("plan-error: " + planError)
@@ -341,7 +371,7 @@ func (s *reviewState) checkPlan(planError string, freshness binaryFreshness, pas
 	case m.Scope != sessiontest.ScopeFull && m.Scope != sessiontest.ScopeNarrowed && m.Scope != sessiontest.ScopeNothing:
 		missing("plan-scope-unknown")
 	default:
-		s.input(reviewcheck.InputPlan, reviewcheck.StateObserved, m.Scope)
+		s.input(reviewcheck.InputPlan, reviewcheck.StateObserved, m.Scope+untested)
 	}
 	return nil
 }
@@ -409,10 +439,10 @@ func (s *reviewState) checkDocs() error {
 	return nil
 }
 
-// checkTicket lists the ticket's criteria (RVE-V1-006). A corvint-tasks ticket records attached
-// evidence for the ticket and not for one criterion, so the input is never OBSERVED: with no
-// evidence at the current acceptance revision each criterion is a finding, and with some none is
-// claimed satisfied. Either way the verdict cannot be CLEAN.
+// checkTicket lists the ticket's criteria without evidence (RVE-V1-006). A corvint-tasks ticket
+// records evidence for the ticket and not for one criterion, so only a statement that names a
+// criterion's number is taken for that criterion, and the input is never OBSERVED: whether the
+// statement is true is not read. Either way the verdict cannot be CLEAN.
 func (s *reviewState) checkTicket() error {
 	if s.in.Ticket == "" {
 		return nil
@@ -422,6 +452,12 @@ func (s *reviewState) checkTicket() error {
 		s.inputs = append(s.inputs, reviewcheck.Input{Kind: reviewcheck.InputCriteria, Path: relative, State: reviewcheck.StateNotObserved, Reason: reason})
 	}
 	raw, err := readBoundedFile(filepath.Join(s.in.Root, filepath.FromSlash(relative)), maxReviewTicketBytes)
+	if errors.Is(err, fs.ErrNotExist) {
+		// The store is untracked, so a linked worktree has it in the main checkout only.
+		if main := s.mainCheckout(); main != "" {
+			raw, err = readBoundedFile(filepath.Join(main, filepath.FromSlash(relative)), maxReviewTicketBytes)
+		}
+	}
 	if errors.Is(err, fs.ErrNotExist) {
 		missing("ticket-not-found")
 		return nil
@@ -445,17 +481,44 @@ func (s *reviewState) checkTicket() error {
 		missing("no-criteria")
 		return nil
 	}
+	statements := []string{}
 	for _, row := range ticket.AttachedEvidence {
-		if row.AcceptanceRevision == ticket.AcceptanceRevision && len(row.Evidence) != 0 {
-			missing("evidence-not-per-criterion")
-			return nil
+		if row.AcceptanceRevision == ticket.AcceptanceRevision {
+			statements = append(statements, row.Evidence...)
 		}
 	}
-	missing("no-criterion-evidence")
+	reason := "no-evidence"
+	if len(statements) == 0 {
+		missing("no-criterion-evidence")
+	} else {
+		reason = "evidence-not-per-criterion"
+		missing(reason)
+	}
+	named := map[string]bool{}
+	for _, statement := range statements {
+		for _, match := range reviewCriterion.FindAllStringSubmatch(statement, -1) {
+			named[match[1]] = true
+		}
+	}
 	for i := range ticket.AcceptanceCriteria {
-		s.finding(reviewcheck.FindingCriterion, fmt.Sprintf("%s criterion %d at acceptance revision %s", s.in.Ticket, i+1, ticket.AcceptanceRevision), "no-evidence", "")
+		if !named[strconv.Itoa(i+1)] {
+			s.finding(reviewcheck.FindingCriterion, fmt.Sprintf("%s criterion %d at acceptance revision %s", s.in.Ticket, i+1, ticket.AcceptanceRevision), reason, "")
+		}
 	}
 	return nil
+}
+
+// reviewCriterion reads the criterion an evidence statement names, counted from one.
+var reviewCriterion = regexp.MustCompile(`(?i)\bcriterion[ #:-]*([1-9][0-9]*)\b`)
+
+// mainCheckout is the checkout that holds the repository's Git directory, "" when there is none.
+func (s *reviewState) mainCheckout() string {
+	raw, err := hermeticGitCommand(s.ctx, s.git, s.in.Root, "rev-parse", "--path-format=absolute", "--git-common-dir").Output()
+	common := strings.TrimSuffix(string(raw), "\n")
+	if err != nil || filepath.Base(common) != ".git" {
+		return ""
+	}
+	return filepath.Dir(common)
 }
 
 // e2eReason names an E2E plan that is not bounded.

@@ -807,7 +807,7 @@ func testRunInput(ctx context.Context, root string, options testOptions, source 
 		receipt, graph, err = compileAffectedGraph(ctx, invocation)
 	}
 	if err == nil {
-		details.e2e = receipt.Plan.E2E
+		details.e2e, details.uncovered = receipt.Plan.E2E, receipt.Plan.Uncovered
 		input.GraphDigest = graph.Digest()
 		if reusesPlanObservation(invocation, options.profile) {
 			index.ReuseObservation(graph)
@@ -836,9 +836,11 @@ func testRunInput(ctx context.Context, root string, options testOptions, source 
 	return input, details
 }
 
-// testPlanDetails retains the selected config identities and the --pins report inputs.
+// testPlanDetails retains the selected config identities, the changed units the plan proves no test
+// covers, and the --pins report inputs.
 type testPlanDetails struct {
 	e2e          *affected.E2EPlan
+	uncovered    []affected.Unknown
 	lineEvidence []string
 	tokens       testPinTokens
 	units        []testPinUnit

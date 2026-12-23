@@ -27,7 +27,8 @@ func TestRVEV1002SlicesOfAUnit(t *testing.T) {
 		return row{partition: partition, adapter: sessiontest.AdapterGo, argv: append([]string{"go", "test"}, argv...), slice: slice, unit: "go:example.test/m/lib"}
 	}
 	of := func(r row, change func(*row)) row { change(&r); return r }
-	file := row{partition: partition, adapter: sessiontest.AdapterContract, argv: []string{"jest"}, slice: "jest@.", unit: "jest:src/a.test.js"}
+	file := row{partition: partition, adapter: sessiontest.AdapterContract, argv: []string{"jest"}, slice: "jest@.", unit: "jest:src/a.test.js",
+		tests: []contract.Result{{ID: "jest:src/a.test.js::a", Outcome: "pass"}}}
 	suite := row{partition: partition, adapter: sessiontest.AdapterDeclared, argv: []string{"npm", "test"}, slice: sessiontest.SliceWhole, unit: "declared:jest@."}
 	whole := sessiontest.Unit{Adapter: sessiontest.AdapterGo, Slice: sessiontest.SliceWhole, Unit: "go:example.test/m/lib"}
 	half := sessiontest.Unit{Adapter: sessiontest.AdapterGo, Slice: "0/2", Unit: whole.Unit, Flag: "-run", Pattern: "^(TestA)$"}
@@ -61,6 +62,7 @@ func TestRVEV1002SlicesOfAUnit(t *testing.T) {
 		"contract file of another instance": {jest, []row{of(file, func(r *row) { r.slice = "jest@web" })}, "not-run"},
 		"contract file, whole suite":        {jest, []row{suite}, ""},
 		"contract file failed in the suite": {jest, []row{suite, of(file, func(r *row) { r.outcome = sessiontest.OutcomeFail })}, "failed"},
+		"contract file, no test results":    {jest, []row{of(file, func(r *row) { r.tests = nil })}, "narrower-run"},
 		"contract file, skipped tests only": {jest, []row{of(file, func(r *row) {
 			r.tests = []contract.Result{{ID: "jest:src/a.test.js::a", Outcome: "skip"}}
 		})}, "narrower-run"},
@@ -81,7 +83,7 @@ func TestRVEV1002SlicesOfAUnit(t *testing.T) {
 					outcome = sessiontest.OutcomePass
 				}
 				receipt := sessiontest.Receipt{Revision: source.Head, Source: source, SourceDigest: mustDigest(source), Result: sessiontest.ResultPass, PartitionDigest: r.partition,
-					Invocations: []sessiontest.Invocation{{Adapter: r.adapter, AdapterManifest: sessiontest.AdapterManifests()[r.adapter].Profile, Argv: r.argv, Instance: r.slice, Tests: r.tests,
+					Invocations: []sessiontest.Invocation{{Adapter: r.adapter, AdapterManifest: sessiontest.AdapterManifests()[r.adapter].Profile, Argv: r.argv, Instance: r.slice, Tests: r.tests, Settings: &sessiontest.RunSettings{Changed: []string{}},
 						Outcomes: []sessiontest.Outcome{{Unit: r.unit, Slice: r.slice, Outcome: outcome}}}}}
 				if state, reason := evidence.add(receipt, "receipt.json", source); state != "OBSERVED" {
 					t.Fatalf("receipt %s %s", state, reason)

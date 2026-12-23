@@ -9,13 +9,29 @@ The aim of each choice below is the same: evidence that is missing or unclear ne
 
 ## Decisions
 
-- **Receipts are found by name or by default.** Named `--receipt` files replace the defaults.
-  Without any, every `test-run*.json` in `<git-dir>/corvint/` is read, so a sharded run counts
-  whole. More than 256 defaults make the input `NOT_OBSERVED`. A named file that cannot be read is a
-  refusal; an unreadable default is `NOT_OBSERVED`.
+- **Receipts are found by name or by default.** Named `--receipt` files replace the defaults, and
+  the body names each default of the head tree that this leaves out and that failed, cannot be read
+  or is newer. The first two block `CLEAN`; a newer passing one does not. Without any name, every
+  `test-run*.json` in `<git-dir>/corvint/` is read, so a sharded run counts whole. More than 256
+  defaults make the input `NOT_OBSERVED`. A named file that cannot be read is a refusal; an
+  unreadable default is `NOT_OBSERVED`.
 - **A receipt counts by tree.** Another tree, a dirty source, an incomplete receipt or an unknown
   adapter is not counted. Its passes never count. A failure recorded on the head tree always does,
-  and wins over a pass in another receipt.
+  and wins over a pass in another receipt, whichever ran later. A command that failed and names no
+  unit makes its receipt `NOT_OBSERVED`. A failed unit that the plan does not hold makes `receipts`
+  `NOT_OBSERVED`, because it may hold a selected test under another name.
+- **A receipt states what the caller's environment changed.** The runner records, per invocation,
+  each go setting that differs from Go's default (`go env -json -changed`, so a `GOENV` file counts
+  too) and the name of each variable that hands arguments to another runner. The review counts a
+  pass only when each entry is set by the declared command itself, or is a `GOFLAGS` of flags that
+  cannot change which tests run. No list of narrowing flags is kept: an unknown flag is not counted.
+  This is strict on purpose: a shell `GOARCH`, `CGO_ENABLED` or outside `GOWORK` is not counted
+  either. `-exec` in the command is a narrower run except under the `ci` runner profile.
+- **The member is optional (STR-V0-010, proposed).** A receipt without it still reads, and none of
+  its passes counts. A corvint binary from before this change refuses a receipt that has it as an
+  unknown member, as with `completedAt` before.
+- **Git-ignored files do not block `CLEAN`.** No receipt records them, so the `receipts` input
+  always says that they were not checked and names the first one present.
 - **A counted receipt is always needed**, also when the plan selects nothing.
 - **`INCOMPLETE` wins over `FINDINGS`.** The findings stay listed.
 - **`FULL`, `UNKNOWN` and the kill switch need every unit.** The plan input is `OBSERVED` only when
@@ -31,13 +47,17 @@ The aim of each choice below is the same: evidence that is missing or unclear ne
 - **An unproved reach is not a gap.** When the impact graph is not bounded and a flow outside the
   known reach lacks a run, the input `flows` is `NOT_OBSERVED`.
 - **The E2E inventory needs a settled plan**: bounded, or full with every unit passed.
-- **No flow declaration at the head** gives `OBSERVED` with reason `not-declared`. A declaration
-  removed inside the range is `NOT_OBSERVED`.
+- **No flow declaration at the head** gives `flows` `OBSERVED` with reason `not-declared`. Each
+  Playwright test file of the head is then `unassigned-e2e`, so a repository that uses Playwright
+  and declares no flows never reaches `CLEAN`. If its test files cannot be listed, `inventory` is
+  `NOT_OBSERVED`. A declaration removed inside the range is `NOT_OBSERVED`.
 - **Ticket criteria are never claimed as satisfied (proposed).** The open question was how evidence
-  names a criterion. The proposal is its position plus `acceptanceRevision`, with no Tasks change.
-  The ticket format records evidence for the ticket and holds no position, so with `--ticket` the
-  input `criteria` is `NOT_OBSERVED` and each criterion without evidence at the current revision is
-  listed. Without `--ticket` the kind was not asked for and does not block `CLEAN`.
+  names a criterion. The proposal is its position plus `acceptanceRevision`, with no Tasks change. A
+  ticket holds its evidence as statements, so a statement counts for a criterion only when it names
+  the number, as in `criterion 2`; every other criterion is listed. Whether the statement shows the
+  criterion is not read, so with `--ticket` the input `criteria` stays `NOT_OBSERVED`. A linked
+  worktree without the ticket reads it from the main checkout. Without `--ticket` the kind was not
+  asked for and does not block `CLEAN`.
 - **Docs never change the verdict.** `stale-docs` is advisory, and an absent docs file is
   `not-requested`.
 - **`UNKNOWN` binary freshness** makes the plan `NOT_OBSERVED`. A stale binary is a refusal.
@@ -53,9 +73,15 @@ The aim of each choice below is the same: evidence that is missing or unclear ne
 
 - A skipped Go test, or a skipped provider test inside a passing file, is not visible in a receipt.
 - The inventory lists test files and not single tests, so a file with one link counts as linked.
-- A changed language without a test suite is listed by the plan and is not a finding.
+- A changed language declared to have no suite, and a changed unit without a test, are named in the
+  `plan` reason. They are not findings and do not block `CLEAN`.
+- A variable that a test or a declared script reads itself is not seen, nor is a runner's own user
+  file such as `~/.rspec`.
+- Go before 1.23 has no `go env -changed`, so its receipts carry no settings and never give `CLEAN`.
+- Without a flow declaration only JavaScript and TypeScript Playwright tests are found.
 - A numbered slice counts only under the partition files of the repository. One from a run with a
   written shard plan does not, so its unit stays a finding.
 - A multi-project browser variation is not proved by receipt rows and stays a finding.
 
-Rollback: revert the commits of V1-5837. No stored data changes format.
+Rollback: revert the commits of V1-5837. A receipt written with `settings` is refused by the older
+binary; run `corvint test` again to replace it.

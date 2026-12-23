@@ -1212,9 +1212,12 @@ plan or selection.
 
 --receipt FILE     a corvint-test-run/0 receipt; repeat it for each shard or
                    runner. Without it every default receipt that corvint test
-                   left in this worktree's Git directory is read.
+                   left in this worktree's Git directory is read. With it the
+                   body names a default receipt left out that failed, cannot
+                   be read or is newer.
 --ticket ID        also list the acceptance criteria of .taskman/tickets/ID.json
-                   that have no recorded evidence.
+                   that have no recorded evidence. Evidence counts for a
+                   criterion only when it names it, as in "criterion 2".
 --docs-check FILE  also list the stale documents of a saved
                    "corvint docs check" output for this revision.
 
@@ -1229,7 +1232,9 @@ Verdicts:
 A refusal is a typed error on stderr with no body (exit 2).
 
 Evidence that is missing, unreadable, incomplete or from another tree never
-counts as a pass. No release-blocking gate may require this command. It needs
+counts as a pass, and neither does a run that a setting of the caller's
+environment, such as GOFLAGS, may have narrowed. Files that Git ignores are not
+checked; the receipts input says so. No release-blocking gate may require this command. It needs
 a clean HEAD and refuses a corvint binary built from other Go source than this
 checkout (self-binary-stale). review reads one repository: --workspace FILE,
 or a discovered --root/.corvint/workspace.json without --no-workspace, refuses

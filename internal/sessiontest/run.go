@@ -124,6 +124,9 @@ type Invocation struct {
 	// Environment is set only on a pytest contract invocation that ran
 	// (PYR-V1-008): the Python and pytest versions and the lockfile hash.
 	Environment *RunnerEnvironment `json:"environment,omitempty"`
+	// Settings is what of the caller's environment could change which tests
+	// ran. Nil says it was not read, as in a receipt of an earlier build.
+	Settings *RunSettings `json:"settings,omitempty"`
 }
 
 // Receipt is the STR-V0-010 corvint-test-run/0 document of one shard.
@@ -991,6 +994,7 @@ func (r *Runner) launch(ctx context.Context, planned Planned, identity [2]string
 		recorded.Argv, recorded.Env = argv, nonNil(plannedEnv)
 		recorded.EnvDigest, _ = Digest(env)
 	}
+	recorded.Settings = r.runSettings(runCtx, deadline, argv, planned.Dir, identity[0], plannedEnv)
 	cmd := exec.CommandContext(runCtx, identity[0], argv[1:]...)
 	cmd.Dir, cmd.Env, cmd.Stderr, cmd.WaitDelay = r.workDir(planned.Dir), env, r.Errors, 10*time.Second
 	ownGroup(cmd)

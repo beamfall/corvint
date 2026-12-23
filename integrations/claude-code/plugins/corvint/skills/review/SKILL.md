@@ -12,7 +12,7 @@ default the merge base of `HEAD` and `origin/main`, resolved to a full commit ID
 dirty, say that the review covers only committed changes and ask whether to continue.
 
 Report the verdict, every finding with its subject and reason, and every input that is not
-`OBSERVED` with its reason. Exit 0 is `CLEAN`, 1 is `FINDINGS`, 3 is `INCOMPLETE` and 2 is a refusal.
+`OBSERVED` or that gives a reason, with that reason. Exit 0 is `CLEAN`, 1 is `FINDINGS`, 3 is `INCOMPLETE` and 2 is a refusal.
 Never present `INCOMPLETE` or a refusal as clean. The check is advisory, it runs no test, and review
 by a person remains open. When a selected test was not run, name `corvint test --base` with the same
 commit as the command that records the evidence; do not run it unasked.

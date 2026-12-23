@@ -19,6 +19,7 @@ import (
 	"github.com/Beamfall/corvint/internal/flowdocs"
 	"github.com/Beamfall/corvint/internal/reviewcheck"
 	"github.com/Beamfall/corvint/internal/sessiontest"
+	"github.com/Beamfall/corvint/internal/testrunner/contract"
 	"github.com/Beamfall/corvint/internal/testrunner/killswitch"
 )
 
@@ -82,7 +83,8 @@ func reviewReceipt(t *testing.T, manifest sessiontest.Manifest) sessiontest.Rece
 		}
 		outcome := sessiontest.Outcome{Outcome: sessiontest.OutcomePass, Slice: unit.Slice, Unit: unit.Unit}
 		receipt.Invocations = append(receipt.Invocations, sessiontest.Invocation{
-			Adapter: unit.Adapter, AdapterManifest: sessiontest.AdapterManifests()[unit.Adapter].Profile, Argv: argv, Env: []string{}, Outcomes: []sessiontest.Outcome{outcome}})
+			Adapter: unit.Adapter, AdapterManifest: sessiontest.AdapterManifests()[unit.Adapter].Profile, Argv: argv, Env: []string{}, Outcomes: []sessiontest.Outcome{outcome},
+			Settings: &sessiontest.RunSettings{Changed: []string{}}})
 	}
 	return sessiontest.Finish(receipt, manifest)
 }
@@ -369,21 +371,24 @@ func TestRVEV1007PlanThatDoesNotBoundTheAnswer(t *testing.T) {
 		planError string
 		manifest  sessiontest.Manifest
 		passed    int
+		untested  string
 		want      string
 	}{
-		"bounded":              {manifest: sessiontest.Manifest{Scope: sessiontest.ScopeNarrowed}, passed: 1, want: "OBSERVED NARROWED"},
-		"plan error":           {planError: "walk cancelled", manifest: sessiontest.Manifest{Scope: sessiontest.ScopeFull}, passed: 2, want: "NOT_OBSERVED plan-error: walk cancelled"},
-		"incomplete":           {manifest: sessiontest.Manifest{Scope: sessiontest.ScopeNarrowed, Incomplete: []string{"no adapter"}}, passed: 2, want: "NOT_OBSERVED plan-incomplete: no adapter"},
-		"excluded":             {manifest: sessiontest.Manifest{Scope: sessiontest.ScopeFull, Excluded: []string{"go:c"}}, passed: 2, want: "NOT_OBSERVED units-excluded: go:c"},
-		"kill switch, a gap":   {manifest: sessiontest.Manifest{Scope: sessiontest.ScopeNarrowed, KillSwitch: "full"}, passed: 1, want: "NOT_OBSERVED full-set-not-covered: full"},
-		"full, a gap":          {manifest: sessiontest.Manifest{Scope: sessiontest.ScopeFull, Reason: "global path"}, passed: 1, want: "NOT_OBSERVED full-set-not-covered: global path"},
-		"full, all units pass": {manifest: sessiontest.Manifest{Scope: sessiontest.ScopeFull}, passed: 2, want: "OBSERVED FULL"},
-		"a later scope":        {manifest: sessiontest.Manifest{Scope: "LATER"}, passed: 2, want: "NOT_OBSERVED plan-scope-unknown"},
+		"bounded, a language without a suite": {manifest: sessiontest.Manifest{Scope: sessiontest.ScopeNarrowed}, passed: 1, untested: "; no-suite: python", want: "OBSERVED NARROWED; no-suite: python"},
+		"incomplete, the same":                {manifest: sessiontest.Manifest{Incomplete: []string{"no adapter"}}, untested: "; no-suite: python", want: "NOT_OBSERVED plan-incomplete: no adapter; no-suite: python"},
+		"bounded":                             {manifest: sessiontest.Manifest{Scope: sessiontest.ScopeNarrowed}, passed: 1, want: "OBSERVED NARROWED"},
+		"plan error":                          {planError: "walk cancelled", manifest: sessiontest.Manifest{Scope: sessiontest.ScopeFull}, passed: 2, want: "NOT_OBSERVED plan-error: walk cancelled"},
+		"incomplete":                          {manifest: sessiontest.Manifest{Scope: sessiontest.ScopeNarrowed, Incomplete: []string{"no adapter"}}, passed: 2, want: "NOT_OBSERVED plan-incomplete: no adapter"},
+		"excluded":                            {manifest: sessiontest.Manifest{Scope: sessiontest.ScopeFull, Excluded: []string{"go:c"}}, passed: 2, want: "NOT_OBSERVED units-excluded: go:c"},
+		"kill switch, a gap":                  {manifest: sessiontest.Manifest{Scope: sessiontest.ScopeNarrowed, KillSwitch: "full"}, passed: 1, want: "NOT_OBSERVED full-set-not-covered: full"},
+		"full, a gap":                         {manifest: sessiontest.Manifest{Scope: sessiontest.ScopeFull, Reason: "global path"}, passed: 1, want: "NOT_OBSERVED full-set-not-covered: global path"},
+		"full, all units pass":                {manifest: sessiontest.Manifest{Scope: sessiontest.ScopeFull}, passed: 2, want: "OBSERVED FULL"},
+		"a later scope":                       {manifest: sessiontest.Manifest{Scope: "LATER"}, passed: 2, want: "NOT_OBSERVED plan-scope-unknown"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			test.manifest.Units = units
 			state := &reviewState{ctx: context.Background(), in: reviewInvocation{Root: root}, git: git, manifest: test.manifest}
-			if err := state.checkPlan(test.planError, binaryFreshness{}, test.passed); err != nil {
+			if err := state.checkPlan(test.planError, binaryFreshness{}, test.passed, test.untested); err != nil {
 				t.Fatal(err)
 			}
 			if got := reviewInput(reviewcheck.Body{Inputs: state.inputs}, reviewcheck.InputPlan); got != test.want {
@@ -465,7 +470,7 @@ func TestRVEV1006TicketCriteria(t *testing.T) {
 	for id, want := range map[string]struct {
 		findings int
 		reason   string
-	}{"D-1": {2, "no-criterion-evidence"}, "D-2": {2, "no-criterion-evidence"}, "D-3": {0, "evidence-not-per-criterion"}, "D-4": {0, "no-criteria"}, "D-9": {0, "ticket-not-found"}} {
+	}{"D-1": {2, "no-criterion-evidence"}, "D-2": {2, "no-criterion-evidence"}, "D-3": {2, "evidence-not-per-criterion"}, "D-4": {0, "no-criteria"}, "D-9": {0, "ticket-not-found"}} {
 		_, body, stderr := review(t, root, base, "--ticket", id)
 		if stderr != "" {
 			t.Fatalf("%s: %s", id, stderr)
@@ -589,7 +594,8 @@ func flowReviewRepo(t *testing.T, stale bool, change map[string]string, edit fun
 func flowReceipt(t *testing.T, root, base string, outcomes map[string]string) sessiontest.Receipt {
 	t.Helper()
 	receipt := reviewReceipt(t, reviewManifest(t, root, base))
-	invocation := sessiontest.Invocation{Adapter: sessiontest.AdapterContract, AdapterManifest: sessiontest.AdapterManifests()[sessiontest.AdapterContract].Profile, Argv: []string{"playwright", "test"}, Env: []string{}, Instance: "playwright@."}
+	invocation := sessiontest.Invocation{Adapter: sessiontest.AdapterContract, AdapterManifest: sessiontest.AdapterManifests()[sessiontest.AdapterContract].Profile, Argv: []string{"playwright", "test"}, Env: []string{}, Instance: "playwright@.", Settings: &sessiontest.RunSettings{Changed: []string{}}}
+	titles := map[string]string{"checkout": "pays", "orphan": "wanders", "search": "finds"}
 	for _, spec := range []string{"checkout", "orphan", "search"} {
 		outcome := sessiontest.OutcomePass
 		if given, ok := outcomes[spec]; ok {
@@ -601,7 +607,11 @@ func flowReceipt(t *testing.T, root, base string, outcomes map[string]string) se
 		if outcome == sessiontest.OutcomeFail {
 			invocation.Exit, receipt.Result = 1, sessiontest.ResultFail
 		}
-		invocation.Outcomes = append(invocation.Outcomes, sessiontest.Outcome{Outcome: outcome, Slice: "playwright@.", Unit: "playwright:e2e/" + spec + ".spec.ts"})
+		unit := "playwright:e2e/" + spec + ".spec.ts"
+		invocation.Outcomes = append(invocation.Outcomes, sessiontest.Outcome{Outcome: outcome, Slice: "playwright@.", Unit: unit})
+		if outcome == sessiontest.OutcomePass {
+			invocation.Tests = append(invocation.Tests, contract.Result{ID: unit + "::" + titles[spec], Outcome: "pass"})
+		}
 	}
 	receipt.Invocations = append(receipt.Invocations, invocation)
 	return receipt
