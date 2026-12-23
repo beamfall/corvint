@@ -955,14 +955,15 @@ record that can justify skipping a test without weakening `LPCV-V0-008`, `LPCV-V
   `coverage=lines,methods,reads,launches`. An index with any other runner is no evidence: both
   analyses MUST return a fallback naming the runner, never read it as "no test read a file".
 
-  Not observed, and not reported: metadata-only calls (`File.exist?`, `File.stat`); listings made at
-  load time or between tests; reads after the last test; reads of paths untracked at collection;
-  opens and launches made by native code itself (a C extension, `Fiddle`, `Kernel#syscall`) or by a
-  process the suite did not start; the source text Ruby keeps of a loaded file (`SCRIPT_LINES__`,
-  `script_lines`); and `ARGF`, `PTY` and a `Ractor` used inside the handler of a trace made at load
-  time, where the collector's own trace is silent. A read counts for the test running when it
-  happens, and a launched process for the test that started it: a later test that reuses the value
-  or the process is a reader only when its own isolated run reads the file.
+  Not observed, and not reported: metadata-only calls (`File.exist?`, `File.stat`) and `$FILENAME`,
+  which gives a name and no contents; listings made at load time or between tests; reads after the
+  last test; reads of paths untracked at collection; opens and launches made by native code itself
+  (a C extension, `Fiddle`, `Kernel#syscall`) or by a process the suite did not start; the source
+  text Ruby keeps of a loaded file (`SCRIPT_LINES__`, `script_lines`); and `ARGF`, `PTY` and a
+  `Ractor` used inside the handler of a trace made at load time, where the collector's own trace is
+  silent. A read counts for the test running when it happens, and a launched process for the test
+  that started it: a later test that reuses the value or the process is a reader only when its own
+  isolated run reads the file.
 
   Effects on the suite. A hooked method keeps its behaviour when a library aliases it, replaces it
   and restores the alias, as Minitest's `stub` does, except Prism's, which are hooked before they
