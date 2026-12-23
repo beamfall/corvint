@@ -640,7 +640,7 @@ func scanLoads(owner, body string) ([]loadRef, []loadSite) {
 	unsafeAutoloadContext := false
 	for index, line := range lines {
 		priorUnsafe := unsafeAutoloadContext
-		if !unsafeAutoloadContext && (hasHeredocStart(line) || isBeginComment(line) || isEndMarker(line)) {
+		if !unsafeAutoloadContext && (hasHeredocStart(line) || opensMultilineText(line) || isBeginComment(line) || isEndMarker(line)) {
 			unsafeAutoloadContext = true
 		}
 		number := index + 1
@@ -681,6 +681,11 @@ func scanLoads(owner, body string) ([]loadRef, []loadSite) {
 				suffix = strings.TrimSpace(trimmed[firstMatch[1]:])
 			}
 			conditional := len(embedded) > 1 || literal == nil || firstMatch[0] != 0 || suffix != "" && !strings.HasPrefix(suffix, "#") || statementIndex > 0 && conditionalLine || len(line) != len(strings.TrimLeft(line, " \t"))
+			// A quoted load on the line must not hide an autoload beside it. Only
+			// a comment after a leading load is known to be text (AFP-V0-119).
+			if anyAutoload.MatchString(trimmed) && (firstMatch[0] != 0 || !strings.HasPrefix(suffix, "#")) {
+				sites = append(sites, loadSite{FrontierDynamicLoad, number, siteGlobal})
+			}
 			for _, match := range embedded {
 				if strings.Contains(match[2], "#{") {
 					sites = append(sites, loadSite{FrontierDynamicLoad, number, siteGlobal})
@@ -720,12 +725,76 @@ func hasHeredocStart(line string) bool {
 	for i := 0; i+2 < len(line); i++ {
 		if line[i] == '<' && line[i+1] == '<' {
 			next := line[i+2]
-			if next == '~' || next == '-' || next == '\'' || next == '"' || next == '`' || (next >= 'A' && next <= 'Z') {
+			if next == '~' || next == '-' || next == '\'' || next == '"' || next == '`' || next >= 0x80 || isWordByte(next) && (next < '0' || next > '9') {
+				if leadingWord(line[i+2:]) == "self" && trailingWord(strings.TrimRight(line[:i], " \t")) == "class" {
+					continue
+				}
 				return true
 			}
 		}
 	}
 	return false
+}
+
+// opensMultilineText reports a line that may leave a quoted string or a
+// percent literal open, so the lines below may be text. A misread quote only
+// keeps the reason an autoload below it would otherwise lose.
+func opensMultilineText(line string) bool {
+	quote := byte(0)
+	for i := 0; i < len(line); i++ {
+		c := line[i]
+		switch {
+		case c == '\\':
+			i++
+		case quote != 0:
+			if c == quote {
+				quote = 0
+			}
+		case c == '"' || c == '\'' || c == '`':
+			quote = c
+		case c == '#' && (i == 0 || line[i-1] == ' ' || line[i-1] == '\t'):
+			return false
+		case c == '%' && percentLiteralOpen(line[i+1:]):
+			return true
+		}
+	}
+	return quote != 0
+}
+
+// percentLiteralOpen reports text after a percent sign that starts a literal
+// such as %q( or %w[ and does not close it on the line.
+func percentLiteralOpen(rest string) bool {
+	if rest != "" && strings.IndexByte("qQwWiIxrs", rest[0]) >= 0 {
+		rest = rest[1:]
+	}
+	if rest == "" || rest[0] == ' ' || rest[0] == '\t' || rest[0] == '=' || rest[0] == '\r' || isWordByte(rest[0]) {
+		return false
+	}
+	open, closer := rest[0], rest[0]
+	switch open {
+	case '(':
+		closer = ')'
+	case '[':
+		closer = ']'
+	case '{':
+		closer = '}'
+	case '<':
+		closer = '>'
+	}
+	depth := 1
+	for i := 1; i < len(rest); i++ {
+		switch {
+		case rest[i] == '\\':
+			i++
+		case rest[i] == closer:
+			if depth--; depth == 0 {
+				return false
+			}
+		case rest[i] == open:
+			depth++
+		}
+	}
+	return true
 }
 
 func isBeginComment(line string) bool {

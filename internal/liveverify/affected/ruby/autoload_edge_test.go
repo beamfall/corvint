@@ -72,17 +72,31 @@ func TestAFPV0119AutoloadOfAProjectFileIsAnEdge(t *testing.T) {
 		}
 	}
 	for name, body := range map[string]string{
-		"unresolved":        "autoload :Cart, 'shop/gone'\n",
-		"no path":           "autoload :Cart\n",
-		"computed path":     "autoload :Cart, path\n",
-		"interpolated path": "autoload :Cart, \"shop/#{name}\"\n",
-		"joined path":       "autoload :Cart, 'shop/' + 'cart'\n",
-		"computed name":     "autoload name, 'shop/cart'\n",
-		"working directory": "autoload :Cart, './shop/cart'\n",
-		"absolute path":     "autoload :Cart, '/shop/cart'\n",
-		"modifier":          "autoload :Cart, 'shop/cart' if x\n",
-		"receiver":          "Other.autoload :Cart, 'shop/cart'\n",
-		"open list":         "autoload :Cart,\n  'shop/cart'\n",
+		"closed literals above":     "NAMES = %w[a b]\nx = 7 % 2\ny = \"it's\" + %(b)\nclass <<self\nend\n# don't\nautoload :Cart, 'shop/cart'\n",
+		"comment after quoted load": "require 'json' # before autoload (see below)\nautoload :Cart, 'shop/cart'\n",
+	} {
+		if result := rubyFile(t, body); !loadsCart(result) || slices.ContainsFunc(allFrontier(result), func(got string) bool {
+			return strings.HasPrefix(got, FrontierDynamicLoad+":")
+		}) {
+			t.Errorf("%s: edge %v, frontier %v; want the edge and no dynamic load", name, loadsCart(result), allFrontier(result))
+		}
+	}
+	for name, body := range map[string]string{
+		"quoted require in comment":  "autoload :Cart, 'shop/cart' # needs require 'json'\n",
+		"quoted require in modifier": "autoload :Cart, 'shop/cart' if require 'json'\n",
+		"quoted require before":      "require 'json' and autoload :Cart, 'shop/cart'\n",
+		"computed beside require":    "autoload :Cart, name if require 'json'\n",
+		"unresolved":                 "autoload :Cart, 'shop/gone'\n",
+		"no path":                    "autoload :Cart\n",
+		"computed path":              "autoload :Cart, path\n",
+		"interpolated path":          "autoload :Cart, \"shop/#{name}\"\n",
+		"joined path":                "autoload :Cart, 'shop/' + 'cart'\n",
+		"computed name":              "autoload name, 'shop/cart'\n",
+		"working directory":          "autoload :Cart, './shop/cart'\n",
+		"absolute path":              "autoload :Cart, '/shop/cart'\n",
+		"modifier":                   "autoload :Cart, 'shop/cart' if x\n",
+		"receiver":                   "Other.autoload :Cart, 'shop/cart'\n",
+		"open list":                  "autoload :Cart,\n  'shop/cart'\n",
 	} {
 		result := rubyFile(t, body)
 		if got := allFrontier(result); !slices.Contains(got, FrontierDynamicLoad+":lib/shop/loader.rb:1") {
@@ -110,6 +124,11 @@ func TestAFPV0119AutoloadOfAProjectFileIsAnEdge(t *testing.T) {
 		"inside uppercase heredoc":               {body: "s = <<EOF\n  autoload :Cart, 'shop/cart'\nEOF\n", line: 2},
 		"inside begin comment":                   {body: "=begin\nautoload :Cart, 'shop/cart'\n=end\n", line: 2},
 		"after __END__":                          {body: "__END__\nautoload :Cart, 'shop/cart'\n", line: 2},
+		"inside lowercase heredoc":               {body: "eval <<ruby.sub('cart', 'order')\n  autoload :Cart, 'shop/cart'\nruby\n", line: 2},
+		"inside double-quoted string":            {body: "eval \"\n  autoload :Cart, 'shop/cart'\n\".sub('cart', 'order')\n", line: 2},
+		"inside string opened lines before":      {body: "eval \"\n  x\n  y\n  autoload :Cart, 'shop/cart'\n\"\n", line: 4},
+		"inside percent literal":                 {body: "eval %q(\n  x\n  autoload :Cart, 'shop/cart'\n)\n", line: 3},
+		"inside bare percent literal":            {body: "eval %{a\n  x\n  autoload :Cart, 'shop/cart'\n}\n", line: 3},
 		"semicolon before autoload":              {body: "x = 1; autoload :Cart, 'shop/cart'\n", line: 1},
 		"semicolon after autoload":               {body: "autoload :Cart, 'shop/cart'; x = 1\n", line: 1},
 	} {
