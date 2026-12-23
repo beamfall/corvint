@@ -72,6 +72,11 @@ func (r *release) pending(write string, points ...string) {
 	at(r.record, "recovery", "redoPendingUntilNextWrite")[write] = points
 }
 
+// killed makes the record report that write was killed before each of points, and nowhere else.
+func (r *release) killed(write string, points ...string) {
+	at(r.record, "recovery", "killedBefore")[write] = points
+}
+
 // pinCommit makes commit the one the contract pin names.
 func (r *release) pinCommit(commit string) {
 	r.contract.replace(pinFile, r.pinned().Commit, commit)
@@ -347,25 +352,51 @@ func TestTINV1001ReleaseCheckFailsClosed(t *testing.T) {
 		"pending at a cache after the head": {func(r *release) { r.pending("ticket create", "HEAD", "DERIVED .checkpoint.json") },
 			"ticket create before DERIVED .checkpoint.json", []string{reasonCheckFailed}},
 		"pending at a cache before the head": {func(r *release) {
-			at(r.record, "recovery", "killedBefore")["claim"] = []string{"RECEIPT", "DERIVED .checkpoint.json", "HEAD"}
+			r.killed("claim", "RECEIPT", "DERIVED .checkpoint.json", "HEAD")
 			r.pending("claim", "DERIVED .checkpoint.json")
-		}, "claim before DERIVED .checkpoint.json", []string{reasonCheckFailed}},
+		}, "claim before DERIVED .checkpoint.json", []string{reasonCheckFailed, reasonRecordPartial}},
 		"pending at a file before the receipt": {func(r *release) { r.pending("gate run", "POST", "POST", "POST") },
 			"gate run before POST", []string{reasonCheckFailed}},
 		"pending at the head twice": {func(r *release) { r.pending("complete", "HEAD", "HEAD") },
 			"complete before HEAD", []string{reasonCheckFailed}},
 		"pending past the head": {func(r *release) {
-			at(r.record, "recovery", "killedBefore")["claim"] = []string{"RECEIPT", "HEAD", "POST"}
-			r.pending("claim", "POST")
-		}, "claim before POST", []string{reasonCheckFailed}},
+			r.killed("claim", "RECEIPT", "HEAD", "POST")
+			r.pending("claim", "POST", "POST", "POST", "POST")
+		}, "claim before POST", []string{reasonCheckFailed, reasonRecordPartial}},
 		"pending with no head": {func(r *release) {
-			at(r.record, "recovery", "killedBefore")["claim"] = []string{"RECEIPT", "POST"}
+			r.killed("claim", "RECEIPT", "POST")
 			r.pending("claim", "POST")
-		}, "claim before POST", []string{reasonCheckFailed}},
+		}, `did not kill "claim" before DERIVED .checkpoint.json, DERIVED .writer-checkpoint.base, DERIVED .writer-checkpoint, POST, POST, HEAD`,
+			[]string{reasonRecordPartial}},
 		"pending write that was not killed": {func(r *release) {
-			at(r.record, "recovery", "killedBefore")["release"] = []string{"RECEIPT", "POST", "HEAD"}
+			r.killed("release", "RECEIPT", "POST", "HEAD")
 			r.pending("release", "POST")
-		}, "release before POST", []string{reasonCheckFailed}},
+		}, "release before POST", []string{reasonCheckFailed, reasonRecordInvalid}},
+		"killed only before the receipt": {func(r *release) {
+			for _, write := range []string{"ticket create", "claim", "gate run", "complete"} {
+				r.killed(write, "RECEIPT")
+			}
+		}, `did not kill "ticket create" before POST, POST, POST, HEAD, DERIVED`, []string{reasonRecordPartial}},
+		"files after the receipt not killed": {func(r *release) {
+			r.killed("claim", "RECEIPT", "HEAD")
+			r.pending("claim", "HEAD")
+		}, `did not kill "claim" before DERIVED`, []string{reasonRecordPartial}},
+		"cache not killed": {func(r *release) {
+			r.killed("claim", "DERIVED .checkpoint.json", "DERIVED .writer-checkpoint", "RECEIPT", "POST", "POST", "POST", "HEAD")
+		}, `did not kill "claim" before DERIVED .writer-checkpoint.base`, []string{reasonRecordPartial}},
+		"more files killed than the write has": {func(r *release) {
+			points := at(r.record, "recovery", "killedBefore")
+			points["claim"] = append(points["claim"].([]any), "POST", "POST")
+			r.pending("claim", "POST", "POST", "POST", "POST", "POST")
+		}, "claim before POST, POST", []string{reasonCheckFailed, reasonRecordInvalid}},
+		"invented point": {func(r *release) {
+			points := at(r.record, "recovery", "killedBefore")
+			points["complete"] = append(points["complete"].([]any), "LOCK")
+		}, `"complete" has no point LOCK`, []string{reasonRecordInvalid}},
+		"kill of another write": {func(r *release) { r.killed("release", "RECEIPT") },
+			`"release" is not a write the recovery run kills`, []string{reasonRecordInvalid}},
+		"another write without a point": {func(r *release) { r.killed("release") },
+			`"release" is not a write the recovery run kills`, []string{reasonRecordInvalid}},
 		"pending writes unreported": {func(r *release) { delete(at(r.record, "recovery"), "redoPendingUntilNextWrite") },
 			"which writes stayed pending", []string{reasonRecordPartial}},
 
@@ -511,6 +542,71 @@ func TestTINV1001CommandLine(t *testing.T) {
 		if code := run(t.Context(), test.arguments, &stdout, &stderr); code != test.exit || !strings.Contains(stderr.String(), test.stderr) {
 			t.Errorf("%v: exit %d, stderr %q", test.arguments, code, &stderr)
 		}
+	}
+}
+
+// TestTINV1002PendingWritesAreBounded refuses one file more than each write publishes after its receipt.
+func TestTINV1002PendingWritesAreBounded(t *testing.T) {
+	for write, posts := range map[string]int{"ticket create": 3, "claim": 3, "gate run": 2, "complete": 4} {
+		if found := pendingNotAllowed(write, slices.Repeat([]string{"POST"}, posts)); len(found) != 0 {
+			t.Errorf("%s: %d pending files are refused: %q", write, posts, found)
+		}
+		if found := pendingNotAllowed(write, slices.Repeat([]string{"POST"}, posts+1)); !slices.Equal(found, []string{"POST"}) {
+			t.Errorf("%s: %d pending files are not refused once: %q", write, posts+1, found)
+		}
+	}
+}
+
+// TestTINV1007CiteCommandAcceptsAnyRoot: cite passes a citation that resolves, from the default root, a
+// relative one and an absolute one, and refuses an unknown citation from the same roots.
+func TestTINV1007CiteCommandAcceptsAnyRoot(t *testing.T) {
+	r := &release{t: t}
+	root := filepath.Join(t.TempDir(), "repo")
+	r.writeIn(root, ".corvint/flows.json", []byte(`{"profile":"corvint-flows/0","flows":"flows"}`))
+	r.writeIn(root, "flows/checkout.json", []byte(`{"schema":"application-flow-intent/1","flow_id":"checkout","revision":1,
+		"kind":"ui","actor":"shopper","preconditions":[],"steps":[{"step_id":"pay","action":"press pay"}],
+		"outcomes":[{"outcome_id":"paid","behavior":"order confirmed","matcher":"toHaveText","locator":"#status","value":"paid"}],
+		"variations":[{"variation_id":"checkout.happy","preconditions":[],"steps":["pay"],"observable_facts":["paid"],
+			"outcomes":["paid"],"projects":["chromium"]}],"links":[]}`))
+	r.gitIn(root, "init", "-q")
+	r.gitIn(root, "add", "-A")
+	r.gitIn(root, "commit", "-q", "-m", "c")
+	commit := r.gitIn(root, "rev-parse", "HEAD")
+	for name, test := range map[string]struct {
+		directory string
+		flags     []string
+	}{
+		"default root":  {root, nil},
+		"relative root": {filepath.Dir(root), []string{"--root", "repo"}},
+		"unclean root":  {root, []string{"--root", "../repo/"}},
+		"absolute root": {t.TempDir(), []string{"--root", root}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Chdir(test.directory)
+			arguments := slices.Concat([]string{"cite", "--ticket", "V1-1", "--commit", commit}, test.flags, []string{"checkout"})
+			var stdout, stderr bytes.Buffer
+			if code := run(t.Context(), append(arguments, "checkout/checkout.happy"), &stdout, &stderr); code != exitOK || !strings.Contains(stdout.String(), "PASS ticket V1-1, 2 citation(s)") {
+				t.Fatalf("exit %d, stdout %q, stderr %q", code, &stdout, &stderr)
+			}
+			stderr.Reset()
+			if code := run(t.Context(), append(arguments, "checkout/none"), &stdout, &stderr); code != exitRefused || !strings.Contains(stderr.String(), "flow-citation-unknown: ticket V1-1 cites checkout/none") {
+				t.Fatalf("exit %d, stderr %q", code, &stderr)
+			}
+		})
+	}
+}
+
+// TestTINV1001HelpExampleWorks runs the example of the help text from the repository root.
+func TestTINV1001HelpExampleWorks(t *testing.T) {
+	_, text, _ := strings.Cut(usage, "example:\n  go run ./tools/tasks-contract ")
+	example, _, ok := strings.Cut(text, "\n")
+	if !ok {
+		t.Fatal("the help text has no example")
+	}
+	t.Chdir("../..")
+	var stdout, stderr bytes.Buffer
+	if code := run(t.Context(), strings.Fields(example), &stdout, &stderr); code != exitOK {
+		t.Fatalf("%s: exit %d, stderr %q", example, code, &stderr)
 	}
 }
 

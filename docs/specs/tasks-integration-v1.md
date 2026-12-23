@@ -148,15 +148,26 @@ text to add to TIN-V1-013:
 > listed command there.
 >
 > Records of past work are not callers: tickets, change folders, evidence, benchmark results, release
-> notes and the directories `agent-memory`, `build-log`, `decisions`, `experiments`, `plans` and
-> `specs` under `docs/`. Any other directory under `docs/` is read.
+> notes, release records and the directories `agent-memory`, `build-log`, `decisions`, `experiments`,
+> `plans` and `specs` under `docs/`. Any other directory under `docs/` is read. The check also skips
+> tests outside `examples/`, `integrations/` and `.claude/skills/`, its own folder
+> `tools/tasks-contract/`, `.gitignore` files, and comments in scripts and code.
 
 The list names one skill, `corvint-lane-flow`, which drives this repository's own lanes. It is not
 the agent tasks skill, which change `agent-packages` adds later.
 
-The check already works this way. It cannot see what a listed variable or wrapper runs later.
-It also does not see a command written as plain prose or split over two code spans. If the
-owner refuses the amendment, those commands go on the corvint-tasks list or the files stop using
+The check works this way except for a few text cases. It cannot see what a listed variable or
+wrapper runs later. It does not see these commands:
+
+- one written as plain prose, or split over two code spans;
+- one in a heading inside a Markdown code block;
+- one behind a word such as "and", "with" or "the" in a quoted string.
+
+It also passes three mentions that the proposed text does not allow: the bare name behind such a
+word in a quoted string, the bare name in backticks in a JSON string, and an install or clone line
+that stands on its own line in a multi-line Python string. None of them starts anything.
+
+If the owner refuses the amendment, those commands go on the corvint-tasks list or the files stop using
 them, and `outsideList` in `tools/tasks-contract/callers.go` becomes empty.
 
 ## Failure modes

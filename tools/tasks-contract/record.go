@@ -25,8 +25,22 @@ const (
 // recordChecks are the checks a record holds, one each (TCF-V1-004 to 008).
 var recordChecks = []string{"release-commit", "trace", "command-output", "concurrency", "recovery", "receipt-audit", "read-times"}
 
-// recoveryWrites are the writes the recovery run interrupts (TCF-V1-007).
-var recoveryWrites = []string{"ticket create", "claim", "gate run", "complete"}
+// recoveryPoints are the writes the recovery run interrupts (TCF-V1-007), each with every file it
+// publishes, in order: the run kills the write before each one. The list equals the producer's own. It is
+// fixed here, so that a record cannot choose what it is measured against.
+var recoveryPoints = map[string][]string{
+	"ticket create": {"RECEIPT", "POST", "POST", "POST", "HEAD", cacheRead, cacheBase, cacheWriter},
+	"claim":         {cacheRead, cacheBase, cacheWriter, "RECEIPT", "POST", "POST", "POST", "HEAD"},
+	"gate run":      {cacheRead, cacheBase, cacheWriter, "POST", "POST", "RECEIPT", "POST", "POST", "HEAD"},
+	"complete":      {cacheRead, cacheBase, cacheWriter, "POST", "RECEIPT", "POST", "POST", "POST", "POST", "HEAD"},
+}
+
+// The caches of a store, which a later write rebuilds.
+const (
+	cacheRead   = "DERIVED .checkpoint.json"
+	cacheBase   = "DERIVED .writer-checkpoint.base"
+	cacheWriter = "DERIVED .writer-checkpoint"
+)
 
 // conformanceRecord is the taskman-conformance/1 record that the corvint-tasks development command
 // tasks-conformance writes (TCF-V1-008). A member this check does not know is refused, so a record of
@@ -304,7 +318,7 @@ func (c *recordCheck) accounted(r conformanceRecord, want []string) {
 		return
 	}
 	got := slices.Clone(*r.NotInterrupted)
-	got = append(got, recoveryWrites...)
+	got = slices.AppendSeq(got, maps.Keys(recoveryPoints))
 	for _, t := range r.ReadTimes.Commands {
 		got = append(got, t.Command)
 	}
@@ -362,14 +376,23 @@ func (c *recordCheck) runs(r conformanceRecord) {
 			c.refuse(reasonRecordPartial, "the recovery run does not say which writes stayed pending")
 		} else {
 			for _, write := range slices.Sorted(maps.Keys(*r.Recovery.RedoPending)) {
-				if points := pendingNotAllowed(r.Recovery.KilledBefore, write, (*r.Recovery.RedoPending)[write]); len(points) > 0 {
+				if points := pendingNotAllowed(write, (*r.Recovery.RedoPending)[write]); len(points) > 0 {
 					c.refuse(reasonCheckFailed, "after a kill these writes stayed pending until the next write: %s before %s", write, strings.Join(points, ", "))
 				}
 			}
 		}
-		for _, write := range recoveryWrites {
-			if !slices.Contains(r.Recovery.KilledBefore[write], "RECEIPT") {
-				c.refuse(reasonRecordPartial, "the recovery run did not kill %q before its receipt", write)
+		for _, write := range slices.Sorted(maps.Keys(recoveryPoints)) {
+			points, killed := recoveryPoints[write], r.Recovery.KilledBefore[write]
+			if missing := without(points, killed); len(missing) > 0 {
+				c.refuse(reasonRecordPartial, "the recovery run did not kill %q before %s", write, strings.Join(missing, ", "))
+			}
+			if invented := without(killed, points); len(invented) > 0 {
+				c.refuse(reasonRecordInvalid, "%q has no point %s to be killed before", write, strings.Join(invented, ", "))
+			}
+		}
+		for _, write := range slices.Sorted(maps.Keys(r.Recovery.KilledBefore)) {
+			if recoveryPoints[write] == nil {
+				c.refuse(reasonRecordInvalid, "%q is not a write the recovery run kills", write)
 			}
 		}
 	}
@@ -387,25 +410,26 @@ func (c *recordCheck) runs(r conformanceRecord) {
 }
 
 // pendingNotAllowed returns the points at which write may not stay pending after a kill. TCF-V1-007
-// lets the four interrupted writes report REDO_PENDING once their receipt is committed: before each
-// file published after RECEIPT, up to HEAD, as often as the run killed there. A rebuilt cache
-// (DERIVED) is no such file.
-func pendingNotAllowed(killed map[string][]string, write string, pending []string) (bad []string) {
+// lets an interrupted write report REDO_PENDING once its receipt is committed: before each file
+// published after RECEIPT, up to HEAD. A point is only the role of a file, so a write left pending
+// before a POST ahead of its receipt looks like an allowed one until there are too many of them.
+func pendingNotAllowed(write string, pending []string) []string {
+	points := recoveryPoints[write]
+	return without(pending, points[slices.Index(points, "RECEIPT")+1:slices.Index(points, "HEAD")+1])
+}
+
+// without returns the items of list that remove does not match, each as often as it is left over.
+func without(list, remove []string) (rest []string) {
 	left := map[string]int{}
-	if points := killed[write]; slices.Contains(recoveryWrites, write) {
-		after := points[slices.Index(points, "RECEIPT")+1:]
-		for _, point := range after[:slices.Index(after, "HEAD")+1] {
-			if point == "POST" || point == "HEAD" {
-				left[point]++
-			}
+	for _, item := range remove {
+		left[item]++
+	}
+	for _, item := range list {
+		if left[item]--; left[item] < 0 {
+			rest = append(rest, item)
 		}
 	}
-	for _, point := range pending {
-		if left[point]--; left[point] < 0 {
-			bad = append(bad, point)
-		}
-	}
-	return bad
+	return rest
 }
 
 // files compares the digests in the record with the vendored pins (TCF-V1-008). A file this

@@ -12,6 +12,7 @@ import (
 	"io/fs"
 	"os"
 	"os/signal"
+	"path/filepath"
 
 	"github.com/Beamfall/corvint/internal/appflows"
 )
@@ -26,13 +27,15 @@ commands:
                  Compare the corvint-tasks commands that tracked documentation, examples,
                  integrations, skills, scripts and code start with the vendored supported-command
                  list. Refuses a place where the command cannot be read. Does not see a command
-                 written as plain prose or split over two code spans.
+                 written as plain prose, split over two code spans, in a heading inside a Markdown
+                 code block, or behind a word such as "and" in a quoted string.
   pin            --tasks-repo DIR
                  Compare the vendored contract files with the corvint-tasks commit that
                  contract/pin.json names, read from the local repository DIR.
   cite           --ticket ID --commit SHA [--root DIR] CITATION...
                  Check a ticket's flow citations, FLOW or FLOW/VARIATION, against the flows
-                 declared at the ticket's recorded commit.
+                 declared at the ticket's recorded commit. DIR must declare flows in
+                 .corvint/flows.json; this repository does not.
   release-check  --manifest FILE --record FILE --tasks-repo DIR [--root DIR]
                  Before signing a Corvint release candidate, check the version pair in the release
                  manifest, the corvint-tasks tag in the local repository DIR and the conformance
@@ -40,7 +43,7 @@ commands:
                  record is trusted input. Prints every reason to refuse.
 
 example:
-  go run ./tools/tasks-contract cite --ticket V1-1 --commit 4078f6f918b97cc6750b1be0dec9d5087d723675 checkout checkout/checkout.happy
+  go run ./tools/tasks-contract callers
 
 exit status: 0 success; 2 refusal or usage error, with the reasons on stderr; 3 not run, because no
 supported-command list is vendored or DIR does not hold the pinned commit.
@@ -88,7 +91,11 @@ func run(ctx context.Context, arguments []string, stdout, stderr io.Writer) int 
 		if flags.Parse(rest) != nil || !complete(flags, stderr, true) {
 			return exitRefused
 		}
-		if err := appflows.ResolveCitations(ctx, *root, *ticket, *commit, flags.Args()); err != nil {
+		directory, err := filepath.Abs(*root)
+		if err != nil {
+			return refuse(stderr, command, err.Error())
+		}
+		if err := appflows.ResolveCitations(ctx, directory, *ticket, *commit, flags.Args()); err != nil {
 			return refuse(stderr, command, err.Error())
 		}
 		fmt.Fprintf(stdout, "tasks-contract cite: PASS ticket %s, %d citation(s) at %s\n", *ticket, flags.NArg(), *commit)
