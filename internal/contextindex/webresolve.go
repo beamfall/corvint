@@ -63,6 +63,9 @@ type WebImportResolver struct {
 	declared map[string]map[string]bool // package.json directory -> declared names with ancestors'
 	names    map[string]bool            // nested workspace package names
 	ownNames map[string]map[string]bool // package.json path -> own declared names, nil when unreadable
+	packages map[string]string          // package.json path -> its name, empty when it has none
+	// packageReads counts the manifests parsed for packages.
+	packageReads int
 }
 
 // NewWebImportResolver prepares a resolver; all work is lazy and memoized.
@@ -77,6 +80,7 @@ func NewWebImportResolver(index *Index) *WebImportResolver {
 		manifest: map[string]string{},
 		declared: map[string]map[string]bool{},
 		ownNames: map[string]map[string]bool{},
+		packages: map[string]string{},
 	}
 }
 
@@ -922,6 +926,45 @@ func (resolver *WebImportResolver) declaredPackage(importer, specifier string) b
 		types = "@types/" + scope + "__" + rest
 	}
 	return declared[types]
+}
+
+// Package reports the package that specifier, as named by importer, imports
+// under resolution, which Resolve returned for the same pair. A package module
+// is the package the specifier names; a URL-scheme specifier names a whole
+// module, so it is its own name. A repository file is also a package import
+// when the package.json nearest the file declares the name the specifier
+// spells: a workspace package that `paths` maps to its own source. A file that
+// merely shadows a declared or builtin name belongs to no such package, and a
+// relative, alias or unresolved specifier names none (DCP-V1-862, proposed).
+func (resolver *WebImportResolver) Package(importer, specifier string, resolution WebImportResolution) (string, bool) {
+	switch resolution.State {
+	case WebImportPackage:
+		if webSchemeSpecifier(specifier) {
+			return specifier, true
+		}
+		return webPackageName(specifier), true
+	case WebImportRepository:
+		if webRelativeSpecifier(specifier) {
+			return "", false
+		}
+		name := resolver.packageName(path.Join(resolver.nearestManifest(path.Dir(resolution.Target)), "package.json"))
+		return name, name != "" && name == webPackageName(specifier)
+	}
+	return "", false
+}
+
+// packageName is the name a package.json declares, empty when it declares none or is unreadable.
+func (resolver *WebImportResolver) packageName(manifest string) string {
+	name, ok := resolver.packages[manifest]
+	if ok {
+		return name
+	}
+	if source, tracked := resolver.index.Sources[manifest]; tracked {
+		resolver.packageReads++
+		name, _ = packageManifestName(source)
+	}
+	resolver.packages[manifest] = name
+	return name
 }
 
 func (resolver *WebImportResolver) nearestManifest(directory string) string {

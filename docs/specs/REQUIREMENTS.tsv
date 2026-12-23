@@ -4805,6 +4805,14 @@ DCP-V1-852	docs/specs/documentation-corpus-additional-repositories-v1.md	(owner 
 DCP-V1-853	docs/specs/documentation-corpus-additional-repositories-v1.md	(owner acceptance 2026-12-22; V1-1994) A corpus `get` query without an ID MAY gi	unrecorded	-
 DCP-V1-854	docs/specs/documentation-corpus-additional-repositories-v1.md	(owner acceptance 2026-12-22; V1-1994) A manifest without additional repositorie	unrecorded	-
 DCP-V1-855	docs/specs/documentation-corpus-additional-repositories-v1.md	(owner acceptance 2026-12-22; V1-1994) Derivation `12` (`DCX-V1-471`) names the	unrecorded	-
+DCP-V1-860	docs/specs/documentation-corpus-additional-repositories-v1.md	(owner acceptance 2026-12-22; V1-5831) A native provider MUST record an `imports	unrecorded	-
+DCP-V1-861	docs/specs/documentation-corpus-additional-repositories-v1.md	(owner acceptance 2026-12-22; V1-5831) A specifier that resolves to a repository	unrecorded	-
+DCP-V1-862	docs/specs/documentation-corpus-additional-repositories-v1.md	(owner acceptance 2026-12-22; V1-5831) A specifier that resolves to a builtin, U	unrecorded	-
+DCP-V1-863	docs/specs/documentation-corpus-additional-repositories-v1.md	(owner acceptance 2026-12-22; V1-5831) Each relation has one anchor, at the line	unrecorded	-
+DCP-V1-864	docs/specs/documentation-corpus-additional-repositories-v1.md	(owner acceptance 2026-12-22; V1-5831) In an input of the six file types of `DCP	unrecorded	-
+DCP-V1-865	docs/specs/documentation-corpus-additional-repositories-v1.md	(owner acceptance 2026-12-22; V1-5831) A package whose identifier already names	unrecorded	-
+DCP-V1-866	docs/specs/documentation-corpus-additional-repositories-v1.md	(owner acceptance 2026-12-22; V1-5831) The records of Go inputs, their identifie	unrecorded	-
+DCP-V1-867	docs/specs/documentation-corpus-additional-repositories-v1.md	(owner acceptance 2026-12-22; V1-5831) Derivation `13` (`DCX-V1-471`) adds the r	unrecorded	-
 DCX-V1-370	docs/specs/documentation-corpus-extraction-delta-v1.md	(accepted under the owner's standing auto-accept (2026-10-11); GitHub #1582) The	standing	2026-10-11; #1582
 DCX-V1-371	docs/specs/documentation-corpus-extraction-delta-v1.md	(accepted under the owner's standing auto-accept (2026-10-11); GitHub #1582) Eac	standing	2026-10-11; #1582
 DCX-V1-372	docs/specs/documentation-corpus-extraction-delta-v1.md	(accepted under the owner's standing auto-accept (2026-10-11); GitHub #1582) Eac	standing	2026-10-11; #1582

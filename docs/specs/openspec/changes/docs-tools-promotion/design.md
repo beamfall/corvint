@@ -11,7 +11,7 @@ not a qualification and does not count toward DTP-V1-004.
 |---|---|
 | `locate` by path | 1 and 19 records, every one with an anchor |
 | `claims` by path and by query | 56 claims; every text equals the lines its anchor names, ignoring one trailing newline |
-| `related` | 3 import relations, every one with an anchor |
+| `related` | 3 Go import relations, every one with an anchor; the probe held no TypeScript or JavaScript, whose imports are relations since derivation 13 (`DCP-V1-860`) |
 | `concept` | 19 records with anchors, overlapping `search` |
 | `trace` | 5 results where `get` gave 2, so it is not a subset of `get` |
 | `navigation` by a Go file ID | 3 imported packages |
