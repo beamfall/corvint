@@ -136,12 +136,16 @@ text to add to TIN-V1-013:
 > NOT be on the list for an unlisted command.
 >
 > A place that only names the product starts nothing and needs no listed command. In Markdown code
-> that is the name followed by nothing but a version, `@VERSION`, `#NUMBER`, `--version` or `--help`.
+> that is the name followed by nothing but a version, `@VERSION`, `#NUMBER`, a version
+> bound such as `>= 1.0.0`, `--version`, `--help` or `-h`.
 > In every file it is the repository name `beamfall/corvint-tasks` with no argument after it, alone in
-> parentheses, or behind a word of prose such as "in" or "the". It is also the name as the last
-> argument of `brew install`, `brew upgrade`, `go install`, `git clone` or `cd`; a clone may also name
-> its directory. Where Markdown does not show whether the name stands in code,
-> the check MUST read it as code and fail if it finds no listed command there.
+> parentheses, or behind a word of prose such as "in" or "the". In Markdown code, and in other text
+> files outside a quoted string, it is also the name as the last argument of a command that starts
+> nothing: `brew install`, `brew upgrade`, `brew uninstall`, `go install`, `git clone`, `cd`,
+> `chmod +x`, and `command -v` or `which` outside a command substitution. A clone may also name its
+> directory. The same words in a string of a Go, JSON or Python file are refused. Where Markdown does
+> not show whether the name stands in code, the check MUST read it as code and fail if it finds no
+> listed command there.
 >
 > Records of past work are not callers: tickets, change folders, evidence, benchmark results, release
 > notes and the directories `agent-memory`, `build-log`, `decisions`, `experiments`, `plans` and
@@ -150,7 +154,8 @@ text to add to TIN-V1-013:
 The list names one skill, `corvint-lane-flow`, which drives this repository's own lanes. It is not
 the agent tasks skill, which change `agent-packages` adds later.
 
-The check already works this way. It cannot see what a listed variable or wrapper runs later. If the
+The check already works this way. It cannot see what a listed variable or wrapper runs later.
+It also does not see a command written as plain prose or split over two code spans. If the
 owner refuses the amendment, those commands go on the corvint-tasks list or the files stop using
 them, and `outsideList` in `tools/tasks-contract/callers.go` becomes empty.
 

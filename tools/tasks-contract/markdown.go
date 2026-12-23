@@ -16,16 +16,25 @@ var (
 
 	// commandFirst is a line that begins with the name as a command does, behind a prompt or not.
 	commandFirst = regexp.MustCompile(`^\s*(?:[$#%]\s+)?(?:\w+=\S*\s+)*\S*` + tasksBinary + `\s`)
-	// rootPrompt is a "#" that may be the prompt of a root shell: the name follows it at once.
-	rootPrompt = regexp.MustCompile(`^(\s*)#(\s*\S*` + tasksBinary + `(?:\s|$))`)
+	// rootPrompt is a "#" that may be the prompt of a root shell, alone or after a directory: a command
+	// that starts with the name, assignments or sudo follows it at once.
+	rootPrompt = regexp.MustCompile(`(?m)^([ \t]*(?:[/~]\S*[ \t]+)?)#([ \t]*(?:\w+=\S*[ \t]+)*(?:sudo[ \t]+)?\S*` + tasksBinary + `(?:[ \t]|$))`)
+	// commentMark is a "#" that shell code would read as the start of a comment.
+	commentMark = regexp.MustCompile(`(^|\s)#+`)
 
 	codeTag   = regexp.MustCompile(`(?i)<(code|pre|kbd|samp|tt)(?:\s[^>]*)?>`)
 	markupTag = regexp.MustCompile(`</?[A-Za-z][^<>]*>`)
 
 	// productOnly is what follows the name when it names a version or an issue of the product, or asks
 	// the program for its own version or help. Any word more makes it a call.
-	productOnly = regexp.MustCompile("^(?:#\\d+|@(?:latest|v?\\d[\\w.+-]*)|\\s+v?\\d+(?:\\.(?:\\d+|[xz]))+(?:[-+][\\w.+-]+)?|\\s+--(?:version|help))[\\s)\"'`]*$")
+	productOnly  = regexp.MustCompile("^(?:#\\d+|@(?:latest|v?\\d[\\w.+-]*)|\\s+v?\\d+(?:\\.(?:\\d+|[xz]))+(?:[-+][\\w.+-]+)?|\\s+(?:--version|--help|-h))[\\s)\"'`]*$")
+	versionBound = regexp.MustCompile("^\\s+[<>]=?\\s*v?\\d+(?:\\.\\d+)+[\\s)\"'`]*$")
 )
+
+// namesProduct reports whether what follows the name in Markdown code only names or asks for a version.
+func namesProduct(after string) bool {
+	return productOnly.MatchString(ownArguments(after)) || versionBound.MatchString(after)
+}
 
 // markdownCalls reads fenced blocks, indented blocks, code spans and the HTML code elements. Prose about
 // corvint-tasks is no call, and neither is a span that holds only the name or a path to it. Where the
@@ -34,7 +43,7 @@ func markdownCalls(text string) []call {
 	lines := markdownLines(strings.Split(strings.ReplaceAll(text, "\r\n", "\n"), "\n"))
 	code, prose := make([]string, len(lines)), make([]string, len(lines))
 	for i, l := range lines {
-		code[i] = rootPrompt.ReplaceAllString(l.code, "$1$2")
+		code[i] = l.code
 	}
 	calls := lineCalls(strings.Join(code, "\n"), 1)
 	for start := 0; start < len(lines); {
@@ -56,9 +65,8 @@ func markdownCalls(text string) []call {
 
 // lineCalls reads text as lines of shell code, the first of them with the given number.
 func lineCalls(text string, first int) []call {
-	calls := callsIn(codeLines(text, hashComments, false), func(_, after string) bool {
-		return productOnly.MatchString(ownArguments(after))
-	})
+	text = rootPrompt.ReplaceAllString(text, "$1$2")
+	calls := callsIn(codeLines(text, hashComments, false), func(_, after string) bool { return namesProduct(after) })
 	for i := range calls {
 		calls[i].line += first - 1
 	}
@@ -88,6 +96,11 @@ func markdownLines(raw []string) []markdownLine {
 			return 0
 		}
 		return items[len(items)-1]
+	}
+	leaveItems := func(line string) {
+		for len(items) > 0 && indent(line) < column() {
+			items = items[:len(items)-1]
+		}
 	}
 	for i := range raw {
 		line, l := expandTabs(raw[i]), &lines[i]
@@ -122,13 +135,14 @@ func markdownLines(raw []string) []markdownLine {
 			paragraph, broken, l.fresh = false, false, true
 			continue
 		}
+		if !paragraph || interrupts(rest) {
+			leaveItems(rest)
+		}
 		marked := false
 		for !ruleLine.MatchString(rest) || strings.TrimSpace(rest) == "-" && !paragraph {
 			item := listItem.FindStringSubmatch(rest)
-			if item != nil || !paragraph {
-				for len(items) > 0 && indent(rest) < column() {
-					items = items[:len(items)-1]
-				}
+			if item != nil {
+				leaveItems(rest)
 			}
 			if item == nil || indent(rest) >= column()+4 {
 				break
@@ -156,7 +170,9 @@ func markdownLines(raw []string) []markdownLine {
 			l.code = rest
 		case mark != nil && inside < 4 && !(mark[1][0] == '`' && strings.Contains(mark[2], "`")):
 			fence, broken, paragraph, l.code, l.fresh = mark[1], false, false, mark[2], true
-		case broken || doubtful:
+		case broken && (!headingLine.MatchString(rest) || rootPrompt.MatchString(rest)):
+			l.code = commentMark.ReplaceAllString(rest, "$1 ") // it may be prose, which has no comments
+		case doubtful:
 			l.code = rest
 		case strings.HasPrefix(text, "<!--") && !strings.Contains(text, "-->") &&
 			slices.ContainsFunc(raw[i+1:], func(s string) bool { return strings.Contains(s, "-->") }):
@@ -169,6 +185,14 @@ func markdownLines(raw []string) []markdownLine {
 		}
 	}
 	return lines
+}
+
+// interrupts reports whether a line begins a block that ends the paragraph before it, and with it each
+// list item the line is not indented into: a fence, a heading, a rule or an HTML block.
+func interrupts(line string) bool {
+	text := strings.TrimSpace(line)
+	return fenceLine.MatchString(line) || headingLine.MatchString(line) || strings.HasPrefix(text, "<") ||
+		ruleLine.MatchString(line) && text[0] != '='
 }
 
 // unquote removes the quote marks, but no more than limit if that is not negative.
@@ -281,7 +305,7 @@ func codeText(text string, line int) []call {
 	var calls []call
 	eachName(strings.Join(strings.Fields(text), " "), func(before, after string) {
 		if (after != "" || strings.ContainsAny(before, " =$")) && !repository(before, after) &&
-			!argumentOnly(before, after) && !productOnly.MatchString(ownArguments(after)) {
+			!argumentOnly(before, after) && !namesProduct(after) {
 			calls = append(calls, call{line, commandName(after)})
 		}
 	})

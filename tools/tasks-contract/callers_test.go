@@ -294,6 +294,9 @@ func TestTINV1013CommandsAreRead(t *testing.T) {
 		{"a.md", "`GOBIN=/x go install example.com/corvint-tasks@v1.0.0`", ""},
 		{"a.md", "```sh\ngit clone https://github.com/beamfall/corvint-tasks dir && cd \"$HOME/corvint-tasks\"\n```", ""},
 		{"a.sh", "brew install corvint-tasks", ""},
+		{"a.md", "`corvint-tasks -h`, `corvint-tasks >= 1.0.0` and `corvint-tasks <2.0`", ""},
+		{"a.md", "```sh\ncorvint-tasks --version 2>/dev/null\nbrew uninstall corvint-tasks\nchmod +x corvint-tasks\nwhich corvint-tasks\n```", ""},
+		{"a.sh", "if ! command -v corvint-tasks >/dev/null; then exit 1; fi", ""},
 		{"a.md", "`brew install corvint-tasks`", ""},
 		{"a.md", "```\nx && brew install corvint-tasks; go install x/corvint-tasks\n```", ""},
 
@@ -314,6 +317,11 @@ func TestTINV1013CommandsAreRead(t *testing.T) {
 		{"a.md", "```\ncd x; corvint-tasks widen\n```", "2 widen"},
 		{"a.sh", "corvint-tasks 1.0.0", "1 " + none},
 		{"a.sh", "corvint-tasks --version", "1 " + none},
+		{"a.sh", "T=$(command -v corvint-tasks)", "1 " + none},
+		{"a.sh", "\"$(command -v corvint-tasks)\" widen", "1 widen"},
+		{"a.sh", "which corvint-tasks widen", "1 widen"},
+		{"a.md", "`corvint-tasks -h widen`", "1 widen"},
+		{"a.md", "`corvint-tasks >= 1.0.0 widen`", "1 " + none},
 
 		// The repository's name is a mention, unless a command follows or it is a path to a file.
 		{"a.md", "`beamfall/corvint-tasks#4` and `github.com/beamfall/corvint-tasks@v1`", ""},
@@ -352,6 +360,25 @@ func TestTINV1013CommandsAreRead(t *testing.T) {
 		{"a.md", "```\n> ```\ncorvint-tasks widen\n```", "3 widen"},
 		{"a.md", "> ```\n> a\n\n```\ncorvint-tasks widen\n```", "5 widen"},
 		{"a.md", "- ```\n  a\n\n```\ncorvint-tasks widen\n```", "5 widen"},
+
+		// A block that begins to the left of an item's text ends the item.
+		{"a.md", "- Step one\n```\nls\n```\n\n```\ncorvint-tasks widen X\n```", "7 widen"},
+		{"a.md", "- Step one\n```\nls\n```\n\n## Use `corvint-tasks widen`", "6 widen"},
+		{"a.md", "- Step one\n```\nls\n```\n\nSee issue # 4 for `corvint-tasks widen`", "6 widen"},
+		{"a.md", "1. Step\n  ```\n  ls\n  ```\n\n```\ncorvint-tasks widen\n```", "7 widen"},
+		{"a.md", "- Step one\n```\nls\n```\n\nThe corvint-tasks tool stores tickets.", ""},
+		{"a.md", "- a\n---\n    sudo corvint-tasks widen", "3 widen"},
+		{"a.md", "- a\n\n---\n    sudo corvint-tasks widen", "4 widen"},
+		{"a.md", "- a\n# Title\n    sudo corvint-tasks widen", "3 widen"},
+		{"a.md", "- a\n<hr>\n    sudo corvint-tasks widen", "3 widen"},
+		{"a.md", "- a\n===\n\n    prose of corvint-tasks widen", ""},
+
+		// A fence that its container ended.
+		{"a.md", "- ```\n  ls\n## Use `corvint-tasks widen`", "3 widen"},
+		{"a.md", "> ```\n> ls\n## About corvint-tasks widen", ""},
+		{"a.md", "- ```\n  ls\nSee issue # 4 for `corvint-tasks widen`", "3 widen"},
+		{"a.md", "- ```\n  ls\n# corvint-tasks widen", "3 widen"},
+
 		{"a.md", "text\n\n    ```\n\n```\ncorvint-tasks widen\n```", "6 widen"},
 		{"a.md", "```\n    ```\ncorvint-tasks widen\n```", "3 widen"},
 		{"a.md", "<!--\n```\n-->\n```\ncorvint-tasks widen\n```", "5 widen"},
@@ -392,6 +419,9 @@ func TestTINV1013CommandsAreRead(t *testing.T) {
 		{"a.md", "Run:\n    $ corvint-tasks widen", "2 widen"},
 		{"a.md", "- ```\ncorvint-tasks widen\n  ```", "2 widen"},
 		{"a.md", "```\n# corvint-tasks widen\n```", "2 widen"},
+		{"a.md", "```\n/ # corvint-tasks widen\n# sudo corvint-tasks widen\n# X=1 corvint-tasks widen\n```", "2 widen,3 widen,4 widen"},
+		{"a.md", "<pre>\n# corvint-tasks widen\n</pre>", "2 widen"},
+		{"a.md", "```\n# the corvint-tasks widen step\n```", ""},
 
 		// Prose stays prose.
 		{"a.md", "- a\n  - b\n    corvint-tasks widens in b", ""},

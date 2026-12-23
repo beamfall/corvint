@@ -23,9 +23,10 @@ committed Git objects only: none writes, signs, tags or opens a network connecti
 
 commands:
   callers        [--root DIR]
-                 Compare every corvint-tasks command that tracked documentation, examples,
+                 Compare the corvint-tasks commands that tracked documentation, examples,
                  integrations, skills, scripts and code start with the vendored supported-command
-                 list. Refuses a place where the command cannot be read.
+                 list. Refuses a place where the command cannot be read. Does not see a command
+                 written as plain prose or split over two code spans.
   pin            --tasks-repo DIR
                  Compare the vendored contract files with the corvint-tasks commit that
                  contract/pin.json names, read from the local repository DIR.

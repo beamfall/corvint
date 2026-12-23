@@ -49,7 +49,7 @@ var (
 	otherName = regexp.MustCompile(`^(?:\.[A-Za-z0-9]|/)`)
 	// commandWord is a word of a command name; anything else ends the command.
 	commandWord = regexp.MustCompile(`^[a-z][a-z-]*$`)
-	callEnd     = regexp.MustCompile(`[|;&<>]`)
+	callEnd     = regexp.MustCompile(`[|;&]|(?:\b\d)?[<>]`)
 	argvMarks   = strings.NewReplacer(`"`, " ", `'`, " ", "`", " ", ",", " ", "[", " ", "]", " ", "(", " ", ")", " ", "}", " ")
 	// openArgv is a line that ends inside an argument array begun by the name. An object member
 	// whose value is the name begins none.
@@ -61,7 +61,8 @@ var (
 
 	// shellPrefix is what may stand before the first word of a simple command.
 	shellPrefix  = `^\s*(?:[$%]\s+)?(?:\w+=\S*\s+)*(?:sudo\s+)?`
-	fetchCommand = regexp.MustCompile(shellPrefix + `(?:brew\s+(?:install|upgrade)|go\s+install|cd)\s`)
+	fetchCommand = regexp.MustCompile(shellPrefix + `(?:brew\s+(?:install|upgrade|uninstall)|go\s+install|cd|chmod\s+\+x)\s`)
+	findCommand  = regexp.MustCompile(shellPrefix + `(?:(?:if|!)\s+)*(?:command\s+-v|which)\s`)
 	cloneCommand = regexp.MustCompile(shellPrefix + `git\s+clone\s`)
 	fetched      = regexp.MustCompile("^(?:@[\\w.+-]+)?[\\s)\"'`]*$")
 	cloned       = regexp.MustCompile("^[\"']?(?:\\s+[^\\s$]+)?[\\s)\"'`]*$")
@@ -233,11 +234,14 @@ func repository(before, after string) bool {
 		strings.HasSuffix(lead, " (") && strings.HasPrefix(after, ")")
 }
 
-// argumentOnly reports whether the name is the last argument of a command that installs, clones or
-// enters it, which starts nothing. A clone may name its directory.
+// argumentOnly reports whether the name is the last argument of a command that installs, removes, clones,
+// enters or looks for it, which starts nothing. A clone may name its directory. A command substitution
+// that looks for the program hands its path on, so it is no such place.
 func argumentOnly(before, after string) bool {
-	command, after := before[strings.LastIndexAny(before, "|;&<>(`\n")+1:], ownArguments(after)
-	return fetchCommand.MatchString(command) && fetched.MatchString(after) ||
+	start := strings.LastIndexAny(before, "|;&<>(`\n") + 1
+	command, after := before[start:], ownArguments(after)
+	substituted := start > 0 && strings.ContainsRune("(`", rune(before[start-1]))
+	return (fetchCommand.MatchString(command) || !substituted && findCommand.MatchString(command)) && fetched.MatchString(after) ||
 		cloneCommand.MatchString(command) && cloned.MatchString(after)
 }
 
