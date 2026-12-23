@@ -809,7 +809,21 @@ record that can justify skipping a test without weakening `LPCV-V0-008`, `LPCV-V
   sequence of the edited lines, or the code outside them, differs), a new side that does not
   parse under the index's Ruby (`ruby -c` on a staged file, so the source reads as UTF-8 in any locale; V1-5789) or cannot be checked, a side Ruby reads differently
   from the lexer or cannot be asked about, missing blobs, and every earlier fallback keep the
-  static plan with the reason reported. Data-driven test-unit cases
+  static plan with the reason reported. Amended 2026-11-17 (V1-5674; the collector recorded no
+  file read, so a test that read repository sources at run time was excluded when a line no test
+  hit changed, a confirmed miss against `LPCV-V0-952`): the collector records, per test, the
+  tracked files it opens (`File` and `IO` reads and opens, `Kernel#open`, the `RubyVM` and Prism
+  file parsers) and the directories it lists (`Dir.glob`, `Dir[]`, `Dir.open`, `children`,
+  `entries`, `each_child`, `foreach`), under their lexical and resolved names. The index holds
+  one observation entry per file read (`PATH/`) and per directory listed (`DIR/`, `./` for the
+  root), bound to the file's blob or to a digest of the tracked listing. Before any narrowing,
+  both analyses select the readers of a modified or deleted file and the listers of every
+  directory above an added or deleted file; a load-time read keeps the static plan (`load-time
+  code reads PATH`). A pipe open (`open("|cmd")`, `IO.read("|cmd")`) is an uninstrumented child,
+  and an observation that fails, or a parser first loaded inside a test (`unobserved-read`),
+  leaves that test unrecorded, so its file is kept whole. Not observed: metadata-only calls
+  (`File.exist?`, `File.stat`), listings made at load time, reads after the last test, reads
+  inside C extensions, and reads of paths untracked at collection. Data-driven test-unit cases
   retain distinct identities. Witness: `TestIsolationAndChildren`, `TestUncalledMethodFallback`,
   `TestDataDrivenTestUnit`, `TestLoadedEvalAndNewTestFallback`, `TestLiveRSpecIsolation`,
   `TestAnalyzeLines`, `TestAnalyzeLinesStructureAndSyntax`, `TestAnalyzeLinesUnboundedReach`,
@@ -818,7 +832,8 @@ record that can justify skipping a test without weakening `LPCV-V0-008`, `LPCV-V
   `TestBlankDelimitedFileBoundsNoHunk`, `TestAnalyzeLinesBlankDelimitedFileHunkKinds`,
   `TestLiveBlankRunInStringBody`, `TestLiveEditBeyondTheLexer`, `TestRubySyntaxReadsUTF8WithoutLocale`,
   `TestEditBeyondTheLexerNeedsRuby`, `TestLiveRubyLexerAgainstTheLexer`,
-  `TestLanguageDecideRubyAdmission`.
+  `TestLanguageDecideRubyAdmission`, `TestLPCVV0952RubyFileReaders`,
+  `TestReadDumpObservations`, `TestLiveMinitestFileReads`.
 - `LPCV-V0-7608`: (accepted, decision 0601 (owner 2026-11-16); V1-4365) The Ruby family is
   admitted only by `.github/linecov/ruby-qualification.json` (`linecov-qualified/1`, family
   `ruby`) read at the selector executable's clean VCS revision in `ruby-select -selector-root`.
