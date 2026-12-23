@@ -83,8 +83,13 @@ func (graph *Graph) coverageGap(id string, seed Witness, reached map[string]Witn
 		}
 		for _, reasons := range [][]string{frontier, graph.frontierBy[language]} {
 			for _, reason := range reasons {
-				if !declared || direction.FrontierDirection(reason) != "OUTBOUND" {
+				if !declared || direction.FrontierDirection(reason) != FrontierOutbound {
 					uncertain = true
+				} else if reason == FrontierDriverComputedInvocation && !graph.driverSiteSelected(caller, reached) {
+					// A computed driver unit that the plan does not select (for
+					// example an unreferenced pattern rule or composite action)
+					// may still run a test, so do not claim a proven gap.
+					skipped = true
 				}
 			}
 		}
@@ -163,4 +168,25 @@ func (graph *Graph) coverageGap(id string, seed Witness, reached map[string]Witn
 		return false, true
 	}
 	return !observer, uncertain
+}
+
+// driverSiteSelected reports whether a driver unit or one of its reverse
+// dependents is selected by the plan (driverSelectable and reached).
+func (graph *Graph) driverSiteSelected(id string, reached map[string]Witness) bool {
+	seen := map[string]bool{id: true}
+	queue := []string{id}
+	for len(queue) > 0 {
+		current := queue[0]
+		queue = queue[1:]
+		if _, hit := reached[current]; hit && driverSelectable(current) {
+			return true
+		}
+		for _, dependent := range graph.dependents[current] {
+			if !seen[dependent] {
+				seen[dependent] = true
+				queue = append(queue, dependent)
+			}
+		}
+	}
+	return false
 }

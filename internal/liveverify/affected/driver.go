@@ -114,6 +114,18 @@ func (Driver) Name() string { return DriverNamespace }
 // Owns claims every driver input.
 func (Driver) Owns(path string) bool { return DriverInput(path) }
 
+// FrontierDirection classifies driver frontier reasons (AZU-V0-003):
+// FrontierDriverComputedInvocation is OUTBOUND because its hidden edge starts
+// at the site target or job, which driverSites selects with its dependents.
+// Every other driver reason, including FrontierDriverUnparsableFile, stays
+// INBOUND.
+func (Driver) FrontierDirection(reason string) string {
+	if reason == FrontierDriverComputedInvocation {
+		return FrontierOutbound
+	}
+	return FrontierInbound
+}
+
 // Units observes the repository rooted at root.
 func (driver Driver) Units(ctx context.Context, root string) (Result, error) {
 	return driver.UnitsSource(DiskSourceContext(ctx, root))
