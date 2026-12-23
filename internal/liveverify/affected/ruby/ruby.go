@@ -124,8 +124,8 @@ type loadRef struct {
 	// autoload reports an `autoload :Name, "path"` statement: an edge when
 	// the path names a unit, a dynamic load otherwise (AFP-V0-119).
 	autoload bool
-	// quoted marks a load read from text that is no code. It can be an edge,
-	// but raises no reason (AFP-V0-117).
+	// quoted marks a load read from a comment. It can be an edge, but raises
+	// no reason (AFP-V0-117).
 	quoted bool
 }
 
@@ -638,13 +638,18 @@ type loadSite struct {
 }
 
 // scanLoads reads the loads of one file line by line. A load written in a
-// comment or literal text can still be an edge but raises no reason, and text
-// that is no code raises none either (readLoadText, AFP-V0-117).
+// comment can still be an edge but raises no reason, and other comment text
+// raises none either (readLoadText, AFP-V0-117).
 func scanLoads(owner, body string) ([]loadRef, []loadSite) {
+	return scanLoadLines(owner, body, readLoadText(body))
+}
+
+// scanLoadLines is scanLoads with the text that raises reasons given: body
+// itself where nothing is blanked.
+func scanLoadLines(owner, body, code string) ([]loadRef, []loadSite) {
 	refs := make([]loadRef, 0, 8)
 	sites := make([]loadSite, 0, 2)
-	text := readLoadText(body)
-	codeLines, plainLines := strings.Split(text.code, "\n"), strings.Split(text.plain, "\n")
+	codeLines := strings.Split(code, "\n")
 	for index, line := range strings.Split(body, "\n") {
 		number := index + 1
 		if coveredSupportGlob(owner, line) || stockGemGroupLoad(owner, line) {
@@ -663,7 +668,7 @@ func scanLoads(owner, body string) ([]loadRef, []loadSite) {
 		start := 0
 		for statementIndex, statement := range statements {
 			end := start + len(statement)
-			statementCode, plain := code[start:end], strings.TrimSpace(plainLines[index][start:end])
+			statementCode := code[start:end]
 			start = end + 1
 			trimmed := strings.TrimSpace(statement)
 			indent := len(statement) - len(strings.TrimLeftFunc(statement, unicode.IsSpace))
@@ -681,7 +686,7 @@ func scanLoads(owner, body string) ([]loadRef, []loadSite) {
 			}
 			if len(embedded) == 0 {
 				running := strings.TrimSpace(statementCode)
-				if match := literalAutoload.FindStringSubmatch(plain); match != nil && strings.HasPrefix(running, "autoload") {
+				if match := literalAutoload.FindStringSubmatch(running); match != nil {
 					if target := match[1] + match[2]; target[0] != '.' && target[0] != '/' && !strings.Contains(target, "#") {
 						ref := newLoadRef(owner, "autoload", target, number)
 						ref.autoload = true

@@ -873,8 +873,9 @@ lanes and external full-suite/mutation observations at every historical revision
 - **AFP-V0-121: Workflow values on their own line.** (proposed 2026-12-23; delivery experimental;
   V1-5851) The driver claimant's YAML subset SHALL include two forms that valid workflows use: a
   mapping value written as one plain scalar on its own deeper line (`issues:` above `write`), and
-  the closing bracket of a flow list alone on a line at the column of its key. A plain value over
-  several lines, a value or other flow text at or left of the key's column and an unclosed list stay
+  the `]` of a flow list of plain values alone on a line at the column of its key. A plain value over
+  several lines, a value or other flow text at or left of the key's column, an unclosed list, and a
+  bracket at the key's column that closes a flow mapping or a list holding a list or mapping stay
   outside the subset, so such a file remains `driver:unparsable-file` (AZU-V0-214). Evidence:
   `TestDriverWorkflowPlainLineAndClosingBracket_AFP_V0_121`, whose cases are the constructs of
   react's `runtime_build_and_test.yml` and jupyterlab's `codeql-analysis.yml` and `lock.yml`.

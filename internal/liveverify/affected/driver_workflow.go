@@ -467,8 +467,10 @@ func (p *driverYAMLParser) plainLine(parent int) bool {
 }
 
 // flow reads a flow collection that may span lines until its brackets close.
-// The closing bracket may stand alone in the column of the key that opens the
-// collection (AFP-V0-121); every other line is deeper.
+// The `]` that closes a list of plain values may stand alone in the column of
+// the key that opens it (AFP-V0-121); every other line is deeper. A mapping is
+// kept as text, so one refused before stays refused: a job or step read that
+// way would have no steps.
 func (p *driverYAMLParser) flow(text string, parent int, open, close byte) (string, error) {
 	collected := text
 	for {
@@ -480,10 +482,12 @@ func (p *driverYAMLParser) flow(text string, parent int, open, close byte) (stri
 		if p.at >= len(p.lines) {
 			return "", errDriverYAML
 		}
-		if line := p.lines[p.at]; line.text != "" && line.indent <= parent && (line.indent < parent || line.text != string(close)) {
+		line := p.lines[p.at]
+		closesList := close == ']' && line.text == "]" && line.indent == parent && !strings.ContainsAny(collected[1:], "[{")
+		if line.text != "" && line.indent <= parent && !closesList {
 			return "", errDriverYAML
 		}
-		collected += " " + p.lines[p.at].text
+		collected += " " + line.text
 		p.at++
 	}
 }

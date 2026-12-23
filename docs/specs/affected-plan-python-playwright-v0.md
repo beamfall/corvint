@@ -73,10 +73,10 @@ accepted before promotion.
   - Proposed amendment (2026-12-23, V1-5851), for the owner to decide; the accepted text above is
     unchanged. Old wording: "`importlib` or `__import__` on a line raises `python:dynamic-import`; an
     indented import raises `python:conditional-import` and keeps its edge". New wording: "`importlib`
-    or `__import__` in code on a line raises `python:dynamic-import`; an indented import in code
-    raises `python:conditional-import`; a comment or the text of a string literal raises neither,
-    within the bounds of AFP-V0-115 and AFP-V0-116; an indented import keeps its edge wherever it
-    stands".
+    or `__import__` on a line raises `python:dynamic-import`; an indented import raises
+    `python:conditional-import` and keeps its edge; a comment or a docstring raises neither, within
+    the bounds of AFP-V0-115 and AFP-V0-116". AFP-V0-115 can be accepted only together with this
+    amendment, because the accepted text admits no exception.
   - Second proposed amendment (AFP-V0-122, 2026-12-23, V1-5851), for the owner to decide; nothing
     of it is built. Old wording: "`importlib` or `__import__` on a line raises
     `python:dynamic-import`". New wording: "code that can load a module by name
@@ -87,22 +87,36 @@ accepted before promotion.
     `runpy`, `pkgutil` and entry points raise no reason today, so they MUST get one before the
     exemption is built. It would also drop the reason of a line such as
     `from importlib.metadata import version`, which today stays flagged.
-- **AFP-V0-115:** (proposed 2026-12-23; delivery experimental; V1-5851) A comment, a docstring
-  and the text of any other string literal of a Python file are not code: a loader name, an import
-  or a `pytest_plugins` assignment written there SHALL raise no reason. An import written there that
-  names an observed module SHALL keep its edge, because a spurious edge can only widen a plan.
-  Evidence: `TestAFPV0115CommentsAndStringsRaiseNoReason`, `TestAFPV0115ImportInAStringKeepsItsEdge`
+- **AFP-V0-115:** (proposed 2026-12-23; delivery experimental; V1-5851) A loader name, an import
+  or a `pytest_plugins` assignment that stands only in a `#` comment or in a docstring of a Python
+  file SHALL raise no reason, except in the cases of AFP-V0-116. A docstring here is a string
+  literal without an `f` or `t` prefix that is a whole statement on lines of its own, outside every
+  bracket, with nothing but a comment after it. An import written in a docstring that names an
+  observed module SHALL keep its edge, because a spurious edge can only widen a plan. Evidence:
+  `TestAFPV0115CommentsAndDocstringsRaiseNoReason`, `TestAFPV0115ImportInADocstringKeepsItsEdge`
   and `TestAFPV0115CodeKeepsItsPlace`. Rollback: read `text` instead of `readCode(text)` in
   `scanModule`.
-- **AFP-V0-116:** (proposed 2026-12-23; delivery experimental; V1-5851) Text that Python can
-  run SHALL keep its reason. The code in an f-string field, a doctest and a literal that is exactly
-  a loader name stay code. A file whose code mentions `exec`, `eval`, `compile` or another way to
-  run text keeps all its literals and loses only its comments. A file whose literals do not tokenize
-  keeps everything. Known limits: a string that another file runs, and the program text of a child
-  `python -c`, raise no reason. A docstring whose first line mentions `import` still raises
-  `python:conditional-import` (AFP-V0-680). The rule matches the word `importlib` in code, so a
-  variable named `importlib_resources` still raises the reason. Evidence:
-  `TestAFPV0116LoadsStayFlagged`. Rollback: as AFP-V0-115.
+- **AFP-V0-116:** (proposed 2026-12-23; delivery experimental; V1-5851) Text that Python may run or
+  resolve SHALL be scanned as code:
+  - Every string literal that is not a docstring: a value, an argument, an f-string or a t-string.
+  - A docstring that holds a doctest prompt (`>>>`), and every docstring of a file whose code,
+    string values included, contains `doc`, `exec`, `eval`, `compile`, `builtins`, `co_consts` or
+    `source` in any case, also as part of a longer word.
+  - The whole file, comments included, when it holds a byte order mark after its start, a NUL, a
+    lone carriage return, invalid UTF-8, a declared encoding other than UTF-8 or ASCII, a backslash
+    inside a line of code, unbalanced brackets, an unterminated string, a formatted string with a
+    quote, a brace or a comment in a field, or a word that is no string prefix before a quote.
+
+  A docstring SHALL hide no line that follows it, and the time to read a file SHALL grow linearly
+  with its size. Known limits: a program that reads its own source file and runs a comment or a
+  docstring from it, code in another file that runs this file's docstring, and a docstring reached
+  through a computed attribute name with none of the listed words in the file raise no reason. A
+  docstring whose first line mentions `import` still raises `python:conditional-import`
+  (AFP-V0-680). A string value that only names `importlib`, and a variable such as
+  `importlib_resources`, still raise `python:dynamic-import`. Evidence:
+  `TestAFPV0116LoadsStayFlagged`, `TestAFPV0116OnlyListedTextLosesItsReason`,
+  `TestAFPV0116DocstringHidesNoLaterLine` and `TestAFPV0116ReadingIsLinear`. Rollback: as
+  AFP-V0-115.
 - **AFP-V0-120:** (proposed 2026-12-23; delivery experimental; V1-5851) Every plugin-wide Python
   reason SHALL name where it was raised: `reason:file:line`, or `reason:file` for an unreadable
   file. Sites are ordered by file and then line; sixteen are named for each reason and one
@@ -796,15 +810,15 @@ hold or an unevaluable pattern keeps the omission unverified with its units name
 | Requirement | Implementation | Evidence |
 |---|---|---|
 | AFP-V0-181 | `Language.Owns`, `primaryModuleName`, `isTestFile` in `internal/liveverify/affected/python/python.go` | `TestUnitsGivesEachFileOneIdentity`; `TestIsTestFileMatchesDiscoveryConventions` |
-| AFP-V0-182 | `scanImports`, `parseImportLine`, `resolveRef`, `moduleAliases`, `SourceRoots` | `TestParseImportLineReadsEveryStatementForm`; `TestResolveRefPrefersTheLongestObservedModule`; `TestModuleAliasesExposeSourceRootLayouts` |
+| AFP-V0-182 | `scanModule`, `parseImportLine`, `resolveRef`, `moduleAliases`, `SourceRoots` | `TestParseImportLineReadsEveryStatementForm`; `TestResolveRefPrefersTheLongestObservedModule`; `TestModuleAliasesExposeSourceRootLayouts` |
 | AFP-V0-183 | the imported-name loop in `parseImportLine` | `TestAFPV0183FromImportNamesReachSubmodules` |
 | AFP-V0-184 | `resolveRef`, `resolve`, `FrontierRelativeImport` | `TestResolveRefAnchorsRelativeImportsAtTheImportingPackage`, `TestAFPV0184UnresolvedRelativeImportRaisesItsFrontier` |
-| AFP-V0-185 | `scanImports`, `FrontierDynamicImport`, `FrontierConditionalImport`, `FrontierUnreadableSource` | `TestScanImportsFlagsWhatSourceTextCannotSettle`, `TestAFPV0185UnreadableSourceRaisesItsFrontier` |
-| AFP-V0-115, AFP-V0-116 | `readCode` in `internal/liveverify/affected/python/code_text.go`; `scanModule`, `resolve` | `TestAFPV0115CommentsAndStringsRaiseNoReason`, `TestAFPV0116LoadsStayFlagged`, `TestAFPV0115ImportInAStringKeepsItsEdge`, `TestAFPV0115CodeKeepsItsPlace` |
+| AFP-V0-185 | `scanModule`, `FrontierDynamicImport`, `FrontierConditionalImport`, `FrontierUnreadableSource` | `TestScanImportsFlagsWhatSourceTextCannotSettle`, `TestAFPV0185UnreadableSourceRaisesItsFrontier` |
+| AFP-V0-115, AFP-V0-116 | `readCode` in `internal/liveverify/affected/python/code_text.go`; `scanModule`, `scanModuleLines`, `resolve` | `TestAFPV0115CommentsAndDocstringsRaiseNoReason`, `TestAFPV0115ImportInADocstringKeepsItsEdge`, `TestAFPV0115CodeKeepsItsPlace`, `TestAFPV0116LoadsStayFlagged`, `TestAFPV0116OnlyListedTextLosesItsReason`, `TestAFPV0116DocstringHidesNoLaterLine`, `TestAFPV0116ReadingIsLinear` |
 | AFP-V0-120 | `reasonSites`, `LabelledFrontier` in `internal/liveverify/affected/python/reason_sites.go`; `railsHelper` in `internal/liveverify/affected/ruby/ruby.go`; `LabelledFrontiers` in `internal/liveverify/affected/unit.go` | `TestAFPV0120ReasonsNameTheirSite`, `TestAFPV0120SitesAreBounded`, `TestAFPV0120SiteChangesNoDecision`, `TestAFPV0120RailsHelperSiteChangesNoDecision` |
 | AFP-V0-186 | `languages.All()` registration; `python.New` | `TestPythonSelectionNarrowsARealCorpus` |
-| AFP-V0-187 | `scanImports`, `joinContinuation` in `internal/liveverify/affected/python/python.go` | `TestAFPV0187MultiLineFromImportReadsEveryName`; `TestAFPV0187ContinuationLinesAreNotStatements` |
-| AFP-V0-188 | `scanImports`, `pluginsAssignment`, `pluginModules`, `FrontierPytestPlugins` | `TestAFPV0188PytestPluginsAreImports` |
+| AFP-V0-187 | `scanModule`, `joinContinuation` in `internal/liveverify/affected/python/python.go` | `TestAFPV0187MultiLineFromImportReadsEveryName`; `TestAFPV0187ContinuationLinesAreNotStatements` |
+| AFP-V0-188 | `scanModule`, `pluginsAssignment`, `pluginModules`, `FrontierPytestPlugins` | `TestAFPV0188PytestPluginsAreImports` |
 | AFP-V0-189 | `linkConftests` | `TestAFPV0189ConftestSelectsEveryTestBelowIt` |
 | AFP-V0-382 | `--playwright-env` in `parseAffectedOptions`, `addAffectedPlaywrightEnv`, `affectedPlaywrightEnvironment` in `cmd/corvint/affected.go` | `TestAffectedPlaywrightEnvFlag_GH1640`, `TestAffectedPlaywrightEnvResolvesExecutableEndToEnd_GH1640` |
 | AFP-V0-383 | `PlaywrightEnvironmentInput`, `NewPlaywrightEnvironmentInput`, `canonicalPlaywrightEnvironment` in `internal/liveverify/affected/typescript/playwright_env.go`; `PlaywrightPlan.Environment` | `TestPlaywrightEnvironmentInputRecord_GH1640`, `TestPlaywrightStaticPlanRecordsEnvironment_GH1640`, `TestAffectedPlaywrightEnvResolvesExecutableEndToEnd_GH1640` |
@@ -842,7 +856,7 @@ hold or an unevaluable pattern keeps the omission unverified with its units name
 | AFP-V0-475 | `pytestSourceRoots`, `advicePathListSeparator` in `cmd/corvint/affected_pytest.go` | `TestAFPV0475SrcLayoutPytestCommand` (`PYTHONPATH='src'` from the graph's import edges; a declared `pythonpath` drops it); `TestAFPV0475TestsUnderASourceRootGetThePrefix` (`src/tests/test_core.py` importing `calc.core` gets the prefix, which pytest 8.4.2 needs; two roots joined by the platform separator; a commented TOML `pythonpath` declares nothing) |
 | AFP-V0-476 | the `NO_ADVISORY_PYTEST_COMMAND` lines and `adviceMaxPytestFiles` in `cmd/corvint/affected_pytest.go` | `TestAFPV0476PytestBoundAndQuoting` (1025 modules are the bound line; sorted, deduplicated, `./`-prefixed, quoted operands); the unknown cases of `TestAFPV0473PytestNeedsADeclaration`, `TestAFPV0473PytestDependencyDiscoveryBound`, `TestAFPV0474PytestConfigurationDiscovery` and `TestAFPV0474PytestValueParsing` |
 | AFP-V0-477 | the Python-unit guard at the top of `advisoryPytestCheck` | `TestAFPV0477NonPythonPlanAdviceUnchanged` (no `.py` test file adds nothing; the pytest entry follows unchanged Go and RSpec entries); the existing AFP-V0-009 and AFP-V0-066 advice tests unchanged |
-| AFP-V0-680 | `scanImports`, `hasImportStatement`, `splitStatements`, `stringEnd`, `isImportStatement`, `importStatement`, `compoundBody` in `internal/liveverify/affected/python/python.go` | `TestAFPV0680EverySemicolonStatementIsAnImport`, `TestAFPV0680CompoundStatementBodyIsAnImport` |
+| AFP-V0-680 | `scanModule`, `hasImportStatement`, `splitStatements`, `stringEnd`, `isImportStatement`, `importStatement`, `compoundBody` in `internal/liveverify/affected/python/python.go` | `TestAFPV0680EverySemicolonStatementIsAnImport`, `TestAFPV0680CompoundStatementBodyIsAnImport` |
 | AFP-V0-681 | `resolveRef`, `resolve` | `TestAFPV0681SubmoduleImportReachesEveryAncestorPackage`; `TestResolveRefPrefersTheLongestObservedModule` |
 | AFP-V0-682 | the `moduleNames` owner lists in `UnitsSource`, `resolveRef`, `resolve` | `TestAFPV0682SourceRootAliasReachesEveryOwner` |
 | AFP-V0-880 | `literalTokens`, `literalEnd`, `replacementEnd`, `decodeEscapes`, `setPathTokens` in `internal/liveverify/affected/python/path_tokens.go`, called from `UnitsSource` | `TestAFPV0880StringLiteralSelectsItsReader`, `TestAFPV0880BothFilesOfOneUnitGiveTokens`, `TestAFPV0880TokenBoundWidens`, `TestAFPV0880LiteralsAgreeWithAst`, `TestAFPV0880LiteralScanTerminates` |

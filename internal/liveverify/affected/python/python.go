@@ -376,13 +376,19 @@ func resolveRef(ref importRef, moduleNames map[string][]string) ([]string, bool)
 //
 // A name that appears inside a string or comment can produce an edge that does
 // not exist. That is conservative in the safe direction: a spurious edge widens
-// selection, never narrows it. A flag is raised only for text Python can run
-// (readCode, AFP-V0-115), so a line of a multi-line string whose code imports
-// nothing raises none, and its references are marked quoted.
+// selection, never narrows it. A flag is raised only outside comments and
+// docstrings (readCode, AFP-V0-115): a line inside a docstring whose code
+// imports nothing raises none, its references are marked quoted, and it hides
+// no later line.
 func scanModule(owner, text string) moduleScan {
+	return scanModuleLines(owner, text, readCode(text))
+}
+
+// scanModuleLines is scanModule with the text that raises flags given.
+func scanModuleLines(owner, text string, read codeText) moduleScan {
 	scan := moduleScan{refs: make([]importRef, 0, 16), reasons: make(map[string][]int, 2), lines: make(map[importRef]int, 16)}
 	lines := strings.Split(text, "\n")
-	code, startsQuoted := readCode(text).lines()
+	code, startsQuoted := read.lines()
 	// continued is the last line an import statement already read spans; a
 	// line up to it is scanned again but raises no conditional-import flag.
 	continued := -1
@@ -395,8 +401,10 @@ func scanModule(owner, text string) moduleScan {
 			scan.raise(FrontierDynamicImport, number)
 		}
 		if plugins, ok := strings.CutPrefix(line, "pytest_plugins"); ok && pluginsAssignment(plugins) {
-			statement, next := joinContinuation(lines, index)
-			index = next
+			statement := line
+			if !quoted {
+				statement, index = joinContinuation(lines, index)
+			}
 			names, literal := pluginModules(statement)
 			if !literal && !quoted {
 				scan.raise(FrontierPytestPlugins, number)
@@ -419,7 +427,9 @@ func scanModule(owner, text string) moduleScan {
 			scan.raise(FrontierConditionalImport, number)
 		}
 		statement, next := joinContinuation(lines, index)
-		continued = max(continued, next)
+		if !quoted {
+			continued = max(continued, next)
+		}
 		for _, text := range []string{statement, trimmed} {
 			pieces, _ := splitStatements(text)
 			for _, piece := range pieces {

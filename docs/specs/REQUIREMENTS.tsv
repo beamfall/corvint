@@ -156,8 +156,8 @@ AFP-V0-182	docs/specs/affected-plan-python-playwright-v0.md	(accepted under the 
 AFP-V0-183	docs/specs/affected-plan-python-playwright-v0.md	(accepted under the owner's standing auto-accept (2026-10-11; V1-2050)) Each nam	standing	2026-10-11; V1-2050
 AFP-V0-184	docs/specs/affected-plan-python-playwright-v0.md	(accepted under the owner's standing auto-accept (2026-10-11; V1-2050)) A relati	standing	2026-10-11; V1-2050
 AFP-V0-185	docs/specs/affected-plan-python-playwright-v0.md	(accepted under the owner's standing auto-accept (2026-10-11; V1-2050)) What sou	standing	2026-10-11; V1-2050
-AFP-V0-115	docs/specs/affected-plan-python-playwright-v0.md	(proposed 2026-12-23; delivery experimental; V1-5851) A comment, a docstring	unrecorded	-
-AFP-V0-116	docs/specs/affected-plan-python-playwright-v0.md	(proposed 2026-12-23; delivery experimental; V1-5851) Text that Python can	unrecorded	-
+AFP-V0-115	docs/specs/affected-plan-python-playwright-v0.md	(proposed 2026-12-23; delivery experimental; V1-5851) A loader name, an import	unrecorded	-
+AFP-V0-116	docs/specs/affected-plan-python-playwright-v0.md	(proposed 2026-12-23; delivery experimental; V1-5851) Text that Python may run o	unrecorded	-
 AFP-V0-120	docs/specs/affected-plan-python-playwright-v0.md	(proposed 2026-12-23; delivery experimental; V1-5851) Every plugin-wide Python	unrecorded	-
 AFP-V0-186	docs/specs/affected-plan-python-playwright-v0.md	(accepted under the owner's standing auto-accept (2026-10-11; V1-2050)) On the	standing	2026-10-11; V1-2050
 AFP-V0-187	docs/specs/affected-plan-python-playwright-v0.md	(accepted under the owner's standing auto-accept (2026-10-11; V1-2297)) An	standing	2026-10-11; V1-2297
@@ -8035,8 +8035,8 @@ RUBY-AFFECTED-V0-960	docs/specs/ruby-affected-test-adapter-v0.md	(experimental u
 RUBY-AFFECTED-V0-049	docs/specs/ruby-affected-test-adapter-v0.md	(accepted under the owner's standing auto-accept (2026-10-11); V1-2448,	standing	2026-10-11; V1-2448
 RUBY-AFFECTED-V0-050	docs/specs/ruby-affected-test-adapter-v0.md	(experimental under the standing lane auto-accept; V1-2473, GH #1601)	standing	V1-2473; #1601
 RUBY-AFFECTED-V0-761	docs/specs/ruby-affected-test-adapter-v0.md	(experimental under the owner's standing lane auto-accept (2026-10-11); V1-1831)	standing	2026-10-11; V1-1831
-AFP-V0-117	docs/specs/ruby-affected-test-adapter-v0.md	(proposed 2026-12-23; delivery experimental; V1-5851) A comment, a	unrecorded	-
-AFP-V0-118	docs/specs/ruby-affected-test-adapter-v0.md	(proposed 2026-12-23; delivery experimental; V1-5851) Text that Ruby can run	unrecorded	-
+AFP-V0-117	docs/specs/ruby-affected-test-adapter-v0.md	(proposed 2026-12-23; delivery experimental; V1-5851) A load, an `autoload` or a	unrecorded	-
+AFP-V0-118	docs/specs/ruby-affected-test-adapter-v0.md	(proposed 2026-12-23; delivery experimental; V1-5851) Everything but a comment S	unrecorded	-
 AFP-V0-119	docs/specs/ruby-affected-test-adapter-v0.md	(proposed 2026-12-23; delivery experimental; V1-5851) A whole statement	unrecorded	-
 RVD-V1-001	docs/specs/run-evidence-v1.md	(accepted under the owner's standing auto-accept (2026-10-11); V1-5448) Private	standing	2026-10-11; V1-5448
 RVD-V1-002	docs/specs/run-evidence-v1.md	(accepted under the owner's standing auto-accept (2026-10-11); V1-5448) Records	standing	2026-10-11; V1-5448
