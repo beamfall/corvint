@@ -12,7 +12,8 @@ corrects a release check and changes no shipped code. The tag
 points at the release-notes commit whose only parent is that commit, and the published binaries are
 built there, so they report build 275 and the notes commit. The two commits differ only in Markdown
 under `docs/`. The [readiness record](build-log/2026-12-22-rc4-readiness.md) (RCF-V1-003) holds the
-result of every readiness item and lists the checks that remain before publication.
+result of every readiness item and lists the checks that remained before publication. The
+[publication record](build-log/2026-12-22-rc4-publication.md) gives their results.
 
 The owner waived three readiness items for rc.4 only (chat, 2026-12-22: "do it"). Each stays
 required for 1.0:

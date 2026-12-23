@@ -274,7 +274,8 @@ readiness row 13 cites it.
 
 Each entry names the task in `tasks.md`, then the requirements, implementation and evidence.
 
-- Tasks 4.3 and 4.4 (RCF-V1-001, RCF-V1-002): NOT_PRODUCED until the owner tags rc.4.
+- Task 4.3 (RCF-V1-001, RCF-V1-002): done. `v1.0.0-rc.4` is published as a prerelease and its tag
+  commit seeds the draw. Record: `docs/build-log/2026-12-22-rc4-publication.md`.
 - Task 4.1 (RCF-V1-003): done (RCF-D1 applied, V1-5545 COMPLETED).
 - Task 4.2 (RCF-V1-003): done. Record `docs/build-log/2026-12-22-rc4-readiness.md` holds every row
   as `PASS` or `WAIVED` on the candidate commit.
@@ -284,7 +285,7 @@ Each entry names the task in `tasks.md`, then the requirements, implementation a
   stayed open after two rounds and was rescoped to V1-5692 under the lane convergence cap. V1-5692
   is COMPLETED (`tools/rcf-currency`). Record: `docs/build-log/2026-11-18-rc4-qualification-review-repair.md`.
 - Task 4.4 (RCF-V1-004, RCF-V1-005): section "1.0.0-rc.4 release candidate" in
-  `docs/RELEASE-NOTES.md`, with V1-0019 `NOT_RUN`. It is final once the tag is published.
+  `docs/RELEASE-NOTES.md`, with V1-0019 `NOT_RUN`.
 - Task 3.2 (RCF-V1-006): delivery `validated` for exactly the promoted scope: the four CLI verbs,
   the three MCP tools and `corvint-evidence-corpus/2`. Every other docs verb, tool and format keeps
   its label (`docs/CAPABILITIES.md`, `docs/COMPATIBILITY.md`). The corpus spec headers are frozen

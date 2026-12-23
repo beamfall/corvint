@@ -59,4 +59,5 @@ Both were approved in chat on 2026-12-22, as decision 0433 and decision 0544 ite
   rc.4 upgrade and rollback run again on the build 275 archives, and the hostile regressions on
   their source commit, on darwin/arm64 and linux/amd64. Publication is refused if any of them fails
   or if the archives those checks used differ from the tag workflow's.
-- Tasks 4.3, 4.4 and 5.1 close after publication.
+- Tasks 4.3, 4.4 and 5.1 close after publication. They closed with the
+  [publication record](2026-12-22-rc4-publication.md).
