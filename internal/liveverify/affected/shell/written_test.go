@@ -95,7 +95,7 @@ func TestUnrunHereDocumentStaysData_AFPV0780(t *testing.T) {
 		"written only":      "cat >run.sh <<EOF\ngo test ./cmd\nEOF\n",
 		"another file runs": "cat >notes.txt <<EOF\ngo test ./cmd\nEOF\nbash script/x.sh\n",
 		"shell with a file": "bash script/x.sh <<EOF\ngo test ./cmd\nEOF\n",
-		"python program":    "python3 - <<EOF\ngo test ./cmd\nEOF\nbash \"$1\"\n",
+		"perl program":      "perl - <<EOF\ngo test ./cmd\nEOF\nbash \"$1\"\n",
 		"foreign script":    "cat >run.sh <<EOF\n#!/usr/bin/env python3\ngo test ./cmd\nEOF\n./run.sh\n",
 	} {
 		t.Run(name, func(t *testing.T) {

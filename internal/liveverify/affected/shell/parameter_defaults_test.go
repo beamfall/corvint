@@ -90,7 +90,6 @@ func TestUnfixedParameterDefaultIsARunTarget_AFPV0784(t *testing.T) {
 		"alternative":         "bash \"${1:+script/x.sh}\"\n",
 		"inside a default":    "bash \"${F:-${1:-script/x.sh}}\"\n",
 		"directory":           "bash \"${1:-script}/x.sh\"\n",
-		"source":              ". \"${1:-script/x.sh}\"\n",
 		"command word":        "\"${1:-script/x.sh}\" a\n",
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -102,6 +101,19 @@ func TestUnfixedParameterDefaultIsARunTarget_AFPV0784(t *testing.T) {
 				t.Errorf("imports %v, want script/x.sh", unit.Imports)
 			}
 		})
+	}
+}
+
+// AFP-V0-784: a computed source keeps its hold, which selects the file for any
+// change, so it needs no edge to the default.
+func TestSourcedParameterDefaultStaysDynamic_AFPV0784(t *testing.T) {
+	for _, word := range []string{"${1:-script/x.sh}", "${!X:-script/x.sh}", "${arr[0]:-script/x.sh}"} {
+		root := t.TempDir()
+		write(t, root, "script/x.sh", "echo x\n")
+		write(t, root, "ci/run_test.sh", "#!/usr/bin/env bash\n. \""+word+"\"\n")
+		if got := unitOf(t, units(t, root), "ci/run_test.sh").UnboundedReads; got != UnboundedDynamicSource {
+			t.Errorf("%s: unbounded reads %q, want %q", word, got, UnboundedDynamicSource)
+		}
 	}
 }
 

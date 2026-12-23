@@ -116,7 +116,7 @@ func TestAFPV0880BothFilesOfOneUnitGiveTokens(t *testing.T) {
 }
 
 // TestAFPV0880TokenBoundWidens: a unit over the bound keeps no token and is
-// selected for any change.
+// reported as a frontier for any change that does not reach it.
 func TestAFPV0880TokenBoundWidens(t *testing.T) {
 	defer func(bound int) { maxPathTokens = bound }(maxPathTokens)
 	maxPathTokens = 3
@@ -124,9 +124,10 @@ func TestAFPV0880TokenBoundWidens(t *testing.T) {
 	for index := range 4 {
 		fmt.Fprintf(&body, "x = 'f%d.json'\n", index)
 	}
-	selected, plan := selectedFor(t, map[string]string{"a_test.py": body.String(), "other.json": "{}\n"}, "other.json")
-	if want := []string{"a_test.py"}; !slices.Equal(selected, want) {
-		t.Fatalf("selected %q, want %q; unknown %+v", selected, want, plan.Unknown)
+	_, plan := selectedFor(t, map[string]string{"a_test.py": body.String(), "other.json": "{}\n"}, "other.json")
+	want := affected.Unknown{Reason: affected.UnknownLanguageFrontier, Detail: "python:" + affected.PathTokenBound + ":python:a_test"}
+	if !slices.Contains(plan.Unknown, want) {
+		t.Fatalf("unknown %+v, want %+v", plan.Unknown, want)
 	}
 }
 

@@ -3493,11 +3493,12 @@ in build-log entry `docs/build-log/2026-11-11-shellwalk.md`.
   place at any depth and with every opener through its operator blanked, which leaves each
   default alone. Both reads only add tokens. The word of a `?` form stays an error message.
 - **AFP-V0-784:** (proposed 2026-12-22; delivery experimental; V1-5655)
-  In a computed run or source target (TSP-V0-960), the default or alternative of a positional,
+  In a computed run target (TSP-V0-960), the default or alternative of a positional,
   special, indirect or subscripted parameter SHALL be a value the target may take, beside an
   unknown one, as a plain name's default is. A target that reads such a default, itself or
   through a variable, SHALL stay a computed command for the walk facts of AFP-V0-9990, since the
-  parameter may name any other script.
+  parameter may name any other script. A source through such a default keeps the
+  `shell:dynamic-source` hold.
 
 ### Command-running environment names and interpreter preload options (lane selwalk1113, 2026-11-13; V1-5217)
 
@@ -4402,7 +4403,8 @@ and `TestAwkProgramFiles_AFPV09974`. AFP-V0-780 to AFP-V0-782 (V1-5013):
 `TestUnrunHereDocumentStaysData_AFPV0780`, `TestWrittenScriptHasItsOwnDirectory_AFPV0781` and
 `TestWrittenScriptBoundsHold_AFPV0782`. AFP-V0-783 and AFP-V0-784 (V1-5655):
 `TestEveryDefaultIsAToken_AFPV0783`, `TestEveryDefaultSelectsItsReader_AFPV0783`,
-`TestUnfixedParameterDefaultIsARunTarget_AFPV0784` and
+`TestUnfixedParameterDefaultIsARunTarget_AFPV0784`,
+`TestSourcedParameterDefaultStaysDynamic_AFPV0784` and
 `TestUnfixedParameterDefaultKeepsTheCommandComputed_AFPV0784`. AFP-V0-9975 to AFP-V0-9977 (V1-5226):
 `TestWrappedCommands_AFPV09975`, `TestInterpreterStartupNames_AFPV09976`,
 `TestWrappedStartupAssignments_AFPV09976` (a startup assignment after `timeout`, `nice`,

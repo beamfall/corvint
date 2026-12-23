@@ -158,7 +158,8 @@ accepted before promotion.
   opened `.github/cishards/package-costs.json` was not selected for a change to that file. A token
   only adds selections: an unowned path keeps its `UNOWNED_DIRTY_PATH` unknown whoever reads it
   (`readers.go`), so no plan narrows. A unit with more distinct tokens than `MaxPathsPerUnit`
-  (AFP-V0-021) keeps none and is `PathTokensBounded`, which selects it for any change. Evidence:
+  (AFP-V0-021) keeps none and is `PathTokensBounded`: a plan that does not reach it reports
+  `LANGUAGE_FRONTIER` `python:path-token-bound:<unit id>`. Evidence:
   `TestAFPV0880StringLiteralSelectsItsReader` (the reported file, joined and escaped
   literals, f-string fields, a bare name, a deleted file),
   `TestAFPV0880BothFilesOfOneUnitGiveTokens`,
