@@ -68,7 +68,8 @@ func Detail(code, message string) (string, bool, string) {
 }
 
 // Describe adds message, retryable and next to a tool-error object that has a code, keeping every
-// member it already has (an old client reads them unchanged); a next already set is kept.
+// member it already has (an old client reads them unchanged); a next and a retryable already set are
+// kept, for a caller that knows more than the code says.
 func Describe(value map[string]any) map[string]any {
 	code, _ := value["code"].(string)
 	message, _ := value["error"].(string)
@@ -76,7 +77,10 @@ func Describe(value map[string]any) map[string]any {
 		message = existing
 	}
 	text, retryable, next := Detail(code, message)
-	value["message"], value["retryable"] = text, retryable
+	value["message"] = text
+	if _, set := value["retryable"].(bool); !set {
+		value["retryable"] = retryable
+	}
 	if existing, ok := value["next"].(string); !ok || existing == "" {
 		value["next"] = next
 	}

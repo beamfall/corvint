@@ -22,7 +22,7 @@ var stubHooks = Hooks{Affected: stubAffectedRunner, Review: stubReviewRunner}
 
 // stubReviewRunner stands in for `corvint review`: a CLEAN body whose head names the root's base
 // directory, so a test sees which root was reviewed.
-func stubReviewRunner(_ context.Context, root string, request toolgroup.ReviewRequest, stdout, _ io.Writer) int {
+func stubReviewRunner(_ context.Context, root string, request toolgroup.ReviewRequest, stdout, _ io.Writer) (int, string) {
 	inputs := []reviewcheck.Input{}
 	for _, kind := range []string{reviewcheck.InputPlan, reviewcheck.InputChecks, reviewcheck.InputReceipts, reviewcheck.InputFlows, reviewcheck.InputInventory} {
 		inputs = append(inputs, reviewcheck.Input{Kind: kind, State: reviewcheck.StateObserved})
@@ -31,10 +31,10 @@ func stubReviewRunner(_ context.Context, root string, request toolgroup.ReviewRe
 	body := reviewcheck.New(request.Base, strings.Repeat("b", 40), inputs, []reviewcheck.Finding{}, 1, 1)
 	raw, err := reviewcheck.Encode(body)
 	if err != nil {
-		return 2
+		return 2, ""
 	}
 	_, _ = stdout.Write(raw)
-	return body.Exit()
+	return body.Exit(), ""
 }
 
 var reviewCall = map[string]any{"base": strings.Repeat("a", 40)}

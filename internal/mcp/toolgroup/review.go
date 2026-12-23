@@ -70,9 +70,11 @@ type ReviewRequest struct {
 }
 
 // ReviewRunner runs `corvint review` for root in-process, writing the command's stdout and stderr
-// and returning its exit code. Only the corvint binary holds the planner the review recomputes its
-// plan with, so only `corvint mcp` supplies one; corvint-mcp refuses the group.
-type ReviewRunner func(ctx context.Context, root string, request ReviewRequest, stdout, stderr io.Writer) int
+// and returning its exit code. next is the step that settles a refusal repeating the call cannot
+// change; it is empty when the same call may succeed later. Only the corvint binary holds the planner
+// the review recomputes its plan with, so only `corvint mcp` supplies one; corvint-mcp refuses the
+// group.
+type ReviewRunner func(ctx context.Context, root string, request ReviewRequest, stdout, stderr io.Writer) (exit int, next string)
 
 // Review is the opt-in `review` group for one repository root. It is read-only, and its answer is
 // the command's own body: nothing here reads evidence or changes a verdict. Build it with
@@ -126,7 +128,8 @@ func (group Review) Call(ctx context.Context, name string, arguments map[string]
 		return nil, protocol.InvalidParams("Invalid params")
 	}
 	if group.Run == nil {
-		return Failure(ReviewErrorProfile, name, reviewFailedCode, "corvint.review is served only by corvint mcp")
+		return FailureSettled(ReviewErrorProfile, name, reviewFailedCode, "corvint.review is served only by corvint mcp",
+			"call it on corvint mcp --tool-profile review")
 	}
 	if group.Binding == nil || !group.Binding.Same(group.Root) {
 		return Failure(ReviewErrorProfile, name, "invalid-root", "repository unavailable")
@@ -147,13 +150,16 @@ func (group Review) Call(ctx context.Context, name string, arguments map[string]
 		return Failure(ReviewErrorProfile, name, reviewInputInvalidCode, affectedBound(refused))
 	}
 	var stdout, stderr bytes.Buffer
-	exit := group.Run(ctx, group.Root, request, &stdout, &stderr)
+	exit, next := group.Run(ctx, group.Root, request, &stdout, &stderr)
 	if ctx.Err() != nil {
 		return Cancelled(ReviewErrorProfile, name)
 	}
 	structured, reported := reviewBody(exit, stdout.Bytes())
 	if !reported {
 		code, message := reviewFailure(stderr.Bytes())
+		if code == reviewFailedCode && next != "" {
+			return FailureSettled(ReviewErrorProfile, name, code, message, next)
+		}
 		return Failure(ReviewErrorProfile, name, code, message)
 	}
 	// Subjects and reasons are repository-derived text, so the text block alone is framed
@@ -164,9 +170,9 @@ func (group Review) Call(ctx context.Context, name string, arguments map[string]
 	}
 	if size, over := affectedOversized(result); over {
 		// The body is refused whole: a shortened list of findings would hide some.
-		return Failure(ReviewErrorProfile, name, reviewFailedCode, fmt.Sprintf(
+		return FailureSettled(ReviewErrorProfile, name, reviewFailedCode, fmt.Sprintf(
 			"the corvint-review-check/0 body encodes to a %d-byte tool result, over the %d-byte MCP message bound; run corvint review in the repository to read it",
-			size, protocol.MaxMessageBytes-affectedFrameHeadroom))
+			size, protocol.MaxMessageBytes-affectedFrameHeadroom), "run corvint review in the repository")
 	}
 	return result, nil
 }

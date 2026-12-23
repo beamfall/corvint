@@ -34,6 +34,8 @@ const (
 	// reviewInputInvalid refuses a --receipt, --docs-check or --ticket input that is not what its
 	// flag names; no body is printed.
 	reviewInputInvalid = "review-input-invalid"
+	// reviewUnsupported is the code of every refusal that has none of its own.
+	reviewUnsupported = "unsupported-repository-guidance"
 	// reviewCheckDeadline bounds one check.
 	reviewCheckDeadline = 5 * time.Minute
 	// maxReviewReceipts bounds the --receipt files, and the default receipts, one check reads.
@@ -152,6 +154,12 @@ func reviewStaleRefusal(freshness binaryFreshness) error {
 var reviewCodes = []string{selfBinaryStaleCode, killswitch.CodeUnknown, reviewInputInvalid, "test-commands-invalid", "invalid-arguments"}
 
 func runReview(ctx context.Context, in reviewInvocation, stdout, stderr io.Writer) int {
+	exit, _ := answerReview(ctx, in, stdout, stderr)
+	return exit
+}
+
+// answerReview is runReview that also returns the refusal it wrote to stderr, nil with a body.
+func answerReview(ctx context.Context, in reviewInvocation, stdout, stderr io.Writer) (int, error) {
 	body, notice, err := checkReview(ctx, in, nil)
 	if err != nil {
 		var typed *gokernel.Error
@@ -160,24 +168,25 @@ func runReview(ctx context.Context, in reviewInvocation, stdout, stderr io.Write
 		} else if refusal := repositoryOwnershipRefusal(ctx, in.Root); refusal != nil {
 			err = refusal
 		} else {
-			err = &gokernel.Error{Code: "unsupported-repository-guidance", Message: err.Error()}
+			err = &gokernel.Error{Code: reviewUnsupported, Message: err.Error()}
 		}
 		emitError(stderr, err)
-		return 2
+		return 2, err
 	}
 	raw, err := reviewcheck.Encode(body)
 	if err != nil {
 		emitError(stderr, err)
-		return 2
+		return 2, err
 	}
 	if notice != "" {
 		_, _ = fmt.Fprintf(stderr, "corvint review: %s\n", notice)
 	}
 	if _, err = stdout.Write(raw); err != nil {
-		emitError(stderr, &gokernel.Error{Code: "output-failed", Message: "cannot write the review check"})
-		return 2
+		err = &gokernel.Error{Code: "output-failed", Message: "cannot write the review check"}
+		emitError(stderr, err)
+		return 2, err
 	}
-	return body.Exit()
+	return body.Exit(), nil
 }
 
 // reviewState is one check in progress.

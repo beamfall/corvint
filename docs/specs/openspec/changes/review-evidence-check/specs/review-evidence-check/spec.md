@@ -2,10 +2,6 @@
 
 ## ADDED Requirements
 
-The lane copies each statement below into `review-evidence-check-v1.md`, inside its
-`## Requirements` section, as a numbered definition line that begins `(accepted 2026-12-23
-by the owner; delivery experimental; preview)`.
-
 ### Requirement: RVE-V1-001 The plan is recomputed, not trusted
 
 Source: G25 item 2. `corvint review` MUST recompute the affected plan for the range and MUST NOT

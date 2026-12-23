@@ -2,7 +2,10 @@
 package main
 
 import (
+	"bytes"
+	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -11,6 +14,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/Beamfall/corvint/internal/gokernel"
 	"github.com/Beamfall/corvint/internal/mcp/toolgroup"
 	"github.com/Beamfall/corvint/internal/repoenvelope"
 	"github.com/Beamfall/corvint/internal/reviewcheck"
@@ -142,6 +146,10 @@ func TestRVEV1010ReviewToolRefusesWhereTheCommandDoes(t *testing.T) {
 		if result["isError"] != true || structured["profile"] != toolgroup.ReviewErrorProfile || structured["code"] != code || structured["error"] != message {
 			t.Errorf("%s: MCP %#v\nCLI %#v", name, structured, emitted)
 		}
+		// None of these refusals passes when the same call is repeated, so each says what to do.
+		if next, _ := structured["next"].(string); structured["retryable"] != false || next == "" {
+			t.Errorf("%s: retryable %v next %q", name, structured["retryable"], next)
+		}
 	}
 	unknown := strings.Repeat("1", 40)
 	refused("short base", "invalid-arguments", nil, map[string]any{"base": base[:12]}, "--base", base[:12])
@@ -198,5 +206,125 @@ func TestRVEV1010ReviewToolRefusesAPathEscape(t *testing.T) {
 		if result["isError"] != true || structured["code"] != reviewInputInvalid || structured["verdict"] != nil {
 			t.Errorf("%v: %#v", calls[index], structured)
 		}
+	}
+}
+
+// RVE-V1-010, DMF-V1-010: the review names the step that settles a refusal repeating cannot change,
+// and none for a refusal that may pass on a later call. The command's own refusal is unchanged.
+func TestRVEV1010ReviewNamesTheStepOfASettledRefusal(t *testing.T) {
+	root, base := reviewGoRepo(t, nil)
+	run := func(base string) (string, string) {
+		t.Helper()
+		var stdout, stderr, command bytes.Buffer
+		exit, next := mcpReviewRunner(context.Background(), root, toolgroup.ReviewRequest{Base: base}, &stdout, &stderr)
+		if exit != 2 || stdout.Len() != 0 {
+			t.Fatalf("exit %d %s%s", exit, &stdout, &stderr)
+		}
+		if code := runReview(context.Background(), reviewInvocation{Root: root, Base: base}, &stdout, &command); code != 2 || command.String() != stderr.String() {
+			t.Fatalf("the command: exit %d %s, the tool's runner: %s", code, &command, &stderr)
+		}
+		return next, stderr.String()
+	}
+	settled := func(name, base, message, step string) {
+		t.Helper()
+		if next, stderr := run(base); !strings.Contains(stderr, message) || next != step {
+			t.Errorf("%s: next %q, want %q; %s", name, next, step, stderr)
+		}
+	}
+	git := func(arguments ...string) string { return shopGit(t, root, arguments...) }
+	head := git("rev-parse", "HEAD")
+	const unread = "git-read-failed"
+	settled("unknown base", strings.Repeat("1", 40), unread, reviewNextBaseUnknown)
+	settled("a tree as base", git("rev-parse", "HEAD^{tree}"), unread, reviewNextBaseUnknown)
+	settled("no common history", git("commit-tree", "-m", "other", "HEAD^{tree}"), unread, reviewNextBaseNotAncestor)
+	settled("a sibling", git("commit-tree", "-p", base, "-m", "sibling", "HEAD^{tree}"), "base must be an ancestor of target", reviewNextBaseNotAncestor)
+
+	shopWrite(t, root, map[string]string{"new.txt": "x\n"})
+	settled("dirty worktree", base, "dirty worktree or status drift", reviewNextDirty)
+	if err := os.Remove(filepath.Join(root, "new.txt")); err != nil {
+		t.Fatal(err)
+	}
+	for name, step := range map[string]string{"shallow": reviewNextShallow, "info/grafts": reviewNextGrafts} {
+		file := filepath.Join(root, ".git", filepath.FromSlash(name))
+		if err := os.MkdirAll(filepath.Dir(file), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(file, nil, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		settled(name, base, "unsupported ancestry metadata", step)
+		if err := os.Remove(file); err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Run("unknown selection value", func(t *testing.T) {
+		t.Setenv("CORVINT_SELECTION", "fastest")
+		settled("unknown selection value", base, "kill-switch-value-unknown", reviewNextSelection)
+	})
+	shopWrite(t, root, map[string]string{sessiontest.CommandsPath: "not a declaration\n"})
+	shopCommit(t, root, "declaration")
+	settled("test commands", base, "test-commands-invalid", reviewNextTestCommands)
+
+	// Each of these may pass when the call is repeated. The base is good, so git-read-failed is Git's.
+	in := reviewInvocation{Root: root, Base: base}
+	guidance := func(message string) error {
+		return &gokernel.Error{Code: "unsupported-repository-guidance", Message: message}
+	}
+	for _, err := range []error{
+		guidance("HEAD drift"), guidance("the worktree changed during the review"), guidance("git-timeout"),
+		guidance("git-budget-exceeded"), guidance("git-unavailable"), guidance(unread), guidance("exit status 128"),
+		&gokernel.Error{Code: "output-failed", Message: "cannot write the review check"}, errors.New("anything else"), nil,
+	} {
+		if next := reviewNext(context.Background(), in, err); next != "" {
+			t.Errorf("%v: next %q", err, next)
+		}
+	}
+	if next := reviewNext(context.Background(), reviewInvocation{Root: root, Base: head}, guidance(unread)); next != "" {
+		t.Errorf("HEAD as base: next %q", next)
+	}
+	// A probe that cannot run settles nothing.
+	stopped, cancel := context.WithCancel(context.Background())
+	cancel()
+	if next := reviewNext(stopped, reviewInvocation{Root: root, Base: strings.Repeat("1", 40)}, guidance(unread)); next != "" {
+		t.Errorf("a stopped probe: next %q", next)
+	}
+	if next := reviewNext(context.Background(), in, &gokernel.Error{Code: "repository-ownership-refused"}); next != reviewNextOwnership {
+		t.Errorf("ownership: next %q", next)
+	}
+}
+
+// RVE-V1-010: the tool opens a named receipt at its checked path below the root. The server runs in
+// another directory that holds a passing receipt under the same name; that file is never read.
+func TestRVEV1010ReviewToolReadsNamesBelowTheRoot(t *testing.T) {
+	root, base := reviewGoRepo(t, nil)
+	sessionRun(t, root, base)
+	raw, err := os.ReadFile(filepath.Join(root, ".git", "corvint", "test-run.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	elsewhere := t.TempDir()
+	t.Chdir(elsewhere)
+	const name = ".git/corvint/saved.json"
+	named := func(directory string) map[string]any {
+		t.Helper()
+		file := filepath.Join(directory, filepath.FromSlash(name))
+		if err := os.MkdirAll(filepath.Dir(file), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(file, raw, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		result := mcpReview(t, root, nil, map[string]any{"base": base, "receipt": []any{name}})[0]
+		if err := os.Remove(file); err != nil {
+			t.Fatal(err)
+		}
+		structured, _ := result["structuredContent"].(map[string]any)
+		return structured
+	}
+	if got := named(elsewhere); got["code"] != reviewInputInvalid || got["verdict"] != nil {
+		t.Errorf("a receipt only in the server's directory: %#v", got)
+	}
+	if got := named(root); got["verdict"] != reviewcheck.VerdictClean {
+		t.Errorf("a receipt only below the root: %#v", got)
 	}
 }

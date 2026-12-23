@@ -10,7 +10,9 @@ import (
 	"reflect"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
+	"testing/synctest"
 
 	"github.com/Beamfall/corvint/internal/capcatalog"
 	"github.com/Beamfall/corvint/internal/repoenvelope"
@@ -40,10 +42,15 @@ func reviewStdout(t *testing.T, subject string) string {
 
 // reviewRun answers every call with fixed streams and an exit code.
 func reviewRun(exit int, stdout, stderr string) ReviewRunner {
-	return func(_ context.Context, _ string, _ ReviewRequest, out, diagnostics io.Writer) int {
+	return settledRun(exit, stdout, stderr, "")
+}
+
+// settledRun is reviewRun with the step the runner names for a refusal that repeating cannot change.
+func settledRun(exit int, stdout, stderr, next string) ReviewRunner {
+	return func(_ context.Context, _ string, _ ReviewRequest, out, diagnostics io.Writer) (int, string) {
 		_, _ = io.WriteString(out, stdout)
 		_, _ = io.WriteString(diagnostics, stderr)
-		return exit
+		return exit, next
 	}
 }
 
@@ -161,10 +168,10 @@ func TestRVEV1010ReviewPathsStayInsideTheRepository(t *testing.T) {
 	}
 	var got *ReviewRequest
 	clean := reviewStdout(t, "")
-	group := NewReview(root, binding, func(_ context.Context, _ string, request ReviewRequest, stdout, _ io.Writer) int {
+	group := NewReview(root, binding, func(_ context.Context, _ string, request ReviewRequest, stdout, _ io.Writer) (int, string) {
 		got = &request
 		_, _ = io.WriteString(stdout, clean)
-		return 0
+		return 0, ""
 	})
 	call := func(file string) map[string]map[string]any {
 		t.Helper()
@@ -237,9 +244,9 @@ func TestRVEV1010ReviewPathsStayInsideTheRepository(t *testing.T) {
 // does not run.
 func TestRVEV1010ReviewArgumentsAreClosed(t *testing.T) {
 	root, binding := boundRoot(t)
-	group := NewReview(root, binding, func(context.Context, string, ReviewRequest, io.Writer, io.Writer) int {
+	group := NewReview(root, binding, func(context.Context, string, ReviewRequest, io.Writer, io.Writer) (int, string) {
 		t.Error("the review ran")
-		return 2
+		return 2, ""
 	})
 	many := make([]any, reviewReceiptsLimit+1)
 	for i := range many {
@@ -268,4 +275,117 @@ func TestRVEV1010ReviewArgumentsAreClosed(t *testing.T) {
 	if _, failure := group.Call(context.Background(), AffectedTool, map[string]any{"base": reviewBase}); failure == nil {
 		t.Error("the group answered another tool's name")
 	}
+}
+
+// RVE-V1-010, DMF-V1-010: a refusal that repeating the call cannot change is not retryable and says
+// what to do; one that may pass on a later call stays retryable. A code of the table row keeps its
+// own answer, and a next beside a body that is not a review never turns into one.
+func TestRVEV1010ReviewSaysWhetherToRepeat(t *testing.T) {
+	root, binding := boundRoot(t)
+	const step = "commit the listed paths"
+	const dirty = `{"code":"unsupported-repository-guidance","error":"dirty worktree"}`
+	run := func(run ReviewRunner) Review { return NewReview(root, binding, run) }
+	_, _, staleNext := Detail(AffectedStaleCode, "")
+	for name, test := range map[string]struct {
+		group     Review
+		code      string
+		retryable bool
+		next      string
+	}{
+		"settled refusal":   {run(settledRun(2, "", dirty, step)), reviewFailedCode, false, step},
+		"passing refusal":   {run(settledRun(2, "", dirty, "")), reviewFailedCode, true, ""},
+		"raw stderr":        {run(reviewRun(2, "", "panic: review\n")), reviewFailedCode, true, ""},
+		"silent":            {run(reviewRun(2, "", "")), reviewFailedCode, true, ""},
+		"cut short":         {run(reviewRun(0, reviewStdout(t, "")[:40], "")), reviewFailedCode, true, ""},
+		"code with its own": {run(settledRun(2, "", `{"code":"self-binary-stale","error":"stale"}`, step)), AffectedStaleCode, false, staleNext},
+		"no runner":         {Review{Root: root, Binding: binding}, reviewFailedCode, false, "call it on corvint mcp --tool-profile review"},
+		"oversized":         {run(reviewRun(1, reviewStdout(t, strings.Repeat("u", 2<<20)), "")), reviewFailedCode, false, "run corvint review in the repository"},
+	} {
+		result, failure := test.group.Call(context.Background(), ReviewTool, map[string]any{"base": reviewBase})
+		if failure != nil {
+			t.Fatalf("%s: %#v", name, failure)
+		}
+		value := errorObject(t, result)
+		if value["code"] != test.code || value["retryable"] != test.retryable || value["next"] != test.next {
+			t.Errorf("%s: %#v, want %s retryable %v next %q", name, value, test.code, test.retryable, test.next)
+		}
+	}
+}
+
+// RVE-V1-010, DMF-V1-010: a call cancelled while the review runs is cancelled, whatever the review
+// printed: a CLEAN body is not passed on.
+func TestRVEV1010ReviewCancelledDuringTheRun(t *testing.T) {
+	root, binding := boundRoot(t)
+	for name, run := range map[string]ReviewRunner{
+		"clean body": reviewRun(0, reviewStdout(t, ""), ""),
+		"refusal":    settledRun(2, "", `{"code":"unsupported-repository-guidance","error":"git-read-failed"}`, "fetch it"),
+	} {
+		ctx, cancel := context.WithCancel(context.Background())
+		group := NewReview(root, binding, func(ctx context.Context, root string, request ReviewRequest, stdout, stderr io.Writer) (int, string) {
+			cancel()
+			return run(ctx, root, request, stdout, stderr)
+		})
+		result, failure := group.Call(ctx, ReviewTool, map[string]any{"base": reviewBase})
+		if failure != nil {
+			t.Fatalf("%s: %#v", name, failure)
+		}
+		if value := errorObject(t, result); value["code"] != CancelledCode || value["verdict"] != nil {
+			t.Errorf("%s: %#v", name, value)
+		}
+	}
+}
+
+// RVE-V1-010: one review runs at a time for a root, and a call that waits for its turn can be
+// cancelled without running.
+func TestRVEV1010OneReviewAtATime(t *testing.T) {
+	root, binding := boundRoot(t)
+	clean := reviewStdout(t, "")
+	synctest.Test(t, func(t *testing.T) {
+		var running, runs atomic.Int32
+		release := make(chan struct{})
+		group := NewReview(root, binding, func(_ context.Context, _ string, _ ReviewRequest, stdout, _ io.Writer) (int, string) {
+			runs.Add(1)
+			if now := running.Add(1); now != 1 {
+				t.Errorf("%d reviews run at once", now)
+			}
+			defer running.Add(-1)
+			<-release
+			_, _ = io.WriteString(stdout, clean)
+			return 0, ""
+		})
+		call := func(ctx context.Context) <-chan map[string]any {
+			done := make(chan map[string]any, 1)
+			go func() {
+				result, _ := group.Call(ctx, ReviewTool, map[string]any{"base": reviewBase})
+				done <- result
+			}()
+			synctest.Wait()
+			return done
+		}
+		waiting, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		first, second, third := call(t.Context()), call(waiting), call(t.Context())
+		if runs.Load() != 1 {
+			t.Errorf("%d reviews started before the first ended", runs.Load())
+		}
+		cancel()
+		synctest.Wait()
+		select {
+		case result := <-second:
+			if value := errorObject(t, result); value["code"] != CancelledCode {
+				t.Errorf("the cancelled call answered %#v", value)
+			}
+		default:
+			t.Error("the cancelled call still waits")
+		}
+		close(release)
+		for _, done := range []<-chan map[string]any{first, third} {
+			if result := <-done; result["isError"] != false {
+				t.Errorf("%#v", result)
+			}
+		}
+		if runs.Load() != 2 {
+			t.Errorf("%d reviews ran, want 2", runs.Load())
+		}
+	})
 }
