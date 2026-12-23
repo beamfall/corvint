@@ -46,3 +46,33 @@ func TestCTIV1012LegacyUnitKeys(t *testing.T) {
 		t.Error("a Go unit was resolved without a module")
 	}
 }
+
+// CTI-V1-012: the runner of a unit key, and no guess for an unknown one.
+func TestCTIV1012UnitRunner(t *testing.T) {
+	t.Parallel()
+	for unit, want := range map[string]string{
+		"go:example.test/m":                     "go",
+		"python:pkg.mod":                        "pytest",
+		"typescript:vitest:src/a.test.ts":       "vitest",
+		"typescript:jest:web/sum.test.js":       "jest",
+		"typescript:playwright:e2e/a.spec.ts":   "playwright",
+		"ruby:rspec:spec/models/user_spec":      "rspec",
+		"ruby:minitest:test/calc_test":          "minitest",
+		"ruby:rails-test:test/models/user_test": "minitest",
+		"typescript:mocha:test/a.js":            "mocha",
+		"typescript:unknown:test/a.js":          UnknownRunner,
+		"rust:crate":                            "rust",
+		"pytest:tests/test_a.py":                "",
+		"typescript:src/a.ts":                   "",
+		"typescript:karma:a.ts":                 "",
+		"ruby:source:lib/calc":                  "",
+		"ruby:rspec:":                           "",
+		"go-module:tools/x":                     "",
+		"python:":                               "",
+		"no-colon":                              "",
+	} {
+		if got, ok := UnitRunner(unit); ok != (want != "") || ok && got != want {
+			t.Errorf("UnitRunner(%q) = %q, %t; want %q", unit, got, ok, want)
+		}
+	}
+}

@@ -63,7 +63,9 @@ Files, each one strict JSON with a `profile`:
   (`results-digest-mismatch`). The digest is unkeyed: it refuses results edited without the record
   being rewritten, not someone who rewrites both, so it is not tamper resistance.
   Results also hold `costMeasures` and `pins` (what was observed, and case heads whose lockfile
-  differs from the pin's) when the run used them.
+  differs from the pin's) when the run used them. A fault may hold `notEvidence` (tests that failed
+  with the fault but did not pass without it), `planOther` (planned units of other runners, driver
+  targets and CI jobs, by kind) and `planNoTests` (planned units in which the runner found no test).
 - `fault-harness-verdict/1`.
 - `proof-repositories-held-out-run/1`: `held-out-run` writes it for `proof-repositories verdict` from
   results that pass the same checks as `verdict`. A killed case is `counted` under a `NARROWED` plan
@@ -73,6 +75,8 @@ Files, each one strict JSON with a `profile`:
 
 Fail-closed rules: a baseline needs three runs, and a test that does not pass in all three is
 quarantined; a kill needs three of three failures of a test that passed every baseline run; a
+planned unit the harness does not recognise, or cannot tie to a tracked test file of its runner, is
+an error; a
 faulted tree that does not build or crashes (including the runner's own test timeout) kills
 nothing and is dropped; a faulted run or clone step stopped by cancellation, the harness's own wall
 bound or an unproved process cleanup, and a selected-run failure after a confirmed kill, are failed
@@ -86,8 +90,9 @@ prints this host's value of a toolchain, `browserBuild` or `imageDigest`; only t
 runs the suite has a default. A held-out set needs a manifest.
 
 `--cost-measures 1` takes one baseline at the repository pin; `2` also confirms a kill by rerunning
-only the failing tests (FIH-V1-010, in that order; default 0). With one baseline, a test that passes
-at the pin but fails without a fault at a PR head counts as killing every fault of that PR.
+only the failing tests (FIH-V1-010, in that order; default 0). With either, a kill counts only if the
+same test passes three of three runs, selected the same way, on the PR head without the fault. With
+`1` alone these are whole-suite runs, which cancel the saving; use `2`.
 
 The Go and pytest adapters exist. `--go-test` sets the argv prefix that runs `go test` (Corvint runs use
 the repository's heavy wrapper, as the oracle's corpus does). `--pytest` sets the argv prefix that

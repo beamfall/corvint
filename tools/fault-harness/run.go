@@ -3,12 +3,17 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
+
+	"github.com/Beamfall/corvint/internal/liveverify/affected"
+	"github.com/Beamfall/corvint/internal/liveverify/affected/python"
+	"github.com/Beamfall/corvint/internal/testid"
 )
 
 // confirmRuns is the number of faulted runs a kill needs, and of baseline runs
@@ -35,16 +40,25 @@ const (
 )
 
 type faultResult struct {
-	ID             string      `json:"id"`
-	Status         string      `json:"status"`
-	Planned        bool        `json:"planned"`
-	PlanKind       string      `json:"planKind,omitempty"` // NARROWED, FULL or UNKNOWN
-	Tier           string      `json:"tier,omitempty"`
-	Plan           []planEntry `json:"plan,omitempty"`
-	DependentUnits []string    `json:"dependentUnits,omitempty"`
-	Kills          []string    `json:"kills,omitempty"`
-	Misses         []string    `json:"misses,omitempty"`
-	Detail         string      `json:"detail,omitempty"`
+	ID       string      `json:"id"`
+	Status   string      `json:"status"`
+	Planned  bool        `json:"planned"`
+	PlanKind string      `json:"planKind,omitempty"` // NARROWED, FULL or UNKNOWN
+	Tier     string      `json:"tier,omitempty"`
+	Plan     []planEntry `json:"plan,omitempty"`
+	// PlanOther counts the selections other measurements own, by selection
+	// kind or runner. PlanNoTests lists the units of Plan that have no test
+	// in the first faulted run; the selected run leaves them out.
+	PlanOther      map[string]int `json:"planOther,omitempty"`
+	PlanNoTests    []string       `json:"planNoTests,omitempty"`
+	DependentUnits []string       `json:"dependentUnits,omitempty"`
+	Kills          []string       `json:"kills,omitempty"`
+	// NotEvidence lists the tests that failed in every faulted run but did
+	// not pass the same runs of the case head without the fault
+	// (FIH-V1-005): they are no kills.
+	NotEvidence []string `json:"notEvidence,omitempty"`
+	Misses      []string `json:"misses,omitempty"`
+	Detail      string   `json:"detail,omitempty"`
 }
 
 // Case statuses.
@@ -134,18 +148,95 @@ func findMisses(kills []string, entries []planEntry, selected RunResult) []strin
 	return misses
 }
 
-// planEntries keeps the runner's own units of a receipt. Other runners' units,
-// driver targets and CI jobs belong to other measurements.
-func planEntries(runner string, sel []selection) []planEntry {
-	var out []planEntry
-	for _, s := range sel {
-		if s.Kind != "" || !strings.HasPrefix(s.UnitID, runner+":") {
+// planEntries maps the selections of a receipt to the entries runner executes,
+// under the unit its adapter reports tests by. files are the tree's tracked
+// files. Selections that belong to another measurement (driver targets, CI
+// jobs, declared consumers, another runner's units) are counted in other. No
+// selection is skipped: one of an unknown kind or namespace, or one of the
+// runner's own that names no tracked test file, is an error (FIH-V1-006).
+func planEntries(runner string, r receipt, files []string) (out []planEntry, other map[string]int, err error) {
+	other = map[string]int{}
+	tracked := map[string]bool{}
+	for _, f := range files {
+		tracked[f] = true
+	}
+	var pythonFiles map[string][]string
+	for _, s := range r.Plan.Selected {
+		switch s.Kind {
+		case "":
+		case affected.SelectionKindDriverTarget, affected.SelectionKindCIJob, "DECLARED_CONSUMER":
+			other[s.Kind]++
+			continue
+		default:
+			return nil, nil, fmt.Errorf("plan selects %q of unknown kind %q", s.UnitID, s.Kind)
+		}
+		owner, ok := testid.UnitRunner(s.UnitID)
+		if !ok {
+			return nil, nil, fmt.Errorf("plan selects unit %q in no known runner namespace", s.UnitID)
+		}
+		if owner != runner {
+			// A test file whose runner Corvint could not name may be this
+			// runner's. A plan with unknowns runs the whole suite anyway.
+			if owner == testid.UnknownRunner && slices.Contains([]string{testid.Vitest, testid.Jest, testid.Playwright}, runner) &&
+				r.Plan.Scope != "UNKNOWN" && len(r.Plan.Unknown) == 0 {
+				return nil, nil, fmt.Errorf("plan selects unit %q, whose runner is not known, in a %s measurement", s.UnitID, runner)
+			}
+			other[owner]++
 			continue
 		}
-		out = append(out, planEntry{Unit: s.UnitID, Run: slices.Clone(s.Run)})
+		units := []string{s.UnitID}
+		switch runner {
+		case testid.Go: // the Go adapter reports tests under the printed unit
+		case testid.Pytest:
+			if pythonFiles == nil {
+				pythonFiles = python.TestFiles(files)
+			}
+			units = nil
+			for _, f := range pythonFiles[s.UnitID] {
+				id, err := testid.New(testid.Pytest, f)
+				if err != nil {
+					return nil, nil, err
+				}
+				units = append(units, id.String())
+			}
+			if len(units) > 1 && len(s.Run) > 0 {
+				return nil, nil, fmt.Errorf("plan names tests of unit %q, which holds %d files", s.UnitID, len(units))
+			}
+		default:
+			id, ok := testid.FromUnit(s.UnitID, nil)
+			if !ok || !tracked[id.File] {
+				units = nil
+				break
+			}
+			units = []string{id.String()}
+		}
+		if len(units) == 0 {
+			return nil, nil, fmt.Errorf("plan selects unit %q, which names no tracked %s test file", s.UnitID, runner)
+		}
+		for _, u := range units {
+			out = append(out, planEntry{Unit: u, Run: slices.Clone(s.Run)})
+		}
 	}
 	slices.SortFunc(out, func(a, b planEntry) int { return strings.Compare(a.Unit, b.Unit) })
-	return out
+	return out, other, nil
+}
+
+// splitRunnable parts entries into those whose unit has a test in the suite run
+// and the units without one, such as a conftest.py the planner lists as a test
+// file. A runner refuses a selected file that reports no test.
+func splitRunnable(entries []planEntry, suite RunResult) (runnable []planEntry, without []string) {
+	units := map[string]bool{}
+	for id := range suite {
+		units[testUnit(id)] = true
+	}
+	for _, e := range entries {
+		if units[e.Unit] {
+			runnable = append(runnable, e)
+		} else {
+			without = append(without, e.Unit)
+		}
+	}
+	return runnable, without
 }
 
 // planKind classifies a receipt: UNKNOWN when it is not bounded or names
@@ -196,7 +287,8 @@ type harness struct {
 	// to stop a step deterministically.
 	git       func(ctx context.Context, root string, args ...string) (string, error)
 	baselines map[string]baselineRuns
-	order     []string // commits in the order their baselines ran
+	order     []string               // commits in the order their baselines ran
+	clean     map[string][]RunResult // runs without a fault, by head and entries
 }
 
 // baselineRecords returns the evaluated baselines in the order they ran.
@@ -209,7 +301,7 @@ func (h *harness) baselineRecords() []baselineRecord {
 }
 
 func newHarness(cfg runConfig) *harness {
-	return &harness{cfg: cfg, baselines: map[string]baselineRuns{}}
+	return &harness{cfg: cfg, baselines: map[string]baselineRuns{}, clean: map[string][]RunResult{}}
 }
 
 // measureBaseline runs the whole suite three times in root, checked out at
@@ -325,10 +417,7 @@ func (h *harness) runCase(ctx context.Context, c harnessCase) (r caseResult) {
 func (h *harness) runFault(ctx context.Context, root string, c harnessCase, f fault, base baselineRuns) (fr faultResult) {
 	fr = faultResult{ID: f.ID, Status: faultError}
 	fail := func(err error) faultResult { fr.Detail = err.Error(); return fr }
-	if _, err := git(ctx, root, "reset", "--quiet", "--hard", c.HeadSHA); err != nil {
-		return fail(err)
-	}
-	if _, err := git(ctx, root, "clean", "-fdxq"); err != nil {
+	if err := checkoutClean(ctx, root, c.HeadSHA); err != nil {
 		return fail(err)
 	}
 	if err := applyFault(ctx, root, f); err != nil {
@@ -348,7 +437,13 @@ func (h *harness) runFault(ctx context.Context, root string, c harnessCase, f fa
 		return fail(err)
 	}
 	fr.Tier = p.Plan.Tier
-	fr.Plan = planEntries(h.cfg.Adapter.Runner(), p.Plan.Selected)
+	files, err := git(ctx, root, "ls-files", "-z")
+	if err != nil {
+		return fail(err)
+	}
+	if fr.Plan, fr.PlanOther, err = planEntries(h.cfg.Adapter.Runner(), p, strings.Split(files, "\x00")); err != nil {
+		return fail(err)
+	}
 	fr.PlanKind = planKind(p, fr.Plan, base.Runs)
 	diff, err := git(ctx, root, "diff", "--name-only", "--no-renames", c.BaseSHA, "HEAD")
 	if err != nil {
@@ -403,10 +498,32 @@ func (h *harness) runFault(ctx context.Context, root string, c harnessCase, f fa
 		fr.Status, fr.Detail = faultNoKill, "no test failed in all faulted runs after passing every baseline run"
 		return fr
 	}
+	if base.SHA != c.HeadSHA || rerun != nil {
+		// The baseline ran another tree, or other tests together, than the
+		// faulted runs: only the same runs without the fault show that the
+		// fault made these tests fail.
+		clean, detail, err := h.cleanRuns(ctx, root, c.HeadSHA, rerun)
+		if err != nil {
+			return fail(err)
+		}
+		passed := passedEveryRun(clean)
+		fr.NotEvidence = slices.DeleteFunc(slices.Clone(fr.Kills), func(id string) bool { return passed[id] })
+		fr.Kills = slices.DeleteFunc(fr.Kills, func(id string) bool { return !passed[id] })
+		fr.Detail = detail
+		if len(fr.Kills) == 0 {
+			fr.Status, fr.Kills = faultNoKill, nil
+			if detail == "" {
+				fr.Detail = "every failing test also fails without the fault"
+			}
+			return fr
+		}
+	}
+	var runnable []planEntry
+	runnable, fr.PlanNoTests = splitRunnable(fr.Plan, faulted[0])
 	if fr.PlanKind == "NARROWED" {
 		selected := RunResult{}
-		if len(fr.Plan) > 0 {
-			if selected, err = h.cfg.Adapter.Run(ctx, root, fr.Plan); err != nil {
+		if len(runnable) > 0 {
+			if selected, err = h.cfg.Adapter.Run(ctx, root, runnable); err != nil {
 				return fail(fmt.Errorf("selected run: %w", err))
 			}
 		}
@@ -414,6 +531,49 @@ func (h *harness) runFault(ctx context.Context, root string, c harnessCase, f fa
 	}
 	fr.Status = faultKilled
 	return fr
+}
+
+// cleanRuns runs entries (nil: the whole suite) three times on the case head
+// without a fault and puts the faulted commit back. The runs are kept per head
+// and entries. A run that fails by itself yields no runs and a detail: its
+// tests are then no evidence.
+func (h *harness) cleanRuns(ctx context.Context, root, head string, entries []planEntry) (runs []RunResult, detail string, err error) {
+	key, err := json.Marshal([]any{head, entries})
+	if err != nil {
+		return nil, "", err
+	}
+	if runs, ok := h.clean[string(key)]; ok {
+		return runs, "", nil
+	}
+	faulted, err := git(ctx, root, "rev-parse", "HEAD")
+	if err != nil {
+		return nil, "", err
+	}
+	if err := checkoutClean(ctx, root, head); err != nil {
+		return nil, "", err
+	}
+	for i := 0; i < confirmRuns; i++ {
+		run, err := h.cfg.Adapter.Run(ctx, root, entries)
+		if err != nil {
+			err = fmt.Errorf("run %d without the fault: %w", i+1, err)
+			if stopped(ctx, err) {
+				return nil, "", err
+			}
+			return nil, err.Error(), checkoutClean(ctx, root, faulted)
+		}
+		runs = append(runs, run)
+	}
+	h.clean[string(key)] = runs
+	return runs, "", checkoutClean(ctx, root, faulted)
+}
+
+// checkoutClean puts root at commit and removes every other file.
+func checkoutClean(ctx context.Context, root, commit string) error {
+	if _, err := git(ctx, root, "reset", "--quiet", "--hard", commit); err != nil {
+		return err
+	}
+	_, err := git(ctx, root, "clean", "-fdxq")
+	return err
 }
 
 // clone makes a private clone of the source at sha under the clone parent.

@@ -221,9 +221,14 @@ cancellation, by the harness's own wall bound or with its process cleanup unprov
 fault-induced: the fault is `ERROR`, the case a failed measurement and the verdict `INVALID`. A
 command whose cleanup is unproved after its wall bound fired keeps both marks. A clone checkout or
 rev-parse stopped the same way is a failed measurement, not `pin-unavailable`, and returns an
-error even when the stopped step reported none. Tests: `TestKillConfirmationAndMiss_FIH_V1_005_006`,
+error even when the stopped step reported none. When the baseline was measured at another commit
+than the case head, or only the failing tests were rerun (FIH-V1-010 measures 1 and 2), a confirmed
+kill counts only if the same test also passes three of three runs, selected the same way, on the
+unfaulted head. The others are listed in the fault's `notEvidence`, never in `kills`; a fault left
+without a kill is `NO_KILL`. Tests: `TestKillConfirmationAndMiss_FIH_V1_005_006`,
 `TestGoOutcomesFailClosed_FIH_V1_005`, `TestFaultedRunStopped_FIH_V1_005_014`,
-`TestStopError_FIH_V1_005`, `TestCloneStopped_FIH_V1_005_008_014`.
+`TestStopError_FIH_V1_005`, `TestCloneStopped_FIH_V1_005_008_014`,
+`TestInventedKill_FIH_V1_005_010`.
 
 - `FIH-V1-006`: (accepted automatically under G14, decision 0596; V1-5405) A miss blocks
 
@@ -239,8 +244,15 @@ verdict is not zero-miss, and the miss MUST NOT be waived as a flake. (G3)
 Delivery: delivered in the harness core. For a NARROWED plan the selected run executes the plan's
 own units with their test filters, and every confirmed kill it does not execute and see fail is a
 miss; a selected-run failure after a confirmed kill is a failed measurement (case `ERROR`). The
-release block itself is the verdict of FIH-V1-007. Test:
-`TestKillConfirmationAndMiss_FIH_V1_005_006`.
+release block itself is the verdict of FIH-V1-007. Planned units become canonical test IDs through
+`testid.UnitRunner` and `testid.FromUnit`, and `python:<module>` units through `python.TestFiles`,
+the planner's own naming. A unit of an unknown kind or namespace, a unit of the measured runner that
+names no tracked test file, and in a bounded vitest, jest or Playwright plan a test file whose
+runner Corvint could not name, are errors, not skips. Units of other runners, driver targets and CI
+jobs are not run and are counted in the fault's `planOther`. A planned unit in which the runner found
+no test (a `conftest.py`, for example) stays in `plan`, is listed in `planNoTests` and is not run.
+Tests: `TestKillConfirmationAndMiss_FIH_V1_005_006`, `TestPlanEntriesOfRealUnits_FIH_V1_006_008`,
+`TestPlanEntriesRefuse_FIH_V1_006`, `TestUnitWithoutTests_FIH_V1_006`.
 
 - `FIH-V1-007`: (accepted automatically under G14, decision 0596; V1-5405) PRs are counted and the wording is fixed
 
@@ -269,7 +281,8 @@ an `EXCLUDED` case only with reason `pin-unavailable`, no fault results and the 
 `excludedEvidence` (the refusal naming its head and the failed checkout or rev-parse); an `ERROR`
 case with its recorded error; a `KILLED` fault naming at least one killing test and its plan kind,
 with misses only among its kills and only under a `NARROWED` plan; a `NO_KILL` fault with no kills
-and no misses; and no exclusion reason on any other case (`results-not-sealed`). `run` also writes
+and no misses; no test both a kill and `notEvidence`; `planNoTests` units only from the plan and
+none holding a kill; and no exclusion reason on any other case (`results-not-sealed`). `run` also writes
 a run record, `fault-harness-run/1` (`--record`), holding the SHA-256 of the results' compact JSON
 encoding with the runner, pre-registration and sealed fault-set hashes; `verdict` requires it
 (`--record`), recomputes the digest after a strict decode and refuses any mismatch
@@ -362,9 +375,12 @@ budget." (G3)
 Delivery: partly delivered. `run --cost-measures N` applies the first N of the three measures: 1
 takes one baseline at the repository pin instead of one per PR head; 2 also confirms a kill by
 rerunning only the tests that failed in the first faulted run. The default is 0, and the results
-record N. The third measure is a matter of scheduling, not of the harness. Neither cost-check step
+record N. Both need the clean-head check of FIH-V1-005. With measure 1 alone that check is three
+whole-suite runs per head with a kill, so it saves nothing on a head that is not the pin; with both
+measures it is three runs of the failing tests per fault with a kill. The third measure is a matter of scheduling, not of the harness. Neither cost-check step
 has run (task 6), and the held-out part of the projection is NOT_OBSERVED until the draw. Tests:
-`TestCostMeasures_FIH_V1_009_010`, `TestOneBaselinePerPin_FIH_V1_010`.
+`TestCostMeasures_FIH_V1_009_010`, `TestOneBaselinePerPin_FIH_V1_010`,
+`TestInventedKill_FIH_V1_005_010`.
 
 - `FIH-V1-011`: (accepted automatically under G14, decision 0596; V1-5405) Go first, built once
 
@@ -489,12 +505,12 @@ proven` until it does. Test: `TestVerdictGranularity_FIH_V1_015`.
 | FIH-V1-002 | 4, 7 | `tools/fault-harness/prereg.go`, `seal.go`, `verdict.go`, `candidates.go`, `noncode.go`, `revert-rule.json` | `TestOwnedByRunner_FIH_V1_002`, `TestObserveReverts_FIH_V1_002`, `TestNonCodeCategories_FIH_V1_002`, `TestNonCodeEdits_FIH_V1_002`, `TestGenerateNonCode_FIH_V1_002`, `TestRevertRule_FIH_V1_002`, `TestSeal_FIH_V1_002_014`, `TestVerdictCountsAndSentence_FIH_V1_007_014`, `TestVerdictBoundToSeal_FIH_V1_002_007_014`, `TestVerdictFailClosed_FIH_V1_004_014` |
 | FIH-V1-003 | 3 | `tools/fault-harness/faults.go` | `TestChangedLineSites_FIH_V1_003`, `TestFaultsOnChangedLinesInGit_FIH_V1_003` |
 | FIH-V1-004 | 5 | `tools/fault-harness/baseline.go`, `run.go`, `verdict.go` | `TestBaselineQuarantine_FIH_V1_004`, `TestRunSealedSet_FIH_V1_004_005_006`, `TestVerdictFailClosed_FIH_V1_004_014` |
-| FIH-V1-005 | 3 | `tools/fault-harness/run.go`, `adapter.go`, `exec.go` | `TestKillConfirmationAndMiss_FIH_V1_005_006`, `TestGoOutcomesFailClosed_FIH_V1_005`, `TestFaultedRunStopped_FIH_V1_005_014`, `TestStopError_FIH_V1_005`, `TestCloneStopped_FIH_V1_005_008_014` |
-| FIH-V1-006 | 3 | `tools/fault-harness/run.go` | `TestKillConfirmationAndMiss_FIH_V1_005_006`, `TestGoParityWithOracle_FIH_V1_011` |
+| FIH-V1-005 | 3 | `tools/fault-harness/run.go`, `adapter.go`, `exec.go` | `TestKillConfirmationAndMiss_FIH_V1_005_006`, `TestGoOutcomesFailClosed_FIH_V1_005`, `TestFaultedRunStopped_FIH_V1_005_014`, `TestStopError_FIH_V1_005`, `TestCloneStopped_FIH_V1_005_008_014`, `TestInventedKill_FIH_V1_005_010` |
+| FIH-V1-006 | 3 | `tools/fault-harness/run.go`, `internal/testid/legacy.go`, `internal/liveverify/affected/python/python.go` | `TestKillConfirmationAndMiss_FIH_V1_005_006`, `TestGoParityWithOracle_FIH_V1_011`, `TestPlanEntriesOfRealUnits_FIH_V1_006_008`, `TestPlanEntriesRefuse_FIH_V1_006`, `TestUnitWithoutTests_FIH_V1_006` |
 | FIH-V1-007 | 7 | `tools/fault-harness/verdict.go`, `cmds.go`, `seal.go` | `TestVerdictCountsAndSentence_FIH_V1_007_014`, `TestVerdictCommand_FIH_V1_007`, `TestVerdictBoundToSeal_FIH_V1_002_007_014`, `TestRunSealedSet_FIH_V1_004_005_006` |
-| FIH-V1-008 | 6 | `tools/fault-harness/adapter.go` (Go), `tools/fault-harness/pytest_adapter.go` (pytest, PYR-V1-010) | `TestAdapterContract_FIH_V1_008`, `TestCloneStopped_FIH_V1_005_008_014`, `TestPYRV1010PytestHarnessAdapter`; five adapters not yet built |
+| FIH-V1-008 | 6 | `tools/fault-harness/adapter.go` (Go), `tools/fault-harness/pytest_adapter.go` (pytest, PYR-V1-010) | `TestAdapterContract_FIH_V1_008`, `TestCloneStopped_FIH_V1_005_008_014`, `TestPYRV1010PytestHarnessAdapter`, `TestPlanEntriesOfRealUnits_FIH_V1_006_008`; five adapters not yet built |
 | FIH-V1-009 | 6 | `tools/fault-harness/pins.go`, `cmds.go` | `TestPinMismatch_FIH_V1_009`, `TestReportsVersion_FIH_V1_009`, `TestHeldOutNeedsManifest_FIH_V1_009`, `TestCostMeasures_FIH_V1_009_010` |
-| FIH-V1-010 | 6 | `tools/fault-harness/run.go`, `baseline.go`, `cmds.go`; the cost check has not run | `TestCostMeasures_FIH_V1_009_010`, `TestOneBaselinePerPin_FIH_V1_010` |
+| FIH-V1-010 | 6 | `tools/fault-harness/run.go`, `baseline.go`, `cmds.go`; the cost check has not run | `TestCostMeasures_FIH_V1_009_010`, `TestOneBaselinePerPin_FIH_V1_010`, `TestInventedKill_FIH_V1_005_010` |
 | FIH-V1-011 | 3 | `tools/fault-harness/aeo.go`, `main.go` | `TestGoParityWithOracle_FIH_V1_011` |
 | FIH-V1-012 | 9 | `tools/fault-harness/heldout.go`; no held-out set yet | `TestHeldoutRunCases_FIH_V1_012`, `TestHeldoutRunRefusals_FIH_V1_012`, `TestHeldoutRunCommand_FIH_V1_012`, `TestHeldoutRunMatchesReader_FIH_V1_012` |
 | FIH-V1-013 | 3 | `tools/fault-harness` | `TestImports_FIH_V1_013` |
