@@ -67,7 +67,7 @@ Exit: 0 done, 2 usage or refusal, 3 an INCOMPLETE shadow report.
 Writes: --out only, replaced through a temporary file.
 
 Example:
-  corvint ci plan --base HEAD~1 --out ../corvint-ci-plan.json
+  corvint ci plan --base HEAD~1 --out "$RUNNER_TEMP/ci-plan.json"
 `
 
 const (
