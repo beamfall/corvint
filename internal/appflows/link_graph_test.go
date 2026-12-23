@@ -94,6 +94,33 @@ func TestFLPV1003SharedImportsAreReadOnce(t *testing.T) {
 	}
 }
 
+// ProposeLinks passes the commit's blobs to the graph build, so files with one content cost one read
+// together. Reading each path alone would need more operations than this bound allows.
+func TestFLPV1003IdenticalFilesAreReadOnce(t *testing.T) {
+	const identical = 60
+	f := linkFixture(t)
+	for i := range identical {
+		writeRaw(t, f.root, fmt.Sprintf("copies/m%d.ts", i), []byte("export const n = 1;\n"))
+	}
+	f.head = commitAll(t, f.root, "identical files")
+	bound := proposalGraphOperations
+	defer func() { proposalGraphOperations = bound }()
+	proposalGraphOperations = func(map[string]string) int { return identical }
+	result, err := ProposeLinks(t.Context(), f.root, "checkout", true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range reachCitations(t, result) {
+		if strings.HasPrefix(c, absentReach+":") {
+			t.Fatalf("graph not built: %q", c)
+		}
+	}
+	// Without the blobs the same build must run out, or this test shows nothing.
+	if _, err := proposalGraph(t.Context(), f.root, f.head, nil); err == nil {
+		t.Fatal("the fixture fits the bound without shared reads")
+	}
+}
+
 // A kept body answers only a limit that admits it; a smaller limit is still refused.
 func TestFLPV1003KeptBodyHonoursLimit(t *testing.T) {
 	f := linkFixture(t)
@@ -268,6 +295,26 @@ func TestFLPV1001DeclarationNotARegularFile(t *testing.T) {
 	for _, flow := range []string{"", "checkout"} {
 		_, err := ProposeLinks(t.Context(), f.root, flow, false)
 		if err == nil || !strings.Contains(err.Error(), "is not a regular file in the HEAD commit") {
+			t.Fatalf("flow %q: %v", flow, err)
+		}
+	}
+}
+
+// A committed symlink in place of .corvint hides whether a declaration exists, so a proposal
+// refuses even with no declaration in the working tree and no flow named.
+func TestFLPV1001DeclarationParentNotADirectory(t *testing.T) {
+	f := linkFixture(t)
+	parent := filepath.Join(f.root, ".corvint")
+	if err := os.RemoveAll(parent); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink("missing", parent); err != nil {
+		t.Skipf("no symlinks here: %v", err)
+	}
+	commitAll(t, f.root, "symlinked parent")
+	for _, flow := range []string{"", "checkout"} {
+		_, err := ProposeLinks(t.Context(), f.root, flow, false)
+		if err == nil || !strings.Contains(err.Error(), ".corvint is a symbolic link or submodule in the HEAD commit") {
 			t.Fatalf("flow %q: %v", flow, err)
 		}
 	}

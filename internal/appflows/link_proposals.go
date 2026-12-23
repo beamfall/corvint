@@ -208,19 +208,40 @@ func ProposeLinks(ctx context.Context, root, flow string, all bool) (LinkProposa
 }
 
 // uncommittedDeclaration names the usual causes of a commit without a readable flow declaration:
-// the commit holds the path as something other than a regular file, or only the working tree has
-// it. missing is the commit's own read error, returned when neither applies.
+// the commit holds the path as something other than a regular file, its parent directory is a
+// symbolic link or submodule in the commit, or only the working tree has it. missing is the
+// commit's own read error, returned when none of these applies.
 func uncommittedDeclaration(ctx context.Context, tree *testinventory.CommitTree, missing error) error {
 	if !errors.Is(missing, fs.ErrNotExist) {
 		return missing
 	}
-	// CommitTree lists regular files only, so ask Git for an entry of any kind.
-	entry, err := tree.Git.Output(ctx, "ls-tree", "--full-tree", "--end-of-options", tree.Revision, FlowsDeclarationPath)
+	parent := path.Dir(FlowsDeclarationPath)
+	// CommitTree lists regular files only, so ask Git for an entry of any kind at the
+	// declaration path or its parent.
+	out, err := tree.Git.Output(ctx, "ls-tree", "-z", "--full-tree", "--end-of-options", tree.Revision, parent, FlowsDeclarationPath)
 	if err != nil {
 		return err
 	}
-	if len(entry) != 0 {
-		return fmt.Errorf("%s is not a regular file in the HEAD commit; flows are read from the commit, so commit it as a regular file and retry", FlowsDeclarationPath)
+	var parentMode string
+	for _, record := range bytes.Split(out, []byte{0}) {
+		if len(record) == 0 {
+			continue
+		}
+		meta, name, ok := bytes.Cut(record, []byte{'\t'})
+		if !ok {
+			continue
+		}
+		switch string(name) {
+		case FlowsDeclarationPath:
+			return fmt.Errorf("%s is not a regular file in the HEAD commit; flows are read from the commit, so commit it as a regular file and retry", FlowsDeclarationPath)
+		case parent:
+			if fields := strings.Fields(string(meta)); len(fields) == 3 {
+				parentMode = fields[0]
+			}
+		}
+	}
+	if parentMode == "120000" || parentMode == "160000" {
+		return fmt.Errorf("%s is a symbolic link or submodule in the HEAD commit; flows are read from the commit, so commit it as a regular directory and retry", parent)
 	}
 	info, err := os.Lstat(filepath.Join(tree.Git.Root, filepath.FromSlash(FlowsDeclarationPath)))
 	if err != nil || info.IsDir() {
@@ -256,12 +277,16 @@ type revisionSource interface {
 // The first failed directory listing: the source walk reports only the path it could not list,
 // which would hide an exhausted budget or a Git timeout.
 //
-// Every file body read: resolvers open a shared manifest or JSON file again for each importer,
-// and each open would charge one Git operation for bytes that cannot change. The distinct-blob
-// byte bound of the repository also bounds what is kept.
+// Every distinct file body read: resolvers open a shared manifest or JSON file again for each
+// importer, and each open would charge one Git operation for bytes that cannot change. files maps
+// each path of the commit to its blob. Paths with the same blob share one byte slice while keeping
+// their own fs.FileInfo, so the distinct-blob byte bound of the repository bounds the kept body
+// bytes. proposalGraph passes nil only in tests; each path then keeps its own body.
 type proposalSource struct {
 	revisionSource
 	failed error
+	files  map[string]string
+	blobs  map[string][]byte
 	bodies map[string]readBody
 }
 
@@ -292,8 +317,24 @@ func (s *proposalSource) Open(name string) (fs.File, error) {
 
 // OpenBounded leaves a body over limit to the commit, which refuses it with its own error.
 func (s *proposalSource) OpenBounded(name string, limit int) (fs.File, error) {
-	if body, ok := s.bodies[name]; ok && len(body.data) <= limit {
+	if body, ok := s.bodies[name]; ok && limit > 0 && len(body.data) <= limit {
 		return bodyFile{bytes.NewReader(body.data), body.info}, nil
+	}
+	blob := s.files[name]
+	if blob != "" {
+		if data, ok := s.blobs[blob]; ok && limit > 0 && len(data) <= limit {
+			info, err := s.revisionSource.Stat(name)
+			if err != nil {
+				return nil, &fs.PathError{Op: "open", Path: name, Err: err}
+			}
+			if !info.IsDir() {
+				if s.bodies == nil {
+					s.bodies = map[string]readBody{}
+				}
+				s.bodies[name] = readBody{data, info}
+				return bodyFile{bytes.NewReader(data), info}, nil
+			}
+		}
 	}
 	file, err := s.revisionSource.OpenBounded(name, limit)
 	if err != nil {
@@ -307,6 +348,15 @@ func (s *proposalSource) OpenBounded(name string, limit int) (fs.File, error) {
 	data, err := io.ReadAll(file)
 	if err != nil {
 		return nil, err
+	}
+	if blob != "" {
+		if s.blobs == nil {
+			s.blobs = map[string][]byte{}
+		}
+		s.blobs[blob] = data
+	}
+	if s.bodies == nil {
+		s.bodies = map[string]readBody{}
 	}
 	s.bodies[name] = readBody{data, info}
 	return bodyFile{bytes.NewReader(data), info}, nil
@@ -327,7 +377,7 @@ func proposalGraph(ctx context.Context, root, commit string, files map[string]st
 	if !ok {
 		return nil, errors.New("commit source cannot list directories")
 	}
-	source := &proposalSource{revisionSource: reader, bodies: map[string]readBody{}}
+	source := &proposalSource{revisionSource: reader, files: files, blobs: map[string][]byte{}, bodies: map[string]readBody{}}
 	graph, err := affected.BuildFS(source, languages.All()...)
 	if errors.Is(err, affected.ErrWalkUnreadable) && source.failed != nil {
 		err = fmt.Errorf("%w: %w", err, source.failed)
