@@ -173,6 +173,18 @@ accepted before promotion.
   nothing listed is kept, since the change may delete its file or the file may lie in a directory
   the walk skips. Evidence: `TestAFPV0881OnlyAFileNameIsARead`,
   `TestAFPV0881DirectoryAndFileOfOneName`. Rollback: keep every token in `setPathTokens`.
+- **AFP-V0-882:** (experimental under the standing lane auto-accept, 2026-12-22; V1-5627) A
+  Python unit without tests SHALL read the CEM sidecar `.corvint/change.cem.json` through a
+  token of AFP-V0-880 only when the token places it in this repository: it starts with `/`, it
+  resolves against the unit's directory, or it resolves against the root while another token of
+  the unit is made of parent components only (`..`, `../..`), which is therefore kept. The `..`
+  of `{base}..{head}` is a revision range and no such token. Every seal commit changes the
+  sidecar, and the harnesses under `benchmarks/` name the sidecar of the repositories they
+  create, so without the rule each sealed change named Python's frontiers. A unit with tests,
+  and every other path, keep the plain relation. Evidence:
+  `TestAFPV0882ChangeEvidenceIsPlaced`, `TestSealCommitPlanIsBounded_V13898`,
+  `TestSealOnlyCEMDeltaStaysBounded_V13571`. Rollback: drop the `placesEvidence` branch of
+  `resolves`.
 
 Python non-goals: no interpreter, import hook, `sys.path` or `.pth` evaluation, packaging metadata
 (`pyproject.toml`, `setup.cfg`) or virtual-environment discovery; no pytest collection.
@@ -184,7 +196,9 @@ a change to the plugin module it names selects only the tests that import it. A 
 data file in a string literal is selected for it (AFP-V0-880), but the file stays an unowned
 unknown. A name built at run time (`ROOT / "docs" / name`, a glob, a `\N{...}` escape) records no
 token, and neither does a directory (AFP-V0-881): a change below it does not select the reader, and
-is reported as an unknown only when no unit owns the file. `sys.path` changes and source roots
+is reported as an unknown only when no unit owns the file. A module without tests that builds the
+repository root in code and reads the CEM sidecar there is not selected for it (AFP-V0-882), as
+before AFP-V0-880. `sys.path` changes and source roots
 other than `src/`, `lib/` and `python/` are not modelled.
 
 ### Playwright environment inputs and TypeScript alias and config frontiers (GH #1640, #1604)
@@ -731,6 +745,7 @@ hold or an unevaluable pattern keeps the omission unverified with its units name
 | AFP-V0-682 | the `moduleNames` owner lists in `UnitsSource`, `resolveRef`, `resolve` | `TestAFPV0682SourceRootAliasReachesEveryOwner` |
 | AFP-V0-880 | `literalTokens`, `literalEnd`, `replacementEnd`, `decodeEscapes`, `setPathTokens` in `internal/liveverify/affected/python/path_tokens.go`, called from `UnitsSource` | `TestAFPV0880StringLiteralSelectsItsReader`, `TestAFPV0880BothFilesOfOneUnitGiveTokens`, `TestAFPV0880TokenBoundWidens`, `TestAFPV0880LiteralsAgreeWithAst`, `TestAFPV0880LiteralScanTerminates` |
 | AFP-V0-881 | `directoryTokens`, `trailingComponents` in `internal/liveverify/affected/python/path_tokens.go` | `TestAFPV0881OnlyAFileNameIsARead`, `TestAFPV0881DirectoryAndFileOfOneName` |
+| AFP-V0-882 | `placesEvidence` in `internal/liveverify/affected/readers.go`; `climbs` in `internal/liveverify/affected/python/path_tokens.go` | `TestAFPV0882ChangeEvidenceIsPlaced`, `TestSealCommitPlanIsBounded_V13898`, `TestSealOnlyCEMDeltaStaysBounded_V13571` |
 
 ## Rollback
 

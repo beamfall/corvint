@@ -3,6 +3,7 @@ package python
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"fmt"
 	"os/exec"
@@ -15,11 +16,12 @@ import (
 
 // TestAFPV0880StringLiteralSelectsItsReader: a test that names a tracked data
 // file in a string literal is selected when that file changes, whatever form
-// the literal takes (AFP-V0-880). The first case is the reported one.
+// the literal takes (AFP-V0-880). The first case has the
+// shape of the reported one.
 func TestAFPV0880StringLiteralSelectsItsReader(t *testing.T) {
-	const costs = ".github/cishards/package-costs.json"
+	const costs = ".github/shards/costs.json"
 	cases := map[string]struct{ body, dirty string }{
-		"shard test":            {"self.assertTrue(m.costs(\".github/cishards/package-costs.json\"))\n", costs},
+		"shard test":            {"self.assertTrue(m.costs(\".github/shards/costs.json\"))\n", costs},
 		"single quotes":         {"open('data/in.json')\n", "data/in.json"},
 		"triple quotes":         {"RUN = \"\"\"\ncat data/in.json\n\"\"\"\n", "data/in.json"},
 		"raw":                   {"open(r'data/in.json')\n", "data/in.json"},
@@ -237,5 +239,41 @@ func TestAFPV0880LiteralScanTerminates(t *testing.T) {
 			t.Errorf("%.40q hides a later literal: %v", damaged, sortedKeys(read))
 		}
 		literalTokens(damaged, nil, read)
+	}
+}
+
+// TestAFPV0882ChangeEvidenceIsPlaced: a unit without tests reads the CEM
+// sidecar only when its literals can place it in this repository; a unit with
+// tests, and any other file, keep the plain relation (AFP-V0-882).
+func TestAFPV0882ChangeEvidenceIsPlaced(t *testing.T) {
+	const cem = affected.ChangeEvidencePath
+	for name, test := range map[string]struct {
+		file, body, dirty string
+		reads             bool
+	}{
+		"harness of other repositories": {"bench/harness.py", "open(repo / '.corvint/change.cem.json')\nx = '/go.mod'\n", cem, false},
+		"revision range":                {"bench/harness.py", "run(f'{a}..{b}')\nopen(repo / '.corvint/change.cem.json')\n", cem, false},
+		"file name alone":               {"bench/harness.py", "open(repo / 'change.cem.json')\n", cem, false},
+		"climbs in the literal":         {"bench/harness.py", "open('../.corvint/change.cem.json')\n", cem, true},
+		"climbs in another literal":     {"bench/harness.py", "open(join(here, '..', '.corvint/change.cem.json'))\n", cem, true},
+		"at the root":                   {"harness.py", "open('.corvint/change.cem.json')\n", cem, true},
+		"unit with tests":               {"bench/harness_test.py", "open('.corvint/change.cem.json')\n", cem, true},
+		"another file":                  {"bench/harness.py", "open(repo / 'data/in.json')\n", "data/in.json", true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			root := t.TempDir()
+			for file, body := range map[string]string{test.file: test.body, cem: "{}\n", "data/in.json": "{}\n"} {
+				write(t, root, file, body)
+			}
+			graph, err := affected.Build(context.Background(), root, New())
+			if err != nil {
+				t.Fatal(err)
+			}
+			readers := graph.Readers([]string{test.dirty})
+			reads := len(readers) != 0
+			if reads != test.reads {
+				t.Fatalf("read = %v, want %v; readers %+v", reads, test.reads, readers)
+			}
+		})
 	}
 }

@@ -27,8 +27,11 @@ var pathLexicon = regexp.MustCompile(`[A-Za-z0-9._~@+/-]+`)
 // read whole, so a literal the scan cannot place still names its paths.
 func literalTokens(text string, fileNames map[string]bool, into map[string]bool) {
 	add := func(content string) {
-		for _, token := range pathLexicon.FindAllString(content, -1) {
-			if pathShaped(token) || fileNames[token] {
+		for _, at := range pathLexicon.FindAllStringIndex(content, -1) {
+			token := content[at[0]:at[1]]
+			// `{base}..{head}` is a revision range, not a parent directory.
+			isRange := token == ".." && strings.HasSuffix(content[:at[0]], "}") && strings.HasPrefix(content[at[1]:], "{")
+			if pathShaped(token) || fileNames[token] || climbs(token) && !isRange {
 				into[token] = true
 			}
 		}
@@ -271,6 +274,23 @@ func pathShaped(token string) bool {
 		strings.IndexFunc(token, func(c rune) bool { return c < 0x80 && isAlphanumeric(byte(c)) }) >= 0
 }
 
+// climbs reports a token made only of parent components (`..`, `../..`). It
+// names no file, but it tells where the unit's other tokens may be joined
+// (AFP-V0-882).
+func climbs(token string) bool {
+	parent := false
+	for _, component := range strings.Split(token, "/") {
+		switch component {
+		case "", ".":
+		case "..":
+			parent = true
+		default:
+			return false
+		}
+	}
+	return parent
+}
+
 // directoryTokens returns the tokens that name a directory of the listing and
 // no file of it (AFP-V0-881). A token that names nothing listed is not one: its
 // file may be deleted by the change, or lie in a directory the walk skips.
@@ -308,6 +328,9 @@ func directoryTokens(tokens map[string]bool, listed []string) map[string]bool {
 	}
 	directories := make(map[string]bool)
 	for token := range tokens {
+		if climbs(token) {
+			continue
+		}
 		if name := trailingComponents(token); name == "" || strings.HasSuffix(token, "/") || found[name] == directory {
 			directories[token] = true
 		}

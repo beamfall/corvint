@@ -649,6 +649,9 @@ func (graph *Graph) resolves(id, dirtyPath string) bool {
 	if unit.PlacesFileNames && !strings.HasPrefix(id, "go:") && len(files) != 0 {
 		return namesFileOnlyWithin(relativeDirectory(files[0]), unit.PathTokens, dirtyPath)
 	}
+	if strings.HasPrefix(id, "python:") && dirtyPath == ChangeEvidencePath && len(unit.Tests) == 0 && len(files) != 0 {
+		return placesEvidence(relativeDirectory(files[0]), unit.PathTokens)
+	}
 	if !strings.HasPrefix(id, "go:") || len(files) == 0 {
 		// A unit with no files, such as a dependent nested module
 		// (AFP-V0-582), has no directory to narrow a token against.
@@ -689,6 +692,21 @@ func (graph *Graph) resolves(id, dirtyPath string) bool {
 		}
 	}
 	return false
+}
+
+// placesEvidence reports whether a token of a Python unit without tests, in
+// directory, places the CEM sidecar in this repository (AFP-V0-882): joined to
+// the directory, or to the root when another token climbs. A `/`-anchored
+// token is a file system path or a suffix there, not a module's root as in Go,
+// so it anchors no other token. A harness that names the sidecar of the
+// repositories it creates places none.
+func placesEvidence(directory string, tokens []string) bool {
+	climbs := slices.ContainsFunc(tokens, parentOnly)
+	parts := strings.Split(ChangeEvidencePath, "/")
+	return slices.ContainsFunc(tokens, func(value string) bool {
+		return namesPath(value, parts) && (strings.HasPrefix(value, "/") ||
+			resolvesWithin(directory, value, ChangeEvidencePath) || climbs && resolvesWithin("", value, ChangeEvidencePath))
+	})
 }
 
 // BuildLogDirectory holds the build log, one `docs/build-log/<date>-<slug>.md`
