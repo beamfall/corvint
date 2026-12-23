@@ -93,6 +93,16 @@ func TestHeldOutScript_PRR_V1_007_008_009(t *testing.T) {
 	if !strings.HasPrefix(calls[1], "proof plan-e2e ") || !strings.Contains(calls[4], " --e2e ") || !strings.Contains(calls[2], " --unrunnable a ") {
 		t.Errorf("with an E2E inventory: %q", calls)
 	}
+	// Both runs check the host against the manifest's pins (FIH-V1-009).
+	pinned := 0
+	for _, c := range calls {
+		if strings.HasPrefix(c, "harness run ") && strings.Contains(c, "/in/manifest.json --manifest-hash ") {
+			pinned++
+		}
+	}
+	if pinned != 2 {
+		t.Errorf("%d of 2 runs name the manifest: %q", pinned, calls)
+	}
 	// Every flag the script gives this tool is one the command has.
 	flagName := regexp.MustCompile(`--[a-z][a-z0-9-]*`)
 	for _, c := range calls {

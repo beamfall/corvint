@@ -4,12 +4,14 @@
 #
 # Usage: held-out-run.sh FAMILY TAG CHECKOUT INPUTS WORK
 #   CHECKOUT  clean checkout of the drawn repository at its pin
-#   INPUTS    directory with prereg.json, prereg.json.sha256, faults.json, seal.json and either
-#             e2e.txt (one E2E test ID per line) or no-e2e-reason.txt
+#   INPUTS    directory with prereg.json, manifest.json (the PRR-V1 manifest), both files'
+#             .sha256, faults.json, seal.json and either e2e.txt (one E2E test ID per line)
+#             or no-e2e-reason.txt
 #   WORK      existing, empty, private directory for clones and outputs
 # Environment: BOX (required) names the benchmark box. FAULT_HARNESS and PROOF_REPOSITORIES are
 #   the two tools, CORVINT the binary under test built from TAG. HARNESS_ARGS holds
-#   space-separated extra flags of `fault-harness run`, such as --pytest or --unrunnable.
+#   space-separated extra flags of `fault-harness run`, such as --pytest or --unrunnable. An
+#   --observe command there must be one word, such as imageDigest=/path/to/script.
 #   HELD_OUT_LIST is the frozen drawn list.
 # Run from the root of a full Corvint clone with TAG checked out. The gate refuses before any run.
 # A run with a failed measurement stops the script, since its verdict could only block.
@@ -17,7 +19,7 @@
 set -euo pipefail
 
 if (($# != 5)) || [[ -z ${BOX-} ]]; then
-  sed -n '3,16p' "$0" >&2
+  sed -n '3,18p' "$0" >&2
   exit 2
 fi
 family=$1 tag=$2 checkout=$3 inputs=$4 work=$5
@@ -43,6 +45,7 @@ for n in 1 2; do
   mkdir -m 700 "$work/clones-$n"
   measured=(--record "$work/run-$n.json")
   "$harness" run "${sealed[@]}" "${measured[@]}" --root "$checkout" --clones "$work/clones-$n" --corvint "$corvint" \
+    --manifest "$inputs/manifest.json" --manifest-hash "$inputs/manifest.json.sha256" \
     ${extra[@]+"${extra[@]}"} --out "$work/results-$n.json"
   measured+=(--results "$work/results-$n.json")
   # The harness verdict allows no miss and PRR-V1-008 allows three, so its exit 1 is reported here

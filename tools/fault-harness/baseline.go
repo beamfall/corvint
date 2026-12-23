@@ -89,7 +89,11 @@ func omittedQuarantined(baselines []baselineRecord, cases []caseResult) []omitte
 			if !f.Planned {
 				continue
 			}
-			for _, q := range quarantined[c.HeadSHA] {
+			tests, ok := quarantined[c.HeadSHA]
+			if !ok && len(baselines) == 1 {
+				tests = baselines[0].Quarantined // the one baseline of the pin (FIH-V1-010)
+			}
+			for _, q := range tests {
 				if slices.Contains(f.DependentUnits, testUnit(q)) && !selects(f.Plan, q) && !slices.Contains(byTest[q], c.ID) {
 					byTest[q] = append(byTest[q], c.ID)
 				}

@@ -9,10 +9,15 @@ product command and never changes the selector or writes a source repository.
 ```sh
 GOTOOLCHAIN=local go build -o /tmp/fault-harness ./tools/fault-harness
 /tmp/fault-harness check --preregistration go.prereg.json --hash go.prereg.json.sha256
+/tmp/fault-harness observe-reverts --preregistration go.prereg.json --hash go.prereg.json.sha256 \
+  --rule tools/fault-harness/revert-rule.json --facts go.prs.json --root REPO_DIR \
+  --clones /tmp/fh-clones --out go.candidates.json
 /tmp/fault-harness select-reverts --preregistration go.prereg.json --hash go.prereg.json.sha256 \
   --rule tools/fault-harness/revert-rule.json --candidates go.candidates.json
 /tmp/fault-harness generate-go --preregistration go.prereg.json --hash go.prereg.json.sha256 \
   --root REPO_DIR --pr 1234 --base BASE_SHA --head HEAD_SHA
+/tmp/fault-harness generate-non-code --preregistration go.prereg.json \
+  --hash go.prereg.json.sha256 --root REPO_DIR --pr 1234 --base BASE_SHA --head HEAD_SHA
 /tmp/fault-harness seal --preregistration go.prereg.json --hash go.prereg.json.sha256 \
   --rule tools/fault-harness/revert-rule.json --candidates go.candidates.json \
   --set go.faults.json --out go.seal.json
@@ -39,7 +44,11 @@ Files, each one strict JSON with a `profile`:
   pre-registration with no matching draw record.
 - `revert-rule.json`, hashed in `revert-rule.json.sha256`: the A17 reverted-fix rule. Its
   numbers are fixed; another value is refused.
+- `fault-harness-pr-facts/1`: merged PRs with number, date, title, labels, whether they close a bug
+  issue, base and head SHA. The operator supplies it; the harness has no network step.
 - `fault-harness-revert-candidates/1`: observed facts about merged PRs that the rule reads.
+  `observe-reverts` writes it from the PR facts, with three baseline runs and up to three full runs
+  per revert, in one clone at the pin. A stopped run writes nothing.
 - `fault-harness-fault-set/1`, sealed into `fault-harness-seal/1`; `run` and `verdict` refuse a
   set or pre-registration whose hash differs from the seal, and `verdict` refuses results that are
   not the measurement of exactly the sealed cases and faults (`fault-set-changed`,
@@ -53,6 +62,8 @@ Files, each one strict JSON with a `profile`:
   and the sealed fault-set hash; `verdict` recomputes the digest and refuses a mismatch
   (`results-digest-mismatch`). The digest is unkeyed: it refuses results edited without the record
   being rewritten, not someone who rewrites both, so it is not tamper resistance.
+  Results also hold `costMeasures` and `pins` (what was observed, and case heads whose lockfile
+  differs from the pin's) when the run used them.
 - `fault-harness-verdict/1`.
 - `proof-repositories-held-out-run/1`: `held-out-run` writes it for `proof-repositories verdict` from
   results that pass the same checks as `verdict`. A killed case is `counted` under a `NARROWED` plan
@@ -68,6 +79,15 @@ bound or an unproved process cleanup, and a selected-run failure after a confirm
 measurements that make the verdict `INVALID`; an excluded case counts toward neither N nor the
 non-code minimum of 30 measured cases; a miss is never waived.
 The release sentence is printed only for a `ZERO_MISS` verdict.
+
+`run --manifest FILE --manifest-hash FILE` refuses with `pin-mismatch`, before any clone, when this
+host does not offer the manifest's pins or a pin is open. `--observe NAME=COMMAND` (repeatable)
+prints this host's value of a toolchain, `browserBuild` or `imageDigest`; only the toolchain that
+runs the suite has a default. A held-out set needs a manifest.
+
+`--cost-measures 1` takes one baseline at the repository pin; `2` also confirms a kill by rerunning
+only the failing tests (FIH-V1-010, in that order; default 0). With one baseline, a test that passes
+at the pin but fails without a fault at a PR head counts as killing every fault of that PR.
 
 The Go and pytest adapters exist. `--go-test` sets the argv prefix that runs `go test` (Corvint runs use
 the repository's heavy wrapper, as the oracle's corpus does). `--pytest` sets the argv prefix that

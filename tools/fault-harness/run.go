@@ -177,16 +177,26 @@ type runConfig struct {
 	Adapter Adapter
 	// Unrunnable names tests declared unrunnable in the pinned image.
 	Unrunnable []string
+	// PinSHA, when set, is the one commit whose baseline serves every case
+	// (FIH-V1-010 measure 1); empty measures each case head.
+	PinSHA string
+	// ConfirmFailingOnly confirms kills by rerunning only the tests that
+	// failed in the first faulted run (FIH-V1-010 measure 2).
+	ConfirmFailingOnly bool
 }
 
-// harness carries the baselines measured so far, one per head.
+// maxCostMeasures counts the FIH-V1-010 measures the harness applies itself.
+// The third, a second reference host, is the operator's.
+const maxCostMeasures = 2
+
+// harness carries the baselines measured so far, one per measured commit.
 type harness struct {
 	cfg runConfig
 	// git runs the clone's Git steps; nil is the real git. Tests replace it
 	// to stop a step deterministically.
 	git       func(ctx context.Context, root string, args ...string) (string, error)
 	baselines map[string]baselineRuns
-	order     []string // heads in the order their baselines ran
+	order     []string // commits in the order their baselines ran
 }
 
 // baselineRecords returns the evaluated baselines in the order they ran.
@@ -202,7 +212,68 @@ func newHarness(cfg runConfig) *harness {
 	return &harness{cfg: cfg, baselines: map[string]baselineRuns{}}
 }
 
-// runCase clones the source at the case head, measures the head's baseline
+// measureBaseline runs the whole suite three times in root, checked out at
+// commit, and evaluates it.
+func (h *harness) measureBaseline(ctx context.Context, root, commit string) (baselineRuns, error) {
+	base := baselineRuns{SHA: commit}
+	for i := 0; i < confirmRuns; i++ {
+		run, err := h.cfg.Adapter.Run(ctx, root, nil)
+		if err != nil {
+			return base, fmt.Errorf("baseline run %d: %w", i+1, err)
+		}
+		base.Runs = append(base.Runs, run)
+	}
+	var err error
+	base.Record, err = evaluateBaseline(commit, base.Runs, h.cfg.Unrunnable)
+	return base, err
+}
+
+// baselineFor returns the baseline of the case head checked out in root, or of
+// the repository pin under FIH-V1-010 measure 1, and measures it once.
+func (h *harness) baselineFor(ctx context.Context, root, head string) (base baselineRuns, err error) {
+	commit := head
+	if h.cfg.PinSHA != "" {
+		commit = h.cfg.PinSHA
+	}
+	if base, ok := h.baselines[commit]; ok {
+		return base, nil
+	}
+	if commit != head {
+		pinned, cleanup, err := h.clone(ctx, "baseline-"+commit, commit)
+		if err != nil {
+			return base, fmt.Errorf("baseline of the repository pin: %w", err)
+		}
+		defer func() { err = errors.Join(err, cleanup()) }()
+		root = pinned
+	}
+	if base, err = h.measureBaseline(ctx, root, commit); err != nil {
+		return base, err
+	}
+	h.baselines[commit] = base
+	h.order = append(h.order, commit)
+	return base, nil
+}
+
+// failingEntries names the tests that failed in run and passed every baseline
+// run: the only tests a rerun can still confirm as kills.
+func failingEntries(baseline []RunResult, run RunResult) []planEntry {
+	clean := passedEveryRun(baseline)
+	byUnit := map[string][]string{}
+	for id, o := range run {
+		if unit, name, ok := strings.Cut(id, "#"); ok && o == Fail && clean[id] {
+			byUnit[unit] = append(byUnit[unit], name)
+		}
+	}
+	var out []planEntry
+	for unit, names := range byUnit {
+		slices.Sort(names)
+		out = append(out, planEntry{Unit: unit, Run: names})
+	}
+	slices.SortFunc(out, func(a, b planEntry) int { return strings.Compare(a.Unit, b.Unit) })
+	return out
+}
+
+// runCase clones the source at the case head, measures the baseline
 // once, then puts each fault in and confirms kills and misses. The clone is
 // removed afterwards; the source is never written.
 func (h *harness) runCase(ctx context.Context, c harnessCase) (r caseResult) {
@@ -224,21 +295,9 @@ func (h *harness) runCase(ctx context.Context, c harnessCase) (r caseResult) {
 				r.Status, r.Error = caseError, "clone cleanup: "+err.Error()
 			}
 		}()
-		base, ok := h.baselines[c.HeadSHA]
-		if !ok {
-			base = baselineRuns{SHA: c.HeadSHA}
-			for i := 0; i < confirmRuns; i++ {
-				run, err := h.cfg.Adapter.Run(ctx, root, nil)
-				if err != nil {
-					return fmt.Errorf("baseline run %d: %w", i+1, err)
-				}
-				base.Runs = append(base.Runs, run)
-			}
-			if base.Record, err = evaluateBaseline(c.HeadSHA, base.Runs, h.cfg.Unrunnable); err != nil {
-				return err
-			}
-			h.baselines[c.HeadSHA] = base
-			h.order = append(h.order, c.HeadSHA)
+		base, err := h.baselineFor(ctx, root, c.HeadSHA)
+		if err != nil {
+			return err
 		}
 		killed := false
 		for _, f := range c.Faults {
@@ -302,8 +361,15 @@ func (h *harness) runFault(ctx context.Context, root string, c harnessCase, f fa
 	}
 	fr.Planned = true
 	var faulted []RunResult
+	var rerun []planEntry // nil runs the whole suite
 	for i := 0; i < confirmRuns; i++ {
-		run, err := h.cfg.Adapter.Run(ctx, root, nil)
+		run, err := h.cfg.Adapter.Run(ctx, root, rerun)
+		if err != nil && rerun != nil && !stopped(ctx, err) {
+			// The failing tests alone gave no clean outcomes. Only the
+			// whole suite can then say whether the fault is killed.
+			rerun = nil
+			run, err = h.cfg.Adapter.Run(ctx, root, nil)
+		}
 		if err != nil {
 			// Cancellation, the harness's own wall timeout or an unproved
 			// process cleanup says nothing about the fault: it is a failed measurement, so the verdict
@@ -318,6 +384,19 @@ func (h *harness) runFault(ctx context.Context, root string, c harnessCase, f fa
 			return fr
 		}
 		faulted = append(faulted, run)
+		if i > 0 {
+			continue
+		}
+		if h.cfg.PinSHA != "" {
+			// The pin's suite is not the head's, so whether the plan is
+			// the whole suite is read from the head's own run.
+			fr.PlanKind = planKind(p, fr.Plan, faulted)
+		}
+		if h.cfg.ConfirmFailingOnly {
+			if rerun = failingEntries(base.Runs, run); len(rerun) == 0 {
+				break
+			}
+		}
 	}
 	fr.Kills = confirmKills(base.Runs, faulted)
 	if len(fr.Kills) == 0 {

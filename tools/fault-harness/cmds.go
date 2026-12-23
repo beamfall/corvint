@@ -192,6 +192,11 @@ type results struct {
 	ExclusionBudget       int              `json:"exclusionBudget"`
 	Baselines             []baselineRecord `json:"baselines"`
 	Cases                 []caseResult     `json:"cases"`
+	// CostMeasures is how many FIH-V1-010 measures the run applied, in their
+	// order; absent when none.
+	CostMeasures int `json:"costMeasures,omitempty"`
+	// Pins is the FIH-V1-009 check; absent when the run was given no manifest.
+	Pins *pinReport `json:"pins,omitempty"`
 }
 
 const runRecordProfile = "fault-harness-run/1"
@@ -239,7 +244,7 @@ func checkRunRecord(p loadedPreregistration, seal sealRecord, rec runRecord, res
 }
 
 func runRunCommand(ctx context.Context, args []string, w io.Writer) int {
-	fs := flags("run", "--preregistration FILE --hash FILE --set FILE --seal FILE --root DIR --clones DIR --record FILE [--corvint BIN] [--go-test ARGV] [--unrunnable ID]... [--out FILE]",
+	fs := flags("run", "--preregistration FILE --hash FILE --set FILE --seal FILE --root DIR --clones DIR --record FILE [--corvint BIN] [--go-test ARGV] [--unrunnable ID]... [--manifest FILE --manifest-hash FILE [--observe NAME=COMMAND]...] [--cost-measures N] [--out FILE]",
 		"--preregistration go.prereg.json --hash go.prereg.json.sha256 --set go.faults.json --seal go.seal.json --root REPO_DIR --clones /tmp/fh-clones --record go.run.json --out go.results.json", w)
 	prereg := fs.String("preregistration", "", "pre-registration file")
 	hash := fs.String("hash", "", "committed SHA-256 file of the pre-registration")
@@ -252,11 +257,20 @@ func runRunCommand(ctx context.Context, args []string, w io.Writer) int {
 	pytest := fs.String("pytest", "python -m pytest", "space-separated argv prefix that runs pytest (the pytest adapter, PYR-V1-010)")
 	timeout := fs.Duration("timeout", 30*time.Minute, "wall bound per adapter command")
 	out := fs.String("out", "", "write the results JSON (default stdout)")
+	manifest := fs.String("manifest", "", "PRR-V1 manifest whose pins this host must offer (FIH-V1-009); required for a held-out set")
+	manifestHash := fs.String("manifest-hash", "", "committed SHA-256 file of the manifest")
+	measures := fs.Int("cost-measures", 0, "FIH-V1-010 measures to apply, in order: 1 one baseline per repository pin; 2 also confirms kills by rerunning only the failing tests")
 	recordPath := fs.String("record", "", "write the run record ("+runRecordProfile+") holding the results' SHA-256")
 	var unrunnable multiFlag
 	fs.Var(&unrunnable, "unrunnable", "test ID declared unrunnable in the pinned image (repeatable)")
+	var observe multiFlag
+	fs.Var(&observe, "observe", "NAME=COMMAND that prints this host's value of a manifest pin: a toolchain name, "+browserBuildPin+" or "+imageDigestPin+" (repeatable; the toolchain that runs the suite has a default)")
 	if code := parse(fs, args, prereg, setPath, sealPath, root, clones, recordPath); code >= 0 {
 		return code
+	}
+	if *measures < 0 || *measures > maxCostMeasures {
+		fs.Usage()
+		return 2
 	}
 	// Every refusal below happens before any clone or test run.
 	p, err := loadPreregistration(*prereg, *hash)
@@ -267,7 +281,8 @@ func runRunCommand(ctx context.Context, args []string, w io.Writer) int {
 	if err != nil {
 		return refused(w, err)
 	}
-	adapter, err := adapterFor(p.Runner, adapterOptions{GoTest: strings.Fields(*goTest), Pytest: strings.Fields(*pytest), Timeout: *timeout})
+	opt := adapterOptions{GoTest: strings.Fields(*goTest), Pytest: strings.Fields(*pytest), Timeout: *timeout}
+	adapter, err := adapterFor(p.Runner, opt)
 	if err != nil {
 		return refused(w, err)
 	}
@@ -276,9 +291,24 @@ func runRunCommand(ctx context.Context, args []string, w io.Writer) int {
 		fmt.Fprintln(w, err)
 		return 2
 	}
+	notes := w
+	if *out == "" {
+		notes = io.Discard // w holds the results JSON
+	}
+	pins, err := pinsForRun(ctx, notes, p, cfg.Source, set.Cases, opt, *manifest, *manifestHash, observe)
+	if err != nil {
+		return refused(w, err)
+	}
+	if pins == nil {
+		fmt.Fprintln(notes, "pins: NOT_CHECKED, no --manifest given")
+	}
 	cfg.Adapter, cfg.Unrunnable = adapter, unrunnable
+	if *measures >= 1 {
+		cfg.PinSHA = p.Repository.SHA
+	}
+	cfg.ConfirmFailingOnly = *measures >= 2
 	h := newHarness(cfg)
-	res := results{Profile: resultsProfile, Runner: p.Runner, PreregistrationSHA256: p.SHA256, FaultSetSHA256: setSHA, ExclusionBudget: p.ExclusionBudget, Cases: []caseResult{}}
+	res := results{Profile: resultsProfile, Runner: p.Runner, PreregistrationSHA256: p.SHA256, FaultSetSHA256: setSHA, ExclusionBudget: p.ExclusionBudget, Cases: []caseResult{}, CostMeasures: *measures, Pins: pins}
 	code := 0
 	for _, c := range set.Cases {
 		r := caseResult{ID: c.ID, Kind: c.Kind, PR: c.PR, HeadSHA: c.HeadSHA, Status: caseError, Error: "not run", Faults: []faultResult{}}
