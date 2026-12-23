@@ -408,7 +408,7 @@ func TestAGTV1018Compaction(t *testing.T) {
 			b.store().Begin(test.session, startCommit, false)
 			b.repository.plan.Tests = append(b.repository.plan.Tests, Test{Unit: "go:m/b", Name: "m/b", Path: "b/b.go"})
 			b.repository.receipts = []sessiontest.Receipt{passing("t1", "go:m/b")}
-			want := "corvint: 1 selected test pending, no receipt for this tree\n- m/a\nrun: corvint test --base " + startCommit + "\n"
+			want := "corvint: 1 selected test pending, no receipt for this tree\n- m/a\n" + ignoredText + "\nrun: corvint test --base " + startCommit + "\n"
 			if output := b.fixture(test.host, test.event, test.file); output != want {
 				t.Errorf("output %q", output)
 			}
@@ -504,7 +504,7 @@ func TestAGTV1016TruncationAndScreen(t *testing.T) {
 // passing is a receipt of one passing whole unit on tree.
 func passing(tree, unit string) sessiontest.Receipt {
 	return sessiontest.Receipt{
-		Base: startCommit, Result: sessiontest.ResultPass, Scope: sessiontest.ScopeNarrowed, ShardCount: 2,
+		Base: startCommit, Result: sessiontest.ResultPass, Scope: sessiontest.ScopeNarrowed, ShardCount: 2, Tool: runningTool,
 		Source:      sessiontest.SourceIdentity{Tree: tree},
 		Invocations: []sessiontest.Invocation{{Outcomes: []sessiontest.Outcome{{Unit: unit, Outcome: sessiontest.OutcomePass, Slice: sessiontest.SliceWhole}}}},
 	}

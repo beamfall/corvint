@@ -124,6 +124,36 @@ type Invocation struct {
 	// Environment is set only on a pytest contract invocation that ran
 	// (PYR-V1-008): the Python and pytest versions and the lockfile hash.
 	Environment *RunnerEnvironment `json:"environment,omitempty"`
+	// Untested is set on every go invocation that was launched (STR-V0-010).
+	Untested Untested `json:"untested,omitzero"`
+}
+
+// Untested lists the units of a go invocation that did not fail although none of their tests ran:
+// no test matched the pattern, build constraints left every test out, or there is no test file.
+// Empty means that each of them ran a test. Nil means that the receipt does not say, as in one
+// written before the field existed.
+type Untested []string
+
+// UnmarshalJSON reads a value of another type as nil, so that a reader of stored receipts keeps the
+// rest of the receipt. ReadReceipt still refuses it, because it does not encode back to its bytes.
+func (u *Untested) UnmarshalJSON(data []byte) error {
+	var units []string
+	if json.Unmarshal(data, &units) != nil {
+		units = nil
+	}
+	*u = units
+	return nil
+}
+
+// untested returns the units of outcomes that did not fail and for which ran is false.
+func untested(outcomes []Outcome, ran func(unit string) bool) Untested {
+	units := Untested{}
+	for _, outcome := range outcomes {
+		if (outcome.Outcome == OutcomePass || outcome.Outcome == OutcomeNoTests) && !ran(outcome.Unit) {
+			units = append(units, outcome.Unit)
+		}
+	}
+	return units
 }
 
 // Receipt is the STR-V0-010 corvint-test-run/0 document of one shard.
@@ -135,7 +165,9 @@ type Receipt struct {
 	// bound, recorded NOT_MEASURED (PTD-V1-007, the duration-invalid list); absent when empty.
 	DurationInvalid []string `json:"durationInvalid,omitempty"`
 	// Excluded copies the manifest's STR-V0-069 list; absent when empty.
-	Excluded        []string       `json:"excluded,omitempty"`
+	Excluded []string `json:"excluded,omitempty"`
+	// LineNarrowed copies the manifest's list of the same name; absent when empty.
+	LineNarrowed    []string       `json:"lineNarrowed,omitempty"`
 	GraphDigest     string         `json:"graphDigest"`
 	Incomplete      []string       `json:"incomplete"`
 	Invocations     []Invocation   `json:"invocations"`
@@ -507,7 +539,7 @@ func (r *Runner) Execute(ctx context.Context, m Manifest, manifestDigest string,
 // NewReceipt starts a shard receipt from its manifest.
 func NewReceipt(m Manifest, manifestDigest string, shard int, tool string) Receipt {
 	return Receipt{
-		Base: m.Base, Checks: nonNil(m.Checks), Excluded: m.Excluded, GraphDigest: m.GraphDigest, Incomplete: nonNil(m.Incomplete),
+		Base: m.Base, Checks: nonNil(m.Checks), Excluded: m.Excluded, LineNarrowed: m.LineNarrowed, GraphDigest: m.GraphDigest, Incomplete: nonNil(m.Incomplete),
 		Invocations: []Invocation{}, ManifestDigest: manifestDigest, PartitionDigest: m.PartitionDigest,
 		Placement: m.Placement, PlanDigest: m.PlanDigest, Profile: ReceiptProfile, Reason: m.Reason,
 		Revision: m.Source.Head, RunnerProfile: m.RunnerProfile, Scope: m.Scope, ShardCount: m.ShardCount,
@@ -585,9 +617,9 @@ func Finish(receipt Receipt, m Manifest) Receipt {
 	if _, err := Encode(receipt); err != nil {
 		for index := range receipt.Invocations {
 			receipt.Invocations[index].Argv, receipt.Invocations[index].Outcomes = []string{}, []Outcome{}
-			receipt.Invocations[index].Tests = nil
+			receipt.Invocations[index].Tests, receipt.Invocations[index].Untested = nil, nil
 		}
-		receipt.Incomplete = append(receipt.Incomplete, fmt.Sprintf("the receipt exceeded %d bytes; argv and outcomes dropped", MaxDocumentBytes))
+		receipt.Incomplete = append(receipt.Incomplete, fmt.Sprintf(reasonDropped, MaxDocumentBytes))
 		receipt.Result = ResultIncomplete
 	}
 	return receipt
@@ -658,13 +690,40 @@ func withoutRunner(planned []Planned, key string) []Planned {
 // execute are still the ones planned.
 func (r *Runner) drift(ctx context.Context, planned SourceIdentity) string {
 	current, err := r.Recheck(ctx)
-	if err != nil {
-		return "source identity unavailable (" + err.Error() + ")"
-	}
-	if !reflect.DeepEqual(current, planned) {
-		return "source drift"
+	return DriftReason(planned, current, err)
+}
+
+// The incomplete reasons a reader of receipts tells apart (AGT-V1-014).
+const (
+	reasonDrift             = "source drift"
+	reasonSourceUnavailable = "source identity unavailable ("
+	reasonDropped           = "the receipt exceeded %d bytes; argv and outcomes dropped"
+)
+
+// DriftReason names a difference between the source identity a run was planned for and the one
+// read later, or that it could not be read again (err). It is "" when the two are the same.
+func DriftReason(planned, current SourceIdentity, err error) string {
+	switch {
+	case err != nil:
+		return reasonSourceUnavailable + err.Error() + ")"
+	case !reflect.DeepEqual(current, planned):
+		return reasonDrift
 	}
 	return ""
+}
+
+// SourceDrifted reports whether the incomplete reasons of a receipt say that its tests may have
+// run on other bytes than the source identity it names.
+func SourceDrifted(incomplete []string) bool {
+	return slices.ContainsFunc(incomplete, func(reason string) bool {
+		return strings.HasPrefix(reason, reasonDrift) || strings.HasPrefix(reason, reasonSourceUnavailable)
+	})
+}
+
+// OutcomesDropped reports whether the incomplete reasons of a receipt say that it was stored
+// without its outcomes, because it was too large with them.
+func OutcomesDropped(incomplete []string) bool {
+	return slices.Contains(incomplete, fmt.Sprintf(reasonDropped, MaxDocumentBytes))
 }
 
 // discover captures the runner and its exact version before execution, and
@@ -1011,12 +1070,12 @@ func (r *Runner) launch(ctx context.Context, planned Planned, identity [2]string
 		killGroup(cmd)
 		_ = sink.Close()
 	}()
-	packages, elapsed := map[string]string{}, map[string]float64{}
+	var events GoEvents
 	var document providerCapture
 	var pytestOut *pytestOutput
 	switch {
 	case planned.Adapter == AdapterGo:
-		packages, elapsed = parseTestEventsTimed(stdout, r.Output)
+		events = ReadGoEvents(stdout, r.Output)
 	case planned.Adapter == AdapterProvider:
 		// The receipt document is read, not echoed: providerOutcomes writes
 		// the summary and the failing tests it names.
@@ -1073,14 +1132,14 @@ func (r *Runner) launch(ctx context.Context, planned Planned, identity [2]string
 		switch {
 		case planned.Adapter == AdapterGo && unit.Dir != "":
 			if stop == "" {
-				outcome = moduleOutcome(packages, recorded.Exit)
+				outcome = moduleOutcome(events.packages, recorded.Exit)
 			}
 		case planned.Adapter == AdapterGo:
 			pkg := strings.TrimPrefix(unit.Unit, "go:")
-			if value, ok := packages[pkg]; ok {
+			if value, ok := events.packages[pkg]; ok {
 				outcome = value
 				measure := testduration.Missing()
-				if seconds, ok := elapsed[pkg]; ok {
+				if seconds, ok := events.elapsed[pkg]; ok {
 					measure = testduration.FromSeconds(seconds, testduration.SourceGo)
 				}
 				timed = &measure
@@ -1091,6 +1150,14 @@ func (r *Runner) launch(ctx context.Context, planned Planned, identity [2]string
 			outcome = OutcomeFail
 		}
 		recorded.Outcomes = append(recorded.Outcomes, timedOutcome(Outcome{Outcome: outcome, Slice: unit.Slice, Unit: unit.Unit}, timed))
+	}
+	if planned.Adapter == AdapterGo {
+		recorded.Untested = untested(recorded.Outcomes, func(id string) bool {
+			if slices.ContainsFunc(planned.Units, func(unit Unit) bool { return unit.Unit == id && unit.Dir != "" }) {
+				return len(events.ran) != 0
+			}
+			return events.ran[strings.TrimPrefix(id, "go:")]
+		})
 	}
 	return recorded, stop, nil
 }
@@ -1165,8 +1232,16 @@ func parseTestEvents(stream io.Reader, out io.Writer) map[string]string {
 // parseTestEventsTimed is parseTestEvents that also returns each package's reported Elapsed
 // seconds from its terminal package-level event, absent when the event carried none.
 func parseTestEventsTimed(stream io.Reader, out io.Writer) (map[string]string, map[string]float64) {
+	events := ReadGoEvents(stream, out)
+	return events.packages, events.elapsed
+}
+
+// ReadGoEvents reads a `go test -json` stream to its end with the parser the Go adapter of
+// `corvint test` uses (PTD-V1-002, PTD-V1-003). out receives the output that adapter echoes.
+func ReadGoEvents(stream io.Reader, out io.Writer) GoEvents {
 	outcomes := map[string]string{}
 	elapsed := map[string]float64{}
+	ran := map[string]bool{}
 	timedOut := map[string]bool{}
 	reader := bufio.NewReaderSize(stream, maxEventLine)
 	overlong := false
@@ -1185,6 +1260,9 @@ func parseTestEventsTimed(stream io.Reader, out io.Writer) (map[string]string, m
 				_, _ = io.WriteString(out, event.Output)
 				if strings.Contains(event.Output, "panic: test timed out") && event.Package != "" {
 					timedOut[event.Package] = true
+				}
+				if event.Action == "run" && event.Test != "" && event.Package != "" {
+					ran[event.Package] = true
 				}
 				if event.Test == "" && event.Package != "" {
 					switch event.Action {
@@ -1219,7 +1297,7 @@ func parseTestEventsTimed(stream io.Reader, out io.Writer) (map[string]string, m
 		}
 		overlong = false
 		if err != nil {
-			return outcomes, elapsed
+			return GoEvents{packages: outcomes, elapsed: elapsed, ran: ran}
 		}
 	}
 }

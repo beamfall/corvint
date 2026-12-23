@@ -43,7 +43,7 @@ const stateSuffix = ".jsonl"
 var errStateRefused = errors.New("the session state is not a private regular file in the user cache directory")
 
 // State is what one session remembers: the commit it started at, the paths its
-// after-edit hook saw, and the tree states it already reported.
+// after-edit hook saw, and the reports of tree states it already made.
 type State struct {
 	Exists bool
 	Start  string
@@ -382,7 +382,7 @@ func (s Store) Record(session string, paths []string, incomplete bool) error {
 	return nil
 }
 
-// Reserve claims the one report of the tree state digest. It is written before the
+// Reserve claims the one report that digest names. It is written before the
 // report, so a hook that dies between the two stays silent instead of nudging twice.
 // When two hooks of one session run at once, for example because the hook is
 // registered twice, the first record in the file wins.

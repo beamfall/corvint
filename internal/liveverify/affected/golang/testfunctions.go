@@ -2,6 +2,7 @@ package golang
 
 import (
 	"go/ast"
+	"go/doc"
 	"go/parser"
 	"go/token"
 	"sort"
@@ -28,12 +29,16 @@ type TestDeclarations struct {
 // without duplicates; a parse error is returned as is, so the caller keeps
 // the package whole.
 func TestFileDeclarations(name string, src []byte) (TestDeclarations, error) {
-	file, err := parser.ParseFile(token.NewFileSet(), name, src, parser.SkipObjectResolution)
+	file, err := parser.ParseFile(token.NewFileSet(), name, src, parser.ParseComments|parser.SkipObjectResolution)
 	if err != nil {
 		return TestDeclarations{}, err
 	}
 	var declarations TestDeclarations
 	tests, others, uses, imports := map[string]bool{}, map[string]bool{}, map[string]bool{}, map[string]bool{}
+	examples := map[string]bool{}
+	for _, example := range doc.Examples(file) {
+		examples["Example"+example.Name] = example.Output != "" || example.EmptyOutput
+	}
 	for _, decl := range file.Decls {
 		switch decl := decl.(type) {
 		case *ast.FuncDecl:
@@ -44,7 +49,7 @@ func TestFileDeclarations(name string, src []byte) (TestDeclarations, error) {
 			case name == "init" || name == "TestMain":
 				declarations.SideEffect = "declares " + name
 				others[name] = true
-			case isTestFunction(name):
+			case isTestFunction(name) && (examples[name] || !strings.HasPrefix(name, "Example")):
 				tests[name] = true
 			default:
 				others[name] = true
@@ -99,7 +104,8 @@ func TestFileDeclarations(name string, src []byte) (TestDeclarations, error) {
 
 // isTestFunction reports a top-level name `go test -run` matches: a Test,
 // Example or Fuzz function. Benchmarks need -bench and are not run by either
-// a whole or a sliced invocation.
+// a whole or a sliced invocation. An Example without an output comment has such
+// a name too, but it is only built, so TestFileDeclarations lists it in Others.
 func isTestFunction(name string) bool {
 	for _, prefix := range []string{"Test", "Example", "Fuzz"} {
 		if rest, ok := strings.CutPrefix(name, prefix); ok && (rest == "" || !isLower(rest[0])) {

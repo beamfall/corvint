@@ -3,7 +3,6 @@
 package sessiontest
 
 import (
-	"io"
 	"time"
 
 	"github.com/Beamfall/corvint/internal/testduration"
@@ -13,18 +12,12 @@ import (
 // (RVD-V1-004).
 const ToolWatch = "corvint watch"
 
-// GoEvents is what one `go test -json` stream reported: each package's outcome and, for a
-// package whose tests ran, its package-level Elapsed.
+// GoEvents is what one `go test -json` stream reported: each package's outcome, for a package
+// whose tests ran its package-level Elapsed, and the packages that started a test.
 type GoEvents struct {
 	packages map[string]string
 	elapsed  map[string]float64
-}
-
-// ReadGoEvents reads a `go test -json` stream to its end with the parser the Go adapter of
-// `corvint test` uses (PTD-V1-002, PTD-V1-003). out receives the output that adapter echoes.
-func ReadGoEvents(stream io.Reader, out io.Writer) GoEvents {
-	packages, elapsed := parseTestEventsTimed(stream, out)
-	return GoEvents{packages: packages, elapsed: elapsed}
+	ran      map[string]bool
 }
 
 // WatchRun is one `go test -json` invocation of a `corvint watch` save.
@@ -48,10 +41,11 @@ type WatchRun struct {
 // Scope is NARROWED and no manifest digest is named: a watch plan is not a `corvint test`
 // manifest. goDir, GoUnitDir of the watched root, stamps each outcome's canonical testId as
 // Runner.Execute does, so a watch record and a `corvint test` record name a package by the same
-// ID (CTI-V1-009); a nil goDir stamps none.
-func WatchReceipt(source SourceIdentity, runs []WatchRun, completed time.Time, goDir func(string) (string, bool)) Receipt {
+// ID (CTI-V1-009); a nil goDir stamps none. incomplete holds the reasons the run proves less than
+// its outcomes say, such as DriftReason.
+func WatchReceipt(source SourceIdentity, runs []WatchRun, completed time.Time, goDir func(string) (string, bool), incomplete ...string) Receipt {
 	m := Manifest{
-		Base: source.Head, Checks: []string{}, Incomplete: []string{}, Placement: PlacementUniverse,
+		Base: source.Head, Checks: []string{}, Incomplete: nonNil(incomplete), Placement: PlacementUniverse,
 		RunnerProfile: ProfileLocal, Scope: ScopeNarrowed, ShardCount: 1, Source: source,
 	}
 	if m.Source.Paths == nil {
@@ -83,6 +77,7 @@ func WatchReceipt(source SourceIdentity, runs []WatchRun, completed time.Time, g
 			Adapter: AdapterGo, AdapterManifest: AdapterManifestProfile, Argv: nonNil(run.Argv),
 			ElapsedMilliseconds: run.ElapsedMilliseconds, Env: []string{}, Exit: run.Exit,
 			Outcomes: []Outcome{outcome}, Runner: run.Runner, Version: run.Version,
+			Untested: untested([]Outcome{outcome}, func(string) bool { return run.Events.ran[run.Package] }),
 		})
 	}
 	receipt.CompletedAt = completed.UTC().Format(time.RFC3339Nano)

@@ -28,7 +28,7 @@ func agentTopLevel(ctx context.Context, directory string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	output, err := agentGit(ctx, git, directory, "rev-parse", "--show-toplevel")
+	output, err := agentGit(ctx, git, directory, nil, "rev-parse", "--show-toplevel")
 	if err != nil {
 		return "", err
 	}
