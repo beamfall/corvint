@@ -125,16 +125,39 @@ func rerunText(uncounted string) string {
 	return "a passing run of the tests does not clear this\n"
 }
 
-// ignoredText stands in every report that counts a receipt while the tree has ignored files.
-// A receipt records what Git reports, so such a file can change after the run unseen
-// (AGT-V1-014).
+// ignoredText stands in every report that counts a receipt. A receipt records what Git reports, so
+// an ignored file can appear, change or go after the run unseen, and neither the receipt nor the
+// tree at the end of the turn tells whether there was one (AGT-V1-014).
 const ignoredText = "Git-ignored files were not checked for changes since the run"
+
+// unrunMark stands behind a selected test that a run of `corvint test` leaves out: a make target, a
+// CI job, a language declared without a command, or an excluded unit. No receipt can show that it
+// passed (AGT-V1-013).
+const unrunMark = " (not run by corvint test)"
+
+// fullRunText is what a passing full run proves when there is no plan to compare it with. It does
+// not say that every test passed, because `corvint test` does not run every one (AGT-V1-013).
+const fullRunText = "a full run of corvint test passed for this tree\n" +
+	"not run by corvint test: make targets, CI jobs, excluded tests, languages declared without a command, and the checks a run names as still required\n" +
+	ignoredText
+
+// openNames returns the open tests by name and whether `corvint test` runs none of a name's open
+// units.
+func openNames(plan Plan, pending, unrun map[string]bool) map[string]bool {
+	open := map[string]bool{}
+	for _, test := range plan.Tests {
+		if pending[test.Unit] {
+			before, seen := open[test.Name]
+			open[test.Name] = unrun[test.Unit] && (before || !seen)
+		}
+	}
+	return open
+}
 
 // reportText is the end-of-turn report of a trusted plan: every selected test,
 // those without a receipt marked, the changed paths they leave open, and one
-// command (AGT-V1-013, AGT-V1-014). uncounted is the reason when no receipt can count, and
-// ignored says that the tree has ignored files.
-func reportText(plan Plan, changed int, pending map[string]bool, flagged []string, uncounted string, ignored bool) string {
+// command (AGT-V1-013, AGT-V1-014). uncounted is the reason when no receipt can count.
+func reportText(plan Plan, changed int, pending, unrun map[string]bool, flagged []string, uncounted string) string {
 	mark, heading := " (no receipt)", "no receipt for this tree"
 	if uncounted != "" {
 		mark, heading = " (no receipt counts)", uncountedText(uncounted)
@@ -142,27 +165,29 @@ func reportText(plan Plan, changed int, pending map[string]bool, flagged []strin
 	var text strings.Builder
 	fmt.Fprintf(&text, "corvint: %s selected for %s since %.12s\n", plural(len(plan.Tests), "test"), plural(changed, "changed path"), plan.Base)
 	names := make([]string, 0, len(plan.Tests))
-	open := map[string]bool{}
 	for _, test := range plan.Tests {
 		if !slices.Contains(names, test.Name) {
 			names = append(names, test.Name)
 		}
-		if pending[test.Unit] {
-			open[test.Name] = true
-		}
 	}
+	open := openNames(plan, pending, unrun)
 	// The open tests come first, so truncation hides the finished ones.
 	slices.SortStableFunc(names, func(a, b string) int {
+		_, openA := open[a]
+		_, openB := open[b]
 		switch {
-		case open[a] == open[b]:
+		case openA == openB:
 			return 0
-		case open[a]:
+		case openA:
 			return -1
 		}
 		return 1
 	})
 	list(&text, names, func(name string) string {
-		if open[name] {
+		switch never, isOpen := open[name]; {
+		case never:
+			return item(name) + unrunMark
+		case isOpen:
 			return item(name) + mark
 		}
 		return item(name)
@@ -175,25 +200,29 @@ func reportText(plan Plan, changed int, pending map[string]bool, flagged []strin
 		list(&text, flagged, item)
 		text.WriteString(rerunText(uncounted))
 	} else if len(plan.Tests) != 0 {
-		text.WriteString("every selected test has a passing receipt for this tree\n")
+		text.WriteString("every selected test has a passing receipt for this tree")
+		if len(plan.Unknown) != 0 {
+			text.WriteString(", but the selection is partly unknown")
+		}
+		text.WriteString("\n")
 	}
-	if ignored && anyPassed(pending) {
+	if anyPassed(pending) {
 		text.WriteString(ignoredText + "\n")
 	}
 	fmt.Fprintf(&text, "run: corvint test --base %s", plan.Base)
 	return text.String()
 }
 
-// pendingText restates only the tests without a receipt (AGT-V1-018). uncounted is the reason
-// when no receipt can count, and ignored says that the tree has ignored files.
-func pendingText(plan Plan, pending map[string]bool, uncounted string, ignored bool) string {
+// pendingText restates only the tests without a receipt, and that a plan is partly unknown
+// (AGT-V1-018). uncounted is the reason when no receipt can count.
+func pendingText(plan Plan, pending, unrun map[string]bool, uncounted string) string {
 	var names []string
 	for _, test := range plan.Tests {
 		if pending[test.Unit] && !slices.Contains(names, test.Name) {
 			names = append(names, test.Name)
 		}
 	}
-	if len(names) == 0 {
+	if len(names) == 0 && len(plan.Unknown) == 0 {
 		return ""
 	}
 	var text strings.Builder
@@ -201,14 +230,29 @@ func pendingText(plan Plan, pending map[string]bool, uncounted string, ignored b
 	if uncounted != "" {
 		heading = uncountedText(uncounted)
 	}
-	fmt.Fprintf(&text, "corvint: %s pending, %s\n", plural(len(names), "selected test"), heading)
-	list(&text, names, item)
-	text.WriteString(rerunText(uncounted))
-	if ignored && anyPassed(pending) {
+	if len(names) == 0 {
+		text.WriteString("corvint: no selected test pending, but the selection is partly unknown\n")
+	} else {
+		fmt.Fprintf(&text, "corvint: %s pending, %s\n", plural(len(names), "selected test"), heading)
+	}
+	open := openNames(plan, pending, unrun)
+	list(&text, names, func(name string) string {
+		if open[name] {
+			return item(name) + unrunMark
+		}
+		return item(name)
+	})
+	if len(plan.Unknown) != 0 {
+		fmt.Fprintf(&text, "partly unknown: %s\n", codes(plan.Unknown))
+	}
+	if anyPassed(pending) {
 		text.WriteString(ignoredText + "\n")
 	}
-	fmt.Fprintf(&text, "run: corvint test --base %s", plan.Base)
-	return text.String()
+	if len(names) != 0 {
+		text.WriteString(rerunText(uncounted))
+		fmt.Fprintf(&text, "run: corvint test --base %s", plan.Base)
+	}
+	return strings.TrimSuffix(text.String(), "\n")
 }
 
 // screened is the last check on a whole reply (AGT-V1-016). Items are screened one by

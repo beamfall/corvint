@@ -35,7 +35,6 @@ type fakeRepository struct {
 	pathUnits  map[string][]string
 	pathErr    error
 	receipts   []sessiontest.Receipt
-	ignored    bool
 	receiptErr error
 	// beforeChanges runs after the hook has read its session state.
 	beforeChanges func()
@@ -75,8 +74,8 @@ func (f *fakeRepository) PlanPaths(context.Context, []string) (Plan, error) {
 func (f *fakeRepository) PathUnits(context.Context, []string) (map[string][]string, error) {
 	return f.pathUnits, f.pathErr
 }
-func (f *fakeRepository) Receipts(context.Context) ([]sessiontest.Receipt, bool, error) {
-	return f.receipts, f.ignored, f.receiptErr
+func (f *fakeRepository) Receipts(context.Context) ([]sessiontest.Receipt, error) {
+	return f.receipts, f.receiptErr
 }
 
 // bench is one machine: a repository, a cache directory and an environment, all temporary.

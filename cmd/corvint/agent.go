@@ -36,7 +36,8 @@ passing run does not clear it. Git-ignored files such as node_modules do not sto
 a receipt from counting; the report then says that they were not checked
 (AGT-V1-014). A hook never runs a test and never refuses a tool call. On Claude
 Code and Codex the end-of-turn answer holds the turn open once per state of the
-tree, unless every selected test has a receipt that counts.
+tree, unless every selected test has a receipt that counts. A make target or
+a CI job never has one, so the report marks it as not run.
 --supported is the version range the package declares. Outside it the session
 start says so and every other event prints nothing.
 Budgets: 1 s for an edit, 3 s for every other event (AGT-V1-015).

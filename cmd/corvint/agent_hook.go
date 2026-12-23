@@ -155,7 +155,7 @@ func agentTopLevel(ctx context.Context, directory string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	output, err := agentGit(ctx, git, directory, "rev-parse", "--show-toplevel")
+	output, err := agentGit(ctx, git, directory, nil, "rev-parse", "--show-toplevel")
 	if err != nil {
 		return "", err
 	}
@@ -190,13 +190,14 @@ type agentRepository struct{ root, git string }
 func (r agentRepository) Root() string { return r.root }
 
 func (r agentRepository) output(ctx context.Context, args ...string) ([]byte, error) {
-	return agentGit(ctx, r.git, r.root, args...)
+	return agentGit(ctx, r.git, r.root, nil, args...)
 }
 
 // agentGit runs one Git read in a process group of its own, so that ending ctx, or leaving
 // this process, ends the read and everything it started (AGT-V1-015).
-func agentGit(ctx context.Context, git, directory string, args ...string) ([]byte, error) {
+func agentGit(ctx context.Context, git, directory string, stdin io.Reader, args ...string) ([]byte, error) {
 	command := hermeticGitCommand(ctx, git, directory, args...)
+	command.Stdin = stdin
 	stdout := agentBuffer{limit: agentPlannerBytes}
 	command.Stdout = &stdout
 	groupreap.Contain(command)
@@ -280,32 +281,50 @@ func (r agentRepository) Changes(ctx context.Context, start string, recorded []s
 	return changes, ctx.Err()
 }
 
-// outside returns the recorded paths that are on disk but that Git does not report as changed
-// although it cannot vouch for them: ignored files, and tracked files with the assume-unchanged
-// or skip-worktree bit. An edit that was undone, or whose file is gone again, is dropped.
+// outside returns the recorded paths that Git does not report as changed although it cannot vouch
+// for them: ignored files, also when they are gone again, and tracked files with the
+// assume-unchanged or skip-worktree bit. An edit that was undone is dropped, and so is a file that
+// Git would have reported and that is gone again.
 func (r agentRepository) outside(ctx context.Context, changed, recorded []string) ([]string, error) {
-	var candidates []string
-	for _, path := range affected.NormalizePaths(recorded) {
-		if _, found := slices.BinarySearch(changed, path); found {
-			continue
-		}
-		if _, err := os.Lstat(filepath.Join(r.root, filepath.FromSlash(path))); err == nil {
-			candidates = append(candidates, path)
-		}
-	}
-	unmodified := map[string]bool{}
+	candidates := affected.NormalizePaths(recorded)
+	candidates = slices.DeleteFunc(candidates, func(path string) bool {
+		_, found := slices.BinarySearch(changed, path)
+		return found
+	})
+	unmodified, tracked := map[string]bool{}, map[string]bool{}
 	for batch := range slices.Chunk(candidates, agentOutsidePaths) {
 		listed, err := r.output(ctx, append([]string{"--literal-pathspecs", "ls-files", "-v", "-z", "--"}, batch...)...)
 		if err != nil {
 			return nil, err
 		}
 		for entry := range strings.SplitSeq(string(listed), "\x00") {
-			if path, tracked := strings.CutPrefix(entry, "H "); tracked {
-				unmodified[path] = true
+			if tag, path, found := strings.Cut(entry, " "); found {
+				tracked[path], unmodified[path] = true, tag == "H"
 			}
 		}
 	}
 	candidates = slices.DeleteFunc(candidates, func(path string) bool { return unmodified[path] })
+	var gone []string
+	for _, path := range candidates {
+		if _, err := os.Lstat(filepath.Join(r.root, filepath.FromSlash(path))); err != nil && !tracked[path] {
+			gone = append(gone, path)
+		}
+	}
+	reported := map[string]bool{}
+	for batch := range slices.Chunk(gone, agentOutsidePaths) {
+		// check-ignore has no literal mode. The "./", which it repeats, keeps a name from being read as pathspec magic.
+		listed, err := agentGit(ctx, r.git, r.root, strings.NewReader("./"+strings.Join(batch, "\x00./")), "check-ignore", "-z", "--stdin")
+		var exit *exec.ExitError
+		if err != nil && (!errors.As(err, &exit) || exit.ExitCode() != 1) {
+			// Git cannot tell, as for a path behind a link, so these edits stay.
+			continue
+		}
+		ignored := strings.Split(string(listed), "\x00")
+		for _, path := range batch {
+			reported[path] = !slices.Contains(ignored, "./"+path)
+		}
+	}
+	candidates = slices.DeleteFunc(candidates, func(path string) bool { return reported[path] })
 	if len(candidates) > agentOutsidePaths {
 		return nil, &agenthook.CodedError{Code: agenthook.ReasonPathsIncomplete}
 	}
@@ -445,66 +464,57 @@ func (r agentRepository) affected(ctx context.Context, answer any, args ...strin
 	return nil
 }
 
-func (r agentRepository) Receipts(ctx context.Context) (receipts []sessiontest.Receipt, ignored bool, err error) {
+func (r agentRepository) Receipts(ctx context.Context) ([]sessiontest.Receipt, error) {
 	store, err := appflows.RunEvidenceStore(ctx, r.root)
 	if err != nil {
-		return nil, false, err
+		return nil, err
 	}
 	snapshot, err := store.Read()
 	if err != nil {
-		return nil, false, err
+		return nil, err
 	}
-	if ignored, err = r.accountable(ctx); err != nil {
-		return nil, false, err
+	if err := r.accountable(ctx); err != nil {
+		return nil, err
 	}
-	return agenthook.DecodeReceipts(snapshot), ignored, nil
+	return agenthook.DecodeReceipts(snapshot), nil
 }
-
-// agentOwnIgnored are the ignored files Corvint itself writes below .corvint. No test reads
-// them.
-var agentOwnIgnored = regexp.MustCompile(`^\.corvint/(\.gitignore|index/.*|self-observations\.jsonl|\.self-observations\..*)$`)
 
 // accountable refuses a working tree that holds a submodule, an ignored nested repository or a
 // tracked file Git was told not to look at. A receipt records the commit and the changed paths
 // Git reports, so such a file may have changed since the run and the receipt would still look
 // current. The same is true of an ignored file, but there the owner chose to count the receipt
-// and to say that ignored files were not checked (AGT-V1-014, V1-5840): ignored reports that
-// there is one outside Corvint's own files.
-func (r agentRepository) accountable(ctx context.Context) (ignored bool, err error) {
+// and to say that ignored files were not checked (AGT-V1-014, V1-5840).
+func (r agentRepository) accountable(ctx context.Context) error {
 	unbound := &agenthook.CodedError{Code: agenthook.ReasonReceiptsNotAccountable}
 	list := []string{"ls-files", "--others", "--ignored", "--exclude-standard", "-z"}
 	// --directory keeps Git out of large ignored trees, so a repository nested deeper in an
 	// ignored directory is part of the ignored files that were not checked.
 	outside, err := r.output(ctx, append(slices.Clone(list), "--directory", "--no-empty-directory", "--", ":(top)", ":(top,exclude).corvint")...)
 	if err != nil {
-		return false, err
+		return err
 	}
 	own, err := r.output(ctx, append(slices.Clone(list), "--", ":(top).corvint")...)
 	if err != nil {
-		return false, err
+		return err
 	}
 	for path := range strings.SplitSeq(string(outside)+string(own), "\x00") {
-		if path == "" || agentOwnIgnored.MatchString(path) {
-			continue
-		}
-		ignored = true
 		if strings.HasSuffix(path, "/") {
 			if _, err := os.Lstat(filepath.Join(r.root, filepath.FromSlash(path), ".git")); err == nil {
-				return false, unbound
+				return unbound
 			}
 		}
 	}
 	tracked, err := r.output(ctx, "ls-files", "--stage", "-v", "-z")
 	if err != nil {
-		return false, err
+		return err
 	}
 	for entry := range strings.SplitSeq(strings.TrimSuffix(string(tracked), "\x00"), "\x00") {
 		// H is a file Git compares with the index. 100 and 120 are a file and a symlink.
 		if entry != "" && !strings.HasPrefix(entry, "H 100") && !strings.HasPrefix(entry, "H 120") {
-			return false, unbound
+			return unbound
 		}
 	}
-	return ignored, nil
+	return nil
 }
 
 // agentBuffer keeps a child's output and fails the write that passes limit.

@@ -54,8 +54,8 @@ func (e *CodedError) Unwrap() error { return e.Err }
 type Changes struct {
 	// Paths are the changed repository-relative paths, sorted.
 	Paths []string
-	// Outside are recorded edits that are on disk but not in Paths: ignored
-	// files, and tracked files Git was told not to look at.
+	// Outside are recorded edits that Git does not report: ignored files, also
+	// when they are gone again, and tracked files Git was told not to look at.
 	Outside []string
 	// Digest names the state of the changed paths, for the loop guard.
 	Digest string
@@ -130,13 +130,12 @@ type Repository interface {
 	PlanPaths(ctx context.Context, paths []string) (Plan, error)
 	// PathUnits maps each path to the units it selects by itself.
 	PathUnits(ctx context.Context, paths []string) (map[string][]string, error)
-	// Receipts are the stored run receipts. ignored says that the working tree has
-	// Git-ignored files other than Corvint's own: the receipts count, and a report
-	// that counts one says that those files were not checked. It fails when the tree
-	// holds another file no receipt binds, because none then proves anything about it:
-	// a CodedError with ReasonReceiptsNotAccountable, also when there is no receipt.
+	// Receipts are the stored run receipts. It fails when the tree holds a file no
+	// receipt binds, because none then proves anything about it: a CodedError with
+	// ReasonReceiptsNotAccountable, also when there is no receipt. An ignored file is
+	// no such file: a report that counts a receipt says that those were not checked.
 	// On an error no receipt counts.
-	Receipts(ctx context.Context) (receipts []sessiontest.Receipt, ignored bool, err error)
+	Receipts(ctx context.Context) ([]sessiontest.Receipt, error)
 }
 
 // Runner runs one hook event.
@@ -490,30 +489,27 @@ func (e *event) endOfTurn(ctx context.Context, payload Payload) reply {
 	if reason != "" {
 		return reply{text: e.unknownReport(ctx, repository, changes, reason, detail, state.Start), block: true}
 	}
-	receipts, ignored, err := repository.Receipts(ctx)
+	receipts, err := repository.Receipts(ctx)
 	uncounted := changes.uncountedReason(ctx, err)
 	if uncounted != "" {
 		receipts = nil
 	}
-	pending := pendingUnits(units(plan), plan.Base, receipts, changes.Source)
+	pending, unrun := pendingUnits(units(plan), plan.Base, receipts, changes.Source)
 	flagged := e.flagged(ctx, repository, plan, changes, pending)
 	return reply{
-		text:  reportText(plan, len(changes.Paths)+len(changes.Outside), pending, flagged, uncounted, ignored),
-		block: !allPassed(pending),
+		text: reportText(plan, len(changes.Paths)+len(changes.Outside), pending, unrun, flagged, uncounted),
+		// A part the plan could not judge may hide a test, so it holds the turn too.
+		block: !allPassed(pending) || len(plan.Unknown) != 0,
 	}
 }
 
 // unknownReport is the UNKNOWN reply with the changed paths no full run covers yet.
 func (e *event) unknownReport(ctx context.Context, repository Repository, changes Changes, reason, detail, base string) string {
 	text := unknownText(reason, detail, base)
-	receipts, ignored, err := repository.Receipts(ctx)
+	receipts, err := repository.Receipts(ctx)
 	uncounted := changes.uncountedReason(ctx, err)
 	if uncounted == "" && passedFull(receipts, *changes.Source) {
-		text += "\nevery test has a passing receipt for this tree"
-		if ignored {
-			text += "\n" + ignoredText
-		}
-		return text
+		return text + "\n" + fullRunText
 	}
 	paths := slices.Concat(changes.Paths, changes.Outside)
 	if len(paths) == 0 {
@@ -604,7 +600,7 @@ func (e *event) flagged(ctx context.Context, repository Repository, plan Plan, c
 	return flagged
 }
 
-// afterCompaction restates the pending tests, or prints nothing (AGT-V1-018).
+// afterCompaction restates the pending tests and what is unknown, or prints nothing (AGT-V1-018).
 func (e *event) afterCompaction(ctx context.Context, payload Payload) reply {
 	repository, err := e.Open(ctx, payload.Directory)
 	if err != nil {
@@ -633,7 +629,7 @@ func (e *event) afterCompaction(ctx context.Context, payload Payload) reply {
 		return reply{}
 	}
 	plan, reason, detail := e.plan(ctx, repository, state, changes)
-	receipts, ignored, err := repository.Receipts(ctx)
+	receipts, err := repository.Receipts(ctx)
 	uncounted := changes.uncountedReason(ctx, err)
 	if uncounted != "" {
 		receipts = nil
@@ -644,11 +640,12 @@ func (e *event) afterCompaction(ctx context.Context, payload Payload) reply {
 		case uncounted != "":
 			text += strings.TrimSuffix("\n"+uncountedText(uncounted)+"\n"+rerunText(uncounted), "\n")
 		case passedFull(receipts, *changes.Source):
-			return reply{}
+			text += "\n" + fullRunText
 		}
 		return reply{text: text}
 	}
-	return reply{text: pendingText(plan, pendingUnits(units(plan), plan.Base, receipts, changes.Source), uncounted, ignored)}
+	pending, unrun := pendingUnits(units(plan), plan.Base, receipts, changes.Source)
+	return reply{text: pendingText(plan, pending, unrun, uncounted)}
 }
 
 // reasonOf is the code of err: its own when it carries one, timeout when the budget

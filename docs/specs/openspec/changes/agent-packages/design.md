@@ -6,14 +6,15 @@
   per turn, guarded by `stop_hook_active` and by the working-tree digest (owner decision R5,
   2026-11-09; review fix F1). This replaces the non-goal "No shim returns a block decision".
   When every selected test has a passing receipt that counts, the report is not blocking (owner,
-  2026-12-22, V1-5840).
+  2026-12-22, V1-5840). Read strictly: a selected test that `corvint test` does not run has not passed,
+  and a partly unknown plan does not count as passed.
 - After compaction: `SessionStart` with source `compact`, not `PostCompact` (owner decision R5;
   review fix F18). The Codex equivalents of both are NOT_VERIFIED and are checked in task 3.
 - The session's changes are the session-start commit diffed against the working tree; after-edit
   records only add paths (review fix F19).
 - The receipt flag reads the PROD-TEST-020 run result record and says "no receipt" (owner decision
   R7; review fix F20). Git-ignored files do not stop a receipt from counting; the report says that
-  they were not checked (owner, 2026-12-22, V1-5840).
+  they were not checked (owner, 2026-12-22, V1-5840), whenever one counts.
 - Unknown `CORVINT_SELECTION` value: the hooks report "UNKNOWN, run all" with a reason and exit 0;
   the CLI and CI exit 2 (owner decision R13).
 - Docs review is not used by any hook; if later added it is advisory unless the repository opts in

@@ -48,22 +48,33 @@ Tasks 4 and 5 of change `agent-packages`: `corvint agent hook`, `corvint agent m
   Rejected: comparing file times with the receipt, because a receipt has no start time and a tool
   can set a file time.
 - **Ignored files do not stop a receipt (owner, 2026-12-22, V1-5840 choice b).** Under the first rule a
-  repository with `node_modules` never had a receipt that counted. Now the receipt counts, and every
-  report that counts one adds "Git-ignored files were not checked for changes since the run". The
-  sentence is about ignored files only. Files that Corvint itself writes below `.corvint/` do not cause
-  it. An ignored directory that is itself a repository stays strict. One deeper inside an ignored
-  directory is not looked for, because that means walking all of `node_modules` in the budget of the
-  hook; the sentence covers it. After a compaction with nothing pending the hook prints nothing, as
-  AGT-V1-018 says, so it makes no claim that needs the sentence. Detecting such a change needs the
-  digests of ignored files in the receipt, a format change.
+  repository with `node_modules` never had a receipt that counted. Now the receipt counts, and every report
+  that counts one adds "Git-ignored files were not checked for changes since the run". The sentence is about
+  ignored files only. It is said whether or not the tree still has such a file, because the run may have had
+  one that is gone now, and no receipt records that. An ignored directory that is itself a repository stays
+  strict. One deeper inside an ignored directory is not looked for, because that means walking all of
+  `node_modules` in the budget of the hook; the sentence covers it. After a compaction with nothing pending
+  the hook prints nothing, as AGT-V1-018 says, so it makes no claim that needs the sentence. A recorded edit
+  of an ignored path keeps the strict rule when its file is gone, because the tests may have run with it.
+  Detecting such a change needs the digests of ignored files in the receipt, a format change.
 - **A turn whose selected tests all passed is not held open (owner, 2026-12-22, V1-5840).** Claude Code
   and Codex document `systemMessage` as a common hook output field that is shown to the user, and
   hold a turn open only for `"decision": "block"`, so the report goes there. Sources, read
   2026-12-22: `https://code.claude.com/docs/en/hooks.md` ("Stop decision control": omit `decision` to
   let the agent stop) and `https://learn.chatgpt.com/docs/hooks.md`. That a Codex turn ends after a
   reply with `systemMessage` only follows from that page and is not stated there; neither host was
-  run. A plan that is partly unknown and whose selected tests all passed does not hold the turn
-  either; its report still names the unknown part.
+  run. A plan that is partly unknown holds the turn, because its selected tests are not all that the
+  change needs.
+- **Only an outcome that covers a test proves that it passed (V1-5840 review).** The first version took a
+  passing run of the whole plan as proof for every selected test. Such a run leaves out make targets, CI
+  jobs, languages declared without a command and `--line-index` exclusions, and it records a declared
+  language as one outcome. So `internal/sessiontest/covers.go` says what an outcome says about a unit:
+  that unit, its declared language, or one contract case or runner instance of its file, which counts
+  only from a run of the whole plan. The newest receipt that says anything decides. Tests that `corvint
+  test` does not run are marked "not run by corvint test". An outcome that may or may not include the
+  test (a Gradle task, a pytest file beside a Python module) never passes it, and its failure withdraws
+  an older pass. A failed nested Go module beside a pass of the package's own unit does not. A `corvint
+  watch` receipt covers the units it ran, not the plan.
 - **No child outlives the hook.** Each Git read runs in a process group of its own and ends with the
   hook's budget or signal. The planner gets SIGTERM, then after a grace period it is stopped, its
   children are killed with the groups they lead, and it is killed. Four Git probes that the planner
@@ -87,6 +98,11 @@ Tasks 4 and 5 of change `agent-packages`: `corvint agent hook`, `corvint agent m
   on, so an OpenCode edit records nothing. The end-of-turn diff still finds it. The mapping covers
   OpenCode's V1 plugin API; V2 removed `file.edited` and `session.compacted`.
 - Pi's `tool_execution_end` carries no input, so only `tool_result` records an edit.
+- A repository whose make targets or CI jobs are selected has every changed tree held once, also after all
+  tests that `corvint test` runs have passed. Gradle tasks and some Python modules are held in the same way,
+  because their outcomes do not name the selected test.
+- A changed file that no test covers (`uncovered` in the plan) is not an unknown part. It does not hold the
+  turn when the selected tests passed, and the report counts it among the changed paths without naming it.
 - Apart from a turn whose selected tests all passed, `Stop` returns a block whenever the diff is not
   empty and this tree was not reported, as AGT-V1-013 says. That includes a selection of no test, a
   tree that was dirty before the session began and "UNKNOWN, run all". The owner has not decided

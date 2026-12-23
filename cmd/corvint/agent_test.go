@@ -144,7 +144,10 @@ func reportedTests(report string) []string {
 		if !listed {
 			break
 		}
-		tests = append(tests, strings.TrimSuffix(strings.TrimSuffix(name, " (no receipt)"), " (no receipt counts)"))
+		for _, mark := range []string{" (no receipt)", " (no receipt counts)", " (not run by corvint test)"} {
+			name = strings.TrimSuffix(name, mark)
+		}
+		tests = append(tests, name)
 	}
 	slices.Sort(tests)
 	return tests
@@ -372,6 +375,11 @@ func TestAGTV1014IgnoredFiles(t *testing.T) {
 		{"an ignored file changed after the run", func(t *testing.T, root string) {
 			agentWrite(t, root, "node_modules/dep/index.js", "changed\n")
 		}, ""},
+		{"every ignored file removed after the run", func(t *testing.T, root string) {
+			if err := os.RemoveAll(filepath.Join(root, "node_modules")); err != nil {
+				t.Fatal(err)
+			}
+		}, ""},
 		{"a new ignored file beside Corvint's own", func(t *testing.T, root string) {
 			agentWrite(t, root, ".corvint/local.env", "x")
 		}, ""},
@@ -394,6 +402,13 @@ func TestAGTV1014IgnoredFiles(t *testing.T) {
 		}, agenthook.ReasonReceiptsNotAccountable},
 		{"a recorded edit of an ignored file", func(t *testing.T, root string) {
 			agentHook(t, root, "PostToolUse", `,"tool_name":"Write","tool_input":{"file_path":"node_modules/dep/index.js","content":"x"}`)
+		}, agenthook.ReasonPathOutsideDiff},
+		{"a recorded edit of an ignored file that is gone again", func(t *testing.T, root string) {
+			agentWrite(t, root, "local.env", "x")
+			agentHook(t, root, "PostToolUse", `,"tool_name":"Write","tool_input":{"file_path":"local.env","content":"x"}`)
+			if err := os.Remove(filepath.Join(root, "local.env")); err != nil {
+				t.Fatal(err)
+			}
 		}, agenthook.ReasonPathOutsideDiff},
 		{"an edit that could not be recorded", func(t *testing.T, root string) {
 			agentHook(t, root, "PostToolUse", `,"tool_name":"Write","tool_input":{"file_path":"`+strings.Repeat("x", 1<<16)+`","content":"x"}`)
@@ -425,6 +440,84 @@ func TestAGTV1014IgnoredFiles(t *testing.T) {
 			}
 			if !blocked || !strings.Contains(stdout, refused) || !strings.Contains(stdout, "(reason: "+test.reason+")") || strings.Contains(stdout, "passing receipt") {
 				t.Errorf("reply %s", stdout)
+			}
+		})
+	}
+}
+
+// TestAGTV1013UnitsNotRunHoldTheTurn runs the selected tests of a change that also selects tests
+// corvint test does not run, or runs under the name of their language (V1-5840).
+func TestAGTV1013UnitsNotRunHoldTheTurn(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("corvint test runs through POSIX tools")
+	}
+	const passed = "every selected test has a passing receipt for this tree"
+	const makefile = "check:\n\tgo run ./tool\n"
+	const workflow = "on: push\njobs:\n  check:\n    runs-on: ubuntu-latest\n    steps:\n      - run: go run ./tool\n"
+	declared := func(typescript string) string {
+		return `{"profile":"corvint-test-commands/0","go":{"env":{},"flags":[]},"languages":{"typescript":` + typescript + `}}` + "\n"
+	}
+	web := func(typescript string) map[string]string {
+		return map[string]string{
+			"web/w.ts":                    "export const w = 1;\n",
+			"web/w.test.ts":               "import { test } from \"vitest\";\nimport { w } from \"./w\";\ntest(\"w\", () => { if (w !== 1) throw new Error(); });\n",
+			"web/package.json":            `{"name":"web","devDependencies":{"vitest":"1.0.0"}}` + "\n",
+			"script/ts.sh":                "test ! -e local.env\n",
+			".gitignore":                  "local.env\n",
+			".corvint/test-commands.json": declared(typescript),
+		}
+	}
+	tests := []struct {
+		name  string
+		files map[string]string
+		// fails plants an ignored file and runs the tests again, which then fail.
+		fails bool
+		block bool
+		want  []string
+	}{
+		{"make target and CI job", map[string]string{
+			"tool/main.go": "package main\n\nimport \"example.test/agent/a\"\n\nfunc main() { panic(a.A()) }\n",
+			"Makefile":     makefile, ".github/workflows/ci.yml": workflow,
+		}, false, true, []string{"Makefile#check (not run by corvint test)", "ci.yml#check (not run by corvint test)"}},
+		{"language without a command", web(`{"none":"no suite"}`), false, true, []string{"web/w.test.ts (not run by corvint test)"}},
+		{"language suite passed", web(`["bash","script/ts.sh"]`), false, false, []string{"web/w.test.ts", passed}},
+		{"language suite passed, then failed", web(`["bash","script/ts.sh"]`), true, true, []string{"web/w.test.ts (no receipt)"}},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			agentMachine(t)
+			root := agentGoRepository(t)
+			for name, content := range test.files {
+				agentWrite(t, root, name, content)
+			}
+			commitAll(t, root, "more tests")
+			start := strings.TrimSpace(affectedGit(t, root, "rev-parse", "HEAD"))
+			agentHook(t, root, "SessionStart", agentStartup)
+			agentAppend(t, root, "a/a.go", "\n// x\n")
+			if _, found := test.files["web/w.ts"]; found {
+				agentAppend(t, root, "web/w.ts", "\n// x\n")
+			}
+			run := func(want bool) {
+				t.Helper()
+				command := candidateCommand("--root", root, "test", "--base", start)
+				command.Dir = root
+				if result := execute(t, command); (result.exit == 0) != want {
+					t.Fatalf("corvint test: exit %d\n%s\n%s", result.exit, result.stdout, result.stderr)
+				}
+			}
+			run(true)
+			if test.fails {
+				agentWrite(t, root, "local.env", "x")
+				run(false)
+			}
+			stdout, _, _ := agentRun(strings.NewReader(`{"session_id":"s","cwd":`+strconv.Quote(root)+`,"hook_event_name":"Stop"}`), "agent", "hook", "Stop", "--host", "claude-code")
+			if blocked := strings.HasPrefix(stdout, `{"decision":"block"`); blocked != test.block || test.block && strings.Contains(stdout, passed) {
+				t.Errorf("reply %s", stdout)
+			}
+			for _, want := range test.want {
+				if !strings.Contains(stdout, want) {
+					t.Errorf("no %q in %s", want, stdout)
+				}
 			}
 		})
 	}
@@ -619,7 +712,7 @@ func TestAGTV1013OutsidePaths(t *testing.T) {
 	root := agentGoRepository(t)
 	start := strings.TrimSpace(affectedGit(t, root, "rev-parse", "HEAD"))
 	agentWrite(t, root, ".git/info/exclude", "local/\n")
-	recorded := []string{"a/a.go", "gone.go"}
+	recorded := []string{"a/a.go", "gone.go", ":(gone) \"b\".go"}
 	for i := range agentOutsidePaths {
 		recorded = append(recorded, fmt.Sprintf("local/%03d", i))
 		agentWrite(t, root, recorded[len(recorded)-1], "x")
@@ -628,9 +721,13 @@ func TestAGTV1013OutsidePaths(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// a/a.go is as committed and gone.go does not exist, so both edits were undone.
+	// An ignored file that is gone again is still an edit Git does not show.
+	if err := os.Remove(filepath.Join(root, "local", "000")); err != nil {
+		t.Fatal(err)
+	}
+	// a/a.go is as committed and the next two do not exist, so these edits were undone.
 	changes, err := repository.Changes(t.Context(), start, recorded)
-	if err != nil || !slices.Equal(changes.Outside, recorded[2:]) {
+	if err != nil || !slices.Equal(changes.Outside, recorded[3:]) {
 		t.Errorf("%d paths outside, error %v", len(changes.Outside), err)
 	}
 	agentWrite(t, root, "local/more", "x")
@@ -638,6 +735,14 @@ func TestAGTV1013OutsidePaths(t *testing.T) {
 	var coded *agenthook.CodedError
 	if !errors.As(err, &coded) || coded.Code != agenthook.ReasonPathsIncomplete {
 		t.Errorf("past the limit: error %v", err)
+	}
+	// Git does not show the removal of a file it was told to skip.
+	affectedGit(t, root, "update-index", "--skip-worktree", "a/a.go")
+	if err := os.Remove(filepath.Join(root, "a", "a.go")); err != nil {
+		t.Fatal(err)
+	}
+	if changes, err = repository.Changes(t.Context(), start, recorded[:3]); err != nil || !slices.Equal(changes.Outside, recorded[:1]) {
+		t.Errorf("a hidden removal: %q outside, error %v", changes.Outside, err)
 	}
 }
 

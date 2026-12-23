@@ -207,7 +207,8 @@ of every requirement below and the binding gate until this spec is promoted.
   run evidence store (RVD-V1-006, RVD-V1-007), which reports stored receipts in `flows status`
   and `test-evidence` and never feeds selection (RVD-V1-011), and the agent hook (AGT-V1-014
   and AGT-V1-018, decision 0603), which names changed paths and selected tests with no passing
-  receipt and never changes the plan.
+  receipt, decides from receipts whether the end of a turn is held open (AGT-V1-013), and never
+  changes the plan, the tests selected or a run.
 - `STR-V0-012`: Local and CI SHALL run the same binary code path. The CI profile adds only
   admission: planner and runner built outside the PR checkout from the reviewed pinned source
   (AFP-V0-013/028), the merge-queue backstop and the forward-qualification trip and kill switch

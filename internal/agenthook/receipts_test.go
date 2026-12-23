@@ -4,7 +4,6 @@ package agenthook
 
 import (
 	"errors"
-	"fmt"
 	"strings"
 	"testing"
 
@@ -52,10 +51,10 @@ func TestAGTV1014Receipts(t *testing.T) {
 		})}, &sessiontest.SourceIdentity{Tree: "t1"}, true},
 		{"whole passing run without outcomes", []sessiontest.Receipt{with(func(r *sessiontest.Receipt) {
 			r.Scope, r.ShardCount, r.Invocations = sessiontest.ScopeFull, 1, nil
-		})}, &sessiontest.SourceIdentity{Tree: "t1"}, false},
+		})}, &sessiontest.SourceIdentity{Tree: "t1"}, true},
 		{"whole narrowed run of this base", []sessiontest.Receipt{with(func(r *sessiontest.Receipt) {
 			r.ShardCount, r.Invocations = 1, nil
-		})}, &sessiontest.SourceIdentity{Tree: "t1"}, false},
+		})}, &sessiontest.SourceIdentity{Tree: "t1"}, true},
 		{"whole narrowed run of another base", []sessiontest.Receipt{with(func(r *sessiontest.Receipt) {
 			r.Base, r.ShardCount, r.Invocations = nextCommit, 1, nil
 		})}, &sessiontest.SourceIdentity{Tree: "t1"}, true},
@@ -71,10 +70,149 @@ func TestAGTV1014Receipts(t *testing.T) {
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
-			if got := pendingUnits([]string{unit}, startCommit, test.receipts, test.current)[unit]; got != test.pending {
-				t.Errorf("pending %v, want %v", got, test.pending)
+			if pending, _ := pendingUnits([]string{unit}, startCommit, test.receipts, test.current); pending[unit] != test.pending {
+				t.Errorf("pending %v, want %v", pending[unit], test.pending)
 			}
 		})
+	}
+}
+
+// ran is a receipt of one complete `corvint test` run of the plan on tree t1. outcomes are pairs of
+// a recorded unit and its outcome, all whole.
+func ran(outcomes ...string) sessiontest.Receipt {
+	receipt := passing("t1", "")
+	receipt.ShardCount, receipt.Tool = 1, "corvint test"
+	receipt.Invocations[0].Outcomes = nil
+	for i := 0; i < len(outcomes); i += 2 {
+		receipt.Invocations[0].Outcomes = append(receipt.Invocations[0].Outcomes,
+			sessiontest.Outcome{Unit: outcomes[i], Outcome: outcomes[i+1], Slice: sessiontest.SliceWhole})
+		if outcomes[i+1] != sessiontest.OutcomePass {
+			receipt.Result = "FAIL"
+		}
+	}
+	return receipt
+}
+
+// TestAGTV1014OnlyACoveringOutcomePasses gives a selected unit runs that recorded something else
+// than an outcome under its own ID. That a run of the plan passed proves nothing by itself.
+func TestAGTV1014OnlyACoveringOutcomePasses(t *testing.T) {
+	const (
+		pass, fail     = sessiontest.OutcomePass, "FAIL"
+		golang, vitest = "go:m/a", "typescript:vitest:web/w.test.ts"
+		python, driver = "python:pkg.mod", "driver:make:Makefile#check"
+	)
+	with := func(receipt sessiontest.Receipt, change func(*sessiontest.Receipt)) sessiontest.Receipt {
+		change(&receipt)
+		return receipt
+	}
+	contract := func(outcome string) sessiontest.Receipt {
+		return with(ran("vitest:web/w.test.ts", outcome), func(r *sessiontest.Receipt) { r.Invocations[0].Outcomes[0].Slice = "vitest@web" })
+	}
+	excluded := with(ran("go:m/b", pass), func(r *sessiontest.Receipt) { r.Excluded = []string{golang + ": no changed line reaches it"} })
+	tests := []struct {
+		name     string
+		unit     string
+		receipts []sessiontest.Receipt
+		pending  bool
+		// unrun says that the report names the unit as not run by corvint test.
+		unrun bool
+	}{
+		{"no outcome of its own", golang, []sessiontest.Receipt{ran("go:m/b", pass)}, true, true},
+		{"no outcome in a full run", golang, []sessiontest.Receipt{with(ran("go:m/b", pass), func(r *sessiontest.Receipt) { r.Scope = sessiontest.ScopeFull })}, true, true},
+		{"no outcome in a failed run", golang, []sessiontest.Receipt{ran("go:m/b", fail)}, true, false},
+		{"no outcome in a watch run", golang, []sessiontest.Receipt{with(ran("go:m/b", pass), func(r *sessiontest.Receipt) { r.Tool = sessiontest.ToolWatch })}, true, false},
+		{"no outcome, then a failure", golang, []sessiontest.Receipt{ran("go:m/b", pass), ran(golang, fail)}, true, false},
+		{"some of its tests in a watch run", golang, []sessiontest.Receipt{with(ran(golang, pass), func(r *sessiontest.Receipt) {
+			r.Tool, r.Invocations[0].Outcomes[0].Slice = sessiontest.ToolWatch, sessiontest.SliceSelected
+		})}, true, false},
+		{"no outcome after a pass", golang, []sessiontest.Receipt{ran(golang, pass), ran("go:m/b", pass)}, false, true},
+		{"a make target", driver, []sessiontest.Receipt{ran(golang, pass)}, true, true},
+		{"a make target without any run", driver, nil, true, true},
+		{"excluded with a reason", golang, []sessiontest.Receipt{excluded}, true, true},
+		{"excluded after a pass", golang, []sessiontest.Receipt{ran(golang, pass), excluded}, true, true},
+		{"another package excluded", golang, []sessiontest.Receipt{with(ran(golang, pass), func(r *sessiontest.Receipt) { r.Excluded = []string{golang + "b: x"} })}, false, false},
+		{"a language without a command", vitest, []sessiontest.Receipt{ran(golang, pass)}, true, true},
+		{"a language the ci profile leaves out", vitest, []sessiontest.Receipt{with(ran(golang, pass), func(r *sessiontest.Receipt) { r.RunnerProfile = sessiontest.ProfileCI })}, true, false},
+		{"its language passed", vitest, []sessiontest.Receipt{ran("declared:typescript", pass)}, false, false},
+		{"its language failed", vitest, []sessiontest.Receipt{ran("declared:typescript", fail)}, true, false},
+		{"its language passed, then failed", vitest, []sessiontest.Receipt{ran("declared:typescript", pass), ran("declared:typescript", fail)}, true, false},
+		{"its language failed, then passed", vitest, []sessiontest.Receipt{ran("declared:typescript", fail), ran("declared:typescript", pass)}, false, false},
+		{"another language passed", vitest, []sessiontest.Receipt{ran("declared:ruby", pass)}, true, true},
+		{"its file passed", vitest, []sessiontest.Receipt{contract(pass)}, false, false},
+		{"its file passed in one shard", vitest, []sessiontest.Receipt{with(contract(pass), func(r *sessiontest.Receipt) { r.ShardCount = 2 })}, true, false},
+		{"its file passed, then failed", vitest, []sessiontest.Receipt{contract(pass), contract(fail)}, true, false},
+		{"its runner instance passed", vitest, []sessiontest.Receipt{ran("declared:vitest@web", pass)}, false, false},
+		{"a test file that may be its own passed", python, []sessiontest.Receipt{ran("pytest:tests/test_mod.py", pass)}, true, false},
+		{"a test file that may be its own failed after a pass", python, []sessiontest.Receipt{ran("declared:python", pass), ran("pytest:tests/test_mod.py", fail)}, true, false},
+		{"a nested module failed beside its own pass", golang, []sessiontest.Receipt{ran(golang, pass, "go-module:nested", fail)}, false, false},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			pending, unrun := pendingUnits([]string{test.unit}, startCommit, test.receipts, &sessiontest.SourceIdentity{Tree: "t1"})
+			if pending[test.unit] != test.pending || test.pending && unrun[test.unit] != test.unrun {
+				t.Errorf("pending %v, not run %v, want %v, %v", pending[test.unit], unrun[test.unit], test.pending, test.unrun)
+			}
+		})
+	}
+}
+
+// TestAGTV1013TestsNotRunAreNamed selects a make target beside a package that passed. The turn is
+// held, once per tree, and no text says that the target passed.
+func TestAGTV1013TestsNotRunAreNamed(t *testing.T) {
+	const compact = `{"session_id":"s","hook_event_name":"SessionStart","source":"compact"}`
+	b := newBench(t)
+	b.store().Begin("s", startCommit, false)
+	b.repository.plan.Tests = append(b.repository.plan.Tests, Test{Unit: "driver:make:Makefile#check", Name: "Makefile#check", Path: "a/a.go"})
+	b.repository.receipts = []sessiontest.Receipt{ran("go:m/a", sessiontest.OutcomePass)}
+	compaction := b.run(HostClaudeCode, "SessionStart", compact)
+	if want := "corvint: 1 selected test pending, no receipt for this tree\n- Makefile#check (not run by corvint test)\n"; !strings.HasPrefix(compaction, want) {
+		t.Errorf("after compaction %q", compaction)
+	}
+	block, text := decision(t, b.run(HostClaudeCode, "Stop", claudeStop))
+	if !block || !strings.Contains(text, "\n- Makefile#check (not run by corvint test)\n- m/a\n") || strings.Contains(text, "every selected test") {
+		t.Errorf("block %v, text %q", block, text)
+	}
+	if again := b.run(HostClaudeCode, "Stop", claudeStop); again != "" {
+		t.Errorf("the same tree holds the turn again: %q", again)
+	}
+	// Two units of one name, of which corvint test runs one.
+	b.repository.plan.Tests[1].Name, b.repository.receipts, b.repository.changes.Digest = "m/a", nil, "d2"
+	if _, text = decision(t, b.run(HostClaudeCode, "Stop", claudeStop)); !strings.Contains(text, "\n- m/a (no receipt)\n") {
+		t.Errorf("text %q", text)
+	}
+}
+
+// TestAGTV1013FullRunIsNotEveryTest has a passing full run and no usable plan. Neither text says
+// that every test passed.
+func TestAGTV1013FullRunIsNotEveryTest(t *testing.T) {
+	b := newBench(t)
+	b.store().Begin("s", startCommit, false)
+	full := ran("go:m/a", sessiontest.OutcomePass)
+	full.Scope = sessiontest.ScopeFull
+	b.repository.receipts, b.repository.plan.Full = []sessiontest.Receipt{full}, "unowned-path"
+	compaction := b.run(HostClaudeCode, "SessionStart", `{"session_id":"s","hook_event_name":"SessionStart","source":"compact"}`)
+	block, text := decision(t, b.run(HostClaudeCode, "Stop", claudeStop))
+	if !block {
+		t.Error("an unknown selection does not hold the turn")
+	}
+	for _, report := range []string{compaction, text} {
+		if !strings.HasPrefix(report, "corvint: UNKNOWN, run all") || !strings.Contains(report, "\na full run of corvint test passed for this tree\nnot run by corvint test: make targets, CI jobs, ") ||
+			strings.Contains(report, "every test") || strings.Contains(report, "every selected test") {
+			t.Errorf("text %q", report)
+		}
+	}
+}
+
+// TestAGTV1018PartlyUnknownAfterCompaction has every selected test passed and one part of the
+// change that the plan could not judge.
+func TestAGTV1018PartlyUnknownAfterCompaction(t *testing.T) {
+	b := newBench(t)
+	b.store().Begin("s", startCommit, false)
+	b.repository.receipts = []sessiontest.Receipt{passing("t1", "go:m/a")}
+	b.repository.plan.Unknown = []string{"planted-code"}
+	text := b.run(HostClaudeCode, "SessionStart", `{"session_id":"s","hook_event_name":"SessionStart","source":"compact"}`)
+	if want := "corvint: no selected test pending, but the selection is partly unknown\npartly unknown: planted-code\n" + ignoredText + "\n"; text != want {
+		t.Errorf("text %q", text)
 	}
 }
 
@@ -88,7 +226,7 @@ func TestAGTV1014ReportNamesOpenPaths(t *testing.T) {
 	b.repository.pathUnits = map[string][]string{"a/a.go": {"go:m/a"}, "b/b.go": {"go:m/b"}}
 	b.repository.receipts = []sessiontest.Receipt{passing("t1", "go:m/b")}
 	_, text := decision(t, b.run(HostClaudeCode, "Stop", claudeStop))
-	want := "corvint: 2 tests selected for 2 changed paths since 111111111111\n- m/a (no receipt)\n- m/b\nno receipt for this tree:\n- a/a.go\nrun: corvint test --base " + startCommit
+	want := "corvint: 2 tests selected for 2 changed paths since 111111111111\n- m/a (no receipt)\n- m/b\nno receipt for this tree:\n- a/a.go\n" + ignoredText + "\nrun: corvint test --base " + startCommit
 	if text != want {
 		t.Errorf("text %q", text)
 	}
@@ -142,10 +280,14 @@ func TestAGTV1014UnprovenTree(t *testing.T) {
 				compaction := b.run(HostClaudeCode, "SessionStart", `{"session_id":"s","hook_event_name":"SessionStart","source":"compact"}`)
 				_, text := decision(t, b.run(HostClaudeCode, "Stop", claudeStop))
 				clean := test.reason == ""
-				if passed := strings.Contains(text, "passing receipt for this tree"); passed != clean {
+				counted := "every selected test has a passing receipt for this tree"
+				if plan == "unknown" {
+					counted = fullRunText
+				}
+				if strings.Contains(text, counted) != clean {
 					t.Errorf("end of turn %q", text)
 				}
-				if quiet := compaction == "" || strings.Contains(compaction, "passing receipt for this tree"); quiet != clean {
+				if quiet := compaction == "" || strings.Contains(compaction, fullRunText); quiet != clean {
 					t.Errorf("after compaction %q", compaction)
 				}
 				if clean {
@@ -187,6 +329,11 @@ func TestAGTV1013PassedTestsDoNotHoldTheTurn(t *testing.T) {
 		{"no receipt counts", func(b *bench) {
 			b.repository.receiptErr = &CodedError{Code: ReasonReceiptsNotAccountable}
 		}, true, "(no receipt counts)"},
+		{"a make target", func(b *bench) {
+			b.repository.plan.Tests = append(b.repository.plan.Tests, Test{Unit: "driver:make:Makefile#check", Name: "Makefile#check", Path: "a/a.go"})
+		}, true, "- Makefile#check (not run by corvint test)"},
+		{"partly unknown", func(b *bench) { b.repository.plan.Unknown = []string{"planted-code"} }, true,
+			"partly unknown: planted-code\nevery selected test has a passing receipt for this tree, but the selection is partly unknown\n"},
 		{"no test selected", func(b *bench) { b.repository.plan.Tests = nil }, true, "0 tests selected"},
 		{"unknown", func(b *bench) {
 			b.repository.plan.Full, b.repository.receipts = "unowned-path", []sessiontest.Receipt{full}
@@ -207,8 +354,9 @@ func TestAGTV1013PassedTestsDoNotHoldTheTurn(t *testing.T) {
 	}
 }
 
-// TestAGTV1014IgnoredFilesAreNamed has a tree with ignored files. Every report that counts a
-// receipt says once that they were not checked, and no other report does.
+// TestAGTV1014IgnoredFilesAreNamed reads the sentence that ignored files were not checked. Every
+// report that counts a receipt says it once, whether or not the tree still has such a file, and no
+// other report does.
 func TestAGTV1014IgnoredFilesAreNamed(t *testing.T) {
 	both := passing("t1", "go:m/a")
 	both.Invocations = append(both.Invocations, passing("t1", "go:m/b").Invocations...)
@@ -225,30 +373,25 @@ func TestAGTV1014IgnoredFilesAreNamed(t *testing.T) {
 		{"every test passed", []sessiontest.Receipt{both}, "", true, false},
 		{"one test passed", []sessiontest.Receipt{passing("t1", "go:m/a")}, "", true, true},
 		{"no receipt", nil, "", false, false},
-		{"unknown after a full run", []sessiontest.Receipt{full}, "unowned-path", true, false},
+		{"unknown after a full run", []sessiontest.Receipt{full}, "unowned-path", true, true},
 		{"unknown", nil, "unowned-path", false, false},
 	}
 	for _, test := range tests {
-		for _, ignored := range []bool{true, false} {
-			t.Run(fmt.Sprintf("%s/%v", test.name, ignored), func(t *testing.T) {
-				b := newBench(t)
-				b.store().Begin("s", startCommit, false)
-				b.repository.plan = Plan{Full: test.full, Tests: []Test{{Unit: "go:m/a", Name: "m/a", Path: "a/a.go"}, {Unit: "go:m/b", Name: "m/b", Path: "a/a.go"}}}
-				b.repository.receipts, b.repository.ignored = test.receipts, ignored
-				compaction := b.run(HostClaudeCode, "SessionStart", compact)
-				_, stop := decision(t, b.run(HostClaudeCode, "Stop", claudeStop))
-				count := func(text string) int { return strings.Count(text, "\n"+ignoredText) }
-				want := func(named bool) int {
-					if named && ignored {
-						return 1
-					}
-					return 0
-				}
-				if count(stop) != want(test.stop) || count(compaction) != want(test.compaction) {
-					t.Errorf("end of turn %q, after compaction %q", stop, compaction)
-				}
-			})
-		}
+		t.Run(test.name, func(t *testing.T) {
+			b := newBench(t)
+			b.store().Begin("s", startCommit, false)
+			b.repository.plan = Plan{Full: test.full, Tests: []Test{{Unit: "go:m/a", Name: "m/a", Path: "a/a.go"}, {Unit: "go:m/b", Name: "m/b", Path: "a/a.go"}}}
+			b.repository.receipts = test.receipts
+			compaction := b.run(HostClaudeCode, "SessionStart", compact)
+			_, stop := decision(t, b.run(HostClaudeCode, "Stop", claudeStop))
+			named := func(text string, want bool) bool {
+				count := strings.Count(text, "\n"+ignoredText)
+				return want && count == 1 || !want && count == 0
+			}
+			if !named(stop, test.stop) || !named(compaction, test.compaction) {
+				t.Errorf("end of turn %q, after compaction %q", stop, compaction)
+			}
+		})
 	}
 }
 

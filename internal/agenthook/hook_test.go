@@ -408,7 +408,7 @@ func TestAGTV1018Compaction(t *testing.T) {
 			b.store().Begin(test.session, startCommit, false)
 			b.repository.plan.Tests = append(b.repository.plan.Tests, Test{Unit: "go:m/b", Name: "m/b", Path: "b/b.go"})
 			b.repository.receipts = []sessiontest.Receipt{passing("t1", "go:m/b")}
-			want := "corvint: 1 selected test pending, no receipt for this tree\n- m/a\nrun: corvint test --base " + startCommit + "\n"
+			want := "corvint: 1 selected test pending, no receipt for this tree\n- m/a\n" + ignoredText + "\nrun: corvint test --base " + startCommit + "\n"
 			if output := b.fixture(test.host, test.event, test.file); output != want {
 				t.Errorf("output %q", output)
 			}

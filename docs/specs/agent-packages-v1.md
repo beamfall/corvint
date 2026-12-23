@@ -247,10 +247,24 @@ the plan is not trustworthy.
   printed by the host's own mechanism.
 - Every selected test passed (accepted by the owner 2026-12-22, V1-5840): when at least one test was
   selected and every selected test has a passing receipt that counts for the current tree
-  (AGT-V1-014), the hook MUST NOT return a block decision. On Claude Code and Codex the report is then
-  returned as `systemMessage`, which both hosts show to the user. Nothing else changes: with no
+  (AGT-V1-014), the hook MUST NOT return a block decision. Nothing else changes: with no
   test selected, with "UNKNOWN, run all" or with a selected test without a receipt that counts, the
   block decision above stands, and changes made before the session began are still session changes.
+- Delivery of the report that does not block (chosen by the builder, V1-5840, not an owner decision):
+  Claude Code and Codex get it as `systemMessage`, which both hosts show to the user.
+- Clarification (V1-5840 review, not an owner decision), the strict reading of "every selected test
+  passed":
+  - A selected test has passed only when an outcome that covers it passed: its own outcome, or the
+    `declared:<language>` run that stands for it. The newest receipt that says anything about the
+    test decides, so a later FAIL of that language withdraws an earlier PASS. That a run of the whole
+    plan passed proves nothing about a test the run has no outcome for.
+  - `corvint test` does not run make targets, CI jobs, tests of a language declared without a command
+    or tests that `--line-index` leaves out. These have not passed. They hold the turn as any other
+    selected test does, and the report MUST name them as "not run by corvint test".
+  - A plan with a part it could not judge does not count as "every selected test passed", so it holds
+    the turn and the report names that part.
+  - After a full run the "UNKNOWN, run all" report MUST say that a full run of `corvint test` passed and
+    what such a run leaves out, not that every test passed.
 - An unknown `CORVINT_SELECTION` value MUST give "UNKNOWN, run all" with a reason naming the value;
   the hook does not exit 2 (R13).
 - The report uses `corvint affected` and test receipts only, not `review` (contradiction 9 below).
@@ -267,6 +281,15 @@ Claude Code (F1); that delivery is superseded.
 - WHEN the end-of-turn hook already returned a block decision and the next `Stop` payload has
   `stop_hook_active` true, or the working tree is unchanged since the last nudge
 - THEN the hook returns no block decision and the turn ends
+
+**Scenario: Selected test that corvint test does not run**
+- WHEN every selected package passed and a make target or a CI job is selected too
+- THEN the hook returns the block decision once for this tree, and the report names the target as "not run by
+  corvint test"
+
+**Scenario: Language suite passed, then failed**
+- WHEN a selected test file is covered by its declared language suite, which passed and then failed on the same tree
+- THEN the hook returns the block decision and the report names the file
 
 **Scenario: Every selected test passed**
 - WHEN files changed, at least one test is selected and every selected test has a passing receipt that
@@ -293,12 +316,17 @@ this requirement cannot be qualified. (The earlier title was "Edits whose tests 
 
 Ignored files (owner choice b, accepted 2026-12-22, V1-5840). A Git-ignored file outside Corvint's
 own files does not stop a receipt from counting. A receipt does not record such a file, so a change to
-it after the run is not detected. A report that counts a receipt while the tree has one MUST say in one
+it after the run is not detected. A report that counts a receipt MUST say in one
 short sentence that Git-ignored files were not checked, and MUST NOT say or imply that everything was
 checked. This covers ignored files only. An edited path in session state that is itself ignored is an
 edit Git does not show, and the strict rule below applies to it. Earlier rule, superseded: no
 receipt counted while the tree had an ignored file, so a repository with `node_modules` never had
 one that counted.
+
+Clarification (V1-5840 review, not an owner decision). The sentence is said whenever a receipt counts,
+also when the tree has no ignored file at the end of the turn: the run may have had one that was removed
+since, and a receipt does not record that. An edited path in session state that Git ignores stays under
+the strict rule when its file is gone.
 
 Implementation note (V1-5830): a receipt records a commit and the changed paths Git reports, so it
 can count only when those account for the working tree apart from its ignored files. No receipt counts
@@ -316,7 +344,7 @@ all" report counts only a full run and says "no receipt of a full run for this t
 
 **Scenario: Repository with ignored files**
 - WHEN the selected tests passed in a repository with `node_modules`, whether or not a file in it changed
-  after the run
+  after the run or all of them were removed
 - THEN the receipt counts and the report says that Git-ignored files were not checked
 
 **Scenario: Hidden change beside ignored files**
@@ -363,6 +391,10 @@ only the selected tests with no passing receipt for the session's changes, or no
 pending. On Claude Code and Codex it MUST run on `SessionStart` with source `compact`, whose output
 reaches the model, not on `PostCompact` (earlier wording, superseded). The Codex source value is
 NOT_VERIFIED.
+
+Clarification (V1-5840 review, not an owner decision). "Pending" is read as in AGT-V1-013: a selected
+test that `corvint test` does not run is pending and marked so, and a part of the change that the plan
+could not judge is restated even when no selected test is pending.
 
 **Scenario: Pending tests survive compaction**
 - WHEN compaction happens with three selected tests not yet run
@@ -667,8 +699,8 @@ vocabulary no longer applies.
 
 | Requirement | Task | Implementation | Evidence |
 |---|---|---|---|
-| AGT-V1-003, AGT-V1-009, AGT-V1-012, AGT-V1-013, AGT-V1-015 to AGT-V1-022 | 4 | `internal/agenthook/`, `cmd/corvint/agent.go`, `cmd/corvint/agent_hook.go`, `cmd/corvint/agent_planner_unix.go`, `cmd/corvint/agent_planner_other.go`, `cmd/corvint/agent_doctor.go` | `TestAGTV1003ArgumentRefusals`, `TestAGTV1003HookExitCode`, `TestAGTV1009DoctorChecks`, `TestAGTV1012AfterEditRecordsOnlyPathsInside`, `TestAGTV1013ReportMatchesAffected`, `TestAGTV1013PassedTestsDoNotHoldTheTurn`, `TestAGTV1015NoProcessSurvives`, `TestAGTV1016TruncationAndScreen`, `TestAGTV1017ReadinessLine`, `TestAGTV1018Compaction`, `TestAGTV1020Instructions`, `TestAGTV1021KillSwitch`, `TestAGTV1022HooksLeaveTheRepositoryAlone`; no real agent run |
-| AGT-V1-014 | 5 | `internal/agenthook/receipts.go` | `TestAGTV1014Receipts`, `TestAGTV1014UnprovenTree`, `TestAGTV1014ReportNamesOpenPaths`, `TestAGTV1014UnknownCountsFullRuns`, `TestAGTV1014IgnoredFilesAreNamed`, `TestAGTV1014IgnoredFiles`, `TestAGTV1014ReceiptFlag` |
+| AGT-V1-003, AGT-V1-009, AGT-V1-012, AGT-V1-013, AGT-V1-015 to AGT-V1-022 | 4 | `internal/agenthook/`, `cmd/corvint/agent.go`, `cmd/corvint/agent_hook.go`, `cmd/corvint/agent_planner_unix.go`, `cmd/corvint/agent_planner_other.go`, `cmd/corvint/agent_doctor.go` | `TestAGTV1003ArgumentRefusals`, `TestAGTV1003HookExitCode`, `TestAGTV1009DoctorChecks`, `TestAGTV1012AfterEditRecordsOnlyPathsInside`, `TestAGTV1013ReportMatchesAffected`, `TestAGTV1013PassedTestsDoNotHoldTheTurn`, `TestAGTV1013TestsNotRunAreNamed`, `TestAGTV1013FullRunIsNotEveryTest`, `TestAGTV1013UnitsNotRunHoldTheTurn`, `TestAGTV1015NoProcessSurvives`, `TestAGTV1016TruncationAndScreen`, `TestAGTV1017ReadinessLine`, `TestAGTV1018Compaction`, `TestAGTV1018PartlyUnknownAfterCompaction`, `TestAGTV1020Instructions`, `TestAGTV1021KillSwitch`, `TestAGTV1022HooksLeaveTheRepositoryAlone`; no real agent run |
+| AGT-V1-014 | 5 | `internal/agenthook/receipts.go`, `internal/sessiontest/covers.go` | `TestAGTV1014Receipts`, `TestAGTV1014OnlyACoveringOutcomePasses`, `TestAGTV1014OutcomeCovers`, `TestAGTV1014UnprovenTree`, `TestAGTV1014ReportNamesOpenPaths`, `TestAGTV1014UnknownCountsFullRuns`, `TestAGTV1014IgnoredFilesAreNamed`, `TestAGTV1014IgnoredFiles`, `TestAGTV1014ReceiptFlag` |
 | AGT-V1-002, AGT-V1-004, AGT-V1-005, AGT-V1-007, AGT-V1-008, AGT-V1-010, AGT-V1-011 | 6 | binary side only: the manifest and doctor's trust step; packages not started | `TestAGTV1004Manifest`, `TestAGTV1008DoctorNamesTheCodexTrustStep`, `TestAGTV1010ManifestServers`; packages `NOT_RUN` |
 | AGT-V1-029 | 7 | not started | `NOT_RUN` |
 | AGT-V1-001, AGT-V1-006, AGT-V1-023 to AGT-V1-026 | 8 | the range notice of AGT-V1-006 in the binary; the rest not started | `TestAGTV1006VersionOutOfRange`, `TestAGTV1006Range`; qualification `NOT_RUN` |

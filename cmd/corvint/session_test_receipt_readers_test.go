@@ -368,7 +368,8 @@ func TestSTRV0011ReceiptsHaveNoOtherReader(t *testing.T) {
 		// AGT-V1-014 (accepted, decision 0603): the agent hook names in its report the changed
 		// paths with no passing receipt for the current tree. The tests it lists come from
 		// corvint affected alone; after a compaction it lists only those of them with no such
-		// receipt (AGT-V1-018). No receipt changes the plan or a run.
+		// receipt (AGT-V1-018). Receipts also decide whether the end of a turn is held open
+		// (AGT-V1-013, V1-5840). No receipt changes the plan, the tests selected or a run.
 		"cmd/corvint/agent_hook.go agentRepository.Receipts Receipt",
 		"internal/agenthook/hook.go Repository Receipt",
 		"internal/agenthook/receipts.go DecodeReceipts Receipt",
