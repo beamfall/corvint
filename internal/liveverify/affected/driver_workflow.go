@@ -370,6 +370,11 @@ func (p *driverYAMLParser) value(text string, parent int, mapValue bool) (*drive
 		if p.at < len(p.lines) {
 			next := p.lines[p.at]
 			if next.indent > parent {
+				if mapValue && p.plainLine(parent) {
+					p.lines[p.at].block = true
+					p.at++
+					return &driverYAML{scalar: next.text}, nil
+				}
 				return p.block(next.indent)
 			}
 			if mapValue && next.indent == parent && driverYAMLItem(next.text) {
@@ -445,7 +450,25 @@ func (p *driverYAMLParser) value(text string, parent int, mapValue bool) (*drive
 	return &driverYAML{scalar: driverYAMLUnquote(joined)}, nil
 }
 
+// plainLine reports that the current line is a whole plain scalar, the value of
+// the key above it (`issues:` then `write` on the next line, AFP-V0-121): it is
+// no sequence item, has no key and no indicator, and no deeper line follows.
+func (p *driverYAMLParser) plainLine(parent int) bool {
+	text := p.lines[p.at].text
+	if _, _, isKey := driverYAMLKey(text); isKey || driverYAMLItem(text) || strings.IndexByte("&*!|>[]{},\"'%@`?#:", text[0]) >= 0 {
+		return false
+	}
+	for _, line := range p.lines[p.at+1:] {
+		if line.text != "" {
+			return line.indent <= parent
+		}
+	}
+	return true
+}
+
 // flow reads a flow collection that may span lines until its brackets close.
+// The closing bracket may stand alone in the column of the key that opens the
+// collection (AFP-V0-121); every other line is deeper.
 func (p *driverYAMLParser) flow(text string, parent int, open, close byte) (string, error) {
 	collected := text
 	for {
@@ -454,7 +477,10 @@ func (p *driverYAMLParser) flow(text string, parent int, open, close byte) (stri
 		} else if depth < 0 {
 			return "", errDriverYAML
 		}
-		if p.at >= len(p.lines) || p.lines[p.at].text != "" && p.lines[p.at].indent <= parent {
+		if p.at >= len(p.lines) {
+			return "", errDriverYAML
+		}
+		if line := p.lines[p.at]; line.text != "" && line.indent <= parent && (line.indent < parent || line.text != string(close)) {
 			return "", errDriverYAML
 		}
 		collected += " " + p.lines[p.at].text
