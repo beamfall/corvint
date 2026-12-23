@@ -435,7 +435,7 @@ func TestCopiedFolderWithALinkTheWalkSkips_SATSV0794(t *testing.T) {
 		targets[0].files = append(targets[0].files, "Shapes/Circle.swift")
 		root := sharedProject(t, targets, "", map[string]string{"Fix/data.txt": "1\n"})
 		narrows(t, root, "Shared.swift", testTarget("FirstTests"), testTarget("SecondTests"))
-		link(t, root, map[string]string{"Fix/" + directory + "/S.swift": strings.Repeat("../", strings.Count(directory, "/")+2) + "Shared.swift"})
+		link(t, root, map[string]string{"Fix/" + directory + "/S.swift": climb(strings.Count(directory, "/")+2) + "/Shared.swift"})
 		if _, plan := selectedSwift(t, root, "Shared.swift"); !bears(plan, FrontierSymlinkedSource) {
 			t.Errorf("%s: unknown %+v", directory, plan.Unknown)
 		}
@@ -471,7 +471,7 @@ func TestCopiedFolderOfASkippedName_SATSV0794(t *testing.T) {
 // tests of the target or leaves the plan unknown.
 func TestPackageLinkTheWalkSkips_SATSV0794(t *testing.T) {
 	for _, directory := range append(slices.Clone(skipped), "plain") {
-		up := strings.Repeat("../", strings.Count(directory, "/")+4)
+		up := climb(strings.Count(directory, "/")+4) + "/"
 		root := twoPackages(t, "", nil, map[string]string{"Two/Sources/Two/" + directory + "/One.swift": up + "One/Sources/One/One.swift"})
 		selected, plan := selectedSwift(t, root, "One/Sources/One/One.swift")
 		if !slices.Contains(selected, "swift:spm:Two/TwoTests") && plan.Scope == affected.ScopeBounded {

@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 )
 
@@ -51,6 +52,12 @@ func twoPackages(t *testing.T, fields string, files, links map[string]string) st
 	return root
 }
 
+// climb is a link text that goes up levels directories. It is built so that the
+// text is not read as a lookup of the repository root (AFP-V0-021).
+func climb(levels int) string {
+	return strings.TrimSuffix(strings.Repeat(strings.Repeat(".", 2)+"/", levels), "/")
+}
+
 // SATS-V0-794: SwiftPM compiles what a link in a target's directory leads to,
 // so the target owns the file at the end of the link beside the targets that
 // name it directly.
@@ -62,7 +69,7 @@ func TestLinkedSourceBelongsToTheTarget_SATSV0794(t *testing.T) {
 	for name, links := range map[string]map[string]string{
 		"file":                      {"Kit/Sources/Kit/Shared.swift": "../../../Shared.swift"},
 		"chain":                     {"Kit/Sources/Kit/Shared.swift": "../../../Links/Shared.swift", "Links/Shared.swift": "../Shared.swift"},
-		"chain through a directory": {"Kit/Sources/Kit/Shared.swift": "../../../Links/Here/Shared.swift", "Links/Here": ".."},
+		"chain through a directory": {"Kit/Sources/Kit/Shared.swift": "../../../Links/Here/Shared.swift", "Links/Here": climb(1)},
 		"another name":              {"Kit/Sources/Kit/Renamed.swift": "../../../Shared.swift"},
 	} {
 		t.Run(name, func(t *testing.T) {

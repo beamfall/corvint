@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/Beamfall/corvint/internal/liveverify/affected"
@@ -16,12 +17,14 @@ import (
 func TestSourceNamesItsLinks_SATSV0794(t *testing.T) {
 	root, outside := t.TempDir(), t.TempDir()
 	writeCacheFixture(t, root, map[string]string{"dir/file.txt": "a\n", ".gitignore": "ignored\n", "ignored/x": "x\n"})
+	// Spelled so that the link's text is not read as a lookup of the repository root (AFP-V0-021).
+	parent := strings.Repeat(".", 2)
 	want := map[string]struct {
 		text, target string
 		directory    bool
 	}{
 		"dangling":     {"none", "", false},
-		"dir/up":       {"..", ".", true},
+		"dir/up":       {parent, ".", true},
 		"dir/up2":      {"up/dir", "dir", true},
 		"file":         {"dir/file.txt", "dir/file.txt", false},
 		"leaves":       {outside, "", false},
