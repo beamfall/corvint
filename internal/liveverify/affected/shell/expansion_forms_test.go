@@ -331,6 +331,76 @@ func TestMessageIsHeldByItsFunction_AFPV0783(t *testing.T) {
 	}
 }
 
+// AFP-V0-783: a file whose text does not show where a function's output goes
+// may open the name the function prints, so the test is selected.
+func TestCapturedOutputNamesItsFile_AFPV0783(t *testing.T) {
+	const (
+		value    = "F=oldata/x.sh\n"
+		emit     = value + "emit() { echo \"${F/o?d/d}\"; }\n"
+		captured = emit + "now() { date; }\nY=$(now)\n"
+		errors   = value + "g() { echo \"${F/o?d/d}\"; }\nf() { g >&2; }\n"
+		tool     = "bash ci/tool.sh"
+	)
+	for name, files := range map[string][2]string{
+		"errors of a callee, substituted":      {errors + "X=$(f 2>&1)\ncat \"$X\""},
+		"errors of a callee, to a file":        {errors + "f 2>l.txt\ncat \"$(cat l.txt)\""},
+		"errors of a callee, piped":            {errors + "f 2>&1 | xargs cat"},
+		"errors of a function named in part":   {value + "do_f() { echo \"${F/o?d/d}\" >&2; }\ncat \"$(do_$1 2>&1)\""},
+		"errors of a computed command":         {value + "f() { echo \"${F/o?d/d}\" >&2; }\ncat \"$(\"${1:-f}\" 2>&1)\""},
+		"subshell body":                        {value + "emit() ( echo \"${F/o?d/d}\" )\ncat \"$(emit)\""},
+		"conditional body":                     {value + "emit() if true; then echo \"${F/o?d/d}\"; fi\ncat \"$(emit)\""},
+		"callee with a subshell body":          {value + "emit() ( echo \"${F/o?d/d}\" )\ng() { emit; }\ncat \"$(g)\""},
+		"callee with a conditional body":       {value + "emit() if true; then echo \"${F/o?d/d}\"; fi\ng() { emit; }\ncat \"$(g)\""},
+		"sourced library":                      {". ci/lib.sh\ncat \"$(emit)\"", captured},
+		"sourced library, no capture":          {". ci/lib.sh\ncat \"$(emit)\"", emit},
+		"sourced library that runs a command":  {". ci/lib.sh\ncat \"$(emit)\"", captured + "date\n"},
+		"library a command string sources":     {"bash -c '. ci/lib.sh; cat \"$(emit)\"'", captured + "date\n"},
+		"function a sourced library calls":     {captured + ". ci/lib.sh", "cat \"$(emit)\"\n"},
+		"eval":                                 {captured + "eval 'x=$(emit)'\ncat \"$x\""},
+		"eval, escaped":                        {captured + "eval \"x=\\$(emit)\"\ncat \"$x\""},
+		"eval, no capture":                     {emit + "eval 'x=$(emit)'\ncat \"$x\""},
+		"trap":                                 {captured + "trap 'cat \"$(emit)\"' EXIT"},
+		"listed functions":                     {captured + "for f in $(compgen -A function em); do cat \"$($f)\"; done"},
+		"default":                              {captured + "X=$(\"${1:-emit}\")\ncat \"$X\""},
+		"default, no capture":                  {emit + "X=$(\"${1:-emit}\")\ncat \"$X\""},
+		"braces":                               {captured + "cat \"$(e{mit,})\""},
+		"substituted name":                     {captured + "cat \"$($(echo emit))\""},
+		"tool that runs its arguments":         {"cat \"$(" + tool + " emit)\"", captured + "\"$@\"\n"},
+		"tool that runs its arguments, no use": {"cat \"$(" + tool + " emit)\"", emit + "\"$@\"\n"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			root := t.TempDir()
+			write(t, root, "data/x.sh", "x\n")
+			write(t, root, "ci/run_test.sh", "#!/usr/bin/env bash\n"+files[0]+"\n")
+			write(t, root, "ci/other_test.sh", "#!/usr/bin/env bash\ndate\n")
+			if files[1] != "" {
+				library := "ci/lib.sh"
+				if strings.Contains(files[0], tool) {
+					library = "ci/tool.sh"
+				}
+				write(t, root, library, files[1])
+			}
+			got := affected.Select(build(t, root), []string{"data/x.sh"}).SelectedTests()
+			if want := []string{"ci/run_test.sh"}; !slices.Equal(got, want) {
+				t.Errorf("selected %q, want %q", got, want)
+			}
+		})
+	}
+}
+
+// AFP-V0-783: a command whose text names a program in part, and a library that
+// only the file itself runs, leave the exception for a message as it is.
+func TestSpelledCommandsKeepMessages_AFPV0783(t *testing.T) {
+	const message = "F=oldata/x.txt\nfail() { echo \"${F/o?d/d}\" >&2; }\nnow() { date; }\nY=$(now)\nfail\n"
+	for _, text := range []string{"", "\"$ROOT/bin/tool\" a\n", "command date\n", "if [ -n \"$1\" ]; then date; fi\n"} {
+		root := t.TempDir()
+		write(t, root, "ci/run_test.sh", "#!/usr/bin/env bash\n"+message+text)
+		if got := unitOf(t, units(t, root), "ci/run_test.sh").UnboundedReads; got != "" {
+			t.Errorf("%q: unbounded reads %q, want none", text, got)
+		}
+	}
+}
+
 // AFP-V0-783: where a bound cuts the values of a word, each changing expansion
 // is read alone. One that may give a new file name holds the file; one that
 // only takes a name out of a value that spells it reads as the value does.

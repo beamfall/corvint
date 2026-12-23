@@ -16,6 +16,7 @@ package shell
 
 import (
 	"context"
+	"maps"
 	"path"
 	"regexp"
 	"slices"
@@ -179,6 +180,7 @@ func (language Language) UnitsSource(root *affected.Source) (affected.Result, er
 	}
 	frontier, built, toolchainOnly := map[string]bool{}, map[string]computedNames{}, map[string]bool{}
 	units := make([]affected.Unit, 0, len(files))
+	sources := map[string]bool{}
 	for _, relative := range files {
 		unit := affected.Unit{ID: "shell:" + relative}
 		body, readErr := root.Read(relative)
@@ -194,12 +196,25 @@ func (language Language) UnitsSource(root *affected.Source) (affected.Result, er
 			units = append(units, foreignFrontier(unit, len(foreign) > 0))
 			continue
 		}
-		unit, names, dynamic := observe(relative, string(body), known)
+		unit, names, dynamic := observeSourced(relative, string(body), known, sources, false)
 		toolchainOnly[relative] = !dynamic
 		if !names.empty() {
 			built[relative] = names
 		}
 		units = append(units, foreignFrontier(unit, len(foreign) > 0))
+	}
+	// A file another one sources is read again, for that file may call its
+	// functions (AFP-V0-783).
+	for index, unit := range units {
+		if !sources[unit.ID] {
+			continue
+		}
+		relative := strings.TrimPrefix(unit.ID, "shell:")
+		if body, err := root.Read(relative); err == nil && utf8.Valid(body) {
+			unit, _, dynamic := observeSourced(relative, string(body), known, sources, true)
+			toolchainOnly[relative] = !dynamic
+			units[index] = foreignFrontier(unit, len(foreign) > 0)
+		}
 	}
 	sort.Slice(units, func(left, right int) bool { return units[left].ID < units[right].ID })
 	applyForeignCallers(root, units, built, frontier)
@@ -261,6 +276,12 @@ func foreignFrontier(unit affected.Unit, foreign bool) affected.Unit {
 // builds without a resolvable literal (TSP-V0-960) and whether a source it
 // runs is dynamic, which a toolchain test's UnboundedReads does not show.
 func observe(relative, text string, known map[string]bool) (affected.Unit, computedNames, bool) {
+	return observeSourced(relative, text, known, map[string]bool{}, false)
+}
+
+// observeSourced is observe for a file that another one sources where sourced
+// is set. It adds to sources the ID of each unit the file itself sources.
+func observeSourced(relative, text string, known, sources map[string]bool, sourced bool) (affected.Unit, computedNames, bool) {
 	parsed := parse(text)
 	resolve := newResolver(relative, parsed.commands)
 	resolve.text = text
@@ -275,6 +296,7 @@ func observe(relative, text string, known map[string]bool) (affected.Unit, compu
 		unit.Sources = []string{relative}
 	}
 	edges := map[string]bool{}
+	sourcedHere := map[string]bool{}
 	unitFrontier := map[string]bool{}
 	toolchain, dynamic, treeWalk := false, false, false
 	// contentWalk marks a tree walk that is no admitted name-listing read
@@ -384,11 +406,11 @@ func observe(relative, text string, known map[string]bool) (affected.Unit, compu
 				// A source no literal, fresh directory or checked host guard resolves is dynamic,
 				// an environment-named one (`. "$ENVFILE"`) included: nothing in
 				// the file bounds what the caller's value names (AFP-V0-2953).
-				if len(args) == 0 || !in.resolve.link(unquote(args[0]), nil, known, edges) && !freshDirectorySource(resolve, parsed, text, index, unquote(args[0])) && !hostEnvironmentSource(resolve, parsed, text, index) {
+				if len(args) == 0 || !in.resolve.link(unquote(args[0]), nil, known, sourcedHere) && !freshDirectorySource(resolve, parsed, text, index, unquote(args[0])) && !hostEnvironmentSource(resolve, parsed, text, index) {
 					dynamic = true
 				}
 			case word == "load" && loads:
-				if len(args) == 0 || !in.resolve.link(unquote(args[0]), []string{"", ".bash"}, known, edges) {
+				if len(args) == 0 || !in.resolve.link(unquote(args[0]), []string{"", ".bash"}, known, sourcedHere) {
 					dynamic = true
 				}
 			case runsShell(word, in):
@@ -458,6 +480,8 @@ func observe(relative, text string, known map[string]bool) (affected.Unit, compu
 	}
 	firstLine, _, _ := strings.Cut(text, "\n")
 	listings := nameListingAdmitted(parsed, firstLine, test)
+	maps.Copy(edges, sourcedHere)
+	maps.Copy(sources, sourcedHere)
 	delete(edges, unit.ID)
 	unit.Imports = sortedKeys(edges)
 	unit.UnprovenImports = len(edges) != 0
@@ -487,7 +511,7 @@ func observe(relative, text string, known map[string]bool) (affected.Unit, compu
 		unit.UnboundedNamesOnly = listings && !contentWalk
 	}
 	unit.PlacesFileNames = placesFileNames(commands, len(parsed.commands), resolve.placement(test && !strings.HasSuffix(relative, ".bats")))
-	tokens, globs, listed, held := pathTokens(parsed, values, temp, test, !redefinesUtilities(parsed, text), listings)
+	tokens, globs, listed, held := pathTokens(parsed, values, temp, test, !redefinesUtilities(parsed, text), listings, sourced || !executesAtTopLevel(parsed.commands))
 	if held && unit.UnboundedReads == "" {
 		// A path the file changes in a way the model does not work out may
 		// name any file (AFP-V0-783).
@@ -1833,8 +1857,9 @@ var valueOpener = regexp.MustCompile(`\$\{` + valueParameter + `:?[-=+]`)
 // (AFP-V0-9977).
 //
 // unknown reports a word that may name a file (opens) and changes a path the
-// file gives in a way the model does not work out (changedReads).
-func pathTokens(parsed script, values map[string][]string, temp map[string]bool, test, utilities, listings bool) (paths, pathGlobs, listed map[string]bool, unknown bool) {
+// file gives in a way the model does not work out (changedReads). sourced
+// reports that another file may call the functions of this one.
+func pathTokens(parsed script, values map[string][]string, temp map[string]bool, test, utilities, listings, sourced bool) (paths, pathGlobs, listed map[string]bool, unknown bool) {
 	tokens, globs := map[string]bool{}, map[string]bool{}
 	content, names := map[string]bool{}, map[string]bool{}
 	held := content
@@ -1859,7 +1884,7 @@ func pathTokens(parsed script, values map[string][]string, temp map[string]bool,
 	scoped := parsed
 	scoped.commands = scopes.commands(parsed)
 	values = settledValues(joinedLists(scopes.values(scoped.commands)))
-	assigned := assignedNames(scoped)
+	assigned := assignedNames(scoped, sourced)
 	reads := changedReads{values: values, changing: changingNames(values), alone: map[string]changedWord{}, budget: new(int)}
 	*reads.budget = maxReachedTexts
 	reads.keys = slices.ContainsFunc(scoped.commands, func(cmd command) bool {

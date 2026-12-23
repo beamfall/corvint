@@ -214,8 +214,8 @@ accepted before promotion.
   comment, and a string literal that is a statement of its own, launches nothing unless it holds
   a doctest example (`>>>`); a module that does not tokenize is read whole. A module is launched by
   an option that ends in `m`, by `run_module`, `import_module`, `find_spec` or `__import__`, or by
-  an import in the text after `-c`, where every name of `import a, b` counts, and PKG and PKG.MOD
-  for each MOD of `from PKG import MOD`. A dotted token counts as one too. No launching call is
+  an import in the text after `-c`, where every name of `import a, b` counts, PKG of `from PKG`
+  whatever follows it, and PKG.MOD for each MOD that `from PKG import MOD` lists as a plain name. A dotted token counts as one too. No launching call is
   required, since the literal may go through a helper: an edge only adds selections. The graph
   visits each unit once, so a cycle ends and a chain has no bound. A unit linked to more than
   `MaxPathsPerUnit` files SHALL be linked to every owned file. A Python test that so reaches an

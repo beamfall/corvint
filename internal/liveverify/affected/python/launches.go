@@ -35,13 +35,19 @@ var programSuffixes = []string{
 var launchedModule = regexp.MustCompile(`(?:-[A-Za-z]*m['"]?[\s,\\]*[bfrtuBFRTU]{0,2}['"]?|\b(?:run_module|import_module|find_spec|__import__)\(\s*[bfrtuBFRTU]{0,2}['"])([A-Za-z_]\w*)`)
 
 // commandOption matches the option that takes program text, and
-// importedInText the import statements such text holds: the package of a
-// `from` import, and the names either form lists. An escaped line end may stand
-// before one.
+// packageInText the package of a `from` import such text holds, whatever it
+// takes from it. importedInText matches the names an import statement lists, with
+// the package of a `from` import, where they are plain names. An escaped line end
+// (leadingGap) may stand before a statement and before each name.
 var (
 	commandOption  = regexp.MustCompile(`-[A-Za-z]*c['"\s]`)
-	importedInText = regexp.MustCompile(`(?:\b|\\[nrt])(?:from\s+([A-Za-z_]\w*(?:\.\w+)*)\s+)?import\s+\(?\s*(` + importedName + `(?:\s*,\s*` + importedName + `)*)`)
+	packageInText  = regexp.MustCompile(`(?:\b|\\[nrt])from\s+([A-Za-z_]\w*(?:\.\w+)*)`)
+	importedInText = regexp.MustCompile(`(?:\b|\\[nrt])(?:from\s+([A-Za-z_]\w*(?:\.\w+)*)\s+)?import(?:\s+|\s*\(` + textGap + `)(` + importedName + `(?:` + textGap + `,` + textGap + importedName + `)*)`)
+	leadingGap     = regexp.MustCompile(`^` + textGap)
 )
+
+// textGap matches the blanks and escaped line ends between two names.
+const textGap = `(?:\s|\\[nrt])*`
 
 // importedName matches one name an import statement lists, renamed or not.
 const importedName = `[A-Za-z_]\w*(?:\.\w+)*(?:\s+as\s+\w+)?`
@@ -111,14 +117,16 @@ func launchedNames(text string, into map[string]bool) {
 	if !commandOption.MatchString(text) {
 		return
 	}
+	for _, match := range packageInText.FindAllStringSubmatch(text, -1) {
+		into[match[1]] = true
+	}
 	for _, match := range importedInText.FindAllStringSubmatch(text, -1) {
 		within := ""
 		if match[1] != "" {
-			into[match[1]] = true
 			within = match[1] + "."
 		}
 		for _, name := range strings.Split(match[2], ",") {
-			into[within+strings.Fields(name)[0]] = true
+			into[within+strings.Fields(leadingGap.ReplaceAllString(name, ""))[0]] = true
 		}
 	}
 }

@@ -28,7 +28,7 @@ import (
 // name-listing reads (AFP-V0-9964), so a /3 entry, which cannot hold them,
 // is rebuilt rather than read as holding none. /5 adds the walk facts
 // (AFP-V0-9995) for the same reason.
-const GraphCacheProfile = "corvint-affected-graph-cache/5"
+const GraphCacheProfile = "corvint-affected-graph-cache/6"
 
 const (
 	// graphCacheMaxBytes bounds one entry read or written.

@@ -21,15 +21,16 @@ type assignments struct {
 	messages map[string]bool
 	// captured marks a file that hands the output of a compound command to a
 	// file, a pipe or a substitution, so a message printed inside one may
-	// become a name. taken marks each command of a function whose output goes
-	// there, and errors that its standard error does too.
+	// become a name. taken marks each command whose output may go there through
+	// a function, and errors that its standard error may too.
 	captured, errors bool
 	commands         []command
 	taken            []bool
 }
 
-// assignedNames reads how parsed shares the names it assigns.
-func assignedNames(parsed script) assignments {
+// assignedNames reads how parsed shares the names it assigns. sourced reports
+// that another file sources the one parsed, and so may call its functions.
+func assignedNames(parsed script, sourced bool) assignments {
 	found := assignments{exported: map[string]bool{}, commands: parsed.commands}
 	for _, cmd := range parsed.commands {
 		words := plainWords(cmd.words)
@@ -52,17 +53,37 @@ func assignedNames(parsed script) assignments {
 			}
 		}
 	}
+	spelled := true
 	for index, cmd := range parsed.commands {
+		spells := spellsCommand(cmd)
+		spelled = spelled && spells
 		words := plainWords(cmd.words)
 		writes := writesFile(cmd)
-		closes := len(words) == 0 || slices.Contains([]string{"fi", "done", "exec"}, words[0])
+		closes := len(words) == 0 || slices.Contains([]string{"fi", "done", "esac", "exec"}, words[0])
 		if closes && (writes || cmd.trail == "|") || cmd.lead == "|" && index != 0 && parsed.commands[index-1].trail != "|" {
 			found.captured = true
 		}
 		merged := cmd.errors && errorsKept(cmd) || cmd.trail == "|" && index+1 < len(parsed.commands) && parsed.commands[index+1].lead == "&"
-		found.errors = found.errors || merged && (closes || len(functionsNamed(parsed, cmd)) != 0)
+		found.errors = found.errors || merged && (closes || !spells || len(functionsNamed(parsed, cmd)) != 0 || len(functionsPassed(parsed, cmd)) != 0)
 	}
-	found.taken = takenCommands(parsed)
+	found.taken = make([]bool, len(parsed.commands))
+	switch {
+	case len(parsed.functions) == 0:
+	case sourced || found.shared:
+		// Text this reader does not see may call a function, so its output
+		// and its errors may both go anywhere.
+		found.errors = true
+		takeEvery(found.taken)
+	case !spelled && len(parsed.bodies) == len(parsed.functions):
+		// Any function may run, and what lies in none is not part of one.
+		for index, cmd := range parsed.commands {
+			found.taken[index] = cmd.inFunction
+		}
+	case !spelled:
+		takeEvery(found.taken)
+	default:
+		takeCommands(parsed, found.errors, found.taken)
+	}
 	if !found.shared {
 		found.messages = found.messageFunctions(parsed)
 	}
@@ -81,13 +102,31 @@ func functionsNamed(parsed script, cmd command) []string {
 	return named
 }
 
-// takenCommands marks the commands of parsed that lie in a function whose
-// output a file, a pipe or a substitution takes, or in one that such a function
-// calls. A function that is named anywhere but as a command counts, for a
-// command may run it by that name; every function counts where one of these
-// has no body the file tells apart.
-func takenCommands(parsed script) []bool {
-	taken := make([]bool, len(parsed.commands))
+// takeEvery marks every command.
+func takeEvery(taken []bool) {
+	for index := range taken {
+		taken[index] = true
+	}
+}
+
+// literalText matches text that no expansion changes.
+var literalText = regexp.MustCompile(`^[\w./:+@%,=!#~^\[\]-]*$`)
+
+// spellsCommand reports that the text of cmd spells what it runs, in whole or
+// in part, so that a call of a function by name shows.
+func spellsCommand(cmd command) bool {
+	name, _ := commandWord(plainWords(cmd.words))
+	text := strings.Join(computedPart.Split(name, -1), "")
+	return name == "" || text != "" && literalText.MatchString(text)
+}
+
+// takeCommands marks in taken the commands of parsed that lie in a function
+// whose output a file, a pipe or a substitution takes, or in one that such a
+// function calls. errors reports that what goes to standard error may go there
+// too. A function that is named anywhere but as a command counts, for a command
+// may run it by that name; every command counts where one of these functions has
+// no body the file tells apart.
+func takeCommands(parsed script, errors bool, taken []bool) {
 	var next []string
 	for _, cmd := range parsed.commands {
 		if cmd.substituted || cmd.trail == "|" || writesFile(cmd) {
@@ -105,26 +144,25 @@ func takenCommands(parsed script) []bool {
 		seen[name] = true
 		start, end, ok := functionCommands(parsed, name)
 		if !ok {
-			for index, cmd := range parsed.commands {
-				taken[index] = cmd.inFunction
-			}
-			break
+			takeEvery(taken)
+			return
 		}
 		for index := start; index < end; index++ {
 			taken[index] = true
-			// What it sends to standard error is not taken with its output.
-			if cmd := parsed.commands[index]; !toErrors(cmd) {
+			if cmd := parsed.commands[index]; errors || !toErrors(cmd) {
 				next = append(next, functionsNamed(parsed, cmd)...)
 			}
 		}
 	}
-	return taken
 }
 
 // computedPart matches one expansion in a word.
 var computedPart = regexp.MustCompile(`\$(?:\{[^}]*\}|\w+|[@*#?])`)
 
-// functionsPassed lists the functions of parsed that cmd names as an argument,
+// nameEnd reports a character that ends a function's name in shell text.
+func nameEnd(char rune) bool { return strings.ContainsRune(" \t\n;|&()<>=\"'`", char) }
+
+// functionsPassed lists the functions of parsed that cmd names in an argument,
 // in an assigned value or by a word it computes in part (`check_$kind`).
 func functionsPassed(parsed script, cmd command) []string {
 	var passed []string
@@ -134,7 +172,7 @@ func functionsPassed(parsed script, cmd command) []string {
 		if assigns {
 			_, word, _ = strings.Cut(word, "=")
 		}
-		for _, name := range strings.Fields(unquote(strings.Trim(word, "()"))) {
+		for _, name := range strings.FieldsFunc(unquote(word), nameEnd) {
 			if name = unquote(name); computedPart.MatchString(name) {
 				if parts := computedPart.Split(name, -1); strings.Join(parts, "") != "" {
 					for function := range parsed.functions {

@@ -3513,11 +3513,12 @@ in build-log entry `docs/build-log/2026-11-11-shellwalk.md`.
   unknown part: a target that joins it to the name of an owned script SHALL hold the file as
   `shell:dynamic-source`.
 - **AFP-V0-788:** (proposed 2026-12-23; delivery experimental; V1-5013)
-  An edge from a shell file to a file it runs or sources SHALL select as before, and SHALL prove
-  no coverage, since the caller need not check what the other file says. A file that tests reach
-  only over such an edge, or over one of AFP-V0-884, SHALL count as untested where AZU-V0-006
-  carries its readers to their callers. The rule covers each run and source the plugin links,
-  whatever its form.
+  An edge from a shell file to a file it runs or sources SHALL select as before, and SHALL be no
+  proof of coverage where AZU-V0-006 carries readers to their callers, since the caller need not
+  check what the other file says. A file that tests reach only over such an edge, or over one of
+  AFP-V0-884, SHALL count as untested there. The list of uncovered files still counts it as
+  reached. The rule covers each run and source the plugin links, whatever its form. The graph
+  cache stores the attribute, so its profile SHALL advance to `corvint-affected-graph-cache/6`.
 
 ### Defaults of every parameter (lane rc5-missed, 2026-12-22; V1-5655)
 
@@ -3546,11 +3547,18 @@ in build-log entry `docs/build-log/2026-11-11-shellwalk.md`.
   passes it to those, or an assignment or `for` list, whose uses of the name count instead. That
   exception ends when the text goes to a file, a pipe or a substitution, itself or with a block or
   `exec`, and, for a name, when the file exports it, sources a file or uses `eval`. It also ends
-  in each function whose output goes there, and in each function that one runs other than with
-  `>&2`. A function named by an argument, by an assigned value or by a word computed in part
-  (`check_$kind`) counts as such a one, and all functions do where one of them is defined twice or
-  has no brace body. In these functions a command sent to `>&2` keeps the exception, unless the
-  file sends the errors of a function, a block or `exec` to a file, a pipe or a descriptor.
+  in each function whose output goes there, and in each function that one runs. A function named in
+  an argument, in an assigned value or by a word computed in part (`check_$kind`) counts as such a
+  one. In these functions a command sent to `>&2` keeps the exception and passes it to the function
+  it runs, unless the file sends the errors of a function, a block, `exec` or a computed command to
+  a file, a pipe or a descriptor. The functions are told apart only where the text shows each call.
+  The exception ends in every command of a file that defines a function when one that counts is
+  defined twice or has no brace body. It ends in every command, `>&2` or not, when the file sources
+  a file, uses `eval` or `set -a`, is sourced by another shell file, or runs nothing outside its
+  functions but declarations, shell settings, `trap` and sourcing. When a command word is wholly
+  computed (`"$f"`, `"${1:-emit}"`, `"$@"`, `"$(b)"`) or has quotes or a pattern left in it, the
+  exception ends in every function, and in every command if one function is defined twice or has no
+  brace body.
 - **AFP-V0-784:** (proposed 2026-12-22; delivery experimental; V1-5655)
   In a computed run target (TSP-V0-960), the default or alternative of a positional,
   special, indirect or subscripted parameter SHALL be a value the target may take, beside an
@@ -4334,7 +4342,9 @@ several texts together spell is no path token: `data/$F.json`, `data/${!F}.json`
 `while read ... <<EOF`. The key of an array member is read as a name only where the file expands
 the keys (`${!A[@]}`). The relation covers the whole file, so an unrelated here-document of a file
 that runs any script it writes is scanned too, which only adds. An argument of a message function
-that a captured function calls counts as opened under AFP-V0-783, which only adds too.
+that a captured function calls counts as opened under AFP-V0-783, which only adds too. A file with
+commands outside its functions that only a program of another language, a make recipe or a workflow
+sources is not seen as sourced, so a message its functions print there opens no file.
 No path token names a file whose last component starts with `{`, `%` or a letter outside ASCII
 (`{id}.tsx`, `%5Bid%5D.tsx`), or, in a shell file, with `[`, `(` or `$`. Nor does one name a file
 without a directory whose name holds one of `, = # ! ' & : ;`.
@@ -4508,8 +4518,9 @@ as a file), `TestExpansionFormsHoldNoMore_AFPV0784`, `TestSplitValuesLinkTheirSc
 `TestChangedPathIsHeldWhereItIsOpened_AFPV0783`, `TestCutValuesHoldTheirChangedPaths_AFPV0783`,
 `TestCutValueNamesItsFile_AFPV0783`, `TestLongChainOfChangesIsHeld_AFPV0783`,
 `TestCopyCycles_AFPV0784`, `TestManyValuesHideNoChangedPath_AFPV0783`,
-`TestPointersAndKeys_AFPV0783`, `TestLocalNamesAreTheirFunctions_AFPV0783` and
-`TestMessageIsHeldByItsFunction_AFPV0783`. AFP-V0-9975 to
+`TestPointersAndKeys_AFPV0783`, `TestLocalNamesAreTheirFunctions_AFPV0783`,
+`TestMessageIsHeldByItsFunction_AFPV0783`, `TestCapturedOutputNamesItsFile_AFPV0783` and
+`TestSpelledCommandsKeepMessages_AFPV0783`. AFP-V0-9975 to
 AFP-V0-9977 (V1-5226): `TestWrappedCommands_AFPV09975`, `TestInterpreterStartupNames_AFPV09976`,
 `TestWrappedStartupAssignments_AFPV09976` (a startup assignment after `timeout`, `nice`, `nohup`,
 `time`, `exec` or `command`, directly or through `env`), `TestMoreInterpreterStartupNames_AFPV09976`

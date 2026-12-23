@@ -170,7 +170,7 @@ proof where it added no test lost 12,649 of the beamfall-core pairs again, so th
 
 One captured function ended the exception for messages in the whole file. It now ends only in the
 functions whose output is captured and in those they run, and text sent to `>&2` is not captured.
-`tv_quality_gate_test.sh` of beamfall-android no longer joins 947 more plans.
+`tv_quality_gate_test.sh` of beamfall-android left 947 plans, until the third review.
 
 ### Names in program text (AFP-V0-884)
 
@@ -188,6 +188,25 @@ Text after `-c` now gives `PKG.MOD` for `from PKG import MOD` and every name of 
   `<script>` in a literal, which names the directory `script/`. The lane makes Python take part in
   more plans. The links are older than the lane, so nothing was dropped.
 
+## Repairs after the third review
+
+- Functions are told apart only where the file's text shows each call (AFP-V0-783). A file that
+  sources another, is sourced, uses `eval` or runs a wholly computed command can call a function by
+  a name the text does not show, so the exception for messages ends in all its functions. This is
+  one rule about what is recognised and no list of unsafe spellings.
+- Whether a file is sourced comes from the source edges of the shell files, so a sourced file is
+  read twice. A program of another language has no such edge. A file that runs nothing outside its
+  functions is therefore taken as a library too. One that does run something and is sourced only
+  from such a program stays a declared limit.
+- A wholly computed command ends the exception in the functions only, where all of them have a brace
+  body: such a command can call a function, but it cannot run the lines outside them. Three tests of
+  the second repair fix that behaviour (`"$(b)" a`).
+- `script/tv_quality_gate.sh` of beamfall-android runs `"$(aapt2_bin)" dump badging "$apk"`, a
+  wholly computed command. Its test joins 947 plans again, as before the second repair. With that one line
+  spelled out, it does not. Telling this line from `"$($f)"` needs the value the function prints.
+- Text after `-c` gives PKG for `from PKG` whatever follows (AFP-V0-884).
+- The graph cache profile is `/6`, since AFP-V0-788 stores a new attribute.
+
 ## Measured precision
 
 One plan per tracked file, base 56a2c602e against this lane, on the Linux host. The counts are
@@ -197,7 +216,7 @@ pairs of changed file and selected unit (a test, a make target or a workflow job
 |---|---|---|---|---|---|
 | this repository | 10,774 | 2,569,738 | 48,829 (1.90%) | 0 | 147 |
 | beamfall-core | 9,080 | 2,482,438 | 121,331 (4.89%) | 0 | 45,371 |
-| beamfall-android (6f110602) | 1,000 | 27,241 | 1,044 (3.83%) | 0 | 989 |
+| beamfall-android (6f110602) | 1,000 | 27,241 | 1,991 (7.31%) | 0 | 989 |
 
 No plan became FULL. Here 12 plans of `script/*.sh` files went from BOUNDED to UNKNOWN
 (`shell:foreign-invocation-unmodelled`).
@@ -214,7 +233,8 @@ I did not add one. The other two reach `script/batch-precheck.sh`, which is held
 In beamfall-core ten tests newly join over 90% of the plans, six Python tests and four shell tests.
 
 In beamfall-android `script/test/gate_entrypoint_lifecycle_test.py`, which launches scripts that
-read computed paths, makes 999 of the 1,044 and joins every plan. It is a Python test, so the
+read computed paths, makes 999 of the 1,991 and joins every plan. `tv_quality_gate_test.sh` makes
+947 and joins every plan too. It is a Python test, so the
 Python frontier joins those plans too. That is 991 of the unknowns; two others went away.
 
 On nine repositories no unit lost a path, an import or a hold in the first repair. Reading this
