@@ -65,8 +65,8 @@ runner tuple; runner execution belongs to V1-0593 and V1-0594.
   frontier.
   Which objects a test binary links is decided by CMake, Make, Bazel, Xcode, SwiftPM, cgo, Gradle or
   a Cargo build script, none of which this plugin reads. While that is true, every plan that
-  `cfamily` takes part in is UNKNOWN even when it selects tests. When an unowned path brings the entry
-  in, its hint names the C-family files that may read it (`SATS-V0-771`).
+  `cfamily` takes part in is UNKNOWN even when it selects tests. When an unowned path brings the
+  entry in, its hint names the C-family files that may read it (`SATS-V0-771`).
 
 ### Shell
 

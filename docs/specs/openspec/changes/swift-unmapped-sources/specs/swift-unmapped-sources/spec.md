@@ -8,9 +8,9 @@
 target, with the modules they read, a check command and a reason. The Swift plugin MUST validate the
 whole file. Any defect MUST refuse all of it, keep the plugin-wide `swift:unmapped-source`, and add
 `swift:unmapped-declaration-refused:<defect>`, which never repeats the refused input. An entry that
-names an unknown module, covers no unmapped file, or omits a repository module a covered file imports
-is a defect. So is an import statement the plugin cannot read whole, and a declaration that is a
-symbolic link or lies behind one below the root. Corvint MUST NOT run the command.
+names an unknown module, covers no unmapped file, or omits a repository module a covered file
+imports is a defect. So is an import statement the plugin cannot read whole, and a declaration that
+is a symbolic link or lies behind one below the root. Corvint MUST NOT run the command.
 
 #### Scenario: The declaration is malformed
 

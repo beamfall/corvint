@@ -190,11 +190,11 @@ a complete executable plan. An absent shared scheme or XCUITest app-host edge is
   source, a UI-test app host, Appium/Maestro presence, and a `.swift` file outside every target
   (`swift:unmapped-source`). Unmapped source stays plugin-wide because such files can be compiled
   together with copied target sources and so read them without any import; only a
-  project-owned declaration can narrow it (`SATS-V0-772`, `SATS-V0-773`). Known unknowns: a remote package that depends back on
-  this repository is invisible whether pinned or version-required. Non-goals: per-file Swift
-  selection, import-scoped unmapped source. Rollback: drop `SiteScopedFrontiers` from the Swift
-  plugin, which makes unit entries bear only when reached as before, and restore the removed
-  conditional, ambiguous and revision-pin entries in `swift.go`.
+  project-owned declaration can narrow it (`SATS-V0-772`, `SATS-V0-773`). Known unknowns: a remote
+  package that depends back on this repository is invisible whether pinned or version-required.
+  Non-goals: per-file Swift selection, import-scoped unmapped source. Rollback: drop
+  `SiteScopedFrontiers` from the Swift plugin, which makes unit entries bear only when reached as
+  before, and restore the removed conditional, ambiguous and revision-pin entries in `swift.go`.
 - `SATS-V0-765`: (proposed 2026-12-20; V1-5809; delivery experimental) Every site entry of a
   `swift:spm:` unit is heuristic-dependent evidence about its whole package, and `STR-V0-8709`
   runs that package unfiltered for it. Two entries join the `SATS-V0-764` site entries for it:
@@ -290,9 +290,9 @@ a complete executable plan. An absent shared scheme or XCUITest app-host edge is
   Xcode dependency is placed when its product reference names a remote package or when it is
   observed.
   Target directory: the declared `path`, else SwiftPM's default. For sources that is the first of
-  `Sources`, `Source`, `src` and `srcs` that exists, and for tests `Tests` before those four; in it, the
-  directory named after the target, or the default directory itself when the package has only one
-  target of that kind. A target directory that is missing, holds no file or lies outside the
+  `Sources`, `Source`, `src` and `srcs` that exists, and for tests `Tests` before those four; in it,
+  the directory named after the target, or the default directory itself when the package has only
+  one target of that kind. A target directory that is missing, holds no file or lies outside the
   repository root MUST raise `swift:package-manifest-unresolved` for the plugin, and a test target
   also bears `swift:test-framework-unresolved`; it is never taken as empty. Failure modes: a
   dependency list the scanner cannot read keeps `swift:package-manifest-unresolved`
@@ -307,58 +307,59 @@ a complete executable plan. An absent shared scheme or XCUITest app-host edge is
   holds. Rollback: skip
   targets with no Swift file in `observePackage` again and drop the call to `linkDeclared`.
 - `SATS-V0-771`: (proposed 2026-12-22; V1-5826; delivery experimental) The permanent
-  `cfamily:link-graph-unmodelled` entry MUST bear on every plan with a changed path no plugin owns, as
-  before, and its hint MUST name the files whose code may read that path. Those are all files the
-  C-family plugin owns and all files it owns nothing about but a C-family build can compile in: names
-  ending in `.S`, `.s`, `.asm`, `.inc`, `.def` or `.tcc`. The hint gives the first three in ascending
-  order and counts the rest: `possible readers: a.c, b.h, c.S (and 4 more)`. The graph cache MUST carry
-  it. The entry is kept because no simple reading of C-family text proves that it does not name or
-  build a path: the functions that open a file have no closed list, and the preprocessor and the
-  assembler (`.incbin`) read files too. Selection, scope and `UNOWNED_DIRTY_PATH` do not change.
-  Failure mode: the hint lists a file that reads nothing, which is noise and not a missed read. Known
-  unknowns: a program the C-family code starts, and a document a build step turns into a header.
-  Non-goals: leaving the entry out, and the link graph itself. Rollback: drop `FrontierReaders` from
-  the plugin's result, which removes the hint text.
+  `cfamily:link-graph-unmodelled` entry MUST bear on every plan with a changed path no plugin owns,
+  as before, and its hint MUST name the files whose code may read that path. Those are all files the
+  C-family plugin owns and all files it owns nothing about but a C-family build can compile in:
+  names ending in `.S`, `.s`, `.asm`, `.inc`, `.def` or `.tcc`. The hint gives the first three in
+  ascending order and counts the rest: `possible readers: a.c, b.h, c.S (and 4 more)`. The graph
+  cache MUST carry it. The entry is kept because no simple reading of C-family text proves that it
+  does not name or build a path: the functions that open a file have no closed list, and the
+  preprocessor and the assembler (`.incbin`) read files too. Selection, scope and
+  `UNOWNED_DIRTY_PATH` do not change. Failure mode: the hint lists a file that reads nothing, which
+  is noise and not a missed read. Known unknowns: a program the C-family code starts, and a document
+  a build step turns into a header. Non-goals: leaving the entry out, and the link graph itself.
+  Rollback: drop `FrontierReaders` from the plugin's result, which removes the hint text.
 - `SATS-V0-772`: (proposed 2026-12-22; V1-5804; delivery experimental) A repository MAY declare in
   `.corvint/swift-unmapped-sources.json` what its `.swift` files outside every target read. The file
   is one object of at most 64 KiB with exactly two members: `profile`, equal to
   `corvint-swift-unmapped-sources/0`, and `directories`, a list of 1 to 256 entries. An entry has
-  exactly four members. `directory` is a repository-relative directory with a trailing `/`, never the
-  root and never `.corvint/` or below. `reads` is a non-empty, strictly ascending list of module names
-  (SwiftPM target or Xcode product module). `command` is the project's own check of the directory, and
-  `reason` says why the list is complete; both are printable text of at most 512 bytes without
-  backquotes. Entries MUST be strictly ascending by `directory`, and none may lie below another. The
-  plugin MUST check the file against the tree: every module in `reads` names at least one observed
-  target (a name several targets share reads all of them), every entry covers at least one unmapped
-  file, and every covered file is readable and imports no repository module its entry omits. An
-  import counts in every spelling: each import kind, attributes, access levels, a backquoted name, and
-  a name that differs from the target's only in characters an identifier cannot hold. A line that
-  holds the `import` keyword in code, or starts with it anywhere, and is not one whole import
-  declaration is a defect (`unreadable import`), a line of a block comment included. The declaration
-  itself is refused when it is a symbolic link or lies behind one below the root, as is every file
-  Corvint reads by its bounded reader. A
+  exactly four members. `directory` is a repository-relative directory with a trailing `/`, never
+  the root and never `.corvint/` or below. `reads` is a non-empty, strictly ascending list of module
+  names (SwiftPM target or Xcode product module). `command` is the project's own check of the
+  directory, and `reason` says why the list is complete; both are printable text of at most 512
+  bytes without backquotes. Entries MUST be strictly ascending by `directory`, and none may lie
+  below another. The plugin MUST check the file against the tree: every module in `reads` names at
+  least one observed target (a name several targets share reads all of them), every entry covers at
+  least one unmapped file, and every covered file is readable and imports no repository module its
+  entry omits. An import counts in every spelling: each import kind, attributes, access levels, a
+  backquoted name, and a name that differs from the target's only in characters an identifier cannot
+  hold. A line that holds the `import` keyword in code, or starts with it anywhere, and is not one
+  whole import declaration is a defect (`unreadable import`), a line of a block comment included.
+  The declaration itself is refused when it is a symbolic link or lies behind one below the root, as
+  is every file Corvint reads by its bounded reader. A
   package manifest, version-specific ones included, is never covered. Failure modes: any defect MUST
   refuse the whole declaration, so `swift:unmapped-source` stays plugin-wide and
-  `swift:unmapped-declaration-refused:<defect>` joins it. The defect is a fixed text with the entry's
-  position and never repeats the refused input. A repository with no unmapped file raises neither.
-  Corvint MUST NOT run `command`. Known unknowns: a covered file compiled together with copied target
-  sources needs no import, and a program below the directory may start a built tool, so a read the
-  project left out of `reads` is not detected; `reason` puts that claim before a reviewer.
-  Non-goals: entries for single files or patterns, and deriving `reads` from imports. Rollback:
-  delete the declaration.
+  `swift:unmapped-declaration-refused:<defect>` joins it. The defect is a fixed text with the
+  entry's position and never repeats the refused input. A repository with no unmapped file raises
+  neither. Corvint MUST NOT run `command`. Known unknowns: a covered file compiled together with
+  copied target sources needs no import, and a program below the directory may start a built tool,
+  so a read the project left out of `reads` is not detected; `reason` puts that claim before a
+  reviewer. Non-goals: entries for single files or patterns, and deriving `reads` from imports.
+  Rollback: delete the declaration.
 - `SATS-V0-773`: (proposed 2026-12-22; V1-5804; delivery experimental) Each entry of an accepted
-  `SATS-V0-772` declaration MUST replace `swift:unmapped-source`, for the files it covers only, by the
-  site entry `swift:unmapped-source:<directory>:check=<command>` of a unit `swift:unmapped:<directory>`
-  that depends on every unit of the modules in `reads`. The entry bears under the rules of
-  `SATS-V0-764`: when the plan reaches the unit, so when a declared module or anything it depends on
-  changes, and on a dirty resolution input or unowned path. The declaration file is a resolution
-  input. An unmapped file no entry covers MUST keep the plugin-wide `swift:unmapped-source`. The unit
-  holds no tests and owns no path, so a changed file inside the directory MUST keep its
-  `UNINDEXED_SOURCE_PATH`, and it MUST bear the site entry as well. Failure mode: an entry whose
-  `reads` is wider than needed bears more often, which only widens. Known unknowns: the ones of
-  `SATS-V0-772`. Non-goals: running the check, and narrowing a change inside the directory; the
-  declaration says what the directory reads, not who reads the directory. Rollback: drop the call to
-  the reader in `UnitsSource`, which makes every unmapped file plugin-wide again.
+  `SATS-V0-772` declaration MUST replace `swift:unmapped-source`, for the files it covers only, by
+  the site entry `swift:unmapped-source:<directory>:check=<command>` of a unit
+  `swift:unmapped:<directory>` that depends on every unit of the modules in `reads`. The entry bears
+  under the rules of `SATS-V0-764`: when the plan reaches the unit, so when a declared module or
+  anything it depends on changes, and on a dirty resolution input or unowned path. The declaration
+  file is a resolution input. An unmapped file no entry covers MUST keep the plugin-wide
+  `swift:unmapped-source`. The unit holds no tests and owns no path, so a changed file inside the
+  directory MUST keep its `UNINDEXED_SOURCE_PATH`, and it MUST bear the site entry as well. Failure
+  mode: an entry whose `reads` is wider than needed bears more often, which only widens. Known
+  unknowns: the ones of `SATS-V0-772`. Non-goals: running the check, and narrowing a change inside
+  the directory; the declaration says what the directory reads, not who reads the directory.
+  Rollback: drop the call to the reader in `UnitsSource`, which makes every unmapped file
+  plugin-wide again.
 
 ## Detection and known unknowns
 

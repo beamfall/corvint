@@ -27,17 +27,18 @@ change to one small library ran 3,800 tests in 215.4 s, where its own test targe
 
 - `SATS-V0-764` keeps the entry plugin-wide on purpose: a preview script copies module sources next
   to its own files and compiles them as one module, so 15 of the 25 files read other modules without
-  importing them. It says only a project-owned declaration can narrow it. No such declaration exists.
+  importing them. It says only a project-owned declaration can narrow it. No such declaration
+  exists.
 - A plugin already reads project-owned declarations below `.corvint/`
   (`internal/liveverify/affected/typescript/path_declarations.go`).
 - A change below `.corvint/` already makes the plan run everything.
 
 ## What Changes
 
-1. The Swift plugin reads `.corvint/swift-unmapped-sources.json`. Each entry names one directory, the
-   modules its unmapped sources read, the command that checks it and a reason (SATS-V0-772).
-2. An accepted entry replaces the plugin-wide unknown, for the files below that directory only, by an
-   entry that bears when a plan reaches one of the named modules (SATS-V0-773).
+1. The Swift plugin reads `.corvint/swift-unmapped-sources.json`. Each entry names one directory,
+   the modules its unmapped sources read, the command that checks it and a reason (SATS-V0-772).
+2. An accepted entry replaces the plugin-wide unknown, for the files below that directory only, by
+   an entry that bears when a plan reaches one of the named modules (SATS-V0-773).
 3. Every file no accepted entry covers, and every defect in the declaration, keeps
    `swift:unmapped-source` for the whole plugin.
 
