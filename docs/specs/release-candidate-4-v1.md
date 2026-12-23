@@ -6,7 +6,7 @@ Requirement prefix: `RCF-V1`
 Intent status: accepted by the owner on 2026-11-18
 Delivery status: partial
 Health: KEEP
-Authoritative inputs: change folder `docs/specs/openspec/changes/rc4-candidate/` (`proposal.md`,
+Authoritative inputs: change folder `docs/specs/openspec/changes/archive/2026-12-22-rc4-candidate/` (`proposal.md`,
 `design.md`, `tasks.md` and `specs/release-candidate-4/spec.md`), `docs/specs/PRODUCT-PLAN-1.0.md`
 (PROD-DOCS-001, PROD-DOCS-009, PROD-DOCS-010, PROD-INT-012 to PROD-INT-014),
 `docs/specs/release-process-v1.md` (REL-V1) and the change folder
