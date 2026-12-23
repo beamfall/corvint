@@ -160,9 +160,9 @@ func selectedRun(input Input, id string) (int, string) {
 // selectedTier is the R16 tier of the execution selectedRun names: a Go
 // package is line when line evidence narrowed the plan and file when not; a
 // Playwright provider runs the selected files' tests, flow; a Vitest
-// provider runs the whole suite of its declared directory, a superset of
-// the selected files (providerInvocations), and a language's declared full
-// command runs that language's whole suite, so both are full. A contract
+// provider runs the selected files, file, and records in its receipt when
+// it ran its full command instead (STR-V0-8765); a language's declared full
+// command runs that language's whole suite, full. A contract
 // run runs the selected files in their owning instances, file, unless the
 // instance runs its full command (contractFull). A unit no runner runs has
 // no tier.
@@ -186,7 +186,7 @@ func selectedTier(input Input, id string) (string, string) {
 		if runner, _, _ := splitProviderUnit(id); runner == ProviderRunnerPlaywright {
 			return language, contract.TierFlow
 		}
-		return language, contract.TierFull
+		return language, contract.TierFile
 	case runLanguage:
 		if language == "swift" && swiftTargetSelectable(input) {
 			if dir, _, ok := swiftPackageTarget(id); ok && len(input.SwiftWholePackages[dir]) == 0 {

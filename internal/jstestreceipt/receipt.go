@@ -190,6 +190,9 @@ type Receipt struct {
 	// Preflight is the declared external preflight record (PWP-V0-091); absent without
 	// --preflight, so earlier receipt bytes are unchanged.
 	Preflight *PreflightReceipt `json:"preflight,omitempty"`
+	// Selection is set only on a Vitest run limited to its named test files (STR-V0-8763):
+	// which files were asked for, which ran, and why the full command ran instead.
+	Selection *FileSelection `json:"selection,omitempty"`
 }
 
 // ExecutionSchedule records reporter-observed starts, not the requested order.
@@ -350,4 +353,14 @@ type ApplicationInstanceIdentity struct {
 type ApplicationHealth struct {
 	State  string `json:"state"`
 	Detail string `json:"detail,omitempty"`
+}
+
+// FileSelection records a Vitest run asked to execute only its named test files. Paths are
+// slash-separated and relative to the run directory. Exact is true only when the files that
+// ran are the requested ones; otherwise Reason says why the full command ran or the run failed.
+type FileSelection struct {
+	Requested []string `json:"requested"`
+	Ran       []string `json:"ran"`
+	Exact     bool     `json:"exact"`
+	Reason    string   `json:"reason,omitempty"`
 }

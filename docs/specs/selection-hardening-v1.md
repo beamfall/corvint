@@ -248,6 +248,9 @@ runs its directory's whole suite), for a runner whose suite an entry adds and fo
 full verdict; the least narrow of its selections wins. A hint is the plan's own when it has one and
 the effect's otherwise.
 
+Proposed 2026-12-22 (V1-5270, STR-V0-8765): a declared Vitest provider runs the selected files, so
+its tier is `file` instead of `full`.
+
 Every surface fills the same input from the plan (`testPlanScope`: the selected units, the unknown
 entries, the Go universe and the Go selector's verdict, plus the declaration and the committed
 inventory's removed runners), so each prints the same verdict. `corvint affected` prints it as the

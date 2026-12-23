@@ -14,10 +14,13 @@ import (
 	"github.com/Beamfall/corvint/internal/testduration"
 )
 
-// The provider adapter (STR-V0-8701 to STR-V0-8707) runs the Vitest and
+// The provider adapter (STR-V0-8701 to STR-V0-8707, STR-V0-8760 to STR-V0-8765) runs the Vitest and
 // Playwright test files the plan selected through corvint-js-test-provider,
 // instead of the language's declared full command, and reads each unit's
 // outcome from the receipt document the provider prints.
+
+// onlyTestFilesFlag asks `corvint-js-test-provider unit` to run its named test files alone.
+const onlyTestFilesFlag = "--only-test-files"
 
 // providerLanguage is the affected plan's namespace of the unit ids a
 // provider can run: "typescript:<runner>:<path>", JavaScript files included.
@@ -97,8 +100,8 @@ func providerSelector(file string) string {
 // shard's provider units (STR-V0-8703): the declared argv, then --test-file
 // for each selected file, and for Playwright --test-arg with the file's
 // filter, which appends to the declared test command and selects what runs.
-// The Vitest subcommand runs the whole suite of its directory, a superset of
-// the selected files. A unit whose runner the declaration no longer names
+// The Vitest subcommand gets --only-test-files, which limits its run to the
+// named files (STR-V0-8760). A unit whose runner the declaration no longer names
 // has no argv; Execute refuses it before discovery. The invocations are in
 // runner-name order.
 func providerInvocations(m Manifest, declared Declared, shard int) []Planned {
@@ -132,11 +135,14 @@ func providerInvocations(m Manifest, declared Declared, shard int) []Planned {
 			_, file, _ := splitProviderUnit(unit.Unit)
 			argv = append(argv, "--test-file", file)
 		}
-		if runner == ProviderRunnerPlaywright {
+		switch runner {
+		case ProviderRunnerPlaywright:
 			for _, unit := range planned[at].Units {
 				_, file, _ := splitProviderUnit(unit.Unit)
 				argv = append(argv, "--test-arg", providerSelector(file))
 			}
+		case ProviderRunnerVitest:
+			argv = append(argv, onlyTestFilesFlag)
 		}
 		planned[at].Argv = argv
 	}
@@ -254,8 +260,8 @@ func (c *providerCapture) Write(p []byte) (int, error) {
 // of its own file: PASS with one that passed, NO_TESTS when all were
 // skipped, NOT_RUN with a reason when the receipt names none. A Vitest
 // receipt names no file for a passing test, so a Vitest unit without a
-// failure is PASS: the outcome of the suite the provider ran. A summary and
-// each failing test are written to out.
+// failure is PASS here; providerResult then checks that its file ran. A
+// summary and each failing test are written to out.
 func providerOutcomes(planned Planned, exit int, capture *providerCapture, out io.Writer) ([]Outcome, []string) {
 	runner, _, _ := splitProviderUnit(planned.Units[0].Unit)
 	name := "provider " + runner

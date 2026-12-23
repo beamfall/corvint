@@ -114,6 +114,9 @@ Vitest or Playwright test file through it (adapter "provider") and records
 its outcome beside the Go ones; a provider that is missing, refuses or
 reports no usable result leaves those tests NOT_RUN with the reason and
 the run INCOMPLETE (exit 3), never PASS (STR-V0-8701 to STR-V0-8707).
+A Vitest run is limited to the selected files; when the provider cannot
+show that only they ran it runs the whole suite and the receipt's
+"selection" member says why (STR-V0-8760 to STR-V0-8764).
 Example: "providers": {"vitest": ["corvint-js-test-provider", "unit",
 "--dir", "web"]}.
 When that file's "swiftTargets" member names a swift test prefix and the

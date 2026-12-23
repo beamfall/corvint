@@ -8265,6 +8265,12 @@ STR-V0-8707	docs/specs/session-test-runner-v0.md	(proposed 2026-11-09; V1-5256; 
 STR-V0-8708	docs/specs/session-test-runner-v0.md	(proposed 2026-12-20; V1-5790; delivery experimental) The test-command	unrecorded	-
 STR-V0-8709	docs/specs/session-test-runner-v0.md	(proposed 2026-12-20; V1-5809; delivery experimental) A SwiftPM package whose	unrecorded	-
 STR-V0-8740	docs/specs/session-test-runner-v0.md	(proposed 2026-12-22; V1-5548, V1-5598; delivery experimental) When a repository	unrecorded	-
+STR-V0-8760	docs/specs/session-test-runner-v0.md	(proposed 2026-12-22; V1-5270; delivery experimental; amends STR-V0-8703) The	unrecorded	-
+STR-V0-8761	docs/specs/session-test-runner-v0.md	(proposed 2026-12-22; V1-5270; delivery experimental) Vitest matches a file	unrecorded	-
+STR-V0-8762	docs/specs/session-test-runner-v0.md	(proposed 2026-12-22; V1-5270; delivery experimental) The provider SHALL run	unrecorded	-
+STR-V0-8763	docs/specs/session-test-runner-v0.md	(proposed 2026-12-22; V1-5270; delivery experimental) A provider receipt of a	unrecorded	-
+STR-V0-8764	docs/specs/session-test-runner-v0.md	(proposed 2026-12-22; V1-5270; delivery experimental; amends STR-V0-8704) The	unrecorded	-
+STR-V0-8765	docs/specs/session-test-runner-v0.md	(proposed 2026-12-22; V1-5270; delivery experimental) A complete TypeScript	unrecorded	-
 STR-V0-8741	docs/specs/session-test-runner-v0.md	(proposed 2026-12-22; V1-5598; delivery experimental; amends `RNC-V1-013`) The	unrecorded	-
 STR-V0-8742	docs/specs/session-test-runner-v0.md	(proposed 2026-12-22; V1-5598; delivery experimental; amends `ADS-V0-802`) The	unrecorded	-
 STR-V0-5802	docs/specs/session-test-runner-v0.md	(proposed 2026-12-21; V1-5802; delivery experimental; amends STR-V0-009 and the	unrecorded	-

@@ -124,6 +124,8 @@ type Invocation struct {
 	// Environment is set only on a pytest contract invocation that ran
 	// (PYR-V1-008): the Python and pytest versions and the lockfile hash.
 	Environment *RunnerEnvironment `json:"environment,omitempty"`
+	// Selection is set only on a Vitest provider invocation that ran (STR-V0-8764).
+	Selection *FileSelection `json:"selection,omitempty"`
 }
 
 // Receipt is the STR-V0-010 corvint-test-run/0 document of one shard.
@@ -1063,7 +1065,7 @@ func (r *Runner) launch(ctx context.Context, planned Planned, identity [2]string
 	if planned.Adapter == AdapterProvider {
 		var unobserved []string
 		if recorded.Outcomes = notRun(planned.Units); stop == "" {
-			recorded.Outcomes, unobserved = providerOutcomes(planned, recorded.Exit, &document, r.Output)
+			recorded.Outcomes, recorded.Selection, unobserved = providerResult(planned, recorded.Exit, &document, r.Output)
 		}
 		return recorded, stop, unobserved
 	}

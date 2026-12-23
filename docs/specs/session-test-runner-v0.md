@@ -712,11 +712,12 @@ two requirements make its version name its content and make each receipt carry i
   Playwright then `--test-arg <filter>` for each unit, where the filter is the path with its
   regular-expression metacharacters escaped, because Playwright reads a file filter as a regular
   expression. The invocation runs from the repository root with the run's environment and adds
-  no variable. The Vitest subcommand runs the whole suite of its directory, a superset of the
-  selected files. Runner discovery (STR-V0-004) finds the executable and reads its `--version`.
+  no variable. The Vitest argv then ends with `--only-test-files`, which limits the run to the
+  selected files (STR-V0-8760). Runner discovery (STR-V0-004) finds the executable and reads its
+  `--version`.
   `--dry-run` SHALL list the invocation with its argv and units and launch nothing.
-  Non-goals: starting an application server other than as the declared argv states; passing a
-  Vitest file filter; splitting one runner's files over several invocations.
+  Non-goals: starting an application server other than as the declared argv states; splitting one
+  runner's files over several invocations.
   Failure modes: with `--external-server` the provider refuses a result for a file no
   `--test-file` names (`test-file-unbound`), for example a setup file of a project dependency;
   the declared argv must name such files, and the refusal is `NOT_RUN` under STR-V0-8705. A unit
@@ -740,7 +741,8 @@ two requirements make its version name its content and make each receipt carry i
   a Playwright unit SHALL be `PASS` when a passed or flaky test names its file alone, `NO_TESTS`
   when only skipped tests do, and `NOT_RUN` with a reason when the receipt names no test of that
   file alone. A Vitest receipt names no file for a passing test, so a Vitest unit without a
-  failure SHALL be `PASS`: the outcome of the suite the provider ran. A reported file names a
+  failure SHALL be `PASS` when the receipt lists its file among those that ran (STR-V0-8764).
+  A reported file names a
   selected path when the two are equal or one is the other's trailing path segments. The output
   SHALL name each failing test, at most 50, and one line with the counts of passed, failed and
   skipped tests.
@@ -887,6 +889,77 @@ two requirements make its version name its content and make each receipt carry i
   `TestSTRV08740MigrationNamesWhyTheMovedFileWouldBeRefused`.
   Rollback: remove the `MIGRATE` line and the `migration:` evidence.
 
+- `STR-V0-8760`: (proposed 2026-12-22; V1-5270; delivery experimental; amends STR-V0-8703) The
+  Vitest provider invocation SHALL end with `--only-test-files`, and with that flag
+  `corvint-js-test-provider unit` SHALL run Vitest with only its `--test-file` files as
+  positional file filters, relative to `--dir`, sorted and without repeats. Without the flag the
+  command and the receipt stay as they were: the whole suite of `--dir`.
+  Non-goals: selecting tests inside a file; the declared command; a Vitest configured by a file
+  outside `--dir`; an opt-out.
+  Failure modes: a provider older than the flag refuses it as a usage error, so its units are
+  `NOT_RUN` under STR-V0-8705.
+  Acceptance evidence: `TestSTRV08760RunsOnlyTheNamedFiles`,
+  `TestSTRV08760SymlinkedProjectIsTheSameFile` and `TestSTRV08760WithoutTheFlagRunsTheSuite` in
+  `internal/jstestprovider`; `TestSTRV08703ProviderInvocations` and
+  `TestSTRV08760ProviderDirReadsPastTheFlag` in `internal/sessiontest`.
+  Rollback: stop appending the flag in `providerInvocations`; every Vitest run is whole again.
+
+- `STR-V0-8761`: (proposed 2026-12-22; V1-5270; delivery experimental) Vitest matches a file
+  filter as a substring of each path, so a filtered run SHALL count as the selected files only
+  when the files its JSON report lists, compared by real path, equal the named files. A file
+  that ran with every test skipped is listed and counts as run.
+  Non-goals: predicting what a filter matches without running it.
+  Failure modes: any difference is STR-V0-8762's full command, never a narrower claim.
+  Acceptance evidence: `TestSTRV08760RunsOnlyTheNamedFiles` and
+  `TestSTRV08762UnprovenSelectionRunsTheFullCommand` in `internal/jstestprovider`.
+  Rollback: as STR-V0-8760.
+
+- `STR-V0-8762`: (proposed 2026-12-22; V1-5270; delivery experimental) The provider SHALL run
+  the full command, without a filter, and record why, when no file is named, a file is outside
+  `--dir`, a name starts with `-` or holds `:` (Vitest reads these as an option and a line), the
+  names do not fit one command line, the filtered run left no report, an unreadable one or one
+  with no test, or the files that ran differ from the named ones. Both runs SHALL share one
+  `--timeout`. A failure of the filtered run that the full run does not repeat SHALL stay in the
+  receipt. A filtered run that failed in any other way, such as a timeout or
+  `exit-status-unexplained`, SHALL be reported as that failure and not run again.
+  Non-goals: a retry; keeping the filtered result when it ran more files than named.
+  Failure modes: a name that is part of another test file's path costs a filtered and a full run.
+  Acceptance evidence: `TestSTRV08762UnprovenSelectionRunsTheFullCommand`,
+  `TestSTRV08762OversizedSelectionRunsTheFullCommand`, `TestSTRV08762FullRunKeepsFilteredFailures`
+  and `TestSTRV08762RunFailureIsNotRerun` in `internal/jstestprovider`.
+  Rollback: as STR-V0-8760.
+
+- `STR-V0-8763`: (proposed 2026-12-22; V1-5270; delivery experimental) A provider receipt of a
+  run with `--only-test-files` SHALL carry `selection`: `requested` and `ran`, the files relative
+  to `--dir`, `exact`, true only when the two are equal, and otherwise `reason`. The member is
+  absent from every other receipt, whose bytes do not change.
+  Non-goals: the file of each test. Failure modes: none beyond STR-V0-8762.
+  Acceptance evidence: the tests of STR-V0-8760 and STR-V0-8762.
+  Rollback: as STR-V0-8760.
+
+- `STR-V0-8764`: (proposed 2026-12-22; V1-5270; delivery experimental; amends STR-V0-8704) The
+  `corvint test` receipt SHALL record `selection` on a Vitest provider invocation that ran:
+  `files`, the selected repository-relative files, `exact`, and `reason` when it is false.
+  `exact` SHALL be true only when the provider says so and the files it lists are the selected
+  ones. A unit whose file is not listed SHALL be `NOT_RUN` with a reason instead of `PASS`, and
+  so SHALL every unit of a receipt without the record; a `FAIL` stands. After a full command the
+  output SHALL state the reason, and no unit takes that run's time as its duration.
+  Non-goals: a new result or exit code. Failure modes: a missing or contradictory record only
+  removes a `PASS` or `exact`, never adds one.
+  Acceptance evidence: `TestSTRV08764SelectionOutcomes` and
+  `TestSTRV08764FullRunTimeIsNotTheFilesTime` in `internal/sessiontest`.
+  Rollback: as STR-V0-8760.
+
+- `STR-V0-8765`: (proposed 2026-12-22; V1-5270; delivery experimental) A complete TypeScript
+  selection SHALL run its Vitest files alone, at tier `file`. While a TypeScript frontier is
+  open the selection is incomplete: the declared full command SHALL run beside the provider and
+  the plan SHALL name the cause (AFP-V0-2750, SLF-V1-007). A plan that is `FULL` or `INCOMPLETE`
+  keeps STR-V0-8702.
+  Non-goals: closing any frontier. Failure modes: as AFP-V0-2750.
+  Acceptance evidence: `TestSTRV08765IncompleteSelectionRunsTheDeclaredCommand` in
+  `internal/sessiontest`.
+  Rollback: as STR-V0-8760; the tier returns to `full`.
+
 - `STR-V0-8741`: (proposed 2026-12-22; V1-5598; delivery experimental; amends `RNC-V1-013`) The
   `RNC-V1-013` scenario of an adopter repository that has only the old file SHALL gain one outcome:
   `corvint test` names the ignored file and the exact migration (`STR-V0-8740`). The file stays
@@ -945,7 +1018,7 @@ nothing and records `noSuite`, and no entry is `INCOMPLETE` (STR-V0-004).
 |---|---|---|---|
 | Go, root module | `go:<package>` and STR-V0-063 slices | runs the selected packages through the `go` adapter | runs them confined |
 | Go, nested module (STR-V0-064) | `go:unobserved-module:<dir>:<path>` | runs `go test ./...` in the module | named in `checks`, not run |
-| TypeScript and JavaScript, Vitest | `typescript:vitest:<path>` | with `providers.vitest`: runs through `corvint-js-test-provider unit`, the whole suite of its `--dir` (experimental); otherwise the declared command, or with no `typescript` command the selected files through the `contract` adapter in each owning instance (RNC-V1-019) | declared command named in `checks`, not run |
+| TypeScript and JavaScript, Vitest | `typescript:vitest:<path>` | with `providers.vitest`: runs the selected files through `corvint-js-test-provider unit`, or the whole suite of its `--dir` when it cannot show that only they ran (STR-V0-8762, experimental); otherwise the declared command, or with no `typescript` command the selected files through the `contract` adapter in each owning instance (RNC-V1-019) | declared command named in `checks`, not run |
 | TypeScript and JavaScript, Playwright | `typescript:playwright:<path>`, and `advice.test_selection` when present (STR-V0-8706) | with `providers.playwright`: runs the selected files through `corvint-js-test-provider e2e` (experimental), and the declared command also applies for the `e2e-runtime-dependency` frontier; otherwise the declared command, or with no `typescript` command the `contract` adapter (RNC-V1-019) | declared command named in `checks`, not run |
 | TypeScript and JavaScript, Jest | `typescript:jest:<path>` | the declared command, or with no `typescript` command the selected files through the `contract` adapter (RNC-V1-019) | declared command named in `checks`, not run |
 | TypeScript and JavaScript, any other runner | `typescript:<runner>:<path>` | declared command | declared command named in `checks`, not run |
@@ -1035,6 +1108,8 @@ A selected provider unit that did not run is `NOT_RUN` and the run is `INCOMPLET
 | A provider that is not found, has no readable version, or is no longer declared for a planned unit (STR-V0-8705) | nothing launched for it; its units recorded `NOT_RUN` in an invocation with exit -1, the reason in `incomplete`, `INCOMPLETE`, exit 3; the other invocations still run |
 | A provider run that exits nonzero, prints no receipt document or one over 8 MiB, or reports an infrastructure failure, another kind, a cancelled run, a stale application build or no test (STR-V0-8705) | every unit of the invocation `NOT_RUN`, the reason in `incomplete`, `INCOMPLETE`, exit 3 |
 | A Playwright unit whose file no reported test names alone (STR-V0-8704) | that unit `NOT_RUN` with its reason, `INCOMPLETE`, exit 3 |
+| A Vitest run that cannot be shown to have run exactly the selected files (STR-V0-8762) | the provider runs its full command; `selection.exact` is false with the reason, also printed |
+| A Vitest unit whose file the receipt does not list as run, or a receipt without `selection` (STR-V0-8764) | that unit, or every unit, `NOT_RUN` with its reason, `INCOMPLETE`, exit 3 |
 | A failing provider test in a selected file, or in no selected file (STR-V0-8704) | the owning unit, or every unit of the invocation, `FAIL`; exit 1 unless the run is also `INCOMPLETE` |
 | An `advice.test_selection` member of another schema, `blocked`, or malformed (STR-V0-8706) | the reason in the manifest's `incomplete`; `INCOMPLETE`, exit 3, in a dry run as well |
 
@@ -1246,6 +1321,12 @@ CI immediately (AFP-V0-030). Removing the command removes no other capability.
 | STR-V0-8708 | `swiftTargetsDeclaration` in `internal/sessiontest/declared.go`; `placeSwiftTargets` in `internal/sessiontest/plan.go`; `swiftFilter` in `internal/sessiontest/run.go` | `internal/sessiontest/swift_target_test.go` TestSwiftTargetSelection_SATSV0763, TestSwiftTargetEffectTier; `internal/sessiontest/swift_target_env_unix_test.go` TestSwiftTargetsEnvPrefixRuns_STRV08708, TestCommandNameSeparatesEnvPrefixes_STRV08708 |
 | STR-V0-8709 | `testSwiftWholePackages` in `cmd/corvint/test.go`; `placeSwiftTargets` in `internal/sessiontest/plan.go`; the `declared:swift-package:` case in `internal/sessiontest/run.go` | `internal/sessiontest/swift_target_test.go` TestSwiftWholePackage_STRV08709; `cmd/corvint` TestSwiftWholePackages_STRV08709 |
 | STR-V0-8740 | `oldDeclarationMigration` in `cmd/corvint/adopt_setup.go`; `testCommandNotices` in `cmd/corvint/test.go` | `cmd/corvint/old_declaration_strv08740_unix_test.go` TestSTRV08740PrintedMigrationMakesTheOldDeclarationCount, TestSTRV08740MigrationNamesWhyTheMovedFileWouldBeRefused |
+| STR-V0-8760 | `providerInvocations` in `internal/sessiontest/provider.go`; `runTestFiles`, `fileFilters` in `internal/jstestprovider/unit_files.go` | `internal/jstestprovider/unit_files_test.go` TestSTRV08760RunsOnlyTheNamedFiles, TestSTRV08760SymlinkedProjectIsTheSameFile, TestSTRV08760WithoutTheFlagRunsTheSuite; `internal/sessiontest/provider_files_test.go` TestSTRV08760ProviderDirReadsPastTheFlag |
+| STR-V0-8761 | `ranFiles`, `selectionDifference` in `internal/jstestprovider/unit_files.go` | `internal/jstestprovider/unit_files_test.go` TestSTRV08760RunsOnlyTheNamedFiles, TestSTRV08762UnprovenSelectionRunsTheFullCommand |
+| STR-V0-8762 | `runTestFiles`, `unrepeatedFailures` in `internal/jstestprovider/unit_files.go` | `internal/jstestprovider/unit_files_test.go` TestSTRV08762UnprovenSelectionRunsTheFullCommand, TestSTRV08762OversizedSelectionRunsTheFullCommand, TestSTRV08762FullRunKeepsFilteredFailures, TestSTRV08762RunFailureIsNotRerun |
+| STR-V0-8763 | `FileSelection` in `internal/jstestreceipt/receipt.go` | `internal/jstestprovider/unit_files_test.go` TestSTRV08760RunsOnlyTheNamedFiles, TestSTRV08760WithoutTheFlagRunsTheSuite |
+| STR-V0-8764 | `providerResult` in `internal/sessiontest/provider_files.go`; `Invocation` in `run.go` | `internal/sessiontest/provider_files_test.go` TestSTRV08764SelectionOutcomes, TestSTRV08764FullRunTimeIsNotTheFilesTime |
+| STR-V0-8765 | `selectedTier` in `internal/sessiontest/effect.go` | `internal/sessiontest/provider_files_test.go` TestSTRV08765IncompleteSelectionRunsTheDeclaredCommand |
 | STR-V0-8741 | as STR-V0-8740 | as STR-V0-8740 |
 | STR-V0-8742 | as STR-V0-8740 | as STR-V0-8740 |
 | STR-V0-5802 | `internal/sessiontest/gouniverse.go`; `Runner.confirmUniverse`, `Runner.Execute` and `Finish` in `internal/sessiontest/run.go`; `Verify` in `internal/sessiontest/verify.go`, both through `untestedGo`; `testWriteReceipt` and `runTestVerifyShards` in `cmd/corvint/test.go`; `receiptOutcomes` in `internal/runevidence/record.go` | `internal/sessiontest/excluded_packages_unix_test.go` TestSTRV05802ExcludedPackagesDoNotEndTheRun, TestSTRV05802OnlyExcludedUnits, TestSTRV05802OnlyExcludedUnitsPerShard, TestSTRV05802DeclaredGoSuite, TestSTRV05802DeclaredGoSuiteWithoutPackages, TestSTRV05802DeclaredTagsDecideTheExclusion, TestSTRV05802OtherDifferencesStillRefuse (real `go`); `cmd/corvint/test_excluded_packages_unix_test.go` TestSTRV05802CLIExcludedPackage (bound run, receipt, verify-shards), TestSTRV05802CLIFullRunTestsNothing, TestSTRV05802CLIVerifyListsReceiptExclusions; `internal/runevidence/store_test.go` TestRVDV1006RowsFromBothProfiles (never a pass) |

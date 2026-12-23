@@ -121,6 +121,9 @@ func nodeVersion() string {
 type UnitConfig struct {
 	Config
 	OutputFile string // where --outputFile writes, removed before the run; a temp file is used if empty.
+	// OnlyTestFiles runs TestFiles alone instead of the whole suite, and the whole suite
+	// when that cannot be shown to have happened (STR-V0-8760 to STR-V0-8762).
+	OnlyTestFiles bool
 }
 
 // RunUnit runs `vitest run --reporter=json --outputFile=<path>` under
@@ -136,6 +139,8 @@ type UnitConfig struct {
 // that gap so such a run abstains instead of publishing an all-green
 // receipt (AGENTS.md invariant 2); see docs/decisions/0182 and
 // js-live-test-provider-v0.md §2.1.
+//
+// With OnlyTestFiles the run is limited to the named files (runTestFiles).
 func RunUnit(ctx context.Context, cfg UnitConfig) (Receipt, error) {
 	outputFile := cfg.OutputFile
 	if outputFile == "" {
@@ -150,16 +155,30 @@ func RunUnit(ctx context.Context, cfg UnitConfig) (Receipt, error) {
 		// A report left by an earlier run must never be read back as this run's.
 		return Receipt{}, err
 	}
-	argv := []string{"npx", "vitest", "run", "--reporter=json", "--outputFile=" + outputFile}
 	timeout := cfg.Timeout
 	if timeout <= 0 {
 		timeout = defaultTimeout
 	}
+	if cfg.OnlyTestFiles {
+		return cfg.runTestFiles(ctx, outputFile, timeout)
+	}
+	receipt, _, err := cfg.runVitest(ctx, outputFile, nil, timeout)
+	return receipt, err
+}
+
+// vitestArgv is the Vitest command; without a filter it runs the whole suite.
+func vitestArgv(outputFile string, filters []string) []string {
+	return append([]string{"npx", "vitest", "run", "--reporter=json", "--outputFile=" + outputFile}, filters...)
+}
+
+// runVitest is one Vitest process: its receipt, and the files its report says ran.
+func (cfg UnitConfig) runVitest(ctx context.Context, outputFile string, filters []string, timeout time.Duration) (Receipt, []string, error) {
+	argv := vitestArgv(outputFile, filters)
 	identityCtx, cancelIdentity := context.WithTimeout(ctx, timeout)
 	identity, err := cfg.identity(identityCtx, argv)
 	cancelIdentity()
 	if err != nil {
-		return Receipt{}, err
+		return Receipt{}, nil, err
 	}
 	limit := cfg.OutputLimit
 	if limit <= 0 {
@@ -171,18 +190,19 @@ func RunUnit(ctx context.Context, cfg UnitConfig) (Receipt, error) {
 	if boundary := unitBoundaryFailure(obs, "vitest", timeout); boundary != nil {
 		receipt.Infrastructure = boundary
 		receipt.Cancelled = obs.Cancelled
-		return receipt, nil
+		return receipt, nil, nil
 	}
 	data, err := readBoundedReport(outputFile, unitReportOutputLimit)
 	if err != nil {
 		receipt.Infrastructure = &InfrastructureFailure{Reason: "report-not-written", Detail: err.Error()}
-		return receipt, nil
+		return receipt, nil, nil
 	}
 	tests, infra, err := ParseVitestJSON(data)
 	if err != nil {
 		receipt.Infrastructure = &InfrastructureFailure{Reason: "report-unparseable", Detail: err.Error()}
-		return receipt, nil
+		return receipt, nil, nil
 	}
+	ran := vitestReportFiles(data)
 	receipt.Tests = tests
 	receipt.Infrastructure = infra
 	if receipt.Infrastructure == nil && unexplainedNonzeroExit(obs, tests) {
@@ -194,7 +214,7 @@ func RunUnit(ctx context.Context, cfg UnitConfig) (Receipt, error) {
 	if receipt.Infrastructure == nil {
 		receipt.Infrastructure = cfg.inputDrift(ctx, identity)
 	}
-	return receipt, nil
+	return receipt, ran, nil
 }
 
 // unexplainedNonzeroExit reports whether vitest exited nonzero while every

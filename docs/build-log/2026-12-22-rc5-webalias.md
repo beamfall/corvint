@@ -63,3 +63,30 @@ No measured merge runs fewer tests yet, because other reasons still keep the sui
   until its fault reports are in (SLF-V1-006), so it stays off here.
 - The web repository's Vitest config has plugins, so its alias stays unproven and is named.
 - None of these is both small and enough to drop the suite on its own, so none is changed here.
+
+## V1-5270: only the selected Vitest files
+
+### Decisions
+
+- `corvint test` always adds `--only-test-files` to the Vitest provider command. The criterion is
+  unconditional, so an opt-in through the declaration was rejected. A provider older than the flag
+  refuses it, which leaves its units `NOT_RUN`; both programs ship together.
+- A filter is a substring, so the claim is made after the run: the files in the report must equal
+  the named files. One extra file also counts as a difference. That costs a full run when one test
+  file's path contains another's, and it keeps the receipt's claim exact.
+- The provider, not `corvint test`, runs the full command after an unproven filtered run. It holds
+  the report, the timeout and the process boundary already.
+- A failure seen only in the filtered run stays in the receipt, so the second run cannot hide it.
+  A filtered run that timed out or crashed is reported as that and is not repeated.
+- A selected file that Vitest did not list is `NOT_RUN`. Before, it was `PASS` on the strength of
+  the suite, though its tests never ran.
+- The verdict tier of a Vitest provider is now `file`. SLF-V1-007 states that the tier is the one
+  of the execution, and that execution changed. Its test expectation moved from `full` to `file`.
+- An open TypeScript frontier still adds the declared full command, as AFP-V0-2750 requires.
+
+### Measurement
+
+The planner is unchanged by this ticket, so the counts above hold after it. In each measured merge
+a frontier is still open and the declared suite still runs, so the filter saves no time there yet.
+Core also has to declare `providers.vitest`: its declaration names only the TypeScript command.
+No web test run was made and no time saving is claimed.
