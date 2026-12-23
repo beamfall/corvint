@@ -96,8 +96,8 @@ execution keeps Playwright config identity.
   written by agents, links proposed by Corvint and accepted by the owner per flow with `flows accept
   --flow ID --by NAME`. Target: 10 flows with at least 40 accepted links, accepted in one sitting,
   then frozen and hashed into the proof manifest before the Playwright fault set is sealed; that
-  set holds at least 20 faults in code reached by a linked flow. The date set for the acceptances,
-  2026-12-04, was missed; a new date is needed from the owner. The acceptances are the owner's act
+  set holds at least 20 faults in code reached by a linked flow. The first date set for the
+  acceptances, 2026-12-04, was missed; the date is now 2026-12-29 (PRR-V1-003). The acceptances are the owner's act
   (decided 2026-11-09 under R42, A16; PRR-V1-003, FIH-V1-002).
 
 ## Rollback

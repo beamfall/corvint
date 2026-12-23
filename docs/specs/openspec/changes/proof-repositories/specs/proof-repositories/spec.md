@@ -82,8 +82,9 @@ fetched at the pinned SHA, never vendored. (G1, G12)
 Flows on the pinned Playwright repository (decided 2026-11-09 under R42, A16). Agents write the
 flow declarations on the JupyterLab pin. Corvint proposes links and the owner accepts them, per
 flow, with `corvint-docs flows accept --flow ID --by NAME`. The target is 10 flows with at least 40
-accepted links, accepted in one sitting. The date set for that, 2026-12-04, was missed; a new date
-is needed from the owner. The flow file MUST then be frozen and its hash recorded in the JupyterLab
+accepted links, accepted in one sitting. The date is 2026-12-29: the
+first one, 2026-12-04, was missed, and the owner, asked for a new one on 2026-12-22, answered "as
+recommended", which left the choice to the orchestrating agent. The flow file MUST then be frozen and its hash recorded in the JupyterLab
 manifest before the Playwright fault set is sealed (FIH-V1-002). The acceptances are the owner's
 act. Held-out repositories get no flows (PRR-V1-007). (Amended 2026-12-22 by the owner's answer
 quoted in PRR-V1-010; it named freeCodeCamp before.)
