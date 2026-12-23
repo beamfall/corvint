@@ -9,7 +9,7 @@ import (
 
 // usageText is the synopsis text the command tree derives from (CAP-V0-972). providerUsage stays
 // the authored root help and each subcommand's flag set its authored detail.
-const usageText = `corvint-js-test-provider unit [--dir DIR] [--config FILE] [--package-json FILE] [--lockfile FILE] [--runner-version VERSION] [--timeout DURATION] [--test-file FILE]... [--env-key KEY]... [--retain]
+const usageText = `corvint-js-test-provider unit [--dir DIR] [--config FILE] [--package-json FILE] [--lockfile FILE] [--runner-version VERSION] [--timeout DURATION] [--test-file FILE]... [--only-test-files] [--env-key KEY]... [--retain]
     [--watch RELPATH... --foreground --experimental --trusted-local]
 corvint-js-test-provider bun [--dir DIR] [--bun FILE] [--package-json FILE] [--lockfile FILE] [--runner-version VERSION] [--max-concurrency N] [--test-name-pattern PATTERN] [--timeout DURATION] [--test-file FILE]... [--env-key KEY]... [--preload FILE]... [--service NAME]... [--retain]
 corvint-js-test-provider e2e [--dir DIR] [--config FILE] [--package-json FILE] [--lockfile FILE] [--runner-version VERSION] [--app-build-dir DIR] [--external-server] [--app-identity ID] [--app-attestation-command FILE] [--app-attestation-config FILE] [--app-attestation-timeout DURATION]

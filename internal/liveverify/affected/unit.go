@@ -84,6 +84,9 @@ const MaxPathsPerUnit = 20_000
 // that every unbounded read is a name listing, so the unit is selected as an
 // unbounded reader only for a dirty path whose change status can change a
 // listing (AFP-V0-9963); it needs UnboundedReads and excludes LocatesRoot.
+// CarriesReads keeps a path-literal read of a test-less reader connected to the
+// tests that use the reader, although the read path's owner is tested
+// (TJAA-V0-1187). It is set on the owner of the path or on the reader.
 // ReadScoped reports a unit whose tests' reads the repository declares
 // (AFP-V0-023): ReadScope then holds the sorted, unique repository paths they
 // read outside the unit's directory, a trailing "/" naming a subtree, and the
@@ -206,6 +209,8 @@ type Unit struct {
 
 	// ExecConsumerRuns pins declared root argv by consumer file (AZU-V0-007).
 	ExecConsumerRuns map[string][]string `json:"execConsumerRuns,omitempty"`
+
+	CarriesReads bool `json:"carriesReads,omitempty"`
 }
 
 // FrontierBears values. The empty value names a unit's Frontier on every plan

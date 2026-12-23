@@ -266,7 +266,7 @@ func playwrightTagFileExact(root, relative string, alias func(owner, ref string)
 		return playwrightTagFile{stop: relative + " is not readable as bounded UTF-8 source"}
 	}
 	scan := scanImportSites(relative, string(body))
-	if scan.err != nil || scan.dynamic >= 0 || scan.unresolved >= 0 || scan.syntax >= 0 {
+	if scan.err != nil || scan.dynamic >= 0 || scan.literalImport >= 0 || scan.unresolved >= 0 || scan.syntax >= 0 {
 		return playwrightTagFile{stop: relative + " has a module load that is not static"}
 	}
 	result := playwrightTagFile{exact: true}

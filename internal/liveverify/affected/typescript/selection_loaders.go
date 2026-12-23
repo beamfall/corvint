@@ -8,9 +8,7 @@ import (
 	"strings"
 )
 
-// FrontierMockTarget reports a mock call (jest.mock, jest.doMock,
-// jest.setMock, jest.unstable_mockModule, jest.requireMock, vi.mock, vi.doMock
-// or vi.importMock) whose target is not a string literal (SLF-V1-004): the module it
+// FrontierMockTarget reports a mock call (see mockMembers) whose target is not a string literal (SLF-V1-004): the module it
 // replaces, and so which tests observe the mock, is not visible in source
 // text. It is DISCOVERY at the calling file.
 const FrontierMockTarget = "typescript:mock-target-unresolved"
@@ -23,7 +21,7 @@ const globExpansionBound = 1024
 const (
 	loaderGlob    = "glob"    // import.meta.glob or import.meta.globEager
 	loaderContext = "context" // require.context
-	loaderMock    = "mock"    // a jest or vi mock call; see jestMockMembers and viMockMembers
+	loaderMock    = "mock"    // a jest or vi mock call; see mockMembers
 )
 
 // loaderCall is one glob or mock call an import scan found in code position:
@@ -76,32 +74,158 @@ func memberCallAt(body string, index int, object string, members ...string) (int
 	return 0, false
 }
 
-// jestMockMembers and viMockMembers are the mock calls whose first argument
-// names the module replaced or returned mocked (SLF-V1-004).
+// mockMembers are the calls of `jest`, `vi` and `vitest` whose first argument names a module that
+// is replaced, restored, or loaded behind its mock (SLF-V1-004, TJAA-V0-1178). mockLoaderNames are
+// the ones that keep their meaning under any object, or alone after a destructuring.
 var (
-	jestMockMembers = []string{"mock", "doMock", "setMock", "unstable_mockModule", "requireMock"}
-	viMockMembers   = []string{"mock", "doMock", "importMock"}
+	mockLoaderNames = []string{
+		"importActual", "importMock", "requireActual", "requireMock", "unstable_mockModule", "unstable_unmockModule",
+		"createMockFromModule", "genMockFromModule", "doMock", "doUnmock", "setMock", "dontMock", "unmock", "deepUnmock",
+	}
+	mockMembers     = append([]string{"mock"}, mockLoaderNames...)
+	mockLoaderNamed = stringSet(mockLoaderNames)
+	// foreignVi matches a default import that gives the name `vi` to something else, such as the
+	// messages of a locale.
+	foreignVi = regexp.MustCompile(`\bimport\s+vi\b`)
+	// runnerObject matches what a declaration of the name could take the runner's own object from.
+	runnerObject = regexp.MustCompile(`\b(?:vi|vitest|jest|globalThis|global|import|require|await)\b`)
+	arrowBody    = regexp.MustCompile(`^\s*(?::[^=;{}()]*)?=>\s*`)
+	functionBody = regexp.MustCompile(`^\s*(?::[^=;{}()]*)?\{`)
 )
 
-// loaderCallee reports a `require.context` callee or a jest or vi mock callee
-// at index, its kind and the offset past it.
+// loaderCallee reports a `require.context` callee or a mock callee at index, its kind and the
+// offset past it. The mock object used in any other way than a member call, such as renamed or
+// passed on, is a callee too: what it then loads is not visible, and loaderCallAt leaves it unparsed.
 func loaderCallee(body string, index int) (int, string, bool) {
-	switch body[index] {
-	case 'r':
-		if end, found := memberCallAt(body, index, "require", "context"); found {
-			return end, loaderContext, true
+	if index > 0 && isIdentifier(body[index-1]) || !strings.ContainsRune("rjvicugdsm", rune(body[index])) {
+		return 0, "", false
+	}
+	if end, found := memberCallAt(body, index, "require", "context"); found {
+		return end, loaderContext, true
+	}
+	end := index
+	for end < len(body) && isIdentifier(body[end]) {
+		end++
+	}
+	word := body[index:end]
+	switch {
+	case mockLoaderNamed[word]:
+		return end, loaderMock, true
+	case word == "mock":
+		// jest and vi return themselves, so a mock call can follow another call.
+		before := strings.TrimRight(body[:index], " \t\r\n")
+		if chained := strings.TrimRight(strings.TrimSuffix(before, "."), " \t\r\n"); chained != before && strings.HasSuffix(chained, ")") {
+			if at := skipSpace(body, end); at < len(body) && body[at] == '(' {
+				return end, loaderMock, true
+			}
 		}
-	case 'j':
-		if end, found := memberCallAt(body, index, "jest", jestMockMembers...); found {
-			return end, loaderMock, true
-		}
-	case 'v':
-		if end, found := memberCallAt(body, index, "vi", viMockMembers...); found {
-			return end, loaderMock, true
-		}
+	case word == "vi" || word == "vitest" || word == "jest":
+		return mockObjectUse(body, index, end)
 	}
 	return 0, "", false
 }
+
+// mockObjectUse reads what follows the name of a mock object that ends at end.
+func mockObjectUse(body string, index, end int) (int, string, bool) {
+	at := skipSpace(body, end)
+	if at < len(body) && body[at] == '!' && !strings.HasPrefix(body[at:], "!=") {
+		at = skipSpace(body, at+1)
+	}
+	if strings.HasPrefix(body[at:], "?.") {
+		at++
+	}
+	if at < len(body) && body[at] == '.' {
+		at = skipSpace(body, at+1)
+		for _, member := range mockMembers {
+			if past := at + len(member); strings.HasPrefix(body[at:], member) && (past == len(body) || !isIdentifier(body[past])) {
+				return past, loaderMock, true
+			}
+		}
+		if at < len(body) && body[at] == '[' {
+			return end, loaderMock, true
+		}
+		return 0, "", false
+	}
+	before := strings.TrimRight(body[:index], " \t\r\n")
+	property := strings.HasSuffix(before, ".") && !strings.HasSuffix(before, "..")
+	if property || body[index:end] == "vi" && foreignVi.MatchString(body) || foreignMock(body, index, end) {
+		return 0, "", false
+	}
+	opened := strings.LastIndexAny(before, "{};")
+	named := opened >= 0 && before[opened] == '{' && importClause.MatchString(before[:opened])
+	switch {
+	case strings.HasPrefix(body[at:], "as") && (at+2 == len(body) || !isIdentifier(body[at+2])):
+		return end, loaderMock, true
+	case named || strings.HasSuffix(before, "typeof") || at < len(body) && !strings.ContainsRune("[),;}]", rune(body[at])) && !strings.Contains(body[end:at], "\n"):
+		return 0, "", false
+	}
+	return end, loaderMock, true
+}
+
+// foreignMock reports whether the mock name at index is bound to something other than the runner's
+// object: an import from a package that is not the runner, a parameter, or a declaration in an
+// enclosing block whose value cannot be that object. A name imported from a module of the
+// repository can be, and an unbound name is the runner's global.
+func foreignMock(body string, index, end int) bool {
+	name := body[index:end]
+	if origin, imported := vitestImports(body)[name]; imported {
+		module, _, _ := strings.Cut(origin, "#")
+		return module != runnerVitest && module != "@jest/globals" && packageName.MatchString(module)
+	}
+	lexed, ok := playwrightLex(body)
+	if !ok {
+		return false
+	}
+	encloses := func(open int) bool { // whether index is inside the bracket at open, or open is the module
+		for at := lexed.parent[index]; at != open; at = lexed.parentOf[at] {
+			if at < 0 {
+				return false
+			}
+		}
+		return true
+	}
+	for _, at := range playwrightTokenOffsets(body, name) {
+		if !lexed.code[at] {
+			continue
+		}
+		open, past := lexed.parent[at], at+len(name)
+		before := strings.TrimRight(body[:at], " \t\r\n")
+		for _, keyword := range []string{"const", "let", "var", "function", "class"} {
+			if !strings.HasSuffix(before, keyword) || len(before) > len(keyword) && isIdentifier(before[len(before)-len(keyword)-1]) {
+				continue
+			}
+			value, _, _ := strings.Cut(body[past:], ";")
+			if encloses(open) && !runnerObject.MatchString(value) {
+				return true
+			}
+		}
+		// A parameter is seen in its own list and in the body behind it.
+		start := -1
+		if arrow := arrowBody.FindString(body[past:]); arrow != "" {
+			start = past + len(arrow)
+		} else if open >= 0 && body[open] == '(' && (before[len(before)-1] == '(' || before[len(before)-1] == ',') {
+			closed := lexed.closes[open] + 1
+			if arrow := arrowBody.FindString(body[closed:]); arrow != "" {
+				start = closed + len(arrow)
+			} else if block := functionBody.FindString(body[closed:]); block != "" && !controlHead.MatchString(body[:open]) {
+				start = closed + len(block) - 1
+			}
+			if start >= 0 && lexed.parent[index] == open {
+				return true
+			}
+		}
+		if start >= 0 && (index == at || start < len(body) && body[start] == '{' && encloses(start)) {
+			return true
+		}
+	}
+	return false
+}
+
+// controlHead matches the text before the parenthesis of a statement that is not a function.
+var controlHead = regexp.MustCompile(`\b(?:if|for|while|switch|with|catch)\s*$`)
+
+// importClause matches the text before the brace of an import clause.
+var importClause = regexp.MustCompile(`\bimport(?:\s+type)?(?:\s+[\w$]+\s*,)?\s*$`)
 
 // loaderCallAt reads the call that follows a loader callee ending at end: an
 // optional TypeScript type argument list, then the parenthesised arguments.

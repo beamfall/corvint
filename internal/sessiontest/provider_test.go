@@ -302,7 +302,7 @@ func TestSTRV08703ProviderInvocations(t *testing.T) {
 	if !reflect.DeepEqual(playwright.Argv, wantPlaywright) {
 		t.Errorf("playwright argv %q, want %q", playwright.Argv, wantPlaywright)
 	}
-	wantVitest := []string{"corvint-js-test-provider", "unit", "--dir", "web", "--test-file", "web/src/a.test.ts"}
+	wantVitest := []string{"corvint-js-test-provider", "unit", "--dir", "web", "--test-file", "web/src/a.test.ts", "--only-test-files"}
 	if !reflect.DeepEqual(vitest.Argv, wantVitest) {
 		t.Errorf("vitest argv %q, want %q", vitest.Argv, wantVitest)
 	}

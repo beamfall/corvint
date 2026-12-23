@@ -39,7 +39,7 @@ const text = "require('./also-forged')";
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := []string{"./common.cjs", "./kind", "./other.js", "./value"}
+	want := []string{"./common.cjs", "./kind", "./lazy.mjs", "./other.js", "./value"} // TJAA-V0-1180
 	if strings.Join(refs, " ") != strings.Join(want, " ") {
 		t.Fatalf("refs=%v want=%v", refs, want)
 	}
@@ -48,7 +48,8 @@ const text = "require('./also-forged')";
 	}
 }
 
-// TJAA-V0-034: import types and literal text are not computed loading; runtime calls still are.
+// TJAA-V0-034: import types and literal text are not computed loading; a runtime call is, except
+// one whose only argument is a quoted literal, which is a reference (TJAA-V0-1180).
 func TestScanImportsSeparatesImportTypesAndLiteralTextFromDynamicImports(t *testing.T) {
 	static := map[string]string{
 		"type position": "import type { Page } from '@playwright/test';\nexport class Login { constructor(readonly page: import('@playwright/test').Page) {} }\nlet pages: import(\"./pages\").Page[] = []",
@@ -70,21 +71,29 @@ func TestScanImportsSeparatesImportTypesAndLiteralTextFromDynamicImports(t *test
 		t.Fatalf("import-type specifiers must stay static references: %v", refs)
 	}
 	dynamicBodies := []string{
-		"const m = import('./x')",
-		"const m = await import('./x').Page",
-		"import('./x').then(run)",
-		"const p = import('./x').default()",
-		"const p = `${import('./x')}`",
 		"const p = import(name).Page",
 		"const p = import('./' + name)",
-		// A regular expression after `=>` or a keyword must not open a string that hides the import (TJAA-V0-034).
-		"const before = () => /\"/; const pending = import('./lazy'); const after = () => /\"/;",
-		"function f() { return /\"/ }\nconst pending = import('./lazy');\nfunction g() { return /\"/ }",
-		"switch (k) { case /'/: break } const pending = import('./lazy'); typeof /'/",
 	}
 	for _, body := range dynamicBodies {
 		if _, dynamic, err := scanImports("spec/a.ts", body); err != nil || !dynamic {
 			t.Fatalf("%q must stay computed loading: dynamic=%v err=%v", body, dynamic, err)
+		}
+	}
+	literalBodies := map[string]string{
+		"const m = import('./x')":              "./x",
+		"const m = await import('./x').Page":   "./x",
+		"import('./x').then(run)":              "./x",
+		"const p = import('./x').default()":    "./x",
+		"const p = `${import('./x')}`":         "./x",
+		"const p = await import( './x' /**/ )": "./x",
+		// A regular expression after `=>` or a keyword must not open a string that hides the import (TJAA-V0-034).
+		"const before = () => /\"/; const pending = import('./lazy'); const after = () => /\"/;":        "./lazy",
+		"function f() { return /\"/ }\nconst pending = import('./lazy');\nfunction g() { return /\"/ }": "./lazy",
+		"switch (k) { case /'/: break } const pending = import('./lazy'); typeof /'/":                   "./lazy",
+	}
+	for body, want := range literalBodies {
+		if scan := scanImportSites("spec/a.ts", body); scan.err != nil || scan.dynamic >= 0 || scan.literalImport < 0 || !slices.Equal(scan.refs, []string{want}) {
+			t.Fatalf("%q must be a reference to %s: %+v", body, want, scan)
 		}
 	}
 	// An ambiguous slash that could hide loading keeps its own scan-unresolved frontier
@@ -99,17 +108,23 @@ func TestScanImportsSeparatesImportTypesAndLiteralTextFromDynamicImports(t *test
 			t.Fatalf("%q must stay scan-unresolved at its first slash: %+v", body, scan)
 		}
 	}
-	if _, dynamic, _ := scanImports("spec/a.js", "const p = import('./x').Page"); !dynamic {
-		t.Fatal("JavaScript has no import types, so a member read stays a runtime import")
+	if scan := scanImportSites("spec/a.js", "const p = import('./x').Page"); scan.literalImport < 0 || !slices.Equal(scan.refs, []string{"./x"}) {
+		t.Fatalf("JavaScript has no import types, so a member read stays a runtime import: %+v", scan)
 	}
 }
 
+// A comment before the parenthesis hides neither a literal call, which selects its importer
+// (TJAA-V0-1180), nor a computed one, which raises the frontier.
 func TestDynamicImportWithCommentBeforeParenthesisRaisesFrontier(t *testing.T) {
 	root := t.TempDir()
 	write(t, root, "package.json", `{"devDependencies":{"vitest":"1"}}`)
 	write(t, root, "vitest.config.ts", `export default {}`)
 	write(t, root, "src/lazy.ts", `export const value = 1`)
 	write(t, root, "src/lazy.test.ts", `import { test } from "vitest"; test("lazy", async () => { await import /* chunk */ ("./lazy") })`)
+	if plan := buildPlan(t, root, "src/lazy.ts"); selected(plan) != "src/lazy.test.ts" {
+		t.Fatalf("a literal call with a comment lost its edge: selected=%s", selected(plan))
+	}
+	write(t, root, "src/lazy.test.ts", `import { test } from "vitest"; test("lazy", async () => { await import /* chunk */ (name) })`)
 	result, err := New().Units(context.Background(), root)
 	if err != nil {
 		t.Fatal(err)

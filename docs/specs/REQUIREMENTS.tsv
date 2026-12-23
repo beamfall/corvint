@@ -637,7 +637,7 @@ AFP-V0-483	docs/specs/affected-plan-v0.md	(accepted under the owner's standing l
 AFP-V0-484	docs/specs/affected-plan-v0.md	(accepted under the owner's standing lane auto-accept (2026-10-11), as AFP-V0-48	standing	2026-10-11
 AFP-V0-520	docs/specs/affected-plan-v0.md	(accepted by the owner, owner chat 2026-10-27; V1-2763; amends the AFP-V0-480	owner	2026-10-27; V1-2763
 AFP-V0-494	docs/specs/affected-plan-v0.md	(experimental under the owner's standing lane auto-accept (2026-10-11); V1-2794,	standing	2026-10-11; V1-2794; #1751
-AFP-V0-495	docs/specs/affected-plan-v0.md	(experimental under the owner's standing lane auto-accept (2026-10-11); V1-2666,	standing	2026-10-11; V1-2666; #1751
+AFP-V0-495	docs/specs/affected-plan-v0.md	(experimental under the owner's standing lane auto-accept (2026-10-11); V1-2666,	standing	2026-10-11; V1-2666
 AFP-V0-496	docs/specs/affected-plan-v0.md	(experimental under the owner's standing lane auto-accept (2026-10-11); V1-2872)	standing	2026-10-11; V1-2872
 AFP-V0-505	docs/specs/affected-plan-v0.md	(accepted under the owner's standing lane auto-accept (2026-10-11); V1-2553, V1-	standing	2026-10-11; V1-2553; V1-2708
 AFP-V0-506	docs/specs/affected-plan-v0.md	(accepted under the owner's standing lane auto-accept (2026-10-11); V1-2553)	standing	2026-10-11; V1-2553
@@ -8190,7 +8190,7 @@ LTA-V0-020	docs/specs/secret-screen-writer-v0.md	The prefilter's credential-name
 SLF-V1-001	docs/specs/selection-hardening-v1.md	(accepted, decision 0596 G14; V1-5401) Python import roots from configuration an	owner	decision 0596; V1-5401
 SLF-V1-002	docs/specs/selection-hardening-v1.md	(accepted, decision 0596 G14; V1-5401) Unresolved in-repository absolute import	owner	decision 0596; V1-5401
 SLF-V1-003	docs/specs/selection-hardening-v1.md	(accepted, decision 0596 G14; V1-5401) Glob imports	owner	decision 0596; V1-5401
-SLF-V1-004	docs/specs/selection-hardening-v1.md	(accepted, decision 0596 G14; V1-5401) Manual mocks	owner	decision 0596; V1-5401
+SLF-V1-004	docs/specs/selection-hardening-v1.md	(accepted, decision 0596 G14; V1-5401; amended 2026-12-23 by the owner (V1-5844)	owner	decision 0596; V1-5401; 2026-12-23; V1-5844
 SLF-V1-005	docs/specs/selection-hardening-v1.md	(accepted, decision 0596 G14; V1-5401) Literal Vitest and Jest configuration	owner	decision 0596; V1-5401
 SLF-V1-006	docs/specs/selection-hardening-v1.md	(accepted, decision 0596 G14; V1-5401) Fault injection before a new rule narrows	owner	decision 0596; V1-5401
 SLF-V1-007	docs/specs/selection-hardening-v1.md	(accepted, decision 0596 G14; V1-5401) One verdict and one effect per unknown	owner	decision 0596; V1-5401
@@ -8308,14 +8308,22 @@ STR-V0-548	docs/specs/session-test-runner-v0.md	(experimental under the owner's 
 STR-V0-8301	docs/specs/session-test-runner-v0.md	(experimental under the owner's standing lane auto-accept (2026-10-11); V1-5011;	standing	2026-10-11; V1-5011
 STR-V0-8701	docs/specs/session-test-runner-v0.md	(proposed 2026-11-09; V1-5256; delivery experimental) Decision: the first non-Go	unrecorded	-
 STR-V0-8702	docs/specs/session-test-runner-v0.md	(proposed 2026-11-09; V1-5256; delivery experimental) On the local runner profil	unrecorded	-
-STR-V0-8703	docs/specs/session-test-runner-v0.md	(proposed 2026-11-09; V1-5256; delivery experimental) A shard's provider units	unrecorded	-
-STR-V0-8704	docs/specs/session-test-runner-v0.md	(proposed 2026-11-09; V1-5256; delivery experimental) The provider invocation	unrecorded	-
+STR-V0-8703	docs/specs/session-test-runner-v0.md	(proposed 2026-11-09; V1-5256; amended 2026-12-23 by the owner (V1-5270); delive	unrecorded	-
+STR-V0-8704	docs/specs/session-test-runner-v0.md	(proposed 2026-11-09; V1-5256; amended 2026-12-23 by the owner (V1-5270); delive	unrecorded	-
 STR-V0-8705	docs/specs/session-test-runner-v0.md	(proposed 2026-11-09; V1-5256; delivery experimental) A selected provider unit	unrecorded	-
 STR-V0-8706	docs/specs/session-test-runner-v0.md	(proposed 2026-11-09; V1-5256; delivery experimental) When the plan `corvint tes	unrecorded	-
 STR-V0-8707	docs/specs/session-test-runner-v0.md	(proposed 2026-11-09; V1-5256; delivery experimental) The "Per-language run	unrecorded	-
 STR-V0-8708	docs/specs/session-test-runner-v0.md	(proposed 2026-12-20; V1-5790; delivery experimental) The test-command	unrecorded	-
 STR-V0-8709	docs/specs/session-test-runner-v0.md	(proposed 2026-12-20; V1-5809; delivery experimental) A SwiftPM package whose	unrecorded	-
 STR-V0-8740	docs/specs/session-test-runner-v0.md	(accepted 2026-12-23 by the owner; V1-5548, V1-5598; delivery experimental) When	owner	2026-12-23; V1-5548; V1-5598
+STR-V0-8760	docs/specs/session-test-runner-v0.md	(accepted 2026-12-23 by the owner; V1-5270; delivery experimental; amends	owner	2026-12-23; V1-5270
+STR-V0-8761	docs/specs/session-test-runner-v0.md	(accepted 2026-12-23 by the owner; V1-5270; delivery experimental) Vitest matche	owner	2026-12-23; V1-5270
+STR-V0-8762	docs/specs/session-test-runner-v0.md	(accepted 2026-12-23 by the owner; V1-5270; delivery experimental) The provider	owner	2026-12-23; V1-5270
+STR-V0-8763	docs/specs/session-test-runner-v0.md	(accepted 2026-12-23 by the owner; V1-5270; delivery experimental) A provider	owner	2026-12-23; V1-5270
+STR-V0-8764	docs/specs/session-test-runner-v0.md	(accepted 2026-12-23 by the owner; V1-5270; delivery experimental; amends	owner	2026-12-23; V1-5270
+STR-V0-8765	docs/specs/session-test-runner-v0.md	(accepted 2026-12-23 by the owner; V1-5270; delivery experimental) A complete	owner	2026-12-23; V1-5270
+STR-V0-8766	docs/specs/session-test-runner-v0.md	(accepted 2026-12-23 by the owner; V1-5801; delivery experimental; amends	owner	2026-12-23; V1-5801
+STR-V0-8767	docs/specs/session-test-runner-v0.md	(accepted 2026-12-23 by the owner; V1-5270; delivery experimental; amends	owner	2026-12-23; V1-5270
 STR-V0-8741	docs/specs/session-test-runner-v0.md	(accepted 2026-12-23 by the owner; V1-5598; delivery experimental; amends `RNC-V	owner	2026-12-23; V1-5598
 STR-V0-8742	docs/specs/session-test-runner-v0.md	(accepted 2026-12-23 by the owner; V1-5598; delivery experimental; amends `ADS-V	owner	2026-12-23; V1-5598
 STR-V0-5802	docs/specs/session-test-runner-v0.md	(proposed 2026-12-21; V1-5802; delivery experimental; amends STR-V0-009 and the	unrecorded	-
@@ -9525,7 +9533,7 @@ TJAA-V0-046	docs/specs/typescript-javascript-affected-adapter-v0.md	(accepted un
 TJAA-V0-047	docs/specs/typescript-javascript-affected-adapter-v0.md	(accepted under the owner's standing auto-accept (2026-10-11); GitHub #1605) In	standing	2026-10-11; #1605
 TJAA-V0-048	docs/specs/typescript-javascript-affected-adapter-v0.md	(accepted under the owner's standing auto-accept (2026-10-11); GitHub #1605) A	standing	2026-10-11; #1605
 TJAA-V0-049	docs/specs/typescript-javascript-affected-adapter-v0.md	(accepted under the owner's standing auto-accept (2026-10-11); GitHub #1605)	standing	2026-10-11; #1605
-TJAA-V0-050	docs/specs/typescript-javascript-affected-adapter-v0.md	(accepted under the owner's standing auto-accept (2026-10-11); GitHub #1604)	standing	2026-10-11; #1604
+TJAA-V0-050	docs/specs/typescript-javascript-affected-adapter-v0.md	(accepted under the owner's standing auto-accept (2026-10-11); GitHub #1604;	standing	2026-10-11; #1604
 TJAA-V0-051	docs/specs/typescript-javascript-affected-adapter-v0.md	(accepted under the owner's standing auto-accept (2026-10-11); GitHub #1604) Whe	standing	2026-10-11; #1604
 TJAA-V0-052	docs/specs/typescript-javascript-affected-adapter-v0.md	(accepted under the owner's standing auto-accept (2026-10-11); GitHub #1604)	standing	2026-10-11; #1604
 TJAA-V0-053	docs/specs/typescript-javascript-affected-adapter-v0.md	(accepted under the owner's standing auto-accept (2026-10-11); GitHub #1604) A	standing	2026-10-11; #1604
@@ -9596,6 +9604,27 @@ TJAA-V0-1161	docs/specs/typescript-javascript-affected-adapter-v0.md	(experiment
 TJAA-V0-1162	docs/specs/typescript-javascript-affected-adapter-v0.md	(accepted 2026-12-22 by the owner; V1-5843) A Playwright config without `export	owner	2026-12-22; V1-5843
 TJAA-V0-1163	docs/specs/typescript-javascript-affected-adapter-v0.md	(accepted 2026-12-22 by the owner; V1-5843) A top-level spread of the exported o	owner	2026-12-22; V1-5843
 TJAA-V0-1164	docs/specs/typescript-javascript-affected-adapter-v0.md	(accepted 2026-12-22 by the owner; V1-5843) `corvint inventory refresh` runs `pl	owner	2026-12-22; V1-5843
+TJAA-V0-1170	docs/specs/typescript-javascript-affected-adapter-v0.md	(accepted 2026-12-23 by the owner; V1-5844; delivery experimental) A	owner	2026-12-23; V1-5844
+TJAA-V0-1171	docs/specs/typescript-javascript-affected-adapter-v0.md	(accepted 2026-12-23 by the owner; V1-5844; delivery experimental) An alias of a	owner	2026-12-23; V1-5844
+TJAA-V0-1172	docs/specs/typescript-javascript-affected-adapter-v0.md	(accepted 2026-12-23 by the owner; V1-5844; delivery experimental) The adapter	owner	2026-12-23; V1-5844
+TJAA-V0-1173	docs/specs/typescript-javascript-affected-adapter-v0.md	(accepted 2026-12-23 by the owner; V1-5844; delivery experimental) The adapter	owner	2026-12-23; V1-5844
+TJAA-V0-1174	docs/specs/typescript-javascript-affected-adapter-v0.md	(accepted 2026-12-23 by the owner; V1-5844; delivery experimental; amending	owner	2026-12-23; V1-5844
+TJAA-V0-1175	docs/specs/typescript-javascript-affected-adapter-v0.md	(accepted 2026-12-23 by the owner; V1-5844; delivery experimental) The config of	owner	2026-12-23; V1-5844
+TJAA-V0-1176	docs/specs/typescript-javascript-affected-adapter-v0.md	(accepted 2026-12-23 by the owner; V1-5844; delivery experimental) A Vitest conf	owner	2026-12-23; V1-5844
+TJAA-V0-1177	docs/specs/typescript-javascript-affected-adapter-v0.md	(accepted 2026-12-23 by the owner; V1-5844; delivery experimental) When a Vitest	owner	2026-12-23; V1-5844
+TJAA-V0-1178	docs/specs/typescript-javascript-affected-adapter-v0.md	(accepted 2026-12-23 by the owner; V1-5844; delivery experimental) A change to a	owner	2026-12-23; V1-5844
+TJAA-V0-1179	docs/specs/typescript-javascript-affected-adapter-v0.md	(accepted 2026-12-23 by the owner; V1-5844; delivery experimental) A fault check	owner	2026-12-23; V1-5844
+TJAA-V0-1180	docs/specs/typescript-javascript-affected-adapter-v0.md	(accepted 2026-12-23 by the owner; V1-5801; delivery experimental) `import('./x'	owner	2026-12-23; V1-5801
+TJAA-V0-1181	docs/specs/typescript-javascript-affected-adapter-v0.md	(accepted 2026-12-23 by the owner; V1-5801; delivery experimental) Every other	owner	2026-12-23; V1-5801
+TJAA-V0-1182	docs/specs/typescript-javascript-affected-adapter-v0.md	(accepted 2026-12-23 by the owner; V1-5801; delivery experimental; amending	owner	2026-12-23; V1-5801
+TJAA-V0-1183	docs/specs/typescript-javascript-affected-adapter-v0.md	(accepted 2026-12-23 by the owner; V1-5801; delivery experimental; amending	owner	2026-12-23; V1-5801
+TJAA-V0-1184	docs/specs/typescript-javascript-affected-adapter-v0.md	(accepted 2026-12-23 by the owner; V1-5801; delivery experimental) The adapter M	owner	2026-12-23; V1-5801
+TJAA-V0-1185	docs/specs/typescript-javascript-affected-adapter-v0.md	(accepted 2026-12-23 by the owner; V1-5801; delivery experimental) A `.stories.`	owner	2026-12-23; V1-5801
+TJAA-V0-1186	docs/specs/typescript-javascript-affected-adapter-v0.md	(accepted 2026-12-23 by the owner; V1-5801; delivery experimental) Below the	owner	2026-12-23; V1-5801
+TJAA-V0-1187	docs/specs/typescript-javascript-affected-adapter-v0.md	(accepted 2026-12-23 by the owner; V1-5801; delivery experimental; amending	owner	2026-12-23; V1-5801
+TJAA-V0-1188	docs/specs/typescript-javascript-affected-adapter-v0.md	(accepted 2026-12-23 by the owner; V1-5844; delivery experimental) In a reposito	owner	2026-12-23; V1-5844
+TJAA-V0-1189	docs/specs/typescript-javascript-affected-adapter-v0.md	(accepted 2026-12-23 by the owner; V1-5844; delivery experimental) Every Vitest	owner	2026-12-23; V1-5844
+TJAA-V0-1190	docs/specs/typescript-javascript-affected-adapter-v0.md	(accepted 2026-12-23 by the owner; V1-5844; delivery experimental) A test is	owner	2026-12-23; V1-5844
 URE-V0-001	docs/specs/unplanned-read-events-v0.md	`Classify(packetPaths, toolName, toolInput, root)` MUST return an `Event` for a	unrecorded	-
 URE-V0-002	docs/specs/unplanned-read-events-v0.md	The recognized tools are `Read` (`file_path`), `Grep` and `Glob` (`path`), and	unrecorded	-
 URE-V0-003	docs/specs/unplanned-read-events-v0.md	`Append(root, event)` MUST be a no-op returning `nil` unless the opt-in marker	unrecorded	-

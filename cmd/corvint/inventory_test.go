@@ -17,7 +17,11 @@ import (
 // inventoryRepository writes files under a new repository and commits them.
 func inventoryRepository(t *testing.T, files map[string]string) string {
 	t.Helper()
-	root := t.TempDir()
+	return inventoryRepositoryAt(t, t.TempDir(), files)
+}
+
+func inventoryRepositoryAt(t *testing.T, root string, files map[string]string) string {
+	t.Helper()
 	if resolved, err := filepath.EvalSymlinks(root); err == nil {
 		root = resolved
 	}

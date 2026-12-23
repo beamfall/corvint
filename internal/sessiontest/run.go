@@ -129,6 +129,8 @@ type Invocation struct {
 	// Settings is what of the caller's environment could change which tests
 	// ran. Nil says it was not read, as in a receipt of an earlier build.
 	Settings *RunSettings `json:"settings,omitempty"`
+	// Selection is set only on a Vitest provider invocation that ran (STR-V0-8764).
+	Selection *FileSelection `json:"selection,omitempty"`
 }
 
 // Untested lists the units of a go invocation that did not fail although none of their tests ran:
@@ -1126,7 +1128,7 @@ func (r *Runner) launch(ctx context.Context, planned Planned, identity [2]string
 	if planned.Adapter == AdapterProvider {
 		var unobserved []string
 		if recorded.Outcomes = notRun(planned.Units); stop == "" {
-			recorded.Outcomes, unobserved = providerOutcomes(planned, recorded.Exit, &document, r.Output)
+			recorded.Outcomes, recorded.Selection, unobserved = providerResult(planned, recorded.Exit, &document, r.Output)
 		}
 		return recorded, stop, unobserved
 	}

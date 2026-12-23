@@ -101,6 +101,20 @@ func ParseVitestJSON(data []byte) ([]TestOutcome, *InfrastructureFailure, error)
 	return out, nil, nil
 }
 
+// vitestReportFiles returns the files a Vitest report has a result for. Vitest lists every
+// file it ran, one whose tests were all skipped included.
+func vitestReportFiles(data []byte) []string {
+	var report vitestReport
+	if json.Unmarshal(data, &report) != nil {
+		return nil
+	}
+	files := make([]string, 0, len(report.TestResults))
+	for _, file := range report.TestResults {
+		files = append(files, file.Name)
+	}
+	return files
+}
+
 func vitestState(status string) ExecutionState {
 	switch status {
 	case "passed":

@@ -27,8 +27,11 @@ import (
 // /2 added tree read-scope predicates; /3 carries both. /4 adds the
 // name-listing reads (AFP-V0-9964), so a /3 entry, which cannot hold them,
 // is rebuilt rather than read as holding none. /5 adds the walk facts
-// (AFP-V0-9995) for the same reason.
-const GraphCacheProfile = "corvint-affected-graph-cache/6"
+// (AFP-V0-9995) for the same reason. /6 marks the imports that prove no
+// coverage (AFP-V0-788). /7 adds the reads a tested file still carries to its
+// users (TJAA-V0-1187): a /6 entry has no such mark, and a plan from it could
+// leave out a test.
+const GraphCacheProfile = "corvint-affected-graph-cache/7"
 
 const (
 	// graphCacheMaxBytes bounds one entry read or written.
@@ -242,6 +245,8 @@ type cachedUnit struct {
 
 	// ExecConsumerRuns pins declared root argv by consumer file (AZU-V0-007).
 	ExecConsumerRuns map[string][]string `json:"execConsumerRuns,omitempty"`
+
+	CarriesReads bool `json:"carriesReads,omitempty"`
 }
 
 type cachedStamp struct {
