@@ -4,7 +4,7 @@
 Owner: Russell Lewis
 Date: 2026-12-22
 Intent status: accepted by the owner on 2026-12-22
-Delivery status: not-started
+Delivery status: partial
 Health: KEEP
 Authoritative inputs: change folder `docs/specs/openspec/changes/tasks-integration/`; change
 `tasks-conformance` (record profile `taskman-conformance/1`); `docs/specs/PRODUCT-PLAN-1.0.md`
@@ -13,8 +13,8 @@ Authoritative inputs: change folder `docs/specs/openspec/changes/tasks-integrati
 
 ## Agent digest
 - Claim: Corvint 1.0 and corvint-tasks 1.0 meet through pinned files, a stored receipt and a conformance record that the RC waits for.
-- Status: accepted by the owner on 2026-12-22 / not-started
-- Exists: this spec only.
+- Status: accepted by the owner on 2026-12-22 / partial
+- Exists: the pinned files, caller check, citation resolver, I1 gate example and release check (`tools/tasks-contract`, `examples/tasks-gate`).
 - Blocked on: the corvint-tasks 1.0.x tag and its conformance record (TIN-V1-001 to 003), change `review-evidence-check` (TIN-V1-008), and the owner's trial steps (TIN-V1-009, 014).
 - Read next: Requirements; Failure modes; Acceptance and rollback.
 
@@ -109,13 +109,24 @@ Non-goals:
 |---|---|
 | The vendored bytes differ from the pin, or the fixture names other schema bytes | The contract check fails and names the file (TIN-V1-004) |
 | The RC is prepared with no corvint-tasks 1.0.x tag | `tasks-tag-missing` (TIN-V1-003) |
-| The conformance record is absent, incomplete, failed or not for the paired tag | The release check refuses and names what is wrong (TIN-V1-001, 002) |
+| There is no conformance record | `tasks-record-missing` (TIN-V1-001) |
+| The record is not a `taskman-conformance/1` record this check can read | `tasks-record-invalid` (TIN-V1-001) |
+| The record says it is a fixture | `tasks-record-fixture` (TIN-V1-001) |
+| The record lacks a check, a value or a version, or a check did not run | `tasks-record-partial` (TIN-V1-001, 002) |
+| The record is for another version or commit than the paired tag | `tasks-record-stale` (TIN-V1-001) |
+| A check, test, recovery run or receipt audit failed | `tasks-check-failed` (TIN-V1-002) |
+| The record or the paired tag has other schema bytes than the pin | `tasks-schema-mismatch` (TIN-V1-001, 004) |
+| The versions are not a 1.0.x pair, or the release manifest names no pair | `version-pair-mismatch` (TIN-V1-003) |
+| The release manifest cannot be read | `release-manifest-invalid` (TIN-V1-003) |
+| The local corvint-tasks repository cannot be read | `tasks-repository-unreadable` (TIN-V1-003) |
 | The concurrency run used fewer than 8 agents | `concurrency-below-minimum` (TIN-V1-002) |
 | A gate runs the I1 step with no `corvint` on PATH | `corvint-not-installed` (TIN-V1-006) |
+| `corvint test` writes no receipt file in the I1 step | `corvint-receipt-missing` (TIN-V1-012) |
+| Tasks refuses the receipt in the I1 step | `corvint-receipt-not-stored` (TIN-V1-012) |
 | A cited flow or variation ID is unknown | The citation check fails and names the ticket and the ID (TIN-V1-007) |
 | Both `.corvint/flows.json` and `.corvint/e2e-flows.json` exist | `E2E_FLOWS_INVALID` (TIN-V1-007) |
-| A Corvint-side caller uses an unlisted command | The caller check fails and names the command (TIN-V1-013) |
-| No supported-command list is vendored | The caller check reports NOT_RUN and the RC is refused (TIN-V1-013) |
+| A Corvint-side caller uses an unlisted command | `tasks-command-unlisted`, naming the command (TIN-V1-013) |
+| No supported-command list is vendored | The caller check reports NOT_RUN, and the RC is refused with `supported-command-list-missing` (TIN-V1-013) |
 
 ## Acceptance and rollback
 

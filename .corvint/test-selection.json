@@ -534,6 +534,12 @@
       ]
     },
     {
+      "paths": "examples/tasks-gate/README.md",
+      "tests": [
+        "internal/liveverify/affected/liverepo/ownership_completeness_test.go"
+      ]
+    },
+    {
       "paths": "experimental/analyzers/sqlnative/testdata/**",
       "tests": [
         "internal/liveverify/affected/liverepo/ownership_completeness_test.go"

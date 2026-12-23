@@ -942,6 +942,21 @@ release-tag: go-version
 	@test -n "$(RELEASE_TAG)" && test -n "$(RELEASE_OUT)" || { echo "release-tag: pass RELEASE_TAG=<tag> RELEASE_OUT=<dir> [RELEASE_BASE=<release-manifest.json>] [RELEASE_DECLARE_SKEW=SET=REASON] [RELEASE_CORE_GATE=<gate-dir>]" >&2; exit 2; }
 	@GOCACHE=$(CORVINT_GOCACHE) GOTOOLCHAIN=local go run ./tools/release-binary release --tag "$(RELEASE_TAG)" --output "$(RELEASE_OUT)" $(if $(RELEASE_BASE),--base "$(RELEASE_BASE)") $(if $(RELEASE_DECLARE_SKEW),--declare-skew "$(RELEASE_DECLARE_SKEW)") $(if $(RELEASE_CORE_GATE),--core-gate "$(RELEASE_CORE_GATE)")
 
+# tasks-integration-check compares every corvint-tasks command that the examples, integrations,
+# skills and documentation name with the vendored supported-command list (TIN-V1-013).
+.PHONY: tasks-integration-check
+tasks-integration-check:
+	@GOCACHE=$(CORVINT_GOCACHE) GOTOOLCHAIN=local go run ./tools/tasks-contract callers
+
+# tasks-release-check refuses a Corvint release candidate without a passing corvint-tasks
+# conformance record at the paired tag (TIN-V1-001 to 003). Run it before signing. No build or gate
+# runs it. It reads local files and Git objects only. Example:
+#   make tasks-release-check RELEASE_OUT=/tmp/rel TASKS_REPO=../corvint-tasks TASKS_RECORD=/tmp/record.json
+.PHONY: tasks-release-check
+tasks-release-check: go-version
+	@test -n "$(RELEASE_OUT)" && test -n "$(TASKS_REPO)" && test -n "$(TASKS_RECORD)" || { echo "tasks-release-check: pass RELEASE_OUT=<dir> TASKS_REPO=<corvint-tasks checkout> TASKS_RECORD=<conformance record>" >&2; exit 2; }
+	@GOCACHE=$(CORVINT_GOCACHE) GOTOOLCHAIN=local go run ./tools/tasks-contract release-check --manifest "$(RELEASE_OUT)/release-manifest.json" --record "$(TASKS_RECORD)" --tasks-repo "$(TASKS_REPO)"
+
 # no-python-runtime-dependency-test is the GOC-V0-008 falsifying assertion: no build, test, hook or
 # packaging path names a Python interpreter.
 .PHONY: no-python-runtime-dependency-test

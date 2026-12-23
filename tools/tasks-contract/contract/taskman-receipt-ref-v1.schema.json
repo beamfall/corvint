@@ -1,0 +1,26 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "taskman-receipt-ref/1",
+  "title": "Receipt reference schema v1",
+  "description": "The reference `corvint-tasks receipt put FILE` returns for a stored receipt (TCF-V1-001). sha256 is the receipt ID: the SHA-256 of the receipt file bytes as written.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["sha256", "bytes", "stored", "path"],
+  "properties": {
+    "sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$", "description": "The receipt ID."},
+    "bytes": {
+      "description": "A non-negative integer as a decimal string.",
+      "type": "string",
+      "pattern": "^(0|[1-9][0-9]*)$"
+    },
+    "stored": {
+      "enum": ["NEW", "EXISTING"],
+      "description": "EXISTING when the store already held these bytes."
+    },
+    "path": {
+      "type": "string",
+      "minLength": 1,
+      "description": "The stored file on the host that ran the command."
+    }
+  }
+}
