@@ -70,6 +70,29 @@ accepted before promotion.
   and keeps its edge; an unreadable file raises `python:unreadable-source`. Evidence:
   `TestScanImportsFlagsWhatSourceTextCannotSettle` (dynamic and conditional) and
   `TestAFPV0185UnreadableSourceRaisesItsFrontier` (a file over the source read bound; V1-2298).
+  - Proposed amendment (2026-12-23, V1-5851), for the owner to decide; the accepted text above is
+    unchanged. Old wording: "`importlib` or `__import__` on a line raises `python:dynamic-import`; an
+    indented import raises `python:conditional-import` and keeps its edge". New wording: "`importlib`
+    or `__import__` in code on a line raises `python:dynamic-import`; an indented import in code
+    raises `python:conditional-import`; a comment or the text of a string literal raises neither,
+    within the bounds of AFP-V0-115 and AFP-V0-116; an indented import keeps its edge wherever it
+    stands".
+- **AFP-V0-115:** (proposed 2026-12-23; delivery experimental; V1-5851) A comment, a docstring
+  and the text of any other string literal of a Python file are not code: a loader name, an import
+  or a `pytest_plugins` assignment written there SHALL raise no reason. An import written there that
+  names an observed module SHALL keep its edge, because a spurious edge can only widen a plan.
+  Evidence: `TestAFPV0115CommentsAndStringsRaiseNoReason`, `TestAFPV0115ImportInAStringKeepsItsEdge`
+  and `TestAFPV0115CodeKeepsItsPlace`. Rollback: read `text` instead of `readCode(text)` in
+  `scanImports`.
+- **AFP-V0-116:** (proposed 2026-12-23; delivery experimental; V1-5851) Text that Python can
+  run SHALL keep its reason. The code in an f-string field, a doctest and a literal that is exactly
+  a loader name stay code. A file whose code mentions `exec`, `eval`, `compile` or another way to
+  run text keeps all its literals and loses only its comments. A file whose literals do not tokenize
+  keeps everything. Known limits: a string that another file runs, and the program text of a child
+  `python -c`, raise no reason. A docstring whose first line mentions `import` still raises
+  `python:conditional-import` (AFP-V0-680). The rule matches the word `importlib` in code, so a
+  variable named `importlib_resources` still raises the reason. Evidence:
+  `TestAFPV0116LoadsStayFlagged`. Rollback: as AFP-V0-115.
 - **AFP-V0-186:** (accepted under the owner's standing auto-accept (2026-10-11; V1-2050)) On the
   tracked layered Python corpus `internal/liveverify/affected/testdata/python-corpus` (10 modules, 21
   test files), a one-file edit MUST narrow the full test set to exactly the tests whose imports reach
@@ -756,6 +779,7 @@ hold or an unevaluable pattern keeps the omission unverified with its units name
 | AFP-V0-183 | the imported-name loop in `parseImportLine` | `TestAFPV0183FromImportNamesReachSubmodules` |
 | AFP-V0-184 | `resolveRef`, `resolve`, `FrontierRelativeImport` | `TestResolveRefAnchorsRelativeImportsAtTheImportingPackage`, `TestAFPV0184UnresolvedRelativeImportRaisesItsFrontier` |
 | AFP-V0-185 | `scanImports`, `FrontierDynamicImport`, `FrontierConditionalImport`, `FrontierUnreadableSource` | `TestScanImportsFlagsWhatSourceTextCannotSettle`, `TestAFPV0185UnreadableSourceRaisesItsFrontier` |
+| AFP-V0-115, AFP-V0-116 | `readCode` in `internal/liveverify/affected/python/code_text.go`; `scanImports`, `resolve` | `TestAFPV0115CommentsAndStringsRaiseNoReason`, `TestAFPV0116LoadsStayFlagged`, `TestAFPV0115ImportInAStringKeepsItsEdge`, `TestAFPV0115CodeKeepsItsPlace` |
 | AFP-V0-186 | `languages.All()` registration; `python.New` | `TestPythonSelectionNarrowsARealCorpus` |
 | AFP-V0-187 | `scanImports`, `joinContinuation` in `internal/liveverify/affected/python/python.go` | `TestAFPV0187MultiLineFromImportReadsEveryName`; `TestAFPV0187ContinuationLinesAreNotStatements` |
 | AFP-V0-188 | `scanImports`, `pluginsAssignment`, `pluginModules`, `FrontierPytestPlugins` | `TestAFPV0188PytestPluginsAreImports` |

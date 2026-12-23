@@ -251,6 +251,9 @@ type importRef struct {
 	// owner is the repository-relative path of the importing file, needed to
 	// anchor a relative import.
 	owner string
+	// quoted marks a reference read from the text of a string literal. It can
+	// be an edge, but raises no reason when it resolves to nothing.
+	quoted bool
 }
 
 // resolve rewrites raw import references into unit identities.
@@ -284,6 +287,9 @@ func resolve(units []affected.Unit, rawImports map[string][]importRef, moduleNam
 		for _, ref := range rawImports[unit.ID] {
 			targets, ok := resolveRef(ref, moduleNames)
 			if !ok {
+				if ref.quoted {
+					continue
+				}
 				first, _, _ := strings.Cut(ref.module, ".")
 				switch {
 				case ref.dots > 0:
@@ -365,11 +371,14 @@ func resolveRef(ref importRef, moduleNames map[string][]string) ([]string, bool)
 //
 // A name that appears inside a string or comment can produce an edge that does
 // not exist. That is conservative in the safe direction: a spurious edge widens
-// selection, never narrows it.
+// selection, never narrows it. A flag is raised only for text Python can run
+// (readCode, AFP-V0-115), so a line of a multi-line string whose code imports
+// nothing raises none, and its references are marked quoted.
 func scanImports(owner, text string) ([]importRef, map[string]bool) {
 	refs := make([]importRef, 0, 16)
 	flags := make(map[string]bool, 2)
 	lines := strings.Split(text, "\n")
+	code, startsQuoted := readCode(text).lines()
 	// continued is the last line an import statement already read spans; a
 	// line up to it is scanned again but raises no conditional-import flag.
 	continued := -1
@@ -377,23 +386,24 @@ func scanImports(owner, text string) ([]importRef, map[string]bool) {
 	for index := 0; index < len(lines); index++ {
 		line := lines[index]
 		trimmed := strings.TrimSpace(line)
-		if strings.Contains(trimmed, "importlib") || strings.Contains(trimmed, "__import__") {
+		quoted := startsQuoted[index] && !strings.Contains(code[index], "import") && !strings.Contains(code[index], "pytest_plugins")
+		if strings.Contains(code[index], "importlib") || strings.Contains(code[index], "__import__") {
 			flags[FrontierDynamicImport] = true
 		}
 		if plugins, ok := strings.CutPrefix(line, "pytest_plugins"); ok && pluginsAssignment(plugins) {
 			statement, next := joinContinuation(lines, index)
 			index = next
 			names, literal := pluginModules(statement)
-			if !literal {
+			if !literal && !quoted {
 				flags[FrontierPytestPlugins] = true
 			}
 			for _, name := range names {
-				refs = append(refs, importRef{module: name, owner: owner})
+				refs = append(refs, importRef{module: name, owner: owner, quoted: quoted})
 			}
 			continue
 		}
 		has, compound, ambiguous := hasImportStatement(trimmed)
-		if ambiguous && strings.Contains(trimmed, "import") && index > continued {
+		if ambiguous && strings.Contains(trimmed, "import") && index > continued && !quoted {
 			// A string literal still open at the end of the line hides where
 			// its statements end, so an import it may hide is a frontier.
 			flags[FrontierConditionalImport] = true
@@ -401,7 +411,7 @@ func scanImports(owner, text string) ([]importRef, map[string]bool) {
 		if !has {
 			continue
 		}
-		if (len(line) != len(trimmed) || compound) && index > continued {
+		if (len(line) != len(trimmed) || compound) && index > continued && !quoted {
 			flags[FrontierConditionalImport] = true
 		}
 		statement, next := joinContinuation(lines, index)
@@ -414,7 +424,7 @@ func scanImports(owner, text string) ([]importRef, map[string]bool) {
 					continue
 				}
 				for _, ref := range parseImportLine(piece) {
-					ref.owner = owner
+					ref.owner, ref.quoted = owner, quoted
 					if !seen[ref] {
 						seen[ref] = true
 						refs = append(refs, ref)
