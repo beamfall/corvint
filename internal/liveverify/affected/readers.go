@@ -213,25 +213,26 @@ func globMatches(glob string, parts []string) bool {
 	return false
 }
 
-// testlessReaderUsers carries each path-literal or path-glob reader that has
-// no test of its own, and that names an unowned dirty path or one whose owner
-// is untested or tested only through a launch a Python string literal names
-// (AFP-V0-884), or a comment-only path omitted from compilation seeds
-// (AFP-V0-3322), to the units that can exercise it (AFP-V0-495, AZU-V0-006): its
-// reverse dependents, the units whose code runs a reached command's binary and
-// theirs (AFP-V0-2992), and their test-only users and test-only runners, less a
-// unit whose declared read scope excludes the path, witnessed by the chain from
-// the reader through the smallest such path. Hidden Go paths also retain their
-// callers (AZU-V0-005). A testless unit whose declared read scope holds such a
-// path, other than through the declaration itself, is carried the same way
-// (AZU-V0-006). A reader with its own tests stays untraversed (AFP-V0-021), as
-// does one that names only other owned paths, whose change already reaches its
-// importers through their edges (a runner config's test-match literal, say). An
-// untested owner's importers need not include a reader's callers: walk those
-// callers before claiming a coverage gap. A test-less reader would otherwise drop it
-// with no selection and no unknown, so this only adds; witnesses already in
-// reached are kept. It returns every unit it traversed, which therefore is no
-// terminal selection whatever witness it keeps (AFP-V0-560), and every unit the
+// testlessReaderUsers carries each path-literal or path-glob reader that has no
+// test of its own, and that names an unowned dirty path or one whose owner is
+// untested or tested only through a launch a Python string literal names
+// (AFP-V0-884) or an import of a shell file (AFP-V0-788), or a comment-only
+// path omitted from compilation seeds (AFP-V0-3322), to the units that can
+// exercise it (AFP-V0-495, AZU-V0-006): its reverse dependents, the units whose
+// code runs a reached command's binary and theirs (AFP-V0-2992), and their
+// test-only users and test-only runners, less a unit whose declared read scope
+// excludes the path, witnessed by the chain from the reader through the
+// smallest such path. Hidden Go paths also retain their callers (AZU-V0-005). A
+// testless unit whose declared read scope holds such a path, other than through
+// the declaration itself, is carried the same way (AZU-V0-006). A reader with
+// its own tests stays untraversed (AFP-V0-021), as does one that names only
+// other owned paths, whose change already reaches its importers through their
+// edges (a runner config's test-match literal, say). An untested owner's
+// importers need not include a reader's callers: walk those callers before
+// claiming a coverage gap. A test-less reader would otherwise drop it with no
+// selection and no unknown, so this only adds; witnesses already in reached are
+// kept. It returns every unit it traversed, which therefore is no terminal
+// selection whatever witness it keeps (AFP-V0-560), and every unit the
 // traversal expands joins followed (AFP-V0-581).
 func (graph *Graph) testlessReaderUsers(reached map[string]Witness, dirty []string, followed map[string]bool) map[string]bool {
 	testless := func(id string) bool {

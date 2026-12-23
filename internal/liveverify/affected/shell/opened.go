@@ -19,15 +19,18 @@ type assignments struct {
 	// messages holds the functions of the file that only print or compare
 	// their arguments.
 	messages map[string]bool
-	// captured and functionsCaptured mark a file that hands the output of a
-	// compound command, or of a function, to a file, a pipe or a substitution,
-	// so a message printed inside one may become a name.
-	captured, functionsCaptured bool
+	// captured marks a file that hands the output of a compound command to a
+	// file, a pipe or a substitution, so a message printed inside one may
+	// become a name. taken marks each command of a function whose output goes
+	// there, and errors that its standard error does too.
+	captured, errors bool
+	commands         []command
+	taken            []bool
 }
 
 // assignedNames reads how parsed shares the names it assigns.
 func assignedNames(parsed script) assignments {
-	found := assignments{exported: map[string]bool{}}
+	found := assignments{exported: map[string]bool{}, commands: parsed.commands}
 	for _, cmd := range parsed.commands {
 		words := plainWords(cmd.words)
 		name, operands := commandWord(words)
@@ -51,47 +54,151 @@ func assignedNames(parsed script) assignments {
 	}
 	for index, cmd := range parsed.commands {
 		words := plainWords(cmd.words)
-		name, _ := commandWord(words)
-		writes := writesFile(cmd.words)
-		if _, called := parsed.functions[name]; called && (cmd.substituted || cmd.trail == "|" || writes) {
-			found.functionsCaptured = true
-		}
+		writes := writesFile(cmd)
 		closes := len(words) == 0 || slices.Contains([]string{"fi", "done", "exec"}, words[0])
 		if closes && (writes || cmd.trail == "|") || cmd.lead == "|" && index != 0 && parsed.commands[index-1].trail != "|" {
 			found.captured = true
 		}
+		merged := cmd.errors && errorsKept(cmd) || cmd.trail == "|" && index+1 < len(parsed.commands) && parsed.commands[index+1].lead == "&"
+		found.errors = found.errors || merged && (closes || len(functionsNamed(parsed, cmd)) != 0)
 	}
+	found.taken = takenCommands(parsed)
 	if !found.shared {
 		found.messages = found.messageFunctions(parsed)
 	}
 	return found
 }
 
+// functionsNamed lists the functions of parsed a word of cmd names, for a
+// function may run the one it is given (`run b`).
+func functionsNamed(parsed script, cmd command) []string {
+	var named []string
+	for _, word := range plainWords(cmd.words) {
+		if _, ok := parsed.functions[unquote(word)]; ok {
+			named = append(named, unquote(word))
+		}
+	}
+	return named
+}
+
+// takenCommands marks the commands of parsed that lie in a function whose
+// output a file, a pipe or a substitution takes, or in one that such a function
+// calls. A function that is named anywhere but as a command counts, for a
+// command may run it by that name; every function counts where one of these
+// has no body the file tells apart.
+func takenCommands(parsed script) []bool {
+	taken := make([]bool, len(parsed.commands))
+	var next []string
+	for _, cmd := range parsed.commands {
+		if cmd.substituted || cmd.trail == "|" || writesFile(cmd) {
+			next = append(next, functionsNamed(parsed, cmd)...)
+		}
+		next = append(next, functionsPassed(parsed, cmd)...)
+	}
+	seen := map[string]bool{}
+	for len(next) != 0 {
+		name := next[len(next)-1]
+		next = next[:len(next)-1]
+		if seen[name] {
+			continue
+		}
+		seen[name] = true
+		start, end, ok := functionCommands(parsed, name)
+		if !ok {
+			for index, cmd := range parsed.commands {
+				taken[index] = cmd.inFunction
+			}
+			break
+		}
+		for index := start; index < end; index++ {
+			taken[index] = true
+			// What it sends to standard error is not taken with its output.
+			if cmd := parsed.commands[index]; !toErrors(cmd) {
+				next = append(next, functionsNamed(parsed, cmd)...)
+			}
+		}
+	}
+	return taken
+}
+
+// computedPart matches one expansion in a word.
+var computedPart = regexp.MustCompile(`\$(?:\{[^}]*\}|\w+|[@*#?])`)
+
+// functionsPassed lists the functions of parsed that cmd names as an argument,
+// in an assigned value or by a word it computes in part (`check_$kind`).
+func functionsPassed(parsed script, cmd command) []string {
+	var passed []string
+	words := plainWords(cmd.words)
+	for index, word := range words {
+		assigns := assignment.MatchString(word)
+		if assigns {
+			_, word, _ = strings.Cut(word, "=")
+		}
+		for _, name := range strings.Fields(unquote(strings.Trim(word, "()"))) {
+			if name = unquote(name); computedPart.MatchString(name) {
+				if parts := computedPart.Split(name, -1); strings.Join(parts, "") != "" {
+					for function := range parsed.functions {
+						if holdsInOrder(function, parts) {
+							passed = append(passed, function)
+						}
+					}
+				}
+			} else if _, ok := parsed.functions[name]; ok && (assigns || index != 0) {
+				passed = append(passed, name)
+			}
+		}
+	}
+	return passed
+}
+
+// holdsInOrder reports a name that starts with the first of parts, ends with
+// the last, and holds the others between them in order.
+func holdsInOrder(name string, parts []string) bool {
+	last := len(parts) - 1
+	rest, ok := strings.CutPrefix(name, parts[0])
+	for _, part := range parts[1:last] {
+		if ok {
+			_, rest, ok = strings.Cut(rest, part)
+		}
+	}
+	return ok && strings.HasSuffix(rest, parts[last])
+}
+
+// functionCommands returns the range of commands taken as the body of the
+// function name: those up to the next function beside it. It refuses a
+// function defined twice, or without a brace body.
+func functionCommands(parsed script, name string) (start, end int, ok bool) {
+	own, ok := parsed.bodies[name]
+	if !ok || parsed.definitions[name] != 1 {
+		return 0, 0, false
+	}
+	start, limit := parsed.functions[name], len(parsed.commands)
+	for other, at := range parsed.functions {
+		if other != name && at >= start && at < limit && parsed.bodies[other].parent == own.parent && parsed.bodies[other].block > own.block {
+			limit = at
+		}
+	}
+	for end = start; end < limit && parsed.commands[end].inFunction; end++ {
+	}
+	return start, end, true
+}
+
 // argument matches a use of a function's arguments.
 var argument = regexp.MustCompile(`\$\{?[!#]?[1-9@*]`)
 
 // messageFunctions lists the functions of parsed that hand no argument to a
-// file or a program. The commands up to the next function beside one are taken
-// as its body.
+// file or a program.
 func (a assignments) messageFunctions(parsed script) map[string]bool {
 	messages := map[string]bool{}
-	for name, start := range parsed.functions {
-		own, ok := parsed.bodies[name]
-		if !ok || parsed.definitions[name] != 1 {
+	for name := range parsed.functions {
+		start, end, ok := functionCommands(parsed, name)
+		if !ok {
 			continue
 		}
-		end := len(parsed.commands)
-		for other, at := range parsed.functions {
-			if other != name && at >= start && at < end && parsed.bodies[other].parent == own.parent && parsed.bodies[other].block > own.block {
-				end = at
-			}
-		}
 		messages[name] = true
-		for _, cmd := range parsed.commands[start:end] {
-			if !cmd.inFunction {
-				break
-			}
-			opens := a.opens(cmd)
+		for index := start; index < end; index++ {
+			cmd := parsed.commands[index]
+			opens := a.opens(index)
 			words := plainWords(cmd.words)
 			command, _ := commandWord(words)
 			// `for word; do` reads the arguments without naming them, and an
@@ -114,10 +221,10 @@ var fileTests = map[string]bool{"-nt": true, "-ot": true, "-ef": true}
 
 // writesFile reports an output redirection to anything but a device or a
 // descriptor (`>&2`).
-func writesFile(words []string) bool {
-	for index, word := range words {
-		if word == writeRedirect && index+1 < len(words) {
-			target := words[index+1]
+func writesFile(cmd command) bool {
+	for index, word := range cmd.words {
+		if (word == writeRedirect || word == redirect && cmd.appends) && index+1 < len(cmd.words) {
+			target := cmd.words[index+1]
 			if !strings.HasPrefix(unquote(target), "/dev/") && strings.Trim(target, "0123456789-") != "" {
 				return true
 			}
@@ -126,11 +233,33 @@ func writesFile(words []string) bool {
 	return false
 }
 
-// opens reports, for the command, which of its words may reach a program or a
-// file as a name (AFP-V0-783). A value assigned to a name that only the file
-// reads counts where the file uses the name, and a word of a message or of a
-// text comparison names nothing. Every other word may.
-func (a assignments) opens(cmd command) func(word string) bool {
+// errorsKept reports a redirection of cmd, one of which takes its standard
+// error, to anything but a device.
+func errorsKept(cmd command) bool {
+	return writesFile(cmd) || redirectsTo(cmd, func(target string) bool { return strings.Trim(target, "0123456789") == "" })
+}
+
+// toErrors reports a command that prints to standard error alone (`>&2`).
+func toErrors(cmd command) bool {
+	return cmd.appends && !writesFile(cmd) && redirectsTo(cmd, func(target string) bool { return target == "2" })
+}
+
+// redirectsTo reports a redirection of cmd to a target that matches.
+func redirectsTo(cmd command, matches func(target string) bool) bool {
+	for index, word := range cmd.words {
+		if word == redirect && index+1 < len(cmd.words) && matches(cmd.words[index+1]) {
+			return true
+		}
+	}
+	return false
+}
+
+// opens reports, for the command at index, which of its words may reach a
+// program or a file as a name (AFP-V0-783). A value assigned to a name that
+// only the file reads counts where the file uses the name, and a word of a
+// message or of a text comparison names nothing. Every other word may.
+func (a assignments) opens(index int) func(word string) bool {
+	cmd := a.commands[index]
 	every := func(string) bool { return true }
 	words := plainWords(cmd.words)
 	// The operand of an input redirection is a file whatever the command is.
@@ -142,7 +271,7 @@ func (a assignments) opens(cmd command) func(word string) bool {
 	}
 	// What a substitution, a pipe or a written file holds may be a name
 	// another command opens.
-	printed := cmd.substituted || cmd.trail == "|" || writesFile(cmd.words) || a.captured || a.functionsCaptured && cmd.inFunction
+	printed := cmd.substituted || cmd.trail == "|" || writesFile(cmd) || a.captured || a.taken[index] && (a.errors || !toErrors(cmd))
 	onlyInput := func(word string) bool { return input[word] }
 	name, operands := commandWord(words)
 	assigned := func(word string) bool {

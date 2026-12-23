@@ -214,16 +214,18 @@ accepted before promotion.
   comment, and a string literal that is a statement of its own, launches nothing unless it holds
   a doctest example (`>>>`); a module that does not tokenize is read whole. A module is launched by
   an option that ends in `m`, by `run_module`, `import_module`, `find_spec` or `__import__`, or by
-  an import in the text after `-c`, and a dotted token counts as one. No launching call is required,
-  since the literal may go through a helper: an edge only adds selections. The graph visits each
-  unit once, so a cycle ends and a chain has no bound. A unit linked to more than `MaxPathsPerUnit`
-  files SHALL be linked to every owned file. A Python test that so reaches an unbounded reader is
-  named by its file in `.corvint/unbounded-readers.json` (AFP-V0-033), as a shell test is.
-  A name is no proof of a launch, so a file that tests reach only over such an edge SHALL count
-  as untested where AZU-V0-006 carries its readers to their callers. An edge adds nothing when
-  every test, make target and workflow job that reaches the module also reaches the launched unit
-  without a launch edge, both with and without the build-only edges of AFP-V0-2951; it SHALL then
-  be dropped, since it would only make Python take part in the plan.
+  an import in the text after `-c`, where every name of `import a, b` counts, and PKG and PKG.MOD
+  for each MOD of `from PKG import MOD`. A dotted token counts as one too. No launching call is
+  required, since the literal may go through a helper: an edge only adds selections. The graph
+  visits each unit once, so a cycle ends and a chain has no bound. A unit linked to more than
+  `MaxPathsPerUnit` files SHALL be linked to every owned file. A Python test that so reaches an
+  unbounded reader is named by its file in `.corvint/unbounded-readers.json` (AFP-V0-033), as a
+  shell test is. A name is no proof of a launch, so a file that tests reach only over such an edge,
+  or over one of AFP-V0-788, SHALL count as untested where AZU-V0-006 carries its readers to their
+  callers. An edge adds nothing when every test, make target and workflow job that reaches the
+  module also reaches the launched unit without a launch edge, both with and without the build-only
+  edges of AFP-V0-2951; it SHALL then be dropped, since it would only make Python take part in the
+  plan.
   Evidence: `TestAFPV0884LaunchesAreFollowed`, `TestAFPV0884PythonTestsAreRecordedByTheirFile`,
   `TestAFPV0884DeletedProgramSelects`, `TestAFPV0884LaunchBoundFailsClosed`,
   `TestAFPV0884NamesThatLaunchNothing`, `TestAFPV0884WhatNamesAProgram`,
@@ -244,13 +246,16 @@ is reported as an unknown only when no unit owns the file. The same names start 
 AFP-V0-884, nor does a one-word module name passed to a helper of another file, a script named
 by a directory alone, a Go file named without its directory where another file holds the `go`
 command, a Go test file so named (`go test x_test.go` in another working directory), a Go
-package run by its directory (`go run ./cmd/x`), or a program that text taken from `__doc__`
-starts. A module without tests that builds the
-repository root in code and reads the CEM sidecar there is not selected for it (AFP-V0-882), as
-before AFP-V0-880. A script that nothing imports and that joins a file name to directories named
-one by one (`ROOT / "docs" / "INDEX.json"`) names no Python frontier for that file (AFP-V0-883), as
-before AFP-V0-880. `sys.path` changes and source roots other than `src/`, `lib/` and `python/` are
-not modelled.
+package run by its directory (`go run ./cmd/x`), a program that text taken from `__doc__`
+starts, or what a make target runs (`["make", "gen"]`). A chain of launches stops at a program
+without an extension (`tool/run`), at a `.tsx`, `.jsx` or `.pyw` file, and at a Python program that
+a shell file runs: when a test starts `tool/r.sh`, which runs `python3 tool/gen.py`, a change to
+either selects the test, and a change to what `tool/gen.py` launches does not. A module without
+tests that builds the repository root in code and reads the CEM sidecar there is not selected for it
+(AFP-V0-882), as before AFP-V0-880. A script that nothing imports and that joins a file name to
+directories named one by one (`ROOT / "docs" / "INDEX.json"`) names no Python frontier for that file
+(AFP-V0-883), as before AFP-V0-880. `sys.path` changes and source roots other than `src/`, `lib/`
+and `python/` are not modelled.
 
 ### Playwright environment inputs and TypeScript alias and config frontiers (GH #1640, #1604)
 

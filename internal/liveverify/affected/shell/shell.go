@@ -460,6 +460,7 @@ func observe(relative, text string, known map[string]bool) (affected.Unit, compu
 	listings := nameListingAdmitted(parsed, firstLine, test)
 	delete(edges, unit.ID)
 	unit.Imports = sortedKeys(edges)
+	unit.UnprovenImports = len(edges) != 0
 	if builds && !test {
 		// What runs the script it builds is unmodelled (TSP-V0-960), so the
 		// caller keeps the frontier, bearing as the foreign one does
@@ -1869,7 +1870,7 @@ func pathTokens(parsed script, values map[string][]string, temp map[string]bool,
 	})
 	changedWords := map[string]changedWord{}
 	for index, cmd := range parsed.commands {
-		opens := assigned.opens(scoped.commands[index])
+		opens := assigned.opens(index)
 		// An admitted name-only command with no glob among its words holds
 		// name-listing reads; every other command holds content reads.
 		held = content

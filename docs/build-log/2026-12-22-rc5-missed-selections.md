@@ -109,7 +109,8 @@ The first review found three silent misses and two slow scans.
   A first version held any word whose values a bound cut, which added 629,436 selected pairs here.
   Now each expansion of such a word is judged alone, and one that ends where a name ends
   (`${dir%/}`, `${line%% *}`) reads as the plain value. A function's local name is its own.
-- `web/[id].tsx` is read as a path. A name with a space stays a declared limit.
+- `web/[id].tsx` is read as a path in Python. In a shell file a quoted name whose last component
+  starts with `[`, `(` or `$` stays a declared limit, and so does a name with a space.
 - The search for program variables is one pass over the text. On the reviewer's input:
 
 | Input | Base | Before the repair | Now |
@@ -142,31 +143,79 @@ with its reason. Python tests are recorded by file: `.github/macos` holds two, a
 directory admits one. That needed one more case in `tools/unbounded-readers`, which already
 recorded shell tests by file.
 
+## Repairs after the second review
+
+### A shell run proves no coverage (AFP-V0-788)
+
+The new run forms gave more scripts a test that reaches them. A reader without its own tests passes
+a change on to its users only where the changed file counts as untested, so a new run could stop
+that and lose the users. On beamfall-core 550 pairs were lost that way, all through
+`script/web-ui-e2e-runner_test.sh`. A run or a source is now no proof of coverage, as a launch is
+none under AFP-V0-884.
+
+There were two ways to do it: for every shell edge, or only for the forms this lane adds. The
+general form was measured first, against the lane before this repair:
+
+| Repository | Pairs added | Share | Tests that newly join over 90% of plans | Plans made FULL |
+|---|---|---|---|---|
+| this repository | 6,846 | 0.26% | 0 | 0 |
+| beamfall-core | 12,650 | 0.49% | 0 | 0 |
+| beamfall-android | 0 | 0% | 0 | 0 |
+
+It stays, since the older forms prove no more than the new ones. Runs without sources add the same
+on beamfall-core and 6,583 pairs here, so sources are covered too. A filter that kept an edge as
+proof where it added no test lost 12,649 of the beamfall-core pairs again, so there is none.
+
+### Captured messages (AFP-V0-783)
+
+One captured function ended the exception for messages in the whole file. It now ends only in the
+functions whose output is captured and in those they run, and text sent to `>&2` is not captured.
+`tv_quality_gate_test.sh` of beamfall-android no longer joins 947 more plans.
+
+### Names in program text (AFP-V0-884)
+
+Text after `-c` now gives `PKG.MOD` for `from PKG import MOD` and every name of `import a, b`.
+
+### Not changed
+
+- A launch chain ends at a Python program that a shell file runs. Following it needs a new edge
+  from a shell file to a Python file, with its own cost, so it is a declared limit.
+- `plainText.test.ts` and `internal/pluginsurface/sanitize_test.go` of beamfall-core gained plans
+  through `script/check_public_proxy_compose_test.py`. No test passes its users on as a reader
+  there. That file has an import the Python plugin cannot resolve (`from check_public_proxy_compose
+  import validate`), so it is a frontier site of every plan Python takes part in, on the base too.
+  The closure of such a site (AZU-V0-212) selects the readers of its files, and the two tests hold
+  `<script>` in a literal, which names the directory `script/`. The lane makes Python take part in
+  more plans. The links are older than the lane, so nothing was dropped.
+
 ## Measured precision
 
-One plan per tracked file, base 56a2c602e against this lane, on the Linux host:
+One plan per tracked file, base 56a2c602e against this lane, on the Linux host. The counts are
+pairs of changed file and selected unit (a test, a make target or a workflow job):
 
-| Repository | Files | Selected tests, base | Added | Removed | Unknowns added |
+| Repository | Files | Pairs, base | Added | Removed | Unknowns, net |
 |---|---|---|---|---|---|
-| this repository | 10,754 | 10,692,576 | 28,028 | 0 | 130 |
-| beamfall-android (6f110602) | 1,000 | 21,182 | 1,982 | 0 | 991 |
+| this repository | 10,774 | 2,569,738 | 48,829 (1.90%) | 0 | 147 |
+| beamfall-core | 9,080 | 2,482,438 | 121,331 (4.89%) | 0 | 45,371 |
+| beamfall-android (6f110602) | 1,000 | 27,241 | 1,044 (3.83%) | 0 | 989 |
 
-The counts are pairs of changed file and selected test. Every added unknown is a
-`LANGUAGE_FRONTIER`.
+No plan became FULL. Here 12 plans of `script/*.sh` files went from BOUNDED to UNKNOWN
+(`shell:foreign-invocation-unmodelled`).
 
-Here three shell tests make 24,262 of the 28,028: `script/proof-tour-test.sh`,
-`script/merge-drivers_test.sh` and `script/no-python-runtime-dependency_test.sh`. They join most
-plans, which hold about 1,000 tests. `script/proof-tour.sh` writes Go and Markdown files below a
+Here three shell tests make 24,322 of the 48,829: `script/proof-tour-test.sh`,
+`script/merge-drivers_test.sh` and `script/no-python-runtime-dependency_test.sh`. The make targets
+that run them make 14,326 more. `script/proof-tour.sh` writes Go and Markdown files below a
 computed directory and also runs programs named by variables; the plugin cannot tell the two names
-apart, so it scans those files as commands and holds the script as `shell:dynamic-source`. A rule
-that a written file needs `chmod` before a direct run could remove that hold, but a redirection
-onto an existing executable keeps its mode, so I did not add one. Most of the rest are Python
-tests that launch programs.
+apart, so it scans every here-document as commands. The usage message, printed by `cat <<'USAGE'`,
+then holds the script as `shell:dynamic-source`. A rule that a written file needs `chmod` before a
+direct run could remove that hold, but a redirection onto an existing executable keeps its mode, so
+I did not add one. The other two reach `script/batch-precheck.sh`, which is held the same way.
 
-In beamfall-android two tests make 1,946 of the 1,982, and join nearly every plan:
-`script/test/gate_entrypoint_lifecycle_test.py`, which launches scripts that read computed paths,
-and `script/test/tv_quality_gate_test.sh`, whose script opens a path cut from a variable. The
-first is a Python test, so the Python frontier joins those plans too. That is the 991 unknowns.
+In beamfall-core ten tests newly join over 90% of the plans, six Python tests and four shell tests.
 
-On nine repositories no unit lost a path, an import or a hold. Reading this repository's shell
-scripts takes 3.5 s (base 1.5 s) and its Python files 0.1 s (base 0.03 s).
+In beamfall-android `script/test/gate_entrypoint_lifecycle_test.py`, which launches scripts that
+read computed paths, makes 999 of the 1,044 and joins every plan. It is a Python test, so the
+Python frontier joins those plans too. That is 991 of the unknowns; two others went away.
+
+On nine repositories no unit lost a path, an import or a hold in the first repair. Reading this
+repository's shell scripts took 3.5 s then (base 1.5 s) and its Python files 0.1 s (base 0.03 s).

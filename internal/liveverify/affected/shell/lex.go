@@ -16,13 +16,17 @@ import (
 // top level and -1 a substitution's own commands, so two commands with one
 // block id >= 0 run in that order in one straight-line list. lead and trail
 // are the operators before and after it ("" at a list's start or end, "\n",
-// ";", ";;", "&&", "||", "|", "&", "(" or ")").
+// ";", ";;", "&&", "||", "|", "&", "(" or ")"). appends reports that a kept
+// redirect marker may be an output operator (`>>`, `>&`), and errors that an
+// output operator names descriptor 2.
 type command struct {
 	words       []string
 	inFunction  bool
 	substituted bool
 	block       int
 	lead, trail string
+	appends     bool
+	errors      bool
 }
 
 // document is one here-document body and the index of the command that reads
@@ -308,6 +312,7 @@ func (l *lexer) parse(closer byte, inherited, substituted bool) {
 		}
 	}
 	var lead, trail string
+	appends, errors := false, false
 	inFunction := func() bool {
 		return inherited || len(stack) > 0 && stack[len(stack)-1].function
 	}
@@ -373,7 +378,8 @@ func (l *lexer) parse(closer byte, inherited, substituted bool) {
 			case "then", "else", "elif", "do":
 				arm()
 			}
-			l.out.commands = append(l.out.commands, command{words: words, inFunction: inFunction(), substituted: substituted, block: block(), lead: lead, trail: trail})
+			l.out.commands = append(l.out.commands, command{words: words, inFunction: inFunction(), substituted: substituted, block: block(), lead: lead, trail: trail, appends: appends, errors: errors})
+			appends, errors = false, false
 			for index := len(pending) - 1; index >= 0 && pending[index].owner < 0; index-- {
 				pending[index].owner = len(l.out.commands) - 1
 			}
@@ -547,6 +553,7 @@ func (l *lexer) parse(closer byte, inherited, substituted bool) {
 				pending = append(pending, body)
 			}
 		case c == '<' || c == '>':
+			errors = errors || c == '>' && start >= 0 && l.text(start) == "2"
 			if start >= 0 && strings.Trim(l.text(start), "0123456789") == "" {
 				start = -1
 			}
@@ -559,6 +566,7 @@ func (l *lexer) parse(closer byte, inherited, substituted bool) {
 				words = append(words, writeRedirect)
 			} else {
 				words = append(words, redirect)
+				appends = appends || strings.Contains(op, ">")
 			}
 		case c == '[' && start >= 0 && !pattern && l.nameSince(start) && l.assignmentPosition(words):
 			// bash reads a subscript whole, its blanks and operators included.

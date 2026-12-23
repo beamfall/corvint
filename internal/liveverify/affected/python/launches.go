@@ -35,11 +35,16 @@ var programSuffixes = []string{
 var launchedModule = regexp.MustCompile(`(?:-[A-Za-z]*m['"]?[\s,\\]*[bfrtuBFRTU]{0,2}['"]?|\b(?:run_module|import_module|find_spec|__import__)\(\s*[bfrtuBFRTU]{0,2}['"])([A-Za-z_]\w*)`)
 
 // commandOption matches the option that takes program text, and
-// importedInText the modules such text imports.
+// importedInText the import statements such text holds: the package of a
+// `from` import, and the names either form lists. An escaped line end may stand
+// before one.
 var (
 	commandOption  = regexp.MustCompile(`-[A-Za-z]*c['"\s]`)
-	importedInText = regexp.MustCompile(`\b(?:import|from)\s+([A-Za-z_]\w*(?:\.\w+)*)`)
+	importedInText = regexp.MustCompile(`(?:\b|\\[nrt])(?:from\s+([A-Za-z_]\w*(?:\.\w+)*)\s+)?import\s+\(?\s*(` + importedName + `(?:\s*,\s*` + importedName + `)*)`)
 )
+
+// importedName matches one name an import statement lists, renamed or not.
+const importedName = `[A-Za-z_]\w*(?:\.\w+)*(?:\s+as\s+\w+)?`
 
 // goCommand matches a subcommand of the go tool that takes a file, after `go`
 // or as a literal of its own (`[GO, 'run', 'main.go']`).
@@ -100,12 +105,21 @@ func isStatement(text string, start, end int) bool {
 // launchedNames adds to into the module names text launches that its path
 // tokens do not hold: a name without a dot, and one program text imports.
 func launchedNames(text string, into map[string]bool) {
-	matches := launchedModule.FindAllStringSubmatch(text, -1)
-	if commandOption.MatchString(text) {
-		matches = append(matches, importedInText.FindAllStringSubmatch(text, -1)...)
-	}
-	for _, match := range matches {
+	for _, match := range launchedModule.FindAllStringSubmatch(text, -1) {
 		into[match[1]] = true
+	}
+	if !commandOption.MatchString(text) {
+		return
+	}
+	for _, match := range importedInText.FindAllStringSubmatch(text, -1) {
+		within := ""
+		if match[1] != "" {
+			into[match[1]] = true
+			within = match[1] + "."
+		}
+		for _, name := range strings.Split(match[2], ",") {
+			into[within+strings.Fields(name)[0]] = true
+		}
 	}
 }
 

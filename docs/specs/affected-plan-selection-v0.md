@@ -3367,7 +3367,7 @@ in build-log entry `docs/build-log/2026-11-11-shellwalk.md`.
   `$e bash ./x.sh` with `$e` empty); a script name joined to such an expansion
   (`bash sourced.sh$x`); text that a builtin reads again (`eval`, a `trap` handler,
   `let 'a[$(. ./x.sh)]=1'`, `declare 'a[$(. ./x.sh)]=1'`, or a variable with such text that
-  arithmetic expands); `coproc`; `-c` joined to other options (`bash -ec`); a command string built
+  arithmetic expands); `coproc`; a command string built
   by an array, `printf -v`, `read`, `+=` or `$1`; and a script that a shell reads from standard
   input, a device or a process substitution (`. /dev/stdin <./x.sh`, `source <(cat ./x.sh)`),
   except a here-document that AFP-V0-780 scans.
@@ -3512,6 +3512,12 @@ in build-log entry `docs/build-log/2026-11-11-shellwalk.md`.
   written or when it runs. A directory form of the written script itself (AFP-V0-781) is an
   unknown part: a target that joins it to the name of an owned script SHALL hold the file as
   `shell:dynamic-source`.
+- **AFP-V0-788:** (proposed 2026-12-23; delivery experimental; V1-5013)
+  An edge from a shell file to a file it runs or sources SHALL select as before, and SHALL prove
+  no coverage, since the caller need not check what the other file says. A file that tests reach
+  only over such an edge, or over one of AFP-V0-884, SHALL count as untested where AZU-V0-006
+  carries its readers to their callers. The rule covers each run and source the plugin links,
+  whatever its form.
 
 ### Defaults of every parameter (lane rc5-missed, 2026-12-22; V1-5655)
 
@@ -3538,8 +3544,13 @@ in build-log entry `docs/build-log/2026-11-11-shellwalk.md`.
   word opens no file when it is an operand of `echo`, `printf`, `exit`, `return`, `true`, `false`,
   `:`, `mkdir` or `rmdir`, a text comparison of `test` or `[[`, an operand of a function that only
   passes it to those, or an assignment or `for` list, whose uses of the name count instead. That
-  exception ends when the text goes to a file, a pipe or a substitution, itself or with a block, a
-  function or `exec`, and, for a name, when the file exports it, sources a file or uses `eval`.
+  exception ends when the text goes to a file, a pipe or a substitution, itself or with a block or
+  `exec`, and, for a name, when the file exports it, sources a file or uses `eval`. It also ends
+  in each function whose output goes there, and in each function that one runs other than with
+  `>&2`. A function named by an argument, by an assigned value or by a word computed in part
+  (`check_$kind`) counts as such a one, and all functions do where one of them is defined twice or
+  has no brace body. In these functions a command sent to `>&2` keeps the exception, unless the
+  file sends the errors of a function, a block or `exec` to a file, a pipe or a descriptor.
 - **AFP-V0-784:** (proposed 2026-12-22; delivery experimental; V1-5655)
   In a computed run target (TSP-V0-960), the default or alternative of a positional,
   special, indirect or subscripted parameter SHALL be a value the target may take, beside an
@@ -4304,11 +4315,29 @@ base. AFP-V0-9977 does not model a utility's dependence on its written operand's
 AFP-V0-780 relates names within one file. It does not see a script that another file runs, one
 that a command writes from its operands (`printf ... >run.sh`), one that a written stub
 on `PATH` reaches through another program, a body that `eval`, a `trap`, `ssh` or a container
-runs, or a body that is no shell script. AFP-V0-783 and AFP-V0-784 do not see the value a
-command prints other than `echo`, `printf`, `realpath` and `readlink` (`$(sed ... <<<"$F")`), nor
-a name in a variable the file never sets, which includes `$1`. The key of an array member is read
-as a name only where the file expands the keys (`${!A[@]}`). The relation covers the whole file, so
-an unrelated here-document of a file that runs any script it writes is scanned too, which only adds.
+runs, or a body that is no shell script. Nor does it see a script written by `echo` or `printf`,
+one that `run-parts`, `parallel bash :::`, `setarch x86_64 bash` or `env -S 'bash -eu'` runs, or
+what `x.sh` uses when `cp script/x.sh y.sh` comes before `bash y.sh`.
+A script that a file names but whose run is not linked still selects the file, and what that script
+uses does not. No run is linked for a script passed to a command string as an operand
+(`bash -c 'bash "$@"' _ script/x.sh`, `bash -c '"$0"' ./script/x.sh`,
+`bash -c 'exec "$1"' _ script/x.sh`), for the command strings of `su -c`, `script -c` and
+`flock l -c`, or for `coproc bash x.sh`. Nor is one linked below a root or directory given by
+`$(git rev-parse --show-toplevel || pwd)`, `$(git -C "$(dirname "$0")" rev-parse --show-toplevel)`,
+`ROOT=${HERE%/*}`, `S=$0; $(dirname "$S")` or `S=$(readlink -f "$0")`, or, where `script/` is not
+the directory of the file itself, by `(cd script && ./a.sh)`.
+AFP-V0-783 and AFP-V0-784 do not see the value a command prints other than `echo`, `printf`,
+`realpath` and `readlink` (`$(sed ... <<<"$F")`, `$(basename ...)`, `$(... | tr ...)`), nor a name
+in a variable the file never sets, which includes `$1` and `${1%.txt}`. A file name that only
+several texts together spell is no path token: `data/$F.json`, `data/${!F}.json`, a brace list
+(`data/{a,b}.json`), and a part given by `declare -n`, `printf -v`, `mapfile`, `set --` or
+`while read ... <<EOF`. The key of an array member is read as a name only where the file expands
+the keys (`${!A[@]}`). The relation covers the whole file, so an unrelated here-document of a file
+that runs any script it writes is scanned too, which only adds. An argument of a message function
+that a captured function calls counts as opened under AFP-V0-783, which only adds too.
+No path token names a file whose last component starts with `{`, `%` or a letter outside ASCII
+(`{id}.tsx`, `%5Bid%5D.tsx`), or, in a shell file, with `[`, `(` or `$`. Nor does one name a file
+without a directory whose name holds one of `, = # ! ' & : ;`.
 The command-running list (AFP-V0-9710) is closed: a program that runs a command from another
 environment name, or from a configuration file such as `GIT_CONFIG_GLOBAL` (left out because the
 repository's tests point it at temporary roots), stays unmodelled, as on the base. A bare command
@@ -4463,6 +4492,9 @@ and `TestAwkProgramFiles_AFPV09974`. AFP-V0-780 to AFP-V0-782 (V1-5013):
 `TestShellOptionsKeepTheScript_AFPV0786`, `TestComputedShellOptions_AFPV0786`,
 `TestShellOptionArgumentIsNoScript_AFPV0786`, `TestWrittenScriptKeepsItsWritersRoot_AFPV0787`,
 `TestDirectoryFormInsideAValue_AFPV0787` and `TestWrittenScriptRunsBesideItself_AFPV0787`.
+AFP-V0-788 (V1-5013): `TestAFPV0788ShellEdgeProvesNoCoverage` in
+`internal/liveverify/affected/languages` (a shell, a TypeScript and a Go reader, each with seven
+forms of run and source).
 AFP-V0-785 (V1-5013): `TestProgramVariablesInOnePass_AFPV0785`,
 `TestProgramVariableStaysData_AFPV0785`, `TestHeavyShEditKeepsShellReaders_V14170` and
 `TestRepositoryScriptsAreBoundedSources_V14283`. AFP-V0-783 and AFP-V0-784 (V1-5655):
@@ -4476,7 +4508,8 @@ as a file), `TestExpansionFormsHoldNoMore_AFPV0784`, `TestSplitValuesLinkTheirSc
 `TestChangedPathIsHeldWhereItIsOpened_AFPV0783`, `TestCutValuesHoldTheirChangedPaths_AFPV0783`,
 `TestCutValueNamesItsFile_AFPV0783`, `TestLongChainOfChangesIsHeld_AFPV0783`,
 `TestCopyCycles_AFPV0784`, `TestManyValuesHideNoChangedPath_AFPV0783`,
-`TestPointersAndKeys_AFPV0783` and `TestLocalNamesAreTheirFunctions_AFPV0783`. AFP-V0-9975 to
+`TestPointersAndKeys_AFPV0783`, `TestLocalNamesAreTheirFunctions_AFPV0783` and
+`TestMessageIsHeldByItsFunction_AFPV0783`. AFP-V0-9975 to
 AFP-V0-9977 (V1-5226): `TestWrappedCommands_AFPV09975`, `TestInterpreterStartupNames_AFPV09976`,
 `TestWrappedStartupAssignments_AFPV09976` (a startup assignment after `timeout`, `nice`, `nohup`,
 `time`, `exec` or `command`, directly or through `env`), `TestMoreInterpreterStartupNames_AFPV09976`
@@ -4904,6 +4937,7 @@ For AFP-V0-780 to AFP-V0-782, drop the `written.scan` call in `observe` and `wri
 here-document is then read as data only. For AFP-V0-785, drop the `programVariables` call in
 `collect`, which scans more. For AFP-V0-786, restore the first-operand read of a shell call in
 place of `readShell`; for AFP-V0-787, drop the `located` branches of `constructed` and `observe`.
+For AFP-V0-788, stop setting `UnprovenImports` in `observe`.
 For AFP-V0-783, drop the `unjoinedValueWords` and `changedReads` uses in `pathTokens`; for
 AFP-V0-784, drop the `leadingParameter` branch of `braced` and the `readsUnfixedDefault` term in
 `observe`. No state migrates.

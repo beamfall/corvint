@@ -284,6 +284,53 @@ func TestChangedPathIsHeldWhereItIsOpened_AFPV0783(t *testing.T) {
 	}
 }
 
+// AFP-V0-783: a message is held by its own function, where the output of that
+// function or of a caller of it may become a name, and not by another
+// function of the file.
+func TestMessageIsHeldByItsFunction_AFPV0783(t *testing.T) {
+	const word = "\"${F/o?d/d}\""
+	for text, held := range map[string]string{
+		"b() { echo x; }\nq() { \"$(b)\" a; }\necho " + word:                                    "",
+		"fail() { echo \"$*\" >&2; }\nb() { echo x; }\nq() { \"$(b)\" a; }\nfail " + word:       "",
+		"fail() { echo \"$*\" >&2; }\nb() { x || fail no; }\n\"$(b)\"\nfail " + word:            "",
+		"b() { echo x; }\nsay() { echo " + word + "; }\nsay\nb | xargs cat":                     "",
+		"b() { echo " + word + " >&2; echo x; }\nb | xargs cat":                                 "",
+		"b() { echo x; }\nsay() { echo " + word + "; }\nsay \"$A/x/$B\"":                        "",
+		"trap b EXIT\nb() { echo x; }\nsay() { echo " + word + "; }\nsay":                       "",
+		"b() { echo " + word + "; }\nb | xargs cat":                                             UnboundedDynamicSource,
+		"b() { echo " + word + "; }\nc() { b; }\nd() { c; }\ncat \"$(d)\"":                      UnboundedDynamicSource,
+		"b() { echo " + word + "; }\nrun() { \"$@\"; }\ncat \"$(run b)\"":                       UnboundedDynamicSource,
+		"b() { echo " + word + "; }\nrun() { cat \"$(\"$1\")\"; }\nrun b":                       UnboundedDynamicSource,
+		"b() { echo " + word + "; }\nfn=b\ncat \"$($fn)\"":                                      UnboundedDynamicSource,
+		"b() { echo " + word + "; }\nfns=(a b)\ncat \"$(\"${fns[1]}\")\"":                       UnboundedDynamicSource,
+		"b() { echo " + word + "; }\nfor fn in a b; do cat \"$($fn)\"; done":                    UnboundedDynamicSource,
+		"b_x() { echo " + word + "; }\ncat \"$(b_$1)\"":                                         UnboundedDynamicSource,
+		"b_x() { echo " + word + "; }\ncat \"$(\"${1}_x\")\"":                                   UnboundedDynamicSource,
+		"b_x_y() { echo " + word + "; }\ncat \"$(\"${1}_x_$2\")\"":                              UnboundedDynamicSource,
+		"b() { echo x; }\nb() { echo " + word + "; }\ncat \"$(b)\"":                             UnboundedDynamicSource,
+		"b() { echo " + word + "; }\nb >>l.txt\nxargs cat <l.txt":                               UnboundedDynamicSource,
+		"echo " + word + " >>l.txt\nxargs cat <l.txt":                                           UnboundedDynamicSource,
+		"b() { echo " + word + " >&2; }\nb 2>&1 | xargs cat":                                    UnboundedDynamicSource,
+		"b() { echo " + word + " >&2; }\nb |& xargs cat":                                        UnboundedDynamicSource,
+		"b() { echo " + word + " >&2; }\nb >l.txt 2>&1\nxargs cat <l.txt":                       UnboundedDynamicSource,
+		"b() { echo " + word + " >&2; }\nb 2>l.txt\nxargs cat <l.txt":                           UnboundedDynamicSource,
+		"b() { echo " + word + " >&2; }\nb &>l.txt\nxargs cat <l.txt":                           UnboundedDynamicSource,
+		"b() { echo " + word + " >&2; }\n{ b; } 2>&1 | xargs cat":                               UnboundedDynamicSource,
+		"exec 2>l.txt\nb() { echo " + word + " >&2; }\nb\nxargs cat <l.txt":                     UnboundedDynamicSource,
+		"function b { echo " + word + "; }\ncat \"$(b)\"":                                       UnboundedDynamicSource,
+		"b() { c() { echo " + word + "; }; c; }\ncat \"$(b)\"":                                  UnboundedDynamicSource,
+		"b() { echo x; }\nc() { echo " + word + "; }\nq() { b; }\nq | xargs cat; c | xargs cat": UnboundedDynamicSource,
+	} {
+		t.Run(text, func(t *testing.T) {
+			root := t.TempDir()
+			write(t, root, "ci/run_test.sh", "#!/usr/bin/env bash\nF=oldata/x.txt\n"+text+"\n")
+			if got := unitOf(t, units(t, root), "ci/run_test.sh").UnboundedReads; got != held {
+				t.Errorf("unbounded reads %q, want %q", got, held)
+			}
+		})
+	}
+}
+
 // AFP-V0-783: where a bound cuts the values of a word, each changing expansion
 // is read alone. One that may give a new file name holds the file; one that
 // only takes a name out of a value that spells it reads as the value does.

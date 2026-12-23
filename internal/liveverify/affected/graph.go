@@ -61,8 +61,8 @@ type Graph struct {
 	buildOnly map[string]map[string]bool
 	testReach map[string]bool
 	// launchOnly maps a unit to the Python modules whose only edge to it is a
-	// path import, and provenReach is testReach without those edges
-	// (AFP-V0-884).
+	// path import (AFP-V0-884), and provenReach is testReach without those
+	// edges and without the imports of a shell file (AFP-V0-788).
 	launchOnly  map[string]map[string]bool
 	provenReach map[string]bool
 	unbounded   []string
@@ -272,7 +272,7 @@ type digestBody struct {
 // RUBY-AFFECTED-V0-049), the literal globs
 // (AFP-V0-401), the exact embed targets (AFP-V0-600), the file-name
 // placement certificate (AFP-V0-400), the declared binary consumers
-// (AFP-V0-762) and the
+// (AFP-V0-762), whether its imports prove coverage (AFP-V0-788) and the
 // frontier's bearing condition (AFP-V0-581), so that graphs
 // without them keep their digest.
 type digestUnit struct {
@@ -280,6 +280,7 @@ type digestUnit struct {
 	Sources              []string `json:"sources"`
 	Tests                []string `json:"tests"`
 	Imports              []string `json:"imports"`
+	UnprovenImports      bool     `json:"unprovenImports,omitempty"`
 	TestImports          []string `json:"testImports"`
 	Execs                []string `json:"execs,omitempty"`
 	TestOnlyExecs        []string `json:"testOnlyExecs,omitempty"`
@@ -893,8 +894,8 @@ func (graph *Graph) finish() {
 	called := graph.callerEdges()
 	graph.testReach = graph.unitsReachingTests(called, nil)
 	graph.provenReach = graph.testReach
-	if len(graph.launchOnly) != 0 {
-		graph.provenReach = graph.unitsReachingTests(called, graph.launchOnly)
+	if unproven := graph.unprovenEdges(); len(unproven) != 0 {
+		graph.provenReach = graph.unitsReachingTests(called, unproven)
 	}
 	graph.unbounded, graph.causes, graph.chains, graph.locatorReach, graph.runnerOnly, graph.namesOnly = graph.unboundedReaders()
 }
@@ -975,6 +976,28 @@ func (graph *Graph) dropIdleLaunches() {
 			delete(graph.launchOnly[target], id)
 		}
 	}
+}
+
+// unprovenEdges maps each unit to the dependents whose use of it proves no
+// coverage: a Python launch edge (AFP-V0-884), or an import of a shell file
+// (AFP-V0-788).
+func (graph *Graph) unprovenEdges() map[string]map[string]bool {
+	edges := make(map[string]map[string]bool)
+	for target, launchers := range graph.launchOnly {
+		edges[target] = maps.Clone(launchers)
+	}
+	for _, id := range graph.order {
+		if !graph.units[id].UnprovenImports {
+			continue
+		}
+		for _, target := range graph.units[id].Imports {
+			if edges[target] == nil {
+				edges[target] = make(map[string]bool)
+			}
+			edges[target][id] = true
+		}
+	}
+	return edges
 }
 
 // callerEdges adds the TSP-V0-005 edges of every unit's declared Callers to
@@ -1231,6 +1254,7 @@ func projectUnit(unit Unit) digestUnit {
 		Sources:              unit.Sources,
 		Tests:                unit.Tests,
 		Imports:              unit.Imports,
+		UnprovenImports:      unit.UnprovenImports,
 		TestImports:          unit.TestImports,
 		Execs:                unit.Execs,
 		TestOnlyExecs:        unit.TestOnlyExecs,

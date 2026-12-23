@@ -1885,8 +1885,9 @@ func (graph *Graph) untested(id string) bool {
 }
 
 // unprovenTested reports a unit that is untested, or that a test reaches only
-// over a launch edge. Such an edge rests on a name in a string literal, so it
-// adds a selection but proves no coverage (AFP-V0-884).
+// over an edge that proves no coverage: a launch edge, which rests on a name in
+// a string literal (AFP-V0-884), or an import of a shell file, which need not
+// check what the other file says (AFP-V0-788).
 func (graph *Graph) unprovenTested(id string) bool {
 	return graph.untested(id) || graph.testReach[id] && !graph.provenReach[id]
 }
