@@ -305,21 +305,21 @@ func TestDriverShellCasePlanSelection_V1_5814(t *testing.T) {
 			workflowScript: "cd sub\n(case \"$1\" in a) tools/run.sh ;; esac)",
 			makeRecipe:     "cd sub; \\\n\t(case \"$$1\" in a) tools/run.sh ;; esac)",
 			wantSelected:   true,
-			wantDependency: true,
+			wantComputed:   true,
 		},
 		{
 			name:           "p1-script3-subshell-after-esac",
 			workflowScript: "cd sub\n(case \"$1\" in a) : ;; esac; tools/run.sh)",
 			makeRecipe:     "cd sub; \\\n\t(case \"$$1\" in a) : ;; esac; tools/run.sh)",
 			wantSelected:   true,
-			wantDependency: true,
+			wantComputed:   true,
 		},
 		{
 			name:           "p1-script4-no-subshell-case",
 			workflowScript: "cd sub\ncase \"$1\" in a) tools/run.sh ;; esac",
 			makeRecipe:     "cd sub; \\\n\tcase \"$$1\" in a) tools/run.sh ;; esac",
 			wantSelected:   true,
-			wantDependency: true,
+			wantComputed:   true,
 		},
 		{
 			name:           "p1-nested-case-chdir",
@@ -333,14 +333,14 @@ func TestDriverShellCasePlanSelection_V1_5814(t *testing.T) {
 			workflowScript: "cd sub\ncase \"$1\" in\n  a)\n    case \"$2\" in\n      x) : ;;\n    esac\n    tools/run.sh\n    ;;\nesac",
 			makeRecipe:     "cd sub; \\\n\tcase \"$$1\" in a) case \"$$2\" in x) : ;; esac; tools/run.sh ;; esac",
 			wantSelected:   true,
-			wantDependency: true,
+			wantComputed:   true,
 		},
 		{
 			name:           "p1-nested-subshell-inside-arm",
 			workflowScript: "cd sub\ncase \"$1\" in\n  a)\n    (cd other; :)\n    tools/run.sh\n    ;;\nesac",
 			makeRecipe:     "cd sub; \\\n\tcase \"$$1\" in a) (cd other; :); tools/run.sh ;; esac",
 			wantSelected:   true,
-			wantDependency: true,
+			wantComputed:   true,
 		},
 		{
 			name:           "p1-fallthrough-semi-amp-chdir",
@@ -516,11 +516,9 @@ func (l casePlanGoLanguage) UnitsSource(*Source) (Result, error) {
 	return Result{Units: l.units}, nil
 }
 
-// V1-5814: conditional, function-body or pushd/popd directory changes before
-// or inside a case leave the working directory unknown at case arm starts and
-// after esac, so relative Go patterns select all matching owners; a plain
-// unconditional cd before a case stays precise, and scripts without case stay
-// unchanged.
+// V1-5814: from the first case to the end of the script the working directory
+// is unknown (""), so relative Go patterns select all matching owners; scripts
+// without case stay unchanged.
 func TestDriverShellCaseChdirPlanSelection_V1_5814(t *testing.T) {
 	const (
 		makeUnit = "driver:make:Makefile#check"
@@ -589,12 +587,12 @@ func TestDriverShellCaseChdirPlanSelection_V1_5814(t *testing.T) {
 			wantWildcard:   true,
 		},
 		{
-			name:           "unconditional-cd-before-case-precise",
+			name:           "unconditional-cd-before-case-broad",
 			workflowScript: `cd sub; case "$1" in z) go test ./pk ;; esac`,
 			makeRecipe:     `cd sub; case "$$1" in z) go test ./pk ;; esac`,
 			wantSub:        true,
-			wantOther:      false,
-			wantWildcard:   false,
+			wantOther:      true,
+			wantWildcard:   true,
 		},
 		{
 			name:           "no-case-pushd-popd-unchanged",
@@ -635,6 +633,153 @@ func TestDriverShellCaseChdirPlanSelection_V1_5814(t *testing.T) {
 				}
 				if !tc.wantWildcard && len(unit.Frontier) != 0 {
 					t.Errorf("%s frontier = %v; want empty", id, unit.Frontier)
+				}
+			}
+		})
+	}
+}
+
+// V1-5814: verify scripts a) to h) keep at least the broad selection of the
+// pre-case-parser scanner (unfollowed commands with non-literal arguments
+// anywhere in a script whose case pattern names a path, and unknown working
+// directory from the first case to the end of the script), while a case
+// pattern alone with no unfollowed command still runs nothing.
+func TestDriverShellCaseBroadSelection_V1_5814(t *testing.T) {
+	const (
+		makeUnit = "driver:make:Makefile#check"
+		jobUnit  = "driver:ci:.github/workflows/ci.yml#check"
+	)
+	shellLang := casePlanShellLanguage{
+		units: []Unit{
+			{ID: "shell:env.sh", Sources: []string{"env.sh"}},
+			{ID: "shell:sub/lib/dep.sh", Sources: []string{"sub/lib/dep.sh"}},
+			{ID: "shell:sub/tools/run.sh", Sources: []string{"sub/tools/run.sh"}, Imports: []string{"shell:sub/lib/dep.sh"}},
+		},
+	}
+	goLang := casePlanGoLanguage{
+		units: []Unit{
+			{ID: "go:example.test/m/pk", Sources: []string{"pk/pk.go"}},
+			{ID: "go:example.test/m/other/pk", Sources: []string{"other/pk/pk.go"}},
+		},
+	}
+	for _, tc := range []struct {
+		name              string
+		workflowScript    string
+		makeRecipe        string
+		dirty             string
+		wantSelected      bool
+		wantComputed      bool
+		wantPathWildcard  bool
+		wantBuildWildcard bool
+	}{
+		{
+			name:           "a-case-path-then-sudo",
+			workflowScript: `case "$1" in sub/tools/run.sh) ;; *) exit 2 ;; esac; sudo -n "$1"`,
+			makeRecipe:     `case "$$1" in sub/tools/run.sh) ;; *) exit 2 ;; esac; sudo -n "$$1"`,
+			dirty:          "sub/lib/dep.sh",
+			wantSelected:   true,
+			wantComputed:   true,
+		},
+		{
+			name:           "b-case-path-then-docker",
+			workflowScript: `case "$1" in sub/tools/run.sh) : ;; *) exit 2 ;; esac; docker run img --rm "$1"`,
+			makeRecipe:     `case "$$1" in sub/tools/run.sh) : ;; *) exit 2 ;; esac; docker run img --rm "$$1"`,
+			dirty:          "sub/lib/dep.sh",
+			wantSelected:   true,
+			wantComputed:   true,
+		},
+		{
+			name:           "c-case-glob-then-sudo",
+			workflowScript: `case "$1" in sub/tools/*) ;; *) exit 2 ;; esac; sudo -n "$1"`,
+			makeRecipe:     `case "$$1" in sub/tools/*) ;; *) exit 2 ;; esac; sudo -n "$$1"`,
+			dirty:          "sub/lib/dep.sh",
+			wantSelected:   true,
+			wantComputed:   true,
+		},
+		{
+			name:           "d-sudo-before-case-path",
+			workflowScript: `sudo -n "$1"; case "$1" in sub/tools/run.sh) ;; esac`,
+			makeRecipe:     `sudo -n "$$1"; case "$$1" in sub/tools/run.sh) ;; esac`,
+			dirty:          "sub/lib/dep.sh",
+			wantSelected:   true,
+			wantComputed:   true,
+		},
+		{
+			name:             "e-dot-env-case-go-test",
+			workflowScript:   `. ./env.sh; case "$1" in z) go test ./pk ;; esac`,
+			makeRecipe:       `. ./env.sh; case "$$1" in z) go test ./pk ;; esac`,
+			dirty:            "other/pk/pk.go",
+			wantSelected:     true,
+			wantPathWildcard: true,
+		},
+		{
+			name:             "f-source-env-case-after-go-test",
+			workflowScript:   `source ./env.sh; case "$1" in z) : ;; esac; go test ./pk`,
+			makeRecipe:       `source ./env.sh; case "$$1" in z) : ;; esac; go test ./pk`,
+			dirty:            "other/pk/pk.go",
+			wantSelected:     true,
+			wantPathWildcard: true,
+		},
+		{
+			name:              "g-case-then-if-cd-go-vet",
+			workflowScript:    `case "$1" in z) : ;; esac; if [ "$1" = z ]; then cd other; fi; go vet ./pk`,
+			makeRecipe:        `case "$$1" in z) : ;; esac; if [ "$$1" = z ]; then cd other; fi; go vet ./pk`,
+			dirty:             "pk/pk.go",
+			wantSelected:      true,
+			wantBuildWildcard: true,
+		},
+		{
+			name:              "h-case-then-cd-missing-go-vet",
+			workflowScript:    `case "$1" in z) : ;; esac; cd missing; go vet ./pk`,
+			makeRecipe:        `case "$$1" in z) : ;; esac; cd missing; go vet ./pk`,
+			dirty:             "pk/pk.go",
+			wantSelected:      true,
+			wantBuildWildcard: true,
+		},
+		{
+			name:           "pattern-alone-not-selected",
+			workflowScript: `case "$1" in sub/tools/run.sh) echo yes ;; esac`,
+			makeRecipe:     `case "$$1" in sub/tools/run.sh) echo yes ;; esac`,
+			dirty:          "sub/lib/dep.sh",
+			wantSelected:   false,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			files := fstest.MapFS{
+				"go.mod":                   {Data: []byte("module example.test/m\n\ngo 1.27\n")},
+				"env.sh":                   {Data: []byte("#!/bin/sh\ncd other\n")},
+				"sub/lib/dep.sh":           {Data: []byte("#!/bin/sh\necho dep\n")},
+				"sub/tools/run.sh":         {Data: []byte("#!/bin/sh\n. sub/lib/dep.sh\n")},
+				"pk/pk.go":                 {Data: []byte("package pk\n")},
+				"other/pk/pk.go":           {Data: []byte("package pk\n")},
+				"Makefile":                 {Data: []byte("check:\n\t" + tc.makeRecipe + "\n")},
+				".github/workflows/ci.yml": {Data: []byte(casePlanWorkflow(tc.workflowScript))},
+			}
+			graph, err := BuildFS(files, shellLang, goLang, Driver{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			selected := witnesses(Select(graph, []string{tc.dirty}))
+			for _, id := range []string{makeUnit, jobUnit} {
+				unit, found := graph.Unit(id)
+				if !found {
+					t.Fatalf("%s missing from graph", id)
+				}
+				witness, ok := selected[id]
+				if ok != tc.wantSelected {
+					t.Fatalf("%s dirty=%s selected=%v (witness=%+v, paths=%v, buildPaths=%v, frontier=%v); want %v", id, tc.dirty, ok, witness, unit.PathImports, unit.BuildPathImports, unit.Frontier, tc.wantSelected)
+				}
+				if tc.wantComputed && !slices.Contains(unit.Frontier, FrontierDriverComputedInvocation) {
+					t.Errorf("%s frontier = %v; want %s", id, unit.Frontier, FrontierDriverComputedInvocation)
+				}
+				if tc.wantPathWildcard && !slices.Contains(unit.PathImports, "...") {
+					t.Errorf("%s PathImports = %v; want ...", id, unit.PathImports)
+				}
+				if tc.wantBuildWildcard && !slices.Contains(unit.BuildPathImports, "...") {
+					t.Errorf("%s BuildPathImports = %v; want ...", id, unit.BuildPathImports)
+				}
+				if !tc.wantSelected && (len(unit.PathImports) != 0 || len(unit.BuildPathImports) != 0 || len(unit.Frontier) != 0) {
+					t.Errorf("%s paths=%v buildPaths=%v frontier=%v; want all empty", id, unit.PathImports, unit.BuildPathImports, unit.Frontier)
 				}
 			}
 		})
