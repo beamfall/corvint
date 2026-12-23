@@ -337,7 +337,8 @@ func (e *reviewEvidence) ranItsSlice(row reviewRow) bool {
 	if row.invocation.Adapter == sessiontest.AdapterContract {
 		return contractTestsRan(row)
 	}
-	if row.invocation.Adapter != sessiontest.AdapterGo {
+	// The go entry of a FULL plan is a declared suite that runs go test with the declaration's flags.
+	if row.invocation.Adapter != sessiontest.AdapterGo && row.outcome.Unit != "declared:go" {
 		return !strings.HasPrefix(row.outcome.Unit, "go:")
 	}
 	run, skip, narrowed := goTestNarrowing(row.invocation, row.profile)
@@ -382,6 +383,8 @@ func goTestNarrowing(invocation *sessiontest.Invocation, profile string) (run st
 	for _, entry := range declaredEnv(invocation) {
 		if flags, ok := strings.CutPrefix(entry, "GOFLAGS="); ok {
 			arguments = append(arguments, strings.Fields(flags)...)
+			// The go command removes quotes and obeys the flag inside them, which the words here hide.
+			narrowed = narrowed || strings.ContainsAny(flags, `"'`)
 		}
 	}
 	for i, argument := range arguments {

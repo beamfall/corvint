@@ -3,6 +3,8 @@
 package main
 
 import (
+	"cmp"
+	"encoding/json"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -148,6 +150,77 @@ func TestRVEV1002DeclaredSettings(t *testing.T) {
 			receipt := sessiontest.Receipt{Revision: source.Head, Source: source, SourceDigest: mustDigest(source), Result: sessiontest.ResultPass, RunnerProfile: test.profile,
 				Invocations: []sessiontest.Invocation{{Adapter: unit.Adapter, AdapterManifest: sessiontest.AdapterManifests()[unit.Adapter].Profile, Argv: test.argv, Env: test.env,
 					Settings: &sessiontest.RunSettings{Changed: test.changed}, Outcomes: []sessiontest.Outcome{{Unit: unit.Unit, Slice: unit.Slice, Outcome: sessiontest.OutcomePass}}}}}
+			evidence.add(receipt, "receipt.json", source)
+			if got, _ := evidence.coverage(unit); got != test.want {
+				t.Fatalf("coverage %q, want %q", got, test.want)
+			}
+		})
+	}
+}
+
+// RVE-V1-002: the go command obeys a quoted flag of the declaration's GOFLAGS, so a real run under
+// one never reads CLEAN, in a narrowed plan and in a FULL one.
+func TestRVEV1002QuotedDeclaredFlags(t *testing.T) {
+	for _, selection := range []string{"", "full"} {
+		for flags, verdict := range map[string]string{
+			"-count=1":   reviewcheck.VerdictClean,
+			"'-count=0'": reviewcheck.VerdictFindings,
+			"'-run=XXX'": reviewcheck.VerdictFindings,
+			"\"-short\"": reviewcheck.VerdictFindings,
+		} {
+			t.Run(selection+" "+flags, func(t *testing.T) {
+				declaration, err := json.Marshal(map[string]any{"profile": "corvint-test-commands/0", "go": map[string]any{"env": map[string]string{"GOFLAGS": flags, "GOTOOLCHAIN": "local"}, "flags": []string{}}, "languages": map[string]any{}})
+				if err != nil {
+					t.Fatal(err)
+				}
+				root, base := reviewGoRepo(t, map[string]string{sessiontest.CommandsPath: string(declaration) + "\n"})
+				t.Setenv("GOFLAGS", "")
+				t.Setenv("CORVINT_SELECTION", selection)
+				sessionRun(t, root, base)
+				_, body, _ := review(t, root, base)
+				if verdict == reviewcheck.VerdictFindings && selection == "full" {
+					verdict = reviewcheck.VerdictIncomplete // a FULL plan needs every unit
+				}
+				wantVerdict(t, body, verdict)
+				if got := strings.Count(findingsText(body), " narrower-run"); verdict != reviewcheck.VerdictClean && got != body.Totals.Selected {
+					t.Fatalf("findings %q", findingsText(body))
+				}
+			})
+		}
+	}
+}
+
+// RVE-V1-002: the go entry of a FULL plan runs go test with the declaration's flags and environment,
+// and is held to the same narrowing checks as a Go package. Another declared suite is what its
+// declaration says it is.
+func TestRVEV1002GoEntryOfAFullPlan(t *testing.T) {
+	for name, test := range map[string]struct {
+		unit      string
+		argv, env []string
+		profile   string
+		want      string
+	}{
+		"plain":            {},
+		"harmless flags":   {argv: []string{"go", "test", "-p", "1", "-count=1", "./..."}, env: []string{"GOFLAGS=-tags=x"}},
+		"count zero":       {argv: []string{"go", "test", "-count=0", "./..."}, want: "narrower-run"},
+		"short":            {argv: []string{"go", "test", "-short", "./..."}, want: "narrower-run"},
+		"run pattern":      {argv: []string{"go", "test", "-run", "XXX", "./..."}, want: "narrower-run"},
+		"skip":             {argv: []string{"go", "test", "-skip=.", "./..."}, want: "narrower-run"},
+		"GOFLAGS short":    {env: []string{"GOFLAGS=-short"}, want: "narrower-run"},
+		"GOFLAGS quoted":   {env: []string{"GOFLAGS='-count=0'"}, want: "narrower-run"},
+		"exec, CI":         {argv: []string{"go", "test", "-exec", "confine", "./..."}, profile: sessiontest.ProfileCI},
+		"another declared": {unit: "declared:shell", argv: []string{"go", "test", "-run", "TestShell", "./scripts"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			if test.argv == nil {
+				test.argv = []string{"go", "test", "./..."}
+			}
+			unit := sessiontest.Unit{Adapter: sessiontest.AdapterDeclared, Slice: sessiontest.SliceWhole, Unit: cmp.Or(test.unit, "declared:go")}
+			source := sessiontest.SourceIdentity{Head: strings.Repeat("a", 40), Tree: strings.Repeat("b", 40)}
+			evidence := &reviewEvidence{rows: map[string][]reviewRow{}, root: t.TempDir()}
+			receipt := sessiontest.Receipt{Revision: source.Head, Source: source, SourceDigest: mustDigest(source), Result: sessiontest.ResultPass, RunnerProfile: test.profile,
+				Invocations: []sessiontest.Invocation{{Adapter: unit.Adapter, AdapterManifest: sessiontest.AdapterManifests()[unit.Adapter].Profile, Argv: test.argv, Env: test.env,
+					Settings: &sessiontest.RunSettings{Changed: test.env}, Outcomes: []sessiontest.Outcome{{Unit: unit.Unit, Slice: unit.Slice, Outcome: sessiontest.OutcomePass}}}}}
 			evidence.add(receipt, "receipt.json", source)
 			if got, _ := evidence.coverage(unit); got != test.want {
 				t.Fatalf("coverage %q, want %q", got, test.want)

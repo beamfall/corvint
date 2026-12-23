@@ -247,6 +247,10 @@ an input means `NOT_OBSERVED` or, for the first two, `NOT_COUNTED`.
   variable a test reads itself, or a runner's user configuration file, is not detected. `TEST`,
   `N`, `X`, `A` and `FILTER`, with which Rake and minitest choose files and tests, are not recorded
   either, because other programs use those common names: a run they narrowed can read `CLEAN`.
+- Declared `GOFLAGS` with a quote character: a quoted flag is not read, so each pass of that run
+  is `narrower-run`, also when the quoted flag is harmless. Put such a flag in `go.flags` instead.
+- Declared suites other than `go`: the declaration says what the suite is, so a narrower command
+  written there counts as the whole suite.
 - Inventory: it counts files, not single tests. Without a flow declaration only JavaScript and
   TypeScript Playwright is recognised.
 - Git-ignored file read by the run: not detected. The receipt counts and the `receipts` input says
@@ -265,7 +269,7 @@ The change is not accepted, so nothing here is a delivered claim. In the tree:
 | Requirement | Code | Test |
 |---|---|---|
 | RVE-V1-001 | `checkReview` in `cmd/corvint/review_check.go` recomputes the plan with the planner of `corvint test` | `TestRVEV1002SelectedTestWithoutACountedPass` |
-| RVE-V1-002 | `readReceipts`, `coverage` in `cmd/corvint/review_receipts.go` | `TestRVEV1002SelectedTestWithoutACountedPass`, `TestRVEV1002SlicesOfAUnit`, `TestRVEV1002ReadsEveryReceipt`, `TestRVEV1002SelectedFileWithoutAUnit`, `TestRVEV1002CallerSettingsNarrowARealRun`, `TestRVEV1002ReceiptWithoutSettingsIsNotCounted`, `TestRVEV1002DeclaredSettings`, `TestRVEV1002AFailedRunWinsOverAPass`, `TestRVEV1002IgnoredFilesAreNamed` |
+| RVE-V1-002 | `readReceipts`, `coverage` in `cmd/corvint/review_receipts.go` | `TestRVEV1002SelectedTestWithoutACountedPass`, `TestRVEV1002SlicesOfAUnit`, `TestRVEV1002ReadsEveryReceipt`, `TestRVEV1002SelectedFileWithoutAUnit`, `TestRVEV1002CallerSettingsNarrowARealRun`, `TestRVEV1002ReceiptWithoutSettingsIsNotCounted`, `TestRVEV1002DeclaredSettings`, `TestRVEV1002QuotedDeclaredFlags`, `TestRVEV1002GoEntryOfAFullPlan`, `TestRVEV1002AFailedRunWinsOverAPass`, `TestRVEV1002IgnoredFilesAreNamed` |
 | RVE-V1-003, RVE-V1-004 | `cmd/corvint/review_flows.go` | `TestRVEV1003FlowVariationsAndInventory`, `TestRVEV1003UnprovedReachIsIncomplete`, `TestRVEV1003LinkedTestNeedsItsOwnPass`, `TestRVEV1003FlowInputsThatAreNotObserved`, `TestRVEV1003UnreadableFlowsAreIncomplete`, `TestRVEV1004UnassignedTestOfALinkedFile`, `TestRVEV1004PlaywrightWithoutADeclaration` |
 | RVE-V1-005 | `checkDocs` in `cmd/corvint/review_check.go` | `TestRVEV1005DocsCheckFile` |
 | RVE-V1-006 | `checkTicket` in `cmd/corvint/review_check.go` | `TestRVEV1006TicketCriteria`, `TestRVEV1006EvidenceForOneCriterion`, `TestRVEV1006TicketOfALinkedWorktree` |

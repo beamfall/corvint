@@ -24,10 +24,11 @@ The existing explicit-ID `feature FEATURE_ID` command retains its grammar and se
 ## Requirements
 
 - **RGV-V0-001:** The experimental `review --base FULL_SHA [--max-refs N]` command MUST emit canonical JSON with authority labelled inferred and `mutates` false. The `features` and `overview` commands MUST NOT exist: a call to either gets the usage refusal and exit 2. The review document MUST NOT carry a `features` or `changedFeatures` member, languages, entrypoints, manifests or `nextCalls`. (amended 2026-11-11, decision 0597)
-  - Proposed amendment (V1-5837; change `review-evidence-check`), in place of the first sentence,
-    and of "The review document" in the third: `corvint review` is the evidence check of
+  - Proposed amendment (V1-5837; change `review-evidence-check`), in place of the first sentence:
+    `corvint review` is the evidence check of
     [`review-evidence-check-v1.md`](review-evidence-check-v1.md). The guidance document and
-    `--max-refs` are cut.
+    `--max-refs` are cut. In place of the third sentence: The review body MUST NOT carry a `features`
+    or `changedFeatures` member, languages, entrypoints, manifests or `nextCalls`.
 - **RGV-V0-002:** Read commands MUST capture clean HEAD, immutable commit/tree/blob inputs and recheck HEAD/status before emission. Dirty worktrees and drift MUST refuse with `unsupported-repository-guidance`; malformed arguments refuse without observation, trace, index or repository writes.
   - Proposed amendment (V1-5837; change `review-evidence-check`), in place of the first sentence:
     `corvint review` MUST capture a clean HEAD, take its answer from that immutable commit and tree,
@@ -105,8 +106,10 @@ is also rechecked, including switches between refs sharing one commit. Overlap s
 `OVERLAP`, `OVERLAP_INCOMPLETE`, `DISJOINT`, and `UNKNOWN`.
 
 Proposed amendment (V1-5837; change `review-evidence-check`), in place of this section and of "Index
-observation labels" below: One invocation has a 60-second global deadline, 2,048 contained Git
-operations, a 10-second per-Git limit and 64 MiB aggregate Git output.
+observation labels" below: One check has a 5-minute deadline. It opens two guidance snapshots, one at
+its start and one at its end. Each snapshot is bounded by 60 seconds, 2,048 contained Git operations,
+10 seconds per Git call and 64 MiB of aggregate Git output. The planner's own Git and go calls are
+outside those snapshot bounds; the 5-minute deadline covers them.
 `unsupported-repository-guidance` includes dirty, drift, ancestry, layout, deadline and output
 refusal reasons. Rollback removes the `review` route without changing explicit feature authority or
 existing gates.

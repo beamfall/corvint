@@ -39,11 +39,18 @@ The aim of each choice below is the same: evidence that is missing or unclear ne
   `X`, `A` and `FILTER` also choose files or tests and are left out, because other programs use those
   names and every declared command would stop on them. Failure modes says so.
 - **`-count` is read as the go command reads it**, as an integer literal, so `00` and `0x0` are zero.
+- **A quote in a declared `GOFLAGS` makes the run narrower.** The go command removes the quotes and
+  obeys the flag, so `'-count=0'` ran no test and read `CLEAN`. The flags are not unquoted here: the
+  caller's `GOFLAGS` already refuses a quote, and `go.flags` takes such a flag without one.
+- **The `go` entry of a `FULL` plan is held to the same flags.** `declared:go` runs `go test ./...`
+  with the declaration's flags and `GOFLAGS`, and its pass was counted without reading them, quoted
+  or not. Every other declared suite stays what its declaration says it is, as a `make` target is.
 - **Accepted text stays as it was.** The change replaces parts of accepted requirements. Until the
   owner accepts it, each accepted sentence keeps its bytes, and the change stands under it as a
   separate `Proposed amendment (V1-5837)`: AFP-V0-151, 162, 510 and 930, ADN-V0-009, PUB-V0-017,
   RGV-V0-001, 002 and 007 to 015, the bounds section of `repository-guidance-v0.md` and one delivery
-  paragraph of SLF-V1-007. STR-V0-010 and 011 only gain text, set apart the same way. Traceability
+  paragraph of SLF-V1-007. A note under V1-4321 in `affected-plan-selection-v0.md` says that RGV-V0-015
+  is proposed as retired. STR-V0-010 and 011 only gain text, set apart the same way. Traceability
   rows, the test locations and the digest lines cannot keep the old text: they name tests, files and
   functions that this change removed, and `traceability-tests-check` refuses a missing test.
 - **npm variables left out.** `prefix`, `local_prefix`, `global_prefix`, `cache`, `user_agent`,

@@ -3277,6 +3277,10 @@ default `corvint affected` stdout is one canonical JSON line (AFP-V0-003, AFP-V0
 the verdict without a JSON tool. AFP-V0-872's `--summary` is opt-in. The stdout bytes stay pinned by
 AFP-V0-003, AFP-V0-398 and RGV-V0-015, so the headline goes to stderr.
 
+Proposed amendment (V1-5837; change `review-evidence-check`): RGV-V0-015 is proposed as retired in
+[`repository-guidance-v0.md`](repository-guidance-v0.md). AFP-V0-003 and AFP-V0-398 still pin the
+stdout bytes, so the headline stays on stderr.
+
 - **AFP-V0-3642:** (proposed; experimental under the owner's standing lane auto-accept
   (2026-10-11); V1-4321) When `corvint affected` writes the compact `affected-plan/1` JSON plan
   (no `--full`, `--summary`, `--format text`, `--by-path` or `--playwright-config`), it SHALL
