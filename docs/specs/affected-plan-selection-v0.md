@@ -3618,7 +3618,8 @@ in build-log entry `docs/build-log/2026-11-11-shellwalk.md`.
   check what the other file says. A file that tests reach only over such an edge, or over one of
   AFP-V0-884, SHALL count as untested there. The list of uncovered files still counts it as
   reached. The rule covers each run and source the plugin links, whatever its form. The graph
-  cache stores the attribute, so its profile SHALL advance to `corvint-affected-graph-cache/6`.
+  cache stores the attribute, so its profile SHALL advance to `corvint-affected-graph-cache/6`
+  (TJAA-V0-1187 advances it to `/7` and AFL-V1-007 to `/9`).
 
 ### Defaults of every parameter (lane rc5-missed, 2026-12-22; V1-5655)
 

@@ -556,6 +556,7 @@ func (language Language) observe(root *affected.Source, resolveAliases bool) (af
 	}
 	vitestTests := readVitestMembership(root, files, configs, bodies, started)
 	scans := scanOwned(owned, bodies)
+	open := openImports{root: root, bodies: bodies, scopes: scopes, loads: map[string]openLoads{}}
 	for offset, relative := range owned {
 		body, readable := bodies[relative]
 		if !readable {
@@ -608,7 +609,9 @@ func (language Language) observe(root *affected.Source, resolveAliases bool) (af
 		if scan.unresolved >= 0 {
 			frontier.at(FrontierScanUnresolved, relative, body, scan.unresolved)
 		}
-		observation := classify(relative, body, scan.refs, configs, scopes, vitestTests, sites, frontier)
+		open.add(relative, scan, files, language.Owns)
+		runnerRefs := slices.DeleteFunc(slices.Clone(scan.refs), func(ref string) bool { return scan.spread[ref] })
+		observation := classify(relative, body, runnerRefs, configs, scopes, vitestTests, sites, frontier)
 		observation.refs = scan.refs
 		observation.body = body
 		observation.pathGlobs = pathGlobs
@@ -716,7 +719,9 @@ func (language Language) observe(root *affected.Source, resolveAliases bool) (af
 			e2eConfigs = append(e2eConfigs, config.directory)
 		}
 	}
-	return buildResult(observations, configs, scopes, sites, frontier, root, reason), frontier, e2eConfigs, nil
+	result := buildResult(observations, configs, scopes, sites, frontier, root, reason)
+	result.OpenImports = open.of(result.Units)
+	return result, frontier, e2eConfigs, nil
 }
 
 // pathAliasMarker returns the offset of the first `"paths"` or `"baseUrl"` key in a tsconfig.
@@ -1371,6 +1376,10 @@ type importScan struct {
 	err             error
 	globs           []loaderCall
 	mocks           []loaderCall
+	open            openLoads
+	// spread holds the refs read only from a call directly after `...`. They add edges but name no
+	// test runner, so reading them only widens a selection.
+	spread map[string]bool
 }
 
 // scanWorkers bounds the modules scanned at once.
@@ -1433,7 +1442,8 @@ func scanImportSites(relative, body string) importScan {
 			called[withoutComments[match[2]:match[3]]] = false
 		}
 	}
-	requires, computedLoading, requiresParsed := scanRequires(withoutComments, typedSource(relative))
+	requires, computed, requiresParsed := scanLoading(withoutComments, typedSource(relative))
+	computedLoading := firstOffset(computed)
 	if !requiresParsed && parseErr == nil {
 		parseErr = strconv.ErrSyntax
 	}
@@ -1442,8 +1452,18 @@ func scanImportSites(relative, body string) importScan {
 	// misplace string, comment and code boundaries after it, hiding an import, require or
 	// comment-stripped static import. Then any loading word keeps the module unresolved
 	// (TJAA-V0-034, TJAA-V0-038): the frontier stays rather than an edge being dropped.
-	if parseErr == nil && computedLoading < 0 && loadingWord.MatchString(body) {
-		scan.unresolved = ambiguousSlash(body, withoutComments, jsxSource(relative))
+	slash := -1
+	if parseErr == nil && loadingWord.MatchString(body) {
+		slash = ambiguousSlash(body, withoutComments, jsxSource(relative))
+	}
+	if !slices.ContainsFunc(computed, func(offset int) bool { return !spreadBefore(withoutComments, offset) }) {
+		scan.unresolved = slash
+	}
+	scan.spread = make(map[string]bool)
+	addCall := func(ref string, offset int, spread bool) {
+		_, seen := offsets[withoutBundlerQuery(ref)]
+		scan.spread[withoutBundlerQuery(ref)] = spread && (!seen || scan.spread[withoutBundlerQuery(ref)])
+		add(ref, offset)
 	}
 	for _, ref := range requires {
 		if call := ref.loader; call != nil {
@@ -1453,7 +1473,7 @@ func scanImportSites(relative, body string) importScan {
 					target, literal = stringLiteral(call.args[0])
 				}
 				if literal && target != "" {
-					add(target, call.offset)
+					addCall(target, call.offset, spreadBefore(withoutComments, call.offset))
 				} else {
 					scan.mocks = append(scan.mocks, *call)
 				}
@@ -1471,7 +1491,7 @@ func scanImportSites(relative, body string) importScan {
 		if ref.called && (scan.literalImport < 0 || ref.offset < scan.literalImport) {
 			scan.literalImport = ref.offset
 		}
-		add(ref.text, ref.offset)
+		addCall(ref.text, ref.offset, ref.spread)
 		scan.specifiers[ref.offset] = ref.text
 		if lazy, seen := called[ref.text]; !seen || lazy {
 			called[ref.text] = ref.called
@@ -1482,6 +1502,10 @@ func scanImportSites(relative, body string) importScan {
 		for _, match := range referencePathPattern.FindAllStringSubmatchIndex(unified, -1) {
 			add(relativeReference(unified[match[2]:match[3]]), match[2])
 		}
+	}
+	scan.open = readOpenLoads(withoutComments, requires, computed)
+	if scan.open.computed = scan.open.computed || slash >= 0; parseErr == nil {
+		readLoadingWords(body, withoutComments, &scan.open)
 	}
 	scan.refs, scan.offsets, scan.err = sortedKeys(offsets), offsets, parseErr
 	for _, ref := range scan.refs {
@@ -1715,10 +1739,24 @@ const ecmaScriptSpace = `\t\x{0B}\f \x{A0}\x{FEFF}\p{Zs}\n\r`
 // substitutions are scanned as code. In TypeScript (typed) a type-position import type with a
 // literal specifier is recorded as a static reference instead (TJAA-V0-034).
 func scanRequires(body string, typed bool) ([]importRef, int, bool) {
+	refs, computed, parsed := scanLoading(body, typed)
+	return refs, firstOffset(computed), parsed
+}
+
+// scanLoading is scanRequires with the offset of every computed loading call, in source order.
+func scanLoading(body string, typed bool) ([]importRef, []int, bool) {
 	refs := make([]importRef, 0, 4)
-	dynamic := -1
-	_, parsed := scanRequireCode(body, 0, false, 0, typed, &refs, &dynamic)
-	return refs, dynamic, parsed
+	var computed []int
+	_, parsed := scanRequireCode(body, 0, false, 0, typed, &refs, &computed)
+	return refs, computed, parsed
+}
+
+// firstOffset is the first of offsets, or -1.
+func firstOffset(offsets []int) int {
+	if len(offsets) == 0 {
+		return -1
+	}
+	return offsets[0]
 }
 
 // importRef is one literal specifier and the byte offset where it starts, or, with loader set, a
@@ -1729,18 +1767,18 @@ type importRef struct {
 	loader   *loaderCall
 	commonJS bool
 	called   bool
+	// spread marks a call directly after `...`.
+	spread bool
 }
 
-// markDynamic records the offset of the first computed loading call.
-func markDynamic(dynamic *int, offset int) {
-	if *dynamic < 0 {
-		*dynamic = offset
-	}
+// markDynamic records the offset of a computed loading call.
+func markDynamic(dynamic *[]int, offset int) {
+	*dynamic = append(*dynamic, offset)
 }
 
 // scanRequireCode scans code, recursing into templates; nesting counts the enclosing `${`
 // substitutions and is bounded by jsTemplateMaxDepth.
-func scanRequireCode(body string, index int, stopAtBrace bool, nesting int, typed bool, refs *[]importRef, dynamic *int) (int, bool) {
+func scanRequireCode(body string, index int, stopAtBrace bool, nesting int, typed bool, refs *[]importRef, dynamic *[]int) (int, bool) {
 	depth := 0
 	for index < len(body) {
 		if body[index] == '\'' || body[index] == '"' {
@@ -1782,7 +1820,7 @@ func scanRequireCode(body string, index int, stopAtBrace bool, nesting int, type
 			index++
 			continue
 		}
-		if strings.HasPrefix(body[index:], "import") && !(index > 0 && (isIdentifier(body[index-1]) || body[index-1] == '.')) {
+		if strings.HasPrefix(body[index:], "import") && !(index > 0 && isIdentifier(body[index-1]) || memberAccess(body, index)) {
 			if end, glob := metaGlobAt(body, index); glob {
 				call := loaderCallAt(body, loaderGlob, index, end)
 				*refs = append(*refs, importRef{offset: index, loader: &call})
@@ -1802,7 +1840,7 @@ func scanRequireCode(body string, index int, stopAtBrace bool, nesting int, type
 			index = end
 			continue
 		}
-		if !strings.HasPrefix(body[index:], "require") || index > 0 && (isIdentifier(body[index-1]) || body[index-1] == '.') {
+		if !strings.HasPrefix(body[index:], "require") || index > 0 && isIdentifier(body[index-1]) || memberAccess(body, index) {
 			index++
 			continue
 		}
@@ -1826,7 +1864,7 @@ func scanRequireCode(body string, index int, stopAtBrace bool, nesting int, type
 		if end > len(body) {
 			return len(body), false
 		}
-		*refs = append(*refs, importRef{text: body[after+1 : end-1], offset: after + 1, commonJS: true})
+		*refs = append(*refs, importRef{text: body[after+1 : end-1], offset: after + 1, commonJS: true, spread: spreadBefore(body, index)})
 		index = end
 	}
 	return len(body), !stopAtBrace
@@ -1838,7 +1876,7 @@ func scanRequireCode(body string, index int, stopAtBrace bool, nesting int, type
 // (TJAA-V0-1180); every other call is computed loading. In typed source a literal followed by a
 // qualified type name (`import('x').Page`, not then/catch/finally, not called, tagged or awaited)
 // or preceded by `typeof` is a type-position import type: a reference that is not marked.
-func scanImportCall(body string, index int, typed bool, refs *[]importRef, dynamic *int) (int, bool) {
+func scanImportCall(body string, index int, typed bool, refs *[]importRef, dynamic *[]int) (int, bool) {
 	after := index + len("import")
 	if after < len(body) && isIdentifier(body[after]) {
 		return after, true
@@ -1868,6 +1906,8 @@ func scanImportCall(body string, index int, typed bool, refs *[]importRef, dynam
 			return closeParen + 1, true
 		}
 		ref.called = true
+	} else {
+		ref.spread = spreadBefore(body, index)
 	}
 	*refs = append(*refs, ref)
 	return closeParen + 1, true
@@ -1922,7 +1962,7 @@ func previousWordIs(body string, index int, word string) bool {
 	return start >= 0 && body[start:end] == word && (start == 0 || !isIdentifier(body[start-1]) && body[start-1] != '.')
 }
 
-func scanRequireTemplate(body string, index, nesting int, typed bool, refs *[]importRef, dynamic *int) (int, bool) {
+func scanRequireTemplate(body string, index, nesting int, typed bool, refs *[]importRef, dynamic *[]int) (int, bool) {
 	for index < len(body) {
 		switch {
 		case body[index] == '\\':

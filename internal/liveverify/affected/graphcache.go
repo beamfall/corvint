@@ -30,8 +30,8 @@ import (
 // (AFP-V0-9995) for the same reason. /6 marks the imports that prove no
 // coverage (AFP-V0-788). /7 adds the reads a tested file still carries to its
 // users (TJAA-V0-1187): a /6 entry has no such mark, and a plan from it could
-// leave out a test.
-const GraphCacheProfile = "corvint-affected-graph-cache/7"
+// leave out a test. /8 and /9 add the open imports (AFL-V1-007).
+const GraphCacheProfile = "corvint-affected-graph-cache/9"
 
 const (
 	// graphCacheMaxBytes bounds one entry read or written.
@@ -195,6 +195,8 @@ type cachedLanguage struct {
 	FrontierSites map[string][]string `json:"frontierSites,omitempty"`
 	// FrontierReaders mirrors Result.FrontierReaders (SATS-V0-771).
 	FrontierReaders map[string]string `json:"frontierReaders,omitempty"`
+	// OpenImports mirrors Result.OpenImports.
+	OpenImports map[string][]OpenImport `json:"openImports,omitempty"`
 }
 
 // cachedUnit is Unit with nil lists written as null, so a restored unit is
@@ -355,7 +357,7 @@ func newCacheEntry(root, identity string, names []string, graph *Graph, results 
 			unit.ReadScopeTrees = graph.units[unit.ID].ReadScopeTrees
 			units = append(units, cachedUnit(unit))
 		}
-		entry.Languages = append(entry.Languages, cachedLanguage{Name: names[index], Units: units, Frontier: result.Frontier, Unobserved: result.Unobserved, Runnable: result.Runnable, FrontierSites: result.FrontierSites, FrontierReaders: result.FrontierReaders})
+		entry.Languages = append(entry.Languages, cachedLanguage{Name: names[index], Units: units, Frontier: result.Frontier, Unobserved: result.Unobserved, Runnable: result.Runnable, FrontierSites: result.FrontierSites, FrontierReaders: result.FrontierReaders, OpenImports: result.OpenImports})
 	}
 	horizon := started.Add(-GraphCacheRacyWindow).UnixNano()
 	for key, before := range record.paths {
@@ -615,6 +617,6 @@ func restoreGraph(ctx context.Context, entry cacheEntry, languages []Language) (
 		if cached.Units == nil {
 			units = nil
 		}
-		return Result{Units: units, Frontier: cached.Frontier, Unobserved: cached.Unobserved, Runnable: cached.Runnable, FrontierSites: cached.FrontierSites, FrontierReaders: cached.FrontierReaders}, nil
+		return Result{Units: units, Frontier: cached.Frontier, Unobserved: cached.Unobserved, Runnable: cached.Runnable, FrontierSites: cached.FrontierSites, FrontierReaders: cached.FrontierReaders, OpenImports: cached.OpenImports}, nil
 	})
 }

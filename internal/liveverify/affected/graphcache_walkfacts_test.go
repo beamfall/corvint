@@ -47,7 +47,7 @@ func TestGraphCacheWalkFacts_AFPV09995(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if affected.GraphCacheProfile != "corvint-affected-graph-cache/7" || !bytes.HasPrefix(body, []byte(affected.GraphCacheProfile+" ")) {
+	if affected.GraphCacheProfile != "corvint-affected-graph-cache/9" || !bytes.HasPrefix(body, []byte(affected.GraphCacheProfile+" ")) {
 		t.Fatalf("entry profile: %q", body[:min(len(body), 40)])
 	}
 	body = bytes.Replace(body, []byte(affected.GraphCacheProfile+" "), []byte("corvint-affected-graph-cache/4 "), 1)

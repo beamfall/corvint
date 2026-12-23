@@ -104,13 +104,43 @@ ruling 2026-11-16).
 - WHEN `.corvint/flows.json` declares profile `corvint-flows/9`
 - THEN the command exits 2 with a typed refusal naming the profile
 
-- `AFL-V1-007`: (proposed 2026-11-09; V1-5623; delivery experimental) `flows impact` is native
+- `AFL-V1-007`: (proposed 2026-11-09; V1-5623; amended 2026-12-23 by the owner (V1-5651); delivery experimental) `flows impact` is native
 
 Source: G5 (docs F2). `corvint flows impact --base FULL_SHA` MUST run with `corvint` installed
 alone, computing the touched flows and variations and their linked tests on the shared flow model
 and readers with the reach of APK-V0-010. The `corvint-docs` copy of the verb MUST be removed and
 replaced by a notice naming `corvint flows impact`. The `corvint.flows.impact` tool MUST stay on
-`corvint mcp` and return the same records as the command.
+`corvint mcp` and return the same records as the command. The report MUST follow
+the imports of the TypeScript and JavaScript code under each link target: static, re-exported, literal
+`require` and `import()`, `import.meta.glob` and `require.context`, by relative, root-absolute, aliased,
+`#`, workspace or bare specifier, less a loader prefix, query or fragment. Every other use of `import`,
+`require`, `import.meta`, `createRequire`, `requireActual`, `requireMock`, `importActual` or
+`importMock` MUST count as an import of the literal it names, or else as one whose target is computed,
+unless it is a form on a closed list that loads no module (a member such as `import.meta.env` or
+`require.resolve`, a declaration, a key, a type query, prose). An import is open when the
+impact graph has no edge for it, a glob of modules that got no edges included, unless (a) it names a
+runtime builtin by its whole specifier, a URL, or a package that is declared with no repository path, declared through `@types`, or installed, and no alias of the nearest
+`tsconfig.json` or `jsconfig.json` gives it an existing repository file; (b) it names only file types
+that import no code (data, styles, images, fonts, media, shaders, WebAssembly); (c) it is relative, stays
+inside the repository, and the revision holds no file of that name or of that name with a platform part
+(`Cart.ios.tsx` for `./Cart`); or (d) it names a workspace
+package the graph links the importing file to, whose files all have an owning unit, are of a type in
+(b), or are documents, dotfiles, locks, logs, shell files or files with no extension. An import whose
+target is computed, or cannot be read because the file does not parse, is open, except a template that
+ends in an extension of a type in (b). When the code under a link target has an open import of a file with no owning unit,
+one that names no known file, or one that leads to a unit owning a changed path, the report MUST list
+every changed path in `reach_unknown` and name every flow with reason `reach-unknown`, never an empty
+list, and the graph's `unknown` MUST name the import as `IMPORT_TARGET_UNOWNED: TARGET imported by
+FILE`, or `IMPORT_TARGET_UNOWNED: computed import in FILE` (owner ruling 2026-12-23, V1-5651). Not
+seen, so not reported: a file the revision does not hold, such as a generated one, or holds only in
+another letter case or under another `rootDirs` root; a load by any other function or means, such as
+`new URL(PATH, import.meta.url)`, `import.meta.resolve`, `require.resolve`, `importScripts`, `eval`, a
+loader package (`proxyquire`, `jiti`) or a script tag; a loader renamed in a
+destructuring (`{ require: load } = module`) or read by a string key (`module["require"]`); a loading word
+or an `export * as "name"` hidden by a slash, an apostrophe or other code on its line; a platform file beside a module of the plain
+name; a globbed module in a directory the graph does not read; a workspace package in such a directory
+declared by version alone; a bundler alias that renames a package (a) proves external; JSX text that
+hides an import in a way no check here expects; and the imports of other languages.
 
 **Scenario: corvint installed alone**
 - GIVEN a repository with `.corvint/flows.json`, link records and no `corvint-docs` on `PATH`
@@ -121,8 +151,26 @@ replaced by a notice naming `corvint flows impact`. The `corvint.flows.impact` t
 - WHEN `corvint.flows.impact` and the command run on the same inputs
 - THEN both return byte-identical report bodies
 
+**Scenario: Reach through a file no adapter owns**
+- GIVEN a linked `src/search.ts` that imports `Cart.vue`, which no adapter owns and which imports
+  `src/lib/price.ts`
+- WHEN only `src/lib/price.ts` changes and `corvint flows impact` runs
+- THEN `reach_unknown` lists `src/lib/price.ts` and every flow is named with reason `reach-unknown`
+
+**Scenario: Reach through an import the graph has no edge for**
+- GIVEN a linked `src/search.ts` that loads `src/lib/price.ts` or `Cart.vue` by a literal `import()`, a
+  root-absolute path, an undeclared alias, a workspace subpath or a computed `import()`
+- WHEN only `src/lib/price.ts` changes and `corvint flows impact` runs
+- THEN `reach_unknown` lists `src/lib/price.ts` and `graph.unknown` names the import
+
+**Scenario: An external package leaves the report narrow**
+- GIVEN a linked `src/search.ts` whose only unresolved imports are declared packages and runtime
+  builtins
+- WHEN only `src/lib/price.ts` changes and `corvint flows impact` runs
+- THEN no flow is named and `reach_unknown` is absent
+
 Failure mode: the flow file has an unknown profile or the graph is over its bound: typed refusal,
-exit 2, no partial answer (as AFL-V1-006). Acceptance: the two scenarios as Go tests, the release
+exit 2, no partial answer (as AFL-V1-006). Acceptance: the five scenarios as Go tests, the release
 smoke test with `corvint-docs` absent, and the APK-V0-007 comparison test. Rollback: revert the
 commit; `runFlowsShim` again forwards `flows impact` to `corvint-docs`, and APK-V0-007 returns to
 blocked.
@@ -160,7 +208,7 @@ the old names return as the only names.
 | AFL-V1-004 | 6 | `appflows.FlowStatus` keeps exactly the flows and variations `FlowImpactAt` names | `TestAFLV1004BaseMatchesFlowsImpact_V15623` (the APK-V0-007 comparison), `TestAFLV1007UnknownReachNamesEveryFlow_V15623`, `TestAFLV1007LinkedUnownedChangedPathIsReachUnknown_V15623` and `TestAFLV1007UnownedLinkTargetIsReachUnknown_V15623` (unknown reach keeps every flow and variation) |
 | AFL-V1-005 | 3 | `appflows.FlowStatus` (stable order, `MaxStatusTests`, `truncated`, `totals`); no writer on the path | `TestAFLV1005RepeatedRunIsByteIdenticalAndReadOnly_V15623`, `TestV15257StatusBound` |
 | AFL-V1-006 | 3 | `refuseUnreadableFlows` and `Run` in `internal/flowreports`; `ReadResults` refuses a malformed, oversized or other-profile `--evidence` file; a stored record it cannot read is skipped and named (RVD-V1-010) | `TestAFLV1006InvalidInputRefusedWhole_V15623`, `TestRVDV1010UnparsableStoreRecordSkippedAndMarked_V15658` (a stored record of an unknown profile, malformed or damaged, its tests named or not, exits 0 and is named; a malformed `--evidence` file beside it is still refused), `TestFSVV1005FlowReportsRefuseWithoutPartialOutput_V15410` |
-| AFL-V1-007 | 5 | `runImpact` in `internal/flowreports`; `corvint-docs flows impact` refuses with the notice; `corvint.flows_impact` kept | `TestAFLV1001V1007ReportsRunWithCorvintAlone_V15623`, `TestAFLV1003V1007ToolsReturnTheCommandReports_V15623`, `TestAFLV1007MovedReportsNameCorvint_V15623`, `TestAFLV1004BaseMatchesFlowsImpact_V15623`, `TestAFLV1007UnknownReachNamesEveryFlow_V15623` (`reach-unknown`, `unresolvedReach` in `internal/appflows/impact.go`), `TestAFLV1007LinkedUnownedChangedPathIsReachUnknown_V15623` (an unowned changed path that a link targets), `TestAFLV1007UnownedLinkTargetIsReachUnknown_V15623` and `TestAFLV1007MissingLinkTargetIsReachUnknown_V15623` (a link target with no owning unit, `LINK_TARGET_UNOWNED`), `TestAFLV1007UnownedFileBesideIntentsIsReachUnknown_V15623`, `TestAFLV1007ResolvedReachStaysNarrow_V15623`, `TestAFLV1007MovedReportHelpAndNewSpellingRefusals_V15623` (`cmd/corvint-docs`) |
+| AFL-V1-007 | 5 | `runImpact` in `internal/flowreports`; `corvint-docs flows impact` refuses with the notice; `corvint.flows_impact` kept | `TestAFLV1001V1007ReportsRunWithCorvintAlone_V15623`, `TestAFLV1003V1007ToolsReturnTheCommandReports_V15623`, `TestAFLV1007MovedReportsNameCorvint_V15623`, `TestAFLV1004BaseMatchesFlowsImpact_V15623`, `TestAFLV1007UnknownReachNamesEveryFlow_V15623` (`reach-unknown`, `unresolvedReach` in `internal/appflows/impact.go`), `TestAFLV1007LinkedUnownedChangedPathIsReachUnknown_V15623` (an unowned changed path that a link targets), `TestAFLV1007UnownedLinkTargetIsReachUnknown_V15623` and `TestAFLV1007MissingLinkTargetIsReachUnknown_V15623` (a link target with no owning unit, `LINK_TARGET_UNOWNED`), `TestAFLV1007UnownedImportIsReachUnknown_V15651`, `TestAFLV1007EveryImportFormIsReachUnknown_V15651`, `TestAFLV1007OwnedModuleWithoutAnEdgeIsReachUnknown_V15651`, `TestAFLV1007OpenUntilProvedOtherwise_V15651`, `TestAFLV1007HarmlessLoadingWordsStayNarrow_V15651`, `TestAFLV1007HarmlessUnresolvedImportStaysNarrow_V15651` and `TestAFLV1007ProvedExternalImportStaysNarrow_V15651` (open imports, `IMPORT_TARGET_UNOWNED`; `importGaps` in `internal/appflows/impact_imports.go` over `Graph.OpenImports`), `TestOpenImports_V15651` and `TestSpreadLoadingOnlyWidensSelection_V15651` (`internal/liveverify/affected/typescript`), `TestGraphCacheOpenImports_V15651` (`internal/liveverify/affected`), `TestAFLV1007UnownedFileBesideIntentsIsReachUnknown_V15623`, `TestAFLV1007ResolvedReachStaysNarrow_V15623`, `TestAFLV1007MovedReportHelpAndNewSpellingRefusals_V15623` (`cmd/corvint-docs`) |
 | AFL-V1-008 | 7a | `cmd/corvint-docs/docs_pages.go` (`resolveDocsPages`, `docsPagesHelp`); names in the change's design | `TestAFLV1008OldNamesAreAliasesWithANotice_V15623`, `TestAFLV1008HelpListsOneGroup_V15623` (help text compared with the authored topic), `TestAFLV1008UnknownPagesVerbHelpIsInvalidArguments_V15623`, `TestAFLV1008PagesFlowRefusesAPositional_V15623` |
 
 ## Rollback

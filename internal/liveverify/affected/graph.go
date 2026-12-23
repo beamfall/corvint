@@ -101,6 +101,9 @@ type Graph struct {
 	// frontierReadersBy holds each plugin's Result.FrontierReaders
 	// (SATS-V0-771).
 	frontierReadersBy map[string]map[string]string
+	// openImports holds every plugin's Result.OpenImports by importing file.
+	// It is no part of the digest.
+	openImports map[string][]OpenImport
 	// sourceBound and fixtureClosed hold each plugin's FrontierReach
 	// declaration by reason (AFP-V0-511); a plugin absent from both is
 	// path-open throughout. They classify plugin code, not the observed
@@ -782,6 +785,14 @@ func (graph *Graph) admit(ctx context.Context, namespace string, result Result, 
 			graph.frontierReadersBy = make(map[string]map[string]string)
 		}
 		graph.frontierReadersBy[namespace] = maps.Clone(result.FrontierReaders)
+	}
+	if len(result.OpenImports) != 0 {
+		if graph.openImports == nil {
+			graph.openImports = make(map[string][]OpenImport)
+		}
+		for file, imports := range result.OpenImports {
+			graph.openImports[file] = append(graph.openImports[file], imports...)
+		}
 	}
 	for _, unit := range result.Units {
 		if err := ctx.Err(); err != nil {

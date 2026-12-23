@@ -407,3 +407,78 @@ func TestAFLV1002ProjectlessReceiptRow_V15623(t *testing.T) {
 		t.Fatalf("single-project variation from a sliced receipt row: %+v", got)
 	}
 }
+
+// attempts is one test-run-evidence/0 line of the checkout test with these attempt outcomes.
+func attempts(t *testing.T, fx shop, outcomes ...string) []byte {
+	t.Helper()
+	r, err := appflows.DecodeRunEvidence(ingested(t, checkoutKey, fx.head, fx.tree, "passed"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.Attempts = []appflows.RunAttempt{}
+	for i, outcome := range outcomes {
+		r.Attempts = append(r.Attempts, appflows.RunAttempt{Ordinal: i + 1, Outcome: outcome, AssertionAnchors: []appflows.RunAnchor{}, Attachments: []appflows.RunAttachment{}})
+	}
+	line, err := appflows.EncodeRunEvidence(r)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return line
+}
+
+// RVD-V1-010 as the owner ruled on 2026-12-23 (V1-5660): a skipped record masks only a stored
+// passed result. The skipped record may be newer and hold a failure, so a pass cannot stand; every
+// other stored result already reads as not passing, so flows status and flows impact keep it.
+func TestRVDV1010SkippedRecordMasksOnlyAPass_V15660(t *testing.T) {
+	damaged := strings.Repeat("c", 64)
+	for name, c := range map[string]struct {
+		stored [][]string // the attempts of each stored record, oldest first
+		want   string     // "" when the result is masked
+	}{
+		"passed":                        {[][]string{{"passed"}}, ""},
+		"failed":                        {[][]string{{"failed"}}, "failed"},
+		"flaky":                         {[][]string{{"failed", "passed"}}, "flaky"},
+		"timed out":                     {[][]string{{"timedOut"}}, "timedOut"},
+		"interrupted":                   {[][]string{{"interrupted"}}, "interrupted"},
+		"skipped":                       {[][]string{{"skipped"}}, "skipped"},
+		"none":                          {nil, ""},
+		"failed, then passed":           {[][]string{{"failed"}, {"passed"}}, ""},
+		"passed, then failed":           {[][]string{{"passed"}, {"failed"}}, "failed"},
+		"passed, then flaky by a retry": {[][]string{{"passed"}, {"failed", "passed"}}, "flaky"},
+	} {
+		for _, logged := range []bool{true, false} {
+			t.Run(fmt.Sprintf("%s, log %v", name, logged), func(t *testing.T) {
+				fx := newShop(t)
+				for _, outcomes := range c.stored {
+					record(t, fx.root, attempts(t, fx, outcomes...))
+				}
+				plant(t, fx.root, damaged, receipt(t, fx.head, fx.tree, "FAIL", "e2e/checkout.spec.ts"), []string{"playwright:e2e/checkout.spec.ts"})
+				if !logged {
+					if err := os.Remove(filepath.Join(storeDir(t, fx.root), "log.jsonl")); err != nil {
+						t.Fatal(err)
+					}
+				}
+				r, _ := status(t, fx.root)
+				if r.RunEvidence == nil || !slices.Equal(r.RunEvidence.CorruptRecords, []string{damaged}) {
+					t.Fatalf("run_evidence %+v does not name the skipped record", r.RunEvidence)
+				}
+				for what, got := range map[string][]appflows.StatusTest{
+					"flows status": row(t, r, "checkout", "checkout.basic"),
+					"flows impact": impactResults(t, fx.root, fx.b, "checkout"),
+				} {
+					if c.want == "" {
+						wantCorrupt(t, what, got)
+					} else if len(got) != 1 || got[0].Result != c.want || got[0].Reason != "" || got[0].SourceCommit != fx.head {
+						t.Errorf("%s: %+v, want the stored %s", what, got, c.want)
+					}
+				}
+				// A named file is read after the store, so its result still stands.
+				named := file(t, "runs.jsonl", attempts(t, fx, "passed"))
+				r, _ = status(t, fx.root, "--evidence", named)
+				if got := row(t, r, "checkout", "checkout.basic"); len(got) != 1 || got[0].Result != "passed" || got[0].Reason != "" {
+					t.Errorf("a named --evidence pass: %+v", got)
+				}
+			})
+		}
+	}
+}

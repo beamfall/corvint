@@ -84,9 +84,10 @@ delivery; they stand until the owner amends them.
   input the command names: any stored record the report cannot read (edited, malformed, of a
   profile such as `corvint-test-run/9`, or oversized) is skipped and named under `run_evidence`,
   and the report exits 0; a bad `--evidence` file is still refused whole. A test the skipped record
-  held reads NOT_OBSERVED `run-evidence-corrupt` even over an older stored result, since the
-  skipped record may be newer; only a named file, read after the store, gives its result. A marked
-  test is one the skipped record held by its key or by a file-level ID of its test file; when the
+  held reads NOT_OBSERVED `run-evidence-corrupt` when its stored result is a pass or absent, since
+  the skipped record may be newer; any other stored result stays visible (V1-5660; RVD-V1-013, accepted
+  2026-12-23). A named file, read after the store, still gives its result. A held test is
+  one the skipped record held by its key or by a file-level ID of its test file; when the
   store cannot name the record's tests (no readable log) every test is treated as held, so no
   stored pass is reported. `flows impact` marks its `last_results` the same way; `flows map`,
   `flows gaps` and `corvint test-evidence` keep their own RVD-V1-010 reading.
@@ -94,11 +95,30 @@ delivery; they stand until the owner amends them.
   bounds them: the store keeps its newest 8192 records (`run_evidence.truncated`), and the named
   files together hold at most 8192 (`run-evidence-record-bound`).
 - Unknown reach (APK-V0-010). Reach is resolved only through owning units of the impact graph, so
-  it is unknown in two cases. (1) A changed path with no owning unit, whether or not a link targets
+  it is unknown in three cases. (1) A changed path with no owning unit, whether or not a link targets
   it: a link that targets it resolves that one link, not what else imports the path (second review,
   B1). (2) A link target with no owning unit, because its language has no adapter or the file no
   longer exists: what it imports is unknown, so every changed path's reach is unknown and the
   graph's `unknown` names each such target as `LINK_TARGET_UNOWNED: PATH` (second review, B2).
+  (3) An open import in the code under a link target, one the graph holds no edge for: it names a
+  file with no owning unit (a linked `src/search.ts` importing `Cart.vue`), names no known file, or
+  leads to a unit that owns a changed path (a literal `import()`, which gets no edge). Every changed
+  path's reach is then unknown, and `unknown` names the import as `IMPORT_TARGET_UNOWNED: TARGET
+  imported by FILE` or `computed import in FILE` (owner ruling 2026-12-23, V1-5651). The adapter
+  records every import it neither gave an edge nor proved external (`Result.OpenImports`,
+  `Graph.OpenImports`). A second walk (`readLoadingWords`) takes each use of a loading word that the
+  import scan does not follow (`import.defer()`, `module.require`, `(0, require)()`, `const r =
+  require`, `createRequire`, `jest.requireActual`, `vi.importActual`): it is open under the literal it
+  names, or as a computed import, unless it is on a closed list of harmless forms. So a new form built
+  on one of these words is open until something proves otherwise; a load under any other name is not
+  seen. The walk adds no edge and selects nothing. The record is
+  in the stored graph (`corvint-affected-graph-cache/9`) but in no digest, plan or selection. An
+  owned module behind an open import makes the reach unknown and is no hit, because every hit is a
+  test the affected plan selects (APK-V0-007) and that plan has the same missing edge.
+  A spread load (`...require("./x")`, `...import()`, `...import.meta.glob()`) now gets the edge the
+  same load without the spread gets, in the plan too. It only adds: the edge can select more tests, a
+  reference read only through a spread never decides which runner a file belongs to, and a computed
+  one never replaces another unknown (`TestSpreadLoadingOnlyWidensSelection_V15651`).
   `flows impact` then lists the paths in `reach_unknown`, sets the graph scope `UNKNOWN`, and names
   every flow with all its variations and their test keys and `reason: reach-unknown` (keeping any
   resolved hits); `flows status --base` keeps every flow and variation with the same reason and the
@@ -106,15 +126,25 @@ delivery; they stand until the owner amends them.
   files directly in the intents directory (intents, `retired.json`, `origins.json`); any other
   file under that directory is under the rule, and a change of flow inputs alone names nothing.
   Both members are omitted when every path resolved, so earlier reports keep their bytes.
-  Not covered, and unchanged from before this change: reach through a file that has no adapter
-  and is neither changed nor a link target. With an owned `src/search.ts` (a link target)
-  importing `Cart.vue`, which imports an owned `src/lib/price.ts`, a change of `price.ts` alone
-  resolves as not reaching the flow, because the static import graph holds no edge through
-  `Cart.vue`; every changed path and link target has an owning unit, so none of APK-V0-010's three
-  cases applies, and the graph's `unknown` does not name the import. Likewise a planner unknown or
-  a dirty worktree (AFU-V1-163) sets the scope `UNKNOWN` and leaves the list as resolved. Closing
-  either needs the graph to give the units whose imports it could not resolve, and a ruling on
-  AFU-V1-017's narrowing; both are for the owner.
+  A dirty worktree or a planner unknown (AFU-V1-163) sets the scope `UNKNOWN` and leaves the list as
+  resolved.
+  Limits of case 3. Not seen, so the reach may read as resolved: a file the revision does not hold,
+  such as a generated one; a load by another function or means (`new URL(PATH, import.meta.url)`,
+  `import.meta.resolve`, `require.resolve`, `importScripts`, `eval`, `proxyquire`, `jiti` or
+  `tsImport` under their own names, a script tag); a loader renamed in a destructuring
+  (`{ require: load } = module`) or read by a string key (`module["require"]`); a loading word or an
+  `export * as "name"` hidden by a slash, an apostrophe or other code on its line; a bundler alias that renames a declared or
+  installed package or a runtime builtin; a name that differs from the file in letter case; a
+  `rootDirs` entry of `tsconfig.json`; a platform file (`Cart.ios.tsx`) beside a module of the plain
+  name, because the import has an edge to that one; a globbed module in a directory the graph does not
+  read, also when other files match; a workspace package in such a directory (`vendor/ui`) that a
+  manifest declares by version alone, such as `"*"`; a computed template that ends in `.node`; JSX text
+  that hides an import other than by an apostrophe or a `://`; and the imports of languages other than
+  TypeScript and JavaScript. Reported although the reach may be narrower: a loading word near an
+  apostrophe or a `://` in a file with JSX or HTML text, a loader alias that is never called, an alias no
+  `tsconfig.json` or `jsconfig.json` declares, whose files are guessed by the end of their path only
+  to name them, and any computed import. The reach is unknown whether or not a file matches the
+  guess.
 
 ## Docs command group names (AFL-V1-008)
 

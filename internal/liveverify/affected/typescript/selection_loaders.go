@@ -55,9 +55,9 @@ func metaGlobAt(body string, index int) (int, bool) {
 }
 
 // memberCallAt reports `object.member` at index for object (not preceded by an
-// identifier byte or `.`) and one of members, and the offset past the member.
+// identifier byte or a member access) and one of members, and the offset past the member.
 func memberCallAt(body string, index int, object string, members ...string) (int, bool) {
-	if !strings.HasPrefix(body[index:], object) || index > 0 && (isIdentifier(body[index-1]) || body[index-1] == '.') {
+	if !strings.HasPrefix(body[index:], object) || index > 0 && isIdentifier(body[index-1]) || memberAccess(body, index) {
 		return 0, false
 	}
 	at := skipSpace(body, index+len(object))

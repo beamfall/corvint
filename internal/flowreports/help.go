@@ -34,14 +34,17 @@ record. A changed path with no owning unit in the impact graph has unknown reach
 it is listed in reach_unknown, and every flow is named with all its variations and reason
 reach-unknown, never an empty or narrowed list; status --base then keeps every flow. A link target
 with no owning unit (no adapter for its language, or a missing file) does the same for every
-changed path, and graph.unknown names it as LINK_TARGET_UNOWNED. The flow declaration and the
-.json files directly in the intents directory are flow inputs and are left out. gaps writes
-application-flow-gaps/1; any gap makes a flow incomplete; --provider FILE also
+changed path, and graph.unknown names it as LINK_TARGET_UNOWNED. So does an import in the
+TypeScript or JavaScript code under a link target that the graph has no edge for, unless it is
+proven to name an external package or a file that imports no code: graph.unknown names it as
+IMPORT_TARGET_UNOWNED. The flow declaration and the .json files directly in the intents directory
+are flow inputs and are left out. gaps writes application-flow-gaps/1; any gap makes a flow incomplete; --provider FILE also
 lists the unlinked E2E inventory tests and the inventory's state (AFU-V1-150).
 A malformed, oversized or other-profile --evidence file refuses the whole report
 (invalid-arguments, exit 2); a stored record that is damaged, malformed or of another profile is
-skipped and named under run_evidence, and the tests it held (every test, if the store cannot name
-them) show NOT_OBSERVED with reason run-evidence-corrupt. The store and the named files are
+skipped and named under run_evidence. The tests it held (every test, if the store cannot name them)
+show NOT_OBSERVED with reason run-evidence-corrupt when their stored result is a pass or absent;
+any other stored result, such as failed or flaky, stays visible. The store and the named files are
 bounded separately, 8192 records each. The reports write nothing. corvint.flows_status,
 corvint.flows_impact and corvint.flows_gaps on corvint mcp --tool-profile flows return the same
 reports.

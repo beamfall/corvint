@@ -263,6 +263,9 @@ type Result struct {
 	// optional and no part of the graph digest, and it changes neither
 	// selection nor whether the entry bears.
 	FrontierReaders map[string]string
+	// OpenImports lists, by importing file, the imports the plugin's units may hold no edge for. Like
+	// FrontierSites it is optional and no part of the graph digest, and no selection reads it.
+	OpenImports map[string][]OpenImport
 }
 
 // Language is the seam a second language plugs into.

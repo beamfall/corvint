@@ -80,8 +80,8 @@ type StatusTest struct {
 	SourceTree string `json:"source_tree,omitempty"`
 	RunID      string `json:"run_id,omitempty"`
 	Authority  string `json:"authority,omitempty"`
-	// Reason is run-evidence-corrupt when the result is NOT_OBSERVED and a skipped store record held
-	// the test (RVD-V1-010).
+	// Reason is run-evidence-corrupt when a skipped store record held the test and the store gives no
+	// result, or only a pass, which is then not shown (RVD-V1-010).
 	Reason string `json:"reason,omitempty"`
 	// Granularity is test when the result names this test, or file when it is the outcome of the
 	// test's file or package that the runner reported only together; absent for NOT_OBSERVED
@@ -123,7 +123,7 @@ type StatusOptions struct {
 // FlowImpactAt names for it (AFL-V1-004). Test rows past MaxStatusTests are dropped in report order
 // with Truncated set (AFL-V1-005). The store read, if any, is carried, and a test a skipped store
 // record held reads NOT_OBSERVED with reason run-evidence-corrupt unless a named file gives its
-// result (RVD-V1-010).
+// result or its stored result is not a pass (RVD-V1-010).
 func FlowStatus(ctx context.Context, root string, set IntentSet, options StatusOptions) ([]byte, error) {
 	evidence, store, base := options.Results.Records, options.Results.Store, options.Base
 	report := StatusReport{Schema: StatusSchema, Flows: []StatusFlow{}, ResultSources: nonNilSources(options.Results.Sources), Inventory: absentInventory()}

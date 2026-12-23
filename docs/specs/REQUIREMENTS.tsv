@@ -1087,7 +1087,7 @@ AFL-V1-003	docs/specs/application-flow-status-v1.md	(proposed 2026-11-09; V1-562
 AFL-V1-004	docs/specs/application-flow-status-v1.md	(proposed 2026-11-09; V1-5623; delivery experimental) `--base` matches `flows im	unrecorded	-
 AFL-V1-005	docs/specs/application-flow-status-v1.md	(proposed 2026-11-09; V1-5623; delivery experimental) Bounded, read-only and det	unrecorded	-
 AFL-V1-006	docs/specs/application-flow-status-v1.md	(proposed 2026-11-09; V1-5623; delivery experimental) Invalid input is refused w	unrecorded	-
-AFL-V1-007	docs/specs/application-flow-status-v1.md	(proposed 2026-11-09; V1-5623; delivery experimental) `flows impact` is native	unrecorded	-
+AFL-V1-007	docs/specs/application-flow-status-v1.md	(proposed 2026-11-09; V1-5623; amended 2026-12-23 by the owner (V1-5651); delive	unrecorded	-
 AFL-V1-008	docs/specs/application-flow-status-v1.md	(proposed 2026-11-09; V1-5623; delivery experimental) One docs command group bef	unrecorded	-
 AFU-V0-001	docs/specs/application-flow-understanding-v0.md	Declare the analyzed application/build, supported adapters, routes, actors, data	unrecorded	-
 AFU-V0-002	docs/specs/application-flow-understanding-v0.md	Discover candidate flows from existing repository intent, route/navigation/form/	unrecorded	-
@@ -8053,9 +8053,10 @@ RVD-V1-006	docs/specs/run-evidence-v1.md	(accepted under the owner's standing au
 RVD-V1-007	docs/specs/run-evidence-v1.md	(accepted under the owner's standing auto-accept (2026-10-11); V1-5448) Reports	standing	2026-10-11; V1-5448
 RVD-V1-008	docs/specs/run-evidence-v1.md	(accepted under the owner's standing auto-accept (2026-10-11); V1-5448) No listi	standing	2026-10-11; V1-5448
 RVD-V1-009	docs/specs/run-evidence-v1.md	(accepted under the owner's standing auto-accept (2026-10-11); V1-5448) Bounded	standing	2026-10-11; V1-5448
-RVD-V1-010	docs/specs/run-evidence-v1.md	(accepted under the owner's standing auto-accept (2026-10-11); V1-5448; amended	standing	2026-10-11; V1-5448; 2026-11-16; V1-5658
+RVD-V1-010	docs/specs/run-evidence-v1.md	(accepted under the owner's standing auto-accept (2026-10-11); V1-5448; amended	standing	2026-10-11; V1-5448; 2026-11-16; V1-5658; 2026-12-23; V1-5660
 RVD-V1-011	docs/specs/run-evidence-v1.md	(accepted under the owner's standing auto-accept (2026-10-11); V1-5448) Run resu	standing	2026-10-11; V1-5448
 RVD-V1-012	docs/specs/run-evidence-v1.md	(accepted under the owner's standing auto-accept (2026-10-11); V1-5448) Only wri	standing	2026-10-11; V1-5448
+RVD-V1-013	docs/specs/run-evidence-v1.md	(accepted 2026-12-23 by the owner; V1-5660; delivery experimental) A skipped rec	owner	2026-12-23; V1-5660
 RVN-V0-001	docs/specs/run-verified-navigation-v0.md	`corvint flows appmap screen` and `flow` MUST accept repeatable	unrecorded	-
 RVN-V0-002	docs/specs/run-verified-navigation-v0.md	A step's bound keys MUST be the union of `Step.tests` (compiled into the map fro	unrecorded	-
 RVN-V0-003	docs/specs/run-verified-navigation-v0.md	An outcome MUST count as a pass only when `QualifiedReceiptBindingReady` holds a	unrecorded	-

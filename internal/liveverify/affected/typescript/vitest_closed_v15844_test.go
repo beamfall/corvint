@@ -444,7 +444,7 @@ func TestVitestClosedListsMatchTheSpec_V1_5844(t *testing.T) {
 		t.Fatal(err)
 	}
 	_, section, found := strings.Cut(string(body), "\n### Closed lists of TJAA-V0-1188")
-	section, _, ended := strings.Cut(section, "\n### Proposed amendment")
+	section, _, ended := strings.Cut(section, "\n## ")
 	if !found || !ended {
 		t.Fatal("the closed lists are not in the spec")
 	}
