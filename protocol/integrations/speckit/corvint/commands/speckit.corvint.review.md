@@ -47,8 +47,8 @@ resolved, say so and report the affected plan without `--base`.
    as Corvint printed it and note that the review covers committed work only. Do not commit to make
    it run.
 
-3. Report the selected tests with their witnesses, the excluded summary, the review advice and
-   branch-overlap hints, and every unknown verbatim. List the tests the user may choose to run. Do
+3. Report the selected tests with their witnesses, the excluded summary, the review verdict
+   with its findings and unobserved inputs, and every unknown verbatim. List the tests the user may choose to run. Do
    not run them.
 
 For other Corvint capabilities, `corvint help` lists every command, and the catalog at

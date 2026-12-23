@@ -353,9 +353,10 @@ revalidate pinned Node, npm and Python bytes around child execution, and retain 
 automatic-documentation watch/discovery/list/draft/consume JSON evidence without private paths.
 The result binds the archive SHA-256 and frozen Corvint commit/tree. Existing output is never overwritten.
 
-- `PUB-V0-017`: First-use guidance MUST provide the experimental `features`, `overview` and
-  `review --base FULL_COMMIT_ID` routes governed by `RGV-V0`. Inferred candidates, source omissions,
-  clean-tree admission and incomplete branch overlap MUST stay explicit. Guidance MUST NOT accept
+- `PUB-V0-017`: First-use guidance MUST provide the experimental `review --base FULL_COMMIT_ID`
+  route governed by `RVE-V1`, with its clean-tree admission (`RGV-V0`). Missing evidence MUST stay
+  explicit. (Amended as proposed, V1-5837: `features` and `overview` were cut by decision 0597 and
+  the branch overlap by the `review-evidence-check` change.) Guidance MUST NOT accept
   human intent, execute test advice or claim comparative retrieval superiority.
 - `PUB-V0-018`: PR test selection MUST execute only the supported, independently qualified Go
   package plan from trusted immutable tools. Missing or invalid qualification and incomplete or

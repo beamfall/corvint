@@ -853,7 +853,7 @@ Milestone `m0-scope` is a ticket label, not a release.
 | `test-validity` | [mcp-test-validity-profile-v0.md](docs/specs/mcp-test-validity-profile-v0.md) | experimental | none |
 | `features` | [repository-guidance-v0.md](docs/specs/repository-guidance-v0.md) | experimental | none |
 | `overview` | [repository-guidance-v0.md](docs/specs/repository-guidance-v0.md) | experimental | none |
-| `review` | [repository-guidance-v0.md](docs/specs/repository-guidance-v0.md) | experimental | none |
+| `review` | [review-evidence-check-v1.md](docs/specs/review-evidence-check-v1.md) | experimental | none |
 | `migration-ratchet` | [migration-evidence-ratchet-v0.md](docs/specs/migration-evidence-ratchet-v0.md) | experimental | none |
 | `flows` | [application-flow-understanding-v0.md](docs/specs/application-flow-understanding-v0.md) | experimental | V1-0100 |
 | `skill-export` | [learned-trace-admission-v0.md](docs/specs/learned-trace-admission-v0.md) | experimental | V1-0088, V1-0095 |

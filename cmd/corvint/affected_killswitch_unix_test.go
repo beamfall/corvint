@@ -352,24 +352,27 @@ func TestNMSV1008AffectedJobsRunUnderTheKillSwitch(t *testing.T) {
 	}
 }
 
-// NMS-V1-008: the review packet embeds the plan with the switch applied, and
+// NMS-V1-008: the review check recomputes the plan with the switch applied, and
 // a path brief lists no plan while the switch is set or unknown.
 func TestNMSV1008ReviewAndPathBriefFollowTheKillSwitch(t *testing.T) {
 	root, base := guidanceFixture(t)
 	guidanceWrite(t, root, "cmd/demo/main.go", "package main\n// Feature: greeting\nfunc main() { println() }\n")
 	guidanceGit(t, root, "commit", "-qam", "change")
-	review := []string{"--root", root, "review", "--base", base}
-	off, _ := selectionDocument(t, "", review...)
-	if strings.Contains(selectionJSON(t, off), killswitch.Reason) {
-		t.Fatalf("off: %s", selectionJSON(t, off))
+	review := func(value string) string {
+		t.Setenv(killswitch.Env, value)
+		code, stdout, stderr := runCLI(t, "--root", root, "review", "--base", base)
+		if code != 3 {
+			t.Fatalf("%q: exit %d stdout %s stderr %s", value, code, stdout, stderr)
+		}
+		return stdout
 	}
-	on, _ := selectionDocument(t, "full", review...)
-	if got := selectionJSON(t, on); !strings.Contains(got, `"reason":"kill-switch"`) || !strings.Contains(got, `"scope":"UNKNOWN"`) {
-		t.Fatalf("full: %s", got)
+	if off := review(""); strings.Contains(off, "full-set-not-covered") {
+		t.Fatalf("off: %s", off)
 	}
-	goOnly, _ := selectionDocument(t, "full:go", review...)
-	if got := selectionJSON(t, goOnly); !strings.Contains(got, `"reason":"kill-switch"`) || !strings.Contains(got, `"scope":"UNKNOWN"`) {
-		t.Fatalf("full:go: %s", got)
+	for _, value := range []string{"full", "full:go"} {
+		if on := review(value); !strings.Contains(on, "full-set-not-covered") || !strings.Contains(on, "kill-switch") {
+			t.Fatalf("%s: %s", value, on)
+		}
 	}
 	brief := []string{"--root", root, "context", "--path", "cmd/demo/main.go"}
 	for value, want := range map[string]string{"": "", "full": killswitch.Reason, "full:jest": killswitch.Reason, "ful": killswitch.CodeUnknown, " full": killswitch.CodeUnknown, "FULL": killswitch.CodeUnknown} {

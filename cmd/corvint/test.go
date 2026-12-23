@@ -267,6 +267,9 @@ type testOptions struct {
 	// acceptStaleBinary is --accept-stale-binary: a self-binary-stale verdict
 	// degrades the run instead of refusing it (AFP-V0-9730).
 	acceptStaleBinary bool
+	// noCache plans without the default graph cache, so a caller that promises
+	// to write nothing places none (RVE-V1-009). No flag sets it.
+	noCache bool
 }
 
 // testInvocation recognises `[--root PATH] test ...`.
@@ -784,6 +787,7 @@ func testRunInput(ctx context.Context, root string, options testOptions, source 
 	// recheck spans the identity read too (AFP-V0-824).
 	declared := sessiontest.ReadDeclared(root)
 	invocation := affectedInvocation{Root: root, Base: options.base, observed: observed, LineIndex: options.lineIndex, lineEvidenceIndex: options.lineEvidenceIndex, lineEvidenceFamily: options.lineEvidenceFamily, lineEvidenceConfig: options.lineEvidenceConfig}
+	invocation.NoCache = options.noCache
 	if options.profile == sessiontest.ProfileCI {
 		// The CI profile runs every test under the confinement wrapper, which
 		// the runner identity names (GLS-V0-020).

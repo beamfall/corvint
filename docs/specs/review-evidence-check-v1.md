@@ -3,15 +3,15 @@
 Owner: Russell Lewis
 Date: 2026-12-22
 Intent status: proposed (change `review-evidence-check`, awaiting the owner; V1-5837)
-Delivery status: experimental; not started
+Delivery status: experimental; partial
 Health: KEEP
 Authoritative inputs: change folder `docs/specs/openspec/changes/review-evidence-check/`
 (`proposal.md`, `design.md`, `tasks.md` and `specs/review-evidence-check/spec.md`).
 
 ## Agent digest
 - Claim: `corvint review` recomputes the affected plan and reports whether recorded evidence covers it; missing or stale evidence is never clean.
-- Status: proposed (change `review-evidence-check`, awaiting the owner; V1-5837) / experimental; not started
-- Exists: nothing yet.
+- Status: proposed (change `review-evidence-check`, awaiting the owner; V1-5837) / experimental; partial
+- Exists: the command, its `corvint-review-check/0` body and the consumer contract; no MCP row and no Tasks gate consumer yet.
 - Blocked on: owner acceptance of the change.
 - Read next: Requirements; Failure modes; Delivery record.
 
@@ -29,7 +29,7 @@ receipt.
 
 ## Requirements
 
-- `RVE-V1-001`: (proposed 2026-11-09; delivery not-started; preview) The plan is recomputed, not trusted
+- `RVE-V1-001`: (proposed 2026-11-09; delivery experimental; preview) The plan is recomputed, not trusted
 
 `corvint review` MUST recompute the affected plan for the range and MUST NOT take the selection
 from a receipt.
@@ -38,7 +38,7 @@ from a receipt.
 - WHEN a receipt ran fewer tests than the recomputed plan selects
 - THEN each missing test is reported as `selected-not-run`
 
-- `RVE-V1-002`: (proposed 2026-11-09; delivery not-started; preview) Selected tests must have passed on the head tree
+- `RVE-V1-002`: (proposed 2026-11-09; delivery experimental; preview) Selected tests must have passed on the head tree
 
 A test selected for a changed line MUST be reported as `selected-not-run` unless a receipt bound
 to the head tree records it as passed.
@@ -47,7 +47,7 @@ to the head tree records it as passed.
 - WHEN the receipt records a selected test as failed
 - THEN the finding is `selected-not-run` with reason `failed`
 
-- `RVE-V1-003`: (proposed 2026-11-09; delivery not-started; preview) Untested variations of changed flows
+- `RVE-V1-003`: (proposed 2026-11-09; delivery experimental; preview) Untested variations of changed flows
 
 A changed flow MUST produce `untested-variation` for each variation with no linked test or whose
 linked tests have no passing outcome.
@@ -56,7 +56,7 @@ linked tests have no passing outcome.
 - WHEN a changed flow has a variation with no accepted link
 - THEN that variation is reported
 
-- `RVE-V1-004`: (proposed 2026-11-09; delivery not-started; preview) Unassigned E2E tests
+- `RVE-V1-004`: (proposed 2026-11-09; delivery experimental; preview) Unassigned E2E tests
 
 Each inventory E2E test without an accepted, non-stale link MUST be reported as `unassigned-e2e`.
 
@@ -64,7 +64,7 @@ Each inventory E2E test without an accepted, non-stale link MUST be reported as 
 - WHEN the range adds a Playwright test with no link
 - THEN it is reported as `unassigned-e2e`
 
-- `RVE-V1-005`: (proposed 2026-11-09; delivery not-started; preview) Stale docs through a file
+- `RVE-V1-005`: (proposed 2026-11-09; delivery experimental; preview) Stale docs through a file
 
 Stale claims MUST come only from a saved docs check file bound to the head revision; without one,
 or when corvint-docs is absent, the kind is `NOT_OBSERVED`. A `NOT_OBSERVED` docs input MUST NOT
@@ -76,7 +76,7 @@ opt-in setting is on.
 - WHEN `--docs-check` is not given and every other input is observed with no finding
 - THEN the inputs list shows docs `NOT_OBSERVED` and the verdict is `CLEAN`
 
-- `RVE-V1-006`: (proposed 2026-11-09; delivery not-started; preview) Ticket criteria without evidence
+- `RVE-V1-006`: (proposed 2026-11-09; delivery experimental; preview) Ticket criteria without evidence
 
 With `--ticket ID`, each acceptance criterion with no recorded evidence MUST be reported as
 `criterion-without-evidence`.
@@ -85,7 +85,7 @@ With `--ticket ID`, each acceptance criterion with no recorded evidence MUST be 
 - WHEN a ticket has two criteria and evidence is recorded for one
 - THEN the other is reported
 
-- `RVE-V1-007`: (proposed 2026-11-09; delivery not-started; preview) Verdict and exit code
+- `RVE-V1-007`: (proposed 2026-11-09; delivery experimental; preview) Verdict and exit code
 
 The verdict MUST be `CLEAN` only when every input other than the docs input is observed and no
 non-advisory finding exists (the docs input follows RVE-V1-005), `INCOMPLETE` when any input is
@@ -95,7 +95,7 @@ missing or the plan is not bounded, and `FINDINGS` otherwise, with exit codes 0,
 - WHEN all inputs are present and every check passes
 - THEN the verdict is `CLEAN` and the exit code is 0
 
-- `RVE-V1-008`: (proposed 2026-11-09; delivery not-started; preview) One body for all consumers
+- `RVE-V1-008`: (proposed 2026-11-09; delivery experimental; preview) One body for all consumers
 
 Every consumer of `review` (the Action comment and the Tasks completion gate) MUST read the same
 `corvint-review-check/0` body. Each consumer MUST treat the body as advisory unless its opt-in
@@ -111,7 +111,7 @@ affected` and receipts (AGT-V1-013).
 - WHEN the policy opts in and the verdict is `FINDINGS`
 - THEN the gate fails and names the findings
 
-- `RVE-V1-009`: (proposed 2026-11-09; delivery not-started; preview) Preview, deterministic, read-only; old review removed
+- `RVE-V1-009`: (proposed 2026-11-09; delivery experimental; preview) Preview, deterministic, read-only; old review removed
 
 The check MUST be labelled preview, MUST be byte-identical for identical inputs, MUST write
 nothing, MUST NOT be a release gate, MUST NOT be required by any release-blocking gate or report,
@@ -121,7 +121,7 @@ and the guidance-based review MUST be removed.
 - WHEN the check runs twice on the same inputs
 - THEN both outputs are byte-identical and `git status` shows no change
 
-- `RVE-V1-010`: (proposed 2026-11-09; delivery not-started; preview) One MCP table row
+- `RVE-V1-010`: (proposed 2026-11-09; delivery experimental; preview) One MCP table row
 
 If `review` is offered over MCP, its server, tool name, input schema, output profile and error
 codes MUST be those of its row in the table of change `mcp-tool-table`.
@@ -144,7 +144,27 @@ codes MUST be those of its row in the table of change `mcp-tool-table`.
 
 ## Delivery record
 
-Nothing is delivered yet.
+The change is not accepted, so nothing here is a delivered claim. In the tree:
+
+| Requirement | Code | Test |
+|---|---|---|
+| RVE-V1-001 | `checkReview` in `cmd/corvint/review_check.go` recomputes the plan with the planner of `corvint test` | `TestRVEV1002SelectedTestWithoutACountedPass` |
+| RVE-V1-002 | `readReceipts`, `coverage` in `cmd/corvint/review_receipts.go` | `TestRVEV1002SelectedTestWithoutACountedPass`, `TestRVEV1002SlicesOfAUnit`, `TestRVEV1002ReadsEveryReceipt`, `TestRVEV1002SelectedFileWithoutAUnit` |
+| RVE-V1-003, RVE-V1-004 | `cmd/corvint/review_flows.go` | `TestRVEV1003FlowVariationsAndInventory`, `TestRVEV1003UnprovedReachIsIncomplete`, `TestRVEV1003LinkedTestNeedsItsOwnPass`, `TestRVEV1003FlowInputsThatAreNotObserved`, `TestRVEV1003UnreadableFlowsAreIncomplete`, `TestRVEV1004UnassignedTestOfALinkedFile` |
+| RVE-V1-005 | `checkDocs` in `cmd/corvint/review_check.go` | `TestRVEV1005DocsCheckFile` |
+| RVE-V1-006 | `checkTicket` in `cmd/corvint/review_check.go` | `TestRVEV1006TicketCriteria` |
+| RVE-V1-007 | `verdict` in `internal/reviewcheck/body.go` | `TestRVEV1007Verdict`, `TestRVEV1007ReviewIsCleanAfterACompleteRun`, `TestRVEV1007UnboundedPlanIsIncomplete`, `TestRVEV1007PlanThatDoesNotBoundTheAnswer`, `TestRVEV1007ReviewRefusals` |
+| RVE-V1-008, RVE-V1-009 | `Consume` in `internal/reviewcheck/body.go` | `TestRVEV1008Consumer`, `TestRVEV1008ConsumerRefusesOtherBytes` (a fixture consumer) |
+| RVE-V1-010 | no `review` tool is served, because the table has no row for it | `TestRVEV1010NoServerOffersReview` |
+
+Open, each named in the build log
+([`2026-12-22-review-evidence-check.md`](../build-log/2026-12-22-review-evidence-check.md)):
+
+- the two RVE-V1-008 scenarios on a real Corvint Tasks gate are NOT_RUN: they need changes
+  `tasks-integration` and `github-action`;
+- the RVE-V1-006 scenario with evidence for one of two criteria is NOT_RUN: a ticket records
+  evidence for the ticket and not for one criterion, so the kind is always `NOT_OBSERVED`;
+- the RVE-V1-010 scenario holds because no server offers the tool.
 
 ## Rollback
 

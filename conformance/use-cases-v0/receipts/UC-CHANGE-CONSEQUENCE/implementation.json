@@ -6,17 +6,17 @@
     ]
   },
   "evidenceClass": "implementation",
-  "repositoryRevision": "ad088bb938ec5c7232b2367abde52131c0ec891b",
+  "repositoryRevision": "5059ff5f97a872ab61a7370364c95f6629d16c67",
   "result": "PASS",
   "spec": "corvint-use-case-evidence/0",
   "subjects": [
     {
       "path": "cmd/corvint/main.go",
-      "sha256": "a6d4e7c76f1c00295f3a42b1fdb4d7d0a74725dc61e04e0b49a95b7710862428"
+      "sha256": "00bcb3a45d1bb9d4b153f389306605741885809a50d2f89dd67ee6ff5ae6d015"
     },
     {
       "path": "cmd/corvint/affected.go",
-      "sha256": "bb0b6785ebebb599c8a213ff3a076def0f5bc6c669051325141742b69e30760e"
+      "sha256": "3dc89aea387e93aec775ba0cf7016c04fdbb77a9332a873ed457736d45965dce"
     }
   ],
   "useCaseId": "UC-CHANGE-CONSEQUENCE"

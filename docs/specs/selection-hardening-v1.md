@@ -252,7 +252,7 @@ Every surface fills the same input from the plan (`testPlanScope`: the selected 
 entries, the Go universe and the Go selector's verdict, plus the declaration and the committed
 inventory's removed runners), so each prints the same verdict. `corvint affected` prints it as the
 `selectionVerdict` member of the affected-plan/1 document and of the affected-summary/1 verdict,
-which the MCP plan tool returns byte for byte, and `corvint review` embeds the same document;
+which the MCP plan tool returns byte for byte;
 `corvint test` prints one `SELECTION` line and one `EFFECT` line per entry on stderr, the
 `selectionVerdict` member of its dry-run document, and a `selection:` line in its bounded dry-run
 summary. Both members are optional additions under CCF-V1-006. The `--full` (affected-plan/0)

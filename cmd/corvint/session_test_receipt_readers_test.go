@@ -370,6 +370,13 @@ func TestSTRV0011ReceiptsHaveNoOtherReader(t *testing.T) {
 		"cmd/corvint/ci.go runCIShadowReport Receipt",
 		"internal/ciplan/report.go Shadow Receipt",
 		"internal/ciplan/report.go Shadow Verify",
+		// RVE-V1-001, RVE-V1-002: the review check compares a recomputed plan with the receipts
+		// recorded for the head tree and reports what they leave uncovered; its help text and the
+		// synthesized flow document name the profile. No plan, selection or run reads the result.
+		"cmd/corvint/help.go reviewCheckHelp literal",
+		"cmd/corvint/review_flows.go reviewEvidence.flowDocument ReceiptProfile",
+		"cmd/corvint/review_receipts.go reviewEvidence.add Receipt",
+		"cmd/corvint/review_receipts.go reviewState.readReceipts ReadReceipt",
 		// NMS-V1-001, NMS-V1-002, NMS-V1-004: the release measurement reads recorded runs.
 		"tools/narrowing-measure/evidence.go loadEvidence ReadReceipt",
 		"tools/narrowing-measure/evidence.go loadEvidence Receipt",

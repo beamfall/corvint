@@ -1636,7 +1636,7 @@ func affectedSparseCheckout(ctx context.Context, gitExecutable, root string) boo
 
 // affectedPlanInputs are what planAffectedGraph measures a change from: the
 // repository whose Git objects hold the base, the tree the graph was built
-// over (the worktree, or a review's materialized snapshot), and whether the
+// over, and whether the
 // plan records ADN-V0-001 additive changes (not in --path mode, ADN-V0-009).
 type affectedPlanInputs struct {
 	gitExecutable, repository, tree, base, revision           string
@@ -1646,11 +1646,11 @@ type affectedPlanInputs struct {
 	ownership                                                 *affectedOwnershipObservation
 }
 
-// planAffectedGraph is the one planning tail of `corvint affected` and of a
-// review's snapshot plan (AFP-V0-930, V1-3147): the prior read-scope
+// planAffectedGraph is the one planning tail of `corvint affected` and of the
+// plan a review recomputes (AFP-V0-930, V1-3147): the prior read-scope
 // declaration (AFP-V0-050), the additive-change records (ADN-V0-001), the
-// selection, the Go provider projection and the advice. Both callers go
-// through it, so a plan member added here reaches review.affected too.
+// selection, the Go provider projection and the advice. Every caller goes
+// through it, so a plan member added here reaches the review too.
 func planAffectedGraph(ctx context.Context, in affectedPlanInputs, graph *affected.Graph, changed []string) (*affected.Graph, affected.Plan, affectedGoProvider, affectedAdvice) {
 	graph = graph.WithReadScopeBase(affectedPriorReadScopes(ctx, in.gitExecutable, in.repository, in.base, in.revision, changed))
 	if in.tree == in.repository && affectedSparseCheckout(ctx, in.gitExecutable, in.repository) {

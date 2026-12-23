@@ -654,12 +654,12 @@ func runContext(ctx context.Context, arguments []string, stdin io.Reader, stdout
 			}
 			return runTaskContext(ctx, options, stdout, stderr)
 		}
-		if options, requested, err := parseGuidanceInvocation(arguments); requested {
+		if options, requested, err := parseReviewInvocation(arguments); requested {
 			if err != nil {
 				emitError(stderr, err)
 				return 2
 			}
-			return runGuidance(ctx, options, stdout, stderr)
+			return runReview(ctx, options, stdout, stderr)
 		}
 		if root, isAffected, affectedErr := parseAffectedInvocation(arguments); isAffected {
 			if affectedErr != nil {

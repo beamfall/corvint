@@ -2289,9 +2289,10 @@ and container qualification; full fallback remains available.
   The plan path MUST hand its caller's context, with that context's deadline and cancellation,
   to `affected.Build`, whose walk and language adapters observe it (AFU-V1-059). A cancelled or
   expired standalone `affected` MUST refuse with exit 2, code `unsupported-affected-graph` and
-  a message naming the context error, and no stdout document; the `review --base` fallback
-  (RGV-V0-013), which runs the same path under the review's own deadline, MUST return the same
-  typed refusal and no review receipt. Neither MAY present a partial plan as complete. Non-goal:
+  a message naming the context error, and no stdout document; `review --base`, which runs the
+  same path under the review's own deadline, MUST NOT answer CLEAN: it refuses, or lists the plan
+  as `NOT_OBSERVED` with the reason (RVE-V1-007; amended as proposed, V1-5837, when the guidance
+  fallback was cut). Neither MAY present a partial plan as complete. Non-goal:
   no new command-line timeout flag; the bound is the caller's context (process signals for the
   CLI, the review deadline for guidance). Rollback: none needed beyond AFU-V1-059; the test seam
   `affectedGraphContext` is the identity in production.
@@ -2594,7 +2595,7 @@ and container qualification; full fallback remains available.
   directory. Rollback: restore the `--show-toplevel` comparison in the three functions.
 
 - **AFP-V0-162:** (accepted under the owner's standing auto-accept (2026-10-11; V1-2256, V1-2252))
-  The `affected-plan/1` default (and the review embedding of it, RGV-V0-015) MUST carry an optional
+  The `affected-plan/1` default MUST carry an optional
   top-level member `tiers` whenever `plan.selected` is non-empty, and MUST omit it otherwise:
   `{counts, summary, units}`. `units` maps every `plan.selected[].unitId` to exactly one tier:
   0 when the witness kind is `DIRECT_SOURCE_CHANGE`, `DIRECT_TEST_CHANGE` or `ENCLOSING_PACKAGE`
@@ -4123,7 +4124,7 @@ selected as a reader with no check, while the tests that import it were not sele
   value after `--path` that is refused only because it is not preceded by its own flag. Rollback:
   drop the loop after `addAffectedPath` in `parseAffectedOptions`; the help line reverts with it.
 - **AFP-V0-510:** (accepted under the owner's standing lane auto-accept (2026-10-11); V1-2837) The
-  `affected-plan/1` default (and the review embedding of it, RGV-V0-015) MUST carry a top-level
+  `affected-plan/1` default MUST carry a top-level
   member `summary` `{dirty, excluded, line, scope, selected, unknown, unknownByReason}` restating
   the plan: `scope` is `plan.scope`; `dirty`, `selected` and `unknown` are the lengths of
   `plan.dirty`, `plan.selected` and `plan.unknown`; `excluded` is `plan.excluded.count`;
@@ -5533,12 +5534,12 @@ none of which the planner selects (V1-3146).
   P the first such path in byte order. Every other entry keeps no hint. The entries, `detail`,
   scope and selection are unchanged.
 - **AFP-V0-930:** (experimental under the owner's standing lane auto-accept, 2026-10-11; V1-3147)
-  `corvint affected` and a review's materialized-snapshot plan SHALL go through one planning tail,
+  `corvint affected` and the plan `corvint review` recomputes SHALL go through one planning tail,
   `planAffectedGraph`: the AFP-V0-050 prior read-scope declaration and the ADN-V0-001 additive
   records measured from the base in the repository's Git objects, the selection, the Go provider
-  projection and the advice read from the tree the graph was built over. `review.affected` therefore
-  stays the RGV-V0-015 projection of `corvint affected --base` for a change to
-  `.corvint/test-read-scopes.json` too.
+  projection and the advice read from the tree the graph was built over. Review therefore checks
+  the plan of `corvint affected --base` for a change to `.corvint/test-read-scopes.json` too.
+  (amended as proposed, V1-5837: review embeds no snapshot plan any more)
 - **AFP-V0-931:** (experimental under the owner's standing lane auto-accept, 2026-10-11; V1-3146;
   amends the AFP-V0-012 (c) sidecar narrowing of AFP-V0-152) `internal/gateselect`'s
   `resolvingReaders`, the rule (c) readers of the CEM sidecar and of a sealed CEM in both `Select`
@@ -6541,7 +6542,7 @@ traceability table.
 | AFP-V0-082 | the workflow `concurrency` group of `.github/workflows/ci.yml` | `TestAFPV0082PushConcurrencyGroupsByCommit`; hosted `NOT_OBSERVED` |
 | AFP-V0-088 | `IsTaskStoreProjectionPath`, `taskState`, `named` in `internal/liveverify/affected/taskstate.go`; `Plan.NonSource` and the `participants` exclusion in `select.go`; the compact `nonSource` member in `cmd/corvint/affected_compact.go` | the five `_AFPV0088` tests in `internal/liveverify/affected/taskstate_test.go`; `TestAffectedTaskStoreProjectionIsTaskState_AFPV0088`; build log 2026-10-20-V1-2049-affected-taskman-projection |
 | AFP-V0-150 | the final `affected.DirtyPaths` and `affectedHeadRevision` reads after `affectedAppNavigations` in `compileAffectedGraph` (`cmd/corvint/affected.go`); seam `affectedPlanSourcesObserved` | `TestAFPV0150PlanHeadDriftAfterSourcesRefuses` (an empty commit injected after the last source observation refuses `unsupported-affected-drift`; failing before the reorder; control plan passes) |
-| AFP-V0-151 | `affected.Build(affectedGraphContext(ctx), ...)` in `compileAffectedGraph`; the `unsupported-affected-graph` refusal; AFU-V1-059 walk cancellation | `TestAFPV0151StandaloneAffectedCancellationRefuses` and `TestAFPV0151ReviewFallbackCancellationRefuses` (over the 4,100-file over-cap fixture: cancellation after ten walk visits, at most two further context checks, typed refusal, no plan or review receipt; the review fallback hands its deadline to the build) |
+| AFP-V0-151 | `affected.Build(affectedGraphContext(ctx), ...)` in `compileAffectedGraph`; the `unsupported-affected-graph` refusal; AFU-V1-059 walk cancellation | `TestAFPV0151StandaloneAffectedCancellationRefuses` and `TestAFPV0151ReviewCancellationRefuses` (over the 4,100-file fixture: cancellation after ten walk visits, at most two further context checks; a typed refusal of `affected` with no plan, and no CLEAN review) |
 | AFP-V0-152 | `resolvedEvidence` in `internal/liveverify/affected/readers.go` (`resolves`) and in `internal/gateselect/select.go` (`attribute`, `packageBounds`) | `TestSealedChangeEvidenceReadersAreNarrowed_AFPV0152` (plan: fixture-root holder dropped, relative, deep parent and root-anchored readers still selected; nested and non-CEM paths unnarrowed) and `TestSelectPackagesNarrowsSealedChangeEvidenceReaders` (gate verdict and `-bounds` agree); both fail before the change |
 | AFP-V0-153 | `taskStateOnly` and the `Plan.Scope`/`Plan.NonSource` receipt members in `internal/gateselect/select.go` | `TestSelectPackagesTaskStateOnlyDiffSelectsNothing` (classified task state is `NOTHING`; an unclassified path, an absent `nonSource`, an `UNKNOWN` plan and an out-of-layout path fall back; a package naming `.taskman/queue.json` is still selected) |
 | AFP-V0-154 | the `_test.go` early return in `attributeStructure`, `internal/gateselect/select.go` | `TestSelectPackagesAttributesEveryDirtyPath` (a changed or deleted test file selects only its package; a deleted source still widens to its importers; a test file in an embedding package still selects its importer); both test-file cases fail before the change |
@@ -6638,7 +6639,7 @@ traceability table.
 | AFP-V0-829 | `rootLocator`, `finding.rootedBy` and the refusal clause in `run` of `tools/test-read-scopes-check/main.go` | `TestRootResolvedRefusalNamesLocatingLiteralAndRule_V1_3234` (the root-resolved refusal names `root_test.go:3`, the literal and both rules; a package-directory read names no culprit) |
 | AFP-V0-928 | `affectedFormatValues`, `affectedFormatRefusal` and the `--format` branch of `parseAffectedOptions`, the text branch of `runAffected` in `cmd/corvint/affected.go`; `renderAffectedText`, `affectedTextVia`, `textWord` in `cmd/corvint/affected_text.go` | `TestAFPV0928AffectedFormatRefusesOtherValuesWithAcceptedOptions` (a repeated `--format` included), `TestAFPV0928AffectedFormatTextRestatesThePlan`; the text cases of `TestAffectedMixedRangeWarning` and `TestAFPV0356MixedNamesGloballyExcludedPath` |
 | AFP-V0-929 | the `hints` map of `frontierUnknowns` and `unownedFrontierHint` in `internal/liveverify/affected/select.go` | `TestUnownedOnlyFrontierCarriesItsHint_AFPV0929` |
-| AFP-V0-930 | `planAffectedGraph`, `affectedPlanInputs`, `affectedGoAdditiveAt` in `cmd/corvint/affected.go`; their calls in `compileAffectedGraph` and `snapshotReviewAffected` | `TestRepositoryGuidanceSnapshotPlanSharesTheAffectedTail_AFPV0930` (fails on base: both declared packages selected) |
+| AFP-V0-930 | `planAffectedGraph`, `affectedPlanInputs`, `affectedGoAdditiveAt` in `cmd/corvint/affected.go`; the one call in `compileAffectedGraph`, which `corvint affected`, `corvint test` and `corvint review` share | `TestRVEV1007ReviewIsCleanAfterACompleteRun` (the reviewed plan is the runner plan) |
 | AFP-V0-931 | `namesResolvedPath`, `climbingAnchors` and the composition term of `resolvingReaders` in `internal/gateselect/readers.go` | the `modroot` cases of `TestSelectPackagesNarrowsSealedChangeEvidenceReaders` (fail on base); the `loose` and `climb` cases of `TestSelectStructuralTakesSealedEvidenceReadersFromThePlan_ADNV0011` |
 | AFP-V0-933 | the `.github/` exit-status branch of `.github/forward-rows/narrow.sh` | the quoted non-ASCII, `.github/` and unreadable cases of `TestAFPV0731MergeQueueSelection`; `TestAFPV0098SupersetGuardSidecar` (stale event base, PR-owned `.github/` edit) |
 | AFP-V0-934 | `SELECTION_BASE` in `decide` and `select_` of `.github/forward-rows/mq-narrow.sh`; the `scripts` merge base of the narrowing gate in `.github/workflows/ci.yml` | `TestAFPV0731MergeQueueSelection` (a stacked entry selects from main's commit; one sharing no commit with main is FULL); `TestAFPV0097WorkflowBindings` |

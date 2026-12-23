@@ -207,7 +207,10 @@ of every requirement below and the binding gate until this spec is promoted.
   run evidence store (RVD-V1-006, RVD-V1-007), which reports stored receipts in `flows status`
   and `test-evidence` and never feeds selection (RVD-V1-011), and two report-only readers:
   `tools/narrowing-measure` (NMS-V1-001, NMS-V1-002, NMS-V1-004) and `corvint ci shadow-report`
-  (GHA-V1-020). Neither changes a plan, a selection or what runs.
+  (GHA-V1-020). Neither changes a plan, a selection or what runs. A third report-only reader is
+  `corvint review` (RVE-V1-001, RVE-V1-002), which compares a plan it recomputes with the
+  receipts of the head tree; it changes no plan, selection or run either.
+  (addition proposed, V1-5837: the `corvint review` reader)
 - `STR-V0-012`: Local and CI SHALL run the same binary code path. The CI profile adds only
   admission: planner and runner built outside the PR checkout from the reviewed pinned source
   (AFP-V0-013/028), the merge-queue backstop and the forward-qualification trip and kill switch

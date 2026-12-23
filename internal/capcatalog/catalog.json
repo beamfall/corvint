@@ -774,9 +774,9 @@
     {
       "name": "review",
       "helpTopic": "corvint help review",
-      "purpose": "change review: affected plan and branch overlap",
+      "purpose": "evidence check of a change",
       "maturity": "experimental",
-      "owningSpec": "RGV-V0",
+      "owningSpec": "RVE-V1",
       "freezeContract": null,
       "operations": [],
       "nestedOperations": {},
@@ -787,24 +787,28 @@
       },
       "flags": [
         "--base",
-        "--max-refs",
+        "--docs-check",
         "--no-workspace",
+        "--receipt",
+        "--ticket",
         "--workspace"
       ],
       "schemaIds": [
-        "affected-plan/0",
-        "affected-plan/1"
+        "corvint-review-check/0",
+        "corvint-test-run/0"
       ],
       "inputs": null,
       "outputs": null,
       "exitCodesMentioned": [
-        2
+        0,
+        1,
+        2,
+        3
       ],
       "writes": null,
       "selfObservationLedger": "not-listed",
       "writeStatements": [
-        "Read-only; needs a clean HEAD (any dirt refuses).",
-        "No index, trace or observation ledger is written."
+        "It runs no test, writes nothing and changes no plan or selection."
       ],
       "unknowns": [
         {
