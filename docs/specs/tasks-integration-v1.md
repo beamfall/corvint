@@ -90,12 +90,43 @@ Non-goals:
   no receipt file MUST fail the gate with a typed reason. Corvint MUST NOT add a receipt resolver
   command, and Tasks MUST NOT need Corvint installed to audit a stored receipt. (G9; PROD-TASK-012;
   fix release-tasks 6)
-- `TIN-V1-013`: Corvint uses only the Tasks supported commands. corvint-tasks MUST publish a
+- `TIN-V1-013`: (amended 2026-12-23 by the owner (V1-5832)) Corvint uses only the Tasks supported commands. corvint-tasks MUST publish a
   supported-command list with its 1.0 release, and every Corvint-side caller (the I1 gate example
   policy, the agent tasks skill of change `agent-packages`, and Corvint documentation) MUST use only
   commands on that list. A check MUST compare the callers with the vendored list, fail and name an
   unlisted command, and report NOT_RUN when no list is vendored; TIN-V1-001 then refuses the RC.
   (owner decision R17, 2026-11-09; release-tasks 7/8)
+
+  Files that only drive this repository's own development MAY use an unlisted command when the check
+  names the file, the command and the number of uses in one list. The check MUST print that list on
+  every pass. It MUST fail when a file has more uses than listed or fewer. A use whose command
+  cannot be read is listed with a digest of its line, so that no other use can take its place: a
+  variable that holds the program's name, a wrapper that passes its arguments on, or a value that
+  only names the product. The I1 gate example, the integrations and the agent tasks skill MUST NOT
+  be on the list for an unlisted command.
+
+  A place that only names the product starts nothing and needs no listed command. In Markdown code
+  that is the name alone in a code span, or the name followed by nothing but a version, `@VERSION`,
+  `#NUMBER`, a version bound such as `>= 1.0.0`, `--version`, `--help` or `-h`. In every file it is
+  the repository name `beamfall/corvint-tasks` with no argument after it, alone in parentheses, or
+  behind a word of prose such as "in" or "the". In a JSON string it is the name that begins a
+  sentence, before one of five fixed verbs that are no commands, such as "publishes". In Markdown
+  code, and in other text files, it is also the name as the last argument of a command that starts
+  nothing: `brew install`, `brew upgrade`, `brew uninstall`, `go install`, `git clone`, `cd`, `chmod
+  +x`, and `command -v` or `which` outside a command substitution. A clone may also name its
+  directory. Such a command begins its line or follows a sign such as `;`, `&&` or `|`, even in a
+  quoted string. At the start of a quoted string, and anywhere in a Go string, the check refuses it.
+  Where Markdown does not show whether the name stands in code, the check MUST read it as code and
+  fail if it finds no listed command there.
+
+  Records of past work are not callers: tickets, change folders, evidence, benchmark results, the
+  inputs and results in the folders under `benchmarks/untouched-repository-v1/`, release notes,
+  release records and the directories `agent-memory`, `build-log`, `decisions`, `experiments`,
+  `plans` and `specs` under `docs/`. Any other directory under `docs/` is read. The check also skips
+  tests outside `examples/`, `integrations/` and `.claude/skills/`, its own folder
+  `tools/tasks-contract/`, `.gitignore` files, comments in scripts and code, and Markdown comments
+  that run over several lines.
+
 - `TIN-V1-014`: The trial store in `beamfall/core` is initialized by pull request. The store MUST be
   initialized by a pull request from a worktree off `origin/main` of that repository, on 2026-12-08,
   with the tagged Tasks RC binary. The seed file MUST be prepared and reviewed by 2026-12-01, and a
@@ -119,43 +150,7 @@ or point a local clone at the official address and add a false tag. TIN-V1-001 a
 exists for the paired tag and reports every check passed. It asks for no signature. The check also
 does not prove that the paired tag is on the Tasks `main` branch, which TIN-V1-002 names.
 
-### Proposed amendment to TIN-V1-013
-
-Status: proposed, not accepted. The sentence above stays in force until the owner decides.
-
-This repository's own lane tools and contributor documents use development commands of corvint-tasks
-that are not on the 1.0 list. The caller check scans them, so it needs a rule for them. Proposed
-text to add to TIN-V1-013:
-
-> Files that only drive this repository's own development MAY use an unlisted command when the
-> check names the file, the command and the number of uses in one list. The check MUST print that
-> list on every pass. It MUST fail when a file has more uses than listed or fewer. A use whose
-> command cannot be read is listed with a digest of its line, so that no other use can take its
-> place: a variable that holds the program's name, a wrapper that passes its arguments on, or a value
-> that only names the product. The I1 gate example, the integrations and the agent tasks skill MUST
-> NOT be on the list for an unlisted command.
->
-> A place that only names the product starts nothing and needs no listed command. In Markdown code
-> that is the name alone in a code span, or the name followed by nothing but a version, `@VERSION`,
-> `#NUMBER`, a version bound such as `>= 1.0.0`, `--version`, `--help` or `-h`. In every file it is
-> the repository name `beamfall/corvint-tasks` with no argument after it, alone in parentheses, or
-> behind a word of prose such as "in" or "the". In a JSON string it is the name that begins a
-> sentence, before one of five fixed verbs that are no commands, such as "publishes". In Markdown
-> code, and in other text files, it is also the name as the last argument of a command that starts
-> nothing: `brew install`, `brew upgrade`, `brew uninstall`, `go install`, `git clone`, `cd`,
-> `chmod +x`, and `command -v` or `which` outside a command substitution. A clone may also name its
-> directory. Such a command begins its line or follows a sign such as `;`, `&&` or `|`, even in a
-> quoted string. At the start of a quoted string, and anywhere in a Go string, the check refuses it.
-> Where Markdown does not show whether the name stands in code, the check MUST read it as code and
-> fail if it finds no listed command there.
->
-> Records of past work are not callers: tickets, change folders, evidence, benchmark results, the
-> inputs and results in the folders under `benchmarks/untouched-repository-v1/`, release notes,
-> release records and the directories `agent-memory`, `build-log`, `decisions`, `experiments`,
-> `plans` and `specs` under `docs/`. Any other directory under `docs/` is read. The check also skips
-> tests outside `examples/`, `integrations/` and `.claude/skills/`, its own folder
-> `tools/tasks-contract/`, `.gitignore` files, comments in scripts and code, and Markdown comments
-> that run over several lines.
+### Notes on the TIN-V1-013 exception list
 
 The list names one skill, `corvint-lane-flow`, which drives this repository's own lanes. It is not
 the agent tasks skill, which change `agent-packages` adds later.
@@ -173,7 +168,7 @@ wrapper runs later, or a program name put together at run time. It does not see 
   as `\u000a` or a colour code;
 - one in a code comment that a tool runs, such as `//go:generate`.
 
-It also passes a few mentions that the proposed text does not allow, among them the bare name behind
+It also passes a few mentions that TIN-V1-013 does not allow, among them the bare name behind
 such a word in a quoted string, the bare name in backticks in a JSON string, and a bare name that Go
 code only compares with a value. None of them starts anything. It is stricter than the text in a few
 places: for example, it refuses an install line in a quoted string when a comma follows the string.

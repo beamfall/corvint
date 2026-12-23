@@ -8829,7 +8829,7 @@ TIN-V1-009	docs/specs/tasks-integration-v1.md	Takeover trial. Corvint and `beamf
 TIN-V1-010	docs/specs/tasks-integration-v1.md	Tasks specs leave only after PR #4 merges. Tasks specs in this repository MUST s	unrecorded	-
 TIN-V1-011	docs/specs/tasks-integration-v1.md	No Tasks tools in Corvint MCP. `corvint mcp` MUST list no Tasks tools. There is	unrecorded	-
 TIN-V1-012	docs/specs/tasks-integration-v1.md	Receipt ID stored and audited by Tasks. A `corvint test` receipt ID MUST be the	unrecorded	-
-TIN-V1-013	docs/specs/tasks-integration-v1.md	Corvint uses only the Tasks supported commands. corvint-tasks MUST publish a	unrecorded	-
+TIN-V1-013	docs/specs/tasks-integration-v1.md	(amended 2026-12-23 by the owner (V1-5832)) Corvint uses only the Tasks supporte	unrecorded	-
 TIN-V1-014	docs/specs/tasks-integration-v1.md	The trial store in `beamfall/core` is initialized by pull request. The store MUS	unrecorded	-
 TMR-V0-950	docs/specs/tasks-mcp-read-profile-v0.md	(amends `MMR-V0-012`) `--tool-profile` MUST admit the group token `tasks`, alone	unrecorded	-
 TMR-V0-951	docs/specs/tasks-mcp-read-profile-v0.md	The group MUST list exactly `corvint.tasks.queue_status`,	unrecorded	-

@@ -214,6 +214,38 @@ caller (the I1 gate example policy, the agent tasks skill of change `agent-packa
 documentation) MUST use only commands on that list. The list's file format is owned by
 corvint-tasks and is not yet defined. (owner decision R17, 2026-11-09; release-tasks 7/8)
 
+Files that only drive this repository's own development MAY use an unlisted command when the
+check names the file, the command and the number of uses in one list. The check MUST print that
+list on every pass. It MUST fail when a file has more uses than listed or fewer. A use whose
+command cannot be read is listed with a digest of its line, so that no other use can take its
+place: a variable that holds the program's name, a wrapper that passes its arguments on, or a value
+that only names the product. The I1 gate example, the integrations and the agent tasks skill MUST
+NOT be on the list for an unlisted command.
+
+A place that only names the product starts nothing and needs no listed command. In Markdown code
+that is the name alone in a code span, or the name followed by nothing but a version, `@VERSION`,
+`#NUMBER`, a version bound such as `>= 1.0.0`, `--version`, `--help` or `-h`. In every file it is
+the repository name `beamfall/corvint-tasks` with no argument after it, alone in parentheses, or
+behind a word of prose such as "in" or "the". In a JSON string it is the name that begins a
+sentence, before one of five fixed verbs that are no commands, such as "publishes". In Markdown
+code, and in other text files, it is also the name as the last argument of a command that starts
+nothing: `brew install`, `brew upgrade`, `brew uninstall`, `go install`, `git clone`, `cd`,
+`chmod +x`, and `command -v` or `which` outside a command substitution. A clone may also name its
+directory. Such a command begins its line or follows a sign such as `;`, `&&` or `|`, even in a
+quoted string. At the start of a quoted string, and anywhere in a Go string, the check refuses it.
+Where Markdown does not show whether the name stands in code, the check MUST read it as code and
+fail if it finds no listed command there.
+
+Records of past work are not callers: tickets, change folders, evidence, benchmark results, the
+inputs and results in the folders under `benchmarks/untouched-repository-v1/`, release notes,
+release records and the directories `agent-memory`, `build-log`, `decisions`, `experiments`,
+`plans` and `specs` under `docs/`. Any other directory under `docs/` is read. The check also skips
+tests outside `examples/`, `integrations/` and `.claude/skills/`, its own folder
+`tools/tasks-contract/`, `.gitignore` files, comments in scripts and code, and Markdown comments
+that run over several lines.
+
+(The three paragraphs above: amended 2026-12-23 by the owner; V1-5832.)
+
 Failure mode: a Corvint-side caller names a command missing from the list; a Corvint CI check that
 compares the callers against the vendored list fails and names the command. The list is not yet
 published: the check reports NOT_RUN and TIN-V1-001 refuses the RC.
