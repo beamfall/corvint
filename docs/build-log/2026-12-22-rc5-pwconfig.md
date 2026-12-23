@@ -36,3 +36,6 @@ no test for it and reported `ok` true.
 - The hidden base is not bound by the inventory record. A change to it can move a file into another
   project without making the record stale, as for a Vitest or Jest preset. The instance is unproven,
   so files the record does not hold are still planned.
+
+2026-12-23: the owner accepted one more sentence of `TIV-V1-011`: a refresh whose lister fails for
+a selected instance reports `ok` false and exits 1 after writing the file.

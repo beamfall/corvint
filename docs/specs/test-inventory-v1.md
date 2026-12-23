@@ -140,11 +140,12 @@ MUST refuse with `inventory-refresh-drift`, leaving the previous file unchanged,
 - WHEN refresh finishes the lister
 - THEN it refuses with `inventory-refresh-drift` and the old inventory is kept
 
-- `TIV-V1-011`: (accepted under the owner's standing auto-accept (2026-10-11); V1-5406) Refresh bounds output and records lister failures
+- `TIV-V1-011`: (accepted under the owner's standing auto-accept (2026-10-11); V1-5406; amended 2026-12-23 by the owner (V1-5843)) Refresh bounds output and records lister failures
 
 Refresh MUST refuse with `inventory-too-large` when the file would exceed its size cap. When one
 lister fails, refresh MUST write the other instances, omit the failed instance and record the
-failure, so readers treat that instance as absent.
+failure, so readers treat that instance as absent. When a lister fails for an instance the filters
+select, `corvint inventory refresh` MUST report `ok` false and exit 1 after writing the file.
 
 **Scenario: pytest collection error**
 - GIVEN `pytest --collect-only` exits with a collection error
