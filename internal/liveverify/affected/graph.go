@@ -40,6 +40,10 @@ type Graph struct {
 	// caller gave none. It is a selection input only.
 	symlinks *Symlinks
 	owner    map[string]string
+	// coOwners maps a path several units of a SharedMemberships plugin
+	// declare to the units after the one owner holds, in unit order
+	// (SATS-V0-790).
+	coOwners map[string][]string
 	// embedded maps each file a unit's production or test embeds list to those units, in
 	// unit order (AFP-V0-600).
 	embedded   map[string][]string
@@ -557,6 +561,7 @@ func build(ctx context.Context, languages []Language, declared func() (declarati
 	graph := &Graph{
 		units:      make(map[string]Unit),
 		owner:      make(map[string]string),
+		coOwners:   make(map[string][]string),
 		embedded:   make(map[string][]string),
 		dependents: make(map[string][]string),
 		testUsers:  make(map[string][]string),
@@ -784,6 +789,10 @@ func (graph *Graph) admit(ctx context.Context, namespace string, result Result, 
 		}
 		for _, path := range append(append([]string(nil), unit.Sources...), unit.Tests...) {
 			if previous, exists := graph.owner[path]; exists {
+				if graph.sharesPath(namespace, path, unit.ID) {
+					graph.coOwners[path] = append(graph.coOwners[path], unit.ID)
+					continue
+				}
 				return fmt.Errorf("%w: %s claimed by %s and %s", ErrDuplicateOwner, path, previous, unit.ID)
 			}
 			graph.owner[path] = unit.ID
@@ -826,7 +835,9 @@ func (graph *Graph) resolvePathImports() {
 					if direct && strings.Contains(owned[index][len(prefix):], "/") {
 						continue
 					}
-					targets[graph.owner[owned[index]]] = true
+					for _, owner := range graph.OwnersOf(owned[index]) {
+						targets[owner] = true
+					}
 				}
 			}
 			for _, entry := range entries {
@@ -836,7 +847,7 @@ func (graph *Graph) resolvePathImports() {
 				case strings.HasSuffix(entry, "/..."):
 					below(entry[:len(entry)-3], false)
 				default:
-					if owner, present := graph.owner[entry]; present {
+					for _, owner := range graph.OwnersOf(entry) {
 						targets[owner] = true
 					}
 					below(entry+"/", true)
@@ -896,22 +907,23 @@ func (graph *Graph) callerEdges() map[string][]string {
 	called := map[string][]string{}
 	for _, id := range graph.order {
 		for _, path := range graph.units[id].Callers {
-			owner, owned := graph.owner[path]
-			if !owned || owner == id {
-				continue
-			}
-			edges := graph.dependents
-			if slices.Contains(graph.units[owner].Tests, path) {
-				edges = graph.testUsers
-			} else if !slices.Contains(called[owner], id) {
-				called[owner] = append(called[owner], id)
-			}
-			// A declared caller runs the unit, so its edge is no build-only
-			// one (AFP-V0-2951).
-			delete(graph.buildOnly[id], owner)
-			if !slices.Contains(edges[id], owner) {
-				edges[id] = append(edges[id], owner)
-				sort.Strings(edges[id])
+			for _, owner := range graph.OwnersOf(path) {
+				if owner == id {
+					continue
+				}
+				edges := graph.dependents
+				if slices.Contains(graph.units[owner].Tests, path) {
+					edges = graph.testUsers
+				} else if !slices.Contains(called[owner], id) {
+					called[owner] = append(called[owner], id)
+				}
+				// A declared caller runs the unit, so its edge is no build-only
+				// one (AFP-V0-2951).
+				delete(graph.buildOnly[id], owner)
+				if !slices.Contains(edges[id], owner) {
+					edges[id] = append(edges[id], owner)
+					sort.Strings(edges[id])
+				}
 			}
 		}
 	}
@@ -1091,7 +1103,33 @@ func (graph *Graph) Unit(id string) (Unit, bool) {
 	return unit, ok
 }
 
-// OwnerOf returns the unit that declares a repository-relative path.
+// sharesPath reports whether a unit may declare a path another unit already
+// declares: both belong to one plugin that declares SharedMemberships
+// (SATS-V0-790). A unit that repeats its own path is refused.
+func (graph *Graph) sharesPath(namespace, path, id string) bool {
+	sharing, declares := graph.claimants[namespace].(SharedMemberships)
+	return declares && sharing.SharedMemberships() && strings.HasPrefix(graph.owner[path], namespace+":") && !graph.ownedBy(path, id)
+}
+
+// ownedBy reports whether a unit declares a path, alone or with others.
+func (graph *Graph) ownedBy(path, id string) bool {
+	return graph.owner[path] == id || slices.Contains(graph.coOwners[path], id)
+}
+
+// OwnersOf returns every unit that declares a repository-relative path, the
+// one OwnerOf names first, or nil. A path has more than one only when its
+// plugin declares SharedMemberships (SATS-V0-790).
+func (graph *Graph) OwnersOf(path string) []string {
+	owner, owned := graph.owner[path]
+	if !owned {
+		return nil
+	}
+	return append([]string{owner}, graph.coOwners[path]...)
+}
+
+// OwnerOf returns the unit that declares a repository-relative path, the first
+// in unit order when several do; a caller that decides what a change to the
+// path reaches needs OwnersOf.
 func (graph *Graph) OwnerOf(path string) (string, bool) {
 	id, ok := graph.owner[path]
 	return id, ok

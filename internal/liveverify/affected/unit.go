@@ -337,6 +337,16 @@ type SiteScopedFrontiers interface {
 	SiteScopedFrontiers() bool
 }
 
+// SharedMemberships marks a plugin whose build system compiles one file into
+// several targets, so several of its own units may declare one path
+// (SATS-V0-790). Every one of them is changed when the path is, and each keeps
+// its own identity. Without the declaration, and between two plugins, a path
+// two units declare stays ErrDuplicateOwner. A declaring plugin raises an entry
+// for a membership it could not prove; the graph cannot see one.
+type SharedMemberships interface {
+	SharedMemberships() bool
+}
+
 // The FrontierDirection values (AZU-V0-003, AZU-V0-008).
 const (
 	// FrontierOutbound marks a reason whose hidden edge starts at the

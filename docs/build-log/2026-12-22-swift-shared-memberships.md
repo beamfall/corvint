@@ -1,0 +1,93 @@
+# 2026-12-22: A file belongs to every Swift target that compiles it
+
+Ticket V1-5845, `SATS-V0-790` to `SATS-V0-793`. The change is
+`docs/specs/openspec/changes/swift-shared-memberships`.
+
+A fixture with one file in two targets reproduced the report. The plugin kept the first target,
+raised `swift:overlapping-target-membership`, and a change to the file ran the whole Swift suite.
+The new Swift tests for shared files fail on the plugin code of the base commit.
+
+## Decisions
+
+- Several units of one plugin may own a path when the plugin declares it. The other plugins keep
+  the duplicate owner error, and so does a path that units of two plugins declare.
+- `OwnerOf` still names the first owner, for a label. Each use that decides what a change reaches
+  takes all owners: the seeds, path imports, declared callers, readers, witnesses and the
+  application flows.
+- An import resolves to the module it names. Two targets that share a file get no edge between
+  them, so a test of the first is not selected for a change to another file of the second.
+- A membership is proven when the build file has no condition, or when the manifest is literal. A
+  platform filter, a source setting, an unread configuration file and two SwiftPM targets of one
+  package are not proven. Then each target bears an entry that names the file, the reason and the
+  targets.
+- Up to 32 targets may own one file. Past that, or when a target lists more paths than a unit may
+  hold, the first target keeps the file and the entry widens the plan, as before this change.
+- A changed file counts as covered when a test of any of its owners is selected. `AZU-V0-006`
+  already counts every test that the same path reaches. An owner without a test is reported when no
+  owner of the file has one, or when a file of its own changed too: a test of the other owner sees
+  nothing of that file. This affects a report and never drops a test.
+
+## Measurement on the application checkout
+
+The probes ran on a Linux host, on a scratch export of the application checkout at 2e350d5f with the
+two declarations of the earlier entries in a scratch commit. Images and text files of one design
+catalogue were left out; no Swift file is among them. Each probe added one line to one file and ran
+`corvint affected --base HEAD`, first with a build of the base commit and then with this change.
+
+| Probe | Before | After |
+|---|---:|---:|
+| source targets of the package that bear no Swift entry | 0 of 23 | 5 of 23 |
+| source targets that bear the overlap entry | 21 of 23 | 0 of 23 |
+| source targets that bear the preview directory entry | 18 of 23 | 18 of 23 |
+| test targets of the package that select themselves alone | 4 of 5 | 5 of 5 |
+
+- The five are `BeamfallAppStorePolicy`, `BeamfallMobile`, `BeamfallSearch`, `BeamfallTV` and
+  `BeamfallWatchCore`. They select 11, 9, 11, 6 and 10 of the 21 test targets.
+- The watch application is an Xcode target with its own source directory, outside the 23. It bore
+  the overlap entry before and bears no Swift entry now.
+- Of the 910 files that several targets compile, one has six targets and no other has more than
+  five.
+
+### The preview directory (open)
+
+The earlier entry said that the preview directory holds two source targets. It holds 18. Sixteen
+others bore both entries, and the overlap entry hid the second cause.
+
+This is not an overlap. A script builds the preview application from a copy of several modules, and
+no build target owns its files. The project declares which modules the directory reads, and accepted
+`SATS-V0-773` makes the entry bear when a change reaches one of them or something they depend on.
+The 18 targets are those modules and their dependencies. To narrow them, the script would have to be
+a test the plan can select. That changes an accepted requirement, so it needs the owner and is not
+part of this change.
+
+## Fault check
+
+A second program read the project file and the manifest on its own, without the plugin's code. For
+each probe it computed which test targets depend on any target that compiles the changed file.
+
+- After the change, 38 plans bore no Swift entry: 18 of the probes above, and 20 for more files of
+  the six newly narrowed directories. None lacked a test target that the program required.
+- These plans select up to four targets that the program does not require. The program reads only
+  declared dependencies, and the plugin also follows imports. The cause of each extra target was
+  not traced, since an extra target only costs time.
+- The same check on the plans of the base commit found 17 that lacked a required test target. Each
+  of them bore an entry, so the whole suite ran. The check can therefore see a missing test.
+
+The check compares graphs. No Swift toolchain was on the host, so no fault was put in the
+application's code and no test time was measured.
+
+## Mutation check
+
+Each new rule was broken once, 42 times in all, and the focused tests ran on each result. The first
+runs found rules that no test guarded, so tests were added for them. One of those tests showed a
+fault in the coverage rule: with a shared file and a file of its own both changed, a target counted
+as covered by the other target's test. The last rule of the decisions above states the repair.
+
+41 of the 42 now fail a test. The one that does not is in `coverageGap`: a reached unit whose
+witness names a shared file counts for each owner of it. The loops before it already follow the
+other owners and the readers of the file, and no fixture was found where this line alone decides.
+It was kept because it states the same rule as for a file with one owner, and it only affects the
+report of uncovered units.
+
+After that repair the 36 probe plans were made again and did not change. The 20 further plans of the
+fault check were not made again.

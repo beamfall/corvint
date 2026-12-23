@@ -8537,6 +8537,10 @@ SATS-V0-774	docs/specs/swift-affected-test-understanding-v0.md	(proposed 2026-12
 SATS-V0-775	docs/specs/swift-affected-test-understanding-v0.md	(proposed 2026-12-22; V1-5841; delivery experimental) A phase whose project file	unrecorded	-
 SATS-V0-776	docs/specs/swift-affected-test-understanding-v0.md	(proposed 2026-12-22; V1-5841; delivery experimental) A repository MAY declare i	unrecorded	-
 SATS-V0-777	docs/specs/swift-affected-test-understanding-v0.md	(proposed 2026-12-22; V1-5841; delivery experimental) The plugin MUST check a	unrecorded	-
+SATS-V0-790	docs/specs/swift-affected-test-understanding-v0.md	(proposed 2026-12-22; V1-5845; delivery experimental) A language plugin MAY decl	unrecorded	-
+SATS-V0-791	docs/specs/swift-affected-test-understanding-v0.md	(proposed 2026-12-22; V1-5845; delivery experimental) A change to a path with	unrecorded	-
+SATS-V0-792	docs/specs/swift-affected-test-understanding-v0.md	(proposed 2026-12-22; V1-5845; delivery experimental) Each Swift target that	unrecorded	-
+SATS-V0-793	docs/specs/swift-affected-test-understanding-v0.md	(proposed 2026-12-22; V1-5845; delivery experimental) A shared membership that i	unrecorded	-
 SAC-001	docs/specs/swift-apple-analyzer-candidate-v0.md	`internal/analyzerswift` and `cmd/corvint-analyzer-swift` remain isolated native	unrecorded	-
 SAC-002	docs/specs/swift-apple-analyzer-candidate-v0.md	The request is the frozen experimental envelope with family `swift-apple`, exact	unrecorded	-
 SAC-003	docs/specs/swift-apple-analyzer-candidate-v0.md	The closed coordinate descriptor binds Swift language `6.3`, SwiftPM tools `6.0`	unrecorded	-

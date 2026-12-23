@@ -282,8 +282,8 @@ func (b *e2eBinder) reachedFlows(flows []string) []string {
 }
 
 // reachingPaths lists the changed paths that reach a command the consumer
-// runs, in plan order: a path the command unit owns, or one whose owning
-// unit the command's import walk reaches. A path no unit owns that a Go build
+// runs, in plan order: a path the command unit owns, or one of whose owning
+// units the command's import walk reaches. A path no unit owns that a Go build
 // may still read (Graph.SourcePath: an embedded file, a file below an
 // embedding package, a file the go command lists) is listed too, because the
 // import walk cannot show that it leaves the command unchanged; no link
@@ -291,8 +291,8 @@ func (b *e2eBinder) reachedFlows(flows []string) []string {
 func (b *e2eBinder) reachingPaths(file string) []string {
 	var reaching []string
 	for _, p := range b.plan.Dirty {
-		owner, ok := b.graph.OwnerOf(p)
-		if !ok {
+		owners := changedUnits(b.graph, []string{p})
+		if len(owners) == 0 {
 			if b.graph.SourcePath([]string{p}) != "" {
 				reaching = append(reaching, p)
 			}
@@ -300,7 +300,7 @@ func (b *e2eBinder) reachingPaths(file string) []string {
 		}
 		for _, command := range b.commands[file] {
 			unit, _ := b.graph.Unit(command)
-			if owner == command || len(unit.Sources) != 0 && reach(b.graph, map[string]string{owner: p}, []string{p}, unit.Sources[0]) != nil {
+			if owners[command] != "" || len(unit.Sources) != 0 && reach(b.graph, owners, []string{p}, unit.Sources[0]) != nil {
 				reaching = append(reaching, p)
 				break
 			}
@@ -310,12 +310,22 @@ func (b *e2eBinder) reachingPaths(file string) []string {
 }
 
 // explained returns the flow and target of the first reviewed link, in link
-// order, whose target the changed path reaches.
-func (b *e2eBinder) explained(p string) (string, string, bool) {
-	owner, ok := b.graph.OwnerOf(p)
-	if !ok {
-		return "", "", false
+// order, whose target the changed path reaches. A path several units own is
+// explained only when it is through each of them (SATS-V0-790).
+func (b *e2eBinder) explained(p string) (flow, target string, ok bool) {
+	for index, owner := range b.graph.OwnersOf(p) {
+		linkFlow, linkTarget, linked := b.explainedThrough(p, owner)
+		if !linked {
+			return "", "", false
+		}
+		if index == 0 {
+			flow, target, ok = linkFlow, linkTarget, true
+		}
 	}
+	return flow, target, ok
+}
+
+func (b *e2eBinder) explainedThrough(p, owner string) (string, string, bool) {
 	for _, l := range b.links {
 		if l.ReviewState != ReviewReviewed || l.Target.Path == "" {
 			continue

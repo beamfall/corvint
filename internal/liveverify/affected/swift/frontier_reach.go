@@ -75,6 +75,10 @@ func xcodeSuiteInputBundle(relative string) (string, bool) {
 // on a dirty resolution input or unowned path as the plugin-wide entry would.
 func (Language) SiteScopedFrontiers() bool { return true }
 
+// SharedMemberships declares that Xcode and SwiftPM compile one file into
+// several targets, so several units may own one path (SATS-V0-790).
+func (Language) SharedMemberships() bool { return true }
+
 // PackageDirectory returns the package directory of a `swift:spm:` unit id.
 func PackageDirectory(id string) (string, bool) {
 	rest, ok := strings.CutPrefix(id, "swift:spm:")
@@ -88,9 +92,9 @@ func PackageDirectory(id string) (string, bool) {
 // PackageWideEntry reports whether a site entry of a SwiftPM unit is
 // heuristic-dependent evidence about its whole package (SATS-V0-765,
 // STR-V0-8709). Every entry is, including one added later, except the
-// generic overlapping membership, which also marks a SwiftPM target that
-// shares files with an Xcode target; overlap within a package raises
-// FrontierPackageOverlap as well.
+// overlapping membership, bare or naming its file, which also marks a SwiftPM
+// target that shares files with an Xcode target; overlap within a package
+// raises FrontierPackageOverlap as well.
 func PackageWideEntry(entry string) bool {
-	return entry != FrontierOverlappingMembership
+	return entry != FrontierOverlappingMembership && !strings.HasPrefix(entry, FrontierOverlappingMembership+":")
 }

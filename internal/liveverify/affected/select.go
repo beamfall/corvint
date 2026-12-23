@@ -662,7 +662,7 @@ func sharedPrefix(left, right []string) int {
 	return count
 }
 
-// seed maps every dirty path to the unit that declares it, and reports the
+// seed maps every dirty path to each unit that declares it, and reports the
 // paths that could not be mapped. A unit's witness is its smallest dirty
 // source path, else its smallest dirty test path, so a unit that propagates to
 // its dependents names a path that can reach them (AFP-V0-036).
@@ -672,8 +672,7 @@ func (graph *Graph) seed(dirty []string) (map[string]Witness, []Unknown) {
 	var packages map[string]string
 	fixtureClaims := map[string]bool{}
 	for _, path := range dirty {
-		id, owned := graph.owner[path]
-		if !owned {
+		if _, owned := graph.owner[path]; !owned {
 			if path == GatedRootLocatorsPath {
 				// TSP-V0-608: a bounded declaration edit seeds the packages
 				// whose entries changed; the path keeps its own
@@ -733,11 +732,13 @@ func (graph *Graph) seed(dirty []string) (map[string]Witness, []Unknown) {
 			unknown = append(unknown, graph.suiteInputCompanions(entry)...)
 			continue
 		}
-		kind := graph.witnessKind(id, path)
-		if existing, already := seeds[id]; already && (existing.Kind != WitnessDirectTest || kind != WitnessDirectSource) {
-			continue
+		for _, id := range graph.OwnersOf(path) {
+			kind := graph.witnessKind(id, path)
+			if existing, already := seeds[id]; already && (existing.Kind != WitnessDirectTest || kind != WitnessDirectSource) {
+				continue
+			}
+			seeds[id] = Witness{Kind: kind, DirtyPath: path, Via: []string{id}}
 		}
-		seeds[id] = Witness{Kind: kind, DirtyPath: path, Via: []string{id}}
 	}
 	return seeds, unknown
 }
@@ -1346,7 +1347,7 @@ func (graph *Graph) entryNamesAny(name, entry string, dirty []splitPath) bool {
 	for _, site := range sites {
 		file := graph.siteFile(site)
 		id, owned := graph.owner[file]
-		if !owned || graph.units[id].PathTokensBounded {
+		if !owned || len(graph.coOwners[file]) != 0 || graph.units[id].PathTokensBounded {
 			return true
 		}
 		tokens := graph.unitPathTokens(id)

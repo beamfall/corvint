@@ -1,0 +1,21 @@
+# Tasks: `swift-shared-memberships`
+
+Each task names the requirement IDs it delivers and its proof. Tick tasks in order.
+
+## Tasks
+
+- [x] 1.1 Write this change and the requirement text in
+      `docs/specs/swift-affected-test-understanding-v0.md` (proposed). Requirements: SATS-V0-790,
+      SATS-V0-791, SATS-V0-792, SATS-V0-793. Proof:
+      `make -s openspec-check spec-requirements-check`.
+- [x] 2.1 Let units of a declaring plugin own one path together, and start from every owner.
+      Requirements: SATS-V0-790, SATS-V0-791. Proof:
+      `go test ./internal/liveverify/affected/ ./internal/appflows/ -run 'SATSV079[01]'`.
+- [x] 2.2 Give each Swift target the files it compiles. Requirements: SATS-V0-792. Proof:
+      `go test ./internal/liveverify/affected/swift/ -run SATSV0792`.
+- [x] 2.3 Keep the whole suite for a membership that is not proven, and name it. Requirements:
+      SATS-V0-793. Proof: `go test ./internal/liveverify/affected/swift/ -run SATSV0793`.
+- [x] 3.1 Repeat the probes of the ticket on the application checkout. Requirements: SATS-V0-792.
+      Proof: the counts in `docs/build-log/2026-12-22-swift-shared-memberships.md`.
+- [ ] 3.2 Owner accepts or amends the requirements. Requirements: all. Proof: the owner's recorded
+      answer.

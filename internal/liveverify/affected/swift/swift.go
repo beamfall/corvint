@@ -207,6 +207,9 @@ type candidate struct {
 	// target its object id there.
 	project string
 	target  string
+	// conditional says, for a path, why the target may leave it out of some
+	// builds (SATS-V0-793).
+	conditional map[string]string
 	// product is the file name of an Xcode target's product, empty when the
 	// project does not say it, and links the file names of the built products
 	// it uses that no target of its project is recorded to make: see
@@ -1199,6 +1202,9 @@ func observeProject(root *affected.Source, project string, swiftFiles, metadata 
 			}
 		}
 	}
+	settings := sourceSettingsCondition(root, string(body), objects, func(fileRef string) (string, bool) {
+		return resolveProjectFile(projectRoot, fileRef, fileRefs, groupParents, mainGroups, objects, everyFile)
+	})
 	candidates := make([]candidate, 0, 32)
 	// A run-script phase of a target in scripted is a build step whose inputs
 	// may be unknown, not test registration inside one target: a change it
@@ -1214,6 +1220,7 @@ func observeProject(root *affected.Source, project string, swiftFiles, metadata 
 			continue
 		}
 		paths := make([]string, 0, 32)
+		conditional := map[string]string{}
 		var nativeFiles []string
 		for _, phase := range object.listIDs("buildPhases") {
 			for _, build := range sourcePhases[phase] {
@@ -1238,6 +1245,11 @@ func observeProject(root *affected.Source, project string, swiftFiles, metadata 
 					continue
 				}
 				paths = append(paths, resolved)
+				if condition := platformCondition(objects[build]); condition != "" {
+					conditional[resolved] = condition
+				} else if settings != "" && conditional[resolved] == "" {
+					conditional[resolved] = settings
+				}
 			}
 		}
 		paths = uniqueSorted(paths)
@@ -1327,7 +1339,7 @@ func observeProject(root *affected.Source, project string, swiftFiles, metadata 
 		}
 		inspectSwiftFiles(root, paths, rawImports, frontier, local)
 		launches, spawns, _ := launchedText(root, paths)
-		candidates = append(candidates, candidate{unit: unit, module: name, rawImports: rawImports, priority: 1, frontier: local, declared: declared, partial: partial, project: projectBundle, target: id,
+		candidates = append(candidates, candidate{unit: unit, module: name, rawImports: rawImports, priority: 1, frontier: local, declared: declared, partial: partial, project: projectBundle, target: id, conditional: conditional,
 			product: productFile(fileRefs[object.fieldID("productReference")]), links: links,
 			launches: launches, spawns: spawns})
 	}
@@ -1726,27 +1738,13 @@ func materialize(candidates []candidate, frontier map[string]bool) ([]affected.U
 		}
 		return candidates[left].unit.ID < candidates[right].unit.ID
 	})
-	claimed := make(map[string]bool, 1024)
-	owners := make(map[string][]claim, 1024)
-	kept := make([]candidate, 0, len(candidates))
+	claimed := shareMemberships(candidates)
+	modules := make(map[string][]string, len(candidates))
 	for _, candidate := range candidates {
-		if candidate.frontier == nil {
-			candidate.frontier = map[string]bool{}
-		}
-		self := claim{id: candidate.unit.ID, frontier: candidate.frontier}
-		candidate.unit.Sources = claimPaths(candidate.unit.Sources, claimed, owners, self)
-		candidate.unit.Tests = claimPaths(candidate.unit.Tests, claimed, owners, self)
-		// SATS-V0-764: a target whose every path an earlier target claimed
-		// stays as a unit with no paths, so its own dependency edges and the
-		// edges of targets that import it still carry a change through it.
-		kept = append(kept, candidate)
-	}
-	modules := make(map[string][]string, len(kept))
-	for _, candidate := range kept {
 		modules[candidate.module] = append(modules[candidate.module], candidate.unit.ID)
 	}
-	units := make([]affected.Unit, 0, len(kept))
-	for _, candidate := range kept {
+	units := make([]affected.Unit, 0, len(candidates))
+	for _, candidate := range candidates {
 		edges := make(map[string]bool, len(candidate.rawImports))
 		for module := range candidate.rawImports {
 			// SATS-V0-764: an ambiguous module gets an edge to every
@@ -1764,70 +1762,6 @@ func materialize(candidates []candidate, frontier map[string]bool) ([]affected.U
 	}
 	sort.Slice(units, func(left, right int) bool { return units[left].ID < units[right].ID })
 	return units, claimed
-}
-
-// claimPaths keeps the paths no earlier candidate claimed. A path a second
-// target also compiles is an entry of both targets (SATS-V0-764): a change
-// to the path reaches the target that keeps it, which then bears the entry;
-// the losing target's imports still hold the path's edges, and reaching it
-// bears the entry too.
-//
-// Two SwiftPM targets of one package that compile one path also bear
-// FrontierPackageOverlap (SATS-V0-765): SwiftPM rejects that, so the scan
-// misread a manifest, and STR-V0-8709 runs their packages unfiltered. A
-// SwiftPM target sharing a path with an Xcode target is an ordinary layout.
-// owners keeps every target that compiles a path, not only the one that
-// kept it, so two targets of one package still meet when a target of
-// another package claimed their shared path first.
-func claimPaths(paths []string, claimed map[string]bool, owners map[string][]claim, self claim) []string {
-	kept := make([]string, 0, len(paths))
-	for _, value := range uniqueSorted(paths) {
-		if claimed[value] {
-			// Every target that compiles the path bears the entry: a
-			// losing target may keep no test path, so reaching it alone
-			// must still run the full Swift command.
-			for _, owner := range owners[value] {
-				owner.frontier[FrontierOverlappingMembership] = true
-				self.frontier[FrontierOverlappingMembership] = true
-				if samePackage(owner.id, self.id) {
-					owner.frontier[FrontierPackageOverlap] = true
-					self.frontier[FrontierPackageOverlap] = true
-				}
-			}
-			owners[value] = appendClaimant(owners[value], self)
-			continue
-		}
-		claimed[value] = true
-		owners[value] = append(owners[value], self)
-		kept = append(kept, value)
-	}
-	return kept
-}
-
-// appendClaimant adds a target to a path's claimants once.
-func appendClaimant(claimants []claim, self claim) []claim {
-	for _, existing := range claimants {
-		if existing.id == self.id {
-			return claimants
-		}
-	}
-	return append(claimants, self)
-}
-
-// samePackage reports whether two unit ids name SwiftPM targets of one
-// package. SwiftPM rejects a path two of its targets compile, but an outer
-// package may point a target at a nested package's sources, an ordinary
-// layout that keeps only the generic overlap entry.
-func samePackage(first, second string) bool {
-	firstDirectory, firstOK := PackageDirectory(first)
-	secondDirectory, secondOK := PackageDirectory(second)
-	return firstOK && secondOK && firstDirectory == secondDirectory
-}
-
-// claim is the unit that kept a path and its site entries.
-type claim struct {
-	id       string
-	frontier map[string]bool
 }
 
 func detectExternalHarnesses(root *affected.Source, metadata []string, frontier map[string]bool) {

@@ -99,9 +99,10 @@ a complete executable plan. An absent shared scheme or XCUITest app-host edge is
   an unconditional edge. Ambiguous module resolution adds all candidate edges. Neither raises a
   frontier any more (`SATS-V0-764`); a manifest-level condition still does.
 - `SATS-V0-009`: Unreadable source, nonliteral manifest fields, unparsed manifest/project structure,
-  an owned source outside a target, overlapping target membership, unresolved shared/enabled scheme
-  or app host, a test-target shell build phase, and reflection-driven or generated discovery MUST be
-  explicit frontiers. They MUST NOT become silent exclusions.
+  an owned source outside a target, an overlapping target membership that is not proven
+  (`SATS-V0-793`), unresolved shared/enabled scheme or app host, a test-target shell build phase,
+  and reflection-driven or generated discovery MUST be explicit frontiers. They MUST NOT become
+  silent exclusions.
 - `SATS-V0-010`: Maestro and non-Swift Appium presence MAY be observed without owning their body
   paths. Their bodies remain outside the Swift graph and MUST add a cross-language frontier.
 - `SATS-V0-011`: Unit, path, import, framework, and frontier ordering MUST be deterministic for fixed
@@ -161,10 +162,9 @@ a complete executable plan. An absent shared scheme or XCUITest app-host edge is
   opts into site-scoped bearing (`SiteScopedFrontiers`): the entry bears on a plan only when the
   plan reaches the unit, when a resolution input (a manifest or project file) is dirty, or when a
   dirty path no plugin owns keeps it under the `AFP-V0-511` reach rule. Site entries are
-  overlapping target membership (on the target that keeps the paths and on each target that
-  loses them; a target that loses every
-  path to an earlier target stays a unit with no paths, so its dependency edges still carry a
-  change to the tests that import it), a test target's
+  an overlapping target membership that is not proven (on each target that compiles the path,
+  `SATS-V0-793`; a target that loses every path to a count limit stays a unit with no paths, so
+  its dependency edges still carry a change to the tests that import it), a test target's
   dynamic-registration pattern, an Xcode test target with no shared scheme (its selection
   already runs the full Swift command), and a non-test target whose files declare XCTest or Swift Testing tests
   (`swift:tests-in-non-test-target`; a `@Test` attribute or an `XCTestCase` subclass counts without a
@@ -203,7 +203,9 @@ a complete executable plan. An absent shared scheme or XCUITest app-host edge is
   path (SwiftPM itself rejects that within one package, so it means the manifest was misread),
   beside the existing `swift:overlapping-target-membership`, which alone also marks a SwiftPM
   target sharing files with an Xcode target or with a target of another package (an outer package
-  pointing a target at a nested package's sources) and is the one site entry `STR-V0-8709` does not count; and
+  pointing a target at a nested package's sources) and is the one site entry `STR-V0-8709` does
+  not count, bare or naming its file (it is raised only for a membership that is not proven,
+  `SATS-V0-793`, which every overlap within one package is); and
   `swift:unresolved-process-launch`, on a SwiftPM target that is a launcher under `SATS-V0-764`,
   whose code uses XCTest's `productsDirectory` to locate a built product, and whose text names no
   executable target or executable product the graph links. A launcher whose text names an
@@ -457,6 +459,53 @@ a complete executable plan. An absent shared scheme or XCUITest app-host edge is
   the declaration until the digest is renewed. Known unknowns: an edit of a script the phase runs
   changes no digest, but that script is a read and bears. Non-goals: accepting the sound entries of
   a file with a defect. Rollback: delete the declaration.
+- `SATS-V0-790`: (proposed 2026-12-22; V1-5845; delivery experimental) A language plugin MAY declare
+  that its build system compiles one file into several targets (`SharedMemberships`). Several units
+  of that plugin MAY then declare one path, as a source or as a test, and the graph MUST record
+  every one of them as an owner. A path that units of two plugins declare, that two units of a
+  plugin without the declaration declare, or that one unit declares twice MUST stay a duplicate
+  owner error. Failure mode: a declaring plugin that shares a path it cannot prove has to raise an
+  entry itself; the graph cannot see it. Non-goals: ownership shared between plugins. Rollback: drop
+  the declaration, and one path has one owner again.
+- `SATS-V0-791`: (proposed 2026-12-22; V1-5845; delivery experimental) A change to a path with
+  several owners MUST select the tests that reach any of them. Every use of a path's owner that
+  decides what a change reaches MUST take all of them: the changed units, the edges a path import or
+  a declared caller adds, the readers of a file, the witness of an observed test, and the changed,
+  covered and explained units of an application flow. Where such a use proves that something cannot
+  matter, each owner needs the proof. A frontier entry whose site is a file with several owners
+  MUST bear. A test of one owner observes the file, so an owner that no test reaches is reported
+  as uncovered only when no owner of the file has a test, or when a file that it alone owns also
+  changed. Failure mode: a use of the first owner alone selects too few tests, or too many, by the
+  order of the units. Known unknowns: the ones of each owner. Rollback: with `SATS-V0-790`.
+- `SATS-V0-792`: (proposed 2026-12-22; V1-5845; delivery experimental) Each Swift target that
+  compiles a file MUST own it, for SwiftPM targets, Xcode targets and a mix of them. A membership
+  the plugin proved raises no entry. The proof is a build file the project lists without a
+  condition, or a literal `path`, `sources` and `exclude` of a manifest the plugin read whole. Each
+  target MUST keep its own identity: a file in two modules is two compilations, and an import
+  resolves to the targets of the module it names, never through a file to that file's other target.
+  Known unknowns: a source setting given on a command line. Non-goals: which declarations of a
+  shared file differ by module. Rollback: keep the first target's membership and raise
+  `swift:overlapping-target-membership` for every shared file.
+- `SATS-V0-793`: (proposed 2026-12-22; V1-5845; delivery experimental) A shared membership that is
+  not proven MUST raise, on each target that compiles the file,
+  `swift:overlapping-target-membership:<count> targets compile <file> (<reasons>): <targets>`, so a
+  plan that reaches any of them is `UNKNOWN` and runs the whole Swift suite. The reasons are:
+  - `platform filter`: the build file carries `platformFilter` or `platformFilters`;
+  - `excluded source setting`: the project sets `EXCLUDED_SOURCE_FILE_NAMES` or
+    `INCLUDED_SOURCE_FILE_NAMES` anywhere;
+  - `configuration file`: a configuration names an `.xcconfig` file that is missing or unreadable,
+    includes another file, sets one of those two names, or lies in a synchronized folder;
+  - `targets of one package`: two SwiftPM targets of one package claim it (`SATS-V0-765`);
+  - `too many targets`: more than 32 targets compile it;
+  - `too many files`: one of its targets lists more paths than a unit may hold.
+
+  Every target still owns the file, except under the last two reasons, where the first target keeps
+  it. An entry names at most 32 targets and counts the others. A target carries at most 64 entries
+  that name a file, and the entry without a name stands for the rest. A character that would end a
+  field or does not print becomes `_`. A synchronized folder, a file reference that is not resolved
+  and a manifest that is not read whole keep their entry for the whole plugin. Failure mode: one
+  source setting for a single target makes every shared file of the project unproven. Non-goals:
+  evaluating a filter, a setting or an included configuration file. Rollback: with `SATS-V0-792`.
 
 ## Detection and known unknowns
 
@@ -491,11 +540,11 @@ path reaching multiple provider units; cross-provider dependency edges; digest a
 duplicate behavior; provider-specific witnesses, exclusions, and unknowns; and how a step binding in
 one host language relates to a feature/flow. Until then these files stay unclaimed and widen scope.
 
-Swift itself exposes a second seam limitation: one `.swift` file can be compiled into several
-SwiftPM/Xcode targets, while `Graph` permits exactly one owning unit. The adapter deterministically
-keeps one membership, reports `swift:overlapping-target-membership`, and leaves scope unknown. A
-future multi-membership solution needs the same fan-out and witness semantics; this slice does not
-widen `Language`, `Unit`, or `Graph`.
+Swift itself exposed a second seam limitation: one `.swift` file can be compiled into several
+SwiftPM/Xcode targets, while `Graph` permitted exactly one owning unit. `SATS-V0-790` to
+`SATS-V0-793` propose the answer for targets of one plugin: each target owns the file, and only a
+membership that is not proven leaves scope unknown. Ownership shared between two plugins stays the
+open decision above.
 
 ## Trust boundary, limits, and failure behavior
 
@@ -545,7 +594,7 @@ Go/Python behavior remain unchanged.
 | `SATS-V0-762` | `Units` in `internal/liveverify/affected/swift/swift.go`; `unownedUnknown` in `internal/liveverify/affected/select.go` | `TestSwiftPMTargetIsTheRunnableMixedFrameworkUnit`, `TestFrontierReachHoldsForUnownedPaths_AFPV0511`, seam conformance, `TestUnindexedSwiftFixtureReaders_AFPV09310` |
 | `SATS-V0-763` | `placeSwiftTargets` in `internal/sessiontest/plan.go`; `swiftFilter` in `internal/sessiontest/run.go` | `TestSwiftTargetSelection_SATSV0763` |
 | `SATS-V0-764` | `SiteScopedFrontiers` in `internal/liveverify/affected/swift/frontier_reach.go`; `frontierUnknowns` in `internal/liveverify/affected/select.go`; `observePackage`/`materialize` in `internal/liveverify/affected/swift/swift.go` | `TestSiteScopedFrontiersBearOnlyWhenReached_SATSV0764`, `TestCrossRepositoryPackageIsANamedFrontier_SATSV0761`, `TestFrontierReachHoldsForUnownedPaths_AFPV0511` |
-| `SATS-V0-765` | `claimPaths` and `linkExecutables` in `internal/liveverify/affected/swift/swift.go`; `testSwiftWholePackages` in `cmd/corvint/test.go` | `TestPackageWideEntries_SATSV0765`, `TestCrossPackageOverlapIsNotPackageWide_SATSV0765`, `TestPackageOverlapSurvivesAnEarlierOuterClaim_SATSV0765` |
+| `SATS-V0-765` | `shareMemberships` in `internal/liveverify/affected/swift/shared_membership.go`; `linkExecutables` in `internal/liveverify/affected/swift/swift.go`; `testSwiftWholePackages` in `cmd/corvint/test.go` | `TestPackageWideEntries_SATSV0765`, `TestCrossPackageOverlapIsNotPackageWide_SATSV0765`, `TestPackageOverlapSurvivesAnEarlierOuterClaim_SATSV0765` |
 | `SATS-V0-766` | `describePackage`, `runDescribe` and `ToolchainIdentity` in `internal/liveverify/affected/swift/describe.go`; `describeSandbox` in `describe_darwin.go` and `describe_other.go` | `TestDescribeEnvironmentAndCancellation_SATSV0766`, `TestDescribeRefusedWithoutSandbox_SATSV0766`, `TestDescribedPackage_SATSV0766`, `TestDescribeLeavesRepositoryUnmodified_SATSV0766`, `TestDescribeFailureFallsBack_SATSV0766`, `TestDescribedManifestReadsStayUnresolved_SATSV0766`, `TestDescribeTimeoutKillsTheProcessGroup_SATSV0766`, `TestDescribeKillsTheProcessGroupOnSuccess_SATSV0766`, `TestProcessRunningSeesZombiesAsStopped_SATSV0766`, `TestDescribeRunsWithoutTheCallersTerminal_SATSV0766`, `TestDescribeManifestChildrenStopAtTheCPULimit_SATSV0766`, `TestToolchainIdentityKeysTheCompilerBehindTheShim_SATSV0766`, `TestDescribeCannotWriteTheXcrunCache_SATSV0766`, `TestDescribeReadsOnlyMobileDeviceBelowLibraryApple_SATSV0766` (both macOS) |
 | `SATS-V0-770` | `nonSwiftTarget` and `packageTargetRoot` in `internal/liveverify/affected/swift/swift.go`; `observeProject` there; `linkDeclared`, `linkProducts`, `mergeRepeated`, `places` and `macroTargets` in `declared_dependencies.go` | `TestCFamilyTargetsKeepDependencyEdges_SATSV0770`, `TestCFamilyTargetUncertaintyStaysUnknown_SATSV0770`, `TestObjectiveCTestTargetIsANamedFrontier_SATSV0770`, `TestLocalPackageProductsReachTheirTargets_SATSV0770`, `TestUnplacedDependencyIsANamedFrontier_SATSV0770`, `TestSwiftTargetDependenciesArePlaced_SATSV0770`, `TestDescribedProductsPlaceDependencies_SATSV0770`, `TestXcodeDependenciesArePlaced_SATSV0770`, `TestTargetsUseSwiftPMDefaultDirectories_SATSV0770`, `TestAMissingTargetDirectoryIsNotEmpty_SATSV0770`, `TestCFamilyLaunchersReachTheExecutable_SATSV0770`, `TestUnreadableCFamilySourceIsANamedFrontier_SATSV0770`, `TestUnreadProductsReachTheirDependents_SATSV0770`, `TestDescribedDependencyOnUnreadProducts_SATSV0770`, `TestDescribeFallbackReachesUnreadProducts_SATSV0770`, `TestMacroTargetsPassDependenciesOn_SATSV0770`, `TestUnresolvedLauncherIsReachedByExecutables_SATSV0770`, `TestUnreadableLauncherIsPluginWide_SATSV0770`, `TestCommentedOutsidePackageIsNamed_SATSV0770`, `TestXcodeTargetWithoutSwiftKeepsTheChain_SATSV0770`, `TestXcodeObjectiveCUncertaintyIsNamed_SATSV0770`, `TestXcodeCFamilySourcesAreCanonical_SATSV0770`, `TestRepeatedPackageTargetsAreOneUnit_SATSV0770`, `TestXcodeProductsAreMatchedByFileName_SATSV0770` |
 | `SATS-V0-771` | `possibleReaders` in `internal/liveverify/affected/cfamily/cfamily.go`; `frontierUnknowns` in `internal/liveverify/affected/select.go` | `TestLinkGraphFrontierNamesItsPossibleReader_SATSV0771`, `TestNoTextRemovesTheLinkGraphFrontier_SATSV0771`, `TestPossibleReadersAreBounded_SATSV0771`, `TestPossibleReadersSurviveTheGraphCache_SATSV0771` |
@@ -555,3 +604,7 @@ Go/Python behavior remain unchanged.
 | `SATS-V0-775` | `sandboxed`, `declaredInputs`, `undeclaredNames` and `linkRunScriptPhases` in `internal/liveverify/affected/swift/run_script_phases.go`; `dictionary` in `project_plist.go` | `TestProvenRunScriptPhaseBearsOnlyOnItsInputs_SATSV0775`, `TestProvenRunScriptPhaseDoesNotCoverAnother_SATSV0775`, `TestProvenRunScriptPhaseBearsOnAListingAboveAnInput_SATSV0775`, `TestPlistReader_SATSV0775` |
 | `SATS-V0-776` | `linkRunScriptPhases` in `internal/liveverify/affected/swift/run_script_phases.go`; `ResolutionInput` in `frontier_reach.go` | `TestDeclaredRunScriptPhaseBearsOnlyOnItsReads_SATSV0776` |
 | `SATS-V0-777` | `readPhaseDeclaration` in `internal/liveverify/affected/swift/run_script_phases.go` | `TestDefectiveRunScriptDeclarationNarrowsNothing_SATSV0777`, `TestDeclaredRunScriptPhaseOfANestedProject_SATSV0777` |
+| `SATS-V0-790` | `SharedMemberships` in `internal/liveverify/affected/unit.go`; `admit`, `sharesPath` and `OwnersOf` in `internal/liveverify/affected/graph.go` | `TestSharedPathNeedsTheDeclaration_SATSV0790`, `TestSiteInASharedPathStaysOpen_SATSV0790` |
+| `SATS-V0-791` | `seed` in `internal/liveverify/affected/select.go`; `resolvePathImports` and `callerEdges` in `graph.go`; `DriversRunning` in `testselection.go`; `coverageGap` in `uncovered.go`; `WitnessResolves` in `affectedcheck/witness.go`; `changedUnits` and `reach` in `internal/appflows/impact.go` | `TestDriversRunEveryOwnerOfASharedPath_SATSV0791`, `TestEveryOwnerKeepsATest_SATSV0791`, `TestReachFollowsEveryOwner_SATSV0791`, `TestReaderOfASharedPathIsFollowed_SATSV0791`, `TestSharedPathIsCoveredByATestOfAnyOwner_SATSV0791`, `TestSharedPathKeepsEdgesOfEveryUnit_SATSV0791`, `TestSharedPathSelectsTheTestsOfEveryUnit_SATSV0791`, `TestSharedTestFileSelectsEveryTestUnit_SATSV0791`, `TestWitnessResolvesThroughEveryOwner_SATSV0791` |
+| `SATS-V0-792` | `shareMemberships` in `internal/liveverify/affected/swift/shared_membership.go`; `SharedMemberships` in `frontier_reach.go` | `TestImportOfASharedFileResolvesToTheNamedModule_SATSV0792`, `TestSharedFileAcrossBuildSystems_SATSV0792`, `TestSharedFileSelectsTheTestsOfBothTargets_SATSV0792`, `TestSharedTestFileSelectsBothTargets_SATSV0792` |
+| `SATS-V0-793` | `membershipConditions`, `overlapEntry`, `platformCondition` and `sourceSettingsCondition` in `internal/liveverify/affected/swift/shared_membership.go` | `TestNamedOverlapsAreBounded_SATSV0793`, `TestOverlapEntryIsPlainText_SATSV0793`, `TestReadConfigurationFileIsNoCondition_SATSV0793`, `TestSynchronizedFolderKeepsTheWholeSuite_SATSV0793`, `TestTooManyFilesKeepTheFirstOwner_SATSV0793`, `TestTooManySharedTargetsKeepTheWholeSuite_SATSV0793`, `TestUnprovenSharedMembershipKeepsTheWholeSuite_SATSV0793` |

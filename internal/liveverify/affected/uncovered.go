@@ -1,7 +1,10 @@
 // SPDX-License-Identifier: Apache-2.0
 package affected
 
-import "strings"
+import (
+	"slices"
+	"strings"
+)
 
 // CoverageUnproven is implemented by a plugin whose rules leave consumers of a
 // unit it cannot model (SLF-V1-002, SLF-V1-004): given a changed unit and the
@@ -24,9 +27,17 @@ func (graph *Graph) coverageGap(id string, seed Witness, reached map[string]Witn
 	// input. Reader membership must be recomputed for every path it owns.
 	paths := []string{seed.DirtyPath}
 	for _, file := range dirty {
-		if graph.owner[file] == id && file != seed.DirtyPath {
+		if graph.ownedBy(file, id) && file != seed.DirtyPath {
 			paths = append(paths, file)
 		}
+	}
+	// SATS-V0-791: a test of another owner observes a shared path and nothing
+	// of a path this unit alone declares, so shared paths count only when the
+	// unit has no dirty path of its own.
+	shared := func(path string) bool { return len(graph.coOwners[path]) != 0 }
+	onlyShared := !slices.ContainsFunc(paths, func(path string) bool { return !shared(path) })
+	if !onlyShared {
+		paths = slices.DeleteFunc(paths, shared)
 	}
 	observer, skipped := false, false
 	callers := map[string]bool{id: true}
@@ -87,6 +98,14 @@ func (graph *Graph) coverageGap(id string, seed Witness, reached map[string]Witn
 			pending = append(pending, unit)
 		}
 	}
+	if onlyShared {
+		// The other owners' witness may name another path they own.
+		for _, file := range paths {
+			for _, owner := range graph.OwnersOf(file) {
+				add(owner)
+			}
+		}
+	}
 	// With one dirty path every reached witness already names that input.
 	// Multiple inputs can hide relevant readers behind another witness, so
 	// only that case needs independent membership discovery.
@@ -110,7 +129,7 @@ func (graph *Graph) coverageGap(id string, seed Witness, reached map[string]Witn
 		}
 	}
 	for unit, witness := range reached {
-		if witness.DirtyPath == seed.DirtyPath || graph.owner[witness.DirtyPath] == id {
+		if (witness.DirtyPath == seed.DirtyPath || graph.ownedBy(witness.DirtyPath, id)) && (onlyShared || !shared(witness.DirtyPath)) {
 			add(unit)
 		}
 	}
