@@ -2062,7 +2062,8 @@ command `vite`.
   root.
 - A script of a `package.json`, and a string of a field that is not on its manifest data list,
   starts in the folder of that file. A text in any other file starts at the root.
-- `cd FOLDER && COMMAND`, with a plain path down and one command, starts in that folder.
+- In a `package.json`, `cd FOLDER && COMMAND`, with a plain path down and one command, starts in
+  that folder. Any other file may have changed the folder before, so there it starts at the root.
 - A text starts at the root when it holds `..`, `$`, `%`, `~`, a backtick or an absolute path, but
   for the path of a program in `node_modules` and the value of `--coverageDirectory`,
   `--coverage.reportsDirectory`, `--outputFile` or `--cacheDirectory`. It does so too when a package
@@ -2076,9 +2077,11 @@ command `vite`.
 
 Limits, none of them proven: a run typed by hand or held outside the repository; a runner started
 under another name, such as by a framework's own command or a wrapper; a name built from parts or
-variables, or split over two lines by a `\`; a file that `TJAA-V0-1188` does not read. A `cd` on a
-line of its own and a `working-directory` are not followed. Such a run counts as one at the root,
-which keeps more tests.
+variables, or split over two lines by a `\`; a file that `TJAA-V0-1188` does not read; a program
+that starts others in a way outside the closed list; a module that only holds a command for another
+tool, such as `lint-staged.config.js`, `.lintstagedrc.js` or `package-scripts.js`. A `cd` on a line
+of its own and a `working-directory` are not followed. Such a run counts as one at the root, which
+keeps more tests.
 
 ### Closed lists of TJAA-V0-1188 (V1-5844)
 

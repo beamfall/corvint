@@ -151,15 +151,12 @@ func startFolder(named func(string) bool, text, folder string) string {
 }
 
 // jsonStarts reads the strings of a JSON file: of a package.json its scripts and the fields of
-// tools, and of any other file every value.
+// tools, and of any other file every value. Only a package.json tells the folder it starts in.
 func jsonStarts(named func(string) bool, name, body string) []string {
 	if !named(body) {
 		return nil
 	}
-	folder, manifest := ".", path.Base(name) == "package.json"
-	if manifest {
-		folder = path.Dir(name)
-	}
+	manifest := path.Base(name) == "package.json"
 	texts, err := jsonTexts(body)
 	if err != nil {
 		return []string{"."}
@@ -169,39 +166,39 @@ func jsonStarts(named func(string) bool, name, body string) []string {
 		if text.key || !named(text.text) || manifest && manifestData[text.field] {
 			continue
 		}
-		folders = append(folders, startFolder(named, text.text, folder))
+		if !manifest {
+			return []string{"."}
+		}
+		folders = append(folders, startFolder(named, text.text, path.Dir(name)))
 	}
 	return folders
 }
 
 // commandFileStarts reads a shell, YAML, Make, Docker, TOML or other file line by line, without the
-// comments and the lines that only name something.
+// comments and the lines that only name something. Another line or a setting may have changed the
+// folder before, so a command counts as a start at the root, also behind a cd of its own.
 func commandFileStarts(named func(string) bool, name, body string) []string {
 	kind := commandFileKind(name, body)
 	lines := withoutComments(kind, name, strings.Split(body, "\n"))
 	for index, line := range lines {
 		lines[index] = strings.TrimRight(line, " \t\r")
 	}
-	var folders []string
 	for index, line := range lines {
 		if !named(line) {
 			continue
 		}
-		text, command := line, true
+		command := true
 		switch kind {
 		case yamlText:
-			text, command = yamlCommand(lines, index)
+			_, command = yamlCommand(lines, index)
 		case makeText:
 			command = line != strings.TrimLeft(line, " \t") || !makeLabel.MatchString(line)
-			text = strings.TrimLeft(line, " \t@+-")
-		case dockerText:
-			text = strings.TrimPrefix(line, "RUN ")
 		}
 		if command {
-			folders = append(folders, startFolder(named, text, "."))
+			return []string{"."}
 		}
 	}
-	return folders
+	return nil
 }
 
 // moduleStartsRunner reports a module that names the runner in a string and starts programs, or that

@@ -66,7 +66,14 @@ func TestRunStartedAboveAFoundConfig_V1_5844(t *testing.T) {
 		"module":             {runners: runnerJest, files: map[string]string{"scripts/run.mjs": "import { spawnSync } from 'node:child_process';\nspawnSync('npx', ['jest']);\n"}},
 		"module interface":   {runners: runnerJest, files: map[string]string{"scripts/run.js": "const { runCLI } = require('@jest/core');\nrunCLI({}, ['.']);\n"}},
 		"toml":               {runners: runnerJest, files: map[string]string{"mise.toml": "[tasks]\ntest = \"npx jest\"\n"}},
-		"over long script":   {runners: runnerJest, files: map[string]string{"scripts/all.sh": strings.Repeat("echo nothing here\n", 1<<18)}},
+		"make after a cd":    {runners: runnerJest, files: map[string]string{"packages/Makefile": "test:\n\tcd web && npx jest\n"}},
+		"shell after a cd":   {runners: runnerJest, files: map[string]string{"scripts/test.sh": "cd packages\ncd web && npx jest\n"}},
+		"docker after a cd":  {runners: runnerJest, files: map[string]string{"Dockerfile": "FROM node\nWORKDIR /src/packages\nRUN cd web && npx jest\n"}},
+		"json after a cd":    {runners: runnerJest, files: map[string]string{".vscode/tasks.json": `{"tasks":[{"command":"cd web && npx jest","options":{"cwd":"packages"}}]}`}},
+		"workflow in a folder": {runners: runnerJest, files: map[string]string{".github/workflows/ci.yml": "on: push\njobs:\n  test:\n    runs-on: ubuntu-latest\n" +
+			"    steps:\n      - working-directory: packages\n        run: cd web && npx jest\n"}},
+		"workflow goes there first": {runners: runnerJest, files: map[string]string{".github/workflows/ci.yml": workflow + "cd packages/web && npx jest\n"}},
+		"over long script":          {runners: runnerJest, files: map[string]string{"scripts/all.sh": strings.Repeat("echo nothing here\n", 1<<18)}},
 	} {
 		for _, runner := range []string{runnerVitest, runnerJest} {
 			if row.runners != "" && row.runners != runner {
@@ -111,7 +118,6 @@ func TestNoRunAboveAFoundConfig_V1_5844(t *testing.T) {
 		"quiet npx":                    {files: map[string]string{"packages/web/package.json": `script:"test":"npx --no-install RUNNER"`}},
 		"build before":                 {runners: runnerJest, files: map[string]string{"packages/web/package.json": `script:"test":"npm run build --if-present && jest"`}},
 		"names only":                   {files: map[string]string{".github/workflows/ci.yml": workflow + "npm --prefix packages/web test\n", "packages/web/package.json": `script:"test":"RUNNER"`}},
-		"workflow goes there first":    {runners: runnerJest, files: map[string]string{".github/workflows/ci.yml": workflow + "cd packages/web && npx jest\n"}},
 		"comment":                      {files: map[string]string{"scripts/test.sh": "#!/bin/sh\n# not npx RUNNER\nnpm --prefix packages/web test\n", "packages/web/package.json": `script:"test":"RUNNER"`}},
 		"other names":                  {runners: runnerJest, files: map[string]string{"package.json": `script:"lint":"eslint --plugin eslint-plugin-jest . && babel-jest x"`}},
 		"globals and types":            {runners: runnerJest, files: map[string]string{"src/a.test.ts": "import { jest } from '@jest/globals';\nimport './a';\njest.fn();\n", "packages/web/src/spawn.ts": "import { spawn } from 'node:child_process';\nexport { spawn };\n"}},
