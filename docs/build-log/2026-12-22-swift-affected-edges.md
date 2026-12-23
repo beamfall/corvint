@@ -179,3 +179,7 @@ preview directory and showed:
 - The `BeamfallWatchCore` change also bears `swift:overlapping-target-membership`.
 
 Narrowing those two entries is separate work; this change leaves both rules alone.
+
+2026-12-23: the owner accepted `SATS-V0-770` and a second readable framework in `SATS-V0-766`,
+`Mercury.framework`, which `xcodebuild` also loads. The profile now reads those two and nothing else
+below `/Library/Apple`.

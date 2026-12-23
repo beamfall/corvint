@@ -33,11 +33,12 @@ func describeSupported() bool {
 // directory and the toolchain: the system, the developer tools, the Xcode
 // license preferences, the dyld and xcode-select state under /private/var/db,
 // xcrun's lookup cache, without which each xcrun call rescans the developer
-// directory, and the one framework xcodebuild loads from below /Library/Apple.
+// directory, and the two frameworks xcodebuild loads from below /Library/Apple.
 const describeSystemReadable = `(literal "/") (subpath "/System") (subpath "/usr") (subpath "/bin") (subpath "/sbin") (subpath "/dev") ` +
 	`(subpath "/Library/Developer") (subpath "/Library/Preferences") (subpath "/private/var/db") ` +
 	`(regex #"^/private/var/folders/[^/]+/[^/]+/T/xcrun_db$") ` +
-	`(subpath "/Library/Apple/System/Library/PrivateFrameworks/MobileDevice.framework")`
+	`(subpath "/Library/Apple/System/Library/PrivateFrameworks/MobileDevice.framework") ` +
+	`(subpath "/Library/Apple/System/Library/PrivateFrameworks/Mercury.framework")`
 
 // describeSandbox wraps describe in a sandbox that denies the network, any
 // write outside work and any read of file contents outside work, the

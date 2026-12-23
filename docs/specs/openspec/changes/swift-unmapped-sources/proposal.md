@@ -7,8 +7,9 @@ Owning capability spec: `docs/specs/swift-affected-test-understanding-v0.md`, pr
 Requirement IDs this change adds: SATS-V0-772 and SATS-V0-773
 Requirement IDs this change modifies: SATS-V0-764, whose unmapped-source sentence gains a pointer to
 the declaration it already allows for
-Owner answers this change implements: none yet; the ticket's acceptance criteria are the input
-Intent status: proposed (written 2026-12-22; only the owner can accept it)
+Owner answers this change implements: owner answer 2026-12-22, which accepted SATS-V0-772 and
+SATS-V0-773; the ticket's acceptance criteria were the input
+Intent status: accepted 2026-12-22 by the owner (written 2026-12-22)
 Delivery status: experimental (tasks 2.1 and 2.2; the measurement of task 3.1 is open)
 Written before dispatch: yes. The proposal and requirement text were committed before the code.
 

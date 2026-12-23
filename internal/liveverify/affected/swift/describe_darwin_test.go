@@ -247,16 +247,22 @@ func TestDescribeCannotWriteTheXcrunCache_SATSV0766(t *testing.T) {
 }
 
 // SATS-V0-766: below /Library/Apple the profile lets describe read
-// MobileDevice.framework, which xcodebuild loads, and nothing beside it.
-func TestDescribeReadsOnlyMobileDeviceBelowLibraryApple_SATSV0766(t *testing.T) {
+// MobileDevice.framework and Mercury.framework, which xcodebuild loads, and
+// nothing beside them.
+func TestDescribeReadsOnlyTwoFrameworksBelowLibraryApple_SATSV0766(t *testing.T) {
 	const read = `exec /bin/cat "$name" > /dev/null`
 	const frameworks = "/Library/Apple/System/Library/PrivateFrameworks/"
 	const property = ".framework/Resources/Info.plist"
-	if _, err := os.ReadFile(frameworks + "MobileDevice" + property); err != nil {
-		t.Skipf("no MobileDevice.framework on this host: %v", err)
-	}
-	if err := inDescribeSandbox(t, read, frameworks+"MobileDevice"+property); err != nil {
-		t.Errorf("the sandbox refused to read MobileDevice.framework: %v", err)
+	allowed := map[string]bool{}
+	for _, name := range []string{"MobileDevice", "Mercury"} {
+		file := frameworks + name + property
+		allowed[file] = true
+		if _, err := os.ReadFile(file); err != nil {
+			t.Skipf("no %s.framework on this host: %v", name, err)
+		}
+		if err := inDescribeSandbox(t, read, file); err != nil {
+			t.Errorf("the sandbox refused to read %s.framework: %v", name, err)
+		}
 	}
 	files, err := filepath.Glob(frameworks + "*" + property)
 	if err != nil {
@@ -264,7 +270,7 @@ func TestDescribeReadsOnlyMobileDeviceBelowLibraryApple_SATSV0766(t *testing.T) 
 	}
 	siblings := 0
 	for _, file := range files {
-		if _, err := os.ReadFile(file); err != nil || file == frameworks+"MobileDevice"+property {
+		if _, err := os.ReadFile(file); err != nil || allowed[file] {
 			continue
 		}
 		siblings++
@@ -273,7 +279,7 @@ func TestDescribeReadsOnlyMobileDeviceBelowLibraryApple_SATSV0766(t *testing.T) 
 		}
 	}
 	if siblings == 0 {
-		t.Skip("no other framework beside MobileDevice.framework on this host")
+		t.Skip("no other framework beside the two on this host")
 	}
 }
 
