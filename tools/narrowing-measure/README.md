@@ -36,6 +36,11 @@ complete receipt counts and the report states the other as `run-evidence-superse
 refused as `run-evidence-partial` and need a new store: two complete runs of one manifest, and a
 failure or timeout before the cut that the complete run does not show.
 
+Limit: a run stopped by its total time budget records its units as `NOT_RUN`, so a failure seen before
+the stop is not in the receipt. A complete rerun then replaces it, and `agreement` counts that pull
+request. Only `agreement` is affected, never the release decision. Read the first run's log before
+you rerun a budget stop.
+
 After the measurement:
 
 - `replay` writes the selection size of each PR (NMS-V1-010). It is not miss evidence. It reports
