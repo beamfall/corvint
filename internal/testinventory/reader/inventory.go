@@ -80,10 +80,13 @@ type Lister struct {
 	Extra   jsontext.Value `json:",embed"`
 }
 
-// Receipt is the identity of a lister's own listing receipt.
+// Receipt is the identity of a lister's own listing receipt. Membership says which part of a config
+// its file does not prove and what decided the listed tests instead; it is absent when the config
+// file proves them (Playwright: TJAA-V0-1164).
 type Receipt struct {
 	Profile      string         `json:"profile"`
 	SourceDigest string         `json:"sourceDigest"`
+	Membership   string         `json:"membership,omitzero"`
 	Extra        jsontext.Value `json:",embed"`
 }
 

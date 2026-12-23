@@ -724,14 +724,16 @@ func parsePlaywrightConfig(configPath, source string) ([]PlaywrightProject, stri
 	if err != nil {
 		return nil, "", []PlaywrightUnknown{selectionUnknown(PlaywrightUnknownConfigSyntax, "config tokenization failed")}
 	}
-	object, ok := playwrightConfigObject(clean)
-	if !ok {
-		return nil, "", []PlaywrightUnknown{selectionUnknown(PlaywrightUnknownConfigSyntax, "exported config is not one static object")}
+	export := readPlaywrightExport(clean)
+	if detail := export.failure + export.spread; detail != "" {
+		return nil, "", []PlaywrightUnknown{selectionUnknown(PlaywrightUnknownConfigSyntax, detail)}
 	}
-	properties, ok := playwrightObjectProperties(object)
-	if !ok {
-		return nil, "", []PlaywrightUnknown{selectionUnknown(PlaywrightUnknownConfigSyntax, "top-level config object is dynamic")}
-	}
+	return parsePlaywrightProperties(configPath, clean, export.properties)
+}
+
+// parsePlaywrightProperties reads the projects and global testDir of a comment-stripped config
+// from its top-level properties.
+func parsePlaywrightProperties(configPath, clean string, properties map[string]string) ([]PlaywrightProject, string, []PlaywrightUnknown) {
 	uses := []string{properties["use"]}
 	if items, ok := playwrightArrayItems(properties["projects"]); ok {
 		for _, item := range items {
@@ -751,7 +753,7 @@ func parsePlaywrightConfig(configPath, source string) ([]PlaywrightProject, stri
 			globalTestDir = joined
 		}
 	}
-	for _, member := range []string{"grep", "grepInvert", "testMatch", "tsconfig"} {
+	for _, member := range playwrightRefusedMembers {
 		if _, exists := properties[member]; exists {
 			unknown = append(unknown, selectionUnknown(PlaywrightUnknownConfigSyntax, "global "+member+" is outside the static project subset"))
 		}
@@ -1674,12 +1676,10 @@ func playwrightRegexLiteral(raw string) (pattern, flags string, ok bool) {
 	return "", "", false
 }
 
-func playwrightConfigObject(source string) (string, bool) {
-	export := regexp.MustCompile(`(?m)^[\t ]*export[\t ]+default\b`).FindStringIndex(source)
-	if export == nil {
-		return "", false
-	}
-	rest := strings.TrimSpace(source[export[1]:])
+// playwrightConfigObject returns the object literal that exported, the code after a config's export
+// operator, is: directly or as the sole argument of `defineConfig(`, with nothing after it.
+func playwrightConfigObject(exported string) (string, bool) {
+	rest := strings.TrimSpace(exported)
 	if strings.HasPrefix(rest, "defineConfig") && len(rest) > len("defineConfig") && (rest[len("defineConfig")] == '(' || unicode.IsSpace(rune(rest[len("defineConfig")]))) {
 		rest = rest[len("defineConfig"):]
 		open := strings.IndexByte(rest, '(')

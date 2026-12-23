@@ -1861,6 +1861,37 @@ with its reason.
   `TestDirtyJSONImportKeepsTheImporter_V1_4683`. Rollback: return `INBOUND` for every reason and
   drop the site record; the plan names every bearing entry again.
 
+- `TJAA-V0-1162`: (accepted 2026-12-22 by the owner; V1-5843) A Playwright config without `export default` MAY export
+  its object with one top-level `module.exports =` statement, of an object literal or one
+  `defineConfig({...})`, and is then read as the `export default` form is. A second use of `module`
+  or `exports`, an ES export beside it, `eval`, `arguments`, an escaped identifier, an assignment
+  that may not run, or a `default` key (Playwright loads that member instead) MUST leave the config
+  unresolved. A config with `export default` is read as before.
+- `TJAA-V0-1163`: (accepted 2026-12-22 by the owner; V1-5843) A top-level spread of the exported object is accepted
+  only when it cannot decide test membership. The membership keys are those the profile reads for it:
+  `projects`, `testDir`, `testIgnore`, `grep`, `grepInvert`, `testMatch` and `tsconfig`, and in a
+  CommonJS config `default`. The content is proven for an object literal and for a top-level
+  `const NAME = {...}` whose name the file otherwise only spreads into the exported object. Every
+  membership key a proven spread sets, and every membership key when the content is not proven, MUST
+  be set again by a later literal key. Otherwise the config stays unresolved, and the detail and the
+  frontier site MUST name the spread and the keys. A `grep`, `grepInvert`, `testMatch` or `tsconfig`
+  literal is itself refused, so a spread without proven content always leaves the config unresolved.
+  A spread inside another key, such as `use`, is outside this rule.
+- `TJAA-V0-1164`: (accepted 2026-12-22 by the owner; V1-5843) `corvint inventory refresh` runs `playwright test --list`
+  itself, in the tree it binds. When a top-level spread (`TJAA-V0-1163`) is all that keeps the config
+  from being static, refresh reads each project's name, `testDir`, `testMatch` and `testIgnore` from
+  the `config.projects` of that listing, and the inventory receipt and the command's output MUST say so
+  in `membership`, naming the spread. The literal keys beside the spread MUST still be static. A
+  listing that reports no projects, a duplicate project name, a `testDir` outside the repository, no
+  `testMatch` or an unsupported matcher is refused, and the listing MUST still name exactly the files
+  those projects select in the bound sources. A listing the caller supplies (`TJAA-V0-019`) never
+  decides membership. Known limit: a listing does not report a global `grep`, so one that a spread
+  hides is refused when it leaves out a whole file of a project and is not seen otherwise.
+  Evidence: `playwright_config_export_test.go`, `playwright_own_list_test.go`,
+  `TestTIVV1004PlaywrightListerSpreadBase`. Rollback: call `PlaywrightDiscoveryFromList` from the
+  Playwright lister and drop `playwright_own_list.go` (`1164`); read the exported object with
+  `playwrightExportDefault` alone (`1162`, `1163`).
+
 ## Opt-in Playwright project profile
 
 `corvint affected --playwright-config PATH --playwright-discovery FILE` emits `playwright-affected/0`; it does not alter the
@@ -2237,6 +2268,9 @@ persisted; run-identity documents carrying `corvint-test-closure/0` digests are 
 | `TJAA-V0-600` (V1-3933) | `TestPlaywrightUseShorthandProperty_V13933` in `playwright_shorthand_v13933_test.go` (non-identity shorthand keeps identities; identity shorthand stays unresolved and named) | experimental; reporter repository `NOT_OBSERVED` |
 | `TJAA-V0-960` (V1-2533) | `TestGeneralAdapterJSConfigAliasesAndAllowJs_V12533` in `alias_jsconfig_v12533_test.go`; `aliasConfigFile`, `readTypeScriptAliases` and `resolveTypeScriptAliases` in `playwright_aliases.go`; `observedName` and the alias-config loop in `typescript.go` | experimental |
 | `TJAA-V0-1161` (V1-4999, V1-4686, V1-4691, V1-4683) | `TestFrontierDirections_TJAA_V0_1161`, `TestRunnableUnits_TJAA_V0_1161`, `TestFrontierSiteRecordIsComplete_TJAA_V0_1161`, `TestConfigurationTextCopiesAreNotConfigurations_TJAA_V0_1161`, `TestDirtyJSONImportKeepsTheImporter_V1_4683` in `frontier_direction_test.go`; `FrontierDirection`, `RunnableUnit` in `frontier_reach.go`; `frontierSiteRecord`, `configExtension` in `typescript.go` | experimental |
+| `TJAA-V0-1162` (V1-5843) | `TestPlaywrightModuleExports_TJAA_V0_1162`, `TestPlaywrightModuleExportsRefusals_TJAA_V0_1162` in `playwright_config_export_test.go`; `playwrightConfigExport` in `playwright_config_export.go` | proposed |
+| `TJAA-V0-1163` (V1-5843) | `TestPlaywrightSpreadResolved_TJAA_V0_1163`, `TestPlaywrightSpreadUnresolved_TJAA_V0_1163`, `TestPlaywrightGlobalHookThroughSpread_TJAA_V0_1163` in `playwright_config_export_test.go`; `readPlaywrightExport`, `playwrightSpreadContent` in `playwright_config_export.go` | proposed |
+| `TJAA-V0-1164` (V1-5843) | `TestPlaywrightOwnListMembership_TJAA_V0_1164`, `TestPlaywrightOwnListKeepsStaticMembership_TJAA_V0_1164`, `TestPlaywrightOwnListRefusals_TJAA_V0_1164` in `playwright_own_list_test.go`; `TestTIVV1004PlaywrightListerSpreadBase` (`internal/testinventory`); `PlaywrightDiscoveryFromOwnList` in `playwright_own_list.go` | proposed |
 | `TJAA-V0-871` (V1-3612) | `TestJSXQuoteAfterLessThanIsALiteral_V13612` in `jsx_less_than_v13612_test.go` (a quoted type argument and a comparison after `<` build the edge; a quote after `>` in JSX text still raises `typescript:unparsed-source`) | experimental |
 | `TJAA-V0-622` (V1-5183) | `TestJSONModulePathsAreCandidateReads_TJAA_V0_622` in `json_module_tokens_test.go` (valid, invalid and escaped-slash config modules select the importing test for the fixture they name and not for a sibling); `jsonModuleTokens`, `mergeDataTokens`; the beamfall-web-data oracle case is recorded in `docs/build-log/2026-11-09-affprec2.md` as NOT_RUN on this host | experimental |
 | independent real-repository recall | 2026-08-29 build-log evidence | observed |

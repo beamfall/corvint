@@ -536,7 +536,8 @@ func listJest(ctx context.Context, input listInput, instance Declared) (listing,
 // bound to the commit, the config bytes and the source digest (TJAA-V0-019),
 // which refuses a filtered, sharded or erroneous listing and one whose files
 // the config does not select, and names each test by project, describe
-// titles and title (CTI-V1-005).
+// titles and title (CTI-V1-005). A config whose membership only a top-level
+// spread hides is read from the listing's own projects (TJAA-V0-1164).
 func listPlaywright(ctx context.Context, input listInput, instance Declared) (listing, error) {
 	bin, err := nodeBin(input, instance.Root, "playwright")
 	result := listing{command: []string{"node_modules/.bin/playwright", "test", "--list", "--reporter=json", "--config=" + relativeTo(instance.Root, instance.Config)}}
@@ -549,7 +550,7 @@ func listPlaywright(ctx context.Context, input listInput, instance Declared) (li
 		return result, err
 	}
 	out = jsonPayload(out, '{')
-	raw, err := typescript.PlaywrightDiscoveryFromList(input.Root, instance.Config, input.Commit, out)
+	raw, membership, err := typescript.PlaywrightDiscoveryFromOwnList(input.Root, instance.Config, input.Commit, out)
 	if err != nil {
 		return result, fmt.Errorf("playwright-discovery/0: %v", err)
 	}
@@ -557,7 +558,7 @@ func listPlaywright(ctx context.Context, input listInput, instance Declared) (li
 	if err := json.Unmarshal(raw, &receipt); err != nil {
 		return result, err
 	}
-	result.receipt = &Receipt{Profile: receipt.Profile, SourceDigest: receipt.SourceDigest}
+	result.receipt = &Receipt{Profile: receipt.Profile, SourceDigest: receipt.SourceDigest, Membership: membership}
 	var named []testid.Named
 	for _, root := range repoRoots(input.Root) {
 		if named, err = testid.PlaywrightJSON(bytes.NewReader(out), root); err == nil {
