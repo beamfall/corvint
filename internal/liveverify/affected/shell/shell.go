@@ -455,7 +455,14 @@ func observe(relative, text string, known map[string]bool) (affected.Unit, compu
 		unit.UnboundedNamesOnly = listings && !contentWalk
 	}
 	unit.PlacesFileNames = placesFileNames(commands, len(parsed.commands), resolve.placement(test && !strings.HasSuffix(relative, ".bats")))
-	tokens, globs, listed := pathTokens(parsed, temp, test, !redefinesUtilities(parsed, text), listings)
+	tokens, globs, listed, held := pathTokens(parsed, values, temp, test, !redefinesUtilities(parsed, text), listings)
+	if held && unit.UnboundedReads == "" {
+		// A path the file changes in a way the model does not work out may
+		// name any file (AFP-V0-783).
+		dynamic = true
+		unit.UnboundedReads = UnboundedDynamicSource
+		unit.LocatesRoot = !test
+	}
 	unit.PathGlobs = sortedKeys(globs)
 	if len(tokens)+len(globs) > maxPathTokens {
 		unit.PathGlobs = nil
@@ -1822,7 +1829,10 @@ var valueOpener = regexp.MustCompile(`\$\{` + valueParameter + `:?[-=+]`)
 // this file; when a function, alias, hash, enable or PATH assignment may make
 // them run something else, readWords drops none of their operands
 // (AFP-V0-9977).
-func pathTokens(parsed script, temp map[string]bool, test, utilities, listings bool) (map[string]bool, map[string]bool, map[string]bool) {
+//
+// unknown reports a word that changes a path the file gives in a way the
+// model does not work out (changedTokens).
+func pathTokens(parsed script, values map[string][]string, temp map[string]bool, test, utilities, listings bool) (paths, pathGlobs, listed map[string]bool, unknown bool) {
 	tokens, globs := map[string]bool{}, map[string]bool{}
 	content, names := map[string]bool{}, map[string]bool{}
 	held := content
@@ -1890,6 +1900,12 @@ func pathTokens(parsed script, temp map[string]bool, test, utilities, listings b
 			// Matched names can feed derived reads (for example, replacing
 			// _test.sh with .tsv), so the glob cannot replace broad tokens.
 			add(word)
+			if !tempRootedWord(word, temp) {
+				unknown = changedTokens(word, values, func(token string) {
+					tokens[token] = true
+					held[token] = true
+				}) || unknown
+			}
 		}
 	}
 	held = content
@@ -1899,7 +1915,7 @@ func pathTokens(parsed script, temp map[string]bool, test, utilities, listings b
 	for token := range content {
 		delete(names, token)
 	}
-	return tokens, globs, names
+	return tokens, globs, names, unknown
 }
 
 // globDirectory returns the literal directory components of a literalPathGlob
