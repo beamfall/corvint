@@ -283,7 +283,7 @@ type digestUnit struct {
 	Sources              []string `json:"sources"`
 	Tests                []string `json:"tests"`
 	Imports              []string `json:"imports"`
-	UnprovenImports      bool     `json:"unprovenImports,omitempty"`
+	UnprovenImports      bool     `json:"unprovenImports,omitzero"`
 	TestImports          []string `json:"testImports"`
 	Execs                []string `json:"execs,omitempty"`
 	TestOnlyExecs        []string `json:"testOnlyExecs,omitempty"`
