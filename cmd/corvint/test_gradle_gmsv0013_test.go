@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/Beamfall/corvint/internal/gradlemodules"
@@ -35,5 +36,17 @@ func TestGMSV0013ObservedFileStaysInCheckout(t *testing.T) {
 	want := []string{"InsideTest.kt", input.Selected[1], input.Selected[2]}
 	if got := gradleObserved(input, checkout.FS()); !slices.Equal(got, want) {
 		t.Fatalf("observed = %q, want %q", got, want)
+	}
+}
+
+// GMS-V0-022: a Full selection says that the declared full command runs, and
+// for which languages.
+func TestGMSV0022FullNamesTheReplacingCommand(t *testing.T) {
+	input := sessiontest.Input{}
+	input.Declared.Gradle = &gradlemodules.Config{Languages: []string{"java", "kotlin"}}
+	testGradleSelection(&input, t.TempDir(), []string{"gradle/libs.versions.toml"})
+	want := "; the declared full command for java and kotlin runs instead of a module selection"
+	if input.Gradle == nil || !input.Gradle.Full || !strings.HasSuffix(input.Gradle.Reason, want) {
+		t.Fatalf("got %+v, want Full with a reason ending %q", input.Gradle, want)
 	}
 }

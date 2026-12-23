@@ -5064,7 +5064,7 @@
     "path": "docs/specs/gradle-module-test-selection-v0.md",
     "title": "Gradle module test selection V0",
     "reqPrefix": "GMS-V0",
-    "intent": "proposed",
+    "intent": "proposed; its six V1-5846 requirements are accepted by the owner (2026-12-23)",
     "delivery": "experimental",
     "claim": "A declared `gradle` member runs only changed Gradle modules' and their dependents' unit-test tasks, else the full command.",
     "dependsOn": [],

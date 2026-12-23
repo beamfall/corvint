@@ -89,10 +89,9 @@ var (
 	withBlock    = regexp.MustCompile(`^\s*\)\s*\{`)
 	importLine   = regexp.MustCompile(`(?m)^\s*import\s+(\w+(?:\.\w+)*)(\.\*)?`)
 	scriptValue  = regexp.MustCompile(`\b(?:(va[lr])|fun)\s+(?:<[^>\n]*>\s*)?(?:[A-Z][\w.]*(?:<[^>\n]*>)?\??\.)?(?:([A-Za-z_]\w*)|\(([^)]*)\))`)
-	// declaresName and assignsName are the text around a name that is not a
-	// use of its value.
-	declaresName = regexp.MustCompile(`\b(?:va[lr]|fun)\s+$`)
-	assignsName  = regexp.MustCompile(`^\s*=[^=]`)
+	// assignsName follows a name that is not a use of its value.
+	assignsName = regexp.MustCompile(`^\s*=[^=]`)
+	wholeWord   = regexp.MustCompile(`\w+`)
 	// simpleTemplate is a "$name" template, which codeParts leaves out.
 	simpleTemplate = regexp.MustCompile(`\$([A-Za-z_]\w*)`)
 	ownMember      = regexp.MustCompile(`\bthis\s*\??\.\s*$`)
@@ -194,17 +193,86 @@ func (r *taskChainReader) read(start, at int, call string, container bool, types
 		}
 		break
 	}
-	before := code[:start]
-	if m := chainValue.FindStringSubmatch(before); m != nil {
+	if m := chainValue.FindStringSubmatch(code[valueStart(code, start):start]); m != nil {
 		if container {
 			r.containers[m[1]] = true
 		} else {
 			r.values[m[1]] = append(r.values[m[1]], types...)
 		}
 	}
-	if m := withBlock.FindStringIndex(code[at:]); m != nil && withCall.MatchString(before) {
+	if m := withBlock.FindStringIndex(code[at:]); m != nil && withCall.MatchString(code[withStart(code, start):start]) {
 		r.read(start, at+m[1]-1, "", container, types)
 	}
+}
+
+// backWhile returns the start of the run of bytes that ends at at in code and
+// that is accepts.
+func backWhile(code string, at int, is func(byte) bool) int {
+	for at > 0 && is(code[at-1]) {
+		at--
+	}
+	return at
+}
+
+func spaceByte(b byte) bool { return strings.IndexByte(" \t\n\f\r", b) >= 0 }
+func nameByte(b byte) bool  { return wordByte(b) && b < 0x80 }
+
+// isDeclared reports whether the name at at in code follows val, var or fun,
+// which declares it.
+func isDeclared(code string, at int) bool {
+	end := backWhile(code, at, spaceByte)
+	word := code[backWhile(code, end, nameByte):end]
+	return end < at && (word == "val" || word == "var" || word == "fun")
+}
+
+// qualifiersStart returns where the qualifiers before at start: a. b. in
+// a. b. tasks.
+func qualifiersStart(code string, at int) int {
+	for {
+		dot := backWhile(code, at, spaceByte)
+		if dot == 0 || code[dot-1] != '.' {
+			return at
+		}
+		end := backWhile(code, dot-1, spaceByte)
+		word := backWhile(code, end, nameByte)
+		if word == end {
+			return at
+		}
+		at = word
+	}
+}
+
+// valueStart returns a place before at from which chainValue finds what it
+// finds in the whole of code[:at], so that a chain is not matched against all
+// the text before it. What precedes the qualifiers must be = or by, before it a
+// type on one line, and before that a name and val.
+func valueStart(code string, at int) int {
+	at = backWhile(code, qualifiersStart(code, at), func(b byte) bool { return spaceByte(b) || b == '(' })
+	switch {
+	case at > 0 && code[at-1] == '=':
+		at--
+	case at > 1 && code[at-2:at] == "by":
+		at -= 2
+	default:
+		return at
+	}
+	at = backWhile(code, at, func(b byte) bool { return strings.IndexByte("=\n{}", b) < 0 })
+	if at > 0 && code[at-1] != '\n' {
+		return at
+	}
+	for range 2 {
+		at = backWhile(code, backWhile(code, at, spaceByte), nameByte)
+	}
+	return at
+}
+
+// withStart is valueStart for withCall.
+func withStart(code string, at int) int {
+	at = backWhile(code, qualifiersStart(code, at), spaceByte)
+	if at == 0 || code[at-1] != '(' {
+		return at
+	}
+	return backWhile(code, backWhile(code, at-1, spaceByte), nameByte)
 }
 
 // argumentTypes returns the task types the arguments of call give. An
@@ -230,7 +298,7 @@ func argumentTypes(call, arguments string) []string {
 func taskTypeBlocks(code string) []typedBlock {
 	r := &taskChainReader{code: code, values: map[string][]string{}, containers: map[string]bool{}}
 	for _, m := range chainStart.FindAllStringIndex(code, -1) {
-		if declaresName.MatchString(code[:m[0]]) {
+		if isDeclared(code, m[0]) {
 			continue
 		}
 		if code[m[0]:m[1]] == "task" {
@@ -241,6 +309,7 @@ func taskTypeBlocks(code string) []typedBlock {
 	}
 	// t { }, t.configure { } and with(t) { } after val t = tasks.named("x").
 	done := map[string]bool{}
+	var words map[string][]int
 	for range 8 {
 		names := []string{}
 		for name := range r.values {
@@ -249,6 +318,12 @@ func taskTypeBlocks(code string) []typedBlock {
 		for name := range r.containers {
 			names = append(names, name)
 		}
+		if len(names) > 0 && words == nil {
+			words = map[string][]int{}
+			for _, m := range wholeWord.FindAllStringIndex(code, -1) {
+				words[code[m[0]:m[1]]] = append(words[code[m[0]:m[1]]], m[0])
+			}
+		}
 		slices.Sort(names)
 		pending := false
 		for _, name := range slices.Compact(names) {
@@ -256,9 +331,9 @@ func taskTypeBlocks(code string) []typedBlock {
 				continue
 			}
 			done[name], pending = true, true
-			for _, m := range regexp.MustCompile(`\b`+regexp.QuoteMeta(name)+`\b`).FindAllStringIndex(code, -1) {
-				if !declaresName.MatchString(code[:m[0]]) && !member(code, m[0]) {
-					r.read(m[0], m[1], "", r.containers[name], r.values[name])
+			for _, at := range words[name] {
+				if !isDeclared(code, at) && !member(code, at) {
+					r.read(at, at+len(name), "", r.containers[name], r.values[name])
 				}
 			}
 		}
@@ -269,76 +344,153 @@ func taskTypeBlocks(code string) []typedBlock {
 	return r.blocks
 }
 
-// hiddenValue returns a val, var or function of build used in the block of a
-// task whose type can have a member of that name, and that type. Kotlin reads
-// the member there, and this reader the script's own value. A type is known
-// by taskTypes, or vouched for by knownNames (GMS-V0-004).
-func hiddenValue(build string, knownNames []string) (name, taskType string) {
-	code := blankStrings(build)
-	blocks := taskTypeBlocks(code)
-	if len(blocks) == 0 {
-		return "", ""
+// scopes gives the blocks of a build file that are open at a place in it.
+type scopes struct {
+	// at holds each { and } in order, and inner the innermost block that is
+	// open after it, -1 for none.
+	at, inner []int
+	// closes holds the } of each { that has one.
+	closes map[int]int
+}
+
+func scopesOf(code string) scopes {
+	s, open := scopes{closes: map[int]int{}}, []int{-1}
+	for i := range len(code) {
+		switch {
+		case code[i] == '{':
+			open = append(open, i)
+		case code[i] == '}' && len(open) > 1:
+			s.closes[open[len(open)-1]] = i
+			open = open[:len(open)-1]
+		default:
+			continue
+		}
+		s.at, s.inner = append(s.at, i), append(s.inner, open[len(open)-1])
 	}
-	type value struct {
-		at       int
-		function bool
+	return s
+}
+
+// innermost returns the { of the innermost block open at at, or -1.
+func (s scopes) innermost(at int) int {
+	if i, _ := slices.BinarySearch(s.at, at); i > 0 {
+		return s.inner[i-1]
 	}
-	values := map[string][]value{}
-	for _, m := range scriptValue.FindAllStringSubmatchIndex(code, -1) {
+	return -1
+}
+
+// isOpen reports whether the block that open starts, or the file for -1, is
+// open at at.
+func (s scopes) isOpen(open, at int) bool {
+	closed, ok := s.closes[open]
+	return open < at && (!ok || at <= closed)
+}
+
+// scriptValueAt is a declaration of a val, var or function: where it is, and
+// the innermost block it is in.
+type scriptValueAt struct {
+	at, scope int
+	function  bool
+}
+
+// hiddenValues finds the values that a task type can hide in one build file.
+type hiddenValues struct {
+	build, code string
+	blocks      []typedBlock
+	values      map[string][]scriptValueAt
+	scopes      scopes
+	listed      map[string]*taskType
+}
+
+func newHiddenValues(build string) *hiddenValues {
+	h := &hiddenValues{build: build, code: blankStrings(build), values: map[string][]scriptValueAt{}, listed: map[string]*taskType{}}
+	if h.blocks = taskTypeBlocks(h.code); len(h.blocks) == 0 {
+		return h
+	}
+	h.scopes = scopesOf(h.code)
+	for _, m := range scriptValue.FindAllStringSubmatchIndex(h.code, -1) {
 		names := []string{}
 		if m[4] >= 0 {
-			names = append(names, code[m[4]:m[5]])
+			names = append(names, h.code[m[4]:m[5]])
 		} else {
-			names = usedName.FindAllString(code[m[6]:m[7]], -1)
+			names = usedName.FindAllString(h.code[m[6]:m[7]], -1)
 		}
 		for _, n := range names {
-			values[n] = append(values[n], value{m[0], m[2] < 0})
+			h.values[n] = append(h.values[n], scriptValueAt{m[0], h.scopes.innermost(m[0]), m[2] < 0})
 		}
 	}
-	for _, block := range blocks {
-		unlisted := ""
-		members := map[string]bool{}
-		for name := range taskTypes["Task"].members {
-			members[name] = true
+	return h
+}
+
+// typeOf is listedType for this file, nil for a type that is not listed.
+func (h *hiddenValues) typeOf(name string) *taskType {
+	known, seen := h.listed[name]
+	if !seen {
+		if t, ok := listedType(h.code, name); ok {
+			known = &t
 		}
+		h.listed[name] = known
+	}
+	return known
+}
+
+// next returns a val, var or function of the build used in the block of a
+// task whose type can have a member of that name, that type, and the index of
+// the block, which is from or a later one. Kotlin reads the member there, and
+// this reader the script's own value. A type is known by taskTypes, or vouched
+// for by knownNames (GMS-V0-004). One more known name hides no more, so the
+// blocks before the index need no second look.
+func (h *hiddenValues) next(from int, knownNames []string) (name, taskType string, index int) {
+	for index := from; index < len(h.blocks); index++ {
+		block := h.blocks[index]
+		unlisted := ""
+		lists := []map[string]bool{taskTypes["Task"].members}
 		for _, t := range block.types {
-			known, ok := listedType(code, t)
-			if !ok && !slices.Contains(knownNames, t[strings.LastIndexByte(t, '.')+1:]) {
+			if known := h.typeOf(t); known != nil {
+				lists = append(lists, known.members)
+			} else if !slices.Contains(knownNames, t[strings.LastIndexByte(t, '.')+1:]) {
 				unlisted = t
 			}
-			for name := range known.members {
-				members[name] = true
-			}
 		}
-		around := openBlocks(code, block.open)
-		parts := codeParts(build[block.open+1 : block.close])
-		for _, m := range simpleTemplate.FindAllStringSubmatch(build[block.open+1:block.close], -1) {
+		isMember := func(name string) bool {
+			return slices.ContainsFunc(lists, func(members map[string]bool) bool { return members[name] })
+		}
+		parts := codeParts(h.build[block.open+1 : block.close])
+		for _, m := range simpleTemplate.FindAllStringSubmatch(h.build[block.open+1:block.close], -1) {
 			parts = append(parts, m[1])
 		}
 		for _, part := range parts {
 			for _, u := range usedName.FindAllStringIndex(part, -1) {
-				name, before, after := part[u[0]:u[1]], part[:u[0]], part[u[1]:]
-				if values[name] == nil || unlisted == "" && !members[name] || declaresName.MatchString(before) ||
-					assignsName.MatchString(after) || member(part, u[0]) && !ownMember.MatchString(before) {
+				name, after := part[u[0]:u[1]], part[u[1]:]
+				if h.values[name] == nil || unlisted == "" && !isMember(name) || isDeclared(part, u[0]) ||
+					assignsName.MatchString(after) || member(part, u[0]) && !ofThis(part, u[0]) {
 					continue
 				}
 				called := strings.HasPrefix(strings.TrimLeft(after, " \t"), "(")
-				for _, v := range values[name] {
+				for _, v := range h.values[name] {
 					// A listed type's functions are not in its members.
 					if v.function != called || v.function && unlisted == "" || v.at > block.open && v.at < block.close {
 						continue
 					}
-					if outer := openBlocks(code, v.at); len(outer) <= len(around) && slices.Equal(outer, around[:len(outer)]) {
+					if h.scopes.isOpen(v.scope, block.open) {
 						if unlisted == "" {
 							unlisted = strings.Join(append([]string{"Task"}, block.types...), ", ")
 						}
-						return name, unlisted
+						return name, unlisted, index
 					}
 				}
 			}
 		}
 	}
-	return "", ""
+	return "", "", len(h.blocks)
+}
+
+// ofThis reports whether the member at at in code is one of this.
+func ofThis(code string, at int) bool {
+	dot := max(0, backWhile(code, at, spaceByte)-1)
+	if strings.HasPrefix(code[dot:at], ".") && strings.HasSuffix(code[:dot], "?") {
+		dot--
+	}
+	return ownMember.MatchString(code[backWhile(code, backWhile(code, dot, spaceByte), nameByte):at])
 }
 
 // listedType returns the taskTypes entry a build file means by name. An
@@ -354,7 +506,7 @@ func listedType(code, name string) (taskType, bool) {
 	if dot >= 0 {
 		return known, true
 	}
-	if regexp.MustCompile(`\b(?:class|interface|object|typealias)\s+` + simple + `\b|\bimport\s+[\w.]+\s+as\s+` + simple + `\b`).MatchString(code) {
+	if compiled(`\b(?:class|interface|object|typealias)\s+` + simple + `\b|\bimport\s+[\w.]+\s+as\s+` + simple + `\b`).MatchString(code) {
 		return taskType{}, false
 	}
 	for _, m := range importLine.FindAllStringSubmatch(code, -1) {

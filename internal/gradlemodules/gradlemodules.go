@@ -123,8 +123,7 @@ func (c Config) Validate() error {
 			return fmt.Errorf("gradle.computedReads has an invalid project path %q", module)
 		}
 		for _, argument := range arguments {
-			if strings.TrimSpace(argument) != argument || argument == "" || strings.Contains(argument, "\n") ||
-				strings.ContainsAny(argument, "()") && !textUse.MatchString(argument) {
+			if !validReadsEntry(argument) {
 				return fmt.Errorf("gradle.computedReads[%q] has an invalid argument %q", module, argument)
 			}
 		}
@@ -135,7 +134,7 @@ func (c Config) Validate() error {
 		}
 	}
 	for _, argument := range c.ComputedSettings {
-		if strings.TrimSpace(argument) != argument || argument == "" || strings.Contains(argument, "\n") {
+		if !validSettingsEntry(argument) {
 			return fmt.Errorf("gradle.computedSettings has an invalid argument %q", argument)
 		}
 	}
@@ -215,6 +214,7 @@ func Select(fsys fs.FS, config Config, changed, observed []string) Selection {
 			project.addShared(strings.TrimSuffix(read, "/"), module)
 		}
 	}
+	project.addBuildReaders()
 	// A read through a link inside the checkout names another path than the
 	// one a change there has: shared -> core/fixtures (GMS-V0-004).
 	// So is a module directory reached through a link: alias -> core.
@@ -310,12 +310,16 @@ func Select(fsys fs.FS, config Config, changed, observed []string) Selection {
 type project struct {
 	dirs         map[string]string
 	shared       map[string][]string // directory prefix -> modules that read it
+	reads        []sharedRead
 	dependents   map[string][]string
 	fullPrefixes []string
 	// ownReads are reads inside the reader's own directory: they need no
 	// owner, but a link under one still reads elsewhere (GMS-V0-004).
 	ownReads []string
 }
+
+// sharedRead is one directory prefix that a module reads.
+type sharedRead struct{ prefix, module string }
 
 // ownRead reports whether a read of clean by module needs no record: it is
 // inside module's own directory and no nested module's directory overlaps
@@ -369,7 +373,7 @@ var (
 	// escapes or templates.
 	plainPath       = regexp.MustCompile(`^[A-Za-z0-9_.\-/ ]+$`)
 	rootSourceValue = regexp.MustCompile(`(?m)\bsrcDirs?\b[^\n;]*\b(?:rootDir|projectDir|layout\s*\.\s*projectDirectory)\s*(?:\.\s*(?:asFile|path)\s*)?(?:[\]),]|$)`)
-	rootReference   = regexp.MustCompile(`\b(?:rootDir|rootProject\.(?:projectDir|rootDir)|rootProject\.layout\.projectDirectory)\b`)
+	rootReference   = regexp.MustCompile(`\b(?:rootDir|rootProject\s*\.\s*(?:projectDir|rootDir)|rootProject\s*\.\s*layout\s*\.\s*projectDirectory)\b`)
 	modelledRoot    = regexp.MustCompile(`^(?:\s*\.\s*resolve\b|\s*\.\s*(?:dir|file)\s*\()`)
 	// chainedPath is a call after a root read that names another path.
 	// It may follow any run of property reads and no-argument calls, as
@@ -396,6 +400,7 @@ var (
 	pathCall      = regexp.MustCompile(`\b(?:file|files|fileTree|srcDir|srcDirs|setSrcDirs|dir|rootDir\.resolve)\s*\(`)
 	settingsWalk  = regexp.MustCompile(`\.\s*(?:walk\w*|listFiles|list|listDirectoryEntries|useDirectoryEntries|forEachDirectoryEntry|eachFile\w*|eachDir\w*|traverse)\s*[({]|\bfileTree\s*[({]`)
 	settingsCall  = regexp.MustCompile(`\b(?:uri|file|files|dirs?|includeBuild|resolve)\s*\(`)
+	includedBuild = regexp.MustCompile(`^includeBuild\b`)
 	solePathCall  = regexp.MustCompile(`^(?:[A-Za-z_][\w.]*\.)?(?:file|files|srcDir|srcDirs|dir|resolve)\s*\(\s*(?:"[^"$]*"|'[^'$]*')\s*\)$`)
 	soleLiteral   = regexp.MustCompile(`^\s*(?:"[^"$]*"|'[^'$]*')\s*$`)
 	// settingsJavaRead finds a Java file API call in settings; settingsRoot
@@ -426,6 +431,8 @@ var (
 	// would read a module's files unrecorded (GMS-V0-004).
 	rootMember    = regexp.MustCompile(`\brootProject\s*\.\s*([A-Za-z_]\w*)`)
 	projectLookup = regexp.MustCompile(`\b(?:findProject|getChildProjects|childProjects|getAllprojects|getSubprojects)\b|\brootProject\s*\.\s*(?:project|subprojects|allprojects|findProject)\b`)
+	// projectByName looks up any project by a name: map(::project).
+	projectByName = regexp.MustCompile("::\\s*`?project\\b")
 	crossProject  = regexp.MustCompile(`\bproject\s*\([^()]*\)\s*[{.]|\bproject\s*\(\s*(?:path\s*[=:]\s*)?["'][^"']*["']\s*,|\bconfigure\s*\(\s*(?:(?:listOf|setOf|arrayOf)\s*\(\s*)?project\b`)
 )
 
@@ -507,6 +514,8 @@ func stripComments(text string) (string, bool) {
 	return string(out), true
 }
 
+// readProject reads the settings and every build file. It reports all the
+// refusals it finds, in file order (GMS-V0-021).
 func readProject(fsys fs.FS, vouched map[string][]string, vouchedSettings []string, knownNames []string) (project, error) {
 	settingsName, settings, err := readFirst(fsys, "settings.gradle.kts", "settings.gradle")
 	if err != nil {
@@ -519,32 +528,44 @@ func readProject(fsys fs.FS, vouched map[string][]string, vouchedSettings []stri
 	if !ok {
 		return project{}, fmt.Errorf("%s has a string or comment this reader does not model", settingsName)
 	}
+	found := &refusals{}
+	// incomplete is set when p.dirs may lack a module, so a module missing
+	// from it is not refused again for that.
+	incomplete := false
 	if projectDir.MatchString(text) {
-		return project{}, fmt.Errorf("%s remaps a project directory or build file", settingsName)
+		incomplete = true
+		found.add(offset(projectDir, text), "%s remaps a project directory or build file", settingsName)
 	}
 	if settingsHook.MatchString(text) {
-		return project{}, fmt.Errorf("%s configures projects from the settings", settingsName)
+		incomplete = true
+		found.add(offset(settingsHook, text), "%s configures projects from the settings", settingsName)
 	}
 	// An applied script can include modules this reader never sees.
 	if appliedScript.MatchString(text) {
-		return project{}, fmt.Errorf("%s applies another script, which is not modelled", settingsName)
+		incomplete = true
+		found.add(offset(appliedScript, text), "%s applies another script, which is not modelled", settingsName)
 	}
 	// rootProject.name names the build, not a task path; any other rename
 	// moves a project's task path away from its directory (GMS-V0-004).
 	for _, loc := range projectRename.FindAllStringIndex(text, -1) {
 		if !strings.HasSuffix(strings.TrimRight(text[:loc[0]], " \t"), "rootProject") {
-			return project{}, fmt.Errorf("%s renames a project, which is not modelled", settingsName)
+			incomplete = true
+			found.add(loc[0], "%s renames a project, which is not modelled", settingsName)
 		}
 	}
 	p := project{dirs: map[string]string{}, shared: map[string][]string{}, dependents: map[string][]string{}}
 	for _, loc := range includeCall.FindAllStringSubmatchIndex(text, -1) {
 		if loc[3] == loc[2] {
-			return project{}, fmt.Errorf("%s names include without calling it, which is not modelled", settingsName)
+			incomplete = true
+			found.add(loc[0], "%s names include without calling it, which is not modelled", settingsName)
+			continue
 		}
 		// include( may span lines: read up to its closing parenthesis.
 		arguments, ok := callArguments(text[loc[1]:])
 		if !ok {
-			return project{}, fmt.Errorf("%s has an include call without a closing parenthesis", settingsName)
+			incomplete = true
+			found.add(loc[0], "%s has an include call without a closing parenthesis", settingsName)
+			continue
 		}
 		// Kotlin allows one trailing comma.
 		if n := len(arguments); n > 1 && strings.TrimSpace(arguments[n-1]) == "" {
@@ -553,64 +574,67 @@ func readProject(fsys fs.FS, vouched map[string][]string, vouchedSettings []stri
 		for _, argument := range arguments {
 			literal := quoted.FindStringSubmatch(argument)
 			if literal == nil || !projectPath(literal[1]) {
-				return project{}, fmt.Errorf("%s includes %q, which is not a literal project path", settingsName, strings.TrimSpace(argument))
+				incomplete = true
+				found.add(loc[0], "%s includes %q, which is not a literal project path", settingsName, strings.TrimSpace(argument))
+				continue
 			}
 			p.dirs[literal[1]] = strings.ReplaceAll(strings.TrimPrefix(literal[1], ":"), ":", "/")
 		}
 	}
-	if len(p.dirs) == 0 {
-		return project{}, fmt.Errorf("%s includes no project", settingsName)
-	}
-	// include(":a:b") also creates :a; a build file of its own there can
-	// configure :a:b from outside it, which is not modelled (GMS-V0-004).
-	for _, module := range slices.Sorted(maps.Keys(p.dirs)) {
-		for parent := module[:strings.LastIndex(module, ":")]; parent != ""; parent = parent[:strings.LastIndex(parent, ":")] {
-			if _, included := p.dirs[parent]; included {
-				continue
-			}
-			dir := strings.ReplaceAll(strings.TrimPrefix(parent, ":"), ":", "/")
-			name, _, err := readFirst(fsys, dir+"/build.gradle.kts", dir+"/build.gradle")
-			if err != nil {
-				return project{}, err
-			}
-			if name != "" {
-				return project{}, fmt.Errorf("%s configures the implicit project %s, which is not modelled", name, parent)
-			}
-		}
+	if len(p.dirs) == 0 && !incomplete {
+		found.add(0, "%s includes no project", settingsName)
 	}
 	// A settings path the reader cannot follow could make any directory an
 	// included build or a module's home, so each one must be one literal
 	// (GMS-V0-004).
 	scan := scanLiterals(text)
-	unrooted := ""
+	uses := newCoverage(text)
+	const settingsKey = "gradle.computedSettings"
 	for _, call := range settingsCall.FindAllStringIndex(text, -1) {
 		arguments, ok := callArguments(text[call[1]:])
 		if !ok {
-			return project{}, fmt.Errorf("settings has an unbalanced call, which is not modelled")
+			found.add(call[0], "settings has an unbalanced call, which is not modelled")
+			continue
 		}
 		// file("core/a.toml").resolveSibling("b.toml") reads b.toml.
 		if end := callEnd(text[call[1]:]); end >= 0 && chainedPath.MatchString(text[call[1]+end:]) {
-			return project{}, fmt.Errorf("settings chains a call that changes a path it reads, which is not modelled")
+			found.add(call[0], "settings chains a call that changes a path it reads, which is not modelled")
 		}
+		whole := uses.wholeCall(text, call[0], call[1], scan)
 		for _, argument := range arguments {
 			argument = strings.TrimSpace(argument)
 			// A sole nested path call is checked at its own match.
-			if !soleLiteral.MatchString(argument) && !solePathCall.MatchString(argument) && !slices.Contains(vouchedSettings, argument) {
-				return project{}, fmt.Errorf("settings reads a computed path %q that gradle.computedSettings does not vouch for", argument)
+			if !soleLiteral.MatchString(argument) && !solePathCall.MatchString(argument) &&
+				!names(vouchedSettings, argument) && !uses.covers(call[0], vouchedSettings) {
+				entry := advise(argument, whole, validSettingsEntry, func(entry string) bool {
+					return names([]string{entry}, argument) || uses.covers(call[0], []string{entry})
+				})
+				found.add(call[0], "settings reads a computed path %q that gradle.computedSettings does not vouch for%s", argument, addEntry(entry, settingsKey))
+				vouchedSettings = withEntry(vouchedSettings, entry)
+			}
+			if includedBuild.MatchString(text[call[0]:call[1]]) && !soleLiteral.MatchString(argument) && !solePathCall.MatchString(argument) && namesCheckout(argument, scan) {
+				found.add(call[0], "settings includes the build %q, which can hold the checkout itself and is not modelled", argument)
 			}
 			// files("a", "b") reads both: every literal argument is a
 			// settings read, not only the first.
 			if soleLiteral.MatchString(argument) {
-				if unrooted == "" && !settingsRooted(text, call[0], scan) && !vouchedAt(text, call[0], vouchedSettings) {
-					unrooted = argument
+				placed := func(vouched []string) bool {
+					return vouchedAt(text, call[0], vouched) || uses.covers(call[0], vouched)
+				}
+				if !settingsRooted(text, call[0], scan) && !placed(vouchedSettings) {
+					entry := advise("it", whole, validSettingsEntry, func(entry string) bool { return placed([]string{entry}) })
+					found.add(call[0], "settings reads %s from a directory other than the root directory, which is not modelled%s", argument, addEntry(entry, settingsKey))
+					vouchedSettings = withEntry(vouchedSettings, entry)
 				}
 				read := strings.Trim(argument, `"'`)
 				if strings.Contains(read, `\`) {
-					return project{}, fmt.Errorf("settings reads an escaped path %q, which is not modelled", read)
+					found.add(call[0], "settings reads an escaped path %q, which is not modelled", read)
+					continue
 				}
 				clean, err := settingsRead(read)
 				if err != nil {
-					return project{}, err
+					found.add(call[0], "%s", err)
+					continue
 				}
 				if clean != "" {
 					p.fullPrefixes = append(p.fullPrefixes, clean)
@@ -628,7 +652,7 @@ func readProject(fsys fs.FS, vouched map[string][]string, vouchedSettings []stri
 	// (GMS-V0-004).
 	for _, walk := range settingsWalk.FindAllStringIndex(text, -1) {
 		if literalAt(literals, walk[0]) < 0 {
-			return project{}, fmt.Errorf("settings walks or lists a directory (%s), which finds the files it reads at run time and is not modelled", strings.TrimSpace(strings.TrimLeft(text[walk[0]:walk[1]-1], ".")))
+			found.add(walk[0], "settings walks or lists a directory (%s), which finds the files it reads at run time and is not modelled", strings.TrimSpace(strings.TrimLeft(text[walk[0]:walk[1]-1], ".")))
 		}
 	}
 	for _, call := range settingsJavaRead.FindAllStringIndex(text, -1) {
@@ -637,48 +661,62 @@ func readProject(fsys fs.FS, vouched map[string][]string, vouchedSettings []stri
 		}
 		arguments, ok := callArguments(text[call[1]:])
 		if !ok {
-			return project{}, fmt.Errorf("settings has an unbalanced call, which is not modelled")
+			found.add(call[0], "settings has an unbalanced call, which is not modelled")
+			continue
 		}
 		if end := callEnd(text[call[1]:]); end >= 0 && chainedPath.MatchString(text[call[1]+end:]) {
-			return project{}, fmt.Errorf("settings chains a call that changes a path it reads, which is not modelled")
+			found.add(call[0], "settings chains a call that changes a path it reads, which is not modelled")
 		}
 		first := strings.TrimSpace(arguments[0])
+		joined := strings.TrimSpace(strings.Join(arguments, ","))
+		// The match can start at the byte before the name.
+		start := call[0] + strings.IndexFunc(text[call[0]:call[1]], func(r rune) bool { return r == '_' || unicode.IsLetter(r) })
+		placed := func(vouched []string) bool {
+			return names(vouched, joined) || names(vouched, first) || uses.covers(start, vouched)
+		}
 		switch {
-		case slices.Contains(vouchedSettings, strings.TrimSpace(strings.Join(arguments, ","))) || slices.Contains(vouchedSettings, first):
+		case placed(vouchedSettings):
 		case len(arguments) == 1 && solePathCall.MatchString(first):
 			// file("x") is a settings read checked at its own match.
 		case len(arguments) == 2 && settingsRoot.MatchString(first) && soleLiteral.MatchString(arguments[1]):
 			read := strings.Trim(strings.TrimSpace(arguments[1]), `"'`)
 			if strings.Contains(read, `\`) {
-				return project{}, fmt.Errorf("settings reads an escaped path %q, which is not modelled", read)
+				found.add(call[0], "settings reads an escaped path %q, which is not modelled", read)
+				continue
 			}
 			clean, err := settingsRead(read)
 			if err != nil {
-				return project{}, err
+				found.add(call[0], "%s", err)
+				continue
 			}
 			if clean != "" {
 				p.fullPrefixes = append(p.fullPrefixes, clean)
 			}
 		default:
-			return project{}, fmt.Errorf("settings reads %q through a Java file API, which resolves it against the JVM's working directory and is not modelled", strings.TrimSpace(text[call[0]:call[1]+callEnd(text[call[1]:])+1]))
+			entry := advise(joined, uses.wholeCall(text, start, call[1], scan), validSettingsEntry, func(entry string) bool {
+				return placed([]string{entry})
+			})
+			end := min(len(text), call[1]+max(0, callEnd(text[call[1]:])))
+			found.add(start, "settings reads %q through a Java file API, which resolves it against the JVM's working directory and is not modelled%s", strings.TrimSpace(text[start:end]), addEntry(entry, settingsKey))
+			vouchedSettings = withEntry(vouchedSettings, entry)
 		}
 	}
 	// val f = file("core/a.properties") then f.resolveSibling("b") reads b,
 	// so a path a saved name holds may not be changed later either: follow
 	// each name a settings read is saved in, and names that copy it.
 	if err := savedSettingsChain(text); err != nil {
-		return project{}, err
+		found.add(len(text), "%s", err)
 	}
-	if unrooted != "" {
-		return project{}, fmt.Errorf("settings reads %s from a directory other than the root directory, which is not modelled", unrooted)
-	}
-	for _, match := range settingsPath.FindAllStringSubmatch(text, -1) {
-		if strings.Contains(match[1], `\`) {
-			return project{}, fmt.Errorf("settings reads an escaped path %q, which is not modelled", match[1])
+	for _, match := range settingsPath.FindAllStringSubmatchIndex(text, -1) {
+		read := text[match[2]:match[3]]
+		if strings.Contains(read, `\`) {
+			found.add(match[0], "settings reads an escaped path %q, which is not modelled", read)
+			continue
 		}
-		clean, err := settingsRead(match[1])
+		clean, err := settingsRead(read)
 		if err != nil {
-			return project{}, err
+			found.add(match[0], "%s", err)
+			continue
 		}
 		if clean != "" {
 			p.fullPrefixes = append(p.fullPrefixes, clean)
@@ -689,11 +727,29 @@ func readProject(fsys fs.FS, vouched map[string][]string, vouchedSettings []stri
 	// change under any path one names selects Full. A read whose path no
 	// literal names fails closed (GMS-V0-004).
 	p.fullPrefixes = append(p.fullPrefixes, settingsLiterals(text, scan)...)
-	if read := unresolvedRead(settingsRootRead.ReplaceAllString(text, `${1}file("${2}")`), vouchedSettings); read != "" {
-		return project{}, fmt.Errorf("settings reads a path from %q, which is not modelled; gradle.computedSettings can vouch for it", read)
+	rooted, original := rootReads(text)
+	for _, read := range unresolvedReads(rooted, vouchedSettings, validSettingsEntry, coverage{settings: true}) {
+		found.add(original(read.at), "settings reads a path from %q, which is not modelled%s%s", read.text, read.lostIn(), canVouch(read.entry, settingsKey, settingsKey, "it"))
 	}
-	if name := unknownName(text, knownNames); name != "" {
-		return project{}, fmt.Errorf("settings uses %q, which this reader does not know; gradle.knownNames can vouch for a name", name)
+	refuseSettingsMembers(found, text)
+	knownNames = refuseNames(found, "settings", text, knownNames)
+	// include(":a:b") also creates :a; a build file of its own there can
+	// configure :a:b from outside it, which is not modelled (GMS-V0-004).
+	for _, module := range slices.Sorted(maps.Keys(p.dirs)) {
+		for parent := module[:strings.LastIndex(module, ":")]; parent != ""; parent = parent[:strings.LastIndex(parent, ":")] {
+			if _, included := p.dirs[parent]; included {
+				continue
+			}
+			dir := strings.ReplaceAll(strings.TrimPrefix(parent, ":"), ":", "/")
+			name, _, err := readFirst(fsys, dir+"/build.gradle.kts", dir+"/build.gradle")
+			if err != nil {
+				return project{}, err
+			}
+			if name != "" {
+				found.next()
+				found.add(0, "%s configures the implicit project %s, which is not modelled", name, parent)
+			}
+		}
 	}
 	accessors := map[string]string{}
 	for module := range p.dirs {
@@ -701,25 +757,27 @@ func readProject(fsys fs.FS, vouched map[string][]string, vouchedSettings []stri
 	}
 	// The root build file may wire projects together from outside them
 	// (GMS-V0-004): a project reference there is not modelled.
+	found.next()
 	rootName, rootBody, err := readFirst(fsys, "build.gradle.kts", "build.gradle")
 	if err != nil {
 		return project{}, err
 	}
 	root, ok := stripComments(rootBody)
 	if !ok {
-		return project{}, fmt.Errorf("%s has a string or comment this reader does not model", rootName)
+		found.add(0, "%s has a string or comment this reader does not model", rootName)
+		root = ""
 	}
 	rootCode := codeOnly(root)
-	if projectCall.MatchString(rootCode) || accessor.MatchString(rootCode) || quotedAccessor.MatchString(rootCode) || projectLookup.MatchString(rootCode) {
-		return project{}, fmt.Errorf("%s references a project, which is not modelled", rootName)
+	if at, ok := firstOf(rootCode, projectCall, accessor, quotedAccessor, projectLookup, projectByName); ok {
+		found.add(at, "%s references a project, which is not modelled", rootName)
 	}
 	if appliedScript.MatchString(root) {
-		return project{}, fmt.Errorf("%s applies another script, which is not modelled", rootName)
+		found.add(offset(appliedScript, root), "%s applies another script, which is not modelled", rootName)
 	}
 	// srcDirs = [rootDir] makes every module read the whole checkout
 	// through a value no path call carries.
 	if rootSourceValue.MatchString(root) {
-		return project{}, fmt.Errorf("%s sets a source directory from a root directory value, which is not modelled", rootName)
+		found.add(offset(rootSourceValue, root), "%s sets a source directory from a root directory value, which is not modelled", rootName)
 	}
 	// The root build file can hand a path inside one module to every module,
 	// as subprojects { srcDir(rootProject.file("core/fixtures")) } does: a
@@ -732,33 +790,33 @@ func readProject(fsys fs.FS, vouched map[string][]string, vouchedSettings []stri
 	for _, call := range pathCall.FindAllStringIndex(root, -1) {
 		arguments, ok := callArguments(root[call[1]:])
 		if !ok {
-			return project{}, fmt.Errorf("%s has an unbalanced call, which is not modelled", rootName)
+			found.add(call[0], "%s has an unbalanced call, which is not modelled", rootName)
+			continue
 		}
 		for _, argument := range arguments {
 			// A nested path call that is the whole argument is checked at
 			// its own match; anything chained onto it is not followed.
 			if !soleLiteral.MatchString(argument) && !solePathCall.MatchString(strings.TrimSpace(argument)) {
-				return project{}, fmt.Errorf("%s reads a computed path %q, which is not modelled", rootName, strings.TrimSpace(argument))
+				found.add(call[0], "%s reads a computed path %q, which is not modelled", rootName, strings.TrimSpace(argument))
+				continue
 			}
 			if wholeCheckout(argument) {
-				return project{}, fmt.Errorf("%s reads the whole checkout through %s, which is not modelled", rootName, strings.TrimSpace(argument))
+				found.add(call[0], "%s reads the whole checkout through %s, which is not modelled", rootName, strings.TrimSpace(argument))
 			}
 		}
 		// rootProject.file("core/fixtures").parentFile reads core, not the
 		// literal (GMS-V0-004).
 		if end := callEnd(root[call[1]:]); end >= 0 && chainedPath.MatchString(root[call[1]+end:]) {
-			return project{}, fmt.Errorf("%s chains a call that changes a path it reads, which is not modelled", rootName)
+			found.add(call[0], "%s chains a call that changes a path it reads, which is not modelled", rootName)
 		}
 	}
 	// file(providers.gradleProperty(key).get()) reads wherever the property
 	// points, whatever names the key, unless the root project ":" vouches
 	// for that exact key (GMS-V0-004).
-	for _, key := range pathLookups(root) {
-		if !slices.Contains(vouched[":"], key) {
-			return project{}, fmt.Errorf("%s reads a path from property or variable %s that gradle.computedReads[\":\"] does not vouch for", rootName, key)
-		}
-	}
+	const rootKey = `gradle.computedReads[":"]`
+	rootVouched := refuseLookups(found, rootName, root, vouched[":"], rootKey, rootKey)
 	literals = scanLiterals(root)
+	commands := rootCommands(root)
 	for _, loc := range literals.spans {
 		read := root[loc[0]+1 : loc[1]-1]
 		// A lookup's key names a property, not a path.
@@ -767,20 +825,22 @@ func readProject(fsys fs.FS, vouched map[string][]string, vouchedSettings []stri
 		}
 		// File(base, "../shared") reads under base (GMS-V0-004).
 		if childArgument(root, loc[0], literals) {
-			return project{}, fmt.Errorf("%s reads %q under a parent path, which is not modelled", rootName, read)
+			found.add(loc[0], "%s reads %q under a parent path, which is not modelled", rootName, read)
+			continue
 		}
 		if strings.Contains(read, "$") || joined(root[:loc[0]], root[loc[1]:]) {
 			// A computed path a path call takes, directly or through a
 			// name, can name any module's files (GMS-V0-004).
 			if pathArgument(root, loc[0], literals) || flowsToPathCall(root, loc[0], literals) {
-				return project{}, fmt.Errorf("%s reads a computed path %q, which is not modelled", rootName, read)
+				found.add(loc[0], "%s reads a computed path %q, which is not modelled", rootName, read)
+				continue
 			}
 			// "$rootDir/core/fixtures" names core after its template, so
 			// every path segment is checked, not only the first.
 			segments := strings.Split(strings.TrimPrefix(read, "./"), "/")
 			for _, module := range everyModule {
 				if top, _, _ := strings.Cut(p.dirs[module], "/"); slices.Contains(segments, top) {
-					return project{}, fmt.Errorf("%s computes a path %q inside %s, which is not modelled", rootName, read, module)
+					found.add(loc[0], "%s computes a path %q inside %s, which is not modelled", rootName, read, module)
 				}
 			}
 			continue
@@ -788,12 +848,14 @@ func readProject(fsys fs.FS, vouched map[string][]string, vouchedSettings []stri
 		// "core/\u0066ixtures" reads core/fixtures: an escape is not
 		// decoded, so the path is not modelled (GMS-V0-004).
 		if strings.Contains(read, `\`) {
-			return project{}, fmt.Errorf("%s has an escaped string %q, which is not modelled", rootName, read)
+			found.add(loc[0], "%s has an escaped string %q, which is not modelled", rootName, read)
+			continue
 		}
 		// val fixtures = rootProject.file("core/fixtures") then
 		// fixtures.parentFile reads core, not the literal (GMS-V0-004).
 		if changesPath(root, loc, literals) {
-			return project{}, fmt.Errorf("%s changes a path %q it reads, which is not modelled", rootName, read)
+			found.add(loc[0], "%s changes a path %q it reads, which is not modelled", rootName, read)
+			continue
 		}
 		clean, ok := relativeDir(".", read)
 		// subprojects { srcDir("fixtures/data") } reads fixtures/data in
@@ -802,13 +864,14 @@ func readProject(fsys fs.FS, vouched map[string][]string, vouchedSettings []stri
 		// anchor is not modelled (GMS-V0-008).
 		if ok && inProjectBlock(root, loc[0]) && !rootAnchored.MatchString(root[:loc[0]]) &&
 			(pathArgument(root, loc[0], literals) || flowsToPathCall(root, loc[0], literals)) {
-			return project{}, fmt.Errorf("%s reads %q relative to each project it configures, which is not modelled", rootName, read)
+			found.add(loc[0], "%s reads %q relative to each project it configures, which is not modelled", rootName, read)
+			continue
 		}
 		if !ok {
 			// An absolute path a path call takes can name any module's
 			// files (GMS-V0-004).
 			if path.IsAbs(read) && (pathArgument(root, loc[0], literals) || flowsToPathCall(root, loc[0], literals)) {
-				return project{}, fmt.Errorf("%s reads an absolute path %q, which is not modelled", rootName, read)
+				found.add(loc[0], "%s reads an absolute path %q, which is not modelled", rootName, read)
 			}
 			continue
 		}
@@ -816,23 +879,29 @@ func readProject(fsys fs.FS, vouched map[string][]string, vouchedSettings []stri
 		// outside every module, so the read is link-checked before a path
 		// that overlaps no module is dropped (GMS-V0-004).
 		if link, err := linkOn(fsys, clean); err != nil {
-			return project{}, fmt.Errorf("%s cannot be read: %w", clean, err)
+			found.add(loc[0], "%s cannot be read: %v", clean, err)
+			continue
 		} else if link != "" {
-			return project{}, fmt.Errorf("%s reads %s through the link %s, which is not modelled", rootName, clean, link)
+			found.add(loc[0], "%s reads %s through the link %s, which is not modelled", rootName, clean, link)
+			continue
 		}
 		for _, module := range everyModule {
 			// "libs" holding :libs:core and :libs:app is read as much as
 			// "core/fixtures" inside one module (GMS-V0-008).
 			if within(clean, p.dirs[module]) || within(p.dirs[module], clean) {
 				for _, reader := range everyModule {
+					if inSpan(commands, loc[0]) {
+						p.share(clean, reader)
+						continue
+					}
 					p.addShared(clean, reader)
 				}
 				break
 			}
 		}
 	}
-	if read := unresolvedRead(root, vouched[":"]); read != "" {
-		return project{}, fmt.Errorf("%s reads a path from %q, which is not modelled; gradle.computedReads[\":\"] can vouch for it", rootName, read)
+	for _, read := range unresolvedReads(root, rootVouched, validReadsEntry, coverage{}) {
+		found.add(read.at, "%s reads a path from %q, which is not modelled%s%s", rootName, read.text, read.lostIn(), canVouch(read.entry, rootKey, rootKey, "it"))
 	}
 	// subprojects { tasks.named("test") { dependsOn(":core:jar") } } gives a
 	// module a dependency its own build file does not show.
@@ -844,16 +913,21 @@ func readProject(fsys fs.FS, vouched map[string][]string, vouchedSettings []stri
 		reached = root
 	}
 	if targets, unknown := taskPaths(reached, "", p.dirs); unknown != "" || len(targets) > 0 || unplacedTask(root, reached) || rootTask.MatchString(blocks) || sharesTaskPath(root, p.dirs) {
-		return project{}, fmt.Errorf("%s names a project or task in a block that configures other projects, which is not modelled", rootName)
+		found.add(len(root), "%s names a project or task in a block that configures other projects, which is not modelled", rootName)
 	}
-	if hidden, taskType := hiddenValue(root, knownNames); hidden != "" {
-		return project{}, fmt.Errorf("%s uses %q in the block of a task (%s) that can have a member of that name; gradle.knownNames can vouch for a task type", rootName, hidden, taskType)
+	refuseMembers(found, rootName, visibleCode(root))
+	refuseRootNames(found, rootName, root)
+	if use := givesRoot(root, blocks); use != "" {
+		found.add(len(root), "%s gives other projects %s, a computed root path that is not modelled", rootName, use)
 	}
-	if name := unknownName(root, knownNames); name != "" {
-		return project{}, fmt.Errorf("%s uses %q, which this reader does not know; gradle.knownNames can vouch for a name", rootName, name)
+	if step := stepInBlock(root, blocks); step != "" {
+		found.add(len(root), "%s uses the path %s in a block that configures other projects, which is not modelled", rootName, step)
 	}
+	knownNames = refuseNames(found, rootName, root, knownNames)
+	moved := movedFolder.MatchString(rootCode) || movedFolder.MatchString(codeOnly(text))
 	for _, module := range slices.Sorted(maps.Keys(p.dirs)) {
 		dir := p.dirs[module]
+		found.next()
 		name, body, err := readFirst(fsys, dir+"/build.gradle.kts", dir+"/build.gradle")
 		if err != nil {
 			return project{}, err
@@ -861,64 +935,69 @@ func readProject(fsys fs.FS, vouched map[string][]string, vouchedSettings []stri
 		if name == "" {
 			// A module with no build file of its own is configured from
 			// elsewhere, unless its directory does not exist either.
-			if _, statErr := fs.Stat(fsys, dir); statErr == nil {
-				return project{}, fmt.Errorf("%s has no build.gradle(.kts)", module)
+			if _, statErr := fs.Stat(fsys, dir); statErr == nil && !incomplete {
+				found.add(0, "%s has no build.gradle(.kts)", module)
 			}
 			continue
 		}
 		build, ok := stripComments(body)
 		if !ok {
-			return project{}, fmt.Errorf("%s has a string or comment this reader does not model", name)
+			found.add(0, "%s has a string or comment this reader does not model", name)
+			continue
 		}
-		if dynamicProject.MatchString(build) || crossProject.MatchString(build) {
-			return project{}, fmt.Errorf("%s configures other projects", name)
+		if at, ok := firstOf(build, dynamicProject, crossProject); ok {
+			found.add(at, "%s configures other projects", name)
 		}
 		if projectLookup.MatchString(build) {
-			return project{}, fmt.Errorf("%s looks up a project other than by a literal project path", name)
+			found.add(offset(projectLookup, build), "%s looks up a project other than by a literal project path", name)
 		}
-		for _, member := range rootMember.FindAllStringSubmatch(build, -1) {
-			switch member[1] {
+		for _, at := range rootMember.FindAllStringSubmatchIndex(build, -1) {
+			switch member := build[at[2]:at[3]]; member {
 			case "file", "projectDir", "rootDir", "layout":
 			case "extra", "ext", "name", "version", "group", "description", "findProperty", "property", "hasProperty":
 				// A value of the root project, not a read of its files.
 			default:
-				return project{}, fmt.Errorf("%s uses rootProject.%s, which is not modelled", name, member[1])
+				found.add(at[0], "%s uses rootProject.%s, which is not modelled", name, member)
 			}
 		}
-		if appliedScript.MatchString(build) {
-			return project{}, fmt.Errorf("%s applies another script, which is not modelled", name)
+		// An entry may accept a project looked up by a name, not hide which one
+		// the module reads or changes: then each module goes with the others.
+		if projectByName.MatchString(codeOnly(build)) {
+			p.dependOnEachOther()
 		}
-		var projectArguments []string
+		if appliedScript.MatchString(build) {
+			found.add(offset(appliedScript, build), "%s applies another script, which is not modelled", name)
+		}
 		code := codeOnly(build)
 		for _, match := range projectCall.FindAllStringSubmatchIndex(build, -1) {
 			// "see project(:core)" in a message is not a call.
-			if code[match[0]] == build[match[0]] {
-				projectArguments = append(projectArguments, build[match[2]:match[3]])
+			if code[match[0]] != build[match[0]] {
+				continue
 			}
-		}
-		for _, argument := range projectArguments {
+			argument := build[match[2]:match[3]]
 			// The whole first argument must be one literal: project(":a" + x)
 			// names some other project than ":a" (GMS-V0-004).
 			literal := projectLiteral.FindStringSubmatch(strings.TrimSpace(argument))
 			if literal == nil || !projectPath(literal[1]) {
-				return project{}, fmt.Errorf("%s references a project that is not a literal path", name)
+				found.add(match[0], "%s references a project that is not a literal path", name)
+				continue
 			}
 			target := literal[1]
 			if _, ok := p.dirs[target]; !ok {
-				return project{}, fmt.Errorf("%s depends on %s, which the settings do not include", name, target)
+				if !incomplete {
+					found.add(match[0], "%s depends on %s, which the settings do not include", name, target)
+				}
+				continue
 			}
 			p.addDependent(target, module)
 		}
 		// dependsOn(":core:jar") reaches a module by a task path.
 		targets, unknown := taskPaths(build, module, p.dirs)
-		if unknown != "" {
-			return project{}, fmt.Errorf("%s names a project or task by the computed or unknown path %q, which is not modelled", name, unknown)
+		if unknown != "" && !incomplete {
+			found.add(max(0, strings.Index(build, unknown)), "%s names a project or task by the computed or unknown path %q, which is not modelled", name, unknown)
 		}
 		if unplacedTask(build, build) {
-			return project{}, fmt.Errorf("%s gives a dependsOn or similar call a value this reader cannot place", name)
-		}
-		if hidden, taskType := hiddenValue(build, knownNames); hidden != "" {
-			return project{}, fmt.Errorf("%s uses %q in the block of a task (%s) that can have a member of that name; gradle.knownNames can vouch for a task type", name, hidden, taskType)
+			found.add(len(build), "%s gives a dependsOn or similar call a value this reader cannot place", name)
 		}
 		for _, target := range targets {
 			p.addDependent(target, module)
@@ -937,20 +1016,24 @@ func readProject(fsys fs.FS, vouched map[string][]string, vouchedSettings []stri
 			if handle == "" {
 				handle = "rootProject"
 			}
-			return project{}, fmt.Errorf("%s uses %q to reach another project, which is not modelled", name, strings.TrimSpace(handle))
+			found.add(max(0, strings.Index(code, handle)), "%s uses %q to reach another project, which is not modelled", name, strings.TrimSpace(handle))
 		}
 		if quotedAccessor.MatchString(code) {
-			return project{}, fmt.Errorf("%s uses a quoted project accessor, which is not modelled", name)
+			found.add(offset(quotedAccessor, code), "%s uses a quoted project accessor, which is not modelled", name)
 		}
 		// projects?.core, or refs.core after val refs = projects, names a
 		// module no accessor match records (GMS-V0-004).
 		if len(accessorRoot.FindAllString(code, -1)) != len(accessor.FindAllString(code, -1)) {
-			return project{}, fmt.Errorf("%s uses projects other than as projects.name, which is not modelled", name)
+			found.add(offset(accessorRoot, code), "%s uses projects other than as projects.name, which is not modelled", name)
 		}
-		for _, match := range accessor.FindAllStringSubmatch(code, -1) {
-			target, ok := accessors[strings.TrimPrefix(match[1], ".")]
+		for _, match := range accessor.FindAllStringSubmatchIndex(code, -1) {
+			member := code[match[2]:match[3]]
+			target, ok := accessors[strings.TrimPrefix(member, ".")]
 			if !ok {
-				return project{}, fmt.Errorf("%s uses project accessor projects%s, which names no included project", name, match[1])
+				if !incomplete {
+					found.add(match[0], "%s uses project accessor projects%s, which names no included project", name, member)
+				}
+				continue
 			}
 			p.addDependent(target, module)
 		}
@@ -960,29 +1043,51 @@ func readProject(fsys fs.FS, vouched map[string][]string, vouchedSettings []stri
 			}
 			// A root reference counts only where a recorded read starts.
 			if !modelledRoot.MatchString(build[loc[1]:]) || !startsAt(rootFile, build, loc[0]) {
-				return project{}, fmt.Errorf("%s uses %s as a value, a computed root path that is not modelled", name, build[loc[0]:loc[1]])
+				found.add(loc[0], "%s uses %s as a value, a computed root path that is not modelled", name, build[loc[0]:loc[1]])
 			}
 		}
-		var rootArguments []string
+		refuseOtherProjects(found, name, build)
+		uses, literals := newCoverage(build), scanLiterals(build)
+		// What another module builds is read under any name the path has
+		// (GMS-V0-025).
+		for _, loc := range literals.spans {
+			read := build[loc[0]+1 : loc[1]-1]
+			p.dependOnBuilt(staticPart(read, joined(build[:loc[0]], build[loc[1]:])), module, false)
+		}
+		key := "gradle.computedReads[" + jsonString(module) + "]"
+		moduleVouched := vouched[module]
 		for _, loc := range rootFile.FindAllStringSubmatchIndex(build, -1) {
+			// The pattern ends at the first parenthesis; the call itself can
+			// end later. Neither may be chained.
+			open := loc[2]
+			end := closerOf(build[open:])
 			// rootDir.resolve("core").resolveSibling("app") reads another
 			// path than the one recorded (GMS-V0-004).
-			if chainedPath.MatchString(build[loc[1]:]) {
-				return project{}, fmt.Errorf("%s chains a call that changes a root path, which is not modelled", name)
+			if chainedPath.MatchString(build[loc[1]:]) || end >= 0 && chainedPath.MatchString(build[open+end+1:]) {
+				found.add(loc[0], "%s chains a call that changes a root path, which is not modelled", name)
 			}
-			rootArguments = append(rootArguments, build[loc[2]:loc[3]])
-		}
-		for _, argument := range rootArguments {
+			argument := build[loc[2]:loc[3]]
 			literal := rootLiteral.FindStringSubmatch(argument)
-			if literal == nil && slices.Contains(vouched[module], strings.TrimSpace(argument)) {
-				continue
-			}
 			if literal == nil {
-				return project{}, fmt.Errorf("%s reads a computed root path %q that gradle.computedReads does not vouch for", name, strings.TrimSpace(argument))
+				if end >= 0 {
+					argument = build[open : open+end]
+				}
+				argument = strings.TrimSpace(argument)
+				p.readBelow(build, argument, module)
+				if names(moduleVouched, argument) || uses.covers(loc[0], moduleVouched) {
+					continue
+				}
+				entry := advise(argument, uses.wholeCall(build, loc[0], open, literals), validReadsEntry, func(entry string) bool {
+					return names([]string{entry}, argument) || uses.covers(loc[0], []string{entry})
+				})
+				found.add(loc[0], "%s reads a computed root path %q that gradle.computedReads does not vouch for%s", name, argument, addEntry(entry, key))
+				moduleVouched = withEntry(moduleVouched, entry)
+				continue
 			}
 			clean, ok := relativeDir(".", literal[1])
 			if !ok {
-				return project{}, fmt.Errorf("%s reads %s, an escaped path or one outside the repository", name, literal[1])
+				found.add(loc[0], "%s reads %s, an escaped path or one outside the repository", name, literal[1])
+				continue
 			}
 			if p.ownRead(clean, module) {
 				p.ownReads = append(p.ownReads, clean)
@@ -997,12 +1102,7 @@ func readProject(fsys fs.FS, vouched map[string][]string, vouchedSettings []stri
 		// the property points, which can be another module's files: it fails
 		// closed unless the project vouches for the lookup's exact key
 		// argument, "fixturesDir" or key alike (GMS-V0-004, GMS-V0-008).
-		for _, key := range pathLookups(build) {
-			if !slices.Contains(vouched[module], key) {
-				return project{}, fmt.Errorf("%s reads a path from property or variable %s that gradle.computedReads does not vouch for", name, key)
-			}
-		}
-		literals := scanLiterals(build)
+		moduleVouched = refuseLookups(found, name, build, moduleVouched, key, "gradle.computedReads")
 		for _, loc := range literals.spans {
 			read := build[loc[0]+1 : loc[1]-1]
 			// A lookup's key names a property, not a path.
@@ -1011,14 +1111,16 @@ func readProject(fsys fs.FS, vouched map[string][]string, vouchedSettings []stri
 			}
 			// File(base, "../shared") reads under base (GMS-V0-008).
 			if childArgument(build, loc[0], literals) {
-				return project{}, fmt.Errorf("%s reads %q under a parent path, which is not modelled", name, read)
+				found.add(loc[0], "%s reads %q under a parent path, which is not modelled", name, read)
+				continue
 			}
 			// "\u002e\u002e/core" is "../core": an escape is decoded before
 			// the filter, so it cannot hide a relative read (GMS-V0-008).
 			if !parentSegment.MatchString(read) {
 				if strings.Contains(read, `\`) {
 					if parentSegment.MatchString(unescape(read)) {
-						return project{}, fmt.Errorf("%s reads an escaped relative path %q, which is not modelled", name, read)
+						found.add(loc[0], "%s reads an escaped relative path %q, which is not modelled", name, read)
+						continue
 					}
 					// "fixtures/\u0064ata" reads fixtures/data.
 					read = unescape(read)
@@ -1038,8 +1140,13 @@ func readProject(fsys fs.FS, vouched map[string][]string, vouchedSettings []stri
 					if !pathArgument(build, loc[0], literals) && !flowsToPathCall(build, loc[0], literals) {
 						continue
 					}
-					if !slices.Contains(vouched[module], literal) {
-						return project{}, fmt.Errorf("%s reads a computed path %s that gradle.computedReads does not vouch for", name, literal)
+					if !slices.Contains(moduleVouched, literal) && !uses.covers(loc[0], moduleVouched) {
+						whole := append(uses.referenceCall(build, loc[0], loc[1], literals), literal)
+						entry := advise(literal, whole, validReadsEntry, func(entry string) bool {
+							return entry == literal || uses.covers(loc[0], []string{entry})
+						})
+						found.add(loc[0], "%s reads a computed path %s that gradle.computedReads does not vouch for%s", name, literal, addEntry(entry, key))
+						moduleVouched = withEntry(moduleVouched, entry)
 					}
 					cover, ok := relativeDir(dir, prefix)
 					if !ok || !within(cover, dir) {
@@ -1048,7 +1155,8 @@ func readProject(fsys fs.FS, vouched map[string][]string, vouchedSettings []stri
 					// file("data/$v").parentFile.resolveSibling("x") leaves
 					// the covering path, own or not.
 					if changesPath(build, loc, literals) {
-						return project{}, fmt.Errorf("%s chains a call that changes %q, which is not modelled", name, read)
+						found.add(loc[0], "%s chains a call that changes %q, which is not modelled", name, read)
+						continue
 					}
 					// An own covering path is still link-checked: app/data
 					// can link to ../core/data (GMS-V0-004).
@@ -1063,7 +1171,7 @@ func readProject(fsys fs.FS, vouched map[string][]string, vouchedSettings []stri
 					// "fixtures/data@v2" taken by a path call is a read
 					// this reader cannot name exactly (GMS-V0-008).
 					if pathArgument(build, loc[0], literals) || flowsToPathCall(build, loc[0], literals) {
-						return project{}, fmt.Errorf("%s reads a path %q this reader does not model", name, read)
+						found.add(loc[0], "%s reads a path %q this reader does not model", name, read)
 					}
 					continue
 				}
@@ -1071,11 +1179,13 @@ func readProject(fsys fs.FS, vouched map[string][]string, vouchedSettings []stri
 				// files: an absolute path a path call takes fails closed
 				// (GMS-V0-008).
 				if path.IsAbs(read) && (pathArgument(build, loc[0], literals) || flowsToPathCall(build, loc[0], literals)) {
-					return project{}, fmt.Errorf("%s reads an absolute path %q, which is not modelled", name, read)
+					found.add(loc[0], "%s reads an absolute path %q, which is not modelled", name, read)
+					continue
 				}
 				// file("src").parentFile.resolve("x") reads x, not src.
 				if changesPath(build, loc, literals) {
-					return project{}, fmt.Errorf("%s chains a call that changes %q, which is not modelled", name, read)
+					found.add(loc[0], "%s chains a call that changes %q, which is not modelled", name, read)
+					continue
 				}
 				// srcDir("fixtures/data") in app reads app/fixtures/data, which
 				// a nested :app:fixtures owns: record it so a change there
@@ -1091,20 +1201,24 @@ func readProject(fsys fs.FS, vouched map[string][]string, vouchedSettings []stri
 				continue
 			}
 			if strings.Contains(read, "$") {
-				return project{}, fmt.Errorf("%s reads a computed relative path", name)
+				found.add(loc[0], "%s reads a computed relative path", name)
+				continue
 			}
 			// "../core" + "-fixtures" reads core-fixtures, not core: a joined
 			// literal is not the path read (GMS-V0-004).
 			if joined(build[:loc[0]], build[loc[1]:]) {
-				return project{}, fmt.Errorf("%s joins %q into a longer path, which is not modelled", name, read)
+				found.add(loc[0], "%s joins %q into a longer path, which is not modelled", name, read)
+				continue
 			}
 			// file("../core").resolveSibling("x") reads x, not core.
 			if changesPath(build, loc, literals) {
-				return project{}, fmt.Errorf("%s chains a call that changes %q, which is not modelled", name, read)
+				found.add(loc[0], "%s chains a call that changes %q, which is not modelled", name, read)
+				continue
 			}
 			clean, ok := relativeDir(dir, read)
 			if !ok {
-				return project{}, fmt.Errorf("%s reads %s, an escaped path or one outside the repository", name, read)
+				found.add(loc[0], "%s reads %s, an escaped path or one outside the repository", name, read)
+				continue
 			}
 			if p.ownRead(clean, module) {
 				p.ownReads = append(p.ownReads, clean)
@@ -1112,14 +1226,86 @@ func readProject(fsys fs.FS, vouched map[string][]string, vouchedSettings []stri
 				p.addShared(clean, module)
 			}
 		}
-		if read := unresolvedRead(build, vouched[module]); read != "" {
-			return project{}, fmt.Errorf("%s reads a path from %q, which is not modelled; gradle.computedReads can vouch for it", name, read)
+		for _, read := range unresolvedReads(build, moduleVouched, validReadsEntry, coverage{moved: moved}) {
+			found.add(read.at, "%s reads a path from %q, which is not modelled%s%s", name, read.text, read.lostIn(), canVouch(read.entry, "gradle.computedReads", key, "it"))
 		}
-		if unknown := unknownName(build, knownNames); unknown != "" {
-			return project{}, fmt.Errorf("%s uses %q, which this reader does not know; gradle.knownNames can vouch for a name", name, unknown)
-		}
+		knownNames = refuseNames(found, name, build, knownNames)
+	}
+	if err := found.err(); err != nil {
+		return project{}, err
 	}
 	return p, nil
+}
+
+// offset returns where pattern first matches text, or 0.
+func offset(pattern *regexp.Regexp, text string) int {
+	at, _ := firstOf(text, pattern)
+	return at
+}
+
+// firstOf returns where the first of patterns that matches text does.
+func firstOf(text string, patterns ...*regexp.Regexp) (int, bool) {
+	for _, pattern := range patterns {
+		if m := pattern.FindStringIndex(text); m != nil {
+			return m[0], true
+		}
+	}
+	return 0, false
+}
+
+// refuseNames records the values in build that a task type can hide and the
+// names this reader does not know, and returns knownNames with the entries
+// the refusals advise. An entry holds for every file, so a name is refused
+// only in the first file that uses it.
+func refuseNames(found *refusals, file, build string, knownNames []string) []string {
+	const key = "gradle.knownNames"
+	values, block := newHiddenValues(build), 0
+	for {
+		hidden, taskType, at := values.next(block, knownNames)
+		block = at
+		if hidden == "" {
+			break
+		}
+		entry := taskType[strings.LastIndexByte(taskType, '.')+1:]
+		if !plainName.MatchString(entry) {
+			entry = ""
+		} else if h, t, _ := values.next(block, withEntry(knownNames, entry)); h == hidden && t == taskType {
+			entry = ""
+		}
+		found.add(max(0, strings.Index(build, hidden)), "%s uses %q in the block of a task (%s) that can have a member of that name%s", file, hidden, taskType, canVouch(entry, key, key, "a task type"))
+		// Without an entry the same value is found again.
+		if entry == "" {
+			break
+		}
+		knownNames = withEntry(knownNames, entry)
+	}
+	for _, name := range unknownNames(build, knownNames) {
+		found.add(max(0, strings.Index(build, name.text)), "%s uses %q, which this reader does not know%s", file, name.text, canVouch(name.entry, key, key, "a name"))
+		knownNames = withEntry(knownNames, name.entry)
+	}
+	return knownNames
+}
+
+// rootReads writes each literal read from the root directory as file("x"),
+// and returns a function from an offset of the result to one of text.
+func rootReads(text string) (string, func(int) int) {
+	var out strings.Builder
+	type shift struct{ to, from int }
+	shifts := []shift{{0, 0}}
+	last := 0
+	for _, m := range settingsRootRead.FindAllStringSubmatchIndex(text, -1) {
+		out.WriteString(text[last:m[3]])
+		shifts = append(shifts, shift{out.Len(), m[3]})
+		out.WriteString(`file("` + text[m[4]:m[5]] + `")`)
+		shifts = append(shifts, shift{out.Len(), m[1]})
+		last = m[1]
+	}
+	out.WriteString(text[last:])
+	return out.String(), func(at int) int {
+		i, _ := slices.BinarySearchFunc(shifts, at+1, func(s shift, at int) int { return s.to - at })
+		s := shifts[i-1]
+		return min(len(text), s.from+at-s.to)
+	}
 }
 
 // callArguments splits the arguments of a call whose text follows its
@@ -1297,8 +1483,8 @@ func constructedPathRead(build string, call int, literals *literalScan, depth in
 		if isPathCall(name) {
 			return true
 		}
-		uses := regexp.MustCompile(`\b` + regexp.QuoteMeta(name) + `\b`)
-		for _, use := range uses.FindAllStringIndex(build, -1) {
+		uses := `\b` + regexp.QuoteMeta(name) + `\b`
+		for _, use := range literals.matches(build, uses) {
 			if literalAt(literals, use[0]) >= 0 {
 				continue
 			}
@@ -1346,9 +1532,9 @@ func changesPath(build string, loc []int, literals *literalScan) bool {
 			continue
 		}
 		seen[bound] = true
-		uses := regexp.MustCompile(`\b` + regexp.QuoteMeta(bound.name) + `\b`)
-		for _, use := range uses.FindAllStringIndex(build[:bound.body[1]], -1) {
-			if use[0] < bound.body[0] || literalAt(literals, use[0]) >= 0 {
+		uses := `\b` + regexp.QuoteMeta(bound.name) + `\b`
+		for _, use := range literals.matches(build, uses) {
+			if use[0] < bound.body[0] || use[1] > bound.body[1] || literalAt(literals, use[0]) >= 0 {
 				continue
 			}
 			// A helper parameter leaves its path only by a call that names
@@ -1404,12 +1590,21 @@ func lookupKey(build string, start int, literals *literalScan) bool {
 // delegated lookup such as by project or by extra.
 var lookupCall = regexp.MustCompile(`\b(gradleProperty|findProperty|getProperty|property|environmentVariable|getenv|systemProperty)\s*\(|\b(extra|ext|properties)\s*\[|\bby\s+(?:(?:rootProject|project|settings)\s*\.\s*)?(?:project|extra|ext|properties|settings|rootProject)\b`)
 
-// pathLookups returns the trimmed key argument of every lookup call whose
-// value a path call takes, directly or through a declared name, as in
+// pathLookup is a lookup call at an offset, its trimmed key and, for one with
+// parentheses, the text of the whole call.
+type pathLookup struct {
+	at    int
+	key   string
+	whole []string
+}
+
+// pathLookups returns every lookup call whose value a path call takes,
+// directly or through a declared name, as in
 // srcDir(providers.gradleProperty(key).get()).
-func pathLookups(build string) []string {
+func pathLookups(build string) []pathLookup {
 	literals := scanLiterals(build)
-	var keys []string
+	uses := newCoverage(build)
+	var lookups []pathLookup
 	for _, m := range lookupCall.FindAllStringIndex(build, -1) {
 		if literalAt(literals, m[0]) >= 0 {
 			continue
@@ -1420,26 +1615,47 @@ func pathLookups(build string) []string {
 		// val fixturesDir: String by project reads the property its name
 		// names: the name is the key.
 		if strings.HasPrefix(build[m[0]:m[1]], "by") {
-			keys = append(keys, declared(build, m[0]))
+			lookups = append(lookups, pathLookup{m[0], declared(build, m[0]), nil})
 			continue
 		}
 		key := build[m[1]:]
 		if end := closerOf(key); end >= 0 {
 			key = key[:end]
 		}
-		keys = append(keys, strings.TrimSpace(key))
+		var whole []string
+		if build[m[1]-1] == '(' {
+			whole = uses.wholeCall(build, m[0], m[1], literals)
+		}
+		lookups = append(lookups, pathLookup{m[0], strings.TrimSpace(key), whole})
 	}
-	return keys
+	return lookups
+}
+
+// refuseLookups records each path lookup in build that vouched does not name,
+// and returns vouched with the entries the refusals advise.
+func refuseLookups(found *refusals, name, build string, vouched []string, key, unvouched string) []string {
+	uses := newCoverage(build)
+	for _, lookup := range pathLookups(build) {
+		if slices.Contains(vouched, lookup.key) || uses.covers(lookup.at, vouched) {
+			continue
+		}
+		entry := advise(lookup.key, lookup.whole, validReadsEntry, func(entry string) bool {
+			return entry == lookup.key || uses.covers(lookup.at, []string{entry})
+		})
+		found.add(lookup.at, "%s reads a path from property or variable %s that %s does not vouch for%s", name, lookup.key, unvouched, addEntry(entry, key))
+		vouched = withEntry(vouched, entry)
+	}
+	return vouched
 }
 
 var (
 	// storedProjects keeps the list of other projects in a value.
 	storedProjects = regexp.MustCompile(`(?:=|\breturn|\()\s*(?:(?:rootProject|project|this)\s*\??\.\s*)?(?:subprojects|allprojects|getSubprojects|getAllprojects|childProjects)\b\s*(?:\n|;|\)\s*(?:\n|;|\.)|$)`)
-	projectList    = regexp.MustCompile(`\b(?:subprojects|allprojects)\b\s*[^\s{]`)
+	projectList    = regexp.MustCompile(`\b(?:subprojects|allprojects)\b\s*[^\s{]|` + projectHook.String())
 	// projectBlock opens a block that configures other projects:
-	// subprojects {, allprojects {, project(":app") { and
-	// configure(subprojects.filter { ... }) {.
-	projectBlock = regexp.MustCompile(`\b(?:subprojects|allprojects|project\s*\(\s*["'][^"'\n]*["']\s*\)|configure\s*\([^{}\n]*\))\s*\{`)
+	// subprojects {, allprojects {, project(":app") {,
+	// configure(subprojects.filter { ... }) { and gradle.beforeProject {.
+	projectBlock = regexp.MustCompile(`\b(?:subprojects|allprojects|(?:beforeProject|afterProject|projectsLoaded|projectsEvaluated)\s*(?:\([^{}\n]*\))?|project\s*\(\s*["'][^"'\n]*["']\s*\)|configure\s*\([^{}\n]*\))\s*\{`)
 	// rootAnchored ends a call that resolves its first argument against
 	// the root project: rootProject.file( or rootDir.resolve(.
 	rootAnchored = regexp.MustCompile(`(?:\brootProject\s*\??\.\s*(?:file|files|fileTree|layout\s*\.\s*projectDirectory\s*\.\s*(?:dir|file))|\brootDir\s*\??\.\s*resolve|\brootProject\s*\??\.\s*(?:projectDir|rootDir)\s*\??\.\s*resolve)\s*\(\s*$`)
@@ -1568,7 +1784,7 @@ func flowsToPathCall(build string, start int, literals *literalScan) bool {
 				continue
 			}
 			followed[b.body] = true
-			params := regexp.MustCompile(`\b(?:` + strings.Join(b.params, "|") + `)\b`)
+			params := compiled(`\b(?:` + strings.Join(b.params, "|") + `)\b`)
 			for _, p := range params.FindAllStringIndex(build[b.body[0]:b.body[1]], -1) {
 				use := []int{b.body[0] + p[0], b.body[0] + p[1]}
 				if inLiteral(use[0]) {
@@ -1604,8 +1820,8 @@ func flowsToPathCall(build string, start int, literals *literalScan) bool {
 			return true
 		}
 		seen[name] = true
-		uses := regexp.MustCompile(`\b` + regexp.QuoteMeta(name) + `\b`)
-		for _, use := range uses.FindAllStringIndex(build, -1) {
+		uses := `\b` + regexp.QuoteMeta(name) + `\b`
+		for _, use := range literals.matches(build, uses) {
 			if inLiteral(use[0]) {
 				continue
 			}
@@ -1755,12 +1971,12 @@ func helpersOver(build string, at int, literals *literalScan) []valueBlock {
 			// The body is a { block } or, for fun f(x) = x.readText(), the
 			// rest of the line.
 			rest := d[1] + end + 1
-			if open := regexp.MustCompile(`^[^{=\n]*\{`).FindStringIndex(build[rest:]); open != nil {
+			if open := compiled(`^[^{=\n]*\{`).FindStringIndex(build[rest:]); open != nil {
 				body := rest + open[1]
 				if close := closerOf(build[body:]); close >= 0 {
 					blocks = append(blocks, valueBlock{params, [2]int{body, body + close}})
 				}
-			} else if eq := regexp.MustCompile(`^[^=\n]*=`).FindStringIndex(build[rest:]); eq != nil {
+			} else if eq := compiled(`^[^=\n]*=`).FindStringIndex(build[rest:]); eq != nil {
 				body := rest + eq[1]
 				line := strings.IndexByte(build[body:], '\n')
 				if line < 0 {
@@ -1796,9 +2012,18 @@ type literalScan struct {
 	// helpers holds helperDeclarations by name, and bound boundAnywhere.
 	helpers map[string][][]int
 	bound   map[string]bool
-	// functions and settingsHelpers are read on first use.
+	// found holds matches by pattern.
+	found map[string][][]int
+	// functions, settingsHelpers and words, where each word stands, are read
+	// on first use.
 	functions       func() []helper
+	words           func() map[string][]int
 	settingsHelpers func() [][]int
+	// code is the text with what its strings hold blanked, offsets kept.
+	code func() string
+	// quoted is the text's strings. A span ends at the first quote inside a
+	// template, and these do not.
+	quoted func() quotedText
 }
 
 // bracket is a bracket's index and the innermost opener still unclosed just
@@ -1806,8 +2031,27 @@ type literalScan struct {
 type bracket struct{ at, open int }
 
 func scanLiterals(text string) *literalScan {
-	s := &literalScan{text: text, spans: stringLiteral.FindAllStringIndex(text, -1), helpers: map[string][][]int{}, bound: map[string]bool{}}
+	s := &literalScan{text: text, spans: stringLiteral.FindAllStringIndex(text, -1), helpers: map[string][][]int{}, bound: map[string]bool{}, found: map[string][][]int{}}
 	s.functions = sync.OnceValue(s.readFunctions)
+	s.words = sync.OnceValue(func() map[string][]int {
+		words := map[string][]int{}
+		for _, m := range wordPattern.FindAllStringIndex(text, -1) {
+			words[text[m[0]:m[1]]] = append(words[text[m[0]:m[1]]], m[0])
+		}
+		return words
+	})
+	s.code = sync.OnceValue(func() string {
+		code := []byte(text)
+		for _, span := range s.spans {
+			for i := span[0] + 1; i < span[1]-1; i++ {
+				if code[i] != '\n' {
+					code[i] = ' '
+				}
+			}
+		}
+		return string(code)
+	})
+	s.quoted = sync.OnceValue(func() quotedText { return quotedIn(text) })
 	s.settingsHelpers = sync.OnceValue(func() [][]int { return settingsHelper.FindAllStringSubmatchIndex(text, -1) })
 	var open []int
 	next := 0
@@ -1836,11 +2080,25 @@ func scanLiterals(text string) *literalScan {
 	return s
 }
 
+// matches returns where pattern matches build, which is s.text unless a caller
+// blanked a part of it. Every read of a script asks for the same few names.
+func (s *literalScan) matches(build, pattern string) [][]int {
+	if s == nil || build != s.text {
+		return compiled(pattern).FindAllStringIndex(build, -1)
+	}
+	found, ok := s.found[pattern]
+	if !ok {
+		found = compiled(pattern).FindAllStringIndex(build, -1)
+		s.found[pattern] = found
+	}
+	return found
+}
+
 // helperDeclarations finds the script's declarations of the function name.
 func (s *literalScan) helperDeclarations(name string) [][]int {
 	found, ok := s.helpers[name]
 	if !ok {
-		found = regexp.MustCompile(fmt.Sprintf(helperDeclaration, regexp.QuoteMeta(name))).FindAllStringIndex(s.text, -1)
+		found = compiled(fmt.Sprintf(helperDeclaration, regexp.QuoteMeta(name))).FindAllStringIndex(s.text, -1)
 		s.helpers[name] = found
 	}
 	return found
@@ -1917,7 +2175,28 @@ func linkOn(fsys fs.FS, name string) (string, error) {
 	return "", nil
 }
 
+// addBuildReaders makes each module that reads another one's build directory
+// depend on it. No change lands there, so without the edge a change to the
+// sources a file there is made from would leave its reader out (GMS-V0-025).
+func (p *project) addBuildReaders() {
+	for _, read := range p.reads {
+		for _, module := range slices.Sorted(maps.Keys(p.dirs)) {
+			if output := path.Join(p.dirs[module], "build"); within(read.prefix, output) || within(output, read.prefix) {
+				p.addDependent(module, read.module)
+			}
+		}
+	}
+}
+
+// addShared records that module reads prefix.
 func (p *project) addShared(prefix, module string) {
+	p.reads = append(p.reads, sharedRead{prefix, module})
+	p.share(prefix, module)
+}
+
+// share makes module an owner of prefix, and no reader of what a build puts
+// there.
+func (p *project) share(prefix, module string) {
 	if !slices.Contains(p.shared[prefix], module) {
 		p.shared[prefix] = append(p.shared[prefix], module)
 	}
@@ -2295,55 +2574,190 @@ func templateEnd(text string, i int) int {
 	return len(text)
 }
 
-// declaresFunction reports whether build itself declares a function name.
-func declaresFunction(build, name string) bool {
-	return regexp.MustCompile(`\bfun\s+` + regexp.QuoteMeta(name) + `\s*\(`).MatchString(build)
+// quotedText is where a script's strings are: the outermost ones, and the
+// parts of any string that are text and not the code of a template. Both are
+// in order and do not overlap.
+type quotedText struct{ outer, words [][2]int }
+
+func quotedIn(text string) quotedText {
+	var q quotedText
+	var scan func(from, to int)
+	scan = func(from, to int) {
+		for i := from; i < to; {
+			if text[i] != '"' && text[i] != '\'' {
+				i++
+				continue
+			}
+			end, _ := skipString(text, i)
+			end = min(end, to)
+			plain, raw := text[i] == '\'', strings.HasPrefix(text[i:], `"""`)
+			for i < end {
+				code := strings.Index(text[i:end], "${")
+				if plain || code < 0 {
+					q.words = append(q.words, [2]int{i, end})
+					i = end
+					break
+				}
+				code += i + 2
+				q.words = append(q.words, [2]int{i, code})
+				if !raw && escapedAt(text, code-2) {
+					i = code
+					continue
+				}
+				i = min(templateEnd(text, code), end)
+				scan(code, i)
+			}
+		}
+	}
+	for i := 0; i < len(text); i++ {
+		if text[i] == '"' || text[i] == '\'' {
+			end, _ := skipString(text, i)
+			q.outer = append(q.outer, [2]int{i, end})
+			i = end - 1
+		}
+	}
+	for _, o := range q.outer {
+		scan(o[0], o[1])
+	}
+	return q
 }
 
-// unresolvedRead returns the first read in build whose path this reader
-// cannot place, or "": an argument or receiver built from anything but
-// string literals, the project's own directories, Gradle's outputs and
-// names declared from such values. A lambda or helper parameter, a loop
-// variable or an unvouched lookup fails closed however it reached the read;
-// an argument whose exact text, or any of whose literals, vouched lists is
-// accepted (GMS-V0-004, GMS-V0-008).
-func unresolvedRead(build string, vouched []string) string {
+// escapedAt reports whether the character at i follows an odd number of
+// backslashes.
+func escapedAt(text string, i int) bool {
+	before := strings.TrimRight(text[:i], "\\")
+	return (i-len(before))%2 == 1
+}
+
+// spanAt returns the span that holds i.
+func spanAt(spans [][2]int, i int) ([2]int, bool) {
+	j := sort.Search(len(spans), func(k int) bool { return spans[k][1] > i })
+	if j < len(spans) && spans[j][0] <= i {
+		return spans[j], true
+	}
+	return [2]int{}, false
+}
+
+// declaresFunction reports whether build itself declares a function name.
+func declaresFunction(build, name string) bool {
+	return compiled(`\bfun\s+` + regexp.QuoteMeta(name) + `\s*\(`).MatchString(build)
+}
+
+// read is a read the reader cannot place: its offset, the text to name it by
+// and the entry that vouches for it, or "" when none does.
+type read struct {
+	at          int
+	text, entry string
+	// place is the statement where the value of a vouched read is lost.
+	place string
+}
+
+// lostIn names the place in a refusal, when the read has one.
+func (r read) lostIn() string {
+	if r.place == "" {
+		return ""
+	}
+	return fmt.Sprintf(" (its value is not followed in %q)", r.place)
+}
+
+// unresolvedReads returns the reads in build whose path this reader cannot
+// place: an argument or receiver built from anything but string literals, the
+// project's own directories, Gradle's outputs and names declared from such
+// values. A lambda or helper parameter, a loop variable or an unvouched lookup
+// fails closed however it reached the read; an argument whose exact text, or
+// any of whose literals, vouched lists is accepted, and so is a read inside a
+// whole use that it lists (GMS-V0-004, GMS-V0-008, GMS-V0-020). A read that an
+// entry advised for an earlier one clears is not returned. settings says that
+// build is the settings file, whose entries name nothing in the checkout.
+func unresolvedReads(build string, vouched []string, valid func(string) bool, place coverage) []read {
 	literals := scanLiterals(build)
+	uses := newCoverage(build)
+	uses.settings, uses.moved = place.settings, place.moved
 	inLiteral := func(i int) bool {
 		return literalAt(literals, i) >= 0
+	}
+	var reads []read
+	refuse := func(at int, text, entry string) {
+		reads = append(reads, read{at: at, text: text, entry: entry})
+		vouched = withEntry(vouched, entry)
 	}
 	type sink struct {
 		at       int
 		argument string
 		call     string
+		// start is where the read itself is, and whole its text.
+		start int
+		whole []string
 	}
 	// "${FileInputStream(p).read()}" is code inside a string, which the sinks
 	// below skip as text.
 	for _, expression := range templateCode(build) {
-		if slices.Contains(vouched, expression) {
+		at := max(0, strings.Index(build, expression))
+		if wholeDirIn(expression) {
+			refuse(at, expression, "")
+			continue
+		}
+		if names(vouched, expression) {
+			// "${file(p)}/core/x" is not the path that file(p) names.
+			for from := 0; ; {
+				i := strings.Index(build[from:], "${"+expression+"}")
+				if i < 0 {
+					break
+				}
+				i += from
+				from = i + 1
+				whole, ok := spanAt(literals.quoted().outer, i)
+				if !ok {
+					continue
+				}
+				span := whole[:]
+				if l := literalAt(literals, i); l < 0 || !slices.Equal(literals.spans[l], span) {
+					refuse(i, expression, "") // a string inside a template
+					continue
+				}
+				if c := newChains(build, vouched, literals, uses); !slices.Contains(vouched, build[span[0]:span[1]]) && c.partEscapes(i, i+len(expression)+3, span) {
+					refuse(i, expression, "")
+					reads[len(reads)-1].place = c.lost()
+				}
+			}
 			continue
 		}
 		code := codeOnly(expression)
-		if sinkCall.MatchString(code) || readerSink.MatchString(code) || nestedProject.MatchString(expression) {
-			return expression
-		}
-		for _, hidden := range hiddenSink.FindAllString(code, -1) {
-			if !harmlessReference.MatchString(hidden) {
-				return expression
-			}
+		if sinkCall.MatchString(code) || readerSink.MatchString(code) || nestedProject.MatchString(expression) ||
+			slices.ContainsFunc(hiddenSink.FindAllString(code, -1), func(hidden string) bool { return !harmlessReference.MatchString(hidden) }) {
+			whole := flatten(expression)
+			refuse(at, expression, advise("it", []string{whole}, valid, func(entry string) bool { return names([]string{entry}, expression) }))
 		}
 	}
 	// listOf(p).map(::file) reads each p, and FixtureInput(p) under an import
 	// alias, without a call the sinks below find.
 	for _, m := range hiddenSink.FindAllStringIndex(build, -1) {
 		hidden := build[m[0]:m[1]]
-		if inLiteral(m[0]) || slices.Contains(vouched, hidden) || harmlessReference.MatchString(hidden) {
+		if inLiteral(m[0]) || harmlessReference.MatchString(hidden) {
+			continue
+		}
+		place := ""
+		cleared := func(vouched []string) bool {
+			if !slices.Contains(vouched, hidden) && !uses.covers(m[0], vouched) {
+				return false
+			}
+			c := newChains(build, vouched, literals, uses)
+			leaves := c.referenceLeaves(hidden, m[0])
+			place = c.lost()
+			return !leaves
+		}
+		if cleared(vouched) {
 			continue
 		}
 		if name, ok := strings.CutPrefix(hidden, "::"); ok && !pathReference.MatchString(hidden) && declaresFunction(build, strings.TrimSpace(name)) {
 			continue
 		}
-		return hidden
+		lost := place
+		whole := append(uses.referenceCall(build, m[0], m[1], literals), hidden)
+		refuse(m[0], hidden, advise("it", whole, valid, func(entry string) bool {
+			return cleared(withEntry(vouched, entry))
+		}))
+		reads[len(reads)-1].place = lost
 	}
 	var sinks []sink
 	for _, m := range sinkCall.FindAllStringIndex(build, -1) {
@@ -2352,10 +2766,11 @@ func unresolvedRead(build string, vouched []string) string {
 		}
 		end := closerOf(build[m[1]:])
 		if end < 0 {
-			return build[m[0]:m[1]]
+			refuse(m[0], build[m[0]:m[1]], "")
+			continue
 		}
 		call := strings.TrimRight(typeArguments.ReplaceAllString(build[m[0]:m[1]-1], ""), " \t")
-		sinks = append(sinks, sink{m[1], build[m[1] : m[1]+end], call})
+		sinks = append(sinks, sink{m[1], build[m[1] : m[1]+end], call, m[0], uses.wholeCall(build, m[0], m[1], literals)})
 	}
 	for _, m := range assignSink.FindAllStringSubmatchIndex(build, -1) {
 		if inLiteral(m[2]) || strings.HasPrefix(build[m[1]:], "=") {
@@ -2365,14 +2780,23 @@ func unresolvedRead(build string, vouched []string) string {
 		start := m[1] + len(build[m[1]:]) - len(strings.TrimLeft(build[m[1]:], " \t\r\n"))
 		end := expressionEnd(build, start)
 		if strings.TrimSpace(build[start:end]) == "" {
-			return strings.TrimSpace(build[m[0]:end])
+			refuse(m[0], strings.TrimSpace(build[m[0]:end]), "")
+			continue
 		}
-		sinks = append(sinks, sink{start, build[start:end], ""})
+		sinks = append(sinks, sink{start, build[start:end], "", m[2], []string{uses.text(m[2], end)}})
 	}
 	for _, m := range readerSink.FindAllStringIndex(build, -1) {
 		if !inLiteral(m[0]) {
 			receiver := receiverBefore(build, m[0], literals)
-			sinks = append(sinks, sink{m[0] - len(receiver), receiver, ""})
+			var whole []string
+			if start := calledOn(build, m[0], literals); start >= 0 {
+				end := m[1]
+				if strings.HasPrefix(build[end:], "(") {
+					end += 1 + max(0, closerOf(build[end+1:])+1)
+				}
+				whole = []string{uses.text(start, end)}
+			}
+			sinks = append(sinks, sink{m[0] - len(receiver), receiver, "", m[0], whole})
 		}
 	}
 	// A call on a source directory set (kotlin.directories.add(p),
@@ -2380,7 +2804,7 @@ func unresolvedRead(build string, vouched []string) string {
 	// (dirs.add(p), dirs.fill(p)) can put its arguments where a read takes
 	// them, so each argument is checked as a read unless the call only
 	// reads the collection (dirs.contains(p)).
-	collections := resolver{build, vouched, literals, map[string]bool{}, map[string]bool{}}
+	collections := resolver{build, vouched, literals, map[string]bool{}, map[string]bool{}, uses}
 	for _, m := range collectionCallSink.FindAllStringSubmatchIndex(build, -1) {
 		if inLiteral(m[0]) || readMember.MatchString(build[m[3]:]) {
 			continue
@@ -2390,39 +2814,106 @@ func unresolvedRead(build string, vouched []string) string {
 		}
 		end := closerOf(build[m[1]:])
 		if end < 0 {
-			return build[m[0]:m[1]]
+			refuse(m[0], build[m[0]:m[1]], "")
+			continue
 		}
-		sinks = append(sinks, sink{m[1], build[m[1] : m[1]+end], ""})
+		sinks = append(sinks, sink{m[1], build[m[1] : m[1]+end], "", m[0], uses.wholeCall(build, m[0], m[1], literals)})
 	}
 	for _, s := range sinks {
-		r := resolver{build, vouched, literals, map[string]bool{}, map[string]bool{}}
 		// A module directory read whole (srcDir(projectDir)) covers every
-		// module nested in it, and no literal records that read.
-		// FileInputStream("x") reads x under the JVM's working directory,
-		// not under the module, so the literal cannot place it.
-		if javaFileAPI.MatchString(s.call) && r.relativeBase(strings.TrimSpace(splitArguments(s.argument)[0]), s.at, 0) {
-			return strings.TrimSpace(s.argument)
-		}
+		// module nested in it, and no literal records that read. No entry
+		// vouches for it.
 		// srcDirs(projectDir, "x") reads each argument; File(projectDir,
 		// "x") reads only under its first.
 		args := splitArguments(s.argument)
 		if javaFileAPI.MatchString(s.call) && len(args) > 1 {
 			args = nil
 		}
-		if r.anyWholeDir(args, -1) || r.boundWholeDir(args, s.at) || !r.value(s.argument, s.at) {
-			return strings.TrimSpace(s.argument)
+		r := resolver{build, vouched, literals, map[string]bool{}, map[string]bool{}, uses}
+		if r.anyWholeDir(args, -1) || r.boundWholeDir(args, s.at) {
+			refuse(s.start, strings.TrimSpace(s.argument), "")
+			continue
 		}
-		// srcDir(file("unused/fixtures").name) reads fixtures under the
-		// module, not the literal: a file's own name is placed only as the
-		// child of File(base, src.name).
-		for _, a := range args {
-			if a = strings.TrimSpace(a); r.nameOnly(a, map[string]bool{}) {
-				return a
+		// unplaced returns the text of the read when vouched does not place
+		// it.
+		unplaced := func(vouched []string) string {
+			if uses.covers(s.start, vouched) {
+				return ""
+			}
+			r := resolver{build, vouched, literals, map[string]bool{}, map[string]bool{}, uses}
+			// FileInputStream("x") reads x under the JVM's working directory,
+			// not under the module, so the literal cannot place it.
+			if javaFileAPI.MatchString(s.call) && r.relativeBase(strings.TrimSpace(splitArguments(s.argument)[0]), s.at, 0) ||
+				!r.value(s.argument, s.at) {
+				return strings.TrimSpace(s.argument)
+			}
+			// srcDir(file("unused/fixtures").name) reads fixtures under the
+			// module, not the literal: a file's own name is placed only as the
+			// child of File(base, src.name).
+			for _, a := range args {
+				if a = strings.TrimSpace(a); r.nameOnly(a, map[string]bool{}) {
+					return a
+				}
+			}
+			return ""
+		}
+		place := ""
+		// file(p).resolveSibling("x") is not the path that an entry for
+		// file(p) vouches for.
+		if placed := unplaced; s.call != "" && placed(nil) != "" {
+			unplaced = func(vouched []string) string {
+				if text := placed(vouched); text != "" {
+					return text
+				}
+				c := newChains(build, vouched, literals, uses)
+				if !c.readLeaves(s.start, s.at) {
+					return ""
+				}
+				place = c.lost()
+				if chain := c.chained(s.start, s.at); chain != "" {
+					return chain
+				}
+				return strings.TrimSpace(s.argument)
+			}
+			if chain := newChains(build, vouched, literals, uses).chained(s.start, s.at); chain != "" {
+				s.whole = append(s.whole, chain)
 			}
 		}
+		if text := unplaced(vouched); text != "" {
+			lost := place
+			refuse(s.start, text, advise(s.argument, s.whole, valid, func(entry string) bool {
+				return unplaced(withEntry(vouched, entry)) == ""
+			}))
+			reads[len(reads)-1].place = lost
+		}
 	}
-	return textPath(build, vouched)
+	reads = append(reads, builtPaths(build, vouched, valid, literals, uses)...)
+	return append(reads, textPaths(build, vouched, valid)...)
 }
+
+// withEntry returns vouched with entry, leaving vouched itself as it is.
+func withEntry(vouched []string, entry string) []string {
+	if entry == "" {
+		return vouched
+	}
+	return append(slices.Clone(vouched), entry)
+}
+
+// wholeDirIn reports whether the template expression reads a whole module
+// directory, which no entry vouches for.
+func wholeDirIn(expression string) bool {
+	literals := scanLiterals(expression)
+	r := resolver{expression, nil, literals, map[string]bool{}, map[string]bool{}, newCoverage(expression)}
+	for _, m := range sourceSink.FindAllStringIndex(expression, -1) {
+		if end := closerOf(expression[m[1]:]); literalAt(literals, m[0]) < 0 && end >= 0 && r.anyWholeDir(splitArguments(expression[m[1]:m[1]+end]), -1) {
+			return true
+		}
+	}
+	return false
+}
+
+// sourceSink finds the calls that read every file under a directory.
+var sourceSink = regexp.MustCompile(`\b(?:fileTree|srcDirs?|setSrcDirs|from)\s*\(`)
 
 // nameOnlyValue ends a value that keeps only a file's own name, dropping
 // the directory the reader recorded: f.name, f.getName().
@@ -2503,13 +2994,13 @@ func (r resolver) nameOnly(arg string, seen map[string]bool) bool {
 			return false
 		}
 		seen[arg] = true
-		for _, m := range regexp.MustCompile(`\b(?:val|var|def)\s+`+regexp.QuoteMeta(arg)+`\b[^=\n]*=`).FindAllStringIndex(r.build, -1) {
+		for _, m := range r.literals.matches(r.build, `\b(?:val|var|def)\s+`+regexp.QuoteMeta(arg)+`\b[^=\n]*=`) {
 			if r.nameOnly(r.build[m[1]:expressionEnd(r.build, m[1])], seen) {
 				return true
 			}
 		}
 		// A later assignment, p = f.name or p += f.name, gives it a value too.
-		for _, m := range regexp.MustCompile(`(?:^|[^\w.])`+regexp.QuoteMeta(arg)+`\s*\+?=(?:[^=]|$)`).FindAllStringIndex(r.build, -1) {
+		for _, m := range r.literals.matches(r.build, `(?:^|[^\w.])`+regexp.QuoteMeta(arg)+`\s*\+?=(?:[^=]|$)`) {
 			at := m[0] + strings.IndexByte(r.build[m[0]:m[1]], '=') + 1
 			if r.nameOnly(r.build[at:expressionEnd(r.build, at)], seen) {
 				return true
@@ -2615,7 +3106,7 @@ func (r resolver) boundWholeDir(args []string, at int) bool {
 		}
 		// Any for loop over the name is checked, wherever it is, so a loop
 		// the sink sits in is never missed.
-		loop := regexp.MustCompile(`\bfor\s*\(\s*(?:va[lr]\s+|def\s+)?` + regexp.QuoteMeta(name) + `\s*(?::[^()]*?)?\s*(?:\bin\b|:)\s*`)
+		loop := compiled(`\bfor\s*\(\s*(?:va[lr]\s+|def\s+)?` + regexp.QuoteMeta(name) + `\s*(?::[^()]*?)?\s*(?:\bin\b|:)\s*`)
 		for _, m := range loop.FindAllStringIndex(r.build, -1) {
 			if literalAt(r.literals, m[0]) >= 0 {
 				continue
@@ -2642,6 +3133,8 @@ type resolver struct {
 	// collections names the aliases of a collection: val alias = dirs
 	// shares dirs, so alias's uses are checked as a collection's.
 	collections map[string]bool
+	// uses finds the whole uses vouched names in the build.
+	uses *coverage
 }
 
 // receiverBefore returns the expression a call at dot is made on, as
@@ -2712,12 +3205,16 @@ func (r resolver) value(value string, start int) bool {
 	vouched := r.vouched
 	start += len(value) - len(strings.TrimLeft(value, " \t\r\n"))
 	value = strings.TrimSpace(value)
-	if value == "" || slices.Contains(vouched, value) {
+	if value == "" || names(vouched, value) {
 		return true
 	}
 	// Every edit below keeps offsets, so a name still finds its scope.
 	blank := func(text string, from, to int) string {
 		return text[:from] + strings.Repeat(" ", to-from) + text[to:]
+	}
+	// A whole use that vouched names is resolved where it occurs.
+	for _, s := range r.usesIn(value, start) {
+		value = blank(value, s[0], s[1])
 	}
 	// A vouched lookup key is resolved with its lookup below, and so are the
 	// lambdas chained onto that lookup (.filter { it.isNotBlank() }). A
@@ -2896,7 +3393,7 @@ func (r resolver) wholeDir(value string, depth int) bool {
 	if !identifier.MatchString(value) {
 		return false
 	}
-	for _, m := range regexp.MustCompile(`\b`+regexp.QuoteMeta(value)+`\s*(?::[^=\n]*)?=`).FindAllStringIndex(r.build, -1) {
+	for _, m := range r.literals.matches(r.build, `\b`+regexp.QuoteMeta(value)+`\s*(?::[^=\n]*)?=`) {
 		if m[1] < len(r.build) && r.build[m[1]] == '=' {
 			continue // d == x compares
 		}
@@ -3086,7 +3583,7 @@ func savedSettingsChain(text string) error {
 			value := text[m[1]:expressionEnd(text, m[1])]
 			holds := settingsCall.MatchString(value) || settingsJavaRead.MatchString(value)
 			for other := range saved {
-				holds = holds || regexp.MustCompile(`\b`+regexp.QuoteMeta(other)+`\b`).MatchString(value)
+				holds = holds || compiled(`\b`+regexp.QuoteMeta(other)+`\b`).MatchString(value)
 			}
 			if holds {
 				saved[name] = true
@@ -3105,7 +3602,7 @@ func savedSettingsChain(text string) error {
 			if !slices.ContainsFunc(params, func(p string) bool { return !saved[p] }) {
 				continue
 			}
-			for _, call := range regexp.MustCompile(`\b`+regexp.QuoteMeta(helper)+`\s*\(`).FindAllStringIndex(text, -1) {
+			for _, call := range compiled(`\b`+regexp.QuoteMeta(helper)+`\s*\(`).FindAllStringIndex(text, -1) {
 				if call[0] == h[2] || inLiteral(call[0]) {
 					continue
 				}
@@ -3116,7 +3613,7 @@ func savedSettingsChain(text string) error {
 				arguments := text[call[1] : call[1]+end]
 				holds := settingsCall.MatchString(arguments) || settingsJavaRead.MatchString(arguments)
 				for other := range saved {
-					holds = holds || regexp.MustCompile(`\b`+regexp.QuoteMeta(other)+`\b`).MatchString(arguments)
+					holds = holds || compiled(`\b`+regexp.QuoteMeta(other)+`\b`).MatchString(arguments)
 				}
 				if holds {
 					for _, p := range params {
@@ -3131,7 +3628,7 @@ func savedSettingsChain(text string) error {
 	}
 	// In name order, so equal checkouts report one reason.
 	for _, name := range slices.Sorted(maps.Keys(saved)) {
-		for _, use := range regexp.MustCompile(`\b`+regexp.QuoteMeta(name)+`\b`).FindAllStringIndex(text, -1) {
+		for _, use := range compiled(`\b`+regexp.QuoteMeta(name)+`\b`).FindAllStringIndex(text, -1) {
 			if inLiteral(use[0]) || (use[0] > 0 && text[use[0]-1] == '.') {
 				continue
 			}
@@ -3189,7 +3686,8 @@ func settingsRooted(text string, at int, literals *literalScan) bool {
 }
 
 // vouchedAt reports whether offset at of text lies in an occurrence of an
-// argument gradle.computedSettings vouches for as a whole.
+// argument gradle.computedSettings vouches for as a whole. An occurrence does
+// not start inside a longer name.
 func vouchedAt(text string, at int, vouched []string) bool {
 	for _, argument := range vouched {
 		if argument == "" {
@@ -3200,7 +3698,7 @@ func vouchedAt(text string, at int, vouched []string) bool {
 			if i < 0 || from+i > at {
 				break
 			}
-			if at < from+i+len(argument) {
+			if at < from+i+len(argument) && !(from+i > 0 && wordByte(argument[0]) && wordByte(text[from+i-1])) {
 				return true
 			}
 			from += i + 1
@@ -3252,7 +3750,7 @@ func (r resolver) relativeBase(value string, at, depth int) bool {
 		})
 	}
 	assigned := false
-	for _, m := range regexp.MustCompile(`\b`+regexp.QuoteMeta(value)+`\s*(?::[^=\n]*)?=`).FindAllStringIndex(r.build, -1) {
+	for _, m := range r.literals.matches(r.build, `\b`+regexp.QuoteMeta(value)+`\s*(?::[^=\n]*)?=`) {
 		if m[1] < len(r.build) && r.build[m[1]] == '=' {
 			continue
 		}
@@ -3272,7 +3770,7 @@ func (r resolver) loopBound(name string) bool {
 		return true
 	}
 	q := regexp.QuoteMeta(name)
-	return regexp.MustCompile(`\{\s*(?:[A-Za-z_]\w*\s*(?::[^,{}>]*)?,\s*)*` + q + `\s*(?::[^,{}>]*)?(?:,|->)|\bfor\s*\(\s*(?:va[lr]\s+|def\s+)?` + q + `\b`).MatchString(r.build)
+	return compiled(`\{\s*(?:[A-Za-z_]\w*\s*(?::[^,{}>]*)?,\s*)*` + q + `\s*(?::[^,{}>]*)?(?:,|->)|\bfor\s*\(\s*(?:va[lr]\s+|def\s+)?` + q + `\b`).MatchString(r.build)
 }
 
 // parameterArguments returns, when name is a parameter of the helper whose
@@ -3301,7 +3799,7 @@ func (r resolver) parameterArguments(name string, at int) (args [][]int, bound b
 	if eq := strings.IndexByte(param, '='); eq >= 0 {
 		fallback = []int{inner.params[index][0] + eq + 1, inner.params[index][1]}
 	}
-	for _, use := range regexp.MustCompile(`\b`+regexp.QuoteMeta(inner.name)+`\b`).FindAllStringIndex(build, -1) {
+	for _, use := range r.literals.matches(build, `\b`+regexp.QuoteMeta(inner.name)+`\b`) {
 		if use[0] == inner.at || literalAt(r.literals, use[0]) >= 0 {
 			continue
 		}
@@ -3431,8 +3929,8 @@ func splitArguments(list string, seps ...string) []string {
 // collection: val abis = listOf("arm64").
 func (r resolver) collection(name string) bool {
 	q := regexp.QuoteMeta(name)
-	all := regexp.MustCompile(`\b(?:val|var|def)\s+`+q+`\b[^=\n]*=`).FindAllStringIndex(r.build, -1)
-	lists := regexp.MustCompile(`\b(?:val|var|def)\s+`+q+`\b[^=\n]*=\s*(?:listOf|setOf|arrayOf|mutableListOf|mutableSetOf|arrayListOf|emptyList|\[)`).FindAllStringIndex(r.build, -1)
+	all := r.literals.matches(r.build, `\b(?:val|var|def)\s+`+q+`\b[^=\n]*=`)
+	lists := r.literals.matches(r.build, `\b(?:val|var|def)\s+`+q+`\b[^=\n]*=\s*(?:listOf|setOf|arrayOf|mutableListOf|mutableSetOf|arrayListOf|emptyList|\[)`)
 	return len(all) > 0 && len(all) == len(lists)
 }
 
@@ -3509,11 +4007,11 @@ func (s *literalScan) boundAnywhere(name string) bool {
 
 func (s *literalScan) findBound(name string) bool {
 	quoted := regexp.QuoteMeta(name)
-	if regexp.MustCompile(`\bfor\s*\(\s*(?:\w+\s*,\s*)?\(?\s*`+quoted+`\b`).MatchString(s.text) ||
-		regexp.MustCompile(`\bfun\s+(?:<[^>]*>\s*)?(?:[\w.]+\.)?`+quoted+`\s*\(`).MatchString(s.text) {
+	if compiled(`\bfor\s*\(\s*(?:\w+\s*,\s*)?\(?\s*`+quoted+`\b`).MatchString(s.text) ||
+		compiled(`\bfun\s+(?:<[^>]*>\s*)?(?:[\w.]+\.)?`+quoted+`\s*\(`).MatchString(s.text) {
 		return true
 	}
-	for _, use := range regexp.MustCompile(`\b`+quoted+`\b`).FindAllStringIndex(s.text, -1) {
+	for _, use := range compiled(`\b`+quoted+`\b`).FindAllStringIndex(s.text, -1) {
 		if literalAt(s, use[0]) >= 0 {
 			continue
 		}
@@ -3564,7 +4062,7 @@ var declaredFunction = regexp.MustCompile(`\b(?:fun\s+(?:<[^>]*>\s*)?(?:[\w.<>?*
 // A string or file passed to a helper cannot change.
 func (r resolver) passedToHelper(name string, use []int) bool {
 	build := r.build
-	if !regexp.MustCompile(`\b(?:val|var|def)\s+` + regexp.QuoteMeta(name) + `\b[^=\n]*=\s*(?:` + mutableCollection + `)`).MatchString(build) {
+	if !r.isMutable(name) {
 		return false
 	}
 	declaredNames := map[string]bool{}
@@ -3629,7 +4127,12 @@ func (r resolver) followedUse(use []int) bool {
 // isCollection reports whether name is a collection a later write can
 // change: one a collection call declares, or an alias of one.
 func (r resolver) isCollection(name string) bool {
-	return r.collections[name] || regexp.MustCompile(`\b(?:val|var|def)\s+`+regexp.QuoteMeta(name)+`\b[^=\n]*=\s*(?:`+mutableCollection+`)`).MatchString(r.build)
+	return r.collections[name] || r.isMutable(name)
+}
+
+// isMutable reports whether a collection call that can change declares name.
+func (r resolver) isMutable(name string) bool {
+	return len(r.literals.matches(r.build, `\b(?:val|var|def)\s+`+regexp.QuoteMeta(name)+`\b[^=\n]*=\s*(?:`+mutableCollection+`)`)) > 0
 }
 
 // nonPathProperties are Android DSL properties that hold names, never
@@ -3696,7 +4199,7 @@ func (r resolver) aliasOf(use []int) (string, bool) {
 	if m == nil {
 		return "", false
 	}
-	if m[1] == "" && !regexp.MustCompile(`\b(?:var|def)\s+`+regexp.QuoteMeta(m[2])+`\b`).MatchString(r.build) {
+	if m[1] == "" && !compiled(`\b(?:var|def)\s+`+regexp.QuoteMeta(m[2])+`\b`).MatchString(r.build) {
 		return "", false
 	}
 	return m[2], true
@@ -3722,7 +4225,13 @@ var indexAssign = regexp.MustCompile(`^\s*\[[^\]\n]*\]\s*=(?:[^=]|$)`)
 
 // withReceiver reports whether the name at at is the receiver of with(.
 func withReceiver(build string, at int) bool {
-	return regexp.MustCompile(`\bwith\s*\(\s*$`).MatchString(build[:at])
+	const space = " \t\n\f\r"
+	before, ok := strings.CutSuffix(strings.TrimRight(build[:at], space), "(")
+	if !ok {
+		return false
+	}
+	before, ok = strings.CutSuffix(strings.TrimRight(before, space), "with")
+	return ok && (before == "" || !isNameByte(before[len(before)-1]))
 }
 
 // reassigned is a later assignment to a declared name: p = x, p += x.
@@ -3766,8 +4275,8 @@ func (r resolver) name(name string, at int) bool {
 	r.seen[name] = true
 	found := false
 	collection := r.isCollection(name)
-	uses := regexp.MustCompile(`\b` + regexp.QuoteMeta(name) + `\b`)
-	for _, use := range uses.FindAllStringIndex(build, -1) {
+	uses := `\b` + regexp.QuoteMeta(name) + `\b`
+	for _, use := range literals.matches(build, uses) {
 		if literalAt(literals, use[0]) >= 0 {
 			continue
 		}
@@ -3968,7 +4477,7 @@ func (r resolver) parameter(name string, at int) (ok, bound bool) {
 		fallback = []int{inner.params[index][0] + eq + 1, inner.params[index][1]}
 	}
 	calls := 0
-	for _, use := range regexp.MustCompile(`\b`+regexp.QuoteMeta(inner.name)+`\b`).FindAllStringIndex(build, -1) {
+	for _, use := range r.literals.matches(build, `\b`+regexp.QuoteMeta(inner.name)+`\b`) {
 		if use[0] == inner.at || literalAt(literals, use[0]) >= 0 {
 			continue
 		}
@@ -4020,7 +4529,7 @@ func (r resolver) reachesParentStep(value string, seen map[string]bool) bool {
 				return true
 			}
 		}
-		for _, m := range regexp.MustCompile(`\b(?:val|var|def)\s+`+regexp.QuoteMeta(name)+`\b[^=\n]*=`).FindAllStringIndex(r.build, -1) {
+		for _, m := range r.literals.matches(r.build, `\b(?:val|var|def)\s+`+regexp.QuoteMeta(name)+`\b[^=\n]*=`) {
 			if r.reachesParentStep(r.build[m[1]:expressionEnd(r.build, m[1])], seen) {
 				return true
 			}
