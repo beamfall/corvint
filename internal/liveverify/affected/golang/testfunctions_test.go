@@ -7,7 +7,8 @@ import (
 
 // STR-V0-063: a test file's declarations are read exactly: the test
 // functions -run can name, every other top-level name, every identifier the
-// file mentions, and whether code runs before any test.
+// file mentions, and whether code runs before any test. An Example that go test
+// only compiles, because its last comment names no output, is no test function.
 func TestSTRV0063TestFileDeclarations(t *testing.T) {
 	src := []byte(`package p
 
@@ -27,7 +28,19 @@ func Testing(t *testing.T) {}
 func Test(t *testing.T)    {}
 func TestA(t *testing.T)   { _ = helper() }
 func Test_b(t *testing.T)  {}
-func ExampleA()            {}
+func ExampleA() {
+	// Output:
+}
+func ExampleB() {
+	println()
+	// Unordered output: x
+}
+func ExampleC() { println() }
+func ExampleD() {
+	// Output: x
+	println()
+	// A later comment ends it.
+}
 func FuzzA(f *testing.F)   {}
 func BenchmarkA(b *testing.B) {}
 `)
@@ -35,10 +48,10 @@ func BenchmarkA(b *testing.B) {}
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !reflect.DeepEqual(got.Tests, []string{"ExampleA", "FuzzA", "Test", "TestA", "Test_b"}) {
+	if !reflect.DeepEqual(got.Tests, []string{"ExampleA", "ExampleB", "FuzzA", "Test", "TestA", "Test_b"}) {
 		t.Fatalf("tests %v", got.Tests)
 	}
-	if !reflect.DeepEqual(got.Others, []string{"BenchmarkA", "Testing", "fixture", "helper", "limit", "other", "shared", "value"}) {
+	if !reflect.DeepEqual(got.Others, []string{"BenchmarkA", "ExampleC", "ExampleD", "Testing", "fixture", "helper", "limit", "other", "shared", "value"}) {
 		t.Fatalf("others %v", got.Others)
 	}
 	for _, name := range []string{"helper", "limit", "testing", "TestA", "int"} {

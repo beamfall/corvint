@@ -4,7 +4,6 @@ package agenthook
 
 import (
 	"fmt"
-	"maps"
 	"slices"
 	"strconv"
 	"strings"
@@ -149,9 +148,26 @@ const damagedText = "a stored run record for this tree cannot be read, so the te
 // foreignText says why tests are open although a run on this tree passed them (AGT-V1-014).
 const foreignText = "a passing run for this tree names another corvint build or command, or none, so it does not count (reason: " + ReasonReceiptOtherTool + ")"
 
-// builtMark stands behind a selected package that only had to build (AGT-V1-013). It does not hold
-// the turn, and no report with one says that every selected test passed.
-const builtMark = " (built only, no test reaches the change)"
+// builtMark stands behind a selected package that passed without running a test, and unrecordedMark
+// behind one whose receipt does not say whether a test ran (AGT-V1-013). Neither holds the turn, and
+// no report with one says that every selected test passed.
+const (
+	builtMark      = " (built only, no test ran)"
+	unrecordedMark = " (passed, the receipt does not say whether a test ran)"
+)
+
+// onlyBuiltText says why tests are open although the newest run passed them (AGT-V1-014).
+const onlyBuiltText = "a later run ran no test of an open package, so it does not clear the earlier failure or unreadable result"
+
+// runText is the one command of a report. The narrowed run would only build again where it already
+// did not clear a test, so there the command is a full run.
+func runText(plan Plan, found standing) string {
+	command := "corvint test --base "
+	if found.onlyBuilt {
+		command = selectionswitch.Variable + "=full " + command
+	}
+	return fmt.Sprintf("run: %s%s", command, plan.Base)
+}
 
 // causes are the lines that say why records of this tree do not count.
 func causes(damaged, foreign bool) string {
@@ -194,19 +210,20 @@ func reportText(plan Plan, changed int, found standing, flagged []string, uncoun
 			names = append(names, test.Name)
 		}
 	}
-	open, built := openNames(plan, found), map[string]bool{}
+	open, shown, everyRan := openNames(plan, found), map[string]proof{}, len(plan.Tests) != 0
 	for _, test := range plan.Tests {
-		built[test.Name] = built[test.Name] || found.built[test.Unit]
+		before, seen := shown[test.Name]
+		if level := found.proof[test.Unit]; !seen || level < before {
+			shown[test.Name] = level
+		}
+		everyRan = everyRan && !found.pending[test.Unit] && found.proof[test.Unit] == proofRan
 	}
 	// The open tests come first and the tested ones last, so truncation hides those.
 	rank := func(name string) int {
 		if _, isOpen := open[name]; isOpen {
-			return 0
+			return -1
 		}
-		if built[name] {
-			return 1
-		}
-		return 2
+		return int(shown[name])
 	}
 	slices.SortStableFunc(names, func(a, b string) int { return rank(a) - rank(b) })
 	list(&text, names, func(name string) string {
@@ -215,8 +232,10 @@ func reportText(plan Plan, changed int, found standing, flagged []string, uncoun
 			return item(name) + unrunMark
 		case isOpen:
 			return item(name) + mark
-		case built[name]:
+		case shown[name] == proofBuilt:
 			return item(name) + builtMark
+		case shown[name] == proofUnrecorded:
+			return item(name) + unrecordedMark
 		}
 		return item(name)
 	})
@@ -227,7 +246,7 @@ func reportText(plan Plan, changed int, found standing, flagged []string, uncoun
 		fmt.Fprintf(&text, "%s:\n", heading)
 		list(&text, flagged, item)
 		text.WriteString(rerunText(uncounted))
-	} else if len(plan.Tests) != 0 && !slices.Contains(slices.Collect(maps.Values(found.built)), true) {
+	} else if everyRan {
 		text.WriteString("every selected test has a passing receipt for this tree")
 		if len(plan.Unknown) != 0 {
 			text.WriteString(", but the selection is partly unknown")
@@ -235,10 +254,13 @@ func reportText(plan Plan, changed int, found standing, flagged []string, uncoun
 		text.WriteString("\n")
 	}
 	text.WriteString(causes(found.damaged, found.foreign))
+	if found.onlyBuilt {
+		text.WriteString(onlyBuiltText + "\n")
+	}
 	if anyPassed(found.pending) {
 		text.WriteString(ignoredText + "\n")
 	}
-	fmt.Fprintf(&text, "run: corvint test --base %s", plan.Base)
+	text.WriteString(runText(plan, found))
 	return text.String()
 }
 
@@ -275,12 +297,15 @@ func pendingText(plan Plan, found standing, uncounted string) string {
 		fmt.Fprintf(&text, "partly unknown: %s\n", codes(plan.Unknown))
 	}
 	text.WriteString(causes(found.damaged, found.foreign))
+	if found.onlyBuilt {
+		text.WriteString(onlyBuiltText + "\n")
+	}
 	if anyPassed(found.pending) {
 		text.WriteString(ignoredText + "\n")
 	}
 	if len(names) != 0 {
 		text.WriteString(rerunText(uncounted))
-		fmt.Fprintf(&text, "run: corvint test --base %s", plan.Base)
+		text.WriteString(runText(plan, found))
 	}
 	return strings.TrimSuffix(text.String(), "\n")
 }

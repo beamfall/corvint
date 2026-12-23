@@ -272,9 +272,12 @@ the plan is not trustworthy.
   - A package whose tests `--line-index` leaves out or cuts down is a test that `corvint test` does not
     run, also when the package was built and its outcome is PASS. The receipt lists it in
     `lineNarrowed` (STR-V0-010).
-- Clarification (final V1-5840 check, proposed, not accepted by the owner): a selected package whose run
-  matched no test, because no test reaches the change (`-run ^$`), MUST NOT hold the turn, and the report
-  MUST name it as "built only, no test reaches the change" and MUST NOT say that every selected test passed.
+- Clarification (final V1-5840 check, proposed, not accepted by the owner): a selected package that passed
+  although none of its tests ran MUST NOT hold the turn, and the report MUST name it as "built only, no test
+  ran" and MUST NOT say that every selected test passed. The receipt lists such packages in `untested`
+  (STR-V0-010). Where a receipt does not have that field or it cannot be read, a run with the pattern `^$`
+  counts as one without a test. For any other go run of such a receipt the report MUST say that the receipt
+  does not say whether a test ran, and MUST NOT say that every selected test passed.
 - An unknown `CORVINT_SELECTION` value MUST give "UNKNOWN, run all" with a reason naming the value;
   the hook does not exit 2 (R13).
 - The report uses `corvint affected` and test receipts only, not `review` (contradiction 9 below).
@@ -356,6 +359,9 @@ Clarification (second V1-5840 review, not accepted by the owner), receipts that 
 - (Final V1-5840 check, proposed, not accepted by the owner.) A receipt MUST count as a pass only when the
   tool it records is the running binary's; the pass of a receipt with another tool or none does not count,
   and when a test is open for that the report MUST name the reason `receipt-other-tool`.
+- (Final V1-5840 check, proposed, not accepted by the owner.) A run in which no test of a package ran MUST
+  NOT clear an earlier failure, lost outcome or unreadable record of that package on the same tree. The
+  report MUST then name the full run as the command, because the narrowed run only builds the package again.
 
 Implementation note (V1-5830): a receipt records a commit and the changed paths Git reports, so it
 can count only when those account for the working tree apart from its ignored files. No receipt counts
@@ -737,8 +743,8 @@ vocabulary no longer applies.
 
 | Requirement | Task | Implementation | Evidence |
 |---|---|---|---|
-| AGT-V1-003, AGT-V1-009, AGT-V1-012, AGT-V1-013, AGT-V1-015 to AGT-V1-022 | 4 | `internal/agenthook/`, `cmd/corvint/agent.go`, `cmd/corvint/agent_hook.go`, `cmd/corvint/agent_planner_unix.go`, `cmd/corvint/agent_planner_other.go`, `cmd/corvint/agent_doctor.go` | `TestAGTV1003ArgumentRefusals`, `TestAGTV1003HookExitCode`, `TestAGTV1009DoctorChecks`, `TestAGTV1012AfterEditRecordsOnlyPathsInside`, `TestAGTV1013ReportMatchesAffected`, `TestAGTV1013PassedTestsDoNotHoldTheTurn`, `TestAGTV1013TestsNotRunAreNamed`, `TestAGTV1013FullRunIsNotEveryTest`, `TestAGTV1013UnitsNotRunHoldTheTurn`, `TestAGTV1013QuietReportKeepsTheBlock`, `TestAGTV1013ConcurrentMixedStops`, `TestAGTV1013FailureAfterAQuietPass`, `TestAGTV1013LineNarrowedUnits`, `TestAGTV1013LineIndexUnitsHoldTheTurn`, `TestAGTV1013BuiltOnlyPackages`, `TestAGTV1013BuiltOnlyDoesNotHoldTheTurn`, `TestAGTV1015NoProcessSurvives`, `TestAGTV1016TruncationAndScreen`, `TestAGTV1017ReadinessLine`, `TestAGTV1018Compaction`, `TestAGTV1018PartlyUnknownAfterCompaction`, `TestAGTV1020Instructions`, `TestAGTV1021KillSwitch`, `TestAGTV1022HooksLeaveTheRepositoryAlone`; no real agent run |
-| AGT-V1-014 | 5 | `internal/agenthook/receipts.go`, `internal/sessiontest/covers.go` | `TestAGTV1014Receipts`, `TestAGTV1014OnlyACoveringOutcomePasses`, `TestAGTV1014OutcomeCovers`, `TestAGTV1014UnprovenTree`, `TestAGTV1014ReportNamesOpenPaths`, `TestAGTV1014UnknownCountsFullRuns`, `TestAGTV1014IgnoredFilesAreNamed`, `TestAGTV1014IgnoredFiles`, `TestAGTV1014ReceiptFlag`, `TestAGTV1014RunsThatProveNoPass`, `TestAGTV1014IncompleteReasons`, `TestAGTV1014SourceDriftIsNoPass`, `TestAGTV1014WatchRecordsSourceDrift`, `TestAGTV1014DecodeRecords`, `TestAGTV1014DamagedRecords`, `TestAGTV1014DamagedRecordHoldsTheTurn`, `TestAGTV1014LostOutcomesAreNoPass`, `TestAGTV1014OtherToolIsNoPass`, `TestAGTV1014AnotherBuildIsNoPass` |
+| AGT-V1-003, AGT-V1-009, AGT-V1-012, AGT-V1-013, AGT-V1-015 to AGT-V1-022 | 4 | `internal/agenthook/`, `cmd/corvint/agent.go`, `cmd/corvint/agent_hook.go`, `cmd/corvint/agent_planner_unix.go`, `cmd/corvint/agent_planner_other.go`, `cmd/corvint/agent_doctor.go` | `TestAGTV1003ArgumentRefusals`, `TestAGTV1003HookExitCode`, `TestAGTV1009DoctorChecks`, `TestAGTV1012AfterEditRecordsOnlyPathsInside`, `TestAGTV1013ReportMatchesAffected`, `TestAGTV1013PassedTestsDoNotHoldTheTurn`, `TestAGTV1013TestsNotRunAreNamed`, `TestAGTV1013FullRunIsNotEveryTest`, `TestAGTV1013UnitsNotRunHoldTheTurn`, `TestAGTV1013QuietReportKeepsTheBlock`, `TestAGTV1013ConcurrentMixedStops`, `TestAGTV1013FailureAfterAQuietPass`, `TestAGTV1013LineNarrowedUnits`, `TestAGTV1013LineIndexUnitsHoldTheTurn`, `TestAGTV1013BuiltOnlyPackages`, `TestAGTV1013BuiltOnlyDoesNotHoldTheTurn`, `TestAGTV1013UnrecordedProof`, `TestAGTV1013ExampleWithoutOutput`, `TestAGTV1013TaggedTestIsBuiltOnly`, `TestAGTV1015NoProcessSurvives`, `TestAGTV1016TruncationAndScreen`, `TestAGTV1017ReadinessLine`, `TestAGTV1018Compaction`, `TestAGTV1018PartlyUnknownAfterCompaction`, `TestAGTV1020Instructions`, `TestAGTV1021KillSwitch`, `TestAGTV1022HooksLeaveTheRepositoryAlone`; no real agent run |
+| AGT-V1-014 | 5 | `internal/agenthook/receipts.go`, `internal/sessiontest/covers.go` | `TestAGTV1014Receipts`, `TestAGTV1014OnlyACoveringOutcomePasses`, `TestAGTV1014OutcomeCovers`, `TestAGTV1014UnprovenTree`, `TestAGTV1014ReportNamesOpenPaths`, `TestAGTV1014UnknownCountsFullRuns`, `TestAGTV1014IgnoredFilesAreNamed`, `TestAGTV1014IgnoredFiles`, `TestAGTV1014ReceiptFlag`, `TestAGTV1014RunsThatProveNoPass`, `TestAGTV1014IncompleteReasons`, `TestAGTV1014SourceDriftIsNoPass`, `TestAGTV1014WatchRecordsSourceDrift`, `TestAGTV1014DecodeRecords`, `TestAGTV1014DamagedRecords`, `TestAGTV1014DamagedRecordHoldsTheTurn`, `TestAGTV1014LostOutcomesAreNoPass`, `TestAGTV1014OtherToolIsNoPass`, `TestAGTV1014AnotherBuildIsNoPass`, `TestAGTV1014BuiltOnlyRunClearsNothing`, `TestAGTV1014BuiltOnlyRunKeepsTheFailure` |
 | AGT-V1-002, AGT-V1-004, AGT-V1-005, AGT-V1-007, AGT-V1-008, AGT-V1-010, AGT-V1-011 | 6 | binary side only: the manifest and doctor's trust step; packages not started | `TestAGTV1004Manifest`, `TestAGTV1008DoctorNamesTheCodexTrustStep`, `TestAGTV1010ManifestServers`; packages `NOT_RUN` |
 | AGT-V1-029 | 7 | not started | `NOT_RUN` |
 | AGT-V1-001, AGT-V1-006, AGT-V1-023 to AGT-V1-026 | 8 | the range notice of AGT-V1-006 in the binary; the rest not started | `TestAGTV1006VersionOutOfRange`, `TestAGTV1006Range`; qualification `NOT_RUN` |

@@ -212,13 +212,46 @@ func lists(entries []string, unit string) bool {
 	return slices.ContainsFunc(entries, func(entry string) bool { return strings.HasPrefix(entry+": ", unit+": ") })
 }
 
-// noTest reports whether an invocation built its packages and matched none of their tests, which is
-// how a selection without a test that reaches the change runs (`-run ^$`). The last -run decides.
-func noTest(invocation sessiontest.Invocation) bool {
+// proof is what the passing runs of a unit show about its tests (AGT-V1-013). A higher value shows more.
+type proof int
+
+const (
+	// proofBuilt is a run in which no test of the unit ran.
+	proofBuilt proof = iota
+	// proofUnrecorded is a go run that does not say whether a test ran.
+	proofUnrecorded
+	proofRan
+)
+
+// proofOf returns what a passing outcome of an invocation shows. The receipt says of each go
+// package whether a test ran. Where it does not, only the arguments are left to tell.
+func proofOf(invocation sessiontest.Invocation, outcome sessiontest.Outcome) proof {
+	switch {
+	case outcome.Outcome == sessiontest.OutcomeNoTests || slices.Contains(invocation.Untested, outcome.Unit):
+		return proofBuilt
+	case invocation.Untested != nil:
+		return proofRan
+	case matchesNoTest(invocation.Argv):
+		return proofBuilt
+	case invocation.Adapter == sessiontest.AdapterGo:
+		return proofUnrecorded
+	}
+	return proofRan
+}
+
+// matchesNoTest reports whether the arguments of a go run match no test, which is how a selection
+// without a test that reaches the change runs (`-run ^$`). The last -run decides.
+func matchesNoTest(argv []string) bool {
 	pattern := ""
-	for index, argument := range invocation.Argv[:max(len(invocation.Argv)-1, 0)] {
-		if argument == "-run" {
-			pattern = invocation.Argv[index+1]
+	for index, argument := range argv {
+		name, value, joined := strings.Cut(argument, "=")
+		if name != "-run" && name != "--run" {
+			continue
+		}
+		if joined {
+			pattern = value
+		} else if index+1 < len(argv) {
+			pattern = argv[index+1]
 		}
 	}
 	return pattern == "^$"
@@ -230,31 +263,35 @@ type standing struct {
 	pending map[string]bool
 	// unrun are the units `corvint test` does not run.
 	unrun map[string]bool
-	// built are the units that passed without a test, because none reaches the change.
-	built map[string]bool
+	// proof is what the runs of the units that are not pending show.
+	proof map[string]proof
 	// damaged says that a record which cannot be read holds a unit open.
 	damaged bool
 	// foreign says that a unit is open although a run of another tool passed it.
 	foreign bool
+	// onlyBuilt says that a unit is open although a later run passed it, because no test ran in it.
+	onlyBuilt bool
 }
 
 // pendingUnits returns the standing of units. The newest record that says anything about a unit
 // decides. A unit passes only on an outcome that covers it, in a receipt of the running binary
-// (AGT-V1-014).
+// (AGT-V1-014). A run in which no test ran does not clear a failure or a lost result.
 func pendingUnits(units []string, base string, records []Record, current *sessiontest.SourceIdentity) standing {
-	pending, unrun, built := map[string]bool{}, map[string]bool{}, map[string]bool{}
+	pending, unrun, shown := map[string]bool{}, map[string]bool{}, map[string]proof{}
 	for _, unit := range units {
 		pending[unit], unrun[unit] = true, !sessiontest.RunsUnit(unit)
 	}
 	if current == nil {
-		return standing{pending: pending, unrun: unrun, built: built}
+		return standing{pending: pending, unrun: unrun, proof: shown}
 	}
 	held, foreign := map[string]bool{}, map[string]bool{}
+	// broken are the units with a failure or a lost result that no later test cleared.
+	broken, onlyBuilt := map[string]bool{}, map[string]bool{}
 	for _, record := range records {
 		if record.Damaged {
 			for unit := range pending {
 				if record.mayHold(unit, *current) {
-					pending[unit], held[unit] = true, true
+					pending[unit], held[unit], broken[unit] = true, true, true
 				}
 			}
 			continue
@@ -263,34 +300,45 @@ func pendingUnits(units []string, base string, records []Record, current *sessio
 		if !sameSource(receipt.Source, *current) {
 			continue
 		}
-		var outcomes, tested []sessiontest.Outcome
+		// The outcomes that show at least each proof.
+		var outcomes [proofRan + 1][]sessiontest.Outcome
 		for _, invocation := range receipt.Invocations {
-			found := invocationOutcomes(invocation)
-			outcomes = append(outcomes, found...)
-			if !noTest(invocation) {
-				tested = append(tested, found...)
+			for _, outcome := range invocationOutcomes(invocation) {
+				for level := range proofOf(invocation, outcome) + 1 {
+					outcomes[level] = append(outcomes[level], outcome)
+				}
 			}
 		}
 		complete := passedWhole(receipt, base)
 		sameBase := receipt.Base == base
 		drifted, dropped := sessiontest.SourceDrifted(receipt.Incomplete), lost(receipt)
 		for unit := range pending {
-			said := unitVerdict(unit, outcomes, sameBase, complete)
+			said := unitVerdict(unit, outcomes[proofBuilt], sameBase, complete)
 			switch {
 			case lists(receipt.Excluded, unit) || said != verdictFailed && lists(receipt.LineNarrowed, unit):
 				pending[unit], unrun[unit] = true, true
 			case said == verdictFailed:
-				pending[unit], unrun[unit] = true, false
+				pending[unit], unrun[unit], broken[unit] = true, false, true
 			case dropped:
 				// A failure may be among what is lost, so an older pass no longer counts.
-				pending[unit] = true
+				pending[unit], broken[unit] = true, true
 			case said == verdictPassed && !drifted && !record.SameTool:
 				foreign[unit] = true
 				continue
 			case said == verdictPassed && !drifted:
+				level := proofRan
+				for level > proofBuilt && unitVerdict(unit, outcomes[level], sameBase, complete) != verdictPassed {
+					level--
+				}
+				if level == proofBuilt && broken[unit] {
+					onlyBuilt[unit] = true
+					continue
+				}
 				// An older run of its tests on this tree still counts beside a run that only built.
-				built[unit] = (pending[unit] || built[unit]) && unitVerdict(unit, tested, sameBase, complete) != verdictPassed
-				pending[unit], unrun[unit] = false, false
+				if pending[unit] || level > shown[unit] {
+					shown[unit] = level
+				}
+				pending[unit], unrun[unit], broken[unit] = false, false, false
 			case said == verdictAbsent && complete && record.SameTool:
 				// The ci profile runs Go only and names the rest as checks (STR-V0-012).
 				unrun[unit] = unrun[unit] || receipt.RunnerProfile != sessiontest.ProfileCI
@@ -301,8 +349,10 @@ func pendingUnits(units []string, base string, records []Record, current *sessio
 			delete(foreign, unit)
 		}
 	}
-	maps.DeleteFunc(foreign, func(unit string, _ bool) bool { return !pending[unit] })
-	return standing{pending: pending, unrun: unrun, built: built, damaged: len(held) != 0, foreign: len(foreign) != 0}
+	closed := func(unit string, _ bool) bool { return !pending[unit] }
+	maps.DeleteFunc(foreign, closed)
+	maps.DeleteFunc(onlyBuilt, closed)
+	return standing{pending: pending, unrun: unrun, proof: shown, damaged: len(held) != 0, foreign: len(foreign) != 0, onlyBuilt: len(onlyBuilt) != 0}
 }
 
 // allPassed reports whether pending holds at least one unit and none is open. Only then does

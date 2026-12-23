@@ -735,12 +735,105 @@ func TestAGTV1013BuiltOnlyDoesNotHoldTheTurn(t *testing.T) {
 		t.Fatalf("test exit %d\n%s\n%s", code, stdout.String(), stderr.String())
 	}
 	blocked, reply := agentStop(t, root)
-	if blocked || !strings.Contains(reply, "example.com/lc/calc (built only, no test reaches the change)") || strings.Contains(reply, "every selected test") {
+	if blocked || !strings.Contains(reply, "example.com/lc/calc (built only, no test ran)") || strings.Contains(reply, "every selected test") {
 		t.Errorf("reply %s", reply)
 	}
 	if _, reply := agentStop(t, root); reply != "" {
 		t.Errorf("the same tree is reported again: %s", reply)
 	}
+}
+
+// TestAGTV1013ExampleWithoutOutput has an example that go test compiles and never runs. A change of the
+// function it calls only builds the package, a change of the example runs the package whole, and
+// neither loses the package (STR-V0-063, V1-5840).
+func TestAGTV1013ExampleWithoutOutput(t *testing.T) {
+	const every, idle = "every selected test", "\nfunc Idle(n int) int {\n\treturn n + 1\n}\n"
+	example := "package calc\n\nfunc ExampleIdle() {\n\t_ = Idle(1)\n}\n"
+	for _, test := range []struct {
+		name, file, old, new string
+		tested               bool
+	}{
+		{"the function", "calc/calc.go", "return n + 1", "return n + 2", false},
+		{"the example", "calc/ex_test.go", "Idle(1)", "Idle(3)", true},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			agentMachine(t)
+			root, base, _ := lineFixtureRepository(t, map[string]string{"calc/calc.go": lineFixture["calc/calc.go"] + idle, "calc/ex_test.go": example})
+			agentHook(t, root, "SessionStart", agentStartup)
+			lineCommit(t, root, test.file, test.old, test.new)
+			output := agentTest(t, root, base, 0)
+			if !strings.Contains(output, "example.com/lc/calc") || strings.Contains(output, "[no tests to run]") == test.tested {
+				t.Fatalf("output %s", output)
+			}
+			blocked, reply := agentStop(t, root)
+			if blocked || !strings.Contains(reply, "- example.com/lc/calc") || strings.Contains(reply, "example.com/lc/calc (built only, no test ran)") == test.tested || strings.Contains(reply, every) != test.tested {
+				t.Errorf("blocked %v, reply %s", blocked, reply)
+			}
+		})
+	}
+}
+
+// TestAGTV1013TaggedTestIsBuiltOnly selects a test that build constraints leave out, so its pattern
+// matches nothing (V1-5840).
+func TestAGTV1013TaggedTestIsBuiltOnly(t *testing.T) {
+	agentMachine(t)
+	root, base, _ := lineFixtureRepository(t, map[string]string{
+		"calc/calc.go":     lineFixture["calc/calc.go"] + "\nfunc Idle(n int) int {\n\treturn n + 1\n}\n",
+		"calc/tag_test.go": "//go:build integration\n\npackage calc\n\nimport \"testing\"\n\nfunc TestIdle(t *testing.T) {\n\tif Idle(1) == 1 {\n\t\tt.Fatal(\"idle\")\n\t}\n}\n",
+	})
+	agentHook(t, root, "SessionStart", agentStartup)
+	lineCommit(t, root, "calc/calc.go", "return n + 1", "return n + 2")
+	if output := agentTest(t, root, base, 0); !strings.Contains(output, "[no tests to run]") {
+		t.Fatalf("output %s", output)
+	}
+	if _, reply := agentStop(t, root); !strings.Contains(reply, "example.com/lc/calc (built only, no test ran)") || strings.Contains(reply, "every selected test") {
+		t.Errorf("reply %s", reply)
+	}
+}
+
+// TestAGTV1014BuiltOnlyRunKeepsTheFailure fails a full run and then runs the narrowed selection, which
+// only builds the package, on the same tree (V1-5840).
+func TestAGTV1014BuiltOnlyRunKeepsTheFailure(t *testing.T) {
+	agentMachine(t)
+	root, base, _ := lineFixtureRepository(t, map[string]string{
+		".gitignore":   "local.env\n",
+		"calc/calc.go": lineFixture["calc/calc.go"] + "\nfunc Idle(n int) int {\n\treturn n + 1\n}\n",
+		"calc/bad_test.go": "package calc\n\nimport (\n\t\"os\"\n\t\"testing\"\n)\n\nfunc TestBad(t *testing.T) {\n" +
+			"\tif _, err := os.Stat(\"../local.env\"); err == nil {\n\t\tt.Fatal(\"bad\")\n\t}\n}\n",
+	})
+	agentHook(t, root, "SessionStart", agentStartup)
+	lineCommit(t, root, "calc/calc.go", "return n + 1", "return n + 2")
+	agentWrite(t, root, "local.env", "x")
+	full := func(want int) {
+		t.Helper()
+		t.Setenv("CORVINT_SELECTION", "full")
+		agentTest(t, root, base, want)
+		t.Setenv("CORVINT_SELECTION", "")
+	}
+	full(1)
+	if output := agentTest(t, root, base, 0); !strings.Contains(output, "[no tests to run]") {
+		t.Fatalf("output %s", output)
+	}
+	if blocked, reply := agentStop(t, root); !blocked || !strings.Contains(reply, "example.com/lc/calc (no receipt)") || !strings.Contains(reply, "run: CORVINT_SELECTION=full corvint test --base "+base) {
+		t.Errorf("blocked %v, reply %s", blocked, reply)
+	}
+	if err := os.Remove(filepath.Join(root, "local.env")); err != nil {
+		t.Fatal(err)
+	}
+	full(0)
+	if text := agentHook(t, root, "SessionStart", `,"source":"compact"`); strings.Contains(text, "(no receipt)") || strings.Contains(text, "CORVINT_SELECTION=full") {
+		t.Errorf("a passing test does not clear it: %s", text)
+	}
+}
+
+// agentTest runs corvint test, which must exit with want, and returns its output.
+func agentTest(t *testing.T, root, base string, want int) string {
+	t.Helper()
+	var stdout, stderr bytes.Buffer
+	if code := runContext(t.Context(), []string{"--root", root, "test", "--base", base}, strings.NewReader(""), &stdout, &stderr); code != want {
+		t.Fatalf("test exit %d, want %d\n%s\n%s", code, want, stdout.String(), stderr.String())
+	}
+	return stdout.String() + stderr.String()
 }
 
 // TestAGTV1015HeadStates covers the states of a checkout a hook can meet.

@@ -426,6 +426,13 @@ func TestAGTV1013BuiltOnlyPackages(t *testing.T) {
 	}
 	built := run(a, "go", "test", "-json", "-run", "^$", "m/a")
 	tested := run(a, "go", "test", "-json", "-run", "^(TestA)$", "m/a")
+	// recorded is a receipt that says which units ran no test.
+	recorded := func(receipt sessiontest.Receipt, untested ...string) sessiontest.Receipt {
+		return changed(receipt, func(r *sessiontest.Receipt) {
+			r.Invocations = slices.Clone(r.Invocations)
+			r.Invocations[0].Adapter, r.Invocations[0].Untested = sessiontest.AdapterGo, append(sessiontest.Untested{}, untested...)
+		})
+	}
 	tests := []struct {
 		name     string
 		receipts []sessiontest.Receipt
@@ -438,6 +445,13 @@ func TestAGTV1013BuiltOnlyPackages(t *testing.T) {
 		{"tested, then built", []sessiontest.Receipt{tested, built}, false},
 		{"built twice", []sessiontest.Receipt{built, built}, true},
 		{"the last pattern decides", []sessiontest.Receipt{run(a, "go", "test", "-run", "^$", "-run", "^(TestA)$", "m/a")}, false},
+		{"the pattern in one word", []sessiontest.Receipt{run(a, "go", "test", "-run=^$", "m/a")}, true},
+		{"the last pattern in one word decides", []sessiontest.Receipt{run(a, "go", "test", "-run", "^$", "--run=^(TestA)$", "m/a")}, false},
+		{"no test files", []sessiontest.Receipt{ran(a, sessiontest.OutcomeNoTests)}, true},
+		{"recorded: no test ran", []sessiontest.Receipt{recorded(tested, a)}, true},
+		{"recorded: no test ran in another package", []sessiontest.Receipt{recorded(tested, "go:m/c")}, false},
+		{"recorded: a test ran, whatever the pattern", []sessiontest.Receipt{recorded(built)}, false},
+		{"recorded twice, a test ran once", []sessiontest.Receipt{recorded(tested), recorded(tested, a)}, false},
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
@@ -448,7 +462,7 @@ func TestAGTV1013BuiltOnlyPackages(t *testing.T) {
 				bench.repository.plan.Unknown = unknown
 				bench.repository.receipts = append(slices.Clone(test.receipts), ran(b, sessiontest.OutcomePass))
 				block, text := decision(t, bench.run(HostClaudeCode, "Stop", claudeStop))
-				if block != (unknown != nil) || strings.Contains(text, "\n- m/a (built only, no test reaches the change)\n") != test.mark || strings.Contains(text, every) == test.mark {
+				if block != (unknown != nil) || strings.Contains(text, "\n- m/a (built only, no test ran)\n") != test.mark || strings.Contains(text, every) == test.mark {
 					t.Errorf("partly unknown %v: block %v, text %q", unknown != nil, block, text)
 				}
 				if strings.Contains(text, "- m/b (") || strings.Contains(text, "no receipt") {
@@ -464,8 +478,101 @@ func TestAGTV1013BuiltOnlyPackages(t *testing.T) {
 		// One shard of two, so the run says nothing about m/b.
 		bench.repository.receipts = []sessiontest.Receipt{changed(built, func(r *sessiontest.Receipt) { r.ShardCount = 2 })}
 		block, text := decision(t, bench.run(HostClaudeCode, "Stop", claudeStop))
-		if !block || !strings.Contains(text, "\n- m/b (no receipt)\n- m/a (built only, no test reaches the change)\n") {
+		if !block || !strings.Contains(text, "\n- m/b (no receipt)\n- m/a (built only, no test ran)\n") {
 			t.Errorf("block %v, text %q", block, text)
 		}
 	})
+}
+
+// TestAGTV1013UnrecordedProof passes a package in a go run whose receipt does not say whether a test
+// ran, because it is older than the field or the field cannot be read. The pass counts, but the
+// report does not say that every selected test passed.
+func TestAGTV1013UnrecordedProof(t *testing.T) {
+	const unit, mark, every = "go:m/a", "\n- m/a (passed, the receipt does not say whether a test ran)\n", "every selected test has a passing receipt"
+	encode := func(untested sessiontest.Untested, argv ...string) string {
+		data, err := json.Marshal(changed(ran(unit, sessiontest.OutcomePass), func(r *sessiontest.Receipt) {
+			r.Invocations[0].Adapter, r.Invocations[0].Argv, r.Invocations[0].Untested = sessiontest.AdapterGo, argv, untested
+		}))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(data)
+	}
+	const field = `"untested":[]`
+	complete := encode(sessiontest.Untested{}, "go", "test", "m/a")
+	if strings.Count(complete, field) != 1 {
+		t.Fatalf("receipt %s", complete)
+	}
+	tests := []struct {
+		name, receipt string
+		want          string
+	}{
+		{"a complete receipt", complete, every},
+		{"an older receipt", encode(nil, "go", "test", "m/a"), mark},
+		{"an older receipt of a run that matches no test", encode(nil, "go", "test", "-run", "^$", "m/a"), "\n- m/a (built only, no test ran)\n"},
+		{"a number", strings.Replace(complete, field, `"untested":7`, 1), mark},
+		{"a list of numbers", strings.Replace(complete, field, `"untested":[7]`, 1), mark},
+		{"null", strings.Replace(complete, field, `"untested":null`, 1), mark},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			snapshot := runevidence.Snapshot{Records: []runevidence.Record{{Entry: runevidence.Entry{ID: "a", Profile: runevidence.ProfileReceipt}, Data: []byte(test.receipt)}}}
+			b := newBench(t)
+			b.store().Begin("s", startCommit, false)
+			b.repository.records = DecodeRecords(nil, snapshot, nil, runningTool)
+			block, text := decision(t, b.run(HostClaudeCode, "Stop", claudeStop))
+			if block || !strings.Contains(text, test.want) || strings.Contains(text, every) != (test.want == every) {
+				t.Errorf("block %v, text %q", block, text)
+			}
+		})
+	}
+}
+
+// TestAGTV1014BuiltOnlyRunClearsNothing builds a package without a test after a result that holds
+// it open. Only a run with a test clears that result.
+func TestAGTV1014BuiltOnlyRunClearsNothing(t *testing.T) {
+	const unit = "go:m/a"
+	made := func(outcome string, untested ...string) sessiontest.Receipt {
+		return changed(ran(unit, outcome), func(r *sessiontest.Receipt) {
+			r.Invocations[0].Adapter, r.Invocations[0].Untested = sessiontest.AdapterGo, append(sessiontest.Untested{}, untested...)
+		})
+	}
+	record := func(receipt sessiontest.Receipt) Record { return intact(receipt)[0] }
+	built, tested := record(made(sessiontest.OutcomePass, unit)), record(made(sessiontest.OutcomePass))
+	failed := record(made(sessiontest.OutcomeFail))
+	foreign := record(changed(made(sessiontest.OutcomeFail), func(r *sessiontest.Receipt) { r.Tool = "old" }))
+	lost := record(incomplete(unit, sessiontestDropped()))
+	damaged := Record{Damaged: true, Tree: "t1", Holds: holder(nil, nil)}
+	tests := []struct {
+		name    string
+		records []Record
+		pending bool
+	}{
+		{"a failure", []Record{failed, built}, true},
+		{"a failure after a pass", []Record{tested, failed, built, built}, true},
+		{"a failure of another tool", []Record{foreign, built}, true},
+		{"a damaged record", []Record{damaged, built}, true},
+		{"lost outcomes", []Record{lost, built}, true},
+		{"a failure, then a test", []Record{failed, built, tested}, false},
+		{"a failure, a test, then a build", []Record{failed, tested, built}, false},
+		{"a damaged record, then a test", []Record{damaged, built, tested}, false},
+		{"nothing", []Record{built}, false},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			b := newBench(t)
+			b.store().Begin("s", startCommit, false)
+			b.repository.records = test.records
+			compaction := b.run(HostClaudeCode, "SessionStart", claudeCompact)
+			block, text := decision(t, b.run(HostClaudeCode, "Stop", claudeStop))
+			if block != test.pending {
+				t.Errorf("block %v, text %q", block, text)
+			}
+			for _, report := range []string{compaction, text} {
+				if strings.Contains(report, onlyBuiltText) != test.pending || strings.Contains(report, "run: CORVINT_SELECTION=full corvint test --base ") != test.pending {
+					t.Errorf("report %q", report)
+				}
+			}
+		})
+	}
 }

@@ -103,11 +103,25 @@ Tasks 4 and 5 of change `agent-packages`: `corvint agent hook`, `corvint agent m
   receipt's `tool` with the text `corvint test` writes, version and build. Another build may have selected
   or recorded less. A failure or a lost outcome in such a receipt still withdraws an older pass, and an
   older pass of the running binary still counts beside it.
-- **A package that only had to build does not hold the turn (final V1-5840 check, proposed).** Its receipt
-  has the pattern `^$` and it is not in `lineNarrowed`. The report marks it "built only, no test reaches the
-  change" and leaves out the sentence that every selected test passed. An older run of its tests on the same
-  tree still counts as a pass. An edit of comments only is such a case. The alternative for the owner is to
-  hold the turn once per tree state.
+- **A package that only had to build does not hold the turn (final V1-5840 check, proposed).** The run says
+  so, not its arguments: each launched go invocation of a receipt lists in `untested` the units that did not
+  fail and started no test. The report marks them "built only, no test ran" and leaves out the sentence that
+  every selected test passed. An older run of its tests on the same tree still counts as a pass. An edit of
+  comments only is such a case, and so is a pattern that matches only a test which build constraints leave
+  out. The alternative for the owner is to hold the turn once per tree state.
+- **A receipt without a usable `untested` falls back to the pattern `^$`.** Any other pass of a go run then
+  counts, marked "the receipt does not say whether a test ran", without the sentence about every test. The
+  hook reads a value of another type as missing and keeps the rest of the receipt. The strict reader of
+  `verify-shards` refuses such a value. An older binary refuses a receipt with the new member, as it did for
+  `testId` and `lineNarrowed`.
+- **A run without a test clears nothing (final V1-5840 check, proposed).** After a failure, a unit that did
+  not end, lost outcomes or a damaged record, only a run with a test clears the package. The narrowed run
+  would only build again, so the report then names `CORVINT_SELECTION=full corvint test`.
+- **An Example without an output comment is not a test name.** `go test` compiles it and never runs it, so a
+  pattern of it matched nothing. No package is lost: a change confined to such an example runs its package
+  whole when the changed test files name no other test. A change of the function it calls builds the package.
+- **The receipt contract gained the member.** `untested` is in the documented member list and the fixture of
+  `corvint-test-run/0`, as the contract test asks for an addition (CMP-V1-004).
 - **Receipts count for the same tree only.** A receipt written before the same content was
   committed reads as "no receipt". The text never says that a test did not run.
 
@@ -135,9 +149,10 @@ Tasks 4 and 5 of change `agent-packages`: `corvint agent hook`, `corvint agent m
   no longer holds a test. That is the store's behaviour (RVD-V1-010), not changed here.
 - A run that was killed leaves no receipt, so an older pass on the same tree still counts.
 - After an update of the binary, tests that passed on the same tree have to run once more. Builds without a
-  stamped build number all report build 0, so two of them with one version look the same.
-- A package with no test (`NO_TESTS`) counts as passed, as in `corvint test`. It is not
-  marked "built only", because its receipt has no pattern `^$`.
+  stamped build number all report build 0, so two of them with one version look the same. A build from a
+  dirty tree carries the stamp of its clean commit, so it looks the same as that commit's build.
+- A package with no test (`NO_TESTS`) counts as passed, as in `corvint test`, and is marked "built only".
+- A package whose only selected test calls `t.Skip` counts as one that ran a test.
 - After a block, a later pass on the same tree is not reported.
 - The budgets are the accepted ones. End-of-turn latency is not measured here (task 9).
 

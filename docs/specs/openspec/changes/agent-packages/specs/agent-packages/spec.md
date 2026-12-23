@@ -240,9 +240,12 @@ the plan is not trustworthy.
   - A package whose tests `--line-index` leaves out or cuts down is a test that `corvint test` does not
     run, also when the package was built and its outcome is PASS. The receipt lists it in
     `lineNarrowed` (STR-V0-010).
-- Clarification (final V1-5840 check, proposed, not accepted by the owner): a selected package whose run
-  matched no test, because no test reaches the change (`-run ^$`), MUST NOT hold the turn, and the report
-  MUST name it as "built only, no test reaches the change" and MUST NOT say that every selected test passed.
+- Clarification (final V1-5840 check, proposed, not accepted by the owner): a selected package that passed
+  although none of its tests ran MUST NOT hold the turn, and the report MUST name it as "built only, no test
+  ran" and MUST NOT say that every selected test passed. The receipt lists such packages in `untested`
+  (STR-V0-010). Where a receipt does not have that field or it cannot be read, a run with the pattern `^$`
+  counts as one without a test. For any other go run of such a receipt the report MUST say that the receipt
+  does not say whether a test ran, and MUST NOT say that every selected test passed.
 - An unknown `CORVINT_SELECTION` value MUST give "UNKNOWN, run all" with a reason naming the value;
   the hook does not exit 2 (R13).
 - The report uses `corvint affected` and test receipts only, not `review` (contradiction 9 below).
@@ -332,6 +335,9 @@ Clarification (second V1-5840 review, not accepted by the owner), receipts that 
 - (Final V1-5840 check, proposed, not accepted by the owner.) A receipt MUST count as a pass only when the
   tool it records is the running binary's; the pass of a receipt with another tool or none does not count,
   and when a test is open for that the report MUST name the reason `receipt-other-tool`.
+- (Final V1-5840 check, proposed, not accepted by the owner.) A run in which no test of a package ran MUST
+  NOT clear an earlier failure, lost outcome or unreadable record of that package on the same tree. The
+  report MUST then name the full run as the command, because the narrowed run only builds the package again.
 
 Implementation note (V1-5830): a receipt records a commit and the changed paths Git reports, so it
 can count only when those account for the working tree apart from its ignored files. No receipt counts
