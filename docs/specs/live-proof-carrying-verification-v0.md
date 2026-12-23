@@ -935,8 +935,9 @@ record that can justify skipping a test without weakening `LPCV-V0-008`, `LPCV-V
     another program, a wrapper script for Ruby, a redirection, `IO.popen`, a backtick, `Open3`,
     `PTY`, a pipe open, and a successful `exec` inside a test. `PTY`, and a launch method of
     `Kernel`, `Process` or `IO` reached around its hook, are seen by a call trace instead of a hook.
-    The trace also reports a version of such a method, or of `open`, that the suite defines on
-    `Kernel` itself, whether or not it starts anything. Outside every test the suite process may
+    The trace also reports a version of such a method, or of `open`, that the suite defines under
+    that name on `Kernel` itself, whether or not it starts anything; it does not report a version
+    put there with `alias_method`. Outside every test the suite process may
     replace itself, by an `exec` that meets the same rule, except that `RUBYOPT` and `RUBYLIB` may
     have changed since it started; what it read before that is load-time code. For that `exec` the
     collector puts its own option first in `RUBYOPT` and removes a `BUNDLER_SETUP` that repeats the
@@ -978,13 +979,17 @@ record that can justify skipping a test without weakening `LPCV-V0-008`, `LPCV-V
   `_file` in the name. A call of one of these after its stub ends raises `SystemStackError`; a test
   that fails so is unrecorded, and its file is kept whole. Inside a block given to `IO.foreach` or
   `File.foreach`, `$_` is not set for the caller. The backtrace of an error raised by a hooked
-  method begins in the collector. A hooked method called with too few arguments may report a
+  method begins in the collector, and a warning Ruby gives inside one, such as the deprecation of
+  `open('|cmd')`, names the collector too. A hooked method called with too few arguments may report a
   different expected count, and `fork` reports arity -1. `source_location` of a hooked method names
   the collector, and `parameters` names the hook's. Its owner stays the same, except for Prism's
   methods, whose owner is an unnamed module. Ruby's own methods stay reachable as private methods
   named `corvint_linecov_*`: every object that has the methods of `Kernel` shows six of them, and
-  the classes with hooks show theirs. `Kernel`'s own `open` or launch method, bound to an object
-  without the methods of `Kernel` (a bare `BasicObject`), raises `NoMethodError`. Failure mode: a
+  the classes with hooks show theirs. `Kernel`'s own `open` or launch method, called on an
+  object without the private methods of `Kernel` (a bare `BasicObject`, or a class that undefines
+  them and keeps `system`), raises `NoMethodError`. If such an object has a `method_missing`, the
+  call goes there and the command does not run; the test is still kept whole as
+  `unobserved-child`. Failure mode: a
   test that reads repository sources at run time is excluded when a line no test hit changes, a miss
   against `LPCV-V0-952`.
   Witness: `TestLPCVV0952RubyFileReaders`, `TestReadDumpObservations`, `TestReadForkedTests`,
