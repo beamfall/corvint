@@ -1,0 +1,128 @@
+<!-- SPDX-License-Identifier: Apache-2.0 -->
+# Tasks Integration V1
+
+Owner: Russell Lewis
+Date: 2026-12-22
+Intent status: accepted by the owner on 2026-12-22
+Delivery status: not-started
+Health: KEEP
+Authoritative inputs: change folder `docs/specs/openspec/changes/tasks-integration/`; change
+`tasks-conformance` (record profile `taskman-conformance/1`); `docs/specs/PRODUCT-PLAN-1.0.md`
+(PROD-TASK-008, 010 to 013; PROD-INT-004; G6, G9, G25, G27); owner decisions R4, R17 and R18
+(2026-11-09); the 2026-11-09 decisions under R42 (C9, C22, C23); V1-5832.
+
+## Agent digest
+- Claim: Corvint 1.0 and corvint-tasks 1.0 meet through pinned files, a stored receipt and a conformance record that the RC waits for.
+- Status: accepted by the owner on 2026-12-22 / not-started
+- Exists: this spec only.
+- Blocked on: the corvint-tasks 1.0.x tag and its conformance record (TIN-V1-001 to 003), change `review-evidence-check` (TIN-V1-008), and the owner's trial steps (TIN-V1-009, 014).
+- Read next: Requirements; Failure modes; Acceptance and rollback.
+
+## User and boundary
+
+Corvint selects and runs tests. corvint-tasks keeps tickets, claims, gates and receipts. A team can
+use either product alone. This spec says how they meet in 1.0: two JSON schemas and one fixture, a
+published list of supported commands, a test receipt that Tasks stores by content, flow citations
+that Corvint can check, and a release check that reads the Tasks conformance record.
+
+Non-goals:
+
+- no shared Go package and no import in either direction;
+- no Tasks MCP server and no Tasks tool in `corvint mcp`;
+- no Corvint command that resolves a stored receipt;
+- no tagging, signing, publishing or trial-store initialization by a tool: those are the owner's
+  acts;
+- no release check inside an ordinary build, test run or developer build.
+
+## Requirements
+
+- `TIN-V1-001`: The Corvint RC waits for Tasks conformance. The release check MUST refuse to sign
+  the Corvint RC unless a corvint-tasks 1.0 conformance record exists for the paired Tasks tag and
+  reports every check passed. The refusal MUST name the failed check. (G9; PROD-TASK-010)
+- `TIN-V1-002`: Contents of the conformance record. The record MUST contain the nine Tasks
+  requirements PROD-TASK-001 to 009, each traced to a passing test on Tasks `main`; the published
+  supported-command list (TIN-V1-013) with each listed command passing its test; at least 8
+  concurrent agents with no double claim; recovery after kill -9 during a write; and
+  `receipt audit` with zero failures. Change `tasks-conformance` sets the record's file format and
+  criteria. (G9; owner decision R17, 2026-11-09)
+- `TIN-V1-003`: Version pair and tag order. The Corvint release manifest MUST name the compatible
+  Tasks version (Corvint 1.0.0 with corvint-tasks 1.0.x), and the Tasks tag MUST exist before the
+  Corvint RC is signed. The two products keep separate semver lines. (G9; PROD-TASK-011)
+- `TIN-V1-004`: File contract with a shared fixture. The contract MUST be ticket schema v1
+  (`taskman-ticket/1`) plus receipt reference v1 (`taskman-receipt-ref/1`), both defined in files,
+  with one shared fixture checked byte for byte in both repositories' CI. corvint-tasks owns and
+  publishes the schemas and the fixture. Corvint MUST keep a vendored copy whose SHA-256 is pinned
+  in this repository, and its CI MUST fail when the vendored bytes do not match the pin or the
+  pinned Tasks release. Neither product MUST import the other's code. (G9, answer 13; PROD-TASK-011;
+  owner decision R17, 2026-11-09)
+- `TIN-V1-005`: Retired and replaced by `TIN-V1-012`. It named a read-only Corvint receipt resolver
+  (`receipt-not-found`), which was dropped. The ID is not reused. (fix release-tasks 6)
+- `TIN-V1-006`: Corvint stays optional for Tasks. A project MUST be able to use Tasks with no
+  Corvint installed. When a gate declares the I1 step and `corvint` is absent, the gate MUST fail
+  with `corvint-not-installed`, never pass. (PROD-TASK-008, PROD-INT-004, G9)
+- `TIN-V1-007`: Flow and variation citations (I2). A ticket MAY cite flow or variation IDs. A
+  resolver MUST check each against `.corvint/flows.json` at the ticket's recorded commit and MUST
+  fail closed on an unknown ID, naming the ticket and the ID, or when both flow files exist. (G9,
+  G6; PROD-TASK-013)
+- `TIN-V1-008`: Review evidence in the completion gate. `corvint review` MUST emit a versioned JSON
+  report of the G25 findings, and the Tasks completion gate MUST be able to record it as evidence.
+  Change `review-evidence-check` owns the report format. The gate MUST treat the report as advisory
+  unless the queue policy opts in to blocking. The gate's blocking test input MUST be
+  `corvint affected` plus the stored `corvint test` receipt (TIN-V1-012), never `review`. When
+  corvint-docs is absent, the report's docs section is NOT_OBSERVED and is not a failure. (G25;
+  PROD-TASK-003; owner decision R4, 2026-11-09)
+- `TIN-V1-009`: Takeover trial. Corvint and `beamfall/core` MUST run Tasks on the frozen RC binary
+  for 21 days with zero lost tickets, checked by a ticket ID and content hash diff at start and end.
+  A store format change MUST restart the clock. Each trial repository MUST record at least 50 ticket
+  writes and 5 completions, read from the store event log, or the trial does not count. The planned
+  dates are 2026-12-08 to 2026-12-29 (TCF-V1-009). (G9, answer 12; PROD-TASK-009; owner decision
+  R18, 2026-11-09; R42, C9 and C22)
+- `TIN-V1-010`: Tasks specs leave only after PR #4 merges. Tasks specs in this repository MUST stay
+  as retired-in-place files until corvint-tasks PR #4 is merged, and their deletion MUST cite that
+  merge. (G27; R42, C22)
+- `TIN-V1-011`: No Tasks tools in Corvint MCP. `corvint mcp` MUST list no Tasks tools. There is no
+  Tasks MCP server in 1.0; agents reach Tasks through the `corvint-tasks` CLI. (answer 11;
+  PROD-TASK-007; owner decision R17, 2026-11-09)
+- `TIN-V1-012`: Receipt ID stored and audited by Tasks. A `corvint test` receipt ID MUST be the
+  SHA-256 of the receipt file bytes as written, and `corvint test` MUST print the receipt path. The
+  I1 gate MUST store the file with `corvint-tasks receipt put`, which returns the ID, and audit MUST
+  check it with `corvint-tasks receipt audit --witness-receipts`. A `corvint test` run that writes
+  no receipt file MUST fail the gate with a typed reason. Corvint MUST NOT add a receipt resolver
+  command, and Tasks MUST NOT need Corvint installed to audit a stored receipt. (G9; PROD-TASK-012;
+  fix release-tasks 6)
+- `TIN-V1-013`: Corvint uses only the Tasks supported commands. corvint-tasks MUST publish a
+  supported-command list with its 1.0 release, and every Corvint-side caller (the I1 gate example
+  policy, the agent tasks skill of change `agent-packages`, and Corvint documentation) MUST use only
+  commands on that list. A check MUST compare the callers with the vendored list, fail and name an
+  unlisted command, and report NOT_RUN when no list is vendored; TIN-V1-001 then refuses the RC.
+  (owner decision R17, 2026-11-09; release-tasks 7/8)
+- `TIN-V1-014`: The trial store in `beamfall/core` is initialized by pull request. The store MUST be
+  initialized by a pull request from a worktree off `origin/main` of that repository, on 2026-12-08,
+  with the tagged Tasks RC binary. The seed file MUST be prepared and reviewed by 2026-12-01, and a
+  dry run on a copy MUST be done by 2026-12-04. Merging the pull request is the owner's act. A store
+  written by a build older than the tagged Tasks RC does not start the trial. (R42, C23;
+  PROD-TASK-009)
+
+## Failure modes
+
+| Condition | Result |
+|---|---|
+| The vendored bytes differ from the pin, or the fixture names other schema bytes | The contract check fails and names the file (TIN-V1-004) |
+| The RC is prepared with no corvint-tasks 1.0.x tag | `tasks-tag-missing` (TIN-V1-003) |
+| The conformance record is absent, incomplete, failed or not for the paired tag | The release check refuses and names what is wrong (TIN-V1-001, 002) |
+| The concurrency run used fewer than 8 agents | `concurrency-below-minimum` (TIN-V1-002) |
+| A gate runs the I1 step with no `corvint` on PATH | `corvint-not-installed` (TIN-V1-006) |
+| A cited flow or variation ID is unknown | The citation check fails and names the ticket and the ID (TIN-V1-007) |
+| Both `.corvint/flows.json` and `.corvint/e2e-flows.json` exist | `E2E_FLOWS_INVALID` (TIN-V1-007) |
+| A Corvint-side caller uses an unlisted command | The caller check fails and names the command (TIN-V1-013) |
+| No supported-command list is vendored | The caller check reports NOT_RUN and the RC is refused (TIN-V1-013) |
+
+## Acceptance and rollback
+
+Acceptance needs the refusal scenarios of the change's spec delta as tests, the shared fixture
+passing in both repositories, one recorded I1 gate run whose receipt audits with Corvint
+uninstalled, one resolved and one refused citation, and the 21-day trial record.
+
+Rollback: revert the Corvint-side commits. The release check, the citation resolver, the caller
+check and the vendored files go, and the IDs are retired. Receipts already stored stay in the Tasks
+store and still audit. Reversing the coupling itself needs a new owner decision.

@@ -5154,5 +5154,18 @@
     "closableToday": false,
     "implementation": [],
     "health": "KEEP"
+  },
+  {
+    "path": "docs/specs/tasks-integration-v1.md",
+    "title": "Tasks Integration V1",
+    "reqPrefix": "TIN-V1",
+    "intent": "accepted by the owner on 2026-12-22",
+    "delivery": "not-started",
+    "claim": "Corvint 1.0 and corvint-tasks 1.0 meet through pinned files, a stored receipt and a conformance record that the RC waits for.",
+    "dependsOn": [],
+    "supersededBy": null,
+    "closableToday": false,
+    "implementation": [],
+    "health": "KEEP"
   }
 ]

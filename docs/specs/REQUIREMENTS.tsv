@@ -8785,6 +8785,20 @@ TCB-V0-041	docs/specs/tasks-criterion-binding-v0.md	(accepted under the owner's 
 TCB-V0-042	docs/specs/tasks-criterion-binding-v0.md	(accepted under the owner's standing auto-accept (2026-10-11); V1-1377) A test	standing	2026-10-11; V1-1377
 TCB-V0-043	docs/specs/tasks-criterion-binding-v0.md	(accepted under the owner's standing auto-accept (2026-10-11); V1-1377) The	standing	2026-10-11; V1-1377
 TCB-V0-044	docs/specs/tasks-criterion-binding-v0.md	(accepted under the owner's standing auto-accept (2026-10-11); V1-1377) The host	standing	2026-10-11; V1-1377
+TIN-V1-001	docs/specs/tasks-integration-v1.md	The Corvint RC waits for Tasks conformance. The release check MUST refuse to sig	unrecorded	-
+TIN-V1-002	docs/specs/tasks-integration-v1.md	Contents of the conformance record. The record MUST contain the nine Tasks	unrecorded	-
+TIN-V1-003	docs/specs/tasks-integration-v1.md	Version pair and tag order. The Corvint release manifest MUST name the compatibl	unrecorded	-
+TIN-V1-004	docs/specs/tasks-integration-v1.md	File contract with a shared fixture. The contract MUST be ticket schema v1	unrecorded	-
+TIN-V1-005	docs/specs/tasks-integration-v1.md	Retired and replaced by `TIN-V1-012`. It named a read-only Corvint receipt resol	unrecorded	-
+TIN-V1-006	docs/specs/tasks-integration-v1.md	Corvint stays optional for Tasks. A project MUST be able to use Tasks with no	unrecorded	-
+TIN-V1-007	docs/specs/tasks-integration-v1.md	Flow and variation citations (I2). A ticket MAY cite flow or variation IDs. A	unrecorded	-
+TIN-V1-008	docs/specs/tasks-integration-v1.md	Review evidence in the completion gate. `corvint review` MUST emit a versioned J	unrecorded	-
+TIN-V1-009	docs/specs/tasks-integration-v1.md	Takeover trial. Corvint and `beamfall/core` MUST run Tasks on the frozen RC bina	unrecorded	-
+TIN-V1-010	docs/specs/tasks-integration-v1.md	Tasks specs leave only after PR #4 merges. Tasks specs in this repository MUST s	unrecorded	-
+TIN-V1-011	docs/specs/tasks-integration-v1.md	No Tasks tools in Corvint MCP. `corvint mcp` MUST list no Tasks tools. There is	unrecorded	-
+TIN-V1-012	docs/specs/tasks-integration-v1.md	Receipt ID stored and audited by Tasks. A `corvint test` receipt ID MUST be the	unrecorded	-
+TIN-V1-013	docs/specs/tasks-integration-v1.md	Corvint uses only the Tasks supported commands. corvint-tasks MUST publish a	unrecorded	-
+TIN-V1-014	docs/specs/tasks-integration-v1.md	The trial store in `beamfall/core` is initialized by pull request. The store MUS	unrecorded	-
 TMR-V0-950	docs/specs/tasks-mcp-read-profile-v0.md	(amends `MMR-V0-012`) `--tool-profile` MUST admit the group token `tasks`, alone	unrecorded	-
 TMR-V0-951	docs/specs/tasks-mcp-read-profile-v0.md	The group MUST list exactly `corvint.tasks.queue_status`,	unrecorded	-
 TMR-V0-952	docs/specs/tasks-mcp-read-profile-v0.md	Each call MUST run `corvint-tasks` from `PATH` with its verb (`queue status`,	unrecorded	-
