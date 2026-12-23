@@ -278,9 +278,10 @@ type revisionSource interface {
 // which would hide an exhausted budget or a Git timeout.
 //
 // Every distinct file body read: resolvers open a shared manifest or JSON file again for each
-// importer, and each open would charge one Git operation for bytes that cannot change. Paths
-// with the same commit-tree blob share one byte slice while keeping their own fs.FileInfo, so
-// the distinct-blob byte bound of the repository bounds the kept body bytes when files is set.
+// importer, and each open would charge one Git operation for bytes that cannot change. files maps
+// each path of the commit to its blob. Paths with the same blob share one byte slice while keeping
+// their own fs.FileInfo, so the distinct-blob byte bound of the repository bounds the kept body
+// bytes. proposalGraph passes nil only in tests; each path then keeps its own body.
 type proposalSource struct {
 	revisionSource
 	failed error
