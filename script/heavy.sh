@@ -1889,12 +1889,15 @@ not_admitted() {
 # policy rule is repeated here; it is built only when one of the three places may hold a policy.
 # Anything but its word "stated" blocks, so a policy, commit or tool that fails never passes.
 confirmed_miss_block() {
-  local manifest=$1 top base at listed found="" said source
+  local manifest=$1 top base at listed found="" said source other='^\.corvint$'
   [[ $manifest == /* ]] || manifest=$PWD/$manifest
   top=$(git rev-parse --show-toplevel 2> /dev/null) && [[ -n $top ]] || { printf 'git names no repository root\n'; return; }
   # The working tree is read from the root, also when heavy.sh runs in a nested module.
   listed=$(ls -A "$top/.corvint" 2> /dev/null)
   if [[ -L $top/.corvint ]] || grep -qix 'selection-policy\.json' <<< "$listed" || [[ -d $top/.corvint && ! -r $top/.corvint ]]; then found=1; fi
+  # A path is found under the asked spelling alone, so the root's names show a .corvint in another case.
+  listed=$(ls -A "$top" 2> /dev/null) || found=1
+  if grep -i "$other" <<< "$listed" | grep -qv "$other"; then found=1; fi
   base=$(perl -MJSON::PP -e '
     open(my $fh, "<", $ARGV[0]) or exit 1;
     my $m = eval { local $/; JSON::PP->new->decode(<$fh>) };
@@ -1905,6 +1908,8 @@ confirmed_miss_block() {
     # A commit that cannot be listed may hold a policy.
     listed=$(git -C "$top" ls-tree -r "$at^{commit}" -- .corvint 2> /dev/null) || found=1
     if grep -qiE $'\t\\.corvint(/selection-policy\\.json(/.*)?)?$' <<< "$listed"; then found=1; fi
+    listed=$(git -C "$top" ls-tree --name-only "$at^{commit}" 2> /dev/null) || found=1
+    if grep -i "$other" <<< "$listed" | grep -qv "$other"; then found=1; fi
   done
   [[ -n $found ]] || return 0
   # The build settings of the wrapped command, such as a cross GOOS, are not this tool's.

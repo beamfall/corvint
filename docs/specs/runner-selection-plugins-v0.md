@@ -500,8 +500,9 @@ Status: RSP-V0-047 REMOVED by source-removal B3 (RMV-V1-010).
   An excluded test whose FULL outcome at head differs from its outcome at that base is a candidate
   miss; one rerun of it at the same base and head confirms it. A confirmed miss disables that
   runner's class until repaired and requalified, and is retained with the plan. The rate's value and
-  its CI cost bound are open numbers in decision 0592. The rate and the confirmed misses live in
-  the committed `.corvint/selection-policy.json` (`AZU-V0-10040`, `AZU-V0-10042`).
+  its CI cost bound are open numbers in decision 0592.
+  Proposed amendment (V1-5109, not accepted by the owner): the rate and the confirmed
+  misses live in the committed `.corvint/selection-policy.json` (`AZU-V0-10040`, `AZU-V0-10042`).
 - `RSP-V0-059`: (accepted under the owner's standing auto-accept (2026-10-11); decision 0592; owner
   ask 2026-11-07: prove each runner in isolation, then trust it until its contract changes) For a
   compiled-in runner, the plugin digest of `RSP-V0-036` is a SHA-256 over the in-process SPI version
@@ -662,7 +663,9 @@ Status: RSP-V0-047 REMOVED by source-removal B3 (RMV-V1-010).
 - `RSP-V0-038`: (accepted under the owner's standing auto-accept (2026-10-11); decision 0592) CI and
   local selection use the same records and rule (`LPCV-V0-959`, `LPCV-V0-960`). Local selection may
   stay broader than CI until a runner's runtime evidence qualifies on the local OS, and is never
-  narrower than CI for the same inputs. `AZU-V0-10041` states this for the Go package set.
+  narrower than CI for the same inputs.
+  Proposed amendment (V1-5109, not accepted by the owner): `AZU-V0-10041` states this
+  for the Go package set.
 - `RSP-V0-039`: (accepted under the owner's standing auto-accept (2026-10-11); decision 0592)
   Soundness beats frozen narrowing expectations: a selection-baseline or narrowing assertion that
   conflicts with a soundness fix is updated in the same change, with a build-log entry naming the
@@ -792,15 +795,19 @@ selects; none narrows.
 | Execution configuration outside qualification | `RSP-V0-044` | runner FULL |
 | Change in an unqualified class | `RSP-V0-014` | runner FULL |
 | Index missing or stale for base | `RSP-V0-015` | runner FULL |
-| Sampling rate zero or unset | `RSP-V0-037` | every runner FULL; until `RSP-V0-040` enables a runner, existing plans are unchanged (`RSP-V0-046`) |
-| Confirmed miss on default branch | `RSP-V0-037`, `AZU-V0-10040` | the whole runner runs every test until the record is removed |
-| Selection policy unreadable | `AZU-V0-10040` | every runner FULL |
+| Sampling rate zero or unset | `RSP-V0-037` | every runner FULL |
+| Confirmed miss on default branch | `RSP-V0-037` | class disabled until requalified |
 | Compiled-in plugin closure unresolved | `RSP-V0-059` | runner FULL, `plugin-digest-unresolved` |
 | Contract suite failing or absent for the current digest | `RSP-V0-060` | qualification refused, runner FULL |
 | Equivalence check differs or not yet run | `RSP-V0-061` | runner FULL `requalifying`, full requalification started |
 | Offline re-score finds a miss | `RSP-V0-062` | class blocked |
 | Selector names a language | ratchet, `RSP-V0-011` | test fails naming the literal |
 | Narrowing baseline conflicts with a soundness fix | review, `RSP-V0-039` | baseline updated, build log names it |
+
+Proposed amendment (V1-5109, not accepted by the owner): while `RSP-V0-040` has enabled no
+runner, a zero or unset sampling rate leaves existing plans unchanged (`RSP-V0-046`). A confirmed
+miss makes its whole runner, not only its class, run every test until the record is removed, and an
+unreadable selection policy makes every runner FULL (`AZU-V0-10040`).
 
 ## Acceptance evidence
 
@@ -996,10 +1003,11 @@ Maintenance: adding a runner adds its three pieces or their absence reasons in t
 
 ## Open questions and promotion
 
-- The value of the default-branch FULL sampling rate (nonzero is required, `RSP-V0-037`; the owner
-  sets it as `samplingRate` in `.corvint/selection-policy.json`, `AZU-V0-10040`) and its CI
+- The value of the default-branch FULL sampling rate (nonzero is required, `RSP-V0-037`) and its CI
   cost bound (decision 0592 §4 keeps them open); whether the orchestrator-made floor of 300 trials
   per class should change.
+  Proposed amendment (V1-5109, not accepted by the owner): the owner sets the rate as
+  `samplingRate` in `.corvint/selection-policy.json` (`AZU-V0-10040`).
 - The CI cost of forcing unqualified runners FULL once enforcement begins (`RSP-V0-046`), measured at
   rollout step 3.
 - The macOS and Windows tracing mechanisms.

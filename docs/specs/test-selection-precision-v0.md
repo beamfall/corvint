@@ -658,21 +658,22 @@ holes: a test the selection should run goes unrun without a refusal or a finding
   a Git stamp); `manifest-producer-unverified` when that commit is absent here, is not HEAD or an
   ancestor of HEAD, or git cannot compare it; `manifest-producer-stale` when it is an ancestor of
   HEAD from which a non-test Go source file, `go.mod` or `go.sum` differs (the AFP-V0-846 rule,
-  narrowed to descendants, so a selection a pre-fix binary computed never runs); and
-  `manifest-confirmed-miss` when the committed selection policy records a confirmed Go miss the
-  manifest does not state (AZU-V0-10041). `--plan` prints
+  narrowed to descendants, so a selection a pre-fix binary computed never runs). `--plan` prints
   `heavy.sh: REFUSE CODE WHY`, then `fix: ...` naming the rebuild (`go install ./cmd/corvint`, or
   `go run ./cmd/corvint`) and the regenerate command (`corvint test --base <origin/main sha>
   --dry-run --manifest PATH`), then the stdout marker `heavy.sh: REFUSED CODE (exit 2)`; an
   admission prints `heavy.sh: HEAVY_SELECTION=PATH not admitted: CODE: WHY` and the same `fix:`
   line before the ASD-V0-030 refusal. A manifest written at HEAD, or by a binary built from an
-  ancestor of HEAD with no such difference, is accepted as before. Only git reads run, and
-  `tools/selection-miss stated` when the working tree, HEAD or the base may hold a selection
-  policy; a manifest Perl cannot parse keeps the ASD-V0-891 refusal. Non-goals: judging
-  uncommitted edits made after the manifest (as ASD-V0-891). Evidence: `make lane-scripts-test`
-  group `policy` (TSP-V0-8131 cases): a manifest without a producer, one from an unknown commit, one from an ancestor whose Go
+  ancestor of HEAD with no such difference, is accepted as before. Only git reads run; a manifest
+  Perl cannot parse keeps the ASD-V0-891 refusal. Non-goals: judging uncommitted edits made after
+  the manifest (as ASD-V0-891). Evidence: `make lane-scripts-test` group `policy` (TSP-V0-8131
+  cases): a manifest without a producer, one from an unknown commit, one from an ancestor whose Go
   source differs and one planned for another HEAD each refuse `--plan` and admission with the code
   and the `fix:` line; one from HEAD and one from an ancestor that only changed a test file run.
+  Proposed amendment (V1-5109, not accepted by the owner): a manifest is also refused,
+  with the code `manifest-confirmed-miss`, when the committed selection policy records a confirmed Go
+  miss the manifest does not state (`AZU-V0-10041`); besides Git reads, `tools/selection-miss stated`
+  then runs when the working tree, HEAD or the base may hold a selection policy.
 - **TSP-V0-8132:** (experimental under the owner's standing lane auto-accept (2026-10-11); V1-5028;
   refines ASD-V0-611 and ASD-V0-612) `tools/test-read-scopes-check` SHALL report, as a finding of
   the package and test file, a `go build`, `run`, `vet`, `test`, `install` or `list` target it

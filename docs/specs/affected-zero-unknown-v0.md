@@ -952,11 +952,12 @@ lanes and external full-suite/mutation observations at every historical revision
   policy at its compared base, at its head and in the working tree it reads, so a change can add a
   block at once and can lift one only for later changes. A running `corvint watch` SHALL read the
   policy before each plan and end when Go is blocked. A policy that is not a regular file of at
-  most 64 KiB in the exact form, one behind a linked `.corvint`, one whose name differs only in
-  case, and a compared commit that is absent here SHALL block every runner. Where Git says that a
-  given commit is absent, a Corvint command SHALL instead keep the answer its planner already
-  gives, a refusal or a run of every test, with the same code and text. Every other Git failure
-  blocks. A `--snapshot` plan SHALL also read the policy at the two commits its snapshot pins.
+  most 64 KiB in the exact form, one behind a linked `.corvint`, one whose name or whose
+  directory's name differs only in case, and a compared commit that is absent here SHALL block
+  every runner. Where Git says that a given commit is absent, a Corvint command SHALL instead keep
+  the answer its planner already gives, a refusal or a run of every test, with the same code and
+  text. Every other Git failure blocks. A `--snapshot` plan SHALL also read the policy at the two
+  commits its snapshot pins.
   Without the file every plan is unchanged.
   The block covers the whole runner, which is wider than its class. A block is lifted by a reviewed
   deletion of its record with a baseline-update entry (RSP-V0-039); no code requalifies a runner.
@@ -990,18 +991,27 @@ lanes and external full-suite/mutation observations at every historical revision
   first remove the report an earlier run left in the same directory. `--observe MERGE`
   SHALL run each Go unit at the parent and at the merge, then each compiling mutant of an added Go
   line against every Go unit, and write the receipt that `--safety` reads. A test that did not
-  fail at the merge and fails or gives no outcome in a failed unit under a mutant SHALL count as
-  its killer. The receipt SHALL stay incomplete while any inventory unit has no outcome, any
-  mutant has not run against every Go unit, or any changed file other than a Go test has no
-  mutation operator. A failed unit SHALL have an outcome only when every test its binary lists has
-  one, so a binary that stops early leaves its unit uncovered. A test that already fails at the
-  merge cannot kill: it SHALL be listed, and SHALL keep the receipt incomplete unless the plan
-  selects its unit. `--budget` SHALL stop new units only; finished units SHALL be kept and reused
-  for the same merge, corvint binary, replay tool, Go settings and host. An interrupt SHALL end the
-  test processes and record nothing for their units, and a second run SHALL refuse an output
-  directory in use. The command SHALL print the projected time for the
-  merge and for the list. The list time is scaled from the merges whose mutants are counted, and
-  the output SHALL name how many those are.
+  fail at the merge and fails or gives no outcome under a mutant SHALL count as its killer. The
+  receipt SHALL stay incomplete while any inventory unit has no outcome, any mutant has not run
+  against every Go unit, or any changed file other than a Go test has no mutation operator. A
+  failed unit SHALL have an outcome only when every test its binary lists has one, so a binary
+  that stops early leaves its unit uncovered. A test that already fails at the merge cannot kill:
+  it SHALL be listed, and SHALL keep the receipt incomplete unless the plan selects its unit. A
+  test skipped at the merge cannot kill either: it SHALL be counted, and does not keep the receipt
+  incomplete. `--budget` SHALL stop new units only; finished units SHALL be kept and reused for
+  the same merge, corvint binary, replay tool, Go settings and host. A mutant SHALL count as not
+  compiling only when its build ended by itself and printed nothing but compiler messages, one of
+  them about the mutated file. A build that failed in another way SHALL leave the mutant
+  unresolved: it is listed with the reason, is still counted, keeps the receipt incomplete and is
+  built again by the next run. A unit that did not end by itself, whose test binary was not built
+  or whose failure names an operating-system error SHALL have no outcome in any phase, SHALL name
+  no killer and SHALL run again. Under a mutant that itself builds, compiler messages about a
+  package that uses it are an outcome, and so is Go's own test timeout. Retained records SHALL
+  name their format, and a record of another format or of none SHALL be ignored. An interrupt
+  SHALL end the build and test processes and record nothing for them, and a second run SHALL
+  refuse an output directory in use. The command SHALL print the projected time for the merge and
+  for the list. The list time is scaled from the merges whose mutants are counted, and the output
+  SHALL name how many those are.
 
 ### Ownership-rule readers (lane r1replay, V1-4685)
 
@@ -1528,7 +1538,7 @@ beside source alternatives, ESM parity and the unsupported-form frontier.
 | AZU-V0-10040 | V1-5109 | `internal/selectionpolicy`, `internal/testrunner/killswitch`; `TestRSPV0037SamplingRateHasNoDefault`, `TestRSPV0015PolicyIsDecodedStrictly`, `TestRSPV0037ConfirmedMissForcesItsRunner`, `TestRSPV0015UnreadablePolicyForcesEveryRunner`, `TestRSPV0015SharedPolicyTable`, `TestRSPV0037ConfirmedMissEndsARunningWatch`, `TestRunStopsWhenBlockedBetweenPlans`, `TestRSPV0037ForceWidensTheSwitch`, `TestRSPV0037ConfirmedMissRunsEveryTestOfItsRunner`, `TestRSPV0037AChangeCannotClearItsOwnMiss`, `TestRSPV0037AbsentBaseKeepsThePlannersAnswer`, `TestRSPV0037SnapshotReadsThePolicyAtItsBase` |
 | AZU-V0-10041 | V1-5109 | `internal/gateselect/qualified.go`, `script/heavy.sh`, `tools/selection-miss`; `TestRSPV0037StatedNamesTheFirstUnstatedBlock`, `TestRSPV0038LocalSelectionIsNeverNarrowerThanCI`, `TestRSPV0037ConfirmedMissFallsBack`, `TestRSPV0038OnlyTheExactOtherRunnerMissIsDropped`, `TestRSPV0038ConfirmedMissReachesEveryPlan`, `TestRSPV0038CIPlanAndShardHonourTheMiss`; `script/lane-scripts_test.sh` policy group, over `internal/selectionpolicy/testdata/policies.tsv` |
 | AZU-V0-10042 | V1-5109 | `tools/selection-miss`; `TestRSPV0037SamplingNeedsTheOwnersRate`, `TestRSPV0057OnlyAConfirmedMissIsRecorded` |
-| AZU-V0-10043 | V1-4692 | `tools/affected-zero-unknown-replay`; `TestReplayFollowsRewrittenHistory_AZU_V0_10043`, `TestReplayRemovesEarlierReport_AZU_V0_10043`, `TestReplayPartsCoverTheList_AZU_V0_10043`, `TestReplayIncompleteRemainsUnaccepted_AZU_V0_8903` (a part with complete evidence), `TestObserveProducesReceipt_AZU_V0_10043`, `TestKillersIncludeCutOffTests_AZU_V0_10043`, `TestCountMutantsContinues_AZU_V0_10043`, `TestCandidatesNameUnmutatedFiles_AZU_V0_10043`, `TestObserveStoppedBinary_AZU_V0_10043`, `TestObserveListsFailingTests_AZU_V0_10043`, `TestObserveInterrupt_AZU_V0_10043`, `TestObserveRefusesSharedOut_AZU_V0_10043`, `TestHostKeySeparatesRecords_AZU_V0_10043`; the full historical observation remains NOT_RUN |
+| AZU-V0-10043 | V1-4692 | `tools/affected-zero-unknown-replay`; `TestReplayFollowsRewrittenHistory_AZU_V0_10043`, `TestReplayRemovesEarlierReport_AZU_V0_10043`, `TestReplayPartsCoverTheList_AZU_V0_10043`, `TestReplayIncompleteRemainsUnaccepted_AZU_V0_8903` (a part with complete evidence), `TestObserveProducesReceipt_AZU_V0_10043`, `TestKillersIncludeCutOffTests_AZU_V0_10043`, `TestCountMutantsContinues_AZU_V0_10043`, `TestCandidatesNameUnmutatedFiles_AZU_V0_10043`, `TestObserveStoppedBinary_AZU_V0_10043`, `TestObserveListsFailingTests_AZU_V0_10043`, `TestObserveInterrupt_AZU_V0_10043`, `TestObserveRefusesSharedOut_AZU_V0_10043`, `TestHostKeySeparatesRecords_AZU_V0_10043`, `TestObserveInterruptedBuild_AZU_V0_10043`, `TestObserveBuildEndedByHost_AZU_V0_10043`, `TestObserveUnitEndedByHost_AZU_V0_10043`, `TestObserveIgnoresOldVerdicts_AZU_V0_10043`, `TestCompileErrorIsProven_AZU_V0_10043`, `TestObserveCompilerNotices_AZU_V0_10043`; the full historical observation remains NOT_RUN |
 
 The comparison proof's failure mode is an escaped path mistaken for a pure guard. The binding
 and scanner regressions retain real reads, aliases, closures, shadowing and parse failures.

@@ -199,9 +199,9 @@ var directory, file = path.Split(Path)
 // error is one line saying why a policy that exists, or may exist, cannot be
 // read: a commit this repository lacks is not one without a policy.
 func At(git Git, revision string) (Policy, error) {
-	// Both names are asked for, because the second alone is silent about a
-	// link in the directory's place.
-	listed, err := git("ls-tree", "-l", "-z", revision, "--", strings.TrimSuffix(directory, "/"), Path)
+	// Git compares path names with their case, so asking for the directory is
+	// silent about one spelled in another case. The root's names are read.
+	listed, err := git("ls-tree", "-z", revision)
 	if err != nil {
 		// A HEAD that names nothing belongs to a repository without a commit.
 		if revision == "HEAD" {
@@ -211,15 +211,33 @@ func At(git Git, revision string) (Policy, error) {
 		}
 		return Policy{}, errors.New("git cannot list it in a compared commit")
 	}
+	held := false
+	for _, entry := range strings.Split(string(listed), "\x00") {
+		attributes, name, _ := strings.Cut(entry, "\t")
+		fields := strings.Fields(attributes)
+		switch {
+		case !strings.EqualFold(name+"/", directory):
+		case len(fields) == 3 && fields[1] == "blob" && fields[0] != "120000":
+			// A plain file in the directory's place holds no policy.
+		case name+"/" != directory:
+			return Policy{}, errors.New("a compared commit spells " + strings.TrimSuffix(directory, "/") + " in another case")
+		case len(fields) != 3 || fields[1] != "tree":
+			return Policy{}, errors.New("a compared commit holds " + name + " as a link")
+		default:
+			held = true
+		}
+	}
+	if !held {
+		return Policy{}, nil
+	}
+	if listed, err = git("ls-tree", "-l", "-z", revision, "--", directory); err != nil {
+		return Policy{}, errors.New("git cannot list it in a compared commit")
+	}
 	var found []string
 	for _, entry := range strings.Split(string(listed), "\x00") {
 		attributes, name, _ := strings.Cut(entry, "\t")
 		fields := strings.Fields(attributes)
 		switch {
-		case name+"/" == directory && len(fields) == 4 && fields[1] == "blob" && fields[0] != "120000":
-			// A plain file in the directory's place holds no policy.
-		case name+"/" == directory:
-			return Policy{}, errors.New("a compared commit holds " + name + " as a link")
 		case name == Path:
 			found = fields
 		case strings.EqualFold(name, Path):
@@ -245,6 +263,17 @@ func At(git Git, revision string) (Policy, error) {
 // Worktree is the policy root's working tree holds, the zero Policy when it
 // holds none, with the same error as At.
 func Worktree(root string) (Policy, error) {
+	// A file system that ignores case finds the directory under any spelling,
+	// and another finds it under none but its own. The root's names are read.
+	names, err := os.ReadDir(root)
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return Policy{}, errors.New("the working tree's root cannot be read")
+	}
+	for _, entry := range names {
+		if name := entry.Name() + "/"; name != directory && strings.EqualFold(name, directory) && !entry.Type().IsRegular() {
+			return Policy{}, errors.New("the working tree spells " + strings.TrimSuffix(directory, "/") + " in another case")
+		}
+	}
 	parent := filepath.Join(root, filepath.FromSlash(directory))
 	info, err := os.Lstat(parent)
 	switch {

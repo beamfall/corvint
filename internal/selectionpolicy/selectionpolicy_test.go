@@ -32,23 +32,34 @@ func repository(policies map[string]string) Git {
 	return func(arguments ...string) ([]byte, error) {
 		switch arguments[0] {
 		case "ls-tree":
-			if !slices.Equal(arguments[4:], []string{"--", ".corvint", Path}) {
+			if len(arguments) == 3 {
+				text, known := policies[arguments[2]]
+				entry, special := map[string]string{
+					"":                     "",
+					"linked directory":     "120000 blob x\t.corvint\x00",
+					"submodule":            "160000 commit x\t.corvint\x00",
+					"plain file":           "100644 blob x\t.corvint\x00",
+					"other-case directory": "040000 tree x\t.Corvint\x00",
+					"both directories":     "040000 tree x\t.CORVINT\x00040000 tree x\t.corvint\x00",
+					"other-case file":      "100644 blob x\t.CORVINT\x00",
+				}[text]
+				switch {
+				case !known:
+					return nil, errors.New("unknown revision")
+				case !special:
+					entry = "040000 tree x\t.corvint\x00"
+				}
+				return []byte("100644 blob x\t.corvintrc\x00" + entry + "040000 tree x\tcmd\x00"), nil
+			}
+			if !slices.Equal(arguments[4:], []string{"--", ".corvint/"}) {
 				return nil, errors.New("another listing")
 			}
 			text, known := policies[arguments[3]]
 			switch {
 			case !known:
 				return nil, errors.New("unknown revision")
-			case text == "":
-				return nil, nil
 			case text == "link":
 				return []byte("120000 blob x 4\t" + Path + "\x00"), nil
-			case text == "linked directory":
-				return []byte("120000 blob x 4\t.corvint\x00"), nil
-			case text == "submodule":
-				return []byte("160000 commit x -\t.corvint\x00"), nil
-			case text == "plain file":
-				return []byte("100644 blob x 4\t.corvint\x00"), nil
 			case text == "other case":
 				return []byte("100644 blob x 4\t.corvint/Selection-Policy.json\x00"), nil
 			case text == "large":
@@ -174,7 +185,8 @@ func TestRSPV0037ConfirmedMissForcesItsRunner(t *testing.T) {
 // has none.
 func TestRSPV0015UnreadablePolicyForcesEveryRunner(t *testing.T) {
 	for name, commit := range map[string]string{"malformed": "{", "symlink": "link", "oversize": "large", "lost blob": "lost",
-		"linked directory": "linked directory", "submodule": "submodule", "other case": "other case"} {
+		"linked directory": "linked directory", "submodule": "submodule", "other case": "other case",
+		"other-case directory": "other-case directory", "both directories": "both directories"} {
 		got := Read(repository(map[string]string{baseID: commit, "HEAD": ""}), worktree(t, ""), true, baseID, "HEAD").Apply(killswitch.Switch{})
 		if !got.All || !strings.Contains(got.Describe(), Path+" cannot be read (") || strings.Contains(got.Describe(), "\n") {
 			t.Errorf("%s: %+v %q", name, got, got.Describe())
@@ -190,13 +202,22 @@ func TestRSPV0015UnreadablePolicyForcesEveryRunner(t *testing.T) {
 	if got := Read(repository(map[string]string{baseID: ""}), worktree(t, "{"), false, baseID, "").Apply(killswitch.Switch{}); got.Active() {
 		t.Errorf("no policy at the compared commits: %+v", got)
 	}
-	if got := Read(repository(map[string]string{baseID: "plain file"}), worktree(t, ""), true, baseID, "HEAD").Apply(killswitch.Switch{}); got.Active() {
-		t.Errorf("a plain .corvint file and no commit: %+v", got)
+	for _, plain := range []string{"plain file", "other-case file"} {
+		if got := Read(repository(map[string]string{baseID: plain}), worktree(t, ""), true, baseID, "HEAD").Apply(killswitch.Switch{}); got.Active() {
+			t.Errorf("%s in .corvint's place and no commit: %+v", plain, got)
+		}
 	}
 	for _, absent := range []string{headID, "unknown"} {
 		if got := Read(repository(map[string]string{baseID: "", "HEAD": ""}), worktree(t, ""), true, baseID, absent).Apply(killswitch.Switch{}); !got.All {
 			t.Errorf("absent commit %s: %+v", absent, got)
 		}
+	}
+	renamed := worktree(t, policyJSON(missJSON("m1", "go")))
+	if err := os.Rename(filepath.Join(renamed, ".corvint"), filepath.Join(renamed, ".Corvint")); err != nil {
+		t.Fatal(err)
+	}
+	if got := Read(repository(nil), renamed, true).Apply(killswitch.Switch{}); !got.All || !strings.Contains(got.Describe(), "spells .corvint in another case") {
+		t.Errorf("a .Corvint directory: %+v", got)
 	}
 	linked, spelled := t.TempDir(), t.TempDir()
 	if err := os.Symlink(filepath.Join(worktree(t, policyJSON()), ".corvint"), filepath.Join(linked, ".corvint")); err != nil {

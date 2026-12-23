@@ -38,17 +38,39 @@ const (
 	// mutantCap is the largest population SelectionPopulation accepts; it
 	// refuses a larger one whole.
 	mutantCap = 4096
+	// recordFormat is raised when the meaning of a retained record changes. A
+	// record of another format, or of none, is ignored and its work repeated:
+	// format 1, which was not written down, also kept builds and units that the
+	// host had cut off.
+	recordFormat = 2
 )
 
-// unitRecord is the retained result of one test unit in one phase. Uncovered
-// says why the results may not be those of every test of the unit.
+// unitRecord is the result of one test unit in one phase. Uncovered says why
+// the results may not be those of every test of the unit.
 type unitRecord struct {
+	Format     int           `json:"format"`
 	Unit       string        `json:"unit"`
 	Results    []observation `json:"results"`
 	Failed     bool          `json:"failed"`
 	Uncovered  string        `json:"uncovered,omitempty"`
 	WallMillis int64         `json:"wallMillis"`
+	// unsettled marks a record a repeated run may answer differently, because
+	// the host and not the code ended the unit. It is never retained.
+	unsettled bool
 }
+
+// population is the retained build verdict of each mutant of a merge. A mutant
+// without one is unresolved.
+type population struct {
+	Format   int               `json:"format"`
+	Verdicts map[string]string `json:"verdicts"`
+}
+
+const (
+	verdictBuilds   = "builds"
+	verdictBroken   = "broken"
+	verdictExcluded = "excluded"
+)
 
 // candidate is one changed-line mutant: source replaces the file at path.
 type candidate struct {
@@ -76,6 +98,9 @@ type observationReport struct {
 	UncoveredMerge       []reasoned `json:"uncoveredMergeUnits"`
 	Unmutated            []reasoned `json:"unmutatedFiles"`
 	NotCompiling         []string   `json:"notCompilingMutants"`
+	// Unresolved mutants were cut off by the host, so nothing is known of
+	// them. A repeated run tries them again.
+	Unresolved []reasoned `json:"unresolvedMutants"`
 	// FailingAtMerge cannot show a mutant that breaks them. One the selection
 	// does not run keeps the receipt incomplete.
 	FailingAtMerge []observation `json:"failingAtMerge"`
@@ -178,6 +203,35 @@ func (o observer) goCommand(args ...string) procgroup.Observation {
 	return procgroup.Run(o.context(), procgroup.Spec{Argv: append([]string{tool}, args...), Dir: o.tree, Env: os.Environ(), Timeout: observeUnitTimeout, OutputLimit: 256 << 20})
 }
 
+// unfinished says why a command's exit status is not its own answer, or
+// nothing when it is: it did not start, was stopped, was killed by a signal or
+// lost output.
+func unfinished(seen procgroup.Observation) string {
+	switch {
+	case seen.Err != nil:
+		return seen.Err.Error()
+	case seen.Cancelled:
+		return "it was cancelled"
+	case seen.TimedOut:
+		return "it timed out"
+	case seen.OutputOverflow:
+		return "it printed too much"
+	case seen.Signal != "":
+		return "signal: " + seen.Signal
+	case !seen.ExitObserved:
+		return "its exit was not observed"
+	}
+	return ""
+}
+
+// hostFailure finds the text of an operating-system error that says the host,
+// and not the code, ended a command.
+var hostFailure = regexp.MustCompile(`(?i)no space left on device|disk quota exceeded|file too large|cannot allocate memory|out of memory|too many open files|resource temporarily unavailable|read-only file system|input/output error|stale file handle`)
+
+// killedBySignal is the line go test prints for a test binary that something
+// else ended. A crash of the binary itself reads otherwise.
+var killedBySignal = regexp.MustCompile(`^(signal: (killed|terminated|interrupt|hangup|quit)\b|\*\*\* Test killed)`)
+
 // testName is a line of go test -list that names a test go test runs.
 // Benchmarks are listed too and do not run.
 var testName = regexp.MustCompile(`^(Test|Example|Fuzz)\S*$`)
@@ -186,24 +240,48 @@ var testName = regexp.MustCompile(`^(Test|Example|Fuzz)\S*$`)
 // not see files that a child process of the test reads. With list set the
 // outcomes are compared with the tests the package holds, because a binary
 // that stops early leaves the rest without one.
+//
+// The record is unsettled when the host ended the unit, and, with list set,
+// whenever a failed unit is uncovered. Without it a crash or go test's own
+// timeout is a result: a mutant may cause both, and killers then names every
+// test it cut off.
 func (o observer) runUnit(unit string, list bool) unitRecord {
 	start := time.Now()
 	name := strings.TrimPrefix(unit, "go:")
 	seen := o.goCommand("test", "-json", "-count=1", "-vet=off", name)
-	results, open := goResults(unit, seen.Stdout)
-	record := unitRecord{Unit: unit, Results: results, WallMillis: time.Since(start).Milliseconds()}
+	ran := goResults(unit, seen.Stdout)
+	record := unitRecord{Format: recordFormat, Unit: unit, Results: ran.results, WallMillis: time.Since(start).Milliseconds()}
 	// A binary can also stop early with status 0.
-	record.Failed = seen.ExitStatus != 0 || seen.Err != nil || len(open) != 0 || len(results) == 0
+	record.Failed = seen.ExitStatus != 0 || seen.Err != nil || len(ran.open) != 0 || len(ran.results) == 0
+	cut := func(reason string) unitRecord {
+		record.Results, record.Uncovered, record.unsettled = []observation{}, reason, true
+		return record
+	}
+	if why := unfinished(seen); why != "" {
+		return cut("test command did not finish: " + why)
+	}
+	if record.Failed && ran.host == "" {
+		ran.host = hostFailure.FindString(string(seen.Stderr))
+	}
 	switch {
-	case seen.Err != nil && !seen.ExitObserved, seen.TimedOut, seen.OutputOverflow:
-		record.Results = []observation{}
-		record.Uncovered = fmt.Sprintf("test command did not finish: %v", seen.Err)
-	case len(results) == 0 && seen.ExitStatus != 0:
+	case record.Failed && ran.host != "":
+		return cut("the host ended it: " + ran.host)
+	case ran.unbuilt && (list || compileError(ran.build, "") == ""):
+		// A mutant that builds can still break a package that uses it, and the
+		// compiler then notices it.
+		return cut("package failed without a test outcome: its test binary was not built")
+	case !ran.ended && seen.ExitStatus != 0:
+		// With status 0 the binary itself ended early, and its missing tests
+		// show it.
+		return cut("go test gave no package result")
+	case len(ran.results) == 0 && seen.ExitStatus != 0:
 		record.Uncovered = "package failed without a test outcome"
-	case len(results) == 0:
+		record.unsettled = list
+	case len(ran.results) == 0:
 		record.Uncovered = "package has no test outcome on this host"
 	case list:
-		record.Uncovered = o.incomplete(name, results, open, seen.ExitStatus)
+		record.Uncovered = o.incomplete(name, ran.results, ran.open, seen.ExitStatus)
+		record.unsettled = record.Uncovered != ""
 	}
 	return record
 }
@@ -212,8 +290,8 @@ func (o observer) runUnit(unit string, list bool) unitRecord {
 // holds, or nothing when they are.
 func (o observer) incomplete(name string, results []observation, open []string, status int) string {
 	listed := o.goCommand("test", "-list", ".", "-vet=off", name)
-	if listed.Err != nil || listed.ExitStatus != 0 || listed.OutputOverflow {
-		return fmt.Sprintf("its tests cannot be listed: %v", listed.Err)
+	if why := unfinished(listed); why != "" || listed.ExitStatus != 0 {
+		return fmt.Sprintf("its tests cannot be listed: status %d %s", listed.ExitStatus, why)
 	}
 	ended, failed := map[string]bool{}, false
 	for _, r := range results {
@@ -239,28 +317,80 @@ func (o observer) incomplete(name string, results []observation, open []string, 
 	return ""
 }
 
-// goResults reads the terminal outcome of each top-level test from go test
-// -json output, and names the tests that started and have none. Lines that
-// are not events are build output.
-func goResults(unit string, output []byte) ([]observation, []string) {
-	results, started := []observation{}, map[string]bool{}
+// goRun is what go test -json printed for one package.
+type goRun struct {
+	// results hold the terminal outcome of each top-level test, and open the
+	// tests that started and have none.
+	results []observation
+	open    []string
+	// ended reports a terminal package event, and unbuilt that the package's
+	// test binary was not built.
+	ended, unbuilt bool
+	// build is the output of the package's build.
+	build []byte
+	// host is the sign that the host ended the package or a test that did not
+	// pass, or nothing.
+	host string
+}
+
+// goResults reads go test -json output. Lines that are not events are build
+// output.
+func goResults(unit string, output []byte) goRun {
+	ran := goRun{results: []observation{}}
+	// The signs are kept by test, "" for the package, until the test ends well.
+	started, hosts, signals := map[string]bool{}, map[string]string{}, map[string]string{}
 	lines := bufio.NewScanner(bytes.NewReader(output))
 	lines.Buffer(nil, len(output)+1)
 	for lines.Scan() {
-		var event struct{ Action, Test string }
-		if json.Unmarshal(lines.Bytes(), &event) != nil || event.Test == "" || strings.Contains(event.Test, "/") {
+		var event struct{ Action, Test, Output, FailedBuild string }
+		if json.Unmarshal(lines.Bytes(), &event) != nil {
+			if sign := hostFailure.FindString(lines.Text()); sign != "" {
+				hosts[""] = sign
+			}
 			continue
+		}
+		if event.Action == "build-output" {
+			ran.build = append(ran.build, event.Output...)
+		}
+		ran.unbuilt = ran.unbuilt || event.FailedBuild != "" || event.Action == "build-fail" ||
+			event.Test == "" && (strings.HasSuffix(event.Output, " [build failed]\n") || strings.HasSuffix(event.Output, " [setup failed]\n"))
+		if sign := hostFailure.FindString(event.Output); sign != "" {
+			hosts[event.Test] = sign
+		}
+		if killedBySignal.MatchString(event.Output) {
+			signals[event.Test] = strings.TrimSpace(event.Output)
 		}
 		switch event.Action {
 		case "run":
-			started[event.Test] = true
+			if !strings.Contains(event.Test, "/") {
+				started[event.Test] = true
+			}
 		case "pass", "fail", "skip":
-			delete(started, event.Test)
-			results = append(results, observation{Unit: unit, Test: event.Test, Outcome: event.Action})
+			if event.Test == "" {
+				ran.ended = true
+				continue
+			}
+			// A test that ended printed the line itself.
+			delete(signals, event.Test)
+			if event.Action != "fail" {
+				delete(hosts, event.Test)
+			}
+			if !strings.Contains(event.Test, "/") {
+				delete(started, event.Test)
+				ran.results = append(ran.results, observation{Unit: unit, Test: event.Test, Outcome: event.Action})
+			}
 		}
 	}
-	sort.Slice(results, func(i, j int) bool { return results[i].Test < results[j].Test })
-	return results, slices.Sorted(maps.Keys(started))
+	sort.Slice(ran.results, func(i, j int) bool { return ran.results[i].Test < ran.results[j].Test })
+	ran.open = slices.Sorted(maps.Keys(started))
+	for _, signs := range []map[string]string{signals, hosts} {
+		for _, test := range slices.Sorted(maps.Keys(signs)) {
+			if ran.host == "" {
+				ran.host = signs[test]
+			}
+		}
+	}
+	return ran
 }
 
 func (o observer) recordPath(phase, unit string) string {
@@ -301,7 +431,7 @@ func (o observer) finished(phase string, units []string) (map[string]unitRecord,
 		if err != nil {
 			return nil, err
 		}
-		if found {
+		if found && record.Format == recordFormat {
 			out[unit] = record
 		}
 	}
@@ -319,6 +449,7 @@ func (o observer) checkout(rev string) error {
 
 // phase runs the units that have no retained record, starting none after the
 // deadline and waiting for those already started, and returns every record.
+// It retains the settled ones, so a repeated run tries the others again.
 func (o observer) phase(name, rev string, units []string, change *candidate) (map[string]unitRecord, error) {
 	done, err := o.finished(name, units)
 	if err != nil || len(done) == len(units) || o.expired() {
@@ -344,7 +475,10 @@ func (o observer) phase(name, rev string, units []string, change *candidate) (ma
 				if o.context().Err() != nil {
 					continue // cut off, so it is no result
 				}
-				writeErr := writeJSON(o.recordPath(name, unit), record)
+				var writeErr error
+				if !record.unsettled {
+					writeErr = writeJSON(o.recordPath(name, unit), record)
+				}
 				mu.Lock()
 				done[unit] = record
 				err = errors.Join(err, writeErr)
@@ -480,59 +614,131 @@ func (o observer) countMutants(root, dir, first string, refs []string) (map[stri
 	return counts, failure
 }
 
-// compiling separates the mutants that build from those that do not, and
-// names files this host's build leaves out: no test here can notice them.
-func (o observer) compiling(ref string, all []candidate) (kept []candidate, broken []string, excluded []reasoned, err error) {
-	verdicts := map[string]string{}
+// diagnostic is a compiler message at a position of a source file.
+var diagnostic = regexp.MustCompile(`^(?:\./)?([^:\s][^:]*\.go):[0-9]+(?::[0-9]+)?: (.+)$`)
+
+// compileError returns the compiler's first message for the file changed, when
+// output is nothing but compiler messages for that file's package. Without
+// changed it takes the messages of any file. Any other text can come from the
+// host, so it proves nothing about the source.
+func compileError(output []byte, changed string) string {
+	first := ""
+	for _, line := range strings.Split(strings.TrimSpace(string(output)), "\n") {
+		line = strings.TrimSuffix(line, "\r")
+		if strings.HasPrefix(line, "# ") || strings.HasPrefix(line, "go: downloading ") || line == "too many errors" {
+			continue
+		}
+		if hostFailure.MatchString(line) || strings.Contains(line, "could not import") || strings.Contains(line, "internal compiler error") {
+			return ""
+		}
+		if first != "" && strings.HasPrefix(line, "\t") {
+			continue // the message above goes on
+		}
+		found := diagnostic.FindStringSubmatch(line)
+		if found == nil || changed != "" && path.Dir(path.Clean(found[1])) != path.Dir(changed) {
+			return ""
+		}
+		if first == "" && (changed == "" || path.Clean(found[1]) == changed) {
+			first = found[2]
+		}
+	}
+	return first
+}
+
+// compiled is what is known of the mutants of one merge.
+type compiled struct {
+	// kept build, and broken do not: the compiler refuses their source.
+	kept   []candidate
+	broken []string
+	// excluded are files this host's build leaves out: no test here can notice
+	// their mutants.
+	excluded []reasoned
+	// unresolved mutants failed to build for another reason.
+	unresolved []reasoned
+}
+
+// compiling builds each mutant that has no retained verdict. Only a build that
+// ended by itself gives one: it succeeded, or the compiler refused the source.
+func (o observer) compiling(ref string, all []candidate) (compiled, error) {
+	var out compiled
+	var known population
 	file := filepath.Join(o.state, "population.json")
-	if _, err := readJSON(file, &verdicts); err != nil {
-		return nil, nil, nil, err
+	if _, err := readJSON(file, &known); err != nil {
+		return compiled{}, err
+	}
+	if known.Format != recordFormat || known.Verdicts == nil {
+		known = population{Format: recordFormat, Verdicts: map[string]string{}}
 	}
 	left := map[string]bool{}
 	for _, m := range all {
-		if verdicts[m.id] == "" {
+		verdict, why := known.Verdicts[m.id], ""
+		if verdict != verdictBuilds && verdict != verdictBroken && verdict != verdictExcluded {
 			if o.expired() {
-				return nil, nil, nil, errBudget
+				return compiled{}, errBudget
 			}
-			if err := o.checkout(ref); err != nil {
-				return nil, nil, nil, err
+			var err error
+			if verdict, why, err = o.buildMutant(ref, m); err != nil {
+				return compiled{}, err
 			}
-			target := filepath.Join(o.tree, filepath.FromSlash(m.path))
-			built, err := build.Default.MatchFile(filepath.Dir(target), filepath.Base(target))
-			if err != nil {
-				return nil, nil, nil, err
-			}
-			verdicts[m.id] = "excluded"
-			if built {
-				if err := os.WriteFile(target, m.source, 0600); err != nil {
-					return nil, nil, nil, err
+			if verdict != "" {
+				known.Verdicts[m.id] = verdict
+				if err := writeJSON(file, known); err != nil {
+					return compiled{}, err
 				}
-				seen := o.goCommand("build", "-o", os.DevNull, "./"+path.Dir(m.path))
-				if !seen.ExitObserved || seen.TimedOut || seen.OutputOverflow {
-					return nil, nil, nil, fmt.Errorf("build of mutant %s did not finish: %w", m.id, seen.Err)
-				}
-				verdicts[m.id] = "builds"
-				if seen.ExitStatus != 0 {
-					verdicts[m.id] = "broken"
-				}
-			}
-			if err := writeJSON(file, verdicts); err != nil {
-				return nil, nil, nil, err
 			}
 		}
-		switch verdicts[m.id] {
-		case "builds":
-			kept = append(kept, m)
-		case "broken":
-			broken = append(broken, m.id)
-		default:
+		switch verdict {
+		case verdictBuilds:
+			out.kept = append(out.kept, m)
+		case verdictBroken:
+			out.broken = append(out.broken, m.id)
+		case verdictExcluded:
 			if !left[m.path] {
 				left[m.path] = true
-				excluded = append(excluded, reasoned{Name: m.path, Reason: "not part of this host's build"})
+				out.excluded = append(out.excluded, reasoned{Name: m.path, Reason: "not part of this host's build"})
 			}
+		default:
+			out.unresolved = append(out.unresolved, reasoned{Name: m.id, Reason: why})
 		}
 	}
-	return kept, broken, excluded, nil
+	return out, nil
+}
+
+// buildMutant returns m's verdict, or none and the reason the build gave none.
+// An interrupt is an error.
+func (o observer) buildMutant(ref string, m candidate) (verdict, why string, err error) {
+	if err := o.checkout(ref); err != nil {
+		return "", "", err
+	}
+	target := filepath.Join(o.tree, filepath.FromSlash(m.path))
+	built, err := build.Default.MatchFile(filepath.Dir(target), filepath.Base(target))
+	if err != nil {
+		return "", "", err
+	}
+	if !built {
+		return verdictExcluded, "", nil
+	}
+	if err := os.WriteFile(target, m.source, 0600); err != nil {
+		return "", "", err
+	}
+	seen := o.goCommand("build", "-o", os.DevNull, "./"+path.Dir(m.path))
+	if err := o.context().Err(); err != nil {
+		return "", "", err
+	}
+	if why := unfinished(seen); why != "" {
+		return "", "build did not finish: " + why, nil
+	}
+	if seen.ExitStatus == 0 {
+		return verdictBuilds, "", nil
+	}
+	if compileError(seen.Stderr, m.path) != "" {
+		return verdictBroken, "", nil
+	}
+	said := strings.Join(strings.Fields(string(seen.Stderr)), " ")
+	if len(said) > 300 {
+		said = strings.ToValidUTF8(said[:300], "")
+	}
+	return "", fmt.Sprintf("build failed with status %d and no compile error: %s", seen.ExitStatus, said), nil
 }
 
 var errBudget = errors.New("budget ended")
@@ -555,6 +761,27 @@ func killers(clean, mutated unitRecord) []observation {
 		}
 	}
 	return out
+}
+
+// cutOff reports whether a test with an outcome at the merge has none under the
+// mutant, which a binary that ends early with status 0 also causes.
+func cutOff(clean, mutated unitRecord) bool {
+	ended := map[string]bool{}
+	for _, r := range mutated.Results {
+		ended[r.Test] = true
+	}
+	return slices.ContainsFunc(clean.Results, func(r observation) bool { return !ended[r.Test] })
+}
+
+// settled counts the records that answer for their unit.
+func settled(records map[string]unitRecord) int {
+	count := 0
+	for _, record := range records {
+		if !record.unsettled {
+			count++
+		}
+	}
+	return count
 }
 
 func assembleSuite(rev string, inventory []string, records map[string]unitRecord) (suite, []reasoned) {
@@ -711,18 +938,20 @@ func observeMerge(root, binary, implementation, ref, out string, refs []string, 
 	if err != nil {
 		return err
 	}
-	mutants, broken, excluded, err := o.compiling(ref, all)
+	built, err := o.compiling(ref, all)
 	populated := err == nil
 	if err != nil && !errors.Is(err, errBudget) {
 		return err
 	}
+	mutants := built.kept
 	if !populated {
 		mutants = all
 	}
-	unmutated = append(unmutated, excluded...)
+	unmutated = append(unmutated, built.excluded...)
+	total := len(mutants) + len(built.unresolved)
 
 	receipt := safetyReceipt{Merge: ref, Parent: parent, Mutants: []mutant{}}
-	result := observationReport{Merge: ref, Parent: parent, ImplementationSHA256: implementation, GoUnits: len(mergeGo), ParentUnitsRun: len(parentRecords), MergeUnitsRun: len(mergeRecords), Mutants: len(mutants), Unmutated: unmutated, NotCompiling: append([]string{}, broken...), ListMerges: len(refs), FailingAtMerge: []observation{}, Host: host}
+	result := observationReport{Merge: ref, Parent: parent, ImplementationSHA256: implementation, GoUnits: len(mergeGo), ParentUnitsRun: settled(parentRecords), MergeUnitsRun: settled(mergeRecords), Mutants: total, Unmutated: unmutated, NotCompiling: append([]string{}, built.broken...), Unresolved: append([]reasoned{}, built.unresolved...), ListMerges: len(refs), FailingAtMerge: []observation{}, Host: host}
 	receipt.ParentSuite, result.UncoveredParent = assembleSuite(parent, units(before), parentRecords)
 	receipt.MergeSuite, result.UncoveredMerge = assembleSuite(ref, units(after), mergeRecords)
 
@@ -737,14 +966,22 @@ func observeMerge(root, binary, implementation, ref, out string, refs []string, 
 			}
 			entry := mutant{ID: m.id, Side: "merge", Path: m.path, Line: m.line, KilledBy: []observation{}}
 			for _, unit := range mergeGo {
-				if record, run := records[unit]; run {
+				record, run := records[unit]
+				switch {
+				case !run:
+				case record.unsettled:
+					// Its failure is the host's and names no killer.
+					result.Unresolved = append(result.Unresolved, reasoned{Name: m.id, Reason: unit + ": " + record.Uncovered})
+				default:
+					record.Failed = record.Failed || cutOff(mergeRecords[unit], record)
 					entry.KilledBy = append(entry.KilledBy, killers(mergeRecords[unit], record)...)
 				}
 			}
-			if len(records) > 0 {
+			answered := settled(records)
+			if answered > 0 {
 				receipt.Mutants = append(receipt.Mutants, entry)
 			}
-			if len(records) == len(mergeGo) {
+			if answered == len(mergeGo) {
 				result.MutantsRun++
 			}
 		}
@@ -759,7 +996,7 @@ func observeMerge(root, binary, implementation, ref, out string, refs []string, 
 			result.SkippedAtMerge++
 		}
 	}
-	receipt.MutationComplete = populated && len(mutants) > 0 && result.MutantsRun == len(mutants) && len(unmutated) == 0 && !hidden
+	receipt.MutationComplete = populated && total > 0 && result.MutantsRun == total && len(unmutated) == 0 && !hidden
 	result.ReceiptComplete = receipt.ParentSuite.Complete && receipt.MergeSuite.Complete && receipt.MutationComplete
 	result.MissesSoFar = observedMisses(receipt, units(before), parentRecords, chosen)
 
@@ -787,7 +1024,7 @@ func observeMerge(root, binary, implementation, ref, out string, refs []string, 
 	if err := writeJSON(filepath.Join(receipts, ref+".observation.json"), result); err != nil {
 		return err
 	}
-	fmt.Fprintf(w, "observe=%s parentUnits=%d/%d mergeUnits=%d/%d mutants=%d/%d misses=%d receiptComplete=%t\n", ref, len(parentRecords), len(parentGo), len(mergeRecords), len(mergeGo), result.MutantsRun, len(mutants), len(result.MissesSoFar), result.ReceiptComplete)
+	fmt.Fprintf(w, "observe=%s parentUnits=%d/%d mergeUnits=%d/%d mutants=%d/%d misses=%d receiptComplete=%t\n", ref, result.ParentUnitsRun, len(parentGo), result.MergeUnitsRun, len(mergeGo), result.MutantsRun, total, len(result.MissesSoFar), result.ReceiptComplete)
 	fmt.Fprintf(w, "projected merge=%s list=%s (merges=%d, mutants about %d from %d counted merges, %d changed files without mutants, %d units at once)\n", time.Duration(result.ProjectedMergeSeconds)*time.Second, time.Duration(result.ProjectedListSeconds)*time.Second, len(refs), result.ListMutants, result.CountedMerges, result.ListUnmutated, observeWorkers)
 	switch {
 	case len(result.MissesSoFar) > 0:

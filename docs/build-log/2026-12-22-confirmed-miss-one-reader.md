@@ -44,4 +44,31 @@ parent and 16 at the merge have an outcome for every test that `go test -list` g
 stopped early and its result stands: no miss seen so far, receipt incomplete. Under the new rule
 the failing tests of its unselected packages also keep the receipt incomplete.
 
+## What a stopped command proves
+
+A build that was interrupted, or that failed on a full disk, was kept as "this mutant does not
+compile". The next run then dropped the mutant and could call the receipt complete, which hid a
+miss. The same reading of an exit status was in the test runs. The rule is now one: only a command
+that ended by itself gives an answer.
+
+- "Does not compile" needs compiler messages, one of them about the mutated file, and nothing else
+  in the output. An unknown message leaves the mutant unresolved. That can keep a receipt
+  incomplete when the compiler changes its wording. The other choice, a list of known host
+  failures, would hide a miss when a failure is not on the list.
+- A test unit is different, because a failing test prints anything. A full disk or a kill is found
+  by its message there. A host failure with another wording still counts as a kill, as any failed
+  test does.
+- A mutant can build and break a package that uses it. The compiler then notices the mutant, so
+  that is a result and not a host failure.
+- Go's own test timeout under a mutant stays a result, because a mutant can cause an endless loop.
+  All tests it cut off are named as killers, which can report a false miss but cannot hide one.
+- Records name their format. Records without one are ignored and not converted, because they do not
+  say why a build failed.
+
+In the retained run of merge `4a9a49b0c` all four mutants built, so the old rule changed nothing
+there. Its result stays: one of four mutants run, receipt incomplete.
+
+Git and a file system that keeps case also find nothing under `.corvint` when the directory is
+spelled `.Corvint`. The names of the root are read now, and such a directory blocks every runner.
+
 Rollback: revert this change. Removing the policy file restores every plan without a revert.

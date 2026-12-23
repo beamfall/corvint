@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"slices"
+	"strconv"
 	"strings"
 	"syscall"
 	"testing"
@@ -515,5 +516,231 @@ func TestCountMutantsContinues_AZU_V0_10043(t *testing.T) {
 	counts, err = ended.countMutants(filepath.Join(dir, "absent"), dir, refs[1], refs)
 	if err != nil || len(counts) != 2 {
 		t.Fatalf("retained counts: %+v %v", counts, err)
+	}
+}
+
+// goWrapper puts a go command first on PATH that runs script, a POSIX shell
+// fragment, before the real one. $tree is the observed checkout.
+func goWrapper(t *testing.T, script string) {
+	t.Helper()
+	real, err := exec.LookPath("go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	writeFixture(t, filepath.Join(dir, "go"), "#!/bin/sh\n"+script+"\nexec '"+real+"' \"$@\"\n", 0700)
+	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+}
+
+// once is a shell condition that holds the first time only.
+func once(t *testing.T) string {
+	return "mkdir '" + filepath.Join(t.TempDir(), "once") + "' 2>/dev/null"
+}
+
+// wantUnsafe repeats an observation and expects what an undisturbed one finds:
+// a complete receipt with b's dropped killer.
+func (f observeFixture) wantUnsafe(t *testing.T, out string) {
+	t.Helper()
+	_, err := f.observe(out, 0)
+	_, seen := f.verdict(t, out)
+	if err == nil || !strings.Contains(err.Error(), "UNSAFE_DROP") || !seen.ReceiptComplete || seen.Mutants == 0 || seen.MutantsRun != seen.Mutants || len(seen.Unresolved) != 0 || len(seen.NotCompiling) != 0 {
+		t.Fatalf("the repeated run lost a mutant: %v %+v", err, seen)
+	}
+}
+
+// AZU-V0-10043: TERM during a mutant's build says nothing about the mutant, so
+// the repeated run still reports the miss it shows.
+func TestObserveInterruptedBuild_AZU_V0_10043(t *testing.T) {
+	if out := os.Getenv("REPLAY_BUILD_OUT"); out != "" {
+		f := observeFixture{root: os.Getenv("REPLAY_BUILD_ROOT"), planner: os.Getenv("REPLAY_BUILD_PLANNER"), ref: os.Getenv("REPLAY_BUILD_REF")}
+		_, err := f.observe(out, 0)
+		fmt.Printf("observe ended: %v\n", err)
+		return
+	}
+	f := newObserveFixture(t, "", limitTest)
+	usePlan(t, planOnlyA)
+	out, ready := t.TempDir(), filepath.Join(t.TempDir(), "ready")
+	t.Setenv("REPLAY_BUILD_READY", ready)
+	goWrapper(t, "if [ \"$1\" = build ] && "+once(t)+"; then : >\"$REPLAY_BUILD_READY\"; exec sleep 120; fi")
+	command := exec.Command(os.Args[0], "-test.run=^TestObserveInterruptedBuild_AZU_V0_10043$")
+	command.Env = append(os.Environ(), "REPLAY_BUILD_OUT="+out, "REPLAY_BUILD_ROOT="+f.root, "REPLAY_BUILD_PLANNER="+f.planner, "REPLAY_BUILD_REF="+f.ref)
+	var printed bytes.Buffer
+	command.Stdout, command.Stderr = &printed, &printed
+	if err := command.Start(); err != nil {
+		t.Fatal(err)
+	}
+	ended := make(chan error, 1)
+	go func() { ended <- command.Wait() }()
+	for limit := time.Now().Add(90 * time.Second); ; time.Sleep(20 * time.Millisecond) {
+		if _, err := os.Stat(ready); err == nil {
+			break
+		}
+		if time.Now().After(limit) {
+			command.Process.Kill()
+			<-ended
+			t.Fatalf("the mutant build never started: %s", printed.String())
+		}
+	}
+	if err := command.Process.Signal(syscall.SIGTERM); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-ended:
+	case <-time.After(30 * time.Second):
+		command.Process.Kill()
+		<-ended
+	}
+	if !strings.Contains(printed.String(), "observe ended: interrupted") {
+		t.Errorf("printed %q", printed.String())
+	}
+	f.wantUnsafe(t, out)
+}
+
+// AZU-V0-10043: a mutant whose build the host ended is unresolved. It keeps
+// the receipt incomplete, and the repeated run builds it again.
+func TestObserveBuildEndedByHost_AZU_V0_10043(t *testing.T) {
+	for _, c := range []struct{ name, end string }{
+		{"no-space", "echo 'go: creating work dir: mkdir /tmp/go-build1: no space left on device' >&2; exit 1"},
+		{"no-space-in-compiler", "printf '# example.test/m/a\\na/a.go:4:2: could not write export data: no space left on device\\n' >&2; exit 1"},
+		{"killed-compiler", "printf '# example.test/m/a\\n/go/tool/compile: signal: killed\\n' >&2; exit 1"},
+		{"killed", "kill -9 $$"},
+		{"silent", "exit 1"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			f := newObserveFixture(t, "", limitTest)
+			usePlan(t, planOnlyA)
+			goWrapper(t, "if [ \"$1\" = build ] && "+once(t)+"; then "+c.end+"; fi")
+			out := t.TempDir()
+			_, err := f.observe(out, 0)
+			_, seen := f.verdict(t, out)
+			if err == nil || seen.ReceiptComplete || len(seen.Unresolved) != 1 || len(seen.NotCompiling) != 0 || seen.MutantsRun != seen.Mutants-1 {
+				t.Fatalf("%v %+v", err, seen)
+			}
+			f.wantUnsafe(t, out)
+		})
+	}
+}
+
+// AZU-V0-10043: build verdicts of the first record format, which also called
+// a build broken that the host had ended, are determined again.
+func TestObserveIgnoresOldVerdicts_AZU_V0_10043(t *testing.T) {
+	f := newObserveFixture(t, "", limitTest)
+	usePlan(t, planOnlyA)
+	out := t.TempDir()
+	f.wantUnsafe(t, out)
+	files, err := filepath.Glob(filepath.Join(out, "observe", "*", "population.json"))
+	if err != nil || len(files) != 1 {
+		t.Fatalf("%v %v", files, err)
+	}
+	body, err := os.ReadFile(files[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	var kept population
+	if err := json.Unmarshal(body, &kept); err != nil || len(kept.Verdicts) == 0 {
+		t.Fatalf("%s: %v", body, err)
+	}
+	for id := range kept.Verdicts {
+		kept.Verdicts[id] = "broken"
+	}
+	kept.Format = recordFormat - 1
+	for name, old := range map[string]any{"map": kept.Verdicts, "format": kept} {
+		if err := writeJSON(files[0], old); err != nil {
+			t.Fatal(err)
+		}
+		t.Run(name, func(t *testing.T) { f.wantUnsafe(t, out) })
+	}
+}
+
+// AZU-V0-10043: a unit the host ended has no result in any phase. The record
+// is not retained, so the repeated run runs the unit again.
+func TestObserveUnitEndedByHost_AZU_V0_10043(t *testing.T) {
+	events := func(lines ...string) string {
+		body := ""
+		for _, line := range lines {
+			body += "echo '" + line + "'; "
+		}
+		return body + "exit 1"
+	}
+	const failed = `{"Action":"fail","Package":"example.test/m/b"}`
+	ends := []struct{ name, end string }{
+		{"no-space", events(`{"Action":"run","Test":"TestZLimit"}`, `{"Action":"output","Test":"TestZLimit","Output":"write x: no space left on device\\n"}`, `{"Action":"fail","Test":"TestZLimit"}`, failed)},
+		{"killed-binary", events(`{"Action":"run","Test":"TestZLimit"}`, `{"Action":"output","Test":"TestZLimit","Output":"signal: killed\\n"}`, failed)},
+		{"killed", "kill -9 $$"},
+		{"build-failed", events(`{"ImportPath":"example.test/m/b","Action":"build-output","Output":"link: mapping output file failed\\n"}`, `{"ImportPath":"example.test/m/b","Action":"build-fail"}`, `{"Action":"fail","Package":"example.test/m/b","FailedBuild":"example.test/m/b"}`)},
+	}
+	// The nth test command of b is the parent's, the merge's or a mutant's.
+	for nth, phase := range []string{"parent", "merge", "mutant"} {
+		for _, c := range ends {
+			t.Run(phase+"-"+c.name, func(t *testing.T) {
+				f := newObserveFixture(t, "", limitTest)
+				usePlan(t, planOnlyA)
+				count := filepath.Join(t.TempDir(), "count")
+				goWrapper(t, "case \"$*\" in 'test -json'*m/b) echo >>'"+count+"'; if [ $(wc -l <'"+count+"') -eq "+strconv.Itoa(nth+1)+" ]; then "+c.end+"; fi;; esac")
+				out := t.TempDir()
+				_, err := f.observe(out, 0)
+				_, seen := f.verdict(t, out)
+				unsettled := map[string][]reasoned{"parent": seen.UncoveredParent, "merge": seen.UncoveredMerge, "mutant": seen.Unresolved}[phase]
+				if err == nil || seen.ReceiptComplete || len(unsettled) != 1 {
+					t.Fatalf("%v %+v", err, seen)
+				}
+				f.wantUnsafe(t, out)
+			})
+		}
+	}
+}
+
+// AZU-V0-10043: only compiler messages about the changed file's own package
+// prove that a mutant does not build.
+func TestCompileErrorIsProven_AZU_V0_10043(t *testing.T) {
+	const header = "# example.test/m/a\n"
+	for _, c := range []struct {
+		name, output string
+		proven       bool
+	}{
+		{"message", header + "a/a.go:4:9: undefined: x\n", true},
+		{"dot path", header + "./a/a.go:4:9: undefined: x\n", true},
+		{"continued", header + "a/a.go:4:9: cannot use x as T value:\n\tT is an interface\na/a.go:9:1: too many errors\n", true},
+		{"with another file", header + "a/b.go:4:9: undefined: y\na/a.go:4:9: undefined: x\n", true},
+		{"nothing", "", false},
+		{"header only", header, false},
+		{"another file only", header + "a/b.go:4:9: undefined: y\n", false},
+		{"another package", "# example.test/m/c\nc/c.go:4:9: undefined: y\n" + header + "a/a.go:4:9: undefined: x\n", false},
+		{"no position", "go: mkdir /tmp/x: permission denied\n", false},
+		{"disk full after a message", header + "a/a.go:4:9: undefined: x\nmkdir /tmp/x: no space left on device\n", false},
+		{"disk full in a message", header + "a/a.go:4:9: write x: no space left on device\n", false},
+		{"missing import", header + "a/a.go:3:8: could not import fmt (open /c/x-d: no such file or directory)\n", false},
+		{"killed", header + "a/a.go:4:9: undefined: x\n/go/compile: signal: killed\n", false},
+	} {
+		if got := compileError([]byte(c.output), "a/a.go"); (got != "") != c.proven {
+			t.Errorf("%s: %q", c.name, got)
+		}
+	}
+}
+
+// AZU-V0-10043: a mutant the compiler refuses is not run, and one that builds
+// but breaks a package using it is noticed by that package's tests. So is one
+// that ends a test binary early with status 0.
+func TestObserveCompilerNotices_AZU_V0_10043(t *testing.T) {
+	f := newObserveFixture(t, "", "func TestUses(t *testing.T) { a.Small(1) }\n")
+	usePlan(t, planOnlyA)
+	for _, c := range []struct {
+		name, end string
+		killed    bool
+	}{
+		{"mutant", "if [ \"$1\" = build ]; then printf '# example.test/m/a\\na/a.go:4:9: undefined: x\\n' >&2; exit 1; fi", false},
+		{"user", `case "$*" in 'test -json'*m/b) if ! git diff --quiet; then echo '{"ImportPath":"example.test/m/b","Action":"build-output","Output":"b/b_test.go:9:1: undefined: x\\n"}'; echo '{"Action":"fail","FailedBuild":"example.test/m/b"}'; exit 1; fi;; esac`, true},
+		{"early-exit", `case "$*" in 'test -json'*m/b) if ! git diff --quiet; then echo '{"Action":"pass","Test":"TestOther"}'; echo '{"Action":"pass"}'; exit 0; fi;; esac`, true},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			goWrapper(t, c.end)
+			out := t.TempDir()
+			_, err := f.observe(out, 0)
+			_, seen := f.verdict(t, out)
+			unsafe := err != nil && strings.Contains(err.Error(), "UNSAFE_DROP")
+			if len(seen.Unresolved) != 0 || unsafe != c.killed || (len(seen.NotCompiling) == 0) != c.killed || seen.ReceiptComplete != c.killed {
+				t.Fatalf("%v %+v", err, seen)
+			}
+		})
 	}
 }

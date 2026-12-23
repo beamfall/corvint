@@ -1847,7 +1847,14 @@ seed "$(missof go)" > "$policy" && mkdir -p "$sel/sub" && printf 'module example
 STUB_GO_SILENT=1 missrefused "$sel/fresh.json" "a manifest when go answers nothing" 'could not be checked'
 rm -rf "$sel/sub" && mv "$sel/.corvint" "$sel/linked" && ln -s linked "$sel/.corvint" || fail "linked policy setup failed"
 seed '' > "$sel/linked/selection-policy.json" && missrefused "$sel/fresh.json" "a manifest under a linked .corvint" 'cannot be read here'
-rm "$sel/.corvint" && mv "$sel/linked" "$sel/.corvint" || fail "linked policy cleanup failed"
+rm "$sel/.corvint" && mv "$sel/linked" "$sel/.Corvint" || fail "linked policy cleanup failed"
+seed "$(missof go)" > "$sel/.Corvint/selection-policy.json"
+missrefused "$sel/fresh.json" "a manifest under a .Corvint directory" 'cannot be read here'
+selg add -f .Corvint && selg commit -q -m "record the miss in .Corvint" && misscase=$(selg rev-parse HEAD) &&
+  selg rm -r -q --cached .Corvint && mv "$sel/.Corvint" "$sel/.corvint" && rm "$policy" || fail "RSP-V0-037 .Corvint commit failed"
+manifest "$misscase" > "$sel/misscase.json"
+missrefused "$sel/misscase.json" "a manifest at a commit that holds .Corvint" 'cannot be read'
+selg reset -q --soft HEAD^ || fail "RSP-V0-037 .Corvint cleanup failed"
 seed "$(missof go)" > "$policy" && selg add -f .corvint && selg commit -q -m "record the miss" || fail "RSP-V0-037 policy commit failed"
 missbase=$(selg rev-parse HEAD)
 rm "$policy" && manifest "$missbase" > "$sel/misshead.json"
