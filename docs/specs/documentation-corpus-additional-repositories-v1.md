@@ -13,7 +13,7 @@ Authoritative inputs: V1-1994; V1-5831; the [documentation corpus contract](docu
 - Claim: Refusals name the additional repository, `get` selects a path in a named repository, and TypeScript and JavaScript imports are relations.
 - Status: accepted by the owner 2026-12-22; experimental.
 - Exists: the typed refusals, get by path in the query API, `docs corpus get` and `corvint.docs_get`, and TypeScript and JavaScript import relations, with tests.
-- Blocked on: the owner's acceptance of the wording of `DCP-V1-856`, which is proposed.
+- Blocked on: nothing.
 - Read next: Requirements; Failure modes; Evidence.
 
 ## User and current state
@@ -48,7 +48,8 @@ input and authority boundary, failure codes and acceptance gates also govern the
 - `DCP-V1-852`: (owner acceptance 2026-12-22; V1-1994) A `/2` behavior repository that is a declared additional
   repository keeps its nonfatal `repository-evidence-unavailable` gap. The gap's reason uses the
   `DCP-V1-851` form. An undeclared member keeps its existing reason.
-- `DCP-V1-853`: (owner acceptance 2026-12-22; V1-1994) A corpus `get` query without an ID MAY give a path, with an
+- `DCP-V1-853`: (owner acceptance 2026-12-22; V1-1994; amended 2026-12-23 by the owner (V1-1994):
+  `DCP-V1-856` replaces its last sentence, on `corvint.docs_get`) A corpus `get` query without an ID MAY give a path, with an
   optional `repository` (a root commit or a declared alias; the primary when omitted). It selects
   the native file subject of that path when that subject has an anchor at exactly that path and
   repository, else the one subject that has such an anchor, and answers with `path_resolution`.
@@ -62,7 +63,6 @@ input and authority boundary, failure codes and acceptance gates also govern the
   nothing outside the corpus is read. A repository without a path, or with an ID, is refused
   (`corpus-refused`), and a query with an ID ignores a path. `docs corpus get` takes exactly one of
   `--id` or `--path`, and `--repository` only with `--path`; anything else is `invalid-arguments`.
-  `corvint.docs_get` takes only an ID, as its stable input schema (`RCF-V1-011`) says.
 - `DCP-V1-854`: (owner acceptance 2026-12-22; V1-1994) A manifest without additional repositories and its `get` by ID
   receipts, and the artifact built from it, are byte-identical to those built before
   `DCP-V1-850`, except for the builder's engine label, which names the derivation (`DCP-V1-855`),
@@ -71,8 +71,7 @@ input and authority boundary, failure codes and acceptance gates also govern the
 - `DCP-V1-855`: (owner acceptance 2026-12-22; V1-1994) Derivation `12` (`DCX-V1-471`) names the gap reason of
   `DCP-V1-852`. The verified read refuses an artifact of derivation `11` or earlier until it is
   rebuilt, and `docs/RELEASE-NOTES.md` lists the derivation.
-- `DCP-V1-856`: (proposed 2026-12-23, not accepted; V1-1994; the owner chose the path form on
-  2026-12-22, not this wording) It would replace the last sentence of `DCP-V1-853`.
+- `DCP-V1-856`: (owner acceptance 2026-12-23; V1-1994) It replaces the last sentence of `DCP-V1-853`.
   `corvint.docs_get` takes exactly one of `id` or `path`, and `repository`, a root commit or a
   declared alias, only with `path`. The path form is that of `DCP-V1-853`, with the same matching,
   misses, refusals and `path_resolution`. A selection that breaks the rule is refused as
@@ -193,7 +192,7 @@ the text `output bound exceeded` and adds that the web imports were left out, an
 | Requirement | Implementation | Tests |
 |---|---|---|
 | DCP-V1-850..855 | `internal/doccorpus/repository_refusals.go`, `providers.go`, `compile.go`, `test_knowledge.go`, `flow_relations.go`, `claim_audit.go`, `behavior_v2.go`, `query.go`, `encoding.go`; `cmd/corvint-docs/docs_corpus.go` | `TestDCPV1850AnchorAtUndeclaredRevision`, `TestDCPV1851NativeInputsNameUnsupportedRepository`, `TestDCPV1851PrimaryOnlyAnchorsNameUnsupportedRepository`, `TestDCPV1852BehaviorRepositoryGapNamesAdditionalRepository`, `TestDCPV1853GetByPathInEitherRepository`, `TestDCPV1853GetByPathWithoutAlias`, `TestDCPV1850DeclaredRevisions`, `TestDCPV1853PathNeverAnswersWithAnotherFile`, `TestDCPV1853UncanonicalPathIsAMiss`, `TestDCPV1853PathSelection`, `TestDCPV1853DocsCorpusGetByPath`, `TestDCPV1854SingleRepositoryGetUnchanged`, `TestDCPV1855RepositoryDerivationGuard` |
-| DCP-V1-856 (proposed) | `internal/mcp/corpusbridge/corpusbridge.go`, `group.go`, `descriptions.go`; `internal/capcatalog/mcp.go` | `TestDCPV1856DocsGetByIDKeepsItsBytes`, `TestDCPV1856DocsGetByPath`, `TestDCPV1856DocsGetPathStaysInTheCorpus`, `TestDCPV1856DocsGetPathWithSeveralRecords`, `TestDCPV1856DocsGetTakesExactlyOneSelector`, `TestDCPV1856MCPGetByPathMatchesTheCLI`, `TestDCPV1856MCPGetByIDOverTheWire`, `TestRCFV1011DocsToolSchemas` |
+| DCP-V1-856 | `internal/mcp/corpusbridge/corpusbridge.go`, `group.go`, `descriptions.go`; `internal/capcatalog/mcp.go` | `TestDCPV1856DocsGetByIDKeepsItsBytes`, `TestDCPV1856DocsGetByPath`, `TestDCPV1856DocsGetPathStaysInTheCorpus`, `TestDCPV1856DocsGetPathWithSeveralRecords`, `TestDCPV1856DocsGetTakesExactlyOneSelector`, `TestDCPV1856MCPGetByPathMatchesTheCLI`, `TestDCPV1856MCPGetByIDOverTheWire`, `TestRCFV1011DocsToolSchemas` |
 | DCP-V1-860..867 | `internal/doccorpus/web_imports.go`, `compile.go`, `encoding.go`; `internal/contextindex/webimportevidence.go`, `webimports.go`, `webresolve.go` | `TestDCPV1860WebImportRelations`, `TestDCPV1861WebImportInAdditionalRepository`, `TestDCPV1862WebImportPackage`, `TestDCPV1863WebImportStatements`, `TestDCPV1863WebImportWithoutAnchor`, `TestDCPV1862WebImportPackageReadsEachManifestOnce`, `TestDCPV1864WebImportForms`, `TestDCPV1864WebRegexScanIsLinear`, `TestDCPV1864WebRegexMarksKeepEveryAnswer`, `TestDCPV1864WebImportFileTypes`, `TestDCPV1864WebImportComputed`, `TestDCPV1865WebImportIdentifierClash`, `TestDCPV1865WebImportRelationClash`, `TestDCPV1865WebImportGoRelationClash`, `TestDCPV1865WebImportInventoryClash`, `TestDCPV1866WebImportRecordBound`, `TestDCPV1866WebImportSubjectBound`, `TestDCPV1866WebImportRefusedCorpus`, `TestDCPV1866WebImportNoRoomForGap`, `TestDCPV1867WebImportDerivationGuard`, `TestDCXV1471DerivationVersionGuard`, `TestDCPV1855RepositoryDerivationGuard` |
 
 ## Rollback
