@@ -94,6 +94,10 @@ with every passage verified, and the DCS-V1-404 ranking evaluation was identical
 
 ### Removed since rc.3
 
+The owner narrowed 1.0 to three products on 2026-11-09: testing, documentation and task management
+([PRODUCT-PLAN-1.0](specs/PRODUCT-PLAN-1.0.md), G22 to G27). These commands and tools fell outside
+that scope and cost build time, test time and review attention, so they were removed.
+
 The commands were `experimental`. The MCP tool name `corvint.test_validity` was `stable` in rc.3 and
 is removed all the same. Nothing replaces any of them.
 
