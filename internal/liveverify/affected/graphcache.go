@@ -27,9 +27,9 @@ import (
 // /2 added tree read-scope predicates; /3 carries both. /4 adds the
 // name-listing reads (AFP-V0-9964), so a /3 entry, which cannot hold them,
 // is rebuilt rather than read as holding none. /5 adds the walk facts
-// (AFP-V0-9995) for the same reason. /6 has no new field: a test module's
-// carried reads (TJAA-V0-1183) changed what its units hold, so a /5 entry
-// could still plan without them.
+// (AFP-V0-9995) for the same reason. /6 adds the reads a tested file still
+// carries to its users (TJAA-V0-1187): a /5 entry has no such mark, and a plan
+// from it could leave out a test.
 const GraphCacheProfile = "corvint-affected-graph-cache/6"
 
 const (

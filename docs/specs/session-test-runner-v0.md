@@ -914,19 +914,22 @@ two requirements make its version name its content and make each receipt carry i
   `TestSTRV08762UnprovenSelectionRunsTheFullCommand` in `internal/jstestprovider`.
   Rollback: as STR-V0-8760.
 
-- `STR-V0-8762`: (proposed 2026-12-22; V1-5270; delivery experimental) The provider SHALL run
-  the full command, without a filter, and record why, when no file is named, a file is outside
-  `--dir`, a name starts with `-` or holds `:` (Vitest reads these as an option and a line), the
-  names do not fit one command line, the filtered run left no report, an unreadable one or one
-  with no test, or the files that ran differ from the named ones. Both runs SHALL share one
-  `--timeout`. A failure of the filtered run that the full run does not repeat SHALL stay in the
-  receipt. A filtered run that failed in any other way, such as a timeout or
-  `exit-status-unexplained`, SHALL be reported as that failure and not run again.
+- `STR-V0-8762`: (proposed 2026-12-22; V1-5270; delivery experimental) The provider SHALL run the
+  full command, without a filter, and record why, when no file is named, a file is outside `--dir`,
+  a name starts with `-` or holds `:` (Vitest reads these as an option and a line), the names do not
+  fit one command line, the filtered run left no report, an unreadable one or one with no test, or
+  the files that ran differ from the named ones. Both runs SHALL share one `--timeout`. The filtered
+  run SHALL be started with `--coverage.enabled=false`: part of a suite cannot meet coverage
+  thresholds set for all of it, so only the full command measures coverage. A failure of the
+  filtered run that the full run does not repeat SHALL stay in the receipt. A filtered run that
+  failed in any other way, such as a timeout or `exit-status-unexplained`, SHALL be reported as that
+  failure and not run again.
   Non-goals: a retry; keeping the filtered result when it ran more files than named.
   Failure modes: a name that is part of another test file's path costs a filtered and a full run.
   Acceptance evidence: `TestSTRV08762UnprovenSelectionRunsTheFullCommand`,
-  `TestSTRV08762OversizedSelectionRunsTheFullCommand`, `TestSTRV08762FullRunKeepsFilteredFailures`
-  and `TestSTRV08762RunFailureIsNotRerun` in `internal/jstestprovider`.
+  `TestSTRV08762OversizedSelectionRunsTheFullCommand`, `TestSTRV08762FullRunKeepsFilteredFailures`,
+  `TestSTRV08762RunFailureIsNotRerun` and `TestSTRV08762FilteredRunMeasuresNoCoverage` in
+  `internal/jstestprovider`.
   Rollback: as STR-V0-8760.
 
 - `STR-V0-8763`: (proposed 2026-12-22; V1-5270; delivery experimental) A provider receipt of a

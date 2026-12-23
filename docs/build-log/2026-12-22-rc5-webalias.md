@@ -220,3 +220,37 @@ test: the units that left the core plans are stories and Playwright helpers, whi
 A real Vitest 3.2.4 ran once through a narrowed `corvint test` in a neutral repository with a Go
 test outside every module. The change was to a page that one test reaches by a literal `import()`.
 The runner got that one file, `src/route.test.ts`; the unrelated test file did not run.
+
+## Repair round 1: silent misses found by a cold review
+
+A review found plans that said bounded, with no unknown, and left out a test that depended on the
+change. The rule for this round: a plan may say that only if every dependent test is in it. A shape
+the reader cannot prove keeps the suite.
+
+### Decisions
+
+- **What starts Vitest is read from an allow-list of words, not searched for a flag**
+  (`TJAA-V0-1188`). The old check looked for `--config` in package scripts with a pattern. An
+  escaped quote, `npm run unit -- --config ...` and a script file each got past it. Scripts are now
+  decoded as JSON and followed through other scripts, and every command file, program and module is
+  read. A word after the binary that is not on the list refuses the proof. So do arguments passed
+  on, a binary held in a variable and a config import that is not in a known config.
+- **Config options are an allow-list too** (`TJAA-V0-1189`). A list of dangerous names would miss
+  the next option. A key or value the list does not know raises the config unknown at its line, and
+  every test the config governs gets an edge to the config, so closing the unknown selects them all.
+- **Hidden folders that hold commands are read**: `.github`, `.husky`, `.vscode` and others. The
+  repository walk skips them, so this needs the wider walk the Go adapter already does.
+- **Every mock loader is an edge or an unknown.** `vi.importActual` was neither. The same function
+  now reads all the members of `vi` and `jest` that name a module. The object passed on or renamed
+  is an unknown. `SLF-V1-004` lists the members and is accepted, so its text has a proposed
+  amendment.
+- **An alias key with `:` is refused**, and an address is skipped only when no table claims it.
+- **A filtered Vitest run measures no coverage** (`STR-V0-8762`). Part of a suite cannot meet
+  thresholds set for all of it. The full command still measures.
+- **The graph cache profile is `/6`.** The mark of `TJAA-V0-1187` changed what an entry holds.
+- **The test of `STR-V0-8766` depended on the machine.** A `go.mod` above the temporary folder
+  governs every fixture in it, and then the full Go plan is right. The test now makes its repository
+  in a folder that no module file is above, and ignores the user's Go settings file.
+
+Left alone: a config file that is itself listed as a selected test is older than this lane. So are
+Jest options that name a module, which this lane never read.

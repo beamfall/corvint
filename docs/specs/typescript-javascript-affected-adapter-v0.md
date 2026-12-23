@@ -1918,28 +1918,28 @@ with its reason.
 - `TJAA-V0-1174`: (proposed; V1-5844; amending `TJAA-V0-037` and `TJAA-V0-050`) Vitest does not read
   tsconfig aliases, so a Vitest identity MUST NOT block alias resolution only when every Vitest
   config of the repository is proven. A config is proven when its literal table (`TJAA-V0-1173`) and
-  the nearest alias config map every bare import of every observed module to the same path, and
-  neither claims an import that the other does not. A runner other than Playwright Test and proven
-  Vitest still blocks.
+  the nearest alias config map every import of every observed module to the same path, and neither
+  claims an import that the other does not. An import that starts with `node:` or a URL scheme is
+  held to the same test. A runner other than Playwright Test and proven Vitest still blocks.
 - `TJAA-V0-1175`: (proposed; V1-5844) The config of a folder is its `vitest.config.*`, or its
   `vite.config.*` when no `vitest.config.*` is beside it and a Vitest test is below it. With proven
   configs, an aliased import of a file that is not a source module, such as a style sheet, MUST take
   the reason and site its relative spelling has.
 - `TJAA-V0-1176`: (proposed; V1-5844) A Vitest config is not proven when it has a computed, array or
-  overlapping alias, a spread, a merged or computed export, an escaped name, a non-empty `plugins`
-  list, or one of the names `environments`, `extends`, `projects`, `workspace`, `tsconfigPaths`,
-  `tsconfig`, `customResolver` and `resolveId`. The same holds when a package script passes Vitest a
-  config, root, alias, workspace or project flag, and when a config or workspace file has another
-  name.
+  overlapping alias, an alias key that holds `:`, a spread, a merged or computed export, an escaped
+  name, a non-empty `plugins` list, or one of the names `environments`, `extends`, `projects`,
+  `workspace`, `tsconfigPaths`, `tsconfig`, `customResolver` and `resolveId`. The same holds when
+  the repository starts Vitest in a way that `TJAA-V0-1188` does not accept.
 - `TJAA-V0-1177`: (proposed; V1-5844) When a Vitest config is not proven the adapter MUST keep
   `typescript:path-alias-unresolved`, and its blocking site MUST name the config line and the key,
   specifier or flag that stopped the proof. The TypeScript suite then stays selected.
 - `TJAA-V0-1178`: (proposed; V1-5844) A change to an alias config, a config it references or
-  extends, a Vitest or Vite config, or a file named by `setupFiles` or `globalSetup` MUST keep every
-  test it governs: they are selected, or the plan has an unknown that keeps the suite.
+  extends, a Vitest or Vite config, or a file named by any option of a Vitest or Vite config MUST
+  keep every test it governs: they are selected, or the plan has an unknown that keeps the suite.
 - `TJAA-V0-1179`: (proposed; V1-5844) A fault check MUST hold the narrowed selection against an
   import closure computed without the adapter, for static, re-exported, type-only and dynamic
-  aliased imports. A test whose closure holds the changed module and that is not selected fails it.
+  aliased imports, and for the mock loaders of `vi` and `jest` with an aliased and a relative name.
+  A test whose closure holds the changed module and that is not selected fails it.
   Limits: the file lists do not leave out a config's own `outDir`; a Vitest config with `include` or
   `setupFiles` still raises `typescript:executable-config-unresolved`, which keeps the suite.
   Evidence: `vitest_aliases_v15844_test.go`. Rollback: drop the Vitest proof from
@@ -1968,10 +1968,9 @@ with its reason.
 - `TJAA-V0-1184`: (proposed; V1-5801) The adapter MAY conclude that Vitest collects no test from a
   path, and only when all of these hold. Every `vitest.config.*` exports one object literal whose
   `test.include` is a list of string literals and whose other keys cannot change which files are
-  tests. There is no workspace file, no other module that imports `vitest/config` or `vitest/node`,
-  and no package script that gives Vitest a config, root, directory, project, type-check or browser
-  flag. A config is above the path, and no pattern matches the path or any run of its segments,
-  letter case ignored. The conclusion MUST NOT remove the config's own
+  tests. Nothing in the repository starts Vitest, or defines a config for it, in a way that
+  `TJAA-V0-1188` does not accept. A config is above the path, and no pattern matches the path or any
+  run of its segments, letter case ignored. The conclusion MUST NOT remove the config's own
   `typescript:executable-config-unresolved` entry (`SLF-V1-006`).
 - `TJAA-V0-1185`: (proposed; V1-5801) A `.stories.` module that imports no test runner and that
   Vitest leaves out (`TJAA-V0-1184`) MUST be a source module and no test, when no `package.json`
@@ -1993,11 +1992,54 @@ with its reason.
   that was selected before them. The unit states it as `carriesReads`; every other tested file keeps
   the `AFP-V0-495` rule. A module that is itself loaded only by `import()` is carried too, which can
   only add tests.
-  Limits: a workflow or shell script that starts Vitest with another config is not seen.
   Evidence: `module_kinds_v15801_test.go`. Rollback: mark every `import(` call computed
   (`1180`, `1181`); resolve only `.json` in `leafModules` (`1182`, `1183`); drop
   `vitest_membership.go` (`1184` to `1186`). `1187` goes with the last of the others. A cached unit
-  gains the optional field `carriesReads`; no other persisted format changes.
+  gains the optional field `carriesReads`, so the graph cache profile is `/6`; no other persisted
+  format changes.
+- `TJAA-V0-1188`: (proposed; V1-5844) In a repository with a Vitest config or a `package.json` that
+  names Vitest, the adapter MUST read what starts Vitest: package scripts, decoded as JSON and
+  followed through other scripts, other JSON files, shell, YAML, TOML, Make and extensionless files,
+  programs, and TypeScript and JavaScript modules. Each start MUST be a plain run of the config
+  Vitest finds itself: after the binary only words that name no file and choose no config, folder or
+  project. The adapter MUST NOT take a run as plain when it passes on arguments of its caller, when
+  a package manager gives arguments to a script that runs Vitest, when the binary is held in a
+  variable or built by a program, when `NODE_OPTIONS` loads a module, or when a module other than a
+  known config imports `vitest/config` or `vitest/node`. Otherwise, with a Vitest test in the
+  repository, it MUST raise `typescript:executable-config-unresolved` at the file and line of the
+  first such start, and no alias table (`TJAA-V0-1174`) or membership (`TJAA-V0-1184`) is proven.
+  Hidden folders are read when they are known to hold commands, such as `.github`, `.husky` and
+  `.vscode`. Limits: documents, logs, lock files, build output and other hidden folders are not
+  read, nor a program longer than the file bound; a command typed by hand or held outside the
+  repository is not seen.
+- `TJAA-V0-1189`: (proposed; V1-5844) Every Vitest config, and every Vite config Vitest falls back
+  to, MUST be read against a list of options that load no repository file into a test and choose no
+  test. Environments, reporters, pools and coverage providers pass only by a built-in name, and
+  plugins only as an argument-free call of a listed package. Any other key or value, one this list
+  does not know yet included, MUST raise `typescript:executable-config-unresolved` at its line and
+  MUST keep every test the config governs, with or without aliases. The list includes no option that
+  names a module: `environment`, `reporters`, `snapshotSerializers`, `runner`,
+  `snapshotEnvironment`, `setupFiles`, `globalSetup` and `esbuild.jsxInject` given a path all keep
+  the suite.
+  Evidence for `1188` and `1189`: `vitest_soundness_v15844_test.go`,
+  `TestGraphCacheReadsVitestInvocations_V1_5844`. Rollback: they go with `1173` to `1179` and
+  `1184`, which are unsound without them.
+
+### Proposed amendment to SLF-V1-004 (V1-5844)
+
+The accepted text stays as it is until the owner decides. It lists the mock calls that are read as
+`jest.mock` is. `importActual` and other siblings are not on it, and a plan could leave out a test
+that loads a module through them. Acceptance would replace one sentence there:
+
+- Old: "`jest.doMock`, `jest.setMock`, `jest.unstable_mockModule`, `jest.requireMock`, `vi.doMock`
+  and `vi.importMock` name their module as `jest.mock` does and are read the same way: a literal
+  target is an edge, a computed one raises `typescript:mock-target-unresolved`."
+- New: "The members `doMock`, `setMock`, `unstable_mockModule`, `unstable_unmockModule`,
+  `requireMock`, `importMock`, `requireActual`, `importActual`, `createMockFromModule`,
+  `genMockFromModule`, `unmock`, `doUnmock`, `dontMock` and `deepUnmock` of `jest` and `vi` name
+  their module as `jest.mock` does and are read the same way: a literal target, aliased or relative,
+  is an edge, a computed one raises `typescript:mock-target-unresolved`. So does a use of `jest` or
+  `vi` that hides which member is called, such as passing the object on or renaming it."
 
 ### Proposed amendment to TJAA-V0-005 and TJAA-V0-034 (V1-5801)
 
