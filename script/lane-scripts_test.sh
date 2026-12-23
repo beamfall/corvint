@@ -670,7 +670,12 @@ HEAVY_NICE=20 "$heavy" true > "$tmp/out" 2> "$tmp/err"
 makefile="$script/../Makefile"
 # GOC-V0-093 (V1-5815): GO_TEST_P defaults to max(1, CPUs/4), also when set empty, and an override
 # from the command line or the environment reaches GO_TEST_COMMAND; GO_TEST_FLAGS keeps the declared -p 1.
-printf 'show-p:\n\t@echo "$(GO_TEST_P) $$GO_TEST_P|$(GO_TEST_FLAGS)|$(GO_TEST_COMMAND)"\n' > "$tmp/show-p.mk"
+# The probe runs in the environment GATE_LEDGER gives gate-ledger, so the second value is the one the
+# gate's steps see. The Makefile does not export it: that would hide every target's reads (AFP-V0-3127).
+cat > "$tmp/show-p.mk" << 'EOF'
+show-p:
+	@$(subst go run ./tools/gate-ledger,sh -c,$(GATE_LEDGER)) 'echo "$(GO_TEST_P) $$GO_TEST_P|$(GO_TEST_FLAGS)|$(GO_TEST_COMMAND)"'
+EOF
 show_p() { # ARGS: make variables or env words before `make`
   "$@" -s --no-print-directory -C "$script/.." -f Makefile -f "$tmp/show-p.mk" show-p
 }

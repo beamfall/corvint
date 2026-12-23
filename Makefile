@@ -13,13 +13,13 @@ CORVINT_BIN ?= corvint
 GO_TEST_TIMEOUT ?= 30m
 # GO_TEST_P is how many packages the gate's go-test step and the GO_TEST_COMMAND targets build and
 # test at once (GOC-V0-093, V1-5815): `make gate GO_TEST_P=1` restores the serial run. Unset or
-# empty it is max(1, CPUs/4), the CPU share the script/heavy.sh slots use. It is exported, so
-# script/heavy.sh and the ledger's go-test step read the same value; it enters no ledger key.
-# Intra-package concurrency is unchanged. Measurements: docs/agent-memory/optimizations.md.
+# empty it is max(1, CPUs/4), the CPU share the script/heavy.sh slots use. GATE_LEDGER hands it to
+# the gate's steps; it enters no ledger key. Neither export it nor probe the host with `:=`: either
+# makes every target a computed site (AFP-V0-3127). Measured: docs/agent-memory/optimizations.md.
+GO_TEST_P ?=
 ifeq ($(strip $(GO_TEST_P)),)
-override GO_TEST_P := $(shell n=$$(getconf _NPROCESSORS_ONLN 2>/dev/null) || n=1; [ "$${n:-0}" -ge 4 ] 2>/dev/null && echo $$((n / 4)) || echo 1)
+override GO_TEST_P = $(or $(filter-out 0,$(shell expr $$(getconf _NPROCESSORS_ONLN 2>/dev/null) / 4 2>/dev/null)),1)
 endif
-export GO_TEST_P
 
 # GO_TEST_COMMAND is the go test invocation of the specindex, core-n1 and tasks targets; go-test
 # instead runs the declaration .github/cishards/test-commands.json through tools/test-commands-run
@@ -218,7 +218,7 @@ gate-static: $(addprefix ledger/,$(GATE_STATIC_RUN)) ## Run only the gate's stat
 # unchanged on its own target, and CORVINT_GATE_LEDGER=off makes ledger/STEP exactly `make STEP`.
 # The sub-make receives the same makefiles as this one so an overriding makefile
 # (script/gate-receipt_test.sh) reaches it.
-GATE_LEDGER = GOCACHE=$(CORVINT_GOCACHE) GOTOOLCHAIN=local go run ./tools/gate-ledger
+GATE_LEDGER = GOCACHE=$(CORVINT_GOCACHE) GOTOOLCHAIN=local GO_TEST_P=$(GO_TEST_P) go run ./tools/gate-ledger
 SUB_MAKE = $(MAKE) $(addprefix -f ,$(MAKEFILE_LIST))
 ifeq ($(CORVINT_GATE_LEDGER),off)
 ledger/%:

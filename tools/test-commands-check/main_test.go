@@ -158,8 +158,11 @@ func TestSTRV0006LedgerMatchesDeclaration(t *testing.T) {
 		"race":    {"GO_TEST_FLAGS = -p 1", "GO_TEST_FLAGS = -race -p 1", "runs go test [-race -p 1 -timeout 30m]"},
 		"cache":   {"CORVINT_GOCACHE ?= $(patsubst %/,%,$(or $(TMPDIR),/tmp))/corvint-go-build-cache", "CORVINT_GOCACHE ?= /tmp/other", "runs go with [GOCACHE=/tmp/other GOTOOLCHAIN=local] (GATE_LEDGER)"},
 		// STR-V0-908: only the exact TMPDIR default resolves; another make function stays a refusal.
-		"cache function":     {"CORVINT_GOCACHE ?= $(patsubst %/,%,$(or $(TMPDIR),/tmp))/corvint-go-build-cache", "CORVINT_GOCACHE ?= $(or $(TMPDIR),/tmp)/corvint-go-build-cache", "GATE_LEDGER expands \"GOCACHE=$(or $(TMPDIR),/tmp)/"},
-		"ledger env":         {"GATE_LEDGER = GOCACHE", "GATE_LEDGER = GOFLAGS=-race GOCACHE", "runs go with [GOCACHE=/tmp/corvint-go-build-cache GOFLAGS=-race GOTOOLCHAIN=local]"},
+		"cache function": {"CORVINT_GOCACHE ?= $(patsubst %/,%,$(or $(TMPDIR),/tmp))/corvint-go-build-cache", "CORVINT_GOCACHE ?= $(or $(TMPDIR),/tmp)/corvint-go-build-cache", "GATE_LEDGER expands \"GOCACHE=$(or $(TMPDIR),/tmp)/"},
+		"ledger env":     {"GATE_LEDGER = GOCACHE", "GATE_LEDGER = GOFLAGS=-race GOCACHE", "runs go with [GOCACHE=/tmp/corvint-go-build-cache GOFLAGS=-race GOTOOLCHAIN=local]"},
+		// GOC-V0-093: only the exact GO_TEST_P word passes beside the declared go.env.
+		"ledger parallelism": {" GO_TEST_P=$(GO_TEST_P) go run", " GO_TEST_P=4 go run", "GO_TEST_P=4"},
+		"second parallelism": {" GO_TEST_P=$(GO_TEST_P) go run", " GO_TEST_P=$(GO_TEST_P) GO_TEST_P=$(GO_TEST_P) go run", "GATE_LEDGER expands"},
 		"appended flags":     {"", "GO_TEST_FLAGS += -race\n", "GO_TEST_FLAGS is assigned 2 times"},
 		"unknown variable":   {"GO_TEST_FLAGS = -p 1", "GO_TEST_FLAGS = $(EXTRA) -p 1", "GO_TEST_FLAGS expands"},
 		"recipe":             {recipe, "ledger/go-test:\n\t@$(GATE_LEDGER) go-test -- go test -race $(GO_TEST_FLAGS)\n", "`ledger/go-test:` recipe is"},

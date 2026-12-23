@@ -151,7 +151,8 @@ of every requirement below and the binding gate until this spec is promoted.
   `GO_TEST_TIMEOUT` and `CORVINT_GOCACHE` each have exactly one global `=`, `:=`, `::=` or `?=`
   assignment and none for a target; no variable is set for `ledger/go-test`, `ledger/%` or an
   expanded target word; and, expanding only those four, the `NAME=VALUE` words before `go` in
-  `GATE_LEDGER` equal the declared `go.env` and `GO_TEST_FLAGS` equals the declared `go.flags`
+  `GATE_LEDGER` equal the declared `go.env`, the one word `GO_TEST_P=$(GO_TEST_P)` (`GOC-V0-093`)
+  aside, and `GO_TEST_FLAGS` equals the declared `go.flags`
   without `-count=1`, which gate-ledger adds itself only for the packages it cannot key, running
   the others through Go's test cache (GL-V0). Without that rule `make gate` reaches `go-test`
   through the `ledger/%` sub-make. A line inside a conditional counts as live, so the check is

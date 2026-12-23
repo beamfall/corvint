@@ -386,7 +386,7 @@ func (l *ledger) runStep(step string, packages []string, command []string) int {
 // maxGoTestP bounds GO_TEST_P, so a mistyped value never asks for thousands of packages at once.
 const maxGoTestP = 256
 
-// goTestParallelism applies GO_TEST_P, the host-sized package parallelism the Makefile exports, to
+// goTestParallelism applies GO_TEST_P, the host-sized package parallelism the Makefile passes, to
 // the go test command's own -p value (GOC-V0-094). It changes how many packages run at once and
 // nothing else: the command enters no ledger key, and the variable is dropped from the returned
 // invocation, so neither a key nor a test under it can depend on the host. Unset or empty, or with
