@@ -60,7 +60,7 @@ var (
 	literalLoadPattern = regexp.MustCompile(`^(require_relative|require|load)\s*(?:\(\s*)?["']([^"']+)["']\s*\)?`)
 	embeddedLoad       = regexp.MustCompile(`\b(require_relative|require|load)\s*(?:\(\s*)?["']([^"']+)["']\s*\)?`)
 	anyLoadCall        = regexp.MustCompile(`\b(?:require_relative|require|load)\s*(?:\(|\s)`)
-	literalAutoload    = regexp.MustCompile(`^autoload(?:\s*\(\s*|\s+):[A-Z][A-Za-z0-9_]*\s*,\s*(?:'([^'"\\]+)'|"([^'"\\]+)")\s*\)?(?:\s*(#.*))?$`)
+	literalAutoload    = regexp.MustCompile(`^autoload(?:(\()\s*|\s+):[A-Z][A-Za-z0-9_]*\s*,\s*(?:'([^'"\\]+)'|"([^'"\\]+)")\s*(\))?(?:\s*(#.*))?$`)
 	anyAutoload        = regexp.MustCompile(`\bautoload\s*(?:\(|\s)`)
 	loadStartPattern   = regexp.MustCompile(`^(?:Kernel\.)?(?:require_relative|require|load)\b`)
 	rspecDescribe      = regexp.MustCompile(`(?m)^\s*(?:RSpec\.)?(?:describe|context)\b`)
@@ -636,7 +636,13 @@ type loadSite struct {
 func scanLoads(owner, body string) ([]loadRef, []loadSite) {
 	refs := make([]loadRef, 0, 8)
 	sites := make([]loadSite, 0, 2)
-	for index, line := range strings.Split(body, "\n") {
+	lines := strings.Split(body, "\n")
+	unsafeAutoloadContext := false
+	for index, line := range lines {
+		priorUnsafe := unsafeAutoloadContext
+		if !unsafeAutoloadContext && (hasHeredocStart(line) || isBeginComment(line) || isEndMarker(line)) {
+			unsafeAutoloadContext = true
+		}
 		number := index + 1
 		if coveredSupportGlob(owner, line) || stockGemGroupLoad(owner, line) {
 			continue
@@ -654,16 +660,14 @@ func scanLoads(owner, body string) ([]loadRef, []loadSite) {
 			trimmed := strings.TrimSpace(statement)
 			embedded := embeddedLoad.FindAllStringSubmatch(trimmed, -1)
 			if len(embedded) == 0 {
-				if match := literalAutoload.FindStringSubmatch(trimmed); match != nil {
-					if target := match[1] + match[2]; target[0] != '.' && target[0] != '/' && !strings.Contains(target, "#") {
-						ref := newLoadRef(owner, "autoload", target, number)
-						ref.autoload = true
-						refs = append(refs, ref)
-						if comment := match[3]; comment != "" && (anyLoadCall.MatchString(comment) || anyAutoload.MatchString(comment) || strings.Contains(comment, ".require(") || strings.Contains(comment, "send(:require")) {
-							sites = append(sites, loadSite{FrontierDynamicLoad, number, siteGlobal})
-						}
-						continue
+				if target, comment, ok := literalAutoloadTarget(lines, index, priorUnsafe); ok {
+					ref := newLoadRef(owner, "autoload", target, number)
+					ref.autoload = true
+					refs = append(refs, ref)
+					if comment != "" && (anyLoadCall.MatchString(comment) || anyAutoload.MatchString(comment) || strings.Contains(comment, ".require(") || strings.Contains(comment, "send(:require")) {
+						sites = append(sites, loadSite{FrontierDynamicLoad, number, siteGlobal})
 					}
+					continue
 				}
 				if loadStartPattern.MatchString(trimmed) || anyLoadCall.MatchString(trimmed) || anyAutoload.MatchString(trimmed) || strings.Contains(trimmed, ".require(") || strings.Contains(trimmed, "send(:require") {
 					sites = append(sites, loadSite{FrontierDynamicLoad, number, siteGlobal})
@@ -689,6 +693,134 @@ func scanLoads(owner, body string) ([]loadRef, []loadSite) {
 		}
 	}
 	return refs, sites
+}
+
+// literalAutoloadTarget parses a standalone single-line literal autoload
+// statement when surrounding lines cannot alter or swallow it (AFP-V0-119).
+func literalAutoloadTarget(lines []string, index int, priorUnsafe bool) (target, comment string, ok bool) {
+	line := lines[index]
+	if priorUnsafe || strings.Contains(line, ";") {
+		return "", "", false
+	}
+	match := literalAutoload.FindStringSubmatch(strings.TrimSpace(line))
+	if match == nil || (match[1] == "(") != (match[4] == ")") {
+		return "", "", false
+	}
+	target = match[2] + match[3]
+	if target[0] == '.' || target[0] == '/' || strings.Contains(target, "#") {
+		return "", "", false
+	}
+	if prevLineContinues(lines, index) || nextLineContinues(lines, index) {
+		return "", "", false
+	}
+	return target, match[5], true
+}
+
+func hasHeredocStart(line string) bool {
+	for i := 0; i+2 < len(line); i++ {
+		if line[i] == '<' && line[i+1] == '<' {
+			next := line[i+2]
+			if next == '~' || next == '-' || next == '\'' || next == '"' || next == '`' || (next >= 'A' && next <= 'Z') {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func isBeginComment(line string) bool {
+	line = strings.TrimRight(line, "\r")
+	return line == "=begin" || strings.HasPrefix(line, "=begin ") || strings.HasPrefix(line, "=begin\t")
+}
+
+func isEndMarker(line string) bool {
+	return strings.TrimRight(line, " \t\r") == "__END__"
+}
+
+func prevCodeLine(lines []string, index int) string {
+	for i := index - 1; i >= 0; i-- {
+		trimmed := strings.TrimSpace(lines[i])
+		if trimmed == "" || strings.HasPrefix(trimmed, "#") {
+			continue
+		}
+		return trimmed
+	}
+	return ""
+}
+
+func nextCodeLine(lines []string, index int) string {
+	for i := index + 1; i < len(lines); i++ {
+		trimmed := strings.TrimSpace(lines[i])
+		if trimmed == "" || strings.HasPrefix(trimmed, "#") {
+			continue
+		}
+		return trimmed
+	}
+	return ""
+}
+
+func prevLineContinues(lines []string, index int) bool {
+	prev := prevCodeLine(lines, index)
+	if prev == "" {
+		return false
+	}
+	if prevTextLooksOpen(prev) {
+		return true
+	}
+	if strings.Contains(prev, "#") {
+		for _, sep := range []string{" #", "\t#", "#"} {
+			if before, _, ok := strings.Cut(prev, sep); ok && prevTextLooksOpen(before) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func prevTextLooksOpen(text string) bool {
+	text = strings.TrimRight(text, " \t\r")
+	if text == "" {
+		return false
+	}
+	if strings.IndexByte(".\\,([{|=+-*/%<>?:&!", text[len(text)-1]) >= 0 {
+		return true
+	}
+	switch trailingWord(text) {
+	case "and", "or", "not":
+		return true
+	}
+	return false
+}
+
+func nextLineContinues(lines []string, index int) bool {
+	next := nextCodeLine(lines, index)
+	if next == "" {
+		return false
+	}
+	if strings.IndexByte(".+-*/%|&?:=<>,)]}\\", next[0]) >= 0 {
+		return true
+	}
+	switch leadingWord(next) {
+	case "and", "or", "rescue":
+		return true
+	}
+	return false
+}
+
+func leadingWord(text string) string {
+	end := 0
+	for end < len(text) && isWordByte(text[end]) {
+		end++
+	}
+	return text[:end]
+}
+
+func trailingWord(text string) string {
+	start := len(text)
+	for start > 0 && isWordByte(text[start-1]) {
+		start--
+	}
+	return text[start:]
 }
 
 func newLoadRef(owner, method, target string, line int) loadRef {

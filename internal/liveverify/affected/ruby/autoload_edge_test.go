@@ -5,6 +5,7 @@ package ruby
 import (
 	"context"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -40,9 +41,34 @@ func TestAFPV0119AutoloadOfAProjectFileIsAnEdge(t *testing.T) {
 		"rubocop server_command.rb": "module A\n  autoload :Cart, 'shop/cart'\nend\n",
 		"double quotes and comment": "autoload :Cart, \"shop/cart\" # it's lazy\n",
 		"parentheses":               "autoload(:Cart, 'shop/cart.rb')\n",
+		"parentheses double quotes": "autoload(:Cart, \"shop/cart\")\n",
+		"followed by if statement":  "module A\n  autoload :Cart, 'shop/cart'\n  if true\n    puts :ok\n  end\nend\n",
 	} {
 		if result := rubyFile(t, body); !loadsCart(result) || len(allFrontier(result)) != 0 {
 			t.Errorf("%s: edge %v, frontier %v; want the edge and no reason", name, loadsCart(result), allFrontier(result))
+		}
+	}
+	root := t.TempDir()
+	write(t, root, "lib/shop/cart.rb", "class Cart; end\n")
+	write(t, root, "lib/shop/order.rb", "class Order; end\n")
+	write(t, root, "lib/shop/item.rb", "class Item; end\n")
+	write(t, root, "lib/shop/loader.rb", "module Shop\n  autoload :Cart, 'shop/cart'\n  autoload :Order, \"shop/order\"\n  autoload(:Item, 'shop/item')\nend\n")
+	threeResult, err := New().Units(context.Background(), root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(allFrontier(threeResult)) != 0 {
+		t.Errorf("three consecutive autoloads: frontier = %v, want none", allFrontier(threeResult))
+	}
+	for _, wantSuffix := range []string{"lib/shop/cart", "lib/shop/order", "lib/shop/item"} {
+		found := false
+		for _, unit := range threeResult.Units {
+			if strings.HasSuffix(unit.ID, "lib/shop/loader") {
+				found = slices.ContainsFunc(unit.Imports, func(id string) bool { return strings.HasSuffix(id, wantSuffix) })
+			}
+		}
+		if !found {
+			t.Errorf("three consecutive autoloads: missing edge to %s", wantSuffix)
 		}
 	}
 	for name, body := range map[string]string{
@@ -61,6 +87,36 @@ func TestAFPV0119AutoloadOfAProjectFileIsAnEdge(t *testing.T) {
 		result := rubyFile(t, body)
 		if got := allFrontier(result); !slices.Contains(got, FrontierDynamicLoad+":lib/shop/loader.rb:1") {
 			t.Errorf("%s: frontier = %v, want the located %s", name, got, FrontierDynamicLoad)
+		}
+	}
+	for name, tc := range map[string]struct {
+		body string
+		line int
+	}{
+		"unclosed paren continued by plus":       {body: "autoload(:Cart, 'shop/cart'\n  + suffix)\n", line: 1},
+		"unmatched closing paren":                {body: "autoload :Cart, 'shop/cart')\n", line: 1},
+		"continued by leading dot":               {body: "autoload :Cart, 'shop/cart'\n  .sub('cart', dynamic_name)\n", line: 1},
+		"continued by leading dot after comment": {body: "autoload :Cart, 'shop/cart'\n# comment\n  .sub('cart', dynamic_name)\n", line: 1},
+		"continued by safe navigation":           {body: "autoload :Cart, 'shop/cart'\n  &.freeze\n", line: 1},
+		"continued by and":                       {body: "autoload :Cart, 'shop/cart'\n  and something\n", line: 1},
+		"continued by or":                        {body: "autoload :Cart, 'shop/cart'\n  or something\n", line: 1},
+		"preceded by dot receiver":               {body: "Other.\n  autoload :Cart, 'shop/cart'\n", line: 2},
+		"preceded by dot receiver with comment":  {body: "Other. # note\n  autoload :Cart, 'shop/cart'\n", line: 2},
+		"preceded by trailing operator":          {body: "x = a +\n  autoload :Cart, 'shop/cart'\n", line: 2},
+		"preceded by logical and":                {body: "ok and\n  autoload :Cart, 'shop/cart'\n", line: 2},
+		"inside squiggly heredoc":                {body: "s = <<~EOF\n  autoload :Cart, 'shop/cart'\nEOF\n", line: 2},
+		"inside dash heredoc":                    {body: "s = <<-EOF\n  autoload :Cart, 'shop/cart'\nEOF\n", line: 2},
+		"inside quoted heredoc":                  {body: "s = <<'EOF'\n  autoload :Cart, 'shop/cart'\nEOF\n", line: 2},
+		"inside uppercase heredoc":               {body: "s = <<EOF\n  autoload :Cart, 'shop/cart'\nEOF\n", line: 2},
+		"inside begin comment":                   {body: "=begin\nautoload :Cart, 'shop/cart'\n=end\n", line: 2},
+		"after __END__":                          {body: "__END__\nautoload :Cart, 'shop/cart'\n", line: 2},
+		"semicolon before autoload":              {body: "x = 1; autoload :Cart, 'shop/cart'\n", line: 1},
+		"semicolon after autoload":               {body: "autoload :Cart, 'shop/cart'; x = 1\n", line: 1},
+	} {
+		result := rubyFile(t, tc.body)
+		want := FrontierDynamicLoad + ":lib/shop/loader.rb:" + strconv.Itoa(tc.line)
+		if loadsCart(result) || !slices.Contains(allFrontier(result), want) {
+			t.Errorf("%s: edge %v, frontier = %v, want no edge and %s", name, loadsCart(result), allFrontier(result), want)
 		}
 	}
 }

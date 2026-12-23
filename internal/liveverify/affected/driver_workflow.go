@@ -452,10 +452,16 @@ func (p *driverYAMLParser) value(text string, parent int, mapValue bool) (*drive
 
 // plainLine reports that the current line is a whole plain scalar, the value of
 // the key above it (`issues:` then `write` on the next line, AFP-V0-121): it is
-// no sequence item, has no key and no indicator, and no deeper line follows.
+// no sequence item, has no key, tab or indicator, and no deeper line follows.
 func (p *driverYAMLParser) plainLine(parent int) bool {
 	text := p.lines[p.at].text
+	if strings.IndexByte(text, '\t') >= 0 {
+		return false
+	}
 	if _, _, isKey := driverYAMLKey(text); isKey || driverYAMLItem(text) || strings.IndexByte("&*!|>[]{},\"'%@`?#:", text[0]) >= 0 {
+		return false
+	}
+	if text[0] == '-' && (len(text) == 1 || !driverYAMLWordByte(text[1])) {
 		return false
 	}
 	for _, line := range p.lines[p.at+1:] {
@@ -464,6 +470,10 @@ func (p *driverYAMLParser) plainLine(parent int) bool {
 		}
 	}
 	return true
+}
+
+func driverYAMLWordByte(b byte) bool {
+	return b >= 'a' && b <= 'z' || b >= 'A' && b <= 'Z' || b >= '0' && b <= '9' || b == '_'
 }
 
 // flow reads a flow collection that may span lines until its brackets close.
@@ -494,8 +504,12 @@ func (p *driverYAMLParser) flow(text string, parent int, open, close byte) (stri
 
 // driverYAMLScalarList reports whether inner (the text inside `[` ... `]`)
 // holds only plain or quoted scalars, with no nested collection, mapping entry,
-// anchor, alias or tag (AFP-V0-121).
+// anchor, alias, tag, tab, or quoted delimiter that driverMakeSplitTop counts
+// (AFP-V0-121).
 func driverYAMLScalarList(inner string) bool {
+	if strings.IndexByte(inner, '\t') >= 0 {
+		return false
+	}
 	index := 0
 	for index < len(inner) {
 		for index < len(inner) && (inner[index] == ' ' || inner[index] == '\t') {
@@ -511,7 +525,7 @@ func driverYAMLScalarList(inner string) bool {
 			closed := false
 			for index < len(inner) {
 				if quote == '"' && inner[index] == '\\' {
-					if index+1 >= len(inner) {
+					if index+1 >= len(inner) || strings.IndexByte(",(){}[]", inner[index+1]) >= 0 {
 						return false
 					}
 					index += 2
@@ -525,6 +539,9 @@ func driverYAMLScalarList(inner string) bool {
 					index++
 					closed = true
 					break
+				}
+				if strings.IndexByte(",(){}[]", inner[index]) >= 0 {
+					return false
 				}
 				index++
 			}

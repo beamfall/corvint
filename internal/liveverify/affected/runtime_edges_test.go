@@ -122,3 +122,42 @@ func TestRuntimeEdgesDeclarationRefusals_AFP_V0_819(t *testing.T) {
 		}
 	}
 }
+
+type labelledCrossLanguage struct{ fake }
+
+func (labelledCrossLanguage) LabelledFrontier(entry string) bool {
+	return entry == runtimeEdgeSite
+}
+
+// AFP-V0-120: a labelled cross-language frontier has no file site, so a
+// declared runtime edge matching its label text must never drop it.
+func TestLabelledCrossLanguageFrontierNotDropped_AFP_V0_120(t *testing.T) {
+	g := fake{name: "g", units: []Unit{
+		{ID: "g:server", Sources: []string{"server.g"}, Tests: []string{"server_test.g"}},
+		{ID: "g:cmd", Sources: []string{"cmd.g"}, Imports: []string{"g:server"}},
+	}}
+	s := labelledCrossLanguage{fake{
+		name:          "s",
+		frontier:      []string{runtimeEdgeSite},
+		crossLanguage: []string{"s:e2e-runtime"},
+		units: []Unit{
+			{ID: "s:reader", Sources: []string{"reader.s"}, Tests: []string{"reader_test.s"}, PathTokens: []string{"server.g"}},
+			{ID: "s:spec", Tests: []string{"spec.s"}},
+		},
+	}}
+	root := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(root, ".corvint"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, filepath.FromSlash(RuntimeEdgesPath)), []byte(runtimeEdgeDeclaration), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	graph, err := Build(context.Background(), root, g, s)
+	if err != nil {
+		t.Fatal(err)
+	}
+	plan := Select(graph, []string{"server.g"})
+	if got := frontierOf(plan); got != "UNKNOWN ["+runtimeEdgeSite+"]" {
+		t.Fatalf("plan %s, want labelled cross-language frontier kept", got)
+	}
+}

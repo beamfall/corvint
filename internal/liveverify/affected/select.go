@@ -1379,6 +1379,9 @@ func (graph *Graph) entryNamesAny(name, entry string, dirty []splitPath) bool {
 // or an ancestor configuration, as FrontierReach declares. Unknown sites,
 // driver inputs and unhosted fixtures retain the conservative floor.
 func (graph *Graph) unownedOutsideRunnerSite(name, entry string, unowned []splitPath) bool {
+	if graph.labelledFrontier(name, entry) {
+		return false
+	}
 	fields := strings.SplitN(entry, ":", 4)
 	if len(fields) < 3 || !graph.ancestorBound[name][fields[0]+":"+fields[1]] {
 		return false

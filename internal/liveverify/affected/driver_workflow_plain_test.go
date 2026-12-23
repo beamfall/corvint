@@ -1,6 +1,25 @@
 package affected
 
-import "testing"
+import (
+	"slices"
+	"testing"
+	"testing/fstest"
+)
+
+func driverWorkflowFrontier(t *testing.T, body string) []string {
+	t.Helper()
+	result, err := Driver{}.UnitsSource(FSSource(fstest.MapFS{
+		".github/workflows/a.yml": {Data: []byte(body)},
+	}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var frontier []string
+	for _, unit := range result.Units {
+		frontier = append(frontier, unit.Frontier...)
+	}
+	return frontier
+}
 
 // TestDriverWorkflowPlainLineAndClosingBracket_AFP_V0_121: a plain scalar on
 // the line below its key and a closing bracket in the key's column are valid
@@ -10,6 +29,7 @@ func TestDriverWorkflowPlainLineAndClosingBracket_AFP_V0_121(t *testing.T) {
 	for name, body := range map[string]string{
 		"jupyterlab lock.yml":            "permissions:\n  issues:\n    write\n  pull-requests:\n    write\n\n" + jobs,
 		"jupyterlab codeql-analysis.yml": "permissions:\n  security-events:\n    write # why\n\n  actions: read\n" + jobs,
+		"plain word on its own line":     "permissions:\n  contents:\n    read\n" + jobs,
 		"react runtime_build_and_test":   "jobs:\n  t:\n    strategy:\n      matrix:\n        test_params: [\n          # it's [ a note\n          -r=stable --env=development,\n          -r=stable --env=production,\n\n          # - \"-r=www\"\n        ]\n        shard:\n          - 1/10\n    steps:\n      - run: go test ./...\n",
 	} {
 		workflow := parseDriverWorkflow(".github/workflows/a.yml", []byte(body))
@@ -19,6 +39,9 @@ func TestDriverWorkflowPlainLineAndClosingBracket_AFP_V0_121(t *testing.T) {
 		}
 		if got := workflow.root.get("jobs").get("t").get("steps").items[0].get("run").text(); got != "go test ./..." {
 			t.Errorf("%s: run = %q", name, got)
+		}
+		if frontier := driverWorkflowFrontier(t, body); slices.Contains(frontier, FrontierDriverUnparsableFile) {
+			t.Errorf("%s: frontier = %v, want no %s", name, frontier, FrontierDriverUnparsableFile)
 		}
 	}
 	root, _, err := parseDriverYAML("a:\n  issues:\n    write\n  b: [\n    x y,\n    z\n  ]\n  c: 1\n")
@@ -43,9 +66,27 @@ func TestDriverWorkflowPlainLineAndClosingBracket_AFP_V0_121(t *testing.T) {
 		"unclosed collection":           "a:\n  b: [\n    x\n",
 		"unknown alias on its own line": "a:\n  b:\n    *gone\n",
 		"tag on its own line":           "a:\n  b:\n    !t x\n",
+		"tab mapping on plain line":     "a:\n  b:\n    uses:\t./x.yml\n",
+		"tab sequence on plain line":    "a:\n  b:\n    -\tbuild\n",
+		"tab inside plain line":         "a:\n  b:\n    read\twrite\n",
+		"document marker on plain line": "a:\n  b:\n    ---\n",
+		"colon indicator on plain line": "a:\n  b:\n    :write\n",
+		"question marker on plain line": "a:\n  b:\n    ?write\n",
 	} {
 		if _, _, err := parseDriverYAML(body); err == nil {
 			t.Errorf("%s: parsed", name)
+		}
+	}
+	for name, body := range map[string]string{
+		"tab mapping value": "permissions:\n  issues:\n    uses:\t./x.yml\n" + jobs,
+		"tab sequence item": "permissions:\n  issues:\n    -\tbuild\n" + jobs,
+		"tab in plain line": "permissions:\n  issues:\n    read\twrite\n" + jobs,
+		"document marker":   "permissions:\n  issues:\n    ---\n" + jobs,
+		"leading colon":     "permissions:\n  issues:\n    :write\n" + jobs,
+		"leading question":  "permissions:\n  issues:\n    ?write\n" + jobs,
+	} {
+		if frontier := driverWorkflowFrontier(t, body); !slices.Contains(frontier, FrontierDriverUnparsableFile) {
+			t.Errorf("workflow %s: frontier = %v, want %s", name, frontier, FrontierDriverUnparsableFile)
 		}
 	}
 }
@@ -54,18 +95,22 @@ func TestDriverWorkflowPlainLineAndClosingBracket_AFP_V0_121(t *testing.T) {
 // column is accepted only when every entry is a plain or quoted scalar; an
 // implicit single-pair mapping, explicit key or indicator stays errDriverYAML.
 func TestDriverWorkflowFlowListScalars_AFP_V0_121(t *testing.T) {
+	const jobs = "jobs:\n  t:\n    runs-on: x\n    steps:\n      - run: go test ./...\n"
 	for name, body := range map[string]string{
-		"colon inside plain scalars": "a:\n  b: [\n    go:test,\n    a:b,\n  ]\n",
-		"quoted scalars with colon":  "a:\n  b: [\n    \"a: b\",\n    'c: d'\n  ]\n",
-		"quoted brackets":            "a:\n  b: [\n    \"a [b] {c}\",\n    x\n  ]\n",
-		"empty list":                 "a:\n  b: [\n  ]\n",
-		"indicators inside plain":    "a:\n  b: [\n    a&b,\n    src/*.go,\n    a!=b\n  ]\n",
+		"colon inside plain scalars":  "a:\n  b: [\n    go:test,\n    a:b,\n  ]\n",
+		"quoted scalars with colon":   "a:\n  b: [\n    \"a: b\",\n    'c: d'\n  ]\n",
+		"quoted paths without commas": "a:\n  b: [\n    \"pkg/alpha/a.go\",\n    'pkg/beta/b.go'\n  ]\n",
+		"empty list":                  "a:\n  b: [\n  ]\n",
+		"indicators inside plain":     "a:\n  b: [\n    a&b,\n    src/*.go,\n    a!=b\n  ]\n",
 	} {
 		t.Run("accept/"+name, func(t *testing.T) {
 			if _, _, err := parseDriverYAML(body); err != nil {
 				t.Fatalf("unexpected error: %v", err)
 			}
 		})
+	}
+	if frontier := driverWorkflowFrontier(t, "on:\n  push:\n    paths: [\n      \"pkg/alpha/a.go\",\n      'pkg/beta/b.go'\n    ]\n"+jobs); slices.Contains(frontier, FrontierDriverUnparsableFile) {
+		t.Fatalf("quoted paths workflow: frontier = %v, want no %s", frontier, FrontierDriverUnparsableFile)
 	}
 	for name, body := range map[string]string{
 		"implicit step mapping":      "jobs:\n  t:\n    steps: [\n      run: go test ./...\n    ]\n",
@@ -86,10 +131,34 @@ func TestDriverWorkflowFlowListScalars_AFP_V0_121(t *testing.T) {
 		"inline nested map":          "a:\n  b: [\n    x, {y: 1}\n  ]\n",
 		"second entry is mapping":    "a:\n  b: [\n    ok,\n    run: go test\n  ]\n",
 		"empty entry between commas": "a:\n  b: [\n    x, , y\n  ]\n",
+		"double-quoted comma":        "a:\n  b: [\n    \"a, b\",\n    x\n  ]\n",
+		"single-quoted comma":        "a:\n  b: [\n    'a, b',\n    x\n  ]\n",
+		"quoted open paren":          "a:\n  b: [\n    \"a (b\",\n    x\n  ]\n",
+		"quoted close paren":         "a:\n  b: [\n    \"a b)\",\n    x\n  ]\n",
+		"quoted braces":              "a:\n  b: [\n    \"a {b}\",\n    x\n  ]\n",
+		"quoted square brackets":     "a:\n  b: [\n    \"a [b]\",\n    x\n  ]\n",
+		"tab between list entries":   "a:\n  b: [\n    \"a\",\t\"b\"\n  ]\n",
+		"tab inside quoted scalar":   "a:\n  b: [\n    \"a\tb\",\n    x\n  ]\n",
 	} {
 		t.Run("refuse/"+name, func(t *testing.T) {
 			if _, _, err := parseDriverYAML(body); err != errDriverYAML {
 				t.Fatalf("err = %v, want errDriverYAML", err)
+			}
+		})
+	}
+	for name, list := range map[string]string{
+		"double-quoted comma":    "\"a, b\",\n      \"c\"",
+		"single-quoted comma":    "'a, b',\n      'c'",
+		"quoted open paren":      "\"a (b\",\n      \"c\"",
+		"quoted close paren":     "\"a b)\",\n      \"c\"",
+		"quoted braces":          "\"a {b}\",\n      \"c\"",
+		"quoted square brackets": "\"a [b]\",\n      \"c\"",
+		"tab in list":            "\"a\",\t\"b\"",
+	} {
+		t.Run("workflow-refuse/"+name, func(t *testing.T) {
+			body := "on:\n  push:\n    paths: [\n      " + list + "\n    ]\n" + jobs
+			if frontier := driverWorkflowFrontier(t, body); !slices.Contains(frontier, FrontierDriverUnparsableFile) {
+				t.Fatalf("frontier = %v, want %s", frontier, FrontierDriverUnparsableFile)
 			}
 		})
 	}

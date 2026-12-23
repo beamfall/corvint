@@ -875,6 +875,8 @@ lanes and external full-suite/mutation observations at every historical revision
   mapping value written as one plain scalar on its own deeper line (`issues:` above `write`), and
   the `]` of a flow list of plain values alone on a line at the column of its key. Every entry of
   such a list SHALL be a plain or quoted scalar, and a mapping entry stays `driver:unparsable-file`.
+  So does a list in which a quoted entry holds a comma, parenthesis, brace or bracket, and either
+  form where the plain line or the list holds a tab or the line starts with a YAML indicator.
   A plain value over several lines, a value or other flow text at or left of the key's column, an
   unclosed list, and a bracket at the key's column that closes a flow mapping or a list holding a
   list or mapping stay outside the subset, so such a file remains `driver:unparsable-file`

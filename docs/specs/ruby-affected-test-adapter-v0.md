@@ -289,9 +289,10 @@ or Cucumber scenarios.
 - `AFP-V0-119`: (proposed 2026-12-23; delivery experimental; V1-5851) A whole statement
   `autoload :Name, "path"` whose path is one constant that names repository units SHALL be an edge
   to each of them and raise no reason. Every other `autoload` (no unit for the path, a computed name
-  or path, a path from `.` or `/`, a receiver, a modifier or a statement over several lines) SHALL
-  raise the located `ruby:dynamic-load`. Evidence: `TestAFPV0119AutoloadOfAProjectFileIsAnEdge`.
-  Rollback: drop the `literalAutoload` branch of `scanLoads`.
+  or path, a path from `.` or `/`, a receiver, a modifier, a line with `;`, a line that the line
+  before or after it may continue, or a line below a heredoc, `=begin` or `__END__`) SHALL raise the
+  located `ruby:dynamic-load`. Evidence: `TestAFPV0119AutoloadOfAProjectFileIsAnEdge`. Rollback:
+  drop the `literalAutoload` branch of `scanLoads`.
 
 ### Autoload edge failure modes
 
