@@ -66,7 +66,7 @@ suite selected for files that the plugin never attributed.
 - A count over a limit keeps the whole suite.
 - A link that the plugin cannot place keeps the whole suite.
 - One C-family file, header or build rule that is not read leaves unknown each plan that reaches a
-  target that reads it.
+  target that reads it, and that target is reached from every Xcode target.
 - One Xcode target with an open module name leaves each plan unknown that reaches an Xcode target
   with an import no known target answers, such as one of a system framework.
 

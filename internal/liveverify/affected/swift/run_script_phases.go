@@ -91,13 +91,15 @@ type observedProject struct {
 	objects  map[string]pbxObject
 }
 
-// scripted returns the targets whose run-script phases count (SATS-V0-774):
-// depended, and the targets that one of those, or a test, in any project
-// reaches by an import, a product or a mention.
-func (project observedProject) scripted(candidates []candidate) map[string]bool {
+// scripted returns the targets of project whose run-script phases count
+// (SATS-V0-774): depended, and the targets that a depended target of any of
+// projects, or a test, reaches by an import, a product or a mention.
+func (project observedProject) scripted(projects []observedProject, candidates []candidate) map[string]bool {
 	reached := map[string]bool{}
 	follows := func(candidate candidate) bool {
-		return reached[candidate.module] || len(candidate.unit.Tests) != 0 || candidate.project == project.bundle && project.depended[candidate.target]
+		return reached[candidate.module] || len(candidate.unit.Tests) != 0 || slices.ContainsFunc(projects, func(other observedProject) bool {
+			return candidate.project == other.bundle && other.depended[candidate.target]
+		})
 	}
 	for grew := true; grew; {
 		grew = false

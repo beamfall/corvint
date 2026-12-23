@@ -42,5 +42,11 @@ Each task names the requirement IDs it delivers and its proof. Tick tasks in ord
 - [x] 4.9 Raise the entry of a run-script phase for a target that a test reaches by an import.
       Requirements: SATS-V0-774. Proof:
       `go test ./internal/liveverify/affected/swift/ -run RunScriptPhaseOfAnImportedTarget`.
+- [x] 4.10 Raise the entry whenever code of an Xcode target is not read or names an unknown module,
+      and read a NUL as a blank. Requirements: SATS-V0-796. Proof:
+      `go test ./internal/liveverify/affected/swift/ -run 'UnreadCode|SwiftImportSpellings'`.
+- [x] 4.11 Raise the entry of a run-script phase for a target that a test of another project
+      reaches. Requirements: SATS-V0-774. Proof:
+      `go test ./internal/liveverify/affected/swift/ -run ReachedFromAnotherProject`.
 - [ ] 3.2 Owner accepts or amends the requirements. Requirements: all. Proof: the owner's recorded
       answer.

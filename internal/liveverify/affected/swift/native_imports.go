@@ -52,8 +52,9 @@ var (
 	// headerValuePattern matches the header that a setting or a flag names.
 	headerValuePattern = regexp.MustCompile(`(?:BRIDGING_HEADER|GCC_PREFIX_HEADER)(?:\s*\[[^\]\n]*\])*"?\s*=\s*"?([^";\n]+)|-(?:include|imacros|import-objc-header)[\s"',=]+(?:-Xcc[\s"',]+)?([^\s"',]+)`)
 	// includePattern matches the file an include, a module map or an assembler
-	// names, and macroIncludePattern an include whose file a macro names.
-	includePattern      = regexp.MustCompile(`(?:include|import|include_next|embed|header|incbin)` + nativeGap + `(?:"([^"\n]+)"|<([^>\n]+)>)`)
+	// names, and macroIncludePattern an include whose file a macro names. A
+	// settings file may include one that need not exist, as `#include?`.
+	includePattern      = regexp.MustCompile(`(?:include\??|import|include_next|embed|header|incbin)` + nativeGap + `(?:"([^"\n]+)"|<([^>\n]+)>)`)
 	macroIncludePattern = regexp.MustCompile(`(?:#|%:|\?\?=)` + nativeGap + `(?:include|import|include_next|embed)` + nativeGap + `[\pL_]`)
 )
 
@@ -156,9 +157,9 @@ func (code *nativeCode) configure(root *affected.Source, everyFile []string, set
 
 // linkNative gives a target an edge to each target whose module its C-family
 // sources, a header they or Swift may see, or its build settings name
-// (SATS-V0-796). Where one of those was not read, or a target may make a module
-// of any name, the target gets an entry and an edge to each target it may mean:
-// see doubtful.
+// (SATS-V0-796). Where one of those was not read, the target gets an entry and
+// an edge to each target it may mean: see doubtful. It also gets the entry for
+// a name that no known target makes and that is not the toolchain's.
 //
 // SwiftPM shows a C-family target the modules of its declared dependencies
 // only, so there no header is searched and a directive has to name the module.
@@ -197,7 +198,7 @@ func linkNative(candidates []candidate, scan *nativeScan) {
 		if code.unread || !read.ok {
 			may, read.foreign = every, true
 		}
-		if read.foreign && slices.ContainsFunc(may, func(name string) bool { return name != candidate.module }) {
+		if read.foreign {
 			candidate.frontier[FrontierXcodeModuleUnresolved] = true
 		}
 		for _, name := range append(read.modules, may...) {
@@ -206,14 +207,17 @@ func linkNative(candidates []candidate, scan *nativeScan) {
 	}
 }
 
-// doubtful returns the targets whose module name is open, and with them every
-// target that shares a source or a module name with another. A reader that is
-// not known may mean any of those, and no other entry says so.
+// doubtful returns the Xcode targets whose module name is open, and every
+// target that a reader which is not known may mean: each Xcode target, and
+// whatever shares a source or a module name with another target.
 func doubtful(candidates []candidate) (open, every []string) {
 	shared := map[string][]string{}
 	for _, candidate := range candidates {
-		if candidate.project != "" && candidate.evidence != moduleNamed {
-			open = append(open, candidate.module)
+		if candidate.project != "" {
+			every = append(every, candidate.module)
+			if candidate.evidence != moduleNamed {
+				open = append(open, candidate.module)
+			}
 		}
 		for _, file := range uniqueSorted(slices.Concat(candidate.unit.Sources, candidate.unit.Tests)) {
 			shared["file "+file] = append(shared["file "+file], candidate.module)
@@ -222,7 +226,6 @@ func doubtful(candidates []candidate) (open, every []string) {
 			shared["module "+name] = append(shared["module "+name], candidate.module)
 		}
 	}
-	every = slices.Clone(open)
 	for _, modules := range shared {
 		if len(modules) > 1 {
 			every = append(every, modules...)
@@ -420,12 +423,12 @@ func identifierRune(char rune) bool {
 }
 
 // nextIdentifier returns the identifier after white space, comments and a
-// backquote, and the text behind it. Without anything between, text goes on
-// with the word before it, and comes back whole.
+// backquote, and the text behind it. A NUL is white space to Swift. Without
+// anything between, text goes on with the word before it, and comes back whole.
 func nextIdentifier(text string) (string, string) {
 	rest := text
 	for {
-		trimmed := strings.TrimLeftFunc(rest, func(char rune) bool { return unicode.IsSpace(char) || char == '`' || char == '\ufeff' })
+		trimmed := strings.TrimLeftFunc(rest, func(char rune) bool { return unicode.IsSpace(char) || strings.ContainsRune("`\ufeff\x00", char) })
 		switch {
 		case strings.HasPrefix(trimmed, "//"):
 			end := strings.IndexAny(trimmed, "\r\n")

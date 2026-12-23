@@ -110,7 +110,9 @@ a Swift file, or to files that are not known, MUST raise `swift:symlinked-source
 An import MUST add an edge to each Xcode target that has the module's name by its own name, its
 product reference or a build setting. An import that no known target answers MUST raise
 `swift:xcode-module-unresolved` on its target while another Xcode target has a name that the project
-files do not settle, unless the import is one of the toolchain's.
+files do not settle, unless the import is one of the toolchain's. In a C-family file or a header
+that import MUST raise the entry always. An Xcode target with code that the plugin does not read
+MUST bear the entry and get an edge to every Xcode target.
 
 #### Scenario: One framework for two platforms
 
@@ -145,6 +147,13 @@ files do not settle, unless the import is one of the toolchain's.
 - **GIVEN** a test target with an Objective-C file that has `#import "Gone.h"`, no such file in the
   tree, and two targets that share a source file
 - **WHEN** a source of either target changes
+- **THEN** the plan is `UNKNOWN`
+
+#### Scenario: Unread code beside settled names
+
+- **GIVEN** a test target with an Objective-C file that has `#import "Gone.h"`, no such file in the
+  tree, and a target `Kit` with a settled name that shares no file
+- **WHEN** a source of `Kit` or of the test target changes
 - **THEN** the plan is `UNKNOWN`
 
 #### Scenario: An import behind another statement

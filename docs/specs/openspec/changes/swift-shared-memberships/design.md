@@ -86,9 +86,10 @@ Such a file names a Swift module through a directive, a generated header, a macr
 parser for each spelling would miss the next one. The plugin looks for the words of each known
 module name in all that the target reads, so a comment adds an edge and no spelling loses one. Which
 header a compiler finds depends on search paths, so every file with the base name counts, and every
-header of the tree once there is an import. What cannot be read raises an entry with edges to the
-targets that share a file or a module name. Other targets are left out: a sole owner under a plain
-name raised nothing before this change either.
+header of the tree once there is an import. What cannot be read raises an entry with edges to
+every Xcode target. An earlier form left out a target with a settled name and no shared file, which
+lost a change to that target in silence. An import that no known target answers raises the entry in
+the same way, without the edges, because the name is known and is none of theirs.
 
 ### D12: links are read where the source walk does not go (SATS-V0-794)
 
@@ -98,7 +99,8 @@ names and links there, for the places that a target reads as a whole, and no fil
 ### D13: a run-script phase counts for a target that an import reaches (SATS-V0-774)
 
 The entry stood only for declared dependencies. A target that a test reaches by an import runs its
-scripts too, so the phases are chosen after every edge is known.
+scripts too, so the phases are chosen after every edge is known. The search starts at the test and
+depended-on targets of every project, since a test bundle may reach a target of another project.
 
 ## Failure modes
 

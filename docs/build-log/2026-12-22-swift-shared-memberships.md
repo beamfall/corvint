@@ -192,4 +192,45 @@ script phase. The plugin does not evaluate conditions, so the entry bears on eve
 the 23 source targets narrows. A declaration of that phase in the application's repository, as
 `SATS-V0-776` describes, would answer the entry. Reading conditions was not taken here.
 
+## Unread code beside settled names (2026-12-23)
+
+A fourth review found three smaller gaps. All were real.
+
+- **`SATS-V0-774`.** The search for reached targets started at Swift tests anywhere, but at other
+  test bundles of the same project only. An Objective-C test bundle of a second project that reaches
+  a target with a script phase raised nothing. It now starts at every project's targets.
+- **`SATS-V0-796`.** A target with code that the plugin does not read got the entry only if another
+  target had an open name or a shared file. It now gets the entry always, with an edge to every
+  Xcode target. The edge is needed too: without it a change to the target that the unread code may
+  import does not reach the reader, and the plan stays narrow. A C-family import that no known
+  target answers raises the entry always as well. The same condition on Swift imports is unchanged.
+- **An optional include.** `#include? "Local.xcconfig"` was not read as an include. A missing file
+  behind it now raises the entry like any other.
+- **A NUL after `import`.** Swift reads it as a blank, and so does the plugin now.
+
+Tests of the round before asserted the old behaviour, and are reversed: with unread code in
+`MacTests`, a change to the unrelated `Other` had to select `OtherTests` alone. It now has to select
+`MacTests` too and be `UNKNOWN`. That holds for five rows of the C-family table, the build rule, and
+four rows of the naming table. The module map row has to bear the entry. This round alters no
+test that is older than the change.
+
+Each new test fails on the code before this round, apart from its controls. Each of the five rules
+was broken once, and each break failed a test.
+
+**Application checkout, and a correction.** One appended line in each of 23 source targets and the
+watch application, on an export of the application's main branch. "Narrow" means that no Swift entry
+bears on the plan.
+
+| Declared in the checkout | Narrow before this round | Narrow now |
+| --- | --- | --- |
+| nothing, as on its main branch | not measured here | 0 of 23 |
+| the `BeamfallViewer` script phase only | not measured here | 0 of 23 |
+| all six script phases and `Preview/UnifiedMac/` | 5 of 23 | 5 of 23 |
+
+With everything declared the watch application narrows too, and all 24 plans have the same selected
+Swift tests and entries before and after. The tree has no Objective-C file or header, so the wider
+rule costs nothing there. The counts of "5 of 23" in the sections above came from a prepared copy
+that already declared the other five phases and the preview directory. They do not hold for the
+application's main branch, and declaring the one phase named in the last section is not enough.
+
 Not run: Xcode and SwiftPM themselves.

@@ -32,8 +32,9 @@ type importer struct {
 	files map[string]string
 	// setting is a build setting of MacTests.
 	setting string
-	// unread is set when the plan must be unknown, whatever it selects.
-	unread bool
+	// unread is set when MacTests may read any target, and foreign when it
+	// names a module that no known target makes. The plan is then unknown.
+	unread, foreign bool
 }
 
 var nativeImporters = map[string]importer{
@@ -56,7 +57,7 @@ var nativeImporters = map[string]importer{
 	"prefix header":         {tests: []string{"Old.m"}, files: map[string]string{"Old.m": "int old;\n", "Old.pch": "#import <Kit/Kit-Swift.h>\n"}, setting: `GCC_PREFIX_HEADER = Old.pch;`},
 	"linker flag":           {files: map[string]string{}, setting: `OTHER_LDFLAGS = "-framework Kit ${MORE}";`},
 	"library flag":          {files: map[string]string{}, setting: `OTHER_LDFLAGS = "-lKit";`},
-	"module map":            {tests: []string{"Old.m"}, files: map[string]string{"Old.m": "@import Shim;\n", "Deep/module.modulemap": "module Shim { umbrella \"all\" }\n", "Deep/all/Extra.h": "@import Kit;\n"}},
+	"module map":            {tests: []string{"Old.m"}, files: map[string]string{"Old.m": "@import Shim;\n", "Deep/module.modulemap": "module Shim { umbrella \"all\" }\n", "Deep/all/Extra.h": "@import Kit;\n"}, foreign: true},
 	"module map, in Swift":  {files: map[string]string{"MacTests.swift": "import Shim\nimport Testing\n@Test func value() {}\n", "Deep/module.modulemap": "module Shim { umbrella \"all\" }\n", "Deep/all/Extra.h": "@import Kit;\n"}},
 	"module map in a flag":  {files: map[string]string{"Deep/shim.map": "module Shim { umbrella \"all\" }\n", "Deep/all/Extra.h": "@import Kit;\n"}, setting: `OTHER_SWIFT_FLAGS = "-Xcc -fmodule-map-file=Deep/shim.map";`},
 	"skipped search path":   {tests: []string{"Old.m"}, files: map[string]string{"Old.m": "#import <Mine/Mine.h>\n"}, setting: `HEADER_SEARCH_PATHS = "$(SRCROOT)/vendor";`, unread: true},
@@ -76,9 +77,13 @@ func TestNativeCodeReachesTheModulesItNames_SATSV0796(t *testing.T) {
 				if !slices.Contains(selected, testTarget("MacTests")) {
 					t.Errorf("a change to %s selected only %q", dirty, selected)
 				}
-				if unknown := plan.Scope != affected.ScopeBounded; unknown != importer.unread {
+				if unknown := plan.Scope != affected.ScopeBounded; unknown != (importer.unread || importer.foreign) {
 					t.Errorf("a change to %s: scope %s, unknown %+v", dirty, plan.Scope, plan.Unknown)
 				}
+			}
+			if importer.unread {
+				reachesUnreadCode(t, root, "Other.swift", testTarget("OtherTests"))
+				return
 			}
 			narrows(t, root, "Other.swift", testTarget("OtherTests"))
 		})
@@ -129,7 +134,7 @@ func TestBuildFileFlagsAndRules_SATSV0796(t *testing.T) {
 	if selected, plan := selectedSwift(t, root, "Desk.swift"); !slices.Contains(selected, testTarget("MacTests")) || !bears(plan, FrontierXcodeModuleUnresolved) {
 		t.Errorf("a build rule: selected %q, unknown %+v", selected, plan.Unknown)
 	}
-	narrows(t, root, "Other.swift", testTarget("OtherTests"))
+	reachesUnreadCode(t, root, "Other.swift", testTarget("OtherTests"))
 }
 
 // SATS-V0-774: a test depends on a target by an import too, so the run-script
@@ -157,6 +162,107 @@ func TestRunScriptPhaseOfAnImportedTarget_SATSV0774(t *testing.T) {
 			t.Errorf("%q: unknown %+v", importer, plan.Unknown)
 		}
 	}
+}
+
+// SATS-V0-774: the test, or the target that a test target depends on, may
+// belong to another project and hold no Swift.
+func TestRunScriptPhaseReachedFromAnotherProject_SATSV0774(t *testing.T) {
+	phase := strings.Repeat("D", 24)
+	script := phase + ` = { isa = PBXShellScriptBuildPhase; name = Gen; shellPath = /bin/sh; shellScript = "cat In.swift > out"; };` + "\n"
+	wrap := []string{"Wrap"}
+	for name, fixture := range map[string]struct {
+		needs             []string
+		test, swift, tool string
+		want              bool
+	}{
+		"module import":       {test: "@import XCTest;\n@import Kit;\n", want: true},
+		"generated header":    {test: "#import <Kit/Kit-Swift.h>\n", want: true},
+		"declared dependency": {needs: wrap, test: "@import XCTest;\n", swift: "import Kit\n", want: true},
+		"no dependency":       {test: "@import XCTest;\n", swift: "import Kit\n"},
+		"no test":             {test: "@import XCTest;\n", tool: "@import Kit;\n"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			other := sharedProject(t, []sharedTarget{
+				{name: "Wrap", files: []string{"Wrap.swift"}, product: "Wrap.framework"},
+				{name: "Tool", files: []string{"Tool.m"}, product: "Tool.framework"},
+				{name: "TwoTests", files: []string{"Two.m"}, needs: fixture.needs, product: "TwoTests.xctest"},
+			}, "", nil)
+			two, err := os.ReadFile(filepath.Join(other, "App.xcodeproj", "project.pbxproj"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			root := sharedProject(t, []sharedTarget{
+				{name: "Kit", files: []string{"Desk.swift"}, product: "Kit.framework"},
+				{name: "Reader", files: []string{"In.swift"}, product: "Reader.framework"},
+			}, script, map[string]string{
+				"B/Two.xcodeproj/project.pbxproj": string(two), "B/Two.m": fixture.test, "B/Wrap.swift": fixture.swift, "B/Tool.m": fixture.tool,
+			})
+			body, err := os.ReadFile(filepath.Join(root, "App.xcodeproj", "project.pbxproj"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			before, _, _ := strings.Cut(string(body), "name = Kit;")
+			old := before[strings.LastIndex(before, "buildPhases = ("):]
+			edit(t, root, old, strings.Replace(old, "buildPhases = (", "buildPhases = ("+phase+", ", 1))
+			_, plan := selectedSwift(t, root, "In.swift")
+			if got := bears(plan, FrontierDynamicTestDiscovery+":Kit:Gen"); got != fixture.want || fixture.want && plan.Scope == affected.ScopeBounded {
+				t.Errorf("entry %v, want %v; scope %s, unknown %+v", got, fixture.want, plan.Scope, plan.Unknown)
+			}
+		})
+	}
+}
+
+// unreadCode is what MacTests reads and the plugin does not know, in a project
+// where every module name is settled and no two targets share a source.
+var unreadCode = map[string]importer{
+	"header in a skipped directory":     {tests: []string{"Old.m"}, files: map[string]string{"Old.m": "#import \"Glue.h\"\n", "vendor/Glue.h": "@import Kit;\n"}},
+	"bridging header, skipped":          {files: map[string]string{"vendor/Bridge.h": "@import Kit;\n"}, setting: `SWIFT_OBJC_BRIDGING_HEADER = "vendor/Bridge.h";`},
+	"search path, skipped":              {tests: []string{"Old.m"}, files: map[string]string{"Old.m": "#import <Glue.h>\n", "vendor/include/Glue.h": "@import Kit;\n"}, setting: `HEADER_SEARCH_PATHS = "$(SRCROOT)/vendor/include";`},
+	"quoted header, gone":               {tests: []string{"Old.m"}, files: map[string]string{"Old.m": "#import \"Gone.h\"\n"}},
+	"bridging header, gone":             {files: map[string]string{}, setting: `SWIFT_OBJC_BRIDGING_HEADER = Gone.h;`},
+	"macro names the file":              {tests: []string{"Old.m"}, files: map[string]string{"Old.m": "#define A <Mine.h>\n#import A\n"}},
+	"listed source, gone":               {tests: []string{"Gone.m"}},
+	"settings file may include one":     {files: map[string]string{"App.xcconfig": "#include? \"Local.xcconfig\"\n"}, setting: configurationFile},
+	"settings file includes a gone one": {files: map[string]string{"App.xcconfig": "#include \"Gone.xcconfig\"\n"}, setting: configurationFile},
+}
+
+// SATS-V0-796: a target that reads what is not known bears the entry, whatever
+// the other targets are, and a change to any of them reaches it.
+func TestUnreadCodeAmongSettledNames_SATSV0796(t *testing.T) {
+	project := func(t *testing.T, code importer) string {
+		root := sharedProject(t, []sharedTarget{
+			{name: "Kit", files: []string{"Desk.swift"}, product: "Kit.framework"},
+			{name: "MacTests", files: append([]string{"MacTests.swift"}, code.tests...), product: "MacTests.xctest"},
+		}, strings.Repeat("F", 24)+" = { isa = PBXFileReference; path = App.xcconfig; sourceTree = \"<group>\"; };\n", code.files)
+		if code.setting == configurationFile {
+			configured(t, root, "name = MacTests; productType", configurationFile)
+		} else if code.setting != "" {
+			configured(t, root, "name = MacTests; productType", settings(code.setting))
+		}
+		return root
+	}
+	for name, code := range unreadCode {
+		t.Run(name, func(t *testing.T) {
+			root := project(t, code)
+			if slices.Contains(code.tests, "Gone.m") {
+				if err := os.Remove(filepath.Join(root, "Gone.m")); err != nil {
+					t.Fatal(err)
+				}
+			}
+			reachesUnreadCode(t, root, "MacTests.swift")
+			reachesUnreadCode(t, root, "Desk.swift")
+		})
+	}
+	// A name that no known target makes gives the entry but no edge.
+	root := project(t, importer{tests: []string{"Old.m"}, files: map[string]string{"Old.m": "@import Elsewhere;\n"}})
+	if _, plan := selectedSwift(t, root, "MacTests.swift"); !bears(plan, FrontierXcodeModuleUnresolved) {
+		t.Errorf("a foreign import: unknown %+v", plan.Unknown)
+	}
+	narrowsSwift(t, root, "Desk.swift")
+	// Code that is read and names nothing here gives neither.
+	root = project(t, importer{tests: []string{"Old.m"}, files: map[string]string{"Old.m": "#import <Foundation/Foundation.h>\n"}})
+	narrows(t, root, "MacTests.swift", testTarget("MacTests"))
+	narrows(t, root, "Desk.swift")
 }
 
 // SATS-V0-794: a listed C-family source may be a link the walk skips.
@@ -252,6 +358,8 @@ var swiftImports = map[string]string{
 	"declaration on two lines": "import struct\n  Kit.Value",
 	"name on the next line":    "import\n  Kit",
 	"line comment inside":      "import // the kit\n  Kit",
+	"a NUL as the blank":       "import\x00Kit",
+	"a NUL among blanks":       "import struct \x00 Kit.Value",
 	"operator":                 "import func Kit.+",
 	"backquotes":               "import `Kit`",
 	"carriage returns":         "import Foundation\rimport Kit\r",

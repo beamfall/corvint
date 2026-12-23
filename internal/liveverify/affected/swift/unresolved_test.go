@@ -212,6 +212,9 @@ type namedProduct struct {
 	module string
 	// settled is set when the project says it in plain text.
 	settled bool
+	// unread is set when the plugin does not know every setting of KitmacOS,
+	// so KitmacOS may read any target.
+	unread bool
 	// alone leaves out the file the target shares with KitiOS, whose own
 	// entry would hide a missing one.
 	alone bool
@@ -277,10 +280,10 @@ var namedProducts = map[string]namedProduct{
 	"file":                        {reference: "KitmacOS.framework", target: configurationFile, file: "PRODUCT_NAME = Kit // the product\n", module: "Kit", settled: true},
 	"file, conditional":           {reference: "KitmacOS.framework", target: configurationFile, file: "PRODUCT_MODULE_NAME[sdk=macosx*] = Kit\n", module: "Kit", settled: true},
 	"file of the project":         {reference: "KitmacOS.framework", project: configurationFile, file: "PRODUCT_MODULE_NAME=Kit", module: "Kit", settled: true},
-	"file with an include":        {reference: "KitmacOS.framework", target: configurationFile, file: "#include? \"Brand.xcconfig\"\n", module: "Kit"},
-	"file not found":              {reference: "KitmacOS.framework", target: configurationFile, module: "Kit"},
-	"file by an anchor":           {reference: "KitmacOS.framework", target: "baseConfigurationReferenceAnchor = EEEEEEEEEEEEEEEEEEEEEEEE; baseConfigurationReferenceRelativePath = App.xcconfig; buildSettings = { };", module: "Kit"},
-	"list not found":              {reference: "KitmacOS.framework", target: noConfigurations, module: "Kit"},
+	"file with an include":        {reference: "KitmacOS.framework", target: configurationFile, file: "#include? \"Brand.xcconfig\"\n", module: "Kit", unread: true},
+	"file not found":              {reference: "KitmacOS.framework", target: configurationFile, module: "Kit", unread: true},
+	"file by an anchor":           {reference: "KitmacOS.framework", target: "baseConfigurationReferenceAnchor = EEEEEEEEEEEEEEEEEEEEEEEE; baseConfigurationReferenceRelativePath = App.xcconfig; buildSettings = { };", module: "Kit", unread: true},
+	"list not found":              {reference: "KitmacOS.framework", target: noConfigurations, module: "Kit", unread: true},
 	"inherited value":             {reference: "Kit.framework", target: settings(`PRODUCT_NAME = "$(inherited)";`), module: "Kit", settled: true},
 }
 
@@ -317,7 +320,21 @@ func reachesItsImporters(t *testing.T, product namedProduct, sources ...string) 
 		if product.settled {
 			narrows(t, root, "Phone.swift")
 		}
+		if product.unread {
+			reachesUnreadCode(t, root, "Other.swift", testTarget("OtherTests"))
+			continue
+		}
 		narrows(t, root, "Other.swift", testTarget("OtherTests"))
+	}
+}
+
+// reachesUnreadCode checks that a change to dirty selects MacTests, which may
+// read any target, besides want, and that the plan says why.
+func reachesUnreadCode(t *testing.T, root, dirty string, want ...string) {
+	t.Helper()
+	selected, plan := selectedSwift(t, root, dirty)
+	if !slices.Equal(selected, append([]string{testTarget("MacTests")}, want...)) || !bears(plan, FrontierXcodeModuleUnresolved) || plan.Scope == affected.ScopeBounded {
+		t.Errorf("a change to %s: selected %q, scope %s, unknown %+v", dirty, selected, plan.Scope, plan.Unknown)
 	}
 }
 
