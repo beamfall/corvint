@@ -876,7 +876,7 @@ record that can justify skipping a test without weakening `LPCV-V0-008`, `LPCV-V
   `TestIsolatedParallelResume`, `TestIsolatedRetention`, `TestResumeBindsEnvironment`,
   `TestLiveCollectResume`, `TestCollectorSkipsOutsideFiles`, `TestObservedFork`,
   `TestIsolationAndChildren`.
-- `LPCV-V0-7640`: (proposed 2026-12-22; V1-5607; amends `GLS-V0-056` and `GLS-V0-058`) On a system
+- `LPCV-V0-7640`: (accepted 2026-12-23 by the owner; V1-5607; amends `GLS-V0-056` and `GLS-V0-058`) On a system
   where a child's exit can be observed without reaping it (Linux and macOS), a run of the Go, Ruby
   or JavaScript collector or of `linecov qualify` MUST NOT sample or signal its process group once
   the group's leader is reaped, since the kernel may then give the leader's process id, which is
@@ -890,16 +890,16 @@ record that can justify skipping a test without weakening `LPCV-V0-008`, `LPCV-V
   reap. Failure mode: a watchdog tick between the reap and its stop signals an unrelated group
   that reused the id. Witness: `TestRunIsolatedRSSNeverTouchesAReapedLeader`,
   `TestRunIsolatedDrainsBeforeTheReap`, `TestRunIsolatedCancelWhileDraining`.
-- `LPCV-V0-7641`: (proposed 2026-12-22; V1-5164; amends `GLS-V0-054`) A suite package that crashes
+- `LPCV-V0-7641`: (accepted 2026-12-23 by the owner; V1-5164; amends `GLS-V0-054`) A suite package that crashes
   under a mutant or a control and declares no test (only a `TestMain`, for example) has no failing
   test to compare with the selection, so `linecov qualify` MUST fail naming the package and the
   site, and never records the mutant as survived. Witness:
   `TestQualifyFailsOnACrashWithoutDeclaredTests`.
-- `LPCV-V0-7642`: (proposed 2026-12-22; V1-5608; amends `GLS-V0-033` and `GLS-V0-058`) `linecov
+- `LPCV-V0-7642`: (accepted 2026-12-23 by the owner; V1-5608; amends `GLS-V0-033` and `GLS-V0-058`) `linecov
   qualify -summarize` MUST keep `maxRSSBytes` and `maxRSSEnforced` and refuse reports that differ
   in either, because the bound decides which mutants are `invalid`. Witness:
   `TestSummarizeKeepsOneMemoryLimit`.
-- `LPCV-V0-7643`: (proposed 2026-12-22; V1-5674; amends `LPCV-V0-7605`) The Ruby collector MUST
+- `LPCV-V0-7643`: (accepted 2026-12-23 by the owner; V1-5674; amends `LPCV-V0-7605`) The Ruby collector MUST
   record, per test, the tracked files the test opens and the directories it lists, under their
   lexical and resolved names. A read the collector can see but not name, and a launch it cannot
   observe, leaves that test unrecorded, so its file is kept whole; at load time either one fails
@@ -998,7 +998,7 @@ record that can justify skipping a test without weakening `LPCV-V0-008`, `LPCV-V
   `TestLiveNamesOutsideASCII`, `TestLiveStubbedHooks`, `TestLiveOverridesOfHooks`,
   `TestLiveFakedLaunches`, `TestLiveRactorOutlivesItsTest`, `TestLiveHooksKeepBehaviour`,
   `TestLPCVV7643RefusesAnIndexWithoutReads`, `TestLanguageDecideRubyAdmission`.
-- `LPCV-V0-7644`: (proposed 2026-12-22; V1-5607; amends `GLS-V0-034`) The non-test Go files of
+- `LPCV-V0-7644`: (accepted 2026-12-23 by the owner; V1-5607; amends `GLS-V0-034`) The non-test Go files of
   `internal/groupreap` decide whether a run left a process behind, so the Go and the Ruby
   qualification record MUST bind their blobs with the other implementation sources. Witness:
   `TestQualifiedSourcesBindEveryPackageSource`.
