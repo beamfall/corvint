@@ -95,11 +95,16 @@ delivery; they stand until the owner amends them.
   bounds them: the store keeps its newest 8192 records (`run_evidence.truncated`), and the named
   files together hold at most 8192 (`run-evidence-record-bound`).
 - Unknown reach (APK-V0-010). Reach is resolved only through owning units of the impact graph, so
-  it is unknown in two cases. (1) A changed path with no owning unit, whether or not a link targets
+  it is unknown in three cases. (1) A changed path with no owning unit, whether or not a link targets
   it: a link that targets it resolves that one link, not what else imports the path (second review,
   B1). (2) A link target with no owning unit, because its language has no adapter or the file no
   longer exists: what it imports is unknown, so every changed path's reach is unknown and the
   graph's `unknown` names each such target as `LINK_TARGET_UNOWNED: PATH` (second review, B2).
+  (3) A file with no owning unit that the code under a link target imports, for example a linked
+  `src/search.ts` importing `Cart.vue`: the graph holds no edge through it, so every changed path's
+  reach is unknown and `unknown` names it as `IMPORT_TARGET_UNOWNED: FILE imported by IMPORTER`
+  (owner ruling 2026-12-23, V1-5651). The unresolved imports come from the graph's untruncated
+  frontier (`Graph.UntruncatedFrontier`), which no serialized output carries.
   `flows impact` then lists the paths in `reach_unknown`, sets the graph scope `UNKNOWN`, and names
   every flow with all its variations and their test keys and `reason: reach-unknown` (keeping any
   resolved hits); `flows status --base` keeps every flow and variation with the same reason and the
@@ -107,15 +112,11 @@ delivery; they stand until the owner amends them.
   files directly in the intents directory (intents, `retired.json`, `origins.json`); any other
   file under that directory is under the rule, and a change of flow inputs alone names nothing.
   Both members are omitted when every path resolved, so earlier reports keep their bytes.
-  Not covered, and unchanged from before this change: reach through a file that has no adapter
-  and is neither changed nor a link target. With an owned `src/search.ts` (a link target)
-  importing `Cart.vue`, which imports an owned `src/lib/price.ts`, a change of `price.ts` alone
-  resolves as not reaching the flow, because the static import graph holds no edge through
-  `Cart.vue`; every changed path and link target has an owning unit, so none of APK-V0-010's three
-  cases applies, and the graph's `unknown` does not name the import. Likewise a planner unknown or
-  a dirty worktree (AFU-V1-163) sets the scope `UNKNOWN` and leaves the list as resolved. Closing
-  either needs the graph to give the units whose imports it could not resolve, and a ruling on
-  AFU-V1-017's narrowing; both are for the owner.
+  A dirty worktree or a planner unknown (AFU-V1-163) sets the scope `UNKNOWN` and leaves the list as
+  resolved.
+  Limits of case 3: computed imports and `import.meta.glob` name no file, a file whose adapter
+  records no import site is not seen, and an alias is matched by the end of the path, which can only
+  add unknown reach.
 
 ## Docs command group names (AFL-V1-008)
 

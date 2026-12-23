@@ -80,7 +80,11 @@ Source: G5 (docs F2). `corvint flows impact --base FULL_SHA` MUST run with `corv
 alone, computing the touched flows and variations and their linked tests on the shared flow model
 and readers with the reach of APK-V0-010. The `corvint-docs` copy of the verb MUST be removed and
 replaced by a notice naming `corvint flows impact`. The `corvint.flows.impact` tool MUST stay on
-`corvint mcp` and return the same records as the command.
+`corvint mcp` and return the same records as the command. When a file with no owning unit
+in the impact graph is imported by the code under a link target, a change may reach the flow through
+it, so the report MUST list every changed path in `reach_unknown` and name every flow with reason
+`reach-unknown`, never an empty list, and the graph's `unknown` MUST name the file as
+`IMPORT_TARGET_UNOWNED` (owner ruling 2026-12-23, V1-5651).
 
 #### Scenario: corvint installed alone
 
@@ -93,8 +97,15 @@ replaced by a notice naming `corvint flows impact`. The `corvint.flows.impact` t
 - **WHEN** `corvint.flows.impact` and the command run on the same inputs
 - **THEN** both return byte-identical report bodies
 
+#### Scenario: Reach through a file no adapter owns
+
+- **GIVEN** a linked `src/search.ts` that imports `Cart.vue`, which no adapter owns and which imports
+  `src/lib/price.ts`
+- **WHEN** only `src/lib/price.ts` changes and `corvint flows impact` runs
+- **THEN** `reach_unknown` lists `src/lib/price.ts` and every flow is named with reason `reach-unknown`
+
 Failure mode: the flow file has an unknown profile or the graph is over its bound: typed refusal,
-exit 2, no partial answer (as AFL-V1-006). Acceptance: the two scenarios as Go tests, the release
+exit 2, no partial answer (as AFL-V1-006). Acceptance: the three scenarios as Go tests, the release
 smoke test with `corvint-docs` absent, and the APK-V0-007 comparison test. Rollback: revert the
 commit; `runFlowsShim` again forwards `flows impact` to `corvint-docs`, and APK-V0-007 returns to
 blocked.

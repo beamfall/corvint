@@ -28,8 +28,9 @@ type ImpactReport struct {
 	Graph        ImpactGraph `json:"graph"`
 	// ReachUnknown lists the changed paths whose reach cannot be resolved, by the reach rule of
 	// change affected-plan-kinds: those with no owning unit in the impact graph, or every changed
-	// path when a link target has none (the graph then names each such target as
-	// LINK_TARGET_UNOWNED). With any, every flow is named with reason reach-unknown (AFL-V1-007).
+	// path when a link target, or a file the code under one imports, has none (the graph then names
+	// each as LINK_TARGET_UNOWNED or IMPORT_TARGET_UNOWNED). With any, every flow is named with
+	// reason reach-unknown (AFL-V1-007).
 	// Absent when every path resolved.
 	ReachUnknown []string     `json:"reach_unknown,omitempty"`
 	Flows        []ImpactFlow `json:"flows"`
@@ -138,13 +139,16 @@ func FlowImpact(ctx context.Context, root string, set IntentSet, base string, gr
 		report.Graph.Unknown = append(report.Graph.Unknown, u.Reason+": "+u.Detail)
 	}
 	changedBy := changedUnits(graph, plan.Dirty)
-	var unowned []string
-	report.ReachUnknown, unowned = unresolvedReach(graph, plan.Dirty, set, links)
+	var unowned, imported []string
+	report.ReachUnknown, unowned, imported = unresolvedReach(graph, plan.Dirty, set, links, newImportGaps(graph, revisionFiles(ctx, root, at.commit)))
 	if len(report.ReachUnknown) != 0 {
 		report.Graph.Scope = affected.ScopeUnknown
 	}
 	for _, target := range unowned {
 		report.Graph.Unknown = append(report.Graph.Unknown, ImpactLinkTargetUnowned+": "+target)
+	}
+	for _, target := range imported {
+		report.Graph.Unknown = append(report.Graph.Unknown, ImpactImportTargetUnowned+": "+target)
 	}
 	for _, intent := range set.Flows {
 		hits := []ImpactHit{}
@@ -164,8 +168,9 @@ func FlowImpact(ctx context.Context, root string, set IntentSet, base string, gr
 }
 
 // unresolvedReach lists, sorted, the changed paths whose reach cannot be resolved (AFL-V1-007, by
-// the reach rule of change affected-plan-kinds), and the link targets that leave it unresolved.
-// Reach is resolved only through owning units of the impact graph, so two cases have none:
+// the reach rule of change affected-plan-kinds), and the link targets and imported files that
+// leave it unresolved. Reach is resolved only through owning units of the impact graph, so three
+// cases have none:
 //
 //   - A changed path with no owning unit, whether or not a link targets it: it may reach any flow
 //     through an edge the graph does not hold, so it is never dropped as unrelated, and a link
@@ -173,10 +178,12 @@ func FlowImpact(ctx context.Context, root string, set IntentSet, base string, gr
 //   - A link target with no owning unit (its language has no adapter, or it no longer exists):
 //     what it imports is unknown, so no changed path's reach to it can be resolved, and every
 //     changed path is listed with the targets named.
+//   - A file with no owning unit that the code under a link target imports (importGaps): a changed
+//     path may reach the target through it, so again every changed path is listed.
 //
 // The flow inputs (flowInput) are not application code and are left out; with only those changed
 // nothing is listed.
-func unresolvedReach(graph *affected.Graph, changed []string, set IntentSet, links []EvaluatedLink) (paths, targets []string) {
+func unresolvedReach(graph *affected.Graph, changed []string, set IntentSet, links []EvaluatedLink, gaps *importGaps) (paths, targets, imported []string) {
 	var code, unowned []string
 	for _, p := range changed {
 		if flowInput(set, p) {
@@ -188,8 +195,9 @@ func unresolvedReach(graph *affected.Graph, changed []string, set IntentSet, lin
 		}
 	}
 	if len(code) == 0 {
-		return nil, nil
+		return nil, nil, nil
 	}
+	var linked []string
 	for _, l := range links {
 		if l.Target.Path == "" {
 			continue
@@ -197,14 +205,16 @@ func unresolvedReach(graph *affected.Graph, changed []string, set IntentSet, lin
 		if _, owned := graph.OwnerOf(l.Target.Path); !owned {
 			targets = append(targets, l.Target.Path)
 		}
+		linked = append(linked, l.Target.Path)
 	}
-	if len(targets) != 0 {
-		return sortedSet(code), sortedSet(targets)
+	imported = gaps.below(linked...)
+	if len(targets)+len(imported) != 0 {
+		return sortedSet(code), sortedSet(targets), imported
 	}
 	if len(unowned) == 0 {
-		return nil, nil
+		return nil, nil, nil
 	}
-	return sortedSet(unowned), nil
+	return sortedSet(unowned), nil, nil
 }
 
 // flowInput reports a path the flow readers own, not application code: the flow declaration, or

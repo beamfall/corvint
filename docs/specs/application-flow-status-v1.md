@@ -110,7 +110,11 @@ Source: G5 (docs F2). `corvint flows impact --base FULL_SHA` MUST run with `corv
 alone, computing the touched flows and variations and their linked tests on the shared flow model
 and readers with the reach of APK-V0-010. The `corvint-docs` copy of the verb MUST be removed and
 replaced by a notice naming `corvint flows impact`. The `corvint.flows.impact` tool MUST stay on
-`corvint mcp` and return the same records as the command.
+`corvint mcp` and return the same records as the command. When a file with no owning unit
+in the impact graph is imported by the code under a link target, a change may reach the flow through
+it, so the report MUST list every changed path in `reach_unknown` and name every flow with reason
+`reach-unknown`, never an empty list, and the graph's `unknown` MUST name the file as
+`IMPORT_TARGET_UNOWNED` (owner ruling 2026-12-23, V1-5651).
 
 **Scenario: corvint installed alone**
 - GIVEN a repository with `.corvint/flows.json`, link records and no `corvint-docs` on `PATH`
@@ -121,8 +125,14 @@ replaced by a notice naming `corvint flows impact`. The `corvint.flows.impact` t
 - WHEN `corvint.flows.impact` and the command run on the same inputs
 - THEN both return byte-identical report bodies
 
+**Scenario: Reach through a file no adapter owns**
+- GIVEN a linked `src/search.ts` that imports `Cart.vue`, which no adapter owns and which imports
+  `src/lib/price.ts`
+- WHEN only `src/lib/price.ts` changes and `corvint flows impact` runs
+- THEN `reach_unknown` lists `src/lib/price.ts` and every flow is named with reason `reach-unknown`
+
 Failure mode: the flow file has an unknown profile or the graph is over its bound: typed refusal,
-exit 2, no partial answer (as AFL-V1-006). Acceptance: the two scenarios as Go tests, the release
+exit 2, no partial answer (as AFL-V1-006). Acceptance: the three scenarios as Go tests, the release
 smoke test with `corvint-docs` absent, and the APK-V0-007 comparison test. Rollback: revert the
 commit; `runFlowsShim` again forwards `flows impact` to `corvint-docs`, and APK-V0-007 returns to
 blocked.
@@ -160,7 +170,7 @@ the old names return as the only names.
 | AFL-V1-004 | 6 | `appflows.FlowStatus` keeps exactly the flows and variations `FlowImpactAt` names | `TestAFLV1004BaseMatchesFlowsImpact_V15623` (the APK-V0-007 comparison), `TestAFLV1007UnknownReachNamesEveryFlow_V15623`, `TestAFLV1007LinkedUnownedChangedPathIsReachUnknown_V15623` and `TestAFLV1007UnownedLinkTargetIsReachUnknown_V15623` (unknown reach keeps every flow and variation) |
 | AFL-V1-005 | 3 | `appflows.FlowStatus` (stable order, `MaxStatusTests`, `truncated`, `totals`); no writer on the path | `TestAFLV1005RepeatedRunIsByteIdenticalAndReadOnly_V15623`, `TestV15257StatusBound` |
 | AFL-V1-006 | 3 | `refuseUnreadableFlows` and `Run` in `internal/flowreports`; `ReadResults` refuses a malformed, oversized or other-profile `--evidence` file; a stored record it cannot read is skipped and named (RVD-V1-010) | `TestAFLV1006InvalidInputRefusedWhole_V15623`, `TestRVDV1010UnparsableStoreRecordSkippedAndMarked_V15658` (a stored record of an unknown profile, malformed or damaged, its tests named or not, exits 0 and is named; a malformed `--evidence` file beside it is still refused), `TestFSVV1005FlowReportsRefuseWithoutPartialOutput_V15410` |
-| AFL-V1-007 | 5 | `runImpact` in `internal/flowreports`; `corvint-docs flows impact` refuses with the notice; `corvint.flows_impact` kept | `TestAFLV1001V1007ReportsRunWithCorvintAlone_V15623`, `TestAFLV1003V1007ToolsReturnTheCommandReports_V15623`, `TestAFLV1007MovedReportsNameCorvint_V15623`, `TestAFLV1004BaseMatchesFlowsImpact_V15623`, `TestAFLV1007UnknownReachNamesEveryFlow_V15623` (`reach-unknown`, `unresolvedReach` in `internal/appflows/impact.go`), `TestAFLV1007LinkedUnownedChangedPathIsReachUnknown_V15623` (an unowned changed path that a link targets), `TestAFLV1007UnownedLinkTargetIsReachUnknown_V15623` and `TestAFLV1007MissingLinkTargetIsReachUnknown_V15623` (a link target with no owning unit, `LINK_TARGET_UNOWNED`), `TestAFLV1007UnownedFileBesideIntentsIsReachUnknown_V15623`, `TestAFLV1007ResolvedReachStaysNarrow_V15623`, `TestAFLV1007MovedReportHelpAndNewSpellingRefusals_V15623` (`cmd/corvint-docs`) |
+| AFL-V1-007 | 5 | `runImpact` in `internal/flowreports`; `corvint-docs flows impact` refuses with the notice; `corvint.flows_impact` kept | `TestAFLV1001V1007ReportsRunWithCorvintAlone_V15623`, `TestAFLV1003V1007ToolsReturnTheCommandReports_V15623`, `TestAFLV1007MovedReportsNameCorvint_V15623`, `TestAFLV1004BaseMatchesFlowsImpact_V15623`, `TestAFLV1007UnknownReachNamesEveryFlow_V15623` (`reach-unknown`, `unresolvedReach` in `internal/appflows/impact.go`), `TestAFLV1007LinkedUnownedChangedPathIsReachUnknown_V15623` (an unowned changed path that a link targets), `TestAFLV1007UnownedLinkTargetIsReachUnknown_V15623` and `TestAFLV1007MissingLinkTargetIsReachUnknown_V15623` (a link target with no owning unit, `LINK_TARGET_UNOWNED`), `TestAFLV1007UnownedImportIsReachUnknown_V15651` and `TestAFLV1007HarmlessUnresolvedImportStaysNarrow_V15651` (an imported file with no owning unit, `IMPORT_TARGET_UNOWNED`; `importGaps` in `internal/appflows/impact_imports.go`), `TestUntruncatedFrontier_V15651` (`internal/liveverify/affected`), `TestAFLV1007UnownedFileBesideIntentsIsReachUnknown_V15623`, `TestAFLV1007ResolvedReachStaysNarrow_V15623`, `TestAFLV1007MovedReportHelpAndNewSpellingRefusals_V15623` (`cmd/corvint-docs`) |
 | AFL-V1-008 | 7a | `cmd/corvint-docs/docs_pages.go` (`resolveDocsPages`, `docsPagesHelp`); names in the change's design | `TestAFLV1008OldNamesAreAliasesWithANotice_V15623`, `TestAFLV1008HelpListsOneGroup_V15623` (help text compared with the authored topic), `TestAFLV1008UnknownPagesVerbHelpIsInvalidArguments_V15623`, `TestAFLV1008PagesFlowRefusesAPositional_V15623` |
 
 ## Rollback

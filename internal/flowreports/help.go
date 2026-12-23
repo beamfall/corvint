@@ -34,7 +34,8 @@ record. A changed path with no owning unit in the impact graph has unknown reach
 it is listed in reach_unknown, and every flow is named with all its variations and reason
 reach-unknown, never an empty or narrowed list; status --base then keeps every flow. A link target
 with no owning unit (no adapter for its language, or a missing file) does the same for every
-changed path, and graph.unknown names it as LINK_TARGET_UNOWNED. The flow declaration and the
+changed path, and graph.unknown names it as LINK_TARGET_UNOWNED. So does a file with no owning unit
+that the code under a link target imports: graph.unknown names it as IMPORT_TARGET_UNOWNED. The flow declaration and the
 .json files directly in the intents directory are flow inputs and are left out. gaps writes
 application-flow-gaps/1; any gap makes a flow incomplete; --provider FILE also
 lists the unlinked E2E inventory tests and the inventory's state (AFU-V1-150).
