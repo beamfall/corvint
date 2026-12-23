@@ -3482,6 +3482,13 @@ in build-log entry `docs/build-log/2026-11-11-shellwalk.md`.
   The here-documents scanned for one file SHALL total at most 8 times its size, nested ones
   counted at each level. Text past that bound, and a scanned here-document that itself holds one
   no delimiter line ends, SHALL hold the file as `shell:dynamic-source`.
+- **AFP-V0-785:** (proposed 2026-12-22; delivery experimental; V1-5013)
+  A here-document that `read -r -d '' NAME` puts in a variable SHALL NOT be scanned under
+  AFP-V0-780 when the file uses the variable only as a program of another language: every use is
+  the quoted operand of `perl -e`, `ruby -e`, `node -e` or `python -c`, in command position, and
+  there is at least one. Any other mention of the name outside a comment, a comment that expands
+  it otherwise, a second operand or another option of `read`, and a `read` inside a command
+  string or a scanned here-document SHALL leave the here-document scanned.
 
 ### Defaults of every parameter (lane rc5-missed, 2026-12-22; V1-5655)
 
@@ -4401,7 +4408,9 @@ AFP-V0-9974 (V1-5217): `TestWalkerOptionValues_AFPV09972`, `TestGitPathOutputWal
 and `TestAwkProgramFiles_AFPV09974`. AFP-V0-780 to AFP-V0-782 (V1-5013):
 `TestWrittenScriptSelectsItsJob_AFPV0780`, `TestWrittenScriptForms_AFPV0780`,
 `TestUnrunHereDocumentStaysData_AFPV0780`, `TestWrittenScriptHasItsOwnDirectory_AFPV0781` and
-`TestWrittenScriptBoundsHold_AFPV0782`. AFP-V0-783 and AFP-V0-784 (V1-5655):
+`TestWrittenScriptBoundsHold_AFPV0782`. AFP-V0-785 (V1-5013):
+`TestProgramVariableStaysData_AFPV0785`, `TestHeavyShEditKeepsShellReaders_V14170` and
+`TestRepositoryScriptsAreBoundedSources_V14283`. AFP-V0-783 and AFP-V0-784 (V1-5655):
 `TestEveryDefaultIsAToken_AFPV0783`, `TestEveryDefaultSelectsItsReader_AFPV0783`,
 `TestUnfixedParameterDefaultIsARunTarget_AFPV0784`,
 `TestSourcedParameterDefaultStaysDynamic_AFPV0784` and
@@ -4831,7 +4840,8 @@ qualification and the separate CI pin/control-plane change land, this contract i
 no measured CI saving or qualified deployment is claimed.
 
 For AFP-V0-780 to AFP-V0-782, drop the `written.scan` call in `observe` and `written.go`: a
-here-document is then read as data only. For AFP-V0-783, drop the `unjoinedValueWords` call in
+here-document is then read as data only. For AFP-V0-785, drop the `programVariable` call in
+`collect`, which scans more. For AFP-V0-783, drop the `unjoinedValueWords` call in
 `pathTokens`; for AFP-V0-784, drop the `leadingParameter` branch of `braced` and the
 `readsUnfixedDefault` term in `observe`. No state migrates.
 

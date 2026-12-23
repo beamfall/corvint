@@ -149,3 +149,40 @@ func TestWrittenScriptBoundsHold_AFPV0782(t *testing.T) {
 		})
 	}
 }
+
+// A here-document that `read` puts in a variable is a program of another
+// language when the file uses the variable for nothing else (AFP-V0-785).
+func TestProgramVariableStaysData_AFPV0785(t *testing.T) {
+	const run = "f=$1\ncat >\"$f\" <<EOF\necho\nEOF\nbash \"$f\"\n"
+	const read = "# prog holds the program: perl -e \"$prog\"\nIFS= read -r -d '' prog <<'PERL' || :\nbash script/x.sh\nPERL\n"
+	for name, item := range map[string]struct {
+		uses    string
+		scanned bool
+	}{
+		"perl":             {"perl -e \"$prog\" one\n", false},
+		"braces":           {"perl -we \"${prog}\"\n", false},
+		"python":           {"/usr/bin/python3 -I -c \"$prog\"\n", false},
+		"two uses":         {"x=1 perl -e \"$prog\" | cat\nif ! ruby -e \"$prog\"; then :; fi\n", false},
+		"substitution":     {"cat < <(perl -e \"$prog\")\n", false},
+		"exec":             {"exec perl -e \"$prog\" \"$@\"\n", false},
+		"named in comment": {"# prog runs once.\nperl -e \"$prog\"\n", false},
+		"unused":           {":\n", true},
+		"shell":            {"bash -c \"$prog\"\n", true},
+		"eval too":         {"perl -e \"$prog\"\neval \"$prog\"\n", true},
+		"written too":      {"perl -e \"$prog\"\nprintf '%s' \"$prog\" >\"$1\"\n", true},
+		"unquoted":         {"perl -e $prog\n", true},
+		"longer operand":   {"perl -e \"$prog; x\"\n", true},
+		"exported":         {"perl -e \"$prog\"\nexport prog\n", true},
+		"operand of echo":  {"echo perl -e \"$prog\"\n", true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			root := t.TempDir()
+			write(t, root, "script/x.sh", "#!/usr/bin/env bash\necho x\n")
+			write(t, root, "ci/tool.sh", "#!/usr/bin/env bash\n"+read+item.uses+run)
+			unit := unitOf(t, units(t, root), "ci/tool.sh")
+			if scanned := slices.Contains(unit.Imports, "shell:script/x.sh"); scanned != item.scanned {
+				t.Errorf("here-document scanned = %v, want %v; imports %v", scanned, item.scanned, unit.Imports)
+			}
+		})
+	}
+}

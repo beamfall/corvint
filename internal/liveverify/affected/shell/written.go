@@ -90,12 +90,13 @@ type writtenScripts struct {
 	runs   bool
 }
 
-// collect records the here-documents of parsed that may be shell text.
-func (w *writtenScripts) collect(parsed script, in *scope) {
+// collect records the here-documents of parsed that may be shell text. text is
+// the file parsed was read from, or "" for a part of one.
+func (w *writtenScripts) collect(parsed script, text string, in *scope) {
 	for _, body := range parsed.documents {
 		if body.owner >= 0 {
 			word, args := commandWord(plainWords(parsed.commands[body.owner].words))
-			if programFromInput(word, args) {
+			if programFromInput(word, args) || word == "read" && programVariable(text, args) {
 				continue
 			}
 			if !shells[path.Base(word)] {
@@ -140,7 +141,7 @@ func (w *writtenScripts) scan(relative string, commands []command, scopes []*sco
 			in = writtenScope(relative, text, parsed.commands, in)
 		}
 		add(parsed.commands, in)
-		w.collect(parsed, in)
+		w.collect(parsed, "", in)
 	}
 	return held
 }
@@ -282,6 +283,59 @@ func programFromInput(word string, args []string) bool {
 		args = args[1:]
 	}
 	return len(args) == 0 || unquote(args[0]) == "-"
+}
+
+// shellName matches a parameter name, which needs no quoting in a pattern.
+var shellName = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
+
+// commentLine matches a line that holds a comment only.
+var commentLine = regexp.MustCompile(`(?m)^[ \t]*#.*$`)
+
+const (
+	// commandStart matches where a command word may stand: after a separator
+	// or a reserved word, assignments and a directory included.
+	commandStart = `(?m)(?:^|[;|&(!]|\b(?:if|then|do|else|elif|while|until|exec|command|env)\b)[ \t]*` +
+		`(?:[A-Za-z_][A-Za-z0-9_]*=[^ \t\n]*[ \t]+)*(?:[^ \t\n;|&()"'$]*/)?`
+	// foreignProgram matches, up to the operand, an interpreter of another
+	// language that runs its operand as a program (`perl -e `).
+	foreignProgram = `(?:(?:perl|ruby)(?:[ \t]+-[A-Za-z]+)*[ \t]+-[A-Za-z]*e|node[ \t]+(?:-e|-p|--eval)|` +
+		`python[0-9.]*(?:[ \t]+-[A-Za-z]+)*[ \t]+-[A-Za-z]*c)[ \t]+`
+)
+
+// programVariable reports a `read -r -d ” NAME` whose variable the file uses
+// only as the program of an interpreter of another language, so the
+// here-document it reads is never a shell script (AFP-V0-785). Any other
+// mention of the name could write the text to a file or give it to a shell.
+func programVariable(text string, args []string) bool {
+	if len(args) == 0 {
+		return false
+	}
+	name := args[len(args)-1]
+	if !shellName.MatchString(name) {
+		return false
+	}
+	for _, arg := range args[:len(args)-1] {
+		// A second name, or an option with a value of its own, is not modelled.
+		if value := unquote(arg); value != "" && value != "-r" && value != "-d" && value != "-rd" {
+			return false
+		}
+	}
+	operand := foreignProgram + `"\$(?:` + name + `|\{` + name + `\})"`
+	rest := regexp.MustCompile(commandStart+operand).ReplaceAllString(text, "")
+	if rest == text {
+		return false
+	}
+	// A comment may name the variable, or show the use, but a line that expands
+	// it otherwise could belong to a here-document or a string.
+	shown, expands := regexp.MustCompile(operand), regexp.MustCompile(`\$(?:\{[!#]?)?`+name+`\b`)
+	rest = commentLine.ReplaceAllStringFunc(rest, func(line string) string {
+		if expands.MatchString(shown.ReplaceAllString(line, "")) {
+			return line
+		}
+		return ""
+	})
+	// What is left is the operand of read itself.
+	return len(regexp.MustCompile(`\b`+name+`\b`).FindAllStringIndex(rest, -1)) == 1
 }
 
 // foreignScript reports text whose `#!` line names an interpreter that is

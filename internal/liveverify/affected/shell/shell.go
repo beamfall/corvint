@@ -319,7 +319,7 @@ func observe(relative, text string, known map[string]bool) (affected.Unit, compu
 		}
 	}
 	written := writtenScripts{budget: maxWrittenText * len(text)}
-	written.collect(parsed, own)
+	written.collect(parsed, text, own)
 	for index := 0; ; index++ {
 		if index == len(commands) {
 			// A script the file writes from a here-document and runs is
@@ -385,7 +385,7 @@ func observe(relative, text string, known map[string]bool) (affected.Unit, compu
 					dynamic = dynamic || !certain
 					inner, nested := parse(script), in.inString()
 					scan(inner.commands, nested)
-					written.collect(inner, nested)
+					written.collect(inner, "", nested)
 					// A here-document no delimiter ends holds the file as
 					// in its own text (AFP-V0-9971).
 					dynamic = dynamic || inner.incomplete
@@ -398,7 +398,7 @@ func observe(relative, text string, known map[string]bool) (affected.Unit, compu
 						scanned, cut := commandStrings(script, in.values)
 						for _, inner := range scanned {
 							scan(inner.commands, nested)
-							written.collect(inner, nested)
+							written.collect(inner, "", nested)
 						}
 						dynamic = dynamic || cut
 					}
