@@ -26,5 +26,13 @@ Each task names the requirement IDs it delivers and its proof. Tick tasks in ord
       `go test ./internal/liveverify/affected/swift/ -run SATSV0796`.
 - [x] 4.4 Restore the text of SATS-V0-764 and SATS-V0-009 and propose the change to them apart.
       Requirements: SATS-V0-797. Proof: the two blocks equal those of the commit before the change.
+- [x] 4.5 Reach every target that may make an imported module, or keep the plan unknown.
+      Requirements: SATS-V0-796. Proof:
+      `go test ./internal/liveverify/affected/swift/ -run SATSV0796`, which compares each naming
+      shape with a table of the module names.
+- [x] 4.6 Keep the whole suite for a link that leads out of a copied folder or a declared resource.
+      Requirements: SATS-V0-794, SATS-V0-795. Proof:
+      `go test ./internal/liveverify/affected/swift/ -run 'SATSV079[45]'`, which compares each link
+      shape with what the file system resolves.
 - [ ] 3.2 Owner accepts or amends the requirements. Requirements: all. Proof: the owner's recorded
       answer.

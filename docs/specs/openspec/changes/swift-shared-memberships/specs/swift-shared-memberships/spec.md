@@ -59,8 +59,8 @@ nothing, a second target of one package or a count over a limit MUST raise
 ### Requirement: SATS-V0-794 A symbolic link does not hide a source
 
 A SwiftPM target MUST own each Swift file that it reads through a link below its directory, by the
-path the file really has. A link there that the plugin cannot place MUST raise
-`swift:symlinked-source-unattributed` for the whole plugin.
+path the file really has. A link there that the plugin cannot place, or that leads out of a declared
+resource and is no source, MUST raise `swift:symlinked-source-unattributed` for the whole plugin.
 
 #### Scenario: A file of another target
 
@@ -74,10 +74,18 @@ path the file really has. A link there that the plugin cannot place MUST raise
 - **WHEN** a source of `First` changes
 - **THEN** the plan is `UNKNOWN`
 
+#### Scenario: A link in a resource folder
+
+- **GIVEN** `Two` with `sources: ["Two.swift"]` and `resources: [.copy("Fix")]`, and a link in `Fix`
+  to a source of `One`
+- **WHEN** that source changes
+- **THEN** the plan is `UNKNOWN`
+
 ### Requirement: SATS-V0-795 A copied Swift file reaches its target
 
-An Xcode target that lists a Swift file outside its compile phase MUST be reached by a change to
-that file, and MUST NOT own it.
+An Xcode target that lists a Swift file outside its compile phase, or a folder that holds one, MUST
+be reached by a change to that file, and MUST NOT own it. A link that leads out of such a folder to
+a Swift file, or to files that are not known, MUST raise `swift:symlinked-source-unattributed`.
 
 #### Scenario: A Swift file in the resources phase
 
@@ -85,9 +93,18 @@ that file, and MUST NOT own it.
 - **WHEN** `Shared.swift` changes
 - **THEN** the tests of `Third` are selected
 
-### Requirement: SATS-V0-796 An import may name a product
+#### Scenario: A link in a copied folder
 
-An import MUST add an edge to each Xcode target whose product file makes a module of that name.
+- **GIVEN** `ThirdTests`, which copies the folder `Fix`, and a link in `Fix` to `Shared.swift`
+- **WHEN** `Shared.swift` changes
+- **THEN** the plan is `UNKNOWN`
+
+### Requirement: SATS-V0-796 An import reaches every target that may make the module
+
+An import MUST add an edge to each Xcode target that has the module's name by its own name, its
+product reference or a build setting. An import that no known target answers MUST raise
+`swift:xcode-module-unresolved` on its target while another Xcode target has a name that the project
+files do not settle, unless the import is one of the toolchain's.
 
 #### Scenario: One framework for two platforms
 
@@ -95,6 +112,20 @@ An import MUST add an edge to each Xcode target whose product file makes a modul
   dependency
 - **WHEN** a source of either target changes
 - **THEN** the test is selected
+
+#### Scenario: A static library
+
+- **GIVEN** two targets that both make `libKit.a`, and a test with `import Kit` and no declared
+  dependency
+- **WHEN** a source of either target changes
+- **THEN** the test is selected
+
+#### Scenario: A name with a variable
+
+- **GIVEN** a target with `PRODUCT_NAME = "$(BRAND)"`, and a test with `import Kit`, which no known
+  target answers
+- **WHEN** a source of the target changes
+- **THEN** the plan is `UNKNOWN`
 
 ### Requirement: SATS-V0-797 Proposed amendment: a proven overlap is not a frontier
 

@@ -239,6 +239,9 @@ func mergeRepeated(candidates []candidate) []candidate {
 			first.executable = first.executable || candidate.executable
 			first.spawns = first.spawns || candidate.spawns
 			first.partial = first.partial && candidate.partial
+			first.modules = append(first.modules, candidate.modules...)
+			first.evidence = max(first.evidence, candidate.evidence)
+			first.aliased = first.aliased || candidate.aliased
 		}
 	}
 	return kept
@@ -249,31 +252,34 @@ func mergeRepeated(candidates []candidate) []candidate {
 // workspace names a sibling project's framework by a plain file reference. A
 // name no other target makes is a dependency on something not observed.
 //
-// The product also names the module by default, so an import of that name gives
-// an edge to each target that makes it: two platform targets of one framework
-// share a product and no target name (SATS-V0-796).
+// The file name follows the build settings as the module name does, so a target
+// that may make a module of the product's name counts as a maker of the product,
+// and so does one whose name is open (SATS-V0-796).
 func linkProducts(candidates []candidate) {
 	producers := map[string][]int{}
-	makers := map[string][]string{}
+	var open []int
 	for index, candidate := range candidates {
-		if candidate.project != "" {
-			producers[candidate.product] = append(producers[candidate.product], index)
-			if name := path.Base(candidate.product); candidate.product != "" {
-				module := moduleIdentifier(strings.TrimSuffix(name, path.Ext(name)))
-				makers[module] = append(makers[module], candidate.module)
-			}
+		if candidate.project == "" {
+			continue
 		}
-	}
-	for _, candidate := range candidates {
-		for _, name := range sortedKeys(candidate.rawImports) {
-			for _, maker := range makers[moduleIdentifier(name)] {
-				candidate.rawImports[maker] = true
-			}
+		producers[candidate.product] = append(producers[candidate.product], index)
+		if candidate.evidence == moduleOpen {
+			open = append(open, index)
 		}
 	}
 	link := func(index int, product string) bool {
+		names, _ := moduleSettings{}.names("", product)
+		made := slices.Clone(producers[product])
+		for producer, candidate := range candidates {
+			if candidate.project != "" && slices.ContainsFunc(names, func(name string) bool { return name != "" && slices.Contains(candidate.modules, name) }) {
+				made = append(made, producer)
+			}
+		}
+		for _, producer := range open {
+			candidates[index].rawImports[candidates[producer].module] = true
+		}
 		linked := false
-		for _, producer := range producers[product] {
+		for _, producer := range made {
 			if producer != index {
 				candidates[index].rawImports[candidates[producer].module] = true
 				linked = true

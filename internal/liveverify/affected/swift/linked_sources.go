@@ -70,15 +70,42 @@ func within(file, directory string) bool {
 	return directory == "." || file == directory || strings.HasPrefix(file, directory+"/")
 }
 
-// leave reports whether a link at, above or below location leads to a place
-// outside it, so the files listed below location are not all that a reader of
-// it finds. A file link that changes the extension counts too: the reader goes
-// by the name of the link, the graph by the file's.
+// leaves reports whether the link stands at, above or below location and leads
+// to a place outside it, so the files listed below location are not all that a
+// reader of it finds. A file link that changes the extension counts too: the
+// reader goes by the name of the link, the graph by the file's.
+func (link *linkedSource) leaves(location string) bool {
+	return (within(link.path, location) || within(location, link.path)) &&
+		(!link.resolved || !within(link.target, location) || !link.directory && path.Ext(link.path) != path.Ext(link.target))
+}
+
+// leave reports whether a link leaves location.
 func (links linkedSources) leave(location string) bool {
+	return slices.ContainsFunc(links, func(link *linkedSource) bool { return link.leaves(location) })
+}
+
+// hideSwift reports whether a link that leaves location leads to a Swift file,
+// or to files that are not known.
+func (links linkedSources) hideSwift(location string) bool {
 	return slices.ContainsFunc(links, func(link *linkedSource) bool {
-		return (within(link.path, location) || within(location, link.path)) &&
-			(!link.resolved || !within(link.target, location) || !link.directory && path.Ext(link.path) != path.Ext(link.target))
+		return link.leaves(location) && (!link.resolved ||
+			slices.ContainsFunc(link.files, func(file string) bool { return strings.HasSuffix(file, ".swift") }))
 	})
+}
+
+// climbs reports whether a declared path goes up with `..` from below what may
+// be a link: the parent is then the one of the link's target, and the text of
+// the path does not say where that is.
+func (links linkedSources) climbs(value string) bool {
+	parts := strings.Split(value, "/")
+	up := slices.Index(parts, "..")
+	for up >= 0 && up < len(parts) {
+		if parts[up] == ".." && slices.ContainsFunc(links, func(link *linkedSource) bool { return slices.Contains(parts[:up], path.Base(link.path)) }) {
+			return true
+		}
+		up++
+	}
+	return false
 }
 
 // below returns files with the path of every link, so a directory that holds
@@ -94,20 +121,13 @@ func (links linkedSources) below(files []string) []string {
 	return uniqueSorted(files)
 }
 
-// mayHold reports whether a file of that name, which the tree does not list,
-// may stand at or below a link.
-func (links linkedSources) mayHold(name string) bool {
-	return slices.ContainsFunc(links, func(link *linkedSource) bool {
-		return !link.resolved || link.directory || path.Base(link.path) == path.Base(name)
-	})
-}
-
 // packageFiles returns what a SwiftPM target reads through the links below its
 // directory: the Swift files it compiles, as the paths they really have, and
 // the other files. `sources` and `exclude` apply to the link's own path, and a
 // value that points below a link admits the whole link: too many files only
 // widen a selection. main reports a link named main.swift, and placed is false
-// when a link leads to files that are not known.
+// when a link leads to files that are not known. A link that only a declared
+// resource reaches is not followed, so it is not placed either.
 func (links linkedSources) packageFiles(targetRoot string, target packageTarget) (sources, others []string, main, placed bool) {
 	placed = true
 	if targetRoot == "" {
@@ -127,6 +147,7 @@ func (links linkedSources) packageFiles(targetRoot string, target packageTarget)
 	}
 	for _, link := range links {
 		if !admits(link) {
+			placed = placed && !slices.ContainsFunc(target.resources, func(value string) bool { return link.leaves(joinRelative(targetRoot, value)) })
 			continue
 		}
 		named := strings.HasSuffix(link.path, ".swift")
@@ -153,8 +174,8 @@ func (links linkedSources) packageFiles(targetRoot string, target packageTarget)
 // report raises the entry of a link whose name says a package, a project or a
 // default target directory stands there: the walk found none of them. It
 // returns the links named as Swift files that lead to no known one, which are
-// unmapped like a file no target compiles. Any other link needs no entry of its own: what it leads to is in the graph, or
-// unmapped, by its real path.
+// unmapped like a file no target compiles. Any other link needs no entry of its
+// own: what it leads to is in the graph, or unmapped, by its real path.
 func (links linkedSources) report(manifests []string, frontier map[string]bool) []string {
 	var unmapped []string
 	for _, link := range links {

@@ -54,11 +54,31 @@ plan for the other path reaches no target that could bear it.
 Ownership would claim that the target compiles the file and could raise the overlap entry for it.
 A path import gives the same selection and claims less.
 
+A link below a copied folder raises the entry of D7 and is not followed. The edge would need every
+file behind it, by its real path, for a shape the application checkout does not have. The same holds
+for a link below a declared SwiftPM resource. A link to files that are not Swift raises nothing in
+an Xcode project, because a change to one leaves the plan unknown by itself.
+
 ### D9: an import may name a product (SATS-V0-796)
 
 Two platform targets often make one framework under one product name. An edge to both is the rule
 the plugin already has for an ambiguous import. An entry instead would keep the whole suite for
 every project of that shape.
+
+### D10: a module name is settled, open or unstated (SATS-V0-796)
+
+The first form of the rule used the product's file name alone and was silent when a setting names
+the module. The positive form collects every name the project files give and asks whether they leave
+one open. Reading a name too many only adds an edge, so no configuration has to be chosen.
+
+An import that matches nothing may be a system framework or an open target; the text does not say
+which. Then the target that imports gets an edge to each open target and bears an entry. The entry
+stands on that target and not on the plugin, since the edges bring every change that matters to it.
+
+A target that nothing names is weaker evidence than an open one: Xcode falls back to the target's
+name. It counts only for an import that no known target answers. Four module names are the
+toolchain's, so a test that imports only `Testing` keeps a narrow plan. The list is short because
+each name on it is an assumption.
 
 ## Failure modes
 

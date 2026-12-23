@@ -120,3 +120,40 @@ removed. The 36 application probes were made again with the final code. The resu
 23 source targets narrow, and so do the watch application and all 12 test directories. An
 independent reader of the manifest and the project file found no missed test target in the 36 plans.
 SwiftPM's own treatment of links was not run.
+
+## Names and links that nothing resolved (2026-12-23)
+
+A second review found four faults. All were real, and three were tests missed in silence. They have
+two causes: a module name, or a link, that the plugin could not resolve and did not report.
+
+- **Module names.** The rule read the product's file name alone. It took `libKit.a` for a module
+  `libKit`, and ignored build settings. It now collects every name that the target, its product
+  reference and its settings give, and asks whether the project files leave one open. An import that
+  no known target answers then raises `swift:xcode-module-unresolved`, with an edge to each target
+  that may be meant. `SATS-V0-796` had listed the silent case as a known unknown. That text is gone.
+- **Links below a copied folder or a declared resource.** The path import names the files that the
+  walk lists, and the walk lists no link. A link that leads out of such a folder now raises the
+  entry for the whole plugin. Following it was not taken: it needs the real path of each file behind
+  the link, for a shape the application does not have.
+- **More of the same.** A path that goes up with `..` out of a link, a `projectDirPath`, and a
+  copied reference whose place is not known were silent too. Each now raises an entry.
+- **A test that proved nothing.** `TestPackageBehindALink_SATSV0794` passes on the code before the
+  first repair, since the unresolved package already raised an entry there. It guards that behaviour
+  and is no evidence for the repair.
+
+Three tests now generate their cases: link shape by reference by build phase, link shape by resource
+list, and naming shape by import. They accept a selected test or an `UNKNOWN` plan. What a link
+leads to comes from the file system, and what a module is called comes from a table in the test. All
+nine new tests fail on the code before this round. Each of 32 rules was broken once, and each break
+failed a test. The first run left one unseen, the rule that an aggregate target makes no module, and
+a case was added for it.
+
+The 36 application probes were made again with the code before and after this round. The selected
+tests and the unknowns are the same in every plan. Still 5 of 23 source targets narrow, with the
+watch application and all 12 test directories. The new rule widens none of them, because each native
+target there has a literal product reference and settled settings, and the tree has no link to a
+source. The other 18 bear the entry of `Preview/UnifiedMac/`, as `SATS-V0-773` requires. The
+independent reader found no missed test target.
+
+Not run: Xcode and SwiftPM themselves. How Xcode names a module, and how both treat a link, are
+assumptions that no build has checked.

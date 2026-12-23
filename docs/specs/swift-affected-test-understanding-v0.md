@@ -529,37 +529,79 @@ a complete executable plan. An absent shared scheme or XCUITest app-host edge is
   directory that the plugin cannot place MUST raise `swift:symlinked-source-unattributed` for the
   whole plugin. That is a link that dangles, leaves the repository, leads to no file that the
   source walk lists or to more than a unit may hold, gives a file another extension, gives a
-  directory a Swift file's name, or leads to a directory that holds a manifest or that another link
-  leaves. The entry is plugin-wide because the change is to another path, which no target can stand
-  for. The same entry stands for a link that leaves the directory of a C-family, macro or binary
-  target, for a link in the place of a default target directory, and for an Xcode reference to a
-  file that may stand behind a link. A linked manifest or project keeps the unresolved entry of its
-  kind. A link named as a Swift file outside every target that leads to no Swift file is
-  `swift:unmapped-source`; any other link outside the targets raises nothing, since what it leads
-  to is in the graph, or unmapped, by its own path. A run-script phase that names a link proves
-  nothing under `SATS-V0-775`, and `SATS-V0-777` refuses a declaration for it. A link that may lead
-  to a Maestro or Appium file raises the entry of `SATS-V0-010`. Failure mode: one dangling link in
-  a target keeps the whole Swift suite. Known unknowns: how SwiftPM treats each kind of link was
+  directory a Swift file's name, or leads to a manifest, to a directory that holds one or to a
+  directory that another link leaves. The entry is plugin-wide because the change is to another
+  path, which no target can stand for. The same entry stands for:
+  - a link that the target's `sources` and `exclude` leave out and that leads out of a path in its
+    `resources:`. A list that is not made of rule calls with a literal path counts as the whole
+    target directory;
+  - a link that leaves the directory of a C-family, macro or binary target, or that stands in the
+    place of a default target directory;
+  - a C-family file of an Xcode target without Swift sources, when a link stands at, above or below
+    its path, or when the project does not place it and the tree holds any link;
+  - a manifest with a string that goes up with `..` after a component that has the name of a link.
+
+  An Xcode reference with such a `..` counts as one that the project does not place. A linked
+  manifest or project keeps the unresolved entry of its kind. A link named as a Swift file outside
+  every target that leads to no Swift file is `swift:unmapped-source`; any other link outside the
+  targets raises nothing, since what it leads to is in the graph, or unmapped, by its own path. A
+  run-script phase that names a link proves nothing under `SATS-V0-775`, and `SATS-V0-777` refuses a
+  declaration for it. A link that may lead to a Maestro or Appium file raises the entry of
+  `SATS-V0-010`. Failure mode: one dangling link in a target, or one resource link that leads out of
+  its folder, keeps the whole Swift suite. Known unknowns: how SwiftPM treats each kind of link was
   not checked by running it, and two targets of one package that share a file through a link keep
-  the entries of `SATS-V0-765`. Non-goals: hard links. Rollback: raise the entry for every link of
-  the tree.
+  the entries of `SATS-V0-765`. A resource path with no link on it that another target owns raises
+  nothing, as before. Non-goals: hard links. Rollback: raise the entry for every link of the tree.
 - `SATS-V0-795`: (proposed 2026-12-23; V1-5845; delivery experimental) An Xcode target that lists a
   Swift file in a phase other than its compile phase, such as its resources, MUST be reached by a
   change to that file. It does not own the file, since it does not compile it. A folder reference
-  there reaches the target through every Swift file below the folder. Such a reference that names a
-  Swift file and is not resolved MUST raise `swift:xcode-project-unresolved`. Failure mode: a
-  copied folder with many Swift files selects the tests of its target for each of them. Known
-  unknowns: a file that a build rule or a build setting copies. Non-goals: copied files that are not
-  Swift, which no unit owns and which leave a plan `UNKNOWN` as before. Rollback: raise the entry
-  for every Swift file outside a compile phase.
-- `SATS-V0-796`: (proposed 2026-12-23; V1-5845; delivery experimental) An import MUST also add an
-  edge to each Xcode target whose product, by the file name of its `productReference` without the
-  extension, makes a module of the imported name. Two platform targets of one framework share a
-  product name and no target name. Failure mode: two unrelated products of one name get edges from
-  every import of it, which only widens. Known unknowns: a `PRODUCT_NAME` or `PRODUCT_MODULE_NAME`
-  that differs from the product reference, and a project without product references. An import of
-  such a module by a target that declares no dependency on it gets no edge and raises nothing.
-  Non-goals: evaluating build settings. Rollback: drop `makers` from `linkProducts`.
+  there MUST reach the target through every Swift file the source walk lists below the folder. The
+  walk follows no link, so a reference with a link at, above or below its path that leads outside
+  the path MUST also raise `swift:symlinked-source-unattributed`, if a Swift file stands behind the
+  link or the plugin does not know what does. These raise `swift:xcode-project-unresolved`:
+  - a reference to a Swift file that the walk does not list;
+  - a reference that the project does not place in its own directory, unless its `sourceTree` is
+    `BUILT_PRODUCTS_DIR`, `SDKROOT` or `DEVELOPER_DIR`;
+  - a project with a `projectDirPath`, for every file of it.
+
+  Failure mode: a copied folder with many Swift files selects the tests of its target for each of
+  them, and one link out of a copied folder to a Swift file keeps the whole Swift suite. Known
+  unknowns: a file that a build rule, a build setting or a script copies, and a folder that is not
+  Swift in a compile phase. Non-goals: following a link of a copied folder, and copied files that
+  are not Swift, which no unit owns and which leave a plan `UNKNOWN` as before. Rollback: raise the
+  entry for every Swift file outside a compile phase.
+- `SATS-V0-796`: (proposed 2026-12-23; V1-5845; delivery experimental) An import MUST reach each
+  Xcode target that may make the module it names, or leave the plan `UNKNOWN`. A native target may
+  have any of these module names, and an import of one MUST add an edge to it:
+  - the target's name;
+  - the file name of its `productReference`, with and without the extension and a leading `lib`;
+  - each `PRODUCT_NAME`, `PRODUCT_MODULE_NAME` and `SWIFT_MODULE_NAME` of any build configuration of
+    the target or the project, conditional ones included, and of the `.xcconfig` file a
+    configuration names. `$(TARGET_NAME)` stands for the target's name, and `$(PRODUCT_NAME)` in a
+    module name for each product name. An empty value and `$(inherited)` add nothing.
+
+  Names compare as Xcode makes identifiers of them. The names are open when a value holds any other
+  variable; when the product reference holds one and no setting gives a name; when a configuration
+  list or a configuration is missing; when an `.xcconfig` file is not read or includes another; or
+  when a setting changes `TARGET_NAME`, `TARGETNAME` or `MODULEMAP_FILE` or passes `-module-name`.
+  Otherwise they are settled when the product reference, a product name, or a module name without
+  `$(PRODUCT_NAME)` gives one. With none of these they are unstated.
+
+  An Xcode target with an import that some known target answers MUST get an edge to each target with
+  open names. One with an import that no known target answers MUST get an edge to each target with
+  open or unstated names, and, if there is one, bear `swift:xcode-module-unresolved`. `Foundation`,
+  `Swift`, `Testing` and `XCTest` are the toolchain's unless a known target has the name. Where the
+  target or the project sets `SWIFT_MODULE_ALIASES` or passes `-module-alias`, a target with an
+  import gets an edge to every Xcode target and bears the entry. A linked product reaches its makers
+  by the same names, and every target with open names. A directory declared under `SATS-V0-772` is
+  refused when it imports any of these names of a target its reads do not cover, and it depends on
+  every target with open or unstated names.
+
+  Failure modes: two unrelated products of one name get edges from every import of it, and one open
+  name makes each target that imports a system framework bear the entry, both of which only widen.
+  Known unknowns: a name set outside the project files, by a command line, the environment or a
+  script. Non-goals: choosing the configuration that a build uses. Rollback: raise the entry for
+  each import that names no target.
 - `SATS-V0-797`: (proposed 2026-12-23; V1-5845; delivery experimental) Proposed amendment to
   `SATS-V0-764` and `SATS-V0-009`, not accepted. The text of both stands unchanged above, and only
   the owner can change it. `SATS-V0-009` lists "overlapping target membership" as a frontier, and
@@ -674,7 +716,7 @@ Go/Python behavior remain unchanged.
 | `SATS-V0-791` | `seed` in `internal/liveverify/affected/select.go`; `resolvePathImports` and `callerEdges` in `graph.go`; `DriversRunning` in `testselection.go`; `coverageGap` in `uncovered.go`; `WitnessResolves` in `affectedcheck/witness.go`; `changedUnits` and `reach` in `internal/appflows/impact.go` | `TestDriversRunEveryOwnerOfASharedPath_SATSV0791`, `TestEveryOwnerKeepsATest_SATSV0791`, `TestReachFollowsEveryOwner_SATSV0791`, `TestReaderOfASharedPathIsFollowed_SATSV0791`, `TestSharedPathIsCoveredByATestOfAnyOwner_SATSV0791`, `TestSharedPathKeepsEdgesOfEveryUnit_SATSV0791`, `TestSharedPathSelectsTheTestsOfEveryUnit_SATSV0791`, `TestSharedTestFileSelectsEveryTestUnit_SATSV0791`, `TestWitnessResolvesThroughEveryOwner_SATSV0791` |
 | `SATS-V0-792` | `shareMemberships` in `internal/liveverify/affected/swift/shared_membership.go`; `SharedMemberships` in `frontier_reach.go` | `TestImportOfASharedFileResolvesToTheNamedModule_SATSV0792`, `TestSharedFileAcrossBuildSystems_SATSV0792`, `TestSharedFileSelectsTheTestsOfBothTargets_SATSV0792`, `TestSharedTestFileSelectsBothTargets_SATSV0792` |
 | `SATS-V0-793` | `membershipConditions`, `overlapEntry`, `platformCondition` and `sourceSettingsCondition` in `internal/liveverify/affected/swift/shared_membership.go` | `TestNamedOverlapsAreBounded_SATSV0793`, `TestOverlapEntryIsPlainText_SATSV0793`, `TestReadConfigurationFileIsNoCondition_SATSV0793`, `TestSynchronizedFolderKeepsTheWholeSuite_SATSV0793`, `TestSynchronizedFolderWithoutAListingTarget_SATSV0793`, `TestTooManyFilesKeepTheFirstOwner_SATSV0793`, `TestTooManySharedTargetsKeepTheWholeSuite_SATSV0793`, `TestUnprovenSharedMembershipKeepsTheWholeSuite_SATSV0793` |
-| `SATS-V0-794` | `readLinks`, `packageFiles`, `leave`, `report`, `named` and `harnesses` in `internal/liveverify/affected/swift/linked_sources.go`; `Links` and `LinkedPath` in `internal/liveverify/affected/source.go` | `TestLinkBetweenTargetsOfOnePackage_SATSV0794`, `TestLinkInATargetWithoutSwift_SATSV0794`, `TestLinkOutsideEveryTarget_SATSV0794`, `TestLinkOutsideTheTargetSources_SATSV0794`, `TestLinkedDirectoryBelongsToTheTarget_SATSV0794`, `TestLinkedHarness_SATSV0794`, `TestLinkedMainFileMakesAnExecutable_SATSV0794`, `TestLinkedManifestKeepsTheWholeSuite_SATSV0794`, `TestLinkedSourceBelongsToTheTarget_SATSV0794`, `TestPackageBehindALink_SATSV0794`, `TestRunScriptPhaseNamingALink_SATSV0794`, `TestSourceNamesItsLinks_SATSV0794`, `TestUnplacedLinkKeepsTheWholeSuite_SATSV0794`, `TestXcodeReferenceThroughALink_SATSV0794` |
-| `SATS-V0-795` | `observeProject` in `internal/liveverify/affected/swift/swift.go` | `TestCopiedSwiftFileReachesTheTarget_SATSV0795` |
-| `SATS-V0-796` | `linkProducts` in `internal/liveverify/affected/swift/declared_dependencies.go` | `TestImportByProductNameReachesEachMaker_SATSV0796` |
+| `SATS-V0-794` | `readLinks`, `packageFiles`, `leave`, `climbs`, `report`, `named` and `harnesses` in `internal/liveverify/affected/swift/linked_sources.go`; `Links` and `LinkedPath` in `internal/liveverify/affected/source.go` | `TestLinkBetweenTargetsOfOnePackage_SATSV0794`, `TestLinkInATargetWithoutSwift_SATSV0794`, `TestLinkOutsideEveryTarget_SATSV0794`, `TestLinkOutsideTheTargetSources_SATSV0794`, `TestLinkedDirectoryBelongsToTheTarget_SATSV0794`, `TestLinkedHarness_SATSV0794`, `TestLinkedMainFileMakesAnExecutable_SATSV0794`, `TestLinkedManifestKeepsTheWholeSuite_SATSV0794`, `TestLinkedSourceBelongsToTheTarget_SATSV0794`, `TestPackageBehindALink_SATSV0794`, `TestRunScriptPhaseNamingALink_SATSV0794`, `TestSourceNamesItsLinks_SATSV0794`, `TestEveryResourceLinkIsReachedOrUnknown_SATSV0794`, `TestUnplacedLinkKeepsTheWholeSuite_SATSV0794`, `TestXcodeReferenceThroughALink_SATSV0794` |
+| `SATS-V0-795` | `observeProject` and `locateProjectFile` in `internal/liveverify/affected/swift/swift.go`; `hideSwift` in `linked_sources.go` | `TestCopiedSwiftFileReachesTheTarget_SATSV0795`, `TestEveryCopiedLinkIsReachedOrUnknown_SATSV0795`, `TestProjectDirectoryElsewhereIsUnknown_SATSV0795`, `TestUnplacedCopyIsUnknown_SATSV0795` |
+| `SATS-V0-796` | `readModuleSettings`, `names` and `linkModules` in `internal/liveverify/affected/swift/module_names.go`; `linkProducts` in `declared_dependencies.go`; `importDefect` in `unmapped_sources.go` | `TestImportByProductNameReachesEachMaker_SATSV0796`, `TestEveryModuleNameIsReachedOrUnknown_SATSV0796`, `TestUnmatchedImportRaisesTheEntry_SATSV0796`, `TestOpenNameBesideAMatch_SATSV0796`, `TestLinkedProductByItsSetting_SATSV0796`, `TestDeclaredDirectoryImportsAProduct_SATSV0796` |
 | `SATS-V0-797` | `shareMemberships` in `internal/liveverify/affected/swift/shared_membership.go` | the tests of `SATS-V0-792` and `SATS-V0-793`; the owner's decision is open |

@@ -274,7 +274,8 @@ func TestLinkedHarness_SATSV0794(t *testing.T) {
 }
 
 // SATS-V0-794: a package dependency through a link names the package by a path
-// the walk does not have, so a change behind it is never silent.
+// the walk does not have, so a change behind it is never silent. The unresolved
+// package path raised an unknown before links were read too; this keeps it so.
 func TestPackageBehindALink_SATSV0794(t *testing.T) {
 	for name, links := range map[string]map[string]string{
 		"package":        {"One/Local": "../Two"},

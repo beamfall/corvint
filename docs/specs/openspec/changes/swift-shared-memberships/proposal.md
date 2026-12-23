@@ -37,8 +37,11 @@ raised `swift:overlapping-target-membership`. Every change to such a file ran th
 4. A membership that is not proven keeps the whole suite, and its entry names the file, the reason
    and the targets (SATS-V0-793).
 5. A symbolic link gives its target the files it leads to, or keeps the whole suite (SATS-V0-794).
-6. A Swift file that an Xcode target copies reaches the target (SATS-V0-795).
-7. An import by the name of a product reaches each target that makes it (SATS-V0-796).
+6. A Swift file that an Xcode target copies reaches the target, or keeps the whole suite when a link
+   hides it (SATS-V0-795).
+7. An import reaches each Xcode target that may make the module, by any name the project files give
+   it. An import that may mean a target whose name they leave open keeps the plan unknown
+   (SATS-V0-796).
 
 Items 5 to 7 are part of this change because the old overlap entry hid each loss: it kept the whole
 suite selected for files that the plugin never attributed.
@@ -61,6 +64,8 @@ suite selected for files that the plugin never attributed.
 - One source setting on a single target makes every shared file of that project unproven.
 - A count over a limit keeps the whole suite.
 - A link that the plugin cannot place keeps the whole suite.
+- One Xcode target with an open module name leaves each plan unknown that reaches an Xcode target
+  with an import no known target answers, such as one of a system framework.
 
 ## Acceptance evidence
 

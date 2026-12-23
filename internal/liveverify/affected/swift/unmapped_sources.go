@@ -9,6 +9,7 @@ import (
 	"io/fs"
 	"path"
 	"regexp"
+	"slices"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -136,7 +137,7 @@ func readUnmappedDeclaration(root *affected.Source, unmapped []string, modules m
 			if err != nil {
 				return refuse("unreadable source")
 			}
-			if defect := importDefect(string(text), reads, modules); defect != "" {
+			if defect := importDefect(string(text), imports, modules); defect != "" {
 				return refuse(defect)
 			}
 		}
@@ -192,10 +193,10 @@ var (
 const importName = `(?:[\p{L}_][\p{L}\p{N}_]*|\x60[^\x60]+\x60)`
 
 // importDefect returns why text cannot stand under reads: it imports a module
-// of the repository that reads omits, or holds an import this cannot read
-// whole. It reads the raw and the masked text, each statement of a `;` line on
-// its own, so neither a quote the mask misreads nor a comment hides an import.
-func importDefect(text string, reads map[string]bool, modules map[string][]string) string {
+// with a unit that covered lacks, or holds an import this cannot read whole. It
+// reads the raw and the masked text, each statement of a `;` line on its own,
+// so neither a quote the mask misreads nor a comment hides an import.
+func importDefect(text string, covered map[string]bool, modules map[string][]string) string {
 	lines := func(text string) []string {
 		return strings.FieldsFunc(text, func(char rune) bool { return char == ';' || char == '\n' || char == '\r' })
 	}
@@ -206,8 +207,9 @@ func importDefect(text string, reads map[string]bool, modules map[string][]strin
 			defect = "unreadable import"
 			return
 		}
-		for module := range modules {
-			if !reads[module] && moduleIdentifier(module) == moduleIdentifier(strings.Trim(match[1], "`")) {
+		for module, units := range modules {
+			if moduleIdentifier(module) == moduleIdentifier(strings.Trim(match[1], "`")) &&
+				slices.ContainsFunc(units, func(id string) bool { return !covered[id] }) {
 				defect = "undeclared import"
 			}
 		}
