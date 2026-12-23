@@ -45,7 +45,7 @@ func (cfg UnitConfig) runTestFiles(ctx context.Context, outputFile string, timeo
 			return Receipt{}, err
 		}
 		ran := cfg.ranFiles(names, requested)
-		receipt.Selection = &FileSelection{Requested: requested, Ran: ran}
+		receipt.Selection = &FileSelection{Requested: requested, Ran: ran, Coverage: jstestreceipt.CoverageNotMeasured}
 		if failure := receipt.Infrastructure; failure != nil {
 			switch failure.Reason {
 			case "report-not-written", "report-unparseable", "no-suites-collected":

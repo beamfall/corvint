@@ -358,9 +358,14 @@ type ApplicationHealth struct {
 // FileSelection records a Vitest run asked to execute only its named test files. Paths are
 // slash-separated and relative to the run directory. Exact is true only when the files that
 // ran are the requested ones; otherwise Reason says why the full command ran or the run failed.
+// Coverage is CoverageNotMeasured for a run of the named files alone (STR-V0-8767).
 type FileSelection struct {
 	Requested []string `json:"requested"`
 	Ran       []string `json:"ran"`
 	Exact     bool     `json:"exact"`
 	Reason    string   `json:"reason,omitempty"`
+	Coverage  string   `json:"coverage,omitempty"`
 }
+
+// CoverageNotMeasured is the FileSelection coverage of a run started with coverage turned off.
+const CoverageNotMeasured = "NOT_MEASURED"

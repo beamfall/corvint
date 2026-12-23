@@ -8,24 +8,28 @@ import (
 	"path"
 	"slices"
 
+	"github.com/Beamfall/corvint/internal/jstestreceipt"
 	"github.com/Beamfall/corvint/internal/testduration"
 )
 
 // FileSelection is a Vitest provider invocation's record of its selected test files
 // (STR-V0-8764): repository-relative paths, whether exactly those files ran, and why not.
+// Coverage is NOT_MEASURED when the provider says that it turned coverage off (STR-V0-8767).
 type FileSelection struct {
-	Exact  bool     `json:"exact"`
-	Files  []string `json:"files"`
-	Reason string   `json:"reason,omitempty"`
+	Exact    bool     `json:"exact"`
+	Files    []string `json:"files"`
+	Reason   string   `json:"reason,omitempty"`
+	Coverage string   `json:"coverage,omitempty"`
 }
 
 // selectionDocument is the part of the provider's document that says which files ran.
 type selectionDocument struct {
 	Receipt *struct {
 		Selection *struct {
-			Exact  bool     `json:"exact"`
-			Ran    []string `json:"ran"`
-			Reason string   `json:"reason"`
+			Exact    bool     `json:"exact"`
+			Ran      []string `json:"ran"`
+			Reason   string   `json:"reason"`
+			Coverage string   `json:"coverage"`
 		} `json:"selection"`
 	} `json:"receipt"`
 }
@@ -65,6 +69,10 @@ func providerResult(planned Planned, exit int, capture *providerCapture, out io.
 	}
 
 	reported := receipt.Selection
+	if reported.Coverage == jstestreceipt.CoverageNotMeasured {
+		selection.Coverage = reported.Coverage
+		_, _ = fmt.Fprintf(out, "%s: ran the selected files alone: coverage and its thresholds were not measured\n", name)
+	}
 	dir, _ := providerDir(planned.Argv)
 	ran := map[string]bool{}
 	for _, file := range reported.Ran {

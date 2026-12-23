@@ -112,7 +112,7 @@ func TestSTRV08760RunsOnlyTheNamedFiles(t *testing.T) {
 		t.Fatalf("runs %q, want %q", got, want)
 	}
 	files := []string{"src/a.test.ts", "src/b.test.ts"}
-	if want := (&FileSelection{Requested: files, Ran: files, Exact: true}); !reflect.DeepEqual(receipt.Selection, want) {
+	if want := (&FileSelection{Requested: files, Ran: files, Exact: true, Coverage: "NOT_MEASURED"}); !reflect.DeepEqual(receipt.Selection, want) {
 		t.Fatalf("selection %+v, want %+v", receipt.Selection, want)
 	}
 	if receipt.Infrastructure != nil || len(receipt.Tests) != 3 || len(receipt.Identity.TestFileDigests) != 2 {
@@ -155,6 +155,9 @@ func TestSTRV08762FilteredRunMeasuresNoCoverage(t *testing.T) {
 	}
 	if !slices.Contains(receipt.Identity.Argv, "--coverage.enabled=false") {
 		t.Errorf("identity argv %q does not turn coverage off", receipt.Identity.Argv)
+	}
+	if receipt.Selection.Coverage != "NOT_MEASURED" {
+		t.Errorf("selection coverage %q, want NOT_MEASURED", receipt.Selection.Coverage)
 	}
 	if full := vitestArgv("out.json", nil); slices.ContainsFunc(full, func(word string) bool { return strings.Contains(word, "coverage") }) {
 		t.Errorf("full argv %q changes coverage", full)

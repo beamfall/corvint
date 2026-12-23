@@ -978,6 +978,17 @@ two requirements make its version name its content and make each receipt carry i
   `TestSTRV08766ReachedModulelessGoTestStaysFull` in `cmd/corvint`.
   Rollback: drop `testReleasesUnboundedOutsideModule`.
 
+- `STR-V0-8767`: (proposed 2026-12-23; V1-5270; delivery experimental; amends STR-V0-8763) The
+  `selection` of a filtered Vitest run SHALL carry `coverage`: `NOT_MEASURED`, because
+  STR-V0-8762 turns coverage off. `corvint test` SHALL copy it to the `selection` of the
+  invocation and print one line that says coverage and its thresholds were not measured. The
+  member is absent when the full command gave the result.
+  Non-goals: measuring coverage of a part of the suite; a new outcome or exit code.
+  Failure modes: a provider that does not report the member prints no line.
+  Acceptance evidence: `TestSTRV08762FilteredRunMeasuresNoCoverage` in `internal/jstestprovider`
+  and `TestSTRV08764SelectionOutcomes` in `internal/sessiontest`.
+  Rollback: as STR-V0-8760.
+
 - `STR-V0-8741`: (proposed 2026-12-22; V1-5598; delivery experimental; amends `RNC-V1-013`) The
   `RNC-V1-013` scenario of an adopter repository that has only the old file SHALL gain one outcome:
   `corvint test` names the ignored file and the exact migration (`STR-V0-8740`). The file stays
@@ -1346,6 +1357,7 @@ CI immediately (AFP-V0-030). Removing the command removes no other capability.
 | STR-V0-8764 | `providerResult` in `internal/sessiontest/provider_files.go`; `Invocation` in `run.go` | `internal/sessiontest/provider_files_test.go` TestSTRV08764SelectionOutcomes, TestSTRV08764FullRunTimeIsNotTheFilesTime |
 | STR-V0-8765 | `selectedTier` in `internal/sessiontest/effect.go` | `internal/sessiontest/provider_files_test.go` TestSTRV08765IncompleteSelectionRunsTheDeclaredCommand |
 | STR-V0-8766 | `testReleasesUnboundedOutsideModule` in `cmd/corvint/test.go` | `cmd/corvint/outside_module_strv08766_unix_test.go` TestSTRV08766UnboundedModulelessGoTestIsLeftOut, TestSTRV08766ReachedModulelessGoTestStaysFull |
+| STR-V0-8767 | `runTestFiles` in `internal/jstestprovider/unit_files.go`; `providerResult` in `internal/sessiontest/provider_files.go` | `internal/jstestprovider/unit_files_test.go` TestSTRV08762FilteredRunMeasuresNoCoverage; `internal/sessiontest/provider_files_test.go` TestSTRV08764SelectionOutcomes |
 | STR-V0-8741 | as STR-V0-8740 | as STR-V0-8740 |
 | STR-V0-8742 | as STR-V0-8740 | as STR-V0-8740 |
 | STR-V0-5802 | `internal/sessiontest/gouniverse.go`; `Runner.confirmUniverse`, `Runner.Execute` and `Finish` in `internal/sessiontest/run.go`; `Verify` in `internal/sessiontest/verify.go`, both through `untestedGo`; `testWriteReceipt` and `runTestVerifyShards` in `cmd/corvint/test.go`; `receiptOutcomes` in `internal/runevidence/record.go` | `internal/sessiontest/excluded_packages_unix_test.go` TestSTRV05802ExcludedPackagesDoNotEndTheRun, TestSTRV05802OnlyExcludedUnits, TestSTRV05802OnlyExcludedUnitsPerShard, TestSTRV05802DeclaredGoSuite, TestSTRV05802DeclaredGoSuiteWithoutPackages, TestSTRV05802DeclaredTagsDecideTheExclusion, TestSTRV05802OtherDifferencesStillRefuse (real `go`); `cmd/corvint/test_excluded_packages_unix_test.go` TestSTRV05802CLIExcludedPackage (bound run, receipt, verify-shards), TestSTRV05802CLIFullRunTestsNothing, TestSTRV05802CLIVerifyListsReceiptExclusions; `internal/runevidence/store_test.go` TestRVDV1006RowsFromBothProfiles (never a pass) |

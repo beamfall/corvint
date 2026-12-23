@@ -80,10 +80,10 @@ parsed outcomes contain no `failed` or `infrastructure` entry at all and the pro
 exited nonzero, the run sets the run-level `exit-status-unexplained` failure rather than publish an
 all-passed receipt (`internal/jstestprovider/runner.go:unexplainedNonzeroExit`).
 
-With `--only-test-files` the command also gets the `--test-file` files as positional filters, and
-runs again without them when the report does not list exactly those files
-(`internal/jstestprovider/unit_files.go`; STR-V0-8760 to STR-V0-8763 in
-`docs/specs/session-test-runner-v0.md`).
+With `--only-test-files` the command also gets `--coverage.enabled=false` and the `--test-file`
+files as positional filters, and runs again without either when the report does not list exactly
+those files (`internal/jstestprovider/unit_files.go`; STR-V0-8760 to STR-V0-8763 and STR-V0-8767
+in `docs/specs/session-test-runner-v0.md`).
 
 ### 2.2 E2E path (Playwright)
 
@@ -137,7 +137,8 @@ A `Receipt` (`internal/jstestprovider/receipt.go`) binds:
   paths in run order (AFU-V1-012); each attempt passes the run-evidence hygiene and the product
   secret screen (AFU-V1-038). A `corvint-playwright-external` profile refuses this member.
 - `selection`: only on a Vitest run with `--only-test-files`: the `requested` files, the files that
-  `ran`, whether they are `exact`ly the same, and otherwise the `reason` (STR-V0-8763).
+  `ran`, whether they are `exact`ly the same, and otherwise the `reason` (STR-V0-8763), and
+  `coverage`, `NOT_MEASURED` for a run of those files alone (STR-V0-8767).
 - `infrastructure`: set only when the run itself could not produce a real test observation (runner
   crash, timeout, output overflow, unparseable report, no suites collected). A per-test `failed`
   state is never routed through this field.

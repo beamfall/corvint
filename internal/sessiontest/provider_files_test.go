@@ -51,6 +51,12 @@ func TestSTRV08764SelectionOutcomes(t *testing.T) {
 			outcomes:  []string{OutcomePass, OutcomePass},
 			selection: &FileSelection{Exact: true, Files: files},
 		},
+		"a run without coverage says so": {
+			document:  selectionReceipt(`{"requested": ["src/a.test.ts", "src/b.test.ts"], "ran": ["src/a.test.ts", "src/b.test.ts"], "exact": true, "coverage": "NOT_MEASURED"}`, passed...),
+			outcomes:  []string{OutcomePass, OutcomePass},
+			selection: &FileSelection{Exact: true, Files: files, Coverage: "NOT_MEASURED"},
+			output:    "provider vitest: ran the selected files alone: coverage and its thresholds were not measured\n",
+		},
 		"the full command ran and the reason is kept": {
 			document:  selectionReceipt(`{"requested": ["src/a.test.ts", "src/b.test.ts"], "ran": ["src/a.test.ts", "src/b.test.ts", "src/c.test.ts"], "exact": false, "reason": "the file filters ran src/c.test.ts, which was not named"}`, passed...),
 			outcomes:  []string{OutcomePass, OutcomePass},
