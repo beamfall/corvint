@@ -32,7 +32,7 @@ func readsIndex(t *testing.T, observed bool) *linecov.Index {
 		load.observe([]string{"lib/boot.rb"}, []string{"."})
 	}
 	run := &Run{
-		Runner:   "ruby 3.3.8 minitest 5.27.0 coverage=lines,methods,reads",
+		Runner:   "ruby 3.3.8 minitest 5.27.0 coverage=lines,methods,reads,launches",
 		isolated: true,
 		files:    map[string]fileShape{"lib/a.rb": {Lines: []int32{1, 2, 3, 5, 7, 11, 12}, Methods: []span{x, unused}}},
 		Outcomes: []Outcome{
@@ -137,7 +137,7 @@ func TestLPCVV7643RefusesAnIndexWithoutReads(t *testing.T) {
 	called, calledSource := linesEdit(3, false, "    :other")
 	uncalled, uncalledSource := linesEdit(12, false, "    :other")
 	recorded := ix.Runner
-	for _, runner := range []string{"ruby 3.3.8 minitest 5.27.0 coverage=lines,methods", "ruby 3.3.8", ""} {
+	for _, runner := range []string{"ruby 3.3.8 minitest 5.27.0 coverage=lines,methods", "ruby 3.3.8 minitest 5.27.0 coverage=lines,methods,reads", "ruby 3.3.8", ""} {
 		ix.Runner = runner
 		for i, e := range []linecov.Effect{
 			Analyze(ix, []linecov.FileDiff{called}),

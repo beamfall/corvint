@@ -301,7 +301,7 @@ func reachIndex(t *testing.T) *linecov.Index {
 		records = append(records, test("RTest#test_"+c.name, "lib/q.rb", []int32{def + 1, def + 5}, method))
 	}
 	run := &Run{
-		Runner:   "ruby 3.3.8 minitest 5.27.0 coverage=lines,methods,reads",
+		Runner:   "ruby 3.3.8 minitest 5.27.0 coverage=lines,methods,reads,launches",
 		isolated: true,
 		files:    map[string]fileShape{"lib/r.rb": shape, "lib/q.rb": percent},
 		records:  records,
@@ -732,7 +732,7 @@ func beyondIndex(t *testing.T, path string) *linecov.Index {
 	t.Helper()
 	a := span{3, 2, 6, 5}
 	run := &Run{
-		Runner:   "ruby 3.3.8 minitest 5.27.0 coverage=lines,methods,reads",
+		Runner:   "ruby 3.3.8 minitest 5.27.0 coverage=lines,methods,reads,launches",
 		isolated: true,
 		files:    map[string]fileShape{path: {Lines: []int32{1, 2, 3, 4}, Methods: []span{a}}},
 		records: []record{

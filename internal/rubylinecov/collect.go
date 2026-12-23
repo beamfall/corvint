@@ -301,10 +301,11 @@ func readDump(path string) (*dump, error) {
 }
 
 // runnerCoverage ends the runner identity of an index whose collector recorded
-// the files each test read. An older index ends in "coverage=lines,methods":
-// its missing reads mean unrecorded, never that no test read a file
+// the files each test read and joined only the launches it could observe
+// whole. An older index ends in "coverage=lines,methods", with or without
+// ",reads": its missing reads mean unrecorded, never that no test read a file
 // (LPCV-V0-7643).
-const runnerCoverage = "coverage=lines,methods,reads"
+const runnerCoverage = "coverage=lines,methods,reads,launches"
 
 // unrecordedReads is the reason ix is no evidence for a selection, or "".
 func unrecordedReads(ix *linecov.Index) string {
@@ -374,36 +375,49 @@ func read(dir string) (*Run, error) {
 		if err != nil {
 			return nil, err
 		}
-		launches = append(launches, d.launches...)
+		// Everything a subprocess did belongs to the test that started it. Its
+		// own sequence numbers, when a fork runs tests itself, name others.
+		test := ""
+		if d.start != nil {
+			test = d.start.Test
+		}
+		// Only a suite process closes with a framework event: this one replaced
+		// itself, and its successor kept the dump.
+		replaced := d.framework != nil
+		for _, e := range d.launches {
+			if replaced && strings.HasPrefix(e.Launch, "suite-") {
+				completed[e.Launch] = true
+			}
+			e.Test = test
+			launches = append(launches, e)
+		}
 		for _, e := range d.unobserved {
 			if e.Kind == "launch-cancel" {
 				completed[e.Launch] = true
 			} else {
-				incomplete[e.Test] = unobserved(e)
+				incomplete[test] = unobserved(e)
 			}
-		}
-		test := ""
-		if d.start != nil {
-			test = d.start.Test
 		}
 		if !d.done || d.start == nil {
 			incomplete[test] = "a subprocess wrote no completion marker"
 			continue
 		}
-		if d.start.Ruby != suite.start.Ruby {
+		if d.start.Ruby != suite.start.Ruby && !replaced {
 			incomplete[test] = "a subprocess ran Ruby " + d.start.Ruby
 		}
 		if d.start.Launch != "" {
 			completed[d.start.Launch] = true
 		}
 		mergeShapes(run.files, d.files)
-		for _, e := range d.child {
-			target := bySeq[e.Test]
-			if e.Test == "load" || e.Test == "" {
-				target = &load
-			}
-			if target != nil {
-				target.add(e)
+		target := bySeq[test]
+		if test == "load" || test == "" {
+			target = &load
+		}
+		for _, events := range [][]event{d.load, d.tests, d.child} {
+			for _, e := range events {
+				if target != nil {
+					target.add(e)
+				}
 			}
 		}
 	}

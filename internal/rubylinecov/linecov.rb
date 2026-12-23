@@ -13,33 +13,62 @@
 # outside any test (loading, before(:all) hooks) is the "load" bucket. Every
 # other process, a subprocess or a fork, inherits CORVINT_LINECOV_TEST, the
 # sequence number of the test running when it started, and dumps its whole
-# coverage under that test at exit. A fork, spawn or system launch carries a
-# token the child's completed dump must join.
+# coverage under that test at exit.
+#
+# A launch is observed only when its own process is: a fork, or a spawn or
+# system of this Ruby by program and arguments, without a shell and without a
+# redirection. It carries a token that the completed dump of the process this
+# one started must join; a process further down cannot. Every other launch is
+# an unobserved child, whatever Ruby processes run beneath it.
 #
 # A process that replaces itself through exec (bundle exec, a wrapper script)
 # writes its dump first, since exec skips at_exit. An exec that fails (a
-# missing command) drops the dump's closing lines and keeps collecting.
+# missing command) drops the dump's closing lines and keeps collecting. The
+# dump of a process that replaced itself with the suite is kept as a child's:
+# what it ran and read counts as load-time code.
 #
 # Coverage proves execution, not filesystem reads (LPCV-V0-952), so each
 # window also reports the repository files it opened ("reads") and the
 # directories it listed ("listings"): File and IO opens and reads, Dir
-# listings and globs, and the parsers that read a path themselves. A read no
-# hook can see keeps its test whole instead: a command opened as a pipe is an
-# unobserved child, and Prism loaded inside a test is an unobserved read.
+# listings and globs, ARGF, and the parsers that read a path themselves. A
+# read no hook can name keeps its test whole instead: a command opened as a
+# pipe is an unobserved child, and a directory opened by descriptor, a method
+# of Kernel reached around its hook and a started Ractor, whose calls no hook
+# may note, are unobserved reads.
 #
 # It writes JSON lines by hand rather than requiring json, so it never
 # activates a gem version the project's bundle pins differently.
 require 'coverage'
+require 'rbconfig'
 
 module CorvintLinecov
   DIR = ENV['CORVINT_LINECOV_DIR']
   # The root as given and as resolved: a require_relative path is resolved,
   # a -I one is not.
   ROOTS = [ENV['CORVINT_LINECOV_ROOT'].to_s].flat_map do |root|
-    [root, (File.realpath(root) rescue root)].map { |r| File.join(r, '') }
-  end.uniq
+    [root, (File.realpath(root) rescue root)].map { |r| File.join(r, '').freeze }
+  end.uniq.freeze
   OWNER = ENV['CORVINT_LINECOV_OWNER']
   SUITE = OWNER.nil? || OWNER == Process.pid.to_s
+  MAIN = defined?(Ractor) ? Ractor.current : nil
+  # Its own generator, so collecting never moves the sequence a test seeded.
+  IDS = Random.new
+
+  # Prism's file entry points, hooked when its module opens, before it defines
+  # them; observe_prism reports any other.
+  PRISM = %i[parse_file parse_file_comments parse_file_success? parse_file_failure? parse_lex_file lex_file dump_file profile_file].freeze
+  # The launch options that open no file.
+  PLAIN = %i[chdir close_others exception new_pgroup pgroup umask unsetenv_others].freeze
+  KERNEL = [Kernel, Kernel.singleton_class, Process.singleton_class, IO.singleton_class].freeze
+  # What the call trace acts on, by method name.
+  TRACED = {
+    **(ARGF.class.instance_methods(false) - %i[argv inspect to_s]).to_h { |name| [name, :argf] },
+    **%i[load eval class_eval module_eval instance_eval].to_h { |name| [name, :load] },
+    **%i[spawn system exec fork _fork popen getpty ` open].to_h { |name| [name, :kernel] },
+    new: :ractor
+  }.freeze
+  NAME = Module.instance_method(:name)
+  INSPECT = Module.instance_method(:inspect)
 
   @files = {}
   @relatives = {}
@@ -50,7 +79,9 @@ module CorvintLinecov
   @forked = false
   @reads = {}
   @listings = {}
-  @prism = false
+  @prism = []
+  @notes = []
+  @expected = {}.compare_by_identity
 
   class << self
     attr_reader :framework
@@ -58,23 +89,83 @@ module CorvintLinecov
     def start
       ENV['CORVINT_LINECOV_OWNER'] = Process.pid.to_s if SUITE
       ENV['CORVINT_LINECOV_TEST'] ||= 'load'
-      name = SUITE ? 'suite' : "child-#{Process.pid}-#{rand(1 << 32)}"
-      @out = File.open(File.join(DIR, "#{name}.jsonl"), 'w')
+      suite = File.join(DIR, 'suite.jsonl')
+      File.rename(suite, child_dump) if SUITE && OWNER && File.exist?(suite)
+      @out = File.open(SUITE ? suite : child_dump, 'w')
       @out.sync = true
       @pid = Process.pid
-      emit('kind' => 'start', 'ruby' => RUBY_VERSION, 'pid' => Process.pid, 'test' => ENV['CORVINT_LINECOV_TEST'], 'launch' => ENV['CORVINT_LINECOV_LAUNCH'])
+      emit('kind' => 'start', 'ruby' => RUBY_VERSION, 'pid' => Process.pid, 'test' => ENV['CORVINT_LINECOV_TEST'], 'launch' => launched)
       skip_outside
       Coverage.start(lines: true, methods: true)
       at_exit { finish }
-      [Object, Kernel.singleton_class, Process.singleton_class, IO.singleton_class].each { |m| m.prepend(ExecHook) }
+      observe_launches
       observe_reads
-      @loads = TracePoint.new(:call, :c_call) do |tp|
-        if [:load, :eval, :class_eval, :module_eval, :instance_eval].include?(tp.method_id) && @current
-          @dynamic_load = true
-        end
-      end
-      @loads.enable
+      noting { note_read($PROGRAM_NAME) } unless SUITE
+      @trace = TracePoint.new(:call, :c_call) { |tp| (kind = TRACED[tp.method_id]) && traced(kind, tp) }
+      @trace.enable
       watch if SUITE
+    end
+
+    def child_dump
+      File.join(DIR, "child-#{Process.pid}-#{IDS.rand(1 << 48)}.jsonl")
+    end
+
+    # launched is the token of the launch that started this process. The token
+    # names the process that launched it, so a process further down, which only
+    # inherited the variable, has none.
+    def launched
+      token = ENV['CORVINT_LINECOV_LAUNCH']
+      token if token && token[/\d+/] == Process.ppid.to_s
+    end
+
+    # foreign is true in a Ractor other than the main one, where no hook may
+    # touch the collector's state; the trace reported the Ractor when it began.
+    def foreign
+      MAIN && !MAIN.equal?(Ractor.current)
+    end
+
+    # window names the test running now, or "load".
+    def window
+      @current ? @current.first.to_s : ENV['CORVINT_LINECOV_TEST']
+    end
+
+    def unobserved(kind)
+      emit('kind' => "unobserved-#{kind}", 'test' => window)
+    end
+
+    # traced acts on a call the trace saw: one that may run load-time code, one
+    # that reads the files ARGF names, a new Ractor, or a launch or open that no
+    # hook announced through expect (Kernel's own method bound to an object
+    # that is no Object). PTY has no hook: each of its launches is unobserved.
+    def traced(kind, call)
+      owner = call.defined_class
+      case kind
+      when :load
+        @dynamic_load = true if @current
+      when :argf
+        noting { call.self.argv.each { |path| note_read(path) } } if owner.equal?(ARGF.class)
+      when :ractor
+        unobserved('read') if MAIN && owner.equal?(Ractor.singleton_class)
+      when :kernel
+        return unobserved('child') if %w[PTY #<Class:PTY>].include?(INSPECT.bind_call(owner))
+        # IO.open takes a descriptor, and File.open goes through File#initialize.
+        return if call.method_id == :open ? !KERNEL.first(2).include?(owner) : !KERNEL.include?(owner)
+        if @expected[Thread.current] == call.method_id
+          # A library that overrides Process._fork makes fork call it (Ruby 3.1).
+          return expect(call.method_id == :fork && forks_through_ruby? ? :_fork : nil)
+        end
+
+        unobserved(call.method_id == :open ? 'read' : 'child')
+      end
+    end
+
+    # expect tells the trace that a hook has dealt with the call to come.
+    def expect(name)
+      name ? @expected[Thread.current] = name : @expected.delete(Thread.current)
+    end
+
+    def forks_through_ruby?
+      Process.respond_to?(:_fork) && !Process.method(:_fork).source_location.nil?
     end
 
     # skip_outside compiles each required file outside the root without
@@ -146,9 +237,12 @@ module CorvintLinecov
     end
 
     def begin_test
-      observe_prism
+      own_dump
+      unobserved('read') if observe_prism
       take('load') if @current.nil?
       @dynamic_load = false
+      # A Ractor an earlier test started may read during this one.
+      @shared = MAIN && Ractor.count > 1
       @seq += 1
       ENV['CORVINT_LINECOV_TEST'] = @seq.to_s
       @current = [@seq, $LOADED_FEATURES.size, Process.clock_gettime(Process::CLOCK_MONOTONIC, :nanosecond)]
@@ -163,7 +257,7 @@ module CorvintLinecov
       seq, features, began = @current
       @current = nil
       ENV['CORVINT_LINECOV_TEST'] = 'load'
-      emit('kind' => 'unobserved-read', 'test' => seq.to_s) if observe_prism
+      emit('kind' => 'unobserved-read', 'test' => seq.to_s) if observe_prism || @shared
       take('test', 'seq' => seq, 'package' => relative(package.to_s) || package.to_s, 'name' => name.to_s,
                    'status' => status, 'loaded' => @dynamic_load || ($LOADED_FEATURES[features..] || []).any? { |f| relative(f) },
                    'elapsed_ns' => Process.clock_gettime(Process::CLOCK_MONOTONIC, :nanosecond) - began)
@@ -179,6 +273,17 @@ module CorvintLinecov
       emit(event)
     end
 
+    # observe_launches prepends the launch hooks where Ruby defines the
+    # methods, private on Object as Kernel's are.
+    def observe_launches
+      [Kernel, Process, IO].each { |m| m.singleton_class.prepend(launches(m.public_methods)) }
+      Object.prepend(launches(Object.private_instance_methods).tap { |m| m.send(:private, *m.instance_methods) })
+    end
+
+    def launches(names)
+      ExecHook.dup.tap { |m| (m.instance_methods - names).each { |name| m.send(:remove_method, name) } }
+    end
+
     # observe_reads hooks the calls that open a file or list a directory by
     # name. File#initialize serves File.new, File.open, Kernel#open and every
     # library that opens through them (Pathname, YAML, CSV, FileUtils); the
@@ -187,50 +292,83 @@ module CorvintLinecov
       read = ->(args) { note_read(args.first) }
       list = ->(args) { note_listing(args.first) }
       source = ->(args) { name = path_name(args.first) and (piped(name) || note_read(name)) }
-      pipe = ->(args) { path_name(args.first) and piped(args.first) }
+      pipe = lambda do |args|
+        name = path_name(args.first) and piped(name)
+      ensure
+        expect(:open)
+      end
       # Any other source is a reader whose own methods copy_stream calls.
       copy = ->(args) { source.call(args) if args.first.is_a?(String) || args.first.respond_to?(:to_path) }
-      IO.singleton_class.prepend(observer(%i[read binread readlines foreach sysopen], source))
-      IO.singleton_class.prepend(observer(%i[copy_stream], copy))
-      File.prepend(observer(%i[initialize], read))
-      IO.prepend(observer(%i[reopen], read))
-      Dir.singleton_class.prepend(observer(%i[glob []], ->(args) { note_glob(args) }))
-      Dir.singleton_class.prepend(observer(%i[open children entries each_child foreach empty?], list))
-      Dir.prepend(observer(%i[initialize], list))
-      Kernel.singleton_class.prepend(observer(%i[open], pipe))
-      # Private as Kernel#open is, so no object starts to respond to open.
-      Object.prepend(observer(%i[open], pipe).tap { |m| m.send(:private, :open) })
+      observe(IO.singleton_class, %i[read binread readlines foreach sysopen], source)
+      observe(IO.singleton_class, %i[copy_stream], copy)
+      observe(File, %i[initialize], read)
+      # A tracked file linked or moved to another name is read through it.
+      observe(File.singleton_class, %i[link rename], read)
+      observe(IO, %i[reopen], read)
+      observe(Dir.singleton_class, %i[glob []], ->(args) { note_glob(args) })
+      observe(Dir.singleton_class, %i[open children entries each_child foreach empty?], list)
+      observe(Dir.singleton_class, %i[for_fd fchdir], ->(_) { unobserved('read') })
+      observe(Dir, %i[initialize], list)
+      observe(Kernel.singleton_class, %i[open], pipe)
+      observe(Object, %i[open], pipe)
       if defined?(RubyVM::AbstractSyntaxTree)
-        RubyVM::AbstractSyntaxTree.singleton_class.prepend(observer(%i[parse_file], read))
+        observe(RubyVM::AbstractSyntaxTree.singleton_class, %i[parse_file], read)
+        observe(RubyVM::AbstractSyntaxTree.singleton_class, %i[of], ->(args) { note_source(args.first) })
       end
       if defined?(RubyVM::InstructionSequence)
-        RubyVM::InstructionSequence.singleton_class.prepend(observer(%i[compile_file], read))
+        observe(RubyVM::InstructionSequence.singleton_class, %i[compile_file compile_file_prism compile_file_parsey], read)
       end
+      observe_prism
+      @modules = TracePoint.new(:class) { |tp| hook_prism(PRISM) if NAME.bind_call(tp.self) == 'Prism' && @prism.empty? }
+      @modules.enable
     end
 
-    # observe_prism hooks Prism's file entry points, which read in C, once
-    # Prism is loaded, and reports whether this call hooked them: a test
-    # during which Prism loaded may have read through it unseen.
-    def observe_prism
-      return false if @prism || !defined?(::Prism) || !::Prism.respond_to?(:parse_file)
+    def hook_prism(names)
+      @prism += names
+      ::Prism.singleton_class.prepend(observer(::Prism.singleton_class, names, ->(args) { note_read(args.first) }))
+    end
 
-      @prism = true
-      ::Prism.singleton_class.prepend(observer(::Prism.singleton_methods.grep(/_file/), ->(args) { note_read(args.first) }))
-      true
+    # observe_prism hooks each file entry point of a loaded Prism that is not
+    # hooked yet, and reports whether there was one: the window may have read
+    # through it unseen.
+    def observe_prism
+      return false if Object.autoload?(:Prism) || !defined?(::Prism) || !::Prism.respond_to?(:parse_file)
+
+      names = ::Prism.singleton_methods.grep(/_file/) - @prism
+      hook_prism(names) unless names.empty?
+      !names.empty?
+    end
+
+    # observe prepends an observer for those of names that target defines.
+    def observe(target, names, note)
+      names = names.select { |name| target.method_defined?(name) || target.private_method_defined?(name) }
+      target.prepend(observer(target, names, note))
     end
 
     # observer returns a module whose methods note their arguments and pass
-    # the call on unchanged.
-    def observer(names, note)
+    # the call on unchanged, each with the visibility and the number of
+    # required arguments the target's own has. They are defined from text: a
+    # method defined from a block may not be called in another Ractor.
+    def observer(target, names, note)
+      @notes << note
+      id = @notes.size - 1
       Module.new do
         names.each do |name|
-          define_method(name) do |*args, &block|
-            CorvintLinecov.noting { note.call(args) }
-            super(*args, &block)
-          end
-          ruby2_keywords(name) if respond_to?(:ruby2_keywords, true)
+          hidden = target.private_method_defined?(name)
+          kinds = hidden || target.method_defined?(name) ? target.instance_method(name).parameters.map(&:first) : [:rest]
+          args = kinds.count(:req).times.map { |i| "arg#{i}" }
+          rest = kinds.any? { |kind| kind != :req }
+          args << '*rest' if rest
+          args = args.join(', ')
+          module_eval("def #{name}(#{args}, &block); CorvintLinecov.note(#{id}, [#{args}]); super(#{args}, &block); end", __FILE__, __LINE__)
+          ruby2_keywords(name) if rest
+          private(name) if hidden
         end
       end
+    end
+
+    def note(id, args)
+      noting { @notes[id].call(args) } unless foreign
     end
 
     # noting never lets a note fail the call it observes: a name it cannot
@@ -238,17 +376,23 @@ module CorvintLinecov
     def noting
       yield
     rescue StandardError
-      emit('kind' => 'unobserved-read', 'test' => ENV['CORVINT_LINECOV_TEST'])
+      unobserved('read')
     end
 
     # piped reports a command opened as a pipe ("|command"), which Ruby
     # starts without calling popen.
     def piped(name)
-      name = name.to_str if !name.is_a?(String) && name.respond_to?(:to_str)
-      return false unless name.is_a?(String) && name.start_with?('|')
+      return false unless name.start_with?('|')
 
-      emit('kind' => 'unobserved-child', 'test' => ENV['CORVINT_LINECOV_TEST'])
+      unobserved('child')
       true
+    end
+
+    # note_source records the file a method, a proc or a backtrace location
+    # was compiled from; one without a file has no source to read.
+    def note_source(body)
+      path = body.respond_to?(:absolute_path) ? body.absolute_path || body.path : body.source_location&.first
+      note_read(path) if path
     end
 
     # Every open counts as a read, whatever its mode.
@@ -375,13 +519,17 @@ module CorvintLinecov
       own_dump
       if SUITE && !@forked
         # What the suite process reads after its last test changes no test's
-        # result (a coverage report reads every source at exit).
-        @reads = {}
-        @listings = {}
+        # result (a coverage report reads every source at exit). What it read
+        # before an exec may reach the suite that replaces it.
+        unless keep_open
+          @reads = {}
+          @listings = {}
+        end
         take('load')
         dry = @framework&.first == 'rspec' && ::RSpec.configuration.dry_run?
         emit('kind' => 'framework', 'name' => @framework&.first, 'version' => @framework && version, 'dry_run' => dry)
       else
+        unobserved('read') if observe_prism
         take('child', 'test' => ENV['CORVINT_LINECOV_TEST'])
       end
       mark = @out.pos
@@ -413,11 +561,71 @@ module CorvintLinecov
     def own_dump
       return if Process.pid == @pid
 
-      @out = File.open(File.join(DIR, "child-#{Process.pid}-#{rand(1 << 32)}.jsonl"), 'w')
+      @out = File.open(child_dump, 'w')
       @out.sync = true
       @pid = Process.pid
       @forked = true
-      emit('kind' => 'start', 'ruby' => RUBY_VERSION, 'pid' => Process.pid, 'test' => ENV['CORVINT_LINECOV_TEST'], 'launch' => ENV['CORVINT_LINECOV_LAUNCH'])
+      emit('kind' => 'start', 'ruby' => RUBY_VERSION, 'pid' => Process.pid, 'test' => ENV['CORVINT_LINECOV_TEST'], 'launch' => launched)
+    end
+
+    # launch reports a launch and returns its arguments: with a token in the
+    # environment when it starts this Ruby itself, as given otherwise.
+    def launch(name, args, options)
+      return args if foreign
+
+      env, *rest = args.first.is_a?(Hash) ? args : [{}, *args]
+      if direct?(env, rest, options)
+        token = "#{Process.pid}-#{IDS.rand(1 << 48)}"
+        emit('kind' => 'launch', 'test' => window, 'launch' => token)
+        args = [env.merge('CORVINT_LINECOV_LAUNCH' => token), *rest]
+      else
+        unobserved('child')
+      end
+      expect(name)
+      args
+    end
+
+    # replaced names an exec. Only the suite process, outside every test, may
+    # replace itself observed, with this Ruby launched directly: the new suite
+    # process keeps this dump, which joins the token. No process joins the
+    # token of any other exec, so one that succeeds leaves its window
+    # incomplete.
+    def replaced(args)
+      env, *rest = args.first.is_a?(Hash) ? args : [{}, *args]
+      suite = Process.pid.to_s == ENV['CORVINT_LINECOV_OWNER'] && window == 'load' && direct?(env, rest, {})
+      "#{suite ? 'suite' : 'exec'}-#{Process.pid}-#{IDS.rand(1 << 48)}"
+    end
+
+    # direct? says whether a launch names this Ruby as its program and passes
+    # it arguments, so no shell or other program runs, and redirects nothing.
+    # Whatever it cannot read is not direct.
+    def direct?(env, args, options)
+      *args, last = args if args.last.is_a?(Hash)
+      program, *rest = args
+      program, name = program if program.is_a?(Array) && program.size == 2
+      return false if (options.keys + (last || {}).keys - PLAIN).any? || (rest.empty? && !name)
+      return false unless [program, *rest].all?(String)
+
+      file = program_file(program, env, options[:chdir] || last&.fetch(:chdir, nil))
+      !file.nil? && File.realpath(file) == File.realpath(RbConfig.ruby)
+    rescue StandardError
+      false
+    end
+
+    # program_file finds the file a launch runs. A search the child's own
+    # environment or directory would decide finds none.
+    def program_file(program, env, dir)
+      return File.expand_path(literal(program), dir || '.') if program.include?('/')
+      return if env.key?('PATH')
+
+      ENV['PATH'].to_s.split(File::PATH_SEPARATOR, -1).each do |entry|
+        return nil unless File.absolute_path?(entry)
+
+        file = File.join(entry, program)
+        found = [file, file + RbConfig::CONFIG['EXEEXT'].to_s].find { |f| File.file?(f) && File.executable?(f) }
+        return found if found
+      end
+      nil
     end
 
     def encode(value)
@@ -450,30 +658,24 @@ module CorvintLinecov
     end
   end
 
+  # ExecHook reports every launch (LPCV-V0-7643). A command line and a pipe
+  # may run any program, so popen and a backtick are always unobserved.
   module ExecHook
     def popen(*args, **kwargs, &block)
-      CorvintLinecov.emit('kind' => 'unobserved-child', 'test' => ENV['CORVINT_LINECOV_TEST'])
+      CorvintLinecov.launch(:popen, [], {})
       super
     end
 
     def spawn(*args, **kwargs, &block)
-      token = "#{Process.pid}-#{rand(1 << 48)}"
-      CorvintLinecov.emit('kind' => 'launch', 'test' => ENV['CORVINT_LINECOV_TEST'], 'launch' => token)
-      env = args.first.is_a?(Hash) ? args.shift.dup : {}
-      env['CORVINT_LINECOV_LAUNCH'] = token
-      super(env, *args, **kwargs, &block)
+      super(*CorvintLinecov.launch(:spawn, args, kwargs), **kwargs, &block)
     end
 
     def system(*args, **kwargs, &block)
-      token = "#{Process.pid}-#{rand(1 << 48)}"
-      CorvintLinecov.emit('kind' => 'launch', 'test' => ENV['CORVINT_LINECOV_TEST'], 'launch' => token)
-      env = args.first.is_a?(Hash) ? args.shift.dup : {}
-      env['CORVINT_LINECOV_LAUNCH'] = token
-      super(env, *args, **kwargs, &block)
+      super(*CorvintLinecov.launch(:system, args, kwargs), **kwargs, &block)
     end
 
     def `(command)
-      CorvintLinecov.emit('kind' => 'unobserved-child', 'test' => ENV['CORVINT_LINECOV_TEST'])
+      CorvintLinecov.launch(:`, [], {})
       super
     end
 
@@ -481,26 +683,35 @@ module CorvintLinecov
     # dump joins it, and one that ends abruptly (exit!, a kill) leaves it
     # unjoined, so the test's record stays incomplete.
     def fork(*args, &block)
-      token = "fork-#{Process.pid}-#{rand(1 << 48)}"
-      CorvintLinecov.emit('kind' => 'launch', 'test' => ENV['CORVINT_LINECOV_TEST'], 'launch' => token)
+      return super if CorvintLinecov.foreign
+
+      token = "fork-#{Process.pid}-#{IDS.rand(1 << 48)}"
+      CorvintLinecov.emit('kind' => 'launch', 'test' => CorvintLinecov.window, 'launch' => token)
       parent = Process.pid
       previous = ENV['CORVINT_LINECOV_LAUNCH']
       ENV['CORVINT_LINECOV_LAUNCH'] = token
       begin
+        CorvintLinecov.expect(:fork)
         super
       ensure
+        CorvintLinecov.expect(nil)
         ENV['CORVINT_LINECOV_LAUNCH'] = previous if Process.pid == parent
       end
     end
 
     def exec(*args)
-      token = "exec-#{Process.pid}-#{rand(1 << 48)}"
-      CorvintLinecov.emit('kind' => 'launch', 'test' => ENV['CORVINT_LINECOV_TEST'], 'launch' => token) if ENV['CORVINT_LINECOV_TEST'] != 'load'
-      mark = CorvintLinecov.finish(keep_open: true)
-      super
-    ensure # reached only when exec failed
-      CorvintLinecov.resume(mark)
-      CorvintLinecov.emit('kind' => 'launch-cancel', 'launch' => token) if token
+      return super if CorvintLinecov.foreign
+
+      begin
+        token = CorvintLinecov.replaced(args)
+        CorvintLinecov.emit('kind' => 'launch', 'test' => CorvintLinecov.window, 'launch' => token)
+        mark = CorvintLinecov.finish(keep_open: true)
+        CorvintLinecov.expect(:exec)
+        super
+      ensure # reached only when exec failed
+        CorvintLinecov.resume(mark)
+        CorvintLinecov.emit('kind' => 'launch-cancel', 'launch' => token)
+      end
     end
   end
 
