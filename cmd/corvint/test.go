@@ -99,7 +99,10 @@ INCOMPLETE. Without the file, Go runs go test with no declared environment
 or flags when the tree has a go.mod. A malformed file exits 2 and runs
 nothing. Corvint's own repository still reads
 .github/cishards/test-commands.json, with a notice, while
-.corvint/test-commands.json is absent; no other repository reads it.
+.corvint/test-commands.json is absent; no other repository reads it, and
+there corvint-test: IGNORED names it and corvint-test: MIGRATE states the
+move (STR-V0-8740): mkdir -p .corvint && git mv
+.github/cishards/test-commands.json .corvint/test-commands.json
 Example: {"profile": "corvint-test-commands/0", "runners": {"pytest":
 ["uv", "run", "pytest"]}}. The budget covers the whole shard: 6h local,
 60m ci.
@@ -600,6 +603,7 @@ func testCommandNotices(m sessiontest.Manifest, declared sessiontest.Declared, r
 	}
 	if declared.Source == "" && oldDeclarationIgnored(root) {
 		_, _ = fmt.Fprintf(stderr, "corvint-test: IGNORED %s\n", oldDeclarationNote)
+		_, _ = fmt.Fprintf(stderr, "corvint-test: MIGRATE %s\n", oldDeclarationMigration(root))
 	}
 	goDefault := false
 	for _, unit := range m.Units {
