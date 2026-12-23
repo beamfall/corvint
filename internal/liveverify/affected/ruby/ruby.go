@@ -15,6 +15,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"unicode"
 	"unicode/utf8"
 
 	"github.com/Beamfall/corvint/internal/liveverify/affected"
@@ -60,6 +61,7 @@ var (
 	literalLoadPattern = regexp.MustCompile(`^(require_relative|require|load)\s*(?:\(\s*)?["']([^"']+)["']\s*\)?`)
 	embeddedLoad       = regexp.MustCompile(`\b(require_relative|require|load)\s*(?:\(\s*)?["']([^"']+)["']\s*\)?`)
 	anyLoadCall        = regexp.MustCompile(`\b(?:require_relative|require|load)\s*(?:\(|\s)`)
+	literalAutoload    = regexp.MustCompile(`^autoload(?:\s*\(\s*|\s+):[A-Z][A-Za-z0-9_]*\s*,\s*(?:'([^'"\\]+)'|"([^'"\\]+)")\s*\)?$`)
 	anyAutoload        = regexp.MustCompile(`\bautoload\s*(?:\(|\s)`)
 	loadStartPattern   = regexp.MustCompile(`^(?:Kernel\.)?(?:require_relative|require|load)\b`)
 	rspecDescribe      = regexp.MustCompile(`(?m)^\s*(?:RSpec\.)?(?:describe|context)\b`)
@@ -119,6 +121,12 @@ type loadRef struct {
 	// scan cannot prove runs unconditionally (RUBY-AFFECTED-V0-046).
 	line        int
 	conditional bool
+	// autoload reports an `autoload :Name, "path"` statement: an edge when
+	// the path names a unit, a dynamic load otherwise (AFP-V0-119).
+	autoload bool
+	// quoted marks a load read from text that is no code. It can be an edge,
+	// but raises no reason (AFP-V0-117).
+	quoted bool
 }
 
 // Units observes every Ruby file in the repository rooted at root.
@@ -305,7 +313,7 @@ func (language Language) UnitsSource(root *affected.Source) (affected.Result, er
 	siteSets := make([]map[string]bool, 0, len(observed)+1)
 	support := supportIndex{}
 	for _, item := range observed {
-		imports := resolveLoads(item, aliases, item.frontier)
+		imports := resolveLoads(item, aliases, item.frontier, frontier)
 		mapped := addConventionalCounterpart(item, paths, imports)
 		reached := len(imports) != 0 || mapped || constants[item.id] != 0
 		// A test with no visible edge can depend on any change.
@@ -486,6 +494,9 @@ func helperFramework(root *affected.Source, scans helperScans, owner string, loa
 	var visit func(string, []loadRef)
 	visit = func(loadOwner string, references []loadRef) {
 		for _, ref := range references {
+			if ref.autoload {
+				continue
+			}
 			for _, candidate := range helperCandidates(loadOwner, ref, loadRoots) {
 				if !files[candidate] {
 					continue
@@ -610,55 +621,83 @@ type loadSite struct {
 	scope  siteScope
 }
 
+// scanLoads reads the loads of one file line by line. A load written in a
+// comment or literal text can still be an edge but raises no reason, and text
+// that is no code raises none either (readLoadText, AFP-V0-117).
 func scanLoads(owner, body string) ([]loadRef, []loadSite) {
 	refs := make([]loadRef, 0, 8)
 	sites := make([]loadSite, 0, 2)
+	text := readLoadText(body)
+	codeLines, plainLines := strings.Split(text.code, "\n"), strings.Split(text.plain, "\n")
 	for index, line := range strings.Split(body, "\n") {
 		number := index + 1
 		if coveredSupportGlob(owner, line) || stockGemGroupLoad(owner, line) {
 			continue
 		}
+		code := codeLines[index]
 		switch {
-		case strings.Contains(line, "$LOAD_PATH") || strings.Contains(line, "$:"):
+		case strings.Contains(code, "$LOAD_PATH") || strings.Contains(code, "$:"):
 			sites = append(sites, loadSite{FrontierDynamicLoad, number, siteGlobal})
-		case strings.Contains(line, "autoload_paths"):
+		case strings.Contains(code, "autoload_paths"):
 			sites = append(sites, loadSite{FrontierDynamicLoad, number, siteAutoload})
 		}
 		statements := strings.Split(line, ";")
 		first := strings.TrimSpace(statements[0])
 		conditionalLine := strings.HasPrefix(first, "if ") || strings.HasPrefix(first, "unless ")
+		start := 0
 		for statementIndex, statement := range statements {
+			end := start + len(statement)
+			statementCode, plain := code[start:end], strings.TrimSpace(plainLines[index][start:end])
+			start = end + 1
 			trimmed := strings.TrimSpace(statement)
-			embedded := embeddedLoad.FindAllStringSubmatch(trimmed, -1)
+			indent := len(statement) - len(strings.TrimLeftFunc(statement, unicode.IsSpace))
+			var embedded [][]int
+			for _, match := range embeddedLoad.FindAllStringSubmatchIndex(trimmed, -1) {
+				if statementCode[indent+match[0]] != ' ' {
+					embedded = append(embedded, match)
+					continue
+				}
+				if target := trimmed[match[4]:match[5]]; !strings.Contains(target, "#{") {
+					ref := newLoadRef(owner, trimmed[match[2]:match[3]], target, number)
+					ref.quoted = true
+					refs = append(refs, ref)
+				}
+			}
 			if len(embedded) == 0 {
-				if loadStartPattern.MatchString(trimmed) || anyLoadCall.MatchString(trimmed) || anyAutoload.MatchString(trimmed) || strings.Contains(trimmed, ".require(") || strings.Contains(trimmed, "send(:require") {
+				running := strings.TrimSpace(statementCode)
+				if match := literalAutoload.FindStringSubmatch(plain); match != nil && strings.HasPrefix(running, "autoload") {
+					if target := match[1] + match[2]; target[0] != '.' && target[0] != '/' && !strings.Contains(target, "#") {
+						ref := newLoadRef(owner, "autoload", target, number)
+						ref.autoload = true
+						refs = append(refs, ref)
+						continue
+					}
+				}
+				if loadStartPattern.MatchString(running) || anyLoadCall.MatchString(running) || anyAutoload.MatchString(running) || strings.Contains(running, ".require(") || strings.Contains(running, "send(:require") {
 					sites = append(sites, loadSite{FrontierDynamicLoad, number, siteGlobal})
 				}
 				continue
 			}
-			firstMatch := embeddedLoad.FindStringIndex(trimmed)
-			literal := literalLoadPattern.FindStringIndex(trimmed)
-			suffix := ""
-			if firstMatch != nil {
-				suffix = strings.TrimSpace(trimmed[firstMatch[1]:])
-			}
-			conditional := len(embedded) > 1 || literal == nil || firstMatch[0] != 0 || suffix != "" && !strings.HasPrefix(suffix, "#") || statementIndex > 0 && conditionalLine || len(line) != len(strings.TrimLeft(line, " \t"))
+			literal := literalLoadPattern.MatchString(trimmed)
+			suffix := strings.TrimSpace(trimmed[embedded[0][1]:])
+			conditional := len(embedded) > 1 || !literal || embedded[0][0] != 0 || suffix != "" && !strings.HasPrefix(suffix, "#") || statementIndex > 0 && conditionalLine || len(line) != len(strings.TrimLeft(line, " \t"))
 			for _, match := range embedded {
-				if strings.Contains(match[2], "#{") {
+				target := trimmed[match[4]:match[5]]
+				if strings.Contains(target, "#{") {
 					sites = append(sites, loadSite{FrontierDynamicLoad, number, siteGlobal})
 					continue
 				}
-				refs = append(refs, loadRef{
-					target:      strings.TrimSuffix(path.Clean(match[2]), ".rb"),
-					relative:    match[1] == "require_relative",
-					owner:       owner,
-					line:        number,
-					conditional: conditional,
-				})
+				ref := newLoadRef(owner, trimmed[match[2]:match[3]], target, number)
+				ref.conditional = conditional
+				refs = append(refs, ref)
 			}
 		}
 	}
 	return refs, sites
+}
+
+func newLoadRef(owner, method, target string, line int) loadRef {
+	return loadRef{target: strings.TrimSuffix(path.Clean(target), ".rb"), relative: method == "require_relative", owner: owner, line: line}
 }
 
 // located names one frontier site: the reason, then the repository path and
@@ -685,26 +724,28 @@ func stockGemGroupLoad(owner, line string) bool {
 // resolveLoads turns item's literal loads into import edges. A load several
 // units answer to gets an edge to each, a sound superset; a relative load no
 // unit answers, and a conditional load of a repository unit, are located on
-// the unit (RUBY-AFFECTED-V0-046, RUBY-AFFECTED-V0-047).
-func resolveLoads(item observation, aliases map[string][]string, local map[string]bool) map[string]bool {
+// the unit (RUBY-AFFECTED-V0-046, RUBY-AFFECTED-V0-047). An autoload no unit
+// answers is a dynamic load, located plugin-wide (AFP-V0-119).
+func resolveLoads(item observation, aliases map[string][]string, local, frontier map[string]bool) map[string]bool {
 	imports := make(map[string]bool, len(item.loads)+1)
 	for _, ref := range item.loads {
 		target := ref.target
+		outside := false
 		if ref.relative {
 			target = path.Clean(path.Join(path.Dir(ref.owner), target))
-			if target == ".." || strings.HasPrefix(target, "../") {
-				local[located(FrontierRelativeLoad, item.relative, ref.line)] = true
-				continue
-			}
+			outside = target == ".." || strings.HasPrefix(target, "../")
 		}
-		matches := aliases[target]
-		if len(matches) == 0 {
-			if ref.relative {
-				local[located(FrontierRelativeLoad, item.relative, ref.line)] = true
-			}
-			continue
+		var matches []string
+		if !outside {
+			matches = aliases[target]
 		}
-		if ref.conditional {
+		switch {
+		case ref.quoted:
+		case len(matches) == 0 && ref.relative:
+			local[located(FrontierRelativeLoad, item.relative, ref.line)] = true
+		case len(matches) == 0 && ref.autoload:
+			frontier[located(FrontierDynamicLoad, item.relative, ref.line)] = true
+		case len(matches) != 0 && ref.conditional:
 			local[located(FrontierConditionalLoad, item.relative, ref.line)] = true
 		}
 		for _, match := range matches {
