@@ -1921,8 +1921,8 @@ with its reason.
   the nearest alias config map every import of every observed module to the same path, and neither
   claims an import that the other does not. An import that starts with `node:` or a URL scheme is
   held to the same test. A runner other than Playwright Test and proven Vitest still blocks. For
-  proven Vitest alone this replaces the words "every runner identity observed is Playwright Test" of
-  `TJAA-V0-037` and "a test observation of another runner still block" of `TJAA-V0-050`.
+  proven Vitest alone this replaces the words "every runner identity observed (...) is Playwright
+  Test" of `TJAA-V0-037` and "a test observation of another runner still block" of `TJAA-V0-050`.
 - `TJAA-V0-1175`: (proposed; V1-5844) The config of a folder is its file named exactly
   `vitest.config.` and `ts`, `mts`, `cts`, `js`, `mjs` or `cjs`, or its `vite.config.*` when no such
   file is beside it and a Vitest test is below it. A `vitest.config.*` with another name, such as
@@ -2107,7 +2107,12 @@ Limits, none of them proven: a run typed by hand or held outside the repository;
 under another name, such as by a framework's own command or a wrapper; a name built from parts or
 variables, or split over two lines by a `\`; a file that `TJAA-V0-1188` does not read; a program
 that starts others in a way outside the closed list; a module that only holds a command for another
-tool, such as `lint-staged.config.js`, `.lintstagedrc.js` or `package-scripts.js`. These runs are
+tool, such as `lint-staged.config.js`, `.lintstagedrc.js` or `package-scripts.js`; a field of a
+nested `package.json` whose tool runs its commands at the repository root, such as `nx` or
+`simple-git-hooks`; `cd FOLDER && yarn RUNNER` where FOLDER has no `package.json`, since Yarn then
+goes up to the nearest one; a package manager's `exec` in other packages, such as `lerna exec` or
+`pnpm recursive exec`, or its workspace flag after the runner; a file inside a runner's package,
+such as `jest/bin/jest`. These runs are
 not seen, and a test they govern can be left out. A `cd` on a line of its own and a
 `working-directory` are not followed either, but a run after one is seen and counts as one at the
 root, which keeps more tests.
