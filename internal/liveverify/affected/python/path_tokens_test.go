@@ -42,18 +42,21 @@ func TestAFPV0880StringLiteralSelectsItsReader(t *testing.T) {
 		"named conversion":      {"open('%(root)s/in.json' % names)\n", "data/in.json"},
 		"conversion prefix":     {"open('%sdata/in.json' % root)\n", "data/in.json"},
 		"plain percent":         {"x = '100%data/in.json'\n", "data/in.json"},
+		"router brackets":       {"open('web/[id].tsx')\n", "web/[id].tsx"},
+		"router group":          {"open(root / 'web/(shop)/$slug.tsx')\n", "web/(shop)/$slug.tsx"},
+		"router name alone":     {"open(d / '[...rest].tsx')\n", "web/[...rest].tsx"},
 		"deleted by the change": {"open('data/gone.json')\n", "data/gone.json"},
 	}
 	for name, test := range cases {
 		t.Run(name, func(t *testing.T) {
 			selected, plan := selectedFor(t, map[string]string{
-				".github/macos/shard_test.py": test.body,
+				".github/macos/shard_test.py": test.body, //corvint:fixture-path
 				"unrelated_test.py":           "x = 'other/file.json'\n",
 				costs:                         "{}\n",
 				"data/in.json":                "{}\n",
 				"Makefile":                    "all:\n",
 			}, test.dirty)
-			if want := []string{".github/macos/shard_test.py"}; !slices.Equal(selected, want) {
+			if want := []string{".github/macos/shard_test.py"}; !slices.Equal(selected, want) { //corvint:fixture-path
 				t.Fatalf("selected %q, want %q", selected, want)
 			}
 			if kind := plan.Selected[0].Witness.Kind; kind != affected.WitnessPathLiteralReader {

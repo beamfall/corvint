@@ -20,6 +20,11 @@ const maxLiteralNesting = 64
 // pathLexicon is the AFP-V0-012 path-token lexicon the other plugins use.
 var pathLexicon = regexp.MustCompile(`[A-Za-z0-9._~@+/-]+`)
 
+// bracketedPath matches a run of the lexicon that also holds the characters a
+// file router puts in names (`web/[id].tsx`, `(group)/$slug.tsx`), which the
+// lexicon splits (AFP-V0-880).
+var bracketedPath = regexp.MustCompile(`[A-Za-z0-9._~@+/()\[\]$-]+`)
+
 // conversion matches a `%` format conversion (`%s`, `%(name)03d`), which
 // stands for computed text.
 var conversion = regexp.MustCompile(`%(?:\([^()]*\))?[-#0 +]*[0-9*]*(?:\.[0-9*]*)?[hlL]?[diouxXeEfFgGcrsab]`)
@@ -39,6 +44,14 @@ func literalTokens(text string, fileNames map[string]bool, into map[string]bool)
 			// `{base}..{head}` is a revision range, not a parent directory.
 			isRange := token == ".." && strings.HasSuffix(content[:at[0]], "}") && strings.HasPrefix(content[at[1]:], "{")
 			if pathShaped(token) || fileNames[token] || climbs(token) && !isRange {
+				into[token] = true
+			}
+		}
+		if !strings.ContainsAny(content, "[($") {
+			return
+		}
+		for _, token := range bracketedPath.FindAllString(content, -1) {
+			if strings.ContainsAny(token, "[($") && pathShaped(token) {
 				into[token] = true
 			}
 		}

@@ -1884,6 +1884,13 @@ func (graph *Graph) untested(id string) bool {
 	return !graph.testReach[id]
 }
 
+// unprovenTested reports a unit that is untested, or that a test reaches only
+// over a launch edge. Such an edge rests on a name in a string literal, so it
+// adds a selection but proves no coverage (AFP-V0-884).
+func (graph *Graph) unprovenTested(id string) bool {
+	return graph.untested(id) || graph.testReach[id] && !graph.provenReach[id]
+}
+
 // traverse walks reverse dependency edges breadth-first from the seeds. Each
 // reached unit's chain is one link onto its parent's, so a chain is never
 // copied (V1-2979, AFP-V0-641). A unit in allowed is a narrowed additive

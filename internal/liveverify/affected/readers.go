@@ -215,7 +215,8 @@ func globMatches(glob string, parts []string) bool {
 
 // testlessReaderUsers carries each path-literal or path-glob reader that has
 // no test of its own, and that names an unowned dirty path or one whose owner
-// is untested, or a comment-only path omitted from compilation seeds
+// is untested or tested only through a launch a Python string literal names
+// (AFP-V0-884), or a comment-only path omitted from compilation seeds
 // (AFP-V0-3322), to the units that can exercise it (AFP-V0-495, AZU-V0-006): its
 // reverse dependents, the units whose code runs a reached command's binary and
 // theirs (AFP-V0-2992), and their test-only users and test-only runners, less a
@@ -249,7 +250,7 @@ func (graph *Graph) testlessReaderUsers(reached map[string]Witness, dirty []stri
 	}
 	paths := make([]string, 0, len(dirty))
 	for _, path := range dirty {
-		if owner, owned := graph.owner[path]; !owned || graph.untested(owner) || graph.goCommentOnly[path] || strings.HasPrefix(owner, "go:") && hiddenPackagePath(path) {
+		if owner, owned := graph.owner[path]; !owned || graph.unprovenTested(owner) || graph.goCommentOnly[path] || strings.HasPrefix(owner, "go:") && hiddenPackagePath(path) {
 			paths = append(paths, path)
 		}
 	}
