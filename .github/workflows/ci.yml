@@ -189,13 +189,16 @@ jobs:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
         run: make -s ai-coauthor-trailers-check
       - name: Refuse a requirement whose last test citation the change removes (CIN-V0-5841)
-        # V1-5332: the range form of the traceability gate (TTG-V0-950, TTG-V0-962). make reads
-        # TRACE_RANGE from its environment, so the command stays a plain target that batch-precheck
-        # can mirror. A push has no base and leaves it empty, so only the index form runs there. Any
-        # other event without a base gives `..HEAD`, which the check refuses.
+        # V1-5332: the range form of the traceability gate (TTG-V0-950, TTG-V0-962). make reads both
+        # variables from its environment, so the command stays a plain target that batch-precheck can
+        # mirror. A pull request compares the checked-out merge with its first parent, the main commit
+        # that GitHub merged onto; the event's base can be older. TRACE_RANGE_MERGE makes the target
+        # fail unless HEAD is a merge. A merge queue entry uses the queue's base. A push leaves the
+        # range empty, so only the index form runs. An event without a base gives `..HEAD`, which fails.
         if: needs.doc-gates-reuse.outputs.mode != 'REUSE'
         env:
-          TRACE_RANGE: ${{ github.event_name != 'push' && format('{0}..HEAD', github.event.pull_request.base.sha || github.event.merge_group.base_sha) || '' }}
+          TRACE_RANGE: ${{ github.event_name == 'pull_request' && 'HEAD^1..HEAD' || github.event_name != 'push' && format('{0}..HEAD', github.event.merge_group.base_sha) || '' }}
+          TRACE_RANGE_MERGE: ${{ github.event_name == 'pull_request' && '1' || '' }}
         run: make -s traceability-tests-check
 
   shell-test-selected:

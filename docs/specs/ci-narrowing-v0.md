@@ -730,11 +730,14 @@ classifier rejects platform filenames, build constraints and scripts from its ro
   If `go-macos` becomes a required check, this requirement SHALL be withdrawn in the same change.
 - `CIN-V0-5841`: (experimental; V1-5332) On a pull request and in the merge queue the `doc-gates`
   job SHALL, after the CIN-V0-006 step, run `make -s traceability-tests-check` with `TRACE_RANGE`
-  set in the step environment to the event's base commit, `..` and `HEAD`, and SHALL fail with it,
-  so TTG-V0-950 and TTG-V0-962 hold for every change that enters `main` through CI. The run line
-  SHALL NOT contain event text. Either event without a base commit SHALL fail. A push SHALL leave
-  `TRACE_RANGE` empty, so the range form does not run there, and a run with the AFP-V0-670 REUSE
-  decision SHALL skip the step.
+  set in the step environment, and SHALL fail with it, so TTG-V0-950 and TTG-V0-962 hold for every
+  change that enters `main` through CI. On a pull request the range SHALL be `HEAD^1..HEAD` of the
+  checked-out merge, never the event's base, which can be older than the commit GitHub merged onto;
+  `TRACE_RANGE_MERGE` SHALL be set there and SHALL make the target fail when `HEAD` is not a merge
+  commit or a parent is missing. In the merge queue the range SHALL be the event's base commit, `..`
+  and `HEAD`, and a missing base SHALL fail. The run line SHALL NOT contain event text. A push SHALL
+  leave `TRACE_RANGE` empty, so the range form does not run there, and a run with the AFP-V0-670
+  REUSE decision SHALL skip the step.
 - `CIN-V0-5018`: The default-branch `merge-queue-cleanup.yml` SHALL run on main pushes, queue
   branch deletion and a five-minute scheduled fallback, using an Ubuntu runner and no checkout.
   It SHALL inspect paginated queued/in-progress merge-group runs of `ci.yml` (AFP-V0-026,
