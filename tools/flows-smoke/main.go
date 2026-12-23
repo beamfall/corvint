@@ -47,6 +47,12 @@ Example:
   go run ./tools/flows-smoke --archive dist/corvint_linux_amd64.tar.gz
 `
 
+// supportedVersion is the flows declaration version of the supported fixture.
+// It does not follow appflows.FlowsWriteVersion: a version 1 declaration also
+// needs a committed .corvint/test-inventory.json, which the fixture has not,
+// so the planner answers it with every E2E test instead of the narrowed plan.
+const supportedVersion = 0
+
 // maxArchiveMember bounds the extracted binary.
 const maxArchiveMember = 512 << 20
 
@@ -120,11 +126,7 @@ func smokeCandidate(ctx context.Context, work, archive, binary string) ([]string
 		return []string{failure}, nil
 	}
 	env := []string{"PATH=" + path, "HOME=" + filepath.Join(work, "home"), "XDG_CACHE_HOME=" + filepath.Join(work, "cache"), "LC_ALL=C", "TZ=UTC"}
-	supported, err := buildFixture(ctx, git, filepath.Join(work, "supported"), appflows.FlowsWriteVersion())
-	if err != nil {
-		return nil, err
-	}
-	unsupported, err := buildFixture(ctx, git, filepath.Join(work, "unsupported"), appflows.FlowsWriteVersion()+1)
+	supported, unsupported, err := buildFixtures(ctx, git, work)
 	if err != nil {
 		return nil, err
 	}
@@ -236,6 +238,15 @@ type fixture struct {
 
 // fixtureE2E are the E2E test files the fixture's flows attach.
 var fixtureE2E = []string{"e2e/checkout.spec.ts", "e2e/search.spec.ts"}
+
+// buildFixtures builds the supported and the unsupported copy under work.
+func buildFixtures(ctx context.Context, git, work string) (supported, unsupported fixture, err error) {
+	if supported, err = buildFixture(ctx, git, filepath.Join(work, "supported"), supportedVersion); err != nil {
+		return fixture{}, fixture{}, err
+	}
+	unsupported, err = buildFixture(ctx, git, filepath.Join(work, "unsupported"), appflows.FlowsWriteVersion()+1)
+	return supported, unsupported, err
+}
 
 // buildFixture writes the pinned fixture with a flows declaration of
 // version and commits it as A (unreviewed links), B (links reviewed at A)
