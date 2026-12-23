@@ -3,6 +3,7 @@
 package shell
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -52,10 +53,10 @@ var expansionForms = []struct {
 	{"longest suffix", "F=PATH:b:c", "${F%%:*}", false},
 	{"suffix joined to text", "F=PATH", "${F%.*}.${F##*.}", false},
 	{"suffix of a computed value", "F=$1/PATH.old", "${F%.old}", false},
-	{"replacement", "F=oldPATH", "${F/old/}", true},
-	{"replacement of all", "F=oldPATHold", "${F//old}", true},
-	{"replacement at the start", "F=oldPATH", "${F/#old/}", true},
-	{"replacement at the end", "F=PATHold", "${F/%old/}", true},
+	{"replacement", "F=oldPATH", "${F/old/}", false},
+	{"replacement of all", "F=oldPATHold", "${F//old}", false},
+	{"replacement at the start", "F=oldPATH", "${F/#old/}", false},
+	{"replacement at the end", "F=PATHold", "${F/%old/}", false},
 	{"first lower", "F=XPATH", "${F,}", true},
 	{"all lower", "F=XPATH", "${F,,}", true},
 	{"lower by pattern", "F=XPATH", "${F,,[A-Z]}", true},
@@ -86,10 +87,13 @@ var expansionForms = []struct {
 	{"members suffix", "arr=(PATH.old)", "${arr[@]%.old}", false},
 	{"member slice", "arr=(a PATH)", "${arr[@]:1}", false},
 	{"members kept", "arr=(PATH); arr=(\"${arr[@]}\" b)", "${arr[0]}", false},
+	{"replacement of a pattern", "F=oldPATH", "${F/o?d/}", true},
+	{"replacement by a variable", "F=oldPATH; O=old", "${F/$O/}", true},
+	{"replacement by its match", "F=PATH", "${F/x/&}", true},
 	{"changed directory", "D=oldDIR", "${D/old/}/BASE", false},
-	{"changed stem", "F=oldSTEM", "${F/old/}.EXT", true},
+	{"changed stem", "F=oldSTEM", "${F/old/}.EXT", false},
 	{"member key", "declare -A arr=([PATH]=1)", "${!arr[@]}", true},
-	{"member replacement", "arr=(oldPATH)", "${arr[0]/old/}", true},
+	{"member replacement", "arr=(oldPATH)", "${arr[0]/old/}", false},
 }
 
 // expansionText spells one form for the file name.
@@ -210,5 +214,267 @@ func TestSplitValuesLinkTheirScript_AFPV0784(t *testing.T) {
 				t.Errorf("selected %q, want ci/run_test.sh", got)
 			}
 		})
+	}
+}
+
+// AFP-V0-783: a changed path is held where a word may open it, through every
+// name that carries it, and not where it is only text.
+func TestChangedPathIsHeldWhereItIsOpened_AFPV0783(t *testing.T) {
+	const set = "F=oldata/x.txt\n"
+	for text, held := range map[string]string{
+		"cat \"${F/o?d/d}\"":                                                    UnboundedDynamicSource,
+		"G=${F/o?d/d}\ncat \"$G\"":                                              UnboundedDynamicSource,
+		"G=${F/o?d/d}\nH=$G\ncat <\"$H\"":                                       UnboundedDynamicSource,
+		"local G=${F/o?d/d}\ncat \"$G\"":                                        UnboundedDynamicSource,
+		"for f in \"${F/o?d/d}\"; do cat \"$f\"; done":                          UnboundedDynamicSource,
+		"export G=${F/o?d/d}\nrun-tool":                                         UnboundedDynamicSource,
+		"export G\nG=${F/o?d/d}\nrun-tool":                                      UnboundedDynamicSource,
+		"set -a\nG=${F/o?d/d}\nrun-tool":                                        UnboundedDynamicSource,
+		"G=${F/o?d/d} run-tool":                                                 UnboundedDynamicSource,
+		"[ -f \"${F/o?d/d}\" ]":                                                 UnboundedDynamicSource,
+		"[[ \"${F/o?d/d}\" -nt a ]]":                                            UnboundedDynamicSource,
+		"echo \"${F/o?d/d}\" | xargs cat":                                       UnboundedDynamicSource,
+		"cat \"$(echo \"${F/o?d/d}\")\"":                                        UnboundedDynamicSource,
+		"printf -v G %s \"${F/o?d/d}\"\ncat \"$G\"":                             UnboundedDynamicSource,
+		"set -- \"${F/o?d/d}\"\ncat \"$1\"":                                     UnboundedDynamicSource,
+		"echo a <\"${F/o?d/d}\"":                                                UnboundedDynamicSource,
+		"D=${F%/*}\nD=${D%/}/a.txt\ncat \"$D\"":                                 "",
+		"while :; do F=${F%.old}; done\ncat \"$F\"":                             "",
+		"while :; do F=${F/o?d/d}; done\ncat \"$F\"":                            UnboundedDynamicSource,
+		"while :; do F=${F#?}; done\ncat \"$F\"":                                UnboundedDynamicSource,
+		"G=$F\nwhile :; do F=${G/o?d/d}; G=$F; done\ncat \"$F\"":                UnboundedDynamicSource,
+		"a=($F)\nfor f in \"${a[@]}\"; do a+=(\"$f\"); done\ncat \"$f\"":        "",
+		"a=($F)\nfor f in \"${a[@]}\"; do a+=(\"$f\"); done\ncat \"${f/[o]/}\"": UnboundedDynamicSource,
+		"F=$1/$F\ncat \"${F##*=}\"":                                             "",
+		"F=$1/$F\ncat \"${F/o?d/d}\"":                                           UnboundedDynamicSource,
+		"G=${F/o?d/d}\necho \"$G\"":                                             "",
+		"echo \"${F/o?d/d}\" >l.txt\nxargs cat <l.txt":                          UnboundedDynamicSource,
+		"say() { echo \"$1\"; }\nsay \"${F/o?d/d}\"":                            "",
+		"say() { cat \"$1\"; }\nsay \"${F/o?d/d}\"":                             UnboundedDynamicSource,
+		"say() { local a=$1; cat \"$a\"; }\nsay \"${F/o?d/d}\"":                 UnboundedDynamicSource,
+		"say() { for a; do cat \"$a\"; done; }\nsay \"${F/o?d/d}\"":             UnboundedDynamicSource,
+		"say() { echo \"$1\"; }\ncat \"$(say \"${F/o?d/d}\")\"":                 UnboundedDynamicSource,
+		"say() { echo \"$1\"; }\nput() { cat \"$1\"; }\nsay \"${F/o?d/d}\"":     "",
+		"say() { echo \"$1\"; }\nall() { say \"${F/o?d/d}\"; }\ncat $(all)":     UnboundedDynamicSource,
+		"say() { echo \"${F/o?d/d}\"; }\nsay | xargs cat":                       UnboundedDynamicSource,
+		"{ echo \"${F/o?d/d}\"; } | xargs cat":                                  UnboundedDynamicSource,
+		"{ echo \"${F/o?d/d}\"; } >l.txt\nxargs cat <l.txt":                     UnboundedDynamicSource,
+		"(echo \"${F/o?d/d}\") | xargs cat":                                     UnboundedDynamicSource,
+		"for i in 1; do echo \"${F/o?d/d}\"; done | xargs cat":                  UnboundedDynamicSource,
+		"if x; then echo \"${F/o?d/d}\"; fi >l.txt\nxargs cat <l.txt":           UnboundedDynamicSource,
+		"case x in x) echo \"${F/o?d/d}\";; esac | xargs cat":                   UnboundedDynamicSource,
+		"exec >l.txt\necho \"${F/o?d/d}\"\nxargs cat <l.txt":                    UnboundedDynamicSource,
+		"L=\"$L ${F#oldata/}\"\ncat ${L# }":                                     "",
+		"L=\"$L ${F/o?d/d}\"\ncat ${L# }":                                       UnboundedDynamicSource,
+		"G=$1/$F\ncat \"${G#*=}\"":                                              "",
+		"G=$1/$F\ncat \"${G%%$'\\t'*}\"":                                        "",
+		"mkdir -p \"${F/o?d/d}\"":                                               "",
+		"echo \"${F/o?d/d}\" >&2":                                               "",
+		"echo \"${F/o?d/d}\"":                                                   "",
+		"if [ \"${F/o?d/d}\" = x ]; then exit 1; fi":                            "",
+		"for f in \"${F/o?d/d}\"; do printf '%s\\n' $f; done":                   "",
+	} {
+		t.Run(text, func(t *testing.T) {
+			root := t.TempDir()
+			write(t, root, "ci/run_test.sh", "#!/usr/bin/env bash\n"+set+text+"\n")
+			if got := unitOf(t, units(t, root), "ci/run_test.sh").UnboundedReads; got != held {
+				t.Errorf("unbounded reads %q, want %q", got, held)
+			}
+		})
+	}
+}
+
+// AFP-V0-783: where a bound cuts the values of a word, each changing expansion
+// is read alone. One that may give a new file name holds the file; one that
+// only takes a name out of a value that spells it reads as the value does.
+func TestCutValuesHoldTheirChangedPaths_AFPV0783(t *testing.T) {
+	var set strings.Builder
+	for index := range maxNameValues {
+		fmt.Fprintf(&set, "F=word%d\n", index)
+	}
+	set.WriteString("F=oldata/x.txt\na=($F)\n")
+	for text, held := range map[string]string{
+		"cat \"$F\"":                             "",
+		"cat \"${F/o?d/d}\"":                     UnboundedDynamicSource,
+		"cat \"${F/old/d}\"":                     UnboundedDynamicSource,
+		"cat \"${F#old}\"":                       UnboundedDynamicSource,
+		"cat \"${F%t}\"":                         UnboundedDynamicSource,
+		"cat \"${F##*/}\"":                       "",
+		"cat \"${F^^}\"":                         UnboundedDynamicSource,
+		"cat \"${F:2}\"":                         UnboundedDynamicSource,
+		"cat \"${a[0]:2}\"":                      UnboundedDynamicSource,
+		"cat \"${F//a/b}\"":                      UnboundedDynamicSource,
+		"cat \"${F/ /x}\"":                       UnboundedDynamicSource,
+		"p=F\ncat \"${!p#old}\"":                 UnboundedDynamicSource,
+		"G=${F/o?d/d}\ncat \"$F$G\"":             UnboundedDynamicSource,
+		"n=oldx\ncat \"$F/${n/o?d/a}\"":          UnboundedDynamicSource,
+		"cat \"${F%/}\"":                         "",
+		"cat \"${F%/*}/x.txt\"":                  "",
+		"cat \"${F%% *}\"":                       "",
+		"cat \"${F#*=}\"":                        "",
+		"cat \"${F#KEY=}\"":                      "",
+		"cat \"${F%%$'\\t'*}\"":                  "",
+		"cat \"${F/#\\~/$HOME}\"":                "",
+		"cat \"${F//@DIR@/$1}\"":                 "",
+		"cat \"${a[@]:1}\"":                      "",
+		"cat \"${a[@]+\"${a[@]}\"}\"":            "",
+		"f() { local F=$1; cat \"${F/o?d/}\"; }": UnboundedDynamicSource,
+	} {
+		t.Run(text, func(t *testing.T) {
+			root := t.TempDir()
+			write(t, root, "ci/run_test.sh", "#!/usr/bin/env bash\n"+set.String()+text+"\n")
+			if got := unitOf(t, units(t, root), "ci/run_test.sh").UnboundedReads; got != held {
+				t.Errorf("unbounded reads %q, want %q", got, held)
+			}
+		})
+	}
+}
+
+// AFP-V0-783: the file a cut value names is still selected where the value's
+// text spells it below a marker.
+func TestCutValueNamesItsFile_AFPV0783(t *testing.T) {
+	var set strings.Builder
+	for index := range maxNameValues + 1 {
+		fmt.Fprintf(&set, "F=word%d\n", index)
+	}
+	for _, text := range []string{
+		"F=@DIR@/data/x.txt\ncat \"${F//@DIR@/$1}\"",
+		"F=$1/data/x.txt\ncat \"$1/data/${F##*/}\"",
+		"F=$1/data/x.txt\ncat \"${F%/*}/x.txt\"",
+	} {
+		root := t.TempDir()
+		write(t, root, "data/x.txt", "x\n")
+		write(t, root, "ci/run_test.sh", "#!/usr/bin/env bash\n"+set.String()+text+"\n")
+		if got := affected.Select(build(t, root), []string{"data/x.txt"}).SelectedTests(); !slices.Contains(got, "ci/run_test.sh") {
+			t.Errorf("%q: selected %q, want ci/run_test.sh", text, got)
+		}
+	}
+}
+
+// AFP-V0-783: a pointer reads as the variable it names, and an array key only
+// counts where an expansion changes one.
+func TestPointersAndKeys_AFPV0783(t *testing.T) {
+	var set strings.Builder
+	for index := range maxNameValues + 1 {
+		fmt.Fprintf(&set, "F=word%d\n", index)
+	}
+	for text, held := range map[string]string{
+		"p=F\ncat \"${!p}\"":                                    "",
+		"F=${G/o?d/d}\np=F\ncat \"${!p}\"":                      UnboundedDynamicSource,
+		"p=${F%x}\ncat \"${!p}\"":                               UnboundedDynamicSource,
+		"H=${G/o?d/d}\np=$F\ncat \"${!p}\"":                     UnboundedDynamicSource,
+		"declare -A m\nm[$F]=1\ncat \"${!m[@]}$F\"":             "",
+		"declare -A m\nm[\"${G/o?d/d}\"]=1\ncat \"${!m[@]}$F\"": UnboundedDynamicSource,
+		"declare -A m\nk=${G/o?d/d}\nm[$k]=1\nfor f in \"${!m[@]}\"; do cat \"$f$F\"; done": UnboundedDynamicSource,
+	} {
+		root := t.TempDir()
+		write(t, root, "ci/run_test.sh", "#!/usr/bin/env bash\nG=oldata/x.txt\n"+set.String()+text+"\n")
+		if got := unitOf(t, units(t, root), "ci/run_test.sh").UnboundedReads; got != held {
+			t.Errorf("%q: unbounded reads %q, want %q", text, got, held)
+		}
+	}
+}
+
+// AFP-V0-784: an array run as a command reads the names of its own function.
+func TestArrayCommandReadsItsFunction_AFPV0784(t *testing.T) {
+	var set strings.Builder
+	for index := range maxNameValues + 1 {
+		fmt.Fprintf(&set, "arg=word%d\n", index)
+	}
+	for text, held := range map[string]string{
+		"f() { local arg a=(); for arg in \"$@\"; do a+=(\"$arg\"); done; env ${a[@]+\"${a[@]}\"} true; }\nf": UnboundedDynamicSource,
+		"g() { local arg=x; echo \"$arg\"; }\nf() { local a=(); a+=(A=1); env ${a[@]+\"${a[@]}\"} true; }\nf": "",
+	} {
+		root := t.TempDir()
+		write(t, root, "ci/run_test.sh", "#!/usr/bin/env bash\n"+set.String()+text+"\n")
+		if got := unitOf(t, units(t, root), "ci/run_test.sh").UnboundedReads; got != held {
+			t.Errorf("%q: unbounded reads %q, want %q", text, got, held)
+		}
+	}
+}
+
+// AFP-V0-783: a value counts however many the file gives the name.
+func TestManyValuesHideNoChangedPath_AFPV0783(t *testing.T) {
+	for _, count := range []int{maxNameValues + 4, maxNameTexts + 4} {
+		for text, held := range map[string]string{
+			"cat \"$F\"":                               "",
+			"F=oldata/x.txt\ncat \"${F/o?d/d}\"":       UnboundedDynamicSource,
+			"G=oldata/x.txt\nF=${G/o?d/d}\ncat \"$F\"": UnboundedDynamicSource,
+			"F=oldata/x.txt\nG=F\ncat \"${!G#old}\"":   UnboundedDynamicSource,
+			"cat \"${F/o?d/d}\"":                       "",
+		} {
+			var set strings.Builder
+			for index := range count {
+				fmt.Fprintf(&set, "F=word%d\n", index)
+			}
+			root := t.TempDir()
+			write(t, root, "ci/run_test.sh", "#!/usr/bin/env bash\n"+set.String()+text+"\n")
+			if got := unitOf(t, units(t, root), "ci/run_test.sh").UnboundedReads; got != held {
+				t.Errorf("%d values, %q: unbounded reads %q, want %q", count, text, got, held)
+			}
+		}
+	}
+}
+
+// AFP-V0-783: a name a function declares local takes no value of another
+// function's variable of that name, unless the name may be the file's.
+func TestLocalNamesAreTheirFunctions_AFPV0783(t *testing.T) {
+	for text, held := range map[string]string{
+		"f() { local G=${F/o?d/d}; echo \"$G\"; }\ng() { local G=a.txt; cat \"$G\"; }\nf\ng": "",
+		"f() { local G=${F/o?d/d}; cat \"$G\"; }\nf":                                         UnboundedDynamicSource,
+		"f() { local G; G=${F/o?d/d}; cat \"$G\"; }\nf":                                      UnboundedDynamicSource,
+		"f() { local G=${F/o?d/d}; h; }\nh() { cat \"$G\"; }\nf":                             UnboundedDynamicSource,
+		"f() { local G=a; }\nG=${F/o?d/d}\ncat \"$G\"":                                       UnboundedDynamicSource,
+		"f() { G=${F/o?d/d}; local G=a; }\nf\ncat \"$G\"":                                    UnboundedDynamicSource,
+		"f() { local G=${F/o?d/d}; trap 'cat \"$G\"' EXIT; }\nf":                             UnboundedDynamicSource,
+		"f() { local G=${F/o?d/d} p=G; cat \"${!p}\"; }\nf":                                  UnboundedDynamicSource,
+		"f() { local G=${F/o?d/d}; g; }\ng() { local G=$G; cat \"$G\"; }\nf":                 UnboundedDynamicSource,
+		"f() { local G=${F/o?d/d}; echo; }\nf() { cat \"$G\"; }\nf":                          UnboundedDynamicSource,
+		"f() { if x; then local G=a; fi; cat \"$G\"; }\nG=${F/o?d/d}\nf":                     UnboundedDynamicSource,
+	} {
+		t.Run(text, func(t *testing.T) {
+			root := t.TempDir()
+			write(t, root, "ci/run_test.sh", "#!/usr/bin/env bash\nF=oldata/x.txt\n"+text+"\n")
+			if got := unitOf(t, units(t, root), "ci/run_test.sh").UnboundedReads; got != held {
+				t.Errorf("unbounded reads %q, want %q", got, held)
+			}
+		})
+	}
+}
+
+// AFP-V0-783: a chain of changed values is read up to a bound of the file, and
+// a file past it is held. The work stays bounded in both.
+func TestLongChainOfChangesIsHeld_AFPV0783(t *testing.T) {
+	for count, held := range map[int]string{20: "", 3000: UnboundedDynamicSource} {
+		var text strings.Builder
+		text.WriteString("#!/usr/bin/env bash\nV0=data/a.txt/\n")
+		for index := range count {
+			fmt.Fprintf(&text, "V%d=${V%d%%/}\ncat \"$V%d\"\n", index+1, index, index+1)
+		}
+		root := t.TempDir()
+		write(t, root, "ci/run_test.sh", text.String())
+		unit := unitOf(t, units(t, root), "ci/run_test.sh")
+		if unit.UnboundedReads != held || !slices.Contains(unit.PathTokens, "data/a.txt") {
+			t.Errorf("%d values: unbounded reads %q, want %q; tokens %q", count, unit.UnboundedReads, held, unit.PathTokens)
+		}
+	}
+}
+
+// AFP-V0-784: the names of a cycle of copies share the values given from
+// outside it, and a name that only copies the cycle is none of it.
+func TestCopyCycles_AFPV0784(t *testing.T) {
+	values := map[string][]string{
+		"A": {"x", "$B"}, "B": {"$C", "y"}, "C": {"$A"}, "D": {"$A", "z"},
+		"E": {"$E", "e"}, "F": {"$F", "$D"}, "G": {"$H"}, "H": {"$G"},
+	}
+	copiedNames(values)
+	want := map[string][]string{
+		"A": {"x", "y"}, "B": {"x", "y"}, "C": {"x", "y"}, "D": {"$A", "z"},
+		"E": {"$E", "e"}, "F": {"$D"}, "G": {wildcard}, "H": {wildcard},
+	}
+	for name, list := range want {
+		if !slices.Equal(values[name], list) {
+			t.Errorf("%s has the values %q, want %q", name, values[name], list)
+		}
 	}
 }

@@ -186,3 +186,30 @@ func TestProgramVariableStaysData_AFPV0785(t *testing.T) {
 		})
 	}
 }
+
+// TestProgramVariablesInOnePass_AFPV0785: a file with many program variables
+// is read in time linear in its size, and each keeps its own answer.
+func TestProgramVariablesInOnePass_AFPV0785(t *testing.T) {
+	var text strings.Builder
+	const count = 20000
+	for index := range count {
+		fmt.Fprintf(&text, "read -r -d '' p%d <<'EOF'\nx\nEOF\nperl -e \"$p%d\"\n", index, index)
+	}
+	text.WriteString("eval \"$p7\"\n")
+	programs := programVariables(text.String())
+	if len(programs) != count-1 || programs["p7"] || !programs["p8"] {
+		t.Fatalf("%d program variables, p7 %v, p8 %v", len(programs), programs["p7"], programs["p8"])
+	}
+}
+
+// TestWrittenGoModuleRunsNoToolchain_AFPV0780: the `go` line of a go.mod the
+// file writes is no command.
+func TestWrittenGoModuleRunsNoToolchain_AFPV0780(t *testing.T) {
+	for line, held := range map[string]string{"go 1.27": "", "go test ./...": UnboundedRunsToolchain} {
+		root := t.TempDir()
+		write(t, root, "ci/run_test.sh", "#!/usr/bin/env bash\ncat >\"$1\" <<'EOF'\n"+line+"\nEOF\nbash \"$1\"\n")
+		if got := unitOf(t, units(t, root), "ci/run_test.sh").UnboundedReads; got != held {
+			t.Errorf("%s: unbounded reads %q, want %q", line, got, held)
+		}
+	}
+}

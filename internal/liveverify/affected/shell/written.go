@@ -31,8 +31,11 @@ const (
 // scope is what the names of a command are resolved against: the file's own
 // assignments, or those of one written script.
 type scope struct {
-	resolve            *resolver
-	values             map[string][]string
+	resolve *resolver
+	values  map[string][]string
+	// placed is values with each directory form replaced by the repository
+	// directory it names (AFP-V0-787), or nil when that changes none.
+	placed             map[string][]string
 	temp, privateRoots map[string]bool
 	// strings expands the computed command strings of these commands. The
 	// commands of a command string do not expand theirs, which could name
@@ -49,14 +52,32 @@ func (s *scope) inString() *scope {
 
 // writtenScope is the scope of a script the file writes: its own
 // assignments, and the values the file gives a name, which the script may
-// inherit. A name only the file assigns may also be unset there. No directory
-// form resolves, since the script runs from another place (AFP-V0-781).
+// inherit or the here-document may hold. A name only the file assigns may
+// also be unset there. No directory form of its own resolves, since the
+// script runs from another place (AFP-V0-781).
 func writtenScope(relative, text string, commands []command, outer *scope) *scope {
 	resolve := newResolver(relative, commands)
 	resolve.text, resolve.written = text, true
-	values := variableValues(commands)
-	for name, given := range outer.values {
-		_, assigned := values[name]
+	own := variableValues(commands)
+	in := &scope{resolve: resolve, values: inherited(own, outer.values), strings: outer.strings}
+	if placed := placedValues(resolve, own); placed != nil || outer.placed != nil {
+		if placed == nil {
+			placed = own
+		}
+		in.placed = inherited(placed, outer.placedValues())
+	}
+	return in
+}
+
+// inherited adds to the values a script gives its names those the file that
+// writes it gives them.
+func inherited(own, outer map[string][]string) map[string][]string {
+	values := make(map[string][]string, len(own)+len(outer))
+	for name, given := range own {
+		values[name] = slices.Clone(given)
+	}
+	for name, given := range outer {
+		_, assigned := own[name]
 		for _, value := range given {
 			if !slices.Contains(values[name], value) {
 				values[name] = append(values[name], value)
@@ -66,7 +87,7 @@ func writtenScope(relative, text string, commands []command, outer *scope) *scop
 			values[name] = append(values[name], wildcard)
 		}
 	}
-	return &scope{resolve: resolve, values: values, strings: outer.strings}
+	return values
 }
 
 // writtenBody is a here-document not scanned yet and the scope it expands in.
@@ -93,11 +114,20 @@ type writtenScripts struct {
 // collect records the here-documents of parsed that may be shell text. text is
 // the file parsed was read from, or "" for a part of one.
 func (w *writtenScripts) collect(parsed script, text string, in *scope) {
+	var programs map[string]bool
 	for _, body := range parsed.documents {
 		if body.owner >= 0 {
 			word, args := commandWord(plainWords(parsed.commands[body.owner].words))
-			if programFromInput(word, args) || word == "read" && programVariable(text, args) {
+			if programFromInput(word, args) {
 				continue
+			}
+			if name := readVariable(word, args); name != "" {
+				if programs == nil {
+					programs = programVariables(text)
+				}
+				if programs[name] {
+					continue
+				}
 			}
 			if !shells[path.Base(word)] {
 				// The operands of a shell are what it runs, not files it writes.
@@ -110,6 +140,28 @@ func (w *writtenScripts) collect(parsed script, text string, in *scope) {
 			w.bodies = append(w.bodies, writtenBody{body, in})
 		}
 	}
+	for _, cmd := range parsed.commands {
+		if text, ok := hereString(cmd.words); ok && !foreignScript(text) {
+			w.bodies = append(w.bodies, writtenBody{document{text: text}, in})
+		}
+	}
+}
+
+// hereString returns the text a here-string gives a command that runs or
+// writes it (`bash <<<'...'`, `cat >run.sh <<<'...'`).
+func hereString(words []string) (string, bool) {
+	word, _ := commandWord(plainWords(words))
+	if name := path.Base(word); !shells[name] && name != "tee" && name != "dd" && !slices.Contains(words, writeRedirect) {
+		return "", false
+	}
+	for at, word := range words {
+		if word == redirect && at+1 < len(words) {
+			if text := unquote(words[at+1]); strings.ContainsAny(text, " \t\n") {
+				return text, true
+			}
+		}
+	}
+	return "", false
 }
 
 // scan passes the commands of the collected here-documents to add when the
@@ -185,10 +237,11 @@ func (w *writtenScripts) mayRun(commands []command, scopes []*scope, loads bool)
 			case run.word == "source" || run.word == "." || run.word == "load" && loads:
 				targets = run.args[:min(1, len(run.args))]
 			case runsShell(run.word, in):
-				if path.Base(run.word) != "bats" && readsInput(run.args) || computedString(run.args, in) {
+				call := readShell(run.word, run.args, in)
+				if call.input || slices.ContainsFunc(call.strings, func(raw string) bool { return computedString(raw, in) }) {
 					return true
 				}
-				targets = invokedScripts(path.Base(run.word), run.args)
+				targets = call.targets
 			case strings.Contains(run.word, "/") || strings.HasPrefix(run.word, "$"):
 				scripts.add(run.word, in)
 			default:
@@ -224,46 +277,23 @@ func runsShell(word string, in *scope) bool {
 		return false
 	}
 	var cut bool
-	return slices.ContainsFunc(expand(word, in.values, 0, &cut), func(value string) bool { return shells[path.Base(value)] })
+	return slices.ContainsFunc(expand(word, in.values, 0, &cut), func(value string) bool {
+		// The value may hold options too (`run="bash -eu"`).
+		return slices.ContainsFunc(strings.Fields(value), func(field string) bool { return shells[path.Base(field)] })
+	})
 }
 
 // computedString reports a command string that starts with text the file does
 // not fix (`bash -c "$(cat <<EOF`), which may be a here-document's.
-func computedString(args []string, in *scope) bool {
-	text, _, ok := commandString(args)
-	if !ok || !strings.ContainsAny(text, "$`") {
+func computedString(raw string, in *scope) bool {
+	text := unquote(raw)
+	if !strings.ContainsAny(text, "$`") {
 		return false
 	}
 	var cut bool
 	return slices.ContainsFunc(expand(text, in.values, 0, &cut), func(value string) bool {
 		return strings.HasPrefix(strings.TrimSpace(value), wildcard)
 	})
-}
-
-// readsInput reports a shell given neither a script nor a command string, so
-// it runs its standard input.
-func readsInput(args []string) bool {
-	for index := 0; index < len(args); index++ {
-		switch value := unquote(args[index]); {
-		case value == "-" || value == "--":
-			return index+1 == len(args)
-		case value == "--version" || value == "--help":
-			return false
-		case value == "-o" || value == "-O" || value == "+o" || value == "+O":
-			index++
-		case strings.HasPrefix(value, "--") || strings.HasPrefix(value, "+"):
-		case strings.HasPrefix(value, "-"):
-			if strings.Contains(value, "c") {
-				return false
-			}
-			if strings.Contains(value, "s") {
-				return true
-			}
-		default:
-			return false
-		}
-	}
-	return true
 }
 
 // inputFlags are the options that may precede the `-` operand of an
@@ -285,11 +315,8 @@ func programFromInput(word string, args []string) bool {
 	return len(args) == 0 || unquote(args[0]) == "-"
 }
 
-// shellName matches a parameter name, which needs no quoting in a pattern.
+// shellName matches a parameter name.
 var shellName = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
-
-// commentLine matches a line that holds a comment only.
-var commentLine = regexp.MustCompile(`(?m)^[ \t]*#.*$`)
 
 const (
 	// commandStart matches where a command word may stand: after a separator
@@ -302,40 +329,80 @@ const (
 		`python[0-9.]*(?:[ \t]+-[A-Za-z]+)*[ \t]+-[A-Za-z]*c)[ \t]+`
 )
 
-// programVariable reports a `read -r -d ” NAME` whose variable the file uses
-// only as the program of an interpreter of another language, so the
-// here-document it reads is never a shell script (AFP-V0-785). Any other
-// mention of the name could write the text to a file or give it to a shell.
-func programVariable(text string, args []string) bool {
-	if len(args) == 0 {
-		return false
-	}
-	name := args[len(args)-1]
-	if !shellName.MatchString(name) {
-		return false
+// programFlags matches, up to and with the operand, a use of a variable as
+// the program of an interpreter of another language. programUse matches one
+// where a command word may stand, and expandedName and mentionedName a name
+// the text expands and any word that could be one.
+const programFlags = foreignProgram + `"\$(?:([A-Za-z_][A-Za-z0-9_]*)|\{([A-Za-z_][A-Za-z0-9_]*)\})"`
+
+var (
+	programShown  = regexp.MustCompile(programFlags)
+	programUse    = regexp.MustCompile(commandStart + programFlags)
+	expandedName  = regexp.MustCompile(`\$(?:\{[!#]?)?([A-Za-z_][A-Za-z0-9_]*)`)
+	mentionedName = regexp.MustCompile(`[A-Za-z0-9_]+`)
+)
+
+// readVariable returns the variable a `read -r -d ” NAME` sets, or "" for
+// any other command: a second name, or an option with a value of its own, is
+// not modelled.
+func readVariable(word string, args []string) string {
+	if word != "read" || len(args) == 0 || !shellName.MatchString(args[len(args)-1]) {
+		return ""
 	}
 	for _, arg := range args[:len(args)-1] {
-		// A second name, or an option with a value of its own, is not modelled.
 		if value := unquote(arg); value != "" && value != "-r" && value != "-d" && value != "-rd" {
-			return false
+			return ""
 		}
 	}
-	operand := foreignProgram + `"\$(?:` + name + `|\{` + name + `\})"`
-	rest := regexp.MustCompile(commandStart+operand).ReplaceAllString(text, "")
-	if rest == text {
-		return false
-	}
-	// A comment may name the variable, or show the use, but a line that expands
-	// it otherwise could belong to a here-document or a string.
-	shown, expands := regexp.MustCompile(operand), regexp.MustCompile(`\$(?:\{[!#]?)?`+name+`\b`)
-	rest = commentLine.ReplaceAllStringFunc(rest, func(line string) string {
-		if expands.MatchString(shown.ReplaceAllString(line, "")) {
-			return line
+	return args[len(args)-1]
+}
+
+// programVariables lists the variables the file mentions once besides their
+// uses as the program of an interpreter of another language, in one pass over
+// text. Where the one mention is the operand of `read`, the here-document it
+// reads is never a shell script (AFP-V0-785). Any other mention could write
+// the text to a file or give it to a shell.
+func programVariables(text string) map[string]bool {
+	programs := make(map[string]bool)
+	var rest strings.Builder
+	end := 0
+	for _, use := range programUse.FindAllStringSubmatchIndex(text, -1) {
+		name := use[2:4]
+		if name[0] < 0 {
+			name = use[4:6]
 		}
-		return ""
-	})
-	// What is left is the operand of read itself.
-	return len(regexp.MustCompile(`\b`+name+`\b`).FindAllStringIndex(rest, -1)) == 1
+		programs[text[name[0]:name[1]]] = true
+		rest.WriteString(text[end:name[0]])
+		end = name[1]
+	}
+	if len(programs) == 0 {
+		return programs
+	}
+	rest.WriteString(text[end:])
+	mentions := make(map[string]int)
+	for line := range strings.Lines(rest.String()) {
+		// A comment may name the variable, or show the use, but a line that
+		// expands it otherwise could belong to a here-document or a string.
+		var expanded map[string]bool
+		comment := strings.HasPrefix(strings.TrimLeft(line, " \t"), "#")
+		if comment {
+			expanded = make(map[string]bool)
+			for _, match := range expandedName.FindAllStringSubmatch(programShown.ReplaceAllString(line, ""), -1) {
+				expanded[match[1]] = true
+			}
+		}
+		for _, word := range mentionedName.FindAllString(line, -1) {
+			if programs[word] && (!comment || expanded[word]) {
+				mentions[word]++
+			}
+		}
+	}
+	for name := range programs {
+		if mentions[name] != 1 {
+			delete(programs, name)
+		}
+	}
+	return programs
 }
 
 // foreignScript reports text whose `#!` line names an interpreter that is

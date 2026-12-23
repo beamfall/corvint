@@ -108,3 +108,23 @@ func TestComputedInvocationValueBoundIsUnbounded_TSP_V0_960(t *testing.T) {
 		})
 	}
 }
+
+// TestAssignmentAfterReservedWord_AFPV0784: an assignment that starts the
+// commands of an `if` or a loop gives its name a value.
+func TestAssignmentAfterReservedWord_AFPV0784(t *testing.T) {
+	for _, text := range []string{
+		"if x; then F=ci/x.sh; fi\nbash \"$F\"\n",
+		"if x; then :; else F=ci/x.sh; fi\n. \"$F\"\n",
+		"while x; do F=ci/x.sh; done\n\"$F\"\n",
+		"while x; do for F in ci/x.sh; do bash \"$F\"; done; done\n",
+		"F=$1/ci/x.sh; F=${F#*/}\nbash \"$F\"\n",
+	} {
+		root := t.TempDir()
+		write(t, root, "ci/x.sh", "echo x\n")
+		write(t, root, "ci/run_test.sh", "#!/usr/bin/env bash\n"+text)
+		unit := unitOf(t, units(t, root), "ci/run_test.sh")
+		if !slices.Contains(unit.Imports, "shell:ci/x.sh") && unit.UnboundedReads == "" {
+			t.Errorf("%s: imports %v and no finding", text, unit.Imports)
+		}
+	}
+}
