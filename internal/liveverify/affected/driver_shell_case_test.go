@@ -418,6 +418,13 @@ func TestDriverShellCasePlanSelection_V1_5814(t *testing.T) {
 			makeRecipe:     "case \"$$1\" in sub/tools/run.sh|sub/tools/*) echo \"$$1\" ;; esac",
 			wantSelected:   false,
 		},
+		{
+			name:           "if-chdir-before-case-script-path",
+			workflowScript: "if [ \"$1\" = z ]; then cd sub; else cd other; fi; case \"$1\" in z) tools/run.sh ;; esac",
+			makeRecipe:     "if [ \"$$1\" = z ]; then cd sub; else cd other; fi; case \"$$1\" in z) tools/run.sh ;; esac",
+			wantSelected:   true,
+			wantComputed:   true,
+		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			files := fstest.MapFS{
@@ -491,6 +498,144 @@ func TestDriverShellCasePatternSubstComputed_V1_5814(t *testing.T) {
 			got := driverSorted(scan.paths)
 			if !slices.Equal(got, tc.wantPaths) {
 				t.Fatalf("paths = %v; want %v", got, tc.wantPaths)
+			}
+		})
+	}
+}
+
+type casePlanGoLanguage struct {
+	units []Unit
+}
+
+func (casePlanGoLanguage) Name() string       { return "go" }
+func (casePlanGoLanguage) Owns(p string) bool { return strings.HasSuffix(p, ".go") }
+func (l casePlanGoLanguage) Units(context.Context, string) (Result, error) {
+	return Result{Units: l.units}, nil
+}
+func (l casePlanGoLanguage) UnitsSource(*Source) (Result, error) {
+	return Result{Units: l.units}, nil
+}
+
+// V1-5814: conditional, function-body or pushd/popd directory changes before
+// or inside a case leave the working directory unknown at case arm starts and
+// after esac, so relative Go patterns select all matching owners; a plain
+// unconditional cd before a case stays precise, and scripts without case stay
+// unchanged.
+func TestDriverShellCaseChdirPlanSelection_V1_5814(t *testing.T) {
+	const (
+		makeUnit = "driver:make:Makefile#check"
+		jobUnit  = "driver:ci:.github/workflows/ci.yml#check"
+	)
+	goLang := casePlanGoLanguage{
+		units: []Unit{
+			{ID: "go:example.test/m/sub/pk", Sources: []string{"sub/pk/pk.go"}},
+			{ID: "go:example.test/m/other/pk", Sources: []string{"other/pk/pk.go"}},
+		},
+	}
+	for _, tc := range []struct {
+		name           string
+		workflowScript string
+		makeRecipe     string
+		wantSub        bool
+		wantOther      bool
+		wantWildcard   bool
+	}{
+		{
+			name:           "if-chdir-before-case-arm",
+			workflowScript: `if [ "$1" = z ]; then cd sub; else cd other; fi; case "$1" in z) go test ./pk ;; esac`,
+			makeRecipe:     `if [ "$$1" = z ]; then cd sub; else cd other; fi; case "$$1" in z) go test ./pk ;; esac`,
+			wantSub:        true,
+			wantOther:      true,
+			wantWildcard:   true,
+		},
+		{
+			name:           "if-chdir-after-esac",
+			workflowScript: `if [ "$1" = z ]; then cd sub; else cd other; fi; case "$1" in z) : ;; esac; go test ./pk`,
+			makeRecipe:     `if [ "$$1" = z ]; then cd sub; else cd other; fi; case "$$1" in z) : ;; esac; go test ./pk`,
+			wantSub:        true,
+			wantOther:      true,
+			wantWildcard:   true,
+		},
+		{
+			name:           "func-body-chdir-before-case",
+			workflowScript: `cd sub; site() { cd ../other; go vet ./pk; }; case "$1" in z) go test ./pk ;; b) site ;; esac`,
+			makeRecipe:     `cd sub; site() { cd ../other; go vet ./pk; }; case "$$1" in z) go test ./pk ;; b) site ;; esac`,
+			wantSub:        true,
+			wantOther:      true,
+			wantWildcard:   true,
+		},
+		{
+			name:           "pushd-popd-before-case",
+			workflowScript: `pushd sub; pushd ../other; popd; case "$1" in z) go test ./pk ;; esac`,
+			makeRecipe:     `pushd sub; pushd ../other; popd; case "$$1" in z) go test ./pk ;; esac`,
+			wantSub:        true,
+			wantOther:      true,
+			wantWildcard:   true,
+		},
+		{
+			name:           "and-list-chdir-before-case",
+			workflowScript: `[ "$1" = z ] && cd other; case "$1" in z) go test ./pk ;; esac`,
+			makeRecipe:     `[ "$$1" = z ] && cd other; case "$$1" in z) go test ./pk ;; esac`,
+			wantSub:        true,
+			wantOther:      true,
+			wantWildcard:   true,
+		},
+		{
+			name:           "loop-chdir-before-case",
+			workflowScript: `for x in 1 2; do cd other; done; case "$1" in z) go test ./pk ;; esac`,
+			makeRecipe:     `for x in 1 2; do cd other; done; case "$$1" in z) go test ./pk ;; esac`,
+			wantSub:        true,
+			wantOther:      true,
+			wantWildcard:   true,
+		},
+		{
+			name:           "unconditional-cd-before-case-precise",
+			workflowScript: `cd sub; case "$1" in z) go test ./pk ;; esac`,
+			makeRecipe:     `cd sub; case "$$1" in z) go test ./pk ;; esac`,
+			wantSub:        true,
+			wantOther:      false,
+			wantWildcard:   false,
+		},
+		{
+			name:           "no-case-pushd-popd-unchanged",
+			workflowScript: `pushd sub; pushd ../other; popd; go test ./pk`,
+			makeRecipe:     `pushd sub; pushd ../other; popd; go test ./pk`,
+			wantSub:        false,
+			wantOther:      true,
+			wantWildcard:   false,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			files := fstest.MapFS{
+				"go.mod":                   {Data: []byte("module example.test/m\n\ngo 1.27\n")},
+				"sub/pk/pk.go":             {Data: []byte("package pk\n")},
+				"other/pk/pk.go":           {Data: []byte("package pk\n")},
+				"Makefile":                 {Data: []byte("check:\n\t" + tc.makeRecipe + "\n")},
+				".github/workflows/ci.yml": {Data: []byte(casePlanWorkflow(tc.workflowScript))},
+			}
+			graph, err := BuildFS(files, goLang, Driver{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			selectedSub := witnesses(Select(graph, []string{"sub/pk/pk.go"}))
+			selectedOther := witnesses(Select(graph, []string{"other/pk/pk.go"}))
+			for _, id := range []string{makeUnit, jobUnit} {
+				unit, found := graph.Unit(id)
+				if !found {
+					t.Fatalf("%s missing from graph", id)
+				}
+				if hasWildcard := slices.Contains(unit.PathImports, "..."); hasWildcard != tc.wantWildcard {
+					t.Errorf("%s PathImports=%v wildcard=%v; want %v", id, unit.PathImports, hasWildcard, tc.wantWildcard)
+				}
+				if w, ok := selectedSub[id]; ok != tc.wantSub {
+					t.Errorf("%s sub/pk/pk.go selected=%v (witness=%+v, paths=%v, frontier=%v); want %v", id, ok, w, unit.PathImports, unit.Frontier, tc.wantSub)
+				}
+				if w, ok := selectedOther[id]; ok != tc.wantOther {
+					t.Errorf("%s other/pk/pk.go selected=%v (witness=%+v, paths=%v, frontier=%v); want %v", id, ok, w, unit.PathImports, unit.Frontier, tc.wantOther)
+				}
+				if !tc.wantWildcard && len(unit.Frontier) != 0 {
+					t.Errorf("%s frontier = %v; want empty", id, unit.Frontier)
+				}
 			}
 		})
 	}
