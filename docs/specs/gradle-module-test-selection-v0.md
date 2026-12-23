@@ -2,7 +2,7 @@
 
 Owner: Russell Lewis
 Date: 2026-12-20
-Intent status: proposed
+Intent status: proposed; its six V1-5846 requirements are accepted by the owner (2026-12-23)
 Delivery status: experimental
 Health: KEEP
 Authoritative inputs: V1-5791 (child of V1-5788, Corvint test ownership for every repository type),
@@ -11,7 +11,7 @@ Authoritative inputs: V1-5791 (child of V1-5788, Corvint test ownership for ever
 
 ## Agent digest
 - Claim: A declared `gradle` member runs only changed Gradle modules' and their dependents' unit-test tasks, else the full command.
-- Status: proposed/experimental
+- Status: proposed; its six V1-5846 requirements are accepted by the owner (2026-12-23); experimental
 - Exists: `internal/gradlemodules` static selector. The `gradle` member of `.corvint/test-commands.json` is read by `internal/sessiontest`, `corvint test` places `declared:gradle:<task>` units, and focused tests cover both.
 - Blocked on: owner acceptance, and runtime cross-module reads the build files do not name.
 - Read next: Requirements; Detection and known unknowns; Traceability.
@@ -36,7 +36,7 @@ All requirements are experimental under the owner's standing lane auto-accept (2
 
 - `GMS-V0-001`: The selector MUST be a static reader. It MUST NOT run Gradle, resolve dependencies or
   read outside the planned tree, and its result MUST be deterministic for fixed tree content.
-- `GMS-V0-002`: `.corvint/test-commands.json` MAY declare a `gradle` member with these fields:
+- `GMS-V0-002`: (amended 2026-12-23 by the owner (V1-5846)) `.corvint/test-commands.json` MAY declare a `gradle` member with these fields:
   - `argv`: the launcher; plain words.
   - `task`: the per-module task name.
   - `languages`: the languages it replaces; never `go`.
@@ -52,10 +52,8 @@ All requirements are experimental under the owner's standing lane auto-accept (2
     (quotes included) of computed module-relative path-call arguments that the project vouches stay
     under their static prefix; the root project `":"` vouches for the exact keys of lookups whose
     paths the root build file reads (GMS-V0-004). A parser or repository use is vouched whole,
-    `parse(report)`, `url(p)` or `maven(p)`; no other entry holds parentheses.
-    - **Proposed amendment (V1-5846), awaiting owner acceptance; not part of the sentence above.**
-      An entry may also be one whole use with other parentheses, such as `file(it)`, as proposed
-      GMS-V0-020 defines it. The code of V1-5846 already accepts such an entry.
+    `parse(report)`, `url(p)` or `maven(p)`. An entry may also be one whole
+    use with other parentheses, such as `file(it)`, as GMS-V0-020 defines it.
   - optional `knownNames`: plain names of the project's own code (a buildSrc function, an extension or
     its properties) that the project vouches read no path; they join the names the reader knows
     (GMS-V0-004). An entry that is the simple name of a task type also vouches that the type has no
@@ -389,9 +387,9 @@ All requirements are experimental under the owner's standing lane auto-accept (2
   select its owning module, so the module selection never drops it. A chosen test file that no
   module owns MUST select Full, and so MUST a chosen unit that names no test file to place.
 
-GMS-V0-020 to GMS-V0-025 are proposed (2026-12-22, V1-5846) and await owner acceptance.
+GMS-V0-020 to GMS-V0-025 are accepted (2026-12-23 by the owner, V1-5846).
 
-- `GMS-V0-020`: Each `computedSettings`, `computedReads` or `knownNames` entry a refusal advises MUST
+- `GMS-V0-020`: (accepted 2026-12-23 by the owner; V1-5846) Each `computedSettings`, `computedReads` or `knownNames` entry a refusal advises MUST
   be one the declaration accepts, and MUST clear that refusal. When no entry does, the refusal MUST
   NOT advise one.
   - The entry is the read's own argument (`p`). It is the whole use instead (`file(it)`,
@@ -430,21 +428,21 @@ GMS-V0-020 to GMS-V0-025 are proposed (2026-12-22, V1-5846) and await owner acce
     root one nor the settings moves that directory, and nothing else in the file reads the same path. An output in the sources, in
     another module's directory, or in a place the reader cannot trace MUST select Full.
   - A use of a directory as a whole stays refused whatever the entry.
-- `GMS-V0-021`: One run MUST report every refusal it finds in the settings file, the root build file
+- `GMS-V0-021`: (accepted 2026-12-23 by the owner; V1-5846) One run MUST report every refusal it finds in the settings file, the root build file
   and the module build files, in that order, modules by path, and in text order inside a file. Each
   names the entry to add, when there is one, and the key it belongs under
   (`gradle.computedReads[":app"]`). An entry already advised covers its later uses in the same file,
   and a `knownNames` entry those in later files. More than one refusal is numbered in the one
   reason. A module that is missing only because an `include` was refused is not one more refusal. A
   file that cannot be read as Kotlin text is refused as a whole, and the others are still read.
-- `GMS-V0-022`: The reason of a Full selection MUST say that the declared full command runs instead
+- `GMS-V0-022`: (accepted 2026-12-23 by the owner; V1-5846) The reason of a Full selection MUST say that the declared full command runs instead
   of a module selection, and for which languages.
-- `GMS-V0-023`: A changed file in an included module's directory MUST belong to that module by its
+- `GMS-V0-023`: (accepted 2026-12-23 by the owner; V1-5846) A changed file in an included module's directory MUST belong to that module by its
   directory, whatever the file is: a resource, a manifest, an asset, or a source file no index
   holds yet. A narrowed selection that owns it MUST NOT let its `UNINDEXED_SOURCE_PATH` entry force
   FULL when the file is a source of a language the `gradle` member names. A source of another
   language keeps that entry's effect, since a Gradle task need not run its readers.
-- `GMS-V0-024`: In a module's build file, a literal that a call resolves against a path the reader
+- `GMS-V0-024`: (accepted 2026-12-23 by the owner; V1-5846) In a module's build file, a literal that a call resolves against a path the reader
   does not place MUST NOT be taken for a path under the module, whatever then uses the result:
   `systemProperty`, `environment`, `inputs.property` or nothing the reader sees.
   - `resolveSibling` MUST select Full on any receiver, the module directory included.
@@ -521,7 +519,7 @@ GMS-V0-020 to GMS-V0-025 are proposed (2026-12-22, V1-5846) and await owner acce
     which is read as GMS-V0-004 and GMS-V0-008 say. Such a path may be followed only by `asFile`,
     `path`, `absolutePath`, `absoluteFile`, `invariantSeparatorsPath` or `toString()`, and its argument
     may hold no `..` and no `parent`.
-- `GMS-V0-025`: A module whose build file, `reads` entry or root build file read (GMS-V0-008) names
+- `GMS-V0-025`: (accepted 2026-12-23 by the owner; V1-5846) A module whose build file, `reads` entry or root build file read (GMS-V0-008) names
   another module's `build/` directory, a path in it or a directory that holds it MUST depend on that
   module as GMS-V0-007 says. No change lands there, so ownership of the path alone would leave the
   reader out.

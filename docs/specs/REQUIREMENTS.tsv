@@ -5970,7 +5970,7 @@ GSL-V0-005	docs/specs/gosec-lint-gate-v0.md	A finding is cleared by fixing it or
 GSL-V0-006	docs/specs/gosec-lint-gate-v0.md	The gate MUST be read-only and MUST be a member of the `gate` target. Its gate-l	unrecorded	-
 GSL-V0-007	docs/specs/gosec-lint-gate-v0.md	A fixture test MUST run the real `go-lint` recipe with this repository's `.golan	unrecorded	-
 GMS-V0-001	docs/specs/gradle-module-test-selection-v0.md	The selector MUST be a static reader. It MUST NOT run Gradle, resolve dependenci	unrecorded	-
-GMS-V0-002	docs/specs/gradle-module-test-selection-v0.md	`.corvint/test-commands.json` MAY declare a `gradle` member with these fields:	unrecorded	-
+GMS-V0-002	docs/specs/gradle-module-test-selection-v0.md	(amended 2026-12-23 by the owner (V1-5846)) `.corvint/test-commands.json` MAY de	unrecorded	-
 GMS-V0-003	docs/specs/gradle-module-test-selection-v0.md	Each settings or build file MUST be read with a bound (1 MiB). A larger file is	unrecorded	-
 GMS-V0-004	docs/specs/gradle-module-test-selection-v0.md	The module set MUST come from every `include` call in `settings.gradle(.kts)`, a	unrecorded	-
 GMS-V0-005	docs/specs/gradle-module-test-selection-v0.md	A change to any of the following MUST select Full:	unrecorded	-
@@ -5982,12 +5982,12 @@ GMS-V0-010	docs/specs/gradle-module-test-selection-v0.md	A selected module's tas
 GMS-V0-011	docs/specs/gradle-module-test-selection-v0.md	When a narrowed `corvint test` plan has a selection that is not Full, the plan	unrecorded	-
 GMS-V0-012	docs/specs/gradle-module-test-selection-v0.md	Each of these MUST keep the declared full commands of the Gradle languages. A	unrecorded	-
 GMS-V0-013	docs/specs/gradle-module-test-selection-v0.md	Each test file the plan's language selectors chose for a Gradle language MUST	unrecorded	-
-GMS-V0-020	docs/specs/gradle-module-test-selection-v0.md	Each `computedSettings`, `computedReads` or `knownNames` entry a refusal advises	unrecorded	-
-GMS-V0-021	docs/specs/gradle-module-test-selection-v0.md	One run MUST report every refusal it finds in the settings file, the root build	unrecorded	-
-GMS-V0-022	docs/specs/gradle-module-test-selection-v0.md	The reason of a Full selection MUST say that the declared full command runs inst	unrecorded	-
-GMS-V0-023	docs/specs/gradle-module-test-selection-v0.md	A changed file in an included module's directory MUST belong to that module by i	unrecorded	-
-GMS-V0-024	docs/specs/gradle-module-test-selection-v0.md	In a module's build file, a literal that a call resolves against a path the read	unrecorded	-
-GMS-V0-025	docs/specs/gradle-module-test-selection-v0.md	A module whose build file, `reads` entry or root build file read (GMS-V0-008) na	unrecorded	-
+GMS-V0-020	docs/specs/gradle-module-test-selection-v0.md	(accepted 2026-12-23 by the owner; V1-5846) Each `computedSettings`, `computedRe	owner	2026-12-23; V1-5846
+GMS-V0-021	docs/specs/gradle-module-test-selection-v0.md	(accepted 2026-12-23 by the owner; V1-5846) One run MUST report every refusal it	owner	2026-12-23; V1-5846
+GMS-V0-022	docs/specs/gradle-module-test-selection-v0.md	(accepted 2026-12-23 by the owner; V1-5846) The reason of a Full selection MUST	owner	2026-12-23; V1-5846
+GMS-V0-023	docs/specs/gradle-module-test-selection-v0.md	(accepted 2026-12-23 by the owner; V1-5846) A changed file in an included module	owner	2026-12-23; V1-5846
+GMS-V0-024	docs/specs/gradle-module-test-selection-v0.md	(accepted 2026-12-23 by the owner; V1-5846) In a module's build file, a literal	owner	2026-12-23; V1-5846
+GMS-V0-025	docs/specs/gradle-module-test-selection-v0.md	(accepted 2026-12-23 by the owner; V1-5846) A module whose build file, `reads` e	owner	2026-12-23; V1-5846
 GRG-V0-001	docs/specs/greptile-gate-v0.md	`.github/workflows/greptile-gate.yml` SHALL post the `greptile-gate` commit stat	unrecorded	-
 GRG-V0-002	docs/specs/greptile-gate-v0.md	When the newest Greptile summary scores its last reviewed commit R exactly	unrecorded	-
 HAR-V0-001	docs/specs/harness-authority-relation-v0.md	the relation string is exactly `harness-execution-attested-v0`. It is a **new**	unrecorded	-
