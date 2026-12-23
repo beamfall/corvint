@@ -32,18 +32,15 @@ func describeSupported() bool {
 // describeSystemReadable lists what describe may read besides its own
 // directory and the toolchain: the system, the developer tools, the Xcode
 // license preferences, the dyld and xcode-select state under /private/var/db,
-// and xcrun's lookup cache, without which each xcrun call rescans the
-// developer directory.
+// xcrun's lookup cache, without which each xcrun call rescans the developer
+// directory, and the one framework xcodebuild loads from below /Library/Apple.
 const describeSystemReadable = `(literal "/") (subpath "/System") (subpath "/usr") (subpath "/bin") (subpath "/sbin") (subpath "/dev") ` +
 	`(subpath "/Library/Developer") (subpath "/Library/Preferences") (subpath "/private/var/db") ` +
-	describeXcrunCacheFilter
-
-// describeXcrunCacheFilter lets xcrun read and refresh its lookup cache, which
-// it keeps outside describe's directory whatever TMPDIR says.
-const describeXcrunCacheFilter = `(regex #"` + describeXcrunCache + `")`
+	`(regex #"^/private/var/folders/[^/]+/[^/]+/T/xcrun_db$") ` +
+	`(subpath "/Library/Apple/System/Library/PrivateFrameworks/MobileDevice.framework")`
 
 // describeSandbox wraps describe in a sandbox that denies the network, any
-// write outside work but to xcrun's lookup cache, and any read of file contents outside work, the
+// write outside work and any read of file contents outside work, the
 // toolchain, the developer directory and the system (SATS-V0-766). Manifest
 // code runs in that process, and what it reads can return in target names
 // and so in the plan, so no file of the user's stays in its reach. SwiftPM
@@ -55,7 +52,7 @@ func describeSandbox(swift string, arguments []string, work string) (string, []s
 	if !describeSupported() {
 		return "", nil, false
 	}
-	writable := `(subpath ` + strconv.Quote(work) + `) (literal "/dev/null") (literal "/dev/dtracehelper") ` + describeXcrunCacheFilter
+	writable := `(subpath ` + strconv.Quote(work) + `) (literal "/dev/null") (literal "/dev/dtracehelper")`
 	readable := describeSystemReadable + ` (subpath ` + strconv.Quote(work) + `)`
 	for _, extra := range describeWritable {
 		writable += ` (subpath ` + strconv.Quote(extra) + `)`

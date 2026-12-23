@@ -160,38 +160,85 @@ func TestDescribeRunsWithoutTheCallersTerminal_SATSV0766(t *testing.T) {
 	}
 }
 
-// SATS-V0-766: inside describe's sandbox xcrun can create the temporary file
-// of its lookup cache, and a neighbour whose name only resembles it stays
-// refused.
-func TestDescribeSandboxAllowsOnlyTheXcrunCache_SATSV0766(t *testing.T) {
+// inDescribeSandbox runs a shell script with the name as $name under the
+// profile describe gets. The script takes swift's place.
+func inDescribeSandbox(t *testing.T, script, name string) error {
+	t.Helper()
+	work, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	file := filepath.Join(work, "script")
+	if err := os.WriteFile(file, []byte("name=${2:-"+filepath.Join(work, "own")+"}\n"+script+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	command, arguments, ok := describeSandbox("/bin/sh", []string{file, name}, work)
+	if !ok {
+		t.Skip("no sandbox on this host")
+	}
+	for _, argument := range arguments {
+		writes, _, found := strings.Cut(argument, "(deny file-read-data")
+		if found && (strings.Contains(writes, "xcrun") || strings.Contains(writes, "/Library/")) {
+			t.Errorf("the write clause names more than describe's own directory: %s", writes)
+		}
+	}
+	return exec.Command(command, arguments...).Run()
+}
+
+// SATS-V0-766: the profile lets describe read xcrun's lookup cache and write
+// neither it nor the temporary file xcrun would replace it with, since that
+// file names the tools every later xcrun of the user runs.
+func TestDescribeCannotWriteTheXcrunCache_SATSV0766(t *testing.T) {
+	const write = `: > "$name"`
+	if err := inDescribeSandbox(t, write, ""); err != nil {
+		t.Fatalf("the sandbox refused a write below its work directory: %v", err)
+	}
 	output, err := exec.Command("/usr/bin/getconf", "DARWIN_USER_TEMP_DIR").Output()
 	if err != nil {
-		t.Skipf("no Darwin user temporary directory: %v", err)
+		t.Fatal(err)
 	}
 	directory, err := filepath.EvalSymlinks(strings.TrimSpace(string(output)))
 	if err != nil {
 		t.Fatal(err)
 	}
-	write := func(name string) bool {
-		file := filepath.Join(directory, name)
-		if _, err := os.Lstat(file); err == nil {
-			t.Fatalf("%s already exists", file)
-		}
-		t.Cleanup(func() { os.Remove(file) })
-		executable, arguments, ok := describeSandbox("/usr/bin/swift", []string{"package"}, t.TempDir())
-		if !ok {
-			t.Skip("no sandbox on this host")
-		}
-		// The first two arguments are -p and the profile.
-		return exec.Command(executable, arguments[0], arguments[1], "/usr/bin/touch", file).Run() == nil
+	// The name has the form of xcrun's temporary file and is this test's own.
+	temporary := filepath.Join(directory, "xcrun_db-"+strconv.Itoa(10_000_000+os.Getpid()))
+	if _, err := os.Lstat(temporary); !os.IsNotExist(err) {
+		t.Skipf("%s exists: %v", temporary, err)
 	}
-	suffix := strconv.FormatInt(int64(10_000_000+os.Getpid()%10_000_000), 10)
-	if !write("xcrun_db-" + suffix) {
-		t.Error("the sandbox refuses xcrun's temporary cache file")
+	if err := inDescribeSandbox(t, write, temporary); err == nil {
+		_ = os.Remove(temporary)
+		t.Errorf("the sandbox let describe write %s", temporary)
 	}
-	for _, name := range []string{"xcrun_db-" + suffix + "0", "xcrun_dbx" + suffix} {
-		if write(name) {
-			t.Errorf("the sandbox allows a write to %s", name)
+}
+
+// SATS-V0-766: below /Library/Apple the profile lets describe read
+// MobileDevice.framework, which xcodebuild loads, and nothing beside it.
+func TestDescribeReadsOnlyMobileDeviceBelowLibraryApple_SATSV0766(t *testing.T) {
+	const read = `exec /bin/cat "$name" > /dev/null`
+	const frameworks = "/Library/Apple/System/Library/PrivateFrameworks/"
+	const property = ".framework/Resources/Info.plist"
+	if _, err := os.ReadFile(frameworks + "MobileDevice" + property); err != nil {
+		t.Skipf("no MobileDevice.framework on this host: %v", err)
+	}
+	if err := inDescribeSandbox(t, read, frameworks+"MobileDevice"+property); err != nil {
+		t.Errorf("the sandbox refused to read MobileDevice.framework: %v", err)
+	}
+	files, err := filepath.Glob(frameworks + "*" + property)
+	if err != nil {
+		t.Fatal(err)
+	}
+	siblings := 0
+	for _, file := range files {
+		if _, err := os.ReadFile(file); err != nil || file == frameworks+"MobileDevice"+property {
+			continue
 		}
+		siblings++
+		if err := inDescribeSandbox(t, read, file); err == nil {
+			t.Errorf("the sandbox let describe read %s", file)
+		}
+	}
+	if siblings == 0 {
+		t.Skip("no other framework beside MobileDevice.framework on this host")
 	}
 }
