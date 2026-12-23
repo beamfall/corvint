@@ -273,3 +273,53 @@ and a package's own entry that ends in `/vitest`.
 `--coverage.enabled=false` was tried with Vitest 3.2.4, 4.1.12 and 5.1.0 and a line threshold of
 100. The whole suite passed. One file of two failed on the threshold with coverage on, although its
 test passed, and passed with coverage off.
+
+## Repair round 2: closed lists
+
+A second review found more forms of the same two misses: other ways to start Vitest, and config
+values that a check of the option name alone let pass. Both rules listed bad forms and let the rest
+through. They are now closed lists. A form that is not on the list keeps every governed test.
+
+### Decisions
+
+- **A start is a sentence of a small grammar** (`TJAA-V0-1188`, `vitest_commands.go`). A text is
+  split into words before it is split into commands. A text that cannot be split simply is refused.
+  A command that names Vitest, or a script that reaches it, must be a listed runner, the binary and
+  listed flags with plain values. Any other program beside a start is refused too, unless it is one
+  of the listed commands. Each kind of file has its own rule for what is a command.
+- **`NODE_OPTIONS` refuses wherever it is tracked**, whatever its value. A closed list of harmless
+  values would be a second grammar for no measured gain.
+- **A config option passes by its name and its value** (`TJAA-V0-1189`). The value is made of plain
+  literals, or it is one of the named forms such as an alias table. One checker reads the values of
+  every option, so an option with its own check cannot skip the rule.
+- **The specification holds the lists, and a test compares them with the code.**
+  `TestVitestClosedListsMatchTheSpec_V1_5844` fails when either side changes alone.
+- **`vi` and `jest` are matched by where the name comes from.** A mock object is refused when it is
+  passed on only if the name is imported from `vitest` or `@jest/globals`, or is an unbound global.
+- **A filtered run says `NOT_MEASURED`** (`STR-V0-8767`), in the receipt and in the printed text.
+- **No backstop.** The idea was to report an unknown when aliases narrow the plan and a changed file
+  reaches no test. The plan does not know that aliases did the narrowing: an adapter hands the graph
+  only its unknowns. That needs a new field through the graph and its cache. A wider form without
+  that field, an unknown for any TypeScript file that reaches no test, was measured in a scratch
+  build. It changed none of the twelve merges and none of 29 one-line edits. It proves little,
+  because the edits already kept the whole suite for other reasons. The wider form would also change
+  what `AZU-V0-006` reports for repositories without aliases.
+
+### Checks of the tests
+
+Each branch of the grammar, of the file rules, of the option rule and of the mock rule was broken by
+hand, 129 changes in all. The first run left 25 alive. Tests were added for each, and now every
+change fails a test. The work also found a wrong refusal: the `|` that opens a YAML block was read
+as a pipe, so a plain start on the first line of a block was refused.
+
+### Measurement
+
+The twelve merges give the same plans as before this round. One narrows, with the same 5 Vitest
+files, and only with a committed inventory. No merge gained or lost a Vitest file.
+
+### Harmless forms that are refused
+
+`cd web && vitest`, `NODE_OPTIONS=--max-old-space-size=4096`, `--typecheck`, a call through
+`turbo`, `nx` or `npm-run-all`, a repository script beside a start in one command, a lint rule name
+such as `vitest/no-focused-tests` in a lint config, `test.css: true` and `resolve.conditions`. Each
+keeps the suite. None changed a measured merge.
