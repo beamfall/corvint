@@ -5,9 +5,11 @@ package main
 import (
 	"context"
 	"errors"
+	"fmt"
 	"path/filepath"
 	"slices"
 	"strings"
+	"unicode"
 
 	"github.com/Beamfall/corvint/internal/testid"
 )
@@ -31,6 +33,20 @@ type thresholds struct {
 	MinimumPullRequests int `json:"minimumPullRequests"`
 }
 
+// problem says why the values are no bar, or nothing.
+func (t thresholds) problem() string {
+	for _, percent := range []int{t.NarrowedPercent, t.CostRatioPercent, t.ExcludedPercent} {
+		if percent < 1 || percent > 100 {
+			return "a percentage is outside 1 to 100"
+		}
+	}
+	// The spec fixes these floors; a bar may be stricter and never looser.
+	if t.NarrowedPercent < 60 || t.CostRatioPercent > 50 || t.ExcludedPercent > 5 || t.MinimumPullRequests < minimumWindow {
+		return "a threshold is looser than NMS-V1-001, 002, 005 or 006 allows"
+	}
+	return ""
+}
+
 // listPin names one frozen PR list, beside the bar file, by its SHA-256.
 type listPin struct {
 	Path   string `json:"path"`
@@ -43,6 +59,10 @@ type barRunner struct {
 	PinSHA     string `json:"pinSha"`
 	// PullRequests is null in a proposed bar whose list is not built yet.
 	PullRequests *listPin `json:"pullRequests"`
+	// BaselineForm says where the runner's full-suite times come from
+	// (NMS-V1-002). Report is set for formCommandReport only.
+	BaselineForm string     `json:"baselineForm"`
+	Report       *reportPin `json:"report,omitempty"`
 }
 
 // barFile is the file of NMS-V1-005, committed with its SHA-256 before the
@@ -123,15 +143,8 @@ func (b barFile) validate() error {
 	if b.Status != statusProposed && b.Status != statusFrozen {
 		return bad("status %q is neither %q nor %q", b.Status, statusProposed, statusFrozen)
 	}
-	t := b.Thresholds
-	for _, percent := range []int{t.NarrowedPercent, t.CostRatioPercent, t.ExcludedPercent} {
-		if percent < 1 || percent > 100 {
-			return bad("a percentage is outside 1 to 100")
-		}
-	}
-	// The spec fixes these floors; a bar may be stricter and never looser.
-	if t.NarrowedPercent < 60 || t.CostRatioPercent > 50 || t.ExcludedPercent > 5 || t.MinimumPullRequests < 100 {
-		return bad("a threshold is looser than NMS-V1-001, 002, 005 or 006 allows")
+	if problem := b.Thresholds.problem(); problem != "" {
+		return bad("%s", problem)
 	}
 	seen := []string{}
 	for _, entry := range b.Runners {
@@ -139,6 +152,9 @@ func (b barFile) validate() error {
 			return bad("runner %q is unknown or listed twice", entry.Runner)
 		}
 		seen = append(seen, entry.Runner)
+		if problem := entry.baselineProblem(); problem != "" {
+			return bad("runner %s: %s", entry.Runner, problem)
+		}
 		if b.Status == statusProposed && entry.PullRequests == nil {
 			continue
 		}
@@ -151,6 +167,31 @@ func (b barFile) validate() error {
 		return bad("the bar names %d of the %d runners", len(seen), len(testid.Runners))
 	}
 	return nil
+}
+
+// baselineProblem says why the entry's baseline form cannot be used, or nothing.
+func (e barRunner) baselineProblem() string {
+	switch e.BaselineForm {
+	case formTestDurations:
+		if e.Report != nil {
+			return "baselineForm " + formTestDurations + " takes no report"
+		}
+	case formCommandReport:
+		format, known := reportFormats[e.Runner]
+		switch {
+		case !known:
+			return "no report format is read for this runner, so its baselineForm cannot be " + formCommandReport
+		case e.Report == nil:
+			return "baselineForm " + formCommandReport + " needs a report path and format"
+		case e.Report.Format != format:
+			return fmt.Sprintf("report format is %q, want %q", e.Report.Format, format)
+		case !testid.CleanFile(e.Report.Path) || e.Report.Path == "." || strings.ContainsFunc(e.Report.Path, unicode.IsControl):
+			return fmt.Sprintf("report path %q is not a clean path inside the repository", e.Report.Path)
+		}
+	default:
+		return fmt.Sprintf("baselineForm is %q, want %q or %q", e.BaselineForm, formTestDurations, formCommandReport)
+	}
+	return ""
 }
 
 // checkHistory refuses a bar that was frozen with other bytes before: editing

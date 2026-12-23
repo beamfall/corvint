@@ -53,6 +53,12 @@ type pullResult struct {
 	// and charged at the whole package's time, which overstates their cost.
 	SlicesChargedWhole int                 `json:"slicesChargedWhole"`
 	Cost               testduration.Figure `json:"cost"`
+	// CostReason is why a command-report gave no ratio; ReportSHA256 names the
+	// report a ratio came from (NMS-V1-002).
+	CostReason   string `json:"costReason,omitempty"`
+	ReportSHA256 string `json:"reportSha256,omitempty"`
+	// unitsOutsideSuite counts selected units the full run does not name.
+	unitsOutsideSuite int
 }
 
 // pullReason names a PR that was not measured.
@@ -115,49 +121,58 @@ func measureRunner(bar loadedBar, entry barRunner, list replayList, found eviden
 		ListedPullRequests: len(list.PullRequests), NarrowingRateWilson95: []float64{}, CostStatus: costNotMeasured, Fallbacks: []fallback{},
 		ExcludedPullRequests: []pullReason{}, NotRunPullRequests: []pullReason{}, InputProblems: append([]string{}, found.problems...), PullRequests: []pullResult{},
 	}
-	figures := []testduration.Figure{}
 	for _, pull := range list.PullRequests {
-		result, excluded, missing := measurePull(entry.Runner, pull, found)
+		result, excluded, missing := measureEntry(entry, pull, found)
 		switch {
 		case missing != "":
 			report.NotRunPullRequests = append(report.NotRunPullRequests, pullReason{pull.Number, missing})
-			continue
 		case excluded != "":
 			report.ExcludedPullRequests = append(report.ExcludedPullRequests, pullReason{pull.Number, excluded})
-			continue
+		default:
+			report.PullRequests = append(report.PullRequests, result)
 		}
-		report.PullRequests = append(report.PullRequests, result)
-		figures = append(figures, result.Cost)
-		if result.Cost.Ratio == nil {
-			report.CostNotMeasured++
-		}
-		if result.Narrowed {
-			report.NarrowedPullRequests++
-			continue
-		}
-		at := slices.IndexFunc(report.Fallbacks, func(f fallback) bool { return f.Reason == result.FullReason })
-		if at < 0 {
-			at = len(report.Fallbacks)
-			report.Fallbacks = append(report.Fallbacks, fallback{Reason: result.FullReason})
-		}
-		report.Fallbacks[at].PullRequests = append(report.Fallbacks[at].PullRequests, result.Number)
 	}
-	report.MeasuredPullRequests = len(report.PullRequests)
-	if n := report.MeasuredPullRequests; n != 0 {
-		rate := float64(report.NarrowedPullRequests) / float64(n)
-		report.NarrowingRate = &rate
-		lower, upper := wilson(report.NarrowedPullRequests, n)
-		report.NarrowingRateWilson95 = []float64{lower, upper}
-	}
-	if median, ok := testduration.Median(figures); ok {
-		report.CostStatus, report.CostRatioMedian = costMeasured, median
-	}
-	if proof.SuiteTests > 0 {
-		share := float64(proof.ExcludedTests) / float64(proof.SuiteTests)
-		report.ExcludedTestShare = &share
-	}
+	report.summarize()
 	report.Status, report.Reasons = judge(bar.Thresholds, list, found, report)
 	return report
+}
+
+// summarize computes every figure that follows from the measured PRs and from
+// the fault proof. `release` computes them again from a report it reads.
+func (r *runnerReport) summarize() {
+	r.MeasuredPullRequests, r.NarrowedPullRequests, r.CostNotMeasured = len(r.PullRequests), 0, 0
+	r.Fallbacks, r.NarrowingRate, r.NarrowingRateWilson95 = []fallback{}, nil, []float64{}
+	r.CostStatus, r.CostRatioMedian, r.ExcludedTestShare = costNotMeasured, nil, nil
+	figures := make([]testduration.Figure, 0, len(r.PullRequests))
+	for _, result := range r.PullRequests {
+		figures = append(figures, result.Cost)
+		if result.Cost.Ratio == nil {
+			r.CostNotMeasured++
+		}
+		if result.Narrowed {
+			r.NarrowedPullRequests++
+			continue
+		}
+		at := slices.IndexFunc(r.Fallbacks, func(f fallback) bool { return f.Reason == result.FullReason })
+		if at < 0 {
+			at = len(r.Fallbacks)
+			r.Fallbacks = append(r.Fallbacks, fallback{Reason: result.FullReason})
+		}
+		r.Fallbacks[at].PullRequests = append(r.Fallbacks[at].PullRequests, result.Number)
+	}
+	if n := r.MeasuredPullRequests; n != 0 {
+		rate := float64(r.NarrowedPullRequests) / float64(n)
+		r.NarrowingRate = &rate
+		lower, upper := wilson(r.NarrowedPullRequests, n)
+		r.NarrowingRateWilson95 = []float64{lower, upper}
+	}
+	if median, ok := testduration.Median(figures); ok {
+		r.CostStatus, r.CostRatioMedian = costMeasured, median
+	}
+	if proof := r.FaultProof; proof.SuiteTests > 0 {
+		share := float64(proof.ExcludedTests) / float64(proof.SuiteTests)
+		r.ExcludedTestShare = &share
+	}
 }
 
 func judge(bar thresholds, list replayList, found evidence, report runnerReport) (string, []string) {
@@ -198,8 +213,15 @@ func judge(bar thresholds, list replayList, found evidence, report runnerReport)
 	return statusPass, reasons
 }
 
-// measurePull compares the PR's plan run with the full run at the same head.
+// measurePull compares the PR's plan run with the full run at the same head by
+// the times in the run evidence.
 func measurePull(runner string, pull pullRequest, found evidence) (result pullResult, excluded, missing string) {
+	return measureEntry(barRunner{Runner: runner, BaselineForm: formTestDurations}, pull, found)
+}
+
+// measureEntry is measurePull with the times the bar's baseline form names.
+func measureEntry(entry barRunner, pull pullRequest, found evidence) (result pullResult, excluded, missing string) {
+	runner := entry.Runner
 	full, missing := found.baselineRun(runner, pull)
 	if missing != "" {
 		return result, "", missing
@@ -235,25 +257,31 @@ func measurePull(runner string, pull pullRequest, found evidence) (result pullRe
 	if len(units) == 0 {
 		return result, excludedNoSelection, ""
 	}
-	result = pullResult{Number: pull.Number, HeadSHA: pull.HeadSHA, Tier: contract.TierLine, Narrowed: true, SuiteUnits: len(suite)}
+	result = pullResult{Number: pull.Number, HeadSHA: pull.HeadSHA, SuiteUnits: len(suite)}
+	result.Tier, result.FullReason = widest(units)
 	selected, seen := []*int64{}, map[string]bool{}
 	for _, unit := range units {
-		if tierRank(unit.tier) > tierRank(result.Tier) {
-			result.Tier, result.FullReason = unit.tier, unit.reason
-		}
 		if unit.slice {
 			result.SlicesChargedWhole++
 		}
 		if !seen[unit.id] {
 			seen[unit.id] = true
 			// A unit the baseline does not hold has no baseline time.
-			selected = append(selected, suite[unit.id])
+			duration, held := suite[unit.id]
+			if !held {
+				result.unitsOutsideSuite++
+			}
+			selected = append(selected, duration)
 		}
 	}
 	result.SelectedUnits = len(selected)
-	result.Narrowed = result.Tier == contract.TierLine || result.Tier == contract.TierFile
+	result.Narrowed = narrowedTier(result.Tier)
 	if result.Narrowed {
 		result.FullReason = ""
+		if entry.BaselineForm == formCommandReport {
+			result.chargeReport(entry, pull, full, units)
+			return result, "", ""
+		}
 		durations := make([]*int64, 0, len(suite))
 		for _, duration := range suite {
 			durations = append(durations, duration)
@@ -267,6 +295,21 @@ func measurePull(runner string, pull pullRequest, found evidence) (result pullRe
 	one := 1.0
 	result.Cost = testduration.Figure{Ratio: &one, Label: "not narrowed: counted as 100 percent"}
 	return result, "", ""
+}
+
+// widest is the tier a run counts at, with the reason of the unit that set it.
+func widest(units []runnerUnit) (tier, reason string) {
+	tier = contract.TierLine
+	for _, unit := range units {
+		if tierRank(unit.tier) > tierRank(tier) {
+			tier, reason = unit.tier, unit.reason
+		}
+	}
+	return tier, reason
+}
+
+func narrowedTier(tier string) bool {
+	return tier == contract.TierLine || tier == contract.TierFile
 }
 
 // tierRank orders the tiers from narrowest to widest; an unknown one is full.

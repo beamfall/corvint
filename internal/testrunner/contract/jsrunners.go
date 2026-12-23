@@ -196,7 +196,7 @@ func jestShapeResults(runner string, request ParseRequest) ([]Result, error) {
 			if outcome == OutcomeFail || outcome == OutcomeError {
 				fileFailed = true
 			}
-			results = append(results, Result{ID: id.String(), Outcome: outcome, Granularity: testid.GranularityTest}.timed(measure))
+			results = append(results, Result{ID: id.String(), Outcome: outcome, Granularity: testid.GranularityTest}.timedExact(measure, request.ExactDurations))
 		}
 		if file.Status == "failed" && !fileFailed {
 			id, err := testid.New(runner, rel)

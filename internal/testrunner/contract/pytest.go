@@ -186,7 +186,7 @@ func parsePytestJUnit(request ParseRequest) ([]Result, error) {
 	modules := pytestModules(request)
 	results := make([]Result, 0, len(cases))
 	for _, test := range cases {
-		result, err := pytestJUnitResult(request.Instance.Root, modules, test)
+		result, err := pytestJUnitResult(request.Instance.Root, modules, test, request.ExactDurations)
 		if err != nil {
 			return nil, err
 		}
@@ -277,7 +277,7 @@ func pytestClassModule(class, file string, modules [][2]string, selected int) (s
 	return "", nil, fmt.Errorf("pytest junit report: testcase classname %q does not start with module %q of file %s or of any selected or inventoried file", class, module, file)
 }
 
-func pytestJUnitResult(root string, modules pytestCandidates, test junitCase) (Result, error) {
+func pytestJUnitResult(root string, modules pytestCandidates, test junitCase, exact bool) (Result, error) {
 	file := strings.TrimPrefix(strings.ReplaceAll(test.File, `\`, "/"), "./")
 	collector := test.ClassName == nil || *test.ClassName == ""
 	if file == "" && collector {
@@ -325,7 +325,7 @@ func pytestJUnitResult(root string, modules pytestCandidates, test junitCase) (R
 	// seconds; absent is not measured, and one that is not a valid duration
 	// is invalid, never a refusal of the report.
 	measure := testduration.FromSecondsText(test.Time, testduration.SourcePytest)
-	return Result{ID: id.String(), Outcome: outcome, Granularity: testid.GranularityTest, RunnerOutcome: native}.timed(measure), nil
+	return Result{ID: id.String(), Outcome: outcome, Granularity: testid.GranularityTest, RunnerOutcome: native}.timedExact(measure, exact), nil
 }
 
 // parsePytestJSON reads the pytest-json-report report: each test's outcome
@@ -378,7 +378,7 @@ func parsePytestJSON(request ParseRequest) ([]Result, error) {
 		if phases != 0 {
 			measure = testduration.FromSeconds(seconds, testduration.SourcePytest)
 		}
-		results = append(results, Result{ID: id.String(), Outcome: outcome, Granularity: testid.GranularityTest}.timed(measure))
+		results = append(results, Result{ID: id.String(), Outcome: outcome, Granularity: testid.GranularityTest}.timedExact(measure, request.ExactDurations))
 	}
 	for _, collector := range report.Collectors {
 		if collector.Outcome != "failed" || collector.NodeID == "" || strings.Contains(collector.NodeID, "::") {

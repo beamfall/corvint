@@ -206,3 +206,65 @@ func TestNMSV1006DamagedInputIsNotRun(t *testing.T) {
 		})
 	}
 }
+
+// TestNMSV1006RerunRepairsAnIncompleteRun repeats a plan whose first receipt
+// is INCOMPLETE. The rerun writes the same manifest, so both receipts bind it.
+func TestNMSV1006RerunRepairsAnIncompleteRun(t *testing.T) {
+	pull := fixtureList(1).PullRequests[0]
+	receipt := func(t *testing.T, change func(*sessiontest.Receipt)) runPair {
+		m, whole := fixtureRun(t, testid.Go, pull, sessiontest.ScopeNarrowed, "", suiteUnits(testid.Go)[:3])
+		id, err := sessiontest.Digest(m)
+		if err != nil {
+			t.Fatal(err)
+		}
+		fresh := sessiontest.NewReceipt(m, id, 0, "fixture")
+		fresh.Invocations = whole.Invocations
+		change(&fresh)
+		return pair(m, sessiontest.Finish(fresh, m))
+	}
+	outcome := func(at int, value string) func(*sessiontest.Receipt) {
+		return func(r *sessiontest.Receipt) { r.Invocations[0].Outcomes[at].Outcome = value }
+	}
+	both := func(changes ...func(*sessiontest.Receipt)) func(*sessiontest.Receipt) {
+		return func(r *sessiontest.Receipt) {
+			for _, change := range changes {
+				change(r)
+			}
+		}
+	}
+	// The two complete receipts differ in one time, as two runs do.
+	complete, slower := func(*sessiontest.Receipt) {}, func(r *sessiontest.Receipt) { r.Invocations[0].Outcomes[0].DurationMs = ms(101) }
+	stopped := outcome(2, sessiontest.OutcomeNotRun)
+	failedThenStopped := both(outcome(0, sessiontest.OutcomeFail), stopped)
+	for name, test := range map[string]struct {
+		receipts []func(*sessiontest.Receipt)
+		want     string
+		stated   bool
+	}{
+		"rerun passes":                 {[]func(*sessiontest.Receipt){stopped, complete}, "", true},
+		"in the other order":           {[]func(*sessiontest.Receipt){complete, stopped}, "", true},
+		"rerun is INCOMPLETE too":      {[]func(*sessiontest.Receipt){stopped, both(stopped, slower)}, reasonRunPartial, false},
+		"the third one passes":         {[]func(*sessiontest.Receipt){stopped, both(stopped, slower), complete}, "", true},
+		"two complete runs":            {[]func(*sessiontest.Receipt){complete, slower}, reasonRunPartial, false},
+		"the failure is gone":          {[]func(*sessiontest.Receipt){failedThenStopped, complete}, reasonRunPartial, false},
+		"the timeout is gone":          {[]func(*sessiontest.Receipt){both(outcome(0, sessiontest.OutcomeTimedOut), stopped), complete}, reasonRunPartial, false},
+		"the failure is there as well": {[]func(*sessiontest.Receipt){failedThenStopped, outcome(0, sessiontest.OutcomeFail)}, "", true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			d := newEvidenceDir(t)
+			d.add(t, pair(fixtureRun(t, testid.Go, pull, sessiontest.ScopeFull, "full", suiteUnits(testid.Go))))
+			for _, change := range test.receipts {
+				d.add(t, receipt(t, change))
+			}
+			found := d.load(t)
+			_, _, missing := measurePull(testid.Go, pull, found)
+			if got, _, _ := strings.Cut(missing, ":"); got != test.want {
+				t.Fatalf("reason %q, want %q", missing, test.want)
+			}
+			stated := slices.ContainsFunc(found.problems, func(p string) bool { return strings.HasPrefix(p, "run-evidence-superseded:") })
+			if stated != test.stated || found.damaged {
+				t.Fatalf("superseded stated: %t, want %t; damaged: %t; %v", stated, test.stated, found.damaged, found.problems)
+			}
+		})
+	}
+}

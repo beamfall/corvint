@@ -113,6 +113,8 @@ func TestRunSealedSet_FIH_V1_004_005_006(t *testing.T) {
 	sealPath := writeJSON(t, sealRecord{Profile: sealProfile, Runner: "go", PreregistrationSHA256: p.SHA256, RuleSHA256: p.RevertRule.SHA256, FaultSetSHA256: sha(setBody)})
 	planner, mode := fakePlanner(t)
 	setMode(t, mode, "go:oracle.invalid/leaf")
+	built := strings.Repeat("ab", 20)
+	setBuild(t, mode, built, "clean")
 	clones := t.TempDir()
 	out := filepath.Join(t.TempDir(), "results.json")
 	recordPath := filepath.Join(t.TempDir(), "run.json")
@@ -140,6 +142,9 @@ func TestRunSealedSet_FIH_V1_004_005_006(t *testing.T) {
 	sealRec := sealRecord{Profile: sealProfile, FaultSetSHA256: sha(setBody)}
 	if err := checkRunRecord(p, sealRec, rec, strict); err != nil || rec.Profile != runRecordProfile || rec.FaultSetSHA256 != sha(setBody) {
 		t.Fatalf("run record %+v: %v", rec, err)
+	}
+	if rec.CorvintCommit != built {
+		t.Fatalf("run record names planner commit %q, want %q", rec.CorvintCommit, built)
 	}
 	broken, value, double := "go:oracle.invalid/leaf/flaky#TestBroken", "go:oracle.invalid/leaf#TestValue", "go:oracle.invalid/leaf/other#TestDouble"
 	b := res.Baselines[0]
@@ -178,6 +183,33 @@ func TestRunSealedSet_FIH_V1_004_005_006(t *testing.T) {
 	}
 	if entries, _ := os.ReadDir(clones); len(entries) != 0 || fileExists(out) || fileExists(recordPath) {
 		t.Fatal("a refused run cloned or wrote results")
+	}
+}
+
+// TestPlannerCommit_FIH_V1_007 is the build identity of the run record: only a
+// clean build of one full commit is named, and anything else is left out.
+func TestPlannerCommit_FIH_V1_007(t *testing.T) {
+	full := strings.Repeat("ab", 20)
+	planner, mode := fakePlanner(t)
+	cfg := runConfig{Clones: t.TempDir(), Binary: planner}
+	if got := plannerCommit(context.Background(), cfg); got != "" {
+		t.Fatalf("a planner without --version named %q", got)
+	}
+	for _, tc := range []struct{ commit, state, want string }{
+		{full, "clean", full},
+		{full, "modified", ""},
+		{full, "unknown", ""},
+		{full[:12], "clean", ""},
+		{"unknown", "clean", ""},
+	} {
+		setBuild(t, mode, tc.commit, tc.state)
+		if got := plannerCommit(context.Background(), cfg); got != tc.want {
+			t.Fatalf("%s %s: named %q, want %q", tc.commit, tc.state, got, tc.want)
+		}
+	}
+	body, err := json.Marshal(runRecord{})
+	if err != nil || bytes.Contains(body, []byte("corvintCommit")) {
+		t.Fatalf("a record without a commit holds the member: %s %v", body, err)
 	}
 }
 

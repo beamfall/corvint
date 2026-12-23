@@ -3,6 +3,7 @@
 package main
 
 import (
+	"cmp"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -23,6 +24,7 @@ const (
 	reasonSelfReported     = "run-evidence-self-reported"
 	reasonManifestMissing  = "manifest-missing"
 	reasonOrphan           = "receipt-without-manifest"
+	reasonSuperseded       = "run-evidence-superseded"
 	reasonManifestDamaged  = "manifest-unreadable"
 	reasonRunPartial       = "run-partial"
 	reasonBuildStale       = "build-not-the-measured-commit"
@@ -43,6 +45,8 @@ type recordedRun struct {
 	receipts []sessiontest.Receipt
 	// result is Verify's own answer over the receipts, never a receipt's word.
 	result string
+	// reportDir is where replay.sh keeps what the run's command reported.
+	reportDir string
 	// unusable says why the run cannot be read as evidence; empty when it can.
 	unusable string
 }
@@ -59,9 +63,9 @@ type evidence struct {
 
 // loadEvidence reads the run evidence stores and the plan manifests. commit is
 // the Corvint commit under measurement: a run another build produced is stale.
-func loadEvidence(stores []string, manifests, commit string) (evidence, error) {
+func loadEvidence(stores, manifests []string, commit string) (evidence, error) {
 	found := evidence{byHead: map[string][]recordedRun{}}
-	plans, err := loadManifests(manifests, &found)
+	plans, names, err := found.loadManifests(manifests)
 	if err != nil {
 		return found, err
 	}
@@ -98,7 +102,7 @@ func loadEvidence(stores []string, manifests, commit string) (evidence, error) {
 		}
 	}
 	if orphans != 0 {
-		found.problem(reasonOrphan, "%d receipts bind a manifest %s does not hold", orphans, manifests)
+		found.problem(reasonOrphan, "%d receipts bind a manifest %s does not hold", orphans, strings.Join(manifests, ", "))
 	}
 	digests := make([]string, 0, len(plans))
 	for id := range plans {
@@ -106,7 +110,12 @@ func loadEvidence(stores []string, manifests, commit string) (evidence, error) {
 	}
 	slices.Sort(digests)
 	for _, id := range digests {
-		run := recordedRun{manifest: plans[id], receipts: receipts[id]}
+		run := recordedRun{manifest: plans[id], reportDir: strings.TrimSuffix(names[id], ".json") + ".report"}
+		var superseded int
+		run.receipts, superseded = dropSuperseded(receipts[id])
+		if superseded != 0 {
+			found.problem(reasonSuperseded, "%d INCOMPLETE receipts of manifest %s, which another run completed", superseded, id)
+		}
 		var reasons []string
 		run.result, reasons = sessiontest.Verify(run.manifest, id, run.receipts, nil)
 		producer := run.manifest.Producer
@@ -124,35 +133,84 @@ func loadEvidence(stores []string, manifests, commit string) (evidence, error) {
 	return found, nil
 }
 
+// dropSuperseded leaves out an INCOMPLETE receipt when another run of the same
+// shard ended with a result, so that a rerun can repair a run the host cut
+// off. A test or build that failed before the cut must fail in the other run
+// too: otherwise both receipts stay, and the run is refused as recorded twice.
+func dropSuperseded(receipts []sessiontest.Receipt) (kept []sessiontest.Receipt, superseded int) {
+	for _, receipt := range receipts {
+		repaired := receipt.Result == sessiontest.ResultIncomplete && slices.ContainsFunc(receipts, func(other sessiontest.Receipt) bool {
+			return other.ShardIndex == receipt.ShardIndex && other.Result != sessiontest.ResultIncomplete && containsAll(failures(other), failures(receipt))
+		})
+		if repaired {
+			superseded++
+			continue
+		}
+		kept = append(kept, receipt)
+	}
+	return kept, superseded
+}
+
+// failures are the units of the receipt with an observed failure.
+func failures(receipt sessiontest.Receipt) map[string]bool {
+	failed := map[string]bool{}
+	for _, invocation := range receipt.Invocations {
+		for _, outcome := range invocation.Outcomes {
+			if slices.Contains([]string{sessiontest.OutcomeFail, sessiontest.OutcomeBuildFailed, sessiontest.OutcomeTimedOut}, outcome.Outcome) {
+				failed[outcome.Unit+" "+outcome.Slice] = true
+			}
+		}
+	}
+	return failed
+}
+
+func containsAll(set, wanted map[string]bool) bool {
+	for name := range wanted {
+		if !set[name] {
+			return false
+		}
+	}
+	return true
+}
+
 func (e *evidence) problem(reason, format string, args ...any) {
-	if reason != reasonSelfReported && reason != reasonOrphan {
+	if !slices.Contains([]string{reasonSelfReported, reasonOrphan, reasonSuperseded}, reason) {
 		e.damaged = true
 	}
 	e.problems = append(e.problems, reason+": "+fmt.Sprintf(format, args...))
 }
 
-func loadManifests(dir string, found *evidence) (map[string]sessiontest.Manifest, error) {
-	entries, err := os.ReadDir(dir)
-	if err != nil {
-		found.problem(reasonManifestMissing, "%v", err)
-		return map[string]sessiontest.Manifest{}, nil
-	}
-	if len(entries) > maxManifests {
-		return nil, refuse("too-many-manifests", "%s holds %d entries, the limit is %d", dir, len(entries), maxManifests)
-	}
-	plans := map[string]sessiontest.Manifest{}
-	for _, entry := range entries {
-		if filepath.Ext(entry.Name()) != ".json" {
-			continue
-		}
-		manifest, id, err := sessiontest.ReadManifest(filepath.Join(dir, entry.Name()))
+// loadManifests reads the plans of every clone and the file each came from. One plan under two names is
+// refused: its run would be counted twice or paired with itself.
+func (e *evidence) loadManifests(dirs []string) (plans map[string]sessiontest.Manifest, names map[string]string, err error) {
+	plans, names = map[string]sessiontest.Manifest{}, map[string]string{}
+	held := 0
+	for _, dir := range dirs {
+		entries, err := os.ReadDir(dir)
 		if err != nil {
-			found.problem(reasonManifestDamaged, "%v", err)
+			e.problem(reasonManifestMissing, "%v", err)
 			continue
 		}
-		plans[id] = manifest
+		if held += len(entries); held > maxManifests {
+			return nil, nil, refuse("too-many-manifests", "%s brings the entries to %d, the limit is %d", dir, held, maxManifests)
+		}
+		for _, entry := range entries {
+			if filepath.Ext(entry.Name()) != ".json" {
+				continue
+			}
+			name := filepath.Join(dir, entry.Name())
+			manifest, id, err := sessiontest.ReadManifest(name)
+			if err != nil {
+				e.problem(reasonManifestDamaged, "%v", err)
+				continue
+			}
+			if first, ok := names[id]; ok {
+				return nil, nil, refuse("manifest-repeated", "%s and %s are the same manifest %s", first, name, id)
+			}
+			plans[id], names[id] = manifest, name
+		}
 	}
-	return plans, nil
+	return plans, names, nil
 }
 
 // planRun is the one usable run of the PR's own plan. A run under the kill
@@ -177,24 +235,39 @@ func (e evidence) planRun(pull pullRequest) (recordedRun, string) {
 // baselineRun is the one usable full run of the runner at the PR's head: a run
 // the kill switch forced, else a FULL plan run.
 func (e evidence) baselineRun(runner string, pull pullRequest) (recordedRun, string) {
-	var forced, full []recordedRun
-	stale := ""
-	for _, run := range e.byHead[pull.HeadSHA] {
-		switched := forcedFull(run.manifest.KillSwitch, runner)
+	forced, unusable := e.usable(pull.HeadSHA, forcedFor(runner))
+	if len(forced) != 0 {
+		return only(forced, "", "", reasonBaselineRepeated)
+	}
+	full, stale := e.usable(pull.HeadSHA, func(manifest sessiontest.Manifest) bool { return manifest.Scope == sessiontest.ScopeFull })
+	return only(full, cmp.Or(stale, unusable), reasonBaselineMissing, reasonBaselineRepeated)
+}
+
+// forcedRun is the one usable run the kill switch forced to the runner's full
+// command. The PR's own plan is never one, even when it ran in full: comparing
+// a run with itself always agrees (NMS-V1-011).
+func (e evidence) forcedRun(runner string, pull pullRequest) (recordedRun, string) {
+	forced, unusable := e.usable(pull.HeadSHA, forcedFor(runner))
+	return only(forced, unusable, reasonBaselineMissing, reasonBaselineRepeated)
+}
+
+// usable returns the runs at head that match, and why a matching run was left
+// out.
+func (e evidence) usable(head string, match func(sessiontest.Manifest) bool) (runs []recordedRun, unusable string) {
+	for _, run := range e.byHead[head] {
 		switch {
-		case !switched && run.manifest.Scope != sessiontest.ScopeFull:
+		case !match(run.manifest):
 		case run.unusable != "":
-			stale = run.unusable
-		case switched:
-			forced = append(forced, run)
+			unusable = run.unusable
 		default:
-			full = append(full, run)
+			runs = append(runs, run)
 		}
 	}
-	if len(forced) != 0 {
-		full = forced
-	}
-	return only(full, stale, reasonBaselineMissing, reasonBaselineRepeated)
+	return runs, unusable
+}
+
+func forcedFor(runner string) func(sessiontest.Manifest) bool {
+	return func(manifest sessiontest.Manifest) bool { return forcedFull(manifest.KillSwitch, runner) }
 }
 
 // forcedFull reports whether the kill switch a manifest states forced runner
@@ -239,6 +312,54 @@ var languages = map[string]string{
 	testid.Pytest: "python", testid.RSpec: "ruby", testid.Minitest: "ruby",
 }
 
+// ownedBy reports whether a unit belongs to runner. A declared command belongs
+// to every runner of its language, because it runs them together.
+func ownedBy(runner, adapter, unit, slice string) bool {
+	switch adapter {
+	case sessiontest.AdapterGo:
+		return runner == testid.Go
+	case sessiontest.AdapterContract:
+		owner, _, _ := strings.Cut(slice, "@")
+		return owner == runner
+	case sessiontest.AdapterProvider:
+		parts := strings.SplitN(unit, ":", 3)
+		return len(parts) == 3 && parts[1] == runner
+	case sessiontest.AdapterDeclared:
+		name := strings.TrimPrefix(unit, "declared:")
+		owner, _, _ := strings.Cut(name, "@")
+		return owner == runner || name == languages[runner]
+	}
+	return false
+}
+
+// ownResult is the pass or fail of the runner's own part of the run. The run's
+// result covers every runner in it, so it is not this runner's. ran is false
+// when the run held nothing for the runner.
+func (r recordedRun) ownResult(runner string) (result string, ran bool) {
+	result = sessiontest.ResultPass
+	for _, receipt := range r.receipts {
+		for _, invocation := range receipt.Invocations {
+			owned := false
+			for _, outcome := range invocation.Outcomes {
+				if !ownedBy(runner, invocation.Adapter, outcome.Unit, outcome.Slice) {
+					continue
+				}
+				owned = true
+				switch outcome.Outcome {
+				case sessiontest.OutcomePass, sessiontest.OutcomeNoTests, sessiontest.OutcomeExcluded:
+				default:
+					result = sessiontest.ResultFail
+				}
+			}
+			if owned && invocation.Exit != 0 {
+				result = sessiontest.ResultFail
+			}
+			ran = ran || owned
+		}
+	}
+	return result, ran
+}
+
 // units lists what the run executed for runner, with the tier it ran at.
 func (r recordedRun) units(runner string) []runnerUnit {
 	outcomes, tiers := map[string]sessiontest.Outcome{}, map[string][2]string{}
@@ -266,9 +387,12 @@ func (r recordedRun) units(runner string) []runnerUnit {
 	for _, unit := range r.manifest.Units {
 		outcome := outcomes[unit.Key()]
 		entry := runnerUnit{id: unit.Unit, reason: unit.Reason, outcome: outcome.Outcome, durationMs: outcome.DurationMs, slice: unit.Slice == sessiontest.SliceSelected}
+		if !ownedBy(runner, unit.Adapter, unit.Unit, unit.Slice) {
+			continue
+		}
 		switch unit.Adapter {
 		case sessiontest.AdapterGo:
-			if runner != testid.Go || outcome.Outcome == sessiontest.OutcomeNoTests || outcome.Outcome == sessiontest.OutcomeExcluded {
+			if outcome.Outcome == sessiontest.OutcomeNoTests || outcome.Outcome == sessiontest.OutcomeExcluded {
 				continue
 			}
 			entry.tier = contract.TierFile
@@ -276,33 +400,19 @@ func (r recordedRun) units(runner string) []runnerUnit {
 				entry.tier = contract.TierLine
 			}
 		case sessiontest.AdapterContract:
-			if owner, _, _ := strings.Cut(unit.Slice, "@"); owner != runner {
-				continue
-			}
 			entry.tier = tiers[unit.Slice][0]
 			entry.reason = tiers[unit.Slice][1]
 			delete(reported, unit.Unit)
 		case sessiontest.AdapterProvider:
-			parts := strings.SplitN(unit.Unit, ":", 3)
-			if len(parts) != 3 || parts[1] != runner {
-				continue
-			}
 			entry.tier, entry.reason = contract.TierFull, "provider-runs-the-whole-suite"
 			if runner == testid.Playwright {
 				entry.tier = contract.TierFlow
 			}
 		case sessiontest.AdapterDeclared:
-			name := strings.TrimPrefix(unit.Unit, "declared:")
-			owner, _, _ := strings.Cut(name, "@")
-			if owner != runner && name != languages[runner] {
-				continue
-			}
 			entry.tier = contract.TierFull
 			if entry.reason == "" {
 				entry.reason = "declared-full-command"
 			}
-		default:
-			continue
 		}
 		if full {
 			entry.tier, entry.reason = contract.TierFull, r.manifest.Reason

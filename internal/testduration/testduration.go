@@ -40,12 +40,14 @@ const (
 )
 
 // Measure is one test's duration as an outcome records it: Milliseconds is nil and Source is
-// NotMeasured unless a valid time was reported; Invalid is set when a time was reported but is not
-// a valid duration, so the caller lists the test under duration-invalid.
+// NotMeasured unless a valid time was reported; RawMilliseconds keeps the report's unrounded
+// millisecond value for callers that sum before rounding; Invalid is set when a time was reported
+// but is not a valid duration, so the caller lists the test under duration-invalid.
 type Measure struct {
-	Milliseconds *int64
-	Source       string
-	Invalid      bool
+	Milliseconds    *int64
+	RawMilliseconds float64
+	Source          string
+	Invalid         bool
 }
 
 // FromMilliseconds measures a reported time in milliseconds. A negative, NaN, infinite or
@@ -55,8 +57,11 @@ func FromMilliseconds(value float64, source string) Measure {
 	if math.IsNaN(value) || math.IsInf(value, 0) || value < 0 || value > MaxMilliseconds {
 		return Measure{Source: NotMeasured, Invalid: true}
 	}
+	if value == 0 {
+		value = 0
+	}
 	ms := int64(math.Round(value))
-	return Measure{Milliseconds: &ms, Source: source}
+	return Measure{Milliseconds: &ms, RawMilliseconds: value, Source: source}
 }
 
 // FromSeconds measures a reported time in seconds, as go test -json Elapsed and the JUnit time

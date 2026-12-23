@@ -5,6 +5,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"path"
 	"regexp"
 	"slices"
 	"strconv"
@@ -24,6 +25,7 @@ const (
 	modeHeldOut = "held-out"
 
 	minimumWindow  = 100
+	corvintCount   = 200
 	heldOutCount   = 50
 	reasonTooSmall = "replay-source-too-small"
 )
@@ -152,14 +154,29 @@ func decodeList(data []byte) (replayList, error) {
 	if list.Profile != listProfile || !slices.Contains([]string{modeWindow, modeHeldOut}, list.Mode) {
 		return list, refuse("replay-list-invalid", "profile %q, mode %q", list.Profile, list.Mode)
 	}
-	seen := map[int]bool{}
+	seen, heads := map[int]bool{}, map[string]int{}
 	for _, pull := range list.PullRequests {
 		if pull.Number <= 0 || seen[pull.Number] || !hexSHA1.MatchString(pull.BaseSHA) || !hexSHA1.MatchString(pull.HeadSHA) {
 			return list, refuse("replay-list-invalid", "PR %d is malformed or listed twice", pull.Number)
 		}
-		seen[pull.Number] = true
+		// The runs are found by head: two PRs with one head are one measurement.
+		if first, ok := heads[pull.HeadSHA]; ok {
+			return list, refuse("replay-list-invalid", "PR %d and PR %d name one head commit", first, pull.Number)
+		}
+		seen[pull.Number], heads[pull.HeadSHA] = true, pull.Number
 	}
 	return list, nil
+}
+
+// requiredPulls is the number of PRs NMS-V1-005 and NMS-V1-010 ask of a list.
+func requiredPulls(list replayList) int {
+	switch {
+	case list.Mode == modeHeldOut:
+		return heldOutCount
+	case path.Base(list.Repository) == "corvint":
+		return corvintCount
+	}
+	return minimumWindow
 }
 
 // checkDrawn refuses a repository the committed held-out draw did not name

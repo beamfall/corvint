@@ -49,6 +49,9 @@ const (
 	pinnedCommit   = "dddddddddddddddddddddddddddddddddddddddd"
 )
 
+// fixtureBarHash is the bar hash of every fixture report.
+var fixtureBarHash = strings.Repeat("a", 64)
+
 func ms(n int64) *int64 { return &n }
 
 func writeFile(t *testing.T, name string, data []byte) string {
@@ -110,7 +113,7 @@ func fixtureList(count int) replayList {
 }
 
 func goodProof() faultProof {
-	return faultProof{Status: proofZeroMiss, Misses: []string{}, SuiteTests: 100, ExcludedTests: 1}
+	return faultProof{Status: proofZeroMiss, Misses: []string{}, SuiteTests: 100, ExcludedTests: 1, PreregistrationSHA256: strings.Repeat("b", 64), FaultSetSHA256: strings.Repeat("f", 64)}
 }
 
 // fixtureUnit is one unit a fixture run executes.
@@ -149,6 +152,10 @@ func fixtureRun(t *testing.T, runner string, pull pullRequest, scope, kill strin
 			if unit.tier != "" {
 				invocation.Tier = unit.tier
 			}
+		}
+		if strings.HasPrefix(unit.id, "declared:") {
+			entry.Adapter, entry.Slice = sessiontest.AdapterDeclared, sessiontest.SliceWhole
+			invocation.Instance, invocation.Tier = "", ""
 		}
 		invocation.Adapter = entry.Adapter
 		m.Units = append(m.Units, entry)
@@ -219,7 +226,7 @@ func (d evidenceDir) add(t *testing.T, stored runPair) {
 
 func (d evidenceDir) load(t *testing.T) evidence {
 	t.Helper()
-	found, err := loadEvidence([]string{d.store.Dir}, d.manifests, measuredCommit)
+	found, err := loadEvidence([]string{d.store.Dir}, []string{d.manifests}, measuredCommit)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -249,7 +256,7 @@ func inMemory(t *testing.T, runner string, list replayList, narrowed, pick int, 
 }
 
 func measureFixture(runner string, list replayList, found evidence, proof faultProof) runnerReport {
-	bar := loadedBar{barFile: barFile{Profile: barProfile, Status: statusFrozen, Thresholds: fixtureThresholds()}, SHA256: "bar", FreezeCommit: "freeze"}
+	bar := loadedBar{barFile: barFile{Profile: barProfile, Status: statusFrozen, Thresholds: fixtureThresholds()}, SHA256: fixtureBarHash, FreezeCommit: "freeze"}
 	return measureRunner(bar, barRunner{Runner: runner, Repository: list.Repository, PinSHA: list.PinSHA}, list, found, proof, measuredCommit)
 }
 

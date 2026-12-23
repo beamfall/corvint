@@ -31,7 +31,11 @@ func writeBar(t *testing.T, root string, bar barFile, list replayList) fixtureBa
 	writeFile(t, filepath.Join(root, "pulls.json"), data)
 	bar.Runners = nil
 	for _, runner := range testid.Runners {
-		bar.Runners = append(bar.Runners, barRunner{Runner: runner, Repository: list.Repository, PinSHA: list.PinSHA, PullRequests: &listPin{Path: "pulls.json", SHA256: digest(data)}})
+		entry := barRunner{Runner: runner, Repository: list.Repository, PinSHA: list.PinSHA, PullRequests: &listPin{Path: "pulls.json", SHA256: digest(data)}, BaselineForm: formTestDurations}
+		if format, ok := reportFormats[runner]; ok {
+			entry.BaselineForm, entry.Report = formCommandReport, &reportPin{Path: "out/report", Format: format}
+		}
+		bar.Runners = append(bar.Runners, entry)
 	}
 	if data, err = json.Marshal(bar); err != nil {
 		t.Fatal(err)

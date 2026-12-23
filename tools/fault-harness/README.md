@@ -64,6 +64,10 @@ Files, each one strict JSON with a `profile`:
   and the sealed fault-set hash; `verdict` recomputes the digest and refuses a mismatch
   (`results-digest-mismatch`). The digest is unkeyed: it refuses results edited without the record
   being rewritten, not someone who rewrites both, so it is not tamper resistance.
+  The record also holds `corvintCommit`, the commit the planner binary reports for itself (`--version --json`), when
+  that is a clean build of one full commit and is the same before and after the run. Otherwise the
+  member is left out and `narrowing-measure` refuses the proof as unbound. The digest does not
+  cover it.
   Results also hold `runnerArgv` (the argv prefix the suite ran with), `minitestScope`, and, when the
   run used them, `costMeasures` and `pins` (each observed value with the command that printed it, and
   case heads whose lockfile differs from the pin's). A fault may hold `notEvidence` (tests that failed
