@@ -1861,13 +1861,13 @@ with its reason.
   `TestDirtyJSONImportKeepsTheImporter_V1_4683`. Rollback: return `INBOUND` for every reason and
   drop the site record; the plan names every bearing entry again.
 
-- `TJAA-V0-1162`: (proposed 2026-12-22; V1-5843) A Playwright config without `export default` MAY export
+- `TJAA-V0-1162`: (accepted 2026-12-22 by the owner; V1-5843) A Playwright config without `export default` MAY export
   its object with one top-level `module.exports =` statement, of an object literal or one
   `defineConfig({...})`, and is then read as the `export default` form is. A second use of `module`
   or `exports`, an ES export beside it, `eval`, `arguments`, an escaped identifier, an assignment
   that may not run, or a `default` key (Playwright loads that member instead) MUST leave the config
   unresolved. A config with `export default` is read as before.
-- `TJAA-V0-1163`: (proposed 2026-12-22; V1-5843) A top-level spread of the exported object is accepted
+- `TJAA-V0-1163`: (accepted 2026-12-22 by the owner; V1-5843) A top-level spread of the exported object is accepted
   only when it cannot decide test membership. The membership keys are those the profile reads for it:
   `projects`, `testDir`, `testIgnore`, `grep`, `grepInvert`, `testMatch` and `tsconfig`, and in a
   CommonJS config `default`. The content is proven for an object literal and for a top-level
@@ -1877,7 +1877,7 @@ with its reason.
   frontier site MUST name the spread and the keys. A `grep`, `grepInvert`, `testMatch` or `tsconfig`
   literal is itself refused, so a spread without proven content always leaves the config unresolved.
   A spread inside another key, such as `use`, is outside this rule.
-- `TJAA-V0-1164`: (proposed 2026-12-22; V1-5843) `corvint inventory refresh` runs `playwright test --list`
+- `TJAA-V0-1164`: (accepted 2026-12-22 by the owner; V1-5843) `corvint inventory refresh` runs `playwright test --list`
   itself, in the tree it binds. When a top-level spread (`TJAA-V0-1163`) is all that keeps the config
   from being static, refresh reads each project's name, `testDir`, `testMatch` and `testIgnore` from
   the `config.projects` of that listing, and the inventory receipt and the command's output MUST say so
