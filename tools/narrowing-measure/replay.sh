@@ -21,7 +21,8 @@
 #                   command-report, each full run also keeps, in OUT/manifests/NAME/PR.full.report,
 #                   the report its command wrote and the suite list of `corvint inventory refresh`
 #                   at that head. A report path that exists before the run is left alone and its
-#                   report refused. A resumed run is not repeated: without --bar it has no report.
+#                   report refused. The path is added to the clone's info/exclude, because a new
+#                   file that git does not ignore ends the run as incomplete. A resumed run is not repeated: without --bar it has no report.
 #   --timings-only  a rehearsal: record wall time and exit status, delete every manifest, receipt
 #                   and log, and print no result. It leaves nothing that `measure` can read, and
 #                   no corvint/test-run.json (the last receipt of `corvint test`). It needs clones
@@ -196,11 +197,22 @@ PY
 }
 
 # replay NAME CLONE LIST PART runs one job.
+# ignore makes git ignore the report in CLONE. `corvint test` reads a new file that git does not
+# ignore as a changed source, and the run that wrote the report would count as incomplete.
+ignore() {
+  local line file
+  line=/$(sed 's/[][*?\\]/\\&/g; s/ $/\\ /' <<<"$report")
+  file=$(cd "$1" && cd "$(git rev-parse --git-common-dir)" && pwd)/info/exclude
+  grep -qxF -- "$line" "$file" 2>/dev/null && return
+  mkdir -p "${file%/*}" && printf '\n%s\n' "$line" >>"$file"
+}
+
 replay() {
   local name=$1 clone=$2 list=$3 part=$4 bad=0 number base head kind manifests log status listed kept
   manifests=$out/manifests/$name
   log=$out/logs/$name
   mkdir -p "$manifests" "$log"
+  [[ -z $report ]] || ignore "$clone" || return 2
   listed=$(pulls "$list" "$part") || return 2
   while read -r number base head; do
     for kind in plan full; do

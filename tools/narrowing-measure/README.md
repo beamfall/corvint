@@ -36,8 +36,10 @@ Every job of that call is then for that runner. The full run runs once, as befor
 script keeps `PR.full.report/` beside the run's manifest: the report the command wrote, the suite
 list, and `run.json`, which holds the SHA-256 of both and of the manifest, the head commit and the
 clone's path. The suite list is the file `corvint inventory refresh --runner NAME` writes in the
-clone at that head. A report path that exists before the full run is left alone and its report is
-refused. A missing report or suite list is named and the exit is 1, and the PR keeps its other
+clone at that head. The script adds the report path to the clone's `info/exclude`: `corvint test`
+reads a new file that git does not ignore as a changed source and ends the run as incomplete. A
+report path that exists before the full run is left alone and its report is refused. A command that
+rewrites a tracked report changes a source file, so that run gives no evidence at all. A missing report or suite list is named and the exit is 1, and the PR keeps its other
 evidence. A run that ended with anything but 0 or 1 gives no evidence, as before. A run is not
 repeated for its report, so evidence recorded without `--bar` needs a new `--out`.
 

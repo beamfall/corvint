@@ -11,6 +11,9 @@ NMS-V1-010.
   installed. It accepts a clone with untracked files, so the report does not stop it.
 - A report path that exists before the full run does not stop the run. The run still counts for the
   narrowing rate and the agreement figure, and only its report is refused.
+- `replay.sh` adds the report path to the clone's `info/exclude`. A trial with the real `corvint test`
+  and Vitest ended every full run as incomplete, "source drift after the last adapter launch",
+  because the new report was an untracked file.
 - A suite file the report does not name makes the PR `NOT_MEASURED`. The requirement asks for exactly
   the runner's suite. A smaller full sum would raise the ratio, and nothing would show it.
 - The report is bound through the manifest's SHA-256, the head commit and the clone's path. An

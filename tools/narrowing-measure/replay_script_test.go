@@ -91,6 +91,8 @@ if [ "${7-}" = --dry-run ]; then echo "$(git rev-parse HEAD) ${CORVINT_SELECTION
 [ -s "$6" ]
 echo built >built
 if [ -n "${STUB_REPORT-}" ] && [ "${CORVINT_SELECTION-}" = full ]; then mkdir -p out; echo "$STUB_REPORT" >out/report; fi
+# A changed source file ends a real run as incomplete.
+if git status --porcelain --untracked-files=all | grep -q out/report; then echo source drift; exit 3; fi
 if [ -n "${STUB_PID-}" ]; then echo $$ >"$STUB_PID.new"; mv "$STUB_PID.new" "$STUB_PID"; exec sleep 300; fi
 mkdir -p "$(git rev-parse --absolute-git-dir)/corvint/evidence"
 echo receipt >"$(git rev-parse --absolute-git-dir)/corvint/test-run.json"
@@ -456,7 +458,7 @@ func TestReplayScriptKeepsTheCommandReport(t *testing.T) {
 		{name: "a lister that failed", state: reportRecorded, report: "new\n", env: []string{"STUB_REPORT=new", "STUB_LIST=1"}, inventory: true},
 		{name: "a refused suite list", state: reportRecorded, report: "new\n", env: []string{"STUB_REPORT=new", "STUB_LIST=2"}, code: 1},
 		{name: "no report", state: reportAbsent, inventory: true, code: 1},
-		{name: "a report that existed", state: reportPreexisting, env: []string{"STUB_REPORT=new"}, tracked: true, inventory: true, code: 1},
+		{name: "a report that existed", state: reportPreexisting, env: []string{"STUB_REPORT=old"}, tracked: true, inventory: true, code: 1},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			f := newScriptFixture(t)
