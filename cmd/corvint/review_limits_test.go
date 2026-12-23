@@ -4,6 +4,7 @@ package main
 
 import (
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -35,9 +36,17 @@ func TestRVEV1002CallerSettingsNarrowARealRun(t *testing.T) {
 		t.Fatal(err)
 	}
 	module := filepath.Join(t.TempDir(), "go.work")
+	ignoring := filepath.Join(t.TempDir(), "ignoring.mk")
+	if err := os.WriteFile(ignoring, []byte(".IGNORE:\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	version, _ := exec.Command("make", "--version").Output()
+	const broken = "exit 1"
 	for name, test := range map[string]struct {
 		variable, value string
 		reason          string
+		// suite is the recipe of a declared make suite the change selects.
+		suite string
 	}{
 		"nothing":            {},
 		"harmless flags":     {variable: "GOFLAGS", value: "-mod=mod -p=2 -count=1"},
@@ -48,9 +57,26 @@ func TestRVEV1002CallerSettingsNarrowARealRun(t *testing.T) {
 		"count zero":         {variable: "GOFLAGS", value: "-count=0", reason: "settings-not-declared: GOFLAGS"},
 		"GOENV file":         {variable: "GOENV", value: goEnv, reason: "settings-not-declared: GOFLAGS"},
 		"a workspace beside": {variable: "GOWORK", value: module, reason: "settings-not-declared: GOWORK"},
+		"a make suite":       {suite: "true"},
+		"make prints only":   {variable: "GNUMAKEFLAGS", value: "--just-print", reason: "settings-not-declared: GNUMAKEFLAGS", suite: broken},
+		"make goes on":       {variable: "GNUMAKEFLAGS", value: "--ignore-errors", reason: "settings-not-declared: GNUMAKEFLAGS", suite: broken},
+		"another makefile":   {variable: "MAKEFILES", value: ignoring, reason: "settings-not-declared: MAKEFILES", suite: broken},
 	} {
 		t.Run(name, func(t *testing.T) {
-			root, base := reviewGoRepo(t, nil)
+			files := map[string]string{}
+			if test.suite != "" {
+				if !strings.HasPrefix(string(version), "GNU Make 4") {
+					t.Skip("no GNU make 4")
+				}
+				t.Setenv("MAKEFLAGS", "")
+				files["Makefile"] = "shell-test:\n\t@" + test.suite + "\n"
+				files[sessiontest.CommandsPath] = `{"profile":"corvint-test-commands/0","go":{"env":{"GOTOOLCHAIN":"local"},"flags":["-count=1"]},"languages":{"shell":["make","shell-test"]}}` + "\n"
+			}
+			root, base := reviewGoRepo(t, files)
+			if test.suite != "" {
+				shopWrite(t, root, map[string]string{"tool.sh": "#!/bin/sh\n"})
+				shopCommit(t, root, "add a script")
+			}
 			// The host's own GOFLAGS would win over the GOENV file.
 			t.Setenv("GOFLAGS", "")
 			if test.variable == "GOWORK" {
@@ -207,6 +233,8 @@ func TestRVEV1004PlaywrightWithoutADeclaration(t *testing.T) {
 			verdict: reviewcheck.VerdictFindings, findings: "unassigned-e2e e2e/new.spec.ts no-link"},
 		"a configuration without a test": {before: map[string]string{"playwright.config.ts": config}, change: map[string]string{"src/a.ts": "export const a = 1;\n"},
 			verdict: reviewcheck.VerdictIncomplete, stock: "NOT_OBSERVED inventory-not-derived"},
+		"a component test the reading does not look at": {change: map[string]string{"journeys/pay.tsx": "import { test } from \"@playwright/experimental-ct-react\";\n\ntest(\"new\", () => {});\n"},
+			verdict: reviewcheck.VerdictIncomplete, stock: "NOT_OBSERVED inventory-not-derived"},
 		"a test the reading does not look at": {change: map[string]string{"journeys/pay.ts": spec},
 			verdict: reviewcheck.VerdictIncomplete, stock: "NOT_OBSERVED inventory-not-derived"},
 		"a test of two frameworks beside a found one": {before: map[string]string{"playwright.config.ts": config}, change: map[string]string{
@@ -318,6 +346,9 @@ func TestRVEV1002LeftOutReceiptsAreNamed(t *testing.T) {
 		}, verdict: reviewcheck.VerdictIncomplete, want: "NOT_OBSERVED left-out-failing"},
 		"no outcome in a passing result": {edit: func(r *sessiontest.Receipt) {
 			r.Invocations[0].Exit, r.Invocations[0].Outcomes = 1, []sessiontest.Outcome{}
+		}, verdict: reviewcheck.VerdictIncomplete, want: "NOT_OBSERVED left-out-failing"},
+		"a failed run of an unknown adapter": {edit: func(r *sessiontest.Receipt) {
+			r.Invocations[0].Exit, r.Invocations[0].AdapterManifest, r.Result = 1, "unknown/9", sessiontest.ResultFail
 		}, verdict: reviewcheck.VerdictIncomplete, want: "NOT_OBSERVED left-out-failing"},
 		"unreadable":       {raw: "{}\n", verdict: reviewcheck.VerdictIncomplete, want: "NOT_OBSERVED left-out-unreadable"},
 		"a changed source": {edit: func(r *sessiontest.Receipt) { r.SourceDigest = "sha256:" + strings.Repeat("0", 64) }, verdict: reviewcheck.VerdictIncomplete, want: "NOT_OBSERVED left-out-unreadable"},

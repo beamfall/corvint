@@ -18,6 +18,7 @@ func TestRVEV1002SlicesOfAUnit(t *testing.T) {
 		partition string
 		adapter   string
 		argv      []string
+		env       []string
 		slice     string
 		unit      string
 		outcome   string
@@ -32,10 +33,12 @@ func TestRVEV1002SlicesOfAUnit(t *testing.T) {
 	suite := row{partition: partition, adapter: sessiontest.AdapterDeclared, argv: []string{"npm", "test"}, slice: sessiontest.SliceWhole, unit: "declared:jest@."}
 	whole := sessiontest.Unit{Adapter: sessiontest.AdapterGo, Slice: sessiontest.SliceWhole, Unit: "go:example.test/m/lib"}
 	half := sessiontest.Unit{Adapter: sessiontest.AdapterGo, Slice: "0/2", Unit: whole.Unit, Flag: "-run", Pattern: "^(TestA)$"}
+	last := sessiontest.Unit{Adapter: sessiontest.AdapterGo, Slice: "1/2", Unit: whole.Unit, Flag: "-skip", Pattern: "^(TestA)$"}
 	selected := sessiontest.Unit{Adapter: sessiontest.AdapterGo, Slice: sessiontest.SliceSelected, Unit: whole.Unit, Flag: "-run", Pattern: "^(TestA)$"}
 	jest := sessiontest.Unit{Adapter: sessiontest.AdapterContract, Slice: "jest@.", Unit: "jest:src/a.test.js"}
 	declared := sessiontest.Unit{Adapter: sessiontest.AdapterDeclared, Slice: sessiontest.SliceWhole, Unit: "declared:jest@."}
 	foreign := func(r *row) { r.partition = "sha256:other" }
+	skips := func(r *row) { r.env = []string{"GOFLAGS=-skip=TestA"} }
 	for name, test := range map[string]struct {
 		unit sessiontest.Unit
 		rows []row
@@ -49,6 +52,12 @@ func TestRVEV1002SlicesOfAUnit(t *testing.T) {
 		"a slice did not run":               {whole, []row{goRow("0/2", "-run", "A"), of(goRow("1/2"), func(r *row) { r.outcome = sessiontest.OutcomeNotRun })}, "not-run"},
 		"a slice failed beside a whole run": {whole, []row{goRow("whole"), of(goRow("1/2"), func(r *row) { r.outcome = sessiontest.OutcomeFail })}, "failed"},
 		"short slice":                       {whole, []row{goRow("0/2", "-run", "A", "-short"), goRow("1/2", "-skip", "A")}, "narrower-run"},
+		"every slice, one also skips":       {whole, []row{goRow("0/2", "-run", "A", "-skip", "A"), goRow("1/2", "-skip", "A")}, "narrower-run"},
+		"every slice, GOFLAGS skips":        {whole, []row{of(goRow("0/2", "-run", "A"), skips), of(goRow("1/2", "-skip", "A"), skips)}, "narrower-run"},
+		"last slice, GOFLAGS skips":         {last, []row{of(goRow("1/2"), skips)}, "narrower-run"},
+		"last slice, two skips":             {last, []row{goRow("1/2", "-skip", "B", "-skip", "A")}, "narrower-run"},
+		"last slice, also a pattern":        {last, []row{goRow("1/2", "-run", "B", "-skip", "A")}, "narrower-run"},
+		"last slice":                        {last, []row{goRow("1/2", "-skip", "A")}, ""},
 		"planned slice":                     {half, []row{goRow("0/2", "-run", "A")}, ""},
 		"planned slice, other partition":    {half, []row{of(goRow("0/2", "-run", "A"), foreign)}, "narrower-run"},
 		"planned slice, other index":        {half, []row{goRow("1/2", "-skip", "A")}, "narrower-run"},
@@ -83,7 +92,7 @@ func TestRVEV1002SlicesOfAUnit(t *testing.T) {
 					outcome = sessiontest.OutcomePass
 				}
 				receipt := sessiontest.Receipt{Revision: source.Head, Source: source, SourceDigest: mustDigest(source), Result: sessiontest.ResultPass, PartitionDigest: r.partition,
-					Invocations: []sessiontest.Invocation{{Adapter: r.adapter, AdapterManifest: sessiontest.AdapterManifests()[r.adapter].Profile, Argv: r.argv, Instance: r.slice, Tests: r.tests, Settings: &sessiontest.RunSettings{Changed: []string{}},
+					Invocations: []sessiontest.Invocation{{Adapter: r.adapter, AdapterManifest: sessiontest.AdapterManifests()[r.adapter].Profile, Argv: r.argv, Env: r.env, Instance: r.slice, Tests: r.tests, Settings: &sessiontest.RunSettings{Changed: []string{}},
 						Outcomes: []sessiontest.Outcome{{Unit: r.unit, Slice: r.slice, Outcome: outcome}}}}}
 				if state, reason := evidence.add(receipt, "receipt.json", source); state != "OBSERVED" {
 					t.Fatalf("receipt %s %s", state, reason)

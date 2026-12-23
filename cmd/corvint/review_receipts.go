@@ -344,7 +344,12 @@ func (e *reviewEvidence) ranItsSlice(row reviewRow) bool {
 	if row.outcome.Slice == sessiontest.SliceWhole {
 		return run == "" && !skip && !narrowed
 	}
-	return !narrowed
+	// The planner gives every numbered slice its -run pattern, and the last one a -skip of the others.
+	index, count, ok := numberedSlice(row.outcome.Slice)
+	if ok && index == count-1 {
+		return run == "" && !narrowed
+	}
+	return !skip && !narrowed
 }
 
 // contractTestsRan refuses a passing file whose own test results do not show it: one that is neither
@@ -368,10 +373,12 @@ func contractTestsRan(row reviewRow) bool {
 
 // goTestNarrowing reads the -run pattern of a recorded go test command, whether it has a -skip
 // pattern (the last numbered slice of a package has one) and whether another flag of it, or of its
-// GOFLAGS, makes the command run less than its packages' tests. A program named by -exec need not run
+// GOFLAGS, makes the command run less than its packages' tests. A -skip of its GOFLAGS or a second
+// one is not the slice's own. A program named by -exec need not run
 // the test binary; only the CI profile's own confinement is known to.
 func goTestNarrowing(invocation *sessiontest.Invocation, profile string) (run string, skip, narrowed bool) {
 	arguments := slices.Clone(invocation.Argv)
+	own := len(arguments)
 	for _, entry := range declaredEnv(invocation) {
 		if flags, ok := strings.CutPrefix(entry, "GOFLAGS="); ok {
 			arguments = append(arguments, strings.Fields(flags)...)
@@ -397,6 +404,7 @@ func goTestNarrowing(invocation *sessiontest.Invocation, profile string) (run st
 		case "short", "c", "n":
 			narrowed = narrowed || !equals || value != "false"
 		case "skip":
+			narrowed = narrowed || skip || i >= own
 			skip = true
 		case "list", "args":
 			narrowed = true

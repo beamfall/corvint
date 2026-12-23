@@ -59,6 +59,19 @@ func TestSTRV0010RunSettingsOfTheCaller(t *testing.T) {
 		{"a workspace outside", goTest, goTool, []string{"GOWORK=" + workspace}, nil, []string{"GOWORK=" + workspace}},
 		{"a workspace inside", goTest, goTool, []string{"GOWORK=" + inside}, nil, []string{}},
 		{"another runner", npm, "npm", []string{"NODE_OPTIONS=--secret=1", "GOFLAGS=-short"}, nil, []string{"GOFLAGS=-short", "NODE_OPTIONS"}},
+		{"make", []string{"make", "test"}, "make", []string{"GNUMAKEFLAGS=-n", "MAKEFILES=a.mk", "MAKEFLAGS=", "MAKELEVEL=1"}, nil, []string{"GNUMAKEFLAGS", "MAKEFILES"}},
+		{"java", []string{"mvn", "test"}, "mvn", []string{"JAVA_HOME=/x", "JAVA_OPTS=-Da", "JAVA_TOOL_OPTIONS=-Da", "JDK_JAVA_OPTIONS=-Da", "MAVEN_OPTS=-Da", "_JAVA_OPTIONS=-Da"}, nil,
+			[]string{"JAVA_OPTS", "JAVA_TOOL_OPTIONS", "JDK_JAVA_OPTIONS", "MAVEN_OPTS", "_JAVA_OPTIONS"}},
+		{"pytest", []string{"pytest"}, "pytest", []string{"PYTEST_PLUGINS=own"}, nil, []string{"PYTEST_PLUGINS"}},
+		{"npm settings", npm, "npm", []string{"npm_config_if_present=true", "npm_config_ignore_scripts=true", "npm_config_include_workspace_root=true", "npm_config_node_options=-a", "npm_config_package=a",
+			"npm_config_script_shell=a", "npm_config_usage=true", "npm_config_workspace=a", "npm_config_workspaces=true"}, nil,
+			[]string{"npm_config_if_present", "npm_config_ignore_scripts", "npm_config_include_workspace_root", "npm_config_node_options", "npm_config_package",
+				"npm_config_script_shell", "npm_config_usage", "npm_config_workspace", "npm_config_workspaces"}},
+		{"npm settings in other spellings", npm, "npm", []string{"NPM_CONFIG_SCRIPT_SHELL=a", "npm_config_script-shell=a", "NPM_CONFIG_If-Present=true"}, nil, []string{"npm_config_if_present", "npm_config_script_shell"}},
+		{"npm settings, one spelling declared", npm, "npm", []string{"NPM_CONFIG_SCRIPT_SHELL=a", "npm_config_script_shell=a"}, []string{"npm_config_script_shell=b"}, []string{"npm_config_script_shell"}},
+		{"inside npm run", npm, "npm", []string{"INIT_CWD=/x", "npm_command=run-script", "npm_config_cache=/x", "npm_config_global_prefix=/x", "npm_config_globalconfig=/x", "npm_config_ignore_scripts=",
+			"npm_config_init_module=/x", "npm_config_local_prefix=/x", "npm_config_loglevel=silent", "npm_config_node_gyp=/x", "npm_config_noproxy=", "npm_config_npm_version=10.9.9", "npm_config_prefix=/x",
+			"npm_config_user_agent=npm", "npm_config_userconfig=/x", "npm_config_yes=true", "npm_lifecycle_event=test"}, nil, []string{}},
 		{"another runner, declared", npm, "npm", []string{"NODE_OPTIONS=--a"}, []string{"NODE_OPTIONS=--b"}, []string{}},
 	} {
 		t.Run(test.name, func(t *testing.T) {
@@ -69,9 +82,37 @@ func TestSTRV0010RunSettingsOfTheCaller(t *testing.T) {
 			}
 		})
 	}
+	apart := &Runner{Root: outside, Environ: append(slices.Clone(base), "TESTOPTS=-n", "npm_config_usage=true", "MAKEFLAGS=-n")}
+	got := apart.runSettings(context.Background(), time.Now().Add(time.Minute), npm, "", "npm", nil)
+	if want := []string{"MAKEFLAGS", "TESTOPTS", "npm_config_usage"}; got == nil || !slices.Equal(got.Changed, want) {
+		t.Errorf("settings %+v without a Go module, want %q", got, want)
+	}
 	unread := &Runner{Root: root, Environ: base}
 	if got := unread.runSettings(context.Background(), time.Now().Add(time.Minute), goTest, "", filepath.Join(outside, "absent"), nil); got != nil {
 		t.Errorf("settings %+v of a go command that fails, want none", got)
+	}
+}
+
+// STR-V0-010: the requirement names exactly the variables the runner reads, so a review can rely on
+// its list.
+func TestSTRV0010NamesEveryRunnerVariable(t *testing.T) {
+	raw, err := os.ReadFile(filepath.Join("..", "..", "docs", "specs", "session-test-runner-v0.md"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, text, _ := strings.Cut(strings.Join(strings.Fields(string(raw)), " "), "each variable of this list that is set:")
+	text, _, found := strings.Cut(text, ". ")
+	if !found {
+		t.Fatal("STR-V0-010 has no list of variables")
+	}
+	named := []string{}
+	for i, part := range strings.Split(text, "`") {
+		if i%2 == 1 {
+			named = append(named, part)
+		}
+	}
+	if !slices.Equal(named, runnerArgumentVariables) || !slices.IsSorted(named) {
+		t.Fatalf("STR-V0-010 names %q, the runner reads %q", named, runnerArgumentVariables)
 	}
 }
 

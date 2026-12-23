@@ -41,10 +41,10 @@ from a receipt.
 - `RVE-V1-002`: (proposed 2026-11-09; delivery experimental; preview) Selected tests must have passed on the head tree
 
 A test selected for a changed line MUST be reported as `selected-not-run` unless a receipt bound to
-the head tree records it as passed. A pass counts only when the receipt records the settings its run
-took from the caller's environment and each one that differs from the default is set by the recorded
-command itself or cannot change which tests run. A failure recorded for the head tree MUST win over
-a pass. When receipts are counted, the body MUST say that files Git ignores were not checked.
+the head tree records it as passed. A pass counts only when the receipt records the run settings of
+STR-V0-010 and each one recorded as changed is set by the recorded command itself or cannot change
+which tests run. A failure recorded for the head tree MUST win over a pass. When receipts are
+counted, the body MUST say that files Git ignores were not checked.
 
 **Scenario: Test failed**
 - WHEN the receipt records a selected test as failed
@@ -98,7 +98,8 @@ opt-in setting is on.
 
 With `--ticket ID`, each acceptance criterion with no recorded evidence MUST be reported as
 `criterion-without-evidence`. Recorded evidence counts for a criterion only when it names that
-criterion by number, as in `criterion 2`.
+criterion by number, as in `criterion 2`. The `criteria` input is always `NOT_OBSERVED` in this
+version, so a review with `--ticket` is never `CLEAN`.
 
 **Scenario: One criterion has a receipt**
 - WHEN a ticket has two criteria and evidence is recorded for one
@@ -106,13 +107,15 @@ criterion by number, as in `criterion 2`.
 
 - `RVE-V1-007`: (proposed 2026-11-09; delivery experimental; preview) Verdict and exit code
 
-The verdict MUST be `CLEAN` only when every input other than the docs input is observed and no
-non-advisory finding exists (the docs input follows RVE-V1-005), `INCOMPLETE` when any input is
-missing or the plan is not bounded, and `FINDINGS` otherwise, with exit codes 0, 3 and 1. The body
-MUST name each changed language declared to have no test suite and state each changed unit the plan
-has no test for; neither changes the verdict. A default receipt of the head tree that `--receipt`
-leaves out MUST be named when it failed, cannot be read or is newer than the named receipts; one
-that failed or cannot be read is a missing input.
+The verdict MUST be `CLEAN` only when no input other than the docs input is `NOT_OBSERVED` and no
+non-advisory finding exists (the docs input follows RVE-V1-005). A receipt listed as `NOT_COUNTED`
+gives no pass and does not block `CLEAN`. The verdict MUST be `INCOMPLETE` when any other input is
+`NOT_OBSERVED`, which includes a `FULL` or `UNKNOWN` plan of which not every unit passed, and
+`FINDINGS` otherwise, with exit codes 0, 3 and 1. The body MUST name each changed language declared
+to have no test suite and state each changed unit the plan has no test for; neither changes the
+verdict. A default receipt of the head tree that `--receipt` leaves out MUST be named when it
+failed, cannot be read or is newer than the named receipts; one that failed or cannot be read is a
+missing input.
 
 **Scenario: All inputs, no findings**
 - WHEN all inputs are present and every check passes
@@ -175,7 +178,7 @@ an input means `NOT_OBSERVED` or, for the first two, `NOT_COUNTED`.
 | `receipt` input | `unreadable` | The default receipt cannot be read or decoded. |
 | `receipt` input | `left-out-failing` | `--receipt` leaves out a default receipt of the head tree that failed. |
 | `receipt` input | `left-out-unreadable` | `--receipt` leaves out a default receipt that cannot be read or fails its own digest. |
-| `receipt` input | `left-out-newer` | `--receipt` leaves out a newer passing default receipt. This does not block `CLEAN`. |
+| `receipt` input | `left-out-newer` | `--receipt` leaves out a newer default receipt of the head tree that did not fail; it may be incomplete. This does not block `CLEAN`. |
 | `receipts` input | `no-receipt` | No receipt was found. |
 | `receipts` input | `no-counted-receipt` | Receipts were found and none counts. |
 | `receipts` input | `too-many-receipts` | There are more than 256 default receipts, so none was read. |
@@ -237,6 +240,13 @@ an input means `NOT_OBSERVED` or, for the first two, `NOT_COUNTED`.
 - Receipt for another tree: not counted, listed in `inputs` with reason `tree-mismatch`.
 - Receipt without recorded run settings, as every one of an earlier build: each of its passes is
   `settings-not-recorded`, so the answer is not `CLEAN` until `corvint test` runs again.
+- Edited receipt: receipts are unsigned local files. Truncated or non-canonical bytes are refused,
+  but a well-formed edit of a result is not detected.
+- Test skipped inside a passing Go package or provider file: not visible in the receipt.
+- Caller settings: only Go's own settings and the variables STR-V0-010 lists are recorded. A
+  variable a test reads itself, or a runner's user configuration file, is not detected.
+- Inventory: it counts files, not single tests. Without a flow declaration only JavaScript and
+  TypeScript Playwright is recognised.
 - Git-ignored file read by the run: not detected. The receipt counts and the `receipts` input says
   `ignored-files-not-checked`.
 - Plan `FULL` or `UNKNOWN`: every test of the full set needs a passing outcome, or the verdict is

@@ -4,7 +4,7 @@
 
 The lane copies each statement below into `review-evidence-check-v1.md`, inside its
 `## Requirements` section, as a numbered definition line that begins `(proposed 2026-11-09;
-delivery not-started; preview)`.
+delivery experimental; preview)`.
 
 ### Requirement: RVE-V1-001 The plan is recomputed, not trusted
 
@@ -20,10 +20,9 @@ take the selection from a receipt.
 
 Source: G25 item 2. A test selected for a changed line MUST be reported as `selected-not-run` unless
 a receipt bound to the head tree records it as passed. A pass counts only when the receipt records
-the settings its run took from the caller's environment and each one that differs from the default
-is set by the recorded command itself or cannot change which tests run. A failure recorded for the
-head tree MUST win over a pass. When receipts are counted, the body MUST say that files Git ignores
-were not checked.
+the run settings of STR-V0-010 and each one recorded as changed is set by the recorded command
+itself or cannot change which tests run. A failure recorded for the head tree MUST win over a pass.
+When receipts are counted, the body MUST say that files Git ignores were not checked.
 
 #### Scenario: Test failed
 
@@ -88,7 +87,8 @@ Earlier scenario outcome, superseded by R4 and F3: "the verdict is not `CLEAN`".
 
 Source: G25 item 2, G9. With `--ticket ID`, each acceptance criterion with no recorded evidence MUST
 be reported as `criterion-without-evidence`. Recorded evidence counts for a criterion only when it
-names that criterion by number, as in `criterion 2`.
+names that criterion by number, as in `criterion 2`. The `criteria` input is always `NOT_OBSERVED`
+in this version, so a review with `--ticket` is never `CLEAN`.
 
 #### Scenario: One criterion has a receipt
 
@@ -97,13 +97,15 @@ names that criterion by number, as in `criterion 2`.
 
 ### Requirement: RVE-V1-007 Verdict and exit code
 
-Source: G25 item 2, invariant 2. The verdict MUST be `CLEAN` only when every input other than the
-docs input is observed and no non-advisory finding exists (the docs input follows RVE-V1-005),
-`INCOMPLETE` when any input is missing or the plan is not bounded, and `FINDINGS` otherwise, with
-exit codes 0, 3 and 1. The body MUST name each changed language declared to have no test suite and
-state each changed unit the plan has no test for; neither changes the verdict. A default receipt of
-the head tree that `--receipt` leaves out MUST be named when it failed, cannot be read or is newer
-than the named receipts; one that failed or cannot be read is a missing input.
+Source: G25 item 2, invariant 2. The verdict MUST be `CLEAN` only when no input other than the docs
+input is `NOT_OBSERVED` and no non-advisory finding exists (the docs input follows RVE-V1-005). A
+receipt listed as `NOT_COUNTED` gives no pass and does not block `CLEAN`. The verdict MUST be
+`INCOMPLETE` when any other input is `NOT_OBSERVED`, which includes a `FULL` or `UNKNOWN` plan of
+which not every unit passed, and `FINDINGS` otherwise, with exit codes 0, 3 and 1. The body MUST
+name each changed language declared to have no test suite and state each changed unit the plan has
+no test for; neither changes the verdict. A default receipt of the head tree that `--receipt` leaves
+out MUST be named when it failed, cannot be read or is newer than the named receipts; one that
+failed or cannot be read is a missing input.
 
 #### Scenario: All inputs, no findings
 

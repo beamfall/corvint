@@ -21,7 +21,7 @@ type RunSettings struct {
 	// Changed is sorted and never nil. "NAME=value" is a go setting whose effective value under the
 	// launch's environment, directory and GOENV file differs from Go's default, by whoever set it,
 	// GOWORK included when it names a file outside the repository;
-	// a bare "NAME" is a variable of the caller that hands arguments to another test runner.
+	// a bare "NAME" is one of runnerArgumentVariables that the caller set.
 	Changed []string `json:"changed"`
 }
 
@@ -35,9 +35,53 @@ var neutralGoSettings = map[string]bool{
 	"GOTELEMETRYDIR": true, "GOTMPDIR": true, "GOTOOLCHAIN": true, "GOTOOLDIR": true, "GOVCS": true,
 }
 
-// runnerArgumentVariables are the variables a test runner, or the program that starts it, reads
-// command-line arguments from. Their values are not recorded.
-var runnerArgumentVariables = []string{"GRADLE_OPTS", "MAKEFLAGS", "MAVEN_ARGS", "NODE_OPTIONS", "PYTEST_ADDOPTS", "RUBYOPT", "SPEC_OPTS", "TESTOPTS"}
+// runnerArgumentVariables are the variables through which a test runner, or the program that starts
+// it, takes arguments, plugins or files that can change which tests run or whether a failure is
+// reported. Their values are not recorded. STR-V0-010 names the same list, in byte order. An
+// npm_config_ name is npm's setting of that name; npm hands its scripts only the settings somebody
+// changed, so none of these is set in an ordinary npm session.
+var runnerArgumentVariables = []string{
+	"GNUMAKEFLAGS", "GRADLE_OPTS", "JAVA_OPTS", "JAVA_TOOL_OPTIONS", "JDK_JAVA_OPTIONS", "MAKEFILES",
+	"MAKEFLAGS", "MAVEN_ARGS", "MAVEN_OPTS", "NODE_OPTIONS", "PYTEST_ADDOPTS", "PYTEST_PLUGINS",
+	"RUBYOPT", "SPEC_OPTS", "TESTOPTS", "_JAVA_OPTIONS",
+	"npm_config_if_present", "npm_config_ignore_scripts", "npm_config_include_workspace_root",
+	"npm_config_node_options", "npm_config_package", "npm_config_script_shell", "npm_config_usage",
+	"npm_config_workspace", "npm_config_workspaces",
+}
+
+// runnerVariable is the listed name of an environment variable, "" when it is not listed. npm reads
+// its variables in any case and with "-" for "_".
+func runnerVariable(name string) string {
+	const npm = "npm_config_"
+	if len(name) > len(npm) && strings.EqualFold(name[:len(npm)], npm) {
+		name = strings.ReplaceAll(strings.ToLower(name), "-", "_")
+	}
+	if slices.Contains(runnerArgumentVariables, name) {
+		return name
+	}
+	return ""
+}
+
+// callerRunnerVariables lists, sorted, the runnerArgumentVariables the caller set and the command
+// does not set itself.
+func callerRunnerVariables(environ, own []string) []string {
+	names := []string{}
+	for _, entry := range environ {
+		spelling, _, _ := strings.Cut(entry, "=")
+		name := runnerVariable(spelling)
+		if name == "" || slices.Contains(names, name) {
+			continue
+		}
+		if value, _ := lastEnv(environ, spelling); value == "" {
+			continue
+		}
+		if _, set := lastEnv(own, spelling); !set {
+			names = append(names, name)
+		}
+	}
+	slices.Sort(names)
+	return names
+}
 
 // runSettings reads the settings one launch runs under, or nil when they cannot be read: a reader
 // must not take an unread setting for a default one. The go command itself says which settings
@@ -50,14 +94,7 @@ func (r *Runner) runSettings(ctx context.Context, deadline time.Time, argv []str
 	}
 	isGo := command == "go"
 	if !isGo {
-		own := append(slices.Clone(plannedEnv), assignments...)
-		for _, name := range runnerArgumentVariables {
-			if value, set := lastEnv(r.Environ, name); set && value != "" {
-				if _, set := lastEnv(own, name); !set {
-					changed = append(changed, name)
-				}
-			}
-		}
+		changed = callerRunnerVariables(r.Environ, append(slices.Clone(plannedEnv), assignments...))
 		if !r.hasGoModule(dir) {
 			return &RunSettings{Changed: changed}
 		}

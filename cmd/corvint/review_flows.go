@@ -162,10 +162,10 @@ func (s *reviewState) checkUndeclaredE2E() error {
 	return nil
 }
 
-// namesPlaywright reports a JavaScript or TypeScript source of the head that names the Playwright
-// test module.
+// namesPlaywright reports a JavaScript or TypeScript source of the head that names a Playwright test
+// module, the component testing ones included.
 func (s *reviewState) namesPlaywright() (bool, error) {
-	arguments := []string{"grep", "-q", "-F", "-e", "playwright/test", s.source.Head, "--"}
+	arguments := []string{"grep", "-q", "-F", "-e", "playwright/test", "-e", "playwright/experimental-ct-", s.source.Head, "--"}
 	for _, extension := range []string{"js", "jsx", "mjs", "cjs", "ts", "tsx", "mts", "cts"} {
 		arguments = append(arguments, "*."+extension)
 	}

@@ -22,11 +22,27 @@ The aim of each choice below is the same: evidence that is missing or unclear ne
   `NOT_OBSERVED`, because it may hold a selected test under another name.
 - **A receipt states what the caller's environment changed.** The runner records, per invocation,
   each go setting that differs from Go's default (`go env -json -changed`, so a `GOENV` file counts
-  too) and the name of each variable that hands arguments to another runner. The review counts a
+  too) and the name of each set variable of the closed list in STR-V0-010. The review counts a
   pass only when each entry is set by the declared command itself, or is a `GOFLAGS` of flags that
   cannot change which tests run. No list of narrowing flags is kept: an unknown flag is not counted.
   This is strict on purpose: a shell `GOARCH`, `CGO_ENABLED` or outside `GOWORK` is not counted
   either. `-exec` in the command is a narrower run except under the `ci` runner profile.
+- **The variable list is closed, and says so.** A name is on it when a runner or its launcher takes
+  arguments, plugins or files from it that can change which tests run or hide a failure. The make
+  variables are tested with real runs. The npm names come from reading npm 10.9.9, and the Java and
+  pytest names from their documentation; no run of those tools was made. npm hands a script only the
+  settings somebody changed, so an ordinary `npm run` session sets none of the nine listed names.
+  Values are not read, so `MAVEN_OPTS=-Xmx2g` in the shell also stops a pass from counting; unset it
+  or set it in the declared command.
+- **npm variables left out.** `prefix`, `local_prefix`, `global_prefix`, `cache`, `user_agent`,
+  `node_gyp`, `noproxy`, `userconfig` and `globalconfig` are set in ordinary npm sessions. The last
+  two name a user configuration file, which is a stated limit. `version` and `versions` are read
+  from the command line only, `global` and `location` do not redirect a script, and `loglevel`,
+  `json`, `yes`, `force` and `dry_run` do not change what a script runs. `call` conflicts with a
+  named command. Variables of pnpm and yarn were not examined.
+- **A `-skip` counts only as the last slice's own.** The planner gives every numbered slice a `-run`
+  pattern except the last, which skips the others' tests. A `-skip` on another slice, a second one,
+  one from `GOFLAGS`, or a `-run` on the last slice makes the run narrower.
 - **The member is optional (STR-V0-010, proposed).** A receipt without it still reads, and none of
   its passes counts. A corvint binary from before this change refuses a receipt that has it as an
   unknown member, as with `completedAt` before.
@@ -76,9 +92,12 @@ The aim of each choice below is the same: evidence that is missing or unclear ne
 - A changed language declared to have no suite, and a changed unit without a test, are named in the
   `plan` reason. They are not findings and do not block `CLEAN`.
 - A variable that a test or a declared script reads itself is not seen, nor is a runner's own user
-  file such as `~/.rspec`.
+  file such as `~/.rspec`, nor a variable outside the list of STR-V0-010.
+- Receipts are unsigned local files. Someone who can write the Git directory can turn a recorded
+  failure into a pass, and a well-formed edit is not detected.
 - Go before 1.23 has no `go env -changed`, so its receipts carry no settings and never give `CLEAN`.
-- Without a flow declaration only JavaScript and TypeScript Playwright tests are found.
+- Without a flow declaration only JavaScript and TypeScript Playwright tests are found, component
+  tests included.
 - A numbered slice counts only under the partition files of the repository. One from a run with a
   written shard plan does not, so its unit stays a finding.
 - A multi-project browser variation is not proved by receipt rows and stays a finding.
