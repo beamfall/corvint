@@ -14,14 +14,11 @@ func bindPlaywrightGlobalHooks(configPath, source string, result *affected.Resul
 	if err != nil {
 		return nil
 	}
-	object, ok := playwrightConfigObject(clean)
-	if !ok {
+	export := readPlaywrightExport(clean)
+	if export.failure != "" || export.spread != "" {
 		return nil
 	}
-	properties, ok := playwrightObjectProperties(object)
-	if !ok {
-		return nil
-	}
+	properties := export.properties
 	paths := map[string]string{}
 	configIndex := -1
 	for index, unit := range result.Units {

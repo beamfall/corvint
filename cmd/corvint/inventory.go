@@ -39,7 +39,8 @@ Listers: go, rspec and minitest are static (read source only); vitest
 project's own node_modules/.bin or .venv, and only this command runs them
 (TIV-V1-004). A lister that fails leaves its instance out with the failure
 recorded, so every reader runs that instance in full with
-inventory-absent (TIV-V1-011).
+inventory-absent (TIV-V1-011). When an instance this run selected failed,
+the file is still written but ok is false and the exit code is 1.
 
 --runner RUNNER and --root DIR (repository-relative, after the verb)
 refresh only the matching instances and keep the other records of a valid
@@ -56,9 +57,10 @@ corvint.affected MCP tool only read the file and print its reasons
 (inventory-absent, inventory-stale, unassigned, inventory-invalid); they
 never run a lister or write it (TIV-V1-002).
 
-Output: one JSON object on stdout: path, commit, bytes, changed,
-instances (key, runner, root, kind, tests, files) and failures (key,
-error).
+Output: one JSON object on stdout: ok, path, commit, bytes, changed,
+instances (key, runner, root, kind, tests, files, and membership when a
+Playwright config's own file does not prove which tests it selects and the
+listing decided it) and failures (key, error).
 Writes: .corvint/test-inventory.json only, replaced through a temporary
 file in the same directory; listers write what they write.
 
@@ -160,6 +162,8 @@ func runInventory(ctx context.Context, root string, args []string, out, diagnost
 		Kind   string `json:"kind"`
 		Tests  int    `json:"tests"`
 		Files  int    `json:"files"`
+		// Membership is the lister receipt's, absent when the config file proves the tests.
+		Membership string `json:"membership,omitempty"`
 	}
 	type failureSummary struct {
 		Key   string `json:"key"`
@@ -174,17 +178,24 @@ func runInventory(ctx context.Context, root string, args []string, out, diagnost
 		Changed   bool              `json:"changed"`
 		Instances []instanceSummary `json:"instances"`
 		Failures  []failureSummary  `json:"failures"`
-	}{OK: true, Path: testinventory.Path, Profile: testinventory.Profile, Bytes: result.Bytes, Changed: result.Changed,
+	}{OK: result.Failed == 0, Path: testinventory.Path, Profile: testinventory.Profile, Bytes: result.Bytes, Changed: result.Changed,
 		Commit: result.Commit, Instances: []instanceSummary{}, Failures: []failureSummary{}}
 	for _, instance := range result.Inventory.Instances {
-		summary.Instances = append(summary.Instances, instanceSummary{Key: instance.Key, Runner: instance.Runner, Root: instance.Root,
-			Kind: instance.Lister.Kind, Tests: len(instance.Tests), Files: len(instance.Files)})
+		entry := instanceSummary{Key: instance.Key, Runner: instance.Runner, Root: instance.Root,
+			Kind: instance.Lister.Kind, Tests: len(instance.Tests), Files: len(instance.Files)}
+		if instance.Lister.Receipt != nil {
+			entry.Membership = instance.Lister.Receipt.Membership
+		}
+		summary.Instances = append(summary.Instances, entry)
 	}
 	for _, failure := range result.Inventory.Failures {
 		summary.Failures = append(summary.Failures, failureSummary{Key: failure.Key, Error: failure.Error})
 	}
 	if err := emit(out, summary); err != nil {
 		return 2
+	}
+	if !summary.OK {
+		return 1
 	}
 	return 0
 }
