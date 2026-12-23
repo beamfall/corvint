@@ -76,21 +76,44 @@ type driverScan struct {
 	// one: a non-empty leaks refuses that proof.
 	strict bool
 	leaks  map[string]bool
-	// casePathPattern and unfollowedNonLiteral record whether the script has
-	// a case pattern naming a path and an unfollowed command taking a
-	// non-literal argument anywhere in the script; settleNarrowing marks the
-	// script computed when both hold. sawCase and sawChdir do the same when a
-	// script combines a case statement with a directory change.
-	casePathPattern      bool
-	unfollowedNonLiteral bool
-	sawCase              bool
-	sawChdir             bool
+	// casePathPattern and mayRunUnseen record whether the script has a case
+	// pattern naming a path and any construct that may run or feed an unseen
+	// file; settleNarrowing marks the script computed when both hold.
+	// sawCase, sawChdir, caseDiscardedCwd and unknownCwdUse do the same when
+	// a script combines a case statement with a directory change or discards
+	// a non-root working directory that a command or path operand may rely on.
+	casePathPattern  bool
+	mayRunUnseen     bool
+	sawCase          bool
+	sawChdir         bool
+	caseDiscardedCwd bool
+	unknownCwdUse    bool
 }
 
 // markComputed marks the scanned text a computed invocation for reason.
 func (scan *driverScan) markComputed(reason string) {
 	scan.unfollowed(reason)
 	scan.envPrefix(reason)
+}
+
+// driverPlainBuiltins are shell builtins that cannot execute another file,
+// even when fed by a pipe or a literal here-string.
+var driverPlainBuiltins = map[string]bool{
+	"echo": true, "printf": true, "true": true, "false": true, ":": true,
+	"test": true, "[": true, "[[": true, "exit": true, "return": true,
+	"shift": true, "set": true, "wait": true,
+}
+
+// noteMayRunUnseen records that the script contains a construct that may run
+// or feed a file the scanner does not see. Plain builtins that cannot run a
+// file and case/test syntax keywords do not set it.
+func (scan *driverScan) noteMayRunUnseen(reason string) {
+	if name, ok := strings.CutPrefix(reason, "shell:unfollowed-command:"); ok {
+		if driverPlainBuiltins[name] || name == "case" || name == "in" || name == "esac" || name == "]]" {
+			return
+		}
+	}
+	scan.mayRunUnseen = true
 }
 
 // unfollowed leaves the scanned text's run set open for reason without
@@ -104,6 +127,7 @@ func (scan *driverScan) unfollowed(reason string) {
 		scan.openBy = map[string]bool{}
 	}
 	scan.openBy[reason] = true
+	scan.noteMayRunUnseen(reason)
 }
 
 // driverFollowedGo are the go subcommands NCM-V1-019 follows: each runs, at
@@ -303,6 +327,8 @@ type driverShellScanner struct {
 	// (AFP-V0-2957).
 	fed      int
 	replaces []string
+	// hereInputs counts enclosing commands fed by a here-string (`<<<`).
+	hereInputs int
 	// opaque counts the enclosing inline scripts of a shell other than sh or
 	// bash, whose special parameters differ: no assignment is narrowed there.
 	opaque int
@@ -431,10 +457,10 @@ func (scan *driverScan) settleNarrowing() {
 			scan.markComputed("shell:local-referenced")
 		}
 	}
-	if scan.casePathPattern && scan.unfollowedNonLiteral {
+	if scan.casePathPattern && scan.mayRunUnseen {
 		scan.markComputed("shell:case-arm-expansion")
 	}
-	if scan.sawCase && scan.sawChdir {
+	if scan.sawCase && (scan.sawChdir || scan.caseDiscardedCwd && (scan.mayRunUnseen || scan.unknownCwdUse)) {
 		scan.markComputed("shell:case-chdir")
 	}
 	if scan.revoked != "" && len(scan.narrowed) != 0 {
@@ -472,7 +498,7 @@ func (s *driverShellScanner) script(script, cwd string) {
 		s.scan.tokens[token] = true
 	}
 	var words []driverWord
-	var redirect, input, backtick, sawRedirect bool
+	var redirect, input, backtick, sawRedirect, sawHerestring bool
 	// substitutions holds, per open parenthesis, whether it opened a
 	// process substitution (`<(`, `>(`).
 	var substitutions []bool
@@ -494,13 +520,20 @@ func (s *driverShellScanner) script(script, cwd string) {
 			if feeding {
 				s.feeds++
 			}
+			if sawHerestring {
+				s.hereInputs++
+			}
 			cwd = s.command(words, cwd)
+			if sawHerestring {
+				s.hereInputs--
+			}
 			if feeding {
 				s.feeds--
 			}
 		}
 		words = nil
 		sawRedirect = false
+		sawHerestring = false
 	}
 	inCase := func() *driverCaseFrame {
 		if len(caseStack) == 0 || backtick {
@@ -537,14 +570,22 @@ func (s *driverShellScanner) script(script, cwd string) {
 		}
 		caseStack = nil
 	}
+	// discardCaseCwd clears the tracked working directory for a case
+	// statement and records whenever a known non-root directory is lost.
+	discardCaseCwd := func() {
+		sawCase = true
+		s.scan.sawCase = true
+		if cwd != "" && cwd != "." {
+			s.scan.caseDiscardedCwd = true
+		}
+		cwd = ""
+	}
 	closeCase := func(word driverWord) {
 		words = append(words, word)
 		flush(false)
 		top := caseStack[len(caseStack)-1]
 		caseStack = caseStack[:len(caseStack)-1]
-		sawCase = true
-		s.scan.sawCase = true
-		cwd = ""
+		discardCaseCwd()
 		if len(caseStack) != 0 {
 			parent := &caseStack[len(caseStack)-1]
 			// Retain nested patterns until the enclosing case also closes
@@ -580,6 +621,7 @@ func (s *driverShellScanner) script(script, cwd string) {
 							frame.deferred = append(frame.deferred, driverDeferredCommand{words: words, cwd: cwd, piped: true})
 							words = nil
 							sawRedirect = false
+							sawHerestring = false
 							frame.hasWord = true
 							position++
 							continue
@@ -622,6 +664,9 @@ func (s *driverShellScanner) script(script, cwd string) {
 				// After a redirection operator, `(` opens a process
 				// substitution: no redirect target word follows.
 				substitutions = append(substitutions, redirect)
+				if redirect {
+					s.scan.noteMayRunUnseen("shell:process-substitution")
+				}
 				redirect = false
 				position++
 			case char == ')':
@@ -641,20 +686,16 @@ func (s *driverShellScanner) script(script, cwd string) {
 							frame.deferred = append(frame.deferred, driverDeferredCommand{words: words, cwd: cwd})
 							words = nil
 							sawRedirect = false
+							sawHerestring = false
 							if !frame.hasOpenParen {
 								s.scan.uncertify("shell:unpaired-group")
 							} else {
 								s.scan.uncertify("shell:case-pattern")
 							}
-							if len(subshells) != 0 && cwd != "" && cwd != "." {
-								s.scan.sawChdir = true
-							}
 							frame.hasOpenParen = false
 							frame.hasWord = false
 							frame.state = driverCaseBody
-							sawCase = true
-							s.scan.sawCase = true
-							cwd = ""
+							discardCaseCwd()
 							position++
 							continue
 						}
@@ -674,7 +715,7 @@ func (s *driverShellScanner) script(script, cwd string) {
 					cwd = subshells[len(subshells)-1]
 					subshells = subshells[:len(subshells)-1]
 					if sawCase {
-						cwd = ""
+						discardCaseCwd()
 					}
 				} else {
 					// A `)` the scan cannot pair with its `(`, such as an
@@ -786,6 +827,12 @@ func (s *driverShellScanner) script(script, cwd string) {
 				}
 				redirect = true
 				sawRedirect = true
+				if strings.HasPrefix(line[position:], "<<<") {
+					input = false
+					sawHerestring = true
+					position += 3
+					continue
+				}
 				// `<` and `<>` open a file for reading; `<&` duplicates a
 				// descriptor and `<<<` passes a string.
 				input = char == '<' && !strings.HasPrefix(line[position:], "<<") && !strings.HasPrefix(line[position:], "<&")
@@ -800,6 +847,9 @@ func (s *driverShellScanner) script(script, cwd string) {
 					if s.scan.strict && strings.Contains(word.text, driverComputed) {
 						// AFP-V0-3600: a redirection target is never a cache value.
 						s.scan.leak(word.text)
+					}
+					if driverDynamic(word.text) || word.substitutes {
+						s.scan.noteMayRunUnseen("shell:redirect-nonliteral")
 					}
 					// AFP-V0-3128: a file read through a redirection whose
 					// name is unknown is outside every bounded read set.
@@ -1426,9 +1476,6 @@ func (s *driverShellScanner) command(words []driverWord, cwd string) string {
 			// A lookup: it names a command and runs none, but NCM-V1-019
 			// follows no command outside its closed list.
 			s.scan.unfollowed("shell:unfollowed-command:command")
-			if !driverLiteral(words[1:]) {
-				s.scan.unfollowedNonLiteral = true
-			}
 			settle(false, false)
 			return cwd
 		case !words[0].quoted && driverPrefixKeywords[head]:
@@ -1438,9 +1485,6 @@ func (s *driverShellScanner) command(words []driverWord, cwd string) string {
 			if !driverReservedWords[head] {
 				// A wrapper runs another program (NCM-V1-019).
 				s.scan.unfollowed("shell:unfollowed-command:" + head)
-				if !driverLiteral(words[1:]) {
-					s.scan.unfollowedNonLiteral = true
-				}
 			}
 			if len(pending) != 0 || !driverReservedWords[head] {
 				settle(false, false)
@@ -1450,9 +1494,6 @@ func (s *driverShellScanner) command(words []driverWord, cwd string) string {
 		case head == "env":
 			s.scan.unfollowed("shell:unfollowed-command:env") // NCM-V1-019.
 			s.scan.revoke("shell:unsupported-wrapper")
-			if !driverLiteral(words[1:]) {
-				s.scan.unfollowedNonLiteral = true
-			}
 			settle(false, false)
 			wrapped = true
 			words = words[1:]
@@ -1481,9 +1522,6 @@ func (s *driverShellScanner) command(words []driverWord, cwd string) string {
 		case head == "xargs":
 			s.scan.unfollowed("shell:unfollowed-command:xargs") // The command's operands come from its input.
 			s.scan.revoke("shell:unsupported-wrapper")
-			if !driverLiteral(words[1:]) {
-				s.scan.unfollowedNonLiteral = true
-			}
 			settle(false, false)
 			wrapped = true
 			s.scan.uncertify("shell:xargs-operands") // Operands come from its input (AFP-V0-3128).
@@ -1504,9 +1542,6 @@ func (s *driverShellScanner) command(words []driverWord, cwd string) string {
 		case head == "nice" || head == "timeout" || head == "ionice" || head == "taskset":
 			s.scan.unfollowed("shell:unfollowed-command:" + head) // NCM-V1-019.
 			s.scan.revoke("shell:unsupported-wrapper")
-			if !driverLiteral(words[1:]) {
-				s.scan.unfollowedNonLiteral = true
-			}
 			settle(false, false)
 			wrapped = true
 			words = words[1:]
@@ -1852,6 +1887,9 @@ func (s *driverShellScanner) simple(words []driverWord, cwd string) string {
 	if !followed {
 		s.scan.unfollowed(reason)
 	}
+	if s.hereInputs > 0 {
+		s.scan.noteMayRunUnseen("shell:unfollowed-command:" + head)
+	}
 	for _, word := range words {
 		switch word.text {
 		case "-eq", "-ne", "-lt", "-le", "-gt", "-ge":
@@ -1920,9 +1958,6 @@ func (s *driverShellScanner) simple(words []driverWord, cwd string) string {
 		// with a different environment or directory.
 		s.scan.uncertify("shell:trap")
 		s.scan.revoke("shell:unsupported-syntax")
-		if !driverLiteral(words[1:]) {
-			s.scan.unfollowedNonLiteral = true
-		}
 		for _, word := range words[1:] {
 			s.scan.commandWord(word)
 		}
@@ -1967,9 +2002,6 @@ func (s *driverShellScanner) simple(words []driverWord, cwd string) string {
 		s.scan.uncertify("shell:sourced")
 		// AFP-V0-9628: the file may define functions or set PS4.
 		s.scan.revoke("shell:sourced")
-		if !driverLiteral(words[1:]) {
-			s.scan.unfollowedNonLiteral = true
-		}
 		if len(words) > 1 {
 			s.scan.commandWord(words[1])
 			if driverComputedWord(words[1].text) {
@@ -1985,8 +2017,8 @@ func (s *driverShellScanner) simple(words []driverWord, cwd string) string {
 	if driverComputedWord(head) {
 		s.scan.markComputed("shell:computed-command-word")
 	}
-	if (!followed || head == "make" || head == "gmake") && !driverLiteral(words[1:]) {
-		s.scan.unfollowedNonLiteral = true
+	if (head == "make" || head == "gmake") && !driverLiteral(words[1:]) {
+		s.scan.noteMayRunUnseen("make:non-literal-argument")
 	}
 	if !s.driverCertified(words, cwd) {
 		s.scan.uncertify(s.driverUncertifiedReason(words, cwd))
@@ -2779,6 +2811,9 @@ func driverGlobDirectory(word string) string {
 
 // pathOperand records literal file operands and the sole bounded glob form.
 func (s *driverShellScanner) pathOperand(word, cwd string) {
+	if cwd == "" && !driverDynamic(word) && !strings.HasPrefix(word, "-") && !strings.HasPrefix(word, "/") {
+		s.scan.unknownCwdUse = true
+	}
 	if strings.ContainsAny(word, "*?[") {
 		if directory := driverGlobDirectory(word); directory != "" && cwd != "" {
 			s.pathOperand(directory, cwd)

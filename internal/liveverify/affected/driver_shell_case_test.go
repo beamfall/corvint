@@ -272,6 +272,15 @@ func casePlanWorkflow(script string) string {
 	return out.String()
 }
 
+func casePlanWorkflowInDir(dir, script string) string {
+	var out strings.Builder
+	out.WriteString(casePlanWorkflow(script))
+	out.WriteString("        working-directory: ")
+	out.WriteString(dir)
+	out.WriteByte('\n')
+	return out.String()
+}
+
 // V1-5814 repair: verify plan-level selection for both workflow steps and make
 // recipes when only the transitive dependency sub/lib/dep.sh is dirty.
 func TestDriverShellCasePlanSelection_V1_5814(t *testing.T) {
@@ -737,6 +746,68 @@ func TestDriverShellCaseBroadSelection_V1_5814(t *testing.T) {
 			wantBuildWildcard: true,
 		},
 		{
+			name:           "fed-pipe-docker",
+			workflowScript: `case "$1" in sub/tools/run.sh) echo "$1" | docker run -i img ;; esac`,
+			makeRecipe:     `case "$$1" in sub/tools/run.sh) echo "$$1" | docker run -i img ;; esac`,
+			dirty:          "sub/lib/dep.sh",
+			wantSelected:   true,
+			wantComputed:   true,
+		},
+		{
+			name:           "fed-pipe-xargs",
+			workflowScript: `case "$1" in sub/tools/run.sh) echo "$1" | xargs runner ;; esac`,
+			makeRecipe:     `case "$$1" in sub/tools/run.sh) echo "$$1" | xargs runner ;; esac`,
+			dirty:          "sub/lib/dep.sh",
+			wantSelected:   true,
+			wantComputed:   true,
+		},
+		{
+			name:           "fed-herestring-docker",
+			workflowScript: `case "$1" in sub/tools/run.sh) docker run -i img <<< "$1" ;; esac`,
+			makeRecipe:     `case "$$1" in sub/tools/run.sh) docker run -i img <<< "$$1" ;; esac`,
+			dirty:          "sub/lib/dep.sh",
+			wantSelected:   true,
+			wantComputed:   true,
+		},
+		{
+			name:           "fed-redirect-input",
+			workflowScript: `case "$1" in sub/tools/run.sh) runner < "$1" ;; esac`,
+			makeRecipe:     `case "$$1" in sub/tools/run.sh) runner < "$$1" ;; esac`,
+			dirty:          "sub/lib/dep.sh",
+			wantSelected:   true,
+			wantComputed:   true,
+		},
+		{
+			name:           "nonliteral-redirect-on-builtin",
+			workflowScript: `case "$1" in sub/tools/run.sh) echo ok > "$1" ;; esac`,
+			makeRecipe:     `case "$$1" in sub/tools/run.sh) echo ok > "$$1" ;; esac`,
+			dirty:          "sub/lib/dep.sh",
+			wantSelected:   true,
+			wantComputed:   true,
+		},
+		{
+			name:           "herestring-fed-to-followed-nonbuiltin",
+			workflowScript: `case "$1" in sub/tools/run.sh) go test example.test/m/pk <<< "literal" ;; esac`,
+			makeRecipe:     `case "$$1" in sub/tools/run.sh) go test example.test/m/pk <<< "literal" ;; esac`,
+			dirty:          "sub/lib/dep.sh",
+			wantSelected:   true,
+			wantComputed:   true,
+		},
+		{
+			name:           "plain-builtins-pipe-not-selected",
+			workflowScript: `case "$1" in sub/tools/run.sh) echo "$1" | true ;; esac`,
+			makeRecipe:     `case "$$1" in sub/tools/run.sh) echo "$$1" | true ;; esac`,
+			dirty:          "sub/lib/dep.sh",
+			wantSelected:   false,
+		},
+		{
+			name:           "plain-builtin-literal-herestring-not-selected",
+			workflowScript: `case "$1" in sub/tools/run.sh) echo ok <<< "literal" ;; esac`,
+			makeRecipe:     `case "$$1" in sub/tools/run.sh) echo ok <<< "literal" ;; esac`,
+			dirty:          "sub/lib/dep.sh",
+			wantSelected:   false,
+		},
+		{
 			name:           "pattern-alone-not-selected",
 			workflowScript: `case "$1" in sub/tools/run.sh) echo yes ;; esac`,
 			makeRecipe:     `case "$$1" in sub/tools/run.sh) echo yes ;; esac`,
@@ -777,6 +848,96 @@ func TestDriverShellCaseBroadSelection_V1_5814(t *testing.T) {
 				}
 				if tc.wantBuildWildcard && !slices.Contains(unit.BuildPathImports, "...") {
 					t.Errorf("%s BuildPathImports = %v; want ...", id, unit.BuildPathImports)
+				}
+				if !tc.wantSelected && (len(unit.PathImports) != 0 || len(unit.BuildPathImports) != 0 || len(unit.Frontier) != 0) {
+					t.Errorf("%s paths=%v buildPaths=%v frontier=%v; want all empty", id, unit.PathImports, unit.BuildPathImports, unit.Frontier)
+				}
+			}
+		})
+	}
+}
+
+// V1-5814: verify non-root initial working directories (workflow
+// working-directory: sub and sub/Makefile) do not silently drop relative
+// script edges when a case arm or closing esac discards cwd.
+func TestDriverShellCaseNonRootCwdSelection_V1_5814(t *testing.T) {
+	const (
+		makeUnit = "driver:make:sub/Makefile#check"
+		jobUnit  = "driver:ci:.github/workflows/ci.yml#check"
+	)
+	shellLang := casePlanShellLanguage{
+		units: []Unit{
+			{ID: "shell:sub/lib/dep.sh", Sources: []string{"sub/lib/dep.sh"}},
+			{ID: "shell:sub/tools/run.sh", Sources: []string{"sub/tools/run.sh"}, Imports: []string{"shell:sub/lib/dep.sh"}},
+			{ID: "shell:other/run.sh", Sources: []string{"other/run.sh"}, Imports: []string{"shell:sub/lib/dep.sh"}},
+		},
+	}
+	for _, tc := range []struct {
+		name           string
+		workflowScript string
+		makeRecipe     string
+		wantSelected   bool
+		wantComputed   bool
+	}{
+		{
+			name:           "input-a-paren-arm-relative-script",
+			workflowScript: "case \"$1\" in\n  (a) tools/run.sh ;;\nesac",
+			makeRecipe:     "case \"$$1\" in (a) tools/run.sh ;; esac",
+			wantSelected:   true,
+			wantComputed:   true,
+		},
+		{
+			name:           "input-b-empty-case-then-relative-script",
+			workflowScript: "case \"$1\" in esac\ntools/run.sh",
+			makeRecipe:     "case \"$$1\" in esac; tools/run.sh",
+			wantSelected:   true,
+			wantComputed:   true,
+		},
+		{
+			name:           "input-c-paren-arm-parent-relative-script",
+			workflowScript: "case \"$1\" in\n  (a) ../other/run.sh ;;\nesac",
+			makeRecipe:     "case \"$$1\" in (a) ../other/run.sh ;; esac",
+			wantSelected:   true,
+			wantComputed:   true,
+		},
+		{
+			name:           "subshell-case-then-relative-script",
+			workflowScript: "(case \"$1\" in (a) : ;; esac)\ntools/run.sh",
+			makeRecipe:     "(case \"$$1\" in (a) : ;; esac); tools/run.sh",
+			wantSelected:   true,
+			wantComputed:   true,
+		},
+		{
+			name:           "pattern-alone-in-subdir-not-selected",
+			workflowScript: "case \"$1\" in\n  sub/tools/run.sh|sub/tools/*)\n    echo hit\n    ;;\nesac",
+			makeRecipe:     "case \"$$1\" in sub/tools/run.sh|sub/tools/*) echo hit ;; esac",
+			wantSelected:   false,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			files := fstest.MapFS{
+				"sub/lib/dep.sh":           {Data: []byte("#!/bin/sh\necho dep\n")},
+				"sub/tools/run.sh":         {Data: []byte("#!/bin/sh\n. sub/lib/dep.sh\n")},
+				"other/run.sh":             {Data: []byte("#!/bin/sh\n. sub/lib/dep.sh\n")},
+				"sub/Makefile":             {Data: []byte("check:\n\t" + tc.makeRecipe + "\n")},
+				".github/workflows/ci.yml": {Data: []byte(casePlanWorkflowInDir("sub", tc.workflowScript))},
+			}
+			graph, err := BuildFS(files, shellLang, Driver{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			selected := witnesses(Select(graph, []string{"sub/lib/dep.sh"}))
+			for _, id := range []string{makeUnit, jobUnit} {
+				unit, found := graph.Unit(id)
+				if !found {
+					t.Fatalf("%s missing from graph", id)
+				}
+				witness, ok := selected[id]
+				if ok != tc.wantSelected {
+					t.Fatalf("%s selected=%v (witness=%+v, paths=%v, frontier=%v); want %v", id, ok, witness, unit.PathImports, unit.Frontier, tc.wantSelected)
+				}
+				if tc.wantComputed && !slices.Contains(unit.Frontier, FrontierDriverComputedInvocation) {
+					t.Errorf("%s frontier = %v; want %s", id, unit.Frontier, FrontierDriverComputedInvocation)
 				}
 				if !tc.wantSelected && (len(unit.PathImports) != 0 || len(unit.BuildPathImports) != 0 || len(unit.Frontier) != 0) {
 					t.Errorf("%s paths=%v buildPaths=%v frontier=%v; want all empty", id, unit.PathImports, unit.BuildPathImports, unit.Frontier)
