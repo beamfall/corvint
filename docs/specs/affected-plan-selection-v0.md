@@ -1292,7 +1292,7 @@ outside every other read of `main_test.go`. The two requirements below replace t
   tree on PATH's content at HEAD and in the worktree, also when PATH has no uncommitted change.
   PATH names a path and not a change, so equal listings (AFP-V0-3301) and an equal trees
   declaration (AFP-V0-3304) SHALL NOT exclude a reader: those readers stay selected as before.
-  When a content predicate cannot be judged on a dirty path, the reader SHALL stay selected and
+  When a content predicate cannot be judged on a planned path, the reader SHALL stay selected and
   the plan SHALL print `READ_SCOPE_PREDICATE_NOT_EVALUATED` with the path, the reader, the tree
   and the reason. Paths that share a reader, a tree and a reason share one line, which names the
   first path and counts the others.
