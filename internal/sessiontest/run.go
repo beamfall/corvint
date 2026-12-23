@@ -135,7 +135,9 @@ type Receipt struct {
 	// bound, recorded NOT_MEASURED (PTD-V1-007, the duration-invalid list); absent when empty.
 	DurationInvalid []string `json:"durationInvalid,omitempty"`
 	// Excluded copies the manifest's STR-V0-069 list; absent when empty.
-	Excluded        []string       `json:"excluded,omitempty"`
+	Excluded []string `json:"excluded,omitempty"`
+	// LineNarrowed copies the manifest's list of the same name; absent when empty.
+	LineNarrowed    []string       `json:"lineNarrowed,omitempty"`
 	GraphDigest     string         `json:"graphDigest"`
 	Incomplete      []string       `json:"incomplete"`
 	Invocations     []Invocation   `json:"invocations"`
@@ -507,7 +509,7 @@ func (r *Runner) Execute(ctx context.Context, m Manifest, manifestDigest string,
 // NewReceipt starts a shard receipt from its manifest.
 func NewReceipt(m Manifest, manifestDigest string, shard int, tool string) Receipt {
 	return Receipt{
-		Base: m.Base, Checks: nonNil(m.Checks), Excluded: m.Excluded, GraphDigest: m.GraphDigest, Incomplete: nonNil(m.Incomplete),
+		Base: m.Base, Checks: nonNil(m.Checks), Excluded: m.Excluded, LineNarrowed: m.LineNarrowed, GraphDigest: m.GraphDigest, Incomplete: nonNil(m.Incomplete),
 		Invocations: []Invocation{}, ManifestDigest: manifestDigest, PartitionDigest: m.PartitionDigest,
 		Placement: m.Placement, PlanDigest: m.PlanDigest, Profile: ReceiptProfile, Reason: m.Reason,
 		Revision: m.Source.Head, RunnerProfile: m.RunnerProfile, Scope: m.Scope, ShardCount: m.ShardCount,
@@ -587,7 +589,7 @@ func Finish(receipt Receipt, m Manifest) Receipt {
 			receipt.Invocations[index].Argv, receipt.Invocations[index].Outcomes = []string{}, []Outcome{}
 			receipt.Invocations[index].Tests = nil
 		}
-		receipt.Incomplete = append(receipt.Incomplete, fmt.Sprintf("the receipt exceeded %d bytes; argv and outcomes dropped", MaxDocumentBytes))
+		receipt.Incomplete = append(receipt.Incomplete, fmt.Sprintf(reasonDropped, MaxDocumentBytes))
 		receipt.Result = ResultIncomplete
 	}
 	return receipt
@@ -658,13 +660,40 @@ func withoutRunner(planned []Planned, key string) []Planned {
 // execute are still the ones planned.
 func (r *Runner) drift(ctx context.Context, planned SourceIdentity) string {
 	current, err := r.Recheck(ctx)
-	if err != nil {
-		return "source identity unavailable (" + err.Error() + ")"
-	}
-	if !reflect.DeepEqual(current, planned) {
-		return "source drift"
+	return DriftReason(planned, current, err)
+}
+
+// The incomplete reasons a reader of receipts tells apart (AGT-V1-014).
+const (
+	reasonDrift             = "source drift"
+	reasonSourceUnavailable = "source identity unavailable ("
+	reasonDropped           = "the receipt exceeded %d bytes; argv and outcomes dropped"
+)
+
+// DriftReason names a difference between the source identity a run was planned for and the one
+// read later, or that it could not be read again (err). It is "" when the two are the same.
+func DriftReason(planned, current SourceIdentity, err error) string {
+	switch {
+	case err != nil:
+		return reasonSourceUnavailable + err.Error() + ")"
+	case !reflect.DeepEqual(current, planned):
+		return reasonDrift
 	}
 	return ""
+}
+
+// SourceDrifted reports whether the incomplete reasons of a receipt say that its tests may have
+// run on other bytes than the source identity it names.
+func SourceDrifted(incomplete []string) bool {
+	return slices.ContainsFunc(incomplete, func(reason string) bool {
+		return strings.HasPrefix(reason, reasonDrift) || strings.HasPrefix(reason, reasonSourceUnavailable)
+	})
+}
+
+// OutcomesDropped reports whether the incomplete reasons of a receipt say that it was stored
+// without its outcomes, because it was too large with them.
+func OutcomesDropped(incomplete []string) bool {
+	return slices.Contains(incomplete, fmt.Sprintf(reasonDropped, MaxDocumentBytes))
 }
 
 // discover captures the runner and its exact version before execution, and

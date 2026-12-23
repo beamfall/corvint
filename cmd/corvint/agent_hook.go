@@ -464,11 +464,14 @@ func (r agentRepository) affected(ctx context.Context, answer any, args ...strin
 	return nil
 }
 
-func (r agentRepository) Receipts(ctx context.Context) ([]sessiontest.Receipt, error) {
+func (r agentRepository) Receipts(ctx context.Context) ([]agenthook.Record, error) {
 	store, err := appflows.RunEvidenceStore(ctx, r.root)
 	if err != nil {
 		return nil, err
 	}
+	// The log comes first, so a run that is stored between the two reads counts as newer. Without
+	// it the order of a damaged record is lost, and the record then counts as the newest.
+	log, _ := readBoundedFile(filepath.Join(store.Dir, "log.jsonl"), 64<<20)
 	snapshot, err := store.Read()
 	if err != nil {
 		return nil, err
@@ -476,7 +479,7 @@ func (r agentRepository) Receipts(ctx context.Context) ([]sessiontest.Receipt, e
 	if err := r.accountable(ctx); err != nil {
 		return nil, err
 	}
-	return agenthook.DecodeReceipts(snapshot), nil
+	return agenthook.DecodeRecords(log, snapshot, sessiontest.GoUnitDir(r.root)), nil
 }
 
 // accountable refuses a working tree that holds a submodule, an ignored nested repository or a

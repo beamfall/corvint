@@ -89,6 +89,16 @@ Tasks 4 and 5 of change `agent-packages`: `corvint agent hook`, `corvint agent m
   hook can leave.
 - **Names that could read as prose are quoted.** A path or a test name with a space, a quote, a
   backtick, an angle bracket, a control character or invalid UTF-8 is quoted in a report.
+- **The block and the passing report are two records.** The block of a tree is claimed only when the
+  verdict holds the turn. A passing report is recorded as `<digest>/passed`, so it is printed once and
+  leaves the block for a later failure. Rejected: releasing a claim, which two hooks at once can undo
+  for each other.
+- **Records are read in write order, the unreadable ones in their place.** `log.jsonl` is read before
+  the records, because the store's snapshot has no place for a record it could not read. A run stored
+  between the two reads counts as newer. Without a place, the record counts as the newest until the
+  next `corvint test` rebuilds the log, so it does not hold later turns for good.
+- **The receipt says what the line index left out.** `lineNarrowed` is new and absent when empty. The
+  argument `^$` alone does not tell a line index from the typed test selection (TSP-V0-006).
 - **Receipts count for the same tree only.** A receipt written before the same content was
   committed reads as "no receipt". The text never says that a test did not run.
 
@@ -110,6 +120,16 @@ Tasks 4 and 5 of change `agent-packages`: `corvint agent hook`, `corvint agent m
 - A change to an ignored file after a run is not detected. The report says that ignored files were
   not checked, not that one changed. It also does not make a new tree state, so it alone gives no second
   report.
+- When the evidence of a failing run cannot be stored (`run-evidence-write-failed`), the older pass stays
+  the newest record.
+- The next writer rebuilds a damaged log and drops what it cannot place. A damaged record that is gone
+  no longer holds a test. That is the store's behaviour (RVD-V1-010), not changed here.
+- A run that was killed leaves no receipt, so an older pass on the same tree still counts.
+- A receipt from an older binary has no `lineNarrowed` and no drift check of `corvint watch`.
+- A package with no test (`NO_TESTS`) counts as passed, as in `corvint test`. So does a package in which
+  the typed test selection found no test that reaches the change: that is the accepted selection, not
+  `--line-index`.
+- After a block, a later pass on the same tree is not reported.
 - The budgets are the accepted ones. End-of-turn latency is not measured here (task 9).
 
 - SIGKILL of the hook itself cannot be handled: the children end on their own limits then. On

@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -130,12 +131,13 @@ type Repository interface {
 	PlanPaths(ctx context.Context, paths []string) (Plan, error)
 	// PathUnits maps each path to the units it selects by itself.
 	PathUnits(ctx context.Context, paths []string) (map[string][]string, error)
-	// Receipts are the stored run receipts. It fails when the tree holds a file no
+	// Receipts are the stored run receipts in write order, with every record that cannot
+	// be read in its place (DecodeRecords). It fails when the tree holds a file no
 	// receipt binds, because none then proves anything about it: a CodedError with
 	// ReasonReceiptsNotAccountable, also when there is no receipt. An ignored file is
 	// no such file: a report that counts a receipt says that those were not checked.
 	// On an error no receipt counts.
-	Receipts(ctx context.Context) ([]sessiontest.Receipt, error)
+	Receipts(ctx context.Context) ([]Record, error)
 }
 
 // Runner runs one hook event.
@@ -173,11 +175,13 @@ type event struct {
 	name    string
 	kind    Kind
 	request Request
-	// reserved is set once this run owns the one nudge of the tree state, and
-	// base once the start commit is known; the watchdog reads both.
-	reserved atomic.Bool
-	base     atomic.Pointer[string]
-	active   atomic.Pointer[Kind]
+	// deadline is the end of the event's budget.
+	deadline time.Time
+	// claim is set once this run may take the one block of the tree state, and base once
+	// the start commit is known; the watchdog reads both.
+	claim  atomic.Pointer[func() (bool, error)]
+	base   atomic.Pointer[string]
+	active atomic.Pointer[Kind]
 }
 
 // Run handles one event and writes the host's reply. It has no failure result: whatever
@@ -202,6 +206,7 @@ func (r Runner) Run(ctx context.Context, request Request, stdin io.Reader, stdou
 	e.active.Store(&kind)
 	limit := budget(kind)
 	started := time.Now()
+	e.deadline = started.Add(limit)
 	watch := time.NewTimer(limit - replyMargin)
 	defer watch.Stop()
 	work, cancel := context.WithTimeout(ctx, limit-workMargin)
@@ -247,15 +252,54 @@ func (e *event) failure(reason string) reply {
 	if e.outOfRange() || kind != KindEndOfTurn && kind != KindCompaction {
 		return reply{}
 	}
-	base := ""
-	if known := e.base.Load(); known != nil {
-		base = *known
+	text := unknownText(reason, "", e.start())
+	if e.claim.Load() == nil {
+		return reply{text: text}
 	}
-	return reply{text: unknownText(reason, "", base), block: e.reserved.Load()}
+	// The claim writes to a file. The reply must not wait for a file system that hangs.
+	held := make(chan reply, 1)
+	go func() {
+		defer func() {
+			if recover() != nil {
+				held <- reply{text: text}
+			}
+		}()
+		held <- e.hold(text)
+	}()
+	left := time.NewTimer(time.Until(e.deadline) - replyMargin/2)
+	defer left.Stop()
+	select {
+	case answer := <-held:
+		return answer
+	case <-left.C:
+		return reply{text: text}
+	}
+}
+
+// start is the session's start commit, or empty while it is not known.
+func (e *event) start() string {
+	if known := e.base.Load(); known != nil {
+		return *known
+	}
+	return ""
+}
+
+// hold is the reply that holds the turn open. It takes the one block of the tree state first,
+// and is empty when that is used up already (AGT-V1-013).
+func (e *event) hold(text string) reply {
+	won, err := (*e.claim.Load())()
+	switch {
+	case err != nil:
+		// Without state there is no loop guard, so the turn ends here.
+		return reply{text: unknownText(ReasonStateUnavailable, "", e.start())}
+	case !won:
+		return reply{}
+	}
+	return reply{text: text, block: true}
 }
 
 // write prints answer in the form the host reads. An end-of-turn reply on Claude Code
-// and Codex is JSON: a block decision when this run holds the nudge, otherwise a
+// and Codex is JSON: a block decision when the reply holds the turn, otherwise a
 // systemMessage, which shows the text and ends the turn.
 func (e *event) write(stdout io.Writer, answer reply) {
 	if answer.text == "" {
@@ -473,43 +517,58 @@ func (e *event) endOfTurn(ctx context.Context, payload Payload) reply {
 	if storeErr == nil && !state.Exists {
 		storeErr = store.Begin(payload.Session, "", false)
 	}
-	won := false
-	if storeErr == nil {
-		won, storeErr = store.Reserve(payload.Session, changes.Digest)
-	}
 	if storeErr != nil {
 		// Without state there is no loop guard, so the turn ends here.
 		return e.failure(ReasonStateUnavailable)
 	}
-	if !won {
-		return reply{}
-	}
-	e.reserved.Store(true)
+	// The block is taken only once the verdict needs it. A report that does not hold the turn
+	// leaves it for a later run of the tests that fails on the same tree.
+	claim := sync.OnceValues(func() (bool, error) { return store.Reserve(payload.Session, changes.Digest) })
+	e.claim.Store(&claim)
 	plan, reason, detail := e.plan(ctx, repository, state, changes)
 	if reason != "" {
-		return reply{text: e.unknownReport(ctx, repository, changes, reason, detail, state.Start), block: true}
+		return e.hold(e.unknownReport(ctx, repository, changes, reason, detail, state.Start))
 	}
 	receipts, err := repository.Receipts(ctx)
 	uncounted := changes.uncountedReason(ctx, err)
 	if uncounted != "" {
 		receipts = nil
 	}
-	pending, unrun := pendingUnits(units(plan), plan.Base, receipts, changes.Source)
+	pending, unrun, damaged := pendingUnits(units(plan), plan.Base, receipts, changes.Source)
 	flagged := e.flagged(ctx, repository, plan, changes, pending)
-	return reply{
-		text: reportText(plan, len(changes.Paths)+len(changes.Outside), pending, unrun, flagged, uncounted),
-		// A part the plan could not judge may hide a test, so it holds the turn too.
-		block: !allPassed(pending) || len(plan.Unknown) != 0,
+	text := reportText(plan, len(changes.Paths)+len(changes.Outside), pending, unrun, flagged, uncounted, damaged)
+	// A part the plan could not judge may hide a test, so it holds the turn too.
+	if !allPassed(pending) || len(plan.Unknown) != 0 {
+		return e.hold(text)
 	}
+	passed := changes.Digest + passedSuffix
+	if slices.Contains(state.Nudged, passed) {
+		return reply{}
+	}
+	if won, err := store.Reserve(payload.Session, passed); err == nil && !won {
+		return reply{}
+	}
+	return reply{text: text}
 }
+
+// passedSuffix marks the record that the report of a tree state with only passed tests was
+// printed. It is a record of its own, so it does not use up the block of the tree state.
+const passedSuffix = "/passed"
 
 // unknownReport is the UNKNOWN reply with the changed paths no full run covers yet.
 func (e *event) unknownReport(ctx context.Context, repository Repository, changes Changes, reason, detail, base string) string {
 	text := unknownText(reason, detail, base)
 	receipts, err := repository.Receipts(ctx)
 	uncounted := changes.uncountedReason(ctx, err)
-	if uncounted == "" && passedFull(receipts, *changes.Source) {
-		return text + "\n" + fullRunText
+	damaged := false
+	if uncounted == "" {
+		var passed bool
+		if passed, damaged = passedFull(receipts, *changes.Source); passed {
+			return text + "\n" + fullRunText
+		}
+	}
+	if damaged {
+		text += "\n" + damagedText
 	}
 	paths := slices.Concat(changes.Paths, changes.Outside)
 	if len(paths) == 0 {
@@ -636,16 +695,17 @@ func (e *event) afterCompaction(ctx context.Context, payload Payload) reply {
 	}
 	if reason != "" {
 		text := unknownText(reason, detail, state.Start)
-		switch {
-		case uncounted != "":
+		if uncounted != "" {
 			text += strings.TrimSuffix("\n"+uncountedText(uncounted)+"\n"+rerunText(uncounted), "\n")
-		case passedFull(receipts, *changes.Source):
+		} else if passed, damaged := passedFull(receipts, *changes.Source); passed {
 			text += "\n" + fullRunText
+		} else if damaged {
+			text += "\n" + damagedText
 		}
 		return reply{text: text}
 	}
-	pending, unrun := pendingUnits(units(plan), plan.Base, receipts, changes.Source)
-	return reply{text: pendingText(plan, pending, unrun, uncounted)}
+	pending, unrun, damaged := pendingUnits(units(plan), plan.Base, receipts, changes.Source)
+	return reply{text: pendingText(plan, pending, unrun, uncounted, damaged)}
 }
 
 // reasonOf is the code of err: its own when it carries one, timeout when the budget

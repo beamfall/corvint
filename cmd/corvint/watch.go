@@ -257,7 +257,15 @@ func runWatchPlan(ctx context.Context, root string, ix *linecov.Index, p watch.P
 		})
 	}
 	if len(runs) != 0 {
-		watchAppendRunEvidence(ctx, gitExecutable, root, source, gitErr, runs, diagnostic)
+		var incomplete []string
+		if gitErr == nil {
+			// A save during the run changes the bytes the later tests ran on.
+			current, err := testSourceIdentity(ctx, gitExecutable, root)
+			if drift := sessiontest.DriftReason(source, current, err); drift != "" {
+				incomplete = append(incomplete, drift+" after the last run")
+			}
+		}
+		watchAppendRunEvidence(ctx, gitExecutable, root, source, gitErr, runs, incomplete, diagnostic)
 	}
 	return lastErr
 }
@@ -265,13 +273,13 @@ func runWatchPlan(ctx context.Context, root string, ix *linecov.Index, p watch.P
 // watchAppendRunEvidence appends one save's run as a corvint-test-run/0
 // record through the writer corvint test uses (RVD-V1-004). A failure prints
 // run-evidence-write-failed and leaves the run's result alone (RVD-V1-010).
-func watchAppendRunEvidence(ctx context.Context, gitExecutable, root string, source sessiontest.SourceIdentity, sourceErr error, runs []sessiontest.WatchRun, diagnostic io.Writer) {
+func watchAppendRunEvidence(ctx context.Context, gitExecutable, root string, source sessiontest.SourceIdentity, sourceErr error, runs []sessiontest.WatchRun, incomplete []string, diagnostic io.Writer) {
 	const prefix = "corvint-watch"
 	if sourceErr != nil {
 		writeFailed(diagnostic, prefix, "the source identity cannot be read: "+sourceErr.Error())
 		return
 	}
-	encoded, err := sessiontest.Encode(sessiontest.WatchReceipt(source, runs, time.Now(), sessiontest.GoUnitDir(root)))
+	encoded, err := sessiontest.Encode(sessiontest.WatchReceipt(source, runs, time.Now(), sessiontest.GoUnitDir(root), incomplete...))
 	if err != nil {
 		writeFailed(diagnostic, prefix, err.Error())
 		return

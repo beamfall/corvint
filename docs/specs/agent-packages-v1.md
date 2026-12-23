@@ -265,6 +265,13 @@ the plan is not trustworthy.
     the turn and the report names that part.
   - After a full run the "UNKNOWN, run all" report MUST say that a full run of `corvint test` passed and
     what such a run leaves out, not that every test passed.
+- Clarification (second V1-5840 review, not accepted by the owner), the one block per tree state:
+  - A report that does not hold the turn MUST NOT use up the block of its tree state. A failure on the
+    same tree after such a report still gets the block, also when two hooks run at once. The same
+    passing report is printed once per tree state. After a block, nothing more is reported for that tree.
+  - A package whose tests `--line-index` leaves out or cuts down is a test that `corvint test` does not
+    run, also when the package was built and its outcome is PASS. The receipt lists it in
+    `lineNarrowed` (STR-V0-010).
 - An unknown `CORVINT_SELECTION` value MUST give "UNKNOWN, run all" with a reason naming the value;
   the hook does not exit 2 (R13).
 - The report uses `corvint affected` and test receipts only, not `review` (contradiction 9 below).
@@ -297,6 +304,10 @@ Claude Code (F1); that delivery is superseded.
 - THEN the hook returns no block decision, and the report says that every selected test has a passing
   receipt
 
+**Scenario: Failure after a passing report**
+- WHEN the selected tests passed, the turn ended without a block, and a test then failed on the same tree
+- THEN the next end of turn returns the block decision
+
 **Scenario: Edit missed by the after-edit hook**
 - WHEN a file is changed by a shell command that no after-edit hook saw
 - THEN the path is in the report, because the session-start commit is diffed against the working
@@ -328,6 +339,18 @@ also when the tree has no ignored file at the end of the turn: the run may have 
 since, and a receipt does not record that. An edited path in session state that Git ignores stays under
 the strict rule when its file is gone.
 
+Clarification (second V1-5840 review, not accepted by the owner), receipts that prove no pass:
+- A receipt that names source drift, or a source identity that could not be read again, gives no pass:
+  its tests may have run on other bytes than those it names. Other reasons for INCOMPLETE leave the
+  passes of its other units. `corvint watch` MUST check for drift after its last run and record it.
+- A stored record that cannot be read (RVD-V1-010) MUST count as a run that may have failed. It holds
+  open the tests it may hold, every test when that is not known, and the report MUST name the reason
+  `run-evidence-corrupt`. A newer receipt that says something about a test clears it for that test. A
+  record whose place in the order is not known counts as the newest until the next run rebuilds the log.
+  A record known to be of another HEAD tree holds nothing.
+- A receipt that lost its outcomes, or a failed invocation without an outcome, withdraws an older pass.
+- When an invocation failed and none of its outcomes explains it, none of its units passed.
+
 Implementation note (V1-5830): a receipt records a commit and the changed paths Git reports, so it
 can count only when those account for the working tree apart from its ignored files. No receipt counts
 while the tree has a submodule, a nested repository or an index entry marked assume-unchanged or
@@ -341,6 +364,14 @@ all" report counts only a full run and says "no receipt of a full run for this t
 **Scenario: Agent did not run the tests**
 - WHEN the agent edited a file and ended the turn without running its tests
 - THEN the report flags the path and repeats the command
+
+**Scenario: File saved during the run**
+- WHEN a source file changed while its tests ran and was restored afterwards
+- THEN the receipt gives no pass and the report says "no receipt"
+
+**Scenario: Damaged record**
+- WHEN a run failed after a pass on the same tree and its stored record cannot be read
+- THEN the tests it may hold are open and the report names `run-evidence-corrupt`, until a newer run passes
 
 **Scenario: Repository with ignored files**
 - WHEN the selected tests passed in a repository with `node_modules`, whether or not a file in it changed
@@ -451,7 +482,8 @@ state MUST hold only paths, commit SHAs and timestamps".
 
 - One SHA-256 for each working tree that was reported. It covers the start commit and the names
   and bytes of the changed paths. AGT-V1-013 gives the same working-tree digest no second nudge,
-  so the digest has to be kept.
+  so the digest has to be kept. The mark `/passed` after the digest says that the reported tests had all
+  passed (second V1-5840 review, not accepted by the owner).
 - A random ID beside that digest. Two hooks of one session can record the same digest at the same
   moment; the ID tells each hook whether its own record came first, so only one reports.
 - An `incomplete` marker, which holds no value. It says that an edited path was not kept, because
@@ -699,8 +731,8 @@ vocabulary no longer applies.
 
 | Requirement | Task | Implementation | Evidence |
 |---|---|---|---|
-| AGT-V1-003, AGT-V1-009, AGT-V1-012, AGT-V1-013, AGT-V1-015 to AGT-V1-022 | 4 | `internal/agenthook/`, `cmd/corvint/agent.go`, `cmd/corvint/agent_hook.go`, `cmd/corvint/agent_planner_unix.go`, `cmd/corvint/agent_planner_other.go`, `cmd/corvint/agent_doctor.go` | `TestAGTV1003ArgumentRefusals`, `TestAGTV1003HookExitCode`, `TestAGTV1009DoctorChecks`, `TestAGTV1012AfterEditRecordsOnlyPathsInside`, `TestAGTV1013ReportMatchesAffected`, `TestAGTV1013PassedTestsDoNotHoldTheTurn`, `TestAGTV1013TestsNotRunAreNamed`, `TestAGTV1013FullRunIsNotEveryTest`, `TestAGTV1013UnitsNotRunHoldTheTurn`, `TestAGTV1015NoProcessSurvives`, `TestAGTV1016TruncationAndScreen`, `TestAGTV1017ReadinessLine`, `TestAGTV1018Compaction`, `TestAGTV1018PartlyUnknownAfterCompaction`, `TestAGTV1020Instructions`, `TestAGTV1021KillSwitch`, `TestAGTV1022HooksLeaveTheRepositoryAlone`; no real agent run |
-| AGT-V1-014 | 5 | `internal/agenthook/receipts.go`, `internal/sessiontest/covers.go` | `TestAGTV1014Receipts`, `TestAGTV1014OnlyACoveringOutcomePasses`, `TestAGTV1014OutcomeCovers`, `TestAGTV1014UnprovenTree`, `TestAGTV1014ReportNamesOpenPaths`, `TestAGTV1014UnknownCountsFullRuns`, `TestAGTV1014IgnoredFilesAreNamed`, `TestAGTV1014IgnoredFiles`, `TestAGTV1014ReceiptFlag` |
+| AGT-V1-003, AGT-V1-009, AGT-V1-012, AGT-V1-013, AGT-V1-015 to AGT-V1-022 | 4 | `internal/agenthook/`, `cmd/corvint/agent.go`, `cmd/corvint/agent_hook.go`, `cmd/corvint/agent_planner_unix.go`, `cmd/corvint/agent_planner_other.go`, `cmd/corvint/agent_doctor.go` | `TestAGTV1003ArgumentRefusals`, `TestAGTV1003HookExitCode`, `TestAGTV1009DoctorChecks`, `TestAGTV1012AfterEditRecordsOnlyPathsInside`, `TestAGTV1013ReportMatchesAffected`, `TestAGTV1013PassedTestsDoNotHoldTheTurn`, `TestAGTV1013TestsNotRunAreNamed`, `TestAGTV1013FullRunIsNotEveryTest`, `TestAGTV1013UnitsNotRunHoldTheTurn`, `TestAGTV1013QuietReportKeepsTheBlock`, `TestAGTV1013ConcurrentMixedStops`, `TestAGTV1013FailureAfterAQuietPass`, `TestAGTV1013LineNarrowedUnits`, `TestAGTV1013LineIndexUnitsHoldTheTurn`, `TestAGTV1015NoProcessSurvives`, `TestAGTV1016TruncationAndScreen`, `TestAGTV1017ReadinessLine`, `TestAGTV1018Compaction`, `TestAGTV1018PartlyUnknownAfterCompaction`, `TestAGTV1020Instructions`, `TestAGTV1021KillSwitch`, `TestAGTV1022HooksLeaveTheRepositoryAlone`; no real agent run |
+| AGT-V1-014 | 5 | `internal/agenthook/receipts.go`, `internal/sessiontest/covers.go` | `TestAGTV1014Receipts`, `TestAGTV1014OnlyACoveringOutcomePasses`, `TestAGTV1014OutcomeCovers`, `TestAGTV1014UnprovenTree`, `TestAGTV1014ReportNamesOpenPaths`, `TestAGTV1014UnknownCountsFullRuns`, `TestAGTV1014IgnoredFilesAreNamed`, `TestAGTV1014IgnoredFiles`, `TestAGTV1014ReceiptFlag`, `TestAGTV1014RunsThatProveNoPass`, `TestAGTV1014IncompleteReasons`, `TestAGTV1014SourceDriftIsNoPass`, `TestAGTV1014WatchRecordsSourceDrift`, `TestAGTV1014DecodeRecords`, `TestAGTV1014DamagedRecords`, `TestAGTV1014DamagedRecordHoldsTheTurn`, `TestAGTV1014LostOutcomesAreNoPass` |
 | AGT-V1-002, AGT-V1-004, AGT-V1-005, AGT-V1-007, AGT-V1-008, AGT-V1-010, AGT-V1-011 | 6 | binary side only: the manifest and doctor's trust step; packages not started | `TestAGTV1004Manifest`, `TestAGTV1008DoctorNamesTheCodexTrustStep`, `TestAGTV1010ManifestServers`; packages `NOT_RUN` |
 | AGT-V1-029 | 7 | not started | `NOT_RUN` |
 | AGT-V1-001, AGT-V1-006, AGT-V1-023 to AGT-V1-026 | 8 | the range notice of AGT-V1-006 in the binary; the rest not started | `TestAGTV1006VersionOutOfRange`, `TestAGTV1006Range`; qualification `NOT_RUN` |

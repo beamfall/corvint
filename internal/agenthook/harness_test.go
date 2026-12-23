@@ -35,6 +35,8 @@ type fakeRepository struct {
 	pathUnits  map[string][]string
 	pathErr    error
 	receipts   []sessiontest.Receipt
+	// records are newer than receipts.
+	records    []Record
 	receiptErr error
 	// beforeChanges runs after the hook has read its session state.
 	beforeChanges func()
@@ -74,8 +76,8 @@ func (f *fakeRepository) PlanPaths(context.Context, []string) (Plan, error) {
 func (f *fakeRepository) PathUnits(context.Context, []string) (map[string][]string, error) {
 	return f.pathUnits, f.pathErr
 }
-func (f *fakeRepository) Receipts(context.Context) ([]sessiontest.Receipt, error) {
-	return f.receipts, f.receiptErr
+func (f *fakeRepository) Receipts(context.Context) ([]Record, error) {
+	return append(intact(f.receipts...), f.records...), f.receiptErr
 }
 
 // bench is one machine: a repository, a cache directory and an environment, all temporary.
@@ -190,3 +192,12 @@ const (
 	claudeStart = `{"session_id":"s","hook_event_name":"SessionStart","source":"startup"}`
 	claudeStop  = `{"session_id":"s","hook_event_name":"Stop","stop_hook_active":false}`
 )
+
+// intact is the records of receipts that can be read.
+func intact(receipts ...sessiontest.Receipt) []Record {
+	records := make([]Record, len(receipts))
+	for index := range receipts {
+		records[index].Receipt = receipts[index]
+	}
+	return records
+}

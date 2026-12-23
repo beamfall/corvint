@@ -141,6 +141,10 @@ const fullRunText = "a full run of corvint test passed for this tree\n" +
 	"not run by corvint test: make targets, CI jobs, excluded tests, languages declared without a command, and the checks a run names as still required\n" +
 	ignoredText
 
+// damagedText says why tests are open although an older receipt may show that they passed
+// (AGT-V1-014, RVD-V1-010).
+const damagedText = "a stored run record for this tree cannot be read, so the tests it may hold count as open (reason: " + ReasonRunEvidenceCorrupt + ")"
+
 // openNames returns the open tests by name and whether `corvint test` runs none of a name's open
 // units.
 func openNames(plan Plan, pending, unrun map[string]bool) map[string]bool {
@@ -156,8 +160,9 @@ func openNames(plan Plan, pending, unrun map[string]bool) map[string]bool {
 
 // reportText is the end-of-turn report of a trusted plan: every selected test,
 // those without a receipt marked, the changed paths they leave open, and one
-// command (AGT-V1-013, AGT-V1-014). uncounted is the reason when no receipt can count.
-func reportText(plan Plan, changed int, pending, unrun map[string]bool, flagged []string, uncounted string) string {
+// command (AGT-V1-013, AGT-V1-014). uncounted is the reason when no receipt can count, and damaged
+// says that a damaged record holds a test open.
+func reportText(plan Plan, changed int, pending, unrun map[string]bool, flagged []string, uncounted string, damaged bool) string {
 	mark, heading := " (no receipt)", "no receipt for this tree"
 	if uncounted != "" {
 		mark, heading = " (no receipt counts)", uncountedText(uncounted)
@@ -206,6 +211,9 @@ func reportText(plan Plan, changed int, pending, unrun map[string]bool, flagged 
 		}
 		text.WriteString("\n")
 	}
+	if damaged {
+		text.WriteString(damagedText + "\n")
+	}
 	if anyPassed(pending) {
 		text.WriteString(ignoredText + "\n")
 	}
@@ -214,8 +222,8 @@ func reportText(plan Plan, changed int, pending, unrun map[string]bool, flagged 
 }
 
 // pendingText restates only the tests without a receipt, and that a plan is partly unknown
-// (AGT-V1-018). uncounted is the reason when no receipt can count.
-func pendingText(plan Plan, pending, unrun map[string]bool, uncounted string) string {
+// (AGT-V1-018). uncounted and damaged are those of reportText.
+func pendingText(plan Plan, pending, unrun map[string]bool, uncounted string, damaged bool) string {
 	var names []string
 	for _, test := range plan.Tests {
 		if pending[test.Unit] && !slices.Contains(names, test.Name) {
@@ -244,6 +252,9 @@ func pendingText(plan Plan, pending, unrun map[string]bool, uncounted string) st
 	})
 	if len(plan.Unknown) != 0 {
 		fmt.Fprintf(&text, "partly unknown: %s\n", codes(plan.Unknown))
+	}
+	if damaged {
+		text.WriteString(damagedText + "\n")
 	}
 	if anyPassed(pending) {
 		text.WriteString(ignoredText + "\n")

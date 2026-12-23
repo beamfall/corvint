@@ -48,10 +48,11 @@ type WatchRun struct {
 // Scope is NARROWED and no manifest digest is named: a watch plan is not a `corvint test`
 // manifest. goDir, GoUnitDir of the watched root, stamps each outcome's canonical testId as
 // Runner.Execute does, so a watch record and a `corvint test` record name a package by the same
-// ID (CTI-V1-009); a nil goDir stamps none.
-func WatchReceipt(source SourceIdentity, runs []WatchRun, completed time.Time, goDir func(string) (string, bool)) Receipt {
+// ID (CTI-V1-009); a nil goDir stamps none. incomplete holds the reasons the run proves less than
+// its outcomes say, such as DriftReason.
+func WatchReceipt(source SourceIdentity, runs []WatchRun, completed time.Time, goDir func(string) (string, bool), incomplete ...string) Receipt {
 	m := Manifest{
-		Base: source.Head, Checks: []string{}, Incomplete: []string{}, Placement: PlacementUniverse,
+		Base: source.Head, Checks: []string{}, Incomplete: nonNil(incomplete), Placement: PlacementUniverse,
 		RunnerProfile: ProfileLocal, Scope: ScopeNarrowed, ShardCount: 1, Source: source,
 	}
 	if m.Source.Paths == nil {

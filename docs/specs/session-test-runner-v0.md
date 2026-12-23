@@ -199,7 +199,9 @@ of every requirement below and the binding gate until this spec is promoted.
   `INCOMPLETE`), placement mode, partition digest, shard index and count, and per adapter the
   runner identity and version, exact argv, environment digest, exit, elapsed time and per
   execution unit terminal outcome. A narrowed run SHALL summarise as "selected units passed: N of M"
-  and name where the full suite runs, never "suite passed".
+  and name where the full suite runs, never "suite passed". Manifest and receipt list in
+  `lineNarrowed` each Go unit whose tests a line selection left out or cut down (GLS-V0-020), and omit
+  the field when there is none (V1-5840, not accepted by the owner).
 - `STR-V0-011`: Receipts are evidence only. They MUST NOT feed ranking, selection, learning or
   authority; a later CEM citation needs its own accepted requirement. The accepted readers
   besides `verify-shards` are AFP-V0-2487's advisory `--fail-fast-order`, which reorders the

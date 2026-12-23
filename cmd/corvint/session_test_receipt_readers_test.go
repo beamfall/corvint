@@ -370,12 +370,9 @@ func TestSTRV0011ReceiptsHaveNoOtherReader(t *testing.T) {
 		// corvint affected alone; after a compaction it lists only those of them with no such
 		// receipt (AGT-V1-018). Receipts also decide whether the end of a turn is held open
 		// (AGT-V1-013, V1-5840). No receipt changes the plan, the tests selected or a run.
-		"cmd/corvint/agent_hook.go agentRepository.Receipts Receipt",
-		"internal/agenthook/hook.go Repository Receipt",
-		"internal/agenthook/receipts.go DecodeReceipts Receipt",
-		"internal/agenthook/receipts.go passedFull Receipt",
+		"internal/agenthook/receipts.go Record Receipt",
+		"internal/agenthook/receipts.go lost Receipt",
 		"internal/agenthook/receipts.go passedWhole Receipt",
-		"internal/agenthook/receipts.go pendingUnits Receipt",
 	}
 	var extra, missing []string
 	for _, site := range sites {

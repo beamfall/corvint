@@ -70,7 +70,7 @@ func TestAGTV1014Receipts(t *testing.T) {
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
-			if pending, _ := pendingUnits([]string{unit}, startCommit, test.receipts, test.current); pending[unit] != test.pending {
+			if pending, _, _ := pendingUnits([]string{unit}, startCommit, intact(test.receipts...), test.current); pending[unit] != test.pending {
 				t.Errorf("pending %v, want %v", pending[unit], test.pending)
 			}
 		})
@@ -148,7 +148,7 @@ func TestAGTV1014OnlyACoveringOutcomePasses(t *testing.T) {
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
-			pending, unrun := pendingUnits([]string{test.unit}, startCommit, test.receipts, &sessiontest.SourceIdentity{Tree: "t1"})
+			pending, unrun, _ := pendingUnits([]string{test.unit}, startCommit, intact(test.receipts...), &sessiontest.SourceIdentity{Tree: "t1"})
 			if pending[test.unit] != test.pending || test.pending && unrun[test.unit] != test.unrun {
 				t.Errorf("pending %v, not run %v, want %v, %v", pending[test.unit], unrun[test.unit], test.pending, test.unrun)
 			}

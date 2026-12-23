@@ -3,6 +3,7 @@
 package agenthook
 
 import (
+	"bytes"
 	"encoding/json"
 	"maps"
 	"slices"
@@ -13,18 +14,117 @@ import (
 	"github.com/Beamfall/corvint/internal/sessiontest"
 )
 
-// DecodeReceipts returns the corvint-test-run/0 receipts of a run evidence
-// snapshot in write order. Ingested reports are left out: they name single
-// tests, and one passing test does not say that the unit a plan selected passed.
-func DecodeReceipts(snapshot runevidence.Snapshot) []sessiontest.Receipt {
-	var receipts []sessiontest.Receipt
+// Record is one stored run of the tests, in write order.
+type Record struct {
+	Receipt sessiontest.Receipt
+	// Damaged marks a record that cannot be read. It may hold a failure that is newer than every
+	// record before it (RVD-V1-010).
+	Damaged bool
+	// Tree is the HEAD tree of a damaged record, or empty when it is not known.
+	Tree string
+	// Holds reports whether a damaged record may hold a result of unit. Nil holds every unit.
+	Holds func(unit string) bool
+}
+
+// DecodeRecords returns the corvint-test-run/0 receipts of a run evidence snapshot and the
+// records that cannot be read, in write order. log is the store's log, read before the snapshot;
+// it has the place of a record that the snapshot could not read. goDir is GoUnitDir of the root.
+//
+// Ingested reports are left out: they name single tests, and one passing test does not say that
+// the unit a plan selected passed.
+func DecodeRecords(log []byte, snapshot runevidence.Snapshot, goDir func(string) (string, bool)) []Record {
+	var records []Record
+	lose := func(tree string, tests []string) {
+		records = append(records, Record{Damaged: true, Tree: tree, Holds: holder(tests, goDir)})
+	}
+	read := func(stored runevidence.Record) {
+		if stored.Entry.Profile != runevidence.ProfileReceipt {
+			return
+		}
+		var record Record
+		if json.Unmarshal(stored.Data, &record.Receipt) != nil {
+			lose(stored.Entry.Tree, stored.Entry.Tests)
+			return
+		}
+		records = append(records, record)
+	}
+	stored := map[string]runevidence.Record{}
 	for _, record := range snapshot.Records {
-		var receipt sessiontest.Receipt
-		if record.Entry.Profile == runevidence.ProfileReceipt && json.Unmarshal(record.Data, &receipt) == nil {
-			receipts = append(receipts, receipt)
+		stored[record.Entry.ID] = record
+	}
+	entries, torn := logEntries(log)
+	listed := map[string]bool{}
+	for _, entry := range entries {
+		listed[entry.ID] = true
+		if record, ok := stored[entry.ID]; ok {
+			read(record)
+		} else if entry.Profile == runevidence.ProfileReceipt {
+			// Damaged, gone, or past the bounds of one read.
+			lose(entry.Tree, entry.Tests)
 		}
 	}
-	return receipts
+	if torn {
+		// A writer died or is still in its last line, so the run it lists is not known.
+		lose("", nil)
+	}
+	for _, record := range snapshot.Records {
+		if !listed[record.Entry.ID] {
+			read(record)
+		}
+	}
+	for _, corrupt := range snapshot.Corrupt {
+		if !listed[corrupt.ID] {
+			lose("", corrupt.Tests)
+		}
+	}
+	if snapshot.LogUnreadable {
+		// The order and the tests of the records are lost until the next run rebuilds the log.
+		lose("", nil)
+	}
+	return records
+}
+
+// logEntries decodes the lines of a run evidence log. torn reports a last line without its end. A
+// line that does not decode makes the whole log unreadable, which the snapshot says.
+func logEntries(log []byte) (entries []runevidence.Entry, torn bool) {
+	for line := range bytes.Lines(log) {
+		if !bytes.HasSuffix(line, []byte("\n")) {
+			return entries, true
+		}
+		var entry runevidence.Entry
+		if json.Unmarshal(line, &entry) == nil && entry.ID != "" {
+			entries = append(entries, entry)
+		}
+	}
+	return entries, false
+}
+
+// holder reports whether a record with the retention keys tests may hold a result of a unit. It is
+// nil, which holds every unit, when the record names no test (RVD-V1-010).
+func holder(tests []string, goDir func(string) (string, bool)) func(unit string) bool {
+	if len(tests) == 0 {
+		return nil
+	}
+	return func(unit string) bool {
+		if goDir == nil && strings.HasPrefix(unit, "go:") {
+			return true
+		}
+		id := sessiontest.UnitTestID(unit, goDir)
+		return slices.ContainsFunc(tests, func(key string) bool {
+			outcome := sessiontest.Outcome{Unit: key}
+			return id != "" && key == id || outcome.Covers(unit) != sessiontest.CoversNothing
+		})
+	}
+}
+
+// mayHold reports whether a damaged record may hold a result of unit on the current tree. Which
+// uncommitted bytes it ran on is lost with it.
+func (r Record) mayHold(unit string, current sessiontest.SourceIdentity) bool {
+	return r.mayBeOf(current) && sessiontest.RunsUnit(unit) && (r.Holds == nil || r.Holds(unit))
+}
+
+func (r Record) mayBeOf(current sessiontest.SourceIdentity) bool {
+	return r.Damaged && (r.Tree == "" || r.Tree == current.Tree)
 }
 
 // sameSource reports whether a receipt was made from exactly the current tree:
@@ -45,61 +145,118 @@ func passedWhole(receipt sessiontest.Receipt, base string) bool {
 }
 
 // passedFull reports whether the newest receipts hold a complete passing full run of
-// `corvint test` on the current tree. fullRunText says what such a run leaves out.
-func passedFull(receipts []sessiontest.Receipt, current sessiontest.SourceIdentity) bool {
-	for _, receipt := range slices.Backward(receipts) {
-		if !sameSource(receipt.Source, current) {
+// `corvint test` on the current tree. fullRunText says what such a run leaves out. damaged reports
+// that a record which may be newer than such a run cannot be read.
+func passedFull(records []Record, current sessiontest.SourceIdentity) (passed, damaged bool) {
+	for _, record := range slices.Backward(records) {
+		if record.mayBeOf(current) {
+			return false, true
+		}
+		receipt := record.Receipt
+		if record.Damaged || !sameSource(receipt.Source, current) {
 			continue
 		}
 		if receipt.Scope == sessiontest.ScopeFull {
-			return passedWhole(receipt, "")
+			return passedWhole(receipt, ""), false
 		}
 		if receipt.Result != sessiontest.ResultPass {
-			return false
+			return false, false
 		}
 	}
-	return false
+	return false, false
+}
+
+// invocationOutcomes returns the outcomes of one invocation. An exit code that reports a failure
+// no outcome names, such as a runner that fails after its last test file, may belong to every
+// unit of the invocation, so none of them passed. `go test` also fails for a package it could not
+// run, which its NOT_RUN outcome names.
+func invocationOutcomes(invocation sessiontest.Invocation) []sessiontest.Outcome {
+	explained := slices.ContainsFunc(invocation.Outcomes, func(outcome sessiontest.Outcome) bool {
+		switch outcome.Outcome {
+		case sessiontest.OutcomePass, sessiontest.OutcomeNoTests, sessiontest.OutcomeExcluded:
+			return false
+		case sessiontest.OutcomeNotRun:
+			return invocation.Adapter == sessiontest.AdapterGo
+		}
+		return true
+	})
+	if invocation.Exit == 0 || explained {
+		return invocation.Outcomes
+	}
+	outcomes := slices.Clone(invocation.Outcomes)
+	for index := range outcomes {
+		outcomes[index].Outcome = sessiontest.OutcomeFail
+	}
+	return outcomes
+}
+
+// lost reports whether a receipt no longer says what its run found: it was too large to store with
+// its outcomes, or one of its invocations has none.
+func lost(receipt sessiontest.Receipt) bool {
+	return sessiontest.OutcomesDropped(receipt.Incomplete) || receipt.Result != sessiontest.ResultPass &&
+		slices.ContainsFunc(receipt.Invocations, func(invocation sessiontest.Invocation) bool { return len(invocation.Outcomes) == 0 })
+}
+
+// lists reports whether entries, each a unit and a reason, has one for unit.
+func lists(entries []string, unit string) bool {
+	return slices.ContainsFunc(entries, func(entry string) bool { return strings.HasPrefix(entry+": ", unit+": ") })
 }
 
 // pendingUnits returns, for each unit, whether no passing receipt covers it on the current tree,
-// and which units `corvint test` does not run. The newest receipt that says anything about a unit
-// decides. A unit passes only on an outcome that covers it (AGT-V1-014).
-func pendingUnits(units []string, base string, receipts []sessiontest.Receipt, current *sessiontest.SourceIdentity) (pending, unrun map[string]bool) {
+// and which units `corvint test` does not run. The newest record that says anything about a unit
+// decides. A unit passes only on an outcome that covers it (AGT-V1-014). damaged reports that a
+// record which cannot be read holds a unit open.
+func pendingUnits(units []string, base string, records []Record, current *sessiontest.SourceIdentity) (pending, unrun map[string]bool, damaged bool) {
 	pending, unrun = map[string]bool{}, map[string]bool{}
 	for _, unit := range units {
 		pending[unit], unrun[unit] = true, !sessiontest.RunsUnit(unit)
 	}
 	if current == nil {
-		return pending, unrun
+		return pending, unrun, false
 	}
-	for _, receipt := range receipts {
+	held := map[string]bool{}
+	for _, record := range records {
+		if record.Damaged {
+			for unit := range pending {
+				if record.mayHold(unit, *current) {
+					pending[unit], held[unit] = true, true
+				}
+			}
+			continue
+		}
+		receipt := record.Receipt
 		if !sameSource(receipt.Source, *current) {
 			continue
 		}
 		var outcomes []sessiontest.Outcome
 		for _, invocation := range receipt.Invocations {
-			outcomes = append(outcomes, invocation.Outcomes...)
+			outcomes = append(outcomes, invocationOutcomes(invocation)...)
 		}
 		complete := passedWhole(receipt, base)
 		sameBase := receipt.Base == base && receipt.Tool != sessiontest.ToolWatch
+		drifted, dropped := sessiontest.SourceDrifted(receipt.Incomplete), lost(receipt)
 		for unit := range pending {
-			// An entry of Excluded is the unit and the reason.
-			if slices.ContainsFunc(receipt.Excluded, func(entry string) bool { return strings.HasPrefix(entry+": ", unit+": ") }) {
+			said := unitVerdict(unit, outcomes, sameBase, complete)
+			switch {
+			case lists(receipt.Excluded, unit) || said != verdictFailed && lists(receipt.LineNarrowed, unit):
 				pending[unit], unrun[unit] = true, true
+			case said == verdictFailed:
+				pending[unit], unrun[unit] = true, false
+			case dropped:
+				// A failure may be among what is lost, so an older pass no longer counts.
+				pending[unit] = true
+			case said == verdictPassed && !drifted:
+				pending[unit], unrun[unit] = false, false
+			case said == verdictAbsent && complete:
+				// The ci profile runs Go only and names the rest as checks (STR-V0-012).
+				unrun[unit] = unrun[unit] || receipt.RunnerProfile != sessiontest.ProfileCI
+			default:
 				continue
 			}
-			switch unitVerdict(unit, outcomes, sameBase, complete) {
-			case verdictFailed:
-				pending[unit], unrun[unit] = true, false
-			case verdictPassed:
-				pending[unit], unrun[unit] = false, false
-			case verdictAbsent:
-				// The ci profile runs Go only and names the rest as checks (STR-V0-012).
-				unrun[unit] = unrun[unit] || complete && receipt.RunnerProfile != sessiontest.ProfileCI
-			}
+			delete(held, unit)
 		}
 	}
-	return pending, unrun
+	return pending, unrun, len(held) != 0
 }
 
 // allPassed reports whether pending holds at least one unit and none is open. Only then does

@@ -2,6 +2,8 @@
 
 package agenthook
 
+import "github.com/Beamfall/corvint/internal/runevidence"
+
 // The reason codes a hook prints after "UNKNOWN, run all" (AGT-V1-004,
 // AGT-V1-013) or as the reason no receipt counts (AGT-V1-014). A code of the affected
 // planner or of CORVINT_SELECTION may appear in the same place; those keep the names
@@ -27,6 +29,7 @@ const (
 
 	ReasonReceiptsNotAccountable = "receipts-not-accountable"
 	ReasonReceiptsUnreadable     = "receipts-unreadable"
+	ReasonRunEvidenceCorrupt     = runevidence.ReasonCorrupt
 )
 
 var reasons = []struct{ Code, Meaning string }{
@@ -45,6 +48,7 @@ var reasons = []struct{ Code, Meaning string }{
 	{ReasonReceiptsNotAccountable, "the working tree has files no receipt covers: a submodule, a nested repository or hidden index entries"},
 	{ReasonReceiptsUnreadable, "the stored receipts could not be read or checked"},
 	{ReasonRepository, "the repository could not be read"},
+	{ReasonRunEvidenceCorrupt, "a stored run record cannot be read, so the tests it may hold count as open"},
 	{ReasonStateUnavailable, "the session state could not be read or written"},
 	{ReasonStartUnavailable, "the session's start commit is no longer in the repository"},
 	{ReasonTimeout, "the time budget of the event ran out"},
