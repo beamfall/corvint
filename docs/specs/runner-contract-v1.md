@@ -260,7 +260,7 @@ Not yet built: the run result record (change `run-evidence`).
 - WHEN a pytest test is selected, run and reported
 - THEN the plan, the receipt and the run result record carry the same canonical test ID
 
-- `RNC-V1-013`: (accepted under the owner's standing auto-accept (2026-10-11); V1-5416) Full command declared by the adopter, with a built-in default
+- `RNC-V1-013`: (accepted under the owner's standing auto-accept (2026-10-11); V1-5416; amended 2026-12-23 by the owner (V1-5598)) Full command declared by the adopter, with a built-in default
 
 Source: owner answer 2, invariant 2 (testing M7), owner decision R15 (2026-11-09). The full command
 of each runner, used for every FULL fallback, MUST be read from `.corvint/test-commands.json` when
@@ -293,6 +293,7 @@ the readers move and the old file is deleted, which edits `.github/` (build log)
 - GIVEN an adopter repository that has only `.github/cishards/test-commands.json`
 - WHEN the plan is FULL
 - THEN the built-in default runs and the old file is not read
+- AND `corvint test` names the ignored file and the exact migration (`STR-V0-8740`)
 
 Failure mode: the file is malformed or names an unknown profile: exit 2 with a typed error, no
 test runs (never a silent default).

@@ -135,7 +135,7 @@ deterministic plan for one dirty worktree in bounded time with an explicit unkno
   AFP-V0-004 — a consumer that truncates the plan reads the nearest selections first, never a
   proof about the rest. `plan.excluded` stays in `unitId` order: an exclusion has no witness, so
   keys (1) and (2) do not apply to it.
-- **AFP-V0-008:** The Go plugin's unit universe is the root module, or, when the root holds a
+- **AFP-V0-008:** (amended 2026-12-23 by the owner (V1-5800)) The Go plugin's unit universe is the root module, or, when the root holds a
   `go.work`, every module a `use` directive names (a `use DIR` line or one parenthesized block,
   read by the same strict manifest reader as AFP-V0-031, so a `go.work` that reader refuses is the
   `go:workspace-unparsed` frontier over the root module alone, AFP-V0-190; an entry outside the root is skipped and raises the
@@ -144,7 +144,8 @@ deterministic plan for one dirty worktree in bounded time with an explicit unkno
   units under that module's own import path, so an edge between two workspace modules resolves
   as an edge inside one does. A `go.mod` below the root that no `use` names is the
   `go:nested-module-frontier`: its packages are absent from the graph, never attributed to the
-  module above them (narrowed per module by AFP-V0-031). A listed module whose path cannot be read is `go:module-path-unresolved`.
+  module above them (narrowed per module by AFP-V0-031). A listed module whose path cannot be read is `go:module-path-unresolved`
+  (per package in a tree with no module at all, AFP-V0-900).
   Directories named `build`, `dist`, and `target` are explicitly admitted at every depth for Go
   source. Each admitted directory subtree has its own `affected.MaxIncludedDirectoryEntries` bound
   of 20,000 entries. An entry beyond that bound skips the remainder of only that subtree and adds

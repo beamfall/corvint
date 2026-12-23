@@ -1434,7 +1434,7 @@ outside every other read of `main_test.go`. The two requirements below replace t
   `Build` reaches `nonGoImpactUnknowns`, whose `dialect.LookupImpact` runs the registered code
   lines, which run `flowWordBefore`; a registration rule could at most select 147.
 
-- **AFP-V0-900:** (proposed 2026-12-22; V1-5800; delivery experimental; amends AFP-V0-008) In a tree
+- **AFP-V0-900:** (accepted 2026-12-23 by the owner; V1-5800; delivery experimental; amends AFP-V0-008) In a tree
   whose root holds neither a `go.mod` nor a `go.work` and that has no nested module, and no directory
   above the root holds either file, every Go file is outside every module. The Go plugin SHALL then
   record `go:module-path-unresolved` on each such package, not on the whole language: the entry
@@ -1455,7 +1455,7 @@ Acceptance: `TestAFPV0900GoFileOutsideEveryModuleGapsOnlyItsOwnPlans`,
 `TestAFPV0900ManifestAboveTheRootInvalidatesTheCache`. Rollback: raise the language-wide entry
 whenever the root module path is unread.
 
-- **AFP-V0-901:** (proposed 2026-12-22; V1-5800; delivery experimental; amends AFP-V0-003 and
+- **AFP-V0-901:** (accepted 2026-12-23 by the owner; V1-5800; delivery experimental; amends AFP-V0-003 and
   STR-V0-069) `corvint test` SHALL leave a package of AFP-V0-900 out of the full Go universe and name
   it on an `EXCLUDED` line, because `go list ./...` lists no package there, so the full Go run cannot
   include it. It SHALL stay in the universe, which plans the full Go fallback, when the plan selects
@@ -1470,14 +1470,14 @@ Acceptance: `TestAFPV0901ForeignChangeLeavesAModulelessGoTestOut`,
 `TestAFPV0901ManifestAboveTheRepositoryStaysFull`. Rollback: return every graph package from
 `testGoUniverse`.
 
-- **AFP-V0-902:** (proposed 2026-12-22; V1-5801; delivery experimental; amends TJAA-V0-001) The
+- **AFP-V0-902:** (accepted 2026-12-23 by the owner; V1-5801; delivery experimental; amends TJAA-V0-001) The
   TypeScript plugin SHALL read a `.d.mts` or `.d.cts` file and SHALL NOT raise
   `typescript:unparsed-source` for it when the file is valid UTF-8 and its import scan completes
   with no import, re-export, reference or AMD dependency directive, module augmentation, computed
   load, glob or module mock. Such a file names no module in any form listed above. Every other
   `.mts` or `.cts` file SHALL keep the entry. The file stays unowned, so a change to it is still
   `UNOWNED_DIRTY_PATH`.
-- **AFP-V0-903:** (proposed 2026-12-22; V1-5801; delivery experimental; amends TJAA-V0-005) In a
+- **AFP-V0-903:** (accepted 2026-12-23 by the owner; V1-5801; delivery experimental; amends TJAA-V0-005) In a
   `.jsx` or `.tsx` source the TypeScript plugin SHALL read an apostrophe as JSX text, and not as the
   start of a string, only when all of these hold: it directly follows a word that is no keyword a
   string may follow; the nearest of `<`, `>`, `{` and `}` before it is `>` or `}`, and after it `<`
@@ -1486,14 +1486,14 @@ Acceptance: `TestAFPV0901ForeignChangeLeavesAModulelessGoTestOut`,
   scan of the source SHALL then read the literals after it in place, so a path literal there stays a
   path token. One quote that fails a condition SHALL keep `typescript:unparsed-source` for the
   source, and so SHALL another token that AFP-V0-905 refuses, before or after the apostrophe.
-- **AFP-V0-904:** (proposed 2026-12-22; V1-5801; delivery experimental; amends TJAA-V0-005) A
+- **AFP-V0-904:** (accepted 2026-12-23 by the owner; V1-5801; delivery experimental; amends TJAA-V0-005) A
   relative import whose specifier ends in `.json`, with no query or fragment, SHALL resolve when the
   repository walk lists a file of exactly that name, no ignored-path hold excludes it and its
   candidate paths are certified. The importer's path token for that file (TJAA-V0-126) is the edge,
   so a change to the file selects every test that reaches the importer; the file itself stays
   unowned and its change `UNOWNED_DIRTY_PATH`. A missing file, a name that differs in case, a path
   outside the repository and any other data file SHALL keep `typescript:relative-import-unresolved`.
-- **AFP-V0-905:** (proposed 2026-12-22; V1-5801; delivery experimental; amends TJAA-V0-005) The
+- **AFP-V0-905:** (accepted 2026-12-23 by the owner; V1-5801; delivery experimental; amends TJAA-V0-005) The
   delimiters of a comment, string, template or regular expression mean nothing in JSX text, so
   `<p>https://x.example {load('gen/g.go')}</p>` holds a call and no comment. In a `.jsx`, `.tsx`,
   `.js`, `.mjs` or `.cjs` source the TypeScript plugin SHALL raise `typescript:unparsed-source` for
@@ -1514,19 +1514,16 @@ Acceptance: `TestAFPV0901ForeignChangeLeavesAModulelessGoTestOut`,
   For such a source AFP-V0-903 SHALL NOT clear an apostrophe, and the path tokens SHALL be those of
   the whole text. A `.ts` source holds no JSX and is not checked for it.
 
-- **AFP-V0-906:** (proposed 2026-12-22; V1-5800; delivery experimental; amends AFP-V0-008) The
+- **AFP-V0-906:** (accepted 2026-12-23 by the owner; V1-5800; delivery experimental; amends AFP-V0-008) The
   sentence of AFP-V0-008 that a listed module whose path cannot be read is
   `go:module-path-unresolved` SHALL gain the exception that in a tree with no module at all the
   entry is recorded per package (AFP-V0-900).
-- **AFP-V0-907:** (proposed 2026-12-22; V1-5801; delivery experimental; amends TJAA-V0-001) The
+- **AFP-V0-907:** (accepted 2026-12-23 by the owner; V1-5801; delivery experimental; amends TJAA-V0-001) The
   sentence of TJAA-V0-001 that an observed `.mts` or `.cts` file raises `typescript:unparsed-source`
   SHALL gain one exception, a `.d.mts` or `.d.cts` file proven to name no module (AFP-V0-902).
-- **AFP-V0-908:** (proposed 2026-12-22; V1-5801; delivery experimental; amends TJAA-V0-005) The
+- **AFP-V0-908:** (accepted 2026-12-23 by the owner; V1-5801; delivery experimental; amends TJAA-V0-005) The
   sentences of TJAA-V0-005 on relative edges and on quoted tokens SHALL gain one exception each: the
   walked `.json` file AFP-V0-904 resolves, and the apostrophe AFP-V0-903 proves to be JSX text.
-
-The accepted sentences of AFP-V0-008, TJAA-V0-001 and TJAA-V0-005 stay as they are until the owner
-accepts these amendments.
 
 Non-goals: a JSX parser, an edge to a data file, and turning `SLF-V1-006` on. Failure mode: an
 unproven source keeps its entry and the plan stays `UNKNOWN`. Acceptance: the tests in

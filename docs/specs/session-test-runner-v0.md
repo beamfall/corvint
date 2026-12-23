@@ -856,7 +856,7 @@ two requirements make its version name its content and make each receipt carry i
   Rollback: stop filling `Input.SwiftWholePackages`; every package is filtered as under
   STR-V0-8708.
 
-- `STR-V0-8740`: (proposed 2026-12-22; V1-5548, V1-5598; delivery experimental) When a repository
+- `STR-V0-8740`: (accepted 2026-12-23 by the owner; V1-5548, V1-5598; delivery experimental) When a repository
   other than Corvint's own holds `.github/cishards/test-commands.json` and no
   `.corvint/test-commands.json`, `corvint test` SHALL print one `corvint-test: MIGRATE` line after
   its `IGNORED` line, and the `test-commands` check of `corvint adopt --setup` SHALL carry the same
@@ -886,17 +886,16 @@ two requirements make its version name its content and make each receipt carry i
   `TestSTRV08740MigrationNamesWhyTheMovedFileWouldBeRefused`.
   Rollback: remove the `MIGRATE` line and the `migration:` evidence.
 
-- `STR-V0-8741`: (proposed 2026-12-22; V1-5598; delivery experimental; amends `RNC-V1-013`) The
+- `STR-V0-8741`: (accepted 2026-12-23 by the owner; V1-5598; delivery experimental; amends `RNC-V1-013`) The
   `RNC-V1-013` scenario of an adopter repository that has only the old file SHALL gain one outcome:
   `corvint test` names the ignored file and the exact migration (`STR-V0-8740`). The file stays
   unread.
-- `STR-V0-8742`: (proposed 2026-12-22; V1-5598; delivery experimental; amends `ADS-V0-802`) The
+- `STR-V0-8742`: (accepted 2026-12-23 by the owner; V1-5598; delivery experimental; amends `ADS-V0-802`) The
   `test-commands` check of `ADS-V0-802` SHALL, for an absent declaration beside an old
   `.github/cishards/test-commands.json`, also name that file as not read and carry its `migration:`
   line (`STR-V0-8740`).
 
-  The accepted text of `RNC-V1-013` and `ADS-V0-802` stays as it is until the owner accepts these
-  two amendments. Non-goals, failure mode, acceptance and rollback are those of `STR-V0-8740`.
+  Non-goals, failure mode, acceptance and rollback are those of `STR-V0-8740`.
 
 - `STR-V0-5802`: (proposed 2026-12-21; V1-5802; delivery experimental; amends STR-V0-009 and the
   universe check of STR-V0-004) `go list ./...` omits a package whose every Go file a build
