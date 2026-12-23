@@ -1193,6 +1193,7 @@
       "writes": null,
       "selfObservationLedger": "not-listed",
       "writeStatements": [
+        "When an instance this run selected failed, the file is still written but ok is false and the exit code is 1.",
         "Refusals (exit 2, nothing written, the previous file kept): inventory-refresh-drift when HEAD or a source moved while a lister ran (TIV-V1-010); inventory-too-large when the file would exceed 8 MiB (TIV-V1-011); inventory-invalid-arguments; inventory-unavailable when Git cannot read the repository.",
         "Readers: corvint affected --summary, corvint test, corvint watch and the corvint.affected MCP tool only read the file and print its reasons (inventory-absent, inventory-stale, unassigned, inventory-invalid); they never run a lister or write it (TIV-V1-002).",
         "Writes: .corvint/test-inventory.json only, replaced through a temporary file in the same directory; listers write what they write."
