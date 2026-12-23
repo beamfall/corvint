@@ -1232,7 +1232,7 @@ func scanOwned(owned []string, bodies map[string]string) []importScan {
 
 func scanImportSites(relative, body string) importScan {
 	scan := importScan{dynamic: -1, unresolved: -1, syntax: -1}
-	withoutComments, parseErr := stripComments(body, jsxSource(relative))
+	withoutComments, parseErr := stripSource(body, jsxSource(relative), mayHoldJSX(relative))
 	var located sourceSyntaxError
 	if errors.As(parseErr, &located) {
 		scan.syntax = located.offset
@@ -1849,9 +1849,19 @@ func substitutionCodeEnd(body string, index int, depth *int) (int, bool) {
 // Template content is never rewritten: substitutions holds the brace depth of each open `${`, so a
 // backtick inside one opens a nested template and its closing `}` resumes the enclosing template.
 func stripComments(body string, rejectAmbiguousJSXQuotes bool) (string, error) {
+	return stripSource(body, rejectAmbiguousJSXQuotes, rejectAmbiguousJSXQuotes)
+}
+
+// stripSource is stripComments with a second choice: rejectJSXText also refuses a comment, string,
+// template chunk or regular expression that may be JSX text holding code (AFP-V0-905).
+func stripSource(body string, rejectAmbiguousJSXQuotes, rejectJSXText bool) (string, error) {
 	clean := []byte(body)
 	substitutions := []int{}
 	openedAt := []int{}
+	text := jsxTextRun{body: body}
+	hides := func(start, end int, delimited bool) bool {
+		return rejectJSXText && text.hidesCode(start, end, delimited)
+	}
 	for index := 0; index < len(clean); {
 		if unicodeLineTerminatorAt(clean, index) {
 			copy(clean[index:], "\n  ")
@@ -1865,6 +1875,13 @@ func stripComments(body string, rejectAmbiguousJSXQuotes bool) (string, error) {
 			}
 			end, opened := templateChunkEnd(clean, index+1)
 			if end > len(clean) {
+				return string(clean), sourceSyntaxError{index}
+			}
+			content := end - len("`")
+			if opened {
+				content = end - len("${")
+			}
+			if hides(index+1, content, true) {
 				return string(clean), sourceSyntaxError{index}
 			}
 			if opened {
@@ -1889,11 +1906,17 @@ func stripComments(body string, rejectAmbiguousJSXQuotes bool) (string, error) {
 			if rejectAmbiguousJSXQuotes && (!jsxQuoteStartsLiteral(clean, index) || jsxQuotedTokenCouldHideRequire(clean[index:end]) || strings.ContainsAny(string(clean[index:end]), "\r\n\u2028\u2029")) {
 				return string(clean), sourceSyntaxError{index}
 			}
+			if hides(index+1, end-1, true) {
+				return string(clean), sourceSyntaxError{index}
+			}
 			index = end
 			continue
 		}
 		if index+1 == len(clean) || clean[index] != '/' || clean[index+1] != '/' && clean[index+1] != '*' {
 			if end, regex := regexEnd(clean, index); regex {
+				if hides(index+1, bytes.LastIndexByte(clean[:end], '/'), true) {
+					return string(clean), sourceSyntaxError{index}
+				}
 				index = end
 				continue
 			}
@@ -1926,6 +1949,13 @@ func stripComments(body string, rejectAmbiguousJSXQuotes bool) (string, error) {
 			index++
 		}
 		if !line && index == len(clean) {
+			return string(clean), sourceSyntaxError{opener}
+		}
+		content := index
+		if !line {
+			content -= len("*/")
+		}
+		if hides(opener+len("//"), content, !line) {
 			return string(clean), sourceSyntaxError{opener}
 		}
 	}

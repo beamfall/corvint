@@ -88,7 +88,7 @@ func newRecording() *recording {
 }
 
 func (r *recording) path(root, relative string, follow bool) {
-	if r == nil || !fs.ValidPath(relative) {
+	if r == nil || !stampablePath(relative) {
 		return
 	}
 	key := observedPath{relative: relative, follow: follow}
@@ -119,6 +119,15 @@ func (r *recording) refuse(reason string) {
 	if r.uncacheable == "" {
 		r.uncacheable = reason
 	}
+}
+
+// stampablePath reports a clean slash path relative to the root, or one above it that AbsentAbove
+// looked up (`../go.mod`).
+func stampablePath(relative string) bool {
+	for strings.HasPrefix(relative, "../") {
+		relative = relative[len("../"):]
+	}
+	return fs.ValidPath(relative)
 }
 
 // failed marks the observation uncacheable when a read of relative failed for
@@ -495,7 +504,7 @@ func completeStamps(entry cacheEntry) string {
 	const incomplete = "entry stamps incomplete"
 	stamps := make(map[observedPath]pathStamp, len(entry.Stamps))
 	for index, recorded := range entry.Stamps {
-		if !fs.ValidPath(recorded.Path) {
+		if !stampablePath(recorded.Path) {
 			return incomplete
 		}
 		if index > 0 {

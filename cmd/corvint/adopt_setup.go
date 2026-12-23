@@ -324,8 +324,10 @@ func setupTestCommandsCheck(root string) setupCheck {
 // oldDeclarationNote names the ignored old declaration and its migration.
 const oldDeclarationNote = sessiontest.DeclarationPath + ": found but not read in this repository; move it to " + sessiontest.CommandsPath
 
-// oldDeclarationMove is the command that keeps every member of an old declaration in force.
-const oldDeclarationMove = "mkdir -p .corvint && git mv " + sessiontest.DeclarationPath + " " + sessiontest.CommandsPath
+// oldDeclarationMove is the command that keeps every member of an old declaration in force. It is a
+// plain mv because git mv refuses a file Git does not track. It is printed only when nothing is at
+// the new path, so it overwrites nothing.
+const oldDeclarationMove = "mkdir -p .corvint && mv " + sessiontest.DeclarationPath + " " + sessiontest.CommandsPath
 
 // oldDeclarationMigration states how to migrate root's ignored old declaration (STR-V0-8740): the
 // move, what the moved file means at the new path, and why it would be refused there when it would
@@ -339,7 +341,7 @@ func oldDeclarationMigration(root string) string {
 	if moved := sessiontest.ParseCommands(content); moved.Unreadable != "" {
 		return oldDeclarationMove + "; then correct it, because as it stands it would be refused there: " + moved.Unreadable
 	}
-	return oldDeclarationMove + "; its members keep their meaning there. A \"languages\" entry always runs that one command; to run only the selected files, replace it by an entry for its runner in \"runners\", as in {\"runners\": {\"vitest\": [\"npx\", \"vitest\", \"run\"]}}"
+	return oldDeclarationMove + "; its members keep their meaning there. A \"languages\" entry always runs that one command; to run only the selected files, replace it by an entry for its runner in \"runners\", as in {\"runners\": {\"vitest\": [\"npx\", \"vitest\", \"run\"]}}; a \"languages\" entry left in place overrides the \"runners\" entry"
 }
 
 // oldDeclarationIgnored reports whether root has a declaration only at the old path, which

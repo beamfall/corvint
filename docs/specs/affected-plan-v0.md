@@ -144,8 +144,7 @@ deterministic plan for one dirty worktree in bounded time with an explicit unkno
   units under that module's own import path, so an edge between two workspace modules resolves
   as an edge inside one does. A `go.mod` below the root that no `use` names is the
   `go:nested-module-frontier`: its packages are absent from the graph, never attributed to the
-  module above them (narrowed per module by AFP-V0-031). A listed module whose path cannot be read is `go:module-path-unresolved`
-  (per package in a tree with no module at all, AFP-V0-900).
+  module above them (narrowed per module by AFP-V0-031). A listed module whose path cannot be read is `go:module-path-unresolved`.
   Directories named `build`, `dist`, and `target` are explicitly admitted at every depth for Go
   source. Each admitted directory subtree has its own `affected.MaxIncludedDirectoryEntries` bound
   of 20,000 entries. An entry beyond that bound skips the remainder of only that subtree and adds

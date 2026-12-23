@@ -32,8 +32,7 @@ exact command execution, config interpretation, cancellation, and full-CI recall
 - `TJAA-V0-001`: `Owns` MUST claim exactly `.ts`, `.tsx`, `.js`, `.jsx`, `.mjs`, and `.cjs`; it MUST
   NOT claim Gherkin, YAML, JSON, MDX, CoffeeScript, or host-independent E2E assets. An observed
   `.mts` or `.cts` file (any case) stays unowned and unread and MUST raise `typescript:unparsed-source`,
-  because it may import an owned module that no unit edge then records. A `.d.mts` or `.d.cts`
-  file proven to name no module is the one exception (AFP-V0-902).
+  because it may import an owned module that no unit edge then records.
 - `TJAA-V0-002`: A normally file-addressable test MUST be one file unit. Its stable identity MUST
   include the `typescript:` namespace, detected runner, and repository-relative path. Legacy
   Storybook test-runner stories MUST instead form one configured story-set unit because that runner
@@ -51,9 +50,8 @@ exact command execution, config interpretation, cancellation, and full-CI recall
   addon MUST remain distinct runner identities. A Puppeteer import MUST identify browser automation,
   not invent a runner; its host runner remains authoritative.
 - `TJAA-V0-005`: Static relative `import`, re-export, and `require` edges MUST resolve extensionless,
-  explicit-extension, and directory-index forms to observed file units, except the walked `.json`
-  file AFP-V0-904 resolves. Missing relative edges, computed loading, path aliases, executable
-  discovery configuration, and unparsed source MUST add a
+  explicit-extension, and directory-index forms to observed file units. Missing relative edges,
+  computed loading, path aliases, executable discovery configuration, and unparsed source MUST add a
   deterministic language frontier. A dynamic `import` call MUST count as computed loading whatever
   whitespace or comments separate `import` from its parenthesis, except as `TJAA-V0-034` scopes
   type-position import types and literal text. When scanning for comments and
@@ -61,8 +59,7 @@ exact command execution, config interpretation, cancellation, and full-CI recall
   template's literal text stays opaque. A plain `'`- or `"`-quoted token that crosses a line in a
   `.jsx` or `.tsx` source, or whose delimiter does not follow a statically recognized JavaScript or
   TypeScript literal-opening context there, MUST raise `typescript:unparsed-source`, because V0
-  cannot distinguish it safely from apostrophes or quotes in JSX text, except the apostrophe
-  AFP-V0-903 proves to be JSX text. Recognized contexts are the
+  cannot distinguish it safely from apostrophes or quotes in JSX text. Recognized contexts are the
   start of a line; the punctuators `( [ = { , : ; ! ? & | + - * % ^ ~`; `=>`; and the keywords
   `as`, `await`, `case`, `default`, `delete`, `do`, `else`, `export`, `from`, `import`, `in`,
   `instanceof`, `new`, `of`, `return`, `throw`, `typeof`, `void`, and `yield`. Even after one of
@@ -1809,8 +1806,7 @@ with its reason.
   server) and `bare-import-undeclared` (2: `pg`, which no manifest above the importer declares,
   and the virtual `corecrypto-wasm-url`) each stay as their requirements define. The two
   `unparsed-source` sites on `.d.mts` declaration files stay, because `.mts` and `.cts` sources
-  are not read (AFP-V0-902 and AFP-V0-904 later narrow this class and the `.json` one). The range
-  also keeps 7 `UNOWNED_DIRTY_PATH` unknowns (`CLAUDE.md`,
+  are not read. The range also keeps 7 `UNOWNED_DIRTY_PATH` unknowns (`CLAUDE.md`,
   `docs/agent-memory/*.md`), which the adopter can retire with `.corvint/documentation-paths.json`
   (AFP-V0-160), so this amendment alone cannot make that range's plan bounded. Non-goals: a
   general JSX parser; resolving any other class. Failure mode: a source whose text the scanner

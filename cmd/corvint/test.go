@@ -18,6 +18,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/Beamfall/corvint/internal/appflows"
@@ -102,7 +103,7 @@ nothing. Corvint's own repository still reads
 .github/cishards/test-commands.json, with a notice, while
 .corvint/test-commands.json is absent; no other repository reads it, and
 there corvint-test: IGNORED names it and corvint-test: MIGRATE states the
-move (STR-V0-8740): mkdir -p .corvint && git mv
+move (STR-V0-8740): mkdir -p .corvint && mv
 .github/cishards/test-commands.json .corvint/test-commands.json
 Example: {"profile": "corvint-test-commands/0", "runners": {"pytest":
 ["uv", "run", "pytest"]}}. The budget covers the whole shard: 6h local,
@@ -1007,7 +1008,7 @@ func testPlanScope(input *sessiontest.Input, receipt affectedReceipt, plan gates
 	for _, entry := range receipt.Plan.Unknown {
 		input.Unknown = append(input.Unknown, sessiontest.Unknown{Detail: entry.Detail, Reason: entry.Reason, Hint: entry.Hint})
 	}
-	input.Universe, input.Excluded = testGoUniverse(graph, testKeepsOutsideModule(receipt.Plan, input.Declared.GoEnv))
+	input.Universe, input.Excluded = testGoUniverse(graph, testKeepsOutsideModule(root, receipt.Plan, input.Declared.GoEnv))
 	input.GoSelection = testGoSelection(plan, receipt.Plan.Dirty, input.Unknown, input.Universe, root, index)
 	input.SwiftWholePackages = testSwiftWholePackages(graph)
 }
@@ -1289,21 +1290,33 @@ func testGoUniverse(graph *affected.Graph, keep func(id string) bool) (universe,
 // testKeepsOutsideModule reports the packages outside every module that stay
 // in the Go universe (AFP-V0-901): one the plan selected, every one when the
 // change touches a module or workspace manifest, which is then why there is no
-// module, and every one when GO111MODULE turns module mode off, where the go
-// command does run them.
-func testKeepsOutsideModule(plan affected.Plan, goEnv []string) func(id string) bool {
-	all := slices.ContainsFunc(plan.Dirty, func(dirty string) bool {
+// module, and every one unless the go command is proven to be in module mode,
+// because in GOPATH mode it does list them.
+func testKeepsOutsideModule(root string, plan affected.Plan, goEnv []string) func(id string) bool {
+	manifest := slices.ContainsFunc(plan.Dirty, func(dirty string) bool {
 		name := path.Base(dirty)
 		return name == "go.mod" || name == "go.work"
 	})
-	for _, entry := range append([]string{"GO111MODULE=" + os.Getenv("GO111MODULE")}, goEnv...) {
-		if value, found := strings.CutPrefix(entry, "GO111MODULE="); found && value != "" && value != "on" {
-			all = true
-		}
-	}
+	moduleMode := sync.OnceValue(func() bool { return testGoModuleMode(root, goEnv) })
 	return func(id string) bool {
-		return all || slices.ContainsFunc(plan.Selected, func(selection affected.Selection) bool { return selection.UnitID == id })
+		return manifest || slices.ContainsFunc(plan.Selected, func(selection affected.Selection) bool { return selection.UnitID == id }) || !moduleMode()
 	}
+}
+
+// testGoModuleMode reports whether the go command that would run the tests
+// says GO111MODULE is on or unset. Only the go command knows the value: it may
+// come from the environment, the declared environment or its own
+// configuration file (go env -w, GOENV). A failed query is no proof.
+func testGoModuleMode(root string, goEnv []string) bool {
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	command := exec.CommandContext(ctx, "go", "env", "GO111MODULE")
+	command.Dir = root
+	// The answer needs no newer toolchain, so none is fetched for it.
+	command.Env = append(append(os.Environ(), goEnv...), "GOTOOLCHAIN=local")
+	output, err := command.Output()
+	value := strings.TrimSpace(string(output))
+	return err == nil && (value == "" || value == "on")
 }
 
 // testReadOptional reads at most MaxDocumentBytes through the opened

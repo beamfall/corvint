@@ -11,15 +11,17 @@ import (
 	"github.com/Beamfall/corvint/internal/liveverify/affected"
 )
 
-// declaredModule matches a triple-slash reference or a `declare module 'name'` augmentation, which
-// name a module the import scan does not report.
-var declaredModule = regexp.MustCompile(`<reference\b|\bmodule\s*['"]`)
+// declaredModule matches a triple-slash reference or AMD dependency, or a `declare module 'name'`
+// augmentation with or without a comment before the name, which name a module the import scan does
+// not report.
+var declaredModule = regexp.MustCompile(`(?i)<(?:reference|amd-dependency)\b|\bmodule\s*(?:['"]|/[/*])`)
 
 // importFreeDeclaration reports a `.d.mts` or `.d.cts` declaration file that names no module at
 // all (AFP-V0-902). TJAA-V0-001 leaves `.mts` and `.cts` sources unowned because one may import
 // an owned module with no edge recording it; a declaration file whose scan completes and finds no
-// import, re-export, reference directive, module augmentation, computed load, glob or mock can hide
-// no such edge. The file stays unowned, so a change to it is still an unowned dirty path.
+// import, re-export, reference directive, module augmentation, computed load, glob or mock names
+// no module in any of those forms. The file stays unowned, so a change to it is still an unowned
+// dirty path.
 func importFreeDeclaration(root *affected.Source, relative string) bool {
 	lower := strings.ToLower(relative)
 	if !strings.HasSuffix(lower, ".d.mts") && !strings.HasSuffix(lower, ".d.cts") {
@@ -39,7 +41,7 @@ func importFreeDeclaration(root *affected.Source, relative string) bool {
 const maxJSXApostrophes = 256
 
 // jsxTextLoader matches every word that begins module loading or module mocking.
-var jsxTextLoader = regexp.MustCompile(`\b(?:import|require|createRequire|glob|[a-z]*[mM]ock[A-Za-z]*|[a-z]+Actual)\b`)
+var jsxTextLoader = regexp.MustCompile(`\b(?:import|require|createRequire|glob|[\w$]*[mM]ock[\w$]*|[a-z]+Actual)\b`)
 
 // literalLeadWords are the words that may stand directly before a string literal in a JavaScript
 // or TypeScript program, beside those slashKeywords and regexKeywords hold.

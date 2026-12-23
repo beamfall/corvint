@@ -67,6 +67,7 @@ func TestAFPV0901ReachedModulelessGoTestStaysFull(t *testing.T) {
 	for _, test := range []struct {
 		name   string
 		mode   string
+		goenv  string
 		change func(t *testing.T, root string) (base string)
 	}{
 		{name: "changed", change: func(t *testing.T, root string) string {
@@ -83,6 +84,11 @@ func TestAFPV0901ReachedModulelessGoTestStaysFull(t *testing.T) {
 			}
 			return base
 		}},
+		{name: "GOPATH mode in Go's own configuration file", goenv: "GO111MODULE=off\n", change: func(t *testing.T, root string) string {
+			base := gitOutput(t, root, "rev-parse", "HEAD")
+			writeInventoryFiles(t, root, map[string]string{"src/step.ts": "export const step = 2\n"})
+			return base
+		}},
 		{name: "GOPATH mode", mode: "off", change: func(t *testing.T, root string) string {
 			base := gitOutput(t, root, "rev-parse", "HEAD")
 			writeInventoryFiles(t, root, map[string]string{"src/step.ts": "export const step = 2\n"})
@@ -91,6 +97,10 @@ func TestAFPV0901ReachedModulelessGoTestStaysFull(t *testing.T) {
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			t.Setenv("GO111MODULE", test.mode)
+			t.Setenv("GOENV", filepath.Join(t.TempDir(), "env"))
+			if err := os.WriteFile(os.Getenv("GOENV"), []byte(test.goenv), 0o600); err != nil {
+				t.Fatal(err)
+			}
 			root, _ := outsideModuleRepository(t)
 			base := test.change(t, root)
 			commitAll(t, root, "change")
@@ -99,5 +109,65 @@ func TestAFPV0901ReachedModulelessGoTestStaysFull(t *testing.T) {
 				t.Fatalf("want the full Go fallback: %s %s", stdout, stderr)
 			}
 		})
+	}
+}
+
+// AFP-V0-901: module mode is what the go command says it is, by environment,
+// declared environment and Go's own configuration file, in that precedence;
+// anything but on or unset, and no answer at all, is no proof of it.
+func TestAFPV0901ModuleModeIsTheGoCommandsAnswer(t *testing.T) {
+	for _, test := range []struct {
+		name, environment, file string
+		declared                []string
+		path                    string
+		want                    bool
+	}{
+		{name: "unset", want: true},
+		{name: "on", environment: "on", want: true},
+		{name: "off", environment: "off"},
+		{name: "auto", environment: "auto"},
+		{name: "configuration file", file: "GO111MODULE=off\n"},
+		{name: "declared over the configuration file", file: "GO111MODULE=off\n", declared: []string{"GO111MODULE=on"}, want: true},
+		{name: "declared off", declared: []string{"GO111MODULE=off"}},
+		{name: "no go command", path: "/nonexistent"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			configuration := filepath.Join(t.TempDir(), "env")
+			if err := os.WriteFile(configuration, []byte(test.file), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			t.Setenv("GOENV", configuration)
+			t.Setenv("GO111MODULE", test.environment)
+			if test.path != "" {
+				t.Setenv("PATH", test.path)
+			}
+			if got := testGoModuleMode(t.TempDir(), test.declared); got != test.want {
+				t.Fatalf("module mode proven = %v, want %v", got, test.want)
+			}
+		})
+	}
+}
+
+// AFP-V0-901: a go.mod above the repository makes its Go files packages the go
+// command lists, so the full Go plan stays and none is excluded.
+func TestAFPV0901ManifestAboveTheRepositoryStaysFull(t *testing.T) {
+	t.Setenv("GO111MODULE", "")
+	root, base := outsideModuleRepository(t)
+	writeInventoryFiles(t, root, map[string]string{"src/step.ts": "export const step = 2\n"})
+	commitAll(t, root, "change")
+	if stdout, _ := outsideModuleDryRun(t, root, base); strings.Contains(stdout, "the root module path cannot be read") {
+		t.Fatalf("the control is already full: %s", stdout)
+	}
+	manifest := filepath.Join(filepath.Dir(root), "go.mod")
+	if _, err := os.Lstat(manifest); err == nil {
+		t.Fatalf("%s exists", manifest)
+	}
+	if err := os.WriteFile(manifest, []byte("module example.test/parent\n\ngo 1.27.0\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Remove(manifest) })
+	stdout, stderr := outsideModuleDryRun(t, root, base)
+	if !strings.Contains(stdout, "the root module path cannot be read") || strings.Contains(stderr, "outside every module") {
+		t.Fatalf("want the full Go fallback: %s %s", stdout, stderr)
 	}
 }

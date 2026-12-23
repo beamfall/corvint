@@ -27,7 +27,11 @@ func outsideModuleTree() map[string]string {
 
 func outsideModulePlan(t *testing.T, files map[string]string, prepare func(root string), dirty ...string) affected.Plan {
 	t.Helper()
-	root := t.TempDir()
+	return outsideModulePlanAt(t, t.TempDir(), files, prepare, dirty...)
+}
+
+func outsideModulePlanAt(t *testing.T, root string, files map[string]string, prepare func(root string), dirty ...string) affected.Plan {
+	t.Helper()
 	for name, body := range files {
 		full := filepath.Join(root, filepath.FromSlash(name))
 		if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil {
@@ -103,5 +107,43 @@ func TestAFPV0900TestdataGoFileIsNoGapWithoutAModule(t *testing.T) {
 	plan := outsideModulePlan(t, files, nil, "src/step.ts")
 	if plan.Scope != affected.ScopeBounded || hasModulePathGap(plan) {
 		t.Fatalf("scope %s, unknown=%+v", plan.Scope, plan.Unknown)
+	}
+}
+
+// AFP-V0-900: a go.mod or go.work in a directory above the root puts the
+// root's Go files in a module the plugin cannot name, so the gap stays on
+// every plan. One beside the root does not.
+func TestAFPV0900ManifestAboveTheRootKeepsTheGap(t *testing.T) {
+	for _, test := range []struct {
+		name, manifest string
+		link, gap      bool
+	}{
+		{name: "go.mod in the parent", manifest: "go.mod", gap: true},
+		{name: "go.work in the parent", manifest: "go.work", gap: true},
+		{name: "go.mod two directories up", manifest: "../go.mod", gap: true},
+		{name: "a link to nothing", manifest: "go.mod", link: true, gap: true},
+		{name: "go.mod in a sibling", manifest: "sibling/go.mod"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			parent := filepath.Join(t.TempDir(), "parent")
+			root := filepath.Join(parent, "repo")
+			manifest := filepath.Join(parent, filepath.FromSlash(test.manifest))
+			for _, directory := range []string{root, filepath.Dir(manifest)} {
+				if err := os.MkdirAll(directory, 0o755); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if test.link {
+				if err := os.Symlink("missing.mod", manifest); err != nil {
+					t.Skip(err)
+				}
+			} else if err := os.WriteFile(manifest, []byte("module example.test/parent\n"), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			plan := outsideModulePlanAt(t, root, outsideModuleTree(), nil, "src/step.ts")
+			if got := hasModulePathGap(plan); got != test.gap {
+				t.Fatalf("module path gap = %v, want %v; unknown=%+v", got, test.gap, plan.Unknown)
+			}
+		})
 	}
 }

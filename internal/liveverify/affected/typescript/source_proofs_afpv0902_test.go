@@ -69,6 +69,8 @@ func TestImportFreeDeclarationFile_AFPV0902(t *testing.T) {
 		"reference directive":  {"script/a.d.mts", "/// <reference path=\"../src/shared/pendingStepUp.ts\" />\nexport const c: string\n", true},
 		"type reference":       {"script/a.d.mts", "/// <reference types=\"node\" />\nexport const c: string\n", true},
 		"module augmentation":  {"script/a.d.mts", "declare module '../src/shared/pendingStepUp' { export const c: string }\n", true},
+		"AMD dependency":       {"script/a.d.mts", "/// <amd-dependency path=\"../src/shared/pendingStepUp\" />\nexport const c: string\n", true},
+		"commented module":     {"script/a.d.mts", "declare module /*c*/ '../src/shared/pendingStepUp' { export const c: string }\n", true},
 		"unterminated string":  {"script/a.d.mts", "export const c: 'open\n", true},
 		"not text":             {"script/a.d.mts", "export const c: string\n\xff\xfe", true},
 	} {
@@ -102,6 +104,7 @@ func TestJSXTextApostrophe_AFPV0903(t *testing.T) {
 		"double quote":         {surfaceSource("5\" limit", "'x'"), true},
 		"code between braces":  {"export const a = { b: c'd }\n", true},
 		"load after the quote": {surfaceSource("server's limit", "'x'") + "export const late = () => import('./late')\n", true},
+		"unstable mock after":  {surfaceSource("server's limit", "'x'") + "jest.unstable_mockModule('./late', () => ({}))\n", true},
 		"mock after the quote": {surfaceSource("server's limit", "'x'") + "vi.mock('./late')\n", true},
 	} {
 		root := webProject(t)

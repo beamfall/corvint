@@ -1232,10 +1232,11 @@ func observeModules(root *affected.Source, manifests []string, frontier map[stri
 	return modules, evidence, nil
 }
 
-// moduleAbsent reports whether the root holds neither a go.mod nor a go.work,
-// so its Go files belong to no module (AFP-V0-900). readErr is why the root
-// go.mod was not read. A manifest that exists and cannot be read, a symbolic
-// link to nothing included, is no absence, and neither is a failed lookup.
+// moduleAbsent reports whether neither the root nor any directory above it
+// holds a go.mod or a go.work, so the root's Go files belong to no module
+// (AFP-V0-900). readErr is why the root go.mod was not read. A manifest that
+// exists and cannot be read, a symbolic link to nothing included, is no
+// absence, and neither is a failed lookup.
 func moduleAbsent(root *affected.Source, readErr error) bool {
 	if !errors.Is(readErr, fs.ErrNotExist) {
 		return false
@@ -1244,7 +1245,7 @@ func moduleAbsent(root *affected.Source, readErr error) bool {
 		return false
 	}
 	links, err := root.LinkedEntries(".", func(name string) bool { return name == "go.mod" || name == "go.work" })
-	return err == nil && len(links) == 0
+	return err == nil && len(links) == 0 && root.AbsentAbove("go.mod", "go.work")
 }
 
 // workspaceDirectories lists the module directories the root's go.work uses,
