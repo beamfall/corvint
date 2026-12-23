@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"os"
 	"path/filepath"
 	"slices"
@@ -57,6 +58,7 @@ const (
 	reasonReportOutsideSuite = "report-file-outside-suite"
 	reasonReportSelected     = "report-lacks-selected-file"
 	reasonReportIncomplete   = "report-lacks-suite-file"
+	reasonReportMissingTest  = "report-lacks-suite-test"
 	reasonReportNoSuite      = "suite-list-not-usable"
 	reasonReportUnbound      = "report-not-of-this-run"
 	reasonReportHash         = "report-hash-mismatch"
@@ -70,8 +72,8 @@ const (
 
 var costReasons = []string{
 	reasonReportMissing, reasonReportPreexisting, reasonReportOutsideSuite, reasonReportSelected, reasonReportIncomplete,
-	reasonReportNoSuite, reasonReportUnbound, reasonReportHash, reasonReportTooLarge, reasonReportUnreadable, reasonReportPath,
-	reasonReportRepeated, reasonReportNoTime, reasonReportBadTime,
+	reasonReportMissingTest, reasonReportNoSuite, reasonReportUnbound, reasonReportHash, reasonReportTooLarge,
+	reasonReportUnreadable, reasonReportPath, reasonReportRepeated, reasonReportNoTime, reasonReportBadTime,
 }
 
 // reportRun is the record replay.sh keeps beside a full run's manifest: what
@@ -91,11 +93,19 @@ type reportRun struct {
 	InventorySHA256 string `json:"inventorySha256"`
 }
 
-// suiteTimes is one command report that may be charged: a time for every file
-// of the runner's suite and for nothing else.
+// suiteTimes is one command report that may be charged: an unrounded time in
+// milliseconds for every file of the runner's suite and for nothing else.
 type suiteTimes struct {
 	sha256 string
-	files  map[string]*int64
+	files  map[string]float64
+}
+
+// suiteListing is the runner's test files from inventory.json, the test-level
+// IDs it lists, and the instances' shared root.
+type suiteListing struct {
+	files map[string]bool
+	tests map[string]bool
+	root  string
 }
 
 // chargeReport charges the selected files, each once and whole, from the full
@@ -119,14 +129,26 @@ func (p *pullResult) chargeReport(entry barRunner, pull pullRequest, full record
 		p.Cost = testduration.Cost(make([]*int64, len(chosen)), nil)
 		return
 	}
-	selected, all := []*int64{}, []*int64{}
+	var selectedSum, fullSum float64
 	for _, file := range chosen {
-		selected = append(selected, times.files[file])
+		selectedSum += times.files[file]
 	}
-	for _, time := range times.files {
-		all = append(all, time)
+	allFiles := make([]string, 0, len(times.files))
+	for file := range times.files {
+		allFiles = append(allFiles, file)
 	}
-	p.SuiteUnits, p.Cost = len(all), testduration.Cost(selected, all)
+	slices.Sort(allFiles)
+	for _, file := range allFiles {
+		fullSum += times.files[file]
+	}
+	selectedMs, okSelected := roundMillis(selectedSum)
+	fullMs, okFull := roundMillis(fullSum)
+	if !okSelected || !okFull {
+		p.CostReason, p.SuiteUnits = reasonReportBadTime, 0
+		p.Cost = testduration.Cost(make([]*int64, len(chosen)), nil)
+		return
+	}
+	p.SuiteUnits, p.Cost = len(times.files), testduration.Cost([]*int64{&selectedMs}, []*int64{&fullMs})
 	if p.Cost.Ratio == nil {
 		// Every time is 0 ms, so there is no share of it.
 		p.CostReason = reasonReportNoTime
@@ -145,11 +167,11 @@ func readSuiteTimes(entry barRunner, pull pullRequest, full recordedRun, chosen 
 	if reason != "" {
 		return suiteTimes{}, reason
 	}
-	suite, root, reason := readSuite(filepath.Join(full.reportDir, "inventory.json"), run)
+	suite, reason := readSuite(filepath.Join(full.reportDir, "inventory.json"), run)
 	if reason != "" {
 		return suiteTimes{}, reason
 	}
-	named, reason := scanReport(run.Report.Format, run.Root, root, report)
+	named, reason := scanReport(run.Report.Format, run.Root, suite.root, report)
 	if reason != "" {
 		return suiteTimes{}, reason
 	}
@@ -159,16 +181,16 @@ func readSuiteTimes(entry barRunner, pull pullRequest, full recordedRun, chosen 
 		}
 	}
 	for file := range named {
-		if !suite[file] {
+		if !suite.files[file] {
 			return suiteTimes{}, reasonReportOutsideSuite
 		}
 	}
-	for file := range suite {
+	for file := range suite.files {
 		if !named[file] {
 			return suiteTimes{}, reasonReportIncomplete
 		}
 	}
-	files, reason := sumReport(entry.Runner, run.Root, root, report, suite)
+	files, reason := sumReport(entry.Runner, run.Root, suite, report)
 	return suiteTimes{run.ReportSHA256, files}, reason
 }
 
@@ -239,47 +261,50 @@ func readHashed(name, want string, limit int64, absent string) ([]byte, string) 
 	return data, ""
 }
 
-// readSuite lists the runner's test files from the inventory Corvint wrote at
-// the run's commit: the files that hold a listed test. A lister that failed
-// for the runner leaves the suite unknown. root is the instances' shared root.
-func readSuite(name string, run reportRun) (suite map[string]bool, root, reason string) {
+// readSuite lists the runner's test files and test-level IDs from the
+// inventory Corvint wrote at the run's commit. A lister that failed for the
+// runner leaves the suite unknown.
+func readSuite(name string, run reportRun) (suiteListing, string) {
 	if run.InventorySHA256 == "" {
-		return nil, "", reasonReportNoSuite
+		return suiteListing{}, reasonReportNoSuite
 	}
 	data, reason := readHashed(name, run.InventorySHA256, testinventory.MaxBytes, reasonReportNoSuite)
 	if reason != "" {
-		return nil, "", reason
+		return suiteListing{}, reason
 	}
 	inventory, err := testinventory.Decode(data)
 	if err != nil {
-		return nil, "", reasonReportNoSuite
+		return suiteListing{}, reasonReportNoSuite
 	}
 	if slices.ContainsFunc(inventory.Failures, func(f testinventory.Failure) bool { return f.Runner == run.Runner }) {
-		return nil, "", reasonReportNoSuite
+		return suiteListing{}, reasonReportNoSuite
 	}
-	suite, roots := map[string]bool{}, []string{}
+	files, tests, roots := map[string]bool{}, map[string]bool{}, []string{}
 	for _, instance := range inventory.Instances {
 		if instance.Runner != run.Runner {
 			continue
 		}
 		if instance.Commit != run.HeadSHA {
-			return nil, "", reasonReportNoSuite
+			return suiteListing{}, reasonReportNoSuite
 		}
 		if !slices.Contains(roots, instance.Root) {
 			roots = append(roots, instance.Root)
 		}
 		for _, test := range instance.Tests {
-			suite[test.File] = true
+			files[test.File] = true
+			if id, err := testid.Parse(test.ID); err == nil && !id.IsFileLevel() {
+				tests[test.ID] = true
+			}
 		}
 	}
-	if len(suite) == 0 {
-		return nil, "", reasonReportNoSuite
+	if len(files) == 0 {
+		return suiteListing{}, reasonReportNoSuite
 	}
-	root = "."
+	root := "."
 	if len(roots) == 1 {
 		root = roots[0]
 	}
-	return suite, root, ""
+	return suiteListing{files: files, tests: tests, root: root}, ""
 }
 
 // scanReport bounds the report before a parser holds it whole, and returns the
@@ -380,27 +405,28 @@ func scanJUnit(root string, data []byte) (map[string]bool, string) {
 
 func inRoot(root, file string) string { return filepath.ToSlash(filepath.Join(root, file)) }
 
-// sumReport adds up the times of each file's tests. One test without a usable
-// time leaves its file, and so the report, without one.
-func sumReport(runner, clone, root string, data []byte, suite map[string]bool) (map[string]*int64, string) {
+// sumReport adds up the unrounded times of each file's tests. One test without
+// a usable time leaves its file, and so the report, without one. For pytest,
+// every test-level ID the suite listing holds must appear in the report.
+func sumReport(runner, clone string, suite suiteListing, data []byte) (map[string]float64, string) {
 	parser, ok := contract.For(runner)
 	if !ok {
 		return nil, reasonReportUnreadable
 	}
-	files := make([]string, 0, len(suite))
-	for file := range suite {
+	files := make([]string, 0, len(suite.files))
+	for file := range suite.files {
 		files = append(files, file)
 	}
 	slices.Sort(files)
-	results, err := parser.Parse(contract.ParseRequest{Instance: contract.Instance{Root: root}, Report: data, Root: clone, Files: files})
+	results, err := parser.Parse(contract.ParseRequest{Instance: contract.Instance{Root: suite.root}, Report: data, Root: clone, Files: files, ExactDurations: true})
 	if err != nil {
 		return nil, reasonReportUnreadable
 	}
-	times, seen := map[string]*int64{}, map[string]bool{}
+	times, seen := map[string]float64{}, map[string]bool{}
 	for _, result := range results {
 		id, err := testid.Parse(result.ID)
 		switch {
-		case err != nil || !suite[id.File]:
+		case err != nil || !suite.files[id.File]:
 			return nil, reasonReportOutsideSuite
 		case runner == testid.Pytest && seen[result.ID]:
 			return nil, reasonReportRepeated
@@ -410,13 +436,32 @@ func sumReport(runner, clone, root string, data []byte, suite map[string]bool) (
 			return nil, reasonReportNoTime
 		}
 		seen[result.ID] = true
-		if times[id.File] == nil {
-			times[id.File] = new(int64)
+		next := times[id.File] + result.DurationExactMillis
+		if math.IsNaN(next) || math.IsInf(next, 0) || next < 0 {
+			return nil, reasonReportBadTime
 		}
-		*times[id.File] += result.DurationMillis
+		times[id.File] = next
 	}
-	if len(times) != len(suite) {
+	if runner == testid.Pytest {
+		for id := range suite.tests {
+			if !seen[id] {
+				return nil, reasonReportMissingTest
+			}
+		}
+	}
+	if len(times) != len(suite.files) {
 		return nil, reasonReportNoTime
 	}
 	return times, ""
+}
+
+func roundMillis(total float64) (int64, bool) {
+	if math.IsNaN(total) || math.IsInf(total, 0) || total < 0 {
+		return 0, false
+	}
+	rounded := math.Round(total)
+	if math.IsInf(rounded, 0) || rounded >= math.Exp2(63) {
+		return 0, false
+	}
+	return int64(rounded), true
 }

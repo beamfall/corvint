@@ -120,6 +120,7 @@ After the measurement:
   | `report-file-outside-suite` | the report names a file that is not in the suite list |
   | `report-lacks-selected-file` | the report does not name a file the plan selected |
   | `report-lacks-suite-file` | the report does not name another file of the suite |
+  | `report-lacks-suite-test` | a pytest report does not name a test the suite list holds |
   | `suite-list-not-usable` | no list, a failed lister, another commit or no test of the runner |
   | `report-not-of-this-run` | the record is for another manifest, head, runner, path or format |
   | `report-hash-mismatch` | the report or the suite list is not the recorded one |
@@ -168,5 +169,7 @@ The first line that applies decides:
   whose tests are all skipped is not in Corvint's list, so a report that names it gives
   `report-file-outside-suite`.
 - pytest names the file of a test only with `junit_family=xunit1`. Several pytest instances with
-  different roots are read as if the report's paths were relative to the repository.
-- Report times are rounded to a millisecond for each test before they are added up.
+  different roots are read as if the report's paths were relative to the repository. A pytest report
+  that lacks a listed test is not measured.
+- Report times are added up before rounding, and each sum (selected and full) is rounded once to the
+  nearest millisecond.

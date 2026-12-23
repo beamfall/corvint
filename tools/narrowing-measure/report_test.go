@@ -5,6 +5,7 @@ package main
 import (
 	"encoding/json"
 	"fmt"
+	"math"
 	"os"
 	"path/filepath"
 	"strings"
@@ -196,6 +197,9 @@ func TestNMSV1002UnusableReportGivesNoRatio(t *testing.T) {
 		{"a candidate file without tests", js, reasonReportOutsideSuite, func(c *reportCase) { c.report = jsReport(a, "100", b, "300", d, "600", "aaa", "1") }},
 		{"a selected file it lacks", js, reasonReportSelected, func(c *reportCase) { c.report = jsReport(b, "300", d, "600") }},
 		{"a suite file it lacks", js, reasonReportIncomplete, func(c *reportCase) { c.report = jsReport(a, "100", b, "300") }},
+		{"a pytest test it lacks", py, reasonReportMissingTest, func(c *reportCase) {
+			c.inventory.Instances[0].Tests = append(c.inventory.Instances[0].Tests, testinventory.Test{ID: "pytest:tests/test_a.py::t2", File: "tests/test_a.py"})
+		}},
 		{"a file named twice", js, reasonReportRepeated, func(c *reportCase) { c.report = jsReport(a, "100", b, "300", d, "600", b, "300") }},
 		{"a file named twice by two spellings", js, reasonReportRepeated, func(c *reportCase) {
 			c.report = strings.Replace(jsReport(a, "100", b, "300", d, "600", b, "300"), fixtureClone+"/"+b, b, 1)
@@ -211,7 +215,18 @@ func TestNMSV1002UnusableReportGivesNoRatio(t *testing.T) {
 		{"a negative pytest time", py, reasonReportBadTime, func(c *reportCase) {
 			c.report = junitReport("tests/test_a.py", "0.1", "tests/test_b.py", "-0.3", "tests/test_c.py", "0.6")
 		}},
+		{"a NaN pytest time", py, reasonReportBadTime, func(c *reportCase) {
+			c.report = junitReport("tests/test_a.py", "0.1", "tests/test_b.py", "NaN", "tests/test_c.py", "0.6")
+		}},
+		{"an infinite pytest time", py, reasonReportBadTime, func(c *reportCase) {
+			c.report = junitReport("tests/test_a.py", "0.1", "tests/test_b.py", "Inf", "tests/test_c.py", "0.6")
+		}},
+		{"a text pytest time", py, reasonReportBadTime, func(c *reportCase) {
+			c.report = junitReport("tests/test_a.py", "0.1", "tests/test_b.py", "fast", "tests/test_c.py", "0.6")
+		}},
 		{"a missing time", js, reasonReportNoTime, func(c *reportCase) { c.report = jsReport(a, "100", b, "300,-", d, "600") }},
+		{"a null time", js, reasonReportNoTime, func(c *reportCase) { c.report = jsReport(a, "100", b, "null", d, "600") }},
+		{"a text time", js, reasonReportUnreadable, func(c *reportCase) { c.report = jsReport(a, "100", b, `"fast"`, d, "600") }},
 		{"a missing pytest time", py, reasonReportNoTime, func(c *reportCase) {
 			c.report = junitReport("tests/test_a.py", "0.1", "tests/test_b.py", "-", "tests/test_c.py", "0.6")
 		}},
@@ -344,18 +359,29 @@ func TestNMSV1002RealReportsAreRead(t *testing.T) {
 	for _, test := range []struct {
 		runner, file string
 		suite        []string
+		tests        []string
 		selected     int64
 		full         int64
 	}{
-		{testid.Vitest, "vitest-4.1.12.json", []string{"tests/a.test.ts", "tests/b.test.ts"}, 57, 198},
-		{testid.Pytest, "pytest-8.4.2.xml", []string{"tests/test_a.py", "tests/test_b.py"}, 56, 111},
+		{testid.Vitest, "vitest-4.1.12.json", []string{"tests/a.test.ts", "tests/b.test.ts"}, nil, 57, 197},
+		{testid.Pytest, "pytest-8.4.2.xml", []string{"tests/test_a.py", "tests/test_b.py"}, []string{
+			"pytest:tests/test_a.py::test_one",
+			"pytest:tests/test_a.py::TestB::test_two",
+			"pytest:tests/test_b.py::test_no",
+			"pytest:tests/test_b.py::test_slow",
+		}, 56, 111},
 	} {
 		data, err := os.ReadFile(filepath.Join("testdata", test.file))
 		if err != nil {
 			t.Fatal(err)
 		}
 		c := caseFor(test.runner)
-		c.report, c.inventory = string(data), suiteInventory(test.runner, test.suite...)
+		c.report = string(data)
+		if len(test.tests) != 0 {
+			c.inventory = suiteInventoryTests(t, test.runner, test.tests...)
+		} else {
+			c.inventory = suiteInventory(test.runner, test.suite...)
+		}
 		c.selected = []fixtureUnit{{id: test.runner + ":" + test.suite[0]}}
 		_, pull := c.measure(t)
 		if pull.Cost.Ratio == nil || pull.Cost.SelectedMs != test.selected || pull.Cost.FullMs != test.full {
@@ -404,5 +430,257 @@ func TestNMSV1005BaselineFormIsRequired(t *testing.T) {
 	}
 	if (barRunner{Runner: testid.RSpec, BaselineForm: formCommandReport, Report: &reportPin{"out/report", "rspec-json"}}).baselineProblem() == "" {
 		t.Error("a runner without a report format takes command-report")
+	}
+}
+
+// suiteInventoryTests lists explicit canonical test IDs (test-level or
+// file-level) beside a candidate file with none.
+func suiteInventoryTests(t *testing.T, runner string, ids ...string) testinventory.Inventory {
+	t.Helper()
+	instance := testinventory.Instance{
+		Key: testinventory.Key(runner, "."), Runner: runner, Root: ".", Config: "config", ConfigDigest: fixtureObject, Files: []testinventory.File{{Path: "aaa", Blob: fixtureObject}},
+		Lister: testinventory.Lister{Name: "fixture", Version: "1", Kind: "static"}, Tests: []testinventory.Test{},
+	}
+	seenFiles := map[string]bool{}
+	for _, raw := range ids {
+		id, err := testid.Parse(raw)
+		if err != nil {
+			t.Fatalf("parse %q: %v", raw, err)
+		}
+		if !seenFiles[id.File] {
+			seenFiles[id.File] = true
+			instance.Files = append(instance.Files, testinventory.File{Path: id.File, Blob: fixtureObject})
+		}
+		entry := testinventory.Test{ID: id.String(), File: id.File}
+		if id.IsFileLevel() {
+			entry.Reason = testid.ReasonUnmapped
+		}
+		instance.Tests = append(instance.Tests, entry)
+	}
+	return testinventory.Inventory{Profile: testinventory.Profile, Instances: []testinventory.Instance{instance}, Failures: []testinventory.Failure{}}
+}
+
+type junitTest struct {
+	class, name, file, time string
+}
+
+func junitCasesReport(tests ...junitTest) string {
+	var b strings.Builder
+	b.WriteString(`<?xml version="1.0"?><testsuites><testsuite name="pytest">`)
+	for _, tc := range tests {
+		attr := ""
+		if tc.time != "-" {
+			attr = fmt.Sprintf(` time=%q`, tc.time)
+		}
+		fmt.Fprintf(&b, `<testcase classname=%q name=%q file=%q%s/>`, tc.class, tc.name, tc.file, attr)
+	}
+	b.WriteString(`</testsuite></testsuites>`)
+	return b.String()
+}
+
+func measureHundred(t *testing.T, build func(at int) *reportCase) runnerReport {
+	t.Helper()
+	list, d := fixtureList(100), newEvidenceDir(t)
+	var entry barRunner
+	for at, pull := range list.PullRequests {
+		c := build(at)
+		c.store(t, d, pull, sessiontest.ScopeNarrowed)
+		entry = c.entry
+	}
+	entry.Repository, entry.PinSHA = list.Repository, list.PinSHA
+	bar := loadedBar{barFile: frozenBar(), SHA256: fixtureBarHash, FreezeCommit: "freeze"}
+	return measureRunner(bar, entry, list, d.load(t), goodProof(), measuredCommit)
+}
+
+// V1-5828: a pytest report that names every file but omits two of three listed
+// tests of the selected file (as pytest -x can) must not measure or PASS; the
+// same suite with the whole report gives the true ratio.
+func TestNMSV1002PytestMissingListedTestNotMeasured(t *testing.T) {
+	suiteIDs := []string{
+		"pytest:tests/test_a.py::test_1",
+		"pytest:tests/test_a.py::test_2",
+		"pytest:tests/test_a.py::test_3",
+		"pytest:tests/test_b.py::test_b",
+		"pytest:tests/test_c.py::test_c",
+	}
+	partialReport := junitCasesReport(
+		junitTest{"tests.test_a", "test_1", "tests/test_a.py", "0.006"},
+		junitTest{"tests.test_b", "test_b", "tests/test_b.py", "0.150"},
+		junitTest{"tests.test_c", "test_c", "tests/test_c.py", "0.150"},
+	)
+	wholeReport := junitCasesReport(
+		junitTest{"tests.test_a", "test_1", "tests/test_a.py", "0.006"},
+		junitTest{"tests.test_a", "test_2", "tests/test_a.py", "0.300"},
+		junitTest{"tests.test_a", "test_3", "tests/test_a.py", "0.338"},
+		junitTest{"tests.test_b", "test_b", "tests/test_b.py", "0.150"},
+		junitTest{"tests.test_c", "test_c", "tests/test_c.py", "0.150"},
+	)
+	partial := measureHundred(t, func(int) *reportCase {
+		c := caseFor(testid.Pytest)
+		c.inventory = suiteInventoryTests(t, testid.Pytest, suiteIDs...)
+		c.report = partialReport
+		return c
+	})
+	if problem := partial.contradiction(); problem != "" {
+		t.Fatalf("partial contradiction: %s", problem)
+	}
+	wantStatus(t, partial, statusFail, reasonCostMissing)
+	if partial.CostStatus != costNotMeasured || partial.CostRatioMedian != nil || partial.CostNotMeasured != 100 {
+		t.Fatalf("partial cost: %+v", partial)
+	}
+	for _, pull := range partial.PullRequests {
+		if pull.Cost.Ratio != nil || pull.CostReason != reasonReportMissingTest || pull.ReportSHA256 != "" {
+			t.Fatalf("PR %d: reason %q, cost %+v", pull.Number, pull.CostReason, pull.Cost)
+		}
+	}
+
+	whole := measureHundred(t, func(int) *reportCase {
+		c := caseFor(testid.Pytest)
+		c.inventory = suiteInventoryTests(t, testid.Pytest, suiteIDs...)
+		c.report = wholeReport
+		return c
+	})
+	if problem := whole.contradiction(); problem != "" {
+		t.Fatalf("whole contradiction: %s", problem)
+	}
+	wantStatus(t, whole, statusFail, reasonCostHigh)
+	wantRatio := float64(644) / float64(944)
+	if whole.CostStatus != costMeasured || whole.CostRatioMedian == nil || *whole.CostRatioMedian != wantRatio {
+		t.Fatalf("whole median %v, want %v", whole.CostRatioMedian, wantRatio)
+	}
+	if pull := whole.PullRequests[0]; pull.CostReason != "" || pull.Cost.SelectedMs != 644 || pull.Cost.FullMs != 944 {
+		t.Fatalf("whole PR 1: %q %+v", pull.CostReason, pull.Cost)
+	}
+
+	// File-level-only inventory entry for a file keeps the file check.
+	fileLevel := caseFor(testid.Pytest)
+	fileLevel.inventory = suiteInventoryTests(t, testid.Pytest,
+		"pytest:tests/test_a.py",
+		"pytest:tests/test_b.py::test_b",
+		"pytest:tests/test_c.py::test_c",
+	)
+	fileLevel.report = partialReport
+	if _, pull := fileLevel.measure(t); pull.CostReason != "" || pull.Cost.Ratio == nil || pull.Cost.SelectedMs != 6 || pull.Cost.FullMs != 306 {
+		t.Fatalf("file-level pytest entry: %q %+v", pull.CostReason, pull.Cost)
+	}
+}
+
+// V1-5828: pytest parametrised and class-method IDs match between inventory and
+// JUnit report; dropping any listed parametrised or class-method test leaves the
+// PR unmeasured, while Jest and Vitest keep the file check.
+func TestNMSV1002PytestParametrisedAndClassMethodIDs(t *testing.T) {
+	nodeIDs := []string{
+		"tests/test_a.py::test_x[a-b]",
+		"tests/test_a.py::test_x[c::d]",
+		"tests/test_a.py::TestC::test_m",
+		"tests/test_a.py::TestC::test_p[1-2]",
+		"tests/test_b.py::test_other",
+	}
+	listed := make([]string, 0, len(nodeIDs))
+	for _, node := range nodeIDs {
+		id, err := testid.PytestNodeID(".", node)
+		if err != nil {
+			t.Fatalf("PytestNodeID(%q): %v", node, err)
+		}
+		listed = append(listed, id.String())
+	}
+	allCases := []junitTest{
+		{"tests.test_a", "test_x[a-b]", "tests/test_a.py", "0.02"},
+		{"tests.test_a", "test_x[c::d]", "tests/test_a.py", "0.03"},
+		{"tests.test_a.TestC", "test_m", "tests/test_a.py", "0.04"},
+		{"tests.test_a.TestC", "test_p[1-2]", "tests/test_a.py", "0.01"},
+		{"tests.test_b", "test_other", "tests/test_b.py", "0.40"},
+	}
+
+	whole := caseFor(testid.Pytest)
+	whole.inventory = suiteInventoryTests(t, testid.Pytest, listed...)
+	whole.report = junitCasesReport(allCases...)
+	if _, pull := whole.measure(t); pull.CostReason != "" || pull.Cost.Ratio == nil || pull.Cost.SelectedMs != 100 || pull.Cost.FullMs != 500 || *pull.Cost.Ratio != 0.2 {
+		t.Fatalf("whole parametrised/class report: %q %+v", pull.CostReason, pull.Cost)
+	}
+
+	for _, drop := range []struct {
+		name string
+		idx  int
+	}{
+		{"missing parametrised test", 0},
+		{"missing class method", 2},
+	} {
+		t.Run(drop.name, func(t *testing.T) {
+			subset := append(append([]junitTest{}, allCases[:drop.idx]...), allCases[drop.idx+1:]...)
+			c := caseFor(testid.Pytest)
+			c.inventory = suiteInventoryTests(t, testid.Pytest, listed...)
+			c.report = junitCasesReport(subset...)
+			if _, pull := c.measure(t); pull.CostReason != reasonReportMissingTest || pull.Cost.Ratio != nil {
+				t.Fatalf("%s: %q %+v", drop.name, pull.CostReason, pull.Cost)
+			}
+		})
+	}
+
+	// Jest and Vitest keep the file check even when a listed test is absent.
+	for _, runner := range []string{testid.Vitest, testid.Jest} {
+		c := caseFor(runner)
+		file := c.inventory.Instances[0].Tests[0].File
+		c.inventory.Instances[0].Tests = append(c.inventory.Instances[0].Tests, testinventory.Test{ID: runner + ":" + file + "::missing", File: file})
+		if _, pull := c.measure(t); pull.CostReason != "" || pull.Cost.Ratio == nil || pull.Cost.SelectedMs != 100 || pull.Cost.FullMs != 1000 {
+			t.Fatalf("%s file check: %q %+v", runner, pull.CostReason, pull.Cost)
+		}
+	}
+}
+
+// V1-5829: 1000 Vitest tests of 0.45 ms sum to 450 ms before rounding, giving
+// ratio 450/550 (~0.818) and FAIL over 100 PRs rather than 0 PASS.
+func TestNMSV1002VitestSubMillisecondSumOverHundredPRs(t *testing.T) {
+	a, b, d := "tests/test_a.test.ts", "tests/test_b.test.ts", "tests/test_c.test.ts"
+	timesA := strings.Repeat("0.45,", 999) + "0.45"
+	vitestReport := jsReport(a, timesA, b, "50", d, "50")
+
+	report := measureHundred(t, func(int) *reportCase {
+		c := caseFor(testid.Vitest)
+		c.report = vitestReport
+		return c
+	})
+	if problem := report.contradiction(); problem != "" {
+		t.Fatalf("contradiction: %s", problem)
+	}
+	wantStatus(t, report, statusFail, reasonCostHigh)
+	wantRatio := float64(450) / float64(550)
+	if report.CostStatus != costMeasured || report.CostRatioMedian == nil || math.Abs(*report.CostRatioMedian-0.818) >= 0.001 || *report.CostRatioMedian != wantRatio {
+		t.Fatalf("median %v, want %v (~0.818)", report.CostRatioMedian, wantRatio)
+	}
+	if pull := report.PullRequests[0]; pull.CostReason != "" || pull.Cost.SelectedMs != 450 || pull.Cost.FullMs != 550 {
+		t.Fatalf("PR 1: %q %+v", pull.CostReason, pull.Cost)
+	}
+}
+
+// V1-5829: summing unrounded durations avoids inflating 0.5 ms tests to 1 ms
+// each, both within a file and across files, across Vitest, Jest and pytest.
+func TestNMSV1002HalfMillisecondSumNotInflated(t *testing.T) {
+	for _, runner := range []string{testid.Vitest, testid.Jest, testid.Pytest} {
+		t.Run(runner, func(t *testing.T) {
+			c := caseFor(runner)
+			ext := map[string]string{testid.Vitest: ".test.ts", testid.Jest: ".test.js", testid.Pytest: ".py"}[runner]
+			a, b, d := "tests/test_a"+ext, "tests/test_b"+ext, "tests/test_c"+ext
+			if runner == testid.Pytest {
+				timesA := strings.Repeat("0.0005,", 99) + "0.0005"
+				c.report = junitReport(a, timesA, b, "0.075", d, "0.075")
+			} else {
+				timesA := strings.Repeat("0.5,", 99) + "0.5"
+				c.report = jsReport(a, timesA, b, "75", d, "75")
+			}
+			_, pull := c.measure(t)
+			if pull.CostReason != "" || pull.Cost.Ratio == nil || pull.Cost.SelectedMs != 50 || pull.Cost.FullMs != 200 || *pull.Cost.Ratio != 0.25 {
+				t.Fatalf("%s: %q %+v", runner, pull.CostReason, pull.Cost)
+			}
+		})
+	}
+
+	// Across files: two 0.5 ms files plus one 99 ms file sum to 100 ms full,
+	// not 101 ms as per-file rounding would give.
+	c := caseFor(testid.Vitest)
+	c.report = jsReport("tests/test_a.test.ts", "0.5", "tests/test_b.test.ts", "0.5", "tests/test_c.test.ts", "99")
+	_, pull := c.measure(t)
+	if pull.CostReason != "" || pull.Cost.Ratio == nil || pull.Cost.SelectedMs != 1 || pull.Cost.FullMs != 100 || *pull.Cost.Ratio != 0.01 {
+		t.Fatalf("cross-file half-ms: %q %+v", pull.CostReason, pull.Cost)
 	}
 }

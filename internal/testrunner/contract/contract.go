@@ -122,6 +122,11 @@ type ParseRequest struct {
 	// (PYR-V1-004).
 	Tests []string
 	Files []string
+	// ExactDurations asks Parse to keep each timed result's unrounded
+	// millisecond duration in Result.DurationExactMillis. Leaving it false
+	// keeps DurationExactMillis zero so whole-ms Result comparisons stay
+	// unchanged.
+	ExactDurations bool
 }
 
 // Result is one test's outcome and duration under its canonical test ID
@@ -142,11 +147,18 @@ type Result struct {
 	// serialized.
 	DurationMissing bool `json:"-"`
 	DurationInvalid bool `json:"-"`
+	// DurationExactMillis holds the report's unrounded millisecond duration
+	// when ParseRequest.ExactDurations is set; it is not serialized.
+	DurationExactMillis float64 `json:"-"`
 }
 
 // timed sets a result's duration from a measure the testduration rules
 // read (PTD-V1-002, PTD-V1-003, PTD-V1-007).
 func (r Result) timed(measure testduration.Measure) Result {
+	return r.timedExact(measure, false)
+}
+
+func (r Result) timedExact(measure testduration.Measure, exact bool) Result {
 	switch {
 	case measure.Invalid:
 		r.DurationMillis, r.DurationInvalid = 0, true
@@ -154,6 +166,9 @@ func (r Result) timed(measure testduration.Measure) Result {
 		r.DurationMillis, r.DurationMissing = 0, true
 	default:
 		r.DurationMillis = *measure.Milliseconds
+		if exact {
+			r.DurationExactMillis = measure.RawMilliseconds
+		}
 	}
 	return r
 }
