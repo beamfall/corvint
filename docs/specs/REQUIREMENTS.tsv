@@ -2459,6 +2459,7 @@ CIN-V0-4755	docs/specs/ci-narrowing-v0.md	(owner-approved 2026-11-06, "fast PRs;
 CIN-V0-4756	docs/specs/ci-narrowing-v0.md	(owner-approved 2026-11-06, "fast PRs; full targeted/nightly/release checks"; V1	owner	2026-11-06; V1-4750
 CIN-V0-5017	docs/specs/ci-narrowing-v0.md	The four advisory `go-macos-shard` partitions SHALL use `max-parallel: 2`.	unrecorded	-
 CIN-V0-5840	docs/specs/ci-narrowing-v0.md	(experimental; V1-5212) While `go-macos` is advisory, no shard outcome SHALL mak	unrecorded	-
+CIN-V0-5841	docs/specs/ci-narrowing-v0.md	(experimental; V1-5332) On a pull request and in the merge queue the `doc-gates`	unrecorded	-
 CIN-V0-5018	docs/specs/ci-narrowing-v0.md	The default-branch `merge-queue-cleanup.yml` SHALL run on main pushes, queue	unrecorded	-
 CIN-V0-5019	docs/specs/ci-narrowing-v0.md	This capacity change SHALL preserve required-status contexts (`go-product`,	unrecorded	-
 CIN-V0-8421	docs/specs/ci-narrowing-v0.md	(experimental under the owner's standing lane auto-accept (2026-10-11); V1-5196;	standing	2026-10-11; V1-5196
