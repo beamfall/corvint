@@ -14,6 +14,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/Beamfall/corvint/internal/plansnapshot"
 	"github.com/Beamfall/corvint/internal/selectionpolicy"
 	"github.com/Beamfall/corvint/internal/sessiontest"
 	"github.com/Beamfall/corvint/internal/testid"
@@ -242,15 +243,15 @@ func (s *savesAfterPlan) Read(into []byte) (int, error) {
 }
 
 type planNotice struct {
-	bytes.Buffer
+	text    bytes.Buffer
 	planned chan struct{}
 }
 
 func (p *planNotice) Write(raw []byte) (int, error) {
-	if p.Len() == 0 {
+	if p.text.Len() == 0 {
 		close(p.planned)
 	}
-	return p.Buffer.Write(raw)
+	return p.text.Write(raw)
 }
 
 // RSP-V0-037: a miss recorded while watch runs ends the session at the next
@@ -269,8 +270,53 @@ func TestRSPV0037ConfirmedMissEndsARunningWatch(t *testing.T) {
 	}}
 	stdout, stderr := &planNotice{planned: planned}, bytes.Buffer{}
 	code := runContext(t.Context(), []string{"--root", root, "watch", "--index", index, "--events-stdin", "--dry-run", "--packages", "p"}, saves, stdout, &stderr)
-	got := watchEvents(t, stdout.String())
+	got := watchEvents(t, stdout.text.String())
 	if code != 2 || len(got) != 2 || got[0].Kind != "plan" || got[1].Kind != "error" || !strings.Contains(stderr.String(), killswitch.CodeActive) || !strings.Contains(stderr.String(), "confirmed miss seeded-go") {
 		t.Fatalf("exit %d events %+v stderr %s", code, got, stderr.String())
+	}
+}
+
+// RSP-V0-037: a base this repository lacks keeps the planner's own answer. The
+// affected refusal stays the one document on stderr, and test runs everything
+// for its own reason; neither hides a miss the checkout holds.
+func TestRSPV0037AbsentBaseKeepsThePlannersAnswer(t *testing.T) {
+	absent := strings.Repeat("0", 40)
+	for name, policy := range map[string]string{"no policy": "", "go miss": missPolicy(testid.Go)} {
+		t.Run(name, func(t *testing.T) {
+			root, _, _ := missFixture(t, policy)
+			code, stdout, stderr := runCLI(t, "--root", root, "affected", "--base", absent)
+			var refusal struct {
+				Code string `json:"code"`
+			}
+			if err := json.Unmarshal([]byte(stderr), &refusal); err != nil || code != 2 || stdout != "" || refusal.Code != "unsupported-affected-revision" {
+				t.Errorf("affected: exit %d stdout %q stderr %q", code, stdout, stderr)
+			}
+			manifest := dryRunManifest(t, root, absent)
+			if manifest.Scope != sessiontest.ScopeFull || strings.Contains(manifest.KillSwitch, "cannot be read") ||
+				strings.Contains(manifest.KillSwitch, "seeded-go") != (policy != "") {
+				t.Errorf("test: scope %s killSwitch %q reason %q", manifest.Scope, manifest.KillSwitch, manifest.Reason)
+			}
+		})
+	}
+}
+
+// RSP-V0-037: a snapshot plan reads the policy at the base the snapshot pins,
+// so the change that removes a record does not narrow its own plan.
+func TestRSPV0037SnapshotReadsThePolicyAtItsBase(t *testing.T) {
+	root, base, _ := missFixture(t, missPolicy(testid.Go))
+	head := commitPolicy(t, root, "")
+	paths := []string{selectionpolicy.Path, "a/a.go"}
+	raw, err := json.Marshal(plansnapshot.Receipt{Schema: plansnapshot.Schema, Base: base, Commit: head,
+		Tree: strings.TrimSpace(affectedGit(t, root, "rev-parse", "HEAD^{tree}")), Paths: paths, Digest: plansnapshot.PathDigest(paths)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	name := filepath.Join(t.TempDir(), "receipt.json")
+	if err := os.WriteFile(name, raw, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	code, stdout, stderr := runCLI(t, "--root", root, "affected", "--snapshot", name, "--full")
+	if code != 0 || !strings.Contains(stdout, "confirmed miss seeded-go") || !strings.Contains(stderr, "KILL-SWITCH") {
+		t.Fatalf("exit %d stdout %s stderr %s", code, stdout, stderr)
 	}
 }

@@ -953,8 +953,11 @@ lanes and external full-suite/mutation observations at every historical revision
   block at once and can lift one only for later changes. A running `corvint watch` SHALL read the
   policy before each plan and end when Go is blocked. A policy that is not a regular file of at
   most 64 KiB in the exact form, one behind a linked `.corvint`, one whose name differs only in
-  case, and a compared commit that is absent here SHALL block every runner. Without the file every
-  plan is unchanged.
+  case, and a compared commit that is absent here SHALL block every runner. Where Git says that a
+  given commit is absent, a Corvint command SHALL instead keep the answer its planner already
+  gives, a refusal or a run of every test, with the same code and text. Every other Git failure
+  blocks. A `--snapshot` plan SHALL also read the policy at the two commits its snapshot pins.
+  Without the file every plan is unchanged.
   The block covers the whole runner, which is wider than its class. A block is lifted by a reviewed
   deletion of its record with a baseline-update entry (RSP-V0-039); no code requalifies a runner.
   An unset or zero rate does not widen existing static plans, which RSP-V0-046 leaves in force
@@ -1522,7 +1525,7 @@ beside source alternatives, ESM parity and the unsupported-form frontier.
 | AZU-V0-213 | V1-4691 | `TestPackageRunnableSites_AZU_V0_008`, `TestRunnableUnits_TJAA_V0_1161` |
 | AZU-V0-214 | V1-4999, V1-5184 | `TestDriverWorkflowAnchorsAndAliases_AZU_V0_214`, `TestReleaseGatesWorkflowParses_AZU_V0_214`; the repository workflow `release-gates.yml` parses |
 | AZU-V0-10031 | V1-5124 | `TestReadPlanAcceptsStaleCandidate_AZU_V0_10031` (`tools/affected-zero-unknown-replay`); eight-merge replay in `docs/build-log/2026-11-15-azu-replay-stale-candidate.md` |
-| AZU-V0-10040 | V1-5109 | `internal/selectionpolicy`, `internal/testrunner/killswitch`; `TestRSPV0037SamplingRateHasNoDefault`, `TestRSPV0015PolicyIsDecodedStrictly`, `TestRSPV0037ConfirmedMissForcesItsRunner`, `TestRSPV0015UnreadablePolicyForcesEveryRunner`, `TestRSPV0015SharedPolicyTable`, `TestRSPV0037ConfirmedMissEndsARunningWatch`, `TestRunStopsWhenBlockedBetweenPlans`, `TestRSPV0037ForceWidensTheSwitch`, `TestRSPV0037ConfirmedMissRunsEveryTestOfItsRunner`, `TestRSPV0037AChangeCannotClearItsOwnMiss` |
+| AZU-V0-10040 | V1-5109 | `internal/selectionpolicy`, `internal/testrunner/killswitch`; `TestRSPV0037SamplingRateHasNoDefault`, `TestRSPV0015PolicyIsDecodedStrictly`, `TestRSPV0037ConfirmedMissForcesItsRunner`, `TestRSPV0015UnreadablePolicyForcesEveryRunner`, `TestRSPV0015SharedPolicyTable`, `TestRSPV0037ConfirmedMissEndsARunningWatch`, `TestRunStopsWhenBlockedBetweenPlans`, `TestRSPV0037ForceWidensTheSwitch`, `TestRSPV0037ConfirmedMissRunsEveryTestOfItsRunner`, `TestRSPV0037AChangeCannotClearItsOwnMiss`, `TestRSPV0037AbsentBaseKeepsThePlannersAnswer`, `TestRSPV0037SnapshotReadsThePolicyAtItsBase` |
 | AZU-V0-10041 | V1-5109 | `internal/gateselect/qualified.go`, `script/heavy.sh`, `tools/selection-miss`; `TestRSPV0037StatedNamesTheFirstUnstatedBlock`, `TestRSPV0038LocalSelectionIsNeverNarrowerThanCI`, `TestRSPV0037ConfirmedMissFallsBack`, `TestRSPV0038OnlyTheExactOtherRunnerMissIsDropped`, `TestRSPV0038ConfirmedMissReachesEveryPlan`, `TestRSPV0038CIPlanAndShardHonourTheMiss`; `script/lane-scripts_test.sh` policy group, over `internal/selectionpolicy/testdata/policies.tsv` |
 | AZU-V0-10042 | V1-5109 | `tools/selection-miss`; `TestRSPV0037SamplingNeedsTheOwnersRate`, `TestRSPV0057OnlyAConfirmedMissIsRecorded` |
 | AZU-V0-10043 | V1-4692 | `tools/affected-zero-unknown-replay`; `TestReplayFollowsRewrittenHistory_AZU_V0_10043`, `TestReplayRemovesEarlierReport_AZU_V0_10043`, `TestReplayPartsCoverTheList_AZU_V0_10043`, `TestReplayIncompleteRemainsUnaccepted_AZU_V0_8903` (a part with complete evidence), `TestObserveProducesReceipt_AZU_V0_10043`, `TestKillersIncludeCutOffTests_AZU_V0_10043`, `TestCountMutantsContinues_AZU_V0_10043`, `TestCandidatesNameUnmutatedFiles_AZU_V0_10043`, `TestObserveStoppedBinary_AZU_V0_10043`, `TestObserveListsFailingTests_AZU_V0_10043`, `TestObserveInterrupt_AZU_V0_10043`, `TestObserveRefusesSharedOut_AZU_V0_10043`, `TestHostKeySeparatesRecords_AZU_V0_10043`; the full historical observation remains NOT_RUN |

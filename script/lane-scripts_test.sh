@@ -1841,7 +1841,7 @@ done < "$script/../internal/selectionpolicy/testdata/policies.tsv"
 # The policy is found from the repository root, also in a nested module; a link in the directory's
 # place and a go command that gives no answer refuse.
 seed "$(missof go)" > "$policy" && mkdir -p "$sel/sub" && printf 'module example.com/sub\n\ngo 1.27\n' > "$sel/sub/go.mod" || fail "nested module setup failed"
-(cd "$sel/sub" && env PATH="$pol/bin:$PATH" "$heavy" --plan ../fresh.json) > "$sel/plan" 2> "$sel/err"
+(cd "$sel/sub" && env PATH="$pol/bin:$PATH" HEAVY_LOCK_DIR="$pol/slots" "$heavy" --plan ../fresh.json) > "$sel/plan" 2> "$sel/err"
 [[ $? == 2 ]] && grep -qF 'in the working tree records confirmed miss seeded' "$sel/err" ||
   fail "RSP-V0-037: --plan in a nested module did not see the policy: $(cat "$sel/plan" "$sel/err")"
 STUB_GO_SILENT=1 missrefused "$sel/fresh.json" "a manifest when go answers nothing" 'could not be checked'

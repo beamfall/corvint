@@ -3,11 +3,13 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"maps"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"slices"
 	"strings"
 
@@ -15,6 +17,7 @@ import (
 	"github.com/Beamfall/corvint/internal/gokernel"
 	"github.com/Beamfall/corvint/internal/liveverify/affected"
 	"github.com/Beamfall/corvint/internal/liveverify/affected/typescript"
+	"github.com/Beamfall/corvint/internal/plansnapshot"
 	"github.com/Beamfall/corvint/internal/selectionpolicy"
 	"github.com/Beamfall/corvint/internal/testid"
 	"github.com/Beamfall/corvint/internal/testrunner/killswitch"
@@ -37,6 +40,10 @@ func affectedSelectionSwitch() (killswitch.Switch, error) {
 // honours (RSP-V0-037). The policy is read at each revision and, when worktree
 // is set, in root's working tree; a change can add a block, never remove one
 // that its base still holds. Without a policy the switch is returned as it is.
+//
+// A revision Git says names no commit is left to the planner, which refuses it
+// or runs every test, with its own code and text. Any other Git failure blocks
+// every runner.
 func withConfirmedMisses(ctx context.Context, root string, selectionSwitch killswitch.Switch, worktree bool, revisions ...string) killswitch.Switch {
 	gitExecutable, lookErr := exec.LookPath("git")
 	git := func(arguments ...string) ([]byte, error) {
@@ -45,13 +52,54 @@ func withConfirmedMisses(ctx context.Context, root string, selectionSwitch kills
 		}
 		return hermeticGitCommand(ctx, gitExecutable, root, arguments...).Output()
 	}
-	return selectionpolicy.Read(git, root, worktree, revisions...).Apply(selectionSwitch)
+	blocks := selectionpolicy.Read(git, root, worktree, revisions...)
+	if blocks.Unreadable != "" {
+		held := slices.DeleteFunc(slices.Clone(revisions), func(revision string) bool {
+			if revision == "" {
+				return true
+			}
+			_, err := git("rev-parse", "--verify", "--quiet", "--end-of-options", revision+"^{commit}")
+			var exit *exec.ExitError
+			return errors.As(err, &exit) && exit.ExitCode() == 1
+		})
+		blocks = selectionpolicy.Read(git, root, worktree, held...)
+	}
+	return blocks.Apply(selectionSwitch)
+}
+
+// affectedConfirmedMisses is withConfirmedMisses for the commits the
+// invocation compares. The root's checkout is not what --head plans, and a
+// snapshot pins its own commits; one that cannot be read is refused by the
+// plan.
+func affectedConfirmedMisses(ctx context.Context, invocation affectedInvocation, selectionSwitch killswitch.Switch) killswitch.Switch {
+	revisions := []string{invocation.Base, "HEAD"}
+	switch {
+	case invocation.Head != "":
+		revisions[1] = invocation.Head
+	case invocation.Snapshot != "":
+		name := invocation.Snapshot
+		if !filepath.IsAbs(name) {
+			name = filepath.Join(invocation.Root, name)
+		}
+		if snapshot, err := plansnapshot.ReadFile(name); err == nil {
+			revisions = append(revisions, snapshot.Base, snapshot.Commit)
+		}
+	}
+	return withConfirmedMisses(ctx, invocation.Root, selectionSwitch, invocation.Head == "", revisions...)
 }
 
 // affectedPlans reports whether the invocation plans a selection. The other
 // forms convert a listing, read the cache, or audit declarations.
 func affectedPlans(invocation affectedInvocation) bool {
 	return invocation.PlaywrightList == "" && !invocation.CacheStatus && !invocation.OwnershipAudit && invocation.ProposeDataMap == ""
+}
+
+// writeAffectedMiss prints the switch when the policy alone turned it on. It is
+// called once there is a plan, so a refusal stays the one document on stderr.
+func writeAffectedMiss(stderr io.Writer, selectionSwitch killswitch.Switch) {
+	if selectionSwitch.Raw == "" && selectionSwitch.Active() {
+		writeAffectedSwitch(stderr, selectionSwitch)
+	}
 }
 
 // writeAffectedSwitch prints the active switch on stderr. It says what must

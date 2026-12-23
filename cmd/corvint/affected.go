@@ -929,12 +929,7 @@ func runAffected(ctx context.Context, invocation affectedInvocation, stdout, std
 			emitError(stderr, err)
 			return 2
 		}
-		if invocation.Head != "" {
-			// The root's checkout is not what --head plans.
-			selectionSwitch = withConfirmedMisses(ctx, invocation.Root, selectionSwitch, false, invocation.Base, invocation.Head)
-		} else {
-			selectionSwitch = withConfirmedMisses(ctx, invocation.Root, selectionSwitch, true, invocation.Base, "HEAD")
-		}
+		selectionSwitch = affectedConfirmedMisses(ctx, invocation, selectionSwitch)
 	}
 	if invocation.PlaywrightList != "" {
 		return runAffectedDiscovery(ctx, invocation, stdout, stderr)
@@ -954,7 +949,7 @@ func runAffected(ctx context.Context, invocation affectedInvocation, stdout, std
 	if invocation.ProposeDataMap != "" {
 		return runAffectedProposeDataMap(invocation, stdout, stderr)
 	}
-	if selectionSwitch.Active() {
+	if selectionSwitch.Raw != "" {
 		writeAffectedSwitch(stderr, selectionSwitch)
 	}
 	if invocation.Head != "" {
@@ -995,6 +990,7 @@ func runAffected(ctx context.Context, invocation affectedInvocation, stdout, std
 		emitError(stderr, err)
 		return 2
 	}
+	writeAffectedMiss(stderr, selectionSwitch)
 	if invocation.Summary {
 		return writeAffectedVerdict(receipt, invocation.Root, invocation.Format, readInventoryVerdict(ctx, invocation.Root, invocation.Worktree || invocation.Base == ""), stdout, stderr)
 	}

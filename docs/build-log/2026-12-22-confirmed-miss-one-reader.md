@@ -15,6 +15,12 @@ test and `script/lane-scripts_test.sh` both run every row.
 - A manifest states a miss by id and runner. The id alone also matched another runner's record.
 - A compared commit that is absent here counted as one without a policy. It now blocks every
   runner. A repository without any commit still has none.
+- `corvint affected` and `corvint test` already refuse an absent base, or run every test for it.
+  They keep that answer and its text, which callers parse as one document. The block applies to
+  readers that would otherwise narrow: the gate selector and `script/heavy.sh`. The notice of a
+  block that only the policy causes is printed once a plan exists, never before a refusal.
+- `affected --snapshot` pins its own commits, and the policy was read only at HEAD. It is now read
+  at the pinned base and commit too, so a change that removes a record stays widened by it.
 - A linked `.corvint` and a policy whose name differs only in case block every runner. Git lists
   neither under the expected name, so both were read as "no policy".
 - `corvint watch` read the policy once, at its start. It now reads it before each plan and ends

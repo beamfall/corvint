@@ -240,6 +240,7 @@ func TestRunStopsWhenBlockedBetweenPlans(t *testing.T) {
 	saves := make(chan struct{}, 2)
 	saves <- struct{}{}
 	saves <- struct{}{}
+	close(saves) // a loop that is not stopped ends here with a nil error
 	stop, asked := errors.New("blocked"), 0
 	var stream bytes.Buffer
 	err := Run(context.Background(), Options{Root: root, Index: ix, Static: []string{"p"}, Saves: saves, Out: &stream, Blocked: func(context.Context) error {

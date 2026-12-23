@@ -27,7 +27,7 @@
         ".corvint/changes/8668f77b73eaf7b203abbb922aa1fe9cff8fd6c8.cem.json"
       ],
       "reason": "conformance/use-cases-v0/main_test.go testUCV0ProfileMigration validates the fixed ledger; validator.read follows its pinned receipt subjects, including only the listed sealed CEM. The ledger and receipt JSON inputs are included in the source binding.",
-      "sourceSha256": "273d6efac1586eb47028ec3db7c3ef7b09314ff795537bc49f5329d3ce85dcaa"
+      "sourceSha256": "3e8b7ca6109cf3ad1d58df8aebf8074e04b576eb6a2f6cba3cad1ee320f4ac39"
     },
     "go:github.com/Beamfall/corvint/internal/cem/wire": {
       "reads": [
@@ -59,7 +59,7 @@
     "shell:script/lane-scripts_test.sh": {
       "reads": [],
       "reason": "script/lane-scripts_test.sh uses fixed expected build-log messages in the lane-dispatch fixtures it creates in ld, a scratch repository, not this checkout's records.",
-      "sourceSha256": "c8248d3ac67c54cd6c5e6246e7003b498e55f37d518580859f49f8b2464cfd1c"
+      "sourceSha256": "adc55217eeaeb812e82be73c6008c5288f7545b13f70d7e2fdac40f0aaa7cead"
     },
     "shell:script/requirement-id-collisions_test.sh": {
       "reads": [],
