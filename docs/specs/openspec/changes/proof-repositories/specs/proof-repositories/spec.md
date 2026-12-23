@@ -122,8 +122,8 @@ be drawn from that family's sealed pool (PRR-V1-011), once, after the seed tag i
 tag is `v1.0.0-rc.5` and the seed is the commit SHA of that tag. No other tag seeds the draw:
 `v1.0.0-rc.4` MUST be refused, and there is no fallback to it. The seed tag MUST NOT be deleted or
 moved once it is pushed. The draw MUST be deterministic from the seed and the sealed pool and reproducible by anyone who holds both. The draw record (seed, pool
-hashes, indexes, drawn slugs) MUST be committed before any fault is generated for a drawn
-repository. The drawn list, with each repository's runner, pinned SHA and check results against
+hashes, indexes, drawn slugs) MUST be `draw.json` beside the pool files, so that a second draw finds
+it, and MUST be committed before any fault is generated for a drawn repository. The drawn list, with each repository's runner, pinned SHA and check results against
 the rule's licence and activity criteria and the untouched rule (PRR-V1-005), and its hash MUST be
 committed before qualification starts. A drawn repository MUST get the same treatment (100 faults,
 the 50-PR replay). A drawn repository that proves unusable MUST be reported as unusable with the
@@ -173,6 +173,12 @@ proposal changes only which tag seeds the draw.
 - **WHEN** the record or its list is verified, frozen or used for a held-out run
 - **THEN** it refuses with `seed-not-first-candidate`, and a second draw to the same record
   refuses with `held-out-already-drawn`
+
+#### Scenario: Second draw under another name
+
+- **GIVEN** a pushed seed tag
+- **WHEN** a draw is requested with a record path other than `draw.json` beside the pools
+- **THEN** it refuses with `draw-invalid`
 
 ### Requirement: PRR-V1-005 Untouched means untouched
 

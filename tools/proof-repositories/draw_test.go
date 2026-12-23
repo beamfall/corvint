@@ -202,6 +202,22 @@ func TestMovedSeedTagRefused_PRR_V1_004(t *testing.T) {
 	wantRefusal(t, err, "held-out-already-drawn")
 }
 
+// A second draw under another name would not find the first record.
+func TestDrawHasOneRecord_PRR_V1_004(t *testing.T) {
+	r := newRealDraw(t, strings.Repeat("c", 40), nil)
+	writeJSON(t, filepath.Join(r.pools, "draw.json"), r.d)
+	r.repo.commit("record the draw")
+	r.repo.git("tag", "--force", "-a", "-m", "moved", seedTag)
+	r.repo.git("push", "--quiet", "--force", "origin", "refs/tags/"+seedTag)
+	for _, out := range []string{filepath.Join(r.pools, "draw-2.json"), filepath.Join(r.repo.root, "draw.json")} {
+		_, err := drawFromTag(context.Background(), drawRequest{Repo: r.repo.root, Remote: "origin", Tag: seedTag, Pools: r.pools, Out: out})
+		wantRefusal(t, err, "draw-invalid", "heldout/draw.json")
+		if _, err := os.Stat(out); !os.IsNotExist(err) {
+			t.Fatalf("a refused draw wrote %s", out)
+		}
+	}
+}
+
 func listChecks(d draw) drawnChecks {
 	c := drawnChecks{Profile: checksProfile, Fixture: d.Fixture}
 	for _, f := range d.Families {

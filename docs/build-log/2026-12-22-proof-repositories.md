@@ -102,6 +102,8 @@ The seed tag, proposed 2026-12-22 and pending the owner:
   to `v1.0.0-rc.5` by name. rc.4 is refused everywhere a seed or candidate tag is read, and nothing
   falls back to it. The reasons, the respin answer and the texts outside this change that still name
   rc.4 are in `design.md`, "The seed tag".
+- A real draw may only be recorded at `draw.json` beside the pools. The refusal of a second draw
+  searches the history of one path, so after a moved tag a draw under another name was accepted.
 
 ## Evidence
 
