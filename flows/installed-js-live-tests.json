@@ -47,7 +47,8 @@
       "target": {
         "type": "source",
         "path": "cmd/corvint-js-test-provider/main.go"
-      }
+      },
+      "reviewed_at": "17af2fbc5b004f577a78caa7cb88cfc2bbdf9728"
     },
     {
       "from": "js-session",
