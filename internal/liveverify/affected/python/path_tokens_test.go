@@ -277,3 +277,52 @@ func TestAFPV0882ChangeEvidenceIsPlaced(t *testing.T) {
 		})
 	}
 }
+
+// TestAFPV0883LoneNameIsPlaced: a module without tests that nothing imports
+// reads a path it names only by file name where its literals can place it; an
+// imported module, a module with tests and a literal with a directory keep the
+// plain relation (AFP-V0-883).
+func TestAFPV0883LoneNameIsPlaced(t *testing.T) {
+	const dirty = "integrations/host/README.md"
+	for name, test := range map[string]struct {
+		files map[string]string
+		dirty string
+		reads bool
+	}{
+		"other directory":        {map[string]string{"bench/run.py": "x = 'README.md\\t1:3'\n"}, dirty, false},
+		"at the root":            {map[string]string{"bench/run.py": "x = 'README.md\\t1:3'\n"}, "README.md", true},
+		"in its own directory":   {map[string]string{"bench/run.py": "open('README.md')\n"}, "bench/README.md", true},
+		"directory in the token": {map[string]string{"bench/run.py": "open('host/README.md')\n"}, dirty, true},
+		"unit with tests":        {map[string]string{"bench/run_test.py": "open(d + '/README.md')\n"}, dirty, true},
+		"imported by a test": {map[string]string{
+			"bench/run.py":      "def load(d): return open(d + '/README.md')\n",
+			"bench/test_run.py": "import run\n",
+		}, dirty, true},
+		"run by a make target": {map[string]string{
+			"bench/run.py": "x = 'README.md'\n",
+			"Makefile":     "docs:\n\tpython3 bench/run.py\n",
+		}, dirty, true},
+		"built by a make target": {map[string]string{
+			"bench/run.py": "x = 'README.md'\n",
+			"Makefile":     "vet:\n\tgo vet ./...\n",
+		}, dirty, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			root := t.TempDir()
+			for _, file := range []string{"README.md", "bench/README.md", dirty} {
+				write(t, root, file, "# Title\n")
+			}
+			for file, body := range test.files {
+				write(t, root, file, body)
+			}
+			graph, err := affected.Build(context.Background(), root, New(), affected.Driver{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			readers := graph.Readers([]string{test.dirty})
+			if reads := len(readers) != 0; reads != test.reads {
+				t.Fatalf("read = %v, want %v; readers %+v", reads, test.reads, readers)
+			}
+		})
+	}
+}

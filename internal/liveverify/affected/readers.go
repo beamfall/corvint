@@ -652,6 +652,9 @@ func (graph *Graph) resolves(id, dirtyPath string) bool {
 	if strings.HasPrefix(id, "python:") && dirtyPath == ChangeEvidencePath && len(unit.Tests) == 0 && len(files) != 0 {
 		return placesEvidence(relativeDirectory(files[0]), unit.PathTokens)
 	}
+	if strings.HasPrefix(id, "python:") && len(unit.Tests) == 0 && len(files) != 0 && !graph.selectsUser(id) {
+		return namesFileOnlyWithin(relativeDirectory(files[0]), unit.PathTokens, dirtyPath)
+	}
 	if !strings.HasPrefix(id, "go:") || len(files) == 0 {
 		// A unit with no files, such as a dependent nested module
 		// (AFP-V0-582), has no directory to narrow a token against.
@@ -688,6 +691,22 @@ func (graph *Graph) resolves(id, dirtyPath string) bool {
 			continue
 		}
 		if strings.HasPrefix(value, "/") || resolvesWithin(directory, value, dirtyPath) || (anchored && resolvesWithin("", value, dirtyPath)) {
+			return true
+		}
+	}
+	return false
+}
+
+// selectsUser reports whether a read by unit id can select a unit that uses it
+// (AFP-V0-883): one that imports or runs it, not a build of the whole tree
+// (`go vet ./...`), and that is not already selected for every change as an
+// unbounded reader, such as a CI job of unmodelled steps.
+func (graph *Graph) selectsUser(id string) bool {
+	for _, users := range [][]string{graph.dependents[id], graph.testUsers[id], graph.execUsers[id]} {
+		if slices.ContainsFunc(users, func(user string) bool {
+			_, unbounded := graph.causes[user]
+			return (!unbounded || graph.namesOnly[user]) && !graph.buildOnly[id][user]
+		}) {
 			return true
 		}
 	}

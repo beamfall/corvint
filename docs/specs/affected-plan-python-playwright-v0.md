@@ -185,6 +185,17 @@ accepted before promotion.
   `TestAFPV0882ChangeEvidenceIsPlaced`, `TestSealCommitPlanIsBounded_V13898`,
   `TestSealOnlyCEMDeltaStaysBounded_V13571`. Rollback: drop the `placesEvidence` branch of
   `resolves`.
+- **AFP-V0-883:** (experimental under the standing lane auto-accept, 2026-12-22; V1-5627) A
+  Python unit without tests that no unit imports or runs SHALL read a path that its tokens name
+  only by file name (`README.md`) when the path is below the unit's directory or the tokens can
+  place it (AFP-V0-072), and not otherwise. An unbounded reader, such as a CI job of unmodelled
+  steps, does not count as a user, since every change selects it already; nor does a driver whose
+  only edge is a Go build of the tree (`go vet ./...`), which runs no Python. No test is selected
+  through such a unit: the read only names Python's frontiers, and
+  `benchmarks/untouched-repository-v1/harness.py` would name them for every README of the
+  repository. A token with a directory, a unit with tests, and one that another unit imports or
+  runs keep the plain relation. Evidence: `TestAFPV0883LoneNameIsPlaced`,
+  `TestIntegrationReadmesAreDocumentation_AFP_V0_830`. Rollback: drop that branch of `resolves`.
 
 Python non-goals: no interpreter, import hook, `sys.path` or `.pth` evaluation, packaging metadata
 (`pyproject.toml`, `setup.cfg`) or virtual-environment discovery; no pytest collection.
@@ -198,8 +209,10 @@ unknown. A name built at run time (`ROOT / "docs" / name`, a glob, a `\N{...}` e
 token, and neither does a directory (AFP-V0-881): a change below it does not select the reader, and
 is reported as an unknown only when no unit owns the file. A module without tests that builds the
 repository root in code and reads the CEM sidecar there is not selected for it (AFP-V0-882), as
-before AFP-V0-880. `sys.path` changes and source roots
-other than `src/`, `lib/` and `python/` are not modelled.
+before AFP-V0-880. A script that nothing imports and that joins a file name to directories named
+one by one (`ROOT / "docs" / "INDEX.json"`) names no Python frontier for that file (AFP-V0-883), as
+before AFP-V0-880. `sys.path` changes and source roots other than `src/`, `lib/` and `python/` are
+not modelled.
 
 ### Playwright environment inputs and TypeScript alias and config frontiers (GH #1640, #1604)
 
@@ -746,6 +759,7 @@ hold or an unevaluable pattern keeps the omission unverified with its units name
 | AFP-V0-880 | `literalTokens`, `literalEnd`, `replacementEnd`, `decodeEscapes`, `setPathTokens` in `internal/liveverify/affected/python/path_tokens.go`, called from `UnitsSource` | `TestAFPV0880StringLiteralSelectsItsReader`, `TestAFPV0880BothFilesOfOneUnitGiveTokens`, `TestAFPV0880TokenBoundWidens`, `TestAFPV0880LiteralsAgreeWithAst`, `TestAFPV0880LiteralScanTerminates` |
 | AFP-V0-881 | `directoryTokens`, `trailingComponents` in `internal/liveverify/affected/python/path_tokens.go` | `TestAFPV0881OnlyAFileNameIsARead`, `TestAFPV0881DirectoryAndFileOfOneName` |
 | AFP-V0-882 | `placesEvidence` in `internal/liveverify/affected/readers.go`; `climbs` in `internal/liveverify/affected/python/path_tokens.go` | `TestAFPV0882ChangeEvidenceIsPlaced`, `TestSealCommitPlanIsBounded_V13898`, `TestSealOnlyCEMDeltaStaysBounded_V13571` |
+| AFP-V0-883 | `Graph.resolves` in `internal/liveverify/affected/readers.go` | `TestAFPV0883LoneNameIsPlaced`, `TestIntegrationReadmesAreDocumentation_AFP_V0_830` |
 
 ## Rollback
 
