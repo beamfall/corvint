@@ -1112,12 +1112,6 @@
       ]
     },
     {
-      "paths": "internal/taskman/testdata/**",
-      "tests": [
-        "internal/liveverify/affected/liverepo/ownership_completeness_test.go"
-      ]
-    },
-    {
       "paths": "internal/taskprojection/*.go",
       "tests": [
         "cmd/corvint-docs/rcf_qualification_test.go"
@@ -1169,6 +1163,12 @@
       "paths": "internal/testrunner/dynamic/testdata/**",
       "tests": [
         "internal/liveverify/affected/liverepo/ownership_completeness_test.go"
+      ]
+    },
+    {
+      "paths": "internal/testrunner/killswitch/*.go",
+      "tests": [
+        "cmd/corvint-docs/rcf_qualification_test.go"
       ]
     },
     {
