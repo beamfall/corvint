@@ -82,12 +82,15 @@ type driverScan struct {
 	// sawCase, sawChdir, caseDiscardedCwd and unknownCwdUse do the same when
 	// a script combines a case statement with a directory change or discards
 	// a non-root working directory that a command or path operand may rely on.
+	// unknownCwdGlob is a directory glob that lost its edge the same way; it
+	// counts at the root too, because nothing else records the directory.
 	casePathPattern  bool
 	mayRunUnseen     bool
 	sawCase          bool
 	sawChdir         bool
 	caseDiscardedCwd bool
 	unknownCwdUse    bool
+	unknownCwdGlob   bool
 }
 
 // markComputed marks the scanned text a computed invocation for reason.
@@ -460,7 +463,7 @@ func (scan *driverScan) settleNarrowing() {
 	if scan.casePathPattern && scan.mayRunUnseen {
 		scan.markComputed("shell:case-arm-expansion")
 	}
-	if scan.sawCase && (scan.sawChdir || scan.caseDiscardedCwd && (scan.mayRunUnseen || scan.unknownCwdUse)) {
+	if scan.sawCase && (scan.sawChdir || scan.unknownCwdGlob || scan.caseDiscardedCwd && (scan.mayRunUnseen || scan.unknownCwdUse)) {
 		scan.markComputed("shell:case-chdir")
 	}
 	if scan.revoked != "" && len(scan.narrowed) != 0 {
@@ -2826,6 +2829,7 @@ func (s *driverShellScanner) pathOperand(word, cwd string) {
 				}
 			}
 		} else {
+			s.scan.unknownCwdGlob = s.scan.unknownCwdGlob || directory != "" && cwd == ""
 			s.scan.uncertify("shell:glob-operand:" + driverReasonWord(word))
 		}
 		return
