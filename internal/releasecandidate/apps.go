@@ -63,6 +63,8 @@ type appManifest struct {
 	Schema       string               `json:"schema"`
 	Binaries     map[string]appRecord `json:"binaries"`
 	DeclaredSkew []appSkew            `json:"declaredSkew"`
+	// CompatibleTasks is the paired corvint-tasks line (TIN-V1-003); the release check reads it.
+	CompatibleTasks string `json:"compatibleTasks,omitempty"`
 }
 
 type appRecord struct {
