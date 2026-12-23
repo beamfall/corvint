@@ -78,10 +78,11 @@ input and authority boundary, failure codes and acceptance gates also govern the
   misses, refusals and `path_resolution`. A selection that breaks the rule is refused as
   `-32602 Invalid params`. Its `MCPV0-952` data names the rule and says whether both or neither were
   given; an argument that is present but empty counts as given. A path of more than 1,024 bytes of
-  UTF-8 is refused the same way, naming that bound. The input schema lists `path` and `repository`
+  UTF-8 is refused the same way, naming that bound, when nothing else in the call is invalid. The
+  input schema lists `path` and `repository`
   and no longer requires `id`; its `maxLength` counts characters (1,024 and 64), so a path within it
   can still exceed the byte bound. Every call that was valid before the tool took a path stays valid
-  and MUST return the same bytes. The data of a refused call can differ: the arguments it allows now
+  and MUST return the same bytes, except the timing in `_meta`. The data of a refused call can differ: the arguments it allows now
   include `path` and `repository`. The recorded calls prove this at the bridge, where the error data
   of a refusal is still null; the wire test covers the data.
 - `DCP-V1-860`: (owner acceptance 2026-12-22; V1-5831) A native provider MUST record an `imports` relation for each
