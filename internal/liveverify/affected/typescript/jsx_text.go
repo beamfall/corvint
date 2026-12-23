@@ -146,3 +146,65 @@ func jsxTextHoldsCode(text string, delimited bool) bool {
 	}
 	return depth != 0 || delimited && tag
 }
+
+// jsxAttributeBackslash returns the offset of the first quote in a source that may hold JSX that
+// may open an attribute value with a backslash directly before its first matching quote
+// (`title="C:\"`), or -1. JSX ends the value there, but the comment scan reads an escaped quote and
+// is out of phase after it, so nothing it says about the rest is proof (AFP-V0-905). The scan
+// cannot place a tag in such a source, so this reads the raw text and leaves out only a quote that
+// what stands before or after it proves to be no attribute value.
+func jsxAttributeBackslash(relative, body string) int {
+	first := strings.IndexByte(body, '<')
+	if first < 0 || !mayHoldJSX(relative) {
+		return -1
+	}
+	found, single, double := -1, 0, 0
+	for index := len(body) - 1; index > first; index-- {
+		next := &single
+		switch body[index] {
+		case '"':
+			next = &double
+		case '\'':
+		default:
+			continue
+		}
+		end := *next
+		*next = index
+		if end != 0 && body[end-1] == '\\' && mayContinueJSXTag(body[end+1:]) && mayFollowAttributeName(body[:index]) {
+			found = index
+		}
+	}
+	return found
+}
+
+// mayContinueJSXTag reports whether text may follow an attribute value: only attribute names and
+// white space stand there before a `=`, the end of the tag, a comment or a spread.
+func mayContinueJSXTag(text string) bool {
+	for index := range len(text) {
+		switch c := text[index]; {
+		case c == '=' || c == '>' || c == '/' || c == '{':
+			return true
+		case !isIdentifier(c) && c != '-' && c != ':' && c > ' ' && c <= '~':
+			return false
+		}
+	}
+	return true
+}
+
+// mayFollowAttributeName reports whether a quote after text may open an attribute value: it stands
+// after a `=` that ends no comparison. White space and comments may stand between them, and a
+// comment there is not read, so it counts as one that follows a `=`.
+func mayFollowAttributeName(text string) bool {
+	at := len(text)
+	for at > 0 && (text[at-1] <= ' ' || text[at-1] > '~') {
+		at--
+	}
+	if strings.HasSuffix(text[:at], "*/") {
+		return true
+	}
+	if strings.HasSuffix(text[:at], "=") && (at == 1 || text[at-2] != '=' && text[at-2] != '!') {
+		return true
+	}
+	line := strings.LastIndexAny(text[:at], "\r\n") + 1
+	return strings.Trim(text[at:], " \t") != "" && strings.Contains(text[line:at], "//")
+}

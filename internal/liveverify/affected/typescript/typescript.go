@@ -789,7 +789,7 @@ func buildResult(observations []observation, configs []config, scopes []packageS
 				storybookTokens[groupID] = make(map[string]bool)
 			}
 			unit.Tests = append(unit.Tests, observation.path)
-			tokens, bounded := pathTokens(observation.body)
+			tokens, bounded := sourcePathTokens(observation.path, observation.body, nil)
 			unit.PathTokensBounded = unit.PathTokensBounded || bounded || observation.aliasBounded
 			for _, token := range tokens {
 				storybookTokens[groupID][token] = true
@@ -804,7 +804,7 @@ func buildResult(observations []observation, configs []config, scopes []packageS
 		}
 		id := unitID(observation.runner, observation.path)
 		unit := affected.Unit{ID: id}
-		unit.PathTokens, unit.PathTokensBounded = pathTokens(observation.body)
+		unit.PathTokens, unit.PathTokensBounded = sourcePathTokens(observation.path, observation.body, nil)
 		unit.PathTokensBounded = unit.PathTokensBounded || observation.aliasBounded
 		if unit.PathTokensBounded {
 			unit.PathTokens = nil
@@ -929,7 +929,7 @@ func unresolvedSpecifierTokens(unit *affected.Unit, sites sourceSites, resolved 
 		}
 	}
 	if len(skip) != 0 {
-		unit.PathTokens, unit.PathTokensBounded = pathTokensSkipping(index.body, skip)
+		unit.PathTokens, unit.PathTokensBounded = sourcePathTokens(firstPath(*unit), index.body, skip)
 	}
 }
 
@@ -1233,6 +1233,9 @@ func scanOwned(owned []string, bodies map[string]string) []importScan {
 func scanImportSites(relative, body string) importScan {
 	scan := importScan{dynamic: -1, unresolved: -1, syntax: -1}
 	withoutComments, parseErr := stripSource(body, jsxSource(relative), mayHoldJSX(relative))
+	if at := jsxAttributeBackslash(relative, body); at >= 0 && parseErr == nil {
+		parseErr = sourceSyntaxError{at}
+	}
 	var located sourceSyntaxError
 	if errors.As(parseErr, &located) {
 		scan.syntax = located.offset

@@ -31,6 +31,16 @@ func pathTokens(body string) ([]string, bool) {
 // a module read whole because it does not tokenize keeps every token. A token only literals
 // starting or ending on a fixturePathMarker line hold is left out too (TJAA-V0-830).
 func pathTokensSkipping(body string, skip map[int]string) ([]string, bool) {
+	return readPathTokens(body, skip, false)
+}
+
+// sourcePathTokens is pathTokensSkipping for the source at relative, which is read whole when an
+// attribute value may put the comment scan out of phase (AFP-V0-905).
+func sourcePathTokens(relative, body string, skip map[int]string) ([]string, bool) {
+	return readPathTokens(body, skip, jsxAttributeBackslash(relative, body) >= 0)
+}
+
+func readPathTokens(body string, skip map[int]string, whole bool) ([]string, bool) {
 	tokens := map[string]bool{}
 	var into map[string]bool
 	add := func(text string) {
@@ -52,7 +62,7 @@ func pathTokensSkipping(body string, skip map[int]string) ([]string, bool) {
 	}
 	marked, unmarked := map[string]bool{}, map[string]bool{}
 	switch {
-	case err != nil:
+	case err != nil || whole:
 		add(body)
 	case !ok:
 		add(clean)

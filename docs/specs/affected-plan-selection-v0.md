@@ -1505,10 +1505,14 @@ Acceptance: `TestAFPV0901ForeignChangeLeavesAModulelessGoTestOut`,
   differently. The path tokens of such a source SHALL be those of its whole text; this also applies
   to a `.ts` source with such a token, which gets no entry. When the plugin cannot tell, it SHALL
   keep the entry: a comment or string inside the range of an element that only quotes a tag or
-  braces raises it too. Known limit: a JSX attribute that ends in a backslash (`title="C:\"`) puts
-  the scanner out of phase. In most files the quotes then do not pair up and the source keeps the
-  entry, but not always, and an import can be hidden with no entry. A generator that adds such
-  attributes gave 83 silent misses in 42,545 files, and every one contains such an attribute.
+  braces raises it too. The plugin SHALL raise the same entry for such a source when a quoted
+  attribute value may have a backslash directly before its first matching quote (`title="C:\"`):
+  JSX ends the value there, but the comment scan reads an escaped quote and is out of phase after
+  it. It SHALL read the raw text for this and leave out only a quote that has no `<` before it, that
+  follows neither a comment nor a `=` that ends no `==` or `!=`, or whose value is followed by
+  something that cannot stand in a tag, so a JavaScript string such as `x = 'a\'b'` raises nothing.
+  For such a source AFP-V0-903 SHALL NOT clear an apostrophe, and the path tokens SHALL be those of
+  the whole text. A `.ts` source holds no JSX and is not checked for it.
 
 - **AFP-V0-906:** (proposed 2026-12-22; V1-5800; delivery experimental; amends AFP-V0-008) The
   sentence of AFP-V0-008 that a listed module whose path cannot be read is
@@ -4585,7 +4589,7 @@ review before promotion. See `docs/build-log/2026-11-08-avdrv.md` for check resu
 | AFP-V0-902 | `importFreeDeclaration` in `internal/liveverify/affected/typescript/source_proofs.go` | `internal/liveverify/affected/typescript/source_proofs_afpv0902_test.go` TestImportFreeDeclarationFile_AFPV0902, TestWebProjectShapeNarrows_AFPV0902; `cmd/corvint/web_project_afpv0902_unix_test.go` TestAFPV0902WebProjectPlan |
 | AFP-V0-903 | `withoutJSXTextApostrophes` and `jsxTextApostrophe` in `internal/liveverify/affected/typescript/source_proofs.go`; `observe` in `typescript.go` | `internal/liveverify/affected/typescript/source_proofs_afpv0902_test.go` TestJSXTextApostrophe_AFPV0903, TestJSXTextApostropheKeepsLaterPathLiterals_AFPV0903 |
 | AFP-V0-904 | `jsonModuleFiles` in `internal/liveverify/affected/typescript/source_proofs.go`; `buildResult` in `typescript.go` | `internal/liveverify/affected/typescript/source_proofs_afpv0902_test.go` TestJSONImportResolves_AFPV0904, TestUnprovenJSONImportKeepsTheFrontier_AFPV0904 |
-| AFP-V0-905 | `jsxTextRun`, `jsxElements` and `jsxTextHoldsCode` in `internal/liveverify/affected/typescript/jsx_text.go`; `stripSource` in `typescript.go`; `pathTokensSkipping` in `path_tokens.go` | `internal/liveverify/affected/typescript/jsx_text_afpv0905_test.go` TestJSXTextDelimiterNeverHidesCode_AFPV0905, TestJSXTextTemplateOpeningKeepsItsCall_AFPV0905, TestJSXTextDelimiterHidingALoadKeepsTheEntry_AFPV0905, TestJSXTextDelimiterBeforeTheClosingTag_AFPV0905, TestJSXTextDelimiterInAScript_AFPV0905, TestInertTokensStayBounded_AFPV0905, TestJSXElements_AFPV0905 |
+| AFP-V0-905 | `jsxTextRun`, `jsxElements`, `jsxTextHoldsCode` and `jsxAttributeBackslash` in `internal/liveverify/affected/typescript/jsx_text.go`; `stripSource` and `scanImportSites` in `typescript.go`; `pathTokensSkipping` and `sourcePathTokens` in `path_tokens.go` | `internal/liveverify/affected/typescript/jsx_text_afpv0905_test.go` TestJSXTextDelimiterNeverHidesCode_AFPV0905, TestJSXTextTemplateOpeningKeepsItsCall_AFPV0905, TestJSXTextDelimiterHidingALoadKeepsTheEntry_AFPV0905, TestJSXTextDelimiterBeforeTheClosingTag_AFPV0905, TestJSXTextDelimiterInAScript_AFPV0905, TestAttributeEndingInABackslashKeepsTheEntry_AFPV0905, TestJSXAttributeBackslash_AFPV0905, TestInertTokensStayBounded_AFPV0905, TestJSXElements_AFPV0905 |
 | AFP-V0-906 | as AFP-V0-900 | as AFP-V0-900 |
 | AFP-V0-907 | as AFP-V0-902 | as AFP-V0-902 |
 | AFP-V0-908 | as AFP-V0-903 and AFP-V0-904 | as AFP-V0-903 and AFP-V0-904 |

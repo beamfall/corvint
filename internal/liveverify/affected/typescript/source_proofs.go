@@ -54,10 +54,10 @@ var literalLeadWords = map[string]bool{
 // withoutJSXTextApostrophes returns the text of a `.jsx` or `.tsx` source with each apostrophe
 // proven to be JSX text (`<p>the server's limit</p>`) blanked to a space, so every later lexer
 // reads the literals after it where the language puts them (AFP-V0-903). Offsets are kept. Any
-// other source, and one the comment scan refuses for another reason, is returned unchanged and
-// so keeps its frontier.
+// other source, one with an attribute value the scan cannot place (AFP-V0-905), and one the comment
+// scan refuses for another reason, is returned unchanged and so keeps its frontier.
 func withoutJSXTextApostrophes(relative, body string) string {
-	if !jsxSource(relative) {
+	if !jsxSource(relative) || jsxAttributeBackslash(relative, body) >= 0 {
 		return body
 	}
 	text := []byte(body)

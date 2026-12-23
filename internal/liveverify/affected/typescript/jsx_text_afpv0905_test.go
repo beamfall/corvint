@@ -5,6 +5,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/Beamfall/corvint/internal/liveverify/affected"
 )
 
 // jsxTextProject is a project whose test reaches `.tsx` source, a data file and a module.
@@ -104,6 +106,70 @@ func TestJSXTextDelimiterBeforeTheClosingTag_AFPV0905(t *testing.T) {
 		plan := buildPlan(t, root, test.changed)
 		if found := slices.Contains(plan.SelectedTests(), "src/S.test.tsx"); !found && (test.changed == "gen/g.go" || len(plan.Unknown) == 0) {
 			t.Errorf("%s: selected=%s unknown=%v", name, selected(plan), plan.Unknown)
+		}
+	}
+}
+
+// AFP-V0-905: an attribute value that ends in a backslash puts the comment scan out of phase, so the
+// source keeps its entry, the apostrophe of AFP-V0-903 is not cleared and every path is still
+// read. The same source without the backslash is read in full.
+func TestAttributeEndingInABackslashKeepsTheEntry_AFPV0905(t *testing.T) {
+	const comparison = "\nconst v2 = (x < y, z > w)\n"
+	for name, test := range map[string]struct {
+		file, body, changed string
+		// always is the unknown the plan has for the changed file with or without the attribute.
+		always string
+	}{
+		"mock":                 {file: "S.tsx", body: `export const S = <a t='C:\'>=</a>; vi.mock('./late');` + comparison, changed: "src/late.ts"},
+		"dynamic import":       {file: "S.tsx", body: `export const S = <a t='C:\'>=</a>, q = import('./late');` + "\nconst v2 = (x < y)\n", changed: "src/late.ts", always: "src/late.ts"},
+		"path literal":         {file: "S.tsx", body: "import { load } from './load'\n" + `export const S = <a t='C:\'>=</a>, q = load('gen/g.go');` + comparison, changed: "gen/g.go", always: "gen/g.go"},
+		"double quotes":        {file: "S.js", body: `export const S = <a t="C:\" />; const q = require("./late"); // "` + "\n", changed: "src/late.ts"},
+		"value over two lines": {file: "S.js", body: "export const S = <a t='C:\nD:" + `\' />; const q = require('./late'); // '` + "\n", changed: "src/late.ts"},
+	} {
+		root := jsxTextProject(t, test.file, test.body)
+		if !frontierAt(unitsOf(t, root), FrontierUnparsedSource, "src/"+test.file) {
+			t.Errorf("%s: the unparsed-source entry is dropped", name)
+		}
+		plan := buildPlan(t, root, test.changed)
+		if len(plan.Unknown) == 0 {
+			t.Errorf("%s: selected=%s and no unknown", name, selected(plan))
+		}
+		if test.changed == "gen/g.go" && !slices.Contains(plan.SelectedTests(), "src/S.test.tsx") {
+			t.Errorf("%s: selected=%s, the path token is lost", name, selected(plan))
+		}
+		plan = buildPlan(t, jsxTextProject(t, test.file, strings.ReplaceAll(test.body, `\`, "")), test.changed)
+		unknown := slices.DeleteFunc(plan.Unknown, func(entry affected.Unknown) bool {
+			return test.always != "" && strings.HasSuffix(entry.Detail, test.always)
+		})
+		if !slices.Contains(plan.SelectedTests(), "src/S.test.tsx") || len(unknown) != 0 {
+			t.Errorf("%s without the backslash: selected=%s unknown=%v", name, selected(plan), unknown)
+		}
+	}
+}
+
+// AFP-V0-905: jsxAttributeBackslash leaves out a quote only when the text before or after it
+// proves that it opens no attribute value.
+func TestJSXAttributeBackslash_AFPV0905(t *testing.T) {
+	for body, want := range map[string]bool{
+		`<a t='C:\'>x</a>`:                   true,
+		`<a t="C:\" />`:                      true,
+		"<a t\n=\n\"C:\\\"\n b />":           true,
+		`<a t=/* c */'C:\' b='x' />`:         true,
+		"<a t= // c ==\n'C:\\' {...rest} />": true,
+		`<a t='x' data-b:c="C:\"d="x" />`:    true,
+		`<a/>; const x = 'a\'b'`:             false,
+		`<a/>; const x = 'can\'t do, a = b'`: false,
+		`<a/>; const x = y === 'a\' b=c'`:    false,
+		`<a/>; f('a\' b=c')`:                 false,
+		`<a/>; const x = '\'' + "\""`:        false,
+		`<a t='C:\x'>x</a>`:                  false,
+		`const x = 'a\' b=c'`:                false,
+	} {
+		if got := jsxAttributeBackslash("S.tsx", body) >= 0; got != want {
+			t.Errorf("%s: %t, want %t", body, got, want)
+		}
+		if jsxAttributeBackslash("S.ts", body) >= 0 {
+			t.Errorf("%s: raised in a .ts source", body)
 		}
 	}
 }
