@@ -463,7 +463,7 @@ func TestAMatchKeepsTheProjectsOwnProducts_SATSV0770(t *testing.T) {
 			`"${PRODUCT_NAME}.framework"`: true,
 			"lib.framework":               true,
 			"Lib.a":                       true,
-			"Other.framework":             false, // a known unknown
+			"Other.framework":             true, // SATS-V0-796: by the target's name
 		} {
 			name := fmt.Sprintf("Lib records %q, own project matches %v", recorded, own)
 			root := xcodeChain(t, "", link)

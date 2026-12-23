@@ -258,7 +258,8 @@ func mergeRepeated(candidates []candidate) []candidate {
 //
 // The file name follows the build settings as the module name does, so a target
 // that may make a module of the product's name counts as a maker of the product,
-// and so does one whose name is open (SATS-V0-796).
+// and so does one whose name is open (SATS-V0-796). Only the file name places
+// the product.
 func linkProducts(candidates []candidate) {
 	producers := map[string][]int{}
 	var open []int
@@ -282,14 +283,14 @@ func linkProducts(candidates []candidate) {
 		for _, producer := range open {
 			candidates[index].rawImports[candidates[producer].module] = true
 		}
-		linked := false
 		for _, producer := range made {
 			if producer != index {
 				candidates[index].rawImports[candidates[producer].module] = true
-				linked = true
 			}
 		}
-		return linked
+		// A name that only a setting or the target gives adds its edge, but does
+		// not place the product: another target may still make it.
+		return slices.ContainsFunc(producers[product], func(producer int) bool { return producer != index })
 	}
 	for index := range candidates {
 		for _, product := range candidates[index].links {
