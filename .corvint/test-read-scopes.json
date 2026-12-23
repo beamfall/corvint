@@ -672,6 +672,7 @@
       "internal/pythonsyntax/",
       "internal/repoenvelope/",
       "internal/repopath/",
+      "internal/reviewcheck/",
       "internal/rootalias/",
       "internal/rubyautoload/",
       "internal/rubydialect/",
@@ -1017,7 +1018,8 @@
       "docs/COMPATIBILITY.md",
       "docs/MCP-SERVER.md",
       "docs/specs/INDEX.json",
-      "docs/specs/docs-tools-promotion-v1.md"
+      "docs/specs/docs-tools-promotion-v1.md",
+      "internal/mcp/toolgroup/review.go"
     ],
     "internal/cem/gitauth": [],
     "internal/cem/patch": [
@@ -1184,6 +1186,7 @@
       "internal/repoenvelope/",
       "internal/repopath/",
       "internal/requestpath/",
+      "internal/reviewcheck/",
       "internal/rootalias/",
       "internal/rubyautoload/",
       "internal/rubydialect/",
