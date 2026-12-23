@@ -13,11 +13,13 @@ import (
 	"io/fs"
 	"maps"
 	"os"
+	"path"
 	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
 
 	"github.com/Beamfall/corvint/internal/cem/gitauth"
 	"github.com/Beamfall/corvint/internal/gitrun"
@@ -101,7 +103,7 @@ func browserTest(runner string, t testinventory.Test) bool {
 }
 
 func linkScore(id testid.ID, v linkVariation, source []byte, graph *affected.Graph, commit string) (json.Number, []string) {
-	evidence := []string{"title:absent", "source-tag:absent", "static-reach:absent"}
+	evidence := []string{"title:absent", "source-tag:absent", absentReach}
 	score := 0
 	title := id.Segments
 	if id.Runner == testid.Playwright && len(title) > 0 {
@@ -171,7 +173,7 @@ func ProposeLinks(ctx context.Context, root, flow string, all bool) (LinkProposa
 		if err = collectProposals(ctx, root, tree, d, flow, all, &result); err != nil {
 			return result, err
 		}
-	} else if !errors.Is(err, fs.ErrNotExist) || flow != "" {
+	} else if err = uncommittedDeclaration(root, err); !errors.Is(err, fs.ErrNotExist) || flow != "" {
 		return result, err
 	}
 	data, err := json.Marshal(result)
@@ -204,18 +206,99 @@ func ProposeLinks(ctx context.Context, root, flow string, all bool) (LinkProposa
 	return result, os.Rename(tmp.Name(), filepath.Join(dir, proposalFile))
 }
 
-func proposalGraph(ctx context.Context, root, commit string) *affected.Graph {
-	repo, err := gitauth.Open(root, gitrun.NewBudget(gitrun.DefaultOperations, gitrun.DefaultTotalBudget))
+// uncommittedDeclaration names the usual cause of a commit without a flow declaration when
+// the working tree has one. missing is the commit's own read error.
+func uncommittedDeclaration(root string, missing error) error {
+	if !errors.Is(missing, fs.ErrNotExist) {
+		return missing
+	}
+	info, err := os.Lstat(filepath.Join(root, filepath.FromSlash(FlowsDeclarationPath)))
+	if err != nil || info.IsDir() {
+		return missing
+	}
+	return fmt.Errorf("%s exists in the working tree but not in the HEAD commit; flows are read from the commit, so commit it and retry", FlowsDeclarationPath)
+}
+
+// proposalGraphOperations bounds the Git operations of one import graph build. Every logical
+// read charges one, whether or not the object session already holds the object. The language
+// plugins share the directory listings, but each may read the same manifest or source. Every
+// file and directory of the commit is therefore one record, at four operations a record. The
+// count stops at the walk limit, so the bound never exceeds 1,601,024.
+// Tests replace it to exhaust the budget on a small repository.
+var proposalGraphOperations = func(files map[string]string) int {
+	directories := map[string]bool{".": true}
+	for name := range files {
+		for dir := path.Dir(name); !directories[dir]; dir = path.Dir(dir) {
+			directories[dir] = true
+		}
+	}
+	return gitrun.ScaledOperations(min(len(files)+len(directories), affected.MaxWalkEntries))
+}
+
+type revisionSource interface {
+	fs.ReadDirFS
+	fs.StatFS
+	OpenBounded(name string, limit int) (fs.File, error)
+}
+
+// listedSource keeps the first failed directory listing. The source walk reports only the path
+// it could not list, which would hide an exhausted budget or a Git timeout.
+type listedSource struct {
+	revisionSource
+	failed error
+}
+
+func (s *listedSource) ReadDir(name string) ([]fs.DirEntry, error) {
+	entries, err := s.revisionSource.ReadDir(name)
+	if err != nil && s.failed == nil && !errors.Is(err, fs.ErrNotExist) {
+		s.failed = err
+	}
+	return entries, err
+}
+
+// proposalGraph builds the commit's import graph. A nil graph always comes with its cause.
+func proposalGraph(ctx context.Context, root, commit string, files map[string]string) (*affected.Graph, error) {
+	repo, err := gitauth.Open(root, gitrun.NewBudget(proposalGraphOperations(files), gitrun.DefaultTotalBudget))
 	if err != nil {
-		return nil
+		return nil, err
 	}
 	defer repo.BeginObjectSession()()
-	source, err := repo.RevisionFS(ctx, commit, affected.MaxSourceBytes)
+	revision, err := repo.RevisionFS(ctx, commit, affected.MaxSourceBytes)
 	if err != nil {
-		return nil
+		return nil, err
 	}
-	graph, _ := affected.BuildFS(source, languages.All()...)
-	return graph
+	reader, ok := revision.(revisionSource)
+	if !ok {
+		return nil, errors.New("commit source cannot list directories")
+	}
+	source := &listedSource{revisionSource: reader}
+	graph, err := affected.BuildFS(source, languages.All()...)
+	if errors.Is(err, affected.ErrWalkUnreadable) && source.failed != nil {
+		err = fmt.Errorf("%w: %w", err, source.failed)
+	}
+	return graph, err
+}
+
+const absentReach = "static-reach:absent"
+const maxReachCause = 512
+
+// absentReachCitation is the evidence for a test without static reach. A bare "absent" means
+// a complete graph found none. A graph problem adds what was not measured and why, so that it
+// never reads as a finding. The text is stable for one commit: accept compares it.
+func absentReachCitation(root string, graph *affected.Graph, problem error) string {
+	if problem == nil {
+		return absentReach
+	}
+	state := "import graph not built, reach not measured: "
+	if graph != nil {
+		state = "import graph partial, reach not fully measured: "
+	}
+	cause := strings.ToValidUTF8(strings.ReplaceAll(problem.Error(), root, "."), "?")
+	cause = strings.Join(strings.FieldsFunc(cause, func(r rune) bool { return unicode.IsSpace(r) || unicode.IsControl(r) }), " ")
+	if len(cause) > maxReachCause {
+		cause = strings.ToValidUTF8(cause[:maxReachCause], "") + "..."
+	}
+	return absentReach + ": " + state + cause
 }
 
 func collectProposals(ctx context.Context, root string, tree *testinventory.CommitTree, d *FlowsDeclaration, flow string, all bool, result *LinkProposals) error {
@@ -240,7 +323,8 @@ func collectProposals(ctx context.Context, root string, tree *testinventory.Comm
 	files, _ := tree.Files()
 	bindings := linkCandidate{files: files, variants: variants, invalidPins: invalidLinkPins(ctx, tree.Git, result.Commit, d)}
 	byTest := linksByTest(d.Links)
-	graph := proposalGraph(ctx, root, result.Commit)
+	graph, problem := proposalGraph(ctx, root, result.Commit, files)
+	noReach := absentReachCitation(root, graph, problem)
 	seen := map[string]bool{}
 	comparisons := 0
 	keys := slices.Sorted(maps.Keys(variants))
@@ -267,6 +351,9 @@ func collectProposals(ctx context.Context, root string, tree *testinventory.Comm
 					return errors.New("flow proposal comparison limit exceeded; use --flow")
 				}
 				score, evidence := linkScore(id, v, source, graph, result.Commit)
+				if evidence[2] == absentReach {
+					evidence[2] = noReach
+				}
 				if score < best {
 					continue
 				}
@@ -344,7 +431,7 @@ func AcceptLinks(ctx context.Context, root, flow, by, variation string, only []s
 	}
 	pinned, err := tree.Read(FlowsDeclarationPath, maxFlowsDeclarationBytes)
 	if err != nil {
-		return 0, err
+		return 0, uncommittedDeclaration(root, err)
 	}
 	declared, err := decodeFlowsDeclaration(pinned)
 	if err != nil {
