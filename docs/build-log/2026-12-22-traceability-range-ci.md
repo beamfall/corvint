@@ -1,12 +1,12 @@
 # 2026-12-22: CI runs the range form of the traceability gate (V1-5332)
 
-Requirement: CIN-V0-5841, new and experimental. It applies TTG-V0-950 and TTG-V0-962 in CI.
+Requirement: CIN-V0-5841. It applies TTG-V0-950 and TTG-V0-962 in CI.
 
-The coordinator reported on 2026-12-22 that the owner approved the wording of TTG-V0-960 to
-TTG-V0-963. The check script here is the one on the landing train. This change writes no owner row.
-The train holds the row in `docs/specs/openspec/acceptance-log.tsv` (commit ef8000012), so this step
-should land on top of that commit. The message of commit 3ca93163b, which says not to land before the
-owner accepts, is superseded by it.
+The owner accepted TTG-V0-960 to TTG-V0-963 and CIN-V0-5841 on 2026-12-22. This branch carries the
+acceptance rows: `docs/specs/openspec/acceptance-log.tsv` for the first four, and the requirement's
+own line in `docs/specs/ci-narrowing-v0.md` for the last. The check script is the one on the landing
+train. The message of commit 3ca93163b, which says not to land before the owner accepts, is
+superseded by this.
 
 ## Change
 
