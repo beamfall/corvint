@@ -1945,6 +1945,82 @@ with its reason.
   Evidence: `vitest_aliases_v15844_test.go`. Rollback: drop the Vitest proof from
   `playwrightOnlyRunners` (`1173` to `1179`); call `parseTypeScriptAliasesIn` alone for a config
   with `references` (`1170` to `1172`). No persisted format changes.
+- `TJAA-V0-1180`: (proposed; V1-5801) `import('./x')` whose only argument is one quoted string
+  literal MUST be an edge to the module that literal names, resolved as a static import of it is.
+  A change to that module, or to anything it reaches, then selects every test that reaches the
+  importer. A literal that names no observed file raises `typescript:relative-import-unresolved`.
+- `TJAA-V0-1181`: (proposed; V1-5801) Every other `import(` call MUST stay computed loading: a
+  template with or without a substitution, a variable, a concatenation, a cast, a second argument
+  or trailing comma, an empty text, an escape, a rooted path and a URL scheme other than `node:`.
+  `import.meta.glob` is unchanged. A runner config or fixture that must be read without running it
+  MUST be refused for a literal call as for a computed one.
+- `TJAA-V0-1182`: (proposed; V1-5801; amending `AFP-V0-904`) A relative import of an image, font,
+  audio, video or PDF file MUST resolve when the repository walk lists a file of exactly that name
+  and no ignored-path hold covers it. The edge is the importer's path token for the file
+  (`TJAA-V0-126`). A missing file, another letter case, a preprocessor source, WebAssembly and every
+  other data file keep `typescript:relative-import-unresolved`. The file itself stays unowned.
+- `TJAA-V0-1183`: (proposed; V1-5801; amending `AFP-V0-904`) A relative import of a `.css` file MUST
+  resolve in the same way only when the stylesheet names no other file: its comments close, its
+  at-rules only group or describe its own rules, and it holds no `url(`, `src(`, `image(`,
+  `image-set(`, `theme(`, `composes`, `:import` or backslash. No stylesheet resolves while the
+  repository holds a PostCSS config, a `postcss` key in a `package.json`, or a Vite or Vitest
+  config that spells `postcss` or a backslash.
+- `TJAA-V0-1184`: (proposed; V1-5801) The adapter MAY conclude that Vitest collects no test from a
+  path, and only when all of these hold. Every `vitest.config.*` exports one object literal whose
+  `test.include` is a list of string literals and whose other keys cannot change which files are
+  tests. There is no workspace file, no other module that imports `vitest/config` or `vitest/node`,
+  and no package script that gives Vitest a config, root, directory, project, type-check or browser
+  flag. A config is above the path, and no pattern matches the path or any run of its segments,
+  letter case ignored. The conclusion MUST NOT remove the config's own
+  `typescript:executable-config-unresolved` entry (`SLF-V1-006`).
+- `TJAA-V0-1185`: (proposed; V1-5801) A `.stories.` module that imports no test runner and that
+  Vitest leaves out (`TJAA-V0-1184`) MUST be a source module and no test, when no `package.json`
+  installs a Storybook test runner, no other runner owns it and it lies outside the literal
+  `testDir` of every Playwright config above it. A test that imports the story keeps its edge.
+  Otherwise the story stays `typescript:test-runner-unknown`.
+- `TJAA-V0-1186`: (proposed; V1-5801) Below the `testDir` of the one nearest Playwright config, a
+  file that imports no runner and that Vitest leaves out MUST belong to Playwright when it has a
+  Playwright test name, and MUST be a source module when it has no test name and no `testMatch` of
+  the config matches it. `testDir` MUST be written once, as a string literal in the exported object
+  or in the one const that is exported, with no spread after it. A config that imports a repository
+  module, or passes the const on, replaces it or assigns its `testDir`, proves nothing, and the
+  file stays `typescript:test-runner-ambiguous`.
+- `TJAA-V0-1187`: (proposed; V1-5801; amending `AFP-V0-495`) A test-less module that names a
+  changed file as a path or glob literal MUST still be carried to the tests that use it when either
+  holds. (1) No test reaches the changed file by static imports alone, so only a literal `import()`
+  edge (`TJAA-V0-1180`) made it tested. (2) The naming module is one that `TJAA-V0-1185` or
+  `TJAA-V0-1186` made a source module. Without this rule those edges and classes would drop a test
+  that was selected before them. The unit states it as `carriesReads`; every other tested file keeps
+  the `AFP-V0-495` rule. A module that is itself loaded only by `import()` is carried too, which can
+  only add tests.
+  Limits: a workflow or shell script that starts Vitest with another config is not seen.
+  Evidence: `module_kinds_v15801_test.go`. Rollback: mark every `import(` call computed
+  (`1180`, `1181`); resolve only `.json` in `leafModules` (`1182`, `1183`); drop
+  `vitest_membership.go` (`1184` to `1186`). `1187` goes with the last of the others. A cached unit
+  gains the optional field `carriesReads`; no other persisted format changes.
+
+### Proposed amendment to TJAA-V0-005 and TJAA-V0-034 (V1-5801)
+
+Both accepted texts above stay as they are until the owner decides. `TJAA-V0-1180` and
+`TJAA-V0-1181` contradict one sentence of each, so acceptance would replace these sentences.
+
+In `TJAA-V0-005`, replace one sentence:
+
+- Old: "A dynamic `import` call MUST count as computed loading whatever whitespace or comments
+  separate `import` from its parenthesis, except as `TJAA-V0-034` scopes type-position import types
+  and literal text."
+- New: "A dynamic `import` call whose only argument is one quoted string literal MUST be an edge to
+  the module it names (`TJAA-V0-1180`). Every other dynamic `import` call MUST count as computed
+  loading, except as `TJAA-V0-034` scopes type-position import types and literal text. Whitespace
+  or comments between `import` and its parenthesis change neither answer."
+
+In `TJAA-V0-034`, replace one sentence:
+
+- Old: "Every other `import(` call, including any call in a `.js`/`.jsx`/`.mjs`/`.cjs` source and any
+  computed or template argument, MUST stay computed loading and raise `typescript:dynamic-import`."
+- New: "Every other `import(` call, in any source, is an edge when `TJAA-V0-1180` reads its one
+  literal argument, and otherwise, any computed or template argument included, MUST stay computed
+  loading and raise `typescript:dynamic-import`."
 
 ## Opt-in Playwright project profile
 
@@ -2328,6 +2404,11 @@ persisted; run-identity documents carrying `corvint-test-closure/0` digests are 
 | `TJAA-V0-1170`, `TJAA-V0-1171`, `TJAA-V0-1172` (V1-5844) | `TestSolutionConfigAliasNarrowsVitest_V1_5844`, `TestSolutionConfigReferences_V1_5844` in `vitest_aliases_v15844_test.go`; `typeScriptSolution`, `solutionAliases`, `typeScriptChainProgram`, `resolveMembers` in `solution_aliases.go` | proposed |
 | `TJAA-V0-1173`, `TJAA-V0-1174`, `TJAA-V0-1175`, `TJAA-V0-1176`, `TJAA-V0-1177` (V1-5844) | `TestVitestAliasRefusalsAreNamed_V1_5844`, `TestVitestAliasFallbacks_V1_5844` in `vitest_aliases_v15844_test.go`; `proveVitestAliases`, `readVitestAliases`, `compare` in `vitest_aliases.go` | proposed |
 | `TJAA-V0-1178`, `TJAA-V0-1179` (V1-5844) | `TestAliasConfigChangeKeepsSuite_V1_5844`, `TestVitestAliasFaultCheck_V1_5844` in `vitest_aliases_v15844_test.go` | proposed |
+| `TJAA-V0-1180`, `TJAA-V0-1181` (V1-5801) | `TestLiteralImportCallIsAnEdge_TJAAV01180` in `module_kinds_v15801_test.go`; `TestScanImportsSeparatesImportTypesAndLiteralTextFromDynamicImports`, `TestDynamicImportWithCommentBeforeParenthesisRaisesFrontier` in `typescript_test.go`; `scanImportCall`, `exactImportCall` in `typescript.go` | proposed |
+| `TJAA-V0-1182`, `TJAA-V0-1183` (V1-5801) | `TestAssetImportIsAnEdge_TJAAV01182` in `module_kinds_v15801_test.go`; `leafModules`, `leafStylesheet` in `source_proofs.go` | proposed |
+| `TJAA-V0-1184`, `TJAA-V0-1185` (V1-5801) | `TestStoryLeftOutByVitestIsAModule_TJAAV01185` in `module_kinds_v15801_test.go`; `readVitestMembership`, `leavesOut`, `storyOnly` in `vitest_membership.go` | proposed |
+| `TJAA-V0-1186` (V1-5801) | `TestPlaywrightDirectoryOwnsItsFiles_TJAAV01186` in `module_kinds_v15801_test.go`; `playwrightSoleTestDir`, `playwrightNoMatcherOwns`, `withoutVitest` in `vitest_membership.go` | proposed |
+| `TJAA-V0-1187` (V1-5801) | `TestReadsThroughNamingModuleStaySelected_TJAAV01187` in `module_kinds_v15801_test.go`; `carryLazyReads` in `typescript.go`; `testlessReaderUsers` in `internal/liveverify/affected/readers.go` | proposed |
 | `TJAA-V0-871` (V1-3612) | `TestJSXQuoteAfterLessThanIsALiteral_V13612` in `jsx_less_than_v13612_test.go` (a quoted type argument and a comparison after `<` build the edge; a quote after `>` in JSX text still raises `typescript:unparsed-source`) | experimental |
 | `TJAA-V0-622` (V1-5183) | `TestJSONModulePathsAreCandidateReads_TJAA_V0_622` in `json_module_tokens_test.go` (valid, invalid and escaped-slash config modules select the importing test for the fixture they name and not for a sibling); `jsonModuleTokens`, `mergeDataTokens`; the beamfall-web-data oracle case is recorded in `docs/build-log/2026-11-09-affprec2.md` as NOT_RUN on this host | experimental |
 | independent real-repository recall | 2026-08-29 build-log evidence | observed |

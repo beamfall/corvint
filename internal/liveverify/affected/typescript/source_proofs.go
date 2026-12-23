@@ -2,6 +2,7 @@
 package typescript
 
 import (
+	"encoding/json"
 	"errors"
 	"path"
 	"regexp"
@@ -105,19 +106,47 @@ func jsxTextApostrophe(clean string, offset int) bool {
 	return !jsxTextLoader.MatchString(clean[offset:])
 }
 
-// jsonModuleFiles lists, once and only when asked, the walked `.json` files of a source by their
-// exact names, so a case-insensitive disk cannot make a misspelled import look present.
-type jsonModuleFiles struct {
-	root  *affected.Source
-	names map[string]bool
+// leafAssets are the extensions of files that no bundler reads another repository file for: an
+// import of one evaluates to its address or its bytes (TJAA-V0-1182). A stylesheet is one only
+// when leafStylesheet proves it. WebAssembly, HTML and preprocessor sources are not in the list.
+var leafAssets = map[string]bool{
+	".png": true, ".jpg": true, ".jpeg": true, ".gif": true, ".svg": true, ".webp": true, ".avif": true, ".ico": true,
+	".bmp": true, ".woff": true, ".woff2": true, ".ttf": true, ".otf": true, ".eot": true, ".mp3": true, ".mp4": true,
+	".webm": true, ".wav": true, ".ogg": true, ".pdf": true,
+}
+
+// leafModules lists, once and only when asked, the walked data and asset files of a source by
+// their exact names, so a case-insensitive disk cannot make a misspelled import look present.
+// postCSS records that a PostCSS configuration was walked, whose plugins may make a stylesheet
+// read any file.
+type leafModules struct {
+	root    *affected.Source
+	names   map[string]bool
+	postCSS bool
+}
+
+func leafModuleName(name string) bool {
+	extension := path.Ext(name)
+	return extension == ".json" || extension == ".css" || leafAssets[extension]
+}
+
+// postCSSConfigName matches the files PostCSS loads its plugins from, a package.json aside.
+func postCSSConfigName(name string) bool {
+	return strings.HasPrefix(name, "postcss.config.") || strings.HasPrefix(name, ".postcssrc")
+}
+
+// bundlerConfigName matches the configurations that may hold PostCSS plugins of their own.
+func bundlerConfigName(name string) bool {
+	return prefixedConfig(name, "vite.config") || prefixedConfig(name, "vitest.config") || prefixedConfig(name, "vitest.workspace")
 }
 
 // resolves reports whether the relative specifier ref in owner names exactly one walked `.json`
-// file (AFP-V0-904). The importer already holds that path as a path token (TJAA-V0-126), which
-// is the edge: a change to the file selects the importer and what reaches it. A file the walk
-// does not list, one a hold excludes and one whose candidates are not certified do not resolve.
-func (files *jsonModuleFiles) resolves(owner, ref string) bool {
-	if strings.ContainsAny(ref, "?#") || path.Ext(ref) != ".json" {
+// file (AFP-V0-904) or leaf asset (TJAA-V0-1182). The importer already holds that path as a path
+// token (TJAA-V0-126), which is the edge: a change to the file selects the importer and what
+// reaches it. A file the walk does not list, one a hold excludes and one whose candidates are not
+// certified do not resolve.
+func (files *leafModules) resolves(owner, ref string) bool {
+	if strings.ContainsAny(ref, "?#") || !leafModuleName(ref) {
 		return false
 	}
 	candidate := path.Clean(path.Join(path.Dir(owner), ref))
@@ -126,17 +155,106 @@ func (files *jsonModuleFiles) resolves(owner, ref string) bool {
 	}
 	if files.names == nil {
 		files.names = map[string]bool{}
-		listed, err := files.root.Files(affected.ByName(func(name string) bool { return path.Ext(name) == ".json" }))
+		listed, err := files.root.Files(affected.ByName(func(name string) bool {
+			return leafModuleName(name) || postCSSConfigName(name) || bundlerConfigName(name)
+		}))
 		if err != nil {
 			return false
 		}
 		for _, name := range listed {
 			files.names[name] = true
+			files.postCSS = files.postCSS || files.configuresPostCSS(name)
 		}
 	}
 	if excluded := files.root.HeldIgnored(); !files.names[candidate] || excluded != nil && excluded(candidate) {
 		return false
 	}
+	if path.Ext(candidate) == ".css" && (files.postCSS || !files.leafStylesheet(candidate)) {
+		return false
+	}
 	_, bounded := foreignModuleCandidates(files.root, candidate)
 	return !bounded
+}
+
+// configuresPostCSS reports whether name may configure PostCSS plugins: a PostCSS config, a
+// package.json with a `postcss` key, a bundler config that spells the word, or one of the last
+// two that cannot be read.
+func (files *leafModules) configuresPostCSS(name string) bool {
+	base := path.Base(name)
+	if postCSSConfigName(base) {
+		return true
+	}
+	if base != "package.json" && !bundlerConfigName(base) {
+		return false
+	}
+	body, err := files.root.Read(name)
+	if err != nil {
+		return true
+	}
+	if bundlerConfigName(base) {
+		return strings.Contains(strings.ToLower(string(body)), "postcss") || strings.Contains(string(body), "\\")
+	}
+	var manifest map[string]json.RawMessage
+	if json.Unmarshal(body, &manifest) != nil {
+		return true
+	}
+	_, declared := manifest["postcss"]
+	return declared
+}
+
+var (
+	cssAtRule = regexp.MustCompile(`@[^\s({;"']*`)
+	// cssReads matches the constructs that make a bundler or a CSS module load another file.
+	cssReads = regexp.MustCompile(`(?i)\\|\b(?:url|image|image-set|src|theme)\s*\(|:import\b|\bcomposes\b`)
+)
+
+// leafAtRules are the at-rules that only group, name or describe declarations of their own file.
+var leafAtRules = map[string]bool{
+	"@media": true, "@supports": true, "@keyframes": true, "@-webkit-keyframes": true, "@font-face": true, "@layer": true,
+	"@container": true, "@property": true, "@starting-style": true, "@page": true, "@counter-style": true, "@scope": true,
+}
+
+// leafStylesheet reports whether a stylesheet names no other file (TJAA-V0-1183): every at-rule
+// is in leafAtRules and no function, module rule or escape in it can load one.
+func (files *leafModules) leafStylesheet(name string) bool {
+	body, err := files.root.Read(name)
+	if err != nil || !utf8.Valid(body) {
+		return false
+	}
+	clean, closed := withoutCSSComments(string(body))
+	if !closed || cssReads.MatchString(clean) {
+		return false
+	}
+	for _, rule := range cssAtRule.FindAllString(clean, -1) {
+		if !leafAtRules[strings.ToLower(rule)] {
+			return false
+		}
+	}
+	return true
+}
+
+// withoutCSSComments blanks every comment outside a string and reports whether all of them close.
+func withoutCSSComments(body string) (string, bool) {
+	var clean strings.Builder
+	quote := byte(0)
+	for index := 0; index < len(body); index++ {
+		character := body[index]
+		if quote == 0 && strings.HasPrefix(body[index:], "/*") {
+			length := strings.Index(body[index+2:], "*/")
+			if length < 0 {
+				return "", false
+			}
+			clean.WriteByte(' ')
+			index += length + 3
+			continue
+		}
+		switch {
+		case quote == 0 && (character == '"' || character == '\''):
+			quote = character
+		case character == quote || character == '\n' || character == '\r' || character == '\f':
+			quote = 0
+		}
+		clean.WriteByte(character)
+	}
+	return clean.String(), true
 }

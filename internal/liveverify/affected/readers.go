@@ -231,7 +231,9 @@ func globMatches(glob string, parts []string) bool {
 // with no selection and no unknown, so this only adds; witnesses already in
 // reached are kept. It returns every unit it traversed, which therefore is no
 // terminal selection whatever witness it keeps (AFP-V0-560), and every unit the
-// traversal expands joins followed (AFP-V0-581).
+// traversal expands joins followed (AFP-V0-581). A path whose owner carries reads
+// counts as untested here, and a reader that carries reads is carried for every
+// dirty path it names (TJAA-V0-1187).
 func (graph *Graph) testlessReaderUsers(reached map[string]Witness, dirty []string, followed map[string]bool) map[string]bool {
 	testless := func(id string) bool {
 		witness := reached[id]
@@ -241,28 +243,35 @@ func (graph *Graph) testlessReaderUsers(reached map[string]Witness, dirty []stri
 		reader := witness.Kind == WitnessPathLiteralReader || witness.Kind == WitnessPathGlobReader || witness.Kind == WitnessDirectSource && graph.goCommentOnly[witness.DirtyPath]
 		return reader && witness.ViaLength() == 1 && witness.viaHead() == id && len(graph.units[id].Tests) == 0
 	}
-	found := false
+	found, carrier := false, false
 	for id := range reached {
-		if found = testless(id); found {
-			break
+		if testless(id) {
+			found = true
+			carrier = carrier || graph.units[id].CarriesReads
 		}
 	}
 	paths := make([]string, 0, len(dirty))
 	for _, path := range dirty {
-		if owner, owned := graph.owner[path]; !owned || graph.untested(owner) || graph.goCommentOnly[path] || strings.HasPrefix(owner, "go:") && hiddenPackagePath(path) {
+		if owner, owned := graph.owner[path]; !owned || graph.untested(owner) || graph.units[owner].CarriesReads || graph.goCommentOnly[path] || strings.HasPrefix(owner, "go:") && hiddenPackagePath(path) {
 			paths = append(paths, path)
 		}
 	}
-	if len(paths) == 0 {
-		return nil
-	}
 	start := make(map[string]Witness)
-	if found {
+	if found && len(paths) != 0 {
 		named := make(map[string]Witness)
 		graph.readers(named, paths)
 		for id, witness := range named {
 			if testless(id) {
 				start[id] = witness
+			}
+		}
+	}
+	if carrier {
+		named := make(map[string]Witness)
+		graph.readers(named, dirty)
+		for id, witness := range named {
+			if graph.units[id].CarriesReads && testless(id) {
+				addWitness(start, id, witness)
 			}
 		}
 	}
@@ -274,6 +283,13 @@ func (graph *Graph) testlessReaderUsers(reached map[string]Witness, dirty []stri
 	graph.scopedReadersOf(scoped, read)
 	for id, witness := range scoped {
 		if !followed[id] && len(graph.units[id].Tests) == 0 {
+			addWitness(start, id, witness)
+		}
+	}
+	carriers := make(map[string]Witness)
+	graph.scopedReadersOf(carriers, slices.DeleteFunc(slices.Clone(dirty), func(path string) bool { return path == ReadScopesPath }))
+	for id, witness := range carriers {
+		if graph.units[id].CarriesReads && !followed[id] && len(graph.units[id].Tests) == 0 {
 			addWitness(start, id, witness)
 		}
 	}

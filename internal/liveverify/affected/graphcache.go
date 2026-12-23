@@ -239,6 +239,8 @@ type cachedUnit struct {
 
 	// ExecConsumerRuns pins declared root argv by consumer file (AZU-V0-007).
 	ExecConsumerRuns map[string][]string `json:"execConsumerRuns,omitempty"`
+
+	CarriesReads bool `json:"carriesReads,omitempty"`
 }
 
 type cachedStamp struct {

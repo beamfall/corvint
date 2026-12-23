@@ -64,7 +64,7 @@ func (Language) CrossLanguageFrontiers() []string {
 // FrontierDirection classifies each reason by where its hidden edge starts
 // (AZU-V0-003, AZU-V0-008; TJAA-V0-1161). OUTBOUND reasons start at a
 // reference in the site's own file: an unresolved relative import, an
-// undeclared bare import, a dynamic `import()` or `require()`. An executable
+// undeclared bare import, a computed `import()` or `require()`. An executable
 // configuration value the plugin could not evaluate (a `testMatch`, `include`,
 // `specPattern` or `globalSetup` whose collected files or loaded module are
 // unknown) is DISCOVERY: outbound, but it also decides which files below the

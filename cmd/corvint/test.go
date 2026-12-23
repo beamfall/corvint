@@ -1011,7 +1011,11 @@ func testPlanScope(input *sessiontest.Input, receipt affectedReceipt, plan gates
 	for _, entry := range receipt.Plan.Unknown {
 		input.Unknown = append(input.Unknown, sessiontest.Unknown{Detail: entry.Detail, Reason: entry.Reason, Hint: entry.Hint})
 	}
-	input.Universe, input.Excluded = testGoUniverse(graph, testKeepsOutsideModule(root, receipt.Plan, input.Declared.GoEnv))
+	keep := testKeepsOutsideModule(root, receipt.Plan, input.Declared.GoEnv)
+	if input.Declared.GoDefault {
+		keep = testReleasesUnboundedOutsideModule(input, root, receipt.Plan, graph, keep)
+	}
+	input.Universe, input.Excluded = testGoUniverse(graph, keep)
 	input.GoSelection = testGoSelection(plan, receipt.Plan.Dirty, input.Unknown, input.Universe, root, index)
 	input.SwiftWholePackages = testSwiftWholePackages(graph)
 }
@@ -1304,6 +1308,48 @@ func testKeepsOutsideModule(root string, plan affected.Plan, goEnv []string) fun
 	return func(id string) bool {
 		return manifest || slices.ContainsFunc(plan.Selected, func(selection affected.Selection) bool { return selection.UnitID == id }) || !moduleMode()
 	}
+}
+
+// testReleasesUnboundedOutsideModule removes from input each selected package
+// outside every module that only its own unbounded read selects, and from
+// keep the hold of that selection (STR-V0-8766): the go command, proven to be
+// in module mode, lists no such package, so no Go run could include it. A
+// package any path of the change names, by any other witness or by a dirty
+// path below its directory, keeps its selection and the full Go plan. The
+// module-path entry leaves input only when no selected package still raises
+// it. A repository that declares its Go run keeps every one (testPlanScope).
+func testReleasesUnboundedOutsideModule(input *sessiontest.Input, root string, plan affected.Plan, graph *affected.Graph, keep func(id string) bool) func(id string) bool {
+	outside, released := 0, map[string]bool{}
+	unselected := plan
+	unselected.Selected = nil
+	unlisted := testKeepsOutsideModule(root, unselected, input.Declared.GoEnv)
+	for _, selection := range plan.Selected {
+		unit, known := graph.Unit(selection.UnitID)
+		directory, isGo := strings.CutPrefix(selection.UnitID, "go:")
+		if !isGo || !known || !golang.OutsideModuleUnit(unit) {
+			continue
+		}
+		outside++
+		below := slices.ContainsFunc(plan.Dirty, func(dirty string) bool {
+			return directory == "." || strings.HasPrefix(dirty, directory+"/")
+		})
+		if selection.Witness.Kind == affected.WitnessUnboundedReader && !below && !unlisted(selection.UnitID) {
+			released[selection.UnitID] = true
+		}
+	}
+	if len(released) == 0 {
+		return keep
+	}
+	input.Selected = slices.DeleteFunc(input.Selected, func(id string) bool { return released[id] })
+	for id := range released {
+		delete(input.SelectedTests, id)
+	}
+	if len(released) == outside && !slices.Contains(graph.Frontier(), golang.FrontierModulePath) {
+		input.Unknown = slices.DeleteFunc(input.Unknown, func(entry sessiontest.Unknown) bool {
+			return entry.Reason == affected.UnknownLanguageFrontier && entry.Detail == golang.FrontierModulePath
+		})
+	}
+	return func(id string) bool { return !released[id] && keep(id) }
 }
 
 // testGoModuleMode reports whether the go command that would run the tests

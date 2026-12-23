@@ -294,8 +294,8 @@ func TestVitestAliasFallbacks_V1_5844(t *testing.T) {
 		t.Errorf("vite.config alias: path alias sites %q, want none", raised)
 	}
 	root = solutionRepository(t, map[string]string{
-		"src/lib/word.ts": "import '@/word.css';\nexport const word = 'w';\n",
-		"src/word.css":    ".word { color: red }\n",
+		"src/lib/word.ts": "import '@/word.scss';\nexport const word = 'w';\n",
+		"src/word.scss":   ".word { color: red }\n",
 	})
 	frontier := aliasSites(t, root)
 	if raised := joinSites(frontier, FrontierPathAlias); raised != "" {

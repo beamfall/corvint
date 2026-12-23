@@ -314,6 +314,9 @@ type digestUnit struct {
 
 	// ExecConsumerRuns pins declared root argv by consumer file (AZU-V0-007).
 	ExecConsumerRuns map[string][]string `json:"execConsumerRuns,omitempty"`
+
+	// CarriesReads is part of the digest when set (TJAA-V0-1187).
+	CarriesReads bool `json:"carriesReads,omitzero"`
 }
 
 // Build composes one graph from every supplied language plugin.
@@ -1157,6 +1160,7 @@ func projectUnit(unit Unit) digestUnit {
 		Callers:              unit.Callers,
 		ExecConsumers:        unit.ExecConsumers,
 		ExecConsumerRuns:     unit.ExecConsumerRuns,
+		CarriesReads:         unit.CarriesReads,
 		ImportGraphReads:     unit.ImportGraphReads,
 		ImportGraphReadsAll:  unit.ImportGraphReadsAll,
 		// AFP-V0-9010.

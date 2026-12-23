@@ -960,6 +960,21 @@ two requirements make its version name its content and make each receipt carry i
   `internal/sessiontest`.
   Rollback: as STR-V0-8760; the tier returns to `full`.
 
+- `STR-V0-8766`: (proposed 2026-12-22; V1-5801; delivery experimental; amends AFP-V0-901) When the
+  repository declares no Go run, `corvint test` SHALL leave a package outside every module
+  (AFP-V0-900) out of the plan and the full Go universe although the plan selects it, and SHALL
+  name it on an `EXCLUDED` line, when its own unbounded read is the only thing that selects it, no
+  changed path is at or below its directory, the change touches no `go.mod` or `go.work`, and the
+  go command is in module mode. `go list ./...` lists no such package, so no Go run could include
+  it. `go:module-path-unresolved` SHALL leave the test plan only when every selected package
+  outside a module is left out this way and the language has no such entry of its own.
+  Non-goals: running that package; bounding what it reads; the plan of `corvint affected`, which
+  still names it. Failure modes: a test that only another command runs is stated as excluded, not
+  as passed; a declared Go run keeps the package and the full plan.
+  Acceptance evidence: `TestSTRV08766UnboundedModulelessGoTestIsLeftOut` and
+  `TestSTRV08766ReachedModulelessGoTestStaysFull` in `cmd/corvint`.
+  Rollback: drop `testReleasesUnboundedOutsideModule`.
+
 - `STR-V0-8741`: (proposed 2026-12-22; V1-5598; delivery experimental; amends `RNC-V1-013`) The
   `RNC-V1-013` scenario of an adopter repository that has only the old file SHALL gain one outcome:
   `corvint test` names the ignored file and the exact migration (`STR-V0-8740`). The file stays
@@ -1327,6 +1342,7 @@ CI immediately (AFP-V0-030). Removing the command removes no other capability.
 | STR-V0-8763 | `FileSelection` in `internal/jstestreceipt/receipt.go` | `internal/jstestprovider/unit_files_test.go` TestSTRV08760RunsOnlyTheNamedFiles, TestSTRV08760WithoutTheFlagRunsTheSuite |
 | STR-V0-8764 | `providerResult` in `internal/sessiontest/provider_files.go`; `Invocation` in `run.go` | `internal/sessiontest/provider_files_test.go` TestSTRV08764SelectionOutcomes, TestSTRV08764FullRunTimeIsNotTheFilesTime |
 | STR-V0-8765 | `selectedTier` in `internal/sessiontest/effect.go` | `internal/sessiontest/provider_files_test.go` TestSTRV08765IncompleteSelectionRunsTheDeclaredCommand |
+| STR-V0-8766 | `testReleasesUnboundedOutsideModule` in `cmd/corvint/test.go` | `cmd/corvint/outside_module_strv08766_unix_test.go` TestSTRV08766UnboundedModulelessGoTestIsLeftOut, TestSTRV08766ReachedModulelessGoTestStaysFull |
 | STR-V0-8741 | as STR-V0-8740 | as STR-V0-8740 |
 | STR-V0-8742 | as STR-V0-8740 | as STR-V0-8740 |
 | STR-V0-5802 | `internal/sessiontest/gouniverse.go`; `Runner.confirmUniverse`, `Runner.Execute` and `Finish` in `internal/sessiontest/run.go`; `Verify` in `internal/sessiontest/verify.go`, both through `untestedGo`; `testWriteReceipt` and `runTestVerifyShards` in `cmd/corvint/test.go`; `receiptOutcomes` in `internal/runevidence/record.go` | `internal/sessiontest/excluded_packages_unix_test.go` TestSTRV05802ExcludedPackagesDoNotEndTheRun, TestSTRV05802OnlyExcludedUnits, TestSTRV05802OnlyExcludedUnitsPerShard, TestSTRV05802DeclaredGoSuite, TestSTRV05802DeclaredGoSuiteWithoutPackages, TestSTRV05802DeclaredTagsDecideTheExclusion, TestSTRV05802OtherDifferencesStillRefuse (real `go`); `cmd/corvint/test_excluded_packages_unix_test.go` TestSTRV05802CLIExcludedPackage (bound run, receipt, verify-shards), TestSTRV05802CLIFullRunTestsNothing, TestSTRV05802CLIVerifyListsReceiptExclusions; `internal/runevidence/store_test.go` TestRVDV1006RowsFromBothProfiles (never a pass) |

@@ -8271,6 +8271,7 @@ STR-V0-8762	docs/specs/session-test-runner-v0.md	(proposed 2026-12-22; V1-5270; 
 STR-V0-8763	docs/specs/session-test-runner-v0.md	(proposed 2026-12-22; V1-5270; delivery experimental) A provider receipt of a	unrecorded	-
 STR-V0-8764	docs/specs/session-test-runner-v0.md	(proposed 2026-12-22; V1-5270; delivery experimental; amends STR-V0-8704) The	unrecorded	-
 STR-V0-8765	docs/specs/session-test-runner-v0.md	(proposed 2026-12-22; V1-5270; delivery experimental) A complete TypeScript	unrecorded	-
+STR-V0-8766	docs/specs/session-test-runner-v0.md	(proposed 2026-12-22; V1-5801; delivery experimental; amends AFP-V0-901) When th	unrecorded	-
 STR-V0-8741	docs/specs/session-test-runner-v0.md	(proposed 2026-12-22; V1-5598; delivery experimental; amends `RNC-V1-013`) The	unrecorded	-
 STR-V0-8742	docs/specs/session-test-runner-v0.md	(proposed 2026-12-22; V1-5598; delivery experimental; amends `ADS-V0-802`) The	unrecorded	-
 STR-V0-5802	docs/specs/session-test-runner-v0.md	(proposed 2026-12-21; V1-5802; delivery experimental; amends STR-V0-009 and the	unrecorded	-
@@ -9544,6 +9545,14 @@ TJAA-V0-1176	docs/specs/typescript-javascript-affected-adapter-v0.md	(proposed; 
 TJAA-V0-1177	docs/specs/typescript-javascript-affected-adapter-v0.md	(proposed; V1-5844) When a Vitest config is not proven the adapter MUST keep	unrecorded	-
 TJAA-V0-1178	docs/specs/typescript-javascript-affected-adapter-v0.md	(proposed; V1-5844) A change to an alias config, a config it references or	unrecorded	-
 TJAA-V0-1179	docs/specs/typescript-javascript-affected-adapter-v0.md	(proposed; V1-5844) A fault check MUST hold the narrowed selection against an	unrecorded	-
+TJAA-V0-1180	docs/specs/typescript-javascript-affected-adapter-v0.md	(proposed; V1-5801) `import('./x')` whose only argument is one quoted string	unrecorded	-
+TJAA-V0-1181	docs/specs/typescript-javascript-affected-adapter-v0.md	(proposed; V1-5801) Every other `import(` call MUST stay computed loading: a	unrecorded	-
+TJAA-V0-1182	docs/specs/typescript-javascript-affected-adapter-v0.md	(proposed; V1-5801; amending `AFP-V0-904`) A relative import of an image, font,	unrecorded	-
+TJAA-V0-1183	docs/specs/typescript-javascript-affected-adapter-v0.md	(proposed; V1-5801; amending `AFP-V0-904`) A relative import of a `.css` file MU	unrecorded	-
+TJAA-V0-1184	docs/specs/typescript-javascript-affected-adapter-v0.md	(proposed; V1-5801) The adapter MAY conclude that Vitest collects no test from a	unrecorded	-
+TJAA-V0-1185	docs/specs/typescript-javascript-affected-adapter-v0.md	(proposed; V1-5801) A `.stories.` module that imports no test runner and that	unrecorded	-
+TJAA-V0-1186	docs/specs/typescript-javascript-affected-adapter-v0.md	(proposed; V1-5801) Below the `testDir` of the one nearest Playwright config, a	unrecorded	-
+TJAA-V0-1187	docs/specs/typescript-javascript-affected-adapter-v0.md	(proposed; V1-5801; amending `AFP-V0-495`) A test-less module that names a	unrecorded	-
 URE-V0-001	docs/specs/unplanned-read-events-v0.md	`Classify(packetPaths, toolName, toolInput, root)` MUST return an `Event` for a	unrecorded	-
 URE-V0-002	docs/specs/unplanned-read-events-v0.md	The recognized tools are `Read` (`file_path`), `Grep` and `Glob` (`path`), and	unrecorded	-
 URE-V0-003	docs/specs/unplanned-read-events-v0.md	`Append(root, event)` MUST be a no-op returning `nil` unless the opt-in marker	unrecorded	-

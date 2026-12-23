@@ -1,4 +1,4 @@
-# Web aliases and Vitest file selection (V1-5844, V1-5270)
+# Web aliases and Vitest file selection (V1-5844, V1-5270, V1-5801)
 
 ## V1-5844: aliases
 
@@ -62,7 +62,7 @@ No measured merge runs fewer tests yet, because other reasons still keep the sui
   `globalSetup` of its Playwright config. A reader of a literal `include` exists but is switched off
   until its fault reports are in (SLF-V1-006), so it stays off here.
 - The web repository's Vitest config has plugins, so its alias stays unproven and is named.
-- None of these is both small and enough to drop the suite on its own, so none is changed here.
+- None of these drops the suite on its own. V1-5801 below takes them up by counterfactual.
 
 ## V1-5270: only the selected Vitest files
 
@@ -133,3 +133,80 @@ The other counts of the table above are unchanged. What keeps each repository wi
 
 `TestProvenAliasKeepsJSXTextUnknown_V1_5844` checks that a proven alias does not clear the new
 unknown, in an importer and in a Vitest config.
+
+## V1-5801: which unknowns keep the whole suite
+
+### Counterfactual
+
+A throwaway build could drop chosen kinds of unknown from a plan. Each measured merge was planned
+with all kinds dropped, with each kind dropped alone and with each kind left alone.
+
+- **Core, four merges:** one Vitest kind left over is enough to keep the suite, and all eight kinds
+  occur in the repository. Two of the merges also select files with no known runner. A fifth merge
+  has no web change at all and a sixth is whole because it changes a file no graph owns.
+- **Web, one merge of six:** only the Go test outside a module decides it. Four others are whole
+  because they change a file no graph owns, and the last for that and for its Go test.
+- **Web, the one-file change of criterion 4:** all TypeScript kinds decide together. Without them
+  it selects 18 units, ten of them Vitest files.
+- **Every merge** also needs a committed test inventory (`TIV-V1-006`), which neither repository
+  has. Core also needs a Vitest provider declaration.
+
+### Decisions
+
+- **A literal `import()` is an edge** (`TJAA-V0-1180`, `1181`). Two accepted sentences say
+  otherwise. They stay as they are, with a proposed amendment beside them.
+- **Images, fonts and self-contained style sheets are edges** (`TJAA-V0-1182`, `1183`). A sheet that
+  names another file, or that a PostCSS config may rewrite, keeps its unknown: resolving it would
+  hide the file it names.
+- **Reading `test.include` to tell that a path is no Vitest test does not turn on SLF-V1-006.** That
+  switch lets a literal config close its own unknown. Here the unknown stays raised, and the list
+  only decides whether a story or a browser test is claimed by Vitest (`TJAA-V0-1184` to `1186`).
+- **The Go rule belongs to `corvint test`, not to the graph** (`STR-V0-8766`). The package reads
+  paths named by its environment, so the graph is right to select it for every change. But the
+  repository has no `go.mod`, declares no Go run, and `go list ./...` cannot list the package. A run
+  that could never include it need not become the full run because of it. The plan names it as
+  excluded. A changed path in its directory, or any other reason to select it, keeps the full run.
+- **New edges must not drop a test** (`TJAA-V0-1187`). The first measurement lost two tests in one
+  merge. A module without tests names the changed file in a string, and its users were followed only
+  while no test reached that file. A literal `import()` edge now reached it. The unit carries a mark
+  that keeps the old answer. Stories and helpers that are no longer tests carry the same mark.
+- `SLF-V1-005` and `SLF-V1-006` stay off, so `executable-config-unresolved` stays in both
+  repositories. `unparsed-source`, undeclared bare imports and computed loading also stay.
+
+### Measurement
+
+The same twelve merges and the one-line edit, planned by the build before and after this ticket.
+"Whole" means the full web suite runs. The last column assumes a current inventory, and for core
+also a Vitest provider. Counts are selected test files.
+
+| Case | Before | After | With an inventory |
+|---|---|---|---|
+| core 7ac935a8e | whole, Vitest 1 | whole, Vitest 1 | whole |
+| core b80fac448 | whole, Vitest 10, Playwright 5, unknown 18 | whole, Vitest 10, Playwright 20, unknown 1 | whole |
+| core 02c3b6be7 | whole, no web test | whole, no web test | no web run, before and after |
+| core 7be0e4f78 | whole, no web test | whole, no web test | whole |
+| core 89deab6c8 | whole, Vitest 1 | whole, Vitest 1 | whole |
+| core 252fafca4 | whole, Vitest 320, Playwright 5, unknown 46 | whole, Vitest 322, Playwright 22, unknown 1 | whole |
+| web a6ed2d0 | whole, Vitest 18 | whole, Vitest 18 | whole |
+| web 3500c8c | whole, Vitest 70, Node 1 | whole, Vitest 70, Node 1 | whole |
+| web 1b8b76d | whole, Vitest 5 | whole, Vitest 5 | **5 Vitest files**, whole before |
+| web f36c1f7 | whole, Vitest 5 | whole, Vitest 5 | whole |
+| web 18f81c2 | whole, Vitest 12 | whole, Vitest 12 | whole |
+| web a5b5b83 | whole, Vitest 16 | whole, Vitest 16 | whole |
+| web a5b5b83, one-line edit | whole, Vitest 152, Node 1 | whole, Vitest 152, Node 1 | whole |
+
+What still decides, after this ticket:
+
+- core 7ac935a8e, b80fac448, 89deab6c8 and 252fafca4: seven kinds; `test-runner-ambiguous` is gone.
+- core 7be0e4f78 and web a6ed2d0, f36c1f7, 18f81c2 and a5b5b83: a changed file no graph owns, which
+  runs every test by an owner decision (RNC-V1-004). For the web ones the Go test decided too.
+- web 3500c8c: its Go package is reached by more than its own reads, and it changes unowned files.
+- the one-line edit: `executable-config-unresolved`, `path-alias-unresolved` and `unparsed-source`.
+  152 Vitest files are selected because the open unknowns reach them, not because they import it.
+
+One of twelve merges narrows, and only once its repository commits an inventory. No merge lost a
+test: the units that left the core plans are stories and Playwright helpers, which hold no test.
+
+A real Vitest 3.2.4 ran once through a narrowed `corvint test` in a neutral repository with a Go
+test outside every module. The change was to a page that one test reaches by a literal `import()`.
+The runner got that one file, `src/route.test.ts`; the unrelated test file did not run.

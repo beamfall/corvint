@@ -14,6 +14,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"maps"
 	"path"
 	"regexp"
 	"runtime"
@@ -113,6 +114,10 @@ type observation struct {
 	// pathGlobs are the anchored membership globs of the module's expanded glob calls
 	// (SLF-V1-003): a path added or removed under one reselects it.
 	pathGlobs []string
+	// lazyRefs are the refs only a literal `import()` call loads, and carriesReads marks a module
+	// that a test's name no longer makes a test (TJAA-V0-1187).
+	lazyRefs     []string
+	carriesReads bool
 }
 
 type config struct {
@@ -537,6 +542,7 @@ func (language Language) observe(root *affected.Source, resolveAliases bool) (af
 	sort.Slice(configs, func(left, right int) bool { return configs[left].path < configs[right].path })
 	sort.Slice(scopes, func(left, right int) bool { return scopes[left].directory < scopes[right].directory })
 	observations := make([]observation, 0, len(owned))
+	vitestTests := readVitestMembership(root, files, configs, bodies)
 	scans := scanOwned(owned, bodies)
 	for offset, relative := range owned {
 		body, readable := bodies[relative]
@@ -590,10 +596,11 @@ func (language Language) observe(root *affected.Source, resolveAliases bool) (af
 		if scan.unresolved >= 0 {
 			frontier.at(FrontierScanUnresolved, relative, body, scan.unresolved)
 		}
-		observation := classify(relative, body, scan.refs, configs, scopes, sites, frontier)
+		observation := classify(relative, body, scan.refs, configs, scopes, vitestTests, sites, frontier)
 		observation.refs = scan.refs
 		observation.body = body
 		observation.pathGlobs = pathGlobs
+		observation.lazyRefs = scan.lazyRefs
 		observations = append(observations, observation)
 	}
 	for _, config := range configs {
@@ -830,7 +837,7 @@ func buildResult(observations []observation, configs []config, scopes []packageS
 			continue
 		}
 		id := unitID(observation.runner, observation.path)
-		unit := affected.Unit{ID: id}
+		unit := affected.Unit{ID: id, CarriesReads: observation.carriesReads}
 		unit.PathTokens, unit.PathTokensBounded = sourcePathTokens(observation.path, observation.body, nil)
 		unit.PathTokensBounded = unit.PathTokensBounded || observation.aliasBounded
 		if unit.PathTokensBounded {
@@ -877,20 +884,28 @@ func buildResult(observations []observation, configs []config, scopes []packageS
 
 	packages := newWorkspace(scopes, units)
 	mocks := manualMocks(pathToID)
-	jsonFiles := &jsonModuleFiles{root: root}
+	leaves := &leafModules{root: root}
+	lazy := lazyRefsByUnit(observations, pathToID)
+	eager := make(map[string]map[string]bool, len(units))
 	for index := range units {
 		unit := &units[index]
 		edges := make(map[string]bool)
+		static := make(map[string]bool)
 		owner := firstPath(*unit)
 		resolved := make(map[string]bool)
 		for ref := range refs[unit.ID] {
-			if !packages.link(ref, edges) {
+			loaded := make(map[string]bool)
+			if !packages.link(ref, loaded) {
 				site, token := unitRefSite(*unit, sites, ref)
 				frontier.raiseToken(FrontierPathAlias, site, token)
 			}
 			target, local, unresolved := resolveImport(owner, ref, pathToID, root.HeldIgnored())
 			if target != "" && target != unit.ID {
-				edges[target] = true
+				loaded[target] = true
+			}
+			maps.Copy(edges, loaded)
+			if !lazy[unit.ID][ref] {
+				maps.Copy(static, loaded)
 			}
 			if target != "" {
 				resolved[ref] = true
@@ -908,7 +923,7 @@ func buildResult(observations []observation, configs []config, scopes []packageS
 					unit.PathTokensBounded = unit.PathTokensBounded || bounded
 				}
 			}
-			if local && unresolved && !jsonFiles.resolves(owner, ref) {
+			if local && unresolved && !leaves.resolves(owner, ref) {
 				site, token := unitRefSite(*unit, sites, ref)
 				frontier.raiseToken(FrontierUnresolvedImport, site, token)
 			}
@@ -919,20 +934,86 @@ func buildResult(observations []observation, configs []config, scopes []packageS
 		}
 		for configPath := range direct[unit.ID] {
 			if target := pathToID[configPath]; target != "" && target != unit.ID {
-				edges[target] = true
+				edges[target], static[target] = true, true
 			}
 		}
 		// SLF-V1-004: an importer of a module, or of a bare package, also reads its manual mock.
 		mocks.add(owner, refs[unit.ID], edges, unit.ID)
-		unit.Imports = sortedKeys(edges)
+		unit.Imports, eager[unit.ID] = sortedKeys(edges), static
 		if !unit.PathTokensBounded {
 			unresolvedSpecifierTokens(unit, sites, resolved)
 		}
 		mergeDataTokens(unit, dataTokens[unit.ID])
 	}
 	units = append(units, packages.built()...)
+	carryLazyReads(units, eager)
 	sort.Slice(units, func(left, right int) bool { return units[left].ID < units[right].ID })
 	return affected.Result{Units: units, Frontier: sortedKeys(frontier)}
+}
+
+// lazyRefsByUnit returns, for each unit, the final references that only a literal `import()` call
+// loads. When an alias rewrote one of them, every reference of the module counts as lazy.
+func lazyRefsByUnit(observations []observation, pathToID map[string]string) map[string]map[string]bool {
+	lazy := make(map[string]map[string]bool)
+	for _, observation := range observations {
+		refs := observation.lazyRefs
+		if slices.ContainsFunc(refs, func(ref string) bool { return !containsString(observation.refs, ref) }) {
+			refs = observation.refs
+		}
+		if len(refs) == 0 {
+			continue
+		}
+		id := pathToID[observation.path]
+		if lazy[id] == nil {
+			lazy[id] = make(map[string]bool)
+		}
+		for _, ref := range refs {
+			lazy[id][ref] = true
+		}
+	}
+	return lazy
+}
+
+// carryLazyReads marks the units a test reaches only through a literal `import()` call
+// (TJAA-V0-1187). Before TJAA-V0-1180 no test reached them, so a test-less module that names one
+// in a literal was followed to its own tests; the mark keeps that.
+func carryLazyReads(units []affected.Unit, eager map[string]map[string]bool) {
+	byID := make(map[string]*affected.Unit, len(units))
+	for index := range units {
+		byID[units[index].ID] = &units[index]
+	}
+	reach := func(follow func(*affected.Unit) []string) map[string]bool {
+		seen := make(map[string]bool)
+		var queue []string
+		for id, unit := range byID {
+			if len(unit.Tests) != 0 {
+				seen[id] = true
+				queue = append(queue, id)
+			}
+		}
+		for len(queue) != 0 {
+			unit := byID[queue[0]]
+			queue = queue[1:]
+			for _, target := range follow(unit) {
+				if byID[target] != nil && !seen[target] {
+					seen[target] = true
+					queue = append(queue, target)
+				}
+			}
+		}
+		return seen
+	}
+	static := reach(func(unit *affected.Unit) []string {
+		if targets, scanned := eager[unit.ID]; scanned {
+			return sortedKeys(targets)
+		}
+		return unit.Imports
+	})
+	for id := range reach(func(unit *affected.Unit) []string { return unit.Imports }) {
+		if !static[id] {
+			byID[id].CarriesReads = true
+		}
+	}
 }
 
 // unresolvedSpecifierTokens recomputes a single-module unit's path tokens without the literal
@@ -971,11 +1052,19 @@ func unitRefSite(unit affected.Unit, sites sourceSites, ref string) (string, str
 	return firstPath(unit), sites.spelling(firstPath(unit), ref)
 }
 
-func classify(relative, body string, refs []string, configs []config, scopes []packageScope, sites sourceSites, frontier frontierSet) observation {
+func classify(relative, body string, refs []string, configs []config, scopes []packageScope, vitestTests *vitestMembership, sites sourceSites, frontier frontierSet) observation {
 	observation := observation{path: relative}
 	explicit := explicitRunners(body, refs)
 	possible := possibleRunners(relative, configs, scopes)
 	observation.puppeteer = importsPackage(refs, "puppeteer") || importsPackage(refs, "puppeteer-core")
+	if len(explicit) == 0 && !observation.puppeteer {
+		// TJAA-V0-1185, TJAA-V0-1186: a module no configured runner collects is not a test.
+		var source bool
+		if possible, source = vitestTests.withoutVitest(relative, possible, configs, scopes); source {
+			observation.carriesReads = true
+			return observation
+		}
+	}
 	candidate := isTestCandidate(relative) || len(explicit) != 0 || observation.puppeteer || conventionCandidate(relative, conventionRunners(relative, possible, scopes)) || literalMember(relative, configs)
 	if !candidate || isConfigPath(relative, body) {
 		return observation
@@ -1137,7 +1226,8 @@ func explicitRunners(body string, refs []string) map[string]bool {
 	return runners
 }
 
-func possibleRunners(relative string, configs []config, scopes []packageScope) map[string]bool {
+// configuredRunners are the runners a config or manifest above relative names, whatever its name.
+func configuredRunners(relative string, configs []config, scopes []packageScope) map[string]bool {
 	runners := make(map[string]bool)
 	for _, config := range configs {
 		if inside(relative, config.directory) {
@@ -1154,6 +1244,11 @@ func possibleRunners(relative string, configs []config, scopes []packageScope) m
 			}
 		}
 	}
+	return runners
+}
+
+func possibleRunners(relative string, configs []config, scopes []packageScope) map[string]bool {
+	runners := configuredRunners(relative, configs, scopes)
 	base := path.Base(relative)
 	slashed := "/" + relative
 	if strings.Contains(base, ".cy.") || strings.Contains(slashed, "/cypress/") {
@@ -1208,7 +1303,10 @@ func scanImports(relative, body string) ([]string, bool, error) {
 // closed on one; requireDynamic is the first computed `require` or `import(` alone, and globs
 // holds the glob calls, which the general adapter expands while globExpansionNarrowing is on.
 // mocks holds the offset of every jest.mock or vi.mock call whose target is not a literal
-// (SLF-V1-004); a literal target is a reference in refs.
+// (SLF-V1-004); a literal target is a reference in refs. literalImport is the offset of the first
+// `import('x')` call kept as a reference (TJAA-V0-1180), or -1: a consumer that must prove every
+// load static, in a config for example, refuses one as it refuses a computed load. lazyRefs are
+// the refs that only such calls load.
 type importScan struct {
 	refs            []string
 	offsets         map[string]int
@@ -1216,6 +1314,8 @@ type importScan struct {
 	literalRequires []string
 	dynamic         int
 	requireDynamic  int
+	literalImport   int
+	lazyRefs        []string
 	unresolved      int
 	syntax          int
 	err             error
@@ -1258,7 +1358,7 @@ func scanOwned(owned []string, bodies map[string]string) []importScan {
 }
 
 func scanImportSites(relative, body string) importScan {
-	scan := importScan{dynamic: -1, unresolved: -1, syntax: -1}
+	scan := importScan{dynamic: -1, literalImport: -1, unresolved: -1, syntax: -1}
 	withoutComments, parseErr := stripSource(body, jsxSource(relative), mayHoldJSX(relative))
 	if at := jsxAttributeBackslash(relative, body); at >= 0 && parseErr == nil {
 		parseErr = sourceSyntaxError{at}
@@ -1275,10 +1375,12 @@ func scanImportSites(relative, body string) importScan {
 			offsets[ref] = offset
 		}
 	}
+	called := map[string]bool{}
 	for index, pattern := range staticImportPatterns {
 		for _, match := range pattern.FindAllStringSubmatchIndex(staticImportText(withoutComments, staticImportWords[index]), -1) {
 			add(withoutComments[match[2]:match[3]], match[2])
 			scan.specifiers[match[2]] = withoutComments[match[2]:match[3]]
+			called[withoutComments[match[2]:match[3]]] = false
 		}
 	}
 	requires, computedLoading, requiresParsed := scanRequires(withoutComments, typedSource(relative))
@@ -1316,8 +1418,14 @@ func scanImportSites(relative, body string) importScan {
 		if ref.commonJS && strings.HasPrefix(ref.text, ".") && strings.ContainsAny(ref.text, "?#") {
 			scan.literalRequires = append(scan.literalRequires, ref.text)
 		}
+		if ref.called && (scan.literalImport < 0 || ref.offset < scan.literalImport) {
+			scan.literalImport = ref.offset
+		}
 		add(ref.text, ref.offset)
 		scan.specifiers[ref.offset] = ref.text
+		if lazy, seen := called[ref.text]; !seen || lazy {
+			called[ref.text] = ref.called
+		}
 	}
 	if strings.Contains(body, "<reference") {
 		unified := unicodeLineTerminators.Replace(body)
@@ -1326,6 +1434,11 @@ func scanImportSites(relative, body string) importScan {
 		}
 	}
 	scan.refs, scan.offsets, scan.err = sortedKeys(offsets), offsets, parseErr
+	for _, ref := range scan.refs {
+		if called[ref] {
+			scan.lazyRefs = append(scan.lazyRefs, ref)
+		}
+	}
 	return scan
 }
 
@@ -1559,12 +1672,13 @@ func scanRequires(body string, typed bool) ([]importRef, int, bool) {
 }
 
 // importRef is one literal specifier and the byte offset where it starts, or, with loader set, a
-// glob or mock call (SLF-V1-003, SLF-V1-004).
+// glob or mock call (SLF-V1-003, SLF-V1-004). called marks a literal `import(...)` call.
 type importRef struct {
 	text     string
 	offset   int
 	loader   *loaderCall
 	commonJS bool
+	called   bool
 }
 
 // markDynamic records the offset of the first computed loading call.
@@ -1670,10 +1784,10 @@ func scanRequireCode(body string, index int, stopAtBrace bool, nesting int, type
 
 // scanImportCall inspects the `import` keyword at index. Any whitespace may precede the call
 // parenthesis, including the spaces a stripped block comment leaves (`import /* c */ ("./x")`).
-// A call is computed loading unless typed source proves a type-position import type: a literal
-// specifier followed by a qualified type name (`import('x').Page`, not then/catch/finally, not
-// called, tagged or awaited) or preceded by `typeof`. That specifier is kept as a static
-// reference, so the edge survives even if the position was in fact a runtime member read.
+// A call whose only argument is one quoted literal is a reference to that module, marked called
+// (TJAA-V0-1180); every other call is computed loading. In typed source a literal followed by a
+// qualified type name (`import('x').Page`, not then/catch/finally, not called, tagged or awaited)
+// or preceded by `typeof` is a type-position import type: a reference that is not marked.
 func scanImportCall(body string, index int, typed bool, refs *[]importRef, dynamic *int) (int, bool) {
 	after := index + len("import")
 	if after < len(body) && isIdentifier(body[after]) {
@@ -1684,7 +1798,7 @@ func scanImportCall(body string, index int, typed bool, refs *[]importRef, dynam
 		return open, true
 	}
 	literal := skipSpace(body, open+1)
-	if !typed || literal == len(body) || body[literal] != '\'' && body[literal] != '"' {
+	if literal == len(body) || body[literal] != '\'' && body[literal] != '"' {
 		markDynamic(dynamic, index)
 		return open + 1, true
 	}
@@ -1697,12 +1811,24 @@ func scanImportCall(body string, index int, typed bool, refs *[]importRef, dynam
 		markDynamic(dynamic, index)
 		return end, true
 	}
-	if importTypeQualified(body, closeParen+1) && !previousWordIs(body, index, "await") || previousWordIs(body, index, "typeof") {
-		*refs = append(*refs, importRef{text: body[literal+1 : end-1], offset: literal + 1})
-	} else {
-		markDynamic(dynamic, index)
+	ref := importRef{text: body[literal+1 : end-1], offset: literal + 1}
+	if !typed || !(importTypeQualified(body, closeParen+1) && !previousWordIs(body, index, "await")) && !previousWordIs(body, index, "typeof") {
+		if !exactImportCall(ref.text) {
+			markDynamic(dynamic, index)
+			return closeParen + 1, true
+		}
+		ref.called = true
 	}
+	*refs = append(*refs, ref)
 	return closeParen + 1, true
+}
+
+// exactImportCall reports whether the one quoted argument of an `import(...)` call names a module
+// the way a static import's specifier does (TJAA-V0-1180). An empty text, an escape, a rooted path
+// and every URL scheme but node: stay computed loading.
+func exactImportCall(text string) bool {
+	return text != "" && text[0] != '/' && !strings.Contains(text, "\\") &&
+		!strings.Contains(strings.TrimPrefix(text, "node:"), ":")
 }
 
 // importTypeQualified reports whether body[index:] is `.Name(.Name)*` that is not followed by a
