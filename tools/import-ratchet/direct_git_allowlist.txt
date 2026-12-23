@@ -42,6 +42,8 @@ tools/declaration-compat-check/main.go:atPin: cat-file -e then show with the inh
 tools/declaration-compat-check/main.go:tracked: inherits the environment with no timeout or output bound; the error wraps exec's error
 tools/docs-ci-plan/main.go:repo.git: classifierSha256 in .github/qualifications/docs-only.json binds tools/docs-ci-plan only (DCI-V0-855), so an edit requalifies it and a gitrun import adds unbound code
 tools/flows-smoke/main.go:buildFixture: CombinedOutput with a fixed fixture environment and pinned author dates and no timeout; the message carries exec's error and combined output
+tools/narrowing-measure/files.go:git: inherits the environment plus three GIT_ variables, with literal pathspecs, a five-minute timeout and a caller-chosen output bound that has its own typed error; the error text carries exec's error and stderr
+tools/proof-repositories/exec.go:gitRaw: drops every ambient GIT_ variable and both config files, sets a fixed identity, and stops the whole process group through internal/groupreap on its own timeout or the caller's cancellation; stdout and stderr are read together
 tools/py-signal-lint/main.go:main: inherits the environment with no timeout or output bound and prints exec's error
 tools/rcf-currency/main.go:gate.git: inherited environment with no timeout; stdout read through readBounded at maxInput and stderr captured for the error
 tools/release-binary/build.go:gitOutput: inherits the environment with no output bound; the error text carries exec's error and stderr
