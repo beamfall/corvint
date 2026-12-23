@@ -52,7 +52,11 @@ func (group Group) Call(ctx context.Context, name string, arguments map[string]a
 	structured, text, toolFailure, transportErr, timing := group.Registry.CallTimed(callCtx, name, raw)
 	if transportErr != nil {
 		if transportErr.Code == "invalid-arguments" || transportErr.Code == "unsupported-tool" {
-			return nil, protocol.InvalidParams("Invalid params")
+			refusal := protocol.InvalidParams("Invalid params")
+			if data, ok := getSelectorData[transportErr]; ok {
+				refusal.Data = data
+			}
+			return nil, refusal
 		}
 		if ctx.Err() != nil {
 			return Failure(name, toolgroup.CancelledCode, "the call was cancelled before it finished") // DMF-V1-010
@@ -95,6 +99,18 @@ func (group Group) Call(ctx context.Context, name string, arguments map[string]a
 		"structuredContent": structured,
 		"_meta":             map[string]any{TimingMeta: timing},
 	}, nil
+}
+
+// getSelectorData names, in the closed MCPV0-952 data, the rule a docs_get selection broke: the
+// input schema cannot state it, so the schema diagnosis would only say the arguments are invalid
+// (DCP-V1-856).
+var getSelectorData = map[*Error]protocol.InvalidParamsData{
+	errGetBoth: {Reason: "invalid-argument", Field: "arguments", Rule: "exactly one of id or path",
+		Message: "Invalid params: corvint.docs_get takes exactly one of id or path; both were given", Next: "remove arguments.id or arguments.path"},
+	errGetNeither: {Reason: "missing-argument", Field: "arguments.id", Rule: "exactly one of id or path",
+		Message: "Invalid params: corvint.docs_get takes exactly one of id or path; neither was given", Next: "add arguments.id or arguments.path"},
+	errGetRepository: {Reason: "invalid-argument", Field: "arguments", Rule: "repository only with path",
+		Message: "Invalid params: corvint.docs_get takes repository only with path; an id already names its record", Next: "remove arguments.repository or give arguments.path in place of arguments.id"},
 }
 
 // includes reports whether a validated include argument names value.

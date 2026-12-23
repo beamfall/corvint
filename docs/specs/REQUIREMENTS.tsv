@@ -4805,6 +4805,7 @@ DCP-V1-852	docs/specs/documentation-corpus-additional-repositories-v1.md	(owner 
 DCP-V1-853	docs/specs/documentation-corpus-additional-repositories-v1.md	(owner acceptance 2026-12-22; V1-1994) A corpus `get` query without an ID MAY gi	unrecorded	-
 DCP-V1-854	docs/specs/documentation-corpus-additional-repositories-v1.md	(owner acceptance 2026-12-22; V1-1994) A manifest without additional repositorie	unrecorded	-
 DCP-V1-855	docs/specs/documentation-corpus-additional-repositories-v1.md	(owner acceptance 2026-12-22; V1-1994) Derivation `12` (`DCX-V1-471`) names the	unrecorded	-
+DCP-V1-856	docs/specs/documentation-corpus-additional-repositories-v1.md	(proposed 2026-12-23, not accepted; V1-1994; the owner chose the path form on	unrecorded	-
 DCP-V1-860	docs/specs/documentation-corpus-additional-repositories-v1.md	(owner acceptance 2026-12-22; V1-5831) A native provider MUST record an `imports	unrecorded	-
 DCP-V1-861	docs/specs/documentation-corpus-additional-repositories-v1.md	(owner acceptance 2026-12-22; V1-5831) A specifier that resolves to a repository	unrecorded	-
 DCP-V1-862	docs/specs/documentation-corpus-additional-repositories-v1.md	(owner acceptance 2026-12-22; V1-5831) A specifier that resolves to a builtin, U	unrecorded	-

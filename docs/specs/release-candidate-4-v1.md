@@ -218,6 +218,12 @@ corpus format `stable` in `tools/compatibility-table/surfaces.json` with contrac
 - THEN delivery status is `validated` and the three schemas and the format are `stable`
 - AND result order is still `preview` in `docs/COMPATIBILITY.md`
 
+Proposed amendment to RCF-V1-011 (2026-12-23, not accepted; V1-1994): the stable input schema of
+`corvint.docs_get` MAY gain the optional members `path` and `repository` and stop listing `id` as
+required, because the tool then takes exactly one of `id` or `path` (`DCP-V1-856`). Every call valid
+before stays valid and returns the same bytes, and the output schema does not change. The change
+stays subject to the rerun of RCF-V1-010 before the next candidate tag.
+
 - `RCF-V1-012`: (accepted by the owner, 2026-11-18) Rollback
 
 Before rc.4 is published, reverting the promotion commit MUST restore every changed label with no

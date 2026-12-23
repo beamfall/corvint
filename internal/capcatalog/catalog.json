@@ -2287,7 +2287,7 @@
       "name": "corvint.docs_get",
       "server": "corvint-docs mcp",
       "availability": "stable",
-      "summary": "One subject and its links, by id or legacy case id",
+      "summary": "One subject and its links, by id, legacy case id or file path",
       "optIn": "--corpus-artifact PATH",
       "inputSchema": "internal/mcp/corpusbridge/corpusbridge.go",
       "inputs": [
@@ -2309,7 +2309,15 @@
         },
         {
           "name": "id",
-          "description": "Subject id, or legacy case id, to read."
+          "description": "Subject id, or legacy case id, to read; give id or path, not both."
+        },
+        {
+          "name": "path",
+          "description": "Repository-relative path of the file whose subject to read; give id or path, not both."
+        },
+        {
+          "name": "repository",
+          "description": "Root commit or alias of the declared repository that holds path; only with path."
         }
       ],
       "outputProfile": "corvint-corpus-receipt/2",
@@ -2317,6 +2325,7 @@
         "cancelled",
         "server-busy",
         "corpus-input-unavailable",
+        "corpus-path-ambiguous",
         "corpus-refused",
         "corpus-unavailable",
         "deadline-exceeded",

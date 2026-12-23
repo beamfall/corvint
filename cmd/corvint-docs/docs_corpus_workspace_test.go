@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -219,5 +220,63 @@ func TestDCPV1853DocsCorpusGetByPath(t *testing.T) {
 	exit, out, stderr := corpusCLI(t, app, append([]string{"docs", "corpus"}, base...)...)
 	if exit != 2 || out != "" || !strings.Contains(stderr, "missing required corpus option") {
 		t.Errorf("get without --id or --path: exit %d, stdout %q, stderr %q", exit, out, stderr)
+	}
+}
+
+// TestDCPV1856MCPGetByPathMatchesTheCLI: corvint.docs_get by path answers over the wire with the
+// receipt `docs corpus get --path` prints, and names the broken rule of a wrong selection in its
+// -32602 data.
+func TestDCPV1856MCPGetByPathMatchesTheCLI(t *testing.T) {
+	t.Parallel()
+	app, _ := corpusWorkspaceRepos(t)
+	revision := cemGit(t, app, "rev-parse", "HEAD")
+	manifest, code := corpusCLICode(t, app, "manifest", "--revision", revision, "--scope", "docs", "--scope", "e2e:pages", "--timestamp", "2026-10-28T00:00:00Z")
+	if code != "" {
+		t.Fatal(code)
+	}
+	cemWrite(t, app, "corpus-input.json", manifest)
+	artifact, code := corpusCLICode(t, app, "build", "--manifest", "corpus-input.json")
+	if code != "" {
+		t.Fatal(code)
+	}
+	cemWrite(t, app, "corpus.json", artifact)
+	call := func(id, arguments string) string {
+		return `{"jsonrpc":"2.0","id":` + id + `,"method":"tools/call","params":{"name":"corvint.docs_get","arguments":` + arguments + `}}`
+	}
+	responses := docsMCPChild(t, []string{"--root", app, "--corpus-artifact", "corpus.json"},
+		call("1", `{"path":"docs/login.md"}`),
+		call("2", `{"path":"docs/absent.md"}`),
+		call("3", `{"id":"native:file:docs/login.md","path":"docs/login.md"}`),
+		call("4", `{}`),
+		call("5", `{"id":"native:file:docs/login.md","repository":"e2e"}`),
+		call("6", `{"path":"pages/login.md","repository":"e2e"}`),
+	)
+	for id, c := range map[string][]string{"1": {"docs/login.md"}, "2": {"docs/absent.md"}, "6": {"pages/login.md", "--repository", "e2e"}} {
+		path := c[0]
+		out, code := corpusCLICode(t, app, append([]string{"get", "--artifact", "corpus.json", "--path"}, c...)...)
+		if code != "" {
+			t.Fatalf("%s: %s", path, code)
+		}
+		result, _ := responses[id]["result"].(map[string]any)
+		raw, err := json.Marshal(result["structuredContent"])
+		var cli, mcp doccorpus.Receipt
+		if err != nil || json.Unmarshal(raw, &mcp) != nil || json.Unmarshal([]byte(out), &cli) != nil {
+			t.Fatalf("%s: %v %v", path, err, responses[id])
+		}
+		if !reflect.DeepEqual(cli, mcp) || mcp.PathResolution == nil || mcp.PathResolution.Path != path {
+			t.Errorf("%s: the tool differs from the CLI:\nmcp %+v\ncli %+v", path, mcp, cli)
+		}
+	}
+	for id, want := range map[string][3]string{
+		"3": {"invalid-argument", "arguments", "both were given"},
+		"4": {"missing-argument", "arguments.id", "neither was given"},
+		"5": {"invalid-argument", "arguments", "repository only with path"},
+	} {
+		failure, _ := responses[id]["error"].(map[string]any)
+		data, _ := failure["data"].(map[string]any)
+		message, _ := data["message"].(string)
+		if failure["code"] != float64(-32602) || data["reason"] != want[0] || data["code"] != want[0] || data["field"] != want[1] || !strings.Contains(message, want[2]) || data["retryable"] != false {
+			t.Errorf("call %s: %v", id, responses[id])
+		}
 	}
 }

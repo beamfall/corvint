@@ -133,6 +133,7 @@ corvint docs corpus get --artifact corpus.json --path docs/login.md --repository
 
 `get` takes exactly one of `--id` or `--path`. `--repository`, a root commit or a declared alias,
 names the repository of the path; without it the path is in the primary repository.
+`corvint.docs_get` takes `id`, `path` and `repository` by the same rule.
 
 Use `next_offset` until absent to traverse the immutable inventory, including claims and relations.
 The result's artifact digest binds each page; `omitted` counts all records outside that page. Other
