@@ -734,8 +734,7 @@ classifier rejects platform filenames, build constraints and scripts from its ro
   so TTG-V0-950 and TTG-V0-962 hold for every change that enters `main` through CI. The run line
   SHALL NOT contain event text. Either event without a base commit SHALL fail. A push SHALL leave
   `TRACE_RANGE` empty, so the range form does not run there, and a run with the AFP-V0-670 REUSE
-  decision SHALL skip the step. This requirement SHALL NOT land before the owner accepts
-  TTG-V0-960 to TTG-V0-963.
+  decision SHALL skip the step.
 - `CIN-V0-5018`: The default-branch `merge-queue-cleanup.yml` SHALL run on main pushes, queue
   branch deletion and a five-minute scheduled fallback, using an Ubuntu runner and no checkout.
   It SHALL inspect paginated queued/in-progress merge-group runs of `ci.yml` (AFP-V0-026,

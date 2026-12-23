@@ -2,9 +2,10 @@
 
 Requirement: CIN-V0-5841, new and experimental. It applies TTG-V0-950 and TTG-V0-962 in CI.
 
-**Do not land this before the owner accepts TTG-V0-960 to TTG-V0-963.** They are pending in
-`docs/specs/openspec/acceptance-log.tsv`, and this change writes no owner row. It is one commit that
-can be dropped on its own.
+The coordinator reported on 2026-12-22 that the owner approved the wording of TTG-V0-960 to
+TTG-V0-963. The step applies that text: the spec delta, the canonical spec and the check script here
+are the ones on the landing train. This change writes no owner row; the coordinator records it in
+`docs/specs/openspec/acceptance-log.tsv`, and the row should land with or before this step.
 
 ## Change
 

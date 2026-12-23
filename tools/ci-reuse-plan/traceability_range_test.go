@@ -71,7 +71,9 @@ func TestCINV05841RangeStepRefusesALostLastCitation(t *testing.T) {
 		{"a push runs the index form only", map[string]string{
 			test: "package demo\n\nfunc TestKept() {}\n", spec: cited + "| FIX-V0-001 | reviewed by hand |\n"}, "push", true, false, ""},
 		{"the same change with a stated reason", map[string]string{
-			test: "package demo\n\nfunc TestKept() {}\n", spec: cited + "| FIX-V0-001 | (untested: the witness needs a host the gate has not) |\n"}, "pull_request", false, false, ""},
+			test: "package demo\n\nfunc TestKept() {}\n", spec: cited + "| FIX-V0-001 | (untested: the witness needs a host the gate has not) |\n"}, "pull_request", false, false, "1 requirements cited at BASE, 1 untested"},
+		{"the same change with an empty reason", map[string]string{
+			test: "package demo\n\nfunc TestKept() {}\n", spec: cited + "| FIX-V0-001 | (untested: ) |\n"}, "pull_request", false, true, "FIX-V0-001: last test citation removed"},
 		{"another test cited instead", map[string]string{
 			test: "package demo\n\nfunc TestKept() {}\n", spec: cited + "| FIX-V0-001 | `TestKept` |\n"}, "pull_request", false, false, ""},
 		{"no spec or test touched", map[string]string{"README.md": "changed\n"}, "pull_request", false, false, ""},
