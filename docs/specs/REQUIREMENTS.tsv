@@ -8093,7 +8093,7 @@ STR-V0-002	docs/specs/session-test-runner-v0.md	The run set SHALL be, per langua
 STR-V0-003	docs/specs/session-test-runner-v0.md	The command SHALL run the complete relevant suite (`FULL`), naming the reason as	unrecorded	-
 STR-V0-004	docs/specs/session-test-runner-v0.md	Execution SHALL go through registered runner adapters, one per runner, each with	unrecorded	-
 STR-V0-005	docs/specs/session-test-runner-v0.md	An adapter SHALL receive only its selected targets and invoke the runner's nativ	unrecorded	-
-STR-V0-006	docs/specs/session-test-runner-v0.md	Adapter argv SHALL be typed with no shell. Environment, AFP-V0-023 `test-confine	unrecorded	-
+STR-V0-006	docs/specs/session-test-runner-v0.md	(rule (f) exception for `GO_TEST_P=$(GO_TEST_P)` accepted 2026-12-22 by the owne	owner	2026-12-22; V1-4803
 STR-V0-007	docs/specs/session-test-runner-v0.md	`--shard I/N` with `--placement universe` (the default) SHALL use the AFP-V0-022	unrecorded	-
 STR-V0-008	docs/specs/session-test-runner-v0.md	`--placement balanced` (experimental, off by default) SHALL partition the run	unrecorded	-
 STR-V0-009	docs/specs/session-test-runner-v0.md	`corvint test verify-shards --manifest PATH RECEIPT...` SHALL read the expected	unrecorded	-
@@ -9272,10 +9272,10 @@ TTG-V0-917	docs/specs/traceability-test-gate-v0.md	(experimental under the stand
 TTG-V0-950	docs/specs/traceability-test-gate-v0.md	(experimental under the owner's standing auto-accept (2026-11-01); V1-3586)	standing	2026-11-01; V1-3586
 TTG-V0-951	docs/specs/traceability-test-gate-v0.md	(experimental under the owner's standing auto-accept, 2026-11-09; decision 0594)	standing	2026-11-09; decision 0594
 TTG-V0-952	docs/specs/traceability-test-gate-v0.md	(experimental under the owner's standing auto-accept, 2026-11-09; decision 0594)	standing	2026-11-09; decision 0594
-TTG-V0-960	docs/specs/traceability-test-gate-v0.md	(proposed 2026-11-11 in change `traceability-gate-upgrade`; V1-4803; delivery	unrecorded	-
-TTG-V0-961	docs/specs/traceability-test-gate-v0.md	(proposed 2026-11-11 in change `traceability-gate-upgrade`; V1-4803; delivery	unrecorded	-
-TTG-V0-962	docs/specs/traceability-test-gate-v0.md	(proposed 2026-11-11 in change `traceability-gate-upgrade`; V1-4803; delivery	unrecorded	-
-TTG-V0-963	docs/specs/traceability-test-gate-v0.md	(proposed 2026-11-11 in change `traceability-gate-upgrade`; V1-4803; delivery	unrecorded	-
+TTG-V0-960	docs/specs/traceability-test-gate-v0.md	(accepted 2026-12-22 by the owner, change `traceability-gate-upgrade`; V1-4803;	owner	2026-12-22; V1-4803
+TTG-V0-961	docs/specs/traceability-test-gate-v0.md	(accepted 2026-12-22 by the owner, change `traceability-gate-upgrade`; V1-4803;	owner	2026-12-22; V1-4803
+TTG-V0-962	docs/specs/traceability-test-gate-v0.md	(accepted 2026-12-22 by the owner, change `traceability-gate-upgrade`; V1-4803;	owner	2026-12-22; V1-4803
+TTG-V0-963	docs/specs/traceability-test-gate-v0.md	(accepted 2026-12-22 by the owner, change `traceability-gate-upgrade`; V1-4803;	owner	2026-12-22; V1-4803
 TRJ-V0-001	docs/specs/trial-replay-journal-v0.md	Both dispatchers MUST implement `--resume` and `--reuse` through one shared pack	unrecorded	-
 TRJ-V0-002	docs/specs/trial-replay-journal-v0.md	The replay key MUST be the SHA-256 of the canonical JSON (`gokernel.CanonicalJSO	unrecorded	-
 TRJ-V0-003	docs/specs/trial-replay-journal-v0.md	The key MUST NOT include a filesystem path, host, user, clock time, worker count	unrecorded	-
