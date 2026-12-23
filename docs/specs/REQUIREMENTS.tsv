@@ -5987,6 +5987,7 @@ GMS-V0-021	docs/specs/gradle-module-test-selection-v0.md	One run MUST report eve
 GMS-V0-022	docs/specs/gradle-module-test-selection-v0.md	The reason of a Full selection MUST say that the declared full command runs inst	unrecorded	-
 GMS-V0-023	docs/specs/gradle-module-test-selection-v0.md	A changed file in an included module's directory MUST belong to that module by i	unrecorded	-
 GMS-V0-024	docs/specs/gradle-module-test-selection-v0.md	In a module's build file, a literal that a call resolves against a path the read	unrecorded	-
+GMS-V0-025	docs/specs/gradle-module-test-selection-v0.md	A module whose build file, `reads` entry or root build file read (GMS-V0-008) na	unrecorded	-
 GRG-V0-001	docs/specs/greptile-gate-v0.md	`.github/workflows/greptile-gate.yml` SHALL post the `greptile-gate` commit stat	unrecorded	-
 GRG-V0-002	docs/specs/greptile-gate-v0.md	When the newest Greptile summary scores its last reviewed commit R exactly	unrecorded	-
 HAR-V0-001	docs/specs/harness-authority-relation-v0.md	the relation string is exactly `harness-execution-attested-v0`. It is a **new**	unrecorded	-

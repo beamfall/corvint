@@ -32,10 +32,11 @@ var (
 	// fileMember is a member that keeps a file a file, or opens it.
 	fileMember = regexp.MustCompile(`^\s*\.\s*(?:asFile\b|(?:get|inputStream|buffered|absoluteFile)\s*\(\s*\)|absoluteFile\b)`)
 	// uriCall opens a call whose argument unresolvedRead checks as a path.
-	uriCall  = regexp.MustCompile(`^(?:(?:project|rootProject)\.)?(?:uri|(?:java\.net\.)?URI(?:\.create)?)\s*\(`)
-	webURL   = regexp.MustCompile(`^(?:"https?://[^"\n]*"|'https?://[^'\n]*')$`)
-	ifOpener = regexp.MustCompile(`^if\s*\(`)
-	urlLabel = regexp.MustCompile(`^url\s*=\s*`)
+	uriCall    = regexp.MustCompile(`^(?:(?:project|rootProject)\.)?(?:uri|(?:java\.net\.)?URI(?:\.create)?)\s*\(`)
+	webURL     = regexp.MustCompile(`^(?:"https?://[^"\n]*"|'https?://[^'\n]*')$`)
+	ifOpener   = regexp.MustCompile(`^if\s*\(`)
+	whenOpener = regexp.MustCompile(`^when\s*[({]`)
+	urlLabel   = regexp.MustCompile(`^url\s*=\s*`)
 )
 
 // textPaths returns each parser or repository url in build whose argument may
@@ -171,12 +172,15 @@ func fileExpression(text string) bool {
 	return wholeCall(text, fileCall, fileMember)
 }
 
-// urlArgument reports whether text is a web address or a uri call, or an if
-// whose every branch is one.
+// urlArgument reports whether text is a web address or a uri call, or an if or
+// a when whose every branch is one.
 func urlArgument(text string) bool {
 	text = strings.TrimSpace(text)
 	if webURL.MatchString(text) || wholeCall(text, uriCall, nil) {
 		return true
+	}
+	if m := whenOpener.FindStringIndex(text); m != nil {
+		return urlBranches(text, m[1])
 	}
 	m := ifOpener.FindStringIndex(text)
 	if m == nil {
@@ -188,20 +192,77 @@ func urlArgument(text string) bool {
 	}
 	text = strings.TrimSpace(text[m[1]+end+1:])
 	if !strings.HasPrefix(text, "{") {
-		return false
+		other := topMatch(blankStrings(text), elseWord)
+		return other != nil && urlArgument(text[:other[0]]) && urlArgument(branchValue(text[other[1]:]))
 	}
 	if end = closerOf(text[1:]); end < 0 {
 		return false
 	}
 	other, ok := strings.CutPrefix(strings.TrimSpace(text[end+2:]), "else")
-	other = strings.TrimSpace(other)
-	if inner, block := strings.CutPrefix(other, "{"); block {
-		if closerOf(inner) != len(inner)-1 {
+	return ok && urlArgument(text[1:end+1]) && urlArgument(branchValue(other))
+}
+
+// urlBranches reports whether text is a when, whose subject or block opens
+// just before from, with a url in every branch.
+func urlBranches(text string, from int) bool {
+	if text[from-1] == '(' {
+		end := closerOf(text[from:])
+		if end < 0 {
 			return false
 		}
-		other = inner[:len(inner)-1]
+		rest := strings.TrimLeft(text[from+end+1:], " \t\r\n")
+		if !strings.HasPrefix(rest, "{") {
+			return false
+		}
+		from = len(text) - len(rest) + 1
 	}
-	return ok && urlArgument(text[1:end+1]) && urlArgument(other)
+	if closerOf(text[from:]) != len(text)-from-1 {
+		return false
+	}
+	body := text[from : len(text)-1]
+	code := blankStrings(body)
+	arrow := topMatch(code, branchArrow)
+	if arrow == nil {
+		return false
+	}
+	for arrow != nil {
+		start, end := arrow[1], len(body)
+		if arrow = topMatch(code[start:], branchArrow); arrow != nil {
+			// The next condition starts its line, or follows a semicolon.
+			// One over more lines leaves text here that is no url.
+			arrow[0], arrow[1] = arrow[0]+start, arrow[1]+start
+			end = start + strings.LastIndexAny(code[start:arrow[0]], "\n;") + 1
+		}
+		if !urlArgument(branchValue(strings.TrimRight(body[start:end], " \t\r\n;"))) {
+			return false
+		}
+	}
+	return true
+}
+
+// branchValue returns the value of a branch, without the block around it.
+func branchValue(text string) string {
+	text = strings.TrimSpace(text)
+	if inner, block := strings.CutPrefix(text, "{"); block && closerOf(inner) == len(inner)-1 {
+		return inner[:len(inner)-1]
+	}
+	return text
+}
+
+var (
+	branchArrow = regexp.MustCompile(`->`)
+	elseWord    = regexp.MustCompile(`\belse\b`)
+)
+
+// topMatch returns the first match of pattern in code outside its brackets.
+func topMatch(code string, pattern *regexp.Regexp) []int {
+	for _, m := range pattern.FindAllStringIndex(code, -1) {
+		if depth := strings.Count(code[:m[0]], "(") + strings.Count(code[:m[0]], "[") + strings.Count(code[:m[0]], "{") -
+			strings.Count(code[:m[0]], ")") - strings.Count(code[:m[0]], "]") - strings.Count(code[:m[0]], "}"); depth == 0 {
+			return m
+		}
+	}
+	return nil
 }
 
 // wholeCall reports whether text is one call that opener starts, followed

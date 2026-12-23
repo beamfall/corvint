@@ -167,6 +167,11 @@ type coverage struct {
 	offsets []int
 	// found keeps where each entry occurs: every read asks again.
 	found map[string][][2]int
+	// settings is set for the settings file, whose entries promise more.
+	settings bool
+	// moved is set when another build file may move this one's build
+	// directory.
+	moved bool
 }
 
 func newCoverage(text string) *coverage {

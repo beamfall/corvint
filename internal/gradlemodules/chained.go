@@ -26,6 +26,10 @@ type chains struct {
 	uses     *coverage
 	seen     map[chainStep]bool
 	place    int
+	// origin is the read that is followed, and read and wrote whether a use
+	// so far reads its file or writes it.
+	origin      [2]int
+	read, wrote bool
 }
 
 // chainStep is a value already followed: an expression, or a name in a body.
@@ -135,6 +139,13 @@ func newChains(build string, vouched []string, literals *literalScan, uses *cove
 	return c
 }
 
+// reads records a use that reads the file at at, which is lost when the build
+// writes the file too.
+func (c *chains) reads(at int) bool {
+	c.read = true
+	return c.wrote && c.lose(at)
+}
+
 // lose records the first place where the value is lost.
 func (c *chains) lose(at int) bool {
 	if c.place < 0 {
@@ -158,7 +169,8 @@ func (c *chains) readLeaves(at, argument int) bool {
 	if end < 0 {
 		return c.lose(at)
 	}
-	return c.argument(argument-1, argument+end)
+	c.origin = [2]int{at, argument + end + 1}
+	return c.argument(argument-1, argument+end, argument)
 }
 
 // aliasLeaves is readLeaves for a path call under another name.
@@ -325,12 +337,15 @@ func (c *chains) escapes(start, end int) bool {
 		empty := list < 0 || strings.TrimSpace(c.build[list+1:list+1+closerOf(c.build[list+1:])]) == ""
 		switch {
 		case endsPath.MatchString(member), describesInput.MatchString(member):
-			return false
+			return readingMember.MatchString(member) && c.reads(at)
 		case storesValue.MatchString(member) && block < 0:
 			// What is stored is followed on its own.
+		case !empty && block < 0 && otherwise.MatchString(member) && !holdsText(c.build[list+1:after-1]):
+			// The fallback is another value, which needs an entry of its own
+			// where it is read. The result is followed as the path.
 		case !empty:
 			return c.lose(at)
-		case block < 0 && samePath.MatchString(member):
+		case block < 0 && (samePath.MatchString(member) || trims.MatchString(member)):
 		case block >= 0 && askCall.MatchString(member):
 			return c.blockEscapes(block)
 		case block >= 0 && blockCall.MatchString(member):
@@ -415,6 +430,12 @@ func (c *chains) before(start, opener int) (int, string) {
 			if !continuedBefore.MatchString(line[strings.LastIndexByte(line, '\n')+1:]) {
 				return opener + 1 + i + 1, string(text[i+1:])
 			}
+		}
+	}
+	// The header of a lambda is no part of its first statement.
+	if !list && opener >= 0 && !whenBefore.MatchString(emptied(strings.TrimRight(c.code[:opener], " \t"))) {
+		if header := blockParams.FindString(string(text)); header != "" {
+			return opener + 1 + len(header), string(text[len(header):])
 		}
 	}
 	return opener + 1, string(text)
@@ -559,11 +580,11 @@ func (c *chains) assigned(target string, start, opener int) bool {
 		}
 		size := closerOf(c.build[opener+1:])
 		if size >= 0 && identifier.MatchString(strings.TrimSpace(target)) {
-			return c.argument(opener, opener+1+size)
+			return c.argument(opener, opener+1+size, -1)
 		}
 		return c.lose(start)
 	}
-	if m := nameTarget.FindStringSubmatch(target); m != nil && (c.local(m[1]) || settingName.MatchString(m[1])) {
+	if m := nameTarget.FindStringSubmatch(target); m != nil && (c.local(m[1]) || settingName.MatchString(m[1]) || m[1] == "url" && c.inRepository(opener)) {
 		return c.nameEscapes(m[1], 0, len(c.build), false)
 	}
 	if m := placeTarget.FindStringSubmatch(target); m != nil && c.local(m[1]) {
@@ -593,15 +614,19 @@ func (c *chains) whole(start, end, opener int) bool {
 	closer := opener + 1 + size
 	switch c.build[opener] {
 	case '(':
-		return c.argument(opener, closer)
+		return c.argument(opener, closer, start)
 	case '[':
 		return c.lose(start)
 	}
 	if last := expressionEnd(c.build, end); last < closer && strings.Trim(c.build[last:closer], " \t\r\n;") != "" {
 		return false // not the last statement, so its value is dropped
 	}
-	_, text := c.before(opener, enclosingOpener(c.literals, opener))
+	holder := enclosingOpener(c.literals, opener)
+	_, text := c.before(opener, holder)
 	text = strings.TrimSpace(text)
+	if holder >= 0 && c.code[holder] == '{' && strings.HasSuffix(text, "->") && whenBefore.MatchString(emptied(strings.TrimRight(c.code[:holder], " \t"))) {
+		return c.outward(opener, closer+1) // the block of a branch
+	}
 	if functionTarget.MatchString(text) {
 		return false // only return gives the value of such a body
 	}
@@ -634,8 +659,9 @@ func (c *chains) whole(start, end, opener int) bool {
 }
 
 // argument follows a value that is an argument of the call, or the whole of
-// the group, between opener and closer.
-func (c *chains) argument(opener, closer int) bool {
+// the group, between opener and closer. value is where it starts, -1 when that
+// is not known.
+func (c *chains) argument(opener, closer, value int) bool {
 	head := strings.TrimRight(withoutTypeArguments(c.build[:opener]), " \t")
 	if head == "" || strings.IndexByte("(,{[=;:>&|!\n", head[len(head)-1]) >= 0 {
 		return c.escapes(opener, closer+1)
@@ -657,21 +683,28 @@ func (c *chains) argument(opener, closer int) bool {
 		return c.lose(at)
 	}
 	if c.declares(called) {
-		return c.passed(called, opener)
+		return c.passed(called, opener, argumentAt(c.build[opener+1:closer], value-opener-1))
 	}
 	text := head[from:]
 	receiver := strings.TrimRight(head[from:at], " \t\r\n?.")
 	switch {
 	case contentCall.MatchString(text), taskFiles.MatchString(text):
+		return !unreadCall.MatchString(text) && c.reads(at)
+	case writeCall.MatchString(text) && c.written(text, opener, closer, value):
 		return false
+	case called == "includeBuild" && c.uses.settings && (receiver == "" || receiver == "settings"):
+		// The build takes the directory whole and gives no path back.
+		return namesCheckout(c.build[opener+1:closer], c.literals) && c.lose(at)
+	case otherwise.MatchString(called) && receiver != "" && !holdsText(head[from:at]):
+		return c.escapes(from, closer+1)
 	case storesValue.MatchString(called) && identifier.MatchString(receiver) && c.local(receiver):
 		return c.nameEscapes(receiver, 0, len(c.build), false)
 	case storesValue.MatchString(called) && strings.HasSuffix(receiver, "directories"):
 		return false
 	case keepsPath.MatchString(called) && !c.dropped(from, closer+1):
-		return c.escapes(from, closer+1)
+		return c.reads(at) || c.escapes(from, closer+1)
 	case takesPath.MatchString(called):
-		return false
+		return !unreadCall.MatchString(called) && c.reads(at)
 	case makesPath.MatchString(text):
 		return c.makes(from, opener+1, closer, joinsArguments.MatchString(text))
 	case holdsValue.MatchString(called) && receiver == "":
@@ -750,14 +783,21 @@ func (c *chains) functionBodies(called ...string) []functionBody {
 
 var functionNames = regexp.MustCompile(`\bfun\s+(?:<[^>]*>\s*)?(?:[\w.<>?]+\.)?([A-Za-z_]\w*)\s*\(`)
 
-// passed follows the value into the functions called name, as each of their
-// parameters. What they give back is followed from their bodies.
-func (c *chains) passed(name string, opener int) bool {
-	for _, f := range c.functionBodies(name) {
+// passed follows the value into the functions called name, as the parameter at
+// index, or as each one when that is not the one it is passed to for certain.
+// What they give back is followed from their bodies.
+func (c *chains) passed(name string, opener, index int) bool {
+	bodies := c.functionBodies(name)
+	for _, f := range bodies {
 		if f.opener == opener || f.end < 0 {
 			return c.lose(opener)
 		}
-		for _, param := range f.params {
+		params := f.params
+		if list := c.build[f.opener+1 : f.opener+1+max(0, closerOf(c.build[f.opener+1:]))]; len(bodies) == 1 && index >= 0 && index < len(params) &&
+			len(splitArguments(strings.TrimRight(list, " \t\r\n,"))) == len(params) && !strings.Contains(list, "vararg") {
+			params = params[index : index+1]
+		}
+		for _, param := range params {
 			if c.nameEscapes(param, f.opener+1, f.end, false) {
 				return true
 			}

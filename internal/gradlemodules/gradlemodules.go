@@ -214,6 +214,7 @@ func Select(fsys fs.FS, config Config, changed, observed []string) Selection {
 			project.addShared(strings.TrimSuffix(read, "/"), module)
 		}
 	}
+	project.addBuildReaders()
 	// A read through a link inside the checkout names another path than the
 	// one a change there has: shared -> core/fixtures (GMS-V0-004).
 	// So is a module directory reached through a link: alias -> core.
@@ -309,12 +310,16 @@ func Select(fsys fs.FS, config Config, changed, observed []string) Selection {
 type project struct {
 	dirs         map[string]string
 	shared       map[string][]string // directory prefix -> modules that read it
+	reads        []sharedRead
 	dependents   map[string][]string
 	fullPrefixes []string
 	// ownReads are reads inside the reader's own directory: they need no
 	// owner, but a link under one still reads elsewhere (GMS-V0-004).
 	ownReads []string
 }
+
+// sharedRead is one directory prefix that a module reads.
+type sharedRead struct{ prefix, module string }
 
 // ownRead reports whether a read of clean by module needs no record: it is
 // inside module's own directory and no nested module's directory overlaps
@@ -395,6 +400,7 @@ var (
 	pathCall      = regexp.MustCompile(`\b(?:file|files|fileTree|srcDir|srcDirs|setSrcDirs|dir|rootDir\.resolve)\s*\(`)
 	settingsWalk  = regexp.MustCompile(`\.\s*(?:walk\w*|listFiles|list|listDirectoryEntries|useDirectoryEntries|forEachDirectoryEntry|eachFile\w*|eachDir\w*|traverse)\s*[({]|\bfileTree\s*[({]`)
 	settingsCall  = regexp.MustCompile(`\b(?:uri|file|files|dirs?|includeBuild|resolve)\s*\(`)
+	includedBuild = regexp.MustCompile(`^includeBuild\b`)
 	solePathCall  = regexp.MustCompile(`^(?:[A-Za-z_][\w.]*\.)?(?:file|files|srcDir|srcDirs|dir|resolve)\s*\(\s*(?:"[^"$]*"|'[^'$]*')\s*\)$`)
 	soleLiteral   = regexp.MustCompile(`^\s*(?:"[^"$]*"|'[^'$]*')\s*$`)
 	// settingsJavaRead finds a Java file API call in settings; settingsRoot
@@ -604,6 +610,9 @@ func readProject(fsys fs.FS, vouched map[string][]string, vouchedSettings []stri
 				found.add(call[0], "settings reads a computed path %q that gradle.computedSettings does not vouch for%s", argument, addEntry(entry, settingsKey))
 				vouchedSettings = withEntry(vouchedSettings, entry)
 			}
+			if includedBuild.MatchString(text[call[0]:call[1]]) && !soleLiteral.MatchString(argument) && !solePathCall.MatchString(argument) && namesCheckout(argument, scan) {
+				found.add(call[0], "settings includes the build %q, which can hold the checkout itself and is not modelled", argument)
+			}
 			// files("a", "b") reads both: every literal argument is a
 			// settings read, not only the first.
 			if soleLiteral.MatchString(argument) {
@@ -717,7 +726,7 @@ func readProject(fsys fs.FS, vouched map[string][]string, vouchedSettings []stri
 	// literal names fails closed (GMS-V0-004).
 	p.fullPrefixes = append(p.fullPrefixes, settingsLiterals(text, scan)...)
 	rooted, original := rootReads(text)
-	for _, read := range unresolvedReads(rooted, vouchedSettings, validSettingsEntry) {
+	for _, read := range unresolvedReads(rooted, vouchedSettings, validSettingsEntry, coverage{settings: true}) {
 		found.add(original(read.at), "settings reads a path from %q, which is not modelled%s%s", read.text, read.lostIn(), canVouch(read.entry, settingsKey, settingsKey, "it"))
 	}
 	knownNames = refuseNames(found, "settings", text, knownNames)
@@ -804,6 +813,7 @@ func readProject(fsys fs.FS, vouched map[string][]string, vouchedSettings []stri
 	const rootKey = `gradle.computedReads[":"]`
 	rootVouched := refuseLookups(found, rootName, root, vouched[":"], rootKey, rootKey)
 	literals = scanLiterals(root)
+	commands := rootCommands(root)
 	for _, loc := range literals.spans {
 		read := root[loc[0]+1 : loc[1]-1]
 		// A lookup's key names a property, not a path.
@@ -877,13 +887,17 @@ func readProject(fsys fs.FS, vouched map[string][]string, vouchedSettings []stri
 			// "core/fixtures" inside one module (GMS-V0-008).
 			if within(clean, p.dirs[module]) || within(p.dirs[module], clean) {
 				for _, reader := range everyModule {
+					if inSpan(commands, loc[0]) {
+						p.share(clean, reader)
+						continue
+					}
 					p.addShared(clean, reader)
 				}
 				break
 			}
 		}
 	}
-	for _, read := range unresolvedReads(root, rootVouched, validReadsEntry) {
+	for _, read := range unresolvedReads(root, rootVouched, validReadsEntry, coverage{}) {
 		found.add(read.at, "%s reads a path from %q, which is not modelled%s%s", rootName, read.text, read.lostIn(), canVouch(read.entry, rootKey, rootKey, "it"))
 	}
 	// subprojects { tasks.named("test") { dependsOn(":core:jar") } } gives a
@@ -899,6 +913,7 @@ func readProject(fsys fs.FS, vouched map[string][]string, vouchedSettings []stri
 		found.add(len(root), "%s names a project or task in a block that configures other projects, which is not modelled", rootName)
 	}
 	knownNames = refuseNames(found, rootName, root, knownNames)
+	moved := movedFolder.MatchString(rootCode) || movedFolder.MatchString(codeOnly(text))
 	for _, module := range slices.Sorted(maps.Keys(p.dirs)) {
 		dir := p.dirs[module]
 		found.next()
@@ -1187,7 +1202,7 @@ func readProject(fsys fs.FS, vouched map[string][]string, vouchedSettings []stri
 				p.addShared(clean, module)
 			}
 		}
-		for _, read := range unresolvedReads(build, moduleVouched, validReadsEntry) {
+		for _, read := range unresolvedReads(build, moduleVouched, validReadsEntry, coverage{moved: moved}) {
 			found.add(read.at, "%s reads a path from %q, which is not modelled%s%s", name, read.text, read.lostIn(), canVouch(read.entry, "gradle.computedReads", key, "it"))
 		}
 		knownNames = refuseNames(found, name, build, knownNames)
@@ -2134,7 +2149,28 @@ func linkOn(fsys fs.FS, name string) (string, error) {
 	return "", nil
 }
 
+// addBuildReaders makes each module that reads another one's build directory
+// depend on it. No change lands there, so without the edge a change to the
+// sources a file there is made from would leave its reader out (GMS-V0-025).
+func (p *project) addBuildReaders() {
+	for _, read := range p.reads {
+		for _, module := range slices.Sorted(maps.Keys(p.dirs)) {
+			if output := path.Join(p.dirs[module], "build"); within(read.prefix, output) || within(output, read.prefix) {
+				p.addDependent(module, read.module)
+			}
+		}
+	}
+}
+
+// addShared records that module reads prefix.
 func (p *project) addShared(prefix, module string) {
+	p.reads = append(p.reads, sharedRead{prefix, module})
+	p.share(prefix, module)
+}
+
+// share makes module an owner of prefix, and no reader of what a build puts
+// there.
+func (p *project) share(prefix, module string) {
 	if !slices.Contains(p.shared[prefix], module) {
 		p.shared[prefix] = append(p.shared[prefix], module)
 	}
@@ -2605,10 +2641,12 @@ func (r read) lostIn() string {
 // fails closed however it reached the read; an argument whose exact text, or
 // any of whose literals, vouched lists is accepted, and so is a read inside a
 // whole use that it lists (GMS-V0-004, GMS-V0-008, GMS-V0-020). A read that an
-// entry advised for an earlier one clears is not returned.
-func unresolvedReads(build string, vouched []string, valid func(string) bool) []read {
+// entry advised for an earlier one clears is not returned. settings says that
+// build is the settings file, whose entries name nothing in the checkout.
+func unresolvedReads(build string, vouched []string, valid func(string) bool, place coverage) []read {
 	literals := scanLiterals(build)
 	uses := newCoverage(build)
+	uses.settings, uses.moved = place.settings, place.moved
 	inLiteral := func(i int) bool {
 		return literalAt(literals, i) >= 0
 	}

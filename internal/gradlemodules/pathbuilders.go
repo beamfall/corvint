@@ -24,17 +24,18 @@ var (
 	joinedTemplate = regexp.MustCompile(`[\s="'(\[:,;](\$(?:\{|([A-Za-z_]\w*)))`)
 	// joinedFormat starts a word of a format string with an argument.
 	joinedFormat = regexp.MustCompile(`[\s="'(\[:,;](%(?:\d+\$)?s)`)
-	// joinedPath is the rest of a word that goes on as a path: two names with
-	// a separator between them, or a file name or a template after one. One bare name after
-	// a separator is as often part of a message. A scheme's "://" makes a URL.
-	joinedPath = regexp.MustCompile(`^(?:(?:[^\s"':;,/]|:[^/])+/[^\s"'/]|/+[^\s"'/]+/[^\s"'/]|/+(?:[^\s"'/]*\.\w|\$))`)
-	// joinCall puts a separator between path segments.
-	joinCall = regexp.MustCompile(`\.\s*joinToString\s*\(\s*(?:separator\s*=\s*)?(?:"/"|'/'|(?:java\.io\.)?File\.separator)`)
+	// joinedPath is the rest of a word that goes on as a path: a separator, or
+	// a name and one. A scheme's "://" makes a URL.
+	joinedPath = regexp.MustCompile(`^(?:(?:[^\s"':;,/\\]|:[^/])+/[^\s"'/]|/|\\\\)`)
+	// joinCall puts text between path segments.
+	joinCall = regexp.MustCompile(`\.\s*(?:joinToString|joinTo|join)\s*\(`)
+	// literalList is a list written out where it is joined.
+	literalList = regexp.MustCompile(`^(?:listOf|arrayOf|setOf|sequenceOf)?\s*[(\[][\s"',]*[)\]]$`)
 	// plusCall is + written as a call.
 	plusCall = regexp.MustCompile(`\.\s*plus\s*\(\s*$`)
 	// nameMember ends an expression for a name or a version, which is no
 	// directory.
-	nameMember = regexp.MustCompile(`(?:^|\.\s*)(?:name|version|group|extension|nameWithoutExtension)$`)
+	nameMember = regexp.MustCompile(`(^|\.\s*)(name|version|group|extension|nameWithoutExtension)$`)
 )
 
 // builtPaths returns the calls that build a path from one this reader does not
@@ -73,6 +74,22 @@ func builtPaths(build string, vouched []string, valid func(string) bool, literal
 	inText := func(i int) bool {
 		_, ok := spanAt(literals.quoted().words, i)
 		return ok
+	}
+	// named reports whether expression is a name or a version, and not a value
+	// that the build itself calls so.
+	named := func(expression string) bool {
+		m := nameMember.FindStringSubmatch(expression)
+		return m != nil && (m[1] != "" || !literals.boundAnywhere(m[2]))
+	}
+	separators := separatorNames(literals)
+	// goesOn reports whether rest, what follows a value in a string, goes on
+	// as a path below it.
+	goesOn := func(rest string) bool {
+		if joinedPath.MatchString(rest) {
+			return true
+		}
+		m := templateName.FindStringSubmatch(rest)
+		return m != nil && (m[1] == "" || separators[m[1]])
 	}
 	for _, m := range siblingPath.FindAllStringIndex(build, -1) {
 		if inText(m[0]) {
@@ -118,49 +135,79 @@ func builtPaths(build string, vouched []string, valid func(string) bool, literal
 			from, end = m[3], templateEnd(build, m[3])+1
 			expression = build[from:min(end-1, len(build))]
 		}
-		if end > span[1] || !joinedPath.MatchString(build[end:span[1]]) || nameMember.MatchString(strings.TrimSpace(expression)) ||
-			slices.Contains(vouched, build[span[0]:span[1]]) || placed.value(expression, from) {
+		if end > span[1] || !goesOn(build[end:span[1]]) || named(strings.TrimSpace(expression)) ||
+			slices.Contains(vouched, build[span[0]:span[1]]) || placed.value(expression, from) || messageText(build, span[0], span[1], literals) {
 			continue
 		}
 		refuse(m[2], span[0], span[1])
 	}
 	for _, m := range joinedFormat.FindAllStringSubmatchIndex(build, -1) {
-		if span, ok := spanAt(literals.quoted().outer, m[2]); ok && inText(m[2]) && joinedPath.MatchString(build[m[3]:span[1]]) {
-			refuse(m[2], span[0], span[1])
+		if span, ok := spanAt(literals.quoted().outer, m[2]); ok && inText(m[2]) && goesOn(build[m[3]:span[1]]) {
+			if start, end := formatted(build, span[0], span[1], literals); !messageText(build, start, end, literals) {
+				refuse(m[2], span[0], span[1])
+			}
 		}
 	}
-	// p + "core/a.txt" is the same path without a template.
-	for _, span := range literals.quoted().outer {
-		first := span[0] + leading(build[span[0]:], `"`)
-		if build[span[0]] != '"' || first >= span[1] || !joinedPath.MatchString(build[first:span[1]]) {
-			continue
-		}
-		before := strings.TrimRight(build[:span[0]], " \t\r\n")
+	// p + "/core" is the same path without a template, and so is
+	// p + File.separator + "core".
+	added := func(at, end int) {
+		before := strings.TrimRight(build[:at], " \t\r\n")
 		operand := len(before) - 1
-		if call := plusCall.FindStringIndex(build[:span[0]]); call != nil {
+		if call := plusCall.FindStringIndex(build[:at]); call != nil {
 			operand = call[0]
 		} else if !strings.HasSuffix(before, "+") {
-			continue
+			return
 		}
 		left := strings.TrimRight(build[:max(operand, 0)], " \t\r\n")
 		if text, ok := spanAt(literals.quoted().outer, len(left)-1); ok && endsWord(build[text[0]:text[1]]) {
-			continue
+			return
 		}
 		start := calledOn(left+".", len(left), literals)
 		if start >= 0 && start < len(left) {
-			if expression := strings.TrimSpace(left[start:]); nameMember.MatchString(expression) || placed.value(expression, start) {
-				continue
+			if expression := strings.TrimSpace(left[start:]); named(expression) || placed.value(expression, start) {
+				return
 			}
 		}
-		refuse(span[0], start, span[1])
+		if !messageText(build, at, end, literals) {
+			refuse(at, start, end)
+		}
+	}
+	for _, span := range literals.quoted().outer {
+		quote := build[span[0]]
+		first := span[0] + leading(build[span[0]:], string(quote))
+		if first < span[1] && goesOn(build[first:span[1]]) {
+			added(span[0], span[1])
+		}
+	}
+	for _, m := range separatorWord.FindAllStringSubmatchIndex(build, -1) {
+		if !inText(m[2]) && (m[4] < 0 || separators[build[m[4]:m[5]]]) {
+			added(m[2], m[3])
+		}
 	}
 	for _, m := range joinCall.FindAllStringIndex(build, -1) {
 		if inText(m[0]) {
 			continue
 		}
-		start := calledOn(build, m[0], literals)
-		if start < 0 || strings.Contains(quotedPart(build, start, m[0], literals), "/") {
-			refuse(m[0], start, callEnd(m[0]+strings.IndexByte(build[m[0]:], '(')))
+		start, end := calledOn(build, m[0], literals), callEnd(m[1]-1)
+		if start < 0 || end < 0 {
+			refuse(m[0], start, end)
+			continue
+		}
+		// What joins the segments, and what a block makes of each one.
+		if between := build[m[1]:end-1] + blockAfter(build, end); !holdsSeparator(between, separators, literals) {
+			continue
+		}
+		receiver := strings.TrimSpace(build[start:m[0]])
+		if literalList.MatchString(codeOnly(receiver)) && !strings.ContainsAny(quotedPart(build, start, m[0], literals), "/\\$") {
+			continue
+		}
+		if !messageText(build, start, end, literals) {
+			refuse(m[0], start, end)
+		}
+	}
+	for _, t := range textCalls(build, literals, separators, callEnd) {
+		if !inText(t[0]) && !messageText(build, t[1], t[2], literals) {
+			refuse(t[0], t[1], t[2])
 		}
 	}
 	slices.SortStableFunc(found, func(a, b read) int { return a.at - b.at })

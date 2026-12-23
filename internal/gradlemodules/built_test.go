@@ -224,6 +224,33 @@ func TestGMSV0020GeneratedUsesOfAVouchedPath(t *testing.T) {
 		`%s.path.replace("x", "core/src/a.txt")`,
 		`"${%s.resolveSibling("core/src/a.txt")}"`,
 		`"${listOf("a").map { %s.path }.first()}/core/src/a.txt"`,
+		`%s.path.replace("x", "core")`,
+		`%s.path.replaceFirst("x", "core")`,
+		`%s.path.replaceAfterLast("/", "core")`,
+		`%s.path.replaceBeforeLast(":", "core")`,
+		`%s.path.replaceRange(0, 1, "core")`,
+		`%s.path.replace("-", "/")`,
+		`%s.path.let { it.replace("x", "core") }`,
+		`"core".prependIndent(%s.path + "/")`,
+		`"x".replace("x", %s.path) + "/core"`,
+		`%s.path.prependIndent("core/")`,
+		`%s.path.padEnd(20, '/')`,
+		`Regex("x").replace(%s.path, "core")`,
+		`buildString { append(%s.path); append("/core") }`,
+		`StringBuilder(%s.path).append("/core").toString()`,
+		`String.join("/", %s.path, "core")`,
+		`"${%s}/core"`,
+		`"${%s.path}/core"`,
+		`"-Dd=${%s.path}/core"`,
+		`"${%s.path}${File.separator}core"`,
+		`%s.path + "/core"`,
+		`%s.path + "/" + "core"`,
+		`%s.path + '/' + "core"`,
+		`%s.path + File.separator + "core"`,
+		`%s.path.plus("/core")`,
+		`"%%s/core".format(%s.path)`,
+		`listOf(%s.path, "core").joinToString("/")`,
+		`listOf(%s.path, "core").joinToString(File.separator)`,
 	}
 	questions := []string{`%s.exists()`, `%s.readText()`, `%s.name`, `%s.path`}
 	// These are the forms the reader follows. readText is left out: the reader
@@ -244,7 +271,7 @@ func TestGMSV0020GeneratedUsesOfAVouchedPath(t *testing.T) {
 			}
 			value := strings.ReplaceAll(c.value, "%s", b.value)
 			plan := func(use, changed string) (Selection, string) {
-				text := fmt.Sprintf("%s\nval e0 = %s\ntasks.withType<Test>().configureEach { systemProperty(\"d\", e0) }", text, strings.ReplaceAll(use, "%s", value))
+				text := fmt.Sprintf("%s\nval e0 = %s\ntasks.withType<Test>().configureEach { systemProperty(\"d\", e0) }", text, strings.ReplaceAll(strings.ReplaceAll(use, "%s", value), "%%", "%"))
 				return selectWith(t, text, "p", changed), text
 			}
 			for _, use := range builders {
@@ -352,10 +379,80 @@ func TestGMSV0024PathUnderAPlacedDirectoryNarrows(t *testing.T) {
 		{`val b = "%s from data/a.txt".format(p)`, ""},
 		{`val b = "https://$p/data/a.txt"`, ""},
 		{`val b = listOf("a", "b").joinToString("/")`, ""},
-		{`val b = "$p/word"`, ""},
+		{`val b = "$p/word"`, `"$p/word"`},
+		{`val b = p.trim()`, ""},
+		{`val b = p.lowercase()`, ""},
+		{`val b = p.replace('\\', '/')`, ""},
+		{`val b = p.replace(File.separatorChar, '/')`, ""},
+		{`val b = p.replace(" ", "-")`, ""},
+		{`val b = p.replace(".", "")`, ""},
+		{`val b = p.substringAfter("a", "")`, ""},
+		{`val b = p.removeSuffix("a")`, ""},
+		{`val b = p.replaceFirstChar { it.uppercase() }`, ""},
+		{`val b = p.split(",").joinToString("+")`, ""},
+		{`val b = version.toString().replace("-SNAPSHOT", "-dev")`, ""},
+		{`val b = buildString { append(p); append("word") }`, ""},
 	} {
 		if got := selectWith(t, tc.text+use, tc.entry, leafChange); got.Full {
 			t.Errorf("Full for %s: %s", tc.text, got.Reason)
+		}
+	}
+}
+
+// GMS-V0-024: a separator and one name after a value the reader does not place
+// is a path, except directly in a message.
+func TestGMSV0024OneNameAfterAValueIsAPathUnlessItIsAMessage(t *testing.T) {
+	messages := []string{
+		`println(%s)`, `print(%s)`, `System.err.println(%s)`, `logger.lifecycle(%s)`, `logger.info(%s, p)`, `logger.warn("a " + %s)`, `logger.debug(%s + " b")`,
+		`if (p == "") error(%s)`, `if (p == "") throw GradleException(%s)`, `if (p == "") throw org.gradle.api.GradleException(%s)`,
+		`if (p == "") throw IllegalStateException(%s, null)`, `require(p != "") { %s }`, `check(p != "") { "no " + %s }`, `requireNotNull(p) { %s }`,
+		`tasks.register("t") { description = %s }`, "tasks.register(\"t\") {\n    group = %s\n}", `tasks.register("t") { description = "a " + %s }`,
+		`logger.info { %s }`,
+	}
+	paths := []string{`"$p/core"`, `"${p}/core"`, `"in $p/core"`, `p + "/core"`, `"%s/core".format(p)`}
+	for _, message := range messages {
+		// A literal that starts with a separator is refused wherever it is.
+		for _, path := range append(slices.DeleteFunc(slices.Clone(paths), func(path string) bool { return strings.Contains(path, `"/`) }), `p + "a/b"`) {
+			text := strings.ReplaceAll(message, "%s", path)
+			if got := selectWith(t, text, "", leafChange); got.Full {
+				t.Errorf("Full for the message %s: %s", text, got.Reason)
+			}
+		}
+	}
+	for _, use := range []string{
+		`systemProperty("d", %s)`, `tasks.withType<Test>().configureEach { environment("D", %s) }`, `val b = %s`, `val b = listOf(%s)`,
+		`tasks.register<Exec>("t") { commandLine("cat", %s) }`, `tasks.register<Exec>("t") { args = listOf(%s) }`, `file("x").writeText(%s)`,
+		`val description = %s`, `println(file(%s).readText())`, `println(use(%s))`, `logger.info(p.let { %s })`, `error(p, use(%s))`,
+		"tasks.register(\"t\") { description = %s }\nval b = tasks[\"t\"].description", `val b = %s; println(b)`,
+		"fun error(a: String) = a\nval b = error(%s)", "fun println(a: String) = file(a)\nprintln(%s)", `require(use(%s)) { "a" }`,
+		`check(p != "") { use(%s); "a" }`, `val b = run { %s }`, `x.error(%s)`, `buildConfigField("String", "D", %s)`,
+	} {
+		for _, path := range paths {
+			text := strings.ReplaceAll(use, "%s", path)
+			if got := selectWith(t, text, "", builtOther); !got.Full {
+				t.Errorf("modules %q for %s", got.Modules, text)
+			}
+		}
+	}
+}
+
+// GMS-V0-024: text the build puts into a value, or cuts from the end of a
+// directory, makes another path.
+func TestGMSV0024TextFunctionThatMakesAPathSelectsFull(t *testing.T) {
+	const use = "\ntasks.withType<Test>().configureEach { systemProperty(\"d\", b) }"
+	for _, text := range []string{
+		"val sep = \"/\"\nval b = p + sep + \"core\"", "val sep = File.separator\nval b = \"$p${sep}core\"", "val tail = \"/core\"\nval b = p + tail",
+		"val tail = \"/core\"\nval b = \"$p$tail\"", "val word = \"core\"\nval b = p.replace(\"x\", word)", `val b = p.replace("x") { "core" }`,
+		"val sep = \"/\"\nval b = listOf(p, \"core\").joinToString(sep)", `val b = listOf(p, "core").joinToString("") { "/$it" }`,
+		"val parts = listOf(p, \"core\")\nval b = parts.joinToString(\"/\")", "val name = p\nval b = \"$name/core\"",
+		`val b = p.replace(":", "/")`, `val b = p.replaceAll("x", "core")`, `val b = p?.replace("x", "core")`, "val b = p.`replace`(\"x\", \"core\")",
+		`val b = p.replace(newValue = "core", oldValue = "x")`,
+		`val b = projectDir.path.replace("/app", "/core")`, `val b = projectDir.path.replace("app", "")`, `val b = projectDir.path.removeSuffix("app")`,
+		`val b = projectDir.path.substringBeforeLast("/")`, `val b = projectDir.absolutePath.dropLast(3)`, "val d = projectDir.path\nval b = d.substringBeforeLast('/')",
+		`val b = file("x").absolutePath.substringBefore("/app")`,
+	} {
+		if got := selectWith(t, text+use, "", builtOther); !got.Full {
+			t.Errorf("modules %q for %s", got.Modules, text)
 		}
 	}
 }

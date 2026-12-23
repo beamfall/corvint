@@ -389,7 +389,7 @@ All requirements are experimental under the owner's standing lane auto-accept (2
   select its owning module, so the module selection never drops it. A chosen test file that no
   module owns MUST select Full, and so MUST a chosen unit that names no test file to place.
 
-GMS-V0-020 to GMS-V0-024 are proposed (2026-12-22, V1-5846) and await owner acceptance.
+GMS-V0-020 to GMS-V0-025 are proposed (2026-12-22, V1-5846) and await owner acceptance.
 
 - `GMS-V0-020`: Each `computedSettings`, `computedReads` or `knownNames` entry a refusal advises MUST
   be one the declaration accepts, and MUST clear that refusal. When no entry does, the refusal MUST
@@ -413,6 +413,21 @@ GMS-V0-020 to GMS-V0-024 are proposed (2026-12-22, V1-5846) and await owner acce
     line. An entry whose text holds the whole chain vouches for that chain. This applies to an entry
     that is an argument and to a whole use. What a task's own code or a test does with a path it is
     given is outside this rule.
+  - These uses keep the same value, and the reader follows it on: `trim`, `trimStart` and `trimEnd`
+    without arguments, also inside `map { it.trim() }`; and `orElse` and `getOrElse`, whose own
+    argument MUST hold no string but the key of a lookup. `map { it + "/x" }` is lost.
+  - A repository `url` may be chosen by `if` or `when`. Each branch MUST be a use that is known by
+    itself. A branch that builds a further path is refused.
+  - In the settings file, `includeBuild` of a vouched value, with `!!` or a configuration block or
+    neither, is known. It takes in the whole directory, so the entry's promise that it names nothing
+    inside the repository covers that directory. A change under a literal of the settings file still
+    selects Full. An argument made from the build's own directory (`rootDir`, `user.dir`) or from
+    steps up alone MUST select Full whatever the entry.
+  - A lambda's header (`current ->`) is no part of its first statement.
+  - `ImageIO.write`, `FileOutputStream` and `FileWriter` end the value at the file they write, only
+    when that file is traced to the module's own `build/` directory, neither this build file, the
+    root one nor the settings moves that directory, and nothing else in the file reads the same path. An output in the sources, in
+    another module's directory, or in a place the reader cannot trace MUST select Full.
   - A use of a directory as a whole stays refused whatever the entry.
 - `GMS-V0-021`: One run MUST report every refusal it finds in the settings file, the root build file
   and the module build files, in that order, modules by path, and in text order inside a file. Each
@@ -436,9 +451,25 @@ GMS-V0-020 to GMS-V0-024 are proposed (2026-12-22, V1-5846) and await owner acce
     (`p.resolve("core/x")`), and `resolve` on the receiver of the block around it
     (`p.run { resolve("core/x") }`).
   - So MUST text that joins such a value to a relative path: a template (`"$p/core/x"`), `+` or
-    `plus`, a format string (`"%s/core/x"`), and `joinToString` with a separator of `/`.
+    `plus`, a format string (`"%s/core/x"`), and `joinToString` with a separator of `/`. One name
+    after the separator (`"$p/core"`) is enough.
+  - So MUST a text function that can make another path from such a value: `replace` and its
+    variants, `replaceAfterLast` and its variants, `replaceRange`, `prependIndent`,
+    `replaceIndent`, the padding functions, `center`, `concat`, `String.join`, `MessageFormat`,
+    `buildString` and the string builders. Those that only shorten, split or change the case of a
+    text do not add a name, and are left alone.
+  - Text that is directly the argument of a message names no file: `println`, `print`, `error`,
+    `because`, a `logger` call, an exception's constructor, the block of `require`, `check`,
+    `requireNotNull` or `checkNotNull`, and a `description` or `group` that the file does not read
+    back. A function of the same name that the file declares is no message.
   - A `computedReads` entry that is the whole call, or the whole string, vouches for it. One for the
     receiver does not.
+- `GMS-V0-025`: A module whose build file, `reads` entry or root build file read (GMS-V0-008) names
+  another module's `build/` directory, a path in it or a directory that holds it MUST depend on that
+  module as GMS-V0-007 says. No change lands there, so ownership of the path alone would leave the
+  reader out. A literal in the root build file makes no such dependency when it stands in a
+  top-level `tasks.register<Exec>("name") { … }` that only sets a command and its order, and neither
+  a project block nor an extra property can hold a root task.
 
 ## Detection and known unknowns
 
@@ -464,10 +495,16 @@ These are not modelled. Each one either selects Full or stays a named unknown:
   a variable or joined to text, a `resolve` on a root directory that a path call takes
   (`rootProject.projectDir.resolve("x")`, on one line or several), and a string held in a variable
   that `rootProject.file` takes.
-- **A path put together by other text functions.** GMS-V0-024 names the joins the reader knows. A
-  path made with another one (`replace`, `replaceAfterLast`, `prependIndent`) from a value no entry
-  vouches for still narrows. So does a template with one bare name after it (`"$p/core"`), which is
-  as often part of a message. A module that reads another one this way declares it in `reads`.
+- **Files that one module makes outside its `build/` directory for another.** GMS-V0-025 ties a
+  reader to the module whose `build/` directory it names. When a task writes to a shared directory
+  instead (`into(rootProject.file("gen"))`), or the build moves the build directory, a module that
+  reads the result owns changes there but does not depend on the writer. It names the writer with
+  `project(":x")`.
+- **A value that ends in a separator.** `"${p}core"` and `p + "core"` read as a longer name, which is
+  what they are unless `p` itself ends in `/`. A module that reads another one this way declares it
+  in `reads`.
+- **An included build that an operator points back at this checkout.** The entry promises it does not
+  (GMS-V0-004). The reader refuses the forms that show it in the text, not a value set outside it.
 - **Task blocks this reader does not see as one.** A same-named member can still hide a script value
   in the body of an extension function on a task type (`fun Report.wire() { … }`), in a lambda typed
   with one (`Action<Report>`), and in the block of a build-logic class that has a listed type's
@@ -509,8 +546,9 @@ Beamfall Android), never to a smaller set.
 | `GMS-V0-011` | `placeGradle` in `internal/sessiontest/plan.go`; `gradleTier` in `internal/sessiontest/effect.go`; the `declared:gradle:` case in `Invocations`; `testGradleSelection` in `cmd/corvint/test.go`, called from `testFillPlan` and `affectedDecideVerdict`; `creditGradle` in `internal/sessiontest/effect.go` | `TestGMSV0011NarrowedPlanRunsModuleTasks`, `TestGMSV0011EmptySelectionAndOtherLanguages`, `TestGMSV0011GradleTasksAloneAreNarrowed`, `TestGMSV0011VerdictTiers`, `TestGMSV0011GradleOwnedUnownedPath`, `TestGMSV0011GradleOwnedResourceVerdictParity` |
 | `GMS-V0-012` | `placeGradle` guards | `TestGMSV0012FullKeepsDeclaredSuite`, `TestGMSV0012ForcedFullCommandIsKept` |
 | `GMS-V0-013` | `observed` in `Select`; `gradleObserved` in `cmd/corvint/test.go` | `TestGMSV0013ObservedTestsKeepTheirModule` |
-| `GMS-V0-020` | `validReadsEntry`, `validSettingsEntry`, `advise`, `coverage` in `internal/gradlemodules/vouch.go`; `chains` in `internal/gradlemodules/chained.go`; `lostIn` in `internal/gradlemodules/gradlemodules.go` | `TestGMSV0020AdvisedEntryIsAcceptedAndClears`, `TestGMSV0020NoAdviceThatDoesNotHelp`, `TestGMSV0020WholeUseVouchesForItselfOnly`, `TestGMSV0020WholeUseEndsWhereItsTextEnds`, `TestGMSV0020WholeUseClearsOnlyTheBuildsOwnText`, `TestGMSV0020ReadsEntryForm`, `TestGMSV0020VouchedReadDoesNotVouchForAPathBuiltOnIt`, `TestGMSV0020VouchedReadStaysVouched`, `TestGMSV0020VouchedValueIsFollowedThroughEveryUse`, `TestGMSV0020RefusalNamesTheUseThatIsNotFollowed`, `TestGMSV0020GeneratedUsesOfAVouchedPath` |
+| `GMS-V0-020` | `validReadsEntry`, `validSettingsEntry`, `advise`, `coverage` in `internal/gradlemodules/vouch.go`; `chains` in `internal/gradlemodules/chained.go`; `written`, `namesCheckout` in `internal/gradlemodules/carriedpaths.go`; `urlArgument` in `internal/gradlemodules/textpaths.go`; `lostIn` in `internal/gradlemodules/gradlemodules.go` | `TestGMSV0020AdvisedEntryIsAcceptedAndClears`, `TestGMSV0020NoAdviceThatDoesNotHelp`, `TestGMSV0020WholeUseVouchesForItselfOnly`, `TestGMSV0020WholeUseEndsWhereItsTextEnds`, `TestGMSV0020WholeUseClearsOnlyTheBuildsOwnText`, `TestGMSV0020ReadsEntryForm`, `TestGMSV0020VouchedReadDoesNotVouchForAPathBuiltOnIt`, `TestGMSV0020VouchedReadStaysVouched`, `TestGMSV0020VouchedValueIsFollowedThroughEveryUse`, `TestGMSV0020RefusalNamesTheUseThatIsNotFollowed`, `TestGMSV0020GeneratedUsesOfAVouchedPath`, `TestGMSV0020RepositoryURLChosenByABranch`, `TestGMSV0020VouchedIncludedBuild`, `TestGMSV0020SameValueThroughTextAndProviders`, `TestGMSV0020FirstStatementAfterALambdaHeader`, `TestGMSV0020WrittenFileInTheBuildDirectory` |
 | `GMS-V0-021` | `refusals` in `internal/gradlemodules/vouch.go`; `readProject` | `TestGMSV0021EveryRefusalInFileOrder`, `TestGMSV0021UnmodelledIncludeDoesNotCascade` |
 | `GMS-V0-022` | `testGradleSelection` in `cmd/corvint/test.go` | `TestGMSV0022FullNamesTheReplacingCommand` |
 | `GMS-V0-023` | `owners` in `internal/gradlemodules/gradlemodules.go`; `creditGradle` in `internal/sessiontest/effect.go` | `TestGMSV0023ModuleDirectoryOwnsEveryFile`, `TestGMSV0023GradleOwnedNewSource` |
-| `GMS-V0-024` | `builtPaths` in `internal/gradlemodules/pathbuilders.go` | `TestGMSV0024PathOnAnUnplacedReceiverIsNotUnderTheModule`, `TestGMSV0024PathUnderAPlacedDirectoryNarrows` |
+| `GMS-V0-024` | `builtPaths` in `internal/gradlemodules/pathbuilders.go`; `textCalls` in `internal/gradlemodules/textfunctions.go`; `messageText` in `internal/gradlemodules/messagetext.go` | `TestGMSV0024PathOnAnUnplacedReceiverIsNotUnderTheModule`, `TestGMSV0024PathUnderAPlacedDirectoryNarrows`, `TestGMSV0024OneNameAfterAValueIsAPathUnlessItIsAMessage`, `TestGMSV0024TextFunctionThatMakesAPathSelectsFull` |
+| `GMS-V0-025` | `addBuildReaders` in `internal/gradlemodules/gradlemodules.go`; `rootCommands` in `internal/gradlemodules/rootcommands.go` | `TestGMSV0025ReaderOfABuildDirectory`, `TestGMSV0025RootCommandOverBuiltFiles` |
