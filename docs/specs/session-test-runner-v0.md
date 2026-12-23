@@ -193,44 +193,42 @@ of every requirement below and the binding gate until this spec is promoted.
   out or build-failed outcome, or any nonzero exit, is `FAIL`. Both exit nonzero, `INCOMPLETE`
   taking precedence in the report. A CI required check SHALL depend on this fan-in, not on
   per-shard exits alone, and an unsharded run applies the same rules to its single receipt.
-- `STR-V0-010`: Each shard, including an empty one, SHALL write one bounded `corvint-test-run/0`
-  receipt (at most 1 MiB) with tool version, base, revision, source identity, plan and manifest
-  digests, scope (`NARROWED`, `FULL` with reason, `NOTHING`), result (`PASS`, `FAIL`,
-  `INCOMPLETE`), placement mode, partition digest, shard index and count, and per adapter the
-  runner identity and version, exact argv, environment digest, exit, elapsed time and per
-  execution unit terminal outcome. A narrowed run SHALL summarise as "selected units passed: N of M"
-  and name where the full suite runs, never "suite passed".
-  - Proposed addition (V1-5837): an invocation that ran SHALL also carry `settings`, whose sorted
-    `changed` list names what of the caller's environment could change which tests ran. For a `go`
-    command, and for any other command when a `go.mod` is at the root or in the directory it runs
-    from, the list holds each go setting that differs from Go's default as `NAME=value`, and
-    `GOWORK` when it names a file outside the repository. It leaves out the settings that only place
-    files, fetch and check modules, pick the toolchain or control telemetry: `GOAUTH`, `GOBIN`,
-    `GOCACHE`, `GOCACHEPROG`, `GOENV`, `GOINSECURE`, `GOMODCACHE`, `GONOPROXY`, `GONOSUMDB`,
-    `GOPATH`, `GOPRIVATE`, `GOPROXY`, `GOROOT`, `GOSUMDB`, `GOTELEMETRY`, `GOTELEMETRYDIR`,
-    `GOTMPDIR`, `GOTOOLCHAIN`, `GOTOOLDIR`, `GOVCS`. A command other than a plain `go` command, with
-    or without an `env` prefix, also lists by name alone each variable of this list whose value is
-    not empty: `GNUMAKEFLAGS`, `GRADLE_OPTS`, `JAVA_OPTS`, `JAVA_TOOL_OPTIONS`, `JDK_JAVA_OPTIONS`,
-    `MAKEFILES`, `MAKEFLAGS`, `MAVEN_ARGS`, `MAVEN_OPTS`, `NODE_OPTIONS`, `PYTEST_ADDOPTS`,
-    `PYTEST_PLUGINS`, `RAKEOPT`, `RUBYOPT`, `SPEC_OPTS`, `TESTOPT`, `TESTOPTS`, `TEST_OPT`,
-    `TEST_OPTS`, `_JAVA_OPTIONS`, `npm_config_if_present`, `npm_config_ignore_scripts`,
-    `npm_config_include_workspace_root`, `npm_config_node_options`, `npm_config_package`,
-    `npm_config_script_shell`, `npm_config_usage`, `npm_config_workspace`, `npm_config_workspaces`.
-    A plain `go` command does not consult that list. An `npm_config_` name matches in any case and
-    with `-` for `_`, as npm reads it. A listed variable the recorded command sets itself is left
-    out. The member is absent when the settings could not be read and in a receipt of an earlier
-    build; a reader MUST NOT take its absence for defaults.
-- `STR-V0-011`: Receipts are evidence only. They MUST NOT feed ranking, selection, learning or
-  authority; a later CEM citation needs its own accepted requirement. The accepted readers
-  besides `verify-shards` are AFP-V0-2487's advisory `--fail-fast-order`, which reorders the
-  disclosed plan for its reader and changes no selection, run order, shard or authority, the
-  run evidence store (RVD-V1-006, RVD-V1-007), which reports stored receipts in `flows status`
-  and `test-evidence` and never feeds selection (RVD-V1-011), and two report-only readers:
-  `tools/narrowing-measure` (NMS-V1-001, NMS-V1-002, NMS-V1-004) and `corvint ci shadow-report`
-  (GHA-V1-020). Neither changes a plan, a selection or what runs.
-  - Proposed addition (V1-5837): a third report-only reader is `corvint review` (RVE-V1-001,
-    RVE-V1-002), which compares a plan it recomputes with the receipts of the head tree. It changes
-    no plan, selection or run either.
+- `STR-V0-010`: (amended 2026-12-23 by the owner (V1-5837)) Each shard, including an empty one,
+  SHALL write one bounded `corvint-test-run/0` receipt (at most 1 MiB) with tool version, base,
+  revision, source identity, plan and manifest digests, scope (`NARROWED`, `FULL` with reason,
+  `NOTHING`), result (`PASS`, `FAIL`, `INCOMPLETE`), placement mode, partition digest, shard index
+  and count, and per adapter the runner identity and version, exact argv, environment digest, exit,
+  elapsed time and per execution unit terminal outcome. A narrowed run SHALL summarise as "selected
+  units passed: N of M" and name where the full suite runs, never "suite passed". An invocation that
+  ran SHALL also carry `settings`, whose sorted `changed` list names what of the caller's
+  environment could change which tests ran. For a `go` command, and for any other command when a
+  `go.mod` is at the root or in the directory it runs from, the list holds each go setting that
+  differs from Go's default as `NAME=value`, and `GOWORK` when it names a file outside the
+  repository. It leaves out the settings that only place files, fetch and check modules, pick the
+  toolchain or control telemetry: `GOAUTH`, `GOBIN`, `GOCACHE`, `GOCACHEPROG`, `GOENV`,
+  `GOINSECURE`, `GOMODCACHE`, `GONOPROXY`, `GONOSUMDB`, `GOPATH`, `GOPRIVATE`, `GOPROXY`, `GOROOT`,
+  `GOSUMDB`, `GOTELEMETRY`, `GOTELEMETRYDIR`, `GOTMPDIR`, `GOTOOLCHAIN`, `GOTOOLDIR`, `GOVCS`. A
+  command other than a plain `go` command, with or without an `env` prefix, also lists by name alone
+  each variable of this list whose value is not empty: `GNUMAKEFLAGS`, `GRADLE_OPTS`, `JAVA_OPTS`,
+  `JAVA_TOOL_OPTIONS`, `JDK_JAVA_OPTIONS`, `MAKEFILES`, `MAKEFLAGS`, `MAVEN_ARGS`, `MAVEN_OPTS`,
+  `NODE_OPTIONS`, `PYTEST_ADDOPTS`, `PYTEST_PLUGINS`, `RAKEOPT`, `RUBYOPT`, `SPEC_OPTS`, `TESTOPT`,
+  `TESTOPTS`, `TEST_OPT`, `TEST_OPTS`, `_JAVA_OPTIONS`, `npm_config_if_present`,
+  `npm_config_ignore_scripts`, `npm_config_include_workspace_root`, `npm_config_node_options`,
+  `npm_config_package`, `npm_config_script_shell`, `npm_config_usage`, `npm_config_workspace`,
+  `npm_config_workspaces`. A plain `go` command does not consult that list. An `npm_config_` name
+  matches in any case and with `-` for `_`, as npm reads it. A listed variable the recorded command
+  sets itself is left out. The member is absent when the settings could not be read and in a receipt
+  of an earlier build; a reader MUST NOT take its absence for defaults.
+- `STR-V0-011`: (amended 2026-12-23 by the owner (V1-5837)) Receipts are evidence only. They MUST
+  NOT feed ranking, selection, learning or authority; a later CEM citation needs its own accepted
+  requirement. The accepted readers besides `verify-shards` are AFP-V0-2487's advisory
+  `--fail-fast-order`, which reorders the disclosed plan for its reader and changes no selection,
+  run order, shard or authority, the run evidence store (RVD-V1-006, RVD-V1-007), which reports
+  stored receipts in `flows status` and `test-evidence` and never feeds selection (RVD-V1-011), and
+  two report-only readers: `tools/narrowing-measure` (NMS-V1-001, NMS-V1-002, NMS-V1-004) and
+  `corvint ci shadow-report` (GHA-V1-020). Neither changes a plan, a selection or what runs. A third
+  report-only reader is `corvint review` (RVE-V1-001, RVE-V1-002), which compares a plan it
+  recomputes with the receipts of the head tree. It changes no plan, selection or run either.
 - `STR-V0-012`: Local and CI SHALL run the same binary code path. The CI profile adds only
   admission: planner and runner built outside the PR checkout from the reviewed pinned source
   (AFP-V0-013/028), the merge-queue backstop and the forward-qualification trip and kill switch
@@ -1173,7 +1171,7 @@ CI immediately (AFP-V0-030). Removing the command removes no other capability.
 | STR-V0-007 | `placeGo` over `cishards.PlanFrom` | TestSTRV0007UniversePlacementEqualsCIPlan, TestSTRV0009CLIShardsAndVerify |
 | STR-V0-008 | `placeGo` balanced branch over the run set (`Input.Placement`); `cmd/corvint/test.go` refuses `--profile ci` execution and a sharded run without `--manifest` | `internal/sessiontest/balanced_test.go` TestSTRV0008BalancedPlacesEveryUnitOnce (1 to 16 shards, catch-all slice), TestSTRV0008BalancedUsesEveryShard, TestSTRV0008BalancedFullAndManifest; TestSTRV0008CLIUsageRefusals, TestSTRV0008CLIBalancedShards; the slice-3 CI shadow retains universe placement only, so retaining balanced placement in CI and the local 20% bar are `NOT_RUN` |
 | STR-V0-009 | `internal/sessiontest/verify.go`, `corvint test verify-shards` | TestSTRV0009VerifyShardsMatrix, TestSTRV0009CLIShardsAndVerify |
-| STR-V0-010 | `Receipt`, `Finish`, `testWriteReceipt`; `RunSettings` in `internal/sessiontest/runsettings.go` (proposed, V1-5837) | TestSTRV0011FinishResultAndSummary, TestSTRV0018ManifestStrictRoundTrip, TestSTRV0010CLIRunWritesReceipt, TestSTRV0010RunSettingsOfTheCaller, TestSTRV0010NamesEveryRunnerVariable, TestSTRV0010SettingsAreOptional |
+| STR-V0-010 | `Receipt`, `Finish`, `testWriteReceipt`; `RunSettings` in `internal/sessiontest/runsettings.go` (V1-5837) | TestSTRV0011FinishResultAndSummary, TestSTRV0018ManifestStrictRoundTrip, TestSTRV0010CLIRunWritesReceipt, TestSTRV0010RunSettingsOfTheCaller, TestSTRV0010NamesEveryRunnerVariable, TestSTRV0010SettingsAreOptional |
 | STR-V0-011 | no reader other than `verify-shards` (`runTestVerifyShards` over `sessiontest.ReadReceipt` and `Verify`) | `cmd/corvint/session_test_receipt_readers_test.go` TestSTRV0011ReceiptsHaveNoOtherReader: the exact set of receipt sites in product Go (receipt symbols), scripts (including extensionless `#!` files), workflows and Makefiles (receipt profile and file name), with spy controls; a second reader in `cmd/corvint`, in `internal/sessiontest` or in a script fails it (re-proved for V1-1257: a synthetic `cmd/corvint` reader fails it, `https://github.com/beamfall/corvint-history/blob/1c4d8793cf71cbb01b8509b68a6cb1502a40a13e/docs/build-log/2026-10-19-V1-1257-str-v0-runner-promotion.md`); V1-2025 adds the indirect reach: the exact set of product packages importing `internal/sessiontest` (`cmd/corvint`, `tools/test-commands-check`, `tools/test-commands-run`) and the one use of `runTestVerifyShards` (the `runTest` dispatch), with spies for a reflecting importer and a second call or function-value use (a synthetic `cmd/corvint` `var learnHook = runTestVerifyShards` fails it). Static limit, recorded rather than closed: the guard is a source scan, so reflection or a decode inside an already-admitted importer that names no receipt symbol, a non-Go reader that computes the receipt path rather than naming it, and any reader outside this repository are not detected and stay review-only |
 | STR-V0-012 | `--profile ci` argv and environment on the same code path (`ciGoEnv`, `ciGoFlags` in `run.go`); the ci branch of `declaredLanguage` in `plan.go` (declared commands to `checks`); `gate-affected` in `Makefile` over `script/gate-affected-corvint.sh` | TestSTRV0006Invocations; `internal/sessiontest/ciconstants_test.go` TestSTRV0012CIConstantsMatchFullBranch (job env, the `SHARD_TEST_P` expression whose non-PR value is `ciGoFlags` `-p 1` (AFP-V0-540), and the whole, slice and rerun `go test` lines of `go-product-shard`); TestSTRV0003BuildVerdicts (two ci-profile cases: a declared command and a make target become `checks`); `script/gate-affected-corvint_test.sh` via `make gate-affected-test` (clean, narrowed, `go.mod` FULL, committed range, failing test, bad and option-shaped BASE, SIGTERM forwarding); `https://github.com/beamfall/corvint-history/blob/1c4d8793cf71cbb01b8509b68a6cb1502a40a13e/docs/build-log/2026-10-12-session-test-runner-slice-3.md` (a real `make gate-affected` run); CI admission (pinned build, queue backstop, trip) stays the driver's, and the shadow step runs from `CORVINT_TEST_SHADOW_SOURCE` (AFP-V0-047; `TestAFPV0047WorkflowBindings`), with its first hosted run `NOT_OBSERVED` |
 | STR-V0-013 | `tools/str-parity` (offline replay of `corvint test --dry-run` against `script/gate-affected.sh` and `tools/corvint-pr-tests` over `tools/str-parity/testdata/pairs-645304a2.txt`); slice 3: the local call site switched, and the shadow steps and `CORVINT_PR_FORWARD_EPOCH` in `.github/workflows/ci.yml` | `tools/str-parity/main_test.go` TestSTRV0013ParityReading, TestSTRV0013CorpusReading; `https://github.com/beamfall/corvint-history/blob/1c4d8793cf71cbb01b8509b68a6cb1502a40a13e/docs/build-log/2026-10-11-session-test-runner-parity.md` and `https://github.com/beamfall/corvint-history/blob/1c4d8793cf71cbb01b8509b68a6cb1502a40a13e/docs/build-log/2026-10-12-session-test-runner-declaration.md`: the retained 50-pair corpus, no `UNEXPLAINED` difference; the AFP-V0-011 list and the AFP-V0-029 shadow rows are `NOT_OBSERVED`, and the AFP-V0-029 shadow bar is still owed before CI narrowing; `https://github.com/beamfall/corvint-history/blob/1c4d8793cf71cbb01b8509b68a6cb1502a40a13e/docs/build-log/2026-10-12-session-test-runner-slice-3.md`: zero shadow rows, a vacuous epoch advance; `https://github.com/beamfall/corvint-history/blob/1c4d8793cf71cbb01b8509b68a6cb1502a40a13e/docs/build-log/2026-10-13-ci-forward-rows.md`: the AFP-V0-047 shadow pin and forward rows, hosted rows `NOT_OBSERVED`; `https://github.com/beamfall/corvint-history/blob/1c4d8793cf71cbb01b8509b68a6cb1502a40a13e/docs/build-log/2026-10-16-v1-1257-str-v0-promotion-evidence.md`: the 50-pair corpus rerun at the promotion base and 142 hosted shadow runs against the driver, no `UNEXPLAINED` difference, and the 20-PR forward-row count |

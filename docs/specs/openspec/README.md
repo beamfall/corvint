@@ -112,7 +112,7 @@ the proposal header serves.
 | `pytest-provider` | pytest runner provider, file-level selection with a tier label (R8, R9) | PROD-TEST-006, 008, 011 | waiting for owner |
 | `rc4-candidate` | Tag `v1.0.0-rc.4` as the M5a candidate with a readiness record; promote docs corpus search (CLI and three MCP tools) out of experimental | PROD-DOCS-001, 009, 010; PROD-INT-012 to 014 | accepted |
 | `release-process` | Milestones M0 and M5a, tag-started release and owner approval (R2, R3) | PROD-INT-012, 013, 017 | waiting for owner |
-| `review-evidence-check` | Review evidence check behind `corvint review` (advisory by default, R4) | PROD-TEST-010, 012; PROD-INT-001 | waiting for owner |
+| `review-evidence-check` | Review evidence check behind `corvint review` (advisory by default, R4) | PROD-TEST-010, 012; PROD-INT-001 | accepted |
 | `ruby-providers` | RSpec and Minitest runner providers, line-exact (R8) | PROD-TEST-006, 008, 011 | waiting for owner |
 | `run-evidence` | Append-only record of test run results (R7) | PROD-TEST-020, 010 | waiting for owner |
 | `runner-contract` | Built-in runner contract for the seven blocking runners | PROD-TEST-006, 011 | waiting for owner |

@@ -123,3 +123,9 @@ The aim of each choice below is the same: evidence that is missing or unclear ne
 
 Rollback: revert the commits of V1-5837. A receipt written with `settings` is refused by the older
 binary; run `corvint test` again to replace it.
+
+2026-12-23: the owner accepted the change `review-evidence-check` (V1-5837): RVE-V1-001 to 010, the
+22 changes to accepted text, and as written the six choices: changed code with no test does not block
+`CLEAN`; Playwright without a flow declaration never reaches `CLEAN`; `--ticket` never gives `CLEAN`
+in this version; a stale-docs finding is advice only; the end-of-turn agent report does not read this
+result; no MCP tool in RC5. The table row for a `review` tool (MTT-V1-005) stays proposed.

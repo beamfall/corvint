@@ -252,7 +252,7 @@ Every surface fills the same input from the plan (`testPlanScope`: the selected 
 entries, the Go universe and the Go selector's verdict, plus the declaration and the committed
 inventory's removed runners), so each prints the same verdict. `corvint affected` prints it as the
 `selectionVerdict` member of the affected-plan/1 document and of the affected-summary/1 verdict,
-which the MCP plan tool returns byte for byte, and `corvint review` embeds the same document;
+which the MCP plan tool returns byte for byte;
 `corvint test` prints one `SELECTION` line and one `EFFECT` line per entry on stderr, the
 `selectionVerdict` member of its dry-run document, and a `selection:` line in its bounded dry-run
 summary. Both members are optional additions under CCF-V1-006. The `--full` (affected-plan/0)
@@ -260,10 +260,7 @@ document is unchanged and prints no verdict; a projection with no Go verdict (th
 `corvint test` binds) is full with the reason `no AFP-V0-012 attribution verdict`, the fail-closed
 reading. Cost: `corvint affected` now runs the Go selector `corvint test` runs, which on this
 repository raised a warm `corvint affected --base` from about 1.7 s to about 4.1 s (2026-11-13,
-one host, `NOT_OBSERVED` elsewhere).
-
-Proposed amendment (V1-5837): the words ", and `corvint review` embeds the same document" are
-removed. The review body embeds no affected document (`review-evidence-check-v1.md`).
+one host, `NOT_OBSERVED` elsewhere). (Amended 2026-12-23 by the owner (V1-5837).)
 
 **Scenario: Same plan, same verdict**
 - GIVEN a change that yields unknown `NO_SELECTABLE_TEST` and a TypeScript DISCOVERY frontier

@@ -2637,9 +2637,9 @@
     "path": "docs/specs/repository-guidance-v0.md",
     "title": "Repository guidance V0",
     "reqPrefix": "RGV-V0",
-    "intent": "accepted (owner first-release instruction, 2026-09-13); RGV-V0-015 proposed (V1-0995); RGV-V0-050 accepted under the owner's standing auto-accept (2026-10-11; V1-2053)",
+    "intent": "accepted (owner first-release instruction, 2026-09-13); RGV-V0-050 accepted under the owner's standing auto-accept (2026-10-11; V1-2053)",
     "delivery": "experimental",
-    "claim": "The guidance commands are cut; what is left is the clean-HEAD, ancestry and own-binary admission of `corvint review` (proposed, V1-5837).",
+    "claim": "The guidance commands are cut; what is left is the clean-HEAD, ancestry and own-binary admission of `corvint review` (amended 2026-12-23 by the owner, V1-5837).",
     "dependsOn": [
       "docs/specs/affected-plan-v0.md"
     ],
@@ -5103,7 +5103,7 @@
     "path": "docs/specs/review-evidence-check-v1.md",
     "title": "Review Evidence Check V1",
     "reqPrefix": "RVE-V1",
-    "intent": "proposed (change `review-evidence-check`, awaiting the owner; V1-5837)",
+    "intent": "accepted by the owner on 2026-12-23 (change `review-evidence-check`; V1-5837)",
     "delivery": "experimental; partial",
     "claim": "`corvint review` recomputes the affected plan and reports whether recorded evidence covers it; missing or stale evidence is never clean.",
     "dependsOn": [],

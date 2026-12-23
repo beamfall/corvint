@@ -2285,20 +2285,17 @@ and container qualification; full fallback remains available.
   producer already has (TJAA-V0-019). Failure mode: a commit that lands after the final HEAD
   read is outside the observation and is the caller's race, as for every other read command.
   Rollback: move the two reads back above the prior read-scope step.
-- **AFP-V0-151:** (accepted under the owner's standing auto-accept (2026-10-11; V1-0875))
-  The plan path MUST hand its caller's context, with that context's deadline and cancellation,
-  to `affected.Build`, whose walk and language adapters observe it (AFU-V1-059). A cancelled or
-  expired standalone `affected` MUST refuse with exit 2, code `unsupported-affected-graph` and
-  a message naming the context error, and no stdout document; the `review --base` fallback
-  (RGV-V0-013), which runs the same path under the review's own deadline, MUST return the same
-  typed refusal and no review receipt. Neither MAY present a partial plan as complete. Non-goal:
-  no new command-line timeout flag; the bound is the caller's context (process signals for the
-  CLI, the review deadline for guidance). Rollback: none needed beyond AFU-V1-059; the test seam
-  `affectedGraphContext` is the identity in production.
-  - Proposed amendment (V1-5837), in place of the clause on the `review --base` fallback:
-    `review --base`, which runs the same path under the review's own deadline, MUST NOT answer
-    CLEAN: it refuses, or lists the plan as `NOT_OBSERVED` with the reason (RVE-V1-007). The
-    guidance fallback is cut.
+- **AFP-V0-151:** (accepted under the owner's standing auto-accept (2026-10-11; V1-0875); amended
+  2026-12-23 by the owner (V1-5837)) The plan path MUST hand its caller's context, with that
+  context's deadline and cancellation, to `affected.Build`, whose walk and language adapters observe
+  it (AFU-V1-059). A cancelled or expired standalone `affected` MUST refuse with exit 2, code
+  `unsupported-affected-graph` and a message naming the context error, and no stdout document;
+  `review --base`, which runs the same path under the review's own deadline, MUST NOT answer CLEAN:
+  it refuses, or lists the plan as `NOT_OBSERVED` with the reason (RVE-V1-007). Neither MAY present
+  a partial plan as complete. The guidance fallback is cut. Non-goal: no new command-line timeout
+  flag; the bound is the caller's context (process signals for the CLI, the review deadline for
+  guidance). Rollback: none needed beyond AFU-V1-059; the test seam `affectedGraphContext` is the
+  identity in production.
 - **AFP-V0-152:** (accepted under the owner's standing auto-accept (2026-10-11; V1-1820))
   A sealed CEM, a dirty path `.corvint/changes/<name>.cem.json` with a non-empty `<name>` and
   no further `/`, MUST narrow its Go literal readers exactly as the CEM sidecar does
@@ -2597,32 +2594,32 @@ and container qualification; full fallback remains available.
   the three sources names the locator option, or binds a subdirectory, a Git directory or a plain
   directory. Rollback: restore the `--show-toplevel` comparison in the three functions.
 
-- **AFP-V0-162:** (accepted under the owner's standing auto-accept (2026-10-11; V1-2256, V1-2252))
-  The `affected-plan/1` default (and the review embedding of it, RGV-V0-015) MUST carry an optional
+- **AFP-V0-162:** (accepted under the owner's standing auto-accept (2026-10-11; V1-2256, V1-2252);
+  amended 2026-12-23 by the owner (V1-5837)) The `affected-plan/1` default MUST carry an optional
   top-level member `tiers` whenever `plan.selected` is non-empty, and MUST omit it otherwise:
-  `{counts, summary, units}`. `units` maps every `plan.selected[].unitId` to exactly one tier:
-  0 when the witness kind is `DIRECT_SOURCE_CHANGE`, `DIRECT_TEST_CHANGE` or `ENCLOSING_PACKAGE`
-  (the unit owns or encloses a dirty path); otherwise 1 when the witness is `DEPENDENCY_PATH` or
+  `{counts, summary, units}`. `units` maps every `plan.selected[].unitId` to exactly one tier: 0
+  when the witness kind is `DIRECT_SOURCE_CHANGE`, `DIRECT_TEST_CHANGE` or `ENCLOSING_PACKAGE` (the
+  unit owns or encloses a dirty path); otherwise 1 when the witness is `DEPENDENCY_PATH` or
   `ADVISORY_CONSTANT_REFERENCE` with a chain of at most two units (a direct dependent of a changed
-  unit; a `ROUTE_DISPATCH_BOOT` witness, RUBY-AFFECTED-V0-049, is not one), or the unit id's path part (after its namespace) has the same parent directory as a tier-0
-  unit's whose witness `dirtyPath` has a parent of its directory that is not a top-level directory
-  (`internal/a/b/x.go` makes `internal/a/*` siblings; `internal/b/x.go` makes none); otherwise 2, path-literal and read-scope readers included, because almost every change
-  touches a spec or build-log path that many packages name. `counts` is `[tier0, tier1, tier2]` and `summary` is the text line
-  `tier0=N tier1=N tier2=N`. Tiers never add, remove or reorder a selection, and every other member,
+  unit; a `ROUTE_DISPATCH_BOOT` witness, RUBY-AFFECTED-V0-049, is not one), or the unit id's path
+  part (after its namespace) has the same parent directory as a tier-0 unit's whose witness
+  `dirtyPath` has a parent of its directory that is not a top-level directory (`internal/a/b/x.go`
+  makes `internal/a/*` siblings; `internal/b/x.go` makes none); otherwise 2, path-literal and
+  read-scope readers included, because almost every change touches a spec or build-log path that
+  many packages name. `counts` is `[tier0, tier1, tier2]` and `summary` is the text line `tier0=N
+  tier1=N tier2=N`. Tiers never add, remove or reorder a selection, and every other member,
   `provider.go.packages` included, is unchanged; `--full` (`affected-plan/0`) is byte-for-byte
   unchanged. Compatibility: an optional member under CCF-V1-006; the `affected committed range`
   core-freeze golden is regenerated for it. Local recipe (V1-2252): a lane runs the Go packages of
   tier 0 and 1 locally, capped at 15 packages (nearest first in `plan.selected` order), skipping
   `./cmd/corvint` unless the change touches it directly, and records every tier-2 package and every
-  capped or skipped one as `NOT_RUN` with this command's `summary`, leaving them to CI; that subset is
-  advisory and never a proof that tier-2 tests pass (AFP-V0-004). Evidence:
-  `TestAFPV0162AffectedTiersRankTheFullSelection` (tier 0 changed package, tier 1 direct importer and
-  same-parent sibling dependent, tier 2 transitive dependent). Falsifier: a selected unit missing from
-  `units`, a tier that disagrees with the rule, counts that do not sum to `plan.selected`, or a
-  changed `--full` document. Rollback: drop `Tiers` from `affectedCompactReceipt` and regenerate the
-  golden.
-  - Proposed amendment (V1-5837): the clause "(and the review embedding of it, RGV-V0-015)" is
-    removed. The review body embeds no affected document.
+  capped or skipped one as `NOT_RUN` with this command's `summary`, leaving them to CI; that subset
+  is advisory and never a proof that tier-2 tests pass (AFP-V0-004). Evidence:
+  `TestAFPV0162AffectedTiersRankTheFullSelection` (tier 0 changed package, tier 1 direct importer
+  and same-parent sibling dependent, tier 2 transitive dependent). Falsifier: a selected unit
+  missing from `units`, a tier that disagrees with the rule, counts that do not sum to
+  `plan.selected`, or a changed `--full` document. Rollback: drop `Tiers` from
+  `affectedCompactReceipt` and regenerate the golden.
 
 - **AFP-V0-196:** (accepted under the owner's standing auto-accept (2026-10-11; V1-2071))
   Inline Verify declaration. This amends AFP-V0-009's `AGENTS.md` declaration. Outside any fenced
@@ -4128,24 +4125,22 @@ selected as a reader with no check, while the tests that import it were not sele
   Falsifier: a `--path a b` document that differs from the `--path a --path b` document, or a
   value after `--path` that is refused only because it is not preceded by its own flag. Rollback:
   drop the loop after `addAffectedPath` in `parseAffectedOptions`; the help line reverts with it.
-- **AFP-V0-510:** (accepted under the owner's standing lane auto-accept (2026-10-11); V1-2837) The
-  `affected-plan/1` default (and the review embedding of it, RGV-V0-015) MUST carry a top-level
+- **AFP-V0-510:** (accepted under the owner's standing lane auto-accept (2026-10-11); V1-2837;
+  amended 2026-12-23 by the owner (V1-5837)) The `affected-plan/1` default MUST carry a top-level
   member `summary` `{dirty, excluded, line, scope, selected, unknown, unknownByReason}` restating
   the plan: `scope` is `plan.scope`; `dirty`, `selected` and `unknown` are the lengths of
   `plan.dirty`, `plan.selected` and `plan.unknown`; `excluded` is `plan.excluded.count`;
   `unknownByReason` maps each distinct `plan.unknown[].reason` to its count (an empty object when
-  nothing is unknown); and `line` is the text
-  `scope=S dirty=N selected=N excluded=N unknown=N` followed by one ` REASON=N` per reason in
-  byte order. The summary never adds, removes or reorders a selection, and every other member is
-  unchanged; `--full` (`affected-plan/0`) is byte-for-byte unchanged. Compatibility: an added
-  member under CCF-V1-006; the `affected worktree` and `affected committed range` core-freeze
-  goldens are regenerated for it. Non-goal: a flag or stderr line (`affected` has no `--format`,
-  AFP-V0-035); receipt size (V1-2647). Evidence: `TestAFPV0510AffectedSummaryRestatesThePlan`.
-  Falsifier: a summary count that differs from the plan member it restates, a reason missing
-  from `unknownByReason`, a `line` that disagrees with the object, or a changed `--full`
-  document. Rollback: drop `Summary` from `affectedCompactReceipt` and regenerate the goldens.
-  - Proposed amendment (V1-5837): the clause "(and the review embedding of it, RGV-V0-015)" is
-    removed. The review body embeds no affected document.
+  nothing is unknown); and `line` is the text `scope=S dirty=N selected=N excluded=N unknown=N`
+  followed by one ` REASON=N` per reason in byte order. The summary never adds, removes or reorders
+  a selection, and every other member is unchanged; `--full` (`affected-plan/0`) is byte-for-byte
+  unchanged. Compatibility: an added member under CCF-V1-006; the `affected worktree` and `affected
+  committed range` core-freeze goldens are regenerated for it. Non-goal: a flag or stderr line
+  (`affected` has no `--format`, AFP-V0-035); receipt size (V1-2647). Evidence:
+  `TestAFPV0510AffectedSummaryRestatesThePlan`. Falsifier: a summary count that differs from the
+  plan member it restates, a reason missing from `unknownByReason`, a `line` that disagrees with the
+  object, or a changed `--full` document. Rollback: drop `Summary` from `affectedCompactReceipt` and
+  regenerate the goldens.
 - **AFP-V0-511:** (accepted under the owner's standing lane auto-accept (2026-10-11); V1-2726,
   V1-2708) Per-reason frontier reach for a dirty path no plugin owns. Before this requirement
   `participants` admitted every plugin once a dirty path was owned by none and was neither task
@@ -5540,17 +5535,13 @@ none of which the planner selects (V1-3146).
   "P" (and N more UNOWNED_DIRTY_PATH): this plugin owns no dirty path and reaches no changed unit",
   P the first such path in byte order. Every other entry keeps no hint. The entries, `detail`,
   scope and selection are unchanged.
-- **AFP-V0-930:** (experimental under the owner's standing lane auto-accept, 2026-10-11; V1-3147)
-  `corvint affected` and a review's materialized-snapshot plan SHALL go through one planning tail,
-  `planAffectedGraph`: the AFP-V0-050 prior read-scope declaration and the ADN-V0-001 additive
+- **AFP-V0-930:** (experimental under the owner's standing lane auto-accept, 2026-10-11; V1-3147;
+  amended 2026-12-23 by the owner (V1-5837)) The plans of `corvint affected` and of `corvint
+  review`, which recomputes its plan and has no materialized snapshot, SHALL go through one planning
+  tail, `planAffectedGraph`: the AFP-V0-050 prior read-scope declaration and the ADN-V0-001 additive
   records measured from the base in the repository's Git objects, the selection, the Go provider
-  projection and the advice read from the tree the graph was built over. `review.affected` therefore
-  stays the RGV-V0-015 projection of `corvint affected --base` for a change to
-  `.corvint/test-read-scopes.json` too.
-  - Proposed amendment (V1-5837): the two plans that go through the one tail are those of
-    `corvint affected` and of `corvint review`, which recomputes its plan and has no materialized
-    snapshot. In place of the last sentence: review therefore checks the plan of
-    `corvint affected --base` for a change to `.corvint/test-read-scopes.json` too.
+  projection and the advice read from the tree the graph was built over. Review therefore checks the
+  plan of `corvint affected --base` for a change to `.corvint/test-read-scopes.json` too.
 - **AFP-V0-931:** (experimental under the owner's standing lane auto-accept, 2026-10-11; V1-3146;
   amends the AFP-V0-012 (c) sidecar narrowing of AFP-V0-152) `internal/gateselect`'s
   `resolvingReaders`, the rule (c) readers of the CEM sidecar and of a sealed CEM in both `Select`

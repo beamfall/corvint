@@ -2,7 +2,7 @@
 
 Owner: Russell Lewis
 Date: 2026-12-22
-Intent status: proposed (change `review-evidence-check`, awaiting the owner; V1-5837)
+Intent status: accepted by the owner on 2026-12-23 (change `review-evidence-check`; V1-5837)
 Delivery status: experimental; partial
 Health: KEEP
 Authoritative inputs: change folder `docs/specs/openspec/changes/review-evidence-check/`
@@ -10,9 +10,9 @@ Authoritative inputs: change folder `docs/specs/openspec/changes/review-evidence
 
 ## Agent digest
 - Claim: `corvint review` recomputes the affected plan and reports whether recorded evidence covers it; missing or stale evidence is never clean.
-- Status: proposed (change `review-evidence-check`, awaiting the owner; V1-5837) / experimental; partial
+- Status: accepted by the owner on 2026-12-23 (change `review-evidence-check`; V1-5837) / experimental; partial
 - Exists: the command, its `corvint-review-check/0` body and the consumer contract; no MCP row and no Tasks gate consumer yet.
-- Blocked on: owner acceptance of the change.
+- Blocked on: the Tasks gate and GitHub Action consumers (changes `tasks-integration` and `github-action`).
 - Read next: Requirements; Failure modes; Delivery record.
 
 ## User and boundary
@@ -29,7 +29,7 @@ receipt.
 
 ## Requirements
 
-- `RVE-V1-001`: (proposed 2026-11-09; delivery experimental; preview) The plan is recomputed, not trusted
+- `RVE-V1-001`: (accepted 2026-12-23 by the owner; delivery experimental; preview) The plan is recomputed, not trusted
 
 `corvint review` MUST recompute the affected plan for the range and MUST NOT take the selection
 from a receipt.
@@ -38,7 +38,7 @@ from a receipt.
 - WHEN a receipt ran fewer tests than the recomputed plan selects
 - THEN each missing test is reported as `selected-not-run`
 
-- `RVE-V1-002`: (proposed 2026-11-09; delivery experimental; preview) Selected tests must have passed on the head tree
+- `RVE-V1-002`: (accepted 2026-12-23 by the owner; delivery experimental; preview) Selected tests must have passed on the head tree
 
 A test selected for a changed line MUST be reported as `selected-not-run` unless a receipt bound to
 the head tree records it as passed. A pass counts only when the receipt records the run settings of
@@ -59,7 +59,7 @@ counted, the body MUST say that files Git ignores were not checked.
   failed
 - THEN the finding is `selected-not-run`
 
-- `RVE-V1-003`: (proposed 2026-11-09; delivery experimental; preview) Untested variations of changed flows
+- `RVE-V1-003`: (accepted 2026-12-23 by the owner; delivery experimental; preview) Untested variations of changed flows
 
 A changed flow MUST produce `untested-variation` for each variation with no linked test or whose
 linked tests have no passing outcome.
@@ -68,7 +68,7 @@ linked tests have no passing outcome.
 - WHEN a changed flow has a variation with no accepted link
 - THEN that variation is reported
 
-- `RVE-V1-004`: (proposed 2026-11-09; delivery experimental; preview) Unassigned E2E tests
+- `RVE-V1-004`: (accepted 2026-12-23 by the owner; delivery experimental; preview) Unassigned E2E tests
 
 Each inventory E2E test without an accepted, non-stale link MUST be reported as `unassigned-e2e`.
 This holds with or without a flow declaration: without one no test has a link. When the head uses
@@ -82,7 +82,7 @@ Playwright and its tests cannot be listed, the inventory MUST be `NOT_OBSERVED`.
 - WHEN the head has a Playwright test and no flow declaration
 - THEN the test is reported as `unassigned-e2e`
 
-- `RVE-V1-005`: (proposed 2026-11-09; delivery experimental; preview) Stale docs through a file
+- `RVE-V1-005`: (accepted 2026-12-23 by the owner; delivery experimental; preview) Stale docs through a file
 
 Stale claims MUST come only from a saved docs check file bound to the head revision; without one,
 or when corvint-docs is absent, the kind is `NOT_OBSERVED`. A `NOT_OBSERVED` docs input MUST NOT
@@ -94,7 +94,7 @@ opt-in setting is on.
 - WHEN `--docs-check` is not given and every other input is observed with no finding
 - THEN the inputs list shows docs `NOT_OBSERVED` and the verdict is `CLEAN`
 
-- `RVE-V1-006`: (proposed 2026-11-09; delivery experimental; preview) Ticket criteria without evidence
+- `RVE-V1-006`: (accepted 2026-12-23 by the owner; delivery experimental; preview) Ticket criteria without evidence
 
 With `--ticket ID`, each acceptance criterion with no recorded evidence MUST be reported as
 `criterion-without-evidence`. Recorded evidence counts for a criterion only when it names that
@@ -105,7 +105,7 @@ version, so a review with `--ticket` is never `CLEAN`.
 - WHEN a ticket has two criteria and evidence is recorded for one
 - THEN the other is reported
 
-- `RVE-V1-007`: (proposed 2026-11-09; delivery experimental; preview) Verdict and exit code
+- `RVE-V1-007`: (accepted 2026-12-23 by the owner; delivery experimental; preview) Verdict and exit code
 
 The verdict MUST be `CLEAN` only when no input other than the docs input is `NOT_OBSERVED` and no
 non-advisory finding exists (the docs input follows RVE-V1-005). A receipt listed as `NOT_COUNTED`
@@ -126,7 +126,7 @@ missing input.
 - THEN the body names the default receipt with reason `left-out-failing` and the verdict is not
   `CLEAN`
 
-- `RVE-V1-008`: (proposed 2026-11-09; delivery experimental; preview) One body for all consumers
+- `RVE-V1-008`: (accepted 2026-12-23 by the owner; delivery experimental; preview) One body for all consumers
 
 Every consumer of `review` (the Action comment and the Tasks completion gate) MUST read the same
 `corvint-review-check/0` body. Each consumer MUST treat the body as advisory unless its opt-in
@@ -142,7 +142,7 @@ affected` and receipts (AGT-V1-013).
 - WHEN the policy opts in and the verdict is `FINDINGS`
 - THEN the gate fails and names the findings
 
-- `RVE-V1-009`: (proposed 2026-11-09; delivery experimental; preview) Preview, deterministic, read-only; old review removed
+- `RVE-V1-009`: (accepted 2026-12-23 by the owner; delivery experimental; preview) Preview, deterministic, read-only; old review removed
 
 The check MUST be labelled preview, MUST be byte-identical for identical inputs, MUST write
 nothing, MUST NOT be a release gate, MUST NOT be required by any release-blocking gate or report,
@@ -152,7 +152,7 @@ and the guidance-based review MUST be removed.
 - WHEN the check runs twice on the same inputs
 - THEN both outputs are byte-identical and `git status` shows no change
 
-- `RVE-V1-010`: (proposed 2026-11-09; delivery experimental; preview) One MCP table row
+- `RVE-V1-010`: (accepted 2026-12-23 by the owner; delivery experimental; preview) One MCP table row
 
 If `review` is offered over MCP, its server, tool name, input schema, output profile and error
 codes MUST be those of its row in the table of change `mcp-tool-table`.
@@ -264,7 +264,7 @@ an input means `NOT_OBSERVED` or, for the first two, `NOT_COUNTED`.
 
 ## Delivery record
 
-The change is not accepted, so nothing here is a delivered claim. In the tree:
+The owner accepted the change on 2026-12-23. Its delivery is experimental and partial. In the tree:
 
 | Requirement | Code | Test |
 |---|---|---|
