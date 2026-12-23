@@ -153,7 +153,10 @@ accepted before promotion.
   makes a token path-shaped, and a name without either (`Makefile`) counts only when a listed file
   has it. Escapes of a non-raw literal are decoded first, adjacent literals are read apart and as
   the one string Python joins them into, and the literals inside an f-string's replacement field
-  belong to that f-string's text. A docstring is a literal like any other; comments and code add
+  belong to that f-string's text. A `%` conversion (`%s`, `%(name)d`) is computed text and its
+  letter no part of a token: `'%s/a'` gives `/a`. Before anything but a slash the `%` may be plain
+  text, so the token is read both with the conversion and without it. A docstring is a literal
+  like any other; comments and code add
   nothing. A module whose literals do not tokenize SHALL be read whole. Before the rule a test that
   opened `.github/cishards/package-costs.json` was not selected for a change to that file. A token
   only adds selections: an unowned path keeps its `UNOWNED_DIRTY_PATH` unknown whoever reads it

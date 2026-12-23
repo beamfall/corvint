@@ -38,6 +38,10 @@ func TestAFPV0880StringLiteralSelectsItsReader(t *testing.T) {
 		"relative":              {"open('../data/in.json')\n", "data/in.json"},
 		"after a comment":       {"# don't\nopen('data/in.json')\n", "data/in.json"},
 		"unterminated":          {"x = 'open\ny = \"data/in.json\"\n", "data/in.json"},
+		"conversion":            {"open('%s/data/in.json' % root)\n", "data/in.json"},
+		"named conversion":      {"open('%(root)s/in.json' % names)\n", "data/in.json"},
+		"conversion prefix":     {"open('%sdata/in.json' % root)\n", "data/in.json"},
+		"plain percent":         {"x = '100%data/in.json'\n", "data/in.json"},
 		"deleted by the change": {"open('data/gone.json')\n", "data/gone.json"},
 	}
 	for name, test := range cases {
@@ -75,6 +79,7 @@ func TestAFPV0881OnlyAFileNameIsARead(t *testing.T) {
 		"unlisted directory": "walk('.hidden/sets/')\n",
 		"part of a name":     "x = 'data'\n",
 		"number":             "x = '1.5'\n",
+		"conversion letter":  "x = 'import \"%s/i\"' % module\n",
 	} {
 		t.Run(name, func(t *testing.T) {
 			for _, dirty := range []string{"data/sets/in.json", "data/in.json"} {

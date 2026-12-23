@@ -20,13 +20,20 @@ const maxLiteralNesting = 64
 // pathLexicon is the AFP-V0-012 path-token lexicon the other plugins use.
 var pathLexicon = regexp.MustCompile(`[A-Za-z0-9._~@+/-]+`)
 
+// conversion matches a `%` format conversion (`%s`, `%(name)03d`), which
+// stands for computed text.
+var conversion = regexp.MustCompile(`%(?:\([^()]*\))?[-#0 +]*[0-9*]*(?:\.[0-9*]*)?[hlL]?[diouxXeEfFgGcrsab]`)
+
+// componentConversion matches a conversion that ends a path component.
+var componentConversion = regexp.MustCompile(conversion.String() + `/`)
+
 // literalTokens adds to into the lexicon tokens of every string literal of a
 // module, escapes decoded, that could name a file (AFP-V0-880). Adjacent
 // literals, which Python joins into one, are read both apart and joined.
 // Comments and code add nothing. A module whose literals do not tokenize is
 // read whole, so a literal the scan cannot place still names its paths.
 func literalTokens(text string, fileNames map[string]bool, into map[string]bool) {
-	add := func(content string) {
+	addText := func(content string) {
 		for _, at := range pathLexicon.FindAllStringIndex(content, -1) {
 			token := content[at[0]:at[1]]
 			// `{base}..{head}` is a revision range, not a parent directory.
@@ -34,6 +41,15 @@ func literalTokens(text string, fileNames map[string]bool, into map[string]bool)
 			if pathShaped(token) || fileNames[token] || climbs(token) && !isRange {
 				into[token] = true
 			}
+		}
+	}
+	// A conversion's letter is no part of a name: `%s/a` gives `/a`, not `s/a`.
+	// Before other text the `%` may be plain, so both readings are kept.
+	add := func(content string) {
+		content = componentConversion.ReplaceAllString(content, " /")
+		addText(content)
+		if conversion.MatchString(content) {
+			addText(conversion.ReplaceAllString(content, " "))
 		}
 	}
 	// joined holds the run of adjacent literals that ends at runEnd.
