@@ -721,25 +721,29 @@ classifier rejects platform filenames, build constraints and scripts from its ro
   This cap bounds one PR matrix, not all PRs combined; it leaves three of five slots unused by
   that matrix, but cannot guarantee a global reservation across concurrent PRs or other jobs.
 - `CIN-V0-5840`: (experimental; V1-5212) While `go-macos` is advisory, no shard outcome SHALL make
-  its aggregate job conclude as a failure. For each shard whose retained result is a failure, the
-  job SHALL write a warning annotation and a step-summary line that name the shard. A shard result
-  that is missing, unreadable or holds any other content, and a shard matrix that did not conclude
-  as success, SHALL be reported the same way as `NOT_OBSERVED`, and SHALL NOT be reported as a
-  pass. Only four successful results under a successful matrix SHALL be reported as a full pass.
-  A shard SHALL record its result after every other step except the upload of that result, and that
-  upload SHALL be its last step, so a step that fails before the record makes the result a failure.
-  The content of a result file SHALL NOT be printed. A shard's own check run keeps its conclusion.
-  If `go-macos` becomes a required check, this requirement SHALL be withdrawn in the same change.
+  its aggregate job conclude as a failure; this replaces "require all four outcomes" in
+  CIN-V0-5017. A verified CIN-V0-5017 skip SHALL be reported as `NOT_RUN`. Without such a skip, the
+  job SHALL write a warning annotation and a step-summary line that name each shard whose retained
+  result is a failure. A shard result that is missing, unreadable or holds any other content, and a
+  shard matrix that did not conclude as success, SHALL be reported the same way as `NOT_OBSERVED`,
+  and SHALL NOT be reported as a pass. Only four successful results under a successful matrix SHALL
+  be reported as a full pass. A shard SHALL record its result after every other step except the
+  upload of that result, and that upload SHALL be its last step, so a step that fails the job
+  before the record makes the result a failure. Known limit: a failure after that upload, for
+  example in a post-job step, can still count as a pass. The content of a result file SHALL NOT be
+  printed. A shard's own check run keeps its conclusion. If `go-macos` becomes a required check,
+  this requirement SHALL be withdrawn in the same change.
 - `CIN-V0-5841`: (experimental; V1-5332) On a pull request and in the merge queue the `doc-gates`
   job SHALL, after the CIN-V0-006 step, run `make -s traceability-tests-check` with `TRACE_RANGE`
-  set in the step environment, and SHALL fail with it, so TTG-V0-950 and TTG-V0-962 hold for every
-  change that enters `main` through CI. On a pull request the range SHALL be `HEAD^1..HEAD` of the
-  checked-out merge, never the event's base, which can be older than the commit GitHub merged onto;
+  set in the step environment, and SHALL fail with it, so TTG-V0-962 holds for every pull request
+  and merge queue entry. On a pull request the range SHALL be `HEAD^1..HEAD` of the checked-out
+  merge, never the event's base, which can be older than the commit GitHub merged onto. That range
+  holds only the merge commit, so rows in the branch's own commits are not checked.
   `TRACE_RANGE_MERGE` SHALL be set there and SHALL make the target fail when `HEAD` is not a merge
   commit or a parent is missing. In the merge queue the range SHALL be the event's base commit, `..`
   and `HEAD`, and a missing base SHALL fail. The run line SHALL NOT contain event text. A push SHALL
-  leave `TRACE_RANGE` empty, so the range form does not run there, and a run with the AFP-V0-670
-  REUSE decision SHALL skip the step.
+  leave `TRACE_RANGE` empty, so only the index form runs there, and a run with the AFP-V0-670 REUSE
+  decision SHALL skip the step.
 - `CIN-V0-5018`: The default-branch `merge-queue-cleanup.yml` SHALL run on main pushes, queue
   branch deletion and a five-minute scheduled fallback, using an Ubuntu runner and no checkout.
   It SHALL inspect paginated queued/in-progress merge-group runs of `ci.yml` (AFP-V0-026,
