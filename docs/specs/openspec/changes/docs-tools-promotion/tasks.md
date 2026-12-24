@@ -56,7 +56,7 @@ only in task 5.1, after the qualification of task 4.4 passes.
   report schema `corvint-dtp-qualification-report/1`, and 15 queries and records for each of 3
   repositories. Set `CORVINT_DTP_QUALIFY` empty in `.github/workflows/release-gates.yml`, as for rc.4.
   Requirements: DTP-V1-008. Proof: a changed `locate` source needs a new run.
-- [ ] 4.4 Run `TestDTPV1004Qualification` with `CORVINT_DTP_QUALIFY` and the rc.4 qualification with
+- [x] 4.4 Run `TestDTPV1004Qualification` with `CORVINT_DTP_QUALIFY` and the rc.4 qualification with
   `CORVINT_RCF_QUALIFY` on one commit, each with its own configuration and report file. Record the
   build-log entry and both pins, each with the SHA-256 of its own report.
   Requirements: DTP-V1-004, DTP-V1-008. Proof: the entry shows 45 of 45 docs tool queries, 75 of 75
@@ -80,7 +80,7 @@ only in task 5.1, after the qualification of task 4.4 passes.
   `internal/mcp/corpusbridge/parity_test.go`.
   Requirements: DTP-V1-002. Proof: the test fails when a mark is missing or is on a stable input, and
   `make mcp-server-doc-check`.
-- [ ] 5.3 Revert drill on a scratch branch.
+- [x] 5.3 Revert drill on a scratch branch.
   Requirements: DTP-V1-009. Proof: the same checks pass on the reverted tree.
 
 ## 6. Review

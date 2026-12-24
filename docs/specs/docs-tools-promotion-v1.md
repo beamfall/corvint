@@ -15,8 +15,8 @@ Authoritative inputs: change folder `docs/specs/openspec/changes/docs-tools-prom
 ## Agent digest
 - Claim: Every docs MCP tool has one outcome; three more turn stable only after a frozen run.
 - Status: accepted by the owner on 2026-12-22 / partial
-- Exists: the outcome table, query set and runner. The three tools are still experimental.
-- Blocked on: an owner choice for `docs_find_related`, then tasks 4.4 (run) and 5.1 (promotion).
+- Exists: the outcome table, query set, runner, both pins and the promotion. The three tools are stable.
+- Blocked on: task 6.1 (independent review).
 - Read next: Outcome of every docs tool; Requirements; Delivery and traceability; Rollback.
 
 ## User and boundary
@@ -305,8 +305,13 @@ Each entry names the task in `tasks.md`, then the requirements, implementation a
   pin is missing. Evidence: `TestCurrencyDocsToolsPin`, with a changed `locate` source, and
   `TestCurrencyDocsToolsLiveConfiguration`. The empty `CORVINT_DTP_QUALIFY` in the release workflow is
   handed to the integrator and is not in this delivery.
-- Tasks 4.4 and 5.1 to 6.1 (DTP-V1-002, DTP-V1-009 and the binding run of DTP-V1-004): `NOT_RUN`.
-  The three tools stay `experimental`, and no qualification pin exists.
+- Task 4.4 (DTP-V1-004, DTP-V1-008): both qualifications passed on one commit and both pins name it.
+  Evidence: `docs/build-log/2026-12-24-rc5-docs-qualification.md`.
+- Tasks 5.1 and 5.2 (DTP-V1-002, DTP-V1-006, DTP-V1-007): the three tools are `stable` in the catalog
+  and the published tables, and each preview input says so. Evidence:
+  `TestDTPV1002PreviewInputsMarked`, `make compatibility-check` and `make mcp-server-doc-check`.
+- Task 5.3 (DTP-V1-009): the revert drill, in the same build-log entry.
+- Task 6.1: `NOT_RUN`.
 
 ## Rollback
 
