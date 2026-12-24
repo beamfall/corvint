@@ -17,10 +17,10 @@ record: TO-FILL.
 ### Added since rc.4
 
 - **CI planning** (`corvint ci`, experimental). `corvint ci plan` writes one plan for a pipeline,
-  and each job runs one shard of it with `corvint test --placement measured --shard-plan PATH
-  --plan-digest DIGEST --runner NAME --shard I/N`. `corvint ci summary` prints a summary of the
-  plan. `corvint ci shadow-report` compares the plan with the receipts of a full run, so a team can
-  check narrowing before it relies on it.
+  and each job runs one shard of it with `corvint test --base FULL_COMMIT_ID --placement measured
+  --shard-plan PATH --plan-digest DIGEST --runner NAME --shard I/N`. `corvint ci summary` prints a
+  summary of the plan. `corvint ci shadow-report` compares the plan with the receipts of a full run,
+  so a team can check narrowing before it relies on it.
 - **Evidence check** (`corvint review`, preview, advisory). On a clean `HEAD` it recomputes the plan
   of a change. It reports planned tests without a recorded pass, changed flow variations without a
   passing linked test and end-to-end test files without an accepted flow link. The same check is the
@@ -30,13 +30,14 @@ record: TO-FILL.
   run. `CORVINT_HOOKS=off` turns them off ([decision
   0603](decisions/0603-agent-packages-2026-12-22.md)).
 - **Confirmed misses** (`.corvint/selection-policy.json`). A repository can record that selection
-  missed a failing test. Every planner then runs everything for that runner, and `corvint watch`
-  stops with exit 2 on a Go miss. A policy file that cannot be read widens every runner. Deleting a
-  record takes effect only for later changes, whose base no longer holds it.
+  missed a failing test. Every planner then selects everything for that runner, and `corvint watch`
+  exits 2 on a miss for Go or its watched runner. A policy file that cannot be read widens every
+  runner and stops `corvint watch`. Deleting a record takes effect only for later changes, whose
+  base no longer holds it.
 - **Swift declarations** (experimental). `.corvint/swift-unmapped-sources.json` and
   `.corvint/swift-run-script-phases.json` state what unmapped directories and run-script phases
   read, so a Swift change elsewhere no longer has to select everything. A change inside such a
-  directory, or to a file a phase reads, still selects widely.
+  directory, or to a module or file they read, still selects widely.
 - **Documentation search.** `corvint-docs docs corpus get --path` and the `path` argument of
   `corvint.docs_get` look a subject up by its file. `corvint.docs_find_related` answers from static
   TypeScript and JavaScript imports ([record](build-log/2026-12-22-rc5-imports.md)).
@@ -50,22 +51,24 @@ record: TO-FILL.
 - **Breaking: exit codes.** `corvint inventory refresh` exits 1 when a test lister it ran fails, and
   still writes `.corvint/test-inventory.json`. `corvint-docs docs check`, `docs pages check` and its
   alias `docs flows check` exit 1 when only coverage gaps changed.
-- **Breaking: matching `corvint-docs`.** `corvint docs` and `corvint --corpus=FILE impact|affected`
-  exit 2 when the `corvint-docs` binary they find is from another version or build. Upgrade both
-  together.
+- **Breaking: matching `corvint-docs`.** `corvint docs`, `corvint how`, the `corvint flows`
+  subcommands that need it and `corvint --corpus=FILE impact|affected` exit 2 when the
+  `corvint-docs` binary they find is from another version or commit. Upgrade both together.
 - **Breaking: receipts and versions.** `corvint-test-run/0` receipts record more about each run, so
   older binaries refuse rc.5 receipts. `corvint review` does not count passes from older receipts.
   Write and read receipts with one Corvint version, and run `corvint test` again after upgrading.
 - **Kill switch.** An unknown `CORVINT_SELECTION` value is no longer ignored. `corvint affected`,
-  `test`, `watch`, `review` and `ci` refuse it with exit 2, and so does the MCP tool
+  `test`, `watch`, `review` and `ci plan` refuse it with exit 2, and so does the MCP tool
   `corvint.review` with an error. Agent hooks and `corvint.affected` select everything. `corvint
   context --path` withholds its plan. `corvint watch` also refuses `full` and `full:go`, because it
   cannot run a full suite.
-- **Vitest and web projects.** Path aliases are followed through solution `tsconfig.json` files and
-  through Vite and Vitest configuration that can be read safely, and a literal `import()` is an
-  edge. With `corvint-js-test-provider`, which is built from source and is not in the release
-  archives, a run limited to selected Vitest files does not collect coverage. The built-in Vitest
-  runner does not turn coverage off, so a project's coverage thresholds can fail a narrowed run.
+- **Vitest and web projects.** Path aliases from `tsconfig.json`, solution files included, are
+  followed in Vitest projects when the Vite or Vitest configuration can be read safely and maps them
+  the same way. A literal `import()` is an edge. With `corvint-js-test-provider` built from source
+  (it is not in the release archives) and declared under `providers.vitest` in
+  `.corvint/test-commands.json`, a run limited to selected Vitest files does not collect coverage.
+  The built-in Vitest runner does not turn coverage off, so a project's coverage thresholds can fail
+  a narrowed run.
 - **Swift.** A source file shared by several targets belongs to each of them. On the measured app,
   shared files hold none of 23 source targets open, down from 21. That alone does not narrow the
   app: without declarations for its script phases and preview directory, other reasons still hold
@@ -116,7 +119,8 @@ record: TO-FILL.
 - **Agent packages.** The packages for the four hosts are not published or qualified. Only the
   commands they call are in this release.
 - **Documentation tools.** `docs_locate`, `docs_claims` and `docs_find_related` stay experimental.
-  Only `docs_search`, `docs_get` and `docs_info` have stable output.
+  Only `docs_search`, `docs_get` and `docs_info` have stable input and output schemas; their result
+  order is still a preview.
 
 ### Known limitations
 
