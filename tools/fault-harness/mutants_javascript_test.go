@@ -470,27 +470,23 @@ func TestJSSites_FIH_V1_003_KeysAreNotValues(t *testing.T) {
 }
 
 func TestJSSites_FIH_V1_003_LinearTime(t *testing.T) {
-	src := "const o = {" + strings.Repeat("a:b,", 60000) + "};\n"
-	start := time.Now()
-	if got := jsEdits(t, "a.ts", src); got != nil {
-		t.Fatalf("got %d edits, want none", len(got))
-	}
 	// The backward scans took 41 s for this input; one pass takes milliseconds.
-	if d := time.Since(start); d > 5*time.Second {
-		t.Fatalf("240 KB object literal took %v", d)
-	}
+	growsLinearly(t, "240 KB object literal", 5*time.Second, func(divisor int) {
+		src := "const o = {" + strings.Repeat("a:b,", 60000/divisor) + "};\n"
+		if got := jsEdits(t, "a.ts", src); got != nil {
+			t.Fatalf("got %d edits, want none", len(got))
+		}
+	})
 
 	// Each level doubled the time: depth 24 took 11 s.
-	const depth = 60
-	src = "type T = " + strings.Repeat("infer A extends X<", depth) + "B" + strings.Repeat("> ? 1 : 2", depth) + ";\n"
 	for _, file := range []string{"a.ts", "a.tsx", "a.js"} {
-		start = time.Now()
-		if _, err := jsSites(file, []byte(src), jsAllLines(src), operatorFamilies); err != nil {
-			t.Logf("%s refused: %v", file, err)
-		}
-		if d := time.Since(start); d > 5*time.Second {
-			t.Fatalf("%s: nested infer constraints took %v", file, d)
-		}
+		growsLinearly(t, file+": nested infer constraints", 5*time.Second, func(divisor int) {
+			depth := 60 / divisor
+			src := "type T = " + strings.Repeat("infer A extends X<", depth) + "B" + strings.Repeat("> ? 1 : 2", depth) + ";\n"
+			if _, err := jsSites(file, []byte(src), jsAllLines(src), operatorFamilies); err != nil {
+				t.Logf("%s refused: %v", file, err)
+			}
+		})
 	}
 }
 

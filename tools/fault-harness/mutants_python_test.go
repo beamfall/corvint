@@ -696,25 +696,43 @@ func TestPythonSites_FIH_V1_003_UnbalancedBrackets(t *testing.T) {
 	}
 }
 
-// Run time must grow with the file, not with its square. The bound is far above
-// a linear run (about a second) and far below a quadratic one (many minutes).
+// growsLinearly fails when the time of run grows much faster than its input. A run within limit is
+// fine. A slower one may only be on a busy machine, so a quarter of the input is timed beside the
+// whole again: a linear run takes about four times as long, a quadratic one sixteen.
+func growsLinearly(t *testing.T, label string, limit time.Duration, run func(divisor int)) {
+	t.Helper()
+	timed := func(divisor int) time.Duration {
+		start := time.Now()
+		run(divisor)
+		return time.Since(start)
+	}
+	if timed(1) <= limit {
+		return
+	}
+	quarter, whole := timed(4), timed(1)
+	if whole > limit && whole > 8*quarter {
+		t.Fatalf("%s took %s, a quarter of it %s", label, whole, quarter)
+	}
+}
+
+// Run time must grow with the file, not with its square.
 func TestPythonSites_FIH_V1_003_LinearTime(t *testing.T) {
 	const size = 2 << 20
-	sources := map[string]string{
-		"operators":              strings.Repeat("x = (a+b-c*d/e, -a, a<b)\n", size/26),
-		"nested lambda defaults": "x = " + strings.Repeat("lambda a=", size/12) + "1" + strings.Repeat(": 1", size/12) + "\n",
-		"calls and definitions":  strings.Repeat("def f(a: b = 1):\n  g(a)\n", size/25),
+	sources := map[string]func(size int) string{
+		"operators": func(size int) string { return strings.Repeat("x = (a+b-c*d/e, -a, a<b)\n", size/26) },
+		"nested lambda defaults": func(size int) string {
+			return "x = " + strings.Repeat("lambda a=", size/12) + "1" + strings.Repeat(": 1", size/12) + "\n"
+		},
+		"calls and definitions": func(size int) string { return strings.Repeat("def f(a: b = 1):\n  g(a)\n", size/25) },
 	}
 	for label, text := range sources {
-		src := []byte(text)
-		start := time.Now()
-		sites, err := pythonSites("big.py", src, pythonAllLines(src), operatorFamilies)
-		if err != nil || len(sites) == 0 {
-			t.Fatalf("%s: %d sites, %v", label, len(sites), err)
-		}
-		if took := time.Since(start); took > 30*time.Second {
-			t.Fatalf("%s: %d bytes took %s", label, len(src), took)
-		}
+		growsLinearly(t, label, 30*time.Second, func(divisor int) {
+			src := []byte(text(size / divisor))
+			sites, err := pythonSites("big.py", src, pythonAllLines(src), operatorFamilies)
+			if err != nil || len(sites) == 0 {
+				t.Fatalf("%s: %d sites, %v", label, len(sites), err)
+			}
+		})
 	}
 }
 

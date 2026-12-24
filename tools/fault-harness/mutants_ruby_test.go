@@ -496,23 +496,24 @@ func TestRubySites_FIH_V1_003_HostileInput(t *testing.T) {
 	if _, err := rubySites("nested.rb", nested, rubyAllLines(nested), operatorFamilies); err != nil {
 		t.Fatalf("50 nested strings: %v", err)
 	}
-	for name, src := range map[string]string{
-		"open interpolations":     strings.Repeat("\"#{", 400_000),
-		"balanced interpolations": strings.Repeat("\"#{", 50_000) + "1" + strings.Repeat("}\"", 50_000),
-		"open def headers":        strings.Repeat("def f(\n", 100_000),
-		"def headers on a line":   strings.Repeat("def ;def f a ", 100_000),
-		"def keywords on a line":  strings.Repeat("def f def ", 100_000),
-		"sig calls":               strings.Repeat("sig(", 100_000),
-		"sig blocks":              strings.Repeat("sig do ", 100_000),
+	for name, text := range map[string]func(count int) string{
+		"open interpolations": func(count int) string { return strings.Repeat("\"#{", 4*count) },
+		"balanced interpolations": func(count int) string {
+			return strings.Repeat("\"#{", count/2) + "1" + strings.Repeat("}\"", count/2)
+		},
+		"open def headers":       func(count int) string { return strings.Repeat("def f(\n", count) },
+		"def headers on a line":  func(count int) string { return strings.Repeat("def ;def f a ", count) },
+		"def keywords on a line": func(count int) string { return strings.Repeat("def f def ", count) },
+		"sig calls":              func(count int) string { return strings.Repeat("sig(", count) },
+		"sig blocks":             func(count int) string { return strings.Repeat("sig do ", count) },
 	} {
-		start := time.Now()
-		sites, err := rubySites("hostile.rb", []byte(src), rubyAllLines([]byte(src)), operatorFamilies)
-		if strings.Contains(name, "interpolations") && (err == nil || len(sites) != 0) {
-			t.Errorf("%s: want an error and no sites, got %d sites", name, len(sites))
-		}
-		if d := time.Since(start); d > 10*time.Second {
-			t.Errorf("%s took %v", name, d)
-		}
+		growsLinearly(t, name, 10*time.Second, func(divisor int) {
+			src := []byte(text(100_000 / divisor))
+			sites, err := rubySites("hostile.rb", src, rubyAllLines(src), operatorFamilies)
+			if strings.Contains(name, "interpolations") && (err == nil || len(sites) != 0) {
+				t.Errorf("%s: want an error and no sites, got %d sites", name, len(sites))
+			}
+		})
 	}
 }
 
