@@ -45,10 +45,12 @@ var rvdAppflowsReaders = []string{"ReadResults", "ReadStoredRunEvidence", "RunEv
 
 // rvdCorvintAllowed is every cmd/corvint function that may touch the store or a store reader: the
 // one writer of corvint test and corvint watch (RVD-V1-004) and the test-evidence and context
-// readers (RVD-V1-007).
+// readers (RVD-V1-007). checkFlows of the review check (RVE-V1-001) uses only the size limit
+// MaxRecordBytes and reads no store.
 var rvdCorvintAllowed = []string{
 	"context_path.go pathContextTests testevidencedoc",
 	"flows_test_evidence.go flowsTestEvidence testevidencedoc",
+	"review_flows.go checkFlows runevidence",
 	"test.go appendRunEvidence runevidence",
 	"test.go writeFailed runevidence",
 	"test_evidence.go runTestEvidence testevidencedoc",

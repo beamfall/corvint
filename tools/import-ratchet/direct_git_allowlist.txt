@@ -33,6 +33,7 @@ internal/releasecandidate/candidate.go:runSourceGit: fixed release environment w
 internal/rubylinecov/collect.go:collectOnce: inherits the environment with no output bound; the error wraps exec's error text
 internal/rubylinecov/isolate.go:bindState: rev-parse HEAD inheriting the environment with no output bound; the error wraps exec's error text
 tools/affected-zero-unknown-replay/main.go:git: CombinedOutput with the inherited environment and no timeout
+tools/affected-zero-unknown-replay/observe.go:candidates: show with the inherited environment and unbounded stdout, as the tool's own git helper
 tools/beamfall-shadow/main.go:gitLimitedBytes: fixed minimal environment with its own byte limits and git output limit exceeded error text
 tools/cem-release-suites/main.go:gitCommand: inherits the environment minus Git selection variables with no timeout; callers wire the command
 tools/conflict-markers-check/main.go:main: inherits the environment with no timeout or output bound and prints exec's error
@@ -48,6 +49,8 @@ tools/py-signal-lint/main.go:main: inherits the environment with no timeout or o
 tools/rcf-currency/main.go:gate.git: inherited environment with no timeout; stdout read through readBounded at maxInput and stderr captured for the error
 tools/release-binary/build.go:gitOutput: inherits the environment with no output bound; the error text carries exec's error and stderr
 tools/requirement-id-collisions/main.go:git: maps exec.ExitError to its own exit code and stderr error and passes the caller environment minus GIT_ variables
+tools/selection-miss/main.go:gitIn: hands exec's error to selectionpolicy unchanged; inherits the environment with no timeout or output bound
+tools/tasks-contract/release.go:git: sanitized environment and its own 30-second bound; the error text carries stderr
 tools/test-exec-writes-check/main.go:run: inherits the environment with no timeout or output bound
 tools/test-read-scopes-check/main.go:droppedDeclarations: inherits the environment with no timeout or output bound
 tools/test-read-scopes-check/main.go:tracked: inherits the environment with no timeout or output bound
