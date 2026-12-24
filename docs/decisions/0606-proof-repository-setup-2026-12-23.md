@@ -29,4 +29,5 @@
 - The setup trial on lazygit of 2026-12-23 ran before the procedure existed. Its numbers are not
   proof and are not used.
 - The report must publish each setup and say that the results hold for a repository with it.
-- The rest of `docs/specs/proof-repositories-v1.md` stays proposed.
+- Every other part of `docs/specs/proof-repositories-v1.md` that was not accepted before this decision stays
+  proposed.

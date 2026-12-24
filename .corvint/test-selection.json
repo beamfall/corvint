@@ -522,19 +522,13 @@
       ]
     },
     {
-      "paths": "examples/documentation-corpus/README.md",
+      "paths": "examples/*/README.md",
       "tests": [
         "internal/liveverify/affected/liverepo/ownership_completeness_test.go"
       ]
     },
     {
       "paths": "examples/evidence-provider/v0/README.md",
-      "tests": [
-        "internal/liveverify/affected/liverepo/ownership_completeness_test.go"
-      ]
-    },
-    {
-      "paths": "examples/tasks-gate/README.md",
       "tests": [
         "internal/liveverify/affected/liverepo/ownership_completeness_test.go"
       ]
