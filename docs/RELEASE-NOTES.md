@@ -446,23 +446,23 @@ corvint docs corpus build --artifact CORPUS.json > CORPUS.new.json && mv CORPUS.
   inputs another provider's records anchor derive first, so the dropped ones are those of
   unanchored inputs; a build that reaches no bound is unchanged (DCS-V1-575). Rebuild with the
   command above.
-- Derivation 7: #0000 (GitHub #1975; the batch merge number replaces #0000). The top-level keys
+- Derivation 7: #307 (GitHub #1975). The top-level keys
   of an exported TypeScript or JavaScript object literal, such as `export default
   defineConfig({ ... })`, are native declarations with their line, bounded per object and per file
   (DCS-V1-583). Rebuild with the command above.
 
-- Derivation 8: #0000 (GitHub #1996; the batch merge number replaces #0000). Exported object
+- Derivation 8: #307 (GitHub #1996). Exported object
   keys and adjacent leading comments gain pinned claims on their native module subject
   (DCP-V1-760). Rebuild with the command above. Search receipts can also carry the additive
   `corvint-corpus-search-quality/1` weak-coverage explanation (DCP-V1-761).
 
-- Derivation 9: #0000 (GitHub #1999; the batch merge number replaces #0000). A repository
+- Derivation 9: #307 (GitHub #1999). A repository
   inventory derives an npm `package` only with publish evidence (`publishConfig` or a release or
   publish job), else a `package_manifest`; adds the gem rules; names a deploy job's environment;
   names unsupported CI; and grades first-party references (DCI-V1-006 to DCI-V1-010). Rebuild with
   the command above.
 
-- Derivation 10: #0000 (GitHub #2006 to #2009; the batch merge number replaces #0000). A scope
+- Derivation 10: #307 (GitHub #2006 to #2009). A scope
   input over the 4 MiB per-input bound is pinned in the manifest's `over_bound_inputs` and
   recorded as an `input-over-bound` gap instead of refusing its whole scope (DCI-V1-024). A
   release or publish job makes an npm manifest a `package` only when a literal npm, pnpm or yarn
@@ -473,19 +473,19 @@ corvint docs corpus build --artifact CORPUS.json > CORPUS.new.json && mv CORPUS.
   unmatched words carry most of its IDF mass (DCI-V1-020), and a further checkout refusal keeps its
   gitauth code and fix (DCI-V1-025). Rebuild with the command above.
 
-- Derivation 11: #0000 (GitHub #2021; the batch merge number replaces #0000). `prd`, `sbx` and
+- Derivation 11: #307 (GitHub #2021). `prd`, `sbx` and
   `eph` are environment words (DCI-V1-027); a CI job is a deploy job only when one of its words is
   `deploy`, so `pact_can_deploy` and `record_deployment` are no deployable units (DCI-V1-027); and
   `repository_inventory` can declare further environment words and the environment of named deploy
   jobs (DCI-V1-028, DCI-V1-029). Rebuild with the command above.
 
-- Derivation 12: #0000 (V1-1994; the batch merge number replaces #0000). When a `/2` behavior
+- Derivation 12: #307 (V1-1994). When a `/2` behavior
   repository is also a declared additional repository, its `repository-evidence-unavailable` gap
   now says that behavior evidence there is not supported, with the repository and revision
   (DCP-V1-852). Every other artifact differs only in the derivation its builder engine names
   (DCP-V1-855). Rebuild with the command above.
 
-- Derivation 13: #0000 (V1-5831; the batch merge number replaces #0000). A TypeScript or JavaScript
+- Derivation 13: #307 (V1-5831). A TypeScript or JavaScript
   input now has an `imports` relation to each repository file or package its imports resolve to, so
   `docs_find_related` answers for those files and packages (DCP-V1-860 to DCP-V1-862). An import
   that cannot be resolved, is outside the corpus or has no line to anchor is a gap (DCP-V1-863), as
