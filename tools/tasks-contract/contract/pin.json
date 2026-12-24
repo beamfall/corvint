@@ -1,7 +1,7 @@
 {
   "profile": "corvint-tasks-contract-pin/1",
   "repository": "beamfall/corvint-tasks",
-  "commit": "6f1e60ad3074941693835ca46aff06cd4605492e",
+  "commit": "e8c0c2304c300f55c3197d55943186d2a729f30e",
   "files": [
     {
       "file": "taskman-ticket-v1.schema.json",
