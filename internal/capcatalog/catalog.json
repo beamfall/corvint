@@ -1029,7 +1029,7 @@
     {
       "name": "tests",
       "helpTopic": "corvint help tests",
-      "purpose": "setup, lint, duplicates",
+      "purpose": "setup, env, citations",
       "maturity": "experimental",
       "owningSpec": "TSA-V0",
       "freezeContract": null,

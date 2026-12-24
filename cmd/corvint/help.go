@@ -278,7 +278,7 @@ Commands:
     how  how do I GOAL: alias of flows appmap how (CMS-V0)
   Experimental, tests:
     test  affected tests (STR-V0)
-    tests  setup, lint, duplicates (TSA-V0)
+    tests  setup, env, citations (TSA-V0)
     watch  rerun the tests a save can affect (LPCV-V0)
     line-evidence  refresh private line evidence (LEV-V1)
     inventory  refresh the committed test inventory (TIV-V1)
