@@ -1,6 +1,6 @@
 # 2026-12-24: rc.5 docs search and docs tools qualification (RCF-V1-008, DTP-V1-004)
 
-Requirements: RCF-V1-008, RCF-V1-010, DTP-V1-002, DTP-V1-004, DTP-V1-005, DTP-V1-008, DTP-V1-009.
+Requirements: RCF-V1-008, RCF-V1-009, RCF-V1-010, DTP-V1-002, DTP-V1-004, DTP-V1-005, DTP-V1-008, DTP-V1-009.
 Changes: `docs-tools-promotion`, tasks 4.4 to 5.3; `rc4-candidate`, the rerun rule of RCF-V1-010.
 Tickets: V1-5831, V1-5689.
 
@@ -49,10 +49,20 @@ repeated both qualifications on it. They are the runs the pins name.
 ## Revert drill (DTP-V1-009)
 
 `git revert` of the promotion commit in a scratch worktree gave the exact tree of its parent.
-`make compatibility-check` and `make mcp-server-doc-check` passed on it, and so did `TestDTPV1001EveryDocsToolHasAnOutcome` and
-`TestDTPV1007DocsToolStatusAgrees`. `make openspec-check` first
-refused a stale `docs/specs/REQUIREMENTS.tsv`: the parent, which set the version line, had not
+`make compatibility-check` and `make mcp-server-doc-check` passed on it, and so did
+`TestDTPV1001EveryDocsToolHasAnOutcome` and `TestDTPV1007DocsToolStatusAgrees`. `make openspec-check`
+first refused a stale `docs/specs/REQUIREMENTS.tsv`: the parent, which set the version line, had not
 regenerated that table. After `make spec-requirements` it passed.
+
+## Independent review (task 6.1)
+
+A reviewer who did not write the change read the runner, the promotion and this record on 2026-12-24,
+without running Go. No P0. Two P1 findings were about this record: it did not name the ranking
+evaluation on the pinned commit, and the revert drill did not name its tests. Both are now recorded
+above. Two sentences that still called every MCP schema preview, or counted three tools, were
+corrected. A second reviewer found no open P0, P1 or P2. Left as a follow-up: the `rcf-currency` job
+of `release-gates.yml` clears `CORVINT_RCF_QUALIFY` but not `CORVINT_DTP_QUALIFY`, which hosted
+runners do not set.
 
 ## Pins
 

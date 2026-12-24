@@ -6,7 +6,7 @@ Requirement prefix: `DTP-V1`
 Intent status: accepted by the owner on 2026-12-22
 Delivery status: partial
 Health: KEEP
-Authoritative inputs: change folder `docs/specs/openspec/changes/docs-tools-promotion/`
+Authoritative inputs: change folder `docs/specs/openspec/changes/archive/2026-12-24-docs-tools-promotion/`
 (`proposal.md`, `design.md`, `tasks.md` and `specs/docs-tools-promotion/spec.md`),
 `docs/specs/release-candidate-4-v1.md` (RCF-V1-006 to RCF-V1-013),
 `docs/specs/compatibility-promise-v1.md` (CMP-V1-002 to CMP-V1-005) and
@@ -16,7 +16,7 @@ Authoritative inputs: change folder `docs/specs/openspec/changes/docs-tools-prom
 - Claim: Every docs MCP tool has one outcome; three more turn stable only after a frozen run.
 - Status: accepted by the owner on 2026-12-22 / partial
 - Exists: the outcome table, query set, runner, both pins and the promotion. The three tools are stable.
-- Blocked on: task 6.1 (independent review).
+- Blocked on: nothing.
 - Read next: Outcome of every docs tool; Requirements; Delivery and traceability; Rollback.
 
 ## User and boundary
@@ -311,7 +311,7 @@ Each entry names the task in `tasks.md`, then the requirements, implementation a
   and the published tables, and each preview input says so. Evidence:
   `TestDTPV1002PreviewInputsMarked`, `make compatibility-check` and `make mcp-server-doc-check`.
 - Task 5.3 (DTP-V1-009): the revert drill, in the same build-log entry.
-- Task 6.1: `NOT_RUN`.
+- Task 6.1: done; the review is in the same record.
 
 ## Rollback
 

@@ -85,5 +85,5 @@ only in task 5.1, after the qualification of task 4.4 passes.
 
 ## 6. Review
 
-- [ ] 6.1 One independent review of the runner and the promotion commit; fix P0 and P1 findings.
+- [x] 6.1 One independent review of the runner and the promotion commit; fix P0 and P1 findings.
   Requirements: all. Proof: a review record in `docs/build-log/`.
