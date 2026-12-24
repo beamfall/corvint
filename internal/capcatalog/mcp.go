@@ -306,7 +306,7 @@ var (
 	corpusID    = in("id", "Subject id, or legacy case id, to read.")
 	corpusQuery = in("query", "Text to rank records against.")
 	corpusPath  = in("path", "One repository path or symbol to look up; give path or paths, not both.")
-	corpusPaths = in("paths", "A batch of repository paths or symbols to look up; give path or paths, not both.")
+	corpusPaths = in("paths", "Preview: a batch of repository paths or symbols to look up (corvint-corpus-batch/1); give path or paths, not both.")
 )
 
 // flowsRow is one flow-report row; name is the tool's earlier
@@ -455,19 +455,19 @@ func mcpToolRows() []MCPTool {
 		),
 
 		// corvint-docs mcp: the documentation tools (MTT-V1-004).
-		corpusRow("corvint.docs_claims", AvailabilityExperimental, "Claims about a path, claims ranked by text, or supplied status claims by state, qualifier and run, filterable by claim kind", "claims",
-			in("exclude_kind", "Claim kind, or list of kinds, to leave out."),
-			in("kind", "Claim kind, or list of kinds, to keep."),
+		corpusRow("corvint.docs_claims", AvailabilityStable, "Claims about a path, claims ranked by text, or supplied status claims by state, qualifier and run, filterable by claim kind", "claims",
+			in("exclude_kind", "Preview: claim kind, or list of kinds, to leave out."),
+			in("kind", "Preview: claim kind, or list of kinds, to keep."),
 			corpusPath, corpusPaths,
-			in("qualifier", "Supplied status qualifier to filter by."),
+			in("qualifier", "Preview: supplied status qualifier to filter by."),
 			in("query", "Claim text to rank against, in place of path or paths."),
-			in("run", "Supplied status run id to filter by."),
-			in("state", "Supplied status state to filter by."),
+			in("run", "Preview: supplied status run id to filter by."),
+			in("state", "Preview: supplied status state to filter by."),
 		),
 		corpusRow("corvint.docs_concept", AvailabilityExperimental, "One concept's record, found by name", "concept", corpusQuery),
 		corpusRow("corvint.docs_coverage", AvailabilityExperimental, "Documentation coverage counts per outcome", "coverage"),
 		corpusRow("corvint.docs_dependencies", AvailabilityExperimental, "What one subject depends on", "dependencies", corpusID),
-		corpusRow("corvint.docs_find_related", AvailabilityExperimental, "Subjects related to one subject", "related", corpusID),
+		corpusRow("corvint.docs_find_related", AvailabilityStable, "Subjects related to one subject", "related", corpusID),
 		corpusRow("corvint.docs_flow", AvailabilityExperimental, "One documented flow, its sections and records", "flow",
 			corpusID,
 			in("include", "Flow record kinds to include."),
@@ -485,10 +485,10 @@ func mcpToolRows() []MCPTool {
 			in("id", "Optional subject id; without it every intent comparison is listed."),
 		),
 		corpusRow("corvint.docs_inventory", AvailabilityExperimental, "A page of the corpus inventory of a schema /2 artifact", "inventory"),
-		corpusRow("corvint.docs_locate", AvailabilityExperimental, "Where a path is documented, or module and symbol subjects ranked by a query, with line anchors", "locate",
-			in("kind", "With query: module or symbol, or both, to rank."),
+		corpusRow("corvint.docs_locate", AvailabilityStable, "Where a path is documented, or module and symbol subjects ranked by a query, with line anchors", "locate",
+			in("kind", "Preview: with query: module or symbol, or both, to rank."),
 			corpusPath, corpusPaths,
-			in("query", "Text to rank module and symbol subjects against, in place of path or paths."),
+			in("query", "Preview: text to rank module and symbol subjects against, in place of path or paths."),
 			in("repository", "Optional root-commit identity of a declared repository the paths belong to."),
 		),
 		corpusRow("corvint.docs_navigation", AvailabilityExperimental, "Navigation structure of one flow, or of the flows a query selects by name or linked test", "navigation",

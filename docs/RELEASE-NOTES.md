@@ -125,9 +125,14 @@ record: TO-FILL.
   CI.
 - **Agent packages.** The packages for the four hosts are not published or qualified. Only the
   commands they call are in this release.
-- **Documentation tools.** `docs_locate`, `docs_claims` and `docs_find_related` stay experimental.
-  Only `docs_search`, `docs_get` and `docs_info` have stable input and output schemas; their result
-  order is still a preview.
+- **Documentation tools.** `corvint.docs_search`, `corvint.docs_get`, `corvint.docs_info`,
+  `corvint.docs_locate` (path lookup), `corvint.docs_claims` (path and query lookup) and
+  `corvint.docs_find_related` on `corvint-docs mcp` have stable input and output schemas
+  (`DTP-V1-002`, `DTP-V1-006`). These stay preview: `query`, `kind` and `paths` of `docs_locate`;
+  `paths`, `kind`, `exclude_kind`, `state`, `qualifier` and `run` of `docs_claims`; the
+  `corvint-corpus-batch/1` batch answer; and the result order of all docs tools. The CLI verbs
+  `corvint-docs docs corpus locate`, `claims` and `related`, and every other `docs_*` tool, stay
+  experimental. Independent external usefulness is `EXTERNAL_DEPENDENT` and `NOT_RUN`.
 
 ### Known limitations
 

@@ -1876,7 +1876,7 @@
     {
       "name": "corvint.docs_claims",
       "server": "corvint-docs mcp",
-      "availability": "experimental",
+      "availability": "stable",
       "summary": "Claims about a path, claims ranked by text, or supplied status claims by state, qualifier and run, filterable by claim kind",
       "optIn": "--corpus-artifact PATH",
       "inputSchema": "internal/mcp/corpusbridge/corpusbridge.go",
@@ -1899,11 +1899,11 @@
         },
         {
           "name": "exclude_kind",
-          "description": "Claim kind, or list of kinds, to leave out."
+          "description": "Preview: claim kind, or list of kinds, to leave out."
         },
         {
           "name": "kind",
-          "description": "Claim kind, or list of kinds, to keep."
+          "description": "Preview: claim kind, or list of kinds, to keep."
         },
         {
           "name": "path",
@@ -1911,11 +1911,11 @@
         },
         {
           "name": "paths",
-          "description": "A batch of repository paths or symbols to look up; give path or paths, not both."
+          "description": "Preview: a batch of repository paths or symbols to look up (corvint-corpus-batch/1); give path or paths, not both."
         },
         {
           "name": "qualifier",
-          "description": "Supplied status qualifier to filter by."
+          "description": "Preview: supplied status qualifier to filter by."
         },
         {
           "name": "query",
@@ -1923,11 +1923,11 @@
         },
         {
           "name": "run",
-          "description": "Supplied status run id to filter by."
+          "description": "Preview: supplied status run id to filter by."
         },
         {
           "name": "state",
-          "description": "Supplied status state to filter by."
+          "description": "Preview: supplied status state to filter by."
         }
       ],
       "outputProfile": "corvint-corpus-receipt/2",
@@ -2150,7 +2150,7 @@
     {
       "name": "corvint.docs_find_related",
       "server": "corvint-docs mcp",
-      "availability": "experimental",
+      "availability": "stable",
       "summary": "Subjects related to one subject",
       "optIn": "--corpus-artifact PATH",
       "inputSchema": "internal/mcp/corpusbridge/corpusbridge.go",
@@ -2563,7 +2563,7 @@
     {
       "name": "corvint.docs_locate",
       "server": "corvint-docs mcp",
-      "availability": "experimental",
+      "availability": "stable",
       "summary": "Where a path is documented, or module and symbol subjects ranked by a query, with line anchors",
       "optIn": "--corpus-artifact PATH",
       "inputSchema": "internal/mcp/corpusbridge/corpusbridge.go",
@@ -2586,7 +2586,7 @@
         },
         {
           "name": "kind",
-          "description": "With query: module or symbol, or both, to rank."
+          "description": "Preview: with query: module or symbol, or both, to rank."
         },
         {
           "name": "path",
@@ -2594,11 +2594,11 @@
         },
         {
           "name": "paths",
-          "description": "A batch of repository paths or symbols to look up; give path or paths, not both."
+          "description": "Preview: a batch of repository paths or symbols to look up (corvint-corpus-batch/1); give path or paths, not both."
         },
         {
           "name": "query",
-          "description": "Text to rank module and symbol subjects against, in place of path or paths."
+          "description": "Preview: text to rank module and symbol subjects against, in place of path or paths."
         },
         {
           "name": "repository",

@@ -64,7 +64,7 @@ only in task 5.1, after the qualification of task 4.4 passes.
 
 ## 5. Promotion
 
-- [ ] 5.1 One commit: the catalog labels, the preview marks on inputs (task 5.2),
+- [x] 5.1 One commit: the catalog labels, the preview marks on inputs (task 5.2),
   `tools/compatibility-table/surfaces.json`, `docs/COMPATIBILITY.md`,
   `docs/MCP-SERVER.md`, `docs/CAPABILITIES.md`, `README.md`, `docs/RELEASE-NOTES.md`, the
   PROD-DOCS-009 state, CMP-V1-003 item 6 and CMP-V1-005. Extend the surface text, tests and notes of
@@ -72,7 +72,7 @@ only in task 5.1, after the qualification of task 4.4 passes.
   notes and in those of `mcp-schemas`. Add no row, so the catalogue in `tools/compatibility-table/main.go` does not change.
   Requirements: DTP-V1-002, DTP-V1-006, DTP-V1-007. Proof: `make compatibility-check`,
   `make mcp-server-doc-check` and `make openspec-check`.
-- [ ] 5.2 In the commit of task 5.1, begin the description of each preview input with "Preview:":
+- [x] 5.2 In the commit of task 5.1, begin the description of each preview input with "Preview:":
   `query`, `kind` and `paths` of `docs_locate`; `paths`, `kind`, `exclude_kind`, `state`,
   `qualifier` and `run` of `docs_claims`. Change the served text in `internal/mcp/corpusbridge/descriptions.go` and the catalog
   text in `internal/capcatalog/mcp.go`, and regenerate `docs/MCP-SERVER.md`. `path` and `query` of

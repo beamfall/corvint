@@ -14,6 +14,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/Beamfall/corvint/internal/capcatalog"
 	"github.com/Beamfall/corvint/internal/doccorpus"
 	"github.com/Beamfall/corvint/internal/mcp/bridge"
 )
@@ -633,6 +634,97 @@ func TestDTPV1006DocsToolOutputs(t *testing.T) {
 			reject("retyped record", "evidence", func(wire map[string]any) {
 				records(wire)[0].(map[string]any)["evidence"] = "none"
 			})
+		})
+	}
+}
+
+// dtpPreviewMarkProblems checks that every preview input of the three DTP-V1-002 tools begins with
+// "Preview:" and that no stable input of those three tools carries a preview mark.
+func dtpPreviewMarkProblems(source string, inputs map[string]map[string]string) []string {
+	var problems []string
+	for tool, preview := range dtpPreviewInputs {
+		descriptions, ok := inputs[tool]
+		if !ok {
+			problems = append(problems, fmt.Sprintf("%s: %s is missing", tool, source))
+			continue
+		}
+		for _, name := range preview {
+			if _, ok := descriptions[name]; !ok {
+				problems = append(problems, fmt.Sprintf("%s: %s lacks preview input %s", tool, source, name))
+			}
+		}
+		for name, description := range descriptions {
+			isPreview := slices.Contains(preview, name)
+			switch {
+			case isPreview && !strings.HasPrefix(description, "Preview:"):
+				problems = append(problems, fmt.Sprintf("%s: %s preview input %s does not start with Preview: (%q)", tool, source, name, description))
+			case !isPreview && strings.Contains(strings.ToLower(description), "preview"):
+				problems = append(problems, fmt.Sprintf("%s: %s stable input %s carries a preview mark (%q)", tool, source, name, description))
+			}
+		}
+	}
+	slices.Sort(problems)
+	return problems
+}
+
+// DTP-V1-002: every preview input of docs_locate, docs_claims and docs_find_related begins with
+// "Preview:" in both the served descriptions and the capability catalog, and no stable input of
+// those three tools carries a preview mark.
+func TestDTPV1002PreviewInputsMarked(t *testing.T) {
+	served := map[string]map[string]string{}
+	for _, tool := range AllTools() {
+		if _, ok := dtpPreviewInputs[tool.Name]; !ok {
+			continue
+		}
+		properties, _ := tool.InputSchema["properties"].(map[string]any)
+		descriptions := map[string]string{}
+		for name, raw := range properties {
+			schema, _ := raw.(map[string]any)
+			text, _ := schema["description"].(string)
+			descriptions[name] = text
+		}
+		served[tool.Name] = descriptions
+	}
+	catalog := map[string]map[string]string{}
+	for _, row := range capcatalog.MCPToolsFor(capcatalog.ServerDocs) {
+		if _, ok := dtpPreviewInputs[row.Name]; !ok {
+			continue
+		}
+		descriptions := map[string]string{}
+		for _, input := range row.Inputs {
+			descriptions[input.Name] = input.Description
+		}
+		catalog[row.Name] = descriptions
+	}
+	for source, inputs := range map[string]map[string]map[string]string{"served": served, "catalog": catalog} {
+		if problems := dtpPreviewMarkProblems(source, inputs); len(problems) != 0 {
+			t.Errorf("%s preview marks:\n%s", source, strings.Join(problems, "\n"))
+		}
+	}
+	cloneInputs := func(inputs map[string]map[string]string) map[string]map[string]string {
+		out := make(map[string]map[string]string, len(inputs))
+		for tool, descriptions := range inputs {
+			out[tool] = maps.Clone(descriptions)
+		}
+		return out
+	}
+	for _, tc := range []struct {
+		name, tool, input, description, want string
+	}{
+		{"missing mark on locate query", "corvint.docs_locate", "query", "Free-text query.", "does not start with Preview:"},
+		{"missing mark on claims state", "corvint.docs_claims", "state", "Supplied status state.", "does not start with Preview:"},
+		{"mark on stable locate path", "corvint.docs_locate", "path", "Preview: one repository path.", "carries a preview mark"},
+		{"mark on stable claims path", "corvint.docs_claims", "path", "Preview: one repository path.", "carries a preview mark"},
+		{"mark on stable claims query", "corvint.docs_claims", "query", "Preview: claim text.", "carries a preview mark"},
+		{"mark on stable related id", "corvint.docs_find_related", "id", "Preview: subject ID.", "carries a preview mark"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			changed := cloneInputs(served)
+			changed[tc.tool][tc.input] = tc.description
+			problems := strings.Join(dtpPreviewMarkProblems("served", changed), "\n")
+			if !strings.Contains(problems, tc.tool) || !strings.Contains(problems, tc.input) || !strings.Contains(problems, tc.want) {
+				t.Fatalf("problems %q do not name %s, %s and %q", problems, tc.tool, tc.input, tc.want)
+			}
 		})
 	}
 }
