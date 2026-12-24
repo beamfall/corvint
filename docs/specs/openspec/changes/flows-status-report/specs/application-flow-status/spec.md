@@ -132,8 +132,9 @@ hides an import in a way no check here expects; and the imports of other languag
 
 #### Scenario: Reach through an import the graph has no edge for
 
-- **GIVEN** a linked `src/search.ts` that loads `src/lib/price.ts` or `Cart.vue` by a literal `import()`, a
-  root-absolute path, an undeclared alias, a workspace subpath or a computed `import()`
+- **GIVEN** a linked `src/search.ts` that loads `Cart.vue` by a literal `import()`, or loads
+  `src/lib/price.ts` or `Cart.vue` by a root-absolute path, an undeclared alias, a workspace
+  subpath or a computed `import()`
 - **WHEN** only `src/lib/price.ts` changes and `corvint flows impact` runs
 - **THEN** `reach_unknown` lists `src/lib/price.ts` and `graph.unknown` names the import
 
