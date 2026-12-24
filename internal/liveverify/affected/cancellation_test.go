@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 
@@ -21,6 +22,8 @@ import (
 type walkCancelContext struct {
 	context.Context
 	cancel context.CancelFunc
+	// mu makes the tenth visit and its cancellation one step for every plugin.
+	mu     sync.Mutex
 	visits atomic.Int32
 }
 
@@ -31,6 +34,8 @@ func (c *walkCancelContext) Err() error {
 	for {
 		frame, more := frames.Next()
 		if strings.Contains(frame.Function, "affected.walkSourceFilesContext.func") {
+			c.mu.Lock()
+			defer c.mu.Unlock()
 			if c.visits.Add(1) == 10 {
 				c.cancel()
 			}

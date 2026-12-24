@@ -130,7 +130,7 @@ func readInput(name string) ([]byte, error) {
 	if !info.Mode().IsRegular() || info.Size() > maxInput {
 		return nil, fmt.Errorf("%s is not a regular file of at most %d bytes", name, maxInput)
 	}
-	return os.ReadFile(name)
+	return os.ReadFile(name) //nolint:gosec // G304: the caller's own input path, a bounded regular file
 }
 
 // checkManifest checks the version pair the release manifest names. stable reports a Corvint version
@@ -221,7 +221,7 @@ type tasksTag struct{ name, version, commit string }
 func git(ctx context.Context, repo string, args ...string) ([]byte, error) {
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, "git", append([]string{"--no-optional-locks", "-C", repo}, args...)...)
+	cmd := exec.CommandContext(ctx, "git", append([]string{"--no-optional-locks", "-C", repo}, args...)...) //nolint:gosec // G204: a fixed tool and arguments this program builds, no shell
 	cmd.Env = gokernel.SanitizedGitEnvironment()
 	out, err := cmd.Output()
 	var exit *exec.ExitError

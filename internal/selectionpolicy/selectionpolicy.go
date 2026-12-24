@@ -302,7 +302,7 @@ func Worktree(root string) (Policy, error) {
 	if !held {
 		return Policy{}, nil
 	}
-	opened, err := os.Open(filepath.Join(parent, file))
+	opened, err := os.Open(filepath.Join(parent, file)) //nolint:gosec // G304: a fixed name below the root the caller chose
 	if err != nil {
 		return Policy{}, errors.New("the working tree's file cannot be opened")
 	}

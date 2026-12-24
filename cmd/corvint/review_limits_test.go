@@ -82,7 +82,12 @@ func TestRVEV1002CallerSettingsNarrowARealRun(t *testing.T) {
 			// The host's own GOFLAGS would win over the GOENV file.
 			t.Setenv("GOFLAGS", "")
 			if test.variable == "GOWORK" {
-				if err := os.WriteFile(module, []byte("go 1.27.0\n\nuse "+root+"\n"), 0o600); err != nil {
+				// Go names the module by its resolved folder; a Mac's temporary folder is a link.
+				resolved, err := filepath.EvalSymlinks(root)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(module, []byte("go 1.27.0\n\nuse "+resolved+"\n"), 0o600); err != nil {
 					t.Fatal(err)
 				}
 			}

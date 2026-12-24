@@ -153,7 +153,7 @@ func sampled(root, base, head string) (any, string, error) {
 
 func gitIn(root string) selectionpolicy.Git {
 	return func(arguments ...string) ([]byte, error) {
-		return exec.Command("git", append([]string{"--no-optional-locks", "-C", root}, arguments...)...).Output()
+		return exec.Command("git", append([]string{"--no-optional-locks", "-C", root}, arguments...)...).Output() //nolint:gosec // G204: a fixed tool and arguments this program builds, no shell
 	}
 }
 
@@ -294,7 +294,7 @@ func record(root, name string) (any, string, error) {
 }
 
 func readBounded(name string) ([]byte, error) {
-	file, err := os.Open(name)
+	file, err := os.Open(name) //nolint:gosec // G304: the caller's own input path, read up to a fixed bound
 	if err != nil {
 		return nil, err
 	}

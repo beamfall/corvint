@@ -76,6 +76,7 @@
     },
     "tools/corvint-pr-tests": {
       "cmd/": "tools/corvint-pr-tests/main_test.go builds and tests through the command helper of main.go, which the check does not model, including go test ./... over the tested root (AFP-V0-3011 (3))",
+      "integrations/": "tools/corvint-pr-tests/main_test.go builds cmd/corvint through the command helper, which compiles the Go package integrations and its embedded file at the top of that tree; go lists the package directory itself, so no entry below it is enough (AFP-V0-3011 (3))",
       "internal/": "tools/corvint-pr-tests/main_test.go builds and tests through the command helper of main.go, which the check does not model; the measured run listed 167 directories below internal/ (AFP-V0-3011 (3))",
       "tools/": "tools/corvint-pr-tests/main_test.go copies a source tree with filepath.WalkDir and runs go test ./... through the command helper, which reads packages below tools/ (AFP-V0-3011 (1), (3))"
     },

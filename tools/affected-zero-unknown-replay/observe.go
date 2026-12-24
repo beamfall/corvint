@@ -145,7 +145,7 @@ func newHostKey(root, implementation string) (hostKey, error) {
 	if err != nil {
 		return hostKey{}, err
 	}
-	tool, err := os.ReadFile(name)
+	tool, err := os.ReadFile(name) //nolint:gosec // G304: this program's own file
 	if err != nil {
 		return hostKey{}, err
 	}
@@ -153,7 +153,7 @@ func newHostKey(root, implementation string) (hostKey, error) {
 	if err != nil {
 		return hostKey{}, err
 	}
-	command := exec.Command("go", append([]string{"env"}, goSettings...)...)
+	command := exec.Command("go", append([]string{"env"}, goSettings...)...) //nolint:gosec // G204: a fixed tool and fixed setting names, no shell
 	command.Dir = root
 	settings, err := command.Output()
 	if err != nil {
@@ -405,7 +405,7 @@ func (o observer) recordPath(phase, unit string) string {
 }
 
 func readJSON(file string, into any) (bool, error) {
-	body, err := os.ReadFile(file)
+	body, err := os.ReadFile(file) //nolint:gosec // G304: a receipt below the caller's --out directory
 	if errors.Is(err, os.ErrNotExist) {
 		return false, nil
 	}
@@ -538,7 +538,7 @@ func candidates(root, parent, ref string) ([]candidate, []reasoned, error) {
 			skip("no added line to mutate")
 			continue
 		}
-		source, err := exec.Command("git", "-C", root, "show", ref+":"+name).Output()
+		source, err := exec.Command("git", "-C", root, "show", ref+":"+name).Output() //nolint:gosec // G204: a fixed tool, a commit and a path git listed, no shell
 		if err != nil {
 			return nil, nil, fmt.Errorf("git show %s:%s: %w", ref, name, err)
 		}
@@ -907,11 +907,11 @@ func observe(root, binary, list, through, ref, out string, budget time.Duration,
 	if err != nil {
 		return err
 	}
-	implementation, err := os.ReadFile(binary)
+	implementation, err := os.ReadFile(binary) //nolint:gosec // G304: the caller's own --binary path, only read
 	if err != nil {
 		return err
 	}
-	frozen, err := os.ReadFile(list)
+	frozen, err := os.ReadFile(list) //nolint:gosec // G304: the caller's own list path, only read
 	if err != nil {
 		return err
 	}
@@ -955,7 +955,7 @@ func observeMerge(root, binary, implementation, ref, out string, refs []string, 
 	if budget > 0 {
 		o.deadline = started.Add(budget)
 	}
-	if err := os.MkdirAll(state, 0700); err != nil {
+	if err := os.MkdirAll(state, 0700); err != nil { //nolint:gosec // G703: a fixed name below the caller's --out directory
 		return err
 	}
 	// The receipts and the mutant counts are shared by every merge of out.
@@ -964,7 +964,7 @@ func observeMerge(root, binary, implementation, ref, out string, refs []string, 
 		return err
 	}
 	defer release()
-	if _, err := os.Stat(filepath.Join(state, "cloned")); err != nil {
+	if _, err := os.Stat(filepath.Join(state, "cloned")); err != nil { //nolint:gosec // G703: a fixed name below the caller's --out directory
 		// Without the marker an earlier clone was cut off.
 		if err := os.RemoveAll(o.tree); err != nil {
 			return err
@@ -972,7 +972,7 @@ func observeMerge(root, binary, implementation, ref, out string, refs []string, 
 		if err := cloneSnapshot(root, root, o.tree); err != nil {
 			return err
 		}
-		if err := os.WriteFile(filepath.Join(state, "cloned"), nil, 0600); err != nil {
+		if err := os.WriteFile(filepath.Join(state, "cloned"), nil, 0600); err != nil { //nolint:gosec // G703: a fixed name below the caller's --out directory
 			return err
 		}
 	}

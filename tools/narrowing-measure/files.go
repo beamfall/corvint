@@ -57,7 +57,7 @@ func digest(data []byte) string {
 
 // readInput reads one regular file of at most maxInputBytes.
 func readInput(name string) ([]byte, error) {
-	info, err := os.Stat(name)
+	info, err := os.Stat(name) //nolint:gosec // G703: the caller's own input path, only read
 	if err != nil {
 		return nil, err
 	}
@@ -159,5 +159,5 @@ func writeReport(w io.Writer, out string, v any) error {
 		_, err = w.Write(data)
 		return err
 	}
-	return os.WriteFile(out, data, 0o600)
+	return os.WriteFile(out, data, 0o600) //nolint:gosec // G703: the caller's own --out path
 }

@@ -170,7 +170,7 @@ func (s *reviewState) namesReceipt(name string) bool {
 		return false
 	}
 	return slices.ContainsFunc(s.in.Receipts, func(named string) bool {
-		other, err := os.Stat(s.in.file(named))
+		other, err := os.Stat(s.in.file(named)) //nolint:gosec // G703: the caller's own --receipt path; only its identity is read
 		return err == nil && os.SameFile(info, other)
 	})
 }

@@ -476,7 +476,7 @@ func (r agentRepository) accountable(ctx context.Context) error {
 	}
 	for path := range strings.SplitSeq(string(outside)+string(own), "\x00") {
 		if strings.HasSuffix(path, "/") {
-			if _, err := os.Lstat(filepath.Join(r.root, filepath.FromSlash(path), ".git")); err == nil {
+			if _, err := os.Lstat(filepath.Join(r.root, filepath.FromSlash(path), ".git")); err == nil { //nolint:gosec // G703: a path git listed under the root; only its presence is read
 				return unbound
 			}
 		}

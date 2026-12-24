@@ -305,7 +305,7 @@ func pendingUnits(units []string, base string, records []Record, current *sessio
 		for _, invocation := range receipt.Invocations {
 			for _, outcome := range invocationOutcomes(invocation) {
 				for level := range proofOf(invocation, outcome) + 1 {
-					outcomes[level] = append(outcomes[level], outcome)
+					outcomes[level] = append(outcomes[level], outcome) //nolint:gosec // G602: proofOf returns at most proofRan, the last index
 				}
 			}
 		}

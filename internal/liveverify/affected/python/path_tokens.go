@@ -5,6 +5,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/Beamfall/corvint/internal/liveverify/affected"
 )
@@ -290,7 +291,11 @@ func decodeEscapes(text string) string {
 			decoded.WriteByte(' ')
 			continue
 		}
-		decoded.WriteRune(rune(value))
+		code := utf8.RuneError
+		if value <= utf8.MaxRune {
+			code = rune(value)
+		}
+		decoded.WriteRune(code)
 		index = end - 1
 	}
 	return decoded.String()
@@ -300,7 +305,7 @@ func decodeEscapes(text string) string {
 // number, and has a letter or digit, as the shell and TypeScript plugins do.
 func pathShaped(token string) bool {
 	return strings.ContainsAny(token, "/.") && strings.Trim(token, "0123456789.") != "" &&
-		strings.IndexFunc(token, func(c rune) bool { return c < 0x80 && isAlphanumeric(byte(c)) }) >= 0
+		strings.IndexFunc(token, func(c rune) bool { return c < 0x80 && isAlphanumeric(byte(c)) }) >= 0 //nolint:gosec // G115: c is below 0x80 here
 }
 
 // climbs reports a token made only of parent components (`..`, `../..`). It
