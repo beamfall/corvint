@@ -6,7 +6,7 @@
     ]
   },
   "evidenceClass": "implementation",
-  "repositoryRevision": "63d424af59efdca9f7ed24a8ff876a27002f27de",
+  "repositoryRevision": "9edcfb13fddbd3071cedab1869f0f24eda91636a",
   "result": "PASS",
   "spec": "corvint-use-case-evidence/0",
   "subjects": [
@@ -16,7 +16,7 @@
     },
     {
       "path": "cmd/corvint/affected.go",
-      "sha256": "c7bb27ec63bb38c83deea76a1751fdebbb3efe011080697d5614cd4416f6297b"
+      "sha256": "362adb7fd01dad48d72e41a7eb78dfba336cfbeb5342dfac0f6ad44ec0d94265"
     }
   ],
   "useCaseId": "UC-CHANGE-CONSEQUENCE"
