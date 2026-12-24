@@ -8,6 +8,8 @@ import (
 	"regexp"
 	"strings"
 	"testing"
+
+	"github.com/Beamfall/corvint/internal/execfile"
 )
 
 // TestReadsHarnessRun_PRR_V1_008 reads the record `fault-harness held-out-run`
@@ -43,7 +45,7 @@ func heldoutScript(t *testing.T, fail string, inputs map[string]string) (calls [
 	}
 	for _, name := range []string{"harness", "proof"} {
 		stub := "#!/usr/bin/env bash\necho \"" + name + " $*\" >>\"$LOG\"\n[[ \"" + name + " $1\" != \"$FAIL\" ]]\n"
-		if err := os.WriteFile(filepath.Join(dir, name), []byte(stub), 0o700); err != nil {
+		if err := execfile.WriteFile(filepath.Join(dir, name), []byte(stub), 0o700); err != nil {
 			t.Fatal(err)
 		}
 	}
