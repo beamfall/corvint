@@ -16,7 +16,7 @@ Authoritative inputs: change folder `docs/specs/openspec/changes/docs-tools-prom
 - Claim: Every docs MCP tool has one outcome; three more turn stable only after a frozen run.
 - Status: accepted by the owner on 2026-12-22 / partial
 - Exists: the outcome table, query set, runner, both pins and the promotion. The three tools are stable.
-- Blocked on: task 6.1 (independent review).
+- Blocked on: nothing.
 - Read next: Outcome of every docs tool; Requirements; Delivery and traceability; Rollback.
 
 ## User and boundary
@@ -311,7 +311,7 @@ Each entry names the task in `tasks.md`, then the requirements, implementation a
   and the published tables, and each preview input says so. Evidence:
   `TestDTPV1002PreviewInputsMarked`, `make compatibility-check` and `make mcp-server-doc-check`.
 - Task 5.3 (DTP-V1-009): the revert drill, in the same build-log entry.
-- Task 6.1: `NOT_RUN`.
+- Task 6.1: done; the review is in the same record.
 
 ## Rollback
 
