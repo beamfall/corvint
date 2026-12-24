@@ -723,6 +723,30 @@ classifier rejects platform filenames, build constraints and scripts from its ro
   allowed. The nightly release-gates macOS gate SHALL keep its full native campaign.
   This cap bounds one PR matrix, not all PRs combined; it leaves three of five slots unused by
   that matrix, but cannot guarantee a global reservation across concurrent PRs or other jobs.
+- `CIN-V0-5840`: (accepted 2026-12-22 by the owner; experimental; V1-5212) While `go-macos` is advisory, no shard outcome SHALL make
+  its aggregate job conclude as a failure; this replaces "require all four outcomes" in
+  CIN-V0-5017. A verified CIN-V0-5017 skip SHALL be reported as `NOT_RUN`. Without such a skip, the
+  job SHALL write a warning annotation and a step-summary line that name each shard whose retained
+  result is a failure. A shard result that is missing, unreadable or holds any other content, and a
+  shard matrix that did not conclude as success, SHALL be reported the same way as `NOT_OBSERVED`,
+  and SHALL NOT be reported as a pass. Only four successful results under a successful matrix SHALL
+  be reported as a full pass. A shard SHALL record its result after every other step except the
+  upload of that result, and that upload SHALL be its last step, so a step that fails the job
+  before the record makes the result a failure. Known limit: a failure after that upload, for
+  example in a post-job step, can still count as a pass. The content of a result file SHALL NOT be
+  printed. A shard's own check run keeps its conclusion. If `go-macos` becomes a required check,
+  this requirement SHALL be withdrawn in the same change.
+- `CIN-V0-5841`: (accepted 2026-12-22 by the owner; experimental; V1-5332) On a pull request and in the merge queue the `doc-gates`
+  job SHALL, after the CIN-V0-006 step, run `make -s traceability-tests-check` with `TRACE_RANGE`
+  set in the step environment, and SHALL fail with it, so TTG-V0-962 holds for every pull request
+  and merge queue entry. On a pull request the range SHALL be `HEAD^1..HEAD` of the checked-out
+  merge, never the event's base, which can be older than the commit GitHub merged onto. That range
+  holds only the merge commit, so rows in the branch's own commits are not checked.
+  `TRACE_RANGE_MERGE` SHALL be set there and SHALL make the target fail when `HEAD` is not a merge
+  commit or a parent is missing. In the merge queue the range SHALL be the event's base commit, `..`
+  and `HEAD`, and a missing base SHALL fail. The run line SHALL NOT contain event text. A push SHALL
+  leave `TRACE_RANGE` empty, so only the index form runs there, and a run with the AFP-V0-670 REUSE
+  decision SHALL skip the step.
 - `CIN-V0-5018`: The default-branch `merge-queue-cleanup.yml` SHALL run on main pushes, queue
   branch deletion and a five-minute scheduled fallback, using an Ubuntu runner and no checkout.
   It SHALL inspect paginated queued/in-progress merge-group runs of `ci.yml` (AFP-V0-026,
@@ -1257,7 +1281,7 @@ the tests in the traceability rows; the V1-3091 request counts in build log
 | CIN-V0-4625 | Advisory `go-macos` in `.github/workflows/go-macos.yml`; `.github/macos/{select,shard}.py`; native `.github/forward-rows/narrow.sh` invocation | `python3 -B .github/macos/select_test.py` (native files, indirect/legacy build constraints, multiline/reversed OS comparisons, switch cases, path aliases, drift, metadata errors, record validation, FULL fallback, nested-module retention and advisory wiring); `python3 -B .github/macos/shard_test.py` (complete deterministic cost partition, mixed FULL/NARROWED ownership, asymmetric cost-read failures, unknown-cost fallback, module concurrency and retained failures); `TestCINV04625AdvisoryDarwinIsOutsideRequiredNeedsGraph`, `TestCINV04625DarwinWorkflowNeverAdmitsLinuxReuse` in `tools/ci-reuse-plan`; existing narrowing guard tests in `tools/ci-forward-row`; hosted Darwin run NOT_RUN locally |
 | CIN-V0-4627 | `.github/macos/shard.py` (`items`, `assigned_tests`, `listed_tests`, `ran_tests`, `partition_tests`, `run`) | `python3 -B .github/macos/shard_test.py`: `test_CINV04627_heavy_package_splits_into_parts_on_distinct_shards`, `test_CINV04627_partitions_cover_every_listed_test_exactly_once`, `test_CINV04627_partition_runs_alone_with_its_exact_tests`, `test_CINV04627_missing_unlisted_or_failed_listing_fails_closed`; local Darwin end-to-end run of two real parts of `.github/cishards` (25 listed tests, both parts green); hosted `go-macos` wall time NOT_OBSERVED |
 | CIN-V0-4626 | PLANNED/deferred: V1-4636; no required-aggregate dependency/result check | Required integration NOT_PRODUCED: blocked on V1-4413, V1-4551, V1-4553 and one green hosted FULL run; nightly run 41849536472 is failing at the lane base |
-| CIN-V0-4750 | `.github/ci-cadence/classify.sh` DOCS and TESTS classes | `TestCINV04750CadenceClassifier` in `tools/ci-reuse-plan/cadence_test.go` |
+| CIN-V0-4750 | `.github/ci-cadence/classify.sh` DOCS and TESTS classes | `TestCINV04750CadenceClassifier`, `TestCINV04750SampledMacOSRunsWereNotRoutine` (V1-5197: run shapes read in build log `2026-12-22-macos-cadence-evidence`) in `tools/ci-reuse-plan/cadence_test.go` |
 | CIN-V0-4751 | the fixed eight-line receipt of `classify.sh` | `TestCINV04750CadenceClassifier`, `TestCINV04752CadenceRefusals` |
 | CIN-V0-4752 | `classify.sh` topology and refusal checks; `.github/ci-cadence/run.sh` | `TestCINV04752CadenceRefusals`, `TestCINV04752CadenceRunWrapper` |
 | CIN-V0-4753 | the `cadence-plan` job and its consumers in `ci.yml`; `selection-baseline-check` in the `Makefile` | `TestCINV04753CadenceWorkflowWiring` |
@@ -1265,6 +1289,8 @@ the tests in the traceability rows; the V1-3091 request counts in build log
 | CIN-V0-4755 | the `selection-baseline` entry of `release-gates.yml` | `TestCINV04753CadenceWorkflowWiring` |
 | CIN-V0-4756 | the `cadence-plan` fallback step and the `CI_CADENCE_FORCE` variable | `TestCINV04752CadenceRefusals`, `TestCINV04753CadenceWorkflowWiring` |
 | CIN-V0-5017 | `go-macos.yml` matrix and cadence/docs conditions | `TestCINV05017MacOSSlotCap`, `TestCINV05017DarwinGatingFailsClosed`, `TestCINV04750CadenceClassifier`, `TestCINV04752CadenceRunWrapper`, `TestCINV04753CadenceWorkflowWiring` |
+| CIN-V0-5840 | the shard download and "Check all four advisory shard outcomes" steps of `go-macos`, and the last two steps of `go-macos-shard`, in `go-macos.yml` | `TestCINV05840AdvisoryAggregateNeverFailsForAShard`, `TestCINV05840ShardDownloadFailureReachesTheReport`, `TestCINV05840ShardOutcomeIsRetainedLast` in `tools/ci-reuse-plan/macos_advisory_test.go`; the hosted conclusion is NOT_OBSERVED until a shard fails on a run of the landed workflow |
+| CIN-V0-5841 | the "Refuse a requirement whose last test citation the change removes" step of `doc-gates` in `ci.yml`; `traceability-tests-check` in `Makefile` | `TestCINV05841RangeStepWiring`, `TestCINV05841RangeStepRefusesALostLastCitation`; hosted run `NOT_OBSERVED` |
 | CIN-V0-5018 | `merge-queue-cleanup.yml` | `TestCINV05018StaleQueueCleanup`; hosted cancellation NOT_OBSERVED locally |
 | CIN-V0-5019 | unchanged required jobs/status publishers and nightly workflow; `2026-11-08-macos-slot-cap` build log | base diff/readback; after-measurement pending a day of PRs |
 
@@ -1280,6 +1306,13 @@ CIN-V0-7922: delete the repository variable `CORVINT_MAIN_MISS_KILL` to stop MIS
 
 CIN-V0-4750..4756: set the repository variable `CI_CADENCE_FORCE=FULL`, or revert the cadence-plan jobs, `.github/ci-cadence/`,
 the `CORVINT_CI_CADENCE` guard in `selection-baseline-check` and the nightly `selection-baseline` entry. No state migrates.
+
+CIN-V0-5840: revert the V1-5212 change to the last two steps of `go-macos` in `go-macos.yml`; a
+shard failure then fails the aggregate check again. The step order of `go-macos-shard` can stay. No
+state migrates.
+
+CIN-V0-5841: delete the V1-5332 step from `doc-gates` in `ci.yml`; the range form then holds only
+where a person or a lane runs it. No state migrates.
 
 CIN-V0-2320: delete the `shell-test-selected` job; shell-test steps then run only in `make gate`.
 

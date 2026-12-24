@@ -203,6 +203,44 @@ func TestCINV04750CadenceClassifier(t *testing.T) {
 	}
 }
 
+// CIN-V0-4750, CIN-V0-4754 (V1-5197): the pull requests whose macOS shards ran each held at least one
+// path outside the routine set, so FULL was the specified answer; routine files beside it do not
+// narrow the run. The control shows the same routine files alone skip the shards.
+func TestCINV04750SampledMacOSRunsWereNotRoutine(t *testing.T) {
+	testplatform.SkipPOSIXShell(t, "the classifier is a bash script run with git")
+	d := copyCadence(t, "run.sh", "classify.sh")
+	routine := func(r *cadenceRepo) {
+		r.write("docs/build-log/2026-11-15-b.md", "# b\n")
+		r.write("internal/foo/foo_test.go", "package foo\n\nfunc TestX(t *testing.T) {}\n")
+	}
+	for _, c := range []struct{ run, path, cadence string }{
+		{"51197702630", "tools/flows-smoke/main.go", "FULL"},
+		{"51187737825", ".corvint/record-entry-read-scopes.json", "FULL"},
+		{"51142311964", "benchmarks/proof-repositories/heldout/pool-go.json", "FULL"},
+		{"51101161871", ".github/linecov/qualification.json", "FULL"},
+		{"November record files", ".corvint/changes/x.cem.json", "FULL"},
+		{"43724024465", "", "DEFER"},
+	} {
+		t.Run(c.run, func(t *testing.T) {
+			r := newCadenceRepo(t)
+			base, head, target := r.pr(func() {
+				routine(r)
+				if c.path != "" {
+					r.write(c.path, "changed\n")
+				}
+			})
+			output, summary := runPlan(t, d, r, "GITHUB_EVENT_NAME=pull_request", "BASE="+base, "HEAD="+head, "GITHUB_SHA="+target)
+			reason := "reason=routine-change\n"
+			if c.path != "" {
+				reason = "reason=unclassified:" + c.path + "\n"
+			}
+			if output != "cadence="+c.cadence+"\n" || !strings.Contains(summary, reason) {
+				t.Fatalf("output %q, summary %q, want %s for %q", output, summary, c.cadence, reason)
+			}
+		})
+	}
+}
+
 // CIN-V0-4752 (V1-4750): an unverifiable input or the rollback switch is FULL, never DEFER, and
 // the queue classifies its whole base..head range.
 func TestCINV04752CadenceRefusals(t *testing.T) {

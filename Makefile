@@ -504,10 +504,10 @@ requirement-definitions-check:
 requirement-definitions-test:
 	@script/check-requirement-definitions_test.sh
 
-# TRACE_RANGE=BASE..HEAD checks every commit's rows against the change head (TTG-V0-950).
+# TRACE_RANGE=BASE..HEAD checks every commit's rows against the change head (TTG-V0-950); TRACE_RANGE_MERGE=1 first requires HEAD to be a merge (CIN-V0-5841).
 .PHONY: traceability-tests-check
 traceability-tests-check:
-	@script/check-traceability-tests.sh $(if $(TRACE_RANGE),--range "$(TRACE_RANGE)")
+	@$(if $(TRACE_RANGE_MERGE),git rev-parse -q --verify 'HEAD^2^{commit}' >/dev/null || { echo 'traceability-tests-check: HEAD is not a merge commit with both parents present' >&2; exit 2; };) script/check-traceability-tests.sh $(if $(TRACE_RANGE),--range "$(TRACE_RANGE)")
 
 .PHONY: traceability-tests-test
 traceability-tests-test:
