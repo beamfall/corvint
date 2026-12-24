@@ -24,7 +24,8 @@ record: TO-FILL.
 - **Evidence check** (`corvint review`, preview, advisory). On a clean `HEAD` it recomputes the plan
   of a change. It reports planned tests without a recorded pass, changed flow variations without a
   passing linked test and end-to-end test files without an accepted flow link. The same check is the
-  MCP tool `corvint.review`, served only by `corvint mcp --tool-profile review`.
+  MCP tool `corvint.review`, served only by `corvint mcp` when `--tool-profile` names `review`, alone
+  or in a list such as `affected,review`.
 - **Agent host commands** (`corvint agent`, experimental). `hook`, `manifest` and `doctor` serve
   Claude Code, Codex, OpenCode and Pi. The hooks tell the agent which affected tests are still to
   run. `CORVINT_HOOKS=off` turns them off ([decision
@@ -57,6 +58,10 @@ record: TO-FILL.
 - **Breaking: receipts and versions.** `corvint-test-run/0` receipts record more about each run, so
   older binaries refuse rc.5 receipts. `corvint review` does not count passes from older receipts.
   Write and read receipts with one Corvint version, and run `corvint test` again after upgrading.
+- **Breaking: rebuild `corvint-js-test-provider`.** `corvint test` now passes `--only-test-files` to a
+  provider declared under `providers.vitest`. A provider built from an earlier release refuses that
+  flag, so its Vitest units are `NOT_RUN` and the run is incomplete. Build it again from the rc.5
+  source.
 - **Kill switch.** An unknown `CORVINT_SELECTION` value is no longer ignored. `corvint affected`,
   `test`, `watch`, `review` and `ci plan` refuse it with exit 2, and so does the MCP tool
   `corvint.review` with an error. Agent hooks and `corvint.affected` select everything. `corvint
@@ -80,7 +85,9 @@ record: TO-FILL.
   and line. In a repository with no `go.mod` or `go.work` at, inside or above its root, a Go file
   holds open only its own package.
 - **Rebuild documentation indexes.** The corpus derivation is now 13; see [Corpus derivation
-  versions](#corpus-derivation-versions-v1-2545). Ruby line indexes need a new recording.
+  versions](#corpus-derivation-versions-v1-2545). Ruby line indexes need a new recording. Go line
+  selection (`--line-index`) keeps the static plan, because its qualification record does not cover
+  the changed test runner yet.
 
 ### Fixed: tests no longer left out of a selection
 
@@ -104,8 +111,8 @@ record: TO-FILL.
 
 - A Jest or Vitest report whose total does not match its listed tests loses its passes and keeps its
   failures.
-- Older Go test keys are joined to current ones, so an old failure is not hidden behind a new pass.
-  A damaged record hides passes only, never a failure.
+- Older Go test keys are joined to current ones, so a newer failure recorded under an older key is
+  not hidden behind an earlier pass. A damaged record hides passes only, never a failure.
 - `corvint review` does not accept a pass recorded with a changed Go setting or a listed runner
   variable that is not declared, or a Go package that has test files but ran no test.
 
@@ -439,9 +446,9 @@ corvint docs corpus build --artifact CORPUS.json > CORPUS.new.json && mv CORPUS.
 - Derivation 4: #1722 (GitHub #1665). Declaration derivation stops at the record bound and keeps
   the prefix that fits the output byte bound, with one gap naming the bound (DCS-V1-568,
   DCS-V1-569). Rebuild with the command above.
-- Derivation 5: #1769 (GitHub #1665). The methods, accessors and fields of TypeScript and
-  JavaScript class bodies are native declarations with their line (DCS-V1-571). Rebuild with the
-  command above.
+- Derivation 5: #1769 (GitHub #1665). The methods and accessors of TypeScript and JavaScript
+  class bodies are native declarations with their line; constructors and fields are not
+  (DCS-V1-571). Rebuild with the command above.
 - Derivation 6: #1901 (GitHub #1665). When a bound drops derived declarations, the
   inputs another provider's records anchor derive first, so the dropped ones are those of
   unanchored inputs; a build that reaches no bound is unchanged (DCS-V1-575). Rebuild with the
@@ -475,7 +482,8 @@ corvint docs corpus build --artifact CORPUS.json > CORPUS.new.json && mv CORPUS.
 
 - Derivation 11: #2031 (GitHub #2021). `prd`, `sbx` and
   `eph` are environment words (DCI-V1-027); a CI job is a deploy job only when one of its words is
-  `deploy`, so `pact_can_deploy` and `record_deployment` are no deployable units (DCI-V1-027); and
+  `deploy` and the words before it do not end in `can` or `can i`, so `pact_can_deploy` and
+  `record_deployment` are no deployable units (DCI-V1-027); and
   `repository_inventory` can declare further environment words and the environment of named deploy
   jobs (DCI-V1-028, DCI-V1-029). Rebuild with the command above.
 
