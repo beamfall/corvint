@@ -387,10 +387,14 @@ func TestSTRV0011ReceiptsHaveNoOtherReader(t *testing.T) {
 		"cmd/corvint/review_receipts.go reviewState.leftOutReceipts ReadReceipt",
 		"cmd/corvint/review_receipts.go reviewState.readReceipts ReadReceipt",
 		// NMS-V1-001, NMS-V1-002, NMS-V1-004: the release measurement reads recorded runs.
+		// The replay script names only the last-receipt file, which it deletes.
+		"tools/narrowing-measure/evidence.go dropSuperseded Receipt",
+		"tools/narrowing-measure/evidence.go failures Receipt",
 		"tools/narrowing-measure/evidence.go loadEvidence ReadReceipt",
 		"tools/narrowing-measure/evidence.go loadEvidence Receipt",
 		"tools/narrowing-measure/evidence.go loadEvidence Verify",
 		"tools/narrowing-measure/evidence.go recordedRun Receipt",
+		"tools/narrowing-measure/replay.sh - literal",
 	}
 	var extra, missing []string
 	for _, site := range sites {

@@ -977,6 +977,28 @@
         "tools/flow-guide-check/main.go",
         "tools/test-read-scopes-check/temp_root_test.go"
       ]
+    },
+    "tools/narrowing-measure/replay.sh": {
+      "callers": [
+        "tools/narrowing-measure/replay_script_test.go"
+      ],
+      "mentions": [
+        "cmd/corvint/session_test_receipt_readers_test.go",
+        "internal/appmap/fixture_seed_test.go",
+        "internal/extevidence/selection_test.go",
+        "internal/liveverify/affected/shell/callers_constructed_test.go",
+        "internal/releasecandidate/version_test.go",
+        "script/check-ci-least-privilege.sh",
+        "script/check-line-citations.sh",
+        "script/gen-spec-requirements.sh",
+        "script/merge-use-case-pins.sh",
+        "script/test-run-pattern.sh",
+        "tools/affected-zero-unknown-replay/main.go",
+        "tools/narrowing-measure/evidence.go",
+        "tools/narrowing-measure/report.go",
+        "tools/test-read-scopes-check/temp_root_test.go"
+      ],
+      "reason": "AZU-V0-004: replay_script_test.go runs it with a stub Corvint and a stub heavy.sh; a person starts it to record replay evidence (NMS-V1-005, V1-5828), and no build, gate or workflow runs it. evidence.go and report.go name it only in comments. tools/affected-zero-unknown-replay names script/affected-zero-unknown-replay.sh, another script. session_test_receipt_readers_test.go lists it among the files that name a receipt. The other mentions join paths or text and do not run this script."
     }
   }
 }

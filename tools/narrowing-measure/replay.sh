@@ -47,7 +47,7 @@ die() {
   exit 2
 }
 
-heavy=${REPLAY_HEAVY:-$(cd "$(dirname "$0")/../.." && pwd)/script/heavy.sh}
+heavy=${REPLAY_HEAVY:-$(dirname "$0")/../../script/heavy.sh}
 corvint='' out='' limit=0 timeout=90m timings='' sample=0 bar='' runner='' report='' format='' jobs=()
 while (($#)); do
   case $1 in

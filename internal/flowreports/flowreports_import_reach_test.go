@@ -119,7 +119,6 @@ func TestAFLV1007EveryImportFormIsReachUnknown_V15651(t *testing.T) {
 		"with a fragment":               {files: map[string]string{target: "import Cart from \"./components/Cart.vue#x\";\n"}},
 		"beside its declaration module": {files: map[string]string{target: static, "src/components/Cart.vue.d.ts": "declare const Cart: unknown;\nexport default Cart;\n"}},
 		"a computed template import()":  {files: map[string]string{target: "export const load = (name: string) => import(`./components/${name}.vue`);\n"}, names: "./components/${name}.vue imported by src/search.ts"},
-		"a lazy module named like data": {files: map[string]string{target: "export const load = () => import(\"./icons.map\");\n", "src/icons.map.ts": "export { price } from \"./lib/price\";\n"}, names: "src/icons.map.ts imported by src/search.ts"},
 		"an alias of one like data":     {files: map[string]string{target: "import \"@/icons.map\";\n", "src/icons.map.ts": "export { price } from \"./lib/price\";\n"}, names: "@/icons.map imported by src/search.ts"},
 		"a computed require":            {files: map[string]string{target: "import \"./shown.js\";\n", "src/shown.js": "module.exports = (name) => require(\"./components/\" + name);\n"}, names: "computed import in src/shown.js"},
 		"import.meta.glob":              {files: map[string]string{target: "export const all = import.meta.glob(\"./components/*.vue\");\n"}, names: "./components/*.vue imported by src/search.ts"},
@@ -149,7 +148,6 @@ func TestAFLV1007EveryImportFormIsReachUnknown_V15651(t *testing.T) {
 // (APK-V0-007) and that plan has the same missing edge.
 func TestAFLV1007OwnedModuleWithoutAnEdgeIsReachUnknown_V15651(t *testing.T) {
 	for name, files := range map[string]map[string]string{
-		"literal import()": {"src/search.ts": "export const load = () => import(\"./lib/price\");\n"},
 		"package.json import": {"src/search.ts": "import { price } from \"#price\";\nexport const shown = price;\n",
 			"package.json": `{"name":"shop","imports":{"#price":"./src/lib/price.ts"}}` + "\n"},
 		"root-absolute path": {"src/search.ts": "import { price } from \"/src/lib/price\";\nexport const shown = price;\n"},
@@ -198,6 +196,34 @@ func TestAFLV1007ProvedExternalImportStaysNarrow_V15651(t *testing.T) {
 			commit(t, fx.root, "E: change only price.ts")
 			if impact := impactOf(t, fx.root, base); len(impact.Flows) != 0 || impact.ReachUnknown != nil || graphNames(impact, importTargetUnowned, "") {
 				t.Fatalf("flows %+v reach_unknown %v graph unknown %q", impact.Flows, impact.ReachUnknown, impact.Graph.Unknown)
+			}
+		})
+	}
+}
+
+// AFL-V1-007, TJAA-V0-1180 (V1-5801): the graph has an edge for a literal import() of a module, so
+// the report names the flow that loads it and leaves the other one out.
+func TestAFLV1007LiteralImportEdgeNamesItsFlow_V15801(t *testing.T) {
+	for name, files := range map[string]map[string]string{
+		"module": {"src/search.ts": "export const load = () => import(\"./lib/price\");\n"},
+		"module named like data": {
+			"src/search.ts":    "export const load = () => import(\"./icons.map\");\n",
+			"src/icons.map.ts": "export { price } from \"./lib/price\";\n",
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			fx := newShop(t)
+			write(t, fx.root, files)
+			write(t, fx.root, map[string]string{pricePath: "export const price = 1;\n"})
+			base := commit(t, fx.root, "D: search loads price.ts")
+			write(t, fx.root, map[string]string{pricePath: "export const price = 2;\n"})
+			commit(t, fx.root, "E: change only price.ts")
+			impact := impactOf(t, fx.root, base)
+			if len(impact.Flows) != 1 || impact.Flows[0].FlowID != "search" || impact.Flows[0].Reason != "" {
+				t.Errorf("impact flows %+v, want only search, reached by an edge", impact.Flows)
+			}
+			if len(impact.ReachUnknown) != 0 || graphNames(impact, importTargetUnowned, "") {
+				t.Errorf("reach_unknown %v, graph unknown %q, want no open import", impact.ReachUnknown, impact.Graph.Unknown)
 			}
 		})
 	}
