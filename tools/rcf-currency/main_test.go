@@ -777,8 +777,8 @@ func docsToolsFixture(t *testing.T) (gate, string, string, []byte) {
 }
 
 const (
-	docsToolsPin = "docs/specs/dtp-qualification.json"
-	locateSource = "internal/doccorpus/query.go" //corvint:fixture-path
+	docsToolsPin = "docs/specs/dtp-qualification.json" //corvint:fixture-path
+	locateSource = "internal/doccorpus/query.go"       //corvint:fixture-path
 )
 
 // environment is a lookup of the given NAME, VALUE pairs only.
