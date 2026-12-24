@@ -331,7 +331,7 @@
           "name": "TestRCFV1011CorpusFormat"
         }
       ],
-      "notes": "The artifact `corvint-docs docs corpus build` writes and `search`, `get`, `info` and the three MCP tools read, with its manifest `corvint-corpus-input/2` and receipt (RCF-V1-006, RCF-V1-011); the fixture `internal/mcp/corpusbridge/testdata/rcf-contract/corpus-format.json` holds every documented member."
+      "notes": "The artifact `corvint-docs docs corpus build` writes and `search`, `get`, `info` and the six stable MCP tools read, with its manifest `corvint-corpus-input/2` and receipt (RCF-V1-006, RCF-V1-011); the fixture `internal/mcp/corpusbridge/testdata/rcf-contract/corpus-format.json` holds every documented member."
     },
     {
       "id": "feature-map",

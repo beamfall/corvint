@@ -435,8 +435,9 @@ follow from its tests. The contract is [Compatibility Promise V1](specs/compatib
 - A surface that has no row is ` + "`preview`" + `.
 - These are ` + "`preview`" + ` by name: the formats ` + "`corvint-feature-map/0`" + `, ` + "`corvint-data-map/0`" + `,
   ` + "`corvint-change-report/0`" + `, ` + "`corvint-review-check/0`" + `, ` + "`corvint-flow-link-proposals/0`" + ` and
-  ` + "`corvint-harness-event/0`" + `; the MCP input and output schemas; the Go packages; the index; and
-  every cache. An MCP tool name can be ` + "`stable`" + ` while its input schema is ` + "`preview`" + `.
+  ` + "`corvint-harness-event/0`" + `; the MCP input and output schemas that the table below does not list
+  as ` + "`stable`" + `; the Go packages; the index; and every
+  cache. An MCP tool name can be ` + "`stable`" + ` while its input schema is ` + "`preview`" + `.
 - The promise ends with 1.x.
 
 ## Labels

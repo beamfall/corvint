@@ -18,6 +18,7 @@ unverified passage. Two runs on one commit gave byte-identical reports.
 | `TestRCFV1008Qualification` | PASS, 89.64 s and 90.55 s |
 | `TestDTPV1004Qualification` | PASS, 55.63 s and 56.39 s |
 | `TestDTPV1005` failure tests | PASS |
+| `TestDCSV1404SearchRankingEvalFixture` | PASS in both runs, at the same commit on darwin/arm64 |
 | Docs search report sha256, both runs | `8f9b4060fd6da0a54afeba6bb7bf819f17cf2db708808d671e0fdf90e733e918` |
 | Docs tools report sha256, both runs | `08f922dbdd4e41258367046b93d7583c296090f1865cff3ec37e3b61bb4a38f3` |
 
@@ -26,6 +27,10 @@ unverified passage. Two runs on one commit gave byte-identical reports.
 | corvint | `3dc980b7aec44eb4f880f3bdaec2fc2a23da2102` | full | 25, 504 | 15, 175 | 0 | `48af5b073372c93e852c81d0879e8c5b44a8a92f09dbf8d8f91f13b6f5c79a7c` |
 | beamfall | `947a28cc384b40643f7417b334f6b3490aa2b206` | digest-only | 25, 570 | 15, 177 | 0 | `188be6af9d2ce5ef447bce6d469e2b0187c92147d803c9d7d44516cffb99e0bc` |
 | vue (`vuejs/core`) | `148fdacdc3a67aaa2b8d1b615da227c3fcc2df53` | full | 25, 886 | 15, 329 | 0 | `c050cbfbe632f13563057349f8d5f03ba5eb27b8b11553390c052dfd28a789cf` |
+
+Each query has one record: 25 for docs search and 15 for docs tools per repository. The `git status` of
+every pinned checkout was empty before and after
+(`e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855`).
 
 The runs followed `docs/RELEASE-RUNBOOK.md` in a clean worktree. A further run of
 `make rcf-qualify RCF_QUALIFY_DIR=...` alone, from a clean clone at the same commit, passed in 89.23 s
@@ -44,7 +49,8 @@ repeated both qualifications on it. They are the runs the pins name.
 ## Revert drill (DTP-V1-009)
 
 `git revert` of the promotion commit in a scratch worktree gave the exact tree of its parent.
-`make compatibility-check` and `make mcp-server-doc-check` passed on it. `make openspec-check` first
+`make compatibility-check` and `make mcp-server-doc-check` passed on it, and so did `TestDTPV1001EveryDocsToolHasAnOutcome` and
+`TestDTPV1007DocsToolStatusAgrees`. `make openspec-check` first
 refused a stale `docs/specs/REQUIREMENTS.tsv`: the parent, which set the version line, had not
 regenerated that table. After `make spec-requirements` it passed.
 
