@@ -446,23 +446,23 @@ corvint docs corpus build --artifact CORPUS.json > CORPUS.new.json && mv CORPUS.
   inputs another provider's records anchor derive first, so the dropped ones are those of
   unanchored inputs; a build that reaches no bound is unchanged (DCS-V1-575). Rebuild with the
   command above.
-- Derivation 7: #307 (GitHub #1975). The top-level keys
+- Derivation 7: #1976 (GitHub #1975). The top-level keys
   of an exported TypeScript or JavaScript object literal, such as `export default
   defineConfig({ ... })`, are native declarations with their line, bounded per object and per file
   (DCS-V1-583). Rebuild with the command above.
 
-- Derivation 8: #307 (GitHub #1996). Exported object
+- Derivation 8: #2001 (GitHub #1996). Exported object
   keys and adjacent leading comments gain pinned claims on their native module subject
   (DCP-V1-760). Rebuild with the command above. Search receipts can also carry the additive
   `corvint-corpus-search-quality/1` weak-coverage explanation (DCP-V1-761).
 
-- Derivation 9: #307 (GitHub #1999). A repository
+- Derivation 9: #2003 (GitHub #1999). A repository
   inventory derives an npm `package` only with publish evidence (`publishConfig` or a release or
   publish job), else a `package_manifest`; adds the gem rules; names a deploy job's environment;
   names unsupported CI; and grades first-party references (DCI-V1-006 to DCI-V1-010). Rebuild with
   the command above.
 
-- Derivation 10: #307 (GitHub #2006 to #2009). A scope
+- Derivation 10: #2017 (GitHub #2006 to #2009). A scope
   input over the 4 MiB per-input bound is pinned in the manifest's `over_bound_inputs` and
   recorded as an `input-over-bound` gap instead of refusing its whole scope (DCI-V1-024). A
   release or publish job makes an npm manifest a `package` only when a literal npm, pnpm or yarn
@@ -473,7 +473,7 @@ corvint docs corpus build --artifact CORPUS.json > CORPUS.new.json && mv CORPUS.
   unmatched words carry most of its IDF mass (DCI-V1-020), and a further checkout refusal keeps its
   gitauth code and fix (DCI-V1-025). Rebuild with the command above.
 
-- Derivation 11: #307 (GitHub #2021). `prd`, `sbx` and
+- Derivation 11: #2031 (GitHub #2021). `prd`, `sbx` and
   `eph` are environment words (DCI-V1-027); a CI job is a deploy job only when one of its words is
   `deploy`, so `pact_can_deploy` and `record_deployment` are no deployable units (DCI-V1-027); and
   `repository_inventory` can declare further environment words and the environment of named deploy
