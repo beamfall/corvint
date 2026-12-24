@@ -148,6 +148,7 @@ type walkKey struct{ root, included string }
 type sharedWalk struct {
 	once    sync.Once
 	files   []string
+	links   []string
 	bounded bool
 	err     error
 }
@@ -190,7 +191,7 @@ func acceptEveryName(string) bool { return true }
 
 // walkSourceFiles is one traversal of root for SourceFilesIncluding.
 func walkSourceFiles(root string, accept func(name string) bool, includedDirectories []string) ([]string, bool, error) {
-	return walkSourceFilesContext(context.Background(), root, accept, includedDirectories, nil, nil, IncludedDirectoryBound, false)
+	return walkSourceFilesContext(context.Background(), root, accept, includedDirectories, nil, nil, IncludedDirectoryBound, false, nil)
 }
 
 // walkSourceFilesContext is one traversal of root. visitDirectory, when set,
@@ -201,8 +202,10 @@ func walkSourceFiles(root string, accept func(name string) bool, includedDirecto
 // an accepted name whose entry is not a regular file (a symlinked .go file or
 // go.mod), which the Go toolchain would read through the link (V1-5793), and
 // refuses a directory no canonical path can name, whose listing a graph cache
-// may be unable to stamp (V1-5822).
-func walkSourceFilesContext(ctx context.Context, root string, accept func(name string) bool, includedDirectories []string, visitDirectory func(string), source *Source, includedBound int, completeness bool) ([]string, bool, error) {
+// may be unable to stamp (V1-5822). links, when set, receives the path of every
+// symbolic link the walk meets and does not follow, whatever its name
+// (SATS-V0-794).
+func walkSourceFilesContext(ctx context.Context, root string, accept func(name string) bool, includedDirectories []string, visitDirectory func(string), source *Source, includedBound int, completeness bool, links *[]string) ([]string, bool, error) {
 	if root == "" || !filepath.IsAbs(root) {
 		return nil, false, fmt.Errorf("%w: root %q is not absolute", ErrInvalidLanguage, root)
 	}
@@ -247,6 +250,15 @@ func walkSourceFilesContext(ctx context.Context, root string, accept func(name s
 	// recordFile refuses an accepted file it cannot name: dropping it would
 	// silently narrow the unit set while Select still reported BOUNDED scope.
 	recordFile := func(current string, entry fs.DirEntry) error {
+		if links != nil && entry.Type()&fs.ModeSymlink != 0 {
+			relative, err := filepath.Rel(root, current)
+			if err != nil {
+				return fmt.Errorf("%w: %q", ErrWalkUnrepresentable, current)
+			}
+			if slashed := filepath.ToSlash(relative); !IgnoredMatch(ignored, slashed) {
+				*links = append(*links, slashed)
+			}
+		}
 		if !entry.Type().IsRegular() && !completeness || !accept(entry.Name()) {
 			return nil
 		}

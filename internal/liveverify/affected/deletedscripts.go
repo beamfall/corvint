@@ -40,13 +40,21 @@ const WitnessDeletedScriptObserver = "DELETED_SCRIPT_OBSERVER"
 //   - the path stays unowned for frontierUnknowns (admittedDeletion,
 //     AFP-V0-2749), so another plugin's path-open entry still bears on it.
 //
-// A graph with no disk root, a sparse checkout (absence may only mean outside
-// the cone), a path another plugin also claims or no plugin claims, a path
-// inside a directory the shell plugin does not observe, a path present on
-// disk and a path without a file suffix (the plugin also claims extensionless
-// files under script directories by location alone, and the deleted bytes may
-// not have been a shell script) keep the entry.
+// A path the change added, modified or changed the type of, a graph with no
+// disk root, a sparse checkout (absence may only mean outside the cone), a
+// path another plugin also claims or no plugin claims, a path inside a
+// directory the shell plugin does not observe, a path present on disk and a
+// path without a file suffix (the plugin also claims extensionless files under
+// script directories by location alone, and the deleted bytes may not have
+// been a shell script) keep the entry.
 func (graph *Graph) deletedShellScript(dirty string) bool {
+	switch graph.ChangeStatusOf(dirty) {
+	case ChangeAdded, ChangeModified, ChangeTypeChanged:
+		// The change still holds the path, so its absence is no deletion.
+		// An unknown status (a plan with no base) proves neither and leaves
+		// the checkout to decide.
+		return false
+	}
 	if graph.root == "" || graph.sparse || !fs.ValidPath(dirty) || path.Ext(dirty) == "" {
 		return false
 	}
@@ -81,6 +89,11 @@ func (graph *Graph) observesDeletedScript(index int, tokens []pathToken, dirty s
 	id := graph.order[index]
 	if strings.HasPrefix(id, "go:") || graph.scopeExcludes(id, dirty) {
 		return false
+	}
+	// Other plugins need not describe computed command names. A unit that
+	// could reach this path cannot be ruled out from its tokens alone.
+	if !strings.HasPrefix(id, "shell:") {
+		return true
 	}
 	unit := graph.units[id]
 	if unit.WalkOpaque != "" || unit.PathTokensBounded || walksPath(unit.WalkDirectories, dirty) {

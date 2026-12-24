@@ -188,17 +188,25 @@ func codeParts(build string) []string {
 	return parts
 }
 
-// unknownName returns the first use in a build or settings file that this
-// reader does not know, or "" when it knows them all.
-func unknownName(build string, vouched []string) string {
-	if literal := urlLiteral.FindString(build); literal != "" {
-		return literal
+// unknown is a use this reader does not know, and the knownNames entry that
+// vouches for it. A path, an operator, a call that gives a block another
+// receiver and a member that takes a path elsewhere have none: a name stands
+// for every use of it.
+type unknown struct{ text, entry string }
+
+// unknownNames returns the uses in a build or settings file that this reader
+// does not know, each once.
+func unknownNames(build string, vouched []string) []unknown {
+	var found []unknown
+	add := func(text, entry string) {
+		if !slices.ContainsFunc(found, func(u unknown) bool { return u.text == text }) {
+			found = append(found, unknown{text, entry})
+		}
 	}
-	if literal := absoluteLiteral.FindString(build); literal != "" {
-		return literal
-	}
-	if literal := embeddedPath.FindString(build); literal != "" {
-		return literal
+	for _, pattern := range []*regexp.Regexp{urlLiteral, absoluteLiteral, embeddedPath} {
+		for _, literal := range pattern.FindAllString(build, -1) {
+			add(literal, "")
+		}
 	}
 	parts := codeParts(build)
 	for i, code := range parts {
@@ -225,19 +233,20 @@ func unknownName(build string, vouched []string) string {
 		members = declared
 	}
 	for _, code := range parts {
-		if m := receiverType.FindString(code); m != "" {
-			return strings.TrimSpace(m)
+		for _, m := range receiverType.FindAllString(code, -1) {
+			add(strings.TrimSpace(m), "")
 		}
 		if pathOperator.MatchString(code) {
-			return "/"
+			add("/", "")
 		}
 		for _, m := range scopeCall.FindAllStringIndex(code, -1) {
 			end := closerOf(code[m[1]:])
 			if end < 0 {
-				return strings.TrimSpace(code[m[0]:m[1]])
+				add(strings.TrimSpace(code[m[0]:m[1]]), "")
+				continue
 			}
 			if !strings.HasSuffix(strings.TrimSpace(code[:m[0]]), "Properties()") && barePath.MatchString(code[m[1]:m[1]+end]) {
-				return strings.TrimSpace(code[m[0]:m[1]])
+				add(strings.TrimSpace(code[m[0]:m[1]]), "")
 			}
 		}
 		blank := func(match string) string { return strings.Repeat(" ", len(match)) }
@@ -256,12 +265,14 @@ func unknownName(build string, vouched []string) string {
 				continue
 			}
 			if !member && receiverNames[name] && (name != "parentFile" || !strings.HasPrefix(after, ".mkdirs()")) {
-				return name
+				add(name, "")
+				continue
 			}
 			// projectDir.parentFile leaves the module, and a walk or a listing
 			// from there names no path to record.
 			if member && (name == "parent" || name == "parentFile" && !strings.HasPrefix(after, ".mkdirs()")) {
-				return name
+				add(name, "")
+				continue
 			}
 			if plainNames[name] || pathNames[name] {
 				continue
@@ -270,8 +281,12 @@ func unknownName(build string, vouched []string) string {
 			if !member && name[0] >= 'A' && name[0] <= 'Z' && !strings.HasPrefix(after, "(") && !strings.HasPrefix(after, "{") {
 				continue
 			}
-			return name
+			entry := name
+			if !plainName.MatchString(name) {
+				entry = ""
+			}
+			add(name, entry)
 		}
 	}
-	return ""
+	return found
 }

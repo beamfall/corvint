@@ -19,8 +19,8 @@ Layout: this folder follows G14 (`proposal.md`, `design.md`, `tasks.md`,
 ## Why
 
 The 1.0 claim is "no test that could fail is left out". The owner chose the proof (G3): plain replay
-reports only selection size and over-selection; the miss proof is a separate fault-injection set per
-blocking runner, frozen and hashed before execution. A fault is put into a line the PR changed, and
+reports only selection size; over-selection and the miss proof come from a separate fault-injection
+set per blocking runner, frozen and hashed before execution. A fault is put into a line the PR changed, and
 the selected run must execute the test that kills it and see that test fail. The release wording is
 fixed: "0 misses in N pre-registered fault-injected cases per runner on pinned repos; 95 percent
 upper bound on the per-change miss rate 3/N; not a guarantee." Owner decision R19 (2026-11-09) sets

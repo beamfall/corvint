@@ -18,8 +18,8 @@ var pathLexicon = regexp.MustCompile(`[A-Za-z0-9._~@+/-]+`)
 // pathTokens returns the sorted, unique path-shaped tokens of a module's string, template-text and
 // regular-expression contents (without the expression's delimiters), each escape-decoded, and
 // whether they exceed maxPathTokens (TJAA-V0-102). Comments and code contribute nothing. A module
-// whose comments or literals do not tokenize is read whole instead, so a literal the lexer cannot
-// place still names its paths.
+// whose comments or literals do not tokenize, or may be JSX text holding code (AFP-V0-905), is
+// read whole instead, so a literal the lexer cannot place still names its paths.
 func pathTokens(body string) ([]string, bool) {
 	return pathTokensSkipping(body, nil)
 }
@@ -31,6 +31,16 @@ func pathTokens(body string) ([]string, bool) {
 // a module read whole because it does not tokenize keeps every token. A token only literals
 // starting or ending on a fixturePathMarker line hold is left out too (TJAA-V0-830).
 func pathTokensSkipping(body string, skip map[int]string) ([]string, bool) {
+	return readPathTokens(body, skip, false)
+}
+
+// sourcePathTokens is pathTokensSkipping for the source at relative, which is read whole when an
+// attribute value may put the comment scan out of phase (AFP-V0-905).
+func sourcePathTokens(relative, body string, skip map[int]string) ([]string, bool) {
+	return readPathTokens(body, skip, jsxAttributeBackslash(relative, body) >= 0)
+}
+
+func readPathTokens(body string, skip map[int]string, whole bool) ([]string, bool) {
 	tokens := map[string]bool{}
 	var into map[string]bool
 	add := func(text string) {
@@ -44,7 +54,7 @@ func pathTokensSkipping(body string, skip map[int]string) ([]string, bool) {
 			}
 		}
 	}
-	clean, err := stripComments(body, false)
+	clean, err := stripSource(body, false, true)
 	lexed, ok := playwrightLex(clean)
 	var markers [][2]int
 	if err == nil && ok {
@@ -52,7 +62,7 @@ func pathTokensSkipping(body string, skip map[int]string) ([]string, bool) {
 	}
 	marked, unmarked := map[string]bool{}, map[string]bool{}
 	switch {
-	case err != nil:
+	case err != nil || whole:
 		add(body)
 	case !ok:
 		add(clean)

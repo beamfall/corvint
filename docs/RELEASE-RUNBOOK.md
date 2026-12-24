@@ -154,6 +154,46 @@ output directories outside the checkout; the reproducibility script refuses one 
    bash -o pipefail -c 'make core-n1-replay CORE_N1_TAG=vW.V.U 2>&1 | tee "$1"' _ "/abs/release/X.Y.Z/core-n1-replay.txt"
    ```
 
+   Then the docs-search qualification (RCF-V1-008, V1-5689). When a trigger file changed since the
+   commit in `docs/specs/rcf-qualification.json`, the owner runs it from a clean clone at
+   `FULL_COMMIT`, with the Go toolchain of `go.mod`, git and network access to the pinned
+   repositories. `/abs/qualify` is a new or empty directory outside the clone, or one an earlier run
+   of this command made. Anything else there is refused and left unchanged:
+
+   ```sh
+   make rcf-qualify RCF_QUALIFY_DIR=/abs/qualify
+   ```
+
+   That one command builds `corvint-docs` with `-buildvcs=false`, checks out each repository of
+   `cmd/corvint-docs/testdata/rcf-v1-qualification/queries.json` at its pinned commit with full
+   history, builds each corpus artifact with `--schema 2`, asks every query and writes
+   `/abs/qualify/report.json`. It passes only when the last line is `ok` and the report's `verdict`
+   is `PASS`. A VCS-stamped builder makes every query fail with "artifact cannot be rederived from
+   current builder". The seven Corvint files that carry a generated-output marker are left out by
+   name (DCP-V1-607, `rcfGeneratedInputs` in `cmd/corvint-docs/rcf_prepare_test.go`); update that
+   list when the pinned commit moves. A second run reuses the checkouts and renames an earlier
+   `report.json` to `report.1.json` (then `.2` and so on). The candidate gate
+   repeats the qualification from the same configuration, and refuses an existing report:
+
+   ```sh
+   rm /abs/qualify/report.json
+   CORVINT_RCF_QUALIFY=/abs/qualify/config.json go run ./tools/rcf-currency --candidate FULL_COMMIT
+   ```
+
+   The same gate holds a second pin, `docs/specs/dtp-qualification.json`, for `docs_locate`,
+   `docs_claims` and `docs_find_related` (DTP-V1-004, DTP-V1-008, V1-5831). It fails while that pin
+   is missing. The run uses the checkouts and corpora above with its own report. `/abs/dtp` is a new
+   directory outside the clone and outside `/abs/qualify`:
+
+   ```sh
+   jq '.report = "/abs/dtp/report.json"' /abs/qualify/config.json > /abs/dtp/config.json
+   CORVINT_DTP_QUALIFY=/abs/dtp/config.json go test -count=1 -v -timeout 30m \
+     -run '^TestDTPV1004Qualification$' ./cmd/corvint-docs
+   ```
+
+   For the candidate gate, remove that report too and set `CORVINT_DTP_QUALIFY=/abs/dtp/config.json`
+   beside `CORVINT_RCF_QUALIFY`.
+
    Decision 0594 retired the optional companion bundle, its gate and its installed
    qualification (`script/corvint-companion-release-gate`, `script/public-release-check`); a
    release now carries only Core tuples.
@@ -181,6 +221,17 @@ output directories outside the checkout; the reproducibility script refuses one 
     bash -o pipefail -c 'git rev-list --first-parent origin/main | grep -x FULL_COMMIT'
     ```
 
+    For a 1.0 release candidate, tag corvint-tasks first. Then, before signing or tagging Corvint,
+    check the pair from a clean checkout of the commit the candidate was built from. `RECORD` is the
+    conformance record made at that corvint-tasks tag. `TASKS_REPO` is a local clone of
+    `beamfall/corvint-tasks` that holds the tag. Any `REFUSE` line stops the release (`TIN-V1-001`
+    to `TIN-V1-004`). The check trusts the record's contents and the clone's tag, so take both
+    straight from the official repository.
+
+    ```sh
+    make tasks-release-check RELEASE_OUT=DIR TASKS_REPO=TASKS_REPO TASKS_RECORD=RECORD
+    ```
+
     The tag points at the notes commit. `script/release-checklist --pre-promotion`, run from
     `FULL_COMMIT`, passes its tag row only for that shape (`ARTIFACT-RDY-V0-003`). The archives, `SHA256SUMS`,
     `verification-report.json`, the reproducibility `report.json`, the lifecycle reports and the
@@ -206,7 +257,8 @@ is its own release, published by the owner (step 10 for Core):
 | Tasks developer | `tasks-dev-YYYYMMDD.N` | `corvint-tasks_<goos>_<goarch>.tar.gz`, `SHA256SUMS` and `build-verification_<goos>_<goarch>.json`, published from [beamfall/corvint-tasks](https://github.com/beamfall/corvint-tasks) (decision 0594; [INSTALL](INSTALL.md#standalone-tasks-archive)) |
 
 Until such a release exists, `corvint-update check --allow-network --component core|tasks`
-reports freshness `UNKNOWN` with an `unknownReason` naming the empty channel; that is the expected
+reports freshness `UNKNOWN` with an `unknownReason` naming the empty channel (`unknownReasonCode`
+`no-published-release`, or `no-matching-release` when other releases exist); that is the expected
 state, not an updater fault. After publication, retain each component's `check` and a disposable
 `apply`/`rollback` (`--bin-dir`/`--state-dir` in a scratch directory) as the release's update-route
 evidence. Publishing a release or marking it a prerelease is an owner action like the tag push.

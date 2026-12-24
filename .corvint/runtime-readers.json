@@ -138,6 +138,10 @@
       "reason": "use-case receipts pinned by the ledger; read by the enclosing conformance/use-cases-v0 package and script/repin-use-case-receipts.sh"
     },
     {
+      "path": "internal/agenthook/testdata/",
+      "reason": "agent hook payload and session-id fixtures with their SOURCES.md, hosted by the internal/agenthook package and read by its tests through testdata path literals and computed fixture names (AZU-V0-002); the enclosing-package and literal reader rules keep that selection; never executed by the product"
+    },
+    {
       "path": "internal/appflows/flowsreaderscan/testdata/",
       "reason": "Go fixture tree of the FSV-V1-003 single-reader source scan, read as text and parsed by internal/appflows/flowsreaderscan/scan_test.go through a testdata path literal; under testdata, so never built, imported or executed"
     },
@@ -164,6 +168,10 @@
     {
       "path": "internal/runnerselection/testdata/",
       "reason": "runner-selection goldens read by its package tests through path literals or computed golden names (RSP lanes, AZU-V0-002); enclosing-package and literal reader rules keep that selection; never executed by the product"
+    },
+    {
+      "path": "internal/selectionpolicy/testdata/policies.tsv",
+      "reason": "selection policy texts and their expected readings, read by internal/selectionpolicy/selectionpolicy_test.go and script/lane-scripts_test.sh through path literals (RSP-V0-015, RSP-V0-037, AZU-V0-002); the enclosing-package and literal reader rules keep that selection; never executed by the product"
     },
     {
       "path": "internal/testevidence/testdata/",
@@ -244,6 +252,14 @@
     {
       "path": "tools/release-binary/binaries.json",
       "reason": "the per-binary release catalog (V1-5236, ARTIFACT-BIN-V0-001) embedded by tools/release-binary (go:embed) and checked by its package tests and make release-binaries-check; enclosing-package and embed reader rules keep that selection (AZU-V0-002)"
+    },
+    {
+      "path": "tools/tasks-contract/contract/",
+      "reason": "the vendored contract files of corvint-tasks and their SHA-256 pin (V1-5832, TIN-V1-004), embedded by tools/tasks-contract (go:embed) and checked by its package tests; enclosing-package and embed reader rules keep that selection (AZU-V0-002)"
+    },
+    {
+      "path": "tools/tasks-contract/testdata/",
+      "reason": "the corvint-tasks conformance record fixture (V1-5832, TIN-V1-001), read only by the tools/tasks-contract tests through a path literal; the enclosing-package rule keeps that selection; never loaded by a build or CI driver (AZU-V0-002)"
     }
   ]
 }

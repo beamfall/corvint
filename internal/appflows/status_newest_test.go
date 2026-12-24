@@ -8,6 +8,11 @@ import (
 	"github.com/Beamfall/corvint/internal/runevidence"
 )
 
+// lastResult is lastResultFor a target known only by its key.
+func lastResult(evidence []TestRunEvidence, key, project string, at head) StatusTest {
+	return lastResultFor(evidence, testTarget{key: key}, project, false, at)
+}
+
 // RVD-V1-007, AFU-V1-161: a clean PASS at HEAD stored first and a failing run of the same test
 // against the dirty worktree stored after it give the newer FAIL, marked stale with its commit and
 // tree, never the older PASS. Stored the other way round, the newer clean PASS wins and is fresh.

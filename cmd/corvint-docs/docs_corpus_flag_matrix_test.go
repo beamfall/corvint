@@ -50,7 +50,7 @@ var corpusFlagExpectations = map[string]corpusFlagExpectation{
 	"locate":              {required: []string{"--artifact", "--path"}, optional: append([]string{"--repository"}, corpusReadOptional...)},
 	"claims":              {required: []string{"--artifact"}, optional: append([]string{"--path", "--query", "--state", "--qualifier", "--run", "--kind", "--exclude-kind"}, corpusReadOptional...)}, // DCP-V1-313, DCP-V1-318: exactly one form, checked after parsing; DCS-V1-592
 	"recommend-tests":     {required: []string{"--artifact", "--path"}, optional: append([]string{"--repository"}, corpusReadOptional...)},
-	"get":                 {required: []string{"--artifact", "--id"}, optional: corpusReadOptional},
+	"get":                 {required: []string{"--artifact"}, optional: append([]string{"--id", "--path", "--repository"}, corpusReadOptional...)}, // DCP-V1-853: exactly one of --id or --path, checked after parsing
 	"trace":               {required: []string{"--artifact"}, optional: append([]string{"--id", "--path", "--repository"}, corpusReadOptional...)}, // DCP-V1-602: one of --id or --path, checked after parsing
 	"related":             {required: []string{"--artifact", "--id"}, optional: corpusReadOptional},
 	"journey":             {required: []string{"--artifact", "--id"}, optional: corpusReadOptional},

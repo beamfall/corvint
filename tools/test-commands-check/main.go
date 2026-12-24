@@ -85,6 +85,12 @@ var ledgerNames = map[string]bool{"GATE_LEDGER": true, "GO_TEST_FLAGS": true, "G
 // (STR-V0-174, STR-V0-908).
 const tmpdirDefault = "$(patsubst %/,%,$(or $(TMPDIR),/tmp))"
 
+// ledgerParallelism is the one word GATE_LEDGER may hold beyond the declared
+// go.env: it hands gate-ledger the host's package parallelism (GOC-V0-093),
+// which gate-ledger bounds, applies to -p and drops before any test runs
+// (GOC-V0-094). Any other spelling stays a refusal.
+const ledgerParallelism = " GO_TEST_P=$(GO_TEST_P) "
+
 // controlNames are the variables whose assignment anywhere, global or for
 // any target, changes how make runs every recipe, so the fixed go-test line
 // would not mean what it says.
@@ -266,6 +272,7 @@ func checkLedger(s *scanner, declared sessiontest.Declared) []string {
 		}
 		return value, nil
 	}
+	values["GATE_LEDGER"] = strings.Replace(values["GATE_LEDGER"], ledgerParallelism, " ", 1)
 	ledger, err := expand("GATE_LEDGER")
 	if err != nil {
 		return []string{err.Error()}

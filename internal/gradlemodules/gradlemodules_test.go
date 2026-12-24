@@ -1180,7 +1180,7 @@ func TestGMSV0004ComputedModuleReadFailsClosed(t *testing.T) {
 	for name, build := range map[string]string{
 		"exception": "if (bad) throw GradleException(\"engine-set: $moduleLabel (composite kit) disagrees with ${doc.name}\")\n",
 		"logger":    "tasks.register(\"x\") { doLast { logger.lifecycle(\"blessed $n baseline(s) into ${dir.name}\") } }\n",
-		"lambda":    "val names = listOf(\"a\").map { \"lib/$it.so\" }\nval s = buildString { append(\"$x/y\") }\n",
+		"lambda":    "val names = listOf(\"a\").map { \"lib/$it.so\" }\nval s = buildString { append(\"$x y\") }\n",
 		"property":  "val id = \"android-viewer-$app-$versionName\"\nprintln(id)\nif (id == \"x\") logger.warn(id)\n",
 		"flag":      "val on = (findProperty(\"beamfall.libmpv\") as String?)?.toBoolean() == true\ntasks.withType<Test>().configureEach { inputs.property(\"repo\", providers.environmentVariable(\"REPO\").orElse(\"\")) }\n",
 	} {

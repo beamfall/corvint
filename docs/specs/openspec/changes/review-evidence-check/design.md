@@ -30,6 +30,12 @@
 - An Action dry run rendering the comment from a fixture body (with change `github-action`).
 - NOT_RUN at the time of writing: everything.
 
+## Copying the delta into the spec
+
+The lane copies each statement of the spec delta (`specs/review-evidence-check/spec.md`) into
+`review-evidence-check-v1.md`, inside its `## Requirements` section, as a numbered definition line
+that begins `(accepted 2026-12-23 by the owner; delivery experimental; preview)`.
+
 ## Rollback
 
 Revert the change's commits; the guidance-based review returns from the reverted diff. A Tasks gate

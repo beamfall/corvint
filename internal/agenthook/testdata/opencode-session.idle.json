@@ -1,0 +1,7 @@
+{
+  "session_id": "ses_01",
+  "cwd": "@ROOT@",
+  "event": {
+    "type": "session.idle"
+  }
+}

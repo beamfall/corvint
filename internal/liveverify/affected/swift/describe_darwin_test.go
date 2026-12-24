@@ -7,6 +7,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"syscall"
@@ -14,6 +15,8 @@ import (
 	"time"
 
 	"github.com/Beamfall/corvint/internal/execfile"
+	"github.com/Beamfall/corvint/internal/liveverify/affected"
+	"github.com/Beamfall/corvint/internal/liveverify/affected/cfamily"
 )
 
 // SATS-V0-766: SwiftPM runs a manifest in a process group of its own, so the
@@ -187,6 +190,136 @@ func TestDescribeRunsWithoutTheCallersTerminal_SATSV0766(t *testing.T) {
 	for _, argument := range arguments {
 		if regexp.MustCompile(`\(literal "/dev/tty"\)`).MatchString(argument) {
 			t.Fatalf("the sandbox profile grants /dev/tty: %s", argument)
+		}
+	}
+}
+
+// inDescribeSandbox runs a shell script with the name as $name under the
+// profile describe gets. The script takes swift's place.
+func inDescribeSandbox(t *testing.T, script, name string) error {
+	t.Helper()
+	work, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	file := filepath.Join(work, "script")
+	if err := os.WriteFile(file, []byte("name=${2:-"+filepath.Join(work, "own")+"}\n"+script+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	command, arguments, ok := describeSandbox("/bin/sh", []string{file, name}, work)
+	if !ok {
+		t.Skip("no sandbox on this host")
+	}
+	for _, argument := range arguments {
+		writes, _, found := strings.Cut(argument, "(deny file-read-data")
+		if found && (strings.Contains(writes, "xcrun") || strings.Contains(writes, "/Library/")) {
+			t.Errorf("the write clause names more than describe's own directory: %s", writes)
+		}
+	}
+	return exec.Command(command, arguments...).Run()
+}
+
+// SATS-V0-766: the profile lets describe read xcrun's lookup cache and write
+// neither it nor the temporary file xcrun would replace it with, since that
+// file names the tools every later xcrun of the user runs.
+func TestDescribeCannotWriteTheXcrunCache_SATSV0766(t *testing.T) {
+	const write = `: > "$name"`
+	if err := inDescribeSandbox(t, write, ""); err != nil {
+		t.Fatalf("the sandbox refused a write below its work directory: %v", err)
+	}
+	output, err := exec.Command("/usr/bin/getconf", "DARWIN_USER_TEMP_DIR").Output()
+	if err != nil {
+		t.Fatal(err)
+	}
+	directory, err := filepath.EvalSymlinks(strings.TrimSpace(string(output)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The name has the form of xcrun's temporary file and is this test's own.
+	temporary := filepath.Join(directory, "xcrun_db-"+strconv.Itoa(10_000_000+os.Getpid()))
+	if _, err := os.Lstat(temporary); !os.IsNotExist(err) {
+		t.Skipf("%s exists: %v", temporary, err)
+	}
+	if err := inDescribeSandbox(t, write, temporary); err == nil {
+		_ = os.Remove(temporary)
+		t.Errorf("the sandbox let describe write %s", temporary)
+	}
+}
+
+// SATS-V0-766: below /Library/Apple the profile lets describe read
+// MobileDevice.framework and Mercury.framework, which xcodebuild loads, and
+// nothing beside them.
+func TestDescribeReadsOnlyTwoFrameworksBelowLibraryApple_SATSV0766(t *testing.T) {
+	const read = `exec /bin/cat "$name" > /dev/null`
+	const frameworks = "/Library/Apple/System/Library/PrivateFrameworks/"
+	const property = ".framework/Resources/Info.plist"
+	allowed := map[string]bool{}
+	for _, name := range []string{"MobileDevice", "Mercury"} {
+		file := frameworks + name + property
+		allowed[file] = true
+		if _, err := os.ReadFile(file); err != nil {
+			t.Skipf("no %s.framework on this host: %v", name, err)
+		}
+		if err := inDescribeSandbox(t, read, file); err != nil {
+			t.Errorf("the sandbox refused to read %s.framework: %v", name, err)
+		}
+	}
+	files, err := filepath.Glob(frameworks + "*" + property)
+	if err != nil {
+		t.Fatal(err)
+	}
+	siblings := 0
+	for _, file := range files {
+		if _, err := os.ReadFile(file); err != nil || allowed[file] {
+			continue
+		}
+		siblings++
+		if err := inDescribeSandbox(t, read, file); err == nil {
+			t.Errorf("the sandbox let describe read %s", file)
+		}
+	}
+	if siblings == 0 {
+		t.Skip("no other framework beside the two on this host")
+	}
+}
+
+// SATS-V0-770: with the real toolchain, one C target makes describe hand the
+// local package back to the scanner, which cannot read its product list. The
+// change still reaches the test behind the product, as it does without it.
+func TestDescribeFallbackReachesUnreadProducts_SATSV0770(t *testing.T) {
+	language := Described()
+	if language.swift == "" {
+		t.Skip("no Swift toolchain")
+	}
+	for name, extra := range map[string]string{"all Swift": "", "with a C target": ".target(name: \"CPart\"), "} {
+		root := productFixture(t, `.product(name: "P", package: "Local")`, localPath, "")
+		writeTree(t, root, map[string]string{
+			"Sources/ObjC/O.swift": "public let o = 1\n",
+			"Local/Package.swift": "// swift-tools-version:5.9\nimport PackageDescription\nlet names = [\"Inner\"]\nlet package = Package(name: \"LocalName\", products: [.library(name: \"P\", targets: names)], targets: [" +
+				extra + ".target(name: \"Inner\"), .testTarget(name: \"InnerTests\", dependencies: [\"Inner\"])])\n",
+			"Package.swift": "// swift-tools-version:5.9\n" + readFixture(t, root, "Package.swift"),
+		})
+		if err := os.RemoveAll(filepath.Join(root, "Sources/ObjC/include")); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Remove(filepath.Join(root, "Sources/ObjC/O.m")); err != nil {
+			t.Fatal(err)
+		}
+		if extra != "" {
+			writeTree(t, root, map[string]string{"Local/Sources/CPart/include/C.h": "int c(void);\n", "Local/Sources/CPart/C.c": "int c(void) { return 1; }\n"})
+		}
+		graph, err := affected.Build(context.Background(), root, language, cfamily.New())
+		if err != nil {
+			t.Fatal(err)
+		}
+		plan := affected.Select(graph, []string{"Local/Sources/Inner/I.swift"})
+		selected := slices.ContainsFunc(plan.Selected, func(selection affected.Selection) bool { return selection.UnitID == "swift:spm:./KitTests" })
+		if !selected {
+			t.Errorf("%s: KitTests is missing from %+v, unknown %+v", name, plan.Selected, plan.Unknown)
+		}
+		// The scanner's entry shows which of the two read the package.
+		if scanned := bears(plan, FrontierUnresolvedDependency); scanned != (extra != "") {
+			t.Errorf("%s: unknown %+v", name, plan.Unknown)
 		}
 	}
 }

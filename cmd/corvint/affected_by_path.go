@@ -8,6 +8,7 @@ import (
 
 	"github.com/Beamfall/corvint/internal/gokernel"
 	"github.com/Beamfall/corvint/internal/liveverify/affected"
+	"github.com/Beamfall/corvint/internal/testrunner/killswitch"
 )
 
 // affectedByPathProfile is the --by-path document (AFP-V0-990).
@@ -62,7 +63,7 @@ type affectedByPathReceipt struct {
 // runAffectedByPath plans the union of the named paths once, then selects each
 // path alone over the same graph: the union's UNBOUNDED_READER units are
 // listed once, and each path lists only the units it adds (AFP-V0-990).
-func runAffectedByPath(ctx context.Context, invocation affectedInvocation, stdout, stderr io.Writer) int {
+func runAffectedByPath(ctx context.Context, invocation affectedInvocation, selectionSwitch killswitch.Switch, stdout, stderr io.Writer) int {
 	receipt, graph, err := compileAffectedGraph(ctx, invocation)
 	if err != nil {
 		emitError(stderr, err)
@@ -75,10 +76,17 @@ func runAffectedByPath(ctx context.Context, invocation affectedInvocation, stdou
 		emitError(stderr, err)
 		return 2
 	}
-	receipt = degraded.(affectedReceipt)
+	writeAffectedMiss(stderr, selectionSwitch)
+	receipt = applyAffectedSwitch(degraded, selectionSwitch).(affectedReceipt)
 	result := affectedByPath(receipt, graph, invocation.PathList)
 	result.Degradations = receipt.Degradations
 	result.DegradationDetails = receipt.DegradationDetails
+	if selectionSwitch.Active() {
+		for index := range result.Paths {
+			entry := &result.Paths[index]
+			entry.Scope, entry.Unknown = affected.ScopeUnknown, affectedSwitchUnknown(entry.Unknown, selectionSwitch)
+		}
+	}
 	if invocation.Worktree {
 		result.Warning = receipt.Warning
 	}

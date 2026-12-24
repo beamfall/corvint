@@ -215,7 +215,7 @@ func currentBuilder() Builder {
 // inputs increments it; one that changes only how a read ranks, renders or bounds them does not.
 // The verified read admits an artifact from another attested builder revision only while the
 // version, the builder schema and the engine are equal (DCX-V1-471).
-const DerivationVersion = "11"
+const DerivationVersion = "13"
 
 // derivationOf reads the derivation version a builder's engine label records, or "" for an
 // engine from before the version was recorded.

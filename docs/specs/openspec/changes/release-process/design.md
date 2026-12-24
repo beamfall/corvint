@@ -2,11 +2,13 @@
 
 ## Decisions
 
-- Calendar (owner decision R2, 2026-11-09; G10a; review finding 1; owner decision H1
-  (2026-11-10)). M5a tags a qualification candidate about 2026-12-08. The freeze is 2026-12-15.
-  Stable is promoted no earlier than the latest of four dates: 2027-01-05; the end of the 21-day
-  Tasks RC trial (2026-12-08 to 2026-12-29 unless it restarts); the Corvint RC publish date plus
-  21 days; and the end of the 7-day soak (REL-V1-003, PROD-INT-013).
+- Calendar (owner decision R2, 2026-11-09; G10a; review finding 1; owner decision H1 (2026-11-10)).
+  M5a tags a qualification candidate about 2026-12-08. The freeze is the day the owner records the
+  demotion decisions from the verdicts on the freeze candidate (owner, 2026-12-23; it was the day
+  `v1.0.0-rc.5` is tagged, and before that 2026-12-15). Stable is promoted no earlier than the
+  latest of four dates: 2027-01-05; the end of the 21-day Tasks RC trial (2026-12-08 to 2026-12-29
+  unless it restarts); the Corvint RC publish date plus 21 days; and the end of the 7-day soak
+  (REL-V1-003, PROD-INT-013).
 - Clock restarts (owner decision H1 (2026-11-10)). A code change in the Corvint RC restarts the
   soak and the RC-publish clock and does not restart the Tasks trial. The Tasks trial restarts as
   TCF-V1-009 says, on a store format change. A late batch (B8b, B11) restarts a clock only if it
@@ -22,12 +24,14 @@
   the names fixed earlier (fastapi, solidus, payload, helm, go-task) may be pool candidates. The
   tag workflow runs the full suite and builds, then stops. M8 is "RC approval and publish": the
   owner signs and approves the protected publish job. The soak clock starts at publish, not at tag.
-- Rebuild only for blockers (owner decision R2). A rebuilt candidate cites the blocker ticket that
-  caused it. Decided 2026-11-09 under R42, D16: the held-out draw is never redrawn on a blocker
-  rebuild; its seed is the first pushed candidate tag. REL-V1-014 sorts all other evidence into
-  three classes: always redone, redone only when the diff touches the class's declared input
-  paths, and never redone. The path sets are frozen before M5a, and the reuse check is a plain
-  path-set comparison, not Corvint's own selection.
+- Rebuild only for blockers (owner decision R2), except the one feature candidate `v1.0.0-rc.5`
+  (owner, 2026-12-22; RCF-V1-002) and the one narrowing candidate that follows it (owner,
+  2026-12-23; RCF-V1-002). A rebuilt candidate cites the blocker ticket that caused it. Decided
+  2026-11-09 under R42, D16: the held-out draw is never redrawn on a blocker rebuild; its seed is
+  the first pushed candidate tag. REL-V1-014 sorts all other evidence into three classes: always
+  redone, redone only when the diff touches the class's declared input paths, and never redone. The
+  path sets are frozen before M5a, and the reuse check is a plain path-set comparison, not Corvint's
+  own selection.
 - Demotion basis (review finding 2; plan checklist O20). Before the freeze the owner records
   demotions from the fault-injection (FIH) and measurement (NMS) verdicts recorded on one named
   freeze-candidate SHA. The RC run repeats them on the RC SHA; any verdict that regresses from the

@@ -724,6 +724,8 @@ paths, and `--page` and `--claims` differ.
   or is no longer rendered, is excused from `claim-lost-proven` by an unexpired entry naming its ID;
   the byte comparison always uses the regenerated form, with waived claims in their `WAIVED` form,
   never the committed form (DMF-V1-001, superseding the earlier keep-committed rule).
+  `legacy_test_keys` (present when non-empty) lists each link whose test key is a Go import path,
+  with its canonical `replacement` or a `reason`, and never fails the check (CTI-V1-012).
   `expired_waivers` (present when non-empty) lists each expired waiver, `claim` and `expires`, whose
   claim the check found. `worktree` (DMF-V1-005) is `{"state":"clean"}`, or `dirty` with `changed`
   (the count of tracked paths under the intents directory, page, sidecar, docs root, registry or
@@ -1118,7 +1120,7 @@ accepted variation, or a replacement for independent application/browser qualifi
   rename. Every claim has an operation-span anchor and, when available, a separate declaration
   symbol anchor. Source-derived corpus subjects, claims and structural/same-file lexical dependency
   relations retain generated trust and explicit unresolved dispatch limits.
-- **AFU-V1-045**: `docs flows check --revision FULL_SHA --previous GENERATION_JSON
+- **AFU-V1-045**: (gap comparison and record-only revision: owner acceptance 2026-12-22) `docs flows check --revision FULL_SHA --previous GENERATION_JSON
   [--output-dir DIR]` strictly rederives the closed predecessor from original immutable source before
   reporting each flow, paragraph and claim fresh/stale/unresolved. Same identity plus same span hash
   remains fresh after relocation; changed spans are stale; absent/ambiguous identities are unresolved
@@ -1136,7 +1138,21 @@ accepted variation, or a replacement for independent application/browser qualifi
   rederived byte for byte, so check, finalize and `generate --previous`
   refuse it with the typed `flowdocs-generator-stale` code even at its own revision; regenerate it
   once with the current binary
-  (`TestFlowDocsPredecessorGeneratorManifestIsTypedStale`). Byte checking compares the original rendered directory,
+  (`TestFlowDocsPredecessorGeneratorManifestIsTypedStale`). Version 7 (V1-5599) keeps the source
+  revision out of the pages. It is recorded in `generation.json` and `provider.json`, and a page names
+  it "recorded in generation.json", or "source revision" in an imported citation; a historical witness
+  revision stays in the citation. A flow README lists only the gaps every generation has and points to
+  `generation.json` for the gaps found in the scope, opaque gitlinks included. So a generation at a
+  later revision that does not change a flow's content leaves that flow's pages byte-identical
+  (`TestAFUV1045PagesAreStableAcrossRevisions`), while an edited, missing or extra page, a stale
+  record and a changed member are still drift (`TestAFUV1045StablePagesStillReportDrift`). Because
+  a page does not show those gaps, check compares the gaps of the two manifests: `added_gaps` and
+  `retired_gaps` list the texts only the target or only the previous generation has, each absent
+  when empty, and either one is drift, for a version 6 manifest too
+  (`TestAFUV1045CheckReportsGapChanges`). The gap of an opaque gitlink is reported only in
+  `opaque_changes`. A version 6
+  manifest still reads: it rederives with the page text of version 6 and keeps its version in
+  `finalize` (`TestAFUV1045PreviousVersionRecordStillReads`). Byte checking compares the original rendered directory,
   including missing/extra/changed files, without writing anything. `docs flows generate` records an
   output directory inside `--root` as the manifest's repository-relative `output_dir` (absent for an
   output outside the root, so older manifests rederive unchanged), and check compares `--output-dir`,
@@ -1198,7 +1214,9 @@ by restoring the V1-5491 `flowWebMask` (markup and expression depth counters, th
 branch, no type-parameter check) and the `registration` pattern without type arguments. The V1-5502
 top-level web inventory members roll back by reverting AFU-V1-107. Reverting both returns the
 generator version to 5 (a version 6 manifest then needs regeneration); reverting only one keeps
-version 6.
+version 6. The V1-5599 stable pages roll back by restoring the revision line, the full README gap
+list and the citation revision for every version, with the generator version returned to 6 (a version
+7 manifest then needs regeneration).
 
 ## Complete variation coverage (issue340)
 

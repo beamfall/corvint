@@ -5,12 +5,16 @@
 - End-of-turn delivery: a blocking `Stop` decision with the report as its reason, at most one nudge
   per turn, guarded by `stop_hook_active` and by the working-tree digest (owner decision R5,
   2026-11-09; review fix F1). This replaces the non-goal "No shim returns a block decision".
+  When every selected test has a passing receipt that counts, the report is not blocking (owner,
+  2026-12-22, V1-5840). Read strictly: a selected test that `corvint test` does not run has not passed,
+  and a partly unknown plan does not count as passed.
 - After compaction: `SessionStart` with source `compact`, not `PostCompact` (owner decision R5;
   review fix F18). The Codex equivalents of both are NOT_VERIFIED and are checked in task 3.
 - The session's changes are the session-start commit diffed against the working tree; after-edit
   records only add paths (review fix F19).
 - The receipt flag reads the PROD-TEST-020 run result record and says "no receipt" (owner decision
-  R7; review fix F20).
+  R7; review fix F20). Git-ignored files do not stop a receipt from counting; the report says that
+  they were not checked (owner, 2026-12-22, V1-5840), whenever one counts.
 - Unknown `CORVINT_SELECTION` value: the hooks report "UNKNOWN, run all" with a reason and exit 0;
   the CLI and CI exit 2 (owner decision R13).
 - Docs review is not used by any hook; if later added it is advisory unless the repository opts in
@@ -152,7 +156,8 @@ The superseding decision MUST state:
    repository and `.corvint/`, is not repository or trace state; it is bounded, expires, and is
    never an input to ranking, evidence, authority or learning." and loses its
    `--learn-slot-weights` clause (E3). AGT-V1-022 limits the state to paths, commit SHAs and
-   timestamps. The `AGENTS.md` wording is listed in the acceptance record (ACR-V1-002).
+   timestamps; an amendment for the tree digest, its ID and the `incomplete` marker awaits the
+   owner. The `AGENTS.md` wording is listed in the acceptance record (ACR-V1-002).
 5. Commit `841a58cbd` is 209 files and 27,208 deleted lines, not 133 and 16,800 as the panel brief
    says.
 6. Where the weekly run files its report: proposed as an issue in `beamfall/corvint-agents`, because

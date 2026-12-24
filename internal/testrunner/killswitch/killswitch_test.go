@@ -5,6 +5,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/Beamfall/corvint/internal/testid"
 )
 
 // RNC-V1-008 (the narrowing-measurement grammar): exactly `full` or
@@ -49,5 +51,55 @@ func TestRNCV1008KillSwitchScope(t *testing.T) {
 	}
 	if _, err := FromEnv(func(name string) string { return map[string]string{Env: "fulll"}[name] }); err == nil {
 		t.Fatal("FromEnv accepted fulll")
+	}
+}
+
+// NMS-V1-008: a surface that answers instead of exiting 2 (an agent hook, the
+// MCP affected tool) reads the value with Read. A value outside the grammar,
+// whatever is wrong with it, selects every test and names the value; it never
+// reads as off or as a runner list.
+func TestNMSV1008HookReadingNeverNarrowsOnAnUnknownValue(t *testing.T) {
+	for _, value := range []string{
+		"ful", "fulll", "fast", "FULL", "Full", "full:", "full:Jest", "full:jest,", "full:cypress", "full:go,cypress",
+		"go=full", " ", " full", "full ", "full\n", "\tfull", "full: jest", "full :jest", "full:go, jest", "off", "0", "false",
+	} {
+		reading := Read(value)
+		if !reading.Unknown || !reading.SelectsAll() || reading.Active() || reading.Reason() != CodeUnknown || reading.Raw != value ||
+			!strings.Contains(reading.Detail, "every test is selected") || !strings.HasPrefix(reading.Detail, Env+"=") || strings.Contains(reading.Detail, "\n") {
+			t.Errorf("Read(%q) = %+v reason %q", value, reading, reading.Reason())
+		}
+	}
+	if off := Read(""); off.Unknown || off.SelectsAll() || off.Active() || off.Reason() != "" || off.Detail != "" {
+		t.Errorf("Read(empty) = %+v", off)
+	}
+	if all := Read("full"); all.Unknown || !all.SelectsAll() || all.Reason() != Reason || all.Detail == "" {
+		t.Errorf("Read(full) = %+v", all)
+	}
+	for _, runner := range testid.Runners {
+		if one := Read("full:" + runner); one.Unknown || one.SelectsAll() || !one.Full(runner) || one.Reason() != Reason || len(one.Runners) != 1 {
+			t.Errorf("Read(full:%s) = %+v", runner, one)
+		}
+	}
+}
+
+// RSP-V0-037: Force only widens, keeps the variable's own words first and
+// unchanged, and leaves the switch it was called on as it was.
+func TestRSPV0037ForceWidensTheSwitch(t *testing.T) {
+	jest, _ := Parse("full:jest")
+	both := jest.Force("miss one", "go").Force("miss one", "go").Force("miss two", "go")
+	if both.All || !slices.Equal(both.Runners, []string{"go", "jest"}) ||
+		both.Describe() != jest.Describe()+"; miss one; miss two" {
+		t.Fatalf("both %+v %q", both, both.Describe())
+	}
+	if jest.Full("go") || len(jest.Causes) != 0 {
+		t.Fatalf("Force edited its receiver: %+v", jest)
+	}
+	off := Switch{}.Force("unreadable")
+	if !off.Active() || !off.Full("minitest") || off.Describe() != "kill-switch: unreadable" {
+		t.Fatalf("every runner %+v %q", off, off.Describe())
+	}
+	all, _ := Parse("full")
+	if forced := all.Force("miss one", "go"); !forced.All || forced.Describe() != all.Describe()+"; miss one" {
+		t.Fatalf("full %+v %q", forced, forced.Describe())
 	}
 }

@@ -84,6 +84,9 @@ const MaxPathsPerUnit = 20_000
 // that every unbounded read is a name listing, so the unit is selected as an
 // unbounded reader only for a dirty path whose change status can change a
 // listing (AFP-V0-9963); it needs UnboundedReads and excludes LocatesRoot.
+// CarriesReads keeps a path-literal read of a test-less reader connected to the
+// tests that use the reader, although the read path's owner is tested
+// (TJAA-V0-1187). It is set on the owner of the path or on the reader.
 // ReadScoped reports a unit whose tests' reads the repository declares
 // (AFP-V0-023): ReadScope then holds the sorted, unique repository paths they
 // read outside the unit's directory, a trailing "/" naming a subtree, and the
@@ -150,6 +153,11 @@ const MaxPathsPerUnit = 20_000
 // value resolves (TSP-V0-960). The planner reads these three facts only to
 // admit a deleted script (AFP-V0-9992) and to select the units that may
 // have observed it.
+// UnprovenImports reports that a use of an imported unit by this one does not
+// show that a test covers it, as for a shell file, which runs or sources another
+// without checking what it says (AFP-V0-788). The imports select as every import
+// does. Only the planner's question whether a test proves a changed file leaves
+// them out.
 // RouteDispatchImports name units a test reaches only because the framework
 // dispatches a request to them, with no constant naming them, such as every
 // Rails controller for a request spec (RUBY-AFFECTED-V0-049). A change there
@@ -159,6 +167,7 @@ type Unit struct {
 	Sources              []string `json:"sources"`
 	Tests                []string `json:"tests"`
 	Imports              []string `json:"imports"`
+	UnprovenImports      bool     `json:"unprovenImports,omitempty"`
 	TestImports          []string `json:"testImports,omitempty"`
 	Execs                []string `json:"execs,omitempty"`
 	TestOnlyExecs        []string `json:"testOnlyExecs,omitempty"`
@@ -200,6 +209,8 @@ type Unit struct {
 
 	// ExecConsumerRuns pins declared root argv by consumer file (AZU-V0-007).
 	ExecConsumerRuns map[string][]string `json:"execConsumerRuns,omitempty"`
+
+	CarriesReads bool `json:"carriesReads,omitempty"`
 }
 
 // FrontierBears values. The empty value names a unit's Frontier on every plan
@@ -246,6 +257,15 @@ type Result struct {
 	// no part of the graph digest: a plugin that omits it leaves its `+N`
 	// entries unlocated, so they stay unknown when they bear.
 	FrontierSites map[string][]string
+	// FrontierReaders names, for a plugin-wide reason that bears on a path no
+	// plugin owns, the files that may read such a path. The text is appended
+	// to the entry's Hint there (SATS-V0-771), so like FrontierSites it is
+	// optional and no part of the graph digest, and it changes neither
+	// selection nor whether the entry bears.
+	FrontierReaders map[string]string
+	// OpenImports lists, by importing file, the imports the plugin's units may hold no edge for. Like
+	// FrontierSites it is optional and no part of the graph digest, and no selection reads it.
+	OpenImports map[string][]OpenImport
 }
 
 // Language is the seam a second language plugs into.
@@ -320,6 +340,14 @@ type SourceOnlyFrontiers interface {
 	SourceOnlyFrontiers() []string
 }
 
+// LabelledFrontiers is implemented by a plugin that names a site in some
+// frontier entries only to tell the reader where to look (AFP-V0-120). Every
+// decision treats such an entry as its bare reason, so naming the site never
+// changes what a plan selects or refuses.
+type LabelledFrontiers interface {
+	LabelledFrontier(entry string) bool
+}
+
 // SiteScopedFrontiers marks a plugin whose unit frontier entries are plugin
 // entries scoped to the unit that is their site (SATS-V0-764). Such an entry
 // bears when a plan reaches its unit, and also wherever the same entry raised
@@ -329,6 +357,16 @@ type SourceOnlyFrontiers interface {
 // Scoping therefore narrows only plans that reach other units of the plugin.
 type SiteScopedFrontiers interface {
 	SiteScopedFrontiers() bool
+}
+
+// SharedMemberships marks a plugin whose build system compiles one file into
+// several targets, so several of its own units may declare one path
+// (SATS-V0-790). Every one of them is changed when the path is, and each keeps
+// its own identity. Without the declaration, and between two plugins, a path
+// two units declare stays ErrDuplicateOwner. A declaring plugin raises an entry
+// for a membership it could not prove; the graph cannot see one.
+type SharedMemberships interface {
+	SharedMemberships() bool
 }
 
 // The FrontierDirection values (AZU-V0-003, AZU-V0-008).

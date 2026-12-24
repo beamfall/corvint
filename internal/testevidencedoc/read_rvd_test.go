@@ -8,6 +8,7 @@ import (
 	"context"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -22,14 +23,41 @@ func rvdReceipt(commit, outcome string) []byte {
 		commit, outcome, commit, commit, strings.Repeat("1", 40)))
 }
 
+// goRepository is a repository whose one commit holds files, and that commit.
+func goRepository(t *testing.T, files map[string]string) (root, commit string) {
+	t.Helper()
+	root = repository(t)
+	for name, content := range files {
+		name = filepath.Join(root, filepath.FromSlash(name))
+		if err := os.MkdirAll(filepath.Dir(name), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(name, []byte(content), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	git := func(args ...string) string {
+		out, err := exec.Command("git", append([]string{"-C", root}, args...)...).CombinedOutput()
+		if err != nil {
+			t.Fatalf("git %v: %v %s", args, err, out)
+		}
+		return strings.TrimSpace(string(out))
+	}
+	git("add", "-A")
+	git("-c", "user.name=Fixture", "-c", "user.email=fixture@example.test", "commit", "-qm", "files")
+	return root, git("rev-parse", "HEAD")
+}
+
+// rvdFiles is the root module m whose package a is the unit go:m/a of rvdReceipt.
+var rvdFiles = map[string]string{"go.mod": "module m\n", "a/a.go": "package a\n"}
+
 // RVD-V1-012: `corvint test-evidence` reads the store through storedRuns and writes nothing: the
 // repository, its Git directory and every store file keep their bytes and modes, for an intact
 // store and for a damaged one (a corrupt record and a torn log tail, which only a writer repairs).
 func TestRVDV1012TestEvidenceReadsStoreWithoutWriting(t *testing.T) {
-	root := repository(t)
+	root, commit := goRepository(t, rvdFiles)
 	gitDir := filepath.Join(root, ".git")
 	store := runevidence.Store{Dir: runevidence.Locate(gitDir)}
-	commit := strings.Repeat("a", 40)
 	if _, err := store.Append(rvdReceipt(commit, "PASS")); err != nil {
 		t.Fatal(err)
 	}
@@ -76,9 +104,8 @@ func TestRVDV1012TestEvidenceReadsStoreWithoutWriting(t *testing.T) {
 // RVD-V1-007: one receipt may hold several outcomes for a test, one per runner instance or slice.
 // The failing one is the record's result, and a newer record still replaces it.
 func TestRVDV1007FailingRowOfOneRecordWins(t *testing.T) {
-	root := repository(t)
+	root, commit := goRepository(t, rvdFiles)
 	store := runevidence.Store{Dir: runevidence.Locate(filepath.Join(root, ".git"))}
-	commit := strings.Repeat("a", 40)
 	const outcome = `{"durationGranularity":"file","durationMs":12,"durationSource":"go-test2json","outcome":"FAIL","slice":"whole","unit":"go:m/a"}`
 	both := strings.Replace(string(rvdReceipt(commit, "FAIL")), outcome,
 		strings.Replace(outcome, "whole", "1/2", 1)+","+strings.NewReplacer("whole", "2/2", "FAIL", "PASS").Replace(outcome), 1)

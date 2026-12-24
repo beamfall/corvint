@@ -1,0 +1,19 @@
+{
+  "profile": "narrowing-bar/0",
+  "status": "proposed",
+  "thresholds": {
+    "narrowedPercent": 60,
+    "costRatioPercent": 50,
+    "excludedPercent": 5,
+    "minimumPullRequests": 100
+  },
+  "runners": [
+    {"runner": "go", "repository": "", "pinSha": "", "pullRequests": null, "baselineForm": "test-durations"},
+    {"runner": "vitest", "repository": "", "pinSha": "", "pullRequests": null, "baselineForm": "command-report", "report": {"path": ".narrowing/vitest.json", "format": "vitest-json"}},
+    {"runner": "jest", "repository": "", "pinSha": "", "pullRequests": null, "baselineForm": "command-report", "report": {"path": ".narrowing/jest.json", "format": "jest-json"}},
+    {"runner": "pytest", "repository": "", "pinSha": "", "pullRequests": null, "baselineForm": "command-report", "report": {"path": ".narrowing/pytest.xml", "format": "pytest-junit"}},
+    {"runner": "playwright", "repository": "", "pinSha": "", "pullRequests": null, "baselineForm": "test-durations"},
+    {"runner": "rspec", "repository": "", "pinSha": "", "pullRequests": null, "baselineForm": "test-durations"},
+    {"runner": "minitest", "repository": "", "pinSha": "", "pullRequests": null, "baselineForm": "test-durations"}
+  ]
+}

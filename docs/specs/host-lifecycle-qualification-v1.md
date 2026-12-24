@@ -10,7 +10,7 @@ Retirement base: 4663b4e2b1e96fe3ae2ecc024cffd4fda291202d
 Retirement note: decision 0594 (the test-selection refocus) deleted every implementation path of this spec. The body below is historical and its requirement IDs stay for reference.
 Authoritative inputs: ticket V1-0016, `agent-harness-integration-v0.md` (`AHI-002`, `AHI-003`,
 `AHI-004`, `AHI-006`, `AHI-007`, `AHI-009`, `AHI-010`), `core-compatibility-freeze-v1.md`
-(`CCF-V1-001`, `CCF-V1-002`), `PRS-V1-006` in `corvint-1.0-product-and-release-v1.md` as ratified by
+(`CCF-V1-001`, `CCF-V1-002`), `PRS-V1-006` (replaced by decision 0603) in `corvint-1.0-product-and-release-v1.md` as ratified by
 decision 0373 (items 5 and 6), and `AGENTS.md` invariants 2, 4 and 7.
 
 ## Agent digest
@@ -24,7 +24,7 @@ decision 0373 (items 5 and 6), and `AGENTS.md` invariants 2, 4 and 7.
 
 V1-0016 requires each host tuple that Core supports to pass the install, discovery, context,
 expansion, change, frontier, degradation, upgrade and uninstall cases. Decision 0373 (items 5 and
-6, `PRS-V1-006`) fixes the Core host rows at three tuples, each at FALLBACK on exact versions: the
+6, `PRS-V1-006`; replaced by decision 0603) fixes the Core host rows at three tuples, each at FALLBACK on exact versions: the
 plain CLI, Codex CLI with the Corvint plugin, and Claude Code with the Corvint plugin. Before this
 contract the adapters had static
 checks (`compatibility.json` `lastValidation` `STATIC_ONLY`, `lastConformance` `NOT_RUN`) and no
@@ -81,7 +81,7 @@ behaviour inside a live model session.
   own dispatch: hook trust prompts, host timeouts, and the model session. Those are recorded
   separately as supplementary observations and are not one of the nine cases.
 - **HLQ-V1-005:** A passing run MUST NOT raise a tuple above FALLBACK or grant it protected
-  authority. It is evidence for the `PRS-V1-006` Core host rows, which decision 0373 fixes at
+  authority. It is evidence for the `PRS-V1-006` (replaced by decision 0603) Core host rows, which decision 0373 fixes at
   FALLBACK on exact versions. FULL support and protected authority are off the Core path (decision
   0373 item 6).
 - **HLQ-V1-006:** Adapters MUST retain no independent knowledge store. A run shows this when every

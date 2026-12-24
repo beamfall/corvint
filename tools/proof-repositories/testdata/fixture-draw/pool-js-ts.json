@@ -1,0 +1,162 @@
+{
+  "profile": "proof-repositories-pool/1",
+  "family": "js-ts",
+  "fixture": true,
+  "entries": [
+    {
+      "slug": "fixture/js-ts-c",
+      "url": "https://github.com/fixture/js-ts-c",
+      "runner": "vitest",
+      "licence": {
+        "status": "OBSERVED",
+        "text": "MIT",
+        "method": "fixture",
+        "source": "https://api.example.invalid/fixture",
+        "date": "2026-12-22"
+      },
+      "mergedPullRequests": {
+        "status": "OBSERVED",
+        "value": 300,
+        "method": "fixture",
+        "source": "https://api.example.invalid/fixture",
+        "date": "2026-12-22"
+      },
+      "untouched": {
+        "result": "untouched",
+        "searches": [
+          {
+            "scope": "fixture",
+            "query": "fixture/js-ts-c",
+            "date": "2026-12-22",
+            "matches": []
+          }
+        ]
+      },
+      "notes": []
+    },
+    {
+      "slug": "fixture/js-ts-a",
+      "url": "https://github.com/fixture/js-ts-a",
+      "runner": "vitest",
+      "licence": {
+        "status": "OBSERVED",
+        "text": "MIT",
+        "method": "fixture",
+        "source": "https://api.example.invalid/fixture",
+        "date": "2026-12-22"
+      },
+      "mergedPullRequests": {
+        "status": "OBSERVED",
+        "value": 300,
+        "method": "fixture",
+        "source": "https://api.example.invalid/fixture",
+        "date": "2026-12-22"
+      },
+      "untouched": {
+        "result": "untouched",
+        "searches": [
+          {
+            "scope": "fixture",
+            "query": "fixture/js-ts-a",
+            "date": "2026-12-22",
+            "matches": []
+          }
+        ]
+      },
+      "notes": []
+    },
+    {
+      "slug": "fixture/js-ts-d",
+      "url": "https://github.com/fixture/js-ts-d",
+      "runner": "vitest",
+      "licence": {
+        "status": "OBSERVED",
+        "text": "MIT",
+        "method": "fixture",
+        "source": "https://api.example.invalid/fixture",
+        "date": "2026-12-22"
+      },
+      "mergedPullRequests": {
+        "status": "OBSERVED",
+        "value": 300,
+        "method": "fixture",
+        "source": "https://api.example.invalid/fixture",
+        "date": "2026-12-22"
+      },
+      "untouched": {
+        "result": "untouched",
+        "searches": [
+          {
+            "scope": "fixture",
+            "query": "fixture/js-ts-d",
+            "date": "2026-12-22",
+            "matches": []
+          }
+        ]
+      },
+      "notes": []
+    },
+    {
+      "slug": "fixture/js-ts-b",
+      "url": "https://github.com/fixture/js-ts-b",
+      "runner": "vitest",
+      "licence": {
+        "status": "OBSERVED",
+        "text": "MIT",
+        "method": "fixture",
+        "source": "https://api.example.invalid/fixture",
+        "date": "2026-12-22"
+      },
+      "mergedPullRequests": {
+        "status": "OBSERVED",
+        "value": 300,
+        "method": "fixture",
+        "source": "https://api.example.invalid/fixture",
+        "date": "2026-12-22"
+      },
+      "untouched": {
+        "result": "untouched",
+        "searches": [
+          {
+            "scope": "fixture",
+            "query": "fixture/js-ts-b",
+            "date": "2026-12-22",
+            "matches": []
+          }
+        ]
+      },
+      "notes": []
+    },
+    {
+      "slug": "fixture/js-ts-e",
+      "url": "https://github.com/fixture/js-ts-e",
+      "runner": "vitest",
+      "licence": {
+        "status": "OBSERVED",
+        "text": "MIT",
+        "method": "fixture",
+        "source": "https://api.example.invalid/fixture",
+        "date": "2026-12-22"
+      },
+      "mergedPullRequests": {
+        "status": "OBSERVED",
+        "value": 300,
+        "method": "fixture",
+        "source": "https://api.example.invalid/fixture",
+        "date": "2026-12-22"
+      },
+      "untouched": {
+        "result": "untouched",
+        "searches": [
+          {
+            "scope": "fixture",
+            "query": "fixture/js-ts-e",
+            "date": "2026-12-22",
+            "matches": []
+          }
+        ]
+      },
+      "notes": []
+    }
+  ]
+}

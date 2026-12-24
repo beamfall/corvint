@@ -22,8 +22,10 @@ corvint query --task 'DraftSources implementation' --corpus=corpus.json
 The manifest declares every input path, commit, blob and SHA-256 in each scope before analyzer
 admission. Compilation refuses missing/extra inputs, unknown providers, mismatched identities and
 recursive generated sources. Unsupported analyzers remain gaps. Native extraction includes indexed
-symbols/test declarations, literal Markdown paragraphs and anchored Go imports; it does not infer
-runtime call graphs, API behavior or UI journeys. A declaration is never a test execution result.
+symbols/test declarations, literal Markdown paragraphs and anchored Go, TypeScript and JavaScript
+imports, with a gap for TypeScript and JavaScript imports that cannot be resolved or do not fit the
+corpus bounds; it does not infer runtime call graphs, API behavior or UI journeys. A declaration is
+never a test execution result.
 
 `manifest` takes repeated `--scope PATH` values and emits one manifest with one scope per path in
 byte order; a duplicate or nested scope is refused. The default `corvint-corpus-input/1` manifest
@@ -126,7 +128,12 @@ native provider; `paths` and `kinds` then also restrict its own inputs, and one
 corvint docs corpus build --manifest adoption-input.json > corpus.json
 corvint docs corpus inventory --artifact corpus.json --limit 256 --offset 0
 corvint docs corpus get --artifact corpus.json --id provider:record-id
+corvint docs corpus get --artifact corpus.json --path docs/login.md --repository e2e
 ```
+
+`get` takes exactly one of `--id` or `--path`. `--repository`, a root commit or a declared alias,
+names the repository of the path; without it the path is in the primary repository.
+`corvint.docs_get` takes `id`, `path` and `repository` by the same rule.
 
 Use `next_offset` until absent to traverse the immutable inventory, including claims and relations.
 The result's artifact digest binds each page; `omitted` counts all records outside that page. Other

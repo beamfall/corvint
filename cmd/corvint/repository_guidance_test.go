@@ -3,19 +3,11 @@ package main
 import (
 	"bytes"
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
-	"encoding/json"
-	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
-	"reflect"
 	"strings"
 	"testing"
-
-	"github.com/Beamfall/corvint/internal/gokernel"
-	"github.com/Beamfall/corvint/internal/liveverify/affected"
 )
 
 func guidanceWrite(t *testing.T, root, name, body string) {
@@ -53,146 +45,13 @@ func guidanceFixture(t *testing.T) (string, string) {
 	return root, base
 }
 
-func guidanceRead(t *testing.T, root, command, base string) (guidanceReceipt, []byte) {
-	t.Helper()
-	raw, err := compileGuidance(context.Background(), guidanceInvocation{Root: root, Command: command, Base: base, MaxRefs: 32}, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	var result guidanceReceipt
-	if err = json.Unmarshal(raw, &result); err != nil {
-		t.Fatal(err)
-	}
-	return result, raw
-}
-
-// TestRepositoryGuidanceReviewCarriesNoInferredFeatures is RGV-V0-001 and RGV-V0-012 after
-// decision 0597: review is deterministic, read-only and emits no inferred feature fields.
-func TestRepositoryGuidanceReviewCarriesNoInferredFeatures(t *testing.T) {
-	t.Parallel()
-	root, base := guidanceFixture(t)
-	before := treeDigest(t, root)
-	out, raw := guidanceRead(t, root, "review", base)
-	if _, again := guidanceRead(t, root, "review", base); !bytes.Equal(raw, again) {
-		t.Fatal("nondeterministic output")
-	}
-	if out.Revision != guidanceGit(t, root, "rev-parse", "HEAD") || out.Tree != guidanceGit(t, root, "rev-parse", "HEAD^{tree}") {
-		t.Fatal("identity mismatch")
-	}
-	if out.Authority != "inferred" || out.Mutates || !out.Experimental || out.Review == nil || out.Index["state"] != "UNKNOWN" {
-		t.Fatalf("receipt mismatch: %s", raw)
-	}
-	for _, member := range []string{`"features"`, `"changedFeatures"`, `"languages"`, `"entrypoints"`, `"manifests"`, `"nextCalls"`} {
-		if bytes.Contains(raw, []byte(member+":")) {
-			t.Fatalf("review emitted cut member %s: %s", member, raw)
-		}
-	}
-	if treeDigest(t, root) != before {
-		t.Fatal("repository state mutated")
-	}
-}
-
-func TestRepositoryGuidanceReviewBranches(t *testing.T) {
-	t.Parallel()
-	t.Run("RGV-V0-007 affected composition", func(t *testing.T) {
-		t.Run("RGV-V0-009 ancestry exclusions", func(t *testing.T) {
-			root, base := guidanceFixture(t)
-			guidanceGit(t, root, "checkout", "-qb", "overlap", base)
-			guidanceWrite(t, root, "cmd/demo/main.go", "package main\n// Feature: greeting\nfunc main() {println(1)}\n")
-			guidanceGit(t, root, "commit", "-qam", "peer")
-			guidanceGit(t, root, "branch", "stack-parent")
-			guidanceWrite(t, root, "peer.txt", "peer\n")
-			guidanceGit(t, root, "add", "peer.txt")
-			guidanceGit(t, root, "commit", "-qm", "stack-tip")
-			guidanceGit(t, root, "checkout", "-qb", "disjoint", base)
-			guidanceWrite(t, root, "separate.txt", "separate\n")
-			guidanceGit(t, root, "add", "separate.txt")
-			guidanceGit(t, root, "commit", "-qm", "disjoint")
-			guidanceGit(t, root, "checkout", "-q", "main")
-			guidanceWrite(t, root, "cmd/demo/main.go", "package main\n// Feature: greeting\nfunc main() {println(2)}\n")
-			guidanceGit(t, root, "commit", "-qam", "target")
-			target := guidanceGit(t, root, "rev-parse", "HEAD")
-			guidanceGit(t, root, "branch", "ancestor", base)
-			guidanceGit(t, root, "checkout", "-qb", "descendant")
-			guidanceWrite(t, root, "descendant.txt", "d\n")
-			guidanceGit(t, root, "add", ".")
-			guidanceGit(t, root, "commit", "-qm", "descendant")
-			guidanceGit(t, root, "checkout", "-q", "main")
-			before := treeDigest(t, root)
-			out, raw := guidanceRead(t, root, "review", base)
-			_, again := guidanceRead(t, root, "review", base)
-			if !bytes.Equal(raw, again) {
-				t.Fatal("review nondeterministic")
-			}
-			if out.Review.Affected.Revision != target || out.Review.Affected.Range.Base != base {
-				t.Fatal("affected identity missing")
-			}
-			states := map[string]string{}
-			for _, r := range out.Review.Overlaps {
-				states[r.Ref] = r.State
-			}
-			if states["refs/heads/overlap"] != "OVERLAP" || states["refs/heads/disjoint"] != "DISJOINT" {
-				t.Fatalf("bad overlaps %v", states)
-			}
-			skips := map[string]string{}
-			for _, r := range out.Review.Skipped {
-				skips[r.Ref] = r.Reason
-			}
-			for ref, reason := range map[string]string{"main": "current-ref", "ancestor": "ancestor-of-target", "descendant": "descendant-of-target", "stack-parent": "ancestry-stacked"} {
-				if skips["refs/heads/"+ref] != reason {
-					t.Fatalf("missing skip %s: %v", ref, skips)
-				}
-			}
-			actual, err := compileAffected(context.Background(), affectedInvocation{Root: root, Base: base})
-			if err != nil {
-				t.Fatal(err)
-			}
-			assertReviewAffectedResolves(t, root, base, out, raw, actual)
-			if treeDigest(t, root) != before {
-				t.Fatal("review mutated repository")
-			}
-		})
-	})
-}
-
-func TestRepositoryGuidanceRefBoundsAndDrift(t *testing.T) {
-	t.Parallel()
-	t.Run("RGV-V0-008 ref capture and drift", func(t *testing.T) {
-		t.Run("RGV-V0-010 bounded branch paths", func(t *testing.T) {
-			root, base := guidanceFixture(t)
-			guidanceGit(t, root, "checkout", "-qb", "large")
-			for i := 0; i < 257; i++ {
-				guidanceWrite(t, root, fmt.Sprintf("large/%03d.txt", i), "data\n")
-			}
-			guidanceGit(t, root, "add", ".")
-			guidanceGit(t, root, "commit", "-qm", "large")
-			tip := guidanceGit(t, root, "rev-parse", "HEAD")
-			guidanceGit(t, root, "checkout", "-q", "main")
-			guidanceWrite(t, root, "cmd/demo/main.go", "package main\nfunc main() {println(2)}\n")
-			guidanceGit(t, root, "commit", "-qam", "target")
-			out, _ := guidanceRead(t, root, "review", base)
-			if len(out.Review.Overlaps) != 1 || out.Review.Overlaps[0].State != "UNKNOWN" || len(out.Review.Overlaps[0].Paths) != 0 {
-				t.Fatalf("truncated negative: %+v", out.Review.Overlaps)
-			}
-			_, err := compileGuidance(context.Background(), guidanceInvocation{Root: root, Command: "review", Base: base, MaxRefs: 32}, func() { guidanceGit(t, root, "update-ref", "refs/heads/new", tip) })
-			if err == nil || !strings.Contains(err.Error(), "ref drift") {
-				t.Fatalf("ref drift accepted: %v", err)
-			}
-			_, err = compileGuidance(context.Background(), guidanceInvocation{Root: root, Command: "review", Base: base, MaxRefs: 32}, func() { guidanceWrite(t, root, "dirty.txt", "changed") })
-			if err == nil {
-				t.Fatal("worktree drift accepted")
-			}
-		})
-	})
-}
-
 func TestRepositoryGuidanceRefusalsDoNotObserve(t *testing.T) {
 	t.Parallel()
 	t.Run("RGV-V0-002 clean read-only refusal", func(t *testing.T) {
 		root, base := guidanceFixture(t)
 		guidanceWrite(t, root, "go.mod", "module example.test/dirty\n")
 		before := treeDigest(t, root)
-		for _, args := range [][]string{{"features"}, {"overview", "--unexpected"}, {"review", "--base", base}, {"review", "--base", "HEAD"}, {"review", "--base", base, "--max-refs", "33"}} {
+		for _, args := range [][]string{{"features"}, {"overview", "--unexpected"}, {"review", "--base", base}, {"review", "--base", "HEAD"}, {"review", "--base", base, "--max-refs", "32"}} {
 			var stdout, stderr bytes.Buffer
 			code := run(append([]string{"--root", root}, args...), strings.NewReader(""), &stdout, &stderr)
 			if code != 2 {
@@ -209,7 +68,7 @@ func TestRepositoryGuidanceAncestryTrustAndDeadline(t *testing.T) {
 	t.Parallel()
 	root, base := guidanceFixture(t)
 	guidanceWrite(t, root, ".git/info/grafts", base+"\n")
-	if _, err := compileGuidance(context.Background(), guidanceInvocation{Root: root, Command: "review", Base: base, MaxRefs: 32}, nil); err == nil {
+	if _, _, err := checkReview(context.Background(), reviewInvocation{Root: root, Base: base}, nil); err == nil {
 		t.Fatal("grafts accepted")
 	}
 	if err := os.Remove(filepath.Join(root, ".git/info/grafts")); err != nil {
@@ -217,7 +76,7 @@ func TestRepositoryGuidanceAncestryTrustAndDeadline(t *testing.T) {
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
-	if _, err := compileGuidance(ctx, guidanceInvocation{Root: root, Command: "review", Base: base, MaxRefs: 32}, nil); err == nil {
+	if _, _, err := checkReview(ctx, reviewInvocation{Root: root, Base: base}, nil); err == nil {
 		t.Fatal("cancelled request accepted")
 	}
 }
@@ -225,45 +84,6 @@ func TestRepositoryGuidanceAncestryTrustAndDeadline(t *testing.T) {
 func guidanceGit(t *testing.T, root string, args ...string) string {
 	t.Helper()
 	return strings.TrimSpace(affectedGit(t, root, args...))
-}
-
-func TestRepositoryGuidanceCandidateAndOverlapBounds(t *testing.T) {
-	t.Parallel()
-	root, base := guidanceFixture(t)
-	guidanceWrite(t, root, "oversized.txt", strings.Repeat("x", (256<<10)+1))
-	guidanceGit(t, root, "add", ".")
-	guidanceGit(t, root, "commit", "-qm", "bounded discovery")
-	out, _ := guidanceRead(t, root, "review", base)
-	if out.Omissions["unread-sources"] == 0 {
-		t.Fatalf("missing bound omissions: %v", out.Omissions)
-	}
-	guidanceGit(t, root, "checkout", "-qb", "peer", base)
-	for i := 0; i < 70; i++ {
-		guidanceWrite(t, root, fmt.Sprintf("shared/%03d.txt", i), "peer")
-	}
-	guidanceGit(t, root, "add", ".")
-	guidanceGit(t, root, "commit", "-qm", "peer")
-	guidanceGit(t, root, "checkout", "-q", "main")
-	for i := 0; i < 70; i++ {
-		guidanceWrite(t, root, fmt.Sprintf("shared/%03d.txt", i), "target")
-	}
-	guidanceGit(t, root, "add", ".")
-	guidanceGit(t, root, "commit", "-qm", "target")
-	out, _ = guidanceRead(t, root, "review", base)
-	if len(out.Review.Overlaps) != 1 || len(out.Review.Overlaps[0].Paths) != 64 || out.Review.Overlaps[0].State != "OVERLAP_INCOMPLETE" || out.Omissions["overlap-paths"] != 6 {
-		t.Fatalf("bad overlap bound: %+v %v", out.Review.Overlaps, out.Omissions)
-	}
-	guidanceGit(t, root, "branch", "peer-copy", "peer")
-	raw, err := compileGuidance(context.Background(), guidanceInvocation{Root: root, Command: "review", Base: base, MaxRefs: 1}, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err = json.Unmarshal(raw, &out); err != nil {
-		t.Fatal(err)
-	}
-	if out.Omissions["refs"] != 1 {
-		t.Fatalf("ref bound unreported: %v", out.Omissions)
-	}
 }
 
 // TestRepositoryGuidanceRemovedVerbsRefuse is RGV-V0-001 after decision 0597: features and
@@ -287,123 +107,26 @@ func TestRepositoryGuidanceRemovedVerbsRefuse(t *testing.T) {
 	}
 }
 
-func TestRepositoryGuidanceCurrentRefDrift(t *testing.T) {
+// TestGuidanceReviewRefusesUntrackedDirt is RGV-V0-002: review refuses untracked and tracked
+// dirt and names the path (the untracked-tolerating overview and features are cut, decision 0597).
+func TestGuidanceReviewRefusesUntrackedDirt(t *testing.T) {
 	t.Parallel()
 	root, base := guidanceFixture(t)
-	guidanceGit(t, root, "branch", "same-tip")
-	_, err := compileGuidance(context.Background(), guidanceInvocation{Root: root, Command: "review", Base: base, MaxRefs: 32}, func() { guidanceGit(t, root, "checkout", "-q", "same-tip") })
-	if err == nil || !strings.Contains(err.Error(), "current ref drift") {
-		t.Fatalf("current ref drift accepted: %v", err)
+	guidanceWrite(t, root, ".claude/settings.local.json", "{}\n")
+	if _, _, err := checkReview(context.Background(), reviewInvocation{Root: root, Base: base}, nil); err == nil || !strings.Contains(err.Error(), ".claude/settings.local.json") {
+		t.Fatalf("review accepted untracked dirt: %v", err)
 	}
-}
-
-func TestRepositoryGuidanceCurrentRefExcludedBeforeBudget(t *testing.T) {
-	t.Parallel()
-	root, base := guidanceFixture(t)
-	guidanceGit(t, root, "branch", "aaa")
-	guidanceGit(t, root, "branch", "bbb")
-	raw, err := compileGuidance(context.Background(), guidanceInvocation{Root: root, Command: "review", Base: base, MaxRefs: 1}, nil)
-	if err != nil {
+	if err := os.Remove(filepath.Join(root, ".claude/settings.local.json")); err != nil {
 		t.Fatal(err)
 	}
-	var out guidanceReceipt
-	if err = json.Unmarshal(raw, &out); err != nil {
-		t.Fatal(err)
-	}
-	for _, skip := range out.Review.Skipped {
-		if skip.Ref == "refs/heads/main" && skip.Reason == "current-ref" {
-			return
-		}
-	}
-	t.Fatal("current ref lost to budget")
-}
-
-func TestRepositoryGuidanceCleanupFailureRefuses(t *testing.T) {
-	t.Parallel()
-	t.Run("RGV-V0-011 cleanup failure refuses success", func(t *testing.T) {
-		root, base := guidanceFixture(t)
-		before := treeDigest(t, root)
-		cleanupFailure := errors.New("injected cleanup failure")
-		var scratch string
-		remove := func(p string) error {
-			scratch = p
-			if err := os.RemoveAll(p); err != nil {
-				t.Fatal(err)
-			}
-			return cleanupFailure
-		}
-		var stdout, stderr bytes.Buffer
-		code := runGuidance(context.Background(), guidanceInvocation{Root: root, Command: "review", Base: base, MaxRefs: 32, removeScratch: remove}, &stdout, &stderr)
-		if code != 2 || stdout.Len() != 0 || !strings.Contains(stderr.String(), "scratch cleanup failed") {
-			t.Fatalf("cleanup failure reported success: %d %s %s", code, &stdout, &stderr)
-		}
-		if scratch == "" {
-			t.Fatal("cleanup not attempted")
-		}
-		if _, err := os.Stat(scratch); !os.IsNotExist(err) {
-			t.Fatalf("test scratch survived: %v", err)
-		}
-		original := errors.New("original operation failure")
-		joined := cleanupGuidanceScratch("scratch", original, func(string) error { return cleanupFailure })
-		if !errors.Is(joined, original) || !errors.Is(joined, cleanupFailure) {
-			t.Fatal("lost original or cleanup failure")
-		}
-		if treeDigest(t, root) != before {
-			t.Fatal("cleanup refusal mutated repository")
-		}
-	})
-}
-
-func TestRepositoryGuidanceDeletedPathReachesAffected(t *testing.T) {
-	t.Parallel()
-	root, base := guidanceFixture(t)
-	guidanceGit(t, root, "rm", "web/e2e/greeting.spec.ts")
-	guidanceGit(t, root, "commit", "-qm", "delete scenario")
-	out, _ := guidanceRead(t, root, "review", base)
-	if len(out.Review.Affected.Range.Paths) != 1 || out.Review.Affected.Range.Paths[0] != "web/e2e/greeting.spec.ts" {
-		t.Fatal("deleted path absent from affected receipt")
+	guidanceWrite(t, root, "go.mod", "module example.test/dirty\n")
+	if _, _, err := checkReview(context.Background(), reviewInvocation{Root: root, Base: base}, nil); err == nil || !strings.Contains(err.Error(), `M "go.mod"`) {
+		t.Fatalf("tracked change accepted: %v", err)
 	}
 }
 
-func TestRepositoryGuidancePrivateStatusBudget(t *testing.T) {
-	t.Parallel()
-	t.Run("RGV-V0-011 private Git status budget", func(t *testing.T) {
-		t.Run("RGV-V0-010 bounded public output", func(t *testing.T) {
-			root, base := guidanceFixture(t)
-			for i := 0; i < 2000; i++ {
-				guidanceWrite(t, root, fmt.Sprintf("inventory/%04d.txt", i), fmt.Sprintf("Feature: inventory-%04d\n%s\n", i, strings.Repeat("source evidence ", 32)))
-			}
-			guidanceGit(t, root, "add", ".")
-			guidanceGit(t, root, "commit", "-qm", "nontrivial inventory")
-			guidanceGit(t, root, "update-index", "--index-version=4")
-			before := treeDigest(t, root)
-			for _, args := range [][]string{{"review", "--base", base, "--max-refs", "8"}} {
-				var stdout, stderr bytes.Buffer
-				code := run(append([]string{"--root", root}, args...), strings.NewReader(""), &stdout, &stderr)
-				if code != 0 {
-					t.Fatalf("private status %v: exit=%d stderr=%s", args, code, &stderr)
-				}
-				if stdout.Len() == 0 || stdout.Len() > (1<<20)+1 {
-					t.Fatalf("public output bound: %d", stdout.Len())
-				}
-				var receipt guidanceReceipt
-				if err := json.Unmarshal(stdout.Bytes(), &receipt); err != nil {
-					t.Fatal(err)
-				}
-				if receipt.Review == nil {
-					t.Fatal("review section missing")
-				}
-			}
-			if treeDigest(t, root) != before {
-				t.Fatal("private-status invocation mutated repository")
-			}
-		})
-	})
-}
-
-// guidanceOverCapFixture commits more tracked entries than the 4,096-entry
-// guidance inventory reads. The filler sorts before the Makefile gate and the
-// Go sources, so a plan over the capped snapshot sees neither.
+// guidanceOverCapFixture commits more than 4,100 tracked files, so a graph walk that ignores its
+// cancelled context is told apart from one that stops.
 func guidanceOverCapFixture(t *testing.T) (string, string) {
 	t.Helper()
 	root, _ := guidanceFixture(t)
@@ -417,169 +140,4 @@ func guidanceOverCapFixture(t *testing.T) (string, string) {
 	guidanceWrite(t, root, "cmd/demo/main.go", "package main\n// Feature: greeting\nfunc main() {println(3)}\n")
 	guidanceGit(t, root, "commit", "-qam", "over-cap target")
 	return root, base
-}
-
-func TestRepositoryGuidanceReviewAffectedInventoryCompleteness(t *testing.T) {
-	t.Parallel()
-	t.Run("RGV-V0-013 over-cap inventory uses the standalone affected path", func(t *testing.T) {
-		root, base := guidanceOverCapFixture(t)
-		before := treeDigest(t, root)
-		out, raw := guidanceRead(t, root, "review", base)
-		if out.Omissions["inventory"] == 0 {
-			t.Fatalf("fixture did not exceed the guidance inventory cap: %v", out.Omissions)
-		}
-		actual, err := compileAffected(context.Background(), affectedInvocation{Root: root, Base: base})
-		if err != nil {
-			t.Fatal(err)
-		}
-		assertReviewAffectedResolves(t, root, base, out, raw, actual)
-		composedRaw, _ := json.Marshal(out.Review.Affected)
-		if len(out.Review.Affected.Plan.Selected) == 0 || out.Review.Affected.Provider.Go.State == providerStateEmpty {
-			t.Fatalf("over-cap review reported an empty selection: %s", composedRaw)
-		}
-		if !strings.Contains(strings.Join(out.Unknown, "\n"), guidanceAffectedFallback(base)) {
-			t.Fatalf("fallback provenance unknown missing: %v", out.Unknown)
-		}
-		if treeDigest(t, root) != before {
-			t.Fatal("review mutated repository")
-		}
-	})
-	t.Run("RGV-V0-014 gate absence only from a complete read", func(t *testing.T) {
-		root, base := guidanceOverCapFixture(t)
-		out, _ := guidanceRead(t, root, "review", base)
-		advice := out.Review.Affected.Advice
-		for _, unknown := range advice.Unknown {
-			if strings.HasPrefix(unknown, "NO_REPOSITORY_GATE_DECLARED") {
-				t.Fatalf("gate absence claimed from a capped inventory: %v", advice.Unknown)
-			}
-		}
-		if !declaresMandatoryCheck(affectedChecksOf(advice.Checks)) {
-			t.Fatalf("declared Makefile gate missing: %+v", advice.Checks)
-		}
-	})
-	t.Run("RGV-V0-013 within-cap review keeps the immutable snapshot plan", func(t *testing.T) {
-		root, base := guidanceFixture(t)
-		guidanceWrite(t, root, "cmd/demo/main.go", "package main\n// Feature: greeting\nfunc main() {println(4)}\n")
-		guidanceGit(t, root, "commit", "-qam", "within-cap target")
-		out, _ := guidanceRead(t, root, "review", base)
-		if out.Omissions["inventory"] != 0 || out.Omissions["unread-sources"] != 0 {
-			t.Fatalf("fixture is not within the cap: %v", out.Omissions)
-		}
-		if strings.Contains(strings.Join(out.Unknown, "\n"), guidanceAffectedFallback(base)) {
-			t.Fatal("within-cap review left the immutable snapshot path")
-		}
-		if len(out.Review.Affected.Plan.Selected) == 0 {
-			t.Fatal("within-cap review lost its selection")
-		}
-	})
-}
-
-// AFP-V0-930 (V1-3147): the within-cap snapshot plan goes through the same
-// planning tail as `corvint affected --base`, so an edit of one key of the
-// read-scope declaration selects only that key's package by declaration, and
-// review.affected stays the affected-plan/1 projection of the standalone plan.
-func TestRepositoryGuidanceSnapshotPlanSharesTheAffectedTail_AFPV0930(t *testing.T) {
-	t.Parallel()
-	root, _ := guidanceFixture(t)
-	scopes := func(lib string) string {
-		return `{"profile":"corvint-test-read-scopes/0","packages":{"cmd/demo":["docs/"],"lib":["` + lib + `"]}}` + "\n"
-	}
-	guidanceWrite(t, root, "lib/lib.go", "package lib\n\n// Value is read by tests.\nconst Value = 1\n")
-	guidanceWrite(t, root, "lib/lib_test.go", "package lib\nimport \"testing\"\nfunc TestValue(t *testing.T) {}\n")
-	guidanceWrite(t, root, affected.ReadScopesPath, scopes("docs/"))
-	guidanceGit(t, root, "add", "-f", ".")
-	guidanceGit(t, root, "commit", "-qm", "declare")
-	base := guidanceGit(t, root, "rev-parse", "HEAD")
-	guidanceWrite(t, root, affected.ReadScopesPath, scopes("spec/"))
-	guidanceGit(t, root, "add", "-f", affected.ReadScopesPath)
-	guidanceGit(t, root, "commit", "-qm", "rescope lib")
-	out, raw := guidanceRead(t, root, "review", base)
-	if strings.Contains(strings.Join(out.Unknown, "\n"), guidanceAffectedFallback(base)) {
-		t.Fatal("within-cap review left the immutable snapshot path")
-	}
-	actual, err := compileAffected(context.Background(), affectedInvocation{Root: root, Base: base})
-	if err != nil {
-		t.Fatal(err)
-	}
-	var declared []string
-	for _, selection := range out.Review.Affected.Plan.Selected {
-		if selection.Witness.Kind == affected.WitnessDeclaredReadScope {
-			declared = append(declared, selection.UnitID)
-		}
-	}
-	if want := []string{"go:example.test/demo/lib"}; !reflect.DeepEqual(declared, want) {
-		t.Fatalf("snapshot review selected %v by declaration, want %v", declared, want)
-	}
-	assertReviewAffectedResolves(t, root, base, out, raw, actual)
-}
-
-// assertReviewAffectedResolves checks RGV-V0-015: review.affected is the
-// affected-plan/1 projection of the planned receipt, byte-equal to the
-// default `affected --base` document, it carries no full exclusion or test
-// list, and review.affectedFull names the command whose stdout has the digest.
-func assertReviewAffectedResolves(t *testing.T, root, base string, out guidanceReceipt, raw []byte, actual affectedReceipt) {
-	t.Helper()
-	want, err := compactAffected(actual)
-	if err != nil {
-		t.Fatal(err)
-	}
-	wantRaw, _ := json.Marshal(want)
-	composedRaw, _ := json.Marshal(out.Review.Affected)
-	if !bytes.Equal(wantRaw, composedRaw) || out.Review.Affected.Profile != affectedCompactProfile {
-		t.Fatalf("review.affected is not the affected-plan/1 projection:\n%s\n%s", wantRaw, composedRaw)
-	}
-	var stdout, stderr bytes.Buffer
-	argv := out.Review.AffectedFull.Argv
-	if len(argv) != 5 || argv[0] != "corvint" || !reflect.DeepEqual(argv[1:], []string{"affected", "--base", base, "--full"}) {
-		t.Fatalf("affectedFull argv %v", argv)
-	}
-	if code := runContext(context.Background(), append([]string{"--root", root}, argv[1:]...), strings.NewReader(""), &stdout, &stderr); code != 0 {
-		t.Fatalf("affectedFull command exit %d: %s", code, stderr.String())
-	}
-	sum := sha256.Sum256(bytes.TrimSuffix(stdout.Bytes(), []byte("\n")))
-	if out.Review.AffectedFull.Digest != guidanceAffectedFullDigestPrefix+hex.EncodeToString(sum[:]) {
-		t.Fatalf("affectedFull digest %s does not match the --full stdout", out.Review.AffectedFull.Digest)
-	}
-	stdout.Reset()
-	if code := runContext(context.Background(), []string{"--root", root, "affected", "--base", base}, strings.NewReader(""), &stdout, &stderr); code != 0 || !bytes.Equal(bytes.TrimSuffix(stdout.Bytes(), []byte("\n")), mustCanonical(t, out.Review.Affected)) {
-		t.Fatalf("review.affected differs from the default affected document: %s", stderr.String())
-	}
-	if bytes.Contains(raw, []byte(`"tests":["`)) || bytes.Contains(raw, []byte(`"excluded":[`)) {
-		t.Fatalf("review embeds a full test or exclusion list: %s", raw)
-	}
-}
-
-func mustCanonical(t *testing.T, value any) []byte {
-	t.Helper()
-	encoded, err := gokernel.CanonicalJSON(value)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return encoded
-}
-
-func affectedChecksOf(checks []affectedCompactCheck) []affectedCheck {
-	out := make([]affectedCheck, 0, len(checks))
-	for _, check := range checks {
-		out = append(out, affectedCheck{Command: check.Command, Kind: check.Kind, Reason: check.Reason, Source: check.Source})
-	}
-	return out
-}
-
-// TestGuidanceReviewRefusesUntrackedDirt is RGV-V0-002: review refuses untracked and tracked
-// dirt and names the path (the untracked-tolerating overview and features are cut, decision 0597).
-func TestGuidanceReviewRefusesUntrackedDirt(t *testing.T) {
-	t.Parallel()
-	root, base := guidanceFixture(t)
-	guidanceWrite(t, root, ".claude/settings.local.json", "{}\n")
-	if _, err := compileGuidance(context.Background(), guidanceInvocation{Root: root, Command: "review", Base: base, MaxRefs: 32}, nil); err == nil || !strings.Contains(err.Error(), ".claude/settings.local.json") {
-		t.Fatalf("review accepted untracked dirt: %v", err)
-	}
-	if err := os.Remove(filepath.Join(root, ".claude/settings.local.json")); err != nil {
-		t.Fatal(err)
-	}
-	guidanceWrite(t, root, "go.mod", "module example.test/dirty\n")
-	if _, err := compileGuidance(context.Background(), guidanceInvocation{Root: root, Command: "review", Base: base, MaxRefs: 32}, nil); err == nil || !strings.Contains(err.Error(), `M "go.mod"`) {
-		t.Fatalf("tracked change accepted: %v", err)
-	}
 }

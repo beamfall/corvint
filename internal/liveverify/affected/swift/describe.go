@@ -12,6 +12,7 @@ import (
 	"path"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -277,11 +278,24 @@ func parseDescribed(output []byte, packageDirectory string, known map[string]boo
 			return nil, nil, nil, false
 		}
 		dependencies := append(append([]string{}, target.TargetDependencies...), target.ProductDependencies...)
-		targets = append(targets, packageTarget{kind: kind, name: target.Name, path: target.Path, dependencies: dependencies})
+		var declared []declaredDependency
+		for _, name := range target.TargetDependencies {
+			declared = append(declared, declaredDependency{name: name})
+		}
+		for _, name := range target.ProductDependencies {
+			// describe names no package.
+			declared = append(declared, declaredDependency{name: name, product: true})
+		}
+		targets = append(targets, packageTarget{kind: kind, name: target.Name, path: target.Path, dependencies: dependencies, declared: declared})
 		files[target.Name] = uniqueSorted(targetFiles)
 	}
 	products := map[string][]string{}
 	for _, product := range described.Products {
+		for index := range targets {
+			if slices.Contains(product.Targets, targets[index].name) {
+				targets[index].products = append(targets[index].products, product.Name)
+			}
+		}
 		if _, executable := product.Type["executable"]; !executable {
 			continue
 		}

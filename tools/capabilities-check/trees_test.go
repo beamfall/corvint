@@ -50,8 +50,16 @@ func TestCAPV0047RepositoryCommandTreesMatchDispatch(t *testing.T) {
 
 func checkB2CoreRoutes(nodes []clitree.Node) error {
 	// LEV-V1-001 adds a topic and its only writing verb to the 50 B2 routes.
-	var lineEvidence []string
+	// AGT-V1-003, AGT-V1-004 and AGT-V1-009 add the agent topic and its three verbs.
+	// The GitHub Action specification adds the ci topic and its four verbs.
+	var lineEvidence, agent, ci []string
 	for _, node := range nodes {
+		if len(node.Path) > 0 && node.Path[0] == "agent" {
+			agent = append(agent, strings.Join(node.Path, " "))
+		}
+		if len(node.Path) > 0 && node.Path[0] == "ci" {
+			ci = append(ci, strings.Join(node.Path, " "))
+		}
 		if len(node.Path) > 0 && node.Path[0] == "line-evidence" {
 			lineEvidence = append(lineEvidence, strings.Join(node.Path, " "))
 		}
@@ -60,8 +68,16 @@ func checkB2CoreRoutes(nodes []clitree.Node) error {
 	if !slices.Equal(lineEvidence, []string{"line-evidence", "line-evidence refresh"}) {
 		return fmt.Errorf("unexpected line-evidence routes: %q", lineEvidence)
 	}
-	if count := len(nodes) - len(lineEvidence); count != 50 {
-		return fmt.Errorf("corvint tree has %d nodes outside line-evidence, want exactly 50 retained by B2", count)
+	slices.Sort(agent)
+	if !slices.Equal(agent, []string{"agent", "agent doctor", "agent hook", "agent manifest"}) {
+		return fmt.Errorf("unexpected agent routes: %q", agent)
+	}
+	slices.Sort(ci)
+	if !slices.Equal(ci, []string{"ci", "ci manifest", "ci plan", "ci shadow-report", "ci summary"}) {
+		return fmt.Errorf("unexpected ci routes: %q", ci)
+	}
+	if count := len(nodes) - len(lineEvidence) - len(agent) - len(ci); count != 50 {
+		return fmt.Errorf("corvint tree has %d nodes outside line-evidence, agent and ci, want exactly 50 retained by B2", count)
 	}
 	return nil
 }

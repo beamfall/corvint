@@ -217,27 +217,31 @@ type finding struct {
 }
 
 // rootLocator names the first test-file literal of a package that locates the
-// repository root, as file:line and the quoted literal (V1-3234). A token the
-// AFP-V0-021 lexicon read outside a string literal is named by the line of its
-// first occurrence.
+// repository root, as file:line and the quoted literal (V1-3234). A literal on
+// a line carrying //corvint:fixture-path is not a root locator (V1-5287). A
+// token the AFP-V0-021 lexicon read outside a string literal is named by the
+// line of its first occurrence.
 func rootLocator(files []string, bodies [][]byte, tokens [][]string) string {
 	scan := tempRootScan{tokens: map[string][]string{}}
+	hasMarkers := make([]bool, len(files))
 	for index, name := range files {
 		fileSet, file, err := parseFile(name, bodies[index])
 		if err != nil {
 			continue
 		}
+		lines := fixtureMarkerLines(fileSet, file)
+		hasMarkers[index] = len(lines) > 0
 		found := ""
 		ast.Inspect(file, func(node ast.Node) bool {
 			literal, ok := node.(*ast.BasicLit)
 			if !ok || literal.Kind != token.STRING || found != "" {
 				return found == ""
 			}
-			values, err := scan.literalTokens(literal.Value)
-			if err != nil {
+			if isFixtureMarked(fileSet, lines, literal) {
 				return true
 			}
-			if locatesRoot([][]string{values}) {
+			values, err := scan.literalTokens(literal.Value)
+			if err != nil || locatesRoot([][]string{values}) {
 				found = fmt.Sprintf("%s:%d holds %s", name, fileSet.Position(literal.Pos()).Line, literal.Value)
 			}
 			return found == ""
@@ -247,6 +251,9 @@ func rootLocator(files []string, bodies [][]byte, tokens [][]string) string {
 		}
 	}
 	for index, name := range files {
+		if hasMarkers[index] {
+			continue
+		}
 		for _, value := range tokens[index] {
 			if locatesRoot([][]string{{value}}) {
 				line := 1 + bytes.Count(bodies[index][:max(0, bytes.Index(bodies[index], []byte(value)))], []byte("\n"))
@@ -1298,13 +1305,14 @@ func checkUnit(root string, unit affected.Unit, paths map[string]bool, recorded 
 		result.findings = append(result.findings, part.findings...)
 		result.used = append(result.used, part.used...)
 	}
-	fromRoot := locatesRoot(tokens)
 	rootedBy := ""
-	if fromRoot {
+	if locatesRoot(tokens) {
 		rootedBy = rootLocator(unit.Tests, bodies, tokens)
-	} else if climb := rootClimb(unit.Tests, bodies, directory); climb != "" {
-		fromRoot, rootedBy = true, climb
 	}
+	if rootedBy == "" {
+		rootedBy = rootClimb(unit.Tests, bodies, directory)
+	}
+	fromRoot := rootedBy != ""
 	exempt, err := tempRootOnly(unit.Tests, bodies)
 	if err != nil {
 		return unitResult{err: err}

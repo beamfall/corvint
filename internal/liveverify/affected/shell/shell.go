@@ -16,11 +16,14 @@ package shell
 
 import (
 	"context"
+	"maps"
 	"path"
 	"regexp"
 	"slices"
 	"sort"
+	"strconv"
 	"strings"
+	"sync"
 	"unicode/utf8"
 
 	"github.com/Beamfall/corvint/internal/liveverify/affected"
@@ -177,6 +180,7 @@ func (language Language) UnitsSource(root *affected.Source) (affected.Result, er
 	}
 	frontier, built, toolchainOnly := map[string]bool{}, map[string]computedNames{}, map[string]bool{}
 	units := make([]affected.Unit, 0, len(files))
+	sources := map[string]bool{}
 	for _, relative := range files {
 		unit := affected.Unit{ID: "shell:" + relative}
 		body, readErr := root.Read(relative)
@@ -192,12 +196,25 @@ func (language Language) UnitsSource(root *affected.Source) (affected.Result, er
 			units = append(units, foreignFrontier(unit, len(foreign) > 0))
 			continue
 		}
-		unit, names, dynamic := observe(relative, string(body), known)
+		unit, names, dynamic := observeSourced(relative, string(body), known, sources, false)
 		toolchainOnly[relative] = !dynamic
 		if !names.empty() {
 			built[relative] = names
 		}
 		units = append(units, foreignFrontier(unit, len(foreign) > 0))
+	}
+	// A file another one sources is read again, for that file may call its
+	// functions (AFP-V0-783).
+	for index, unit := range units {
+		if !sources[unit.ID] {
+			continue
+		}
+		relative := strings.TrimPrefix(unit.ID, "shell:")
+		if body, err := root.Read(relative); err == nil && utf8.Valid(body) {
+			unit, _, dynamic := observeSourced(relative, string(body), known, sources, true)
+			toolchainOnly[relative] = !dynamic
+			units[index] = foreignFrontier(unit, len(foreign) > 0)
+		}
 	}
 	sort.Slice(units, func(left, right int) bool { return units[left].ID < units[right].ID })
 	applyForeignCallers(root, units, built, frontier)
@@ -259,6 +276,12 @@ func foreignFrontier(unit affected.Unit, foreign bool) affected.Unit {
 // builds without a resolvable literal (TSP-V0-960) and whether a source it
 // runs is dynamic, which a toolchain test's UnboundedReads does not show.
 func observe(relative, text string, known map[string]bool) (affected.Unit, computedNames, bool) {
+	return observeSourced(relative, text, known, map[string]bool{}, false)
+}
+
+// observeSourced is observe for a file that another one sources where sourced
+// is set. It adds to sources the ID of each unit the file itself sources.
+func observeSourced(relative, text string, known, sources map[string]bool, sourced bool) (affected.Unit, computedNames, bool) {
 	parsed := parse(text)
 	resolve := newResolver(relative, parsed.commands)
 	resolve.text = text
@@ -273,6 +296,7 @@ func observe(relative, text string, known map[string]bool) (affected.Unit, compu
 		unit.Sources = []string{relative}
 	}
 	edges := map[string]bool{}
+	sourcedHere := map[string]bool{}
 	unitFrontier := map[string]bool{}
 	toolchain, dynamic, treeWalk := false, false, false
 	// contentWalk marks a tree walk that is no admitted name-listing read
@@ -285,15 +309,25 @@ func observe(relative, text string, known map[string]bool) (affected.Unit, compu
 	// source.
 	// It reports whether the target linked a repository script and left
 	// no value unresolved, which walk facts read (AFP-V0-9990).
-	computed := func(target string) bool {
-		if resolve.link(target, nil, known, edges) {
+	// An array member reads the names of its own function (localScopes).
+	current, locals := 0, sync.OnceValues(func() (localScopes, *scope) {
+		found := scopesOf(parsed, values)
+		own := found.values(found.commands(parsed))
+		return found, &scope{resolve: resolve, values: own, placed: placedValues(resolve, own), strings: true}
+	})
+	computed := func(target string, in *scope) bool {
+		if in.resolve.link(target, nil, known, edges) {
 			return true
 		}
+		if current < len(parsed.commands) && memberOpener.MatchString(target) {
+			names, own := locals()
+			target, in = names.word(current, target), own
+		}
 		before := len(edges)
-		unresolved, cut := constructed(target, resolve, values, known, edges, &names)
+		unresolved, cut := in.constructed(target, known, edges, &names)
 		builds = builds || unresolved
 		dynamic = dynamic || cut
-		return len(edges) > before && !unresolved && !cut
+		return len(edges) > before && !unresolved && !cut && !readsUnfixedDefault(target, in.values)
 	}
 	walks := walkFacts{directories: map[string]bool{}}
 	// A here-document that no delimiter line ended is read differently by
@@ -305,7 +339,32 @@ func observe(relative, text string, known map[string]bool) (affected.Unit, compu
 	temp := tempRoots(resolve, parsed, text)
 	privateRoots := rootsWith(resolve, parsed, text, exitGuardedAssignment)
 	commands := parsed.commands
-	for index := 0; index < len(commands); index++ {
+	// scopes holds, for each command, what its names are resolved against.
+	own := &scope{resolve: resolve, values: values, placed: placedValues(resolve, values), temp: temp, privateRoots: privateRoots, strings: true}
+	scopes := make([]*scope, len(commands))
+	for index := range scopes {
+		scopes[index] = own
+	}
+	scan := func(more []command, in *scope) {
+		commands = append(commands, more...)
+		for range more {
+			scopes = append(scopes, in)
+		}
+	}
+	written := writtenScripts{budget: maxWrittenText * len(text)}
+	written.collect(parsed, text, own)
+	for index := 0; ; index++ {
+		if index == len(commands) {
+			// A script the file writes from a here-document and runs is
+			// scanned as the file's own commands (AFP-V0-780).
+			held := written.scan(relative, commands, scopes, loads, scan)
+			dynamic = dynamic || held
+			if index == len(commands) {
+				break
+			}
+		}
+		current = index
+		in := scopes[index]
 		plain := plainWords(commands[index].words)
 		word, args := commandWord(plain)
 		// A wrapper's own option values can hide the command it runs
@@ -319,15 +378,15 @@ func observe(relative, text string, known map[string]bool) (affected.Unit, compu
 			runs = append(runs, invocation{inner, rest})
 		}
 		for _, operand := range wrapperOperands(plain) {
-			resolve.link(operand, nil, known, edges)
+			in.resolve.link(operand, nil, known, edges)
 		}
 		// An interpreter startup name makes the next interpreter read a
 		// file no word names, like a computed source (AFP-V0-9976).
 		if setsStartupName(commands[index].words) {
 			dynamic = true
 		}
-		private := privateDirectory(commands, len(parsed.commands), index, privateRoots)
-		walks.words(commands[index].words, temp)
+		private := privateDirectory(commands, len(parsed.commands), index, in.privateRoots)
+		walks.words(commands[index].words, in.temp)
 		for _, run := range runs {
 			word, args := run.word, run.args
 			linked := false
@@ -337,7 +396,7 @@ func observe(relative, text string, known map[string]bool) (affected.Unit, compu
 			if programFile(word, args) {
 				toolchain = true
 			}
-			if gitWalksTree(plain, word, args, privateRoots, private) {
+			if gitWalksTree(plain, word, args, in.privateRoots, private) {
 				// A git walk is no name-listing read (AFP-V0-9961).
 				treeWalk = true
 				contentWalk = true
@@ -347,43 +406,67 @@ func observe(relative, text string, known map[string]bool) (affected.Unit, compu
 				// A source no literal, fresh directory or checked host guard resolves is dynamic,
 				// an environment-named one (`. "$ENVFILE"`) included: nothing in
 				// the file bounds what the caller's value names (AFP-V0-2953).
-				if len(args) == 0 || !resolve.link(unquote(args[0]), nil, known, edges) && !freshDirectorySource(resolve, parsed, text, index, unquote(args[0])) && !hostEnvironmentSource(resolve, parsed, text, index) {
+				if len(args) == 0 || !in.resolve.link(unquote(args[0]), nil, known, sourcedHere) && !freshDirectorySource(resolve, parsed, text, index, unquote(args[0])) && !hostEnvironmentSource(resolve, parsed, text, index) {
 					dynamic = true
 				}
 			case word == "load" && loads:
-				if len(args) == 0 || !resolve.link(unquote(args[0]), []string{"", ".bash"}, known, edges) {
+				if len(args) == 0 || !in.resolve.link(unquote(args[0]), []string{"", ".bash"}, known, sourcedHere) {
 					dynamic = true
 				}
-			case shells[word]:
+			case runsShell(word, in):
+				if strings.ContainsAny(word, "/$") {
+					linked = computed(word, in)
+				}
+				call := readShell(word, args, in)
 				// A command string's commands are scanned as the file's own.
-				if script, ok := commandString(args); ok {
-					inner := parse(script)
-					commands = append(commands, inner.commands...)
+				for _, raw := range call.strings {
+					script, _, _, certain := quoteRemoved(raw, false)
+					dynamic = dynamic || !certain
+					inner, nested := parse(script), in.inString()
+					scan(inner.commands, nested)
+					written.collect(inner, "", nested)
 					// A here-document no delimiter ends holds the file as
 					// in its own text (AFP-V0-9971).
 					dynamic = dynamic || inner.incomplete
-					if index < len(parsed.commands) && strings.ContainsAny(script, "$`") {
+					if in.strings && strings.ContainsAny(script, "$`") {
 						// A command string held in a variable is scanned for each
 						// value the file gives it (AFP-V0-553).
 						// A value bound that cut the list may have dropped a
 						// command string that runs a script, so the unit is then
 						// a dynamic source (AFP-V0-3147).
-						scanned, cut := commandStrings(script, values)
-						commands = append(commands, scanned...)
+						scanned, cut := commandStrings(script, in.values)
+						if located := in.resolve.located(script); in.placed != nil || located != script {
+							more, _ := commandStrings(located, in.placedValues())
+							scanned = append(scanned, more...)
+						}
+						for _, inner := range scanned {
+							scan(inner.commands, nested)
+							written.collect(inner, "", nested)
+						}
 						dynamic = dynamic || cut
 					}
 				}
-				for _, target := range invokedScripts(word, args) {
-					computed(unquote(target))
+				for _, target := range call.targets {
+					computed(unquote(target), in)
+				}
+				if call.input {
+					// `bash <script/x.sh` runs the file.
+					words := commands[index].words
+					for at, word := range words {
+						if word == redirect && at+1 < len(words) {
+							computed(unquote(words[at+1]), in)
+						}
+					}
 				}
 			case strings.Contains(word, "/") || strings.HasPrefix(word, "$"):
-				linked = computed(word)
+				linked = computed(word, in)
 			}
-			walks.observe(word, args, temp, linked)
-			if isToolchain(word) && !test {
+			walks.observe(word, args, in.temp, linked)
+			tools := isToolchain(word) && !goDirective(word, args)
+			if tools && !test {
 				walks.hold(OpaqueToolchain)
 			}
-			if isToolchain(word) && (bypassesFunctions(commands[index].words) || !shadowed(parsed, word, index)) {
+			if tools && (bypassesFunctions(commands[index].words) || !shadowed(parsed, word, index)) {
 				toolchain = true
 			}
 			if walksTree(word, args) {
@@ -397,8 +480,11 @@ func observe(relative, text string, known map[string]bool) (affected.Unit, compu
 	}
 	firstLine, _, _ := strings.Cut(text, "\n")
 	listings := nameListingAdmitted(parsed, firstLine, test)
+	maps.Copy(edges, sourcedHere)
+	maps.Copy(sources, sourcedHere)
 	delete(edges, unit.ID)
 	unit.Imports = sortedKeys(edges)
+	unit.UnprovenImports = len(edges) != 0
 	if builds && !test {
 		// What runs the script it builds is unmodelled (TSP-V0-960), so the
 		// caller keeps the frontier, bearing as the foreign one does
@@ -425,7 +511,14 @@ func observe(relative, text string, known map[string]bool) (affected.Unit, compu
 		unit.UnboundedNamesOnly = listings && !contentWalk
 	}
 	unit.PlacesFileNames = placesFileNames(commands, len(parsed.commands), resolve.placement(test && !strings.HasSuffix(relative, ".bats")))
-	tokens, globs, listed := pathTokens(parsed, temp, test, !redefinesUtilities(parsed, text), listings)
+	tokens, globs, listed, held := pathTokens(parsed, values, temp, test, !redefinesUtilities(parsed, text), listings, sourced || !executesAtTopLevel(parsed.commands))
+	if held && unit.UnboundedReads == "" {
+		// A path the file changes in a way the model does not work out may
+		// name any file (AFP-V0-783).
+		dynamic = true
+		unit.UnboundedReads = UnboundedDynamicSource
+		unit.LocatesRoot = !test
+	}
 	unit.PathGlobs = sortedKeys(globs)
 	if len(tokens)+len(globs) > maxPathTokens {
 		unit.PathGlobs = nil
@@ -848,57 +941,65 @@ var functionBypassPrefixes = map[string]bool{
 }
 
 // shells are the interpreters whose script argument is an invocation edge.
-var shells = map[string]bool{"bash": true, "sh": true, "zsh": true, "ksh": true, "dash": true, "bats": true}
-
-// commandString returns the operand of an interpreter's `-c` option.
-func commandString(args []string) (string, bool) {
-	for index, arg := range args {
-		if unquote(arg) == "-c" && index+1 < len(args) {
-			return unquote(args[index+1]), true
-		}
-	}
-	return "", false
-}
+var shells = map[string]bool{"bash": true, "sh": true, "zsh": true, "ksh": true, "dash": true, "bats": true,
+	"ash": true, "rbash": true, "mksh": true, "ksh93": true, "yash": true}
 
 // commandStrings parses each value of a computed command string. A part the
 // file does not fix stays a computed name, so it never reads as a literal.
-// It reports whether a value bound cut the list (AFP-V0-3147).
-func commandStrings(script string, values map[string][]string) ([]command, bool) {
+// It reports whether a value bound cut the list (AFP-V0-3147). Expansion
+// replaces a command substitution or a dollar quote inside a value by a
+// computed name, although the inner shell runs or reads that text, so a value
+// holding one is also parsed as written (AFP-V0-9971).
+func commandStrings(text string, values map[string][]string) ([]script, bool) {
 	var cut bool
-	var out []command
-	for _, value := range expand(script, values, 0, &cut) {
+	var out []script
+	for _, value := range expand(text, values, 0, &cut) {
 		parsed := parse(strings.ReplaceAll(value, wildcard, "$_"))
-		out = append(out, parsed.commands...)
+		out = append(out, parsed)
 		// An incomplete here-document in a value holds the file as a cut
 		// bound does (AFP-V0-9971).
 		cut = cut || parsed.incomplete
 	}
+	seen := map[string]bool{}
+	for names := referencedNames(text); len(names) != 0; names = names[1:] {
+		if seen[names[0]] {
+			continue
+		}
+		seen[names[0]] = true
+		for _, value := range values[names[0]] {
+			names = append(names, referencedNames(value)...)
+			if strings.Contains(value, wildcard) {
+				cut = true
+			}
+			if innerSyntax.MatchString(value) {
+				parsed := parse(value)
+				out = append(out, parsed)
+				cut = cut || parsed.incomplete
+			}
+		}
+	}
 	return out, cut
 }
 
-// invokedScripts lists an interpreter command's script operands: the first
-// operand of a shell, or every operand of bats. `-c` names a command string,
-// not a script.
-func invokedScripts(word string, args []string) []string {
-	var targets []string
-	for index := 0; index < len(args); index++ {
-		value := unquote(args[index])
-		if value == "-c" {
-			return nil
-		}
-		if value == "-o" || value == "-O" || value == "+o" || value == "+O" {
-			index++
-			continue
-		}
-		if strings.HasPrefix(value, "-") || strings.HasPrefix(value, "+") {
-			continue
-		}
-		targets = append(targets, args[index])
-		if word != "bats" {
-			break
-		}
+// innerSyntax matches value text that expand folds into a computed name but a
+// shell given the value reads as commands, quotes or a plain `$`.
+var innerSyntax = regexp.MustCompile("`|\\$[^A-Za-z_{]|\\$$|\\$\\{[A-Za-z0-9_]*[^}A-Za-z0-9_]")
+
+var nameReference = regexp.MustCompile(`\$\{?[!#]?([A-Za-z_][A-Za-z0-9_]*)`)
+
+// referencedNames lists the variables text expands.
+func referencedNames(text string) []string {
+	var names []string
+	for _, match := range nameReference.FindAllStringSubmatch(text, -1) {
+		names = append(names, match[1])
 	}
-	return targets
+	return names
+}
+
+// goDirective reports a `go` line of a go.mod a here-document writes
+// (`go 1.27`): the go command has no such subcommand, so the line runs nothing.
+func goDirective(word string, args []string) bool {
+	return word == "go" && len(args) != 0 && args[0] != "" && args[0][0] >= '0' && args[0][0] <= '9'
 }
 
 func isToolchain(word string) bool {
@@ -992,8 +1093,9 @@ func inTestDirectory(relative string) bool {
 	return false
 }
 
-// assignment matches a shell variable assignment word.
-var assignment = regexp.MustCompile(`^([A-Za-z_][A-Za-z0-9_]*)(\[[^]]*\])?(\+?)=`)
+// assignment matches a shell variable assignment word. A subscript may hold
+// two more levels of brackets, as in `a[${#a[@]}]=`.
+var assignment = regexp.MustCompile(`^([A-Za-z_][A-Za-z0-9_]*)(\[[^]]*\]|\[(?:[^][]|\[(?:[^][]|\[[^][]*\])*\])*\])?(\+?)=`)
 
 // declarers take assignments as operands.
 var declarers = map[string]bool{"local": true, "export": true, "readonly": true, "declare": true, "typeset": true}
@@ -1009,6 +1111,8 @@ type resolver struct {
 	conflicting map[string]bool
 	// text is the file's text, for the whole-word checks of AFP-V0-2954.
 	text string
+	// onlyAssigned remembers the answer of that check for each name.
+	onlyAssigned map[string]bool
 	// plainAt holds, for each name, the index of a command that is that
 	// name's assignment alone (TSP-V0-004).
 	plainAt   map[string]int
@@ -1016,6 +1120,9 @@ type resolver struct {
 	// noZero refuses `$0` forms, which name the running script rather than
 	// this file when it is sourced or run by bats.
 	noZero bool
+	// written refuses every form that names the running script: the text is
+	// a script this file writes elsewhere (AFP-V0-781).
+	written bool
 }
 
 func newResolver(relative string, commands []command) *resolver {
@@ -1023,7 +1130,7 @@ func newResolver(relative string, commands []command) *resolver {
 	if directory == "." {
 		directory = ""
 	}
-	r := &resolver{directory: directory, values: map[string]string{}, counts: map[string]int{}, conflicting: map[string]bool{}, plainAt: map[string]int{}, resolving: map[string]bool{}}
+	r := &resolver{directory: directory, values: map[string]string{}, counts: map[string]int{}, conflicting: map[string]bool{}, onlyAssigned: map[string]bool{}, plainAt: map[string]int{}, resolving: map[string]bool{}}
 	for at, cmd := range commands {
 		words := plainWords(cmd.words)
 		declaring := false
@@ -1158,7 +1265,7 @@ func (r *resolver) base(target string, depth int) (string, string, bool) {
 	}
 	for _, form := range directoryForms {
 		if strings.HasPrefix(target, form) && !nameContinues(target[len(form):], form) {
-			if r.noZero && strings.HasPrefix(form, "${0") {
+			if r.written || r.noZero && strings.HasPrefix(form, "${0") {
 				return "", "", false
 			}
 			return r.directory, target[len(form):], true
@@ -1269,7 +1376,7 @@ func (r *resolver) substituted(inner string, depth int) (string, bool) {
 // or through realpath or readlink.
 func (r *resolver) scriptPath(text string, depth int) bool {
 	if scriptPaths[text] {
-		return !r.noZero || (text != "$0" && text != "${0}")
+		return !r.written && (!r.noZero || text != "$0" && text != "${0}")
 	}
 	inner, rest, ok := substitution(text)
 	if !ok || rest != "" || depth > 8 {
@@ -1358,20 +1465,138 @@ func unquote(word string) string {
 	if !strings.ContainsAny(word, `'"\`) {
 		return word
 	}
+	value, _, _, _ := quoteRemoved(word, false)
+	return value
+}
+
+// quoteRemoved removes syntactic quotes and escapes and decodes `$'...'`. In
+// delimiter mode it stops at an unquoted metacharacter. An uncertain spelling
+// must hold the script.
+func quoteRemoved(text string, delimiter bool) (value string, consumed int, quoted, certain bool) {
 	var out strings.Builder
-	for index := 0; index < len(word); index++ {
-		switch word[index] {
-		case '\'', '"':
-		case '\\':
-			if index+1 < len(word) {
-				index++
-				out.WriteByte(word[index])
+	var quote byte
+	certain = true
+	i := 0
+	for i < len(text) {
+		c := text[i]
+		if delimiter && quote == 0 && strings.IndexByte(" \t\n;&|<>()", c) >= 0 {
+			break
+		}
+		i++
+		if delimiter && quote != '\'' && (c == '`' || c == '$' && i < len(text) && strings.IndexByte("({[", text[i]) >= 0) {
+			// An expansion keeps the blanks and operators inside it, and the
+			// delimiter line spells it in a way shells disagree on.
+			certain = false
+		}
+		switch {
+		case quote != 0 && c == quote:
+			quote = 0
+		case quote == 0 && c == '$' && i < len(text) && text[i] == '\'':
+			decoded, length, exact := ansiQuoted(text[i+1:])
+			out.WriteString(decoded)
+			i += 1 + length
+			quoted = true
+			// A shell without `$'...'` reads another delimiter.
+			certain = certain && exact && !delimiter
+		case quote == 0 && c == '$' && i < len(text) && text[i] == '"':
+			quote, quoted = '"', true
+			i++
+			// Locale translation and shell dialect can change the delimiter.
+			certain = certain && !delimiter
+		case quote == 0 && (c == '\'' || c == '"'):
+			quote, quoted = c, true
+		case c == '\\' && quote != '\'' && i < len(text):
+			next := text[i]
+			if quote == '"' && strings.IndexByte("$`\"\\\n", next) < 0 {
+				out.WriteByte(c)
+				continue
+			}
+			i++
+			if next != '\n' {
+				quoted = true
+				out.WriteByte(next)
 			}
 		default:
-			out.WriteByte(word[index])
+			out.WriteByte(c)
 		}
 	}
-	return out.String()
+	return out.String(), i, quoted, certain && quote == 0
+}
+
+// ansiEscapes are the one-letter escapes of `$'...'`.
+var ansiEscapes = map[byte]byte{
+	'a': '\a', 'b': '\b', 'e': 0x1b, 'E': 0x1b, 'f': '\f', 'n': '\n', 'r': '\r',
+	't': '\t', 'v': '\v', '\\': '\\', '\'': '\'', '"': '"', '?': '?',
+}
+
+// ansiQuoted decodes the text after `$'` up to its closing quote as bash
+// does. It returns the value, the bytes read with the closing quote, and
+// whether the value is certain: a NUL cuts the string, a `\c` or `\x{` escape
+// is not decoded here, and an unclosed string has no value.
+func ansiQuoted(text string) (value string, length int, certain bool) {
+	var out strings.Builder
+	certain = true
+	for i := 0; i < len(text); {
+		c := text[i]
+		i++
+		if c == '\'' {
+			return out.String(), i, certain
+		}
+		if c != '\\' || i == len(text) {
+			out.WriteByte(c)
+			continue
+		}
+		next := text[i]
+		if plain, ok := ansiEscapes[next]; ok {
+			out.WriteByte(plain)
+			i++
+			continue
+		}
+		digits, base, most := i+1, 16, 0
+		switch {
+		case next >= '0' && next <= '7':
+			digits, base, most = i, 8, 3
+		case next == 'x':
+			most = 2
+		case next == 'u':
+			most = 4
+		case next == 'U':
+			most = 8
+		}
+		end := digits
+		for end < len(text) && end < digits+most {
+			if _, err := strconv.ParseUint(text[end:end+1], base, 8); err != nil {
+				break
+			}
+			end++
+		}
+		if end == digits {
+			// An escape bash does not know keeps its backslash. `\c` and
+			// `\x{` have readings this decoder does not model.
+			certain = certain && next != 'c' && next != 'x'
+			out.WriteByte(c)
+			out.WriteByte(next)
+			i++
+			continue
+		}
+		code, _ := strconv.ParseUint(text[digits:end], base, 32)
+		if next == 'u' || next == 'U' {
+			// A value that is no rune reads as U+FFFD and is uncertain.
+			value := utf8.RuneError
+			if code <= utf8.MaxRune {
+				value = rune(code)
+			}
+			certain = certain && code != 0 && code <= utf8.MaxRune && utf8.ValidRune(value)
+			out.WriteRune(value)
+		} else {
+			// bash keeps the low byte of an octal escape.
+			low := byte(code & 0xff)
+			certain = certain && low != 0
+			out.WriteByte(low)
+		}
+		i = end
+	}
+	return out.String(), len(text), false
 }
 
 // Path tokens use the AFP-V0-012 lexicon after expansions are blanked; a token
@@ -1384,7 +1609,7 @@ var (
 )
 
 // maxValueWordDepth bounds how deep valueWords follows a value word inside a
-// value word. A deeper word keeps the tokens of the blanked text only.
+// value word. unjoinedValueWords reads a deeper word.
 const maxValueWordDepth = affected.MaxValueWordDepth
 
 // valueWords finds, by brace matching, the value-supplying parameter
@@ -1570,13 +1795,7 @@ func underTempRoot(value string, roots map[string]bool) bool {
 // place. The rule only adds tokens: no text it rewrites replaces the text it
 // was given.
 func lexValueWords(text string, depth int, add func(token string)) {
-	blanked := func(text string) {
-		for _, token := range pathToken.FindAllString(expansion.ReplaceAllString(text, " "), -1) {
-			if pathShaped(token) {
-				add(token)
-			}
-		}
-	}
+	blanked := func(text string) { addPathTokens(text, add) }
 	blanked(text)
 	if depth == 0 || !strings.Contains(text, "${") {
 		return
@@ -1589,6 +1808,42 @@ func lexValueWords(text string, depth int, add func(token string)) {
 		blanked(joined)
 	}
 }
+
+// addPathTokens calls add with every path-shaped token of the blanked text.
+func addPathTokens(text string, add func(token string)) {
+	for _, token := range pathToken.FindAllString(expansion.ReplaceAllString(text, " "), -1) {
+		if pathShaped(token) {
+			add(token)
+		}
+	}
+}
+
+// unjoinedValueWords calls add with the tokens of every default of text that
+// lexValueWords leaves unread: one nested deeper than its bound, and one of
+// an indirect, special or subscripted parameter (AFP-V0-783). The text is
+// read once with every default joined in place and once with every opener
+// blanked, which leaves each default alone; both are linear in the text.
+func unjoinedValueWords(text string, add func(token string)) {
+	if !strings.Contains(text, "${") {
+		return
+	}
+	_, joined := valueWords(text, maxValueWordDepth)
+	if !affected.HoldsValueWord(joined) && !valueOpener.MatchString(joined) {
+		return
+	}
+	addPathTokens(affected.JoinEveryValueWord(text), add)
+	addPathTokens(valueOpener.ReplaceAllString(text, " "), add)
+}
+
+// valueParameter is any parameter: a name, a positional or
+// special one, or an indirect or subscripted name.
+const valueParameter = `!?(?:[A-Za-z0-9_]+|[@*#?$!-])` + valueSubscript + `?`
+
+// valueSubscript is a subscript with at most two further levels of brackets.
+const valueSubscript = `(?:\[(?:[^][]|\[(?:[^][]|\[[^][]*\])*\])*\])`
+
+// valueOpener matches a value-supplying expansion through its operator.
+var valueOpener = regexp.MustCompile(`\$\{` + valueParameter + `:?[-=+]`)
 
 // pathTokens lists a file's AFP-V0-012 path tokens. A literal path that
 // follows the expansion of a temp root (tempRoots) names a file below a
@@ -1607,7 +1862,11 @@ func lexValueWords(text string, depth int, add func(token string)) {
 // this file; when a function, alias, hash, enable or PATH assignment may make
 // them run something else, readWords drops none of their operands
 // (AFP-V0-9977).
-func pathTokens(parsed script, temp map[string]bool, test, utilities, listings bool) (map[string]bool, map[string]bool, map[string]bool) {
+//
+// unknown reports a word that may name a file (opens) and changes a path the
+// file gives in a way the model does not work out (changedReads). sourced
+// reports that another file may call the functions of this one.
+func pathTokens(parsed script, values map[string][]string, temp map[string]bool, test, utilities, listings, sourced bool) (paths, pathGlobs, listed map[string]bool, unknown bool) {
 	tokens, globs := map[string]bool{}, map[string]bool{}
 	content, names := map[string]bool{}, map[string]bool{}
 	held := content
@@ -1621,12 +1880,29 @@ func pathTokens(parsed script, temp map[string]bool, test, utilities, listings b
 				return " "
 			})
 		}
-		lexValueWords(text, maxValueWordDepth, func(token string) {
+		hold := func(token string) {
 			tokens[token] = true
 			held[token] = true
-		})
+		}
+		lexValueWords(text, maxValueWordDepth, hold)
+		unjoinedValueWords(text, hold)
 	}
+	scopes := scopesOf(parsed, values)
+	scoped := parsed
+	scoped.commands = scopes.commands(parsed)
+	values = settledValues(joinedLists(scopes.values(scoped.commands)))
+	assigned := assignedNames(scoped, sourced)
+	reads := changedReads{values: values, changing: changingNames(values), alone: map[string]changedWord{}, budget: new(int)}
+	*reads.budget = maxReachedTexts
+	reads.keys = slices.ContainsFunc(scoped.commands, func(cmd command) bool {
+		return slices.ContainsFunc(cmd.words, func(word string) bool {
+			key := memberKey.FindStringSubmatch(word)
+			return key != nil && reads.changes(unquote(key[1]))
+		})
+	})
+	changedWords := map[string]changedWord{}
 	for index, cmd := range parsed.commands {
+		opens := assigned.opens(index)
 		// An admitted name-only command with no glob among its words holds
 		// name-listing reads; every other command holds content reads.
 		held = content
@@ -1673,6 +1949,19 @@ func pathTokens(parsed script, temp map[string]bool, test, utilities, listings b
 			// Matched names can feed derived reads (for example, replacing
 			// _test.sh with .tsv), so the glob cannot replace broad tokens.
 			add(word)
+			if !tempRootedWord(word, temp) {
+				word := scopes.word(index, word)
+				changed, read := changedWords[word]
+				if !read {
+					changed = reads.tokens(word)
+					changedWords[word] = changed
+				}
+				for _, token := range changed.tokens {
+					tokens[token] = true
+					held[token] = true
+				}
+				unknown = unknown || changed.unknown && opens(word)
+			}
 		}
 	}
 	held = content
@@ -1682,7 +1971,7 @@ func pathTokens(parsed script, temp map[string]bool, test, utilities, listings b
 	for token := range content {
 		delete(names, token)
 	}
-	return tokens, globs, names
+	return tokens, globs, names, unknown
 }
 
 // globDirectory returns the literal directory components of a literalPathGlob

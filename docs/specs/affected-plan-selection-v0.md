@@ -54,6 +54,8 @@ V1-4281) adds AFP-V0-2400 to AFP-V0-2406 here for the same reason; see build-log
 `2026-11-03-selbugs-selection-correctness`.
 Lane
 fr-scripts (2026-11-04; V1-4532, V1-4512) adds AFP-V0-2540 to AFP-V0-2542 here for the same reason.
+Lane rc5-adopt (2026-12-22; V1-5800, V1-5801) adds AFP-V0-900 to AFP-V0-908 here
+for the same reason; see build-log entry `2026-12-22-rc5-adopt`.
 Lane gcr-w20 (2026-11-01; V1-3912) adds AFP-V0-920
 here for the same reason; see build-log entry `2026-11-01-gcr-w20`.
 Lane selaudit (2026-11-06; the selection audit, build-log entry `2026-11-06-selection-audit`) adds
@@ -319,10 +321,14 @@ measure. None of them drops a unit the change can reach.
   directory are not named. A helper's operands are not named, for the reason AFP-V0-9129
   gives; AFP-V0-9993 reads its walk directories instead.
 - **AFP-V0-9992:** (proposed 2026-11-11; delivery experimental; V1-5191)
-  A dirty path MUST be an admitted deletion, raising no `UNINDEXED_SOURCE_PATH`, when the shell
-  plugin is its only claimant, it has a file suffix, no unit owns it, it is absent from the
-  checkout the graph was observed from, it lies outside every directory the shell plugin does
-  not observe, and the checkout is not sparse. A path present on disk, an extensionless path
+  A dirty path MUST be an admitted deletion, raising no `UNINDEXED_SOURCE_PATH`, when the
+  shell plugin is its only claimant, it has a file suffix,
+  no unit owns it, it is absent from the observed checkout, it lies outside every directory
+  the shell plugin does not observe, the checkout is not sparse, and its change status is
+  deleted or unknown. An unknown status (a plan with no base) proves nothing, so the observed
+  absence decides. A path the change added, modified or changed the type of, a path present on
+  disk,
+  an extensionless path
   (the plugin claims extensionless files under script directories by location alone), a
   second claimant, an unobserved directory, a sparse checkout and a graph with no disk root
   MUST keep the entry. The admitted path MUST stay unowned for frontier rules (AFP-V0-2749), so
@@ -338,7 +344,8 @@ measure. None of them drops a unit the change can reach.
   be an observer. A Go unit is not one: its lone token component names a directory at any depth
   under rule (c) already (AFP-V0-2203). The relation is closed: the AFP-V0-9990 constructs are
   the only ways a shell unit's walk is unresolved, and each makes the unit an observer of every
-  deleted script.
+  deleted script. Other plugins outside Go and shell need not report computed script names.
+  Every such unit whose declared read scope permits the path MUST be treated as an observer.
 - **AFP-V0-9994:** (proposed 2026-11-11; delivery experimental; V1-5191)
   The planner MUST select every observer of an admitted deleted shell script that no other
   rule reached, with the witness kind `DELETED_SCRIPT_OBSERVER` naming the smallest such path,
@@ -362,8 +369,17 @@ measure. None of them drops a unit the change can reach.
   a graph built with the shell plugin, the plan MUST then carry the unknown
   `LANGUAGE_FRONTIER` `shell:symlink-target:<path>` for each dirty path that is one of those
   links, lies below one, or equals or lies below the repository path a link resolves to. A
-  target resolves lexically against the link's directory and then through further links of the
-  tree; a target outside the repository resolves to no path; a target that cannot be read, or
+  relative target MUST also match under ASCII case folding. Two components that both hold
+  non-ASCII bytes MUST be taken as one name, because filesystem normalization is unknown. A
+  component with non-ASCII bytes and one without MUST be taken as one name when the ASCII
+  characters of the first, case folded, appear in the second in the same order: a character
+  past ASCII may be ignored or fold to any letters (`straße` and `STRASSE`). Each comparison
+  respects directory boundaries. A path component that names a link only under such another
+  spelling MUST resolve the target to the repository root, because the file system decides
+  whether the link is followed, and a dirty path MUST lie below a link under the same
+  comparison. A target resolves lexically against the link's directory and
+  then through further links of the tree. A target outside the repository resolves to no path.
+  A target that cannot be read, or
   whose resolution passes through more than 40 links, resolves to the repository root. When
   the links cannot be listed (no measured commit, a Git failure, or a listing that reaches the
   8 MiB status bound), a plan with a dirty path MUST carry `shell:symlink-inventory-unknown`
@@ -906,13 +922,15 @@ protocol, changing digest bytes, and broadening the session unknown allowlist.
   profiles are unchanged (AFU-V1-024).
 - **AFP-V0-2487:** (experimental under the owner's standing lane auto-accept (2026-10-11);
   V1-1189; amended under the owner's standing auto-accept, 2026-11-04, V1-4472,
-  TSP-V0-7305; amended under the owner's standing auto-accept, 2026-11-05, self-review repair) `corvint affected --fail-fast-order` MUST add an `order` member to the compact plan.
+  TSP-V0-7305; amended under the owner's standing auto-accept, 2026-11-05, self-review repair;
+  receipt names amended by owner acceptance 2026-12-22) `corvint affected --fail-fast-order` MUST add an `order` member to the compact plan.
   `order.key` is `["recent-local-failure", "plan-order"]`. `order.units` lists every
   `plan.selected` unit once, as `{unitId, recentFailure, planIndex}`: units with a recent local
   failure first, each group in `plan.selected` order. That order is already AFP-V0-007's: via
   length, then proximity, then unit id. `order.failures` names the evidence. Its `receipts` list
-  holds each `corvint test` receipt read from `<git-dir>/corvint/test-run.json` and
-  `test-run.<n>.json`, at most 64: probe the newest 64 mtime-ordered candidates (ties by name),
+  holds each `corvint test` receipt read from `<git-dir>/corvint/test-run.json`,
+  `test-run.<n>.json`, `test-run.<runner>.json` and `test-run.<runner>.<n>.json` (GHA-V1-005; a
+  word that is no known runner or language is not a receipt name), at most 64: probe the newest 64 mtime-ordered candidates (ties by name),
   plus the unsharded `test-run.json` when outside that prefix. Retain the newest 64 of that pool
   by valid RFC3339Nano `completedAt` from bounded 64 KiB headers, with mtime fallback and name
   as tie breaker. List retained receipts in name order. At most 65 headers are probed; no
@@ -1269,6 +1287,19 @@ outside every other read of `main_test.go`. The two requirements below replace t
   bearing entry or edited declaration. `declaration-compat-check` SHALL accept the trees file's
   string/object value alternatives, reject unknown object members and preserve top-level checks.
 
+- **AFP-V0-3306:** (accepted 2026-12-23 by the owner; V1-5528; delivery experimental; amends
+  AFP-V0-3300) `corvint affected --worktree --path PATH` SHALL judge the content predicate of a
+  tree on PATH's content at HEAD and in the worktree, also when PATH has no uncommitted change.
+  PATH names a path and not a change, so equal listings (AFP-V0-3301) and an equal trees
+  declaration (AFP-V0-3304) SHALL NOT exclude a reader: those readers stay selected as before.
+  When a content predicate cannot be judged on a planned path, the reader SHALL stay selected and
+  the plan SHALL print `READ_SCOPE_PREDICATE_NOT_EVALUATED` with the path, the reader, the tree
+  and the reason. Paths that share a reader, a tree and a reason share one line, which names the
+  first path and counts the others.
+  Known limit: the comparison starts at HEAD. A change that is already committed is judged on its
+  new content only, so a reader that only the old content matched is not selected. Use
+  `--base REVISION` to compare with the content before the commit.
+
 - **AFP-V0-3304:** (experimental; owner-requested V1-5174) When the trees declaration
   is dirty, selection SHALL compare each Go unit's parsed package/tree entries at the immutable
   comparison commit (explicit base, otherwise HEAD) with the planned tree. Added, removed or
@@ -1415,6 +1446,103 @@ outside every other read of `main_test.go`. The two requirements below replace t
   (`CHANGE_REACHES_PACKAGE_INITIALIZATION`), 151 units as before. The fallback is the real reach:
   `Build` reaches `nonGoImpactUnknowns`, whose `dialect.LookupImpact` runs the registered code
   lines, which run `flowWordBefore`; a registration rule could at most select 147.
+
+- **AFP-V0-900:** (accepted 2026-12-23 by the owner; V1-5800; delivery experimental; amends AFP-V0-008) In a tree
+  whose root holds neither a `go.mod` nor a `go.work` and that has no nested module, and no directory
+  above the root holds either file, every Go file is outside every module. The Go plugin SHALL then
+  record `go:module-path-unresolved` on each such package, not on the whole language: the entry
+  makes a plan `UNKNOWN` when the plan reaches that package (its source, a file it embeds or reads,
+  or a path a build constraint hides), and a change to another language keeps its own scope. The
+  directories above the root are those of its path as given and of its real path. A manifest that
+  exists and cannot be read, names no module or is a symbolic link to nothing, a `go.work`, a nested
+  module, a lookup that fails, and a source that has nothing above it to look up (a Git tree) are
+  not absence: each keeps the language-wide entry. Each lookup above the root is an input of the
+  graph cache, so a manifest that appears there later invalidates the entry. A Go file under
+  `testdata` is no package and no gap, as the go command ignores it.
+
+Non-goals: finding the repository the file is copied into, and trees with a nested module but no
+root one, whose nested imports are judged against observed module paths that do not exist there.
+Failure mode: a package that reads paths the plugin cannot bound still bears on every change.
+Acceptance: `TestAFPV0900GoFileOutsideEveryModuleGapsOnlyItsOwnPlans`,
+`TestAFPV0900TestdataGoFileIsNoGapWithoutAModule`, `TestAFPV0900ManifestAboveTheRootKeepsTheGap`,
+`TestAFPV0900ManifestAboveTheRootInvalidatesTheCache`. Rollback: raise the language-wide entry
+whenever the root module path is unread.
+
+- **AFP-V0-901:** (accepted 2026-12-23 by the owner; V1-5800; delivery experimental; amends AFP-V0-003 and
+  STR-V0-069) `corvint test` SHALL leave a package of AFP-V0-900 out of the full Go universe and name
+  it on an `EXCLUDED` line, because `go list ./...` lists no package there, so the full Go run cannot
+  include it. It SHALL stay in the universe, which plans the full Go fallback, when the plan selects
+  it, when the change touches a `go.mod` or `go.work`, and when `go env GO111MODULE`, run in the root
+  with the declared Go environment, prints a value other than `on` or fails. That value covers Go's
+  own configuration file; an empty value is module mode. `provider.go.state` SHALL be
+  `MODULE_PATH_UNRESOLVED` when the plan selects such a package, and SHALL NOT be otherwise.
+
+Non-goals: running the package's tests. Failure mode: the exclusion is stated, never silent.
+Acceptance: `TestAFPV0901ForeignChangeLeavesAModulelessGoTestOut`,
+`TestAFPV0901ReachedModulelessGoTestStaysFull`, `TestAFPV0901ModuleModeIsTheGoCommandsAnswer`,
+`TestAFPV0901ManifestAboveTheRepositoryStaysFull`. Rollback: return every graph package from
+`testGoUniverse`.
+
+- **AFP-V0-902:** (accepted 2026-12-23 by the owner; V1-5801; delivery experimental; amends TJAA-V0-001) The
+  TypeScript plugin SHALL read a `.d.mts` or `.d.cts` file and SHALL NOT raise
+  `typescript:unparsed-source` for it when the file is valid UTF-8 and its import scan completes
+  with no import, re-export, reference or AMD dependency directive, module augmentation, computed
+  load, glob or module mock. Such a file names no module in any form listed above. Every other
+  `.mts` or `.cts` file SHALL keep the entry. The file stays unowned, so a change to it is still
+  `UNOWNED_DIRTY_PATH`.
+- **AFP-V0-903:** (accepted 2026-12-23 by the owner; V1-5801; delivery experimental; amends TJAA-V0-005) In a
+  `.jsx` or `.tsx` source the TypeScript plugin SHALL read an apostrophe as JSX text, and not as the
+  start of a string, only when all of these hold: it directly follows a word that is no keyword a
+  string may follow; the nearest of `<`, `>`, `{` and `}` before it is `>` or `}`, and after it `<`
+  or `{`; and no loading, glob or mocking word (`import`, `require`, `createRequire`, `glob`, a word
+  that holds `mock` or `Mock`, `requireActual` and its kin) follows it anywhere in the source. Every
+  scan of the source SHALL then read the literals after it in place, so a path literal there stays a
+  path token. One quote that fails a condition SHALL keep `typescript:unparsed-source` for the
+  source, and so SHALL another token that AFP-V0-905 refuses, before or after the apostrophe.
+- **AFP-V0-904:** (accepted 2026-12-23 by the owner; V1-5801; delivery experimental; amends TJAA-V0-005) A
+  relative import whose specifier ends in `.json`, with no query or fragment, SHALL resolve when the
+  repository walk lists a file of exactly that name, no ignored-path hold excludes it and its
+  candidate paths are certified. The importer's path token for that file (TJAA-V0-126) is the edge,
+  so a change to the file selects every test that reaches the importer; the file itself stays
+  unowned and its change `UNOWNED_DIRTY_PATH`. A missing file, a name that differs in case, a path
+  outside the repository and any other data file SHALL keep `typescript:relative-import-unresolved`.
+- **AFP-V0-905:** (accepted 2026-12-23 by the owner; V1-5801; delivery experimental; amends TJAA-V0-005) The
+  delimiters of a comment, string, template or regular expression mean nothing in JSX text, so
+  `<p>https://x.example {load('gen/g.go')}</p>` holds a call and no comment. In a `.jsx`, `.tsx`,
+  `.js`, `.mjs` or `.cjs` source the TypeScript plugin SHALL raise `typescript:unparsed-source` for
+  a comment, string, template chunk or regular expression that may start in JSX text and may hold
+  code. It may start in JSX text when the nearest of `<`, `>`, `{` and `}` before it is `>` or `}`
+  and it lies between the first opening and the last closing tag of one name, both read from the
+  raw text. It may hold code when, from its first `<` or `{`, it has a loading, glob or mocking
+  word, a quote, unbalanced braces, or a slash or a tag after which its end could be read
+  differently. The path tokens of such a source SHALL be those of its whole text; this also applies
+  to a `.ts` source with such a token, which gets no entry. When the plugin cannot tell, it SHALL
+  keep the entry: a comment or string inside the range of an element that only quotes a tag or
+  braces raises it too. The plugin SHALL raise the same entry for such a source when a quoted
+  attribute value may have a backslash directly before its first matching quote (`title="C:\"`):
+  JSX ends the value there, but the comment scan reads an escaped quote and is out of phase after
+  it. It SHALL read the raw text for this and leave out only a quote that has no `<` before it, that
+  follows neither a comment nor a `=` that ends no `==` or `!=`, or whose value is followed by
+  something that cannot stand in a tag, so a JavaScript string such as `x = 'a\'b'` raises nothing.
+  For such a source AFP-V0-903 SHALL NOT clear an apostrophe, and the path tokens SHALL be those of
+  the whole text. A `.ts` source holds no JSX and is not checked for it.
+
+- **AFP-V0-906:** (accepted 2026-12-23 by the owner; V1-5800; delivery experimental; amends AFP-V0-008) The
+  sentence of AFP-V0-008 that a listed module whose path cannot be read is
+  `go:module-path-unresolved` SHALL gain the exception that in a tree with no module at all the
+  entry is recorded per package (AFP-V0-900).
+- **AFP-V0-907:** (accepted 2026-12-23 by the owner; V1-5801; delivery experimental; amends TJAA-V0-001) The
+  sentence of TJAA-V0-001 that an observed `.mts` or `.cts` file raises `typescript:unparsed-source`
+  SHALL gain one exception, a `.d.mts` or `.d.cts` file proven to name no module (AFP-V0-902).
+- **AFP-V0-908:** (accepted 2026-12-23 by the owner; V1-5801; delivery experimental; amends TJAA-V0-005) The
+  sentences of TJAA-V0-005 on relative edges and on quoted tokens SHALL gain one exception each: the
+  walked `.json` file AFP-V0-904 resolves, and the apostrophe AFP-V0-903 proves to be JSX text.
+
+Non-goals: a JSX parser, an edge to a data file, and turning `SLF-V1-006` on. Failure mode: an
+unproven source keeps its entry and the plan stays `UNKNOWN`. Acceptance: the tests in
+`source_proofs_afpv0902_test.go` and `jsx_text_afpv0905_test.go`, and `TestAFPV0902WebProjectPlan`.
+Rollback: remove the three calls in `typescript.go` for AFP-V0-902 to AFP-V0-904; AFP-V0-905 only
+widens.
 
 - **AFP-V0-920:** (experimental under the owner's standing lane auto-accept, 2026-10-11; V1-3912)
   When `corvint affected` cannot create a scratch directory under the temporary directory (a full
@@ -3260,8 +3388,9 @@ Copied from the OpenSpec change `hub-read-scopes`; the build log entry
 Intent (lane bin-w32 friction, 2026-11-02; lane affread charter, 2026-11-11; V1-4321): the
 default `corvint affected` stdout is one canonical JSON line (AFP-V0-003, AFP-V0-398) that measured
 255,266 bytes for this repository's `main~1` plan, so an agent reading its terminal could not see
-the verdict without a JSON tool. AFP-V0-872's `--summary` is opt-in. The stdout bytes stay pinned by
-AFP-V0-003, AFP-V0-398 and RGV-V0-015, so the headline goes to stderr.
+the verdict without a JSON tool. AFP-V0-872's `--summary` is opt-in. RGV-V0-015 is
+retired in [`repository-guidance-v0.md`](repository-guidance-v0.md). AFP-V0-003 and AFP-V0-398 still
+pin the stdout bytes, so the headline stays on stderr. (Amended 2026-12-23 by the owner (V1-5837).)
 
 - **AFP-V0-3642:** (proposed; experimental under the owner's standing lane auto-accept
   (2026-10-11); V1-4321) When `corvint affected` writes the compact `affected-plan/1` JSON plan
@@ -3313,11 +3442,61 @@ in build-log entry `docs/build-log/2026-11-11-shellwalk.md`.
   whose body ends at the first empty line (after leading tabs are stripped for `<<-`), read as
   data like any other body; its lines SHALL NOT be lexed as commands. Only a missing delimiter
   word opens none. An ANSI-C or locale quoted delimiter (`<<$'EOF'`, `<<$"EOF"`) SHALL end at its
-  decoded spelling, as in bash: NOT_DONE (fix round 2). The delimiter keeps the base derivation
-  (`$EOF`), which is exact for `<<'$''EOF'`, `<<"$"'EOF'` and `<<\$'EOF'` (both shells end at a
-  `$EOF` line); a `<<$'EOF'` body ends only at a later `$EOF` line or the end of the text, which
-  the end-of-file rule below holds, so only a file that also holds a later `$EOF` line reads the
-  commands between as data, as on the base. Inside a command substitution, a body line that starts with the
+  decoded spelling for a plain quoted string. Only an unquoted, unescaped dollar introduces
+  these forms. The plan MUST hold when dialect, locale or escape decoding is uncertain, and
+  when an unquoted delimiter holds a command, parameter or arithmetic expansion.
+  A quote inside the other quote kind is literal. Only a syntactically active backslash
+  escapes the next byte. A shift inside arithmetic commands, expansions or quoted operands
+  of `let` MUST NOT open a here-document. An ambiguous shift or redirection MUST hold the file.
+  A plain arithmetic command that holds a shift (`((x<<2))`, or one in `if`, `while` or `for`)
+  also holds the file, because adjacent subshells start the same way, and so does a shift in an
+  array subscript or in the old `$[` form. A word SHALL open a subscript only where a shell
+  accepts an assignment: before the command word, and never as the operand of a redirection
+  (`2>err[`). A subscript or a `$[` expression that holds a newline or an unquoted `;`, `&` or
+  `|`, or that nothing closes, MUST hold the file, because a shell that reads none there runs
+  the rest as commands. An arithmetic expansion that closes with `))` does not hold for its shift,
+  unless the expression also holds a single quote or a newline.
+  A backslash-newline MUST be removed before operators, words and delimiters are recognised, and
+  in a here-document body whose delimiter is unquoted before its lines are compared, but not where
+  a quote keeps it. Double quotes, comments and command substitutions inside an array value, a
+  subscript, an arithmetic expression or a `${` operand MUST be read as such, and one that nothing
+  closes MUST hold the file. A process substitution MUST be read as commands in a `[[` test too,
+  and an empty one MUST hold the file, because bash drops it. A single quote or `$'` is a quote in
+  an array value, a `${` pattern (`#`, `%`, `/`) and an unquoted `${` default. In an arithmetic
+  expression, a subscript or a `${name:offset}` bash runs a substitution between such quotes, and
+  dash does in `$((`, so a quoted span in arithmetic or a subscript that holds `$`, a backquote, a
+  backslash, a double quote or a bracket of any kind MUST hold the file. In an offset, in a `${`
+  default inside double quotes and in a here-document body, its `${` operands included, they are
+  text, so a substitution after one is read. An assignment whose subscript cannot be matched (more
+  than two further levels of brackets, or a quoted `]`) MUST hold the file. An unquoted `${`
+  expansion MUST hold the file when its text, quotes removed and nested expansions dropped, holds
+  the word `.` or `source` after a blank or one of `-=+/?` and before a blank, or ends with that
+  word where the expansion starts a command (`${x:-. ./a.sh}`, `${S:-source} "$X"`), and when its
+  quotes cannot be decoded.
+  `${ command; }` and `${| command; }` MUST hold the file.
+  No other computed command is detected. These forms resolve as if they sourced or ran nothing:
+  a command name held in a variable or printed by a substitution (`$D "$X"`, `$(echo .) "$X"`);
+  a source or run command after an expansion that leaves no word (`${x/} . "$X"`, and
+  `$e bash ./x.sh` with `$e` empty); a script name joined to such an expansion
+  (`bash sourced.sh$x`); text that a builtin reads again (`eval`, a `trap` handler,
+  `let 'a[$(. ./x.sh)]=1'`, `declare 'a[$(. ./x.sh)]=1'`, or a variable with such text that
+  arithmetic expands); `coproc`; a command string built
+  by an array, `printf -v`, `read`, `+=` or `$1`; and a script that a shell reads from standard
+  input, a device or a process substitution (`. /dev/stdin <./x.sh`, `source <(cat ./x.sh)`),
+  except a here-document that AFP-V0-780 scans.
+  Forms of one shell are excluded too: in dash an alias of `.` (`alias z=.`), a `[[` that holds
+  `&` (`[[ a & . "$X" ]]`) and a `$'` string with an escaped quote, which dash ends there; in
+  bash 3.2 a file that ends in a backslash with no newline (`. ./x.sh\`).
+  A command string MUST be read after quote removal, `$'` escapes decoded; one whose
+  decoding is uncertain MUST hold the file. A variable that a command string
+  expands MUST also be read as written when its value holds a backquote, a `$` that starts no
+  plain name or a `${` operator.
+  Splitting a file into commands MUST cost work in proportion to its size; the bound covers the
+  lexer, not the resolution of the commands it returns. It makes at most two readings, each stopped
+  after 64 units a byte plus 4,096 (a unit is a byte read, read again or copied) or at 1,000
+  constructs open at once. A construct that nothing closes ends the first reading, and the second
+  takes its brackets as plain text. A reading that stops MUST hold the file.
+  Inside a command substitution, a body line that starts with the
   delimiter and whose rest holds the unbalanced `)` SHALL end the body, its rest lexed as the
   shell text that closes the substitution (bash ends `$(cat <<''` at the `)` line and
   `$(cat <<EOF` at `EOF)`). A here-document that no delimiter line ends, one so cut, one whose
@@ -3388,6 +3567,126 @@ in build-log entry `docs/build-log/2026-11-11-shellwalk.md`.
   `mkdir`, `command`, `builtin` or `exec`, runs any `alias`, `hash` or `enable` command, or
   assigns `PATH`, every operand of those commands SHALL stay a read word. A `>` or `>|` target is
   still dropped, since the shell truncates it before the command runs.
+
+### Scripts a file writes from a here-document (lane rc5-missed, 2026-12-22; V1-5013)
+
+- **AFP-V0-780:** (accepted 2026-12-23 by the owner; delivery experimental; V1-5013)
+  When a shell file may run a script that it writes from a here-document
+  (`cat >run.sh <<EOF`, then `bash run.sh`), the plugin SHALL scan every here-document of that
+  file as commands, in addition to reading it as data, so the body's commands add the edges,
+  holds and frontiers that the file's own commands would. The file may run one when a name it
+  writes may be a name it runs or sources, or when a shell reads its standard input
+  (`bash <<EOF`, `cat <<EOF | bash`) or a command string whose first text is not fixed. Written
+  names are the targets of every redirection, the operands of the command that reads the
+  here-document, and the operands of `tee`, `cp`, `mv`, `ln`, `install`, `dd` and `rsync`. Names
+  are compared by last component only. A computed or globbed part matches any text, so a wholly
+  computed name meets every name. Devices and descriptor numbers are no names. A bare command
+  word counts only when a written name equals it. A here-document that a `python`, `node`,
+  `ruby` or `perl` command reads as its program, or whose `#!` line names no shell, is not
+  scanned.
+- **AFP-V0-781:** (accepted 2026-12-23 by the owner; delivery experimental; V1-5013)
+  The commands of a here-document whose delimiter is quoted, or whose text escapes a `$` or a
+  backquote, SHALL be resolved against the assignments of the here-document and the values the
+  file gives the same names, a name that only the file assigns taking an unknown value too. No
+  directory form (`$0`, `$BASH_SOURCE`) in the here-document's own text SHALL resolve there,
+  because the written script runs from another place, so a source through one holds the file as
+  `shell:dynamic-source`. A value the file gives a name keeps the directory it has in the file
+  (AFP-V0-787). The commands of any other here-document resolve as the file's own.
+- **AFP-V0-782:** (accepted 2026-12-23 by the owner; delivery experimental; V1-5013)
+  The here-documents scanned for one file SHALL total at most 8 times its size, nested ones
+  counted at each level. Text past that bound, and a scanned here-document that itself holds one
+  no delimiter line ends, SHALL hold the file as `shell:dynamic-source`.
+- **AFP-V0-785:** (accepted 2026-12-23 by the owner; delivery experimental; V1-5013)
+  A here-document that `read -r -d '' NAME` puts in a variable SHALL NOT be scanned under
+  AFP-V0-780 when the file uses the variable only as a program of another language: every use is
+  the quoted operand of `perl -e`, `ruby -e`, `node -e` or `python -c`, in command position, and
+  there is at least one. Any other mention of the name outside a comment, a comment that expands
+  it otherwise, a second operand or another option of `read`, and a `read` inside a command
+  string or a scanned here-document SHALL leave the here-document scanned. The uses of all names
+  SHALL be read in one pass over the file.
+- **AFP-V0-786:** (accepted 2026-12-23 by the owner; delivery experimental; V1-5013)
+  The script a shell runs SHALL be its first operand after its options, where these options take
+  the next word: `-o` and `+o` (an option name), `-O` and `+O`, `--rcfile`, `--init-file` and
+  `--emulate`, and in ksh `-R`. In a cluster (`bash -euo pipefail run.sh`) each `o` and `O` takes
+  one word, in order. ksh and zsh also read the name attached (`-opipefail`), so there the
+  attached and the separate reading both count. The file of `--rcfile`, `--init-file` and `-R` is
+  a run target as well. `-c` in any cluster (`-xc`) makes the first operand a command string, and
+  a shell without an operand, or with `-s`, runs its standard input, so the file of an input
+  redirection is then a run target. A word that starts with an expansion and may hold options or
+  nothing (`bash $flags run.sh`, `bash "${opts[@]}" run.sh`) is both an option and an operand, so
+  the next word stays a target. The rule covers `bash`, `sh`, `dash`, `ash`, `zsh`, `ksh`,
+  `ksh93`, `mksh`, `yash` and `rbash`, also below a directory and through `busybox` and `toybox`.
+- **AFP-V0-787:** (accepted 2026-12-23 by the owner; delivery experimental; V1-5013)
+  In a computed run target and in the values it reads, each directory form of the file (`$0`,
+  `$BASH_SOURCE`, `$(cd "$(dirname "$0")/.." && pwd)`), wherever it stands in the text, SHALL be
+  read as the repository directory it names, and `$PWD` and `$(pwd)` as the repository root. A
+  script written from a here-document inherits these places from the file that writes it, so
+  `"$ROOT/script/x.sh"` in the body links the script whether the body expands `$ROOT` when it is
+  written or when it runs. A directory form of the written script itself (AFP-V0-781) is an
+  unknown part: a target that joins it to the name of an owned script SHALL hold the file as
+  `shell:dynamic-source`.
+- **AFP-V0-788:** (accepted 2026-12-23 by the owner; delivery experimental; V1-5013)
+  An edge from a shell file to a file it runs or sources SHALL select as before, and SHALL be no
+  proof of coverage where AZU-V0-006 carries readers to their callers, since the caller need not
+  check what the other file says. A file that tests reach only over such an edge, or over one of
+  AFP-V0-884, SHALL count as untested there. The list of uncovered files still counts it as
+  reached. The rule covers each run and source the plugin links, whatever its form. The graph
+  cache stores the attribute, so its profile SHALL advance to `corvint-affected-graph-cache/6`
+  (TJAA-V0-1187 advances it to `/7` and AFL-V1-007 to `/9`).
+
+### Defaults of every parameter (lane rc5-missed, 2026-12-22; V1-5655)
+
+- **AFP-V0-783:** (accepted 2026-12-23 by the owner; delivery experimental; V1-5655)
+  The shell plugin SHALL keep, as path tokens, the word of every value-supplying expansion that
+  AZU-V0-8920 leaves unread: one nested deeper than 8, and one of an indirect (`${!X:-P}`),
+  special (`${#:-P}`) or subscripted (`${arr[0]:-P}`) parameter. When the text joined under
+  AZU-V0-8920 still holds such a form, the text is read twice more, with every default joined in
+  place at any depth and with every opener through its operator blanked, which leaves each
+  default alone. Both reads only add tokens. The word of a `?` form stays an error message.
+  When an expansion changes the text of a variable the file sets, so that no literal spells the
+  result, the plugin SHALL keep the results as path tokens. It works out a removal (`${F#P}`,
+  `##`, `%`, `%%`), for every result it may have where part of the value is unknown, a
+  replacement of text without glob syntax, and `${!F}` for the names the file gives `F`. A result
+  it does not work out (a substring, a replacement by pattern, a case change, an `@` operator, an
+  unknown `${!F}`) SHALL hold the file as `shell:dynamic-source` when a word that may open a file
+  takes it and the variable holds a path outside `/dev` and the temporary directory. In a word
+  whose values a bound cut, each expansion that changes text is judged alone. There, and only
+  there, one that ends where a name ends (an array slice, `${L%% *}`, `${A#*=}`, `${D%/}`, a removed
+  quote or blank, a replaced `@NAME@` mark) reads as the plain value, whose names are tokens
+  already. A variable has at most 256 values, and one with more counts as unknown. The words of a
+  file visit at most 65,536 values while its expansions are read alone, and a word past that counts
+  as unknown. A name that every function using it declares local is a variable of each function. A
+  word opens no file when it is an operand of `echo`, `printf`, `exit`, `return`, `true`, `false`,
+  `:`, `mkdir` or `rmdir`, a text comparison of `test` or `[[`, an operand of a function that only
+  passes it to those, or an assignment or `for` list, whose uses of the name count instead. That
+  exception ends when the text goes to a file, a pipe or a substitution, itself or with a block or
+  `exec`, and, for a name, when the file exports it, sources a file or uses `eval`. It also ends
+  in each function whose output goes there, and in each function that one runs. A function named in
+  an argument, in an assigned value or by a word computed in part (`check_$kind`) counts as such a
+  one. In these functions a command sent to `>&2` keeps the exception and passes it to the function
+  it runs, unless the file sends the errors of a function, a block, `exec` or a computed command to
+  a file, a pipe or a descriptor. The functions are told apart only where the text shows each call.
+  The exception ends in every command of a file that defines a function when one that counts is
+  defined twice or has no brace body. It ends in every command, `>&2` or not, when the file sources
+  a file, uses `eval` or `set -a`, is sourced by another shell file, or runs nothing outside its
+  functions but declarations, shell settings, `trap` and sourcing. When a command word is wholly
+  computed (`"$f"`, `"${1:-emit}"`, `"$@"`, `"$(b)"`) or has quotes or a pattern left in it, the
+  exception ends in every function, and in every command if one function is defined twice or has no
+  brace body.
+- **AFP-V0-784:** (accepted 2026-12-23 by the owner; delivery experimental; V1-5655)
+  In a computed run target (TSP-V0-960), the default or alternative of a positional,
+  special, indirect or subscripted parameter SHALL be a value the target may take, beside an
+  unknown one, as a plain name's default is. A target that reads such a default, itself or
+  through a variable, SHALL stay a computed command for the walk facts of AFP-V0-9990, since the
+  parameter may name any other script. A source through such a default keeps the
+  `shell:dynamic-source` hold. Every other expansion form of a name the file sets SHALL be read
+  too: `${F?W}` and `${F:?W}` as the value of `F`, `${F+W}` and `${F=W}` as `W` or that value, a
+  removal and `${!F}` as in AFP-V0-783, an array member or slice as every member, an unquoted
+  value as each of its words, and `$(echo X)`, `$(printf ... X)`, `$(realpath X)`,
+  `$(readlink X)` as `X` or an unknown value. `${F:=W}` also gives `F` the value `W` for later
+  commands, and an assignment after a reserved word (`then F=X`) counts as any other. When the
+  file name of a target stays unknown and comes from text of the file, the file SHALL be held as
+  `shell:dynamic-source`. A name that the file never sets stays outside the model (TSP-V0-960).
 
 ### Command-running environment names and interpreter preload options (lane selwalk1113, 2026-11-13; V1-5217)
 
@@ -4135,6 +4434,34 @@ the base. The startup-name list (AFP-V0-9976) is closed and does not include `PA
 assignment that makes a repository program run under a bare name stays unmodelled, as on the
 base. AFP-V0-9977 does not model a utility's dependence on its written operand's prior existence
 (`mkdir` of an existing path fails), as NSA-V0-016 does not.
+AFP-V0-780 relates names within one file. It does not see a script that another file runs, one
+that a command writes from its operands (`printf ... >run.sh`), one that a written stub
+on `PATH` reaches through another program, a body that `eval`, a `trap`, `ssh` or a container
+runs, or a body that is no shell script. Nor does it see a script written by `echo` or `printf`,
+one that `run-parts`, `parallel bash :::`, `setarch x86_64 bash` or `env -S 'bash -eu'` runs, or
+what `x.sh` uses when `cp script/x.sh y.sh` comes before `bash y.sh`.
+A script that a file names but whose run is not linked still selects the file, and what that script
+uses does not. No run is linked for a script passed to a command string as an operand
+(`bash -c 'bash "$@"' _ script/x.sh`, `bash -c '"$0"' ./script/x.sh`,
+`bash -c 'exec "$1"' _ script/x.sh`), for the command strings of `su -c`, `script -c` and
+`flock l -c`, or for `coproc bash x.sh`. Nor is one linked below a root or directory given by
+`$(git rev-parse --show-toplevel || pwd)`, `$(git -C "$(dirname "$0")" rev-parse --show-toplevel)`,
+`ROOT=${HERE%/*}`, `S=$0; $(dirname "$S")` or `S=$(readlink -f "$0")`, or, where `script/` is not
+the directory of the file itself, by `(cd script && ./a.sh)`.
+AFP-V0-783 and AFP-V0-784 do not see the value a command prints other than `echo`, `printf`,
+`realpath` and `readlink` (`$(sed ... <<<"$F")`, `$(basename ...)`, `$(... | tr ...)`), nor a name
+in a variable the file never sets, which includes `$1` and `${1%.txt}`. A file name that only
+several texts together spell is no path token: `data/$F.json`, `data/${!F}.json`, a brace list
+(`data/{a,b}.json`), and a part given by `declare -n`, `printf -v`, `mapfile`, `set --` or
+`while read ... <<EOF`. The key of an array member is read as a name only where the file expands
+the keys (`${!A[@]}`). The relation covers the whole file, so an unrelated here-document of a file
+that runs any script it writes is scanned too, which only adds. An argument of a message function
+that a captured function calls counts as opened under AFP-V0-783, which only adds too. A file with
+commands outside its functions that only a program of another language, a make recipe or a workflow
+sources is not seen as sourced, so a message its functions print there opens no file.
+No path token names a file whose last component starts with `{`, `%` or a letter outside ASCII
+(`{id}.tsx`, `%5Bid%5D.tsx`), or, in a shell file, with `[`, `(` or `$`. Nor does one name a file
+without a directory whose name holds one of `, = # ! ' & : ;`.
 The command-running list (AFP-V0-9710) is closed: a program that runs a command from another
 environment name, or from a configuration file such as `GIT_CONFIG_GLOBAL` (left out because the
 repository's tests point it at temporary roots), stays unmodelled, as on the base. A bare command
@@ -4246,7 +4573,9 @@ nothing) and `TestAffectedChangeStatusCLI_AFPV09960`, which reads the record fro
 JSON and the text form. The entry is `docs/build-log/2026-11-15-sel1115.md`.
 AFP-V0-9990: `TestShellWalkFacts_AFPV09990` (one row per walker, opacity reason and control)
 and `TestShellWalkFactsTempRoot_AFPV09990`. AFP-V0-9991: `TestShellWalkOperandFragments_AFPV09991`
-and `TestBareOperandListerAcceptance_V15193`. AFP-V0-9992: `TestDeletedShellScriptAdmission_AFPV09992`
+and `TestBareOperandListerAcceptance_V15193`. AFP-V0-9992: `TestShellDeletionRequiresStatus`
+(added, modified and type-changed paths refused; deleted, unknown and no-base ones admitted),
+`TestDeletedShellScriptAdmission_AFPV09992`
 (the admitted deletion and the on-disk, extensionless, sparse, unobserved and second-claimant
 controls) and `TestSeamWidensRatherThanNarrowingOnUnknownInput`, whose shell case now writes the
 new file to disk. AFP-V0-9993: `TestDeletedScriptRelationHelpers_AFPV09993`. AFP-V0-9994:
@@ -4266,18 +4595,50 @@ dash when present and checks the shells read the file the plugin names),
 `x=$(cat <<''\nbody\n)\n. "$X"`, `EOF)`, end of file without the delimiter, an operator on the
 last line or on its substitution's closing line, an escaped ANSI-C delimiter and a command string
 each hold; closed bodies, including one with a `)` in a body line, do not),
-`TestAnsiCQuotedDelimiterWidens_AFPV09971` (undecoded ANSI-C and locale delimiters reach the end
-of the text and hold), `TestQuotedDollarDelimiter_AFPV09971` (`<<'$''EOF'`, `<<"$"'EOF'` and
+`TestAnsiCQuotedDelimiterWidens_AFPV09971` (dollar-quoted delimiters keep the hold),
+`TestQuotedDollarDelimiter_AFPV09971` (`<<'$''EOF'`, `<<"$"'EOF'` and
 `<<\$'EOF'` end at the `$EOF` line and the source after it holds; each failed with the round-1
 decode) and `TestHereDocumentFixturesAgreeWithBash_AFPV09971` (bash runs the source after each
-fixture). AFP-V0-9972 to
+fixture), and `TestShiftAndDelimiterCollision` (later delimiter lookalikes and arithmetic
+shifts preserve the source command). `TestSourceBashRunsHolds_AFPV09971` holds one row per
+script found by a differential run against bash 5.3.9, `TestSourcedByBashAgreesWithBash_AFPV09971`
+runs each row under bash, `TestBracketOutsideAssignmentResolves_AFPV09971` and
+`TestOrdinaryExpansionsDoNotHold_AFPV09971` keep plain brackets and operands from holding,
+`TestReadingCostIsBounded_AFPV09971` counts the work of deeply nested and unclosed text,
+`TestAnsiCommandStringLinks_AFPV09971` checks the scripts a decoded
+command string names, and `TestArithmeticShiftDoesNotHold_AFPV09971` keeps plain arithmetic
+expansions narrow. AFP-V0-9972 to
 AFP-V0-9974 (V1-5217): `TestWalkerOptionValues_AFPV09972`, `TestGitPathOutputWalks_AFPV09973`
-and `TestAwkProgramFiles_AFPV09974`. AFP-V0-9975 to AFP-V0-9977 (V1-5226):
-`TestWrappedCommands_AFPV09975`, `TestInterpreterStartupNames_AFPV09976`,
-`TestWrappedStartupAssignments_AFPV09976` (a startup assignment after `timeout`, `nice`,
-`nohup`, `time`, `exec` or `command`, directly or through `env`),
-`TestMoreInterpreterStartupNames_AFPV09976` and
-`TestRedefinedUtilitiesKeepOperands_AFPV09977`, each in `internal/liveverify/affected/shell`
+and `TestAwkProgramFiles_AFPV09974`. AFP-V0-780 to AFP-V0-782 (V1-5013):
+`TestWrittenScriptSelectsItsJob_AFPV0780`, `TestWrittenScriptForms_AFPV0780`,
+`TestUnrunHereDocumentStaysData_AFPV0780`, `TestWrittenScriptHasItsOwnDirectory_AFPV0781` and
+`TestWrittenScriptBoundsHold_AFPV0782`. AFP-V0-786 and AFP-V0-787 (V1-5013):
+`TestShellOptionsKeepTheScript_AFPV0786`, `TestComputedShellOptions_AFPV0786`,
+`TestShellOptionArgumentIsNoScript_AFPV0786`, `TestWrittenScriptKeepsItsWritersRoot_AFPV0787`,
+`TestDirectoryFormInsideAValue_AFPV0787` and `TestWrittenScriptRunsBesideItself_AFPV0787`.
+AFP-V0-788 (V1-5013): `TestAFPV0788ShellEdgeProvesNoCoverage` in
+`internal/liveverify/affected/languages` (a shell, a TypeScript and a Go reader, each with seven
+forms of run and source).
+AFP-V0-785 (V1-5013): `TestProgramVariablesInOnePass_AFPV0785`,
+`TestProgramVariableStaysData_AFPV0785`, `TestHeavyShEditKeepsShellReaders_V14170` and
+`TestRepositoryScriptsAreBoundedSources_V14283`. AFP-V0-783 and AFP-V0-784 (V1-5655):
+`TestEveryDefaultIsAToken_AFPV0783`, `TestEveryDefaultSelectsItsReader_AFPV0783`,
+`TestUnfixedParameterDefaultIsARunTarget_AFPV0784`,
+`TestSourcedParameterDefaultStaysDynamic_AFPV0784` and
+`TestUnfixedParameterDefaultKeepsTheCommandComputed_AFPV0784`,
+`TestEveryExpansionFormIsReadOrHeld_AFPV0784` (every form, quoted and unquoted, as a program and
+as a file), `TestExpansionFormsHoldNoMore_AFPV0784`, `TestSplitValuesLinkTheirScript_AFPV0784`,
+`TestAssignmentAfterReservedWord_AFPV0784`, `TestArrayCommandReadsItsFunction_AFPV0784`,
+`TestChangedPathIsHeldWhereItIsOpened_AFPV0783`, `TestCutValuesHoldTheirChangedPaths_AFPV0783`,
+`TestCutValueNamesItsFile_AFPV0783`, `TestLongChainOfChangesIsHeld_AFPV0783`,
+`TestCopyCycles_AFPV0784`, `TestManyValuesHideNoChangedPath_AFPV0783`,
+`TestPointersAndKeys_AFPV0783`, `TestLocalNamesAreTheirFunctions_AFPV0783`,
+`TestMessageIsHeldByItsFunction_AFPV0783`, `TestCapturedOutputNamesItsFile_AFPV0783` and
+`TestSpelledCommandsKeepMessages_AFPV0783`. AFP-V0-9975 to
+AFP-V0-9977 (V1-5226): `TestWrappedCommands_AFPV09975`, `TestInterpreterStartupNames_AFPV09976`,
+`TestWrappedStartupAssignments_AFPV09976` (a startup assignment after `timeout`, `nice`, `nohup`,
+`time`, `exec` or `command`, directly or through `env`), `TestMoreInterpreterStartupNames_AFPV09976`
+and `TestRedefinedUtilitiesKeepOperands_AFPV09977`, each in `internal/liveverify/affected/shell`
 with bounded controls. AFP-V0-9710 and AFP-V0-9711 (V1-5217, lane selwalk1113):
 `TestCommandRunningNamesBehindWrappers_AFPV09710` (pager, ssh, editor, askpass and external diff
 commands behind `command env`, `nohup env`, `timeout 5 env` and `sudo -E`, exported and
@@ -4305,7 +4666,9 @@ census of repository tests the git rule holds is
 `make unbounded-readers-check` against `.corvint/unbounded-readers.json`; the lane entry is
 `docs/build-log/2026-11-11-shellwalk.md`.
 AFP-V0-9965: `TestSymlinkOperand_V15368` (one row per V1-5368 case and neighbour; no row
-misses a test), `TestSymlinks_AFPV09965` (the list read from a Git repository: tracked,
+misses a test), `TestSymlinkAliasBeforeClimb_AFPV09965` (a chained link or a dirty path
+that spells a link in another case or Unicode form, or with a letter that folds to two),
+`TestSymlinks_AFPV09965` (the list read from a Git repository: tracked,
 retargeted, deleted, dangling, chained, escaping, absolute and unreadable links, and an
 unlistable commit), `TestSymlinksReenter_AFPV09965` (targets that climb out and re-enter,
 absolute targets through an alias, a `..` after an outside or in-tree link, a dangling
@@ -4351,6 +4714,7 @@ review before promotion. See `docs/build-log/2026-11-08-avdrv.md` for check resu
 | AFP-V0-3302 | `ReadScopeTree.Validate`, `ParseReadScopeTrees` and `readTrees` | `TestTreeScopeSamplesAndReasons_AFP_V0_3302` in `tools/test-read-scopes-check` |
 | AFP-V0-3303 | graph/digest/cache, trees-file inputs and string-only declaration compatibility | `TestTreeScopeCacheAndDeclarationIdentity_AFP_V0_3303`, `TestTreeMetadataValuesKeepStringScopes_AFP_V0_3303`; focused vet and before/after planner measurements in `../build-log/2026-11-08-tree-scope-predicates.md` |
 | AFP-V0-3304 | per-plan parsed trees comparison in `readscope_tree.go`, `scopedReadersOf`, CLI base admission | `TestTreeDeclarationChanges_AFPV03304`, `TestAffectedTreeDeclarationBase_AFPV03304`; declaration-edit measurements in `../build-log/2026-11-08-tree-scope-predicates.md` |
+| AFP-V0-3306 | `WithReadScopeProbeSources` and `UnevaluatedReadScopePredicates` in `readscope_tree.go`, called from `cmd/corvint/affected_readscopes.go` and `affected.go` | `TestUnevaluatedReadScopePredicates_V15528` (`internal/liveverify/affected`), `TestAffectedWorktreePathProbeKeepsUnprovedReaders_V15528` (`cmd/corvint`) |
 | AFP-V0-3305 | conservative declaration endpoint admission | `TestTreeDeclarationChanges_AFPV03304`, `TestTreeDeclarationUnreadable_AFPV03305`, `TestAffectedTreeDeclarationBase_AFPV03304` |
 | AFP-V0-9012 | bounded hidden-directory discovery reused from `claude/selbatch` in `golang/golang.go`; FULL argv, universe and receipt check in `tools/corvint-pr-tests/universe.go`, `main.go`, `run_result.go`; the shard-0 hidden run in `.github/workflows/ci.yml` is pending the separate follow-up `.github` PR (the github-split-check gate refuses a mixed `.github`+code range) | `TestHiddenGoSelection_AFPV09012`, `TestHiddenGoExecution_AFPV09012`, `TestHiddenUnrepresentableNames_AZU_V0_005`, `TestHiddenPackageDirs_AFPV09012`, `TestWriteSortedPackages_AFPV09012` (`--mode packages` output order), `TestFullExecutionHiddenAndSymlinked_AFPV09012`, `TestFullSourceDriftHidden_AFPV09012`, `TestFullShardedRaceOnly_AFPV09012`, `TestShardedSourceDrift_AFPV0022`, `TestContainerRunResult`; the workflow-placement evidence (the `TestAFPV0098SupersetGuardSidecar` subtest "AFP-V0-9012 shard 0 runs hidden packages outside placement", with a race-only package and a discovery-failure case) is pending and lands with that follow-up PR's `ci.yml` change |
 | AFP-V0-9013 | `seed` guards `goReadData` with `unownedUnknown`; existing `fixtureOnlyClaim`, Go selector and session unknown allowlist | `TestUnindexedFixtureSession_AFPV09013` |
@@ -4397,7 +4761,7 @@ review before promotion. See `docs/build-log/2026-11-08-avdrv.md` for check resu
 | AFP-V0-2484 | `mustRunOf` and `Plan.MustRun`; the hook before the selection loop of `selectPlan` | `TestMustRunSurvivesEveryExclusion_AFPV02484` (no dependency path, documentation-only change, empty dirty set control) |
 | AFP-V0-2485 | the tier-0 case of `tierAffectedSelections` (`cmd/corvint/affected_tiers.go`); `MustRun` in `affectedCompactPlan`; the must-run and declared-owner branches of `testGoSlices`, `testDeclaredOwnerReason` (`cmd/corvint/test_slices.go`) | `TestMustRunAndOwnerAreTierZero_AFPV02485` in `cmd/corvint/affected_testselection_test.go`; `TestMustRunUnitRunsWhole_AFPV02485`; `TestDeclaredOwnerUnitRunsWhole_AFPV02485` (undeclared control) |
 | AFP-V0-2486 | the `declared-must-run` reason and the `mustRun` skip of `selected` in `internal/appflows/selection.go` | `TestE2ESafeKeepsMustRunTests_AFPV02486` in `internal/appflows/selection_mustrun_test.go` |
-| AFP-V0-2487 | `affectedFailFastOrder`, `readFailFastReceipts` in `cmd/corvint/affected_order.go`; the `--fail-fast-order` parse and its refusals in `cmd/corvint/affected.go`; `Order` in `affectedCompactReceipt` | `TestFailFastOrderPutsRecentFailuresFirst_AFPV02487`, `TestFailFastOrderKeepsTheMostRecentReceipts_AFPV02487` (the 64 newest by time, ties by name) and `TestFailFastOrderUnlistableDirectoryIsUnreadable_AFPV02487` (absent-directory control) in `cmd/corvint/affected_order_test.go` |
+| AFP-V0-2487 | `affectedFailFastOrder`, `readFailFastReceipts` in `cmd/corvint/affected_order.go`; the `--fail-fast-order` parse and its refusals in `cmd/corvint/affected.go`; `Order` in `affectedCompactReceipt` | `TestFailFastOrderPutsRecentFailuresFirst_AFPV02487`, `TestFailFastOrderKeepsTheMostRecentReceipts_AFPV02487` (the 64 newest by time, ties by name), `TestFailFastOrderReadsRunnerReceipts_AFPV02487` (a `--runner` job's receipt, GHA-V1-005) and `TestFailFastOrderUnlistableDirectoryIsUnreadable_AFPV02487` (absent-directory control) in `cmd/corvint/affected_order_test.go` |
 | AFP-V0-2540 | `droppedDeclarations` and the `likely cause` line of `run` in `tools/unbounded-readers/main.go` | `TestAFPV2540RefusalNamesTheDroppedDeclaration` in `tools/unbounded-readers/main_test.go` (a dropped declaration; controls: a package HEAD never declared, no commit) |
 | AFP-V0-2541 | `droppedUnrecorded`, `droppedDeclarations` and the `dropped` report of `run` in `tools/test-read-scopes-check/main.go` | `TestDroppedDeclarationNamesTheRatchetEntry_AFP_V0_2541` in `tools/test-read-scopes-check/main_test.go` (controls: a package the record lists, no commit) |
 | AFP-V0-2542 | `leafPattern`, `directoryMove` and `packageDirectories` in `internal/liveverify/affected/golang/unbounded.go`, their calls in `observeDirectory` and `pathTokens` (`golang.go`); `leafPattern`, `directoryMove`, `goDirectories`, their calls in `record`, `scanSource` and `indexRepositoryMemo` in `internal/gateselect/readers.go`, and the `movesDirectory` memo field in `scanmemo.go` | `TestLeafPackagePatternParity_AFPV02542` in `internal/gateselect/leaf_pattern_test.go` (both analyzers agree, and a cold and a warm scan memo agree; bounded: a leaf, a data-only subtree, Go files only under `testdata`, a `Dir` set to `"."`; unbounded: a package below, a nested module, an import-path, a climbing, a deep and a wildcard pattern, and a leaf pattern in a package that sets `cmd.Dir` to a `runtime.Caller` root, sets `Dir` in another file or in a composite literal, calls `t.Chdir`, or passes `-C` or a `cd` shell word) and `TestAFPV2542LeafPackagePatternIsNoUnboundedRead` in `tools/unbounded-readers/main_test.go` (a package added below makes the read unbounded again) |
@@ -4405,6 +4769,15 @@ review before promotion. See `docs/build-log/2026-11-08-avdrv.md` for check resu
 | AFP-V0-3011 | the narrowed `internal/jstestprovider`, `internal/mcp/tasksbridge`, `cmd/corvint-go-test-provider` and `tools/flow-guide-check` entries of `.corvint/test-read-scopes.json` and the reasons of `.corvint/test-read-scope-trees.json` | the per-package measurement, confined runs, fault injection and before/after plan counts in `../build-log/2026-11-07-rscope.md` |
 | AFP-V0-3150 | `goListTargets`, `goBuildTargets`, `dependencyDirectories` and `dependencyCovered` in `tools/test-read-scopes-check/main.go` (the closure findings); the generation command in `docs/TEST-READ-SCOPES.md` | `TestClosureDeclarationCannotFallBelowItsClosure_AFP_V0_3150` in `tools/test-read-scopes-check/main_test.go` (a complete closure passes; a dropped entry and a new import of the target each exit 1 naming the directory); the repository fault injection in `../build-log/2026-11-07-rscope.md` |
 | AFP-V0-3151 | the closure entries of the twelve packages in `.corvint/test-read-scopes.json`, the `procgroup.Spec` build in `cmd/corvint-corpus-mcp/binary_unix_test.go`, and the remaining reasons of `.corvint/test-read-scope-trees.json` | `TestClosureReaderIsNotSelectedOutsideItsClosure_AFP_V0_3151` in `tools/test-read-scopes-check/main_test.go`; confined runs and the before/after plans for the `guards.go` and `internal/tasks/journal/` edits in `../build-log/2026-11-07-rscope.md` |
+| AFP-V0-900 | `observeModules`, `moduleAbsent` and the `absent` entry of `observeDirectory` in `internal/liveverify/affected/golang/golang.go`; `OutsideModuleUnit` in `nested.go`; `Source.AbsentAbove` in `internal/liveverify/affected/source.go`; `stampablePath` in `graphcache.go` | `internal/liveverify/affected/golang/outside_module_afpv0900_test.go` TestAFPV0900GoFileOutsideEveryModuleGapsOnlyItsOwnPlans, TestAFPV0900TestdataGoFileIsNoGapWithoutAModule, TestAFPV0900ManifestAboveTheRootKeepsTheGap; `internal/liveverify/affected/manifest_above_afpv0900_test.go` TestAFPV0900ManifestAboveTheRootInvalidatesTheCache, TestAFPV0900AbsentAboveReadsBothPathsOfTheRoot |
+| AFP-V0-901 | `testGoUniverse`, `testKeepsOutsideModule` and `testGoModuleMode` in `cmd/corvint/test.go`; `providerGoProjection`, `providerGoTested` and `graphHasGoUnit` in `cmd/corvint/affected.go` | `cmd/corvint/outside_module_afpv0901_unix_test.go` TestAFPV0901ForeignChangeLeavesAModulelessGoTestOut, TestAFPV0901ReachedModulelessGoTestStaysFull, TestAFPV0901ModuleModeIsTheGoCommandsAnswer, TestAFPV0901ManifestAboveTheRepositoryStaysFull |
+| AFP-V0-902 | `importFreeDeclaration` in `internal/liveverify/affected/typescript/source_proofs.go` | `internal/liveverify/affected/typescript/source_proofs_afpv0902_test.go` TestImportFreeDeclarationFile_AFPV0902, TestWebProjectShapeNarrows_AFPV0902; `cmd/corvint/web_project_afpv0902_unix_test.go` TestAFPV0902WebProjectPlan |
+| AFP-V0-903 | `withoutJSXTextApostrophes` and `jsxTextApostrophe` in `internal/liveverify/affected/typescript/source_proofs.go`; `observe` in `typescript.go` | `internal/liveverify/affected/typescript/source_proofs_afpv0902_test.go` TestJSXTextApostrophe_AFPV0903, TestJSXTextApostropheKeepsLaterPathLiterals_AFPV0903 |
+| AFP-V0-904 | `jsonModuleFiles` in `internal/liveverify/affected/typescript/source_proofs.go`; `buildResult` in `typescript.go` | `internal/liveverify/affected/typescript/source_proofs_afpv0902_test.go` TestJSONImportResolves_AFPV0904, TestUnprovenJSONImportKeepsTheFrontier_AFPV0904 |
+| AFP-V0-905 | `jsxTextRun`, `jsxElements`, `jsxTextHoldsCode` and `jsxAttributeBackslash` in `internal/liveverify/affected/typescript/jsx_text.go`; `stripSource` and `scanImportSites` in `typescript.go`; `pathTokensSkipping` and `sourcePathTokens` in `path_tokens.go` | `internal/liveverify/affected/typescript/jsx_text_afpv0905_test.go` TestJSXTextDelimiterNeverHidesCode_AFPV0905, TestJSXTextTemplateOpeningKeepsItsCall_AFPV0905, TestJSXTextDelimiterHidingALoadKeepsTheEntry_AFPV0905, TestJSXTextDelimiterBeforeTheClosingTag_AFPV0905, TestJSXTextDelimiterInAScript_AFPV0905, TestAttributeEndingInABackslashKeepsTheEntry_AFPV0905, TestJSXAttributeBackslash_AFPV0905, TestInertTokensStayBounded_AFPV0905, TestJSXElements_AFPV0905 |
+| AFP-V0-906 | as AFP-V0-900 | as AFP-V0-900 |
+| AFP-V0-907 | as AFP-V0-902 | as AFP-V0-902 |
+| AFP-V0-908 | as AFP-V0-903 and AFP-V0-904 | as AFP-V0-903 and AFP-V0-904 |
 | AFP-V0-920 | `affectedTempUnavailable` and `auditAffectedChange` in `cmd/corvint/affected_audit.go` | `TestAffectedAuditTempUnavailableNamesTMPDIR_AFPV0920` (a missing `TMPDIR` exits 2 with `temp-unavailable`, the path and the `TMPDIR` advice) |
 | AFP-V0-832 | `affectedDocumentationOnly` and its two checks in `compileAffectedGraph` (`cmd/corvint/affected.go`, `cmd/corvint/affected_freshness.go`); the `--path` paragraph of `corvint help affected` | `TestPathListToleratesDirtyDocumentation_AFP_V0_832` in `cmd/corvint/affected_path_test.go` |
 | AFP-V0-2440 | `unownedUnknown` and `fixtureOnlyClaim` in `internal/liveverify/affected/select.go` | `TestFixtureOnlyClaimIsNoUnindexedSource_AFPV2440` in `internal/liveverify/affected/fixtures_test.go` (two reclassified shapes; five kept: unhosted, indexed below, outside testdata, a Go claim, a second indexing claimant); `TestRubyFixturesOfANewGoPackageAreNoUnindexedSource_V14446` in `internal/liveverify/affected/replay_v14446_test.go` (real plugins; a no-`go.mod` negative control); both fail with the rule disabled; live replay of PR 85 in build log `2026-11-03-mqfix` |
@@ -4694,6 +5067,15 @@ For AFP-V0-9500 and AFP-V0-9501, restore the callers' legacy `Select` and
 and roll back both trusted CI pins together. No receipt migration is needed. Until corpus
 qualification and the separate CI pin/control-plane change land, this contract is experimental;
 no measured CI saving or qualified deployment is claimed.
+
+For AFP-V0-780 to AFP-V0-782, drop the `written.scan` call in `observe` and `written.go`: a
+here-document is then read as data only. For AFP-V0-785, drop the `programVariables` call in
+`collect`, which scans more. For AFP-V0-786, restore the first-operand read of a shell call in
+place of `readShell`; for AFP-V0-787, drop the `located` branches of `constructed` and `observe`.
+For AFP-V0-788, stop setting `UnprovenImports` in `observe`.
+For AFP-V0-783, drop the `unjoinedValueWords` and `changedReads` uses in `pathTokens`; for
+AFP-V0-784, drop the `leadingParameter` branch of `braced` and the `readsUnfixedDefault` term in
+`observe`. No state migrates.
 
 For AFP-V0-9970 to AFP-V0-9977, revert the lane shellwalk commits: restore the carriage return
 to the lexer's blanks and the delimiter trim, `strings.Fields` in `trapAllowed` and `\s` in

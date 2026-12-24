@@ -1,0 +1,115 @@
+{
+  "profile": "proof-repositories-manifest/1",
+  "role": "named",
+  "runner": "rspec",
+  "repository": {
+    "slug": "rubocop/rubocop",
+    "url": "https://github.com/rubocop/rubocop",
+    "sha": "653809ce3e19674a1fa62f91ae24919f476983a6",
+    "commitDate": "2026-12-22"
+  },
+  "lockfiles": [
+    {
+      "path": "Gemfile",
+      "kind": "dependency-manifest",
+      "sha256": "30ec74f2948692a46b2320d1f19d6ee72b126ba94e2d326e356d334793a039bf"
+    },
+    {
+      "path": "rubocop.gemspec",
+      "kind": "dependency-manifest",
+      "sha256": "1d9fbe318a932a48de049358eae098ab29493c12164f6563ed394fbc62a59bb6"
+    }
+  ],
+  "toolchains": [
+    {
+      "name": "ruby",
+      "version": ">= 2.7.0",
+      "source": "rubocop.gemspec required_ruby_version"
+    },
+    {
+      "name": "rspec",
+      "version": "~> 3.7",
+      "source": "Gemfile"
+    }
+  ],
+  "imageDigest": {
+    "status": "NOT_OBSERVED",
+    "reason": "no runner image has been built for this pin"
+  },
+  "mirror": "https://github.com/beamfall/corvint-qual-rspec",
+  "measured": {
+    "licence": {
+      "status": "OBSERVED",
+      "text": "MIT",
+      "method": "repository licence reported by the GitHub API",
+      "source": "https://api.github.com/repos/rubocop/rubocop",
+      "commit": "653809ce3e19674a1fa62f91ae24919f476983a6",
+      "date": "2026-12-22"
+    },
+    "tests": {
+      "status": "OBSERVED",
+      "value": 22599,
+      "method": "static count of it, specify, example and its declarations in 778 files under the repository root; tests generated at run time are not counted",
+      "source": "https://api.github.com/repos/rubocop/rubocop/tarball/653809ce3e19674a1fa62f91ae24919f476983a6",
+      "commit": "653809ce3e19674a1fa62f91ae24919f476983a6",
+      "date": "2026-12-22"
+    },
+    "suiteMinutes": {
+      "status": "OBSERVED",
+      "value": 28.5,
+      "method": "median elapsed CI time by the suiteTime definition of rule.json; elapsed time of a run from its jobs at /actions/runs/ID/jobs. Every Ruby version and platform.",
+      "source": "https://api.github.com/repos/rubocop/rubocop/actions/workflows/1073843/runs?branch=master&created=%3C%3D2026-12-21T23:59:59Z",
+      "date": "2026-12-22",
+      "workflow": ".github/workflows/rubocop.yml",
+      "count": 20,
+      "runs": [
+        { "id": 50846088878, "attempt": 1, "event": "push", "createdAt": "2026-12-21T16:27:24Z", "commit": "e2c13ec9a7fef56ca568b6fc7f56fe75fadeb40e", "minutes": 15.35 },
+        { "id": 50646385950, "attempt": 1, "event": "push", "createdAt": "2026-12-20T15:51:18Z", "commit": "a64d75f553098e57de6e9c8b3babb46e1aae89d9", "minutes": 10.73 },
+        { "id": 50503393580, "attempt": 1, "event": "push", "createdAt": "2026-12-19T15:12:40Z", "commit": "efb7a0daa072839f743370cdb1626616b7b87d2d", "minutes": 14.77 },
+        { "id": 50503357006, "attempt": 1, "event": "push", "createdAt": "2026-12-19T15:12:19Z", "commit": "0fd3f9f6a56780ce497a660f04f1798ec52bdc89", "minutes": 10.82 },
+        { "id": 50503320444, "attempt": 1, "event": "push", "createdAt": "2026-12-19T15:11:59Z", "commit": "4577a7b3779770742594023e250498940d95c6e4", "minutes": 13.18 },
+        { "id": 50344937554, "attempt": 1, "event": "push", "createdAt": "2026-12-18T17:03:19Z", "commit": "d9bf0264c8d97bad8e7e51f0b759b83a85b32172", "minutes": 14.02 },
+        { "id": 50344830878, "attempt": 1, "event": "push", "createdAt": "2026-12-18T17:02:45Z", "commit": "4a79a21006c1e469a235a13bb7c8fb2b7c59954f", "minutes": 15.65 },
+        { "id": 50275400853, "attempt": 1, "event": "push", "createdAt": "2026-12-18T10:23:07Z", "commit": "643e7bbcdcc409ace90455b72beba6c72401104d", "minutes": 30.45 },
+        { "id": 50275378849, "attempt": 1, "event": "push", "createdAt": "2026-12-18T10:22:59Z", "commit": "c27cc555ac6d00fcd75ce5df46e77f8a871cc2ca", "minutes": 33.5 },
+        { "id": 50275358855, "attempt": 1, "event": "push", "createdAt": "2026-12-18T10:22:52Z", "commit": "47c37f9527c8fa7169fd75d2303b4c579976bb0a", "minutes": 33.98 },
+        { "id": 50275338633, "attempt": 1, "event": "push", "createdAt": "2026-12-18T10:22:45Z", "commit": "cf172156964a4e2c441c1559d601080a89a83edb", "minutes": 33.0 },
+        { "id": 50275318900, "attempt": 1, "event": "push", "createdAt": "2026-12-18T10:22:37Z", "commit": "dbe533835ba2793e7913fcdff1c5e76d48b651f9", "minutes": 30.88 },
+        { "id": 50275292488, "attempt": 1, "event": "push", "createdAt": "2026-12-18T10:22:28Z", "commit": "c66dcdf9b54106df6221a8808042fa7360e25f2f", "minutes": 31.08 },
+        { "id": 50275275553, "attempt": 1, "event": "push", "createdAt": "2026-12-18T10:22:22Z", "commit": "023862e7bc3c5b6b1466f87d734c13df7b722411", "minutes": 31.73 },
+        { "id": 50275257166, "attempt": 1, "event": "push", "createdAt": "2026-12-18T10:22:15Z", "commit": "b296ff06612fdbb1f8141cbe7f21e33096ed30df", "minutes": 36.55 },
+        { "id": 50275239326, "attempt": 1, "event": "push", "createdAt": "2026-12-18T10:22:08Z", "commit": "c927ed6d9e20dc44344f20d57c7de0ed3e57447c", "minutes": 27.7 },
+        { "id": 50275213531, "attempt": 1, "event": "push", "createdAt": "2026-12-18T10:21:59Z", "commit": "f9726136eccf722254c025d9167a9aede001de54", "minutes": 25.88 },
+        { "id": 50275197314, "attempt": 1, "event": "push", "createdAt": "2026-12-18T10:21:52Z", "commit": "258bbf4bd9c6bf371842efc4afc2c94e4761a582", "minutes": 28.83 },
+        { "id": 50275183258, "attempt": 1, "event": "push", "createdAt": "2026-12-18T10:21:47Z", "commit": "e0ddd51644b55d6794c227972d4e311db8a71891", "minutes": 30.65 },
+        { "id": 50275162247, "attempt": 1, "event": "push", "createdAt": "2026-12-18T10:21:39Z", "commit": "5f65ea652bd49bd4c2c249d98f3eb01f0ac9c37e", "minutes": 28.17 }
+      ]
+    },
+    "greenRate": {
+      "status": "OBSERVED",
+      "workflow": ".github/workflows/rubocop.yml",
+      "successful": 730,
+      "completed": 738,
+      "percent": 98.9,
+      "windowStart": "2026-09-23",
+      "windowEnd": "2026-12-21",
+      "source": "https://api.github.com/repos/rubocop/rubocop/actions/workflows/1073843/runs?branch=master&event=push&created=2026-09-23T00:00:00Z..2026-12-21T23:59:59Z",
+      "date": "2026-12-22"
+    },
+    "mergedPullRequests": {
+      "status": "OBSERVED",
+      "value": 1416,
+      "method": "GitHub search count of pull requests merged on or after 2025-12-22",
+      "source": "https://api.github.com/search/issues?q=repo:rubocop/rubocop+is:pr+is:merged+merged:>=2025-12-22",
+      "date": "2026-12-22"
+    }
+  },
+  "alternates": [
+    "dependabot/dependabot-core"
+  ],
+  "notes": [
+    "The 20 runs took 10.73 to 36.55 minutes. Nine took more than 30 minutes. All nine belong to 13 runs that were pushed within 88 seconds on 2026-12-18 and waited for runners; the other four took 25.88 to 28.83. The highest value outside that group is 15.65. None of the runs is at the pin: the newest is on a commit 4 commits before it.",
+    "The repository commits no Gemfile.lock; its Gemfile and gemspec are hashed instead.",
+    "dependabot/dependabot-core had no default-branch push run of ci.yml in the window, so its green rate is NOT_OBSERVED."
+  ]
+}

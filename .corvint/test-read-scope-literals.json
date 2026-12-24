@@ -248,6 +248,11 @@
       ".github/forward-rows/verdict.sh": "a fixture path the test writes under t.TempDir and into an in-memory fstest.MapFS; the repository's .github/forward-rows file is not read",
       ".github/forward-rows/bar.jq": "a fixture path the test writes under t.TempDir and into an in-memory fstest.MapFS; the repository's .github/forward-rows file is not read"
     },
+    "internal/liveverify/affected/typescript": {
+      ".corvint/test-commands.json": "file of a fixture repository the test writes, not a read",
+      ".github/workflows/ci.yml": "file of a fixture repository the test writes, not a read",
+      "internal/appmap/appmap_test.go": "file of a fixture repository the test writes, not a read"
+    },
     "internal/observations": {
       "docs/decisions/0015-impact-without-go-module-2026-09-01.md": "a decision reference copied into the expected report line; the file is never read"
     },
@@ -278,6 +283,11 @@
       "tools/tiers-replay": "narrowing_reasons_test.go names it as a package of the fixture module example.org/m written under a temporary repository; the repository's own directory is not read",
       "tools/web-flows/test/e2e.mjs": "maintenance_test.go names it inside a fixture selection document's check text; the file is never read",
       "tools/web-flows/test/navigation-e2e.mjs": "maintenance_test.go names it inside a fixture selection document's check text; the file is never read"
+    },
+    "tools/fault-harness": {
+      "internal/liveverify/mutate": "core_test.go banned import path of TestImports_FIH_V1_013, not a read",
+      "internal/liveverify/pymutate": "core_test.go banned import path of TestImports_FIH_V1_013, not a read",
+      "internal/liveverify/rbmutate": "core_test.go banned import path of TestImports_FIH_V1_013, not a read"
     },
     "tools/gate-ledger": {
       ".corvint/test-read-scopes.json": "a read-scope declaration written into a temporary fixture repository; the repository's own declaration is not read",

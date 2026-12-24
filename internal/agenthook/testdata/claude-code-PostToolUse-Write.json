@@ -1,0 +1,18 @@
+{
+  "session_id": "abc123",
+  "transcript_path": "@ROOT@/../transcript.jsonl",
+  "cwd": "@ROOT@",
+  "permission_mode": "default",
+  "hook_event_name": "PostToolUse",
+  "tool_name": "Write",
+  "tool_input": {
+    "file_path": "@ROOT@/a/a.go",
+    "content": "file content"
+  },
+  "tool_response": {
+    "filePath": "@ROOT@/a/a.go",
+    "type": "create"
+  },
+  "tool_use_id": "toolu_01ABC123",
+  "duration_ms": 12
+}

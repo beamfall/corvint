@@ -80,7 +80,37 @@ Source: G5 (docs F2). `corvint flows impact --base FULL_SHA` MUST run with `corv
 alone, computing the touched flows and variations and their linked tests on the shared flow model
 and readers with the reach of APK-V0-010. The `corvint-docs` copy of the verb MUST be removed and
 replaced by a notice naming `corvint flows impact`. The `corvint.flows.impact` tool MUST stay on
-`corvint mcp` and return the same records as the command.
+`corvint mcp` and return the same records as the command. The report MUST follow
+the imports of the TypeScript and JavaScript code under each link target: static, re-exported, literal
+`require` and `import()`, `import.meta.glob` and `require.context`, by relative, root-absolute, aliased,
+`#`, workspace or bare specifier, less a loader prefix, query or fragment. Every other use of `import`,
+`require`, `import.meta`, `createRequire`, `requireActual`, `requireMock`, `importActual` or
+`importMock` MUST count as an import of the literal it names, or else as one whose target is computed,
+unless it is a form on a closed list that loads no module (a member such as `import.meta.env` or
+`require.resolve`, a declaration, a key, a type query, prose). An import is open when the
+impact graph has no edge for it, a glob of modules that got no edges included, unless (a) it names a
+runtime builtin by its whole specifier, a URL, or a package that is declared with no repository path, declared through `@types`, or installed, and no alias of the nearest
+`tsconfig.json` or `jsconfig.json` gives it an existing repository file; (b) it names only file types
+that import no code (data, styles, images, fonts, media, shaders, WebAssembly); (c) it is relative, stays
+inside the repository, and the revision holds no file of that name or of that name with a platform part
+(`Cart.ios.tsx` for `./Cart`); or (d) it names a workspace
+package the graph links the importing file to, whose files all have an owning unit, are of a type in
+(b), or are documents, dotfiles, locks, logs, shell files or files with no extension. An import whose
+target is computed, or cannot be read because the file does not parse, is open, except a template that
+ends in an extension of a type in (b). When the code under a link target has an open import of a file with no owning unit,
+one that names no known file, or one that leads to a unit owning a changed path, the report MUST list
+every changed path in `reach_unknown` and name every flow with reason `reach-unknown`, never an empty
+list, and the graph's `unknown` MUST name the import as `IMPORT_TARGET_UNOWNED: TARGET imported by
+FILE`, or `IMPORT_TARGET_UNOWNED: computed import in FILE` (owner ruling 2026-12-23, V1-5651). Not
+seen, so not reported: a file the revision does not hold, such as a generated one, or holds only in
+another letter case or under another `rootDirs` root; a load by any other function or means, such as
+`new URL(PATH, import.meta.url)`, `import.meta.resolve`, `require.resolve`, `importScripts`, `eval`, a
+loader package (`proxyquire`, `jiti`) or a script tag; a loader renamed in a
+destructuring (`{ require: load } = module`) or read by a string key (`module["require"]`); a loading word
+or an `export * as "name"` hidden by a slash, an apostrophe or other code on its line; a platform file beside a module of the plain
+name; a globbed module in a directory the graph does not read; a workspace package in such a directory
+declared by version alone; a bundler alias that renames a package (a) proves external; JSX text that
+hides an import in a way no check here expects; and the imports of other languages.
 
 #### Scenario: corvint installed alone
 
@@ -93,8 +123,30 @@ replaced by a notice naming `corvint flows impact`. The `corvint.flows.impact` t
 - **WHEN** `corvint.flows.impact` and the command run on the same inputs
 - **THEN** both return byte-identical report bodies
 
+#### Scenario: Reach through a file no adapter owns
+
+- **GIVEN** a linked `src/search.ts` that imports `Cart.vue`, which no adapter owns and which imports
+  `src/lib/price.ts`
+- **WHEN** only `src/lib/price.ts` changes and `corvint flows impact` runs
+- **THEN** `reach_unknown` lists `src/lib/price.ts` and every flow is named with reason `reach-unknown`
+
+#### Scenario: Reach through an import the graph has no edge for
+
+- **GIVEN** a linked `src/search.ts` that loads `Cart.vue` by a literal `import()`, or loads
+  `src/lib/price.ts` or `Cart.vue` by a root-absolute path, an undeclared alias, a workspace
+  subpath or a computed `import()`
+- **WHEN** only `src/lib/price.ts` changes and `corvint flows impact` runs
+- **THEN** `reach_unknown` lists `src/lib/price.ts` and `graph.unknown` names the import
+
+#### Scenario: An external package leaves the report narrow
+
+- **GIVEN** a linked `src/search.ts` whose only unresolved imports are declared packages and runtime
+  builtins
+- **WHEN** only `src/lib/price.ts` changes and `corvint flows impact` runs
+- **THEN** no flow is named and `reach_unknown` is absent
+
 Failure mode: the flow file has an unknown profile or the graph is over its bound: typed refusal,
-exit 2, no partial answer (as AFL-V1-006). Acceptance: the two scenarios as Go tests, the release
+exit 2, no partial answer (as AFL-V1-006). Acceptance: the five scenarios as Go tests, the release
 smoke test with `corvint-docs` absent, and the APK-V0-007 comparison test. Rollback: revert the
 commit; `runFlowsShim` again forwards `flows impact` to `corvint-docs`, and APK-V0-007 returns to
 blocked.

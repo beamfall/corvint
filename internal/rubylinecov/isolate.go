@@ -372,6 +372,7 @@ func isolateArtifacts(run *Run, isolatedRun func(int, Outcome) (*Run, error)) *R
 				for p, ms := range r.methods {
 					target.methods[p] = append(target.methods[p], ms...)
 				}
+				target.observe(sortedKeys(r.reads), sortedKeys(r.listings))
 			}
 		}
 		mergeShapes(run.files, isolated.files)

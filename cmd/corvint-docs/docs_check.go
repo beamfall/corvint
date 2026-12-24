@@ -238,6 +238,12 @@ func docsCheckFlows(ctx context.Context, root, commit string) (docsCheckPart, er
 		for _, c := range check.OpaqueChanges {
 			part.Stale = append(part.Stale, docsCheckItem{Path: c.Path, Detail: "opaque gitlink changed from " + c.Before + " to " + c.After})
 		}
+		for _, gap := range check.AddedGaps {
+			part.Stale = append(part.Stale, docsCheckItem{Path: m.Path, Detail: "gap added: " + gap})
+		}
+		for _, gap := range check.RetiredGaps {
+			part.Stale = append(part.Stale, docsCheckItem{Path: m.Path, Detail: "gap retired: " + gap})
+		}
 		if check.Output == flowdocs.OutputNotChecked {
 			detail := "output " + flowdocs.OutputNotChecked + ": " + check.OutputReason
 			if check.OutputHint != "" {

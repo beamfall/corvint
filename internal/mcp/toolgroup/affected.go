@@ -170,8 +170,8 @@ func (group Affected) Call(ctx context.Context, name string, arguments map[strin
 	if ctx.Err() != nil {
 		return Cancelled(AffectedErrorProfile, name) // DMF-V1-010
 	}
-	// MTT-V1-008: the kill switch is read with selectionswitch.Parse, the
-	// one parser of the change narrowing-measurement grammar; any value,
+	// MTT-V1-008: the kill switch is read with selectionswitch.Parse, over
+	// the one parser of the NMS-V1-008 grammar; any value,
 	// known or not, selects every test with its reason and never runs a
 	// planner that could narrow.
 	lookup := group.Lookup

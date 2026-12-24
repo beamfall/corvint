@@ -40,7 +40,7 @@ the `.github`-only batch B0; then removal batches B1 to B7 as the first lanes on
 branch, before any directory move; then lane tooling (B8); then the spec and Tasks archive batches
 (B9, B10); then the action cut-over (B11) after the shadow run. A batch whose gate (named in its
 section) is not met SHALL wait; it SHALL NOT be folded into another batch. Batches B0 to B8a, B9
-and B10 SHALL finish by 2026-12-01, before the 2026-12-15 freeze (owner plan line, 2026-11-09);
+and B10 SHALL finish by 2026-12-01, before the freeze (owner plan line, 2026-11-09);
 B8b follows the layering merge (about 2026-12-08) and B11 follows the shadow run (by 2026-12-15),
 as their gates say.
 

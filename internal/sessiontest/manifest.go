@@ -148,6 +148,12 @@ type Manifest struct {
 	// reason when it read none. It is absent without --line-index, so such a
 	// manifest keeps its bytes.
 	LineIndex string `json:"lineIndex,omitempty"`
+	// LineNarrowed records each Go unit whose tests the line selection left
+	// out or cut down, as "<unit>: <reason>". A unit with a slice that names
+	// tests of it is not in it. A pass of a listed unit is no pass of the
+	// package. It is absent when there is none,
+	// so such a manifest keeps its bytes.
+	LineNarrowed []string `json:"lineNarrowed,omitempty"`
 	// NoSuite records each covered language the declaration asserts has no
 	// suite, as "<language>: <reason>"; nothing runs for it (STR-V0-004).
 	NoSuite         []string `json:"noSuite"`

@@ -138,8 +138,8 @@ var (
 	valueless = regexp.MustCompile(`^\s*(?:tasks|subprojects|allprojects)\b`)
 	// ownBlock is a statement that is itself a block on other projects, and
 	// otherProjects is any use of them.
-	ownBlock      = regexp.MustCompile(`^\s*(?:subprojects|allprojects)\b`)
-	otherProjects = regexp.MustCompile(`\b(?:subprojects|allprojects|getSubprojects|getAllprojects|childProjects|project|configure)\b`)
+	ownBlock      = regexp.MustCompile(`^\s*(?:subprojects|allprojects|gradle\s*\.\s*(?:lifecycle\s*\.\s*)?(?:beforeProject|afterProject|projectsLoaded|projectsEvaluated))\b`)
+	otherProjects = regexp.MustCompile(`\b(?:subprojects|allprojects|getSubprojects|getAllprojects|childProjects|project|configure|beforeProject|afterProject|projectsLoaded|projectsEvaluated)\b`)
 	// valueWrite puts something into the value group 1 names.
 	valueWrite = regexp.MustCompile(`\b([A-Za-z_]\w*)\s*(?:\??\.\s*(?:add|addAll|put|putAll|set|plusAssign|addLast|addFirst|append|getOrPut|computeIfAbsent)\b|\[[^\]\n]*\]\s*\+?=[^=]|\+?=[^=])`)
 	// anyTask is a use of a project's tasks.
@@ -254,7 +254,7 @@ func takesRootTask(build, blocks string) bool {
 func writesDeclared(build, block string) bool {
 	outside := strings.Replace(build, block, "", 1)
 	for _, m := range valueWrite.FindAllStringSubmatch(codeOnly(block), -1) {
-		if regexp.MustCompile(`\bva[lr]\s+` + regexp.QuoteMeta(m[1]) + `\b`).MatchString(outside) {
+		if compiled(`\bva[lr]\s+` + regexp.QuoteMeta(m[1]) + `\b`).MatchString(outside) {
 			return true
 		}
 	}
@@ -324,7 +324,7 @@ func placedTask(build, name string) bool {
 		// it, and a member of the block's receiver, hide a val of the name.
 		return false
 	}
-	declaration := regexp.MustCompile(`\bval\s+` + regexp.QuoteMeta(name) + `\b(?:\s*:\s*[A-Z][\w.<>?]*)?(\s*=\s*|\s+by\s+)`)
+	declaration := compiled(`\bval\s+` + regexp.QuoteMeta(name) + `\b(?:\s*:\s*[A-Z][\w.<>?]*)?(\s*=\s*|\s+by\s+)`)
 	declared := declaration.FindAllStringSubmatchIndex(build, -1)
 	if len(declared) == 0 {
 		return false
@@ -362,7 +362,7 @@ func placedTask(build, name string) bool {
 // value.
 func boundElsewhere(code, name string, starts map[int]bool) bool {
 	quoted := regexp.QuoteMeta(name)
-	binding := regexp.MustCompile(`\b(?:va[lr]|def|fun|object|class)\s+` + quoted + `\b|\b` + quoted + `\b\s*(?:->|:(?:[^:]|$)|[-+]?=[^=])`)
+	binding := compiled(`\b(?:va[lr]|def|fun|object|class)\s+` + quoted + `\b|\b` + quoted + `\b\s*(?:->|:(?:[^:]|$)|[-+]?=[^=])`)
 	for _, m := range binding.FindAllStringIndex(code, -1) {
 		if !starts[m[0]] {
 			return true
@@ -381,7 +381,7 @@ func boundElsewhere(code, name string, starts map[int]bool) bool {
 // with only blocks in between that taskBlock knows.
 func seenByOrderCalls(build, name string, starts map[int]bool) bool {
 	code := blankStrings(build)
-	use := regexp.MustCompile(`\b` + regexp.QuoteMeta(name) + `\b`)
+	use := compiled(`\b` + regexp.QuoteMeta(name) + `\b`)
 	for _, m := range orderCall.FindAllStringIndex(codeOnly(build), -1) {
 		end := closerOf(code[m[1]:])
 		if end < 0 || code[m[0]] == ' ' {
@@ -445,7 +445,7 @@ func taskBlock(code string, brace int) bool {
 // passedToTaskCall reports whether a task call's arguments use name, or
 // another value is made from it.
 func passedToTaskCall(build, name string) bool {
-	use := regexp.MustCompile(`\b` + regexp.QuoteMeta(name) + `\b`)
+	use := compiled(`\b` + regexp.QuoteMeta(name) + `\b`)
 	for _, at := range use.FindAllStringIndex(build, -1) {
 		line := build[strings.LastIndexByte(build[:at[0]], '\n')+1:]
 		line, _, _ = strings.Cut(line, "\n")

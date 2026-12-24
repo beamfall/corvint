@@ -114,7 +114,7 @@ importer.
 - WHEN the plan is built
 - THEN it names `typescript:dynamic-import` at the calling file
 
-- `SLF-V1-004`: (accepted, decision 0596 G14; V1-5401) Manual mocks
+- `SLF-V1-004`: (accepted, decision 0596 G14; V1-5401; amended 2026-12-23 by the owner (V1-5844)) Manual mocks
 
 In a project whose runner is Jest or Vitest, the TypeScript plugin MUST add an edge from each
 importer of module `m` to the file under the `__mocks__/` directory adjacent to `m`, and from each
@@ -127,10 +127,15 @@ the calling file. A changed mock file with no modelled consumer MUST be reported
 Built and on: every rule here only adds edges. The plugin adds the mock edges whatever the
 runner, which can only widen a plan: design decision 6 limits them to Jest and Vitest projects,
 and a project under another runner gains edges it may not need, never loses one. A root
-`__mocks__/p` is looked up in the importing file's directory and every ancestor. `jest.doMock`,
-`jest.setMock`, `jest.unstable_mockModule`, `jest.requireMock`, `vi.doMock` and `vi.importMock`
-name their module as `jest.mock` does and are read the same way: a literal target is an edge, a
-computed one raises `typescript:mock-target-unresolved`.
+`__mocks__/p` is looked up in the importing file's directory and every ancestor. The members
+`doMock`, `setMock`, `unstable_mockModule`, `unstable_unmockModule`, `requireMock`, `importMock`,
+`requireActual`, `importActual`, `createMockFromModule`, `genMockFromModule`, `unmock`, `doUnmock`,
+`dontMock` and `deepUnmock` of `jest` and `vi` name their module as `jest.mock` does and are read
+the same way: a literal target, aliased or relative, is an edge, a computed one raises
+`typescript:mock-target-unresolved`. So does a use of `jest` or `vi` that hides which member is
+called, such as passing the object on or renaming it, when the name is imported from `vitest`,
+`@jest/globals` or a module of the repository, or is not bound in the file. A name imported from
+another package, declared in the file or bound as a parameter is not the runner's.
 
 **Scenario: Adjacent manual mock**
 - GIVEN `src/__mocks__/api.ts` and a test that imports `src/api.ts` under Jest
@@ -248,11 +253,14 @@ runs its directory's whole suite), for a runner whose suite an entry adds and fo
 full verdict; the least narrow of its selections wins. A hint is the plan's own when it has one and
 the effect's otherwise.
 
+Accepted 2026-12-23 by the owner (V1-5270, STR-V0-8765): a declared Vitest provider runs the
+selected files, so its tier is `file` instead of `full`.
+
 Every surface fills the same input from the plan (`testPlanScope`: the selected units, the unknown
 entries, the Go universe and the Go selector's verdict, plus the declaration and the committed
 inventory's removed runners), so each prints the same verdict. `corvint affected` prints it as the
 `selectionVerdict` member of the affected-plan/1 document and of the affected-summary/1 verdict,
-which the MCP plan tool returns byte for byte, and `corvint review` embeds the same document;
+which the MCP plan tool returns byte for byte;
 `corvint test` prints one `SELECTION` line and one `EFFECT` line per entry on stderr, the
 `selectionVerdict` member of its dry-run document, and a `selection:` line in its bounded dry-run
 summary. Both members are optional additions under CCF-V1-006. The `--full` (affected-plan/0)
@@ -260,7 +268,7 @@ document is unchanged and prints no verdict; a projection with no Go verdict (th
 `corvint test` binds) is full with the reason `no AFP-V0-012 attribution verdict`, the fail-closed
 reading. Cost: `corvint affected` now runs the Go selector `corvint test` runs, which on this
 repository raised a warm `corvint affected --base` from about 1.7 s to about 4.1 s (2026-11-13,
-one host, `NOT_OBSERVED` elsewhere).
+one host, `NOT_OBSERVED` elsewhere). (Amended 2026-12-23 by the owner (V1-5837).)
 
 **Scenario: Same plan, same verdict**
 - GIVEN a change that yields unknown `NO_SELECTABLE_TEST` and a TypeScript DISCOVERY frontier

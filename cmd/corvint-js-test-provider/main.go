@@ -334,6 +334,7 @@ func parseUnitConfig(args []string) (jstestprovider.UnitConfig, bool, error) {
 	runnerVersion := fs.String("runner-version", "", "pinned vitest version")
 	timeout := fs.Duration("timeout", 5*time.Minute, "bound on the unit run")
 	retain := fs.Bool("retain", false, "also retain the document under .corvint/test-evidence of the enclosing Git worktree; a basic receipt then records the test repository start revision")
+	onlyTestFiles := fs.Bool("only-test-files", false, "run only the --test-file files; when that cannot be shown, run the whole suite and record why")
 	var testFiles stringList
 	var envKeys stringList
 	fs.Var(&testFiles, "test-file", "a test file to bind identity to (repeatable)")
@@ -369,6 +370,7 @@ func parseUnitConfig(args []string) (jstestprovider.UnitConfig, bool, error) {
 			DeclaredEnvKeys: envKeys,
 			Timeout:         *timeout,
 		},
+		OnlyTestFiles: *onlyTestFiles,
 	}, *retain, nil
 }
 

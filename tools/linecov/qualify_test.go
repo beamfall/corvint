@@ -344,6 +344,50 @@ func TestSummarizeAndQualified(t *testing.T) {
 	}
 }
 
+// LPCV-V0-7642 (V1-5608): a summary keeps the memory bound its reports ran
+// under and refuses reports that ran under another, or that differ in whether
+// it was enforced.
+func TestSummarizeKeepsOneMemoryLimit(t *testing.T) {
+	dir := t.TempDir()
+	report := func(name string, start int, limit int64, enforced bool) string {
+		file := filepath.Join(dir, name)
+		if err := writeJSON(file, QualReport{Profile: QualificationProfile, Packages: []string{"p"}, Suite: []string{"p"}, Start: start, Sites: 1, Order: 2, MaxRSS: limit, MaxRSSEnforced: enforced}); err != nil {
+			t.Fatal(err)
+		}
+		return file
+	}
+	summarize := func(files ...string) (string, error) {
+		saved := os.Stdout
+		defer func() { os.Stdout = saved }()
+		out, err := os.Create(filepath.Join(dir, "summary.json"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer out.Close()
+		os.Stdout = out
+		err = summarizeReports(dir, "", files)
+		return out.Name(), err
+	}
+	for _, enforced := range []bool{true, false} {
+		first := report("first.json", 0, 4<<30, enforced)
+		file, err := summarize(first, report("second.json", 1, 4<<30, enforced))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if r := readReport(t, file); r.MaxRSS != 4<<30 || r.MaxRSSEnforced != enforced || r.Sites != 2 {
+			t.Errorf("summary records maxRSSBytes %d, maxRSSEnforced %v over %d sites, want %d, %v over 2", r.MaxRSS, r.MaxRSSEnforced, r.Sites, int64(4<<30), enforced)
+		}
+		for name, other := range map[string]string{
+			"another limit":       report("limit.json", 1, 8<<30, enforced),
+			"another enforcement": report("enforced.json", 1, 4<<30, !enforced),
+		} {
+			if _, err := summarize(first, other); err == nil || !strings.Contains(err.Error(), "memory limit") {
+				t.Errorf("%s: %v, want a memory limit refusal", name, err)
+			}
+		}
+	}
+}
+
 // GLS-V0-031: a pre-existing failure is never counted as a mutant kill.
 func TestQualifyRefusesFailingBaseline(t *testing.T) {
 	root := module(t)

@@ -1,0 +1,27 @@
+{
+  "profile": "corvint-tasks-contract-pin/1",
+  "repository": "beamfall/corvint-tasks",
+  "commit": "e8c0c2304c300f55c3197d55943186d2a729f30e",
+  "files": [
+    {
+      "file": "taskman-ticket-v1.schema.json",
+      "source": "internal/tasks/conformance/protocol/taskman-ticket-v1.schema.json",
+      "sha256": "aaa00eb29474da0b3af71cdd1e5c7cf6ab65c51602b20c8eda636dde05e616f9"
+    },
+    {
+      "file": "taskman-receipt-ref-v1.schema.json",
+      "source": "internal/tasks/conformance/protocol/taskman-receipt-ref-v1.schema.json",
+      "sha256": "a1e9eddcdf12221eb3b65c9051e684118c5f623a32316dc5b29f826f3a909c70"
+    },
+    {
+      "file": "taskman-contract-v1.fixture.json",
+      "source": "internal/tasks/conformance/protocol/taskman-contract-v1.fixture.json",
+      "sha256": "3e370b196c150397165e9c7b2e006852ea5f5c97aa153ceff2d967b2f72e193c"
+    },
+    {
+      "file": "tasks-supported-commands-v1.json",
+      "source": "internal/tasks/conformance/protocol/tasks-supported-commands-v1.json",
+      "sha256": "c4fab3e4eaf7e51d764ca6daefe13458564c5c8dd21b820a6411dddde67c0d9f"
+    }
+  ]
+}

@@ -268,8 +268,8 @@ func TestRNCV1008KillSwitchOnCorvintTest(t *testing.T) {
 
 // RNC-V1-008: `corvint affected` and `corvint watch` refuse a kill-switch
 // value outside the grammar with exit 2 and kill-switch-value-unknown;
-// affected names an active switch on stderr, since its frozen plan is not
-// widened by it, and watch, which answers only narrowed Go selections,
+// affected names an active switch on stderr and says that the units of its
+// widened plan are not a complete selection, and watch, which answers only narrowed Go selections,
 // refuses a switch that sends Go to its full command.
 func TestRNCV1008KillSwitchOnAffectedAndWatch(t *testing.T) {
 	root, _ := jestFixtureRepository(t, true)
@@ -283,7 +283,7 @@ func TestRNCV1008KillSwitchOnAffectedAndWatch(t *testing.T) {
 	}
 	t.Setenv("CORVINT_SELECTION", "full:jest")
 	if code, _, stderr := runCLI(t, "--root", root, "affected", "--base", base); code != 0 ||
-		!strings.Contains(stderr, "corvint affected: KILL-SWITCH kill-switch: CORVINT_SELECTION=full:jest makes jest run the full command on every instance; this plan is not widened by it, corvint test applies it\n") {
+		!strings.Contains(stderr, "corvint affected: KILL-SWITCH kill-switch: CORVINT_SELECTION=full:jest makes jest run the full command on every instance; run every test of jest; the units this plan lists are not a complete selection of them\n") {
 		t.Fatalf("affected full:jest: exit %d stderr %s", code, stderr)
 	}
 	for _, value := range []string{"full", "full:go,jest"} {

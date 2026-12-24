@@ -14,7 +14,7 @@ import (
 // Bump it when TestAnalyzerSchemaOutput's golden pack changes (IDX-SNAP-V0-955).
 // The output pin is a maintenance guard, not the runtime key: an unrelated
 // executable rebuild must keep using the same pack.
-const analyzerSchemaID = "corvint-analyzer/150"
+const analyzerSchemaID = "corvint-analyzer/151"
 
 func analyzerEngine() string {
 	// The Go standard-library parsers participate in extraction. A toolchain

@@ -36,12 +36,14 @@ type vitestAssertion struct {
 
 // vitestDuration is an assertion's duration and whether Vitest gave one as a
 // JSON number.
-func vitestDuration(raw json.RawMessage) (float64, bool) {
-	var milliseconds float64
-	if len(raw) == 0 || json.Unmarshal(raw, &milliseconds) != nil || string(raw) == "null" {
-		return 0, false
+func vitestDuration(raw json.RawMessage) (milliseconds float64, timed, invalid bool) {
+	if len(raw) == 0 || string(raw) == "null" {
+		return 0, false, false
 	}
-	return milliseconds, true
+	if err := json.Unmarshal(raw, &milliseconds); err != nil {
+		return 0, false, true
+	}
+	return milliseconds, true, false
 }
 
 // vitestStackAnchor matches the first "at <file>:<line>:<col>" frame in a
@@ -69,13 +71,14 @@ func ParseVitestJSON(data []byte) ([]TestOutcome, *InfrastructureFailure, error)
 		assertionFailed := false
 		for _, a := range file.AssertionResults {
 			assertionFailed = assertionFailed || a.Status == "failed"
-			duration, timed := vitestDuration(a.Duration)
+			duration, timed, invalid := vitestDuration(a.Duration)
 			outcome := TestOutcome{
 				Name:            a.Title,
 				FullName:        a.FullName,
 				State:           vitestState(a.Status),
 				DurationMS:      duration,
 				DurationMissing: !timed,
+				DurationInvalid: invalid,
 			}
 			if len(a.FailureMessages) > 0 {
 				outcome.FailureMessage = a.FailureMessages[0]
@@ -96,6 +99,20 @@ func ParseVitestJSON(data []byte) ([]TestOutcome, *InfrastructureFailure, error)
 		return nil, &InfrastructureFailure{Reason: "no-suites-collected", Detail: "the Vitest report lists no test result"}, nil
 	}
 	return out, nil, nil
+}
+
+// vitestReportFiles returns the files a Vitest report has a result for. Vitest lists every
+// file it ran, one whose tests were all skipped included.
+func vitestReportFiles(data []byte) []string {
+	var report vitestReport
+	if json.Unmarshal(data, &report) != nil {
+		return nil
+	}
+	files := make([]string, 0, len(report.TestResults))
+	for _, file := range report.TestResults {
+		files = append(files, file.Name)
+	}
+	return files
 }
 
 func vitestState(status string) ExecutionState {

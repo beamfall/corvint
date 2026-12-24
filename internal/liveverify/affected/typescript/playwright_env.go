@@ -97,7 +97,7 @@ func playwrightEnvExecutable(expression string) (name, operator, fallback string
 // loads instead when playwrightDotenvLoads models every use of it (AFP-V0-405, AFP-V0-408).
 func playwrightEnvironmentWriter(configPath, source string) (string, []playwrightDotenvLoad) {
 	scan := scanImportSites(configPath, source)
-	if scan.err != nil || scan.dynamic >= 0 || scan.unresolved >= 0 {
+	if scan.err != nil || scan.dynamic >= 0 || scan.literalImport >= 0 || scan.unresolved >= 0 {
 		return "the config's module loads are not all static", nil
 	}
 	for _, ref := range scan.refs {

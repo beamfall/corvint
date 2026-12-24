@@ -2637,9 +2637,9 @@
     "path": "docs/specs/repository-guidance-v0.md",
     "title": "Repository guidance V0",
     "reqPrefix": "RGV-V0",
-    "intent": "accepted (owner first-release instruction, 2026-09-13); RGV-V0-015 proposed (V1-0995); RGV-V0-050 accepted under the owner's standing auto-accept (2026-10-11; V1-2053)",
+    "intent": "accepted (owner first-release instruction, 2026-09-13); RGV-V0-050 accepted under the owner's standing auto-accept (2026-10-11; V1-2053)",
     "delivery": "experimental",
-    "claim": "One advisory command, `review`, gives affected advice and local branch overlap hints for an immutable range (`features` and `overview` cut, decision 0597).",
+    "claim": "The guidance commands are cut; what is left is the clean-HEAD, ancestry and own-binary admission of `corvint review` (amended 2026-12-23 by the owner, V1-5837).",
     "dependsOn": [
       "docs/specs/affected-plan-v0.md"
     ],
@@ -2647,7 +2647,7 @@
     "closableToday": false,
     "implementation": [
       "internal/genesis/guidance.go",
-      "cmd/corvint/repository_guidance.go"
+      "cmd/corvint/review_check.go"
     ],
     "health": "KEEP"
   },
@@ -5064,9 +5064,122 @@
     "path": "docs/specs/gradle-module-test-selection-v0.md",
     "title": "Gradle module test selection V0",
     "reqPrefix": "GMS-V0",
-    "intent": "proposed",
+    "intent": "proposed; its six V1-5846 requirements are accepted by the owner (2026-12-23)",
     "delivery": "experimental",
     "claim": "A declared `gradle` member runs only changed Gradle modules' and their dependents' unit-test tasks, else the full command.",
+    "dependsOn": [],
+    "supersededBy": null,
+    "closableToday": false,
+    "implementation": [],
+    "health": "KEEP"
+  },
+  {
+    "path": "docs/specs/agent-packages-v1.md",
+    "title": "Agent Packages V1",
+    "reqPrefix": "AGT-V1",
+    "intent": "accepted (owner, 2026-12-22, decision 0603; V1-5830)",
+    "delivery": "experimental; partially delivered",
+    "claim": "One generated package per agent host calls the binary, which reports the affected tests at the end of a turn and never blocks an edit.",
+    "dependsOn": [],
+    "supersededBy": null,
+    "closableToday": false,
+    "implementation": [],
+    "health": "KEEP"
+  },
+  {
+    "path": "docs/specs/github-action-v1.md",
+    "title": "GitHub Action V1",
+    "reqPrefix": "GHA-V1",
+    "intent": "accepted by the owner on 2026-12-22 (change `github-action`; V1-5829)",
+    "delivery": "experimental",
+    "claim": "One GitHub Action plans once with the pinned Corvint binary, runs exactly the planned tests in shards, and runs everything whenever the plan cannot be trusted.",
+    "dependsOn": [],
+    "supersededBy": null,
+    "closableToday": false,
+    "implementation": [],
+    "health": "KEEP"
+  },
+  {
+    "path": "docs/specs/narrowing-measurement-v1.md",
+    "title": "Narrowing Measurement V1",
+    "reqPrefix": "NMS-V1",
+    "intent": "accepted by the owner on 2026-12-22 (change `narrowing-measurement`; V1-5828)",
+    "delivery": "experimental",
+    "claim": "Each runner's narrowing is measured against a bar frozen before the release candidate, misses first, and one kill switch forces full runs.",
+    "dependsOn": [],
+    "supersededBy": null,
+    "closableToday": false,
+    "implementation": [],
+    "health": "KEEP"
+  },
+  {
+    "path": "docs/specs/docs-tools-promotion-v1.md",
+    "title": "Docs tools promotion V1",
+    "reqPrefix": "DTP-V1",
+    "intent": "accepted by the owner on 2026-12-22",
+    "delivery": "partial",
+    "claim": "Every docs MCP tool has one outcome; three more turn stable only after a frozen run.",
+    "dependsOn": [],
+    "supersededBy": null,
+    "closableToday": false,
+    "implementation": [],
+    "health": "KEEP"
+  },
+  {
+    "path": "docs/specs/documentation-corpus-additional-repositories-v1.md",
+    "title": "Documentation corpus additional repositories V1",
+    "reqPrefix": "DCP-V1",
+    "intent": "accepted",
+    "delivery": "experimental",
+    "claim": "Refusals name the additional repository, `get` selects a path in a named repository, and TypeScript and JavaScript imports are relations.",
+    "dependsOn": [
+      "docs/specs/documentation-corpus-v1.md"
+    ],
+    "supersededBy": null,
+    "closableToday": false,
+    "implementation": [
+      "internal/doccorpus"
+    ],
+    "health": "KEEP"
+  },
+  {
+    "path": "docs/specs/proof-repositories-v1.md",
+    "title": "Proof Repositories V1",
+    "reqPrefix": "PRR-V1",
+    "intent": "proposed (2026-11-09; V1-5827; change `proof-repositories`)",
+    "delivery": "partial",
+    "claim": "One pinned public repository per blocking runner, and one held-out repository per family drawn once by seed from sealed pools, carry the 1.0 selection proof.",
+    "dependsOn": [],
+    "supersededBy": null,
+    "closableToday": false,
+    "implementation": [],
+    "health": "KEEP"
+  },
+  {
+    "path": "docs/specs/review-evidence-check-v1.md",
+    "title": "Review Evidence Check V1",
+    "reqPrefix": "RVE-V1",
+    "intent": "accepted by the owner on 2026-12-23 (change `review-evidence-check`; V1-5837)",
+    "delivery": "experimental; partial",
+    "claim": "`corvint review` recomputes the affected plan and reports whether recorded evidence covers it; missing or stale evidence is never clean.",
+    "dependsOn": [],
+    "supersededBy": null,
+    "closableToday": false,
+    "implementation": [
+      "cmd/corvint/review_check.go",
+      "cmd/corvint/review_receipts.go",
+      "cmd/corvint/review_flows.go",
+      "internal/reviewcheck/body.go"
+    ],
+    "health": "KEEP"
+  },
+  {
+    "path": "docs/specs/tasks-integration-v1.md",
+    "title": "Tasks Integration V1",
+    "reqPrefix": "TIN-V1",
+    "intent": "accepted by the owner on 2026-12-22",
+    "delivery": "partial",
+    "claim": "Corvint 1.0 and corvint-tasks 1.0 meet through pinned files, a stored receipt and a conformance record that the RC waits for.",
     "dependsOn": [],
     "supersededBy": null,
     "closableToday": false,

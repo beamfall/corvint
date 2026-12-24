@@ -25,7 +25,7 @@ and every report read run results only from files named with `--evidence`, so th
 a hand-made file.
 
 This spec is the canonical home of requirements RVD-V1-001 to RVD-V1-012, copied from the change's
-`specs/run-evidence/spec.md`. Design decisions, failure modes and rollback stay in the change's
+`specs/run-evidence/spec.md`, and of RVD-V1-013, which amends RVD-V1-010. Design decisions, failure modes and rollback stay in the change's
 `design.md`, which owns them; this file adds only the delivery record (Surfaces, Traceability).
 
 ## Requirements
@@ -132,14 +132,12 @@ remove records no test still needs. When the store would exceed its size cap, or
 - WHEN a 21st run of T is appended
 - THEN the oldest of those records is removed
 
-- `RVD-V1-010`: (accepted under the owner's standing auto-accept (2026-10-11); V1-5448; amended by owner ruling 2026-11-16, V1-5658) Corrupt store and failed writes are named
+- `RVD-V1-010`: (accepted under the owner's standing auto-accept (2026-10-11); V1-5448; amended by owner ruling 2026-11-16, V1-5658; amended 2026-12-23 by the owner, V1-5660) Corrupt store and failed writes are named
 
 A stored record whose bytes do not match its name, that does not parse (malformed, or of a profile
 this build does not read), or that is larger than any record the writer keeps MUST be skipped and
 named under `run_evidence`, never refused: the report exits 0. Every test it held MUST be shown as
-`NOT_OBSERVED` with reason `run-evidence-corrupt`, whatever an older stored record says, because the
-skipped record may be newer and hold a failure; only a named `--evidence` file, read after the
-store, may still give the result. When the store cannot name a skipped record's tests (`log.jsonl`
+RVD-V1-013 says. When the store cannot name a skipped record's tests (`log.jsonl`
 is missing or unreadable), the record may have held any test, so every test is treated as held. An
 unreadable `log.jsonl` MUST be rebuilt by the next writer. A failed append MUST print
 `run-evidence-write-failed` and MUST NOT change the exit code of the test run.
@@ -177,6 +175,27 @@ store. Every reader in RVD-V1-007 MUST leave it unchanged.
 - WHEN `corvint test-evidence` runs
 - THEN no file under `<git-dir>/corvint/evidence/` changes
 
+- `RVD-V1-013`: (accepted 2026-12-23 by the owner; V1-5660; delivery experimental) A skipped record masks only a pass
+
+Amends RVD-V1-010. It replaces the sentence that showed every held test as `NOT_OBSERVED` whatever an
+older stored record said. For a
+test a skipped stored record held, or is treated as having held, `flows status` and `flows impact`
+MUST show `NOT_OBSERVED` with reason `run-evidence-corrupt` when the test's last stored result is
+`passed` or the store holds none, because the skipped record may be newer and hold a failure. Any
+other last stored result, `failed` and `flaky` included, MUST stay visible as stored. A named
+`--evidence` file, read after the store, still gives the result.
+
+**Scenario: stored failure beside a skipped record**
+- GIVEN an intact stored record in which a test failed or was flaky, and a corrupt record that held
+  the same test
+- WHEN `corvint flows status` or `corvint flows impact` runs
+- THEN the test shows its stored result, and `run_evidence` names the corrupt record
+
+**Scenario: stored pass beside a skipped record**
+- GIVEN an intact stored record in which a test passed, and a corrupt record that held the same test
+- WHEN `corvint flows status` or `corvint flows impact` runs
+- THEN the test shows `NOT_OBSERVED` with reason `run-evidence-corrupt`
+
 ## Surfaces
 
 Delivered by ticket V1-5448 (build-log `docs/build-log/2026-11-11-run-evidence.md`):
@@ -204,9 +223,11 @@ Delivered by ticket V1-5448 (build-log `docs/build-log/2026-11-11-run-evidence.m
   within them are read and `run-evidence-corrupt` is reported (RVD-V1-010).
 - Rows (RVD-V1-006): a `corvint-test-run/0` receipt gives one row per unit outcome, granularity
   `file` (a receipt unit is a Go package or a test file on this tree), keyed by the outcome's
-  `testId` when present (CTI-V1-009) and otherwise by its unit (CTI-V1-012), with the outcome
-  mapped to the test-run-evidence/0 vocabulary, the runner instance (`go`, `declared:<command>` or
-  `provider:<runner>` until TIV-V1-003 instance IDs exist), tree, commit, clean flag and the
+  `testId` when present (CTI-V1-009) and otherwise by its unit (CTI-V1-012), a Go unit as the
+  package-level ID it has at the receipt's commit and never as a guess, a `typescript` or `ruby`
+  test-file unit as its file-level ID, with the outcome mapped to the test-run-evidence/0
+  vocabulary, the runner instance (`go`, `declared:<command>` or `provider:<runner>` until
+  TIV-V1-003 instance IDs exist), tree, commit, clean flag and the
   outcome's `durationMs`, `durationSource` and `durationGranularity` (PTD-V1-008). A
   `test-run-evidence/0` document gives one row per test with its AFU-V1-013 classification and its
   retry count; a STATIC line gives none.
@@ -225,13 +246,14 @@ Delivered by ticket V1-5448 (build-log `docs/build-log/2026-11-11-run-evidence.m
   of them that names it (a failing row before the other rows of its record), stale unless bound to HEAD from a clean worktree; `--no-store` reads only the files
   (the MCP tools take no such argument). A receipt row becomes a LOCALLY_OBSERVED record that never
   carries a verified run header. `flows status` adds `source_tree` to each test, `reason`
-  `run-evidence-corrupt` to a NOT_OBSERVED test a skipped record held (RVD-V1-010), and a
+  `run-evidence-corrupt` to a NOT_OBSERVED test a skipped record held (RVD-V1-010, RVD-V1-013), and a
   `run_evidence` member when the store gave anything; `flows impact` adds `last_results` per flow
   when the store holds or skipped a record, marking a held test the same way, so a report with no
   stored run keeps its bytes. `corvint
   test-evidence` and `flows test-evidence` add `runs`: the newest stored result of each named test
-  with its tree and `at_revision`; stored runs never change the answer's status. Up to 8192 stored
-  records are read, newest first, with `truncated` set past that.
+  with its tree and `at_revision`, a Go package joined as in CTI-V1-012; stored runs never change
+  the answer's status. Up to 8192 stored records are read, newest first, with `truncated` set past
+  that.
 - No listing verb (RVD-V1-008). `corvint runs` still exists on this tree until change
   `source-removal` deletes it; it does not read the store. The scenario that it is unknown is gated
   on that change.
@@ -249,13 +271,14 @@ Delivered by ticket V1-5448 (build-log `docs/build-log/2026-11-11-run-evidence.m
 | RVD-V1-003 | `TestRVDV1001HashNamedRecordsAndLog` (`internal/runevidence`); the `corvint-tasks receipt put` digest check is NOT_RUN (a Tasks write, refused in the delivering lane) |
 | RVD-V1-004 | `TestRVDV1004CLITestAppendsOneRecordPerRun`, `TestRVDV1004WatchAppendsOneRecordPerSave` (`cmd/corvint`), `TestRVDV1004WatchReceipt` (`internal/sessiontest`) |
 | RVD-V1-005 | `TestRVDV1005IngestRecord` (`internal/command/flows`) |
-| RVD-V1-006 | `TestRVDV1006RowsFromBothProfiles` (`internal/runevidence`) |
-| RVD-V1-007 | `TestRVDV1007ProdTest020TestThenFlowsStatus` (`cmd/corvint`), `TestRVDV1007FlowsReadersUseStore`, `TestRVDV1007FlowsToolsReadStore` (`internal/command/flows`), `TestRVDV1007NewestStoredResultWins` (newest record wins, freshness separate) (`internal/appflows`), `TestRVDV1007FailingRowOfOneRecordWins` (`internal/appflows`, `internal/testevidencedoc`) |
+| RVD-V1-006 | `TestRVDV1006RowsFromBothProfiles` (`internal/runevidence`), `TestCTIV1012LegacyReceiptUnitReadsAsPackageID` (`internal/runevidence`) |
+| RVD-V1-007 | `TestRVDV1007ProdTest020TestThenFlowsStatus` (`cmd/corvint`), `TestRVDV1007FlowsReadersUseStore`, `TestRVDV1007FlowsToolsReadStore` (`internal/command/flows`), `TestRVDV1007NewestStoredResultWins` (newest record wins, freshness separate) (`internal/appflows`), `TestRVDV1007FailingRowOfOneRecordWins` (`internal/appflows`, `internal/testevidencedoc`), `TestRVDV1007LegacyGoLinkInImpactAndGaps` (`internal/appflows`), `TestCTIV1012TestEvidenceJoinsLegacyGoUnits` (`internal/testevidencedoc`) |
 | RVD-V1-008 | `TestRVDV1008NoListingVerb` (`cmd/corvint`); the "removed verb" scenario, `TestRVDV1008RunsVerbIsUnknown` (`cmd/corvint`), is skipped: gated on change `source-removal` |
 | RVD-V1-009 | `TestRVDV1009RetentionAt21Runs`, `TestRVDV1009SizeCap`, `TestRVDV1009KeepsNoMoreEntriesThanAReadTakes` (`internal/runevidence`) |
-| RVD-V1-010 | `TestRVDV1010CorruptRecordSkipped`, `TestRVDV1010UnreadableLogRebuilt`, `TestRVDV1010LockWaitIsBounded`, `TestRVDV1010ReadIsBounded`, `TestRVDV1010OversizedCorruptRecordsStayWithinTheReadBudget`, `TestRVDV1010FailedReadReportsWhatItConsumed` (`internal/runevidence`), `TestRVDV1010StatusNamesCorruptRecord` (`internal/command/flows`), `TestRVDV1010UnparsableStoreRecordSkippedAndMarked_V15658` (unparseable, unknown-profile and damaged records, with and without a log, through status, impact and the MCP tools; `RunEvidenceRead.settle` in `internal/appflows/runstore.go`) (`internal/flowreports`), `TestRVDV1010CLIWriteFailureKeepsExitCode` (`cmd/corvint`) |
+| RVD-V1-010 | `TestRVDV1010CorruptRecordSkipped`, `TestRVDV1010UnreadableLogRebuilt`, `TestRVDV1010LockWaitIsBounded`, `TestRVDV1010ReadIsBounded`, `TestRVDV1010OversizedCorruptRecordsStayWithinTheReadBudget`, `TestRVDV1010FailedReadReportsWhatItConsumed` (`internal/runevidence`), `TestRVDV1010StatusNamesCorruptRecord` (`internal/command/flows`), `TestRVDV1010UnparsableStoreRecordSkippedAndMarked_V15658` (unparseable, unknown-profile and damaged records, with and without a log, through status, impact and the MCP tools; `RunEvidenceRead.settle` in `internal/appflows/runstore.go`) (`internal/flowreports`), `TestRVDV1010CLIWriteFailureKeepsExitCode` (`cmd/corvint`), `TestRVDV1010ResolvedReadLeavesStoreAndNamesCorruptCommit` (`internal/runevidence`), `TestRVDV1010CorruptLegacyRecordBlanksItsPackage` (`internal/appflows`), `TestRVDV1010TestEvidenceNamesCorruptLegacyRecord` (`internal/testevidencedoc`) |
 | RVD-V1-011 | `TestRVDV1011NoSelectionPackageReadsTheStore`, `TestRVDV1011StoredResultsDoNotChangePlan` (`tools/import-ratchet`) |
 | RVD-V1-012 | `TestRVDV1012ReadMissingStoreWritesNothing`, `TestRVDV1010CorruptRecordSkipped` (`internal/runevidence`), `TestRVDV1007FlowsReadersUseStore`, `TestRVDV1007FlowsToolsReadStore` (`internal/command/flows`), `TestRVDV1007ProdTest020TestThenFlowsStatus` (`cmd/corvint`), `TestRVDV1012TestEvidenceReadsStoreWithoutWriting` (`internal/testevidencedoc`) |
+| RVD-V1-013 | `TestRVDV1010SkippedRecordMasksOnlyAPass_V15660` (each stored result, with and without a log, through status and impact; `RunEvidenceRead.settle` in `internal/appflows/runstore.go`) (`internal/flowreports`) |
 
 ## Non-goals
 
@@ -267,5 +290,5 @@ from a plan; no change to the Tasks witness-receipt format.
 
 Revert the change's commits. `corvint test` then writes only its receipt, readers use `--evidence`
 again, and `<git-dir>/corvint/evidence/` can be deleted by hand with no effect on any committed
-state. RVD-V1-001 to RVD-V1-012 stay listed as retired if the change is withdrawn and are never
+state. RVD-V1-001 to RVD-V1-013 stay listed as retired if the change is withdrawn and are never
 reused.

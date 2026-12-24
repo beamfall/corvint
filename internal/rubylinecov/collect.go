@@ -11,13 +11,21 @@
 // Coverage.result(stop: false, clear: true) around each test, so the counters
 // each test sees are its own, and every Ruby subprocess the test starts dumps
 // its coverage under that test.
+//
+// Coverage proves execution, not filesystem reads. The collector therefore
+// also reports the repository files each window opened and the directories it
+// listed, Index keeps them as observation entries, and Analyze and
+// AnalyzeLines select a changed file's readers (LPCV-V0-952). A read the
+// collector cannot see leaves its test without a record (LPCV-V0-962).
 package rubylinecov
 
 import (
 	"bufio"
 	"bytes"
 	"context"
+	"crypto/sha256"
 	_ "embed"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -110,6 +118,9 @@ type record struct {
 	elapsed   time.Duration
 	lines     map[string][]int32
 	methods   map[string][]span
+	// reads are the repository files the test's windows opened and listings
+	// the directories they listed, both relative to the root.
+	reads, listings map[string]bool
 }
 
 type event struct {
@@ -127,6 +138,8 @@ type event struct {
 	ElapsedNS int64                `json:"elapsed_ns"`
 	Lines     map[string][]int32   `json:"lines"`
 	Methods   map[string][]span    `json:"methods"`
+	Reads     []string             `json:"reads"`
+	Listings  []string             `json:"listings"`
 	Files     map[string]fileShape `json:"files"`
 }
 
@@ -264,7 +277,7 @@ func readDump(path string) (*dump, error) {
 			d.unobserved = append(d.unobserved, e)
 		case "launch":
 			d.launches = append(d.launches, e)
-		case "unobserved-child":
+		case "unobserved-child", "unobserved-read", "unobserved-load":
 			d.unobserved = append(d.unobserved, e)
 		case "start":
 			d.start = &e
@@ -287,6 +300,21 @@ func readDump(path string) (*dump, error) {
 	return d, sc.Err()
 }
 
+// runnerCoverage ends the runner identity of an index whose collector recorded
+// the files each test read and joined only the launches it could observe
+// whole. An older index ends in "coverage=lines,methods", with or without
+// ",reads": its missing reads mean unrecorded, never that no test read a file
+// (LPCV-V0-7643).
+const runnerCoverage = "coverage=lines,methods,reads,launches"
+
+// unrecordedReads is the reason ix is no evidence for a selection, or "".
+func unrecordedReads(ix *linecov.Index) string {
+	if strings.HasSuffix(ix.Runner, " "+runnerCoverage) {
+		return ""
+	}
+	return fmt.Sprintf("the index does not record the files its tests read (runner %q)", ix.Runner)
+}
+
 // read joins the suite dump and every subprocess dump of one run.
 func read(dir string) (*Run, error) {
 	suite, err := readDump(filepath.Join(dir, "suite.jsonl"))
@@ -303,7 +331,7 @@ func read(dir string) (*Run, error) {
 		return nil, errors.New("rubylinecov: the suite ran as an RSpec dry run, which reports examples as passed without running them")
 	}
 	run := &Run{
-		Runner: fmt.Sprintf("ruby %s %s %s coverage=lines,methods", suite.start.Ruby, suite.framework.Name, suite.framework.Version),
+		Runner: fmt.Sprintf("ruby %s %s %s %s", suite.start.Ruby, suite.framework.Name, suite.framework.Version, runnerCoverage),
 		files:  map[string]fileShape{},
 	}
 	mergeShapes(run.files, suite.files)
@@ -319,7 +347,7 @@ func read(dir string) (*Run, error) {
 		if e.Kind == "launch-cancel" {
 			completed[e.Launch] = true
 		} else {
-			incomplete[e.Test] = "uninstrumented-child"
+			incomplete[e.Test] = unobserved(e)
 		}
 	}
 	var seqs []string
@@ -347,36 +375,49 @@ func read(dir string) (*Run, error) {
 		if err != nil {
 			return nil, err
 		}
-		launches = append(launches, d.launches...)
+		// Everything a subprocess did belongs to the test that started it. Its
+		// own sequence numbers, when a fork runs tests itself, name others.
+		test := ""
+		if d.start != nil {
+			test = d.start.Test
+		}
+		// Only a suite process closes with a framework event: this one replaced
+		// itself, and its successor kept the dump.
+		replaced := d.framework != nil
+		for _, e := range d.launches {
+			if replaced && strings.HasPrefix(e.Launch, "suite-") {
+				completed[e.Launch] = true
+			}
+			e.Test = test
+			launches = append(launches, e)
+		}
 		for _, e := range d.unobserved {
 			if e.Kind == "launch-cancel" {
 				completed[e.Launch] = true
 			} else {
-				incomplete[e.Test] = "uninstrumented-child"
+				incomplete[test] = unobserved(e)
 			}
-		}
-		test := ""
-		if d.start != nil {
-			test = d.start.Test
 		}
 		if !d.done || d.start == nil {
 			incomplete[test] = "a subprocess wrote no completion marker"
 			continue
 		}
-		if d.start.Ruby != suite.start.Ruby {
+		if d.start.Ruby != suite.start.Ruby && !replaced {
 			incomplete[test] = "a subprocess ran Ruby " + d.start.Ruby
 		}
 		if d.start.Launch != "" {
 			completed[d.start.Launch] = true
 		}
 		mergeShapes(run.files, d.files)
-		for _, e := range d.child {
-			target := bySeq[e.Test]
-			if e.Test == "load" || e.Test == "" {
-				target = &load
-			}
-			if target != nil {
-				target.add(e)
+		target := bySeq[test]
+		if test == "load" || test == "" {
+			target = &load
+		}
+		for _, events := range [][]event{d.load, d.tests, d.child} {
+			for _, e := range events {
+				if target != nil {
+					target.add(e)
+				}
 			}
 		}
 	}
@@ -411,6 +452,19 @@ func read(dir string) (*Run, error) {
 	return run, nil
 }
 
+// unobserved names why a test whose window held e has no record: it started
+// a process the collector is not loaded in, or whose code ran before the
+// collector's, or read through a path no hook sees.
+func unobserved(e event) string {
+	switch e.Kind {
+	case "unobserved-read":
+		return "unobserved-read"
+	case "unobserved-load":
+		return "unobserved-load: a file was loaded before the collector"
+	}
+	return "uninstrumented-child"
+}
+
 func (r *record) add(e event) {
 	for p, lines := range e.Lines {
 		r.lines[p] = append(r.lines[p], lines...)
@@ -418,6 +472,31 @@ func (r *record) add(e event) {
 	for p, ms := range e.Methods {
 		r.methods[p] = append(r.methods[p], ms...)
 	}
+	r.observe(e.Reads, e.Listings)
+}
+
+func (r *record) observe(reads, listings []string) {
+	if len(reads) > 0 && r.reads == nil {
+		r.reads = map[string]bool{}
+	}
+	for _, p := range reads {
+		r.reads[p] = true
+	}
+	if len(listings) > 0 && r.listings == nil {
+		r.listings = map[string]bool{}
+	}
+	for _, p := range listings {
+		r.listings[p] = true
+	}
+}
+
+func sortedKeys(m map[string]bool) []string {
+	out := make([]string, 0, len(m))
+	for k := range m {
+		out = append(out, k)
+	}
+	sort.Strings(out)
+	return out
 }
 
 // mergeShapes unions file shapes, keeping each line and method once in
@@ -455,10 +534,20 @@ func appendNew[T comparable](cur, add []T) []T {
 // executable line is one block spanning its line with zero columns; each
 // method is one block from its def to its end with 1-based columns, executed
 // by the tests that called it.
+//
+// What a record observed without executing is kept beside the coverage as
+// observation entries, which no blob path can collide with because each ends
+// in a slash: "lib/a.rb/" holds one block run by the records that opened
+// lib/a.rb, load-time code included, and "lib/" (the root is "./") one block
+// run by the tests that listed that directory or globbed beneath it. An
+// entry's OID is the file's blob, or for a directory a digest of the tracked
+// paths and blobs beneath it. A listing made at load time is not kept: runners
+// list their test directories to load them.
 func Index(module, commit string, run *Run, oids map[string]string) (*linecov.Index, error) {
 	if module == "" {
 		module = "."
 	}
+	entries := map[string]string{}
 	var records []linecov.Record
 	for _, r := range run.records {
 		var profile strings.Builder
@@ -495,7 +584,38 @@ func Index(module, commit string, run *Run, oids map[string]string) (*linecov.In
 				fmt.Fprintf(&profile, "%s/%s:%d.%d,%d.%d 1 %d\n", module, p, m[0], m[1]+1, m[2], m[3]+1, n)
 			}
 		}
+		observed := []string{}
+		for _, p := range sortedKeys(r.reads) {
+			if oids[p] != "" {
+				entries[p+"/"] = oids[p]
+				observed = append(observed, p)
+			}
+		}
+		if r.pkg != Load {
+			for _, d := range sortedKeys(r.listings) {
+				if oids[d] != "" { // a file named as a directory lists nothing
+					continue
+				}
+				if entries[d+"/"] == "" {
+					entries[d+"/"] = listingOID(d, oids)
+				}
+				observed = append(observed, d)
+			}
+		}
+		for _, p := range observed {
+			fmt.Fprintf(&profile, "%s/%s/:1.0,1.0 1 1\n", module, p)
+		}
 		records = append(records, linecov.Record{Package: r.pkg, Name: r.name, Elapsed: r.elapsed, Profile: []byte(profile.String())})
+	}
+	if len(entries) > 0 {
+		all := make(map[string]string, len(oids)+len(entries))
+		for p, oid := range oids {
+			all[p] = oid
+		}
+		for p, oid := range entries {
+			all[p] = oid
+		}
+		oids = all
 	}
 	ix, err := linecov.Build(module, commit, run.Runner, oids, records)
 	if err != nil {
@@ -552,4 +672,25 @@ func RubySyntax(ctx context.Context, ruby string, env []string) func(path string
 		}
 		return fmt.Errorf("%s", message)
 	}
+}
+
+// listingOID digests the tracked paths beneath dir with their blobs: what a
+// listing of dir at the indexed commit could have seen.
+func listingOID(dir string, oids map[string]string) string {
+	prefix := dir + "/"
+	if dir == "." {
+		prefix = ""
+	}
+	var under []string
+	for p := range oids {
+		if strings.HasPrefix(p, prefix) {
+			under = append(under, p)
+		}
+	}
+	sort.Strings(under)
+	h := sha256.New()
+	for _, p := range under {
+		fmt.Fprintf(h, "%s\x00%s\n", p, oids[p])
+	}
+	return hex.EncodeToString(h.Sum(nil))
 }

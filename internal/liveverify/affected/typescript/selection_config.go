@@ -104,7 +104,7 @@ func evaluateLiteralConfig(relative, runner, body string, configPaths []string, 
 		return nil, false
 	}
 	scan := scanImportSites(relative, body)
-	if scan.err != nil || scan.dynamic >= 0 || scan.unresolved >= 0 || len(scan.mocks) != 0 {
+	if scan.err != nil || scan.dynamic >= 0 || scan.literalImport >= 0 || scan.unresolved >= 0 || len(scan.mocks) != 0 {
 		return nil, false
 	}
 	for _, ref := range scan.refs {

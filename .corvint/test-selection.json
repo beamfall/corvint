@@ -150,6 +150,12 @@
       ]
     },
     {
+      "paths": "cmd/corvint-docs/testdata/dtp-v1-qualification/**",
+      "tests": [
+        "cmd/corvint-docs/rcf_qualification_test.go"
+      ]
+    },
+    {
       "paths": "cmd/corvint-docs/testdata/rcf-v1-qualification/**",
       "tests": [
         "cmd/corvint-docs/rcf_qualification_test.go"
@@ -426,12 +432,6 @@
       ]
     },
     {
-      "paths": "conformance/pulse-snapshot-v0/**",
-      "tests": [
-        "internal/liveverify/affected/liverepo/ownership_completeness_test.go"
-      ]
-    },
-    {
       "paths": "conformance/release-artifact-v0/**",
       "tests": [
         "conformance/release-artifact-v0/"
@@ -522,7 +522,7 @@
       ]
     },
     {
-      "paths": "examples/documentation-corpus/README.md",
+      "paths": "examples/*/README.md",
       "tests": [
         "internal/liveverify/affected/liverepo/ownership_completeness_test.go"
       ]
@@ -1040,6 +1040,12 @@
       ]
     },
     {
+      "paths": "internal/reviewcheck/*.go",
+      "tests": [
+        "cmd/corvint-docs/rcf_qualification_test.go"
+      ]
+    },
+    {
       "paths": "internal/rootalias/*.go",
       "tests": [
         "cmd/corvint-docs/rcf_qualification_test.go"
@@ -1106,12 +1112,6 @@
       ]
     },
     {
-      "paths": "internal/taskman/testdata/**",
-      "tests": [
-        "internal/liveverify/affected/liverepo/ownership_completeness_test.go"
-      ]
-    },
-    {
       "paths": "internal/taskprojection/*.go",
       "tests": [
         "cmd/corvint-docs/rcf_qualification_test.go"
@@ -1163,6 +1163,12 @@
       "paths": "internal/testrunner/dynamic/testdata/**",
       "tests": [
         "internal/liveverify/affected/liverepo/ownership_completeness_test.go"
+      ]
+    },
+    {
+      "paths": "internal/testrunner/killswitch/*.go",
+      "tests": [
+        "cmd/corvint-docs/rcf_qualification_test.go"
       ]
     },
     {
@@ -1376,12 +1382,6 @@
       ]
     },
     {
-      "paths": "script/affected-zero-unknown-merges.txt",
-      "tests": [
-        "internal/liveverify/affected/liverepo/ownership_completeness_test.go"
-      ]
-    },
-    {
       "paths": "script/gate-receipt",
       "tests": [
         "internal/liveverify/affected/liverepo/ownership_completeness_test.go"
@@ -1515,6 +1515,24 @@
     },
     {
       "paths": "tools/lsp-editors/**",
+      "tests": [
+        "internal/liveverify/affected/liverepo/ownership_completeness_test.go"
+      ]
+    },
+    {
+      "paths": "tools/narrowing-measure/README.md",
+      "tests": [
+        "internal/liveverify/affected/liverepo/ownership_completeness_test.go"
+      ]
+    },
+    {
+      "paths": "tools/proof-repositories/README.md",
+      "tests": [
+        "internal/liveverify/affected/liverepo/ownership_completeness_test.go"
+      ]
+    },
+    {
+      "paths": "tools/proof-repositories/testdata/**",
       "tests": [
         "internal/liveverify/affected/liverepo/ownership_completeness_test.go"
       ]

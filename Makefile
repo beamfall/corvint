@@ -9,17 +9,26 @@ CORVINT_BIN ?= corvint
 # GO_TEST_TIMEOUT is the per-package hang detector, not a performance budget (decision 0082).
 # cmd/corvint measured 596.0s and internal/tasks/store 1,304-1,448s (V1-1294) against Go's former
 # implicit 10m package deadline. Frozen replay has a separate 9m context covering cold candidate
-# build and replay; the 30m package deadline does not extend it. Root -p 1 serializes top-level Go
-# build/test programs as a bounded scheduling experiment; nested build flags and intra-package
-# concurrency remain unchanged. Cost: docs/agent-memory/optimizations.md; no deadline changes here.
+# build and replay; the 30m package deadline does not extend it.
 GO_TEST_TIMEOUT ?= 30m
+# GO_TEST_P is how many packages the gate's go-test step and the GO_TEST_COMMAND targets build and
+# test at once (GOC-V0-093, V1-5815): `make gate GO_TEST_P=1` restores the serial run. Unset or
+# empty it is max(1, CPUs/4), the CPU share the script/heavy.sh slots use. GATE_LEDGER hands it to
+# the gate's steps; it enters no ledger key. Neither export it nor probe the host with `:=`: either
+# makes every target a computed site (AFP-V0-3127). Measured: docs/agent-memory/optimizations.md.
+GO_TEST_P ?=
+ifeq ($(strip $(GO_TEST_P)),)
+override GO_TEST_P = $(or $(filter-out 0,$(shell expr $$(getconf _NPROCESSORS_ONLN 2>/dev/null) / 4 2>/dev/null)),1)
+endif
 
 # GO_TEST_COMMAND is the go test invocation of the specindex, core-n1 and tasks targets; go-test
 # instead runs the declaration .github/cishards/test-commands.json through tools/test-commands-run
 # (STR-V0-006; test-commands-check keeps that rule to one line). GO_TEST_FLAGS is the invocation
 # without -count=1: the ledger tier (GL-V0-004) adds it itself where a package's reads lack bounds.
+# Its -p 1 is the declared value those two rules compare; GO_TEST_P replaces it when a command runs,
+# here for GO_TEST_COMMAND and in tools/gate-ledger for ledger/go-test.
 GO_TEST_FLAGS = -p 1 -timeout $(GO_TEST_TIMEOUT)
-GO_TEST_COMMAND = $(HEAVY_NICE_PREFIX) env GOCACHE=$(CORVINT_GOCACHE) GOTOOLCHAIN=local go test $(GO_TEST_FLAGS) -count=1
+GO_TEST_COMMAND = $(HEAVY_NICE_PREFIX) env GOCACHE=$(CORVINT_GOCACHE) GOTOOLCHAIN=local go test $(subst -p 1 ,-p $(GO_TEST_P) ,$(GO_TEST_FLAGS)) -count=1
 # DOC_GATE_GO_TEST runs a doc gate's go test through script/heavy.sh, so doc-gates queues on the
 # host test semaphore (and may offload) like every other Go test (ASD-V0-924, V1-3442).
 DOC_GATE_GO_TEST = script/heavy.sh $(GO_TEST_COMMAND)
@@ -134,13 +143,54 @@ GATE_STEPS = \
   unbounded-readers-check \
   walk-skipdir-check \
   # end of GATE_STEPS: add a step above, in sorted order, ending its line with a backslash
+# GATE_STATIC_STEPS are the gate steps that read or type-check the tree and run no test. GOC-V0-090:
+# `make gate` runs them before every other step, go-test included, so a format, lint or
+# specification fault stops the gate in minutes. It orders GATE_STEPS and adds no step: a name absent
+# from GATE_STEPS is dropped. The format, vet and lint steps run first, because they find most faults,
+# then the sorted *-check steps, then cross-vet. A new *-check gate step belongs in both lists.
+GATE_STATIC_STEPS = \
+  go-version \
+  go-format-check \
+  go-vet \
+  go-lint \
+  analyzer-schema-check \
+  bash32-check \
+  binary-blobs-check \
+  ci-least-privilege-check \
+  conflict-markers-check \
+  decision-numbers-check \
+  diagnostic-coverage-check \
+  documentation-paths-check \
+  eol-policy-check \
+  error-code-ownership-check \
+  goos-filenames-check \
+  host-package-versions-check \
+  legal-file-pins-check \
+  license-headers-check \
+  line-citations-check \
+  mkfifo-build-tags-check \
+  release-binaries-check \
+  requirement-definitions-check \
+  spec-claims-check \
+  spec-requirements-check \
+  stray-backups-check \
+  test-commands-check \
+  test-exec-writes-check \
+  test-read-scopes-check \
+  traceability-tests-check \
+  unbounded-readers-check \
+  walk-skipdir-check \
+  cross-vet \
+  # end of GATE_STATIC_STEPS
+GATE_STATIC_RUN = $(filter $(GATE_STEPS),$(GATE_STATIC_STEPS))
+GATE_LATER_RUN = $(filter-out $(GATE_STATIC_RUN),$(GATE_STEPS))
 .PHONY: gate
 # Mandatory even when a caller supplied an empty value; inherited by every sub-make.
-gate: override CORVINT_REQUIRE_NODE = 1
+gate gate-static: override CORVINT_REQUIRE_NODE = 1
 # Recursive make otherwise replays a caller's empty command-line assignment.
-gate: override MAKEOVERRIDES += CORVINT_REQUIRE_NODE=1
+gate gate-static: override MAKEOVERRIDES += CORVINT_REQUIRE_NODE=1
 export CORVINT_REQUIRE_NODE
-gate: gate-receipt-clear $(addprefix ledger/,$(GATE_STEPS)) ## Run the exhaustive repository gate (heavy)
+gate: gate-receipt-clear $(addprefix ledger/,$(GATE_STATIC_RUN) $(GATE_LATER_RUN)) ## Run the exhaustive repository gate (heavy)
 	@command -v node >/dev/null 2>&1 || { echo "gate: required node is not on PATH" >&2; exit 1; }
 	@script/gate-receipt record
 
@@ -149,7 +199,15 @@ gate: gate-receipt-clear $(addprefix ledger/,$(GATE_STEPS)) ## Run the exhaustiv
 # does not clear the receipt.
 ifneq ($(filter gate,$(or $(MAKECMDGOALS),gate)),)
 $(GATE_STEPS) $(addprefix ledger/,$(GATE_STEPS)): | gate-receipt-clear
+# GOC-V0-091: under `make -j` too, no other step starts until every static step has passed.
+$(GATE_LATER_RUN) $(addprefix ledger/,$(GATE_LATER_RUN)): | $(addprefix ledger/,$(GATE_STATIC_RUN))
 endif
+
+# gate-static runs only the static steps, through the ledger and with the key inputs `gate` uses, so
+# a step with a declared input scope that passes here is a hit in the next `make gate` (GOC-V0-092).
+# It neither clears nor records the gate receipt.
+.PHONY: gate-static
+gate-static: $(addprefix ledger/,$(GATE_STATIC_RUN)) ## Run only the gate's static checks (format, vet, lint, specs)
 
 # ledger/STEP runs STEP through tools/gate-ledger (docs/specs/gate-ledger-v0.md): the step is
 # skipped only when a pass is recorded for byte-identical inputs, from any worktree of this
@@ -160,7 +218,7 @@ endif
 # unchanged on its own target, and CORVINT_GATE_LEDGER=off makes ledger/STEP exactly `make STEP`.
 # The sub-make receives the same makefiles as this one so an overriding makefile
 # (script/gate-receipt_test.sh) reaches it.
-GATE_LEDGER = GOCACHE=$(CORVINT_GOCACHE) GOTOOLCHAIN=local go run ./tools/gate-ledger
+GATE_LEDGER = GOCACHE=$(CORVINT_GOCACHE) GOTOOLCHAIN=local GO_TEST_P=$(GO_TEST_P) go run ./tools/gate-ledger
 SUB_MAKE = $(MAKE) $(addprefix -f ,$(MAKEFILE_LIST))
 ifeq ($(CORVINT_GATE_LEDGER),off)
 ledger/%:
@@ -616,6 +674,18 @@ compatibility-table: ## Regenerate docs/COMPATIBILITY.md from tools/compatibilit
 compatibility-check:
 	@GOCACHE=$(CORVINT_GOCACHE) GOTOOLCHAIN=local go run ./tools/compatibility-table >/dev/null
 
+# rcf-qualify is the owner's RCF-V1-008 docs-search qualification from a clean clone (V1-5689,
+# docs/RELEASE-RUNBOOK.md): it checks out the pinned repositories and builds their corpus artifacts
+# under RCF_QUALIFY_DIR, a new or empty directory outside this checkout or one an earlier run made
+# (anything else is refused unchanged), then asks every pinned query and writes
+# RCF_QUALIFY_DIR/report.json. It needs the network on a first run and is not a gate step.
+RCF_QUALIFY_TEST = HEAVY_REMOTE=0 HEAVY_LOCAL_REASON='the qualification reads and writes RCF_QUALIFY_DIR on this host' $(DOC_GATE_GO_TEST) -v
+.PHONY: rcf-qualify
+rcf-qualify: ## Run the owner's docs-search qualification in RCF_QUALIFY_DIR (network, not a gate step)
+	@case "$(RCF_QUALIFY_DIR)" in /*) ;; *) echo "usage: make rcf-qualify RCF_QUALIFY_DIR=/abs/dir (outside this checkout)" >&2; exit 2 ;; esac
+	@CORVINT_RCF_PREPARE="$(RCF_QUALIFY_DIR)" $(RCF_QUALIFY_TEST) -run '^TestRCFV1008Prepare$$' ./cmd/corvint-docs
+	@CORVINT_RCF_QUALIFY="$(RCF_QUALIFY_DIR)/config.json" $(RCF_QUALIFY_TEST) -run '^TestRCFV1008Qualification$$' ./cmd/corvint-docs
+
 # spec-toolchain-conformance installs the OpenSpec and Spec Kit releases pinned in
 # interop/spec-toolchains/versions.json with checksum verification, runs their validators, and
 # asserts that Corvint's derived obligations equal upstream's own view (STA-V0-011,
@@ -871,6 +941,31 @@ release-manifest: go-version
 release-tag: go-version
 	@test -n "$(RELEASE_TAG)" && test -n "$(RELEASE_OUT)" || { echo "release-tag: pass RELEASE_TAG=<tag> RELEASE_OUT=<dir> [RELEASE_BASE=<release-manifest.json>] [RELEASE_DECLARE_SKEW=SET=REASON] [RELEASE_CORE_GATE=<gate-dir>]" >&2; exit 2; }
 	@GOCACHE=$(CORVINT_GOCACHE) GOTOOLCHAIN=local go run ./tools/release-binary release --tag "$(RELEASE_TAG)" --output "$(RELEASE_OUT)" $(if $(RELEASE_BASE),--base "$(RELEASE_BASE)") $(if $(RELEASE_DECLARE_SKEW),--declare-skew "$(RELEASE_DECLARE_SKEW)") $(if $(RELEASE_CORE_GATE),--core-gate "$(RELEASE_CORE_GATE)")
+
+# tasks-integration-check compares every corvint-tasks command that tracked documentation, examples,
+# integrations, skills, scripts and code start with the vendored supported-command list
+# (TIN-V1-013).
+.PHONY: tasks-integration-check
+tasks-integration-check:
+	@GOCACHE=$(CORVINT_GOCACHE) GOTOOLCHAIN=local go run ./tools/tasks-contract callers
+
+# tasks-pin-check compares the vendored contract files with the corvint-tasks commit that
+# tools/tasks-contract/contract/pin.json names (TIN-V1-004). It reads a local checkout and opens no
+# network connection. When the checkout does not hold that commit it prints NOT_RUN and fails. Example:
+#   make tasks-pin-check TASKS_REPO=../corvint-tasks
+.PHONY: tasks-pin-check
+tasks-pin-check:
+	@test -n "$(TASKS_REPO)" || { echo "tasks-pin-check: pass TASKS_REPO=<checkout of corvint-tasks>" >&2; exit 2; }
+	@GOCACHE=$(CORVINT_GOCACHE) GOTOOLCHAIN=local go run ./tools/tasks-contract pin --tasks-repo "$(TASKS_REPO)"
+
+# tasks-release-check refuses a Corvint release candidate without a passing corvint-tasks
+# conformance record at the paired tag (TIN-V1-001 to 003). Run it before signing, in a checkout of
+# the candidate's commit. No build or gate runs it. It reads local files and Git objects only. Example:
+#   make tasks-release-check RELEASE_OUT=/tmp/rel TASKS_REPO=../corvint-tasks TASKS_RECORD=/tmp/record.json
+.PHONY: tasks-release-check
+tasks-release-check: go-version
+	@test -n "$(RELEASE_OUT)" && test -n "$(TASKS_REPO)" && test -n "$(TASKS_RECORD)" || { echo "tasks-release-check: pass RELEASE_OUT=<dir> TASKS_REPO=<checkout of corvint-tasks> TASKS_RECORD=<conformance record>" >&2; exit 2; }
+	@GOCACHE=$(CORVINT_GOCACHE) GOTOOLCHAIN=local go run ./tools/tasks-contract release-check --manifest "$(RELEASE_OUT)/release-manifest.json" --record "$(TASKS_RECORD)" --tasks-repo "$(TASKS_REPO)"
 
 # no-python-runtime-dependency-test is the GOC-V0-008 falsifying assertion: no build, test, hook or
 # packaging path names a Python interpreter.

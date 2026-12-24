@@ -14,7 +14,8 @@ Build tasks in order. Each names its requirement IDs and its proof.
       007). Proof: the testing-only `CLEAN` scenario and each `INCOMPLETE` cause.
 - [ ] 5 Consumer contract: advisory by default with opt-in (RVE-V1-008, 009). Proof: the two Tasks
       gate scenarios, with changes `tasks-integration` and `github-action`.
-- [ ] 6 MCP row after change `mcp-tool-table` (RVE-V1-010). Proof: the tool-list scenario.
+- [ ] 6 MCP row after change `mcp-tool-table` (RVE-V1-010). Proof: the tool-list scenario. Built;
+      ticked in order once task 5 is done.
 - [ ] 7 Remove the guidance-based review; build-log; complete through the Tasks gate. Proof:
       `corvint-tasks receipt audit` passes.
 

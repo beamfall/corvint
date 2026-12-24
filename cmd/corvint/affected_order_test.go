@@ -116,6 +116,40 @@ func TestFailFastOrderPutsRecentFailuresFirst_AFPV02487(t *testing.T) {
 	}
 }
 
+// AFP-V0-2487, GHA-V1-005: the default receipt of a CI plan's job names its
+// runner, and the order reads it like any other; a name no job writes is not
+// a receipt.
+func TestFailFastOrderReadsRunnerReceipts_AFPV02487(t *testing.T) {
+	t.Parallel()
+	const core, mid = "go:example.com/owned/x/a/core", "go:example.com/owned/x/b/mid"
+	root, _ := testSelectionFixture(t, "")
+	cemWrite(t, root, "x/a/core/core.go", "package core\n\nfunc Value() int { return 2 }\n")
+	pass := sessiontest.Outcome{Outcome: sessiontest.OutcomePass, Unit: core}
+	writeFailFastReceipt(t, root, "test-run.go.0.json", pass)
+	writeFailFastReceipt(t, root, "test-run.go.1.json", sessiontest.Outcome{Outcome: sessiontest.OutcomeFail, Unit: mid})
+	writeFailFastReceipt(t, root, "test-run.go.json", pass)
+	writeFailFastReceipt(t, root, "test-run.cargo-test.json", pass)
+	writeFailFastReceipt(t, root, "test-run.typescript.json", pass)
+	for _, name := range []string{"test-run.old.json", "test-run.old.0.json", "test-run.go.old.json", "test-run.0.go.json", "test-run.go..json"} {
+		writeFailFastReceipt(t, root, name, sessiontest.Outcome{Outcome: sessiontest.OutcomeFail, Unit: core})
+	}
+	receipt, _, stderr, code := runAffectedCLI(t, root, "--fail-fast-order")
+	if code != 0 {
+		t.Fatalf("exit %d: %s", code, stderr)
+	}
+	order := receipt["order"].(map[string]any)
+	if got := orderedUnits(order); !reflect.DeepEqual(got, []string{mid, core}) {
+		t.Fatalf("order %v, want the runner job's failure first", got)
+	}
+	var read []string
+	for _, raw := range order["failures"].(map[string]any)["receipts"].([]any) {
+		read = append(read, raw.(map[string]any)["path"].(string))
+	}
+	if want := []string{"corvint/test-run.cargo-test.json", "corvint/test-run.go.0.json", "corvint/test-run.go.1.json", "corvint/test-run.go.json", "corvint/test-run.typescript.json"}; !slices.Equal(read, want) {
+		t.Fatalf("receipts read %v, want %v", read, want)
+	}
+}
+
 // AFP-V0-2487: past the bound the most recently modified receipts are kept,
 // ties broken by name, so a fresh unsharded test-run.json is never dropped for
 // older shard names that sort before it; the kept receipts list in name order.
@@ -163,6 +197,27 @@ func TestFailFastOrderKeepsTheMostRecentReceipts_AFPV02487(t *testing.T) {
 	}
 	if got := read(); len(got) != maxFailFastReceipts || slices.Contains(got, "corvint/test-run.json") || !slices.Contains(got, "corvint/test-run.9.json") {
 		t.Fatalf("tied: kept %v", got)
+	}
+
+	// The unsharded receipt is probed past the bound, never a runner's own.
+	for shard, name := range names {
+		stamp(name, start.Add(time.Duration(shard)*time.Second))
+	}
+	completed := func(name, at string, modified time.Time) {
+		t.Helper()
+		body, err := sessiontest.Encode(sessiontest.Receipt{Profile: sessiontest.ReceiptProfile, CompletedAt: at})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(root, ".git", "corvint", name), body, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		stamp(name, modified)
+	}
+	completed("test-run.json", "2026-11-04T00:00:00Z", start.Add(-2*time.Hour))
+	completed("test-run.go.json", "2026-11-05T00:00:00Z", start.Add(-time.Hour))
+	if got := read(); len(got) != maxFailFastReceipts || !slices.Contains(got, "corvint/test-run.json") || slices.Contains(got, "corvint/test-run.go.json") {
+		t.Fatalf("past the bound: kept %v", got)
 	}
 }
 

@@ -1,0 +1,36 @@
+{
+  "profile": "proof-repositories-draw/1",
+  "fixture": true,
+  "algorithm": "sha256(seed || family), big-endian, modulo pool size, over slugs in byte order",
+  "seed": "0123456789abcdef0123456789abcdef01234567",
+  "families": [
+    {
+      "family": "go",
+      "poolSha256": "69af178664a3a4e6d8347ef39a7a43b2ef2bdf72a2a55eb44e984bb593aaf3a1",
+      "poolSize": 5,
+      "index": 3,
+      "slug": "fixture/go-d"
+    },
+    {
+      "family": "js-ts",
+      "poolSha256": "f12310c9926663396613c2cd02bfd0db8625a191c5867b78e8214968dccf22a3",
+      "poolSize": 5,
+      "index": 2,
+      "slug": "fixture/js-ts-c"
+    },
+    {
+      "family": "python",
+      "poolSha256": "b15381b7ef85189effc8cc3d27fae06ee909f6850578d56a08f736ec7dbf9bbe",
+      "poolSize": 5,
+      "index": 2,
+      "slug": "fixture/python-c"
+    },
+    {
+      "family": "ruby",
+      "poolSha256": "a6fab481764a5f36d24e7d9a90af0c8825236d664041b0f06a439d6df9734065",
+      "poolSize": 5,
+      "index": 0,
+      "slug": "fixture/ruby-a"
+    }
+  ]
+}

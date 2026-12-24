@@ -286,6 +286,16 @@ or Cucumber scenarios.
   Non-goals: no render-call or partial resolution, so a view change over-selects every
   route-dispatched test. Rollback: drop `isView` from `Owns` and the view units and edges.
 
+- `AFP-V0-119`: (accepted 2026-12-23 by the owner; delivery experimental; V1-5851) A whole statement
+  `autoload :Name, "path"` whose path is one constant that names repository units SHALL be an edge
+  to each of them and raise no reason. Every other `autoload` (no unit for the path, a computed name
+  or path, a path from `.` or `/`, a receiver, a modifier, a line with `;`, a line that the line
+  before or after it may continue, a line that also holds a quoted `require`, `require_relative` or
+  `load`, or a line below a heredoc, an unclosed string or percent literal, `=begin` or `__END__`)
+  SHALL raise the located `ruby:dynamic-load`, within the stated limit on finding an unclosed string
+  (see "Autoload edge failure modes"). Evidence: `TestAFPV0119AutoloadOfAProjectFileIsAnEdge`. Rollback:
+  drop the `literalAutoload` branch of `scanLoads`.
+
 ### Autoload edge failure modes
 
 - A dynamic constant lookup or unresolvable association hides its target: the slice keeps
@@ -294,6 +304,11 @@ or Cucumber scenarios.
   unterminated heredoc stays unmasked: both can add false advisory edges, which only widen
   selection (RUBY-AFFECTED-V0-043). A quote inside a `/.../` regex literal that is not in an operand
   position (`x.split /'/`) still opens a string in the literal mask (RUBY-AFFECTED-V0-044).
+- An unclosed string is found by pairing quotes (AFP-V0-119). A quote inside a regex, a `?"`
+  character, a closed percent literal such as `%q(it's)` or an interpolation can be paired wrongly.
+  A line of an evaluated string below it that reads as a whole `autoload` statement is then an edge
+  with no reason. If the code changes that string before it runs, the file it really loads is not
+  reported and its tests can be missed.
 - A constant defined outside an observed `.rb` file (gem, engine, generated code) has no edge; the
   referencing test still selects on its own file and on boot/support edges, and an unmapped
   association raises the frontier.
@@ -411,6 +426,8 @@ affected tuple.
 | `RUBY-AFFECTED-V0-043` | `maskHeredocBodies`, `scanLexicalScopes` in `internal/liveverify/affected/ruby/nesting.go` | `TestHeredocAndLexicalNestingBoundConstantEdges_RUBYAFFECTEDV0043`, `TestHeredocMaskKeepsEvaluatedAndUnterminatedBodies_RUBYAFFECTEDV0043`, `TestLexicalScopesBalanceModifiersAndFallBack_RUBYAFFECTEDV0043`, `TestHeredocMaskRejectsShiftsAndKeepsInterpolation_RUBYAFFECTEDV0043`, `TestRegexKeywordFallsBack_RUBYAFFECTEDV0043` |
 | `RUBY-AFFECTED-V0-044` | `maskQuotedLiteralsAndInlineComments`, `rubySlashRegex` in `internal/liveverify/affected/ruby/ruby.go` | `TestRegexLiteralMaskHidesQuotesNotDivision_RUBYAFFECTEDV0044` |
 | `RUBY-AFFECTED-V0-046..048` | `UnitsSource`, `scanLoads`, `resolveLoads` in `internal/liveverify/affected/ruby/ruby.go`; `internal/liveverify/affected/ruby/frontier.go`; `edges`, `mapAutoload` in `autoload.go`; `UnresolvedConfigSites` in `internal/rubyautoload/rubyautoload.go` | `TestLocatedFrontierCountsOnlyCrossedSites_RUBYAFFECTEDV0047`, `TestRepositoryWideLoadSitesStayPluginWideAndLocated_RUBYAFFECTEDV0046`, `TestFrontierDeclarationResolvesNamedSites_RUBYAFFECTEDV0048`, `TestLoadsResolveOnlyUniqueRepositoryTargets`, `TestRubyProfileAffectedRows_RUBYAFFECTEDV0014` |
+| `AFP-V0-119` | `literalAutoload`, `scanLoads`, `resolveLoads` in `internal/liveverify/affected/ruby/ruby.go` | `TestAFPV0119AutoloadOfAProjectFileIsAnEdge` |
+| `AFP-V0-120` (stated in `affected-plan-python-playwright-v0.md`) | `railsHelper`, `LabelledFrontier` in `internal/liveverify/affected/ruby/` | `TestAFPV0120RailsHelperSiteChangesNoDecision` |
 | `RUBY-AFFECTED-V0-960` | `staleDeclarations` in `internal/liveverify/affected/ruby/frontier.go`, its call in `ruby.go` | `TestFrontierDeclarationStaleEntryIsReported_V12369` |
 | `RUBY-AFFECTED-V0-049` | `bootEdges` in `internal/liveverify/affected/ruby/autoload.go`; `UnitsSource` in `internal/liveverify/affected/ruby/ruby.go`; `Unit.RouteDispatchImports` and `traverse` in `internal/liveverify/affected/`; `tierAffectedSelections` in `cmd/corvint/affected_tiers.go`; `request-spec` and `controller-spec` rows in `conformance/ruby-profile-v0/rows.json` | `TestRouteDispatchEdgesCarryTheirOwnWitness_RUBYAFFECTEDV0049`, `TestRubyRouteDispatchSpecsAreTierTwo_RUBYAFFECTEDV0049`, `TestRubyProfileAffectedRows_RUBYAFFECTEDV0014` |
 | `RUBY-AFFECTED-V0-050` | `supportIndex.supportEdges` and `bootEdges` in `internal/liveverify/affected/ruby/autoload.go`; `UnitsSource` in `internal/liveverify/affected/ruby/ruby.go` | `TestMemoizedSupportAndBootEdgesMatchPerTestScan_RUBYAFFECTEDV0050`, `TestSuiteHelpersAndSupportSelectEverySpec_RUBYAFFECTEDV0012`, `TestRailsBootAndRouteEdgesSelectTheirSpecs_RUBYAFFECTEDV0011` |

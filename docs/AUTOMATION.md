@@ -27,9 +27,9 @@ arm64, Go 1.27.1, at `01b6804`); the worked example at the end is that run.
   since-removed console "carries no authority" (line 25), and decision 0373 took formal host FULL and protected
   authority off the Core path (row 6, line 19); a CI or hook invocation of the same binary gains
   nothing either path lacks. In particular: `affected` never claims omitted tests are safe to skip
-  (`cmd/corvint/help.go:460-461@d5d6e05c`).
+  (`cmd/corvint/help.go:474-475@d5d6e05c`).
 - **Network.** "Local-only; no network or telemetry" (root help support boundary)
-  (`cmd/corvint/help.go:293@a8866a48`). Fetching the commits a step needs is the runner's job.
+  (`cmd/corvint/help.go:299@a8866a48`). Fetching the commits a step needs is the runner's job.
 
 ## Mutation classes (AGENTS.md invariant 4)
 
@@ -48,13 +48,13 @@ The self-observation append happens only when that ledger path is gitignored by 
 At `01b6804` the root `.gitignore` names the ledger but not its temporaries, so in a fresh clone
 with no `.corvint/.gitignore` (which `corvint index` creates) no row is written; the worked example
 and a forced `unsupported-impact-path-suffix` refusal both left `.corvint/` unchanged. A ledger
-storage failure never alters the response (`cmd/corvint/help.go:296-298@8178d7b3`).
+storage failure never alters the response (`cmd/corvint/help.go:302-304@8178d7b3`).
 
 ## Commands safe as a triggered step
 
 Each takes `--root PATH` (default: the current directory) and reads the checkout at `HEAD`. Every
 base must be a full 40-hex commit id that is present in the clone, so a shallow CI checkout must
-fetch enough history to contain it (`cmd/corvint/help.go:364@a892984d`). On an argument or input refusal each
+fetch enough history to contain it (`cmd/corvint/help.go:370@a892984d`). On an argument or input refusal each
 prints one JSON object with `"ok": false` to stderr and exits 2.
 
 Scope: the table lists the steps that answer a question about one change against a fixed base,
@@ -70,13 +70,13 @@ about their safety as a triggered step.
 
 Where each row was verified:
 
-- `affected`: profile `cmd/corvint/affected.go:42@af9fb447`; exits `cmd/corvint/affected.go:918-1010@c510c682`; its
+- `affected`: profile `cmd/corvint/affected.go:44@af9fb447`; exits `cmd/corvint/affected.go:926-1023@0f787097`; its
   refusals are emitted without the ledger recorder (`cmd/corvint/main.go:664-669@234e1cc0`); help text
-  "runs no test, writes no repository state" (`cmd/corvint/help.go:460@f024c3ab`).
+  "runs no test, writes no repository state" (`cmd/corvint/help.go:474@f024c3ab`).
 - `impact --base`: profile `internal/contextindex/range_impact.go:24@49493543`; exits and ledger calls
   as for `affected`; envelope
-  `cmd/corvint/main.go:873@dedd82e3`; range capacity from `corvint impact --help`. With no snapshot it builds
-  the index in memory (`cmd/corvint/main.go:736@7219f23e`) and writes no snapshot store (`.git/corvint/index`).
+  `cmd/corvint/main.go:879@dedd82e3`; range capacity from `corvint impact --help`. With no snapshot it builds
+  the index in memory (`cmd/corvint/main.go:742@7219f23e`) and writes no snapshot store (`.git/corvint/index`).
 - 1.0 labels: `docs/specs/corvint-1.0-product-and-release-v1.md` classification table.
 - Every exit code in the table was also observed: 0 in the worked example and 2 from `affected` and `impact` given a short base.
 
@@ -94,7 +94,7 @@ deadline and fail the command when it expires: the index build and the range-imp
 (`internal/contextindex/git.go:27@e8c8d0ea`, `internal/contextindex/index.go:336@c925936b`,
 `internal/contextindex/range_impact.go:124@c925936b`), and `affected` reads `git status` under 10 s
 (`internal/liveverify/affected/dirty.go:37@bb3abea6`, `internal/liveverify/affected/dirty.go:53@d3f19770`). Otherwise
-the process cancels only on `SIGINT` or `SIGTERM` (`cmd/corvint/main.go:1112@5434511f`,
+the process cancels only on `SIGINT` or `SIGTERM` (`cmd/corvint/main.go:1118@5434511f`,
 `cmd/corvint/signals_unix.go:11-12@4a4dfd65`); the exit code a signal produces is not documented here
 (unknown). The automation host must set its own step timeout. No timeout has been qualified; 5
 minutes per step is a suggestion that leaves more than 20 times the loaded measurements as
@@ -185,6 +185,195 @@ entries. Building `corvint` writes only to the work directory and the Go build c
 clone.
 
 ## Adopter CI recipe
+
+`corvint ci` (GHA-V1, experimental) plans one pipeline once, and every job then runs its part of
+that plan. The GitHub Action `beamfall/corvint-action` that will wrap these commands does not exist
+yet (V1-5829), so the workflow below calls the binary directly. It has not run on a hosted runner.
+The [advisory script](#advisory-script) further down is the smaller step: it selects nothing and
+never blocks.
+
+1. **Plan.** `corvint ci plan --base BASE --out PATH` makes the selection `corvint test --base BASE`
+   would make, writes it as one `corvint-ci-plan/0` artifact and prints one line of JSON: the path,
+   `planDigest`, `matrix` (for `fromJSON`), `jobs`, `full` and `reasonCodes`. When nothing proves a
+   narrower set, the plan is full and says why.
+2. **Run.** Each matrix entry runs `corvint test --placement measured --shard-plan PATH
+   --plan-digest DIGEST --runner NAME --shard I/N`. It never plans again, and it runs no test and
+   exits 2 when the plan is not the published one or is for another tree.
+3. **Verify.** One job that always runs checks every planned shard's receipt with
+   `corvint test verify-shards`. A failed, cancelled, skipped or missing shard fails it. So does a
+   matrix it cannot read, one whose entry count is not `jobs`, or one that is not the matrix the
+   plan artifact holds: it never passes with a planned shard unverified. A plan with no job passes
+   with nothing to verify.
+4. **Report.** `corvint ci summary` prints the job summary. It does not decide the result.
+
+Keep the artifact outside the checkout. An untracked file changes the source identity.
+
+```yaml
+on: pull_request
+permissions:
+  contents: read
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    outputs:
+      base: ${{ steps.plan.outputs.base }}
+      digest: ${{ steps.plan.outputs.digest }}
+      jobs: ${{ steps.plan.outputs.jobs }}
+      matrix: ${{ steps.plan.outputs.matrix }}
+    steps:
+      - uses: actions/checkout@FULL_COMMIT_SHA
+        with:
+          fetch-depth: 0
+      # Install the toolchain and the pinned, checksum-verified corvint here.
+      - id: plan
+        env:
+          BASE_REF: ${{ github.base_ref }}
+          HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
+        run: |
+          set -euo pipefail
+          base=$(git merge-base "origin/$BASE_REF" HEAD)
+          # A fork, or a change to the rules themselves, runs every test.
+          if [ "$HEAD_REPO" != "$GITHUB_REPOSITORY" ] ||
+            ! git diff --quiet "$base" HEAD -- .corvint .github; then
+            export CORVINT_SELECTION=full
+          fi
+          out=$(corvint ci plan --base "$base" --go-shards 3 --out "$RUNNER_TEMP/plan.json")
+          # Each assignment fails the step when its value is missing or null.
+          digest=$(jq -er .planDigest <<<"$out")
+          jobs=$(jq -er .jobs <<<"$out")
+          matrix=$(jq -ec .matrix <<<"$out")
+          {
+            echo "base=$base"
+            echo "digest=$digest"
+            echo "jobs=$jobs"
+            echo "matrix=$matrix"
+          } >> "$GITHUB_OUTPUT"
+          corvint ci summary --plan "$RUNNER_TEMP/plan.json" \
+            --plan-digest "$digest" >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@FULL_COMMIT_SHA
+        with:
+          name: corvint-plan
+          path: ${{ runner.temp }}/plan.json
+  run:
+    needs: plan
+    if: needs.plan.outputs.jobs != '0'
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
+    steps:
+      - uses: actions/checkout@FULL_COMMIT_SHA
+        with:
+          fetch-depth: 0
+      # Install the toolchain, the project's dependencies and the same corvint here.
+      - uses: actions/download-artifact@FULL_COMMIT_SHA
+        with:
+          name: corvint-plan
+          path: ${{ runner.temp }}
+      - env:
+          BASE: ${{ needs.plan.outputs.base }}
+          DIGEST: ${{ needs.plan.outputs.digest }}
+          RUNNER: ${{ matrix.runner }}
+          SHARD: ${{ matrix.shard }}
+        run: |
+          corvint test --base "$BASE" --placement measured --shard-plan "$RUNNER_TEMP/plan.json" \
+            --plan-digest "$DIGEST" --runner "$RUNNER" --shard "$SHARD" \
+            --receipt "$RUNNER_TEMP/receipt.json"
+      - uses: actions/upload-artifact@FULL_COMMIT_SHA
+        if: always()
+        with:
+          name: corvint-receipt-${{ strategy.job-index }}
+          path: ${{ runner.temp }}/receipt.json
+  corvint:                       # make this job the required check
+    needs: [plan, run]
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      # Install the same corvint here.
+      - uses: actions/download-artifact@FULL_COMMIT_SHA
+        with:
+          path: ${{ runner.temp }}/corvint
+      - env:
+          DIGEST: ${{ needs.plan.outputs.digest }}
+          JOBS: ${{ needs.plan.outputs.jobs }}
+          MATRIX: ${{ needs.plan.outputs.matrix }}
+          PLAN_RESULT: ${{ needs.plan.result }}
+          RUN_RESULT: ${{ needs.run.result }}
+        run: |
+          set -euo pipefail
+          [ "$PLAN_RESULT" = success ] || { echo "plan job: $PLAN_RESULT" >&2; exit 1; }
+          # The run job is skipped only when the plan has no job.
+          case "$RUN_RESULT:$JOBS" in
+            success:* | skipped:0) ;;
+            *) echo "run job: $RUN_RESULT, planned jobs: $JOBS $MATRIX" >&2; exit 1 ;;
+          esac
+          # Every planned job must be here to be verified, each with its runner.
+          count=$(jq -er '.include | map(.runner | strings | select(length > 0)) | length' <<<"$MATRIX")
+          [ "$count" -eq "$JOBS" ]
+          # The outputs must be the ones the published plan holds.
+          cd "$RUNNER_TEMP/corvint"
+          corvint ci summary --plan corvint-plan/plan.json --plan-digest "$DIGEST" >/dev/null
+          planned=$(jq -ecS '.plan.matrix' corvint-plan/plan.json)
+          published=$(jq -ecS . <<<"$MATRIX")
+          [ "$published" = "$planned" ] || { echo "job outputs: $published, plan.json: $planned" >&2; exit 1; }
+          [ "$count" -ne 0 ] || { echo "the plan lists no shard to verify"; exit 0; }
+          runners=$(jq -er '.include[].runner' <<<"$MATRIX")
+          index=0
+          declare -A receipts
+          while read -r runner; do
+            receipts[$runner]+=" corvint-receipt-$index/receipt.json"
+            index=$((index + 1))
+          done <<<"$runners"
+          for runner in "${!receipts[@]}"; do
+            corvint ci manifest --plan corvint-plan/plan.json --plan-digest "$DIGEST" \
+              --runner "$runner" --out manifest.json
+            # Unquoted on purpose: one word for each receipt path.
+            corvint test verify-shards --manifest manifest.json ${receipts[$runner]}
+          done
+```
+
+A failed plan job fails the result job, so nothing passes on a missing plan. Until the action adds
+its own full run for that case, run your normal test command when `needs.plan.result` is not
+`success`. A repository variable passed as `CORVINT_SELECTION: full` to the plan step makes every
+later run full without a commit; an unknown value stops the plan with exit 2.
+
+The plan covers the tests Corvint can run. `corvint ci summary` lists checks that the plan names
+and no shard runs, such as a declared command of another language. Keep those as jobs of their own.
+
+### Shadow run before you rely on it
+
+Plan the same commit twice, once normally and once with `CORVINT_SELECTION=full`, run the full
+plan's jobs, then compare:
+
+```sh
+corvint ci shadow-report --plan plan.json --plan-digest DIGEST \
+  --full-plan full.json --full-plan-digest FULL_DIGEST --out shadow.json receipts/*.json
+```
+
+It names every would-be miss: a test that failed in the full run and that the plan left out. Exit 3
+means the report is `INCOMPLETE` and proves nothing: a receipt is missing, or a run failed without
+naming a failing test. The report counts such a run as an undetermined failure. One limit remains.
+A test process that names one failing test and also fails for another reason has one exit code, so
+the report shows only the named failure. Read the log of a failed process before you rely on the
+count of misses. A shadow run executes the full
+suite on every pull request, so it costs as much as a full run. In Corvint's own repository
+`cmd/corvint` alone takes about 591 s.
+
+### What this protects against
+
+These rules prevent accidental narrowing. They do not stop a hostile change. On a pull request the
+workflow file and the pinned version come from the pull request's merge ref, so its author can edit
+both. The controls against that are yours:
+
+- maintainer review of `.github/**` and `.corvint/**`, for example through CODEOWNERS;
+- approval before a workflow from a fork runs;
+- branch protection that requires the result job.
+
+Never check out pull request code under `pull_request_target`: that event runs with the base
+repository's token and secrets. Pin every action, and Corvint itself, by full commit SHA or
+verified checksum. A tag can move.
+
+### Advisory script
 
 `script/adopter-ci-advisory.sh RELEASE_DIR [BASE]` (ADS-V0-650) is the reusable step an adopting
 repository adds to its own CI. Copy it into the adopter at a pinned Corvint commit; it is

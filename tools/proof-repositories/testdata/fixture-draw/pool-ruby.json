@@ -1,0 +1,162 @@
+{
+  "profile": "proof-repositories-pool/1",
+  "family": "ruby",
+  "fixture": true,
+  "entries": [
+    {
+      "slug": "fixture/ruby-c",
+      "url": "https://github.com/fixture/ruby-c",
+      "runner": "rspec",
+      "licence": {
+        "status": "OBSERVED",
+        "text": "MIT",
+        "method": "fixture",
+        "source": "https://api.example.invalid/fixture",
+        "date": "2026-12-22"
+      },
+      "mergedPullRequests": {
+        "status": "OBSERVED",
+        "value": 300,
+        "method": "fixture",
+        "source": "https://api.example.invalid/fixture",
+        "date": "2026-12-22"
+      },
+      "untouched": {
+        "result": "untouched",
+        "searches": [
+          {
+            "scope": "fixture",
+            "query": "fixture/ruby-c",
+            "date": "2026-12-22",
+            "matches": []
+          }
+        ]
+      },
+      "notes": []
+    },
+    {
+      "slug": "fixture/ruby-a",
+      "url": "https://github.com/fixture/ruby-a",
+      "runner": "rspec",
+      "licence": {
+        "status": "OBSERVED",
+        "text": "MIT",
+        "method": "fixture",
+        "source": "https://api.example.invalid/fixture",
+        "date": "2026-12-22"
+      },
+      "mergedPullRequests": {
+        "status": "OBSERVED",
+        "value": 300,
+        "method": "fixture",
+        "source": "https://api.example.invalid/fixture",
+        "date": "2026-12-22"
+      },
+      "untouched": {
+        "result": "untouched",
+        "searches": [
+          {
+            "scope": "fixture",
+            "query": "fixture/ruby-a",
+            "date": "2026-12-22",
+            "matches": []
+          }
+        ]
+      },
+      "notes": []
+    },
+    {
+      "slug": "fixture/ruby-d",
+      "url": "https://github.com/fixture/ruby-d",
+      "runner": "rspec",
+      "licence": {
+        "status": "OBSERVED",
+        "text": "MIT",
+        "method": "fixture",
+        "source": "https://api.example.invalid/fixture",
+        "date": "2026-12-22"
+      },
+      "mergedPullRequests": {
+        "status": "OBSERVED",
+        "value": 300,
+        "method": "fixture",
+        "source": "https://api.example.invalid/fixture",
+        "date": "2026-12-22"
+      },
+      "untouched": {
+        "result": "untouched",
+        "searches": [
+          {
+            "scope": "fixture",
+            "query": "fixture/ruby-d",
+            "date": "2026-12-22",
+            "matches": []
+          }
+        ]
+      },
+      "notes": []
+    },
+    {
+      "slug": "fixture/ruby-b",
+      "url": "https://github.com/fixture/ruby-b",
+      "runner": "rspec",
+      "licence": {
+        "status": "OBSERVED",
+        "text": "MIT",
+        "method": "fixture",
+        "source": "https://api.example.invalid/fixture",
+        "date": "2026-12-22"
+      },
+      "mergedPullRequests": {
+        "status": "OBSERVED",
+        "value": 300,
+        "method": "fixture",
+        "source": "https://api.example.invalid/fixture",
+        "date": "2026-12-22"
+      },
+      "untouched": {
+        "result": "untouched",
+        "searches": [
+          {
+            "scope": "fixture",
+            "query": "fixture/ruby-b",
+            "date": "2026-12-22",
+            "matches": []
+          }
+        ]
+      },
+      "notes": []
+    },
+    {
+      "slug": "fixture/ruby-e",
+      "url": "https://github.com/fixture/ruby-e",
+      "runner": "rspec",
+      "licence": {
+        "status": "OBSERVED",
+        "text": "MIT",
+        "method": "fixture",
+        "source": "https://api.example.invalid/fixture",
+        "date": "2026-12-22"
+      },
+      "mergedPullRequests": {
+        "status": "OBSERVED",
+        "value": 300,
+        "method": "fixture",
+        "source": "https://api.example.invalid/fixture",
+        "date": "2026-12-22"
+      },
+      "untouched": {
+        "result": "untouched",
+        "searches": [
+          {
+            "scope": "fixture",
+            "query": "fixture/ruby-e",
+            "date": "2026-12-22",
+            "matches": []
+          }
+        ]
+      },
+      "notes": []
+    }
+  ]
+}

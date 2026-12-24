@@ -27,8 +27,11 @@ import (
 // /2 added tree read-scope predicates; /3 carries both. /4 adds the
 // name-listing reads (AFP-V0-9964), so a /3 entry, which cannot hold them,
 // is rebuilt rather than read as holding none. /5 adds the walk facts
-// (AFP-V0-9995) for the same reason.
-const GraphCacheProfile = "corvint-affected-graph-cache/5"
+// (AFP-V0-9995) for the same reason. /6 marks the imports that prove no
+// coverage (AFP-V0-788). /7 adds the reads a tested file still carries to its
+// users (TJAA-V0-1187): a /6 entry has no such mark, and a plan from it could
+// leave out a test. /8 and /9 add the open imports (AFL-V1-007).
+const GraphCacheProfile = "corvint-affected-graph-cache/9"
 
 const (
 	// graphCacheMaxBytes bounds one entry read or written.
@@ -88,7 +91,7 @@ func newRecording() *recording {
 }
 
 func (r *recording) path(root, relative string, follow bool) {
-	if r == nil || !fs.ValidPath(relative) {
+	if r == nil || !stampablePath(relative) {
 		return
 	}
 	key := observedPath{relative: relative, follow: follow}
@@ -119,6 +122,15 @@ func (r *recording) refuse(reason string) {
 	if r.uncacheable == "" {
 		r.uncacheable = reason
 	}
+}
+
+// stampablePath reports a clean slash path relative to the root, or one above it that AbsentAbove
+// looked up (`../go.mod`).
+func stampablePath(relative string) bool {
+	for strings.HasPrefix(relative, "../") {
+		relative = relative[len("../"):]
+	}
+	return fs.ValidPath(relative)
 }
 
 // failed marks the observation uncacheable when a read of relative failed for
@@ -181,6 +193,10 @@ type cachedLanguage struct {
 	// FrontierSites mirrors Result.FrontierSites (AZU-V0-212); absent in
 	// entries written before it, which then leave `+N` entries unlocated.
 	FrontierSites map[string][]string `json:"frontierSites,omitempty"`
+	// FrontierReaders mirrors Result.FrontierReaders (SATS-V0-771).
+	FrontierReaders map[string]string `json:"frontierReaders,omitempty"`
+	// OpenImports mirrors Result.OpenImports.
+	OpenImports map[string][]OpenImport `json:"openImports,omitempty"`
 }
 
 // cachedUnit is Unit with nil lists written as null, so a restored unit is
@@ -190,6 +206,7 @@ type cachedUnit struct {
 	Sources              []string `json:"sources"`
 	Tests                []string `json:"tests"`
 	Imports              []string `json:"imports"`
+	UnprovenImports      bool     `json:"unprovenImports,omitzero"`
 	TestImports          []string `json:"testImports"`
 	Execs                []string `json:"execs"`
 	TestOnlyExecs        []string `json:"testOnlyExecs"`
@@ -230,6 +247,8 @@ type cachedUnit struct {
 
 	// ExecConsumerRuns pins declared root argv by consumer file (AZU-V0-007).
 	ExecConsumerRuns map[string][]string `json:"execConsumerRuns,omitempty"`
+
+	CarriesReads bool `json:"carriesReads,omitempty"`
 }
 
 type cachedStamp struct {
@@ -338,7 +357,7 @@ func newCacheEntry(root, identity string, names []string, graph *Graph, results 
 			unit.ReadScopeTrees = graph.units[unit.ID].ReadScopeTrees
 			units = append(units, cachedUnit(unit))
 		}
-		entry.Languages = append(entry.Languages, cachedLanguage{Name: names[index], Units: units, Frontier: result.Frontier, Unobserved: result.Unobserved, Runnable: result.Runnable, FrontierSites: result.FrontierSites})
+		entry.Languages = append(entry.Languages, cachedLanguage{Name: names[index], Units: units, Frontier: result.Frontier, Unobserved: result.Unobserved, Runnable: result.Runnable, FrontierSites: result.FrontierSites, FrontierReaders: result.FrontierReaders, OpenImports: result.OpenImports})
 	}
 	horizon := started.Add(-GraphCacheRacyWindow).UnixNano()
 	for key, before := range record.paths {
@@ -495,7 +514,7 @@ func completeStamps(entry cacheEntry) string {
 	const incomplete = "entry stamps incomplete"
 	stamps := make(map[observedPath]pathStamp, len(entry.Stamps))
 	for index, recorded := range entry.Stamps {
-		if !fs.ValidPath(recorded.Path) {
+		if !stampablePath(recorded.Path) {
 			return incomplete
 		}
 		if index > 0 {
@@ -598,6 +617,6 @@ func restoreGraph(ctx context.Context, entry cacheEntry, languages []Language) (
 		if cached.Units == nil {
 			units = nil
 		}
-		return Result{Units: units, Frontier: cached.Frontier, Unobserved: cached.Unobserved, Runnable: cached.Runnable, FrontierSites: cached.FrontierSites}, nil
+		return Result{Units: units, Frontier: cached.Frontier, Unobserved: cached.Unobserved, Runnable: cached.Runnable, FrontierSites: cached.FrontierSites, FrontierReaders: cached.FrontierReaders, OpenImports: cached.OpenImports}, nil
 	})
 }

@@ -79,8 +79,8 @@ func readRecord(root string) (record, error) {
 
 // unboundedTests lists the directories of the unbounded units that have tests:
 // the ones any change selects. A unit whose identity is its one test file (a
-// shell test, NSA-V0-011) is listed by that file, since one directory holds
-// many such units. It also maps each listed directory to its unit ids.
+// shell test, NSA-V0-011, or a Python test module, AFP-V0-884) is listed by
+// that file, since one directory holds many such units. It also maps each listed directory to its unit ids.
 func unboundedTests(graph *affected.Graph) ([]string, map[string][]string) {
 	directories := []string{}
 	ids := map[string][]string{}
@@ -90,7 +90,7 @@ func unboundedTests(graph *affected.Graph) ([]string, map[string][]string) {
 		switch {
 		case !ok || len(unit.Tests) == 0:
 			continue
-		case len(unit.Tests) == 1 && strings.HasSuffix(id, ":"+unit.Tests[0]):
+		case len(unit.Tests) == 1 && (strings.HasSuffix(id, ":"+unit.Tests[0]) || strings.HasPrefix(id, "python:")):
 			directory = unit.Tests[0]
 		default:
 			directory = path.Dir(unit.Tests[0])

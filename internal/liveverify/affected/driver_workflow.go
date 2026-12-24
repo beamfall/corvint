@@ -370,6 +370,11 @@ func (p *driverYAMLParser) value(text string, parent int, mapValue bool) (*drive
 		if p.at < len(p.lines) {
 			next := p.lines[p.at]
 			if next.indent > parent {
+				if mapValue && p.plainLine(parent) {
+					p.lines[p.at].block = true
+					p.at++
+					return &driverYAML{scalar: next.text}, nil
+				}
 				return p.block(next.indent)
 			}
 			if mapValue && next.indent == parent && driverYAMLItem(next.text) {
@@ -445,7 +450,37 @@ func (p *driverYAMLParser) value(text string, parent int, mapValue bool) (*drive
 	return &driverYAML{scalar: driverYAMLUnquote(joined)}, nil
 }
 
+// plainLine reports that the current line is a whole plain scalar, the value of
+// the key above it (`issues:` then `write` on the next line, AFP-V0-121): it is
+// no sequence item, has no key, tab or indicator, and no deeper line follows.
+func (p *driverYAMLParser) plainLine(parent int) bool {
+	text := p.lines[p.at].text
+	if strings.IndexByte(text, '\t') >= 0 {
+		return false
+	}
+	if _, _, isKey := driverYAMLKey(text); isKey || driverYAMLItem(text) || strings.IndexByte("&*!|>[]{},\"'%@`?#:", text[0]) >= 0 {
+		return false
+	}
+	if text[0] == '-' && (len(text) == 1 || !driverYAMLWordByte(text[1])) {
+		return false
+	}
+	for _, line := range p.lines[p.at+1:] {
+		if line.text != "" {
+			return line.indent <= parent
+		}
+	}
+	return true
+}
+
+func driverYAMLWordByte(b byte) bool {
+	return b >= 'a' && b <= 'z' || b >= 'A' && b <= 'Z' || b >= '0' && b <= '9' || b == '_'
+}
+
 // flow reads a flow collection that may span lines until its brackets close.
+// The `]` that closes a list of plain or quoted scalars may stand alone in the
+// column of the key that opens it (AFP-V0-121); every other line is deeper. A
+// mapping or nested collection stays refused: a job or step read that way
+// would have no steps.
 func (p *driverYAMLParser) flow(text string, parent int, open, close byte) (string, error) {
 	collected := text
 	for {
@@ -454,12 +489,118 @@ func (p *driverYAMLParser) flow(text string, parent int, open, close byte) (stri
 		} else if depth < 0 {
 			return "", errDriverYAML
 		}
-		if p.at >= len(p.lines) || p.lines[p.at].text != "" && p.lines[p.at].indent <= parent {
+		if p.at >= len(p.lines) {
 			return "", errDriverYAML
 		}
-		collected += " " + p.lines[p.at].text
+		line := p.lines[p.at]
+		closesList := close == ']' && line.text == "]" && line.indent == parent && driverYAMLScalarList(collected[1:])
+		if line.text != "" && line.indent <= parent && !closesList {
+			return "", errDriverYAML
+		}
+		collected += " " + line.text
 		p.at++
 	}
+}
+
+// driverYAMLScalarList reports whether inner (the text inside `[` ... `]`)
+// holds only plain or quoted scalars, with no nested collection, mapping entry,
+// anchor, alias, tag, tab, or quoted delimiter that driverMakeSplitTop counts
+// (AFP-V0-121).
+func driverYAMLScalarList(inner string) bool {
+	if strings.IndexByte(inner, '\t') >= 0 {
+		return false
+	}
+	index := 0
+	for index < len(inner) {
+		for index < len(inner) && (inner[index] == ' ' || inner[index] == '\t') {
+			index++
+		}
+		if index == len(inner) {
+			return true
+		}
+		switch inner[index] {
+		case '\'', '"':
+			quote := inner[index]
+			index++
+			closed := false
+			for index < len(inner) {
+				if quote == '"' && inner[index] == '\\' {
+					if index+1 >= len(inner) || strings.IndexByte(",(){}[]", inner[index+1]) >= 0 {
+						return false
+					}
+					index += 2
+					continue
+				}
+				if inner[index] == quote {
+					if quote == '\'' && index+1 < len(inner) && inner[index+1] == '\'' {
+						index += 2
+						continue
+					}
+					index++
+					closed = true
+					break
+				}
+				if strings.IndexByte(",(){}[]", inner[index]) >= 0 {
+					return false
+				}
+				index++
+			}
+			if !closed {
+				return false
+			}
+			for index < len(inner) && (inner[index] == ' ' || inner[index] == '\t') {
+				index++
+			}
+			if index == len(inner) {
+				return true
+			}
+			if inner[index] != ',' {
+				return false
+			}
+			index++
+		case ',':
+			return false
+		default:
+			start := index
+			for index < len(inner) && inner[index] != ',' {
+				index++
+			}
+			entry := strings.TrimRight(inner[start:index], " \t")
+			if !driverYAMLPlainFlowScalar(entry) {
+				return false
+			}
+			if index < len(inner) {
+				index++
+			}
+		}
+	}
+	return true
+}
+
+func driverYAMLPlainFlowScalar(entry string) bool {
+	if entry == "" {
+		return false
+	}
+	switch entry[0] {
+	case '[', ']', '{', '}', '&', '*', '!':
+		return false
+	case '?':
+		if len(entry) == 1 || entry[1] == ' ' || entry[1] == '\t' {
+			return false
+		}
+	}
+	if strings.ContainsAny(entry, "[]{}") {
+		return false
+	}
+	if entry[len(entry)-1] == ':' {
+		return false
+	}
+	for index := 0; index < len(entry)-1; index++ {
+		if entry[index] == ':' && (entry[index+1] == ' ' || entry[index+1] == '\t') {
+			return false
+		}
+	}
+	return true
 }
 
 func driverYAMLDepth(text string, open, close byte) int {

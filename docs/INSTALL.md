@@ -46,7 +46,8 @@ The `corvint` archive holds the one `corvint` executable. `corvint docs` is an e
 Install the set together, in one directory: `corvint` looks for its apps beside its own
 executable first, and a `corvint` installed alone answers every `corvint docs` verb with
 `not-installed`. All members of one release carry one version; `corvint` refuses, with
-`version-mismatch`, to run a `corvint-docs` beside it from another release.
+`version-mismatch`, to run a `corvint-docs` from another release, beside it or on `PATH`. When
+it cannot read that version it prints one warning line and runs the app.
 
 These names describe build targets, not proof that every target has passed a native test.
 Windows is excluded from this release set. Keep the archive's notices and checksum files.
@@ -143,14 +144,12 @@ root option before the verb: `corvint --root /absolute/path/to/repo impact path/
 An unsupported profile or abstention is an explicit boundary, not a successful answer to the
 underlying question. Preserve the error and use the repository's own documentation or tests.
 
-On a clean repository, experimental `corvint overview` summarizes detected languages,
-entrypoints, manifests, test conventions, inferred features and index freshness.
-`corvint features` narrows that to inferred feature candidates. Both expose source receipts
-and omissions; candidates do not become accepted requirements. For an immutable committed range,
-`corvint review --base FULL_BASE_SHA --max-refs 8` adds affected-test advice and bounded local
-branch overlap hints. Replace `FULL_BASE_SHA` with the full ancestor commit immediately before
-the changes. These commands refuse dirty trees, do not execute suggested next calls, and do not
-close review or test obligations. See the [guidance contract](specs/repository-guidance-v0.md).
+For an immutable committed range, experimental `corvint review --base FULL_BASE_SHA` recomputes the
+affected-test plan and reports whether recorded evidence covers it. Replace `FULL_BASE_SHA` with the
+full ancestor commit immediately before the changes. It exits 0 for `CLEAN`, 1 for `FINDINGS` and 3
+for `INCOMPLETE`: evidence that is missing, stale or from another tree is never clean. It refuses a
+dirty tree, runs no test and closes no review or test obligation. See the
+[review evidence check](specs/review-evidence-check-v1.md).
 
 Read commands do not change repository or trace state, with two bounded private exceptions under
 `.corvint/`: `self-observations.jsonl` (an `unsupported-*` refusal may append one row) and
@@ -320,9 +319,23 @@ official source: Core from the GitHub releases of `beamfall/corvint` and Tasks f
 `beamfall/corvint-tasks`, since Core no longer bundles Tasks (decision 0594). RC (`vX.Y.Z-rc.N`) and developer Tasks
 releases are published as prereleases and are admitted, so checking them never waits for a stable
 release. Every result names `source` and `channel`; when no release can be selected, freshness
-stays `UNKNOWN` and `unknownReason` says why and what would resolve it (for example, that the
-channel has no published release yet). `--github-token-env NAME` authenticates the release API
+stays `UNKNOWN`, `unknownReasonCode` gives the type of the cause and `unknownReason` says why and
+what would resolve it. A source with no release at all is `no-published-release`; a private source
+read without a token is `source-needs-authentication` (`UPD-V0-200`, `UPD-V0-201`).
+`--github-token-env NAME` authenticates the release API
 reads with the token in that variable (sent to `api.github.com` only, never to download hosts).
+
+No variable is read unless you name it. While `beamfall/corvint-tasks` is private, the `tasks`
+commands above need a token that can read that repository. With `gh` signed in to such an account:
+
+```sh
+GH_TOKEN="$(gh auth token)" corvint-update check --allow-network --component tasks \
+  --github-token-env GH_TOKEN
+```
+
+`apply` takes the same option. The `core` source is public and needs no token; one only raises the
+anonymous API rate limit.
+
 Developer Tasks archives retain their explicit unverified/runtime-qualification limits. Checksums detect byte
 changes, not publisher identity. Bounded inventory exhaustion/offline state reports freshness
 UNKNOWN. This optional operator tool introduces no daemon, config rewrite, store migration,

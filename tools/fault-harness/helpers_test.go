@@ -74,6 +74,7 @@ func fakePlanner(t *testing.T) (bin, mode string) {
 	bin, mode = filepath.Join(dir, "planner"), filepath.Join(dir, "mode")
 	body := `#!/bin/sh
 set -eu
+if [ "$1 $2" = "--version --json" ]; then cat "` + mode + `.version"; exit; fi
 [ "$1" = affected ] && [ "$2" = --base ]
 selected=''
 while IFS= read -r unit; do
@@ -88,6 +89,15 @@ printf '{"ok":true,"plan":{"scope":"BOUNDED","selected":[%s],"unknown":[]},"summ
 	}
 	setMode(t, mode)
 	return bin, mode
+}
+
+// setBuild makes the fake planner report a build of commit in state.
+func setBuild(t *testing.T, mode, commit, state string) {
+	t.Helper()
+	body := `{"profile":"corvint-version/1","commit":"` + commit + `","commitState":"` + state + `"}`
+	if err := os.WriteFile(mode+".version", []byte(body), 0o600); err != nil {
+		t.Fatal(err)
+	}
 }
 
 func setMode(t *testing.T, mode string, units ...string) {

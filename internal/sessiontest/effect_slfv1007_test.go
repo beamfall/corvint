@@ -205,8 +205,8 @@ func TestSelectionVerdictFullCausesMatchBuild_SLFV1007(t *testing.T) {
 
 // SLF-V1-007: a tier describes what Build runs. A Python unit with no
 // frontier runs the declared full pytest command, so python is full; a
-// Vitest file runs through the provider's whole-directory suite, so
-// typescript is full; a Playwright file runs through its provider alone, so
+// Vitest file runs through a provider limited to the selected files, so
+// typescript is file (STR-V0-8765); a Playwright file runs through its provider alone, so
 // typescript is flow; the ci profile runs no provider.
 func TestSelectionVerdictTierIsTheExecution_SLFV1007(t *testing.T) {
 	cases := []struct {
@@ -217,7 +217,7 @@ func TestSelectionVerdictTierIsTheExecution_SLFV1007(t *testing.T) {
 		tier     string
 	}{
 		{"python unit runs the declared full command", "python:tests/test_a.py", ProfileLocal, "declared:python", "full"},
-		{"vitest provider runs its directory's suite", "typescript:vitest:web/a.test.ts", ProfileLocal, "typescript:vitest:web/a.test.ts", "full"},
+		{"vitest provider runs the selected file", "typescript:vitest:web/a.test.ts", ProfileLocal, "typescript:vitest:web/a.test.ts", "file"},
 		{"playwright provider runs the selected file", "typescript:playwright:e2e/a.spec.ts", ProfileLocal, "typescript:playwright:e2e/a.spec.ts", "flow"},
 		{"ci profile runs no provider", "typescript:playwright:e2e/a.spec.ts", ProfileCI, "", "full"},
 	}

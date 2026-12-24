@@ -1,0 +1,572 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "taskman-ticket/1",
+  "title": "Ticket schema v1",
+  "description": "The canonical ticket record corvint-tasks 1.0 writes and reads (TCF-V1-001). \"taskman-ticket/1\" names this frozen schema; the record's own profile member stays taskman-ticket/0, /1 (a progress entry records a pull request repository) or /2 (an effects resource names a repository). The byte limits of the record format are stated here as maxLength, which counts characters, so a document this schema accepts can still exceed a byte limit. Array order, ordering of keys and references to other tickets are checked by corvint-tasks and not by this schema.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "profile",
+    "ticketId",
+    "revision",
+    "acceptanceRevision",
+    "previousRecordSha256",
+    "status",
+    "archivedFrom",
+    "title",
+    "body",
+    "kind",
+    "owner",
+    "milestone",
+    "priority",
+    "order",
+    "labels",
+    "dependencies",
+    "acceptanceCriteria",
+    "requirementRefs",
+    "source",
+    "effects",
+    "capabilities",
+    "requiredGates",
+    "holds",
+    "executionClass",
+    "approvals",
+    "completion",
+    "dueDate",
+    "estimateMinutes",
+    "supersedes",
+    "supersededBy",
+    "shadowOverlay",
+    "createdAt",
+    "updatedAt",
+    "updatedBy"
+  ],
+  "properties": {
+    "profile": {"enum": ["taskman-ticket/0", "taskman-ticket/1", "taskman-ticket/2"]},
+    "ticketId": {"$ref": "#/$defs/ticketId"},
+    "revision": {"$ref": "#/$defs/positive"},
+    "acceptanceRevision": {"$ref": "#/$defs/positive"},
+    "previousRecordSha256": {"anyOf": [{"$ref": "#/$defs/sha256"}, {"type": "null"}]},
+    "status": {"enum": ["DRAFT", "OPEN", "HELD", "COMPLETED", "ARCHIVED"]},
+    "archivedFrom": {"anyOf": [{"enum": ["DRAFT", "OPEN", "HELD", "COMPLETED"]}, {"type": "null"}]},
+    "title": {"type": "string", "minLength": 1, "maxLength": 512},
+    "body": {"anyOf": [{"type": "string", "maxLength": 65536}, {"type": "null"}]},
+    "kind": {"enum": ["FEATURE", "BUG", "CHORE", "SPIKE", "DOC", "MANUAL", "EXTERNAL"]},
+    "owner": {"anyOf": [{"$ref": "#/$defs/label"}, {"type": "null"}]},
+    "milestone": {"anyOf": [{"$ref": "#/$defs/label"}, {"type": "null"}]},
+    "priority": {"enum": ["P0", "P1", "P2", "P3"]},
+    "order": {"$ref": "#/$defs/count"},
+    "labels": {"type": "array", "items": {"$ref": "#/$defs/label"}, "uniqueItems": true, "maxItems": 32},
+    "dependencies": {"type": "array", "items": {"$ref": "#/$defs/dependency"}, "maxItems": 64},
+    "acceptanceCriteria": {"type": "array", "items": {"type": "string", "maxLength": 4096}, "maxItems": 64},
+    "requirementRefs": {
+      "type": "array",
+      "items": {"$ref": "#/$defs/identifier"},
+      "uniqueItems": true,
+      "maxItems": 64
+    },
+    "source": {"$ref": "#/$defs/source"},
+    "effects": {"$ref": "#/$defs/effects"},
+    "capabilities": {
+      "type": "array",
+      "items": {"$ref": "#/$defs/identifier"},
+      "uniqueItems": true,
+      "maxItems": 32
+    },
+    "requiredGates": {"type": "array", "items": {"$ref": "#/$defs/label"}, "uniqueItems": true, "maxItems": 32},
+    "holds": {"type": "array", "items": {"$ref": "#/$defs/hold"}, "maxItems": 16},
+    "executionClass": {"enum": ["AUTONOMOUS", "APPROVAL_REQUIRED", "MANUAL", "EXTERNAL", "NEVER"]},
+    "approvals": {"type": "array", "items": {"$ref": "#/$defs/approval"}, "maxItems": 64},
+    "completion": {"anyOf": [{"$ref": "#/$defs/completion"}, {"type": "null"}]},
+    "dueDate": {"anyOf": [{"type": "string", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"}, {"type": "null"}]},
+    "estimateMinutes": {"anyOf": [{"$ref": "#/$defs/count"}, {"type": "null"}]},
+    "supersedes": {"anyOf": [{"$ref": "#/$defs/ticketId"}, {"type": "null"}]},
+    "supersededBy": {"anyOf": [{"$ref": "#/$defs/ticketId"}, {"type": "null"}]},
+    "shadowOverlay": {"type": "boolean"},
+    "createdAt": {"$ref": "#/$defs/timestamp"},
+    "updatedAt": {"$ref": "#/$defs/timestamp"},
+    "updatedBy": {"$ref": "#/$defs/label"},
+    "requiresPool": {"$ref": "#/$defs/label"},
+    "requiredRoles": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [],
+      "properties": {
+        "implement": {
+          "type": "array",
+          "items": {"enum": ["BUILDER", "REVIEWER", "VERIFIER", "REPAIR", "DOCS"]},
+          "uniqueItems": true,
+          "minItems": 1
+        },
+        "review": {
+          "type": "array",
+          "items": {"enum": ["BUILDER", "REVIEWER", "VERIFIER", "REPAIR", "DOCS"]},
+          "uniqueItems": true,
+          "minItems": 1
+        },
+        "integrate": {
+          "type": "array",
+          "items": {"enum": ["BUILDER", "REVIEWER", "VERIFIER", "REPAIR", "DOCS"]},
+          "uniqueItems": true,
+          "minItems": 1
+        }
+      },
+      "minProperties": 1
+    },
+    "escalations": {"$ref": "#/$defs/escalations"},
+    "operatorNote": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["revision", "current", "head"],
+      "properties": {
+        "revision": {"$ref": "#/$defs/count"},
+        "current": {"anyOf": [{"$ref": "#/$defs/sha256"}, {"type": "null"}]},
+        "head": {"$ref": "#/$defs/sha256"}
+      }
+    },
+    "externalReviews": {
+      "type": "object",
+      "minProperties": 1,
+      "maxProperties": 16,
+      "additionalProperties": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["generation", "revision", "head"],
+        "properties": {
+          "generation": {"$ref": "#/$defs/count"},
+          "revision": {"$ref": "#/$defs/count"},
+          "head": {"$ref": "#/$defs/sha256"}
+        }
+      }
+    },
+    "executionPrerequisites": {
+      "type": "array",
+      "items": {"$ref": "#/$defs/executionPrerequisite"},
+      "minItems": 1,
+      "maxItems": 64
+    },
+    "attachedEvidence": {
+      "type": "array",
+      "items": {"$ref": "#/$defs/attachedEvidence"},
+      "minItems": 1,
+      "maxItems": 32
+    },
+    "knowHow": {"type": "array", "items": {"$ref": "#/$defs/knowHowEntry"}, "minItems": 1},
+    "obligations": {"$ref": "#/$defs/obligations"},
+    "progress": {"type": "array", "items": {"$ref": "#/$defs/progressEntry"}, "minItems": 1}
+  },
+  "allOf": [
+    {
+      "if": {"properties": {"status": {"const": "ARCHIVED"}}},
+      "then": {"properties": {"archivedFrom": {"type": "string"}}},
+      "else": {"properties": {"archivedFrom": {"type": "null"}}}
+    },
+    {
+      "if": {"properties": {"status": {"const": "HELD"}}},
+      "then": {"properties": {"holds": {"minItems": 1}}}
+    },
+    {
+      "if": {"properties": {"status": {"enum": ["DRAFT", "OPEN", "COMPLETED"]}}},
+      "then": {"properties": {"holds": {"maxItems": 0}}}
+    },
+    {
+      "if": {"properties": {"status": {"const": "COMPLETED"}}},
+      "then": {"properties": {"completion": {"type": "object"}}}
+    },
+    {
+      "if": {"properties": {"status": {"enum": ["DRAFT", "OPEN", "HELD"]}}},
+      "then": {"properties": {"completion": {"type": "null"}}}
+    },
+    {
+      "if": {"properties": {"revision": {"const": "1"}}},
+      "then": {"properties": {"previousRecordSha256": {"type": "null"}}},
+      "else": {"properties": {"previousRecordSha256": {"type": "string"}}}
+    }
+  ],
+  "$defs": {
+    "count": {
+      "description": "A non-negative integer as a decimal string.",
+      "type": "string",
+      "pattern": "^(0|[1-9][0-9]*)$"
+    },
+    "sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+    "timestamp": {"type": "string", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$"},
+    "ticketId": {"type": "string", "pattern": "^ticket:[^:]+:[^:]+:[^:]+$"},
+    "positive": {"type": "string", "pattern": "^[1-9][0-9]*$"},
+    "label": {"type": "string", "minLength": 1, "maxLength": 64},
+    "identifier": {"type": "string", "minLength": 1, "maxLength": 128},
+    "resource": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["class", "key"],
+      "properties": {
+        "class": {
+          "enum": [
+            "PATH",
+            "SHARED_GATE",
+            "SCHEMA",
+            "GENERATED_OUTPUT",
+            "PORT",
+            "DATABASE",
+            "WHOLE_REPOSITORY",
+            "OTHER"
+          ]
+        },
+        "key": {"type": "string"},
+        "repository": {"$ref": "#/$defs/label"}
+      },
+      "if": {"required": ["repository"]},
+      "then": {
+        "properties": {"class": {"enum": ["PATH", "WHOLE_REPOSITORY"]}, "repository": {"pattern": "^[^:]*$"}}
+      }
+    },
+    "dependency": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["ticketId", "obligation", "gateId"],
+      "properties": {
+        "ticketId": {"$ref": "#/$defs/ticketId"},
+        "obligation": {"enum": ["COMPLETED", "GATE_PASSED"]},
+        "gateId": {"anyOf": [{"$ref": "#/$defs/label"}, {"type": "null"}]}
+      },
+      "if": {"properties": {"obligation": {"const": "GATE_PASSED"}}},
+      "then": {"properties": {"gateId": {"type": "string"}}},
+      "else": {"properties": {"gateId": {"type": "null"}}}
+    },
+    "source": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "sourceQueueId", "sourceItemId", "sourceRevisionSha256"],
+      "properties": {
+        "kind": {"enum": ["NATIVE", "IMPORT"]},
+        "sourceQueueId": {"type": "string"},
+        "sourceItemId": {"anyOf": [{"$ref": "#/$defs/identifier"}, {"type": "null"}]},
+        "sourceRevisionSha256": {"anyOf": [{"$ref": "#/$defs/sha256"}, {"type": "null"}]}
+      }
+    },
+    "effects": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["coverage", "externalUnbounded", "resources", "touchPaths"],
+      "properties": {
+        "coverage": {"enum": ["QUALIFIED", "INCOMPLETE", "UNKNOWN"]},
+        "externalUnbounded": {"type": "boolean"},
+        "resources": {"type": "array", "items": {"$ref": "#/$defs/resource"}, "maxItems": 64},
+        "touchPaths": {"type": "array", "items": {"type": "string"}, "uniqueItems": true, "maxItems": 256},
+        "verdictPaths": {"type": "array", "items": {"type": "string"}, "uniqueItems": true, "minItems": 1}
+      }
+    },
+    "hold": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["holdId", "actor", "reason", "placedAt"],
+      "properties": {
+        "holdId": {"$ref": "#/$defs/label"},
+        "actor": {"$ref": "#/$defs/label"},
+        "reason": {"type": "string"},
+        "placedAt": {"$ref": "#/$defs/timestamp"},
+        "condition": {
+          "anyOf": [
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["kind", "ref", "commit"],
+              "properties": {
+                "kind": {"const": "COMMIT_CONTAINED"},
+                "ref": {"type": "string"},
+                "commit": {"type": "string"}
+              }
+            },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["kind", "ref", "path"],
+              "properties": {
+                "kind": {"const": "PATH_EXISTS"},
+                "ref": {"type": "string"},
+                "path": {"type": "string"}
+              }
+            },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["kind", "ref", "path", "symbol"],
+              "properties": {
+                "kind": {"const": "SYMBOL_DEFINED"},
+                "ref": {"type": "string"},
+                "path": {"type": "string"},
+                "symbol": {"type": "string"}
+              }
+            }
+          ]
+        }
+      }
+    },
+    "approval": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["grantId", "actor", "operation", "targetRevision", "scope", "revoked", "grantedAt"],
+      "properties": {
+        "grantId": {"$ref": "#/$defs/label"},
+        "actor": {"$ref": "#/$defs/label"},
+        "operation": {"enum": ["RUN", "COMPLETE", "INTEGRATE", "ADJUDICATE"]},
+        "targetRevision": {"$ref": "#/$defs/count"},
+        "scope": {"type": "array", "items": {"$ref": "#/$defs/identifier"}, "uniqueItems": true},
+        "revoked": {"type": "boolean"},
+        "grantedAt": {"$ref": "#/$defs/timestamp"}
+      }
+    },
+    "completion": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "actor", "reason", "evidence", "manifestSha256", "recordedAt"],
+      "properties": {
+        "kind": {"enum": ["VERIFIED", "MANUAL"]},
+        "actor": {"$ref": "#/$defs/label"},
+        "reason": {"type": ["string", "null"]},
+        "evidence": {"type": "array", "items": {"$ref": "#/$defs/sha256"}},
+        "manifestSha256": {"anyOf": [{"$ref": "#/$defs/sha256"}, {"type": "null"}]},
+        "recordedAt": {"$ref": "#/$defs/timestamp"},
+        "dependencyOverride": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["reason", "ticketIds"],
+          "properties": {
+            "reason": {"type": "string"},
+            "ticketIds": {"type": "array", "items": {"$ref": "#/$defs/ticketId"}}
+          }
+        }
+      },
+      "if": {"properties": {"kind": {"const": "VERIFIED"}}},
+      "then": {"properties": {"manifestSha256": {"type": "string"}}},
+      "else": {"properties": {"manifestSha256": {"type": "null"}}}
+    },
+    "attachedEvidence": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["acceptanceRevision", "actor", "evidence", "reason", "recordedAt"],
+      "properties": {
+        "acceptanceRevision": {"$ref": "#/$defs/count"},
+        "actor": {"$ref": "#/$defs/label"},
+        "evidence": {
+          "type": "array",
+          "items": {"$ref": "#/$defs/sha256"},
+          "uniqueItems": true,
+          "maxItems": 16,
+          "minItems": 1
+        },
+        "reason": {"type": "string", "minLength": 1, "maxLength": 512},
+        "recordedAt": {"$ref": "#/$defs/timestamp"}
+      }
+    },
+    "executionPrerequisite": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["ticketId", "obligation", "gateId", "stages"],
+      "properties": {
+        "ticketId": {"$ref": "#/$defs/ticketId"},
+        "obligation": {"enum": ["COMPLETED", "GATE_PASSED"]},
+        "gateId": {"anyOf": [{"$ref": "#/$defs/label"}, {"type": "null"}]},
+        "stages": {
+          "type": "array",
+          "items": {"enum": ["implement", "integrate", "review"]},
+          "uniqueItems": true,
+          "minItems": 1
+        }
+      }
+    },
+    "obligations": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["prefix", "revision", "head", "counts", "highWater", "lastRaise"],
+      "properties": {
+        "prefix": {"type": "string"},
+        "revision": {"$ref": "#/$defs/count"},
+        "head": {"$ref": "#/$defs/sha256"},
+        "counts": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["witnessed", "total", "deferred", "coreWitnessed", "coreTotal"],
+          "properties": {
+            "witnessed": {"$ref": "#/$defs/count"},
+            "total": {"$ref": "#/$defs/count"},
+            "deferred": {"$ref": "#/$defs/count"},
+            "coreWitnessed": {"$ref": "#/$defs/count"},
+            "coreTotal": {"$ref": "#/$defs/count"}
+          }
+        },
+        "highWater": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["acceptanceRevision", "witnessed"],
+          "properties": {
+            "acceptanceRevision": {"$ref": "#/$defs/count"},
+            "witnessed": {"$ref": "#/$defs/count"}
+          }
+        },
+        "lastRaise": {
+          "anyOf": [
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["attempt", "generation", "acceptanceRevision"],
+              "properties": {
+                "attempt": {"type": "string"},
+                "generation": {"$ref": "#/$defs/count"},
+                "acceptanceRevision": {"$ref": "#/$defs/count"}
+              }
+            },
+            {"type": "null"}
+          ]
+        }
+      }
+    },
+    "escalations": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["revision", "lastControlTicketRevision", "workRevision", "entries"],
+      "properties": {
+        "revision": {"$ref": "#/$defs/count"},
+        "lastControlTicketRevision": {"$ref": "#/$defs/count"},
+        "workRevision": {"$ref": "#/$defs/count"},
+        "entries": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "requestId",
+              "originSha256",
+              "headSha256",
+              "revision",
+              "acceptanceRevision",
+              "kind",
+              "state"
+            ],
+            "properties": {
+              "requestId": {"type": "string"},
+              "originSha256": {"$ref": "#/$defs/sha256"},
+              "headSha256": {"$ref": "#/$defs/sha256"},
+              "revision": {"$ref": "#/$defs/count"},
+              "acceptanceRevision": {"$ref": "#/$defs/count"},
+              "kind": {"type": "string"},
+              "state": {"type": "string"}
+            }
+          }
+        }
+      }
+    },
+    "progressEntry": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["actor", "recordedAt", "phase", "lane", "host", "branch", "head", "pr", "reason"],
+      "properties": {
+        "actor": {"$ref": "#/$defs/label"},
+        "recordedAt": {"$ref": "#/$defs/timestamp"},
+        "phase": {"type": "string"},
+        "lane": {"type": ["string", "null"]},
+        "host": {"type": ["string", "null"]},
+        "branch": {"type": ["string", "null"]},
+        "head": {"type": ["string", "null"]},
+        "pr": {"anyOf": [{"$ref": "#/$defs/count"}, {"type": "null"}]},
+        "reason": {"type": ["string", "null"]},
+        "repository": {"type": "string"}
+      }
+    },
+    "knowHowEntry": {
+      "anyOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "operation",
+            "text",
+            "anchors",
+            "routes",
+            "commit",
+            "supersedes",
+            "attempt",
+            "generation",
+            "evidencePath",
+            "reason",
+            "seq",
+            "actor",
+            "recordedAt"
+          ],
+          "properties": {
+            "operation": {"const": "ADD"},
+            "text": {"type": "string"},
+            "anchors": {"type": "array", "items": {"$ref": "#/$defs/anchor"}},
+            "routes": {"type": "array", "items": {"type": "string"}},
+            "commit": {"type": "string"},
+            "supersedes": {"type": ["string", "null"]},
+            "attempt": {"type": ["string", "null"]},
+            "generation": {"anyOf": [{"$ref": "#/$defs/count"}, {"type": "null"}]},
+            "evidencePath": {"type": ["string", "null"]},
+            "reason": {"type": ["string", "null"]},
+            "seq": {"$ref": "#/$defs/count"},
+            "actor": {"$ref": "#/$defs/roleActor"},
+            "recordedAt": {"$ref": "#/$defs/timestamp"},
+            "repository": {"type": "string"}
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["operation", "note", "reason", "seq", "actor", "recordedAt"],
+          "properties": {
+            "operation": {"const": "RETRACT"},
+            "note": {"type": "string"},
+            "reason": {"type": "string"},
+            "seq": {"$ref": "#/$defs/count"},
+            "actor": {"$ref": "#/$defs/roleActor"},
+            "recordedAt": {"$ref": "#/$defs/timestamp"}
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "operation",
+            "note",
+            "anchors",
+            "commit",
+            "attempt",
+            "generation",
+            "seq",
+            "actor",
+            "recordedAt"
+          ],
+          "properties": {
+            "operation": {"const": "RECONFIRM"},
+            "note": {"type": "string"},
+            "anchors": {"type": "array", "items": {"$ref": "#/$defs/anchor"}},
+            "commit": {"type": "string"},
+            "attempt": {"type": ["string", "null"]},
+            "generation": {"anyOf": [{"$ref": "#/$defs/count"}, {"type": "null"}]},
+            "seq": {"$ref": "#/$defs/count"},
+            "actor": {"$ref": "#/$defs/roleActor"},
+            "recordedAt": {"$ref": "#/$defs/timestamp"}
+          }
+        }
+      ]
+    },
+    "anchor": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["blob", "path"],
+      "properties": {
+        "blob": {"type": "string"},
+        "path": {"type": "string"},
+        "symbol": {"type": "string"},
+        "symbolSha256": {"$ref": "#/$defs/sha256"}
+      }
+    },
+    "roleActor": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "role"],
+      "properties": {"id": {"$ref": "#/$defs/label"}, "role": {"enum": ["OWNER", "OPERATOR", "WORKER"]}}
+    }
+  }
+}

@@ -1,0 +1,9 @@
+{
+  "session_id": "ses_01",
+  "cwd": "@ROOT@",
+  "event": {
+    "type": "session_start",
+    "reason": "fork",
+    "previousSessionFile": "@ROOT@/../old.jsonl"
+  }
+}

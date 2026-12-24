@@ -28,8 +28,9 @@ type ImpactReport struct {
 	Graph        ImpactGraph `json:"graph"`
 	// ReachUnknown lists the changed paths whose reach cannot be resolved, by the reach rule of
 	// change affected-plan-kinds: those with no owning unit in the impact graph, or every changed
-	// path when a link target has none (the graph then names each such target as
-	// LINK_TARGET_UNOWNED). With any, every flow is named with reason reach-unknown (AFL-V1-007).
+	// path when a link target, or a file the code under one imports, has none (the graph then names
+	// each as LINK_TARGET_UNOWNED or IMPORT_TARGET_UNOWNED). With any, every flow is named with
+	// reason reach-unknown (AFL-V1-007).
 	// Absent when every path resolved.
 	ReachUnknown []string     `json:"reach_unknown,omitempty"`
 	Flows        []ImpactFlow `json:"flows"`
@@ -138,13 +139,16 @@ func FlowImpact(ctx context.Context, root string, set IntentSet, base string, gr
 		report.Graph.Unknown = append(report.Graph.Unknown, u.Reason+": "+u.Detail)
 	}
 	changedBy := changedUnits(graph, plan.Dirty)
-	var unowned []string
-	report.ReachUnknown, unowned = unresolvedReach(graph, plan.Dirty, set, links)
+	var unowned, imported []string
+	report.ReachUnknown, unowned, imported = unresolvedReach(graph, changedBy, plan.Dirty, set, links, newImportGaps(graph, revisionFiles(ctx, root, at.commit)))
 	if len(report.ReachUnknown) != 0 {
 		report.Graph.Scope = affected.ScopeUnknown
 	}
 	for _, target := range unowned {
 		report.Graph.Unknown = append(report.Graph.Unknown, ImpactLinkTargetUnowned+": "+target)
+	}
+	for _, target := range imported {
+		report.Graph.Unknown = append(report.Graph.Unknown, ImpactImportTargetUnowned+": "+target)
 	}
 	for _, intent := range set.Flows {
 		hits := []ImpactHit{}
@@ -164,8 +168,9 @@ func FlowImpact(ctx context.Context, root string, set IntentSet, base string, gr
 }
 
 // unresolvedReach lists, sorted, the changed paths whose reach cannot be resolved (AFL-V1-007, by
-// the reach rule of change affected-plan-kinds), and the link targets that leave it unresolved.
-// Reach is resolved only through owning units of the impact graph, so two cases have none:
+// the reach rule of change affected-plan-kinds), and the link targets and imported files that
+// leave it unresolved. Reach is resolved only through owning units of the impact graph, so three
+// cases have none:
 //
 //   - A changed path with no owning unit, whether or not a link targets it: it may reach any flow
 //     through an edge the graph does not hold, so it is never dropped as unrelated, and a link
@@ -173,10 +178,13 @@ func FlowImpact(ctx context.Context, root string, set IntentSet, base string, gr
 //   - A link target with no owning unit (its language has no adapter, or it no longer exists):
 //     what it imports is unknown, so no changed path's reach to it can be resolved, and every
 //     changed path is listed with the targets named.
+//   - An import in the code under a link target that may load a file the graph has no edge to
+//     (importGaps): a changed path may reach the target through it, so again every changed path is
+//     listed.
 //
 // The flow inputs (flowInput) are not application code and are left out; with only those changed
 // nothing is listed.
-func unresolvedReach(graph *affected.Graph, changed []string, set IntentSet, links []EvaluatedLink) (paths, targets []string) {
+func unresolvedReach(graph *affected.Graph, changedBy map[string]string, changed []string, set IntentSet, links []EvaluatedLink, gaps *importGaps) (paths, targets, imported []string) {
 	var code, unowned []string
 	for _, p := range changed {
 		if flowInput(set, p) {
@@ -188,8 +196,9 @@ func unresolvedReach(graph *affected.Graph, changed []string, set IntentSet, lin
 		}
 	}
 	if len(code) == 0 {
-		return nil, nil
+		return nil, nil, nil
 	}
+	var linked []string
 	for _, l := range links {
 		if l.Target.Path == "" {
 			continue
@@ -197,14 +206,16 @@ func unresolvedReach(graph *affected.Graph, changed []string, set IntentSet, lin
 		if _, owned := graph.OwnerOf(l.Target.Path); !owned {
 			targets = append(targets, l.Target.Path)
 		}
+		linked = append(linked, l.Target.Path)
 	}
-	if len(targets) != 0 {
-		return sortedSet(code), sortedSet(targets)
+	imported = gaps.below(changedBy, linked...)
+	if len(targets)+len(imported) != 0 {
+		return sortedSet(code), sortedSet(targets), imported
 	}
 	if len(unowned) == 0 {
-		return nil, nil
+		return nil, nil, nil
 	}
-	return sortedSet(unowned), nil
+	return sortedSet(unowned), nil, nil
 }
 
 // flowInput reports a path the flow readers own, not application code: the flow declaration, or
@@ -228,20 +239,23 @@ func reachUnknownFlow(intent FlowIntent, hits []ImpactHit) ImpactFlow {
 	return flow
 }
 
-// changedUnits maps each unit owning a changed path to the first such path in sorted order.
+// changedUnits maps each unit owning a changed path, alone or with other units
+// (SATS-V0-790), to the first such path in sorted order.
 func changedUnits(graph *affected.Graph, changed []string) map[string]string {
 	units := map[string]string{}
 	for _, p := range changed {
-		if id, ok := graph.OwnerOf(p); ok && units[id] == "" {
-			units[id] = p
+		for _, id := range graph.OwnersOf(p) {
+			if units[id] == "" {
+				units[id] = p
+			}
 		}
 	}
 	return units
 }
 
 // reach returns the shortest path from a changed path to target, or nil. It walks imports forward
-// from the target's owning unit in sorted breadth-first order, so the first unit owning a changed
-// path is the nearest one.
+// from every unit owning the target in sorted breadth-first order, so the first unit owning a
+// changed path is the nearest one.
 func reach(graph *affected.Graph, changedBy map[string]string, changed []string, target string) []string {
 	if target == "" {
 		return nil
@@ -249,18 +263,18 @@ func reach(graph *affected.Graph, changedBy map[string]string, changed []string,
 	if slices.Contains(changed, target) {
 		return []string{target}
 	}
-	owner, ok := graph.OwnerOf(target)
-	if !ok {
-		return nil
+	owners := graph.OwnersOf(target)
+	parent := make(map[string]string, len(owners))
+	for _, owner := range owners {
+		parent[owner] = ""
 	}
-	parent := map[string]string{owner: ""}
-	for queue := []string{owner}; len(queue) != 0; queue = queue[1:] {
+	for queue := owners; len(queue) != 0; queue = queue[1:] {
 		id := queue[0]
 		if changedBy[id] != "" {
 			return append(append([]string{changedBy[id]}, unitChain(parent, id)...), target)
 		}
 		unit, _ := graph.Unit(id)
-		for _, next := range forward(unit, id == owner && slices.Contains(unit.Tests, target)) {
+		for _, next := range forward(unit, parent[id] == "" && slices.Contains(unit.Tests, target)) {
 			if _, seen := parent[next]; !seen {
 				parent[next] = id
 				queue = append(queue, next)

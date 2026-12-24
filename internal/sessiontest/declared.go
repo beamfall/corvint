@@ -574,7 +574,7 @@ func flagName(word string) string {
 
 // providerDir returns the repository-relative slash directory whose Vitest
 // suite a declared `unit` argv runs: the last --dir value, "." without one.
-// Every `unit` flag but --retain takes a value, and flag parsing ends at the
+// Every `unit` flag but --retain and --only-test-files takes a value, and flag parsing ends at the
 // first word that is not a flag. It reports false for a --dir with no value
 // or one that is absolute or leaves the repository.
 func providerDir(argv []string) (string, bool) {
@@ -585,7 +585,7 @@ func providerDir(argv []string) (string, bool) {
 			break
 		}
 		name, value, assigned := strings.Cut(word, "=")
-		if !assigned && name != "retain" {
+		if !assigned && name != "retain" && "--"+name != onlyTestFilesFlag {
 			if index++; index < len(argv) {
 				value = argv[index]
 			} else if name == "dir" {

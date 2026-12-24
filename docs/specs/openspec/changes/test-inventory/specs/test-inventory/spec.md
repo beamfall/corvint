@@ -128,7 +128,8 @@ Source: review T-B5.
 Status: proposed 2026-11-09; delivery not-started.
 Refresh MUST refuse with `inventory-too-large` when the file would exceed its size cap. When one
 lister fails, refresh MUST write the other instances, omit the failed instance and record the
-failure, so readers treat that instance as absent.
+failure, so readers treat that instance as absent. When a lister fails for an instance the filters
+select, `corvint inventory refresh` MUST report `ok` false and exit 1 after writing the file.
 
 #### Scenario: pytest collection error
 - **GIVEN** `pytest --collect-only` exits with a collection error

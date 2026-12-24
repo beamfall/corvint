@@ -50,25 +50,34 @@ Non-goals:
 - `REL-V1-002`: Milestone M5a qualification candidate. A qualification candidate tag MUST be pushed
   about 2026-12-08, before the freeze. It MUST be rebuilt only to fix a blocker, and each rebuild
   MUST name the blocker ticket. The commit SHA of the pushed candidate tag MUST seed the held-out
-  repository draw. (owner decision R2 (2026-11-09); G12; review finding 3)
-  The seed MUST be the commit SHA of the first pushed candidate tag. The draw MUST NOT be redrawn on
-  a rebuild; REL-V1-014 says what a rebuild repeats. (decided 2026-11-09 under R42, D16)
-  The draw is the seeded draw of PRR-V1-004: one held-out repository for each family (Go, JS/TS,
-  Python, Ruby), taken from that family's pool, which PRR-V1-011 seals and hashes before the first
-  candidate tag is pushed. No fixed list of held-out repositories applies. (owner decision H3
-  (2026-11-10))
-- `REL-V1-003`: Release calendar. The freeze MUST be 2026-12-15. Stable MUST NOT be promoted before
-  the latest of four dates: 2027-01-05; the end of the 21-day Tasks RC trial; the Corvint RC publish
-  date plus 21 days; and the end of the 7-day soak. (G10a; owner decision R2 (2026-11-09); review
-  finding 1; owner decision H1 (2026-11-10))
-  The Tasks RC trial runs from 2026-12-08 to 2026-12-29 unless it restarts. It restarts as
-  TCF-V1-009 in change `tasks-conformance` says, on a store format change, and its end is then 21
-  days after the restart. A code change in the Corvint RC MUST restart the soak and the RC-publish
-  clock from the new RC publish, and MUST NOT restart the Tasks trial.
-  A late batch (B8b or B11, REL-V1-009) MUST restart a clock only if it changes a shipped binary,
-  meaning a binary listed in `tools/release-binary/binaries.json` (REL-V1-008). Such a batch counts
-  as a code change in the Corvint RC. A late batch that changes no shipped binary MUST NOT restart
-  any clock. (owner decision H1 (2026-11-10))
+  repository draw. (owner decision R2 (2026-11-09); G12; review finding 3) The seed MUST be the
+  commit SHA of the first pushed candidate tag. The draw MUST NOT be redrawn on a rebuild;
+  REL-V1-014 says what a rebuild repeats. (decided 2026-11-09 under R42, D16) Exception (owner,
+  2026-12-22): `v1.0.0-rc.5` MAY be cut without a blocker ticket, to add the member tickets of
+  release `v1-0-0-rc-5`, as RCF-V1-002 says. A second exception (owner, 2026-12-23): the one
+  narrowing candidate of RCF-V1-002 MAY be cut without a blocker ticket, to add the member tickets
+  of release `v1-0-0-rc-6`. The exceptions cover those two candidates only. They MUST NOT redraw the
+  held-out repositories, and they do not change the demotion rule of REL-V1-004. The draw is the
+  seeded draw of PRR-V1-004: one held-out repository for each family (Go, JS/TS, Python, Ruby),
+  taken from that family's pool, which PRR-V1-011 seals and hashes before the first candidate tag is
+  pushed. No fixed list of held-out repositories applies. (owner decision H3 (2026-11-10))
+- `REL-V1-003`: Release calendar. The freeze MUST be the day the owner records the demotion
+  decisions from the verdicts measured on the freeze candidate (owner, 2026-12-23; it was the day
+  `v1.0.0-rc.5` is tagged, and before that 2026-12-15). The freeze candidate is the narrowing
+  candidate of RCF-V1-002 or, if a blocker rebuild replaced it before the freeze, the last such
+  rebuild. The decisions MUST cover all seven blocking runners and be recorded together. The
+  separate 2026-12-15 deadlines of REL-V1-009 and REL-V1-015 do not move. Stable MUST NOT be
+  promoted before the latest of four dates: 2027-01-05; the end of the 21-day Tasks RC trial; the
+  Corvint RC publish date plus 21 days; and the end of the 7-day soak. (G10a; owner decision R2
+  (2026-11-09); review finding 1; owner decision H1 (2026-11-10)) The Tasks RC trial runs from
+  2026-12-08 to 2026-12-29 unless it restarts. It restarts as TCF-V1-009 in change
+  `tasks-conformance` says, on a store format change, and its end is then 21 days after the restart.
+  A code change in the Corvint RC MUST restart the soak and the RC-publish clock from the new RC
+  publish, and MUST NOT restart the Tasks trial. A late batch (B8b or B11, REL-V1-009) MUST restart
+  a clock only if it changes a shipped binary, meaning a binary listed in
+  `tools/release-binary/binaries.json` (REL-V1-008). Such a batch counts as a code change in the
+  Corvint RC. A late batch that changes no shipped binary MUST NOT restart any clock. (owner
+  decision H1 (2026-11-10))
 - `REL-V1-004`: Demotion verdicts at the freeze. The owner's demotion notes MUST rest on the
   fault-injection and measurement verdicts recorded on one named freeze-candidate SHA, recorded
   before the freeze. The RC run MUST repeat those verdicts on the RC SHA, and any verdict that
@@ -224,7 +233,7 @@ Non-goals:
 | REL-V1-012 | A CEM gate in the release object; Tasks qualification on a new store; Documentation qualification alone on PATH; No nightly pass in the last 24 hours |
 | REL-V1-013 | No signature; Allowed-signers changed in the released tree |
 | REL-V1-014 | A rebuild outside a class's paths; A changed path in no class; A third rebuild; Blocker found in a held-out repository |
-| REL-V1-015 | macOS fails on the release candidate; Flakes still open at the freeze |
+| REL-V1-015 | macOS fails on the release candidate; Flakes still open on 2026-12-15 |
 
 ## Acceptance and rollback
 

@@ -15,6 +15,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"path"
 	"regexp"
 	"sort"
@@ -63,6 +64,9 @@ var testStemSuffixes = []string{"_test", "_tests", "_unittest", "Test", "Tests"}
 // maxFallbackCandidates bounds the suffix matches kept for a quoted include the
 // specified search could not resolve; past it only the frontier is raised.
 const maxFallbackCandidates = 64
+
+// maxNamedReaders bounds the files a link-graph hint names.
+const maxNamedReaders = 3
 
 var (
 	directivePattern = regexp.MustCompile(`(?m)^[ \t]*#[ \t]*(?:include_next|include|import)\b`)
@@ -192,7 +196,29 @@ func (language Language) UnitsSource(root *affected.Source) (affected.Result, er
 		units = append(units, unit)
 	}
 	sort.Slice(units, func(left, right int) bool { return units[left].ID < units[right].ID })
-	return affected.Result{Units: units, Frontier: sortedKeys(frontier)}, nil
+	return affected.Result{Units: units, Frontier: sortedKeys(frontier), FrontierReaders: map[string]string{FrontierLinkGraph: possibleReaders(everything)}}, nil
+}
+
+// compiledInSuffixes name files a C-family build can compile or include that
+// this plugin gives no unit: assembler, whose .incbin names a file, and included
+// tables.
+var compiledInSuffixes = []string{".S", ".s", ".asm", ".inc", ".def", ".tcc"}
+
+// possibleReaders names the files whose code may read a path no plugin owns. No
+// text proves a C-family file reads nothing, so every one is counted, and the
+// first maxNamedReaders are named (SATS-V0-771).
+func possibleReaders(files []string) string {
+	var readers []string
+	for _, file := range files {
+		if owned(file) || hasAnySuffix(file, compiledInSuffixes) {
+			readers = append(readers, file)
+		}
+	}
+	more := ""
+	if extra := len(readers) - maxNamedReaders; extra > 0 {
+		readers, more = readers[:maxNamedReaders], fmt.Sprintf(" (and %d more)", extra)
+	}
+	return "possible readers: " + strings.Join(readers, ", ") + more
 }
 
 func unitID(relative string) string { return "cfamily:" + relative }

@@ -72,15 +72,21 @@ store event log MUST show zero tickets with two live claims at any time. (G9; PR
 
 ### Requirement: TCF-V1-007 Recovery after kill -9 during a write
 
-A test MUST kill a writer with SIGKILL at injected points during a write and then show that `receipt
-audit` and `queue status` succeed and that a ticket ID and content hash diff shows nothing lost or
-duplicated, with the interrupted write either fully present or absent. (G9; PROD-TASK-010)
+A test MUST kill a writer with SIGKILL at injected points during a write. After the kill, `receipt
+audit` and `queue status` MUST either succeed or report only `REDO_PENDING`; any other error fails
+this requirement. The next ordinary write that reaches the store on the queue's branch, accepted or
+refused, MUST finish the interrupted write. Both commands MUST then succeed, and a ticket ID and
+content hash diff MUST show nothing lost or duplicated, with the interrupted write either fully
+present or absent. `receipt put`, `ticket create --template` and requests rejected before the store
+MAY leave `REDO_PENDING` in place. A hand-edited store file, a barrier or an unfinished retire or
+restore MUST be cleared first. (G9; PROD-TASK-010; amended 2026-12-23 by the owner (V1-5832))
 
 #### Scenario: Kill during completion
 
 - **GIVEN** a writer killed while writing a completion receipt
 - **WHEN** `receipt audit` runs
-- **THEN** it reports zero failures and the receipt is either complete or absent
+- **THEN** it reports zero failures or only `REDO_PENDING`; after the next such write it reports
+  zero failures, and the receipt is either complete or absent
 
 ### Requirement: TCF-V1-008 Conformance record `taskman-conformance/1`
 

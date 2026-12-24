@@ -1,0 +1,9 @@
+{
+  "session_id": "0199a213",
+  "transcript_path": null,
+  "cwd": "@ROOT@",
+  "model": "gpt-codex",
+  "hook_event_name": "SessionStart",
+  "permission_mode": "default",
+  "source": "startup"
+}

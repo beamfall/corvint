@@ -308,13 +308,10 @@ func runOne(ctx context.Context, o CollectOptions, env []string, pkg, name, bin,
 	}
 	audit, envAudit := filepath.Join(cov, "exec-audit"), filepath.Join(cov, "env-audit")
 	cmd.Dir, cmd.Env = dir, append(env, "GOCOVERDIR="+children, "CORVINT_LINECOV_AUDIT="+audit, "CORVINT_LINECOV_ENVAUDIT="+envAudit)
-	isolate(cmd)
-	cmd.WaitDelay = time.Second
 	var log bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &log, &log
 	began := time.Now()
-	runErr := cmd.Run()
-	unfinished := cleanup(cmd)
+	unfinished, runErr := runIsolated(cmd, 0)
 	if err := runErr; err != nil {
 		if runCtx.Err() != nil {
 			out.Divergent = "timeout"

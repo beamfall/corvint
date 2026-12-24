@@ -53,18 +53,58 @@ the owner approves the protected publish job (REL-V1-005 to REL-V1-007).
 - THEN the held-out draw is seeded from C and recorded with the tag
 - AND the release is marked as a prerelease, never as latest stable
 
-- `RCF-V1-002`: (accepted by the owner, 2026-11-18) Candidate numbering after rc.4
+- `RCF-V1-002`: (accepted by the owner, 2026-11-18; amended 2026-12-22 and 2026-12-23) Candidate numbering after rc.4
 
-A qualification rebuild for a blocker MUST take the next unused `rc` number and SHALL cite its
-blocker ticket in the release notes. The M8 release candidate MUST take the next unused number
-after the last qualification rebuild. A number SHALL never be reused or moved to another commit.
+`v1.0.0-rc.5` MAY add features, limited to the member tickets of release `v1-0-0-rc-5`. Finished
+code of a ticket that the owner moved from that release to `v1-0-0-rc-6` MAY stay in rc.5. A blocker
+found in rc.4 is fixed in rc.5, whose release notes SHALL cite the blocker ticket. rc.5 MUST redo
+every evidence class that REL-V1-014 lists as always redone. The other classes that REL-V1-014
+allows to be redone MUST be listed as `NOT_RUN` in the rc.5 release record. The rc.5 release notes
+MUST say that test narrowing is a preview and has not been proven on the proof repositories. That
+statement is not a demotion. A result measured on rc.4 MUST NOT be carried forward to rc.5 unless a
+later owner decision allows it.
+
+One narrowing candidate MUST follow rc.5. It is `v1.0.0-rc.6`, or the next unused number if a
+blocker rebuild took rc.6. It MAY carry only blocker fixes and changes that correct or prove test
+selection, the latter limited to the member tickets of release `v1-0-0-rc-6`. It MUST redo every
+evidence class of REL-V1-014 except the held-out draw, and it MUST NOT carry forward a result
+measured on rc.4 or rc.5. This amendment does not change the demotion rule (REL-V1-004). REL-V1-003
+sets the freeze.
+
+Every candidate after rc.5, other than the narrowing candidate, MUST be a qualification rebuild for
+a blocker or the M8 release candidate. The M8 release candidate MUST follow the freeze. A
+qualification rebuild MUST take the next unused `rc` number and SHALL cite its blocker ticket in the
+release notes. The M8 release candidate MUST take the next unused number after the last
+qualification rebuild. A number SHALL never be reused or moved to another commit.
+
+**Scenario: Feature candidate**
+
+- GIVEN `v1.0.0-rc.4` is published and qualification finds blocker ticket B
+- WHEN `v1.0.0-rc.5` is tagged with the features of release `v1-0-0-rc-5` and the fix for B
+- THEN its release notes cite B and no evidence result is carried forward from rc.4
+- AND the held-out draw seeded by rc.4 is not redrawn
+
+**Scenario: Feature after rc.5**
+
+- GIVEN `v1.0.0-rc.5` is published
+- WHEN a later candidate is proposed that adds a feature other than a test-selection change of release
+  `v1-0-0-rc-6`
+- THEN it is not tagged; only the narrowing candidate, a blocker rebuild or the M8 release candidate
+  may follow
 
 **Scenario: Blocker rebuild**
 
-- GIVEN `v1.0.0-rc.4` is published and qualification finds blocker ticket B
+- GIVEN `v1.0.0-rc.5` is published and qualification finds blocker ticket B
 - WHEN the fix is merged and a rebuild is tagged
-- THEN the tag is `v1.0.0-rc.5` and its release notes cite B
+- THEN the tag takes the next unused `rc` number and its release notes cite B
 - AND the held-out draw seeded by rc.4 is not redrawn
+
+**Scenario: Narrowing candidate**
+
+- GIVEN `v1.0.0-rc.5` is published and no blocker rebuild was cut
+- WHEN the narrowing candidate is tagged
+- THEN the tag is `v1.0.0-rc.6`, every evidence class except the held-out draw is redone on it, and
+  a second narrowing candidate is refused
 
 - `RCF-V1-003`: (accepted by the owner, 2026-11-18) Readiness record before the tag
 
@@ -183,7 +223,7 @@ candidate tag. This includes changes to pagination and the construction of resul
 - WHEN a ranking change lands at commit B
 - THEN evidence from A does not count for B until both runs pass at B
 
-- `RCF-V1-011`: (accepted by the owner, 2026-11-18) Status and stability updates in one commit
+- `RCF-V1-011`: (accepted by the owner, 2026-11-18; amended 2026-12-23 by the owner (V1-1994)) Status and stability updates in one commit
 
 When RCF-V1-008 and RCF-V1-009 pass, one commit MUST set the promoted scope's delivery status to
 `validated` naming the qualification build-log entry; change the `README.md` row for the promoted
@@ -198,6 +238,12 @@ corpus format `stable` in `tools/compatibility-table/surfaces.json` with contrac
 - WHEN the promotion commit lands
 - THEN delivery status is `validated` and the three schemas and the format are `stable`
 - AND result order is still `preview` in `docs/COMPATIBILITY.md`
+
+Amendment to RCF-V1-011 (accepted 2026-12-23 by the owner; V1-1994): the stable input schema of
+`corvint.docs_get` MAY gain the optional members `path` and `repository` and stop listing `id` as
+required, because the tool then takes exactly one of `id` or `path` (`DCP-V1-856`). Every call valid
+before stays valid and returns the same bytes, except the timing in `_meta`, and the output schema
+does not change. The change stays subject to the rerun of RCF-V1-010 before the next candidate tag.
 
 - `RCF-V1-012`: (accepted by the owner, 2026-11-18) Rollback
 
@@ -295,7 +341,13 @@ Each entry names the task in `tasks.md`, then the requirements, implementation a
   (Corvint, `beamfall/core` and `vuejs/core`, 25 queries each, each repository pinned
   to a commit) and its digest `queries.sha256`. Evidence: `TestRCFV1007FrozenQuerySet`.
 - Task 2.2 (RCF-V1-008): `cmd/corvint-docs/rcf_qualification_test.go` (`rcfQualify`, and the
-  opt-in run `TestRCFV1008Qualification` under `CORVINT_RCF_QUALIFY`). Evidence:
+  opt-in run `TestRCFV1008Qualification` under `CORVINT_RCF_QUALIFY`). The owner runs it with
+  `make rcf-qualify RCF_QUALIFY_DIR=/abs/dir`, which first builds the checkouts, artifacts and
+  configuration through `cmd/corvint-docs/rcf_prepare_test.go` (`TestRCFV1008Prepare`, V1-5689;
+  steps in `docs/RELEASE-RUNBOOK.md`). It refuses, unchanged, a directory or checkout that its own
+  marker does not identify. Evidence: `TestRCFV1008PrepareMakesAQualifiableRun`,
+  `TestRCFV1008PrepareRefusesWhatItDidNotMake`, `TestRCFV1008PrepareResumesItsOwnDirectory`,
+  `TestRCFV1008PrepareIgnoresInheritedGitLocation`,
   `TestRCFV1008QualificationPassesOnAFixture`, `TestRCFV1008UnverifiedPassageFailsTheRun`,
   `TestRCFV1008SurfaceMismatchFailsTheRun`, `TestRCFV1008DigestOnlyReport`,
   `TestRCFV1008LiveSymbolSpanFailsTheRun`, `TestRCFV1008UnknownReceiptFormFailsClosed`,

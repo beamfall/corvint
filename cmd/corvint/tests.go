@@ -198,7 +198,7 @@ func testsWrite(out, diagnostic io.Writer, value any) int {
 
 func runTests(ctx context.Context, root string, args []string, out, diagnostic io.Writer) int {
 	if len(args) == 0 {
-		return testsRefuse(diagnostic, "tests-invalid-arguments", "usage: corvint tests setup-select|lint|duplicates|validity|teardown|unselected|role-locators|env|citations|example-join")
+		return testsRefuse(diagnostic, "tests-invalid-arguments", "usage: corvint tests setup-select|teardown|unselected|role-locators|env|citations|example-join")
 	}
 	if root == "" {
 		root = "."
@@ -225,7 +225,7 @@ func runTests(ctx context.Context, root string, args []string, out, diagnostic i
 	case "example-join":
 		return runTestsExampleJoin(repo, args[1:], out, diagnostic)
 	}
-	return testsRefuse(diagnostic, "tests-invalid-arguments", "usage: corvint tests setup-select|lint|duplicates|validity|teardown|unselected|role-locators|env|citations|example-join")
+	return testsRefuse(diagnostic, "tests-invalid-arguments", "usage: corvint tests setup-select|teardown|unselected|role-locators|env|citations|example-join")
 }
 
 // testsFlags builds a quiet flag set whose string options may each be given once.

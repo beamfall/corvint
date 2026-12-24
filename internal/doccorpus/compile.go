@@ -50,6 +50,10 @@ type compiler struct {
 	testKnowledge     []providerKnowledge
 	flowRelations     []providerFlowRelations
 	claimAudits       []providerClaimAudits
+	// webImporters are the providers whose web imports are read after every other record, and
+	// webRecorded is whether that added anything to the artifact (DCP-V1-866).
+	webImporters []webImporter
+	webRecorded  bool
 }
 
 func inputKey(rev, p string) string { return rev + ":" + p }
@@ -323,7 +327,10 @@ func Build(ctx context.Context, root string, m Manifest) (*Artifact, error) {
 // retry: the first compile derives only what it admits (DCS-V1-568). So a build compiles at
 // most three times. Each retry restores the incremental reuse state the refused compile
 // recorded, and reads the inputs that compile pinned instead of pinning them again; the
-// retry's closing pin still re-reads every input (DCS-V1-572).
+// retry's closing pin still re-reads every input (DCS-V1-572). A refused compile that recorded web
+// imports is first compiled again without them, so they refuse a manifest only when it has no room
+// for the gap that says so, and that refusal names them; this adds at most one compile
+// (DCP-V1-866).
 func build(ctx context.Context, root string, m Manifest, reuse *incrementalBuild) (*Artifact, error) {
 	var stats IncrementalStats
 	shards := 0
@@ -335,14 +342,23 @@ func build(ctx context.Context, root string, m Manifest, reuse *incrementalBuild
 	var pinned *pinnedInputs
 	for {
 		a, result, err := compileOnce(ctx, root, m, reuse, plan, pinned)
-		if plan.none || !retryWithoutDerived(result.derived, err) {
+		withoutWeb := result.web && corpusRefusal(err)
+		if !withoutWeb && (plan.none || !retryWithoutDerived(result.derived, err)) {
+			if plan.webRefusal != "" && result.outputBytes > 0 && corpusRefusal(err) {
+				err = fail("output bound exceeded, also with the web imports left out and one gap in their place" + m.webImportRemedy())
+			}
 			return a, err
 		}
 		if reuse != nil {
 			*reuse.stats = IncrementalStats{slices.Clone(stats.Compiled), slices.Clone(stats.Reused), slices.Clone(stats.Fallback), stats.FallbackReason}
 			reuse.cache.Shards = reuse.cache.Shards[:shards]
 		}
-		plan, pinned = retryPlan(plan, result, err), result.pinned
+		pinned = result.pinned
+		if withoutWeb {
+			plan.webRefusal = err.Error()
+			continue
+		}
+		plan = retryPlan(plan, result, err)
 	}
 }
 
@@ -350,7 +366,10 @@ func build(ctx context.Context, root string, m Manifest, reuse *incrementalBuild
 // DCS-V1-569). The zero plan derives every declaration the record bound admits. The retry of
 // a compile the output byte bound refused carries that compile's encoded size, and derives the
 // prefix whose estimated bytes fit under the bound; the retry of any other refusal derives none.
+// webRefusal, when set, is the refusal of a compile that recorded web imports: this one records
+// none (DCP-V1-866).
 type derivationPlan struct {
+	webRefusal  string
 	none        bool
 	refusal     string
 	attempted   int
@@ -359,14 +378,18 @@ type derivationPlan struct {
 
 // compileResult is what a refused compile tells its retry: the declarations it attempted to
 // derive, when the output byte bound refused it, its encoded size and, when the refusal came
-// after its opening pin and before its closing one, the inputs it pinned.
+// after its opening pin and before its closing one, the inputs it pinned. web is whether it
+// recorded web imports or their gaps.
 type compileResult struct {
+	web         bool
 	derived     int
 	outputBytes int64
 	pinned      *pinnedInputs
 }
 
-func (c *compiler) result() compileResult { return compileResult{c.derived, c.outputBytes, c.pinned} }
+func (c *compiler) result() compileResult {
+	return compileResult{c.webRecorded, c.derived, c.outputBytes, c.pinned}
+}
 
 // pinnedInputs is what a compile's opening pin read: the index of each revision and every
 // declared input's bytes, verified against the manifest's blob and digest, with the anchor line
@@ -382,17 +405,22 @@ type pinnedInputs struct {
 // after a first refusal by the output byte bound, and no derived declarations otherwise.
 func retryPlan(plan derivationPlan, result compileResult, err error) derivationPlan {
 	if plan.outputBytes == 0 && result.outputBytes > 0 {
-		return derivationPlan{attempted: result.derived, outputBytes: result.outputBytes}
+		return derivationPlan{webRefusal: plan.webRefusal, attempted: result.derived, outputBytes: result.outputBytes}
 	}
-	return derivationPlan{none: true, refusal: err.Error(), attempted: result.derived}
+	return derivationPlan{webRefusal: plan.webRefusal, none: true, refusal: err.Error(), attempted: result.derived}
 }
 
 // retryWithoutDerived reports whether a compile that attempted derived declarations failed
 // with a corpus refusal (a bound or check), the only failure a retry with fewer declarations
 // answers; a Git, capacity or input-availability error is returned as it is (DCS-V1-484).
 func retryWithoutDerived(derived int, err error) bool {
+	return derived > 0 && corpusRefusal(err)
+}
+
+// corpusRefusal reports whether err refuses the corpus itself, by a bound or a check.
+func corpusRefusal(err error) bool {
 	var refused *Error
-	return err != nil && derived > 0 && errors.As(err, &refused) && refused.Code == "corpus-refused"
+	return errors.As(err, &refused) && refused.Code == "corpus-refused"
 }
 
 func compileOnce(ctx context.Context, root string, m Manifest, reuse *incrementalBuild, plan derivationPlan, pinned *pinnedInputs) (*Artifact, compileResult, error) {
@@ -449,6 +477,7 @@ func compileOnce(ctx context.Context, root string, m Manifest, reuse *incrementa
 	if err := c.repositoryInventory(); err != nil {
 		return nil, c.result(), err
 	}
+	c.webImports()
 	if err := c.validateRecords(); err != nil {
 		return nil, c.result(), err
 	}
@@ -578,6 +607,9 @@ func validateManifest(m Manifest) error {
 		if p.Kind != "native" && p.Kind != "records" {
 			return &Error{Code: "corpus-provider-unavailable", Message: "named provider is unavailable"}
 		}
+		if r, ok := m.additionalRepository(p.Revision); ok && p.Kind == "native" {
+			return fail(unsupportedRepository("a native provider does", r.ID, p.Revision, "its revision is the primary repository's"))
+		}
 		if p.Kind == "native" && (p.Version != "1" || p.Record != "" || p.Shards != nil || p.Revision != m.Repository.Revision) {
 			return fail("native provider revision mismatch")
 		}
@@ -637,6 +669,11 @@ func validateManifest(m Manifest) error {
 		}
 		if in.Purpose == "provider" && (!providerHasPath(p, in.Path) || p.Revision != in.Revision) {
 			return fail("provider artifact revision mismatch")
+		}
+		if p.Kind == "native" {
+			if err := m.unsupportedNativeInput(in.Revision); err != nil {
+				return err
+			}
 		}
 		if p.Kind == "native" && (!m.nativeRevision(in.Revision) || in.Purpose != "source") {
 			return fail("native input revision or purpose mismatch")
@@ -1753,6 +1790,7 @@ func (c *compiler) nativeImports(provider Provider) error {
 			}
 		}
 	}
+	c.webImporters = append(c.webImporters, webImporter{provider, available})
 	return nil
 }
 func (c *compiler) nativeParagraphs(provider Provider) error {

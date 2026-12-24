@@ -205,7 +205,7 @@
       "command": "corvint-js-test-provider unit",
       "summary": "Run the bound Vitest adapter and print the receipt document",
       "usage": [
-        "corvint-js-test-provider unit [--dir DIR] [--config FILE] [--package-json FILE] [--lockfile FILE] [--runner-version VERSION] [--timeout DURATION] [--test-file FILE]... [--env-key KEY]... [--retain] [--watch RELPATH... --foreground --experimental --trusted-local]"
+        "corvint-js-test-provider unit [--dir DIR] [--config FILE] [--package-json FILE] [--lockfile FILE] [--runner-version VERSION] [--timeout DURATION] [--test-file FILE]... [--only-test-files] [--env-key KEY]... [--retain] [--watch RELPATH... --foreground --experimental --trusted-local]"
       ],
       "flags": [
         "--config",
@@ -214,6 +214,7 @@
         "--experimental",
         "--foreground",
         "--lockfile",
+        "--only-test-files",
         "--package-json",
         "--retain",
         "--runner-version",

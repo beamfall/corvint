@@ -870,6 +870,21 @@ lanes and external full-suite/mutation observations at every historical revision
   Evidence: `TestDriverWorkflowAnchorsAndAliases_AZU_V0_214`,
   `TestReleaseGatesWorkflowParses_AZU_V0_214`. Rollback: reject `&` and `*` again.
 
+- **AFP-V0-121: Workflow values on their own line.** (accepted 2026-12-23 by the owner; delivery experimental;
+  V1-5851) The driver claimant's YAML subset SHALL include two forms that valid workflows use: a
+  mapping value written as one plain scalar on its own deeper line (`issues:` above `write`), and
+  the `]` of a flow list of plain values alone on a line at the column of its key. Every entry of
+  such a list SHALL be a plain or quoted scalar, and a mapping entry stays `driver:unparsable-file`.
+  So does a list in which a quoted entry holds a comma, parenthesis, brace or bracket, and either
+  form where the plain line or the list holds a tab or the line starts with a YAML indicator.
+  A plain value over several lines, a value or other flow text at or left of the key's column, an
+  unclosed list, and a bracket at the key's column that closes a flow mapping or a list holding a
+  list or mapping stay outside the subset, so such a file remains `driver:unparsable-file`
+  (AZU-V0-214). Evidence: `TestDriverWorkflowPlainLineAndClosingBracket_AFP_V0_121` and
+  `TestDriverWorkflowFlowListScalars_AFP_V0_121`, whose cases are the constructs of react's
+  `runtime_build_and_test.yml` and jupyterlab's `codeql-analysis.yml` and `lock.yml`. Rollback:
+  drop `plainLine` and the closing-bracket line of `flow`.
+
 - **AZU-V0-211: Hosted fixture sites close through their Go host.** (experimental under the owner's
   standing lane auto-accept, 2026-11-09; V1-4999, V1-4679) A plugin-wide frontier entry of a
   participating plugin whose every site lies below a `testdata` directory a Go unit hosts
@@ -942,6 +957,80 @@ lanes and external full-suite/mutation observations at every historical revision
   the eight frozen merges stopped at its second merge with `self-binary-stale`, and with this rule
   it replayed all eight. Rollback: drop the retry; the replay then needs a binary that predates
   AFP-V0-9730.
+- **AZU-V0-10040: Committed selection policy.** (accepted 2026-12-23 by the owner; V1-5109;
+  implements RSP-V0-015 and RSP-V0-037) `.corvint/selection-policy.json`, profile
+  `corvint-selection-policy/0`, holds the owner's `samplingRate` and the confirmed `misses`.
+  `samplingRate` SHALL be a decimal string from 0 to 1 and SHALL have no default: a reader that
+  needs it refuses while it is unset. A miss names its `id`, `runner`, `test`, `base`, `head`,
+  `evidence` and `reason`. While a miss is recorded, its runner SHALL run every test, through the
+  `CORVINT_SELECTION` switch of NMS-V1-008 and no second one. A plan SHALL honour the union of the
+  policy at its compared base, at its head and in the working tree it reads, so a change can add a
+  block at once and can lift one only for later changes. A running `corvint watch` SHALL read the
+  policy before each plan and end when Go is blocked. A policy that is not a regular file of at
+  most 64 KiB in the exact form, one behind a linked `.corvint`, one whose name or whose
+  directory's name differs only in case, and a compared commit that is absent here SHALL block
+  every runner. Where Git says that a given commit is absent, a Corvint command SHALL instead keep
+  the answer its planner already gives, a refusal or a run of every test, with the same code and
+  text. Every other Git failure blocks. A `--snapshot` plan SHALL also read the policy at the two
+  commits its snapshot pins.
+  Without the file every plan is unchanged.
+  The block covers the whole runner, which is wider than its class. A block is lifted by a reviewed
+  deletion of its record with a baseline-update entry (RSP-V0-039); no code requalifies a runner.
+  An unset or zero rate does not widen existing static plans, which RSP-V0-046 leaves in force
+  until RSP-V0-040 enables its first runner.
+  Rollback: remove the file.
+- **AZU-V0-10041: One set for CI and local runs.** (accepted 2026-12-23 by the owner; V1-5109;
+  implements RSP-V0-038) For the same base, head and policy, `corvint test` SHALL run every Go
+  package that CI's selector `tools/gate-affected-select` runs, and `script/heavy.sh --plan` SHALL
+  print every package `corvint test` runs. The selector and `script/heavy.sh` SHALL read the policy
+  themselves, so a receipt or manifest from a planner that did not read it cannot narrow Go past a
+  miss. The selector ignores a plan's `kill-switch` entry only when the entry equals the text the
+  policy it just read gives for other runners alone. `script/heavy.sh` SHALL refuse, for `--plan`
+  and for an admission, a manifest that neither has scope `FULL` nor states the block, with the
+  TSP-V0-8131 code `manifest-confirmed-miss`. A manifest states a miss by its id together with its
+  runner. The script SHALL take the decision from `tools/selection-miss stated`, which uses the
+  planners' own decoder, SHALL look from the repository root, and SHALL refuse when that tool gives
+  no answer.
+- **AZU-V0-10042: Sampling and recording a miss.** (accepted 2026-12-23 by the owner; V1-5109;
+  implements RSP-V0-037 and RSP-V0-057) `tools/selection-miss sampled` SHALL decide from the base
+  and head commits and the rate at the base alone whether a run is sampled, and SHALL refuse with
+  `sampling-rate-unset` when the owner set none. `tools/selection-miss record` SHALL turn only the
+  `confirmed` packages of a `corvint-main-miss-check/0` document into miss records and print the
+  resulting policy. It SHALL NOT write a file. A flake or an unconfirmed result adds nothing.
+- **AZU-V0-10043: Producing replay evidence.** (accepted 2026-12-23 by the owner; V1-4692;
+  implements AZU-V0-009 and AZU-V0-8903) When the `--through` history does not contain the first
+  frozen merge, the replay SHALL list later merges after the one first-parent merge that has its
+  tree and its first-parent tree, SHALL name that commit as `anchor`, and SHALL refuse when there
+  is none or more than one. `--part I/N` SHALL replay one contiguous slice of the list and SHALL
+  never be accepted. `planned` SHALL count the merges a run set out to replay, and a run SHALL
+  first remove the report an earlier run left in the same directory. `--observe MERGE`
+  SHALL run each Go unit at the parent and at the merge, then each compiling mutant of an added Go
+  line against every Go unit, and write the receipt that `--safety` reads. A test that did not
+  fail at the merge and fails or gives no outcome under a mutant SHALL count as its killer. The
+  receipt SHALL stay incomplete while any inventory unit has no outcome, any mutant has not run
+  against every Go unit, or any changed file other than a Go test has no mutation operator. A
+  failed unit SHALL have an outcome only when every test its binary lists has one, so a binary
+  that stops early leaves its unit uncovered. A test that already fails at the merge cannot kill:
+  it SHALL be listed, and SHALL keep the receipt incomplete unless the plan selects its unit. A
+  test skipped at the merge cannot kill either: it SHALL be counted, and does not keep the receipt
+  incomplete. `--budget` SHALL stop new units only; finished units SHALL be kept and reused for
+  the same merge, corvint binary, replay tool, Go settings and host. A mutant SHALL count as not
+  compiling only when its build ended by itself and its output proves that the compiler refused
+  the mutated package: every message stands under the header that Go prints for that package, and
+  one of them is about the mutated file, below its imports. A message at an import declaration
+  SHALL never be that proof, because no mutant changes one and Go reports a package it cannot load
+  there. A build that failed in another way SHALL leave the mutant unresolved: it is listed with
+  the reason, is still counted, keeps the receipt incomplete and is built again by the next run. A
+  unit that did not end by itself, whose test binary was not built or whose failure names an
+  operating-system error SHALL have no outcome in any phase, SHALL name no killer and SHALL run
+  again. The one exception is a mutant that itself builds and breaks a package that uses it: the
+  same proof, for a package of the module, is an outcome. Go's own test timeout under a mutant is
+  one too. Retained records and receipts SHALL name their format. A record of another format or of
+  none SHALL be ignored, and such a receipt SHALL be refused. An interrupt
+  SHALL end the build and test processes and record nothing for them, and a second run SHALL
+  refuse an output directory in use. The command SHALL print the projected time for the merge and
+  for the list. The list time is scaled from the merges whose mutants are counted, and the output
+  SHALL name how many those are.
 
 ### Ownership-rule readers (lane r1replay, V1-4685)
 
@@ -964,7 +1053,8 @@ tree reader, a tested wrapper is followed, and the guard's marker is a tested li
   message) and every other operator supply no word. The word is found by brace matching, so a
   word may hold expansions of its own (`${1:-${ROOT:-.}/conformance/register.md}`): each level's
   word is read the same way, to a depth of 8, and the text with every closed default joined in
-  place (`./conformance/register.md`) is read as well. A word whose closing brace is missing
+  place (`./conformance/register.md`) is read as well. AFP-V0-783 reads a deeper default and
+  one of any other parameter. A word whose closing brace is missing
   runs to the end of the text. The rule SHALL only add tokens: the tokens of the text with every
   expansion blanked, as the lexicon gave them before the rule (a braced expansion ends at its
   first `}`), are always kept, so a form the scan misreads or does not follow loses no token and
@@ -1464,7 +1554,12 @@ beside source alternatives, ESM parity and the unsupported-form frontier.
 | AZU-V0-212 | V1-4686, V1-4999 | `TestOutboundSiteClosure_AZU_V0_003`, `TestOverflowSitesClose_AZU_V0_212`, `TestDiscoverySiteKeepsEntryOnDirtyConfiguration_AZU_V0_212`, `TestUnownedPathDisablesSiteClosure_AZU_V0_212`, `TestFrontierSitesSurviveTheGraphCache_AZU_V0_212`, `TestPathAliasResolvesUnderALiteralGlobalTestIgnore_TJAA_V0_770`, `TestRepositoryShellDataReaders_AFPV03330` (sibling data selects no closure) |
 | AZU-V0-213 | V1-4691 | `TestPackageRunnableSites_AZU_V0_008`, `TestRunnableUnits_TJAA_V0_1161` |
 | AZU-V0-214 | V1-4999, V1-5184 | `TestDriverWorkflowAnchorsAndAliases_AZU_V0_214`, `TestReleaseGatesWorkflowParses_AZU_V0_214`; the repository workflow `release-gates.yml` parses |
+| AFP-V0-121 | V1-5851 | `TestDriverWorkflowPlainLineAndClosingBracket_AFP_V0_121`, `TestDriverWorkflowFlowListScalars_AFP_V0_121` |
 | AZU-V0-10031 | V1-5124 | `TestReadPlanAcceptsStaleCandidate_AZU_V0_10031` (`tools/affected-zero-unknown-replay`); eight-merge replay in `docs/build-log/2026-11-15-azu-replay-stale-candidate.md` |
+| AZU-V0-10040 | V1-5109 | `internal/selectionpolicy`, `internal/testrunner/killswitch`; `TestRSPV0037SamplingRateHasNoDefault`, `TestRSPV0015PolicyIsDecodedStrictly`, `TestRSPV0037ConfirmedMissForcesItsRunner`, `TestRSPV0015UnreadablePolicyForcesEveryRunner`, `TestRSPV0015SharedPolicyTable`, `TestRSPV0037ConfirmedMissEndsARunningWatch`, `TestRunStopsWhenBlockedBetweenPlans`, `TestRSPV0037ForceWidensTheSwitch`, `TestRSPV0037ConfirmedMissRunsEveryTestOfItsRunner`, `TestRSPV0037AChangeCannotClearItsOwnMiss`, `TestRSPV0037AbsentBaseKeepsThePlannersAnswer`, `TestRSPV0037SnapshotReadsThePolicyAtItsBase` |
+| AZU-V0-10041 | V1-5109 | `internal/gateselect/qualified.go`, `script/heavy.sh`, `tools/selection-miss`; `TestRSPV0037StatedNamesTheFirstUnstatedBlock`, `TestRSPV0038LocalSelectionIsNeverNarrowerThanCI`, `TestRSPV0037ConfirmedMissFallsBack`, `TestRSPV0038OnlyTheExactOtherRunnerMissIsDropped`, `TestRSPV0038ConfirmedMissReachesEveryPlan`, `TestRSPV0038CIPlanAndShardHonourTheMiss`; `script/lane-scripts_test.sh` policy group, over `internal/selectionpolicy/testdata/policies.tsv` |
+| AZU-V0-10042 | V1-5109 | `tools/selection-miss`; `TestRSPV0037SamplingNeedsTheOwnersRate`, `TestRSPV0057OnlyAConfirmedMissIsRecorded` |
+| AZU-V0-10043 | V1-4692 | `tools/affected-zero-unknown-replay`; `TestReplayFollowsRewrittenHistory_AZU_V0_10043`, `TestReplayRemovesEarlierReport_AZU_V0_10043`, `TestReplayPartsCoverTheList_AZU_V0_10043`, `TestReplayIncompleteRemainsUnaccepted_AZU_V0_8903` (a part with complete evidence), `TestObserveProducesReceipt_AZU_V0_10043`, `TestKillersIncludeCutOffTests_AZU_V0_10043`, `TestCountMutantsContinues_AZU_V0_10043`, `TestCandidatesNameUnmutatedFiles_AZU_V0_10043`, `TestObserveStoppedBinary_AZU_V0_10043`, `TestObserveListsFailingTests_AZU_V0_10043`, `TestObserveInterrupt_AZU_V0_10043`, `TestObserveRefusesSharedOut_AZU_V0_10043`, `TestHostKeySeparatesRecords_AZU_V0_10043`, `TestObserveInterruptedBuild_AZU_V0_10043`, `TestObserveBuildEndedByHost_AZU_V0_10043`, `TestObserveUnitEndedByHost_AZU_V0_10043`, `TestObserveIgnoresOldVerdicts_AZU_V0_10043`, `TestCompileErrorIsProven_AZU_V0_10043`, `TestCompileErrorReadsGo_AZU_V0_10043`, `TestObserveRealCompileError_AZU_V0_10043`, `TestObserveCompilerNotices_AZU_V0_10043`, `TestSafetyRefusesIncompleteEvidence_AZU_V0_8903` (receipt format); the full historical observation remains NOT_RUN |
 
 The comparison proof's failure mode is an escaped path mistaken for a pure guard. The binding
 and scanner regressions retain real reads, aliases, closures, shadowing and parse failures.

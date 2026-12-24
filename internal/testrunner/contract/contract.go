@@ -122,6 +122,11 @@ type ParseRequest struct {
 	// (PYR-V1-004).
 	Tests []string
 	Files []string
+	// ExactDurations asks Parse to keep each timed result's unrounded
+	// millisecond duration in Result.DurationExactMillis. Leaving it false
+	// keeps DurationExactMillis zero so whole-ms Result comparisons stay
+	// unchanged.
+	ExactDurations bool
 }
 
 // Result is one test's outcome and duration under its canonical test ID
@@ -142,11 +147,18 @@ type Result struct {
 	// serialized.
 	DurationMissing bool `json:"-"`
 	DurationInvalid bool `json:"-"`
+	// DurationExactMillis holds the report's unrounded millisecond duration
+	// when ParseRequest.ExactDurations is set; it is not serialized.
+	DurationExactMillis float64 `json:"-"`
 }
 
 // timed sets a result's duration from a measure the testduration rules
 // read (PTD-V1-002, PTD-V1-003, PTD-V1-007).
 func (r Result) timed(measure testduration.Measure) Result {
+	return r.timedExact(measure, false)
+}
+
+func (r Result) timedExact(measure testduration.Measure, exact bool) Result {
 	switch {
 	case measure.Invalid:
 		r.DurationMillis, r.DurationInvalid = 0, true
@@ -154,6 +166,9 @@ func (r Result) timed(measure testduration.Measure) Result {
 		r.DurationMillis, r.DurationMissing = 0, true
 	default:
 		r.DurationMillis = *measure.Milliseconds
+		if exact {
+			r.DurationExactMillis = measure.RawMilliseconds
+		}
 	}
 	return r
 }
@@ -201,11 +216,14 @@ var ErrNotImplemented = errors.New(ReasonNotImplemented)
 // the report was read only in part or records a failure no result carries:
 // Malformed counts unreadable lines (the run is incomplete), and Failures
 // are run-level failures, such as a Jest report's `success: false` or a
-// Playwright report's top-level `errors` (the run failed). ReconcileParsed
-// keeps the results and applies both.
+// Playwright report's top-level `errors` (the run failed). Incomplete is set
+// when the report contradicts itself about which tests it lists, so some may
+// be missing (the run is incomplete). ReconcileParsed keeps the results and
+// applies all three.
 type ReportError struct {
-	Malformed int
-	Failures  []string
+	Malformed  int
+	Failures   []string
+	Incomplete bool
 }
 
 func (e *ReportError) Error() string {
@@ -437,8 +455,8 @@ func Reconcile(selected []string, results []Result) Run {
 }
 
 // ReconcileParsed is Reconcile over what Parse returned. A *ReportError
-// keeps the results it came with: unreadable lines make the run Incomplete
-// and run-level failures make it Failed. Any other error leaves the report
+// keeps the results it came with: unreadable lines, or a report marked
+// Incomplete, make the run Incomplete and run-level failures make it Failed. Any other error leaves the report
 // unusable, so every selected test is NOT_RUN and the run is Incomplete.
 func ReconcileParsed(selected []string, results []Result, err error) Run {
 	var partial *ReportError
@@ -447,7 +465,7 @@ func ReconcileParsed(selected []string, results []Result, err error) Run {
 		return Reconcile(selected, results)
 	case errors.As(err, &partial):
 		run := Reconcile(selected, results)
-		run.Incomplete = run.Incomplete || partial.Malformed != 0
+		run.Incomplete = run.Incomplete || partial.Incomplete || partial.Malformed != 0
 		run.Failed = run.Failed || len(partial.Failures) != 0
 		return run
 	}

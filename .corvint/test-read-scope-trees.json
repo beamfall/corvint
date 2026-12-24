@@ -3,7 +3,14 @@
   "trees": {
     "conformance/cli-errors-v0": {
       "cmd/": "conformance/cli-errors-v0/contract_test.go builds every catalog binary package (contracts[name].pkg), a list derived from the capability catalog rather than a literal (AFP-V0-3011 (3))",
+      "integrations/": "conformance/cli-errors-v0/contract_test.go builds cmd/corvint, which compiles the Go package integrations and its embedded file at the top of that tree; go lists the package directory itself, so no entry below it is enough (AFP-V0-3011 (3))",
       "internal/": "conformance/cli-errors-v0/contract_test.go builds every catalog binary package (contracts[name].pkg), a list derived from the capability catalog rather than a literal, so the import closures below internal/ are not modelled (AFP-V0-3011 (3))"
+    },
+    "conformance/cli-parity-v0": {
+      "integrations/": "conformance/cli-parity-v0/runner_test.go builds cmd/corvint, which compiles the Go package integrations and its embedded file at the top of that tree; go lists the package directory itself, so no entry below it is enough (AFP-V0-3011 (3))"
+    },
+    "examples/evidence-provider/v0/conformance": {
+      "integrations/": "examples/evidence-provider/v0/conformance/main_test.go builds cmd/corvint, which compiles the Go package integrations and its embedded file at the top of that tree; go lists the package directory itself, so no entry below it is enough (AFP-V0-3011 (3))"
     },
     "internal/appflows/flowsreaderscan": {
       "cmd/": "internal/appflows/flowsreaderscan/scan_test.go secondFlowsReaders walks cmd/ and reads every non-test .go file outside testdata, so no package but internal/appflows names .corvint/flows.json (FSV-V1-003)",
@@ -46,6 +53,12 @@
       "cmd/": "internal/langplugin/langplugin_test.go lists cmd/ (os.ReadDir) so every corvint-analyzer-* directory belongs to a language plugin (AFP-V0-3011 (1))",
       "internal/": "internal/langplugin/langplugin_test.go lists internal/liveverify/affected, walks each plugin directory, and follows imports by globbing *.go of each imported package, which can reach any package below internal/ (AFP-V0-3011 (1))"
     },
+    "internal/liveverify/provider/interlock": {
+      "integrations/": "internal/liveverify/provider/interlock/interlock_test.go runs go list -deps over cmd/corvint, which loads the Go package integrations and its embedded file at the top of that tree; go lists the package directory itself, so no entry below it is enough (AFP-V0-3011 (3))"
+    },
+    "internal/perfbudget": {
+      "integrations/": "internal/perfbudget/budget_test.go builds cmd/corvint, which compiles the Go package integrations and its embedded file at the top of that tree; go lists the package directory itself, so no entry below it is enough (AFP-V0-3011 (3))"
+    },
     "internal/proctrace": {
       "internal/": "internal/proctrace/trace_test.go TestRSPV0020ImportDirection runs go list with a {{.Deps}} template over ../../cmd/corvint, whose whole dependency closure the check does not model without -deps (AFP-V0-3011 (3))"
     },
@@ -63,6 +76,7 @@
     },
     "tools/corvint-pr-tests": {
       "cmd/": "tools/corvint-pr-tests/main_test.go builds and tests through the command helper of main.go, which the check does not model, including go test ./... over the tested root (AFP-V0-3011 (3))",
+      "integrations/": "tools/corvint-pr-tests/main_test.go builds cmd/corvint through the command helper, which compiles the Go package integrations and its embedded file at the top of that tree; go lists the package directory itself, so no entry below it is enough (AFP-V0-3011 (3))",
       "internal/": "tools/corvint-pr-tests/main_test.go builds and tests through the command helper of main.go, which the check does not model; the measured run listed 167 directories below internal/ (AFP-V0-3011 (3))",
       "tools/": "tools/corvint-pr-tests/main_test.go copies a source tree with filepath.WalkDir and runs go test ./... through the command helper, which reads packages below tools/ (AFP-V0-3011 (1), (3))"
     },

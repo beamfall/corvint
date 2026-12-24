@@ -184,7 +184,7 @@
         },
         "implementation": {
           "path": "conformance/use-cases-v0/receipts/UC-TASK-ORIENTATION/implementation.json",
-          "sha256": "0a83e0c28719b4449ca3ff4e5da27dc2d4e06ef3d60a0f21c71c29d36ec9eb94"
+          "sha256": "a188818b9c4cf3ab48b5a5f96cb5fabae1a4aed90d4146a42fbed36dadc94162"
         },
         "sealed-benchmark": {
           "path": "benchmarks/daily-loop-v0/receipts/run-002/UC-TASK-ORIENTATION.json",
@@ -217,7 +217,7 @@
         },
         "implementation": {
           "path": "conformance/use-cases-v0/receipts/UC-CHANGE-CONSEQUENCE/implementation.json",
-          "sha256": "c229a8f832ab3451f49a5e9081a709341af20fa3b36b62a6b5d6b18b4dd336ac"
+          "sha256": "fa628abb5e24e7dd4a49383a2ed3c4429ad9a0c7ead920ad8cd800e0951d6ef1"
         },
         "sealed-benchmark": {
           "path": "benchmarks/daily-loop-v0/receipts/run-002/UC-CHANGE-CONSEQUENCE.json",

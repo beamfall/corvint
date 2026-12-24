@@ -63,7 +63,8 @@ fix. It extends the existing `adopt` verb instead of adding a parallel `doctor` 
   resolution the index uses (`contextindex.SnapshotDirectory`). A store under the Git common
   directory (`corvint/index`) needs no ignore rule and is named in the evidence; only the
   worktree fallback store `.corvint/index/` is checked against the ignore rules.
-- `ADS-V0-802`: (experimental under the standing lane auto-accept (2026-11-01); V1-3725) a fifth
+- `ADS-V0-802`: (experimental under the standing lane auto-accept (2026-11-01); V1-3725;
+  amended 2026-12-23 by the owner (V1-5598)) a fifth
   check, `test-commands`, MUST read the project-owned declaration
   `.corvint/test-commands.json` (`corvint-test-commands/0`, `STR-V0-003`; the path since
   `RNC-V1-013`, which also reports its runner and instance entries) through the
@@ -71,7 +72,9 @@ fix. It extends the existing `adopt` verb instead of adding a parallel `doctor` 
   evidence. A readable declaration is `ok`, with one evidence line for the Go entry and one per
   declared language (its argv, or `none` with the project's reason), and one line naming each
   declared language that has no `corvint impact` rule (every language but Go, Ruby, JavaScript and
-  TypeScript), whose files impact abstains on. It runs no process. Non-goals: discovering
+  TypeScript), whose files impact abstains on. An absent declaration beside an old
+  `.github/cishards/test-commands.json` also names that file as not read and carries its
+  `migration:` line (`STR-V0-8740`). It runs no process. Non-goals: discovering
   undeclared languages from the tree, running or validating the commands, CI checks.
 - `ADS-V0-650`: (accepted under the owner's standing auto-accept (2026-10-11); V1-3732,
   2026-11-01) `script/adopter-ci-advisory.sh RELEASE_DIR [BASE]` is the reusable adopter CI step.

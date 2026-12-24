@@ -94,7 +94,7 @@ qualifies or promotes anything.
   public repository with cases frozen before execution (V1-0019, `PRS-V1-008`).
 - The 2026-09-16 clause "still require exact runtime FULL/authority evidence" binds only a
   companion host profile, not the Core release. Installed Codex CLI and Claude Code local use are
-  Core host rows at FALLBACK on exact versions (`PRS-V1-006`); tuples whose host API cannot supply
+  Core host rows at FALLBACK on exact versions (`PRS-V1-006`, replaced by decision 0603); tuples whose host API cannot supply
   authority stay FALLBACK or UNSUPPORTED and do not block Core.
 - `PUB-V0-004`, `-005`, `-006`, `-009`, `-010`, `-020`, the companion input of `PUB-V0-022` and the
   2026-09-16 clause "missing core installed ... evidence blocks release" bind only the companion
@@ -353,10 +353,11 @@ revalidate pinned Node, npm and Python bytes around child execution, and retain 
 automatic-documentation watch/discovery/list/draft/consume JSON evidence without private paths.
 The result binds the archive SHA-256 and frozen Corvint commit/tree. Existing output is never overwritten.
 
-- `PUB-V0-017`: First-use guidance MUST provide the experimental `features`, `overview` and
-  `review --base FULL_COMMIT_ID` routes governed by `RGV-V0`. Inferred candidates, source omissions,
-  clean-tree admission and incomplete branch overlap MUST stay explicit. Guidance MUST NOT accept
-  human intent, execute test advice or claim comparative retrieval superiority.
+- `PUB-V0-017`: (amended 2026-12-23 by the owner (V1-5837)) First-use guidance MUST provide the
+  experimental `review --base FULL_COMMIT_ID` route governed by `RVE-V1`, with its clean-tree
+  admission (`RGV-V0`). Missing evidence MUST stay explicit. `features` and `overview` were cut by
+  decision 0597, and the branch overlap goes with the change `review-evidence-check`. Guidance MUST
+  NOT accept human intent, execute test advice or claim comparative retrieval superiority.
 - `PUB-V0-018`: PR test selection MUST execute only the supported, independently qualified Go
   package plan from trusted immutable tools. Missing or invalid qualification and incomplete or
   unsupported evidence MUST visibly select the full suite. The exact race profile and 200 complete

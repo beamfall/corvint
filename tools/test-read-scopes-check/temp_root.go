@@ -46,16 +46,18 @@ func tempRootOnly(files []string, bodies [][]byte) ([]map[string]bool, error) {
 		exempt[index] = map[string]bool{}
 	}
 	parsed := make([]*ast.File, len(files))
+	fileSets := make([]*token.FileSet, len(files))
+	markerLines := make([]map[int]bool, len(files))
 	for index, name := range files {
-		_, file, err := parseFile(name, bodies[index])
+		fileSet, file, err := parseFile(name, bodies[index])
 		if err != nil {
 			return nil, err
 		}
-		parsed[index] = file
+		fileSets[index], parsed[index], markerLines[index] = fileSet, file, fixtureMarkerLines(fileSet, file)
 	}
 	scan := tempRootScan{tokens: map[string][]string{}, reach: map[string]bool{}, declared: packageNames(parsed)}
 	deps := map[string][]string{}
-	for _, file := range parsed {
+	for index, file := range parsed {
 		changesDirectory := false
 		ast.Inspect(file, func(node ast.Node) bool {
 			if call, ok := node.(*ast.CallExpr); ok {
@@ -74,7 +76,7 @@ func tempRootOnly(files []string, bodies [][]byte) ([]map[string]bool, error) {
 			if name == "_" {
 				return
 			}
-			direct, names := scan.direct(node, imports)
+			direct, names := scan.direct(node, imports, fileSets[index], markerLines[index])
 			scan.reach[name] = scan.reach[name] || direct
 			deps[name] = append(deps[name], names...)
 		}
@@ -117,7 +119,7 @@ func tempRootOnly(files []string, bodies [][]byte) ([]map[string]bool, error) {
 				continue
 			}
 			function, isFunction := decl.(*ast.FuncDecl)
-			only := isFunction && function.Body != nil && tempRooted(function, imports) && !scan.reaches(function, imports)
+			only := isFunction && function.Body != nil && tempRooted(function, imports) && !scan.reaches(function, imports, fileSets[index], markerLines[index])
 			var err error
 			ast.Inspect(decl, func(node ast.Node) bool {
 				literal, ok := node.(*ast.BasicLit)
@@ -249,8 +251,8 @@ func (s *tempRootScan) literalTokens(quoted string) ([]string, error) {
 
 // reaches reports whether node, or a same-package test declaration it names,
 // locates the repository root or calls code not read here.
-func (s *tempRootScan) reaches(node ast.Node, imports map[string]string) bool {
-	direct, names := s.direct(node, imports)
+func (s *tempRootScan) reaches(node ast.Node, imports map[string]string, fileSet *token.FileSet, lines map[int]bool) bool {
+	direct, names := s.direct(node, imports, fileSet, lines)
 	if direct {
 		return true
 	}
@@ -267,7 +269,7 @@ func (s *tempRootScan) reaches(node ast.Node, imports map[string]string) bool {
 // shadowed import or an unresolved qualifier), and returns every name it
 // spells, which may name a same-package declaration (a call, a method or a
 // package-level variable).
-func (s *tempRootScan) direct(node ast.Node, imports map[string]string) (bool, []string) {
+func (s *tempRootScan) direct(node ast.Node, imports map[string]string, fileSet *token.FileSet, lines map[int]bool) (bool, []string) {
 	if _, ok := imports["."]; ok {
 		return true, nil
 	}
@@ -280,7 +282,7 @@ func (s *tempRootScan) direct(node ast.Node, imports map[string]string) (bool, [
 		}
 		switch child := child.(type) {
 		case *ast.BasicLit:
-			if child.Kind == token.STRING {
+			if child.Kind == token.STRING && !isFixtureMarked(fileSet, lines, child) {
 				found = s.locatesRoot(child.Value)
 			}
 		case *ast.SelectorExpr:
@@ -473,6 +475,29 @@ func testingType(expression ast.Expr, alias string) bool {
 // path, such as a path written into a temporary repository, and names no read.
 const fixtureMarker = "//corvint:fixture-path"
 
+// fixtureMarkerLines returns the line numbers of file carrying the
+// //corvint:fixture-path comment (ASD-V0-895, V1-5287).
+func fixtureMarkerLines(fileSet *token.FileSet, file *ast.File) map[int]bool {
+	lines := map[int]bool{}
+	for _, group := range file.Comments {
+		for _, comment := range group.List {
+			if strings.TrimSpace(comment.Text) == fixtureMarker {
+				lines[fileSet.Position(comment.Pos()).Line] = true
+			}
+		}
+	}
+	return lines
+}
+
+// isFixtureMarked reports whether literal starts or ends on a line carrying
+// the //corvint:fixture-path comment (ASD-V0-895, V1-5287).
+func isFixtureMarked(fileSet *token.FileSet, lines map[int]bool, literal *ast.BasicLit) bool {
+	if len(lines) == 0 {
+		return false
+	}
+	return lines[fileSet.Position(literal.Pos()).Line] || lines[fileSet.Position(literal.End()).Line]
+}
+
 // fixtureMarked maps, per test file, each AFP-V0-021 token that only marked
 // or assertion literals of that file hold; a token any other literal also
 // holds is never exempt, so neither a marker nor an assertion can hide a real
@@ -489,14 +514,7 @@ func fixtureMarked(files []string, bodies [][]byte) ([]map[string]bool, error) {
 		if err != nil {
 			return nil, err
 		}
-		lines := map[int]bool{}
-		for _, group := range file.Comments {
-			for _, comment := range group.List {
-				if strings.TrimSpace(comment.Text) == fixtureMarker {
-					lines[fileSet.Position(comment.Pos()).Line] = true
-				}
-			}
-		}
+		lines := fixtureMarkerLines(fileSet, file)
 		asserted := assertionLiterals(file)
 		if len(lines) == 0 && len(asserted) == 0 {
 			continue
@@ -511,7 +529,7 @@ func fixtureMarked(files []string, bodies [][]byte) ([]map[string]bool, error) {
 			if values, err = scan.literalTokens(literal.Value); err != nil {
 				return false
 			}
-			fixture := asserted[literal] || lines[fileSet.Position(literal.Pos()).Line] || lines[fileSet.Position(literal.End()).Line]
+			fixture := asserted[literal] || isFixtureMarked(fileSet, lines, literal)
 			for _, value := range values {
 				if fixture {
 					marked[index][value] = true

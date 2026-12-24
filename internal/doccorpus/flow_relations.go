@@ -135,6 +135,9 @@ func (c *compiler) admitFlowRelations(p Provider, record ProviderRecord) error {
 			return fail("flow-relation kind requires exactly its own target, name or system")
 		}
 		if r.Source != nil {
+			if err := c.primaryOnlyAnchor("flow-relation", *r.Source); err != nil {
+				return err
+			}
 			if r.Source.Revision != set.Revision {
 				return fail("flow-relation source anchor is not pinned to the set revision")
 			}

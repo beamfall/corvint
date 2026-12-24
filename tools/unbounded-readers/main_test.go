@@ -198,6 +198,30 @@ func TestAFPV0025FileLevelUnitsAreRecordedByTheirTestFile(t *testing.T) {
 	}
 }
 
+// TestAFPV0884PythonTestsAreRecordedByTheirFile: two Python tests of one
+// directory that launch an unbounded script are recorded by file.
+func TestAFPV0884PythonTestsAreRecordedByTheirFile(t *testing.T) {
+	const head = `{"profile":"corvint-unbounded-reader-set/0",`
+	root := repository(t, head+`"units":["ci/a_test.py","ci/b_test.py","reader"],"reasons":{"ci/a_test.py":"runs x.sh","ci/b_test.py":"runs x.sh","reader":"calls os.Getwd"}}`)
+	for name, content := range map[string]string{
+		"ci/a_test.py": "run(['bash', 'ci/x.sh'])\n",
+		"ci/b_test.py": "run(['bash', 'ci/x.sh'])\n",
+		"ci/x.sh":      ". \"$1\"\n",
+	} {
+		file := filepath.Join(root, filepath.FromSlash(name))
+		if err := os.MkdirAll(filepath.Dir(file), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(file, []byte(content), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var stdout, stderr bytes.Buffer
+	if code := run(root, &stdout, &stderr); code != 0 || !strings.Contains(stdout.String(), `"count": 3`) {
+		t.Fatalf("code=%d stdout=%s stderr=%s", code, stdout.String(), stderr.String())
+	}
+}
+
 // TSP-V0-723, V1-3780: an unrecorded reader's refusal names the record file and the
 // exact entry shape to add, besides the import chain (AFP-V0-500).
 func TestUnrecordedRefusalNamesTheEntryShape(t *testing.T) {

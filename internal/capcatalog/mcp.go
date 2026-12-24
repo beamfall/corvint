@@ -271,14 +271,35 @@ func corpusInputs(own ...MCPInput) []MCPInput {
 	}, own...)
 }
 
-func corpusRow(name, summary, cli string, own ...MCPInput) MCPTool {
+// corpusRow is one corpus tool's row. Its availability is the outcome DTP-V1-001 records for the
+// tool in docs/specs/docs-tools-promotion-v1.md.
+func corpusRow(name, availability, summary, cli string, own ...MCPInput) MCPTool {
 	return MCPTool{
-		Name: name, Server: ServerDocs, Availability: AvailabilityExperimental, Summary: summary,
+		Name: name, Server: ServerDocs, Availability: availability, Summary: summary,
 		OptIn: corpusOptIn, InputSchema: corpusSource, Inputs: corpusInputs(own...),
 		OutputProfile: corpusProfile, Errors: corpusErrors,
 		CLIEquivalent: "corvint-docs docs corpus " + cli + " --artifact PATH",
 		ParityTest:    "corvint-docs TestCorpusTypedCLIMCPEndToEnd",
 	}
+}
+
+// corpusValidateRow is docs_validate, the one corpus tool that compiles the artifact again, so the
+// only one that can return a code of the compilation (DCP-V1-850).
+func corpusValidateRow() MCPTool {
+	row := corpusRow("corvint.docs_validate", AvailabilityExperimental, "Validation of the corpus artifact itself", "validate")
+	row.Errors = errorsOf("corpus-input-unavailable", "corpus-refused", "corpus-revision-undeclared", "corpus-unavailable", "deadline-exceeded", "internal-error", collision)
+	return row
+}
+
+// corpusGetRow is docs_get, the one corpus tool that selects its record by an id or by a path, so
+// the only one that can find several at a path (DCP-V1-853, DCP-V1-856).
+func corpusGetRow() MCPTool {
+	row := corpusRow("corvint.docs_get", AvailabilityStable, "One subject and its links, by id, legacy case id or file path", "get",
+		in("id", "Subject id, or legacy case id, to read; give id or path, not both."),
+		in("path", "Repository-relative path, at most 1024 bytes, of the file whose subject to read; give id or path, not both."),
+		in("repository", "Root commit or alias of the declared repository that holds path; only with path."))
+	row.Errors = errorsOf("corpus-input-unavailable", "corpus-path-ambiguous", "corpus-refused", "corpus-unavailable", "deadline-exceeded", "internal-error", collision)
+	return row
 }
 
 var (
@@ -367,6 +388,22 @@ func mcpToolRows() []MCPTool {
 			Note:          "a planner refusal listed here carries the CLI's own error code and any other is affected-failed, its message led by the planner's code; an unknown CORVINT_SELECTION value and a stale binary select all tests where the CLI exits 2 (MTT-V1-008, MTT-V1-011)",
 		},
 		{
+			Name: "corvint.review", Server: ServerCore, Availability: AvailabilityPreview,
+			Summary:     "Whether recorded evidence covers a change: the corvint-review-check/0 body for a base, read-only and advisory",
+			OptIn:       "--tool-profile review",
+			InputSchema: "internal/mcp/toolgroup/review.go",
+			Inputs: []MCPInput{
+				in("base", "The full commit the review measures from."),
+				in("docs_check", "Optional saved docs check file."),
+				in("receipt", "Optional list of repository receipt files, in place of the default ones."),
+				in("ticket", "Optional ticket whose criteria to check."),
+			},
+			OutputProfile: "corvint-review-check/0",
+			Errors:        errorsOf(collision, "internal-error", "invalid-arguments", "invalid-root", "review-input-invalid", "self-binary-stale"),
+			CLIEquivalent: "corvint review --base FULL_SHA [--ticket ID] [--receipt FILE ...] [--docs-check FILE]",
+			ParityTest:    "corvint TestMTTV1009ReviewToolMatchesCLI",
+		},
+		{
 			Name: "corvint.test_evidence", Server: ServerCore, Availability: AvailabilityPreview,
 			Summary:     "Retained test evidence for a path, a test, or a test's explanation against a base, read-only",
 			OptIn:       "--tool-profile test-evidence",
@@ -418,7 +455,7 @@ func mcpToolRows() []MCPTool {
 		),
 
 		// corvint-docs mcp: the documentation tools (MTT-V1-004).
-		corpusRow("corvint.docs_claims", "Claims about a path, claims ranked by text, or supplied status claims by state, qualifier and run, filterable by claim kind", "claims",
+		corpusRow("corvint.docs_claims", AvailabilityExperimental, "Claims about a path, claims ranked by text, or supplied status claims by state, qualifier and run, filterable by claim kind", "claims",
 			in("exclude_kind", "Claim kind, or list of kinds, to leave out."),
 			in("kind", "Claim kind, or list of kinds, to keep."),
 			corpusPath, corpusPaths,
@@ -427,49 +464,49 @@ func mcpToolRows() []MCPTool {
 			in("run", "Supplied status run id to filter by."),
 			in("state", "Supplied status state to filter by."),
 		),
-		corpusRow("corvint.docs_concept", "One concept's record, found by name", "concept", corpusQuery),
-		corpusRow("corvint.docs_coverage", "Documentation coverage counts per outcome", "coverage"),
-		corpusRow("corvint.docs_dependencies", "What one subject depends on", "dependencies", corpusID),
-		corpusRow("corvint.docs_find_related", "Subjects related to one subject", "related", corpusID),
-		corpusRow("corvint.docs_flow", "One documented flow, its sections and records", "flow",
+		corpusRow("corvint.docs_concept", AvailabilityExperimental, "One concept's record, found by name", "concept", corpusQuery),
+		corpusRow("corvint.docs_coverage", AvailabilityExperimental, "Documentation coverage counts per outcome", "coverage"),
+		corpusRow("corvint.docs_dependencies", AvailabilityExperimental, "What one subject depends on", "dependencies", corpusID),
+		corpusRow("corvint.docs_find_related", AvailabilityExperimental, "Subjects related to one subject", "related", corpusID),
+		corpusRow("corvint.docs_flow", AvailabilityExperimental, "One documented flow, its sections and records", "flow",
 			corpusID,
 			in("include", "Flow record kinds to include."),
 			in("section", "Flow section name, or list of names, to return."),
 		),
-		corpusRow("corvint.docs_gaps", "Producer gap claims, optionally for one subject or gap kind", "gaps",
+		corpusRow("corvint.docs_gaps", AvailabilityExperimental, "Producer gap claims, optionally for one subject or gap kind", "gaps",
 			in("id", "Optional subject id whose gaps to return."),
 			in("kind", "Gap kind, or list of kinds, to keep."),
 		),
-		corpusRow("corvint.docs_get", "One subject and its links, by id or legacy case id", "get", corpusID),
-		corpusRow("corvint.docs_get_journey", "One user journey of a subject", "journey", corpusID),
-		corpusRow("corvint.docs_get_stability", "Stability records of one subject", "stability", corpusID),
-		corpusRow("corvint.docs_info", "The corpus header, revision and capabilities", "info"),
-		corpusRow("corvint.docs_intent", "Intent records of one subject, or every intent comparison", "intent",
+		corpusGetRow(),
+		corpusRow("corvint.docs_get_journey", AvailabilityExperimental, "One user journey of a subject", "journey", corpusID),
+		corpusRow("corvint.docs_get_stability", AvailabilityExperimental, "Stability records of one subject", "stability", corpusID),
+		corpusRow("corvint.docs_info", AvailabilityStable, "The corpus header, revision and capabilities", "info"),
+		corpusRow("corvint.docs_intent", AvailabilityExperimental, "Intent records of one subject, or every intent comparison", "intent",
 			in("id", "Optional subject id; without it every intent comparison is listed."),
 		),
-		corpusRow("corvint.docs_inventory", "A page of the corpus inventory of a schema /2 artifact", "inventory"),
-		corpusRow("corvint.docs_locate", "Where a path is documented, or module and symbol subjects ranked by a query, with line anchors", "locate",
+		corpusRow("corvint.docs_inventory", AvailabilityExperimental, "A page of the corpus inventory of a schema /2 artifact", "inventory"),
+		corpusRow("corvint.docs_locate", AvailabilityExperimental, "Where a path is documented, or module and symbol subjects ranked by a query, with line anchors", "locate",
 			in("kind", "With query: module or symbol, or both, to rank."),
 			corpusPath, corpusPaths,
 			in("query", "Text to rank module and symbol subjects against, in place of path or paths."),
 			in("repository", "Optional root-commit identity of a declared repository the paths belong to."),
 		),
-		corpusRow("corvint.docs_navigation", "Navigation structure of one flow, or of the flows a query selects by name or linked test", "navigation",
+		corpusRow("corvint.docs_navigation", AvailabilityExperimental, "Navigation structure of one flow, or of the flows a query selects by name or linked test", "navigation",
 			in("id", "Flow id whose navigation to return; give id or query."),
 			in("query", "Text matched to flow names and linked tests; give id or query."),
 		),
-		corpusRow("corvint.docs_search", "Search the corpus: a compact receipt by default, the full one on request", "search",
+		corpusRow("corvint.docs_search", AvailabilityStable, "Search the corpus: a compact receipt by default, the full one on request", "search",
 			in("include", "claims adds claim hits to the subject hits; capabilities adds the corpus capabilities."),
 			in("kind", "Subject kind, or list of kinds, to keep."),
 			corpusQuery,
 			in("receipt", "compact (the default) or full."),
 		),
-		corpusRow("corvint.docs_trace", "Relations walked from one subject to a depth", "trace",
+		corpusRow("corvint.docs_trace", AvailabilityExperimental, "Relations walked from one subject to a depth", "trace",
 			in("depth", "How many relation hops to walk."),
 			corpusID,
 		),
-		corpusRow("corvint.docs_validate", "Validation of the corpus artifact itself", "validate"),
-		corpusRow("corvint.docs_vocabulary", "Corpus vocabulary entries matching a term", "vocabulary", corpusQuery),
+		corpusValidateRow(),
+		corpusRow("corvint.docs_vocabulary", AvailabilityExperimental, "Corpus vocabulary entries matching a term", "vocabulary", corpusQuery),
 		{
 			Name: "corvint.docs_draft", Server: ServerDocs, Availability: AvailabilityExperimental,
 			Summary:     "A source-pinned documentation draft of a module directory; dry_run previews an untracked or inline owner as NOT_ADMISSIBLE",

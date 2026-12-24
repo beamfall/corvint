@@ -169,7 +169,7 @@
           "name": "TestCMPV1003TestRunReceiptContract"
         }
       ],
-      "notes": "One receipt per shard (default `<git-dir>/corvint/test-run[.I].json`); the fixture `internal/sessiontest/testdata/corvint-test-run-0.contract.json` holds every documented member."
+      "notes": "One receipt per shard (default `<git-dir>/corvint/test-run[.I].json`, or `test-run.RUNNER[.I].json` with `--runner`); the fixture `internal/sessiontest/testdata/corvint-test-run-0.contract.json` holds every documented member."
     },
     {
       "id": "run-evidence",
@@ -307,7 +307,7 @@
           "name": "TestRCFV1011DocsToolOutputs"
         }
       ],
-      "notes": "The three tools on `corvint-docs mcp` (RCF-V1-006, RCF-V1-011). Every documented input and output member keeps its name, type and meaning within 1.x; the fixtures under `internal/mcp/corpusbridge/testdata/rcf-contract/` hold them. Result order is preview, and every other docs tool's schemas stay preview."
+      "notes": "The three tools on `corvint-docs mcp` (RCF-V1-006, RCF-V1-011). Every documented input and output member keeps its name, type and meaning within 1.x; `corvint.docs_get` takes exactly one of `id` or `path`, and `repository` only with `path`; the fixtures under `internal/mcp/corpusbridge/testdata/rcf-contract/` hold them. Result order is preview, and every other docs tool's schemas stay preview."
     },
     {
       "id": "evidence-corpus-format",
@@ -351,7 +351,7 @@
       "surface": "Review check `corvint-review-check/0`",
       "kind": "`--json` format",
       "stability": "preview",
-      "notes": "Preview by name (CMP-V1-005). The format is not in the code yet."
+      "notes": "Preview by name (CMP-V1-005)."
     },
     {
       "id": "flow-link-proposals",

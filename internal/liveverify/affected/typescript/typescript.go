@@ -14,6 +14,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"maps"
 	"path"
 	"regexp"
 	"runtime"
@@ -113,6 +114,12 @@ type observation struct {
 	// pathGlobs are the anchored membership globs of the module's expanded glob calls
 	// (SLF-V1-003): a path added or removed under one reselects it.
 	pathGlobs []string
+	// lazyRefs are the refs only a literal `import()` call loads, and carriesReads marks a module
+	// that a test's name no longer makes a test (TJAA-V0-1187).
+	lazyRefs     []string
+	carriesReads bool
+	// loads are the Vitest configs, beside configs, that decide what the test loads (TJAA-V0-1189).
+	loads []string
 }
 
 type config struct {
@@ -133,6 +140,9 @@ type config struct {
 	// literal is a Vitest or Jest config's SLF-V1-005 evaluation, set only while
 	// literalConfigNarrowing is on and every recognised marker in it is literal.
 	literal *literalEvaluation
+	// startedAbove says that a run of the runner starts above directory, so this config, found or
+	// not, does not hide those above it (TJAA-V0-1190).
+	startedAbove bool
 }
 
 type packageScope struct {
@@ -458,6 +468,9 @@ func (language Language) observe(root *affected.Source, resolveAliases bool) (af
 	opaque := map[string]bool{}
 	for _, relative := range files {
 		if unreadModuleSource(relative) {
+			if importFreeDeclaration(root, relative) {
+				continue
+			}
 			frontier.raise(FrontierUnparsedSource, relative)
 			continue
 		}
@@ -534,13 +547,27 @@ func (language Language) observe(root *affected.Source, resolveAliases bool) (af
 	sort.Slice(configs, func(left, right int) bool { return configs[left].path < configs[right].path })
 	sort.Slice(scopes, func(left, right int) bool { return scopes[left].directory < scopes[right].directory })
 	observations := make([]observation, 0, len(owned))
+	var started *runnerBlocker // TJAA-V0-1188
+	if !resolveAliases {
+		if started, err = vitestInvocationBlocker(root, files, configs, bodies); err != nil {
+			return affected.Result{}, nil, nil, err
+		}
+		markRunnerStarts(root, files, configs, bodies)
+	}
+	vitestTests := readVitestMembership(root, files, configs, bodies, started)
 	scans := scanOwned(owned, bodies)
+	open := openImports{root: root, bodies: bodies, scopes: scopes, loads: map[string]openLoads{}}
 	for offset, relative := range owned {
 		body, readable := bodies[relative]
 		if !readable {
 			continue
 		}
 		scan := scans[offset]
+		if scan.err != nil {
+			if text := withoutJSXTextApostrophes(relative, body); text != body {
+				body, scan = text, scanImportSites(relative, text)
+			}
+		}
 		sites[relative] = &sourceIndex{
 			body: body, offsets: scan.offsets, specifiers: scan.specifiers,
 			literalRequires: scan.literalRequires,
@@ -582,10 +609,13 @@ func (language Language) observe(root *affected.Source, resolveAliases bool) (af
 		if scan.unresolved >= 0 {
 			frontier.at(FrontierScanUnresolved, relative, body, scan.unresolved)
 		}
-		observation := classify(relative, body, scan.refs, configs, scopes, sites, frontier)
+		open.add(relative, scan, files, language.Owns)
+		runnerRefs := slices.DeleteFunc(slices.Clone(scan.refs), func(ref string) bool { return scan.spread[ref] })
+		observation := classify(relative, body, runnerRefs, configs, scopes, vitestTests, sites, frontier)
 		observation.refs = scan.refs
 		observation.body = body
 		observation.pathGlobs = pathGlobs
+		observation.lazyRefs = scan.lazyRefs
 		observations = append(observations, observation)
 	}
 	for _, config := range configs {
@@ -604,9 +634,14 @@ func (language Language) observe(root *affected.Source, resolveAliases bool) (af
 	// Under the blocked gate the tsconfig edges are speculative: a bare reference that names a
 	// workspace package keeps its workspace link beside the tsconfig edge, so the selection is a
 	// superset of the gate's own (TJAA-V0-059).
+	// TJAA-V0-1174: a Vitest config whose own alias table is read, and maps every import as the
+	// nearest alias config does, is no other loader and does not block.
 	var keep func(string) bool
+	var vitest vitestAliasProof
+	playwrightMode := resolveAliases
 	if len(aliasConfigs) != 0 && !resolveAliases {
-		if blocker, only := playwrightOnlyRunners(configs, scopes, observations, aliasFreeTests(observations, bodies, scopes, opaque, root.HeldIgnored())); !only {
+		vitest = proveVitestAliases(configs, observations, bodies, readTypeScriptAliases(bodies, frontierSet{}), started)
+		if blocker, only := playwrightOnlyRunners(configs, scopes, observations, aliasFreeTests(observations, bodies, scopes, opaque, root.HeldIgnored()), vitest); !only {
 			keep = func(ref string) bool { return localPackage(importedPackage(ref), scopes) }
 			for _, relative := range aliasConfigs {
 				body := bodies[relative]
@@ -620,9 +655,18 @@ func (language Language) observe(root *affected.Source, resolveAliases bool) (af
 		}
 		resolveAliases = true
 	}
+	if !playwrightMode {
+		if started != nil && slices.ContainsFunc(observations, func(test observation) bool { return test.test && test.runner == runnerVitest }) {
+			frontier.raiseToken(FrontierConfig, started.site, started.token)
+		}
+		vitestConfigsRead(configs, observations, bodies, vitest.proven, frontier)
+	}
 	var aliases []typeScriptAliases
 	if resolveAliases {
 		aliases = readTypeScriptAliases(bodies, frontier)
+		for index := range aliases {
+			aliases[index].vitest = keep == nil && vitest.any()
+		}
 	}
 	// declared is every alias config, read once for the reason of an unresolved bare import, so an
 	// alias-shaped specifier no config claims is classified the same way wherever it is raised.
@@ -675,7 +719,9 @@ func (language Language) observe(root *affected.Source, resolveAliases bool) (af
 			e2eConfigs = append(e2eConfigs, config.directory)
 		}
 	}
-	return buildResult(observations, configs, scopes, sites, frontier, root, reason), frontier, e2eConfigs, nil
+	result := buildResult(observations, configs, scopes, sites, frontier, root, reason)
+	result.OpenImports = open.of(result.Units)
+	return result, frontier, e2eConfigs, nil
 }
 
 // pathAliasMarker returns the offset of the first `"paths"` or `"baseUrl"` key in a tsconfig.
@@ -701,10 +747,20 @@ type runnerBlocker struct{ site, token string }
 // that names a tsconfig outside comments is excluded because it can select a module-resolution
 // config other than the nearest tsconfig.json. A test of another runner in aliasFree, whose
 // import closure meets no tsconfig alias, does not block once a Playwright identity is seen
-// (AFP-V0-389). Otherwise it returns the first blocking identity.
-func playwrightOnlyRunners(configs []config, scopes []packageScope, observations []observation, aliasFree map[string]bool) (runnerBlocker, bool) {
+// (AFP-V0-389). A Vitest config proven to map every import as the alias config does counts as
+// Playwright's does, and so does a Vitest test it covers. While every Vitest config is proven, a
+// test of an unknown runner does not block either: its own frontier entry keeps the suite
+// (TJAA-V0-1174). Otherwise it returns the first blocking identity.
+func playwrightOnlyRunners(configs []config, scopes []packageScope, observations []observation, aliasFree map[string]bool, vitest vitestAliasProof) (runnerBlocker, bool) {
 	seen := false
 	for _, config := range configs {
+		if config.runner == runnerVitest && vitest.general == nil && vitest.proven[config.path] {
+			seen = true
+			continue
+		}
+		if blocker, named := vitest.blocker(); named && config.runner == runnerVitest {
+			return blocker, false
+		}
 		if config.runner != runnerPlaywright {
 			return runnerBlocker{site: config.path, token: config.runner}, false
 		}
@@ -727,12 +783,22 @@ func playwrightOnlyRunners(configs []config, scopes []packageScope, observations
 		if !observation.test {
 			continue
 		}
+		if observation.runner == runnerVitest && vitest.covers(observation.path) {
+			seen = true
+			continue
+		}
+		if observation.runner == runnerUnknown && vitest.any() {
+			continue
+		}
 		if observation.runner != runnerPlaywright {
 			if aliasFree[observation.path] {
 				if exempt.site == "" {
 					exempt = runnerBlocker{site: observation.path, token: observation.runner}
 				}
 				continue
+			}
+			if blocker, named := vitest.blocker(); named && observation.runner == runnerVitest {
+				return blocker, false
 			}
 			return runnerBlocker{site: observation.path, token: observation.runner}, false
 		}
@@ -781,7 +847,7 @@ func buildResult(observations []observation, configs []config, scopes []packageS
 				storybookTokens[groupID] = make(map[string]bool)
 			}
 			unit.Tests = append(unit.Tests, observation.path)
-			tokens, bounded := pathTokens(observation.body)
+			tokens, bounded := sourcePathTokens(observation.path, observation.body, nil)
 			unit.PathTokensBounded = unit.PathTokensBounded || bounded || observation.aliasBounded
 			for _, token := range tokens {
 				storybookTokens[groupID][token] = true
@@ -795,8 +861,8 @@ func buildResult(observations []observation, configs []config, scopes []packageS
 			continue
 		}
 		id := unitID(observation.runner, observation.path)
-		unit := affected.Unit{ID: id}
-		unit.PathTokens, unit.PathTokensBounded = pathTokens(observation.body)
+		unit := affected.Unit{ID: id, CarriesReads: observation.carriesReads}
+		unit.PathTokens, unit.PathTokensBounded = sourcePathTokens(observation.path, observation.body, nil)
 		unit.PathTokensBounded = unit.PathTokensBounded || observation.aliasBounded
 		if unit.PathTokensBounded {
 			unit.PathTokens = nil
@@ -815,6 +881,9 @@ func buildResult(observations []observation, configs []config, scopes []packageS
 		dataTokens[id] = append(append([]string(nil), observation.dataTokens...), observation.aliasTargets...)
 		refs[id] = stringSet(observation.refs)
 		direct[id] = make(map[string]bool)
+		for _, load := range observation.loads {
+			direct[id][load] = true
+		}
 		for _, configPath := range observation.configs {
 			direct[id][configPath] = true
 			// SLF-V1-005: every test of an evaluated config loads its setup and mapped modules.
@@ -842,19 +911,28 @@ func buildResult(observations []observation, configs []config, scopes []packageS
 
 	packages := newWorkspace(scopes, units)
 	mocks := manualMocks(pathToID)
+	leaves := &leafModules{root: root}
+	lazy := lazyRefsByUnit(observations, pathToID)
+	eager := make(map[string]map[string]bool, len(units))
 	for index := range units {
 		unit := &units[index]
 		edges := make(map[string]bool)
+		static := make(map[string]bool)
 		owner := firstPath(*unit)
 		resolved := make(map[string]bool)
 		for ref := range refs[unit.ID] {
-			if !packages.link(ref, edges) {
+			loaded := make(map[string]bool)
+			if !packages.link(ref, loaded) {
 				site, token := unitRefSite(*unit, sites, ref)
 				frontier.raiseToken(FrontierPathAlias, site, token)
 			}
 			target, local, unresolved := resolveImport(owner, ref, pathToID, root.HeldIgnored())
 			if target != "" && target != unit.ID {
-				edges[target] = true
+				loaded[target] = true
+			}
+			maps.Copy(edges, loaded)
+			if !lazy[unit.ID][ref] {
+				maps.Copy(static, loaded)
 			}
 			if target != "" {
 				resolved[ref] = true
@@ -872,7 +950,7 @@ func buildResult(observations []observation, configs []config, scopes []packageS
 					unit.PathTokensBounded = unit.PathTokensBounded || bounded
 				}
 			}
-			if local && unresolved {
+			if local && unresolved && !leaves.resolves(owner, ref) {
 				site, token := unitRefSite(*unit, sites, ref)
 				frontier.raiseToken(FrontierUnresolvedImport, site, token)
 			}
@@ -883,20 +961,86 @@ func buildResult(observations []observation, configs []config, scopes []packageS
 		}
 		for configPath := range direct[unit.ID] {
 			if target := pathToID[configPath]; target != "" && target != unit.ID {
-				edges[target] = true
+				edges[target], static[target] = true, true
 			}
 		}
 		// SLF-V1-004: an importer of a module, or of a bare package, also reads its manual mock.
 		mocks.add(owner, refs[unit.ID], edges, unit.ID)
-		unit.Imports = sortedKeys(edges)
+		unit.Imports, eager[unit.ID] = sortedKeys(edges), static
 		if !unit.PathTokensBounded {
 			unresolvedSpecifierTokens(unit, sites, resolved)
 		}
 		mergeDataTokens(unit, dataTokens[unit.ID])
 	}
 	units = append(units, packages.built()...)
+	carryLazyReads(units, eager)
 	sort.Slice(units, func(left, right int) bool { return units[left].ID < units[right].ID })
 	return affected.Result{Units: units, Frontier: sortedKeys(frontier)}
+}
+
+// lazyRefsByUnit returns, for each unit, the final references that only a literal `import()` call
+// loads. When an alias rewrote one of them, every reference of the module counts as lazy.
+func lazyRefsByUnit(observations []observation, pathToID map[string]string) map[string]map[string]bool {
+	lazy := make(map[string]map[string]bool)
+	for _, observation := range observations {
+		refs := observation.lazyRefs
+		if slices.ContainsFunc(refs, func(ref string) bool { return !containsString(observation.refs, ref) }) {
+			refs = observation.refs
+		}
+		if len(refs) == 0 {
+			continue
+		}
+		id := pathToID[observation.path]
+		if lazy[id] == nil {
+			lazy[id] = make(map[string]bool)
+		}
+		for _, ref := range refs {
+			lazy[id][ref] = true
+		}
+	}
+	return lazy
+}
+
+// carryLazyReads marks the units a test reaches only through a literal `import()` call
+// (TJAA-V0-1187). Before TJAA-V0-1180 no test reached them, so a test-less module that names one
+// in a literal was followed to its own tests; the mark keeps that.
+func carryLazyReads(units []affected.Unit, eager map[string]map[string]bool) {
+	byID := make(map[string]*affected.Unit, len(units))
+	for index := range units {
+		byID[units[index].ID] = &units[index]
+	}
+	reach := func(follow func(*affected.Unit) []string) map[string]bool {
+		seen := make(map[string]bool)
+		var queue []string
+		for id, unit := range byID {
+			if len(unit.Tests) != 0 {
+				seen[id] = true
+				queue = append(queue, id)
+			}
+		}
+		for len(queue) != 0 {
+			unit := byID[queue[0]]
+			queue = queue[1:]
+			for _, target := range follow(unit) {
+				if byID[target] != nil && !seen[target] {
+					seen[target] = true
+					queue = append(queue, target)
+				}
+			}
+		}
+		return seen
+	}
+	static := reach(func(unit *affected.Unit) []string {
+		if targets, scanned := eager[unit.ID]; scanned {
+			return sortedKeys(targets)
+		}
+		return unit.Imports
+	})
+	for id := range reach(func(unit *affected.Unit) []string { return unit.Imports }) {
+		if !static[id] {
+			byID[id].CarriesReads = true
+		}
+	}
 }
 
 // unresolvedSpecifierTokens recomputes a single-module unit's path tokens without the literal
@@ -920,7 +1064,7 @@ func unresolvedSpecifierTokens(unit *affected.Unit, sites sourceSites, resolved 
 		}
 	}
 	if len(skip) != 0 {
-		unit.PathTokens, unit.PathTokensBounded = pathTokensSkipping(index.body, skip)
+		unit.PathTokens, unit.PathTokensBounded = sourcePathTokens(firstPath(*unit), index.body, skip)
 	}
 }
 
@@ -935,11 +1079,19 @@ func unitRefSite(unit affected.Unit, sites sourceSites, ref string) (string, str
 	return firstPath(unit), sites.spelling(firstPath(unit), ref)
 }
 
-func classify(relative, body string, refs []string, configs []config, scopes []packageScope, sites sourceSites, frontier frontierSet) observation {
+func classify(relative, body string, refs []string, configs []config, scopes []packageScope, vitestTests *vitestMembership, sites sourceSites, frontier frontierSet) observation {
 	observation := observation{path: relative}
 	explicit := explicitRunners(body, refs)
 	possible := possibleRunners(relative, configs, scopes)
 	observation.puppeteer = importsPackage(refs, "puppeteer") || importsPackage(refs, "puppeteer-core")
+	if len(explicit) == 0 && !observation.puppeteer {
+		// TJAA-V0-1185, TJAA-V0-1186: a module no configured runner collects is not a test.
+		var source bool
+		if possible, source = vitestTests.withoutVitest(relative, possible, configs, scopes); source {
+			observation.carriesReads = true
+			return observation
+		}
+	}
 	candidate := isTestCandidate(relative) || len(explicit) != 0 || observation.puppeteer || conventionCandidate(relative, conventionRunners(relative, possible, scopes)) || literalMember(relative, configs)
 	if !candidate || isConfigPath(relative, body) {
 		return observation
@@ -1101,7 +1253,8 @@ func explicitRunners(body string, refs []string) map[string]bool {
 	return runners
 }
 
-func possibleRunners(relative string, configs []config, scopes []packageScope) map[string]bool {
+// configuredRunners are the runners a config or manifest above relative names, whatever its name.
+func configuredRunners(relative string, configs []config, scopes []packageScope) map[string]bool {
 	runners := make(map[string]bool)
 	for _, config := range configs {
 		if inside(relative, config.directory) {
@@ -1118,6 +1271,11 @@ func possibleRunners(relative string, configs []config, scopes []packageScope) m
 			}
 		}
 	}
+	return runners
+}
+
+func possibleRunners(relative string, configs []config, scopes []packageScope) map[string]bool {
+	runners := configuredRunners(relative, configs, scopes)
 	base := path.Base(relative)
 	slashed := "/" + relative
 	if strings.Contains(base, ".cy.") || strings.Contains(slashed, "/cypress/") {
@@ -1135,22 +1293,50 @@ func possibleRunners(relative string, configs []config, scopes []packageScope) m
 	return runners
 }
 
+// defaultConfigNames are, by runner, the names of the configs it finds by itself, from its own
+// documentation (TJAA-V0-1190). A runner that is not here has none that its documentation states
+// for certain, so no config of it hides another.
+var defaultConfigNames = map[string]map[string]bool{
+	runnerVitest: stringSet([]string{ // vitest.dev/config
+		"vitest.config.ts", "vitest.config.mts", "vitest.config.cts", "vitest.config.js", "vitest.config.mjs", "vitest.config.cjs",
+		"vite.config.ts", "vite.config.mts", "vite.config.cts", "vite.config.js", "vite.config.mjs", "vite.config.cjs",
+	}),
+	runnerJest: stringSet([]string{ // jestjs.io/docs/configuration
+		"jest.config.js", "jest.config.ts", "jest.config.mjs", "jest.config.mts", "jest.config.cjs", "jest.config.cts", "jest.config.json",
+	}),
+	runnerPlaywright: stringSet([]string{ // playwright.dev/docs/test-cli
+		"playwright.config.ts", "playwright.config.js", "playwright.config.mts", "playwright.config.mjs", "playwright.config.cts", "playwright.config.cjs",
+	}),
+	runnerCypress: stringSet([]string{ // docs.cypress.io/app/references/configuration
+		"cypress.config.js", "cypress.config.ts", "cypress.config.mjs", "cypress.config.cjs",
+	}),
+	runnerNightwatch: stringSet([]string{"nightwatch.conf.js", "nightwatch.json"}), // nightwatchjs.org/guide/configuration/overview.html
+	runnerDetox: stringSet([]string{ // wix.github.io/Detox/docs/config/overview
+		".detoxrc.js", ".detoxrc.json", ".detoxrc", "detox.config.js", "detox.config.json",
+	}),
+	runnerMocha: stringSet([]string{ // mochajs.org/running/configuring
+		".mocharc.cjs", ".mocharc.js", ".mocharc.mjs", ".mocharc.yaml", ".mocharc.yml", ".mocharc.jsonc", ".mocharc.json",
+	}),
+	runnerTestCafe: stringSet([]string{".testcaferc.js", ".testcaferc.cjs", ".testcaferc.json"}), // testcafe.io, configuration file
+}
+
+// nearestConfigs returns the configs that may govern a file: those of the nearest folder with one
+// that the runner finds by itself and no run is seen to start above, and any other config from there
+// down to the file, which a run may name (TJAA-V0-1190).
 func nearestConfigs(relative, runner string, configs []config) []string {
-	best := -1
+	governs := func(config config) bool { return config.runner == runner && inside(relative, config.directory) }
+	depth := func(config config) int { return len(strings.Split(config.directory, "/")) }
+	found := 0
+	for _, config := range configs {
+		if governs(config) && defaultConfigNames[runner][path.Base(config.path)] && !config.startedAbove {
+			found = max(found, depth(config))
+		}
+	}
 	paths := make([]string, 0, 2)
 	for _, config := range configs {
-		if config.runner != runner || !inside(relative, config.directory) {
-			continue
+		if governs(config) && depth(config) >= found {
+			paths = append(paths, config.path)
 		}
-		depth := len(strings.Split(config.directory, "/"))
-		if depth < best {
-			continue
-		}
-		if depth > best {
-			best = depth
-			paths = paths[:0]
-		}
-		paths = append(paths, config.path)
 	}
 	sort.Strings(paths)
 	return paths
@@ -1172,7 +1358,10 @@ func scanImports(relative, body string) ([]string, bool, error) {
 // closed on one; requireDynamic is the first computed `require` or `import(` alone, and globs
 // holds the glob calls, which the general adapter expands while globExpansionNarrowing is on.
 // mocks holds the offset of every jest.mock or vi.mock call whose target is not a literal
-// (SLF-V1-004); a literal target is a reference in refs.
+// (SLF-V1-004); a literal target is a reference in refs. literalImport is the offset of the first
+// `import('x')` call kept as a reference (TJAA-V0-1180), or -1: a consumer that must prove every
+// load static, in a config for example, refuses one as it refuses a computed load. lazyRefs are
+// the refs that only such calls load.
 type importScan struct {
 	refs            []string
 	offsets         map[string]int
@@ -1180,11 +1369,17 @@ type importScan struct {
 	literalRequires []string
 	dynamic         int
 	requireDynamic  int
+	literalImport   int
+	lazyRefs        []string
 	unresolved      int
 	syntax          int
 	err             error
 	globs           []loaderCall
 	mocks           []loaderCall
+	open            openLoads
+	// spread holds the refs read only from a call directly after `...`. They add edges but name no
+	// test runner, so reading them only widens a selection.
+	spread map[string]bool
 }
 
 // scanWorkers bounds the modules scanned at once.
@@ -1222,8 +1417,11 @@ func scanOwned(owned []string, bodies map[string]string) []importScan {
 }
 
 func scanImportSites(relative, body string) importScan {
-	scan := importScan{dynamic: -1, unresolved: -1, syntax: -1}
-	withoutComments, parseErr := stripComments(body, jsxSource(relative))
+	scan := importScan{dynamic: -1, literalImport: -1, unresolved: -1, syntax: -1}
+	withoutComments, parseErr := stripSource(body, jsxSource(relative), mayHoldJSX(relative))
+	if at := jsxAttributeBackslash(relative, body); at >= 0 && parseErr == nil {
+		parseErr = sourceSyntaxError{at}
+	}
 	var located sourceSyntaxError
 	if errors.As(parseErr, &located) {
 		scan.syntax = located.offset
@@ -1236,13 +1434,16 @@ func scanImportSites(relative, body string) importScan {
 			offsets[ref] = offset
 		}
 	}
+	called := map[string]bool{}
 	for index, pattern := range staticImportPatterns {
 		for _, match := range pattern.FindAllStringSubmatchIndex(staticImportText(withoutComments, staticImportWords[index]), -1) {
 			add(withoutComments[match[2]:match[3]], match[2])
 			scan.specifiers[match[2]] = withoutComments[match[2]:match[3]]
+			called[withoutBundlerQuery(withoutComments[match[2]:match[3]])] = false
 		}
 	}
-	requires, computedLoading, requiresParsed := scanRequires(withoutComments, typedSource(relative))
+	requires, computed, requiresParsed := scanLoading(withoutComments, typedSource(relative))
+	computedLoading := firstOffset(computed)
 	if !requiresParsed && parseErr == nil {
 		parseErr = strconv.ErrSyntax
 	}
@@ -1251,8 +1452,18 @@ func scanImportSites(relative, body string) importScan {
 	// misplace string, comment and code boundaries after it, hiding an import, require or
 	// comment-stripped static import. Then any loading word keeps the module unresolved
 	// (TJAA-V0-034, TJAA-V0-038): the frontier stays rather than an edge being dropped.
-	if parseErr == nil && computedLoading < 0 && loadingWord.MatchString(body) {
-		scan.unresolved = ambiguousSlash(body, withoutComments, jsxSource(relative))
+	slash := -1
+	if parseErr == nil && loadingWord.MatchString(body) {
+		slash = ambiguousSlash(body, withoutComments, jsxSource(relative))
+	}
+	if !slices.ContainsFunc(computed, func(offset int) bool { return !spreadBefore(withoutComments, offset) }) {
+		scan.unresolved = slash
+	}
+	scan.spread = make(map[string]bool)
+	addCall := func(ref string, offset int, spread bool) {
+		_, seen := offsets[withoutBundlerQuery(ref)]
+		scan.spread[withoutBundlerQuery(ref)] = spread && (!seen || scan.spread[withoutBundlerQuery(ref)])
+		add(ref, offset)
 	}
 	for _, ref := range requires {
 		if call := ref.loader; call != nil {
@@ -1262,7 +1473,7 @@ func scanImportSites(relative, body string) importScan {
 					target, literal = stringLiteral(call.args[0])
 				}
 				if literal && target != "" {
-					add(target, call.offset)
+					addCall(target, call.offset, spreadBefore(withoutComments, call.offset))
 				} else {
 					scan.mocks = append(scan.mocks, *call)
 				}
@@ -1277,8 +1488,15 @@ func scanImportSites(relative, body string) importScan {
 		if ref.commonJS && strings.HasPrefix(ref.text, ".") && strings.ContainsAny(ref.text, "?#") {
 			scan.literalRequires = append(scan.literalRequires, ref.text)
 		}
-		add(ref.text, ref.offset)
+		if ref.called && (scan.literalImport < 0 || ref.offset < scan.literalImport) {
+			scan.literalImport = ref.offset
+		}
+		addCall(ref.text, ref.offset, ref.spread)
 		scan.specifiers[ref.offset] = ref.text
+		name := withoutBundlerQuery(ref.text)
+		if lazy, seen := called[name]; !seen || lazy {
+			called[name] = ref.called
+		}
 	}
 	if strings.Contains(body, "<reference") {
 		unified := unicodeLineTerminators.Replace(body)
@@ -1286,7 +1504,16 @@ func scanImportSites(relative, body string) importScan {
 			add(relativeReference(unified[match[2]:match[3]]), match[2])
 		}
 	}
+	scan.open = readOpenLoads(withoutComments, requires, computed)
+	if scan.open.computed = scan.open.computed || slash >= 0; parseErr == nil {
+		readLoadingWords(body, withoutComments, &scan.open)
+	}
 	scan.refs, scan.offsets, scan.err = sortedKeys(offsets), offsets, parseErr
+	for _, ref := range scan.refs {
+		if called[ref] {
+			scan.lazyRefs = append(scan.lazyRefs, ref)
+		}
+	}
 	return scan
 }
 
@@ -1304,7 +1531,7 @@ func withoutBundlerQuery(ref string) string {
 }
 
 // loadingWord matches a word that can begin module loading anywhere, literal text included.
-var loadingWord = regexp.MustCompile(`\b(?:import|require)\b`)
+var loadingWord = regexp.MustCompile(`\b(?:import|require|vi|vitest|jest|` + strings.Join(mockLoaderNames, "|") + `)\b`)
 
 // ambiguousSlash returns the offset of the first code `/` that regexStart keeps as an ambiguous
 // division although reading it as a regular-expression literal that closes on the same line would
@@ -1513,31 +1740,46 @@ const ecmaScriptSpace = `\t\x{0B}\f \x{A0}\x{FEFF}\p{Zs}\n\r`
 // substitutions are scanned as code. In TypeScript (typed) a type-position import type with a
 // literal specifier is recorded as a static reference instead (TJAA-V0-034).
 func scanRequires(body string, typed bool) ([]importRef, int, bool) {
+	refs, computed, parsed := scanLoading(body, typed)
+	return refs, firstOffset(computed), parsed
+}
+
+// scanLoading is scanRequires with the offset of every computed loading call, in source order.
+func scanLoading(body string, typed bool) ([]importRef, []int, bool) {
 	refs := make([]importRef, 0, 4)
-	dynamic := -1
-	_, parsed := scanRequireCode(body, 0, false, 0, typed, &refs, &dynamic)
-	return refs, dynamic, parsed
+	var computed []int
+	_, parsed := scanRequireCode(body, 0, false, 0, typed, &refs, &computed)
+	return refs, computed, parsed
+}
+
+// firstOffset is the first of offsets, or -1.
+func firstOffset(offsets []int) int {
+	if len(offsets) == 0 {
+		return -1
+	}
+	return offsets[0]
 }
 
 // importRef is one literal specifier and the byte offset where it starts, or, with loader set, a
-// glob or mock call (SLF-V1-003, SLF-V1-004).
+// glob or mock call (SLF-V1-003, SLF-V1-004). called marks a literal `import(...)` call.
 type importRef struct {
 	text     string
 	offset   int
 	loader   *loaderCall
 	commonJS bool
+	called   bool
+	// spread marks a call directly after `...`.
+	spread bool
 }
 
-// markDynamic records the offset of the first computed loading call.
-func markDynamic(dynamic *int, offset int) {
-	if *dynamic < 0 {
-		*dynamic = offset
-	}
+// markDynamic records the offset of a computed loading call.
+func markDynamic(dynamic *[]int, offset int) {
+	*dynamic = append(*dynamic, offset)
 }
 
 // scanRequireCode scans code, recursing into templates; nesting counts the enclosing `${`
 // substitutions and is bounded by jsTemplateMaxDepth.
-func scanRequireCode(body string, index int, stopAtBrace bool, nesting int, typed bool, refs *[]importRef, dynamic *int) (int, bool) {
+func scanRequireCode(body string, index int, stopAtBrace bool, nesting int, typed bool, refs *[]importRef, dynamic *[]int) (int, bool) {
 	depth := 0
 	for index < len(body) {
 		if body[index] == '\'' || body[index] == '"' {
@@ -1579,7 +1821,7 @@ func scanRequireCode(body string, index int, stopAtBrace bool, nesting int, type
 			index++
 			continue
 		}
-		if strings.HasPrefix(body[index:], "import") && !(index > 0 && (isIdentifier(body[index-1]) || body[index-1] == '.')) {
+		if strings.HasPrefix(body[index:], "import") && !(index > 0 && isIdentifier(body[index-1]) || memberAccess(body, index)) {
 			if end, glob := metaGlobAt(body, index); glob {
 				call := loaderCallAt(body, loaderGlob, index, end)
 				*refs = append(*refs, importRef{offset: index, loader: &call})
@@ -1599,7 +1841,7 @@ func scanRequireCode(body string, index int, stopAtBrace bool, nesting int, type
 			index = end
 			continue
 		}
-		if !strings.HasPrefix(body[index:], "require") || index > 0 && (isIdentifier(body[index-1]) || body[index-1] == '.') {
+		if !strings.HasPrefix(body[index:], "require") || index > 0 && isIdentifier(body[index-1]) || memberAccess(body, index) {
 			index++
 			continue
 		}
@@ -1623,7 +1865,7 @@ func scanRequireCode(body string, index int, stopAtBrace bool, nesting int, type
 		if end > len(body) {
 			return len(body), false
 		}
-		*refs = append(*refs, importRef{text: body[after+1 : end-1], offset: after + 1, commonJS: true})
+		*refs = append(*refs, importRef{text: body[after+1 : end-1], offset: after + 1, commonJS: true, spread: spreadBefore(body, index)})
 		index = end
 	}
 	return len(body), !stopAtBrace
@@ -1631,11 +1873,11 @@ func scanRequireCode(body string, index int, stopAtBrace bool, nesting int, type
 
 // scanImportCall inspects the `import` keyword at index. Any whitespace may precede the call
 // parenthesis, including the spaces a stripped block comment leaves (`import /* c */ ("./x")`).
-// A call is computed loading unless typed source proves a type-position import type: a literal
-// specifier followed by a qualified type name (`import('x').Page`, not then/catch/finally, not
-// called, tagged or awaited) or preceded by `typeof`. That specifier is kept as a static
-// reference, so the edge survives even if the position was in fact a runtime member read.
-func scanImportCall(body string, index int, typed bool, refs *[]importRef, dynamic *int) (int, bool) {
+// A call whose only argument is one quoted literal is a reference to that module, marked called
+// (TJAA-V0-1180); every other call is computed loading. In typed source a literal followed by a
+// qualified type name (`import('x').Page`, not then/catch/finally, not called, tagged or awaited)
+// or preceded by `typeof` is a type-position import type: a reference that is not marked.
+func scanImportCall(body string, index int, typed bool, refs *[]importRef, dynamic *[]int) (int, bool) {
 	after := index + len("import")
 	if after < len(body) && isIdentifier(body[after]) {
 		return after, true
@@ -1645,7 +1887,7 @@ func scanImportCall(body string, index int, typed bool, refs *[]importRef, dynam
 		return open, true
 	}
 	literal := skipSpace(body, open+1)
-	if !typed || literal == len(body) || body[literal] != '\'' && body[literal] != '"' {
+	if literal == len(body) || body[literal] != '\'' && body[literal] != '"' {
 		markDynamic(dynamic, index)
 		return open + 1, true
 	}
@@ -1658,12 +1900,24 @@ func scanImportCall(body string, index int, typed bool, refs *[]importRef, dynam
 		markDynamic(dynamic, index)
 		return end, true
 	}
-	if importTypeQualified(body, closeParen+1) && !previousWordIs(body, index, "await") || previousWordIs(body, index, "typeof") {
-		*refs = append(*refs, importRef{text: body[literal+1 : end-1], offset: literal + 1})
-	} else {
-		markDynamic(dynamic, index)
+	ref := importRef{text: body[literal+1 : end-1], offset: literal + 1, spread: spreadBefore(body, index)}
+	if !typed || !(importTypeQualified(body, closeParen+1) && !previousWordIs(body, index, "await")) && !previousWordIs(body, index, "typeof") {
+		if !exactImportCall(ref.text) {
+			markDynamic(dynamic, index)
+			return closeParen + 1, true
+		}
+		ref.called = true
 	}
+	*refs = append(*refs, ref)
 	return closeParen + 1, true
+}
+
+// exactImportCall reports whether the one quoted argument of an `import(...)` call names a module
+// the way a static import's specifier does (TJAA-V0-1180). An empty text, an escape, a rooted path
+// and every URL scheme but node: stay computed loading.
+func exactImportCall(text string) bool {
+	return text != "" && text[0] != '/' && !strings.Contains(text, "\\") &&
+		!strings.Contains(strings.TrimPrefix(text, "node:"), ":")
 }
 
 // importTypeQualified reports whether body[index:] is `.Name(.Name)*` that is not followed by a
@@ -1707,7 +1961,7 @@ func previousWordIs(body string, index int, word string) bool {
 	return start >= 0 && body[start:end] == word && (start == 0 || !isIdentifier(body[start-1]) && body[start-1] != '.')
 }
 
-func scanRequireTemplate(body string, index, nesting int, typed bool, refs *[]importRef, dynamic *int) (int, bool) {
+func scanRequireTemplate(body string, index, nesting int, typed bool, refs *[]importRef, dynamic *[]int) (int, bool) {
 	for index < len(body) {
 		switch {
 		case body[index] == '\\':
@@ -1840,9 +2094,19 @@ func substitutionCodeEnd(body string, index int, depth *int) (int, bool) {
 // Template content is never rewritten: substitutions holds the brace depth of each open `${`, so a
 // backtick inside one opens a nested template and its closing `}` resumes the enclosing template.
 func stripComments(body string, rejectAmbiguousJSXQuotes bool) (string, error) {
+	return stripSource(body, rejectAmbiguousJSXQuotes, rejectAmbiguousJSXQuotes)
+}
+
+// stripSource is stripComments with a second choice: rejectJSXText also refuses a comment, string,
+// template chunk or regular expression that may be JSX text holding code (AFP-V0-905).
+func stripSource(body string, rejectAmbiguousJSXQuotes, rejectJSXText bool) (string, error) {
 	clean := []byte(body)
 	substitutions := []int{}
 	openedAt := []int{}
+	text := jsxTextRun{body: body}
+	hides := func(start, end int, delimited bool) bool {
+		return rejectJSXText && text.hidesCode(start, end, delimited)
+	}
 	for index := 0; index < len(clean); {
 		if unicodeLineTerminatorAt(clean, index) {
 			copy(clean[index:], "\n  ")
@@ -1856,6 +2120,13 @@ func stripComments(body string, rejectAmbiguousJSXQuotes bool) (string, error) {
 			}
 			end, opened := templateChunkEnd(clean, index+1)
 			if end > len(clean) {
+				return string(clean), sourceSyntaxError{index}
+			}
+			content := end - len("`")
+			if opened {
+				content = end - len("${")
+			}
+			if hides(index+1, content, true) {
 				return string(clean), sourceSyntaxError{index}
 			}
 			if opened {
@@ -1880,11 +2151,17 @@ func stripComments(body string, rejectAmbiguousJSXQuotes bool) (string, error) {
 			if rejectAmbiguousJSXQuotes && (!jsxQuoteStartsLiteral(clean, index) || jsxQuotedTokenCouldHideRequire(clean[index:end]) || strings.ContainsAny(string(clean[index:end]), "\r\n\u2028\u2029")) {
 				return string(clean), sourceSyntaxError{index}
 			}
+			if hides(index+1, end-1, true) {
+				return string(clean), sourceSyntaxError{index}
+			}
 			index = end
 			continue
 		}
 		if index+1 == len(clean) || clean[index] != '/' || clean[index+1] != '/' && clean[index+1] != '*' {
 			if end, regex := regexEnd(clean, index); regex {
+				if hides(index+1, bytes.LastIndexByte(clean[:end], '/'), true) {
+					return string(clean), sourceSyntaxError{index}
+				}
 				index = end
 				continue
 			}
@@ -1917,6 +2194,13 @@ func stripComments(body string, rejectAmbiguousJSXQuotes bool) (string, error) {
 			index++
 		}
 		if !line && index == len(clean) {
+			return string(clean), sourceSyntaxError{opener}
+		}
+		content := index
+		if !line {
+			content -= len("*/")
+		}
+		if hides(opener+len("//"), content, !line) {
 			return string(clean), sourceSyntaxError{opener}
 		}
 	}

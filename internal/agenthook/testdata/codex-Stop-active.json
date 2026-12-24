@@ -1,0 +1,11 @@
+{
+  "session_id": "0199a213",
+  "transcript_path": null,
+  "cwd": "@ROOT@",
+  "model": "gpt-codex",
+  "hook_event_name": "Stop",
+  "permission_mode": "default",
+  "turn_id": "turn-1",
+  "stop_hook_active": true,
+  "last_assistant_message": "Done."
+}

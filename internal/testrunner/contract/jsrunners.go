@@ -135,12 +135,18 @@ func (vitestRunner) Parse(request ParseRequest) ([]Result, error) {
 // status and duration under the ID testid.JestTest gives it (CTI-V1-004).
 // A test file whose entry has status "failed" while none of its assertions
 // fails (a file that did not load, or a failing hook) is one file-level fail
-// result. A report with `success: false` and no failing result returns a
-// *ReportError with a run-level failure.
+// result. A report whose `numTotalTests`, when present, disagrees with the
+// number of listed assertion results keeps only its failing results, because
+// no pass in it can be trusted, and returns a *ReportError with a run-level
+// failure, unless the pending tests of files it skipped whole explain the
+// difference. A report with `success: false` and no failing
+// result returns a *ReportError with a run-level failure.
 func jestShapeResults(runner string, request ParseRequest) ([]Result, error) {
 	var report struct {
-		Success     *bool `json:"success"`
-		TestResults []struct {
+		Success       *bool `json:"success"`
+		NumTotalTests *int  `json:"numTotalTests"`
+		NumPending    int   `json:"numPendingTests"`
+		TestResults   []struct {
 			Name             string `json:"name"`
 			Status           string `json:"status"`
 			Message          string `json:"message"`
@@ -157,13 +163,19 @@ func jestShapeResults(runner string, request ParseRequest) ([]Result, error) {
 	}
 	var results []Result
 	failed := false
+	listed, listedPending, skippedWhole := 0, 0, false
 	for _, file := range report.TestResults {
 		rel, err := repositoryFile(request.Root, file.Name)
 		if err != nil {
 			return nil, err
 		}
 		fileFailed := false
+		listed += len(file.AssertionResults)
+		skippedWhole = skippedWhole || file.Status == "skipped" && len(file.AssertionResults) == 0
 		for _, assertion := range file.AssertionResults {
+			if slices.Contains([]string{"pending", "skipped", "disabled"}, assertion.Status) {
+				listedPending++
+			}
 			id, err := testid.JestTest(runner, rel, assertion.AncestorTitles, assertion.Title)
 			if err != nil {
 				return nil, err
@@ -184,7 +196,7 @@ func jestShapeResults(runner string, request ParseRequest) ([]Result, error) {
 			if outcome == OutcomeFail || outcome == OutcomeError {
 				fileFailed = true
 			}
-			results = append(results, Result{ID: id.String(), Outcome: outcome, Granularity: testid.GranularityTest}.timed(measure))
+			results = append(results, Result{ID: id.String(), Outcome: outcome, Granularity: testid.GranularityTest}.timedExact(measure, request.ExactDurations))
 		}
 		if file.Status == "failed" && !fileFailed {
 			id, err := testid.New(runner, rel)
@@ -197,6 +209,17 @@ func jestShapeResults(runner string, request ParseRequest) ([]Result, error) {
 			results = append(results, Result{ID: id.String(), Outcome: OutcomeFail, Granularity: testid.GranularityFile}.timed(testduration.Missing()))
 		}
 		failed = failed || fileFailed
+	}
+	// Jest may list no test of a file it skipped whole and still count its
+	// tests as pending. Such a file has no result here, so it stays NOT_RUN.
+	explained := func(lost int) bool {
+		return lost > 0 && skippedWhole && lost == report.NumPending-listedPending
+	}
+	if report.NumTotalTests != nil && *report.NumTotalTests != listed && !explained(*report.NumTotalTests-listed) {
+		failures := slices.DeleteFunc(results, func(result Result) bool {
+			return result.Outcome != OutcomeFail && result.Outcome != OutcomeError
+		})
+		return failures, &ReportError{Incomplete: true, Failures: []string{fmt.Sprintf("%s report: numTotalTests is %d but %d assertion result(s) were listed", runner, *report.NumTotalTests, listed)}}
 	}
 	if report.Success != nil && !*report.Success && !failed {
 		return results, &ReportError{Failures: []string{runner + " report: success is false but no test or file failed"}}

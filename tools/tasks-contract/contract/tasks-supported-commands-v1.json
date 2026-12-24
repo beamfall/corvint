@@ -1,0 +1,259 @@
+{
+  "profile": "taskman-supported-commands/1",
+  "schema": "tasks-command-output-v1.schema.json",
+  "description": "The corvint-tasks 1.0 supported commands (TCF-V1-002). output names the definition in schema that the command's stdout passes for the listed arguments. A form applies when every flag in its when member is given; the form with the most matching flags wins. A command that is not listed, and an argument or flag that is not named here, is experimental.",
+  "globalArguments": "[--full-ids] [--root DIR | --root=DIR] before the command",
+  "commands": [
+    {
+      "command": "init",
+      "arguments": "[--role ROLE] [--request-id ID]",
+      "requirements": ["PROD-TASK-001"],
+      "output": "#/$defs/initOutput"
+    },
+    {
+      "command": "version",
+      "arguments": "",
+      "requirements": ["PROD-TASK-007"],
+      "output": "#/$defs/versionOutput"
+    },
+    {
+      "command": "help",
+      "arguments": "",
+      "requirements": ["PROD-TASK-007"],
+      "output": "#/$defs/helpOutput"
+    },
+    {
+      "command": "policy show",
+      "arguments": "",
+      "requirements": ["PROD-TASK-003"],
+      "output": "#/$defs/policyShowOutput"
+    },
+    {
+      "command": "ticket create",
+      "arguments": "--request-id ID (--payload JSON | --payload-stdin) [--issued-at TS] [--role ROLE]",
+      "requirements": ["PROD-TASK-001", "PROD-TASK-006", "I2"],
+      "output": "#/$defs/ticketCreateOutput",
+      "forms": [
+        {
+          "when": ["--template"],
+          "arguments": "--template",
+          "output": "#/$defs/ticketCreateTemplateOutput"
+        },
+        {
+          "when": ["--template", "--skeleton"],
+          "arguments": "--template --skeleton",
+          "output": "#/$defs/ticketCreateSkeletonOutput"
+        }
+      ]
+    },
+    {
+      "command": "ticket refine",
+      "arguments": "--request-id ID --target TICKET|LOCAL --expected-revision N|current (--payload JSON | --payload-stdin) [--issued-at TS] [--role ROLE]",
+      "requirements": ["PROD-TASK-006"],
+      "output": "#/$defs/ticketRefineOutput"
+    },
+    {
+      "command": "ticket attach-evidence",
+      "arguments": "--request-id ID --target TICKET|LOCAL --expected-revision N|current (--payload JSON | --payload-stdin) [--issued-at TS] [--role ROLE]",
+      "requirements": ["PROD-TASK-006"],
+      "output": "#/$defs/ticketAttachEvidenceOutput"
+    },
+    {
+      "command": "ticket complete-manual",
+      "arguments": "--request-id ID --target TICKET|LOCAL --expected-revision N|current (--payload JSON | --payload-stdin) [--issued-at TS] [--role ROLE]",
+      "requirements": ["PROD-TASK-003"],
+      "output": "#/$defs/ticketCompleteManualOutput"
+    },
+    {
+      "command": "ticket show",
+      "arguments": "<ticketId|local> [--json]",
+      "requirements": ["PROD-TASK-001", "PROD-TASK-006"],
+      "output": "#/$defs/ticketShowOutput",
+      "forms": [
+        {
+          "when": ["--summary"],
+          "arguments": "<ticketId|local> --summary",
+          "output": "#/$defs/ticketShowSummaryOutput"
+        },
+        {
+          "when": ["--fields"],
+          "arguments": "<ticketId|local> --fields KEY[.SUB],...",
+          "output": "#/$defs/ticketShowFieldsOutput"
+        }
+      ]
+    },
+    {
+      "command": "ticket blockers",
+      "arguments": "<ticketId|local>",
+      "requirements": ["PROD-TASK-005"],
+      "output": "#/$defs/ticketBlockersOutput"
+    },
+    {
+      "command": "ticket list",
+      "arguments": "[--status S[,S...]] [--offset N] [--limit N|all] [--facets | --count]",
+      "requirements": ["PROD-TASK-001", "PROD-TASK-005"],
+      "output": "#/$defs/ticketListOutput",
+      "forms": [
+        {
+          "when": ["--summary"],
+          "arguments": "[--status S[,S...]] [--offset N] [--limit N|all] [--facets | --count] --summary",
+          "output": "#/$defs/ticketListSummaryOutput"
+        },
+        {
+          "when": ["--fields"],
+          "arguments": "[--status S[,S...]] [--offset N] [--limit N|all] [--facets | --count] --fields KEY[.SUB],...",
+          "output": "#/$defs/ticketListFieldsOutput"
+        }
+      ]
+    },
+    {
+      "command": "ticket search",
+      "arguments": "(--all | [--status S] [--kind K] [--priority P] [--owner L] [--milestone L] [--label L] [--requirement R] [--text T [--match all|words|phrase]]) [--offset N] [--limit N|all] [--facets | --count]",
+      "requirements": ["PROD-TASK-001", "PROD-TASK-005", "I2"],
+      "output": "#/$defs/ticketSearchOutput",
+      "forms": [
+        {
+          "when": ["--summary"],
+          "arguments": "(--all | [--status S] [--kind K] [--priority P] [--owner L] [--milestone L] [--label L] [--requirement R] [--text T [--match all|words|phrase]]) [--offset N] [--limit N|all] [--facets | --count] --summary",
+          "output": "#/$defs/ticketSearchSummaryOutput"
+        },
+        {
+          "when": ["--fields"],
+          "arguments": "(--all | [--status S] [--kind K] [--priority P] [--owner L] [--milestone L] [--label L] [--requirement R] [--text T [--match all|words|phrase]]) [--offset N] [--limit N|all] [--facets | --count] --fields KEY[.SUB],...",
+          "output": "#/$defs/ticketSearchFieldsOutput"
+        }
+      ]
+    },
+    {
+      "command": "ticket export",
+      "arguments": "[--offset N] [--limit N]",
+      "requirements": ["PROD-TASK-009"],
+      "output": "#/$defs/ticketExportOutput"
+    },
+    {
+      "command": "claim",
+      "arguments": "(<ticketId|local> | --next) --holder LABEL --request-id ID [--lease-minutes N] [--branch LABEL] [--base OID] [--scope PATH... | --scope-from-diff REV] [--timing] [--lock-wait SECONDS] [--role ROLE]",
+      "requirements": ["PROD-TASK-002"],
+      "output": "#/$defs/claimOutput"
+    },
+    {
+      "command": "renew",
+      "arguments": "--attempt ID --generation G --request-id ID [--lease-minutes N] [--timing] [--lock-wait SECONDS] [--role ROLE]",
+      "requirements": ["PROD-TASK-002"],
+      "output": "#/$defs/renewOutput"
+    },
+    {
+      "command": "release",
+      "arguments": "--attempt ID --generation G --request-id ID [--reason CODE] [--evidence LOCAL_REF] [--timing] [--lock-wait SECONDS] [--role ROLE]",
+      "requirements": ["PROD-TASK-002"],
+      "output": "#/$defs/releaseOutput"
+    },
+    {
+      "command": "reap",
+      "arguments": "--request-id ID [--attempt ID --generation G [--lease-expires-at T]] [--role ROLE]",
+      "requirements": ["PROD-TASK-002"],
+      "output": "#/$defs/reapOutput"
+    },
+    {
+      "command": "submit",
+      "arguments": "--attempt ID --generation G --request-id ID --tree OID [--keep-reservation] [--lock-wait SECONDS] [--role ROLE]",
+      "requirements": ["PROD-TASK-003"],
+      "output": "#/$defs/submitOutput"
+    },
+    {
+      "command": "gate run",
+      "arguments": "--attempt ID --generation G --request-id ID --gate GATE [--worktree DIR | --ci-run FILE] [--role ROLE]",
+      "requirements": ["PROD-TASK-003", "I1"],
+      "output": "#/$defs/gateRunOutput"
+    },
+    {
+      "command": "complete",
+      "arguments": "--attempt ID --generation G --request-id ID --commit REV [--override-open-dependencies --override-reason TEXT] [--role ROLE]",
+      "requirements": ["PROD-TASK-003"],
+      "output": "#/$defs/completeOutput"
+    },
+    {
+      "command": "finish",
+      "arguments": "<ticketId|local> --commit REV --holder LABEL --request-id ID",
+      "requirements": ["PROD-TASK-003"],
+      "output": "#/$defs/finishOutput"
+    },
+    {
+      "command": "next",
+      "arguments": "[--limit N]",
+      "requirements": ["PROD-TASK-005"],
+      "output": "#/$defs/nextOutput"
+    },
+    {
+      "command": "queue status",
+      "arguments": "[--retries] [--milestone M]",
+      "requirements": ["PROD-TASK-005"],
+      "output": "#/$defs/queueStatusOutput",
+      "forms": [
+        {
+          "when": ["--summary"],
+          "arguments": "[--retries] [--milestone M] --summary",
+          "output": "#/$defs/queueStatusSummaryOutput"
+        },
+        {
+          "when": ["--fields"],
+          "arguments": "[--retries] [--milestone M] --fields KEY[.SUB],...",
+          "output": "#/$defs/queueStatusFieldsOutput"
+        }
+      ]
+    },
+    {
+      "command": "roadmap",
+      "arguments": "[--status S[,S...]] [--milestone M] [--all] [--offset N] [--limit N|all] [--facets | --count]",
+      "requirements": ["PROD-TASK-005"],
+      "output": "#/$defs/roadmapOutput",
+      "forms": [
+        {
+          "when": ["--summary"],
+          "arguments": "[--status S[,S...]] [--milestone M] [--all] [--offset N] [--limit N|all] [--facets | --count] --summary",
+          "output": "#/$defs/roadmapSummaryOutput"
+        },
+        {
+          "when": ["--fields"],
+          "arguments": "[--status S[,S...]] [--milestone M] [--all] [--offset N] [--limit N|all] [--facets | --count] --fields KEY[.SUB],...",
+          "output": "#/$defs/roadmapFieldsOutput"
+        }
+      ]
+    },
+    {
+      "command": "plan preview",
+      "arguments": "[--milestone M] [--limit N]",
+      "requirements": ["PROD-TASK-002", "PROD-TASK-005"],
+      "output": "#/$defs/planPreviewOutput",
+      "forms": [
+        {
+          "when": ["--summary"],
+          "arguments": "[--milestone M] [--limit N] --summary",
+          "output": "#/$defs/planPreviewSummaryOutput"
+        },
+        {
+          "when": ["--fields"],
+          "arguments": "[--milestone M] [--limit N] --fields KEY[.SUB],...",
+          "output": "#/$defs/planPreviewFieldsOutput"
+        },
+        {
+          "when": ["--selected-only"],
+          "arguments": "--selected-only [--with-expiry]",
+          "output": "#/$defs/planPreviewSelectedOutput"
+        }
+      ]
+    },
+    {
+      "command": "receipt audit",
+      "arguments": "[--worktree DIR] [--witness-receipts | --through SEQ]",
+      "requirements": ["PROD-TASK-004", "I1"],
+      "output": "#/$defs/receiptAuditOutput"
+    },
+    {
+      "command": "receipt put",
+      "arguments": "FILE",
+      "requirements": ["I1"],
+      "output": "#/$defs/receiptPutOutput"
+    }
+  ]
+}

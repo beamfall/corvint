@@ -32,6 +32,12 @@ review finding 3)
 The seed MUST be the commit SHA of the first pushed candidate tag. The draw MUST NOT be redrawn
 on a rebuild; REL-V1-014 says what a rebuild repeats. (decided 2026-11-09 under R42, D16)
 
+Exception (owner, 2026-12-22): `v1.0.0-rc.5` MAY be cut without a blocker ticket, to add the member
+tickets of release `v1-0-0-rc-5`, as RCF-V1-002 says. A second exception (owner, 2026-12-23): the
+one narrowing candidate of RCF-V1-002 MAY be cut without a blocker ticket, to add the member tickets
+of release `v1-0-0-rc-6`. The exceptions cover those two candidates only. They MUST NOT redraw the
+held-out repositories, and they do not change the demotion rule of REL-V1-004.
+
 The draw is the seeded draw of PRR-V1-004: one held-out repository for each family (Go, JS/TS,
 Python, Ruby), taken from that family's pool, which PRR-V1-011 seals and hashes before the first
 candidate tag is pushed. No fixed list of held-out repositories applies. (owner decision H3
@@ -52,15 +58,20 @@ candidate tag is pushed. No fixed list of held-out repositories applies. (owner 
 #### Scenario: A rebuild without a blocker
 
 - **GIVEN** a candidate tag already pushed
-- **WHEN** a new candidate is proposed that names no open blocker ticket
+- **WHEN** a new candidate other than `v1.0.0-rc.5` or the narrowing candidate is proposed that
+  names no open blocker ticket
 - **THEN** the release record refuses it
 
 ### Requirement: REL-V1-003 Release calendar
 
-The freeze MUST be 2026-12-15. Stable MUST NOT be promoted before the latest of four dates:
-2027-01-05; the end of the 21-day Tasks RC trial; the Corvint RC publish date plus 21 days; and
-the end of the 7-day soak. (G10a; owner decision R2 (2026-11-09); review finding 1; owner decision
-H1 (2026-11-10))
+The freeze MUST be the day the owner records the demotion decisions from the verdicts measured on
+the freeze candidate (owner, 2026-12-23; it was the day `v1.0.0-rc.5` is tagged, and before that
+2026-12-15). The freeze candidate is the narrowing candidate of RCF-V1-002 or, if a blocker rebuild
+replaced it before the freeze, the last such rebuild. The decisions MUST cover all seven blocking
+runners and be recorded together. The separate 2026-12-15 deadlines of REL-V1-009 and REL-V1-015 do
+not move. Stable MUST NOT be promoted before the latest of four dates: 2027-01-05; the end of the
+21-day Tasks RC trial; the Corvint RC publish date plus 21 days; and the end of the 7-day soak.
+(G10a; owner decision R2 (2026-11-09); review finding 1; owner decision H1 (2026-11-10))
 
 The Tasks RC trial runs from 2026-12-08 to 2026-12-29 unless it restarts. It restarts as
 TCF-V1-009 in change `tasks-conformance` says, on a store format change, and its end is then 21
@@ -74,9 +85,9 @@ any clock. (owner decision H1 (2026-11-10))
 
 #### Scenario: A late RC publish
 
-- **GIVEN** a Tasks trial that ends on 2026-12-29 and an RC published on 2026-12-20
+- **GIVEN** a Tasks trial that ends on 2026-12-29 and an RC published on 2027-01-05
 - **WHEN** the stable date is computed
-- **THEN** it is 2027-01-10, the RC publish date plus 21 days
+- **THEN** it is 2027-01-26, the RC publish date plus 21 days
 
 #### Scenario: A fix during the soak
 
@@ -87,10 +98,10 @@ any clock. (owner decision H1 (2026-11-10))
 
 #### Scenario: A restarted Tasks trial sets the date
 
-- **GIVEN** the RC is published on 2026-12-16
-- **AND** a store format change restarts the Tasks trial on 2026-12-18
+- **GIVEN** the RC is published on 2026-12-29
+- **AND** a store format change restarts the Tasks trial on 2027-01-02
 - **WHEN** the stable date is computed
-- **THEN** it is 2027-01-08, the end of the restarted trial
+- **THEN** it is 2027-01-23, the end of the restarted trial
 
 #### Scenario: A B11 batch that changes only `.github` files
 
@@ -420,7 +431,7 @@ If that has not happened by 2026-12-15, the per-merge check MUST stay advisory f
 - **WHEN** the release gates are evaluated
 - **THEN** the candidate is not offered for approval
 
-#### Scenario: Flakes still open at the freeze
+#### Scenario: Flakes still open on 2026-12-15
 
 - **GIVEN** an open macOS flake ticket on 2026-12-15
 - **WHEN** the required-status list for 1.0 is fixed

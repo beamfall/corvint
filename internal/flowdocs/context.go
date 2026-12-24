@@ -35,7 +35,13 @@ func contextParagraphs(m Manifest, f Flow) []contextParagraph {
 		anchors = append(anchors, extra...)
 		text += fmt.Sprintf(" Original trust %s; freshness %s; derivation %s. Source-span overlap is a locator, not a semantic flow join.", e.Trust, e.Freshness, e.Derivation)
 		for _, a := range anchors {
-			text += fmt.Sprintf(" Citation %s:%d-%d @ %s; span %s.", a.Path, a.Start, a.End, a.Revision, a.SpanSHA256)
+			// The source revision moves with every generation, so a page names it and
+			// generation.json records it; a historical revision stays (AFU-V1-045).
+			at := a.Revision
+			if at == m.Source.Revision && m.Version != pageRevisionVersion {
+				at = "source revision"
+			}
+			text += fmt.Sprintf(" Citation %s:%d-%d @ %s; span %s.", a.Path, a.Start, a.End, at, a.SpanSHA256)
 		}
 		result = append(result, contextParagraph{key: key, section: section, text: text, anchors: anchors})
 	}

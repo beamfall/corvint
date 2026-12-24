@@ -92,6 +92,9 @@ type Options struct {
 	// WorkingTree plans a non-Go path with its own base and freshness checks.
 	// Unlike NonGo it does not require the evidence commit to resolve first.
 	WorkingTree func(ctx context.Context) (any, error)
+	// Blocked, when set, is asked before each plan. An error is reported as
+	// an error event and ends the loop with it: no narrowed plan may be given.
+	Blocked func(ctx context.Context) error
 	// Inventory, when set, reads the state each plan event reports beside
 	// the plan; it must only read.
 	Inventory func(ctx context.Context) any
@@ -135,6 +138,17 @@ func Run(ctx context.Context, o Options) error {
 					return nil
 				}
 				err = fmt.Errorf("%w: %v; no further save is replanned and the last plan is stale: fix the cause and start watch again", ErrSourceStopped, err)
+				if e := emit(Event{Kind: "error", Message: err.Error()}); e != nil {
+					return e
+				}
+				return err
+			}
+		}
+		if o.Blocked != nil {
+			if err := o.Blocked(ctx); err != nil {
+				if ctx.Err() != nil {
+					return nil
+				}
 				if e := emit(Event{Kind: "error", Message: err.Error()}); e != nil {
 					return e
 				}

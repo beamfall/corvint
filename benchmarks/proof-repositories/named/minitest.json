@@ -1,0 +1,179 @@
+{
+  "profile": "proof-repositories-manifest/1",
+  "role": "named",
+  "runner": "minitest",
+  "repository": {
+    "slug": "shopify/ruby-lsp",
+    "url": "https://github.com/shopify/ruby-lsp",
+    "sha": "0caadc14962232ac1d1440f8a296fc8d8c29feeb",
+    "commitDate": "2026-12-21"
+  },
+  "lockfiles": [
+    {
+      "path": ".ruby-version",
+      "kind": "dependency-manifest",
+      "sha256": "2e9fe584010a41f374317eb891684ccaab818403e8fa8eb7b2053c1810a8c00a"
+    },
+    {
+      "path": "Gemfile",
+      "kind": "dependency-manifest",
+      "sha256": "37cdfdc7f2bfcd933868109386be8155176a2307a6bcaf05428e1a88f83b3f07"
+    },
+    {
+      "path": "Gemfile.lock",
+      "kind": "lockfile",
+      "sha256": "391244dbb37403ea2bc0527c50bcdab08919e6264938bb3b3447fd3c28dc9549"
+    },
+    {
+      "path": "ruby-lsp.gemspec",
+      "kind": "dependency-manifest",
+      "sha256": "d73ba78a2316ed15f78cc63da437ec11dac9eb2b35293b5006c25db4a4f186a1"
+    }
+  ],
+  "toolchains": [
+    {
+      "name": "ruby",
+      "version": "4.0.5",
+      "source": ".ruby-version"
+    },
+    {
+      "name": "minitest",
+      "version": "6.0.1",
+      "source": "Gemfile.lock"
+    },
+    {
+      "name": "bundler",
+      "version": "4.0.3",
+      "source": "Gemfile.lock"
+    }
+  ],
+  "imageDigest": {
+    "status": "NOT_OBSERVED",
+    "reason": "no runner image has been built for this pin"
+  },
+  "mirror": "https://github.com/beamfall/corvint-qual-minitest",
+  "measured": {
+    "licence": {
+      "status": "OBSERVED",
+      "text": "MIT",
+      "method": "repository licence reported by the GitHub API",
+      "source": "https://api.github.com/repos/Shopify/ruby-lsp",
+      "commit": "0caadc14962232ac1d1440f8a296fc8d8c29feeb",
+      "date": "2026-12-22"
+    },
+    "tests": {
+      "status": "OBSERVED",
+      "value": 1033,
+      "method": "static count of def test_ methods, found with a Ruby parser, in the 65 _test.rb files that the Rakefile selects; test source inside heredocs and tests generated at run time are not counted",
+      "source": "https://api.github.com/repos/Shopify/ruby-lsp/tarball/0caadc14962232ac1d1440f8a296fc8d8c29feeb",
+      "commit": "0caadc14962232ac1d1440f8a296fc8d8c29feeb",
+      "date": "2026-12-22"
+    },
+    "suiteMinutes": {
+      "status": "OBSERVED",
+      "value": 23.69,
+      "method": "median elapsed CI time by the suiteTime definition of rule.json; elapsed time of a run from its jobs at /actions/runs/ID/jobs. Every Ruby version and platform, lint and the VS Code extension.",
+      "source": "https://api.github.com/repos/Shopify/ruby-lsp/actions/workflows/22099747/runs?branch=main&created=%3C%3D2026-12-21T23:59:59Z",
+      "date": "2026-12-22",
+      "workflow": ".github/workflows/ci.yml",
+      "count": 20,
+      "runs": [
+        { "id": 49585984156, "attempt": 1, "event": "push", "createdAt": "2026-12-15T16:11:53Z", "commit": "5f207f10300cbebef7bc2400dca6c15a2ff034a2", "minutes": 25.2 },
+        { "id": 45757536947, "attempt": 1, "event": "push", "createdAt": "2026-11-26T04:48:33Z", "commit": "ada0e288531e0bef3a2d6d1c1f5584171b19ebc3", "minutes": 25.25 },
+        { "id": 42631988202, "attempt": 1, "event": "push", "createdAt": "2026-11-09T14:09:59Z", "commit": "9ff15a4037a6087f238caadf936e34954e20d2ba", "minutes": 24.48 },
+        { "id": 40399063090, "attempt": 1, "event": "push", "createdAt": "2026-10-26T20:49:31Z", "commit": "fb2e79425f686dba0aecd9741e72fab34bf170a6", "minutes": 23.22 },
+        { "id": 40018200202, "attempt": 1, "event": "push", "createdAt": "2026-10-23T20:18:31Z", "commit": "99120c022aeda54a02d064e64d41eaa80a06f485", "minutes": 24.27 },
+        { "id": 40013925461, "attempt": 1, "event": "push", "createdAt": "2026-10-23T19:45:31Z", "commit": "ac83f31168491687411107aa214c5548bc7ab5e1", "minutes": 23.28 },
+        { "id": 39648523577, "attempt": 1, "event": "push", "createdAt": "2026-10-21T17:58:24Z", "commit": "b270a2ae2171a78dc3af33f16fa245f6635a72d2", "minutes": 23.83 },
+        { "id": 39628274075, "attempt": 1, "event": "push", "createdAt": "2026-10-21T15:43:29Z", "commit": "6e3c3d1be69f5e58f1399dce39ef0170c1cae39b", "minutes": 24.15 },
+        { "id": 39627801538, "attempt": 1, "event": "push", "createdAt": "2026-10-21T15:40:26Z", "commit": "5b12b30afc992680f522d5943a3d237ea5276eb7", "minutes": 24.33 },
+        { "id": 38960925900, "attempt": 1, "event": "push", "createdAt": "2026-10-16T20:15:31Z", "commit": "f16b5986c0d02c8d4e0a5e370079fd7f902d2a6d", "minutes": 21.6 },
+        { "id": 38953685961, "attempt": 1, "event": "push", "createdAt": "2026-10-16T19:16:25Z", "commit": "b4c8469cdc7fb712e6f0949650a612b48803ee21", "minutes": 25.22 },
+        { "id": 36187026603, "attempt": 1, "event": "push", "createdAt": "2026-09-25T20:39:03Z", "commit": "d3d91fea81e12e451bfc299b8a3f7efe1cf4d9ba", "minutes": 23.13 },
+        { "id": 36164031776, "attempt": 1, "event": "push", "createdAt": "2026-09-25T16:57:09Z", "commit": "5d3ad5c66f45b2c91f45f4c95d0433aea11b3e57", "minutes": 26.75 },
+        { "id": 32875340437, "attempt": 1, "event": "push", "createdAt": "2026-08-25T17:00:37Z", "commit": "00e8bea3283b9acb69f742a0095680307e93c6d9", "minutes": 22.7 },
+        { "id": 32377464876, "attempt": 1, "event": "push", "createdAt": "2026-08-20T13:59:44Z", "commit": "6745c162fce98b1738f8f602fbca38806c6863aa", "minutes": 22.02 },
+        { "id": 32376722200, "attempt": 1, "event": "push", "createdAt": "2026-08-20T13:52:08Z", "commit": "3517da125cbd45db49af3da743dd2fdbce8ea519", "minutes": 24.12 },
+        { "id": 30964963792, "attempt": 1, "event": "push", "createdAt": "2026-08-05T00:58:09Z", "commit": "b789cd848f77d388458c82ab7d72655ba7d604e4", "minutes": 23.55 },
+        { "id": 30963648142, "attempt": 1, "event": "push", "createdAt": "2026-08-05T00:33:09Z", "commit": "35772f1e6bb94d530fd7cfd54dd187df30e6f9b1", "minutes": 22.87 },
+        { "id": 30297947838, "attempt": 1, "event": "push", "createdAt": "2026-07-27T19:22:23Z", "commit": "a1add9ec6f9a05798042530f641796fa85a190ca", "minutes": 21.62 },
+        { "id": 29254755711, "attempt": 1, "event": "push", "createdAt": "2026-07-13T13:41:27Z", "commit": "23b1a5411d939d69d307489c54cf93e41a59ebb5", "minutes": 20.82 }
+      ]
+    },
+    "greenRate": {
+      "status": "OBSERVED",
+      "workflow": ".github/workflows/ci.yml",
+      "successful": 13,
+      "completed": 15,
+      "percent": 86.7,
+      "windowStart": "2026-09-23",
+      "windowEnd": "2026-12-21",
+      "source": "https://api.github.com/repos/Shopify/ruby-lsp/actions/workflows/22099747/runs?branch=main&event=push&created=2026-09-23T00:00:00Z..2026-12-21T23:59:59Z",
+      "date": "2026-12-22"
+    },
+    "mergedPullRequests": {
+      "status": "OBSERVED",
+      "value": 289,
+      "method": "GitHub search count of pull requests merged on or after 2025-12-22",
+      "source": "https://api.github.com/search/issues?q=repo:Shopify/ruby-lsp+is:pr+is:merged+merged:>=2025-12-22",
+      "date": "2026-12-22"
+    }
+  },
+  "alternates": [
+    "shopify/tapioca"
+  ],
+  "swap": {
+    "replaces": "rails/rails",
+    "failedCriterion": "green-rate",
+    "evidence": {
+      "status": "NOT_OBSERVED",
+      "reason": "none of the repository's 15 GitHub Actions workflows runs the framework's test suite, and the rule reads the green rate from such a workflow; Rails tests on Buildkite",
+      "source": "https://api.github.com/repos/rails/rails/actions/workflows",
+      "date": "2026-12-22"
+    },
+    "untouched": {
+      "result": "untouched",
+      "searches": [
+        {
+          "scope": "tracked files at 585b5990b55a79747a41e43b8ffc0ffd6106310b",
+          "query": "git grep -ilF shopify/ruby-lsp",
+          "date": "2026-12-22",
+          "matches": [
+            {
+              "path": "benchmarks/proof-repositories/named/minitest.json",
+              "kind": "candidate-mention"
+            },
+            {
+              "path": "docs/build-log/2026-12-22-proof-repositories.md",
+              "kind": "candidate-mention"
+            }
+          ]
+        },
+        {
+          "scope": "every blob, commit message and tag in the Corvint object store, 131942 objects, reachable or not",
+          "query": "shopify/ruby-lsp with /, \\/, __, --, %2F, :, _, -, . or space between owner and name, any case",
+          "date": "2026-12-22",
+          "matches": [
+            {
+              "path": "benchmarks/proof-repositories/named/minitest.json",
+              "kind": "candidate-mention"
+            },
+            {
+              "path": "docs/build-log/2026-12-22-proof-repositories.md",
+              "kind": "candidate-mention"
+            }
+          ]
+        }
+      ]
+    }
+  },
+  "notes": [
+    "Replaces rails/rails, whose green rate and suite time cannot be measured by the rule: it has no GitHub Actions test workflow. That is neither a failure nor a pass. The orchestrator decided the swap under PRR-V1-010; this is not a second Rails component, so it is not one of the owner's cases. A reviewer confirmed the source on 2026-12-22 by reading the nine workflow files on main at e4f88d855d562ed45cefa4ad95a8ac524113a87a.",
+    "The green rate rests on a sample of only 15 completed runs. One more failure, 13 of 16 or 81.3 percent, would fail the rule. Both failed runs, 49625539209 and 49654160871, failed only in build_node (macos-latest), the VS Code extension's tests; every Minitest job in them passed.",
+    "The suite needs the Git submodule test/fixtures/prism. The pinned tree fixes its commit, but fetching the pin does not fetch it.",
+    "The 20 runs took 20.82 to 26.75 minutes. They reach back to 2026-07-13, because the default branch has few runs. None is at the pin, which has no CI run: the newest is on a commit 6 commits before it. Run 50712853390 on 4d57cae33733c6694c63a08de20704639584b4d2, a dependabot branch whose tree is the pin's tree, took 24.98 minutes. Its Ubuntu job with Ruby 4.0, the version the pin names, runs the whole suite in 7.9 minutes.",
+    "Both untouched searches match only this manifest and the build log, which named the repository as a candidate. Corvint's documents also name the ruby-lsp program as a language server that corvint-lsp can start; its tests use a fake server, and no Corvint run on this repository is recorded.",
+    "Shopify/tapioca at 82750c1991bd2dc58f1933fb8a1acee0cc01afa9: MIT, 23 of 23 runs green, 205 merged pull requests, 15.9 to 26.4 minutes; its tests were not counted.",
+    "The untouched search covers the local Corvint object store, which includes unpublished development history from 2026-09-18. History outside that store was not read (NOT_OBSERVED)."
+  ]
+}

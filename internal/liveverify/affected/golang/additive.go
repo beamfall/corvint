@@ -64,23 +64,32 @@ func AdditiveChanges(ctx context.Context, root, commit string, graph *affected.G
 // under root and the head from the tree under head, as a review's
 // materialized snapshot is (ADN-V0-009).
 func AdditiveChangesAt(ctx context.Context, root, head, commit string, graph *affected.Graph, dirty []string) []affected.GoAdditive {
+	records, _ := AdditiveChangesAtWithError(ctx, root, head, commit, graph, dirty)
+	return records
+}
+
+// AdditiveChangesAtWithError is AdditiveChangesAt that also returns the error
+// from opening the repository or reading the base tree when every candidate
+// fell back for that reason. It returns a nil error when there were no
+// candidates or the base tree was opened.
+func AdditiveChangesAtWithError(ctx context.Context, root, head, commit string, graph *affected.Graph, dirty []string) ([]affected.GoAdditive, error) {
 	candidates := additiveCandidates(graph, dirty)
 	if len(candidates) == 0 {
-		return nil
+		return nil, nil
 	}
 	if commit == "" {
-		return additiveAllFallback(candidates, AdditiveBaseUnreadable)
+		return additiveAllFallback(candidates, AdditiveBaseUnreadable), nil
 	}
 	repository, err := gitauth.Open(root, gitrun.NewBudget(gitrun.DefaultOperations, gitrun.DefaultTotalBudget))
 	if err != nil {
-		return additiveAllFallback(candidates, AdditiveBaseUnreadable)
+		return additiveAllFallback(candidates, AdditiveBaseUnreadable), err
 	}
 	defer repository.BeginObjectSession()()
 	base, err := repository.RevisionFS(ctx, commit, affected.MaxSourceBytes)
 	if err != nil {
-		return additiveAllFallback(candidates, AdditiveBaseUnreadable)
+		return additiveAllFallback(candidates, AdditiveBaseUnreadable), err
 	}
-	return AdditiveRecords(base, os.DirFS(head), graph, dirty)
+	return AdditiveRecords(base, os.DirFS(head), graph, dirty), nil
 }
 
 // AdditiveRecords is AdditiveChanges over two source trees: base, the tree

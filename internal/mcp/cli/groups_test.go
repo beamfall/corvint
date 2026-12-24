@@ -60,7 +60,7 @@ func resultOf(t *testing.T, response map[string]any) map[string]any {
 
 // MMR-V0-012 as narrowed by MTT-V1-005: --tool-profile takes one code
 // profile, or a comma list of at most one code profile and the distinct
-// groups test-evidence and affected; any other value is the bare MCPV0-026
+// groups test-evidence, affected and review; any other value is the bare MCPV0-026
 // refusal before any MCP byte.
 func TestMMRV0012ToolProfileList(t *testing.T) {
 	for value, want := range map[string][]string{
@@ -68,6 +68,7 @@ func TestMMRV0012ToolProfileList(t *testing.T) {
 		"test-evidence":                {"", "test-evidence"},
 		"flows,test-evidence,affected": {"flows", "test-evidence", "affected"},
 		"affected,flows":               {"flows", "affected"},
+		"review,flows":                 {"flows", "review"},
 	} {
 		code, groups, ok := splitToolProfile(value)
 		if !ok || code != want[0] || !slices.Equal(groups, want[1:]) && len(groups)+len(want[1:]) != 0 {

@@ -32,17 +32,30 @@ var (
 	// fileMember is a member that keeps a file a file, or opens it.
 	fileMember = regexp.MustCompile(`^\s*\.\s*(?:asFile\b|(?:get|inputStream|buffered|absoluteFile)\s*\(\s*\)|absoluteFile\b)`)
 	// uriCall opens a call whose argument unresolvedRead checks as a path.
-	uriCall  = regexp.MustCompile(`^(?:(?:project|rootProject)\.)?(?:uri|(?:java\.net\.)?URI(?:\.create)?)\s*\(`)
-	webURL   = regexp.MustCompile(`^(?:"https?://[^"\n]*"|'https?://[^'\n]*')$`)
-	ifOpener = regexp.MustCompile(`^if\s*\(`)
-	urlLabel = regexp.MustCompile(`^url\s*=\s*`)
+	uriCall    = regexp.MustCompile(`^(?:(?:project|rootProject)\.)?(?:uri|(?:java\.net\.)?URI(?:\.create)?)\s*\(`)
+	webURL     = regexp.MustCompile(`^(?:"https?://[^"\n]*"|'https?://[^'\n]*')$`)
+	ifOpener   = regexp.MustCompile(`^if\s*\(`)
+	whenOpener = regexp.MustCompile(`^when\s*[({]`)
+	urlLabel   = regexp.MustCompile(`^url\s*=\s*`)
 )
 
-// textPath returns the first parser or repository url in build whose
-// argument may be text that names a path, or "". Text inside a string is a
-// message and not a use; the code of its templates is. A vouch names the
-// whole use, parse(report), so it covers no other read of the same value.
-func textPath(build string, vouched []string) string {
+// textPaths returns each parser or repository url in build whose argument may
+// be text that names a path. Text inside a string is a message and not a use;
+// the code of its templates is. A vouch names the whole use, parse(report), so
+// it covers no other read of the same value.
+func textPaths(build string, vouched []string, valid func(string) bool) []read {
+	var found []read
+	refuse := func(at int, use string) {
+		if names(vouched, use) {
+			return
+		}
+		entry := ""
+		if flat := flatten(use); valid(flat) {
+			entry = flat
+		}
+		found = append(found, read{at: at, text: use, entry: entry})
+		vouched = withEntry(vouched, entry)
+	}
 	code := blankStrings(build)
 	for _, m := range parserUse.FindAllStringIndex(code, -1) {
 		if declares.MatchString(code[:m[0]]) {
@@ -52,15 +65,17 @@ func textPath(build string, vouched []string) string {
 		rest = strings.TrimLeft(rest[len(leadingTypes.FindString(rest)):], " \t\r\n")
 		open := len(code) - len(rest)
 		if !strings.HasPrefix(rest, "(") {
-			return lineFrom(build, m[0])
+			found = append(found, read{at: m[0], text: lineFrom(build, m[0])})
+			continue
 		}
 		end := closerOf(build[open+1:])
 		if end < 0 {
-			return lineFrom(build, m[0])
+			found = append(found, read{at: m[0], text: lineFrom(build, m[0])})
+			continue
 		}
 		use := build[m[0] : open+1+end+1]
-		if !slices.Contains(vouched, use) && !fileArgument(build, code, strings.TrimSpace(build[open+1:open+1+end]), m[0]) {
-			return use
+		if !fileArgument(build, code, strings.TrimSpace(build[open+1:open+1+end]), m[0]) {
+			refuse(m[0], use)
 		}
 	}
 	for _, m := range urlUse.FindAllStringIndex(code, -1) {
@@ -72,7 +87,8 @@ func textPath(build string, vouched []string) string {
 		case '(':
 			start, end = m[1], closerOf(build[m[1]:])
 			if end < 0 {
-				return lineFrom(build, m[0])
+				found = append(found, read{at: m[0], text: lineFrom(build, m[0])})
+				continue
 			}
 			end += start
 		case '=':
@@ -91,33 +107,36 @@ func textPath(build string, vouched []string) string {
 		if code[m[1]-1] == '(' {
 			use = build[m[0] : end+1]
 		}
-		if !slices.Contains(vouched, use) && !urlArgument(build[start:end]) {
-			return use
+		if !urlArgument(build[start:end]) {
+			refuse(m[0], use)
 		}
 	}
 	for _, m := range mavenUse.FindAllStringIndex(code, -1) {
 		end := closerOf(build[m[1]:])
 		if end < 0 {
-			return lineFrom(build, m[0])
+			found = append(found, read{at: m[0], text: lineFrom(build, m[0])})
+			continue
 		}
 		if strings.TrimSpace(build[m[1]:m[1]+end]) == "" {
 			// maven() { url = p } takes its url in the block, checked above.
 			continue
 		}
 		argument := urlLabel.ReplaceAllString(strings.TrimSpace(splitArguments(build[m[1] : m[1]+end])[0]), "")
-		if use := build[m[0] : m[1]+end+1]; !slices.Contains(vouched, use) && !urlArgument(argument) {
-			return use
+		if use := build[m[0] : m[1]+end+1]; !urlArgument(argument) {
+			refuse(m[0], use)
 		}
 	}
 	for _, expression := range templateCode(build) {
-		if slices.Contains(vouched, expression) {
+		if names(vouched, expression) {
 			continue
 		}
-		if found := textPath(expression, vouched); found != "" {
-			return found
+		at := max(0, strings.Index(build, expression))
+		for _, use := range textPaths(expression, vouched, valid) {
+			found = append(found, read{at: at + use.at, text: use.text, entry: use.entry})
+			vouched = withEntry(vouched, use.entry)
 		}
 	}
-	return ""
+	return found
 }
 
 // lineFrom returns the rest of the line at i, to name a use by.
@@ -137,7 +156,7 @@ func fileArgument(build, code, argument string, at int) bool {
 	if !identifier.MatchString(argument) || kotlinWords[argument] {
 		return false
 	}
-	declared := regexp.MustCompile(`\bval\s+`+regexp.QuoteMeta(argument)+`\s*(?::\s*File\s*)?=`).FindAllStringIndex(code, -1)
+	declared := compiled(`\bval\s+`+regexp.QuoteMeta(argument)+`\s*(?::\s*File\s*)?=`).FindAllStringIndex(code, -1)
 	if len(declared) != 1 {
 		return false
 	}
@@ -153,12 +172,15 @@ func fileExpression(text string) bool {
 	return wholeCall(text, fileCall, fileMember)
 }
 
-// urlArgument reports whether text is a web address or a uri call, or an if
-// whose every branch is one.
+// urlArgument reports whether text is a web address or a uri call, or an if or
+// a when whose every branch is one.
 func urlArgument(text string) bool {
 	text = strings.TrimSpace(text)
 	if webURL.MatchString(text) || wholeCall(text, uriCall, nil) {
 		return true
+	}
+	if m := whenOpener.FindStringIndex(text); m != nil {
+		return urlBranches(text, m[1])
 	}
 	m := ifOpener.FindStringIndex(text)
 	if m == nil {
@@ -170,20 +192,77 @@ func urlArgument(text string) bool {
 	}
 	text = strings.TrimSpace(text[m[1]+end+1:])
 	if !strings.HasPrefix(text, "{") {
-		return false
+		other := topMatch(blankStrings(text), elseWord)
+		return other != nil && urlArgument(text[:other[0]]) && urlArgument(branchValue(text[other[1]:]))
 	}
 	if end = closerOf(text[1:]); end < 0 {
 		return false
 	}
 	other, ok := strings.CutPrefix(strings.TrimSpace(text[end+2:]), "else")
-	other = strings.TrimSpace(other)
-	if inner, block := strings.CutPrefix(other, "{"); block {
-		if closerOf(inner) != len(inner)-1 {
+	return ok && urlArgument(text[1:end+1]) && urlArgument(branchValue(other))
+}
+
+// urlBranches reports whether text is a when, whose subject or block opens
+// just before from, with a url in every branch.
+func urlBranches(text string, from int) bool {
+	if text[from-1] == '(' {
+		end := closerOf(text[from:])
+		if end < 0 {
 			return false
 		}
-		other = inner[:len(inner)-1]
+		rest := strings.TrimLeft(text[from+end+1:], " \t\r\n")
+		if !strings.HasPrefix(rest, "{") {
+			return false
+		}
+		from = len(text) - len(rest) + 1
 	}
-	return ok && urlArgument(text[1:end+1]) && urlArgument(other)
+	if closerOf(text[from:]) != len(text)-from-1 {
+		return false
+	}
+	body := text[from : len(text)-1]
+	code := blankStrings(body)
+	arrow := topMatch(code, branchArrow)
+	if arrow == nil {
+		return false
+	}
+	for arrow != nil {
+		start, end := arrow[1], len(body)
+		if arrow = topMatch(code[start:], branchArrow); arrow != nil {
+			// The next condition starts its line, or follows a semicolon.
+			// One over more lines leaves text here that is no url.
+			arrow[0], arrow[1] = arrow[0]+start, arrow[1]+start
+			end = start + strings.LastIndexAny(code[start:arrow[0]], "\n;") + 1
+		}
+		if !urlArgument(branchValue(strings.TrimRight(body[start:end], " \t\r\n;"))) {
+			return false
+		}
+	}
+	return true
+}
+
+// branchValue returns the value of a branch, without the block around it.
+func branchValue(text string) string {
+	text = strings.TrimSpace(text)
+	if inner, block := strings.CutPrefix(text, "{"); block && closerOf(inner) == len(inner)-1 {
+		return inner[:len(inner)-1]
+	}
+	return text
+}
+
+var (
+	branchArrow = regexp.MustCompile(`->`)
+	elseWord    = regexp.MustCompile(`\belse\b`)
+)
+
+// topMatch returns the first match of pattern in code outside its brackets.
+func topMatch(code string, pattern *regexp.Regexp) []int {
+	for _, m := range pattern.FindAllStringIndex(code, -1) {
+		if depth := strings.Count(code[:m[0]], "(") + strings.Count(code[:m[0]], "[") + strings.Count(code[:m[0]], "{") -
+			strings.Count(code[:m[0]], ")") - strings.Count(code[:m[0]], "]") - strings.Count(code[:m[0]], "}"); depth == 0 {
+			return m
+		}
+	}
+	return nil
 }
 
 // wholeCall reports whether text is one call that opener starts, followed

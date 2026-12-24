@@ -9,6 +9,7 @@ import (
 	"github.com/Beamfall/corvint/internal/testrunner/killswitch"
 	"io"
 	"io/fs"
+	"maps"
 	"os"
 	"os/exec"
 	"path"
@@ -20,6 +21,7 @@ import (
 	"time"
 
 	"github.com/Beamfall/corvint/internal/appflows"
+	"github.com/Beamfall/corvint/internal/cemcode"
 	"github.com/Beamfall/corvint/internal/extevidence"
 	"github.com/Beamfall/corvint/internal/gateselect"
 	"github.com/Beamfall/corvint/internal/gitstatus"
@@ -236,6 +238,10 @@ type affectedGoProvider struct {
 	// the wire.
 	compile     []string
 	compileOver int
+	// all is the sorted import paths of every Go unit that declares a test,
+	// what the kill switch runs instead of Packages (NMS-V1-008). It is not
+	// on the wire.
+	all []string
 }
 
 // affectedAdvice is the grounded check list (AFP-V0-009). Checks is ordered
@@ -288,6 +294,8 @@ const (
 	adviceLaunchReason       = "the repository AGENTS.md Verify block declares this command, but it launches a program or runs in the background and does not end on its own, so it is not a check"
 	adviceAgentsLineReason   = "the repository AGENTS.md Verify line declares this command, so it stays mandatory at the project terminal boundary, not as the default next step"
 )
+
+const adviceReadScopePredicateNotEvaluated = "READ_SCOPE_PREDICATE_NOT_EVALUATED: %s%s (%s on %s): content predicate was not evaluated (%s), so the reader stayed selected"
 
 const (
 	providerStateRunnable      = "RUNNABLE"
@@ -916,6 +924,17 @@ func setAffectedSelectionProfile(invocation *affectedInvocation, value string) e
 }
 
 func runAffected(ctx context.Context, invocation affectedInvocation, stdout, stderr io.Writer) int {
+	// NMS-V1-008: a kill-switch value outside the grammar exits 2 before any
+	// planning, on every form that plans a selection.
+	var selectionSwitch killswitch.Switch
+	if affectedPlans(invocation) {
+		var err error
+		if selectionSwitch, err = affectedSelectionSwitch(); err != nil {
+			emitError(stderr, err)
+			return 2
+		}
+		selectionSwitch = affectedConfirmedMisses(ctx, invocation, selectionSwitch)
+	}
 	if invocation.PlaywrightList != "" {
 		return runAffectedDiscovery(ctx, invocation, stdout, stderr)
 	}
@@ -929,21 +948,13 @@ func runAffected(ctx context.Context, invocation affectedInvocation, stdout, std
 		return runAffectedOwnershipAudit(ctx, invocation, stdout, stderr)
 	}
 	if invocation.JobsDeclaration != "" {
-		return runAffectedJobs(ctx, invocation, stdout, stderr)
+		return runAffectedJobs(ctx, invocation, selectionSwitch, stdout, stderr)
 	}
 	if invocation.ProposeDataMap != "" {
 		return runAffectedProposeDataMap(invocation, stdout, stderr)
 	}
-	// RNC-V1-008: a kill-switch value outside the kill-switch grammar exits
-	// 2 before any planning. A valid switch is applied by corvint test; the
-	// frozen affected-plan/1 document has no FULL kill-switch state yet
-	// (CCF-V1-006), so this command says on stderr that its plan is not
-	// widened.
-	if selectionSwitch, err := killswitch.FromEnv(os.Getenv); err != nil {
-		emitError(stderr, &gokernel.Error{Code: killswitch.CodeUnknown, Message: err.Error()})
-		return 2
-	} else if selectionSwitch.Active() {
-		_, _ = fmt.Fprintf(stderr, "corvint affected: KILL-SWITCH %s; this plan is not widened by it, corvint test applies it\n", selectionSwitch.Describe())
+	if selectionSwitch.Raw != "" {
+		writeAffectedSwitch(stderr, selectionSwitch)
 	}
 	if invocation.Head != "" {
 		// AFP-V0-9989: plan a clean checkout of --head, written from Git
@@ -958,7 +969,7 @@ func runAffected(ctx context.Context, invocation affectedInvocation, stdout, std
 	}
 	invocation.sharedVia = !invocation.Full
 	if invocation.ByPath {
-		return runAffectedByPath(ctx, invocation, stdout, stderr)
+		return runAffectedByPath(ctx, invocation, selectionSwitch, stdout, stderr)
 	}
 	var receipt any
 	var err error
@@ -971,6 +982,7 @@ func runAffected(ctx context.Context, invocation affectedInvocation, stdout, std
 	}
 	if err == nil {
 		receipt, err = degradeStaleAffected(ctx, invocation.Root, receipt, invocation.AcceptStaleBinary, stdout, stderr)
+		receipt = applyAffectedSwitch(receipt, selectionSwitch)
 	}
 	if err == nil && !invocation.Full {
 		receipt, err = compactAffectedReceipt(receipt)
@@ -982,6 +994,7 @@ func runAffected(ctx context.Context, invocation affectedInvocation, stdout, std
 		emitError(stderr, err)
 		return 2
 	}
+	writeAffectedMiss(stderr, selectionSwitch)
 	if invocation.Summary {
 		return writeAffectedVerdict(receipt, invocation.Root, invocation.Format, readInventoryVerdict(ctx, invocation.Root, invocation.Worktree || invocation.Base == ""), stdout, stderr)
 	}
@@ -1059,7 +1072,12 @@ func degradeStaleAffected(ctx context.Context, root string, receipt any, accept 
 	}
 	if ok {
 		full.Degradations = append(full.Degradations, freshness.Code)
-		full.DegradationDetails = map[string]string{freshness.Code: notice}
+		details := maps.Clone(full.DegradationDetails)
+		if details == nil {
+			details = map[string]string{}
+		}
+		details[freshness.Code] = notice
+		full.DegradationDetails = details
 		return full, nil
 	}
 	return receipt, nil
@@ -1434,10 +1452,12 @@ func compileAffectedGraph(ctx context.Context, invocation affectedInvocation) (a
 			return affectedReceipt{}, nil, err
 		}
 	}
+	var additiveBaseErr error
 	ownership := &affectedOwnershipObservation{}
 	inputs := affectedPlanInputs{
 		gitExecutable: gitExecutable, repository: root, tree: root, base: invocation.Base, revision: revision,
-		additive: len(invocation.PathList) == 0, shared: invocation.sharedVia, ownership: ownership,
+		additive: len(invocation.PathList) == 0, worktree: invocation.Worktree, shared: invocation.sharedVia, ownership: ownership,
+		additiveBaseErr:   &additiveBaseErr,
 		lineEvidence:      invocation.LineIndex == "",
 		lineEvidenceIndex: invocation.lineEvidenceIndex, lineEvidenceFamily: invocation.lineEvidenceFamily, lineEvidenceConfig: invocation.lineEvidenceConfig,
 	}
@@ -1516,6 +1536,13 @@ func compileAffectedGraph(ctx context.Context, invocation affectedInvocation) (a
 	if invocation.Worktree {
 		receipt.Warning = affectedWorktreeWarning(revision, dirty)
 		receipt.Degradations = append(receipt.Degradations, affectedWorktreeDegradation)
+	}
+	if cemcode.CodeOf(additiveBaseErr) == cemcode.UnsupportedObjectAlternates {
+		receipt.Degradations = append(receipt.Degradations, cemcode.UnsupportedObjectAlternates)
+		if receipt.DegradationDetails == nil {
+			receipt.DegradationDetails = map[string]string{}
+		}
+		receipt.DegradationDetails[cemcode.UnsupportedObjectAlternates] = "Go symbol-level narrowing disabled: " + cemcode.MessageOf(additiveBaseErr)
 	}
 	if invocation.SelectionProfile == e2eLineExperimental {
 		receipt.Warning = strings.TrimSpace(receipt.Warning + " e2e-line-experimental: experimental; line evidence only adds or ranks, with no FIH promotion.")
@@ -1629,21 +1656,22 @@ func affectedSparseCheckout(ctx context.Context, gitExecutable, root string) boo
 
 // affectedPlanInputs are what planAffectedGraph measures a change from: the
 // repository whose Git objects hold the base, the tree the graph was built
-// over (the worktree, or a review's materialized snapshot), and whether the
+// over, and whether the
 // plan records ADN-V0-001 additive changes (not in --path mode, ADN-V0-009).
 type affectedPlanInputs struct {
 	gitExecutable, repository, tree, base, revision           string
-	additive, shared                                          bool
+	additive, worktree, shared                                bool
 	lineEvidence                                              bool
 	lineEvidenceIndex, lineEvidenceFamily, lineEvidenceConfig string
 	ownership                                                 *affectedOwnershipObservation
+	additiveBaseErr                                           *error
 }
 
-// planAffectedGraph is the one planning tail of `corvint affected` and of a
-// review's snapshot plan (AFP-V0-930, V1-3147): the prior read-scope
+// planAffectedGraph is the one planning tail of `corvint affected` and of the
+// plan a review recomputes (AFP-V0-930, V1-3147): the prior read-scope
 // declaration (AFP-V0-050), the additive-change records (ADN-V0-001), the
-// selection, the Go provider projection and the advice. Both callers go
-// through it, so a plan member added here reaches review.affected too.
+// selection, the Go provider projection and the advice. Every caller goes
+// through it, so a plan member added here reaches the review too.
 func planAffectedGraph(ctx context.Context, in affectedPlanInputs, graph *affected.Graph, changed []string) (*affected.Graph, affected.Plan, affectedGoProvider, affectedAdvice) {
 	graph = graph.WithReadScopeBase(affectedPriorReadScopes(ctx, in.gitExecutable, in.repository, in.base, in.revision, changed))
 	if in.tree == in.repository && affectedSparseCheckout(ctx, in.gitExecutable, in.repository) {
@@ -1653,7 +1681,11 @@ func planAffectedGraph(ctx context.Context, in affectedPlanInputs, graph *affect
 		if in.tree == in.repository {
 			graph = graph.WithRecordEntryBase(ctx, in.gitExecutable, in.repository, affectedMeasuredCommit(ctx, in.gitExecutable, in.repository, in.base, in.revision), changed)
 		}
-		graph = graph.WithGoAdditive(affectedGoAdditiveAt(ctx, in.gitExecutable, in.repository, in.tree, in.base, in.revision, graph, changed))
+		additive, additiveErr := affectedGoAdditiveAt(ctx, in.gitExecutable, in.repository, in.tree, in.base, in.revision, graph, changed)
+		if in.additiveBaseErr != nil {
+			*in.additiveBaseErr = additiveErr
+		}
+		graph = graph.WithGoAdditive(additive)
 		graph = graph.WithImportSetChanges(golang.ImportSetChangesAt(ctx, in.repository, in.tree, affectedMeasuredCommit(ctx, in.gitExecutable, in.repository, in.base, in.revision), graph, changed))
 		graph = graph.WithGoChanges(golang.GoChangesAt(ctx, in.repository, in.tree, affectedMeasuredCommit(ctx, in.gitExecutable, in.repository, in.base, in.revision), changed))
 		// The driver claimant diffs each dirty make file or workflow against
@@ -1664,7 +1696,6 @@ func planAffectedGraph(ctx context.Context, in affectedPlanInputs, graph *affect
 		// bounded to the packages whose entries differ from the measured
 		// commit's; --path mode has no measured commit and keeps UNKNOWN.
 		graph = graph.WithGatedLocatorChanges(golang.GatedLocatorChangesAt(ctx, in.repository, in.tree, affectedMeasuredCommit(ctx, in.gitExecutable, in.repository, in.base, in.revision), changed))
-		graph = affectedReadScopeChanges(ctx, in, graph, changed)
 		graph = affectedOwnershipInputs(ctx, in, graph, changed)
 		// AFP-V0-9960: with --base, each changed path's status against the
 		// base commit narrows name-listing reads (AFP-V0-9962, AFP-V0-9963).
@@ -1673,6 +1704,9 @@ func planAffectedGraph(ctx context.Context, in affectedPlanInputs, graph *affect
 		if in.base != "" {
 			graph = graph.WithChangeStatus(affected.ChangeStatuses(ctx, in.gitExecutable, in.repository, in.tree, affectedMeasuredCommit(ctx, in.gitExecutable, in.repository, in.base, in.revision), changed))
 		}
+	}
+	if in.additive || in.worktree {
+		graph = affectedReadScopeChanges(ctx, in, graph, changed)
 	}
 	// AFP-V0-9965: a shell unit names a path it reads through a symbolic
 	// link by the link's path, so a dirty path at or below a link's target
@@ -1737,14 +1771,15 @@ func affectedAncestorNotDirectory(tree, relative string) bool {
 // HEAD (ADN-V0-001). A base that cannot be resolved records every candidate
 // as a fallback, which selects as before.
 func affectedGoAdditive(ctx context.Context, gitExecutable, root, base, revision string, graph *affected.Graph, changed []string) []affected.GoAdditive {
-	return affectedGoAdditiveAt(ctx, gitExecutable, root, root, base, revision, graph, changed)
+	records, _ := affectedGoAdditiveAt(ctx, gitExecutable, root, root, base, revision, graph, changed)
+	return records
 }
 
 // affectedGoAdditiveAt is affectedGoAdditive for a graph built over tree,
 // which is root itself or a review's snapshot of HEAD materialized elsewhere;
 // the commit is always read from root's Git objects.
-func affectedGoAdditiveAt(ctx context.Context, gitExecutable, root, tree, base, revision string, graph *affected.Graph, changed []string) []affected.GoAdditive {
-	return golang.AdditiveChangesAt(ctx, root, tree, affectedMeasuredCommit(ctx, gitExecutable, root, base, revision), graph, changed)
+func affectedGoAdditiveAt(ctx context.Context, gitExecutable, root, tree, base, revision string, graph *affected.Graph, changed []string) ([]affected.GoAdditive, error) {
+	return golang.AdditiveChangesAtWithError(ctx, root, tree, affectedMeasuredCommit(ctx, gitExecutable, root, base, revision), graph, changed)
 }
 
 // affectedMeasuredCommit is the commit a change is measured from: the
@@ -1977,6 +2012,13 @@ func compileAffectedAdvice(root string, graph *affected.Graph, plan affected.Pla
 	// coverage warning: a compile-only check still does not test this unit.
 	for _, entry := range plan.Uncovered {
 		unknown = append(unknown, entry.Reason+": "+entry.Detail)
+	}
+	for _, note := range graph.UnevaluatedReadScopePredicates(plan) {
+		more := ""
+		if note.More > 0 {
+			more = fmt.Sprintf(" and %d more", note.More)
+		}
+		unknown = append(unknown, fmt.Sprintf(adviceReadScopePredicateNotEvaluated, note.Path, more, note.UnitID, note.Tree, note.Reason))
 	}
 	return affectedAdvice{Checks: checks, Note: adviceNote, Status: adviceStatus, Unknown: sortedUniqueStrings(unknown)}
 }
@@ -2381,14 +2423,34 @@ func providerGoProjection(graph *affected.Graph, plan affected.Plan) affectedGoP
 	if len(compile) > providerMaxPackagePatterns {
 		compile, compileOver = nil, len(compile)
 	}
-	packages := providerGoPackages(plan)
+	packages, all := providerGoPackages(plan), providerGoTested(graph)
+	for _, importPath := range append(slices.Clone(packages), compile...) {
+		// AFP-V0-901: a directory outside every module is no import path.
+		if unit, known := graph.Unit("go:" + importPath); known && golang.OutsideModuleUnit(unit) {
+			return affectedGoProvider{Packages: []string{}, State: providerStateModuleUnknown}
+		}
+	}
 	if len(packages) == 0 {
-		return affectedGoProvider{Packages: []string{}, State: providerStateEmpty, noGoUnits: !graphHasGoUnit(graph), compile: compile, compileOver: compileOver}
+		return affectedGoProvider{Packages: []string{}, State: providerStateEmpty, noGoUnits: !graphHasGoUnit(graph), compile: compile, compileOver: compileOver, all: all}
 	}
 	if len(packages) > providerMaxPackagePatterns {
-		return affectedGoProvider{Packages: []string{}, State: providerStateBoundExceeded, compile: compile, compileOver: compileOver}
+		return affectedGoProvider{Packages: []string{}, State: providerStateBoundExceeded, compile: compile, compileOver: compileOver, all: all}
 	}
-	return affectedGoProvider{Packages: packages, State: providerStateRunnable, compile: compile, compileOver: compileOver}
+	return affectedGoProvider{Packages: packages, State: providerStateRunnable, compile: compile, compileOver: compileOver, all: all}
+}
+
+// providerGoTested is the sorted import paths of the graph's Go units that
+// declare a test file and belong to a module.
+func providerGoTested(graph *affected.Graph) []string {
+	var packages []string
+	for _, id := range graph.UnitIDs() {
+		path, isGo := strings.CutPrefix(id, "go:")
+		if unit, ok := graph.Unit(id); isGo && ok && len(unit.Tests) > 0 && !golang.OutsideModuleUnit(unit) {
+			packages = append(packages, path)
+		}
+	}
+	slices.Sort(packages)
+	return packages
 }
 
 // providerGoUntested is the sorted import paths of the Go units that declare
@@ -2408,9 +2470,10 @@ func providerGoUntested(graph *affected.Graph, plan affected.Plan) []string {
 	return packages
 }
 
+// graphHasGoUnit reports whether the graph holds a Go unit of a module.
 func graphHasGoUnit(graph *affected.Graph) bool {
 	for _, id := range graph.UnitIDs() {
-		if strings.HasPrefix(id, "go:") {
+		if unit, _ := graph.Unit(id); strings.HasPrefix(id, "go:") && !golang.OutsideModuleUnit(unit) {
 			return true
 		}
 	}

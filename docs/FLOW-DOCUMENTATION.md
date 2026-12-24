@@ -21,6 +21,12 @@ are bounded to 64 MiB. Existing corpus input retains its 128 MiB bound; the gene
 reach 256 MiB including that corpus and generated metadata. Total output is bounded to 320 MiB.
 Narrow scope above those limits.
 
+Pages do not name the source revision; `generation.json` and `provider.json` do. Regenerating at a
+later revision therefore changes only those two files and the pages of flows whose content changed,
+for example a member, one of its line numbers or a related flow. The first regeneration of a version
+6 record rewrites every page once. Gaps found in the scope, such as opaque gitlinks and dynamic
+routes, are listed in `generation.json` under `gaps`.
+
 The construct matrix includes Ruby methods, jobs, literal Rails routes and class validation/hooks;
 JS/TS named functions/arrows (`.js`, `.mjs`, `.cjs`, `.jsx`, `.ts`, `.tsx`), literal route/Angular registrations; React JSX conditional candidates;
 and literal Angular HTML binding attributes. Dynamic dispatch and unsupported forms remain unknown.
@@ -29,13 +35,15 @@ Restricted findings, arbitrary source bodies and source literals are never copie
 Check compares each original claim/paragraph's span hash using its logical identity. Unchanged spans
 remain fresh after line insertion. A flow also binds its static call inventory, so adding, removing
 or changing a call in its body is stale even when the declaration line is unchanged. A manifest
-from generator version 1 or 2 (before the V1-0461 fixes) is refused as `flowdocs-generator-stale`; regenerate it. Changed spans become stale; missing/ambiguous identities are
+from generator version 1 to 5 is refused as `flowdocs-generator-stale`; regenerate it. A version 6
+manifest still reads. Changed spans become stale; missing/ambiguous identities are
 unresolved and retired, without guessing renames. It also lists added identities. Output checking
 compares the original generation's bytes, including unexpected files, in `--output-dir` or else in
 the output directory generate recorded in `generation.json` (only for an output inside `--root`).
 With neither, or a directory that no longer exists, the report says `output: NOT_CHECKED` with a
 reason and `clean: false`. Neither check nor
-finalize writes files. Check exits 0 without drift, 1 for drift and 2 for invalid input. `--previous`
+finalize writes files. Check exits 0 without drift, 1 for drift and 2 for invalid input. A coverage
+gap added or retired since generation counts as drift. `--previous`
 on generate validates the supplied predecessor; use check to obtain the explicit transition delta.
 
 ## Use your own flow inventory
@@ -81,7 +89,9 @@ claim kinds use the existing corpus adoption contract. No source or provider com
 unknown module records with nested contents outside coverage. Finalize scopes each regular
 superproject source file separately so a gitlink is never submitted as a missing blob. The generic
 `docs corpus manifest` scope rules remain unchanged; use flow finalization for this profile.
-Gitlink identity changes appear separately in `opaque_changes` and make check fail closed.
+Gitlink identity changes appear separately in `opaque_changes` and make check fail closed. A gap
+found in the scope is only in `generation.json`, so check lists gap changes in `added_gaps` and
+`retired_gaps`, and either one makes it report drift.
 
 ## Original journeys, tests and accepted variations
 

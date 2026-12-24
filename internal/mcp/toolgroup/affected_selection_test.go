@@ -15,6 +15,7 @@ import (
 
 	"github.com/Beamfall/corvint/internal/mcp/rootbind"
 	"github.com/Beamfall/corvint/internal/selectionswitch"
+	"github.com/Beamfall/corvint/internal/testid"
 )
 
 // selectionGroup is an affected group over a bare root whose planner counts
@@ -113,10 +114,10 @@ func TestMTTV1011AffectedToolOnAStaleBinarySelectsAll(t *testing.T) {
 	}
 }
 
-// MTT-V1-008, delivered state: no command line parses CORVINT_SELECTION, so
-// selectionswitch.Parse is the grammar's one parser; the tool's answer for
-// each review value is exactly the one Parse classifies, and only the unset
-// switch runs the planner.
+// MTT-V1-008, NMS-V1-008: selectionswitch.Parse reads the value with the one
+// parser every surface shares; the tool's answer for each review value is
+// exactly the one Parse classifies, and only the unset switch runs the
+// planner.
 func TestMTTV1008AffectedToolAgreesWithTheOneParser(t *testing.T) {
 	for _, value := range []string{"full", "full:go", "full:a,a", "fastest", " full", "full:Go", ""} {
 		group, runs := selectionGroup(t, value)
@@ -272,5 +273,26 @@ func TestMTTV1008EchoBoundsInvalidUTF8(t *testing.T) {
 	}
 	if echoed, _ := echoValue("fast\xffest"); echoed != "fast\uFFFDest" {
 		t.Fatalf("short invalid value echoed as %q", echoed)
+	}
+}
+
+// NMS-V1-008: whatever is wrong with the value, the MCP affected tool selects
+// every test with the unknown-value reason and never runs the planner; each
+// valid value selects every test with the kill-switch reason.
+func TestNMSV1008AffectedToolNeverNarrowsOnAnUnknownValue(t *testing.T) {
+	values := map[string]string{"full": selectionswitch.ReasonKillSwitch, "full:go,jest": selectionswitch.ReasonKillSwitch}
+	for _, runner := range testid.Runners {
+		values["full:"+runner] = selectionswitch.ReasonKillSwitch
+	}
+	for _, value := range []string{"ful", "FULL", "Full", " ", " full", "full ", "full\n", "full:", "full: jest", "full:Jest", "full:jest,", "full:cypress", "go=full", "off"} {
+		values[value] = selectionswitch.ReasonUnknownValue
+	}
+	for value, reason := range values {
+		group, runs := selectionGroup(t, value)
+		result, failure := group.Call(context.Background(), AffectedTool, map[string]any{})
+		structured, _ := result["structuredContent"].(map[string]any)
+		if failure != nil || *runs != 0 || structured["selectAll"] != true || structured["scope"] != "FULL" || structured["reason"] != reason {
+			t.Errorf("%q: runs %d, %#v %#v; want select-all with %s", value, *runs, structured, failure, reason)
+		}
 	}
 }

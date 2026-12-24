@@ -365,6 +365,36 @@ func TestSTRV0011ReceiptsHaveNoOtherReader(t *testing.T) {
 		// evidence store, and its help text names the profile; it reads none.
 		"cmd/corvint/watch.go watchHelp literal",
 		"internal/sessiontest/watch.go WatchReceipt Receipt",
+		// AGT-V1-014 (accepted, decision 0603): the agent hook names in its report the changed
+		// paths with no passing receipt for the current tree. The tests it lists come from
+		// corvint affected alone; after a compaction it lists only those of them with no such
+		// receipt (AGT-V1-018). Receipts also decide whether the end of a turn is held open
+		// (AGT-V1-013, V1-5840). No receipt changes the plan, the tests selected or a run.
+		"internal/agenthook/receipts.go Record Receipt",
+		"internal/agenthook/receipts.go lost Receipt",
+		"internal/agenthook/receipts.go passedWhole Receipt",
+		// GHA-V1-020: the shadow report compares a plan with the receipts of a full run.
+		"cmd/corvint/ci.go runCIShadowReport ReadReceipt",
+		"cmd/corvint/ci.go runCIShadowReport Receipt",
+		"internal/ciplan/report.go Shadow Receipt",
+		"internal/ciplan/report.go Shadow Verify",
+		// RVE-V1-001, RVE-V1-002: the review check compares a recomputed plan with the receipts
+		// recorded for the head tree and reports what they leave uncovered; its help text and the
+		// synthesized flow document name the profile. No plan, selection or run reads the result.
+		"cmd/corvint/help.go reviewCheckHelp literal",
+		"cmd/corvint/review_flows.go reviewEvidence.flowDocument ReceiptProfile",
+		"cmd/corvint/review_receipts.go reviewEvidence.add Receipt",
+		"cmd/corvint/review_receipts.go reviewState.leftOutReceipts ReadReceipt",
+		"cmd/corvint/review_receipts.go reviewState.readReceipts ReadReceipt",
+		// NMS-V1-001, NMS-V1-002, NMS-V1-004: the release measurement reads recorded runs.
+		// The replay script names only the last-receipt file, which it deletes.
+		"tools/narrowing-measure/evidence.go dropSuperseded Receipt",
+		"tools/narrowing-measure/evidence.go failures Receipt",
+		"tools/narrowing-measure/evidence.go loadEvidence ReadReceipt",
+		"tools/narrowing-measure/evidence.go loadEvidence Receipt",
+		"tools/narrowing-measure/evidence.go loadEvidence Verify",
+		"tools/narrowing-measure/evidence.go recordedRun Receipt",
+		"tools/narrowing-measure/replay.sh - literal",
 	}
 	var extra, missing []string
 	for _, site := range sites {
@@ -385,10 +415,16 @@ func TestSTRV0011ReceiptsHaveNoOtherReader(t *testing.T) {
 		// The reader and its one dispatch.
 		"cmd/corvint importer",
 		"cmd/corvint/test.go runTest reference",
+		// The agent hook's receipt report (AGT-V1-014); it calls no reader of a receipt file.
+		"internal/agenthook importer",
+		"internal/ciplan importer",
 		// The script and make runner plugins (RSP-V0-040 step 4, RSP-V0-050)
 		// read only sessiontest's command declarations (DeclarationPath,
 		// ParseDeclared, LanguageCommand, AdapterGo, MaxDocumentBytes).
 		"internal/testrunner/registry importer",
+		// The fault harness reads only sessiontest's Jest configuration (JestSetup).
+		"tools/fault-harness importer",
+		"tools/narrowing-measure importer",
 		// Tools that read sessiontest's command declarations, not receipts.
 		"tools/test-commands-check importer",
 		"tools/test-commands-run importer",

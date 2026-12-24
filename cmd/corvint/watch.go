@@ -100,6 +100,24 @@ func watchRefuse(diagnostic io.Writer, code, message string) int {
 	return 2
 }
 
+const watchFullOnly = "; watch answers only narrowed Go selections, so run corvint test for the full command"
+
+// errWatchMiss is a confirmed miss found while watch runs.
+var errWatchMiss = errors.New("the selection policy stops watch")
+
+// watchBlocked reads the selection policy before every plan, so a miss
+// recorded during a session stops the session's narrowed plans too
+// (RSP-V0-037). runner is the one the index was collected with.
+func watchBlocked(root, runner string) func(context.Context) error {
+	return func(ctx context.Context) error {
+		misses := withConfirmedMisses(ctx, root, killswitch.Switch{}, true, "HEAD")
+		if !misses.Full(testid.Go) && !misses.Full(runner) {
+			return nil
+		}
+		return fmt.Errorf("%w: %s%s", errWatchMiss, misses.Describe(), watchFullOnly)
+	}
+}
+
 // runWatch is `corvint watch` (LPCV-V0-1085): the shared loop over a native,
 // stdin or one-shot event source.
 func runWatch(ctx context.Context, root string, args []string, stdin io.Reader, out, diagnostic io.Writer) int {
@@ -135,8 +153,11 @@ func runWatch(ctx context.Context, root string, args []string, stdin io.Reader, 
 	if err != nil {
 		return watchRefuse(diagnostic, killswitch.CodeUnknown, err.Error())
 	}
+	refuseFull := func() int {
+		return watchRefuse(diagnostic, killswitch.CodeActive, selectionSwitch.Describe()+watchFullOnly)
+	}
 	if selectionSwitch.Full(testid.Go) {
-		return watchRefuse(diagnostic, killswitch.CodeActive, selectionSwitch.Describe()+"; watch answers only narrowed Go selections, so run corvint test for the full command")
+		return refuseFull()
 	}
 	if root == "" {
 		root = "."
@@ -145,6 +166,11 @@ func runWatch(ctx context.Context, root string, args []string, stdin io.Reader, 
 	if err != nil {
 		emitError(diagnostic, err)
 		return 2
+	}
+	// RSP-V0-037: so is a confirmed Go miss the checkout records, and one
+	// recorded while watch runs ends it at the next save (watchBlocked).
+	if selectionSwitch = withConfirmedMisses(ctx, resolved, selectionSwitch, true, "HEAD"); selectionSwitch.Full(testid.Go) {
+		return refuseFull()
 	}
 	ix, err := linecov.Open(*index)
 	if err != nil {
@@ -174,7 +200,7 @@ func runWatch(ctx context.Context, root string, args []string, stdin io.Reader, 
 		static = strings.Split(*packages, ",")
 	}
 	failed := false
-	o := watch.Options{Root: resolved, Index: ix, Static: static, Saves: source.C, Stopped: source.Err, Out: out,
+	o := watch.Options{Root: resolved, Index: ix, Static: static, Saves: source.C, Stopped: source.Err, Out: out, Blocked: watchBlocked(resolved, testid.Go),
 		// Each save reads the committed test inventory against the working
 		// tree and reports its reasons; watch never refreshes it (TIV-V1-002).
 		Inventory: func(ctx context.Context) any { return readInventoryVerdict(ctx, resolved, true) }}
@@ -191,6 +217,8 @@ func runWatch(ctx context.Context, root string, args []string, stdin io.Reader, 
 		code := "watch-failed"
 		if errors.Is(err, watch.ErrSourceStopped) {
 			code = "watch-events-stopped"
+		} else if errors.Is(err, errWatchMiss) {
+			code = killswitch.CodeActive
 		}
 		return watchRefuse(diagnostic, code, err.Error())
 	}
@@ -257,7 +285,15 @@ func runWatchPlan(ctx context.Context, root string, ix *linecov.Index, p watch.P
 		})
 	}
 	if len(runs) != 0 {
-		watchAppendRunEvidence(ctx, gitExecutable, root, source, gitErr, runs, diagnostic)
+		var incomplete []string
+		if gitErr == nil {
+			// A save during the run changes the bytes the later tests ran on.
+			current, err := testSourceIdentity(ctx, gitExecutable, root)
+			if drift := sessiontest.DriftReason(source, current, err); drift != "" {
+				incomplete = append(incomplete, drift+" after the last run")
+			}
+		}
+		watchAppendRunEvidence(ctx, gitExecutable, root, source, gitErr, runs, incomplete, diagnostic)
 	}
 	return lastErr
 }
@@ -265,13 +301,13 @@ func runWatchPlan(ctx context.Context, root string, ix *linecov.Index, p watch.P
 // watchAppendRunEvidence appends one save's run as a corvint-test-run/0
 // record through the writer corvint test uses (RVD-V1-004). A failure prints
 // run-evidence-write-failed and leaves the run's result alone (RVD-V1-010).
-func watchAppendRunEvidence(ctx context.Context, gitExecutable, root string, source sessiontest.SourceIdentity, sourceErr error, runs []sessiontest.WatchRun, diagnostic io.Writer) {
+func watchAppendRunEvidence(ctx context.Context, gitExecutable, root string, source sessiontest.SourceIdentity, sourceErr error, runs []sessiontest.WatchRun, incomplete []string, diagnostic io.Writer) {
 	const prefix = "corvint-watch"
 	if sourceErr != nil {
 		writeFailed(diagnostic, prefix, "the source identity cannot be read: "+sourceErr.Error())
 		return
 	}
-	encoded, err := sessiontest.Encode(sessiontest.WatchReceipt(source, runs, time.Now(), sessiontest.GoUnitDir(root)))
+	encoded, err := sessiontest.Encode(sessiontest.WatchReceipt(source, runs, time.Now(), sessiontest.GoUnitDir(root), incomplete...))
 	if err != nil {
 		writeFailed(diagnostic, prefix, err.Error())
 		return

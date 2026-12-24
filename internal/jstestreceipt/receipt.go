@@ -57,7 +57,9 @@ type TestOutcome struct {
 	// DurationMissing marks a test whose reporter gave no numeric duration: DurationMS is then
 	// the wire's zero, not a measurement, and a reader records NOT_MEASURED (PTD-V1-003).
 	// Absent means DurationMS is the reporter's own time, so existing receipts are unchanged.
-	DurationMissing bool              `json:"durationMissing,omitempty"`
+	DurationMissing bool `json:"durationMissing,omitempty"`
+	// DurationInvalid distinguishes malformed reporter input from an omitted duration.
+	DurationInvalid bool              `json:"durationInvalid,omitempty"`
 	Anchor          *Anchor           `json:"anchor,omitempty"`
 	FailureMessage  string            `json:"failureMessage,omitempty"`
 	Artifacts       []FailureArtifact `json:"artifacts,omitempty"`
@@ -188,6 +190,9 @@ type Receipt struct {
 	// Preflight is the declared external preflight record (PWP-V0-091); absent without
 	// --preflight, so earlier receipt bytes are unchanged.
 	Preflight *PreflightReceipt `json:"preflight,omitempty"`
+	// Selection is set only on a Vitest run limited to its named test files (STR-V0-8763):
+	// which files were asked for, which ran, and why the full command ran instead.
+	Selection *FileSelection `json:"selection,omitempty"`
 }
 
 // ExecutionSchedule records reporter-observed starts, not the requested order.
@@ -349,3 +354,18 @@ type ApplicationHealth struct {
 	State  string `json:"state"`
 	Detail string `json:"detail,omitempty"`
 }
+
+// FileSelection records a Vitest run asked to execute only its named test files. Paths are
+// slash-separated and relative to the run directory. Exact is true only when the files that
+// ran are the requested ones; otherwise Reason says why the full command ran or the run failed.
+// Coverage is CoverageNotMeasured for a run of the named files alone (STR-V0-8767).
+type FileSelection struct {
+	Requested []string `json:"requested"`
+	Ran       []string `json:"ran"`
+	Exact     bool     `json:"exact"`
+	Reason    string   `json:"reason,omitempty"`
+	Coverage  string   `json:"coverage,omitempty"`
+}
+
+// CoverageNotMeasured is the FileSelection coverage of a run started with coverage turned off.
+const CoverageNotMeasured = "NOT_MEASURED"

@@ -1,0 +1,161 @@
+{
+  "profile": "proof-repositories-manifest/1",
+  "role": "named",
+  "runner": "jest",
+  "repository": {
+    "slug": "react/react",
+    "url": "https://github.com/react/react",
+    "sha": "0572957be4b113c763d7345f58ccfa79de80bc0e",
+    "commitDate": "2026-12-21"
+  },
+  "lockfiles": [
+    {
+      "path": "package.json",
+      "kind": "dependency-manifest",
+      "sha256": "c038ce1aff9bf2b4d149616a7b8c8c5e41af1252abd6833397f13becb66815d3"
+    },
+    {
+      "path": "yarn.lock",
+      "kind": "lockfile",
+      "sha256": "a2697bf14e3dd28fd1b0836ec88facd1618c24161c67bec589b338bfe69f1ec5"
+    }
+  ],
+  "toolchains": [
+    {
+      "name": "node",
+      "version": "24.22.1",
+      "source": ".nvmrc"
+    },
+    {
+      "name": "yarn",
+      "version": "1.22.22",
+      "source": "package.json packageManager"
+    },
+    {
+      "name": "jest",
+      "version": "30.4.2",
+      "source": "yarn.lock"
+    }
+  ],
+  "imageDigest": {
+    "status": "NOT_OBSERVED",
+    "reason": "no runner image has been built for this pin"
+  },
+  "mirror": "https://github.com/beamfall/corvint-qual-jest",
+  "measured": {
+    "licence": {
+      "status": "OBSERVED",
+      "text": "MIT",
+      "method": "repository licence reported by the GitHub API",
+      "source": "https://api.github.com/repos/react/react",
+      "commit": "0572957be4b113c763d7345f58ccfa79de80bc0e",
+      "date": "2026-12-22"
+    },
+    "tests": {
+      "status": "OBSERVED",
+      "value": 6350,
+      "method": "static count of test( and it( declarations in 389 files under the repository root; tests generated at run time are not counted",
+      "source": "https://api.github.com/repos/react/react/tarball/0572957be4b113c763d7345f58ccfa79de80bc0e",
+      "commit": "0572957be4b113c763d7345f58ccfa79de80bc0e",
+      "date": "2026-12-22"
+    },
+    "suiteMinutes": {
+      "status": "OBSERVED",
+      "value": 4.425,
+      "method": "median elapsed CI time by the suiteTime definition of rule.json; elapsed time of a run from its jobs at /actions/runs/ID/jobs. Tests, builds, lint and type checks.",
+      "source": "https://api.github.com/repos/react/react/actions/workflows/106946368/runs?branch=main&created=%3C%3D2026-12-21T23:59:59Z",
+      "date": "2026-12-22",
+      "workflow": ".github/workflows/runtime_build_and_test.yml",
+      "count": 20,
+      "runs": [
+        { "id": 50903101658, "attempt": 1, "event": "push", "createdAt": "2026-12-21T21:27:07Z", "commit": "0572957be4b113c763d7345f58ccfa79de80bc0e", "minutes": 3.33 },
+        { "id": 50893423706, "attempt": 1, "event": "push", "createdAt": "2026-12-21T20:36:26Z", "commit": "01510399b717f31ba4a068b3e27510ba1d5f1ce7", "minutes": 3.42 },
+        { "id": 50356582947, "attempt": 1, "event": "push", "createdAt": "2026-12-18T18:05:41Z", "commit": "b8346a23d1f3d2d9343c87efcae3bd9421cd3047", "minutes": 4.92 },
+        { "id": 50350391731, "attempt": 1, "event": "push", "createdAt": "2026-12-18T17:32:04Z", "commit": "9b68ed61e4c2b1723e73693b9ed8525030e214f9", "minutes": 4.68 },
+        { "id": 50341033065, "attempt": 1, "event": "push", "createdAt": "2026-12-18T16:42:36Z", "commit": "fa4dba7339a1cd375321e632ea4f2d25495197a4", "minutes": 3.32 },
+        { "id": 50339236257, "attempt": 1, "event": "push", "createdAt": "2026-12-18T16:33:05Z", "commit": "63e4b6ba3c023a6afdf5de32653cfbc6cb6e3b74", "minutes": 3.38 },
+        { "id": 50322602195, "attempt": 1, "event": "push", "createdAt": "2026-12-18T15:06:19Z", "commit": "ad68f00c16ded725122316ea444f02a2c85e42a8", "minutes": 4.88 },
+        { "id": 50317272718, "attempt": 1, "event": "push", "createdAt": "2026-12-18T14:37:24Z", "commit": "9b30a628486da6f3e09c5ab298ed8e832904e333", "minutes": 5.07 },
+        { "id": 49929969880, "attempt": 1, "event": "push", "createdAt": "2026-12-16T23:17:42Z", "commit": "e1dc39a000fdca480a56ed38ea9fbb25c1729037", "minutes": 4.8 },
+        { "id": 49723908034, "attempt": 1, "event": "push", "createdAt": "2026-12-16T05:08:33Z", "commit": "07249633570611df89145b91d2b668619bf8417d", "minutes": 6.55 },
+        { "id": 49631329172, "attempt": 1, "event": "push", "createdAt": "2026-12-15T19:46:33Z", "commit": "65d2a639bf531f6416436f084ffe7c3670a31674", "minutes": 7.35 },
+        { "id": 49563787863, "attempt": 1, "event": "push", "createdAt": "2026-12-15T14:30:57Z", "commit": "fa6237977fa3684a9429f70b83694f3b63dbc0c7", "minutes": 3.07 },
+        { "id": 49421870564, "attempt": 1, "event": "push", "createdAt": "2026-12-14T23:41:37Z", "commit": "29a6842177629e8873da8d45a304a55a122c0fb0", "minutes": 3.08 },
+        { "id": 49299460668, "attempt": 1, "event": "push", "createdAt": "2026-12-14T13:39:37Z", "commit": "7e9ed6ee3966f569b551853e38b74d0a258ca7b1", "minutes": 3.27 },
+        { "id": 49285269802, "attempt": 1, "event": "push", "createdAt": "2026-12-14T12:22:52Z", "commit": "e94ff830ebdc6403a219b91a888dd90b80bf710b", "minutes": 3.32 },
+        { "id": 48910379111, "attempt": 1, "event": "push", "createdAt": "2026-12-12T01:04:58Z", "commit": "bd1b10d8245dafb4aa78bd459ea546464fd0faa0", "minutes": 3.22 },
+        { "id": 48538255502, "attempt": 1, "event": "push", "createdAt": "2026-12-10T11:43:26Z", "commit": "b5cdbc463b4b45680bad4fec214bf58ccad2323d", "minutes": 14.65 },
+        { "id": 47927835152, "attempt": 1, "event": "push", "createdAt": "2026-12-07T21:52:48Z", "commit": "ec57b8ff4b6e9ae7f2de1f71968648c99b252130", "minutes": 7.05 },
+        { "id": 47877249207, "attempt": 1, "event": "push", "createdAt": "2026-12-07T17:19:02Z", "commit": "106789f4e49e3222bd28f175b8551920a6284964", "minutes": 13.95 },
+        { "id": 47836423335, "attempt": 1, "event": "push", "createdAt": "2026-12-07T13:58:25Z", "commit": "ce9bb3438380461b50be7180bde7d96267aa5533", "minutes": 4.17 }
+      ]
+    },
+    "greenRate": {
+      "status": "OBSERVED",
+      "workflow": ".github/workflows/runtime_build_and_test.yml",
+      "successful": 95,
+      "completed": 102,
+      "percent": 93.1,
+      "windowStart": "2026-09-23",
+      "windowEnd": "2026-12-21",
+      "source": "https://api.github.com/repos/react/react/actions/workflows/106946368/runs?branch=main&event=push&created=2026-09-23T00:00:00Z..2026-12-21T23:59:59Z",
+      "date": "2026-12-22"
+    },
+    "mergedPullRequests": {
+      "status": "OBSERVED",
+      "value": 673,
+      "method": "GitHub search count of pull requests merged on or after 2025-12-22",
+      "source": "https://api.github.com/search/issues?q=repo:react/react+is:pr+is:merged+merged:>=2025-12-22",
+      "date": "2026-12-22"
+    }
+  },
+  "alternates": [
+    "babel/babel"
+  ],
+  "swap": {
+    "replaces": "prettier/prettier",
+    "failedCriterion": "green-rate",
+    "evidence": {
+      "status": "OBSERVED",
+      "value": 59.0,
+      "method": "203 successful of 344 completed runs of .github/workflows/prod-test.yml on default-branch pushes, 2026-09-23 to 2026-12-21",
+      "source": "https://api.github.com/repos/prettier/prettier/actions/workflows/439700/runs?branch=main&event=push&created=2026-09-23T00:00:00Z..2026-12-21T23:59:59Z",
+      "date": "2026-12-22"
+    },
+    "untouched": {
+      "result": "untouched",
+      "searches": [
+        {
+          "scope": "tracked files at e76a5a328ab7b1c9c348a509d047ac099544ea86",
+          "query": "git grep -ilF react/react",
+          "date": "2026-12-22",
+          "matches": []
+        },
+        {
+          "scope": "every blob, commit message and tag in the Corvint object store, 131594 objects, reachable or not",
+          "query": "react/react with /, __, --, %2F or : between owner and name, any case",
+          "date": "2026-12-22",
+          "matches": []
+        },
+        {
+          "scope": "every blob, commit message and tag in the Corvint object store, 131594 objects, reachable or not",
+          "query": "facebook/react with /, __, --, %2F or : between owner and name, any case",
+          "date": "2026-12-22",
+          "matches": [
+            {
+              "path": "unreferenced blob 7b139545c8c5db3c6749a367512a3aa8a6c1b3b0",
+              "kind": "candidate-mention"
+            }
+          ]
+        }
+      ]
+    }
+  },
+  "notes": [
+    "Replaces prettier/prettier. 138 of its 344 completed runs were cancelled and 3 failed; PRR-V1-001 divides by completed runs, so cancelled runs count against it. Without them it would be 203 of 206.",
+    "The 20 runs took 3.07 to 14.65 minutes. Run 50903101658 is at the pin; the others are on older commits of the default branch. The jobs of one run add up to a median of 252.7 minutes. An earlier version of this manifest recorded 6.4 minutes, the sum of five shards of one variant.",
+    "babel/babel measured 155 of 203 runs green and fails the rule. stylelint/stylelint passes the counts but does not run Jest.",
+    "The repository was named facebook/react before. That name occurs in one unreferenced object, a copy of npm registry metadata for the ctx7 package whose sample commands mention it.",
+    "The untouched search covers the local Corvint object store, which includes unpublished development history from 2026-09-18. History outside that store was not read (NOT_OBSERVED)."
+  ]
+}

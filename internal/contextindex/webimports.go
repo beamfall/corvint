@@ -582,6 +582,10 @@ func webEndsMember(tokens []webLineToken, j int) bool {
 	return false
 }
 
+func webIsWord(token webToken, text string) bool {
+	return token.kind == webWord && token.text == text
+}
+
 func webIsPunct(token webToken, text string) bool {
 	return token.kind == webPunct && token.text == text
 }
@@ -626,8 +630,8 @@ type webLexer struct {
 	// previous is the last token next yielded, the zero punctuation at the
 	// start of the text; it decides whether a `/` may open a regex.
 	previous webToken
-	// start is the offset of the last token scan yielded; only the class
-	// member walk reads it, to place each token on its line.
+	// start is the offset of the last token scan yielded; the class member
+	// walk and the import evidence read it, to place a token on its line.
 	start int
 	// unterminated names the construct the file ended inside, empty when the
 	// scan completed. It is the refusal the caller files in Index.Unparsed.
@@ -636,6 +640,13 @@ type webLexer struct {
 	// without the closing `}`, with the offset just past it, each template
 	// ahead of its own substitutions (NGI-V0-065). Only the registry dialect's call-site reader sets it.
 	substitutions *[]webPlacedToken
+	// calls, when set, receives every token at any nesting. Only the import evidence sets it.
+	calls *webCallReader
+	// regexFailed marks, by offset from regexStart, the scanner states of the current line from
+	// which no regex closes, so each is read once; regexWork counts the characters read.
+	regexFailed []byte
+	regexStart  int
+	regexWork   int
 }
 
 // webPlacedToken is a token and the offset just past it.
@@ -648,6 +659,9 @@ type webPlacedToken struct {
 func (lexer *webLexer) next() (webToken, bool) {
 	token, ok := lexer.scan()
 	lexer.previous = token
+	if ok && lexer.calls != nil {
+		lexer.calls.read(token, lexer.start)
+	}
 	return token, ok
 }
 
@@ -792,7 +806,7 @@ func (lexer *webLexer) readRegex() bool {
 	if !strings.Contains(webRegexOpeners, lexer.previous.text) {
 		return false
 	}
-	end, ok := webRegexBodyEnd(lexer.text, lexer.position+1)
+	end, ok := lexer.regexBodyEnd(lexer.position + 1)
 	if !ok {
 		return false
 	}
@@ -801,30 +815,71 @@ func (lexer *webLexer) readRegex() bool {
 	return true
 }
 
-// webRegexBodyEnd returns the offset just past the `/` that closes a regular
+// webRegexState is where in a regular-expression body a scan stands. As a bit it marks the offset
+// a scan of that state failed from.
+type webRegexState byte
+
+const (
+	webRegexEscaped webRegexState = 1 << iota
+	webRegexInClass
+)
+
+// regexBodyEnd returns the offset just past the `/` that closes a regular
 // expression body starting at `position`: an escaped character and a `/`
 // inside a `[...]` class do not close it, and a line terminator refuses it.
-func webRegexBodyEnd(text string, position int) (int, bool) {
-	escaped, inClass := false, false
-	for position < len(text) {
-		character, width := utf8.DecodeRuneInString(text[position:])
+//
+// A refused scan reads to the end of its line, and a line may hold one opener
+// per character, so each refused scan marks the states it passed: a later scan
+// that reaches one of them is refused there (DCP-V1-864, proposed).
+func (lexer *webLexer) regexBodyEnd(position int) (int, bool) {
+	stop, closed := lexer.scanRegex(position, false)
+	if closed {
+		return stop, true
+	}
+	if end := lexer.regexStart + len(lexer.regexFailed); position >= end || position < lexer.regexStart {
+		lexer.regexStart = position
+		lexer.regexFailed = append(lexer.regexFailed[:0], make([]byte, stop-position)...)
+	}
+	lexer.scanRegex(position, true)
+	return 0, false
+}
+
+// scanRegex reads a regular-expression body from position until it closes, its line ends or it
+// reaches a state already marked as failed, marking each state it leaves when mark is set. It
+// returns where it stopped and whether the body closed there.
+func (lexer *webLexer) scanRegex(position int, mark bool) (int, bool) {
+	var state webRegexState
+	for position < len(lexer.text) {
+		if at := position - lexer.regexStart; at >= 0 && at < len(lexer.regexFailed) {
+			if lexer.regexFailed[at]&(1<<state) != 0 {
+				return position, false
+			}
+			if mark {
+				lexer.regexFailed[at] |= 1 << state
+			}
+		}
+		lexer.regexWork++
+		character, width := utf8.DecodeRuneInString(lexer.text[position:])
+		if strings.ContainsRune(lineCommentTerminators, character) {
+			return position, false
+		}
 		position += width
 		switch {
-		case strings.ContainsRune(lineCommentTerminators, character):
-			return 0, false
-		case escaped:
-			escaped = false
+		case state&webRegexEscaped != 0:
+			state &^= webRegexEscaped
 		case character == '\\':
-			escaped = true
-		case inClass:
-			inClass = character != ']'
+			state |= webRegexEscaped
+		case state&webRegexInClass != 0:
+			if character == ']' {
+				state = 0
+			}
 		case character == '[':
-			inClass = true
+			state = webRegexInClass
 		case character == '/':
 			return position, true
 		}
 	}
-	return 0, false
+	return position, false
 }
 
 // skipSubstitution consumes a `${...}` body through its closing `}`. The body
@@ -833,6 +888,9 @@ func webRegexBodyEnd(text string, position int) (int, bool) {
 // and only unbalanced `}` punctuation closes it. Ending the input inside the
 // body leaves the enclosing template to report itself unterminated.
 func (lexer *webLexer) skipSubstitution() {
+	if lexer.calls != nil {
+		defer lexer.calls.nest()()
+	}
 	depth := 1
 	for {
 		// A nested template appends its own substitution tokens while it is
@@ -921,7 +979,7 @@ func webClauseToken(token webToken) bool {
 // string after `from`, directly after `import`, and inside `import(`.
 func webImports(text string) (map[string]struct{}, string) {
 	result := make(map[string]struct{})
-	unterminated := walkWebImports(text, func(specifier string, _ bool) {
+	unterminated := walkWebImports(text, func(specifier string, _ bool, _ int) {
 		result[specifier] = struct{}{}
 	})
 	return result, unterminated
@@ -935,7 +993,7 @@ func webImports(text string) (map[string]struct{}, string) {
 // second result is the unterminated-construct reason webImports reports.
 func WebImportKinds(text string) (map[string]bool, string) {
 	result := make(map[string]bool)
-	unterminated := walkWebImports(text, func(specifier string, typeOnly bool) {
+	unterminated := walkWebImports(text, func(specifier string, typeOnly bool, _ int) {
 		if previous, seen := result[specifier]; seen {
 			result[specifier] = previous && typeOnly
 			return
@@ -945,26 +1003,41 @@ func WebImportKinds(text string) (map[string]bool, string) {
 	return result, unterminated
 }
 
-// walkWebImports visits each specifier-carrying statement in source order.
-func walkWebImports(text string, visit func(specifier string, typeOnly bool)) string {
-	lexer := &webLexer{text: text}
+// walkWebImports visits each specifier-carrying statement in source order, with
+// the offset of the quoted specifier.
+func walkWebImports(text string, visit func(specifier string, typeOnly bool, offset int)) string {
+	return walkWebStatements(&webLexer{text: text}, visit)
+}
+
+func walkWebStatements(lexer *webLexer, visit func(specifier string, typeOnly bool, offset int)) string {
 	previous := webToken{}
-	for {
-		token, ok := lexer.next()
-		if !ok {
-			break
-		}
-		if token.kind != webWord || (previous.kind == webPunct && previous.text == ".") || (token.text != "import" && token.text != "export") {
+	token, ok := lexer.next()
+	for ok {
+		// this.import() and this.#import() are members.
+		if !webStatementWord(token) || webIsPunct(previous, ".") || webIsPunct(previous, "#") {
 			previous = token
+			token, ok = lexer.next()
 			continue
 		}
 		specifier, typeOnly, last := webSpecifier(lexer, token.text)
 		if specifier != "" {
-			visit(specifier, typeOnly)
+			// The specifier is the last token webSpecifier read.
+			visit(specifier, typeOnly, lexer.start)
+		}
+		if webStatementWord(last) {
+			// The statement ended at the keyword of the next one.
+			previous, token = webToken{}, last
+			continue
 		}
 		previous = last
+		token, ok = lexer.next()
 	}
 	return lexer.unterminated
+}
+
+// webStatementWord reports whether a token is a word that opens a module statement.
+func webStatementWord(token webToken) bool {
+	return webIsWord(token, "import") || webIsWord(token, "export")
 }
 
 // webSpecifier consumes one `import` or `export` statement's head and reports
@@ -978,29 +1051,37 @@ func walkWebImports(text string, visit func(specifier string, typeOnly bool)) st
 // type * from` are, while `import type from "x"` and `import type, { x } from
 // "x"` bind a value named type. Inline `import { type X }` stays a value edge,
 // which can only overstate a dependency, never hide one.
+//
+// A statement need not end in a semicolon, so outside its braces `import` or
+// `export` ends it unless `* as` makes the word a name: that word is the last
+// token, and opens the next statement. The `}` of a block the statement stands
+// in, `declare global { export {} }`, ends it too (DCP-V1-860, proposed).
 func webSpecifier(lexer *webLexer, keyword string) (string, bool, webToken) {
 	token, ok := lexer.next()
 	if !ok {
 		return "", false, webToken{}
 	}
 	if keyword == "import" {
-		// `import "x"` is the side-effect form; `import("x")` the dynamic one.
-		// A dynamic import whose argument is not a literal names no module the
-		// index can record, and contributes nothing rather than guessing.
+		// `import "x"` is the side-effect form.
 		if token.kind == webString {
 			return quotedSpecifier(token), false, token
 		}
-		if token.kind == webPunct && token.text == "(" {
+	}
+	typeOnly, first := false, true
+	depth, before, previous := 0, webToken{}, webToken{kind: webWord, text: keyword}
+	for {
+		// `import("x")` is the dynamic form, also in the braces an export opens:
+		// `export class A { static { import("x") } }`. One whose argument is not a
+		// literal names no module the index can record, and contributes nothing
+		// rather than guessing.
+		if webIsPunct(token, "(") && webIsWord(previous, "import") {
 			argument, present := lexer.next()
 			if !present {
 				return "", false, webToken{}
 			}
 			return quotedSpecifier(argument), false, argument
 		}
-	}
-	typeOnly, first := false, true
-	for {
-		if token.kind == webWord && token.text == "from" {
+		if webIsWord(token, "from") {
 			specifier, present := lexer.next()
 			if !present {
 				return "", false, webToken{}
@@ -1009,11 +1090,22 @@ func webSpecifier(lexer *webLexer, keyword string) (string, bool, webToken) {
 				return quotedSpecifier(specifier), typeOnly, specifier
 			}
 			// `import { from }`: a binding spelled from is a clause word.
-			token = specifier
+			before, previous, token = previous, token, specifier
 			continue
 		}
-		if !webClauseToken(token) {
+		// In braces, and after `* as`, a statement word or a quoted token is a
+		// name: `{ "a-b" as x }`, `* as "a-b"`.
+		name := depth > 0 || webIsPunct(before, "*") && webIsWord(previous, "as")
+		if !name && (webStatementWord(token) || webIsPunct(token, "}")) {
 			return "", false, token
+		}
+		if !(name && token.quoted) && !webClauseToken(token) {
+			return "", false, token
+		}
+		if webIsPunct(token, "{") {
+			depth++
+		} else if webIsPunct(token, "}") {
+			depth--
 		}
 		next, present := lexer.next()
 		if !present {
@@ -1023,7 +1115,7 @@ func webSpecifier(lexer *webLexer, keyword string) (string, bool, webToken) {
 			typeOnly = !(next.kind == webWord && next.text == "from") && !(next.kind == webPunct && (next.text == "," || next.text == "="))
 		}
 		first = false
-		token = next
+		before, previous, token = previous, token, next
 	}
 }
 

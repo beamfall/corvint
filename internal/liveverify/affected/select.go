@@ -662,7 +662,7 @@ func sharedPrefix(left, right []string) int {
 	return count
 }
 
-// seed maps every dirty path to the unit that declares it, and reports the
+// seed maps every dirty path to each unit that declares it, and reports the
 // paths that could not be mapped. A unit's witness is its smallest dirty
 // source path, else its smallest dirty test path, so a unit that propagates to
 // its dependents names a path that can reach them (AFP-V0-036).
@@ -672,8 +672,7 @@ func (graph *Graph) seed(dirty []string) (map[string]Witness, []Unknown) {
 	var packages map[string]string
 	fixtureClaims := map[string]bool{}
 	for _, path := range dirty {
-		id, owned := graph.owner[path]
-		if !owned {
+		if _, owned := graph.owner[path]; !owned {
 			if path == GatedRootLocatorsPath {
 				// TSP-V0-608: a bounded declaration edit seeds the packages
 				// whose entries changed; the path keeps its own
@@ -733,11 +732,13 @@ func (graph *Graph) seed(dirty []string) (map[string]Witness, []Unknown) {
 			unknown = append(unknown, graph.suiteInputCompanions(entry)...)
 			continue
 		}
-		kind := graph.witnessKind(id, path)
-		if existing, already := seeds[id]; already && (existing.Kind != WitnessDirectTest || kind != WitnessDirectSource) {
-			continue
+		for _, id := range graph.OwnersOf(path) {
+			kind := graph.witnessKind(id, path)
+			if existing, already := seeds[id]; already && (existing.Kind != WitnessDirectTest || kind != WitnessDirectSource) {
+				continue
+			}
+			seeds[id] = Witness{Kind: kind, DirtyPath: path, Via: []string{id}}
 		}
-		seeds[id] = Witness{Kind: kind, DirtyPath: path, Via: []string{id}}
 	}
 	return seeds, unknown
 }
@@ -926,6 +927,9 @@ func (graph *Graph) frontierUnknowns(reached map[string]Witness, narrowed, reads
 					if !reasons[entry] {
 						reasons[entry] = true
 						hints[entry] = hint
+						if readers := graph.frontierReadersBy[name][entry]; readers != "" {
+							hints[entry] += "; " + readers
+						}
 					}
 				}
 			}
@@ -1301,6 +1305,9 @@ func (graph *Graph) bearsOnUnowned(name, entry string, fixtures []string, unowne
 		return true
 	}
 	reason := fields[0] + ":" + fields[1]
+	if graph.labelledFrontier(name, entry) {
+		entry, fields = reason, fields[:2]
+	}
 	if graph.sourceBound[name][reason] {
 		if len(fields) == 2 {
 			// Source-only resolution proves a bare reason cannot bind a
@@ -1343,7 +1350,7 @@ func (graph *Graph) entryNamesAny(name, entry string, dirty []splitPath) bool {
 	for _, site := range sites {
 		file := graph.siteFile(site)
 		id, owned := graph.owner[file]
-		if !owned || graph.units[id].PathTokensBounded {
+		if !owned || len(graph.coOwners[file]) != 0 || graph.units[id].PathTokensBounded {
 			return true
 		}
 		tokens := graph.unitPathTokens(id)
@@ -1372,6 +1379,9 @@ func (graph *Graph) entryNamesAny(name, entry string, dirty []splitPath) bool {
 // or an ancestor configuration, as FrontierReach declares. Unknown sites,
 // driver inputs and unhosted fixtures retain the conservative floor.
 func (graph *Graph) unownedOutsideRunnerSite(name, entry string, unowned []splitPath) bool {
+	if graph.labelledFrontier(name, entry) {
+		return false
+	}
 	fields := strings.SplitN(entry, ":", 4)
 	if len(fields) < 3 || !graph.ancestorBound[name][fields[0]+":"+fields[1]] {
 		return false
@@ -1882,6 +1892,14 @@ func (graph *Graph) untested(id string) bool {
 		return rule(graph, id)
 	}
 	return !graph.testReach[id]
+}
+
+// unprovenTested reports a unit that is untested, or that a test reaches only
+// over an edge that proves no coverage: a launch edge, which rests on a name in
+// a string literal (AFP-V0-884), or an import of a shell file, which need not
+// check what the other file says (AFP-V0-788).
+func (graph *Graph) unprovenTested(id string) bool {
+	return graph.untested(id) || graph.testReach[id] && !graph.provenReach[id]
 }
 
 // traverse walks reverse dependency edges breadth-first from the seeds. Each

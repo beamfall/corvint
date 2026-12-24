@@ -4,6 +4,7 @@ package sessiontest
 
 import (
 	"bytes"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -60,6 +61,15 @@ func TestRVDV1004WatchReceipt(t *testing.T) {
 	}
 	if receipt.Invocations[0].Adapter != AdapterGo || receipt.Invocations[0].AdapterManifest != AdapterManifestProfile || receipt.Invocations[1].Exit != 1 {
 		t.Fatalf("invocations %+v", receipt.Invocations)
+	}
+	for index, want := range []Untested{{}, {}, {}} {
+		if got := receipt.Invocations[index].Untested; got == nil || !slices.Equal(got, want) {
+			t.Fatalf("invocation %d untested %#v, want %#v", index, got, want)
+		}
+	}
+	idle := ReadGoEvents(strings.NewReader(`{"Action":"pass","Package":"example.com/m/p","Elapsed":0.1}`+"\n"), &bytes.Buffer{})
+	if got := WatchReceipt(source, []WatchRun{{Package: "example.com/m/p", Events: idle}}, at, nil).Invocations[0].Untested; !slices.Equal(got, Untested{"go:example.com/m/p"}) {
+		t.Fatalf("a run without a test: untested %#v", got)
 	}
 	encoded, err := Encode(receipt)
 	if err != nil || !bytes.Contains(encoded, []byte(`"tool":"corvint watch"`)) {

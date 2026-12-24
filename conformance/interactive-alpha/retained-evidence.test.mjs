@@ -261,3 +261,46 @@ require('node:module').syncBuiltinESMExports();
   // The VSIX confinement check follows successful provider validation and precedes launching Code.
   assert.match(result.stderr, /Error: CORVINT_VSIX is not a file inside CORVINT_RELEASE_EXTRACTED_ROOT/);
 });
+
+test('a retained Playwright pass needs its attempts', () => {
+  const value = fixture('e2e', 'passed');
+  delete value.receipt.tests[0].attemptDetails;
+  assert.throws(() => decode(JSON.stringify(value)), /attempts/);
+});
+
+test('a known retained build needs its digest', () => {
+  const value = fixture('e2e', 'passed');
+  value.receipt.appBuildAtStart.digest = '';
+  value.receipt.appBuildAtPublish.digest = '';
+  assert.throws(() => decode(JSON.stringify(value)), /app build/);
+});
+
+test('malformed retained app builds are refused', () => {
+  const malformed = [
+    { digest: '', unknown: false },
+    { digest: 'not-a-digest', unknown: false },
+    { digest: 'a'.repeat(63), unknown: false },
+    { digest: 'A'.repeat(64), unknown: false },
+    { digest: 'not-a-digest', unknown: true, reason: 'source' },
+    { digest: 'a'.repeat(64) },
+    { digest: '' },
+  ];
+  for (const kind of ['unit', 'e2e']) {
+    for (const build of malformed) {
+      for (const field of ['appBuildAtStart', 'appBuildAtPublish']) {
+        const value = fixture(kind, 'passed');
+        value.receipt[field] = { ...build };
+        assert.throws(() => decode(JSON.stringify(value)), /invalid app build/);
+      }
+    }
+  }
+});
+
+test('a retained Vitest result can mark a malformed reporter duration', () => {
+  const value = fixture('unit', 'passed');
+  const observation = value.receipt.tests[0];
+  Object.assign(observation, { durationMs: 0, durationMissing: true, durationInvalid: true });
+  assert.equal(decode(JSON.stringify(value)).tests[0].state, 'passed');
+  delete observation.durationMissing;
+  assert.throws(() => decode(JSON.stringify(value)), /duration marker/);
+});

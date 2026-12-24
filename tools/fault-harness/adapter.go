@@ -14,6 +14,8 @@ import (
 	"slices"
 	"strings"
 	"time"
+
+	"github.com/Beamfall/corvint/internal/testid"
 )
 
 // refusal is a named, fail-closed stop. Its code is the stable token the spec
@@ -38,6 +40,25 @@ func refusalCode(err error) string {
 		return r.Code
 	}
 	return ""
+}
+
+// errLostOutcomes marks a run in which some tests reported outcomes and others
+// were lost: one file did not load, or the report is not whole. The lost tests
+// may hold a kill the plan does not select, so in a faulted run it is a failed
+// measurement and never a dropped case (FIH-V1-005).
+var errLostOutcomes = errors.New("part of the suite's outcomes is lost")
+
+func lostOutcomes(format string, args ...any) error {
+	return fmt.Errorf("%w: %w", errLostOutcomes, fmt.Errorf(format, args...))
+}
+
+// incomplete is the error of a run whose first defect is err: lost outcomes
+// when other tests did report, else a tree in which nothing ran.
+func incomplete(reported RunResult, err error) error {
+	if len(reported) == 0 || errors.Is(err, errLostOutcomes) {
+		return err
+	}
+	return lostOutcomes("%w", err)
 }
 
 // Outcome is one test's result in one run.
@@ -72,8 +93,8 @@ type Adapter interface {
 	DependentUnits(ctx context.Context, root string, paths []string) ([]string, error)
 }
 
-// runners lists the seven blocking runners of FIH-V1-008; Go and pytest
-// (PYR-V1-010) have adapters in this tree (task 6 builds the other five).
+// runners lists the seven blocking runners of FIH-V1-008. Every one but
+// playwright has an adapter in this tree.
 var runners = []string{"go", "vitest", "jest", "playwright", "pytest", "rspec", "minitest"}
 
 type adapterOptions struct {
@@ -81,6 +102,11 @@ type adapterOptions struct {
 	Pytest  []string      // argv prefix running pytest; default {"python", "-m", "pytest"}
 	Scope   []string      // packages of a whole-suite run; default {"./..."}
 	Timeout time.Duration // wall bound per adapter command
+
+	// Argv prefixes of the JavaScript and Ruby runners; the defaults are
+	// defaultVitest, defaultJest, defaultRSpec and defaultMinitest.
+	Vitest, Jest, RSpec, Minitest []string
+	MinitestScope                 []string // files of a whole minitest run; default all (inScope)
 }
 
 func adapterFor(runner string, opt adapterOptions) (Adapter, error) {
@@ -103,11 +129,52 @@ func adapterFor(runner string, opt adapterOptions) (Adapter, error) {
 			a.timeout = 30 * time.Minute
 		}
 		return a, nil
+	case testid.Vitest:
+		return jestShapeAdapter{runner: runner, full: argvOr(opt.Vitest, defaultVitest), timeout: timeoutOr(opt.Timeout)}, nil
+	case testid.Jest:
+		return jestShapeAdapter{runner: runner, full: argvOr(opt.Jest, defaultJest), timeout: timeoutOr(opt.Timeout)}, nil
+	case testid.RSpec:
+		return rspecAdapter{rspec: argvOr(opt.RSpec, defaultRSpec), timeout: timeoutOr(opt.Timeout)}, nil
+	case testid.Minitest:
+		return minitestAdapter{ruby: argvOr(opt.Minitest, defaultMinitest), scope: opt.MinitestScope, timeout: timeoutOr(opt.Timeout)}, nil
 	}
 	if slices.Contains(runners, runner) {
 		return nil, refuse("runner-adapter-missing", "runner %q has no adapter in this build", runner)
 	}
 	return nil, refuse("runner-adapter-missing", "unknown runner %q", runner)
+}
+
+// runnerArgv is the argv prefix adapterFor's adapter runs the suite with.
+func runnerArgv(runner string, opt adapterOptions) []string {
+	switch runner {
+	case "go":
+		return argvOr(opt.GoTest, []string{"go", "test"})
+	case "pytest":
+		return argvOr(opt.Pytest, []string{"python", "-m", "pytest"})
+	case testid.Vitest:
+		return argvOr(opt.Vitest, defaultVitest)
+	case testid.Jest:
+		return argvOr(opt.Jest, defaultJest)
+	case testid.RSpec:
+		return argvOr(opt.RSpec, defaultRSpec)
+	case testid.Minitest:
+		return argvOr(opt.Minitest, defaultMinitest)
+	}
+	return nil
+}
+
+func argvOr(argv, fallback []string) []string {
+	if len(argv) == 0 {
+		return slices.Clone(fallback)
+	}
+	return argv
+}
+
+func timeoutOr(timeout time.Duration) time.Duration {
+	if timeout <= 0 {
+		return 30 * time.Minute
+	}
+	return timeout
 }
 
 // selects reports whether a plan executes test id (`UNIT#NAME`).

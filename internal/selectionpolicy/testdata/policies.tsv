@@ -1,0 +1,25 @@
+no-misses	allows	{"profile":"corvint-selection-policy/0"}
+rate	allows	{"profile":"corvint-selection-policy/0","samplingRate":"0.1"}
+jest-miss	allows	{"profile":"corvint-selection-policy/0","misses":[{"id":"m1","runner":"jest","test":"internal/a","base":"1111111111111111111111111111111111111111","head":"2222222222222222222222222222222222222222","evidence":"run 1","reason":"left out"}]}
+go-miss	blocks	{"profile":"corvint-selection-policy/0","misses":[{"id":"m1","runner":"go","test":"internal/a","base":"1111111111111111111111111111111111111111","head":"2222222222222222222222222222222222222222","evidence":"run 1","reason":"left out"}]}
+go-miss-second	blocks	{"profile":"corvint-selection-policy/0","misses":[{"id":"m2","runner":"jest","test":"internal/a","base":"1111111111111111111111111111111111111111","head":"2222222222222222222222222222222222222222","evidence":"run 1","reason":"left out"},{"id":"m1","runner":"go","test":"internal/a","base":"1111111111111111111111111111111111111111","head":"2222222222222222222222222222222222222222","evidence":"run 1","reason":"left out"}]}
+empty	unreadable	@EMPTY@
+open-object	unreadable	{
+array	unreadable	[]
+no-profile	unreadable	{"misses":[]}
+other-profile	unreadable	{"profile":"corvint-selection-policy/1"}
+unknown-member	unreadable	{"profile":"corvint-selection-policy/0","mises":[]}
+member-in-other-case	unreadable	{"profile":"corvint-selection-policy/0","Misses":[]}
+repeated-member	unreadable	{"profile":"corvint-selection-policy/0","misses":[{"id":"m1","runner":"go","test":"internal/a","base":"1111111111111111111111111111111111111111","head":"2222222222222222222222222222222222222222","evidence":"run 1","reason":"left out"}],"misses":[]}
+trailing-data	unreadable	{"profile":"corvint-selection-policy/0","misses":[]}{}
+numeric-rate	unreadable	{"profile":"corvint-selection-policy/0","samplingRate":0.1}
+numeric-rate-exponent	unreadable	{"profile":"corvint-selection-policy/0","samplingRate":0.5e9}
+rate-above-one	unreadable	{"profile":"corvint-selection-policy/0","samplingRate":"1.1"}
+unknown-runner	unreadable	{"profile":"corvint-selection-policy/0","misses":[{"id":"m1","runner":"cypress","test":"internal/a","base":"1111111111111111111111111111111111111111","head":"2222222222222222222222222222222222222222","evidence":"run 1","reason":"left out"}]}
+bad-id	unreadable	{"profile":"corvint-selection-policy/0","misses":[{"id":"M 1","runner":"go","test":"internal/a","base":"1111111111111111111111111111111111111111","head":"2222222222222222222222222222222222222222","evidence":"run 1","reason":"left out"}]}
+repeated-id	unreadable	{"profile":"corvint-selection-policy/0","misses":[{"id":"m1","runner":"jest","test":"internal/a","base":"1111111111111111111111111111111111111111","head":"2222222222222222222222222222222222222222","evidence":"run 1","reason":"left out"},{"id":"m1","runner":"jest","test":"internal/a","base":"1111111111111111111111111111111111111111","head":"2222222222222222222222222222222222222222","evidence":"run 1","reason":"left out"}]}
+short-base	unreadable	{"profile":"corvint-selection-policy/0","misses":[{"id":"m1","runner":"jest","test":"internal/a","base":"1111111","head":"2222222222222222222222222222222222222222","evidence":"run 1","reason":"left out"}]}
+jest-miss-with-two-members	unreadable	{"profile":"corvint-selection-policy/0","misses":[{"id":"m1","runner":"jest"}]}
+unknown-miss-member	unreadable	{"profile":"corvint-selection-policy/0","misses":[{"id":"m1","runner":"jest","test":"internal/a","base":"1111111111111111111111111111111111111111","head":"2222222222222222222222222222222222222222","evidence":"run 1","reason":"left out","extra":"x"}]}
+too-many-misses	unreadable	{"profile":"corvint-selection-policy/0","misses":[@MISSES@]}
+too-large	unreadable	{"profile":"corvint-selection-policy/0","misses":[]}@SPACES@

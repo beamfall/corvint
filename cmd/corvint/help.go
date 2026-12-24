@@ -212,7 +212,7 @@ func topicText(topic string) string {
 	case "cem":
 		return cemHelp
 	case "review":
-		return repositoryGuidanceHelp
+		return reviewCheckHelp
 	case "affected":
 		return affectedHelp
 	case "flows":
@@ -221,8 +221,12 @@ func topicText(topic string) string {
 		return howHelp
 	case "mcp":
 		return mcpHelp
+	case "agent":
+		return agentHelp
 	case "test":
 		return testHelp
+	case "ci":
+		return ciHelp
 	case "tests":
 		return testsHelp
 	case "watch":
@@ -268,19 +272,21 @@ Commands:
     cem  Change Evidence Map tool
   Experimental, context and review:
     instructions  instruction load set of a tracked file (IID-V0)
-    review  change review: affected plan and branch overlap (RGV-V0)
+    review  evidence check of a change (RVE-V1)
     docs  source-derived documentation (SDD-V0)
     flows  application flows and assertions (AFU-V0)
     how  how do I GOAL: alias of flows appmap how (CMS-V0)
   Experimental, tests:
     test  affected tests (STR-V0)
-    tests  setup, lint, duplicates (TSA-V0)
+    tests  setup, env, citations (TSA-V0)
     watch  rerun the tests a save can affect (LPCV-V0)
     line-evidence  refresh private line evidence (LEV-V1)
     inventory  refresh the committed test inventory (TIV-V1)
+    ci         plan CI test jobs once and report on them (GHA-V1)
     test-evidence  read retained test dependencies (RSP-V0)
   Experimental, agent hosts and local records:
     mcp  local read-only stdio MCP server (MCPV0)
+    agent  hooks, manifest and doctor of the agent packages (AGT-V1)
 
 Global options:
   --root PATH  Repository root (default: current directory).
@@ -372,6 +378,14 @@ line-evidence-unqualified: no runner has an admitted FIH record. Without a store
 the existing file-level plan is unchanged. The opt-in --selection-profile
 e2e-line-experimental is experimental and only adds or ranks E2E tests.
 Example: corvint affected --selection-profile e2e-line-experimental --format text
+
+CORVINT_SELECTION=full makes the plan's scope UNKNOWN with the unknown
+kill-switch and the verdict full, so its reader runs every test;
+full:RUNNER[,RUNNER] does the same to each named runner's part of the verdict,
+and corvint affected jobs runs every declared job under either. Any other
+non-empty value, a different case or a stray space included, exits 2 with
+kill-switch-value-unknown and prints no plan (NMS-V1-008).
+Example: CORVINT_SELECTION=full corvint affected --base FULL_COMMIT_ID
 
 The command reads the Git worktree status, builds the multi-language unit graph
 from source text, and writes one affected-plan/1 document to stdout: the
@@ -543,7 +557,7 @@ Example: corvint affected --base FULL_SHA --accept-stale-binary.
 --fail-fast-order (experimental, AFP-V0-2487; JSON plan only, not with --full,
 --summary, --by-path, --format text or --playwright-config) adds an order
 member: the selected units that a local corvint test receipt in the Git
-directory (corvint/test-run.json, corvint/test-run.N.json) records as FAIL,
+directory (corvint/test-run[.RUNNER][.N].json) records as FAIL,
 BUILD_FAILED or TIMED_OUT come first, each group in plan order. The key, each
 receipt read with its sha256, and OBSERVED or NOT_OBSERVED are disclosed. The
 selection and every other member are unchanged; without the flag no receipt
@@ -1188,25 +1202,46 @@ func rootPreambleValue(arguments []string, index int) bool {
 	return index < len(arguments) && (arguments[index] == "--" || !argparseOptionLike(arguments[index]))
 }
 
-const repositoryGuidanceHelp = `Experimental change review: affected plan and local branch overlap.
+const reviewCheckHelp = `Check that recorded evidence covers a change (preview, advisory).
 
 Usage:
-  corvint [--root PATH] review --base FULL_COMMIT_ID [--max-refs N]
+  corvint [--root PATH] review --base FULL_COMMIT_ID [--ticket ID]
+          [--receipt FILE ...] [--docs-check FILE]
 
-Read-only; needs a clean HEAD (any dirt refuses). Review composes advisory
-affected advice and local refs/heads overlap hints; max-refs is 1..32.
-review.affected is the compact affected-plan/1 document; review.affectedFull
-names the argv that prints the full affected-plan/0 plan and that plan's digest.
-A corvint binary built from Go source that differs from this checkout's HEAD
-(self-binary-stale) makes review exit 2 with a fix: line, as corvint affected
-does; an unverified binary is named in review.affected and in unknown.
-Missing sources and bounded branch paths remain unknown. No scripts or tests
-execute. No index, trace or observation ledger is written. CEM, OCM, frontier
-and mandatory test obligations remain open. The inferred features, overview
-and feature commands are removed (decision 0597).
-review reads one repository: --workspace FILE, or a discovered
---root/.corvint/workspace.json without --no-workspace, refuses as
-workspace-unsupported naming the ignored aliases.
+Recomputes the affected plan of BASE..HEAD and prints one
+corvint-review-check/0 body: what the plan selects and the evidence does not
+show passed on the head tree. It runs no test, writes nothing and changes no
+plan or selection.
+
+--receipt FILE     a corvint-test-run/0 receipt; repeat it for each shard or
+                   runner. Without it every default receipt that corvint test
+                   left in this worktree's Git directory is read. With it the
+                   body names a default receipt left out that failed, cannot
+                   be read or is newer.
+--ticket ID        also list the acceptance criteria of .taskman/tickets/ID.json
+                   that have no recorded evidence. Evidence counts for a
+                   criterion only when it names it, as in "criterion 2".
+--docs-check FILE  also list the stale documents of a saved
+                   "corvint docs check" output for this revision.
+
+Finding kinds: selected-not-run, untested-variation, unassigned-e2e,
+criterion-without-evidence and stale-docs. stale-docs is advisory and never
+changes the verdict.
+
+Verdicts:
+  CLEAN       every input was observed and nothing is missing (exit 0)
+  FINDINGS    every input was observed and something is missing (exit 1)
+  INCOMPLETE  an input was not observed or the plan is not bounded (exit 3)
+A refusal is a typed error on stderr with no body (exit 2).
+
+Evidence that is missing, unreadable, incomplete or from another tree never
+counts as a pass, and neither does a run that a setting of the caller's
+environment, such as GOFLAGS, may have narrowed. Files that Git ignores are not
+checked; the receipts input says so. No release-blocking gate may require this command. It needs
+a clean HEAD and refuses a corvint binary built from other Go source than this
+checkout (self-binary-stale). review reads one repository: --workspace FILE,
+or a discovered --root/.corvint/workspace.json without --no-workspace, refuses
+as workspace-unsupported.
 `
 
 const breakageHelp = `Inspect an experimental declared cross-repository API relationship map.

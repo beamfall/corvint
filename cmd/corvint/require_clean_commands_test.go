@@ -26,6 +26,7 @@ var requireCleanRefusalForms = map[string]struct {
 }{
 	"init": {args: []string{"init"}}, "adopt": {args: []string{"adopt"}},
 	"mcp":           {args: []string{"mcp"}, noRoot: true},
+	"agent":         {args: []string{"agent", "manifest"}},
 	"context":       {args: []string{"context", "--path", "main.go"}},
 	"index":         {args: []string{"index"}},
 	"instructions":  {args: []string{"instructions", "--subject", "main.go", "--host", "codex", "--host-version", "0.153.2", "--cwd", ".", "--profile", "default"}},
@@ -38,6 +39,7 @@ var requireCleanRefusalForms = map[string]struct {
 	"test":          {args: []string{"test", "--base", "HEAD", "--dry-run"}},
 	"tests":         {args: []string{"tests", "unselected"}},
 	"watch":         {args: []string{"watch", "--index", "missing.idx", "--once", "--dry-run"}},
+	"ci":            {args: []string{"ci", "summary", "--plan", "missing.json", "--plan-digest", "sha256:0"}},
 	// An unknown runner stops refresh before it lists or writes anything.
 	"inventory":     {args: []string{"inventory", "refresh", "--runner", "cobol"}},
 	"line-evidence": {args: []string{"line-evidence", "refresh", "--runner", "cobol"}},

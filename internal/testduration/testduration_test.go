@@ -82,3 +82,29 @@ func TestPTDV1009CostFigureUsesOnlyMeasured(t *testing.T) {
 		t.Fatalf("a figure with no measured full suite is complete: %+v", empty)
 	}
 }
+
+func TestRawMillisecondsPreservedWithoutChangingRoundedValue(t *testing.T) {
+	for _, c := range []struct {
+		name    string
+		got     Measure
+		wantMs  *int64
+		wantRaw float64
+		invalid bool
+	}{
+		{"sub-millisecond vitest", FromMilliseconds(0.45, SourceVitest), ms(0), 0.45, false},
+		{"half-millisecond jest", FromMilliseconds(0.5, SourceJest), ms(1), 0.5, false},
+		{"sub-millisecond pytest seconds", FromSeconds(0.00045, SourcePytest), ms(0), 0.45, false},
+		{"half-millisecond pytest text", FromSecondsText("0.0005", SourcePytest), ms(1), 0.5, false},
+		{"negative zero", FromMilliseconds(math.Copysign(0, -1), SourceVitest), ms(0), 0, false},
+		{"negative invalid", FromMilliseconds(-0.5, SourceVitest), nil, 0, true},
+		{"NaN invalid", FromMilliseconds(math.NaN(), SourceVitest), nil, 0, true},
+		{"Inf invalid", FromSeconds(math.Inf(1), SourcePytest), nil, 0, true},
+		{"text invalid", FromSecondsText("fast", SourcePytest), nil, 0, true},
+		{"missing", Missing(), nil, 0, false},
+	} {
+		if (c.got.Milliseconds == nil) != (c.wantMs == nil) || (c.wantMs != nil && *c.got.Milliseconds != *c.wantMs) ||
+			c.got.RawMilliseconds != c.wantRaw || math.Signbit(c.got.RawMilliseconds) || c.got.Invalid != c.invalid {
+			t.Errorf("%s: %+v", c.name, c.got)
+		}
+	}
+}

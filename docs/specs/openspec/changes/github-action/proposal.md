@@ -18,7 +18,7 @@ Owner answers this comes from: answer 6, answer 16, G10, G15a, G15b, G16, G17, G
 G27, and the owner instruction after G15 ("we want to make sure we have a world class and full
 corvint integrated CI with github actions as well"); owner decisions R1, R2, R4, R7, R13, R14, R22,
 R23, R24, R25 and R31 (2026-11-09)
-Intent status: proposed (written 2026-11-09; only the owner can accept it)
+Intent status: accepted by the owner on 2026-12-22 (written 2026-11-09; logged `owner`)
 Delivery status: not-started
 Written before dispatch: yes. No lane has been started.
 

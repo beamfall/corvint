@@ -42,6 +42,22 @@
       "reason": "generated help snapshot (AZU-V0-002), read by tools/linecov TestCommandTreeSnapshot; enclosing-package, literal, declared and unbounded readers remain selected"
     },
     {
+      "path": "tools/narrowing-measure/bar.json",
+      "reason": "committed proposed narrowing bar (NMS-V1-005), read by narrowing-measure and by TestNMSV1005ProposedBarIsRefused; no build executes it; enclosing-package, literal, declared and unbounded readers remain selected"
+    },
+    {
+      "path": "tools/narrowing-measure/bar.json.sha256",
+      "reason": "committed SHA-256 of the proposed narrowing bar (NMS-V1-005), read by TestNMSV1005ProposedBarIsRefused; no build executes it; enclosing-package, literal, declared and unbounded readers remain selected"
+    },
+    {
+      "path": "tools/narrowing-measure/testdata/pytest-8.4.2.xml",
+      "reason": "captured pytest 8.4.2 JUnit report (AZU-V0-002, V1-5828), read by the tools/narrowing-measure tests; no build executes it; enclosing-package, literal, declared and unbounded readers remain selected"
+    },
+    {
+      "path": "tools/narrowing-measure/testdata/vitest-4.1.12.json",
+      "reason": "captured Vitest 4.1.12 JSON report (AZU-V0-002, V1-5828), read by the tools/narrowing-measure tests; no build executes it; enclosing-package, literal, declared and unbounded readers remain selected"
+    },
+    {
       "path": "tools/str-parity/testdata/local-default.txt",
       "reason": "captured local dry-run text output (AZU-V0-002, STR-V0-7313), replayed by tools/str-parity TestMain; no build executes it; enclosing-package, literal, declared and unbounded readers remain selected"
     },

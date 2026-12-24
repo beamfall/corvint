@@ -46,7 +46,7 @@ trap 'exit 143' TERM
 # ASD-V0-2371 (V1-4350): fixtures that inherit TMPDIR write under $tmp, never the caller's TMPDIR.
 mkdir "$tmp/tmpdir" || exit 1
 export TMPDIR=$tmp/tmpdir XDG_CACHE_HOME=$tmp/xdg
-unset CORVINT_GOCACHE GOCACHE GOTMPDIR
+unset CORVINT_GOCACHE GOCACHE GOTMPDIR GO_TEST_P
 # Shared fixture helpers are available even when their former first test is not selected.
 g() { git -c user.name=t -c user.email=t@example.invalid -c init.defaultBranch=main "$@"; }
 busy() { perl -MFcntl=:flock -e 'open(my $f, ">>", $ARGV[0]) or exit 2; exit(flock($f, LOCK_EX | LOCK_NB) ? 1 : 0)' "$1"; }
@@ -424,7 +424,7 @@ chmod +x "$heavy" || exit 1
 export heavy
 if [[ " $selected_groups " == *' all '* || " $selected_groups " == *' policy '* || " $selected_groups " == *' admission '* ]]; then
 pol=$tmp/policy
-mkdir -p "$pol/bin" && printf '#!/bin/sh\nexit 0\n' > "$pol/bin/go" &&
+mkdir -p "$pol/bin" && printf '#!/bin/sh\n[ "$1" = run ] && [ -z "$STUB_GO_SILENT" ] && exec %s "$@"\nexit 0\n' "$(command -v go)" > "$pol/bin/go" &&
   printf '#!/bin/sh\nl=$STUB_LOAD\n[ -n "$STUB_LOAD_HELD" ] && [ -s "$STUB_LOAD_SLOT" ] && l=$STUB_LOAD_HELD\n[ "$2" = vm.loadavg ] && printf "{ %%s 1.00 1.00 }\\n" "$l"\n' > "$pol/bin/sysctl" &&
   printf '#!/bin/sh\n[ -n "$STUB_CPUS" ] && { echo "$STUB_CPUS"; exit 0; }\nexec %s "$@"\n' "$(command -v getconf)" > "$pol/bin/getconf" &&
   chmod +x "$pol/bin/go" "$pol/bin/sysctl" "$pol/bin/getconf" || fail "policy fixture setup failed"
@@ -607,6 +607,29 @@ got=$(GOENV=$tmp/empty-go.env HEAVY_SLOTS=2 HEAVY_P=3 GOFLAGS= "$heavy" sh -c 'p
 [[ $got == -p=3 ]] || fail "heavy.sh GOFLAGS=$got, want -p=3"
 got=$(HEAVY_SLOTS=2 HEAVY_P=3 GOFLAGS='-p=1 -mod=mod' "$heavy" sh -c 'printf %s "$GOFLAGS"' 2> /dev/null)
 [[ $got == '-p=1 -mod=mod' ]] || fail "heavy.sh overrode an explicit GOFLAGS -p: $got"
+# GOC-V0-095 (V1-5815): GO_TEST_P is the exported -p when HEAVY_P is unset, capped at the CPU count,
+# and leaves GOMAXPROCS at the slot share; HEAVY_P and an explicit GOFLAGS -p win; --admit-only
+# ignores it, because a gate-ledger key binds the admitted GOFLAGS; a malformed value is refused.
+go_test_p() { # ARGS: the "GOFLAGS GOMAXPROCS" a command under heavy.sh saw
+  env -u GOMAXPROCS GOENV="$tmp/empty-go.env" HEAVY_SLOTS=1 "$@" 2> /dev/null
+}
+saw='printf "%s %s" "$GOFLAGS" "$GOMAXPROCS"'
+share=$(go_test_p GOFLAGS= "$heavy" sh -c "$saw")
+cpus=${share##* }
+[[ $share == "-p=$cpus $cpus" ]] || fail "heavy.sh default bound: $share"
+got=$(go_test_p GOFLAGS= GO_TEST_P=1 "$heavy" sh -c "$saw")
+[[ $got == "-p=1 $cpus" ]] || fail "heavy.sh ignored GO_TEST_P: $got, want -p=1 $cpus"
+got=$(go_test_p GOFLAGS= GO_TEST_P=9999 "$heavy" sh -c "$saw")
+[[ $got == "-p=$cpus $cpus" ]] || fail "heavy.sh did not cap GO_TEST_P at the CPU count: $got"
+got=$(go_test_p GOFLAGS= GO_TEST_P=2 HEAVY_P=1 "$heavy" sh -c "$saw")
+[[ $got == '-p=1 1' ]] || fail "GO_TEST_P overrode HEAVY_P: $got"
+got=$(go_test_p GOFLAGS=-p=3 GO_TEST_P=1 "$heavy" sh -c "$saw")
+[[ $got == "-p=3 $cpus" ]] || fail "GO_TEST_P overrode an explicit GOFLAGS -p: $got"
+got=$(go_test_p GOFLAGS= GO_TEST_P=1 "$heavy" --admit-only sh -c "$saw")
+[[ $got == "$share" ]] || fail "GO_TEST_P reached an --admit-only command: $got, want $share"
+GO_TEST_P=0 "$heavy" true > "$tmp/out" 2> "$tmp/err"
+[[ $? == 2 && $(cat "$tmp/out") == 'heavy.sh: REFUSED invalid-parallelism (exit 2)' ]] && grep -q 'GO_TEST_P=0' "$tmp/err" ||
+  fail "heavy.sh accepted GO_TEST_P=0: $(cat "$tmp/out" "$tmp/err")"
 # ASD-V0-2475 (V1-4513): with no GOFLAGS in the environment, a go.env (GOENV) GOFLAGS reaches the
 # command with -p appended, and a go.env value that sets -p is kept as go reads it.
 if command -v go > /dev/null; then
@@ -645,6 +668,25 @@ HEAVY_SLOTS=1 "$heavy" env -v TMPDIR="$tmp" sh -c 'printf "saw=%s\n" "$TMPDIR"' 
 HEAVY_NICE=20 "$heavy" true > "$tmp/out" 2> "$tmp/err"
 [[ $? == 2 && $(cat "$tmp/out") == 'heavy.sh: REFUSED invalid-nice (exit 2)' ]] && grep -q 'REFUSE invalid-nice' "$tmp/err" || fail "heavy.sh accepted HEAVY_NICE=20"
 makefile="$script/../Makefile"
+# GOC-V0-093 (V1-5815): GO_TEST_P defaults to max(1, CPUs/4), also when set empty, and an override
+# from the command line or the environment reaches GO_TEST_COMMAND; GO_TEST_FLAGS keeps the declared -p 1.
+# The probe runs in the environment GATE_LEDGER gives gate-ledger, so the second value is the one the
+# gate's steps see. The Makefile does not export it: that would hide every target's reads (AFP-V0-3127).
+cat > "$tmp/show-p.mk" << 'EOF'
+show-p:
+	@$(subst go run ./tools/gate-ledger,sh -c,$(GATE_LEDGER)) 'echo "$(GO_TEST_P) $$GO_TEST_P|$(GO_TEST_FLAGS)|$(GO_TEST_COMMAND)"'
+EOF
+show_p() { # ARGS: make variables or env words before `make`
+  "$@" -s --no-print-directory -C "$script/.." -f Makefile -f "$tmp/show-p.mk" show-p
+}
+want=$((cpus / 4 > 0 ? cpus / 4 : 1))
+for spec in "$want make" "$want make GO_TEST_P=" "$want env GO_TEST_P= make" "3 make GO_TEST_P=3" "5 env GO_TEST_P=5 make"; do
+  # shellcheck disable=SC2086 # the words are the command
+  got=$(show_p ${spec#* }) || fail "make could not print GO_TEST_P for: $spec"
+  n=${spec%% *}
+  [[ $got == "$n $n|-p 1 -timeout 30m|"*" go test -p $n -timeout 30m -count=1" ]] ||
+    fail "GO_TEST_P for '${spec#* }': $got, want $n"
+done
 grep -qx 'HEAVY_NICE ?= 10' "$makefile" || fail "Makefile HEAVY_NICE default is not 10"
 grep -q '^HEAVY_NICE_PREFIX = $(if $(filter-out 0,$(HEAVY_NICE)),' "$makefile" || fail "Makefile HEAVY_NICE=0 does not opt out"
 for recipe in 'GO_TEST_COMMAND = $(HEAVY_NICE_PREFIX) ' '	@$(HEAVY_NICE_PREFIX) env $(GATE_LEDGER) run $* '; do
@@ -1402,7 +1444,7 @@ m=$(rg rev-list --first-parent --merges "$rbase..$rhead" | cut -c1-12 | tr '\n' 
   $out == *'commits=5 first-parent-merges=2 corvint=Corvint stub'* ]] || fail "packet header: $out"
 [[ $(sed -n '/^## Lane overlap/,/^$/p' <<< "$out" | sed 1d) == "shared.txt merges=2 ${m% }" ]] || fail "packet overlap: $out"
 [[ $out == *"## corvint impact --base $rbase"$'\n'"args: --root "*" impact --base $rbase"$'\n''impact line 1'* ]] &&
-  [[ $out == *$'impact line 4\nexit=0\n'* ]] || fail "packet impact section: $out"
+  [[ $out == *$'impact line 4\nexit=0' ]] || fail "packet impact section: $out"
 out=$(BATCH_REVIEW_LINES=2 packet "$rbase" HEAD)
 [[ $out == *$'impact line 1\n... 3 more lines elided (BATCH_REVIEW_LINES=2)\nexit=0'* ]] || fail "packet bound: $out"
 out=$(STUB_CORVINT=hang BATCH_REVIEW_TIMEOUT=1 packet "$rbase")
@@ -1761,6 +1803,76 @@ for c in "stale|manifest-producer-stale|built from ${selhead:0:12}, and 1 Go sou
   [[ $? == 2 && $(grep -c 'not admitted' "$sel/err") == 1 ]] && grep -qF "not admitted: " "$sel/err" && grep -qF "$cw" "$sel/err" && grep -q '^fix: ' "$sel/err" ||
     fail "heavy.sh admitted $cm.json or did not name $cc with a fix: line: $(cat "$sel/err")"
 done
+# RSP-V0-037/038 (V1-5109): a confirmed Go miss in the selection policy, in the working tree, at HEAD
+# or at the manifest's base, makes --plan and admission refuse a manifest that does not state it. A
+# manifest that states it or has scope FULL, a miss of another runner and a rate alone all pass. The
+# verdict comes from tools/selection-miss; the policy texts are the rows its Go decoder is tested with.
+policy=$sel/.corvint/selection-policy.json
+seed() { printf '{"profile":"corvint-selection-policy/0"%s}\n' "$1"; }
+missof() { printf ',"misses":[{"id":"seeded","runner":"%s","test":"t","base":"%s","head":"%s","evidence":"e","reason":"r"}]' "$1" "$selnow" "$selnow"; }
+stated='"scope":"NARROWED","killSwitch":"kill-switch: confirmed miss seeded in .corvint/selection-policy.json makes go run the full command on every instance",'
+missrefused() { # missrefused MANIFEST WHAT TEXT
+  sv --plan "$1" > "$sel/plan" 2> "$sel/err"
+  [[ $? == 2 && $(cat "$sel/plan") == 'heavy.sh: REFUSED manifest-confirmed-miss (exit 2)' ]] && grep -qF "$3" "$sel/err" && grep -q '^fix: .*--dry-run --manifest' "$sel/err" ||
+    fail "RSP-V0-037: --plan did not refuse $2: $(cat "$sel/plan" "$sel/err")"
+  HEAVY_SELECTION="$1" sv go test -count=1 ./x > /dev/null 2> "$sel/err"
+  [[ $? == 2 ]] && grep -qF "not admitted: manifest-confirmed-miss: " "$sel/err" || fail "RSP-V0-037: heavy.sh admitted $2: $(cat "$sel/err")"
+}
+misspasses() { # misspasses MANIFEST WHAT
+  sv --plan "$1" > "$sel/plan" 2> "$sel/err" && HEAVY_SELECTION="$1" sv go test -count=1 ./x > /dev/null 2>> "$sel/err" ||
+    fail "RSP-V0-037: heavy.sh refused $2: $(cat "$sel/plan" "$sel/err")"
+}
+mkdir -p "$sel/.corvint" && manifest "$selnow" "" "$stated" > "$sel/stated.json" && manifest "$selnow" "" '"scope":"FULL",' > "$sel/missfull.json"
+seed "$(missof go)" > "$policy"
+missrefused "$sel/fresh.json" "a manifest planned before the miss" 'in the working tree records confirmed miss seeded, which runs every Go package'
+misspasses "$sel/stated.json" "a manifest that states the miss"
+misspasses "$sel/missfull.json" "a FULL manifest"
+seed "$(missof jest)" > "$policy" && misspasses "$sel/fresh.json" "a Go selection under a Jest miss"
+seed ',"samplingRate":"0.1"' > "$policy" && misspasses "$sel/fresh.json" "a policy that sets only a rate"
+missspaces=$(printf '%65536s' '') missmany=
+for ((i = 0; i < 65; i++)); do missmany+="{\"id\":\"m$i\",\"runner\":\"jest\",\"test\":\"t\",\"base\":\"$selnow\",\"head\":\"$selnow\",\"evidence\":\"e\",\"reason\":\"r\"},"; done
+missrows=0
+while IFS=$'\t' read -r name verdict body; do
+  body=${body/@EMPTY@/} body=${body/@SPACES@/$missspaces} body=${body/@MISSES@/${missmany%,}} missrows=$((missrows + 1))
+  printf '%s' "$body" > "$policy"
+  case $verdict in
+    allows) misspasses "$sel/fresh.json" "a Go selection under the policy $name" ;;
+    blocks) missrefused "$sel/fresh.json" "a manifest under the policy $name" 'in the working tree records confirmed miss m1' ;;
+    unreadable) missrefused "$sel/fresh.json" "a manifest under the policy $name" 'in the working tree cannot be read here' ;;
+    *) fail "unknown verdict $verdict of $name" ;;
+  esac
+done < "$script/../internal/selectionpolicy/testdata/policies.tsv"
+((missrows > 20)) || fail "RSP-V0-037: only $missrows shared policy rows ran"
+# The policy is found from the repository root, also in a nested module; a link in the directory's
+# place and a go command that gives no answer refuse.
+seed "$(missof go)" > "$policy" && mkdir -p "$sel/sub" && printf 'module example.com/sub\n\ngo 1.27\n' > "$sel/sub/go.mod" || fail "nested module setup failed"
+(cd "$sel/sub" && env PATH="$pol/bin:$PATH" HEAVY_LOCK_DIR="$pol/slots" "$heavy" --plan ../fresh.json) > "$sel/plan" 2> "$sel/err"
+[[ $? == 2 ]] && grep -qF 'in the working tree records confirmed miss seeded' "$sel/err" ||
+  fail "RSP-V0-037: --plan in a nested module did not see the policy: $(cat "$sel/plan" "$sel/err")"
+STUB_GO_SILENT=1 missrefused "$sel/fresh.json" "a manifest when go answers nothing" 'could not be checked'
+rm -rf "$sel/sub" && mv "$sel/.corvint" "$sel/linked" && ln -s linked "$sel/.corvint" || fail "linked policy setup failed"
+seed '' > "$sel/linked/selection-policy.json" && missrefused "$sel/fresh.json" "a manifest under a linked .corvint" 'cannot be read here'
+rm "$sel/.corvint" && mv "$sel/linked" "$sel/.Corvint" || fail "linked policy cleanup failed"
+seed "$(missof go)" > "$sel/.Corvint/selection-policy.json"
+missrefused "$sel/fresh.json" "a manifest under a .Corvint directory" 'cannot be read here'
+selg add -f .Corvint && selg commit -q -m "record the miss in .Corvint" && misscase=$(selg rev-parse HEAD) &&
+  selg rm -r -q --cached .Corvint && mv "$sel/.Corvint" "$sel/.corvint" && rm "$policy" || fail "RSP-V0-037 .Corvint commit failed"
+manifest "$misscase" > "$sel/misscase.json"
+missrefused "$sel/misscase.json" "a manifest at a commit that holds .Corvint" 'cannot be read'
+selg reset -q --soft HEAD^ || fail "RSP-V0-037 .Corvint cleanup failed"
+seed "$(missof go)" > "$policy" && selg add -f .corvint && selg commit -q -m "record the miss" || fail "RSP-V0-037 policy commit failed"
+missbase=$(selg rev-parse HEAD)
+rm "$policy" && manifest "$missbase" > "$sel/misshead.json"
+missrefused "$sel/misshead.json" "a manifest at the commit that records the miss" 'at HEAD records confirmed miss seeded'
+selg rm -q --cached .corvint/selection-policy.json && selg commit -q -m "remove the record" || fail "RSP-V0-037 policy removal failed"
+missnext=$(selg rev-parse HEAD)
+manifest "$missnext" "" "\"scope\":\"NARROWED\",\"base\":\"$missbase\"," > "$sel/missremoved.json"
+manifest "$missnext" "" "\"scope\":\"NARROWED\",\"base\":\"$missnext\"," > "$sel/misslater.json"
+manifest "$missnext" "" '"scope":"NARROWED","base":"2222222222222222222222222222222222222222",' > "$sel/missnobase.json"
+missrefused "$sel/missremoved.json" "the change that removes the record" "at base ${missbase:0:12} records confirmed miss seeded"
+missrefused "$sel/missnobase.json" "a manifest whose base is absent here" 'cannot be read here'
+misspasses "$sel/misslater.json" "a change after the removal"
+selg reset -q --soft "$selnow" && selg reset -q || fail "RSP-V0-037 fixture reset failed"
 # ASD-V0-5190..5192 (V1-5019): a FULL manifest is disclosed on every go test and --plan with its
 # recorded reason and incomplete entries, every log line and plan command records the scope (a
 # manifest without one is UNKNOWN, never NARROWED), and a recorded scope that no longer matches the
@@ -1933,16 +2045,18 @@ grep -Eq '^heavy.sh: slot 1/1 after [1-9]' "$pol/err" || fail "a foreign HEAVY_H
 ok
 fi
 if selected admission 29; then
-# ASD-V0-930: the Makefile admits build, tasks-build, doc-gates and batch-precheck
+# ASD-V0-930: the Makefile admits build, doc-gates and batch-precheck
 # through HEAVY_ADMIT, script/heavy.sh by default and empty under CI. Both doc-gates lines carry it: the
 # script/doc-gates-summary.sh make and the conformance/use-cases-v0 run.
 # The probe rule is read from stdin, not --eval, which GNU Make 3.81 (macOS) lacks.
 adm() { (cd "$script/.." && printf 'heavy-admit-show: ; @printf "[%%s]\\n" "$(HEAVY_ADMIT)"\n' |
   env -u CI -u HEAVY_ADMIT "$@" make -s --no-print-directory -f Makefile -f - heavy-admit-show); }
 [[ $(adm) == '[script/heavy.sh --admit-only]' && $(adm CI=true) == '[]' && $(adm HEAVY_ADMIT=) == '[]' ]] || fail "HEAVY_ADMIT default: $(adm) $(adm CI=true)"
-(cd "$script/.." && make -n --no-print-directory HEAVY_ADMIT=WRAP build tasks-build batch-precheck 2> /dev/null) > "$tmp/admit.out"
-(cd "$script/.." && make -n --no-print-directory HEAVY_ADMIT=echo doc-gates 2> /dev/null) >> "$tmp/admit.out"
-[[ $(grep -c '^WRAP env GOCACHE=.* go build ' "$tmp/admit.out") == 2 ]] && grep -Eq '^(BATCH_PRECHECK_LANE_CLOSEOUT=0 )?WRAP script/batch-precheck.sh' "$tmp/admit.out" &&
+(cd "$script/.." && make -n --no-print-directory HEAVY_ADMIT=WRAP build batch-precheck 2> "$tmp/err") > "$tmp/admit.out" ||
+  fail "make cannot expand build and batch-precheck: $(cat "$tmp/err")"
+(cd "$script/.." && make -n --no-print-directory HEAVY_ADMIT=echo doc-gates 2> "$tmp/err") >> "$tmp/admit.out" ||
+  fail "make cannot expand doc-gates: $(cat "$tmp/err")"
+[[ $(grep -c '^WRAP env GOCACHE=.* go build ' "$tmp/admit.out") == 1 ]] && grep -Eq '^(BATCH_PRECHECK_LANE_CLOSEOUT=0 )?WRAP script/batch-precheck.sh' "$tmp/admit.out" &&
   grep -Eq '^script/doc-gates-summary\.sh echo ([^ ]*/)?make --no-print-directory --keep-going -j[1-9][0-9]* doc-gate/' "$tmp/admit.out" &&
   grep -qx 'echo env GOTOOLCHAIN=local go run ./conformance/use-cases-v0' "$tmp/admit.out" ||
   fail "a heavy Makefile target is not admitted through HEAVY_ADMIT: $(cat "$tmp/admit.out")"

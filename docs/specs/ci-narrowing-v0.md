@@ -15,6 +15,9 @@ Lane cir-w35 (V1-4232, V1-4233, V1-4234) defines AFP-V0-100 to AFP-V0-106 here u
 `AFP-V0` prefix for the same reason; see build-log entry `2026-11-01-cir-w35`.
 Lane guardsel (2026-11-11; V1-5337) defines AFP-V0-9984 here under the same prefix; see build-log
 entry `2026-11-11-guardsel`.
+Change `github-action` ([GitHub Action V1](github-action-v1.md), GHA-V1-030 and GHA-V1-031; V1-5829)
+moves Corvint's own CI narrowing onto the action at its cut-over. Until that cut-over lands, these
+requirements stay in force unchanged.
 
 ## Agent digest
 - Claim: CI narrowing isolates producing epochs and provides an operator alarm for missing forward rows independent of selection documents.

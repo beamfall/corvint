@@ -1,0 +1,454 @@
+{
+  "schema": "corvint-dtp-qualification-queries/1",
+  "requirement": "DTP-V1-003",
+  "frozen": "2026-12-22",
+  "limit": 20,
+  "repositories": [
+    {
+      "name": "corvint",
+      "url": "https://github.com/beamfall/corvint",
+      "commit": "3dc980b7aec44eb4f880f3bdaec2fc2a23da2102",
+      "evidence": "full",
+      "scopes": [
+        "cmd/corvint-docs",
+        "internal/doccorpus",
+        "internal/mcp/corpusbridge",
+        "internal/mcp/docsserver"
+      ],
+      "queries": [
+        {
+          "id": "corvint-01",
+          "tool": "corvint.docs_locate",
+          "arguments": {
+            "path": "internal/doccorpus/query.go"
+          },
+          "expect": "records",
+          "question": "what does the corpus hold for the file that answers corpus queries"
+        },
+        {
+          "id": "corvint-02",
+          "tool": "corvint.docs_locate",
+          "arguments": {
+            "path": "internal/mcp/corpusbridge/compact.go"
+          },
+          "expect": "records",
+          "question": "what does the corpus hold for the file that shortens receipts"
+        },
+        {
+          "id": "corvint-03",
+          "tool": "corvint.docs_locate",
+          "arguments": {
+            "path": "cmd/corvint-docs/docs_corpus.go"
+          },
+          "expect": "records",
+          "question": "what does the corpus hold for the file that parses the docs corpus commands"
+        },
+        {
+          "id": "corvint-04",
+          "tool": "corvint.docs_locate",
+          "arguments": {
+            "path": "internal/mcp/docsserver/docsserver.go"
+          },
+          "expect": "records",
+          "question": "what does the corpus hold for the docs MCP server"
+        },
+        {
+          "id": "corvint-05",
+          "tool": "corvint.docs_locate",
+          "arguments": {
+            "path": "cmd/corvint/main.go"
+          },
+          "expect": "empty",
+          "question": "does this corpus hold a file outside its scopes"
+        },
+        {
+          "id": "corvint-06",
+          "tool": "corvint.docs_claims",
+          "arguments": {
+            "path": "internal/doccorpus/line_anchor.go"
+          },
+          "expect": "records",
+          "question": "which claims rest on the line anchor file"
+        },
+        {
+          "id": "corvint-07",
+          "tool": "corvint.docs_claims",
+          "arguments": {
+            "path": "internal/mcp/corpusbridge/compact.go"
+          },
+          "expect": "records",
+          "question": "which claims rest on the file that shortens receipts"
+        },
+        {
+          "id": "corvint-08",
+          "tool": "corvint.docs_claims",
+          "arguments": {
+            "query": "OpenVerified"
+          },
+          "expect": "records",
+          "question": "which claims mention the verified corpus reader"
+        },
+        {
+          "id": "corvint-09",
+          "tool": "corvint.docs_claims",
+          "arguments": {
+            "query": "CompactReceipt"
+          },
+          "expect": "records",
+          "question": "which claims mention the compact receipt"
+        },
+        {
+          "id": "corvint-10",
+          "tool": "corvint.docs_claims",
+          "arguments": {
+            "query": "kubernetes"
+          },
+          "expect": "empty",
+          "question": "does the corpus claim anything about Kubernetes"
+        },
+        {
+          "id": "corvint-11",
+          "tool": "corvint.docs_find_related",
+          "arguments": {
+            "id": "native:file:internal/doccorpus/query.go"
+          },
+          "expect": "records",
+          "question": "what does the file that answers corpus queries import"
+        },
+        {
+          "id": "corvint-12",
+          "tool": "corvint.docs_find_related",
+          "arguments": {
+            "id": "native:file:cmd/corvint-docs/docs_corpus.go"
+          },
+          "expect": "records",
+          "question": "what does the file that parses the docs corpus commands import"
+        },
+        {
+          "id": "corvint-13",
+          "tool": "corvint.docs_find_related",
+          "arguments": {
+            "id": "native:package:github.com/Beamfall/corvint/internal/mcp/corpusbridge"
+          },
+          "expect": "records",
+          "question": "which files import the corpus MCP bridge"
+        },
+        {
+          "id": "corvint-14",
+          "tool": "corvint.docs_find_related",
+          "arguments": {
+            "id": "native:package:github.com/Beamfall/corvint/internal/doccorpus"
+          },
+          "expect": "records",
+          "question": "which files import the corpus package"
+        },
+        {
+          "id": "corvint-15",
+          "tool": "corvint.docs_find_related",
+          "arguments": {
+            "id": "native:package:net/http"
+          },
+          "expect": "empty",
+          "question": "does any file in the scopes import net/http"
+        }
+      ]
+    },
+    {
+      "name": "beamfall",
+      "url": "https://github.com/beamfall/core",
+      "commit": "947a28cc384b40643f7417b334f6b3490aa2b206",
+      "evidence": "digest-only",
+      "scopes": [
+        "docs/architecture",
+        "docs/operations",
+        "internal/backup",
+        "internal/playback",
+        "internal/scan"
+      ],
+      "queries": [
+        {
+          "id": "beamfall-01",
+          "tool": "corvint.docs_locate",
+          "arguments": {
+            "path": "internal/backup/service.go"
+          },
+          "expect": "records",
+          "question": "what does the corpus hold for the backup service"
+        },
+        {
+          "id": "beamfall-02",
+          "tool": "corvint.docs_locate",
+          "arguments": {
+            "path": "internal/scan/oshash.go"
+          },
+          "expect": "records",
+          "question": "what does the corpus hold for the media file hash"
+        },
+        {
+          "id": "beamfall-03",
+          "tool": "corvint.docs_locate",
+          "arguments": {
+            "path": "docs/operations/restore.md"
+          },
+          "expect": "records",
+          "question": "what does the corpus hold for the restore guide"
+        },
+        {
+          "id": "beamfall-04",
+          "tool": "corvint.docs_locate",
+          "arguments": {
+            "path": "internal/playback/ladder.go"
+          },
+          "expect": "records",
+          "question": "what does the corpus hold for the transcoding ladder"
+        },
+        {
+          "id": "beamfall-05",
+          "tool": "corvint.docs_locate",
+          "arguments": {
+            "path": "internal/store/store.go"
+          },
+          "expect": "empty",
+          "question": "does this corpus hold a file outside its scopes"
+        },
+        {
+          "id": "beamfall-06",
+          "tool": "corvint.docs_claims",
+          "arguments": {
+            "path": "docs/operations/restore.md"
+          },
+          "expect": "records",
+          "question": "which claims rest on the restore guide"
+        },
+        {
+          "id": "beamfall-07",
+          "tool": "corvint.docs_claims",
+          "arguments": {
+            "path": "internal/backup/key.go"
+          },
+          "expect": "records",
+          "question": "which claims rest on the backup key file"
+        },
+        {
+          "id": "beamfall-08",
+          "tool": "corvint.docs_claims",
+          "arguments": {
+            "query": "escrow"
+          },
+          "expect": "records",
+          "question": "which claims mention key escrow"
+        },
+        {
+          "id": "beamfall-09",
+          "tool": "corvint.docs_claims",
+          "arguments": {
+            "query": "checkpoint"
+          },
+          "expect": "records",
+          "question": "which claims mention scan checkpoints"
+        },
+        {
+          "id": "beamfall-10",
+          "tool": "corvint.docs_claims",
+          "arguments": {
+            "query": "trash"
+          },
+          "expect": "records",
+          "question": "which claims mention the trash"
+        },
+        {
+          "id": "beamfall-11",
+          "tool": "corvint.docs_find_related",
+          "arguments": {
+            "id": "native:file:internal/backup/service.go"
+          },
+          "expect": "records",
+          "question": "what does the backup service import"
+        },
+        {
+          "id": "beamfall-12",
+          "tool": "corvint.docs_find_related",
+          "arguments": {
+            "id": "native:package:github.com/beamfall/core/internal/streamtoken"
+          },
+          "expect": "records",
+          "question": "which files import the stream token package"
+        },
+        {
+          "id": "beamfall-13",
+          "tool": "corvint.docs_find_related",
+          "arguments": {
+            "id": "native:package:github.com/beamfall/core/internal/libencrypt"
+          },
+          "expect": "records",
+          "question": "which files import the library encryption package"
+        },
+        {
+          "id": "beamfall-14",
+          "tool": "corvint.docs_find_related",
+          "arguments": {
+            "id": "native:package:github.com/beamfall/core/internal/jobs"
+          },
+          "expect": "records",
+          "question": "which files import the job package"
+        },
+        {
+          "id": "beamfall-15",
+          "tool": "corvint.docs_find_related",
+          "arguments": {
+            "id": "native:file:docs/operations/restore.md"
+          },
+          "expect": "empty",
+          "question": "does the restore guide, a document, import anything"
+        }
+      ]
+    },
+    {
+      "name": "vue",
+      "url": "https://github.com/vuejs/core",
+      "commit": "148fdacdc3a67aaa2b8d1b615da227c3fcc2df53",
+      "evidence": "full",
+      "scopes": [
+        "packages/reactivity",
+        "packages/runtime-core"
+      ],
+      "queries": [
+        {
+          "id": "vue-01",
+          "tool": "corvint.docs_locate",
+          "arguments": {
+            "path": "packages/reactivity/src/effect.ts"
+          },
+          "expect": "records",
+          "question": "what does the corpus hold for reactive effects"
+        },
+        {
+          "id": "vue-02",
+          "tool": "corvint.docs_locate",
+          "arguments": {
+            "path": "packages/runtime-core/src/scheduler.ts"
+          },
+          "expect": "records",
+          "question": "what does the corpus hold for the job scheduler"
+        },
+        {
+          "id": "vue-03",
+          "tool": "corvint.docs_locate",
+          "arguments": {
+            "path": "packages/runtime-core/src/components/KeepAlive.ts"
+          },
+          "expect": "records",
+          "question": "what does the corpus hold for the KeepAlive component"
+        },
+        {
+          "id": "vue-04",
+          "tool": "corvint.docs_locate",
+          "arguments": {
+            "path": "packages/reactivity/README.md"
+          },
+          "expect": "records",
+          "question": "what does the corpus hold for the reactivity README"
+        },
+        {
+          "id": "vue-05",
+          "tool": "corvint.docs_locate",
+          "arguments": {
+            "path": "packages/runtime-dom/src/index.ts"
+          },
+          "expect": "empty",
+          "question": "does this corpus hold a file outside its scopes"
+        },
+        {
+          "id": "vue-06",
+          "tool": "corvint.docs_claims",
+          "arguments": {
+            "path": "packages/reactivity/README.md"
+          },
+          "expect": "records",
+          "question": "which claims rest on the reactivity README"
+        },
+        {
+          "id": "vue-07",
+          "tool": "corvint.docs_claims",
+          "arguments": {
+            "path": "packages/reactivity/src/ref.ts"
+          },
+          "expect": "records",
+          "question": "which claims rest on the ref implementation"
+        },
+        {
+          "id": "vue-08",
+          "tool": "corvint.docs_claims",
+          "arguments": {
+            "query": "queueJob"
+          },
+          "expect": "records",
+          "question": "which claims mention queueing a job"
+        },
+        {
+          "id": "vue-09",
+          "tool": "corvint.docs_claims",
+          "arguments": {
+            "query": "onScopeDispose"
+          },
+          "expect": "records",
+          "question": "which claims mention the scope dispose hook"
+        },
+        {
+          "id": "vue-10",
+          "tool": "corvint.docs_claims",
+          "arguments": {
+            "query": "defineAsyncComponent"
+          },
+          "expect": "records",
+          "question": "which claims mention async components"
+        },
+        {
+          "id": "vue-11",
+          "tool": "corvint.docs_find_related",
+          "arguments": {
+            "id": "native:file:packages/reactivity/src/effect.ts"
+          },
+          "expect": "records",
+          "question": "what does the reactive effect file import"
+        },
+        {
+          "id": "vue-12",
+          "tool": "corvint.docs_find_related",
+          "arguments": {
+            "id": "native:file:packages/runtime-core/src/scheduler.ts"
+          },
+          "expect": "records",
+          "question": "what does the job scheduler import"
+        },
+        {
+          "id": "vue-13",
+          "tool": "corvint.docs_find_related",
+          "arguments": {
+            "id": "native:package:@vue/reactivity"
+          },
+          "expect": "records",
+          "question": "which files import the reactivity package"
+        },
+        {
+          "id": "vue-14",
+          "tool": "corvint.docs_find_related",
+          "arguments": {
+            "id": "native:package:@vue/shared"
+          },
+          "expect": "records",
+          "question": "which files import the shared helpers package"
+        },
+        {
+          "id": "vue-15",
+          "tool": "corvint.docs_find_related",
+          "arguments": {
+            "id": "native:file:packages/reactivity/README.md"
+          },
+          "expect": "empty",
+          "question": "does the reactivity README, a document, import anything"
+        }
+      ]
+    }
+  ]
+}

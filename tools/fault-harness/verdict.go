@@ -4,6 +4,7 @@ package main
 import (
 	"fmt"
 	"io"
+	"maps"
 	"math"
 	"slices"
 	"strings"
@@ -36,6 +37,9 @@ type section struct {
 	DroppedNoKill    int `json:"droppedNoKill"`
 	FullOrUnknown    int `json:"fullOrUnknown"`
 	NarrowedWithKill int `json:"narrowedWithKill"`
+	// DroppedReasons splits DroppedNoKill by the reasons of the case's faults,
+	// joined with "+" when they differ.
+	DroppedReasons map[string]int `json:"droppedReasons,omitempty"`
 	// Cases outside the four counts: excluded with pin-unavailable, and
 	// failed measurements.
 	Excluded int    `json:"excluded"`
@@ -87,6 +91,21 @@ func wilson(k, n int) (lower, upper float64) {
 	return round(math.Max(0, (center-margin)/denom)), round(math.Min(1, (center+margin)/denom))
 }
 
+// dropReason names why a dropped case has no kill.
+func dropReason(c caseResult) string {
+	var reasons []string
+	for _, f := range c.Faults {
+		if f.Dropped != "" {
+			reasons = append(reasons, f.Dropped)
+		}
+	}
+	if len(reasons) == 0 {
+		return "not-recorded"
+	}
+	slices.Sort(reasons)
+	return strings.Join(slices.Compact(reasons), "+")
+}
+
 // account fills a section from its cases. A case is counted in N when one of
 // its faults has a confirmed kill under a NARROWED plan; its misses are the
 // confirmed kills those plans' selected runs did not observe (FIH-V1-006).
@@ -103,6 +122,10 @@ func account(cases []caseResult) section {
 			continue
 		case caseDropped:
 			s.DroppedNoKill++
+			if s.DroppedReasons == nil {
+				s.DroppedReasons = map[string]int{}
+			}
+			s.DroppedReasons[dropReason(c)]++
 			continue
 		}
 		narrowed, missed := false, false
@@ -242,6 +265,9 @@ func printVerdict(w io.Writer, v verdictDoc) {
 			fmt.Fprintf(w, "; excluded %d, failed measurements %d", s.Excluded, s.Errors)
 		}
 		fmt.Fprintln(w)
+		for _, reason := range slices.Sorted(maps.Keys(s.DroppedReasons)) {
+			fmt.Fprintf(w, "%s: dropped %d: %s\n", x.name, s.DroppedReasons[reason], reason)
+		}
 		if s.Sentence != "" {
 			fmt.Fprintf(w, "%s: %s (95 percent Wilson upper bound %.2f percent)\n", x.name, s.Sentence, 100*s.WilsonUpper95)
 		}

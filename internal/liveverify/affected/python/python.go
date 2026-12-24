@@ -9,11 +9,11 @@ package python
 
 import (
 	"context"
+	"maps"
 	"path"
 	"regexp"
 	"slices"
 	"sort"
-	"strconv"
 	"strings"
 
 	"github.com/Beamfall/corvint/internal/liveverify/affected"
@@ -43,9 +43,10 @@ const (
 	FrontierAbsoluteImport = "python:absolute-import-unresolved"
 )
 
-// absoluteImportSiteBound caps the sites of FrontierAbsoluteImport named in
-// Result.Frontier; one `reason:+N` entry counts the rest, and FrontierSites
-// records every one (SLF-V1-002, as the TypeScript plugin bounds its own).
+// absoluteImportSiteBound caps the sites of one reason named in Result.Frontier; one
+// `reason:+N` entry counts the rest (AFP-V0-120). FrontierSites records every
+// site of FrontierAbsoluteImport (SLF-V1-002, as the TypeScript plugin bounds
+// its own).
 const absoluteImportSiteBound = 16
 
 // SourceRoots are the directory prefixes stripped when deriving a dotted module
@@ -72,7 +73,13 @@ func (language Language) Units(ctx context.Context, root string) (affected.Resul
 
 // UnitsSource reads only the explicitly supplied source universe.
 func (language Language) UnitsSource(root *affected.Source) (affected.Result, error) {
-	files, err := root.Files(func(_, name string) bool {
+	// listed holds every file the walks saw and fileNames their base names:
+	// what a string literal can name (AFP-V0-880, AFP-V0-881).
+	var listed []string
+	fileNames := make(map[string]bool)
+	files, err := root.Files(func(relative, name string) bool {
+		listed = append(listed, relative)
+		fileNames[name] = true
 		return strings.HasSuffix(name, ".py")
 	})
 	if err != nil {
@@ -81,6 +88,7 @@ func (language Language) UnitsSource(root *affected.Source) (affected.Result, er
 	// CI helper tests live below the hidden .github root. Use the explicit
 	// cache-stamped reader rather than widening the shared walk (AZU-V0-9920).
 	helpers, err := root.FilesUnder(".github", func(name string) bool {
+		fileNames[name] = true
 		return strings.HasSuffix(name, ".py")
 	})
 	if err != nil {
@@ -112,31 +120,56 @@ func (language Language) UnitsSource(root *affected.Source) (affected.Result, er
 	// the earlier one's unit and an edit to either has that owner (ACX-V0-855).
 	seenUnit := make(map[string]int, len(files))
 	units := make([]affected.Unit, 0, len(files))
+	// pathTokens holds, by index in units, the tokens of each unit's string
+	// literals.
+	pathTokens := make([]map[string]bool, 0, len(files))
+	// launchTokens holds, in the same order, the path tokens of the text that
+	// may launch something, and launched the module names each unit launches
+	// that are no path token (AFP-V0-884).
+	launchTokens := make([]map[string]bool, 0, len(files))
+	launched := make([]map[string]bool, 0, len(files))
+	runsGo := make([]bool, 0, len(files))
 	rawImports := make(map[string][]importRef, len(files))
+	// importLines holds the first line of each reference; reasons holds where
+	// each reason was raised (AFP-V0-120).
+	importLines := make(map[importRef]int, len(files))
+	reasons := make(reasonSites)
 	for _, relative := range files {
-		id := "python:" + primaryModuleName(relative)
+		id := unitID(relative)
 		body, readErr := root.Read(relative)
 		if readErr != nil {
-			frontier[FrontierUnreadableSource] = true
+			reasons.add(FrontierUnreadableSource, relative, 0)
 			continue
 		}
 		text := string(body)
-		refs, flags := scanImports(relative, text)
-		for flag := range flags {
-			frontier[flag] = true
+		scan := scanModule(relative, text)
+		for reason, lines := range scan.reasons {
+			for _, line := range lines {
+				reasons.add(reason, relative, line)
+			}
 		}
+		maps.Copy(importLines, scan.lines)
 		index, seen := seenUnit[id]
 		if !seen {
 			index = len(units)
 			seenUnit[id] = index
 			units = append(units, affected.Unit{ID: id})
+			pathTokens = append(pathTokens, make(map[string]bool))
+			launchTokens = append(launchTokens, make(map[string]bool))
+			launched = append(launched, make(map[string]bool))
+			runsGo = append(runsGo, false)
 		}
+		literalTokens(text, fileNames, pathTokens[index])
+		launching := launchingText(text)
+		literalTokens(launching, fileNames, launchTokens[index])
+		launchedNames(launching, launched[index])
+		runsGo[index] = runsGo[index] || goCommand.MatchString(launching)
 		if isTestFile(relative) {
 			units[index].Tests = append(units[index].Tests, relative)
 		} else {
 			units[index].Sources = append(units[index].Sources, relative)
 		}
-		rawImports[id] = append(rawImports[id], refs...)
+		rawImports[id] = append(rawImports[id], scan.refs...)
 		for _, name := range append(moduleAliases(relative), rootAliases(relative, roots)...) {
 			if !slices.Contains(moduleNames[name], id) {
 				moduleNames[name] = append(moduleNames[name], id)
@@ -144,19 +177,18 @@ func (language Language) UnitsSource(root *affected.Source) (affected.Result, er
 		}
 	}
 	absolute := map[string]bool{}
-	resolve(units, rawImports, moduleNames, frontier, tree, absolute)
+	resolve(units, rawImports, moduleNames, tree, absolute, func(ref importRef) {
+		reasons.add(FrontierRelativeImport, ref.owner, importLines[ref])
+	})
+	reasons.raise(frontier)
 	linkConftests(units)
+	linkLaunches(units, launchTokens, launched, runsGo, append(slices.Clip(listed), helpers...), moduleNames)
+	setPathTokens(units, pathTokens, listed)
 	sort.Slice(units, func(left, right int) bool { return units[left].ID < units[right].ID })
 	result := affected.Result{Units: units}
 	if len(absolute) != 0 {
 		sites := sortedKeys(absolute)
-		named := min(len(sites), absoluteImportSiteBound)
-		for _, site := range sites[:named] {
-			frontier[FrontierAbsoluteImport+":"+site] = true
-		}
-		if extra := len(sites) - named; extra > 0 {
-			frontier[FrontierAbsoluteImport+":+"+strconv.Itoa(extra)] = true
-		}
+		raiseBounded(frontier, FrontierAbsoluteImport, sites)
 		result.FrontierSites = map[string][]string{FrontierAbsoluteImport: sites}
 	}
 	result.Frontier = sortedKeys(frontier)
@@ -243,7 +275,7 @@ type importRef struct {
 // A name that only prefixes observed module names is a namespace package (a
 // directory with no `__init__.py`): importing it loads no repository code, so
 // it raises nothing.
-func resolve(units []affected.Unit, rawImports map[string][]importRef, moduleNames map[string][]string, frontier map[string]bool, tree, absolute map[string]bool) {
+func resolve(units []affected.Unit, rawImports map[string][]importRef, moduleNames map[string][]string, tree, absolute map[string]bool, unresolved func(importRef)) {
 	namespaces := make(map[string]bool, len(moduleNames))
 	for name := range moduleNames {
 		for cut := strings.LastIndex(name, "."); cut > 0; cut = strings.LastIndex(name, ".") {
@@ -260,7 +292,7 @@ func resolve(units []affected.Unit, rawImports map[string][]importRef, moduleNam
 				first, _, _ := strings.Cut(ref.module, ".")
 				switch {
 				case ref.dots > 0:
-					frontier[FrontierRelativeImport] = true
+					unresolved(ref)
 				case first != "" && tree[first] && !namespaces[ref.module]:
 					absolute[ref.owner] = true
 				}
@@ -307,7 +339,7 @@ func resolveRef(ref importRef, moduleNames map[string][]string) ([]string, bool)
 	return targets, len(targets) != 0
 }
 
-// scanImports reads import statements line by line. A statement whose
+// scanModule reads import statements line by line. A statement whose
 // parentheses are still open at the end of its first line, or whose line ends
 // in a backslash, continues on the following lines; those lines are joined to
 // it, comments removed, before it is parsed, so every name of a multi-line
@@ -339,29 +371,28 @@ func resolveRef(ref importRef, moduleNames map[string][]string) ([]string, bool)
 // A name that appears inside a string or comment can produce an edge that does
 // not exist. That is conservative in the safe direction: a spurious edge widens
 // selection, never narrows it.
-func scanImports(owner, text string) ([]importRef, map[string]bool) {
-	refs := make([]importRef, 0, 16)
-	flags := make(map[string]bool, 2)
+func scanModule(owner, text string) moduleScan {
+	scan := moduleScan{refs: make([]importRef, 0, 16), reasons: make(map[string][]int, 2), lines: make(map[importRef]int, 16)}
 	lines := strings.Split(text, "\n")
 	// continued is the last line an import statement already read spans; a
 	// line up to it is scanned again but raises no conditional-import flag.
 	continued := -1
-	seen := make(map[importRef]bool, 16)
 	for index := 0; index < len(lines); index++ {
+		number := index + 1
 		line := lines[index]
 		trimmed := strings.TrimSpace(line)
 		if strings.Contains(trimmed, "importlib") || strings.Contains(trimmed, "__import__") {
-			flags[FrontierDynamicImport] = true
+			scan.raise(FrontierDynamicImport, number)
 		}
 		if plugins, ok := strings.CutPrefix(line, "pytest_plugins"); ok && pluginsAssignment(plugins) {
 			statement, next := joinContinuation(lines, index)
 			index = next
 			names, literal := pluginModules(statement)
 			if !literal {
-				flags[FrontierPytestPlugins] = true
+				scan.raise(FrontierPytestPlugins, number)
 			}
 			for _, name := range names {
-				refs = append(refs, importRef{module: name, owner: owner})
+				scan.refs = append(scan.refs, importRef{module: name, owner: owner})
 			}
 			continue
 		}
@@ -369,13 +400,13 @@ func scanImports(owner, text string) ([]importRef, map[string]bool) {
 		if ambiguous && strings.Contains(trimmed, "import") && index > continued {
 			// A string literal still open at the end of the line hides where
 			// its statements end, so an import it may hide is a frontier.
-			flags[FrontierConditionalImport] = true
+			scan.raise(FrontierConditionalImport, number)
 		}
 		if !has {
 			continue
 		}
 		if (len(line) != len(trimmed) || compound) && index > continued {
-			flags[FrontierConditionalImport] = true
+			scan.raise(FrontierConditionalImport, number)
 		}
 		statement, next := joinContinuation(lines, index)
 		continued = max(continued, next)
@@ -388,15 +419,27 @@ func scanImports(owner, text string) ([]importRef, map[string]bool) {
 				}
 				for _, ref := range parseImportLine(piece) {
 					ref.owner = owner
-					if !seen[ref] {
-						seen[ref] = true
-						refs = append(refs, ref)
+					if _, seen := scan.lines[ref]; !seen {
+						scan.lines[ref] = number
+						scan.refs = append(scan.refs, ref)
 					}
 				}
 			}
 		}
 	}
-	return refs, flags
+	return scan
+}
+
+// moduleScan is what scanModule read: the references of one file, the first
+// line of each imported one, and the lines each reason was raised on.
+type moduleScan struct {
+	refs    []importRef
+	lines   map[importRef]int
+	reasons map[string][]int
+}
+
+func (scan *moduleScan) raise(reason string, line int) {
+	scan.reasons[reason] = append(scan.reasons[reason], line)
 }
 
 // hasImportStatement reports whether any semicolon-separated statement of the
@@ -585,7 +628,7 @@ func parseImportLine(line string) []importRef {
 		// Each imported name may itself be a submodule (`from pkg import
 		// sub`), so it is tried as one; a name that is not resolves to the
 		// same longest observed prefix as the statement's module. A
-		// multi-line form arrives joined by scanImports (AFP-V0-187).
+		// multi-line form arrives joined by scanModule (AFP-V0-187).
 		names := rest[cut+len(" import"):]
 		if stop := strings.IndexAny(names, "#;"); stop >= 0 {
 			names = names[:stop]
@@ -630,6 +673,22 @@ func primaryModuleName(relative string) string {
 	trimmed := strings.TrimSuffix(relative, ".py")
 	trimmed = strings.TrimSuffix(trimmed, "/__init__")
 	return strings.ReplaceAll(trimmed, "/", ".")
+}
+
+func unitID(relative string) string { return "python:" + primaryModuleName(relative) }
+
+// TestFiles maps each unit ID to the test files among files, repository-relative
+// slash paths, that the unit holds. A unit ID names a module, so only the
+// tree's files say which file it is; a reader of a plan resolves it here rather
+// than by a second naming rule (CTI-V1-012).
+func TestFiles(files []string) map[string][]string {
+	out := map[string][]string{}
+	for _, relative := range files {
+		if strings.HasSuffix(relative, ".py") && isTestFile(relative) {
+			out[unitID(relative)] = append(out[unitID(relative)], relative)
+		}
+	}
+	return out
 }
 
 // moduleAliases lists every dotted name this file is importable under: the

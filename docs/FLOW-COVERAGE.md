@@ -154,7 +154,11 @@ test file or a Go package, never one title, so its outcome reaches a title link 
 `granularity: file` and is never shown as a per-title result, with its `slice` when the run
 covered part of the file; an ingested record has `granularity: test`. A receipt names no
 Playwright project, so for a variation of several projects each test stays `NOT_OBSERVED` with
-reason `project-not-recorded`. `STATIC` records never count. A variation with no attached test carries the
+reason `project-not-recorded`. A link that still names a Go package by its import path
+(`go:<module>/<package>`) joins the package's canonical `go:<directory>` results only when the
+root `go.mod` establishes it; `flows status` and `flows docs --check` list it in
+`legacy_test_keys` with the `replacement` to write, or the `reason` there is none (CTI-V1-012).
+`STATIC` records never count. A variation with no attached test carries the
 code `no-test`. `--provider FILE` adds the provider's `inventory` state and `unassigned`, the count
 of its E2E tests no variation links (the same number as gaps' `unlinked_total`); without it
 `unassigned` is `null`. `--base SHA` limits the report to exactly the flows and variations
@@ -164,7 +168,13 @@ has unknown reach (APK-V0-010), whether or not a link targets it: `flows impact`
 `reach_unknown` and names every flow, with every variation and `reason: reach-unknown`, so `--base`
 never narrows to nothing. A link target with no owning unit (a language with no adapter, or a file
 that no longer exists) leaves every changed path's reach unknown in the same way, and the graph's
-`unknown` names it as `LINK_TARGET_UNOWNED: PATH`. Only the flow declaration and the `.json` files
+`unknown` names it as `LINK_TARGET_UNOWNED: PATH`. So does an import in the TypeScript or
+JavaScript code under a link target that the graph has no edge for, unless it is proven to name an
+external package or a file that imports no code: a `Cart.vue`, an alias that no `tsconfig.json` or
+`jsconfig.json` declares, a glob of modules the graph did not expand, or a computed `import()`. `unknown` names it as `IMPORT_TARGET_UNOWNED:
+TARGET imported by FILE` or `computed import in FILE`. A generated file outside the revision, a load
+that is no import (`new URL`, `require.resolve`, `eval`, a loader package), a bundler alias that renames a declared package, and
+imports in other languages are not seen. Only the flow declaration and the `.json` files
 directly in the intents directory are left out, as flow inputs. The report holds at most 8192 test rows; past that, rows
 are dropped with `truncated` true and the full counts in `totals`. The MCP tool
 `corvint.flows_status` takes the same `flows`, `evidence`, `provider` and `base`
@@ -173,9 +183,10 @@ identical inputs; a malformed flows directory, an unsupported flows schema, an u
 or a malformed, oversized or other-profile receipt or evidence file is refused whole with exit 2
 (AFL-V1-005, AFL-V1-006). A stored record is never refused: one that was edited after it was
 written, is malformed, is of another profile or is oversized is skipped, the report exits 0 and
-names it under `run_evidence`, and every test it held shows `NOT_OBSERVED` with reason
-`run-evidence-corrupt`, even over an older stored pass, since the skipped record may be newer.
-When the store cannot name the record's tests (no readable log), every test the store would answer
-is marked so; a result from a named `--evidence` file, read after the store, still stands. `flows
+names it under `run_evidence`, and every test it held whose stored result is a pass, or that has
+none, shows `NOT_OBSERVED` with reason `run-evidence-corrupt`, since the skipped record may be
+newer and hold a failure. Any other stored result, such as failed or flaky, stays visible
+(RVD-V1-013). When the store cannot name the record's tests (no readable log), every test counts as
+held; a result from a named `--evidence` file, read after the store, still stands. `flows
 impact` marks its `last_results` the same way (RVD-V1-010). The store and the named files are
 bounded separately, 8192 records each.

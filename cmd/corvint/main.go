@@ -554,7 +554,7 @@ var (
 	// adds are appended in the order rootHelp documents them.
 	topLevelCommands = []string{"init", "adopt", "impact", "cem", "context",
 		"instructions", "affected", "index", "docs",
-		"test-evidence", "review", "flows", "test", "tests", "watch", "inventory", "line-evidence", "mcp", "how"}
+		"test-evidence", "review", "flows", "test", "tests", "watch", "inventory", "line-evidence", "mcp", "agent", "how", "ci"}
 )
 
 func emit(stream io.Writer, value any) error {
@@ -654,12 +654,12 @@ func runContext(ctx context.Context, arguments []string, stdin io.Reader, stdout
 			}
 			return runTaskContext(ctx, options, stdout, stderr)
 		}
-		if options, requested, err := parseGuidanceInvocation(arguments); requested {
+		if options, requested, err := parseReviewInvocation(arguments); requested {
 			if err != nil {
 				emitError(stderr, err)
 				return 2
 			}
-			return runGuidance(ctx, options, stdout, stderr)
+			return runReview(ctx, options, stdout, stderr)
 		}
 		if root, isAffected, affectedErr := parseAffectedInvocation(arguments); isAffected {
 			if affectedErr != nil {
@@ -670,6 +670,9 @@ func runContext(ctx context.Context, arguments []string, stdin io.Reader, stdout
 		}
 		if root, rest, requested := testInvocation(arguments); requested {
 			return runTest(ctx, root, rest, stdout, stderr)
+		}
+		if root, rest, requested := ciInvocation(arguments); requested {
+			return runCI(ctx, root, rest, stdout, stderr)
 		}
 		if root, rest, requested := testsInvocation(arguments); requested {
 			return runTests(ctx, root, rest, stdout, stderr)
@@ -682,6 +685,9 @@ func runContext(ctx context.Context, arguments []string, stdin io.Reader, stdout
 		}
 		if root, rest, requested := inventoryInvocation(arguments); requested {
 			return runInventory(ctx, root, rest, stdout, stderr)
+		}
+		if root, rest, requested := agentInvocation(arguments); requested {
+			return runAgent(ctx, root, rest, stdin, stdout, stderr)
 		}
 		if root, activation, rest, isActivation, activationErr := parseActivationInvocation(arguments); isActivation {
 			if activationErr != nil {

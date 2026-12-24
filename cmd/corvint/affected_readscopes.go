@@ -41,5 +41,8 @@ func affectedReadScopeChanges(ctx context.Context, in affectedPlanInputs, graph 
 	if err != nil {
 		return unknown()
 	}
+	if !in.additive {
+		return graph.WithReadScopeProbeSources(affected.FSSource(source), affected.DiskSourceContext(ctx, in.tree), dirty)
+	}
 	return graph.WithReadScopeSources(affected.FSSource(source), affected.DiskSourceContext(ctx, in.tree), dirty)
 }

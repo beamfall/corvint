@@ -211,7 +211,7 @@ func TestLPCVV0955LiveMinitestPerTest(t *testing.T) {
 	if run.ExitCode() == 0 {
 		t.Fatal("the failing test should fail the suite")
 	}
-	if !strings.Contains(ix.Runner, " minitest ") || !strings.HasSuffix(ix.Runner, "coverage=lines,methods") {
+	if !strings.Contains(ix.Runner, " minitest ") || !strings.HasSuffix(ix.Runner, "coverage=lines,methods,reads,launches") {
 		t.Fatalf("runner %q", ix.Runner)
 	}
 	recorded := map[string]bool{}

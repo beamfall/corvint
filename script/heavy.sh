@@ -26,6 +26,10 @@
 #                   (ASD-V0-2477); an argv GOMAXPROCS assignment still wins.
 #                   With no GOFLAGS in the environment, -p is appended to `go env GOFLAGS` (a GOENV
 #                   or $GOROOT/go.env value), which the exported GOFLAGS would otherwise replace.
+#   GO_TEST_P       the Makefile's package parallelism (GOC-V0-095). With HEAVY_P unset it is the -p
+#                   exported through GOFLAGS, at most the CPU count; GOMAXPROCS keeps the HEAVY_P
+#                   default. --admit-only ignores it, so no gate-ledger key (which binds GOFLAGS)
+#                   depends on it, and an offloaded command uses the remote host's own bound.
 #   HEAVY_LOCK_DIR  directory holding the slot lock files; default /tmp/corvint-heavy-<uid>.
 #                   Every lane on the host must use the same directory and the same HEAVY_SLOTS.
 #   HEAVY_NICE      scheduling niceness the command runs at (0..19); default 10, so hook adapters
@@ -1879,14 +1883,55 @@ not_admitted() {
   printf 'heavy.sh: HEAVY_SELECTION=%s not admitted: %s\n' "$HEAVY_SELECTION" "$1" >&2
 }
 
+# confirmed_miss_block MANIFEST: RSP-V0-037/038. Prints why the selection policy
+# (.corvint/selection-policy.json in the working tree, at HEAD or at the manifest's base) blocks this
+# Go selection, or nothing. tools/selection-miss decides, with the decoder every planner uses, so no
+# policy rule is repeated here; it is built only when one of the three places may hold a policy.
+# Anything but its word "stated" blocks, so a policy, commit or tool that fails never passes.
+confirmed_miss_block() {
+  local manifest=$1 top base at listed found="" said source other='^\.corvint$'
+  local policy=.corvint/selection-policy.json directory
+  [[ $manifest == /* ]] || manifest=$PWD/$manifest
+  top=$(git rev-parse --show-toplevel 2> /dev/null) && [[ -n $top ]] || { printf 'git names no repository root\n'; return; }
+  # The working tree is read from the root, also when heavy.sh runs in a nested module.
+  # Its directory is taken from the policy path: only that entry of the listing counts, so the planner
+  # must read the policy here and not every file beside it (AFP-V0-012).
+  directory=$top/${policy%/*}
+  listed=$(ls -A "$directory" 2> /dev/null)
+  if [[ -L $directory ]] || grep -qix 'selection-policy\.json' <<< "$listed" || [[ -d $directory && ! -r $directory ]]; then found=1; fi
+  # A path is found under the asked spelling alone, so the root's names show a .corvint in another case.
+  listed=$(ls -A "$top" 2> /dev/null) || found=1
+  if grep -i "$other" <<< "$listed" | grep -qv "$other"; then found=1; fi
+  base=$(perl -MJSON::PP -e '
+    open(my $fh, "<", $ARGV[0]) or exit 1;
+    my $m = eval { local $/; JSON::PP->new->decode(<$fh>) };
+    ref $m eq "HASH" or exit 1;
+    print !exists $m->{base} ? "" : defined $m->{base} && !ref $m->{base} && $m->{base} =~ /^[0-9a-f]{40,64}\z/ ? $m->{base} : "-";' "$manifest" 2> /dev/null) || base=-
+  for at in HEAD ${base:+"$base"}; do
+    [[ -z $found ]] || break
+    # A commit that cannot be listed may hold a policy.
+    listed=$(git -C "$top" ls-tree -r "$at^{commit}" -- .corvint 2> /dev/null) || found=1
+    if grep -qiE $'\t\\.corvint(/selection-policy\\.json(/.*)?)?$' <<< "$listed"; then found=1; fi
+    listed=$(git -C "$top" ls-tree --name-only "$at^{commit}" 2> /dev/null) || found=1
+    if grep -i "$other" <<< "$listed" | grep -qv "$other"; then found=1; fi
+  done
+  [[ -n $found ]] || return 0
+  # The build settings of the wrapped command, such as a cross GOOS, are not this tool's.
+  source=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)
+  said=$(cd "$top" && env GOOS= GOARCH= GOFLAGS= go run -C "$source" ./tools/selection-miss stated --root "$top" --manifest "$manifest" 2> /dev/null)
+  [[ $said == stated ]] || printf '%s\n' "${said:-the selection policy could not be checked: go run ./tools/selection-miss gave no answer}"
+}
+
 # manifest_producer_check MANIFEST: TSP-V0-8131 (V1-5011). A corvint-test-manifest/0 names the HEAD
 # it was planned for (source.head) and, since STR-V0-8301, the commit of the corvint that wrote it
 # (producer.commit). Succeeds when source.head is HEAD and the producer is HEAD itself, or an
 # ancestor of HEAD from which no non-test Go source, go.mod or go.sum differs (the AFP-V0-846
 # staleness rule, narrowed to descendants). Otherwise sets producer_code (manifest-head,
-# manifest-producer-missing, manifest-producer-unverified or manifest-producer-stale), producer_why
+# manifest-producer-missing, manifest-producer-unverified, manifest-producer-stale or
+# manifest-confirmed-miss), producer_why
 # and producer_fix (the regenerate command) and returns 1. A manifest Perl cannot parse, or of
-# another profile, returns 0 so manifest_perl refuses it as before. Only git reads run.
+# another profile, returns 0 so manifest_perl refuses it as before. Only git reads run, and
+# tools/selection-miss when a selection policy may exist.
 manifest_producer_check() {
   local manifest=$1 fields head mhead producer base paths count shown
   producer_code="" producer_why="" producer_fix=""
@@ -1923,6 +1968,12 @@ manifest_producer_check() {
         producer_code=manifest-producer-stale producer_why="manifest-producer-stale: $manifest was written by corvint built from ${producer:0:12}, and $count Go source path(s) differ at HEAD ${head:0:12}: $shown"
       fi
     fi
+  fi
+  # RSP-V0-037/038: a confirmed Go miss runs every Go package, also from a manifest whose planner
+  # did not read the selection policy or ran before the miss was recorded.
+  if [[ -z $producer_code ]]; then
+    producer_why=$(confirmed_miss_block "$manifest")
+    [[ -z $producer_why ]] || producer_code=manifest-confirmed-miss producer_why="manifest-confirmed-miss: $producer_why"
   fi
   [[ -z $producer_code ]]
 }
@@ -2846,6 +2897,12 @@ main() {
   printf 'heavy.sh: script sha256=%s %s\n' "$heavy_script" "${BASH_SOURCE[0]}" >&2
   cpus=$(cpu_count)
   slot_limits "$cpus"
+  # GOC-V0-095: GO_TEST_P sizes a command's -p, never an admission's, whose GOFLAGS a ledger key binds.
+  local go_p=$par
+  if [[ -z $heavy_admit_only && -z ${HEAVY_P-} && -n ${GO_TEST_P-} ]]; then
+    [[ $GO_TEST_P =~ ^[1-9][0-9]{0,3}$ ]] || refuse "invalid-parallelism GO_TEST_P=$GO_TEST_P (want a positive integer)"
+    go_p=$((GO_TEST_P < cpus ? GO_TEST_P : cpus))
+  fi
   disk_floor
   writable_paths control "$@"
   # ASD-V0-931: one spelling of the lock dir, so a nested HEAVY_HELD always matches its holder.
@@ -2968,7 +3025,7 @@ main() {
   heavy_load_wait=0
   [[ ${HEAVY_HELD-} == "$slot_dir"/slot* ]] || load_wait "$cpus"
   pin_go
-  bound_parallelism "$par" "$@"
+  bound_parallelism "$go_p" "$@"
   # Local toolchain/default setup must not weaken the automatic or manifest admission.
   if [[ -n $heavy_selection_mode ]] && ! source_tests_unfiltered "$heavy_selection_mode" "$@"; then
     selection_policy "$@"

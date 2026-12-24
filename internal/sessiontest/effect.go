@@ -4,6 +4,7 @@ package sessiontest
 
 import (
 	"maps"
+	"path"
 	"slices"
 	"strconv"
 	"strings"
@@ -160,9 +161,9 @@ func selectedRun(input Input, id string) (int, string) {
 // selectedTier is the R16 tier of the execution selectedRun names: a Go
 // package is line when line evidence narrowed the plan and file when not; a
 // Playwright provider runs the selected files' tests, flow; a Vitest
-// provider runs the whole suite of its declared directory, a superset of
-// the selected files (providerInvocations), and a language's declared full
-// command runs that language's whole suite, so both are full. A contract
+// provider runs the selected files, file, and records in its receipt when
+// it ran its full command instead (STR-V0-8765); a language's declared full
+// command runs that language's whole suite, full. A contract
 // run runs the selected files in their owning instances, file, unless the
 // instance runs its full command (contractFull). A unit no runner runs has
 // no tier.
@@ -186,8 +187,13 @@ func selectedTier(input Input, id string) (string, string) {
 		if runner, _, _ := splitProviderUnit(id); runner == ProviderRunnerPlaywright {
 			return language, contract.TierFlow
 		}
-		return language, contract.TierFull
+		return language, contract.TierFile
 	case runLanguage:
+		if language == "swift" && swiftTargetSelectable(input) {
+			if dir, _, ok := swiftPackageTarget(id); ok && len(input.SwiftWholePackages[dir]) == 0 {
+				return language, contract.TierFile
+			}
+		}
 		if tier, ok := gradleTier(input, language); ok {
 			return language, tier
 		}
@@ -275,17 +281,24 @@ func decideEntries(unknown []Unknown, attribution, profile string) []unknownActi
 	return actions
 }
 
+// gradleSource is the language of each source file a Gradle module compiles.
+var gradleSource = map[string]string{".java": "java", ".kt": "kotlin", ".kts": "kotlin"}
+
 // creditGradle ignores the UNOWNED_DIRTY_PATH entry of a changed path that a
 // narrowed Gradle module selection owns (an Android resource no language
 // runner claims): the owning module's tasks, and its dependents', run for it
-// (GMS-V0-011). An ignored path, or a Full selection, keeps the entry's
-// action.
+// (GMS-V0-011). So it does the UNINDEXED_SOURCE_PATH entry of a source file
+// in a declared Gradle language, such as one the change adds (GMS-V0-023).
+// An ignored path, a source of another language, or a Full selection, keeps
+// the entry's action.
 func creditGradle(input Input, actions []unknownAction) {
 	if input.Declared.Gradle == nil || input.Gradle == nil || input.Gradle.Full {
 		return
 	}
 	for i, entry := range input.Unknown {
-		if entry.Reason == "UNOWNED_DIRTY_PATH" && actions[i].full != "" && slices.Contains(input.Gradle.Owned, entry.Detail) {
+		credited := entry.Reason == "UNOWNED_DIRTY_PATH" ||
+			entry.Reason == "UNINDEXED_SOURCE_PATH" && slices.Contains(input.Declared.Gradle.Languages, gradleSource[path.Ext(entry.Detail)])
+		if credited && actions[i].full != "" && slices.Contains(input.Gradle.Owned, entry.Detail) {
 			actions[i] = unknownAction{effect: EffectIgnored,
 				hint: "a Gradle module owns this path, so its tasks and its dependents' run (GMS-V0-011)"}
 		}

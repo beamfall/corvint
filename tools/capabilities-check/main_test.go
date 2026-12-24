@@ -227,7 +227,7 @@ func TestCAPV0003MaturityAndLinkDriftFail(t *testing.T) {
 		t.Fatalf("Core command labelled experimental not reported: %v", got)
 	}
 	line = lineWith(t, catalog, "| `corvint review` |")
-	doc = bytes.Replace(catalog, []byte(line), []byte(strings.Replace(line, "repository-guidance-v0.md", "no-such-spec.md", 1)), 1)
+	doc = bytes.Replace(catalog, []byte(line), []byte(strings.Replace(line, "review-evidence-check-v1.md", "no-such-spec.md", 1)), 1)
 	if got := kinds(Check(doc, nil, inv, linkBase)); !contains(got["broken-link"], "review") {
 		t.Fatalf("broken link not reported: %v", got)
 	}
@@ -589,7 +589,7 @@ func TestCAPV0008ExperimentalMaturityMismatchFails(t *testing.T) {
 	if !inv.Experimental["review"] || inv.Experimental["init"] {
 		t.Fatalf("experimental group not collected: %v", inv.Experimental)
 	}
-	drifted := replaceOnce(t, catalog, "| experimental | Missing sources and bounded branch paths", "| implemented | Missing sources and bounded branch paths")
+	drifted := replaceOnce(t, catalog, "| experimental | Missing, stale or foreign-tree evidence", "| implemented | Missing, stale or foreign-tree evidence")
 	if got := kinds(Check(drifted, readme, inv, linkBase))["maturity"]; !contains(got, "review") || len(got) != 1 {
 		t.Errorf("maturity findings %v", got)
 	}

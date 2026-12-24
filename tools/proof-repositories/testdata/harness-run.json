@@ -1,0 +1,42 @@
+{
+  "profile": "proof-repositories-held-out-run/1",
+  "fixture": false,
+  "runId": "one",
+  "family": "go",
+  "slug": "fixture/repo",
+  "runner": "go",
+  "sha": "cccccccccccccccccccccccccccccccccccccccc",
+  "tag": "v1.0.0-rc.6",
+  "tagCommit": "dddddddddddddddddddddddddddddddddddddddd",
+  "faultSetSha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+  "suiteTests": 500,
+  "excludedTests": [],
+  "cases": [
+    {
+      "id": "c0",
+      "outcome": "counted",
+      "missedTests": [],
+      "overSelected": 0
+    },
+    {
+      "id": "c1",
+      "outcome": "counted",
+      "missedTests": [],
+      "overSelected": 0
+    },
+    {
+      "id": "n0",
+      "outcome": "no-kill",
+      "missedTests": [],
+      "overSelected": 0
+    }
+  ],
+  "e2eTests": 1,
+  "e2e": [
+    {
+      "test": "e2e/a",
+      "selected": true,
+      "reason": "held-out-unnarrowed"
+    }
+  ]
+}

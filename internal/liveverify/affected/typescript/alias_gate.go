@@ -82,7 +82,8 @@ func aliasFreeClosure(start string, byPath map[string]*observation, paths map[st
 	return true
 }
 
-// nearestTypeScriptAliases returns the tsconfig.json alias config nearest to owner, or nil.
+// nearestTypeScriptAliases returns the tsconfig.json alias config nearest to owner, or nil. A
+// solution config is returned as owner sees it (TJAA-V0-1171).
 func nearestTypeScriptAliases(owner string, configs []typeScriptAliases) *typeScriptAliases {
 	var nearest *typeScriptAliases
 	for index := range configs {
@@ -90,6 +91,9 @@ func nearestTypeScriptAliases(owner string, configs []typeScriptAliases) *typeSc
 		if inside(owner, config.directory) && (nearest == nil || nearest.directory == "." || len(config.directory) > len(nearest.directory)) {
 			nearest = config
 		}
+	}
+	if nearest != nil && len(nearest.members) != 0 {
+		return nearest.viewFrom(owner)
 	}
 	return nearest
 }
@@ -238,7 +242,8 @@ func playwrightStaticMembership(config config, files []string, observations []ob
 // names, so its executable-config site names a line (TJAA-V0-104): the key of a global or
 // per-project detail (also when an escape spells it), the project entry a project-set detail
 // refuses, the later entry of a duplicate project name, the `projects` key for a projects array
-// the profile cannot read, and the `export default` of a dynamic config. When the body spells no
+// the profile cannot read, the export of a dynamic config, and the top-level spread that can decide
+// membership (TJAA-V0-1163). When the body spells no
 // such construct it returns -1 and why.
 func playwrightUnknownAt(body string, entry PlaywrightUnknown) (int, string) {
 	clean, err := stripComments(body, false)
@@ -246,12 +251,15 @@ func playwrightUnknownAt(body string, entry PlaywrightUnknown) (int, string) {
 	if err != nil || detail == "config tokenization failed" {
 		return -1, "the config does not tokenize, so no construct has a line"
 	}
+	if export := readPlaywrightExport(clean); export.spread != "" && export.spread == detail {
+		return export.spreadAt, ""
+	}
 	switch detail {
 	case "projects is absent":
 		return -1, "projects is absent, so no key has a line"
-	case "exported config is not one static object", "top-level config object is dynamic":
-		if export := playwrightExportDefault.FindStringIndex(clean); export != nil {
-			return export[0] + strings.Index(clean[export[0]:], "export"), ""
+	case playwrightNoStaticExport, playwrightDynamicExport:
+		if start, _, _, ok := playwrightConfigExport(clean); ok {
+			return start, ""
 		}
 		return -1, "the config has no export default"
 	case "projects is not one nonempty static array", "no static project identity was recovered":
@@ -373,13 +381,9 @@ func playwrightProjectEntries(body string) (int, []string, []int) {
 	if clean, err := stripComments(body, false); err == nil {
 		body = clean
 	}
-	object, ok := playwrightConfigObject(body)
-	if !ok {
-		return -1, nil, nil
-	}
-	properties, ok := playwrightObjectProperties(object)
-	raw, exists := properties["projects"]
-	if !ok || !exists {
+	export := readPlaywrightExport(body)
+	raw, exists := export.properties["projects"]
+	if export.spread != "" || !exists {
 		return -1, nil, nil
 	}
 	keyAt := -1

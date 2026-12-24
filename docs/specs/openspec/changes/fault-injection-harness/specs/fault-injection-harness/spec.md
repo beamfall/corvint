@@ -50,9 +50,10 @@ superseded by A17: "exactly 30 reverts of real bug fixes, chosen by the revert s
 recorded in the pre-registration".
 
 Flow-reaching faults (decided 2026-11-09 under R42, A16). The Playwright set MUST hold at least 20
-faults in code reached by a linked flow. The flows are those of the pinned freeCodeCamp repository
+faults in code reached by a linked flow. The flows are those of the pinned JupyterLab repository
 (10 flows with at least 40 owner-accepted links), frozen and hashed into its manifest before this
-set is sealed (PRR-V1-003).
+set is sealed (PRR-V1-003). (Amended 2026-12-22 by the owner's answer quoted in PRR-V1-010; it named
+freeCodeCamp before.)
 
 #### Scenario: Same rule, same thirty
 
@@ -187,7 +188,7 @@ the projected total. The four drawn held-out repositories are unknown until the 
 re-run once the draw exists; how it is estimated before then is NOT_DECIDED. Step 2, by 2026-11-27,
 once the Go adapter exists (FIH-V1-011): before the full set, the harness MUST run one
 pre-registered fault-carrying PR per runner and report elapsed time. The budget is 96 host-hours
-inside the M7 window (2026-12-08 to 2026-12-15). If the projection is over budget, these measures
+inside the M7 window (2026-12-08 to the freeze). If the projection is over budget, these measures
 MUST be applied in this order: one baseline per repository pin; kill confirmation reruns only the
 failing tests; held-out sets run in parallel on the second reference host. If the projection still
 exceeds the budget after the three measures, the choice between a smaller N and a later freeze

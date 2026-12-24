@@ -1,33 +1,24 @@
 // SPDX-License-Identifier: Apache-2.0
 
-// Package selectionswitch reads the CORVINT_SELECTION kill switch (owner
-// decision R13, PROD-TEST-013). Its grammar is owned by the kill-switch
-// requirement of change narrowing-measurement: exactly `full`,
-// which forces every runner to a full run, or `full:<runner>[,<runner>]`,
-// which forces each named runner, every name one of the seven runner tokens
-// (testid.Runners). Any other non-empty value, an unknown runner name among
-// them, is unknown. Parse is the grammar's one parser: the
-// MCP affected tool is its only caller today, selecting every test on any
-// value (MTT-V1-008), and no command line reads the variable yet; the
-// change's CLI reader, which exits 2 on an unknown value, must call Parse
-// too, so the two can never disagree.
+// Package selectionswitch is the MCP affected tool's view of the
+// CORVINT_SELECTION kill switch (MTT-V1-008). It defines no grammar: Parse
+// reads the value with internal/testrunner/killswitch, the one parser every
+// surface shares (NMS-V1-008), and keeps the tool's own answer shape. The one
+// difference is stricter: a value naming a runner twice, which the command
+// line reads as naming it once, is reported as unknown here. Both readings
+// select every test in this tool.
 package selectionswitch
 
-import (
-	"slices"
-	"strings"
-
-	"github.com/Beamfall/corvint/internal/testid"
-)
+import "github.com/Beamfall/corvint/internal/testrunner/killswitch"
 
 const (
 	// Variable is the environment variable the switch is read from.
-	Variable = "CORVINT_SELECTION"
+	Variable = killswitch.Env
 	// ReasonKillSwitch names a selection forced full by a valid value.
-	ReasonKillSwitch = "kill-switch"
+	ReasonKillSwitch = killswitch.Reason
 	// ReasonUnknownValue names a selection forced full because the value is
 	// not in the grammar; it is also the CLI's refusal code.
-	ReasonUnknownValue = "kill-switch-value-unknown"
+	ReasonUnknownValue = killswitch.CodeUnknown
 )
 
 // Switch is one parsed CORVINT_SELECTION value.
@@ -46,25 +37,21 @@ type Switch struct {
 // Parse reads one value. The empty value is the switch off; nothing is
 // trimmed, so a value with stray spaces is unknown.
 func Parse(value string) Switch {
-	switch {
-	case value == "":
-		return Switch{}
-	case value == "full":
-		return Switch{Value: value, All: true}
+	reading := killswitch.Read(value)
+	return Switch{
+		Value: value, All: reading.All,
+		Runners: reading.Named,
+		Unknown: reading.Unknown,
+	}.strict(len(reading.Runners))
+}
+
+// strict makes a value that names a runner more than once unknown; distinct
+// is the number of different runners it names.
+func (s Switch) strict(distinct int) Switch {
+	if len(s.Runners) != distinct {
+		return Switch{Value: s.Value, Unknown: true}
 	}
-	list, ok := strings.CutPrefix(value, "full:")
-	if !ok {
-		return Switch{Value: value, Unknown: true}
-	}
-	runners := strings.Split(list, ",")
-	for index, runner := range runners {
-		// The kill-switch requirement: an unknown runner name is an unknown value, exactly
-		// as a misspelled form is.
-		if !testid.KnownRunner(runner) || slices.Contains(runners[:index], runner) {
-			return Switch{Value: value, Unknown: true}
-		}
-	}
-	return Switch{Value: value, Runners: runners}
+	return s
 }
 
 // On reports whether the value forces any selection full or is unknown.

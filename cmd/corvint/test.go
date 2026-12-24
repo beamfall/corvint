@@ -12,11 +12,13 @@ import (
 	"os"
 	"os/exec"
 	"os/signal"
+	"path"
 	"path/filepath"
 	"regexp"
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/Beamfall/corvint/internal/appflows"
@@ -44,6 +46,9 @@ Usage:
     [--placement universe|balanced|measured [--shard-plan PATH]]
     [--profile local|ci [--confine PATH]] [--go-parallel N] [--line-index FILE]
     [--format json] [--dry-run [--summary|--full|--pins]] [--manifest PATH] [--receipt PATH]
+    [--accept-stale-binary]
+  corvint test --base FULL_COMMIT_ID --placement measured --shard-plan PATH
+    --plan-digest DIGEST --runner NAME [--shard I/N] [--receipt PATH]
     [--accept-stale-binary]
   corvint test verify-shards --manifest PATH RECEIPT...
   corvint test shards --count N --files PATH [--durations PATH]... [--runs K]
@@ -96,7 +101,10 @@ INCOMPLETE. Without the file, Go runs go test with no declared environment
 or flags when the tree has a go.mod. A malformed file exits 2 and runs
 nothing. Corvint's own repository still reads
 .github/cishards/test-commands.json, with a notice, while
-.corvint/test-commands.json is absent; no other repository reads it.
+.corvint/test-commands.json is absent; no other repository reads it, and
+there corvint-test: IGNORED names it and corvint-test: MIGRATE states the
+move (STR-V0-8740): mkdir -p .corvint && mv
+.github/cishards/test-commands.json .corvint/test-commands.json
 Example: {"profile": "corvint-test-commands/0", "runners": {"pytest":
 ["uv", "run", "pytest"]}}. The budget covers the whole shard: 6h local,
 60m ci.
@@ -106,6 +114,9 @@ Vitest or Playwright test file through it (adapter "provider") and records
 its outcome beside the Go ones; a provider that is missing, refuses or
 reports no usable result leaves those tests NOT_RUN with the reason and
 the run INCOMPLETE (exit 3), never PASS (STR-V0-8701 to STR-V0-8707).
+A Vitest run is limited to the selected files; when the provider cannot
+show that only they ran it runs the whole suite and the receipt's
+"selection" member says why (STR-V0-8760 to STR-V0-8764).
 Example: "providers": {"vitest": ["corvint-js-test-provider", "unit",
 "--dir", "web"]}.
 When that file's "swiftTargets" member names a swift test prefix and the
@@ -205,7 +216,8 @@ first when a package is selected whole; the plan is unchanged
 (TSP-V0-944).
 Without --dry-run a supplied --manifest must equal the recomputed one.
 Each shard writes one
-corvint-test-run/0 receipt (default <git-dir>/corvint/test-run[.I].json)
+corvint-test-run/0 receipt (default <git-dir>/corvint/test-run[.I].json,
+or test-run.RUNNER[.I].json with --runner)
 and appends its bytes as one record of the private run evidence store
 <git-dir>/corvint/evidence, which flows status and test-evidence read; a
 failed append prints run-evidence-write-failed and keeps the exit status.
@@ -239,6 +251,10 @@ const testPartitionDirectory = ".github/cishards"
 
 type testOptions struct {
 	base, placement, profile, confine, manifest, receipt, shardPlan string
+	// runner and planDigest are --runner and --plan-digest: --shard-plan is a
+	// corvint-ci-plan/0 artifact and this run executes one shard of one of
+	// its runners (GHA-V1-005).
+	runner, planDigest string
 	// lineIndex is --line-index, the linecov index whose line selection
 	// narrows a NARROWED run (GLS-V0-020).
 	lineEvidenceIndex, lineEvidenceFamily, lineEvidenceConfig string
@@ -259,6 +275,9 @@ type testOptions struct {
 	// acceptStaleBinary is --accept-stale-binary: a self-binary-stale verdict
 	// degrades the run instead of refusing it (AFP-V0-9730).
 	acceptStaleBinary bool
+	// noCache plans without the default graph cache, so a caller that promises
+	// to write nothing places none (RVE-V1-009). No flag sets it.
+	noCache bool
 }
 
 // testInvocation recognises `[--root PATH] test ...`.
@@ -310,6 +329,8 @@ func parseTestOptions(args []string) (testOptions, error) {
 	once("receipt", &options.receipt)
 	once("shard-plan", &options.shardPlan)
 	once("line-index", &options.lineIndex)
+	once("runner", &options.runner)
+	once("plan-digest", &options.planDigest)
 	shard := ""
 	once("shard", &shard)
 	goParallel := ""
@@ -320,7 +341,7 @@ func parseTestOptions(args []string) (testOptions, error) {
 	f.BoolVar(&options.pins, "pins", false, "")
 	f.BoolVar(&options.acceptStaleBinary, "accept-stale-binary", false, "")
 	requireClean := f.Bool("require-clean", false, "")
-	const usage = "usage: corvint test --base FULL_COMMIT_ID [--shard I/N] [--placement universe|balanced|measured [--shard-plan PATH]] [--profile local|ci --confine PATH] [--go-parallel N] [--line-index FILE] [--format json] [--dry-run [--summary|--full|--pins]] [--manifest PATH] [--receipt PATH] [--accept-stale-binary]"
+	const usage = "usage: corvint test --base FULL_COMMIT_ID [--shard I/N] [--placement universe|balanced|measured [--shard-plan PATH [--runner NAME --plan-digest DIGEST]]] [--profile local|ci --confine PATH] [--go-parallel N] [--line-index FILE] [--format json] [--dry-run [--summary|--full|--pins]] [--manifest PATH] [--receipt PATH] [--accept-stale-binary]"
 	// The refusal names the flag or argument at fault (STR-V0-062), as the
 	// flag package reports it: "flag provided but not defined: -out".
 	if err := f.Parse(args); err != nil {
@@ -348,6 +369,11 @@ func parseTestOptions(args []string) (testOptions, error) {
 		return options, argumentError("--placement must be universe, balanced or measured")
 	case (options.placement == sessiontest.PlacementMeasured) != (options.shardPlan != ""):
 		return options, argumentError("--placement measured needs --shard-plan PATH, and --shard-plan applies only to it (STR-V0-054)")
+	case (options.runner != "") != (options.planDigest != ""):
+		return options, argumentError("--runner NAME and --plan-digest DIGEST name one runner of a CI plan together (GHA-V1-005)")
+	case options.runner != "" && (options.placement != sessiontest.PlacementMeasured || options.profile != sessiontest.ProfileLocal ||
+		options.dryRun || options.manifest != "" || options.lineIndex != "" || goParallel != ""):
+		return options, argumentError("--runner executes one shard of a CI plan: it needs --placement measured --shard-plan PATH and takes no --dry-run, --manifest, --line-index, --go-parallel or --profile ci (GHA-V1-005)")
 	case options.profile != sessiontest.ProfileLocal && options.profile != sessiontest.ProfileCI:
 		return options, argumentError("--profile must be local or ci")
 	case options.profile == sessiontest.ProfileCI && !filepath.IsAbs(options.confine):
@@ -387,7 +413,7 @@ func parseTestOptions(args []string) (testOptions, error) {
 		switch {
 		case options.profile == sessiontest.ProfileCI:
 			return options, argumentError("--profile ci --placement " + options.placement + " may only be computed with --dry-run; CI executes universe placement (" + requirement + ")")
-		case options.shardCount > 1 && options.manifest == "":
+		case options.shardCount > 1 && options.manifest == "" && options.runner == "":
 			return options, argumentError("a sharded --placement " + options.placement + " run needs --manifest PATH from one --dry-run, which every shard must reproduce (" + requirement + ")")
 		}
 	}
@@ -423,6 +449,9 @@ func runTestWithEvidence(ctx context.Context, root string, args []string, stdout
 	if err != nil {
 		emitError(stderr, &gokernel.Error{Code: killswitch.CodeUnknown, Message: err.Error()})
 		return 2
+	}
+	if options.runner != "" {
+		return runTestPlanned(ctx, root, options, selectionSwitch, stdout, stderr)
 	}
 	var shardPlan *sessiontest.ShardPlan
 	if options.shardPlan != "" {
@@ -498,6 +527,7 @@ func runTestWithEvidence(ctx context.Context, root string, args []string, stdout
 			return 2
 		}
 	}
+	selectionSwitch = withConfirmedMisses(ctx, root, selectionSwitch, true, options.base, "HEAD")
 	identify := func(ctx context.Context) (sessiontest.SourceIdentity, error) {
 		return testSourceIdentity(ctx, gitExecutable, root)
 	}
@@ -582,6 +612,7 @@ func testCommandNotices(m sessiontest.Manifest, declared sessiontest.Declared, r
 	}
 	if declared.Source == "" && oldDeclarationIgnored(root) {
 		_, _ = fmt.Fprintf(stderr, "corvint-test: IGNORED %s\n", oldDeclarationNote)
+		_, _ = fmt.Fprintf(stderr, "corvint-test: MIGRATE %s\n", oldDeclarationMigration(root))
 	}
 	goDefault := false
 	for _, unit := range m.Units {
@@ -626,7 +657,10 @@ func testManifestOutput(options testOptions) string {
 	return "" // without --dry-run the manifest is only read
 }
 
-var testDefaultReceiptName = regexp.MustCompile(`^test-run(\.[0-9]+)?\.json$`)
+var testDefaultReceiptName = regexp.MustCompile(`^test-run(\.[a-z][a-z0-9_-]*)?(\.[0-9]+)?\.json$`)
+
+// errOutputNotIgnored refuses a new worktree file Git does not ignore.
+var errOutputNotIgnored = errors.New("is in the worktree and not ignored, so writing it would change the source identity; write it outside the worktree, to an ignored path, or under <git-dir>/corvint")
 
 // testCheckOutputPath refuses an output path STR-V0-001 forbids: a tracked
 // file, Git metadata other than the default receipt names under
@@ -653,7 +687,7 @@ func testCheckOutputPath(ctx context.Context, gitExecutable, root, name string) 
 	switch {
 	case testWithin(resolved, gitDir) || testWithin(resolved, commonDir):
 		if filepath.Dir(resolved) != filepath.Join(gitDir, "corvint") || !testDefaultReceiptName.MatchString(filepath.Base(resolved)) {
-			return errors.New("is Git metadata; only <git-dir>/corvint/test-run[.I].json may be written there")
+			return errors.New("is Git metadata; only <git-dir>/corvint/test-run[.RUNNER][.I].json may be written there")
 		}
 		return nil
 	case testWithin(resolved, filepath.Join(top, ".corvint")):
@@ -677,7 +711,7 @@ func testCheckOutputPath(ctx context.Context, gitExecutable, root, name string) 
 			return err
 		}
 		if err := hermeticGitCommand(deadline, gitExecutable, root, "check-ignore", "-q", "--no-index", "--", filepath.ToSlash(fromRoot)).Run(); err != nil {
-			return errors.New("is in the worktree and not ignored, so writing it would change the source identity; write it outside the worktree, to an ignored path, or under <git-dir>/corvint")
+			return errOutputNotIgnored
 		}
 	}
 	return nil
@@ -763,6 +797,7 @@ func testRunInput(ctx context.Context, root string, options testOptions, source 
 	// recheck spans the identity read too (AFP-V0-824).
 	declared := sessiontest.ReadDeclared(root)
 	invocation := affectedInvocation{Root: root, Base: options.base, observed: observed, LineIndex: options.lineIndex, lineEvidenceIndex: options.lineEvidenceIndex, lineEvidenceFamily: options.lineEvidenceFamily, lineEvidenceConfig: options.lineEvidenceConfig}
+	invocation.NoCache = options.noCache
 	if options.profile == sessiontest.ProfileCI {
 		// The CI profile runs every test under the confinement wrapper, which
 		// the runner identity names (GLS-V0-020).
@@ -782,7 +817,7 @@ func testRunInput(ctx context.Context, root string, options testOptions, source 
 		receipt, graph, err = compileAffectedGraph(ctx, invocation)
 	}
 	if err == nil {
-		details.e2e = receipt.Plan.E2E
+		details.e2e, details.uncovered = receipt.Plan.E2E, receipt.Plan.Uncovered
 		input.GraphDigest = graph.Digest()
 		if reusesPlanObservation(invocation, options.profile) {
 			index.ReuseObservation(graph)
@@ -811,9 +846,11 @@ func testRunInput(ctx context.Context, root string, options testOptions, source 
 	return input, details
 }
 
-// testPlanDetails retains the selected config identities and the --pins report inputs.
+// testPlanDetails retains the selected config identities, the changed units the plan proves no test
+// covers, and the --pins report inputs.
 type testPlanDetails struct {
 	e2e          *affected.E2EPlan
+	uncovered    []affected.Unknown
 	lineEvidence []string
 	tokens       testPinTokens
 	units        []testPinUnit
@@ -907,6 +944,10 @@ func testGradleSelection(input *sessiontest.Input, root string, dirty []string) 
 		selection = gradlemodules.Select(checkout.FS(), *input.Declared.Gradle, dirty, gradleObserved(*input, checkout.FS()))
 		_ = checkout.Close()
 	}
+	if selection.Full {
+		// GMS-V0-022: the reason says what runs, not only what was refused.
+		selection.Reason += "; the declared full command for " + strings.Join(input.Declared.Gradle.Languages, " and ") + " runs instead of a module selection"
+	}
 	input.Gradle = &selection
 }
 
@@ -981,7 +1022,11 @@ func testPlanScope(input *sessiontest.Input, receipt affectedReceipt, plan gates
 	for _, entry := range receipt.Plan.Unknown {
 		input.Unknown = append(input.Unknown, sessiontest.Unknown{Detail: entry.Detail, Reason: entry.Reason, Hint: entry.Hint})
 	}
-	input.Universe, input.Excluded = testGoUniverse(graph)
+	keep := testKeepsOutsideModule(root, receipt.Plan, input.Declared.GoEnv)
+	if input.Declared.GoDefault {
+		keep = testReleasesUnboundedOutsideModule(input, root, receipt.Plan, graph, keep)
+	}
+	input.Universe, input.Excluded = testGoUniverse(graph, keep)
 	input.GoSelection = testGoSelection(plan, receipt.Plan.Dirty, input.Unknown, input.Universe, root, index)
 	input.SwiftWholePackages = testSwiftWholePackages(graph)
 }
@@ -1237,21 +1282,85 @@ func testPlanRunSet(verdict string, planned []string) string {
 // testGoUniverse is every graph Go package the root runner can list, using
 // ./... plus explicit hidden packages. A dependent nested module's synthetic
 // unit (AFP-V0-582) is not a root package and is excluded with its reason
-// instead of left for discovery to report unlisted (STR-V0-069).
-func testGoUniverse(graph *affected.Graph) (universe, excluded []string) {
+// instead of left for discovery to report unlisted (STR-V0-069). So is a
+// package outside every module unless keep admits it (AFP-V0-901).
+func testGoUniverse(graph *affected.Graph, keep func(id string) bool) (universe, excluded []string) {
 	universe = []string{}
 	for _, id := range graph.UnitIDs() {
 		pkg, ok := strings.CutPrefix(id, "go:")
 		if !ok {
 			continue
 		}
-		if unit, _ := graph.Unit(id); golang.DependentModuleUnit(unit) {
+		unit, _ := graph.Unit(id)
+		if golang.DependentModuleUnit(unit) {
 			excluded = append(excluded, id+": a dependent nested module (AFP-V0-582) the root module's go list ./... does not list; its own tests are not run")
+			continue
+		}
+		if golang.OutsideModuleUnit(unit) && !keep(id) {
+			excluded = append(excluded, id+": Go files outside every module (AFP-V0-901), which the go command lists as no package; their tests are not run")
 			continue
 		}
 		universe = append(universe, pkg)
 	}
 	return universe, excluded
+}
+
+// testKeepsOutsideModule reports the packages outside every module that stay
+// in the Go universe (AFP-V0-901): one the plan selected, every one when the
+// change touches a module or workspace manifest, which is then why there is no
+// module, and every one unless the go command is proven to be in module mode,
+// because in GOPATH mode it does list them.
+func testKeepsOutsideModule(root string, plan affected.Plan, goEnv []string) func(id string) bool {
+	manifest := slices.ContainsFunc(plan.Dirty, func(dirty string) bool {
+		name := path.Base(dirty)
+		return name == "go.mod" || name == "go.work"
+	})
+	moduleMode := sync.OnceValue(func() bool { return sessiontest.GoModuleMode(root, goEnv) })
+	return func(id string) bool {
+		return manifest || slices.ContainsFunc(plan.Selected, func(selection affected.Selection) bool { return selection.UnitID == id }) || !moduleMode()
+	}
+}
+
+// testReleasesUnboundedOutsideModule removes from input each selected package
+// outside every module that only its own unbounded read selects, and from
+// keep the hold of that selection (STR-V0-8766): the go command, proven to be
+// in module mode, lists no such package, so no Go run could include it. A
+// package any path of the change names, by any other witness or by a dirty
+// path below its directory, keeps its selection and the full Go plan. The
+// module-path entry leaves input only when no selected package still raises
+// it. A repository that declares its Go run keeps every one (testPlanScope).
+func testReleasesUnboundedOutsideModule(input *sessiontest.Input, root string, plan affected.Plan, graph *affected.Graph, keep func(id string) bool) func(id string) bool {
+	outside, released := 0, map[string]bool{}
+	unselected := plan
+	unselected.Selected = nil
+	unlisted := testKeepsOutsideModule(root, unselected, input.Declared.GoEnv)
+	for _, selection := range plan.Selected {
+		unit, known := graph.Unit(selection.UnitID)
+		directory, isGo := strings.CutPrefix(selection.UnitID, "go:")
+		if !isGo || !known || !golang.OutsideModuleUnit(unit) {
+			continue
+		}
+		outside++
+		below := slices.ContainsFunc(plan.Dirty, func(dirty string) bool {
+			return directory == "." || strings.HasPrefix(dirty, directory+"/")
+		})
+		if selection.Witness.Kind == affected.WitnessUnboundedReader && !below && !unlisted(selection.UnitID) {
+			released[selection.UnitID] = true
+		}
+	}
+	if len(released) == 0 {
+		return keep
+	}
+	input.Selected = slices.DeleteFunc(input.Selected, func(id string) bool { return released[id] })
+	for id := range released {
+		delete(input.SelectedTests, id)
+	}
+	if len(released) == outside && !slices.Contains(graph.Frontier(), golang.FrontierModulePath) {
+		input.Unknown = slices.DeleteFunc(input.Unknown, func(entry sessiontest.Unknown) bool {
+			return entry.Reason == affected.UnknownLanguageFrontier && entry.Detail == golang.FrontierModulePath
+		})
+	}
+	return func(id string) bool { return !released[id] && keep(id) }
 }
 
 // testReadOptional reads at most MaxDocumentBytes through the opened
@@ -1428,11 +1537,14 @@ func testDryRun(m sessiontest.Manifest, digest string, declared sessiontest.Decl
 	return 0
 }
 
+// testTool is the tool a receipt of this binary names.
+func testTool() string { return "corvint " + version + " (build " + build + ")" }
+
 // testExecute runs one shard. A supplied --manifest must equal the one this
 // shard recomputed (STR-V0-018); a signal kills the running group and ends
 // the shard INCOMPLETE without any fallback (STR-V0-014).
 func testExecute(ctx context.Context, root string, options testOptions, m sessiontest.Manifest, digest string, input sessiontest.Input, identify func(context.Context) (sessiontest.SourceIdentity, error), stdout, stderr io.Writer) (sessiontest.Receipt, int) {
-	tool := "corvint " + version + " (build " + build + ")"
+	tool := testTool()
 	if options.manifest != "" {
 		_, suppliedDigest, err := sessiontest.ReadManifest(options.manifest)
 		if err == nil && suppliedDigest != digest {
@@ -1483,17 +1595,22 @@ func testExecute(ctx context.Context, root string, options testOptions, m sessio
 // zero selects the profile default (sessiontest.Runner.ShardBudget).
 var testBudget time.Duration
 
-// testDefaultReceiptPath is <git-dir>/corvint/test-run[.I].json.
+// testDefaultReceiptPath is <git-dir>/corvint/test-run[.I].json. A --runner
+// job names its runner too (test-run.RUNNER[.I].json), so two runners' jobs in
+// one checkout keep both receipts (GHA-V1-005).
 func testDefaultReceiptPath(ctx context.Context, gitExecutable, root string, options testOptions) (string, error) {
 	gitDir, err := testGitDir(ctx, gitExecutable, root)
 	if err != nil {
 		return "", err
 	}
-	base := "test-run.json"
-	if options.shardCount > 1 {
-		base = fmt.Sprintf("test-run.%d.json", options.shard)
+	base := "test-run."
+	if options.runner != "" {
+		base += options.runner + "."
 	}
-	return filepath.Join(gitDir, "corvint", base), nil
+	if options.shardCount > 1 {
+		base += strconv.Itoa(options.shard) + "."
+	}
+	return filepath.Join(gitDir, "corvint", base+"json"), nil
 }
 
 // testGitDir is the repository's absolute Git directory.

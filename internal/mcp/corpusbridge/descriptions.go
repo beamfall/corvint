@@ -13,8 +13,15 @@ import (
 // two docs tool families say it in the same words.
 const TestingServerNote = docsbridge.TestingServerNote
 
-// corpusTrust is the trust statement every corpus tool carries.
-const corpusTrust = "Read-only, source-revalidated experimental corpus evidence; generated authority and explicit limitations remain."
+// The trust statement every corpus tool carries: a tool the tool table labels stable does not call
+// its evidence experimental (DTP-V1-007).
+const (
+	stableCorpusTrust       = "Read-only, source-revalidated corpus evidence; generated authority and explicit limitations remain."
+	experimentalCorpusTrust = "Read-only, source-revalidated experimental corpus evidence; generated authority and explicit limitations remain."
+)
+
+// stableOperations are the operations whose tools capcatalog labels stable (RCF-V1-006).
+var stableOperations = map[string]bool{"info": true, "search": true, "get": true}
 
 // toolDescriptions says, per corpus operation, what task the tool serves, what it returns and which
 // other tool serves the nearest different task (DMF-V1-008). Each one is distinct; descriptions
@@ -24,7 +31,7 @@ var toolDescriptions = map[string]string{
 	"validate":     "Verify the configured corpus artifact against its pinned sources. Returns the validation receipt and every failed check. For the header and capabilities alone, use corvint.docs_info.",
 	"inventory":    "Page through every record the corpus holds (corpus /2 artifacts). Returns one page of inventory entries; use offset and limit to continue. To find records by meaning, use corvint.docs_search.",
 	"search":       "Find documentation subjects by a free-text query. Returns ranked subject hits with anchors. For claims only, use corvint.docs_claims.",
-	"get":          "Read one subject by its ID or legacy case ID. Returns the subject record with its links and anchors. To find an ID first, use corvint.docs_search.",
+	"get":          "Read one subject by its ID or legacy case ID, or by the path of the file it documents. Returns the subject record with its links and anchors. To find an ID first, use corvint.docs_search.",
 	"concept":      "Look up a concept by a text query. Returns the matching concept records with their anchors. For any kind of subject by ID, use corvint.docs_get.",
 	"claims":       "List the claims about a path or paths, the claims a text query ranks, or supplied status claims by state, qualifier and run. Returns claims, each with its claim_kind and anchors, filterable by kind and exclude_kind. For subjects rather than claims, use corvint.docs_search.",
 	"flow":         "Read one documented flow by ID, optionally narrowed by section and record kind. Returns the flow's sections and records. For its navigation structure, use corvint.docs_navigation.",
@@ -43,7 +50,11 @@ var toolDescriptions = map[string]string{
 
 // toolDescription is the full description of one corpus operation's tool.
 func toolDescription(op string) string {
-	description := toolDescriptions[op] + " " + corpusTrust
+	trust := experimentalCorpusTrust
+	if stableOperations[op] {
+		trust = stableCorpusTrust
+	}
+	description := toolDescriptions[op] + " " + trust
 	if op == "search" {
 		description += " " + SearchIncludeDescription + " " + SearchReceiptDescription
 	}
@@ -74,7 +85,9 @@ var propertyDescriptions = map[string]string{
 }
 
 var operationPropertyDescriptions = map[string]map[string]string{
-	"search":     {"include": `"claims" adds claim hits ranked with the subject hits; "capabilities" adds the corpus capabilities to a compact receipt.`, "kind": "One subject kind, or a list of kinds, to keep."},
+	"search": {"include": `"claims" adds claim hits ranked with the subject hits; "capabilities" adds the corpus capabilities to a compact receipt.`, "kind": "One subject kind, or a list of kinds, to keep."},
+	"get": {"id": "Subject ID, or legacy case ID; give id or path, not both.", "path": "Repository-relative path of one file, at most 1024 bytes of UTF-8, compared exactly as given, in place of id; give id or path, not both.",
+		"repository": "With path: the root commit or alias of the declared repository that holds it (default the primary repository)."},
 	"claims":     {"query": "Free-text query ranking claims by their text; give one of path, paths, query or state.", "kind": "One claim kind, or a list of kinds, to keep."},
 	"locate":     {"query": "Free-text query ranking module and symbol subjects; give path, paths or query.", "kind": "With query: module, symbol or both."},
 	"navigation": {"query": "Free-text query selecting flows by name or linked test; give id or query.", "id": "Flow ID; give id or query."},

@@ -83,7 +83,7 @@ func TestMTTV1005TestValidityIsAnUnknownTool(t *testing.T) {
 	if !slices.Contains(toolNames(tools), "corvint.test_evidence") {
 		t.Fatal("test_evidence not listed")
 	}
-	exit, responses, stderr := hookedSession(t, Hooks{Affected: stubAffectedRunner}, []string{"--root", root, "--tool-profile", coreDriftProfile},
+	exit, responses, stderr := hookedSession(t, stubHooks, []string{"--root", root, "--tool-profile", coreDriftProfile},
 		toolCall(1, "corvint.test_validity", map[string]any{}))
 	rpc, _ := responses[1]["error"].(map[string]any)
 	if exit != 0 || stderr != "" || rpc["code"] != float64(-32602) {
@@ -150,7 +150,7 @@ func TestMTTV1007OldFlowsNameNamesTheNewTool(t *testing.T) {
 	if len(renamed) != 6 {
 		t.Fatalf("flow rows: %d", len(renamed))
 	}
-	exit, responses, stderr := hookedSession(t, Hooks{Affected: stubAffectedRunner}, []string{"--root", root, "--tool-profile", coreDriftProfile}, requests...)
+	exit, responses, stderr := hookedSession(t, stubHooks, []string{"--root", root, "--tool-profile", coreDriftProfile}, requests...)
 	if exit != 0 || stderr != "" {
 		t.Fatalf("exit=%d stderr=%q", exit, stderr)
 	}

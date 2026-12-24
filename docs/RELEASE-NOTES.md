@@ -1,5 +1,175 @@
 # Release notes
 
+## 1.0.0-rc.5 release candidate
+
+`v1.0.0-rc.5` is the fifth 1.0 release candidate. It adds CI planning, a check that recorded test
+evidence covers a change, commands for coding agent hosts, and imports for TypeScript and JavaScript
+in documentation search. It also closes many cases in which a test was left out of a selection. It
+does not qualify for 1.0 final.
+
+Test narrowing is still a preview. It will be measured and judged on the next narrowing candidate,
+planned as `v1.0.0-rc.6`, not on this one ([decision
+0605](decisions/0605-narrowing-candidate-and-freeze-2026-12-23.md)).
+
+The candidate is `FULL_COMMIT` TO-FILL (build TO-FILL). Readiness record: TO-FILL. Publication
+record: TO-FILL.
+
+### Added since rc.4
+
+- **CI planning** (`corvint ci`, experimental). `corvint ci plan` writes one plan for a pipeline,
+  and each job runs one shard of it with `corvint test --base FULL_COMMIT_ID --placement measured
+  --shard-plan PATH --plan-digest DIGEST --runner NAME --shard I/N`. `corvint ci summary` prints a
+  summary of the plan. `corvint ci shadow-report` compares the plan with the receipts of a full run,
+  so a team can check narrowing before it relies on it.
+- **Evidence check** (`corvint review`, preview, advisory). On a clean `HEAD` it recomputes the plan
+  of a change. It reports planned tests without a recorded pass, changed flow variations without a
+  passing linked test and end-to-end test files without an accepted flow link. The same check is the
+  MCP tool `corvint.review`, served only by `corvint mcp` when `--tool-profile` names `review`, alone
+  or in a list such as `affected,review`.
+- **Agent host commands** (`corvint agent`, experimental). `hook`, `manifest` and `doctor` serve
+  Claude Code, Codex, OpenCode and Pi. The hooks tell the agent which affected tests are still to
+  run. `CORVINT_HOOKS=off` turns them off ([decision
+  0603](decisions/0603-agent-packages-2026-12-22.md)).
+- **Confirmed misses** (`.corvint/selection-policy.json`). A repository can record that selection
+  missed a failing test. Every planner then selects everything for that runner, and `corvint watch`
+  exits 2 on a miss for Go or its watched runner. A policy file that cannot be read widens every
+  runner and stops `corvint watch`. Deleting a record takes effect only for later changes, whose
+  base no longer holds it.
+- **Swift declarations** (experimental). `.corvint/swift-unmapped-sources.json` and
+  `.corvint/swift-run-script-phases.json` state what unmapped directories and run-script phases
+  read, so a Swift change elsewhere no longer has to select everything. A change inside such a
+  directory, or to a module or file they read, still selects widely.
+- **Documentation search.** `corvint-docs docs corpus get --path` and the `path` argument of
+  `corvint.docs_get` look a subject up by its file. `corvint.docs_find_related` answers from static
+  TypeScript and JavaScript imports ([record](build-log/2026-12-22-rc5-imports.md)).
+
+### Changed since rc.4
+
+- **Breaking: `corvint review` is a different command.** The repository guidance report it printed
+  (`repository-guidance/0`) is gone. It now prints `corvint-review-check/0` and exits 0 for
+  `CLEAN`, 1 for `FINDINGS`, 2 for a refusal and 3 for `INCOMPLETE`. The `--max-refs` flag is
+  gone.
+- **Breaking: exit codes.** `corvint inventory refresh` exits 1 when a test lister it ran fails, and
+  still writes `.corvint/test-inventory.json`. `corvint-docs docs check`, `docs pages check` and its
+  alias `docs flows check` exit 1 when only coverage gaps changed.
+- **Breaking: matching `corvint-docs`.** `corvint docs`, `corvint how`, the `corvint flows`
+  subcommands that need it and `corvint --corpus=FILE impact|affected` exit 2 when the
+  `corvint-docs` binary they find is from another version or commit. Upgrade both together.
+- **Breaking: receipts and versions.** `corvint-test-run/0` receipts record more about each run, so
+  older binaries refuse rc.5 receipts. `corvint review` does not count passes from older receipts.
+  Write and read receipts with one Corvint version, and run `corvint test` again after upgrading.
+- **Breaking: rebuild `corvint-js-test-provider`.** `corvint test` now passes `--only-test-files` to a
+  provider declared under `providers.vitest`. A provider built from an earlier release refuses that
+  flag, so its Vitest units are `NOT_RUN` and the run is incomplete. Build it again from the rc.5
+  source.
+- **Kill switch.** An unknown `CORVINT_SELECTION` value is no longer ignored. `corvint affected`,
+  `test`, `watch`, `review` and `ci plan` refuse it with exit 2, and so does the MCP tool
+  `corvint.review` with an error. Agent hooks and `corvint.affected` select everything. `corvint
+  context --path` withholds its plan. `corvint watch` also refuses `full` and `full:go`, because it
+  cannot run a full suite.
+- **Vitest and web projects.** Path aliases from `tsconfig.json`, solution files included, are
+  followed in Vitest projects when the Vite or Vitest configuration can be read safely and maps them
+  the same way. A literal `import()` is an edge. With `corvint-js-test-provider` built from source
+  (it is not in the release archives) and declared under `providers.vitest` in
+  `.corvint/test-commands.json`, a run limited to selected Vitest files does not collect coverage.
+  The built-in Vitest runner does not turn coverage off, so a project's coverage thresholds can fail
+  a narrowed run.
+- **Swift.** A source file shared by several targets belongs to each of them. On the measured app,
+  shared files hold none of 23 source targets open, down from 21. That alone does not narrow the
+  app: without declarations for its script phases and preview directory, other reasons still hold
+  all 23 open, and 5 narrow with them ([record](build-log/2026-12-22-swift-shared-memberships.md)).
+- **Gradle.** One message lists every reason a plan stays open and names the declaration that would
+  clear it, where there is one. Scanning a synthetic 50 KB build script with many tasks took 7.4 s
+  and now takes about 10 ms ([record](build-log/2026-12-22-rc5-gradle.md)).
+- **Clearer unknowns.** Python unknowns that hold the whole suite open name up to 16 places by file
+  and line. In a repository with no `go.mod` or `go.work` at, inside or above its root, a Go file
+  holds open only its own package.
+- **Rebuild documentation indexes.** The corpus derivation is now 13; see [Corpus derivation
+  versions](#corpus-derivation-versions-v1-2545). Ruby line indexes need a new recording. Go line
+  selection (`--line-index`) keeps the static plan, because its qualification record does not cover
+  the changed test runner yet.
+
+### Fixed: tests no longer left out of a selection
+
+- **Web.** A named config such as `vitest.config.e2e.ts` no longer hides the default config. Vitest
+  and Jest mock loaders count as imports. When an apostrophe or a trailing backslash in JSX could
+  hide an import, the plan widens.
+- **Shell.** Nested and indirect expansions, here-documents, `case` arms, symbolic links and
+  deleted files are read correctly. A script that writes another script and runs it is followed.
+- **Python.** File paths, programs and modules named in literal text select the tests that read or
+  run them, also when the text is passed to a helper.
+- **Swift.** Dependencies on C-family targets, macros, copied and linked source files and
+  run-script phases add an edge or hold the plan open.
+- **Gradle.** Computed reads and unknown task types hold the plan open unless they are declared.
+  Lifecycle hooks and paths outside a module that cannot be placed always select everything.
+- **Ruby.** Line selection records files that a test opens or lists, and widens when it cannot see
+  what a test reads or starts.
+- **Flows.** `corvint flows impact` lists a changed file under `reach_unknown` when an import it
+  cannot follow might load it, instead of leaving the flow out.
+
+### Fixed: runs no longer reported as passed
+
+- A Jest or Vitest report whose total does not match its listed tests loses its passes and keeps its
+  failures.
+- Older Go test keys are joined to current ones, so a newer failure recorded under an older key is
+  not hidden behind an earlier pass. A damaged record hides passes only, never a failure.
+- `corvint review` does not accept a pass recorded with a changed Go setting or a listed runner
+  variable that is not declared, or a Go package that has test files but ran no test.
+
+### Still experimental or preview
+
+- **Test narrowing.** Its safety and savings are not proven on other repositories. The tools that
+  inject faults and measure savings are in the source tree, not in the release archives. Their
+  results are `NOT_RUN`.
+- **GitHub Action.** It is not published. The steps in `docs/AUTOMATION.md` have not run on hosted
+  CI.
+- **Agent packages.** The packages for the four hosts are not published or qualified. Only the
+  commands they call are in this release.
+- **Documentation tools.** `docs_locate`, `docs_claims` and `docs_find_related` stay experimental.
+  Only `docs_search`, `docs_get` and `docs_info` have stable input and output schemas; their result
+  order is still a preview.
+
+### Known limitations
+
+- **Plans often stay full.** On the seven repositories chosen for the proof, selection refused to
+  narrow 62 to 100 percent of the last 40 merged changes ([decision
+  0605](decisions/0605-narrowing-candidate-and-freeze-2026-12-23.md)).
+- **Web configuration.** `vitest.workspace.*`, `vitest.projects.*` and most plugins are not read. A
+  test script that starts through `turbo`, `nx`, `cross-env` or `pnpm -r` keeps the whole suite.
+- **JSX text.** Comment marks, quotes, templates or regular expressions between tags, or an
+  attribute value that ends in a backslash, can make a file unreadable to the scanner. The plan then
+  selects everything for that language, never fewer tests (AFP-V0-905).
+- **`corvint flows impact`** reports imports it cannot follow, but does not see some loaders at
+  all, such as `require.resolve`, `new URL(..., import.meta.url)`, `eval` and script tags
+  (AFL-V1-007).
+- **Ruby line selection** does not see reads through `File.exist?`, `File.stat` or C extensions.
+- **Shell** does not follow `eval`, `trap` or scripts sourced from `/dev/stdin`, devices or process
+  substitutions.
+- **`corvint review`** reads unsigned receipts and does not show a skipped test inside a passing
+  unit. Runner variables outside its list, such as `TEST` and `FILTER`, can narrow a run without
+  being noticed. With `--ticket` it never answers `CLEAN`.
+
+### Paired Corvint Tasks release
+
+- **Named work plans.** `corvint-tasks plan save`, `show`, `list`, `resolve` and `update` keep an
+  ordered set of tickets, and `claim --plan` takes the next one.
+- **Work in more than one repository.** A ticket can name a repository from the queue policy for its
+  files, so tickets for repositories proven different no longer block each other. Earlier builds
+  refuse records that name one.
+- **Delivered but open tickets.** `ticket show`, `ticket search`, `plan preview`, `next` and `claim
+  --next` recognise a ticket whose work is already on `origin/main`, as last fetched. `claim --next`
+  skips it. `ticket close-delivered` closes tickets on the commits you name.
+- **Breaking: `gate run` fails when the gate fails.** It returned `OK` and exit 0. It now returns
+  `REFUSED` with `GATE_FAILED` and a nonzero exit code.
+- **Breaking: scopes and repository names.** `claim --scope` and `widen` accept `dir`, `dir/`,
+  `dir/**` and plain paths. Any other pattern, such as `src/*.go`, is refused. Repository names that
+  the queue policy does not declare are refused when a ticket is created or its files change.
+- **Cited commits are checked.** `ticket complete-manual` refuses a delivery reason that cites a
+  commit not on the integration branch, and `receipt audit` reports such commits.
+  `--unverified-commits` records a commit whose presence cannot be observed.
+- **Safer receipt cleanup.** `receipt prune` keeps every receipt another record still needs, and
+  refuses when it cannot read a record that might need one.
+
 ## 1.0.0-rc.4 release candidate
 
 `v1.0.0-rc.4` is the fourth 1.0 release candidate and the M5a qualification candidate (owner
@@ -276,30 +446,30 @@ corvint docs corpus build --artifact CORPUS.json > CORPUS.new.json && mv CORPUS.
 - Derivation 4: #1722 (GitHub #1665). Declaration derivation stops at the record bound and keeps
   the prefix that fits the output byte bound, with one gap naming the bound (DCS-V1-568,
   DCS-V1-569). Rebuild with the command above.
-- Derivation 5: #1769 (GitHub #1665). The methods, accessors and fields of TypeScript and
-  JavaScript class bodies are native declarations with their line (DCS-V1-571). Rebuild with the
-  command above.
+- Derivation 5: #1769 (GitHub #1665). The methods and accessors of TypeScript and JavaScript
+  class bodies are native declarations with their line; constructors and fields are not
+  (DCS-V1-571). Rebuild with the command above.
 - Derivation 6: #1901 (GitHub #1665). When a bound drops derived declarations, the
   inputs another provider's records anchor derive first, so the dropped ones are those of
   unanchored inputs; a build that reaches no bound is unchanged (DCS-V1-575). Rebuild with the
   command above.
-- Derivation 7: #0000 (GitHub #1975; the batch merge number replaces #0000). The top-level keys
+- Derivation 7: #1976 (GitHub #1975). The top-level keys
   of an exported TypeScript or JavaScript object literal, such as `export default
   defineConfig({ ... })`, are native declarations with their line, bounded per object and per file
   (DCS-V1-583). Rebuild with the command above.
 
-- Derivation 8: #0000 (GitHub #1996; the batch merge number replaces #0000). Exported object
+- Derivation 8: #2001 (GitHub #1996). Exported object
   keys and adjacent leading comments gain pinned claims on their native module subject
   (DCP-V1-760). Rebuild with the command above. Search receipts can also carry the additive
   `corvint-corpus-search-quality/1` weak-coverage explanation (DCP-V1-761).
 
-- Derivation 9: #0000 (GitHub #1999; the batch merge number replaces #0000). A repository
+- Derivation 9: #2003 (GitHub #1999). A repository
   inventory derives an npm `package` only with publish evidence (`publishConfig` or a release or
   publish job), else a `package_manifest`; adds the gem rules; names a deploy job's environment;
   names unsupported CI; and grades first-party references (DCI-V1-006 to DCI-V1-010). Rebuild with
   the command above.
 
-- Derivation 10: #0000 (GitHub #2006 to #2009; the batch merge number replaces #0000). A scope
+- Derivation 10: #2017 (GitHub #2006 to #2009). A scope
   input over the 4 MiB per-input bound is pinned in the manifest's `over_bound_inputs` and
   recorded as an `input-over-bound` gap instead of refusing its whole scope (DCI-V1-024). A
   release or publish job makes an npm manifest a `package` only when a literal npm, pnpm or yarn
@@ -310,11 +480,31 @@ corvint docs corpus build --artifact CORPUS.json > CORPUS.new.json && mv CORPUS.
   unmatched words carry most of its IDF mass (DCI-V1-020), and a further checkout refusal keeps its
   gitauth code and fix (DCI-V1-025). Rebuild with the command above.
 
-- Derivation 11: #0000 (GitHub #2021; the batch merge number replaces #0000). `prd`, `sbx` and
+- Derivation 11: #2031 (GitHub #2021). `prd`, `sbx` and
   `eph` are environment words (DCI-V1-027); a CI job is a deploy job only when one of its words is
-  `deploy`, so `pact_can_deploy` and `record_deployment` are no deployable units (DCI-V1-027); and
+  `deploy` and the words before it do not end in `can` or `can i`, so `pact_can_deploy` and
+  `record_deployment` are no deployable units (DCI-V1-027); and
   `repository_inventory` can declare further environment words and the environment of named deploy
   jobs (DCI-V1-028, DCI-V1-029). Rebuild with the command above.
+
+- Derivation 12: #307 (V1-1994). When a `/2` behavior
+  repository is also a declared additional repository, its `repository-evidence-unavailable` gap
+  now says that behavior evidence there is not supported, with the repository and revision
+  (DCP-V1-852). Every other artifact differs only in the derivation its builder engine names
+  (DCP-V1-855). Rebuild with the command above.
+
+- Derivation 13: #307 (V1-5831). A TypeScript or JavaScript
+  input now has an `imports` relation to each repository file or package its imports resolve to, so
+  `docs_find_related` answers for those files and packages (DCP-V1-860 to DCP-V1-862). An import
+  that cannot be resolved, is outside the corpus or has no line to anchor is a gap (DCP-V1-863), as
+  are `require()` and computed `import()` calls (DCP-V1-864) and the imports of `.mts`, `.cts`,
+  `.vue` and `.svelte` files (DCP-V1-860). Records of Go inputs are unchanged. Web imports over a
+  record or output bound are one gap with their number, and the corpus still builds. The one
+  exception is a corpus so close to the output bound that this gap does not fit: it is refused, and
+  the refusal names web imports. A `corvint-corpus-input/2` manifest raises both bounds
+  (DCP-V1-866). `require()` and computed `import()` calls in `.mts`, `.cts`,
+  `.vue` and `.svelte` files are not counted. In the other file types a class or interface member
+  named `require` or `import` can be counted by mistake; no import is hidden by that. Rebuild with the command above.
 
 ### CEM 1.0 hunk-revert limits (V1-1266)
 

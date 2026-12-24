@@ -338,7 +338,14 @@ func TestVerdictBoundToSeal_FIH_V1_002_007_014(t *testing.T) {
 		"missed fault flipped to no kill": {edited(func(r *results) { r.Cases[7].Faults[1].Status = faultNoKill }), "results-not-sealed"},
 		"killed without a killing test":   {edited(func(r *results) { r.Cases[0].Faults[0].Kills = nil }), "results-not-sealed"},
 		"misses under a FULL plan":        {edited(func(r *results) { r.Cases[9].Faults[0].PlanKind = "FULL" }), "results-not-sealed"},
-		"killed with no plan kind":        {edited(func(r *results) { r.Cases[0].Faults[0].PlanKind = "" }), "results-not-sealed"},
+		"kill that is not evidence":       {edited(func(r *results) { r.Cases[9].Faults[0].NotEvidence = r.Cases[9].Faults[0].Kills[:1] }), "results-not-sealed"},
+		"unplanned unit without tests":    {edited(func(r *results) { r.Cases[9].Faults[0].PlanNoTests = []string{"go:absent"} }), "results-not-sealed"},
+		"killing unit without tests": {edited(func(r *results) {
+			f := &r.Cases[9].Faults[0]
+			f.PlanNoTests = []string{testUnit(f.Kills[0])}
+			f.Plan = []planEntry{{Unit: f.PlanNoTests[0]}}
+		}), "results-not-sealed"},
+		"killed with no plan kind": {edited(func(r *results) { r.Cases[0].Faults[0].PlanKind = "" }), "results-not-sealed"},
 	} {
 		if code, w := verdict(tc.res, sealPath); code != 1 || !strings.Contains(w, "refused: "+tc.code) {
 			t.Fatalf("%s: %d %s", name, code, w)

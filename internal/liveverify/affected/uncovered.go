@@ -1,7 +1,10 @@
 // SPDX-License-Identifier: Apache-2.0
 package affected
 
-import "strings"
+import (
+	"slices"
+	"strings"
+)
 
 // CoverageUnproven is implemented by a plugin whose rules leave consumers of a
 // unit it cannot model (SLF-V1-002, SLF-V1-004): given a changed unit and the
@@ -24,16 +27,24 @@ func (graph *Graph) coverageGap(id string, seed Witness, reached map[string]Witn
 	// input. Reader membership must be recomputed for every path it owns.
 	paths := []string{seed.DirtyPath}
 	for _, file := range dirty {
-		if graph.owner[file] == id && file != seed.DirtyPath {
+		if graph.ownedBy(file, id) && file != seed.DirtyPath {
 			paths = append(paths, file)
 		}
+	}
+	// SATS-V0-791: a test of another owner observes a shared path and nothing
+	// of a path this unit alone declares, so shared paths count only when the
+	// unit has no dirty path of its own.
+	shared := func(path string) bool { return len(graph.coOwners[path]) != 0 }
+	onlyShared := !slices.ContainsFunc(paths, func(path string) bool { return !shared(path) })
+	if !onlyShared {
+		paths = slices.DeleteFunc(paths, shared)
 	}
 	observer, skipped := false, false
 	callers := map[string]bool{id: true}
 	pending := []string{id}
 	// AFP-V0-811: embedding source bytes does not model execution of that
 	// language. Keep its coverage uncertainty while retaining all Go readers.
-	if !strings.HasPrefix(id, "go:") && len(graph.embedded[seed.DirtyPath]) != 0 {
+	if !strings.HasPrefix(id, "go:") && slices.ContainsFunc(paths, func(file string) bool { return len(graph.embedded[file]) != 0 }) {
 		uncertain = true
 	}
 	// RUBY-AFFECTED-V0-761: a template without a route-dispatched spec has
@@ -72,8 +83,13 @@ func (graph *Graph) coverageGap(id string, seed Witness, reached map[string]Witn
 		}
 		for _, reasons := range [][]string{frontier, graph.frontierBy[language]} {
 			for _, reason := range reasons {
-				if !declared || direction.FrontierDirection(reason) != "OUTBOUND" {
+				if !declared || direction.FrontierDirection(reason) != FrontierOutbound {
 					uncertain = true
+				} else if reason == FrontierDriverComputedInvocation && !graph.driverSiteSelected(caller, reached) {
+					// A computed driver unit that the plan does not select (for
+					// example an unreferenced pattern rule or composite action)
+					// may still run a test, so do not claim a proven gap.
+					skipped = true
 				}
 			}
 		}
@@ -85,6 +101,14 @@ func (graph *Graph) coverageGap(id string, seed Witness, reached map[string]Witn
 		if !callers[unit] {
 			callers[unit] = true
 			pending = append(pending, unit)
+		}
+	}
+	if onlyShared {
+		// The other owners' witness may name another path they own.
+		for _, file := range paths {
+			for _, owner := range graph.OwnersOf(file) {
+				add(owner)
+			}
 		}
 	}
 	// With one dirty path every reached witness already names that input.
@@ -110,7 +134,20 @@ func (graph *Graph) coverageGap(id string, seed Witness, reached map[string]Witn
 		}
 	}
 	for unit, witness := range reached {
-		if witness.DirtyPath == seed.DirtyPath || graph.owner[witness.DirtyPath] == id {
+		if (witness.DirtyPath == seed.DirtyPath || graph.ownedBy(witness.DirtyPath, id)) && (onlyShared || !shared(witness.DirtyPath)) {
+			add(unit)
+		}
+	}
+	// A driver site that can hide any execution edge bears on every dirty path
+	// (or on every unbounded dirty path when unparsable, as in driverSites),
+	// whatever witness reached it.
+	unbounded := len(graph.unboundedDirty(paths)) > 0
+	for unit := range reached {
+		if !strings.HasPrefix(unit, DriverNamespace+":") {
+			continue
+		}
+		frontier := graph.units[unit].Frontier
+		if slices.Contains(frontier, FrontierDriverComputedInvocation) || unbounded && slices.Contains(frontier, FrontierDriverUnparsableFile) {
 			add(unit)
 		}
 	}
@@ -144,4 +181,25 @@ func (graph *Graph) coverageGap(id string, seed Witness, reached map[string]Witn
 		return false, true
 	}
 	return !observer, uncertain
+}
+
+// driverSiteSelected reports whether a driver unit or one of its reverse
+// dependents is selected by the plan (driverSelectable and reached).
+func (graph *Graph) driverSiteSelected(id string, reached map[string]Witness) bool {
+	seen := map[string]bool{id: true}
+	queue := []string{id}
+	for len(queue) > 0 {
+		current := queue[0]
+		queue = queue[1:]
+		if _, hit := reached[current]; hit && driverSelectable(current) {
+			return true
+		}
+		for _, dependent := range graph.dependents[current] {
+			if !seen[dependent] {
+				seen[dependent] = true
+				queue = append(queue, dependent)
+			}
+		}
+	}
+	return false
 }

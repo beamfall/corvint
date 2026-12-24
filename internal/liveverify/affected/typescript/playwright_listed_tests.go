@@ -65,7 +65,7 @@ func PlaywrightListedTests(root, configPath string, listing []byte, revisionPath
 	for _, test := range tests {
 		units[PlaywrightDiscoveryUnit{Project: test.Project, Test: test.Path}] = true
 	}
-	if _, _, _, err := observePlaywrightListMembership(root, configPath, units, revisionPaths, cases, nil); err != nil {
+	if _, _, _, err := observePlaywrightListMembership(root, configPath, staticPlaywrightProjects, units, revisionPaths, cases, nil); err != nil {
 		return nil, err
 	}
 	sort.Slice(tests, func(i, j int) bool {

@@ -16,7 +16,48 @@ import (
 	"github.com/Beamfall/corvint/internal/liveverify/affected"
 	"github.com/Beamfall/corvint/internal/liveverify/affected/golang"
 	"github.com/Beamfall/corvint/internal/noncodemap"
+	"github.com/Beamfall/corvint/internal/selectionpolicy"
+	"github.com/Beamfall/corvint/internal/testid"
+	"github.com/Beamfall/corvint/internal/testrunner/killswitch"
 )
+
+// confirmedMisses is the switch the committed selection policy alone sets at
+// the plan's base, at HEAD and in root's working tree (RSP-V0-037).
+func confirmedMisses(plan Receipt, root string) killswitch.Switch {
+	base := plan.Range.Base
+	if base == "" {
+		base = plan.Revision
+	}
+	git := func(arguments ...string) ([]byte, error) {
+		return baseGit(root, 2*selectionpolicy.MaxBytes, arguments...)
+	}
+	return selectionpolicy.Read(git, root, true, base, "HEAD").Apply(killswitch.Switch{})
+}
+
+// withoutOtherRunnersMisses drops the plan's kill-switch entry when it says
+// exactly what misses, just read from the policy, says and none of them is
+// Go's: `corvint test` narrows Go then, and this selector must agree with it
+// (RSP-V0-038). Any other entry, one CORVINT_SELECTION had a part in
+// included, differs in its text and keeps the full run. The plan is not
+// edited.
+func withoutOtherRunnersMisses(plan Receipt, misses killswitch.Switch) Receipt {
+	if !misses.Active() || misses.Full(testid.Go) {
+		return plan
+	}
+	detail, unknown := misses.Describe(), slices.Clone(plan.Plan.Unknown)
+	kept := unknown[:0]
+	for _, entry := range unknown {
+		if entry.Reason != killswitch.Reason || entry.Detail != detail {
+			kept = append(kept, entry)
+		}
+	}
+	// A plan is UNKNOWN exactly while it holds an unknown.
+	if len(kept) == 0 && len(plan.Plan.Unknown) != 0 && plan.Plan.Scope == "UNKNOWN" {
+		plan.Plan.Scope = "BOUNDED"
+	}
+	plan.Plan.Unknown = kept
+	return plan
+}
 
 // SelectQualified is the common root-Go package contract (AFP-V0-9500).
 // The receipt can add obligations, but cannot certify its own exclusions.
@@ -37,6 +78,8 @@ func SelectQualifiedIndexed(plan Receipt, module, root string, pending *Index) [
 			return pending.index, pending.err
 		}
 	}
+	misses := confirmedMisses(plan, root)
+	plan = withoutOtherRunnersMisses(plan, misses)
 	var index *repositoryIndex
 	lines, made := selectPackagesObliged(plan, module, root, true, func() (*repositoryIndex, error) {
 		var err error
@@ -52,6 +95,11 @@ func SelectQualifiedIndexed(plan Receipt, module, root string, pending *Index) [
 	// (NCM-V1-001).
 	if noncodemap.NamesFullRun(verdict) {
 		return lines
+	}
+	// RSP-V0-037: a confirmed Go miss runs everything, whichever planner
+	// wrote the receipt and whether or not it read the policy.
+	if misses.Full(testid.Go) {
+		return fallback(misses.Describe())
 	}
 	// Even an empty candidate set needs a supported input before it can
 	// certify NOTHING.

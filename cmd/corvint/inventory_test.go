@@ -17,7 +17,11 @@ import (
 // inventoryRepository writes files under a new repository and commits them.
 func inventoryRepository(t *testing.T, files map[string]string) string {
 	t.Helper()
-	root := t.TempDir()
+	return inventoryRepositoryAt(t, t.TempDir(), files)
+}
+
+func inventoryRepositoryAt(t *testing.T, root string, files map[string]string) string {
+	t.Helper()
 	if resolved, err := filepath.EvalSymlinks(root); err == nil {
 		root = resolved
 	}
@@ -217,5 +221,52 @@ func TestTIVV1002InventoryHelpAndRefusals(t *testing.T) {
 		if code != 2 || stdout != "" || inventoryRefusalCode(t, stderr) != "inventory-invalid-arguments" {
 			t.Fatalf("%v: exit %d stdout %q stderr %q", args, code, stdout, stderr)
 		}
+	}
+}
+
+// TIV-V1-011: a refresh that could not list an instance it selected still writes the others, but
+// reports ok false and exits 1, whatever the runner; a failure kept from an earlier refresh of
+// another instance does not fail it.
+func TestTIVV1011InventoryRefreshReportsFailureCLI(t *testing.T) {
+	for _, row := range []struct {
+		runner string
+		files  map[string]string
+	}{
+		{"vitest", map[string]string{"web/vitest.config.ts": "export default {}\n"}},
+		{"jest", map[string]string{"web/jest.config.js": "module.exports = {}\n"}},
+		{"playwright", map[string]string{"web/playwright.config.js": "module.exports = { ...require('./base'), projects: [{ name: 'p' }] };\n"}},
+		{"pytest", map[string]string{"web/pytest.ini": "[pytest]\n"}},
+	} {
+		t.Run(row.runner, func(t *testing.T) {
+			row.files["go.mod"] = "module example.com/m\n"
+			row.files["a_test.go"] = "package m\n\nimport \"testing\"\n\nfunc TestA(t *testing.T) {}\n"
+			root := inventoryRepository(t, row.files)
+			withInventoryExec(t, func(context.Context, string, []string) ([]byte, error) {
+				return nil, fmt.Errorf("the listing failed")
+			})
+			refresh := func(args ...string) (int, bool, int, int) {
+				code, stdout, stderr := inventoryCLI(t, append([]string{"--root", root, "inventory", "refresh"}, args...)...)
+				var summary struct {
+					OK                  bool
+					Instances, Failures []struct{ Key string }
+				}
+				if err := json.Unmarshal([]byte(stdout), &summary); err != nil {
+					t.Fatalf("exit %d stdout %q stderr %q: %v", code, stdout, stderr, err)
+				}
+				return code, summary.OK, len(summary.Instances), len(summary.Failures)
+			}
+			if code, ok, instances, failures := refresh(); code != 1 || ok || instances != 1 || failures != 1 {
+				t.Fatalf("refresh of all: exit %d ok %v instances %d failures %d", code, ok, instances, failures)
+			}
+			if _, err := os.Stat(filepath.Join(root, filepath.FromSlash(testinventory.Path))); err != nil {
+				t.Fatalf("the other instance was not written: %v", err)
+			}
+			if code, ok, _, failures := refresh("--runner", row.runner, "--root", "web"); code != 1 || ok || failures != 1 {
+				t.Fatalf("refresh of the failing instance: exit %d ok %v failures %d", code, ok, failures)
+			}
+			if code, ok, instances, failures := refresh("--runner", "go"); code != 0 || !ok || instances != 1 || failures != 1 {
+				t.Fatalf("refresh of go only: exit %d ok %v instances %d failures %d", code, ok, instances, failures)
+			}
+		})
 	}
 }

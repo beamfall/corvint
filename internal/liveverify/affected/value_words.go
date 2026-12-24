@@ -3,9 +3,8 @@ package affected
 import "strings"
 
 // MaxValueWordDepth bounds how deep ValueWords follows a value word inside a
-// value word. The shell plugin keeps only the tokens of the blanked text for
-// a deeper word; the driver joins a deeper word in place
-// (driverJoinedValueWords).
+// value word. The driver (driverJoinedValueWords) and the shell plugin
+// (JoinEveryValueWord) join a deeper word in place.
 const MaxValueWordDepth = 8
 
 // ValueWords finds, by brace matching, the value-supplying parameter
@@ -61,6 +60,19 @@ func ValueWords(text string, depth int) (words []string, joined string) {
 	}
 	out.WriteString(text[from:])
 	return words, out.String()
+}
+
+// JoinEveryValueWord is the widening read of a text whose joined form still
+// holds a default ValueWords left in place (HoldsValueWord): text with every
+// default joined at any depth and for every parameter (driverJoinedValueWords).
+func JoinEveryValueWord(text string) string {
+	return driverJoinedValueWords(newDriverScanText(text))
+}
+
+// HoldsValueWord reports a value-supplying expansion in text, of any
+// parameter a shell takes (driverUnjoinedValueForm).
+func HoldsValueWord(text string) bool {
+	return driverUnjoinedValueForm(newDriverScanText(text))
 }
 
 // valueWordStart returns the index of the word of a value-supplying

@@ -152,7 +152,8 @@ of every requirement below and the binding gate until this spec is promoted.
   `GO_TEST_TIMEOUT` and `CORVINT_GOCACHE` each have exactly one global `=`, `:=`, `::=` or `?=`
   assignment and none for a target; no variable is set for `ledger/go-test`, `ledger/%` or an
   expanded target word; and, expanding only those four, the `NAME=VALUE` words before `go` in
-  `GATE_LEDGER` equal the declared `go.env` and `GO_TEST_FLAGS` equals the declared `go.flags`
+  `GATE_LEDGER` equal the declared `go.env`, the one word `GO_TEST_P=$(GO_TEST_P)` (`GOC-V0-093`)
+  aside, and `GO_TEST_FLAGS` equals the declared `go.flags`
   without `-count=1`, which gate-ledger adds itself only for the packages it cannot key, running
   the others through Go's test cache (GL-V0). Without that rule `make gate` reaches `go-test`
   through the `ledger/%` sub-make. A line inside a conditional counts as live, so the check is
@@ -194,19 +195,51 @@ of every requirement below and the binding gate until this spec is promoted.
   out or build-failed outcome, or any nonzero exit, is `FAIL`. Both exit nonzero, `INCOMPLETE`
   taking precedence in the report. A CI required check SHALL depend on this fan-in, not on
   per-shard exits alone, and an unsharded run applies the same rules to its single receipt.
-- `STR-V0-010`: Each shard, including an empty one, SHALL write one bounded `corvint-test-run/0`
-  receipt (at most 1 MiB) with tool version, base, revision, source identity, plan and manifest
-  digests, scope (`NARROWED`, `FULL` with reason, `NOTHING`), result (`PASS`, `FAIL`,
-  `INCOMPLETE`), placement mode, partition digest, shard index and count, and per adapter the
-  runner identity and version, exact argv, environment digest, exit, elapsed time and per
-  execution unit terminal outcome. A narrowed run SHALL summarise as "selected units passed: N of M"
-  and name where the full suite runs, never "suite passed".
-- `STR-V0-011`: Receipts are evidence only. They MUST NOT feed ranking, selection, learning or
-  authority; a later CEM citation needs its own accepted requirement. The accepted readers
-  besides `verify-shards` are AFP-V0-2487's advisory `--fail-fast-order`, which reorders the
-  disclosed plan for its reader and changes no selection, run order, shard or authority, and the
-  run evidence store (RVD-V1-006, RVD-V1-007), which reports stored receipts in `flows status`
-  and `test-evidence` and never feeds selection (RVD-V1-011).
+- `STR-V0-010`: (amended 2026-12-23 by the owner (V1-5837)) Each shard, including an empty one,
+  SHALL write one bounded `corvint-test-run/0` receipt (at most 1 MiB) with tool version, base,
+  revision, source identity, plan and manifest digests, scope (`NARROWED`, `FULL` with reason,
+  `NOTHING`), result (`PASS`, `FAIL`, `INCOMPLETE`), placement mode, partition digest, shard index
+  and count, and per adapter the runner identity and version, exact argv, environment digest, exit,
+  elapsed time and per execution unit terminal outcome. A narrowed run SHALL summarise as "selected
+  units passed: N of M" and name where the full suite runs, never "suite passed". An invocation that
+  ran SHALL also carry `settings`, whose sorted `changed` list names what of the caller's
+  environment could change which tests ran. For a `go` command, and for any other command when a
+  `go.mod` is at the root or in the directory it runs from, the list holds each go setting that
+  differs from Go's default as `NAME=value`, and `GOWORK` when it names a file outside the
+  repository. It leaves out the settings that only place files, fetch and check modules, pick the
+  toolchain or control telemetry: `GOAUTH`, `GOBIN`, `GOCACHE`, `GOCACHEPROG`, `GOENV`,
+  `GOINSECURE`, `GOMODCACHE`, `GONOPROXY`, `GONOSUMDB`, `GOPATH`, `GOPRIVATE`, `GOPROXY`, `GOROOT`,
+  `GOSUMDB`, `GOTELEMETRY`, `GOTELEMETRYDIR`, `GOTMPDIR`, `GOTOOLCHAIN`, `GOTOOLDIR`, `GOVCS`. A
+  command other than a plain `go` command, with or without an `env` prefix, also lists by name alone
+  each variable of this list whose value is not empty: `GNUMAKEFLAGS`, `GRADLE_OPTS`, `JAVA_OPTS`,
+  `JAVA_TOOL_OPTIONS`, `JDK_JAVA_OPTIONS`, `MAKEFILES`, `MAKEFLAGS`, `MAVEN_ARGS`, `MAVEN_OPTS`,
+  `NODE_OPTIONS`, `PYTEST_ADDOPTS`, `PYTEST_PLUGINS`, `RAKEOPT`, `RUBYOPT`, `SPEC_OPTS`, `TESTOPT`,
+  `TESTOPTS`, `TEST_OPT`, `TEST_OPTS`, `_JAVA_OPTIONS`, `npm_config_if_present`,
+  `npm_config_ignore_scripts`, `npm_config_include_workspace_root`, `npm_config_node_options`,
+  `npm_config_package`, `npm_config_script_shell`, `npm_config_usage`, `npm_config_workspace`,
+  `npm_config_workspaces`. A plain `go` command does not consult that list. An `npm_config_` name
+  matches in any case and with `-` for `_`, as npm reads it. A listed variable the recorded command
+  sets itself is left out. The member is absent when the settings could not be read and in a receipt
+  of an earlier build; a reader MUST NOT take its absence for defaults.
+  Manifest and receipt list in `lineNarrowed` each Go unit whose tests a line selection left out or
+  cut down (GLS-V0-020), and omit the field when there is none (V1-5840, accepted 2026-12-23 by the
+  owner). Each launched Go invocation lists in `untested` its units that did not fail although none of
+  their tests ran, read from the run's own events; an empty list says that every such unit ran a test
+  (V1-5840, accepted 2026-12-23 by the owner).
+- `STR-V0-011`: (amended 2026-12-23 by the owner (V1-5837)) Receipts are evidence only. They MUST
+  NOT feed ranking, selection, learning or authority; a later CEM citation needs its own accepted
+  requirement. The accepted readers besides `verify-shards` are AFP-V0-2487's advisory
+  `--fail-fast-order`, which reorders the disclosed plan for its reader and changes no selection,
+  run order, shard or authority, the run evidence store (RVD-V1-006, RVD-V1-007), which reports
+  stored receipts in `flows status` and `test-evidence` and never feeds selection (RVD-V1-011), the
+  agent hook (AGT-V1-014 and AGT-V1-018, decision 0603), which names changed paths and selected tests
+  with no passing receipt and never changes the plan, and two report-only readers:
+  `tools/narrowing-measure` (NMS-V1-001, NMS-V1-002, NMS-V1-004) and `corvint ci shadow-report`
+  (GHA-V1-020). Neither changes a plan, a selection or what runs. A third report-only reader is
+  `corvint review` (RVE-V1-001, RVE-V1-002), which compares a plan it recomputes with the receipts of
+  the head tree. It changes no plan, selection or run either.
+  Amended 2026-12-23 by the owner (V1-5840): the agent hook also decides from receipts
+  whether the end of a turn is held open (AGT-V1-013); it never changes the tests selected or a run.
 - `STR-V0-012`: Local and CI SHALL run the same binary code path. The CI profile adds only
   admission: planner and runner built outside the PR checkout from the reviewed pinned source
   (AFP-V0-013/028), the merge-queue backstop and the forward-qualification trip and kill switch
@@ -421,7 +454,7 @@ two requirements make its version name its content and make each receipt carry i
   --confine ABSOLUTE_PATH ...`, `--confine applies only to --profile ci`, `--placement measured
   needs --shard-plan PATH ...`). Exit code 2 and the usage text are unchanged; no plan, manifest
   or receipt is written. Rollback: restore the usage-only message.
-- `STR-V0-063`: (accepted under the owner's standing lane auto-accept (2026-10-11); V1-2806) A
+- `STR-V0-063`: (accepted under the owner's standing lane auto-accept (2026-10-11); V1-2806; amended 2026-12-23 by the owner (V1-5840)) A
   selected Go package SHALL be placed as one `selected` execution unit, `-run` with the anchored
   alternation of every Test, Example and Fuzz function its changed test files declare, only when
   every proof below holds, and otherwise whole with the first missing proof as the unit's
@@ -440,6 +473,8 @@ two requirements make its version name its content and make each receipt carry i
   places every package whole; AFP-V0-041 split slices are unchanged. Which assertion inside a
   test function changed is not modelled: every test function of a changed file runs. Rollback:
   leave `Input.GoSlices` empty, which places every package whole as before.
+  Amended 2026-12-23 by the owner (V1-5840): an Example counts as declared only with
+  an output comment, because `go test` compiles any other without running it.
 - `STR-V0-069`: (accepted under the owner's standing lane auto-accept (2026-10-11); V1-2988; amended under the owner's standing auto-accept (2026-11-05), fullplan Verifier repair 1) The
   root Go universe SHALL hold only graph Go units the root module's `go list ./...` can list,
   augmented by explicit child-directory patterns below `.github/` when the universe contains
@@ -562,7 +597,8 @@ two requirements make its version name its content and make each receipt carry i
   `script/heavy.sh`'s 40-minute remote cap (`HEAVY_REMOTE_TIMEOUT`), and heavy.sh's
   `GOFLAGS=-p=N` cannot raise it because an explicit `-p` flag wins. Non-goals: the ci profile and
   CI's flags (AFP-V0-028); a default other than the declared `-p`. Failure mode: tests that share a
-  host resource can contend at a higher `-p`; the flag is opt-in and the full gate keeps `-p 1`.
+  host resource can contend at a higher `-p`; the flag is opt-in. The full gate
+  sizes its own `-p` with `GO_TEST_P` (`GOC-V0-093`) and leaves the declaration at `-p 1`.
   Rollback: remove `--go-parallel` and `Declared.WithGoParallel`.
 - `STR-V0-174`: (experimental under the standing lane auto-accept, 2026-10-11; V1-3155) When the
   caller's environment sets `CORVINT_GOCACHE` non-empty, `corvint test` (local profile) and
@@ -700,52 +736,49 @@ two requirements make its version name its content and make each receipt carry i
   Acceptance evidence: `TestSTRV08702BuildProviderUnits` in `internal/sessiontest`.
   Rollback: as STR-V0-8701.
 
-- `STR-V0-8703`: (proposed 2026-11-09; V1-5256; delivery experimental) A shard's provider units
-  SHALL run as one invocation per runner, after the shard's Go and declared invocations and in
-  runner-name order: the declared argv, then `--test-file <path>` for each unit, and for
-  Playwright then `--test-arg <filter>` for each unit, where the filter is the path with its
-  regular-expression metacharacters escaped, because Playwright reads a file filter as a regular
-  expression. The invocation runs from the repository root with the run's environment and adds
-  no variable. The Vitest subcommand runs the whole suite of its directory, a superset of the
-  selected files. Runner discovery (STR-V0-004) finds the executable and reads its `--version`.
-  `--dry-run` SHALL list the invocation with its argv and units and launch nothing.
-  Non-goals: starting an application server other than as the declared argv states; passing a
-  Vitest file filter; splitting one runner's files over several invocations.
-  Failure modes: with `--external-server` the provider refuses a result for a file no
-  `--test-file` names (`test-file-unbound`), for example a setup file of a project dependency;
-  the declared argv must name such files, and the refusal is `NOT_RUN` under STR-V0-8705. A unit
-  whose runner the declaration no longer names has no argv and is refused before discovery. A
-  declared argv that ends the provider's flags with a positional word is not detected at read
-  time (only a bare `--` is, STR-V0-8701); the provider then ignores the appended flags, and a
-  selected file is `PASS` only when the receipt names its tests (STR-V0-8704).
-  Acceptance evidence: `TestSTRV08703ProviderInvocations` in `internal/sessiontest`;
-  `TestSTRV08707CLIDryRunListsProviderInvocation` in `cmd/corvint`.
-  Rollback: as STR-V0-8701.
+- `STR-V0-8703`: (proposed 2026-11-09; V1-5256; amended 2026-12-23 by the owner (V1-5270); delivery
+  experimental) A shard's provider units SHALL run as one invocation per runner, after the shard's
+  Go and declared invocations and in runner-name order: the declared argv, then `--test-file <path>`
+  for each unit, and for Playwright then `--test-arg <filter>` for each unit, where the filter is
+  the path with its regular-expression metacharacters escaped, because Playwright reads a file
+  filter as a regular expression. The invocation runs from the repository root with the run's
+  environment and adds no variable. The Vitest argv then ends with `--only-test-files`, which limits
+  the run to the selected files (STR-V0-8760). Runner discovery (STR-V0-004) finds the executable
+  and reads its `--version`. `--dry-run` SHALL list the invocation with its argv and units and
+  launch nothing. Non-goals: starting an application server other than as the declared argv states;
+  splitting one runner's files over several invocations. Failure modes: with `--external-server` the
+  provider refuses a result for a file no `--test-file` names (`test-file-unbound`), for example a
+  setup file of a project dependency; the declared argv must name such files, and the refusal is
+  `NOT_RUN` under STR-V0-8705. A unit whose runner the declaration no longer names has no argv and
+  is refused before discovery. A declared argv that ends the provider's flags with a positional word
+  is not detected at read time (only a bare `--` is, STR-V0-8701); the provider then ignores the
+  appended flags, and a selected file is `PASS` only as STR-V0-8704 says: a Playwright file when the
+  receipt names its tests, a Vitest file when the receipt lists it among those that ran. Acceptance
+  evidence: `TestSTRV08703ProviderInvocations` in `internal/sessiontest`;
+  `TestSTRV08707CLIDryRunListsProviderInvocation` in `cmd/corvint`. Rollback: as STR-V0-8701.
 
-- `STR-V0-8704`: (proposed 2026-11-09; V1-5256; delivery experimental) The provider invocation
-  SHALL be recorded in the same `corvint-test-run/0` receipt as the Go invocations, with adapter
-  `provider`, its argv, runner, version, exit and one outcome per unit, and SHALL count toward the
-  same result, summary and exit code (STR-V0-009, STR-V0-010). The adapter reads the document the
-  provider prints on stdout, at most 8 MiB, and does not copy it to the output. A run counts only
-  when the provider exits 0 with a receipt of the runner's kind (`unit` or `e2e`) that reports at
-  least one test and no run-level failure. In a counted run a unit SHALL be `FAIL` when a test in
-  any state other than `passed`, `flaky` or `skipped` is in its file or in no selected file; a
-  failing test that cannot be attributed therefore fails every unit of the invocation. Otherwise
-  a Playwright unit SHALL be `PASS` when a passed or flaky test names its file alone, `NO_TESTS`
-  when only skipped tests do, and `NOT_RUN` with a reason when the receipt names no test of that
-  file alone. A Vitest receipt names no file for a passing test, so a Vitest unit without a
-  failure SHALL be `PASS`: the outcome of the suite the provider ran. A reported file names a
-  selected path when the two are equal or one is the other's trailing path segments. The output
-  SHALL name each failing test, at most 50, and one line with the counts of passed, failed and
-  skipped tests.
-  Non-goals: per-test outcomes in the receipt; retaining the provider's document; a retry or
-  flake policy (a `flaky` test passed on a retry, as the provider reports it).
-  Failure modes: a test state the adapter does not know is failing; a passed test that two
-  selected paths could own counts for neither.
-  Acceptance evidence: `TestSTRV08704ProviderOutcomes` and
-  `TestSTRV08704RunnerReportsProviderWithGo` in `internal/sessiontest`;
-  `TestSTRV08704CLIMixedGoAndPlaywrightRun` in `cmd/corvint`.
-  Rollback: as STR-V0-8701.
+- `STR-V0-8704`: (proposed 2026-11-09; V1-5256; amended 2026-12-23 by the owner (V1-5270); delivery
+  experimental) The provider invocation SHALL be recorded in the same `corvint-test-run/0` receipt
+  as the Go invocations, with adapter `provider`, its argv, runner, version, exit and one outcome
+  per unit, and SHALL count toward the same result, summary and exit code (STR-V0-009, STR-V0-010).
+  The adapter reads the document the provider prints on stdout, at most 8 MiB, and does not copy it
+  to the output. A run counts only when the provider exits 0 with a receipt of the runner's kind
+  (`unit` or `e2e`) that reports at least one test and no run-level failure. In a counted run a unit
+  SHALL be `FAIL` when a test in any state other than `passed`, `flaky` or `skipped` is in its file
+  or in no selected file; a failing test that cannot be attributed therefore fails every unit of the
+  invocation. Otherwise a Playwright unit SHALL be `PASS` when a passed or flaky test names its file
+  alone, `NO_TESTS` when only skipped tests do, and `NOT_RUN` with a reason when the receipt names
+  no test of that file alone. A Vitest receipt names no file for a passing test, so a Vitest unit
+  without a failure SHALL be `PASS` when the receipt lists its file among those that ran
+  (STR-V0-8764). A reported file names a selected path when the two are equal or one is the other's
+  trailing path segments. The output SHALL name each failing test, at most 50, and one line with the
+  counts of passed, failed and skipped tests. Non-goals: per-test outcomes in the receipt; retaining
+  the provider's document; a retry or flake policy (a `flaky` test passed on a retry, as the
+  provider reports it). Failure modes: a test state the adapter does not know is failing; a passed
+  test that two selected paths could own counts for neither. Acceptance evidence:
+  `TestSTRV08704ProviderOutcomes` and `TestSTRV08704RunnerReportsProviderWithGo` in
+  `internal/sessiontest`; `TestSTRV08704CLIMixedGoAndPlaywrightRun` in `cmd/corvint`. Rollback: as
+  STR-V0-8701.
 
 - `STR-V0-8705`: (proposed 2026-11-09; V1-5256; delivery experimental) A selected provider unit
   SHALL never be reported as passed without an observed result. (a) Runner unavailable: when the
@@ -828,7 +861,9 @@ two requirements make its version name its content and make each receipt carry i
   Failure modes: an unreadable or ambiguous selection runs the full command, never fewer tests;
   a filter that matches no test is a pass of `swift test` that the selection already proved
   reaches the changed target.
-  Acceptance evidence: `TestSwiftTargetSelection_SATSV0763` in `internal/sessiontest`; the
+  A target-filtered Swift run reports the file tier. A whole package or suite reports full.
+  Acceptance evidence: `TestSwiftTargetEffectTier` and `TestSwiftTargetSelection_SATSV0763`
+  in `internal/sessiontest`; the
   beamfall-apple timing in `docs/build-log/2026-12-20-swift-target-selection.md`.
   Rollback: remove the `swiftTargets` member from the declaration; the full command runs again.
 
@@ -848,6 +883,139 @@ two requirements make its version name its content and make each receipt carry i
   `internal/sessiontest`, `TestSwiftWholePackages_STRV08709` in `cmd/corvint`.
   Rollback: stop filling `Input.SwiftWholePackages`; every package is filtered as under
   STR-V0-8708.
+
+- `STR-V0-8740`: (accepted 2026-12-23 by the owner; V1-5548, V1-5598; delivery experimental) When a repository
+  other than Corvint's own holds `.github/cishards/test-commands.json` and no
+  `.corvint/test-commands.json`, `corvint test` SHALL print one `corvint-test: MIGRATE` line after
+  its `IGNORED` line, and the `test-commands` check of `corvint adopt --setup` SHALL carry the same
+  text as `migration:` evidence. The text SHALL be the exact command
+  `mkdir -p .corvint && mv .github/cishards/test-commands.json .corvint/test-commands.json`,
+  which works whether or not Git tracks the old file, then what the moved file means there: every
+  member keeps its meaning, or, when the file is malformed for the new path or cannot be read, why
+  it would be refused or was not checked. The
+  old file SHALL NOT count: `.corvint/test-commands.json` stays the one supported location
+  (`RNC-V1-013`), and the plan stays as it is without a declaration.
+
+  A `languages` entry runs that one command whole. To run only the selected files, replace it by
+  an entry for its runner; a `languages` entry left in place overrides the `runners` entry:
+
+  | `languages` member | `runners` member |
+  |---|---|
+  | `javascript`, `typescript` | `vitest`, `jest` or `playwright` |
+  | `python` | `pytest` |
+  | `ruby` | `rspec` or `minitest` |
+  | any other language | none; keep the `languages` entry |
+
+  Non-goals: reading the old file, writing or moving any file, choosing a runner. Failure mode: an
+  unreadable old file is named as unchecked, never as valid. Acceptance evidence:
+  `TestSTRV08740PrintedMigrationMakesTheOldDeclarationCount`, which runs the printed command and
+  sees the declared shell command planned in place of `INCOMPLETE`, for a tracked and an untracked
+  old file, and
+  `TestSTRV08740MigrationNamesWhyTheMovedFileWouldBeRefused`.
+  Rollback: remove the `MIGRATE` line and the `migration:` evidence.
+
+- `STR-V0-8760`: (accepted 2026-12-23 by the owner; V1-5270; delivery experimental; amends
+  STR-V0-8703) The Vitest provider invocation SHALL end with `--only-test-files`, and with that flag
+  `corvint-js-test-provider unit` SHALL run Vitest with only its `--test-file` files as positional
+  file filters, relative to `--dir`, sorted and without repeats. Without the flag the command and
+  the receipt stay as they were: the whole suite of `--dir`. Non-goals: selecting tests inside a
+  file; the declared command; a Vitest configured by a file outside `--dir`; an opt-out. Failure
+  modes: a provider older than the flag refuses it as a usage error, so its units are `NOT_RUN`
+  under STR-V0-8705. Acceptance evidence: `TestSTRV08760RunsOnlyTheNamedFiles`,
+  `TestSTRV08760SymlinkedProjectIsTheSameFile` and `TestSTRV08760WithoutTheFlagRunsTheSuite` in
+  `internal/jstestprovider`; `TestSTRV08703ProviderInvocations` and
+  `TestSTRV08760ProviderDirReadsPastTheFlag` in `internal/sessiontest`. Rollback: stop appending the
+  flag in `providerInvocations`; every Vitest run is whole again.
+
+- `STR-V0-8761`: (accepted 2026-12-23 by the owner; V1-5270; delivery experimental) Vitest matches a
+  file filter as a substring of each path, so a filtered run SHALL count as the selected files only
+  when the files its JSON report lists, compared by real path, equal the named files. A file that
+  ran with every test skipped is listed and counts as run. Non-goals: predicting what a filter
+  matches without running it. Failure modes: any difference is STR-V0-8762's full command, never a
+  narrower claim. Acceptance evidence: `TestSTRV08760RunsOnlyTheNamedFiles` and
+  `TestSTRV08762UnprovenSelectionRunsTheFullCommand` in `internal/jstestprovider`. Rollback: as
+  STR-V0-8760.
+
+- `STR-V0-8762`: (accepted 2026-12-23 by the owner; V1-5270; delivery experimental) The provider
+  SHALL run the full command, without a filter, and record why, when no file is named, a file is
+  outside `--dir`, a name starts with `-` or holds `:` (Vitest reads these as an option and a line),
+  the names do not fit one command line, the filtered run left no report, an unreadable one or one
+  with no test, or the files that ran differ from the named ones. Both runs SHALL share one
+  `--timeout`. The filtered run SHALL be started with `--coverage.enabled=false`: part of a suite
+  cannot meet coverage thresholds set for all of it, so only the full command measures coverage. A
+  failure of the filtered run that the full run does not repeat SHALL stay in the receipt. A
+  filtered run that failed in any other way, such as a timeout or `exit-status-unexplained`, SHALL
+  be reported as that failure and not run again. Non-goals: a retry; keeping the filtered result
+  when it ran more files than named. Failure modes: a name that is part of another test file's path
+  costs a filtered and a full run. Acceptance evidence:
+  `TestSTRV08762UnprovenSelectionRunsTheFullCommand`,
+  `TestSTRV08762OversizedSelectionRunsTheFullCommand`, `TestSTRV08762FullRunKeepsFilteredFailures`,
+  `TestSTRV08762RunFailureIsNotRerun` and `TestSTRV08762FilteredRunMeasuresNoCoverage` in
+  `internal/jstestprovider`. Rollback: as STR-V0-8760.
+
+- `STR-V0-8763`: (accepted 2026-12-23 by the owner; V1-5270; delivery experimental) A provider
+  receipt of a run with `--only-test-files` SHALL carry `selection`: `requested` and `ran`, the
+  files relative to `--dir`, `exact`, true only when the two are equal, and otherwise `reason`. The
+  member is absent from every other receipt, whose bytes do not change. Non-goals: the file of each
+  test. Failure modes: none beyond STR-V0-8762. Acceptance evidence: the tests of STR-V0-8760 and
+  STR-V0-8762. Rollback: as STR-V0-8760.
+
+- `STR-V0-8764`: (accepted 2026-12-23 by the owner; V1-5270; delivery experimental; amends
+  STR-V0-8704) The `corvint test` receipt SHALL record `selection` on a Vitest provider invocation
+  that ran: `files`, the selected repository-relative files, `exact`, and `reason` when it is false.
+  `exact` SHALL be true only when the provider says so and the files it lists are the selected ones.
+  A unit whose file is not listed SHALL be `NOT_RUN` with a reason instead of `PASS`, and so SHALL
+  every unit of a receipt without the record; a `FAIL` stands. After a full command the output SHALL
+  state the reason, and no unit takes that run's time as its duration. Non-goals: a new result or
+  exit code. Failure modes: a missing or contradictory record only removes a `PASS` or `exact`,
+  never adds one; a listed file whose tests were all skipped is `PASS`, unlike a Playwright file,
+  because the receipt does not name it. Acceptance evidence: `TestSTRV08764SelectionOutcomes` and
+  `TestSTRV08764FullRunTimeIsNotTheFilesTime` in `internal/sessiontest`. Rollback: as STR-V0-8760.
+
+- `STR-V0-8765`: (accepted 2026-12-23 by the owner; V1-5270; delivery experimental) A complete
+  TypeScript selection SHALL run its Vitest files alone, at tier `file`. While a TypeScript frontier
+  is open the selection is incomplete: the declared full command SHALL run beside the provider and
+  the plan SHALL name the cause (AFP-V0-2750, SLF-V1-007). A plan that is `FULL` or `INCOMPLETE`
+  keeps STR-V0-8702. Non-goals: closing any frontier. Failure modes: as AFP-V0-2750. Acceptance
+  evidence: `TestSTRV08765IncompleteSelectionRunsTheDeclaredCommand` in `internal/sessiontest`.
+  Rollback: as STR-V0-8760; the tier returns to `full`.
+
+- `STR-V0-8766`: (accepted 2026-12-23 by the owner; V1-5801; delivery experimental; amends
+  AFP-V0-901) When the repository declares no Go run, `corvint test` SHALL leave a package outside
+  every module (AFP-V0-900) out of the plan and the full Go universe although the plan selects it,
+  and SHALL name it on an `EXCLUDED` line, when its own unbounded read is the only thing that
+  selects it, no changed path is at or below its directory, the change touches no `go.mod` or
+  `go.work`, and the go command is in module mode. `go list ./...` lists no such package, so no Go
+  run could include it. For such a package alone this replaces the words "when the plan selects it"
+  in AFP-V0-901; its other conditions stand. `go:module-path-unresolved` SHALL leave the test plan
+  only when every selected package outside a module is left out this way and the language has no
+  such entry of its own. Non-goals: running that package; bounding what it reads; the plan of
+  `corvint affected`, which still names it. Failure modes: a test that only another command runs is
+  stated as excluded, not as passed; a declared Go run keeps the package and the full plan.
+  Acceptance evidence: `TestSTRV08766UnboundedModulelessGoTestIsLeftOut` and
+  `TestSTRV08766ReachedModulelessGoTestStaysFull` in `cmd/corvint`. Rollback: drop
+  `testReleasesUnboundedOutsideModule`.
+
+- `STR-V0-8767`: (accepted 2026-12-23 by the owner; V1-5270; delivery experimental; amends
+  STR-V0-8763) The `selection` of a filtered Vitest run SHALL carry `coverage`: `NOT_MEASURED`,
+  because STR-V0-8762 turns coverage off. `corvint test` SHALL copy it to the `selection` of the
+  invocation and print one line that says coverage and its thresholds were not measured. The member
+  is absent when the full command gave the result. Non-goals: measuring coverage of a part of the
+  suite; a new outcome or exit code. Failure modes: a provider that does not report the member
+  prints no line. Acceptance evidence: `TestSTRV08762FilteredRunMeasuresNoCoverage` in
+  `internal/jstestprovider` and `TestSTRV08764SelectionOutcomes` in `internal/sessiontest`.
+  Rollback: as STR-V0-8760.
+
+- `STR-V0-8741`: (accepted 2026-12-23 by the owner; V1-5598; delivery experimental; amends `RNC-V1-013`) The
+  `RNC-V1-013` scenario of an adopter repository that has only the old file SHALL gain one outcome:
+  `corvint test` names the ignored file and the exact migration (`STR-V0-8740`). The file stays
+  unread.
+- `STR-V0-8742`: (accepted 2026-12-23 by the owner; V1-5598; delivery experimental; amends `ADS-V0-802`) The
+  `test-commands` check of `ADS-V0-802` SHALL, for an absent declaration beside an old
+  `.github/cishards/test-commands.json`, also name that file as not read and carry its `migration:`
+  line (`STR-V0-8740`).
+
+  Non-goals, failure mode, acceptance and rollback are those of `STR-V0-8740`.
 
 - `STR-V0-5802`: (proposed 2026-12-21; V1-5802; delivery experimental; amends STR-V0-009 and the
   universe check of STR-V0-004) `go list ./...` omits a package whose every Go file a build
@@ -895,7 +1063,7 @@ nothing and records `noSuite`, and no entry is `INCOMPLETE` (STR-V0-004).
 |---|---|---|---|
 | Go, root module | `go:<package>` and STR-V0-063 slices | runs the selected packages through the `go` adapter | runs them confined |
 | Go, nested module (STR-V0-064) | `go:unobserved-module:<dir>:<path>` | runs `go test ./...` in the module | named in `checks`, not run |
-| TypeScript and JavaScript, Vitest | `typescript:vitest:<path>` | with `providers.vitest`: runs through `corvint-js-test-provider unit`, the whole suite of its `--dir` (experimental); otherwise the declared command, or with no `typescript` command the selected files through the `contract` adapter in each owning instance (RNC-V1-019) | declared command named in `checks`, not run |
+| TypeScript and JavaScript, Vitest | `typescript:vitest:<path>` | with `providers.vitest`: runs the selected files through `corvint-js-test-provider unit`, or the whole suite of its `--dir` when it cannot show that only they ran (STR-V0-8762, experimental); otherwise the declared command, or with no `typescript` command the selected files through the `contract` adapter in each owning instance (RNC-V1-019) | declared command named in `checks`, not run |
 | TypeScript and JavaScript, Playwright | `typescript:playwright:<path>`, and `advice.test_selection` when present (STR-V0-8706) | with `providers.playwright`: runs the selected files through `corvint-js-test-provider e2e` (experimental), and the declared command also applies for the `e2e-runtime-dependency` frontier; otherwise the declared command, or with no `typescript` command the `contract` adapter (RNC-V1-019) | declared command named in `checks`, not run |
 | TypeScript and JavaScript, Jest | `typescript:jest:<path>` | the declared command, or with no `typescript` command the selected files through the `contract` adapter (RNC-V1-019) | declared command named in `checks`, not run |
 | TypeScript and JavaScript, any other runner | `typescript:<runner>:<path>` | declared command | declared command named in `checks`, not run |
@@ -985,6 +1153,8 @@ A selected provider unit that did not run is `NOT_RUN` and the run is `INCOMPLET
 | A provider that is not found, has no readable version, or is no longer declared for a planned unit (STR-V0-8705) | nothing launched for it; its units recorded `NOT_RUN` in an invocation with exit -1, the reason in `incomplete`, `INCOMPLETE`, exit 3; the other invocations still run |
 | A provider run that exits nonzero, prints no receipt document or one over 8 MiB, or reports an infrastructure failure, another kind, a cancelled run, a stale application build or no test (STR-V0-8705) | every unit of the invocation `NOT_RUN`, the reason in `incomplete`, `INCOMPLETE`, exit 3 |
 | A Playwright unit whose file no reported test names alone (STR-V0-8704) | that unit `NOT_RUN` with its reason, `INCOMPLETE`, exit 3 |
+| A Vitest run that cannot be shown to have run exactly the selected files (STR-V0-8762) | the provider runs its full command; `selection.exact` is false with the reason, also printed |
+| A Vitest unit whose file the receipt does not list as run, or a receipt without `selection` (STR-V0-8764) | that unit, or every unit, `NOT_RUN` with its reason, `INCOMPLETE`, exit 3 |
 | A failing provider test in a selected file, or in no selected file (STR-V0-8704) | the owning unit, or every unit of the invocation, `FAIL`; exit 1 unless the run is also `INCOMPLETE` |
 | An `advice.test_selection` member of another schema, `blocked`, or malformed (STR-V0-8706) | the reason in the manifest's `incomplete`; `INCOMPLETE`, exit 3, in a dry run as well |
 
@@ -1146,7 +1316,7 @@ CI immediately (AFP-V0-030). Removing the command removes no other capability.
 | STR-V0-007 | `placeGo` over `cishards.PlanFrom` | TestSTRV0007UniversePlacementEqualsCIPlan, TestSTRV0009CLIShardsAndVerify |
 | STR-V0-008 | `placeGo` balanced branch over the run set (`Input.Placement`); `cmd/corvint/test.go` refuses `--profile ci` execution and a sharded run without `--manifest` | `internal/sessiontest/balanced_test.go` TestSTRV0008BalancedPlacesEveryUnitOnce (1 to 16 shards, catch-all slice), TestSTRV0008BalancedUsesEveryShard, TestSTRV0008BalancedFullAndManifest; TestSTRV0008CLIUsageRefusals, TestSTRV0008CLIBalancedShards; the slice-3 CI shadow retains universe placement only, so retaining balanced placement in CI and the local 20% bar are `NOT_RUN` |
 | STR-V0-009 | `internal/sessiontest/verify.go`, `corvint test verify-shards` | TestSTRV0009VerifyShardsMatrix, TestSTRV0009CLIShardsAndVerify |
-| STR-V0-010 | `Receipt`, `Finish`, `testWriteReceipt` | TestSTRV0011FinishResultAndSummary, TestSTRV0018ManifestStrictRoundTrip, TestSTRV0010CLIRunWritesReceipt |
+| STR-V0-010 | `Receipt`, `Finish`, `testWriteReceipt`; `RunSettings` in `internal/sessiontest/runsettings.go` (V1-5837) | TestSTRV0011FinishResultAndSummary, TestSTRV0018ManifestStrictRoundTrip, TestSTRV0010CLIRunWritesReceipt, TestSTRV0010RunSettingsOfTheCaller, TestSTRV0010NamesEveryRunnerVariable, TestSTRV0010SettingsAreOptional, TestSTRV0010GoEventsNameRunTests, TestSTRV0010ReceiptWithAndWithoutUntested, TestSTRV0010ReceiptNamesUntestedPackages, TestSTRV0010NestedModuleUntested |
 | STR-V0-011 | no reader other than `verify-shards` (`runTestVerifyShards` over `sessiontest.ReadReceipt` and `Verify`) | `cmd/corvint/session_test_receipt_readers_test.go` TestSTRV0011ReceiptsHaveNoOtherReader: the exact set of receipt sites in product Go (receipt symbols), scripts (including extensionless `#!` files), workflows and Makefiles (receipt profile and file name), with spy controls; a second reader in `cmd/corvint`, in `internal/sessiontest` or in a script fails it (re-proved for V1-1257: a synthetic `cmd/corvint` reader fails it, `https://github.com/beamfall/corvint-history/blob/1c4d8793cf71cbb01b8509b68a6cb1502a40a13e/docs/build-log/2026-10-19-V1-1257-str-v0-runner-promotion.md`); V1-2025 adds the indirect reach: the exact set of product packages importing `internal/sessiontest` (`cmd/corvint`, `tools/test-commands-check`, `tools/test-commands-run`) and the one use of `runTestVerifyShards` (the `runTest` dispatch), with spies for a reflecting importer and a second call or function-value use (a synthetic `cmd/corvint` `var learnHook = runTestVerifyShards` fails it). Static limit, recorded rather than closed: the guard is a source scan, so reflection or a decode inside an already-admitted importer that names no receipt symbol, a non-Go reader that computes the receipt path rather than naming it, and any reader outside this repository are not detected and stay review-only |
 | STR-V0-012 | `--profile ci` argv and environment on the same code path (`ciGoEnv`, `ciGoFlags` in `run.go`); the ci branch of `declaredLanguage` in `plan.go` (declared commands to `checks`); `gate-affected` in `Makefile` over `script/gate-affected-corvint.sh` | TestSTRV0006Invocations; `internal/sessiontest/ciconstants_test.go` TestSTRV0012CIConstantsMatchFullBranch (job env, the `SHARD_TEST_P` expression whose non-PR value is `ciGoFlags` `-p 1` (AFP-V0-540), and the whole, slice and rerun `go test` lines of `go-product-shard`); TestSTRV0003BuildVerdicts (two ci-profile cases: a declared command and a make target become `checks`); `script/gate-affected-corvint_test.sh` via `make gate-affected-test` (clean, narrowed, `go.mod` FULL, committed range, failing test, bad and option-shaped BASE, SIGTERM forwarding); `https://github.com/beamfall/corvint-history/blob/1c4d8793cf71cbb01b8509b68a6cb1502a40a13e/docs/build-log/2026-10-12-session-test-runner-slice-3.md` (a real `make gate-affected` run); CI admission (pinned build, queue backstop, trip) stays the driver's, and the shadow step runs from `CORVINT_TEST_SHADOW_SOURCE` (AFP-V0-047; `TestAFPV0047WorkflowBindings`), with its first hosted run `NOT_OBSERVED` |
 | STR-V0-013 | `tools/str-parity` (offline replay of `corvint test --dry-run` against `script/gate-affected.sh` and `tools/corvint-pr-tests` over `tools/str-parity/testdata/pairs-645304a2.txt`); slice 3: the local call site switched, and the shadow steps and `CORVINT_PR_FORWARD_EPOCH` in `.github/workflows/ci.yml` | `tools/str-parity/main_test.go` TestSTRV0013ParityReading, TestSTRV0013CorpusReading; `https://github.com/beamfall/corvint-history/blob/1c4d8793cf71cbb01b8509b68a6cb1502a40a13e/docs/build-log/2026-10-11-session-test-runner-parity.md` and `https://github.com/beamfall/corvint-history/blob/1c4d8793cf71cbb01b8509b68a6cb1502a40a13e/docs/build-log/2026-10-12-session-test-runner-declaration.md`: the retained 50-pair corpus, no `UNEXPLAINED` difference; the AFP-V0-011 list and the AFP-V0-029 shadow rows are `NOT_OBSERVED`, and the AFP-V0-029 shadow bar is still owed before CI narrowing; `https://github.com/beamfall/corvint-history/blob/1c4d8793cf71cbb01b8509b68a6cb1502a40a13e/docs/build-log/2026-10-12-session-test-runner-slice-3.md`: zero shadow rows, a vacuous epoch advance; `https://github.com/beamfall/corvint-history/blob/1c4d8793cf71cbb01b8509b68a6cb1502a40a13e/docs/build-log/2026-10-13-ci-forward-rows.md`: the AFP-V0-047 shadow pin and forward rows, hosted rows `NOT_OBSERVED`; `https://github.com/beamfall/corvint-history/blob/1c4d8793cf71cbb01b8509b68a6cb1502a40a13e/docs/build-log/2026-10-16-v1-1257-str-v0-promotion-evidence.md`: the 50-pair corpus rerun at the promotion base and 142 hosted shadow runs against the driver, no `UNEXPLAINED` difference, and the 20-PR forward-row count |
@@ -1193,8 +1363,19 @@ CI immediately (AFP-V0-030). Removing the command removes no other capability.
 | STR-V0-8705 | `providerUnavailable` and the refusals of `providerOutcomes` in `internal/sessiontest/provider.go`; `Runner.Execute` in `run.go` | `internal/sessiontest/provider_test.go` TestSTRV08705ProviderRefusalsAreNotRun; `internal/sessiontest/provider_unix_test.go` TestSTRV08705RunnerProviderUnavailable; `cmd/corvint/test_provider_strv08701_unix_test.go` TestSTRV08705CLIUnavailableProviderIsNotRun |
 | STR-V0-8706 | `testSelectionUnits` and its call in `testFillPlan` (`cmd/corvint/test.go`); `Input.SelectionIncomplete` in `internal/sessiontest/plan.go` | `cmd/corvint/test_selection_strv08706_test.go` TestSTRV08706TestSelectionUnits; TestSTRV08702BuildProviderUnits |
 | STR-V0-8707 | "Per-language run status" in this spec; `testHelp` in `cmd/corvint/test.go` | `cmd/corvint/test_provider_strv08701_unix_test.go` TestSTRV08707CLIDryRunListsProviderInvocation |
-| STR-V0-8708 | `swiftTargetsDeclaration` in `internal/sessiontest/declared.go`; `placeSwiftTargets` in `internal/sessiontest/plan.go`; `swiftFilter` in `internal/sessiontest/run.go` | `internal/sessiontest/swift_target_test.go` TestSwiftTargetSelection_SATSV0763; `internal/sessiontest/swift_target_env_unix_test.go` TestSwiftTargetsEnvPrefixRuns_STRV08708, TestCommandNameSeparatesEnvPrefixes_STRV08708 |
+| STR-V0-8708 | `swiftTargetsDeclaration` in `internal/sessiontest/declared.go`; `placeSwiftTargets` in `internal/sessiontest/plan.go`; `swiftFilter` in `internal/sessiontest/run.go` | `internal/sessiontest/swift_target_test.go` TestSwiftTargetSelection_SATSV0763, TestSwiftTargetEffectTier; `internal/sessiontest/swift_target_env_unix_test.go` TestSwiftTargetsEnvPrefixRuns_STRV08708, TestCommandNameSeparatesEnvPrefixes_STRV08708 |
 | STR-V0-8709 | `testSwiftWholePackages` in `cmd/corvint/test.go`; `placeSwiftTargets` in `internal/sessiontest/plan.go`; the `declared:swift-package:` case in `internal/sessiontest/run.go` | `internal/sessiontest/swift_target_test.go` TestSwiftWholePackage_STRV08709; `cmd/corvint` TestSwiftWholePackages_STRV08709 |
+| STR-V0-8740 | `oldDeclarationMigration` in `cmd/corvint/adopt_setup.go`; `testCommandNotices` in `cmd/corvint/test.go` | `cmd/corvint/old_declaration_strv08740_unix_test.go` TestSTRV08740PrintedMigrationMakesTheOldDeclarationCount, TestSTRV08740MigrationNamesWhyTheMovedFileWouldBeRefused |
+| STR-V0-8760 | `providerInvocations` in `internal/sessiontest/provider.go`; `runTestFiles`, `fileFilters` in `internal/jstestprovider/unit_files.go` | `internal/jstestprovider/unit_files_test.go` TestSTRV08760RunsOnlyTheNamedFiles, TestSTRV08760SymlinkedProjectIsTheSameFile, TestSTRV08760WithoutTheFlagRunsTheSuite; `internal/sessiontest/provider_files_test.go` TestSTRV08760ProviderDirReadsPastTheFlag |
+| STR-V0-8761 | `ranFiles`, `selectionDifference` in `internal/jstestprovider/unit_files.go` | `internal/jstestprovider/unit_files_test.go` TestSTRV08760RunsOnlyTheNamedFiles, TestSTRV08762UnprovenSelectionRunsTheFullCommand |
+| STR-V0-8762 | `runTestFiles`, `unrepeatedFailures` in `internal/jstestprovider/unit_files.go` | `internal/jstestprovider/unit_files_test.go` TestSTRV08762UnprovenSelectionRunsTheFullCommand, TestSTRV08762OversizedSelectionRunsTheFullCommand, TestSTRV08762FullRunKeepsFilteredFailures, TestSTRV08762RunFailureIsNotRerun |
+| STR-V0-8763 | `FileSelection` in `internal/jstestreceipt/receipt.go` | `internal/jstestprovider/unit_files_test.go` TestSTRV08760RunsOnlyTheNamedFiles, TestSTRV08760WithoutTheFlagRunsTheSuite |
+| STR-V0-8764 | `providerResult` in `internal/sessiontest/provider_files.go`; `Invocation` in `run.go` | `internal/sessiontest/provider_files_test.go` TestSTRV08764SelectionOutcomes, TestSTRV08764FullRunTimeIsNotTheFilesTime |
+| STR-V0-8765 | `selectedTier` in `internal/sessiontest/effect.go` | `internal/sessiontest/provider_files_test.go` TestSTRV08765IncompleteSelectionRunsTheDeclaredCommand |
+| STR-V0-8766 | `testReleasesUnboundedOutsideModule` in `cmd/corvint/test.go` | `cmd/corvint/outside_module_strv08766_unix_test.go` TestSTRV08766UnboundedModulelessGoTestIsLeftOut, TestSTRV08766ReachedModulelessGoTestStaysFull |
+| STR-V0-8767 | `runTestFiles` in `internal/jstestprovider/unit_files.go`; `providerResult` in `internal/sessiontest/provider_files.go` | `internal/jstestprovider/unit_files_test.go` TestSTRV08762FilteredRunMeasuresNoCoverage; `internal/sessiontest/provider_files_test.go` TestSTRV08764SelectionOutcomes |
+| STR-V0-8741 | as STR-V0-8740 | as STR-V0-8740 |
+| STR-V0-8742 | as STR-V0-8740 | as STR-V0-8740 |
 | STR-V0-5802 | `internal/sessiontest/gouniverse.go`; `Runner.confirmUniverse`, `Runner.Execute` and `Finish` in `internal/sessiontest/run.go`; `Verify` in `internal/sessiontest/verify.go`, both through `untestedGo`; `testWriteReceipt` and `runTestVerifyShards` in `cmd/corvint/test.go`; `receiptOutcomes` in `internal/runevidence/record.go` | `internal/sessiontest/excluded_packages_unix_test.go` TestSTRV05802ExcludedPackagesDoNotEndTheRun, TestSTRV05802OnlyExcludedUnits, TestSTRV05802OnlyExcludedUnitsPerShard, TestSTRV05802DeclaredGoSuite, TestSTRV05802DeclaredGoSuiteWithoutPackages, TestSTRV05802DeclaredTagsDecideTheExclusion, TestSTRV05802OtherDifferencesStillRefuse (real `go`); `cmd/corvint/test_excluded_packages_unix_test.go` TestSTRV05802CLIExcludedPackage (bound run, receipt, verify-shards), TestSTRV05802CLIFullRunTestsNothing, TestSTRV05802CLIVerifyListsReceiptExclusions; `internal/runevidence/store_test.go` TestRVDV1006RowsFromBothProfiles (never a pass) |
 
 ## Open decisions

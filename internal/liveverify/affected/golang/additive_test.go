@@ -4,11 +4,13 @@ import (
 	"context"
 	"fmt"
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
 	"testing/fstest"
 
+	"github.com/Beamfall/corvint/internal/cemcode"
 	"github.com/Beamfall/corvint/internal/liveverify/affected"
 	"github.com/Beamfall/corvint/internal/liveverify/affected/golang"
 )
@@ -242,6 +244,34 @@ func TestADNV0009UnreadableBaseFallsBack(t *testing.T) {
 		if len(records) != 1 || records[0].State != affected.GoAdditiveFallback || records[0].Reason != golang.AdditiveBaseUnreadable {
 			t.Fatalf("commit %q: records %+v, want one FALLBACK %s", commit, records, golang.AdditiveBaseUnreadable)
 		}
+	}
+}
+
+// TestADNV0009AlternatesBaseError: a repository with objects/info/alternates
+// still falls back to BASE_UNREADABLE and surfaces the alternates error once
+// when a Go package is a candidate, and returns nil error when none is.
+func TestADNV0009AlternatesBaseError(t *testing.T) {
+	head := map[string]string{"core/core.go": additiveCore + "\nfunc Fresh() string { return Old() }\n"}
+	_, graph := additiveRun(t, nil, head, "core/core.go")
+	root := t.TempDir()
+	infoDir := filepath.Join(root, ".git", "objects", "info")
+	if err := os.MkdirAll(infoDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(infoDir, "alternates"), []byte("/nonexistent/objects\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	const commit = "0123456789abcdef0123456789abcdef01234567"
+	records, err := golang.AdditiveChangesAtWithError(context.Background(), root, root, commit, graph, []string{"core/core.go"})
+	if len(records) != 1 || records[0].State != affected.GoAdditiveFallback || records[0].Reason != golang.AdditiveBaseUnreadable {
+		t.Fatalf("records %+v, want one FALLBACK %s", records, golang.AdditiveBaseUnreadable)
+	}
+	if cemcode.CodeOf(err) != cemcode.UnsupportedObjectAlternates {
+		t.Fatalf("err = %v (code %q), want %s", err, cemcode.CodeOf(err), cemcode.UnsupportedObjectAlternates)
+	}
+	noCand, err := golang.AdditiveChangesAtWithError(context.Background(), root, root, commit, graph, []string{"core/core_test.go"})
+	if len(noCand) != 0 || err != nil {
+		t.Fatalf("no candidate: records=%+v err=%v, want nil, nil", noCand, err)
 	}
 }
 

@@ -2,10 +2,12 @@ package sessiontest
 
 import (
 	"bytes"
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
 	"maps"
+	"os"
 	"os/exec"
 	"slices"
 	"sort"
@@ -433,7 +435,7 @@ func Build(input Input) (Manifest, error) {
 	goKilled := fullReason == "" && (input.KillSwitch.Full(testid.Go) || input.FullGoInstances["go@."] != "")
 	if goKilled {
 		goRun = append([]string{}, input.Universe...)
-		input.GoSlices = nil
+		input.GoSlices, manifest.LineNarrowed = nil, nil
 	}
 	var killed []string
 	// forced holds the languages whose full command a kill switch or an
@@ -983,7 +985,9 @@ func sortedKeys(set map[string]bool) []string {
 // applyLineUnits narrows a NARROWED run set by its line decisions
 // (GLS-V0-020): an exclude package leaves the run and is listed in Excluded,
 // a compile package builds and vets only unless a slice already runs tests,
-// and a tests package runs the union of its kept tests and any slice.
+// and a tests package runs the union of its kept tests and any slice. A
+// compile or tests package is listed in LineNarrowed, unless a slice names tests
+// of it too.
 func applyLineUnits(m *Manifest, input *Input, run []string) []string {
 	if input.GoSlices == nil {
 		input.GoSlices = map[string]GoSlice{}
@@ -996,6 +1000,7 @@ func applyLineUnits(m *Manifest, input *Input, run []string) []string {
 			continue
 		}
 		static := input.GoSlices[pkg]
+		narrowed := static.Pattern == "" || static.Pattern == "^$"
 		switch line.Mode {
 		case "exclude":
 			m.Excluded = append(m.Excluded, "go:"+pkg+": "+line.Reason)
@@ -1013,9 +1018,13 @@ func applyLineUnits(m *Manifest, input *Input, run []string) []string {
 				input.GoSlices[pkg] = GoSlice{Pattern: pattern, Reason: reason}
 			}
 		}
+		if narrowed && input.GoSlices[pkg].Pattern != "" {
+			m.LineNarrowed = append(m.LineNarrowed, "go:"+pkg+": "+line.Reason)
+		}
 		kept = append(kept, pkg)
 	}
 	sort.Strings(m.Excluded)
+	sort.Strings(m.LineNarrowed)
 	return kept
 }
 
@@ -1163,4 +1172,20 @@ func RunnerEnv(root, profile string, declared Declared, environ []string) ([]str
 	}
 	flags := strings.TrimSpace(string(out))
 	return append(env, "GOFLAGS="+strings.TrimSpace(flags+" "+strings.Join(build, " "))), timeout, nil
+}
+
+// GoModuleMode reports whether the go command that would run the tests
+// says GO111MODULE is on or unset. Only the go command knows the value: it may
+// come from the environment, the declared environment or its own
+// configuration file (go env -w, GOENV). A failed query is no proof.
+func GoModuleMode(root string, goEnv []string) bool {
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	command := exec.CommandContext(ctx, "go", "env", "GO111MODULE")
+	command.Dir = root
+	// The answer needs no newer toolchain, so none is fetched for it.
+	command.Env = append(append(os.Environ(), goEnv...), "GOTOOLCHAIN=local")
+	output, err := command.Output()
+	value := strings.TrimSpace(string(output))
+	return err == nil && (value == "" || value == "on")
 }

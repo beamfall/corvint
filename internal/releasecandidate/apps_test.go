@@ -241,6 +241,19 @@ func TestARTIFACTBINV0510VerifyAppsBindsManifestAndArchivesToTheRelease(t *testi
 	}
 }
 
+// TIN-V1-003: a manifest that names the compatible corvint-tasks line stays a valid app manifest.
+func TestTINV1003AppManifestMayNameTheTasksLine(t *testing.T) {
+	stubAppBinaries(t)
+	commit := strings.Repeat("a", 40)
+	manifest := Manifest{Version: "1.0.0-rc.5", BuildNumber: "9", GoVersion: "go1.27.5", Sources: []SourceIdentity{{Name: "corvint", Commit: commit, Tree: strings.Repeat("b", 40)}}}
+	files := appFiles(t, "1.0.0-rc.5", "9", commit, "go1.27.5", nil)
+	named := strings.Replace(string(files[appsManifestPath]), `"declaredSkew"`, `"compatibleTasks": "1.0.x", "declaredSkew"`, 1)
+	files[appsManifestPath] = []byte(named)
+	if err := verifyApps(files, appAssets(files), manifest); err != nil || !strings.Contains(named, "compatibleTasks") {
+		t.Fatalf("the paired manifest was refused: %v", err)
+	}
+}
+
 // ARTIFACT-BIN-V0-510: an app executable is accepted only when it carries the
 // candidate's source commit; the manifest's claim alone is not enough.
 func TestARTIFACTBINV0510AppExecutableCarriesTheCandidateCommit(t *testing.T) {

@@ -1,0 +1,140 @@
+{
+  "profile": "proof-repositories-manifest/1",
+  "role": "named",
+  "runner": "go",
+  "repository": {
+    "slug": "jesseduffield/lazygit",
+    "url": "https://github.com/jesseduffield/lazygit",
+    "sha": "b92cb2afea9a7295b5f4b68fabba17cb107a5151",
+    "commitDate": "2026-12-22"
+  },
+  "lockfiles": [
+    {
+      "path": "go.mod",
+      "kind": "dependency-manifest",
+      "sha256": "f7bdf6323a8250086489d06ae20c606643f47415314d57ecb8a5e6a7ab5efab6"
+    },
+    {
+      "path": "go.sum",
+      "kind": "lockfile",
+      "sha256": "d462b455232fe242dbea95ca37ed66e5ee0b4619ea3ef4ae9b59ae6970431dea"
+    }
+  ],
+  "toolchains": [
+    {
+      "name": "go",
+      "version": "1.27.0",
+      "source": "go.mod"
+    }
+  ],
+  "imageDigest": {
+    "status": "NOT_OBSERVED",
+    "reason": "no runner image has been built for this pin"
+  },
+  "mirror": "https://github.com/beamfall/corvint-qual-go",
+  "measured": {
+    "licence": {
+      "status": "OBSERVED",
+      "text": "MIT",
+      "method": "repository licence reported by the GitHub API",
+      "source": "https://api.github.com/repos/jesseduffield/lazygit",
+      "commit": "b92cb2afea9a7295b5f4b68fabba17cb107a5151",
+      "date": "2026-12-22"
+    },
+    "tests": {
+      "status": "OBSERVED",
+      "value": 808,
+      "method": "static count of func Test declarations in 199 files under the repository root; tests generated at run time are not counted",
+      "source": "https://api.github.com/repos/jesseduffield/lazygit/tarball/b92cb2afea9a7295b5f4b68fabba17cb107a5151",
+      "commit": "b92cb2afea9a7295b5f4b68fabba17cb107a5151",
+      "date": "2026-12-22"
+    },
+    "suiteMinutes": {
+      "status": "OBSERVED",
+      "value": 13.775,
+      "method": "median elapsed CI time by the suiteTime definition of rule.json; elapsed time of a run from its jobs at /actions/runs/ID/jobs. Unit and integration tests, the race detector, older git versions, builds and lint.",
+      "source": "https://api.github.com/repos/jesseduffield/lazygit/actions/workflows/806575/runs?branch=master&created=%3C%3D2026-12-21T23:59:59Z",
+      "date": "2026-12-22",
+      "workflow": ".github/workflows/ci.yml",
+      "count": 20,
+      "runs": [
+        { "id": 50862414538, "attempt": 1, "event": "push", "createdAt": "2026-12-21T17:51:00Z", "commit": "0e4fe548bf308ff7b70a1fa739a355bd72f6a3f5", "minutes": 12.93 },
+        { "id": 50848339877, "attempt": 1, "event": "push", "createdAt": "2026-12-21T16:38:42Z", "commit": "fa4fb2fdb522ba93b27bc090946769a6cdff9250", "minutes": 16.13 },
+        { "id": 50845020224, "attempt": 1, "event": "push", "createdAt": "2026-12-21T16:22:04Z", "commit": "88a7ebea24003fb9d8a01b00e3d4fa8a8b1f246b", "minutes": 12.28 },
+        { "id": 50841308658, "attempt": 1, "event": "push", "createdAt": "2026-12-21T16:03:50Z", "commit": "eb42efc92c3c02179b68bcb87e032f8ca10fd4a9", "minutes": 16.07 },
+        { "id": 50836327641, "attempt": 1, "event": "push", "createdAt": "2026-12-21T15:38:52Z", "commit": "1e15f4322a829dd7cc385372633942e593f0161f", "minutes": 14.22 },
+        { "id": 50831926400, "attempt": 1, "event": "push", "createdAt": "2026-12-21T15:16:51Z", "commit": "9e3dd16d30b99c63c6d862153a797ad5e714a869", "minutes": 16.42 },
+        { "id": 50828054889, "attempt": 1, "event": "push", "createdAt": "2026-12-21T14:57:48Z", "commit": "f845b009b36da664b0f8e4ac1e1e6234e1421df5", "minutes": 16.63 },
+        { "id": 50824485269, "attempt": 1, "event": "push", "createdAt": "2026-12-21T14:39:15Z", "commit": "cf195df81c5869bfd8beaa8c49125aab4e0596bf", "minutes": 12.52 },
+        { "id": 50821395649, "attempt": 1, "event": "push", "createdAt": "2026-12-21T14:23:17Z", "commit": "856e44ea6866d6644150e84188d6251d82fdcdd2", "minutes": 13.33 },
+        { "id": 50819722846, "attempt": 1, "event": "push", "createdAt": "2026-12-21T14:14:45Z", "commit": "c6fff3fccf732790dc82a9250a1531bfdcab360f", "minutes": 15.22 },
+        { "id": 50816161120, "attempt": 1, "event": "push", "createdAt": "2026-12-21T13:55:57Z", "commit": "5c04de19f95af386b5471a019ffcbf58084fea89", "minutes": 16.25 },
+        { "id": 50803220802, "attempt": 1, "event": "push", "createdAt": "2026-12-21T12:43:13Z", "commit": "9728995ae33f76fce59b026d4ffe4070fecdd459", "minutes": 16.18 },
+        { "id": 50794368781, "attempt": 1, "event": "push", "createdAt": "2026-12-21T11:51:09Z", "commit": "1727b35c6442c822ad075492ac8c6141cb60c8f5", "minutes": 13.22 },
+        { "id": 50790668260, "attempt": 1, "event": "push", "createdAt": "2026-12-21T11:28:41Z", "commit": "238aec0457161d7ba5951e2d2d0ad9070bd378a2", "minutes": 15.12 },
+        { "id": 50684653572, "attempt": 1, "event": "push", "createdAt": "2026-12-20T21:50:42Z", "commit": "0747dc69c4e983e6acf2a7f80bcdf9aa1b3161ad", "minutes": 12.98 },
+        { "id": 50665958744, "attempt": 1, "event": "push", "createdAt": "2026-12-20T18:53:44Z", "commit": "dbd4aae0015e4e77aa119d9699382482e4fa4e03", "minutes": 12.12 },
+        { "id": 50655257605, "attempt": 1, "event": "push", "createdAt": "2026-12-20T17:14:10Z", "commit": "df201f4aefad42b83a9e753093763b33fa145131", "minutes": 11.15 },
+        { "id": 50654747277, "attempt": 1, "event": "push", "createdAt": "2026-12-20T17:09:15Z", "commit": "404545b437629a96ffe42103ca9a0a17c36aad8c", "minutes": 11.62 },
+        { "id": 50653009121, "attempt": 1, "event": "push", "createdAt": "2026-12-20T16:52:49Z", "commit": "49cb1e8c09aedc06d6f704dc1b40ad1b0f868f95", "minutes": 12.78 },
+        { "id": 50651495539, "attempt": 1, "event": "push", "createdAt": "2026-12-20T16:38:39Z", "commit": "fa271ba8d1ca755db73a7372b005d512a5a677d5", "minutes": 14.63 }
+      ]
+    },
+    "greenRate": {
+      "status": "OBSERVED",
+      "workflow": ".github/workflows/ci.yml",
+      "successful": 188,
+      "completed": 194,
+      "percent": 96.9,
+      "windowStart": "2026-09-23",
+      "windowEnd": "2026-12-21",
+      "source": "https://api.github.com/repos/jesseduffield/lazygit/actions/workflows/806575/runs?branch=master&event=push&created=2026-09-23T00:00:00Z..2026-12-21T23:59:59Z",
+      "date": "2026-12-22"
+    },
+    "mergedPullRequests": {
+      "status": "OBSERVED",
+      "value": 505,
+      "method": "GitHub search count of pull requests merged on or after 2025-12-22",
+      "source": "https://api.github.com/search/issues?q=repo:jesseduffield/lazygit+is:pr+is:merged+merged:>=2025-12-22",
+      "date": "2026-12-22"
+    }
+  },
+  "alternates": [
+    "cli/cli"
+  ],
+  "swap": {
+    "replaces": "prometheus/prometheus",
+    "failedCriterion": "green-rate",
+    "evidence": {
+      "status": "OBSERVED",
+      "value": 77.7,
+      "method": "331 successful of 426 completed runs of .github/workflows/ci.yml on default-branch pushes, 2026-09-23 to 2026-12-21",
+      "source": "https://api.github.com/repos/prometheus/prometheus/actions/workflows/34174364/runs?branch=main&event=push&created=2026-09-23T00:00:00Z..2026-12-21T23:59:59Z",
+      "date": "2026-12-22"
+    },
+    "untouched": {
+      "result": "untouched",
+      "searches": [
+        {
+          "scope": "tracked files at e76a5a328ab7b1c9c348a509d047ac099544ea86",
+          "query": "git grep -ilF jesseduffield/lazygit",
+          "date": "2026-12-22",
+          "matches": []
+        },
+        {
+          "scope": "every blob, commit message and tag in the Corvint object store, 131594 objects, reachable or not",
+          "query": "jesseduffield/lazygit with /, __, --, %2F or : between owner and name, any case",
+          "date": "2026-12-22",
+          "matches": []
+        }
+      ]
+    }
+  },
+  "notes": [
+    "Replaces prometheus/prometheus, which measured 331 of 426 runs green.",
+    "The 20 runs took 11.15 to 16.63 minutes. None of them is at the pin: the newest is on a commit 22 commits before it, and product code changed in between.",
+    "cli/cli passes every measured criterion, but Corvint ran on its 70 rows in the full ContextBench run of 2026-10-25 (benchmarks/results/v0415-contextbench-full-2026-10-25.json), so PRR-V1-010 does not allow it as a swap.",
+    "Also measured: go-task/task had 67 of 85 runs green and gohugoio/hugo took 86.9 minutes on Ubuntu, so neither could be the swap. Both stay held-out candidates, whose rule covers licence and activity only.",
+    "The untouched search covers the local Corvint object store, which includes unpublished development history from 2026-09-18. History outside that store was not read (NOT_OBSERVED)."
+  ]
+}

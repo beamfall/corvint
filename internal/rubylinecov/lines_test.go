@@ -35,7 +35,7 @@ func linesIndex(t *testing.T) *linecov.Index {
 	t.Helper()
 	x, unused := span{2, 2, 9, 5}, span{11, 2, 13, 5}
 	run := &Run{
-		Runner:   "ruby 3.3.8 minitest 5.27.0 coverage=lines,methods",
+		Runner:   "ruby 3.3.8 minitest 5.27.0 coverage=lines,methods,reads,launches",
 		isolated: true,
 		files:    map[string]fileShape{"lib/a.rb": {Lines: []int32{1, 2, 3, 5, 7, 11, 12}, Methods: []span{x, unused}}},
 		Outcomes: []Outcome{{Package: "test/a_test.rb", Name: "A#t1", Status: "passed", Recorded: true}, {Package: "test/a_test.rb", Name: "A#t2", Status: "passed", Recorded: true}},

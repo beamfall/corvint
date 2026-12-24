@@ -774,9 +774,9 @@
     {
       "name": "review",
       "helpTopic": "corvint help review",
-      "purpose": "change review: affected plan and branch overlap",
+      "purpose": "evidence check of a change",
       "maturity": "experimental",
-      "owningSpec": "RGV-V0",
+      "owningSpec": "RVE-V1",
       "freezeContract": null,
       "operations": [],
       "nestedOperations": {},
@@ -787,24 +787,28 @@
       },
       "flags": [
         "--base",
-        "--max-refs",
+        "--docs-check",
         "--no-workspace",
+        "--receipt",
+        "--ticket",
         "--workspace"
       ],
       "schemaIds": [
-        "affected-plan/0",
-        "affected-plan/1"
+        "corvint-review-check/0",
+        "corvint-test-run/0"
       ],
       "inputs": null,
       "outputs": null,
       "exitCodesMentioned": [
-        2
+        0,
+        1,
+        2,
+        3
       ],
       "writes": null,
       "selfObservationLedger": "not-listed",
       "writeStatements": [
-        "Read-only; needs a clean HEAD (any dirt refuses).",
-        "No index, trace or observation ledger is written."
+        "It runs no test, writes nothing and changes no plan or selection."
       ],
       "unknowns": [
         {
@@ -960,6 +964,7 @@
         "--packages",
         "--pins",
         "--placement",
+        "--plan-digest",
         "--profile",
         "--pull-request",
         "--receipt",
@@ -967,6 +972,7 @@
         "--run-attempt",
         "--run-id",
         "--run-list",
+        "--runner",
         "--runs",
         "--shard",
         "--shard-plan",
@@ -1002,7 +1008,7 @@
         "decide digests the packages of HEAD (--packages, default go list ./...) and prints a corvint-test-reuse-decision/0: REUSE only when an admitted record (--trust, default local,main; pull_request needs --pull-request N) passed the package under the same identity with the same digest; --run-list writes the packages still to run.",
         "It writes only the named files; exit 3 when no record or decision can be produced.",
         "--manifest PATH writes the same corvint-test-manifest/0 in every form.",
-        "Each shard writes one corvint-test-run/0 receipt (default <git-dir>/corvint/test-run[.I].json) and appends its bytes as one record of the private run evidence store <git-dir>/corvint/evidence, which flows status and test-evidence read; a failed append prints run-evidence-write-failed and keeps the exit status.",
+        "Each shard writes one corvint-test-run/0 receipt (default <git-dir>/corvint/test-run[.I].json, or test-run.RUNNER[.I].json with --runner) and appends its bytes as one record of the private run evidence store <git-dir>/corvint/evidence, which flows status and test-evidence read; a failed append prints run-evidence-write-failed and keeps the exit status.",
         "Planning reads the committed test inventory (.corvint/test-inventory.json) at HEAD and prints one \"corvint-test: INVENTORY STATE reasons=...\" line on stderr (an \"inventory:\" summary line, or the dry-run JSON \"inventory\" member); it never narrows the plan, only sends an instance it cannot vouch for to its full command, and never writes the inventory (TIV-V1-002)."
       ],
       "unknowns": [
@@ -1023,7 +1029,7 @@
     {
       "name": "tests",
       "helpTopic": "corvint help tests",
-      "purpose": "setup, lint, duplicates",
+      "purpose": "setup, env, citations",
       "maturity": "experimental",
       "owningSpec": "TSA-V0",
       "freezeContract": null,
@@ -1191,6 +1197,7 @@
       "writes": null,
       "selfObservationLedger": "not-listed",
       "writeStatements": [
+        "When an instance this run selected failed, the file is still written but ok is false and the exit code is 1.",
         "Refusals (exit 2, nothing written, the previous file kept): inventory-refresh-drift when HEAD or a source moved while a lister ran (TIV-V1-010); inventory-too-large when the file would exceed 8 MiB (TIV-V1-011); inventory-invalid-arguments; inventory-unavailable when Git cannot read the repository.",
         "Readers: corvint affected --summary, corvint test, corvint watch and the corvint.affected MCP tool only read the file and print its reasons (inventory-absent, inventory-stale, unassigned, inventory-invalid); they never run a lister or write it (TIV-V1-002).",
         "Writes: .corvint/test-inventory.json only, replaced through a temporary file in the same directory; listers write what they write."
@@ -1275,7 +1282,8 @@
       ],
       "schemaIds": [
         "affected-select-all/1",
-        "affected-summary/1"
+        "affected-summary/1",
+        "corvint-review-check/0"
       ],
       "inputs": null,
       "outputs": null,
@@ -1286,6 +1294,58 @@
       "selfObservationLedger": "not-listed",
       "writeStatements": [
         "Serve the local read-only stdio MCP server (AHI-373, experimental)."
+      ],
+      "unknowns": [
+        {
+          "field": "inputs",
+          "reason": "COMMAND --help does not separate input from output schemas; schemaIds lists every schema identifier it names"
+        },
+        {
+          "field": "outputs",
+          "reason": "COMMAND --help does not separate input from output schemas; schemaIds lists every schema identifier it names"
+        },
+        {
+          "field": "writes",
+          "reason": "the root help Support boundary does not classify this command; see writeStatements"
+        }
+      ]
+    },
+    {
+      "name": "agent",
+      "helpTopic": "corvint help agent",
+      "purpose": "hooks, manifest and doctor of the agent packages",
+      "maturity": "experimental",
+      "owningSpec": "AGT-V1",
+      "freezeContract": null,
+      "operations": [
+        "doctor",
+        "hook",
+        "manifest"
+      ],
+      "nestedOperations": {},
+      "requiredFlags": {
+        "agent hook": [
+          "--host"
+        ]
+      },
+      "flags": [
+        "--agent-version",
+        "--host",
+        "--json",
+        "--package",
+        "--supported"
+      ],
+      "schemaIds": [],
+      "inputs": null,
+      "outputs": null,
+      "exitCodesMentioned": [
+        2
+      ],
+      "writes": null,
+      "selfObservationLedger": "not-listed",
+      "writeStatements": [
+        "Writes: one file per session under corvint/agent-sessions in the user cache directory, holding paths, commit SHAs, tree digests and timestamps, for 24 hours (AGT-V1-022).",
+        "Writes nothing."
       ],
       "unknowns": [
         {
@@ -1337,6 +1397,93 @@
         {
           "field": "exitCodesMentioned",
           "reason": "the help text states no exit status"
+        },
+        {
+          "field": "writes",
+          "reason": "the root help Support boundary does not classify this command; see writeStatements"
+        }
+      ]
+    },
+    {
+      "name": "ci",
+      "helpTopic": "corvint help ci",
+      "purpose": "plan CI test jobs once and report on them",
+      "maturity": "experimental",
+      "owningSpec": "GHA-V1",
+      "freezeContract": null,
+      "operations": [
+        "manifest",
+        "plan",
+        "shadow-report",
+        "summary"
+      ],
+      "nestedOperations": {},
+      "requiredFlags": {
+        "ci manifest": [
+          "--out",
+          "--plan",
+          "--plan-digest",
+          "--runner"
+        ],
+        "ci plan": [
+          "--base",
+          "--out"
+        ],
+        "ci shadow-report": [
+          "--full-plan",
+          "--full-plan-digest",
+          "--plan",
+          "--plan-digest"
+        ],
+        "ci summary": [
+          "--plan",
+          "--plan-digest"
+        ]
+      },
+      "flags": [
+        "--accept-stale-binary",
+        "--archive-digest",
+        "--base",
+        "--durations",
+        "--full-plan",
+        "--full-plan-digest",
+        "--go-shards",
+        "--out",
+        "--placement",
+        "--plan",
+        "--plan-digest",
+        "--runner",
+        "--shard",
+        "--shard-plan"
+      ],
+      "schemaIds": [
+        "corvint-ci-plan-output/0",
+        "corvint-ci-plan/0",
+        "corvint-ci-shadow-report/0"
+      ],
+      "inputs": null,
+      "outputs": null,
+      "exitCodesMentioned": [
+        2
+      ],
+      "writes": null,
+      "selfObservationLedger": "not-listed",
+      "writeStatements": [
+        "plan writes one corvint-ci-plan/0 artifact: the selection corvint test makes for the same base, split into one manifest per test runner, and the job matrix.",
+        "Write PATH outside the checkout: an untracked file changes the source identity.",
+        "manifest writes one runner's manifest for corvint test verify-shards.",
+        "shadow-report compares the plan with the receipts of a full run of the same tree, planned under CORVINT_SELECTION=full: --out writes corvint-ci-shadow-report/0 JSON and stdout gets a Markdown section naming every would-be miss.",
+        "Refusals (exit 2, nothing written): ci-plan-unsupported for another profile or an unknown member; ci-plan-digest-mismatch when the bytes are not the published ones; ci-plan-invalid; ci-plan-incomplete when nothing can be planned; kill-switch-value-unknown for an unknown CORVINT_SELECTION.",
+        "Writes: --out only, replaced through a temporary file."
+      ],
+      "unknowns": [
+        {
+          "field": "inputs",
+          "reason": "COMMAND --help does not separate input from output schemas; schemaIds lists every schema identifier it names"
+        },
+        {
+          "field": "outputs",
+          "reason": "COMMAND --help does not separate input from output schemas; schemaIds lists every schema identifier it names"
         },
         {
           "field": "writes",
@@ -1496,7 +1643,9 @@
       "inventory",
       "line-evidence",
       "mcp",
-      "how"
+      "agent",
+      "how",
+      "ci"
     ],
     "default": "off",
     "knobs": [
@@ -2142,8 +2291,8 @@
     {
       "name": "corvint.docs_get",
       "server": "corvint-docs mcp",
-      "availability": "experimental",
-      "summary": "One subject and its links, by id or legacy case id",
+      "availability": "stable",
+      "summary": "One subject and its links, by id, legacy case id or file path",
       "optIn": "--corpus-artifact PATH",
       "inputSchema": "internal/mcp/corpusbridge/corpusbridge.go",
       "inputs": [
@@ -2165,7 +2314,15 @@
         },
         {
           "name": "id",
-          "description": "Subject id, or legacy case id, to read."
+          "description": "Subject id, or legacy case id, to read; give id or path, not both."
+        },
+        {
+          "name": "path",
+          "description": "Repository-relative path, at most 1024 bytes, of the file whose subject to read; give id or path, not both."
+        },
+        {
+          "name": "repository",
+          "description": "Root commit or alias of the declared repository that holds path; only with path."
         }
       ],
       "outputProfile": "corvint-corpus-receipt/2",
@@ -2173,6 +2330,7 @@
         "cancelled",
         "server-busy",
         "corpus-input-unavailable",
+        "corpus-path-ambiguous",
         "corpus-refused",
         "corpus-unavailable",
         "deadline-exceeded",
@@ -2284,7 +2442,7 @@
     {
       "name": "corvint.docs_info",
       "server": "corvint-docs mcp",
-      "availability": "experimental",
+      "availability": "stable",
       "summary": "The corpus header, revision and capabilities",
       "optIn": "--corpus-artifact PATH",
       "inputSchema": "internal/mcp/corpusbridge/corpusbridge.go",
@@ -2511,7 +2669,7 @@
     {
       "name": "corvint.docs_search",
       "server": "corvint-docs mcp",
-      "availability": "experimental",
+      "availability": "stable",
       "summary": "Search the corpus: a compact receipt by default, the full one on request",
       "optIn": "--corpus-artifact PATH",
       "inputSchema": "internal/mcp/corpusbridge/corpusbridge.go",
@@ -2641,6 +2799,7 @@
         "server-busy",
         "corpus-input-unavailable",
         "corpus-refused",
+        "corpus-revision-undeclared",
         "corpus-unavailable",
         "deadline-exceeded",
         "internal-error",
@@ -2998,6 +3157,45 @@
       ],
       "cliEquivalent": "corvint impact --language-profile non-go-syntax-v0 --limit N PATH...",
       "parityTest": "corvint TestMTTV1009ImpactToolMatchesCLI"
+    },
+    {
+      "name": "corvint.review",
+      "server": "corvint mcp",
+      "availability": "preview",
+      "summary": "Whether recorded evidence covers a change: the corvint-review-check/0 body for a base, read-only and advisory",
+      "optIn": "--tool-profile review",
+      "inputSchema": "internal/mcp/toolgroup/review.go",
+      "inputs": [
+        {
+          "name": "base",
+          "description": "The full commit the review measures from."
+        },
+        {
+          "name": "docs_check",
+          "description": "Optional saved docs check file."
+        },
+        {
+          "name": "receipt",
+          "description": "Optional list of repository receipt files, in place of the default ones."
+        },
+        {
+          "name": "ticket",
+          "description": "Optional ticket whose criteria to check."
+        }
+      ],
+      "outputProfile": "corvint-review-check/0",
+      "errors": [
+        "cancelled",
+        "server-busy",
+        "corvint-envelope-terminator-collision",
+        "internal-error",
+        "invalid-arguments",
+        "invalid-root",
+        "review-input-invalid",
+        "self-binary-stale"
+      ],
+      "cliEquivalent": "corvint review --base FULL_SHA [--ticket ID] [--receipt FILE ...] [--docs-check FILE]",
+      "parityTest": "corvint TestMTTV1009ReviewToolMatchesCLI"
     },
     {
       "name": "corvint.status",

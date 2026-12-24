@@ -259,7 +259,8 @@ func descriptors(h header) []bridge.ToolDescriptor {
 			properties["id"] = map[string]any{"type": "string", "minLength": 1, "maxLength": 1024}
 			// DCP-V1-319: docs_intent without an id lists every intent comparison.
 			// DCS-V1-597: docs_navigation takes an id or a query.
-			if op != "intent" && op != "navigation" {
+			// DCP-V1-856: docs_get takes an id or a path.
+			if op != "intent" && op != "navigation" && op != "get" {
 				required = append(required, "id")
 			}
 		}
@@ -267,6 +268,11 @@ func descriptors(h header) []bridge.ToolDescriptor {
 			// DCP-V1-145: path or a paths batch, exactly one.
 			properties["path"] = map[string]any{"type": "string", "minLength": 1, "maxLength": 1024}
 			properties["paths"] = map[string]any{"type": "array", "minItems": 1, "maxItems": MaxBatchPaths, "uniqueItems": true, "items": map[string]any{"type": "string", "minLength": 1, "maxLength": 1024}}
+		}
+		if op == "get" {
+			// DCP-V1-856: or a file's path, in the repository a root commit or alias names.
+			properties["path"] = map[string]any{"type": "string", "minLength": 1, "maxLength": 1024}
+			properties["repository"] = map[string]any{"type": "string", "minLength": 1, "maxLength": 64}
 		}
 		if op == "claims" {
 			// DCP-V1-313: a ranked claim text query in place of path or paths.
@@ -398,7 +404,7 @@ func (r *Registry) CallTimed(ctx context.Context, name string, arguments []byte)
 	}
 	kind := doccorpus.OperationInput(op)
 	for key, value := range members {
-		allowed := key == "retirement" || key == "caller_revision" || key == "offset" || key == "limit" || key == "query" && (kind == "query" || op == "claims" || op == "locate" || op == "navigation") || (key == "path" || key == "paths") && kind == "path" || key == "id" && (kind == "id" || op == "gaps") || key == "depth" && op == "trace" || (key == "section" || key == "include") && op == "flow" || (key == "include" || key == "receipt") && op == "search" || key == "repository" && op == "locate" || key == "kind" && (op == "gaps" || op == "search" || op == "locate" || op == "claims") || key == "exclude_kind" && op == "claims" || (key == "state" || key == "qualifier" || key == "run") && op == "claims"
+		allowed := key == "retirement" || key == "caller_revision" || key == "offset" || key == "limit" || key == "query" && (kind == "query" || op == "claims" || op == "locate" || op == "navigation") || (key == "path" || key == "paths") && kind == "path" || key == "id" && (kind == "id" || op == "gaps") || key == "depth" && op == "trace" || (key == "section" || key == "include") && op == "flow" || (key == "include" || key == "receipt") && op == "search" || key == "repository" && op == "locate" || (key == "path" || key == "repository") && op == "get" || key == "kind" && (op == "gaps" || op == "search" || op == "locate" || op == "claims") || key == "exclude_kind" && op == "claims" || (key == "state" || key == "qualifier" || key == "run") && op == "claims"
 		if !allowed || value == nil {
 			return nil, "", nil, &Error{"invalid-arguments"}, finish()
 		}
@@ -411,6 +417,14 @@ func (r *Registry) CallTimed(ctx context.Context, name string, arguments []byte)
 		limit = *input.Limit
 		if limit < 1 || limit > doccorpus.MaxResults {
 			return nil, "", nil, &Error{"invalid-arguments"}, finish()
+		}
+	}
+	if op == "get" {
+		if refusal := getSelectorRefusal(members); refusal != nil {
+			return nil, "", nil, refusal, finish()
+		}
+		if len(input.Path) > maxGetPathBytes {
+			return nil, "", nil, errGetPathBound, finish()
 		}
 	}
 	_, batch := members["paths"]
@@ -436,10 +450,10 @@ func (r *Registry) CallTimed(ctx context.Context, name string, arguments []byte)
 	}
 	// DCP-V1-319: docs_intent may omit its id, but a present id is non-empty.
 	_, hasID := members["id"]
-	if op == "navigation" && claimQuery && hasID || kind == "query" && input.Query == "" || kind == "path" && !claimQuery && !claimStatus && (input.Path == "") == !batch || kind == "id" && !claimQuery && input.ID == "" && (op != "intent" || hasID) {
+	if op == "navigation" && claimQuery && hasID || kind == "query" && input.Query == "" || kind == "path" && !claimQuery && !claimStatus && (input.Path == "") == !batch || kind == "id" && !claimQuery && input.ID == "" && (op != "intent" || hasID) && (op != "get" || input.Path == "") {
 		return nil, "", nil, &Error{"invalid-arguments"}, finish()
 	}
-	if kind != "query" && !claimQuery && input.Query != "" || kind != "path" && input.Path != "" || kind != "id" && op != "gaps" && input.ID != "" {
+	if kind != "query" && !claimQuery && input.Query != "" || kind != "path" && op != "get" && input.Path != "" || kind != "id" && op != "gaps" && input.ID != "" {
 		return nil, "", nil, &Error{"invalid-arguments"}, finish()
 	}
 	if batch && !validBatch(input.Paths) {
@@ -575,6 +589,36 @@ func (r *Registry) CallTimed(ctx context.Context, name string, arguments []byte)
 		return failure(err, finish())
 	}
 	return result, string(data), nil, nil, finish()
+}
+
+// The docs_get selections DCP-V1-856 refuses. Each is an ordinary invalid-arguments error; the
+// value itself says which rule was broken, and getSelectorData words it for the client.
+var (
+	errGetBoth       = &Error{"invalid-arguments"}
+	errGetNeither    = &Error{"invalid-arguments"}
+	errGetRepository = &Error{"invalid-arguments"}
+	errGetPathBound  = &Error{"invalid-arguments"}
+)
+
+// maxGetPathBytes is the query's own path bound. It counts bytes where the schema's maxLength
+// counts characters, so a path can pass the schema and still be over it.
+const maxGetPathBytes = 1024
+
+// getSelectorRefusal requires exactly one of id or path, and repository only with path, by which
+// arguments are present: an empty one is refused later against the input schema.
+func getSelectorRefusal(members map[string]any) *Error {
+	_, hasID := members["id"]
+	_, hasPath := members["path"]
+	_, hasRepository := members["repository"]
+	switch {
+	case hasID && hasPath:
+		return errGetBoth
+	case !hasID && !hasPath:
+		return errGetNeither
+	case hasRepository && !hasPath:
+		return errGetRepository
+	}
+	return nil
 }
 
 // flowSections reads the flow section argument: absent, one name, or a list
