@@ -6,7 +6,7 @@ Requirement prefix: `DTP-V1`
 Intent status: accepted by the owner on 2026-12-22
 Delivery status: partial
 Health: KEEP
-Authoritative inputs: change folder `docs/specs/openspec/changes/docs-tools-promotion/`
+Authoritative inputs: change folder `docs/specs/openspec/changes/archive/2026-12-24-docs-tools-promotion/`
 (`proposal.md`, `design.md`, `tasks.md` and `specs/docs-tools-promotion/spec.md`),
 `docs/specs/release-candidate-4-v1.md` (RCF-V1-006 to RCF-V1-013),
 `docs/specs/compatibility-promise-v1.md` (CMP-V1-002 to CMP-V1-005) and
