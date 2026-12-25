@@ -316,6 +316,10 @@ func observeSourced(relative, text string, known, sources map[string]bool, sourc
 		return found, &scope{resolve: resolve, values: own, placed: placedValues(resolve, own), strings: true}
 	})
 	computed := func(target string, in *scope) bool {
+		if joined := withoutJoined(target); joined != "" {
+			in.constructed(joined, known, edges, &names)
+			in.resolve.link(joined, nil, known, edges)
+		}
 		if in.resolve.link(target, nil, known, edges) {
 			return true
 		}
@@ -329,18 +333,33 @@ func observeSourced(relative, text string, known, sources map[string]bool, sourc
 		dynamic = dynamic || cut
 		return len(edges) > before && !unresolved && !cut && !readsUnfixedDefault(target, in.values)
 	}
+	// documents are the here-documents a command of the file reads.
+	bodies := map[int][]document{}
+	for _, body := range parsed.documents {
+		bodies[body.owner] = append(bodies[body.owner], body)
+	}
+	documents := func(index int) []document {
+		if index >= len(parsed.commands) {
+			return nil
+		}
+		return bodies[index]
+	}
 	walks := walkFacts{directories: map[string]bool{}}
 	// A here-document that no delimiter line ended is read differently by
 	// different shells, so the file is held like a computed source
 	// (AFP-V0-9971).
-	if parsed.incomplete {
+	if parsed.incomplete || parsed.splitANSI && !bashShebang.MatchString(text) {
 		dynamic = true
 	}
 	temp := tempRoots(resolve, parsed, text)
 	privateRoots := rootsWith(resolve, parsed, text, exitGuardedAssignment)
 	commands := parsed.commands
 	// scopes holds, for each command, what its names are resolved against.
-	own := &scope{resolve: resolve, values: values, placed: placedValues(resolve, values), temp: temp, privateRoots: privateRoots, strings: true}
+	own := &scope{resolve: resolve, values: values, placed: placedValues(resolve, values), temp: temp, privateRoots: privateRoots, strings: true,
+		emptied: emptiedNames(parsed.commands), set: firstWords(withDefaults(setElsewhere(parsed, values)))}
+	if first := firstWords(values); len(first) != 0 {
+		own.words = &scope{resolve: resolve, values: first, placed: placedValues(resolve, first), temp: temp, privateRoots: privateRoots, strings: true, emptied: own.emptied, set: own.set}
+	}
 	scopes := make([]*scope, len(commands))
 	for index := range scopes {
 		scopes[index] = own
@@ -353,6 +372,88 @@ func observeSourced(relative, text string, known, sources map[string]bool, sourc
 	}
 	written := writtenScripts{budget: maxWrittenText * len(text)}
 	written.collect(parsed, text, own)
+	calls := sync.OnceValue(func() *functionCalls { return callsOf(parsed) })
+	evaluated := maxEvaluatedText + maxWrittenText*len(text)
+	// readText scans a command string's commands as the file's own.
+	// streamed reports that a script operand that names a stream reads text the reader
+	// sees: standard input, from the one file or the text that the command redirects there.
+	streamed := func(target string, index int, in *scope, into map[string]bool) bool {
+		files, texts := redirected(commands[index])
+		switch {
+		case !standardInput[target] || commands[index].numbered || len(files)+len(texts) > 1:
+			return false
+		case len(files) == 0:
+			return len(texts)+len(documents(index)) != 0
+		}
+		candidates, literal := in.resolve.candidates(unquote(files[0]))
+		in.resolve.link(unquote(files[0]), nil, known, into)
+		return literal && len(documents(index)) == 0 && slices.ContainsFunc(candidates, func(file string) bool { return known[file] })
+	}
+	// own tells that the shell that builds the string runs it as well, so a
+	// variable in its single quotes is a word there and no text.
+	read := map[evaluatedText]bool{}
+	readText := func(raw string, in *scope, own bool) {
+		if text := (evaluatedText{raw, in, own}); read[text] {
+			return // `trap "$c" EXIT` after `trap "$c" INT`
+		} else {
+			read[text] = true
+		}
+		script, _, _, certain := quoteRemoved(raw, false)
+		dynamic = dynamic || !certain
+		if evaluated -= len(script); evaluated < 0 {
+			dynamic = true // text that evaluates text again without end in sight
+			return
+		}
+		built := builtText(raw)
+		// A string in a string is not followed through its variables.
+		dynamic = dynamic || built && (!in.strings || unknownCommand(raw, in.setValues()) || unknownInside(raw, in.setValues()))
+		inner, nested := parse(script), in.inString()
+		// `bash -c 'D=eval; $D TEXT'` names the evaluator in the string itself.
+		set := setElsewhere(inner, variableValues(inner.commands))
+		dynamic = dynamic || len(set) != 0 && slices.ContainsFunc(inner.commands, func(cmd command) bool {
+			word, _ := commandWord(plainWords(cmd.words))
+			return givesSource(word, set)
+		})
+		scan(inner.commands, nested)
+		written.collect(inner, "", nested)
+		// A here-document no delimiter ends holds the file as
+		// in its own text (AFP-V0-9971).
+		dynamic = dynamic || inner.incomplete
+		if in.strings && (built || !own && strings.ContainsAny(script, "$`")) {
+			// A command string held in a variable is scanned for each
+			// value the file gives it (AFP-V0-553).
+			// A value bound that cut the list may have dropped a
+			// command string that runs a script, so the unit is then
+			// a dynamic source (AFP-V0-3147).
+			scanned, cut := commandStrings(script, in.values)
+			if located := in.resolve.located(script); in.placed != nil || located != script {
+				more, _ := commandStrings(located, in.placedValues())
+				scanned = append(scanned, more...)
+			}
+			for _, inner := range scanned {
+				evaluated -= len(inner.commands)
+				if own && plainExpansion(inner) {
+					continue
+				}
+				scan(inner.commands, nested)
+				written.collect(inner, "", nested)
+				dynamic = dynamic || inner.incomplete
+			}
+			// What eval and its kin take from a cut list is an unknown part,
+			// which unknownCommand judges by its place.
+			dynamic = dynamic || cut && !own
+		}
+	}
+	// runText reads a command string, or each operand a function is given it by.
+	runText := func(raw string, in *scope, own bool) {
+		texts := []string{raw}
+		if operands, ok := calls().calledWith(parsed, current, raw); ok && !sourced {
+			texts = operands
+		}
+		for _, raw := range texts {
+			readText(raw, in, own)
+		}
+	}
 	for index := 0; ; index++ {
 		if index == len(commands) {
 			// A script the file writes from a here-document and runs is
@@ -387,26 +488,62 @@ func observeSourced(relative, text string, known, sources map[string]bool, sourc
 		}
 		private := privateDirectory(commands, len(parsed.commands), index, in.privateRoots)
 		walks.words(commands[index].words, in.temp)
-		for _, run := range runs {
+		// Text a builtin evaluates runs as the file's own commands
+		// (NSA-V0-820, NSA-V0-821).
+		scan(evaluatedSubstitutions(plain, parsed.functions), in.inString())
+		// The commands after an expansion that may leave no word are read for
+		// the scripts they source or run alone (NSA-V0-822).
+		whole := len(runs)
+		runs = append(runs, afterEmptyWords(plain, in)...)
+		for at, run := range runs {
 			word, args := run.word, run.args
-			linked := false
+			linked, held := false, dynamic
+			in := in
+			if at >= whole && in.words != nil {
+				in = in.words
+			}
+			for _, raw := range evaluatedOperands(word, args) {
+				runText(raw, in, true)
+				if files, texts := redirected(commands[index]); word == "eval" && (len(files)+len(texts)+len(documents(index)) != 0 || commands[index].piped) {
+					// A shell in the text reads what eval is given.
+					dynamic = dynamic || slices.ContainsFunc(parse(unquote(raw)).commands, func(cmd command) bool {
+						word, args := commandWord(plainWords(cmd.words))
+						return runsShell(word, in) && readShell(word, args, in).input
+					})
+				}
+			}
+			dynamic = dynamic || aliasRunsText(word, args)
 			// An awk or sed program read from a file reads what no word of this
 			// file names (AFP-V0-9974); git over a repository not proven private
 			// reads every path (AFP-V0-9973).
-			if programFile(word, args) {
+			if at < whole && programFile(word, args) {
 				toolchain = true
 			}
-			if gitWalksTree(plain, word, args, in.privateRoots, private) {
+			if at < whole && gitWalksTree(plain, word, args, in.privateRoots, private) {
 				// A git walk is no name-listing read (AFP-V0-9961).
 				treeWalk = true
 				contentWalk = true
 			}
+			if givesSource(word, in.setValues()) {
+				linked = computed(word, in)
+				dynamic = true
+			}
 			switch {
+			case (word == "source" || word == ".") && len(args) != 0 && readsStream(unquote(args[0])):
+				// `. /dev/stdin <x.sh` reads the file, or the here-document
+				// that written scans. Nothing else is known (NSA-V0-825).
+				dynamic = dynamic || !streamed(unquote(args[0]), index, in, sourcedHere)
+				written.runs = written.runs || len(documents(index)) != 0
+				_, texts := redirected(commands[index])
+				for _, text := range texts {
+					runText(text, in, false)
+				}
 			case word == "source" || word == ".":
 				// A source no literal, fresh directory or checked host guard resolves is dynamic,
 				// an environment-named one (`. "$ENVFILE"`) included: nothing in
 				// the file bounds what the caller's value names (AFP-V0-2953).
-				if len(args) == 0 || !in.resolve.link(unquote(args[0]), nil, known, sourcedHere) && !freshDirectorySource(resolve, parsed, text, index, unquote(args[0])) && !hostEnvironmentSource(resolve, parsed, text, index) {
+				// `$LINT .` names the directory, since a source command needs a file.
+				if len(args) == 0 && at < whole || len(args) != 0 && !in.resolve.link(unquote(args[0]), nil, known, sourcedHere) && !freshDirectorySource(resolve, parsed, text, index, unquote(args[0])) && !hostEnvironmentSource(resolve, parsed, text, index) {
 					dynamic = true
 				}
 			case word == "load" && loads:
@@ -418,48 +555,56 @@ func observeSourced(relative, text string, known, sources map[string]bool, sourc
 					linked = computed(word, in)
 				}
 				call := readShell(word, args, in)
-				// A command string's commands are scanned as the file's own.
 				for _, raw := range call.strings {
-					script, _, _, certain := quoteRemoved(raw, false)
-					dynamic = dynamic || !certain
-					inner, nested := parse(script), in.inString()
-					scan(inner.commands, nested)
-					written.collect(inner, "", nested)
-					// A here-document no delimiter ends holds the file as
-					// in its own text (AFP-V0-9971).
-					dynamic = dynamic || inner.incomplete
-					if in.strings && strings.ContainsAny(script, "$`") {
-						// A command string held in a variable is scanned for each
-						// value the file gives it (AFP-V0-553).
-						// A value bound that cut the list may have dropped a
-						// command string that runs a script, so the unit is then
-						// a dynamic source (AFP-V0-3147).
-						scanned, cut := commandStrings(script, in.values)
-						if located := in.resolve.located(script); in.placed != nil || located != script {
-							more, _ := commandStrings(located, in.placedValues())
-							scanned = append(scanned, more...)
-						}
-						for _, inner := range scanned {
-							scan(inner.commands, nested)
-							written.collect(inner, "", nested)
-						}
-						dynamic = dynamic || cut
-					}
+					runText(raw, in, false)
 				}
+				files, texts := redirected(commands[index])
 				for _, target := range call.targets {
-					computed(unquote(target), in)
+					if target = unquote(target); !readsStream(target) {
+						computed(target, in)
+						continue
+					}
+					call.input = call.input || standardInput[target]
+					dynamic = dynamic || !streamed(target, index, in, edges)
 				}
 				if call.input {
-					// `bash <script/x.sh` runs the file.
-					words := commands[index].words
-					for at, word := range words {
-						if word == redirect && at+1 < len(words) {
-							computed(unquote(words[at+1]), in)
+					dynamic = dynamic || commands[index].numbered
+					// `bash <script/x.sh` runs the file, and `echo TEXT | bash`
+					// the text. Any other output is unknown (NSA-V0-825).
+					for _, file := range files {
+						file = unquote(file)
+						dynamic = dynamic || readsStream(file)
+						computed(file, in)
+					}
+					for _, text := range texts {
+						computed(unquote(text), in)
+						runText(text, in, false)
+					}
+					written.runs = written.runs || len(documents(index)) != 0
+					for _, body := range documents(index) {
+						// Its commands are scanned with the here-documents.
+						dynamic = dynamic || body.expands && unknownText(bodyEscape.ReplaceAllString(body.text, "_"), in.setValues())
+					}
+					if len(files)+len(texts) == 0 && !call.checks && commands[index].piped && len(documents(index)) == 0 {
+						texts, piped, ok := pipedText(commands, index)
+						dynamic = dynamic || !ok
+						for _, text := range texts {
+							runText(text, in, false)
+						}
+						for _, file := range piped {
+							before := len(edges)
+							dynamic = dynamic || !computed(unquote(file), in) || len(edges) == before && !edges["shell:"+unquote(file)]
 						}
 					}
 				}
 			case strings.Contains(word, "/") || strings.HasPrefix(word, "$"):
 				linked = computed(word, in)
+				if at >= whole {
+					dynamic = held // `$CC $OPTIONS`: most such words are operands
+				}
+			}
+			if at >= whole {
+				continue
 			}
 			walks.observe(word, args, in.temp, linked)
 			tools := isToolchain(word) && !goDirective(word, args)
@@ -1017,7 +1162,7 @@ var commandPrefixes = map[string]bool{
 	"exec": true, "command": true, "builtin": true, "nohup": true, "time": true,
 	"sudo": true, "env": true, "run": true, "xcrun": true, "timeout": true,
 	"!": true, "if": true, "then": true, "else": true, "elif": true, "do": true,
-	"while": true, "until": true,
+	"while": true, "until": true, "coproc": true,
 }
 
 // commandWord returns the word a simple command runs, unquoted, and its

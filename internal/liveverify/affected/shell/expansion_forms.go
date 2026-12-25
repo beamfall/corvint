@@ -322,7 +322,7 @@ func settled(name string, values map[string][]string) (out []string, ok bool) {
 			continue
 		}
 		operator, own := strings.CutPrefix(value, "${"+name)
-		if !own || end != len(value) || strings.IndexByte("#%/", operator[0]) < 0 || slices.Contains(referencedNames(operator), name) {
+		if !own || end != len(value) || operator == "" || strings.IndexByte("#%/", operator[0]) < 0 || slices.Contains(referencedNames(operator), name) {
 			return nil, false
 		}
 		operators = append(operators, strings.TrimSuffix(operator, "}"))

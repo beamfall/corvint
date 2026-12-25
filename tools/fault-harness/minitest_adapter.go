@@ -107,7 +107,8 @@ func (a minitestAdapter) Run(ctx context.Context, root string, entries []planEnt
 			return nil, fmt.Errorf("%s: %w", id.File, err)
 		}
 		if err != nil {
-			if broken == nil {
+			// An error that shows a test ran outranks one that shows none.
+			if broken == nil || errors.Is(err, errLostOutcomes) && !errors.Is(broken, errLostOutcomes) {
 				broken = fmt.Errorf("%s: %w", id.File, err)
 			}
 			continue
@@ -154,13 +155,17 @@ func (a minitestAdapter) runFile(ctx context.Context, root, unit, file string, n
 		}
 	}
 	report := filepath.Join(dir, plan.ReportPaths[0])
-	data, exit, err := runForReport(ctx, testid.Minitest, root, a.timeout, report, append(slices.Clone(a.ruby), plan.Argv...))
+	data, exit, err := runForReport(ctx, testid.Minitest, root, a.timeout, report, append(slices.Clone(a.ruby), plan.Argv...), rubyReported)
 	if err != nil {
 		return nil, err
 	}
 	tests, err := dynamic.RubySelectionReport(testid.Minitest, string(data))
 	if err != nil {
-		return nil, fmt.Errorf("minitest report: %w", err)
+		err = fmt.Errorf("minitest report: %w", err)
+		if rubyReported(data) {
+			err = lostOutcomes("%w", err)
+		}
+		return nil, err
 	}
 	result, failing := RunResult{}, false
 	for _, t := range tests {

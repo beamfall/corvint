@@ -41,6 +41,13 @@ type scope struct {
 	// commands of a command string do not expand theirs, which could name
 	// the string again without end.
 	strings bool
+	// emptied are the names that may be empty (emptiedNames), and set the values with
+	// those that commands of the file set (setElsewhere).
+	emptied map[string]bool
+	set     map[string][]string
+	// words is this scope with the values that a command word may start with
+	// (firstWords), or nil when they are its own.
+	words *scope
 }
 
 // inString is the scope of a command string's commands.

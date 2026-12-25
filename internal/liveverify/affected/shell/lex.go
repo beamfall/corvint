@@ -27,6 +27,13 @@ type command struct {
 	lead, trail string
 	appends     bool
 	errors      bool
+	// piped reports a command that reads a pipe. here and outputs hold the indexes
+	// in words of the operands of `<<<`, and of `>>`, `>&` and their kin. numbered
+	// reports a reading redirection of a descriptor other than 0, or from one.
+	piped    bool
+	here     []int
+	outputs  []int
+	numbered bool
 }
 
 // document is one here-document body and the index of the command that reads
@@ -66,6 +73,10 @@ type script struct {
 	// bracket or brace that nothing closes. A file holding any of these is
 	// held as a dynamic source (AFP-V0-9971).
 	incomplete bool
+	// splitANSI reports a `$'...'` with an escaped quote and an operator after
+	// it. A shell without that quoting, such as dash, ends the string at the
+	// escaped quote and runs what follows (NSA-V0-827).
+	splitANSI bool
 	// work counts the bytes read, read again and copied (AFP-V0-9971).
 	work int
 }
@@ -313,6 +324,8 @@ func (l *lexer) parse(closer byte, inherited, substituted bool) {
 	}
 	var lead, trail string
 	appends, errors := false, false
+	var here, outputs []int
+	numbered, piped := false, false
 	inFunction := func() bool {
 		return inherited || len(stack) > 0 && stack[len(stack)-1].function
 	}
@@ -321,6 +334,7 @@ func (l *lexer) parse(closer byte, inherited, substituted bool) {
 			stack = stack[:len(stack)-1]
 		}
 	}
+	var endCommand func()
 	endWord := func() {
 		if start < 0 {
 			return
@@ -344,6 +358,17 @@ func (l *lexer) parse(closer byte, inherited, substituted bool) {
 			pendingFunc = false
 		case len(words) == 0 && word == "}":
 			pop()
+		case word == "{" && len(words) != 0 && len(words) <= 2 && words[0] == "coproc":
+			// `coproc { ...; }` and `coproc NAME { ...; }`.
+			words = nil
+			push(frame{})
+		case word == "{" && len(words) != 0 && !slices.ContainsFunc(words, func(word string) bool { return !testLeaders[word] }):
+			// `! { ...; }` and `if { ...; }`: a group follows the reserved words.
+			endCommand()
+			push(frame{})
+		case len(words) == 2 && words[0] == "coproc" && compoundWords[word]:
+			// `coproc NAME while ...`: only a compound command takes a name.
+			words = []string{word}
 		case word == "{" && len(words) == 2 && words[0] == "function":
 			l.out.define(words[1])
 			words = nil
@@ -353,7 +378,7 @@ func (l *lexer) parse(closer byte, inherited, substituted bool) {
 			words = append(words, word)
 		}
 	}
-	endCommand := func() {
+	endCommand = func() {
 		endWord()
 		if len(words) == 0 {
 			// An operator after a compound command's closing `}`, `)` or
@@ -378,8 +403,8 @@ func (l *lexer) parse(closer byte, inherited, substituted bool) {
 			case "then", "else", "elif", "do":
 				arm()
 			}
-			l.out.commands = append(l.out.commands, command{words: words, inFunction: inFunction(), substituted: substituted, block: block(), lead: lead, trail: trail, appends: appends, errors: errors})
-			appends, errors = false, false
+			l.out.commands = append(l.out.commands, command{words: words, inFunction: inFunction(), substituted: substituted, block: block(), lead: lead, trail: trail, appends: appends, errors: errors, piped: piped, here: here, outputs: outputs, numbered: numbered})
+			appends, errors, piped, here, outputs, numbered = false, false, false, nil, nil, false
 			for index := len(pending) - 1; index >= 0 && pending[index].owner < 0; index-- {
 				pending[index].owner = len(l.out.commands) - 1
 			}
@@ -435,8 +460,9 @@ func (l *lexer) parse(closer byte, inherited, substituted bool) {
 		// after `]]` follows the test. A process substitution is one there too.
 		process := (c == '<' || c == '>') && l.peek(1) == '('
 		if strings.IndexByte("()|&<>", c) >= 0 && !process && l.openTest(words) && !l.closesTest(start) {
-			if l.at("<<") {
+			if l.at("<<") || (l.pos == 0 || l.src[l.pos-1] != c) && foreignTest.Match(l.src[l.pos:min(l.pos+128, len(l.src))]) {
 				// No test holds this operator, so where the test ends is unsure.
+				// A shell without `[[` reads a list of commands here (NSA-V0-827).
 				l.out.incomplete = true
 			}
 			begin()
@@ -470,6 +496,11 @@ func (l *lexer) parse(closer byte, inherited, substituted bool) {
 			if l.pos+1 < len(l.src) && l.src[l.pos+1] == '\n' {
 				l.pos += 2
 				continue
+			}
+			if l.pos+1 == len(l.src) {
+				// bash 3.2 drops a backslash that ends the text; later shells
+				// keep it as part of the word (NSA-V0-827).
+				l.out.incomplete = true
 			}
 			begin()
 			l.pos = min(l.pos+2, len(l.src))
@@ -507,6 +538,8 @@ func (l *lexer) parse(closer byte, inherited, substituted bool) {
 				op += op
 			}
 			endAt(op)
+			// `|&` pipes standard error too.
+			piped = op == "|" || op == "&" && piped && l.pos > 0 && l.src[l.pos-1] == '|'
 			// Past the whole operator: a second `&` or `|` read again
 			// would end an empty command and turn the next command's
 			// `&&` or `||` lead into `&` or `|`.
@@ -522,9 +555,14 @@ func (l *lexer) parse(closer byte, inherited, substituted bool) {
 				l.out.incomplete = true
 			}
 		case l.at("<<<"):
+			if start >= 0 && descriptor(l.text(start)) {
+				numbered = numbered || l.text(start) != "0"
+				start = -1
+			}
 			endWord()
 			l.pos += 3
 			words = append(words, redirect)
+			here = append(here, len(words))
 		case c == '<' && l.peek(1) == '<':
 			if arithmetic() {
 				// Adjacent subshells and arithmetic share this opening.
@@ -554,7 +592,8 @@ func (l *lexer) parse(closer byte, inherited, substituted bool) {
 			}
 		case c == '<' || c == '>':
 			errors = errors || c == '>' && start >= 0 && l.text(start) == "2"
-			if start >= 0 && strings.Trim(l.text(start), "0123456789") == "" {
+			if start >= 0 && descriptor(l.text(start)) {
+				numbered = numbered || c == '<' && l.text(start) != "0"
 				start = -1
 			}
 			endWord()
@@ -567,6 +606,10 @@ func (l *lexer) parse(closer byte, inherited, substituted bool) {
 			} else {
 				words = append(words, redirect)
 				appends = appends || strings.Contains(op, ">")
+				numbered = numbered || op == "<&"
+				if op[0] != '<' {
+					outputs = append(outputs, len(words))
+				}
 			}
 		case c == '[' && start >= 0 && !pattern && l.nameSince(start) && l.assignmentPosition(words):
 			// bash reads a subscript whole, its blanks and operators included.
@@ -638,6 +681,16 @@ func (l *lexer) peek(offset int) byte {
 	}
 	return 0
 }
+
+// foreignTest matches an operator that no `[[` test of bash holds: a lone `&`, or
+// one before the name of a command that sources or runs text, with an operand.
+var foreignTest = regexp.MustCompile(`^(?:&(?:[^&]|$)|(?:&&|\|\|?|\()[ \t]*["'\\]?(?:\.|source|eval|trap|command|builtin|exec|env|(?:[^ \t"'()|&;]*/)?(?:ba|da|k|z)?sh)["']?[ \t]+[^ \t=!<>\]&|)-])`)
+
+// compoundWords open a compound command that is no group.
+var compoundWords = map[string]bool{"if": true, "while": true, "until": true, "for": true, "case": true, "select": true, "[[": true}
+
+// descriptor reports the number before a redirection operator, or nothing.
+func descriptor(word string) bool { return strings.Trim(word, "0123456789") == "" }
 
 // functionParens consumes the `()` of a function definition `name ()` or
 // `function name ()` and reports whether it did.
@@ -784,6 +837,11 @@ func (l *lexer) dollar(inFunction bool) {
 		for ; end < len(l.src) && l.src[end] != '\''; end++ {
 			if l.src[end] == '\\' {
 				end++
+			}
+		}
+		if text := l.src[from:min(end, len(l.src))]; !l.body {
+			if at := bytes.Index(text, []byte("\\'")); at >= 0 && bytes.ContainsAny(text[at:], "\n;|&(`$") {
+				l.out.splitANSI = true
 			}
 		}
 		l.skip(min(end+1, len(l.src)))

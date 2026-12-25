@@ -15,6 +15,7 @@ import (
 type shellCall struct {
 	strings, targets []string
 	input            bool
+	checks           bool // `bash -n` runs nothing
 }
 
 // optionName matches the argument of `-o` and `-O`, which names an option and
@@ -81,6 +82,7 @@ func readShell(word string, args []string, in *scope) shellCall {
 				certain = certain || strings.Contains(letters, "c")
 				maybe = maybe || strings.Contains(attached, "c")
 				input = input || strings.Contains(value, "s")
+				call.checks = call.checks || strings.Contains(letters, "n")
 			}
 			for _, letter := range value[1:] {
 				switch {

@@ -118,6 +118,57 @@ runner tuple; runner execution belongs to V1-0593 and V1-0594.
   whichever plugin owns it: what the script does changes with a path it reads, and the frontier
   is the only thing that names its unmodelled invokers. A change that reaches no script, or
   selects one only for its tests' sake (`AFP-V0-581` (2)), does not name it.
+- `NSA-V0-820`: (proposed 2026-12-25; V1-5839; delivery experimental; `NSA-V0-820` to `NSA-V0-827`
+  amend `NSA-V0-009`) The plugin MUST read the operands of `eval`, the action of `trap` and the value
+  of each `alias` as commands of the file, as it reads the text of `bash -c`. A `coproc` runs the
+  command or group after it, and so do `!`, `time`, `if` and their kin. The file MUST hold when the text
+  that such strings give one another passes a bound in line with its size.
+- `NSA-V0-821`: A command substitution in the quoted subscript of an assigned value, or of an operand of
+  a builtin that evaluates names (`let`, `declare`, `test -v` and their kin) or of a function of the file,
+  MUST be read as commands of the file, whether or not an arithmetic expression reads the value.
+- `NSA-V0-822`: When a command starts with an expansion that may leave no word, the plugin MUST also read
+  the words after it as a command, for the script or text it sources or runs. An expansion may leave none
+  when the file never sets it, sets it to nothing, unsets it, reads it, or sets it only under a condition,
+  and so may `"$@"` and a list in quotes. One with a non-empty default leaves a word. A word after it that
+  is itself an expansion (`$CC $OPTIONS`) holds nothing for having many values, and `$LINT .` sources nothing.
+- `NSA-V0-823`: A command word whose expansion the file gives `.`, `source`, `eval`, `trap` or `alias` MUST
+  hold the file as a dynamic source, and so MUST one that `printf -v`, a declaration or an `eval` of the
+  file sets. One that a command reads, or sets under a computed name, holds the file only when text that the
+  file writes or passes to a command starts a line with such a command. The words after a held one keep
+  their edges.
+- `NSA-V0-824`: A command string or here-document in which an expansion of the shell that builds it stands
+  for a whole command, with no value in the file, MUST hold the file (`bash -c "$1"`, `eval "$(cat f)"`). A
+  name that `read`, `printf -v`, `mapfile`, `readarray`, `getopts`, a quoted declaration or an `eval` sets has
+  such a value. So does a
+  computed string inside another command string. A function's own argument (`f() { eval "$1"; }`) stands
+  for the operands that the file's calls give it, when the file holds every call, each is written as a
+  call with countable words, and the function neither shifts nor sets its arguments; otherwise it is unknown.
+- `NSA-V0-825`: A shell that reads its script from a pipe (`|` or `|&`) MUST have that text read when `echo`,
+  or `printf` with a format that writes each operand as it is, writes it, and the file `cat` prints linked.
+  Any other output MUST hold the file. A script operand that is a process substitution, `/dev/stdin` or a
+  descriptor MUST link the one file redirected to standard input, or have its here-string or here-document
+  read, and otherwise MUST hold the file. Another descriptor (`3<f`, `<&3`) MUST hold it.
+- `NSA-V0-826`: A script operand that ends in expansions after a shell suffix (`bash x.sh$x`) MUST also link
+  the name without them.
+- `NSA-V0-827`: The file MUST hold where shells disagree on what runs: a `$'...'` with an escaped quote and
+  an operator after it, unless its first line names bash, zsh or ksh; a `[[` test with a lone `&`, or
+  with an operator before a command that sources or runs a script or text; and a backslash that ends the text.
+  Known limits of `NSA-V0-820` to `NSA-V0-827`: the file is not held for a command word whose value comes
+  from outside it (`"$@"`, an unset `"$cmd"`), nor for a command string held in a name
+  whose in-file value is the default of an environment name (`cmd=${CMD:-make vet}; bash -c "$cmd"`); nor
+  for an unknown part inside a command word or among its operands (`eval "$name=$value"`,
+  `bash -c "echo $x"`), although its value may hold an operator; nor for a shell that reads the input of the
+  loop, group or function around it, or that a process substitution feeds (`> >(bash)`); nor for a
+  script operand or input file that is no shell source of the repository (`bash f.txt`, `bash <f.txt`); nor for a
+  function called from a file that this one sources; nor for a name used before its assignment, one that only a
+  child shell lacks, a nameref or a value built with `+=`; nor for an unknown here-document inside a string, or
+  `eval "\$$n"`; nor, in a shell without `[[`, for a test operator before an assignment, a redirection or a
+  script path; nor for an alias of a wrapper or of several commands; nor for a command word set in a string that a second string evaluates
+  through a name (`c='bash -c '\''D=eval; $D ...'\'; eval "$c"`); nor for a subscript whose key comes from a
+  value; nor for a command that `find -exec`, `parallel`, `ssh`, `mapfile -C`,
+  `complete -C`, `PS4` or `PROMPT_COMMAND` runs; nor for text with a substitution that reaches arithmetic from
+  a file, `read` or the environment. Failure mode: more text is read as commands, which adds edges, tokens and
+  holds. Rollback: remove `evaluated.go` and its calls in `shell.go`, `lex.go`, `holds.go` and `written.go`.
 
 ### Both plugins
 
@@ -201,4 +252,5 @@ No stored format, wire contract or ledger changes, so a revert restores the prio
 | `NSA-V0-006..012`, `NSA-V0-016` | `internal/liveverify/affected/shell/` (`readWords`, `targetDirectoryOption`, the `writeRedirect` marker for `NSA-V0-016`) | `internal/liveverify/affected/shell` package tests; `TestWriteOnlyWordsAreNoPathTokens_NSAV0016` (written words absent, read words present; `-t`, `<`, `>>`, `<>`, a source operand and `-T` keep the unit selected) |
 | `NSA-V0-012` (amended by `AFP-V0-581`) | `foreignFrontier` in `internal/liveverify/affected/shell/shell.go` | `TestForeignFrontierBearsOnlyWhenDependentsAreFollowed_NSAV0012` |
 | `NSA-V0-013..015` | both packages; `internal/liveverify/affected/languages/` | `TestSeamSelectsTheDependencyClosureInEveryLanguage` and the shared seam tests |
+| `NSA-V0-820..827` | `internal/liveverify/affected/shell/evaluated.go`; `runText` in `shell.go`; `splitANSI` and `foreignTest` in `lex.go` | `TestEvaluatedSourceHolds_NSAV0820`, `TestEvaluatedSourceAgreesWithShells_NSAV0820` (bash and dash run each source), `TestEvaluatedScriptIsAnEdge_NSAV0820`, `TestOrdinaryEvaluatedTextDoesNotHold_NSAV0820`, `TestHeldCommandKeepsItsEdge_NSAV0823`, `TestEvaluatedTextIsBounded_NSAV0820`, `TestUnclosedExpansionIsRead_NSAV0820` in `evaluated_test.go` |
 | `NSA-V0-800` | `HiddenRoots` and `hiddenFiles` in `internal/liveverify/affected/shell/shell.go`; `Source.FilesUnder` in `internal/liveverify/affected/source.go` | `TestIndexesGitHubShellScripts_NSAV0800`; `TestForwardRowsChangeSelectsCIForwardRow_V13382` in `internal/liveverify/affected/liverepo/replay_v13382_test.go`; `TestNSAV0800GitHubShellScriptsKeepTheGraphCacheable` |

@@ -91,8 +91,8 @@ an error; a
 faulted tree that does not build or crashes (including the runner's own test timeout) kills
 nothing and is dropped; a faulted run that loses part of the outcomes (some tests report and a file
 does not load, a report counts tests it does not list, or a whole run lacks a test that passes without
-the fault), a run without the fault that breaks, a faulted run or clone step stopped by cancellation, the harness's own wall
-bound or an unproved process cleanup, and a selected-run failure after a confirmed kill, are failed
+the fault, or a Go package breaks beside an unselected failure in another), a run without the fault that breaks, a faulted run or clone step stopped by cancellation, the harness's own wall
+bound, its output bound or an unproved process cleanup, and a selected-run failure after a confirmed kill, are failed
 measurements that make the verdict `INVALID`; an excluded case counts toward neither N nor the
 non-code minimum of 30 measured cases; a miss is never waived.
 The release sentence is printed only for a `ZERO_MISS` verdict.
@@ -113,9 +113,11 @@ same test passes three of three runs, selected the same way, on the PR head with
 `1` alone these are whole-suite runs, which cancel the saving; use `2`. A test that fails with the
 fault but is absent or not clean at the pin is decided by the same three runs; when it does not pass
 them, the case is an error, because nothing says whether the fault made it fail. A test that always
-fails therefore stops every case it fails in: declare it with `--unrunnable`, or use no measure. Under
-`2`, a test the PR adds that disappears with the fault is not noticed; under `1` it is, unless the
-fault has no other kill. With no measure every such test is an error.
+fails therefore stops every case it fails in: declare it with `--unrunnable`, or use no measure. A test
+the PR adds that disappears with the fault is an error with no measure and under `2`, which compares the
+first faulted run with one whole run of the PR head without the fault, made once per head (three when a
+test is absent, so that a name that changes from run to run is not taken for a lost test); under `1` it
+is one unless the fault has no other kill.
 
 Every runner but Playwright has an adapter. `--go-test` sets the argv prefix that runs `go test` (Corvint runs use
 the repository's heavy wrapper, as the oracle's corpus does). `--pytest` sets the argv prefix that
@@ -149,11 +151,14 @@ never show as a miss: leave out one that holds no tests, such as `--minitest-sco
 
 The harness turns off the settings that end a run early: `--bail=0` for Vitest and Jest, `--maxfail=0`
 and `--continue-on-collection-errors` for pytest, `--no-fail-fast` for RSpec. A crash, a missing or truncated report, a file that does
-not load, no tests, an exit status the outcomes do not explain, or a selected test with no result is an
+not load, no tests, an exit status that is not 0 or 1 or that the outcomes do not explain, or a selected test with no result is an
 error of that run, never an outcome. In a faulted run it makes the case an error when other tests did
 report; when nothing reported, the tree does not run and the case is dropped. RSpec runs nothing when one
-file does not load, so there it is always an error. A Go package that does not build or panics still
-drops the case, whatever the other packages report. Dependent units are every test file, as for pytest.
+file does not load, so there it is always an error. A Go package that does not build, panics or times out
+still drops the case beside packages that report, unless one of those reports the failure of a test the
+plan does not select: then the case is an error, because dropping it would hide the miss. So is a case
+whose later faulted run breaks after such a failure. A runner that dies before it writes any report, as
+pytest does on `os._exit` or a segmentation fault, shows no test at all, so that case is dropped. Dependent units are every test file, as for pytest.
 
 Runner commands are trusted operator
 input with process-group containment, not a sandbox. Clones are private, removed after each case,

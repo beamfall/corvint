@@ -44,7 +44,9 @@ var runnerPrefixes = map[string]bool{
 // wrapperLead returns the first word past assignments when it is a
 // runnerPrefixes or wrapperRunners word.
 func wrapperLead(words []string) ([]string, bool) {
-	words = dropAssignments(words)
+	for words = dropAssignments(words); len(words) != 0 && testLeaders[words[0]] && !runnerPrefixes[words[0]]; {
+		words = dropAssignments(words[1:]) // `! xargs sh -c ...`
+	}
 	if len(words) == 0 {
 		return nil, false
 	}

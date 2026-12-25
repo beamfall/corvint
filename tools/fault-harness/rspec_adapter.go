@@ -102,7 +102,7 @@ func (a rspecAdapter) Run(ctx context.Context, root string, entries []planEntry)
 	if rubytestprovider.OptionsAskDryRun(root, argv, "") {
 		return nil, errors.New("rspec is configured for a dry run, which reports examples as passed without running them")
 	}
-	data, exit, err := runForReport(ctx, testid.RSpec, root, a.timeout, report, argv)
+	data, exit, err := runForReport(ctx, testid.RSpec, root, a.timeout, report, argv, rubyReported)
 	if err != nil {
 		return nil, err
 	}
