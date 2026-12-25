@@ -2045,8 +2045,8 @@ with its reason.
   like a keyword, a brace in a tag that opens neither an attribute value nor a spread, an HTML-like
   comment, and a slash that may open a regular expression with a bracket, a quote or a `/*` in the
   1,024 bytes after it on its line. A comment before such a slash makes it ambiguous. The other conditions of `AFP-V0-905` do
-  not change: a token after a `}`, after a tag, or after a string that ends in `>` still raises the
-  entry. Evidence: `jsx_position_v15801_test.go`. Rollback: drop `proven` in `hidesCode`.
+  not change: a token after a `}`, after a tag, or after a string that ends in `>` with no proven
+  `>` before that string still raises the entry. Evidence: `jsx_position_v15801_test.go`. Rollback: drop `proven` in `hidesCode`.
 - `TJAA-V0-1188`: (accepted 2026-12-23 by the owner; V1-5844; delivery experimental) In a repository
   with a Vitest config or a `package.json` that names Vitest, the adapter MUST read each text that
   names `vitest`, or names a package script that reaches it, against the closed grammar and the file

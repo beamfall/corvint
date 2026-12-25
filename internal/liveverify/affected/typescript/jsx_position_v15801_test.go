@@ -13,20 +13,22 @@ import (
 func TestTokenAfterTypeArgumentsOrArrow_TJAAV01191(t *testing.T) {
 	const quoted = "'<b>{\"x\"}</b>'"
 	for name, body := range map[string]string{
-		"string after type arguments":     "export function S() {\n  const [a] = useState<string>(" + quoted + ")\n  return <b>{a}</b>\n}\nexport const T = () => <b>x</b>\n",
-		"comment after type arguments":    "const a: Array<string> // \"<b>\" or {'x'}\n  = []\nexport const S = () => <b>{a}</b>\n",
-		"nested type arguments":           "export function S() {\n  const a = f<Map<string, Set<number>>>(" + quoted + ")\n  return <b>{a}</b>\n}\n",
-		"string after an arrow":           "export const S = () => <b onClick={() => f(" + quoted + ")}>x</b>\n",
-		"arrow in a container":            "export const S = (xs) => <b>{xs.map((x) => f(" + quoted + "))}</b>\n",
-		"comment after an arrow":          "export const S = (a) => // renders \"<b>\" and {'x'}\n  <b>{a}</b>\n",
-		"after a function with JSX":       "function A() {\n  return <b>text{'a'}</b>\n}\nconst g = f<string>(" + quoted + ")\nexport const S = () => <b>{g}</b>\n",
-		"after an element ends":           "const a = <b>text <i>x</i> <br /></b>\nconst g = f<string>(" + quoted + ")\nexport const S = () => <b>{g}</b>\n",
-		"after URL text without a tag":    "const a = <b>see https://x.example/y\n</b>\nconst g = f<string>(" + quoted + ")\nexport const S = () => <b>{g}</b>\n",
-		"after a comparison":              "const a = <b>x</b>, small = 1 < 2;\nconst g = f<string>(" + quoted + ")\nexport const S = () => <b>{g}</b>\n",
-		"after type parameters":           "const id = <T,>(x: T) => f(" + quoted + ")\nexport const S = () => <b>{id}</b><b/>\n",
-		"arrow type in type arguments":    "const a = <b/>, g = f<(x: string) => void>(" + quoted + ")\nexport const S = () => <b>{g}</b>\n",
-		"after division and a template":   "const a = <b/>, n = (1 + 2) / 3\nconst s = `${n}`\nconst g = f<string>(" + quoted + ")\nexport const S = () => <b>{g}</b>\n",
-		"component with type arguments":   "const a = <Ui.List<string> x={() => f(" + quoted + ")}>x</Ui.List>\nexport const S = () => <b>{a}</b><b/>\n",
+		"string after type arguments":   "export function S() {\n  const [a] = useState<string>(" + quoted + ")\n  return <b>{a}</b>\n}\nexport const T = () => <b>x</b>\n",
+		"comment after type arguments":  "const a: Array<string> // \"<b>\" or {'x'}\n  = []\nexport const S = () => <b>{a}</b>\n",
+		"nested type arguments":         "export function S() {\n  const a = f<Map<string, Set<number>>>(" + quoted + ")\n  return <b>{a}</b>\n}\n",
+		"string after an arrow":         "export const S = () => <b onClick={() => f(" + quoted + ")}>x</b>\n",
+		"arrow in a container":          "export const S = (xs) => <b>{xs.map((x) => f(" + quoted + "))}</b>\n",
+		"comment after an arrow":        "export const S = (a) => // renders \"<b>\" and {'x'}\n  <b>{a}</b>\n",
+		"after a function with JSX":     "function A() {\n  return <b>text{'a'}</b>\n}\nconst g = f<string>(" + quoted + ")\nexport const S = () => <b>{g}</b>\n",
+		"after an element ends":         "const a = <b>text <i>x</i> <br /></b>\nconst g = f<string>(" + quoted + ")\nexport const S = () => <b>{g}</b>\n",
+		"after URL text without a tag":  "const a = <b>see https://x.example/y\n</b>\nconst g = f<string>(" + quoted + ")\nexport const S = () => <b>{g}</b>\n",
+		"after a comparison":            "const a = <b>x</b>, small = 1 < 2;\nconst g = f<string>(" + quoted + ")\nexport const S = () => <b>{g}</b>\n",
+		"after type parameters":         "const id = <T,>(x: T) => f(" + quoted + ")\nexport const S = () => <b>{id}</b><b/>\n",
+		"arrow type in type arguments":  "const a = <b/>, g = f<(x: string) => void>(" + quoted + ")\nexport const S = () => <b>{g}</b>\n",
+		"after division and a template": "const a = <b/>, n = (1 + 2) / 3\nconst s = `${n}`\nconst g = f<string>(" + quoted + ")\nexport const S = () => <b>{g}</b>\n",
+		"component with type arguments": "const a = <Ui.List<string> x={() => f(" + quoted + ")}>x</Ui.List>\nexport const S = () => <b>{a}</b><b/>\n",
+		// TypeScript 6.0.3 reads both strings as code: the `>` in the first one ends no tag.
+		"after a string that ends in >":   "const a = <b/>, g = () => f('>', " + quoted + ")\nexport const S = () => <b>{g}</b>\n",
 		"several strings after the arrow": "const a = <b/>, g = () => f(" + quoted + ", " + quoted + ")\nexport const S = () => <b>{g}</b>\n",
 	} {
 		// The element before puts every quoted tag inside the range AFP-V0-905 reads.
