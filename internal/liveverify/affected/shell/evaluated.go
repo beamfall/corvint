@@ -492,6 +492,26 @@ var plainFormat = regexp.MustCompile(`^(?:%[sb](?:\\n| )?)+$`)
 // way pipedText follows.
 var writtenEscapes = strings.NewReplacer(`\n`, "\n", `\t`, "\t", `\"`, `\"`, `\$`, `\$`, "\\`", "\\`")
 
+// formatVerb matches one verb of a plainFormat and what it writes after the operand.
+var formatVerb = regexp.MustCompile(`%[sb](\\n| )?`)
+
+// printed returns what printf writes for a plainFormat, which it uses again while
+// operands remain, so that `printf %s sou 'rce x'` writes one word.
+func printed(format string, operands []string) string {
+	verbs := formatVerb.FindAllStringSubmatch(format, -1)
+	var out strings.Builder
+	for index, operand := range operands {
+		out.WriteString(operand)
+		switch verbs[index%len(verbs)][1] {
+		case " ":
+			out.WriteByte(' ')
+		case `\n`:
+			out.WriteByte('\n')
+		}
+	}
+	return out.String()
+}
+
 // pipedText returns what a shell reads from the command before it in a pipe:
 // the command strings that echo or printf write, and the files that cat does.
 // ok is false for any other output, which the file does not show: another
@@ -510,7 +530,7 @@ func pipedText(commands []command, index int) (texts, files []string, ok bool) {
 		texts = []string{strings.Join(operands, " ")}
 	case "printf":
 		if format := unquote(operands[0]); plainFormat.MatchString(format) {
-			operands = operands[1:]
+			operands = []string{printed(format, operands[1:])}
 		} else if strings.Contains(format, "%") {
 			return nil, nil, false
 		}
