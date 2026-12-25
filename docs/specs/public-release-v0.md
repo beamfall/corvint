@@ -162,7 +162,7 @@ The proposed delivery sequence and acceptance criteria are in
 
 ## Requirements
 
-- `PUB-V0-001`: The current version tuple MUST move together to `1.0.0-rc.4`, including native
+- `PUB-V0-001`: The current version tuple MUST move together to `1.0.0-rc.5`, including native
   version output, archive smoke expectations, VS Code exact admission and live fixtures.
   Historical benchmark and release evidence MUST retain its original version identities.
 - `PUB-V0-002`: (amended 2026-11-09 by the owner's decision cutting the hosted surfaces, which removed `corvint-console`, `corvint-dashboard-snapshot`) The existing native CLI archive gate MUST remain independent. An optional

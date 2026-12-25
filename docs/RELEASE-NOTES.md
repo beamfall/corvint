@@ -116,6 +116,17 @@ record: TO-FILL.
 - `corvint review` does not accept a pass recorded with a changed Go setting or a listed runner
   variable that is not declared, or a Go package that has test files but ran no test.
 
+### Promoted (DTP-V1-002, DTP-V1-006)
+
+- The input and output schemas of `corvint.docs_locate` (lookup by path), `corvint.docs_claims`
+  (lookup by path or query) and `corvint.docs_find_related` on `corvint-docs mcp` are now `stable`,
+  like those of `docs_search`, `docs_get` and `docs_info` (`docs-search-mcp-schemas`).
+
+The promotion rests on 45 frozen queries over three pinned repositories: Corvint, `beamfall/core`
+(digest-only) and `vuejs/core`. The 75 docs search queries passed again on the same commit
+(`docs/build-log/2026-12-24-rc5-docs-qualification.md`). Independent external utility is
+`EXTERNAL_DEPENDENT` and `NOT_RUN`.
+
 ### Still experimental or preview
 
 - **Test narrowing.** Its safety and savings are not proven on other repositories. The tools that
@@ -125,9 +136,11 @@ record: TO-FILL.
   CI.
 - **Agent packages.** The packages for the four hosts are not published or qualified. Only the
   commands they call are in this release.
-- **Documentation tools.** `docs_locate`, `docs_claims` and `docs_find_related` stay experimental.
-  Only `docs_search`, `docs_get` and `docs_info` have stable input and output schemas; their result
-  order is still a preview.
+- **Documentation tools.** Some inputs of the promoted tools stay `preview`: `query`, `kind` and
+  `paths` of `docs_locate`, and `paths`, `kind`, `exclude_kind`, `state`, `qualifier` and `run` of
+  `docs_claims`. So do the `corvint-corpus-batch/1` batch answer and the result order of all docs
+  tools. The CLI verbs `corvint-docs docs corpus locate`, `claims` and `related`, and every other
+  `docs_*` tool, stay `experimental`.
 
 ### Known limitations
 

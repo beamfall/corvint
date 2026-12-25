@@ -20,7 +20,7 @@
 </p>
 
 <p align="center">
-  <img alt="Version: 1.0.0-rc.4" src="https://img.shields.io/badge/version-1.0.0--rc.4-1971c2">
+  <img alt="Version: 1.0.0-rc.5" src="https://img.shields.io/badge/version-1.0.0--rc.5-1971c2">
   <img alt="Architecture: local first" src="https://img.shields.io/badge/architecture-local--first-0b7285">
   <img alt="Runtime: single Go binary" src="https://img.shields.io/badge/runtime-single%20Go%20binary-00add8">
   <img alt="Module dependencies: none" src="https://img.shields.io/badge/module%20dependencies-none-2f9e44">
@@ -73,7 +73,7 @@ with the code.
 | Line evidence | Private per-instance evidence that adds or ranks tests; line-level narrowing remains unqualified | `corvint line-evidence refresh --runner go --root .` | experimental |
 | Impact of a change | What a path or a committed range reaches, with uncertainty where a rule is missing | `corvint impact internal/date/parse.go` | core |
 | Application map | A checked map of a web application that E2E-safe test selection reads | `corvint flows appmap build --manifest appmap.json --revision HEAD` | experimental |
-| Documentation search | Search source-pinned documentation and read passages verified against the pinned commit, from the CLI (corpus build, search, get and info) or MCP; result order is preview | `corvint.docs_search` on `corvint-docs mcp --corpus-artifact corpus.json` | stable |
+| Documentation search | Search source-pinned documentation and read verified passages, from the CLI (corpus build, search, get and info) or MCP (docs_search, docs_get, docs_info, docs_locate by path, docs_claims by path or query, and docs_find_related); preview inputs, batch answers and result order stay preview, and CLI locate, claims and related stay experimental | `corvint.docs_search` on `corvint-docs mcp --corpus-artifact corpus.json` | stable |
 | Documentation corpus | Drafting, generated pages, flows and claims over the corpus, and every other corpus verb and tool | `corvint docs corpus search --artifact corpus.json --query login` | experimental |
 | Application flows | Flows, assertions, coverage and gaps for a web application | `corvint flows --manifest flows.json` | experimental |
 | Language support | Impact rules for Go, Ruby, JavaScript and TypeScript; affected-test providers for eleven ecosystems from Go to Swift and .NET; everything else is reported as unknown | `corvint affected --base FULL_SHA --full` | core verb; individual language providers are experimental |

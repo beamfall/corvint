@@ -20,8 +20,11 @@ const (
 	experimentalCorpusTrust = "Read-only, source-revalidated experimental corpus evidence; generated authority and explicit limitations remain."
 )
 
-// stableOperations are the operations whose tools capcatalog labels stable (RCF-V1-006).
-var stableOperations = map[string]bool{"info": true, "search": true, "get": true}
+// stableOperations are the operations whose tools capcatalog labels stable (RCF-V1-006, DTP-V1-002).
+var stableOperations = map[string]bool{
+	"info": true, "search": true, "get": true,
+	"locate": true, "claims": true, "related": true,
+}
 
 // toolDescriptions says, per corpus operation, what task the tool serves, what it returns and which
 // other tool serves the nearest different task (DMF-V1-008). Each one is distinct; descriptions
@@ -88,8 +91,20 @@ var operationPropertyDescriptions = map[string]map[string]string{
 	"search": {"include": `"claims" adds claim hits ranked with the subject hits; "capabilities" adds the corpus capabilities to a compact receipt.`, "kind": "One subject kind, or a list of kinds, to keep."},
 	"get": {"id": "Subject ID, or legacy case ID; give id or path, not both.", "path": "Repository-relative path of one file, at most 1024 bytes of UTF-8, compared exactly as given, in place of id; give id or path, not both.",
 		"repository": "With path: the root commit or alias of the declared repository that holds it (default the primary repository)."},
-	"claims":     {"query": "Free-text query ranking claims by their text; give one of path, paths, query or state.", "kind": "One claim kind, or a list of kinds, to keep."},
-	"locate":     {"query": "Free-text query ranking module and symbol subjects; give path, paths or query.", "kind": "With query: module, symbol or both."},
+	"claims": {
+		"query":        "Free-text query ranking claims by their text; give one of path, paths, query or state.",
+		"paths":        "Preview: a batch of distinct repository-relative paths answered with one verification (corvint-corpus-batch/1); give path or paths, not both.",
+		"kind":         "Preview: one claim kind, or a list of kinds, to keep.",
+		"exclude_kind": "Preview: one claim kind, or a list of kinds, to leave out.",
+		"state":        "Preview: supplied status state to filter claims by, instead of a path or query.",
+		"qualifier":    "Preview: optional supplied status qualifier; requires state.",
+		"run":          "Preview: optional run identifier; requires state.",
+	},
+	"locate": {
+		"query": "Preview: free-text query ranking module and symbol subjects; give path, paths or query.",
+		"kind":  "Preview: with query: module, symbol or both.",
+		"paths": "Preview: a batch of distinct repository-relative paths answered with one verification (corvint-corpus-batch/1); give path or paths, not both.",
+	},
 	"navigation": {"query": "Free-text query selecting flows by name or linked test; give id or query.", "id": "Flow ID; give id or query."},
 	"intent":     {"id": "Optional subject ID; without it every intent comparison is listed."},
 	"gaps":       {"id": "Optional subject ID to restrict gap claims to.", "kind": "One gap kind, or a list of kinds, to keep."},

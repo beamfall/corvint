@@ -56,7 +56,7 @@ only in task 5.1, after the qualification of task 4.4 passes.
   report schema `corvint-dtp-qualification-report/1`, and 15 queries and records for each of 3
   repositories. Set `CORVINT_DTP_QUALIFY` empty in `.github/workflows/release-gates.yml`, as for rc.4.
   Requirements: DTP-V1-008. Proof: a changed `locate` source needs a new run.
-- [ ] 4.4 Run `TestDTPV1004Qualification` with `CORVINT_DTP_QUALIFY` and the rc.4 qualification with
+- [x] 4.4 Run `TestDTPV1004Qualification` with `CORVINT_DTP_QUALIFY` and the rc.4 qualification with
   `CORVINT_RCF_QUALIFY` on one commit, each with its own configuration and report file. Record the
   build-log entry and both pins, each with the SHA-256 of its own report.
   Requirements: DTP-V1-004, DTP-V1-008. Proof: the entry shows 45 of 45 docs tool queries, 75 of 75
@@ -64,7 +64,7 @@ only in task 5.1, after the qualification of task 4.4 passes.
 
 ## 5. Promotion
 
-- [ ] 5.1 One commit: the catalog labels, the preview marks on inputs (task 5.2),
+- [x] 5.1 One commit: the catalog labels, the preview marks on inputs (task 5.2),
   `tools/compatibility-table/surfaces.json`, `docs/COMPATIBILITY.md`,
   `docs/MCP-SERVER.md`, `docs/CAPABILITIES.md`, `README.md`, `docs/RELEASE-NOTES.md`, the
   PROD-DOCS-009 state, CMP-V1-003 item 6 and CMP-V1-005. Extend the surface text, tests and notes of
@@ -72,7 +72,7 @@ only in task 5.1, after the qualification of task 4.4 passes.
   notes and in those of `mcp-schemas`. Add no row, so the catalogue in `tools/compatibility-table/main.go` does not change.
   Requirements: DTP-V1-002, DTP-V1-006, DTP-V1-007. Proof: `make compatibility-check`,
   `make mcp-server-doc-check` and `make openspec-check`.
-- [ ] 5.2 In the commit of task 5.1, begin the description of each preview input with "Preview:":
+- [x] 5.2 In the commit of task 5.1, begin the description of each preview input with "Preview:":
   `query`, `kind` and `paths` of `docs_locate`; `paths`, `kind`, `exclude_kind`, `state`,
   `qualifier` and `run` of `docs_claims`. Change the served text in `internal/mcp/corpusbridge/descriptions.go` and the catalog
   text in `internal/capcatalog/mcp.go`, and regenerate `docs/MCP-SERVER.md`. `path` and `query` of
@@ -80,10 +80,10 @@ only in task 5.1, after the qualification of task 4.4 passes.
   `internal/mcp/corpusbridge/parity_test.go`.
   Requirements: DTP-V1-002. Proof: the test fails when a mark is missing or is on a stable input, and
   `make mcp-server-doc-check`.
-- [ ] 5.3 Revert drill on a scratch branch.
+- [x] 5.3 Revert drill on a scratch branch.
   Requirements: DTP-V1-009. Proof: the same checks pass on the reverted tree.
 
 ## 6. Review
 
-- [ ] 6.1 One independent review of the runner and the promotion commit; fix P0 and P1 findings.
+- [x] 6.1 One independent review of the runner and the promotion commit; fix P0 and P1 findings.
   Requirements: all. Proof: a review record in `docs/build-log/`.

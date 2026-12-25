@@ -297,13 +297,13 @@ and consume tools run the `corvint-docs` executable's `docs-tool` verb. The depr
 
 | Tool | Availability | Opt-in | Description | Same answer on the command line |
 |---|---|---|---|---|
-| `corvint.docs_claims` | experimental | `--corpus-artifact PATH` | Claims about a path, claims ranked by text, or supplied status claims by state, qualifier and run, filterable by claim kind | `corvint-docs docs corpus claims --artifact PATH` |
+| `corvint.docs_claims` | stable | `--corpus-artifact PATH` | Claims about a path, claims ranked by text, or supplied status claims by state, qualifier and run, filterable by claim kind | `corvint-docs docs corpus claims --artifact PATH` |
 | `corvint.docs_concept` | experimental | `--corpus-artifact PATH` | One concept's record, found by name | `corvint-docs docs corpus concept --artifact PATH` |
 | `corvint.docs_consume` | experimental | default | Recheck a draft's exact bytes against source and return the bounded task match | `corvint-docs docs consume --source PATH --package DIR --task TEXT < DRAFT` |
 | `corvint.docs_coverage` | experimental | `--corpus-artifact PATH` | Documentation coverage counts per outcome | `corvint-docs docs corpus coverage --artifact PATH` |
 | `corvint.docs_dependencies` | experimental | `--corpus-artifact PATH` | What one subject depends on | `corvint-docs docs corpus dependencies --artifact PATH` |
 | `corvint.docs_draft` | experimental | default | A source-pinned documentation draft of a module directory; dry_run previews an untracked or inline owner as NOT_ADMISSIBLE | `corvint-docs docs draft --source PATH --package DIR` |
-| `corvint.docs_find_related` | experimental | `--corpus-artifact PATH` | Subjects related to one subject | `corvint-docs docs corpus related --artifact PATH` |
+| `corvint.docs_find_related` | stable | `--corpus-artifact PATH` | Subjects related to one subject | `corvint-docs docs corpus related --artifact PATH` |
 | `corvint.docs_flow` | experimental | `--corpus-artifact PATH` | One documented flow, its sections and records | `corvint-docs docs corpus flow --artifact PATH` |
 | `corvint.docs_gaps` | experimental | `--corpus-artifact PATH` | Producer gap claims, optionally for one subject or gap kind | `corvint-docs docs corpus gaps --artifact PATH` |
 | `corvint.docs_get` | stable | `--corpus-artifact PATH` | One subject and its links, by id, legacy case id or file path | `corvint-docs docs corpus get --artifact PATH` |
@@ -313,7 +313,7 @@ and consume tools run the `corvint-docs` executable's `docs-tool` verb. The depr
 | `corvint.docs_info` | stable | `--corpus-artifact PATH` | The corpus header, revision and capabilities | `corvint-docs docs corpus info --artifact PATH` |
 | `corvint.docs_intent` | experimental | `--corpus-artifact PATH` | Intent records of one subject, or every intent comparison | `corvint-docs docs corpus intent --artifact PATH` |
 | `corvint.docs_inventory` | experimental | `--corpus-artifact PATH` | A page of the corpus inventory of a schema /2 artifact | `corvint-docs docs corpus inventory --artifact PATH` |
-| `corvint.docs_locate` | experimental | `--corpus-artifact PATH` | Where a path is documented, or module and symbol subjects ranked by a query, with line anchors | `corvint-docs docs corpus locate --artifact PATH` |
+| `corvint.docs_locate` | stable | `--corpus-artifact PATH` | Where a path is documented, or module and symbol subjects ranked by a query, with line anchors | `corvint-docs docs corpus locate --artifact PATH` |
 | `corvint.docs_navigation` | experimental | `--corpus-artifact PATH` | Navigation structure of one flow, or of the flows a query selects by name or linked test | `corvint-docs docs corpus navigation --artifact PATH` |
 | `corvint.docs_search` | stable | `--corpus-artifact PATH` | Search the corpus: a compact receipt by default, the full one on request | `corvint-docs docs corpus search --artifact PATH` |
 | `corvint.docs_trace` | experimental | `--corpus-artifact PATH` | Relations walked from one subject to a depth | `corvint-docs docs corpus trace --artifact PATH` |
@@ -330,14 +330,14 @@ Claims about a path, claims ranked by text, or supplied status claims by state, 
 - Input `limit`: Most records to return in this page, 1 to the corpus result bound.
 - Input `offset`: Records to skip before this page, for a schema /2 artifact.
 - Input `retirement`: Which retired records to include: the corpus retirement filter.
-- Input `exclude_kind`: Claim kind, or list of kinds, to leave out.
-- Input `kind`: Claim kind, or list of kinds, to keep.
+- Input `exclude_kind`: Preview: claim kind, or list of kinds, to leave out.
+- Input `kind`: Preview: claim kind, or list of kinds, to keep.
 - Input `path`: One repository path or symbol to look up; give path or paths, not both.
-- Input `paths`: A batch of repository paths or symbols to look up; give path or paths, not both.
-- Input `qualifier`: Supplied status qualifier to filter by.
+- Input `paths`: Preview: a batch of repository paths or symbols to look up (corvint-corpus-batch/1); give path or paths, not both.
+- Input `qualifier`: Preview: supplied status qualifier to filter by.
 - Input `query`: Claim text to rank against, in place of path or paths.
-- Input `run`: Supplied status run id to filter by.
-- Input `state`: Supplied status state to filter by.
+- Input `run`: Preview: supplied status run id to filter by.
+- Input `state`: Preview: supplied status state to filter by.
 - Output profile: `corvint-corpus-receipt/2`
 - Tool errors: `cancelled`, `server-busy`, `corpus-input-unavailable`, `corpus-refused`, `corpus-unavailable`, `deadline-exceeded`, `internal-error`, `corvint-envelope-terminator-collision`
 - Parity test: `corvint-docs TestCorpusTypedCLIMCPEndToEnd`
@@ -555,10 +555,10 @@ Where a path is documented, or module and symbol subjects ranked by a query, wit
 - Input `limit`: Most records to return in this page, 1 to the corpus result bound.
 - Input `offset`: Records to skip before this page, for a schema /2 artifact.
 - Input `retirement`: Which retired records to include: the corpus retirement filter.
-- Input `kind`: With query: module or symbol, or both, to rank.
+- Input `kind`: Preview: with query: module or symbol, or both, to rank.
 - Input `path`: One repository path or symbol to look up; give path or paths, not both.
-- Input `paths`: A batch of repository paths or symbols to look up; give path or paths, not both.
-- Input `query`: Text to rank module and symbol subjects against, in place of path or paths.
+- Input `paths`: Preview: a batch of repository paths or symbols to look up (corvint-corpus-batch/1); give path or paths, not both.
+- Input `query`: Preview: text to rank module and symbol subjects against, in place of path or paths.
 - Input `repository`: Optional root-commit identity of a declared repository the paths belong to.
 - Output profile: `corvint-corpus-receipt/2`
 - Tool errors: `cancelled`, `server-busy`, `corpus-input-unavailable`, `corpus-refused`, `corpus-unavailable`, `deadline-exceeded`, `internal-error`, `corvint-envelope-terminator-collision`

@@ -5,13 +5,13 @@
     ]
   },
   "evidenceClass": "implementation",
-  "repositoryRevision": "63d424af59efdca9f7ed24a8ff876a27002f27de",
+  "repositoryRevision": "31b65e134ea6535230e00e303f7f85cb59ce834a",
   "result": "PASS",
   "spec": "corvint-use-case-evidence/0",
   "subjects": [
     {
       "path": "cmd/corvint/main.go",
-      "sha256": "fb77db5760dd3f3b8029cebd8c712b2a38e02b3d41cf3a3e77c500482131a786"
+      "sha256": "43dc08f9a5795c0b0d544bd24d3c6bd484426d573716d6225644bbf6e748e691"
     },
     {
       "path": "cmd/corvint/taskcontext.go",

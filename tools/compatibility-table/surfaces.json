@@ -293,7 +293,7 @@
     },
     {
       "id": "docs-search-mcp-schemas",
-      "surface": "Input and output schemas of `corvint.docs_search`, `corvint.docs_get` and `corvint.docs_info`",
+      "surface": "Input and output schemas of `corvint.docs_search`, `corvint.docs_get`, `corvint.docs_info`, `corvint.docs_locate`, `corvint.docs_claims` and `corvint.docs_find_related`",
       "kind": "MCP",
       "class": "in-repo",
       "stability": "stable",
@@ -305,9 +305,17 @@
         {
           "package": "./internal/mcp/corpusbridge",
           "name": "TestRCFV1011DocsToolOutputs"
+        },
+        {
+          "package": "./internal/mcp/corpusbridge",
+          "name": "TestDTPV1006DocsToolSchemas"
+        },
+        {
+          "package": "./internal/mcp/corpusbridge",
+          "name": "TestDTPV1006DocsToolOutputs"
         }
       ],
-      "notes": "The three tools on `corvint-docs mcp` (RCF-V1-006, RCF-V1-011). Every documented input and output member keeps its name, type and meaning within 1.x; `corvint.docs_get` takes exactly one of `id` or `path`, and `repository` only with `path`; the fixtures under `internal/mcp/corpusbridge/testdata/rcf-contract/` hold them. Result order is preview, and every other docs tool's schemas stay preview."
+      "notes": "The six tools on `corvint-docs mcp` (RCF-V1-006, RCF-V1-011, DTP-V1-002, DTP-V1-006). Every documented stable input and output member keeps its name, type and meaning within 1.x; `corvint.docs_get` takes exactly one of `id` or `path`, and `repository` only with `path`; `corvint.docs_locate` is stable for `path` (and `repository`) lookup only; `corvint.docs_claims` is stable for `path` and `query` lookup; the fixtures under `internal/mcp/corpusbridge/testdata/rcf-contract/` and `internal/mcp/corpusbridge/testdata/dtp-contract/` hold them. Preview: `query`, `kind` and `paths` of `corvint.docs_locate`; `paths`, `kind`, `exclude_kind`, `state`, `qualifier` and `run` of `corvint.docs_claims`; the `corvint-corpus-batch/1` answer of `paths`; result order of all six tools; and every other docs tool's schemas."
     },
     {
       "id": "evidence-corpus-format",
@@ -323,7 +331,7 @@
           "name": "TestRCFV1011CorpusFormat"
         }
       ],
-      "notes": "The artifact `corvint-docs docs corpus build` writes and `search`, `get`, `info` and the three MCP tools read, with its manifest `corvint-corpus-input/2` and receipt (RCF-V1-006, RCF-V1-011); the fixture `internal/mcp/corpusbridge/testdata/rcf-contract/corpus-format.json` holds every documented member."
+      "notes": "The artifact `corvint-docs docs corpus build` writes and `search`, `get`, `info` and the six stable MCP tools read, with its manifest `corvint-corpus-input/2` and receipt (RCF-V1-006, RCF-V1-011); the fixture `internal/mcp/corpusbridge/testdata/rcf-contract/corpus-format.json` holds every documented member."
     },
     {
       "id": "feature-map",
@@ -374,7 +382,7 @@
       "surface": "MCP input and output schemas",
       "kind": "MCP",
       "stability": "preview",
-      "notes": "Preview by name (CMP-V1-005); the tool names are a separate row. The schemas of `corvint.docs_search`, `corvint.docs_get` and `corvint.docs_info` are stable in their own row, except result order, which stays preview (RCF-V1-011)."
+      "notes": "Preview by name (CMP-V1-005); the tool names are a separate row. The schemas of `corvint.docs_search`, `corvint.docs_get`, `corvint.docs_info`, `corvint.docs_locate`, `corvint.docs_claims` and `corvint.docs_find_related` are stable in their own row, except these preview parts: `query`, `kind` and `paths` of `corvint.docs_locate`, `paths`, `kind`, `exclude_kind`, `state`, `qualifier` and `run` of `corvint.docs_claims`, the `corvint-corpus-batch/1` batch answer, and result order of all six tools (RCF-V1-011, DTP-V1-002, DTP-V1-006)."
     },
     {
       "id": "go-packages",

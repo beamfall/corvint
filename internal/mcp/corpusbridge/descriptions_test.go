@@ -120,7 +120,7 @@ func TestDTPV1007StableToolDescriptions(t *testing.T) {
 		}
 	}
 	slices.Sort(stable)
-	if want := []string{"corvint.docs_get", "corvint.docs_info", "corvint.docs_search"}; !slices.Equal(stable, want) {
+	if want := []string{"corvint.docs_claims", "corvint.docs_find_related", "corvint.docs_get", "corvint.docs_info", "corvint.docs_locate", "corvint.docs_search"}; !slices.Equal(stable, want) {
 		t.Fatalf("stable corpus tools %v, want %v", stable, want)
 	}
 }

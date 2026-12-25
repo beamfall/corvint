@@ -35,7 +35,7 @@
   ],
   "smoke": {
     "versionArgument": "--version",
-    "expectedVersion": "Corvint 1.0.0-rc.4",
+    "expectedVersion": "Corvint 1.0.0-rc.5",
     "queryPath": "AGENTS.md",
     "expectedInstructionsState": "OBSERVED",
     "fixtureInstructions": "# Agents\n\nGate: run the repository gate before commit.\nQueue: the roadmap holds the active tickets.\n",

@@ -13,8 +13,8 @@ test("pin executes the real path but revalidates the configured symlink identity
   const second = path.join(directory, "build-two");
   const candidate = path.join(directory, "corvint");
   try {
-    await executable(first, "#!/bin/sh\nprintf 'Corvint 1.0.0-rc.4 (build 12)\\n'\n");
-    await executable(second, "#!/bin/sh\nprintf 'Corvint 1.0.0-rc.4 (build 12)\\n'\n# replacement\n");
+    await executable(first, "#!/bin/sh\nprintf 'Corvint 1.0.0-rc.5 (build 12)\\n'\n");
+    await executable(second, "#!/bin/sh\nprintf 'Corvint 1.0.0-rc.5 (build 12)\\n'\n# replacement\n");
     await symlink(first, candidate);
     const pin = await pinExecutable(candidate, "corvint", directory, "test", "configuration");
     assert.equal(pin.candidatePath, candidate);
@@ -32,7 +32,7 @@ test("version probe requires the build number (VSC-V0-007 PUB-V0-021)", async ()
   const directory = await mkdtemp(path.join(tmpdir(), "corvint-vscode-build-"));
   const candidate = path.join(directory, "corvint");
   try {
-    await executable(candidate, "#!/bin/sh\nprintf 'Corvint 1.0.0-rc.4\\n'\n");
+    await executable(candidate, "#!/bin/sh\nprintf 'Corvint 1.0.0-rc.5\\n'\n");
     await assert.rejects(pinExecutable(candidate, "corvint", directory, "test", "configuration"), /CLI_INCOMPATIBLE/);
   } finally {
     await rm(directory, { recursive: true, force: true });
@@ -45,9 +45,9 @@ test("version probe reads the commit-bearing line tolerantly (VSC-V0-007 PUB-V0-
   const commit = "a".repeat(40);
   try {
     for (const [line, version] of [
-      [`Corvint 1.0.0-rc.4 (build 12, commit ${commit})`, "1.0.0-rc.4"],
-      [`Corvint 1.0.0-rc.4.dev (build 12, commit ${commit}, modified)`, "1.0.0-rc.4.dev"],
-      ["Corvint 1.0.0-rc.4.dev (commit unknown)", "1.0.0-rc.4.dev"],
+      [`Corvint 1.0.0-rc.5 (build 12, commit ${commit})`, "1.0.0-rc.5"],
+      [`Corvint 1.0.0-rc.5.dev (build 12, commit ${commit}, modified)`, "1.0.0-rc.5.dev"],
+      ["Corvint 1.0.0-rc.5.dev (commit unknown)", "1.0.0-rc.5.dev"],
     ]) {
       await executable(candidate, `#!/bin/sh\nprintf '%s\\n' '${line}'\n`);
       const pin = await pinExecutable(candidate, "corvint", directory, "test", "configuration");
@@ -68,7 +68,7 @@ test("Corvint native argv and receipt (CRB-V0-013 VSC-V0-006 VSC-V0-007)", async
   const receipt = JSON.stringify(nativeReceipt(paths));
   try {
     await executable(candidate, `#!/bin/sh
-if [ "$1" = "--version" ]; then printf 'Corvint 1.0.0-rc.4 (build 12)\\n'; exit 0; fi
+if [ "$1" = "--version" ]; then printf 'Corvint 1.0.0-rc.5 (build 12)\\n'; exit 0; fi
 [ "$1" = "--root" ] && [ "$2" = "${directory}" ] && [ "$3" = "impact" ] && [ "$4" = "--limit" ] && [ "$5" = "20" ] && [ "$6" = "--" ] && [ "$7" = "src/a.go" ] && [ "$#" = "7" ] || exit 19
 printf '%s\\n' '${receipt}'
 `);

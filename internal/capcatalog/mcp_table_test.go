@@ -160,12 +160,11 @@ const (
 	docsMCPServer     = "docs/MCP-SERVER.md"
 )
 
-// docsOutcomeLabel is the catalog label each outcome of the owning spec stands for. The tools of
-// DTP-V1-002 stay experimental until the promotion commit (task 5.1 of docs-tools-promotion), which
-// changes that one value to AvailabilityStable.
+// docsOutcomeLabel is the catalog label each outcome of the owning spec stands for (DTP-V1-001,
+// DTP-V1-002).
 var docsOutcomeLabel = map[string]string{
 	"stable under RCF-V1-006":  AvailabilityStable,
-	"stable under this change": AvailabilityExperimental,
+	"stable under this change": AvailabilityStable,
 	"experimental":             AvailabilityExperimental,
 	"planned":                  AvailabilityPlanned,
 }
@@ -348,8 +347,8 @@ func TestDTPV1001EveryDocsToolHasAnOutcome(t *testing.T) {
 	requireProblem(t, docsOutcomeProblems(spec, added), "corvint.docs_new", "0 outcome rows")
 	removed := slices.DeleteFunc(cloneRows(rows), func(row MCPTool) bool { return row.Name == "corvint.docs_trace" })
 	requireProblem(t, docsOutcomeProblems(spec, removed), "corvint.docs_trace", "no row in the tool table")
-	requireProblem(t, docsOutcomeProblems(spec, withLabel(rows, "corvint.docs_locate", AvailabilityStable)),
-		"corvint.docs_locate", "catalog says stable", "stands for experimental")
+	requireProblem(t, docsOutcomeProblems(spec, withLabel(rows, "corvint.docs_locate", AvailabilityExperimental)),
+		"corvint.docs_locate", "catalog says experimental", "stands for stable")
 	edited := replaceOnce(t, spec, "| `corvint.docs_gaps` | experimental |", "| `corvint.docs_gaps` | undecided |")
 	requireProblem(t, docsOutcomeProblems(edited, rows), "corvint.docs_gaps", `unknown outcome "undecided"`)
 	twice := spec + "\n| `corvint.docs_gaps` | planned | A second outcome |\n"
@@ -381,8 +380,8 @@ func TestDTPV1007DocsToolStatusAgrees(t *testing.T) {
 		"label in the server guide":   {docsMCPServer, "| `corvint.docs_get` | stable |", "| `corvint.docs_get` | experimental |", "says experimental, the catalog says stable"},
 		"tool gone from the guide":    {docsMCPServer, "| `corvint.docs_get` | stable |", "| `corvint.get` | stable |", "not listed in " + docsMCPServer + ", the catalog says stable"},
 		"tool gone from capabilities": {docsCapabilities, "| `corvint.docs_get` |", "| `corvint.get` |", "not listed in " + docsCapabilities + ", the catalog says stable"},
-		"schemas gone from the promise": {docsCompatibility, "| Input and output schemas of `corvint.docs_search`, `corvint.docs_get` and",
-			"| Input and output schemas of `corvint.docs_search` and", "says schemas not stable, the catalog says stable"},
+		"schemas gone from the promise": {docsCompatibility, "| Input and output schemas of `corvint.docs_search`, `corvint.docs_get`,",
+			"| Input and output schemas of `corvint.docs_search`,", "says schemas not stable, the catalog says stable"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			changed := map[string]string{}
@@ -394,8 +393,8 @@ func TestDTPV1007DocsToolStatusAgrees(t *testing.T) {
 		})
 	}
 	promised := map[string]string{docsMCPServer: tables[docsMCPServer], docsCapabilities: tables[docsCapabilities],
-		docsCompatibility: replaceOnce(t, tables[docsCompatibility], "| Input and output schemas of `corvint.docs_search`,", "| Input and output schemas of `corvint.docs_claims`, `corvint.docs_search`,")}
-	requireProblem(t, docsLabelProblems(rows, promised), "corvint.docs_claims", "says schemas stable", "catalog says experimental")
+		docsCompatibility: replaceOnce(t, tables[docsCompatibility], "| Input and output schemas of `corvint.docs_search`,", "| Input and output schemas of `corvint.docs_gaps`, `corvint.docs_search`,")}
+	requireProblem(t, docsLabelProblems(rows, promised), "corvint.docs_gaps", "says schemas stable", "catalog says experimental")
 }
 
 // RVE-V1-010, MTT-V1-005: `review` is offered over MCP only as the one row the owner accepted on
