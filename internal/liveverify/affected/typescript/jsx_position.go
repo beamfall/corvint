@@ -18,12 +18,16 @@ type jsxPosition struct {
 	proven bool // the last of `<`, `>`, `{` and `}` read is a `>` that starts no JSX text
 	after  int  // the end of the last token's content, which is not read
 	resume int  // the offset after that token's own closing delimiter
+	// comment says that the last token is a comment, and code that a byte that is
+	// no white space was read since a token.
+	comment, code bool
 }
 
 type jsxFrame struct {
 	kind  byte   // one of the frame constants
 	name  string // the element name of a frameElement
 	at    int    // the offset of the `<` of a frameTag
+	begun bool   // a byte that is no white space was read after the `<`
 	ended bool   // a frameTag has the slash of `/>`
 }
 
@@ -68,11 +72,17 @@ func (p *jsxPosition) dropAngles() {
 
 // token records that the comment scan reads body[start:end] as the content of one token. Outside
 // JSX text it is one. In JSX text it is text, which is the same thing unless it holds a tag, a
-// container or a byte JSX text cannot hold.
+// container or a byte JSX text cannot hold. A regular expression stands in no tag,
+// and after a member named like a keyword (`a. in / 2`) the scan reads division as one.
 func (p *jsxPosition) token(start, end int) {
-	if !p.lost && p.top() == frameElement && strings.ContainsAny(p.body[start:end], "<>{}") {
+	last, double := p.body[start-1], start > 1 && (p.body[start-2] == '/')
+	p.comment = double && (last == '/' || last == '*')
+	regex := last == '/' && !double
+	if !p.lost && (p.top() == frameElement && strings.ContainsAny(p.body[start:end], "<>{}") ||
+		regex && (p.top() == frameTag || afterMemberName(p.body[:start-1]))) {
 		p.lose()
 	}
+	p.code = false
 	p.after, p.resume = end, end
 	if strings.HasPrefix(p.body[end:], "*/") {
 		p.resume += len("*/")
@@ -87,6 +97,14 @@ func (p *jsxPosition) read(at, next int) {
 		return
 	}
 	c := p.body[at]
+	if c > ' ' && at >= p.resume {
+		defer func(depth int, before bool) {
+			p.code = true
+			if !before && len(p.open) >= depth && depth > 0 {
+				p.open[depth-1].begun = true
+			}
+		}(len(p.open), len(p.open) == 0 || p.open[len(p.open)-1].begun)
+	}
 	if c == '<' || c == '>' || c == '{' || c == '}' {
 		p.proven = false
 	}
@@ -95,7 +113,15 @@ func (p *jsxPosition) read(at, next int) {
 		p.less(at)
 	case '>':
 		p.greater(at)
+	case '(', ')':
+		if p.top() == frameTag {
+			p.pop() // no tag holds one outside braces: its `<` compares
+		}
 	case '{':
+		if p.top() == frameTag && !strings.HasSuffix(strings.TrimRight(p.body[:at], " \t\r\n"), "=") && !strings.HasPrefix(p.body[at:], "{...") {
+			p.lose() // neither an attribute value nor a spread
+			return
+		}
 		p.push(jsxFrame{kind: frameBrace})
 	case '}':
 		p.dropAngles()
@@ -129,6 +155,10 @@ func (p *jsxPosition) less(at int) {
 }
 
 func (p *jsxPosition) greater(at int) {
+	if strings.HasSuffix(p.body[:at], "--") {
+		p.lose() // an HTML-like comment of a script
+		return
+	}
 	arrow := at > 0 && p.body[at-1] == '='
 	switch p.top() {
 	case frameElement:
@@ -174,7 +204,7 @@ func (p *jsxPosition) slash(at int) {
 		return
 	case frameTag:
 		tag := &p.open[len(p.open)-1]
-		if strings.TrimSpace(p.body[tag.at+1:at]) == "" {
+		if !tag.begun {
 			if len(p.open) < 2 || p.open[len(p.open)-2].kind != frameElement {
 				p.lose() // a closing tag outside every element
 			}
@@ -186,15 +216,31 @@ func (p *jsxPosition) slash(at int) {
 			return
 		}
 	}
-	if regex, ambiguous := regexStart(p.body, at); !regex && !ambiguous {
+	// regexStart reads the text itself, where a comment hides what is before it.
+	if regex, ambiguous := regexStart(p.body, at); !regex && !ambiguous && (p.code || !p.comment) {
 		return
 	}
 	// The rest of the line reads the same as an expression and as division
-	// when it holds no bracket and no quote.
+	// when it holds no bracket, no quote and no start of a comment.
 	line := p.body[at+1 : min(at+1+regexLineWindow, len(p.body))]
+	if end := strings.IndexAny(line, "\r\n"); strings.Contains(line[:max(end, 0)], "/*") || end < 0 && strings.Contains(line, "/*") {
+		p.lose()
+		return
+	}
 	if found := strings.IndexAny(line, "\r\n<>{}'\"`"); found >= 0 && line[found] != '\r' && line[found] != '\n' || found < 0 && len(line) == regexLineWindow {
 		p.lose()
 	}
+}
+
+// memberName matches a keyword that names a member, where regexStart does not see it.
+var memberName = regexp.MustCompile(`(?:#|\.[ \t\r\n]+)([a-z]+)$`)
+
+// afterMemberName reports whether text ends in the name of a member that is also a
+// keyword a regular expression may follow, written `#in` or `. in`.
+func afterMemberName(text string) bool {
+	text = strings.TrimRight(text, " \t\r\n")
+	match := memberName.FindStringSubmatch(text[max(0, len(text)-64):])
+	return match != nil && regexKeywords[match[1]]
 }
 
 // operandBefore reports whether the `<` at offset at follows, on its line, a word that ends an

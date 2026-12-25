@@ -2038,10 +2038,13 @@ with its reason.
   arrow (`=>`) in code. The proof MUST follow tags, elements, braces and type arguments from the
   start of the source. A `<` opens type arguments or compares only when it stands outside JSX text
   and follows, on its line, a word that is no keyword or a `]`, or opens the parameters of a generic
-  arrow (`<T,>`). An arrow in JSX text proves nothing. From the first thing the reading cannot place,
-  no `>` is proven in the rest of the source: a brace or closing tag without its opening, a `>` in
-  JSX text, a token in JSX text that holds a tag or a container, and a slash that may open a regular
-  expression with a bracket or quote after it on its line. The other conditions of `AFP-V0-905` do
+  arrow (`<T,>`). An arrow in JSX text proves nothing. When the reading meets something it
+  cannot place, no `>` in the rest of the source is proven, and a source that needed a proof before
+  that MUST keep its entry: a brace or closing tag without its opening, a `>` in JSX text, a token in
+  JSX text that holds a tag or a container, a regular expression inside a tag or after a member named
+  like a keyword, a brace in a tag that opens neither an attribute value nor a spread, an HTML-like
+  comment, and a slash that may open a regular expression with a bracket, a quote or a `/*` in the
+  1,024 bytes after it on its line. A comment before such a slash makes it ambiguous. The other conditions of `AFP-V0-905` do
   not change: a token after a `}`, after a tag, or after a string that ends in `>` still raises the
   entry. Evidence: `jsx_position_v15801_test.go`. Rollback: drop `proven` in `hidesCode`.
 - `TJAA-V0-1188`: (accepted 2026-12-23 by the owner; V1-5844; delivery experimental) In a repository
@@ -2742,7 +2745,7 @@ persisted; run-identity documents carrying `corvint-test-closure/0` digests are 
 | `TJAA-V0-1184`, `TJAA-V0-1185` (V1-5801) | `TestStoryLeftOutByVitestIsAModule_TJAAV01185` in `module_kinds_v15801_test.go`; `readVitestMembership`, `leavesOut`, `storyOnly` in `vitest_membership.go` | proposed |
 | `TJAA-V0-1186` (V1-5801) | `TestPlaywrightDirectoryOwnsItsFiles_TJAAV01186` in `module_kinds_v15801_test.go`; `playwrightSoleTestDir`, `playwrightNoMatcherOwns`, `withoutVitest` in `vitest_membership.go` | proposed |
 | `TJAA-V0-1187` (V1-5801) | `TestReadsThroughNamingModuleStaySelected_TJAAV01187` in `module_kinds_v15801_test.go`; `carryLazyReads` in `typescript.go`; `testlessReaderUsers` in `internal/liveverify/affected/readers.go` | proposed |
-| `TJAA-V0-1191` (V1-5801) | `TestTokenAfterTypeArgumentsOrArrow_TJAAV01191`, `TestJSXTextBesideTypeArgumentsKeepsTheEntry_TJAAV01191`, `TestOperandBefore_TJAAV01191` in `jsx_position_v15801_test.go`; `jsxPosition` in `jsx_position.go`; `hidesCode` in `jsx_text.go` | proposed |
+| `TJAA-V0-1191` (V1-5801) | `TestTokenAfterTypeArgumentsOrArrow_TJAAV01191`, `TestJSXTextBesideTypeArgumentsKeepsTheEntry_TJAAV01191`, `TestReadingEndsAtWhatItCannotPlace_TJAAV01191`, `TestReadingIsLinear_TJAAV01191`, `TestOperandBefore_TJAAV01191` in `jsx_position_v15801_test.go`; `jsxPosition` in `jsx_position.go`; `hidesCode` in `jsx_text.go` | proposed |
 | `TJAA-V0-871` (V1-3612) | `TestJSXQuoteAfterLessThanIsALiteral_V13612` in `jsx_less_than_v13612_test.go` (a quoted type argument and a comparison after `<` build the edge; a quote after `>` in JSX text still raises `typescript:unparsed-source`) | experimental |
 | `TJAA-V0-622` (V1-5183) | `TestJSONModulePathsAreCandidateReads_TJAA_V0_622` in `json_module_tokens_test.go` (valid, invalid and escaped-slash config modules select the importing test for the fixture they name and not for a sibling); `jsonModuleTokens`, `mergeDataTokens`; the beamfall-web-data oracle case is recorded in `docs/build-log/2026-11-09-affprec2.md` as NOT_RUN on this host | experimental |
 | independent real-repository recall | 2026-08-29 build-log evidence | observed |

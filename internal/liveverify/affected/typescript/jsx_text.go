@@ -28,6 +28,7 @@ type jsxTextRun struct {
 	elements [][2]int // merged ranges between the first `<name` and the last `</name`
 	read     bool
 	position jsxPosition // what a `>` ended (TJAA-V0-1191)
+	excused  bool        // position proved that a token this would refuse is none
 }
 
 // inElement reports whether the token whose content starts at offset lies between an opening tag
@@ -114,7 +115,11 @@ func (run *jsxTextRun) hidesCode(start, end int, delimited bool) bool {
 	}
 	proven := run.position.proven
 	run.position.token(start, end)
-	return !proven && (run.last == '>' || run.last == '}') && jsxTextHoldsCode(run.body[start:end], delimited) && run.inElement(start)
+	hides := (run.last == '>' || run.last == '}') && jsxTextHoldsCode(run.body[start:end], delimited) && run.inElement(start)
+	run.excused = run.excused || hides && proven
+	// What the position cannot place later may hide code too, so a source is
+	// excused only when all of it is placed.
+	return hides && !proven || run.excused && run.position.lost
 }
 
 // jsxTextHoldsCode reports whether text, which starts in JSX text, may hold code whose loss
