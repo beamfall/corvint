@@ -7016,6 +7016,14 @@ NSA-V0-009	docs/specs/native-shell-affected-test-v0.md	A `source`, `.` or `load`
 NSA-V0-010	docs/specs/native-shell-affected-test-v0.md	Every unit MUST record as `PathTokens` the path-shaped string tokens of its own	unrecorded	-
 NSA-V0-011	docs/specs/native-shell-affected-test-v0.md	A shell test that runs a build or language toolchain (`go`, `make`, `cargo`, `np	unrecorded	-
 NSA-V0-012	docs/specs/native-shell-affected-test-v0.md	When the source universe holds source text of another language Corvint plans (an	unrecorded	-
+NSA-V0-820	docs/specs/native-shell-affected-test-v0.md	(proposed 2026-12-25; V1-5839; delivery experimental; `NSA-V0-820` to `NSA-V0-82	unrecorded	-
+NSA-V0-821	docs/specs/native-shell-affected-test-v0.md	A command substitution in the quoted subscript of an assigned value, or of an op	unrecorded	-
+NSA-V0-822	docs/specs/native-shell-affected-test-v0.md	When a command starts with an expansion that may leave no word, the plugin MUST	unrecorded	-
+NSA-V0-823	docs/specs/native-shell-affected-test-v0.md	A command word whose expansion the file gives `.`, `source`, `eval`, `trap` or `	unrecorded	-
+NSA-V0-824	docs/specs/native-shell-affected-test-v0.md	A command string or here-document in which an expansion of the shell that builds	unrecorded	-
+NSA-V0-825	docs/specs/native-shell-affected-test-v0.md	A shell that reads its script from a pipe (`|` or `|&`) MUST have that text read	unrecorded	-
+NSA-V0-826	docs/specs/native-shell-affected-test-v0.md	A script operand that ends in expansions after a shell suffix (`bash x.sh$x`) MU	unrecorded	-
+NSA-V0-827	docs/specs/native-shell-affected-test-v0.md	The file MUST hold where shells disagree on what runs: a `$'...'` with an escape	unrecorded	-
 NSA-V0-013	docs/specs/native-shell-affected-test-v0.md	Neither plugin may execute repository code, a compiler, a shell or a package man	unrecorded	-
 NSA-V0-014	docs/specs/native-shell-affected-test-v0.md	Units, paths, imports, path tokens and frontier reasons MUST be sorted and uniqu	unrecorded	-
 NSA-V0-015	docs/specs/native-shell-affected-test-v0.md	Both plugins MUST pass the shared seam conformance suite (`core <- mid <- leaf`	unrecorded	-
