@@ -83,7 +83,8 @@ func TestLostAndUnprovenTests_FIH_V1_005_006_010(t *testing.T) {
 	}{
 		// A runner that stops at the first failure reports the rest nowhere.
 		{"lost with the fault", []int{0, 1, 2}, Pass, Pass, absent, true, false, faultError, nil, "have no result"},
-		{"lost with the fault, new since the pin", []int{1}, absent, Pass, absent, true, false, faultError, nil, "have no result"},
+		{"lost with the fault, new since the pin", []int{0, 1, 2}, absent, Pass, absent, true, false, faultError, nil, "have no result"},
+		{"lost with the fault, new since the pin, nothing fails", []int{0, 2}, absent, Pass, absent, false, false, faultError, nil, "have no result"},
 		{"removed by the change", []int{1, 2}, Pass, absent, absent, true, false, faultKilled, nil, ""},
 		// The pin does not say what a test does at the case head.
 		{"absent at the pin", []int{0, 1, 2}, absent, Pass, Fail, true, false, faultKilled, []string{gone}, ""},

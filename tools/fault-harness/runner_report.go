@@ -3,6 +3,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
@@ -24,9 +25,11 @@ const maxReport = 64 << 20
 
 // runForReport runs argv in root and returns the report it wrote and its exit
 // status, 0 or 1. Everything else is an error: the harness stopped the run,
-// the command did not start, it exited with another status (a crash or a
-// usage error), or it wrote no report.
-func runForReport(ctx context.Context, runner, root string, timeout time.Duration, report string, argv []string) ([]byte, int, error) {
+// the command did not start, it exited with another status (a crash, a usage
+// error or a failure status the project configures), or it wrote no report.
+// With another status, reported says whether the report shows that a test ran:
+// the outcomes it lacks are then lost, not absent.
+func runForReport(ctx context.Context, runner, root string, timeout time.Duration, report string, argv []string, reported func([]byte) bool) ([]byte, int, error) {
 	out, err := command(ctx, root, timeout, argv...)
 	if stopped(ctx, err) {
 		return nil, 0, fmt.Errorf("%s stopped by the harness: %w", runner, err)
@@ -40,14 +43,45 @@ func runForReport(ctx context.Context, runner, root string, timeout time.Duratio
 	default:
 		return nil, 0, fmt.Errorf("%s did not run: %w", runner, err)
 	}
+	data, err := readReport(report)
 	if exit != 0 && exit != 1 {
-		return nil, 0, fmt.Errorf("%s exited %d, which is not a test outcome: %s", runner, exit, tail(out))
+		status := fmt.Errorf("%s exited %d, which is not a test outcome: %s", runner, exit, tail(out))
+		if errors.Is(err, errLostOutcomes) || err == nil && reported(data) {
+			return nil, 0, lostOutcomes("%w", status)
+		}
+		return nil, 0, status
 	}
-	data, err := boundedRead(report, maxReport)
 	if err != nil {
 		return nil, 0, fmt.Errorf("%s exited %d and wrote no readable report: %w: %s", runner, exit, err, tail(out))
 	}
 	return data, exit, nil
+}
+
+// readReport reads the report a runner wrote. One that is there but passes the
+// bound or cannot be read holds outcomes the harness does not know.
+func readReport(report string) ([]byte, error) {
+	data, err := boundedRead(report, maxReport)
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return nil, lostOutcomes("%w", err)
+	}
+	return data, err
+}
+
+// rubyReported reports whether an RSpec or Minitest report shows that a test
+// ran. A report that is not whole cannot say that none did, nor can one with an
+// error outside the examples: RSpec then runs none of them.
+func rubyReported(data []byte) bool {
+	var report struct {
+		Examples []json.RawMessage `json:"examples"` // RSpec
+		Tests    []json.RawMessage `json:"tests"`    // Minitest
+		Summary  struct {
+			Outside int `json:"errors_outside_of_examples_count"`
+		} `json:"summary"`
+	}
+	if err := json.Unmarshal(data, &report); err != nil {
+		return len(data) != 0
+	}
+	return len(report.Examples)+len(report.Tests)+report.Summary.Outside != 0
 }
 
 // checkExit refuses an exit status the reported outcomes do not explain, such
