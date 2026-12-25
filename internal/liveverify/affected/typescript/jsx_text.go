@@ -27,6 +27,7 @@ type jsxTextRun struct {
 	last     byte
 	elements [][2]int // merged ranges between the first `<name` and the last `</name`
 	read     bool
+	position jsxPosition // what a `>` ended (TJAA-V0-1191)
 }
 
 // inElement reports whether the token whose content starts at offset lies between an opening tag
@@ -97,16 +98,23 @@ func jsxElements(body string) [][2]int {
 
 // hidesCode reports whether body[start:end], the content of one token, may be JSX text that holds
 // code. delimited says that a closing delimiter follows it, as it does after everything but a line
-// comment. Tokens must be asked about in source order. When it reports false, either the token
+// comment. Tokens must be asked about in source order. A token after a `>` that ends type arguments
+// or an arrow starts in code (TJAA-V0-1191). When it reports false, either the token
 // cannot start in JSX text or both readings agree: nothing in it loads or names a file, and the
 // lexer stands at the same place after it.
 func (run *jsxTextRun) hidesCode(start, end int, delimited bool) bool {
+	if run.position.body == "" {
+		run.position.body = run.body
+	}
 	for ; run.at < start; run.at++ {
 		if c := run.body[run.at]; c == '<' || c == '>' || c == '{' || c == '}' {
 			run.last = c
 		}
+		run.position.read(run.at, start)
 	}
-	return (run.last == '>' || run.last == '}') && jsxTextHoldsCode(run.body[start:end], delimited) && run.inElement(start)
+	proven := run.position.proven
+	run.position.token(start, end)
+	return !proven && (run.last == '>' || run.last == '}') && jsxTextHoldsCode(run.body[start:end], delimited) && run.inElement(start)
 }
 
 // jsxTextHoldsCode reports whether text, which starts in JSX text, may hold code whose loss

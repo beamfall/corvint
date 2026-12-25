@@ -1,0 +1,214 @@
+// SPDX-License-Identifier: Apache-2.0
+package typescript
+
+import (
+	"regexp"
+	"strings"
+)
+
+// jsxPosition follows the tags, type arguments and braces of a source that may hold JSX, to prove
+// that a `>` ends type arguments or an arrow and so starts no JSX text (TJAA-V0-1191). It is no
+// parser: it reads the code between the tokens of the comment scan, and the first thing it cannot
+// place makes it lost for the rest of the source. Then no `>` is proven, and the rule of
+// AFP-V0-905 stands alone.
+type jsxPosition struct {
+	body   string
+	open   []jsxFrame // innermost last
+	lost   bool
+	proven bool // the last of `<`, `>`, `{` and `}` read is a `>` that starts no JSX text
+	after  int  // the end of the last token's content, which is not read
+	resume int  // the offset after that token's own closing delimiter
+}
+
+type jsxFrame struct {
+	kind  byte   // one of the frame constants
+	name  string // the element name of a frameElement
+	at    int    // the offset of the `<` of a frameTag
+	ended bool   // a frameTag has the slash of `/>`
+}
+
+const (
+	frameBrace   = '{'
+	frameTypes   = 't' // type arguments, or a less-than operator: no tag either way
+	frameTag     = '<' // a tag, or a `<` that may open one
+	frameElement = 'e' // an element whose closing tag is to come: JSX text and containers
+)
+
+// regexLineWindow bounds how far slash looks along a line, so that a line of many divisions takes
+// time linear in its length.
+const regexLineWindow = 1024
+
+// typeParameterList is a `<` that opens the parameters of a generic arrow (`<T,>(x: T) => x`): a
+// tag holds no comma after its name.
+var typeParameterList = regexp.MustCompile(`^<[ \t]*[A-Za-z_$][\w$]*[ \t]*,`)
+
+func (p *jsxPosition) lose() { p.lost, p.proven, p.open = true, false, nil }
+
+func (p *jsxPosition) top() byte {
+	if len(p.open) == 0 {
+		return 0
+	}
+	return p.open[len(p.open)-1].kind
+}
+
+func (p *jsxPosition) push(frame jsxFrame) { p.open = append(p.open, frame) }
+
+func (p *jsxPosition) pop() jsxFrame {
+	frame := p.open[len(p.open)-1]
+	p.open = p.open[:len(p.open)-1]
+	return frame
+}
+
+// dropAngles closes the less-than operators that no `>` closed.
+func (p *jsxPosition) dropAngles() {
+	for p.top() == frameTypes || p.top() == frameTag {
+		p.pop()
+	}
+}
+
+// token records that the comment scan reads body[start:end] as the content of one token. Outside
+// JSX text it is one. In JSX text it is text, which is the same thing unless it holds a tag, a
+// container or a byte JSX text cannot hold.
+func (p *jsxPosition) token(start, end int) {
+	if !p.lost && p.top() == frameElement && strings.ContainsAny(p.body[start:end], "<>{}") {
+		p.lose()
+	}
+	p.after, p.resume = end, end
+	if strings.HasPrefix(p.body[end:], "*/") {
+		p.resume += len("*/")
+	} else if end < len(p.body) && p.body[end] != '$' {
+		p.resume++ // a quote, a backtick or a slash; a `${` is read, and a line comment ends in no byte read here
+	}
+}
+
+// read reads one byte of code or JSX text. next is where the content of the next token starts.
+func (p *jsxPosition) read(at, next int) {
+	if p.lost || at < p.after {
+		return
+	}
+	c := p.body[at]
+	if c == '<' || c == '>' || c == '{' || c == '}' {
+		p.proven = false
+	}
+	switch c {
+	case '<':
+		p.less(at)
+	case '>':
+		p.greater(at)
+	case '{':
+		p.push(jsxFrame{kind: frameBrace})
+	case '}':
+		p.dropAngles()
+		if p.top() != frameBrace {
+			p.lose()
+			return
+		}
+		p.pop()
+	case ';':
+		p.dropAngles() // no tag and no type argument holds one outside braces
+	case '/':
+		opener := next - 1
+		if opener > 0 && (p.body[opener] == '*' || p.body[opener] == '/' && p.body[opener-1] == '/') {
+			opener--
+		}
+		if at >= p.resume && at < opener {
+			p.slash(at)
+		}
+	}
+}
+
+func (p *jsxPosition) less(at int) {
+	switch {
+	case strings.HasPrefix(p.body[at:], "<!"):
+		p.lose() // an HTML-like comment of a script
+	case p.top() != frameElement && (operandBefore(p.body, at) || typeParameterList.MatchString(p.body[at:])):
+		p.push(jsxFrame{kind: frameTypes})
+	default:
+		p.push(jsxFrame{kind: frameTag, at: at})
+	}
+}
+
+func (p *jsxPosition) greater(at int) {
+	arrow := at > 0 && p.body[at-1] == '='
+	switch p.top() {
+	case frameElement:
+		p.lose() // JSX text holds no `>`
+	case frameTag:
+		if arrow {
+			p.lose()
+			return
+		}
+		p.endTag(p.pop(), at)
+	case frameTypes:
+		if p.proven = true; !arrow {
+			p.pop()
+		}
+	default:
+		p.proven = arrow
+	}
+}
+
+// endTag reads the `>` at the end of the tag that opened at tag.at.
+func (p *jsxPosition) endTag(tag jsxFrame, at int) {
+	head := strings.TrimLeft(p.body[tag.at+1:at], " \t\r\n")
+	if name, closing := strings.CutPrefix(head, "/"); closing {
+		if p.top() != frameElement || p.pop().name != strings.Trim(name, " \t\r\n") {
+			p.lose()
+		}
+		return
+	}
+	if tag.ended {
+		return
+	}
+	if end := strings.IndexAny(head, " \t\r\n/<{"); end >= 0 {
+		head = head[:end]
+	}
+	p.push(jsxFrame{kind: frameElement, name: head})
+}
+
+// slash reads a slash that starts no token: division, a tag's own slash, or a regular expression
+// the comment scan could not tell from division, whose braces and quotes are then not code.
+func (p *jsxPosition) slash(at int) {
+	switch p.top() {
+	case frameElement:
+		return
+	case frameTag:
+		tag := &p.open[len(p.open)-1]
+		if strings.TrimSpace(p.body[tag.at+1:at]) == "" {
+			if len(p.open) < 2 || p.open[len(p.open)-2].kind != frameElement {
+				p.lose() // a closing tag outside every element
+			}
+			return
+		}
+		before := strings.TrimRight(p.body[:at], " \t\r\n")
+		if strings.HasPrefix(strings.TrimLeft(p.body[at+1:], " \t\r\n"), ">") && !strings.HasSuffix(before, ")") {
+			tag.ended = true
+			return
+		}
+	}
+	if regex, ambiguous := regexStart(p.body, at); !regex && !ambiguous {
+		return
+	}
+	// The rest of the line reads the same as an expression and as division
+	// when it holds no bracket and no quote.
+	line := p.body[at+1 : min(at+1+regexLineWindow, len(p.body))]
+	if found := strings.IndexAny(line, "\r\n<>{}'\"`"); found >= 0 && line[found] != '\r' && line[found] != '\n' || found < 0 && len(line) == regexLineWindow {
+		p.lose()
+	}
+}
+
+// operandBefore reports whether the `<` at offset at follows, on its line, a word that ends an
+// operand or names a type, or a `]`. No tag can start there: the `<` opens type arguments or
+// compares. A keyword, and a line break where a statement may end, prove nothing.
+func operandBefore(body string, at int) bool {
+	prefix := strings.TrimRight(body[:at], " \t")
+	if strings.HasSuffix(prefix, "]") {
+		return true
+	}
+	start := len(prefix)
+	for start > 0 && isIdentifier(prefix[start-1]) {
+		start--
+	}
+	word := prefix[start:]
+	return word != "" && !regexKeywords[word] && (operandWords[word] || !slashKeywords[word])
+}

@@ -2032,6 +2032,18 @@ with its reason.
   `1181`); resolve only `.json` in `leafModules` (`1182`, `1183`); drop `vitest_membership.go`
   (`1184` to `1186`). `1187` goes with the last of the others. A cached unit gains the optional
   field `carriesReads`, so the graph cache profile is `/7`; no other persisted format changes.
+- `TJAA-V0-1191`: (proposed 2026-12-25; V1-5801; delivery experimental; amending `AFP-V0-905`) A token
+  MUST NOT count as one that may start in JSX text (`AFP-V0-905`) when the nearest of `<`, `>`, `{`
+  and `}` before it, outside other tokens, is a `>` proven to end type arguments, a comparison or an
+  arrow (`=>`) in code. The proof MUST follow tags, elements, braces and type arguments from the
+  start of the source. A `<` opens type arguments or compares only when it stands outside JSX text
+  and follows, on its line, a word that is no keyword or a `]`, or opens the parameters of a generic
+  arrow (`<T,>`). An arrow in JSX text proves nothing. From the first thing the reading cannot place,
+  no `>` is proven in the rest of the source: a brace or closing tag without its opening, a `>` in
+  JSX text, a token in JSX text that holds a tag or a container, and a slash that may open a regular
+  expression with a bracket or quote after it on its line. The other conditions of `AFP-V0-905` do
+  not change: a token after a `}`, after a tag, or after a string that ends in `>` still raises the
+  entry. Evidence: `jsx_position_v15801_test.go`. Rollback: drop `proven` in `hidesCode`.
 - `TJAA-V0-1188`: (accepted 2026-12-23 by the owner; V1-5844; delivery experimental) In a repository
   with a Vitest config or a `package.json` that names Vitest, the adapter MUST read each text that
   names `vitest`, or names a package script that reaches it, against the closed grammar and the file
@@ -2730,6 +2742,7 @@ persisted; run-identity documents carrying `corvint-test-closure/0` digests are 
 | `TJAA-V0-1184`, `TJAA-V0-1185` (V1-5801) | `TestStoryLeftOutByVitestIsAModule_TJAAV01185` in `module_kinds_v15801_test.go`; `readVitestMembership`, `leavesOut`, `storyOnly` in `vitest_membership.go` | proposed |
 | `TJAA-V0-1186` (V1-5801) | `TestPlaywrightDirectoryOwnsItsFiles_TJAAV01186` in `module_kinds_v15801_test.go`; `playwrightSoleTestDir`, `playwrightNoMatcherOwns`, `withoutVitest` in `vitest_membership.go` | proposed |
 | `TJAA-V0-1187` (V1-5801) | `TestReadsThroughNamingModuleStaySelected_TJAAV01187` in `module_kinds_v15801_test.go`; `carryLazyReads` in `typescript.go`; `testlessReaderUsers` in `internal/liveverify/affected/readers.go` | proposed |
+| `TJAA-V0-1191` (V1-5801) | `TestTokenAfterTypeArgumentsOrArrow_TJAAV01191`, `TestJSXTextBesideTypeArgumentsKeepsTheEntry_TJAAV01191`, `TestOperandBefore_TJAAV01191` in `jsx_position_v15801_test.go`; `jsxPosition` in `jsx_position.go`; `hidesCode` in `jsx_text.go` | proposed |
 | `TJAA-V0-871` (V1-3612) | `TestJSXQuoteAfterLessThanIsALiteral_V13612` in `jsx_less_than_v13612_test.go` (a quoted type argument and a comparison after `<` build the edge; a quote after `>` in JSX text still raises `typescript:unparsed-source`) | experimental |
 | `TJAA-V0-622` (V1-5183) | `TestJSONModulePathsAreCandidateReads_TJAA_V0_622` in `json_module_tokens_test.go` (valid, invalid and escaped-slash config modules select the importing test for the fixture they name and not for a sibling); `jsonModuleTokens`, `mergeDataTokens`; the beamfall-web-data oracle case is recorded in `docs/build-log/2026-11-09-affprec2.md` as NOT_RUN on this host | experimental |
 | independent real-repository recall | 2026-08-29 build-log evidence | observed |
