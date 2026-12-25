@@ -408,6 +408,25 @@ func (h *harness) checkNothingLost(ctx context.Context, root, head string, base 
 	return lostOutcomes("%d test(s) that pass without the fault have no result, first %s", len(ids), ids[0])
 }
 
+// checkAgainstHead refuses a whole faulted run that lacks a test the clean head
+// passes. One whole run of the head decides it, unless a test is absent: a test
+// whose name changes from run to run always is, so three runs must then agree.
+func (h *harness) checkAgainstHead(ctx context.Context, root, head string, run RunResult) error {
+	suite, err := h.cleanSuite(ctx, root, head)
+	if err != nil {
+		return err
+	}
+	lost := h.checkNothingLost(ctx, root, head, baselineRuns{SHA: head, Runs: []RunResult{suite}}, run)
+	if lost == nil {
+		return nil
+	}
+	clean, err := h.cleanRuns(ctx, root, head, nil)
+	if err != nil {
+		return err
+	}
+	return h.checkNothingLost(ctx, root, head, baselineRuns{SHA: head, Runs: clean}, run)
+}
+
 // failingEntries names the tests that failed in run and that a rerun can still
 // confirm as kills: those that passed every baseline run and, when the baseline
 // ran another commit than head, every other one too.
@@ -429,6 +448,19 @@ func (h *harness) failingEntries(base baselineRuns, head string, run RunResult) 
 	}
 	slices.SortFunc(out, func(a, b planEntry) int { return strings.Compare(a.Unit, b.Unit) })
 	return out
+}
+
+// unselectedFailure names a test that failed in run, that a rerun could confirm
+// as a kill (failingEntries) and that plan does not select, or "".
+func (h *harness) unselectedFailure(base baselineRuns, head string, run RunResult, plan []planEntry) string {
+	for _, e := range h.failingEntries(base, head, run) {
+		for _, name := range e.Run {
+			if id := e.Unit + "#" + name; !selects(plan, id) {
+				return id
+			}
+		}
+	}
+	return ""
 }
 
 // runCase clones the source at the case head, measures the baseline
@@ -525,6 +557,7 @@ func (h *harness) runFault(ctx context.Context, root string, c harnessCase, f fa
 	}
 	fr.Planned = true
 	var faulted []RunResult
+	var whole []bool      // by faulted run: it ran the whole suite
 	var rerun []planEntry // nil runs the whole suite
 	for i := 0; i < confirmRuns; i++ {
 		run, err := h.cfg.Adapter.Run(ctx, root, rerun)
@@ -544,6 +577,17 @@ func (h *harness) runFault(ctx context.Context, root string, c harnessCase, f fa
 			if stopped(ctx, err) || errors.Is(err, errLostOutcomes) {
 				return fail(fmt.Errorf("faulted run %d: %w", i+1, err))
 			}
+			// So is one after a test the plan leaves out failed, in an earlier
+			// run or in another Go package: dropping it would hide the miss.
+			reported := slices.Clone(faulted)
+			if partial := (*brokenPackages)(nil); errors.As(err, &partial) {
+				reported = append(reported, partial.Reported)
+			}
+			for _, r := range reported {
+				if id := h.unselectedFailure(base, c.HeadSHA, r, fr.Plan); id != "" && fr.PlanKind != "UNKNOWN" {
+					return fail(fmt.Errorf("faulted run %d broke, but test %s, which the plan does not select, failed: %w", i+1, id, err))
+				}
+			}
 			// A fault-induced build failure or crash, including the
 			// runner's own test timeout panic, is not counted (G3,
 			// AEO-V0-004): it joins the dropped count.
@@ -555,7 +599,7 @@ func (h *harness) runFault(ctx context.Context, root string, c harnessCase, f fa
 				return fail(fmt.Errorf("faulted run %d: %w", i+1, err))
 			}
 		}
-		faulted = append(faulted, run)
+		faulted, whole = append(faulted, run), append(whole, rerun == nil)
 		if i > 0 {
 			continue
 		}
@@ -568,6 +612,13 @@ func (h *harness) runFault(ctx context.Context, root string, c harnessCase, f fa
 			fr.PlanKind = planKind(p, fr.Plan, faulted)
 		}
 		if h.cfg.ConfirmFailingOnly {
+			if base.SHA != c.HeadSHA {
+				// The reruns below never run the whole suite again, so this is
+				// where a test the pin lacks is found missing.
+				if err := h.checkAgainstHead(ctx, root, c.HeadSHA, run); err != nil {
+					return fail(fmt.Errorf("faulted run %d: %w", i+1, err))
+				}
+			}
 			if rerun = h.failingEntries(base, c.HeadSHA, run); len(rerun) == 0 {
 				break
 			}
@@ -592,6 +643,9 @@ func (h *harness) runFault(ctx context.Context, root string, c harnessCase, f fa
 		if rerun == nil {
 			// These runs also show the tests the baseline's commit lacks.
 			for i, run := range faulted {
+				if !whole[i] {
+					continue
+				}
 				if err := h.checkNothingLost(ctx, root, c.HeadSHA, baselineRuns{SHA: c.HeadSHA, Runs: clean}, run); err != nil {
 					return fail(fmt.Errorf("faulted run %d: %w", i+1, err))
 				}
