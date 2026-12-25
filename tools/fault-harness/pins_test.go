@@ -325,7 +325,8 @@ func TestOneBaselinePerPin_FIH_V1_010(t *testing.T) {
 		{runConfig{}, 12, 12, 0},
 		// Each head other than the pin adds three runs without the fault.
 		{runConfig{PinSHA: pin}, 15, 15, 1},
-		{runConfig{PinSHA: pin, ConfirmFailingOnly: true}, 15, 5, 1},
+		// So do reruns of the failing tests, and one whole run of the clean head.
+		{runConfig{PinSHA: pin, ConfirmFailingOnly: true}, 17, 7, 1},
 	} {
 		a, h, cases := run(tc.cfg, killed)
 		whole := 0
@@ -347,9 +348,9 @@ func TestOneBaselinePerPin_FIH_V1_010(t *testing.T) {
 		}
 	}
 	cheap := runConfig{PinSHA: pin, ConfirmFailingOnly: true}
-	// A fault no test catches costs one run.
+	// A fault no test catches costs one run, and its head one without the fault.
 	a, _, cases := run(cheap, func(string, []planEntry) (RunResult, error) { return RunResult{value: Pass}, nil })
-	if len(a.runs) != 3+2 || cases[0].Faults[0].Status != faultNoKill {
+	if len(a.runs) != 3+2*2 || cases[0].Faults[0].Status != faultNoKill {
 		t.Errorf("no kill: %d runs, %+v", len(a.runs), cases[0].Faults[0])
 	}
 	// A rerun of the failing tests alone that gives no outcome falls back to

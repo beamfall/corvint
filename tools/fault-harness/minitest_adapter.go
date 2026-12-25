@@ -154,7 +154,7 @@ func (a minitestAdapter) runFile(ctx context.Context, root, unit, file string, n
 		}
 	}
 	report := filepath.Join(dir, plan.ReportPaths[0])
-	data, exit, err := runForReport(ctx, testid.Minitest, root, a.timeout, report, append(slices.Clone(a.ruby), plan.Argv...))
+	data, exit, err := runForReport(ctx, testid.Minitest, root, a.timeout, report, append(slices.Clone(a.ruby), plan.Argv...), rubyReported)
 	if err != nil {
 		return nil, err
 	}

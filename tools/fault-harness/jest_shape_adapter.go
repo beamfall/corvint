@@ -97,7 +97,7 @@ func (a jestShapeAdapter) Run(ctx context.Context, root string, entries []planEn
 	if err != nil {
 		return nil, err
 	}
-	data, exit, err := runForReport(ctx, a.runner, root, a.timeout, request.Report, call.Argv)
+	data, exit, err := runForReport(ctx, a.runner, root, a.timeout, request.Report, call.Argv, jestReported)
 	if err != nil {
 		return nil, err
 	}
@@ -169,6 +169,25 @@ func (a jestShapeAdapter) outcomes(run contract.Run, selected []string, skipped 
 		return nil, fmt.Errorf("%s reported no test", a.runner)
 	}
 	return result, nil
+}
+
+// jestReported reports whether a report lists a test. One that is not whole
+// cannot say that none ran.
+func jestReported(data []byte) bool {
+	var report struct {
+		Files []struct {
+			Tests []json.RawMessage `json:"assertionResults"`
+		} `json:"testResults"`
+	}
+	if err := json.Unmarshal(data, &report); err != nil {
+		return len(data) != 0
+	}
+	for _, file := range report.Files {
+		if len(file.Tests) != 0 {
+			return true
+		}
+	}
+	return false
 }
 
 // checkComplete refuses a report that is not whole: no test files, or another

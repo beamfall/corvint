@@ -431,6 +431,19 @@ func (h *harness) failingEntries(base baselineRuns, head string, run RunResult) 
 	return out
 }
 
+// unselectedFailure names a test that failed in run, that a rerun could confirm
+// as a kill (failingEntries) and that plan does not select, or "".
+func (h *harness) unselectedFailure(base baselineRuns, head string, run RunResult, plan []planEntry) string {
+	for _, e := range h.failingEntries(base, head, run) {
+		for _, name := range e.Run {
+			if id := e.Unit + "#" + name; !selects(plan, id) {
+				return id
+			}
+		}
+	}
+	return ""
+}
+
 // runCase clones the source at the case head, measures the baseline
 // once, then puts each fault in and confirms kills and misses. The clone is
 // removed afterwards; the source is never written.
@@ -544,6 +557,14 @@ func (h *harness) runFault(ctx context.Context, root string, c harnessCase, f fa
 			if stopped(ctx, err) || errors.Is(err, errLostOutcomes) {
 				return fail(fmt.Errorf("faulted run %d: %w", i+1, err))
 			}
+			// So is a run in which a Go package broke while a test the plan
+			// leaves out failed in another one: dropping it would hide the miss.
+			var partial *brokenPackages
+			if errors.As(err, &partial) && fr.PlanKind != "UNKNOWN" {
+				if id := h.unselectedFailure(base, c.HeadSHA, partial.Reported, fr.Plan); id != "" {
+					return fail(fmt.Errorf("faulted run %d: test %s, which the plan does not select, failed beside a package that broke: %w", i+1, id, err))
+				}
+			}
 			// A fault-induced build failure or crash, including the
 			// runner's own test timeout panic, is not counted (G3,
 			// AEO-V0-004): it joins the dropped count.
@@ -568,6 +589,17 @@ func (h *harness) runFault(ctx context.Context, root string, c harnessCase, f fa
 			fr.PlanKind = planKind(p, fr.Plan, faulted)
 		}
 		if h.cfg.ConfirmFailingOnly {
+			if base.SHA != c.HeadSHA {
+				// The reruns below never run the whole suite again, so this is
+				// where a test the pin lacks is found missing.
+				suite, err := h.cleanSuite(ctx, root, c.HeadSHA)
+				if err != nil {
+					return fail(err)
+				}
+				if err := h.checkNothingLost(ctx, root, c.HeadSHA, baselineRuns{SHA: c.HeadSHA, Runs: []RunResult{suite}}, run); err != nil {
+					return fail(fmt.Errorf("faulted run %d: %w", i+1, err))
+				}
+			}
 			if rerun = h.failingEntries(base, c.HeadSHA, run); len(rerun) == 0 {
 				break
 			}

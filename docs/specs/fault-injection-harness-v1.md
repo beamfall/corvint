@@ -220,9 +220,13 @@ runner's own test-timeout panic) is no kill and joins the dropped count. A whole
 some tests report and others are lost is a failed measurement instead: a file that does not load beside
 files that report, a report that counts tests it does not list, or no result for a test that passes
 without the fault (a runner that stops at the first failure, for example; a test the PR itself removed
-is not lost). A Go package that does not build or panics keeps the first rule, whatever other packages
-report. A faulted run stopped by
-cancellation, by the harness's own wall bound or with its process cleanup unproved is not
+is not lost), or an exit status that is no test outcome after some test reported (pytest 2 and 3, a
+configured failure status of RSpec or Jest). A Go package that does not build, panics or times out keeps
+the first rule beside packages that report, unless one of them reports the failure of a test the plan
+does not select: that is a failed measurement too, because dropping it would hide the miss (V1-5858).
+A faulted run stopped by
+cancellation, by the harness's own wall bound, past its output bound or with its process cleanup
+unproved is not
 fault-induced: the fault is `ERROR`, the case a failed measurement and the verdict `INVALID`. A
 command whose cleanup is unproved after its wall bound fired keeps both marks. A clone checkout or
 rev-parse stopped the same way is a failed measurement, not `pin-unavailable`, and returns an
@@ -238,7 +242,10 @@ the unfaulted head that break are an error too. Tests: `TestKillConfirmationAndM
 `TestStopError_FIH_V1_005`, `TestCloneStopped_FIH_V1_005_008_014`,
 `TestInventedKill_FIH_V1_005_010`, `TestLostAndUnprovenTests_FIH_V1_005_006_010`,
 `TestCleanRunBreaks_FIH_V1_005_010`, `TestOneFileDoesNotLoad_FIH_V1_005_008`,
-`TestNoEarlyStop_FIH_V1_005_008`, `TestRealNodeRunners_FIH_V1_005_008` (needs Vitest or Jest on the host).
+`TestNoEarlyStop_FIH_V1_005_008`, `TestRealNodeRunners_FIH_V1_005_008` (needs Vitest or Jest on the host),
+`TestGoPackageBreaksBesideOthers_FIH_V1_005_006`, `TestGoCommandEndsEarly_FIH_V1_005`,
+`TestOtherExitStatus_FIH_V1_005_008`, `TestPytestStoppedByHarness_FIH_V1_005`,
+`TestRealPytestStopsEarly_FIH_V1_005_008` (needs pytest on the host).
 
 - `FIH-V1-006`: (accepted automatically under G14, decision 0596; V1-5405) A miss blocks
 
@@ -411,10 +418,10 @@ takes one baseline at the repository pin instead of one per PR head; 2 also conf
 rerunning only the tests that failed in the first faulted run. The default is 0, and the results
 record N. Both need the clean-head check of FIH-V1-005. With measure 1 alone that check is three
 whole-suite runs per head with a kill, so it saves nothing on a head that is not the pin; with both
-measures it is three runs of the failing tests per fault with a kill. A test that is absent or not
-clean at the pin is a kill only by those runs (FIH-V1-005). Not noticed with a measure: a test the PR
-adds that disappears with the fault, under measure 2 always, under measure 1 when the fault has no
-other kill. The third measure is a matter of scheduling, not of the harness. Neither cost-check step
+measures it is three runs of the failing tests per fault with a kill, and one whole-suite run per head,
+with which measure 2 compares the first faulted run (V1-5857). A test that is absent or not
+clean at the pin is a kill only by those runs (FIH-V1-005). Not noticed: under measure 1, a test
+the PR adds that disappears with the fault, when the fault has no other kill. The third measure is a matter of scheduling, not of the harness. Neither cost-check step
 has run (task 6), and the held-out part of the projection is NOT_OBSERVED until the draw. Tests:
 `TestCostMeasures_FIH_V1_009_010`, `TestOneBaselinePerPin_FIH_V1_010`,
 `TestInventedKill_FIH_V1_005_010`, `TestLostAndUnprovenTests_FIH_V1_005_006_010`,
@@ -543,8 +550,8 @@ proven` until it does. Test: `TestVerdictGranularity_FIH_V1_015`.
 | FIH-V1-002 | 4, 7 | `tools/fault-harness/prereg.go`, `seal.go`, `verdict.go`, `candidates.go`, `noncode.go`, `revert-rule.json` | `TestOwnedByRunner_FIH_V1_002`, `TestObserveReverts_FIH_V1_002`, `TestNonCodeCategories_FIH_V1_002`, `TestNonCodeEdits_FIH_V1_002`, `TestGenerateNonCode_FIH_V1_002`, `TestRevertRule_FIH_V1_002`, `TestSeal_FIH_V1_002_014`, `TestVerdictCountsAndSentence_FIH_V1_007_014`, `TestVerdictBoundToSeal_FIH_V1_002_007_014`, `TestVerdictFailClosed_FIH_V1_004_014` |
 | FIH-V1-003 | 3 | `tools/fault-harness/faults.go` | `TestChangedLineSites_FIH_V1_003`, `TestFaultsOnChangedLinesInGit_FIH_V1_003` |
 | FIH-V1-004 | 5 | `tools/fault-harness/baseline.go`, `run.go`, `verdict.go` | `TestBaselineQuarantine_FIH_V1_004`, `TestRunSealedSet_FIH_V1_004_005_006`, `TestVerdictFailClosed_FIH_V1_004_014` |
-| FIH-V1-005 | 3 | `tools/fault-harness/run.go`, `adapter.go`, `exec.go` | `TestKillConfirmationAndMiss_FIH_V1_005_006`, `TestGoOutcomesFailClosed_FIH_V1_005`, `TestFaultedRunStopped_FIH_V1_005_014`, `TestStopError_FIH_V1_005`, `TestCloneStopped_FIH_V1_005_008_014`, `TestInventedKill_FIH_V1_005_010`, `TestLostAndUnprovenTests_FIH_V1_005_006_010`, `TestCleanRunBreaks_FIH_V1_005_010`, `TestOneFileDoesNotLoad_FIH_V1_005_008`, `TestNoEarlyStop_FIH_V1_005_008`, `TestRealNodeRunners_FIH_V1_005_008` |
-| FIH-V1-006 | 3 | `tools/fault-harness/run.go`, `internal/testid/legacy.go`, `internal/liveverify/affected/python/python.go` | `TestKillConfirmationAndMiss_FIH_V1_005_006`, `TestGoParityWithOracle_FIH_V1_011`, `TestPlanEntriesOfRealUnits_FIH_V1_006_008`, `TestPlanEntriesRefuse_FIH_V1_006`, `TestUnknownRunnerFiles_FIH_V1_006`, `TestUnitWithoutTests_FIH_V1_006`, `TestLostAndUnprovenTests_FIH_V1_005_006_010`, `TestMinitestUnlistedFile_FIH_V1_006_008` |
+| FIH-V1-005 | 3 | `tools/fault-harness/run.go`, `adapter.go`, `exec.go` | `TestKillConfirmationAndMiss_FIH_V1_005_006`, `TestGoOutcomesFailClosed_FIH_V1_005`, `TestFaultedRunStopped_FIH_V1_005_014`, `TestStopError_FIH_V1_005`, `TestCloneStopped_FIH_V1_005_008_014`, `TestInventedKill_FIH_V1_005_010`, `TestLostAndUnprovenTests_FIH_V1_005_006_010`, `TestCleanRunBreaks_FIH_V1_005_010`, `TestOneFileDoesNotLoad_FIH_V1_005_008`, `TestNoEarlyStop_FIH_V1_005_008`, `TestRealNodeRunners_FIH_V1_005_008`, `TestGoPackageBreaksBesideOthers_FIH_V1_005_006`, `TestGoCommandEndsEarly_FIH_V1_005`, `TestOtherExitStatus_FIH_V1_005_008`, `TestPytestStoppedByHarness_FIH_V1_005`, `TestRealPytestStopsEarly_FIH_V1_005_008` |
+| FIH-V1-006 | 3 | `tools/fault-harness/run.go`, `internal/testid/legacy.go`, `internal/liveverify/affected/python/python.go` | `TestKillConfirmationAndMiss_FIH_V1_005_006`, `TestGoParityWithOracle_FIH_V1_011`, `TestPlanEntriesOfRealUnits_FIH_V1_006_008`, `TestPlanEntriesRefuse_FIH_V1_006`, `TestUnknownRunnerFiles_FIH_V1_006`, `TestUnitWithoutTests_FIH_V1_006`, `TestLostAndUnprovenTests_FIH_V1_005_006_010`, `TestMinitestUnlistedFile_FIH_V1_006_008`, `TestGoPackageBreaksBesideOthers_FIH_V1_005_006` |
 | FIH-V1-007 | 7 | `tools/fault-harness/verdict.go`, `cmds.go`, `seal.go` | `TestVerdictCountsAndSentence_FIH_V1_007_014`, `TestVerdictCommand_FIH_V1_007`, `TestVerdictBoundToSeal_FIH_V1_002_007_014`, `TestRunSealedSet_FIH_V1_004_005_006` |
 | FIH-V1-008 | 6 | `tools/fault-harness/adapter.go` (Go), `tools/fault-harness/pytest_adapter.go` (pytest, PYR-V1-010), `jest_shape_adapter.go`, `rspec_adapter.go`, `minitest_adapter.go`, `runner_report.go` | `TestAdapterContract_FIH_V1_008`, `TestCloneStopped_FIH_V1_005_008_014`, `TestPYRV1010PytestHarnessAdapter`, `TestPlanEntriesOfRealUnits_FIH_V1_006_008`, `TestJestShapeAdapters_FIH_V1_008`, `TestRSpecAdapter_FIH_V1_008`, `TestMinitestAdapter_FIH_V1_008`, `TestAdapterUnitsMatchPlan_FIH_V1_006_008`, `TestOneFileDoesNotLoad_FIH_V1_005_008`, `TestNoEarlyStop_FIH_V1_005_008`, `TestUnexplainedLostTests_FIH_V1_008`, `TestMinitestUnlistedFile_FIH_V1_006_008`, `TestRealNodeRunners_FIH_V1_005_008`; Playwright not yet built |
 | FIH-V1-009 | 6 | `tools/fault-harness/pins.go`, `cmds.go` | `TestPinMismatch_FIH_V1_009`, `TestReportsVersion_FIH_V1_009`, `TestRunnerVersionCommands_FIH_V1_009`, `TestHeldOutNeedsManifest_FIH_V1_009`, `TestCostMeasures_FIH_V1_009_010`, `TestVersionsAskedWhereTheSuiteRuns_FIH_V1_009`, `TestResultsNameMinitestScope_FIH_V1_009` |

@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"os/exec"
 	"path"
 	"path/filepath"
@@ -60,6 +61,17 @@ func incomplete(reported RunResult, err error) error {
 	}
 	return lostOutcomes("%w", err)
 }
+
+// brokenPackages is the error of a Go run in which a package did not build,
+// panicked or timed out. Reported holds what the packages that finished said, so
+// a kill among them is not lost with the broken one (FIH-V1-005, FIH-V1-006).
+type brokenPackages struct {
+	Reported RunResult
+	Err      error
+}
+
+func (b *brokenPackages) Error() string { return b.Err.Error() }
+func (b *brokenPackages) Unwrap() error { return b.Err }
 
 // Outcome is one test's result in one run.
 type Outcome string
@@ -254,9 +266,15 @@ func (a goAdapter) Run(ctx context.Context, root string, entries []planEntry) (R
 			return nil, parseErr
 		}
 		if err != nil {
+			err = fmt.Errorf("go test did not finish with test outcomes: %w", err)
 			var exit *exec.ExitError
-			if !errors.As(err, &exit) || exit.ExitCode() != 1 || !slices.Contains(mapValues(got), Fail) {
-				return nil, fmt.Errorf("go test did not finish with test outcomes: %w", err)
+			if !errors.As(err, &exit) || exit.ExitCode() != 1 {
+				// `go test` exits 1 for every defect of a package, so the
+				// command itself ended early and the rest is lost.
+				return nil, incomplete(got, err)
+			}
+			if !slices.Contains(mapValues(got), Fail) {
+				return nil, err
 			}
 		}
 		for id, o := range got {
@@ -281,24 +299,30 @@ type goEvent struct{ Action, Package, Test, Output string }
 
 // goOutcomes parses `go test -json` output into top-level test outcomes. It
 // keeps AEO-V0-004's fail-closed rules: a timeout, a panic or a package that
-// fails with no failing test (a build failure) is an error, never a kill.
+// fails with no failing test (a build failure) is an error, never a kill. Such
+// an error is a brokenPackages when other packages finished.
 func goOutcomes(out []byte) (RunResult, error) {
 	result := RunResult{}
 	failedPackages := map[string]bool{}
 	failingUnits := map[string]bool{}
+	broken := map[string]error{} // by package: a timeout or a panic
 	for _, line := range bytes.Split(out, []byte("\n")) {
 		if len(line) == 0 || line[0] != '{' {
 			continue // admission diagnostics of a wrapper
 		}
 		var e goEvent
 		if json.Unmarshal(line, &e) != nil {
-			return nil, errors.New("malformed Go test event")
+			return nil, incomplete(result, errors.New("malformed Go test event"))
 		}
 		if e.Action == "output" && strings.Contains(e.Output, "panic: test timed out after ") {
-			return nil, errors.New("Go test timed out")
+			broken[e.Package] = errors.New("Go test timed out")
+			continue
 		}
 		if e.Action == "output" && strings.HasPrefix(e.Output, "panic: ") {
-			return nil, errors.New("Go test panicked")
+			if broken[e.Package] == nil {
+				broken[e.Package] = errors.New("Go test panicked")
+			}
+			continue
 		}
 		if e.Test == "" {
 			if e.Action == "fail" && e.Package != "" {
@@ -330,11 +354,21 @@ func goOutcomes(out []byte) (RunResult, error) {
 		}
 	}
 	for pkg := range failedPackages {
-		if !failingUnits["go:"+pkg] {
-			return nil, fmt.Errorf("Go package %s failed without a failing test", pkg)
+		if broken[pkg] == nil && !failingUnits["go:"+pkg] {
+			broken[pkg] = fmt.Errorf("Go package %s failed without a failing test", pkg)
 		}
 	}
-	return result, nil
+	if len(broken) == 0 {
+		return result, nil
+	}
+	maps.DeleteFunc(result, func(id string, _ Outcome) bool {
+		return broken[strings.TrimPrefix(testUnit(id), "go:")] != nil
+	})
+	err := broken[slices.Min(slices.Collect(maps.Keys(broken)))]
+	if len(result) == 0 {
+		return nil, err
+	}
+	return nil, &brokenPackages{Reported: result, Err: err}
 }
 
 // DependentUnits returns the Go test units whose test binary depends on a

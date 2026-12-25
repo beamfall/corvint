@@ -2,7 +2,9 @@
 package main
 
 import (
+	"bytes"
 	"context"
+	"encoding/xml"
 	"errors"
 	"fmt"
 	"os"
@@ -24,6 +26,9 @@ import (
 type pytestAdapter struct {
 	pytest  []string
 	timeout time.Duration
+	// command runs pytest; nil is the harness's own. Tests replace it to end
+	// a run in a way no real process does on demand.
+	command func(ctx context.Context, root string, timeout time.Duration, argv ...string) ([]byte, error)
 }
 
 func (pytestAdapter) Runner() string { return testid.Pytest }
@@ -65,7 +70,8 @@ func pytestSelection(entries []planEntry) ([]string, error) {
 // clean set of outcomes is an error: the harness stopped it, pytest exited
 // with a status that is not 0 or 1 (or 1 with nothing failing), the report
 // is missing or unreadable, a file did not collect, a test was reported
-// twice with different outcomes, or a selected test has no result.
+// twice with different outcomes, or a selected test has no result. When a test
+// did report, the error is lost outcomes.
 func (a pytestAdapter) Run(ctx context.Context, root string, entries []planEntry) (RunResult, error) {
 	dir, err := os.MkdirTemp("", "fault-harness-pytest-")
 	if err != nil {
@@ -88,8 +94,12 @@ func (a pytestAdapter) Run(ctx context.Context, root string, entries []planEntry
 		}
 		argv = append(argv, nodes...)
 	}
-	out, runErr := command(ctx, root, a.timeout+time.Minute, argv...)
-	if errors.Is(runErr, errWallTimeout) || ctx.Err() != nil {
+	run := a.command
+	if run == nil {
+		run = command
+	}
+	out, runErr := run(ctx, root, a.timeout+time.Minute, argv...)
+	if stopped(ctx, runErr) {
 		return nil, fmt.Errorf("pytest stopped by the harness: %w", runErr)
 	}
 	exit := 0
@@ -99,23 +109,26 @@ func (a pytestAdapter) Run(ctx context.Context, root string, entries []planEntry
 	case errors.As(runErr, &exitErr):
 		exit = exitErr.ExitCode()
 	default:
-		return nil, fmt.Errorf("pytest did not run: %v: %s", runErr, tail(out))
+		return nil, fmt.Errorf("pytest did not run: %w: %s", runErr, tail(out))
 	}
+	data, err := readReport(report)
 	if reason := contract.PytestExitReason(exit); reason != "" {
-		return nil, fmt.Errorf("pytest did not finish with test outcomes: %s", reason)
+		status := fmt.Errorf("pytest did not finish with test outcomes: %s", reason)
+		if errors.Is(err, errLostOutcomes) || err == nil && pytestReported(data) {
+			return nil, lostOutcomes("%w", status)
+		}
+		return nil, status
 	}
-	data, err := boundedRead(report, 64<<20)
 	if err != nil {
-		return nil, fmt.Errorf("pytest wrote no report: %v", err)
+		return nil, fmt.Errorf("pytest wrote no report: %w", err)
 	}
 	runner, _ := contract.For(testid.Pytest)
 	results, err := runner.Parse(contract.ParseRequest{Instance: pytestInstance, Report: data, Root: root})
 	if err != nil {
 		return nil, err
 	}
-	run := contract.Reconcile(selected, results)
-	if len(run.NotRun) != 0 {
-		return nil, fmt.Errorf("pytest reported no result for %d selected test(s), first %s", len(run.NotRun), run.NotRun[0])
+	if missing := contract.Reconcile(selected, results).NotRun; len(missing) != 0 {
+		return nil, fmt.Errorf("pytest reported no result for %d selected test(s), first %s", len(missing), missing[0])
 	}
 	result := RunResult{}
 	failing := false
@@ -153,6 +166,31 @@ func (a pytestAdapter) Run(ctx context.Context, root string, entries []planEntry
 		return nil, incomplete(result, errors.New("pytest exited 1 with no failing test"))
 	}
 	return result, nil
+}
+
+// pytestReported reports whether a JUnit report shows that a test ran. It reads
+// what it can of a report the contract refuses: after an internal error pytest
+// adds a testcase without a file, and an interrupted write ends early. Neither
+// that testcase nor a collector, whose classname is empty, is a test.
+func pytestReported(data []byte) bool {
+	reader := xml.NewDecoder(bytes.NewReader(data))
+	for {
+		token, err := reader.Token()
+		if err != nil {
+			return false
+		}
+		element, ok := token.(xml.StartElement)
+		if !ok || element.Name.Local != "testcase" {
+			continue
+		}
+		set := map[string]bool{}
+		for _, attribute := range element.Attr {
+			set[attribute.Name.Local] = attribute.Value != ""
+		}
+		if set["classname"] && set["file"] {
+			return true
+		}
+	}
 }
 
 // tail is the last line of out, for an error message.
