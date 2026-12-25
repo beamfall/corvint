@@ -2103,7 +2103,7 @@ func stripSource(body string, rejectAmbiguousJSXQuotes, rejectJSXText bool) (str
 	clean := []byte(body)
 	substitutions := []int{}
 	openedAt := []int{}
-	text := jsxTextRun{body: body}
+	text := jsxTextRun{body: body, clean: clean}
 	hides := func(start, end int, delimited bool) bool {
 		return rejectJSXText && text.hidesCode(start, end, delimited)
 	}
@@ -2206,6 +2206,9 @@ func stripSource(body string, rejectAmbiguousJSXQuotes, rejectJSXText bool) (str
 	}
 	if len(substitutions) != 0 {
 		return string(clean), sourceSyntaxError{openedAt[len(openedAt)-1]}
+	}
+	if at, unplaced := text.unplaced(); unplaced {
+		return string(clean), sourceSyntaxError{at}
 	}
 	return string(clean), nil
 }
