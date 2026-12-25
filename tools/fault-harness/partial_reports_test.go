@@ -72,7 +72,7 @@ func TestGoPackageBreaksBesideOthers_FIH_V1_005_006(t *testing.T) {
 // `go test` exits 1 for every defect of a package. With another status the
 // command itself ended early, so what it had not reported is lost.
 func TestGoCommandEndsEarly_FIH_V1_005(t *testing.T) {
-	for events, want := range map[string]string{string(goEvents("pass p TestA")): caseError, "": caseDropped} {
+	for events, want := range map[string]string{string(goEvents("pass p TestA")): caseError, string(goEvents("pass p TestA", "panic q boom", "fail q")): caseError, "": caseDropped} {
 		file := filepath.Join(t.TempDir(), "events")
 		if err := os.WriteFile(file, []byte(events), 0o600); err != nil {
 			t.Fatal(err)
@@ -105,6 +105,9 @@ func TestOtherExitStatus_FIH_V1_005_008(t *testing.T) {
 		{"interrupted before a test", wrap(""), "2", caseDropped},
 		{"interrupted in collection", wrap(collector), "2", caseDropped},
 		{"internal error before a test", wrap(internal), "3", caseDropped},
+		{"cut short, exit 1", `<testsuites><testsuite>` + passed + `<testca`, "1", caseError},
+		{"a testcase the contract refuses, exit 1", wrap(passed + internal), "1", caseError},
+		{"cut short before a test, exit 1", `<testsuites><testsui`, "1", caseDropped},
 		{"no report", "", "2", caseDropped},
 		{"no tests collected", wrap(""), "5", caseDropped},
 	} {
@@ -119,6 +122,8 @@ func TestOtherExitStatus_FIH_V1_005_008(t *testing.T) {
 		check(t, runner+" failure status", err, caseError)
 		_, _, err = s.run(failing[:len(failing)-1], "7", nil)
 		check(t, runner+" cut short", err, caseError)
+		_, _, err = s.run(failing[:len(failing)-1], "1", nil)
+		check(t, runner+" cut short, exit 1", err, caseError)
 		_, _, err = s.run(s.jestReport(jestFile{"src/a.test.ts", "failed", nil}), "7", nil)
 		check(t, runner+" no test reported", err, caseDropped)
 	}
@@ -148,6 +153,64 @@ func TestPytestStoppedByHarness_FIH_V1_005(t *testing.T) {
 		if got := caseOf(t, err); got != caseError {
 			t.Errorf("%v: case %s, want %s", mark, got, caseError)
 		}
+	}
+}
+
+// Measure 2 compares with one clean run of the head. A test whose name changes
+// from run to run is in none of the others, and must not stop the case.
+func TestUnstableNames_FIH_V1_005_010(t *testing.T) {
+	for _, measures := range []int{0, 1, 2} {
+		n := 0
+		c := scriptedCase(t, measures, nil, func(tree string, _ []planEntry) (RunResult, error) {
+			n++
+			o := Pass
+			if tree == "faulted" {
+				o = Fail
+			}
+			return RunResult{lostUnit + "#TestValue": o, fmt.Sprintf("%s#Test_%d", lostUnit, n): Pass}, nil
+		})
+		if c.Status != caseCounted {
+			t.Errorf("measures %d: case %s, %+v", measures, c.Status, c.Faults[0])
+		}
+	}
+}
+
+// A later faulted run that breaks does not take back what an earlier one said,
+// and a rerun of the failing tests is no whole run even when a later one is.
+func TestLaterFaultedRunBreaks_FIH_V1_005_006_010(t *testing.T) {
+	const value, gone, broken = lostUnit + "#TestValue", lostUnit + "/other#TestGone", "the tree does not build"
+	for _, measures := range []int{0, 1, 2} {
+		for failing, want := range map[string]string{gone: caseError, value: caseDropped} {
+			n := 0
+			c := scriptedCase(t, measures, nil, func(tree string, _ []planEntry) (RunResult, error) {
+				run := RunResult{value: Pass, gone: Pass}
+				if tree == "faulted" {
+					if n++; n > 1 {
+						return nil, errors.New(broken)
+					}
+					run[failing] = Fail
+				}
+				return run, nil
+			})
+			if c.Status != want || !strings.Contains(c.Faults[0].Detail, broken) {
+				t.Errorf("%s fails, measures %d: case %s, want %s: %+v", failing, measures, c.Status, want, c.Faults[0])
+			}
+		}
+	}
+	reruns := 0
+	c := scriptedCase(t, 2, nil, func(tree string, entries []planEntry) (RunResult, error) {
+		run := RunResult{value: Pass, gone: Pass}
+		if tree == "faulted" {
+			if run[value] = Fail; entries != nil {
+				if reruns++; reruns == 2 {
+					return nil, errors.New("does not run alone")
+				}
+			}
+		}
+		return run, nil
+	})
+	if c.Status != caseCounted {
+		t.Errorf("fallback in the third run: %s, %+v", c.Status, c.Faults[0])
 	}
 }
 

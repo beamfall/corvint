@@ -101,13 +101,21 @@ func (a jestShapeAdapter) Run(ctx context.Context, root string, entries []planEn
 	if err != nil {
 		return nil, err
 	}
+	// A report that lists a test, or is cut short, and cannot be read whole
+	// loses the outcomes it holds.
+	unread := func(err error) error {
+		if jestReported(data) {
+			return lostOutcomes("%w", err)
+		}
+		return err
+	}
 	skipped, err := a.checkComplete(data, root)
 	if err != nil {
-		return nil, err
+		return nil, unread(err)
 	}
 	parsed, err := runner.Parse(contract.ParseRequest{Instance: request.Instance, Report: data, Root: root})
 	if err != nil {
-		return nil, err
+		return nil, unread(err)
 	}
 	// Reconcile keeps the worst outcome of two tests with one title path, so
 	// a failure is never hidden behind a pass.

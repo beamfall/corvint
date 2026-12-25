@@ -160,7 +160,11 @@ func (a minitestAdapter) runFile(ctx context.Context, root, unit, file string, n
 	}
 	tests, err := dynamic.RubySelectionReport(testid.Minitest, string(data))
 	if err != nil {
-		return nil, fmt.Errorf("minitest report: %w", err)
+		err = fmt.Errorf("minitest report: %w", err)
+		if rubyReported(data) {
+			err = lostOutcomes("%w", err)
+		}
+		return nil, err
 	}
 	result, failing := RunResult{}, false
 	for _, t := range tests {

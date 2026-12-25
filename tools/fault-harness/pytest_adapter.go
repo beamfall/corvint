@@ -125,6 +125,9 @@ func (a pytestAdapter) Run(ctx context.Context, root string, entries []planEntry
 	runner, _ := contract.For(testid.Pytest)
 	results, err := runner.Parse(contract.ParseRequest{Instance: pytestInstance, Report: data, Root: root})
 	if err != nil {
+		if pytestReported(data) {
+			err = lostOutcomes("%w", err)
+		}
 		return nil, err
 	}
 	if missing := contract.Reconcile(selected, results).NotRun; len(missing) != 0 {

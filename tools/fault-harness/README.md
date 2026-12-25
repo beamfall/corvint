@@ -115,7 +115,8 @@ fault but is absent or not clean at the pin is decided by the same three runs; w
 them, the case is an error, because nothing says whether the fault made it fail. A test that always
 fails therefore stops every case it fails in: declare it with `--unrunnable`, or use no measure. A test
 the PR adds that disappears with the fault is an error with no measure and under `2`, which compares the
-first faulted run with one whole run of the PR head without the fault, made once per head; under `1` it
+first faulted run with one whole run of the PR head without the fault, made once per head (three when a
+test is absent, so that a name that changes from run to run is not taken for a lost test); under `1` it
 is one unless the fault has no other kill.
 
 Every runner but Playwright has an adapter. `--go-test` sets the argv prefix that runs `go test` (Corvint runs use
@@ -155,7 +156,9 @@ error of that run, never an outcome. In a faulted run it makes the case an error
 report; when nothing reported, the tree does not run and the case is dropped. RSpec runs nothing when one
 file does not load, so there it is always an error. A Go package that does not build, panics or times out
 still drops the case beside packages that report, unless one of those reports the failure of a test the
-plan does not select: then the case is an error, because dropping it would hide the miss. Dependent units are every test file, as for pytest.
+plan does not select: then the case is an error, because dropping it would hide the miss. So is a case
+whose later faulted run breaks after such a failure. A runner that dies before it writes any report, as
+pytest does on `os._exit` or a segmentation fault, shows no test at all, so that case is dropped. Dependent units are every test file, as for pytest.
 
 Runner commands are trusted operator
 input with process-group containment, not a sandbox. Clones are private, removed after each case,

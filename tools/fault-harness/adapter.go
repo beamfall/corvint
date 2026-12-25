@@ -262,20 +262,23 @@ func (a goAdapter) Run(ctx context.Context, root string, entries []planEntry) (R
 			return nil, fmt.Errorf("go test stopped by the harness: %w", err)
 		}
 		got, parseErr := goOutcomes(out)
-		if parseErr != nil {
-			return nil, parseErr
-		}
+		var exit *exec.ExitError
 		if err != nil {
 			err = fmt.Errorf("go test did not finish with test outcomes: %w", err)
-			var exit *exec.ExitError
 			if !errors.As(err, &exit) || exit.ExitCode() != 1 {
 				// `go test` exits 1 for every defect of a package, so the
 				// command itself ended early and the rest is lost.
+				if partial := (*brokenPackages)(nil); errors.As(parseErr, &partial) {
+					got = partial.Reported
+				}
 				return nil, incomplete(got, err)
 			}
-			if !slices.Contains(mapValues(got), Fail) {
-				return nil, err
-			}
+		}
+		if parseErr != nil {
+			return nil, parseErr
+		}
+		if err != nil && !slices.Contains(mapValues(got), Fail) {
+			return nil, err
 		}
 		for id, o := range got {
 			if prev, ok := result[id]; ok && prev != o {
