@@ -6,6 +6,7 @@ import (
 	"path"
 	"regexp"
 	"strings"
+	"sync"
 )
 
 // The root directory has many names, and a module that takes it as a value can
@@ -23,7 +24,9 @@ var (
 	joinedKey        = regexp.MustCompile(`\b(?:property|findProperty|System\s*\.\s*(?:getProperty|getenv))\s*\(\s*["'][^"'\n]*["']\s*[^\s"',)]`)
 	// anyRootDirectory is every way the root build file has to name the
 	// checkout. The members of a project are its own inside a project block.
-	anyRootDirectory = regexp.MustCompile(rootReference().String() + `|` + rootDirectoryName.String() + `|\bgradle\s*\??\.\s*rootProject\b`)
+	anyRootDirectory = sync.OnceValue(func() *regexp.Regexp {
+		return regexp.MustCompile(rootReference().String() + `|` + rootDirectoryName.String() + `|\bgradle\s*\??\.\s*rootProject\b`)
+	})
 	ownRootDirectory = regexp.MustCompile(`\b(?:projectDir|projectDirectory|getProjectDir|getProjectDirectory)\b`)
 	// belowOwnRoot takes a path below that directory. The root build file's
 	// strings and computed paths are read on their own, as after rootDir.
@@ -336,7 +339,7 @@ func givesRoot(build, blocks string) string {
 		}
 		return ""
 	}
-	if use := uses(0, anyRootDirectory, false); use != "" {
+	if use := uses(0, anyRootDirectory(), false); use != "" {
 		return use
 	}
 	if use := uses(len(blocks), ownRootDirectory, true); use != "" {

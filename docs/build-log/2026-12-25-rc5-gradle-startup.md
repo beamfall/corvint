@@ -1,12 +1,18 @@
 # 2026-12-25 RC5 Gradle startup cost (V1-5833)
 
 The Gradle selector compiled 179 fixed regular expressions during package initialization,
-including for commands that never inspect a Gradle build. Each expression now compiles on first
-use through `sync.OnceValue`. A temporary test compiled all 179 and verified pointer reuse.
-Reversing the mechanical changes and formatting recovered the original 11 files, covering
-308 uses.
+including for commands that never inspect a Gradle build. The first change wrapped them in
+`sync.OnceValue`. A temporary test compiled all 179 and verified pointer reuse. Reversing the
+mechanical changes and formatting recovered the original 11 files, covering 308 uses.
 
-## Measurements
+Review of [PR 314](https://github.com/beamfall/corvint/pull/314) found that the derived
+`anyRootDirectory` expression still called `rootReference()` during package initialization.
+The follow-up defers both constructing and compiling the derived expression until first use.
+
+## Measurements before the follow-up
+
+These timings and allocation counts cover the first change at `a7c893f77`.
+They do not measure the additional effect of deferring `anyRootDirectory`.
 
 The baseline was `d0f6038769cc8ef71b3bf7e7d5c36e8f42dc1aa7`. Matched Go 1.27.5 builds on
 darwin/arm64 ran three warmups and 40 timed trials per binary, alternating execution order.
