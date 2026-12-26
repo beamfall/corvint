@@ -138,7 +138,7 @@ func oneExpression(entry string) bool {
 			if depth > 0 || i > 0 && strings.IndexByte("=!<>", code[i-1]) >= 0 || strings.HasPrefix(code[i:], "==") {
 				continue
 			}
-			if assigned := assignSink.FindStringIndex(code); assigned == nil || assigned[1] != i+1 {
+			if assigned := assignSink().FindStringIndex(code); assigned == nil || assigned[1] != i+1 {
 				return false
 			}
 		}
@@ -150,11 +150,11 @@ func oneExpression(entry string) bool {
 // one balanced expression that holds a path call, a file read, a lookup or a
 // reference in its code. f(x) is none, so it names no use (GMS-V0-020).
 func wholeUse(entry string) bool {
-	if !oneExpression(entry) || !strings.Contains(entry, "(") || textUse.MatchString(entry) || nestedProject.MatchString(entry) || closerOf(entry+")") != len(entry) {
+	if !oneExpression(entry) || !strings.Contains(entry, "(") || textUse.MatchString(entry) || nestedProject().MatchString(entry) || closerOf(entry+")") != len(entry) {
 		return false
 	}
 	code := codeOnly(entry)
-	return !projectUse.MatchString(code) && slices.ContainsFunc([]*regexp.Regexp{sinkCall, readerSink, assignSink, lookupCall, hiddenSink, directoriesCall},
+	return !projectUse.MatchString(code) && slices.ContainsFunc([]*regexp.Regexp{sinkCall(), readerSink(), assignSink(), lookupCall(), hiddenSink(), directoriesCall},
 		func(use *regexp.Regexp) bool { return use.MatchString(code) })
 }
 

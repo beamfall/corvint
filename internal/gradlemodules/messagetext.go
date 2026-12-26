@@ -133,7 +133,7 @@ func boundText(expression string, literals *literalScan) string {
 	for queue := []string{expression}; len(queue) > 0; queue = queue[1:] {
 		text.WriteString(queue[0])
 		text.WriteByte('\n')
-		for _, name := range wordPattern.FindAllString(queue[0], -1) {
+		for _, name := range wordPattern().FindAllString(queue[0], -1) {
 			if seen[name] || kotlinWords[name] {
 				continue
 			}

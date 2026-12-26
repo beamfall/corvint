@@ -6,6 +6,7 @@ import (
 	"path"
 	"regexp"
 	"strings"
+	"sync"
 )
 
 // The root directory has many names, and a module that takes it as a value can
@@ -23,7 +24,9 @@ var (
 	joinedKey        = regexp.MustCompile(`\b(?:property|findProperty|System\s*\.\s*(?:getProperty|getenv))\s*\(\s*["'][^"'\n]*["']\s*[^\s"',)]`)
 	// anyRootDirectory is every way the root build file has to name the
 	// checkout. The members of a project are its own inside a project block.
-	anyRootDirectory = regexp.MustCompile(rootReference.String() + `|` + rootDirectoryName.String() + `|\bgradle\s*\??\.\s*rootProject\b`)
+	anyRootDirectory = sync.OnceValue(func() *regexp.Regexp {
+		return regexp.MustCompile(rootReference().String() + `|` + rootDirectoryName.String() + `|\bgradle\s*\??\.\s*rootProject\b`)
+	})
 	ownRootDirectory = regexp.MustCompile(`\b(?:projectDir|projectDirectory|getProjectDir|getProjectDirectory)\b`)
 	// belowOwnRoot takes a path below that directory. The root build file's
 	// strings and computed paths are read on their own, as after rootDir.
@@ -300,7 +303,7 @@ func handedOn(build string) string {
 		}
 		gives := false
 		switch {
-		case projectBlock.MatchString(code) || projectList.MatchString(code):
+		case projectBlock().MatchString(code) || projectList().MatchString(code):
 			// projectDir there is each project's own.
 			gives = extraProperty.MatchString(code) || systemStore.MatchString(code) || hostBlock.MatchString(code) || strings.Contains(code, "taskGraph")
 		case !keptStatement.MatchString(code) || strings.Contains(outerCode(code), ";"):
@@ -328,15 +331,15 @@ func givesRoot(build, blocks string) string {
 		for _, m := range pattern.FindAllStringIndex(code[from:], -1) {
 			start, end := from+m[0], from+m[1]
 			rest := code[end:]
-			if relativeToRoot.MatchString(code[:start]) && strings.HasPrefix(strings.TrimSpace(rest), ")") ||
-				(isOwn || startsAt(rootFile, reached, start)) && staysBelow(reached[end:]) {
+			if relativeToRoot().MatchString(code[:start]) && strings.HasPrefix(strings.TrimSpace(rest), ")") ||
+				(isOwn || startsAt(rootFile(), reached, start)) && staysBelow(reached[end:]) {
 				continue
 			}
 			return code[start:end]
 		}
 		return ""
 	}
-	if use := uses(0, anyRootDirectory, false); use != "" {
+	if use := uses(0, anyRootDirectory(), false); use != "" {
 		return use
 	}
 	if use := uses(len(blocks), ownRootDirectory, true); use != "" {
@@ -409,7 +412,7 @@ func staticPart(read string, isJoined bool) string {
 	if prefix, computed := computedPrefix(read, isJoined); computed {
 		read = prefix
 	}
-	if clean, ok := relativeDir(".", read); ok && plainPath.MatchString(read) {
+	if clean, ok := relativeDir(".", read); ok && plainPath().MatchString(read) {
 		return clean
 	}
 	return "."
@@ -491,7 +494,7 @@ func refuseSettingsMembers(found *refusals, text string) {
 	refuseMembers(found, "settings", settingsLayout.ReplaceAllStringFunc(visibleCode(text), func(use string) string {
 		return strings.Repeat(" ", len(use))
 	}))
-	if m := projectByName.FindStringIndex(codeOnly(text)); m != nil {
+	if m := projectByName().FindStringIndex(codeOnly(text)); m != nil {
 		found.add(m[0], "settings look up a project by a name, which is not modelled")
 	}
 	refuseRootNames(found, "settings", text)

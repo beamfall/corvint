@@ -43,7 +43,7 @@ func taskPaths(build, module string, dirs map[string]string) (targets []string, 
 		before, after := strings.TrimSpace(build[:span[0]]), strings.TrimSpace(build[span[1]:])
 		call := ""
 		if opener := enclosingOpener(literals, span[0]); opener >= 0 && build[opener] == '(' {
-			if m := trailingName.FindStringSubmatch(nameTail(build[:opener])); m != nil {
+			if m := trailingName().FindStringSubmatch(nameTail(build[:opener])); m != nil {
 				call = m[1]
 			}
 		}

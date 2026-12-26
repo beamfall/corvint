@@ -126,7 +126,7 @@ func builtPaths(build string, vouched []string, valid func(string) bool, literal
 			continue
 		}
 		receiver := strings.TrimSpace(build[start:m[0]])
-		if projectReceiver.MatchString(receiver) || wholeModuleDir.MatchString(receiver) || placed.value(receiver, start) {
+		if projectReceiver.MatchString(receiver) || wholeModuleDir().MatchString(receiver) || placed.value(receiver, start) {
 			continue
 		}
 		refuse(m[2], start, callEnd(m[3]))
