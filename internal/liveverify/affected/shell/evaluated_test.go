@@ -7,6 +7,7 @@ import (
 	"maps"
 	"os"
 	"os/exec"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -183,7 +184,23 @@ func TestEvaluatedSourceHolds_NSAV0820(t *testing.T) {
 	}
 }
 
-// The tables are only evidence while the shells really run each source.
+// Keep the full static table in TestEvaluatedSourceHolds. Only the live Bash
+// witnesses below depend on macOS's lack of procfs or Apple's older Bash.
+func macBashWitnessLimit(name string, bash32 bool) string {
+	if name == "stream_own" {
+		return "requires /proc/$$/fd/0"
+	}
+	if bash32 {
+		switch name {
+		case "coprocess_command", "coprocess_named", "coprocess_compound", "input_both", "subscript_test", "empty_expansion":
+			return "Bash 3.2 does not support this syntax"
+		case "stream_process", "stream_other_input", "stream_other_document", "stream_device_pipe":
+			return "Bash 3.2 on macOS does not source this pipe"
+		}
+	}
+	return ""
+}
+
 func TestEvaluatedSourceAgreesWithShells_NSAV0820(t *testing.T) {
 	for shell, scripts := range map[string]map[string]string{"bash": evaluatedByBash, "dash": evaluatedByDash} {
 		binary, err := exec.LookPath(shell)
@@ -191,17 +208,33 @@ func TestEvaluatedSourceAgreesWithShells_NSAV0820(t *testing.T) {
 			t.Logf("%s is not on PATH (%v): its oracle for NSA-V0-820 did not run", shell, err)
 			continue
 		}
-		for name, body := range scripts {
-			root := t.TempDir()
-			write(t, root, "sourced.sh", "echo SOURCED-MARKER >&2\n")
-			write(t, root, "sourced.txt", ". ./sourced.sh\n")
-			write(t, root, "fixture.sh", body)
-			command := exec.Command(binary, "fixture.sh")
-			command.Dir = root
-			command.Env = append(os.Environ(), "X=./sourced.sh")
-			if output, _ := command.CombinedOutput(); !strings.Contains(string(output), "SOURCED-MARKER") {
-				t.Errorf("%s: %s did not run the source: %q", name, shell, output)
+		macBash := shell == "bash" && runtime.GOOS == "darwin"
+		bash32 := false
+		if macBash {
+			version, err := exec.Command(binary, "-c", `printf '%s' "$BASH_VERSION"`).Output()
+			if err != nil || len(version) == 0 {
+				t.Fatalf("cannot identify %s: %q, %v", binary, version, err)
 			}
+			bash32 = strings.HasPrefix(string(version), "3.2.")
+		}
+		for name, body := range scripts {
+			t.Run(shell+"/"+name, func(t *testing.T) {
+				if macBash {
+					if reason := macBashWitnessLimit(name, bash32); reason != "" {
+						t.Skip(reason)
+					}
+				}
+				root := t.TempDir()
+				write(t, root, "sourced.sh", "echo SOURCED-MARKER >&2\n")
+				write(t, root, "sourced.txt", ". ./sourced.sh\n")
+				write(t, root, "fixture.sh", body)
+				command := exec.Command(binary, "fixture.sh")
+				command.Dir = root
+				command.Env = append(os.Environ(), "X=./sourced.sh")
+				if output, _ := command.CombinedOutput(); !strings.Contains(string(output), "SOURCED-MARKER") {
+					t.Errorf("%s did not run the source: %q", binary, output)
+				}
+			})
 		}
 	}
 }
