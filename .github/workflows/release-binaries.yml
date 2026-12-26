@@ -16,23 +16,21 @@ name: Release binaries
 # output, the Core qualification `corvint-update apply --component core` binds each corvint
 # archive to before it installs the core set (ARTIFACT-BIN-V0-526, UPD-V0-920). The job then
 # smoke-tests an installed core set when the tag built corvint and corvint-docs
-# (ARTIFACT-BIN-V0-509), and uploads the output as one artifact. The run then stops.
+# (ARTIFACT-BIN-V0-509), and uploads the output as one artifact. A separate job attests and
+# verifies every release file before the run stops for approval (GHA-V1-040, V1-5833).
 #
 # Only `publish` holds `contents: write`, and it starts only after the owner approves the protected
 # `release` environment (GHA-V1-041). It checks out nothing and runs no repository code: it
 # rechecks the artifact's checksums, refuses unless the remote tag still names the tested commit,
-# and creates the GitHub release of the tag from those files, unchanged. release-binary itself
+# and publishes the verified files unchanged with their provenance bundle. release-binary itself
 # tags, signs and publishes nothing (ARTIFACT-BIN-V0-006).
 #
 # Publishing is off by default: `publish` runs only while the repository variable
-# RELEASE_PUBLISH_ENABLED is `true`. Until then a tag runs `test` and `build` and stops. A job
+# RELEASE_PUBLISH_ENABLED is `true`. Until then a tag runs through `attest` and stops. A job
 # that names an environment the repository does not have gets a new, unprotected one, so the owner
 # sets the variable only after configuring `release` with a required reviewer and protecting
-# version tags (GHA-V1-042, repository settings this workflow cannot verify). The owner must not
-# set it before the build attestation of GHA-V1-040 lands: that is NOT_PRODUCED here, because
-# which job attests is open (D17) and this repository holds no reviewed SHA pin of an attestation
-# action; adding it adds `id-token: write` (and `attestations: write` if GitHub requires it) to
-# that one job. The manifest is merged without `--base`, so a SET or NAME tag's manifest records
+# version tags (GHA-V1-042, repository settings this workflow cannot verify).
+# The manifest is merged without `--base`, so a SET or NAME tag's manifest records
 # only the binaries that tag built.
 
 on:
@@ -75,7 +73,7 @@ jobs:
         # is not a tag or not of the three forms.
         run: |
           test "$GITHUB_REF_TYPE" = tag || { echo "::error::$GITHUB_REF is not a tag"; exit 2; }
-          printf '%s\n' "$TAG" | grep -Eqx '([0-9A-Za-z._-]+/)?v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?' ||
+          grep -Eqx '([0-9A-Za-z._-]+/)?v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?' <<< "$TAG" ||
             { echo "::error::$TAG is not vX.Y.Z, SET/vX.Y.Z or NAME/vX.Y.Z"; exit 2; }
       - &checkout
         uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
@@ -124,6 +122,8 @@ jobs:
 
   build:
     needs: test
+    outputs:
+      artifact-id: ${{ steps.assets.outputs.artifact-id }}
     runs-on: ubuntu-24.04
     timeout-minutes: 120
     steps:
@@ -212,35 +212,124 @@ jobs:
           name: flows-smoke
           path: ${{ runner.temp }}/flows-smoke/
           if-no-files-found: ignore
-      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+      - id: assets
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: release-binaries
           path: ${{ runner.temp }}/release/
           if-no-files-found: error
 
-  publish:
+  attest:
     needs: build
-    # Off until the owner has configured the protected `release` environment and the attestation
-    # has landed (see the header); the default stops the run after `build`.
+    if: github.ref_type == 'tag' && github.ref_protected
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
+    outputs:
+      bundle-id: ${{ steps.retain.outputs.artifact-id }}
+    steps:
+      # Pin both consumers to the upload, even if an artifact name is reused.
+      - &download-release
+        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          artifact-ids: ${{ needs.build.outputs.artifact-id || '0' }}
+          merge-multiple: true
+          path: ${{ runner.temp }}/release
+      - &check-release
+        name: Recheck the artifact's checksums
+        working-directory: ${{ runner.temp }}/release
+        run: |
+          # The same flat set must reach the signer, verifier and release upload.
+          python3 -I - <<'PY'
+          import hashlib, json, os, pathlib, re
+          files = list(pathlib.Path('.').iterdir())
+          if any(p.is_symlink() or not p.is_file() for p in files):
+              raise SystemExit("release must contain only regular files")
+          products = json.loads(pathlib.Path("release-manifest.json").read_bytes())["binaries"]
+          expected = {"release-manifest.json", "release-manifest.json.sha256", "release-run.json", "SHA256SUMS"}
+          if "corvint" in products:
+              expected.add("verification-report.json")
+          groups = {}
+          if not isinstance(products, dict) or not products:
+              raise SystemExit("empty release manifest")
+          for name, entry in products.items():
+              if not re.fullmatch(r"corvint(?:-[a-z0-9]+)*", name):
+                  raise SystemExit("invalid binary name")
+              if entry["sourceCommit"] != os.environ["SHA"] or "v" + entry["version"] != os.environ["TAG"].split("/")[-1]:
+                  raise SystemExit("binary does not match the tag and commit")
+              expected.update({name + ".SHA256SUMS", name + ".release-entry.json"})
+              groups[name + ".SHA256SUMS"] = []
+              for target in ("darwin_arm64", "linux_amd64", "linux_arm64"):
+                  archive = name + "_" + target + ".tar.gz"
+                  expected.add(archive)
+                  groups[name + ".SHA256SUMS"].append(archive)
+          if {p.name for p in files} != expected:
+              raise SystemExit("unexpected or missing release files")
+          # Recreate each canonical list. Never open a path supplied by a checksum file.
+          groups["SHA256SUMS"] = sorted(f for group in groups.values() for f in group)
+          groups["release-manifest.json.sha256"] = ["release-manifest.json"]
+          rows = {}
+          for name in groups["SHA256SUMS"] + ["release-manifest.json"]:
+              with open(name, "rb") as stream:
+                  digest = hashlib.sha256()
+                  for block in iter(lambda: stream.read(1024 * 1024), b""):
+                      digest.update(block)
+              rows[name] = f"{digest.hexdigest()}  {name}\n"
+          for sums, names in groups.items():
+              if pathlib.Path(sums).read_bytes() != "".join(rows[n] for n in names).encode():
+                  raise SystemExit("checksum list mismatch: " + sums)
+          PY
+      - id: provenance
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: '${{ runner.temp }}/release/*'
+          create-storage-record: false
+      - name: Retain the generated bundle outside the release subjects
+        env:
+          BUNDLE: ${{ steps.provenance.outputs.bundle-path }}
+        run: |
+          mkdir "$RUNNER_TEMP/proof"
+          install -m 0644 "$BUNDLE" "$RUNNER_TEMP/proof/provenance.json"
+      - &verify-provenance
+        name: Verify every release asset against the signed bundle
+        working-directory: ${{ runner.temp }}/release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          test -s "$RUNNER_TEMP/proof/provenance.json"
+          for asset in ./*; do
+            gh attestation verify "$asset" --bundle "$RUNNER_TEMP/proof/provenance.json" \
+              --repo "$GITHUB_REPOSITORY" --source-digest "$SHA" --source-ref "$GITHUB_REF" \
+              --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/release-binaries.yml" \
+              --deny-self-hosted-runners
+          done
+      - id: retain
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: release-provenance
+          path: ${{ runner.temp }}/proof/provenance.json
+          if-no-files-found: error
+
+  publish:
+    needs: [build, attest]
     if: vars.RELEASE_PUBLISH_ENABLED == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 30
-    # GHA-V1-041: the owner's approval of this protected environment starts the job.
     environment: release
     permissions:
       contents: write
     steps:
+      - *download-release
+      - *check-release
       - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
         with:
-          name: release-binaries
-          path: ${{ runner.temp }}/release
-      - name: Recheck the artifact's checksums
-        working-directory: ${{ runner.temp }}/release
-        run: |
-          sha256sum --check --strict SHA256SUMS release-manifest.json.sha256
-          for sums in ./*.SHA256SUMS; do
-            sha256sum --check --strict "$sums"
-          done
+          artifact-ids: ${{ needs.attest.outputs.bundle-id || '0' }}
+          merge-multiple: true
+          path: ${{ runner.temp }}/proof
+      - *verify-provenance
       - name: Create the GitHub release from the stopped run's artifact (GHA-V1-041)
         working-directory: ${{ runner.temp }}/release
         env:
@@ -263,4 +352,4 @@ jobs:
           case "${TAG##*/v}" in *-*) prerelease=(--prerelease) ;; esac
           gh release create "$TAG" --verify-tag --title "$TAG" "${prerelease[@]}" \
             --notes "Built from $SHA by run $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID; checksums: SHA256SUMS; manifest: release-manifest.json." \
-            ./*
+            ./* "$RUNNER_TEMP/proof/provenance.json"

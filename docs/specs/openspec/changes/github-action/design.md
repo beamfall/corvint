@@ -9,7 +9,7 @@
 - Narrowing on `pull_request` and `push`, with the `push` base taken from `before`; fork pull
   requests always run everything (owner decision R23, 2026-11-09). The `pull_request` diff is
   `HEAD^1..HEAD` of the tested merge commit (GHA-V1-017, settled without the owner).
-- Trust: actions pinned by SHA; `contents: read` plus `id-token: write` only for attestation; never
+- Trust: actions pinned by SHA; the isolated job alone has OIDC and attestation writes; never
   check out pull request code under `pull_request_target` (owner decision R24, 2026-11-09).
 - Kill switch grammar `full:<runner>` everywhere; an unknown value exits 2 in CI (owner decision
   R13, 2026-11-09). NMS-V1-008 owns the grammar.
@@ -118,10 +118,9 @@
    `gate-ledger-v0.md` and `go-archive-gate-v0.md` govern them. The superseding decision for G8/G27
    must state what records a gate after they go (proposed: the release gates of G8 plus the action's
    plan artifact).
-3. Attestation and "only the publish job has write permission" (G15a): owner decision R24
-   (2026-11-09) allows `id-token: write` for attestation only, and GHA-V1-041 counts only
-   `contents: write` as write permission. Still open: whether `attestations: write` is also needed
-   (NOT_VERIFIED), and whether the build job or the publish job produces the attestation (D17).
+3. D17 resolved by decision 0607. A separate job attests the read-only build's artifacts on
+   protected version tags. GHA-V1-040 grants that job only `contents: read`, `id-token: write`
+   and `attestations: write`. Only the publish job has `contents: write`.
 4. Resolved by owner decisions R23 and R24 (2026-11-09): fork pull requests run everything, and the
    action refuses `pull_request_target`. Checked: Corvint's own `ci-control-plane.yml` uses
    `pull_request_target` without checking out head code (integ 9ec3a29d0), which fits the

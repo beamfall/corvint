@@ -47,7 +47,8 @@
   the REL-V1-012 gates; tickets V1-4848, V1-4849 and V1-4850 close against that rule, and a gate
   dropped from the run closes its ticket as superseded.
 - Tag workflow permissions (G15a; owner decision R24; ci-agents review F11). The build job has
-  `contents: read`, `id-token: write` and `attestations: write`, and no `contents: write`. Only the
+  only `contents: read`. The isolated job that attests its artifacts on protected tags has
+  `contents: read`, `id-token: write` and `attestations: write` (decision 0607). Only the
   publish job has `contents: write`, and it runs in a protected environment bound to protected `v*`
   tags. All actions are pinned by commit SHA. No job checks out pull-request code under
   `pull_request_target`. GitHub release immutability is NOT_VERIFIED and is not claimed.

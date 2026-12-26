@@ -20,8 +20,8 @@ Each task names the requirement IDs it delivers and its proof. Tick tasks in ord
       superseded. `greptile-gate` is not added as a release gate (D14).
 - [ ] 2.3 Cut `binaries.json` to three targets and group binaries by product. Requirements:
       REL-V1-008. Proof: `make release-binaries-check` and a reproducibility check of one target.
-- [ ] 2.4 Tag workflow: build job (read, OIDC and attestation permissions only), full suite, three
-      targets, `SHA256SUMS`, manifest, licences, attestation; publish job in a protected
+- [ ] 2.4 Tag workflow: read-only build, full suite, three targets, `SHA256SUMS`, manifest,
+      licences, isolated tag-only attestation (decision 0607), publish job in a protected
       environment, the only job with `contents: write`. `.github`-only PR. Requirements:
       REL-V1-005, REL-V1-006, REL-V1-007. Proof: a run on a test tag showing the publish job waiting
       for approval; `actionlint` or the repository's workflow check output.

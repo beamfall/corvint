@@ -141,8 +141,11 @@ REL-V1-014 rules. A carried-forward verdict MUST name the commit it was measured
 
 A pushed `v*` tag MUST start a workflow that runs the full suite and builds linux/amd64,
 linux/arm64 and darwin/arm64 with `SHA256SUMS`, a manifest, the licence files and a build
-attestation, and then stops. The build job MUST hold only `contents: read`, `id-token: write` and
-`attestations: write`. Actions MUST be pinned by commit SHA and tags MUST be protected. (G15a;
+attestation, and then stops.
+The build job MUST hold only `contents: read`.
+A separate tag-only job MUST produce the attestation after a successful build as specified by
+GHA-V1-040 (decision 0607). Actions MUST be pinned by commit SHA and tags MUST be protected.
+(G15a;
 owner decision R24 (2026-11-09); ci-agents review F11)
 
 GHA-V1-040 to GHA-V1-043 in change `github-action` own the release workflow's requirements.

@@ -6,6 +6,7 @@ No hosted calls: `gh` is a local stub, so this is a workflow extract check, not 
 hosted release run.
 """
 import hashlib
+import json
 import os
 import pathlib
 import re
@@ -23,7 +24,7 @@ def job(text, name):
 
 
 def step_script(job_text, step_name):
-    step = re.search(r"(?ms)^      - name: %s\n(.*?)(?=^      - |\Z)" % re.escape(step_name), job_text)[1]
+    step = re.search(r"(?ms)^      - (?:&[\w-]+\n        )?name: %s\n(.*?)(?=^      - |\Z)" % re.escape(step_name), job_text)[1]
     return textwrap.dedent(step.split("        run: |\n", 1)[1])
 
 
@@ -31,6 +32,7 @@ class ReleaseBinaries(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.text = WORKFLOW.read_text()
+        cls.attest = job(cls.text, "attest")
         cls.publish = job(cls.text, "publish")
 
     def test_tag_push_is_the_only_trigger(self):
@@ -41,19 +43,42 @@ class ReleaseBinaries(unittest.TestCase):
         self.assertIn("\npermissions:\n  contents: read\n", self.text)
         for name in ("test", "build"):
             self.assertNotIn("permissions:", job(self.text, name), name)
-        self.assertEqual(re.findall(r"(?m)^ +contents: (\w+)$", self.text), ["read", "write"])
-        self.assertIn("    needs: build\n", self.publish)
+        self.assertEqual(re.findall(r"(?m)^ +contents: (\w+)$", self.text), ["read", "read", "write"])
+        self.assertIn("    needs: [build, attest]\n", self.publish)
         # Publishing is off unless the owner sets the repository variable (P1 review, round 1).
         self.assertIn("    if: vars.RELEASE_PUBLISH_ENABLED == 'true'\n", self.publish)
         self.assertEqual(self.text.count("RELEASE_PUBLISH_ENABLED == 'true'"), 1)
-        self.assertEqual(re.findall(r"(?m)^    if: .*$", self.text), ["    if: vars.RELEASE_PUBLISH_ENABLED == 'true'"])
+        self.assertEqual(re.findall(r"(?m)^    if: .*$", self.publish), ["    if: vars.RELEASE_PUBLISH_ENABLED == 'true'"])
         self.assertIn("    environment: release\n", self.publish)
         self.assertIn("    permissions:\n      contents: write\n", self.publish)
         # The write job runs no repository code: no checkout, no go, no make, no script path.
         for forbidden in ("actions/checkout", "go run", "go build", "make ", "script/", "tools/"):
             self.assertNotIn(forbidden, self.publish, forbidden)
-        # No job holds id-token: write until the attestation of GHA-V1-040 is decided (D17).
-        self.assertIsNone(re.search(r"(?m)^ +id-token:", self.text))
+            self.assertNotIn(forbidden, self.attest, forbidden)
+
+    def test_only_protected_tag_builds_can_attest(self):
+        self.assertIn("    needs: build\n    if: github.ref_type == 'tag' && github.ref_protected\n",
+                      self.attest)
+        self.assertIn("    permissions:\n      contents: read\n      id-token: write\n"
+                      "      attestations: write\n    outputs:", self.attest)
+        for scope in ("id-token", "attestations"):
+            self.assertEqual(self.text.count(scope + ":"), 1)
+        self.assertIn("uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 ", self.attest)
+        self.assertIn("subject-path: '${{ runner.temp }}/release/*'", self.attest)
+        self.assertIn("create-storage-record: false", self.attest)
+        self.assertIn("artifact-id: ${{ steps.assets.outputs.artifact-id }}", job(self.text, "build"))
+        self.assertIn("artifact-ids: ${{ needs.build.outputs.artifact-id || '0' }}", self.attest)
+        self.assertIn("bundle-id: ${{ steps.retain.outputs.artifact-id }}", self.attest)
+        self.assertIn("BUNDLE: ${{ steps.provenance.outputs.bundle-path }}", self.attest)
+        self.assertIn("artifact-ids: ${{ needs.attest.outputs.bundle-id || '0' }}", self.publish)
+        for section, steps in (
+                (self.attest, ("&download-release", "&check-release", "actions/attest@",
+                               "&verify-provenance", "id: retain")),
+                (self.publish, ("*download-release", "*check-release", "needs.attest.outputs.bundle-id",
+                                "*verify-provenance", "gh release create"))):
+            offsets = [section.index(step) for step in steps]
+            self.assertEqual(sorted(offsets), offsets)
+            self.assertNotIn("continue-on-error", section)
 
     def test_build_runs_release_binary_after_the_full_test(self):
         self.assertIn("    needs: test\n", job(self.text, "build"))
@@ -83,18 +108,24 @@ class ReleaseBinaries(unittest.TestCase):
         out = pathlib.Path(tmp) / "release"
         out.mkdir()
         rows = []
-        for archive in ("corvint-docs_linux_amd64.tar.gz", "corvint-docs_darwin_arm64.tar.gz"):
+        for archive in ("corvint-docs_linux_amd64.tar.gz", "corvint-docs_darwin_arm64.tar.gz",
+                        "corvint-docs_linux_arm64.tar.gz"):
             (out / archive).write_bytes(archive.encode())
             rows.append("%s  %s\n" % (hashlib.sha256(archive.encode()).hexdigest(), archive))
-        (out / "corvint-docs.SHA256SUMS").write_text("".join(rows))
+        (out / "corvint-docs.SHA256SUMS").write_text("".join(sorted(rows, key=lambda r: r.split()[1])))
         (out / "SHA256SUMS").write_text("".join(sorted(rows, key=lambda r: r.split()[1])))
-        manifest = b'{"profile":"corvint.release-manifest/1"}\n'
+        (out / "corvint-docs.release-entry.json").write_text("{}")
+        (out / "release-run.json").write_text("{}")
+        manifest = json.dumps({"binaries": {"corvint-docs": {
+            "sourceCommit": "a" * 40, "version": "1.0.1"}}}).encode()
         (out / "release-manifest.json").write_bytes(manifest)
         (out / "release-manifest.json.sha256").write_text(
             "%s  release-manifest.json\n" % hashlib.sha256(manifest).hexdigest())
+        (out.parent / "proof").mkdir()
+        (out.parent / "proof/provenance.json").write_text("fixture")
         return out
 
-    def run_step(self, name, out, tag="corvint-docs/v1.0.1", ref=None, tags=None):
+    def run_step(self, name, out, tag="corvint-docs/v1.0.1", ref=None, tags=None, fail_asset=""):
         # The gh stub answers `gh api` for the tag ref and annotated tag objects (already in the
         # --jq form "TYPE SHA"; an empty answer is a failed lookup), logs each api path, and
         # records any other call's arguments.
@@ -103,6 +134,11 @@ class ReleaseBinaries(unittest.TestCase):
         gh = stub / "gh"
         gh.write_text(textwrap.dedent('''\
             #!/bin/sh
+            if [ "$1" = attestation ]; then
+              printf '%s\\n' "$*" >> "$RUNNER_TEMP/verified"
+              [ "$3" != "$FAIL_ASSET" ]
+              exit $?
+            fi
             if [ "$1" = api ]; then
               echo "$2" >> "$GH_API_LOG"
               case "$2" in
@@ -118,6 +154,8 @@ class ReleaseBinaries(unittest.TestCase):
             '''))
         gh.chmod(gh.stat().st_mode | stat.S_IXUSR)
         env = {"PATH": "%s:%s" % (stub, os.environ["PATH"]), "TAG": tag, "SHA": "a" * 40,
+               "RUNNER_TEMP": str(out.parent), "GITHUB_REF": "refs/tags/" + tag,
+               "FAIL_ASSET": fail_asset,
                "GH_ARGS": str(out.parent / "gh-args"), "GH_API_LOG": str(out.parent / "gh-api"),
                "GH_REPO": "o/r", "STUB_REF": "commit " + "a" * 40 if ref is None else ref,
                "GITHUB_SERVER_URL": "https://github.invalid",
@@ -125,8 +163,62 @@ class ReleaseBinaries(unittest.TestCase):
         for obj, answer in (tags or {}).items():
             env["STUB_TAG_" + obj] = answer
         return subprocess.run(["bash", "--noprofile", "--norc", "-eo", "pipefail", "-c",
-                               step_script(self.publish, name)],
+                               step_script(self.publish if name.startswith("Create ") else self.attest, name)],
                               cwd=out, env=env, capture_output=True, text=True)
+
+    def test_inventory_rejects_extra_missing_and_linked_files(self):
+        for defect in ("extra", "hidden", "directory", "missing", "symlink"):
+            with self.subTest(defect=defect), tempfile.TemporaryDirectory() as tmp:
+                out = self.fixture(tmp)
+                if defect == "directory":
+                    (out / "nested").mkdir()
+                elif defect in ("missing", "symlink"):
+                    (out / "release-run.json").unlink()
+                    if defect == "symlink":
+                        (out / "release-run.json").symlink_to("SHA256SUMS")
+                else:
+                    (out / (".hidden" if defect == "hidden" else "extra")).touch()
+                result = self.run_step("Recheck the artifact's checksums", out)
+                self.assertNotEqual(result.returncode, 0, defect)
+
+    def test_recheck_refuses_incomplete_duplicate_or_unsafe_checksum_lists(self):
+        step = "Recheck the artifact's checksums"
+        with tempfile.TemporaryDirectory() as tmp:
+            out = self.fixture(tmp)
+            for filename in ("SHA256SUMS", "corvint-docs.SHA256SUMS", "release-manifest.json.sha256"):
+                sums = out / filename
+                original = sums.read_bytes()
+                first = original.splitlines(keepends=True)[0]
+                for bad in (original[len(first):], original + first,
+                            original.replace(b"  ", b"  ../release/", 1)):
+                    with self.subTest(filename=filename, bad=bad):
+                        sums.write_bytes(bad)
+                        result = self.run_step(step, out)
+                        self.assertNotEqual(result.returncode, 0)
+                        self.assertIn("checksum list mismatch", result.stderr)
+                sums.write_bytes(original)
+            wrong_tag = self.run_step(step, out, tag="v1.0.2")
+            self.assertNotEqual(wrong_tag.returncode, 0)
+            self.assertIn("does not match", wrong_tag.stderr)
+
+    def test_verify_each_asset_and_stop_on_failure(self):
+        step = "Verify every release asset against the signed bundle"
+        with tempfile.TemporaryDirectory() as tmp:
+            out = self.fixture(tmp)
+            result = self.run_step(step, out)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            lines = (out.parent / "verified").read_text().splitlines()
+            self.assertEqual(sorted(line.split()[2] for line in lines),
+                             sorted("./" + p.name for p in out.iterdir()))
+            for line in lines:
+                self.assertIn("--bundle " + str(out.parent / "proof/provenance.json"), line)
+                self.assertIn("--repo o/r --source-digest " + "a" * 40, line)
+                self.assertIn("--source-ref refs/tags/corvint-docs/v1.0.1", line)
+                self.assertIn("--signer-workflow o/r/.github/workflows/release-binaries.yml", line)
+                self.assertIn("--deny-self-hosted-runners", line)
+            self.assertNotEqual(self.run_step(step, out, fail_asset="./SHA256SUMS").returncode, 0)
+            (out.parent / "proof/provenance.json").unlink()
+            self.assertNotEqual(self.run_step(step, out).returncode, 0)
 
     def test_recheck_passes_intact_files_and_refuses_a_changed_archive(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -156,6 +248,7 @@ class ReleaseBinaries(unittest.TestCase):
                 args = (out.parent / "gh-args").read_text().splitlines()
                 self.assertEqual(args[:4], ["release", "create", tag, "--verify-tag"])
                 self.assertEqual("--prerelease" in args, prerelease)
+                self.assertIn(str(out.parent / "proof/provenance.json"), args)
                 files = sorted(a[2:] for a in args if a.startswith("./"))
                 self.assertEqual(files, sorted(p.name for p in out.iterdir()))
 

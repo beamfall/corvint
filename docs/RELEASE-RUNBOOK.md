@@ -243,6 +243,31 @@ output directories outside the checkout; the reproducibility script refuses one 
     git push origin vX.Y.Z
     ```
 
+## Check the tag build attestation
+
+The protected tag workflow creates two run artifacts. `release-binaries` contains the release
+files and `release-provenance` contains the signed `provenance.json` bundle. The isolated
+attestation job checks every release file before publication can be approved
+([decision 0607](decisions/0607-isolate-release-attestation-2026-12-26.md)). Publication
+stays disabled by default. The owner must separately authorize it in the protected
+`release` environment. The publish job rechecks both artifacts and includes the bundle
+alongside the unchanged files.
+
+To verify a downloaded file, use the independently confirmed release tag and the full commit
+at that tag. For Core this is the notes commit, one commit after `FULL_COMMIT`. In a clean
+directory containing the downloaded bundle and asset, set `TAG`, `TAG_COMMIT` and `ASSET`
+to those values and run the following command for each asset except the bundle itself.
+
+```sh
+gh attestation verify "./${ASSET:?}" --bundle ./provenance.json \
+  --repo beamfall/corvint --source-digest "${TAG_COMMIT:?}" --source-ref "refs/tags/${TAG:?}" \
+  --signer-workflow beamfall/corvint/.github/workflows/release-binaries.yml \
+  --deny-self-hosted-runners
+```
+
+Stop if verification fails or the bundle is missing. The build attestation does not replace
+the archive checksum, internal checksum or installation checks.
+
 ## Official update sources for RC and developer builds
 
 `corvint-update` reads Core only from the GitHub releases of `beamfall/corvint` and Tasks only
