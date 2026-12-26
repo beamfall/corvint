@@ -131,9 +131,6 @@ Assumed, NOT_VERIFIED:
 - That a composite action cannot read the `vars` context directly. The starter workflows therefore
   pass `CORVINT_SELECTION: ${{ vars.CORVINT_SELECTION }}` as an environment variable. The lane checks
   the GitHub documentation before relying on either form.
-- That a build attestation needs `attestations: write` in addition to `id-token: write` on the job
-  that makes it. Owner decision R24 (2026-11-09) allows `id-token: write` for attestation only;
-  GHA-V1-040 records the rest as NOT_VERIFIED.
 - Whether `vars` reach workflows run for fork pull requests. Under R23 forks run everything, so a
   missing kill switch there cannot narrow.
 - The docs drift command name in `corvint-docs` (no drift command is wired into any workflow today).

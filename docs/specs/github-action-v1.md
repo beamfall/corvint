@@ -660,10 +660,10 @@ The next requirements cover release publishing for `beamfall/corvint` (G15a).
 Source: G15a; owner decision R24 (2026-11-09). A pushed, protected version tag MUST start a workflow
 that runs the full Go test and vet commands in both modules, builds `linux/amd64`, `linux/arm64` and
 `darwin/arm64` archives, writes `SHA256SUMS`, the release manifest and the licences, and produces a
-build attestation, and then stops without publishing. The job that produces the attestation MUST
-hold only `contents: read` and `id-token: write` (R24), plus `attestations: write` if GitHub
-requires it (NOT_VERIFIED). Which job produces the attestation (the build job or the publish job
-after approval) is open (D17).
+build attestation, and then stops without publishing. The build job MUST hold only `contents: read`.
+Only after that job succeeds on a protected version tag, a separate job MUST attest the artifacts
+without checking out source. Its only permissions MUST be `contents: read`, `id-token: write` and
+`attestations: write`. Attestation failure MUST block publication (D17, decision 0607).
 
 **Scenario: Tag pushed**
 - WHEN `v1.0.0-rc.1` is pushed
@@ -673,8 +673,8 @@ after approval) is open (D17).
 
 Source: G15a, G10; owner decision R24 (2026-11-09). The publish job MUST run only after owner
 approval in a protected GitHub environment and MUST be the only job with repository or release write
-permission (`contents: write`). `id-token: write` used only for the attestation of GHA-V1-040 is not
-counted as write permission here. Where GHA-V1-040 to GHA-V1-043 finally live (this spec or
+permission (`contents: write`). The token and attestation permissions of GHA-V1-040
+do not grant repository contents or release write access. Where GHA-V1-040 to GHA-V1-043 finally live (this spec or
 `public-release-v0.md`) is recorded by change `acceptance-record`.
 
 **Scenario: Approval**
