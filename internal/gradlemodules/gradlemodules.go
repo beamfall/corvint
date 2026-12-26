@@ -363,62 +363,68 @@ func (p project) owners(name string) []string {
 	return owners
 }
 
+// lazyPattern keeps Gradle's fixed patterns off the startup path of other
+// commands. Concurrent selections share one compilation per pattern.
+func lazyPattern(expr string) func() *regexp.Regexp {
+	return sync.OnceValue(func() *regexp.Regexp { return regexp.MustCompile(expr) })
+}
+
 var (
-	includeCall = regexp.MustCompile(`\binclude\b\s*(\(?)`)
+	includeCall = lazyPattern(`\binclude\b\s*(\(?)`)
 	// rootReference finds a root directory taken as a value. Outside a
 	// modelled read (rootDir.resolve, rootProject.layout.projectDirectory
 	// .dir/.file) it is a computed read: "$rootDir/core/fixtures" or
 	// File(rootDir, "x") (GMS-V0-004).
 	// plainPath is a literal that can name a file: spaces allowed, no quotes,
 	// escapes or templates.
-	plainPath       = regexp.MustCompile(`^[A-Za-z0-9_.\-/ ]+$`)
-	rootSourceValue = regexp.MustCompile(`(?m)\bsrcDirs?\b[^\n;]*\b(?:rootDir|projectDir|layout\s*\.\s*projectDirectory)\s*(?:\.\s*(?:asFile|path)\s*)?(?:[\]),]|$)`)
-	rootReference   = regexp.MustCompile(`\b(?:rootDir|rootProject\s*\.\s*(?:projectDir|rootDir)|rootProject\s*\.\s*layout\s*\.\s*projectDirectory)\b`)
-	modelledRoot    = regexp.MustCompile(`^(?:\s*\.\s*resolve\b|\s*\.\s*(?:dir|file)\s*\()`)
+	plainPath       = lazyPattern(`^[A-Za-z0-9_.\-/ ]+$`)
+	rootSourceValue = lazyPattern(`(?m)\bsrcDirs?\b[^\n;]*\b(?:rootDir|projectDir|layout\s*\.\s*projectDirectory)\s*(?:\.\s*(?:asFile|path)\s*)?(?:[\]),]|$)`)
+	rootReference   = lazyPattern(`\b(?:rootDir|rootProject\s*\.\s*(?:projectDir|rootDir)|rootProject\s*\.\s*layout\s*\.\s*projectDirectory)\b`)
+	modelledRoot    = lazyPattern(`^(?:\s*\.\s*resolve\b|\s*\.\s*(?:dir|file)\s*\()`)
 	// chainedPath is a call after a root read that names another path.
 	// It may follow any run of property reads and no-argument calls, as
 	// .asFile.resolveSibling("x") or .get().asFile.parentFile does.
-	chainedPath = regexp.MustCompile(`^(?:\s*\.\s*[A-Za-z_]\w*(?:\s*\(\s*\))?)*\s*(?:\.\s*(?:resolve\w*|parent\w*|getParent\w*|canonical\w*|absolute\w*|getCanonical\w*|getAbsolute\w*|dir|file|files|div|sibling\w*|relativize|normalize|toPath)\b|/)`)
+	chainedPath = lazyPattern(`^(?:\s*\.\s*[A-Za-z_]\w*(?:\s*\(\s*\))?)*\s*(?:\.\s*(?:resolve\w*|parent\w*|getParent\w*|canonical\w*|absolute\w*|getCanonical\w*|getAbsolute\w*|dir|file|files|div|sibling\w*|relativize|normalize|toPath)\b|/)`)
 	// relativeTo(rootDir) names a path relative to the root and reads nothing.
-	relativeToRoot = regexp.MustCompile(`\brelativeTo\s*\(\s*$`)
-	quoted         = regexp.MustCompile(`^\s*["'](:[^"']*)["']\s*$`)
-	projectDir     = regexp.MustCompile(`(?i)projectDir|buildFileName`)
-	settingsHook   = regexp.MustCompile(`\b(?:beforeProject|afterProject|allprojects|subprojects|projectsLoaded|projectsEvaluated)\b`)
-	settingsPath   = regexp.MustCompile(`\b(?:uri|file|files|includeBuild|resolve)\s*\(\s*["']([^"'$]+)["']`)
-	projectCall    = regexp.MustCompile(`\bproject\s*\(\s*(?:path\s*[=:]\s*)?([^,)]*)`)
-	projectLiteral = regexp.MustCompile(`^["'](:[^"'$]*)["']\s*$`)
+	relativeToRoot = lazyPattern(`\brelativeTo\s*\(\s*$`)
+	quoted         = lazyPattern(`^\s*["'](:[^"']*)["']\s*$`)
+	projectDir     = lazyPattern(`(?i)projectDir|buildFileName`)
+	settingsHook   = lazyPattern(`\b(?:beforeProject|afterProject|allprojects|subprojects|projectsLoaded|projectsEvaluated)\b`)
+	settingsPath   = lazyPattern(`\b(?:uri|file|files|includeBuild|resolve)\s*\(\s*["']([^"'$]+)["']`)
+	projectCall    = lazyPattern(`\bproject\s*\(\s*(?:path\s*[=:]\s*)?([^,)]*)`)
+	projectLiteral = lazyPattern(`^["'](:[^"'$]*)["']\s*$`)
 	// projects.`core` is Kotlin's quoted accessor, which accessor does not
 	// read (GMS-V0-004).
-	quotedAccessor = regexp.MustCompile("\\bprojects\\s*\\.\\s*`")
-	accessor       = regexp.MustCompile(`\bprojects((?:\.[A-Za-z_][A-Za-z0-9_]*)+)`)
-	rootFile       = regexp.MustCompile(`\b(?:rootProject\s*\.\s*file|(?:rootDir|rootProject\s*\.\s*(?:projectDir|rootDir))\s*\.\s*resolve|rootProject\s*\.\s*layout\s*\.\s*projectDirectory\s*\.\s*(?:dir|file))\s*\(([^)]*)\)?`)
-	rootLiteral    = regexp.MustCompile(`^\s*["']([^"'$]+)["']\s*$`)
+	quotedAccessor = lazyPattern("\\bprojects\\s*\\.\\s*`")
+	accessor       = lazyPattern(`\bprojects((?:\.[A-Za-z_][A-Za-z0-9_]*)+)`)
+	rootFile       = lazyPattern(`\b(?:rootProject\s*\.\s*file|(?:rootDir|rootProject\s*\.\s*(?:projectDir|rootDir))\s*\.\s*resolve|rootProject\s*\.\s*layout\s*\.\s*projectDirectory\s*\.\s*(?:dir|file))\s*\(([^)]*)\)?`)
+	rootLiteral    = lazyPattern(`^\s*["']([^"'$]+)["']\s*$`)
 	// An escaped quote, as in 'it\'s', does not end the string: reading it
 	// as the end would hide the code after the real end (GMS-V0-004).
-	stringLiteral = regexp.MustCompile(`"((?:[^"\\]|\\.)*)"|'((?:[^'\\]|\\.)*)'`)
-	parentSegment = regexp.MustCompile(`(?:^|/)\.\.(?:/|$)`)
-	pathCall      = regexp.MustCompile(`\b(?:file|files|fileTree|srcDir|srcDirs|setSrcDirs|dir|rootDir\.resolve)\s*\(`)
-	settingsWalk  = regexp.MustCompile(`\.\s*(?:walk\w*|listFiles|list|listDirectoryEntries|useDirectoryEntries|forEachDirectoryEntry|eachFile\w*|eachDir\w*|traverse)\s*[({]|\bfileTree\s*[({]`)
-	settingsCall  = regexp.MustCompile(`\b(?:uri|file|files|dirs?|includeBuild|resolve)\s*\(`)
-	includedBuild = regexp.MustCompile(`^includeBuild\b`)
-	solePathCall  = regexp.MustCompile(`^(?:[A-Za-z_][\w.]*\.)?(?:file|files|srcDir|srcDirs|dir|resolve)\s*\(\s*(?:"[^"$]*"|'[^'$]*')\s*\)$`)
-	soleLiteral   = regexp.MustCompile(`^\s*(?:"[^"$]*"|'[^'$]*')\s*$`)
+	stringLiteral = lazyPattern(`"((?:[^"\\]|\\.)*)"|'((?:[^'\\]|\\.)*)'`)
+	parentSegment = lazyPattern(`(?:^|/)\.\.(?:/|$)`)
+	pathCall      = lazyPattern(`\b(?:file|files|fileTree|srcDir|srcDirs|setSrcDirs|dir|rootDir\.resolve)\s*\(`)
+	settingsWalk  = lazyPattern(`\.\s*(?:walk\w*|listFiles|list|listDirectoryEntries|useDirectoryEntries|forEachDirectoryEntry|eachFile\w*|eachDir\w*|traverse)\s*[({]|\bfileTree\s*[({]`)
+	settingsCall  = lazyPattern(`\b(?:uri|file|files|dirs?|includeBuild|resolve)\s*\(`)
+	includedBuild = lazyPattern(`^includeBuild\b`)
+	solePathCall  = lazyPattern(`^(?:[A-Za-z_][\w.]*\.)?(?:file|files|srcDir|srcDirs|dir|resolve)\s*\(\s*(?:"[^"$]*"|'[^'$]*')\s*\)$`)
+	soleLiteral   = lazyPattern(`^\s*(?:"[^"$]*"|'[^'$]*')\s*$`)
 	// settingsJavaRead finds a Java file API call in settings; settingsRoot
 	// is the root directory a File(dir, "x") read starts from.
-	settingsJavaRead = regexp.MustCompile(`(?:^|[^\w.]|\b(?:java\s*\.\s*(?:io|nio\s*\.\s*file|util\s*\.\s*(?:zip|jar))|kotlin\s*\.\s*io\s*\.\s*path)\s*\.\s*)(?:File|FileInputStream|FileReader|RandomAccessFile|ZipFile|JarFile|Path|Paths\s*\.\s*get|Path\s*\.\s*of|Files\s*\.\s*[A-Za-z_]\w*)\s*\(`)
-	settingsRoot     = regexp.MustCompile(`^(?:settings\s*\.\s*)?(?:rootDir|settingsDir|rootProject\s*\.\s*projectDir)$`)
+	settingsJavaRead = lazyPattern(`(?:^|[^\w.]|\b(?:java\s*\.\s*(?:io|nio\s*\.\s*file|util\s*\.\s*(?:zip|jar))|kotlin\s*\.\s*io\s*\.\s*path)\s*\.\s*)(?:File|FileInputStream|FileReader|RandomAccessFile|ZipFile|JarFile|Path|Paths\s*\.\s*get|Path\s*\.\s*of|Files\s*\.\s*[A-Za-z_]\w*)\s*\(`)
+	settingsRoot     = lazyPattern(`^(?:settings\s*\.\s*)?(?:rootDir|settingsDir|rootProject\s*\.\s*projectDir)$`)
 	// appliedScript finds apply(from = ...), apply from: ..., apply { from(...) },
 	// apply(mapOf("from" to ...)) and apply([from: ...]).
-	appliedScript = regexp.MustCompile(`\bapply\s*(?:\{[^}]*?|\(\s*(?:mapOf\s*\(\s*)?\[?\s*["']?)?from\b`)
+	appliedScript = lazyPattern(`\bapply\s*(?:\{[^}]*?|\(\s*(?:mapOf\s*\(\s*)?\[?\s*["']?)?from\b`)
 	// projectRename finds a settings rename such as project(":a").name = "b",
 	// which changes the task path but not the directory.
-	projectRename = regexp.MustCompile(`\.\s*name\s*=[^=]|\bsetName\s*\(`)
+	projectRename = lazyPattern(`\.\s*name\s*=[^=]|\bsetName\s*\(`)
 	// otherProject finds a handle on another project than by project(":x")
 	// or rootProject.member.
-	otherProject   = regexp.MustCompile(`(?m)(?:^|[^.\w])parent\s*(?:!!|\??\.)|\b(?:project|this)\s*\??\.\s*(?:parent|getParent)\b|\bgradle\s*\??\.\s*(?:rootProject|parent|includedBuilds?)\b|\b(?:getRootProject|evaluationDependsOn|evaluationDependsOnChildren|getByPath|findByPath|isolated)\b`)
-	rootWord       = regexp.MustCompile(`\brootProject\b`)
-	accessorRoot   = regexp.MustCompile(`\bprojects\b`)
-	dynamicProject = regexp.MustCompile(`\b(?:subprojects|allprojects)\s*\{`)
+	otherProject   = lazyPattern(`(?m)(?:^|[^.\w])parent\s*(?:!!|\??\.)|\b(?:project|this)\s*\??\.\s*(?:parent|getParent)\b|\bgradle\s*\??\.\s*(?:rootProject|parent|includedBuilds?)\b|\b(?:getRootProject|evaluationDependsOn|evaluationDependsOnChildren|getByPath|findByPath|isolated)\b`)
+	rootWord       = lazyPattern(`\brootProject\b`)
+	accessorRoot   = lazyPattern(`\bprojects\b`)
+	dynamicProject = lazyPattern(`\b(?:subprojects|allprojects)\s*\{`)
 	// crossProject configures or reads another project from a module's
 	// build file: project(":app") { dependencies { ... } }, project(":app").x
 	// and configure(project(":app")) (GMS-V0-004).
@@ -429,11 +435,11 @@ var (
 	// the modelled root reads (file, projectDir, rootDir, layout) and its
 	// values (extra, name, version, properties) are allowed; rootProject.files("core/fixtures") or rootProject.fileTree
 	// would read a module's files unrecorded (GMS-V0-004).
-	rootMember    = regexp.MustCompile(`\brootProject\s*\.\s*([A-Za-z_]\w*)`)
-	projectLookup = regexp.MustCompile(`\b(?:findProject|getChildProjects|childProjects|getAllprojects|getSubprojects)\b|\brootProject\s*\.\s*(?:project|subprojects|allprojects|findProject)\b`)
+	rootMember    = lazyPattern(`\brootProject\s*\.\s*([A-Za-z_]\w*)`)
+	projectLookup = lazyPattern(`\b(?:findProject|getChildProjects|childProjects|getAllprojects|getSubprojects)\b|\brootProject\s*\.\s*(?:project|subprojects|allprojects|findProject)\b`)
 	// projectByName looks up any project by a name: map(::project).
-	projectByName = regexp.MustCompile("::\\s*`?project\\b")
-	crossProject  = regexp.MustCompile(`\bproject\s*\([^()]*\)\s*[{.]|\bproject\s*\(\s*(?:path\s*[=:]\s*)?["'][^"']*["']\s*,|\bconfigure\s*\(\s*(?:(?:listOf|setOf|arrayOf)\s*\(\s*)?project\b`)
+	projectByName = lazyPattern("::\\s*`?project\\b")
+	crossProject  = lazyPattern(`\bproject\s*\([^()]*\)\s*[{.]|\bproject\s*\(\s*(?:path\s*[=:]\s*)?["'][^"']*["']\s*,|\bconfigure\s*\(\s*(?:(?:listOf|setOf|arrayOf)\s*\(\s*)?project\b`)
 )
 
 // stripComments removes `//` and `/* */` comments outside string literals,
@@ -532,29 +538,29 @@ func readProject(fsys fs.FS, vouched map[string][]string, vouchedSettings []stri
 	// incomplete is set when p.dirs may lack a module, so a module missing
 	// from it is not refused again for that.
 	incomplete := false
-	if projectDir.MatchString(text) {
+	if projectDir().MatchString(text) {
 		incomplete = true
-		found.add(offset(projectDir, text), "%s remaps a project directory or build file", settingsName)
+		found.add(offset(projectDir(), text), "%s remaps a project directory or build file", settingsName)
 	}
-	if settingsHook.MatchString(text) {
+	if settingsHook().MatchString(text) {
 		incomplete = true
-		found.add(offset(settingsHook, text), "%s configures projects from the settings", settingsName)
+		found.add(offset(settingsHook(), text), "%s configures projects from the settings", settingsName)
 	}
 	// An applied script can include modules this reader never sees.
-	if appliedScript.MatchString(text) {
+	if appliedScript().MatchString(text) {
 		incomplete = true
-		found.add(offset(appliedScript, text), "%s applies another script, which is not modelled", settingsName)
+		found.add(offset(appliedScript(), text), "%s applies another script, which is not modelled", settingsName)
 	}
 	// rootProject.name names the build, not a task path; any other rename
 	// moves a project's task path away from its directory (GMS-V0-004).
-	for _, loc := range projectRename.FindAllStringIndex(text, -1) {
+	for _, loc := range projectRename().FindAllStringIndex(text, -1) {
 		if !strings.HasSuffix(strings.TrimRight(text[:loc[0]], " \t"), "rootProject") {
 			incomplete = true
 			found.add(loc[0], "%s renames a project, which is not modelled", settingsName)
 		}
 	}
 	p := project{dirs: map[string]string{}, shared: map[string][]string{}, dependents: map[string][]string{}}
-	for _, loc := range includeCall.FindAllStringSubmatchIndex(text, -1) {
+	for _, loc := range includeCall().FindAllStringSubmatchIndex(text, -1) {
 		if loc[3] == loc[2] {
 			incomplete = true
 			found.add(loc[0], "%s names include without calling it, which is not modelled", settingsName)
@@ -572,7 +578,7 @@ func readProject(fsys fs.FS, vouched map[string][]string, vouchedSettings []stri
 			arguments = arguments[:n-1]
 		}
 		for _, argument := range arguments {
-			literal := quoted.FindStringSubmatch(argument)
+			literal := quoted().FindStringSubmatch(argument)
 			if literal == nil || !projectPath(literal[1]) {
 				incomplete = true
 				found.add(loc[0], "%s includes %q, which is not a literal project path", settingsName, strings.TrimSpace(argument))
@@ -590,21 +596,21 @@ func readProject(fsys fs.FS, vouched map[string][]string, vouchedSettings []stri
 	scan := scanLiterals(text)
 	uses := newCoverage(text)
 	const settingsKey = "gradle.computedSettings"
-	for _, call := range settingsCall.FindAllStringIndex(text, -1) {
+	for _, call := range settingsCall().FindAllStringIndex(text, -1) {
 		arguments, ok := callArguments(text[call[1]:])
 		if !ok {
 			found.add(call[0], "settings has an unbalanced call, which is not modelled")
 			continue
 		}
 		// file("core/a.toml").resolveSibling("b.toml") reads b.toml.
-		if end := callEnd(text[call[1]:]); end >= 0 && chainedPath.MatchString(text[call[1]+end:]) {
+		if end := callEnd(text[call[1]:]); end >= 0 && chainedPath().MatchString(text[call[1]+end:]) {
 			found.add(call[0], "settings chains a call that changes a path it reads, which is not modelled")
 		}
 		whole := uses.wholeCall(text, call[0], call[1], scan)
 		for _, argument := range arguments {
 			argument = strings.TrimSpace(argument)
 			// A sole nested path call is checked at its own match.
-			if !soleLiteral.MatchString(argument) && !solePathCall.MatchString(argument) &&
+			if !soleLiteral().MatchString(argument) && !solePathCall().MatchString(argument) &&
 				!names(vouchedSettings, argument) && !uses.covers(call[0], vouchedSettings) {
 				entry := advise(argument, whole, validSettingsEntry, func(entry string) bool {
 					return names([]string{entry}, argument) || uses.covers(call[0], []string{entry})
@@ -612,12 +618,12 @@ func readProject(fsys fs.FS, vouched map[string][]string, vouchedSettings []stri
 				found.add(call[0], "settings reads a computed path %q that gradle.computedSettings does not vouch for%s", argument, addEntry(entry, settingsKey))
 				vouchedSettings = withEntry(vouchedSettings, entry)
 			}
-			if includedBuild.MatchString(text[call[0]:call[1]]) && !soleLiteral.MatchString(argument) && !solePathCall.MatchString(argument) && namesCheckout(argument, scan) {
+			if includedBuild().MatchString(text[call[0]:call[1]]) && !soleLiteral().MatchString(argument) && !solePathCall().MatchString(argument) && namesCheckout(argument, scan) {
 				found.add(call[0], "settings includes the build %q, which can hold the checkout itself and is not modelled", argument)
 			}
 			// files("a", "b") reads both: every literal argument is a
 			// settings read, not only the first.
-			if soleLiteral.MatchString(argument) {
+			if soleLiteral().MatchString(argument) {
 				placed := func(vouched []string) bool {
 					return vouchedAt(text, call[0], vouched) || uses.covers(call[0], vouched)
 				}
@@ -650,12 +656,12 @@ func readProject(fsys fs.FS, vouched map[string][]string, vouchedSettings []stri
 	// A directory walk or listing (rootDir.walkTopDown(), dir.listFiles())
 	// finds the files it reads at run time, so no literal places them
 	// (GMS-V0-004).
-	for _, walk := range settingsWalk.FindAllStringIndex(text, -1) {
+	for _, walk := range settingsWalk().FindAllStringIndex(text, -1) {
 		if literalAt(literals, walk[0]) < 0 {
 			found.add(walk[0], "settings walks or lists a directory (%s), which finds the files it reads at run time and is not modelled", strings.TrimSpace(strings.TrimLeft(text[walk[0]:walk[1]-1], ".")))
 		}
 	}
-	for _, call := range settingsJavaRead.FindAllStringIndex(text, -1) {
+	for _, call := range settingsJavaRead().FindAllStringIndex(text, -1) {
 		if literalAt(literals, call[0]) >= 0 {
 			continue
 		}
@@ -664,7 +670,7 @@ func readProject(fsys fs.FS, vouched map[string][]string, vouchedSettings []stri
 			found.add(call[0], "settings has an unbalanced call, which is not modelled")
 			continue
 		}
-		if end := callEnd(text[call[1]:]); end >= 0 && chainedPath.MatchString(text[call[1]+end:]) {
+		if end := callEnd(text[call[1]:]); end >= 0 && chainedPath().MatchString(text[call[1]+end:]) {
 			found.add(call[0], "settings chains a call that changes a path it reads, which is not modelled")
 		}
 		first := strings.TrimSpace(arguments[0])
@@ -676,9 +682,9 @@ func readProject(fsys fs.FS, vouched map[string][]string, vouchedSettings []stri
 		}
 		switch {
 		case placed(vouchedSettings):
-		case len(arguments) == 1 && solePathCall.MatchString(first):
+		case len(arguments) == 1 && solePathCall().MatchString(first):
 			// file("x") is a settings read checked at its own match.
-		case len(arguments) == 2 && settingsRoot.MatchString(first) && soleLiteral.MatchString(arguments[1]):
+		case len(arguments) == 2 && settingsRoot().MatchString(first) && soleLiteral().MatchString(arguments[1]):
 			read := strings.Trim(strings.TrimSpace(arguments[1]), `"'`)
 			if strings.Contains(read, `\`) {
 				found.add(call[0], "settings reads an escaped path %q, which is not modelled", read)
@@ -707,7 +713,7 @@ func readProject(fsys fs.FS, vouched map[string][]string, vouchedSettings []stri
 	if err := savedSettingsChain(text); err != nil {
 		found.add(len(text), "%s", err)
 	}
-	for _, match := range settingsPath.FindAllStringSubmatchIndex(text, -1) {
+	for _, match := range settingsPath().FindAllStringSubmatchIndex(text, -1) {
 		read := text[match[2]:match[3]]
 		if strings.Contains(read, `\`) {
 			found.add(match[0], "settings reads an escaped path %q, which is not modelled", read)
@@ -768,16 +774,16 @@ func readProject(fsys fs.FS, vouched map[string][]string, vouchedSettings []stri
 		root = ""
 	}
 	rootCode := codeOnly(root)
-	if at, ok := firstOf(rootCode, projectCall, accessor, quotedAccessor, projectLookup, projectByName); ok {
+	if at, ok := firstOf(rootCode, projectCall(), accessor(), quotedAccessor(), projectLookup(), projectByName()); ok {
 		found.add(at, "%s references a project, which is not modelled", rootName)
 	}
-	if appliedScript.MatchString(root) {
-		found.add(offset(appliedScript, root), "%s applies another script, which is not modelled", rootName)
+	if appliedScript().MatchString(root) {
+		found.add(offset(appliedScript(), root), "%s applies another script, which is not modelled", rootName)
 	}
 	// srcDirs = [rootDir] makes every module read the whole checkout
 	// through a value no path call carries.
-	if rootSourceValue.MatchString(root) {
-		found.add(offset(rootSourceValue, root), "%s sets a source directory from a root directory value, which is not modelled", rootName)
+	if rootSourceValue().MatchString(root) {
+		found.add(offset(rootSourceValue(), root), "%s sets a source directory from a root directory value, which is not modelled", rootName)
 	}
 	// The root build file can hand a path inside one module to every module,
 	// as subprojects { srcDir(rootProject.file("core/fixtures")) } does: a
@@ -787,7 +793,7 @@ func readProject(fsys fs.FS, vouched map[string][]string, vouchedSettings []stri
 	// of a path call must be one literal, and a literal that an expression
 	// extends must not start inside a module (GMS-V0-004).
 	everyModule := slices.Sorted(maps.Keys(p.dirs))
-	for _, call := range pathCall.FindAllStringIndex(root, -1) {
+	for _, call := range pathCall().FindAllStringIndex(root, -1) {
 		arguments, ok := callArguments(root[call[1]:])
 		if !ok {
 			found.add(call[0], "%s has an unbalanced call, which is not modelled", rootName)
@@ -796,7 +802,7 @@ func readProject(fsys fs.FS, vouched map[string][]string, vouchedSettings []stri
 		for _, argument := range arguments {
 			// A nested path call that is the whole argument is checked at
 			// its own match; anything chained onto it is not followed.
-			if !soleLiteral.MatchString(argument) && !solePathCall.MatchString(strings.TrimSpace(argument)) {
+			if !soleLiteral().MatchString(argument) && !solePathCall().MatchString(strings.TrimSpace(argument)) {
 				found.add(call[0], "%s reads a computed path %q, which is not modelled", rootName, strings.TrimSpace(argument))
 				continue
 			}
@@ -806,7 +812,7 @@ func readProject(fsys fs.FS, vouched map[string][]string, vouchedSettings []stri
 		}
 		// rootProject.file("core/fixtures").parentFile reads core, not the
 		// literal (GMS-V0-004).
-		if end := callEnd(root[call[1]:]); end >= 0 && chainedPath.MatchString(root[call[1]+end:]) {
+		if end := callEnd(root[call[1]:]); end >= 0 && chainedPath().MatchString(root[call[1]+end:]) {
 			found.add(call[0], "%s chains a call that changes a path it reads, which is not modelled", rootName)
 		}
 	}
@@ -862,7 +868,7 @@ func readProject(fsys fs.FS, vouched map[string][]string, vouchedSettings []stri
 		// each project it configures, not in the checkout, so a relative
 		// read there that rootProject.file or rootDir.resolve does not
 		// anchor is not modelled (GMS-V0-008).
-		if ok && inProjectBlock(root, loc[0]) && !rootAnchored.MatchString(root[:loc[0]]) &&
+		if ok && inProjectBlock(root, loc[0]) && !rootAnchored().MatchString(root[:loc[0]]) &&
 			(pathArgument(root, loc[0], literals) || flowsToPathCall(root, loc[0], literals)) {
 			found.add(loc[0], "%s reads %q relative to each project it configures, which is not modelled", rootName, read)
 			continue
@@ -945,13 +951,13 @@ func readProject(fsys fs.FS, vouched map[string][]string, vouchedSettings []stri
 			found.add(0, "%s has a string or comment this reader does not model", name)
 			continue
 		}
-		if at, ok := firstOf(build, dynamicProject, crossProject); ok {
+		if at, ok := firstOf(build, dynamicProject(), crossProject()); ok {
 			found.add(at, "%s configures other projects", name)
 		}
-		if projectLookup.MatchString(build) {
-			found.add(offset(projectLookup, build), "%s looks up a project other than by a literal project path", name)
+		if projectLookup().MatchString(build) {
+			found.add(offset(projectLookup(), build), "%s looks up a project other than by a literal project path", name)
 		}
-		for _, at := range rootMember.FindAllStringSubmatchIndex(build, -1) {
+		for _, at := range rootMember().FindAllStringSubmatchIndex(build, -1) {
 			switch member := build[at[2]:at[3]]; member {
 			case "file", "projectDir", "rootDir", "layout":
 			case "extra", "ext", "name", "version", "group", "description", "findProperty", "property", "hasProperty":
@@ -962,14 +968,14 @@ func readProject(fsys fs.FS, vouched map[string][]string, vouchedSettings []stri
 		}
 		// An entry may accept a project looked up by a name, not hide which one
 		// the module reads or changes: then each module goes with the others.
-		if projectByName.MatchString(codeOnly(build)) {
+		if projectByName().MatchString(codeOnly(build)) {
 			p.dependOnEachOther()
 		}
-		if appliedScript.MatchString(build) {
-			found.add(offset(appliedScript, build), "%s applies another script, which is not modelled", name)
+		if appliedScript().MatchString(build) {
+			found.add(offset(appliedScript(), build), "%s applies another script, which is not modelled", name)
 		}
 		code := codeOnly(build)
-		for _, match := range projectCall.FindAllStringSubmatchIndex(build, -1) {
+		for _, match := range projectCall().FindAllStringSubmatchIndex(build, -1) {
 			// "see project(:core)" in a message is not a call.
 			if code[match[0]] != build[match[0]] {
 				continue
@@ -977,7 +983,7 @@ func readProject(fsys fs.FS, vouched map[string][]string, vouchedSettings []stri
 			argument := build[match[2]:match[3]]
 			// The whole first argument must be one literal: project(":a" + x)
 			// names some other project than ":a" (GMS-V0-004).
-			literal := projectLiteral.FindStringSubmatch(strings.TrimSpace(argument))
+			literal := projectLiteral().FindStringSubmatch(strings.TrimSpace(argument))
 			if literal == nil || !projectPath(literal[1]) {
 				found.add(match[0], "%s references a project that is not a literal path", name)
 				continue
@@ -1012,21 +1018,21 @@ func readProject(fsys fs.FS, vouched map[string][]string, vouchedSettings []stri
 		}
 		// A path read on another project (parent!!.file("x"), with(rootProject)
 		// { file("x") }) would be placed under this module (GMS-V0-004).
-		if handle := otherProject.FindString(code); handle != "" || len(rootWord.FindAllString(code, -1)) != len(rootMember.FindAllString(code, -1)) {
+		if handle := otherProject().FindString(code); handle != "" || len(rootWord().FindAllString(code, -1)) != len(rootMember().FindAllString(code, -1)) {
 			if handle == "" {
 				handle = "rootProject"
 			}
 			found.add(max(0, strings.Index(code, handle)), "%s uses %q to reach another project, which is not modelled", name, strings.TrimSpace(handle))
 		}
-		if quotedAccessor.MatchString(code) {
-			found.add(offset(quotedAccessor, code), "%s uses a quoted project accessor, which is not modelled", name)
+		if quotedAccessor().MatchString(code) {
+			found.add(offset(quotedAccessor(), code), "%s uses a quoted project accessor, which is not modelled", name)
 		}
 		// projects?.core, or refs.core after val refs = projects, names a
 		// module no accessor match records (GMS-V0-004).
-		if len(accessorRoot.FindAllString(code, -1)) != len(accessor.FindAllString(code, -1)) {
-			found.add(offset(accessorRoot, code), "%s uses projects other than as projects.name, which is not modelled", name)
+		if len(accessorRoot().FindAllString(code, -1)) != len(accessor().FindAllString(code, -1)) {
+			found.add(offset(accessorRoot(), code), "%s uses projects other than as projects.name, which is not modelled", name)
 		}
-		for _, match := range accessor.FindAllStringSubmatchIndex(code, -1) {
+		for _, match := range accessor().FindAllStringSubmatchIndex(code, -1) {
 			member := code[match[2]:match[3]]
 			target, ok := accessors[strings.TrimPrefix(member, ".")]
 			if !ok {
@@ -1037,12 +1043,12 @@ func readProject(fsys fs.FS, vouched map[string][]string, vouchedSettings []stri
 			}
 			p.addDependent(target, module)
 		}
-		for _, loc := range rootReference.FindAllStringIndex(build, -1) {
-			if relativeToRoot.MatchString(build[:loc[0]]) && strings.HasPrefix(strings.TrimSpace(build[loc[1]:]), ")") {
+		for _, loc := range rootReference().FindAllStringIndex(build, -1) {
+			if relativeToRoot().MatchString(build[:loc[0]]) && strings.HasPrefix(strings.TrimSpace(build[loc[1]:]), ")") {
 				continue
 			}
 			// A root reference counts only where a recorded read starts.
-			if !modelledRoot.MatchString(build[loc[1]:]) || !startsAt(rootFile, build, loc[0]) {
+			if !modelledRoot().MatchString(build[loc[1]:]) || !startsAt(rootFile(), build, loc[0]) {
 				found.add(loc[0], "%s uses %s as a value, a computed root path that is not modelled", name, build[loc[0]:loc[1]])
 			}
 		}
@@ -1056,18 +1062,18 @@ func readProject(fsys fs.FS, vouched map[string][]string, vouchedSettings []stri
 		}
 		key := "gradle.computedReads[" + jsonString(module) + "]"
 		moduleVouched := vouched[module]
-		for _, loc := range rootFile.FindAllStringSubmatchIndex(build, -1) {
+		for _, loc := range rootFile().FindAllStringSubmatchIndex(build, -1) {
 			// The pattern ends at the first parenthesis; the call itself can
 			// end later. Neither may be chained.
 			open := loc[2]
 			end := closerOf(build[open:])
 			// rootDir.resolve("core").resolveSibling("app") reads another
 			// path than the one recorded (GMS-V0-004).
-			if chainedPath.MatchString(build[loc[1]:]) || end >= 0 && chainedPath.MatchString(build[open+end+1:]) {
+			if chainedPath().MatchString(build[loc[1]:]) || end >= 0 && chainedPath().MatchString(build[open+end+1:]) {
 				found.add(loc[0], "%s chains a call that changes a root path, which is not modelled", name)
 			}
 			argument := build[loc[2]:loc[3]]
-			literal := rootLiteral.FindStringSubmatch(argument)
+			literal := rootLiteral().FindStringSubmatch(argument)
 			if literal == nil {
 				if end >= 0 {
 					argument = build[open : open+end]
@@ -1116,9 +1122,9 @@ func readProject(fsys fs.FS, vouched map[string][]string, vouchedSettings []stri
 			}
 			// "\u002e\u002e/core" is "../core": an escape is decoded before
 			// the filter, so it cannot hide a relative read (GMS-V0-008).
-			if !parentSegment.MatchString(read) {
+			if !parentSegment().MatchString(read) {
 				if strings.Contains(read, `\`) {
-					if parentSegment.MatchString(unescape(read)) {
+					if parentSegment().MatchString(unescape(read)) {
 						found.add(loc[0], "%s reads an escaped relative path %q, which is not modelled", name, read)
 						continue
 					}
@@ -1167,7 +1173,7 @@ func readProject(fsys fs.FS, vouched map[string][]string, vouchedSettings []stri
 					p.addShared(cover, module)
 					continue
 				}
-				if !plainPath.MatchString(read) {
+				if !plainPath().MatchString(read) {
 					// "fixtures/data@v2" taken by a path call is a read
 					// this reader cannot name exactly (GMS-V0-008).
 					if pathArgument(build, loc[0], literals) || flowsToPathCall(build, loc[0], literals) {
@@ -1293,7 +1299,7 @@ func rootReads(text string) (string, func(int) int) {
 	type shift struct{ to, from int }
 	shifts := []shift{{0, 0}}
 	last := 0
-	for _, m := range settingsRootRead.FindAllStringSubmatchIndex(text, -1) {
+	for _, m := range settingsRootRead().FindAllStringSubmatchIndex(text, -1) {
 		out.WriteString(text[last:m[3]])
 		shifts = append(shifts, shift{out.Len(), m[3]})
 		out.WriteString(`file("` + text[m[4]:m[5]] + `")`)
@@ -1352,7 +1358,7 @@ func computedPrefix(read string, isJoined bool) (prefix string, computed bool) {
 		return "", false
 	}
 	slash := strings.LastIndex(read, "/")
-	if slash < 0 || !plainPath.MatchString(read[:slash]) {
+	if slash < 0 || !plainPath().MatchString(read[:slash]) {
 		return ".", true
 	}
 	return read[:slash], true
@@ -1378,14 +1384,14 @@ func isPathCall(name string) bool {
 }
 
 var (
-	trailingName = regexp.MustCompile(`((?:Paths\.|Path\.|Files\.)?[A-Za-z_]\w*)\s*$`)
+	trailingName = lazyPattern(`((?:Paths\.|Path\.|Files\.)?[A-Za-z_]\w*)\s*$`)
 	// receiverCall names the collection a call adds to: srcDirs.add( or
 	// kotlin.directories.addAll(.
-	receiverCall  = regexp.MustCompile(`([A-Za-z_]\w*)\s*\.\s*(?:add|addAll|plus|set|setFrom|from|value|convention)\s*$`)
-	typeArguments = regexp.MustCompile(`<[\w\s.,<>?*]*>\s*$`)
-	assignedList  = regexp.MustCompile(`([A-Za-z_]\w*)\s*\+?=\s*$`)
+	receiverCall  = lazyPattern(`([A-Za-z_]\w*)\s*\.\s*(?:add|addAll|plus|set|setFrom|from|value|convention)\s*$`)
+	typeArguments = lazyPattern(`<[\w\s.,<>?*]*>\s*$`)
+	assignedList  = lazyPattern(`([A-Za-z_]\w*)\s*\+?=\s*$`)
 	// qualifiedTail is the receiver before a call name: System. or providers?.
-	qualifiedTail = regexp.MustCompile(`(?:[A-Za-z_]\w*\s*\??\.\s*)+$`)
+	qualifiedTail = lazyPattern(`(?:[A-Za-z_]\w*\s*\??\.\s*)+$`)
 )
 
 // pathArgument reports whether the string literal starting at start is taken
@@ -1405,14 +1411,14 @@ func pathArgument(build string, start int, literals *literalScan) bool {
 		var m []string
 		switch build[opener] {
 		case '[':
-			m = assignedList.FindStringSubmatch(nameTail(before))
+			m = assignedList().FindStringSubmatch(nameTail(before))
 		case '(':
 			// listOf<String>( names listOf: skip its type arguments.
 			name := nameTail(withoutTypeArguments(before))
-			if r := receiverCall.FindStringSubmatch(name); r != nil && isPathCall(r[1]) {
+			if r := receiverCall().FindStringSubmatch(name); r != nil && isPathCall(r[1]) {
 				return true
 			}
-			m = trailingName.FindStringSubmatch(name)
+			m = trailingName().FindStringSubmatch(name)
 		}
 		if m != nil && isPathCall(m[1]) {
 			return true
@@ -1454,7 +1460,7 @@ func constructorAt(build string, at int, literals *literalScan) int {
 	}
 	before := strings.TrimRight(withoutTypeArguments(build[:opener]), " \t")
 	tail := nameTail(before)
-	m := trailingName.FindStringSubmatchIndex(tail)
+	m := trailingName().FindStringSubmatchIndex(tail)
 	if m == nil {
 		return -1
 	}
@@ -1506,14 +1512,14 @@ func constructedPathRead(build string, call int, literals *literalScan, depth in
 // leavingChain matches navigation after a name that can leave the path it
 // holds: .parentFile, .resolveSibling("x"), or .resolve, .dir, .file, div or
 // / with a ".." or computed argument. .dir("images") stays inside it.
-var leavingChain = regexp.MustCompile(`^(?:\s*\.\s*[A-Za-z_]\w*(?:\s*\(\s*\))?)*\s*(?:\.\s*(?:parent\w*|getParent\w*|resolveSibling\w*|sibling\w*|relativize|normalize|canonical\w*|getCanonical\w*)\b|(?:\.\s*(?:resolve|dir|file|div)\s*\(|/)\s*(?:"(?:[^"\\]*/)?\.\.[/"]|"/|"[^"]*\\|[^"\s]))`)
+var leavingChain = lazyPattern(`^(?:\s*\.\s*[A-Za-z_]\w*(?:\s*\(\s*\))?)*\s*(?:\.\s*(?:parent\w*|getParent\w*|resolveSibling\w*|sibling\w*|relativize|normalize|canonical\w*|getCanonical\w*)\b|(?:\.\s*(?:resolve|dir|file|div)\s*\(|/)\s*(?:"(?:[^"\\]*/)?\.\.[/"]|"/|"[^"]*\\|[^"\s]))`)
 
 // changesPath reports whether the path a literal at loc names is changed
 // before it is read: by a call chained on the path call that takes it, as in
 // file("src").parentFile, or on a name bound to it, as in val f = file("x")
 // then f.parentFile.resolve("core") (GMS-V0-004).
 func changesPath(build string, loc []int, literals *literalScan) bool {
-	if end := callEnd(build[loc[1]:]); end >= 0 && chainedPath.MatchString(build[loc[1]+end:]) {
+	if end := callEnd(build[loc[1]:]); end >= 0 && chainedPath().MatchString(build[loc[1]+end:]) {
 		return true
 	}
 	seen := map[boundPath]bool{}
@@ -1540,9 +1546,9 @@ func changesPath(build string, loc []int, literals *literalScan) bool {
 			// A helper parameter leaves its path only by a call that names
 			// another one: its computed resolve(n) argument is a placed
 			// value the read checks itself.
-			leaving := leavingChain
+			leaving := leavingChain()
 			if bound.parameter {
-				leaving = parameterLeavingChain
+				leaving = parameterLeavingChain()
 			}
 			if leaving.MatchString(build[use[1]:]) {
 				return true
@@ -1563,7 +1569,7 @@ type boundPath struct {
 }
 
 // parameterLeavingChain is leavingChain without its computed-argument case.
-var parameterLeavingChain = regexp.MustCompile(`^(?:\s*\.\s*[A-Za-z_]\w*(?:\s*\(\s*\))?)*\s*(?:\.\s*(?:parent\w*|getParent\w*|resolveSibling\w*|sibling\w*|relativize|normalize|canonical\w*|getCanonical\w*)\b|(?:\.\s*(?:resolve|dir|file|div)\s*\(|/)\s*(?:"(?:[^"\\]*/)?\.\.[/"]|"/|"[^"]*\\|'(?:[^'\\]*/)?\.\.[/']|'/))`)
+var parameterLeavingChain = lazyPattern(`^(?:\s*\.\s*[A-Za-z_]\w*(?:\s*\(\s*\))?)*\s*(?:\.\s*(?:parent\w*|getParent\w*|resolveSibling\w*|sibling\w*|relativize|normalize|canonical\w*|getCanonical\w*)\b|(?:\.\s*(?:resolve|dir|file|div)\s*\(|/)\s*(?:"(?:[^"\\]*/)?\.\.[/"]|"/|"[^"]*\\|'(?:[^'\\]*/)?\.\.[/']|'/))`)
 
 // lookupCalls read a value from outside the build file: a Gradle or system
 // property or an environment variable.
@@ -1582,13 +1588,13 @@ func lookupKey(build string, start int, literals *literalScan) bool {
 	if opener < 0 || build[opener] == '{' || strings.TrimSpace(build[opener+1:start]) != "" {
 		return false
 	}
-	m := trailingName.FindStringSubmatch(nameTail(build[:opener]))
+	m := trailingName().FindStringSubmatch(nameTail(build[:opener]))
 	return m != nil && lookupCalls[m[1]]
 }
 
 // lookupCall finds a lookup call's name and its opening ( or [, or a
 // delegated lookup such as by project or by extra.
-var lookupCall = regexp.MustCompile(`\b(gradleProperty|findProperty|getProperty|property|environmentVariable|getenv|systemProperty)\s*\(|\b(extra|ext|properties)\s*\[|\bby\s+(?:(?:rootProject|project|settings)\s*\.\s*)?(?:project|extra|ext|properties|settings|rootProject)\b`)
+var lookupCall = lazyPattern(`\b(gradleProperty|findProperty|getProperty|property|environmentVariable|getenv|systemProperty)\s*\(|\b(extra|ext|properties)\s*\[|\bby\s+(?:(?:rootProject|project|settings)\s*\.\s*)?(?:project|extra|ext|properties|settings|rootProject)\b`)
 
 // pathLookup is a lookup call at an offset, its trimmed key and, for one with
 // parentheses, the text of the whole call.
@@ -1605,7 +1611,7 @@ func pathLookups(build string) []pathLookup {
 	literals := scanLiterals(build)
 	uses := newCoverage(build)
 	var lookups []pathLookup
-	for _, m := range lookupCall.FindAllStringIndex(build, -1) {
+	for _, m := range lookupCall().FindAllStringIndex(build, -1) {
 		if literalAt(literals, m[0]) >= 0 {
 			continue
 		}
@@ -1650,21 +1656,21 @@ func refuseLookups(found *refusals, name, build string, vouched []string, key, u
 
 var (
 	// storedProjects keeps the list of other projects in a value.
-	storedProjects = regexp.MustCompile(`(?:=|\breturn|\()\s*(?:(?:rootProject|project|this)\s*\??\.\s*)?(?:subprojects|allprojects|getSubprojects|getAllprojects|childProjects)\b\s*(?:\n|;|\)\s*(?:\n|;|\.)|$)`)
-	projectList    = regexp.MustCompile(`\b(?:subprojects|allprojects)\b\s*[^\s{]|` + projectHook.String())
+	storedProjects = lazyPattern(`(?:=|\breturn|\()\s*(?:(?:rootProject|project|this)\s*\??\.\s*)?(?:subprojects|allprojects|getSubprojects|getAllprojects|childProjects)\b\s*(?:\n|;|\)\s*(?:\n|;|\.)|$)`)
+	projectList    = lazyPattern(`\b(?:subprojects|allprojects)\b\s*[^\s{]|` + projectHook.String())
 	// projectBlock opens a block that configures other projects:
 	// subprojects {, allprojects {, project(":app") {,
 	// configure(subprojects.filter { ... }) { and gradle.beforeProject {.
-	projectBlock = regexp.MustCompile(`\b(?:subprojects|allprojects|(?:beforeProject|afterProject|projectsLoaded|projectsEvaluated)\s*(?:\([^{}\n]*\))?|project\s*\(\s*["'][^"'\n]*["']\s*\)|configure\s*\([^{}\n]*\))\s*\{`)
+	projectBlock = lazyPattern(`\b(?:subprojects|allprojects|(?:beforeProject|afterProject|projectsLoaded|projectsEvaluated)\s*(?:\([^{}\n]*\))?|project\s*\(\s*["'][^"'\n]*["']\s*\)|configure\s*\([^{}\n]*\))\s*\{`)
 	// rootAnchored ends a call that resolves its first argument against
 	// the root project: rootProject.file( or rootDir.resolve(.
-	rootAnchored = regexp.MustCompile(`(?:\brootProject\s*\??\.\s*(?:file|files|fileTree|layout\s*\.\s*projectDirectory\s*\.\s*(?:dir|file))|\brootDir\s*\??\.\s*resolve|\brootProject\s*\??\.\s*(?:projectDir|rootDir)\s*\??\.\s*resolve)\s*\(\s*$`)
+	rootAnchored = lazyPattern(`(?:\brootProject\s*\??\.\s*(?:file|files|fileTree|layout\s*\.\s*projectDirectory\s*\.\s*(?:dir|file))|\brootDir\s*\??\.\s*resolve|\brootProject\s*\??\.\s*(?:projectDir|rootDir)\s*\??\.\s*resolve)\s*\(\s*$`)
 )
 
 // inProjectBlock reports whether at lies inside a block that configures
 // other projects, where a relative path resolves against each of them.
 func inProjectBlock(build string, at int) bool {
-	for _, m := range projectBlock.FindAllStringIndex(build, -1) {
+	for _, m := range projectBlock().FindAllStringIndex(build, -1) {
 		if m[1] > at {
 			break
 		}
@@ -1680,11 +1686,11 @@ func inProjectBlock(build string, at int) bool {
 // subprojects.forEach { ... }, subprojects(action).
 func projectBlocks(build string) string {
 	var bodies strings.Builder
-	if storedProjects.MatchString(build) {
+	if storedProjects().MatchString(build) {
 		// val sub = subprojects: any statement can configure them.
 		return build
 	}
-	for _, m := range projectBlock.FindAllStringIndex(build, -1) {
+	for _, m := range projectBlock().FindAllStringIndex(build, -1) {
 		body := build[m[1]:]
 		if end := closerOf(body); end >= 0 {
 			body = body[:end]
@@ -1693,7 +1699,7 @@ func projectBlocks(build string) string {
 	}
 	for at := 0; at < len(build); {
 		end := max(expressionEnd(build, at), at+1)
-		if projectList.MatchString(build[at:end]) {
+		if projectList().MatchString(build[at:end]) {
 			bodies.WriteString(build[at:end] + "\n")
 		}
 		at = end
@@ -1729,9 +1735,9 @@ func closerOf(text string) int {
 // var x: File =, ext.x = or x =, also after a lambda's parameters.
 // functionDeclaration starts a function definition: fun
 // f(), def f(), String f(x) or private fun <T> Project.f().
-var functionDeclaration = regexp.MustCompile(`^\s*(?:(?:private|internal|public|protected|override|static|inline|final)\s+)*(?:fun|def|String|File|Object|Path)\s+(?:<[^>]*>\s*)?(?:\w+\.)*([A-Za-z_]\w*)\s*\(`)
+var functionDeclaration = lazyPattern(`^\s*(?:(?:private|internal|public|protected|override|static|inline|final)\s+)*(?:fun|def|String|File|Object|Path)\s+(?:<[^>]*>\s*)?(?:\w+\.)*([A-Za-z_]\w*)\s*\(`)
 
-var declaration = regexp.MustCompile(`^\s*(?:[\w, ]+->\s*)?(?:(?:private|internal|public|const|lateinit)\s+)*(?:(?:val|var|def|String|File|Object)\s+)?(?:\w+\.)*([A-Za-z_]\w*)\s*(?::\s*[\w.<>?,* ]+?\s*)?(?:[+-]?=(?:[^=]|$)|\bby\b)`)
+var declaration = lazyPattern(`^\s*(?:[\w, ]+->\s*)?(?:(?:private|internal|public|const|lateinit)\s+)*(?:(?:val|var|def|String|File|Object)\s+)?(?:\w+\.)*([A-Za-z_]\w*)\s*(?::\s*[\w.<>?,* ]+?\s*)?(?:[+-]?=(?:[^=]|$)|\bby\b)`)
 
 // declared returns the name a declaration at the start of offset's
 // statement binds, or "". A statement starts after ;, { or }, or after a
@@ -1750,12 +1756,12 @@ func declared(build string, offset int) string {
 		}
 	}
 	statement := strings.ReplaceAll(build[start+1:offset], "\n", " ")
-	if m := declaration.FindStringSubmatch(statement); m != nil {
+	if m := declaration().FindStringSubmatch(statement); m != nil {
 		return m[1]
 	}
 	// A function's body is its value: def fixturePath() { ... } binds
 	// fixturePath, so fixturePath() is followed like a name.
-	if m := functionDeclaration.FindStringSubmatch(statement); m != nil {
+	if m := functionDeclaration().FindStringSubmatch(statement); m != nil {
 		return m[1]
 	}
 	return ""
@@ -1845,7 +1851,7 @@ func flowsToPathCall(build string, start int, literals *literalScan) bool {
 // the expression ends with no lambda.
 func chainEnd(build string, start int, literals *literalScan) int {
 	for i := start; i < len(build); {
-		if lambdaCall.MatchString(build[i:]) {
+		if lambdaCall().MatchString(build[i:]) {
 			return i
 		}
 		switch c := build[i]; {
@@ -1879,11 +1885,11 @@ type valueBlock struct {
 var (
 	// lambdaCall is a call that takes a lambda, chained on a name:
 	// .forEach {, .map {, .each {, .forEachIndexed {.
-	lambdaCall = regexp.MustCompile(`^\s*\??\.\s*[A-Za-z_]\w*\s*(?:\([^()\n]*\))?\s*\{`)
+	lambdaCall = lazyPattern(`^\s*\??\.\s*[A-Za-z_]\w*\s*(?:\([^()\n]*\))?\s*\{`)
 	// lambdaParams names a lambda's explicit parameters: { i, p ->.
-	lambdaParams = regexp.MustCompile(`^\s*\(?\s*([A-Za-z_]\w*(?:\s*(?::\s*[\w.<>?]+)?\s*,\s*[A-Za-z_]\w*)*)(?:\s*:\s*[\w.<>?]+)?\s*\)?\s*->`)
+	lambdaParams = lazyPattern(`^\s*\(?\s*([A-Za-z_]\w*(?:\s*(?::\s*[\w.<>?]+)?\s*,\s*[A-Za-z_]\w*)*)(?:\s*:\s*[\w.<>?]+)?\s*\)?\s*->`)
 	// forIn is a loop over a name: for (p in.
-	forIn = regexp.MustCompile(`\bfor\s*\(\s*(?:(?:val|def|final|String|File|Object|var)\s+)?([A-Za-z_]\w*)(?:\s*:\s*[\w.<>?]+)?\s+(?:in|:)\s*$`)
+	forIn = lazyPattern(`\bfor\s*\(\s*(?:(?:val|def|final|String|File|Object|var)\s+)?([A-Za-z_]\w*)(?:\s*:\s*[\w.<>?]+)?\s+(?:in|:)\s*$`)
 )
 
 // blocksOver returns the lambda and loop bodies that receive the values of
@@ -1894,7 +1900,7 @@ func blocksOver(build string, use []int) []valueBlock {
 	// Only a for ( just before the name can loop over it.
 	before := build[:use[0]]
 	head := max(strings.LastIndexByte(before, '('), 0)
-	if m := forIn.FindStringSubmatch(before[head-len(nameTail(before[:head])):]); m != nil {
+	if m := forIn().FindStringSubmatch(before[head-len(nameTail(before[:head])):]); m != nil {
 		if open := strings.IndexByte(build[use[1]:], '{'); open >= 0 {
 			body := use[1] + open + 1
 			if end := closerOf(build[body:]); end >= 0 {
@@ -1903,7 +1909,7 @@ func blocksOver(build string, use []int) []valueBlock {
 		}
 	}
 	for at := use[1]; ; {
-		m := lambdaCall.FindStringIndex(build[at:])
+		m := lambdaCall().FindStringIndex(build[at:])
 		if m == nil {
 			return blocks
 		}
@@ -1913,7 +1919,7 @@ func blocksOver(build string, use []int) []valueBlock {
 			return blocks
 		}
 		params := []string{"it"}
-		if p := lambdaParams.FindStringSubmatch(build[body : body+end]); p != nil {
+		if p := lambdaParams().FindStringSubmatch(build[body : body+end]); p != nil {
 			params = nil
 			for _, name := range strings.Split(p[1], ",") {
 				params = append(params, strings.TrimSpace(strings.SplitN(name, ":", 2)[0]))
@@ -1929,7 +1935,7 @@ func blocksOver(build string, use []int) []valueBlock {
 const helperDeclaration = `\b(?:fun|def|void|String|File|Object|Path)\s+(?:<[^>]*>\s*)?(?:\w+\.)*%s\s*\(`
 
 // calledName is the bare name of the call whose ( follows.
-var calledName = regexp.MustCompile(`([A-Za-z_]\w*)\s*$`)
+var calledName = lazyPattern(`([A-Za-z_]\w*)\s*$`)
 
 // helpersOver returns the bodies of the build's own functions that receive
 // the value at at as a call argument, as in addFixtures(p) with def
@@ -1941,7 +1947,7 @@ func helpersOver(build string, at int, literals *literalScan) []valueBlock {
 		if build[opener] != '(' {
 			continue
 		}
-		name := calledName.FindStringSubmatch(nameTail(build[:opener]))
+		name := calledName().FindStringSubmatch(nameTail(build[:opener]))
 		if name == nil {
 			continue
 		}
@@ -1961,7 +1967,7 @@ func helpersOver(build string, at int, literals *literalScan) []valueBlock {
 				} else if f := strings.Fields(p); len(f) > 0 {
 					p = f[len(f)-1]
 				}
-				if identifier.MatchString(p) {
+				if identifier().MatchString(p) {
 					params = append(params, p)
 				}
 			}
@@ -2031,11 +2037,11 @@ type literalScan struct {
 type bracket struct{ at, open int }
 
 func scanLiterals(text string) *literalScan {
-	s := &literalScan{text: text, spans: stringLiteral.FindAllStringIndex(text, -1), helpers: map[string][][]int{}, bound: map[string]bool{}, found: map[string][][]int{}}
+	s := &literalScan{text: text, spans: stringLiteral().FindAllStringIndex(text, -1), helpers: map[string][][]int{}, bound: map[string]bool{}, found: map[string][][]int{}}
 	s.functions = sync.OnceValue(s.readFunctions)
 	s.words = sync.OnceValue(func() map[string][]int {
 		words := map[string][]int{}
-		for _, m := range wordPattern.FindAllStringIndex(text, -1) {
+		for _, m := range wordPattern().FindAllStringIndex(text, -1) {
 			words[text[m[0]:m[1]]] = append(words[text[m[0]:m[1]]], m[0])
 		}
 		return words
@@ -2052,7 +2058,7 @@ func scanLiterals(text string) *literalScan {
 		return string(code)
 	})
 	s.quoted = sync.OnceValue(func() quotedText { return quotedIn(text) })
-	s.settingsHelpers = sync.OnceValue(func() [][]int { return settingsHelper.FindAllStringSubmatchIndex(text, -1) })
+	s.settingsHelpers = sync.OnceValue(func() [][]int { return settingsHelper().FindAllStringSubmatchIndex(text, -1) })
 	var open []int
 	next := 0
 	for i := 0; i < len(text); i++ {
@@ -2141,7 +2147,7 @@ func withoutTypeArguments(text string) string {
 	if !strings.HasSuffix(strings.TrimRight(text, " \t\n\f\r"), ">") {
 		return text
 	}
-	return typeArguments.ReplaceAllString(text, "")
+	return typeArguments().ReplaceAllString(text, "")
 }
 
 func joined(before, after string) bool {
@@ -2271,22 +2277,22 @@ func settingsRead(read string) (string, error) {
 // settingsRootRead is one literal path read from the root directory, which
 // the settings can spell as file("x"): rootDir.resolve("x"),
 // layout.settingsDirectory.file("x").
-var settingsRootRead = regexp.MustCompile(`(^|[^\w.\s]|[^.\s]\s+)(?:settings\s*\.\s*)?(?:rootDir|settingsDir|rootProject\s*\.\s*(?:projectDir|rootDir)|(?:rootProject\s*\.\s*)?layout\s*\.\s*(?:settingsDirectory|rootDirectory|projectDirectory))(?:\s*\.\s*asFile)?\s*\.\s*(?:resolve|file|dir)\s*\(\s*"([^"$\\\n]*)"\s*\)`)
+var settingsRootRead = lazyPattern(`(^|[^\w.\s]|[^.\s]\s+)(?:settings\s*\.\s*)?(?:rootDir|settingsDir|rootProject\s*\.\s*(?:projectDir|rootDir)|(?:rootProject\s*\.\s*)?layout\s*\.\s*(?:settingsDirectory|rootDirectory|projectDirectory))(?:\s*\.\s*asFile)?\s*\.\s*(?:resolve|file|dir)\s*\(\s*"([^"$\\\n]*)"\s*\)`)
 
 // buildName ends where the build's own name is assigned, a string no read
 // takes, and includeOpen where an include call's arguments start, which name
 // modules.
 var (
-	buildName   = regexp.MustCompile(`\brootProject\s*\.\s*name\s*=\s*$`)
-	includeOpen = regexp.MustCompile(`\binclude\s*$`)
+	buildName   = lazyPattern(`\brootProject\s*\.\s*name\s*=\s*$`)
+	includeOpen = lazyPattern(`\binclude\s*$`)
 )
 
 // rootTemplate opens a computed literal with one template and a slash, as
 // "$rootDir/ does.
-var rootTemplate = regexp.MustCompile(`^\$(?:\w+|\{[^{}]*\})/`)
+var rootTemplate = lazyPattern(`^\$(?:\w+|\{[^{}]*\})/`)
 
 // longName is a path element no file system the reader runs on can hold.
-var longName = regexp.MustCompile(`[^/]{256}`)
+var longName = lazyPattern(`[^/]{256}`)
 
 // settingsLiterals is every path a string literal in the settings can name
 // under the root directory: the literal itself, or for a computed one the
@@ -2296,21 +2302,21 @@ var longName = regexp.MustCompile(`[^/]{256}`)
 func settingsLiterals(text string, literals *literalScan) []string {
 	var prefixes []string
 	add := func(read string, joined bool) {
-		read = rootTemplate.ReplaceAllString(read, "")
+		read = rootTemplate().ReplaceAllString(read, "")
 		if prefix, computed := computedPrefix(read, joined); computed {
 			read = prefix
 		}
 		// No file name is longer than 255 bytes, and looking up a longer
 		// one, as a message can be, fails.
-		if clean, ok := relativeDir(".", read); ok && !longName.MatchString(clean) {
+		if clean, ok := relativeDir(".", read); ok && !longName().MatchString(clean) {
 			prefixes = append(prefixes, clean)
 		}
 	}
 	for _, loc := range literals.spans {
-		if buildName.MatchString(text[max(0, loc[0]-256):loc[0]]) {
+		if buildName().MatchString(text[max(0, loc[0]-256):loc[0]]) {
 			continue
 		}
-		if opener := enclosingOpener(literals, loc[0]); opener >= 0 && includeOpen.MatchString(text[max(0, opener-256):opener]) {
+		if opener := enclosingOpener(literals, loc[0]); opener >= 0 && includeOpen().MatchString(text[max(0, opener-256):opener]) {
 			continue
 		}
 		read := unescape(text[loc[0]+1 : loc[1]-1])
@@ -2365,7 +2371,7 @@ func callEnd(text string) int {
 // checkout root, as rootProject.file(".") does: every file is its input.
 func wholeCheckout(argument string) bool {
 	literal := strings.Trim(strings.TrimSpace(argument), `"'`)
-	if !soleLiteral.MatchString(argument) || strings.Contains(literal, "$") {
+	if !soleLiteral().MatchString(argument) || strings.Contains(literal, "$") {
 		return false
 	}
 	return literal == "" || path.Clean(literal) == "."
@@ -2443,13 +2449,13 @@ func accessorName(module string) string {
 }
 
 var (
-	projectPathPattern = regexp.MustCompile(`^(:[A-Za-z0-9_][A-Za-z0-9_.-]*)+$`)
-	taskPattern        = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9_]*$`)
+	projectPathPattern = lazyPattern(`^(:[A-Za-z0-9_][A-Za-z0-9_.-]*)+$`)
+	taskPattern        = lazyPattern(`^[A-Za-z][A-Za-z0-9_]*$`)
 )
 
-func projectPath(value string) bool { return projectPathPattern.MatchString(value) }
+func projectPath(value string) bool { return projectPathPattern().MatchString(value) }
 
-func taskName(value string) bool { return taskPattern.MatchString(value) }
+func taskName(value string) bool { return taskPattern().MatchString(value) }
 
 // qualifiedTask is a task addressed by its project path, such as
 // ":app:lintDebug".
@@ -2464,20 +2470,20 @@ func qualifiedTask(value string) bool {
 // argument or receiver, so a path that reaches a read by any route the
 // source-side tracing misses still fails closed (GMS-V0-004).
 var (
-	sinkCall = regexp.MustCompile(`\b(file|files|fileTree|zipTree|tarTree|fromFile|uri|getPath|srcFile|srcDir|srcDirs|setSrcDirs|from|into|dir|dirs|resolve|resolveSibling|File|Paths\.get|Path\.of|Path|Files\.\w+|FileInputStream|FileReader|FileTree|RandomAccessFile|ZipFile|JarFile|Scanner|URL|URI|URI\.create|fileContents|fileProvider)\s*(?:<[\w\s.,<>?*]*>\s*)?\(`)
+	sinkCall = lazyPattern(`\b(file|files|fileTree|zipTree|tarTree|fromFile|uri|getPath|srcFile|srcDir|srcDirs|setSrcDirs|from|into|dir|dirs|resolve|resolveSibling|File|Paths\.get|Path\.of|Path|Files\.\w+|FileInputStream|FileReader|FileTree|RandomAccessFile|ZipFile|JarFile|Scanner|URL|URI|URI\.create|fileContents|fileProvider)\s*(?:<[\w\s.,<>?*]*>\s*)?\(`)
 	// hiddenSink finds code that can give a read or a project lookup another
 	// name: an import alias, a member import of the NIO path factories, a type
 	// alias, a callable reference and a name in backticks that needs none.
-	hiddenSink = regexp.MustCompile("\\bimport\\s+[\\w.`]+[ \\t]+as[ \\t]+[\\w`]+|\\bimport\\s+java\\.nio\\.file\\.(?:Paths|Path|Files)\\.[\\w*]+|\\btypealias\\s+\\w+|::\\s*`?\\w+|`[A-Za-z_]\\w*`")
+	hiddenSink = lazyPattern("\\bimport\\s+[\\w.`]+[ \\t]+as[ \\t]+[\\w`]+|\\bimport\\s+java\\.nio\\.file\\.(?:Paths|Path|Files)\\.[\\w*]+|\\btypealias\\s+\\w+|::\\s*`?\\w+|`[A-Za-z_]\\w*`")
 	// harmlessReference names the references that read no file and find no
 	// project; a reference to a function the build declares is one too, since
 	// the function's own reads are checked.
-	harmlessReference = regexp.MustCompile(`^::\s*(?:class|contains|isBlank|isNotBlank|isEmpty|isNotEmpty|trim|lowercase|uppercase|toInt|toLong)$`)
-	pathReference     = regexp.MustCompile(`^::\s*(?:file|files|fileTree|zipTree|tarTree|uri|project|include|includeBuild)$`)
-	assignSink        = regexp.MustCompile(`\b(srcDirs|srcDir|srcFile|source)[ \t]*\+?=`)
-	readerSink        = regexp.MustCompile(`\??\.\s*(readText|readLines|readBytes|inputStream|bufferedReader|reader|forEachLine|useLines|eachLine|withReader|newReader|newInputStream|getText|text)\b`)
-	sinkToken         = regexp.MustCompile(`[A-Za-z_]\w*`)
-	namedLabel        = regexp.MustCompile(`^\s*(?::|=[^=])`)
+	harmlessReference = lazyPattern(`^::\s*(?:class|contains|isBlank|isNotBlank|isEmpty|isNotEmpty|trim|lowercase|uppercase|toInt|toLong)$`)
+	pathReference     = lazyPattern(`^::\s*(?:file|files|fileTree|zipTree|tarTree|uri|project|include|includeBuild)$`)
+	assignSink        = lazyPattern(`\b(srcDirs|srcDir|srcFile|source)[ \t]*\+?=`)
+	readerSink        = lazyPattern(`\??\.\s*(readText|readLines|readBytes|inputStream|bufferedReader|reader|forEachLine|useLines|eachLine|withReader|newReader|newInputStream|getText|text)\b`)
+	sinkToken         = lazyPattern(`[A-Za-z_]\w*`)
+	namedLabel        = lazyPattern(`^\s*(?::|=[^=])`)
 	resolvedIDs       = map[string]bool{
 		"file": true, "files": true, "fileTree": true, "File": true, "dir": true, "resolve": true,
 		"project": true, "rootProject": true, "projectDir": true, "rootDir": true, "layout": true,
@@ -2508,7 +2514,7 @@ var (
 
 // nestedProject finds a project lookup after a string inside a template,
 // "${pick("x", projects.core)}", where codeOnly cannot tell it from text.
-var nestedProject = regexp.MustCompile(`(?s)["'].*\bprojects?\b`)
+var nestedProject = lazyPattern(`(?s)["'].*\bprojects?\b`)
 
 // templateCode returns the expression of each outermost ${...} in text's
 // strings. A string inside an expression does not end the one around it, and
@@ -2723,17 +2729,17 @@ func unresolvedReads(build string, vouched []string, valid func(string) bool, pl
 			continue
 		}
 		code := codeOnly(expression)
-		if sinkCall.MatchString(code) || readerSink.MatchString(code) || nestedProject.MatchString(expression) ||
-			slices.ContainsFunc(hiddenSink.FindAllString(code, -1), func(hidden string) bool { return !harmlessReference.MatchString(hidden) }) {
+		if sinkCall().MatchString(code) || readerSink().MatchString(code) || nestedProject().MatchString(expression) ||
+			slices.ContainsFunc(hiddenSink().FindAllString(code, -1), func(hidden string) bool { return !harmlessReference().MatchString(hidden) }) {
 			whole := flatten(expression)
 			refuse(at, expression, advise("it", []string{whole}, valid, func(entry string) bool { return names([]string{entry}, expression) }))
 		}
 	}
 	// listOf(p).map(::file) reads each p, and FixtureInput(p) under an import
 	// alias, without a call the sinks below find.
-	for _, m := range hiddenSink.FindAllStringIndex(build, -1) {
+	for _, m := range hiddenSink().FindAllStringIndex(build, -1) {
 		hidden := build[m[0]:m[1]]
-		if inLiteral(m[0]) || harmlessReference.MatchString(hidden) {
+		if inLiteral(m[0]) || harmlessReference().MatchString(hidden) {
 			continue
 		}
 		place := ""
@@ -2749,7 +2755,7 @@ func unresolvedReads(build string, vouched []string, valid func(string) bool, pl
 		if cleared(vouched) {
 			continue
 		}
-		if name, ok := strings.CutPrefix(hidden, "::"); ok && !pathReference.MatchString(hidden) && declaresFunction(build, strings.TrimSpace(name)) {
+		if name, ok := strings.CutPrefix(hidden, "::"); ok && !pathReference().MatchString(hidden) && declaresFunction(build, strings.TrimSpace(name)) {
 			continue
 		}
 		lost := place
@@ -2760,7 +2766,7 @@ func unresolvedReads(build string, vouched []string, valid func(string) bool, pl
 		reads[len(reads)-1].place = lost
 	}
 	var sinks []sink
-	for _, m := range sinkCall.FindAllStringIndex(build, -1) {
+	for _, m := range sinkCall().FindAllStringIndex(build, -1) {
 		if inLiteral(m[0]) {
 			continue
 		}
@@ -2769,10 +2775,10 @@ func unresolvedReads(build string, vouched []string, valid func(string) bool, pl
 			refuse(m[0], build[m[0]:m[1]], "")
 			continue
 		}
-		call := strings.TrimRight(typeArguments.ReplaceAllString(build[m[0]:m[1]-1], ""), " \t")
+		call := strings.TrimRight(typeArguments().ReplaceAllString(build[m[0]:m[1]-1], ""), " \t")
 		sinks = append(sinks, sink{m[1], build[m[1] : m[1]+end], call, m[0], uses.wholeCall(build, m[0], m[1], literals)})
 	}
-	for _, m := range assignSink.FindAllStringSubmatchIndex(build, -1) {
+	for _, m := range assignSink().FindAllStringSubmatchIndex(build, -1) {
 		if inLiteral(m[2]) || strings.HasPrefix(build[m[1]:], "=") {
 			continue
 		}
@@ -2785,7 +2791,7 @@ func unresolvedReads(build string, vouched []string, valid func(string) bool, pl
 		}
 		sinks = append(sinks, sink{start, build[start:end], "", m[2], []string{uses.text(m[2], end)}})
 	}
-	for _, m := range readerSink.FindAllStringIndex(build, -1) {
+	for _, m := range readerSink().FindAllStringIndex(build, -1) {
 		if !inLiteral(m[0]) {
 			receiver := receiverBefore(build, m[0], literals)
 			var whole []string
@@ -2805,8 +2811,8 @@ func unresolvedReads(build string, vouched []string, valid func(string) bool, pl
 	// them, so each argument is checked as a read unless the call only
 	// reads the collection (dirs.contains(p)).
 	collections := resolver{build, vouched, literals, map[string]bool{}, map[string]bool{}, uses}
-	for _, m := range collectionCallSink.FindAllStringSubmatchIndex(build, -1) {
-		if inLiteral(m[0]) || readMember.MatchString(build[m[3]:]) {
+	for _, m := range collectionCallSink().FindAllStringSubmatchIndex(build, -1) {
+		if inLiteral(m[0]) || readMember().MatchString(build[m[3]:]) {
 			continue
 		}
 		if receiver := build[m[2]:m[3]]; receiver != "directories" && !collections.isCollection(receiver) {
@@ -2826,7 +2832,7 @@ func unresolvedReads(build string, vouched []string, valid func(string) bool, pl
 		// srcDirs(projectDir, "x") reads each argument; File(projectDir,
 		// "x") reads only under its first.
 		args := splitArguments(s.argument)
-		if javaFileAPI.MatchString(s.call) && len(args) > 1 {
+		if javaFileAPI().MatchString(s.call) && len(args) > 1 {
 			args = nil
 		}
 		r := resolver{build, vouched, literals, map[string]bool{}, map[string]bool{}, uses}
@@ -2843,7 +2849,7 @@ func unresolvedReads(build string, vouched []string, valid func(string) bool, pl
 			r := resolver{build, vouched, literals, map[string]bool{}, map[string]bool{}, uses}
 			// FileInputStream("x") reads x under the JVM's working directory,
 			// not under the module, so the literal cannot place it.
-			if javaFileAPI.MatchString(s.call) && r.relativeBase(strings.TrimSpace(splitArguments(s.argument)[0]), s.at, 0) ||
+			if javaFileAPI().MatchString(s.call) && r.relativeBase(strings.TrimSpace(splitArguments(s.argument)[0]), s.at, 0) ||
 				!r.value(s.argument, s.at) {
 				return strings.TrimSpace(s.argument)
 			}
@@ -2904,7 +2910,7 @@ func withEntry(vouched []string, entry string) []string {
 func wholeDirIn(expression string) bool {
 	literals := scanLiterals(expression)
 	r := resolver{expression, nil, literals, map[string]bool{}, map[string]bool{}, newCoverage(expression)}
-	for _, m := range sourceSink.FindAllStringIndex(expression, -1) {
+	for _, m := range sourceSink().FindAllStringIndex(expression, -1) {
 		if end := closerOf(expression[m[1]:]); literalAt(literals, m[0]) < 0 && end >= 0 && r.anyWholeDir(splitArguments(expression[m[1]:m[1]+end]), -1) {
 			return true
 		}
@@ -2913,11 +2919,11 @@ func wholeDirIn(expression string) bool {
 }
 
 // sourceSink finds the calls that read every file under a directory.
-var sourceSink = regexp.MustCompile(`\b(?:fileTree|srcDirs?|setSrcDirs|from)\s*\(`)
+var sourceSink = lazyPattern(`\b(?:fileTree|srcDirs?|setSrcDirs|from)\s*\(`)
 
 // nameOnlyValue ends a value that keeps only a file's own name, dropping
 // the directory the reader recorded: f.name, f.getName().
-var nameOnlyValue = regexp.MustCompile(`\??\.\s*(?:name|nameWithoutExtension|extension|fileName|getName\s*\(\s*\)|getFileName\s*\(\s*\)|getNameWithoutExtension\s*\(\s*\))\s*$`)
+var nameOnlyValue = lazyPattern(`\??\.\s*(?:name|nameWithoutExtension|extension|fileName|getName\s*\(\s*\)|getFileName\s*\(\s*\)|getNameWithoutExtension\s*\(\s*\))\s*$`)
 
 // nameOnly reports whether arg, or the value a name it is declared from,
 // is a file's own name taken as a whole path, through any member read or
@@ -2927,10 +2933,10 @@ var nameOnlyValue = regexp.MustCompile(`\??\.\s*(?:name|nameWithoutExtension|ext
 func (r resolver) nameOnly(arg string, seen map[string]bool) bool {
 	for range 16 {
 		arg = ungroup(strings.TrimSpace(arg))
-		if nameOnlyValue.MatchString(arg) {
+		if nameOnlyValue().MatchString(arg) {
 			return true
 		}
-		if m := dirWrapper.FindStringSubmatch(arg); m != nil {
+		if m := dirWrapper().FindStringSubmatch(arg); m != nil {
 			arg = m[1]
 			continue
 		}
@@ -2938,7 +2944,7 @@ func (r resolver) nameOnly(arg string, seen map[string]bool) bool {
 			arg = receiver
 			continue
 		}
-		if m := typedCall.FindStringSubmatchIndex(arg); m != nil && closerOf(arg[m[1]:]) == len(arg)-m[1]-1 {
+		if m := typedCall().FindStringSubmatchIndex(arg); m != nil && closerOf(arg[m[1]:]) == len(arg)-m[1]-1 {
 			name := arg[m[2]:m[3]]
 			if seen[name+"()"] {
 				return false
@@ -2954,7 +2960,7 @@ func (r resolver) nameOnly(arg string, seen map[string]bool) bool {
 				results := []string{body}
 				if !h.expression {
 					results = nil
-					for _, ret := range returnValue.FindAllStringIndex(body, -1) {
+					for _, ret := range returnValue().FindAllStringIndex(body, -1) {
 						at := h.body[0] + ret[1]
 						results = append(results, r.build[at:expressionEnd(r.build, at)])
 					}
@@ -2990,7 +2996,7 @@ func (r resolver) nameOnly(arg string, seen map[string]bool) bool {
 			}
 			return false
 		}
-		if !identifier.MatchString(arg) || seen[arg] {
+		if !identifier().MatchString(arg) || seen[arg] {
 			return false
 		}
 		seen[arg] = true
@@ -3012,11 +3018,11 @@ func (r resolver) nameOnly(arg string, seen map[string]bool) bool {
 }
 
 // returnValue starts the value a block-bodied helper returns.
-var returnValue = regexp.MustCompile(`\breturn\s+`)
+var returnValue = lazyPattern(`\breturn\s+`)
 
 // typedCall opens a call to a bare name with or without type arguments:
 // listOf(, listOf<String>(.
-var typedCall = regexp.MustCompile(`^([A-Za-z_]\w*)\s*(?:<[\w\s.,<>?*]*>\s*)?\(`)
+var typedCall = lazyPattern(`^([A-Za-z_]\w*)\s*(?:<[\w\s.,<>?*]*>\s*)?\(`)
 
 // codeOnly returns text with the contents of every string literal that
 // holds no template blanked, so a project reference in a description or
@@ -3069,7 +3075,7 @@ func codeOnly(text string) string {
 
 // collectionCallSink is a call on a named receiver: dirs.add( or
 // kotlin.directories.addAll(.
-var collectionCallSink = regexp.MustCompile(`\b([A-Za-z_]\w*)\s*\??\.\s*[A-Za-z_]\w*\s*(?:<[\w\s.,<>?*]*>\s*)?\(`)
+var collectionCallSink = lazyPattern(`\b([A-Za-z_]\w*)\s*\??\.\s*[A-Za-z_]\w*\s*(?:<[\w\s.,<>?*]*>\s*)?\(`)
 
 // boundName returns the name an argument reads through the conversions,
 // wrappers and member reads wholeDir looks through: d for d.path, file(d),
@@ -3077,8 +3083,8 @@ var collectionCallSink = regexp.MustCompile(`\b([A-Za-z_]\w*)\s*\??\.\s*[A-Za-z_
 func boundName(arg string) string {
 	name := strings.TrimSpace(arg)
 	for range 8 {
-		name = ungroup(dirConversion.ReplaceAllString(ungroup(name), ""))
-		if m := dirWrapper.FindStringSubmatch(name); m != nil {
+		name = ungroup(dirConversion().ReplaceAllString(ungroup(name), ""))
+		if m := dirWrapper().FindStringSubmatch(name); m != nil {
 			name = strings.TrimSpace(m[1])
 			continue
 		}
@@ -3098,7 +3104,7 @@ func boundName(arg string) string {
 func (r resolver) boundWholeDir(args []string, at int) bool {
 	for _, arg := range args {
 		name := boundName(arg)
-		if !identifier.MatchString(name) {
+		if !identifier().MatchString(name) {
 			continue
 		}
 		if receiver, dot := r.lambdaReceiver(name, at); dot >= 0 && r.wholeDir(receiver, 0) {
@@ -3237,7 +3243,7 @@ func (r resolver) value(value string, start int) bool {
 			return false
 		}
 		for at := opener + 1 + end + 1; ; {
-			link := chainLink.FindStringIndex(value[at:])
+			link := chainLink().FindStringIndex(value[at:])
 			if link == nil {
 				break
 			}
@@ -3266,7 +3272,7 @@ func (r resolver) value(value string, start int) bool {
 	}
 	// x.apply { } and x.also { } return x; any read inside the lambda is a
 	// sink of its own.
-	for m := receiverScope.FindStringIndex(value); m != nil; m = receiverScope.FindStringIndex(value) {
+	for m := receiverScope().FindStringIndex(value); m != nil; m = receiverScope().FindStringIndex(value) {
 		end := closerOf(value[m[1]:])
 		if end < 0 {
 			return false
@@ -3274,7 +3280,7 @@ func (r resolver) value(value string, start int) bool {
 		value = blank(value, m[0], m[1]+end+1)
 	}
 	// ByteArrayInputStream reads memory; the bytes' own reads are sinks.
-	for m := inMemory.FindStringIndex(value); m != nil; m = inMemory.FindStringIndex(value) {
+	for m := inMemory().FindStringIndex(value); m != nil; m = inMemory().FindStringIndex(value) {
 		end := closerOf(value[m[1]:])
 		if end < 0 {
 			return false
@@ -3282,7 +3288,7 @@ func (r resolver) value(value string, start int) bool {
 		value = blank(value, m[0], m[1]+end)
 	}
 	// A vouched lookup's key and call are resolved; any other is not.
-	for _, m := range lookupCall.FindAllStringIndex(value, -1) {
+	for _, m := range lookupCall().FindAllStringIndex(value, -1) {
 		if strings.HasPrefix(value[m[0]:m[1]], "by") {
 			return false
 		}
@@ -3298,9 +3304,9 @@ func (r resolver) value(value string, start int) bool {
 	// A literal is placed text; only its templates, $name and ${expr}, name
 	// values.
 	bare := []byte(value)
-	for _, l := range stringLiteral.FindAllStringIndex(value, -1) {
+	for _, l := range stringLiteral().FindAllStringIndex(value, -1) {
 		keep := make([]bool, l[1]-l[0])
-		for _, t := range template.FindAllStringSubmatchIndex(value[l[0]:l[1]], -1) {
+		for _, t := range template().FindAllStringSubmatchIndex(value[l[0]:l[1]], -1) {
 			for g := 2; g < len(t); g += 2 {
 				for i := t[g]; t[g] >= 0 && i < t[g+1]; i++ {
 					keep[i] = true
@@ -3316,13 +3322,13 @@ func (r resolver) value(value string, start int) bool {
 	if r.namedChild(value, start) {
 		return false
 	}
-	text := typeArgumentsIn.ReplaceAllStringFunc(string(bare), func(t string) string { return strings.Repeat(" ", len(t)) })
-	for _, t := range sinkToken.FindAllStringIndex(text, -1) {
+	text := typeArgumentsIn().ReplaceAllStringFunc(string(bare), func(t string) string { return strings.Repeat(" ", len(t)) })
+	for _, t := range sinkToken().FindAllStringIndex(text, -1) {
 		name := text[t[0]:t[1]]
 		// providers, System and the like qualify a vouched lookup.
 		// A built-in name the build binds itself (val path = ...) is that
 		// binding, not the built-in; a member (x.path) is the built-in.
-		if memberIDs[name] && !member(text, t[0]) && !r.binds(name, start+t[0]) && !namedLabel.MatchString(text[t[1]:]) {
+		if memberIDs[name] && !member(text, t[0]) && !r.binds(name, start+t[0]) && !namedLabel().MatchString(text[t[1]:]) {
 			return false
 		}
 		if (lookupReceiver[name] || resolvedIDs[name]) && (member(text, t[0]) || !r.binds(name, start+t[0])) {
@@ -3332,7 +3338,7 @@ func (r resolver) value(value string, start int) bool {
 			continue
 		}
 		// fileTree(dir: "libs") and listOf(element = "x") name an argument.
-		if namedLabel.MatchString(text[t[1]:]) {
+		if namedLabel().MatchString(text[t[1]:]) {
 			continue
 		}
 		if t[0] > 0 && unicode.IsDigit(rune(text[t[0]-1])) {
@@ -3358,18 +3364,18 @@ func (r resolver) value(value string, start int) bool {
 func (r resolver) wholeDir(value string, depth int) bool {
 	// projectDir.path, (projectDir) and file(projectDir) name the same
 	// directory.
-	value = ungroup(dirConversion.ReplaceAllString(ungroup(value), ""))
-	if m := dirWrapper.FindStringSubmatch(value); m != nil {
+	value = ungroup(dirConversion().ReplaceAllString(ungroup(value), ""))
+	if m := dirWrapper().FindStringSubmatch(value); m != nil {
 		value = ungroup(m[1])
 	}
-	if wholeModuleDir.MatchString(value) || wholeDirLiteral.MatchString(value) {
+	if wholeModuleDir().MatchString(value) || wholeDirLiteral().MatchString(value) {
 		return true
 	}
 	if depth > 8 {
 		return false
 	}
 	// listOf(projectDir, "x") and xs + projectDir read each element.
-	if m := dirCollection.FindStringIndex(value); m != nil && closerOf(value[m[1]:]) == len(value)-m[1]-1 {
+	if m := dirCollection().FindStringIndex(value); m != nil && closerOf(value[m[1]:]) == len(value)-m[1]-1 {
 		return r.anyWholeDir(splitArguments(value[m[1]:len(value)-1]), depth)
 	}
 	// A list, [projectDir, "x"], reads each element too.
@@ -3390,7 +3396,7 @@ func (r resolver) wholeDir(value string, depth int) bool {
 	if receiver, ok := memberReceiver(value); ok && r.wholeDir(receiver, depth+1) {
 		return true
 	}
-	if !identifier.MatchString(value) {
+	if !identifier().MatchString(value) {
 		return false
 	}
 	for _, m := range r.literals.matches(r.build, `\b`+regexp.QuoteMeta(value)+`\s*(?::[^=\n]*)?=`) {
@@ -3406,20 +3412,20 @@ func (r resolver) wholeDir(value string, depth int) bool {
 
 // dirConversion is a trailing conversion that keeps the path it is
 // applied to: .path, .absolutePath, .toString(), .asFile, .get().
-var dirConversion = regexp.MustCompile(`(?:\s*\??\.\s*(?:path|absolutePath|canonicalPath|absoluteFile|canonicalFile|asFile|toString\(\s*\)|toPath\(\s*\)|toFile\(\s*\)|get\(\s*\)|getAsFile\(\s*\)|normalize\(\s*\)))+$`)
+var dirConversion = lazyPattern(`(?:\s*\??\.\s*(?:path|absolutePath|canonicalPath|absoluteFile|canonicalFile|asFile|toString\(\s*\)|toPath\(\s*\)|toFile\(\s*\)|get\(\s*\)|getAsFile\(\s*\)|normalize\(\s*\)))+$`)
 
 // dirWrapper is a one-argument call that names the path it is given:
 // file(projectDir), files(d), fileTree(d), File(d), Path.of(d).
-var dirWrapper = regexp.MustCompile(`^(?:project\s*\.\s*)?(?:file|files|fileTree|File|Path|Path\s*\.\s*of|Paths\s*\.\s*get|layout\s*\.\s*projectDirectory\s*\.\s*dir)\s*\(([^,()]*)\)$`)
+var dirWrapper = lazyPattern(`^(?:project\s*\.\s*)?(?:file|files|fileTree|File|Path|Path\s*\.\s*of|Paths\s*\.\s*get|layout\s*\.\s*projectDirectory\s*\.\s*dir)\s*\(([^,()]*)\)$`)
 
 // wholeDirLiteral is a literal that names the module directory itself:
 // ".", "./", "$projectDir", "${rootDir}", or a single-quoted '.'
 // or './'.
-var wholeDirLiteral = regexp.MustCompile(`^(?:"(?:\.?/?|\$\{?(?:projectDir|rootDir|project\.projectDir|rootProject\.projectDir)\}?/?\.?)"|'\.?/?')$`)
+var wholeDirLiteral = lazyPattern(`^(?:"(?:\.?/?|\$\{?(?:projectDir|rootDir|project\.projectDir|rootProject\.projectDir)\}?/?\.?)"|'\.?/?')$`)
 
 // trailingMember is a member named on a receiver, the first group:
 // xs.map, d.path.
-var trailingMember = regexp.MustCompile(`^(.*\S)\s*\??\.\s*[A-Za-z_]\w*\s*$`)
+var trailingMember = lazyPattern(`^(.*\S)\s*\??\.\s*[A-Za-z_]\w*\s*$`)
 
 // memberReceiver returns the receiver of a trailing member read, call or
 // lambda: xs for xs.map { it }, xs.map(f), xs.fold(a) { } or xs.first.
@@ -3436,7 +3442,7 @@ func memberReceiver(value string) (string, bool) {
 		}
 		end = len(strings.TrimRight(value[:open], " \t\n"))
 	}
-	m := trailingMember.FindStringSubmatch(value[:end])
+	m := trailingMember().FindStringSubmatch(value[:end])
 	if m == nil {
 		return "", false
 	}
@@ -3450,23 +3456,23 @@ func (r resolver) anyWholeDir(values []string, depth int) bool {
 
 // dirCollection opens a collection of paths: listOf(, files(, setOf(,
 // with or without type arguments, as listOf<File>( has.
-var dirCollection = regexp.MustCompile(`^(?:project\s*\.\s*)?(?:listOf|setOf|arrayOf|mutableListOf|mutableSetOf|arrayListOf|files|layout\s*\.\s*files)\s*(?:<[^()]*>\s*)?\(`)
+var dirCollection = lazyPattern(`^(?:project\s*\.\s*)?(?:listOf|setOf|arrayOf|mutableListOf|mutableSetOf|arrayListOf|files|layout\s*\.\s*files)\s*(?:<[^()]*>\s*)?\(`)
 
 // javaFileAPI is a Java call that resolves a relative path against the
 // JVM's working directory instead of the module directory.
-var javaFileAPI = regexp.MustCompile(`^(?:java\s*\.\s*(?:io|nio\s*\.\s*file|util\s*\.\s*(?:zip|jar))\s*\.\s*)?(?:File|FileInputStream|FileReader|RandomAccessFile|ZipFile|JarFile|Path|Paths\s*\.\s*get|Path\s*\.\s*of)$`)
+var javaFileAPI = lazyPattern(`^(?:java\s*\.\s*(?:io|nio\s*\.\s*file|util\s*\.\s*(?:zip|jar))\s*\.\s*)?(?:File|FileInputStream|FileReader|RandomAccessFile|ZipFile|JarFile|Path|Paths\s*\.\s*get|Path\s*\.\s*of)$`)
 
 // leadingTemplate is a string that starts with a template, "$p/x" or
 // "${p}/x": the name or the expression is its first group or its second.
-var leadingTemplate = regexp.MustCompile(`^"\$(?:([A-Za-z_]\w*)|\{([^{}"]*)\})`)
+var leadingTemplate = lazyPattern(`^"\$(?:([A-Za-z_]\w*)|\{([^{}"]*)\})`)
 
 // memberRead is a property read or a no-argument call on a receiver, the
 // first group: p.toString(), p.path.
-var memberRead = regexp.MustCompile(`^(.*\S)\s*\??\.\s*[A-Za-z_]\w*\s*(?:\(\s*\))?$`)
+var memberRead = lazyPattern(`^(.*\S)\s*\??\.\s*[A-Za-z_]\w*\s*(?:\(\s*\))?$`)
 
 // settingsBinding declares a name with an initial value in a settings
 // file: val f =, var f: File =, def f =.
-var settingsBinding = regexp.MustCompile(`\b(?:val|var|def)\s+([A-Za-z_]\w*)\s*(?::[^=\n]*)?=`)
+var settingsBinding = lazyPattern(`\b(?:val|var|def)\s+([A-Za-z_]\w*)\s*(?::[^=\n]*)?=`)
 
 // savedSettingsChain refuses a settings path that a saved name holds and a
 // later member call changes (f.resolveSibling("x"), f.parentFile, f / "x"),
@@ -3482,7 +3488,7 @@ func helperParams(list string) []string {
 		if fields := strings.Fields(p); len(fields) > 1 {
 			p = fields[len(fields)-1] // a typed File f
 		}
-		if identifier.MatchString(p) {
+		if identifier().MatchString(p) {
 			params = append(params, p)
 		}
 	}
@@ -3498,7 +3504,7 @@ func helperParamsAround(build string, at int, literals *literalScan) []boundPath
 	token := ""
 	if j := literalAt(literals, at); j >= 0 && literals.spans[j][0] == at {
 		token = build[literals.spans[j][0]:literals.spans[j][1]]
-	} else if m := leadingName.FindString(build[at:]); m != "" {
+	} else if m := leadingName().FindString(build[at:]); m != "" {
 		token = m
 	}
 	if token == "" {
@@ -3510,17 +3516,17 @@ func helperParamsAround(build string, at int, literals *literalScan) []boundPath
 		if end < 0 {
 			return bounds
 		}
-		m := trailingName.FindStringSubmatch(nameTail(build[:opener]))
+		m := trailingName().FindStringSubmatch(nameTail(build[:opener]))
 		if m == nil {
 			return bounds
 		}
 		// file(base) still holds base: look at the call around it.
-		if dirWrapper.MatchString(strings.TrimSpace(m[0]) + build[opener:opener+2+end]) {
+		if dirWrapper().MatchString(strings.TrimSpace(m[0]) + build[opener:opener+2+end]) {
 			continue
 		}
 		position, named := -1, ""
 		for i, arg := range splitArguments(build[opener+1 : opener+1+end]) {
-			if n := namedArgument.FindStringSubmatchIndex(arg); n != nil && boundName(arg[n[1]-1:]) == token {
+			if n := namedArgument().FindStringSubmatchIndex(arg); n != nil && boundName(arg[n[1]-1:]) == token {
 				named = arg[n[2]:n[3]]
 				break
 			}
@@ -3539,7 +3545,7 @@ func helperParamsAround(build string, at int, literals *literalScan) []boundPath
 			// The body is the { } block or the expression after =; one
 			// this reader cannot bound is the rest of the build.
 			body := [2]int{h[5], len(build)}
-			if ret := helperReturn.FindStringSubmatchIndex(build[h[5]+1:]); ret != nil {
+			if ret := helperReturn().FindStringSubmatchIndex(build[h[5]+1:]); ret != nil {
 				open := h[5] + 1 + ret[2]
 				if build[open] == '{' {
 					if end := closerOf(build[open+1:]); end >= 0 {
@@ -3562,10 +3568,10 @@ func helperParamsAround(build string, at int, literals *literalScan) []boundPath
 }
 
 // leadingName is the name a use starts with.
-var leadingName = regexp.MustCompile(`^[A-Za-z_]\w*`)
+var leadingName = lazyPattern(`^[A-Za-z_]\w*`)
 
 // settingsHelper declares a settings helper and its parameters: fun f(a: File) or def f(a).
-var settingsHelper = regexp.MustCompile(`\b(?:fun|def)\s+(?:<[^>]*>\s*)?([A-Za-z_]\w*)\s*\(([^()]*)\)`)
+var settingsHelper = lazyPattern(`\b(?:fun|def)\s+(?:<[^>]*>\s*)?([A-Za-z_]\w*)\s*\(([^()]*)\)`)
 
 func savedSettingsChain(text string) error {
 	literals := scanLiterals(text)
@@ -3575,13 +3581,13 @@ func savedSettingsChain(text string) error {
 	saved := map[string]bool{}
 	for changed := true; changed; {
 		changed = false
-		for _, m := range settingsBinding.FindAllStringSubmatchIndex(text, -1) {
+		for _, m := range settingsBinding().FindAllStringSubmatchIndex(text, -1) {
 			name := text[m[2]:m[3]]
 			if saved[name] || inLiteral(m[0]) || (m[1] < len(text) && text[m[1]] == '=') {
 				continue
 			}
 			value := text[m[1]:expressionEnd(text, m[1])]
-			holds := settingsCall.MatchString(value) || settingsJavaRead.MatchString(value)
+			holds := settingsCall().MatchString(value) || settingsJavaRead().MatchString(value)
 			for other := range saved {
 				holds = holds || compiled(`\b`+regexp.QuoteMeta(other)+`\b`).MatchString(value)
 			}
@@ -3593,7 +3599,7 @@ func savedSettingsChain(text string) error {
 		// A helper given a settings path holds it in its parameters:
 		// readVersion(file("x")) passes x to f in
 		// fun readVersion(f: File) = f.parentFile.resolve("y").readText().
-		for _, h := range settingsHelper.FindAllStringSubmatchIndex(text, -1) {
+		for _, h := range settingsHelper().FindAllStringSubmatchIndex(text, -1) {
 			if inLiteral(h[0]) {
 				continue
 			}
@@ -3611,7 +3617,7 @@ func savedSettingsChain(text string) error {
 					end = len(text) - call[1]
 				}
 				arguments := text[call[1] : call[1]+end]
-				holds := settingsCall.MatchString(arguments) || settingsJavaRead.MatchString(arguments)
+				holds := settingsCall().MatchString(arguments) || settingsJavaRead().MatchString(arguments)
 				for other := range saved {
 					holds = holds || compiled(`\b`+regexp.QuoteMeta(other)+`\b`).MatchString(arguments)
 				}
@@ -3632,7 +3638,7 @@ func savedSettingsChain(text string) error {
 			if inLiteral(use[0]) || (use[0] > 0 && text[use[0]-1] == '.') {
 				continue
 			}
-			if chainedPath.MatchString(text[use[1]:]) {
+			if chainedPath().MatchString(text[use[1]:]) {
 				return fmt.Errorf("settings changes the path %s holds with a later call, which is not modelled", name)
 			}
 		}
@@ -3640,12 +3646,12 @@ func savedSettingsChain(text string) error {
 	// A path reaches other names in ways the loop above does not follow
 	// (g = f, f.let { g -> }, f.run { }), so a move out of the path a read
 	// records is refused whatever it is applied to.
-	for _, move := range settingsMove.FindAllStringIndex(text, -1) {
+	for _, move := range settingsMove().FindAllStringIndex(text, -1) {
 		if !inLiteral(move[0]) {
 			return fmt.Errorf("settings changes a path with a later call (%s), which is not modelled", strings.TrimSpace(text[move[0]:move[1]]))
 		}
 	}
-	for _, climb := range settingsClimb.FindAllStringSubmatchIndex(text, -1) {
+	for _, climb := range settingsClimb().FindAllStringSubmatchIndex(text, -1) {
 		if climb[2] < 0 && !inLiteral(climb[0]) {
 			return fmt.Errorf("settings changes a path with a later call (%s), which is not modelled", strings.TrimSpace(text[climb[0]:climb[1]]))
 		}
@@ -3656,11 +3662,11 @@ func savedSettingsChain(text string) error {
 // settingsReceiver ends in a receiver whose relative paths start at the root
 // directory: file("x") on settings or the root project, and resolve, file or
 // dir on the root directory itself.
-var settingsReceiver = regexp.MustCompile(`(?:^|[^\w.\s]|[^.\s]\s+|\n\s*)(?:settings|(?:settings\s*\.\s*)?(?:rootProject|(?:rootDir|settingsDir|rootProject\s*\.\s*(?:projectDir|rootDir)|(?:rootProject\s*\.\s*)?layout\s*\.\s*(?:settingsDirectory|rootDirectory|projectDirectory))(?:\s*\.\s*asFile)?(?:\s*\.\s*toPath\s*\(\s*\))?))\s*\.\s*$`)
+var settingsReceiver = lazyPattern(`(?:^|[^\w.\s]|[^.\s]\s+|\n\s*)(?:settings|(?:settings\s*\.\s*)?(?:rootProject|(?:rootDir|settingsDir|rootProject\s*\.\s*(?:projectDir|rootDir)|(?:rootProject\s*\.\s*)?layout\s*\.\s*(?:settingsDirectory|rootDirectory|projectDirectory))(?:\s*\.\s*asFile)?(?:\s*\.\s*toPath\s*\(\s*\))?))\s*\.\s*$`)
 
 // scopedReceiver opens a block whose bare calls run on another receiver:
 // d.run {, d.apply {, with(d) {.
-var scopedReceiver = regexp.MustCompile(`(?:\.\s*(?:run|apply)|\bwith\s*\([^\n]*\))\s*$`)
+var scopedReceiver = lazyPattern(`(?:\.\s*(?:run|apply)|\bwith\s*\([^\n]*\))\s*$`)
 
 // settingsRooted reports whether the settings path call at offset at resolves a
 // relative path against the root directory. dir("core").file("x"),
@@ -3670,7 +3676,7 @@ func settingsRooted(text string, at int, literals *literalScan) bool {
 	before := text[:at]
 	if strings.HasSuffix(strings.TrimSpace(before), ".") {
 		// The longest modelled receiver is far shorter than this.
-		return settingsReceiver.MatchString(before[max(0, len(before)-256):])
+		return settingsReceiver().MatchString(before[max(0, len(before)-256):])
 	}
 	// resolve is a member of a directory, so a bare one has a receiver
 	// the text does not name.
@@ -3678,7 +3684,7 @@ func settingsRooted(text string, at int, literals *literalScan) bool {
 		return false
 	}
 	for opener := enclosingOpener(literals, at); opener >= 0; opener = enclosingOpener(literals, opener) {
-		if text[opener] == '{' && scopedReceiver.MatchString(text[max(0, opener-256):opener]) {
+		if text[opener] == '{' && scopedReceiver().MatchString(text[max(0, opener-256):opener]) {
 			return false
 		}
 	}
@@ -3709,11 +3715,11 @@ func vouchedAt(text string, at int, vouched []string) bool {
 
 // settingsMove names a parent or sibling of the path it is applied to, or
 // joins a path with the / operator, which no settings read records.
-var settingsMove = regexp.MustCompile(`\b(?:parentFile|getParent\w*|resolveSibling)\b|\.\s*parent\b|/\s*["']`)
+var settingsMove = lazyPattern(`\b(?:parentFile|getParent\w*|resolveSibling)\b|\.\s*parent\b|/\s*["']`)
 
 // settingsClimb is a resolve whose literal has a .. segment; the first
 // group is the root directory, which places it.
-var settingsClimb = regexp.MustCompile(`(\b(?:rootDir|settingsDir|rootProject\s*\.\s*projectDir)\s*\.\s*)?\bresolve\b\s*\(?\s*["'](?:[^"'\n]*/)?\.\.(?:/[^"'\n]*)?["']`)
+var settingsClimb = lazyPattern(`(\b(?:rootDir|settingsDir|rootProject\s*\.\s*projectDir)\s*\.\s*)?\bresolve\b\s*\(?\s*["'](?:[^"'\n]*/)?\.\.(?:/[^"'\n]*)?["']`)
 
 // relativeBase reports whether value, at offset at of the build, may be a
 // relative path string: a literal that does not start from a directory
@@ -3724,24 +3730,24 @@ var settingsClimb = regexp.MustCompile(`(\b(?:rootDir|settingsDir|rootProject\s*
 // name (projectDir) is not relative.
 func (r resolver) relativeBase(value string, at, depth int) bool {
 	value = ungroup(value)
-	if l := stringLiteral.FindStringIndex(value); l != nil && l[0] == 0 && l[1] == len(value) && !strings.HasPrefix(value[1:], "$") {
+	if l := stringLiteral().FindStringIndex(value); l != nil && l[0] == 0 && l[1] == len(value) && !strings.HasPrefix(value[1:], "$") {
 		return true
 	}
 	// "$p" and "${p}/x" start from whatever p holds.
-	if t := leadingTemplate.FindStringSubmatch(value); t != nil {
+	if t := leadingTemplate().FindStringSubmatch(value); t != nil {
 		return r.relativeBase(t[1]+t[2], at, depth+1)
 	}
 	if depth > 8 {
 		return false
 	}
 	// p.toString(), p.trim() and p.path keep a relative p relative.
-	if m := memberRead.FindStringSubmatch(value); m != nil && r.relativeBase(strings.TrimSpace(m[1]), at, depth+1) {
+	if m := memberRead().FindStringSubmatch(value); m != nil && r.relativeBase(strings.TrimSpace(m[1]), at, depth+1) {
 		return true
 	}
 	if body, args, ok := r.helperResult(value); ok {
 		return r.relativeBase(body, at, depth+1) || slices.ContainsFunc(args, func(a string) bool { return r.relativeBase(a, at, depth+1) })
 	}
-	if !identifier.MatchString(value) || wholeModuleDir.MatchString(value) {
+	if !identifier().MatchString(value) || wholeModuleDir().MatchString(value) {
 		return false
 	}
 	if args, bound := r.parameterArguments(value, at); bound {
@@ -3830,7 +3836,7 @@ func (r resolver) parameterArguments(name string, at int) (args [][]int, bound b
 // value calls, as projectDir for fixtures() and fun fixtures() = projectDir,
 // and the arguments the call passes it.
 func (r resolver) helperResult(value string) (body string, args []string, ok bool) {
-	m := helperCall.FindStringSubmatchIndex(value)
+	m := helperCall().FindStringSubmatchIndex(value)
 	if m == nil || closerOf(value[m[1]:]) != len(value)-m[1]-1 {
 		return "", nil, false
 	}
@@ -3844,7 +3850,7 @@ func (r resolver) helperResult(value string) (body string, args []string, ok boo
 }
 
 // helperCall opens a call to a bare name: fixtures(.
-var helperCall = regexp.MustCompile(`^([A-Za-z_]\w*)\s*\(`)
+var helperCall = lazyPattern(`^([A-Za-z_]\w*)\s*\(`)
 
 // ungroup trims value and drops parentheses that enclose all of it:
 // ((projectDir)) is projectDir.
@@ -3857,11 +3863,11 @@ func ungroup(value string) string {
 }
 
 // identifier is one bare name.
-var identifier = regexp.MustCompile(`^[A-Za-z_]\w*$`)
+var identifier = lazyPattern(`^[A-Za-z_]\w*$`)
 
 // childConstructor opens the argument list of a File, Paths.get, Path.of or
 // Path call that builds a path from more than one part.
-var childConstructor = regexp.MustCompile(`\b(?:File|Paths\s*\.\s*get|Path\s*\.\s*of|Path)\s*\(`)
+var childConstructor = lazyPattern(`\b(?:File|Paths\s*\.\s*get|Path\s*\.\s*of|Path)\s*\(`)
 
 // namedChild reports whether a constructor in value takes a later
 // argument that is not a literal, as File(base, child): the child names a
@@ -3870,7 +3876,7 @@ var childConstructor = regexp.MustCompile(`\b(?:File|Paths\s*\.\s*get|Path\s*\.\
 // placed when base's own read covers it: not when base is a whole module
 // directory, whose nested modules no read records.
 func (r resolver) namedChild(value string, at int) bool {
-	for _, m := range childConstructor.FindAllStringIndex(value, -1) {
+	for _, m := range childConstructor().FindAllStringIndex(value, -1) {
 		end := closerOf(value[m[1]:])
 		if end < 0 {
 			return true
@@ -3880,10 +3886,10 @@ func (r resolver) namedChild(value string, at int) bool {
 			if a = strings.TrimSpace(a); a == "" {
 				continue
 			}
-			if ownName.MatchString(a) && len(args) == 2 && !r.wholeDir(args[0], 0) && !r.boundWholeDir(args[:1], at) {
+			if ownName().MatchString(a) && len(args) == 2 && !r.wholeDir(args[0], 0) && !r.boundWholeDir(args[:1], at) {
 				continue
 			}
-			if l := stringLiteral.FindStringIndex(a); l == nil || l[0] != 0 || l[1] != len(a) {
+			if l := stringLiteral().FindStringIndex(a); l == nil || l[0] != 0 || l[1] != len(a) {
 				return true
 			}
 		}
@@ -3892,7 +3898,7 @@ func (r resolver) namedChild(value string, at int) bool {
 }
 
 // ownName is a file's own name, which holds no separator: src.name.
-var ownName = regexp.MustCompile(`^[A-Za-z_]\w*(?:\s*\??\.\s*[A-Za-z_]\w*)*\s*\??\.\s*(?:name|nameWithoutExtension)$`)
+var ownName = lazyPattern(`^[A-Za-z_]\w*(?:\s*\??\.\s*[A-Za-z_]\w*)*\s*\??\.\s*(?:name|nameWithoutExtension)$`)
 
 // splitArguments splits an argument list at its top-level separators,
 // commas unless seps names others.
@@ -3942,17 +3948,17 @@ func joinedOperand(text string, from, to int) bool {
 	if strings.HasSuffix(before, "+") && !strings.HasSuffix(before, "++") {
 		return true
 	}
-	after := strings.TrimLeft(text[to:][len(memberChain.FindString(text[to:])):], " \t\r\n)")
+	after := strings.TrimLeft(text[to:][len(memberChain().FindString(text[to:])):], " \t\r\n)")
 	return strings.HasPrefix(after, "+") && !strings.HasPrefix(after, "++") && !strings.HasPrefix(after, "+=")
 }
 
 // wholeModuleDir is a module or root directory with nothing below it:
 // projectDir, layout.projectDirectory.asFile, rootProject.rootDir.
-var wholeModuleDir = regexp.MustCompile(`^(?:(?:project|rootProject|layout)\s*\??\.\s*)?(?:projectDir|projectDirectory|rootDir|rootDirectory)(?:\s*\??\.\s*(?:asFile|getAsFile\(\s*\)|get\(\s*\)))*$`)
+var wholeModuleDir = lazyPattern(`^(?:(?:project|rootProject|layout)\s*\??\.\s*)?(?:projectDir|projectDirectory|rootDir|rootDirectory)(?:\s*\??\.\s*(?:asFile|getAsFile\(\s*\)|get\(\s*\)))*$`)
 
 // memberChain is the members and argument-less calls after a name:
 // .path, ?.toString(), .trim().
-var memberChain = regexp.MustCompile(`^(?:\s*\??\.\s*[A-Za-z_]\w*(?:\s*\(\s*\))?)*`)
+var memberChain = lazyPattern(`^(?:\s*\??\.\s*[A-Za-z_]\w*(?:\s*\(\s*\))?)*`)
 
 // member reports whether the name at offset at in text follows a dot, as
 // path in x.path or x?.path.
@@ -3970,7 +3976,7 @@ func (r resolver) binds(name string, at int) bool {
 		if build[opener] != '{' {
 			continue
 		}
-		if p := lambdaParams.FindStringSubmatch(build[opener+1:]); p != nil {
+		if p := lambdaParams().FindStringSubmatch(build[opener+1:]); p != nil {
 			for _, param := range strings.Split(p[1], ",") {
 				if strings.TrimSpace(strings.SplitN(param, ":", 2)[0]) == name {
 					return true
@@ -4015,7 +4021,7 @@ func (s *literalScan) findBound(name string) bool {
 		if literalAt(s, use[0]) >= 0 {
 			continue
 		}
-		if m := declaredValue.FindStringSubmatchIndex(s.text[use[1]:]); m != nil && declared(s.text, use[1]+m[2]+1) == name {
+		if m := declaredValue().FindStringSubmatchIndex(s.text[use[1]:]); m != nil && declared(s.text, use[1]+m[2]+1) == name {
 			return true
 		}
 	}
@@ -4023,13 +4029,13 @@ func (s *literalScan) findBound(name string) bool {
 }
 
 // inMemory opens a stream over bytes already in memory.
-var inMemory = regexp.MustCompile(`\bByteArrayInputStream\s*\(`)
+var inMemory = lazyPattern(`\bByteArrayInputStream\s*\(`)
 
 // template is a $name or ${expr} inside a string literal.
-var template = regexp.MustCompile(`\$\{([^{}"]*)\}|\$([A-Za-z_]\w*)`)
+var template = lazyPattern(`\$\{([^{}"]*)\}|\$([A-Za-z_]\w*)`)
 
 // typeArgumentsIn is a call's or type's <String> or <List<File>>.
-var typeArgumentsIn = regexp.MustCompile(`\b<[\w\s.,?*]*(?:<[\w\s.,?*]*>[\w\s.,?*]*)*>`)
+var typeArgumentsIn = lazyPattern(`\b<[\w\s.,?*]*(?:<[\w\s.,?*]*>[\w\s.,?*]*)*>`)
 
 // declaredValue is the = and value after a declared name, as in p = "x"
 // or p: File = file("x").
@@ -4046,15 +4052,15 @@ func assignmentTarget(build string, at int) bool {
 const mutators = `add|addAll|addFirst|addLast|set|put|putAll|plusAssign|push|offer|offerFirst|offerLast|setAll|from|setFrom`
 
 // mutatorCall is a call that puts values in a collection: dirs.add(.
-var mutatorCall = regexp.MustCompile(`^\s*\??\.\s*(?:` + mutators + `)\s*\(`)
+var mutatorCall = lazyPattern(`^\s*\??\.\s*(?:` + mutators + `)\s*\(`)
 
 // scopedMutation is a scope function whose block can change its receiver
 // unseen: dirs.apply { add(x) }.
-var scopedMutation = regexp.MustCompile(`^\s*\??\.\s*(?:apply|also|run)\s*\{`)
+var scopedMutation = lazyPattern(`^\s*\??\.\s*(?:apply|also|run)\s*\{`)
 
 // declaredFunction names a function or method the build declares:
 // fun addDirs(, fun MutableList<String>.addDir(, def addDirs(, void addDirs(.
-var declaredFunction = regexp.MustCompile(`\b(?:fun\s+(?:<[^>]*>\s*)?(?:[\w.<>?*, ]+\.)?|def\s+|void\s+)([A-Za-z_]\w*)\s*\(`)
+var declaredFunction = lazyPattern(`\b(?:fun\s+(?:<[^>]*>\s*)?(?:[\w.<>?*, ]+\.)?|def\s+|void\s+)([A-Za-z_]\w*)\s*\(`)
 
 // passedToHelper reports whether name, declared as a collection that can
 // change, is handed at use to a function the build declares, which can
@@ -4066,7 +4072,7 @@ func (r resolver) passedToHelper(name string, use []int) bool {
 		return false
 	}
 	declaredNames := map[string]bool{}
-	for _, m := range declaredFunction.FindAllStringSubmatchIndex(build, -1) {
+	for _, m := range declaredFunction().FindAllStringSubmatchIndex(build, -1) {
 		if literalAt(r.literals, m[0]) < 0 {
 			declaredNames[build[m[2]:m[3]]] = true
 		}
@@ -4075,7 +4081,7 @@ func (r resolver) passedToHelper(name string, use []int) bool {
 		return false
 	}
 	// dirs.addDir() calls a declared extension on the collection.
-	if c := collectionMethod.FindStringSubmatch(build[use[1]:]); c != nil && declaredNames[c[1]] {
+	if c := collectionMethod().FindStringSubmatch(build[use[1]:]); c != nil && declaredNames[c[1]] {
 		return true
 	}
 	// addDirs(x, dirs) passes it inside an argument list.
@@ -4083,7 +4089,7 @@ func (r resolver) passedToHelper(name string, use []int) bool {
 		if build[opener] != '(' {
 			continue
 		}
-		if c := calleeBefore.FindStringSubmatch(build[:opener]); c != nil && declaredNames[c[1]] {
+		if c := calleeBefore().FindStringSubmatch(build[:opener]); c != nil && declaredNames[c[1]] {
 			return true
 		}
 	}
@@ -4098,14 +4104,14 @@ func (r resolver) passedToHelper(name string, use []int) bool {
 // the collection with code that changes it.
 func (r resolver) followedUse(use []int) bool {
 	build := r.build
-	if readMember.MatchString(build[use[1]:]) {
+	if readMember().MatchString(build[use[1]:]) {
 		return true
 	}
 	before := strings.TrimRight(build[:use[0]], " \t\r\n")
-	if loopIn.MatchString(before) {
+	if loopIn().MatchString(before) {
 		return true
 	}
-	if m := assignedPathCall.FindStringSubmatch(before); m != nil {
+	if m := assignedPathCall().FindStringSubmatch(before); m != nil {
 		if isPathCall(m[1]) {
 			return true
 		}
@@ -4117,7 +4123,7 @@ func (r resolver) followedUse(use []int) bool {
 		}
 	}
 	if opener := enclosingOpener(r.literals, use[0]); opener >= 0 && build[opener] == '(' {
-		if m := trailingName.FindStringSubmatch(nameTail(build[:opener])); m != nil && isPathCall(m[1]) {
+		if m := trailingName().FindStringSubmatch(nameTail(build[:opener])); m != nil && isPathCall(m[1]) {
 			return true
 		}
 	}
@@ -4142,11 +4148,11 @@ var nonPathProperties = map[string]bool{"abiFilters": true, "resourceConfigurati
 var (
 	// readMember reads a collection without sharing it: dirs.size,
 	// dirs.forEach { }, dirs.toList().
-	readMember = regexp.MustCompile(`^\s*\??\.\s*(?:size|isEmpty|isNotEmpty|forEach|forEachIndexed|each|eachWithIndex|map|mapNotNull|flatMap|filter|filterNot|collect|find|findAll|any|all|none|contains|containsAll|first|last|firstOrNull|lastOrNull|single|joinToString|join|toList|toSet|toTypedArray|toMutableList|toMutableSet|sorted|sortedBy|count|getAt|getFiles|files|asPath|asFileTree|indices|iterator|withIndex|elementAt|indexOf|length|toByteArray|toString|hashCode|equals)\b`)
+	readMember = lazyPattern(`^\s*\??\.\s*(?:size|isEmpty|isNotEmpty|forEach|forEachIndexed|each|eachWithIndex|map|mapNotNull|flatMap|filter|filterNot|collect|find|findAll|any|all|none|contains|containsAll|first|last|firstOrNull|lastOrNull|single|joinToString|join|toList|toSet|toTypedArray|toMutableList|toMutableSet|sorted|sortedBy|count|getAt|getFiles|files|asPath|asFileTree|indices|iterator|withIndex|elementAt|indexOf|length|toByteArray|toString|hashCode|equals)\b`)
 	// loopIn ends a for loop header before its collection: for (p in.
-	loopIn = regexp.MustCompile(`\bin$`)
+	loopIn = lazyPattern(`\bin$`)
 	// assignedPathCall ends srcDirs = or srcDirs += before a value.
-	assignedPathCall = regexp.MustCompile(`([A-Za-z_]\w*)\s*\+?=$`)
+	assignedPathCall = lazyPattern(`([A-Za-z_]\w*)\s*\+?=$`)
 )
 
 // mutableCollection opens a collection a helper can change: a list,
@@ -4154,10 +4160,10 @@ var (
 const mutableCollection = `\[|(?:project\s*\.\s*|layout\s*\.\s*|objects\s*\.\s*)?(?:mutableListOf|mutableSetOf|mutableMapOf|arrayListOf|arrayOf|hashSetOf|linkedSetOf|hashMapOf|listOf|setOf|mapOf|files|fileCollection|ArrayList|HashSet|LinkedHashSet|LinkedList|HashMap|LinkedHashMap|TreeSet)\b`
 
 // collectionMethod is a method called on a name: .addDir( or ?.addDir(.
-var collectionMethod = regexp.MustCompile(`^\s*\??\.\s*([A-Za-z_]\w*)\s*[({]`)
+var collectionMethod = lazyPattern(`^\s*\??\.\s*([A-Za-z_]\w*)\s*[({]`)
 
 // calleeBefore is the name a call's ( follows.
-var calleeBefore = regexp.MustCompile(`([A-Za-z_]\w*)\s*(?:<[^()]*>\s*)?$`)
+var calleeBefore = lazyPattern(`([A-Za-z_]\w*)\s*(?:<[^()]*>\s*)?$`)
 
 // added reports whether a value put in a collection, assigned again or
 // passed to a helper, as projectDir in dirs.add(projectDir), resolves and names no whole module
@@ -4176,7 +4182,7 @@ func (r resolver) aliasOf(use []int) (string, bool) {
 	for {
 		before := strings.TrimRight(r.build[:use[0]], " \t\r\n")
 		after := strings.TrimLeft(r.build[use[1]:], " \t\r\n")
-		if c := castSuffix.FindStringIndex(after); c != nil {
+		if c := castSuffix().FindStringIndex(after); c != nil {
 			use = []int{use[0], len(r.build) - len(after) + c[1]}
 			continue
 		}
@@ -4192,10 +4198,10 @@ func (r resolver) aliasOf(use []int) (string, bool) {
 	if rest = strings.TrimSpace(rest); rest != "" && rest[0] != ';' && rest[0] != '}' {
 		return "", false
 	}
-	if rest == "" && continuedAfter.MatchString(strings.TrimLeft(after, " \t\r\n")) {
+	if rest == "" && continuedAfter().MatchString(strings.TrimLeft(after, " \t\r\n")) {
 		return "", false
 	}
-	m := aliasTarget.FindStringSubmatch(r.build[:use[0]])
+	m := aliasTarget().FindStringSubmatch(r.build[:use[0]])
 	if m == nil {
 		return "", false
 	}
@@ -4211,17 +4217,17 @@ func isNameByte(c byte) bool {
 }
 
 // castSuffix is a cast after a value: as MutableList<String>, as? List.
-var castSuffix = regexp.MustCompile(`^as\??[ \t]+[A-Za-z_][\w.]*(?:<[^()\n=;]*>)?\??`)
+var castSuffix = lazyPattern(`^as\??[ \t]+[A-Za-z_][\w.]*(?:<[^()\n=;]*>)?\??`)
 
 // chainLink is one call chained onto a value: .map, ?.let.
-var chainLink = regexp.MustCompile(`^\s*\??\.\s*[A-Za-z_]\w*[ \t]*`)
+var chainLink = lazyPattern(`^\s*\??\.\s*[A-Za-z_]\w*[ \t]*`)
 
 // aliasTarget ends a declaration or assignment of a bare name that opens a
 // statement, after a line break, { , ; or ->: val alias =.
-var aliasTarget = regexp.MustCompile(`(?:^|[\n{;]|->)[ \t]*((?:val|var|def)\s+)?([A-Za-z_]\w*)\s*(?::[^=\n]*)?=[ \t]*$`)
+var aliasTarget = lazyPattern(`(?:^|[\n{;]|->)[ \t]*((?:val|var|def)\s+)?([A-Za-z_]\w*)\s*(?::[^=\n]*)?=[ \t]*$`)
 
 // indexAssign is an element assignment: dirs[0] = x.
-var indexAssign = regexp.MustCompile(`^\s*\[[^\]\n]*\]\s*=(?:[^=]|$)`)
+var indexAssign = lazyPattern(`^\s*\[[^\]\n]*\]\s*=(?:[^=]|$)`)
 
 // withReceiver reports whether the name at at is the receiver of with(.
 func withReceiver(build string, at int) bool {
@@ -4235,12 +4241,12 @@ func withReceiver(build string, at int) bool {
 }
 
 // reassigned is a later assignment to a declared name: p = x, p += x.
-var reassigned = regexp.MustCompile(`^[ \t]*[+\-*/%]?=(?:[^=]|$)`)
+var reassigned = lazyPattern(`^[ \t]*[+\-*/%]?=(?:[^=]|$)`)
 
-var declaredValue = regexp.MustCompile(`^\s*(?::\s*[\w.<>?,* ]+?\s*)?(=[^=\n]*)`)
+var declaredValue = lazyPattern(`^\s*(?::\s*[\w.<>?,* ]+?\s*)?(=[^=\n]*)`)
 
 // receiverScope opens a scope function that returns its receiver.
-var receiverScope = regexp.MustCompile(`\??\.\s*(?:apply|also)\s*\{`)
+var receiverScope = lazyPattern(`\??\.\s*(?:apply|also)\s*\{`)
 
 // lookupReceiver qualifies a lookup call or reads its value.
 var lookupReceiver = map[string]bool{
@@ -4281,12 +4287,12 @@ func (r resolver) name(name string, at int) bool {
 			continue
 		}
 		rest := build[use[1]:]
-		m := declaredValue.FindStringSubmatchIndex(rest)
+		m := declaredValue().FindStringSubmatchIndex(rest)
 		if m == nil || declared(build, use[1]+m[2]+1) != name {
 			// p = x or p += x after the declaration changes the value: each
 			// assigned value must resolve too.
 			handled := false
-			if a := reassigned.FindStringIndex(rest); a != nil && assignmentTarget(build, use[0]) {
+			if a := reassigned().FindStringIndex(rest); a != nil && assignmentTarget(build, use[0]) {
 				handled = true
 				// p += "tures/data" joins onto a value the reader checks apart
 				// from it, so it never sees the joined path: only a collection,
@@ -4315,17 +4321,17 @@ func (r resolver) name(name string, at int) bool {
 			if member(build, use[0]) {
 				continue
 			}
-			if c := mutatorCall.FindStringIndex(rest); c != nil {
+			if c := mutatorCall().FindStringIndex(rest); c != nil {
 				handled = true
 				end := closerOf(rest[c[1]:])
 				if end < 0 || !r.added(rest[c[1]:c[1]+end], use[1]+c[1]) {
 					return false
 				}
 			}
-			if scopedMutation.MatchString(rest) || withReceiver(build, use[0]) || r.passedToHelper(name, use) {
+			if scopedMutation().MatchString(rest) || withReceiver(build, use[0]) || r.passedToHelper(name, use) {
 				return false
 			}
-			if i := indexAssign.FindStringIndex(rest); i != nil {
+			if i := indexAssign().FindStringIndex(rest); i != nil {
 				handled = true
 				from := use[1] + i[1]
 				if !r.added(build[from:expressionEnd(build, from)], from) {
@@ -4362,10 +4368,10 @@ type helper struct {
 }
 
 // helperStart opens a Kotlin function declaration.
-var helperStart = regexp.MustCompile(`\bfun\s+(?:<[^>]*>\s*)?([A-Za-z_]\w*)\s*\(`)
+var helperStart = lazyPattern(`\bfun\s+(?:<[^>]*>\s*)?([A-Za-z_]\w*)\s*\(`)
 
 // helperReturn is a declared return type and what opens the body.
-var helperReturn = regexp.MustCompile(`^\s*(?::\s*[\w.<>?, ]+?)?\s*([{=])`)
+var helperReturn = lazyPattern(`^\s*(?::\s*[\w.<>?, ]+?)?\s*([{=])`)
 
 // helpers lists the functions the build declares whose bodies this reader
 // can bound.
@@ -4373,7 +4379,7 @@ func (r resolver) helpers() []helper { return r.literals.functions() }
 
 func (s *literalScan) readFunctions() []helper {
 	var out []helper
-	for _, m := range helperStart.FindAllStringSubmatchIndex(s.text, -1) {
+	for _, m := range helperStart().FindAllStringSubmatchIndex(s.text, -1) {
 		if literalAt(s, m[0]) >= 0 {
 			continue
 		}
@@ -4382,7 +4388,7 @@ func (s *literalScan) readFunctions() []helper {
 			continue
 		}
 		close := m[1] + end
-		ret := helperReturn.FindStringSubmatchIndex(s.text[close+1:])
+		ret := helperReturn().FindStringSubmatchIndex(s.text[close+1:])
 		if ret == nil {
 			continue
 		}
@@ -4406,8 +4412,8 @@ func (s *literalScan) readFunctions() []helper {
 // carry an expression onto the next line: an operator, an elvis, a comma or
 // an else.
 var (
-	continuedBefore = regexp.MustCompile(`(?:[=+\-*/%,]|\?:|&&|\|\||->|\belse)$`)
-	continuedAfter  = regexp.MustCompile(`^(?:\??\.|\?:|[+\-*/%]|&&|\|\||else\b)`)
+	continuedBefore = lazyPattern(`(?:[=+\-*/%,]|\?:|&&|\|\||->|\belse)$`)
+	continuedAfter  = lazyPattern(`^(?:\??\.|\?:|[+\-*/%]|&&|\|\||else\b)`)
 )
 
 // expressionEnd returns where the expression starting at from ends: the
@@ -4434,7 +4440,7 @@ func expressionEnd(build string, from int) int {
 			}
 			before := strings.TrimRight(build[from:i], " \t\r")
 			after := strings.TrimLeft(build[i:], " \t\r\n")
-			if continuedBefore.MatchString(before) || continuedAfter.MatchString(after) {
+			if continuedBefore().MatchString(before) || continuedAfter().MatchString(after) {
 				continue
 			}
 			return i
@@ -4509,17 +4515,17 @@ func (r resolver) parameter(name string, at int) (ok, bound bool) {
 }
 
 // parentStep is a .. path segment in an argument.
-var parentStep = regexp.MustCompile(`(?:^|["'/\\])\.\.(?:["'/\\]|$)`)
+var parentStep = lazyPattern(`(?:^|["'/\\])\.\.(?:["'/\\]|$)`)
 
 // reachesParentStep reports whether value holds a .. segment, directly or
 // in the body of a helper it calls or the value of a name it reads; each
 // name is followed once.
 func (r resolver) reachesParentStep(value string, seen map[string]bool) bool {
-	if parentStep.MatchString(value) {
+	if parentStep().MatchString(value) {
 		return true
 	}
 	// A name in a plain string is text; one in a template is read.
-	for _, name := range identifierUse.FindAllString(codeOnly(value), -1) {
+	for _, name := range identifierUse().FindAllString(codeOnly(value), -1) {
 		if seen[name] {
 			continue
 		}
@@ -4539,7 +4545,7 @@ func (r resolver) reachesParentStep(value string, seen map[string]bool) bool {
 }
 
 // identifierUse is a name a value reads or calls.
-var identifierUse = regexp.MustCompile(`[A-Za-z_]\w*`)
+var identifierUse = lazyPattern(`[A-Za-z_]\w*`)
 
 // result resolves name when it is called as a helper with an expression
 // body: bound reports whether it is one, and ok whether that body is a
@@ -4574,7 +4580,7 @@ func (r resolver) argument(args [][]int, param string, index int) []int {
 	positional := 0
 	for _, a := range args {
 		text := r.build[a[0]:a[1]]
-		if m := namedArgument.FindStringSubmatchIndex(text); m != nil {
+		if m := namedArgument().FindStringSubmatchIndex(text); m != nil {
 			if text[m[2]:m[3]] == label {
 				return []int{a[0] + m[3] + strings.IndexByte(text[m[3]:], '=') + 1, a[1]}
 			}
@@ -4589,7 +4595,7 @@ func (r resolver) argument(args [][]int, param string, index int) []int {
 }
 
 // namedArgument is the name = of a named argument.
-var namedArgument = regexp.MustCompile(`^\s*([A-Za-z_]\w*)\s*=[^=]`)
+var namedArgument = lazyPattern(`^\s*([A-Za-z_]\w*)\s*=[^=]`)
 
 // topLevel splits build[from:to] at its top-level commas, skipping
 // brackets and strings, and returns each part's span; none when empty.
@@ -4631,7 +4637,7 @@ func (r resolver) lambdaReceiver(name string, at int) (string, int) {
 			continue
 		}
 		params := []string{"it"}
-		if p := lambdaParams.FindStringSubmatch(r.build[opener+1:]); p != nil {
+		if p := lambdaParams().FindStringSubmatch(r.build[opener+1:]); p != nil {
 			params = nil
 			for _, param := range strings.Split(p[1], ",") {
 				params = append(params, strings.TrimSpace(strings.SplitN(param, ":", 2)[0]))
@@ -4640,7 +4646,7 @@ func (r resolver) lambdaReceiver(name string, at int) (string, int) {
 		if !slices.Contains(params, name) {
 			continue
 		}
-		call := chainedLambda.FindStringIndex(r.build[:opener])
+		call := chainedLambda().FindStringIndex(r.build[:opener])
 		if call == nil {
 			return "", -1
 		}
@@ -4651,4 +4657,4 @@ func (r resolver) lambdaReceiver(name string, at int) (string, int) {
 
 // chainedLambda is the call a lambda is passed to on a value: .map or
 // ?.let(x).
-var chainedLambda = regexp.MustCompile(`\??\.\s*[A-Za-z_]\w*\s*(?:\([^()\n]*\))?\s*$`)
+var chainedLambda = lazyPattern(`\??\.\s*[A-Za-z_]\w*\s*(?:\([^()\n]*\))?\s*$`)

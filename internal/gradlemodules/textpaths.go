@@ -153,7 +153,7 @@ func fileArgument(build, code, argument string, at int) bool {
 	if fileExpression(argument) {
 		return true
 	}
-	if !identifier.MatchString(argument) || kotlinWords[argument] {
+	if !identifier().MatchString(argument) || kotlinWords[argument] {
 		return false
 	}
 	declared := compiled(`\bval\s+`+regexp.QuoteMeta(argument)+`\s*(?::\s*File\s*)?=`).FindAllStringIndex(code, -1)

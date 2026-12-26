@@ -156,7 +156,7 @@ func (c *chains) builds(expression string, depth int) bool {
 			return c.builds(m[1], depth+1)
 		}
 	}
-	if !identifier.MatchString(expression) {
+	if !identifier().MatchString(expression) {
 		return false
 	}
 	declared := compiled(`\bval\s+`+regexp.QuoteMeta(expression)+`\s*(?::\s*[\w.<>?]+\s*)?=`).FindAllStringIndex(c.code, -1)

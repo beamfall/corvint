@@ -42,91 +42,91 @@ type chainStep struct {
 var (
 	// samePath names a member that gives the same path, or one below it, when
 	// it is called without arguments.
-	samePath = regexp.MustCompile(`^(?:get|getOrNull|orNull|getAsFile|asFile|asPath|asFileTree|path|absolutePath|invariantSeparatorsPath|absoluteFile|toString|toFile|toURI|toURL|toList|toSet|filterNotNull|first|firstOrNull|last|lastOrNull|single|singleOrNull|values|files|walk|walkTopDown|walkBottomUp|listFiles)$`)
+	samePath = lazyPattern(`^(?:get|getOrNull|orNull|getAsFile|asFile|asPath|asFileTree|path|absolutePath|invariantSeparatorsPath|absoluteFile|toString|toFile|toURI|toURL|toList|toSet|filterNotNull|first|firstOrNull|last|lastOrNull|single|singleOrNull|values|files|walk|walkTopDown|walkBottomUp|listFiles)$`)
 	// describesInput names a member of a task input, which gives no path.
-	describesInput = regexp.MustCompile(`^(?:optional|withPropertyName|withPathSensitivity|withNormalizer|ignoreEmptyDirectories|skipWhenEmpty)$`)
+	describesInput = lazyPattern(`^(?:optional|withPropertyName|withPathSensitivity|withNormalizer|ignoreEmptyDirectories|skipWhenEmpty)$`)
 	// blockCall names a call whose block takes the value and which gives back
 	// the value, a part of it or what the block gives.
-	blockCall = regexp.MustCompile(`^(?:let|also|takeIf|takeUnless|map|mapNotNull|flatMap|filter|filterNot|onEach|find|first|firstOrNull|last|lastOrNull|single|singleOrNull)$`)
+	blockCall = lazyPattern(`^(?:let|also|takeIf|takeUnless|map|mapNotNull|flatMap|filter|filterNot|onEach|find|first|firstOrNull|last|lastOrNull|single|singleOrNull)$`)
 	// askCall names a call whose block takes the value and which gives back
 	// none of it.
-	askCall = regexp.MustCompile(`^(?:forEach|any|all|none|count)$`)
+	askCall = lazyPattern(`^(?:forEach|any|all|none|count)$`)
 	// givesBlock names a call that gives back what its block gives, and
 	// dropsBlock one that does not.
-	givesBlock = regexp.MustCompile(`^(?:let|run|with|map|mapNotNull|flatMap|provider|lazy)$`)
-	dropsBlock = regexp.MustCompile(`^(?:forEach|onEach|also|apply|doFirst|doLast|configureEach)$`)
+	givesBlock = lazyPattern(`^(?:let|run|with|map|mapNotNull|flatMap|provider|lazy)$`)
+	dropsBlock = lazyPattern(`^(?:forEach|onEach|also|apply|doFirst|doLast|configureEach)$`)
 	// endsPath names a member whose result is no path: a question about the
 	// file, its name or its text.
-	endsPath = regexp.MustCompile(`^(?:name|getName|nameWithoutExtension|extension|exists|isFile|isDirectory|isHidden|canRead|canExecute|isPresent|isEmpty|isNotEmpty|isBlank|isNotBlank|length|lastModified|delete|deleteRecursively|deleteOnExit|mkdir|mkdirs|createNewFile|setExecutable|readText|readLines|readBytes|writeText|writeBytes|appendText|forEachLine|useLines|eachLine|text|getText|inputStream|outputStream|bufferedReader|bufferedWriter|reader|writer|newReader|newInputStream|withReader|startsWith|endsWith|equals|hashCode|size|width|height)$`)
+	endsPath = lazyPattern(`^(?:name|getName|nameWithoutExtension|extension|exists|isFile|isDirectory|isHidden|canRead|canExecute|isPresent|isEmpty|isNotEmpty|isBlank|isNotBlank|length|lastModified|delete|deleteRecursively|deleteOnExit|mkdir|mkdirs|createNewFile|setExecutable|readText|readLines|readBytes|writeText|writeBytes|appendText|forEachLine|useLines|eachLine|text|getText|inputStream|outputStream|bufferedReader|bufferedWriter|reader|writer|newReader|newInputStream|withReader|startsWith|endsWith|equals|hashCode|size|width|height)$`)
 	// parentMade creates the folder that holds the file and reads nothing.
-	parentMade = regexp.MustCompile(`^\s*\??\.\s*parentFile\s*(?:\??\.|!!\.)\s*mkdirs\s*\(\s*\)`)
-	memberName = regexp.MustCompile("^\\s*(?:\\?\\.|\\.)\\s*(`?[A-Za-z_]\\w*`?)")
-	castTo     = regexp.MustCompile(`^as\??[ \t]+[\w.]+(?:<[\w\s.,<>?*]*>)?\??`)
+	parentMade = lazyPattern(`^\s*\??\.\s*parentFile\s*(?:\??\.|!!\.)\s*mkdirs\s*\(\s*\)`)
+	memberName = lazyPattern("^\\s*(?:\\?\\.|\\.)\\s*(`?[A-Za-z_]\\w*`?)")
+	castTo     = lazyPattern(`^as\??[ \t]+[\w.]+(?:<[\w\s.,<>?*]*>)?\??`)
 	// contentCall reads or asks about the file its argument names, and gives
 	// back no path.
-	contentCall = regexp.MustCompile(`^(?:(?:java\.nio\.file\.)?Files\.(?:read(?:String|AllLines|AllBytes|Attributes)|lines|exists|notExists|size|is\w+|delete\w*|new(?:Buffered\w+|InputStream|OutputStream|ByteChannel)|getLastModifiedTime|mismatch)|(?:javax\.imageio\.)?ImageIO\.read|(?:java\.\w+\.(?:\w+\.)?)?(?:FileInputStream|FileReader|RandomAccessFile|ZipFile|JarFile|Scanner))$`)
+	contentCall = lazyPattern(`^(?:(?:java\.nio\.file\.)?Files\.(?:read(?:String|AllLines|AllBytes|Attributes)|lines|exists|notExists|size|is\w+|delete\w*|new(?:Buffered\w+|InputStream|OutputStream|ByteChannel)|getLastModifiedTime|mismatch)|(?:javax\.imageio\.)?ImageIO\.read|(?:java\.\w+\.(?:\w+\.)?)?(?:FileInputStream|FileReader|RandomAccessFile|ZipFile|JarFile|Scanner))$`)
 	// takesPath names a call that takes the path as it is and gives none back:
 	// a message, a process setting, a source set or a copy.
-	takesPath = regexp.MustCompile(`^(?:println|print|error|check|require|GradleException|lifecycle|info|warn|quiet|debug|systemProperty|systemProperties|environment|args|jvmArgs|commandLine|executable|srcDirs?|srcFile|setSrcDirs|from|into|buildConfigField|resValue)$`)
+	takesPath = lazyPattern(`^(?:println|print|error|check|require|GradleException|lifecycle|info|warn|quiet|debug|systemProperty|systemProperties|environment|args|jvmArgs|commandLine|executable|srcDirs?|srcFile|setSrcDirs|from|into|buildConfigField|resValue)$`)
 	// keepsPath names those that give back what they are called on, which now
 	// holds the path.
-	keepsPath = regexp.MustCompile(`^(?:srcDirs?|srcFile|setSrcDirs|from|into)$`)
+	keepsPath = lazyPattern(`^(?:srcDirs?|srcFile|setSrcDirs|from|into)$`)
 	// taskFiles is a task's inputs or outputs, which take a path the same way.
-	taskFiles = regexp.MustCompile(`\b(?:inputs|outputs)\s*\.\s*(?:file|files|dir|dirs|property|properties)$`)
+	taskFiles = lazyPattern(`\b(?:inputs|outputs)\s*\.\s*(?:file|files|dir|dirs|property|properties)$`)
 	// makesPath names a call that gives back the path its argument names.
-	makesPath = regexp.MustCompile(`(?:^|\.)\s*(?:file|files|fileTree|zipTree|tarTree|fromFile|uri|getPath|dir|dirs|resolve|resolveSibling|File|Paths\.get|Path\.of|Path|URL|URI|URI\.create|fileContents|fileProvider)$`)
+	makesPath = lazyPattern(`(?:^|\.)\s*(?:file|files|fileTree|zipTree|tarTree|fromFile|uri|getPath|dir|dirs|resolve|resolveSibling|File|Paths\.get|Path\.of|Path|URL|URI|URI\.create|fileContents|fileProvider)$`)
 	// joinsArguments names one that resolves its later arguments against the
 	// first.
-	joinsArguments = regexp.MustCompile(`(?:^|\.)\s*(?:File|Paths\.get|Path\.of|Path|getPath|URI|URL)$`)
+	joinsArguments = lazyPattern(`(?:^|\.)\s*(?:File|Paths\.get|Path\.of|Path|getPath|URI|URL)$`)
 	// holdsValue names a call that gives back its arguments, in a collection or
 	// alone.
-	holdsValue = regexp.MustCompile(`^(?:listOf|setOf|mapOf|sequenceOf|arrayOf|listOfNotNull|setOfNotNull|mutableListOf|mutableSetOf|mutableMapOf|linkedMapOf|hashMapOf|arrayListOf|Pair|Triple|requireNotNull|checkNotNull)$`)
+	holdsValue = lazyPattern(`^(?:listOf|setOf|mapOf|sequenceOf|arrayOf|listOfNotNull|setOfNotNull|mutableListOf|mutableSetOf|mutableMapOf|linkedMapOf|hashMapOf|arrayListOf|Pair|Triple|requireNotNull|checkNotNull)$`)
 	// storesValue names a call that keeps its arguments in what it is called
 	// on.
-	storesValue = regexp.MustCompile(`^(?:add|addAll|put|putAll|set|from)$`)
+	storesValue = lazyPattern(`^(?:add|addAll|put|putAll|set|from)$`)
 	// settingName names a property of a task or an extension that takes a path.
-	settingName = regexp.MustCompile(`^(?:storeFile|workingDir|destinationDir|srcDirs|srcDir|srcFile)$`)
+	settingName = lazyPattern(`^(?:storeFile|workingDir|destinationDir|srcDirs|srcDir|srcFile)$`)
 	// condition takes a value and gives none back.
-	condition = regexp.MustCompile(`^(?:if|while|when|switch)$`)
+	condition = lazyPattern(`^(?:if|while|when|switch)$`)
 	// groupWord comes before a group and calls nothing.
-	groupWord = regexp.MustCompile(`^(?:return|in|else|to|is|and|or)$`)
-	forLoop   = regexp.MustCompile(`\bfor\s*$`)
-	forName   = regexp.MustCompile(`^\s*([A-Za-z_]\w*)(?:\s*:\s*[\w.<>?]+)?\s+in$`)
-	lastWord  = regexp.MustCompile(`([A-Za-z_]\w*)\s*$`)
-	aliasName = regexp.MustCompile(`^(?:import\s.*\bas|typealias)\s+(\w+)$`)
+	groupWord = lazyPattern(`^(?:return|in|else|to|is|and|or)$`)
+	forLoop   = lazyPattern(`\bfor\s*$`)
+	forName   = lazyPattern(`^\s*([A-Za-z_]\w*)(?:\s*:\s*[\w.<>?]+)?\s+in$`)
+	lastWord  = lazyPattern(`([A-Za-z_]\w*)\s*$`)
+	aliasName = lazyPattern(`^(?:import\s.*\bas|typealias)\s+(\w+)$`)
 
-	wordPattern       = regexp.MustCompile(`[A-Za-z_]\w*`)
-	functionReference = regexp.MustCompile("::\\s*`?(\\w+)`?")
+	wordPattern       = lazyPattern(`[A-Za-z_]\w*`)
+	functionReference = lazyPattern("::\\s*`?(\\w+)`?")
 
 	// What stands before a value: a declaration, a function with an
 	// expression as its body, a parameter with a default, a name, a place in a
 	// collection or a property. Brackets are empty in the text these read.
-	valTarget       = regexp.MustCompile(`^\s*(?:(?:private|internal|public|override|final|const|lateinit)\s+)*(?:val|var)\s+([A-Za-z_]\w*)\s*(?::\s*[\w.<>?,* ]+?)?\s*$`)
-	functionTarget  = regexp.MustCompile(`^\s*(?:(?:private|internal|public|override|inline|infix|operator)\s+)*fun\s+(?:<[^>]*>\s*)?(?:[\w.<>?]+\.)?([A-Za-z_]\w*)\s*\(\s*\)\s*(?::\s*[\w.<>?,* ]+?)?\s*$`)
-	parameterTarget = regexp.MustCompile(`^\s*([A-Za-z_]\w*)\s*:\s*[\w.<>?,* ]+$`)
-	nameTarget      = regexp.MustCompile(`^\s*(?:this\s*\.\s*)?([A-Za-z_]\w*)\s*$`)
-	placeTarget     = regexp.MustCompile(`^\s*([A-Za-z_]\w*)\s*\[\s*\]\s*$`)
-	memberTarget    = regexp.MustCompile(`^[\w.\s?!()]*\.\s*([A-Za-z_]\w*)\s*$`)
-	lazyTarget      = regexp.MustCompile(`^(.*)\bby\s*$`)
-	ifBefore        = regexp.MustCompile(`\bif\s*\(\s*\)$`)
-	ifWord          = regexp.MustCompile(`\bif\b`)
-	whenBefore      = regexp.MustCompile(`\bwhen\s*(?:\(\s*\))?$`)
-	loopBefore      = regexp.MustCompile(`\b(?:for|while)\s*\(\s*\)$`)
-	operandBefore   = regexp.MustCompile(`(?:->|\?:|\b(?:return|else|to))$`)
-	comparedBefore  = regexp.MustCompile(`(?:[=!]=|[<>]=?|&&|\|\||!|\bin)$`)
-	wordBefore      = regexp.MustCompile(`(?:^|[^\w@])(return|else|to|by|try)$`)
-	blockHeader     = regexp.MustCompile(`^[\w\s,:.<>?()*]*->`)
-	headerName      = regexp.MustCompile(`^\s*\(?[\w\s,:.<>?]*\)?\s*->$`)
+	valTarget       = lazyPattern(`^\s*(?:(?:private|internal|public|override|final|const|lateinit)\s+)*(?:val|var)\s+([A-Za-z_]\w*)\s*(?::\s*[\w.<>?,* ]+?)?\s*$`)
+	functionTarget  = lazyPattern(`^\s*(?:(?:private|internal|public|override|inline|infix|operator)\s+)*fun\s+(?:<[^>]*>\s*)?(?:[\w.<>?]+\.)?([A-Za-z_]\w*)\s*\(\s*\)\s*(?::\s*[\w.<>?,* ]+?)?\s*$`)
+	parameterTarget = lazyPattern(`^\s*([A-Za-z_]\w*)\s*:\s*[\w.<>?,* ]+$`)
+	nameTarget      = lazyPattern(`^\s*(?:this\s*\.\s*)?([A-Za-z_]\w*)\s*$`)
+	placeTarget     = lazyPattern(`^\s*([A-Za-z_]\w*)\s*\[\s*\]\s*$`)
+	memberTarget    = lazyPattern(`^[\w.\s?!()]*\.\s*([A-Za-z_]\w*)\s*$`)
+	lazyTarget      = lazyPattern(`^(.*)\bby\s*$`)
+	ifBefore        = lazyPattern(`\bif\s*\(\s*\)$`)
+	ifWord          = lazyPattern(`\bif\b`)
+	whenBefore      = lazyPattern(`\bwhen\s*(?:\(\s*\))?$`)
+	loopBefore      = lazyPattern(`\b(?:for|while)\s*\(\s*\)$`)
+	operandBefore   = lazyPattern(`(?:->|\?:|\b(?:return|else|to))$`)
+	comparedBefore  = lazyPattern(`(?:[=!]=|[<>]=?|&&|\|\||!|\bin)$`)
+	wordBefore      = lazyPattern(`(?:^|[^\w@])(return|else|to|by|try)$`)
+	blockHeader     = lazyPattern(`^[\w\s,:.<>?()*]*->`)
+	headerName      = lazyPattern(`^\s*\(?[\w\s,:.<>?]*\)?\s*->$`)
 	// comparedAfter follows a value that a question is asked about.
-	comparedAfter = regexp.MustCompile(`^(?:[=!]=|[<>]|&&|\|\||!?(?:in|is)\b)`)
-	continuesTo   = regexp.MustCompile(`^(?:\?:|(?:else|to)\b)`)
+	comparedAfter = lazyPattern(`^(?:[=!]=|[<>]|&&|\|\||!?(?:in|is)\b)`)
+	continuesTo   = lazyPattern(`^(?:\?:|(?:else|to)\b)`)
 
 	// What stands around a name that is bound there, not used.
-	declaredHere = regexp.MustCompile(`\b(?:val|var|fun|class|object|interface)\s+$`)
-	boundAfter   = regexp.MustCompile(`^\s*(?::(?:[^:]|$)|\+?=(?:[^=]|$)|(?:,\s*\w+\s*(?::\s*[\w.<>?]+)?\s*)*->)`)
-	loopedAfter  = regexp.MustCompile(`^\s*(?::\s*[\w.<>?]+\s*)?\s+in\b`)
-	loopedBefore = regexp.MustCompile(`\bfor\s*\(\s*$`)
-	storedAt     = regexp.MustCompile(`^\s*\+?=(?:[^=]|$)`)
+	declaredHere = lazyPattern(`\b(?:val|var|fun|class|object|interface)\s+$`)
+	boundAfter   = lazyPattern(`^\s*(?::(?:[^:]|$)|\+?=(?:[^=]|$)|(?:,\s*\w+\s*(?::\s*[\w.<>?]+)?\s*)*->)`)
+	loopedAfter  = lazyPattern(`^\s*(?::\s*[\w.<>?]+\s*)?\s+in\b`)
+	loopedBefore = lazyPattern(`\bfor\s*\(\s*$`)
+	storedAt     = lazyPattern(`^\s*\+?=(?:[^=]|$)`)
 )
 
 func newChains(build string, vouched []string, literals *literalScan, uses *coverage) *chains {
@@ -196,8 +196,8 @@ func (c *chains) referenceLeaves(hidden string, at int) bool {
 		opener := enclosingOpener(c.literals, at)
 		if start, _ := c.widen(at, end); start == at && opener >= 0 && c.code[opener] == '(' {
 			size := closerOf(c.build[opener+1:])
-			name := lastWord.FindString(c.build[:opener])
-			if size < 0 || strings.TrimSpace(c.build[opener+1:opener+1+size]) != hidden || !givesBlock.MatchString(name) {
+			name := lastWord().FindString(c.build[:opener])
+			if size < 0 || strings.TrimSpace(c.build[opener+1:opener+1+size]) != hidden || !givesBlock().MatchString(name) {
 				return c.lose(at)
 			}
 			from := calledOn(c.build, opener-len(name), c.literals)
@@ -209,14 +209,14 @@ func (c *chains) referenceLeaves(hidden string, at int) bool {
 		return !strings.HasPrefix(c.build[open:], "(") || c.aliasLeaves(at, open+1)
 	}
 	var called []string
-	if m := aliasName.FindStringSubmatch(hidden); m != nil {
+	if m := aliasName().FindStringSubmatch(hidden); m != nil {
 		called = []string{m[1]}
 	} else if strings.HasSuffix(hidden, "*") {
 		called = []string{"get", "of"}
 	} else {
-		called = []string{lastWord.FindString(hidden)}
+		called = []string{lastWord().FindString(hidden)}
 	}
-	for _, m := range wordPattern.FindAllStringIndex(c.build, -1) {
+	for _, m := range wordPattern().FindAllStringIndex(c.build, -1) {
 		if !slices.Contains(called, c.build[m[0]:m[1]]) || at <= m[0] && m[0] < end {
 			continue
 		}
@@ -248,7 +248,7 @@ func (c *chains) chained(at, argument int) string {
 	end += argument + 1
 	for {
 		rest := strings.TrimPrefix(c.build[end:], "!!")
-		m := memberName.FindString(rest)
+		m := memberName().FindString(rest)
 		if m == "" {
 			return c.uses.text(start, end)
 		}
@@ -318,14 +318,14 @@ func (c *chains) escapes(start, end int) bool {
 			}
 			i = at + 1 + size + 1
 			continue
-		case parentMade.MatchString(rest):
+		case parentMade().MatchString(rest):
 			return false
 		}
-		if m := castTo.FindString(rest); m != "" {
+		if m := castTo().FindString(rest); m != "" {
 			i = at + len(m)
 			continue
 		}
-		m := memberName.FindStringSubmatch(rest)
+		m := memberName().FindStringSubmatch(rest)
 		if m == nil {
 			break
 		}
@@ -336,19 +336,19 @@ func (c *chains) escapes(start, end int) bool {
 		}
 		empty := list < 0 || strings.TrimSpace(c.build[list+1:list+1+closerOf(c.build[list+1:])]) == ""
 		switch {
-		case endsPath.MatchString(member), describesInput.MatchString(member):
+		case endsPath().MatchString(member), describesInput().MatchString(member):
 			return readingMember.MatchString(member) && c.reads(at)
-		case storesValue.MatchString(member) && block < 0:
+		case storesValue().MatchString(member) && block < 0:
 			// What is stored is followed on its own.
 		case !empty && block < 0 && otherwise.MatchString(member) && !holdsText(c.build[list+1:after-1]):
 			// The fallback is another value, which needs an entry of its own
 			// where it is read. The result is followed as the path.
 		case !empty:
 			return c.lose(at)
-		case block < 0 && (samePath.MatchString(member) || trims.MatchString(member)):
-		case block >= 0 && askCall.MatchString(member):
+		case block < 0 && (samePath().MatchString(member) || trims.MatchString(member)):
+		case block >= 0 && askCall().MatchString(member):
 			return c.blockEscapes(block)
-		case block >= 0 && blockCall.MatchString(member):
+		case block >= 0 && blockCall().MatchString(member):
 			if c.blockEscapes(block) {
 				return true
 			}
@@ -360,8 +360,8 @@ func (c *chains) escapes(start, end int) bool {
 	line := strings.TrimLeft(c.build[i:], " \t")
 	next := strings.TrimLeft(line, " \t\r\n")
 	switch {
-	case next == "" || strings.IndexByte(",;)]}", next[0]) >= 0 || continuesTo.MatchString(next):
-	case comparedAfter.MatchString(next) && (next[0] != '<' && next[0] != '>' || line == next):
+	case next == "" || strings.IndexByte(",;)]}", next[0]) >= 0 || continuesTo().MatchString(next):
+	case comparedAfter().MatchString(next) && (next[0] != '<' && next[0] != '>' || line == next):
 		return false
 	case line != next && strings.IndexByte("+-*/%", next[0]) < 0 && !c.grouped(start):
 	default:
@@ -391,12 +391,12 @@ func (c *chains) blockEscapes(open int) bool {
 	}
 	from, to := open+1, open+1+size
 	params := []string{"it"}
-	if p := lambdaParams.FindStringSubmatch(c.build[from:to]); p != nil {
+	if p := lambdaParams().FindStringSubmatch(c.build[from:to]); p != nil {
 		params = nil
 		for _, name := range strings.Split(p[1], ",") {
 			params = append(params, strings.TrimSpace(strings.SplitN(name, ":", 2)[0]))
 		}
-	} else if blockHeader.MatchString(c.code[from:to]) {
+	} else if blockHeader().MatchString(c.code[from:to]) {
 		return c.lose(open) // parameters this reader does not split
 	}
 	return slices.ContainsFunc(params, func(param string) bool { return c.nameEscapes(param, from, to, false) })
@@ -427,13 +427,13 @@ func (c *chains) before(start, opener int) (int, string) {
 			return opener + 1 + i + 1, string(text[i+1:])
 		case b == '\n' && !list:
 			line := strings.TrimRight(string(text[:i]), " \t\r")
-			if !continuedBefore.MatchString(line[strings.LastIndexByte(line, '\n')+1:]) {
+			if !continuedBefore().MatchString(line[strings.LastIndexByte(line, '\n')+1:]) {
 				return opener + 1 + i + 1, string(text[i+1:])
 			}
 		}
 	}
 	// The header of a lambda is no part of its first statement.
-	if !list && opener >= 0 && !whenBefore.MatchString(emptied(strings.TrimRight(c.code[:opener], " \t"))) {
+	if !list && opener >= 0 && !whenBefore().MatchString(emptied(strings.TrimRight(c.code[:opener], " \t"))) {
 		if header := blockParams.FindString(string(text)); header != "" {
 			return opener + 1 + len(header), string(text[len(header):])
 		}
@@ -452,15 +452,15 @@ func (c *chains) outward(start, end int) bool {
 			return c.whole(start, end, opener)
 		}
 		word := ""
-		if m := wordBefore.FindStringSubmatch(text); m != nil {
+		if m := wordBefore().FindStringSubmatch(text); m != nil {
 			word = m[1]
 		}
 		switch {
 		case strings.HasSuffix(text, "?:") || word == "to":
 			// What the left side holds does not change the value.
 			text = text[:operand(text[:len(text)-2])]
-		case word == "else", ifBefore.MatchString(text):
-			found := ifWord.FindAllStringIndex(text, -1)
+		case word == "else", ifBefore().MatchString(text):
+			found := ifWord().FindAllStringIndex(text, -1)
 			if found == nil {
 				return c.lose(start)
 			}
@@ -469,32 +469,32 @@ func (c *chains) outward(start, end int) bool {
 		case word == "try":
 			text = text[:len(text)-len(word)]
 			start = first + len(text)
-		case loopBefore.MatchString(text):
+		case loopBefore().MatchString(text):
 			return false
 		case strings.HasSuffix(text, "->"):
 			head := strings.TrimRight(c.code[:max(0, opener)], " \t")
-			if m := whenBefore.FindStringIndex(emptied(head)); m != nil {
+			if m := whenBefore().FindStringIndex(emptied(head)); m != nil {
 				size := closerOf(c.build[opener+1:])
 				if size < 0 {
 					return c.lose(start)
 				}
 				return c.escapes(m[0], opener+1+size+1)
 			}
-			if first != opener+1 || opener < 0 || c.code[opener] != '{' || !headerName.MatchString(text) {
+			if first != opener+1 || opener < 0 || c.code[opener] != '{' || !headerName().MatchString(text) {
 				return c.lose(start)
 			}
 			text = ""
 		case word == "return":
 			return strings.TrimSpace(text) != word && c.lose(start) || c.returned(start)
 		case word == "by":
-			m := lazyTarget.FindStringSubmatch(text)
-			if t := valTarget.FindStringSubmatch(m[1]); t != nil && strings.HasPrefix(c.build[start:], "lazy") {
+			m := lazyTarget().FindStringSubmatch(text)
+			if t := valTarget().FindStringSubmatch(m[1]); t != nil && strings.HasPrefix(c.build[start:], "lazy") {
 				return c.nameEscapes(t[1], 0, len(c.build), false)
 			}
 			return c.lose(start)
-		case strings.HasSuffix(text, " in") && opener >= 0 && forLoop.MatchString(c.code[:opener]):
+		case strings.HasSuffix(text, " in") && opener >= 0 && forLoop().MatchString(c.code[:opener]):
 			return c.loop(text, opener)
-		case comparedBefore.MatchString(text):
+		case comparedBefore().MatchString(text):
 			return false
 		case strings.HasSuffix(text, "="):
 			return c.assigned(strings.TrimSuffix(strings.TrimSuffix(text, "="), "+"), start, opener)
@@ -524,7 +524,7 @@ func operand(text string) int {
 		if text[i-1] == '=' && (i == len(text) || text[i] != '=') && (i < 2 || strings.IndexByte("=!<>", text[i-2]) < 0) {
 			return i
 		}
-		if (i == len(text) || !wordByte(text[i]) || !wordByte(text[i-1])) && operandBefore.MatchString(text[max(0, i-8):i]) {
+		if (i == len(text) || !wordByte(text[i]) || !wordByte(text[i-1])) && operandBefore().MatchString(text[max(0, i-8):i]) {
 			return i
 		}
 	}
@@ -533,7 +533,7 @@ func operand(text string) int {
 
 // loop follows the value into the body of the for loop over it.
 func (c *chains) loop(text string, opener int) bool {
-	m := forName.FindStringSubmatch(text)
+	m := forName().FindStringSubmatch(text)
 	size := closerOf(c.build[opener+1:])
 	if m == nil || size < 0 {
 		return c.lose(opener)
@@ -554,10 +554,10 @@ func (c *chains) returned(start int) bool {
 			return c.lose(start)
 		}
 		_, text := c.before(opener, enclosingOpener(c.literals, opener))
-		if m := functionTarget.FindStringSubmatch(text); m != nil {
+		if m := functionTarget().FindStringSubmatch(text); m != nil {
 			return c.nameEscapes(m[1], 0, len(c.build), true)
 		}
-		if !ifBefore.MatchString(strings.TrimSpace(text)) && !wordBefore.MatchString(strings.TrimSpace(text)) {
+		if !ifBefore().MatchString(strings.TrimSpace(text)) && !wordBefore().MatchString(strings.TrimSpace(text)) {
 			return c.lose(start)
 		}
 	}
@@ -566,31 +566,31 @@ func (c *chains) returned(start int) bool {
 
 // assigned follows the value into what target, the text before its =, names.
 func (c *chains) assigned(target string, start, opener int) bool {
-	if m := functionTarget.FindStringSubmatch(target); m != nil {
+	if m := functionTarget().FindStringSubmatch(target); m != nil {
 		return c.nameEscapes(m[1], 0, len(c.build), true)
 	}
-	if m := valTarget.FindStringSubmatch(target); m != nil {
+	if m := valTarget().FindStringSubmatch(target); m != nil {
 		return c.nameEscapes(m[1], 0, len(c.build), false)
 	}
 	if opener >= 0 && c.code[opener] == '(' {
 		for _, f := range c.functionBodies() {
-			if m := parameterTarget.FindStringSubmatch(target); m != nil && f.opener == opener && f.end >= 0 {
+			if m := parameterTarget().FindStringSubmatch(target); m != nil && f.opener == opener && f.end >= 0 {
 				return c.nameEscapes(m[1], opener+1, f.end, false)
 			}
 		}
 		size := closerOf(c.build[opener+1:])
-		if size >= 0 && identifier.MatchString(strings.TrimSpace(target)) {
+		if size >= 0 && identifier().MatchString(strings.TrimSpace(target)) {
 			return c.argument(opener, opener+1+size, -1)
 		}
 		return c.lose(start)
 	}
-	if m := nameTarget.FindStringSubmatch(target); m != nil && (c.local(m[1]) || settingName.MatchString(m[1]) || m[1] == "url" && c.inRepository(opener)) {
+	if m := nameTarget().FindStringSubmatch(target); m != nil && (c.local(m[1]) || settingName().MatchString(m[1]) || m[1] == "url" && c.inRepository(opener)) {
 		return c.nameEscapes(m[1], 0, len(c.build), false)
 	}
-	if m := placeTarget.FindStringSubmatch(target); m != nil && c.local(m[1]) {
+	if m := placeTarget().FindStringSubmatch(target); m != nil && c.local(m[1]) {
 		return c.nameEscapes(m[1], 0, len(c.build), false)
 	}
-	if m := memberTarget.FindStringSubmatch(target); m != nil && settingName.MatchString(m[1]) {
+	if m := memberTarget().FindStringSubmatch(target); m != nil && settingName().MatchString(m[1]) {
 		return c.nameEscapes(m[1], 0, len(c.build), false)
 	}
 	return c.lose(start)
@@ -624,13 +624,13 @@ func (c *chains) whole(start, end, opener int) bool {
 	holder := enclosingOpener(c.literals, opener)
 	_, text := c.before(opener, holder)
 	text = strings.TrimSpace(text)
-	if holder >= 0 && c.code[holder] == '{' && strings.HasSuffix(text, "->") && whenBefore.MatchString(emptied(strings.TrimRight(c.code[:holder], " \t"))) {
+	if holder >= 0 && c.code[holder] == '{' && strings.HasSuffix(text, "->") && whenBefore().MatchString(emptied(strings.TrimRight(c.code[:holder], " \t"))) {
 		return c.outward(opener, closer+1) // the block of a branch
 	}
-	if functionTarget.MatchString(text) {
+	if functionTarget().MatchString(text) {
 		return false // only return gives the value of such a body
 	}
-	if m := wordBefore.FindStringSubmatch(text); m != nil && (m[1] == "else" || m[1] == "try") || ifBefore.MatchString(text) {
+	if m := wordBefore().FindStringSubmatch(text); m != nil && (m[1] == "else" || m[1] == "try") || ifBefore().MatchString(text) {
 		return c.outward(opener, closer+1)
 	}
 	head := strings.TrimRight(c.code[:opener], " \t")
@@ -641,7 +641,7 @@ func (c *chains) whole(start, end, opener int) bool {
 		}
 		head = strings.TrimRight(head[:open], " \t")
 	}
-	name := lastWord.FindStringSubmatchIndex(nameTail(head))
+	name := lastWord().FindStringSubmatchIndex(nameTail(head))
 	if name == nil {
 		return c.lose(start)
 	}
@@ -650,9 +650,9 @@ func (c *chains) whole(start, end, opener int) bool {
 	switch called := head[at:]; {
 	case from < 0 || c.declares(called):
 		return c.lose(start)
-	case dropsBlock.MatchString(called):
+	case dropsBlock().MatchString(called):
 		return false
-	case givesBlock.MatchString(called):
+	case givesBlock().MatchString(called):
 		return c.escapes(from, closer+1)
 	}
 	return c.lose(start)
@@ -666,16 +666,16 @@ func (c *chains) argument(opener, closer, value int) bool {
 	if head == "" || strings.IndexByte("(,{[=;:>&|!\n", head[len(head)-1]) >= 0 {
 		return c.escapes(opener, closer+1)
 	}
-	name := lastWord.FindStringSubmatchIndex(nameTail(head))
+	name := lastWord().FindStringSubmatchIndex(nameTail(head))
 	if name == nil {
 		return c.lose(opener)
 	}
 	at := len(head) - len(nameTail(head)) + name[2]
 	called := head[at:]
-	if condition.MatchString(called) {
+	if condition().MatchString(called) {
 		return false
 	}
-	if groupWord.MatchString(called) {
+	if groupWord().MatchString(called) {
 		return c.escapes(opener, closer+1)
 	}
 	from := calledOn(c.build, at, c.literals)
@@ -688,7 +688,7 @@ func (c *chains) argument(opener, closer, value int) bool {
 	text := head[from:]
 	receiver := strings.TrimRight(head[from:at], " \t\r\n?.")
 	switch {
-	case contentCall.MatchString(text), taskFiles.MatchString(text):
+	case contentCall().MatchString(text), taskFiles().MatchString(text):
 		return !unreadCall.MatchString(text) && c.reads(at)
 	case writeCall.MatchString(text) && c.written(text, opener, closer, value):
 		return false
@@ -697,17 +697,17 @@ func (c *chains) argument(opener, closer, value int) bool {
 		return namesCheckout(c.build[opener+1:closer], c.literals) && c.lose(at)
 	case otherwise.MatchString(called) && receiver != "" && !holdsText(head[from:at]):
 		return c.escapes(from, closer+1)
-	case storesValue.MatchString(called) && identifier.MatchString(receiver) && c.local(receiver):
+	case storesValue().MatchString(called) && identifier().MatchString(receiver) && c.local(receiver):
 		return c.nameEscapes(receiver, 0, len(c.build), false)
-	case storesValue.MatchString(called) && strings.HasSuffix(receiver, "directories"):
+	case storesValue().MatchString(called) && strings.HasSuffix(receiver, "directories"):
 		return false
-	case keepsPath.MatchString(called) && !c.dropped(from, closer+1):
+	case keepsPath().MatchString(called) && !c.dropped(from, closer+1):
 		return c.reads(at) || c.escapes(from, closer+1)
-	case takesPath.MatchString(called):
+	case takesPath().MatchString(called):
 		return !unreadCall.MatchString(called) && c.reads(at)
-	case makesPath.MatchString(text):
-		return c.makes(from, opener+1, closer, joinsArguments.MatchString(text))
-	case holdsValue.MatchString(called) && receiver == "":
+	case makesPath().MatchString(text):
+		return c.makes(from, opener+1, closer, joinsArguments().MatchString(text))
+	case holdsValue().MatchString(called) && receiver == "":
 		return c.escapes(from, closer+1)
 	}
 	return c.lose(at)
@@ -718,7 +718,7 @@ func (c *chains) argument(opener, closer, value int) bool {
 func (c *chains) dropped(start, end int) bool {
 	opener := enclosingOpener(c.literals, start)
 	_, text := c.before(start, opener)
-	if memberName.MatchString(c.build[end:]) || strings.TrimSpace(text) != "" {
+	if memberName().MatchString(c.build[end:]) || strings.TrimSpace(text) != "" {
 		return false
 	}
 	if opener < 0 {
@@ -728,7 +728,7 @@ func (c *chains) dropped(start, end int) bool {
 	if strings.HasSuffix(head, ")") {
 		head = strings.TrimRight(head[:max(0, openerOf(head[:len(head)-1]))], " \t")
 	}
-	return c.code[opener] == '{' && !givesBlock.MatchString(lastWord.FindString(head))
+	return c.code[opener] == '{' && !givesBlock().MatchString(lastWord().FindString(head))
 }
 
 // makes follows the path that the call from start to closer gives back. One
@@ -753,7 +753,7 @@ type functionBody struct {
 // functionBodies returns the functions called one of called, or every one.
 func (c *chains) functionBodies(called ...string) []functionBody {
 	if len(called) == 0 {
-		for _, m := range functionNames.FindAllStringSubmatch(c.code, -1) {
+		for _, m := range functionNames().FindAllStringSubmatch(c.code, -1) {
 			called = append(called, m[1])
 		}
 		slices.Sort(called)
@@ -766,7 +766,7 @@ func (c *chains) functionBodies(called ...string) []functionBody {
 			if size := closerOf(c.build[d[1]:]); size >= 0 {
 				f.params = helperParams(c.build[d[1] : d[1]+size])
 				rest := d[1] + size + 1
-				if m := helperReturn.FindStringSubmatchIndex(c.build[rest:]); m != nil {
+				if m := helperReturn().FindStringSubmatchIndex(c.build[rest:]); m != nil {
 					f.start = rest + m[3]
 					if c.build[f.start-1] != '{' {
 						f.end = expressionEnd(c.build, f.start)
@@ -781,7 +781,7 @@ func (c *chains) functionBodies(called ...string) []functionBody {
 	return out
 }
 
-var functionNames = regexp.MustCompile(`\bfun\s+(?:<[^>]*>\s*)?(?:[\w.<>?]+\.)?([A-Za-z_]\w*)\s*\(`)
+var functionNames = lazyPattern(`\bfun\s+(?:<[^>]*>\s*)?(?:[\w.<>?]+\.)?([A-Za-z_]\w*)\s*\(`)
 
 // passed follows the value into the functions called name, as the parameter at
 // index, or as each one when that is not the one it is passed to for certain.
@@ -841,7 +841,7 @@ func (c *chains) nameEscapes(name string, from, to int, function bool) bool {
 		if strings.HasSuffix(strings.TrimRight(before, " \t`"), "::") || strings.HasSuffix(before, "`") {
 			return c.lose(start)
 		}
-		if strings.HasSuffix(before, "@") || strings.HasPrefix(after, "@") || declaredHere.MatchString(before) {
+		if strings.HasSuffix(before, "@") || strings.HasPrefix(after, "@") || declaredHere().MatchString(before) {
 			continue
 		}
 		called := strings.HasPrefix(strings.TrimLeft(after, " \t"), "(")
@@ -856,7 +856,7 @@ func (c *chains) nameEscapes(name string, from, to int, function bool) bool {
 			}
 			end = open + 1 + size + 1
 		} else {
-			if boundAfter.MatchString(after) || loopedBefore.MatchString(before) && loopedAfter.MatchString(after) {
+			if boundAfter().MatchString(after) || loopedBefore().MatchString(before) && loopedAfter().MatchString(after) {
 				continue
 			}
 			if called {
@@ -866,7 +866,7 @@ func (c *chains) nameEscapes(name string, from, to int, function bool) bool {
 				return c.lose(start)
 			}
 			if strings.HasPrefix(after, "[") {
-				if size := closerOf(c.build[end+1:]); size >= 0 && storedAt.MatchString(c.code[end+1+size+1:]) {
+				if size := closerOf(c.build[end+1:]); size >= 0 && storedAt().MatchString(c.code[end+1+size+1:]) {
 					continue
 				}
 			}
@@ -884,15 +884,15 @@ func (c *chains) nameEscapes(name string, from, to int, function bool) bool {
 
 var (
 	// templateMembers are the members of a name in a template, all of it.
-	templateMembers = regexp.MustCompile(`^\s*((?:\??\.\s*[A-Za-z_]\w*(?:\(\s*\))?)*)\s*$`)
+	templateMembers = lazyPattern(`^\s*((?:\??\.\s*[A-Za-z_]\w*(?:\(\s*\))?)*)\s*$`)
 	// partBefore and partAfter are the text around a template that joins none
 	// to it: a space, a quote or a mark that ends a word.
-	partBefore = regexp.MustCompile(`[\s="'(\[:,;]$`)
-	partAfter  = regexp.MustCompile(`^(?:[\s"',;:)\]]|\.(?:[\s"']|$))`)
+	partBefore = lazyPattern(`[\s="'(\[:,;]$`)
+	partAfter  = lazyPattern(`^(?:[\s"',;:)\]]|\.(?:[\s"']|$))`)
 	// message is text beside the template with a space in it: words about a
 	// path, not a path.
-	message        = regexp.MustCompile(`\w\s|\s\w`)
-	templateMember = regexp.MustCompile(`[A-Za-z_]\w*`)
+	message        = lazyPattern(`\w\s|\s\w`)
+	templateMember = lazyPattern(`[A-Za-z_]\w*`)
 )
 
 // templateEscapes reports whether the string that spans literal may build a
@@ -921,15 +921,15 @@ func (c *chains) templateEscapes(name string, at int, literal []int, function bo
 		if size < 0 || function || strings.TrimSpace(c.build[open+2:at]) != "" {
 			return c.lose(at)
 		}
-		m := templateMembers.FindStringSubmatch(c.build[end : open+2+size])
+		m := templateMembers().FindStringSubmatch(c.build[end : open+2+size])
 		if m == nil {
 			return c.lose(at)
 		}
-		for _, member := range templateMember.FindAllString(m[1], -1) {
-			if endsPath.MatchString(member) {
+		for _, member := range templateMember().FindAllString(m[1], -1) {
+			if endsPath().MatchString(member) {
 				return false
 			}
-			if !samePath.MatchString(member) {
+			if !samePath().MatchString(member) {
 				return c.lose(at)
 			}
 		}
@@ -944,10 +944,10 @@ func (c *chains) templateEscapes(name string, at int, literal []int, function bo
 // spans literal. It stands for the path only when no text is joined to it.
 func (c *chains) partEscapes(start, end int, literal []int) bool {
 	before, after := c.build[literal[0]:start], c.build[end:literal[1]]
-	if !partBefore.MatchString(before) || !partAfter.MatchString(after) {
+	if !partBefore().MatchString(before) || !partAfter().MatchString(after) {
 		return c.lose(start)
 	}
-	if message.MatchString(before) || message.MatchString(after) {
+	if message().MatchString(before) || message().MatchString(after) {
 		return false
 	}
 	return c.escapes(literal[0], literal[1])

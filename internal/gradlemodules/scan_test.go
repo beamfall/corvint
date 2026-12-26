@@ -56,12 +56,12 @@ func TestScriptScanMatchesWholeScriptSearch(t *testing.T) {
 				t.Fatalf("enclosingOpener(%q, %d) = %d, want %d", text, at, got, want)
 			}
 		}
-		for _, re := range []*regexp.Regexp{trailingName, receiverCall, assignedList, calledName} {
+		for _, re := range []*regexp.Regexp{trailingName(), receiverCall(), assignedList(), calledName()} {
 			if got, want := match(re, nameTail(text)), match(re, text); got != want {
 				t.Fatalf("%s on the tail of %q = %q, want %q", re, text, got, want)
 			}
 		}
-		if got, want := withoutTypeArguments(text), typeArguments.ReplaceAllString(text, ""); got != want {
+		if got, want := withoutTypeArguments(text), typeArguments().ReplaceAllString(text, ""); got != want {
 			t.Fatalf("withoutTypeArguments(%q) = %q, want %q", text, got, want)
 		}
 	}

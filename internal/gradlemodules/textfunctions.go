@@ -77,7 +77,7 @@ func holdsSeparator(text string, separators map[string]bool, literals *literalSc
 			return true
 		}
 	}
-	for _, name := range wordPattern.FindAllString(codeOnly(text), -1) {
+	for _, name := range wordPattern().FindAllString(codeOnly(text), -1) {
 		if separators[name] {
 			return true
 		}
@@ -187,7 +187,7 @@ func textCalls(build string, literals *literalScan, separators map[string]bool, 
 // name a file: a number, or a string without a letter, a digit, a dot, a
 // separator or a template.
 func plainText(argument string) bool {
-	if i := strings.Index(argument, "="); i > 0 && wordPattern.FindString(argument) == strings.TrimSpace(argument[:i]) {
+	if i := strings.Index(argument, "="); i > 0 && wordPattern().FindString(argument) == strings.TrimSpace(argument[:i]) {
 		argument = strings.TrimSpace(argument[i+1:]) // a named argument
 	}
 	if argument != "" && strings.Trim(argument, "0123456789") == "" || argument == "'0'" || argument == "true" || argument == "false" {
